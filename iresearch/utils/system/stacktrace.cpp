@@ -28,7 +28,7 @@ namespace duckdb {
 
 #if defined(__GLIBC__) || defined(__APPLE__)
 std::string StackTrace::GetStacktracePointers(idx_t max_depth) {
-  auto callstack = std::unique_ptr<void*[]>(new void*[max_depth]);
+  auto callstack = std::make_unique_for_overwrite<void*[]>(max_depth);
   auto frames = NumericCast<idx_t>(
     backtrace(callstack.get(), NumericCast<int32_t>(max_depth)));
   // skip two frames (these are always StackTrace::...)

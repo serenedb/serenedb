@@ -13,6 +13,8 @@
 
 #include <algorithm>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -112,13 +114,6 @@ MatchRecognizeClause PEGTransformerFactory::TransformMRSubset(
   return result;
 }
 
-MatchRecognizeClause PEGTransformerFactory::TransformMRDefineAuto(
-  PEGTransformer& transformer) {
-  auto result = MakeClause(MatchRecognizeClauseKind::DEFINE);
-  result.define_auto = true;
-  return result;
-}
-
 MatchRecognizeClause PEGTransformerFactory::TransformMRDefine(
   PEGTransformer& transformer,
   std::vector<std::unique_ptr<ParsedExpression>> define_clause) {
@@ -145,8 +140,9 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformMatchRecognizeBody(
   for (auto& clause : match_recognize_clause) {
     auto index = static_cast<idx_t>(clause.kind);
     if (seen[index]) {
-      throw ParserException("MATCH_RECOGNIZE has more than one %s clause",
-                            ClauseName(clause.kind));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("MATCH_RECOGNIZE has more than one ",
+                              ClauseName(clause.kind), " clause"));
     }
     seen[index] = true;
     switch (clause.kind) {
@@ -179,7 +175,8 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformMatchRecognizeBody(
     }
   }
   if (!seen[static_cast<idx_t>(MatchRecognizeClauseKind::PATTERN)]) {
-    throw ParserException("MATCH_RECOGNIZE requires a PATTERN clause");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("MATCH_RECOGNIZE requires a PATTERN clause"));
   }
   // "DEFINE is a mandatory clause" (ISO/IEC 19075-5 4.16), even though a
   // variable within it needs no condition of its own: one without is a
@@ -199,13 +196,12 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformMatchRecognizeBody(
   // something the syntax can say
   if (!first_symbol.empty() &&
       !seen[static_cast<idx_t>(MatchRecognizeClauseKind::DEFINE)]) {
-    throw ParserException(
-      "MATCH_RECOGNIZE requires a DEFINE clause. A variable left out of it "
-      "matches any "
-      "row, but the clause itself has to be there: a pattern that constrains "
-      "nothing "
-      "writes DEFINE %s AS true",
-      first_symbol);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("MATCH_RECOGNIZE requires a DEFINE clause. A variable left out "
+              "of it matches any row, but the clause itself has to be there: a "
+              "pattern that constrains nothing writes DEFINE ",
+              first_symbol, " AS true"));
   }
 
   // the input table is attached by TransformTableRef
@@ -218,16 +214,6 @@ PEGTransformerFactory::TransformTableMatchRecognizeClause(
   std::optional<TableAlias> table_alias) {
   SetTableAlias(*match_recognize_body, std::move(table_alias));
   return match_recognize_body;
-}
-
-bool PEGTransformerFactory::TransformRunningSemantics(
-  PEGTransformer& transformer) {
-  return false;
-}
-
-bool PEGTransformerFactory::TransformFinalSemantics(
-  PEGTransformer& transformer) {
-  return true;
 }
 
 std::unique_ptr<ParsedExpression>
@@ -261,13 +247,6 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDefineElement(
   return expression;
 }
 
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformMeasuresClause(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> measures_element) {
-  return measures_element;
-}
-
 MatchRecognizeSubset PEGTransformerFactory::TransformSubsetElement(
   PEGTransformer& transformer, const Identifier& col_label_or_string,
   const std::vector<Identifier>& col_label_or_string_1) {
@@ -279,27 +258,9 @@ MatchRecognizeSubset PEGTransformerFactory::TransformSubsetElement(
   return result;
 }
 
-std::vector<MatchRecognizeSubset> PEGTransformerFactory::TransformSubsetClause(
-  PEGTransformer& transformer,
-  std::vector<MatchRecognizeSubset> subset_element) {
-  return subset_element;
-}
-
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformDefineClause(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> define_element) {
-  return define_element;
-}
-
 //===--------------------------------------------------------------------===//
 // ROWS PER MATCH
 //===--------------------------------------------------------------------===//
-MatchRecognizeRows PEGTransformerFactory::TransformOneRowPerMatch(
-  PEGTransformer& transformer) {
-  return MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ONE;
-}
-
 MatchRecognizeRows PEGTransformerFactory::TransformAllRowsPerMatch(
   PEGTransformer& transformer,
   const std::optional<MatchRecognizeRows>& all_rows_empty_matches) {
@@ -308,36 +269,9 @@ MatchRecognizeRows PEGTransformerFactory::TransformAllRowsPerMatch(
                                 : MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL;
 }
 
-MatchRecognizeRows PEGTransformerFactory::TransformShowEmptyMatches(
-  PEGTransformer& transformer) {
-  return MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL;
-}
-
-MatchRecognizeRows PEGTransformerFactory::TransformOmitEmptyMatches(
-  PEGTransformer& transformer) {
-  return MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL_OMIT_EMPTY;
-}
-
-MatchRecognizeRows PEGTransformerFactory::TransformWithUnmatchedRows(
-  PEGTransformer& transformer) {
-  return MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL_UNMATCHED;
-}
-
 //===--------------------------------------------------------------------===//
 // AFTER MATCH SKIP
 //===--------------------------------------------------------------------===//
-MatchRecognizeAfterMatchClause PEGTransformerFactory::TransformSkipToNextRow(
-  PEGTransformer& transformer) {
-  return MatchRecognizeAfterMatchClause{
-    MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_NEXT_ROW, ""};
-}
-
-MatchRecognizeAfterMatchClause PEGTransformerFactory::TransformSkipPastLastRow(
-  PEGTransformer& transformer) {
-  return MatchRecognizeAfterMatchClause{
-    MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_LAST_ROW, ""};
-}
-
 MatchRecognizeAfterMatchClause PEGTransformerFactory::TransformSkipToFirstVar(
   PEGTransformer& transformer, const Identifier& col_label_or_string) {
   return MatchRecognizeAfterMatchClause{
@@ -422,10 +356,10 @@ PEGTransformerFactory::TransformRowPatternPermute(
   // of the list
   static constexpr idx_t MAX_PERMUTE_PARTS = 6;
   if (row_pattern.size() > MAX_PERMUTE_PARTS) {
-    throw ParserException(
-      "PERMUTE takes at most %llu parts, because it stands for every order of "
-      "them",
-      MAX_PERMUTE_PARTS);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("PERMUTE takes at most ", MAX_PERMUTE_PARTS,
+              " parts, because it stands for every order of them"));
   }
   std::vector<idx_t> order;
   for (idx_t i = 0; i < row_pattern.size(); i++) {
@@ -498,14 +432,16 @@ PEGTransformerFactory::TransformRowPatternLabel(
 static idx_t QuantifierCount(
   const std::unique_ptr<ParsedExpression>& number_literal) {
   if (number_literal->GetExpressionClass() != ExpressionClass::CONSTANT) {
-    throw ParserException(
-      "Pattern quantifier bounds must be integer constants");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("Pattern quantifier bounds must be integer constants"));
   }
   auto value =
     downCast<ConstantExpression>(*number_literal).GetLiteral().ToValue();
   if (!value.DefaultTryCastAs(LogicalType::UBIGINT)) {
-    throw ParserException(
-      "Pattern quantifier bounds must be non-negative integers");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("Pattern quantifier bounds must be non-negative integers"));
   }
   return NumericCast<idx_t>(value.GetValue<uint64_t>());
 }
@@ -515,23 +451,10 @@ static idx_t QuantifierCount(
 //! {n,m} takes 0 < m, {,m} takes m > 0
 static void CheckQuantifierUpperBound(optional_idx max_count) {
   if (max_count.IsValid() && max_count.GetIndex() == 0) {
-    throw ParserException(
-      "A pattern quantifier's upper bound must be at least 1");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("A pattern quantifier's upper bound must be at least 1"));
   }
-}
-
-MatchRecognizeQuantifier PEGTransformerFactory::TransformQuantifierStar(
-  PEGTransformer& transformer) {
-  MatchRecognizeQuantifier result;
-  result.min_count = 0;
-  return result;
-}
-
-MatchRecognizeQuantifier PEGTransformerFactory::TransformQuantifierPlus(
-  PEGTransformer& transformer) {
-  MatchRecognizeQuantifier result;
-  result.min_count = 1;
-  return result;
 }
 
 //! A trailing ? on any of the forms below makes it reluctant
@@ -544,19 +467,6 @@ MatchRecognizeQuantifier PEGTransformerFactory::TransformRowPatternQuantifier(
   return result;
 }
 
-bool PEGTransformerFactory::TransformQuantifierReluctant(
-  PEGTransformer& transformer) {
-  return true;
-}
-
-MatchRecognizeQuantifier PEGTransformerFactory::TransformQuantifierOptional(
-  PEGTransformer& transformer) {
-  MatchRecognizeQuantifier result;
-  result.min_count = 0;
-  result.max_count = 1;
-  return result;
-}
-
 MatchRecognizeQuantifier PEGTransformerFactory::TransformQuantifierMinMax(
   PEGTransformer& transformer, std::unique_ptr<ParsedExpression> number_literal,
   std::unique_ptr<ParsedExpression> number_literal_1) {
@@ -564,7 +474,8 @@ MatchRecognizeQuantifier PEGTransformerFactory::TransformQuantifierMinMax(
   result.min_count = QuantifierCount(number_literal);
   result.max_count = QuantifierCount(number_literal_1);
   if (result.min_count.GetIndex() > result.max_count.GetIndex()) {
-    throw ParserException("Min count cannot be larger than max count");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Min count cannot be larger than max count"));
   }
   CheckQuantifierUpperBound(result.max_count);
   return result;

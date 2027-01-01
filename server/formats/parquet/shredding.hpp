@@ -40,8 +40,8 @@ struct ChildShreddingTypes {
 
 struct ShreddingType {
  public:
-  ShreddingType();
-  explicit ShreddingType(const LogicalType& type);
+  ShreddingType() {}
+  explicit ShreddingType(const LogicalType& type) : set(true), type(type) {}
 
  public:
   ShreddingType Copy() const;
@@ -49,7 +49,9 @@ struct ShreddingType {
  public:
   static ShreddingType GetShreddingTypes(const Value& val,
                                          ClientContext& context);
-  void AddChild(const Identifier& name, ShreddingType&& child);
+  void AddChild(const Identifier& name, ShreddingType&& child) {
+    children.types->emplace(name, std::move(child));
+  }
   optional_ptr<const ShreddingType> GetChild(const Identifier& name) const;
 
  public:

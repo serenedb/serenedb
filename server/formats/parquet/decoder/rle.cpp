@@ -13,10 +13,11 @@
 
 #include <algorithm>
 #include <memory>
-#include <stdexcept>
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "server/formats/parquet/column_reader.hpp"
 #include "server/formats/parquet/reader.hpp"
@@ -32,7 +33,8 @@ RLEDecoder::RLEDecoder(ColumnReader& reader)
 
 void RLEDecoder::InitializePage() {
   if (reader.Type().id() != LogicalTypeId::BOOLEAN) {
-    throw std::runtime_error("RLE encoding is only supported for boolean data");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("RLE encoding is only supported for boolean data"));
   }
   auto& block = reader.block;
   block->inc(sizeof(uint32_t));

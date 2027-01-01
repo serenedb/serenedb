@@ -22,6 +22,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/statistics/hyperloglog.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
@@ -219,7 +220,7 @@ class HashedSortGlobalSinkState : public GlobalSinkState {
   std::vector<HashGroupPtr> hash_groups;
 
   // Threading
-  idx_t max_bits;
+  idx_t max_bits{1};
   std::atomic<idx_t> count;
 
  private:
@@ -245,7 +246,6 @@ HashedSortGlobalSinkState::HashedSortGlobalSinkState(
     hashed_sort(hashed_sort),
     buffer_manager(BufferManager::GetBufferManager(client)),
     allocator(Allocator::Get(client)),
-    max_bits(1),
     count(0) {
   if (hashed_sort.can_bypass_single_key_sort) {
     single_key_tracker = std::make_unique<PartitionKeyTracker>(
@@ -262,7 +262,7 @@ HashedSortGlobalSinkState::HashedSortGlobalSinkState(
   grouping_types_ptr = std::make_shared<TupleDataLayout>();
   auto& payload_types = hashed_sort.payload_types;
   auto types = payload_types;
-  types.push_back(LogicalType::HASH);
+  types.emplace_back(LogicalType::HASH);
   grouping_types_ptr->Initialize(types,
                                  TupleDataValidityType::CAN_HAVE_NULL_VALUES);
   Rehash(hashed_sort.estimated_cardinality);
@@ -830,10 +830,7 @@ HashedSort::HashedSort(
   }
 
   // Remember the full set of materialised partition columns
-  partition_ids.reserve(payload_types.size());
-  for (column_t i = 0; i < payload_types.size(); ++i) {
-    partition_ids.emplace_back(i);
-  }
+  partition_ids = irs::Indexes<column_t>(payload_types.size());
 
   sort = CreateSort(client, orders);
 }

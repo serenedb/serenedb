@@ -34,6 +34,14 @@ def pages(path, key, api):
         page += 1
 
 
+def where_they_ran(jobs):
+    """The id each job had in the attempt that ran it: one that only carries it over gives it a new id, without notes and log."""
+    first = {}
+    for j in sorted(jobs, key=lambda j: j["run_attempt"]):
+        first.setdefault((j["name"], j["started_at"]), j["id"])
+    return {j["id"]: first[j["name"], j["started_at"]] for j in jobs}
+
+
 def on_aws_failed(job):
     return job.get("conclusion") == "failure" and (job.get("runner_name") or "").startswith("aws-")
 
@@ -48,9 +56,9 @@ def vm_lost(repo, job_id, api):
             or LOST_IN_LOG in api(f"repos/{repo}/actions/jobs/{job_id}/logs", text=True))
 
 
-def got_no_machine(repo, job, api):
+def got_no_machine(repo, job, ran, api):
     return (job.get("conclusion") == "cancelled" and not job.get("runner_name")
-            and noted(repo, job["id"], (NO_MACHINE,), api))
+            and noted(repo, ran, (NO_MACHINE,), api))
 
 
 def decide(run, newer, jobs, lost):
@@ -83,10 +91,12 @@ def plan(repo, run_id, attempt, api, sleep=time.sleep):
     newer = WORKFLOWS[workflow] and any(
         r["id"] != run["id"] and r["created_at"] > run["created_at"]
         for r in api(f"repos/{repo}/actions/workflows/{workflow}/runs?branch={branch}&per_page=100")["workflow_runs"])
-    jobs = list(pages(f"repos/{repo}/actions/runs/{run_id}/jobs?filter=latest", "jobs", api))
-    lost = {j["id"] for j in jobs
-            if on_aws_failed(j) and vm_lost(repo, j["id"], api) or got_no_machine(repo, j, api)}
-    return run, decide(run, newer, jobs, lost)
+    jobs = list(pages(f"repos/{repo}/actions/runs/{run_id}/jobs?filter=all", "jobs", api))
+    ran = where_they_ran(jobs)
+    latest = [j for j in jobs if j["run_attempt"] == attempt]
+    lost = {j["id"] for j in latest
+            if on_aws_failed(j) and vm_lost(repo, ran[j["id"]], api) or got_no_machine(repo, j, ran[j["id"]], api)}
+    return run, decide(run, newer, latest, lost)
 
 
 def main(argv=None):

@@ -1,0 +1,185 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+CREATE TABLE texts AS
+SELECT i,
+       strftime(s, '%Y-%m-%d') AS day,
+       strftime(s, '%Y-%m-%d %H:%M:%S') AS at,
+       strftime(s, '%Y-%m-%dT%H:%M:%S') AS at_t,
+       left(strftime(s, '%Y-%m-%d %H:%M:%S.%f'), 21 + i % 6) AS fraction,
+       strftime(s, '%Y-%m-%dT%H:%M:%SZ') AS zulu,
+       left(strftime(s, '%Y-%m-%dT%H:%M:%S.%f'), 21 + i % 6) || 'Z' AS zulu_fraction,
+       CASE i % 2 WHEN 0 THEN strftime(s, '%Y-%m-%dT%H:%M:%SZ') ELSE left(strftime(s, '%Y-%m-%dT%H:%M:%S.%f'), 23) || 'Z' END AS zulu_mixed,
+       strftime(s, '%Y-%m-%d %H:%M:%S') || CASE i % 2 WHEN 0 THEN '+02' ELSE '-05:30' END AS shifted,
+       strftime(s, '%Y-%m-%dT%H:%M:%S.%f') || CASE i % 3 WHEN 0 THEN '+00:00' WHEN 1 THEN 'Z' ELSE '' END AS sometimes_shifted,
+       strftime(s, '%d-%m-%Y') AS day_first,
+       strftime(s, '%m-%d-%Y %I:%M:%S %p') AS half_day,
+       strftime(s, '%H:%M:%S') AS clock,
+       md5(i::VARCHAR)::UUID::VARCHAR AS id,
+       'text ' || i AS word,
+       CASE i WHEN 500 THEN '2024-1-2' ELSE strftime(s, '%Y-%m-%d') END AS day_without_zeros,
+       CASE i WHEN 300 THEN 'x' ELSE strftime(s, '%Y-%m-%d') END AS day_or_text,
+       CASE i WHEN 4000 THEN 'x' ELSE strftime(s, '%Y-%m-%d') END AS day_or_late_text,
+       CASE WHEN i < 4500 THEN strftime(s, '%Y-%m-%dT%H:%M:%SZ') ELSE strftime(s, '%Y-%m-%dT%H:%M:%S') END AS late_without_zone,
+       CASE WHEN i < 2048 THEN strftime(s, '%H:%M:%S') ELSE strftime(s, '%Y-%m-%d') END AS clock_then_day,
+       CASE WHEN i < 2048 THEN strftime(s, '%Y-%m-%d') ELSE strftime(s, '%Y-%m-%d %H:%M:%S') END AS day_then_at,
+       CASE WHEN i < 2048 THEN strftime(s, '%H:%M:%S') ELSE md5(i::VARCHAR)::UUID::VARCHAR END AS clock_then_id,
+       CASE WHEN i % 3 = 0 THEN strftime(s, '%Y-%m-%d') END AS day_or_null,
+       CASE WHEN i > 3000 THEN strftime(s, '%Y-%m-%d') END AS late_day
+FROM (SELECT i, TIMESTAMP '1969-12-01 00:00:01' + INTERVAL (i * 1919017) SECOND + INTERVAL (i * 997) MICROSECOND AS s FROM range(5000) r(i)) t;
+
+statement ok
+COPY (SELECT * FROM texts ORDER BY i) TO '${__TEST_DIR__}/texts.json' (FORMAT json);
+
+query
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_json('${__TEST_DIR__}/texts.json'));
+----
+i	BIGINT
+day	DATE
+at	TIMESTAMP
+at_t	TIMESTAMP
+fraction	TIMESTAMP
+zulu	TIMESTAMP WITH TIME ZONE
+zulu_fraction	TIMESTAMP WITH TIME ZONE
+zulu_mixed	TIMESTAMP WITH TIME ZONE
+shifted	TIMESTAMP WITH TIME ZONE
+sometimes_shifted	VARCHAR
+day_first	DATE
+half_day	TIMESTAMP
+clock	TIME
+id	UUID
+word	VARCHAR
+day_without_zeros	DATE
+day_or_text	VARCHAR
+day_or_late_text	VARCHAR
+late_without_zone	VARCHAR
+clock_then_day	VARCHAR
+day_then_at	VARCHAR
+clock_then_id	VARCHAR
+day_or_null	DATE
+late_day	DATE
+
+query
+SELECT count(*), count(*) FILTER (j.day::VARCHAR = t.day), count(*) FILTER (j.at = t.at::TIMESTAMP), count(*) FILTER (j.fraction = t.fraction::TIMESTAMP), count(*) FILTER (j.zulu = t.zulu::TIMESTAMPTZ), count(*) FILTER (j.zulu_mixed = t.zulu_mixed::TIMESTAMPTZ AND j.shifted = t.shifted::TIMESTAMPTZ), count(*) FILTER (j.day_first = t.day::DATE), count(*) FILTER (j.half_day = t.at::TIMESTAMP), count(*) FILTER (j.id::VARCHAR = t.id), count(*) FILTER (j.clock_then_day = t.clock_then_day), count(*) FILTER (j.day_then_at = t.day_then_at), count(*) FILTER (j.clock_then_id = t.clock_then_id), count(j.late_day) FROM read_json('${__TEST_DIR__}/texts.json') j JOIN texts t USING (i);
+----
+5000	5000	5000	5000	5000	5000	5000	5000	5000	5000	5000	5000	1999
+
+query
+SELECT typeof(day), typeof(at), typeof(clock), typeof(word), typeof(clock_then_day) FROM read_json('${__TEST_DIR__}/texts.json', sample_size = 1) LIMIT 1;
+----
+DATE	TIMESTAMP	TIME	VARCHAR	TIME
+
+query
+SELECT typeof(day), typeof(day_first), typeof(at), typeof(zulu) FROM read_json('${__TEST_DIR__}/texts.json', dateformat = '%d-%m-%Y') LIMIT 1;
+----
+VARCHAR	DATE	TIMESTAMP	TIMESTAMP WITH TIME ZONE
+
+query
+SELECT typeof(day), typeof(day_first), typeof(at), typeof(zulu) FROM read_json('${__TEST_DIR__}/texts.json', timestampformat = '%Y-%m-%d %H:%M:%S') LIMIT 1;
+----
+DATE	DATE	TIMESTAMP	VARCHAR
+
+statement ok
+COPY (SELECT i, [t.day, t.at] AS mixed, [t.day] || CASE WHEN i % 2 = 0 THEN [t.day] ELSE [] END AS days, {'at': t.zulu, 'deep': {'id': t.id, 'word': t.word}} AS o, MAP(['k' || i, 'k' || (i + 1)], [t.day, t.day]) AS by_key FROM texts t ORDER BY i) TO '${__TEST_DIR__}/nested_texts.json' (FORMAT json);
+
+query
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_json('${__TEST_DIR__}/nested_texts.json'));
+----
+i	BIGINT
+mixed	VARCHAR[]
+days	DATE[]
+o	STRUCT(at TIMESTAMP WITH TIME ZONE, deep STRUCT(id UUID, word VARCHAR))
+by_key	MAP(VARCHAR, DATE)
+
+query
+SELECT count(*), sum(len(days)), count(*) FILTER (days[1]::VARCHAR = day), count(*) FILTER (o.deep.id::VARCHAR = id), count(*) FILTER (by_key['k' || i]::VARCHAR = day) FROM read_json('${__TEST_DIR__}/nested_texts.json') j JOIN texts t USING (i);
+----
+5000	7500	5000	5000	5000
+
+query
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_json('${__TEST_DIR__}/nested_texts.json', maximum_depth = 2));
+----
+i	BIGINT
+mixed	JSON[]
+days	JSON[]
+o	STRUCT(at JSON, deep JSON)
+by_key	MAP(VARCHAR, JSON)
+
+statement ok
+COPY (SELECT line FROM (SELECT i, CASE i WHEN 2100 THEN '{"d": "2020-01-02", "w": "a", "n": 1,}' WHEN 2200 THEN '{"d": "2020-01-02", "x": NaN}' WHEN 2300 THEN '{"d": "2020\u002d01\u002d02", "w": "line\nbreak"}' WHEN 2400 THEN '{"d": "2020-01-02", "big": 18446744073709551615, "huge": 98765432109876543210}' ELSE '{"d": "2020-01-02", "w": "a", "n": ' || i || ', "big": 9223372036854775807, "huge": 1}' END AS line FROM range(3000) r(i) ORDER BY i)) TO '${__TEST_DIR__}/lenient.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_json('${__TEST_DIR__}/lenient.json'));
+----
+d	DATE
+w	VARCHAR
+n	BIGINT
+big	HUGEINT
+huge	DOUBLE
+x	DOUBLE
+
+query
+SELECT count(*), count(d), count(*) FILTER (d = DATE '2020-01-02'), count(w), sum(n), max(big), max(huge), count(x) FROM read_json('${__TEST_DIR__}/lenient.json');
+----
+3000	3000	3000	2998	4489501	18446744073709551615	9.876543210987654e+19	1
+
+statement ok
+COPY (SELECT line FROM (SELECT i, CASE i % 1000 WHEN 7 THEN '{"d": "2020-01-02", "only_here": 1' WHEN 8 THEN '{"d": "word", "d": "2020-01-02"}' WHEN 9 THEN '{"d": "2020-01-02", "also_here": tru}' ELSE '{"d": "2020-01-02", "n": ' || i || '}' END AS line FROM range(3000) r(i) ORDER BY i)) TO '${__TEST_DIR__}/broken.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_json('${__TEST_DIR__}/broken.json', ignore_errors = true));
+----
+d	VARCHAR
+n	BIGINT
+
+query
+SELECT d, count(*) FROM read_json('${__TEST_DIR__}/broken.json', ignore_errors = true) GROUP BY 1 ORDER BY 2, 1;
+----
+word	3
+NULL	3
+2020-01-02	2994
+
+statement error
+SELECT * FROM read_json('${__TEST_DIR__}/broken.json');
+----
+<REGEX>:(?s).*Malformed JSON in file .*broken.json", at byte 35 in line 8: unexpected end of data.*
+
+
+statement ok
+COPY (SELECT unhex(hex('{"a": 1}') || '0A' || hex('{"a') || 'FF' || hex('": 2}') || '0A' || hex('{"a": 3, "d": "2020-01-02') || 'FF' || hex('"}') || '0A')) TO '${__TEST_DIR__}/broken_bytes.json' (FORMAT blob);
+
+query
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_json('${__TEST_DIR__}/broken_bytes.json', utf8_validation = 'replace'));
+----
+a	BIGINT
+a?	BIGINT
+d	VARCHAR
+
+query
+SELECT typeof(a), a, typeof(d), d FROM read_json('${__TEST_DIR__}/broken_bytes.json', utf8_validation = 'ignore');
+----
+BIGINT	1	DATE	NULL
+BIGINT	2	DATE	NULL
+BIGINT	3	DATE	2020-01-02
+
+statement ok
+COPY (SELECT line FROM (SELECT i, CASE WHEN i % 100 < 60 THEN '{"d": "2020-01-02", "n": ' || i || ', "x": NaN,}' ELSE '{"d": "2020-01-02", "n": ' || i || ', "late": "' || i % 24 || ':00:00"}' END AS line FROM range(5000) r(i) ORDER BY i)) TO '${__TEST_DIR__}/mostly_lenient.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT typeof(d), typeof(n), typeof(x), typeof(late), count(*), count(*) FILTER (d = DATE '2020-01-02'), sum(n), count(x), count(late) FROM read_json('${__TEST_DIR__}/mostly_lenient.json') GROUP BY ALL;
+----
+DATE	BIGINT	DOUBLE	TIME	5000	5000	12497500	3000	2000
+
+statement ok
+COPY (SELECT CASE WHEN i % 3 = 0 THEN {'k': i, 'long_name_of_a_key_1': i, 'long_name_of_a_key_2': 'text', 'sixteen_bytes_ab': 1.5, 'sixteen_bytes_ac': true}::JSON WHEN i % 3 = 1 THEN {'long_name_of_a_key_2': 'text', 'sixteen_bytes_ac': true, 'k': i}::JSON ELSE {'sixteen_bytes_ab': 1.5, 'long_name_of_a_key_1': i, 'seventeen_bytes_a': DATE '2020-01-02', 'seventeen_bytes_b': '1:02:03'}::JSON END AS o FROM range(3000) r(i)) TO '${__TEST_DIR__}/keys.json' (FORMAT json);
+
+query
+SELECT typeof(o), count(*), count(o.k), count(o.long_name_of_a_key_1), count(o.long_name_of_a_key_2), count(o.sixteen_bytes_ab), count(o.sixteen_bytes_ac), count(o.seventeen_bytes_a), count(o.seventeen_bytes_b) FROM read_json('${__TEST_DIR__}/keys.json') GROUP BY ALL;
+----
+STRUCT(k BIGINT, long_name_of_a_key_1 BIGINT, long_name_of_a_key_2 VARCHAR, sixteen_bytes_ab DOUBLE, sixteen_bytes_ac BOOLEAN, seventeen_bytes_a DATE, seventeen_bytes_b TIME)	3000	2000	2000	2000	2000	2000	1000	1000
+
+
+statement ok
+DROP TABLE texts;

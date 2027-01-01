@@ -1,0 +1,169 @@
+statement ok
+CREATE TABLE jer_l AS SELECT i AS a, CASE WHEN i % 5 <> 0 THEN i END AS n FROM generate_series(1, 5000) t(i)
+
+
+statement ok
+CREATE TABLE jer_r AS SELECT i AS x FROM generate_series(1, 10) t(i)
+
+
+statement ok
+CREATE VIEW jer_none AS SELECT x FROM jer_r WHERE x % 7 = 9
+
+
+statement ok
+CREATE VIEW jer_nulls AS SELECT CASE WHEN x % 7 = 9 THEN x END AS x FROM jer_r
+
+
+query
+SELECT count(*) AS rows, count(x) AS matches, sum(a) AS sum FROM jer_l LEFT JOIN jer_none ON a = x
+----
+rows	matches	sum
+5000	0	12502500
+
+
+query
+SELECT count(*) AS rows, count(x) AS matches, sum(a) AS sum FROM jer_l LEFT JOIN jer_none ON a < x
+----
+rows	matches	sum
+5000	0	12502500
+
+
+query
+SELECT count(*) AS rows, count(x) AS matches, sum(a) AS sum FROM jer_l LEFT JOIN jer_none ON a < x AND a > x - 100
+----
+rows	matches	sum
+5000	0	12502500
+
+
+query
+SELECT count(*) AS rows, count(x) AS matches, sum(a) AS sum FROM jer_l LEFT JOIN jer_none ON a <> x
+----
+rows	matches	sum
+5000	0	12502500
+
+
+query
+SELECT count(*) AS rows, count(x) AS matches, sum(a) AS sum FROM jer_l LEFT JOIN jer_none ON a + x = a * x
+----
+rows	matches	sum
+5000	0	12502500
+
+
+query
+SELECT count(*) AS rows, count(x) AS matches FROM jer_l FULL JOIN jer_none ON a = x
+----
+rows	matches
+5000	0
+
+
+query
+SELECT count(*) AS rows FROM jer_l JOIN jer_none ON a = x
+----
+rows
+0
+
+
+query
+SELECT count(*) AS rows FROM jer_l JOIN jer_none ON a < x
+----
+rows
+0
+
+
+query
+SELECT count(*) AS rows FROM jer_l WHERE EXISTS (SELECT 1 FROM jer_none WHERE x = a)
+----
+rows
+0
+
+
+query
+SELECT count(*) AS rows, sum(a) AS sum FROM jer_l WHERE NOT EXISTS (SELECT 1 FROM jer_none WHERE x = a)
+----
+rows	sum
+5000	12502500
+
+
+query
+SELECT count(*) AS rows, count(s) AS found FROM (SELECT (SELECT x FROM jer_none WHERE x = a) AS s FROM jer_l) q
+----
+rows	found
+5000	0
+
+
+query
+SELECT m, count(*) AS rows, min(a) AS first FROM (SELECT a, a IN (SELECT x FROM jer_none) AS m FROM jer_l) q GROUP BY m ORDER BY m
+----
+m	rows	first
+f	5000	1
+
+
+query
+SELECT m, count(*) AS rows, min(a) AS first FROM (SELECT a, n IN (SELECT x FROM jer_none) AS m FROM jer_l) q GROUP BY m ORDER BY m
+----
+m	rows	first
+f	5000	1
+
+
+query
+SELECT m, count(*) AS rows, min(a) AS first FROM (SELECT a, a < ANY (SELECT x FROM jer_none) AS m FROM jer_l) q GROUP BY m ORDER BY m
+----
+m	rows	first
+f	5000	1
+
+
+query
+SELECT m, count(*) AS rows, min(a) AS first FROM (SELECT a, n <> ALL (SELECT x FROM jer_none) AS m FROM jer_l) q GROUP BY m ORDER BY m
+----
+m	rows	first
+t	5000	1
+
+
+query
+SELECT count(*) AS rows, count(n) AS numbers FROM jer_l WHERE n NOT IN (SELECT x FROM jer_none)
+----
+rows	numbers
+5000	4000
+
+
+query
+SELECT m, count(*) AS rows, min(a) AS first FROM (SELECT a, a IN (SELECT x FROM jer_nulls) AS m FROM jer_l) q GROUP BY m ORDER BY m
+----
+m	rows	first
+NULL	5000	1
+
+
+query
+SELECT m, count(*) AS rows, min(a) AS first FROM (SELECT a, n IN (SELECT x FROM jer_nulls) AS m FROM jer_l) q GROUP BY m ORDER BY m
+----
+m	rows	first
+NULL	5000	1
+
+
+query
+SELECT m, count(*) AS rows, min(a) AS first FROM (SELECT a, a < ANY (SELECT x FROM jer_nulls) AS m FROM jer_l) q GROUP BY m ORDER BY m
+----
+m	rows	first
+NULL	5000	1
+
+
+query
+SELECT m, count(*) AS rows, min(a) AS first FROM (SELECT a, n <> ALL (SELECT x FROM jer_nulls) AS m FROM jer_l) q GROUP BY m ORDER BY m
+----
+m	rows	first
+NULL	5000	1
+
+
+query
+SELECT count(*) AS rows, count(n) AS numbers FROM jer_l WHERE n NOT IN (SELECT x FROM jer_nulls)
+----
+rows	numbers
+0	0
+
+
+query
+SELECT a, a IN (SELECT x FROM jer_none) AS none, a IN (SELECT x FROM jer_nulls) AS nulls FROM jer_l ORDER BY a DESC LIMIT 2
+----
+a	none	nulls
+5000	f	NULL
+4999	f	NULL

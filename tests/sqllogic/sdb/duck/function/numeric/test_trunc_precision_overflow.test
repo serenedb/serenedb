@@ -44,3 +44,24 @@ FROM (VALUES (8.0447178342700508e+33::DOUBLE)) t(b);
 ----
 trunc_b	round_b	even_b
 t	t	t
+
+query
+SELECT trunc(18446744073709551615::UBIGINT, -19) AS u19, trunc(18446744073709551615::UBIGINT, -20) AS u20,
+       trunc(9223372036854775807, -18) AS i18, trunc(-9223372036854775808, -19) AS i19,
+       trunc(127::TINYINT, -2) AS t2, trunc((-128)::TINYINT, -3) AS t3;
+----
+u19	u20	i18	i19	t2	t3
+10000000000000000000	0	9000000000000000000	0	100	0
+
+query
+SELECT round(12345, -2) AS i2, round(-12350, -2) AS even_up, round_even(12250, -2) AS even_down,
+       round(4999999999999999999, -19) AS i19, round(123456789012345678901234567890::HUGEINT, -20) AS h20;
+----
+i2	even_up	even_down	i19	h20
+12300	-12400	12200	0	123456789000000000000000000000
+
+statement error Overflow in ROUND of integer
+SELECT round(2147483647, -1);
+
+statement error Overflow in ROUND of integer
+SELECT round(5000000000000000000, -19);

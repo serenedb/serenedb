@@ -12,7 +12,6 @@
 #include "server/optimizer/rule/date_part_simplification.hpp"
 
 #include "iresearch/types/date_part_specifier.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/builtin/lookup.hpp"
 #include "server/function/function.hpp"

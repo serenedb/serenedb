@@ -85,15 +85,11 @@ void StoreValue(duckdb::Vector& result, duckdb::idx_t row, const T& value) {
 template<typename T>
 void StoreList(duckdb::Vector& list, duckdb::idx_t row,
                std::span<const T> values) {
-  const auto offset = duckdb::ListVector::GetListSize(list);
-  duckdb::ListVector::Reserve(list, offset + values.size());
+  const auto offset = duckdb::ListVector::AppendList(list, row, values.size());
   auto& child = duckdb::ListVector::GetChildMutable(list);
   for (size_t i = 0; i < values.size(); ++i) {
     StoreValue(child, offset + i, values[i]);
   }
-  duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(list)[row] = {
-    offset, values.size()};
-  duckdb::ListVector::SetListSize(list, offset + values.size());
 }
 
 template<typename T>
@@ -156,15 +152,17 @@ void Binary(duckdb::DataChunk& args, duckdb::ExpressionState&,
 template<typename In, typename Out, auto Apply>
 void UnaryExecute(duckdb::DataChunk& args, duckdb::ExpressionState&,
                   duckdb::Vector& result) {
-  duckdb::UnaryExecutor::Execute<In, Out>(args.data[0], result, args.size(),
-                                          Apply);
+  duckdb::UnaryExecutor::Execute<In, Out>(
+    args.data[0], result, args.size(),
+    [](const In& input) { return Apply(input); });
 }
 
 template<typename Left, typename Right, typename Out, auto Apply>
 void BinaryExecute(duckdb::DataChunk& args, duckdb::ExpressionState&,
                    duckdb::Vector& result) {
-  duckdb::BinaryExecutor::Execute<Left, Right, Out>(args.data[0], args.data[1],
-                                                    result, args.size(), Apply);
+  duckdb::BinaryExecutor::Execute<Left, Right, Out>(
+    args.data[0], args.data[1], result, args.size(),
+    [](const Left& left, const Right& right) { return Apply(left, right); });
 }
 
 inline duckdb::ScalarFunction Fallible(duckdb::ScalarFunction function) {

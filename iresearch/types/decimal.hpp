@@ -13,6 +13,8 @@
 
 #include <absl/base/internal/endian.h>
 
+#include <algorithm>
+#include <bit>
 #include <cstring>
 #include <type_traits>
 
@@ -61,14 +63,11 @@ class Decimal {
   static bool IsValidWidthScale(uint8_t width, uint8_t scale) {
     return width >= 1 && width <= MAX_WIDTH_DECIMAL && scale <= width;
   }
-  static std::string ToString(int16_t value, uint8_t width, uint8_t scale);
-  static std::string ToString(int32_t value, uint8_t width, uint8_t scale);
-  static std::string ToString(int64_t value, uint8_t width, uint8_t scale);
-  static std::string ToString(hugeint_t value, uint8_t width, uint8_t scale);
+  static std::string ToString(hugeint_t value, uint8_t scale);
 
   template<typename T>
   static void EncodeBigEndian(const T& value, idx_t size, data_ptr_t out) {
-    if constexpr (std::is_same<T, hugeint_t>::value) {
+    if constexpr (std::is_same_v<T, hugeint_t>) {
       const uint64_t bytes[] = {
         absl::big_endian::FromHost64(static_cast<uint64_t>(value.upper)),
         absl::big_endian::FromHost64(value.lower)};
@@ -81,51 +80,58 @@ class Decimal {
   }
 
   template<typename T>
+  static idx_t EncodeShortest(const T& value,
+                              data_t (&out)[sizeof(hugeint_t)]) {
+    idx_t bits;
+    if constexpr (std::is_same_v<T, hugeint_t>) {
+      const auto sign = static_cast<uint64_t>(value.upper >> 63);
+      const auto high = static_cast<uint64_t>(value.upper) ^ sign;
+      bits = high != 0 ? 64 + std::bit_width(high)
+                       : std::bit_width(value.lower ^ sign);
+    } else {
+      const auto wide = static_cast<int64_t>(value);
+      bits = std::bit_width(static_cast<uint64_t>(wide ^ (wide >> 63)));
+    }
+    const auto size = bits / 8 + 1;
+    EncodeBigEndian(value, size, out);
+    return size;
+  }
+
+  template<typename T>
   static bool TryDecodeBigEndian(const_data_ptr_t bytes, idx_t size,
                                  T& result) {
-    const bool negative = size != 0 && (bytes[0] & 0x80) != 0;
-    if (size <= sizeof(int64_t)) {
-      uint64_t value = negative ? std::numeric_limits<uint64_t>::max() : 0;
-      for (idx_t i = 0; i < size; i++) {
-        value = (value << 8) | bytes[i];
-      }
-      const auto signed_value = static_cast<int64_t>(value);
-      if constexpr (std::is_same<T, hugeint_t>::value) {
-        result = hugeint_t(signed_value);
-      } else {
-        if (signed_value < NumericLimits<T>::Minimum() ||
-            signed_value > NumericLimits<T>::Maximum()) {
-          return false;
-        }
-        result = static_cast<T>(signed_value);
-      }
-      return true;
-    }
-    const uint8_t sign = negative ? 0xFF : 0x00;
-    const idx_t skip = size > sizeof(hugeint_t) ? size - sizeof(hugeint_t) : 0;
-    for (idx_t i = 0; i < skip; i++) {
-      if (bytes[i] != sign) {
+    int64_t value = size != 0 ? static_cast<int8_t>(bytes[0]) : 0;
+    if (size > sizeof(hugeint_t)) {
+      const auto sign = static_cast<uint8_t>(value >> 7);
+      const auto* const end = bytes + size;
+      const auto* const last = end - sizeof(hugeint_t);
+      if (std::find_if(bytes, last,
+                       [&](uint8_t byte) { return byte != sign; }) != last ||
+          ((*last ^ sign) & 0x80) != 0) {
         return false;
       }
+      bytes = last;
+      size = sizeof(hugeint_t);
     }
-    if (skip && ((bytes[skip] & 0x80) != 0) != negative) {
-      return false;
+    if (size > sizeof(int64_t)) {
+      const auto high = static_cast<int64_t>(absl::big_endian::Load64(bytes));
+      const uint64_t low = absl::big_endian::Load64(bytes + size - sizeof(low));
+      return Hugeint::TryCast(
+        hugeint_t::FromInt128(
+          (absl::int128(high) << static_cast<int>(8 * (size - sizeof(low)))) |
+          low),
+        result);
     }
-    uint64_t upper = negative ? std::numeric_limits<uint64_t>::max() : 0;
-    uint64_t lower = upper;
-    for (idx_t i = skip; i < size; i++) {
-      upper = (upper << 8) | (lower >> 56);
-      lower = (lower << 8) | bytes[i];
-    }
-    hugeint_t value;
-    value.upper = static_cast<int64_t>(upper);
-    value.lower = lower;
-    if constexpr (std::is_same<T, hugeint_t>::value) {
-      result = value;
-      return true;
+    if (size >= sizeof(int32_t)) {
+      const uint32_t low = absl::big_endian::Load32(bytes + size - sizeof(low));
+      value = static_cast<int32_t>(absl::big_endian::Load32(bytes));
+      value = value << (8 * (size - sizeof(low))) | low;
     } else {
-      return Hugeint::TryCast(value, result);
+      for (idx_t i = 1; i < size; ++i) {
+        value = value << 8 | bytes[i];
+      }
     }
+    return Hugeint::TryCast(hugeint_t(value), result);
   }
 };
 

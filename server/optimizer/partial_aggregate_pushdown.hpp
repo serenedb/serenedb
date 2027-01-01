@@ -24,7 +24,8 @@ class Optimizer;
 //! joins when this can reduce join work
 class PartialAggregatePushdown : public LogicalOperatorVisitor {
  public:
-  explicit PartialAggregatePushdown(Optimizer& optimizer);
+  explicit PartialAggregatePushdown(Optimizer& optimizer_p)
+    : optimizer(optimizer_p) {}
 
   void VisitOperator(std::unique_ptr<LogicalOperator>& op) override;
 
@@ -40,9 +41,6 @@ class PartialAggregatePushdown : public LogicalOperatorVisitor {
   //! One-sided eager group-by: push a partial aggregate (via state export)
   //! below the join on one side only.
   bool TryPushdownAggregate(std::unique_ptr<LogicalOperator>& op);
-  std::unique_ptr<Expression> VisitReplace(
-    BoundColumnRefExpression& expr,
-    std::unique_ptr<Expression>* expr_ptr) override;
 
  private:
   Optimizer& optimizer;

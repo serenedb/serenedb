@@ -1,0 +1,68 @@
+control substitution on
+
+statement ok
+CREATE TABLE runes (hero TEXT, damage INT, bonus INT, backpack TEXT[]);
+
+statement count 4
+INSERT INTO runes VALUES
+  ('Pudge', 322, 1, ['hook', NULL, 'ward']),
+  ('Rubick', NULL, 2, ['blink']),
+  ('Riki', 100, NULL, NULL),
+  ('Chinchopa', 17, 3, []);
+
+statement ok
+SET debug_verification = true;
+
+foreach mode verify_vectors verify_functions
+
+statement ok
+SET debug_verification_mode = '${mode}';
+
+statement ok
+SET sdb_faults = 'verify_vector_dictionary_expression';
+
+query
+SELECT upper(hero) AS caster, damage * bonus AS total, length(backpack) AS items,
+       list_extract(backpack, bonus) AS stolen
+FROM runes ORDER BY hero;
+----
+caster	total	items	stolen
+CHINCHOPA	51	0	NULL
+PUDGE	322	3	hook
+RIKI	NULL	NULL	NULL
+RUBICK	NULL	1	NULL
+
+query
+SELECT count(damage * bonus) AS combos, sum(damage * bonus) AS dealt,
+       min(damage) FILTER (WHERE bonus IS NULL) AS invisible,
+       sum(length(backpack)) AS slots FROM runes;
+----
+combos	dealt	invisible	slots
+2	373	100	4
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+SET sdb_faults = 'verify_vector_nested_shuffle';
+
+query
+SELECT hero, list_reverse(backpack) AS flipped,
+       (struct_pack(player := hero, items := backpack)).items[1] AS first_item
+FROM runes WHERE bonus IS NOT NULL ORDER BY hero;
+----
+hero	flipped	first_item
+Chinchopa	{}	NULL
+Pudge	{ward,NULL,hook}	hook
+Rubick	{blink}	blink
+
+statement ok
+RESET sdb_faults;
+
+endloop
+
+statement ok
+RESET debug_verification_mode;
+
+statement ok
+RESET debug_verification;

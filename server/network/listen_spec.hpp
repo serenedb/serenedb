@@ -84,8 +84,6 @@ struct ListenSpec {
 // empty. Fatal (SDB_FATAL) on any error -- this runs once at startup.
 std::vector<ListenSpec> ParseListenSpecs(std::span<const std::string> urls);
 
-std::string PercentDecode(std::string_view value);
-
 bool ParseBoolParam(std::string_view value, std::string_view key,
                     std::string_view url);
 

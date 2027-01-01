@@ -71,19 +71,18 @@ bool TextToReg(duckdb::Vector& source, duckdb::Vector& result,
   const auto& session =
     irs::utils::downCast<RegInputState>(*parameters.local_state).session;
   irs::pg::SqlErrorData error;
-  bool converted = true;
-  duckdb::UnaryExecutor::Execute<duckdb::string_t, int64_t>(
-    source, result, count,
-    [&](const duckdb::string_t& text) -> std::optional<int64_t> {
-      if (const auto oid = RegIn(session, Kind, text.AsView(),
-                                 parameters.error_message ? &error : nullptr)) {
-        return static_cast<int64_t>(*oid);
+  return irs::pg::ConvertValues<duckdb::string_t, int64_t>(
+    source, result, count, parameters,
+    [&](const duckdb::string_t& text,
+        int64_t& value) -> std::optional<irs::pg::SqlErrorData> {
+      const auto oid = RegIn(session, Kind, text.AsView(),
+                             parameters.error_message ? &error : nullptr);
+      if (!oid) {
+        return std::move(error);
       }
-      InputError(std::move(error), parameters);
-      converted = false;
+      value = static_cast<int64_t>(*oid);
       return std::nullopt;
     });
-  return converted;
 }
 
 template<RegKind Kind>

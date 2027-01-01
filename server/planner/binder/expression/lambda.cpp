@@ -15,6 +15,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/function.hpp"
@@ -59,10 +61,10 @@ static idx_t GetLambdaParamIndex(
 BindResult ExpressionBinder::BindExpression(
   LambdaExpression& expr, idx_t depth,
   const std::vector<LogicalType>& function_child_types,
-  optional_ptr<bind_lambda_function_t> bind_lambda_function,
-  optional_ptr<BindLambdaContext> bind_lambda_context) {
+  optional_ptr<bind_lambda_function_t> bind_lambda_function) {
   if (!bind_lambda_function) {
-    return BindResult("invalid lambda expression");
+    return BIND_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("invalid lambda expression"), CURSOR_POS(expr));
   }
 
   // extract and verify lambda parameters to create dummy columns
@@ -74,8 +76,8 @@ BindResult ExpressionBinder::BindExpression(
     column_aliases.push_back(column_ref.get().ToString());
   }
   for (idx_t i = 0; i < column_names.size(); i++) {
-    column_types.push_back((*bind_lambda_function)(
-      context, function_child_types, i, bind_lambda_context));
+    column_types.push_back(
+      (*bind_lambda_function)(context, function_child_types, i));
   }
 
   // base table alias
@@ -104,7 +106,7 @@ BindResult ExpressionBinder::BindExpression(
   std::move(pop_lambda_binding).Invoke();
 
   if (result.HasError()) {
-    result.error.Throw();
+    irs::ThrowSqlError(std::move(*result.error));
   }
 
   auto bound_lambda = std::make_unique<BoundLambdaExpression>(
@@ -119,7 +121,6 @@ void ExpressionBinder::TransformCapturedLambdaColumn(
   std::unique_ptr<Expression>& replacement,
   BoundLambdaExpression& bound_lambda_expr,
   const optional_ptr<bind_lambda_function_t> bind_lambda_function,
-  const optional_ptr<BindLambdaContext> bind_lambda_context,
   const std::vector<LogicalType>& function_child_types) {
   // check if the original expression is a lambda parameter
   if (original->GetExpressionClass() == ExpressionClass::BOUND_LAMBDA_REF) {
@@ -150,12 +151,12 @@ void ExpressionBinder::TransformCapturedLambdaColumn(
       }
 
       // error resolving the lambda index
-      throw InternalException("Failed to bind lambda parameter internally");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Failed to bind lambda parameter internally"));
     }
     // refers to a lambda parameter inside the current lambda function
     auto logical_type = (*bind_lambda_function)(
-      context, function_child_types, bound_lambda_ref.Binding().column_index,
-      bind_lambda_context);
+      context, function_child_types, bound_lambda_ref.Binding().column_index);
     auto index = bound_lambda_expr.ParameterCount() -
                  bound_lambda_ref.Binding().column_index - 1;
     replacement =
@@ -179,10 +180,12 @@ void ExpressionBinder::TransformCapturedLambdaColumn(
 std::unique_ptr<Expression> ExpressionBinder::CaptureLambdaColumns(
   BoundLambdaExpression& bound_lambda_expr, Expression& expr,
   const optional_ptr<bind_lambda_function_t> bind_lambda_function,
-  const optional_ptr<BindLambdaContext> bind_lambda_context,
   const std::vector<LogicalType>& function_child_types) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
-    throw BinderException("subqueries in lambda expressions are not supported");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("subqueries in lambda expressions are not supported"),
+      CURSOR_POS(expr));
   }
 
   // lambdas are bound depth-first, so an inner lambda has already had its own
@@ -211,8 +214,7 @@ std::unique_ptr<Expression> ExpressionBinder::CaptureLambdaColumns(
     auto original = expr.Copy();
     std::unique_ptr<Expression> replacement;
     TransformCapturedLambdaColumn(original, replacement, bound_lambda_expr,
-                                  bind_lambda_function, bind_lambda_context,
-                                  function_child_types);
+                                  bind_lambda_function, function_child_types);
     replacement->Verify();
     return replacement;
   }
@@ -220,9 +222,8 @@ std::unique_ptr<Expression> ExpressionBinder::CaptureLambdaColumns(
   // recursively enumerate the children of the expression
   ExpressionIterator::EnumerateChildren(
     expr, [&](std::unique_ptr<Expression>& child) {
-      auto replacement =
-        CaptureLambdaColumns(bound_lambda_expr, *child, bind_lambda_function,
-                             bind_lambda_context, function_child_types);
+      auto replacement = CaptureLambdaColumns(
+        bound_lambda_expr, *child, bind_lambda_function, function_child_types);
       if (replacement) {
         child = std::move(replacement);
       }

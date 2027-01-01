@@ -11,6 +11,8 @@
 
 #include "iresearch/types/cast/variant/json_writer.hpp"
 #include "iresearch/types/variant/variant.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/scalar/variant/functions.hpp"
 #include "server/function/scalar/variant/path_function.hpp"
 
@@ -39,7 +41,8 @@ class VariantStringWriter {
     const auto text =
       json_writer.WriteText(*node, string_writer.GetHeap(), error);
     if (!text) {
-      throw SerializationException(error.c_str());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                      ERR_MSG(error));
     }
 
     string_writer.WriteStringRef(*text);

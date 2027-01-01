@@ -1,0 +1,74 @@
+statement ok
+CREATE TABLE combo AS SELECT * FROM (VALUES
+    (1, 'hook', 100), (2, 'rot', 22), (3, 'dismember', 200)
+) hits(tick, spell, damage);
+
+query
+SELECT (SELECT dealt FROM combo MATCH_RECOGNIZE (
+    ORDER BY tick MEASURES sum(openers.damage) AS dealt
+    PATTERN (h r d) SUBSET openers = (h, r)
+    DEFINE h AS spell = 'hook', r AS spell = 'rot', d AS spell = 'dismember'
+)) AS before_ult
+FROM range(2) GROUP BY (SELECT dealt FROM combo MATCH_RECOGNIZE (
+    ORDER BY tick MEASURES sum(openers.damage) AS dealt
+    PATTERN (h r d) SUBSET openers = (r, d)
+    DEFINE h AS spell = 'hook', r AS spell = 'rot', d AS spell = 'dismember'
+));
+----
+before_ult
+122
+
+query
+SELECT (SELECT dealt FROM combo MATCH_RECOGNIZE (
+    ORDER BY tick MEASURES sum(finishers.damage) AS dealt
+    PATTERN (h r d) SUBSET finishers = (r, d), openers = (h, r)
+    DEFINE h AS spell = 'hook', r AS spell = 'rot', d AS spell = 'dismember'
+)) AS after_hook
+FROM range(2) GROUP BY (SELECT dealt FROM combo MATCH_RECOGNIZE (
+    ORDER BY tick MEASURES sum(finishers.damage) AS dealt
+    PATTERN (h r d) SUBSET finishers = (h, r)
+    DEFINE h AS spell = 'hook', r AS spell = 'rot', d AS spell = 'dismember'
+));
+----
+after_hook
+222
+
+query
+SELECT (SELECT count(*) FROM combo MATCH_RECOGNIZE (
+    ORDER BY tick MEASURES match_number() AS streak ALL ROWS PER MATCH PATTERN (h r d)
+    DEFINE h AS spell = 'hook', r AS spell = 'rot', d AS spell = 'dismember'
+)) AS hits
+FROM range(2) GROUP BY (SELECT count(*) FROM combo MATCH_RECOGNIZE (
+    ORDER BY tick MEASURES match_number() AS streak ONE ROW PER MATCH PATTERN (h r d)
+    DEFINE h AS spell = 'hook', r AS spell = 'rot', d AS spell = 'dismember'
+));
+----
+hits
+3
+
+query
+SELECT (SELECT dealt FROM combo MATCH_RECOGNIZE (
+    ORDER BY tick MEASURES sum(damage) AS dealt PATTERN (hit+) DEFINE hit AS damage > 0
+)) AS total
+FROM range(2) GROUP BY (SELECT dealt FROM (SELECT * FROM combo WHERE spell <> 'rot') MATCH_RECOGNIZE (
+    ORDER BY tick MEASURES sum(damage) AS dealt PATTERN (hit+) DEFINE hit AS damage > 0
+));
+----
+total
+322
+
+statement error
+SELECT * FROM combo MATCH_RECOGNIZE (
+    ORDER BY tick MEASURES first(classifier(hit.spell)) AS first_hit PATTERN (hit+) DEFINE hit AS damage > 0
+);
+----
+db error: ERROR: CLASSIFIER() takes a pattern variable, or nothing for the match as a whole
+
+
+statement error
+SELECT * FROM combo MATCH_RECOGNIZE (
+    ORDER BY tick MEASURES count(*) AS hits PATTERN (hit+)
+    DEFINE hit AS arg_max(spell, damage) = 'hook'
+);
+----
+db error: ERROR: An aggregate in a DEFINE condition reads one expression of the match's rows, so ARG_MAX() is not supported there yet

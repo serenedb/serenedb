@@ -1,0 +1,36 @@
+statement ok
+CREATE TABLE offset_rows AS SELECT i::INTEGER AS i FROM range(245760) t(i);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+INSERT INTO offset_rows VALUES (-1);
+
+statement ok
+SET disabled_optimizers = 'statistics_propagation';
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT i FROM offset_rows ORDER BY i LIMIT 1 OFFSET 1;
+----
+i
+0
+
+query
+SELECT i FROM offset_rows ORDER BY i LIMIT 1 OFFSET 122880;
+----
+i
+122879
+
+query
+SELECT count(*) AS n, min(i) AS first_i, max(i) AS last_i
+FROM (SELECT i FROM offset_rows ORDER BY i OFFSET 200000) remaining;
+----
+n	first_i	last_i
+45761	199999	245759
+
+statement ok
+RESET sdb_faults;

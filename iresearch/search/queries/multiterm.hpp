@@ -28,6 +28,7 @@
 #include "iresearch/search/queries/builder_impl.hpp"
 #include "iresearch/search/queries/estimate.hpp"
 #include "iresearch/search/queries/multiterm_state.hpp"
+#include "iresearch/search/terms/multiterm_collector.hpp"
 
 namespace irs {
 
@@ -48,7 +49,9 @@ class MultiTermQuery : public QueryBuilderImpl<MultiTermQuery> {
 
   ScoreMergeType MergeType() const noexcept { return _merge_type; }
 
-  void Visit(PreparedStateVisitor& visitor, score_t boost) const final;
+  void Visit(PreparedStateVisitor& visitor, score_t boost) const final {
+    visitor.Visit(*this, _state, boost * _boost);
+  }
 
   score_t Boost() const noexcept final { return _boost; }
 
@@ -59,5 +62,23 @@ class MultiTermQuery : public QueryBuilderImpl<MultiTermQuery> {
 };
 
 extern template class QueryBuilderImpl<MultiTermQuery>;
+
+template<typename Terms, typename... Args>
+QueryBuilder::ptr PrepareTermsOf(const SegmentView& segment,
+                                 const PrepareContext& ctx,
+                                 const TermReader* reader, ScoreMergeType merge,
+                                 const Args&... args) {
+  if (!reader) {
+    return QueryBuilder::Empty();
+  }
+  auto query = std::make_unique<MultiTermQuery>(segment, ctx.boost, merge);
+  MultiTermVisitor visitor{ctx, query->State(), *reader};
+  Terms terms{*reader, args...};
+  if (!terms.next()) {
+    return QueryBuilder::Empty();
+  }
+  VisitTerms(terms, visitor);
+  return MultiTermQuery::Finish(std::move(query), ctx);
+}
 
 }  // namespace irs

@@ -24,6 +24,7 @@
 #include <utility>
 
 #include "iresearch/types/interval.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/text/civil_date.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
@@ -47,13 +48,10 @@ struct NanosInstant {
 };
 
 NanosInstant SplitNanos(int64_t value) {
-  auto micros = value / Interval::NANOS_PER_MICRO;
-  auto nanos = value % Interval::NANOS_PER_MICRO;
-  if (nanos < 0) {
-    micros--;
-    nanos += Interval::NANOS_PER_MICRO;
-  }
-  return {micros, nanos};
+  return {
+    DateTrunc::FloorDiv(value, Interval::NANOS_PER_MICRO),
+    DateTrunc::FloorMod(value, Interval::NANOS_PER_MICRO),
+  };
 }
 
 TimestampComponents CivilFields(int64_t value, int64_t offset,
@@ -79,16 +77,14 @@ TimestampComponents CivilFields(int64_t value, int64_t offset,
   return fields;
 }
 
-char* WriteTimestampFields(TimestampComponents fields, char* out) {
-  char micro_buffer[9];
-  const auto time_length = TimeToStringCast::MicrosLength(
-    fields.microsecond, micro_buffer, fields.nanosecond);
+char* WriteTimestampFields(const TimestampComponents& fields, char* out) {
   out +=
     DateToStringCast::WriteFields(fields.year, fields.month, fields.day, out);
   *out++ = ' ';
-  TimeToStringCast::Format(out, time_length, fields.hour, fields.minute,
-                           fields.second, 0, micro_buffer);
-  return out + time_length;
+  const auto time = Time::FromTime(fields.hour, fields.minute, fields.second,
+                                   fields.microsecond);
+  return out + WriteCivilTime<9>(out, time.value * Interval::NANOS_PER_MICRO +
+                                        fields.nanosecond);
 }
 
 template<int64_t UNITS_PER_DAY>

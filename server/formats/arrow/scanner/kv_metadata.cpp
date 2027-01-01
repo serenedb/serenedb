@@ -23,8 +23,7 @@
 #include "server/formats/multi_file/reader.hpp"
 #include "server/function/table_function.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 namespace {
 
 struct ArrowKvMetadataRow {
@@ -74,7 +73,7 @@ void CollectMetadata(const ArrowSchema* schema, std::vector<Value>& path,
   for (int64_t i = 0; i < schema->n_children; i++) {
     auto child = schema->children[i];
     std::string name = child->name ? child->name : "";
-    name.resize(irs::utf8_utils::MakeValid(&name[0], name.size()));
+    name.resize(irs::utf8_utils::MakeValid(name.data(), name.size()));
     path.emplace_back(name);
     CollectMetadata(child, path, rows);
     path.pop_back();
@@ -157,5 +156,4 @@ void RegisterArrowKvMetadata(BuiltinFunctions& loader) {
   loader.AddFunction(MultiFileReader::CreateFunctionSet(function));
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

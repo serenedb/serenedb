@@ -26,8 +26,6 @@ BaseReservoirSampling::BaseReservoirSampling(int64_t seed) : random(seed) {
   num_entries_seen_total = 0;
 }
 
-BaseReservoirSampling::BaseReservoirSampling() : BaseReservoirSampling(1) {}
-
 std::unique_ptr<BaseReservoirSampling> BaseReservoirSampling::Copy() {
   auto ret = std::make_unique<BaseReservoirSampling>(1);
   ret->reservoir_weights = reservoir_weights;
@@ -37,25 +35,6 @@ std::unique_ptr<BaseReservoirSampling> BaseReservoirSampling::Copy() {
   ret->num_entries_to_skip_b4_next_sample = num_entries_to_skip_b4_next_sample;
   ret->num_entries_seen_total = num_entries_seen_total;
   return ret;
-}
-
-void BaseReservoirSampling::InitializeReservoirWeights(idx_t cur_size,
-                                                       idx_t sample_size) {
-  //! 1: The first m items of V are inserted into R
-  //! first we need to check if the reservoir already has "m" elements
-  //! 2. For each item vi ∈ R: Calculate a key ki = random(0, 1)
-  //! we then define the threshold to enter the reservoir T_w as the minimum key
-  //! of R we use a priority queue to extract the minimum key in O(1) time
-  if (cur_size == sample_size) {
-    //! 2. For each item vi ∈ R: Calculate a key ki = random(0, 1)
-    //! we then define the threshold to enter the reservoir T_w as the minimum
-    //! key of R we use a priority queue to extract the minimum key in O(1) time
-    for (idx_t i = 0; i < sample_size; i++) {
-      double k_i = random.NextRandom();
-      reservoir_weights.emplace(-k_i, i);
-    }
-    SetNextEntry();
-  }
 }
 
 void BaseReservoirSampling::SetNextEntry() {

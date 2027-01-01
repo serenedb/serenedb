@@ -1,0 +1,48 @@
+# Only the lock that a REPEATABLE READ transaction has anyway is supported.
+statement ok
+CREATE TABLE ltu_items (a INTEGER);
+
+statement error
+LOCK TABLE ltu_items;
+----
+db error: ERROR: LOCK TABLE IN ACCESS EXCLUSIVE MODE is not supported
+HINT: Only ACCESS SHARE is: a REPEATABLE READ transaction keeps reading the tables as they were when it began.
+
+
+statement error (0A000)
+LOCK TABLE ltu_items IN ACCESS EXCLUSIVE MODE NOWAIT;
+
+statement error (0A000)
+LOCK TABLE ltu_items IN ROW SHARE MODE NOWAIT;
+
+statement error (0A000)
+LOCK TABLE ltu_items IN ROW EXCLUSIVE MODE NOWAIT;
+
+statement error (0A000)
+LOCK TABLE ltu_items IN SHARE UPDATE EXCLUSIVE MODE NOWAIT;
+
+statement error (0A000)
+LOCK TABLE ltu_items IN SHARE MODE NOWAIT;
+
+statement error (0A000)
+LOCK TABLE ltu_items IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+
+statement error (0A000)
+LOCK TABLE ltu_items IN EXCLUSIVE MODE NOWAIT;
+
+statement ok
+BEGIN ISOLATION LEVEL READ COMMITTED;
+
+statement error
+LOCK TABLE ltu_items IN ACCESS SHARE MODE;
+----
+db error: ERROR: LOCK TABLE is supported only in REPEATABLE READ transactions
+
+
+statement ok
+ROLLBACK;
+
+statement error
+LOCK TABLE ltu_items IN ACCESS SHARE;
+----
+<REGEX>:(?s).*syntax error at .*

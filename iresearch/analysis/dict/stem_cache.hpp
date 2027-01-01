@@ -25,6 +25,7 @@
 #include <string_view>
 
 #include "iresearch/analysis/dict/string_table.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 
 struct sb_stemmer;

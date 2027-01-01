@@ -30,10 +30,12 @@
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/cache.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/function/scalar/date/date_part_reader.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/optimizer/compressed_materialization/bucket_composition.hpp"
 #include "server/optimizer/expression_rewriter.hpp"
@@ -189,12 +191,7 @@ bool IsGregorian(const BoundFunctionExpression& func, const Expression& input) {
 
 DatePartSpecifier ConstantPart(const Expression& expr) {
   auto part = DatePartSpecifier::INVALID;
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    const auto& value = downCast<BoundConstantExpression>(expr).GetValue();
-    if (!value.IsNull() && value.type().id() == LogicalTypeId::VARCHAR) {
-      TryGetDatePartSpecifier(StringValue::Get(value), part);
-    }
-  }
+  TryGetConstantPart(expr, part);
   return part;
 }
 
@@ -249,15 +246,12 @@ optional_idx ArithmeticInput(const BoundFunctionExpression& func,
   }
   const idx_t input = children[0]->IsFoldable() ? 1 : 0;
   auto& constant = *children[1 - input];
+  const auto* constant_value = BoundConstantExpression::TryGetNotNull(constant);
   if (children[input]->IsFoldable() || !constant.IsFoldable() ||
-      (input == 1 && !allow_constant_left) ||
-      constant.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+      (input == 1 && !allow_constant_left) || !constant_value) {
     return optional_idx();
   }
-  const auto& value = downCast<BoundConstantExpression>(constant).GetValue();
-  if (value.IsNull()) {
-    return optional_idx();
-  }
+  const auto& value = *constant_value;
   const auto& input_type = children[input]->GetReturnType();
   if (integral_handled_elsewhere && input_type.IsIntegral() &&
       value.type().IsIntegral()) {
@@ -316,15 +310,11 @@ bool AddZones(const std::vector<std::unique_ptr<Expression>>& children,
     if (children[i]->GetReturnType().id() != LogicalTypeId::VARCHAR) {
       continue;
     }
-    if (children[i]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+    const auto* zone = BoundConstantExpression::TryGetText(*children[i]);
+    if (!zone) {
       return false;
     }
-    const auto& zone =
-      downCast<BoundConstantExpression>(*children[i]).GetValue();
-    if (zone.IsNull()) {
-      return false;
-    }
-    zones.push_back(StringValue::Get(zone));
+    zones.push_back(*zone);
   }
   return true;
 }
@@ -467,11 +457,11 @@ class Evaluator {
         }
         offset += count;
       }
-    } catch (const OutOfRangeException&) {
+    } catch (const irs::NumericValueOutOfRange&) {
       return Outcome::OUT_OF_RANGE;
-    } catch (const ConversionException&) {
+    } catch (const irs::DatetimeFieldOverflow&) {
       return Outcome::OUT_OF_RANGE;
-    } catch (...) {
+    } catch (const irs::SqlError&) {
       return Outcome::UNKNOWN;
     }
     return Outcome::VALUE;
@@ -553,15 +543,67 @@ struct Bounds {
   Boundary upper;
 };
 
-bool ZoneMonotone(ClientContext& context, const std::vector<std::string>& zones,
+bool AddKeysAtTransitions(ClientContext& context, const Chain& chain,
+                          const Domain& domain, int64_t from, int64_t to,
+                          std::vector<int64_t>& keys) {
+  const auto collect = [&](int64_t first, int64_t last,
+                           std::vector<int64_t>& transitions) {
+    return MonotonePredicateRule::zone_transitions &&
+           MonotonePredicateRule::zone_transitions(
+             context, chain.zones,
+             std::saturating_sub(first, TRANSITION_MARGIN),
+             std::saturating_add(last, TRANSITION_MARGIN), transitions);
+  };
+  const auto add = [&](int64_t key) {
+    keys.push_back(key - 1);
+    keys.push_back(key);
+  };
+  std::reference_wrapper<Expression> step(chain.root);
+  for (idx_t depth = 1; depth <= chain.path.size(); depth++) {
+    step = *BucketRewriteInput(step.get(), chain.path[depth - 1]);
+    if (step.get().GetReturnType().id() != LogicalTypeId::TIMESTAMP_TZ) {
+      continue;
+    }
+    std::vector<int64_t> transitions;
+    if (depth == chain.path.size()) {
+      if (!collect(from, to, transitions)) {
+        return false;
+      }
+      absl::c_for_each(transitions, add);
+      continue;
+    }
+    Chain inner(step.get());
+    inner.path.assign(chain.path.begin() + depth, chain.path.end());
+    Evaluator input(context, inner, domain);
+    Value first;
+    Value last;
+    if (input.Evaluate(from, first) != Outcome::VALUE ||
+        input.Evaluate(to, last) != Outcome::VALUE ||
+        !collect(first.GetValueUnsafe<int64_t>(),
+                 last.GetValueUnsafe<int64_t>(), transitions)) {
+      return false;
+    }
+    for (const auto transition : transitions) {
+      const auto passes = FirstKey(
+        input, domain,
+        [&](const Value& instant) {
+          return instant.GetValueUnsafe<int64_t>() >= transition;
+        },
+        from);
+      if (!passes.known) {
+        return false;
+      }
+      if (passes.found && passes.key != domain.min_key) {
+        add(passes.key);
+      }
+    }
+  }
+  return true;
+}
+
+bool ZoneMonotone(ClientContext& context, const Chain& chain,
                   Evaluator& evaluator, const Domain& domain,
                   const Bounds& bounds) {
-  if (domain.type.id() != LogicalTypeId::TIMESTAMP_TZ) {
-    return true;
-  }
-  if (!MonotonePredicateRule::zone_transitions) {
-    return false;
-  }
   int64_t from = std::numeric_limits<int64_t>::max();
   int64_t to = std::numeric_limits<int64_t>::min();
   for (auto boundary : {bounds.lower, bounds.upper}) {
@@ -574,16 +616,9 @@ bool ZoneMonotone(ClientContext& context, const std::vector<std::string>& zones,
   if (from > to) {
     return true;
   }
-  std::vector<int64_t> transitions;
-  if (!MonotonePredicateRule::zone_transitions(
-        context, zones, std::saturating_sub(from, TRANSITION_MARGIN),
-        std::saturating_add(to, TRANSITION_MARGIN), transitions)) {
-    return false;
-  }
   std::vector<int64_t> keys;
-  for (auto transition : transitions) {
-    keys.push_back(transition - 1);
-    keys.push_back(transition);
+  if (!AddKeysAtTransitions(context, chain, domain, from, to, keys)) {
+    return false;
   }
   std::vector<Value> values;
   if (evaluator.Evaluate(keys, values) != Outcome::VALUE) {
@@ -745,7 +780,7 @@ struct RangeBuilder {
   }
 
   std::unique_ptr<Expression> NullCheck(ExpressionType type) const {
-    return ExpressionFilter::CreateNullCheckExpression(input.Copy(), type);
+    return std::make_unique<BoundOperatorExpression>(type, input.Copy());
   }
 
   std::unique_ptr<Expression> NullSafe(ExpressionType type,
@@ -794,7 +829,7 @@ struct Search {
       }
       const auto key = domain.Key(*guess);
       return key < domain.min_key || key > domain.max_key ? 0 : key;
-    } catch (...) {
+    } catch (const irs::SqlError&) {
       return 0;
     }
   }
@@ -817,7 +852,7 @@ struct Search {
 
   bool Verified(const Bounds& bounds) {
     return bounds.lower.known && bounds.upper.known &&
-           ZoneMonotone(context, chain.zones, evaluator, domain, bounds);
+           ZoneMonotone(context, chain, evaluator, domain, bounds);
   }
 
   ClientContext& context;

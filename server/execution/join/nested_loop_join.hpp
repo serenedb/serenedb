@@ -32,7 +32,9 @@ class PhysicalNestedLoopJoin : public PhysicalComparisonJoin {
   PhysicalNestedLoopJoin(PhysicalPlan& physical_plan, LogicalComparisonJoin& op,
                          PhysicalOperator& left, PhysicalOperator& right,
                          std::vector<JoinCondition> cond, JoinType join_type,
-                         idx_t estimated_cardinality);
+                         idx_t estimated_cardinality)
+    : PhysicalNestedLoopJoin(physical_plan, op, left, right, std::move(cond),
+                             join_type, estimated_cardinality, nullptr) {}
 
  public:
   // Operator Interface

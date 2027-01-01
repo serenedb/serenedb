@@ -1,0 +1,68 @@
+statement ok
+CREATE VIEW samples AS
+SELECT i, TIMESTAMP '2026-01-01' + i * INTERVAL '1 second' AS ts,
+       CASE WHEN i < 32 THEN 1 ELSE 2 END AS k,
+       otel_exponential_histogram(0, 0, 0, [1, 1], 0, []) AS h
+FROM range(64) AS t(i);
+
+query
+WITH frames AS (
+    SELECT i, otel_predict_linear(i, ts, k) OVER w AS prediction,
+           otel_histogram_quantile(0.5, [1, 1], [k]) OVER w AS median,
+           otel_histogram_fraction(0, k, h) OVER w AS fraction
+    FROM samples
+    WINDOW w AS (PARTITION BY k ORDER BY i ROWS BETWEEN 23 PRECEDING AND CURRENT ROW)
+)
+SELECT i, round(prediction, 6) AS prediction, round(median, 6) AS median, round(fraction, 6) AS fraction
+FROM frames
+WHERE i IN (0, 1, 31, 32, 33, 63)
+ORDER BY i;
+----
+i	prediction	median	fraction
+0	NULL	1	0
+1	2	1	0
+31	32	1	0
+32	NULL	2	0.5
+33	35	2	0.5
+63	65	2	0.5
+
+statement error
+SELECT otel_predict_linear(i, ts, k) OVER (ORDER BY i ROWS BETWEEN 23 PRECEDING AND CURRENT ROW)
+FROM samples;
+----
+db error: ERROR: otel_predict_linear(): all rows of a group must have the same seconds
+
+
+statement error
+SELECT otel_histogram_quantile(0.5, [1, 1], [k]) OVER (ORDER BY i ROWS BETWEEN 23 PRECEDING AND CURRENT ROW)
+FROM samples;
+----
+db error: ERROR: otel_histogram_quantile(): all rows of a group must have the same quantile and explicit_bounds
+
+
+statement error
+SELECT otel_histogram_fraction(0, k, h) OVER (ORDER BY i ROWS BETWEEN 23 PRECEDING AND CURRENT ROW)
+FROM samples;
+----
+db error: ERROR: otel_histogram_fraction(): all rows of a group must have the same lower and upper
+
+
+query
+WITH frames AS (
+    SELECT i, otel_predict_linear(i, ts, k) FILTER (WHERE k = 1) OVER w AS prediction,
+           otel_histogram_quantile(0.5, [1, 1], [k]) FILTER (WHERE k = 2) OVER w AS median,
+           otel_histogram_fraction(0, k, h) FILTER (WHERE k = 2) OVER w AS fraction
+    FROM samples
+    WINDOW w AS (ORDER BY i ROWS BETWEEN 23 PRECEDING AND CURRENT ROW)
+)
+SELECT i, round(prediction, 6) AS prediction, round(median, 6) AS median, round(fraction, 6) AS fraction
+FROM frames
+WHERE i IN (31, 32, 53, 54, 55)
+ORDER BY i;
+----
+i	prediction	median	fraction
+31	32	NULL	NULL
+32	32	2	0.5
+53	32	2	0.5
+54	NULL	2	0.5
+55	NULL	2	0.5

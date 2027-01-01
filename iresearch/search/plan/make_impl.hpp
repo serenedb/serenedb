@@ -60,11 +60,7 @@ typename Family::Result ScoredMaker<Family, Kind, Query>::Make(
     return ConstantMaker<Family, Kind, Query>::Make(
       query, ctx, AllDocsScoreOf(query, scoring));
   } else {
-    const auto record = query.Stats(scoring);
-    const ScoreArgs args{.scorer = record.scorer,
-                         .stats = record.stats,
-                         .fetcher = scoring.fetcher,
-                         .boost = query.Boost()};
+    const auto args = ArgsOf(query, scoring);
     if (const auto value = ConstantOf(Kind{}, query, args)) {
       return ConstantMaker<Family, Kind, Query>::Make(query, ctx, *value);
     }

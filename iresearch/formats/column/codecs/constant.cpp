@@ -75,8 +75,8 @@ void FillValidity(const ColumnSegment& segment, duckdb::Vector& result,
                   idx_t start, idx_t count) {
   SDB_ASSERT(segment.stats.CanHaveNull());
   SDB_ASSERT(count != 0);
-  SetInvalidRange(duckdb::FlatVector::ValidityMutable(result), start,
-                  start + count);
+  duckdb::FlatVector::ValidityMutable(result).SetInvalidRange(start,
+                                                              start + count);
 }
 
 void ScanValidity(const ColumnSegment& segment, ColumnScanState&,
@@ -148,7 +148,7 @@ template<typename T, typename F>
 void WithValue(const ColumnSegment& segment, const duckdb::BufferHandle* bytes,
                duckdb::Vector& result, F&& f) {
   if constexpr (kStored<T>) {
-    Resolve(segment.column.Output(), [&]<ColumnOutput O>() {
+    Resolve(segment.column.Output(), [&]<ColumnOutput O> {
       f(Owned(OutputOf<O>(StoredValue(segment, bytes), segment.column.Args()),
               result));
     });
@@ -240,12 +240,39 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
 }
 
 template<typename T>
+DistinctScan DistinctValues(const ColumnSegment& segment,
+                            ColumnScanState& state, uint64_t rows, idx_t,
+                            duckdb::TableFilterState*, duckdb::Vector& result) {
+  Scan<T>(segment, state, 1, result, 0,
+          duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
+  return {.values = 1, .rows = rows, .different = 1};
+}
+
+MarkedRows MarkChanges(const ColumnSegment& segment, ColumnScanState&,
+                       uint32_t rows, uint64_t* changes) {
+  std::fill_n(changes, (rows + 63) / 64, uint64_t{0});
+  return {.known_until = segment.count, .same_until = segment.count};
+}
+
+template<typename T>
+uint64_t RepeatRuns(const ColumnSegment& segment, ColumnScanState& state,
+                    const uint64_t*, idx_t count, duckdb::Vector& result,
+                    idx_t result_offset) {
+  Scan<T>(segment, state, count, result, result_offset,
+          duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
+  return segment.count;
+}
+
+template<typename T>
 constexpr DecompressionFunction kDecompression{
   .init_scan = InitScan,
   .scan = Scan<T>,
   .select = Select<T>,
   .filter = Filter<T>,
   .fetch_rows = FetchRows<T>,
+  .distinct_values = DistinctValues<T>,
+  .mark_changes = MarkChanges,
+  .repeat_runs = RepeatRuns<T>,
   .validity = kStored<T> ? CompressionValidity::NoValidityRequired
                          : CompressionValidity::RequiresValidity,
   .filters_only_selected = true,
@@ -337,7 +364,7 @@ bool CompressRows(const Codec& codec, ColumnDataCheckpointData& data) {
   const bool constant =
     physical == duckdb::PhysicalType::VARCHAR
       ? EveryValueIsEqual<duckdb::string_t>(data, stats, bytes)
-      : Resolve<NumericAxis>(physical, [&]<typename T>() {
+      : Resolve<NumericAxis>(physical, [&]<typename T> {
           return EveryValueIsEqual<T>(data, stats, bytes);
         });
   if (!constant) {
@@ -354,7 +381,7 @@ constexpr Codec kCodec{
   .type = duckdb::CompressionType::COMPRESSION_CONSTANT,
   .compression = {&kFunction, 1},
   .decompression = kDecompression<T>,
-  .outputs = TablesOf([]<ColumnOutput>() { return &kDecompression<T>; }),
+  .outputs = TablesOf([]<ColumnOutput> { return &kDecompression<T>; }),
 };
 
 }  // namespace
@@ -367,7 +394,7 @@ const Codec* ConstantCodec(duckdb::PhysicalType physical) {
       return &kCodec<duckdb::string_t>;
     default:
       return Resolve<NumericAxis>(
-        physical, [&]<typename T>() -> const Codec* { return &kCodec<T>; });
+        physical, [&]<typename T> -> const Codec* { return &kCodec<T>; });
   }
 }
 

@@ -35,7 +35,7 @@ struct SpatialJoinPushdownTarget {
 
 class PhysicalSpatialJoin final : public PhysicalJoin {
  public:
-  static constexpr auto TYPE = PhysicalOperatorType::EXTENSION;
+  static constexpr auto TYPE = PhysicalOperatorType::SPATIAL_JOIN;
 
  public:
   PhysicalSpatialJoin(
@@ -130,7 +130,7 @@ class PhysicalSpatialJoin final : public PhysicalJoin {
                            GlobalSourceState& gstate) const override;
 
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;
-  std::string GetName() const override;
+  std::string GetName() const override { return "SPATIAL_JOIN"; }
 };
 
 }  // namespace duckdb

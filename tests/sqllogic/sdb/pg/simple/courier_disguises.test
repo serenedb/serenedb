@@ -1,0 +1,44 @@
+statement ok
+CREATE TABLE courier(hero TEXT, parcel VARIANT, duration INTERVAL[]);
+
+statement count 5
+INSERT INTO courier VALUES
+    ('pudge', 1::INT, [INTERVAL '1 month']),
+    ('riki', 1::BIGINT, [INTERVAL '30 days']),
+    ('sniper', 1::DOUBLE, [INTERVAL '720 hours']),
+    ('chinchopa', '1', [INTERVAL '1 month']),
+    ('bounty hunter', NULL, NULL);
+
+query
+SELECT c.hero, 'INT32' = ANY (
+           SELECT variant_typeof(c.parcel) FROM range(2)
+       ) AS has_int,
+       'VARCHAR' = ANY (
+           SELECT variant_typeof(c.parcel) FROM range(2)
+       ) AS has_text,
+       30 = ANY (
+           SELECT date_part('day', c.duration[1]) FROM range(2)
+       ) AS thirty_days
+FROM courier c ORDER BY c.hero;
+----
+hero	has_int	has_text	thirty_days
+bounty hunter	f	f	NULL
+chinchopa	f	t	f
+pudge	t	f	f
+riki	f	f	t
+sniper	f	f	f
+
+query
+SELECT c.hero, 'INT64' IN (
+    SELECT variant_typeof(c.parcel)
+    FROM unnest(c.duration) d(expiry)
+    WHERE d.expiry = INTERVAL '30 days'
+) AS has_bigint
+FROM courier c ORDER BY c.hero;
+----
+hero	has_bigint
+bounty hunter	f
+chinchopa	f
+pudge	f
+riki	t
+sniper	f

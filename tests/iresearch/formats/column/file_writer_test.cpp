@@ -43,8 +43,9 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_param.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -311,12 +312,12 @@ TEST(ColFileWriterOpenTest, NothingAppendedOpensNoFile) {
 
 TEST(ColFileWriterOpenTest, AFailedOpenFailsEveryLaterAppend) {
   irs::ColFileWriter file{[]() -> irs::ColFileWriter::Output {
-    throw duckdb::IOException("cannot open");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG("cannot open"));
   }};
   const auto chunk = Content(0, 0, irs::ColFileWriter::kChunkSize);
-  EXPECT_THROW(file.Append(chunk), duckdb::IOException);
-  EXPECT_THROW(file.Append("late"), duckdb::IOException);
-  EXPECT_THROW(file.Finish(), duckdb::IOException);
+  EXPECT_THROW(file.Append(chunk), irs::IoError);
+  EXPECT_THROW(file.Append("late"), irs::IoError);
+  EXPECT_THROW(file.Finish(), irs::IoError);
 }
 
 TEST(ColFileWriterWriteErrorTest, AFailedWriteReachesItsWriter) {
@@ -329,10 +330,8 @@ TEST(ColFileWriterWriteErrorTest, AFailedWriteReachesItsWriter) {
   const auto append = [&] {
     try {
       file.Append(chunk);
-    } catch (const duckdb::Exception& e) {
-      EXPECT_EQ(ERRCODE_DISK_FULL,
-                irs::pg::ToSqlError(duckdb::ErrorData{e}).errcode)
-        << e.what();
+    } catch (const irs::SqlException& e) {
+      EXPECT_EQ(ERRCODE_DISK_FULL, e.Code()) << e.what();
       return false;
     }
     return true;
@@ -449,7 +448,8 @@ class FirstCommitFails final : public duckdb::FileWriter {
 
   void Commit(duckdb::idx_t nr_bytes, uint32_t) final {
     if (!std::exchange(_failed, true)) {
-      throw duckdb::IOException("first commit fails");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("first commit fails"));
     }
     _committed.append(reinterpret_cast<const char*>(_window.data()), nr_bytes);
   }
@@ -496,8 +496,8 @@ class RecordingWriter final : public duckdb::FileWriter {
 std::string ErrorOf(const std::function<void()>& write) {
   try {
     write();
-  } catch (const duckdb::Exception& e) {
-    return duckdb::ErrorData{e}.RawMessage();
+  } catch (const irs::SqlException& e) {
+    return e.Message();
   }
   return "no error";
 }

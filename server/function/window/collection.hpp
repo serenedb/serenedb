@@ -82,7 +82,8 @@ class WindowCollection {
 
 class WindowBuilder {
  public:
-  explicit WindowBuilder(WindowCollection& collection);
+  explicit WindowBuilder(WindowCollection& collection)
+    : collection(collection) {}
 
   //! Add a new chunk at the given index
   void Sink(DataChunk& chunk, idx_t input_idx);
@@ -103,19 +104,14 @@ class WindowCursor {
 
   //! The row count of the paged collection
   idx_t Count() const { return paged.size(); }
-  //! Is the scan in range?
-  inline bool RowIsVisible(idx_t row_idx) const {
-    return (row_idx < state.next_row_index &&
-            state.current_row_index <= row_idx);
-  }
   //! The offset of the row in the given state
-  inline sel_t RowOffset(idx_t row_idx) const {
-    D_ASSERT(RowIsVisible(row_idx));
+  sel_t RowOffset(idx_t row_idx) const {
+    D_ASSERT(state.Contains(row_idx));
     return UnsafeNumericCast<sel_t>(row_idx - state.current_row_index);
   }
   //! Seek to the given row
   inline idx_t Seek(idx_t row_idx) {
-    if (!RowIsVisible(row_idx)) {
+    if (!state.Contains(row_idx)) {
       D_ASSERT(paged.inputs.get());
       paged.inputs->Seek(row_idx, state, chunk);
     }
@@ -169,7 +165,7 @@ class WindowCollectionChunkScanner {
   WindowCollectionChunkScanner(const ColumnDataCollection& collection,
                                const std::vector<column_t>& scan_ids,
                                const idx_t begin_idx)
-    : collection(collection), curr_idx(0) {
+    : collection(collection) {
     collection.InitializeScan(state, scan_ids);
     collection.InitializeScanChunk(state, chunk);
 
@@ -205,7 +201,7 @@ class WindowCollectionChunkScanner {
   const ColumnDataCollection& collection;
   ColumnDataScanState state;
   DataChunk chunk;
-  idx_t curr_idx;
+  idx_t curr_idx{0};
 };
 
 class WindowStartMarker {

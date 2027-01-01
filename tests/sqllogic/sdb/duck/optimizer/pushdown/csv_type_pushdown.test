@@ -176,11 +176,12 @@ FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', deli
 3	3
 3	3
 
-# TRY_CAST: column is only used with try_cast
+# TRY_CAST: column is only used with try_cast.
+# CSV reader fails where TRY_CAST gives NULL, so the cast stays above the scan.
 query
 EXPLAIN SELECT TRY_CAST(column00 AS UTINYINT) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|');
 ----
-physical_plan	<!REGEX>:.*PROJECTION.*
+physical_plan	<REGEX>:.*PROJECTION.*CAST.*
 
 query
 SELECT TRY_CAST(column00 AS UTINYINT) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|') ORDER BY 1;

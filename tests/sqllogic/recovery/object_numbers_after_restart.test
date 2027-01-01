@@ -1,0 +1,91 @@
+control substitution on
+
+# integers still pass as object numbers to stored functions after a restart
+statement ok
+CREATE DOMAIN nar_number AS oid;
+
+statement ok
+CREATE FUNCTION nar_class(x regclass) RETURNS oid LANGUAGE sql AS 'SELECT x::oid';
+
+statement ok
+CREATE FUNCTION nar_oid(x oid) RETURNS text LANGUAGE sql AS 'SELECT x::text';
+
+statement ok
+CREATE FUNCTION nar_type(x regtype) RETURNS text LANGUAGE sql AS 'SELECT x::text';
+
+statement ok
+CREATE FUNCTION nar_role(x regrole) RETURNS text LANGUAGE sql AS 'SELECT x::text';
+
+statement ok
+CREATE FUNCTION nar_domain(x nar_number) RETURNS text LANGUAGE sql AS 'SELECT x::text';
+
+statement ok
+CREATE TABLE nar (number oid, class regclass);
+
+statement ok
+INSERT INTO nar VALUES (1259, 1259);
+
+query
+SELECT nar_class(1259::integer) AS i, nar_class(1259::bigint) AS b, nar_class(1259::smallint) AS s;
+----
+i	b	s
+1259	1259	1259
+
+
+query
+SELECT nar_oid(5::integer) AS i, nar_oid(5::bigint) AS b, nar_oid(5::smallint) AS s;
+----
+i	b	s
+5	5	5
+
+
+query
+SELECT nar_type(23::integer) AS type, nar_role(10::integer) AS role, nar_domain(7::integer) AS domain, nar_domain(7::bigint) AS b;
+----
+type	role	domain	b
+integer	postgres	7	7
+
+
+query
+SELECT number = 1259::integer AS number, class = 1259::integer AS class, pg_typeof(COALESCE(class, 1::bigint)) AS type, nar_oid(number) AS call FROM nar;
+----
+number	class	type	call
+t	t	regclass	1259
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT nar_class(1259::integer) AS i, nar_class(1259::bigint) AS b, nar_class(1259::smallint) AS s;
+----
+i	b	s
+1259	1259	1259
+
+
+connection after_crash
+query
+SELECT nar_oid(5::integer) AS i, nar_oid(5::bigint) AS b, nar_oid(5::smallint) AS s;
+----
+i	b	s
+5	5	5
+
+
+connection after_crash
+query
+SELECT nar_type(23::integer) AS type, nar_role(10::integer) AS role, nar_domain(7::integer) AS domain, nar_domain(7::bigint) AS b;
+----
+type	role	domain	b
+integer	postgres	7	7
+
+
+connection after_crash
+query
+SELECT number = 1259::integer AS number, class = 1259::integer AS class, pg_typeof(COALESCE(class, 1::bigint)) AS type, nar_oid(number) AS call FROM nar;
+----
+number	class	type	call
+t	t	regclass	1259

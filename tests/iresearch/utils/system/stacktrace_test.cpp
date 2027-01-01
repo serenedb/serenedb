@@ -20,22 +20,25 @@
 
 #include <absl/strings/match.h>
 
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 
 [[gnu::noinline]] void BreakAnInvariant() {
-  throw duckdb::InternalException("broken invariant");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("broken invariant"));
 }
 
 TEST(StackTraceTest, internal_errors_name_their_frames) {
   try {
     BreakAnInvariant();
     FAIL();
-  } catch (const duckdb::InternalException& e) {
-    const auto message = duckdb::ErrorData{e}.Message();
+  } catch (const irs::InternalError& e) {
+    const auto message = irs::pg::FullMessage(e.Error());
     EXPECT_TRUE(absl::StrContains(message, "BreakAnInvariant()")) << message;
     EXPECT_TRUE(
       absl::StrContains(message, "internal_errors_name_their_frames_Test"))

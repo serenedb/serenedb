@@ -44,7 +44,7 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "tests/iresearch/test_resources.hpp"
@@ -87,7 +87,7 @@ TEST_F(TemporaryFilesTest, CompressedBlockWritesOnlyItsCompressedBytes) {
   duckdb::StandardBufferManager buffer_manager{(test_dir() / "temp").string()};
   auto& fs = irs::Runtime::Get().Files();
   const auto uncompressed_file =
-    absl::StrCat("storage_", DEFAULT_BLOCK_ALLOC_SIZE, "-");
+    absl::StrCat("storage_", duckdb::DEFAULT_BLOCK_ALLOC_SIZE, "-");
 
   uint64_t compressed_blocks = 0;
   for (uint64_t round = 0; round < 32; ++round) {
@@ -206,7 +206,7 @@ TEST_F(TemporaryFilesTest, RejectsInconsistentBlockSize) {
     auto file = fs.OpenFile(files[0].path, duckdb::FileFlags::FILE_FLAGS_WRITE);
     file->Write(duckdb::QueryContext{}, sizes.data(), sizeof(sizes), 0);
     file.reset();
-    EXPECT_THROW(buffer_manager.Pin(block), duckdb::IOException);
+    EXPECT_THROW(buffer_manager.Pin(block), irs::DataCorrupted);
   };
   reject({size - 1, header, allocation});
   reject({size, allocation, allocation});
@@ -227,7 +227,7 @@ TEST_F(TemporaryFilesTest, WriteWithoutADirectoryNamesTheSetting) {
       pinned.GetBlockHandle()->BlockId(), pinned.GetFileBuffer(),
       duckdb::optional_idx{});
     FAIL() << "wrote a buffer without a temporary directory";
-  } catch (const duckdb::InvalidInputException& error) {
+  } catch (const irs::OutOfMemory& error) {
     const std::string_view message = error.what();
     EXPECT_TRUE(
       absl::StrContains(message, "no temporary directory is specified"))
@@ -256,7 +256,7 @@ TEST_F(TemporaryFilesTest, FailedBlockFileWriteReleasesItsSpace) {
   auto block = pinned.GetBlockHandle();
   pinned.Destroy();
 
-  EXPECT_THROW(tests::EvictEverything(), duckdb::OutOfMemoryException);
+  EXPECT_THROW(tests::EvictEverything(), irs::OutOfMemory);
   EXPECT_EQ(buffer_manager.GetUsedSwap(), 0U);
   EXPECT_TRUE(buffer_manager.GetTemporaryFiles().empty());
 

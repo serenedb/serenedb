@@ -122,42 +122,56 @@ void VariantUtils::VariantExtract(
 
   const UnifiedVariantVectorData variant(source_format);
 
-  VariantPathSelection path(count);
+  //! Extract always starts by looking at value_index 0
+  SelectionVector value_index_sel(count);
+  SelectionVector new_value_index_sel(count);
+  ValidityMask validity(count);
+  for (idx_t i = 0; i < count; i++) {
+    value_index_sel[i] = 0;
+    if (!variant.RowIsValid(i)) {
+      validity.SetInvalid(i);
+    }
+  }
+
   const auto owned_nested_data =
     std::make_unique_for_overwrite<VariantNestedData[]>(count);
   std::span nested_data(owned_nested_data.get(), count);
+  const auto& rows = *FlatVector::IncrementalSelectionVector();
 
-  ValidityMask validity(count);
-  for (idx_t i = 0; i < components.size(); i++) {
-    const auto& component = components[i];
-    const auto expected_type =
+  //! Perform the extract
+  for (const auto& component : components) {
+    VariantUtils::CollectNestedData(
+      variant,
       component.lookup_mode == VariantChildLookupMode::BY_INDEX
         ? VariantLogicalType::ARRAY
-        : VariantLogicalType::OBJECT;
-
-    CollectNestedData(variant, expected_type, path.Input(i), count,
-                      optional_idx(), 0, nested_data, validity);
-    FindChildValues(variant, component, nullptr, path.Output(i), validity,
-                    nested_data, validity, count);
+        : VariantLogicalType::OBJECT,
+      rows, value_index_sel, count, nested_data, validity, [](idx_t) {});
+    //! Look up the value_index of the child we're extracting
+    ValidityMask found(count);
+    VariantUtils::FindChildValues(variant, component, rows, count, nested_data,
+                                  validity, new_value_index_sel, found);
+    //! No child could be extracted, set to NULL
+    validity.Combine(found, count);
+    std::swap(value_index_sel, new_value_index_sel);
   }
 
-  const auto& indices = path.Input(components.size());
   const auto& source_values =
     ListVector::GetChild(VariantVector::GetValues(variant_vec));
   auto selected = SelectionVector::Incremental(source_values.size());
   auto& values = VariantVector::GetValues(result);
-  auto* rows = FlatVector::GetDataMutable<list_entry_t>(values);
+  auto* out_values = FlatVector::GetDataMutable<list_entry_t>(values);
   for (idx_t i = 0; i < count; i++) {
     if (!validity.RowIsValid(i)) {
       continue;
     }
-    const auto index = indices[i];
+    const auto index = value_index_sel[i];
     if (variant.GetTypeId(i, index) == VariantLogicalType::VARIANT_NULL) {
       validity.SetInvalid(i);
       continue;
     }
-    rows[i] = variant.GetValuesListEntry(i);
-    selected.set_index(rows[i].offset, rows[i].offset + index);
+    const auto entry = variant.GetValuesListEntry(i);
+    out_values[i] = entry;
+    selected.set_index(entry.offset, entry.offset + index);
   }
   ListVector::GetChildMutable(values).Slice(source_values, selected,
                                             source_values.size());

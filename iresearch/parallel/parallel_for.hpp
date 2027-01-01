@@ -50,17 +50,32 @@ Workers QueryWorkers(duckdb::ClientContext& context);
 Workers IoWorkers();
 
 template<typename Body>
+void RunBody(Body& body, size_t i, size_t worker) {
+  if constexpr (std::is_invocable_v<Body&, size_t, size_t>) {
+    body(i, worker);
+  } else {
+    body(i);
+  }
+}
+
+template<typename Body>
 class ParallelForTask final : public duckdb::BaseExecutorTask {
  public:
   ParallelForTask(duckdb::TaskExecutor& executor, std::atomic<size_t>& next,
-                  size_t count, Body& body)
-    : BaseExecutorTask{executor}, _next{next}, _count{count}, _body{body} {}
+                  size_t count, size_t worker, Body& body)
+    : BaseExecutorTask{executor},
+      _next{next},
+      _count{count},
+      _worker{worker},
+      _body{body} {}
 
-  void ExecuteTask() final try {
-    for (size_t i;
-         (i = _next.fetch_add(1, std::memory_order_relaxed)) < _count;) {
-      _body(i);
+  duckdb::TaskExecutionResult ExecuteTaskStep() final try {
+    const auto i = _next.fetch_add(1, std::memory_order_relaxed);
+    if (i < _count) {
+      RunBody(_body, i, _worker);
     }
+    return i + 1 < _count ? duckdb::TaskExecutionResult::TASK_NOT_FINISHED
+                          : duckdb::TaskExecutionResult::TASK_FINISHED;
   } catch (...) {
     _next.store(_count, std::memory_order_relaxed);
     throw;
@@ -71,6 +86,7 @@ class ParallelForTask final : public duckdb::BaseExecutorTask {
  private:
   std::atomic<size_t>& _next;
   size_t _count;
+  size_t _worker;
   Body& _body;
 };
 
@@ -79,7 +95,7 @@ void ParallelFor(const Workers& workers, size_t count, Body&& body) {
   const auto tasks = std::min(count, workers.width);
   if (tasks < 2) {
     for (size_t i = 0; i != count; ++i) {
-      body(i);
+      RunBody(body, i, 0);
     }
     return;
   }
@@ -88,7 +104,8 @@ void ParallelFor(const Workers& workers, size_t count, Body&& body) {
   duckdb::TaskExecutor executor{workers.scheduler, workers.account,
                                 workers.queue};
   for (size_t task = 0; task != tasks; ++task) {
-    executor.ScheduleTask(std::make_unique<Task>(executor, next, count, body));
+    executor.ScheduleTask(
+      std::make_unique<Task>(executor, next, count, task, body));
   }
   executor.WorkOnTasks();
 }
@@ -96,7 +113,7 @@ void ParallelFor(const Workers& workers, size_t count, Body&& body) {
 template<typename Body>
 void ParallelFor(duckdb::ClientContext& context, size_t count, Body&& body) {
   if (count == 1) {
-    body(size_t{0});
+    RunBody(body, 0, 0);
     return;
   }
   ParallelFor(QueryWorkers(context), count, body);

@@ -20,8 +20,7 @@
 #include "server/formats/arrow/scan.hpp"
 #include "server/formats/multi_file/table_function.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 struct ArrowFileLocalState;
 
@@ -51,7 +50,7 @@ class ArrowFile {
   const std::string& GetFileName() const { return path; }
   idx_t EstimatedRowCount() const;
   idx_t ClaimCount() const;
-  bool HasFooter() const;
+  bool HasFooter() const { return !claims.empty(); }
 
  private:
   struct SharedBatch {
@@ -128,6 +127,8 @@ struct ArrowFileLocalState : public LocalTableFunctionState {
   bool block_reader_open = false;
   bool prepared = false;
   bool scan_started = false;
+  bool claimed = false;
+  bool claimed_externally = false;
   idx_t claim_index = 0;
   IPCFileStreamReader::StreamMessages stream_messages;
   optional_ptr<IPCFileStreamReader> count_reader;
@@ -139,6 +140,7 @@ struct ArrowFileLocalState : public LocalTableFunctionState {
   std::unique_ptr<GlobalTableFunctionState> local_arrow_global_state;
   std::unique_ptr<LocalTableFunctionState> local_arrow_local_state;
   std::unique_ptr<TableFunctionInput> table_function_input;
+  DataChunk scanned;
   std::vector<ArrowIpcBlock> lookup_blocks;
   std::vector<idx_t> lookup_ends;
   SelectionVector lookup_rows;
@@ -152,5 +154,4 @@ struct ArrowFileLocalState : public LocalTableFunctionState {
 TableFunction ReadArrowSingleFileFunction();
 TableFunctionMultiFileSettings ReadArrowMultiFileSettings();
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

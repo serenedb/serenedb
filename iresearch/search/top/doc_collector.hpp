@@ -37,7 +37,6 @@
 #include "iresearch/search/top/make.hpp"
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/utils/basic_types.hpp"
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 

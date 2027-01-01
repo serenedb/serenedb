@@ -21,6 +21,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 
 #include <thread>
 
@@ -32,7 +33,6 @@
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/heap.hpp"
@@ -42,14 +42,10 @@
 
 #if defined(_WIN32)
 #include <windows.h>
-#elif defined(__GNUC__)
+#else
+#include <pthread.h>
 #include <sched.h>
 #include <unistd.h>
-#if defined(__GLIBC__) || defined(__linux__) || defined(__APPLE__)
-#include <pthread.h>
-
-#include <mutex>
-#endif
 #endif
 
 namespace duckdb {
@@ -101,8 +97,6 @@ static void SetThreadName(const char* name) {
   pthread_setname_np(pthread_self(), name);
 #elif defined(__APPLE__)
   pthread_setname_np(name);
-#else
-  (void)name;
 #endif
 }
 
@@ -169,10 +163,6 @@ TaskScheduler::DriverSlice::~DriverSlice() { driver_slice_start = previous; }
 TaskScheduler::TaskScheduler()
   : pool(std::make_unique<TaskSchedulerPool>()),
     background_account(CreateAccount(SchedulerClass::BACKGROUND)) {}
-
-void TaskScheduler::InterruptBackground() {
-  background_account->interrupts.Interrupt();
-}
 
 void TaskScheduler::Join() { pool->Join(*this); }
 
@@ -920,24 +910,12 @@ void TaskScheduler::FlushThread() {
   }
 }
 
-void TaskScheduler::ExecuteForever(std::atomic<bool>* marker) {
-  WorkerLoop(marker, false);
-}
-
-void TaskScheduler::ExecuteSpare(std::atomic<bool>* marker) {
-  WorkerLoop(marker, true);
-}
-
 idx_t TaskScheduler::NumberOfThreads() { return pool->NumberOfThreads(); }
 
 idx_t TaskScheduler::QueryThreads(ClientContext& context) {
   const auto pool = irs::Runtime::Get().Scheduler().NumberOfThreads();
   const auto& cap = context.config.threads;
   return cap.IsValid() ? std::min<idx_t>(pool, cap.GetIndex()) : pool;
-}
-
-idx_t TaskScheduler::NumberOfAsyncThreads() {
-  return async_threads.load(std::memory_order_relaxed);
 }
 
 idx_t TaskScheduler::QueryAsyncThreads(ClientContext& context) {
@@ -965,10 +943,6 @@ void TaskScheduler::SetThreads(idx_t total, idx_t external) {
   pool->SetThreads(total - external, external);
 }
 
-void TaskScheduler::SetAsyncThreads(idx_t n) {
-  async_threads.store(n, std::memory_order_relaxed);
-}
-
 idx_t TaskScheduler::GetEstimatedCPUId() {
   // this code comes from jemalloc
 #if defined(_WIN32)
@@ -979,12 +953,12 @@ idx_t TaskScheduler::GetEstimatedCPUId() {
   asm volatile("mrs %x0, tpidrro_el0" : "=r"(c)::"memory");
   return (idx_t)(c & ((1 << 3) - 1));
 #else
-#if defined(__linux__) && defined(_GNU_SOURCE)
+#if defined(__linux__)
   if (const auto cpu = sched_getcpu(); cpu >= 0) {
     return static_cast<idx_t>(cpu);
   }
 #endif
-  return std::hash<std::thread::id>()(std::this_thread::get_id());
+  return absl::HashOf(std::this_thread::get_id());
 #endif
 }
 

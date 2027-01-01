@@ -36,7 +36,9 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/string.hpp"
 
-#define SOURCE_LOCATION (__FILE__ ":" IRS_TO_STRING(__LINE__))
+#define TESTS_STRINGIFY(x) #x
+#define TESTS_TO_STRING(x) TESTS_STRINGIFY(x)
+#define SOURCE_LOCATION (__FILE__ ":" TESTS_TO_STRING(__LINE__))
 
 namespace irs {
 
@@ -48,15 +50,15 @@ constexpr basic_string_view<Char> kEmptyStringView{&kEmptyChar<Char>, 0};
 
 }  // namespace irs
 
-#define ASSERT_SQL_ERROR(statement, code)                                  \
-  do {                                                                     \
-    try {                                                                  \
-      statement;                                                           \
-    } catch (const irs::SqlException& sql_error) {                         \
-      ASSERT_EQ(sql_error.error().errcode, (code)) << sql_error.message(); \
-      break;                                                               \
-    }                                                                      \
-    FAIL() << "expected irs::SqlException from " #statement;               \
+#define ASSERT_SQL_ERROR(statement, code)                         \
+  do {                                                            \
+    try {                                                         \
+      statement;                                                  \
+    } catch (const irs::SqlException& sql_error) {                \
+      ASSERT_EQ(sql_error.Code(), (code)) << sql_error.Message(); \
+      break;                                                      \
+    }                                                             \
+    FAIL() << "expected irs::SqlException from " #statement;      \
   } while (false)
 
 class TestEnv {

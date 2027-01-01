@@ -19,11 +19,11 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <ranges>
 #include <span>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/containers/reference_map.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/pairwise_merge.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -77,31 +77,9 @@ PhysicalPerfectHashAggregate::PhysicalPerfectHashAggregate(
       payload_types_filters.push_back(aggr.GetFilter()->GetReturnType());
     }
   }
-  for (const auto& pay_filters : payload_types_filters) {
-    payload_types.push_back(pay_filters);
-  }
+  payload_types.append_range(payload_types_filters);
   aggregate_objects = AggregateObject::CreateAggregateObjects(bindings);
-
-  // filter_indexes must be pre-built, not lazily instantiated in parallel...
-  idx_t aggregate_input_idx = 0;
-  for (auto& aggregate : aggregates) {
-    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
-    aggregate_input_idx += aggr.GetChildren().size();
-  }
-  for (auto& aggregate : aggregates) {
-    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
-    if (aggr.GetFilter()) {
-      auto& filter_ref = *aggr.GetFilter();
-      auto& bound_ref_expr = downCast<BoundReferenceExpression>(filter_ref);
-      auto it = filter_indexes.find(filter_ref);
-      if (it == filter_indexes.end()) {
-        filter_indexes[filter_ref] = bound_ref_expr.Index();
-        bound_ref_expr.IndexMutable() = aggregate_input_idx++;
-      } else {
-        ++aggregate_input_idx;
-      }
-    }
-  }
+  payload_columns = AggregateObject::BindPayload(aggregates);
 }
 
 std::unique_ptr<PerfectAggregateHashTable>
@@ -150,6 +128,14 @@ void PhysicalPerfectHashAggregate::LimitGroups(const idx_t limit,
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//
+struct PerfectHashTables {
+  void Combine(PerfectHashTables& other) {
+    tables.append_range(std::views::as_rvalue(other.tables));
+  }
+
+  std::vector<std::unique_ptr<PerfectAggregateHashTable>> tables;
+};
+
 class PerfectHashAggregateGlobalState : public GlobalSinkState {
  public:
   explicit PerfectHashAggregateGlobalState(
@@ -189,12 +175,9 @@ class PerfectHashAggregateGlobalState : public GlobalSinkState {
 
   irs::OrderedMerge<PerfectAggregateHashTable> merge;
   std::atomic<bool> any_combined = false;
-  //! The lock for updating the global aggregate state
-  absl::Mutex lock;
   //! The global aggregate hash table
   std::unique_ptr<PerfectAggregateHashTable> ht;
-  std::vector<std::unique_ptr<PerfectAggregateHashTable>> others
-    ABSL_GUARDED_BY(lock);
+  irs::OrderedMerge<PerfectHashTables> others;
 
   idx_t most_groups = 0;
   std::unique_ptr<std::atomic<bool>[]> is_found;
@@ -244,25 +227,7 @@ SinkResultType PhysicalPerfectHashAggregate::Sink(
     auto& bound_ref_expr = downCast<BoundReferenceExpression>(*group);
     group_chunk.data[group_idx].Reference(chunk.data[bound_ref_expr.Index()]);
   }
-  idx_t aggregate_input_idx = 0;
-  for (auto& aggregate : aggregates) {
-    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
-    for (auto& child_expr : aggr.GetChildren()) {
-      D_ASSERT(child_expr->GetExpressionType() == ExpressionType::BOUND_REF);
-      auto& bound_ref_expr = downCast<BoundReferenceExpression>(*child_expr);
-      aggregate_input_chunk.data[aggregate_input_idx++].Reference(
-        chunk.data[bound_ref_expr.Index()]);
-    }
-  }
-  for (auto& aggregate : aggregates) {
-    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
-    if (aggr.GetFilter()) {
-      auto it = filter_indexes.find(*aggr.GetFilter());
-      D_ASSERT(it != filter_indexes.end());
-      aggregate_input_chunk.data[aggregate_input_idx++].Reference(
-        chunk.data[it->second]);
-    }
-  }
+  aggregate_input_chunk.ReferenceColumns(chunk, payload_columns);
 
   group_chunk.Verify();
   aggregate_input_chunk.Verify();
@@ -299,8 +264,9 @@ SinkCombineResultType PhysicalPerfectHashAggregate::Combine(
   } else if (is_first) {
     gstate.ht = std::move(lstate.ht);
   } else {
-    const absl::MutexLock guard{gstate.lock};
-    gstate.others.push_back(std::move(lstate.ht));
+    auto other = std::make_unique<PerfectHashTables>();
+    other->tables.push_back(std::move(lstate.ht));
+    gstate.others.Add(std::move(other));
   }
 
   return SinkCombineResultType::FINISHED;
@@ -317,12 +283,9 @@ SinkFinalizeType PhysicalPerfectHashAggregate::Finalize(
   } else if (merged) {
     gstate.ht->Combine(*merged);
   }
-  std::vector<std::unique_ptr<PerfectAggregateHashTable>> others;
-  {
-    const absl::MutexLock guard{gstate.lock};
-    others.swap(gstate.others);
+  if (const auto others = gstate.others.Take()) {
+    gstate.ht->Combine(irs::QueryWorkers(context), others->tables);
   }
-  gstate.ht->Combine(irs::QueryWorkers(context), others);
   if (gstate.limit) {
     gstate.limit->Tighten();
   }
@@ -334,10 +297,10 @@ SinkFinalizeType PhysicalPerfectHashAggregate::Finalize(
 //===--------------------------------------------------------------------===//
 class PerfectHashAggregateState : public GlobalSourceState {
  public:
-  PerfectHashAggregateState() : ht_scan_position(0) {}
+  PerfectHashAggregateState() {}
 
   //! The current position to scan the HT for output tuples
-  idx_t ht_scan_position;
+  idx_t ht_scan_position{0};
   std::atomic<idx_t> scanned_slots{0};
 };
 
@@ -351,8 +314,7 @@ ProgressData PhysicalPerfectHashAggregate::GetProgress(
   ClientContext& context, GlobalSourceState& gstate_p) const {
   auto& state = downCast<PerfectHashAggregateState>(gstate_p);
   auto& gstate = downCast<PerfectHashAggregateGlobalState>(*sink_state);
-  return ProgressData{double(state.scanned_slots.load()),
-                      double(gstate.ht->Capacity()), false};
+  return ProgressData::Of(state.scanned_slots.load(), gstate.ht->Capacity());
 }
 
 void PhysicalPerfectHashAggregate::SourceFinished(

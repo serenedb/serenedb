@@ -44,6 +44,7 @@
 #include "iresearch/search/lead/bitset_docs.hpp"
 #include "iresearch/search/probe/bitset_docs.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/memory.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/string/string.hpp"

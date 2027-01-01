@@ -22,8 +22,7 @@
 
 #include "iresearch/analysis/tokenizer.hpp"
 
-namespace irs {
-namespace analysis {
+namespace irs::analysis {
 
 class MultiDelimitedTokenizer : private util::Noncopyable {
  public:
@@ -40,5 +39,4 @@ class MultiDelimitedTokenizer : private util::Noncopyable {
   static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
 };
 
-}  // namespace analysis
-}  // namespace irs
+}  // namespace irs::analysis

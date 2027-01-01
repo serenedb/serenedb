@@ -34,6 +34,7 @@
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/bits/read_within_page.hpp"
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -61,8 +62,8 @@ IRS_FORCE_INLINE inline uint32_t ClassifyAnyEqBlock(
   const byte_type* block, std::span<const byte_type> targets) noexcept {
   const auto b = Load(block);
   Cmp acc{};
-  for (size_t i = 0; i < targets.size(); ++i) {
-    acc |= b == targets[i];
+  for (const auto target : targets) {
+    acc |= b == target;
   }
   return MoveMask(acc);
 }
@@ -76,8 +77,8 @@ IRS_FORCE_INLINE inline uint32_t ClassifyAnyInRangeBlock(
   const byte_type* block, std::span<const ByteRange> ranges) noexcept {
   const auto b = Load(block);
   Cmp acc{};
-  for (size_t i = 0; i < ranges.size(); ++i) {
-    acc |= (b - ranges[i].lo) <= ranges[i].span;
+  for (const auto range : ranges) {
+    acc |= (b - range.lo) <= range.span;
   }
   return MoveMask(acc);
 }
@@ -223,14 +224,6 @@ IRS_FORCE_INLINE inline bool HasLead(const duckdb::string_t& inlined,
     LookupNibbles(leads.lo, leads.hi, std::bit_cast<simd::U8x16>(inlined)));
 }
 
-template<typename Visitor>
-IRS_FORCE_INLINE void VisitSetBits(uint32_t mask, Visitor&& visit) {
-  while (mask != 0) {
-    visit(static_cast<uint32_t>(std::countr_zero(mask)));
-    mask &= mask - 1;
-  }
-}
-
 inline constexpr Block kLaneIndex = {0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10,
                                      11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
                                      22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
@@ -313,13 +306,13 @@ IRS_FORCE_INLINE void DrainClassified(const byte_type* data, size_t size,
     return;
   }
   if (size < kClassifyBlock) {
-    VisitSetBits(ClassifyPadded(data, size, classify),
-                 [&](uint32_t bit) IRS_FORCE_INLINE { on_delim(bit); });
+    ForEachSetBit(ClassifyPadded(data, size, classify),
+                  [&](uint32_t bit) IRS_FORCE_INLINE { on_delim(bit); });
     return;
   }
   size_t offset = 0;
   for (; size - offset >= kClassifyBlock; offset += kClassifyBlock) {
-    VisitSetBits(classify(data + offset), [&](uint32_t bit) IRS_FORCE_INLINE {
+    ForEachSetBit(classify(data + offset), [&](uint32_t bit) IRS_FORCE_INLINE {
       on_delim(offset + bit);
     });
   }
@@ -328,8 +321,8 @@ IRS_FORCE_INLINE void DrainClassified(const byte_type* data, size_t size,
   }
   const size_t base = size - kClassifyBlock;
   const uint32_t seen = (uint32_t{1} << (offset - base)) - 1;
-  VisitSetBits(classify(data + base) & ~seen,
-               [&](uint32_t bit) IRS_FORCE_INLINE { on_delim(base + bit); });
+  ForEachSetBit(classify(data + base) & ~seen,
+                [&](uint32_t bit) IRS_FORCE_INLINE { on_delim(base + bit); });
 }
 
 IRS_FORCE_INLINE inline size_t SkipAscii(const byte_type* data, size_t size,

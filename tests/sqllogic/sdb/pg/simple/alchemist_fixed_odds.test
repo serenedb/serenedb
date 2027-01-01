@@ -1,0 +1,25 @@
+statement ok
+CREATE TABLE mid_roll(hero TEXT, wager DECIMAL(32,2), payout DECIMAL(32,2), roll DOUBLE, spread DOUBLE);
+
+statement count 5
+INSERT INTO mid_roll VALUES
+    ('Pudge', -18446744073709551616.00, 0, 322, 0),
+    ('Chinchopa', 3.75, 2.50, -25, 0),
+    ('Riki', 1, NULL, NULL, 0),
+    ('Rubick', 9223372036854775808.00, 18446744073709551616.00, 777, NULL),
+    ('Alchemist', 0, 0, 0, 0);
+
+statement ok
+VACUUM (FLUSH_TABLE) mid_roll;
+
+query
+SELECT hero, gcd(wager, payout) AS chip, lcm(wager, payout) AS pot,
+       random_normal(roll, spread)::INT AS result
+FROM mid_roll ORDER BY hero;
+----
+hero	chip	pot	result
+Alchemist	0.00	0.00	0
+Chinchopa	1.25	7.50	-25
+Pudge	18446744073709551616.00	0.00	322
+Riki	NULL	NULL	NULL
+Rubick	9223372036854775808.00	18446744073709551616.00	NULL

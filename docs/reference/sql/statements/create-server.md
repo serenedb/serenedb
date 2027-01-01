@@ -181,7 +181,7 @@ A transaction asks an Iceberg catalog for the current state of each table it use
 
 A transaction can read from any number of servers, and it can [write to one](./transactions.md). PostgreSQL commits the changes when the transaction commits. An Iceberg catalog gets them at the `COMMIT`. ClickHouse makes each change as its statement runs, and `ROLLBACK` does not undo it.
 
-When a remote does not answer the commit, the error is `server "..." did not confirm the commit`, and `server "..." did not confirm the statement` for a change in ClickHouse, both with the SQLSTATE [`08007`](../../error-codes.md). The changes may be there or not, so check the data before you make them again.
+When a remote does not answer the commit, the error is `server "..." did not confirm the commit`, and `server "..." did not confirm the statement` for a change in ClickHouse, both with the SQLSTATE [`08007`](../../error-codes.md). A commit to an Iceberg catalog that you cancel while it is on its way ends with this error too. The changes may be there or not, so check the data before you make them again.
 
 ## Read-only SereneDB databases
 

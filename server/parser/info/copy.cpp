@@ -118,7 +118,9 @@ std::unique_ptr<QueryNode> CopyInfo::TakeSource() {
     return std::move(select_statement);
   }
   auto rows = std::make_unique<SelectNode>();
-  rows->from_table = std::make_unique<BaseTableRef>(table);
+  auto copied = std::make_unique<BaseTableRef>(table);
+  copied->of_copy = true;
+  rows->from_table = std::move(copied);
   rows->select_list.reserve(std::max<size_t>(select_list.size(), 1));
   for (const auto& column : select_list) {
     rows->select_list.push_back(std::make_unique<ColumnRefExpression>(column));

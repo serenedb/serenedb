@@ -107,6 +107,8 @@ bool IsText(const FunctionDefinition& function) {
   return std::holds_alternative<std::string>(function.body);
 }
 
+}  // namespace
+
 std::vector<const Object*> InOrderOfUse(const CatalogView& view,
                                         std::vector<const Object*> objects) {
   const auto place = [](const Object& object) {
@@ -159,6 +161,8 @@ std::vector<const Object*> InOrderOfUse(const CatalogView& view,
   return ordered;
 }
 
+namespace {
+
 std::vector<const Object*> NeededBy(const CatalogView& view,
                                     std::span<const Object* const> objects) {
   irs::containers::FlatHashSet<Oid> seen;
@@ -179,8 +183,8 @@ std::vector<const Object*> NeededBy(const CatalogView& view,
   for (const auto* object : objects) {
     add(*object);
   }
-  for (size_t i = 0; i < needed.size(); ++i) {
-    add(*needed[i]);
+  for (const auto& need : needed) {
+    add(*need);
   }
   absl::c_sort(needed, [](const Object* a, const Object* b) {
     return std::tie(a->header.kind, a->header.name) <

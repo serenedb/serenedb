@@ -105,7 +105,6 @@ class Walk {
     for (auto& entry : node.cte_map.map) {
       auto& cte = *entry.second;
       Query(cte.query_node);
-      Expressions(cte.payload_aggregates);
     }
     Children(node);
     for (auto& modifier : node.modifiers) {

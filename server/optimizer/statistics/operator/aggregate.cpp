@@ -692,14 +692,14 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   }
   for (idx_t group_idx = 0; group_idx < aggr.groups.size(); group_idx++) {
     auto stats = PropagateExpression(aggr.groups[group_idx]);
-    if (stats && GroupingSetCanIntroduceNull(aggr, group_idx)) {
-      stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
-    }
     if (is_final) {
       aggr.group_stats[group_idx] = stats ? stats->ToUnique() : nullptr;
     }
     if (!stats) {
       continue;
+    }
+    if (GroupingSetCanIntroduceNull(aggr, group_idx)) {
+      stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
     }
     ColumnBinding group_binding(aggr.group_index, ProjectionIndex(group_idx));
     statistics_map[group_binding] = std::move(stats);

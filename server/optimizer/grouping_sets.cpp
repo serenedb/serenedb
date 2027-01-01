@@ -37,6 +37,8 @@
 namespace duckdb {
 namespace {
 
+static constexpr idx_t MOST_NESTED_SETS = 2048;
+
 //! A single grouping set in the cascade, in the order in which it is computed
 struct GroupingSetLevel {
   explicit GroupingSetLevel(idx_t grouping_set_idx)
@@ -101,7 +103,7 @@ int64_t GetGroupingValue(
 //! Order the grouping sets so that each set can be computed by re-aggregating
 //! an already-computed superset
 bool FindCascade(const std::vector<GroupingSet>& grouping_sets,
-                 const bool is_flat, std::vector<GroupingSetLevel>& levels) {
+                 std::vector<GroupingSetLevel>& levels) {
   // order the grouping sets by size (descending) - supersets must be computed
   // before their subsets
   levels.reserve(grouping_sets.size());
@@ -115,8 +117,9 @@ bool FindCascade(const std::vector<GroupingSet>& grouping_sets,
     });
   // each level is computed from the smallest already-computed level that is a
   // superset of it for ROLLUP this forms a chain, for CUBE a lattice rooted in
-  // the complete grouping set. A flat cascade computes every level from the
-  // finest one, so that the plan doesn't nest
+  // the complete grouping set. Thousands of levels are all computed from the
+  // finest one, because every source is one more CTE around the plan
+  const bool is_flat = grouping_sets.size() > MOST_NESTED_SETS;
   for (idx_t level_idx = 1; level_idx < levels.size(); level_idx++) {
     auto& grouping_set = grouping_sets[levels[level_idx].grouping_set_idx];
     for (idx_t source_idx = is_flat ? 1 : level_idx; source_idx > 0;
@@ -147,6 +150,18 @@ bool FindCascade(const std::vector<GroupingSet>& grouping_sets,
 bool ReturnsOneRow(const LogicalAggregate& aggr,
                    const GroupingSet& grouping_set) {
   return grouping_set.empty() && aggr.expressions.empty();
+}
+
+void CopyGroupStats(const LogicalAggregate& aggr,
+                    const GroupingSet& grouping_set, LogicalAggregate& branch) {
+  if (aggr.group_stats.empty()) {
+    return;
+  }
+  branch.group_stats.reserve(grouping_set.size());
+  for (const auto group : grouping_set) {
+    const auto& stats = aggr.group_stats[group];
+    branch.group_stats.push_back(stats ? stats->ToUnique() : nullptr);
+  }
 }
 
 }  // namespace
@@ -276,6 +291,7 @@ void GroupingSetsOptimizer::ExpandOverInput(
     }
     branch->children.push_back(std::move(input));
     branch->CopyEstimateFrom(aggr);
+    CopyGroupStats(aggr, grouping_set, *branch);
 
     std::vector<std::unique_ptr<Expression>> values;
     values.reserve(aggr.expressions.size());
@@ -302,13 +318,14 @@ void GroupingSetsOptimizer::ExpandOverInput(
 
 bool GroupingSetsOptimizer::TryCascade(std::unique_ptr<LogicalOperator>& op) {
   auto& aggr = downCast<LogicalAggregate>(*op);
-  if (!absl::c_all_of(aggr.expressions, [](const auto& expr) {
+  if (aggr.grouping_sets.size() == 1 ||
+      !absl::c_all_of(aggr.expressions, [](const auto& expr) {
         return CanCombineStates(downCast<BoundAggregateExpression>(*expr));
       })) {
     return false;
   }
   std::vector<GroupingSetLevel> levels;
-  if (!FindCascade(aggr.grouping_sets, expanded == Expanded::REST, levels) ||
+  if (!FindCascade(aggr.grouping_sets, levels) ||
       ReturnsOneRow(aggr, aggr.grouping_sets[levels[0].grouping_set_idx])) {
     return false;
   }
@@ -402,6 +419,7 @@ bool GroupingSetsOptimizer::TryCascade(std::unique_ptr<LogicalOperator>& op) {
       optimizer.binder.GenerateTableIndex(), std::move(level_aggregates));
     level.aggregate->groups = std::move(level_groups);
     level.aggregate->CopyEstimateFrom(aggr);
+    CopyGroupStats(aggr, grouping_set, *level.aggregate);
     if (level_child) {
       level.aggregate->children.push_back(std::move(level_child));
     }
@@ -482,19 +500,8 @@ bool GroupingSetsOptimizer::TryCascade(std::unique_ptr<LogicalOperator>& op) {
   return true;
 }
 
-bool GroupingSetsOptimizer::Expands(const LogicalAggregate& aggr) {
-  static constexpr idx_t MAX_REWRITE_GROUPING_SETS = 2048;
-  if (aggr.GroupsOnce()) {
-    return false;
-  }
-  if (expanded == Expanded::REST) {
-    return true;
-  }
-  if (aggr.grouping_sets.size() > MAX_REWRITE_GROUPING_SETS) {
-    expands_later = true;
-    return false;
-  }
-  return expanded == Expanded::MOST ||
+bool GroupingSetsOptimizer::MustExpand(const LogicalAggregate& aggr) {
+  return aggr.grouping_sets.size() <= MOST_NESTED_SETS &&
          absl::c_any_of(aggr.expressions, [](const auto& expr) {
            const auto& aggregate = downCast<BoundAggregateExpression>(*expr);
            return aggregate.Function().HasRewriteCallback() &&
@@ -513,18 +520,18 @@ void GroupingSetsOptimizer::VisitOperator(
     return;
   }
   auto& aggr = downCast<LogicalAggregate>(*op);
-  if (!Expands(aggr)) {
+  if (aggr.GroupsOnce()) {
     return;
   }
   if (aggr.grouping_sets.empty()) {
     const auto groups = ProjectionIndex::GetIndexes(aggr.groups.size());
     aggr.grouping_sets.emplace_back(groups.begin(), groups.end());
   }
-  const bool cascades =
-    aggr.grouping_sets.size() > 1 && expanded != Expanded::MANDATORY &&
-    !optimizer.OptimizerDisabled(OptimizerType::GROUPING_SETS);
-  if (!cascades || !TryCascade(op)) {
+  if (expanded == Expanded::REST ||
+      (expanded == Expanded::MANDATORY && MustExpand(aggr))) {
     ExpandOverInput(op);
+  } else if (expanded == Expanded::MANDATORY || !TryCascade(op)) {
+    leaves_sets = true;
   }
 }
 

@@ -143,9 +143,6 @@ bool PhysicalPlanGenerator::HasSingleValuePartitions(
 static bool CanUsePerfectHashAggregate(ClientContext& context,
                                        LogicalAggregate& op,
                                        std::vector<idx_t>& bits_per_group) {
-  if (!op.HasOneGrouping()) {
-    return false;
-  }
   idx_t perfect_hash_bits = 0;
   const auto max_bits = PerfectHashBudget::MaxBits(context, op.expressions);
   for (idx_t group_idx = 0; group_idx < op.groups.size(); group_idx++) {

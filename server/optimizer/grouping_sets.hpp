@@ -29,8 +29,8 @@ class GroupingSetsOptimizer : public LogicalOperatorVisitor {
   enum class Expanded : uint8_t {
     //! Those with an aggregate that has to be lowered
     MANDATORY,
-    //! All but those with thousands of grouping sets
-    MOST,
+    //! Those whose sets can be computed from each other
+    SHARED,
     //! All that are left
     REST,
   };
@@ -39,10 +39,10 @@ class GroupingSetsOptimizer : public LogicalOperatorVisitor {
     : optimizer(optimizer), expanded(expanded) {}
 
   void VisitOperator(std::unique_ptr<LogicalOperator>& op) override;
-  bool ExpandsLater() const { return expands_later; }
+  bool LeavesSets() const { return leaves_sets; }
 
  private:
-  bool Expands(const LogicalAggregate& aggr);
+  static bool MustExpand(const LogicalAggregate& aggr);
   bool TryCascade(std::unique_ptr<LogicalOperator>& op);
   void ExpandOverInput(std::unique_ptr<LogicalOperator>& op);
   std::unique_ptr<LogicalOperator> CreateBranch(
@@ -58,7 +58,7 @@ class GroupingSetsOptimizer : public LogicalOperatorVisitor {
  private:
   Optimizer& optimizer;
   const Expanded expanded;
-  bool expands_later = false;
+  bool leaves_sets = false;
   column_binding_map_t<ColumnBinding> replacement_map;
 };
 

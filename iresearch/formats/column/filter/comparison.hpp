@@ -47,6 +47,21 @@ class ComparisonFilterExecutor final : public FilterExecutor {
     return FindComparedEntries(lookup, comparison_type, constant, out);
   }
 
+  bool FindNeedles(TextNeedles& out) final {
+    if (comparison_type != ExpressionType::COMPARE_EQUAL || constant.IsNull() ||
+        constant.type().InternalType() != PhysicalType::VARCHAR) {
+      return false;
+    }
+    out = {.texts = {{.text = StringValue::Get(constant)}}, .prefix = true};
+    return true;
+  }
+
+  bool Compares(ExpressionType& type, const Value*& value) const final {
+    type = comparison_type;
+    value = &constant;
+    return true;
+  }
+
   bool FiltersValues() const final { return true; }
 
   bool FilterValue(const_data_ptr_t value, bool valid) final {

@@ -18,6 +18,7 @@
 #include "iresearch/formats/column/filter/cache.hpp"
 #include "iresearch/formats/column/filter/dynamic_filter_data.hpp"
 #include "iresearch/formats/column/filter/entry_ranges.hpp"
+#include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/sync/published.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -55,10 +56,14 @@ class TextLookup {
 
 struct TextNeedle {
   std::string_view text;
-  const re2::LiteralFinder& finder;
-  bool negated;
-  bool whole;
-  bool prefix;
+  const re2::LiteralFinder* finder = nullptr;
+};
+
+struct TextNeedles {
+  std::vector<TextNeedle> texts;
+  bool prefix = false;
+  bool negated = false;
+  bool decides = false;
 };
 
 class FilterExecutor {
@@ -80,7 +85,10 @@ class FilterExecutor {
   virtual bool FindEntries(TextLookup& lookup, irs::EntryRanges& out) {
     return false;
   }
-  virtual std::optional<TextNeedle> Needle() { return std::nullopt; }
+  virtual bool FindNeedles(TextNeedles& out) { return false; }
+  virtual bool Compares(ExpressionType& type, const Value*& constant) const {
+    return false;
+  }
 
  protected:
   std::unique_ptr<TableFilterCache> CreateBooleanCache(Vector& values,

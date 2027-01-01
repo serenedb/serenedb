@@ -182,11 +182,11 @@ bool CollectRawPredicates(const Expression& expr, bool string_column,
 
 namespace {
 
-void ImproveNeedle(const Expression& expr, bool alone, PatternNeedle& best) {
+void AddNeedles(const Expression& expr, bool alone, PatternNeedles& out) {
   if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
     for (auto& child :
          downCast<BoundConjunctionExpression>(expr).GetChildren()) {
-      ImproveNeedle(*child, false, best);
+      AddNeedles(*child, false, out);
     }
     return;
   }
@@ -203,30 +203,24 @@ void ImproveNeedle(const Expression& expr, bool alone, PatternNeedle& best) {
   if (negated && !alone) {
     return;
   }
-  const auto& segments = predicate.like->Segments();
-  const auto longest = absl::c_max_element(
-    segments, [](const LikeSegment& a, const LikeSegment& b) {
-      return a.pattern.size() < b.pattern.size();
-    });
-  if (longest == segments.end() ||
-      longest->pattern.size() <=
-        (best.segment ? best.segment->pattern.size() : 0)) {
-    return;
+  for (const auto& segment : predicate.like->Segments()) {
+    if (!segment.pattern.empty()) {
+      out.segments.push_back(&segment);
+    }
   }
-  const bool one = alone && segments.size() == 1 && !predicate.anchored_end;
-  best = {.like = predicate.like,
-          .segment = &*longest,
-          .negated = negated,
-          .whole = one && !predicate.anchored_start,
-          .prefix = one && predicate.anchored_start};
+  const bool one = alone && out.segments.size() == 1 && !predicate.anchored_end;
+  out.likes.push_back(std::move(predicate.like));
+  out.negated = negated;
+  out.prefix = one && predicate.anchored_start;
+  out.decides = one;
 }
 
 }  // namespace
 
-PatternNeedle FindNeedle(const Expression& expr) {
-  PatternNeedle best;
-  ImproveNeedle(expr, true, best);
-  return best;
+PatternNeedles FindNeedles(const Expression& expr) {
+  PatternNeedles needles;
+  AddNeedles(expr, true, needles);
+  return needles;
 }
 
 bool RawPasses(std::span<const RawPredicate> predicates, const char* value,

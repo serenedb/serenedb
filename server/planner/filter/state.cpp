@@ -525,12 +525,12 @@ idx_t ExpressionFilterExecutor::FilterSelection(SelectionVector& sel,
   return approved_tuple_count;
 }
 
-const PatternNeedle& ExpressionFilterExecutor::Pattern() {
-  if (!needle_known) {
-    needle = FindNeedle(*expression.expressions[0]);
-    needle_known = true;
+const PatternNeedles& ExpressionFilterExecutor::Pattern() {
+  if (!needles_known) {
+    needles = duckdb::FindNeedles(*expression.expressions[0]);
+    needles_known = true;
   }
-  return needle;
+  return needles;
 }
 
 bool ExpressionFilterExecutor::FindEntries(TextLookup& lookup,
@@ -539,7 +539,7 @@ bool ExpressionFilterExecutor::FindEntries(TextLookup& lookup,
   if (!pattern.prefix || !lookup.sorted) {
     return false;
   }
-  std::string next = pattern.segment->pattern;
+  std::string next = pattern.segments.front()->pattern;
   const auto first = lookup.Lower(next);
   const auto last =
     StringUtil::FindNextPrefix(next) ? lookup.Lower(next) : lookup.lookup_size;
@@ -549,14 +549,15 @@ bool ExpressionFilterExecutor::FindEntries(TextLookup& lookup,
   return true;
 }
 
-std::optional<TextNeedle> ExpressionFilterExecutor::Needle() {
+bool ExpressionFilterExecutor::FindNeedles(TextNeedles& out) {
   const auto& pattern = Pattern();
-  if (!pattern.segment) {
-    return std::nullopt;
+  out = {.prefix = pattern.prefix,
+         .negated = pattern.negated,
+         .decides = pattern.decides};
+  for (const auto* const segment : pattern.segments) {
+    out.texts.push_back({segment->pattern, &segment->finder});
   }
-  const auto& [text, finder] = *pattern.segment;
-  return TextNeedle{text, finder, pattern.negated, pattern.whole,
-                    pattern.prefix};
+  return !out.texts.empty();
 }
 
 ExpressionFilterState::ExpressionFilterState(ClientContext& context_p,

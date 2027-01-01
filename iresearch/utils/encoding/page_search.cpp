@@ -38,8 +38,13 @@ void Add(PageSearch::Mask& mask, size_t bit) noexcept {
 
 }  // namespace
 
-const uint16_t* PageSearch::Unpack(const PageCodes& stored,
+const uint16_t* PageSearch::Unpack(const byte_type* page,
+                                   const PageCodes& stored,
                                    const PieceTable& table) {
+  if (page == _unpacked) {
+    return _codes.data();
+  }
+  _unpacked = page;
   const size_t count = stored.Count();
   auto* const codes = RoomFor(_codes, count + kCodeChunk + 64);
   for (size_t chunk = 0; chunk * kCodeChunk < count; ++chunk) {
@@ -63,7 +68,7 @@ void PageSearch::Mark(const CodeSet& set, const uint16_t* codes,
 bool PageSearch::Holds(const byte_type* page, size_t texts,
                        const PieceTable& table, const CodeSet& set) {
   const PageCodes stored{page, texts};
-  Mark(set, Unpack(stored, table), stored.Count());
+  Mark(set, Unpack(page, stored, table), stored.Count());
   return std::any_of(_wanted.data(), _wanted.data() + _words,
                      [](uint32_t word) { return word != 0; });
 }
@@ -83,7 +88,7 @@ PageSearch::Look PageSearch::LookAt(const byte_type* page, size_t texts,
     return Look::Everywhere;
   }
   const size_t count = stored.Count();
-  const auto* const codes = Unpack(stored, table);
+  const auto* const codes = Unpack(page, stored, table);
   Mark(search.Codes(), codes, count);
   size_t some = 0;
   for (size_t word = 0; word != _words; ++word) {

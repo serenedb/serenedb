@@ -119,15 +119,15 @@ std::string KeyOf(const ReadContext::CacheSlot& slot) {
 }
 
 struct OpenedPool final : SegmentScanState {
-  std::shared_ptr<const encoding::NeedleMarks> MarksFor(
-    const duckdb::TextNeedle& needle) const {
+  std::shared_ptr<const encoding::NeedleMarks> MarksFor(std::string_view needle,
+                                                        bool prefix) const {
     for (const auto& known : needles) {
-      if (known->IsFor(needle.text, needle.prefix)) {
+      if (known->IsFor(needle, prefix)) {
         return known;
       }
     }
-    return needles.emplace_back(std::make_shared<encoding::NeedleMarks>(
-      needle.text, needle.prefix, view));
+    return needles.emplace_back(
+      std::make_shared<encoding::NeedleMarks>(needle, prefix, view));
   }
 
   duckdb::BufferHandle bytes;
@@ -354,9 +354,9 @@ class TextPart final : private encoding::PieceTables {
 
   encoding::Texts& Texts() noexcept { return _texts; }
 
-  std::optional<encoding::PieceSearch> SearchFor(
-    const duckdb::TextNeedle& needle) {
-    return _texts.SearchFor(_pool->MarksFor(needle));
+  std::optional<encoding::PieceSearch> SearchFor(std::string_view needle,
+                                                 bool prefix) {
+    return _texts.SearchFor(_pool->MarksFor(needle, prefix));
   }
 
   encoding::NumberCursor<uint32_t>& Codes() noexcept { return *_codes; }
@@ -651,7 +651,7 @@ PageMask TextsWith(const duckdb::TextNeedle& needle, const char* from,
   const char* at = from;
   const char* const end = from + ends.back();
   for (size_t text = 0;
-       const char* const hit = needle.finder.Find(needle.text, at, end);) {
+       const char* const hit = needle.finder->Find(needle.text, at, end);) {
     const auto place = static_cast<size_t>(hit - from);
     while (ends[text + 1] <= place) {
       ++text;
@@ -1244,7 +1244,7 @@ class TextScan final : public SegmentScanState {
       }
       _lookup.reset();
       if (!can_throw && candidates * kPerSearched >= _part.Entries() &&
-          HasNeedle(executor) && (_search || _needle->whole)) {
+          HasNeedle(executor)) {
         _kept.Set(JudgePages(executor, /*by_needle=*/true), size);
         return true;
       }
@@ -1266,14 +1266,44 @@ class TextScan final : public SegmentScanState {
   }
 
   bool HasNeedle(duckdb::FilterExecutor& executor) {
-    if (O == ColumnOutput::Values && !std::exchange(_needle_known, true)) {
-      if (const auto needle = executor.Needle();
-          needle && !needle->text.empty()) {
-        _needle.emplace(*needle);
-        _search = _part.SearchFor(*needle);
+    if constexpr (O == ColumnOutput::Values) {
+      if (!std::exchange(_needles_known, true) &&
+          executor.FindNeedles(_needles)) {
+        for (const auto& needle : _needles.texts) {
+          auto search = needle.text.empty()
+                          ? std::nullopt
+                          : _part.SearchFor(needle.text, _needles.prefix);
+          if (search) {
+            _searches.push_back(std::move(*search));
+          }
+        }
+        absl::c_sort(_searches, [](const auto& a, const auto& b) {
+          return a.Wanted() < b.Wanted();
+        });
       }
     }
-    return _needle.has_value();
+    return !_searches.empty() || FindsWhole();
+  }
+
+  bool FindsWhole() const noexcept {
+    return _needles.decides && !_needles.prefix;
+  }
+
+  bool FindHolding(size_t page, PageMask& holding) {
+    bool known = false;
+    for (const auto& search : _searches) {
+      PageMask found;
+      if (!_part.Texts().Find(page, search, found)) {
+        continue;
+      }
+      known = true;
+      holding[0] &= found[0];
+      holding[1] &= found[1];
+      if ((holding[0] | holding[1]) == 0) {
+        break;
+      }
+    }
+    return known;
   }
 
   void JudgeByNeedle(duckdb::FilterExecutor& executor, size_t page, size_t end,
@@ -1304,18 +1334,18 @@ class TextScan final : public SegmentScanState {
       };
       for (size_t at = page; at != end; ++at) {
         const auto all = FirstTexts(texts.TextsIn(at));
-        PageMask holding;
-        const bool found = _search && texts.Find(at, *_search, holding);
-        const bool answers = _needle->whole || (_needle->prefix && found);
-        if (!found) {
-          holding = _needle->whole ? ReadWith(at) : all;
+        auto holding = all;
+        const bool known = FindHolding(at, holding);
+        if (!known && FindsWhole()) {
+          holding = ReadWith(at);
         }
+        const bool answers = _needles.decides && (known || FindsWhole());
         if (!answers && (holding[0] | holding[1]) != 0) {
           check(at, holding);
         }
         for (size_t word = 0; word != holding.size(); ++word) {
           const uint64_t with = answers ? holding[word] : 0;
-          *kept++ = _needle->negated ? all[word] & ~holding[word] : with;
+          *kept++ = _needles.negated ? all[word] & ~holding[word] : with;
         }
       }
       if (some == 0) {
@@ -1342,7 +1372,7 @@ class TextScan final : public SegmentScanState {
       from = to;
       ++_searched_pages;
     }
-    return TextsWith(*_needle, from,
+    return TextsWith(_needles.texts.front(), from,
                      std::span{ends}.first(texts.TextsIn(page) + 1));
   }
 
@@ -1634,9 +1664,9 @@ class TextScan final : public SegmentScanState {
   std::vector<uint64_t> _judged;
   std::vector<uint64_t> _passed;
   std::optional<EntryLookup> _lookup;
-  bool _needle_known = false;
-  std::optional<duckdb::TextNeedle> _needle;
-  std::optional<encoding::PieceSearch> _search;
+  bool _needles_known = false;
+  duckdb::TextNeedles _needles;
+  std::vector<encoding::PieceSearch> _searches;
   ScratchVector<char> _read;
   size_t _searched_pages = 0;
 };

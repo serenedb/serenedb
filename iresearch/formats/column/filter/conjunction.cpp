@@ -12,12 +12,14 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <string>
 #include <vector>
 
 #include "iresearch/formats/column/filter/adaptive_filter.hpp"
 #include "iresearch/formats/column/filter/filters.hpp"
 #include "iresearch/formats/column/filter/masks.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/flat.hpp"
 
 namespace duckdb {
@@ -95,6 +97,28 @@ class ConjunctionAndFilterExecutor final : public FilterExecutor {
     return true;
   }
 
+  bool FindNeedles(TextNeedles& out) final {
+    if (const auto* const prefix = PrefixOf(children)) {
+      out = {.texts = {{.text = StringValue::Get(*prefix)}},
+             .prefix = true,
+             .decides = true};
+      return true;
+    }
+    for (auto& child : children) {
+      TextNeedles found;
+      if (!child->FindNeedles(found) || found.negated) {
+        continue;
+      }
+      if (found.prefix) {
+        out = std::move(found);
+        out.decides = false;
+        return true;
+      }
+      out.texts.append_range(found.texts);
+    }
+    return !out.texts.empty();
+  }
+
   bool FiltersMasks() const final { return filters_masks; }
 
   void FilterMask(Vector& vector, idx_t count, uint64_t* mask) final {
@@ -116,6 +140,34 @@ class ConjunctionAndFilterExecutor final : public FilterExecutor {
 
  private:
   static constexpr idx_t MASKED_SHARE = 4;
+
+  static const Value* PrefixOf(
+    const std::vector<std::unique_ptr<FilterExecutor>>& children) {
+    const Value* from = nullptr;
+    const Value* below = nullptr;
+    for (const auto& child : children) {
+      ExpressionType type;
+      const Value* constant;
+      if (!child->Compares(type, constant) || constant->IsNull() ||
+          constant->type().InternalType() != PhysicalType::VARCHAR) {
+        return nullptr;
+      }
+      if (type == ExpressionType::COMPARE_GREATERTHANOREQUALTO && !from) {
+        from = constant;
+      } else if (type == ExpressionType::COMPARE_LESSTHAN && !below) {
+        below = constant;
+      } else {
+        return nullptr;
+      }
+    }
+    if (!from || !below) {
+      return nullptr;
+    }
+    std::string next = StringValue::Get(*from);
+    return StringUtil::FindNextPrefix(next) && next == StringValue::Get(*below)
+             ? from
+             : nullptr;
+  }
 
   static bool AllChildrenFilterValues(
     const std::vector<std::unique_ptr<FilterExecutor>>& children) {

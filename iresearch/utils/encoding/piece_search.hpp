@@ -109,6 +109,8 @@ class PieceSearch {
 
   bool Exact() const noexcept { return _needle->Exact(); }
 
+  size_t Wanted() const noexcept { return _wanted.size(); }
+
   bool Nowhere() const noexcept { return _wanted.empty(); }
 
   bool Everywhere() const noexcept {

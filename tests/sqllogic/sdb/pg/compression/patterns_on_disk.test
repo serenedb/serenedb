@@ -34,6 +34,16 @@ FROM patterns_tbl;
 repeated	different	short
 73818	11023	50750
 
+query
+SELECT (SELECT min(i) FROM patterns_tbl WHERE different = md5('4242') || ' said the regular one ' || md5('131502')) AS equal,
+       (SELECT min(i) FROM patterns_tbl WHERE different LIKE md5('4242') || '%') AS prefix,
+       (SELECT sum(i) FROM patterns_tbl WHERE different LIKE 'a7%') = (SELECT sum(i) FROM patterns_tbl WHERE left(different || '|', 2) = 'a7') AS short_prefix,
+       (SELECT sum(i) FROM patterns_tbl WHERE different >= 'a7' AND different < 'a8') = (SELECT sum(i) FROM patterns_tbl WHERE left(different || '|', 2) = 'a7') AS range,
+       (SELECT count(*) FROM patterns_tbl WHERE different LIKE 'special%') AS not_at_the_start;
+----
+equal	prefix	short_prefix	range	not_at_the_start
+4242	4242	t	t	0
+
 foreach column repeated different short
 
 foreach pattern %google% %google%page=3 https% %example-29%.org/search% %said%special%requests% %special% %zzyzx% %zzyzx%google% %e% %a %ab% abab% %жук% ж%7%жук% %goo%gle% %www.example-2999.org/search?q=% % ab

@@ -80,7 +80,8 @@ class PageSearch {
     }
   };
 
-  const uint16_t* Unpack(const PageCodes& stored, const PieceTable& table);
+  const uint16_t* Unpack(const byte_type* page, const PageCodes& stored,
+                         const PieceTable& table);
   void Mark(const CodeSet& set, const uint16_t* codes, size_t count) noexcept;
   size_t NextThatMatters(size_t from) noexcept;
   bool Matters(const Page& page, size_t at) noexcept;
@@ -105,6 +106,7 @@ class PageSearch {
   std::optional<uint64_t> _node_sizes;
   uint64_t _passing = 0;
   PageParts _parts;
+  const byte_type* _unpacked = nullptr;
   ScratchVector<uint16_t> _codes;
   ScratchVector<uint32_t> _wanted;
 };

@@ -37,15 +37,15 @@ class ExpressionFilterExecutor final : public FilterExecutor {
   idx_t FilterSelection(SelectionVector& sel, Vector& vector, idx_t scan_count,
                         idx_t& approved_tuple_count) final;
   bool FindEntries(TextLookup& lookup, irs::EntryRanges& out) final;
-  std::optional<TextNeedle> Needle() final;
+  bool FindNeedles(TextNeedles& out) final;
 
   ExpressionExecutor expression;
 
  private:
-  const PatternNeedle& Pattern();
+  const PatternNeedles& Pattern();
 
-  bool needle_known = false;
-  PatternNeedle needle;
+  bool needles_known = false;
+  PatternNeedles needles;
   //! Scratch selections reused across FilterSelection calls: the result is
   //! repointed into the caller's selection, which is always consumed before
   //! this filter runs again.

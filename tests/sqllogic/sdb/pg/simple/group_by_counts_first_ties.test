@@ -27,7 +27,7 @@ RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
     TOP_N (est=10, rows=10) Top: 10; Order By: c DESC
       HASH_GROUP_BY (est=2528482, rows=11) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1); Group Limit: 10; Top Groups: counted first
-        TABLE_SCAN (est=4000000, rows=370699) Table: counted_once; Projections: k, v
+        TABLE_SCAN (est=4000000, rows=11) Table: counted_once; Projections: k, v
           Index Filter Prepare: Segments: 1 of 1
 
 query
@@ -37,7 +37,7 @@ RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
     TOP_N (est=10, rows=10) Top: 10; Order By: c DESC
       HASH_GROUP_BY (est=2528482, rows=11) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1); Group Limit: 10; Top Groups: counted first
-        TABLE_SCAN (est=4000000, rows=370721) Table: some_thrice; Projections: k, v
+        TABLE_SCAN (est=4000000, rows=33) Table: some_thrice; Projections: k, v
           Index Filter Prepare: Segments: 1 of 1
 
 statement ok

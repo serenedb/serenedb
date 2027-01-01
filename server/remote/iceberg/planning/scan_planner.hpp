@@ -117,6 +117,8 @@ class IcebergScanPlanner {
     ABSL_GUARDED_BY(shared_state->lock);
   mutable std::vector<bool> delete_manifest_matches
     ABSL_GUARDED_BY(shared_state->lock);
+  mutable std::vector<std::vector<std::optional<bool>>> delete_entry_matches
+    ABSL_GUARDED_BY(shared_state->lock);
   mutable IcebergDataViewCursor data_view_cursor
     ABSL_GUARDED_BY(shared_state->lock);
   mutable std::vector<BoundIcebergManifestEntry> data_manifest_entries

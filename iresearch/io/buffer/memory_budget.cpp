@@ -63,20 +63,16 @@ idx_t SharedCounter::Get(bool flush) const noexcept {
 }
 
 idx_t SharedBudget::TrySetLimit(idx_t bytes) noexcept {
-  const auto missing = [&] {
-    const auto used = Used();
-    return used > bytes ? used - bytes : 0;
-  };
-  if (const auto too_much = missing(); too_much != 0) {
-    return too_much;
-  }
-  SDB_PARK_ONCE_ON_FAILURE("budget_before_limit");
-  const auto previous = _limit.exchange(bytes);
-  const auto charged_since = missing();
-  if (charged_since != 0) {
+  auto used = Used();
+  if (used <= bytes) {
+    const auto previous = _limit.exchange(bytes);
+    used = Used();
+    if (used <= bytes) {
+      return 0;
+    }
     _limit.store(previous);
   }
-  return charged_since;
+  return used - bytes;
 }
 
 std::string SharedBudget::Usage() const {

@@ -424,16 +424,6 @@ std::unique_ptr<NodeStatistics> CountFeatures(ClientContext&,
   return count == 0 ? nullptr : std::make_unique<NodeStatistics>(count, count);
 }
 
-std::unique_ptr<FunctionData> BindCopy(
-  ClientContext& context, CopyFromFunctionBindInput& input,
-  std::vector<Identifier>& expected_names,
-  std::vector<LogicalType>& expected_types) {
-  return TableFunctionMultiFileWrapper::MultiFileBindCopyWith(
-    context, input, expected_names, expected_types,
-    ReadFlatGeobuf::GetSingleFileFunction(),
-    ReadFlatGeobuf::GetMultiFileSettings());
-}
-
 struct MetadataData final : TableFunctionData {
   std::vector<OpenFileInfo> files;
 };
@@ -568,7 +558,8 @@ TableFunctionSet ReadFlatGeobuf::GetFunctionSet() {
 CopyFunction ReadFlatGeobuf::GetCopyFunction() {
   CopyFunction function{"flatgeobuf"};
   function.extension = "fgb";
-  function.copy_from_bind = BindCopy;
+  function.copy_from_bind =
+    TableFunctionMultiFileWrapper::MultiFileBindCopyFormat<ReadFlatGeobuf>;
   function.copy_from_function = *GetFunctionSet().functions[0];
   SetFlatGeobufWriter(function);
   return function;

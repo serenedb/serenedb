@@ -74,7 +74,7 @@ On an inverted index, an `INCLUDE`d column takes the same names through `include
 
 <SqlLogicTest id="data/compression/example_002" />
 
-An index stores no copy of its `INCLUDE`d columns: a codec named there applies to the table's column, overriding the column's own `USING COMPRESSION` for the rows written while the index exists. Dropping the index hands the column back to its own declaration.
+An index stores no copy of its `INCLUDE`d columns: a codec named there applies to the table's column, overriding the column's own `USING COMPRESSION` for the rows written while the index exists. When this changes the column's codec or level, `CREATE INDEX` also writes the existing rows anew, which takes longer. Dropping the index hands the column back to its own declaration.
 
 A codec named with `ALTER TABLE ... SET COMPRESSION` applies to the rows written afterwards; the existing rows keep their codecs until [background compaction](../search/visibility-and-maintenance.md#background-compaction) writes them anew with the column's codec. Rows that a statement wrote straight to disk likewise keep their faster codecs until then.
 

@@ -588,16 +588,6 @@ std::unique_ptr<NodeStatistics> CountShapes(ClientContext&,
   return std::make_unique<NodeStatistics>(count, count);
 }
 
-std::unique_ptr<FunctionData> BindCopy(
-  ClientContext& context, CopyFromFunctionBindInput& input,
-  std::vector<Identifier>& expected_names,
-  std::vector<LogicalType>& expected_types) {
-  return TableFunctionMultiFileWrapper::MultiFileBindCopyWith(
-    context, input, expected_names, expected_types,
-    ReadShapefile::GetSingleFileFunction(),
-    ReadShapefile::GetMultiFileSettings());
-}
-
 void ListCopyOptions(ClientContext&, CopyOptionsInput& input) {
   auto& options = input.options;
   options["encoding"] =
@@ -762,7 +752,8 @@ CopyFunction ReadShapefile::GetCopyFunction() {
   CopyFunction function{"shapefile"};
   function.extension = "shp";
   function.copy_options = ListCopyOptions;
-  function.copy_from_bind = BindCopy;
+  function.copy_from_bind =
+    TableFunctionMultiFileWrapper::MultiFileBindCopyFormat<ReadShapefile>;
   function.copy_from_function = *GetFunctionSet().functions[0];
   return function;
 }

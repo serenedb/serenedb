@@ -35,6 +35,8 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/builder.hpp"
+#include "iresearch/utils/json/parser.hpp"
+#include "iresearch/utils/serializer/serde.hpp"
 
 namespace sdb::utils {
 
@@ -185,5 +187,27 @@ class JsonSource {
   Value _curr;
   absl::InlinedVector<ArrayRange, 4> _frames;
 };
+
+template<typename T>
+std::string ToJson(const T& value) {
+  JsonBuilder builder;
+  JsonSink sink{builder};
+  irs::utils::WriteObject(sink, value);
+  return std::string{builder.View()};
+}
+
+template<typename T>
+bool ReadJson(JsonParser& json, std::string_view text, T& value) {
+  if (json.Parse(text) != simdjson::SUCCESS) {
+    return false;
+  }
+  try {
+    JsonSource source{json.Document()};
+    irs::utils::ReadObject(source, value);
+    return true;
+  } catch (const irs::SqlError&) {
+    return false;
+  }
+}
 
 }  // namespace sdb::utils

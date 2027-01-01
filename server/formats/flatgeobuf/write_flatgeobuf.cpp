@@ -260,13 +260,13 @@ void Finish(ClientContext& context, FunctionData& bind_data,
   absl::MutexLock guard{state.lock};
   fgb::WriteStart(data.header, state.rows.output, data.with_index,
                   [&](std::string_view bytes) {
-                    state.file->WriteFrame(const_data_ptr_cast(bytes.data()),
-                                           bytes.size());
+                    state.file->WriteFrame(std::string{bytes});
                   });
   for (auto& block : state.rows.blocks) {
     {
       const auto pin = manager.Pin(block.memory);
-      state.file->WriteFrame(pin.Ptr(), block.size);
+      state.file->WriteFrame(
+        std::string{const_char_ptr_cast(pin.Ptr()), block.size});
     }
     block.memory.reset();
   }

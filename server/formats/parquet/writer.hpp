@@ -252,7 +252,7 @@ class ParquetWriter {
   bool IsEncrypted() const { return crypto.has_value(); }
   template<typename T>
   std::unique_ptr<AsyncWriteBuffer> PrepareWrite(const T& object) {
-    return PrepareWriteBytes(ThriftSerialize(object));
+    return std::make_unique<StringPayload>(ThriftSerialize(object));
   }
   uint32_t WriteModule(std::unique_ptr<AsyncWriteBuffer> buffer,
                        const ParquetModule& written);
@@ -278,7 +278,6 @@ class ParquetWriter {
 
  private:
   void WriteFooter();
-  std::unique_ptr<AsyncWriteBuffer> PrepareWriteBytes(std::string bytes);
   void GatherWrittenStatistics(CopyFunctionFileStatistics& written_stats);
   void InitializeColumnOrders(idx_t unique_columns);
   void InitializeStatsUnifiers();

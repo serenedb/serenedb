@@ -20,6 +20,9 @@
 
 #pragma once
 
+#include <span>
+
+#include "server/formats/copy/options.hpp"
 #include "server/formats/multi_file/table_function.hpp"
 #include "server/function/copy_function.hpp"
 #include "server/function/table_function.hpp"
@@ -27,6 +30,8 @@
 namespace duckdb {
 
 struct ReadFlatGeobuf {
+  static constexpr std::span<const BlockCodec> BLOCK_CODECS{};
+
   static TableFunction GetSingleFileFunction();
   static TableFunctionMultiFileSettings GetMultiFileSettings();
   static TableFunctionSet GetFunctionSet();

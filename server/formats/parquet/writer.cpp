@@ -78,19 +78,6 @@ using duckdb_parquet::FileCryptoMetaData;
 using ParquetRowGroup = duckdb_parquet::RowGroup;
 using duckdb_parquet::Type;
 
-class ParquetStringWriteBuffer : public AsyncWriteBuffer {
- public:
-  explicit ParquetStringWriteBuffer(std::string bytes_p)
-    : bytes(std::move(bytes_p)) {}
-
-  data_ptr_t Ptr() override { return data_ptr_cast(bytes.data()); }
-
-  idx_t Size() const override { return bytes.size(); }
-
- private:
-  std::string bytes;
-};
-
 class ParquetEncryptedWriteBuffer : public AsyncWriteBuffer {
  public:
   ParquetEncryptedWriteBuffer(ClientContext& context_p,
@@ -422,11 +409,6 @@ void ParquetWriter::SetSchemaProperties(
   }
 }
 
-std::unique_ptr<AsyncWriteBuffer> ParquetWriter::PrepareWriteBytes(
-  std::string bytes) {
-  return std::make_unique<ParquetStringWriteBuffer>(std::move(bytes));
-}
-
 uint32_t ParquetWriter::WriteModule(std::unique_ptr<AsyncWriteBuffer> buffer,
                                     const ParquetModule& written) {
   if (crypto) {
@@ -526,12 +508,12 @@ ParquetWriter::ParquetWriter(
                                           std::nullopt, true);
   if (options.encryption_config) {
     // encrypted parquet files start with the string "PARE"
-    file->WriteFrame(const_data_ptr_cast("PARE"), 4);
+    file->WriteFrame("PARE");
     crypto.emplace(BufferAllocator::Get(context));
     crypto->Initialize(ParquetCrypto::NewFileIdentifier());
   } else {
     // parquet files start with the string "PAR1"
-    file->WriteFrame(const_data_ptr_cast("PAR1"), 4);
+    file->WriteFrame("PAR1");
   }
 
   file_meta_data.num_rows = 0;
@@ -1343,10 +1325,11 @@ void ParquetWriter::WriteFooter() {
       WriteModule(PrepareWrite(filter_header), written);
     // write actual data
     written.type = ParquetCrypto::BLOOM_FILTER_BITSET;
-    const auto bitset_size =
-      WriteModule(PrepareWriteBytes({char_ptr_cast(bloom_filter_bytes->ptr),
-                                     bloom_filter_bytes->len}),
-                  written);
+    const auto bitset_size = WriteModule(
+      std::make_unique<HeldPayload<std::unique_ptr<ParquetBloomFilter>>>(
+        std::move(bloom_filter_entry.bloom_filter), bloom_filter_bytes->ptr,
+        bloom_filter_bytes->len),
+      written);
 
     column_chunk.meta_data.__isset.bloom_filter_length = true;
     column_chunk.meta_data.bloom_filter_length =

@@ -648,6 +648,9 @@ std::string ShellState::EscapeCString(std::string_view str) {
 
 void ShellState::Exit(int exit_code) { throw ShellExitException{exit_code}; }
 
+constexpr char kInterruptByte = 0;
+constexpr char kStopByte = 1;
+
 extern "C" {
 
 /*
@@ -662,8 +665,7 @@ static void InterruptHandler(int) {
 #if !defined(_WIN32) && !defined(WIN32)
   if (state.interrupt_pipe[1] >= 0) {
     const int saved = errno;
-    const char byte = 0;
-    std::ignore = write(state.interrupt_pipe[1], &byte, 1);
+    std::ignore = write(state.interrupt_pipe[1], &kInterruptByte, 1);
     errno = saved;
     return;
   }
@@ -676,17 +678,18 @@ static void InterruptHandler(int) {
 
 void ShellState::StartInterruptWatcher() {
 #if !defined(_WIN32) && !defined(WIN32)
-  int ends[2];
-  if (!irs::OpenPipe(ends)) {
+  if (!irs::OpenPipe(interrupt_pipe)) {
     return;
   }
-  fcntl(ends[1], F_SETFL, O_NONBLOCK);
-  interrupt_pipe[0] = ends[0];
-  interrupt_watcher = std::thread([read_end = ends[0]] {
+  fcntl(interrupt_pipe[1], F_SETFL, O_NONBLOCK);
+  interrupt_watcher = std::thread([read_end = interrupt_pipe[0]] {
     for (;;) {
       char byte;
       const auto got = read(read_end, &byte, 1);
       if (got == 1) {
+        if (byte == kStopByte) {
+          return;
+        }
         if (auto* context = interrupt_context.load(std::memory_order_acquire)) {
           context->Interrupt();
         }
@@ -695,7 +698,6 @@ void ShellState::StartInterruptWatcher() {
       }
     }
   });
-  interrupt_pipe[1] = ends[1];
 #endif
 }
 
@@ -705,9 +707,8 @@ void ShellState::StopInterruptWatcher() {
     return;
   }
   signal(SIGINT, SIG_IGN);
-  close(std::exchange(interrupt_pipe[1], -1));
+  std::ignore = write(interrupt_pipe[1], &kStopByte, 1);
   interrupt_watcher.join();
-  close(std::exchange(interrupt_pipe[0], -1));
 #endif
 }
 

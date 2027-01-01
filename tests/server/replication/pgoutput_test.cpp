@@ -22,6 +22,8 @@
 
 #include <exception>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "server/replication/pgoutput.hpp"
@@ -240,6 +242,75 @@ TEST(PgOutput, TruncatedBufferThrows) {
   PgTupleReader reader{std::get<InsertMessage>(message).new_tuple};
   reader.Next();
   EXPECT_THROW(reader.Next(), std::exception);
+}
+
+TEST(PgOutput, ACutMessageThrows) {
+  std::vector<std::string> messages;
+  const auto add = [&](char type, auto&& fill) {
+    Builder x;
+    x.Byte(type);
+    fill(x);
+    messages.push_back(std::move(x.b));
+  };
+  const auto commit = [](Builder& x) {
+    x.Byte(0);
+    x.Int64(1);
+    x.Int64(2);
+    x.Int64(3);
+  };
+  add('B', [](Builder& x) {
+    x.Int64(1);
+    x.Int64(2);
+    x.Int32(3);
+  });
+  add('C', commit);
+  add('R', [](Builder& x) {
+    x.Int32(16392);
+    x.Str("public");
+    x.Str("t1");
+    x.Byte('d');
+    x.Int16(2);
+    for (const auto* name : {"id", "name"}) {
+      x.Byte(0);
+      x.Str(name);
+      x.Int32(25);
+      x.Int32(-1);
+    }
+  });
+  add('T', [](Builder& x) {
+    x.Int32(2);
+    x.Byte(0);
+    x.Int32(10);
+    x.Int32(11);
+  });
+  add('Y', [](Builder& x) {
+    x.Int32(16400);
+    x.Str("public");
+    x.Str("mood");
+  });
+  add('O', [](Builder& x) {
+    x.Int64(1);
+    x.Str("origin");
+  });
+  add('S', [](Builder& x) {
+    x.Int32(771);
+    x.Byte(1);
+  });
+  add('c', [&](Builder& x) {
+    x.Int32(771);
+    commit(x);
+  });
+  add('A', [](Builder& x) {
+    x.Int32(771);
+    x.Int32(772);
+  });
+  for (const std::string_view message : messages) {
+    EXPECT_NO_THROW(DecodePgOutput(message)) << message.front();
+    for (size_t size = 0; size != message.size(); ++size) {
+      EXPECT_THROW(DecodePgOutput(message.substr(0, size)), std::exception)
+        << message.front() << " cut to " << size;
+    }
+  }
 }
 
 TEST(PgOutput, EmptyThrows) {

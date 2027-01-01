@@ -17,6 +17,7 @@
 #include "iresearch/types/statistics/geometry.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "server/remote/iceberg/expression/value.hpp"
 #include "server/remote/iceberg/logging.hpp"
 #include "server/remote/iceberg/metadata/partition_spec.hpp"
 #include "server/remote/iceberg/planning/predicate.hpp"
@@ -148,9 +149,9 @@ bool IcebergFilePruner::FilePartitionMatchesFilter(
       stats.has_not_null = true;
     }
 
-    auto nan_counts_it = data_file.nan_value_counts.find(field.source_id);
-    if (nan_counts_it != data_file.nan_value_counts.end()) {
-      stats.has_nan = nan_counts_it->second != 0;
+    if (field.transform.Type() == IcebergTransformType::IDENTITY &&
+        value->type().IsFloating()) {
+      stats.has_nan = !value->IsNull() && IcebergValue::IsNaN(*value);
     }
 
     if (!IcebergPredicate::MatchBounds(context, *table_filter, stats,
@@ -351,10 +352,14 @@ bool IcebergFilePruner::DeleteManifestMatchesDataFile(
     }
     auto partition_type =
       field.transform.GetSerializedType(source_column->type);
+    auto typed_partition_value = partition_value->DefaultCastAs(partition_type);
+    if (field_summary.contains_nan.value_or(true) &&
+        IcebergValue::IsNaN(typed_partition_value)) {
+      continue;
+    }
     auto stats = IcebergPredicateStats::DeserializeBounds(
       context, field_summary.lower_bound, field_summary.upper_bound,
       source_column->name, partition_type);
-    auto typed_partition_value = partition_value->DefaultCastAs(partition_type);
     if (stats.lower_bound && typed_partition_value < *stats.lower_bound) {
       return false;
     }

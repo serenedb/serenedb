@@ -296,6 +296,32 @@ TEST(SharedBudgetTest, ConcurrentChargesStayWithinTheLimit) {
   EXPECT_EQ(0, budget.Used());
 }
 
+TEST(SharedBudgetTest, ARefusedLimitRefusesNoCharge) {
+  constexpr size_t kRounds = 200'000;
+  SharedBudget budget{8 * kMiB};
+  ASSERT_FALSE(budget.TryCharge(kMiB));
+  std::atomic_bool done = false;
+  size_t refused = 0;
+  {
+    const std::jthread charges{[&] {
+      for (size_t round = 0; round != kRounds; ++round) {
+        if (budget.TryCharge(kMiB)) {
+          ++refused;
+        } else {
+          budget.Free(kMiB);
+        }
+      }
+      done = true;
+    }};
+    while (!done) {
+      ASSERT_NE(0, budget.TrySetLimit(kKiB));
+    }
+  }
+  EXPECT_EQ(0, refused);
+  EXPECT_EQ(8 * kMiB, budget.Limit());
+  budget.Free(kMiB);
+}
+
 TEST(LocalBudgetTest, GrowsItsReserveByWhatItHoldsUpToAStep) {
   constexpr auto kTag = MemoryTag::EXTENSION;
   auto& pool = BufferPool::Get();
@@ -1632,21 +1658,6 @@ TEST(SharedBudgetTest, AConcurrentLimitReductionIncludesPendingCharges) {
   EXPECT_EQ(kKiB, small.get().missing);
   EXPECT_EQ(kKiB, budget.Used());
   budget.Free(kKiB);
-}
-
-TEST(SharedBudgetTest, AChargeThatOutrunsALimitKeepsTheOldLimit) {
-  constexpr std::string_view kPoint = "budget_before_limit";
-  SharedBudget budget{4 * kMiB};
-  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
-  ASSERT_TRUE(duckdb::FaultPoints::Arm(kPoint));
-  auto missing =
-    std::async(std::launch::async, [&] { return budget.TrySetLimit(kMiB); });
-  AwaitParked(kPoint);
-  ASSERT_FALSE(budget.TryCharge(3 * kMiB));
-  ReleaseParked(kPoint);
-  EXPECT_EQ(2 * kMiB, missing.get());
-  EXPECT_EQ(4 * kMiB, budget.Limit());
-  budget.Free(3 * kMiB);
 }
 
 TEST_F(BufferPoolTest, AScopeCloseWaitsForItsEvictedObject) {

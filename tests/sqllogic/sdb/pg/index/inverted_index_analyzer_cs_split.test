@@ -78,6 +78,9 @@ statement ok
 INSERT INTO t_geo_src_noi VALUES (1, '{"type":"Point","coordinates":[37.615895,55.703900]}');
 
 statement ok
+VACUUM (FLUSH_TABLE) t_geo_src_noi;
+
+statement ok
 CREATE INDEX t_geo_src_noi_idx ON t_geo_src_noi USING inverted((geo::geography) geo, (geo::geography) included());
 
 query

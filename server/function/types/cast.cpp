@@ -109,17 +109,9 @@ std::unique_ptr<duckdb::FunctionLocalState> InitStorageCast(
   duckdb::CastLocalStateParameters& parameters) {
   const auto& data =
     irs::utils::downCast<StorageCastData>(*parameters.cast_data);
-  const auto state_of = [&](const duckdb::BoundCastInfo& cast)
-    -> std::unique_ptr<duckdb::FunctionLocalState> {
-    if (!cast.HasInitLocalState()) {
-      return nullptr;
-    }
-    duckdb::CastLocalStateParameters child{parameters, cast.GetCastData()};
-    return cast.InitLocalState(child);
-  };
   auto state = std::make_unique<StorageCastState>();
-  state->convert = state_of(data.convert);
-  state->check = state_of(data.check);
+  state->convert = data.convert.InitChildState(parameters);
+  state->check = data.check.InitChildState(parameters);
   return state;
 }
 
@@ -148,10 +140,8 @@ TextInput::TextInput(duckdb::ClientContext& context,
     _source{duckdb::LogicalType::VARCHAR, 1},
     _result{_cache} {
   duckdb::FlatVector::SetSize(_source, 1);
-  if (_cast.HasInitLocalState()) {
-    duckdb::CastLocalStateParameters parameters{context, _cast.GetCastData()};
-    _state = _cast.InitLocalState(parameters);
-  }
+  duckdb::CastLocalStateParameters parameters{context, _cast.GetCastData()};
+  _state = _cast.InitLocalState(parameters);
   SDB_ASSERT(!_reports || _state);
 }
 

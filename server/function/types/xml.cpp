@@ -329,19 +329,16 @@ bool TextToXml(duckdb::Vector& source, duckdb::Vector& result,
   SDB_ASSERT(parameters.local_state);
   auto& parser =
     irs::utils::downCast<XmlInputState>(*parameters.local_state).parser;
-  bool converted = true;
   auto& heap = duckdb::StringVector::GetStringHeap(result);
-  duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
-    source, result, count,
-    [&](duckdb::string_t text) -> std::optional<duckdb::string_t> {
-      if (auto error = Check(parser, text.AsView(), option)) {
-        InputError(std::move(*error), parameters);
-        converted = false;
-        return std::nullopt;
+  return ConvertValues<duckdb::string_t, duckdb::string_t>(
+    source, result, count, parameters,
+    [&](const duckdb::string_t& text, duckdb::string_t& xml) {
+      auto error = Check(parser, text.AsView(), option);
+      if (!error) {
+        xml = heap.CopyString(text);
       }
-      return heap.CopyString(text);
+      return error;
     });
-  return converted;
 }
 
 duckdb::BoundCastInfo BindTextToXml(duckdb::BindCastInput& input,

@@ -1,0 +1,34 @@
+query
+WITH samples AS (
+    SELECT i, CASE WHEN i < 32 THEN 1 ELSE 2 END AS k
+    FROM range(64) AS t(i)
+)
+SELECT DISTINCT k, min(i, k) OVER g AS smallest, max(i, k) OVER r AS largest
+FROM samples
+WINDOW g AS (ORDER BY k GROUPS BETWEEN CURRENT ROW AND CURRENT ROW),
+       r AS (ORDER BY k RANGE BETWEEN CURRENT ROW AND CURRENT ROW)
+ORDER BY k;
+----
+k	smallest	largest
+1	{0}	{31}
+2	{32,33}	{63,62}
+
+query
+WITH samples AS (
+    SELECT i, CASE WHEN i < 32 THEN 1 ELSE 2 END AS k
+    FROM range(64) AS t(i)
+), ranked AS (
+    SELECT i, max(i, k) OVER (ORDER BY k RANGE CURRENT ROW EXCLUDE CURRENT ROW) AS largest
+    FROM samples
+)
+SELECT i, largest
+FROM ranked
+WHERE i IN (0, 31, 32, 62, 63)
+ORDER BY i;
+----
+i	largest
+0	{31}
+31	{30}
+32	{63,62}
+62	{63,61}
+63	{62,61}

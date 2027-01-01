@@ -79,6 +79,11 @@ enum class PhysicalOperatorType : uint8_t {
   // -----------------------------
   MERGE_INTO,
   MERGE_ACTION_SOURCE,
+  TABLE_WRITE,
+  REMOTE_WRITE,
+  REMOTE_ROWS,
+  BUILD_INDEX,
+  MERGE_WORK,
 
   // -----------------------------
   // Helpers
@@ -93,7 +98,6 @@ enum class PhysicalOperatorType : uint8_t {
   INOUT_FUNCTION,
   RESULT_COLLECTOR,
   RESET,
-  EXTENSION,
   VERIFY_VECTOR,
   SECURE_VIEW,
   COMMAND,

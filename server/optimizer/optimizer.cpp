@@ -273,7 +273,6 @@ void Optimizer::RunBuiltInOptimizers() {
     case LogicalOperatorType::LOGICAL_COMMAND:
     case LogicalOperatorType::LOGICAL_PRAGMA:
     case LogicalOperatorType::LOGICAL_SET:
-    case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR:
       // skip optimizing simple & often-occurring plans unaffected by rewrites
       if (plan->children.empty()) {
         return;

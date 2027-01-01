@@ -515,17 +515,9 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(
 
 void GroupingSetsOptimizer::VisitOperator(
   std::unique_ptr<LogicalOperator>& op) {
-  LogicalOperatorVisitor::VisitOperator(op);
+  VisitOperatorChildren(*op);
+  RebindColumns(*op, replacement_map);
   TryRewriteGroupingSets(op);
-}
-
-std::unique_ptr<Expression> GroupingSetsOptimizer::VisitReplace(
-  BoundColumnRefExpression& expr, std::unique_ptr<Expression>* expr_ptr) {
-  auto entry = replacement_map.find(expr.Binding());
-  if (entry != replacement_map.end()) {
-    expr.BindingMutable() = entry->second;
-  }
-  return nullptr;
 }
 
 }  // namespace duckdb

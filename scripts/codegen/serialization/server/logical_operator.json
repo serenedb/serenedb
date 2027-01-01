@@ -22,7 +22,6 @@
       "server/planner/operator/execute.hpp",
       "server/planner/operator/explain.hpp",
       "server/planner/operator/expression_get.hpp",
-      "server/planner/operator/extension_operator.hpp",
       "server/planner/operator/fill_table.hpp",
       "server/planner/operator/filter.hpp",
       "server/planner/operator/get.hpp",

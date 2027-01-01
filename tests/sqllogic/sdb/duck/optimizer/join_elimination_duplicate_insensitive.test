@@ -1210,9 +1210,15 @@ select n2.i from n2 left join (select u1.i from u1 join (select distinct i from 
 1
 1
 
-# must not fire: the key is not compared as a whole or not by an equality, or the join below repeats the keys
+# a NULL of the unique column never matches
 query
 explain select n2.i from n2 left join u1 on n2.i = u1.v;
+----
+physical_plan	<!REGEX>:.*JOIN.*
+
+# must not fire: the key is not compared as a whole or not by an equality, or the join below repeats the keys
+query
+explain select n2.i from n2 left join u1 on n2.i is not distinct from u1.v;
 ----
 physical_plan	<REGEX>:.*JOIN.*
 

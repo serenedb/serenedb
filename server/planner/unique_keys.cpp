@@ -285,7 +285,10 @@ bool ReturnsSeries(const LogicalGet& get) {
   const auto& name = get.function.GetName().GetIdentifierName();
   return !get.GetTable() && get.children.empty() &&
          get.projected_input.empty() &&
-         (name == "range" || name == "generate_series");
+         (name == "range" || name == "generate_series") &&
+         absl::c_all_of(get.returned_types, [](const LogicalType& type) {
+           return type.IsIntegral();
+         });
 }
 
 bool AreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys,

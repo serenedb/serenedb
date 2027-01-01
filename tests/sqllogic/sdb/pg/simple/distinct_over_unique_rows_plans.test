@@ -191,6 +191,13 @@ physical_plan	<REGEX>:.*GROUP_BY.*
 
 endloop
 
+# a series whose step stands still repeats its value
+query
+SELECT count(*) AS rows, count(DISTINCT at) AS times FROM (SELECT at FROM generate_series(TIMESTAMP '2023-02-01', TIMESTAMP '2024-01-01', INTERVAL '1 month -28 days') AS s (at) LIMIT 5) AS q
+----
+rows	times
+5	1
+
 # an aggregate of a window
 query
 EXPLAIN SELECT id, count(DISTINCT id) OVER (PARTITION BY customer ORDER BY amount) AS ids, count(DISTINCT code) OVER (ORDER BY amount) AS codes FROM orders

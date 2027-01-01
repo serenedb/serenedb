@@ -93,14 +93,7 @@ void Bignum::Verify(const bignum_t& input) {
 #endif
 }
 void Bignum::SetHeader(char* blob, uint64_t number_of_bytes, bool is_negative) {
-  uint32_t header = static_cast<uint32_t>(number_of_bytes);
-  // Set MSBit of 3rd byte
-  header |= 0x00800000;
-  if (is_negative) {
-    header = ~header;
-  }
-  // we ignore MSByte  of header.
-  // write the 3 bytes to blob.
+  const auto header = Header(number_of_bytes, is_negative);
   blob[0] = static_cast<char>(header >> 16);
   blob[1] = static_cast<char>(header >> 8 & 0xFF);
   blob[2] = static_cast<char>(header & 0xFF);

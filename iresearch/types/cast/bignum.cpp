@@ -11,7 +11,10 @@
 
 #include "iresearch/types/bignum.hpp"
 
-#include <bit>
+#include <absl/numeric/int128.h>
+
+#include <cmath>
+#include <span>
 #include <vector>
 
 #include "iresearch/types/bignum_t.hpp"
@@ -94,45 +97,24 @@ bool TryCastToBignum::Operation(float double_value, bignum_t& result_value,
 
 namespace {
 
-uint32_t MagnitudeBytes(uint64_t magnitude) {
-  return (std::bit_width(magnitude | 1) + 7) / 8;
-}
-
-uint32_t MagnitudeBytes(absl::uint128 magnitude) {
-  const auto upper = absl::Uint128High64(magnitude);
-  return upper != 0 ? 8 + MagnitudeBytes(upper)
-                    : MagnitudeBytes(absl::Uint128Low64(magnitude));
-}
-
 struct IntCastToBignum {
   template<typename SRC>
   static bignum_t Operation(SRC input, StringHeap& heap) {
     const bool is_negative = input < SRC(0);
-    auto magnitude = [&] {
-      if constexpr (Int128<SRC>) {
-        return input.ToUint128();
-      } else {
-        return static_cast<uint64_t>(input);
-      }
-    }();
-    if (is_negative) {
-      magnitude = -magnitude;
+    const auto allocate = [&](idx_t size) { return heap.EmptyString(size); };
+    if constexpr (Int128<SRC>) {
+      const auto value = input.ToUint128();
+      const auto magnitude = is_negative ? -value : value;
+      const uint64_t words[] = {absl::Uint128Low64(magnitude),
+                                absl::Uint128High64(magnitude)};
+      return bignum_t(Bignum::MakeBlob(
+        std::span(words).first(words[1] != 0 ? 2 : 1), is_negative, allocate));
+    } else {
+      const auto value = static_cast<uint64_t>(input);
+      const auto magnitude = is_negative ? -value : value;
+      return bignum_t(
+        Bignum::MakeBlob(std::span(&magnitude, 1), is_negative, allocate));
     }
-
-    const auto data_byte_size = MagnitudeBytes(magnitude);
-    auto blob_size = data_byte_size + Bignum::BIGNUM_HEADER_SIZE;
-    auto blob = heap.EmptyString(blob_size);
-    auto writable_blob = blob.GetDataWriteable();
-    Bignum::SetHeader(writable_blob, data_byte_size, is_negative);
-    if (is_negative) {
-      magnitude = ~magnitude;
-    }
-    // Add data bytes to the blob, starting off after header bytes
-    for (; blob_size > Bignum::BIGNUM_HEADER_SIZE; magnitude >>= 8) {
-      writable_blob[--blob_size] = static_cast<char>(magnitude);
-    }
-    blob.Finalize();
-    return bignum_t(blob);
   }
 };
 

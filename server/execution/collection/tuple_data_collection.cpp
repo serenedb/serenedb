@@ -19,7 +19,6 @@
 #include "iresearch/parallel/destroy_task.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
@@ -283,7 +282,7 @@ static void InitializeCachedCasts(TupleDataChunkState& chunk_state,
   chunk_state.cached_cast_vector_cache.clear();
   for (auto& col : column_ids) {
     auto& type = types[col];
-    if (TypeVisitor::Contains(type, LogicalTypeId::ARRAY)) {
+    if (type.id() == LogicalTypeId::ARRAY) {
       auto cast_type = ArrayType::ConvertToList(type);
       chunk_state.cached_cast_vector_cache.push_back(
         std::make_unique<VectorCache>(Allocator::DefaultAllocator(),

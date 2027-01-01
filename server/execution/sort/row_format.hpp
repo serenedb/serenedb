@@ -246,16 +246,9 @@ class RowSlices {
 
 class RowGatherer {
  public:
-  enum class HeldChunks : uint8_t {
-    One,
-    Several,
-  };
-
-  explicit RowGatherer(const RowFormat& format,
-                       HeldChunks held = HeldChunks::One)
-    : RowGatherer{format, format.Columns().Output(), held} {}
-  RowGatherer(const RowFormat& format, std::vector<duckdb::column_t> columns,
-              HeldChunks held = HeldChunks::One);
+  explicit RowGatherer(const RowFormat& format)
+    : RowGatherer{format, format.Columns().Output()} {}
+  RowGatherer(const RowFormat& format, std::vector<duckdb::column_t> columns);
 
   duckdb::data_ptr_t* Rows();
   size_t RowsAhead() const {

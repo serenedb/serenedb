@@ -63,8 +63,7 @@ class PartsAhead {
   using Chunks = std::vector<std::unique_ptr<duckdb::DataChunk>>;
 
   struct Merger {
-    explicit Merger(const RowFormat& format)
-      : gatherer{format, RowGatherer::HeldChunks::Several} {}
+    explicit Merger(const RowFormat& format) : gatherer{format} {}
 
     RowGatherer gatherer;
     RowMerge::Scan::Buffers buffers;

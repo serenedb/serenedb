@@ -471,7 +471,8 @@ TEST_F(GeoFilterTest, ListsDoubtfulRowsInAnyOrder) {
       const auto other = anywhere(random);
       const auto begin = std::min(one, other);
       const auto end = std::max(one, other) + 1;
-      if (const auto* words = rows.IfWorthListing(begin, end, end - begin)) {
+      if (const auto* words =
+            rows.IfWorthListing(begin, end, [&] { return end - begin; })) {
         check(words, begin, end);
       }
     }
@@ -481,7 +482,8 @@ TEST_F(GeoFilterTest, ListsDoubtfulRowsInAnyOrder) {
     size_t listed = 0;
     for (irs::doc_id_t begin = 0; begin < docs_count; begin += 3000) {
       const auto end = std::min(begin + 100, docs_count);
-      if (const auto* words = rows.IfWorthListing(begin, end, end - begin)) {
+      if (const auto* words =
+            rows.IfWorthListing(begin, end, [&] { return end - begin; })) {
         check(words, begin, end);
         ++listed;
       }
@@ -491,8 +493,9 @@ TEST_F(GeoFilterTest, ListsDoubtfulRowsInAnyOrder) {
 
   doubtful.cost_to_open = 100 * doubtful.cost_of_check;
   irs::detail::DoubtfulRows rows{doubtful, docs_count, /*folds=*/nullptr};
-  EXPECT_FALSE(rows.IfWorthListing(0, 50, 50));
-  EXPECT_TRUE(rows.IfWorthListing(50, docs_count, docs_count - 50));
+  EXPECT_FALSE(rows.IfWorthListing(0, 50, [] { return 50; }));
+  EXPECT_TRUE(
+    rows.IfWorthListing(50, docs_count, [&] { return docs_count - 50; }));
 }
 
 TEST_F(GeoFilterTest, LooksRoughlyWhereFewRowsAreAsked) {

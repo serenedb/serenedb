@@ -1284,22 +1284,22 @@ void CellCover::Visit(S2CellId cell, CellRegion& region, CountRows count_rows) {
 }
 
 bool CellCover::KnowsEnough() const noexcept {
-  return _inside_rows >= static_cast<int64_t>(_rows.least_inside) &&
+  return _inside_rows >= static_cast<double>(_rows.least_inside) &&
          2 * _inside_rows >= _taken_rows + _unsure_rows;
 }
 
 bool CellCover::IsWorthIt(uint64_t rows) const noexcept {
   constexpr uint64_t kMostDoubtful = 128;
-  constexpr int64_t kShare = 32;
-  const auto share = static_cast<uint64_t>(
-    std::max<int64_t>((_taken_rows + _unsure_rows) / kShare, 0));
+  constexpr double kShare = 32;
+  const auto share =
+    static_cast<uint64_t>((_taken_rows + _unsure_rows) / kShare);
   if (_rows.match_inside && KnowsEnough()) {
     return rows > std::clamp(share, _effort.fewest_rows,
                              std::min(_effort.rows_to_split, kMostDoubtful));
   }
   return rows > std::clamp(share, _effort.fewest_rows, _effort.rows_to_split) &&
          _unsure_rows >
-           _taken_rows / static_cast<int64_t>(_effort.sure_per_unsure);
+           _taken_rows / static_cast<double>(_effort.sure_per_unsure);
 }
 
 void CellCover::Split(CellRegion& region, CountRows count_rows) {
@@ -1388,9 +1388,17 @@ std::vector<CellCover> CellCover::Divide(size_t parts) && {
     }
   }
   for (auto& part : divided) {
+    const auto own = absl::c_accumulate(part._unsure, 0.0,
+                                        [&](double sum, const Unsure& unsure) {
+                                          return sum + OfAll(unsure.rows);
+                                        });
+    if (own > 0) {
+      part._stands_for = _stands_for * _unsure_rows / own;
+      part._most_splits =
+        1 + static_cast<size_t>(static_cast<double>(_most_splits - _splits) *
+                                own / _unsure_rows);
+    }
     absl::c_make_heap(part._unsure, Unsure::Fewer);
-    part._parts = _parts * divided.size();
-    part._most_splits = (_most_splits - _splits) / divided.size() + 1;
   }
   return divided;
 }

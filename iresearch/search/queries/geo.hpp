@@ -96,7 +96,7 @@ class GeoVerifier {
   const uint64_t* DoubtfulAmong(std::span<const doc_id_t> docs) {
     return _doubtful && !docs.empty()
              ? _doubtful->IfWorthListing(docs.front(), docs.back() + 1,
-                                         docs.size())
+                                         [&] { return docs.size(); })
              : nullptr;
   }
 

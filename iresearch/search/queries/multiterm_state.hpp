@@ -22,8 +22,9 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
+#include <cstdint>
+#include <functional>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -31,6 +32,7 @@
 #include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/sort/rearrange.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
@@ -80,18 +82,18 @@ class MultiTermState {
   const auto& Terms() const noexcept { return _terms; }
   auto TermsSize() const { return _terms.size(); }
 
-  template<typename Less>
-  void Sort(Less&& less) {
+  void SortLongestFirst() {
+    SDB_ASSERT(_terms.size() <= std::numeric_limits<uint32_t>::max());
+    ScratchVector<uint64_t> order(_terms.size());
+    for (size_t at = 0; at != order.size(); ++at) {
+      order[at] = uint64_t{_terms[at].cookie.docs_count} << 32 | at;
+    }
+    ordering::UnstableSort(std::span{order}, std::greater<>{});
     if (_positions.empty()) {
-      ordering::UnstableSort(std::span{_terms}, less);
+      ordering::RearrangeInPlace(std::span{order}, TermPlaces{_terms.data()});
       return;
     }
     SDB_ASSERT(_positions.size() == _terms.size());
-    ScratchVector<uint64_t> order(_terms.size());
-    absl::c_iota(order, uint64_t{0});
-    ordering::UnstableSort(std::span{order}, [&](uint64_t l, uint64_t r) {
-      return less(_terms[l], _terms[r]);
-    });
     ordering::RearrangeInPlace(std::span{order},
                                Places{_terms.data(), _positions.data()});
   }
@@ -101,6 +103,16 @@ class MultiTermState {
   }
 
  private:
+  struct TermPlaces {
+    using Item = Entry;
+
+    Item Get(size_t at) const { return terms[at]; }
+    void Set(size_t at, const Item& item) const { terms[at] = item; }
+    void Prefetch(size_t at) const { __builtin_prefetch(terms + at, 1); }
+
+    Entry* terms;
+  };
+
   struct Places {
     struct Item {
       Entry term;

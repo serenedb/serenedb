@@ -105,7 +105,9 @@ inline constexpr double kPlanProbeCost = 3.0;
 inline constexpr double kPlanMissCost = 1.0;
 inline constexpr double kPlanClusterCost = 8.0;
 inline constexpr uint64_t kPlanReadCost = 32;
-inline constexpr uint64_t kLeastJointRead = uint64_t{1} << 16;
+inline constexpr uint64_t kLeastJointRead = uint64_t{1} << 15;
+inline constexpr uint64_t kMostReadByEach = uint64_t{1} << 18;
+inline constexpr uint64_t kReadPerFiller = uint64_t{1} << 15;
 inline constexpr double kFoldMargin = 1.25;
 inline constexpr double kFoldProbeMargin = 1.7;
 inline constexpr double kFoldExcludeMargin = 2.0;
@@ -235,6 +237,7 @@ template<typename Terms>
 ListExtents SumExtents(Terms terms, doc_id_t docs_count) noexcept {
   ListExtents sum;
   sum.build = static_cast<double>(SegmentWords(docs_count));
+  const auto share_of_doc = 1.0 / static_cast<double>(docs_count);
   double left = 1.0;
   for (size_t i = 0; i != terms.size(); ++i) {
     const PostingMeta& meta = CookieOf(terms[i]);
@@ -253,9 +256,9 @@ ListExtents SumExtents(Terms terms, doc_id_t docs_count) noexcept {
     }
     sum.windows += static_cast<double>(std::min(docs, span / kWindowDocs + 1));
     sum.probe +=
-      left * (kPlanMissCost + kPlanProbeCost * static_cast<double>(span) /
-                                static_cast<double>(docs_count));
-    left *= 1.0 - static_cast<double>(docs) / static_cast<double>(docs_count);
+      left * (kPlanMissCost +
+              kPlanProbeCost * static_cast<double>(span) * share_of_doc);
+    left *= 1.0 - static_cast<double>(docs) * share_of_doc;
   }
   return sum;
 }
@@ -308,12 +311,20 @@ ListExtents ExtentsOf(Terms terms, doc_id_t docs_count) {
   return folds ? folds->Extents(TermsKey(terms), sum) : sum();
 }
 
+inline bool EachReadsAllLists(double read, double threads) noexcept {
+  return threads <= 4 || read <= kMostReadByEach;
+}
+
 inline double OwnPartOfFold(double read) noexcept {
   constexpr double kSplitCost = 2;
   const auto* const folds = gFoldReach.folds;
-  return folds && read >= kLeastJointRead
-           ? std::min(kSplitCost / folds->Threads(), 1.0)
-           : 1.0;
+  if (!folds || folds->Threads() < 2 || read < 2 * kLeastJointRead) {
+    return 1.0;
+  }
+  const auto threads = folds->Threads();
+  return EachReadsAllLists(read, threads)
+           ? (1.0 + 1.0 / threads) / 2
+           : kSplitCost / std::min(threads, read / kReadPerFiller);
 }
 
 template<typename Terms>
@@ -485,31 +496,43 @@ FoldSplit SplitFold(std::span<const Term> terms, double threads,
                     doc_id_t docs_count) noexcept {
   constexpr uint32_t kLeastRanges = 16;
   constexpr uint64_t kRangesPerThread = 4;
-  constexpr uint64_t kPartsPerThread = 32;
+  constexpr uint64_t kPartsPerThread = 8;
   constexpr uint64_t kDocsPerRange = doc_limits::kBlockSize / 2;
-  const auto fillers = static_cast<uint64_t>(std::ceil(threads));
-  if (fillers < 2 ||
-      SumDocs(terms) + kPlanReadCost * terms.size() < kLeastJointRead) {
+  constexpr uint64_t kWordsPerRead = 4;
+  const auto workers = static_cast<uint64_t>(std::ceil(threads));
+  const auto read = SumDocs(terms) + kPlanReadCost * terms.size();
+  const bool has_marks = HasMarks(terms);
+  const auto words = (has_marks ? 2 : 1) * SegmentWords(docs_count);
+  if (workers < 2 || read + words / kWordsPerRead < kLeastJointRead) {
     return {};
   }
-  const auto last = static_cast<uint32_t>(docs_count - 1);
-  FoldSplit split;
-  split.range_shift = std::max(
-    std::countr_zero(static_cast<uint32_t>(kWindowDocs)),
-    std::bit_width(last) -
-      std::countr_zero(std::bit_ceil(std::clamp<uint64_t>(
-        kRangesPerThread * fillers, kLeastRanges, JointFold::kMostRanges))));
-  split.ranges = (last >> split.range_shift) + 1;
+  const uint32_t all = docs_count;
+  constexpr uint32_t kWindow = kWindowDocs;
+  FoldSplit split{.has_marks = has_marks};
+  const bool reads_all = EachReadsAllLists(static_cast<double>(read), threads);
+  if (reads_all) {
+    const auto windows = (all + kWindow - 1) / kWindow;
+    const auto ranges = std::min(
+      {static_cast<uint32_t>(workers), JointFold::kMostRanges, windows});
+    split.range_docs = (windows + ranges - 1) / ranges * kWindow;
+  } else {
+    split.fillers =
+      static_cast<uint32_t>(std::min(workers, read / kReadPerFiller));
+    const auto ranges = std::bit_ceil(std::clamp<uint64_t>(
+      kRangesPerThread * split.fillers, kLeastRanges, JointFold::kMostRanges));
+    split.range_docs =
+      std::max(kWindow, std::bit_ceil(all) / static_cast<uint32_t>(ranges));
+  }
+  split.ranges = (all - 1) / static_cast<uint32_t>(split.range_docs) + 1;
   while (split.long_lists != terms.size() &&
          CookieOf(terms[split.long_lists]).docs_count >=
            kDocsPerRange * split.ranges) {
     ++split.long_lists;
   }
-  split.has_marks = HasMarks(terms);
-  const auto short_lists = terms.size() - split.long_lists;
-  split.lists_per_part = short_lists / (kPartsPerThread * fillers) + 1;
-  split.parts = static_cast<uint32_t>((short_lists + split.lists_per_part - 1) /
-                                      split.lists_per_part);
+  if (!reads_all) {
+    split.parts = static_cast<uint32_t>(std::min(
+      kPartsPerThread * split.fillers, terms.size() - split.long_lists));
+  }
   return split;
 }
 
@@ -539,11 +562,9 @@ FoldPtr FoldTerms(std::span<const Term> terms, const TermReader* field,
         fold.Join(
           docs_count, split,
           [&](uint32_t part, JointFold::Splitter& docs) {
-            const auto first = part * split.lists_per_part;
-            ReadTerms(
-              short_lists.subspan(first, std::min(split.lists_per_part,
-                                                  short_lists.size() - first)),
-              field, reader, docs);
+            for (size_t i = part; i < short_lists.size(); i += split.parts) {
+              ReadTerm(short_lists[i], field, reader, docs);
+            }
           },
           [&](doc_id_t begin, doc_id_t end, BitsetStorage& set) {
             const auto at = static_cast<uint32_t>(begin) / BitsetStorage::kBits;
@@ -556,6 +577,12 @@ FoldPtr FoldTerms(std::span<const Term> terms, const TermReader* field,
               PostingFill<Input>{CookieOf(term), doc, LayoutOf(own),
                                  BoundsOf(own), FreqOf(own)}
                 .FillOr(begin, end, words + at);
+            }
+            if (split.parts == 0) {
+              OrBitsWithin bits{set, begin, end};
+              for (const auto& term : short_lists) {
+                ReadTerm(term, field, reader, bits);
+              }
             }
           });
       });

@@ -78,9 +78,13 @@ class HitBatcher {
 
   void Finalize();
 
-  // The segment's bound `.col` filter chain (empty when none): the streaming
-  // loop consults its zonemap skip before staging windows.
-  ColFilterChain& Filters() noexcept { return _filters; }
+  uint64_t DeadUntil(uint64_t row) {
+    uint64_t dead = 0;
+    for (auto* chain : {&_before, &_filters}) {
+      dead = chain->Empty() ? dead : std::max(dead, chain->DeadUntil(row));
+    }
+    return dead;
+  }
 
   uint32_t Segment() const noexcept { return _seg_idx; }
 
@@ -208,7 +212,9 @@ class HitBatcher {
   // the segment's active specs. `_score_state` is the (computed) score-column
   // filter, applied on `_scores` before the `.col` pass; its state is owned by
   // the worker's ColFilterStateCache.
+  ColFilterChain _before;
   ColFilterChain _filters;
+  ColFilterSplit _split;
   duckdb::TableFilterState* _score_state = nullptr;
 
   std::shared_ptr<duckdb::SelectionData> _sel_data;

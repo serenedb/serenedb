@@ -160,6 +160,14 @@ class ColFilterStateCache {
   std::vector<Entry> _entries;
 };
 
+struct ColFilterSplit {
+  bool Of(std::span<const ColFilterSpec> specs, duckdb::ClientContext& context,
+          ColFilterStateCache& states);
+
+  std::vector<ColFilterSpec> cheap;
+  std::vector<ColFilterSpec> checks;
+};
+
 // One segment's bound `.col` filters plus the per-block filter chain shared
 // by the filter engines (HitBatcher::EmitFiltered, FullScanner::Scan):
 // cached zonemap verdict ->
@@ -346,6 +354,9 @@ class ColFilterChain {
                                irs::score_t* scores_out);
 
  private:
+  static constexpr duckdb::idx_t kVectorWords = STANDARD_VECTOR_SIZE / 64;
+  static constexpr duckdb::idx_t kMostWindows = 16;
+
   duckdb::ClientContext* _context = nullptr;
   ColFilterStateCache* _states = nullptr;
   const irs::SegmentReader* _col_reader = nullptr;
@@ -374,14 +385,18 @@ class ColFilterChain {
   static void CheckZone(Col& f, uint64_t row);
   irs::ColumnReader::PointReader& PointsOf(Col& f);
 
-  bool PicksRows(const irs::doc_id_t* docs, duckdb::idx_t n) const noexcept;
-  bool PicksMask(const uint64_t* mask, duckdb::idx_t words) const noexcept;
-  duckdb::idx_t PickMask(uint32_t base, const uint64_t* mask,
-                         duckdb::idx_t words, uint64_t* out);
+  duckdb::idx_t RowsToPick(const irs::doc_id_t* docs,
+                           duckdb::idx_t n) const noexcept;
+  bool PicksWindow(duckdb::idx_t rows, duckdb::idx_t words) const noexcept;
+  duckdb::idx_t CountLater(uint32_t base, const uint64_t* mask,
+                           duckdb::idx_t words);
+  duckdb::idx_t NarrowMask(uint32_t base, const uint64_t* in,
+                           duckdb::idx_t words, uint64_t* out);
   duckdb::idx_t FilterRowsAt(Row& row, std::span<const irs::doc_id_t> docs);
 
+  template<typename CountRows>
   const uint64_t* DoubtfulAmong(Col& f, irs::doc_id_t begin, irs::doc_id_t end,
-                                duckdb::idx_t rows);
+                                CountRows&& rows_to_check);
   const uint64_t* DoubtfulWords(irs::doc_id_t base, const uint64_t* mask,
                                 duckdb::idx_t words);
   template<bool Gathered, typename RowAt, typename Check>
@@ -394,6 +409,9 @@ class ColFilterChain {
                                 duckdb::idx_t span,
                                 const duckdb::SelectionVector& sel,
                                 duckdb::idx_t survivors);
+  duckdb::Vector& ValuesToCheck(Col& f, uint64_t anchor, duckdb::idx_t span,
+                                const duckdb::SelectionVector& rows,
+                                duckdb::idx_t count);
   duckdb::idx_t ApplyToDoubtful(Col& f, const uint64_t* doubtful,
                                 uint64_t anchor, duckdb::idx_t span,
                                 duckdb::SelectionVector& sel,
@@ -420,6 +438,7 @@ class ColFilterChain {
   uint64_t _certain_rows = 0;
   std::vector<uint64_t> _doubtful_words;
   ScratchVector<doc_id_t> _waiting;
+  duckdb::idx_t _waiting_count = 0;
   duckdb::SelectionVector _doubtful{STANDARD_VECTOR_SIZE};
   duckdb::SelectionVector _checked{STANDARD_VECTOR_SIZE};
   detail::PointRead _point_reads = detail::PointRead::None;

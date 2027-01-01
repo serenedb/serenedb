@@ -20,6 +20,7 @@
 
 #include <absl/cleanup/cleanup.h>
 
+#include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/search/plan/profile.hpp"
@@ -28,10 +29,37 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/execution/index_scan/col_filter_share.hpp"
 #include "server/execution/index_scan/plan.hpp"
 #include "server/execution/index_scan/state.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 
 namespace sdb::connector {
+namespace {
+
+double ShareOfOtherConditions(const ScanGlobalState& g,
+                              const irs::SegmentView& segment) {
+  if (!g.ChecksLater()) {
+    return 1.0;
+  }
+  double share = 1.0;
+  for (const auto& filter : g.col_filters) {
+    if (filter.source || filter.is_score || filter.is_dynamic ||
+        filter.optional || !filter.extract_path.empty() ||
+        !filter.row_fields.empty()) {
+      continue;
+    }
+    if (const auto* column = segment.Column(filter.field)) {
+      share *= EstimateShare(
+        *irs::utils::downCast<duckdb::ExpressionFilter>(*filter.filter).expr,
+        column->MergedStatistics());
+    }
+  }
+  return share;
+}
+
+}  // namespace
 
 const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
                                             ScanLocalState* l,
@@ -51,6 +79,7 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
       .collector = collector,
       .thread = collector ? l->thread_slot : 0,
       .workers = static_cast<uint32_t>(g.WorkersOf(seg_idx)),
+      .passing_share = ShareOfOtherConditions(g, segment),
       .needs_terms = g.needs_terms,
       .roughly = g.nearest != nullptr,
       .profile = g.profile ? &g.profile->Query() : nullptr,

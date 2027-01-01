@@ -71,33 +71,71 @@ struct FloatBounds {
   bool nan = false;
 };
 
-template<typename T, typename V>
-FloatBounds<T> FloatBoundsOf(const V* values, size_t count) noexcept {
-  using Vector = simd::Vec<T, 64 / sizeof(T)>;
-  constexpr size_t kCount = simd::kLanes<Vector>;
-  static_assert(sizeof(T) == sizeof(V));
-  FloatBounds<T> bounds;
-  auto lo = Vector{} + bounds.lo;
-  auto hi = Vector{} + bounds.hi;
-  decltype(lo < hi) nan{};
-  size_t i = 0;
-  for (; i + kCount <= count; i += kCount) {
-    const auto v = simd::Load<Vector>(values + i);
+template<typename Vector>
+struct FloatLaneBounds {
+  using Bounds = FloatBounds<simd::Element<Vector>>;
+
+  IRS_FORCE_INLINE void Add(const Vector& v) noexcept {
     lo = v < lo ? v : lo;
     hi = v > hi ? v : hi;
     nan |= v != v;
   }
-  for (size_t k = 0; k < kCount; ++k) {
-    bounds.lo = std::min<T>(bounds.lo, lo[k]);
-    bounds.hi = std::max<T>(bounds.hi, hi[k]);
+
+  IRS_FORCE_INLINE void Add(
+    const FloatLaneBounds<simd::DoubleOf<Vector>>& other) noexcept {
+    for (const auto& half : simd::Halves(other.lo)) {
+      lo = half < lo ? half : lo;
+    }
+    for (const auto& half : simd::Halves(other.hi)) {
+      hi = half > hi ? half : hi;
+    }
+    for (const auto& half : simd::Halves(other.nan)) {
+      nan |= half;
+    }
   }
-  bounds.nan = simd::AnyLane(nan);
-  for (; i < count; ++i) {
-    const auto v = std::bit_cast<T>(values[i]);
-    bounds.lo = std::min(bounds.lo, v);
-    bounds.hi = std::max(bounds.hi, v);
-    bounds.nan |= std::isnan(v);
+
+  Vector lo = Vector{} + Bounds{}.lo;
+  Vector hi = Vector{} + Bounds{}.hi;
+  decltype(lo < hi) nan{};
+};
+
+template<typename T, typename V>
+FloatBounds<T> FloatBoundsOf(const V* values, size_t count) noexcept {
+  using Few = simd::Vec<T, 16 / sizeof(T)>;
+  using Many = simd::DoubleOf<simd::DoubleOf<Few>>;
+  constexpr size_t kFew = simd::kLanes<Few>;
+  constexpr size_t kMany = simd::kLanes<Many>;
+  static_assert(sizeof(T) == sizeof(V));
+  FloatBounds<T> bounds;
+  if (count < kFew) {
+    for (size_t i = 0; i != count; ++i) {
+      const auto v = std::bit_cast<T>(values[i]);
+      bounds.lo = std::min(bounds.lo, v);
+      bounds.hi = std::max(bounds.hi, v);
+      bounds.nan |= std::isnan(v);
+    }
+    return bounds;
   }
+  FloatLaneBounds<Few> few;
+  size_t i = 0;
+  if (count >= 2 * kMany) {
+    FloatLaneBounds<Many> many;
+    for (; i + kMany <= count; i += kMany) {
+      many.Add(simd::Load<Many>(values + i));
+    }
+    FloatLaneBounds<simd::HalfOf<Many>> half;
+    half.Add(many);
+    few.Add(half);
+  }
+  for (; i + kFew < count; i += kFew) {
+    few.Add(simd::Load<Few>(values + i));
+  }
+  few.Add(simd::Load<Few>(values + count - kFew));
+  for (size_t k = 0; k != kFew; ++k) {
+    bounds.lo = std::min<T>(bounds.lo, few.lo[k]);
+    bounds.hi = std::max<T>(bounds.hi, few.hi[k]);
+  }
+  bounds.nan = simd::AnyLane(few.nan);
   return bounds;
 }
 

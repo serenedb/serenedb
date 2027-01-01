@@ -94,6 +94,12 @@ double ScanGlobalState::WorkersOf(uint32_t seg) const noexcept {
   return std::clamp(workers / count, 1.0, groups);
 }
 
+bool ScanGlobalState::ChecksLater() const noexcept {
+  return absl::c_any_of(col_filters, [](const ColFilter& filter) {
+    return filter.source != nullptr;
+  });
+}
+
 irs::detail::FoldReach ScanGlobalState::UnitSpan(
   const ScanUnit& unit) const noexcept {
   auto& segment = segments[unit.seg];
@@ -664,14 +670,17 @@ struct ScanWork {
 
 double ShareOfBusiest(const irs::QueryBuilder& found, size_t groups,
                       double docs_count) {
+  constexpr double kLikelyShare = 1.0 / 8;
+  const auto least = std::max(1.0 / static_cast<double>(groups), kLikelyShare);
   if (groups < 2 || found.Kind() != irs::QueryKind::Terms) {
-    return 1.0 / static_cast<double>(groups);
+    return least;
   }
   std::vector<double> steps(groups + 1);
+  const auto groups_per_doc = static_cast<double>(groups) / docs_count;
   const auto group_of = [&](irs::doc_id_t doc) {
-    return std::min(static_cast<size_t>(static_cast<double>(doc) / docs_count *
-                                        static_cast<double>(groups)),
-                    groups - 1);
+    return std::min(
+      static_cast<size_t>(static_cast<double>(doc) * groups_per_doc),
+      groups - 1);
   };
   double all = 0;
   for (const auto& list :
@@ -690,7 +699,7 @@ double ShareOfBusiest(const irs::QueryBuilder& found, size_t groups,
     rows += step;
     most = std::max(most, rows);
   }
-  return most / all;
+  return std::max(most / all, least);
 }
 
 ScanWork WorkOfChecks(const ScanGlobalState& g, uint32_t seg) {
@@ -712,16 +721,15 @@ ScanWork WorkOfChecks(const ScanGlobalState& g, uint32_t seg) {
 
 void DivideRowGroups(ScanGlobalState& g, duckdb::ClientContext& context,
                      uint64_t threads) {
-  const bool checks_later =
-    absl::c_any_of(g.col_filters, [](const ScanGlobalState::ColFilter& filter) {
-      return filter.source != nullptr;
-    });
+  const bool checks_later = g.ChecksLater();
   const double least_bytes = checks_later ? 1 << 18 : 1 << 20;
   constexpr double kPartsPerThread = 4;
   constexpr double kCostOfPart = 1 << 13;
   std::vector<irs::field_id> fields;
   for (const auto& filter : g.col_filters) {
-    fields.push_back(filter.field);
+    if (!filter.source) {
+      fields.push_back(filter.field);
+    }
   }
   for (const auto& projection : g.cs_projections) {
     fields.push_back(static_cast<irs::field_id>(projection.column_id));
@@ -882,10 +890,12 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     !ordered && !g.in_order && version.insertion_order &&
     (threads == 1 || version.LiveDocs() <= g.rg_size) &&
     duckdb::Settings::Get<duckdb::PreserveInsertionOrderSetting>(context);
+  const bool checks_few_segments =
+    g.ChecksLater() && g.segment_order.size() <= threads;
   if ((EmitsUnits(g.shape) || g.shape == ScanShape::Count) && g.splittable &&
-      row_groups < 2 * threads && threads > 1 && !ordered &&
-      !one_reader_in_order && !bind.partitions_to_scan && !g.scorer_obj &&
-      !g.nearest) {
+      (row_groups < 2 * threads || checks_few_segments) && threads > 1 &&
+      !ordered && !one_reader_in_order && !bind.partitions_to_scan &&
+      !g.scorer_obj && !g.nearest) {
     g.workers = static_cast<uint32_t>(threads);
     DivideRowGroups(g, context, threads);
   }

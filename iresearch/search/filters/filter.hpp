@@ -75,6 +75,7 @@ struct PrepareContext {
   uint32_t thread = 0;
   uint32_t workers = 1;
   uint32_t most_docs = std::numeric_limits<uint32_t>::max();
+  double passing_share = 1.0;
   bool needs_terms = false;
   bool counts_only = false;
   bool roughly = false;

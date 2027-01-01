@@ -233,18 +233,18 @@ class CellCover {
   void Split(CellRegion& region, CountRows count_rows);
   bool KnowsEnough() const noexcept;
   bool IsWorthIt(uint64_t rows) const noexcept;
-  int64_t OfAll(uint64_t rows) const noexcept {
-    return static_cast<int64_t>(rows * _parts);
+  double OfAll(uint64_t rows) const noexcept {
+    return static_cast<double>(rows) * _stands_for;
   }
 
   SearchedRows _rows;
   Effort _effort;
   std::vector<FoundCells> _found;
   std::vector<Unsure> _unsure;
-  int64_t _inside_rows = 0;
-  int64_t _taken_rows = 0;
-  int64_t _unsure_rows = 0;
-  uint64_t _parts = 1;
+  double _inside_rows = 0;
+  double _taken_rows = 0;
+  double _unsure_rows = 0;
+  double _stands_for = 1;
   size_t _larger = 0;
   size_t _splits = 0;
   size_t _most_splits = kMostSplits;

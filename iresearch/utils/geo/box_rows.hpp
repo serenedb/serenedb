@@ -69,8 +69,6 @@ struct Range {
 
 template<size_t Axes>
 struct RangesSink {
-  static constexpr duckdb::idx_t kLongRun = 16;
-
   void Begin(duckdb::GeometryShape shape, uint32_t) noexcept {
     vertex = shape.vertex;
     points = shape.type == duckdb::GeometryType::POINT ||
@@ -80,26 +78,28 @@ struct RangesSink {
   void Part(const Vertices& vertices) noexcept {
     const auto count = vertices.size();
     size += count;
-    if (!points && count >= kLongRun && vertices.Stride() == sizeof(double)) {
+    if (!points && vertices.Stride() == sizeof(double)) {
       for (size_t axis = 0; axis != Axes; ++axis) {
         if (vertices.Has(axis)) {
           ranges[axis].Add(vertices.Column(axis), count);
         }
       }
-      empty = false;
+      empty &= count == 0;
       return;
     }
+    auto found = ranges;
     for (duckdb::idx_t at = 0; at != count; ++at) {
       if (points && vertices.IsEmpty(at)) {
         continue;
       }
       for (size_t axis = 0; axis != Axes; ++axis) {
         if (vertices.Has(axis)) {
-          ranges[axis].Add(vertices.At(axis, at));
+          found[axis].Add(vertices.At(axis, at));
         }
       }
       empty = false;
     }
+    ranges = found;
   }
 
   void End() noexcept {}
@@ -157,23 +157,13 @@ class Argument<RangesSink<Axes>> {
     sink.empty = size == 0;
     for (size_t axis = 0; axis != Axes; ++axis) {
       if (const auto* const values = _vertices->axes[axis]) {
-        AddRun(sink.ranges[axis], values + first, size);
+        sink.ranges[axis].Add(values + first, size);
       }
     }
     return sink;
   }
 
  private:
-  static void AddRun(Range& range, const double* values, uint32_t size) {
-    if (size >= RangesSink<Axes>::kLongRun) {
-      range.Add(values, size);
-      return;
-    }
-    for (uint32_t at = 0; at != size; ++at) {
-      range.Add(values[at]);
-    }
-  }
-
   GeometryRows _rows;
   ScratchVector<uint32_t> _ends;
   std::optional<VertexColumns> _vertices;

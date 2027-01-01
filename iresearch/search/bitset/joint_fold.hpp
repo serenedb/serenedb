@@ -26,6 +26,8 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -48,10 +50,10 @@ namespace irs::detail {
 
 struct FoldSplit {
   size_t long_lists = 0;
-  size_t lists_per_part = 0;
+  uint32_t fillers = 0;
   uint32_t parts = 0;
   uint32_t ranges = 0;
-  uint32_t range_shift = 0;
+  doc_id_t range_docs = 0;
   bool has_marks = false;
 };
 
@@ -92,7 +94,7 @@ class JointFold {
   };
 
   uint64_t BeginOf(uint32_t at) const noexcept {
-    return std::min<uint64_t>(uint64_t{at} << _range_shift, _set->End());
+    return std::min<uint64_t>(uint64_t{at} * _range_docs, _set->End());
   }
 
   void Add(uint32_t at, ChunkPtr chunk, Chunks& spare) {
@@ -130,6 +132,17 @@ class JointFold {
     }
   }
 
+  void FillWaiting(uint32_t at) {
+    Chunks waiting;
+    {
+      auto& range = _ranges[at];
+      absl::MutexLock lock{&range.mutex};
+      waiting.swap(range.waiting);
+    }
+    Chunks spare;
+    Fill(at, waiting, spare);
+  }
+
   void Fill(uint32_t at, Chunks& chunks, Chunks& spare) {
     if (!std::exchange(_ranges[at].is_cleared, true)) {
       Clear(at);
@@ -158,7 +171,8 @@ class JointFold {
   BlockingOnce _begin;
   std::shared_ptr<BitsetStorage> _set;
   std::unique_ptr<Range[]> _ranges;
-  uint32_t _range_shift = 0;
+  doc_id_t _range_docs = 0;
+  std::atomic_uint32_t _flushes = 0;
   JointWork _parts;
   JointWork _fills;
 };
@@ -168,7 +182,10 @@ class JointFold::Splitter {
   static constexpr bool kOrdered = true;
 
   explicit Splitter(JointFold& fold) noexcept
-    : _fold{fold}, _shift{fold._range_shift} {}
+    : _fold{fold},
+      _shift{std::countr_zero(static_cast<uint32_t>(fold._range_docs))} {
+    SDB_ASSERT(std::has_single_bit(static_cast<uint32_t>(fold._range_docs)));
+  }
 
   Splitter(const Splitter&) = delete;
   Splitter& operator=(const Splitter&) = delete;
@@ -218,8 +235,11 @@ class JointFold::Splitter {
   }
 
   void Flush(uint32_t ranges) {
-    for (auto& own : _own) {
-      for (uint32_t at = 0; at != ranges; ++at) {
+    const auto first =
+      _fold._flushes.fetch_add(ranges / 3 + 1, std::memory_order_relaxed);
+    for (uint32_t i = 0; i != ranges; ++i) {
+      const auto at = (first + i) % ranges;
+      for (auto& own : _own) {
         if (own[at]) {
           _fold.Add(at, std::move(own[at]), _spare);
         }
@@ -241,7 +261,7 @@ class JointFold::Splitter {
   }
 
   JointFold& _fold;
-  const uint32_t _shift;
+  const int _shift;
   bool _is_marked = false;
   std::array<std::array<ChunkPtr, kMostRanges>, 2> _own;
   Chunks _spare;
@@ -254,7 +274,7 @@ void JointFold::Join(doc_id_t docs_count, const FoldSplit& split,
   SDB_ASSERT(split.ranges <= kMostRanges);
   _begin.Call([&] {
     _ranges = std::make_unique<Range[]>(split.ranges);
-    _range_shift = split.range_shift;
+    _range_docs = split.range_docs;
     _set =
       BitsetStorage::Share(BitsetStorage{docs_count, memory::kAllocateOnly},
                            /*finds_windows=*/true);
@@ -262,27 +282,27 @@ void JointFold::Join(doc_id_t docs_count, const FoldSplit& split,
       _set->Mark(BitsetStorage{docs_count, memory::kAllocateOnly});
     }
   });
-  _parts.Join(split.parts, [&](auto&& next) {
+  _parts.Join(split.parts, split.fillers, [&](auto&& next) {
     Splitter docs{*this};
-    for (auto part = next(); part < split.parts; part = next()) {
+    for (auto part = next(1); part < split.parts; part = next(1)) {
       read_part(part, docs);
     }
     docs.Flush(split.ranges);
   });
-  _fills.Join(split.ranges, [&](auto&& next) {
-    for (auto at = next(); at < split.ranges; at = next()) {
-      Chunks waiting;
-      {
-        auto& range = _ranges[at];
-        absl::MutexLock lock{&range.mutex};
-        waiting.swap(range.waiting);
+  _fills.Join(split.ranges, split.ranges, [&](auto&& next) {
+    uint32_t count = 1;
+    for (auto at = next(count); at < split.ranges; at = next(count)) {
+      const auto end = std::min(at + count, split.ranges);
+      for (auto range = at; range != end; ++range) {
+        FillWaiting(range);
       }
-      Chunks spare;
-      Fill(at, waiting, spare);
       read_range(static_cast<doc_id_t>(BeginOf(at)),
-                 static_cast<doc_id_t>(BeginOf(at + 1)), *_set);
+                 static_cast<doc_id_t>(BeginOf(end)), *_set);
       if (split.has_marks) {
-        _set->AddMarked(FirstWord(at), FirstWord(at + 1));
+        _set->AddMarked(FirstWord(at), FirstWord(end));
+      }
+      if (split.parts == 0) {
+        count = _fills.ShareOfRest(split.ranges);
       }
     }
   });

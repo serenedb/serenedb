@@ -68,12 +68,7 @@ QueryBuilder::ptr MultiTermQuery::Finish(std::unique_ptr<MultiTermQuery> query,
       entry.boost = kNoBoost;
     }
   }
-  query->_state.Sort([](const auto& l, const auto& r) {
-    if (l.cookie.docs_count != r.cookie.docs_count) {
-      return l.cookie.docs_count > r.cookie.docs_count;
-    }
-    return l.cookie.doc_start > r.cookie.doc_start;
-  });
+  query->_state.SortLongestFirst();
   uint64_t sum = 0;
   for (const auto& entry : terms) {
     sum += entry.cookie.docs_count;

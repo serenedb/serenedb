@@ -22,6 +22,7 @@
 
 #include <absl/cleanup/cleanup.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 
@@ -32,8 +33,9 @@ namespace irs {
 class JointWork {
  public:
   template<typename Work>
-  void Join(uint32_t parts, Work&& work) {
-    if (_taken.load(std::memory_order_relaxed) < parts) {
+  void Join(uint32_t parts, uint32_t threads, Work&& work) {
+    if (_taken.load(std::memory_order_relaxed) < parts &&
+        _joined.fetch_add(1, std::memory_order_relaxed) < threads) {
       uint32_t taken = 0;
       bool is_done = false;
       const absl::Cleanup count = [&] {
@@ -46,14 +48,20 @@ class JointWork {
           _finished.notify_all();
         }
       };
-      work([&] {
-        const auto part = _taken.fetch_add(1, std::memory_order_relaxed);
-        taken += part < parts;
+      work([&](uint32_t count) {
+        const auto part = _taken.fetch_add(count, std::memory_order_relaxed);
+        taken += std::min(count, parts - std::min(part, parts));
         return part;
       });
       is_done = true;
     }
     Await(parts);
+  }
+
+  uint32_t ShareOfRest(uint32_t parts) const noexcept {
+    const auto taken = _taken.load(std::memory_order_relaxed);
+    const auto joined = _joined.load(std::memory_order_relaxed);
+    return std::max((parts - std::min(taken, parts)) / joined, 1U);
   }
 
   bool Failed() const noexcept {
@@ -74,6 +82,7 @@ class JointWork {
     }
   }
 
+  std::atomic_uint32_t _joined = 0;
   std::atomic_uint32_t _taken = 0;
   std::atomic_uint32_t _finished = 0;
   std::atomic_uint32_t _waiters = 0;

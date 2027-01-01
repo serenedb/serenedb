@@ -34,6 +34,7 @@ void ColFilterVerify::Begin(const irs::SegmentView& seg,
                             duckdb::ClientContext& context,
                             irs::ColFilterStateCache& states) {
   _chain.Clear();
+  _checks.Clear();
   _active = active;
   _score_state = nullptr;
   bool any_col = false;
@@ -54,7 +55,13 @@ void ColFilterVerify::Begin(const irs::SegmentView& seg,
   } else {
     _ctx = std::make_unique<irs::ReadContext>(columns);
   }
-  _chain.Bind(seg, *_ctx, active, context, states);
+  if (_split.Of(active, context, states)) {
+    _chain.Bind(seg, *_ctx, _split.cheap, context, states);
+    _checks.Bind(seg, *_ctx, _split.checks, context, states);
+    _checks.FinishBind();
+  } else {
+    _chain.Bind(seg, *_ctx, active, context, states);
+  }
   _chain.FinishBind();
 }
 
@@ -69,7 +76,8 @@ uint32_t ColFilterVerify::Narrow(irs::doc_id_t* docs, irs::score_t* scores,
     left =
       irs::ColFilterChain::FilterDocsScores(*_score_state, docs, scores, left);
   }
-  return static_cast<uint32_t>(_chain.FilterDocs(docs, scores, left));
+  left = _chain.FilterDocs(docs, scores, left);
+  return static_cast<uint32_t>(_checks.FilterDocs(docs, scores, left));
 }
 
 uint32_t ColFilterVerify::Narrow(irs::doc_id_t base, const uint64_t* in,
@@ -81,26 +89,23 @@ uint32_t ColFilterVerify::Narrow(irs::doc_id_t base, const uint64_t* in,
                                           words);
     in = out;
   }
-  return static_cast<uint32_t>(_chain.FilterMask(base, in, out, words));
+  const auto left = _chain.FilterMask(base, in, out, words);
+  return static_cast<uint32_t>(
+    _checks.Empty() ? left : _checks.FilterMask(base, out, out, words));
 }
 
 uint64_t ColFilterVerify::CountAndClear(irs::doc_id_t base, uint64_t* mask,
                                         uint32_t words) {
   SDB_ASSERT(!_score_state);
-  return static_cast<uint64_t>(_chain.CountMask(base, mask, words));
+  if (_checks.Empty()) {
+    return _chain.CountMask(base, mask, words);
+  }
+  return _chain.FilterMask(base, mask, mask, words) == 0
+           ? 0
+           : _checks.CountMask(base, mask, words);
 }
 
-double ColFilterVerify::Share() const {
-  double share = 1.0;
-  for (const auto& spec : _active) {
-    if (spec.stats) {
-      share *= EstimateShare(
-        *irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter).expr,
-        *spec.stats);
-    }
-  }
-  return share;
-}
+double ColFilterVerify::Share() const { return EstimateShare(_active); }
 
 void ClassifySegmentColFilters(
   const irs::SegmentView& seg, ScanGlobalState& g,

@@ -41,8 +41,9 @@ class DoubtfulRows {
                SegmentFolds* folds) noexcept
     : _docs{&docs}, _folds{folds}, _docs_count{docs_count} {}
 
+  template<typename CountRows>
   const uint64_t* IfWorthListing(doc_id_t begin, doc_id_t end,
-                                 uint64_t rows_to_check) {
+                                 CountRows&& rows_to_check) {
     constexpr double kCostOfFetch = 1024;
     constexpr double kCostOfMeeting = 1 << 17;
     if (!_set && !_marked) {
@@ -69,7 +70,7 @@ class DoubtfulRows {
            : share * postings + (starts ? _docs->cost_to_open : 0);
     const doc_id_t passed = end - (begin < _asked_to ? begin : _asked_to);
     _asked_to = end;
-    _saved += std::min(static_cast<double>(rows_to_check) *
+    _saved += std::min(static_cast<double>(rows_to_check()) *
                          (kCostOfFetch + _docs->cost_of_check),
                        static_cast<double>(passed) * _docs->cost_of_check);
     if (cost > _saved) {

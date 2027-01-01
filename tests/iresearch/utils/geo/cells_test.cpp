@@ -38,6 +38,7 @@
 #include <numbers>
 #include <random>
 #include <set>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -850,6 +851,59 @@ TEST(CellsTest, PartsFindAsMuchAsTheWholeSearch) {
   EXPECT_LT(6 * asked_roughly, asked);
   EXPECT_LT(asked_in_parts, 2 * asked);
   EXPECT_LT(doubtful_in_parts, 2 * doubtful);
+}
+
+TEST(CellsTest, PartsGoAsFarAsTheWholeSearch) {
+  const Shapes shapes{
+    std::vector<std::string>{"LINESTRING(0.5 50.5, 4.5 54.5)"}};
+  const irs::geo::Globe globe{irs::geo::Spheroid{6378137, 1 / 298.257223563}};
+  const auto search =
+    CellSearch::OnGlobe(shapes.At(0), Extent::Shape, {globe, 0});
+  const auto region = search->Open(/*points_only=*/true);
+  size_t asked = 0;
+  const auto rows_found = [&](auto&& count_rows, size_t parts) {
+    asked = 0;
+    auto cover = search->Cover(*region, {.points_only = true}, count_rows);
+    cover.Refine(*region, count_rows, parts);
+    uint64_t rows = 0;
+    for (auto& part : std::move(cover).Divide(parts)) {
+      part.Refine(*region, count_rows);
+      for (const auto& found : std::move(part).Take()) {
+        rows += found.rows;
+      }
+    }
+    return rows;
+  };
+  for (const auto& shares :
+       {std::array{0.25, 0.25, 0.25, 0.25}, std::array{0.3, 0.05, 0.25, 0.4},
+        std::array{0.05, 0.45, 0.45, 0.05}}) {
+    for (const double stored : {1e8, 1e10}) {
+      const auto rows_before = [&](uint64_t number) {
+        double before = 0;
+        double rows = stored;
+        for (int shift = 2 * S2CellId::kMaxLevel - 1; shift > 0; shift -= 2) {
+          const auto quarter = (number >> shift) & 3;
+          before +=
+            rows * absl::c_accumulate(std::span{shares}.first(quarter), 0.0);
+          rows *= shares[quarter];
+        }
+        return before;
+      };
+      const auto count_rows = [&](const NumberRange& range) {
+        ++asked;
+        return static_cast<uint64_t>(rows_before(range.last) -
+                                     rows_before(range.first));
+      };
+      const auto alone = rows_found(count_rows, 1);
+      const auto asked_alone = asked;
+      for (const size_t parts : {2, 4, 8, 16, 64}) {
+        EXPECT_LE(rows_found(count_rows, parts), 2 * alone)
+          << parts << " parts, " << stored << " rows, " << shares[0];
+        EXPECT_LE(asked, asked_alone + asked_alone / 2)
+          << parts << " parts, " << stored << " rows, " << shares[0];
+      }
+    }
+  }
 }
 
 TEST(CellsTest, WhatLiesInsideMatches) {

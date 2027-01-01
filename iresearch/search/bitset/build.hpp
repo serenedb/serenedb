@@ -41,6 +41,8 @@
 #include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
@@ -115,6 +117,82 @@ struct OrMarkedBits : OrBits {
 
   uint64_t* own;
   uint64_t* marked;
+};
+
+struct OrBitsWithin {
+  static constexpr auto kBits = BitsetStorage::kBits;
+  static constexpr bool kOrdered = true;
+
+  OrBitsWithin(BitsetStorage& set, doc_id_t begin, doc_id_t end) noexcept
+    : words{set.Words()},
+      own{set.Words()},
+      marked{set.Marked() ? set.Marked()->Words() : nullptr},
+      begin{static_cast<uint32_t>(begin)},
+      end{static_cast<uint32_t>(end)} {
+    SDB_ASSERT(this->begin % kBits == 0);
+  }
+
+  IRS_FORCE_INLINE bool Wants(const PostingMeta& meta) const noexcept {
+    return static_cast<uint32_t>(meta.last) >= begin &&
+           static_cast<uint32_t>(meta.first) < end;
+  }
+
+  IRS_FORCE_INLINE void Begin(const auto& term) noexcept {
+    if constexpr (requires { term.is_marked; }) {
+      words = term.is_marked ? marked : own;
+    }
+  }
+
+  IRS_FORCE_INLINE void Run(doc_id_t prev, uint32_t len) noexcept {
+    const uint32_t first = prev + 1;
+    const auto from = std::max(first, begin);
+    const auto to = std::min(first + len, end);
+    if (from < to) {
+      roaring::internal::bitset_set_range(words, from, to);
+    }
+  }
+
+  IRS_FORCE_INLINE void Bitset(doc_id_t prev,
+                               const UnalignedWord* IRS_RESTRICT src,
+                               uint32_t n, doc_id_t) noexcept {
+    const uint32_t base = block_codec::BitsetBase(prev);
+    for (uint32_t i = 0; i != n; ++i) {
+      const auto at = base + i * kBits;
+      if (at >= begin && at < end) {
+        words[at / kBits] |= src[i];
+      }
+    }
+  }
+
+  IRS_FORCE_INLINE void Doc(uint32_t doc) noexcept {
+    if (doc >= begin && doc < end) {
+      SetBit(words[doc / kBits], doc % kBits);
+    }
+  }
+
+  template<size_t>
+  IRS_FORCE_INLINE void Docs(const doc_id_t* IRS_RESTRICT docs,
+                             uint32_t len) noexcept {
+    const auto place_of = [&](uint32_t doc) {
+      return static_cast<uint32_t>(PartitionIndex(0, len, [&](size_t i) {
+        return static_cast<uint32_t>(docs[i]) < doc;
+      }));
+    };
+    const auto from =
+      static_cast<uint32_t>(docs[0]) < begin ? place_of(begin) : 0;
+    const auto to =
+      static_cast<uint32_t>(docs[len - 1]) >= end ? place_of(end) : len;
+    for (auto i = from; i < to; ++i) {
+      const uint32_t doc = docs[i];
+      SetBit(words[doc / kBits], doc % kBits);
+    }
+  }
+
+  uint64_t* words;
+  uint64_t* own;
+  uint64_t* marked;
+  uint32_t begin;
+  uint32_t end;
 };
 
 struct ClearBits {
@@ -358,6 +436,26 @@ IRS_FORCE_INLINE void ReadInline(const PostingMeta& meta, Sink& sink) {
 }
 
 template<typename Term, typename Sink, typename Input>
+IRS_FORCE_INLINE void ReadTerm(const Term& term, const TermReader* field,
+                               PostingReader<Input>& r, Sink& sink) {
+  const auto& meta = CookieOf(term);
+  SDB_ASSERT(meta.docs_count != 0);
+  if constexpr (requires { sink.Wants(meta); }) {
+    if (!sink.Wants(meta)) {
+      return;
+    }
+  }
+  if constexpr (requires { sink.Begin(term); }) {
+    sink.Begin(term);
+  }
+  if (IsInline(meta)) {
+    ReadInline(meta, sink);
+  } else {
+    r.Read(meta, FreqOf(FieldOf(term, field)), sink);
+  }
+}
+
+template<typename Term, typename Sink, typename Input>
 void ReadTerms(std::span<const Term> terms, const TermReader* field,
                PostingReader<Input>& r, Sink& sink) {
   const auto metas =
@@ -368,17 +466,8 @@ void ReadTerms(std::span<const Term> terms, const TermReader* field,
         metas, [](const PostingMeta& meta) { return DocExtent(meta) != 0; })) {
     PrefetchDocExtents(r.File(), metas);
   }
-  for (size_t i = 0; i != terms.size(); ++i) {
-    const auto& meta = CookieOf(terms[i]);
-    SDB_ASSERT(meta.docs_count != 0);
-    if constexpr (requires { sink.Begin(terms[i]); }) {
-      sink.Begin(terms[i]);
-    }
-    if (IsInline(meta)) {
-      ReadInline(meta, sink);
-      continue;
-    }
-    r.Read(meta, FreqOf(FieldOf(terms[i], field)), sink);
+  for (const auto& term : terms) {
+    ReadTerm(term, field, r, sink);
   }
 }
 

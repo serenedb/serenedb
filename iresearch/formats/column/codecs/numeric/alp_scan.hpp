@@ -21,6 +21,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <memory>
 #include <span>
@@ -321,9 +322,19 @@ IRS_NO_INLINE duckdb::idx_t FetchApart(FetchState<State>& fetch_state,
                                        duckdb::idx_t last_vector,
                                        typename State::Value* result,
                                        const duckdb::SelectionVector& sel) {
-  constexpr duckdb::idx_t kAtOnce = 16;
+  constexpr size_t kAtOnce = 16;
+  struct Run {
+    typename State::Vector vector;
+    duckdb::idx_t vector_index;
+    duckdb::idx_t end;
+  };
   const auto& state = fetch_state.scan_state;
+  std::array<Run, kAtOnce> runs;
+  size_t opened = 0;
   auto end = i;
+  const auto goes_on = [&](duckdb::idx_t vector_index) {
+    return opened != 0 && runs[opened - 1].vector_index == vector_index;
+  };
   do {
     const auto vector_index = rows[end] / kVectorSize;
     if (vector_index != fetch_state.opened_vector) {
@@ -331,25 +342,32 @@ IRS_NO_INLINE duckdb::idx_t FetchApart(FetchState<State>& fetch_state,
       fetch_state.previous_row = rows[end];
       fetch_state.dense = fetch_state.opened_rows >= kSparseRows;
       fetch_state.opened_rows = 1;
+    }
+    if (!goes_on(vector_index)) {
+      runs[opened++].vector_index = vector_index;
       __builtin_prefetch(VectorStart(state.layout, vector_index));
     }
-    ++end;
-  } while (end != count && end != i + kAtOnce &&
+    runs[opened - 1].end = ++end;
+  } while (end != count &&
+           (opened != kAtOnce || goes_on(rows[end] / kVectorSize)) &&
            !HoldsDecoded(fetch_state, rows[end] / kVectorSize) &&
            !Dense(fetch_state, rows, end, count, last_vector));
-  std::array<typename State::Vector, kAtOnce> vectors;
-  for (auto at = i; at != end; ++at) {
-    const auto vector_index = rows[at] / kVectorSize;
-    if (vector_index != fetch_state.held_vector) {
-      fetch_state.held = OpenVector(state, vector_index);
-      fetch_state.held_vector = vector_index;
+  const auto found = std::span{runs}.first(opened);
+  for (auto at = i; auto& run : found) {
+    if (run.vector_index != fetch_state.held_vector) {
+      fetch_state.held = OpenVector(state, run.vector_index);
+      fetch_state.held_vector = run.vector_index;
     }
-    vectors[at - i] = fetch_state.held;
-    PrefetchValue(state, fetch_state.held, rows[at] % kVectorSize);
+    run.vector = fetch_state.held;
+    PrefetchValue(state, run.vector, rows[at] % kVectorSize);
+    PrefetchValue(state, run.vector, rows[run.end - 1] % kVectorSize);
+    at = run.end;
   }
-  for (auto at = i; at != end; ++at) {
-    result[sel.get_index(at)] =
-      ValueAt(state, vectors[at - i], rows[at] % kVectorSize);
+  for (auto at = i; const auto& run : found) {
+    for (; at != run.end; ++at) {
+      result[sel.get_index(at)] =
+        ValueAt(state, run.vector, rows[at] % kVectorSize);
+    }
   }
   return end;
 }

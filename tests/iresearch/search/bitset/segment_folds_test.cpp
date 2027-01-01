@@ -18,11 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <random>
 #include <span>
 #include <stdexcept>
 #include <thread>
@@ -399,10 +404,10 @@ class JointFoldTest : public testing::Test {
   static constexpr uint32_t kParts = 1'000;
   static constexpr uint32_t kShift = 18;
   static constexpr FoldSplit kSplit{
-    .lists_per_part = 1,
+    .fillers = kThreads,
     .parts = kParts,
     .ranges = ((kAll - 1) >> kShift) + 1,
-    .range_shift = kShift,
+    .range_docs = 1 << kShift,
   };
 
   struct Term {
@@ -578,26 +583,99 @@ TEST_F(JointFoldTest, the_others_start_over_when_one_fails) {
 }
 
 TEST(SegmentFoldsTest, lists_are_split_between_the_threads_of_a_segment) {
-  const auto split = [](size_t lists, uint32_t docs, double threads) {
-    const auto terms = Lists(lists, docs, kSegment);
+  const auto split = [](size_t lists, uint32_t docs, double threads,
+                        irs::doc_id_t segment = kSegment) {
+    const auto terms = Lists(lists, docs, segment);
     return irs::detail::SplitFold(
-      std::span<const irs::MultiTermState::Entry>{terms}, threads, kSegment);
+      std::span<const irs::MultiTermState::Entry>{terms}, threads, segment);
   };
   EXPECT_EQ(0, split(10'000, 100, 1).ranges);
-  EXPECT_EQ(0, split(100, 100, 16).ranges);
-  for (const double threads : {1.5, 2.0, 16.0, 500.0}) {
+  EXPECT_EQ(0, split(100, 100, 16, 100'000).ranges);
+  EXPECT_EQ(8, split(5'000, 72, 8.0).fillers);
+  EXPECT_EQ(15, split(5'000, 72, 500).fillers);
+  EXPECT_EQ(5, split(10'000, 72, 4.5).fillers);
+  for (const double threads : {4.5, 16.0, 500.0}) {
     SCOPED_TRACE(threads);
     const auto many = split(10'000, 100, threads);
     EXPECT_EQ(0, many.long_lists);
-    EXPECT_GE(many.parts * many.lists_per_part, 10'000);
-    EXPECT_LT((many.parts - 1) * many.lists_per_part, 10'000);
+    EXPECT_GE(many.parts, many.fillers);
+    EXPECT_LE(many.parts, 10'000);
     EXPECT_GE(many.ranges, 8);
     EXPECT_LE(many.ranges, JointFold::kMostRanges);
-    EXPECT_EQ(many.ranges - 1, uint32_t{kSegment - 1} >> many.range_shift);
+    EXPECT_EQ(many.ranges - 1,
+              (kSegment - 1) / static_cast<uint32_t>(many.range_docs));
     const auto few = split(10, 1'000'000, threads);
     EXPECT_EQ(10, few.long_lists);
     EXPECT_EQ(0, few.parts);
   }
+  for (const double threads : {1.5, 2.0, 3.0, 16.0, 500.0}) {
+    SCOPED_TRACE(threads);
+    const auto each = split(100, 100, threads);
+    EXPECT_EQ(0, each.parts);
+    EXPECT_GE(each.ranges, 2);
+    EXPECT_LE(each.ranges,
+              std::min<double>(std::ceil(threads), JointFold::kMostRanges));
+    EXPECT_EQ(0, each.range_docs % irs::detail::kWindowDocs);
+  }
+  EXPECT_EQ(0, split(10'000, 100, 4).parts);
+  EXPECT_EQ(4, split(10'000, 100, 4).ranges);
+}
+
+TEST(SegmentFoldsTest, ranges_keep_what_is_theirs_of_a_list) {
+  constexpr irs::doc_id_t kAll = 1'000'000;
+  constexpr irs::doc_id_t kRange = 3 * irs::detail::kWindowDocs;
+  const auto read = [](auto& sink) {
+    std::mt19937_64 random{17};
+    std::vector<irs::doc_id_t> docs;
+    std::array<uint64_t, 4> words;
+    for (uint32_t i = 0; i != 20'000; ++i) {
+      const auto prev = static_cast<irs::doc_id_t>(random() % (kAll - 1'000));
+      const auto len = static_cast<uint32_t>(1 + random() % 128);
+      switch (i % 4) {
+        case 0:
+          sink.Doc(prev + 1);
+          break;
+        case 1:
+          sink.Run(prev, len);
+          break;
+        case 2:
+          docs.clear();
+          for (auto doc = prev; docs.size() != len;) {
+            doc += static_cast<irs::doc_id_t>(1 + random() % 7);
+            docs.push_back(doc);
+          }
+          if constexpr (requires {
+                          sink.template Docs<std::dynamic_extent>(docs.data(),
+                                                                  len);
+                        }) {
+            sink.template Docs<std::dynamic_extent>(docs.data(), len);
+          } else {
+            for (const auto doc : docs) {
+              sink.Doc(doc);
+            }
+          }
+          break;
+        default:
+          absl::c_generate(words, [&] { return random() & random(); });
+          sink.Bitset(prev,
+                      reinterpret_cast<const irs::UnalignedWord*>(words.data()),
+                      words.size(), 0);
+      }
+    }
+  };
+  BitsetStorage whole{kAll};
+  irs::detail::OrBits bits{whole.Words()};
+  read(bits);
+  BitsetStorage ranges{kAll};
+  for (irs::doc_id_t begin = 0; begin < kAll; begin += kRange) {
+    irs::detail::OrBitsWithin within{ranges, begin,
+                                     std::min(begin + kRange, kAll)};
+    read(within);
+  }
+  whole.Trim();
+  ranges.Trim();
+  EXPECT_TRUE(std::equal(whole.Words(), whole.Words() + whole.WordCount(),
+                         ranges.Words()));
 }
 
 TEST(SegmentFoldsTest, a_plan_on_its_own_builds_its_own_set) {

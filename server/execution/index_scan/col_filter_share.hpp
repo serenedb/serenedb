@@ -20,12 +20,16 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/types/statistics/base.hpp"
+#include "server/execution/index_scan/table_filter_iterator.hpp"
 #include "server/planner/expression/expression.hpp"
 
 namespace sdb::connector {
 
 double EstimateShare(const duckdb::Expression& filter,
                      const duckdb::BaseStatistics& stats);
+double EstimateShare(std::span<const irs::ColFilterSpec> filters);
 
 }  // namespace sdb::connector

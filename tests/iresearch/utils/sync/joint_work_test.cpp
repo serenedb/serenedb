@@ -55,8 +55,8 @@ TEST(JointWorkTest, every_part_is_done_once_before_anyone_goes_on) {
   irs::JointWork work;
   std::vector<std::atomic_uint32_t> done(kParts);
   RunThreads([&](uint32_t) {
-    work.Join(kParts, [&](auto&& next) {
-      for (auto part = next(); part < kParts; part = next()) {
+    work.Join(kParts, kThreads, [&](auto&& next) {
+      for (auto part = next(1); part < kParts; part = next(1)) {
         ++done[part];
       }
     });
@@ -71,9 +71,9 @@ TEST(JointWorkTest, parts_count_once_their_thread_has_finished_up) {
   irs::JointWork work;
   std::atomic_uint32_t flushed{0};
   RunThreads([&](uint32_t) {
-    work.Join(kParts, [&](auto&& next) {
+    work.Join(kParts, kThreads, [&](auto&& next) {
       uint32_t own = 0;
-      while (next() < kParts) {
+      while (next(1) < kParts) {
         ++own;
       }
       flushed += own;
@@ -82,16 +82,34 @@ TEST(JointWorkTest, parts_count_once_their_thread_has_finished_up) {
   });
 }
 
+TEST(JointWorkTest, no_more_threads_join_than_wanted) {
+  constexpr uint32_t kParts = 10'000;
+  constexpr uint32_t kWanted = 3;
+  irs::JointWork work;
+  std::atomic_uint32_t joined{0};
+  std::atomic_uint32_t done{0};
+  RunThreads([&](uint32_t) {
+    work.Join(kParts, kWanted, [&](auto&& next) {
+      ++joined;
+      while (next(1) < kParts) {
+        ++done;
+      }
+    });
+    EXPECT_EQ(kParts, done);
+  });
+  EXPECT_LE(joined, kWanted);
+}
+
 TEST(JointWorkTest, who_comes_late_finds_nothing_to_do) {
   irs::JointWork work;
-  work.Join(1, [](auto&& next) { EXPECT_EQ(0, next()); });
+  work.Join(1, kThreads, [](auto&& next) { EXPECT_EQ(0, next(1)); });
   EXPECT_FALSE(work.Failed());
-  work.Join(1, [](auto&&) { FAIL(); });
+  work.Join(1, kThreads, [](auto&&) { FAIL(); });
 }
 
 TEST(JointWorkTest, nothing_to_do_is_done_at_once) {
   irs::JointWork work;
-  work.Join(0, [](auto&&) { FAIL(); });
+  work.Join(0, kThreads, [](auto&&) { FAIL(); });
   EXPECT_FALSE(work.Failed());
 }
 
@@ -101,8 +119,8 @@ TEST(JointWorkTest, a_failure_reaches_its_thread_and_frees_the_others) {
   std::atomic_uint32_t failures{0};
   RunThreads([&](uint32_t) {
     try {
-      work.Join(kParts, [&](auto&& next) {
-        for (auto part = next(); part < kParts; part = next()) {
+      work.Join(kParts, kThreads, [&](auto&& next) {
+        for (auto part = next(1); part < kParts; part = next(1)) {
           if (part == 10) {
             throw std::runtime_error{"part 10"};
           }

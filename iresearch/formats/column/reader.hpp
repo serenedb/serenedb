@@ -368,6 +368,12 @@ class ColumnReader {
 
   static constexpr duckdb::idx_t kPointDensity = 64;
 
+  static constexpr bool AreSparse(duckdb::idx_t rows, duckdb::idx_t span,
+                                  duckdb::idx_t density) noexcept {
+    constexpr duckdb::idx_t kCostOfScan = 16;
+    return rows <= kCostOfScan || rows * density <= span;
+  }
+
   virtual duckdb::idx_t PointDensity() const noexcept { return kPointDensity; }
 
   virtual void FetchValues(PointReader& reader, uint64_t first, uint64_t count,

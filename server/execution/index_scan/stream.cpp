@@ -136,10 +136,8 @@ void PushHits(ScanGlobalState& g, StreamLocalState<Scored>& l) {
                            !sampling.is_percentage && sampling.sample_rate < 1;
   while (!l.unit_done) {
     auto row = l.next_row;
-    if (!batcher.Filters().Empty()) {
-      if (const auto dead = batcher.Filters().DeadUntil(row); dead != 0) {
-        row = dead;
-      }
+    if (const auto dead = batcher.DeadUntil(row); dead != 0) {
+      row = dead;
     }
     if (sample_vectors) {
       if (const auto sampled = SampledRow(g, l, row); sampled != row) {

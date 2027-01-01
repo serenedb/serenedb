@@ -28,6 +28,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
+#include "server/execution/index_scan/col_filter_share.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 
@@ -79,6 +80,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _columns.clear();
   _filter_columns.clear();
   _absent.clear();
+  _before.Clear();
   _filters.Clear();
   _score_state = nullptr;
   _rg_col = nullptr;
@@ -101,6 +103,13 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     }
   }
   if (!filters.empty()) {
+    constexpr double kFewRows = 1.0 / 16;
+    if (_split.Of(filters, *context, *states) &&
+        sdb::connector::EstimateShare(_split.cheap) <= kFewRows) {
+      _before.Bind(segment, *_ctx, _split.cheap, *context, *states);
+      _before.FinishBind();
+      filters = _split.checks;
+    }
     _filters.Bind(segment, *_ctx, filters, *context, *states);
   }
   _rg_col = _filters.WindowColumn();
@@ -354,6 +363,12 @@ void HitBatcher::CloseWindow() {
     CloseGroup();
     _window = _len;
     return;
+  }
+  if (!_before.Empty()) {
+    _len = _window +
+           _before.FilterDocs(_docs.data() + _window,
+                              _track_scores ? ScoreData() + _window : nullptr,
+                              _len - _window);
   }
   const auto hits = _len - _window;
   if (hits == 0) {

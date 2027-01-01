@@ -129,16 +129,18 @@ FoundRows FindRows(const SegmentView& segment, const PrepareContext& ctx,
   constexpr uint32_t kTinyList = 2;
   constexpr double kCostOfList = 32;
   constexpr double kCostOfScattered = 16;
+  constexpr double kCostOfFound = 1.0 / 16;
+  const auto scattered = kCostOfScattered * ctx.passing_share;
   const bool points_only = HoldsOnlyPoints(segment, options.store_field_id);
   const geo::SearchedRows rows{
     .points_only = points_only,
     .roughly = ctx.roughly,
-    .match_inside =
-      options.match_inside && (!options.is_checked_later || ctx.doubtful),
+    .match_inside = options.match_inside && scattered >= kCostOfFound &&
+                    (!options.is_checked_later || ctx.doubtful),
     .corners = CornersPerShape(segment, options.store_field_id),
     .share_to_check = std::min(
-      kCostOfScattered * ctx.most_docs / static_cast<double>(segment.Docs()),
-      1.0),
+      {kCostOfScattered * ctx.most_docs / static_cast<double>(segment.Docs()),
+       kCostOfFound + scattered, 1.0}),
     .least_inside =
       std::max<uint64_t>(segment.Docs(), reader->size()) / kWorthKnowing};
   struct Reader {
@@ -157,15 +159,19 @@ FoundRows FindRows(const SegmentView& segment, const PrepareContext& ctx,
   };
   auto cover = options.cells->Cover(*first->region, rows, count_rows(*first));
   const size_t threads = ctx.client ? ctx.workers : 1;
-  constexpr size_t kSplitsPerThread = 4;
+  constexpr size_t kLeastAlone = 8;
   constexpr size_t kPartsPerThread = 4;
-  constexpr uint64_t kWorthDividing = 96;
+  constexpr uint64_t kWorkPerPart = 16;
   cover.Refine(
     *first->region, count_rows(*first),
-    threads > 1 ? kSplitsPerThread * threads : geo::CellCover::kMostSplits);
+    threads > 1 ? std::max(kLeastAlone, threads) : geo::CellCover::kMostSplits);
+  const auto most_parts = threads > 1
+                            ? std::min<size_t>(kPartsPerThread * threads,
+                                               cover.WorkLeft() / kWorkPerPart)
+                            : 1;
   std::vector<geo::CellCover> parts;
-  if (threads > 1 && cover.WorkLeft() >= kWorthDividing) {
-    parts = std::move(cover).Divide(kPartsPerThread * threads);
+  if (most_parts > 1) {
+    parts = std::move(cover).Divide(most_parts);
   } else {
     parts.push_back(std::move(cover));
   }
@@ -195,6 +201,14 @@ FoundRows FindRows(const SegmentView& segment, const PrepareContext& ctx,
                    [](const FoundLists& part) { return part.some_inside; })
       ? begin()
       : nullptr;
+  size_t lists = 0;
+  for (const auto& part : found) {
+    lists += part.lists.size();
+  }
+  all->State().Terms().reserve(lists);
+  if (doubtful) {
+    doubtful->State().Terms().reserve(lists);
+  }
   size_t lists_to_open = 0;
   const auto take = [&](const PostingMeta& posting, bool are_inside) {
     if (!doubtful || are_inside) {

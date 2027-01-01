@@ -37,7 +37,7 @@ class LogicalOperator;
 std::vector<column_binding_set_t> GetUniqueKeys(LogicalGet& get);
 
 bool KeysAreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys,
-                   bool trace_sources = false, idx_t joins_above = 0);
+                   bool trace_sources = false);
 
 bool KeysDetermine(LogicalOperator& op, const std::vector<ColumnBinding>& keys,
                    const ColumnBinding column);

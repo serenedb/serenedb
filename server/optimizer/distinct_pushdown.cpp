@@ -187,10 +187,12 @@ class HintWalk {
       auto below =
         OutputsSide(join_type, i) ? needs : RowNeeds{.may_lose_rows = true};
       below.repeats = RepeatsMatter(op, i, repeats);
-      LogicalOperatorVisitor::EnumerateExpressions(
-        op, [&](const std::unique_ptr<Expression>* expression) {
-          below.Add(**expression);
-        });
+      if (!below.repeats) {
+        LogicalOperatorVisitor::EnumerateExpressions(
+          op, [&](const std::unique_ptr<Expression>* expression) {
+            below.Add(**expression);
+          });
+      }
       Visit(*op.children[i], below, limit);
     }
   }

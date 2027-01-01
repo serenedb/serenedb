@@ -1,0 +1,132 @@
+control substitution on
+
+# description: mode, entropy, histogram, DISTINCT aggregates and windows over whole partitions read only the rows that their FILTER lets through
+
+statement ok
+CREATE TABLE afo AS
+SELECT CASE WHEN i % 5 < 4 THEN i % 5 END AS g, floor(log2(i % 61 + 1))::INT AS v, i % 3 AS f FROM range(900) r(i);
+
+foreach optimizer true false
+
+statement ok
+SET SESSION enable_optimizer = ${optimizer};
+
+
+query
+SELECT g, mode(v) FILTER (WHERE f = 1 AND g <> 2) AS m, round(entropy(v) FILTER (WHERE f = 1 AND g <> 2), 6) AS e,
+       histogram(v) FILTER (WHERE v < 2 AND g <> 2) AS h, approx_count_distinct(DISTINCT v) FILTER (WHERE g <> 2) AS n
+FROM afo GROUP BY g ORDER BY g;
+----
+g	m	e	h	n
+0	5	1.925533	{"(0,3)","(1,6)"}	6
+1	5	1.925533	{"(0,3)","(1,6)"}	6
+2	NULL	0	NULL	0
+3	5	1.925533	{"(0,3)","(1,6)"}	6
+NULL	NULL	0	NULL	0
+
+
+query
+SELECT g, mode(v) FILTER (WHERE f = 1) AS a, mode(v) FILTER (WHERE f = 1 AND v < 5) AS b, mode(v) AS c, count(*) AS rows
+FROM afo GROUP BY g ORDER BY g;
+----
+g	a	b	c	rows
+0	5	4	5	180
+1	5	4	5	180
+2	5	4	5	180
+3	5	4	5	180
+NULL	5	4	5	180
+
+
+query
+SELECT mode(v) FILTER (WHERE v > 100) AS m, entropy(v) FILTER (WHERE v > 100) AS e, histogram(v) FILTER (WHERE v > 100) AS h FROM afo;
+----
+m	e	h
+NULL	0	NULL
+
+
+query
+SELECT DISTINCT g, count(DISTINCT v) FILTER (WHERE f = 1 AND g <> 2) OVER (PARTITION BY g) AS n,
+       mode(v) FILTER (WHERE f = 1 AND g <> 2) OVER (PARTITION BY g) AS m,
+       round(entropy(v) FILTER (WHERE f = 1 AND g <> 2) OVER (PARTITION BY g), 6) AS e
+FROM afo ORDER BY g;
+----
+g	n	m	e
+0	6	5	1.925533
+1	6	5	1.925533
+2	0	NULL	0
+3	6	5	1.925533
+NULL	0	NULL	0
+
+
+query
+SELECT DISTINCT count(DISTINCT v) FILTER (WHERE v < 3) OVER () AS a, sum(DISTINCT v) FILTER (WHERE v > 3) OVER () AS b,
+       count(DISTINCT v) FILTER (WHERE v > 100) OVER () AS c
+FROM afo;
+----
+a	b	c
+3	9	0
+
+
+endloop
+
+statement ok
+RESET SESSION enable_optimizer;
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT v) FILTER (WHERE f = 1) AS n, sum(g) FILTER (WHERE f = 1) AS s, count(*) FILTER (WHERE f = 1) AS rows FROM afo;
+----
+QUERY PLAN
+CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=300) Table: afo; Projections: v, g; Column Filter: (f = 1)
+  PROJECTION (est=1) Projections: #2, #0, #1
+    CROSS_PRODUCT
+      UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), count_star()
+        PROJECTION (est=300) Projections: g
+          CTE_SCAN (est=300) CTE Index: 7
+      UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+        PERFECT_HASH_GROUP_BY (est=150) Groups: #0
+          PROJECTION (est=300) Projections: v
+            CTE_SCAN (est=300) CTE Index: 7
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FILTER (WHERE f = 1) AS n, count(*) FILTER (WHERE f = 2) AS m FROM afo;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star() FILTER (WHERE #0) Filter: #0, count_star() FILTER (WHERE #1) Filter: #1
+  PROJECTION (est=900) Projections: (f = 1), (f = 2)
+    IRESEARCH_SCAN (est=900) Table: afo; Projections: f
+
+
+query
+EXPLAIN (FORMAT compact) SELECT g, count(DISTINCT v) FILTER (WHERE f = 1) AS n, sum(DISTINCT v) FILTER (WHERE f = 1) AS s FROM afo GROUP BY g;
+----
+QUERY PLAN
+CTE (est=25312) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=900) Table: afo; Projections: g, f, v
+  PROJECTION (est=25312) Projections: #0, COALESCE(#1, 0), #2
+    HASH_JOIN (est=25312) Join Type: LEFT; Conditions: #0 IS NOT DISTINCT FROM #0
+      PERFECT_HASH_GROUP_BY (est=450) Groups: #0
+        PROJECTION (est=900) Projections: g
+          CTE_SCAN (est=900) CTE Index: 7
+      PERFECT_HASH_GROUP_BY (est=225) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1)
+        PERFECT_HASH_GROUP_BY (est=450) Groups: #0, #1
+          PROJECTION (est=900) Projections: #0, #2
+            FILTER (est=900) Expression: (f = 1)
+              CTE_SCAN (est=900) CTE Index: 7
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT v) FILTER (WHERE f = 1) OVER () AS n FROM afo;
+----
+QUERY PLAN
+PROJECTION (est=900) Projections: n
+  CROSS_PRODUCT
+    IRESEARCH_SCAN (est=900) Table: afo; Output: row-count only
+    UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+      PERFECT_HASH_GROUP_BY (est=900) Groups: #0
+        IRESEARCH_SCAN (est=900) Table: afo; Projections: v; Column Filter: (f = 1)

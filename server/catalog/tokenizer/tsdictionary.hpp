@@ -24,6 +24,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <memory>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -77,7 +78,7 @@ irs::analysis::TokenizerOptions BuildStage(std::string_view type,
                                            std::string_view operation);
 
 struct Stopwords {
-  duckdb::Value list;
+  std::string words;
   bool hex = false;
 };
 

@@ -39,6 +39,7 @@ struct StopwordSet final : duckdb::ObjectCacheEntry,
   }
 
   explicit StopwordSet(std::vector<std::string> mask) {
+    Reserve(mask);
     for (auto& word : mask) {
       Insert(std::move(word));
     }

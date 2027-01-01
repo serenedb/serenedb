@@ -1670,14 +1670,16 @@ void StoreWords(duckdb::Binder& binder, duckdb::FunctionExpression& call) {
                                value_of(pg::tokenizer_options::kStopwordsPath),
                                value_of(pg::tokenizer_options::kHex));
   arguments.clear();
-  const auto add = [&](const pg::OptionInfo& info, const duckdb::Value& value) {
-    arguments.emplace_back(duckdb::Identifier{info.name},
-                           duckdb::ConstantExpression::FromValue(value));
+  const auto add = [&](const pg::OptionInfo& info,
+                       std::unique_ptr<duckdb::ParsedExpression> value) {
+    arguments.emplace_back(duckdb::Identifier{info.name}, std::move(value));
   };
-  add(pg::tokenizer_options::kStopwords, std::move(words.list));
+  add(pg::tokenizer_options::kStopwords,
+      duckdb::ConstantExpression::String(std::move(words.words)));
   add(pg::tokenizer_options::kStopwordsPath,
-      DefaultValue(pg::tokenizer_options::kStopwordsPath));
-  add(pg::tokenizer_options::kHex, duckdb::Value::BOOLEAN(words.hex));
+      duckdb::ConstantExpression::String({}));
+  add(pg::tokenizer_options::kHex,
+      duckdb::ConstantExpression::Boolean(words.hex));
 }
 
 }  // namespace

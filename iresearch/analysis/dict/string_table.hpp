@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -39,6 +37,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/hash/crypto.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/utils/string/term_view.hpp"
 
 namespace irs::analysis::dict {
@@ -262,6 +261,7 @@ class StringTable {
   Digest<Sha256::kDigestSize> Hash() const {
     std::vector<__uint128_t> inline_words;
     std::vector<std::string_view> long_words;
+    inline_words.reserve(Size());
     ForEachTable([&](const auto& table) {
       for (const auto& entry : table) {
         const auto& key = KeyOf(entry);
@@ -281,8 +281,8 @@ class StringTable {
         }
       }
     });
-    absl::c_sort(inline_words);
-    absl::c_sort(long_words);
+    ordering::UnstableSort(std::span{inline_words});
+    ordering::UnstableSort(std::span{long_words});
     Sha256 hash;
     const uint64_t count = inline_words.size();
     hash.Update(std::as_bytes(std::span{&count, 1}));

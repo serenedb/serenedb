@@ -221,6 +221,9 @@ VariantDecimalData ShreddedVariantNode::GetDecimal(
 // Nested accessors
 //===--------------------------------------------------------------------===//
 VariantNode VariantNode::GetField(const string_t& key) const {
+  if (IsMissing() || GetTypeId() != VariantLogicalType::OBJECT) {
+    return Missing();
+  }
   if (kind == Kind::SHREDDED) {
     const auto& content = shredded.Layer();
     const auto position =

@@ -1,0 +1,3 @@
+# The %-formatting of printf and format is not an error's.
+
+iresearch/utils/error/string_format  server/function/scalar/string/string_format

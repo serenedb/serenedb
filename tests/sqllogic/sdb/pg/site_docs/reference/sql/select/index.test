@@ -693,6 +693,34 @@ Linden	Spruce Blvd	50000
 Mallard	Lake View	40000
 Mallard	Pond Road	90000
 
+# DOCS_TEST: groupby_primary_key
+
+statement ok
+CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT);
+
+statement ok
+CREATE TABLE books (title TEXT, author_id INTEGER);
+
+statement ok
+INSERT INTO authors VALUES (1, 'Ada'), (2, 'Alan'), (3, 'Grace');
+
+statement ok
+INSERT INTO books VALUES ('Notes', 1), ('Letters', 1), ('Machines', 2);
+
+# DOCS_TEST_BODY
+
+query
+SELECT authors.id, authors.name, count(books.title) AS books
+FROM authors
+LEFT JOIN books ON books.author_id = authors.id
+GROUP BY authors.id
+ORDER BY authors.id;
+----
+id	name	books
+1	Ada	2
+2	Alan	1
+3	Grace	0
+
 # DOCS_TEST: limit_001
 
 # DOCS_TEST_BODY

@@ -1,0 +1,22 @@
+query
+SELECT lhs.c AS a, rhs.c AS b
+FROM (SELECT count(*) AS c FROM sdb_settings() WHERE name = 'threads') lhs
+CROSS JOIN (SELECT count(*) AS c FROM sdb_settings() WHERE name = 'threads') rhs;
+----
+a	b
+1	1
+
+query
+EXPLAIN (FORMAT compact)
+SELECT lhs.c AS a, rhs.c AS b
+FROM (SELECT count(*) AS c FROM sdb_settings() WHERE name = 'threads') lhs
+CROSS JOIN (SELECT count(*) AS c FROM sdb_settings() WHERE name = 'threads') rhs;
+----
+QUERY PLAN
+CROSS_PRODUCT
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    FILTER (est=1) Expression: (name = 'threads')
+      SDB_SETTINGS (est=1) Function: SDB_SETTINGS; Projections: name
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    FILTER (est=1) Expression: (name = 'threads')
+      SDB_SETTINGS (est=1) Function: SDB_SETTINGS; Projections: name

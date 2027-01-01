@@ -1,0 +1,54 @@
+statement ok
+CREATE TABLE forecast (id INTEGER, msg TEXT);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY weather_words AS split_text(case := 'lower') WITH (frequency, position);
+
+statement ok
+CREATE INDEX minimap ON forecast USING inverted (id, msg weather_words);
+
+statement count 3
+INSERT INTO forecast VALUES (1, 'pord weather'), (2, 'pord mid weather'), (3, 'weather pord');
+
+statement error
+SELECT id FROM minimap WHERE msg @@ tsquery_phrase(ts_phrase('pord'), ts_phrase('weather'), id);
+----
+db error: ERROR: tsquery_phrase distance must be a constant
+HINT: Use a literal positive INTEGER (e.g. tsquery_phrase(q1, q2, 3)). Distance follows PG semantics: 1 = adjacent.
+
+
+query
+SELECT count(*) AS missing_distance FROM minimap
+WHERE msg @@ tsquery_phrase(ts_phrase('pord'), ts_phrase('weather'), NULL::int);
+----
+missing_distance
+0
+
+statement error
+SELECT id FROM minimap WHERE msg @@ (ts_phrase('pord') ## id ## 'weather');
+----
+db error: ERROR: ## gap must be a constant
+HINT: Use a literal INTEGER (e.g. ts_phrase('a') ## 1 ## 'b') or a 2-element INTEGER[] interval.
+
+
+statement error
+SELECT id FROM minimap WHERE msg @@ (ts_phrase('pord') ## ts_all([ts_phrase('weather'), ts_phrase('rain')]));
+----
+db error: ERROR: ## ts_all phrase part is not supported (a phrase position can match only one token; use ts_any instead)
+HINT: Example: ts_phrase('hello') ## 1 ## 'world'. Gap is optional INTEGER / INTEGER[].
+
+
+query
+SELECT id FROM minimap WHERE msg @@ (ts_phrase('pord') ## ts_any(['weather', 'mid']))
+ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM minimap WHERE msg @@ tsquery_phrase(ts_phrase('pord'), ts_phrase('weather'), 2)
+ORDER BY id;
+----
+id
+2

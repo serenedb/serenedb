@@ -3,7 +3,14 @@
     "class": "QueryNode",
     "class_type": "type",
     "includes": [
-      "server/parser/query_node/list.hpp"
+      "server/parser/query_node/copy.hpp",
+      "server/parser/query_node/delete.hpp",
+      "server/parser/query_node/insert.hpp",
+      "server/parser/query_node/merge.hpp",
+      "server/parser/query_node/recursive_cte.hpp",
+      "server/parser/query_node/select.hpp",
+      "server/parser/query_node/set_operation.hpp",
+      "server/parser/query_node/update.hpp"
     ],
     "members": [
       {
@@ -273,6 +280,12 @@
         "name": "column_order",
         "type": "InsertColumnOrder",
         "default": "InsertColumnOrder::INSERT_BY_POSITION"
+      },
+      {
+        "id": 210,
+        "name": "overriding",
+        "type": "InsertOverriding",
+        "default": "InsertOverriding::NONE"
       }
     ],
     "text": [
@@ -298,6 +311,7 @@
       "alias",
       "default_values",
       "column_order",
+      "overriding",
       {
         "name": "qualified_name",
         "type": "QualifiedName",

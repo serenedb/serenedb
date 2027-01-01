@@ -1,0 +1,65 @@
+show-column-names false
+
+# description: Functions of two columns whose rows are chosen by filters and joins, next to constants, computed columns and NULLs
+
+statement ok
+CREATE TABLE operands AS
+SELECT i AS a, i * 2 AS b,
+       CASE WHEN i % 3 = 0 THEN NULL ELSE i END AS n,
+       CASE WHEN i % 5 = 0 THEN NULL ELSE i * 3 END AS m
+FROM range(10000) t(i);
+
+# Both columns come from one filter.
+query
+SELECT sum(a + b), sum(a + n), sum(n + m), count(n + m) FROM operands WHERE a % 7 = 2;
+----
+21435000	9533332	15253364	763
+
+# A constant on either side.
+query
+SELECT sum((b - 7) % 11), sum((7 - b) % 11), sum((n - 7) % 11), sum((7 - m) % 11) FROM operands WHERE a % 7 = 2;
+----
+7134	-7134	4761	-5709
+
+# A computed column on either side.
+query
+SELECT sum(a + CASE WHEN b % 4 = 0 THEN b ELSE 1 END), sum(CASE WHEN b % 4 = 0 THEN b ELSE 1 END - a),
+       sum(n + CASE WHEN b % 4 = 0 THEN b ELSE 1 END), sum(CASE WHEN b % 4 = 0 THEN b ELSE 1 END - n)
+FROM operands WHERE a % 7 = 2;
+----
+14295714	5714	9533810	478
+
+# The rows of the two sides are chosen independently of each other.
+query
+SELECT count(*), sum(l.a + r.b), sum(l.n + r.m), count(l.n + r.m)
+FROM (SELECT * FROM operands WHERE a < 60) l
+JOIN (SELECT * FROM operands WHERE a < 40) r ON l.a + r.a < 50 AND l.b > r.b;
+----
+625	25425	15903	320
+
+statement ok
+CREATE TABLE operand_words AS
+SELECT i % 13 || 'x' AS s, i % 17 || 'x' AS t, CASE WHEN i % 4 = 0 THEN NULL ELSE i % 19 || 'x' END AS u
+FROM range(10000) t(i);
+
+query
+SELECT sum((s < t)::INT), sum((s < u)::INT), count(s < u) FROM operand_words;
+----
+4248	3098	7500
+
+# Neither side is chosen, one of them is counted up.
+query
+SELECT sum(i + i * 2), sum(i + CASE WHEN i % 3 = 0 THEN NULL ELSE i END) FROM range(10000) t(i);
+----
+149985000	66653334
+
+# A constant that is NULL, and filters that leave no row.
+query
+SELECT count(a + x), count(x + n) FROM operands, (SELECT CASE WHEN max(a) < 0 THEN 1 END AS x FROM operands) WHERE a % 7 = 2;
+----
+0	0
+
+query
+SELECT sum(a + b), sum(n + m) FROM operands WHERE a < 0;
+----
+NULL	NULL

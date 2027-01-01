@@ -139,6 +139,16 @@ EXPLAIN (FORMAT compact) SELECT * FROM tbl WHERE i > 1;
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: tbl; Projections: id, name, col1, col2, Some Column Name, i, a, b, c, number, number1, number2; Column Filter: (i > 1)
 
+# DOCS_TEST: options_001
+
+# DOCS_TEST_BODY
+
+query
+EXPLAIN (COSTS OFF, FORMAT compact) SELECT name FROM tbl WHERE id > 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN Table: tbl; Projections: name; Column Filter: (id > 3)
+
 # DOCS_TEST: statement_001
 
 # DOCS_TEST_BODY

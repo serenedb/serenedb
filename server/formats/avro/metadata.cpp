@@ -12,6 +12,8 @@
 #include "server/formats/avro/metadata.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/writer.hpp"
@@ -52,9 +54,9 @@ std::unique_ptr<GlobalTableFunctionState> AvroMetadataInit(
   result->metadata = std::move(source.header.metadata);
   for (auto& entry : result->metadata) {
     if (!irs::utf8_utils::IsValid(entry.key.data(), entry.key.size())) {
-      throw InvalidInputException(
-        "Avro file \"%s\" has a metadata key that is not valid UTF-8",
-        bind_data.file_path);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                      ERR_MSG("Avro file \"", bind_data.file_path,
+                              "\" has a metadata key that is not valid UTF-8"));
     }
   }
   return std::move(result);

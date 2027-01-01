@@ -60,3 +60,39 @@ SELECT id, COUNT(id) OVER () FROM cntn ORDER BY id NULLS LAST;
 1	2
 3	2
 NULL	2
+
+statement ok
+CREATE TABLE prices AS SELECT i, i % 2 AS p, (i / 4.0)::DECIMAL(12,2) AS price, (i / 4.0)::DECIMAL(6,2) AS small_price FROM range(10) r(i);
+
+query rowsort
+SELECT i, total, length(total) FROM (SELECT i, (sum(price) OVER (PARTITION BY p))::VARCHAR AS total FROM prices) q WHERE total <> i::VARCHAR AND i < 4;
+----
+0	5.00	4
+1	6.25	4
+2	5.00	4
+3	6.25	4
+
+query rowsort
+SELECT i, total FROM (SELECT i, (sum(small_price) OVER (PARTITION BY p))::VARCHAR AS total FROM prices) q WHERE total IS DISTINCT FROM i::VARCHAR AND i < 2;
+----
+0	5.00
+1	6.25
+
+query rowsort
+SELECT i, total FROM (SELECT i, (sum(price) OVER ())::VARCHAR AS total FROM prices) q WHERE total <> i::VARCHAR AND i < 2;
+----
+0	11.25
+1	11.25
+
+query rowsort
+SELECT i, total FROM (SELECT i, (sum(price) OVER (PARTITION BY p))::DOUBLE AS total FROM prices) q WHERE total > i::DOUBLE AND i % 2 = 1;
+----
+1	6.25
+3	6.25
+5	6.25
+
+query rowsort
+SELECT i, total FROM (SELECT i, (sum(DISTINCT price) FILTER (WHERE i > 1) OVER (PARTITION BY p))::VARCHAR AS total FROM prices) q WHERE total <> i::VARCHAR AND i < 2;
+----
+0	5.00
+1	6.00

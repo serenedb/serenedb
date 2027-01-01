@@ -1,0 +1,84 @@
+control substitution on
+
+# The elements of an array of a domain over an array are values of the domain: they are quoted, and only the outer
+# array has dimensions. The runner can't decode such arrays in the binary format, COPY covers it below.
+statement ok
+CREATE DOMAIN doae_numbers AS int[];
+
+statement ok
+CREATE DOMAIN doae_words AS text[];
+
+skipif pg-wire-extended
+query
+SELECT ARRAY['{1,2}'::doae_numbers, '{3}'::doae_numbers] AS numbers, ARRAY['{a b,"c,d",NULL}'::doae_words, '{"q\"x"}'::doae_words] AS words;
+----
+numbers	words
+{"{1,2}","{3}"}	{"{\\"a b\\",\\"c,d\\",NULL}","{\\"q\\\\\\"x\\"}"}
+
+skipif pg-wire-extended
+query
+SELECT '{"{1,2}","{3}",NULL,"{}"}'::doae_numbers[] AS numbers, ('{"{1,2}","{3}"}'::doae_numbers[])[2] AS second;
+----
+numbers	second
+{"{1,2}","{3}",NULL,"{}"}	{3}
+
+skipif pg-wire-extended
+query
+SELECT ARRAY[ARRAY['{1,2}'::doae_numbers], ARRAY['{3}'::doae_numbers]] AS nested, ROW('{1,2}'::doae_numbers, ARRAY['{1,2}'::doae_numbers]) AS record;
+----
+nested	record
+{{"{1,2}"},{"{3}"}}	("{1,2}","{""{1,2}""}")
+
+query
+SELECT array_dims(ARRAY['{1,2}'::doae_numbers, '{3}'::doae_numbers]) AS dims, array_ndims(ARRAY['{1,2}'::doae_numbers, '{3}'::doae_numbers]) AS ndims;
+----
+dims	ndims
+[1:2]	1
+
+statement ok
+CREATE TABLE doae_lists (id int, numbers doae_numbers[], plain doae_numbers, words doae_words[]);
+
+statement ok
+INSERT INTO doae_lists VALUES (1, ARRAY['{1,2}'::doae_numbers, '{3}'::doae_numbers], '{7,8}', '{"{a b,NULL}"}'), (2, '{"{4}",NULL}', '{}', '{}'), (3, NULL, NULL, NULL);
+
+skipif pg-wire-extended
+query
+SELECT * FROM doae_lists ORDER BY id;
+----
+id	numbers	plain	words
+1	{"{1,2}","{3}"}	{7,8}	{"{\\"a b\\",NULL}"}
+2	{"{4}",NULL}	{}	{}
+3	NULL	NULL	NULL
+
+query
+SELECT attname, attndims FROM pg_attribute WHERE attrelid = 'doae_lists'::regclass AND attnum > 0 ORDER BY attnum;
+----
+attname	attndims
+id	0
+numbers	1
+plain	0
+words	1
+
+statement ok
+CREATE TABLE doae_copy AS SELECT * FROM doae_lists WHERE false;
+
+foreach format binary text csv
+
+statement ok
+COPY doae_lists TO '${__TEST_DIR__}/doae_lists.${format}' (FORMAT ${format});
+
+statement ok
+COPY doae_copy FROM '${__TEST_DIR__}/doae_lists.${format}' (FORMAT ${format});
+
+query
+SELECT l.id, c.numbers IS NOT DISTINCT FROM l.numbers AS numbers, c.plain IS NOT DISTINCT FROM l.plain AS plain, c.words IS NOT DISTINCT FROM l.words AS words FROM doae_lists l JOIN doae_copy c ON c.id = l.id ORDER BY l.id;
+----
+id	numbers	plain	words
+1	t	t	t
+2	t	t	t
+3	t	t	t
+
+statement ok
+DELETE FROM doae_copy;
+
+endloop

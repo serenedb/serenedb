@@ -37,7 +37,8 @@ class CTEJoinFilterCollector {
 
  private:
   explicit CTEJoinFilterCollector(
-    const irs::containers::FlatHashMap<TableIndex, TableIndex>& targets);
+    const irs::containers::FlatHashMap<TableIndex, TableIndex>& targets)
+    : join_targets(targets) {}
   void VisitOperator(LogicalOperator& op);
   void PushFilter(LogicalOperator& op, const LogicalCTERef& source,
                   const std::vector<ColumnBinding>& source_keys,

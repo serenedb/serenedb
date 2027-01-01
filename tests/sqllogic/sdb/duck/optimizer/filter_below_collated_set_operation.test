@@ -1,0 +1,75 @@
+# EXCEPT and INTERSECT take 'a' and 'A' for one value of a case-insensitive collation, so a filter that tells them apart may not choose the rows of the right side.
+statement ok
+CREATE TABLE fbc_a (c TEXT COLLATE NOCASE);
+
+statement ok
+CREATE TABLE fbc_b (c TEXT COLLATE NOCASE);
+
+statement ok
+INSERT INTO fbc_a VALUES ('a'), ('b'), (NULL);
+
+statement ok
+INSERT INTO fbc_b VALUES ('A'), ('b'), (NULL);
+
+query
+SELECT c FROM (SELECT c FROM fbc_a EXCEPT SELECT c FROM fbc_b) t WHERE c COLLATE "C" = 'a';
+----
+c
+
+query
+SELECT c FROM (SELECT c FROM fbc_a INTERSECT SELECT c FROM fbc_b) t WHERE c COLLATE "C" = 'a';
+----
+c
+a
+
+query
+SELECT c FROM (SELECT c FROM fbc_a INTERSECT SELECT c FROM fbc_b) t WHERE ascii(c) > 96 ORDER BY c;
+----
+c
+a
+b
+
+query
+SELECT count(*) AS n FROM (SELECT c FROM fbc_a INTERSECT SELECT c FROM fbc_b) t WHERE c IS NULL;
+----
+n
+1
+
+# The same with the collation of the session.
+statement ok
+CREATE TABLE fbc_c AS SELECT c COLLATE "C" AS c FROM fbc_a;
+
+statement ok
+CREATE TABLE fbc_d AS SELECT c COLLATE "C" AS c FROM fbc_b;
+
+statement ok
+CREATE TABLE fbc_e (c TEXT);
+
+statement ok
+CREATE TABLE fbc_f (c TEXT);
+
+statement ok
+INSERT INTO fbc_e SELECT c FROM fbc_a;
+
+statement ok
+INSERT INTO fbc_f SELECT c FROM fbc_b;
+
+statement ok
+SET SESSION default_collation = 'nocase';
+
+query
+SELECT c FROM (SELECT c FROM fbc_e EXCEPT SELECT c FROM fbc_f) t WHERE ascii(c) = 97;
+----
+c
+
+query
+SELECT c FROM (SELECT c FROM fbc_e INTERSECT SELECT c FROM fbc_f) t WHERE ascii(c) = 97;
+----
+c
+a
+
+statement ok
+RESET SESSION default_collation;
+
+statement ok
+DROP TABLE fbc_a, fbc_b, fbc_c, fbc_d, fbc_e, fbc_f;

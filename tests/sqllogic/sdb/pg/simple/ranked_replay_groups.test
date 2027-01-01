@@ -1,0 +1,58 @@
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+statement ok
+CREATE TABLE replay(hero TEXT, team TEXT[], paused TEXT);
+
+statement count 3
+INSERT INTO replay VALUES
+    ('Pudge', ['Riki', NULL], '03-04-2024 03:22 UTC'),
+    ('Pudge', [NULL, 'Riki'], '2024/03/04 04:22 +01'),
+    ('Invoker', NULL, '05-06-2024 03:22 UTC');
+
+query
+SELECT concat_ws(' / ', hero, team) AS party,
+       strptime(paused, ['%m-%d-%Y %H:%M %Z', '%Y/%m/%d %H:%M %z']) AS moment,
+       count(*) AS reports
+FROM replay
+GROUP BY concat_ws(' / ', hero, team),
+         strptime(paused, ['%m-%d-%Y %H:%M %Z', '%Y/%m/%d %H:%M %z'])
+ORDER BY party;
+----
+party	moment	reports
+Invoker	2024-05-06 03:22:00+00	1
+Pudge / Riki	2024-03-04 03:22:00+00	2
+
+query
+SELECT hero, day(try_strptime(paused, ['%d-%m-%Y %H:%M %Z'])) AS eu,
+       day(try_strptime(paused, ['%m-%d-%Y %H:%M %Z'])) AS na,
+       day(try_strptime(paused, ['%d-%m-%Y %H:%M %Z', '%Y/%m/%d %H:%M %z'])) AS fallback
+FROM replay ORDER BY hero, paused;
+----
+hero	eu	na	fallback
+Invoker	5	6	5
+Pudge	3	4	3
+Pudge	NULL	NULL	4
+
+statement ok
+SET SESSION Calendar = 'buddhist';
+
+query
+WITH clips AS (
+    SELECT strptime(paused, ['%m-%d-%Y %H:%M %Z', '%Y/%m/%d %H:%M %z']) AS moment
+    FROM replay
+)
+SELECT date_part(['year', 'month'], moment).month AS season, count(*) AS reports
+FROM clips
+GROUP BY date_part(['year', 'month'], moment)
+ORDER BY season;
+----
+season	reports
+3	2
+5	1
+
+statement ok
+RESET Calendar;
+
+statement ok
+RESET TimeZone;

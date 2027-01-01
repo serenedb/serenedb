@@ -66,3 +66,11 @@ class ZonemapChecker {
 };
 
 }  // namespace duckdb
+namespace irs {
+
+inline bool ZoneDead(duckdb::FilterPropagateResult verdict) noexcept {
+  return verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE ||
+         verdict == duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL;
+}
+
+}  // namespace irs

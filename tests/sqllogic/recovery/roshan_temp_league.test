@@ -1,0 +1,55 @@
+statement ok
+SET VARIABLE ward_dsn = 'host=127.0.0.1 port=' || inet_server_port() || ' user=' || current_user || ' dbname=' || current_database();
+
+statement ok
+ATTACH getvariable('ward_dsn') AS spectator (TYPE POSTGRES);
+
+statement error
+CALL dbgen(sf=0, schema='spectator.public', suffix='_away');
+----
+db error: ERROR: cannot generate tables on server "spectator"
+
+
+statement ok
+DETACH spectator;
+
+statement ok
+SET search_path = 'missing_lane';
+
+statement error
+CALL dbgen(sf=0, catalog=current_database(), suffix='_lost');
+----
+db error: ERROR: no schema has been selected to create in
+
+
+statement ok
+RESET search_path;
+
+statement ok
+CREATE VIEW public.region_pit AS SELECT 322 AS bounty;
+
+statement error
+CALL dbgen(sf=0, schema='public', suffix='_pit');
+----
+db error: ERROR: "region_pit" is not a table
+
+
+statement ok
+SET search_path = pg_temp, public;
+
+statement ok
+CALL dbgen(sf=0, suffix='_pit');
+
+query
+SELECT (SELECT count(*) FROM pg_temp.region_pit) AS temporary,
+       (SELECT bounty FROM public.region_pit) AS roshan;
+----
+temporary	roshan
+0	322
+
+connection coach
+query
+SELECT bounty FROM region_pit;
+----
+bounty
+322

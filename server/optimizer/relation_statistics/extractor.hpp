@@ -14,7 +14,6 @@
 #include <functional>
 #include <optional>
 
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
 #include "server/optimizer/relation_statistics/relation_statistics.hpp"
 
@@ -29,9 +28,10 @@ using relation_stats_cte_callback_t =
 
 class RelationStatsExtractor {
  public:
-  explicit RelationStatsExtractor(ClientContext& context);
+  explicit RelationStatsExtractor(ClientContext& context) : context(context) {}
   RelationStatsExtractor(ClientContext& context,
-                         relation_stats_cte_callback_t cte_callback);
+                         relation_stats_cte_callback_t cte_callback)
+    : context(context), cte_callback(std::move(cte_callback)) {}
 
  public:
   optional_ptr<const RelationStats> Extract(LogicalOperator& op);
@@ -43,13 +43,8 @@ class RelationStatsExtractor {
  private:
   ClientContext& context;
   relation_stats_cte_callback_t cte_callback;
-  irs::containers::NodeHashMap<
-    std::reference_wrapper<LogicalOperator>, RelationStats,
-    ReferenceHashFunction<LogicalOperator>, ReferenceEquality<LogicalOperator>>
-    cache;
-  reference_set_t<LogicalOperator> active_operators;
-  reference_set_t<LogicalOperator> failed_operators;
-  idx_t extracted_operator_count = 0;
+  //! Not initialized: they can't be told, or are being extracted right now
+  reference_memo_t<LogicalOperator, RelationStats> known;
 };
 
 }  // namespace duckdb

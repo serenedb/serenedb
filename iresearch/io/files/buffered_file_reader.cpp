@@ -14,7 +14,8 @@
 #include <algorithm>
 #include <cstring>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -22,8 +23,7 @@ BufferedFileReader::BufferedFileReader(FileSystem& fs,
                                        std::unique_ptr<FileHandle> handle_p)
   : fs(fs),
     data(std::make_unique_for_overwrite<data_t[]>(BUFFER_SIZE)),
-    handle(std::move(handle_p)),
-    total_read(0) {
+    handle(std::move(handle_p)) {
   SetReadWindow(data.get(), 0);
   file_size = NumericCast<idx_t>(fs.GetFileSize(*handle));
 }
@@ -50,8 +50,9 @@ void BufferedFileReader::Underflow(QueryContext context,
       const auto read_data =
         UnsafeNumericCast<idx_t>(fs.Read(*handle, data.get(), BUFFER_SIZE));
       if (read_data == 0) {
-        throw SerializationException(
-          "not enough data in file to deserialize result");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATA_CORRUPTED),
+          ERR_MSG("not enough data in file to deserialize result"));
       }
       SetReadWindow(data.get(), read_data);
     } else {
@@ -65,10 +66,6 @@ void BufferedFileReader::Seek(uint64_t location) {
   handle->Seek(location);
   total_read = location;
   SetReadWindow(data.get(), 0);
-}
-
-uint64_t BufferedFileReader::CurrentOffset() {
-  return total_read + UnsafeNumericCast<idx_t>(read_pos - data.get());
 }
 
 }  // namespace duckdb

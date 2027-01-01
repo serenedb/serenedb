@@ -24,11 +24,24 @@ enum class CMExpressionType : uint8_t {
 };
 
 struct CMUtils {
+#if defined(DEBUG)
+  static constexpr auto COMPRESS_ERRORS =
+    FunctionErrors::CAN_THROW_RUNTIME_ERROR;
+#else
+  static constexpr auto COMPRESS_ERRORS = FunctionErrors::CANNOT_ERROR;
+#endif
+
   //! The types we compress integral types to
   static const std::vector<LogicalType> IntegralTypes();
   //! The types we compress strings to
   static const std::vector<LogicalType> StringTypes();
 
+  static std::string NameFor(std::string_view prefix, const LogicalType& type);
+  static ScalarFunction Create(std::string name,
+                               std::vector<LogicalType> arguments,
+                               LogicalType return_type,
+                               scalar_function_t function,
+                               init_local_state_t init_local_state = nullptr);
   static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput& input);
   static CMExpressionType GetExpressionType(
     const BoundFunctionExpression& expression);
@@ -39,11 +52,6 @@ struct CMUtils {
     const Expression& expression);
   static void MarkCast(BoundFunctionExpression& expression);
   static void RemoveCompression(std::unique_ptr<Expression>& expr);
-
- private:
-  static CMExpressionType GetIntegralType(const BoundScalarFunction& function);
-  static CMExpressionType GetStringType(const BoundScalarFunction& function);
-  static CMExpressionType GetGeometryType(const BoundScalarFunction& function);
 };
 
 struct CMIntegralCompressFun {

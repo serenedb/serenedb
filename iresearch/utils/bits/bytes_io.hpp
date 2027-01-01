@@ -58,16 +58,17 @@ IRS_FORCE_INLINE uint64_t CountSetBits(size_t size, Combine&& combine,
   for (; at + kStep <= size; at += kStep) {
     total += std::popcount(combine(absl::little_endian::Load64(bytes + at)...));
   }
-  return total +
-         std::popcount(combine(LoadPartial64(bytes + at, size - at)...));
+  if (at != size) {
+    total += std::popcount(combine(LoadPartial64(bytes + at, size - at)...));
+  }
+  return total;
 }
 
-template<typename T, size_t N = sizeof(T)>
-struct bytes_io;
-
 template<typename T>
-struct bytes_io<T, sizeof(uint32_t)> {
-  static constexpr T kMaxVSize = 5;
+struct bytes_io {
+  static_assert(sizeof(T) == sizeof(uint32_t) || sizeof(T) == sizeof(uint64_t));
+
+  static constexpr T kMaxVSize = (8 * sizeof(T) + 6) / 7;
   static constexpr T kMask = 0x80;
 
   template<typename InputIterator>
@@ -80,152 +81,24 @@ struct bytes_io<T, sizeof(uint32_t)> {
     if (!(out & kMask)) [[likely]] {
       return out;
     }
-    return vread_tail(in, out);
+    return vread_tail<7>(in, out);
   }
 
-  template<typename InputIterator>
+ private:
+  //! Reads the byte that is shifted by kShift and the ones after it, each step
+  //! is a function of its own, so the loop is always unrolled
+  template<uint32_t kShift, typename InputIterator>
   static T vread_tail(InputIterator& in, T out) {
-    out -= kMask;
-    T b = *in;
+    out -= kMask << (kShift - 7);
+    const T b = *in;
     ++in;
-    out += b << 7;
-    if (!(b & kMask)) {
-      return out;
+    out += b << kShift;
+    if constexpr (kShift + 7 < 8 * sizeof(T)) {
+      if (b & kMask) {
+        return vread_tail<kShift + 7>(in, out);
+      }
     }
-
-    out -= kMask << 7;
-    b = *in;
-    ++in;
-    out += b << 14;
-    if (!(b & kMask)) {
-      return out;
-    }
-
-    out -= kMask << 14;
-    b = *in;
-    ++in;
-    out += b << 21;
-    if (!(b & kMask)) {
-      return out;
-    }
-
-    out -= kMask << 21;
-    b = *in;
-    ++in;
-    out += b << 28;
     return out;
-  }
-
-  /// @returns number of bytes required to store value in variable length format
-  static uint32_t vsize(uint32_t value) {
-    // compute 0 == value ? 1 : 1 + floor(log2(value)) / 7
-
-    const uint32_t log2 = std::bit_width(value | 0x1) - 1;
-
-    // division within range [1;31]
-    return (73 + 9 * log2) >> 6;
-  }
-};
-
-template<typename T>
-struct bytes_io<T, sizeof(uint64_t)> {
-  static constexpr T kMaxVSize = 10;
-  static constexpr T kMask = 0x80;
-
-  template<typename InputIterator>
-  static T vread(InputIterator& in) {
-    static_assert(
-      std::is_same_v<typename std::iterator_traits<InputIterator>::value_type,
-                     byte_type>);
-    T out = *in;
-    ++in;
-    if (!(out & kMask)) [[likely]] {
-      return out;
-    }
-    return vread_tail(in, out);
-  }
-
-  template<typename InputIterator>
-  static T vread_tail(InputIterator& in, T out) {
-    out -= kMask;
-    T b = *in;
-    ++in;
-    out += b << 7;
-    if (!(b & kMask)) {
-      return out;
-    }
-
-    out -= kMask << 7;
-    b = *in;
-    ++in;
-    out += b << 14;
-    if (!(b & kMask)) {
-      return out;
-    }
-
-    out -= kMask << 14;
-    b = *in;
-    ++in;
-    out += b << 21;
-    if (!(b & kMask)) {
-      return out;
-    }
-
-    out -= kMask << 21;
-    b = *in;
-    ++in;
-    out += b << 28;
-    if (!(b & kMask)) {
-      return out;
-    }
-
-    out -= kMask << 28;
-    b = *in;
-    ++in;
-    out += b << 35;
-    if (!(b & kMask)) {
-      return out;
-    }
-
-    out -= kMask << 35;
-    b = *in;
-    ++in;
-    out += b << 42;
-    if (!(b & kMask)) {
-      return out;
-    }
-
-    out -= kMask << 42;
-    b = *in;
-    ++in;
-    out += b << 49;
-    if (!(b & kMask)) {
-      return out;
-    }
-
-    out -= kMask << 49;
-    b = *in;
-    ++in;
-    out += b << 56;
-    if (!(b & kMask)) {
-      return out;
-    }
-
-    out -= kMask << 56;
-    b = *in;
-    ++in;
-    out += b << 63;
-    return out;
-  }
-
-  /// @returns number of bytes required to store value in variable length format
-  static uint64_t vsize(uint64_t value) {
-    // compute 0 == value ? 1 : 1 + floor(log2(value)) / 7
-
-    const uint64_t log2 = std::bit_width(value | 0x1) - 1;
-
-    // division within range [1;63]
-    return (73 + 9 * log2) >> 6;
   }
 };
 
@@ -234,7 +107,7 @@ struct bytes_io<T, sizeof(uint64_t)> {
 ///        variable-size encoding allows using less bytes for small values
 template<typename T, typename Iterator>
 inline T vread(Iterator& in) {
-  return bytes_io<T, sizeof(T)>::vread(in);
+  return bytes_io<T>::vread(in);
 }
 
 template<typename T>

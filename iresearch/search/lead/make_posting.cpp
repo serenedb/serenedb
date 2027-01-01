@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <memory>
-#include <optional>
 
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/lead/constant_scored.hpp"
@@ -46,26 +45,14 @@ Node::ptr MakePostingScored(const detail::PostingClause& posting,
   SDB_ASSERT(meta.docs_count != 0);
   const auto args = recipe.Args(posting.stats, posting.boost);
 
-  const auto constant = [&]() -> std::optional<score_t> {
-    if (posting.stats.stats == nullptr) {
-      return score_t{0};
-    }
-    SDB_ASSERT(posting.state.reader != nullptr);
-    if (meta.docs_count == 1) {
-      return detail::SingleDocScore(segment, *posting.state.reader, meta.first,
-                                    meta.freq, args);
-    }
-    return detail::ConstantOf(segment, *posting.state.reader, args);
-  }();
-
-  if (constant) {
+  if (const auto constant = detail::ConstantOf(segment, posting, args)) {
     return ResolvePostingDocs<Node::ptr>(
       posting, [&]<typename Leaf>(auto&&... leaf_args) -> Node::ptr {
         return std::make_unique<Impl<ConstantScored<Leaf>>>(
           *constant, std::forward<decltype(leaf_args)>(leaf_args)...);
       });
   }
-  SDB_ASSERT(posting.state.reader != nullptr);
+  SDB_ASSERT(posting.state.reader);
   const auto& own = *posting.state.reader;
   if (!detail::FreqOf(own)) {
     return ResolvePostingDocs<Node::ptr>(

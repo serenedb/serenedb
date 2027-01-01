@@ -1,0 +1,80 @@
+statement ok
+SET VARIABLE replay_dsn = 'host=127.0.0.1 port=' || inet_server_port() || ' user=' || current_user || ' dbname=' || current_database();
+
+statement ok
+ATTACH getvariable('replay_dsn') AS spectator (TYPE POSTGRES);
+
+statement ok
+CREATE SCHEMA spectator.mid;
+
+statement error
+CREATE SEQUENCE spectator.mid.missed_hooks;
+----
+db error: ERROR: cannot create objects of this kind on server "spectator"
+DETAIL: Foreign-data wrapper postgres_fdw does not support this.
+
+
+statement error
+CREATE TYPE spectator.mid.kill_streak AS INTEGER;
+----
+db error: ERROR: cannot create a type of this kind on server "spectator"
+DETAIL: Foreign-data wrapper postgres_fdw does not support this.
+
+
+statement ok
+CREATE TABLE spectator.mid.streak (
+    attempt SERIAL PRIMARY KEY,
+    caster TEXT CONSTRAINT no_anonymous_hooks NOT NULL,
+    kills INTEGER DEFAULT 0
+);
+
+statement ok
+INSERT INTO mid.streak (caster, kills) VALUES ('Pudge', 0), ('Chinchopa', 3);
+
+statement error
+ALTER TABLE spectator.mid.streak ALTER COLUMN kills TYPE USING kills::BIGINT;
+----
+db error: ERROR: cannot change a column without a type on server "spectator"
+DETAIL: Foreign-data wrapper postgres_fdw does not support this.
+
+
+statement error
+ALTER TABLE spectator.mid.streak OWNER TO CURRENT_USER;
+----
+db error: ERROR: cannot change this on server "spectator"
+DETAIL: Foreign-data wrapper postgres_fdw does not support this.
+
+
+statement ok
+CREATE UNIQUE INDEX first_blood ON spectator.mid.streak USING inverted (lower(caster)) INCLUDE (kills) WHERE kills > 0;
+
+query
+SELECT indexdef FROM pg_indexes WHERE schemaname = 'mid' AND indexname = 'first_blood';
+----
+indexdef
+CREATE UNIQUE INDEX first_blood ON mid.streak USING inverted (lower(caster)) INCLUDE (kills) WHERE (kills > 0)
+
+query
+SELECT attempt, caster, kills, pg_typeof(kills) AS unit FROM mid.streak ORDER BY attempt;
+----
+attempt	caster	kills	unit
+1	Pudge	0	integer
+2	Chinchopa	3	integer
+
+statement ok
+TRUNCATE spectator.mid.streak RESTART IDENTITY CASCADE;
+
+statement ok
+INSERT INTO mid.streak (caster) VALUES ('Pudge');
+
+query
+SELECT * FROM mid.streak;
+----
+attempt	caster	kills
+1	Pudge	0
+
+statement ok
+DROP SCHEMA spectator.mid CASCADE;
+
+statement ok
+DETACH spectator;

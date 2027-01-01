@@ -45,16 +45,18 @@ class Tree : public duckdb::MergeSortTree<T, uint32_t> {
     absl::c_copy(values, this->Allocate(values.size(), threads).begin());
     const auto build = [this](idx_t level, idx_t begin, idx_t end,
                               idx_t run_length) {
-      this->BuildRuns(level, begin, end, run_length);
+      if (level != 0) {
+        this->BuildRuns(level, begin, end, run_length);
+      }
     };
     if (threads == 1) {
-      this->template VisitRuns<false>(1, build);
+      this->template VisitRuns<false>(build);
       return;
     }
     std::vector<std::jthread> workers;
     for (size_t i = 0; i < 8; ++i) {
       workers.emplace_back(
-        [this, build] { this->template VisitRuns<true>(1, build); });
+        [this, build] { this->template VisitRuns<true>(build); });
     }
   }
 };

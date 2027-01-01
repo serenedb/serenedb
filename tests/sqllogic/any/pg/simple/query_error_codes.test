@@ -1,0 +1,526 @@
+statement ok
+CREATE TABLE qec_t (a INT PRIMARY KEY, b TEXT, g INT GENERATED ALWAYS AS (a * 2) STORED);
+
+
+statement ok
+CREATE TABLE qec_u (a INT NOT NULL REFERENCES qec_t (a), d DATE CHECK (d > '2000-01-01'));
+
+
+statement ok
+CREATE SEQUENCE qec_q MAXVALUE 2;
+
+
+statement ok
+CREATE TYPE qec_mood AS ENUM ('sad', 'ok');
+
+
+statement ok
+INSERT INTO qec_t VALUES (1, 'x'), (2, 'y');
+
+
+statement error (42601)
+SELEC 1;
+
+
+statement error (42601)
+SELECT 1 FROM;
+
+
+statement error (42703)
+SELECT nosuch FROM qec_t;
+
+
+statement error (42P01)
+SELECT * FROM qec_nosuch;
+
+
+statement error (42P01)
+SELECT * FROM nosuch_schema.qec_t;
+
+
+statement error (42P01)
+SELECT z.a FROM qec_t;
+
+
+statement error (42883)
+SELECT qec_nosuch(1);
+
+
+statement error (42883)
+SELECT lower(1, 2, 3);
+
+
+statement error (42883)
+SELECT 1 + true;
+
+
+statement error (42883)
+SELECT sum(b) FROM qec_t;
+
+
+statement error (42704)
+SELECT 1::qec_nosuch;
+
+
+statement error (42704)
+SELECT b COLLATE "nosuch" FROM qec_t;
+
+
+statement error (42704)
+SELECT rank() OVER w FROM qec_t;
+
+
+statement error (42702)
+SELECT a FROM qec_t x, qec_t y;
+
+
+statement error (42703)
+SELECT a FROM qec_t x JOIN qec_t y USING (nosuch);
+
+
+statement error (42712)
+SELECT * FROM qec_t x, qec_t x;
+
+
+statement error (42712)
+WITH x AS (SELECT 1), x AS (SELECT 2) SELECT * FROM x;
+
+
+statement error (42P10)
+WITH x(a, b) AS (SELECT 1) SELECT * FROM x;
+
+
+statement error (42P01)
+WITH x AS (SELECT * FROM x) SELECT * FROM x;
+
+
+statement error (42P19)
+WITH RECURSIVE x AS (SELECT * FROM x) SELECT * FROM x;
+
+
+statement error (42P19)
+WITH RECURSIVE x(n) AS (SELECT n FROM x UNION ALL SELECT 1) SELECT * FROM x;
+
+
+statement error (42P10)
+SELECT * FROM generate_series(1, 2) AS t(a, b, c);
+
+
+statement error (42703)
+SELECT (qec_t).nosuch FROM qec_t;
+
+
+statement error (42703)
+SELECT (row(1, 2.0)).nosuch;
+
+
+statement error (42809)
+SELECT (1).nosuch;
+
+
+statement error (42803)
+SELECT b, count(*) FROM qec_t;
+
+
+statement error (42803)
+SELECT sum(count(*)) FROM qec_t;
+
+
+statement error (42803)
+SELECT a FROM qec_t WHERE count(*) > 1;
+
+
+statement error (42P20)
+SELECT a FROM qec_t WHERE row_number() OVER () = 1;
+
+
+statement error (42P20)
+SELECT * FROM qec_t t JOIN qec_u u ON row_number() OVER () = 1;
+
+
+statement error (42P20)
+SELECT * FROM generate_series(1, row_number() OVER ());
+
+
+statement error (42P20)
+SELECT a FROM qec_t LIMIT row_number() OVER ();
+
+
+statement error (42809)
+SELECT row_number() FROM qec_t;
+
+
+statement error (42P10)
+SELECT a FROM qec_t ORDER BY 5;
+
+
+statement error (42601)
+SELECT a, b FROM qec_t UNION SELECT a FROM qec_t;
+
+
+statement error (42601)
+SELECT * FROM (VALUES (1, 2), (3)) v;
+
+
+statement error (42601)
+SELECT (SELECT a, b FROM qec_t);
+
+
+statement error (21000)
+SELECT (SELECT a FROM qec_t);
+
+
+statement error (2201W)
+SELECT a FROM qec_t LIMIT -1;
+
+
+statement error (2201X)
+SELECT a FROM qec_t OFFSET -1;
+
+
+statement error (2202H)
+SELECT * FROM qec_t TABLESAMPLE SYSTEM (200);
+
+
+statement error (42704)
+SELECT * FROM qec_t TABLESAMPLE nosuch (1);
+
+
+statement error (22013)
+SELECT sum(a) OVER (ORDER BY a ROWS -1 PRECEDING) FROM qec_t;
+
+
+statement error (22014)
+SELECT ntile(0) OVER () FROM qec_t;
+
+
+statement error (22003)
+SELECT percentile_cont(2) WITHIN GROUP (ORDER BY a) FROM qec_t;
+
+
+statement error (22P02)
+SELECT 'x' + 1;
+
+
+statement error (22P02)
+SELECT 'x'::int;
+
+
+statement error (22P02)
+SELECT 'maybe'::boolean;
+
+
+statement error (22P02)
+SELECT 'x'::uuid;
+
+
+statement error (22P02)
+SELECT 'x'::qec_mood;
+
+
+statement error (22P02)
+SELECT '{"a":'::json;
+
+
+statement error (22004)
+SELECT json_object_agg(NULL::text, 1);
+
+
+statement error (22004)
+SELECT json_build_object(NULL::text, 1);
+
+
+statement error (22030)
+SELECT json_object_agg_unique(k, 1) FROM (VALUES ('a'), ('a')) v(k);
+
+
+statement error (22P02)
+SELECT '{1,2'::int[];
+
+
+statement error (22P02)
+SELECT ARRAY[1, 'x'];
+
+
+statement error (22003)
+SELECT 99999999999::int;
+
+
+statement error (22003)
+SELECT 32767::smallint + 1::smallint;
+
+
+statement error (22003)
+SELECT 9223372036854775807 + 1;
+
+
+statement error (22003)
+SELECT exp(1000::float8);
+
+
+statement error (22012)
+SELECT 1 / 0;
+
+
+statement error (22012)
+SELECT 1.0 / 0;
+
+
+statement error (2201F)
+SELECT sqrt(-1);
+
+
+statement error (2201E)
+SELECT ln(0);
+
+
+statement error (2201F)
+SELECT power(-1, 0.5);
+
+
+statement error (2201G)
+SELECT width_bucket(1, 2, 2, 5);
+
+
+statement error (22023)
+SELECT generate_series(1, 10, 0);
+
+
+statement error (22023)
+SELECT chr(-1);
+
+
+statement error (22021)
+SELECT convert_from('\xff', 'UTF8');
+
+
+statement error (22023)
+SELECT convert_from('x', 'nosuch');
+
+
+statement error (22023)
+SELECT decode('zz', 'hex');
+
+
+statement error (22025)
+SELECT 'a' LIKE 'a' ESCAPE 'xx';
+
+
+statement error (2201B)
+SELECT 'a' ~ '(';
+
+
+statement error (22023)
+SELECT regexp_replace('a', 'a', 'b', 'z');
+
+
+statement error (22026)
+SELECT B'10' & B'1';
+
+
+statement error (2202E)
+SELECT trim_array(ARRAY[1], 5);
+
+
+statement error (22004)
+SELECT array_fill(1, NULL);
+
+
+statement error (22007)
+SELECT date 'x';
+
+
+statement error (22008)
+SELECT date '2024-02-30';
+
+
+statement error (22008)
+SELECT make_date(2024, 13, 1);
+
+
+statement error (22008)
+SELECT timestamp '294276-12-31' + interval '1 year';
+
+
+statement error (22007)
+SELECT interval '1 nosuch';
+
+
+statement error (22008)
+SELECT interval '2147483647 days' + interval '1 day';
+
+
+statement error (22008)
+SELECT interval '-2147483648 days' - interval '1 day';
+
+
+statement error (22008)
+SELECT interval '-2147483648 months' - interval '1 month';
+
+
+statement error (22008)
+SELECT interval '-9223372036854775807 microseconds' - interval '2 microseconds';
+
+
+statement error (22008)
+SELECT interval '2147483647 days' * 2;
+
+
+statement error (22012)
+SELECT interval '1 day' / 0;
+
+
+statement error (22008)
+SELECT sum(i) FROM (VALUES (interval '2147483647 days'), (interval '1 day')) v(i);
+
+
+statement error (22008)
+SELECT make_interval(years => 178956971);
+
+
+statement error (22008)
+SELECT make_interval(secs => 1e18);
+
+
+statement error (22008)
+SELECT -('-2147483648 months'::interval);
+
+
+statement error (22008)
+SELECT date_bin('0 minutes', timestamp '2020-02-11 15:44:17', timestamp '2001-01-01');
+
+
+statement error (22023)
+SELECT date_trunc('nosuch', timestamp '2024-01-01');
+
+
+statement error (22023)
+SELECT timestamp '2024-01-01' AT TIME ZONE 'Nope/Zone';
+
+
+statement error (22007)
+SELECT to_date('x', 'YYYY');
+
+
+statement error (22P02)
+SELECT to_number('x', '999');
+
+
+statement error (2200H)
+SELECT nextval('qec_q'), nextval('qec_q'), nextval('qec_q');
+
+
+statement error (42P01)
+SELECT nextval('qec_nosuch');
+
+
+statement error (22003)
+SELECT setval('qec_q', 100);
+
+
+statement error (42704)
+SELECT current_setting('nosuch');
+
+
+statement error (42P01)
+SELECT 'qec_nosuch'::regclass;
+
+
+statement error (42704)
+SELECT 'nosuch'::regtype;
+
+
+statement error (42883)
+SELECT 'nosuch'::regproc;
+
+
+statement error (42725)
+SELECT 'lower'::regproc;
+
+
+statement error (3F000)
+SELECT 'nosuch'::regnamespace;
+
+
+statement error (22023)
+SELECT has_table_privilege('qec_t', 'nosuch');
+
+
+statement error (42704)
+SELECT pg_database_size(999999::oid);
+
+
+statement error (3D000)
+SELECT pg_database_size('qec_nosuch');
+
+
+statement error (26000)
+EXECUTE qec_nosuch;
+
+
+statement error (23505)
+INSERT INTO qec_t VALUES (1, 'z');
+
+
+statement error (23502)
+INSERT INTO qec_u VALUES (NULL, NULL);
+
+
+statement error (23503)
+INSERT INTO qec_u VALUES (7, NULL);
+
+
+statement error (23514)
+INSERT INTO qec_u VALUES (1, '1999-01-01');
+
+
+statement error (428C9)
+INSERT INTO qec_t (a, g) VALUES (5, 5);
+
+
+statement error (42703)
+INSERT INTO qec_t (nosuch) VALUES (5);
+
+
+statement error (42701)
+INSERT INTO qec_t (a, a) VALUES (5, 5);
+
+
+statement error (42601)
+INSERT INTO qec_t (a, b) VALUES (5);
+
+
+statement error (21000)
+INSERT INTO qec_t VALUES (3, 'a'), (3, 'b') ON CONFLICT (a) DO UPDATE SET b = excluded.b;
+
+
+statement error (42P10)
+INSERT INTO qec_t VALUES (3, 'a') ON CONFLICT (b) DO NOTHING;
+
+
+statement error (42703)
+UPDATE qec_t SET nosuch = 1;
+
+
+statement error (42601)
+UPDATE qec_t SET a = 1, a = 2;
+
+
+statement error (428C9)
+UPDATE qec_t SET g = 1;
+
+
+statement error (42P01)
+DELETE FROM qec_nosuch;
+
+
+statement error (21000)
+MERGE INTO qec_t USING (VALUES (1), (1)) v(a) ON qec_t.a = v.a WHEN MATCHED THEN UPDATE SET b = 'm';
+
+
+query
+SELECT a, b FROM qec_t ORDER BY a;
+----
+a	b
+1	x
+2	y

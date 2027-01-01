@@ -41,10 +41,14 @@
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/logical_type_info.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/uuid.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -158,25 +162,11 @@ struct EnumBinCore {
   }
 };
 
-template<typename Visit>
-auto VisitEnumIndex(const duckdb::LogicalType& type, Visit&& visit) {
-  switch (duckdb::EnumType::GetPhysicalType(type)) {
-    case duckdb::PhysicalType::UINT8:
-      return visit.template operator()<uint8_t>();
-    case duckdb::PhysicalType::UINT16:
-      return visit.template operator()<uint16_t>();
-    case duckdb::PhysicalType::UINT32:
-      return visit.template operator()<uint32_t>();
-    default:
-      SDB_UNREACHABLE();
-  }
-}
-
 using duckdb::NumberText;
 
 constexpr uint32_t kNumericHeader = 8;
 constexpr uint64_t kNumericBase = 10'000;
-constexpr uint64_t kFourNumericDigits = NumberText::POW10[16];
+constexpr uint64_t kFourNumericDigits = duckdb::kPowersOfTen<uint64_t>[16];
 
 template<typename T>
 inline constexpr uint32_t kNumericBinaryMaxBytes =
@@ -203,11 +193,11 @@ IRS_FORCE_INLINE size_t RenderNumericBinary(uint8_t* data, uint64_t magnitude,
   auto* out = PutNumericHeader(data, decimal_digits, negative, scale);
   const auto size = static_cast<size_t>(out - data);
   if (extra_digits != 0 && magnitude != 0) {
-    const auto base = NumberText::POW10[4 - extra_digits];
+    const auto base = duckdb::kPowersOfTen<uint64_t>[4 - extra_digits];
     out -= 2;
     absl::big_endian::Store16(
       out, static_cast<uint16_t>(magnitude % base *
-                                 NumberText::POW10[extra_digits]));
+                                 duckdb::kPowersOfTen<uint64_t>[extra_digits]));
     magnitude /= base;
   }
   for (; magnitude != 0; magnitude /= kNumericBase) {
@@ -232,7 +222,7 @@ IRS_FORCE_INLINE size_t RenderNumericBinary(uint8_t* data,
   const auto pieces = NumberText::SplitDecimal(magnitude);
   uint64_t carry = 0;
   for (auto piece : {pieces.low, pieces.middle, pieces.top}) {
-    piece = piece * NumberText::POW10[extra_digits] + carry;
+    piece = piece * duckdb::kPowersOfTen<uint64_t>[extra_digits] + carry;
     carry = piece / kFourNumericDigits;
     piece %= kFourNumericDigits;
     for (int i = 0; i < 4 && out != data + kNumericHeader; ++i) {
@@ -544,19 +534,12 @@ struct BitBinCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
     // PG bit binary: int32 nBits + ceil(nBits/8) bytes, bits MSB-first from bit
-    // 0 with trailing ZERO padding. DuckDB instead pads at the front of byte 0
-    // with one-bits, so re-pack bit by bit rather than copying the raw bytes.
-    const auto n_bits = static_cast<int32_t>(duckdb::Bit::BitLength(raw));
-    const auto n_bytes = (n_bits + 7) / 8;
-    auto* data = ctx.writer->Alloc(4 + n_bytes);
-    absl::big_endian::Store32(data, n_bits);
-    auto* bits = reinterpret_cast<uint8_t*>(data) + 4;
-    std::memset(bits, 0, static_cast<size_t>(n_bytes));
-    for (int32_t i = 0; i < n_bits; ++i) {
-      if (duckdb::Bit::GetBit(raw, static_cast<duckdb::idx_t>(i)) != 0) {
-        bits[i / 8] |= static_cast<uint8_t>(0x80U >> (i % 8));
-      }
-    }
+    // 0 with trailing ZERO padding, where DuckDB pads at the front of byte 0
+    // with one-bits.
+    auto* const data = ctx.writer->Alloc(4 + duckdb::Bit::OctetLength(raw));
+    absl::big_endian::Store32(
+      data, static_cast<uint32_t>(duckdb::Bit::BitLength(raw)));
+    duckdb::Bit::ToLeftAligned(raw, reinterpret_cast<uint8_t*>(data) + 4);
   }
 };
 
@@ -589,12 +572,8 @@ struct UuidBinCore {
   static constexpr uint32_t kMaxBytes = 16;
   static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value uuid) {
-    // Binary format: flip top bit back to get original UUID bytes
-    const uint64_t high =
-      static_cast<uint64_t>(uuid.upper) ^ (uint64_t{1} << 63);
-    absl::big_endian::Store64(dst, high);
-    absl::big_endian::Store64(dst + 8, uuid.lower);
-    return 16;
+    duckdb::BaseUUID::ToBlob(uuid, dst);
+    return kMaxBytes;
   }
 };
 
@@ -626,13 +605,12 @@ const RecordSerializers& GetSerializersCache(
 
 IRS_FORCE_INLINE const RemoteType* RemoteChild(const RemoteType* remote,
                                                size_t i) noexcept {
-  return remote != nullptr && i < remote->children.size() ? &remote->children[i]
-                                                          : nullptr;
+  return remote && i < remote->children.size() ? &remote->children[i] : nullptr;
 }
 
 IRS_FORCE_INLINE uint32_t RemoteOid(const RemoteType* remote,
                                     uint32_t fallback) noexcept {
-  return remote != nullptr && remote->oid != 0 ? remote->oid : fallback;
+  return remote && remote->oid != 0 ? remote->oid : fallback;
 }
 
 struct RecordBinCore {
@@ -672,6 +650,17 @@ struct RangeBinCore {
   }
 };
 
+// Streamed: measure the body then backpatch its length.
+template<typename Render>
+IRS_FORCE_INLINE void WriteSized(duckdb::message::Writer& writer,
+                                 Render&& render) {
+  auto* length = writer.Alloc(4);
+  const auto before = writer.Written();
+  render();
+  absl::big_endian::Store32(length,
+                            static_cast<int32_t>(writer.Written() - before));
+}
+
 struct MultirangeBinCore {
   static void Render(SerializationContext& context, const RUVF& vdata,
                      duckdb::idx_t row) {
@@ -680,15 +669,14 @@ struct MultirangeBinCore {
                               static_cast<int32_t>(size));
     const auto& ranges = vdata.children[0];
     for (duckdb::idx_t i = 0; i < size; ++i) {
-      auto* length = context.writer->Alloc(4);
-      const auto before = context.writer->Written();
-      RangeBinCore::Render(context, ranges,
-                           ranges.unified.sel->get_index(offset + i));
-      absl::big_endian::Store32(
-        length, static_cast<int32_t>(context.writer->Written() - before));
+      const auto range = ranges.unified.sel->get_index(offset + i);
+      WriteSized(*context.writer,
+                 [&] { RangeBinCore::Render(context, ranges, range); });
     }
   }
 };
+
+struct ArrayBinCore {};
 
 template<Geometric kKind>
 struct GeometricBinCore {
@@ -812,32 +800,21 @@ template<typename Core>
 bool SerializeField(SerializationContext& ctx, const RUVF& v,
                     duckdb::idx_t row) {
   const auto idx = v.unified.sel->get_index(row);
-  const bool valid = v.unified.validity.RowIsValid(idx);
+  if (!v.unified.validity.RowIsValid(idx)) {
+    absl::big_endian::Store32(ctx.writer->Alloc(4), -1);
+    return true;
+  }
   if constexpr (SizedCore<Core>) {
     // One reservation holds the fused [int32 len][body].
-    if (!valid) {
-      absl::big_endian::Store32(ctx.writer->Alloc(4), -1);
-      return true;
-    }
     ctx.writer->Write(4 + Core::kMaxBytes, [&](uint8_t* d) {
       const auto n = SizedRenderer<Core>(ctx, v)(d + 4, idx);
       absl::big_endian::Store32(d, static_cast<int32_t>(n));
       return 4 + n;
     });
-    return false;
   } else {
-    // Streamed: measure the body then backpatch its length.
-    auto* len = ctx.writer->Alloc(4);
-    if (!valid) {
-      absl::big_endian::Store32(len, -1);
-      return true;
-    }
-    const auto before = ctx.writer->Written();
-    RenderStreamed<Core>(ctx, v, idx);
-    absl::big_endian::Store32(
-      len, static_cast<int32_t>(ctx.writer->Written() - before));
-    return false;
+    WriteSized(*ctx.writer, [&] { RenderStreamed<Core>(ctx, v, idx); });
   }
+  return false;
 }
 
 bool SerializeNullColumn(SerializationContext& ctx, const RUVF&,
@@ -852,7 +829,12 @@ template<typename Core>
 IRS_FORCE_INLINE bool EmitArrayElems(SerializationContext& ctx, const RUVF& cv,
                                      duckdb::idx_t off, duckdb::idx_t count) {
   bool has_null = false;
-  if constexpr (SizedCore<Core>) {
+  if constexpr (std::is_same_v<Core, ArrayBinCore>) {
+    const auto write = GetSerialization(cv.logical_type, ctx);
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      has_null |= write(ctx, cv, off + i);
+    }
+  } else if constexpr (SizedCore<Core>) {
     const auto render = SizedRenderer<Core>(ctx, cv);
     ctx.writer->Write(count * (4 + size_t{Core::kMaxBytes}), [&](uint8_t* out) {
       uint8_t* p = out;
@@ -953,14 +935,15 @@ void SetDimension(uint8_t* dimension, duckdb::idx_t size) {
 }
 
 template<typename Core>
-IRS_FORCE_INLINE bool IsDimensionOf(const duckdb::LogicalType& type) {
+IRS_FORCE_INLINE bool IsDimensionOf(const duckdb::LogicalType& element) {
   if constexpr (kListValued<Core>) {
-    return IsArrayDimension(type);
+    return IsInnerDimension(element);
   } else {
-    const auto id = type.id();
-    return id == duckdb::LogicalTypeId::ARRAY ||
-           id == duckdb::LogicalTypeId::LIST ||
-           id == duckdb::LogicalTypeId::MAP;
+    const auto id = element.id();
+    return (id == duckdb::LogicalTypeId::ARRAY ||
+            id == duckdb::LogicalTypeId::LIST ||
+            id == duckdb::LogicalTypeId::MAP) &&
+           !element.IsDomain();
   }
 }
 
@@ -1008,11 +991,11 @@ struct MultiDimArrayCore {
     const auto* t = &vdata.logical_type;
     const auto* leaf = context.remote;
     int32_t ndim = 0;
-    while (IsDimensionOf<Core>(*t)) {
+    do {
       ++ndim;
       t = &duckdb::ListOrArrayChildType(*t);
       leaf = RemoteChild(leaf, 0);
-    }
+    } while (IsDimensionOf<Core>(*t));
     if (GetSliceResolved(vdata, row).size == 0) {
       // PG sends an empty array as ndim=0 with no dimension descriptors.
       uint64_t leaf_oid;
@@ -1168,6 +1151,9 @@ template<typename Visit>
 auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
   using enum duckdb::LogicalTypeId;
   using enum PgTypeOID;
+  if (type.IsDomain() && IsArrayDimension(type)) {
+    return visit.template operator()<ArrayBinCore, kDynamicOid>();
+  }
   switch (type.id()) {
     case BOOLEAN:
       return visit.template operator()<BoolBinCore, kBool>();
@@ -1304,16 +1290,17 @@ auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
         return visit.template operator()<RangeBinCore, kDynamicOid>();
       }
       if (const auto geometric = GeometricOf(type)) {
-        return irs::Resolve(*geometric, [&]<Geometric Kind>() {
+        return irs::Resolve(*geometric, [&]<Geometric Kind> {
           return visit
             .template operator()<GeometricBinCore<Kind>, kDynamicOid>();
         });
       }
       return visit.template operator()<RecordBinCore, kDynamicOid>();
     case ENUM:
-      return VisitEnumIndex(type, [&]<typename Index>() {
-        return visit.template operator()<EnumBinCore<Index>, kDynamicOid>();
-      });
+      return irs::Resolve<duckdb::EnumTypes>(
+        duckdb::EnumType::GetPhysicalType(type), [&]<typename Index> {
+          return visit.template operator()<EnumBinCore<Index>, kDynamicOid>();
+        });
     case LIST:
       if (IsInt2vector(type)) {
         return visit.template
@@ -1335,7 +1322,7 @@ auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
 SerializationFunction GetArraySerialization(const duckdb::LogicalType& type,
                                             ArrayKind kind) {
   return VisitBinCore(
-    type, [&]<typename Core, uint64_t Oid>() -> SerializationFunction {
+    type, [&]<typename Core, uint64_t Oid> -> SerializationFunction {
       if constexpr (std::is_same_v<Core, NoCore>) {
         ThrowUnsupportedType(type);
       } else {
@@ -1345,7 +1332,7 @@ SerializationFunction GetArraySerialization(const duckdb::LogicalType& type,
 }
 
 bool IsBinaryString(const duckdb::LogicalType& type) {
-  return VisitBinCore(type, []<typename Core, uint64_t>() {
+  return VisitBinCore(type, []<typename Core, uint64_t> {
     return std::is_same_v<Core, VarcharBinCore>;
   });
 }
@@ -1354,7 +1341,7 @@ ColumnSerializer GetColumnSerialization(const duckdb::LogicalType& type,
                                         SerializationContext& context) {
   if (!IsArrayDimension(type)) {
     const auto sized =
-      VisitBinCore(type, [&]<typename Core, uint64_t>() -> ColumnSerializer {
+      VisitBinCore(type, [&]<typename Core, uint64_t> -> ColumnSerializer {
         if constexpr (SizedCore<Core>) {
           return SizedColumn<Core>();
         } else {
@@ -1753,7 +1740,9 @@ struct EnumRender {
         duckdb::EnumType::GetValuesInsertOrder(data.logical_type))},
       values{duckdb::UnifiedVectorFormat::GetData<Index>(data.unified)} {}
 
-  size_t Size(duckdb::idx_t idx) const { return labels[values[idx]].GetSize(); }
+  uint32_t Size(duckdb::idx_t idx) const {
+    return static_cast<uint32_t>(labels[values[idx]].GetSize());
+  }
   char* Write(duckdb::idx_t idx, char* out) const {
     return Put(out, labels[values[idx]].AsView());
   }
@@ -1805,12 +1794,12 @@ struct MacRender {
 
 template<bool Cidr>
 struct InetRender {
-  static constexpr size_t kMaxBytes = kInetText;
+  static constexpr size_t kMaxBytes = INET_MAX_LENGTH + 1;
   static char* Write(const RUVF& data, duckdb::idx_t idx, char* out) {
     INET_IPAddress inet;
     ReadInet(data, idx, inet);
     return out +
-           WriteInet(inet, out, Cidr ? InetMask::kAlways : InetMask::kIfShort);
+           (Cidr ? cidr_to_string(inet, out) : ipaddress_to_string(inet, out));
   }
 };
 
@@ -1890,11 +1879,16 @@ class ExactNode final : public TextNode {
     const auto& render = *self._render;
     const duckdb::VectorRows rows{self._data->unified};
     const auto null_size = static_cast<uint32_t>(self._null_text.size());
+    size_t largest = 0;
     for (duckdb::idx_t i = 0; i < count; ++i) {
       const auto idx = rows.Index(begin + i);
-      sizes[i] =
-        rows.Valid(idx) ? static_cast<uint32_t>(render.Size(idx)) : null_size;
+      const auto size = rows.Valid(idx) ? render.Size(idx) : null_size;
+      if constexpr (sizeof(size) > sizeof(uint32_t)) {
+        largest = std::max(largest, size);
+      }
+      sizes[i] = static_cast<uint32_t>(size);
     }
+    duckdb::string_t::CheckedSize(largest);
   }
 
   static void Write(const TextColumn& column, duckdb::idx_t begin,
@@ -2134,12 +2128,12 @@ class TextBuilder {
                                         std::move(null_text), array_size);
     }
     const auto* leaf = &duckdb::ListOrArrayChildType(type);
-    while (IsArrayDimension(*leaf)) {
+    while (IsInnerDimension(*leaf)) {
       leaf = &duckdb::ListOrArrayChildType(*leaf);
     }
     const char separator = ArrayDelimiter(*leaf);
     const auto& child_type = duckdb::ListOrArrayChildType(type);
-    auto child = IsArrayDimension(child_type)
+    auto child = IsInnerDimension(child_type)
                    ? Inline(child_type, level, null_element)
                    : Element(child_type, level, TextQuoting::Array, separator,
                              null_element);
@@ -2201,9 +2195,10 @@ class TextBuilder {
       case GEOMETRY:
         return Exact<GeometryRender>(std::move(null_text));
       case ENUM:
-        return VisitEnumIndex(type, [&]<typename Index>() {
-          return Exact<EnumRender<Index>>(std::move(null_text));
-        });
+        return irs::Resolve<duckdb::EnumTypes>(
+          duckdb::EnumType::GetPhysicalType(type), [&]<typename Index> {
+            return Exact<EnumRender<Index>>(std::move(null_text));
+          });
       case BIT:
         return Exact<BitRender>(std::move(null_text));
       case BIGNUM:
@@ -2369,12 +2364,14 @@ void RenderText(SerializationContext& context, const duckdb::DataChunk& input,
   output.SetChildCardinality(rows);
 }
 
-void SetCopyText(SerializationContext& context, char delim,
-                 std::string null_str) {
+void SetCopyText(SerializationContext& context, std::string delim,
+                 std::string null_str, std::string new_line, char comment) {
   context.copy_escaping =
-    duckdb::TextEscaping{delim == '"' ? "\\\"" : "\"", 2, delim, true};
-  context.copy_delim = delim;
+    duckdb::TextEscaping{delim[0] == '"' || comment == '"' ? "\\\"" : "\"", 2,
+                         delim[0], true, comment};
+  context.copy_delim = std::move(delim);
   context.copy_null = std::move(null_str);
+  context.copy_newline = std::move(new_line);
 }
 
 void SerializeCopyTextHeader(SerializationContext& context,
@@ -2384,7 +2381,7 @@ void SerializeCopyTextHeader(SerializationContext& context,
   bool first = true;
   for (const auto& name : names) {
     if (!std::exchange(first, false)) {
-      writer.Write({&context.copy_delim, 1});
+      writer.Write(context.copy_delim);
     }
     const std::string_view text = name.GetIdentifierName();
     const auto size = escaping.Size(text);
@@ -2394,27 +2391,41 @@ void SerializeCopyTextHeader(SerializationContext& context,
       return static_cast<size_t>(escaping.Write(begin, text) - begin);
     });
   }
-  writer.Write("\n");
+  writer.Write(context.copy_newline);
 }
 
-void SetCopyCsv(SerializationContext& context, char delim, char quote,
+void SetCopyCsv(SerializationContext& context, std::string delim, char quote,
                 char escape, std::string null_str, std::string new_line,
-                bool single_column) {
+                bool single_column, char comment) {
   context.copy_escaping = {};
-  context.copy_delim = delim;
+  context.csv_specials = duckdb::CsvWriteSpecials(delim[0], quote, comment);
+  context.copy_delim = std::move(delim);
   context.copy_null = std::move(null_str);
   context.copy_newline = std::move(new_line);
   context.csv_quote = quote;
   context.csv_escape = escape;
   context.csv_single_column = single_column;
-  context.csv_specials = duckdb::CsvWriteSpecials(delim, quote);
 }
 
 void SerializeCopyCsvHeader(SerializationContext& context,
                             std::span<const duckdb::Identifier> names) {
   auto& writer = *context.writer;
-  duckdb::CsvWriteHeader(CsvQuotingOf(context, false), context.copy_delim, {},
-                         names, writer);
+  const auto quoting = CsvQuotingOf(context, false);
+  bool first = true;
+  for (const auto& name : names) {
+    if (!std::exchange(first, false)) {
+      writer.Write(context.copy_delim);
+    }
+    const std::string_view text = name.GetIdentifierName();
+    uint32_t size = 0;
+    const auto quoted =
+      duckdb::CsvClassify(quoting, *quoting.specials, text, size);
+    writer.Write(size, [&](uint8_t* out) {
+      auto* begin = reinterpret_cast<char*>(out);
+      return static_cast<size_t>(
+        duckdb::CsvWriteClassified(quoting, begin, text, quoted) - begin);
+    });
+  }
   writer.Write(context.copy_newline);
 }
 
@@ -2424,9 +2435,9 @@ SerializationFunction GetSerialization(const duckdb::LogicalType& type,
     return SerializeNullColumn;
   }
   if (IsArrayDimension(type)) {
-    const auto* element_type = &type;
-    size_t dims = 0;
-    while (IsArrayDimension(*element_type)) {
+    const auto* element_type = &duckdb::ListOrArrayChildType(type);
+    size_t dims = 1;
+    while (IsInnerDimension(*element_type)) {
       element_type = &duckdb::ListOrArrayChildType(*element_type);
       ++dims;
     }
@@ -2435,8 +2446,9 @@ SerializationFunction GetSerialization(const duckdb::LogicalType& type,
                                                   : ArrayKind::SingleDimension);
   }
   return VisitBinCore(type,
-                      [&]<typename Core, uint64_t>() -> SerializationFunction {
-                        if constexpr (std::is_same_v<Core, NoCore>) {
+                      [&]<typename Core, uint64_t> -> SerializationFunction {
+                        if constexpr (std::is_same_v<Core, NoCore> ||
+                                      std::is_same_v<Core, ArrayBinCore>) {
                           ThrowUnsupportedType(type);
                         } else {
                           return Field<Core>();
@@ -2491,12 +2503,6 @@ void ChunkSerializer::ExactSize(const duckdb::TextColumn& column,
     context, context.decoded[binding.column], begin, begin + count, sizes);
 }
 
-void ChunkSerializer::ExactWrite(const duckdb::TextColumn& column,
-                                 duckdb::idx_t begin, duckdb::idx_t count,
-                                 char** cursors) {
-  BoundedRender(column.state, begin, count, cursors);
-}
-
 void ChunkSerializer::BoundedRender(const void* state, duckdb::idx_t begin,
                                     duckdb::idx_t count, char** cursors) {
   const auto& binding = *static_cast<const Binding*>(state);
@@ -2526,7 +2532,7 @@ void ChunkSerializer::FieldSize(const duckdb::TextColumn& column,
     auto& field = fields[row];
     field = {mark.chunk, mark.end, writer.Written() - sizeof(int32_t)};
     SkipScratch(field.chunk, field.offset, sizeof(int32_t));
-    sizes[row] = static_cast<uint32_t>(field.size);
+    sizes[row] = duckdb::string_t::CheckedSize(field.size);
     writer.Commit(false);
   }
   context.writer = nullptr;
@@ -2585,7 +2591,7 @@ void ChunkSerializer::Write(duckdb::message::Buffer& out,
   const duckdb::TextRowShape text_shape{
     .tag = shape.tag,
     .field_count = shape.field_count,
-    .delimiter = shape.delimited ? std::string_view{&context.copy_delim, 1}
+    .delimiter = shape.delimited ? std::string_view{context.copy_delim}
                                  : std::string_view{},
     .first = shape.first,
     .before = shape.before,

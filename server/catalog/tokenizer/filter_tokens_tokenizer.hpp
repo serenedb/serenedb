@@ -26,6 +26,7 @@
 
 #include "iresearch/analysis/process_tokens.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/noncopyable.hpp"
 #include "server/catalog/tokenizer/bind_context.hpp"
 #include "server/catalog/tokenizer/sql.hpp"
@@ -65,7 +66,9 @@ class FilterTokensTokenizer final
   void Bind(duckdb::ClientContext& ctx) final;
   void Unbind() noexcept final;
 
-  size_t MemoryUsage() const noexcept final;
+  size_t MemoryUsage() const noexcept final {
+    return _predicate ? _predicate->MemoryUsage() : 0;
+  }
 
   std::tuple<bool> PrepareBatch(BlockTraits traits) const noexcept {
     return {traits.ascii};

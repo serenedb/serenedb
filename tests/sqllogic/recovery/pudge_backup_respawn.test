@@ -1,0 +1,46 @@
+statement ok
+CREATE TABLE draft (pick INTEGER PRIMARY KEY, hero TEXT);
+
+statement count 1
+INSERT INTO draft VALUES (1, 'Pudge');
+
+statement ok
+SET sdb_faults = 'checkpoint_abort_before_truncate';
+
+statement error
+SELECT pg_backup_start('missed_hook');
+----
+db error: ERROR: cannot start a backup: the checkpoint failed: Checkpoint aborted before truncate
+
+
+statement ok
+RESET sdb_faults;
+
+statement error
+SELECT * FROM pg_backup_stop();
+----
+db error: ERROR: backup is not in progress
+HINT: Did you call pg_backup_start()?
+
+
+statement count 1
+INSERT INTO draft VALUES (2, 'Chinchopa');
+
+query
+SELECT pg_backup_start('buyback') IS NOT NULL AS respawned;
+----
+respawned
+t
+
+query
+SELECT strpos(labelfile, chr(10) || 'LABEL: buyback' || chr(10)) > 0 AS fresh_label FROM pg_backup_stop();
+----
+fresh_label
+t
+
+query
+SELECT * FROM draft ORDER BY pick;
+----
+pick	hero
+1	Pudge
+2	Chinchopa

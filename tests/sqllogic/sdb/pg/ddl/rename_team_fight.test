@@ -1,0 +1,49 @@
+control substitution on
+
+statement ok
+CREATE TABLE scoreboard (hero VARCHAR, lane INT, kills INT, PRIMARY KEY (hero, lane));
+
+statement ok
+CREATE TABLE fight_log (hero VARCHAR, lane INT, kills INT);
+
+statement ok
+CREATE TABLE next_fight (round_no INT);
+
+statement ok
+CREATE TRIGGER patch_score AFTER INSERT ON next_fight FOR EACH STATEMENT
+MERGE INTO scoreboard AS winner USING fight_log AS fight USING (hero, lane)
+WHEN MATCHED THEN UPDATE SET kills = winner.kills + fight.kills
+WHEN NOT MATCHED THEN INSERT (hero, lane, kills) VALUES (fight.hero, fight.lane, fight.kills);
+
+statement ok
+ALTER TABLE scoreboard RENAME COLUMN hero TO captain;
+
+statement ok
+ALTER TABLE fight_log RENAME COLUMN lane TO arena;
+
+let replay
+SELECT pg_get_triggerdef(oid) FROM pg_trigger
+WHERE tgname = 'patch_score' AND tgrelid = 'next_fight'::regclass;
+
+statement ok
+DROP TRIGGER patch_score ON next_fight;
+
+statement ok
+${replay};
+
+statement count 1
+INSERT INTO scoreboard VALUES ('Pudge', 1, 320);
+
+statement count 3
+INSERT INTO fight_log VALUES ('Pudge', 1, 2), ('Pudge', 2, 17), ('Chinchopa', 2, 0);
+
+statement ok
+INSERT INTO next_fight VALUES (1);
+
+query
+SELECT captain, lane, kills FROM scoreboard ORDER BY captain, lane;
+----
+captain	lane	kills
+Chinchopa	2	0
+Pudge	1	322
+Pudge	2	17

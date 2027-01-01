@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "server/catalog/rights/rights.hpp"
@@ -95,7 +96,7 @@ class Creator {
     if (missing.empty()) {
       return absl::OkStatus();
     }
-    const auto schema = network::http::SqlIdentifier(_schema);
+    const auto schema = duckdb::SQLQuotedIdentifier::ToString(_schema);
     if (auto status = Run(absl::StrCat("CREATE SCHEMA IF NOT EXISTS ", schema));
         !status.ok()) {
       return status;
@@ -139,8 +140,7 @@ class Creator {
     for (const auto& insert : inserts) {
       auto prepared = _system.Prepare(insert);
       if (prepared->HasError()) {
-        return absl::FailedPreconditionError(
-          prepared->GetErrorObject().RawMessage());
+        return absl::FailedPreconditionError(prepared->GetErrorObject().errmsg);
       }
     }
     return absl::OkStatus();
@@ -161,9 +161,10 @@ catalog::Oid Find(std::string_view database) {
 
 std::string InsertSql(std::string_view schema, std::string_view table,
                       std::string_view source) {
-  return absl::StrCat("INSERT INTO ", network::http::SqlIdentifier(schema), ".",
-                      network::http::SqlIdentifier(table), " SELECT * FROM ",
-                      source, "(", network::http::SqlLiteral(schema), ")");
+  return absl::StrCat(
+    "INSERT INTO ", duckdb::SQLQuotedIdentifier::ToString(schema), ".",
+    duckdb::SQLQuotedIdentifier::ToString(table), " SELECT * FROM ", source,
+    "(", duckdb::SQLString::ToString(schema), ")");
 }
 
 absl::Status EnsureSchema(std::string_view database, std::string_view schema) {
@@ -174,7 +175,7 @@ absl::Status EnsureSchema(std::string_view database, std::string_view schema) {
       return absl::NotFoundError("default database not found");
     }
     if (const auto status = Creator{kFrom, from}.Run(absl::StrCat(
-          "CREATE DATABASE ", network::http::SqlIdentifier(database)));
+          "CREATE DATABASE ", duckdb::SQLQuotedIdentifier::ToString(database)));
         !status.ok()) {
       return absl::InternalError(absl::StrCat(
         "cannot create database '", database, "': ", status.message()));

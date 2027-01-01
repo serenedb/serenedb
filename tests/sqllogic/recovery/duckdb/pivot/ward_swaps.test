@@ -1,0 +1,57 @@
+statement ok
+CREATE TABLE vision (hero TEXT, day_wards INT, day_gold INT, night_wards INT, night_gold INT);
+
+statement ok
+INSERT INTO vision VALUES
+    ('Chinchopa', 3, 150, 2, 100),
+    ('Pudge', 0, 0, NULL, NULL);
+
+statement ok
+SET sdb_faults = 'verify_statement_reparse';
+
+query
+SELECT * FROM vision UNPIVOT INCLUDE NULLS (
+    (wards, gold) FOR shift IN ((day_wards, day_gold) AS sunrise, (night_wards, night_gold) AS dusk)
+) AS v(carry, shift_name, placed, spent)
+ORDER BY carry, shift_name;
+----
+carry	shift_name	placed	spent
+Chinchopa	dusk	2	100
+Chinchopa	sunrise	3	150
+Pudge	dusk	NULL	NULL
+Pudge	sunrise	0	0
+
+query
+SELECT hero,
+       (SELECT count(*) FROM vision UNPIVOT (n FOR shift IN (day_wards, night_wards)) v WHERE v.hero = h.hero) AS reported,
+       (SELECT count(*) FROM vision UNPIVOT INCLUDE NULLS (n FOR shift IN (day_wards, night_wards)) v WHERE v.hero = h.hero) AS expected,
+       (SELECT count(*) FROM vision UNPIVOT (n FOR shift IN (day_wards, day_gold)) v WHERE v.hero = h.hero) AS day_stats
+FROM vision h
+ORDER BY (SELECT count(*) FROM vision UNPIVOT (n FOR shift IN (day_wards, night_wards)) v WHERE v.hero = h.hero);
+----
+hero	reported	expected	day_stats
+Pudge	1	2	2
+Chinchopa	2	2	2
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+SET sdb_faults = 'verify_statement_serialize';
+
+query
+PIVOT (SELECT hero, day_wards + coalesce(night_wards, 0) AS total FROM vision)
+ON hero IN (SELECT hero FROM vision ORDER BY day_gold DESC)
+USING sum(total);
+----
+Chinchopa	Pudge
+5	0
+
+statement error
+SELECT * FROM vision PIVOT (sum(day_wards) FOR hero IN (vision.hero));
+----
+db error: ERROR: PIVOT IN list cannot contain qualified column references
+
+
+statement ok
+RESET sdb_faults;

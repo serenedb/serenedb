@@ -40,7 +40,6 @@ COPY typed TO '${__TEST_DIR__}/typed.csv' (HEADER false);
 statement ok
 COPY (SELECT * REPLACE (replace(d1::VARCHAR, '.', ',') AS d1, replace(d2::VARCHAR, '.', ',') AS d2, replace(d3::VARCHAR, '.', ',') AS d3, replace(d4::VARCHAR, '.', ',') AS d4, replace(fd::VARCHAR, '.', ',') AS fd, replace(ff::VARCHAR, '.', ',') AS ff) FROM typed) TO '${__TEST_DIR__}/typed_comma.csv' (HEADER false, DELIMITER ';');
 
-# the tab is written E'\t': serened's COPY reads '\t' as two characters and takes a one-byte delimiter, as PostgreSQL does (https://github.com/serenedb/serenedb/issues/2959)
 statement ok
 COPY (SELECT line FROM (SELECT id, concat_ws(',', id, t, s, n, b, h, ut, us, ui, ub, uh, d1, d2, d3, d4, fd, ff, dt, tm, ts, bo, v) AS line FROM typed UNION ALL SELECT i * 500 + 1, 'bad,row,' || i FROM range(6) r(i)) ORDER BY id, line) TO '${__TEST_DIR__}/typed_bad.csv' (HEADER false, DELIMITER E'\t', QUOTE '');
 

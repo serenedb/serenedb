@@ -1,0 +1,214 @@
+statement error
+SElECT-+-170141183460469231731687303715884105728;
+----
+db error: ERROR: Overflow in negation of numeric value!
+
+
+query
+SELECT signbit(x) AS negative, x = 0 AS underflow FROM (select-8e-8004 AS x) t;
+----
+negative	underflow
+t	t
+
+statement error
+seLect+inteRval''minute+pct+inte;
+----
+db error: ERROR: No function matches the given name and argument types '+(INTERVAL)'. You might need to add explicit type casts.<slt:ignore>
+
+
+statement error
+SElECT list'';
+----
+db error: ERROR: Type "list" requires type parameters
+	Candidate definitions:
+	list(child TYPE)
+
+
+onlyif pg-wire-simple
+statement error
+SELECT?[5e6];
+----
+db error: ERROR: Values were not provided for the following parameters: 1
+
+
+onlyif pg-wire-extended
+statement error
+SELECT?[5e6];
+----
+db error: ERROR: No function matches the given name and argument types 'array_extract(UNKNOWN, DOUBLE)'. You might need to add explicit type casts.
+	Candidate functions:
+	array_extract(list T[], index BIGINT) -> T
+	array_extract(string VARCHAR, index BIGINT) -> VARCHAR
+	array_extract("struct" STRUCT, entry VARCHAR) -> ANY
+	array_extract("tuple" TUPLE, index BIGINT) -> ANY
+
+
+statement error
+copy''from'';
+----
+db error: ERROR: syntax error at or near "from"
+
+
+onlyif pg-wire-simple
+statement error
+SELECT?GROUP BY 0,'          0E';
+----
+db error: ERROR: Values were not provided for the following parameters: 1
+
+
+onlyif pg-wire-extended
+statement error
+SELECT?GROUP BY 0,'          0E';
+----
+db error: ERROR: GROUP BY term out of range - should be between 1 and 1
+
+
+statement error
+checkpoint l;
+----
+db error: ERROR: database "l" does not exist
+
+
+onlyif pg-wire-simple
+statement error
+SElECT?G;
+----
+db error: ERROR: Values were not provided for the following parameters: 1
+
+
+onlyif pg-wire-extended
+statement error
+SElECT?G;
+----
+expected 1 parameters but got 0
+
+
+query
+sElecT round(.3333333333333333,~2) AS rounded;
+----
+rounded
+0
+
+statement ok
+summarize select 6E844%1;
+
+onlyif pg-wire-simple
+statement error
+SElECT?GROUP BY'9223372036854775807.5',5555555555;
+----
+db error: ERROR: Values were not provided for the following parameters: 1
+
+
+onlyif pg-wire-extended
+statement error
+SElECT?GROUP BY'9223372036854775807.5',5555555555;
+----
+db error: ERROR: GROUP BY term out of range - should be between 1 and 1
+
+
+statement error
+select''from currEnt_time;
+----
+db error: ERROR: relation "current_time" does not exist
+HINT: Did you mean "<slt:ignore>"?
+
+
+statement error
+SELECT list'';
+----
+db error: ERROR: Type "list" requires type parameters
+	Candidate definitions:
+	list(child TYPE)
+
+
+query error
+SElECT-9223372036854775808/-1 AS quotient;
+----
+db error: ERROR: Overflow in division of -9223372036854775808 / -1
+
+
+onlyif pg-wire-simple
+statement error
+SELECT?GROUP By'-2e-9223372036854775808',gu1,e(),-6956900987455,0.,e;
+----
+db error: ERROR: Values were not provided for the following parameters: 1
+
+
+onlyif pg-wire-extended
+statement error
+SELECT?GROUP By'-2e-9223372036854775808',gu1,e(),-6956900987455,0.,e;
+----
+db error: ERROR: GROUP BY term out of range - should be between 1 and 1
+
+
+onlyif pg-wire-simple
+statement error
+SElECT?GROUP BY 1.,'2e-2147483648';
+----
+db error: ERROR: Values were not provided for the following parameters: 1
+
+
+onlyif pg-wire-extended
+statement error
+SElECT?GROUP BY 1.,'2e-2147483648';
+----
+expected 1 parameters but got 0
+
+
+statement error
+install'';
+----
+db error: ERROR: type "install" does not exist
+HINT: Did you mean "int"?
+
+
+statement error
+SELECT * FROM query('pragma' || chr(9) || 's(�tt(�)' ||
+                    repeat('.s.m.m.u.s.m.m.u.s.m.m.m.u.s.s.m.m.u.x', 128) || '.xml&�x.truncx�)');
+----
+db error: ERROR: Expected a single SELECT statement
+
+
+statement error
+select struct'';
+----
+db error: ERROR: Type VARCHAR with value '' can't be cast to the destination type STRUCT
+
+
+statement ok
+Summarize select-170141183460469231731687303715884105728;
+
+statement error
+select(select(current_catalog(a)));
+----
+db error: ERROR: Function "current_catalog"() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate functions:
+	"current_catalog"()
+
+
+statement error
+install'.';
+----
+db error: ERROR: type "install" does not exist
+HINT: Did you mean "int"?
+
+
+query
+SElect~170141183460469231731687303715884105727 AS complement;
+----
+complement
+-170141183460469231731687303715884105728
+
+statement error
+SELECT?46000000000066300137,?;
+----
+db error: ERROR: parameter number too large at or near "?46000000000066300137"
+
+
+query
+SELECT * FROM query('selecT-32768,120-0' ||
+                    repeat(' EXCEPT selecT-1,510 EXCEPT selecT-14623,2', 128) ||
+                    ' EXCEPT selecT-1,18446744073709551870 E') AS t(i, j);
+----
+i	j
+-32768	120

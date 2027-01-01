@@ -26,8 +26,11 @@
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/integer_overflow_mode.hpp"
 #include "server/function/scalar/operator/negate.hpp"
 #include "server/function/scalar_function.hpp"
@@ -106,11 +109,7 @@ struct MultiplyWrappingOperator {
         result = left * right;
       }
     } else {
-#if (__GNUC__ >= 5) || defined(__clang__)
       overflow |= __builtin_mul_overflow(left, right, &result);
-#else
-      overflow |= !TryMultiplyOperator::Operation(left, right, result);
-#endif
     }
     return result;
   }
@@ -162,7 +161,7 @@ bool OverflowCheckFlatLoop(const T* IRS_RESTRICT left_data,
                            T* IRS_RESTRICT result_data,
                            const ValidityMask& mask, idx_t count) {
   bool overflow = false;
-  auto compute_row = [&](idx_t row) {
+  auto compute_row = [&](idx_t row) IRS_FORCE_INLINE {
     result_data[row] = WRAPPING_OP::DenseOperation(
       left_data[LEFT_CONSTANT ? 0 : row], right_data[RIGHT_CONSTANT ? 0 : row],
       overflow);
@@ -173,27 +172,7 @@ bool OverflowCheckFlatLoop(const T* IRS_RESTRICT left_data,
     }
     return overflow;
   }
-  idx_t row = 0;
-  auto entry_count = ValidityMask::EntryCount(count);
-  for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
-    auto validity_entry = mask.GetValidityEntry(entry_idx);
-    auto entry_start = row;
-    auto entry_end =
-      std::min<idx_t>(entry_start + ValidityMask::BITS_PER_VALUE, count);
-    if (ValidityMask::AllValid(validity_entry)) {
-      for (; row < entry_end; row++) {
-        compute_row(row);
-      }
-    } else if (ValidityMask::NoneValid(validity_entry)) {
-      row = entry_end;
-    } else {
-      for (; row < entry_end; row++) {
-        if (ValidityMask::RowIsValid(validity_entry, row - entry_start)) {
-          compute_row(row);
-        }
-      }
-    }
-  }
+  mask.ForEachValidRow(0, count, compute_row);
   return overflow;
 }
 
@@ -292,7 +271,7 @@ void OverflowCheckFunction(DataChunk& input, ExpressionState& state,
     }
   } else {
     D_ASSERT(input.ColumnCount() == 2);
-    using WRAPPING_OP = typename WrappingOperator<CHECKED_OP>::type;
+    using WRAPPING_OP = WrappingOperator<CHECKED_OP>::type;
     if (!TryOverflowCheckFlat<T, WRAPPING_OP>(input.data[0], input.data[1],
                                               result, input.size(), overflow)) {
       BinaryExecutor::Execute<T, T, T>(
@@ -311,32 +290,15 @@ void OverflowCheckFunction(DataChunk& input, ExpressionState& state,
 
 template<typename CHECKED_OP, IntegerOverflowMode MODE>
 scalar_function_t GetOverflowCheckFunction(PhysicalType type) {
-  switch (type) {
-    case PhysicalType::INT8:
-      return &OverflowCheckFunction<int8_t, CHECKED_OP, MODE>;
-    case PhysicalType::INT16:
-      return &OverflowCheckFunction<int16_t, CHECKED_OP, MODE>;
-    case PhysicalType::INT32:
-      return &OverflowCheckFunction<int32_t, CHECKED_OP, MODE>;
-    case PhysicalType::INT64:
-      return &OverflowCheckFunction<int64_t, CHECKED_OP, MODE>;
-    case PhysicalType::UINT8:
-      return &OverflowCheckFunction<uint8_t, CHECKED_OP, MODE>;
-    case PhysicalType::UINT16:
-      return &OverflowCheckFunction<uint16_t, CHECKED_OP, MODE>;
-    case PhysicalType::UINT32:
-      return &OverflowCheckFunction<uint32_t, CHECKED_OP, MODE>;
-    case PhysicalType::UINT64:
-      return &OverflowCheckFunction<uint64_t, CHECKED_OP, MODE>;
-    case PhysicalType::INT128:
-      return &OverflowCheckFunction<hugeint_t, CHECKED_OP, MODE>;
-    case PhysicalType::UINT128:
-      return &OverflowCheckFunction<uhugeint_t, CHECKED_OP, MODE>;
-    default:
-      throw NotImplementedException(
-        "Unimplemented type for GetOverflowCheckFunction: %s",
-        magic_enum::enum_name(type));
-  }
+  return irs::ResolveOr<IntegralTypes>(
+    type,
+    [&]<typename T> { return &OverflowCheckFunction<T, CHECKED_OP, MODE>; },
+    [&] {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unimplemented type for GetOverflowCheckFunction: ",
+                magic_enum::enum_name(type)));
+    });
 }
 
 }  // namespace duckdb

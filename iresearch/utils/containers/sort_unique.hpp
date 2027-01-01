@@ -27,12 +27,18 @@
 
 namespace irs::containers {
 
+//! Leaves the first of equal neighbours
+template<typename Container, typename Equal = std::equal_to<>>
+void Unique(Container& container, Equal equal = {}) {
+  const auto repeated = std::ranges::unique(container, equal);
+  container.erase(repeated.begin(), repeated.end());
+}
+
 template<typename Container, typename Less = std::less<>,
          typename Equal = std::equal_to<>>
 void SortUnique(Container& container, Less less = {}, Equal equal = {}) {
   absl::c_sort(container, less);
-  const auto repeated = std::ranges::unique(container, equal);
-  container.erase(repeated.begin(), repeated.end());
+  Unique(container, equal);
 }
 
 }  // namespace irs::containers

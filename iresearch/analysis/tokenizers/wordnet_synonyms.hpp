@@ -28,6 +28,7 @@
 #include "iresearch/analysis/expand_tokens.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/io/cache/shared_object_cache.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs::analysis {
 
@@ -66,7 +67,9 @@ class WordnetSynonymsTokenizer final
     .offsets = true,
     .stable = true,
   };
-  static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
+  static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx) {
+    return MakeSynonyms<WordnetSynonymsTokenizer>(opts, ctx);
+  }
 
   static constexpr std::string_view type_name() noexcept {
     return "expand_wordnet_synonyms";

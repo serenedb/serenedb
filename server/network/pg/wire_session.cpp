@@ -601,11 +601,7 @@ void PgWireSession::SetupConnection() {
 void PgWireSession::SendStartupBurst() {
   static constexpr std::array<char, 9> kAuthOk{
     PQ_MSG_AUTHENTICATION_REQUEST, 0, 0, 0, 8, 0, 0, 0, 0};
-  {
-    message::Writer writer{this->_send};
-    writer.Write({kAuthOk.data(), kAuthOk.size()});
-    writer.Commit(false);
-  }
+  message::Append(this->_send, {kAuthOk.data(), kAuthOk.size()});
 
   for (const auto name : kReportParams) {
     if (const auto value = _connection_ctx->Get(name)) {
@@ -2816,11 +2812,6 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
   // either is a protocol error that terminates the connection.
   bool ssl_done = false;
   bool gss_done = false;
-  const auto answer = [&](std::string_view reply) {
-    message::Writer writer{this->_send};
-    writer.Write(reply);
-    writer.Commit(false);
-  };
   for (;;) {
     const auto frame =
       co_await NextFrame(FrameKind::Startup, MAX_STARTUP_PACKET_LENGTH);
@@ -2842,7 +2833,7 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
         if (this->_recv.Readable()) {
           co_return StartupOutcome::Close;
         }
-        answer("S");
+        message::Append(this->_send, "S");
         co_await this->Flush();
         if (!co_await this->Handshake(_tls->Current().get())) {
           co_return StartupOutcome::Close;
@@ -2851,7 +2842,7 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
         gss_done = true;
         continue;
       }
-      answer("N");
+      message::Append(this->_send, "N");
       co_await this->Flush();
       continue;
     }
@@ -2862,7 +2853,7 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
                         ERR_MSG("received duplicate GSSENCRequest"));
       }
       gss_done = true;
-      answer("N");
+      message::Append(this->_send, "N");
       co_await this->Flush();
       continue;
     }

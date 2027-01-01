@@ -199,9 +199,11 @@ class PhysicalPlanGenerator {
   PhysicalOperator& CreatePlan(LogicalFillTable& op);
   PhysicalOperator& CreatePlan(LogicalFilter& op);
   PhysicalOperator& CreatePlan(LogicalGet& op);
+  PhysicalOperator& CreatePlan(LogicalIcebergFiles& op);
   PhysicalOperator& CreatePlan(LogicalLimit& op);
   PhysicalOperator& CreatePlan(LogicalLookupJoin& op);
   PhysicalOperator& CreatePlan(LogicalMergeInto& op);
+  PhysicalOperator& CreatePlan(LogicalMergeWork& op);
   PhysicalOperator& CreatePlan(LogicalOrder& op);
   PhysicalOperator& CreatePlan(LogicalTopN& op);
   PhysicalOperator& CreatePlan(LogicalPositionalJoin& op);

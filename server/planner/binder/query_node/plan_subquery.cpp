@@ -86,11 +86,7 @@ static bool IsExtremumRewriteValid(const BoundSubqueryExpression& expr) {
       expr.GetChildTargets()[0].id() == LogicalTypeId::UNION) {
     return false;
   }
-  auto cmp_type = expr.ComparisonType();
-  return cmp_type == ExpressionType::COMPARE_GREATERTHAN ||
-         cmp_type == ExpressionType::COMPARE_GREATERTHANOREQUALTO ||
-         cmp_type == ExpressionType::COMPARE_LESSTHAN ||
-         cmp_type == ExpressionType::COMPARE_LESSTHANOREQUALTO;
+  return IsOrderingComparison(expr.ComparisonType());
 }
 
 static std::unique_ptr<Expression> PlanExtremumRewrite(

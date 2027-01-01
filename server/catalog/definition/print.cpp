@@ -27,10 +27,8 @@
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
-#include <array>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
-#include <ranges>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -188,19 +186,6 @@ std::shared_ptr<const Tree> Current(const Printer& printer,
                 : nullptr;
 }
 
-ObjectType ObjectTypeOf(Kind kind) noexcept {
-  static constexpr auto kTypes = [] {
-    std::array<ObjectType, std::numeric_limits<uint8_t>::max() + 1> types;
-    types.fill(ObjectType::Table);
-    for (const auto type :
-         std::views::reverse(magic_enum::enum_values<ObjectType>())) {
-      types[std::to_underlying(duckdb::KindOf(type))] = type;
-    }
-    return types;
-  }();
-  return kTypes[std::to_underlying(kind)];
-}
-
 ObjectType ObjectTypeOf(const Object& object) noexcept {
   if (const auto* type = object.If<TypeDefinition>()) {
     return type->domain ? ObjectType::Domain : ObjectType::Type;
@@ -218,7 +203,7 @@ ObjectType ObjectTypeOf(const Object& object) noexcept {
         return ObjectType::TableMacro;
     }
   }
-  return ObjectTypeOf(object.header.kind);
+  return duckdb::ObjectTypeOf(object.header.kind);
 }
 
 std::vector<duckdb::LogicalType> ArgumentsOf(const Printer& printer,
@@ -938,7 +923,7 @@ std::string GrantTexts(const CatalogView& view, const Object& object,
                        Kind objects, Info info) {
   const auto known = RightsOf(objects).privileges;
   std::string text;
-  info.type = ObjectTypeOf(objects);
+  info.type = duckdb::ObjectTypeOf(objects);
   const auto add = [&](const Grant& grant, AclMode rights, bool option) {
     if (rights == AclMode::NoRights) {
       return;

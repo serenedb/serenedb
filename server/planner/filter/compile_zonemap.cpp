@@ -331,14 +331,6 @@ CompileResult CompilePruneCallback(const BoundFunctionExpression& func) {
       func,
       downCast<OptionalFilterFunctionData>(*bind_info).child_filter_expr.get());
   }
-  if (callback == SelectivityOptionalFilterScalarFun::FilterPrune) {
-    if (!bind_info) {
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    }
-    return CompileOptionalFilter(
-      func, downCast<SelectivityOptionalFilterFunctionData>(*bind_info)
-              .child_filter_expr.get());
-  }
   if (callback == DynamicFilterScalarFun::FilterPrune) {
     if (!bind_info) {
       return FilterPropagateResult::NO_PRUNING_POSSIBLE;

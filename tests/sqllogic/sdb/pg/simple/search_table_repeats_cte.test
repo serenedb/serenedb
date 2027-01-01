@@ -211,7 +211,7 @@ QUERY PLAN
 RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
     CTE (est=1, rows=0) CTE Name: a; Table Index: 0; Execution Mode: STREAMING_FANOUT; Run To Completion: true; Fanout Mode: DIRECT; Consumers: 1; Direct Consumers: 1; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED
-      EXTENSION (rows=40000)
+      TABLE_WRITE (rows=40000)
         TABLE_SCAN (est=40000, rows=40000) Table: rep_cte_runs; Projections: k
           Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)

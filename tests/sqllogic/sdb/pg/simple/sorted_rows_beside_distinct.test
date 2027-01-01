@@ -121,7 +121,7 @@ SELECT (SELECT sum(v + late(i) * 0) FROM sorted) > 1e16 AS all_threads, (SELECT 
 all_threads	rows
 t	60000
 
-# The planner puts a first into a scalar subquery, and beside the sum of a correlated one. Neither needs the order.
+# The planner puts a first into a scalar subquery, beside the sum of a correlated one, and for a column that the primary key in the GROUP BY determines. None of them needs the order.
 
 query ok retry 40 backoff 250ms
 WITH sorted AS MATERIALIZED (SELECT * FROM srd_ones ORDER BY i LIMIT 60000)
@@ -136,6 +136,19 @@ SELECT bool_and((SELECT sum(v + late(i) * 0) FROM sorted WHERE zero = o.key[1]) 
 ----
 all_threads	rows
 t	60000
+
+statement ok
+CREATE TABLE srd_kinds (kind BIGINT PRIMARY KEY, name TEXT, weight INT);
+
+statement ok
+INSERT INTO srd_kinds SELECT i, 'kind ' || i, 1000 + i FROM range(7) t(i);
+
+query ok retry 40 backoff 250ms
+WITH sorted AS MATERIALIZED (SELECT *, i // 100000 AS kind FROM srd_ones ORDER BY i LIMIT 60000)
+SELECT name, weight, sum(v + late(i) * 0) > 1e16 AS all_threads, (SELECT count(*) FROM sorted) AS rows FROM sorted JOIN srd_kinds USING (kind) GROUP BY srd_kinds.kind;
+----
+name	weight	all_threads	rows
+kind 0	1000	t	60000
 
 query ok retry 40 backoff 250ms
 SELECT sum(v + late(i) * 0) > 1e16 AS all_threads, max(s) AS most FROM (SELECT i, v, sum(i) OVER (ORDER BY i ROWS BETWEEN 3 PRECEDING AND CURRENT ROW) AS s FROM srd_ones) w;
@@ -168,6 +181,14 @@ analyzed_plan	<REGEX>:.*Execution Mode: STREAMING_FANOUT.*Direct Consumers: 2.*
 
 query
 EXPLAIN (ANALYZE) WITH sorted AS MATERIALIZED (SELECT * FROM srd ORDER BY i LIMIT 60000) SELECT (SELECT d FROM sorted WHERE i = 5), (SELECT count(*) FROM sorted);
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*Execution Mode: STREAMING_FANOUT.*Direct Consumers: 2.*
+
+# Of texts that a collation calls equal any may stand for the others in a DISTINCT.
+
+query
+EXPLAIN (ANALYZE) SELECT string_agg(DISTINCT (k || 'a') COLLATE nocase, ','), count(DISTINCT x) FROM (SELECT * FROM srd ORDER BY i LIMIT 60000) s;
 ----
 explain_key	explain_value
 analyzed_plan	<REGEX>:.*Execution Mode: STREAMING_FANOUT.*Direct Consumers: 2.*

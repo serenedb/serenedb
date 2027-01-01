@@ -230,10 +230,12 @@ BranchResult CreateDistinctBranch(
       std::vector<std::unique_ptr<Expression>> arguments;
       arguments.push_back(
         AggregateRewriteHelper::CopyAndRebind(*child, input_replacements));
-      representatives.push_back(FunctionBinder{context}.BindAggregateFunction(
+      auto representative = FunctionBinder{context}.BindAggregateFunction(
         GetBuiltinAggregateFunction(context, FirstFun::Name,
                                     {child->GetReturnType()}),
-        std::move(arguments)));
+        std::move(arguments));
+      representative->FunctionMutable().SetNeedsOrder(false);
+      representatives.push_back(std::move(representative));
     }
     distinct_groups.push_back(
       AggregateRewriteHelper::CopyAndRebind(*set.keys[i], input_replacements));

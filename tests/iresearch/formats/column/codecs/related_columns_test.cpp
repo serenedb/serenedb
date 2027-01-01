@@ -496,6 +496,42 @@ TEST_F(RelatedColumnsTest, NumbersNearThePlacesOfRepeatedListsReadBack) {
   }
 }
 
+TEST_F(RelatedColumnsTest, ColumnsThatChangeTogetherShareOneSource) {
+  constexpr uint32_t kRows = 122880;
+  std::vector<uint64_t> tickets;
+  for (uint64_t ticket = 0; tickets.size() < kRows;) {
+    ticket += 1 + Mix(ticket) % 3;
+    tickets.insert(tickets.end(), 8 + Mix(ticket + 1) % 9, ticket);
+  }
+  Table table{{"ticket", LogicalType::BIGINT, RowsOf(kRows, [&](uint64_t row) {
+                 return Number(tickets[row]);
+               })}};
+  const auto add = [&](std::string name, uint64_t values) {
+    const uint64_t salt = table.size();
+    table.push_back(
+      {std::move(name), LogicalType::BIGINT, RowsOf(kRows, [&](uint64_t row) {
+         return Mix(row * 31 + salt) % 22 == 0
+                  ? Value{LogicalType::BIGINT}
+                  : Number(Mix(tickets[row] * 101 + salt) % values);
+       })});
+  };
+  add("day", 1800);
+  add("household", 7200);
+  add("second of the day", 46000);
+  add("customer", 500000);
+  add("address", 250000);
+  add("store", 50);
+  Compress(table, Compression::Compact);
+  for (auto& column : table) {
+    column.group = kRows;
+  }
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
+  WriteTable(dir, kSeg, table);
+  irs::SegmentReader reader = tests::OpenColReader(dir, kSeg);
+  EXPECT_EQ(table.size() - 1, DependentOf(reader, table));
+  ASSERT_NO_FATAL_FAILURE(CheckTable(reader, table));
+}
+
 TEST_F(RelatedColumnsTest, ADependencyThatEndsInsideARowGroupLosesNothing) {
   for (const auto& source : Sources()) {
     for (const uint64_t percent : {99, 94, 88, 85, 80, 50, 10}) {

@@ -283,6 +283,10 @@ std::vector<FloatShape<T>> FloatShapes() {
      }},
     {"runs of specials",
      [](uint64_t g) -> Row { return kSpecials[g / 50 % kSpecials.size()]; }},
+    {"nothing in the first vector",
+     [](uint64_t g) -> Row {
+       return g % 4096 < 2048 ? Row{} : Row{static_cast<T>(g % 77) + T{0.5}};
+     }},
     {"both zeros",
      [](uint64_t g) -> Row { return g / 40 % 2 == 0 ? T{0} : -T{0}; }},
     {"a zero of the other sign",

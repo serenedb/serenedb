@@ -1,0 +1,39 @@
+show-column-names false
+
+# description: Hash join in a recursive CTE: a build side of rows wider than a block is repartitioned when it spills
+
+statement ok
+SET threads=1;
+
+statement ok
+SET sdb_faults = 'force_external';
+
+statement ok
+SET disabled_optimizers='join_order,build_side_probe_side';
+
+statement ok
+CALL enable_logging('PhysicalOperator', storage='memory');
+
+query
+WITH RECURSIVE r(i, k, s) AS (
+	SELECT 0, k, repeat('x', 1000000 + k) FROM range(16) t(k)
+	UNION ALL
+	SELECT r.i + 1, r.k, r.s || 'y'
+	FROM range(16) p(k) JOIN r ON p.k = r.k
+	WHERE r.i < 3
+)
+SELECT i, count(*), sum(length(s)) FROM r GROUP BY i ORDER BY i;
+----
+0	16	16000120
+1	16	16000136
+2	16	16000152
+3	16	16000168
+
+statement ok
+CALL disable_logging();
+
+query
+SELECT count(*) > 0
+FROM sdb_logs_parsed('PhysicalOperator') WHERE class='PhysicalHashJoin' AND event='Repartition';
+----
+t

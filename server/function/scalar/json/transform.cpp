@@ -595,44 +595,31 @@ static void TransformFunction(DataChunk& args, ExpressionState& state,
   }
 }
 
-static void GetTransformFunctionInternal(ScalarFunctionSet& set,
-                                         const LogicalType& input_type) {
-  ScalarFunction fun({}, LogicalType::ANY, TransformFunction<false>,
-                     JSONTransformBind, nullptr, JSONTransformLocalState::Init);
-  fun.SetSerializeCallback(VariableReturnBindData::Serialize);
-  fun.SetDeserializeCallback(JSONTransformDeserialize);
-  fun.GetSignature()
-    .AddParameter("json", input_type)
-    .AddParameter("structure", LogicalType::VARCHAR);
-  set.AddFunction(fun);
+template<bool strict>
+static ScalarFunctionSet TransformFunctions(const char* name) {
+  ScalarFunctionSet set(name);
+  for (const auto& input :
+       {LogicalType(LogicalType::VARCHAR), LogicalType::JSON()}) {
+    ScalarFunction fun({}, LogicalType::ANY, TransformFunction<strict>,
+                       JSONTransformBind, nullptr,
+                       JSONTransformLocalState::Init);
+    fun.SetSerializeCallback(VariableReturnBindData::Serialize);
+    fun.SetDeserializeCallback(JSONTransformDeserialize);
+    fun.GetSignature()
+      .AddParameter("json", input)
+      .AddParameter("structure", LogicalType::VARCHAR);
+    set.AddFunction(std::move(fun));
+  }
+  set.SetFallible();
+  return set;
 }
 
 ScalarFunctionSet JSONFunctions::GetTransformFunction() {
-  ScalarFunctionSet set("json_transform");
-  GetTransformFunctionInternal(set, LogicalType::VARCHAR);
-  GetTransformFunctionInternal(set, LogicalType::JSON());
-  set.SetFallible();
-  return set;
-}
-
-static void GetTransformStrictFunctionInternal(ScalarFunctionSet& set,
-                                               const LogicalType& input_type) {
-  ScalarFunction fun({}, LogicalType::ANY, TransformFunction<true>,
-                     JSONTransformBind, nullptr, JSONTransformLocalState::Init);
-  fun.SetSerializeCallback(VariableReturnBindData::Serialize);
-  fun.SetDeserializeCallback(JSONTransformDeserialize);
-  fun.GetSignature()
-    .AddParameter("json", input_type)
-    .AddParameter("structure", LogicalType::VARCHAR);
-  set.AddFunction(fun);
+  return TransformFunctions<false>("json_transform");
 }
 
 ScalarFunctionSet JSONFunctions::GetTransformStrictFunction() {
-  ScalarFunctionSet set("json_transform_strict");
-  GetTransformStrictFunctionInternal(set, LogicalType::VARCHAR);
-  GetTransformStrictFunctionInternal(set, LogicalType::JSON());
-  set.SetFallible();
-  return set;
+  return TransformFunctions<true>("json_transform_strict");
 }
 
 static bool JSONToAnyCast(Vector& source, Vector& result, idx_t count,

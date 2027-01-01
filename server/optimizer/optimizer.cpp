@@ -57,6 +57,7 @@
 #include "server/optimizer/projection_pullup.hpp"
 #include "server/optimizer/regex_range_filter.hpp"
 #include "server/optimizer/remove_duplicate_groups.hpp"
+#include "server/optimizer/remove_redundant_distinct.hpp"
 #include "server/optimizer/remove_redundant_order_keys.hpp"
 #include "server/optimizer/remove_unused_columns.hpp"
 #include "server/optimizer/row_group_pruner.hpp"
@@ -375,6 +376,9 @@ void Optimizer::RunBuiltInOptimizers() {
     plan = window_self_join_optimizer.Optimize(std::move(plan));
   });
 
+  RunOptimizer(OptimizerType::REDUNDANT_DISTINCT,
+               [&] { RemoveRedundantDistinct(plan); });
+
   // Pull up projection from joins
   RunOptimizer(OptimizerType::PROJECTION_PULLUP, [&] {
     plan->ResolveOperatorTypes();
@@ -413,8 +417,7 @@ void Optimizer::RunBuiltInOptimizers() {
   });
 
   RunOptimizer(OptimizerType::REDUNDANT_ORDER_KEYS, [&] {
-    RemoveRedundantOrderKeys remove_redundant_order_keys;
-    remove_redundant_order_keys.Optimize(*plan);
+    RemoveRedundantOrderKeys(*plan);
   });
 
   // rewrites UNNESTs over the distinct keys of correlated rows by moving them

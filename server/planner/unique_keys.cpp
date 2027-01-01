@@ -25,12 +25,15 @@
 #include <functional>
 #include <iterator>
 #include <optional>
+#include <span>
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/table_columns.hpp"
+#include "server/function/scalar/generic/functions.hpp"
+#include "server/function/scalar/struct/functions.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/comparison.hpp"
@@ -48,44 +51,39 @@
 
 namespace duckdb {
 
-std::vector<column_binding_set_t> GetUniqueKeys(LogicalGet& get) {
-  std::vector<column_binding_set_t> result;
+namespace {
+
+bool HasUniqueKey(LogicalGet& get, std::span<const ColumnBinding> keys,
+                  std::span<const ColumnBinding> without_null) {
   const auto* table = get.GetTable();
   if (!table || !get.children.empty() || get.GetColumnIds().empty()) {
-    return result;
+    return false;
   }
-  irs::containers::FlatHashMap<idx_t, ColumnBinding> column_bindings;
-  for (auto& binding : get.GetColumnBindings()) {
-    auto& column_index = get.GetColumnIndex(binding);
-    if (!column_index.HasPrimaryIndex() || column_index.HasChildren() ||
-        column_index.IsVirtualColumn()) {
-      continue;
-    }
-    column_bindings.emplace(column_index.GetPrimaryIndex(), binding);
-  }
-  const sdb::connector::NotNullColumns not_null{table->constraints};
-  for (const auto& key : sdb::connector::KeysOf(*get.relation)) {
-    if (key.deferrable) {
-      continue;
-    }
-    column_binding_set_t bindings;
-    const bool usable = absl::c_all_of(key.columns, [&](uint32_t column) {
-      const auto entry = column_bindings.find(column);
-      if (entry == column_bindings.end() ||
-          (!key.primary && !not_null.Has(table->columns[column].oid))) {
+  const auto has = [&](std::span<const ColumnBinding> columns,
+                       const uint32_t column) {
+    return absl::c_any_of(columns, [&](const ColumnBinding binding) {
+      if (binding.table_index != get.table_index) {
         return false;
       }
-      bindings.insert(entry->second);
-      return true;
+      const auto& index = get.GetColumnIndex(binding);
+      return index.HasPrimaryIndex() && !index.HasChildren() &&
+             !index.IsVirtualColumn() && index.GetPrimaryIndex() == column;
     });
-    if (usable && !bindings.empty()) {
-      result.push_back(std::move(bindings));
-    }
-  }
-  return result;
+  };
+  const sdb::connector::NotNullColumns not_null{table->constraints};
+  return absl::c_any_of(
+    sdb::connector::KeysOf(*get.relation), [&](const auto& key) {
+      return !key.deferrable && !key.columns.empty() &&
+             absl::c_all_of(key.columns, [&](const uint32_t column) {
+               const auto& definition = table->columns[column];
+               return has(keys, column) &&
+                      (key.primary || not_null.Has(definition.oid) ||
+                       has(without_null, column)) &&
+                      !TypeVisitor::Contains(definition.type,
+                                             LogicalTypeId::VARIANT);
+             });
+    });
 }
-
-namespace {
 
 std::optional<ColumnBinding> GetColumnAtMostOne(const Expression& condition) {
   if (!BoundComparisonExpression::IsComparison(condition) ||
@@ -115,7 +113,7 @@ void CollectColumnsAtMostOne(const LogicalFilter& filter,
 
 bool GroupsAreCovered(const LogicalAggregate& aggregate,
                       const std::vector<ColumnBinding>& keys) {
-  if (!aggregate.HasOneGrouping() || !aggregate.GroupsByAll()) {
+  if (!aggregate.GroupsOnce()) {
     return false;
   }
   for (auto group : ProjectionIndex::GetIndexes(aggregate.groups.size())) {
@@ -168,15 +166,6 @@ std::vector<ColumnBinding> KeysOf(LogicalOperator& op,
   return result;
 }
 
-std::optional<ColumnBinding> GetComparedColumn(const Expression& operand) {
-  const auto& column = BoundCastExpression::BelowCasts(
-    operand, BoundCastExpression::KeepsValuesDistinct);
-  if (column.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-    return std::nullopt;
-  }
-  return downCast<BoundColumnRefExpression>(column).Binding();
-}
-
 JoinType GetJoinType(const LogicalOperator& op) {
   return op.type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT
            ? JoinType::INNER
@@ -184,8 +173,10 @@ JoinType GetJoinType(const LogicalOperator& op) {
 }
 
 template<typename F>
-void AddEqualColumns(const LogicalOperator& op, idx_t side, F&& is_fixed,
-                     std::vector<ColumnBinding>& keys) {
+void AddEqualColumns(
+  const LogicalOperator& op, idx_t side, F&& is_fixed,
+  std::vector<ColumnBinding>& keys,
+  optional_ptr<std::vector<ColumnBinding>> without_null = nullptr) {
   if (op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
     return;
   }
@@ -195,18 +186,24 @@ void AddEqualColumns(const LogicalOperator& op, idx_t side, F&& is_fixed,
     }
     auto& operand = side == 0 ? condition.GetLHS() : condition.GetRHS();
     auto& other = side == 0 ? condition.GetRHS() : condition.GetLHS();
-    if (const auto column = GetComparedColumn(operand);
+    if (const auto column = KeyColumn(operand);
         column && is_fixed(other)) {
       keys.push_back(*column);
+      if (without_null &&
+          condition.GetComparisonType() == ExpressionType::COMPARE_EQUAL) {
+        without_null->push_back(*column);
+      }
     }
   }
 }
 
 bool AreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys,
-               bool trace_sources, idx_t& joins_left);
+               std::vector<ColumnBinding> without_null, bool trace_sources,
+               idx_t& joins_left);
 
 bool JoinedRowsAreUnique(LogicalOperator& op,
                          const std::vector<ColumnBinding>& keys,
+                         const std::vector<ColumnBinding>& without_null,
                          idx_t& joins_left) {
   StackDepth::Check();
   if (joins_left == 0) {
@@ -215,14 +212,17 @@ bool JoinedRowsAreUnique(LogicalOperator& op,
   joins_left--;
   const auto is_unique = [&](const idx_t side) {
     auto& child = *op.children[side];
-    return AreUnique(child, KeysOf(child, keys), true, joins_left);
+    return AreUnique(child, KeysOf(child, keys), without_null, true,
+                     joins_left);
   };
   const auto has_one_partner = [&](const idx_t side) {
     auto& other = *op.children[1 - side];
     auto fixed = KeysOf(other, keys);
+    auto matched = without_null;
     AddEqualColumns(
-      op, 1 - side, [](const Expression&) { return true; }, fixed);
-    return AreUnique(other, std::move(fixed), true, joins_left);
+      op, 1 - side, [](const Expression&) { return true; }, fixed, matched);
+    return AreUnique(other, std::move(fixed), std::move(matched), true,
+                     joins_left);
   };
   const auto type = GetJoinType(op);
   switch (type) {
@@ -290,6 +290,7 @@ bool ReturnsSeries(const LogicalGet& get) {
 }
 
 bool AreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys,
+               std::vector<ColumnBinding> without_null,
                const bool trace_sources, idx_t& joins_left) {
   std::vector<ColumnBinding> at_most_one;
   std::reference_wrapper<LogicalOperator> current = op;
@@ -304,15 +305,19 @@ bool AreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys,
         if (computed > 0 && !trace_sources) {
           return false;
         }
-        std::erase_if(at_most_one, [&](ColumnBinding& column) {
-          return !projection.RebindToInput(column);
-        });
+        for (const auto columns :
+             {std::ref(at_most_one), std::ref(without_null)}) {
+          std::erase_if(columns.get(), [&](ColumnBinding& column) {
+            return !projection.RebindToInput(column);
+          });
+        }
         break;
       }
       case LogicalOperatorType::LOGICAL_FILTER:
         CollectColumnsAtMostOne(downCast<LogicalFilter>(node), at_most_one);
         break;
       case LogicalOperatorType::LOGICAL_ORDER_BY:
+      case LogicalOperatorType::LOGICAL_SAMPLE:
       case LogicalOperatorType::LOGICAL_SECURE_VIEW:
         break;
       case LogicalOperatorType::LOGICAL_WINDOW: {
@@ -346,22 +351,19 @@ bool AreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys,
         return GroupsAreCovered(downCast<LogicalAggregate>(node), keys);
       case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
       case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
-        return trace_sources && JoinedRowsAreUnique(node, keys, joins_left);
+        return trace_sources &&
+               JoinedRowsAreUnique(node, keys, without_null, joins_left);
       case LogicalOperatorType::LOGICAL_GET:
         if (trace_sources && ReturnsSeries(downCast<LogicalGet>(node))) {
           return absl::c_any_of(keys, [&](const ColumnBinding column) {
             return column.table_index == downCast<LogicalGet>(node).table_index;
           });
         }
-        return absl::c_any_of(GetUniqueKeys(downCast<LogicalGet>(node)),
-                              [&](const column_binding_set_t& unique) {
-                                return absl::c_all_of(
-                                  unique, [&](const ColumnBinding column) {
-                                    return absl::c_linear_search(keys, column);
-                                  });
-                              });
+        return HasUniqueKey(downCast<LogicalGet>(node), keys, without_null);
+      case LogicalOperatorType::LOGICAL_EMPTY_RESULT:
+        return true;
       default:
-        return false;
+        return node.ReturnsOneRow();
     }
     current = *node.children[0];
   }
@@ -369,11 +371,40 @@ bool AreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys,
 
 }  // namespace
 
+std::optional<ColumnBinding> KeyColumn(const Expression& key) {
+  const auto& column = BoundCastExpression::BelowCasts(
+    key, BoundCastExpression::KeepsValuesDistinct);
+  if (column.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+    return std::nullopt;
+  }
+  return downCast<BoundColumnRefExpression>(column).Binding();
+}
+
+void AddKeyColumns(const Expression& key, std::vector<ColumnBinding>& columns) {
+  if (const auto column = KeyColumn(key)) {
+    columns.push_back(*column);
+    return;
+  }
+  if (key.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+    return;
+  }
+  const auto& function = downCast<BoundFunctionExpression>(key);
+  const auto& name = function.Function().GetName();
+  if (name == CreateSortKeyFun::Name || name == RowFun::Name ||
+      name == StructPackFun::Name) {
+    for (const auto& child : function.GetChildren()) {
+      AddKeyColumns(*child, columns);
+    }
+  }
+}
+
 bool KeysAreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys,
-                   const bool trace_sources) {
+                   const bool trace_sources,
+                   std::vector<ColumnBinding> without_null) {
   static constexpr idx_t MOST_CHECKED_JOINS = 128;
   idx_t joins_left = MOST_CHECKED_JOINS;
-  return AreUnique(op, std::move(keys), trace_sources, joins_left);
+  return AreUnique(op, std::move(keys), std::move(without_null), trace_sources,
+                   joins_left);
 }
 
 bool KeysDetermine(LogicalOperator& op, const std::vector<ColumnBinding>& keys,
@@ -424,8 +455,11 @@ bool KeysDetermine(LogicalOperator& op, const std::vector<ColumnBinding>& keys,
 bool MatchesAtMostOneRow(LogicalComparisonJoin& join, const idx_t side,
                          const bool trace_sources) {
   std::vector<ColumnBinding> keys;
-  AddEqualColumns(join, side, [](const Expression&) { return true; }, keys);
-  return KeysAreUnique(*join.children[side], std::move(keys), trace_sources);
+  std::vector<ColumnBinding> matched;
+  AddEqualColumns(
+    join, side, [](const Expression&) { return true; }, keys, matched);
+  return KeysAreUnique(*join.children[side], std::move(keys), trace_sources,
+                       std::move(matched));
 }
 
 bool RepeatsMatter(const LogicalOperator& op, const idx_t child,

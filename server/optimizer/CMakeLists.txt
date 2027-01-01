@@ -60,6 +60,7 @@ sdb_unity_sources(
     projection_pullup.cpp
     regex_range_filter.cpp
     remove_duplicate_groups.cpp
+    remove_redundant_distinct.cpp
     remove_redundant_order_keys.cpp
     remove_unused_columns.cpp
     row_group_pruner.cpp

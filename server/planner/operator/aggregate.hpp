@@ -57,6 +57,7 @@ class LogicalAggregate : public LogicalOperator {
   //! Group statistics (optional)
   std::vector<std::unique_ptr<BaseStatistics>> group_stats;
   GroupLimit group_limit;
+  std::vector<bool> unread_groups;
   bool removes_duplicates = false;
 
  public:

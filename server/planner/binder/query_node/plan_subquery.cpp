@@ -26,6 +26,7 @@
 #include "server/function/aggregate/distributive_function_utils.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/lookup.hpp"
+#include "server/function/scalar/comparison/row_comparison.hpp"
 #include "server/function/scalar/generic/functions.hpp"
 #include "server/function/scalar/struct/functions.hpp"
 #include "server/function/search/search.hpp"
@@ -35,6 +36,7 @@
 #include "server/planner/column_binding_map.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/barrier.hpp"
+#include "server/planner/expression/between.hpp"
 #include "server/planner/expression/case.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -75,511 +77,230 @@
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
+
 namespace {
 
 using Expressions = std::vector<std::unique_ptr<Expression>>;
-
-enum class NullFields : uint8_t {
-  Lowest,
-  Highest,
-};
 
 std::unique_ptr<Expression> Constant(Value value) {
   return std::make_unique<BoundConstantExpression>(std::move(value));
 }
 
-std::unique_ptr<Expression> NullTest(ExpressionType type,
-                                     const Expression& value) {
-  auto test =
-    std::make_unique<BoundOperatorExpression>(type, LogicalType::BOOLEAN);
-  test->GetChildrenMutable().push_back(value.Copy());
-  return test;
+bool HoldsUnion(const std::vector<LogicalType>& types) {
+  return absl::c_any_of(types, [](const LogicalType& type) {
+    return type.id() == LogicalTypeId::UNION;
+  });
 }
 
-std::unique_ptr<Expression> Combine(ExpressionType type,
-                                    Expressions conditions) {
-  auto conjunction = std::make_unique<BoundConjunctionExpression>(type);
-  conjunction->GetChildrenMutable() = std::move(conditions);
-  return conjunction;
-}
+struct ComparedValues {
+  Expressions outer;
+  Expressions inner;
+};
 
-std::unique_ptr<Expression> TrueOrNull(NullAnswer answer,
-                                       std::unique_ptr<Expression> is_true,
-                                       std::unique_ptr<Expression> is_null) {
-  if (answer == NullAnswer::ReadAsFalse) {
-    return is_true;
-  }
-  return std::make_unique<BoundCaseExpression>(
-    std::move(is_true), Constant(Value::BOOLEAN(true)),
-    std::make_unique<BoundCaseExpression>(std::move(is_null),
-                                          Constant(Value(LogicalType::BOOLEAN)),
-                                          Constant(Value::BOOLEAN(false))));
-}
-
-optional_ptr<const BoundFunctionExpression> RowCall(const Expression& row) {
-  if (row.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-    return nullptr;
-  }
-  auto& function = downCast<BoundFunctionExpression>(row);
-  if (function.Function().GetName() == RowFun::Name) {
-    return function;
-  }
-  return BoundCastExpression::IsCast(row) &&
-             !BoundCastExpression::IsTryCast(function)
-           ? RowCall(BoundCastExpression::Child(function))
-           : nullptr;
-}
-
-Expressions RowFields(Binder& binder, const BoundSubqueryExpression& expr) {
-  const auto& types = expr.GetChildTargets();
-  const auto& written = RowCall(*expr.GetChildren()[0])->GetChildren();
-  Expressions fields;
-  fields.reserve(types.size());
-  for (idx_t i = 0; i < types.size(); i++) {
-    fields.push_back(
-      BoundCastExpression::AddCastToType(binder, written[i]->Copy(), types[i]));
-  }
-  return fields;
-}
-
-Expressions SubqueryColumns(Binder& binder, const BoundSubqueryExpression& expr,
-                            LogicalOperator& plan) {
-  const auto bindings = plan.GetColumnBindings();
+//! What `x op ANY (subquery)` compares: the fields of a written row with the
+//! columns, or both as one value
+ComparedValues ValuesToCompare(Binder& binder,
+                               const BoundSubqueryExpression& expr,
+                               LogicalOperator& plan, bool as_one_value) {
+  const auto columns = plan.GetColumnBindings();
   const auto& types = expr.GetChildTypes();
-  Expressions columns;
-  columns.reserve(types.size());
+  const auto& targets = expr.GetChildTargets();
+  ComparedValues values;
+  for (const auto& child : expr.GetChildren()) {
+    values.outer.push_back(child->Copy());
+  }
   for (idx_t i = 0; i < types.size(); i++) {
-    columns.push_back(BoundCastExpression::AddCastToType(
-      binder, std::make_unique<BoundColumnRefExpression>(types[i], bindings[i]),
-      expr.GetChildTargets()[i]));
+    values.inner.push_back(BoundCastExpression::AddCastToType(
+      binder, std::make_unique<BoundColumnRefExpression>(types[i], columns[i]),
+      targets[i]));
   }
-  return columns;
-}
-
-void PushCollations(ClientContext& context, const BoundSubqueryExpression& expr,
-                    Expressions& values) {
-  const auto use =
+  if (as_one_value) {
+    for (auto* side : {&values.outer, &values.inner}) {
+      if (side->size() > 1) {
+        auto row = BindBuiltinScalarFunction(binder.context, RowFun::Name,
+                                             std::move(*side));
+        side->clear();
+        side->push_back(std::move(row));
+      }
+    }
+  }
+  const auto collations =
     ExpressionBinder::ComparisonCollationType(expr.ComparisonType());
-  for (idx_t i = 0; i < values.size(); i++) {
-    ExpressionBinder::PushCollation(context, values[i],
-                                    expr.GetChildTargets()[i], use);
+  for (idx_t i = 0; i < values.outer.size(); i++) {
+    for (auto* value : {&values.outer[i], &values.inner[i]}) {
+      const auto type = as_one_value ? (*value)->GetReturnType() : targets[i];
+      ExpressionBinder::PushCollation(binder.context, *value, type, collations);
+    }
   }
+  return values;
 }
 
-std::unique_ptr<Expression> OrderedRow(ClientContext& context,
-                                       const Expressions& fields,
-                                       NullFields nulls) {
-  Expressions entries;
-  entries.reserve(fields.size() * 2);
-  for (const auto& field : fields) {
-    entries.push_back(nulls == NullFields::Lowest
-                        ? NullTest(ExpressionType::OPERATOR_IS_NOT_NULL, *field)
-                        : Constant(Value::BOOLEAN(true)));
-    entries.push_back(field->Copy());
-  }
-  return BindBuiltinScalarFunction(context, RowFun::Name, std::move(entries));
+bool IsVolatileRow(const BoundSubqueryExpression& expr) {
+  return absl::c_any_of(expr.GetChildren(),
+                        [](const auto& field) { return field->IsVolatile(); });
 }
 
-class SubqueryFacts {
+bool ComparesAsOneValue(const BoundSubqueryExpression& expr) {
+  const auto comparison = expr.ComparisonType();
+  const auto count = expr.GetChildTypes().size();
+  return expr.GetChildren().size() != count ||
+         (count > 1 && comparison != ExpressionType::COMPARE_EQUAL &&
+          !ComparisonAcceptsNulls(comparison));
+}
+
+class SubqueryAggregates {
  public:
-  explicit SubqueryFacts(Binder& binder)
-    : _binder(binder),
-      _function_binder(binder),
-      _table_index(binder.GenerateTableIndex()) {}
+  explicit SubqueryAggregates(Binder& binder)
+    : _binder(binder), _index(binder.GenerateTableIndex()) {}
 
   std::unique_ptr<Expression> Add(
-    const Identifier& function, std::unique_ptr<Expression> argument,
-    std::unique_ptr<Expression> filter = nullptr) {
-    std::vector<LogicalType> types;
+    std::string_view function, std::unique_ptr<Expression> argument = nullptr) {
     Expressions arguments;
     if (argument) {
-      types.push_back(argument->GetReturnType());
       arguments.push_back(std::move(argument));
     }
-    _aggregates.push_back(_function_binder.BindAggregateFunction(
-      GetBuiltinAggregateFunction(_binder.context, function, types),
-      std::move(arguments), std::move(filter), AggregateType::NON_DISTINCT));
+    _aggregates.push_back(
+      BindBuiltinAggregate(_binder.context, function, std::move(arguments)));
     return std::make_unique<BoundColumnRefExpression>(
       _aggregates.back()->GetReturnType(),
-      ColumnBinding(_table_index, ProjectionIndex(_aggregates.size() - 1)));
+      ColumnBinding(_index, ProjectionIndex(_aggregates.size() - 1)));
   }
 
-  void AggregateOver(std::unique_ptr<LogicalOperator>& plan) && {
+  void PlaceAbove(std::unique_ptr<LogicalOperator>& plan) && {
     auto aggregate = std::make_unique<LogicalAggregate>(
-      _binder.GenerateTableIndex(), _table_index, std::move(_aggregates));
+      _binder.GenerateTableIndex(), _index, std::move(_aggregates));
     aggregate->AddChild(std::move(plan));
     plan = std::move(aggregate);
   }
 
  private:
   Binder& _binder;
-  FunctionBinder _function_binder;
-  const TableIndex _table_index;
+  const TableIndex _index;
   Expressions _aggregates;
 };
 
-std::unique_ptr<Expression> AnyIsNull(const Expressions& values) {
-  Expressions tests;
-  tests.reserve(values.size());
-  for (const auto& value : values) {
-    tests.push_back(NullTest(ExpressionType::OPERATOR_IS_NULL, *value));
-  }
-  return Combine(ExpressionType::CONJUNCTION_OR, std::move(tests));
+//! ANY is the OR of its comparisons, false over no rows
+std::unique_ptr<Expression> AnswerOfAny(const Expression& row_count,
+                                        std::unique_ptr<Expression> is_true,
+                                        std::unique_ptr<Expression> has_null,
+                                        std::unique_ptr<Expression> if_null) {
+  return std::make_unique<BoundCaseExpression>(
+    BoundComparisonExpression::Create(ExpressionType::COMPARE_GREATERTHAN,
+                                      row_count.Copy(),
+                                      Constant(Value::BIGINT(0))),
+    BoundConjunctionExpression::Combine(
+      ExpressionType::CONJUNCTION_OR, std::move(is_true),
+      BoundConjunctionExpression::Combine(ExpressionType::CONJUNCTION_AND,
+                                          std::move(has_null),
+                                          std::move(if_null))),
+    Constant(Value::BOOLEAN(false)));
 }
 
-std::unique_ptr<Expression> PlanRowExtremum(
-  Binder& binder, BoundSubqueryExpression& expr,
-  std::unique_ptr<LogicalOperator>& plan) {
-  auto& context = binder.context;
-  const auto comparison = expr.ComparisonType();
-  const bool is_max = comparison == ExpressionType::COMPARE_LESSTHAN ||
-                      comparison == ExpressionType::COMPARE_LESSTHANOREQUALTO;
-  const auto against = is_max ? NullFields::Lowest : NullFields::Highest;
-  const auto in_favor = is_max ? NullFields::Highest : NullFields::Lowest;
-
-  auto columns = SubqueryColumns(binder, expr, *plan);
-  auto has_null = AnyIsNull(columns);
-  PushCollations(context, expr, columns);
-  const auto& function = is_max ? MaxFun::Name : MinFun::Name;
-  SubqueryFacts facts(binder);
-  auto extremum = facts.Add(function, OrderedRow(context, columns, against));
-  auto extremum_with_null = facts.Add(
-    function, OrderedRow(context, columns, in_favor), std::move(has_null));
-  std::move(facts).AggregateOver(plan);
-
-  auto fields = RowFields(binder, expr);
-  Expressions with_null;
-  with_null.push_back(AnyIsNull(fields));
-  with_null.push_back(
-    NullTest(ExpressionType::OPERATOR_IS_NOT_NULL, *extremum_with_null));
-  PushCollations(context, expr, fields);
-  const auto compare = [&](NullFields nulls, std::unique_ptr<Expression> with) {
-    return BoundComparisonExpression::Create(
-      comparison, OrderedRow(context, fields, nulls), std::move(with));
-  };
-  auto is_true = compare(in_favor, extremum->Copy());
-  Expressions extrema;
-  extrema.push_back(std::move(extremum));
-  extrema.push_back(std::move(extremum_with_null));
-  auto not_false =
-    compare(against, BindBuiltinScalarFunction(
-                       context, is_max ? GreatestFun::Name : LeastFun::Name,
-                       std::move(extrema)));
-  if (expr.GetNullAnswer() == NullAnswer::ReadAsTrue) {
-    return BoundComparisonExpression::Create(
-      ExpressionType::COMPARE_NOT_DISTINCT_FROM, std::move(not_false),
-      Constant(Value::BOOLEAN(true)));
-  }
-  Expressions is_null;
-  is_null.push_back(
-    Combine(ExpressionType::CONJUNCTION_OR, std::move(with_null)));
-  is_null.push_back(std::move(not_false));
-  return TrueOrNull(
-    expr.GetNullAnswer(), std::move(is_true),
-    Combine(ExpressionType::CONJUNCTION_AND, std::move(is_null)));
-}
-
-std::unique_ptr<Expression> PlanRowInequality(
-  Binder& binder, BoundSubqueryExpression& expr,
-  std::unique_ptr<LogicalOperator>& plan) {
-  auto& context = binder.context;
-  auto columns = SubqueryColumns(binder, expr, *plan);
-  auto fields = RowFields(binder, expr);
-  SubqueryFacts facts(binder);
-
-  Expressions null_beside_row;
-  null_beside_row.push_back(BoundComparisonExpression::Create(
-    ExpressionType::COMPARE_GREATERTHAN, facts.Add(CountStarFun::Name, nullptr),
-    Constant(Value::BIGINT(0))));
-  null_beside_row.push_back(AnyIsNull(fields));
-  Expressions maybe;
-  maybe.push_back(facts.Add(BoolOrFun::Name, AnyIsNull(columns)));
-  maybe.push_back(
-    Combine(ExpressionType::CONJUNCTION_AND, std::move(null_beside_row)));
-
-  PushCollations(context, expr, columns);
-  PushCollations(context, expr, fields);
-  Expressions differs;
-  differs.reserve(fields.size() * 2);
-  for (idx_t i = 0; i < fields.size(); i++) {
-    for (const auto& function : {MinFun::Name, MaxFun::Name}) {
-      differs.push_back(BoundComparisonExpression::Create(
-        ExpressionType::COMPARE_NOTEQUAL, fields[i]->Copy(),
-        facts.Add(function, columns[i]->Copy())));
-    }
-  }
-  std::move(facts).AggregateOver(plan);
-  return TrueOrNull(expr.GetNullAnswer(),
-                    Combine(ExpressionType::CONJUNCTION_OR, std::move(differs)),
-                    Combine(ExpressionType::CONJUNCTION_OR, std::move(maybe)));
-}
-
-std::unique_ptr<Expression> CompareWithOuterRow(Binder& binder,
-                                                BoundSubqueryExpression& expr,
-                                                LogicalOperator& root,
-                                                LogicalOperator& plan) {
-  auto& context = binder.context;
+bool ComparesWithExtremes(const BoundSubqueryExpression& expr) {
   const auto& types = expr.GetChildTargets();
-  auto fields = expr.GetChildren().size() == types.size()
-                  ? std::move(expr.GetChildrenMutable())
-                  : RowFields(binder, expr);
-  auto columns = SubqueryColumns(binder, expr, plan);
-
-  std::vector<bool> can_be_null(types.size());
-  if (expr.GetNullAnswer() == NullAnswer::ReadAsTrue) {
-    NotNullExpressionAnalyzer outer(context, root);
-    NotNullExpressionAnalyzer inner(context, plan);
-    for (idx_t i = 0; i < types.size(); i++) {
-      can_be_null[i] = !outer.IsNotNull(root, *fields[i]) ||
-                       !inner.IsNotNull(plan, *columns[i]);
-    }
-  }
-  PushCollations(context, expr, fields);
-  PushCollations(context, expr, columns);
-
-  Expressions comparisons;
-  comparisons.reserve(types.size());
-  for (idx_t i = 0; i < types.size(); i++) {
-    ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-      fields[i],
-      [&](BoundColumnRefExpression& column, std::unique_ptr<Expression>&) {
-        column.DepthMutable()++;
-        expr.GetBinder()->AddCorrelatedColumn(CorrelatedColumnInfo(column));
-      });
-    auto comparison = BoundComparisonExpression::Create(
-      expr.ComparisonType(), std::move(fields[i]), std::move(columns[i]));
-    if (can_be_null[i]) {
-      comparison = BoundComparisonExpression::Create(
-        ExpressionType::COMPARE_DISTINCT_FROM, std::move(comparison),
-        Constant(Value::BOOLEAN(false)));
-    }
-    comparisons.push_back(std::move(comparison));
-  }
-  return Combine(expr.ComparisonType() == ExpressionType::COMPARE_EQUAL
-                   ? ExpressionType::CONJUNCTION_AND
-                   : ExpressionType::CONJUNCTION_OR,
-                 std::move(comparisons));
+  const bool is_row = types.size() > 1;
+  const auto comparison = expr.ComparisonType();
+  return expr.GetChildren().size() == types.size() &&
+         (IsOrderingComparison(comparison) ||
+          (is_row && comparison == ExpressionType::COMPARE_NOTEQUAL)) &&
+         !((is_row || !expr.IsCorrelated()) && HoldsUnion(types));
 }
 
-bool TryMoveBelow(const LogicalProjection& projection,
-                  std::unique_ptr<Expression>& condition) {
-  const auto shown = [&](const BoundColumnRefExpression& column) {
-    return column.Binding().table_index == projection.table_index
-             ? optional_ptr(projection.GetExpression(column.Binding()))
-             : nullptr;
-  };
-  bool can_move = !condition->CanThrow();
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-    *condition, [&](const BoundColumnRefExpression& column) {
-      const auto value = shown(column);
-      can_move =
-        can_move && (!value || (!value->IsVolatile() && !value->CanThrow()));
-    });
-  if (can_move) {
-    ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-      condition,
-      [&](BoundColumnRefExpression& column, std::unique_ptr<Expression>& slot) {
-        if (const auto value = shown(column)) {
-          slot = value->Copy();
-        }
-      });
-  }
-  return can_move;
+bool ComparesWithGreatest(ExpressionType comparison) {
+  return comparison == ExpressionType::COMPARE_LESSTHAN ||
+         comparison == ExpressionType::COMPARE_LESSTHANOREQUALTO;
 }
 
-void KeepRows(std::unique_ptr<LogicalOperator>& plan,
-              std::unique_ptr<Expression> condition) {
-  auto* input = &plan;
-  while ((*input)->type == LogicalOperatorType::LOGICAL_PROJECTION &&
-         TryMoveBelow(downCast<LogicalProjection>(**input), condition)) {
-    input = &(*input)->children[0];
+//! Compares the fields with the smallest or the greatest row of the columns.
+//! Where NULL loses against all values, this is true if any comparison is true.
+//! Where it wins, this is false only if all of them are false
+std::unique_ptr<Expression> CompareWithExtremeRow(
+  ClientContext& context, ExpressionType comparison,
+  SubqueryAggregates& aggregates, const ComparedValues& values,
+  bool null_wins) {
+  const bool is_max = ComparesWithGreatest(comparison);
+  const bool nulls_first = is_max != null_wins;
+  Expressions entries;
+  for (const auto& column : values.inner) {
+    if (nulls_first) {
+      entries.push_back(std::make_unique<BoundOperatorExpression>(
+        ExpressionType::OPERATOR_IS_NOT_NULL, column->Copy()));
+    }
+    entries.push_back(column->Copy());
   }
-  if ((*input)->type == LogicalOperatorType::LOGICAL_FILTER) {
-    (*input)->expressions.push_back(std::move(condition));
+  const auto row = aggregates.Add(
+    is_max ? MaxFun::Name : MinFun::Name,
+    BindBuiltinScalarFunction(context, RowFun::Name, std::move(entries)));
+  Expressions fields;
+  Expressions columns;
+  for (idx_t i = 0; i < values.outer.size(); i++) {
+    fields.push_back(values.outer[i]->Copy());
+    Expressions position;
+    position.push_back(row->Copy());
+    position.push_back(
+      Constant(Value::BIGINT(nulls_first ? 2 * i + 2 : i + 1)));
+    columns.push_back(BindBuiltinScalarExpression(
+      context, StructExtractFun::Name, std::move(position)));
+  }
+  return RowComparison::Create(comparison, std::move(fields),
+                               std::move(columns));
+}
+
+//! Plans every comparison but =. Some row differs from a row, is smaller or is
+//! greater exactly when the smallest or the greatest one does
+std::unique_ptr<Expression> PlanAgainstExtremes(
+  Binder& binder, const BoundSubqueryExpression& expr,
+  std::unique_ptr<LogicalOperator>& plan) {
+  const auto comparison = expr.ComparisonType();
+  const auto values = ValuesToCompare(binder, expr, *plan, false);
+  const bool tells_null = expr.GetNullAnswer() != NullAnswer::ReadAsFalse;
+  SubqueryAggregates aggregates(binder);
+  std::unique_ptr<Expression> answer;
+  auto if_null = Constant(Value(LogicalType::BOOLEAN));
+  if (comparison == ExpressionType::COMPARE_NOTEQUAL) {
+    for (idx_t i = 0; i < values.outer.size(); i++) {
+      const auto& column = *values.inner[i];
+      answer = BoundConjunctionExpression::Combine(
+        ExpressionType::CONJUNCTION_OR, std::move(answer),
+        std::make_unique<BoundOperatorExpression>(
+          ExpressionType::OPERATOR_NOT,
+          BoundBetweenExpression::Create(
+            values.outer[i]->Copy(),
+            aggregates.Add(MaxFun::Name, column.Copy()),
+            aggregates.Add(MinFun::Name, column.Copy()), true, true)));
+    }
+  } else if (values.outer.size() == 1) {
+    answer = BoundComparisonExpression::Create(
+      comparison, values.outer[0]->Copy(),
+      aggregates.Add(
+        ComparesWithGreatest(comparison) ? MaxFun::Name : MinFun::Name,
+        values.inner[0]->Copy()));
   } else {
-    auto filter = std::make_unique<LogicalFilter>(std::move(condition));
-    filter->AddChild(std::move(*input));
-    *input = std::move(filter);
+    answer = CompareWithExtremeRow(binder.context, comparison, aggregates,
+                                   values, false);
+    if (tells_null && !IsVolatileRow(expr)) {
+      if_null = CompareWithExtremeRow(binder.context, comparison, aggregates,
+                                      values, true);
+    }
   }
-  LogicalFilter::SplitPredicates((*input)->expressions);
-}
-
-void PlanRowEquality(Binder& binder, BoundSubqueryExpression& expr,
-                     LogicalOperator& root,
-                     std::unique_ptr<LogicalOperator>& plan) {
-  auto condition = CompareWithOuterRow(binder, expr, root, *plan);
-  if (expr.GetNullAnswer() != NullAnswer::Kept) {
-    KeepRows(plan, std::move(condition));
-    expr.SubqueryTypeMutable() = SubqueryType::EXISTS;
-    return;
+  if (tells_null) {
+    const auto row_count = aggregates.Add(CountStarFun::Name);
+    std::unique_ptr<Expression> has_null;
+    for (const auto& column : values.inner) {
+      has_null = BoundConjunctionExpression::Combine(
+        ExpressionType::CONJUNCTION_OR, std::move(has_null),
+        BoundComparisonExpression::Create(
+          ExpressionType::COMPARE_GREATERTHAN, row_count->Copy(),
+          aggregates.Add(CountFun::Name, column->Copy())));
+    }
+    answer = AnswerOfAny(*row_count, std::move(answer), std::move(has_null),
+                         std::move(if_null));
   }
-  SubqueryFacts facts(binder);
-  auto is_null = facts.Add(
-    BoolOrFun::Name, NullTest(ExpressionType::OPERATOR_IS_NULL, *condition));
-  auto is_true = facts.Add(BoolOrFun::Name, std::move(condition));
-  std::move(facts).AggregateOver(plan);
-  Expressions value;
-  value.push_back(
-    TrueOrNull(expr.GetNullAnswer(), std::move(is_true), std::move(is_null)));
-  auto projection = std::make_unique<LogicalProjection>(
-    binder.GenerateTableIndex(), std::move(value));
-  projection->AddChild(std::move(plan));
-  plan = std::move(projection);
-  expr.SubqueryTypeMutable() = SubqueryType::SCALAR;
+  std::move(aggregates).PlaceAbove(plan);
+  return answer;
 }
 
 }  // namespace
-
-static bool IsExtremumRewriteValid(const BoundSubqueryExpression& expr) {
-  const bool compares_rows = expr.GetChildTypes().size() > 1;
-  if (expr.GetChildren().size() != 1 || expr.GetChildren()[0]->IsVolatile() ||
-      (compares_rows && !RowCall(*expr.GetChildren()[0]))) {
-    return false;
-  }
-  if (!expr.IsCorrelated() &&
-      expr.GetChildTargets()[0].id() == LogicalTypeId::UNION) {
-    return false;
-  }
-  const auto comparison = expr.ComparisonType();
-  return IsOrderingComparison(comparison) ||
-         (compares_rows && comparison == ExpressionType::COMPARE_NOTEQUAL);
-}
-
-static std::unique_ptr<Expression> PlanExtremumRewrite(
-  Binder& binder, BoundSubqueryExpression& expr,
-  std::unique_ptr<LogicalOperator>& plan) {
-  if (expr.GetChildTypes().size() > 1) {
-    return expr.ComparisonType() == ExpressionType::COMPARE_NOTEQUAL
-             ? PlanRowInequality(binder, expr, plan)
-             : PlanRowExtremum(binder, expr, plan);
-  }
-  auto& child_type = expr.GetChildTypes()[0];
-  auto plan_columns = plan->GetColumnBindings();
-  D_ASSERT(plan_columns.size() == 1);
-  auto plan_column = plan_columns[0];
-
-  std::vector<std::unique_ptr<Expression>> aggregate_list;
-
-  auto bound_colref =
-    std::make_unique<BoundColumnRefExpression>(child_type, plan_column);
-
-  FunctionBinder function_binder(binder);
-  // 1. MIN or MAX
-  auto cmp_type = expr.ComparisonType();
-  bool is_min = (cmp_type == ExpressionType::COMPARE_GREATERTHAN ||
-                 cmp_type == ExpressionType::COMPARE_GREATERTHANOREQUALTO);
-
-  auto& compare_type = expr.GetChildTargets()[0];
-  auto collated_child = BoundCastExpression::AddCastToType(
-    binder, bound_colref->Copy(), compare_type);
-  const auto collated = ExpressionBinder::PushCollation(
-    binder.context, collated_child, compare_type);
-  std::vector<std::unique_ptr<Expression>> min_max_children;
-  min_max_children.push_back(collated ? std::move(collated_child)
-                                      : bound_colref->Copy());
-
-  auto extremum_fun = GetBuiltinAggregateFunction(
-    binder.context, is_min ? MinFun::Name : MaxFun::Name,
-    {min_max_children[0]->GetReturnType()});
-  auto extremum_aggr = function_binder.BindAggregateFunction(
-    std::move(extremum_fun), std::move(min_max_children), nullptr,
-    AggregateType::NON_DISTINCT);
-  auto extremum_type = extremum_aggr->GetReturnType();
-  aggregate_list.push_back(std::move(extremum_aggr));
-
-  // 2. count_star = COUNT(*)
-  auto count_star_aggr = function_binder.BindAggregateFunction(
-    GetBuiltinAggregateFunction(binder.context, CountStarFun::Name, {}), {},
-    nullptr, AggregateType::NON_DISTINCT);
-  aggregate_list.push_back(std::move(count_star_aggr));
-
-  // 3. count_child = COUNT(child)
-  std::vector<std::unique_ptr<Expression>> count_child_children;
-  count_child_children.push_back(bound_colref->Copy());
-  auto count_fun = GetBuiltinAggregateFunction(
-    binder.context, CountFun::Name, {count_child_children[0]->GetReturnType()});
-  auto count_child_aggr = function_binder.BindAggregateFunction(
-    std::move(count_fun), std::move(count_child_children), nullptr,
-    AggregateType::NON_DISTINCT);
-  aggregate_list.push_back(std::move(count_child_aggr));
-
-  auto aggr_index = binder.GenerateTableIndex();
-  auto aggregate = std::make_unique<LogicalAggregate>(
-    binder.GenerateTableIndex(), aggr_index, std::move(aggregate_list));
-  aggregate->AddChild(std::move(plan));
-  plan = std::move(aggregate);
-
-  auto count_star_ref = std::make_unique<BoundColumnRefExpression>(
-    LogicalType::BIGINT, ColumnBinding(aggr_index, ProjectionIndex(1)));
-  auto count_child_ref = std::make_unique<BoundColumnRefExpression>(
-    LogicalType::BIGINT, ColumnBinding(aggr_index, ProjectionIndex(2)));
-  // reference the aggregate by the type it actually produces, not by the
-  // subquery column type
-  auto extremum_ref = std::make_unique<BoundColumnRefExpression>(
-    extremum_type, ColumnBinding(aggr_index, ProjectionIndex(0)));
-
-  auto& x_expr = *expr.GetChildrenMutable()[0];
-
-  auto false_val =
-    std::make_unique<BoundConstantExpression>(Value::BOOLEAN(false));
-  auto null_val =
-    std::make_unique<BoundConstantExpression>(Value(LogicalType::BOOLEAN));
-  auto true_val =
-    std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true));
-
-  // 5. ELSE FALSE
-  std::unique_ptr<Expression> current_else = false_val->Copy();
-
-  // 4. WHEN count_star > count_child THEN NULL
-  std::unique_ptr<Expression> count_star_gt_count_child =
-    BoundComparisonExpression::Create(ExpressionType::COMPARE_GREATERTHAN,
-                                      count_star_ref->Copy(),
-                                      count_child_ref->Copy());
-  current_else = std::make_unique<BoundCaseExpression>(
-    std::move(count_star_gt_count_child), null_val->Copy(),
-    std::move(current_else));
-
-  // 3. WHEN X > MIN(Y) THEN TRUE
-  auto x_key =
-    BoundCastExpression::AddCastToType(binder, x_expr.Copy(), compare_type);
-  std::unique_ptr<Expression> extremum_key = std::move(extremum_ref);
-  if (collated) {
-    ExpressionBinder::PushCollation(binder.context, x_key, compare_type);
-  } else {
-    extremum_key = BoundCastExpression::AddCastToType(
-      binder, std::move(extremum_key), compare_type);
-  }
-  std::unique_ptr<Expression> x_op_min = BoundComparisonExpression::Create(
-    cmp_type, std::move(x_key), std::move(extremum_key));
-
-  current_else = std::make_unique<BoundCaseExpression>(
-    std::move(x_op_min), true_val->Copy(), std::move(current_else));
-
-  // 2. WHEN X IS NULL THEN NULL
-  std::unique_ptr<Expression> x_is_null =
-    std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL,
-                                              x_expr.Copy());
-  current_else = std::make_unique<BoundCaseExpression>(
-    std::move(x_is_null), null_val->Copy(), std::move(current_else));
-
-  // 1. WHEN count_star == 0 THEN FALSE
-  auto zero_val = std::make_unique<BoundConstantExpression>(Value::BIGINT(0));
-  std::unique_ptr<Expression> count_star_is_zero =
-    BoundComparisonExpression::Create(ExpressionType::COMPARE_EQUAL,
-                                      count_star_ref->Copy(),
-                                      std::move(zero_val));
-  current_else = std::make_unique<BoundCaseExpression>(
-    std::move(count_star_is_zero), false_val->Copy(), std::move(current_else));
-
-  // 0. WHEN count_star IS NULL THEN FALSE (for correlated empty groups)
-  std::unique_ptr<Expression> count_star_is_null =
-    std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL,
-                                              count_star_ref->Copy());
-  current_else = std::make_unique<BoundCaseExpression>(
-    std::move(count_star_is_null), false_val->Copy(), std::move(current_else));
-
-  return current_else;
-}
 
 static bool IsMultiColumnTuple(const LogicalType& type) {
   return type.id() == LogicalTypeId::TUPLE &&
@@ -808,8 +529,8 @@ static std::unique_ptr<Expression> PlanUncorrelatedSubquery(
     }
     default: {
       D_ASSERT(expr.GetSubqueryType() == SubqueryType::ANY);
-      if (IsExtremumRewriteValid(expr)) {
-        auto result = PlanExtremumRewrite(binder, expr, plan);
+      if (ComparesWithExtremes(expr)) {
+        auto result = PlanAgainstExtremes(binder, expr, plan);
         root = LogicalCrossProduct::Create(std::move(root), std::move(plan));
         return result;
       }
@@ -817,80 +538,18 @@ static std::unique_ptr<Expression> PlanUncorrelatedSubquery(
       // we generate a MARK join that results in either (TRUE, FALSE or NULL)
       // subquery has NULL values -> result is (TRUE or NULL)
       // subquery has no NULL values -> result is (TRUE, FALSE or NULL [if input
-      // is NULL]) fetch the column bindings
-      auto plan_columns = plan->GetColumnBindings();
-
-      // then we generate the MARK join with the subquery
+      // is NULL])
+      auto values =
+        ValuesToCompare(binder, expr, *plan, ComparesAsOneValue(expr));
       auto mark_index = binder.GenerateTableIndex();
       auto join = std::make_unique<LogicalComparisonJoin>(JoinType::MARK);
       join->mark_index = mark_index;
       join->AddChild(std::move(root));
       join->AddChild(std::move(plan));
-
-      // create the JOIN condition
-      // Special case: if we have a single struct child and multiple types,
-      // this means we kept the struct intact for ordered comparison (e.g.,
-      // (a,b) < ANY(...)) We need to construct a corresponding struct on the
-      // RHS from the subquery columns
-      if (expr.GetChildren().size() == 1 && expr.GetChildTypes().size() > 1) {
-        // Construct a struct on the RHS from the subquery columns
-        std::vector<std::unique_ptr<Expression>> struct_children;
-        struct_children.reserve(expr.GetChildTypes().size());
-        for (idx_t i = 0; i < expr.GetChildTypes().size(); i++) {
-          auto& child_type = expr.GetChildTypes()[i];
-          auto& compare_type = expr.GetChildTargets()[i];
-          auto colref = BoundCastExpression::AddCastToType(
-            binder,
-            std::make_unique<BoundColumnRefExpression>(child_type,
-                                                       plan_columns[i]),
-            compare_type);
-          struct_children.push_back(std::move(colref));
-        }
-
-        // Create a struct expression from the subquery columns using the "row"
-        // function
-        FunctionBinder function_binder(binder);
-        auto struct_expr = BindBuiltinScalarFunction(
-          binder.context, RowFun::Name, std::move(struct_children));
-
-        JoinCondition cond(std::move(expr.GetChildrenMutable()[0]),
-                           std::move(struct_expr), expr.ComparisonType());
-
-        // push collations
-        const auto collation_type =
-          ExpressionBinder::ComparisonCollationType(cond.GetComparisonType());
-        ExpressionBinder::PushCollation(binder.context, cond.LeftReference(),
-                                        cond.GetLHS().GetReturnType(),
-                                        collation_type);
-        ExpressionBinder::PushCollation(binder.context, cond.RightReference(),
-                                        cond.GetRHS().GetReturnType(),
-                                        collation_type);
-
-        join->conditions.push_back(std::move(cond));
-      } else {
-        // Standard case: compare each child separately
-        for (idx_t child_idx = 0; child_idx < expr.GetChildren().size();
-             child_idx++) {
-          auto& child_type = expr.GetChildTypes()[child_idx];
-          auto& compare_type = expr.GetChildTargets()[child_idx];
-          auto right_expr = BoundCastExpression::AddCastToType(
-            binder,
-            std::make_unique<BoundColumnRefExpression>(child_type,
-                                                       plan_columns[child_idx]),
-            compare_type);
-          JoinCondition cond(std::move(expr.GetChildrenMutable()[child_idx]),
-                             std::move(right_expr), expr.ComparisonType());
-
-          // push collations
-          const auto collation_type =
-            ExpressionBinder::ComparisonCollationType(cond.GetComparisonType());
-          ExpressionBinder::PushCollation(binder.context, cond.LeftReference(),
-                                          compare_type, collation_type);
-          ExpressionBinder::PushCollation(binder.context, cond.RightReference(),
-                                          compare_type, collation_type);
-
-          join->conditions.push_back(std::move(cond));
-        }
+      for (idx_t i = 0; i < values.outer.size(); i++) {
+        join->conditions.emplace_back(std::move(values.outer[i]),
+                                      std::move(values.inner[i]),
+                                      expr.ComparisonType());
       }
       root = std::move(join);
 
@@ -1072,22 +731,85 @@ PulledUpValue PullUpValue(ClientContext& context,
 
 }  // namespace
 
-static bool IsRowEquality(const BoundSubqueryExpression& expr) {
-  const auto& children = expr.GetChildren();
-  return expr.GetChildTypes().size() > 1 &&
-         (expr.ComparisonType() == ExpressionType::COMPARE_EQUAL ||
-          expr.ComparisonType() == ExpressionType::COMPARE_NOTEQUAL) &&
-         (children.size() > 1 || RowCall(*children[0])) &&
-         absl::c_none_of(children,
-                         [](const auto& child) { return child->IsVolatile(); });
+//! The conditions of a join that answers `row = ANY (subquery)`, or none if
+//! that needs to tell false from NULL
+static std::unique_ptr<Expression> MatchFields(
+  Binder& binder, const BoundSubqueryExpression& expr, LogicalOperator& root,
+  LogicalOperator& plan) {
+  const auto answer = expr.GetNullAnswer();
+  auto values = ValuesToCompare(binder, expr, plan, false);
+  NotNullExpressionAnalyzer analyzer(binder.context);
+  std::unique_ptr<Expression> conditions;
+  for (idx_t i = 0; i < values.outer.size(); i++) {
+    auto& field = values.outer[i];
+    auto& column = values.inner[i];
+    const bool can_be_null =
+      answer != NullAnswer::ReadAsFalse &&
+      !(analyzer.IsNotNull(root, *field) && analyzer.IsNotNull(plan, *column));
+    if (can_be_null && (answer == NullAnswer::Kept || IsVolatileRow(expr))) {
+      return nullptr;
+    }
+    const bool rejects_null = can_be_null || answer == NullAnswer::ReadAsFalse;
+    auto condition = BoundComparisonExpression::Create(
+      rejects_null ? ExpressionType::COMPARE_EQUAL
+                   : ExpressionType::COMPARE_NOT_DISTINCT_FROM,
+      std::move(field), std::move(column));
+    if (can_be_null) {
+      condition = std::make_unique<BoundOperatorExpression>(
+        ExpressionType::OPERATOR_COALESCE, LogicalType::BOOLEAN,
+        std::move(condition), Constant(Value::BOOLEAN(true)));
+    }
+    conditions = BoundConjunctionExpression::Combine(
+      ExpressionType::CONJUNCTION_AND, std::move(conditions),
+      std::move(condition));
+  }
+  return conditions;
+}
+
+//! Makes `row = ANY (subquery)` a scalar subquery that compares the row with
+//! all of its rows
+static void CompareInside(Binder& binder, BoundSubqueryExpression& expr,
+                          std::unique_ptr<LogicalOperator>& plan) {
+  auto values = ValuesToCompare(binder, expr, *plan, false);
+  for (auto& field : values.outer) {
+    ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+      field,
+      [&](BoundColumnRefExpression& column, std::unique_ptr<Expression>&) {
+        column.DepthMutable()++;
+        expr.GetBinder()->AddCorrelatedColumn(CorrelatedColumnInfo(column));
+      });
+  }
+  auto comparison = RowComparison::Create(
+    expr.ComparisonType(), std::move(values.outer), std::move(values.inner));
+  SubqueryAggregates aggregates(binder);
+  auto has_null = aggregates.Add(
+    BoolOrFun::Name, std::make_unique<BoundOperatorExpression>(
+                       ExpressionType::OPERATOR_IS_NULL, comparison->Copy()));
+  auto is_true = aggregates.Add(BoolOrFun::Name, std::move(comparison));
+  Expressions answer;
+  answer.push_back(AnswerOfAny(*aggregates.Add(CountStarFun::Name),
+                               std::move(is_true), std::move(has_null),
+                               Constant(Value(LogicalType::BOOLEAN))));
+  std::move(aggregates).PlaceAbove(plan);
+  auto projection = std::make_unique<LogicalProjection>(
+    binder.GenerateTableIndex(), std::move(answer));
+  projection->AddChild(std::move(plan));
+  plan = std::move(projection);
+  expr.SubqueryTypeMutable() = SubqueryType::SCALAR;
 }
 
 static std::unique_ptr<Expression> PlanCorrelatedSubquery(
   Binder& binder, BoundSubqueryExpression& expr,
   std::unique_ptr<LogicalOperator>& root,
   std::unique_ptr<LogicalOperator> plan) {
-  if (expr.GetSubqueryType() == SubqueryType::ANY && IsRowEquality(expr)) {
-    PlanRowEquality(binder, expr, *root, plan);
+  std::unique_ptr<Expression> condition;
+  if (expr.GetSubqueryType() == SubqueryType::ANY &&
+      expr.GetChildTypes().size() > 1 && !ComparesAsOneValue(expr) &&
+      !HoldsUnion(expr.GetChildTargets())) {
+    condition = MatchFields(binder, expr, *root, *plan);
+    if (!condition && !IsVolatileRow(expr)) {
+      CompareInside(binder, expr, plan);
+    }
   }
   auto& correlated_columns = expr.GetBinder()->correlated_columns;
   const auto read_columns = correlated_columns.size();
@@ -1168,11 +890,10 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(
     default: {
       D_ASSERT(expr.GetSubqueryType() == SubqueryType::ANY);
 
-      if (IsExtremumRewriteValid(expr)) {
-        auto result = PlanExtremumRewrite(binder, expr, plan);
-        // For the extremum rewrite, we treat the correlated subquery just like
-        // a SCALAR query. It produces a single aggregated result per RHS
-        // execution.
+      if (ComparesWithExtremes(expr)) {
+        auto result = PlanAgainstExtremes(binder, expr, plan);
+        // We treat the correlated subquery just like a SCALAR query. It
+        // produces a single aggregated result per RHS execution.
         auto dependent_join = CreateDependentJoin(
           correlated_columns, JoinType::SINGLE, std::move(root), deduplicate);
         dependent_join->any_join = false;
@@ -1195,36 +916,20 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(
       dependent_join->mark_index = mark_index;
       dependent_join->any_join = true;
 
-      if (IsMultiColumnComparison(expr)) {
-        // FIXME: the code to generate the plan here is actually correct
-        // the problem is in the hash join - specifically
-        // PhysicalHashJoin::InitializeHashTable this contains code that is
-        // hard-coded for a single comparison this needs to be generalized to
-        // get this to work
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG(
-            "Correlated IN/ANY/ALL with multiple columns not yet supported"),
-          CURSOR_POS(expr));
+      if (!condition) {
+        if (IsMultiColumnComparison(expr)) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG(
+              "Correlated IN/ANY/ALL with multiple columns not yet supported"),
+            CURSOR_POS(expr));
+        }
+        auto values = ValuesToCompare(binder, expr, *plan, false);
+        condition = BoundComparisonExpression::Create(
+          expr.ComparisonType(), std::move(values.outer[0]),
+          std::move(values.inner[0]));
       }
-
-      auto plan_columns = plan->GetColumnBindings();
-      D_ASSERT(expr.GetChildren().size() == 1);
-      auto left_expr = std::move(expr.GetChildrenMutable()[0]);
-      auto& child_type = expr.GetChildTypes()[0];
-      auto& compare_type = expr.GetChildTargets()[0];
-      auto right_expr = BoundCastExpression::AddCastToType(
-        binder,
-        std::make_unique<BoundColumnRefExpression>(child_type, plan_columns[0]),
-        compare_type);
-      const auto collation_type =
-        ExpressionBinder::ComparisonCollationType(expr.ComparisonType());
-      ExpressionBinder::PushCollation(binder.context, left_expr, compare_type,
-                                      collation_type);
-      ExpressionBinder::PushCollation(binder.context, right_expr, compare_type,
-                                      collation_type);
-      dependent_join->condition = BoundComparisonExpression::Create(
-        expr.ComparisonType(), std::move(left_expr), std::move(right_expr));
+      dependent_join->condition = std::move(condition);
 
       dependent_join->AddChild(std::move(plan));
       root = std::move(dependent_join);

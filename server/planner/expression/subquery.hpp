@@ -18,6 +18,8 @@
 
 namespace duckdb {
 
+//! What the query around a subquery makes of the answer NULL: a condition reads
+//! it as false, and below a NOT as true
 enum class NullAnswer : uint8_t {
   Kept,
   ReadAsFalse,

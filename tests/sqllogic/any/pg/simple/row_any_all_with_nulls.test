@@ -184,6 +184,21 @@ calls
 
 
 query
+SELECT nextval('raa_seq') < ANY (SELECT 12) AS one, (nextval('raa_seq'), 0) > ALL (SELECT 13, 0) AS pair, (nextval('raa_seq'), 0) <> ANY (SELECT 13, 0) AS other FROM generate_series(1, 2);
+----
+one	pair	other
+t	f	f
+f	t	t
+
+
+query
+SELECT currval('raa_seq') AS calls;
+----
+calls
+16
+
+
+query
 SELECT count(*) BETWEEN 1 AND 999 AS some FROM generate_series(1, 1000) WHERE random() < ANY (SELECT 0.5);
 ----
 some

@@ -61,9 +61,9 @@ static void ReadNullAs(NullAnswer answer, Expression& condition) {
 std::unique_ptr<LogicalOperator> Binder::PlanFilter(
   std::unique_ptr<Expression> condition,
   std::unique_ptr<LogicalOperator> root) {
-  ReadNullAs(NullAnswer::ReadAsFalse, *condition);
   auto filter = std::make_unique<LogicalFilter>(std::move(condition));
   for (auto& conjunct : filter->expressions) {
+    ReadNullAs(NullAnswer::ReadAsFalse, *conjunct);
     PlanSubqueries(conjunct, root);
   }
   filter->AddChild(std::move(root));

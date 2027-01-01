@@ -103,7 +103,6 @@ ORDER BY i;
 2	t
 3	f
 
-onlyif duckdb
 statement error not yet supported
 SELECT i, (union_value(num := 1)::UNION(num INT, str VARCHAR), 2) <> ANY (
 	SELECT u, v
@@ -111,17 +110,6 @@ SELECT i, (union_value(num := 1)::UNION(num INT, str VARCHAR), 2) <> ANY (
 	WHERE rhs.k = outer_t.i
 )
 FROM (VALUES (1)) outer_t(i);
-
-skipif duckdb
-query
-SELECT i, (union_value(num := 1)::UNION(num INT, str VARCHAR), 2) <> ANY (
-	SELECT u, v
-	FROM (VALUES (1, union_value(num := 1)::UNION(num INT, str VARCHAR), 3)) rhs(k, u, v)
-	WHERE rhs.k = outer_t.i
-)
-FROM (VALUES (1)) outer_t(i);
-----
-1	t
 
 statement error not yet supported
 SELECT row(a, b) <> ANY (

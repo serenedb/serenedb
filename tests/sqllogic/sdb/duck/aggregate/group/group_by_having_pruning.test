@@ -24,19 +24,19 @@ EXPLAIN SELECT k, sum(v) FROM having_rows GROUP BY k HAVING sum(v) >= 263000000
 physical_plan	<REGEX>:.*Having: sum[a-z_]*\([^)]*\) >= 263000000.*
 
 query
-EXPLAIN SELECT k, max(v) FROM having_rows GROUP BY k HAVING max(v) > 22900
+EXPLAIN SELECT k, max(v + 1) FROM having_rows GROUP BY k HAVING max(v + 1) > 22901
 ----
-physical_plan	<REGEX>:.*Having: max\([^)]*\) > 22900.*
+physical_plan	<REGEX>:.*Having: max\([^)]*\) > 22901.*
 
 query
-EXPLAIN SELECT k, min(neg) FROM having_rows GROUP BY k HAVING min(neg) < -22900
+EXPLAIN SELECT k, min(neg - 1) FROM having_rows GROUP BY k HAVING min(neg - 1) < -22901
 ----
-physical_plan	<REGEX>:.*Having: min\([^)]*\) < -22900.*
+physical_plan	<REGEX>:.*Having: min\([^)]*\) < -22901.*
 
 query
-EXPLAIN SELECT k, max(d) FROM having_rows GROUP BY k HAVING max(d) >= 11450
+EXPLAIN SELECT k, max(d * 2) FROM having_rows GROUP BY k HAVING max(d * 2) >= 22900
 ----
-physical_plan	<REGEX>:.*Having: max\([^)]*\) >= 11450.*
+physical_plan	<REGEX>:.*Having: max\([^)]*\) >= 22900.*
 
 query
 EXPLAIN SELECT k, min(neg) FROM having_rows GROUP BY k HAVING min(neg) > -5

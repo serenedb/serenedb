@@ -20,7 +20,8 @@
 
 #include "server/execution/expression/constant_in_list.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+
 #include <array>
 #include <span>
 
@@ -111,12 +112,11 @@ bool ConstantInList::Supports(const BoundOperatorExpression& expr) {
   }
   const auto& type = children[0]->GetReturnType();
   return Supports(type) &&
-         std::all_of(children.begin() + 1, children.end(),
-                     [&](const auto& child) {
-                       return child->GetExpressionClass() ==
-                                ExpressionClass::BOUND_CONSTANT &&
-                              child->GetReturnType() == type;
-                     });
+         absl::c_all_of(std::span{children}.subspan(1), [&](const auto& child) {
+           return child->GetExpressionClass() ==
+                    ExpressionClass::BOUND_CONSTANT &&
+                  child->GetReturnType() == type;
+         });
 }
 
 bool ConstantInList::TryExecute(const BoundOperatorExpression& expr,

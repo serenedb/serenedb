@@ -70,11 +70,11 @@ static void ListResizeFunction(DataChunk& args, ExpressionState& state,
   const bool scalar_default =
     defaults && !nested &&
     (!select_default || defaults->GetVectorType() == VectorType::FLAT_VECTOR);
-  constexpr auto kScalarBatch = std::min<idx_t>(
-    {STANDARD_VECTOR_SIZE, DEFAULT_STANDARD_VECTOR_SIZE, LIST_RESIZE_BATCH});
-  const idx_t batch_size = scalar_default ? kScalarBatch : LIST_RESIZE_BATCH;
+  const idx_t batch_size =
+    scalar_default ? STANDARD_VECTOR_SIZE : LIST_RESIZE_BATCH;
   idx_t total_child_size = target.size();
-  idx_t max_padding = scalar_default && select_default ? kScalarBatch : 0;
+  idx_t max_padding =
+    scalar_default && select_default ? STANDARD_VECTOR_SIZE : 0;
   for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
     auto list_entry = list_entries[row_idx];
     if (!list_entry.IsValid()) {
@@ -94,7 +94,7 @@ static void ListResizeFunction(DataChunk& args, ExpressionState& state,
   }
 
   ListVector::SetListSize(result, total_child_size);
-  absl::FixedArray<sel_t, kScalarBatch> rows(
+  absl::FixedArray<sel_t, STANDARD_VECTOR_SIZE> rows(
     std::min(max_padding, LIST_RESIZE_BATCH));
   const SelectionVector sel{select_default ? rows.data() : nullptr,
                             rows.size()};

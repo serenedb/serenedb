@@ -29,6 +29,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/prefetch.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/aggregate/group_pruning.hpp"
@@ -392,48 +393,40 @@ void GroupedAggregateHashTable::Resize(idx_t size) {
   Verify();
 }
 
-IRS_FORCE_INLINE static idx_t NextLine(const idx_t line, const hash_t hash,
-                                       const idx_t bitmask) {
+IRS_FORCE_INLINE static idx_t NextSlot(const ht_entry_t* const entries,
+                                       const idx_t bitmask, const hash_t hash,
+                                       const idx_t slot) {
+  using Slots = irs::simd::Vec<uint64_t, LINE_SLOTS>;
   static constexpr idx_t INCREMENT_BITS = 5;
   const auto lines = hash >> (64 - INCREMENT_BITS) | 1;
-  return (line + lines * LINE_SLOTS) & bitmask;
-}
-
-template<typename IS_WANTED>
-IRS_FORCE_INLINE static idx_t FindSlot(const ht_entry_t* const entries,
-                                       const idx_t bitmask, const hash_t hash,
-                                       IS_WANTED&& is_wanted) {
-  using Slots = irs::simd::Vec<uint64_t, LINE_SLOTS>;
-  const auto offset = hash % LINE_SLOTS;
-  for (auto line = (hash & bitmask) - offset;;
-       line = NextLine(line, hash, bitmask)) {
-    const uint32_t found =
-      irs::simd::MoveMask(is_wanted(irs::simd::Load<Slots>(entries + line)));
-    if (found != 0) [[likely]] {
-      const auto from_home = (found | found << LINE_SLOTS) >> offset;
-      return line + (offset + std::countr_zero(from_home)) % LINE_SLOTS;
+  const auto salt = ht_entry_t::ExtractSalt(hash);
+  const auto home = hash % LINE_SLOTS;
+  auto passed = (slot - home) % LINE_SLOTS + 1;
+  for (auto line = slot - slot % LINE_SLOTS;;
+       line = (line + lines * LINE_SLOTS) & bitmask) {
+    const auto slots = irs::simd::Load<Slots>(entries + line);
+    const auto wanted = irs::simd::MoveMask(
+      (slots == 0) | ((slots | ht_entry_t::POINTER_MASK) == salt));
+    const uint32_t from_home = std::rotr(wanted, home) >> passed << passed;
+    if (from_home != 0) [[likely]] {
+      return line + (home + std::countr_zero(from_home)) % LINE_SLOTS;
     }
+    passed = 0;
   }
-}
-
-IRS_FORCE_INLINE static idx_t NextSlot(const idx_t slot, const hash_t hash,
-                                       const idx_t bitmask) {
-  const auto offset = (slot + 1) % LINE_SLOTS;
-  const auto line = slot - slot % LINE_SLOTS;
-  return offset +
-         (offset == hash % LINE_SLOTS ? NextLine(line, hash, bitmask) : line);
 }
 
 IRS_FORCE_INLINE void GroupedAggregateHashTable::InsertRow(
   const data_ptr_t row_location) {
-  const auto is_free = [](const auto& slots)
-                         IRS_FORCE_INLINE { return slots == 0; };
   const auto hash = Load<hash_t>(row_location + hash_offset);
-  auto slot = ApplyBitMask(hash);
-  if (entries[slot].IsOccupied()) {
-    slot = FindSlot(entries, bitmask, hash, is_free);
+
+  // Find an empty entry
+  auto ht_offset = ApplyBitMask(hash);
+  D_ASSERT(ht_offset == hash % capacity);
+  while (entries[ht_offset].IsOccupied()) {
+    ht_offset = NextSlot(entries, bitmask, hash, ht_offset);
   }
-  auto& entry = entries[slot];
+  auto& entry = entries[ht_offset];
+  D_ASSERT(!entry.IsOccupied());
   entry.SetSalt(ht_entry_t::ExtractSalt(hash));
   entry.SetPointer(row_location);
   D_ASSERT(entry.IsOccupied());
@@ -1097,71 +1090,58 @@ struct FoundEntries {
 
 template<bool CREATE_MISSING>
 static FoundEntries FindSlots(ht_entry_t* const entries, const hash_t bitmask,
-                              const hash_t hashes[],
+                              const UnifiedVectorFormat& hashes,
                               const SelectionVector& rows, const idx_t count,
-                              uint64_t ht_offsets[],
+                              uint64_t* const ht_offsets,
                               SelectionVector& empty_vector,
                               SelectionVector& compare_vector) {
   D_ASSERT(bitmask + 1 >= LINE_SLOTS);
+  const auto* const hash_data = UnifiedVectorFormat::GetData<hash_t>(hashes);
   FoundEntries found;
-  const auto note = [&](idx_t row, idx_t slot, auto entry) IRS_FORCE_INLINE {
+  const auto note = [&](const idx_t row, const hash_t hash, const idx_t slot,
+                        const ht_entry_t entry) IRS_FORCE_INLINE {
     ht_offsets[row] = slot;
     if (entry.IsOccupied()) {
       compare_vector.set_index(found.to_compare++, row);
       return;
     }
     if constexpr (CREATE_MISSING) {
-      entries[slot].SetSalt(ht_entry_t::ExtractSalt(hashes[row]));
+      entries[slot].SetSalt(ht_entry_t::ExtractSalt(hash));
     }
     empty_vector.set_index(found.empty++, row);
   };
   if (rows.IsSet()) {
     for (idx_t i = 0; i < count; i++) {
       const auto row = rows.get_index_unsafe(i);
-      const auto salt = ht_entry_t::ExtractSalt(hashes[row]);
-      idx_t slot = ht_offsets[row];
-      do {
-        slot = NextSlot(slot, hashes[row], bitmask);
-      } while (entries[slot].IsOccupied() && entries[slot].GetSalt() != salt);
-      note(row, slot, entries[slot]);
+      const auto hash = hash_data[hashes.sel->get_index(row)];
+      const auto slot = NextSlot(entries, bitmask, hash, ht_offsets[row]);
+      note(row, hash, slot, entries[slot]);
     }
-  } else {
+    return found;
+  }
+  irs::Resolve(hashes.sel->IsSet(), [&]<bool HAS_SEL> IRS_FORCE_INLINE {
+    const auto hash_of = [&](const idx_t row) IRS_FORCE_INLINE {
+      return hash_data[HAS_SEL ? hashes.sel->get_index_unsafe(row) : row];
+    };
     VisitPrefetched(
       count, true,
       [&](const idx_t row)
-        IRS_FORCE_INLINE { return entries + (hashes[row] & bitmask); },
+        IRS_FORCE_INLINE { return entries + (hash_of(row) & bitmask); },
       [&](const idx_t row) IRS_FORCE_INLINE {
-        const auto salt = ht_entry_t::ExtractSalt(hashes[row]);
-        auto slot = hashes[row] & bitmask;
+        const auto hash = hash_of(row);
+        auto slot = hash & bitmask;
         auto entry = entries[slot];
-        if (entry.IsOccupied() && entry.GetSalt() != salt) {
-          if (row != 0 && hashes[row] == hashes[row - 1]) {
-            slot = ht_offsets[row - 1];
-          } else {
-            slot =
-              FindSlot(entries, bitmask, hashes[row],
-                       [&](const auto& slots) IRS_FORCE_INLINE {
-                         return (slots == 0) |
-                                ((slots | ht_entry_t::POINTER_MASK) == salt);
-                       });
-          }
+        if (entry.IsOccupied() &&
+            entry.GetSalt() != ht_entry_t::ExtractSalt(hash)) {
+          slot = row != 0 && hash == hash_of(row - 1)
+                   ? ht_offsets[row - 1]
+                   : NextSlot(entries, bitmask, hash, slot);
           entry = entries[slot];
         }
-        note(row, slot, entry);
+        note(row, hash, slot, entry);
       });
-  }
+  });
   return found;
-}
-
-static const hash_t* FlatHashes(Vector& hashes) {
-  if (hashes.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    const auto hash = *ConstantVector::GetData<hash_t>(hashes);
-    hashes.SetVectorType(VectorType::FLAT_VECTOR);
-    std::fill_n(FlatVector::GetDataMutable<hash_t>(hashes), hashes.size(),
-                hash);
-  }
-  hashes.Flatten();
-  return FlatVector::GetData<hash_t>(hashes);
 }
 
 idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
@@ -1206,6 +1186,8 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   auto& chunk_state = partitioned_append.chunk_state;
   TupleDataCollection::ToUnifiedFormat(chunk_state, state.group_chunk);
 
+  const auto& hashes = chunk_state.vector_data[key_count].unified;
+
   addresses_v.Flatten();
   const auto addresses = FlatVector::GetDataMutable<data_ptr_t>(addresses_v);
 
@@ -1228,7 +1210,6 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
     return chunk_size;
   }
 
-  const auto* const hashes = FlatHashes(group_hashes_v);
   const auto ht_offsets =
     FlatVector::GetDataMutable<uint64_t>(state.ht_offsets);
 
@@ -1377,7 +1358,8 @@ idx_t GroupedAggregateHashTable::LookupGroups(
   TupleDataCollection::ToUnifiedFormat(lookup_state.chunk_state,
                                        lookup_state.group_chunk);
 
-  const auto* const hashes = FlatHashes(lookup_state.hashes);
+  const auto& hashes =
+    lookup_state.chunk_state.vector_data[groups.ColumnCount()].unified;
   const auto ht_offsets =
     FlatVector::GetDataMutable<uint64_t>(lookup_state.ht_offsets);
   FlatVector::SetSize(lookup_state.addresses, chunk_size);
@@ -1947,7 +1929,7 @@ void GroupedAggregateHashTable::AdoptRows(
     const auto hash = Load<hash_t>(row + hash_offset);
     const auto salt = ht_entry_t::ExtractSalt(hash);
     for (auto ht_offset = ApplyBitMask(hash);;
-         ht_offset = NextSlot(ht_offset, hash, bitmask)) {
+         ht_offset = NextSlot(entries, bitmask, hash, ht_offset)) {
       auto& entry = entries[ht_offset];
       if (!entry.IsOccupied()) {
         entry.SetSalt(salt);

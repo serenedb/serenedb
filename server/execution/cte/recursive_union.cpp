@@ -188,10 +188,9 @@ void RecursiveCTEUnionState::SinkDistinct(DataChunk& chunk,
     lstate.partition_chunk.Reset();
     lstate.partition_chunk.Slice(
       chunk, lstate.partition_selections[partition_idx], partition_count);
-    VectorOperations::Copy(lstate.hashes, lstate.partition_hashes,
-                           lstate.partition_selections[partition_idx],
-                           partition_count, 0, 0);
-    FlatVector::SetSize(lstate.partition_hashes, partition_count);
+    lstate.partition_hashes.Slice(lstate.hashes,
+                                  lstate.partition_selections[partition_idx],
+                                  partition_count);
     auto& partition = *partitions[partition_idx];
     const auto new_group_count =
       KeepNewRows(partition.lock, lstate.partition_chunk, lstate.new_groups,

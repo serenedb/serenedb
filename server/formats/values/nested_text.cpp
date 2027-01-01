@@ -20,6 +20,7 @@
 
 #include "server/formats/values/nested_text.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 

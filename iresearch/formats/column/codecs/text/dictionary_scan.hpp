@@ -1351,10 +1351,8 @@ struct DictionaryScan final : SegmentScanState {
     const bool dense = sel_count * 4 + state.rows_left_out >= vector_count;
     auto& filter = *filter_state.executor;
     auto& strings = dictionary.Strings();
-    const bool few_rows = state.rows_to_come != 0 &&
-                          state.rows_to_come * kEntriesPerRow < dict_count &&
-                          (strings.Ready() || !strings.room);
-    const bool every_entry = !filter_state.can_throw && !few_rows;
+    const bool every_entry =
+      !filter_state.can_throw && !ReadsFew(state.rows_to_come);
     if (verdicts.Empty() || strings.BoundMoved()) {
       if (!strings.Resolve(filter, verdicts)) {
         if (every_entry && (dict_count < kLazyFilterEntries || dense ||
@@ -1437,6 +1435,17 @@ struct DictionaryScan final : SegmentScanState {
     if (!filter_state.can_throw && verdicts.MostlyFiltered(dict_count)) {
       FilterEveryEntry(*filter_state.executor);
     }
+  }
+
+  bool ReadsFew(uint64_t rows_to_come) {
+    if (rows_to_come == 0) {
+      return false;
+    }
+    auto& strings = dictionary.Strings();
+    const bool ready = strings.Ready();
+    const auto entries_per_row = ready ? kEntriesPerRow : kMeanChainWalk;
+    return (ready || !strings.room) &&
+           rows_to_come * entries_per_row < dict_count;
   }
 
   void FilterEveryEntry(duckdb::FilterExecutor& filter) {

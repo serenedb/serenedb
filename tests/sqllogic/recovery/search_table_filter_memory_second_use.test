@@ -381,8 +381,8 @@ SELECT column_name, string_agg(DISTINCT lower(compression), ',') = '${codec}' AS
 WHERE column_name IN ('line', 'other') AND segment_type <> 'VALIDITY' GROUP BY column_name ORDER BY column_name;
 ----
 column_name	packed_so
-line	true
-other	true
+line	t
+other	t
 
 foreach run 1 2 3
 
@@ -396,7 +396,7 @@ query
 SELECT (SELECT sum(id) FROM fms_${codec} WHERE line LIKE '%rare%' AND other LIKE '%${run}%') = (SELECT sum(id) FILTER (WHERE line LIKE '%rare%' AND other LIKE '%${run}%') FROM fms_${codec}) AS same;
 ----
 same
-true
+t
 
 endloop
 

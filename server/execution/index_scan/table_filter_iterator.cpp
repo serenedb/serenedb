@@ -743,7 +743,7 @@ IRS_FORCE_INLINE duckdb::idx_t ColFilterChain::ApplyAndNote(
   Memory::Col* kept = nullptr;
   if constexpr (For == NotesFor::EachFilter) {
     kept = &_memory->cols[&f - _cols.data()];
-    if (_memory->known && kept->slow && anchor >= kept->idle_until) {
+    if (_memory->known && kept->slow && anchor + span > kept->idle_until) {
       survivors = LeaveOut(f, *kept, anchor, span, sel, survivors);
       if (survivors == 0) {
         return 0;
@@ -769,13 +769,11 @@ duckdb::idx_t ColFilterChain::LeaveOut(Col& f, Memory::Col& kept,
                                        duckdb::SelectionVector& sel,
                                        duckdb::idx_t survivors) {
   const auto& known = *_memory->known;
+  const auto& block = f.checked;
+  const bool across = anchor < block.begin || anchor + span > block.end;
   auto& scan = f.scan.st;
   scan.rows_left_out = 0;
-  if (!f.nested) {
-    const auto& block = f.checked;
-    if (anchor < block.begin || anchor + span > block.end) {
-      return survivors;
-    }
+  if (!f.nested && !across) {
     bool pays = !scan.filtered_by_entry || f.scan.opened_block != block.block;
     if (std::exchange(kept.counted_until, block.end) != block.end) {
       const auto rows = known.CountOthers(anchor, block.end);
@@ -789,6 +787,9 @@ duckdb::idx_t ColFilterChain::LeaveOut(Col& f, Memory::Col& kept,
   }
   const auto live = known.KeepOthers(anchor, span, sel, survivors);
   scan.rows_left_out = survivors - live;
+  if (across) {
+    scan.rows_to_come = live;
+  }
   return live;
 }
 

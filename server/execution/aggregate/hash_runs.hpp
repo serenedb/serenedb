@@ -74,9 +74,13 @@ using HashRuns = std::span<const uint64_t>;
 
 class BinSet {
  public:
-  void Clear() { _words.fill(0); }
-  void Add(size_t bin, bool has) {
-    _words[bin / kBits] |= uint64_t{has} << (bin % kBits);
+  static constexpr size_t kBits = 64;
+
+  void Add(size_t bin) {
+    _words[bin / kBits] |= uint64_t{1} << (bin % kBits);
+  }
+  void SetWord(size_t first_bin, uint64_t bits) {
+    _words[first_bin / kBits] = bits;
   }
   bool Has(uint64_t run) const { return (WordOf(run) & 1) != 0; }
 
@@ -106,7 +110,6 @@ class BinSet {
   }
 
  private:
-  static constexpr size_t kBits = 64;
   static constexpr size_t kBlock = 8;
 
   uint64_t WordOf(uint64_t run) const {

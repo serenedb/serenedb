@@ -190,7 +190,7 @@ Winners::Winners(std::span<const RankedKey> keys)
   _keys.push_back(std::numeric_limits<uint64_t>::max());
   for (size_t slot = Count(); slot-- != 0;) {
     const size_t bin = HashRun::BinOf(_keys[slot]);
-    _bins.Add(bin, true);
+    _bins.Add(bin);
     _first_slots[bin] = static_cast<uint32_t>(slot);
   }
 }
@@ -425,7 +425,11 @@ void GroupCounts::ChooseFirstBins() {
   SDB_PARK_ONCE_ON_FAILURE("pause_in_search_of_winners");
   static constexpr size_t kSampledBins = 1024;
   static constexpr uint64_t kSpreadsToStandOut = 8;
-  _rows = absl::c_accumulate(_loads, uint64_t{0});
+  uint64_t most = 0;
+  for (const uint64_t load : _loads) {
+    _rows += load;
+    most = std::max(most, load);
+  }
   std::array<uint64_t, kSampledBins> sample;
   std::copy_n(_loads.data(), kSampledBins, sample.data());
   const auto quartile = [&](size_t n) {
@@ -438,8 +442,12 @@ void GroupCounts::ChooseFirstBins() {
   const uint64_t upper = quartile(3);
   const uint64_t spread = std::max(upper - typical, typical - lower);
   _usual_load = typical + kSpreadsToStandOut * spread;
-  _rounds.Start(_loads, _places, _usual_load, typical + 2 * spread);
-  PlanPasses(TakeBins());
+  if (most > _usual_load) {
+    _rounds.Start(_loads, _places, _usual_load, typical + 2 * spread);
+    PlanPasses(TakeBins());
+  } else {
+    PlanPasses(_rows);
+  }
   _first_pass = std::make_unique<Pass>(0, _parts, _searchers);
 }
 
@@ -447,33 +455,38 @@ uint64_t GroupCounts::TakeBins() {
   static constexpr uint64_t kLeastJoinedShare = 8;
   const auto range = _rounds.Taken(KeyRank::CountOf(_floor));
   const uint64_t usual_load = _usual_load;
-  _taken.Clear();
-  _joined.Clear();
   uint64_t most_left_out = 0;
-  size_t joined_bins = 0;
   uint64_t taken = 0;
   uint64_t joined = 0;
-  for (size_t bin = 0; bin < HashRun::kBins; ++bin) {
-    const uint64_t load = _loads[bin];
-    const bool takes = load >= range.low && load < range.high;
-    const bool joins = takes && load > usual_load;
-    _taken.Add(bin, takes);
-    _joined.Add(bin, joins);
-    joined_bins += joins;
-    taken += takes ? load : 0;
-    joined += joins ? load : 0;
-    most_left_out = std::max(most_left_out, load < range.low ? load : 0);
+  size_t joined_bins = 0;
+  for (size_t bin = 0; bin < HashRun::kBins; bin += BinSet::kBits) {
+    uint64_t takes = 0;
+    uint64_t joins = 0;
+    for (size_t i = 0; i < BinSet::kBits; ++i) {
+      const uint64_t load = _loads[bin + i];
+      const uint64_t is_taken = load >= range.low && load < range.high;
+      const uint64_t is_joined = is_taken & (load > usual_load);
+      takes |= is_taken << i;
+      joins |= is_joined << i;
+      taken += is_taken * load;
+      joined += is_joined * load;
+      most_left_out = std::max(most_left_out, load < range.low ? load : 0);
+    }
+    _taken.SetWord(bin, takes);
+    _joined.SetWord(bin, joins);
+    joined_bins += std::popcount(joins);
   }
-  _joined_bins = joined >= taken / kLeastJoinedShare ? joined_bins : 0;
-  if (_joined_bins == 0) {
-    _joined.Clear();
+  if (joined < taken / kLeastJoinedShare) {
+    joined_bins = 0;
+    _joined = {};
   }
+  _joined_bins = joined_bins;
   _most_left_out = most_left_out;
   return taken;
 }
 
 void GroupCounts::PlanPasses(uint64_t rows) {
-  static constexpr size_t kUsualParts = size_t{1} << 11;
+  static constexpr size_t kUsualParts = size_t{1} << 10;
   static constexpr size_t kMostParts = size_t{1} << 14;
   const auto runs =
     static_cast<size_t>(static_cast<double>(_runs) * static_cast<double>(rows) /

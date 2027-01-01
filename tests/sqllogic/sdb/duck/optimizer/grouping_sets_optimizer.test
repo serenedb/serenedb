@@ -1,5 +1,6 @@
 show-column-names false
 control comparemode duckdb
+control substitution on
 
 # description: Test the GroupingSetsOptimizer - cascading ROLLUP/CUBE/GROUPING SETS aggregations
 
@@ -36,3 +37,24 @@ physical_plan	<!REGEX>:.*combine_aggr.*
 
 statement ok
 SET disabled_optimizers='';
+
+statement ok
+CREATE TABLE amounts AS SELECT i % 3 AS region, i % 5 AS product, (i % 100 + 0.25)::DECIMAL(4, 2) AS d4, (i % 100 + 0.25)::DECIMAL(9, 2) AS d9,
+	(i % 100 + 0.25)::DECIMAL(18, 2) AS d18, (i % 100 + 0.25)::DECIMAL(38, 2) AS d38 FROM range(10000) r(i);
+
+foreach amount d4 d9 d18 d38
+
+query
+EXPLAIN SELECT region, product, sum(${amount}), avg(${amount}) FROM amounts GROUP BY ROLLUP (region, product);
+----
+physical_plan	<REGEX>:(?s).*EXPORT_STATE.*
+
+query
+SELECT region, sum(${amount}), round(avg(${amount}), 4) FROM amounts GROUP BY ROLLUP (region) ORDER BY region;
+----
+0	165866.50	49.75
+1	165800.25	49.745
+2	165833.25	49.755
+NULL	497500.00	49.75
+
+endloop

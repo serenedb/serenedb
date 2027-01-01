@@ -323,13 +323,21 @@ bool HasNoOverflowVariant(PhysicalType type) {
   return type == PhysicalType::INT32 || type == PhysicalType::INT64;
 }
 
+void UseNoOverflowVariant(BoundAggregateFunction& sum) {
+  const auto argument = sum.GetArguments()[0];
+  const auto result = sum.GetReturnType();
+  sum.ReplaceImplementation(GetSumAggregateNoOverflow(argument.InternalType()));
+  sum.GetArguments()[0] = argument;
+  sum.SetReturnType(result);
+}
+
 std::unique_ptr<FunctionData> SumNoOverflowBind(
   BindAggregateFunctionInput& input) {
   auto& arguments = input.GetArguments();
   const auto type = arguments[0]->GetReturnType().InternalType();
   auto logical = BindLogicalSum(input.GetClientContext(), arguments);
   if (HasNoOverflowVariant(type)) {
-    logical.function.ReplaceImplementation(GetSumAggregateNoOverflow(type));
+    UseNoOverflowVariant(logical.function);
   }
   input.GetBoundFunction() = std::move(logical.function);
   return std::move(logical.bind_data);
@@ -367,8 +375,7 @@ std::unique_ptr<BaseStatistics> SumPropagateStats(
     wide_negative > std::numeric_limits<int64_t>::min() &&
     wide_positive < std::numeric_limits<int64_t>::max();
   if (HasNoOverflowVariant(internal_type) && sum_fits_in_int64) {
-    expr.FunctionMutable().ReplaceImplementation(
-      GetSumAggregateNoOverflow(internal_type));
+    UseNoOverflowVariant(expr.FunctionMutable());
   }
 
   // Propagate stats.

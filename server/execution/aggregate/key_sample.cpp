@@ -54,14 +54,13 @@ double EstimateGroups(double known, const TimesDrawn& met,
 }
 
 double RarerThanTwice(const TimesDrawn& met, const RowsTogether& looked_at) {
-  const double least_thrice = std::sqrt(met.thrice) - 1;
-  if (least_thrice <= 0) {
+  const double root_of_thrice = std::sqrt(met.thrice) - 1;
+  if (root_of_thrice <= 0) {
     return 0;
   }
-  const double twice = met.twice / looked_at.in_two;
-  return std::max(met.once - looked_at.in_one * looked_at.in_three * twice *
-                               twice / least_thrice,
-                  0.0);
+  const double twice = met.twice / (looked_at.in_two * root_of_thrice);
+  return std::max(
+    met.once - looked_at.in_one * looked_at.in_three * twice * twice, 0.0);
 }
 
 }  // namespace

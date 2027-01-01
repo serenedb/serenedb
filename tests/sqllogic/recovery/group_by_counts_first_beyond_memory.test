@@ -84,6 +84,9 @@ CREATE TABLE many_lists WITH (row_group_size = 20480) AS SELECT CASE WHEN hash(i
 statement ok
 SET memory_limit = '100MB';
 
+statement ok
+SET sdb_faults = 'group_keys_counted_first';
+
 foreach threads 1 4 16
 
 statement ok
@@ -111,3 +114,6 @@ top_groups
 counted first
 
 endloop
+
+statement ok
+SET sdb_faults = '-group_keys_counted_first';

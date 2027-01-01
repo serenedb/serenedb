@@ -193,7 +193,7 @@ statement ok
 SET threads = 1;
 
 statement ok
-CREATE TABLE clicks WITH (row_group_size = 8192) AS SELECT CASE WHEN i % 4 = 0 THEN i % 2000 ELSE i END::BIGINT AS visitor, 'https://example.com/' || i % 100 AS url, i % 1000 AS duration FROM range(500000) r(i);
+CREATE TABLE clicks WITH (row_group_size = 8192) AS SELECT CASE WHEN i % 4 = 0 THEN hash(i) % 500 ELSE i END::BIGINT AS visitor, 'https://example.com/' || i % 100 AS url, i % 1000 AS duration FROM range(500000) r(i);
 
 query
 EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT visitor, count(*), sum(duration) FROM clicks GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;

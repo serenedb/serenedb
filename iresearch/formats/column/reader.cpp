@@ -430,8 +430,10 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
     }
     return;
   }
-  const bool sequential =
-    (block != 0 || knows_place) && s->opened_block + 1 == block;
+  const bool fetches_on =
+    s->fetch_window.end != 0 && s->fetch_window.block + 1 == block;
+  const bool sequential = (block != 0 || knows_place) &&
+                          (s->opened_block + 1 == block || fetches_on);
   const auto last = sequential ? _segments.size() : block + 1;
   const auto with_bytes = [&](size_t b) {
     while (b < last && _segments[b].byte_size == 0) {
@@ -1134,8 +1136,12 @@ void ColumnReader::FetchInto(ScanState& s, std::span<const uint64_t> rows,
         s.retired_fetches.push_back(std::move(s.fetch));
         s.fetch = {};
       }
-      s.fetch_window = Locate(rows[i], s.window);
-      s.fetch.segment = Open(s.fetch_window.block, *s.ctx, s.column);
+      const auto window = Locate(rows[i], s.window);
+      const bool goes_on =
+        s.fetch_window.end != 0 && s.fetch_window.block + 1 == window.block;
+      s.fetch.segment =
+        Open(window.block, *s.ctx, s.column, goes_on ? &s : nullptr);
+      s.fetch_window = window;
       ShareState(s, *s.fetch.segment);
     }
     auto end = i;

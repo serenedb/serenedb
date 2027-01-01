@@ -140,6 +140,7 @@ std::vector<float> GatherTrainingSample(const ColumnReader& vector_column,
       }
       ++seen;
     }
+    return true;
   };
 
   const auto* child = vector_column.Child();

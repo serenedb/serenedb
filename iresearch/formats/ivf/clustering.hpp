@@ -29,6 +29,7 @@
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/vector/array.hpp"
+#include "iresearch/vector/flat.hpp"
 
 namespace irs {
 
@@ -77,13 +78,8 @@ void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
                           std::span<size_t> ids, std::span<size_t> perm = {},
                           std::span<std::span<const float>> gathered = {});
 
-// Streams the vector column row-batch by row-batch. `vector_column` is the
-// parent ARRAY(FLOAT,d) reader; each batch is materialized through the modern
-// reader API (Scan resets its own scratch, so no cross-batch segment
-// accumulation) and the sink receives the batch's flat float child plus the
-// per-row validity mask.
 template<typename Sink>
-void StreamRowBatches(const ColumnReader& vector_column, uint64_t rows,
+bool StreamRowBatches(const ColumnReader& vector_column, uint64_t rows,
                       ReadContext& ctx, Sink&& sink) {
   ColumnReader::VectorScratch scratch{vector_column.Type()};
   auto scan = vector_column.InitScan(ctx);
@@ -92,11 +88,13 @@ void StreamRowBatches(const ColumnReader& vector_column, uint64_t rows,
       std::min<uint64_t>(STANDARD_VECTOR_SIZE, rows - first));
     auto& out = scratch.Reset();
     vector_column.Scan(scan, out, n);
-    sink(first, n,
-         duckdb::FlatVector::GetData<float>(
-           duckdb::ArrayVector::GetChildMutable(out)),
-         duckdb::FlatVector::Validity(out));
+    const auto* src =
+      duckdb::FlatVector::GetData<float>(duckdb::ArrayVector::GetChild(out));
+    if (!sink(first, n, src, duckdb::FlatVector::Validity(out))) {
+      return false;
+    }
   }
+  return true;
 }
 
 }  // namespace irs

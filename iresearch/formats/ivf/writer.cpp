@@ -165,6 +165,7 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
                            flush();
                          }
                        }
+                       return true;
                      });
     flush();
     SDB_ASSERT(doc_cluster.size() == valid_rows.size());

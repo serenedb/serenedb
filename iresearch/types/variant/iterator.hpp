@@ -18,6 +18,7 @@
 #include <span>
 
 #include "iresearch/types/variant/variant.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/unified_format.hpp"
@@ -236,7 +237,8 @@ inline bool VariantIterator::RowIsValid(idx_t row) const {
 //! no child cursor is materialized until it is dereferenced.
 class VariantArrayIterator {
  public:
-  explicit VariantArrayIterator(PlainVariantNode array) : unshredded(array) {
+  IRS_FORCE_INLINE explicit VariantArrayIterator(PlainVariantNode array)
+    : unshredded(array) {
     const auto nested = array.GetNestedData();
     base = nested.children_idx;
     length = nested.child_count;

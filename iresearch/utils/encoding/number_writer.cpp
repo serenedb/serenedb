@@ -535,11 +535,11 @@ class Outside {
 
 template<typename U>
 PackedRange<U> RangeFor(U* rests, size_t rows, U most,
-                        double bits_each) noexcept {
+                        ReadNanos::OfShare nanos, double price) noexcept {
   return WithAvx512([&] IRS_FORCE_INLINE {
     return BestRange(rests, rows, most, [&](size_t outside) {
       return 8.0 * ShapeOf(outside, rows).bytes +
-             bits_each * static_cast<double>(outside);
+             ReadNanos::BitsOutside(nanos, price, outside, rows);
     });
   });
 }
@@ -824,7 +824,7 @@ struct NumberWriter::State {
           rests[i] = static_cast<U>(from[i] - base);
         }
         const auto range =
-          RangeFor(rests, rows, most, ReadNanos::kPacked / config.bit_price);
+          RangeFor(rests, rows, most, ReadNanos::Packed, config.bit_price);
         bits = range.width.bits;
         bases[block] = static_cast<U>(base + range.low);
         if (range.width.outside != 0) {
@@ -924,7 +924,7 @@ struct NumberWriter::State {
       const auto range =
         RangeFor(rests + 1, rows - 1,
                  static_cast<U>(static_cast<U>(high) - static_cast<U>(low)),
-                 ReadNanos::kDelta / config.bit_price);
+                 ReadNanos::Delta, config.bit_price);
       const unsigned bits = range.width.bits;
       least[block] = static_cast<uint64_t>(int64_t{
         static_cast<Signed>(static_cast<U>(static_cast<U>(low) + range.low))});

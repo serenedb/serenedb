@@ -110,7 +110,7 @@ TEST_P(TopNBoundTest, FiltersOnTextsFollowTheMovingBound) {
         absl::c_reverse(bounds);
       }
       for (const auto compression : tests::kCompressions) {
-        SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(compression), " ",
+        SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(compression.kind), " ",
                                   magic_enum::enum_name(cmp), " shape ",
                                   static_cast<int>(shape)));
         tests::IndexDir dir{TestEnv::MemoryRoot()};
@@ -230,7 +230,7 @@ TEST_F(TextFilterTest, DictionariesOfLongTextsFollowAMovingTopNBound) {
     ASSERT_TRUE(EveryBlockIsADictionary(r, *col));
     for (const auto cmp :
          {Cmp::COMPARE_LESSTHANOREQUALTO, Cmp::COMPARE_GREATERTHAN}) {
-      SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(compression), " ",
+      SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(compression.kind), " ",
                                 magic_enum::enum_name(cmp)));
       std::vector<std::string> bounds = {
         Clustered(3999), Clustered(2001), Clustered(2001),
@@ -439,7 +439,7 @@ TEST_F(TextFilterTest, DictionaryInListsMatchTheValues) {
     lists.back().emplace_back(absl::StrCat("absent-", i));
   }
   for (const auto compression : tests::kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     Write(dir, kRows, 8192, value, compression);
     irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
@@ -605,7 +605,7 @@ TEST_F(TextFilterTest, NeedlesInSomeRowsOfADictionaryMatchTheValues) {
   };
   duckdb::Connection con;
   for (const auto compression : tests::kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     Write(dir, kRows, kRows, value, compression);
     for (const bool with_room : {true, false}) {

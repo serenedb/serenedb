@@ -40,11 +40,12 @@ constexpr std::string_view kDefault = "default";
 constexpr std::string_view kCompact = "compact";
 constexpr std::string_view kNone = "none";
 
-[[noreturn]] void RefuseName(std::string_view text) {
+[[noreturn]] void RefuseOptions(std::string_view text) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-    ERR_MSG("invalid compression method \"", text, "\""),
-    ERR_HINT("Use default, compact or compact(", kNsPerBit, " = ...)."));
+    ERR_MSG("invalid options of a compression method: \"", text, "\""),
+    ERR_HINT("Only ", kCompact, " has an option, as in ", kCompact, "(",
+             kNsPerBit, " = 2)."));
 }
 
 float NsPerBit(std::string_view text) {
@@ -85,23 +86,23 @@ irs::Compression CompressionOf(std::string_view text) {
   const auto name = absl::StripAsciiWhitespace(text.substr(0, at));
   const bool compact = absl::EqualsIgnoreCase(name, kCompact);
   if (!compact && !absl::EqualsIgnoreCase(name, kDefault)) {
-    RefuseName(text);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("invalid compression method \"", name, "\""),
+                    ERR_HINT("Use default or compact."));
   }
-  irs::Compression compression{.kind = compact
-                                         ? irs::CompressionKind::Compact
-                                         : irs::CompressionKind::Default};
+  auto compression =
+    compact ? irs::Compression::Compact : irs::Compression::Default;
   if (at == std::string_view::npos) {
     return compression;
   }
   auto options = absl::StripAsciiWhitespace(text.substr(at + 1));
-  if (!compact || !absl::ConsumeSuffix(&options, ")")) {
-    RefuseName(text);
-  }
+  const bool closed = absl::ConsumeSuffix(&options, ")");
   const std::pair<std::string_view, std::string_view> option =
     absl::StrSplit(options, absl::MaxSplits('=', 1));
-  if (!absl::EqualsIgnoreCase(absl::StripAsciiWhitespace(option.first),
+  if (!compact || !closed ||
+      !absl::EqualsIgnoreCase(absl::StripAsciiWhitespace(option.first),
                               kNsPerBit)) {
-    RefuseName(text);
+    RefuseOptions(text);
   }
   compression.ns_per_bit = NsPerBit(absl::StripAsciiWhitespace(option.second));
   return compression;

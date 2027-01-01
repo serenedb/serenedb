@@ -670,7 +670,7 @@ TEST_F(ColumnValuesTest,
 TEST_F(ColumnValuesTest, ListElementsKeepTheirValuesInEveryConfig) {
   const auto type = duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR);
   for (const auto compression : kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     std::vector<duckdb::Value> expected;
     WriteViaSql(
@@ -690,7 +690,7 @@ TEST_F(ColumnValuesTest, ListElementsKeepTheirValuesInEveryConfig) {
 TEST_F(ColumnValuesTest, RowGroupsWithoutListElementsStoreNoBytesForThem) {
   const auto type = duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR);
   for (const auto compression : kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     std::vector<duckdb::Value> expected;
     WriteViaSql(
@@ -723,7 +723,7 @@ TEST_F(ColumnValuesTest,
   const auto type = duckdb::LogicalType::LIST(
     duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR));
   for (const auto compression : kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     std::vector<duckdb::Value> expected;
     WriteViaSql(
@@ -1894,7 +1894,7 @@ TEST_F(ColumnValuesTest, TextsScannedForARewriteKeepTheirValues) {
   const auto type = duckdb::LogicalType::VARCHAR;
   for (const std::string_view key : {"i", "(i % 300)"}) {
     for (const auto compression : kCompressions) {
-      SCOPED_TRACE(absl::StrCat(key, " ", magic_enum::enum_name(compression)));
+      SCOPED_TRACE(absl::StrCat(key, " ", magic_enum::enum_name(compression.kind)));
       tests::IndexDir dir{TestEnv::MemoryRoot()};
       std::vector<duckdb::Value> expected;
       WriteViaSql(dir, "src", kS, type,
@@ -2634,7 +2634,7 @@ TEST_F(ColumnValuesTest, GathersIntoVectorsOfAnotherTypeKeepTheirValues) {
     return duckdb::Value::BIGINT(static_cast<int64_t>(g * 7919 % 1000003));
   };
   for (const auto compression : kCompressions) {
-    SCOPED_TRACE(magic_enum::enum_name(compression));
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     WriteColumn(dir, kId, duckdb::LogicalType::BIGINT, kRows, kRows, value_of,
                 compression);

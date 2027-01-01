@@ -756,10 +756,9 @@ static void ChooseFirstRead(ScanGlobalState& g, duckdb::ClientContext& context,
   }
   auto& top = *g.top_groups;
   const size_t rows = g.view.version->LiveDocs() * live / g.units.Size();
-  const size_t most_passing = live < kFewestLooks * kUnitsPerLook
-                                ? std::min(rows, top.MostRowsExpected())
-                                : rows;
-  if (most_passing < top.LeastRows(threads)) {
+  const size_t least = top.LeastRows(threads);
+  const bool expects_few = top.MostRowsExpected() < least;
+  if (rows < least || (expects_few && live < kFewestLooks * kUnitsPerLook)) {
     return;
   }
   const auto looks = std::clamp(live / (4 * kUnitsPerLook), kFewestLooks,
@@ -768,11 +767,22 @@ static void ChooseFirstRead(ScanGlobalState& g, duckdb::ClientContext& context,
     std::swap(units[i],
               units[i + irs::ScatteredPlace(i + 1, units.size() - i)]);
   }
-  units.resize(looks);
-  DeclareLooks(g, units);
   top.StartLooks(context, looks, rows, threads);
-  irs::ParallelFor(context, looks,
-                   [&](size_t look) { LookAt(g, context, units[look], look); });
+  const auto look_at = [&](size_t first, size_t count) {
+    DeclareLooks(g, std::span{units}.subspan(first, count));
+    irs::ParallelFor(context, count, [&](size_t i) {
+      LookAt(g, context, units[first + i], first + i);
+    });
+  };
+  size_t looked = 0;
+  if (expects_few) {
+    look_at(0, 1);
+    looked = 1;
+    if (!top.PassesEnough(0)) {
+      return;
+    }
+  }
+  look_at(looked, looks - looked);
   if (!top.CountsFirst(context)) {
     return;
   }

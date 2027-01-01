@@ -215,6 +215,7 @@ void WinnerKeys::Add(const duckdb::DataChunk& keys, size_t row, size_t slot) {
 
 size_t WinnerKeys::AddOthers(const WinnerKeys& other) {
   duckdb::SelectionVector both{STANDARD_VECTOR_SIZE};
+  duckdb::SelectionVector same{STANDARD_VECTOR_SIZE};
   size_t different = 0;
   for (size_t begin = 0; begin < _has.size(); begin += STANDARD_VECTOR_SIZE) {
     const size_t end = std::min(begin + STANDARD_VECTOR_SIZE, _has.size());
@@ -226,12 +227,15 @@ size_t WinnerKeys::AddOthers(const WinnerKeys& other) {
         Add(other._keys, slot, slot);
       }
     }
+    different += count;
     for (size_t c = 0; count != 0 && c < _keys.ColumnCount(); ++c) {
       const duckdb::Vector mine{_keys.data[c], both, count};
       const duckdb::Vector others{other._keys.data[c], both, count};
-      different += duckdb::VectorOperations::DistinctFrom(
-        mine, others, nullptr, count, nullptr, nullptr);
+      count = duckdb::VectorOperations::NotDistinctFrom(
+        mine, others, &both, count, &same, nullptr);
+      std::swap(both, same);
     }
+    different -= count;
   }
   return different;
 }

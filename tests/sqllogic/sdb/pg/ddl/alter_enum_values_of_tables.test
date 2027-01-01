@@ -244,3 +244,92 @@ DROP TABLE aeb_r;
 
 statement ok
 DROP TYPE aeb_s;
+
+
+# segments from before and after new and renamed values, joined by a merge, and rows that are still in memory
+statement ok
+CREATE TYPE aeb_m AS ENUM ('k0', 'k1', 'k2');
+
+
+statement ok
+CREATE TABLE aeb_merged (id INTEGER, l aeb_m[], s STRUCT(l aeb_m[], n INTEGER), m MAP(aeb_m, INTEGER)) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO aeb_merged SELECT i, ['k0', 'k1'], {'l': ['k1', 'k0'], 'n': 1}, MAP {'k0': 1} FROM range(3000) t(i);
+
+
+statement ok
+ALTER TYPE aeb_m ADD VALUE 'k3';
+
+
+statement ok
+INSERT INTO aeb_merged SELECT i, ['k3', 'k1'], {'l': ['k3', 'k0'], 'n': 2}, MAP {'k3': 2} FROM range(3000, 6000) t(i);
+
+
+statement ok
+VACUUM (COMPACT_TABLE) aeb_merged;
+
+
+query
+SELECT l::TEXT AS l, to_json(s)::TEXT AS s, to_json(m)::TEXT AS m, count(*) FROM aeb_merged GROUP BY ALL ORDER BY ALL;
+----
+l	s	m	count
+[k0, k1]	{"l":["k1","k0"],"n":1}	{"k0":1}	3000
+[k3, k1]	{"l":["k3","k0"],"n":2}	{"k3":2}	3000
+
+
+statement ok
+ALTER TYPE aeb_m RENAME VALUE 'k0' TO 'zero';
+
+
+statement ok
+INSERT INTO aeb_merged VALUES (6000, ['zero', 'k2'], {'l': ['k2'], 'n': 3}, MAP {'k2': 3}), (6001, ['zero', 'k2'], {'l': ['k2'], 'n': 3}, MAP {'k2': 3});
+
+
+statement ok
+ALTER TYPE aeb_m RENAME VALUE 'k2' TO 'two';
+
+
+query
+SELECT l::TEXT AS l, to_json(s)::TEXT AS s, to_json(m)::TEXT AS m, count(*) FROM aeb_merged GROUP BY ALL ORDER BY ALL;
+----
+l	s	m	count
+[k3, k1]	{"l":["k3","zero"],"n":2}	{"k3":2}	3000
+[zero, k1]	{"l":["k1","zero"],"n":1}	{"zero":1}	3000
+[zero, two]	{"l":["two"],"n":3}	{"two":3}	2
+
+
+query
+SELECT count(*) FILTER (WHERE l::TEXT LIKE '%zero%') AS l, count(*) FILTER (WHERE to_json(s)::TEXT LIKE '%two%') AS s FROM aeb_merged;
+----
+l	s
+3002	2
+
+
+query
+SELECT count(*) FROM aeb_merged WHERE l::TEXT LIKE '%two%' AND to_json((s).l)::TEXT LIKE '%two%' AND m::TEXT LIKE '%two%';
+----
+count
+2
+
+
+statement ok
+ALTER TYPE aeb_m ADD VALUE 'first' BEFORE 'zero';
+
+
+query
+SELECT l::TEXT AS l, to_json(s)::TEXT AS s, to_json(m)::TEXT AS m, count(*) FROM aeb_merged GROUP BY ALL ORDER BY ALL;
+----
+l	s	m	count
+[k3, k1]	{"l":["k3","zero"],"n":2}	{"k3":2}	3000
+[zero, k1]	{"l":["k1","zero"],"n":1}	{"zero":1}	3000
+[zero, two]	{"l":["two"],"n":3}	{"two":3}	2
+
+
+statement ok
+DROP TABLE aeb_merged;
+
+
+statement ok
+DROP TYPE aeb_m;

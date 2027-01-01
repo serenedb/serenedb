@@ -541,6 +541,62 @@ class Retype : public NothingReader {
   const duckdb::LogicalType& _row;
 };
 
+class Relabel : public NothingReader {
+ public:
+  explicit Relabel(const RenamedLabel& renamed) : _renamed{renamed} {}
+
+  template<typename T>
+  void Tree(std::shared_ptr<const T>& tree) {
+    if (!tree) {
+      return;
+    }
+    const auto is_meant = [&](const duckdb::ParsedExpression& node) {
+      if (node.GetExpressionClass() != duckdb::ExpressionClass::CONSTANT) {
+        return false;
+      }
+      const auto& literal =
+        irs::utils::downCast<duckdb::ConstantExpression>(node).GetLiteral();
+      return literal.names_label && literal.named_oid == _renamed.type &&
+             literal.text == _renamed.label;
+    };
+    bool found = false;
+    VisitTree(*tree, TreeReader{[&](const duckdb::ParsedExpression& node) {
+                                  found |= is_meant(node);
+                                },
+                                [](const duckdb::TableRef&) {},
+                                [](const duckdb::QueryNode&) {}});
+    if (!found) {
+      return;
+    }
+    changed = true;
+    auto copy = tree->Copy();
+    VisitTree(*copy,
+              TreeVisitor{
+                .expression =
+                  [&](duckdb::ParsedExpression& node) {
+                    if (is_meant(node)) {
+                      irs::utils::downCast<duckdb::ConstantExpression>(node)
+                        .GetLiteralMutable()
+                        .text = _renamed.new_label;
+                    }
+                  },
+                .relation = [](std::unique_ptr<duckdb::TableRef>&) {},
+                .query = [](duckdb::QueryNode&) {},
+              });
+    tree = std::move(copy);
+  }
+  void Tree(ViewQuery& query) {
+    auto tree = query.Get();
+    Tree(tree);
+    query = std::move(tree);
+  }
+
+  bool changed = false;
+
+ private:
+  const RenamedLabel& _renamed;
+};
+
 std::vector<Oid> Referenced(const std::vector<Use>& uses) {
   std::vector<Oid> referenced;
   referenced.reserve(uses.size());
@@ -588,6 +644,13 @@ bool HoldsType(const duckdb::LogicalType& type, Oid part) {
     });
 }
 
+duckdb::LogicalType Retyped(const duckdb::LogicalType& type,
+                            const duckdb::LogicalType& part) {
+  auto retyped = type;
+  Retype{part}.Type(retyped);
+  return retyped;
+}
+
 std::shared_ptr<const Definition> Retyped(const Object& object,
                                           const duckdb::LogicalType& row) {
   std::shared_ptr<const Definition> retyped;
@@ -603,6 +666,20 @@ std::shared_ptr<const Definition> Retyped(const Object& object,
     }
   });
   return retyped;
+}
+
+std::shared_ptr<const Definition> Relabeled(const Object& object,
+                                            const RenamedLabel& renamed) {
+  std::shared_ptr<const Definition> relabeled;
+  irs::Resolve<StoredDefinition>(object.header.kind, [&]<typename D> {
+    auto after = std::make_shared<D>(object.As<D>());
+    Relabel relabel{renamed};
+    Visit(*after, relabel);
+    if (relabel.changed) {
+      relabeled = std::move(after);
+    }
+  });
+  return relabeled;
 }
 
 std::vector<Oid> PartsOf(const Object& object) {

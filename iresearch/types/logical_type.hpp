@@ -708,6 +708,8 @@ struct EnumType {
   static int64_t GetPos(const LogicalType& type, const string_t& key);
   static const Vector& GetValuesInsertOrder(const LogicalType& type);
   static idx_t GetSize(const LogicalType& type);
+  static uint32_t GetLayout(const LogicalType& type);
+  static LogicalType WithLayout(const LogicalType& type, uint32_t layout);
   static const std::string GetValue(const Value& val);
   static PhysicalType GetPhysicalType(const LogicalType& type);
   static string_t GetString(const LogicalType& type, idx_t pos);

@@ -1,0 +1,246 @@
+# one byte per value becomes two when a type grows past 255 values, in every table that holds it
+statement ok
+CREATE TYPE aeb_big AS ENUM (SELECT 'v' || i FROM range(254) t(i));
+
+
+statement ok
+CREATE TABLE aeb_t (id INTEGER PRIMARY KEY, v aeb_big, l aeb_big[], s STRUCT(v aeb_big, n INTEGER), m MAP(aeb_big, INTEGER), u UNION(v aeb_big, n INTEGER));
+
+
+statement ok
+INSERT INTO aeb_t SELECT i, v, [v, NULL], {'v': v, 'n': i}, MAP {v: i}, CASE WHEN i % 2 = 0 THEN union_value(v := v)::UNION(v aeb_big, n INTEGER) ELSE union_value(n := i)::UNION(v aeb_big, n INTEGER) END
+FROM (SELECT i::INTEGER AS i, ('v' || i)::aeb_big AS v FROM range(254) t(i)) q;
+
+
+statement ok
+CREATE UNIQUE INDEX aeb_i ON aeb_t (v);
+
+
+statement ok
+ALTER TYPE aeb_big ADD VALUE 'v254';
+
+
+statement ok
+ALTER TYPE aeb_big ADD VALUE 'v255';
+
+
+statement ok
+ALTER TYPE aeb_big ADD VALUE 'v256';
+
+
+statement ok
+INSERT INTO aeb_t VALUES (256, 'v256', ['v256', 'v0'], {'v': 'v256', 'n': 1}, MAP {'v256'::aeb_big: 2}, union_value(v := 'v256'::aeb_big));
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE v::TEXT = 'v' || id AND l[1] = v AND (s).v = v AND map_keys(m)[1] = v AND (id % 2 = 1 OR u.v = v)) AS kept, max(v) AS last FROM aeb_t;
+----
+rows	kept	last
+255	255	v256
+
+
+query
+SELECT id FROM aeb_t WHERE v = 'v200';
+----
+id
+200
+
+
+statement error (23505)
+INSERT INTO aeb_t (id, v) VALUES (300, 'v7');
+
+
+# a value in the middle moves the ones after it
+statement ok
+ALTER TYPE aeb_big ADD VALUE 'middle' AFTER 'v99';
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE v::TEXT = 'v' || id AND l[1] = v AND (s).v = v AND map_keys(m)[1] = v AND (id % 2 = 1 OR u.v = v)) AS kept, count(*) FILTER (WHERE v > 'middle') AS after_it FROM aeb_t;
+----
+rows	kept	after_it
+255	255	155
+
+
+statement error (23505)
+INSERT INTO aeb_t (id, v) VALUES (300, 'v256');
+
+
+statement ok
+DROP TABLE aeb_t;
+
+
+statement ok
+DROP TYPE aeb_big;
+
+
+# what a table stores of an expression over the values can't follow, a comparison can
+statement ok
+CREATE TYPE aeb_state AS ENUM ('new', 'open', 'closed');
+
+
+statement ok
+CREATE TABLE aeb_text (id INTEGER, s aeb_state, name TEXT GENERATED ALWAYS AS (s::TEXT) STORED);
+
+
+statement ok
+INSERT INTO aeb_text VALUES (1, 'open');
+
+
+statement error
+ALTER TYPE aeb_state RENAME VALUE 'open' TO 'running';
+----
+db error: ERROR: cannot alter type "aeb_state" because column "name" of table "aeb_text" stores what it computed from its values
+
+
+statement ok
+DROP TABLE aeb_text;
+
+
+statement ok
+CREATE TABLE aeb_indexed (id INTEGER, s aeb_state, late BOOLEAN GENERATED ALWAYS AS (s > 'open') STORED);
+
+
+statement ok
+INSERT INTO aeb_indexed VALUES (1, 'open'), (2, 'closed');
+
+
+statement ok
+CREATE INDEX aeb_by_text ON aeb_indexed ((s::TEXT));
+
+
+statement error
+ALTER TYPE aeb_state RENAME VALUE 'open' TO 'running';
+----
+db error: ERROR: cannot alter type "aeb_state" because index "aeb_by_text" of table "aeb_indexed" stores what it computed from its values
+
+
+statement ok
+ALTER TYPE aeb_state ADD VALUE 'paused' BEFORE 'closed';
+
+
+query
+SELECT id, s, late FROM aeb_indexed WHERE s::TEXT = 'closed';
+----
+id	s	late
+2	closed	t
+
+
+statement ok
+DROP INDEX aeb_by_text;
+
+
+statement ok
+ALTER TYPE aeb_state RENAME VALUE 'open' TO 'running';
+
+
+statement ok
+INSERT INTO aeb_indexed VALUES (3, 'running'), (4, 'paused');
+
+
+query
+SELECT id, s, late FROM aeb_indexed ORDER BY id;
+----
+id	s	late
+1	running	f
+2	closed	t
+3	running	f
+4	paused	t
+
+
+# the row type of a table that holds the type
+statement ok
+CREATE TABLE aeb_rows (r aeb_indexed);
+
+
+statement ok
+ALTER TYPE aeb_state ADD VALUE 'last';
+
+
+statement error (0A000)
+ALTER TYPE aeb_state ADD VALUE 'first' BEFORE 'new';
+
+
+query
+SELECT enum_range(NULL::aeb_state) AS range;
+----
+range
+{new,running,paused,closed,last}
+
+
+statement ok
+DROP TABLE aeb_rows, aeb_indexed;
+
+
+statement ok
+DROP TYPE aeb_state;
+
+
+# rows written before and after a change that keeps their positions, and answers taken from their statistics
+statement ok
+CREATE TYPE aeb_s AS ENUM ('one', 'two', 'three');
+
+
+statement ok
+CREATE TABLE aeb_r (id INTEGER, v aeb_s, s STRUCT(v aeb_s), l aeb_s[]);
+
+
+statement ok
+INSERT INTO aeb_r SELECT i, 'two', {'v': 'two'}, ['two'] FROM range(3000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) aeb_r;
+
+
+statement ok
+ALTER TYPE aeb_s RENAME VALUE 'two' TO 'zwei';
+
+
+query
+SELECT min(v) AS min, max(v) AS max, any_value(v) AS any, min((s).v) AS field, max(l[1]) AS element FROM aeb_r;
+----
+min	max	any	field	element
+zwei	zwei	zwei	zwei	zwei
+
+
+query
+SELECT v, (s).v AS field, l[1] AS element, count(*) FROM aeb_r WHERE v = 'zwei' GROUP BY ALL;
+----
+v	field	element	count
+zwei	zwei	zwei	3000
+
+
+statement ok
+ALTER TYPE aeb_s ADD VALUE 'four';
+
+
+statement ok
+INSERT INTO aeb_r SELECT i, CASE i % 3 WHEN 0 THEN 'one' WHEN 1 THEN 'zwei' ELSE 'four' END::aeb_s, {'v': 'four'}, ['one'] FROM range(3000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) aeb_r;
+
+
+query
+SELECT min(v) AS min, max(v) AS max, min((s).v) AS field, max((s).v) AS last, min(l[1]) AS element FROM aeb_r;
+----
+min	max	field	last	element
+one	four	zwei	four	one
+
+
+query
+SELECT v, count(*) FROM aeb_r WHERE v >= 'zwei' GROUP BY v ORDER BY v;
+----
+v	count
+zwei	4000
+four	1000
+
+
+statement ok
+DROP TABLE aeb_r;
+
+
+statement ok
+DROP TYPE aeb_s;

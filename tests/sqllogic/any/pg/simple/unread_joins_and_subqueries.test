@@ -305,11 +305,126 @@ keys
 
 
 query
+SELECT nextval('urj_s') AS v;
+----
+v
+13
+
+
+query
+SELECT count(k) AS keys FROM (SELECT t.k, r.x FROM urj_t AS t LEFT JOIN (SELECT id, max(nextval('urj_s')) AS x FROM urj_key GROUP BY id) AS r ON r.id = t.k) AS q;
+----
+keys
+90
+
+
+query
+SELECT nextval('urj_s') AS v;
+----
+v
+14
+
+
+query
 SELECT DISTINCT t.k FROM urj_t AS t LEFT JOIN urj_many AS r ON r.id = t.k AND nextval('urj_s') > 0 WHERE t.v < 3 ORDER BY t.k;
 ----
 k
 1
 2
+
+
+query
+SELECT nextval('urj_s') AS v;
+----
+v
+29
+
+
+query
+SELECT max(t.v) AS top FROM urj_t AS t LEFT JOIN (SELECT id, nextval('urj_s') AS x FROM urj_key) AS r ON r.x = t.k;
+----
+top
+100
+
+
+query
+SELECT nextval('urj_s') AS v;
+----
+v
+35
+
+
+query
+WITH c AS MATERIALIZED (SELECT id, nextval('urj_s') AS x FROM urj_key) SELECT max(t.v) AS top FROM urj_t AS t LEFT JOIN c ON c.x = t.k;
+----
+top
+100
+
+
+query
+SELECT nextval('urj_s') AS v;
+----
+v
+41
+
+
+query
+WITH c AS MATERIALIZED (SELECT id, nextval('urj_s') AS x FROM urj_key), d AS MATERIALIZED (SELECT id, x FROM c) SELECT DISTINCT t.k FROM urj_t AS t LEFT JOIN d ON d.x = t.k WHERE t.v < 3 ORDER BY t.k;
+----
+k
+1
+2
+
+
+query
+SELECT nextval('urj_s') AS v;
+----
+v
+47
+
+
+query
+SELECT DISTINCT t.k FROM (SELECT k, nextval('urj_s') AS x FROM urj_t WHERE v < 3) AS t LEFT JOIN urj_many AS r ON r.id = t.k ORDER BY t.k;
+----
+k
+1
+2
+
+
+query
+SELECT nextval('urj_s') AS v;
+----
+v
+50
+
+
+query
+SELECT DISTINCT q.k FROM (SELECT t.k, nextval('urj_s') AS x FROM urj_t AS t LEFT JOIN urj_many AS r ON r.id = t.k WHERE t.v < 3) AS q ORDER BY q.k;
+----
+k
+1
+2
+
+
+query
+SELECT nextval('urj_s') AS v;
+----
+v
+65
+
+
+query
+SELECT count(k) AS keys FROM (SELECT k, EXISTS (SELECT 1 FROM urj_key AS r WHERE r.id = t.k AND nextval('urj_s') > 0) AS x FROM urj_t AS t WHERE v < 3) AS q;
+----
+keys
+2
+
+
+query
+SELECT nextval('urj_s') AS v;
+----
+v
+68
 
 
 statement error (?i)more than one row returned by a subquery used as an expression

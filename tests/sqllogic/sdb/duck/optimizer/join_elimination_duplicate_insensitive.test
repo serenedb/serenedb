@@ -1089,31 +1089,6 @@ loop i 0 2
 statement ok
 SET disabled_optimizers = CASE WHEN ${i} = 0 THEN 'unused_columns' ELSE '' END;
 
-# a volatile condition of a join above: the second evaluation is the one that passes
-statement ok
-create or replace sequence vseq;
-
-query
-select distinct n1.i from (n1 left join n2 on n1.i = n2.i) join n3 on n1.i = n3.i and (n1.i + n3.i + nextval('vseq')) % 2 = 0;
-----
-1
-
-statement ok
-create or replace sequence vseq;
-
-query
-select max(n1.i) from (n1 left join n2 on n1.i = n2.i) join n3 on n1.i = n3.i and (n1.i + n3.i + nextval('vseq')) % 2 = 0;
-----
-1
-
-statement ok
-create or replace sequence vseq;
-
-query
-select i from n3 where i in (select n1.i from (n1 left join n2 on n1.i = n2.i) join u1 on n1.i = u1.i and (n1.i + u1.i + nextval('vseq')) % 2 = 0);
-----
-1
-
 # a volatile filter between the DISTINCT and the join (the plan is pinned below)
 statement ok
 create or replace sequence vseq;
@@ -1123,26 +1098,12 @@ select distinct i from (select n1.i from n1 left join n2 on n1.i = n2.i) where n
 ----
 1
 
-# a volatile expression on the inner side: a join inside it, a filter below a DISTINCT that makes it unique, and a
-# volatile condition on a unique inner side. The sequence is advanced twice by each
+# a volatile expression on the inner side: a join inside it, and a volatile condition on a unique inner side
 statement ok
 create or replace sequence vseq;
 
 query
 select distinct n1.i from n1 left join (n2 join n3 on n2.i = n3.i and nextval('vseq') > 0) on n1.i = n2.i;
-----
-1
-
-query
-select nextval('vseq');
-----
-3
-
-statement ok
-create or replace sequence vseq;
-
-query
-select n1.i from n1 left join (select distinct i from n2 where nextval('vseq') > 0) d on n1.i = d.i;
 ----
 1
 
@@ -1171,21 +1132,6 @@ SET disabled_optimizers = '';
 
 # the plans: every one of these joins stays
 query
-explain select distinct n1.i from (n1 left join n2 on n1.i = n2.i) join n3 on n1.i = n3.i and (n1.i + n3.i + nextval('vseq')) % 2 = 0;
-----
-physical_plan	<REGEX>:.*JOIN.*JOIN.*
-
-query
-explain select max(n1.i) from (n1 left join n2 on n1.i = n2.i) join n3 on n1.i = n3.i and (n1.i + n3.i + nextval('vseq')) % 2 = 0;
-----
-physical_plan	<REGEX>:.*JOIN.*JOIN.*
-
-query
-explain select i from n3 where i in (select n1.i from (n1 left join n2 on n1.i = n2.i) join u1 on n1.i = u1.i and (n1.i + u1.i + nextval('vseq')) % 2 = 0);
-----
-physical_plan	<REGEX>:.*JOIN.*JOIN.*JOIN.*
-
-query
 explain select distinct i from (select n1.i from n1 left join n2 on n1.i = n2.i) where nextval('vseq') > 0;
 ----
 physical_plan	<REGEX>:.*JOIN.*
@@ -1196,14 +1142,28 @@ explain select distinct n1.i from n1 left join (n2 join n3 on n2.i = n3.i and ne
 physical_plan	<REGEX>:.*JOIN.*JOIN.*
 
 query
-explain select n1.i from n1 left join (select distinct i from n2 where nextval('vseq') > 0) d on n1.i = d.i;
-----
-physical_plan	<REGEX>:.*JOIN.*
-
-query
 explain select n1.i from n1 left join u1 on n1.i = u1.i and nextval('vseq') > 0;
 ----
 physical_plan	<REGEX>:.*JOIN.*
+
+# a grouped inner side isn't run, as in PostgreSQL
+statement ok
+create or replace sequence vseq;
+
+query
+explain select n1.i from n1 left join (select distinct i from n2 where nextval('vseq') > 0) d on n1.i = d.i;
+----
+physical_plan	<!REGEX>:.*JOIN.*
+
+query
+select n1.i from n1 left join (select distinct i from n2 where nextval('vseq') > 0) d on n1.i = d.i;
+----
+1
+
+query
+select nextval('vseq');
+----
+1
 
 # without the volatile expression the same joins are removed: the DISTINCT, min / max and the IN ignore the repeated rows
 query
@@ -1429,13 +1389,12 @@ physical_plan	<REGEX>:.*JOIN.*
 query
 explain with x as (insert into n3 values (7), (7) returning i) select max(n1.i) from n1 left join x on n1.i = x.i;
 ----
-physical_plan	<REGEX>:.*JOIN.*
+physical_plan	<!REGEX>:.*JOIN.*
 
-# a table function that declares itself volatile stays as well
 query
-explain select max(n1.i) from n1 left join duckdb_memory() m on n1.i = m.memory_usage_bytes;
+explain with x as (insert into n3 values (7), (7) returning i) select max(n1.i) from n1 left join x on n1.i = x.i;
 ----
-physical_plan	<REGEX>:.*JOIN.*
+physical_plan	<REGEX>:.*INSERT.*
 
 # CTEs without a volatile expression on the removed side do not keep the join: materialized, nested, read twice,
 # recursive

@@ -108,7 +108,9 @@ class ColumnReader {
   static void ApplyFilter(Vector& v, const TableFilter& filter,
                           TableFilterState& filter_state, idx_t scan_count,
                           SelectionVector& sel, idx_t& approved_tuple_count);
-  static void HideUndecodedRows(Vector& vector);
+  // Only a vector whose rows were all written has a size: with one, its entries
+  // can be read without a selection
+  static void SetDecoded(Vector& vector, idx_t rows);
   virtual void Skip(idx_t num_values) { pending_skips += num_values; }
 
   const ParquetReader& Reader() { return reader; }

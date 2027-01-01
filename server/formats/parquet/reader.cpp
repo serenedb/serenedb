@@ -2455,9 +2455,6 @@ AsyncResult ParquetReader::ProcessFilters(ParquetReaderScanState& state,
   DecodeRemainingColumns(state, result, state.filter_count, define_ptr,
                          repeat_ptr);
   if (scan_count != state.filter_count) {
-    for (auto& column : result.data) {
-      ColumnReader::HideUndecodedRows(column);
-    }
     result.Slice(state.sel, state.filter_count);
   }
   return SourceResultType::HAVE_MORE_OUTPUT;
@@ -2516,7 +2513,7 @@ AsyncResult ParquetReader::Process(ClientContext& context,
   auto scan_count = std::min<idx_t>(STANDARD_VECTOR_SIZE,
                                     group_num_rows - state.offset_in_group);
   if (!state.resuming_payload) {
-    result.SetChildCardinality(scan_count);
+    result.SetCardinalityUnsafe(scan_count);
   }
 
   if (scan_count == 0) {
@@ -2552,6 +2549,7 @@ AsyncResult ParquetReader::Process(ClientContext& context,
           ERR_MSG("Mismatch in parquet read for column ", file_col_idx.GetId(),
                   ", expected ", scan_count, " rows, got ", rows_read));
       }
+      ColumnReader::SetDecoded(result_vector, rows_read);
     }
     if (sample_selection) {
       result.Slice(state.sample_sel, sample_count);

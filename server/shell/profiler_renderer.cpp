@@ -96,7 +96,7 @@ class CLIResultRenderer : public CLIHighlightRenderer {
     } else {
       // not a console - emit plain text so redirected output has no escape
       // codes
-      state.Print(output, text.data(), text.size());
+      state.Print(output, text);
     }
   }
 

@@ -83,12 +83,6 @@ class PhysicalUngroupedAggregate : public PhysicalOperator {
   SinkFinalizeType FinalizeDistinct(Pipeline& pipeline, Event& event,
                                     ClientContext& context,
                                     GlobalSinkState& gstate) const;
-  //! Combine the distinct aggregates
-  void CombineDistinct(ExecutionContext& context,
-                       OperatorSinkCombineInput& input) const;
-  //! Sink the distinct aggregates
-  void SinkDistinct(ExecutionContext& context, DataChunk& chunk,
-                    OperatorSinkInput& input) const;
 };
 
 }  // namespace duckdb

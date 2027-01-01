@@ -5,7 +5,7 @@ statement ok
 SET debug_verification = true;
 
 statement ok
-SET sdb_faults = 'verify_progress';
+SET GLOBAL sdb_faults = 'verify_progress';
 
 statement ok
 SET disabled_optimizers = 'distinct_aggregate_rewrite';

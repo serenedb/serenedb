@@ -29,7 +29,6 @@
 #include <ranges>
 
 #include "iresearch/index/segment/view.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/search/filters/all.hpp"
 #include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/filters/rules/boolean.hpp"
@@ -58,6 +57,7 @@
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/inet_terms.hpp"
 #include "server/storage/store.hpp"
 #include "server/storage/writes.hpp"
@@ -382,7 +382,7 @@ float AnnRescoreWidth(duckdb::ClientContext& context,
     return 0.f;
   }
   const auto z =
-    duckdb::Settings::Get<"sdb_ann_rescore_width", double>(context);
+    duckdb::Settings::Get<duckdb::SdbAnnRescoreWidthSetting>(context);
   return z < 0.0 ? AutoRescoreWidth(vs.quant, vs.nb_bits, vs.kind)
                  : static_cast<float>(z);
 }
@@ -478,20 +478,20 @@ void RefreshVectorKnobs(VectorScorerOptions& vs,
   const auto known = [](int32_t count) {
     return static_cast<uint32_t>(std::max(count, 0));
   };
-  vs.nprobe = known(Settings::Get<"sdb_ivf_search_nprobe", int32_t>(context));
+  vs.nprobe = known(Settings::Get<duckdb::SdbIvfSearchNprobeSetting>(context));
   vs.min_search_fanout =
-    known(Settings::Get<"sdb_ivf_min_search_fanout", int32_t>(context));
+    known(Settings::Get<duckdb::SdbIvfMinSearchFanoutSetting>(context));
   vs.max_search_fanout =
-    known(Settings::Get<"sdb_ivf_max_search_fanout", int32_t>(context));
-  vs.ef_search = known(Settings::Get<"sdb_hnsw_ef_search", int32_t>(context));
+    known(Settings::Get<duckdb::SdbIvfMaxSearchFanoutSetting>(context));
+  vs.ef_search = known(Settings::Get<duckdb::SdbHnswEfSearchSetting>(context));
   vs.hnsw_filter_mode =
-    Settings::Get<"sdb_hnsw_filter_mode", irs::HnswFilterMode>(context);
+    Settings::Get<duckdb::SdbHnswFilterModeSetting>(context);
   vs.hnsw_column_filter =
-    Settings::Get<"sdb_hnsw_column_filter", irs::HnswColumnFilter>(context);
-  vs.exact = Settings::Get<"sdb_ann_force_exact", bool>(context);
+    Settings::Get<duckdb::SdbHnswColumnFilterSetting>(context);
+  vs.exact = Settings::Get<duckdb::SdbAnnForceExactSetting>(context);
   vs.rescore_width = AnnRescoreWidth(context, vs);
   vs.maxsim_overfetch =
-    Settings::Get<"sdb_maxsim_overfetch", uint32_t>(context);
+    Settings::Get<duckdb::SdbMaxsimOverfetchSetting>(context);
 }
 
 TsDictRequest& TsDictSpec::For(irs::field_id field_id) {

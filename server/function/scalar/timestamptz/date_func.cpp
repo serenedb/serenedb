@@ -26,7 +26,6 @@
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/values/text.hpp"
-#include "server/session/connection_context.hpp"
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
@@ -45,21 +44,13 @@ ICUDateFunc::BindData::BindData(const std::string& tz_setting_p,
 }
 
 ICUDateFunc::BindData::BindData(ClientContext& context)
-  : cal_setting("gregorian") {
-  sdb::ConnectionContext::Get(context).TryGetCurrentSetting("TimeZone",
-                                                            tz_setting);
-  sdb::ConnectionContext::Get(context).TryGetCurrentSetting("Calendar",
-                                                            cal_setting);
-
-  InitCalendar();
-}
+  : BindData(Settings::Get<TimeZoneSetting>(context),
+             Settings::Get<CalendarSetting>(context)) {}
 
 std::unique_ptr<ICUDateFunc::BindData> ICUDateFunc::BindData::Gregorian(
   ClientContext& context) {
-  std::string tz_setting;
-  sdb::ConnectionContext::Get(context).TryGetCurrentSetting("TimeZone",
-                                                            tz_setting);
-  return std::make_unique<BindData>(tz_setting, "gregorian");
+  return std::make_unique<BindData>(Settings::Get<TimeZoneSetting>(context),
+                                    "gregorian");
 }
 
 void ICUDateFunc::BindData::InitCalendar() {
@@ -197,9 +188,7 @@ bool ICUDateFunc::TryFromNaive(Calendar* calendar, timestamp_t naive,
     return true;
   }
   if (calendar->IsGregorian()) {
-    return TimestampTzZone::TryResolveIn(calendar->GetTimeZone(), naive.value,
-                                         result.value) &&
-           IsInRange(result);
+    return TryFromNaive(calendar->GetTimeZone(), naive, result);
   }
   return TryGetTime(
     calendar, SetComponents(calendar, Timestamp::GetComponents(naive)), result);

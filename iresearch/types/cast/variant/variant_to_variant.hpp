@@ -13,6 +13,7 @@
 
 #include "iresearch/types/cast/variant/to_variant_fwd.hpp"
 #include "iresearch/types/variant/blob_writer.hpp"
+#include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/visitor.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -62,57 +63,46 @@ struct VariantToVariantSizeAnalyzer {
 
   template<VariantLogicalType>
   static uint32_t VisitText(const string_t& text, AnalyzeState& state) {
-    return EncodingUtil::LEB128Size(text.GetSize()) + text.GetSize();
+    return VariantValueSize(text);
   }
 
   template<typename T>
-  static uint32_t VisitDecimal(T, uint32_t width, uint32_t scale,
+  static uint32_t VisitDecimal(T value, uint32_t width, uint32_t scale,
                                AnalyzeState& state) {
-    uint32_t size =
-      EncodingUtil::LEB128Size(width) + EncodingUtil::LEB128Size(scale);
-    size += sizeof(T);
-    return size;
+    return VariantValueSize(value, DecimalPayload{width, scale});
   }
 
-  static uint32_t VisitArray(const UnifiedVariantVectorData& variant, idx_t row,
-                             const VariantNestedData& nested_data, idx_t depth,
+  static uint32_t VisitArray(PlainVariantNode array, idx_t depth,
                              AnalyzeState& state) {
-    uint32_t size = EncodingUtil::LEB128Size(nested_data.child_count);
-    if (nested_data.child_count) {
-      size += EncodingUtil::LEB128Size(nested_data.children_idx +
-                                       state.children_offset);
-    }
-    return size;
+    auto nested_data = array.GetNestedData();
+    nested_data.children_idx += state.children_offset;
+    return VariantValueSize(nested_data);
   }
 
-  static uint32_t VisitObject(const UnifiedVariantVectorData& variant,
-                              idx_t row, const VariantNestedData& nested_data,
-                              idx_t depth, AnalyzeState& state) {
-    return VisitArray(variant, row, nested_data, depth, state);
+  static uint32_t VisitObject(PlainVariantNode object, idx_t depth,
+                              AnalyzeState& state) {
+    return VisitArray(object, depth, state);
   }
 };
 
 struct VariantToVariantDataWriter : VariantBlobWriter<WriteState> {
-  static void VisitArray(const UnifiedVariantVectorData& variant, idx_t row,
-                         const VariantNestedData& nested_data, idx_t depth,
+  static void VisitArray(PlainVariantNode array, idx_t depth,
                          WriteState& state) {
-    WriteVarint(nested_data.child_count, state);
-    if (nested_data.child_count) {
-      //! NOTE: The 'child_index' stored in the OBJECT/ARRAY data could require
-      //! more bits That's the reason we have to rewrite the data in
-      //! VARIANT->VARIANT cast
-      WriteVarint(nested_data.children_idx + state.children_offset, state);
-    }
+    //! NOTE: The 'child_index' stored in the OBJECT/ARRAY data could require
+    //! more bits That's the reason we have to rewrite the data in
+    //! VARIANT->VARIANT cast
+    auto nested_data = array.GetNestedData();
+    nested_data.children_idx += state.children_offset;
+    Write(state, nested_data);
   }
 
-  static void VisitObject(const UnifiedVariantVectorData& variant, idx_t row,
-                          const VariantNestedData& nested_data, idx_t depth,
+  static void VisitObject(PlainVariantNode object, idx_t depth,
                           WriteState& state) {
-    return VisitArray(variant, row, nested_data, depth, state);
+    return VisitArray(object, depth, state);
   }
 };
 
-template<bool WRITE_DATA, bool IGNORE_NULLS>
+template<bool WRITE_DATA>
 bool ConvertVariantToVariant(
   ToVariantSourceData& source_data, ToVariantGlobalResultData& result_data,
   idx_t count, optional_ptr<const SelectionVector> selvec,
@@ -145,11 +135,9 @@ bool ConvertVariantToVariant(
     uint32_t keys_count = 0;
     idx_t blob_size = 0;
     if (!source.RowIsValid(scan_index)) {
-      if constexpr (!IGNORE_NULLS) {
-        HandleVariantNull<WRITE_DATA>(
-          result_data, result_index, values_offset_data, blob_offset,
-          values_index_selvec, source_index, is_root);
-      }
+      HandleVariantNull<WRITE_DATA>(result_data, result_index,
+                                    values_offset_data, blob_offset,
+                                    values_index_selvec, source_index, is_root);
       continue;
     }
     if (WRITE_DATA && values_index_selvec) {
@@ -185,7 +173,8 @@ bool ConvertVariantToVariant(
           auto& source_key_value = source.GetKey(scan_index, source_key_index);
 
           //! Now write this key to the dictionary of the result
-          auto dict_index = result_data.GetOrCreateIndex(source_key_value);
+          auto dict_index = VariantUtils::GetOrCreateIndex(
+            result_data.dictionary, source_key_value);
           result.keys_index_data[children_list_entry.offset + children_offset +
                                  source_children_index] =
             NumericCast<uint32_t>(keys_offset + keys_count);
@@ -216,7 +205,8 @@ bool ConvertVariantToVariant(
           blob_offset + blob_size, nullptr, 0, source_type_id);
 
         VariantVisitor<VariantToVariantDataWriter>::Visit(
-          source, scan_index, source_value_index, 0, write_state);
+          PlainVariantNode(source, scan_index, source_value_index), 0,
+          write_state);
       }
     } else {
       AnalyzeState analyze_state(children_offset);
@@ -225,7 +215,8 @@ bool ConvertVariantToVariant(
            source_value_index++) {
         values_offset_data[result_index]++;
         blob_size += VariantVisitor<VariantToVariantSizeAnalyzer>::Visit(
-          source, scan_index, source_value_index, 0, analyze_state);
+          PlainVariantNode(source, scan_index, source_value_index), 0,
+          analyze_state);
       }
     }
 

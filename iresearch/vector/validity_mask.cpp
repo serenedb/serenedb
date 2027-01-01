@@ -156,6 +156,7 @@ void ValidityMask::CopySel(const ValidityMask& other,
     // no need to copy anything if neither has any null values
     return;
   }
+  D_ASSERT(target_offset + copy_count <= capacity);
 
   if (!sel.IsSet()) {
     SliceInPlace(other, target_offset, source_offset, copy_count);
@@ -197,6 +198,7 @@ void ValidityMask::SliceInPlace(const ValidityMask& other, idx_t target_offset,
        other.CheckAllValid(source_offset + count, source_offset))) {
     return;
   }
+  D_ASSERT(target_offset + count <= capacity);
   EnsureWritable();
   const idx_t ragged = count % BITS_PER_VALUE;
   const idx_t entire_units = count / BITS_PER_VALUE;

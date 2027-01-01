@@ -11,6 +11,8 @@
 
 #include "server/planner/expression/function.hpp"
 
+#include <span>
+
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/string.hpp"
@@ -116,7 +118,7 @@ bool TryInferConstantBounds(const BaseStatistics& stats, Value& constant) {
 
 std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateConstantInputs(
   ClientContext& context, const BoundFunctionExpression& func,
-  const std::vector<BaseStatistics>& child_stats) {
+  std::span<const BaseStatistics> child_stats) {
   if (func.Function().GetStability() != FunctionStability::CONSISTENT ||
       func.GetChildren().empty()) {
     return nullptr;
@@ -151,7 +153,7 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateConstantInputs(
 //! bracket the output range.
 std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateMonotoneBounds(
   ClientContext& context, const BoundFunctionExpression& func,
-  const std::vector<BaseStatistics>& child_stats) {
+  std::span<const BaseStatistics> child_stats) {
   if (!func.Function().HasArgProperties() || func.GetChildren().empty()) {
     return nullptr;
   }

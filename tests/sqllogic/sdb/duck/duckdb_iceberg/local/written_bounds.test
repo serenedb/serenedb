@@ -1,0 +1,209 @@
+# The statistics in the manifests we write, byte by byte: other engines read the bounds by the type of the column.
+
+control substitution on
+
+
+statement ok
+COPY (SELECT * FROM (VALUES
+  (-2, -2::BIGINT, -0.5::FLOAT, -0.5::DOUBLE, false, '1969-12-31'::DATE,
+   '1970-01-01 00:00:00.000001'::TIMESTAMP, '1970-01-01 00:00:00.000001+00'::TIMESTAMPTZ, '1970-01-01 00:00:00.000000001'::TIMESTAMP_NS,
+   -1.2::DECIMAL(4,1), -1.28::DECIMAL(9,2), -1.29::DECIMAL(18,2), -12345678901234567890.12::DECIMAL(38,2),
+   from_hex('00FF')::BLOB, '00000000-0000-0000-0000-000000000001'::UUID, '01:02:03'::TIME, NULL::INTEGER),
+  (258, 258::BIGINT, 1.5::FLOAT, 1.5::DOUBLE, true, '1970-01-02'::DATE,
+   '1970-01-01 00:00:01'::TIMESTAMP, '1970-01-01 00:00:01+00'::TIMESTAMPTZ, '1970-01-01 00:00:01'::TIMESTAMP_NS,
+   3.5::DECIMAL(4,1), 3::DECIMAL(9,2), 1.28::DECIMAL(18,2), 12345678901234567890.12::DECIMAL(38,2),
+   from_hex(repeat('FF', 20))::BLOB, '00000000-0000-0000-0000-000000000002'::UUID, '04:05:06'::TIME, NULL::INTEGER)
+) t(i, l, f, d, b, day, ts, tz, ns, tiny, small, mid, wide, raw, u, t, nothing))
+TO '${__TEST_DIR__}/types' (FORMAT iceberg, "format-version" 3);
+
+
+statement ok
+COPY (SELECT s AS cut, s AS whole, s AS counted, s AS unseen, 'a' || repeat('é', 8) AS accents
+      FROM (VALUES (repeat('a', 20)), (repeat('z', 20))) t(s))
+TO '${__TEST_DIR__}/modes' (FORMAT iceberg, "write.metadata.metrics.column.whole" 'full', "write.metadata.metrics.column.counted" 'counts', "write.metadata.metrics.column.unseen" 'none');
+
+
+statement ok
+COPY (SELECT * FROM (VALUES
+  ('NaN'::DOUBLE, '-0.0'::DOUBLE, 'NaN'::FLOAT),
+  (1.5::DOUBLE, '-0.0'::DOUBLE, 'NaN'::FLOAT),
+  ('-Infinity'::DOUBLE, '-0.0'::DOUBLE, 'NaN'::FLOAT)
+) t(d, zero, nothing))
+TO '${__TEST_DIR__}/floats' (FORMAT iceberg);
+
+
+statement ok
+COPY (SELECT * FROM (VALUES
+  ({'a': 1, 'b': 'x'}, [1, 2], MAP {'k': 5}),
+  ({'a': NULL::INTEGER, 'b': 'y'}, [3], MAP {'q': 7})
+) t(s, l, m))
+TO '${__TEST_DIR__}/nested' (FORMAT iceberg);
+
+
+foreach name types modes floats nested
+
+
+statement ok
+SET VARIABLE list = (
+  SELECT content::JSON->'snapshots'->0->>'manifest-list' FROM read_text('${__TEST_DIR__}/${name}/metadata/*.metadata.json'));
+
+
+statement ok
+SET VARIABLE manifest = (SELECT manifest_path FROM read_avro(getvariable('list')));
+
+
+statement ok
+CREATE TABLE ${name} AS
+SELECT data_file.lower_bounds AS lower_bounds, data_file.upper_bounds AS upper_bounds, data_file.column_sizes AS column_sizes,
+       data_file.value_counts AS value_counts, data_file.null_value_counts AS null_value_counts, data_file.nan_value_counts AS nan_value_counts
+FROM read_avro(getvariable('manifest'));
+
+
+endloop
+
+
+query
+SELECT id, hex(low) AS low, hex(high) AS high
+FROM (SELECT unnest(map_keys(lower_bounds)) AS id, unnest(map_values(lower_bounds)) AS low, unnest(map_values(upper_bounds)) AS high FROM types)
+ORDER BY id;
+----
+id	low	high
+1	FEFFFFFF	02010000
+2	FEFFFFFFFFFFFFFF	0201000000000000
+3	000000BF	0000C03F
+4	000000000000E0BF	000000000000F83F
+5	00	01
+6	FFFFFFFF	01000000
+7	0100000000000000	40420F0000000000
+8	0100000000000000	40420F0000000000
+9	0100000000000000	00CA9A3B00000000
+10	F4	23
+11	80	012C
+12	FF7F	0080
+13	BD12EDC4F427DFC5EC	42ED123B0BD8203A14
+14	00FF	FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+
+
+query
+SELECT unnest(map_keys(value_counts)) AS id, unnest(map_values(value_counts)) AS all_values, unnest(map_values(null_value_counts)) AS nulls
+FROM types ORDER BY id;
+----
+id	all_values	nulls
+1	2	0
+2	2	0
+3	2	0
+4	2	0
+5	2	0
+6	2	0
+7	2	0
+8	2	0
+9	2	0
+10	2	0
+11	2	0
+12	2	0
+13	2	0
+14	2	0
+15	2	0
+16	2	0
+17	2	2
+
+
+# Text is cut to 16 bytes on the border of a character, and the last character of the upper bound is rounded up
+query
+SELECT id, hex(low) AS low, hex(high) AS high
+FROM (SELECT unnest(map_keys(lower_bounds)) AS id, unnest(map_values(lower_bounds)) AS low, unnest(map_values(upper_bounds)) AS high FROM modes)
+ORDER BY id;
+----
+id	low	high
+1	61616161616161616161616161616161	7A7A7A7A7A7A7A7A7A7A7A7A7A7A7A7B
+2	6161616161616161616161616161616161616161	7A7A7A7A7A7A7A7A7A7A7A7A7A7A7A7A7A7A7A7A
+5	61C3A9C3A9C3A9C3A9C3A9C3A9C3A9	61C3A9C3A9C3A9C3A9C3A9C3A9C3AA
+
+
+query
+SELECT map_keys(value_counts) AS counted, map_keys(null_value_counts) AS nulls, map_keys(column_sizes) AS sizes FROM modes;
+----
+counted	nulls	sizes
+{1,2,3,5}	{1,2,3,5}	{1,2,3,5}
+
+
+query
+SELECT id, hex(low) AS low, hex(high) AS high
+FROM (SELECT unnest(map_keys(lower_bounds)) AS id, unnest(map_values(lower_bounds)) AS low, unnest(map_values(upper_bounds)) AS high FROM floats)
+ORDER BY id;
+----
+id	low	high
+1	000000000000F0FF	000000000000F83F
+2	0000000000000080	0000000000000080
+
+
+query
+SELECT unnest(map_keys(nan_value_counts)) AS id, unnest(map_values(nan_value_counts)) AS nans, unnest(map_values(value_counts)) AS all_values
+FROM floats ORDER BY id;
+----
+id	nans	all_values
+1	1	3
+2	0	3
+3	3	3
+
+
+query
+SELECT id, hex(low) AS low, hex(high) AS high
+FROM (SELECT unnest(map_keys(lower_bounds)) AS id, unnest(map_values(lower_bounds)) AS low, unnest(map_values(upper_bounds)) AS high FROM nested)
+ORDER BY id;
+----
+id	low	high
+2	01000000	01000000
+3	78	79
+5	01000000	03000000
+7	6B	71
+8	05000000	07000000
+
+
+query
+SELECT unnest(map_keys(value_counts)) AS id, unnest(map_values(value_counts)) AS all_values, unnest(map_values(null_value_counts)) AS nulls
+FROM nested ORDER BY id;
+----
+id	all_values	nulls
+1	2	0
+2	2	1
+3	2	0
+4	2	0
+5	3	0
+6	2	0
+7	2	0
+8	2	0
+
+
+query
+SELECT map_keys(column_sizes) AS sizes FROM nested;
+----
+sizes
+{2,3,5,7,8}
+
+
+# The bounds of bytes inside a VARIANT are the bytes: a condition on them skips no file that has the row
+statement ok
+COPY (SELECT * FROM (VALUES
+  (1, {'b': from_hex('DEADBEEF')::BLOB}::VARIANT),
+  (2, {'b': from_hex('FEEDFACE')::BLOB}::VARIANT)
+) t(id, v))
+TO '${__TEST_DIR__}/bytes_in_variant' (FORMAT iceberg, "format-version" 3);
+
+
+query
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/bytes_in_variant') WHERE v.b = from_hex('DEADBEEF')::BLOB::VARIANT;
+----
+id
+1
+
+
+statement ok
+SET explain_output_format = 'CLI';
+
+
+query
+EXPLAIN ANALYZE SELECT count(*) FROM iceberg_scan('${__TEST_DIR__}/bytes_in_variant') WHERE v.b = from_hex('CAFE')::BLOB::VARIANT;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:(?s).*Total Files Read: 0.*

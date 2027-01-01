@@ -106,6 +106,16 @@ bool KeepAlike(size_t values, uint64_t* kept, size_t rows,
   return true;
 }
 
+void PutVerdicts(const uint16_t* rows, size_t count, const uint64_t* kept,
+                 size_t first, uint64_t* mask) noexcept {
+  for (size_t i = 0; i != count; ++i) {
+    const size_t at = first + i;
+    const uint64_t bit = uint64_t{1} << rows[i] % 64;
+    auto& word = mask[rows[i] / 64];
+    word = (kept[at / 64] >> at % 64 & 1) != 0 ? word | bit : word & ~bit;
+  }
+}
+
 void KeepRuns(const uint16_t* starts, size_t count, const uint64_t* kept,
               size_t rows, uint64_t* mask) noexcept {
   std::fill_n(mask, kMaskWords, 0);
@@ -489,6 +499,28 @@ class PackedNumbers final : public Numbers<U> {
       value += _exceptions.At(index) << bits;
     }
     return static_cast<U>(value);
+  }
+
+  bool Filter(size_t block, uint64_t rows_to_judge, KeepValues<U> keep,
+              uint64_t* mask) final {
+    if (_packed.Block(block).bits != 0) {
+      return false;
+    }
+    uint16_t at[kListRoom];
+    U values[kBlockRows + 1];
+    const size_t count =
+      _exceptions.Any() ? _exceptions.List(block, 0, at, values + 1) : 0;
+    const auto base = static_cast<U>(_bases[block] + _bias);
+    values[0] = base;
+    for (size_t i = 1; i <= count; ++i) {
+      values[i] = static_cast<U>(values[i] + base);
+    }
+    uint64_t kept[kMaskWords + 1];
+    keep(values, count + 1, kept);
+    std::fill_n(mask, kMaskWords, (kept[0] & 1) != 0 ? ~uint64_t{0} : 0);
+    PutVerdicts(at, count, kept, 1, mask);
+    ClearFrom(RowsOf(block, this->Size()), mask);
+    return true;
   }
 
   size_t AloneRows() const noexcept final {
@@ -1108,11 +1140,7 @@ class PatchNumbers final : public Numbers<U> {
       _rows->List(block, place, at);
       _values.Copy(place.before, place.count, values);
       keep(values, place.count, kept);
-      for (size_t i = 0; i != place.count; ++i) {
-        const uint64_t bit = uint64_t{1} << at[i] % 64;
-        auto& word = mask[at[i] / 64];
-        word = (kept[i / 64] >> i % 64 & 1) != 0 ? word | bit : word & ~bit;
-      }
+      PutVerdicts(at, place.count, kept, 0, mask);
     }
     ClearFrom(rows, mask);
     return true;

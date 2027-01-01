@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <numeric>
 #include <span>
 #include <string>
 
@@ -235,12 +236,52 @@ IRS_TARGET_AVX512 idx_t SelectMaskWide(const uint64_t* mask, idx_t count,
   }
   return result_count;
 }
+
+IRS_TARGET_AVX512_VBMI2 idx_t SelectMaskBytes(const uint64_t* mask, idx_t count,
+                                              sel_t* result,
+                                              sel_t first) noexcept {
+  alignas(64) static constexpr auto STEPS = [] {
+    std::array<uint8_t, WORD_ROWS> steps{};
+    std::iota(steps.begin(), steps.end(), uint8_t{0});
+    return steps;
+  }();
+  const auto steps = _mm512_load_si512(STEPS.data());
+  idx_t result_count = 0;
+  for (idx_t row = 0; row < count; row += WORD_ROWS) {
+    auto bits = mask[row / WORD_ROWS];
+    if (count - row < WORD_ROWS) {
+      bits &= (uint64_t{1} << (count - row)) - 1;
+    }
+    const auto base =
+      _mm512_set1_epi32(static_cast<int>(first + static_cast<sel_t>(row)));
+    auto places = _mm512_maskz_compress_epi8(bits, steps);
+    const auto rows = static_cast<idx_t>(std::popcount(bits));
+    for (idx_t done = 0;;) {
+      _mm512_storeu_si512(
+        result + result_count + done,
+        _mm512_add_epi32(base,
+                         _mm512_cvtepu8_epi32(_mm512_castsi512_si128(places))));
+      done += WIDE_ROWS;
+      if (done >= rows) {
+        break;
+      }
+      places = _mm512_shuffle_i32x4(places, places, 0b111001);
+    }
+    result_count += rows;
+  }
+  return result_count;
+}
 #endif
 
 idx_t SelectMaskRows(const uint64_t* mask, idx_t count, sel_t* result,
                      idx_t capacity, const auto& row_of) {
 #if defined(__x86_64__)
   if (irs::HasAvx512() && capacity >= AlignValue<idx_t, WIDE_ROWS>(count)) {
+    if constexpr (requires { row_of.first; }) {
+      if (irs::HasAvx512Vbmi2()) {
+        return SelectMaskBytes(mask, count, result, row_of.first);
+      }
+    }
     return SelectMaskWide(mask, count, result, row_of);
   }
 #endif

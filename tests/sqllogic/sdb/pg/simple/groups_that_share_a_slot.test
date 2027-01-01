@@ -61,6 +61,19 @@ count	min	max
 40	3	3
 
 query
+WITH RECURSIVE seen(k, steps) USING KEY (k) AS (
+  SELECT 2 * i, 0 FROM range(20000) t(i)
+  UNION ALL
+  SELECT known.k, known.steps + 1
+  FROM (SELECT unnest([k, k + 1]) AS k, steps FROM seen) probed JOIN recurring.seen known USING (k)
+  WHERE probed.steps < 3
+)
+SELECT count(*), sum(k), min(steps), max(steps) FROM seen;
+----
+count	sum	min	max
+20000	399980000	3	3
+
+query
 SELECT count(*), min(c), max(c)
 FROM (SELECT k, count(*) AS c FROM (SELECT i AS k, unnest(range(3)) FROM range(20000000) t(i) WHERE hash(i) % 8192 = 0) GROUP BY k);
 ----

@@ -1014,7 +1014,7 @@ struct FoundEntries {
 
 }  // namespace
 
-template<bool CREATE_MISSING>
+template<bool CREATE_MISSING, bool MIXED = false>
 static FoundEntries FindSlots(ht_entry_t* const entries, const hash_t bitmask,
                               const UnifiedVectorFormat& hashes,
                               const SelectionVector& rows, const idx_t count,
@@ -1049,6 +1049,12 @@ static FoundEntries FindSlots(ht_entry_t* const entries, const hash_t bitmask,
     const auto hash_of = [&](const idx_t row) IRS_FORCE_INLINE {
       return hash_data[HAS_SEL ? hashes.sel->get_index_unsafe(row) : row];
     };
+    const auto slot_after = [&](const idx_t slot, const idx_t row,
+                                const hash_t hash) IRS_FORCE_INLINE {
+      return row != 0 && hash == hash_of(row - 1)
+               ? ht_offsets[row - 1]
+               : NextSlot(entries, bitmask, hash, slot);
+    };
     VisitPrefetched(
       count, true,
       [&](const idx_t row)
@@ -1057,11 +1063,21 @@ static FoundEntries FindSlots(ht_entry_t* const entries, const hash_t bitmask,
         const auto hash = hash_of(row);
         auto slot = hash & bitmask;
         auto entry = entries[slot];
+        if constexpr (MIXED) {
+          const bool occupied = entry.IsOccupied();
+          const bool other_salt =
+            entry.GetSalt() != ht_entry_t::ExtractSalt(hash);
+          if (occupied & other_salt) {
+            slot = slot_after(slot, row, hash);
+            entry = entries[slot];
+          }
+          ht_offsets[row] = slot;
+          compare_vector.AppendIf(found.to_compare, row, entry.IsOccupied());
+          return;
+        }
         if (entry.IsOccupied() &&
-            entry.GetSalt() != ht_entry_t::ExtractSalt(hash)) {
-          slot = row != 0 && hash == hash_of(row - 1)
-                   ? ht_offsets[row - 1]
-                   : NextSlot(entries, bitmask, hash, slot);
+            entry.GetSalt() != ht_entry_t::ExtractSalt(hash)) [[unlikely]] {
+          slot = slot_after(slot, row, hash);
           entry = entries[slot];
         }
         note(row, hash, slot, entry);
@@ -1307,10 +1323,13 @@ idx_t GroupedAggregateHashTable::LookupGroups(
   for (iteration_count = 0; remaining_count > 0 && iteration_count < capacity;
        iteration_count++) {
     const auto compare_count =
-      FindSlots<false>(entries, bitmask, hashes, *remaining_sel,
-                       remaining_count, ht_offsets, lookup_state.missing_vector,
-                       lookup_state.group_compare_vector)
-        .to_compare;
+      irs::Resolve(lookup_state.mixed, [&]<bool MIXED> IRS_FORCE_INLINE {
+        return FindSlots<false, MIXED>(entries, bitmask, hashes, *remaining_sel,
+                                       remaining_count, ht_offsets,
+                                       lookup_state.missing_vector,
+                                       lookup_state.group_compare_vector)
+          .to_compare;
+      });
 
     for (idx_t compare_idx = 0; compare_idx < compare_count; compare_idx++) {
       const auto index =
@@ -1340,6 +1359,8 @@ idx_t GroupedAggregateHashTable::LookupGroups(
                             "GroupedAggregateHashTable lookup"));
   }
   absl::c_sort(std::span{found_groups_out.data(), found_count});
+  lookup_state.mixed =
+    std::min(found_count, chunk_size - found_count) > chunk_size / 8;
   return found_count;
 }
 

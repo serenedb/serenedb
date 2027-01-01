@@ -77,6 +77,7 @@ struct AggregateHTLookupState : public AggregateHTProbeState {
   AggregateHTLookupState() : missing_vector(STANDARD_VECTOR_SIZE) {}
 
   SelectionVector missing_vector;
+  bool mixed = false;
   TupleDataChunkState chunk_state;
   RowMatcher row_matcher;
   std::vector<TupleDataGatherFunction> gather_functions;

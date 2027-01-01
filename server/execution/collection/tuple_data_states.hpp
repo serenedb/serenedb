@@ -19,6 +19,7 @@
 
 namespace duckdb {
 
+class TextReferences;
 struct TupleDataChunkPart;
 
 enum class TupleDataPinProperties : uint8_t {
@@ -117,6 +118,9 @@ struct TupleDataChunkState {
   Vector heap_sizes = Vector(LogicalType::UBIGINT);
 
   optional_ptr<absl::Mutex> chunk_lock;
+
+  optional_ptr<TextReferences> text_references;
+  bool refers_to_texts = false;
 
   SelectionVector utility = SelectionVector(STANDARD_VECTOR_SIZE);
 

@@ -200,6 +200,15 @@ void GroupedAggregateHashTable::Repartition(
   std::move(destroy).Cancel();
 }
 
+void GroupedAggregateHashTable::ReferToTexts() {
+  partitioned_append.chunk_state.text_references = text_references;
+}
+
+void GroupedAggregateHashTable::DropTextReferences() {
+  partitioned_append.chunk_state.text_references = nullptr;
+  text_references.Clear();
+}
+
 GroupedAggregateHashTable::~GroupedAggregateHashTable() { Destroy(); }
 
 void GroupedAggregateHashTable::Destroy() {
@@ -2209,6 +2218,7 @@ void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p) {
   Destroy();
   aggregate_allocator->Reset();
   stored_allocators.clear();
+  text_references.Clear();
 
   radix_bits = radix_bits_p;
   InitializePartitionedData();

@@ -36,6 +36,10 @@
 
 namespace duckdb {
 
+std::shared_ptr<CachedTexts> VectorBufferHolder::GetCachedTexts() const {
+  return buffer->GetCachedTexts();
+}
+
 std::shared_ptr<VectorBuffer> VectorBuffer::Create(const LogicalType& type,
                                                    capacity_t capacity) {
   const auto internal_type = type.InternalType();

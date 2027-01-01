@@ -1,0 +1,106 @@
+statement ok
+SET sdb_faults = 'array_shuffle_limit_4';
+
+
+connection other
+query
+SELECT len(array_sample(ARRAY[1, 2, 3, 4, 5], 1)) AS n;
+----
+n
+1
+
+
+connection other
+statement ok
+SET SESSION sdb_faults = 'array_shuffle_limit_4';
+
+
+connection default
+statement error
+SELECT array_sample(ARRAY[1, 2, 3, 4, 5], 1);
+----
+db error: ERROR: array size exceeds the maximum allowed (4294967296)
+
+
+connection default
+statement ok
+RESET sdb_faults;
+
+
+connection default
+query
+SELECT len(array_sample(ARRAY[1, 2, 3, 4, 5], 1)) AS n;
+----
+n
+1
+
+
+connection other
+statement error
+SELECT array_sample(ARRAY[1, 2, 3, 4, 5], 1);
+----
+db error: ERROR: array size exceeds the maximum allowed (4294967296)
+
+
+connection other
+statement ok
+RESET SESSION sdb_faults;
+
+
+connection other
+query
+SELECT len(array_sample(ARRAY[1, 2, 3, 4, 5], 1)) AS n;
+----
+n
+1
+
+
+connection default
+statement ok
+SET sdb_faults = 'verify_progress_ignore=STALLED:IRESEARCH_SCAN';
+
+
+connection other
+statement ok
+SET sdb_faults = 'verify_progress_ignore=STALLED:IRESEARCH_SCAN';
+
+
+connection default
+statement ok
+SET sdb_faults = 'verify_progress_ignore=STALLED:CTE_SCAN';
+
+
+connection default
+statement error
+SET sdb_faults = 'verify_progress_ignore=STALLED:CTE_SCAN';
+----
+db error: ERROR: failure point 'verify_progress_ignore=STALLED:CTE_SCAN' already set
+
+
+connection default
+query
+SHOW sdb_faults;
+----
+sdb_faults
+verify_progress_ignore=STALLED:CTE_SCAN
+
+
+connection other
+query
+SHOW sdb_faults;
+----
+sdb_faults
+verify_progress_ignore=STALLED:IRESEARCH_SCAN
+
+
+connection default
+statement error connection closed
+SET sdb_faults = 'send_write_error';
+
+
+connection other
+query
+SELECT 1 AS ok;
+----
+ok
+1

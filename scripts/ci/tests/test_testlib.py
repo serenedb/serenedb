@@ -280,6 +280,25 @@ def test_an_untimed_gtest_runs_alone_and_timed_ones_batch(monkeypatch):
                                           ("gtest:b:D.new",)]
 
 
+def test_session_faults_share_servers_only_in_builds_with_fault_injection(tmp_path):
+    base = tmp_path / "tests" / "sqllogic" / "sdb"
+    (base / "faults").mkdir(parents=True)
+    (base / "faults" / "a.test").write_text("statement ok\nSET SESSION sdb_faults = 'point'\n")
+    (base / "b.test").write_text("statement ok\nSELECT 1\n")
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0), build=SimpleNamespace(dir=None, fault_injection=False))
+    args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=False)
+    for enabled in (False, True):
+        ctx.build.fault_injection = enabled
+        expected = {"sdb/b.test"}
+        if enabled:
+            expected.add("sdb/faults/a.test")
+        units = sqllogic.sqllogic_units(ctx, args, [])
+        assert {u.id for u in units} == {f"sqllogic:{e}:{f}" for f in expected for e in sqllogic.ENGINES}
+        assert all(u.shared == ("servers",) for u in units)
+        assert set(fuzz._cancellable_files(ctx)) == expected
+
+
 def test_an_inference_test_waits_for_the_shared_model_server(monkeypatch, tmp_path):
     base = tmp_path / "tests" / "sqllogic" / "sdb"
     base.mkdir(parents=True)
@@ -322,6 +341,7 @@ def test_a_file_that_changes_the_server_runs_on_a_server_of_its_own(monkeypatch,
                        ("unnamed.test", "statement error\n  create secret (TYPE s3)\n"),
                        ("drop.test", "statement ok\nDROP TEMPORARY SECRET s\n"),
                        ("set.test", "statement ok\nset global threads = 1\n"),
+                       ("verify.test", "statement ok\nSET GLOBAL debug_verification = true\n"),
                        ("reset.test", "statement ok\nRESET GLOBAL threads\n"),
                        ("show.test", "query\nSHOW ALL;\n----\n")):
         (base / name).write_text(text)
@@ -332,6 +352,7 @@ def test_a_file_that_changes_the_server_runs_on_a_server_of_its_own(monkeypatch,
     units = sqllogic.sqllogic_units(ctx, args, [])
     assert {u.id.rsplit("/", 1)[1] for u in units if u.shared} == {"session.test", "bootstrap.test"}
     assert {u.mem_gb for u in units if not u.shared} == {sqllogic.OWN_SERVER_MEM_GB}
+    assert set(fuzz._cancellable_files(ctx)) == {"sdb/session.test", "sdb/bootstrap.test"}
 
 
 @pytest.mark.parametrize(("build_dir", "server_of_set"), [(None, "running"), (Path("/usr"), "own")])

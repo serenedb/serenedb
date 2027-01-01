@@ -608,6 +608,18 @@ constexpr duckdb::SettingAccess kSecretSetting{
 [[maybe_unused]] constexpr duckdb::SettingAccess kHiddenSetting{
   duckdb::SettingContext::SUPERUSER, false, true};
 
+#ifdef SDB_FAULT_INJECTION
+duckdb::FaultScope ScopeForFaults(duckdb::ClientContext& context,
+                                  duckdb::SetScope scope) {
+  if (scope == duckdb::SetScope::GLOBAL) {
+    return {};
+  }
+  return {
+    .session = context.GetSchedulerAccount().get(),
+    .database = ConnectionContext::Get(context).Session().LoggedIn().database};
+}
+#endif
+
 constexpr NamedVariable kSettings[] = {
   {
     "sdb_ai_text_default_secret",
@@ -857,34 +869,33 @@ constexpr NamedVariable kSettings[] = {
     {
       kHiddenSetting,
       LogicalTypeId::VARCHAR,
-      "Fault injection control. SET sdb_faults = 'name' to add a failure "
-      "point, SET sdb_faults = 'name=value' to add one with a value in "
-      "place of its earlier value, SET sdb_faults = '-name' to remove one, "
-      "RESET sdb_faults to clear all and release parked threads. Superuser "
-      "only: the "
-      "failure-point registry is "
-      "process-global, so an armed point fires for every session.",
+      "Fault points apply to the session unless set globally. Set a name "
+      "or name=value to arm, -name to disarm, RESET to release all in "
+      "the chosen scope. Superuser only.",
       [] { return duckdb::Value{""}; },
-      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
-        auto s = value.ToString();
+      [](duckdb::ClientContext& context, duckdb::SetScope scope,
+         duckdb::Value& value) {
+        const auto faults = ScopeForFaults(context, scope);
+        const auto& s = duckdb::StringValue::Get(value);
         if (s.starts_with('-')) {
-          if (!duckdb::FaultPoints::Disarm(std::string_view{s}.substr(1))) {
+          if (!duckdb::FaultPoints::Disarm(std::string_view{s}.substr(1),
+                                           faults)) {
             THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                             ERR_MSG("failure point '", s, "' not set"));
           }
         } else {
-          if (!duckdb::FaultPoints::Arm(s)) {
+          if (!duckdb::FaultPoints::Arm(s, faults)) {
             THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                             ERR_MSG("failure point '", s, "' already set"));
           }
           SDB_WARN(GENERAL, "activating intentional failure point '", s,
                    "'. the server will misbehave!");
         }
-        auto points = duckdb::FaultPoints::List();
+        auto points = duckdb::FaultPoints::List(faults);
         value = duckdb::Value(absl::StrJoin(points, ","));
       },
-      [](duckdb::ClientContext&, duckdb::SetScope) {
-        duckdb::FaultPoints::Clear();
+      [](duckdb::ClientContext& context, duckdb::SetScope scope) {
+        duckdb::FaultPoints::Clear(ScopeForFaults(context, scope));
       },
       duckdb::SetScope::SESSION,
       nullptr,

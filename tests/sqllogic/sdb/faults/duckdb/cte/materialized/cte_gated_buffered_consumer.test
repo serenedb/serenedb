@@ -36,7 +36,7 @@ count
 3
 
 statement ok
-SET preserve_insertion_order=false;
+SET SESSION preserve_insertion_order=false;
 
 # An early-stopping sibling can unregister before the watermark, so it must not count as the drainer for
 # the gated join probe.

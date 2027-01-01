@@ -112,7 +112,9 @@ only the second.
 
 ## Recovery Tests
 
-Recovery tests intentionally crash serened (via `SET sdb_faults = '...'`) and
+Session faults in `sdb/faults/` use `SET [SESSION] sdb_faults` and run against a shared server. Both suites require a build with fault injection.
+
+Recovery tests intentionally crash serened (via `SET GLOBAL sdb_faults = '...'`) and
 verify the server recovers correctly on restart. **Each test runs against its
 own fresh serened + fresh datadir**, restarted after every crash, so a broken
 test cannot cascade-fail the rest. A planned crash exits with 0 or 75; any other

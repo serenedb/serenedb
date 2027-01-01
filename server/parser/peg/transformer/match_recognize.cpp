@@ -114,13 +114,6 @@ MatchRecognizeClause PEGTransformerFactory::TransformMRSubset(
   return result;
 }
 
-MatchRecognizeClause PEGTransformerFactory::TransformMRDefineAuto(
-  PEGTransformer& transformer) {
-  auto result = MakeClause(MatchRecognizeClauseKind::DEFINE);
-  result.define_auto = true;
-  return result;
-}
-
 MatchRecognizeClause PEGTransformerFactory::TransformMRDefine(
   PEGTransformer& transformer,
   std::vector<std::unique_ptr<ParsedExpression>> define_clause) {
@@ -223,16 +216,6 @@ PEGTransformerFactory::TransformTableMatchRecognizeClause(
   return match_recognize_body;
 }
 
-bool PEGTransformerFactory::TransformRunningSemantics(
-  PEGTransformer& transformer) {
-  return false;
-}
-
-bool PEGTransformerFactory::TransformFinalSemantics(
-  PEGTransformer& transformer) {
-  return true;
-}
-
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformMeasuresElement(
   PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression,
@@ -264,13 +247,6 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDefineElement(
   return expression;
 }
 
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformMeasuresClause(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> measures_element) {
-  return measures_element;
-}
-
 MatchRecognizeSubset PEGTransformerFactory::TransformSubsetElement(
   PEGTransformer& transformer, const Identifier& col_label_or_string,
   const std::vector<Identifier>& col_label_or_string_1) {
@@ -282,27 +258,9 @@ MatchRecognizeSubset PEGTransformerFactory::TransformSubsetElement(
   return result;
 }
 
-std::vector<MatchRecognizeSubset> PEGTransformerFactory::TransformSubsetClause(
-  PEGTransformer& transformer,
-  std::vector<MatchRecognizeSubset> subset_element) {
-  return subset_element;
-}
-
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformDefineClause(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> define_element) {
-  return define_element;
-}
-
 //===--------------------------------------------------------------------===//
 // ROWS PER MATCH
 //===--------------------------------------------------------------------===//
-MatchRecognizeRows PEGTransformerFactory::TransformOneRowPerMatch(
-  PEGTransformer& transformer) {
-  return MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ONE;
-}
-
 MatchRecognizeRows PEGTransformerFactory::TransformAllRowsPerMatch(
   PEGTransformer& transformer,
   const std::optional<MatchRecognizeRows>& all_rows_empty_matches) {
@@ -311,36 +269,9 @@ MatchRecognizeRows PEGTransformerFactory::TransformAllRowsPerMatch(
                                 : MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL;
 }
 
-MatchRecognizeRows PEGTransformerFactory::TransformShowEmptyMatches(
-  PEGTransformer& transformer) {
-  return MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL;
-}
-
-MatchRecognizeRows PEGTransformerFactory::TransformOmitEmptyMatches(
-  PEGTransformer& transformer) {
-  return MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL_OMIT_EMPTY;
-}
-
-MatchRecognizeRows PEGTransformerFactory::TransformWithUnmatchedRows(
-  PEGTransformer& transformer) {
-  return MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL_UNMATCHED;
-}
-
 //===--------------------------------------------------------------------===//
 // AFTER MATCH SKIP
 //===--------------------------------------------------------------------===//
-MatchRecognizeAfterMatchClause PEGTransformerFactory::TransformSkipToNextRow(
-  PEGTransformer& transformer) {
-  return MatchRecognizeAfterMatchClause{
-    MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_NEXT_ROW, ""};
-}
-
-MatchRecognizeAfterMatchClause PEGTransformerFactory::TransformSkipPastLastRow(
-  PEGTransformer& transformer) {
-  return MatchRecognizeAfterMatchClause{
-    MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_LAST_ROW, ""};
-}
-
 MatchRecognizeAfterMatchClause PEGTransformerFactory::TransformSkipToFirstVar(
   PEGTransformer& transformer, const Identifier& col_label_or_string) {
   return MatchRecognizeAfterMatchClause{
@@ -526,20 +457,6 @@ static void CheckQuantifierUpperBound(optional_idx max_count) {
   }
 }
 
-MatchRecognizeQuantifier PEGTransformerFactory::TransformQuantifierStar(
-  PEGTransformer& transformer) {
-  MatchRecognizeQuantifier result;
-  result.min_count = 0;
-  return result;
-}
-
-MatchRecognizeQuantifier PEGTransformerFactory::TransformQuantifierPlus(
-  PEGTransformer& transformer) {
-  MatchRecognizeQuantifier result;
-  result.min_count = 1;
-  return result;
-}
-
 //! A trailing ? on any of the forms below makes it reluctant
 MatchRecognizeQuantifier PEGTransformerFactory::TransformRowPatternQuantifier(
   PEGTransformer& transformer,
@@ -547,19 +464,6 @@ MatchRecognizeQuantifier PEGTransformerFactory::TransformRowPatternQuantifier(
   const std::optional<bool>& quantifier_reluctant) {
   auto result = row_pattern_quantifier_kind;
   result.reluctant = quantifier_reluctant.has_value();
-  return result;
-}
-
-bool PEGTransformerFactory::TransformQuantifierReluctant(
-  PEGTransformer& transformer) {
-  return true;
-}
-
-MatchRecognizeQuantifier PEGTransformerFactory::TransformQuantifierOptional(
-  PEGTransformer& transformer) {
-  MatchRecognizeQuantifier result;
-  result.min_count = 0;
-  result.max_count = 1;
   return result;
 }
 

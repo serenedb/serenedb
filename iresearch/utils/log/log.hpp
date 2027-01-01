@@ -22,6 +22,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -43,7 +44,7 @@ void SetLogger(duckdb::Logger* logger) noexcept;
 void Log(duckdb::LogLevel level, std::string_view topic,
          const std::string& message) noexcept;
 
-IRS_NO_INLINE void LogCrash(std::string_view message) noexcept;
+IRS_NO_INLINE void LogCrash(std::span<const std::string_view> parts) noexcept;
 
 bool IsEnabled(duckdb::LogLevel level, std::string_view topic) noexcept;
 

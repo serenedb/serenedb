@@ -125,8 +125,8 @@ std::optional<std::vector<catalog::RemoteOrder>> OrderOf(
     }
     const auto& key = result.emplace_back(catalog::RemoteOrder{
       .column = *column,
-      .descending = order.type == duckdb::OrderType::DESCENDING,
-      .nulls_first = order.null_order == duckdb::OrderByNullType::NULLS_FIRST,
+      .direction = order.type,
+      .nulls = order.null_order,
     });
     if (!AppendOrder(scan.dialect, text, *scan.data.object, key)) {
       return std::nullopt;

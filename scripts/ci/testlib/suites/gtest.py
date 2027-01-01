@@ -10,7 +10,7 @@ import services
 from ..scheduler import CRASHED, FAILED, PASSED, SKIPPED, STUCK, Outcome, Unit
 from . import BELOW_RESOLUTION, plan, skipped
 
-_RESULT = re.compile(r"^\[\s*(OK|FAILED|SKIPPED)\s*\] (\S+?)(?:, where .*)? \((\d+) ms\)\s*$")
+_RESULT = re.compile(r"\[\s*(OK|FAILED|SKIPPED)\s*\] (\S+?)(?:, where .*)? \((\d+) ms\)\s*$")
 _RUN = re.compile(r"^\[ RUN\s*\] (\S+)\s*$")
 BATCH_SECONDS = 20.0
 BATCH_MAX = 400
@@ -47,8 +47,8 @@ def parse_log(text):
         if m:
             started.append(m.group(1))
             continue
-        m = _RESULT.match(line)
-        if m:
+        m = _RESULT.search(line)
+        if m and started and m.group(2) == started[-1]:
             status = {"OK": PASSED, "FAILED": FAILED, "SKIPPED": SKIPPED}[m.group(1)]
             results[m.group(2)] = (status, max(int(m.group(3)) / 1000.0, BELOW_RESOLUTION))
     unfinished = [t for t in started if t not in results]
@@ -112,13 +112,14 @@ def batches(tests, target):
 
 
 class GtestBinary:
-    def __init__(self, ctx, label, command, extra_args=(), env=None, fixtures=()):
+    def __init__(self, ctx, label, command, extra_args=(), env=None, fixtures=(), cwd=None):
         self.ctx = ctx
         self.label = label
         self.command = [str(ctx.build.bin("serenedb")), command]
         self.extra_args = list(extra_args)
         self.env = dict(env or {})
         self.fixtures = fixtures
+        self.cwd = cwd
 
     def units(self, skips, args=None):
         env = dict(self.ctx.base_env)
@@ -171,7 +172,7 @@ class GtestBinary:
                 log = r.dir / f"log.{round_no}.txt"
                 argv = [*self.command, "--gtest_filter=" + ":".join(remaining),
                         *self.extra_args, *self.run_args(r)]
-                res = r.exec(argv, env={**self.env, **_halt_on_reports(r)}, log=log)
+                res = r.exec(argv, cwd=self.cwd, env={**self.env, **_halt_on_reports(r)}, log=log)
                 text = log.read_text(errors="replace") if log.exists() else ""
                 results, unfinished = parse_log(text)
                 for t, (status, seconds) in results.items():
@@ -190,7 +191,7 @@ class GtestBinary:
                     return Outcome(STUCK, f"{stuck} did not finish; stacks saved",
                                    signature="stuck", members=outcome_members)
                 out = r.outcome(res, log=log)
-                done = set(results)
+                done = results.keys() & set(remaining)
                 if out.status == PASSED or (out.status == FAILED and not unfinished
                                             and not out.signature):
                     if out.status == FAILED and results and all(
@@ -199,13 +200,13 @@ class GtestBinary:
                     remaining = [t for t in remaining if t not in done]
                     if not remaining:
                         break
-                    if not results:
+                    if not done:
                         crash = crash or f"exit {res.returncode} before running any test"
                         for t in remaining:
                             outcome_members[f"gtest:{self.label}:{t}"] = (FAILED, 0.0, crash)
                         break
                     continue
-                victim = unfinished[-1] if unfinished else None
+                victim = unfinished[-1] if unfinished and unfinished[-1] in remaining else None
                 crash = out.signature or out.detail
                 if victim:
                     outcome_members[f"gtest:{self.label}:{victim}"] = (CRASHED, 0.0, crash)
@@ -252,30 +253,11 @@ def re2_units(ctx, args, skips):
 
 
 def croaring_units(ctx, args, skips):
-    if not ctx.build.croaring_tests:
+    if not ctx.build.gtests:
         return []
-    tests = ctx.build.bin("croaring-tests")
-    if not tests.is_dir():
-        raise SystemExit(f"{tests} is missing, though the build has ENABLE_ROARING_TESTS on: build "
-                         "the croaring-tests target")
-    units = []
-    for binary in sorted(tests.iterdir()):
-        uid = f"croaring:{binary.name}"
-        skip = skipped(skips, uid)
-        if skip:
-            ctx.skips.append((uid, skip))
-            continue
-        cost, timeout = plan(ctx, uid, 5.0)
-        units.append(Unit(uid, "croaring", _croaring_run(ctx, binary), fixtures=("svc:resources/croaring",),
-                          cost=cost, timeout=timeout))
-    return units
-
-
-def _croaring_run(ctx, binary):
-    def run(r):
-        return r.outcome(r.exec([str(binary)], cwd=ctx.root / "third_party" / "croaring"))
-
-    return run
+    required_binary(ctx)
+    return GtestBinary(ctx, "croaring-tests", "croaring-test", cwd=ctx.root / "third_party" / "croaring",
+                       fixtures=("svc:resources/croaring",)).units(skips, args)
 
 
 def iresearch_units(ctx, args, skips):

@@ -228,8 +228,7 @@ void LookAt(ScanGlobalState& g, ColScanLocalState& l, size_t look,
             duckdb::DataChunk& output) {
   const auto unit = g.look_units[look];
   l.unit = g.units.At(g.units.RunOf(unit), unit);
-  l.Classify(g, l.unit.seg);
-  if (l.seg_cls.segment_dead) {
+  if (!OpenUnit(g, l)) {
     return;
   }
   StartUnit(g, l);

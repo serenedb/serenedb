@@ -1148,13 +1148,20 @@ bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
          !MultiColumnDead(context, checks, begin, end);
 }
 
+bool OpenUnit(ScanGlobalState& g, ScanLocalState& l) {
+  l.Classify(g, l.unit.seg);
+  if (l.seg_cls.segment_dead || !UnitLive(g, l)) {
+    return false;
+  }
+  if (!g.ahead_fields.empty() || !g.ahead_projections.empty()) {
+    StartReadAhead(g, l);
+  }
+  return true;
+}
+
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {
   while (ClaimUnit(g, l)) {
-    l.Classify(g, l.unit.seg);
-    if (!l.seg_cls.segment_dead && UnitLive(g, l)) {
-      if (!g.ahead_fields.empty() || !g.ahead_projections.empty()) {
-        StartReadAhead(g, l);
-      }
+    if (OpenUnit(g, l)) {
       return true;
     }
     FinishUnit(g, l);

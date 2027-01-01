@@ -669,6 +669,9 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   LogicalAggregate& aggr, std::unique_ptr<LogicalOperator>& node_ptr) {
   // first propagate statistics in the child node
   node_stats = PropagateStatistics(aggr.children[0]);
+  if (node_stats && node_stats->has_max_cardinality) {
+    aggr.max_input_rows = node_stats->max_cardinality;
+  }
 
   // handle the groups: simply propagate statistics and assign the stats to the
   // group binding

@@ -249,8 +249,9 @@ void GroupingSetsOptimizer::ExpandOverInput(
   std::vector<ColumnBinding> input_bindings;
   TableIndex cte_index;
   if (shares_input) {
-    AggregateRewriteHelper::StageVolatileAggregateInputs(optimizer, aggr,
-                                                         op->children[0]);
+    AggregateRewriteHelper::StageAggregateInputs(
+      optimizer, aggr, op->children[0],
+      AggregateRewriteHelper::Staged::COMPUTED);
     op->children[0]->ResolveOperatorTypes();
     input_types = op->children[0]->types;
     input_names = LogicalCTERef::GenerateColumnNames("__grouping_sets_input",
@@ -320,7 +321,11 @@ void GroupingSetsOptimizer::ExpandOverInput(
 
 bool GroupingSetsOptimizer::TryCascade(std::unique_ptr<LogicalOperator>& op) {
   auto& aggr = downCast<LogicalAggregate>(*op);
-  if (aggr.grouping_sets.size() == 1 ||
+  // the states of so few rows cost more than reading the rows for every set
+  const bool has_few_rows =
+    aggr.max_input_rows.IsValid() &&
+    aggr.max_input_rows.GetIndex() <= STANDARD_VECTOR_SIZE;
+  if (aggr.grouping_sets.size() == 1 || has_few_rows ||
       !absl::c_all_of(aggr.expressions, [](const auto& expr) {
         return CanCombineStates(downCast<BoundAggregateExpression>(*expr));
       })) {

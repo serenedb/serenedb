@@ -294,6 +294,9 @@ class JoinHashTable {
     void ProjectProbeColumns(DataChunk& probe_data, const SelectionVector& sel,
                              idx_t count, DataChunk& result,
                              bool full_identity);
+    void EmitProbeRowsOnce(const DataChunk& probe_data,
+                           const SelectionVector& matches, idx_t match_count,
+                           DataChunk& result);
     //! Next operator for the inner join
     void NextInnerJoin(DataChunk& keys, DataChunk& probe_data,
                        DataChunk& result);
@@ -487,6 +490,11 @@ class JoinHashTable {
   }
   void InitializeCorrelatedMarkJoin();
   bool MarkCanBeUnknown() const;
+  void ReferenceProbeColumns(const DataChunk& probe_data,
+                             DataChunk& result) const;
+  void SliceProbeColumns(const DataChunk& probe_data,
+                         const SelectionVector& sel, idx_t count,
+                         DataChunk& result) const;
   //! Construct a MARK result, including selective UNKNOWN refinement when
   //! enabled
   void ConstructMarkJoinResult(DataChunk& join_keys, DataChunk& probe_data,

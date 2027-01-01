@@ -359,6 +359,52 @@ connection fms_older
 statement ok
 COMMIT;
 
+# Without room to keep a decoded dictionary, the few texts that known places leave are read one by one, however the dictionary is packed. The rows stay the same, also for a new filter beside the known one.
+
+statement ok
+SET GLOBAL sdb_object_cache_size = 1;
+
+foreach codec dict_fsst dict_fsst_plus dict_fsst12 dict_onpair dict_lz4 dict_zstd
+
+statement ok
+CREATE TABLE fms_${codec} (id BIGINT, line TEXT USING COMPRESSION ${codec}, other TEXT USING COMPRESSION ${codec}) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO fms_${codec} SELECT i, 'https://example.org/' || (i * 7919 % 100003) || CASE WHEN i % 40000 < 5 THEN '/rare' ELSE '/page' END,
+  'section ' || (i * 31 % 50021) FROM range(122880) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) fms_${codec};
+
+query
+SELECT column_name, string_agg(DISTINCT lower(compression), ',') = '${codec}' AS packed_so FROM pragma_storage_info('fms_${codec}')
+WHERE column_name IN ('line', 'other') AND segment_type <> 'VALIDITY' GROUP BY column_name ORDER BY column_name;
+----
+column_name	packed_so
+line	true
+other	true
+
+foreach run 1 2 3
+
+query
+SELECT count(*) AS n, sum(id) AS ids, min(line) AS line FROM fms_${codec} WHERE line LIKE '%rare%';
+----
+n	ids	line
+20	1200040	https://example.org/0/rare
+
+query
+SELECT (SELECT sum(id) FROM fms_${codec} WHERE line LIKE '%rare%' AND other LIKE '%${run}%') = (SELECT sum(id) FILTER (WHERE line LIKE '%rare%' AND other LIKE '%${run}%') FROM fms_${codec}) AS same;
+----
+same
+true
+
+endloop
+
+endloop
+
+statement ok
+RESET GLOBAL sdb_object_cache_size;
+
 # Filters are compared as expressions, with their column and their field: two of them stay two when they have the same hash.
 
 statement ok

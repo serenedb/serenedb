@@ -1268,7 +1268,7 @@ struct DictionaryScan final : SegmentScanState {
     auto& strings = dictionary.Strings();
     const bool few_rows = state.rows_to_come != 0 &&
                           state.rows_to_come * kEntriesPerRow < dict_count &&
-                          strings.Ready();
+                          (strings.Ready() || !strings.room);
     const bool every_entry = !filter_state.can_throw && !few_rows;
     if (verdicts.Empty() || strings.BoundMoved()) {
       if (!strings.Resolve(filter, verdicts)) {

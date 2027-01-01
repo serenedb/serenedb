@@ -27,7 +27,7 @@ static void MapExtractValueFunc(DataChunk& args, ExpressionState& state,
   const auto count = args.size();
   const auto& maps = args.data[0];
   Vector positions(LogicalType::INTEGER, count);
-  ListSearchOp<int32_t>(maps, MapVector::GetKeys(maps), args.data[1], positions,
+  ListSearchOp<int32_t>(maps, ListPart::MAP_KEYS, args.data[1], positions,
                         count, state);
 
   const auto map_entries = maps.Values<list_entry_t>();
@@ -57,7 +57,7 @@ static void MapExtractListFunc(DataChunk& args, ExpressionState& state,
   const auto count = args.size();
   const auto& maps = args.data[0];
   Vector positions(LogicalType::INTEGER, count);
-  ListSearchOp<int32_t>(maps, MapVector::GetKeys(maps), args.data[1], positions,
+  ListSearchOp<int32_t>(maps, ListPart::MAP_KEYS, args.data[1], positions,
                         count, state);
 
   const auto map_entries = maps.Values<list_entry_t>();

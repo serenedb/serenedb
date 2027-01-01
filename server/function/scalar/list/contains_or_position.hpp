@@ -32,12 +32,12 @@ class ListSearch : public FunctionLocalState {
   explicit ListSearch(bool keeps_list) : _keeps_list{keeps_list} {}
 
   template<typename RETURN_TYPE, bool FIND_NULLS>
-  void Execute(const Vector& lists, const Vector& elements,
-               const Vector& targets, Vector& result, idx_t count) {
+  void Execute(const Vector& lists, ListPart part, const Vector& targets,
+               Vector& result, idx_t count) {
     const ComparedValues<T> wanted{targets, count};
     if (lists.GetVectorType() != VectorType::CONSTANT_VECTOR ||
         ConstantVector::IsNull(lists)) {
-      Elements own{lists, elements};
+      Elements own{lists, part};
       own.VisitSearch([&](const auto& find) {
         Search<RETURN_TYPE, FIND_NULLS>(own, wanted, result, count, find);
       });
@@ -46,7 +46,7 @@ class ListSearch : public FunctionLocalState {
     std::optional<ConstantList> own;
     auto& constant = _keeps_list ? _constant : own;
     if (!constant) {
-      constant.emplace(lists, elements);
+      constant.emplace(lists, part);
     }
     if (constant->HasTable(count)) {
       Search<RETURN_TYPE, FIND_NULLS>(
@@ -72,10 +72,9 @@ class ListSearch : public FunctionLocalState {
       std::is_integral_v<T> ? 192 / sizeof(T) : 8;
     static constexpr idx_t kRowsPerTable = 64;
 
-    ConstantList(const Vector& lists, const Vector& source)
+    ConstantList(const Vector& lists, ListPart part)
       : list{Vector::Ref(lists)},
-        source{Vector::Ref(source)},
-        elements{this->list, this->source},
+        elements{this->list, part},
         entry{*ConstantVector::GetData<list_entry_t>(this->list)},
         values{elements.Of(entry)} {}
 
@@ -112,7 +111,6 @@ class ListSearch : public FunctionLocalState {
     }
 
     Vector list;
-    Vector source;
     Elements elements;
     list_entry_t entry;
     std::span<const T> values;
@@ -187,16 +185,12 @@ inline std::unique_ptr<FunctionLocalState> InitListSearch(
 //! "Search" each list in the list vector for the corresponding value in the
 //! target vector, returning either true/false or the position of the value in
 //! the list. The result vector is populated with the result of the search.
-//! usually the "source" vector is the list child vector, but it is passed
-//! separately to enable searching nested children, for example when searching
-//! the keys of a MAP vectors.
 template<typename RETURN_TYPE, bool FIND_NULLS = false>
-void ListSearchOp(const Vector& lists, const Vector& source,
-                  const Vector& targets, Vector& result, idx_t count,
-                  ExpressionState& state) {
+void ListSearchOp(const Vector& lists, ListPart part, const Vector& targets,
+                  Vector& result, idx_t count, ExpressionState& state) {
   VisitElementType(targets.GetType(), [&]<typename T> {
     downCast<ListSearch<T>>(*ExecuteFunctionState::GetFunctionState(state))
-      .template Execute<RETURN_TYPE, FIND_NULLS>(lists, source, targets, result,
+      .template Execute<RETURN_TYPE, FIND_NULLS>(lists, part, targets, result,
                                                  count);
   });
 }

@@ -31,7 +31,10 @@ namespace duckdb {
 class VectorRows {
  public:
   explicit VectorRows(const UnifiedVectorFormat& data)
-    : sel(data.sel->data()), validity(data.validity.GetData()) {}
+    : VectorRows(*data.sel, data.validity) {}
+  VectorRows(const SelectionVector& sel, const ValidityMask& validity)
+    : sel(sel.data()), validity(validity.GetData()) {}
+  bool AllInPlace() const { return !sel && !validity; }
   idx_t Index(idx_t row) const { return sel ? sel[row] : row; }
   bool Valid(idx_t idx) const {
     return !validity || ValidityMask::RowIsValid(

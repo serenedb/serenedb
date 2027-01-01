@@ -806,7 +806,7 @@ Defaults for reading and writing files, such as CSV, Parquet and Iceberg files.
 
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
-| `arrow_large_buffer_size` | Exports strings and blobs to Arrow with large buffers, which have 64-bit offsets. UUIDs and bit strings get them too. | `BOOLEAN` | `GLOBAL` | `user` | `off` |
+| `arrow_large_buffer_size` | Uses 64-bit offsets for strings, blobs, UUIDs, bit strings and lists exported to Arrow. Maps always use 32-bit offsets. | `BOOLEAN` | `GLOBAL` | `user` | `off` |
 | `arrow_lossless_conversion` | Exports a type that has no matching Arrow type with an Arrow extension type that names it. | `BOOLEAN` | `GLOBAL` | `user` | `off` |
 | `arrow_output_list_view` | Exports `LIST` columns to Arrow in the `ListView` layout. | `BOOLEAN` | `GLOBAL` | `user` | `off` |
 | `arrow_output_version` | The Arrow format version of exports, from `1.0` to `1.5`. | `VARCHAR` | `GLOBAL` | `user` | `1.0` |

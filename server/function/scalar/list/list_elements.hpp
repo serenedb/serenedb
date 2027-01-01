@@ -29,6 +29,7 @@
 #include <optional>
 #include <span>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/bits/read_within_page.hpp"
@@ -38,6 +39,7 @@
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
+#include "iresearch/vector/map.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/unified_format.hpp"
@@ -337,16 +339,21 @@ class ComparedValues {
   UnifiedVectorFormat _format;
 };
 
+enum class ListPart : uint8_t {
+  ELEMENTS,
+  MAP_KEYS,
+};
+
 template<typename T, bool KEEPS_ROWS = std::is_same_v<T, string_t>>
 class ListElements {
  public:
-  explicit ListElements(const Vector& lists)
-    : ListElements{lists, ListVector::GetChild(lists)} {}
-
-  ListElements(const Vector& lists, const Vector& elements)
-    : _lists{&lists}, _elements{&elements} {
-    if (ComparedValues<T>::NeedsKeys(elements)) {
-      KeepUsedElements();
+  explicit ListElements(const Vector& lists, ListPart part = ListPart::ELEMENTS)
+    : _lists{&lists}, _elements{&PartOf(lists, part)} {
+    if (ComparedValues<T>::NeedsKeys(*_elements)) {
+      if (auto used = ListVector::SelectUsedElements(lists, 0, lists.size())) {
+        _lists = &_used.emplace(std::move(*used));
+        _elements = &PartOf(*_lists, part);
+      }
     }
     _values.emplace(*_elements, _elements->size());
     _is_flat = _values->AreFlat();
@@ -415,35 +422,9 @@ class ListElements {
   }
 
  private:
-  void KeepUsedElements() {
-    if (_lists->GetVectorType() != VectorType::DICTIONARY_VECTOR ||
-        _elements->size() <= 2 * _lists->size()) {
-      return;
-    }
-    auto lists = _lists->template Values<list_entry_t>();
-    const auto count = ListVector::GetTotalEntryCount(*_lists);
-    if (count > _elements->size() / 2) {
-      return;
-    }
-    SelectionVector rows(count);
-    _used_lists.emplace(_lists->GetType(), _lists->size());
-    auto writer =
-      FlatVector::Writer<list_entry_t>(*_used_lists, _lists->size());
-    idx_t size = 0;
-    for (const auto list : lists) {
-      if (!list.IsValid()) {
-        writer.WriteNull();
-        continue;
-      }
-      const auto [offset, length] = list.GetValueUnsafe();
-      writer.WriteValue(list_entry_t{size, length});
-      for (idx_t i = 0; i < length; ++i) {
-        rows.set_index(size++, offset + i);
-      }
-    }
-    _used_elements.emplace(*_elements, rows, size);
-    _lists = &*_used_lists;
-    _elements = &*_used_elements;
+  static const Vector& PartOf(const Vector& lists, ListPart part) {
+    return part == ListPart::MAP_KEYS ? MapVector::GetKeys(lists)
+                                      : ListVector::GetChild(lists);
   }
 
   IRS_NO_INLINE void Load(const list_entry_t& list) {
@@ -479,8 +460,7 @@ class ListElements {
   bool _is_plain = false;
   const Vector* _lists;
   const Vector* _elements;
-  std::optional<Vector> _used_lists;
-  std::optional<Vector> _used_elements;
+  std::optional<Vector> _used;
   std::optional<ComparedValues<T>> _values;
   list_entry_t _list{};
   std::span<const T> _current;

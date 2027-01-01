@@ -108,7 +108,6 @@ void VectorListBuffer::VerifyInternal(const LogicalType& type,
 
   // NOTE: size > capacity can occur in valid intermediate states (e.g. after
   // SetListSize before Reserve) D_ASSERT(size <= capacity);
-  idx_t total_size = 0;
   auto list_data = reinterpret_cast<list_entry_t*>(data_ptr);
   for (idx_t i = 0; i < count; i++) {
     auto idx = sel.get_index(i);
@@ -121,27 +120,19 @@ void VectorListBuffer::VerifyInternal(const LogicalType& type,
           ERR_MSG("List entry offset + length out of range (offset ", le.offset,
                   ", size ", le.length, ", child size ", child->size(), ")"));
       }
-      total_size += le.length;
     }
   }
   if (!sel.IsSet() && count == Size()) {
     child->Verify();
     return;
   }
-  SelectionVector child_sel(total_size);
-  idx_t child_count = 0;
-  for (idx_t i = 0; i < count; i++) {
-    auto idx = sel.get_index(i);
-    idx = vector_type == VectorType::CONSTANT_VECTOR ? 0 : idx;
-    auto& le = list_data[idx];
-    if (validity.RowIsValid(idx)) {
-      D_ASSERT(le.offset + le.length <= child->size());
-      for (idx_t k = 0; k < le.length; k++) {
-        child_sel.set_index(child_count++, le.offset + k);
-      }
-    }
-  }
-  child->Verify(child_sel, child_count);
+  const bool is_constant = vector_type == VectorType::CONSTANT_VECTOR;
+  ListVector::ElementsOf(
+    *child, list_data,
+    VectorRows(is_constant ? *FlatVector::IncrementalSelectionVector() : sel,
+               validity),
+    0, is_constant ? std::min<idx_t>(count, 1) : count)
+    .Verify();
 }
 
 std::shared_ptr<VectorBuffer> VectorListBuffer::SliceInternal(
@@ -418,6 +409,34 @@ idx_t ListVector::GetTotalEntryCount(const Vector& list) {
   return total_count;
 }
 
+static bool StandInARow(std::span<const list_entry_t> lists) {
+  idx_t gaps = 0;
+  for (size_t i = 1; i < lists.size(); ++i) {
+    gaps |= lists[i - 1].offset + lists[i - 1].length - lists[i].offset;
+  }
+  return gaps == 0;
+}
+
+static Vector ElementRange(const Vector& child, idx_t begin, idx_t end) {
+  return begin == 0 && end == child.size() ? Vector::Ref(child)
+                                           : Vector(child, begin, end);
+}
+
+static Vector GatherElements(const Vector& child, const list_entry_t lists[],
+                             const VectorRows& rows, idx_t begin, idx_t end,
+                             idx_t used) {
+  SelectionVector elements(used);
+  auto* out = elements.data();
+  for (idx_t row = begin; row < end; ++row) {
+    if (const auto* const list = rows.Find(lists, row)) {
+      std::iota(out, out + list->length,
+                UnsafeNumericCast<sel_t>(list->offset));
+      out += list->length;
+    }
+  }
+  return Vector(child, elements, used);
+}
+
 std::optional<Vector> ListVector::SelectUsedElements(const Vector& vector,
                                                      idx_t begin, idx_t end) {
   static constexpr idx_t MOST_ELEMENTS_PER_USED = 2;
@@ -478,17 +497,8 @@ std::optional<Vector> ListVector::SelectUsedElements(const Vector& vector,
   auto* const selected = reinterpret_cast<list_entry_t*>(data.get());
   std::fill_n(selected, begin, list_entry_t(0, 0));
   std::fill_n(selected + end, count - end, list_entry_t(0, 0));
-  SelectionVector elements(used);
-  idx_t size = 0;
-  for (idx_t row = begin; row < end; row++) {
-    const auto idx = rows.Index(row);
-    const auto list = rows.Valid(idx) ? lists[idx] : list_entry_t(0, 0);
-    selected[row] = list_entry_t(size, list.length);
-    for (idx_t i = 0; i < list.length; i++) {
-      elements.set_index(size++, list.offset + i);
-    }
-  }
-  Vector child(GetChild(vector), elements, used);
+  PackLists(lists, rows, begin, end, 0, selected + begin);
+  auto child = GatherElements(GetChild(vector), lists, rows, begin, end, used);
   if (const auto inner = SelectUsedElements(child, 0, used)) {
     child.Reference(*inner);
   }
@@ -499,84 +509,48 @@ std::optional<Vector> ListVector::SelectUsedElements(const Vector& vector,
   return Vector(type, std::move(buffer));
 }
 
-ConsecutiveChildListInfo ListVector::GetConsecutiveChildListInfo(
-  const Vector& list, idx_t offset, idx_t count) {
-  ConsecutiveChildListInfo info;
-  auto list_data = list.Values<list_entry_t>();
-
-  // find the first non-NULL entry
-  idx_t first_length = 0;
-  for (idx_t i = offset; i < offset + count; i++) {
-    auto entry = list_data[i];
-    if (!entry.IsValid()) {
+Vector ListVector::ElementsOf(const Vector& child, const list_entry_t lists[],
+                              const VectorRows& rows, const idx_t begin,
+                              const idx_t end) {
+  if (rows.AllInPlace() && begin != end &&
+      StandInARow({lists + begin, end - begin})) {
+    const auto& last = lists[end - 1];
+    return ElementRange(child, lists[begin].offset, last.offset + last.length);
+  }
+  idx_t first = 0;
+  idx_t used = 0;
+  idx_t row = begin;
+  for (; row < end; ++row) {
+    const auto* const list = rows.Find(lists, row);
+    if (!list || list->length == 0) {
       continue;
     }
-    auto& list_val = entry.GetValue();
-    info.child_list_info.offset = list_val.offset;
-    first_length = list_val.length;
-    break;
-  }
-
-  // small performance improvement for constant vectors
-  // avoids iterating over all their (constant) elements
-  if (list.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    info.child_list_info.length = first_length;
-    return info;
-  }
-
-  // now get the child count and determine whether the children are stored
-  // consecutively also determine if a flat vector has pseudo constant values
-  // (all offsets + length the same) this can happen e.g. for UNNESTs
-  bool is_consecutive = true;
-  for (idx_t i = offset; i < offset + count; i++) {
-    auto entry = list_data[i];
-    if (!entry.IsValid()) {
-      continue;
+    first = used == 0 ? list->offset : first;
+    if (list->offset != first + used) {
+      break;
     }
-    auto& list_val = entry.GetValue();
-    if (list_val.offset != info.child_list_info.offset ||
-        list_val.length != first_length) {
-      info.is_constant = false;
-    }
-    if (list_val.offset !=
-        info.child_list_info.offset + info.child_list_info.length) {
-      is_consecutive = false;
-    }
-    info.child_list_info.length += list_val.length;
+    used += list->length;
   }
-
-  if (info.is_constant) {
-    info.child_list_info.length = first_length;
+  if (row == end) {
+    return ElementRange(child, first, first + used);
   }
-  if (!info.is_constant && !is_consecutive) {
-    info.needs_slicing = true;
+  for (; row < end; ++row) {
+    const auto* const list = rows.Find(lists, row);
+    used += list ? list->length : 0;
   }
-
-  return info;
+  return GatherElements(child, lists, rows, begin, end, used);
 }
 
-void ListVector::GetConsecutiveChildSelVector(const Vector& list,
-                                              SelectionVector& sel,
-                                              idx_t offset, idx_t count) {
-  auto list_data = list.Values<list_entry_t>();
-
-  // SelectionVector child_sel(info.second.length);
-  idx_t entry = 0;
-  for (idx_t i = offset; i < offset + count; i++) {
-    auto list_entry = list_data[i];
-    if (!list_entry.IsValid()) {
-      continue;
-    }
-    auto& list_val = list_entry.GetValue();
-    for (idx_t k = 0; k < list_val.length; k++) {
-      //     child_sel.set_index(entry++, list_data[idx].offset + k);
-      sel.set_index(entry++, list_val.offset + k);
-    }
+idx_t ListVector::PackLists(const list_entry_t lists[], const VectorRows& rows,
+                            const idx_t begin, const idx_t end, idx_t size,
+                            list_entry_t packed[]) {
+  for (idx_t row = begin; row < end; ++row) {
+    const auto* const list = rows.Find(lists, row);
+    const idx_t length = list ? list->length : 0;
+    *packed++ = list_entry_t(size, length);
+    size += length;
   }
-  //
-  // result.Slice(child_sel, info.second.length);
-  // result.Flatten(info.second.length);
-  // info.second.offset = 0;
+  return size;
 }
 
 const Vector& VectorIteratorGetListChild(const Vector& vector) {

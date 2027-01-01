@@ -13,6 +13,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <optional>
 #include <ranges>
 
 #include "iresearch/io/buffer/manager.hpp"
@@ -34,6 +35,7 @@
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/rows.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/execution/collection/column_data_collection_segment.hpp"
 #include "server/execution/collection/row_appender.hpp"
@@ -787,6 +789,23 @@ void ColumnDataCopy<string_t>(ColumnDataMetaData& meta_data,
   }
 }
 
+static std::optional<list_entry_t> RepeatedList(const VectorRows& rows,
+                                                const list_entry_t lists[],
+                                                idx_t row, const idx_t end) {
+  std::optional<list_entry_t> repeated;
+  for (; row < end; ++row) {
+    const auto idx = rows.Index(row);
+    if (!rows.Valid(idx)) {
+      continue;
+    }
+    if (repeated && *repeated != lists[idx]) {
+      return {};
+    }
+    repeated = lists[idx];
+  }
+  return repeated;
+}
+
 template<>
 void ColumnDataCopy<list_entry_t>(ColumnDataMetaData& meta_data,
                                   const UnifiedVectorFormat& source_data,
@@ -820,33 +839,25 @@ void ColumnDataCopy<list_entry_t>(ColumnDataMetaData& meta_data,
   // set the child vector
   UnifiedVectorFormat child_vector_data;
   ColumnDataMetaData child_meta_data(child_function, meta_data, child_index);
-  auto info =
-    ListVector::GetConsecutiveChildListInfo(source, offset, copy_count);
-
-  if (info.needs_slicing) {
-    SelectionVector sel(info.child_list_info.length);
-    ListVector::GetConsecutiveChildSelVector(source, sel, offset, copy_count);
-
-    auto sliced_child_vector =
-      Vector(child_vector, sel, info.child_list_info.length);
-    sliced_child_vector.Flatten();
-    info.child_list_info.offset = 0;
-
-    sliced_child_vector.ToUnifiedFormat(child_vector_data);
-    child_function.function(child_meta_data, child_vector_data,
-                            sliced_child_vector, info.child_list_info.offset,
-                            info.child_list_info.length);
-
-  } else {
-    child_vector.ToUnifiedFormat(child_vector_data);
-    child_function.function(child_meta_data, child_vector_data, child_vector,
-                            info.child_list_info.offset,
-                            info.child_list_info.length);
+  const VectorRows rows(source_data);
+  const auto* const lists =
+    UnifiedVectorFormat::GetData<list_entry_t>(source_data);
+  const auto repeated = RepeatedList(rows, lists, offset, offset + copy_count);
+  auto elements = repeated
+                    ? Vector(child_vector, repeated->offset,
+                             repeated->offset + repeated->length)
+                    : ListVector::ElementsOf(child_vector, lists, rows, offset,
+                                             offset + copy_count);
+  if (elements.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
+    elements.Flatten();
   }
+  elements.ToUnifiedFormat(child_vector_data);
+  child_function.function(child_meta_data, child_vector_data, elements, 0,
+                          elements.size());
 
   // now copy the list entries
   meta_data.child_list_size = current_list_size;
-  if (info.is_constant) {
+  if (repeated) {
     TemplatedColumnDataCopy<ConstListValueCopy>(meta_data, source_data, source,
                                                 offset, copy_count);
   } else {

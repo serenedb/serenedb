@@ -229,7 +229,7 @@ class TextPart final : private encoding::PieceTables {
     }
     _texts.Describe(out);
     if (_dictionary) {
-      out += ", ";
+      out += _bounds ? ", bounds+" : ", ";
       (*_codes)->Describe(out);
       out += ")";
     }

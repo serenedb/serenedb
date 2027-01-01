@@ -257,11 +257,8 @@ void Describe(const ColumnSegment& segment, std::string& out) {
 template<typename T>
 class WideCollector final : public RowCollector {
  public:
-  WideCollector(const duckdb::LogicalType& type, bool has_sum) : _type{type} {
-    if constexpr (kBounded) {
-      _stats = Stats{has_sum};
-    }
-  }
+  WideCollector(const duckdb::LogicalType& type, bool has_sum)
+    : _type{type}, _stats{has_sum} {}
 
   void Add(const duckdb::Vector& rows, idx_t from, idx_t count) final {
     duckdb::UnifiedVectorFormat format;
@@ -277,10 +274,8 @@ class WideCollector final : public RowCollector {
         continue;
       }
       _values.push_back(values[at]);
-      if constexpr (kBounded) {
-        _stats.UpdateMinMax(values[at]);
-        _sum.Add(values[at]);
-      }
+      _stats.UpdateMinMax(values[at]);
+      _sum.Add(values[at]);
     }
     _stats.AddNulls(_nulls.size() - nulls);
     _stats.AddValues(count - (_nulls.size() - nulls));
@@ -302,19 +297,17 @@ class WideCollector final : public RowCollector {
   }
 
  private:
-  static constexpr bool kBounded = !std::is_same_v<T, duckdb::interval_t>;
+  static constexpr bool kEqualIsSame = !std::is_same_v<T, duckdb::interval_t>;
   static constexpr bool kSummed = duckdb::SUMMABLE<T>;
 
   struct NoSum {
     void Add(const T&) noexcept {}
   };
 
-  using Stats = duckdb::StatsWriter<std::conditional_t<kBounded, T, void>>;
-
   duckdb::LogicalType _type;
   std::vector<T> _values;
   std::vector<uint32_t> _nulls;
-  Stats _stats;
+  duckdb::StatsWriter<T> _stats;
   [[no_unique_address]] std::conditional_t<kSummed, duckdb::ValueSum<T>, NoSum>
     _sum;
 };
@@ -325,7 +318,7 @@ WrittenPart WideCollector<T>::Write(const PartTarget& target) {
   auto stats = duckdb::BaseStatistics::CreateEmpty(_type);
   _stats.Merge(stats);
   bool constant = _nulls.size() == count;
-  if constexpr (kBounded) {
+  if constexpr (kEqualIsSame) {
     constant = constant || (_nulls.empty() && _stats.IsConstant());
   }
   if (constant) {

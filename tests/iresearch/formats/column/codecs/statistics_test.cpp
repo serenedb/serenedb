@@ -182,11 +182,7 @@ class ColumnStatisticsTest : public TestBase {
         ASSERT_NO_FATAL_FAILURE(ExpectTexts(stats, given));
         break;
       case duckdb::StatisticsType::NUMERIC_STATS: {
-        ASSERT_EQ(stats.GetType().id() != duckdb::LogicalTypeId::INTERVAL,
-                  NumericStats::HasMinMax(stats));
-        if (!NumericStats::HasMinMax(stats)) {
-          break;
-        }
+        ASSERT_TRUE(NumericStats::HasMinMax(stats));
         const auto [least, most] = absl::c_minmax_element(given, Less);
         EXPECT_TRUE(Value::NotDistinctFrom(*least, NumericStats::Min(stats)))
           << least->ToString() << " != " << NumericStats::Min(stats).ToString();

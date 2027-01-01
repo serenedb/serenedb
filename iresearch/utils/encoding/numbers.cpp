@@ -728,9 +728,9 @@ class RunNumbers final : public Numbers<U> {
   void Read(size_t block, U* out) final {
     const size_t rows = RowsOf(block, this->Size());
     const auto& place = _starts.At(block);
-    U values[kBlockRows + 16];
+    U values[kBlockRows + kRunsRoom];
     _values.Copy(place.before, place.count + 1, values);
-    if (place.count * kFillRows > rows) {
+    if (PaysToExpand(place.count, rows)) {
       uint64_t mask[kMaskWords];
       _starts->Mask(block, place, mask);
       ExpandRuns(mask, values, rows, out);
@@ -781,7 +781,7 @@ class RunNumbers final : public Numbers<U> {
     if (place.count * 4 > rows) {
       return false;
     }
-    U room[kBlockRows + 16];
+    U room[kBlockRows + kRunsRoom];
     uint64_t kept[kMaskWords + 1];
     keep(_values.Range(place.before, place.count + 1, room), place.count + 1,
          kept);
@@ -1178,7 +1178,8 @@ class StrideNumbers final : public Numbers<U> {
     for (size_t i = 0; i != firsts; ++i) {
       out[i] = static_cast<U>(_firsts[block * _stride + i] + _bias);
     }
-    for (size_t i = firsts; i != rows; ++i) {
+    const size_t last = AddFar<32>(firsts, rows, out);
+    for (size_t i = AddFar<16>(last, rows, out); i < rows; ++i) {
       out[i] = static_cast<U>(out[i] + out[i - _stride] + _least);
     }
   }
@@ -1201,6 +1202,28 @@ class StrideNumbers final : public Numbers<U> {
   }
 
  private:
+  template<size_t kBytes>
+  size_t AddFar(size_t from, size_t rows, U* out) const noexcept {
+    using V = simd::Vec<U, kBytes / sizeof(U)>;
+    constexpr size_t kLanes = simd::kLanes<V>;
+    if (_stride < kLanes || from < _stride) {
+      return from;
+    }
+    if (_stride == kLanes) {
+      V before = simd::Load<V>(out + from - kLanes);
+      for (; from + kLanes <= rows; from += kLanes) {
+        before += simd::Load<V>(out + from) + _least;
+        simd::Store(out + from, before);
+      }
+      return from;
+    }
+    for (; from + kLanes <= rows; from += kLanes) {
+      simd::Store(out + from, simd::Load<V>(out + from) +
+                                simd::Load<V>(out + from - _stride) + _least);
+    }
+    return from;
+  }
+
   size_t _stride = 0;
   U _least = 0;
   PackedLine _firsts;
@@ -1312,10 +1335,10 @@ class RunAtNumbers final : public Numbers<U> {
     const size_t first = _before[block];
     const size_t more = _before[block + 1] - first;
     uint16_t starts[kBlockRows];
-    U values[kBlockRows + 16];
+    U values[kBlockRows + kRunsRoom];
     ReadStarts(block, first, more, rows, starts);
     _values.Copy(first, more + 1, values);
-    if (more * kFillRows > rows) {
+    if (PaysToExpand(more, rows)) {
       uint64_t mask[kMaskWords + 1] = {};
       for (size_t run = 0; run != more; ++run) {
         mask[starts[run] / 64] |= uint64_t{1} << starts[run] % 64;
@@ -1382,7 +1405,7 @@ class RunAtNumbers final : public Numbers<U> {
     if (more * 4 > rows) {
       return false;
     }
-    U room[kBlockRows + 16];
+    U room[kBlockRows + kRunsRoom];
     uint64_t kept[kMaskWords + 1];
     keep(_values.Range(first, more + 1, room), more + 1, kept);
     if (!KeepAlike(more + 1, kept, rows, mask)) {

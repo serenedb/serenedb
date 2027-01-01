@@ -94,9 +94,6 @@ class PhysicalHashJoin : public PhysicalComparisonJoin {
   std::vector<idx_t> lhs_output_in_probe;
 
  public:
-  InsertionOrderPreservingMap<std::string> ParamsToString() const override;
-
- public:
   // Operator Interface
   std::unique_ptr<OperatorState> GetOperatorState(
     ExecutionContext& context) const override;

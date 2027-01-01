@@ -74,6 +74,25 @@ rows	largest	last	wrong
 
 
 statement ok
+SET enable_profiling = 'json';
+
+
+statement ok
+SELECT visitor, count(*), min(i), max(i), sum(i) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 500;
+
+
+statement ok
+RESET enable_profiling;
+
+
+query
+SELECT regexp_extract(content, '"Top Groups": *"([^"]+)"', 1) AS top_groups FROM read_text('${__TEST_DIR__}/counts_first.json');
+----
+top_groups
+counted first, then read again
+
+
+statement ok
 SET sdb_faults = '-group_hashes_collide';
 
 

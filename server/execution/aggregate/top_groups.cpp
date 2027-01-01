@@ -163,7 +163,11 @@ std::string_view TopGroups::Way() const {
   if (_read == Read::None) {
     return "chosen while reading";
   }
-  return _counts_first ? "counted first" : "pruned while combining";
+  if (!_counts_first) {
+    return "pruned while combining";
+  }
+  return _read == Read::Everything ? "counted first, then read again"
+                                   : "counted first";
 }
 
 void TopGroups::StartLooks(duckdb::ClientContext& context, size_t looks,

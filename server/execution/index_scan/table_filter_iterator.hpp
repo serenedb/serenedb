@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/filter/adaptive_filter.hpp"
+#include "iresearch/formats/column/filter/zonemap_checker.hpp"
 #include "iresearch/formats/column/output.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
@@ -391,11 +392,6 @@ struct ColFilterClassification {
   bool segment_dead = false;
   std::vector<ColFilterSpec> active;
 };
-
-inline bool ZoneDead(duckdb::FilterPropagateResult verdict) noexcept {
-  return verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-         verdict == duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL;
-}
 
 const ColumnReader* FilteredColumn(const ColumnReader& column,
                                    const ColFilterSpec& spec);

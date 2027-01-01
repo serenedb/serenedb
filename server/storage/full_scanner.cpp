@@ -136,6 +136,7 @@ void FullScanner::Use(irs::RowUse use) noexcept {
       })) {
     return;
   }
+  _in_place = false;
   for (auto& bound : _bound) {
     bound.state->st.use = use;
   }

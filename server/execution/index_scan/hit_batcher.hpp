@@ -134,9 +134,10 @@ class HitBatcher {
 
   bool HasFilters() const noexcept { return !_filters.Empty() || _score_state; }
 
+  void CloseWindow(bool may_wait);
   void CloseGroup();
   void PrefetchColumns(uint64_t anchor, duckdb::idx_t span);
-  void ScatterGroup(uint64_t anchor, duckdb::idx_t span);
+  void ScatterUpTo(duckdb::idx_t end);
   std::pair<uint64_t, duckdb::idx_t> BuildSel(duckdb::idx_t first,
                                               duckdb::idx_t n);
   bool DrainCompact();
@@ -186,6 +187,7 @@ class HitBatcher {
   uint8_t _score_idx = 0;
   duckdb::idx_t _len = 0;
   duckdb::idx_t _group = 0;
+  duckdb::idx_t _window = 0;
   duckdb::idx_t _batch = 0;
   uint64_t _group_rg_end = 0;
   uint64_t _rg_cache_begin = 1;

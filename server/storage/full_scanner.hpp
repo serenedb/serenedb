@@ -100,6 +100,8 @@ class FullScanner {
                      const duckdb::SelectionVector* live = nullptr,
                      duckdb::idx_t live_count = 0);
 
+  bool RowsInPlace() const noexcept { return _in_place; }
+
   const duckdb::SelectionVector* Selection() const noexcept {
     return _selection;
   }
@@ -139,6 +141,7 @@ class FullScanner {
   const duckdb::SelectionVector* _selection = nullptr;
   uint64_t _scanned_end = 0;
   const irs::ColumnReader* _once = nullptr;
+  bool _in_place = true;
   uint64_t _live_end = std::numeric_limits<uint64_t>::max();
 };
 

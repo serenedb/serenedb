@@ -18,9 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <array>
 
+#include "iresearch/formats/column/gather.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -28,6 +31,87 @@
 #include "server/storage/full_scanner.hpp"
 
 namespace sdb::connector {
+
+void RowGatherer::Begin(const ScanGlobalState& g,
+                        std::span<const irs::ColFilterSpec> filters,
+                        bool rows_in_place) {
+  _allowed = rows_in_place && !g.cs_projections.empty() && !g.NumbersRows() &&
+             !filters.empty() &&
+             absl::c_none_of(filters, [](const auto& filter) {
+               return filter.is_dynamic;
+             });
+  _on = _on && _allowed;
+}
+
+void RowGatherer::Saw(duckdb::idx_t kept, duckdb::idx_t rows) noexcept {
+  constexpr uint32_t kSparseVectors = 4;
+  const bool sparse = kept * irs::column_internal::kPointDensity < rows;
+  _sparse = sparse ? _sparse + 1 : 0;
+  _on = _allowed && _sparse >= kSparseVectors;
+}
+
+void RowGatherer::Take(const ScanGlobalState& g, uint32_t seg, uint64_t first,
+                       const duckdb::SelectionVector* kept,
+                       duckdb::idx_t count) {
+  SDB_ASSERT(_pushed == _count);
+  if (!_batcher) {
+    _batcher = std::make_unique<irs::HitBatcher>(
+      g.cs_projections, irs::field_limits::invalid(), /*track_scores=*/false,
+      g.remote);
+  }
+  if (!_batcher->Bound(seg) || first < _next_row) {
+    _batcher->BeginSegment(seg, g.reader[seg], g.client_context);
+  }
+  _first = first;
+  _kept = kept;
+  _count = count;
+  _pushed = 0;
+}
+
+bool RowGatherer::Push() {
+  const auto row_of = [&](duckdb::idx_t i) {
+    return _first + (_kept ? _kept->get_index(i) : i);
+  };
+  while (_pushed != _count) {
+    const auto row = row_of(_pushed);
+    const auto room = _batcher->OpenWindow(row);
+    if (room == 0) {
+      return false;
+    }
+    auto* const docs = _batcher->WindowHead();
+    duckdb::idx_t taken = 0;
+    for (; _pushed != _count && row_of(_pushed) < row + room; ++_pushed) {
+      docs[taken++] = static_cast<irs::doc_id_t>(row_of(_pushed));
+    }
+    _batcher->CommitWindow(taken);
+    _next_row = row_of(_pushed - 1) + 1;
+  }
+  return true;
+}
+
+duckdb::idx_t RowGatherer::Emit(ScanGlobalState& g, duckdb::DataChunk& output,
+                                bool all) {
+  constexpr uint32_t kMostWaited = 64;
+  if (!_batcher || (_batcher->Empty() && _pushed == _count)) {
+    return 0;
+  }
+  if (!_batcher->Ready() && Push() && !_batcher->Ready()) {
+    if (!all && ++_waited < _patience) {
+      return 0;
+    }
+    _batcher->Finalize();
+  }
+  _waited = 0;
+  if (!_batcher->Ready()) {
+    return 0;
+  }
+  _patience = std::min(2 * _patience, kMostWaited);
+  const auto batch = _batcher->Emit(output);
+  WriteRowPositions(g, batch.seg, batch.docs, output);
+  WriteVirtualColumns(g, batch.count, nullptr, output);
+  return batch.count;
+}
+
 namespace {
 
 void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
@@ -85,13 +169,24 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
   const bool sampled = g.sampling.do_system_sample;
   const bool sample_rows =
     sampled && !g.sampling.is_percentage && g.sampling.sample_rate < 1;
-  while (l.doc_cursor < l.doc_end) {
+  auto& gatherer = l.gatherer;
+  for (;;) {
+    const bool ends = l.doc_cursor >= l.doc_end;
+    if (const auto gathered =
+          gatherer.Emit(g, output, /*all=*/ends || !gatherer.On());
+        gathered != 0) {
+      return gathered;
+    }
+    if (ends) {
+      return 0;
+    }
     const auto dead_end = scanner.DeadUntil(l.doc_cursor);
     if (dead_end > l.doc_cursor) {
       l.doc_cursor = std::min<uint64_t>(dead_end, l.doc_end);
       continue;
     }
     if (l.doc_cursor >= l.ahead_check) [[unlikely]] {
+      l.held_rows = gatherer.Held();
       MoveReadAhead(g, l, l.doc_cursor);
     }
     const auto take = static_cast<duckdb::idx_t>(std::min<uint64_t>(
@@ -126,6 +221,14 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
       output.Reset();
       continue;
     }
+    const bool gathers = gatherer.On();
+    gatherer.Saw(produced, take);
+    if (gathers) {
+      gatherer.Take(g, l.unit.seg, first, scanner.Selection(), produced);
+      l.doc_cursor += take;
+      output.Reset();
+      continue;
+    }
     if (l.doc_cursor >= l.projected_until) [[unlikely]] {
       DeclareProjected(g, l, l.doc_cursor);
     }
@@ -141,7 +244,6 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
     WriteVirtualColumns(g, produced, nullptr, output);
     return produced;
   }
-  return 0;
 }
 
 }  // namespace
@@ -173,7 +275,9 @@ void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput&,
     l.has_mask = static_cast<bool>(sub.Deleted());
     l.mask = irs::MakeGenericDocsMask(sub);
     OpenScanner(g, l);
+    l.gatherer.Begin(g, l.seg_cls.active, l.scanner->RowsInPlace());
   }
+  l.held_rows = 0;
   output.SetChildCardinality(0);
 }
 

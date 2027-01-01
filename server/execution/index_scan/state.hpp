@@ -784,6 +784,40 @@ struct CountLocalState final : public ScanLocalState {
   irs::doc_id_t root_end = 0;
 };
 
+class RowGatherer {
+ public:
+  void Begin(const ScanGlobalState& g,
+             std::span<const irs::ColFilterSpec> filters, bool rows_in_place);
+
+  bool On() const noexcept { return _on; }
+
+  duckdb::idx_t Held() const noexcept {
+    return _batcher && !_batcher->Ready() ? _batcher->Held() : 0;
+  }
+
+  void Saw(duckdb::idx_t kept, duckdb::idx_t rows) noexcept;
+
+  void Take(const ScanGlobalState& g, uint32_t seg, uint64_t first,
+            const duckdb::SelectionVector* kept, duckdb::idx_t count);
+
+  duckdb::idx_t Emit(ScanGlobalState& g, duckdb::DataChunk& output, bool all);
+
+ private:
+  bool Push();
+
+  std::unique_ptr<irs::HitBatcher> _batcher;
+  const duckdb::SelectionVector* _kept = nullptr;
+  uint64_t _first = 0;
+  duckdb::idx_t _count = 0;
+  duckdb::idx_t _pushed = 0;
+  uint64_t _next_row = 0;
+  uint32_t _sparse = 0;
+  uint32_t _waited = 0;
+  uint32_t _patience = 1;
+  bool _allowed = false;
+  bool _on = false;
+};
+
 struct ColScanLocalState final : public ScanLocalState {
   uint64_t doc_cursor = 0;
   uint64_t doc_end = 0;
@@ -796,6 +830,7 @@ struct ColScanLocalState final : public ScanLocalState {
   std::vector<std::unique_ptr<FullScanner>> full_scanners;
   std::shared_ptr<duckdb::SelectionData> live_sel_data;
   duckdb::SelectionVector live_sel;
+  RowGatherer gatherer;
 };
 
 template<bool Scored>

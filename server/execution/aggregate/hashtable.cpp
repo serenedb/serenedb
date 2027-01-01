@@ -1962,6 +1962,14 @@ IRS_FORCE_INLINE bool GroupedAggregateHashTable::RowKeys::AreEqual(
   return true;
 }
 
+static int AdoptWay() {
+  static const int way = [] {
+    const auto* const text = std::getenv("S_ADOPT");
+    return text ? std::atoi(text) : 0;
+  }();
+  return way;
+}
+
 void GroupedAggregateHashTable::AdoptRows(
   const std::span<const data_ptr_t> rows, const idx_t row_count) {
   static constexpr idx_t PREFETCHED_ROWS = 16;
@@ -1975,9 +1983,16 @@ void GroupedAggregateHashTable::AdoptRows(
     std::min(layout_ptr->GetRowWidth(), MOST_PREFETCHED_BYTES);
   const auto groups =
     FlatVector::GetDataMutable<data_ptr_t>(merge_buffers->addresses);
+  const auto ahead = AdoptWay() == 2 ? 2 * PREFETCHED_ROWS : PREFETCHED_ROWS;
   for (idx_t i = 0; i < row_count; i++) {
-    if (i + PREFETCHED_ROWS < rows.size()) {
-      irs::PrefetchLines<1>(rows[i + PREFETCHED_ROWS], prefetched_bytes);
+    if (i + ahead < rows.size()) {
+      irs::PrefetchLines<1>(rows[i + ahead], prefetched_bytes);
+    }
+    if (ahead != PREFETCHED_ROWS && i + PREFETCHED_ROWS < rows.size()) {
+      __builtin_prefetch(
+        entries +
+          ApplyBitMask(Load<hash_t>(rows[i + PREFETCHED_ROWS] + hash_offset)),
+        1);
     }
     const auto row = rows[i];
     const auto hash = Load<hash_t>(row + hash_offset);
@@ -2071,8 +2086,10 @@ void GroupedAggregateHashTable::CombineRows(TupleDataCollection& source,
                                             const idx_t count,
                                             ValidityMask& alive,
                                             const idx_t offset) {
-  GatherRows(source, row_locations, sel, count);
-  auto& buffers = *merge_buffers;
+  auto& buffers = Buffers();
+  if (AdoptWay() == 0 || !buffers.keys.compare_by_bytes) {
+    GatherRows(source, row_locations, sel, count);
+  }
   const auto rows = FlatVector::GetData<data_ptr_t>(row_locations);
   if (!sel.IsSet()) {
     buffers.combined_rows = rows;
@@ -2096,8 +2113,12 @@ void GroupedAggregateHashTable::CombineRowsAt(const data_ptr_t rows[],
   auto& buffers = *merge_buffers;
   auto& sources = buffers.sources;
   auto& targets = buffers.targets;
-  FindOrCreateGroupsInternal(buffers.groups, buffers.hashes, buffers.addresses,
-                             buffers.new_groups, rows);
+  if (AdoptWay() != 0 && buffers.keys.compare_by_bytes) {
+    AdoptRows({rows, count}, count);
+  } else {
+    FindOrCreateGroupsInternal(buffers.groups, buffers.hashes,
+                               buffers.addresses, buffers.new_groups, rows);
+  }
   const auto groups_of_rows =
     FlatVector::GetData<data_ptr_t>(buffers.addresses);
   const auto source_data = FlatVector::GetDataMutable<data_ptr_t>(sources);

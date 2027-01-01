@@ -141,6 +141,11 @@ enum class SpillPhase {
   NATIVE_COMBINE_STARTED,
 };
 
+static double Knob(const char* name, const double value) {
+  const auto* const text = std::getenv(name);
+  return text ? std::atof(text) : value;
+}
+
 struct RadixHTConfig {
  public:
   explicit RadixHTConfig(RadixHTGlobalSinkState& sink);
@@ -384,6 +389,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
       irs::CpuGroups::OfProcess().LeastCacheBytesPerThread(number_of_threads);
     return LossyNumericCast<idx_t>(static_cast<double>(bytes) / tables_of_row);
   }
+  idx_t MergedGroups(bool pruned) const;
   bool GrowingPays(double table_bytes, double row_bytes,
                    double saved_part) const;
   void CreateFirstGroups();
@@ -661,6 +667,21 @@ void RadixHTGlobalSinkState::Destroy() {
       row_state, *data, partition->destroyed_chunks, partition->destroyed_rows,
       partition->combined_in_place ? &partition->alive : nullptr);
   }
+}
+
+idx_t RadixHTGlobalSinkState::MergedGroups(const bool pruned) const {
+  static const auto fixed = static_cast<idx_t>(Knob("S_TG", 0));
+  static const auto by_cache = static_cast<int>(Knob("S_MT", 0));
+  if (fixed != 0 && !pruned) {
+    return fixed;
+  }
+  if (by_cache == 0 || (pruned && by_cache != 2)) {
+    return config.sink_capacity;
+  }
+  return std::max(
+    RadixHTConfig::PARTITIONED_CAPACITY,
+    SureCacheBytes() /
+      (radix_ht.GetLayout().GetRowWidth() + 2 * sizeof(ht_entry_t)));
 }
 
 RadixHTConfig::RadixHTConfig(RadixHTGlobalSinkState& sink_p)
@@ -1902,7 +1923,8 @@ void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
 static bool DividingPays(const RadixHTGlobalSinkState& gstate,
                          const RadixHTLocalSinkState& lstate) {
   const auto& ht = *lstate.ht;
-  return lstate.may_divide && !gstate.external && !gstate.any_combined &&
+  static const bool rule = Knob("S_RULE", 1) != 0;
+  return rule && lstate.may_divide && !gstate.external && !gstate.any_combined &&
          TableSize(gstate, ht, 0) > gstate.SureCacheBytes() &&
          RowsToCome(gstate, ht) >= static_cast<double>(ht.Count());
 }
@@ -2765,7 +2787,7 @@ void RadixHTLocalSourceState::CombinePruned(RadixHTGlobalSinkState& sink,
     .layout = layout,
     .radix_bits = radix_bits,
     .most_slice_bits = max_slice_bits,
-    .table_groups = sink.config.sink_capacity,
+    .table_groups = sink.MergedGroups(true),
     .most_capacity = FinalizeCapacityLimit(gstate.context, *partition.data),
     .mean_amount =
       pruning.MeanAmount(sink.sink_rows, sink.count_before_combining),
@@ -2870,18 +2892,25 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState& sink,
   } else if (in_place && sink.Pruning()) {
     CombinePruned(sink, gstate, partition, radix_bits, max_slice_bits);
   } else {
+    static const bool knob_opens = Knob("S_OPEN", 0) != 0;
+    static const bool knob_pends = Knob("S_PEND", 0) != 0;
+    const auto table_groups = sink.MergedGroups(false);
+    bool opens = knob_opens && in_place && !partition.exported_data &&
+                 partition.data->Count() > table_groups;
     const auto slice_bits =
-      imports_states ? 0
-                     : GroupedAggregateHashTable::PartitionChunks::SliceBits(
-                         sink.radix_ht.GetLayout(), partition.data->Count(),
-                         sink.config.sink_capacity, max_slice_bits);
+      imports_states || opens
+        ? 0
+        : GroupedAggregateHashTable::PartitionChunks::SliceBits(
+            sink.radix_ht.GetLayout(), partition.data->Count(), table_groups,
+            max_slice_bits);
     const auto fresh_ht = !ht || imports_states;
     if (fresh_ht) {
       // This capacity would always be sufficient for all data
       const auto exported_count =
         partition.exported_data ? partition.exported_data->Count() : 0;
       const auto capacity = GroupedAggregateHashTable::GetCapacityForCount(
-        (partition.data->Count() >> slice_bits) + exported_count);
+        opens ? table_groups
+              : (partition.data->Count() >> slice_bits) + exported_count);
       // However, we will limit the initial capacity so we don't do a huge
       // over-allocation
       ht = sink.radix_ht.CreateHT(
@@ -2889,6 +2918,8 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState& sink,
         std::min(capacity,
                  FinalizeCapacityLimit(gstate.context, *partition.data)),
         0);
+    } else if (opens) {
+      ht->Abandon(GroupedAggregateHashTable::GetCapacityForCount(table_groups));
     } else {
       ht->Abandon();
     }
@@ -2913,6 +2944,17 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState& sink,
                           kept, partition.alive, chunks.Offset());
         }
         partition.combined_chunks.fetch_add(1, std::memory_order_relaxed);
+        if (opens && ht->Count() > table_groups &&
+            chunks.PendingRows() >= (knob_pends ? ht->Count() : 1)) {
+          opens = false;
+          const auto bits =
+            GroupedAggregateHashTable::PartitionChunks::SliceBits(
+              sink.radix_ht.GetLayout(), ht->Count() + chunks.PendingRows(),
+              table_groups, max_slice_bits);
+          if (bits != 0) {
+            chunks.Slice(bits, radix_bits);
+          }
+        }
       }
       partition.group_count = chunks.Finish();
     } else {

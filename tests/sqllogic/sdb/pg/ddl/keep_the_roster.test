@@ -1,0 +1,36 @@
+statement ok
+CREATE TABLE roster (slot INT PRIMARY KEY, hero TEXT);
+
+statement ok
+INSERT INTO roster VALUES (1, 'Pudge');
+
+statement error
+ALTER TYPE roster RENAME TO impostor;
+----
+db error: ERROR: roster is a table's row type
+HINT: Use ALTER TABLE instead.
+
+
+statement error (2BP01)
+DROP TYPE roster CASCADE;
+
+query
+SELECT slot, hero FROM roster;
+----
+slot	hero
+1	Pudge
+
+statement error
+CREATE TABLE double_pick (hero TEXT CONSTRAINT carry NOT NULL CONSTRAINT support NOT NULL);
+----
+db error: ERROR: conflicting not-null constraint names "carry" and "support"
+
+
+statement ok
+CREATE TABLE captain (hero TEXT NOT NULL CONSTRAINT must_pick NOT NULL);
+
+query
+SELECT conname FROM pg_constraint WHERE conrelid = 'captain'::regclass ORDER BY conname;
+----
+conname
+must_pick

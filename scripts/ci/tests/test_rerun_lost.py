@@ -25,8 +25,9 @@ def run(rid, workflow="build-manual.yml", branch="pr-branch", attempt=1, conclus
             "html_url": f"https://github.com/o/r/actions/runs/{rid}"}
 
 
-def job(jid, runner, conclusion="failure"):
-    return {"id": jid, "runner_name": runner, "conclusion": conclusion}
+def job(jid, runner, conclusion="failure", attempt=1, name=None, started="2026-12-23T20:01:00Z"):
+    return {"id": jid, "runner_name": runner, "conclusion": conclusion, "run_attempt": attempt,
+            "name": name or f"job {jid}", "started_at": started}
 
 
 def api_of(states, jobs, notes, branch_runs=(), logs=None):
@@ -89,8 +90,23 @@ def test_a_job_github_found_no_machine_for_asks_again_and_one_someone_cancelled_
 
 
 def test_a_run_gets_at_most_five_reruns():
-    assert plan(run(1, attempt=5), {1: [job(11, "aws-i-0abc")]}, {11: [LOST]}, attempt=5) == ("rerun-failed-jobs", 1)
-    assert plan(run(2, attempt=6), {2: [job(21, "aws-i-0abc")]}, {21: [LOST]}, attempt=6) is None
+    fifth, sixth = {1: [job(11, "aws-i-0abc", attempt=5)]}, {2: [job(21, "aws-i-0abc", attempt=6)]}
+    assert plan(run(1, attempt=5), fifth, {11: [LOST]}, attempt=5) == ("rerun-failed-jobs", 1)
+    assert plan(run(2, attempt=6), sixth, {21: [LOST]}, attempt=6) is None
+
+
+def test_the_next_lost_job_is_rerun_after_the_first_although_the_new_attempt_has_no_notes_and_no_log_of_it():
+    first = [job(11, "aws-i-0abc", name="tsan"), job(12, "aws-i-0def", name="msan"), job(13, "aws-i-0123", name="asan")]
+    second = [job(21, "aws-i-0abc", attempt=2, name="tsan"), job(23, "aws-i-0123", attempt=2, name="asan"),
+              job(22, "aws-i-0456", "success", attempt=2, name="msan", started="2026-12-23T20:30:00Z")]
+    read = api_of({1: [run(1, attempt=2)]}, {1: first + second}, {11: [FAILED_TEST], 12: [LOST], 13: [LOST]})
+
+    def api(path, text=False):
+        if text and not path.endswith("/11/logs"):
+            raise RuntimeError(f"gh api GET {path}: gh: HTTP 404")
+        return read(path, text=text)
+
+    assert rerun_lost.plan("o/r", 1, 2, api, sleep=lambda s: None)[1] == ("rerun-job", 23)
 
 
 def test_a_run_of_a_branch_a_newer_run_replaced_is_left_alone_but_benchmark_runs_are_not_replaced():

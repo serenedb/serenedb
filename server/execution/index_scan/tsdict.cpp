@@ -128,6 +128,20 @@ namespace {
 
 constexpr uint32_t kPlanBatch = STANDARD_VECTOR_SIZE;
 
+IRS_FORCE_INLINE uint32_t DocsOfTerm(irs::count::TermCounts& counts,
+                                     const irs::PostingMeta& term,
+                                     const irs::DocRange& range,
+                                     uint32_t ordinal, bool count_all) {
+  if (count_all) {
+    return static_cast<uint32_t>(counts.Count(term, range.begin, range.end));
+  }
+  if (range.begin == irs::doc_limits::kMin && irs::doc_limits::eof(range.end)) {
+    return static_cast<uint32_t>(counts.Any(term));
+  }
+  return static_cast<uint32_t>(
+    counts.Any(ordinal, term, range.begin, range.end));
+}
+
 class MinMaxTermsIterator : public irs::TermIterator {
  public:
   MinMaxTermsIterator(const std::array<irs::bytes_view, 2>& terms,
@@ -335,17 +349,8 @@ uint32_t TsDictLocalState::NullDocs(const irs::TermReader& reader,
   if (_col_verify.Empty() && irs::detail::DocOf(reader)) {
     if (auto counts =
           irs::count::MakeTermCounts(Live(), reader, reader.size())) {
-      const auto& term = it->cookie();
-      if (count_all) {
-        return static_cast<uint32_t>(
-          counts->Count(term, _range.begin, _range.end));
-      }
-      if (_range.begin == irs::doc_limits::kMin &&
-          irs::doc_limits::eof(_range.end)) {
-        return static_cast<uint32_t>(counts->Any(term));
-      }
-      return static_cast<uint32_t>(counts->Any(
-        irs::count::TermCounts::kNoOrdinal, term, _range.begin, _range.end));
+      return DocsOfTerm(*counts, it->cookie(), _range,
+                        irs::count::TermCounts::kNoOrdinal, count_all);
     }
   }
   return WalkLive(reader, *it, count_all);
@@ -465,17 +470,7 @@ uint32_t TsDictLocalState::TermCount(irs::TermIterator& it, bool count_all) {
 uint32_t TsDictLocalState::LiveDocs(irs::TermIterator& it, bool count_all,
                                     uint32_t ordinal) {
   if (_term_counts) {
-    const auto& term = it.cookie();
-    if (count_all) {
-      return static_cast<uint32_t>(
-        _term_counts->Count(term, _range.begin, _range.end));
-    }
-    if (_range.begin == irs::doc_limits::kMin &&
-        irs::doc_limits::eof(_range.end)) {
-      return static_cast<uint32_t>(_term_counts->Any(term));
-    }
-    return static_cast<uint32_t>(
-      _term_counts->Any(ordinal, term, _range.begin, _range.end));
+    return DocsOfTerm(*_term_counts, it.cookie(), _range, ordinal, count_all);
   }
   SDB_ASSERT(_reader);
   return WalkLive(*_reader, it, count_all);

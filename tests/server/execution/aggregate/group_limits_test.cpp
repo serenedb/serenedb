@@ -451,37 +451,58 @@ TEST(DistinctEstimateTest, RowsWithinABoundThatTightensWithEveryNewValue) {
   }
 }
 
+using Range = irs::KnownRanges::Answer;
+
 TEST(KnownRangesTest, OnlyRangesWithoutCommonKeysAreTaken) {
   irs::KnownRanges ranges;
-  EXPECT_TRUE(ranges.Take("d", "g", std::nullopt));
-  EXPECT_FALSE(ranges.Take("d", "g", std::nullopt));
-  EXPECT_FALSE(ranges.Take("a", "da", std::nullopt));
-  EXPECT_FALSE(ranges.Take("e", "f", std::nullopt));
-  EXPECT_FALSE(ranges.Take("fz", "z", std::nullopt));
-  EXPECT_FALSE(ranges.Take("a", "z", std::nullopt));
-  EXPECT_TRUE(ranges.Take("g", "h", std::nullopt));
-  EXPECT_TRUE(ranges.Take("b", "d", std::nullopt));
-  EXPECT_FALSE(ranges.Take("c", "ca", std::nullopt));
-  EXPECT_TRUE(ranges.Take("k", "m", std::nullopt));
-  EXPECT_TRUE(ranges.Take("h", "k", std::nullopt));
-  EXPECT_TRUE(ranges.Take("m", "n", std::nullopt));
-  EXPECT_TRUE(ranges.Take("a", "b", std::nullopt));
-  EXPECT_FALSE(ranges.Take("lz", "mz", std::nullopt));
+  EXPECT_EQ(ranges.Take("d", "g", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("d", "g", std::nullopt), Range::Overlaps);
+  EXPECT_EQ(ranges.Take("a", "da", std::nullopt), Range::Overlaps);
+  EXPECT_EQ(ranges.Take("e", "f", std::nullopt), Range::Overlaps);
+  EXPECT_EQ(ranges.Take("fz", "z", std::nullopt), Range::Overlaps);
+  EXPECT_EQ(ranges.Take("a", "z", std::nullopt), Range::Overlaps);
+  EXPECT_EQ(ranges.Take("g", "h", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("b", "d", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("c", "ca", std::nullopt), Range::Overlaps);
+  EXPECT_EQ(ranges.Take("k", "m", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("h", "k", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("m", "n", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("a", "b", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("lz", "mz", std::nullopt), Range::Overlaps);
   ranges.Reset();
-  EXPECT_TRUE(ranges.Take("a", "z", std::nullopt));
+  EXPECT_EQ(ranges.Take("a", "z", std::nullopt), Range::Taken);
 }
 
 TEST(KnownRangesTest, RangesBehindTheBoundAreForgotten) {
   irs::KnownRanges ranges;
   const std::string bound = "k";
-  EXPECT_TRUE(ranges.Take("a", "c", std::nullopt));
-  EXPECT_TRUE(ranges.Take("j", "l", std::nullopt));
-  EXPECT_TRUE(ranges.Take("m", "o", std::nullopt));
-  EXPECT_TRUE(ranges.Take("p", "r", std::nullopt));
-  EXPECT_FALSE(ranges.Take("b", "n", bound));
-  EXPECT_TRUE(ranges.Take("m", "z", std::nullopt));
-  EXPECT_FALSE(ranges.Take("k", "ka", bound));
-  EXPECT_FALSE(ranges.Take("a", "b", bound));
+  EXPECT_EQ(ranges.Take("a", "c", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("j", "l", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("m", "o", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("p", "r", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("b", "n", bound), Range::Overlaps);
+  EXPECT_EQ(ranges.Take("m", "z", std::nullopt), Range::Taken);
+  EXPECT_EQ(ranges.Take("k", "ka", bound), Range::Overlaps);
+  EXPECT_EQ(ranges.Take("a", "b", bound), Range::Overlaps);
+}
+
+TEST(KnownRangesTest, ThreadsThatFindTheRangesBusyLoseNothing) {
+  constexpr size_t kThreads = 8;
+  constexpr size_t kRanges = 1000;
+  const auto key = [](size_t i) { return absl::StrCat(1000000 + i); };
+  irs::KnownRanges ranges;
+  OnThreads(kThreads, [&](size_t thread) {
+    for (size_t i = thread * kRanges; i < (thread + 1) * kRanges; ++i) {
+      auto answer = Range::Busy;
+      while (answer == Range::Busy) {
+        answer = ranges.Take(key(i), key(i + 1), std::nullopt);
+      }
+      EXPECT_EQ(answer, Range::Taken);
+    }
+  });
+  for (size_t i = 0; i < kThreads * kRanges; ++i) {
+    EXPECT_EQ(ranges.Take(key(i), key(i + 1), std::nullopt), Range::Overlaps);
+  }
 }
 
 TEST(GroupSampleTest, TellsWhenThreadsHaveSeenEnoughGroups) {

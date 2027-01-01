@@ -21,10 +21,12 @@
 #include "iresearch/utils/automaton/regexp_acceptor.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 #include <simdutf.h>
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <memory>
 #include <new>
 #include <ranges>
@@ -1259,8 +1261,18 @@ void RegexpAcceptor::Setup() {
       return;
     }
 
-    _index.assign(static_cast<size_t>(Size()), 0);
-    _resolved_index.assign(static_cast<size_t>(Size()), 0);
+    const auto size = static_cast<size_t>(Size());
+    _max_mem *= std::clamp(size / kGrowEvery, size_t{1}, kMaxGrowth);
+    _index.assign(size, 0);
+    _resolved_index.assign(size, 0);
+    _steps.resize(_classes);
+    _known.resize(std::min(std::bit_ceil(size), kKnown));
+    for (uint32_t label = 0, c = 0; label <= kMaxLabel; ++label) {
+      if (c != _classes && _representative[c] < label) {
+        ++c;
+      }
+      _class_from[label] = static_cast<uint8_t>(c);
+    }
     _queue.clear();
     AddStarts(_queue, _index, _stack);
     _start = InternLocked(_queue, kStartContext);
@@ -1346,23 +1358,75 @@ ByteSet RegexpAcceptor::DeadBytesLocked() const {
   return dead;
 }
 
-RegexpAcceptor::State RegexpAcceptor::TargetLocked(const Row& from,
-                                                   byte_type label) const {
+void RegexpAcceptor::LinkLocked(Row& row) const {
   SDB_ASSERT(_prog);
-  std::span set{from.set, from.set_size};
-  if (from.assertions) {
-    Resolve(from.set, from.set_size, BeforeByte(from.context, label), _resolved,
-            _resolved_index, _stack);
+  auto* next = row.Next();
+  State reached = nullptr;
+  uint32_t before = 0;
+  for (uint32_t c = 0; c != _classes; ++c) {
+    const uint8_t label = _representative[c];
+    const auto satisfied = row.assertions ? BeforeByte(row.context, label) : 0;
+    const bool collect = !reached || satisfied != before;
+    if (collect) {
+      CollectStepsLocked(row, satisfied);
+      before = satisfied;
+    }
+    if (collect || reached->assertions || _steps[c] != _steps[c - 1]) {
+      reached = FollowLocked(_steps[c], AfterByte(label));
+    }
+    next[c].store(reached, std::memory_order_release);
+  }
+}
+
+void RegexpAcceptor::CollectStepsLocked(const Row& row,
+                                        uint32_t satisfied) const {
+  std::span set{row.set, row.set_size};
+  if (row.assertions) {
+    Resolve(row.set, row.set_size, satisfied, _resolved, _resolved_index,
+            _stack);
     set = _resolved;
   }
-  _queue.clear();
+  for (auto& steps : _steps) {
+    steps.clear();
+  }
   for (const int id : set) {
     auto* ip = Inst(id);
-    if (ip->opcode() == re2::kInstByteRange && ip->Matches(label)) {
-      AddToQueue(_queue, _index, _stack, Out(id, ip), 0);
+    if (ip->opcode() != re2::kInstByteRange) {
+      continue;
+    }
+    const int from = std::max(ip->lo() - (ip->foldcase() ? 'a' - 'A' : 0), 0);
+    for (uint32_t c = _class_from[from];
+         c != _classes && _representative[c] <= ip->hi(); ++c) {
+      if (ip->Matches(_representative[c])) {
+        _steps[c].push_back(Out(id, ip));
+      }
     }
   }
-  return InternLocked(_queue, AfterByte(label));
+}
+
+RegexpAcceptor::State RegexpAcceptor::FollowLocked(std::span<const int> steps,
+                                                   uint32_t context) const {
+  if (steps.empty()) {
+    return _dead;
+  }
+  const auto follow = [&] {
+    _queue.clear();
+    for (const int id : steps) {
+      AddToQueue(_queue, _index, _stack, id, 0);
+    }
+    return InternLocked(_queue, context);
+  };
+  decltype(Known::steps) key{};
+  if (steps.size() >= key.size()) {
+    return follow();
+  }
+  absl::c_copy(steps, key.begin());
+  key.back() = static_cast<int>(context);
+  auto& known = _known[absl::HashOf(key) & (_known.size() - 1)];
+  if (!known.target || known.steps != key) {
+    known = {.steps = key, .target = follow()};
+  }
+  return known.target;
 }
 
 RegexpAcceptor::State RegexpAcceptor::InternLocked(std::span<const int> queue,
@@ -1477,8 +1541,11 @@ size_t RegexpAcceptor::MemoryUsage() const {
   size_t bytes =
     sizeof(*this) + _lower.capacity() + _arena.Memory() +
     _rows.capacity() * (sizeof(std::string_view) + sizeof(Row*)) +
-    _index.capacity() * sizeof(uint32_t) +
+    _known.capacity() * sizeof(Known) + _index.capacity() * sizeof(uint32_t) +
     (_queue.capacity() + _stack.capacity() + _canon.capacity()) * sizeof(int);
+  for (const auto& steps : _steps) {
+    bytes += sizeof(steps) + steps.capacity() * sizeof(int);
+  }
   bytes += static_cast<size_t>(Size()) * sizeof(re2::Prog::Inst);
   return bytes;
 }

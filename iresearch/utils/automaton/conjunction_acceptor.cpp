@@ -146,10 +146,15 @@ RegexpConjunction::RegexpConjunction(
   _start = InternLocked(StartParts());
 }
 
-RegexpConjunction::State RegexpConjunction::TargetLocked(
-  const Row& from, byte_type label) const {
-  Parts parts{};
-  return StepParts(from.parts, label, parts) ? InternLocked(parts) : _dead;
+void RegexpConjunction::LinkLocked(Row& row) const {
+  auto* next = row.Next();
+  for (uint32_t c = 0; c != _classes; ++c) {
+    Parts parts{};
+    next[c].store(StepParts(row.parts, _representative[c], parts)
+                    ? InternLocked(parts)
+                    : _dead,
+                  std::memory_order_release);
+  }
 }
 
 RegexpConjunction::State RegexpConjunction::InternLocked(

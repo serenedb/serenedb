@@ -22,6 +22,7 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -34,6 +35,7 @@
 #include "iresearch/utils/automaton/regexp_pattern.hpp"
 #include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "re2/prog.h"
 
@@ -106,7 +108,7 @@ class RegexpAcceptor : public RangedAutomaton<RegexpRow> {
 
   std::span<const bstring> Literals() const noexcept { return _literals; }
 
-  State TargetLocked(const Row& from, byte_type label) const;
+  void LinkLocked(Row& row) const;
 
   bool Matches(bytes_view term) const;
 
@@ -115,6 +117,14 @@ class RegexpAcceptor : public RangedAutomaton<RegexpRow> {
  private:
   static constexpr size_t kMaxBoundLength = 32;
   static constexpr size_t kFloodRows = 256;
+  static constexpr size_t kGrowEvery = 8192;
+  static constexpr size_t kMaxGrowth = 4;
+  static constexpr size_t kKnown = 1024;
+
+  struct Known {
+    std::array<int, 6> steps{};
+    State target{nullptr};
+  };
 
   void Compile(bytes_view pattern, RegexpSyntax syntax, bool wildcard,
                int64_t max_mem);
@@ -135,6 +145,8 @@ class RegexpAcceptor : public RangedAutomaton<RegexpRow> {
                  std::vector<int>& stack) const;
 
   ByteSet DeadBytesLocked() const;
+  void CollectStepsLocked(const Row& row, uint32_t satisfied) const;
+  State FollowLocked(std::span<const int> steps, uint32_t context) const;
   State InternLocked(std::span<const int> queue, uint32_t context) const;
   void AddToQueue(std::vector<int>& queue, std::span<uint32_t> index,
                   std::vector<int>& stack, int id, uint32_t satisfied) const;
@@ -144,6 +156,7 @@ class RegexpAcceptor : public RangedAutomaton<RegexpRow> {
   bool Simulate(State from, bytes_view rest) const;
 
   std::unique_ptr<re2::Prog> _prog;
+  ByteClasses _class_from{};
   bool _finite{false};
   bool _text{true};
   bool _contained{false};
@@ -157,10 +170,12 @@ class RegexpAcceptor : public RangedAutomaton<RegexpRow> {
   std::string _error;
 
   mutable containers::FlatHashMap<std::string_view, Row*> _rows;
+  mutable std::vector<Known> _known;
   mutable std::vector<int> _queue;
   mutable std::vector<uint32_t> _index;
   mutable std::vector<int> _stack;
   mutable std::vector<int> _canon;
+  mutable std::vector<containers::SmallVector<int, 6>> _steps;
   mutable std::vector<int> _resolved;
   mutable std::vector<uint32_t> _resolved_index;
   std::unique_ptr<re2::Prog> _bytes_prog;

@@ -31,6 +31,7 @@
 #include <optional>
 #include <random>
 #include <map>
+#include <unordered_map>
 #include <unordered_set>
 
 #include "iresearch/formats/column/columns_writer.hpp"

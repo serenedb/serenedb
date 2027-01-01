@@ -199,6 +199,10 @@ WriteContext& ColumnWriter::WriteCtx() const noexcept {
   return _owner->WriteCtx();
 }
 
+Compression ColumnWriter::ForStorage() const noexcept {
+  return _options.compression.For(_owner->Remote());
+}
+
 ColumnBlockMeta& ColumnWriter::PutPart(const duckdb::LogicalType& type,
                                        codecs::WrittenPart written,
                                        uint64_t rows,
@@ -218,7 +222,7 @@ ColumnBlockMeta& ColumnWriter::PutPart(const duckdb::LogicalType& type,
     codecs::EncodedPart part{
       .physical = type.InternalType(),
       .kind = written.kind,
-      .compression = _options.compression,
+      .compression = ForStorage(),
       .rows = rows,
       .size = bytes.size(),
       .front_size = front_size,
@@ -252,7 +256,7 @@ void ColumnWriter::WriteCollected(const duckdb::LogicalType& type,
   const size_t uses = pool ? pool->Uses() : 0;
   encoder->bytes.clear();
   auto written = collector.Write({
-    .compression = _options.compression,
+    .compression = ForStorage(),
     .encoder = *encoder,
     .pieces = pool,
   });

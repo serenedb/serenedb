@@ -312,6 +312,7 @@ class ColumnWriter final {
                   std::span<const std::unique_ptr<ListIngest>> ingest = {});
 
   WriteContext& WriteCtx() const noexcept;
+  Compression ForStorage() const noexcept;
 
   ColWriter* _owner;
   field_id _id;

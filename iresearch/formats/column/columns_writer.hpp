@@ -95,6 +95,8 @@ class ColWriter final {
 
   uint64_t PlaceOf(field_id id) const { return _by_id.at(id); }
 
+  bool Remote() const noexcept { return _remote; }
+
   void Deliver(uint64_t row_group) {
     _parts.Deliver(row_group, _columns.size());
   }
@@ -137,8 +139,6 @@ class ColWriter final {
   };
 
   using Column = absl::InlinedVector<ColumnEntry, 1>;
-
-  ColumnWriterOptions ForStorage(ColumnWriterOptions options) const noexcept;
 
   ColumnWriter& Open(field_id id, duckdb::LogicalType type,
                      absl::FunctionRef<ColumnWriterOptions()> declared);

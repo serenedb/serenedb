@@ -472,6 +472,8 @@ The below options are applicable when writing Parquet files.
 | `ROW_GROUPS_PER_FILE`  | Create a new Parquet file if the current one has a specified number of row groups. Each file holds at most that many row groups, also while several threads write. | `BIGINT`  | (empty)                                                         |
 | `PARQUET_VERSION`      | The Parquet version to use (`V1`, `V2`).                                                                                                                                                                                                                                                                                                                                                                 | `VARCHAR` | `V1`                                                            |
 
+`BATCH_SIZE`, `BATCH_SIZE_BYTES` and `BATCHES_PER_FILE` are other names of `ROW_GROUP_SIZE`, `ROW_GROUP_SIZE_BYTES` and `ROW_GROUPS_PER_FILE`.
+
 Some examples of `FIELD_IDS` are as follows.
 
 Assign `field_ids` automatically:

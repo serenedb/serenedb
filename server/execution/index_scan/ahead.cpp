@@ -243,6 +243,26 @@ void CollectProjectedAhead(const ScanGlobalState& g, ScanLocalState& l,
 
 }  // namespace
 
+void DeclareLooks(const ScanGlobalState& g, std::span<const uint32_t> units) {
+  std::vector<irs::field_id> fields;
+  for (const auto& filter : g.col_filters) {
+    fields.push_back(filter.field);
+  }
+  for (const auto& key : g.key_projections) {
+    fields.push_back(static_cast<irs::field_id>(key.column_id));
+  }
+  std::vector<duckdb::FileRange> extents;
+  for (const auto i : units) {
+    const auto unit = g.units.At(g.units.RunOf(i), i);
+    const auto& columns = g.reader[unit.seg].Base().Reader();
+    extents.clear();
+    CollectRowGroup(columns, fields,
+                    {.begin = unit.rows.begin, .end = unit.rows.begin + 1},
+                    extents);
+    columns.File()->Prefetch(extents);
+  }
+}
+
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
   const bool searched = g.shape == ScanShape::Stream;
   for (const auto& filter : g.col_filters) {

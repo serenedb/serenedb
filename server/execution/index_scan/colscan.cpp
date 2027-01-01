@@ -285,7 +285,6 @@ void LookAt(ScanGlobalState& g, duckdb::ClientContext& context, uint32_t unit,
   if (!UnitLives(g, l)) {
     return;
   }
-  StartReadAhead(g, l);
   StartUnit(g, l);
   l.live_sel_data = NewLiveRows();
   const auto scanner = MakeScanner(g, l, l.unit.seg, g.key_projections);

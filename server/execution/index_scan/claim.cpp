@@ -768,6 +768,10 @@ static void ChooseFirstRead(ScanGlobalState& g, duckdb::ClientContext& context,
     std::swap(units[i],
               units[i + irs::ScatteredPlace(i + 1, units.size() - i)]);
   }
+  units.resize(looks);
+  if (g.remote || g.workers < looks) {
+    DeclareLooks(g, units);
+  }
   top.StartLooks(context, looks, rows, threads);
   irs::ParallelFor(context, looks,
                    [&](size_t look) { LookAt(g, context, units[look], look); });

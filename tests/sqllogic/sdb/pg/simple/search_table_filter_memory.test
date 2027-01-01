@@ -1397,3 +1397,107 @@ n	ids
 181	6185483
 
 endloop
+
+# A segment of 64 or 128 full vectors, one row less and one row more. A count under deleted rows, hits of a search index and a top-N by score come to the last row and ask whether the next one can match.
+
+statement ok
+SET threads = 1;
+
+foreach rows 131071 131072 131073 262143 262144 262145
+
+statement ok
+CREATE TABLE fm_border_${rows} (id BIGINT, body TEXT, line TEXT) WITH (compaction_interval = 0, row_group_size = 122880);
+
+statement ok
+INSERT INTO fm_border_${rows} SELECT i, CASE least(i, ${rows} - 1 - i) % 3 WHEN 0 THEN 'fox' WHEN 1 THEN 'dog' ELSE 'cat' END,
+  CASE WHEN i < 5000 OR i BETWEEN ${rows} - 8000 AND ${rows} - 7900 THEN 'found ' || i % 5 WHEN i >= ${rows} - 50 THEN 'final ' || i % 5 ELSE 'other ' || i % 700 END
+FROM range(${rows}) t(i);
+
+statement ok
+CREATE INDEX fm_border_${rows}_idx ON fm_border_${rows} USING inverted(id, body);
+
+statement ok
+VACUUM (FLUSH_TABLE) fm_border_${rows};
+
+query
+SELECT max(value) FILTER (WHERE metric = 'num_segments') AS segments, max(value) FILTER (WHERE metric = 'num_docs') - ${rows} AS more_docs
+FROM sdb_metrics WHERE relation_id = 'fm_border_${rows}'::regclass;
+----
+segments	more_docs
+1	0
+
+foreach deleted none some
+
+foreach value off on on on
+
+statement ok
+SET sdb_filter_cache = ${value};
+
+query
+SELECT count(*) AS n, min(id) AS first, ${rows} - max(id) AS before_end FROM fm_border_${rows} WHERE line LIKE '%found%' AND (id < 1000 OR id > 4000);
+----
+n	first	before_end
+2100	0	7900
+
+query
+SELECT count(*) AS n, ${rows} - min(id) AS first, ${rows} - max(id) AS before_end FROM fm_border_${rows} WHERE line LIKE '%final%';
+----
+n	first	before_end
+50	50	1
+
+query
+SELECT count(*) AS n FROM fm_border_${rows} WHERE line LIKE '%final%';
+----
+n
+50
+
+query
+SELECT count(*) AS n FROM fm_border_${rows} WHERE line LIKE '%nowhere%';
+----
+n
+0
+
+query
+SELECT count(*) AS n, min(before_end) AS first, max(before_end) AS last
+FROM (SELECT ${rows} - id AS before_end FROM fm_border_${rows} WHERE body @@ 'fox' AND line LIKE '%final%') x;
+----
+n	first	last
+17	1	49
+
+query
+SELECT count(*) AS n
+FROM (SELECT bm25(fm_border_${rows}_idx.tableoid) AS score FROM fm_border_${rows}_idx WHERE (body @@ 'fox' OR body @@ 'dog') AND line LIKE '%final%' ORDER BY score DESC LIMIT 1000) x;
+----
+n
+34
+
+query
+SELECT count(*) AS n
+FROM (SELECT bm25(fm_border_${rows}_idx.tableoid) AS score FROM fm_border_${rows}_idx WHERE (body @@ 'fox' OR body @@ 'dog') AND line LIKE '%found 3%' ORDER BY score DESC LIMIT 5) x;
+----
+n
+5
+
+endloop
+
+statement ok
+DELETE FROM fm_border_${rows} WHERE id BETWEEN 1000 AND 4000;
+
+query
+SELECT count(*) AS n FROM fm_border_${rows} WHERE line LIKE '%found%';
+----
+n
+2100
+
+query
+SELECT count(*) AS n FROM fm_border_${rows} WHERE line LIKE '%found%';
+----
+n
+2100
+
+endloop
+
+statement ok
+DROP TABLE fm_border_${rows};
+
+endloop

@@ -431,6 +431,7 @@ bool EmptyRows::Hold(uint64_t begin, uint64_t end) const noexcept {
 }
 
 uint64_t EmptyRows::LiveUntil(uint64_t row) const noexcept {
+  SDB_ASSERT(row < _rows);
   const auto vector = row / kVectorRows;
   const auto known = Vectors(vector / 64) >> (vector % 64);
   const auto live = known != 0 ? std::countr_zero(known) : 64 - vector % 64;
@@ -438,6 +439,7 @@ uint64_t EmptyRows::LiveUntil(uint64_t row) const noexcept {
 }
 
 uint64_t EmptyRows::SkipVectors(uint64_t row, uint64_t end) const noexcept {
+  SDB_ASSERT(row < _rows);
   end = std::min(end, _rows);
   const auto vector = row / kVectorRows;
   const auto next = NextVector(vector, VectorsOf(end));

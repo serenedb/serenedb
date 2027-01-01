@@ -258,6 +258,7 @@ class EmptyRows {
 
   void Complete() const;
 
+  uint64_t Rows() const noexcept { return _rows; }
   bool Any() const noexcept { return !_recalled.known.empty(); }
   size_t CountNotes() const noexcept { return _recalled.notes.size(); }
   EmptyNotes Notes(size_t at) const noexcept;

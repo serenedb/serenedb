@@ -1184,7 +1184,8 @@ uint64_t ColFilterChain::FindDeadUntil(uint64_t row, bool whole_blocks) {
   if (dead_end != 0) {
     return dead_end;
   }
-  if (const auto* const known = _memory ? _memory->known : nullptr) {
+  if (const auto* const known = _memory ? _memory->known : nullptr;
+      known && row < known->Rows()) {
     if (const auto next = known->SkipVectors(row, live_end);
         next != row && (next >= live_end || !whole_blocks)) {
       return next;

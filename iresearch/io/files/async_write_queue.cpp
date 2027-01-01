@@ -899,32 +899,6 @@ class ManagedAsyncWriteStreamQueue::CoalescedWritePayload
   idx_t size;
 };
 
-class ManagedAsyncWriteStreamQueue::MaterializedWritePayload
-  : public AsyncWritePayload {
- public:
-  MaterializedWritePayload(data_ptr_t data_p, idx_t size_p)
-    : data(data_p), size(size_p) {}
-
-  MaterializedWritePayload(AllocatedData owned_data_p, idx_t size_p)
-    : owned_data(std::move(owned_data_p)),
-      data(owned_data.get()),
-      size(size_p) {}
-
-  void TakeOwnership(std::unique_ptr<AsyncWritePayload> payload_p) {
-    payload = std::move(payload_p);
-  }
-
-  data_ptr_t Ptr() override { return data; }
-
-  idx_t Size() const override { return size; }
-
- private:
-  std::unique_ptr<AsyncWritePayload> payload;
-  AllocatedData owned_data;
-  data_ptr_t data;
-  idx_t size;
-};
-
 ManagedAsyncWriteStreamQueue::ManagedAsyncWriteStreamQueue(
   ClientContext& client_context_p, ManagedAsyncWriteStreamTarget& target_p)
   : client_context(client_context_p), target(target_p) {
@@ -1276,11 +1250,10 @@ ManagedAsyncWriteStreamQueue::CreateMaterializedPayload(idx_t end, idx_t size) {
   }
 
   if (end == 1) {
-    auto& write = pending_writes.front();
-    auto data = write.payload->Ptr();
-    auto result = std::make_unique<MaterializedWritePayload>(data, size);
-    result->TakeOwnership(std::move(write.payload));
-    return std::move(result);
+    auto& payload = pending_writes.front().payload;
+    const auto data = payload->Ptr();
+    return std::make_unique<HeldPayload<std::unique_ptr<AsyncWritePayload>>>(
+      std::move(payload), data, size);
   }
 
   auto data = BufferAllocator::Get(client_context).Allocate(size);
@@ -1292,7 +1265,9 @@ ManagedAsyncWriteStreamQueue::CreateMaterializedPayload(idx_t end, idx_t size) {
     data_offset += write_size;
   }
   D_ASSERT(data_offset == size);
-  return std::make_unique<MaterializedWritePayload>(std::move(data), size);
+  const auto bytes = data.get();
+  return std::make_unique<HeldPayload<AllocatedData>>(std::move(data), bytes,
+                                                      size);
 }
 
 void ManagedAsyncWriteStreamQueue::CompleteSubmittedWrite(

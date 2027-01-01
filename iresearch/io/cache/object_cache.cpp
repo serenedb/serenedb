@@ -39,6 +39,7 @@ namespace duckdb {
 
 ObjectCacheEntry::~ObjectCacheEntry() {
   if (auto bytes = reserved.load(std::memory_order_relaxed)) {
+    BlockAllocator::Get().AddDeallocated(bytes);
     auto& pool = BufferPool::Get();
     pool.Free(pool.Root(), MemoryTag::OBJECT_CACHE, bytes);
   }
@@ -113,6 +114,11 @@ class ObjectCache final {
   using Key = object_cache::Key;
   using KeyView = object_cache::KeyView;
 
+  explicit ObjectCache(GlobalObjectCache::Content content)
+    : holds_decoded(content == GlobalObjectCache::Content::DecodedData) {}
+
+  const bool holds_decoded;
+
   PersistentObjects* Persistent() { return closed ? nullptr : &persistent; }
 
   std::shared_ptr<ObjectCacheEntry> Get(KeyView key);
@@ -131,6 +137,10 @@ class ObjectCache final {
   using Lru = SharedLruCache<Key, ObjectCacheEntry, KeyView>;
 
   void Resize(idx_t bytes);
+  std::atomic<idx_t>& Total() const {
+    auto& cache = GlobalObjectCache::Get();
+    return holds_decoded ? cache.decoded_memory : cache.object_memory;
+  }
 
   mutable absl::Mutex mutex;
   PersistentObjects persistent;
@@ -174,7 +184,7 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
     };
     const auto reserved = [&] {
       try {
-        return !pool.Reclaim(charge, self);
+        return !pool.Reclaim(charge, self, !holds_decoded);
       } catch (const irs::InsufficientResources&) {
         return false;
       }
@@ -259,7 +269,7 @@ size_t ObjectCache::GetEntryCount() const {
 }
 
 void ObjectCache::Resize(idx_t bytes) {
-  auto& total = GlobalObjectCache::Get().current_memory;
+  auto& total = Total();
   const auto old = occupancy.exchange(bytes, std::memory_order_relaxed);
   if (bytes > old) {
     total.fetch_add(bytes - old);
@@ -276,8 +286,8 @@ GlobalObjectCache& GlobalObjectCache::Get() {
   return *cache;
 }
 
-GlobalObjectCache::Scope::Scope()
-  : cache(GlobalObjectCache::Get().Register()) {}
+GlobalObjectCache::Scope::Scope(Content content)
+  : cache(GlobalObjectCache::Get().Register(content)) {}
 
 GlobalObjectCache::Scope::~Scope() { Close(); }
 
@@ -288,8 +298,8 @@ void GlobalObjectCache::Scope::Close() {
   }
 }
 
-std::shared_ptr<ObjectCache> GlobalObjectCache::Register() {
-  auto cache = std::make_shared<ObjectCache>();
+std::shared_ptr<ObjectCache> GlobalObjectCache::Register(Content content) {
+  auto cache = std::make_shared<ObjectCache>(content);
   const absl::MutexLock lock(mutex);
   caches.push_back(cache);
   snapshot.reset();
@@ -344,7 +354,7 @@ bool GlobalObjectCache::CanAdmit(const Handle& target, idx_t bytes,
   const auto limit = GetMaxMemory();
   const auto room = scan ? limit / 2 : limit;
   return bytes && bytes <= room && target &&
-         target.cache->Occupancy() <= room - bytes;
+         object_memory.load() + target.cache->Occupancy() <= room - bytes;
 }
 
 std::optional<idx_t> GlobalObjectCache::ExplicitMaxMemory() const {
@@ -387,8 +397,19 @@ idx_t GlobalObjectCache::EvictToReduceMemory(idx_t target_bytes,
   return Evict(requester.cache.get(), target_bytes);
 }
 
+idx_t GlobalObjectCache::EvictDecodedData(idx_t target_bytes, idx_t keep_bytes,
+                                          const Handle& requester) {
+  const auto decoded = decoded_memory.load();
+  if (decoded <= keep_bytes) {
+    return 0;
+  }
+  return Evict(requester.cache.get(),
+               std::min(target_bytes, decoded - keep_bytes), true);
+}
+
 idx_t GlobalObjectCache::Evict(ObjectCache* requester,
-                               std::optional<idx_t> target_bytes) {
+                               std::optional<idx_t> target_bytes,
+                               bool only_decoded) {
   idx_t freed = 0;
   const auto needed = [&] {
     return target_bytes ? freed < *target_bytes : Excess() != 0;
@@ -399,6 +420,7 @@ idx_t GlobalObjectCache::Evict(ObjectCache* requester,
   }
   absl::InlinedVector<ObjectCache*, 4> retry;
   if (requester && target_bytes &&
+      (requester->holds_decoded || !only_decoded) &&
       !requester->Evict(target_bytes, false, freed)) {
     retry.push_back(requester);
   }
@@ -425,6 +447,9 @@ idx_t GlobalObjectCache::Evict(ObjectCache* requester,
   }
   for (size_t i = 0; i < candidates->size() && needed(); ++i) {
     auto* cache = (*candidates)[(start + i) % candidates->size()].get();
+    if (only_decoded && !cache->holds_decoded) {
+      continue;
+    }
     if (!target_bytes) {
       cache->Evict(target_bytes, true, freed, cache == requester ? 1 : 0);
     } else if (cache != requester &&

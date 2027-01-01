@@ -85,7 +85,8 @@ class BufferPool {
   void Charge(SharedBudget& account, MemoryTag tag, idx_t bytes);
   using TryChargeFunction = absl::FunctionRef<SharedBudget::Failure()>;
   [[nodiscard]] SharedBudget::Failure Reclaim(
-    TryChargeFunction charge, const GlobalObjectCache::Handle& requester = {});
+    TryChargeFunction charge, const GlobalObjectCache::Handle& requester = {},
+    bool may_spill = true);
   void ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes,
                       TryChargeFunction charge);
   idx_t MissingFor(QueryContext context, idx_t bytes);
@@ -155,7 +156,8 @@ class BufferPool {
                 EvictionGenerations seen,
                 const GlobalObjectCache::Handle& requester,
                 idx_t reuse_size = 0,
-                std::unique_ptr<FileBuffer>* buffer = nullptr);
+                std::unique_ptr<FileBuffer>* buffer = nullptr,
+                bool may_spill = true);
   struct EvictionRequest {
     QueryContext context;
     idx_t reuse_size;
@@ -163,11 +165,13 @@ class BufferPool {
     std::exception_ptr spill_error;
     const SharedBudget* owner = nullptr;
     bool busy = false;
+    bool may_spill = true;
   };
   bool TryEvict(EvictionRequest& request, SharedBudget::Failure failure,
                 EvictionGenerations seen,
                 const GlobalObjectCache::Handle& requester);
-  idx_t EvictQueues(EvictionRequest& request, idx_t bytes);
+  idx_t EvictQueues(EvictionRequest& request, idx_t bytes,
+                    const GlobalObjectCache::Handle& requester);
   idx_t EvictQueue(EvictionRequest& request, EvictionQueue& queue, idx_t bytes,
                    idx_t keep);
   void ChangeLimit(idx_t limit, const char* exception_postscript)
@@ -221,7 +225,7 @@ class BufferPool {
   //! Freed memory is flushed once it exceeds this fraction of the memory limit
   static constexpr idx_t BULK_DEALLOCATION_FLUSH_DIVISOR = 16;
   std::atomic<idx_t> external_file_cache_min_memory;
-  static constexpr idx_t EXTERNAL_FILE_CACHE_MIN_MEMORY_DIVISOR = 20;
+  static constexpr idx_t CACHE_MIN_MEMORY_DIVISOR = 20;
   //! Eviction queues
   std::vector<std::unique_ptr<EvictionQueue>> queues;
   //! Memory manager for concurrently used temporary memory, e.g., for physical

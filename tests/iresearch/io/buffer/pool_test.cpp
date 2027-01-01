@@ -77,6 +77,8 @@ using tests::MemoryLimit;
 constexpr uint64_t kKiB = uint64_t{1} << 10;
 constexpr uint64_t kMiB = uint64_t{1} << 20;
 
+constexpr auto kDecodedData = duckdb::GlobalObjectCache::Content::DecodedData;
+
 struct CachedObject final : duckdb::ObjectCacheEntry {
   explicit CachedObject(uint64_t bytes) : bytes{bytes} {}
   ~CachedObject() final { SDB_PARK_ONCE_ON_FAILURE("test_object_destroy"); }
@@ -84,6 +86,14 @@ struct CachedObject final : duckdb::ObjectCacheEntry {
   duckdb::idx_t GetEstimatedCacheMemory() const final { return bytes; }
 
   uint64_t bytes;
+};
+
+struct CachedBytes final : duckdb::ObjectCacheEntry {
+  explicit CachedBytes(uint64_t bytes) : bytes(bytes) {}
+
+  duckdb::idx_t GetEstimatedCacheMemory() const final { return bytes.size(); }
+
+  std::vector<uint8_t> bytes;
 };
 
 std::shared_ptr<duckdb::BlockHandle> MakeBlock(
@@ -697,8 +707,9 @@ TEST_F(BufferPoolTest, CacheKeysAreScopedByObjectType) {
 }
 
 TEST_F(BufferPoolTest, CacheAdmissionUsesTheRoomLeftInTheTargetCache) {
-  const duckdb::GlobalObjectCache::Scope scope;
-  const duckdb::GlobalObjectCache::Scope other;
+  const duckdb::GlobalObjectCache::Scope scope{kDecodedData};
+  const duckdb::GlobalObjectCache::Scope other{kDecodedData};
+  const duckdb::GlobalObjectCache::Scope objects;
   EvictEverything();
   auto& cache = duckdb::GlobalObjectCache::Get();
   const absl::Cleanup restore = [&cache, old = cache.ExplicitMaxMemory()] {
@@ -715,6 +726,10 @@ TEST_F(BufferPoolTest, CacheAdmissionUsesTheRoomLeftInTheTargetCache) {
   EXPECT_FALSE(cache.CanAdmit(target, 3 * kKiB + 1));
   EXPECT_FALSE(cache.CanAdmit(target, std::numeric_limits<uint64_t>::max()));
   EXPECT_FALSE(cache.CanAdmit(duckdb::GlobalObjectCache::Handle{}, 1));
+  cache.Put(duckdb::GlobalObjectCache::Handle{objects}, "object",
+            std::make_shared<CachedObject>(kKiB));
+  EXPECT_TRUE(cache.CanAdmit(target, 2 * kKiB));
+  EXPECT_FALSE(cache.CanAdmit(target, 2 * kKiB + 1));
   cache.SetMaxMemory(0);
   EXPECT_FALSE(cache.CanAdmit(target, 1));
   cache.Put(target, "disabled", std::make_shared<CachedObject>(kKiB));
@@ -827,6 +842,64 @@ TEST_F(BufferPoolTest, CacheAdmissionEvictsUnpinnedBlocks) {
   EXPECT_TRUE(cache.Get<CachedObject>(target, "cached"));
   EXPECT_TRUE(absl::c_any_of(
     blocks, [](const auto& block) { return block->GetMemory().IsUnloaded(); }));
+}
+
+TEST_F(BufferPoolTest, DecodedDataGoesBeforeABlockIsWritten) {
+  const MemoryLimit limit{40 * kMiB};
+  const auto block = MakeBlock(10 * kMiB, false);
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  const duckdb::GlobalObjectCache::Scope scope;
+  const duckdb::GlobalObjectCache::Scope decoded_scope{kDecodedData};
+  const duckdb::GlobalObjectCache::Handle objects{scope};
+  const duckdb::GlobalObjectCache::Handle decoded{decoded_scope};
+  cache.Put(objects, "object", std::make_shared<CachedObject>(4 * kMiB));
+  cache.Put(decoded, "old", std::make_shared<CachedObject>(8 * kMiB));
+  cache.Put(decoded, "new", std::make_shared<CachedObject>(2 * kMiB));
+  auto& buffers = irs::Runtime::Get().Buffers();
+  const auto first = buffers.Allocate(MemoryTag::EXTENSION, 20 * kMiB);
+  EXPECT_FALSE(cache.Get<CachedObject>(decoded, "old"));
+  EXPECT_FALSE(block->GetMemory().IsUnloaded());
+  const auto second = buffers.Allocate(MemoryTag::EXTENSION, 8 * kMiB);
+  EXPECT_TRUE(block->GetMemory().IsUnloaded());
+  EXPECT_TRUE(cache.Get<CachedObject>(decoded, "new"));
+  EXPECT_TRUE(cache.Get<CachedObject>(objects, "object"));
+}
+
+#ifdef SERENEDB_HAVE_JEMALLOC
+TEST_F(BufferPoolTest, MemoryOfDataThatMakesRoomGoesBackToTheSystem) {
+  const MemoryLimit limit{64 * kMiB};
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  const duckdb::GlobalObjectCache::Scope scope{kDecodedData};
+  const duckdb::GlobalObjectCache::Handle target{scope};
+  for (const auto* key : {"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"}) {
+    cache.Put(target, key, std::make_shared<CachedBytes>(5 * kMiB));
+  }
+  auto& buffers = irs::Runtime::Get().Buffers();
+  const auto large = buffers.Allocate(MemoryTag::EXTENSION, 56 * kMiB);
+  EXPECT_FALSE(cache.Get<CachedBytes>(target, "a"));
+  const auto next = buffers.Allocate(MemoryTag::EXTENSION, kMiB);
+  EXPECT_LT(duckdb::Heap::UnpurgedBytes().GetIndex(), 64 * kMiB / 16);
+}
+#endif
+
+TEST_F(BufferPoolTest, NoBlockIsWrittenToKeepDecodedData) {
+  const MemoryLimit limit{16 * kMiB};
+  const auto block = MakeBlock(10 * kMiB, false);
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  const duckdb::GlobalObjectCache::Scope scope;
+  const duckdb::GlobalObjectCache::Scope decoded_scope{kDecodedData};
+  const duckdb::GlobalObjectCache::Handle objects{scope};
+  const duckdb::GlobalObjectCache::Handle decoded{decoded_scope};
+  cache.Put(decoded, "old", std::make_shared<CachedObject>(4 * kMiB));
+  cache.Put(decoded, "new", std::make_shared<CachedObject>(4 * kMiB));
+  EXPECT_FALSE(cache.Get<CachedObject>(decoded, "old"));
+  EXPECT_TRUE(cache.Get<CachedObject>(decoded, "new"));
+  cache.Put(decoded, "large", std::make_shared<CachedObject>(8 * kMiB));
+  EXPECT_FALSE(cache.Get<CachedObject>(decoded, "large"));
+  EXPECT_FALSE(block->GetMemory().IsUnloaded());
+  cache.Put(objects, "object", std::make_shared<CachedObject>(8 * kMiB));
+  EXPECT_TRUE(cache.Get<CachedObject>(objects, "object"));
+  EXPECT_TRUE(block->GetMemory().IsUnloaded());
 }
 
 TEST_F(BufferPoolTest, MissingMemoryIsWhatEvictionCannotFree) {
@@ -995,13 +1068,13 @@ TEST_F(BufferPoolTest, ABufferLargerThanTheLimitIsRefusedAndASmallOneEvicts) {
 
 TEST_F(BufferPoolTest, ASessionAllocationEvictsTheRuntimesCacheFirst) {
   auto& cache = duckdb::GlobalObjectCache::Get();
-  const duckdb::GlobalObjectCache::Scope scope;
+  const duckdb::GlobalObjectCache::Scope scope{kDecodedData};
   duckdb::ClientContext con;
   auto& session = duckdb::BufferManager::GetBufferManager(con);
   auto& blocks = irs::Runtime::Get().Buffers().GetTemporaryBlockManager();
   const MemoryLimit limit{4 * kMiB};
   const duckdb::GlobalObjectCache::Handle other{scope};
-  const auto& local = irs::Runtime::Get().Objects();
+  const auto& local = irs::Runtime::Get().DecodedData();
   cache.Put(other, "other", std::make_shared<CachedObject>(2 * kMiB));
   cache.Put(local, "local", std::make_shared<CachedObject>(2 * kMiB));
   const auto pin = session.Allocate(MemoryTag::EXTENSION, &blocks);
@@ -1216,9 +1289,9 @@ TEST_F(BufferPoolTest, RemovedObjectsCanAccessTheCacheDuringDestruction) {
 
 TEST_F(BufferPoolTest, MemoryPressureStartsWithTheRuntimesCache) {
   auto& cache = duckdb::GlobalObjectCache::Get();
-  const duckdb::GlobalObjectCache::Scope scope;
+  const duckdb::GlobalObjectCache::Scope scope{kDecodedData};
   const duckdb::GlobalObjectCache::Handle other{scope};
-  const auto& local = irs::Runtime::Get().Objects();
+  const auto& local = irs::Runtime::Get().DecodedData();
   const MemoryLimit limit{5 * kMiB};
   cache.Put(other, "other", std::make_shared<CachedObject>(2 * kMiB));
   cache.Put(local, "local", std::make_shared<CachedObject>(2 * kMiB));

@@ -523,13 +523,19 @@ struct TimeTzBinCore {
 
 struct BitBinCore {
   using Value = duckdb::string_t;
+  static constexpr size_t kMaxBits = std::numeric_limits<int32_t>::max() - 7;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
+    const auto bits = duckdb::Bit::BitLength(raw);
+    if (bits > kMaxBits) [[unlikely]] {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                      ERR_MSG("bit string length exceeds the maximum allowed (",
+                              kMaxBits, ")"));
+    }
     // PG bit binary: int32 nBits + ceil(nBits/8) bytes, bits MSB-first from bit
     // 0 with trailing ZERO padding, where DuckDB pads at the front of byte 0
     // with one-bits.
     auto* const data = ctx.writer->Alloc(4 + duckdb::Bit::OctetLength(raw));
-    absl::big_endian::Store32(
-      data, static_cast<uint32_t>(duckdb::Bit::BitLength(raw)));
+    absl::big_endian::Store32(data, static_cast<uint32_t>(bits));
     duckdb::Bit::ToLeftAligned(raw, reinterpret_cast<uint8_t*>(data) + 4);
   }
 };

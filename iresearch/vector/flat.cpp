@@ -473,14 +473,26 @@ void FlatVector::SetNulls(Vector& vector, idx_t from, idx_t to) {
 }
 
 void FlatVector::SetNulls(Vector& vector, const ValidityMask& valid,
-                          idx_t count, idx_t offset) {
+                          idx_t count) {
   if (valid.CannotHaveNull()) {
     return;
   }
-  for (const auto [row, rows, word] : ValidityWords(valid, 0, count)) {
-    irs::ForEachSetBit(
-      ~word & ValidityMask::EntryWithValidBits(rows),
-      [&](uint32_t bit) { SetNull(vector, offset + row + bit, true); });
+  ValidityMutable(vector).IntersectWith(valid, count);
+  const auto& type = vector.GetType();
+  if (type.InternalType() == PhysicalType::STRUCT) {
+    for (auto& entry : StructVector::GetEntries(vector)) {
+      SetNulls(entry, valid, count);
+    }
+  } else if (type.InternalType() == PhysicalType::ARRAY) {
+    auto& child = ArrayVector::GetChildMutable(vector);
+    const auto array_size = ArrayType::GetSize(type);
+    for (const auto [row, rows, word] : ValidityWords(valid, 0, count)) {
+      irs::ForEachSetBit(~word & ValidityMask::EntryWithValidBits(rows),
+                         [&](uint32_t bit) {
+                           const auto begin = (row + bit) * array_size;
+                           SetNulls(child, begin, begin + array_size);
+                         });
+    }
   }
 }
 

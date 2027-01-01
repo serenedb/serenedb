@@ -143,11 +143,11 @@ void TimestampTzZone::ToInstants(std::span<int64_t> walls) const {
     for (auto& wall : walls) {
       wall -= *offset;
     }
-    return;
-  }
-  for (auto& wall : walls) {
-    [[maybe_unused]] const bool resolved = TryResolve(wall, wall);
-    SDB_ASSERT(resolved);
+  } else {
+    for (auto& wall : walls) {
+      [[maybe_unused]] const bool resolved = TryResolve(wall, wall);
+      SDB_ASSERT(resolved);
+    }
   }
 }
 

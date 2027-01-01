@@ -462,13 +462,11 @@ void ColumnReader::PreparePageV2(PageHeader& page_hdr) {
   // the uint64_t casts in the comparisons below are safe.
   if (page_hdr.data_page_header_v2.repetition_levels_byte_length < 0 ||
       page_hdr.data_page_header_v2.definition_levels_byte_length < 0) {
-    // LCOV_EXCL_START
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Failed to read file \"", Reader().GetFileName(),
               "\": header inconsistency, repetition_levels_byte_length and "
               "definition_levels_byte_length must be >= 0"));
-    // LCOV_EXCL_STOP
   }
   uint64_t uncompressed_bytes =
     static_cast<uint64_t>(
@@ -476,23 +474,19 @@ void ColumnReader::PreparePageV2(PageHeader& page_hdr) {
     page_hdr.data_page_header_v2.definition_levels_byte_length;
   if (uncompressed_bytes >
       static_cast<uint64_t>(page_hdr.uncompressed_page_size)) {
-    // LCOV_EXCL_START
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG(
         "Failed to read file \"", Reader().GetFileName(),
         "\": header inconsistency, uncompressed_page_size needs to be larger "
         "than repetition_levels_byte_length + definition_levels_byte_length"));
-    // LCOV_EXCL_STOP
   }
   if (page_body_size < uncompressed_bytes) {
-    // LCOV_EXCL_START
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Failed to read file \"", Reader().GetFileName(),
               "\": header inconsistency, compressed_page_size is smaller than "
               "repetition_levels_byte_length + definition_levels_byte_length"));
-    // LCOV_EXCL_STOP
   }
 
   ResizeableBuffer page_buffer;
@@ -509,12 +503,10 @@ void ColumnReader::PreparePageV2(PageHeader& page_hdr) {
   if (compressed_bytes == 0 &&
       static_cast<uint64_t>(page_hdr.uncompressed_page_size) >
         uncompressed_bytes) {
-    // LCOV_EXCL_START
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Failed to read file \"", Reader().GetFileName(),
                             "\": header inconsistency, compressed_page_size is "
                             "too small for the declared value region"));
-    // LCOV_EXCL_STOP
   }
 
   if (compressed_bytes > 0) {
@@ -533,13 +525,11 @@ void ColumnReader::PreparePageV2(PageHeader& page_hdr) {
 void ColumnReader::ReadUncompressed(const PageHeader& page_hdr,
                                     uint32_t body_size) {
   if (body_size != NumericCast<uint32_t>(page_hdr.uncompressed_page_size)) {
-    // LCOV_EXCL_START
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Parquet file (", Reader().GetFileName(),
               ") corrupted: uncompressed page size mismatch (expected ",
               page_hdr.uncompressed_page_size, ", actual: ", body_size, ")"));
-    // LCOV_EXCL_STOP
   }
   ReadData(block->ptr, body_size, page_hdr.type);
 }
@@ -611,14 +601,14 @@ void ColumnReader::DecompressInternal(CompressionCodec::type codec,
                     ERR_MSG("Parquet data unexpectedly uncompressed"));
   }
   BlockCodec block_codec;
-  if (!TryGetParquetBlockCodec(codec, block_codec)) {  // LCOV_EXCL_START
+  if (!TryGetParquetBlockCodec(codec, block_codec)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Failed to read file \"", Reader().GetFileName(),
                             "\": Unsupported compression codec \"",
                             duckdb_parquet::to_string(codec),
                             "\". Supported options are uncompressed, brotli, "
                             "gzip, lz4_raw, snappy or zstd"));
-  }  // LCOV_EXCL_STOP
+  }
   std::string error;
   if (!decompressor.TryDecompress(block_codec, src, src_size, dst, dst_size,
                                   error)) {

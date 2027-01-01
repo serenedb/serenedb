@@ -153,11 +153,11 @@ PhysicalHashAggregate::PhysicalHashAggregate(
     auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
     if (aggr.GetAggregateType() == AggregateType::NON_DISTINCT) {
       non_distinct_filter.push_back(i);
-    } else if (!aggr.IsDistinct()) {  // LCOV_EXCL_START
+    } else if (!aggr.IsDistinct()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("AggregateType not implemented in PhysicalHashAggregate"));
-    }  // LCOV_EXCL_STOP
+    }
   }
   distinct_collection_info =
     DistinctAggregateCollectionInfo::Create(grouped_aggregate_data.aggregates);

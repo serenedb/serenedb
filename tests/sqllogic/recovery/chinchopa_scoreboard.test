@@ -1,7 +1,7 @@
 control substitution on
 
 system ok
-"${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail \
+NO_COLOR=1 "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail \
     -c ".mode duckbox" -c ".maxwidth 80" -c ".maxrows 4" \
     -c "SELECT 'Pudge the Butcher' AS hero, 'axe' AS ban, i AS round, 3 AS deaths, 14 AS kills,
                7 AS assists, 322 AS gold, 1::TINYINT AS lane, 322::SMALLINT AS gpm, 1::UTINYINT AS team,
@@ -29,7 +29,7 @@ totals
 18 rows (4 shown) 14 columns (6 shown)
 
 system ok
-"${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail \
+NO_COLOR=1 "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail \
     -c ".mode duckbox" -c ".maxwidth 80" -c ".maxrows 12" \
     -c "SELECT json_object('battle', json_object(
             'draft', ['Shadow Shaman', 'Riki', 'Mirana', 'Shadow Fiend', 'Meepo'],

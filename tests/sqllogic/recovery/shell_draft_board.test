@@ -1,7 +1,7 @@
 control substitution on
 
 system ok
-"${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail \
+NO_COLOR=1 "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail \
     -c ".mode duckbox" -c ".maxwidth 130" \
     -c "CREATE TABLE teams(id INT PRIMARY KEY, captain TEXT UNIQUE, buyback INT DEFAULT 322);
         CREATE TABLE team_radiant AS PIVOT (

@@ -1,7 +1,7 @@
 control substitution on
 
 system ok
-"${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail \
+NO_COLOR=1 "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail \
     -c ".mode duckbox" -c ".maxwidth 100" \
     -c "SELECT 'Pudge' || chr(7) || chr(8) || chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(27) || chr(1) || 'AFK' AS trash_talk;" \
     -c ".large_number_rendering all" \
@@ -26,7 +26,7 @@ pudge	roshan	meepo
 1.23 million	-123.46 trillion	123456789012345678901234
 
 system ok
-"${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail -c ".mode latex" \
+NO_COLOR=1 "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail -c ".mode latex" \
     -c "SELECT 'Riki' AS hero, 1::TINYINT AS lane, 322::SMALLINT AS gpm, TIME '03:22' AS clock, MAP(['fog'], [5]) AS wards;" > "$__TEST_DIR__/weather.tex"
 
 query

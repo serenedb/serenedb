@@ -161,7 +161,7 @@ irs::GeoFilter Around(std::string_view text, double distance) {
   const tests::geo::Shapes shape{{std::string{text}}};
   options.cells =
     irs::geo::CellSearch::OnGlobe(shape.At(0), irs::geo::Extent::Shape,
-                                  irs::geo::SearchReach::Of(kGlobe, distance));
+                                  irs::geo::SearchReach{kGlobe, distance});
   options.marks.append_range(options.cells->Marks());
   options.store_field_id = kGeo;
   options.check = std::make_shared<Near>(text, distance);
@@ -400,7 +400,7 @@ TEST_F(GeoFilterTest, ChecksOnlyTheEdgeOfAWideArea) {
     SCOPED_TRACE(distance);
     const auto unknowing = Around("POINT(13.412 52.512)", distance);
     auto knowing = Around("POINT(13.412 52.512)", distance);
-    knowing.mutable_options()->match_inside = irs::MatchInside::Shapes;
+    knowing.mutable_options()->match_inside = true;
     const auto found = Find(unknowing);
     EXPECT_EQ(found, Find(knowing));
     EXPECT_LT(2 * CheckOf(knowing).checked, CheckOf(unknowing).checked);
@@ -429,7 +429,7 @@ TEST_F(GeoFilterTest, ChecksOnlyTheEdgeOfAWideArea) {
   }
 
   auto everywhere = Around("POINT(13.412 52.512)", 1e6);
-  everywhere.mutable_options()->match_inside = irs::MatchInside::Shapes;
+  everywhere.mutable_options()->match_inside = true;
   EXPECT_EQ(docs.size(), Find(everywhere).size());
   EXPECT_LT(CheckOf(everywhere).checked, docs.size() / 50);
 }
@@ -442,7 +442,7 @@ TEST_F(GeoFilterTest, ListsDoubtfulRowsInAnyOrder) {
   }
   Write(docs);
   auto filter = Around("POINT(13.412 52.512)", 700);
-  filter.mutable_options()->match_inside = irs::MatchInside::Shapes;
+  filter.mutable_options()->match_inside = true;
   filter.mutable_options()->is_checked_later = true;
   std::vector<irs::DoubtfulDocs> found;
   irs::PrepareContext ctx;
@@ -465,7 +465,7 @@ TEST_F(GeoFilterTest, ListsDoubtfulRowsInAnyOrder) {
   tests::geo::Random random{47};
   std::uniform_int_distribution<irs::doc_id_t> anywhere{0, docs_count - 1};
   for (int round = 0; round != 20; ++round) {
-    irs::detail::DoubtfulRows rows{doubtful, docs_count};
+    irs::detail::DoubtfulRows rows{doubtful, docs_count, /*folds=*/nullptr};
     for (int step = 0; step != 30; ++step) {
       const auto one = anywhere(random);
       const auto other = anywhere(random);
@@ -477,7 +477,7 @@ TEST_F(GeoFilterTest, ListsDoubtfulRowsInAnyOrder) {
     }
   }
   {
-    irs::detail::DoubtfulRows rows{doubtful, docs_count};
+    irs::detail::DoubtfulRows rows{doubtful, docs_count, /*folds=*/nullptr};
     size_t listed = 0;
     for (irs::doc_id_t begin = 0; begin < docs_count; begin += 3000) {
       const auto end = std::min(begin + 100, docs_count);
@@ -490,7 +490,7 @@ TEST_F(GeoFilterTest, ListsDoubtfulRowsInAnyOrder) {
   }
 
   doubtful.cost_to_open = 100 * doubtful.cost_of_check;
-  irs::detail::DoubtfulRows rows{doubtful, docs_count};
+  irs::detail::DoubtfulRows rows{doubtful, docs_count, /*folds=*/nullptr};
   EXPECT_FALSE(rows.IfWorthListing(0, 50, 50));
   EXPECT_TRUE(rows.IfWorthListing(50, docs_count, docs_count - 50));
 }

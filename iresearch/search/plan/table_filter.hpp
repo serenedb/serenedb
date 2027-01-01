@@ -51,6 +51,8 @@ struct TableFilter {
   virtual uint64_t CountAndClear(doc_id_t base, uint64_t* mask,
                                  uint32_t words) = 0;
 
+  virtual uint64_t CountWaiting() { return 0; }
+
   virtual uint32_t Narrow(doc_id_t* docs, score_t* scores, uint32_t n) = 0;
 
   virtual uint32_t Narrow(doc_id_t base, const uint64_t* in, uint64_t* out,
@@ -155,6 +157,14 @@ class Narrowing {
       return _table->CountAndClear(base, mask, words);
     } else {
       return detail::CountAndClear(mask, words);
+    }
+  }
+
+  IRS_FORCE_INLINE uint64_t CountWaiting() const {
+    if constexpr (kTable) {
+      return _table->CountWaiting();
+    } else {
+      return 0;
     }
   }
 

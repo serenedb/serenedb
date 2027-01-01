@@ -81,7 +81,7 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 1 of 1
           Automaton {Field: msg(string); Pattern: %-abc; Posting Lists: 100; Estimated Matches: 6,667; Postings: 6,667}
         Index Filter Execute: Rows: 6,667
-          count::WholeCount {Plans: 1; Calls: 3; Rows: 6,667}
+          count::WholeCount {Plans: 1; Calls: 2; Rows: 6,667}
 
 
 query
@@ -98,7 +98,7 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 1 of 1
           Automaton {Field: msg(string); Pattern: user-1[0-9]-abc; Posting Lists: 10; Estimated Matches: 666; Postings: 666}
         Index Filter Execute: Rows: 666
-          count::WholeCount {Plans: 1; Calls: 3; Rows: 666}
+          count::WholeCount {Plans: 1; Calls: 2; Rows: 666}
 
 
 query
@@ -115,7 +115,7 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 1 of 1
           Wildcard NGram {Field: msg(string); Pattern: (?s)\\Auser-.*-abc\\z; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xffuser-\\", \\"-abc\\\\xff\\")"; Verify: false; Estimated Matches: 741}
         Index Filter Execute: Rows: 6,667
-          count::BooleanBitset {Plans: 1; Calls: 3; Rows: 6,667}
+          count::BooleanBitset {Plans: 1; Calls: 2; Rows: 6,667}
         Column Filter: Rows: 6,667; Rows Removed: 0
           Wildcard NGram {Field: msg(string); Pattern: (?s)\\Auser-.*-abc\\z; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xffuser-\\", \\"-abc\\\\xff\\")"; Verify: table filter}
 
@@ -134,7 +134,7 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 1 of 1
           Range {Field: code(string); Range: >=code0100, <code0200; Posting Lists: 100; Estimated Matches: 2,000; Postings: 2,000}
         Index Filter Execute: Rows: 2,000
-          count::WholeCount {Plans: 1; Calls: 3; Rows: 2,000}
+          count::WholeCount {Plans: 1; Calls: 2; Rows: 2,000}
 
 
 query
@@ -151,7 +151,7 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 1 of 1
           All {Estimated Matches: 20,000}
         Index Filter Execute: Rows: 20,000
-          count::AllCount {Plans: 1; Calls: 3; Rows: 20,000}
+          count::AllCount {Plans: 1; Calls: 2; Rows: 20,000}
 
 
 query
@@ -183,7 +183,7 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 1 of 1
           Starts With Any {Field: net(cidr); Prefixes: 17, 0.0.0.0/0 .. 10.1.0.0/16; Posting Lists: 1; Estimated Matches: 20; Postings: 20}
         Index Filter Execute: Rows: 20
-          count::TermCount {Plans: 1; Calls: 3; Rows: 20}
+          count::TermCount {Plans: 1; Calls: 2; Rows: 20}
 
 
 query
@@ -204,7 +204,7 @@ RESULT_COLLECTOR (rows=0)
             Must Not
               Starts With {Field: ip(inet); Prefix: 10.1.0.0/16; Estimated Matches: 0}
         Index Filter Execute: Rows: 20
-          count::TermCount {Plans: 1; Calls: 3; Rows: 20}
+          count::TermCount {Plans: 1; Calls: 2; Rows: 20}
 
 
 query
@@ -221,7 +221,7 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 1 of 1
           Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((36.995 54.995,37.495 54.995,37.495 55.195,36.995 55.195,36.995 54.995))'::GEOMETRY('OGC:CRS84')); Verify: false; Estimated Matches: 1,196}
         Index Filter Execute: Rows: 1,000
-          count::BooleanBitset {Plans: 1; Calls: 3; Rows: 1,000}
+          count::BooleanBitset {Plans: 1; Calls: 2; Rows: 1,000}
         Column Filter: Rows: 1,170; Rows Removed: 170; Rows Certain: 704
           Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((36.995 54.995,37.495 54.995,37.495 55.195,36.995 55.195,36.995 54.995))'::GEOMETRY('OGC:CRS84')); Verify: table filter}
 
@@ -240,7 +240,7 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 1 of 1
           Geo {Field: CAST(pt AS geography)(geography); Predicate: (st_distance_centroid(CAST(pt AS geography), 'POINT(37.5 55.2)'::GEOGRAPHY) < 5000); Verify: false; Estimated Matches: 111}
         Index Filter Execute: Rows: 111
-          count::BooleanBitset {Plans: 1; Calls: 3; Rows: 111}
+          count::BooleanBitset {Plans: 1; Calls: 2; Rows: 111}
         Column Filter: Rows: 111; Rows Removed: 0
           Geo {Field: CAST(pt AS geography)(geography); Predicate: (st_distance_centroid(CAST(pt AS geography), 'POINT(37.5 55.2)'::GEOGRAPHY) < 5000); Verify: table filter}
 
@@ -259,7 +259,7 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 1 of 1
           Levenshtein {Field: code(string); Target: code0123; Max Terms: 50; Posting Lists: 30; Estimated Matches: 600; Postings: 600}
         Index Filter Execute: Rows: 600
-          count::WholeCount {Plans: 1; Calls: 3; Rows: 600}
+          count::WholeCount {Plans: 1; Calls: 2; Rows: 600}
 
 
 query
@@ -276,7 +276,7 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 1 of 1
           Starts With {Field: code(string); Prefix: code01; Posting Lists: 100; Estimated Matches: 2,000; Postings: 2,000}
         Index Filter Execute: Rows: 2,000
-          count::WholeCount {Plans: 1; Calls: 3; Rows: 2,000}
+          count::WholeCount {Plans: 1; Calls: 2; Rows: 2,000}
 
 
 query

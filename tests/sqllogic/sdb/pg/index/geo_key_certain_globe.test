@@ -1,0 +1,121 @@
+control substitution on
+
+# In a GEOGRAPHY column, too, the index finds the rows well inside a searched
+# area without looking at their shapes, and the answers stay those of the same
+# table without an index: for points, lines and areas, for areas that bend
+# around their own centroid, and for shapes whose parts lie far apart.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY words AS keyword();
+
+statement ok
+CREATE TABLE plain (id INTEGER, place GEOGRAPHY, price INTEGER, side TEXT);
+
+statement ok
+INSERT INTO plain
+SELECT i,
+       CASE i % 9
+         WHEN 0 THEN ST_Buffer(point, 0.01 + (i % 5) * 0.01, 2)
+         WHEN 1 THEN ST_MakeLine(point, ST_Translate(point, 0.4, 0.3))
+         WHEN 2 THEN ST_Collect(point, ST_Translate(point, -0.05, 0.02))
+         WHEN 3 THEN ST_Collect(point, ST_Translate(point, 2.5, -0.4))
+         WHEN 4 THEN ST_Collect(ST_Buffer(point, 0.05, 2), ST_Translate(ST_Buffer(point, 0.05, 2), 0, 2))
+         WHEN 5 THEN ST_MakePolygon(ST_MakeLine(ARRAY[point, ST_Translate(point, 1.5, 0), ST_Translate(point, 1.5, 0.1), ST_Translate(point, 0.1, 0.1),
+                                                      ST_Translate(point, 0.1, 1.4), ST_Translate(point, 1.5, 1.4), ST_Translate(point, 1.5, 1.5), ST_Translate(point, 0, 1.5), point]))
+         ELSE point
+       END::geography,
+       i % 100,
+       CASE WHEN i % 3 = 0 THEN 'odd' ELSE 'even' END
+FROM (SELECT i, ST_Point(8 + (i % 150) * 0.04 + (i % 7) * 0.003, 48 + (i // 150) * 0.04 + (i % 11) * 0.002) AS point FROM range(22500) r(i));
+
+statement ok
+INSERT INTO plain VALUES (40000, NULL, 1, 'odd'), (40001, 'POINT EMPTY', 2, 'even'), (40002, 'LINESTRING(8 51, 14 51)', 3, 'odd'), (40003, 'POLYGON((0 40, 30 40, 30 60, 0 60, 0 40))', 4, 'even');
+
+statement ok
+CREATE TABLE indexed AS FROM plain;
+
+statement ok
+CREATE INDEX ON indexed USING inverted (id, place geo, side words) INCLUDE (price);
+
+statement ok
+VACUUM (FLUSH_TABLE) indexed;
+
+statement ok
+SET threads = 1;
+
+# --- Most shapes inside are certain ---
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT count(*) FROM indexed WHERE ST_Covers('POLYGON((9 49, 13 49, 13 53, 9 53, 9 49))', place);
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+      TABLE_SCAN (est=4500, rows=7728) Table: indexed; Output: row-count only
+        Index Filter Prepare: Segments: 1 of 1
+          Geo {Field: place(geography); Predicate: st_covers('POLYGON((9 49,13 49,13 53,9 53,9 49))'::GEOGRAPHY, place); Verify: false; Estimated Matches: <slt:ignore>}
+        Index Filter Execute: Rows: 7,728
+          count::BooleanBitset {Plans: 1; Calls: 2; Rows: 7,728}
+        Column Filter: Rows: <slt:ignore>; Rows Removed: <slt:ignore>; Rows Certain: <slt:ignore>
+          Geo {Field: place(geography); Predicate: st_covers('POLYGON((9 49,13 49,13 53,9 53,9 49))'::GEOGRAPHY, place); Verify: table filter}
+
+# --- Every condition finds the rows it finds without an index ---
+
+statement ok
+CREATE TABLE conditions (n INTEGER, condition TEXT);
+
+statement ok
+INSERT INTO conditions VALUES
+  (1, 'ST_DWithin(place, ''POINT(11 51)'', 200000)'),
+  (2, 'ST_DWithin(''POINT(11 51)'', place, 200000, false)'),
+  (3, 'ST_Distance(place, ''POINT(11 51)'') < 150000'),
+  (4, 'NOT ST_Distance(place, ''POINT(11 51)'', false) >= 180000'),
+  (5, 'ST_DWithin(place, ''LINESTRING(9 49, 11 52, 13 50)'', 60000)'),
+  (6, 'ST_DWithin(place, ''POLYGON((9 49, 13 49, 13 53, 9 53, 9 49))'', 30000)'),
+  (7, 'ST_Intersects(place, ''POLYGON((9 49, 13 49.5, 12 53, 11 51, 9 53, 9 49))'')'),
+  (8, 'NOT ST_Intersects(place, ''POLYGON((9 49, 13 49.5, 12 53, 11 51, 9 53, 9 49))'')'),
+  (9, 'ST_Covers(''POLYGON((9 49, 13 49, 13 53, 9 53, 9 49))'', place)'),
+  (10, 'ST_CoveredBy(place, ''POLYGON((8.5 48.5, 13.5 48.5, 13.5 53.5, 8.5 53.5, 8.5 48.5), (10 50, 11 50, 11 51, 10 51, 10 50))'')'),
+  (11, 'ST_Covers(place, ''POINT(11 51)'')'),
+  (12, 'ST_Distance_Centroid(place, ''POINT(11 51)'') < 190000'),
+  (13, 'ST_Distance_Between(place, ''POINT(11 51)'', 50000, 190000)'),
+  (14, 'ST_DistanceSphere(place, ''POINT(11 51)'') < 170000'),
+  (15, 'place <-> ''POINT(11 51)'' < 160000');
+
+foreach threads 1 8
+
+statement ok
+SET threads = ${threads};
+
+foreach more price side few all
+
+let rest
+SELECT CASE '${more}' WHEN 'price' THEN 'AND price < 90' WHEN 'side' THEN 'OR side = ''odd''' WHEN 'few' THEN 'AND id IN (5400, 11300, 11301, 16003, 21110, 40002, 40003)' ELSE 'AND true' END;
+
+loop n 1 16
+
+let condition
+SELECT condition FROM conditions WHERE n = ${n};
+
+query
+SELECT (SELECT ROW(count(*), sum(id), sum(id::BIGINT * id)) FROM indexed WHERE (${condition}) ${rest})
+         IS NOT DISTINCT FROM (SELECT ROW(count(*), sum(id), sum(id::BIGINT * id)) FROM plain WHERE (${condition}) ${rest}) AS same_rows;
+----
+same_rows
+t
+
+endloop
+
+endloop
+
+endloop
+
+# --- The nearest rows, also when their cells lie apart ---
+
+query
+SELECT (SELECT array_agg(id) FROM (SELECT id FROM indexed ORDER BY ST_Distance(place, 'POINT(11.02 51.01)'), id LIMIT 50)) = (SELECT array_agg(id) FROM (SELECT id FROM plain ORDER BY ST_Distance(place, 'POINT(11.02 51.01)'), id LIMIT 50)) AS by_shape,
+       (SELECT array_agg(id) FROM (SELECT id FROM indexed WHERE ST_DWithin(place, 'POINT(11 51)', 100000) ORDER BY ST_Distance_Centroid(place, 'POINT(11.02 51.01)'), id LIMIT 50)) = (SELECT array_agg(id) FROM (SELECT id FROM plain WHERE ST_DWithin(place, 'POINT(11 51)', 100000) ORDER BY ST_Distance_Centroid(place, 'POINT(11.02 51.01)'), id LIMIT 50)) AS by_centroid;
+----
+by_shape	by_centroid
+t	t

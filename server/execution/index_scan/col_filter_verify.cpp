@@ -210,8 +210,10 @@ void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
   }
   const auto& segment = g.reader[seg];
   ClassifySegmentColFilters(segment, g, g.col_filters, filter_states, seg_cls);
+  auto& own = g.segments[seg];
   for (auto& spec : seg_cls.active) {
-    spec.doubtful = &g.segments[seg].doubtful;
+    spec.doubtful = &own.doubtful;
+    spec.folds = own.folds ? &*own.folds : nullptr;
   }
   if (!seg_cls.segment_dead && UsesColumnForms(g, segment)) {
     ClassifySegmentColFilters(segment, g, g.dual_filters, filter_states,

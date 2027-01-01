@@ -19,7 +19,10 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/strings/str_cat.h>
+#include <s2/r1interval.h>
+#include <s2/s1angle.h>
 #include <s2/s2closest_edge_query.h>
+#include <s2/s2edge_distances.h>
 
 #include <algorithm>
 #include <cmath>
@@ -81,6 +84,55 @@ std::string Star(Random& random, const Point& middle, double size,
   }
   ring.push_back(ring.front());
   return absl::StrCat("POLYGON((", Coordinates(ring), "))");
+}
+
+TEST(GlobeDistanceTests, PairsCloseToTheLimitAreMeasured) {
+  constexpr size_t kPairs = 20'000;
+  Random random{71};
+  for (const double flattening : {1 / 298.257223563, 1 / 169.9, 0.0}) {
+    const irs::geo::Globe globe{irs::geo::Spheroid{6378137, flattening}};
+    for (const bool use_spheroid : {false, true}) {
+      for (const double limit : {0.5, 300.0, 50'000.0, 2e6, 9e6}) {
+        size_t decided = 0;
+        for (size_t pair = 0; pair != kPairs; ++pair) {
+          const auto place = [&] {
+            return Point{
+              Uniform(random, -180, 180),
+              S1Angle::Radians(std::asin(Uniform(random, -1, 1))).degrees()};
+          };
+          const auto from = place();
+          const auto towards = place();
+          const auto line = irs::geo::PointAt(from);
+          const auto end = irs::geo::PointAt(towards);
+          const auto angle = limit / 6.371e6 * Uniform(random, 0.99, 1.01);
+          const auto turned =
+            S2::GetPointOnLine(line, end, S1Angle::Radians(angle));
+          const auto to = irs::geo::DegreesOf(turned);
+          const irs::geo::GlobeReach reach{globe, limit, use_spheroid};
+          const auto distance =
+            irs::geo::Globe::Rounded(globe.Distance(from, to, use_spheroid));
+          const auto holds = reach.Holds(line, irs::geo::PointAt(to));
+          if (holds) {
+            ++decided;
+            ASSERT_EQ(distance <= limit, *holds)
+              << absl::StrCat(from.x, " ", from.y, " ", to.x, " ", to.y);
+          }
+          const auto latitudes = irs::geo::LatitudesWithin(
+            R1Interval::FromPoint(S1Angle::Degrees(from.y).radians()),
+            globe.ReachOf(limit, use_spheroid));
+          const irs::geo::GlobeReach around{globe, limit, use_spheroid,
+                                            latitudes};
+          const auto gap = S1Angle{line, turned}.radians();
+          if (gap <= around.certain) {
+            ASSERT_LE(distance, limit);
+          } else if (gap > around.possible) {
+            ASSERT_GT(distance, limit);
+          }
+        }
+        EXPECT_GT(decided, kPairs * 9 / 10) << limit;
+      }
+    }
+  }
 }
 
 TEST(GlobeDistanceTests, NearestEdgesAreThoseOfS2) {

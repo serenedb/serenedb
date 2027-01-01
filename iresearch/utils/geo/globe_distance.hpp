@@ -20,9 +20,12 @@
 
 #pragma once
 
+#include <s2/r1interval.h>
 #include <s2/s1chord_angle.h>
+#include <s2/s2latlng_rect.h>
 
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
@@ -63,9 +66,15 @@ class Globe {
     }
   }
 
-  double ShortestPerRadian(bool use_spheroid) const noexcept;
-  double LongestPerRadian(bool use_spheroid) const noexcept;
-  S1ChordAngle ReachOf(double distance, bool use_spheroid) const;
+  double ShortestPerRadian(
+    bool use_spheroid,
+    const R1Interval& latitudes = S2LatLngRect::FullLat()) const noexcept;
+  double LongestPerRadian(
+    bool use_spheroid,
+    const R1Interval& latitudes = S2LatLngRect::FullLat()) const noexcept;
+  S1ChordAngle ReachOf(
+    double distance, bool use_spheroid,
+    const R1Interval& latitudes = S2LatLngRect::FullLat()) const;
   double WidestGap(double gap, bool use_spheroid) const noexcept;
 
  private:
@@ -110,10 +119,14 @@ class GlobeMeter {
 
 S2LatLngRect BoundsOnGlobe(const GlobeShape& shape);
 
+R1Interval LatitudesWithin(const R1Interval& latitudes, S1ChordAngle reach);
+
 class GlobeSurroundings {
  public:
   GlobeSurroundings() = default;
   GlobeSurroundings(const GlobeShape& shape, S1ChordAngle reach);
+
+  const R1Interval& Latitudes() const noexcept { return _latitudes; }
 
   bool MayHold(const Point& degrees) const noexcept {
     return degrees.y >= _south && degrees.y <= _north &&
@@ -126,6 +139,7 @@ class GlobeSurroundings {
   double _south = -90;
   double _east = 180;
   double _north = 90;
+  R1Interval _latitudes = S2LatLngRect::FullLat();
 };
 
 struct GlobeNearest {
@@ -134,7 +148,8 @@ struct GlobeNearest {
 };
 
 struct GlobeReach {
-  GlobeReach(const Globe& globe, double distance, bool use_spheroid) noexcept;
+  GlobeReach(const Globe& globe, double distance, bool use_spheroid,
+             const R1Interval& latitudes = S2LatLngRect::FullLat()) noexcept;
 
   std::optional<bool> Holds(const S2Point& from,
                             const S2Point& to) const noexcept {
@@ -142,13 +157,30 @@ struct GlobeReach {
     if (gap > possible_gap) {
       return false;
     }
-    return gap <= certain_gap ? std::optional{true} : std::nullopt;
+    if (gap <= certain_gap) {
+      return true;
+    }
+    const auto across = from.z() - to.z();
+    const auto along = from.z() + to.z();
+    const auto change =
+      per_across * across * across - per_along * along * along;
+    const auto own_gap = flat_gap + change * (slope + bend * change);
+    if (std::abs(gap - own_gap) <= slack) {
+      return std::nullopt;
+    }
+    return gap < own_gap;
   }
 
   double certain;
   double possible;
   double certain_gap;
   double possible_gap;
+  double flat_gap = 0;
+  double slope = 0;
+  double bend = 0;
+  double per_across = 0;
+  double per_along = 0;
+  double slack = std::numeric_limits<double>::infinity();
 };
 
 class GlobeDistance {

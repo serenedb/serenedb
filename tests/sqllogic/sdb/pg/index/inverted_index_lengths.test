@@ -351,7 +351,7 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 1 of 1
           Granular Range {Field: id(numeric); Range: >=0; Estimated Matches: 320}
         Index Filter Execute: Rows: 114
-          count::Walk<lead::AllDocs> {Plans: 1; Calls: 3; Rows: 114}
+          count::Walk<lead::AllDocs> {Plans: 1; Calls: 2; Rows: 114}
         Column Filter: Rows: 320; Rows Removed: 206
           Column {Field: s; Check: octet_length(s) > 4}
 

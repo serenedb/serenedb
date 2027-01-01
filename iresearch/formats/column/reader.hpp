@@ -366,8 +366,16 @@ class ColumnReader {
   virtual void FetchPoints(PointReader& reader, std::span<const doc_id_t> docs,
                            duckdb::Vector& out, duckdb::idx_t at) const;
 
+  static constexpr duckdb::idx_t kPointDensity = 64;
+
+  virtual duckdb::idx_t PointDensity() const noexcept { return kPointDensity; }
+
   virtual void FetchValues(PointReader& reader, uint64_t first, uint64_t count,
                            duckdb::Vector& out, duckdb::idx_t at) const;
+
+  virtual void FetchScattered(PointReader& reader,
+                              std::span<const doc_id_t> rows,
+                              duckdb::Vector& out, duckdb::idx_t at) const;
 
   class PointReader {
    public:
@@ -410,8 +418,26 @@ class ColumnReader {
     void FetchPart(const ColumnReader& part, uint64_t first, uint64_t count,
                    duckdb::Vector& out, duckdb::idx_t at);
 
+    void FetchPart(const ColumnReader& part, std::span<const doc_id_t> rows,
+                   duckdb::Vector& out, duckdb::idx_t at) {
+      FetchBlocks(PartOf(part).blocks, rows, out, at);
+    }
+
+    std::span<const doc_id_t> RowsFrom(uint64_t begin,
+                                       std::span<const doc_id_t> docs);
+
     std::span<uint64_t> FetchNumbers(const ColumnReader& part, uint64_t first,
                                      uint64_t count);
+    std::span<uint64_t> FetchNumbers(const ColumnReader& part,
+                                     std::span<const doc_id_t> rows);
+
+    struct ListRows {
+      std::vector<doc_id_t> asked;
+      std::vector<doc_id_t> ends;
+      std::vector<doc_id_t> elems;
+    };
+
+    ListRows& RowsOf(const ColumnReader& part) { return PartOf(part).rows; }
 
     duckdb::Vector& Values(const ColumnReader& part);
 
@@ -439,6 +465,7 @@ class ColumnReader {
       explicit Part(const ColumnReader& column) : blocks{&column} {}
 
       Blocks blocks;
+      ListRows rows;
       std::unique_ptr<VectorScratch> numbers;
       std::unique_ptr<VectorScratch> values;
     };
@@ -466,6 +493,7 @@ class ColumnReader {
     uint64_t _uses = 0;
     std::vector<duckdb::idx_t> _local;
     std::vector<duckdb::idx_t> _fetched;
+    std::vector<doc_id_t> _rows;
     duckdb::SelectionVector _sel;
     irs::containers::FlatHashMap<const ColumnReader*, std::unique_ptr<Part>>
       _parts;

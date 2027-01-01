@@ -346,6 +346,7 @@ add_library(
     utils/string/url_test.cpp
     utils/sync/blocking_once_test.cpp
     utils/sync/group_commit_test.cpp
+    utils/sync/joint_work_test.cpp
     utils/sync/lazy_test.cpp
     utils/sync/published_test.cpp
     utils/sync/single_attempt_test.cpp

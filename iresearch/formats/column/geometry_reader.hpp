@@ -65,6 +65,8 @@ class GeometryColumnReader final : public RowGroupColumnReader {
   void FetchPoints(PointReader& reader, std::span<const doc_id_t> docs,
                    duckdb::Vector& out, duckdb::idx_t at) const final;
 
+  duckdb::idx_t PointDensity() const noexcept final;
+
   bool ValidPoint(PointReader& reader, uint64_t row,
                   duckdb::Vector& scratch) const final;
 

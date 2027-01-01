@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/string_heap.hpp"
@@ -77,7 +78,7 @@ void Wanted(benchmark::State& state, StoredCells::Space space,
   constexpr uint64_t kRowsPerCell = 1000;
   const Shape shape{wkt};
   const irs::geo::Globe globe{irs::geo::Spheroid{6378137, 1 / 298.257223563}};
-  const auto reach = irs::geo::SearchReach::Of(globe, 1000);
+  const irs::geo::SearchReach reach{globe, 1000};
   uint64_t ranges = 0;
   for (auto _ : state) {
     const auto search =
@@ -85,11 +86,12 @@ void Wanted(benchmark::State& state, StoredCells::Space space,
         ? CellSearch::OnPlane(shape.Row(), Extent::Shape, 0.01)
         : CellSearch::OnGlobe(shape.Row(), Extent::Shape, reach);
     const auto region = search->Open(/*points_only=*/false);
-    ranges +=
-      search
-        ->Cover(*region, {.points_only = false},
-                [](const irs::geo::NumberRange&) { return kRowsPerCell; })
-        .size();
+    const auto count_rows = [](const irs::geo::NumberRange&) {
+      return kRowsPerCell;
+    };
+    auto cover = search->Cover(*region, {.points_only = false}, count_rows);
+    cover.Refine(*region, count_rows);
+    ranges += std::move(cover).Take().size();
   }
   benchmark::DoNotOptimize(ranges);
 }

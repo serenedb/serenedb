@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <span>
 #include <tuple>
 #include <utility>
 
@@ -41,6 +42,50 @@ constexpr uint32_t kAll = (1U << (kSide * kSide)) - 1;
 using Lines = std::array<double, kSide + 1>;
 
 double LineAt(int index) noexcept { return S2::STtoUV(S2::IJtoSTMin(index)); }
+
+bool AreConnected(std::span<const S2CellId> cells) noexcept {
+  constexpr size_t kMost = 64;
+  struct Square {
+    bool Touches(const Square& other) const noexcept {
+      return face == other.face && i_low <= other.i_high &&
+             other.i_low <= i_high && j_low <= other.j_high &&
+             other.j_low <= j_high;
+    }
+
+    int face;
+    int i_low;
+    int j_low;
+    int i_high;
+    int j_high;
+  };
+  if (cells.size() > kMost) {
+    return false;
+  }
+  std::array<Square, kMost> squares;
+  for (size_t at = 0; at != cells.size(); ++at) {
+    auto& own = squares[at];
+    own.face = cells[at].ToFaceIJOrientation(&own.i_low, &own.j_low, nullptr);
+    const auto size = S2CellId::GetSizeIJ(cells[at].level());
+    own.i_low &= -size;
+    own.j_low &= -size;
+    own.i_high = own.i_low + size;
+    own.j_high = own.j_low + size;
+  }
+  uint64_t apart = ~uint64_t{0} >> (kMost - cells.size());
+  uint64_t open = 1;
+  while (open != 0) {
+    const auto& own = squares[std::countr_zero(open)];
+    open &= open - 1;
+    for (auto left = apart; left != 0; left &= left - 1) {
+      const auto at = std::countr_zero(left);
+      if (own.Touches(squares[at])) {
+        apart ^= uint64_t{1} << at;
+        open |= uint64_t{1} << at;
+      }
+    }
+  }
+  return apart == 0;
+}
 
 uint32_t TouchedBy(Point from, Point to, const Lines& xs,
                    const Lines& ys) noexcept {
@@ -263,7 +308,7 @@ void ShapeCoverer::Begin(const Sheet& sheet, uint64_t wanted,
   }
 }
 
-void ShapeCoverer::Cover(const GlobeShape& shape, uint32_t most,
+bool ShapeCoverer::Cover(const GlobeShape& shape, uint32_t most,
                          std::vector<S2CellId>& cells) {
   constexpr int kSmallLevel = 10;
   cells.clear();
@@ -276,7 +321,7 @@ void ShapeCoverer::Cover(const GlobeShape& shape, uint32_t most,
     const auto range = FaceVertices::RangeOf(_vertices.face, _vertices.bounds);
     if (const auto level = range.LevelFor(most); level >= kSmallLevel) {
       range.AddTo(cells, level);
-      return;
+      return true;
     }
     ReadOnOneFace(shape);
   } else {
@@ -286,6 +331,9 @@ void ShapeCoverer::Cover(const GlobeShape& shape, uint32_t most,
     Begin(sheet, std::max<uint64_t>(most / _sheets.size(), 1), cells);
   }
   Refine(most, cells);
+  const auto runs = shape.Runs();
+  return (runs.size() == 1 && runs.front().role != Role::Point) ||
+         AreConnected(cells);
 }
 
 void ShapeCoverer::Refine(size_t wanted, std::vector<S2CellId>& cells) {

@@ -41,6 +41,7 @@
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/plan/table_filter.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/vector/cache.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -116,6 +117,7 @@ struct ColFilterSpec {
   const irs::ScanFilter* split = nullptr;
   const Filter* source = nullptr;
   const std::vector<DoubtfulDocs>* doubtful = nullptr;
+  detail::SegmentFolds* folds = nullptr;
 };
 
 enum class NullVerdict : uint8_t {
@@ -221,7 +223,12 @@ class ColFilterChain {
     duckdb::idx_t gathered_count = 0;
     const Filter* source = nullptr;
     const std::vector<DoubtfulDocs>* found = nullptr;
+    detail::SegmentFolds* folds = nullptr;
     std::optional<detail::DoubtfulRows> doubtful;
+    std::vector<doc_id_t> failed_ahead;
+    uint64_t ahead_from = 0;
+    uint64_t ahead_to = 0;
+    duckdb::idx_t ahead_count = 0;
   };
 
   bool Empty() const noexcept { return _cols.empty() && _rows.empty(); }
@@ -311,6 +318,7 @@ class ColFilterChain {
   // counted and cleared in one pass.
   duckdb::idx_t CountMask(irs::doc_id_t base, uint64_t* mask,
                           duckdb::idx_t words);
+  duckdb::idx_t CountWaiting();
 
   // The computed-score filter over a window. Unlike the run form it compacts
   // nothing -- a window's scores are indexed by offset, so the bit is the only
@@ -367,10 +375,9 @@ class ColFilterChain {
   irs::ColumnReader::PointReader& PointsOf(Col& f);
 
   bool PicksRows(const irs::doc_id_t* docs, duckdb::idx_t n) const noexcept;
-  template<bool Keep>
-  duckdb::idx_t PickMask(
-    uint32_t base, std::conditional_t<Keep, const uint64_t*, uint64_t*> mask,
-    duckdb::idx_t words, utils::Need<Keep, uint64_t*> out);
+  bool PicksMask(const uint64_t* mask, duckdb::idx_t words) const noexcept;
+  duckdb::idx_t PickMask(uint32_t base, const uint64_t* mask,
+                         duckdb::idx_t words, uint64_t* out);
   duckdb::idx_t FilterRowsAt(Row& row, std::span<const irs::doc_id_t> docs);
 
   const uint64_t* DoubtfulAmong(Col& f, irs::doc_id_t begin, irs::doc_id_t end,
@@ -380,6 +387,13 @@ class ColFilterChain {
   template<bool Gathered, typename RowAt, typename Check>
   duckdb::idx_t CheckDoubtful(const uint64_t* doubtful, duckdb::idx_t count,
                               const RowAt& row_at, Check&& check);
+  bool IsCheckedAhead(Col& f, const uint64_t* doubtful, uint64_t anchor,
+                      duckdb::idx_t span, const duckdb::SelectionVector& sel,
+                      duckdb::idx_t survivors);
+  duckdb::idx_t DropFailedAhead(const Col& f, uint64_t anchor,
+                                duckdb::idx_t span,
+                                const duckdb::SelectionVector& sel,
+                                duckdb::idx_t survivors);
   duckdb::idx_t ApplyToDoubtful(Col& f, const uint64_t* doubtful,
                                 uint64_t anchor, duckdb::idx_t span,
                                 duckdb::SelectionVector& sel,
@@ -405,9 +419,11 @@ class ColFilterChain {
   irs::doc_id_t _docs_count = 0;
   uint64_t _certain_rows = 0;
   std::vector<uint64_t> _doubtful_words;
+  ScratchVector<doc_id_t> _waiting;
   duckdb::SelectionVector _doubtful{STANDARD_VECTOR_SIZE};
   duckdb::SelectionVector _checked{STANDARD_VECTOR_SIZE};
   detail::PointRead _point_reads = detail::PointRead::None;
+  duckdb::idx_t _point_density = ColumnReader::kPointDensity;
   bool _picks_rows = false;
   duckdb::SelectionVector _row_sel{STANDARD_VECTOR_SIZE};
   // FilterDocs' block-run selection. FilterSelection repoints `_sel` to a

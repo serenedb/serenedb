@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
 #include <s2/s1chord_angle.h>
 #include <s2/s2cell_id.h>
 
@@ -63,6 +64,14 @@ struct NumberRange {
   uint64_t last;
 };
 
+template<typename OnChild>
+void ForEachChild(S2CellId cell, OnChild&& on_child) {
+  for (auto child = cell.child_begin(); child != cell.child_end();
+       child = child.next()) {
+    on_child(child);
+  }
+}
+
 struct FoundCells {
   bool Touches(const FoundCells& next) const noexcept {
     const bool ends_in_leaf = numbers.last % 2 != 0;
@@ -86,6 +95,7 @@ class StoredCells {
     Anywhere = 2,
     Wide = 3,
     CentroidAside = 4,
+    Apart = 5,
   };
 
   static constexpr uint64_t NumberOf(Mark mark) noexcept {
@@ -138,7 +148,6 @@ struct SearchedRows {
   bool roughly = false;
   bool match_inside = false;
   double corners = 1;
-  double threads = 1;
   double share_to_check = 1;
   uint64_t least_inside = 0;
 };
@@ -153,13 +162,6 @@ struct Effort {
       fewest_rows = std::min(fewest_rows, rows_to_split / kLeast);
       least_together = std::min(least_together, 2 * rows_to_split);
     }
-    constexpr double kFewThreads = 4;
-    if (const auto coarser = std::min(rows.threads / kFewThreads, coarsest);
-        coarser > 1) {
-      rows_to_split =
-        static_cast<uint64_t>(coarser * static_cast<double>(rows_to_split));
-      joins_ends |= rows.points_only;
-    }
     if (rows.roughly) {
       rows_to_split = std::numeric_limits<uint64_t>::max();
     }
@@ -170,15 +172,13 @@ struct Effort {
   uint64_t least_together = 128;
   uint64_t sure_per_unsure = 16;
   uint64_t nearest_at_once = 64;
-  double coarsest = 4;
   bool joins_ends = false;
 };
 
 struct SearchReach {
-  static SearchReach Of(const Globe& globe, double distance);
-
-  S1ChordAngle farthest;
-  double certain = 0;
+  Globe globe;
+  double distance;
+  bool use_spheroid = true;
 };
 
 class CellRegion {
@@ -195,6 +195,59 @@ class CellRegion {
     effort.Follow(rows);
     return effort;
   }
+};
+
+class CellCover {
+ public:
+  using CountRows = absl::FunctionRef<uint64_t(const NumberRange&)>;
+
+  static constexpr size_t kMostSplits = 1024;
+
+  CellCover(const SearchedRows& rows, const Effort& effort) noexcept
+    : _rows{rows}, _effort{effort} {}
+
+  void AddLarger(S2CellId cell, int from_level);
+  void Visit(S2CellId cell, CellRegion& region, CountRows count_rows);
+
+  bool MayImprove() const noexcept {
+    return !_unsure.empty() && _splits != _most_splits &&
+           IsWorthIt(_unsure.front().rows);
+  }
+  uint64_t WorkLeft() const noexcept;
+  void Refine(CellRegion& region, CountRows count_rows,
+              size_t until = kMostSplits);
+  std::vector<CellCover> Divide(size_t parts) &&;
+  std::vector<FoundCells> Take() &&;
+
+ private:
+  struct Unsure {
+    static bool Fewer(const Unsure& l, const Unsure& r) noexcept {
+      return l.rows < r.rows;
+    }
+
+    uint64_t rows;
+    uint64_t held;
+    S2CellId cell;
+  };
+
+  void Split(CellRegion& region, CountRows count_rows);
+  bool KnowsEnough() const noexcept;
+  bool IsWorthIt(uint64_t rows) const noexcept;
+  int64_t OfAll(uint64_t rows) const noexcept {
+    return static_cast<int64_t>(rows * _parts);
+  }
+
+  SearchedRows _rows;
+  Effort _effort;
+  std::vector<FoundCells> _found;
+  std::vector<Unsure> _unsure;
+  int64_t _inside_rows = 0;
+  int64_t _taken_rows = 0;
+  int64_t _unsure_rows = 0;
+  uint64_t _parts = 1;
+  size_t _larger = 0;
+  size_t _splits = 0;
+  size_t _most_splits = kMostSplits;
 };
 
 class CellSearch {
@@ -221,91 +274,8 @@ class CellSearch {
 
   virtual std::unique_ptr<CellRegion> Open(bool points_only) const = 0;
 
-  template<typename CountRows>
-  std::vector<FoundCells> Cover(CellRegion& region, const SearchedRows& rows_of,
-                                CountRows&& count_rows) const {
-    struct Unsure {
-      uint64_t rows;
-      uint64_t held;
-      S2CellId cell;
-    };
-    const auto fewer = [](const Unsure& l, const Unsure& r) {
-      return l.rows < r.rows;
-    };
-    const auto effort = region.EffortFor(rows_of);
-    std::vector<FoundCells> found;
-    std::vector<Unsure> unsure;
-    uint64_t inside_rows = 0;
-    uint64_t taken_rows = 0;
-    uint64_t unsure_rows = 0;
-    const auto visit = [&](S2CellId cell) {
-      const auto range = NumberRange::Within(cell);
-      const uint64_t held = count_rows(range);
-      if (held == 0) {
-        return;
-      }
-      const auto rows = static_cast<uint64_t>(
-        std::ceil(static_cast<double>(held) * rows_of.share_to_check));
-      const bool is_small = rows <= effort.fewest_rows || cell.is_leaf();
-      if (is_small || region.Covers(cell)) {
-        const bool are_inside = !is_small && rows_of.match_inside;
-        taken_rows += rows;
-        inside_rows += are_inside ? rows : 0;
-        found.push_back({range, held, are_inside});
-      } else {
-        unsure_rows += rows;
-        unsure.push_back({rows, held, cell});
-        absl::c_push_heap(unsure, fewer);
-      }
-    };
-    for (const auto cell : _first) {
-      if (!rows_of.points_only) {
-        AddLarger(cell, found);
-      }
-      visit(cell);
-    }
-    const auto knows_enough = [&] {
-      return inside_rows >= rows_of.least_inside &&
-             2 * inside_rows >= taken_rows + unsure_rows;
-    };
-    const auto is_worth_it = [&](uint64_t rows) {
-      const auto parts = (taken_rows + unsure_rows) / kParts;
-      if (rows_of.match_inside && knows_enough()) {
-        return rows > std::clamp(parts, effort.fewest_rows,
-                                 std::min(effort.rows_to_split, kMostDoubtful));
-      }
-      return rows >
-               std::clamp(parts, effort.fewest_rows, effort.rows_to_split) &&
-             unsure_rows > taken_rows / effort.sure_per_unsure;
-    };
-    for (size_t splits = 0; splits != kMostSplits && !unsure.empty() &&
-                            is_worth_it(unsure.front().rows);
-         ++splits) {
-      absl::c_pop_heap(unsure, fewer);
-      const auto [rows, held, cell] = unsure.back();
-      unsure.pop_back();
-      unsure_rows -= rows;
-      bool is_own_next = !rows_of.points_only;
-      ForEachChild(cell, [&](S2CellId child) {
-        if (is_own_next && child > cell) {
-          is_own_next = false;
-          const auto own = NumberRange::Of(cell.id());
-          if (const uint64_t own_rows = count_rows(own); own_rows != 0) {
-            found.push_back({own, own_rows});
-          }
-        }
-        if (region.MayMeet(child)) {
-          visit(child);
-        }
-      });
-    }
-    for (const auto& left : unsure) {
-      found.push_back({NumberRange::Within(left.cell), left.held});
-    }
-    Merge(found, knows_enough() ? effort.least_together
-                                : std::numeric_limits<uint64_t>::max());
-    return found;
-  }
+  CellCover Cover(CellRegion& region, const SearchedRows& rows,
+                  CellCover::CountRows count_rows) const;
 
   template<typename CountRows, typename Take, typename Wants>
   void WalkOutwards(CellRegion& region, bool points_only,
@@ -364,26 +334,6 @@ class CellSearch {
                    std::span<const S2CellId> bounds);
 
  private:
-  static constexpr uint64_t kMostDoubtful = 128;
-  static constexpr uint64_t kParts = 32;
-  static constexpr size_t kMostSplits = 1024;
-
-  template<typename OnChild>
-  static void ForEachChild(S2CellId cell, OnChild&& on_child) {
-    for (auto child = cell.child_begin(); child != cell.child_end();
-         child = child.next()) {
-      on_child(child);
-    }
-  }
-
-  static void AddLarger(S2CellId cell, std::vector<FoundCells>& found) {
-    for (int level = 0; level != cell.level(); ++level) {
-      found.push_back({NumberRange::Of(cell.parent(level).id())});
-    }
-  }
-
-  static void Merge(std::vector<FoundCells>& found, uint64_t least_inside);
-
   Asked _asked;
   std::vector<Mark> _marks;
   std::vector<S2CellId> _first;

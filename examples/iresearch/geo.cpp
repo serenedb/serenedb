@@ -294,9 +294,8 @@ irs::GeoFilter Around(std::string_view geojson, double from, double to) {
   *filter.mutable_field_id() = kGeoColumnId;
   *filter.mutable_dict() = irs::NumericListLayout::kNumbers;
   auto& options = *filter.mutable_options();
-  options.cells =
-    irs::geo::CellSearch::OnGlobe(RowOf(shape), irs::geo::Extent::Shape,
-                                  irs::geo::SearchReach::Of(kEarth, to));
+  options.cells = irs::geo::CellSearch::OnGlobe(
+    RowOf(shape), irs::geo::Extent::Shape, irs::geo::SearchReach{kEarth, to});
   options.marks.append_range(options.cells->Marks());
   options.store_field_id = kGeoColumnId;
   options.check = std::make_shared<InRing>(std::move(shape), from, to);

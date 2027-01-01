@@ -53,6 +53,14 @@ bool FetchRow(ColumnReader::PointReader& reader, const ColumnReader& part,
   return duckdb::FlatVector::Validity(out).RowIsValid(at);
 }
 
+void FetchRows(ColumnReader::PointReader& reader, const ColumnReader& part,
+               std::span<const doc_id_t> rows, duckdb::Vector& out) {
+  if (const auto* validity = part.Validity()) {
+    reader.FetchPart(*validity, rows, out, 0);
+  }
+  part.FetchScattered(reader, rows, out, 0);
+}
+
 bool MayHoldNanPoints(const duckdb::BaseStatistics& stats) {
   using enum duckdb::GeometryType;
   const auto& types = duckdb::GeometryStats::GetTypes(stats);
@@ -309,19 +317,19 @@ void GeometryColumnReader::FetchShapes(PointReader& reader,
   auto& shapes = reader.Values(*parts.shredded);
   auto* kinds = parts.kinds ? &reader.Values(*parts.kinds) : nullptr;
   auto* others = parts.unshredded ? &reader.Values(*parts.unshredded) : nullptr;
-  for (size_t i = 0; i != docs.size(); ++i) {
-    const auto row = static_cast<uint32_t>(docs[i]) - rg.begin;
-    const bool shape = FetchRow(reader, *parts.shredded, row, shapes, i);
-    if (shape && kinds) {
-      FetchRow(reader, *parts.kinds, row, *kinds, i);
-    }
-    if (!others) {
-      continue;
-    }
-    if (shape) {
-      duckdb::FlatVector::ValidityMutable(*others).SetInvalid(i);
-    } else if (FetchRow(reader, *parts.unshredded, row, *others, i)) {
-      OwnString(*others, i);
+  const auto rows = reader.RowsFrom(rg.begin, docs);
+  FetchRows(reader, *parts.shredded, rows, shapes);
+  if (kinds) {
+    FetchRows(reader, *parts.kinds, rows, *kinds);
+  }
+  if (others) {
+    const auto& is_shape = duckdb::FlatVector::Validity(shapes);
+    for (size_t i = 0; i != rows.size(); ++i) {
+      if (is_shape.RowIsValid(i)) {
+        duckdb::FlatVector::ValidityMutable(*others).SetInvalid(i);
+      } else if (FetchRow(reader, *parts.unshredded, rows[i], *others, i)) {
+        OwnString(*others, i);
+      }
     }
   }
   for (auto* part : {&shapes, kinds, others}) {
@@ -374,6 +382,15 @@ void GeometryColumnReader::FetchPoints(PointReader& reader,
     docs = docs.subspan(count);
     at += count;
   }
+}
+
+duckdb::idx_t GeometryColumnReader::PointDensity() const noexcept {
+  constexpr duckdb::idx_t kOfPoints = 24;
+  constexpr duckdb::idx_t kOfLists = 16;
+  return duckdb::GeometryStats::GetTypes(*_stats).HasOnly(
+           duckdb::GeometryType::POINT)
+           ? kOfPoints
+           : kOfLists;
 }
 
 bool GeometryColumnReader::ValidPoint(PointReader& reader, uint64_t row,

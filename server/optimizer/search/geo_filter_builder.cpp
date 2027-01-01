@@ -87,6 +87,7 @@ struct GeoCall {
   Extent extent = Extent::Shape;
   Inside inside = Inside::Unknown;
   uint8_t farthest = 2;
+  uint8_t use_spheroid = 0;
   bool is_flat = true;
   bool is_near_when_true = true;
 };
@@ -133,13 +134,13 @@ const irs::containers::FlatHashMap<std::string_view, GeoCall> kGeoCalls = [] {
     {"st_crosses", {}},
     {"st_dfullywithin", {.result = Within}},
     {"st_disjoint", {.inside = Matches, .is_near_when_true = false}},
-    {"st_distance", {.result = Distance, .inside = Matches}},
+    {"st_distance", {.result = Distance, .inside = Matches, .use_spheroid = 2}},
     {"st_distance_between",
      {.result = Within, .extent = Extent::Centroid, .farthest = 3}},
     {"st_distance_centroid",
      {.result = Distance, .extent = Extent::Centroid, .inside = Matches}},
     {"st_distancesphere", {.result = Distance, .inside = Matches}},
-    {"st_dwithin", {.result = Within, .inside = Matches}},
+    {"st_dwithin", {.result = Within, .inside = Matches, .use_spheroid = 3}},
     {"st_equals", {}},
     {"st_frechetdistance", {.result = Distance, .extent = Extent::Vertex}},
     {"st_hausdorffdistance", {.result = Distance, .extent = Extent::Vertex}},
@@ -356,6 +357,7 @@ struct Question {
   Extent extent = Extent::Shape;
   double farthest = 0;
   Globe globe;
+  std::optional<bool> use_spheroid;
 };
 
 Question QuestionOf(const FilterContext& ctx, const GeoPredicate& predicate,
@@ -366,6 +368,15 @@ Question QuestionOf(const FilterContext& ctx, const GeoPredicate& predicate,
     call.Function().GetPrimaryName() == "st_distancesphere" &&
     arguments.size() == 3;
   const auto& [_, kind, farthest, is_near_when_true, is_strict] = predicate;
+  const auto use_spheroid = [&] -> std::optional<bool> {
+    if (kind.use_spheroid == 0 || IsOnPlane(*arguments[0])) {
+      return false;
+    }
+    const auto value = ConstantOf(ctx, *arguments[kind.use_spheroid]);
+    return value && !value->IsNull()
+             ? std::optional{duckdb::BooleanValue::Get(*value)}
+             : std::nullopt;
+  }();
   return {
     .shape = ConstantOf(ctx, *arguments[column_is_first ? 1 : 0])
                .value_or(duckdb::Value{}),
@@ -376,12 +387,13 @@ Question QuestionOf(const FilterContext& ctx, const GeoPredicate& predicate,
     .globe =
       Globe{on_own_sphere ? irs::geo::Spheroid{NumberOf(ctx, *arguments[2]), 0}
                           : duckdb::SpheroidOf(arguments[0]->GetReturnType())},
+    .use_spheroid = use_spheroid,
   };
 }
 
 CellSearch::ptr CellsNear(const ShapeColumn& column, const Question& question) {
   if (question.shape.IsNull() || !(question.farthest >= 0) ||
-      std::isinf(question.farthest) ||
+      std::isinf(question.farthest) || !question.use_spheroid ||
       !(question.globe.OfSphere().Radius() > 0)) {
     return nullptr;
   }
@@ -390,26 +402,20 @@ CellSearch::ptr CellsNear(const ShapeColumn& column, const Question& question) {
   if (question.shape.type().id() == LogicalTypeId::GEOMETRY) {
     return CellSearch::OnPlane(row, question.extent, question.farthest);
   }
-  const auto reach = SearchReach::Of(question.globe, question.farthest);
+  const SearchReach reach{question.globe, question.farthest,
+                          *question.use_spheroid};
   return column.IsOnPlane()
            ? CellSearch::OnMapOfGlobe(row, question.extent, reach)
            : CellSearch::OnGlobe(row, question.extent, reach);
 }
 
-irs::MatchInside MatchInsideOf(const GeoPredicate& predicate,
-                               const Question& question,
-                               const ShapeColumn& column,
-                               bool column_is_first) {
+bool MatchInside(const GeoPredicate& predicate, const Question& question,
+                 bool column_is_first) {
   using enum GeoCall::Inside;
   const auto inside = predicate.kind.inside;
-  const bool matches =
-    inside == Matches ||
-    inside == (column_is_first ? MatchesAsFirst : MatchesAsSecond);
-  if (!matches || (predicate.is_strict && question.farthest == 0)) {
-    return irs::MatchInside::Unknown;
-  }
-  return column.IsOnPlane() ? irs::MatchInside::Shapes
-                            : irs::MatchInside::Points;
+  return (inside == Matches ||
+          inside == (column_is_first ? MatchesAsFirst : MatchesAsSecond)) &&
+         !(predicate.is_strict && question.farthest == 0);
 }
 
 std::unique_ptr<Expression> WantedRows(const Expression& expr,
@@ -495,8 +501,7 @@ std::optional<absl::Status> TryGeoPredicate(BoolTarget filter,
   if (finds_near || predicate->kind.is_flat) {
     const auto question = QuestionOf(ctx, *predicate, first.has_value());
     options.cells = CellsNear(*column, question);
-    options.match_inside =
-      MatchInsideOf(*predicate, question, *column, first.has_value());
+    options.match_inside = MatchInside(*predicate, question, first.has_value());
   }
   if (!options.ChecksEveryRow()) {
     options.marks.append_range(options.cells->Marks());
@@ -546,7 +551,7 @@ std::shared_ptr<const NearestSpec> NearestBy(const FilterContext& ctx,
     .stored_type = column->shape.GetReturnType(),
     .cells = std::move(cells),
     .unit =
-      on_plane ? 1 : question.globe.ShortestPerRadian(/*use_spheroid=*/true),
+      on_plane ? 1 : question.globe.ShortestPerRadian(*question.use_spheroid),
     .cost = on_plane ? kOnPlane : kOnGlobe,
     .distance = std::move(from_shape),
     .rows = rows,

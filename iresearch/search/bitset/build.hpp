@@ -105,6 +105,18 @@ struct OrBits {
   IRS_FORCE_INLINE void Finish(uint32_t) noexcept {}
 };
 
+struct OrMarkedBits : OrBits {
+  explicit OrMarkedBits(BitsetStorage& set) noexcept
+    : OrBits{set.Words()}, own{set.Words()}, marked{set.Marked()->Words()} {}
+
+  IRS_FORCE_INLINE void Begin(const auto& term) noexcept {
+    words = term.is_marked ? marked : own;
+  }
+
+  uint64_t* own;
+  uint64_t* marked;
+};
+
 struct ClearBits {
   static constexpr auto kBits = BitsetStorage::kBits;
   static constexpr bool kOrdered = false;
@@ -359,6 +371,9 @@ void ReadTerms(std::span<const Term> terms, const TermReader* field,
   for (size_t i = 0; i != terms.size(); ++i) {
     const auto& meta = CookieOf(terms[i]);
     SDB_ASSERT(meta.docs_count != 0);
+    if constexpr (requires { sink.Begin(terms[i]); }) {
+      sink.Begin(terms[i]);
+    }
     if (IsInline(meta)) {
       ReadInline(meta, sink);
       continue;

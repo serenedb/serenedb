@@ -1142,6 +1142,19 @@ IRS_FORCE_INLINE T ValueAt(const AlpScanState<T>&, const AlpVector& vector,
 }
 
 template<typename T>
+IRS_FORCE_INLINE void PrefetchValue(const AlpScanState<T>&,
+                                    const AlpVector& vector, idx_t index) {
+  if (vector.exponent == kUncompressedModeSentinel) {
+    __builtin_prefetch(vector.values + index * sizeof(T));
+    return;
+  }
+  __builtin_prefetch(vector.packed + index * vector.bit_width / 8);
+  if (vector.exceptions_count) {
+    __builtin_prefetch(vector.positions + vector.exceptions_count);
+  }
+}
+
+template<typename T>
 constexpr DecompressionFunction kDecompression{
   .init_scan = alp::InitScan<AlpScanState<T>>,
   .scan = alp::Scan<AlpScanState<T>>,

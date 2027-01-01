@@ -247,6 +247,12 @@ class ProfiledChecks final : public detail::TableFilter {
     return kept;
   }
 
+  uint64_t CountWaiting() final {
+    const auto kept = _batches.Time([&] { return _inner.CountWaiting(); });
+    Add(0, kept);
+    return kept;
+  }
+
   uint32_t Narrow(doc_id_t* docs, score_t* scores, uint32_t n) final {
     const auto kept =
       _batches.Time([&] { return _inner.Narrow(docs, scores, n); });

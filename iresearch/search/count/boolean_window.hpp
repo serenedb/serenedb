@@ -61,6 +61,12 @@ class BooleanWindow : public Root,
     : Clauses{std::forward<Args>(args)...}, _table{table} {}
 
   uint64_t Run(doc_id_t begin, doc_id_t end) final {
+    const auto total = Walk(begin, end);
+    return total + _table.CountWaiting();
+  }
+
+ private:
+  uint64_t Walk(doc_id_t begin, doc_id_t end) {
     uint64_t total = 0;
     doc_id_t min = begin;
 
@@ -104,7 +110,6 @@ class BooleanWindow : public Root,
     }
   }
 
- private:
   uint64_t Sift(const doc_id_t* in, uint32_t n) {
     auto* const out = _found.data();
     if constexpr (detail::Narrowing<Table>::kTable) {

@@ -45,7 +45,7 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 1 of 1
           Term {Field: body(string); Value: city; Posting Lists: 1; Estimated Matches: 8,572; Postings: 8,572}
         Index Filter Execute: Rows: 2,664
-          count::Walk<detail::PostingLead> {Plans: 1; Calls: 3; Rows: 2,664}
+          count::Walk<detail::PostingLead> {Plans: 1; Calls: 2; Rows: 2,664}
         Column Filter: Rows: 8,572; Rows Removed: 5,908
           Column {Field: year; Check: year >= 2020}
 
@@ -188,7 +188,7 @@ RESULT_COLLECTOR (rows=0, time=<slt:ignore>)
         Index Filter Prepare: Total: <slt:ignore>; Snapshot: <slt:ignore>; Segments: 1 of 1
           Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 1,872; Postings: 11,430; Time: <slt:ignore>}
         Index Filter Execute: Total: <slt:ignore>; Rows: 952
-          count::Walk<lead::TwoPhase> {Plans: 1; Calls: 3; Plan: <slt:ignore>; Time: <slt:ignore>; Rows: 952}
+          count::Walk<lead::TwoPhase> {Plans: 1; Calls: 2; Plan: <slt:ignore>; Time: <slt:ignore>; Rows: 952}
         Column Filter: Rows: 2,858; Rows Removed: 1,906; Time: <slt:ignore>
           Column {Field: year; Check: year >= 2020}
 
@@ -241,7 +241,7 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 1 of 1
           Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((37 55,37.5 55,37.5 55.5,37 55.5,37 55))'::GEOMETRY('OGC:CRS84')); Verify: false; Estimated Matches: 540}
         Index Filter Execute: Rows: 540
-          count::BooleanBitset {Plans: 1; Calls: 3; Rows: 540}
+          count::BooleanBitset {Plans: 1; Calls: 2; Rows: 540}
         Column Filter: Rows: 540; Rows Removed: 0
           Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((37 55,37.5 55,37.5 55.5,37 55.5,37 55))'::GEOMETRY('OGC:CRS84')); Verify: table filter}
 

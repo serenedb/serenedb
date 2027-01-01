@@ -7633,6 +7633,108 @@ TEST_F(ColumnReaderTest, ListsWhoseElementsArriveAsADictionaryKeepTheirValues) {
   ExpectVariantValuesEqual(expected, ScanValues(*col, r.Ctx()));
 }
 
+TEST_F(ColumnReaderTest, ManyShapesAreFetchedAsTheyAreScanned) {
+  constexpr irs::field_id kId = 50;
+  constexpr uint64_t kRows = 9000;
+  constexpr uint32_t kRowGroup = 4096;
+  const auto type = duckdb::LogicalType::GEOMETRY();
+  const auto line = [](uint64_t row, uint64_t corners) {
+    std::string text = "(";
+    for (uint64_t at = 0; at != corners; ++at) {
+      absl::StrAppend(&text, at == 0 ? "" : ", ", row + at, ".5 ",
+                      (row * 7 + at * at) % 1000);
+    }
+    return text + ")";
+  };
+  const auto ring = [](uint64_t x, uint64_t size) {
+    return absl::StrCat("(", x, " 0, ", x + size, " 0, ", x + size, " ", size,
+                        ", ", x, " 0)");
+  };
+  const std::pair<std::string_view, std::function<std::string(uint64_t)>>
+    kinds[]{
+      {"points",
+       [](uint64_t row) { return absl::StrCat("POINT(", row, ".25 2)"); }},
+      {"points with nulls",
+       [](uint64_t row) {
+         return row % 5 == 0    ? std::string{}
+                : row % 11 == 0 ? "POINT EMPTY"
+                                : absl::StrCat("POINT(", row, ".25 2)");
+       }},
+      {"lines",
+       [&](uint64_t row) {
+         return row % 13 == 0   ? std::string{}
+                : row % 17 == 0 ? "LINESTRING EMPTY"
+                                : "LINESTRING" + line(row, 2 + row % 90);
+       }},
+      {"repeated lines",
+       [&](uint64_t row) { return "LINESTRING" + line(row % 4, 5); }},
+      {"areas",
+       [&](uint64_t row) {
+         return absl::StrCat("POLYGON(", ring(row, 9),
+                             row % 3 == 0 ? ", " + ring(row + 2, 3) : "", ")");
+       }},
+      {"areas of several parts",
+       [&](uint64_t row) {
+         return absl::StrCat(
+           "MULTIPOLYGON((", ring(row, 9), ")",
+           row % 3 == 0 ? ", (" + ring(row + 20, 3) + ")" : "", ")");
+       }},
+      {"everything",
+       [&](uint64_t row) {
+         return row % 4 == 0   ? absl::StrCat("POINT(", row, " 2)")
+                : row % 4 == 1 ? "LINESTRING" + line(row, 3)
+                : row % 4 == 2
+                  ? absl::StrCat("GEOMETRYCOLLECTION(POINT(", row, " 1))")
+                  : absl::StrCat("POLYGON(", ring(row, 4), ")");
+       }},
+    };
+  for (const int64_t least : {int64_t{0}, int64_t{-1}}) {
+    const tests::ScopedSetting shredding{"geometry_minimum_shredding_size",
+                                         duckdb::Value::BIGINT(least)};
+    for (const auto& [name, text_of] : kinds) {
+      SCOPED_TRACE(absl::StrCat(name, " ", least));
+      tests::IndexDir dir{TestEnv::MemoryRoot()};
+      std::vector<duckdb::Value> expected;
+      WriteColumn(dir, kId, type, kRows, kRowGroup, [&](uint64_t row) {
+        const auto text = text_of(row);
+        auto& value = expected.emplace_back(type);
+        if (!text.empty()) {
+          duckdb::StringHeap heap;
+          duckdb::string_t shape;
+          std::string error;
+          EXPECT_TRUE(duckdb::Geometry::TryFromString(
+            duckdb::string_t::Unsafe(text), shape, heap, error))
+            << error;
+          value = duckdb::Value::GEO(shape.AsView(), type);
+        }
+        return value;
+      });
+      const irs::SegmentReader reader = tests::OpenColReader(dir, "seg");
+      const auto& column = *reader.Column(kId);
+      irs::ColumnReader::PointReader points{reader, column};
+      std::mt19937 random{83};
+      for (const uint32_t apart : {1, 2, 9, 70, 700}) {
+        for (uint64_t from = 0; from < kRows;) {
+          std::vector<irs::doc_id_t> rows;
+          while (rows.size() != STANDARD_VECTOR_SIZE / 2 && from < kRows) {
+            rows.push_back(static_cast<irs::doc_id_t>(from));
+            from += 1 + random() % apart;
+          }
+          constexpr duckdb::idx_t kOffset = 3;
+          duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
+          points.FetchRows(rows, out, kOffset);
+          for (size_t i = 0; i != rows.size(); ++i) {
+            ASSERT_TRUE(duckdb::Value::NotDistinctFrom(
+              expected[rows[i]], out.GetValue(kOffset + i)))
+              << rows[i] << " " << expected[rows[i]].ToString() << " "
+              << out.GetValue(kOffset + i).ToString();
+          }
+        }
+      }
+    }
+  }
+}
+
 TEST_F(ColumnReaderTest, AGeometryColumnKnowsTheCornersOfItsRows) {
   constexpr irs::field_id kId = 49;
   constexpr uint64_t kRows = 5000;

@@ -1,0 +1,76 @@
+control substitution on
+
+# Threads read the lists of one search together, and find what one thread finds.
+
+statement ok
+CREATE TABLE numbers AS
+SELECT
+  i AS id,
+  hash(i) % 20000 AS spread,
+  i // 40 AS grouped,
+  CASE WHEN i % 3 = 0 THEN 'third' ELSE 'word' || (hash(i * 7) % 5000) END AS word,
+  ST_Point((hash(i * 3) % 100000) / 1000.0, (hash(i * 5) % 50000) / 1000.0) AS place,
+  i % 1000 AS price
+FROM range(400000) r(i);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY words AS keyword();
+
+statement ok
+CREATE TABLE indexed AS FROM numbers;
+
+statement ok
+CREATE INDEX ON indexed USING inverted (id, spread, grouped, word words, place geo) INCLUDE (price);
+
+statement ok
+VACUUM (FLUSH_TABLE) indexed;
+
+statement ok
+VACUUM (COMPACT_TABLE) indexed;
+
+foreach threads 1 8
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT
+  (SELECT count(*) FROM indexed WHERE spread < 9000) = (SELECT count(*) FROM numbers WHERE spread < 9000) AS spread_count,
+  (SELECT sum(id) FROM indexed WHERE spread < 9000) = (SELECT sum(id) FROM numbers WHERE spread < 9000) AS spread_sum,
+  (SELECT sum(id) FROM indexed WHERE grouped BETWEEN 1000 AND 7000) = (SELECT sum(id) FROM numbers WHERE grouped BETWEEN 1000 AND 7000) AS grouped_sum,
+  (SELECT sum(id) FROM indexed WHERE word LIKE 'word1%') = (SELECT sum(id) FROM numbers WHERE word LIKE 'word1%') AS word_sum,
+  (SELECT sum(id) FROM indexed WHERE NOT spread < 9000 AND price < 500) = (SELECT sum(id) FROM numbers WHERE NOT spread < 9000 AND price < 500) AS not_spread_sum,
+  (SELECT sum(id) FROM indexed WHERE spread < 9000 OR word = 'third') = (SELECT sum(id) FROM numbers WHERE spread < 9000 OR word = 'third') AS either_sum;
+----
+spread_count	spread_sum	grouped_sum	word_sum	not_spread_sum	either_sum
+t	t	t	t	t	t
+
+query
+SELECT
+  (SELECT count(*) FROM indexed WHERE ST_DWithin(place, 'POINT(50 25)', 20)) = (SELECT count(*) FROM numbers WHERE ST_DWithin(place, 'POINT(50 25)', 20)) AS near_count,
+  (SELECT sum(id) FROM indexed WHERE ST_DWithin(place, 'POINT(50 25)', 20)) = (SELECT sum(id) FROM numbers WHERE ST_DWithin(place, 'POINT(50 25)', 20)) AS near_sum,
+  (SELECT sum(id) FROM indexed WHERE NOT ST_DWithin(place, 'POINT(50 25)', 20)) = (SELECT sum(id) FROM numbers WHERE NOT ST_DWithin(place, 'POINT(50 25)', 20)) AS far_sum,
+  (SELECT sum(id) FROM indexed WHERE ST_Intersects(place, 'POLYGON((1 1, 99 2, 60 49, 50 20, 1 1))') AND price < 700) = (SELECT sum(id) FROM numbers WHERE ST_Intersects(place, 'POLYGON((1 1, 99 2, 60 49, 50 20, 1 1))') AND price < 700) AS inside_sum;
+----
+near_count	near_sum	far_sum	inside_sum
+t	t	t	t
+
+# --- A LIMIT over rows that are only counted ---
+
+query
+SELECT
+  (SELECT count(*) FROM (SELECT id FROM indexed WHERE spread < 9000 LIMIT 10) few) AS few,
+  (SELECT count(*) FROM (SELECT id FROM indexed WHERE ST_DWithin(place, 'POINT(50 25)', 20) LIMIT 3000) few) AS few_near;
+----
+few	few_near
+10	3000
+
+query
+SELECT
+  (SELECT count(*) FROM (SELECT id FROM indexed LIMIT 399999) most) AS most,
+  (SELECT count(*) FROM (SELECT id FROM indexed WHERE spread < 9000 LIMIT 1000000) every) = (SELECT count(*) FROM numbers WHERE spread < 9000) AS every;
+----
+most	every
+399999	t
+
+endloop

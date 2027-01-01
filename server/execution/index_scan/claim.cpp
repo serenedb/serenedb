@@ -36,6 +36,7 @@
 #include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/queries/multiterm.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -656,10 +657,68 @@ bool RunsOneThreadPerCore(const ScanGlobalState& g, uint64_t threads) {
          kFewRowsPerThread * static_cast<double>(threads);
 }
 
+struct ScanWork {
+  double bytes = 0;
+  double of_busiest = 0;
+};
+
+double ShareOfBusiest(const irs::QueryBuilder& found, size_t groups,
+                      double docs_count) {
+  if (groups < 2 || found.Kind() != irs::QueryKind::Terms) {
+    return 1.0 / static_cast<double>(groups);
+  }
+  std::vector<double> steps(groups + 1);
+  const auto group_of = [&](irs::doc_id_t doc) {
+    return std::min(static_cast<size_t>(static_cast<double>(doc) / docs_count *
+                                        static_cast<double>(groups)),
+                    groups - 1);
+  };
+  double all = 0;
+  for (const auto& list :
+       irs::utils::downCast<irs::MultiTermQuery>(found).State().Terms()) {
+    const auto first = group_of(list.cookie.first);
+    const auto last = group_of(list.cookie.last);
+    const double rows = list.cookie.docs_count;
+    const auto each = rows / static_cast<double>(last - first + 1);
+    steps[first] += each;
+    steps[last + 1] -= each;
+    all += rows;
+  }
+  double rows = 0;
+  double most = 0;
+  for (const auto step : steps) {
+    rows += step;
+    most = std::max(most, rows);
+  }
+  return most / all;
+}
+
+ScanWork WorkOfChecks(const ScanGlobalState& g, uint32_t seg) {
+  constexpr double kCostOfFetch = 64;
+  constexpr double kBytesPerCost = 10;
+  ScanWork work;
+  for (const auto& [_, docs, marked_in, cost_to_open, cost_of_check] :
+       g.segments[seg].doubtful) {
+    const auto& checked = docs ? *docs : *g.queries[seg];
+    const auto bytes = kBytesPerCost * (kCostOfFetch + cost_of_check) *
+                       static_cast<double>(checked.EstimateMatches());
+    work.bytes += bytes;
+    work.of_busiest +=
+      bytes * ShareOfBusiest(checked, g.segments[seg].groups.Count(),
+                             static_cast<double>(g.reader[seg].Docs()));
+  }
+  return work;
+}
+
 void DivideRowGroups(ScanGlobalState& g, duckdb::ClientContext& context,
                      uint64_t threads) {
-  constexpr uint64_t kLeastBytes = uint64_t{1} << 20;
-  constexpr uint64_t kPartsPerThread = 4;
+  const bool checks_later =
+    absl::c_any_of(g.col_filters, [](const ScanGlobalState::ColFilter& filter) {
+      return filter.source != nullptr;
+    });
+  const double least_bytes = checks_later ? 1 << 18 : 1 << 20;
+  constexpr double kPartsPerThread = 4;
+  constexpr double kCostOfPart = 1 << 13;
   std::vector<irs::field_id> fields;
   for (const auto& filter : g.col_filters) {
     fields.push_back(filter.field);
@@ -669,17 +728,18 @@ void DivideRowGroups(ScanGlobalState& g, duckdb::ClientContext& context,
   }
   irs::containers::SortUnique(fields);
 
-  std::vector<uint64_t> bytes(g.total_segments);
-  const auto is_large = [&](uint32_t seg, uint64_t part) {
-    return bytes[seg] / g.segments[seg].groups.Count() >= 2 * part;
+  std::vector<ScanWork> work(g.total_segments);
+  const auto set_bytes = [&](uint32_t seg, double bytes) {
+    work[seg] = {bytes, bytes / g.segments[seg].groups.Count()};
   };
   std::vector<uint32_t> large;
   std::vector<duckdb::FileRange> blocks;
   for (const auto seg : g.segment_order) {
     blocks.clear();
-    bytes[seg] = CollectBlocks(g.reader[seg].Base().Reader(), fields,
-                               {.end = g.reader[seg].Docs()}, blocks);
-    if (is_large(seg, kLeastBytes)) {
+    set_bytes(seg, static_cast<double>(
+                     CollectBlocks(g.reader[seg].Base().Reader(), fields,
+                                   {.end = g.reader[seg].Docs()}, blocks)));
+    if (checks_later || work[seg].of_busiest >= 2 * least_bytes) {
       large.push_back(seg);
     }
   }
@@ -687,20 +747,30 @@ void DivideRowGroups(ScanGlobalState& g, duckdb::ClientContext& context,
     irs::On(context)(large.size(), [&](size_t i) {
       const auto seg = large[i];
       const auto& query = EnsureSegmentQuery(g, nullptr, seg);
-      bytes[seg] =
-        static_cast<uint64_t>(static_cast<double>(bytes[seg]) *
-                              query.EstimateMatches() / g.reader[seg].Docs());
+      set_bytes(
+        seg, work[seg].bytes * query.EstimateMatches() / g.reader[seg].Docs());
+      const auto checks = WorkOfChecks(g, seg);
+      work[seg].bytes += checks.bytes;
+      work[seg].of_busiest += checks.of_busiest;
     });
   }
-  const auto part =
-    std::max(kLeastBytes, absl::c_accumulate(bytes, uint64_t{0}) /
-                            (kPartsPerThread * threads));
+  const auto total = absl::c_accumulate(
+    work, 0.0, [](double sum, const ScanWork& own) { return sum + own.bytes; });
+  const auto part = std::max(
+    least_bytes, total / (kPartsPerThread * static_cast<double>(threads)));
   for (const auto seg : large) {
-    if (is_large(seg, part)) {
-      const auto rows = part * g.reader[seg].Docs() / bytes[seg];
+    auto& groups = g.segments[seg].groups;
+    const auto busiest = work[seg].of_busiest;
+    const auto count = static_cast<double>(groups.Count());
+    const auto parts = std::min(
+      busiest / part, std::sqrt(busiest * static_cast<double>(threads) /
+                                (count * kCostOfPart)));
+    if (parts >= 2) {
+      const auto rows = static_cast<uint64_t>(
+        static_cast<double>(g.reader[seg].Docs()) / (count * parts));
       const auto vectors = rows / STANDARD_VECTOR_SIZE;
-      g.segments[seg].groups.Divide(
-        vectors == 0 ? rows + 1 : (vectors + 1) * STANDARD_VECTOR_SIZE);
+      groups.Divide(vectors == 0 ? rows + 1
+                                 : (vectors + 1) * STANDARD_VECTOR_SIZE);
     }
   }
 }
@@ -931,7 +1001,8 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   for (const auto seg : g.segment_order) {
     if (auto& segment = g.segments[seg]; segment.split) {
       segment.folds.emplace(std::min(certain / g.units.Left(seg), 1.0) *
-                            live_count(seg) / segment.groups.Count());
+                              live_count(seg) / segment.groups.Count(),
+                            g.WorkersOf(seg));
     }
   }
   constexpr uint64_t kFoldSharers = 4;

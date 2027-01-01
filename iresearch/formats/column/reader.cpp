@@ -1411,6 +1411,71 @@ class ListColumnReader final : public ColumnReader {
     }
   }
 
+  void FetchScattered(PointReader& reader, std::span<const doc_id_t> rows,
+                      duckdb::Vector& out, duckdb::idx_t at) const final {
+    SDB_ASSERT(_parts.empty());
+    const auto& valid = duckdb::FlatVector::Validity(out);
+    auto& [asked, ends_at, elems] = reader.RowsOf(*this);
+    asked.clear();
+    for (size_t i = 0; i != rows.size(); ++i) {
+      if (valid.RowIsValid(at + i)) {
+        asked.push_back(rows[i]);
+      }
+    }
+    if (asked.empty()) {
+      return;
+    }
+    const auto codes = reader.FetchNumbers(*this, asked);
+    if (_children[0]->RowCount() >= doc_limits::kMaxDocs ||
+        absl::c_adjacent_find(codes, std::greater_equal<>{}) != codes.end()) {
+      for (size_t i = 0; i != rows.size(); ++i) {
+        if (valid.RowIsValid(at + i)) {
+          FetchValues(reader, static_cast<uint32_t>(rows[i]), 1, out, at + i);
+        }
+      }
+      return;
+    }
+    CheckCodes(codes.back(), 1);
+    const auto follows = [&](size_t i) {
+      return i != 0 && codes[i - 1] + 1 == codes[i];
+    };
+    ends_at.clear();
+    for (size_t i = 0; i != codes.size(); ++i) {
+      if (codes[i] != 0 && !follows(i)) {
+        ends_at.push_back(static_cast<doc_id_t>(codes[i] - 1));
+      }
+      ends_at.push_back(static_cast<doc_id_t>(codes[i]));
+    }
+    const auto ends = reader.FetchNumbers(*_children[1], ends_at);
+    const uint64_t base = at != 0 ? duckdb::ListVector::GetListSize(out) : 0;
+    auto* const entries =
+      duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(out) + at;
+    elems.clear();
+    size_t list = 0;
+    size_t next = 0;
+    uint64_t end = 0;
+    for (size_t i = 0; i != rows.size(); ++i) {
+      if (!valid.RowIsValid(at + i)) {
+        continue;
+      }
+      if (codes[list] != 0 && !follows(list)) {
+        end = ends[next++];
+      }
+      const auto begin = std::exchange(end, ends[next++]);
+      const auto count = CountElems({begin, &end}, 1);
+      entries[i] = {base + elems.size(), count};
+      for (auto elem = begin; elem != end; ++elem) {
+        elems.push_back(static_cast<doc_id_t>(elem));
+      }
+      ++list;
+    }
+    const auto size = base + elems.size();
+    duckdb::ListVector::Reserve(out, size);
+    _children[0]->FetchScattered(
+      reader, elems, duckdb::ListVector::GetChildMutable(out), base);
+    duckdb::ListVector::SetListSize(out, size);
+  }
+
   const ColumnReader& Ends() const noexcept { return *_children[1]; }
 
   duckdb::idx_t ScanRowCodes(ScanState& s, duckdb::Vector& codes,
@@ -2205,6 +2270,14 @@ class StructColumnReader final : public ColumnReader {
     auto& entries = duckdb::StructVector::GetEntries(out);
     for (size_t fi = 0; fi < _children.size(); ++fi) {
       _children[fi]->FetchValues(reader, first, count, entries[fi], at);
+    }
+  }
+
+  void FetchScattered(PointReader& reader, std::span<const doc_id_t> rows,
+                      duckdb::Vector& out, duckdb::idx_t at) const final {
+    auto& entries = duckdb::StructVector::GetEntries(out);
+    for (size_t fi = 0; fi < _children.size(); ++fi) {
+      _children[fi]->FetchScattered(reader, rows, entries[fi], at);
     }
   }
 

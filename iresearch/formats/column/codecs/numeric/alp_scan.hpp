@@ -94,13 +94,23 @@ inline SegmentLayout ReadLayout(duckdb::const_data_ptr_t base,
   ThrowCorrupted(codec, "vector offsets do not describe a data range");
 }
 
+IRS_FORCE_INLINE inline duckdb::const_data_ptr_t OffsetEntry(
+  const SegmentLayout& layout, duckdb::idx_t vector_index) noexcept {
+  SDB_ASSERT(vector_index < layout.vector_count);
+  return layout.base + layout.data_end +
+         (layout.vector_count - 1 - vector_index) * kMetadataPointerSize;
+}
+
+IRS_FORCE_INLINE inline duckdb::const_data_ptr_t VectorStart(
+  const SegmentLayout& layout, duckdb::idx_t vector_index) noexcept {
+  return layout.base +
+         duckdb::Load<uint32_t>(OffsetEntry(layout, vector_index));
+}
+
 IRS_FORCE_INLINE inline std::span<const uint8_t> VectorBytes(
   const SegmentLayout& layout, duckdb::idx_t vector_index, uint32_t min_size,
   std::string_view codec) {
-  SDB_ASSERT(vector_index < layout.vector_count);
-  const auto* entry =
-    layout.base + layout.data_end +
-    (layout.vector_count - 1 - vector_index) * kMetadataPointerSize;
+  const auto* entry = OffsetEntry(layout, vector_index);
   const auto start = duckdb::Load<uint32_t>(entry);
   const auto end = vector_index + 1 < layout.vector_count
                      ? duckdb::Load<uint32_t>(entry - kMetadataPointerSize)
@@ -220,34 +230,13 @@ struct FetchState final : SegmentScanState {
     : scan_state{std::move(handle), segment} {}
 
   State scan_state;
-  State::Vector opened;
+  State::Vector held;
+  duckdb::idx_t held_vector = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t opened_vector = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t previous_row = duckdb::DConstants::INVALID_INDEX;
   uint32_t opened_rows = 0;
   bool dense = false;
 };
-
-template<typename State>
-IRS_NO_INLINE auto OpenAndFetchValue(FetchState<State>& fetch_state,
-                                     duckdb::idx_t row) {
-  const auto vector_index = row / kVectorSize;
-  const auto vector = OpenVector(fetch_state.scan_state, vector_index);
-  fetch_state.opened = vector;
-  fetch_state.opened_vector = vector_index;
-  fetch_state.previous_row = row;
-  fetch_state.dense = fetch_state.opened_rows >= kSparseRows;
-  fetch_state.opened_rows = 1;
-  return ValueAt(fetch_state.scan_state, vector, row % kVectorSize);
-}
-
-template<typename State>
-IRS_NO_INLINE auto FetchValue(FetchState<State>& fetch_state,
-                              duckdb::idx_t row) {
-  if (row / kVectorSize != fetch_state.opened_vector) {
-    return OpenAndFetchValue(fetch_state, row);
-  }
-  return ValueAt(fetch_state.scan_state, fetch_state.opened, row % kVectorSize);
-}
 
 template<typename State>
 IRS_FORCE_INLINE bool Dense(FetchState<State>& fetch_state,
@@ -326,6 +315,46 @@ IRS_NO_INLINE duckdb::idx_t CopyDecoded(FetchState<State>& fetch_state,
 }
 
 template<typename State>
+IRS_NO_INLINE duckdb::idx_t FetchApart(FetchState<State>& fetch_state,
+                                       const duckdb::idx_t* rows,
+                                       duckdb::idx_t i, duckdb::idx_t count,
+                                       duckdb::idx_t last_vector,
+                                       typename State::Value* result,
+                                       const duckdb::SelectionVector& sel) {
+  constexpr duckdb::idx_t kAtOnce = 16;
+  const auto& state = fetch_state.scan_state;
+  auto end = i;
+  do {
+    const auto vector_index = rows[end] / kVectorSize;
+    if (vector_index != fetch_state.opened_vector) {
+      fetch_state.opened_vector = vector_index;
+      fetch_state.previous_row = rows[end];
+      fetch_state.dense = fetch_state.opened_rows >= kSparseRows;
+      fetch_state.opened_rows = 1;
+      __builtin_prefetch(VectorStart(state.layout, vector_index));
+    }
+    ++end;
+  } while (end != count && end != i + kAtOnce &&
+           !HoldsDecoded(fetch_state, rows[end] / kVectorSize) &&
+           !Dense(fetch_state, rows, end, count, last_vector));
+  std::array<typename State::Vector, kAtOnce> vectors;
+  for (auto at = i; at != end; ++at) {
+    const auto vector_index = rows[at] / kVectorSize;
+    if (vector_index != fetch_state.held_vector) {
+      fetch_state.held = OpenVector(state, vector_index);
+      fetch_state.held_vector = vector_index;
+    }
+    vectors[at - i] = fetch_state.held;
+    PrefetchValue(state, fetch_state.held, rows[at] % kVectorSize);
+  }
+  for (auto at = i; at != end; ++at) {
+    result[sel.get_index(at)] =
+      ValueAt(state, vectors[at - i], rows[at] % kVectorSize);
+  }
+  return end;
+}
+
+template<typename State>
 void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
                const duckdb::idx_t* rows, duckdb::idx_t count,
                duckdb::Vector& result,
@@ -348,8 +377,8 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
       i = CopyDecoded(fetch_state, rows, i, count, result_data, result_sel);
       continue;
     }
-    result_data[result_sel.get_index(i)] = FetchValue(fetch_state, rows[i]);
-    ++i;
+    i = FetchApart(fetch_state, rows, i, count, last_vector, result_data,
+                   result_sel);
   }
 }
 

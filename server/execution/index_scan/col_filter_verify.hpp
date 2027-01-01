@@ -60,6 +60,8 @@ class ColFilterVerify : public irs::detail::TableFilter {
   uint32_t Narrow(irs::doc_id_t base, const uint64_t* in, uint64_t* out,
                   irs::score_t* scores, uint32_t words) final;
 
+  uint64_t CountWaiting() final { return _chain.CountWaiting(); }
+
   uint64_t CountAndClear(irs::doc_id_t base, uint64_t* mask,
                          uint32_t words) final;
 

@@ -77,11 +77,41 @@ bytes_view TermOf(uint64_t number, NumberTerm& term) noexcept {
   return numeric_utils::EncodeNumericTerm(term.data(), number);
 }
 
+struct FoundLists {
+  struct List {
+    PostingMeta posting;
+    bool are_inside;
+  };
+
+  void Read(std::span<const geo::FoundCells> found, CellLists& from,
+            geo::CellRegion& region, RangeEnd usual_end) {
+    for (size_t at = 0; at != found.size(); ++at) {
+      const auto& cells = found[at];
+      some_inside |= cells.are_inside;
+      const bool goes_on_before = at != 0 && found[at - 1].Touches(cells);
+      const bool goes_on_after =
+        at + 1 != found.size() && cells.Touches(found[at + 1]);
+      are_joined |= from.Read(
+        cells,
+        {.from = goes_on_before ? RangeEnd::Joined : usual_end,
+         .to = goes_on_after ? RangeEnd::Joined : usual_end},
+        [&](S2CellId cell) { return region.MayMeet(cell); },
+        [&](const PostingMeta& posting, bool are_inside) {
+          lists.push_back({posting, are_inside});
+        });
+    }
+  }
+
+  std::vector<List> lists;
+  bool some_inside = false;
+  bool are_joined = false;
+};
+
 struct FoundRows {
   QueryBuilder::ptr all;
   QueryBuilder::ptr doubtful;
   double cost_to_open = 0;
-  double cost_of_check = 0;
+  bool are_marked = false;
 };
 
 FoundRows FindRows(const SegmentView& segment, const PrepareContext& ctx,
@@ -98,71 +128,119 @@ FoundRows FindRows(const SegmentView& segment, const PrepareContext& ctx,
   constexpr uint64_t kWorthKnowing = 1024;
   constexpr uint32_t kTinyList = 2;
   constexpr double kCostOfList = 32;
-  constexpr double kCostOfCorner = 16;
   constexpr double kCostOfScattered = 16;
   const bool points_only = HoldsOnlyPoints(segment, options.store_field_id);
   const geo::SearchedRows rows{
     .points_only = points_only,
     .roughly = ctx.roughly,
     .match_inside =
-      (!options.is_checked_later || ctx.doubtful) &&
-      (options.match_inside == MatchInside::Shapes ||
-       (options.match_inside == MatchInside::Points && points_only)),
+      options.match_inside && (!options.is_checked_later || ctx.doubtful),
     .corners = CornersPerShape(segment, options.store_field_id),
-    .threads = static_cast<double>(ctx.workers),
     .share_to_check = std::min(
       kCostOfScattered * ctx.most_docs / static_cast<double>(segment.Docs()),
       1.0),
     .least_inside =
       std::max<uint64_t>(segment.Docs(), reader->size()) / kWorthKnowing};
-  const auto region = options.cells->Open(points_only);
-  CellLists lists{*reader};
-  const auto found = options.cells->Cover(
-    *region, rows,
-    [&](const geo::NumberRange& range) { return lists.EstimateRows(range); });
+  struct Reader {
+    std::unique_ptr<geo::CellRegion> region;
+    CellLists lists;
+  };
+  const auto open = [&] {
+    return std::make_unique<Reader>(options.cells->Open(points_only),
+                                    CellLists{*reader});
+  };
+  auto first = open();
+  const auto count_rows = [](Reader& own) {
+    return [&lists = own.lists](const geo::NumberRange& range) {
+      return lists.EstimateRows(range);
+    };
+  };
+  auto cover = options.cells->Cover(*first->region, rows, count_rows(*first));
+  const size_t threads = ctx.client ? ctx.workers : 1;
+  constexpr size_t kSplitsPerThread = 4;
+  constexpr size_t kPartsPerThread = 4;
+  constexpr uint64_t kWorthDividing = 96;
+  cover.Refine(
+    *first->region, count_rows(*first),
+    threads > 1 ? kSplitsPerThread * threads : geo::CellCover::kMostSplits);
+  std::vector<geo::CellCover> parts;
+  if (threads > 1 && cover.WorkLeft() >= kWorthDividing) {
+    parts = std::move(cover).Divide(kPartsPerThread * threads);
+  } else {
+    parts.push_back(std::move(cover));
+  }
+  const auto usual_end = first->region->EffortFor(rows).joins_ends
+                           ? RangeEnd::Joined
+                           : RangeEnd::Exact;
+  std::vector<std::unique_ptr<Reader>> readers(parts.size());
+  readers.front() = std::move(first);
+  std::vector<FoundLists> found(parts.size());
+  const auto read = [&](size_t part, size_t worker) {
+    auto& own = readers[worker];
+    if (!own) {
+      own = open();
+    }
+    parts[part].Refine(*own->region, count_rows(*own));
+    found[part].Read(std::move(parts[part]).Take(), own->lists, *own->region,
+                     usual_end);
+  };
+  if (parts.size() == 1) {
+    read(0, 0);
+  } else {
+    ParallelFor(*ctx.client, parts.size(), read);
+  }
   auto all = begin();
   auto doubtful =
-    absl::c_any_of(found, [](const auto& cells) { return cells.are_inside; })
+    absl::c_any_of(found,
+                   [](const FoundLists& part) { return part.some_inside; })
       ? begin()
       : nullptr;
   size_t lists_to_open = 0;
   const auto take = [&](const PostingMeta& posting, bool are_inside) {
-    all->State().Push(posting, kNoBoost);
-    if (doubtful && !are_inside) {
-      doubtful->State().Push(posting, kNoBoost);
-      lists_to_open += posting.docs_count > kTinyList;
+    if (!doubtful || are_inside) {
+      all->State().Push(posting, kNoBoost);
+      return;
     }
+    all->State().PushMarked(posting, kNoBoost);
+    doubtful->State().Push(posting, kNoBoost);
+    lists_to_open += posting.docs_count > kTinyList;
   };
   for (const auto mark : options.marks) {
-    lists.ReadMarked(mark, take);
+    readers.front()->lists.ReadMarked(mark, take);
   }
-  const auto usual_end =
-    region->EffortFor(rows).joins_ends ? RangeEnd::Joined : RangeEnd::Exact;
+  bool some_apart = false;
+  if (doubtful && !points_only) {
+    readers.front()->lists.ReadMarked(
+      geo::StoredCells::Mark::Apart, [&](const PostingMeta& posting, bool) {
+        doubtful->State().Push(posting, kNoBoost);
+        ++lists_to_open;
+        some_apart = true;
+      });
+  }
   bool are_joined = false;
-  for (size_t at = 0; at != found.size(); ++at) {
-    const auto& cells = found[at];
-    const bool goes_on_before = at != 0 && found[at - 1].Touches(cells);
-    const bool goes_on_after =
-      at + 1 != found.size() && cells.Touches(found[at + 1]);
-    are_joined |= lists.Read(
-      cells,
-      {.from = goes_on_before ? RangeEnd::Joined : usual_end,
-       .to = goes_on_after ? RangeEnd::Joined : usual_end},
-      [&](S2CellId cell) { return region->MayMeet(cell); }, take);
+  for (const auto& part : found) {
+    are_joined |= part.are_joined;
+    for (const auto& [posting, are_inside] : part.lists) {
+      take(posting, are_inside);
+    }
   }
   PrepareContext of_cells = ctx;
   of_cells.needs_terms = ctx.KeepsTerms();
   of_cells.collector = nullptr;
-  const auto finish = [&](std::unique_ptr<MultiTermQuery> query) {
+  const auto finish = [&](std::unique_ptr<MultiTermQuery> query,
+                          bool prefetches) {
     if (are_joined) {
       query->State().MarkRangePostings();
     }
-    return MultiTermQuery::Finish(std::move(query), of_cells);
+    return MultiTermQuery::Finish(std::move(query), of_cells, prefetches);
   };
-  return {.all = finish(std::move(all)),
-          .doubtful = doubtful ? finish(std::move(doubtful)) : nullptr,
+  const bool are_marked = doubtful && !some_apart;
+  return {.all = finish(std::move(all), /*prefetches=*/true),
+          .doubtful = doubtful
+                        ? finish(std::move(doubtful), /*prefetches=*/false)
+                        : nullptr,
           .cost_to_open = kCostOfList * static_cast<double>(lists_to_open),
-          .cost_of_check = kCostOfCorner * std::max(rows.corners, 1.0)};
+          .are_marked = are_marked};
 }
 
 }  // namespace
@@ -279,7 +357,7 @@ bool CellLists::Read(const geo::FoundCells& cells, const RangeEnds& ends,
 QueryBuilder::ptr GeoFilter::PrepareSegment(const SegmentView& segment,
                                             const PrepareContext& ctx) const {
   const auto& own = options();
-  auto [all, doubtful, cost_to_open, cost_of_check] =
+  auto [all, doubtful, cost_to_open, are_marked] =
     own.ChecksEveryRow() || (own.cells->ReadsLonLat() &&
                              !HoldsOnlyLonLat(segment, own.store_field_id))
       ? FoundRows{.all = irs::All{}.PrepareSegment(segment, ctx)}
@@ -287,21 +365,29 @@ QueryBuilder::ptr GeoFilter::PrepareSegment(const SegmentView& segment,
   if (!all || all->Kind() == QueryKind::Empty) {
     return QueryBuilder::Empty();
   }
+  constexpr double kCostOfCorner = 16;
+  DoubtfulDocs unsure{
+    .filter = this,
+    .docs = std::move(doubtful),
+    .marked_in = are_marked ? all.get() : nullptr,
+    .cost_to_open = cost_to_open,
+    .cost_of_check =
+      kCostOfCorner *
+      std::max(CornersPerShape(segment, own.store_field_id), 1.0),
+  };
   const auto boost = ctx.boost * GetBoost();
   if (own.is_checked_later) {
-    if (doubtful && ctx.doubtful) {
-      ctx.doubtful->emplace_back(this, std::move(doubtful), cost_to_open,
-                                 cost_of_check);
+    if (ctx.doubtful) {
+      ctx.doubtful->push_back(std::move(unsure));
     }
     auto query = std::make_unique<ApproxQuery>(segment, std::move(all), boost);
     query->SetStats(ctx.Record());
     return query;
   }
   SDB_ASSERT(own.check);
-  auto query = std::make_unique<GeoQuery>(
-    segment, std::move(all),
-    DoubtfulDocs{this, std::move(doubtful), cost_to_open, cost_of_check},
-    own.store_field_id, own.check, boost);
+  auto query =
+    std::make_unique<GeoQuery>(segment, std::move(all), std::move(unsure),
+                               own.store_field_id, own.check, boost);
   query->SetStats(ctx.Record());
   return query;
 }

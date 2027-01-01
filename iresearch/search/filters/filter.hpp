@@ -222,6 +222,7 @@ class Filter;
 struct DoubtfulDocs {
   const Filter* filter;
   QueryBuilder::ptr docs;
+  const QueryBuilder* marked_in;
   double cost_to_open;
   double cost_of_check;
 };

@@ -162,12 +162,10 @@ template<typename IsNear>
 void EvaluateNear(DataChunk& args, Vector& result, GlobeState& own,
                   const Globe& globe, bool points_decide, IsNear&& is_near) {
   constexpr double kFarthest = 2 * Globe::kTouching;
-  const auto reach =
-    points_decide ? std::optional<irs::geo::GlobeReach>{std::in_place, globe,
-                                                        Globe::kTouching, false}
-                  : std::nullopt;
+  const auto decided_within =
+    points_decide ? std::optional{Globe::kTouching} : std::nullopt;
   if (own.EvaluatePoints(args, result, globe, kFarthest,
-                         /*use_spheroid=*/false, reach,
+                         /*use_spheroid=*/false, decided_within,
                          GlobeState::Undecided::Ask, is_near)) {
     return;
   }

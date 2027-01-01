@@ -394,8 +394,7 @@ void GlobeWithin(DataChunk& args, ExpressionState& state, Vector& result) {
     const auto use_spheroid = *ConstantVector::GetData<bool>(options[1]);
     if (own.EvaluatePoints(
           args, result, globe, limit, use_spheroid,
-          irs::geo::GlobeReach{globe, limit, use_spheroid},
-          GlobeState::Undecided::Measure,
+          /*decided_within=*/limit, GlobeState::Undecided::Measure,
           [&](const GeometryRow& left, const GeometryRow& right) {
             return own.distance.Within(globe, own.left.Of(left),
                                        own.right.Of(right), limit,

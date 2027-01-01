@@ -44,6 +44,7 @@ class MultiTermState {
   struct Entry {
     PostingMeta cookie;
     score_t boost = kNoBoost;
+    bool is_marked = false;
     const byte_type* stats = nullptr;
   };
 
@@ -61,7 +62,11 @@ class MultiTermState {
 
   void Push(const PostingMeta& cookie, score_t boost,
             const byte_type* stats = nullptr) {
-    _terms.emplace_back(cookie, boost, stats);
+    _terms.emplace_back(cookie, boost, /*is_marked=*/false, stats);
+  }
+
+  void PushMarked(const PostingMeta& cookie, score_t boost) {
+    _terms.emplace_back(cookie, boost, /*is_marked=*/true);
   }
 
   void Push(const PostingMeta& cookie, const PostingPositions& positions,

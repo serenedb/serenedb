@@ -774,7 +774,6 @@ struct FetchLocalState {
 };
 
 struct CountLocalState final : public ScanLocalState {
-  uint64_t local_count = 0;
   uint64_t to_emit = 0;
   ColFilterVerify col_verify;
   irs::count::Root::ptr root;

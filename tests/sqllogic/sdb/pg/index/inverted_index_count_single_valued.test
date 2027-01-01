@@ -260,8 +260,8 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 2 of 2
           Granular Range {Field: v(numeric); Range: >=10, <=4000; Posting Lists: 132; Estimated Matches: 21,546; Postings: 8,454}
         Index Filter Execute: Rows: 17,955
-          count::BooleanWindow {Plans: 1; Calls: 21; Rows: 10,773}
-          count::Subtract {Plans: 1; Calls: 11; Rows: 7,182}
+          count::BooleanWindow {Plans: 1; Calls: 20; Rows: 10,773}
+          count::Subtract {Plans: 1; Calls: 10; Rows: 7,182}
 
 
 # A prepared count runs its physical plan again.

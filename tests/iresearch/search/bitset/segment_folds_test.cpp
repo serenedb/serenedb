@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <stdexcept>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -45,6 +46,8 @@ using irs::detail::FoldKey;
 using irs::detail::FoldPtr;
 using irs::detail::FoldReach;
 using irs::detail::FoldReachScope;
+using irs::detail::FoldSplit;
+using irs::detail::JointFold;
 using irs::detail::SegmentFolds;
 
 constexpr irs::doc_id_t kDocs = 1000;
@@ -387,6 +390,214 @@ TEST(SegmentFoldsTest, a_shared_set_pays_off_wherever_the_rows_lie) {
   EXPECT_FALSE(shared(1'953, 4'096, 40'000));
   EXPECT_TRUE(shared(1'953, 4'096, 400'000));
   EXPECT_TRUE(shared(31'250, 128, 1));
+}
+
+class JointFoldTest : public testing::Test {
+ protected:
+  static constexpr uint32_t kThreads = 8;
+  static constexpr irs::doc_id_t kAll = 3'000'000;
+  static constexpr uint32_t kParts = 1'000;
+  static constexpr uint32_t kShift = 18;
+  static constexpr FoldSplit kSplit{
+    .lists_per_part = 1,
+    .parts = kParts,
+    .ranges = ((kAll - 1) >> kShift) + 1,
+    .range_shift = kShift,
+  };
+
+  struct Term {
+    bool is_marked;
+  };
+
+  static bool IsMarked(uint32_t part) { return part % 3 == 0; }
+
+  template<typename Docs>
+  static void ReadPart(uint32_t part, Docs& docs) {
+    constexpr uint32_t kBlock = irs::doc_limits::kBlockSize;
+    const auto at = static_cast<irs::doc_id_t>(part * 2'901);
+    docs.Doc(at);
+    docs.Run(at + 100, kBlock);
+    irs::doc_id_t block[kBlock];
+    for (uint32_t i = 0; i != kBlock; ++i) {
+      block[i] = static_cast<irs::doc_id_t>((part + i * 11'700) % kAll);
+    }
+    if constexpr (requires { docs.template Docs<kBlock>(block, kBlock); }) {
+      docs.template Docs<kBlock>(block, kBlock);
+      docs.template Docs<std::dynamic_extent>(block, 3);
+    } else {
+      for (const auto doc : block) {
+        docs.Doc(doc);
+      }
+    }
+    const uint64_t words[]{uint64_t{1} << 63 | 1, 0, 0xF0F0};
+    docs.Bitset(at + 639 - at % 64, words, 3, at + 1'000);
+  }
+
+  static void ReadRange(irs::doc_id_t begin, irs::doc_id_t end,
+                        BitsetStorage& set) {
+    for (auto doc = begin; doc < end; doc += 50'000) {
+      irs::SetBit(set.Words()[doc / 64], doc % 64);
+    }
+  }
+
+  static BitsetStorage Alone() {
+    BitsetStorage set{kAll};
+    irs::detail::OrBits bits{set.Words()};
+    for (uint32_t part = 0; part != kParts; ++part) {
+      ReadPart(part, bits);
+    }
+    for (uint32_t range = 0; range != kSplit.ranges; ++range) {
+      const auto begin = static_cast<irs::doc_id_t>(range << kShift);
+      ReadRange(begin, std::min(begin + (1 << kShift), kAll), set);
+    }
+    set.Trim();
+    return set;
+  }
+
+  static void ExpectSame(const BitsetStorage& expected, const FoldPtr& set) {
+    ASSERT_TRUE(set);
+    ASSERT_EQ(expected.WordCount(), set->WordCount());
+    EXPECT_TRUE(std::equal(
+      expected.Words(), expected.Words() + expected.WordCount(), set->Words()));
+    ASSERT_TRUE(set->FilledWindows());
+  }
+
+  template<typename Read>
+  static std::vector<FoldPtr> Together(SegmentFolds& folds, Read&& read_part,
+                                       std::atomic_int& failures,
+                                       std::atomic_int& built_alone) {
+    static constexpr int kTerms[4]{};
+    std::vector<FoldPtr> sets(kThreads);
+    std::vector<std::thread> plans;
+    std::atomic_bool go{false};
+    for (auto& set : sets) {
+      plans.emplace_back([&] {
+        go.wait(false);
+        try {
+          set = folds.GetTogether(
+            {.terms = kTerms, .term_count = 4},
+            [&](JointFold& fold) {
+              fold.Join(kAll, kSplit, read_part, ReadRange);
+            },
+            [&] {
+              ++built_alone;
+              return BitsetStorage::Share(Alone(), /*finds_windows=*/true);
+            });
+        } catch (const std::runtime_error&) {
+          ++failures;
+        }
+      });
+    }
+    go = true;
+    go.notify_all();
+    for (auto& plan : plans) {
+      plan.join();
+    }
+    return sets;
+  }
+};
+
+TEST_F(JointFoldTest, threads_build_one_set_together) {
+  SegmentFolds folds{1.0 / kThreads, kThreads};
+  std::atomic_int failures{0};
+  std::atomic_int built_alone{0};
+  const auto sets = Together(
+    folds,
+    [](uint32_t part, JointFold::Splitter& docs) { ReadPart(part, docs); },
+    failures, built_alone);
+  EXPECT_EQ(0, failures);
+  EXPECT_EQ(0, built_alone);
+  ExpectSame(Alone(), sets.front());
+  for (const auto& set : sets) {
+    EXPECT_EQ(sets.front(), set);
+  }
+}
+
+TEST_F(JointFoldTest, marked_lists_get_a_set_of_their_own) {
+  auto split = kSplit;
+  split.has_marks = true;
+  JointFold fold;
+  std::vector<std::thread> threads;
+  for (uint32_t i = 0; i != kThreads; ++i) {
+    threads.emplace_back([&] {
+      fold.Join(
+        kAll, split,
+        [](uint32_t part, JointFold::Splitter& docs) {
+          docs.Begin(Term{IsMarked(part)});
+          ReadPart(part, docs);
+        },
+        [](irs::doc_id_t begin, irs::doc_id_t end, BitsetStorage& set) {
+          ReadRange(begin, end, *set.Marked());
+        });
+    });
+  }
+  for (auto& thread : threads) {
+    thread.join();
+  }
+  ASSERT_FALSE(fold.Failed());
+  const auto set = fold.Publish();
+  ExpectSame(Alone(), set);
+  BitsetStorage marked{kAll};
+  irs::detail::OrBits bits{marked.Words()};
+  for (uint32_t part = 0; part != kParts; ++part) {
+    if (IsMarked(part)) {
+      ReadPart(part, bits);
+    }
+  }
+  for (uint32_t range = 0; range != kSplit.ranges; ++range) {
+    const auto begin = static_cast<irs::doc_id_t>(range << kShift);
+    ReadRange(begin, std::min(begin + (1 << kShift), kAll), marked);
+  }
+  marked.Trim();
+  ASSERT_TRUE(set->Marked());
+  EXPECT_TRUE(std::equal(marked.Words(), marked.Words() + marked.WordCount(),
+                         set->Marked()->Words()));
+}
+
+TEST_F(JointFoldTest, the_others_start_over_when_one_fails) {
+  SegmentFolds folds{1.0 / kThreads, kThreads};
+  std::atomic_int failures{0};
+  std::atomic_int built_alone{0};
+  const auto sets = Together(
+    folds,
+    [](uint32_t part, JointFold::Splitter& docs) {
+      ReadPart(part, docs);
+      if (part == kParts / 2) {
+        throw std::runtime_error{"a list cannot be read"};
+      }
+    },
+    failures, built_alone);
+  EXPECT_EQ(1, failures);
+  EXPECT_EQ(1, built_alone);
+  const auto expected = Alone();
+  for (const auto& set : sets) {
+    if (set) {
+      ExpectSame(expected, set);
+    }
+  }
+}
+
+TEST(SegmentFoldsTest, lists_are_split_between_the_threads_of_a_segment) {
+  const auto split = [](size_t lists, uint32_t docs, double threads) {
+    const auto terms = Lists(lists, docs, kSegment);
+    return irs::detail::SplitFold(
+      std::span<const irs::MultiTermState::Entry>{terms}, threads, kSegment);
+  };
+  EXPECT_EQ(0, split(10'000, 100, 1).ranges);
+  EXPECT_EQ(0, split(100, 100, 16).ranges);
+  for (const double threads : {1.5, 2.0, 16.0, 500.0}) {
+    SCOPED_TRACE(threads);
+    const auto many = split(10'000, 100, threads);
+    EXPECT_EQ(0, many.long_lists);
+    EXPECT_GE(many.parts * many.lists_per_part, 10'000);
+    EXPECT_LT((many.parts - 1) * many.lists_per_part, 10'000);
+    EXPECT_GE(many.ranges, 8);
+    EXPECT_LE(many.ranges, JointFold::kMostRanges);
+    EXPECT_EQ(many.ranges - 1, uint32_t{kSegment - 1} >> many.range_shift);
+    const auto few = split(10, 1'000'000, threads);
+    EXPECT_EQ(10, few.long_lists);
+    EXPECT_EQ(0, few.parts);
+  }
 }
 
 TEST(SegmentFoldsTest, a_plan_on_its_own_builds_its_own_set) {

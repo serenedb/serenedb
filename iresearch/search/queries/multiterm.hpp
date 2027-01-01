@@ -43,7 +43,8 @@ class MultiTermQuery : public QueryBuilderImpl<MultiTermQuery> {
   MultiTermState& State() noexcept { return _state; }
 
   static QueryBuilder::ptr Finish(std::unique_ptr<MultiTermQuery> query,
-                                  const PrepareContext& ctx);
+                                  const PrepareContext& ctx,
+                                  bool prefetches = true);
 
   const MultiTermState& State() const noexcept { return _state; }
 

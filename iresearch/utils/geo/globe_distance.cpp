@@ -256,21 +256,37 @@ double Globe::Distance(const Point& from, const Point& to,
   return GlobeMeter{*this}.Distance(from, to, use_spheroid);
 }
 
-double Globe::ShortestPerRadian(bool use_spheroid) const noexcept {
+double Globe::ShortestPerRadian(bool use_spheroid,
+                                const R1Interval& latitudes) const noexcept {
+  if (!use_spheroid) {
+    return _sphere.Radius();
+  }
+  const auto least = latitudes.Contains(0) ? 0
+                                           : std::min(std::abs(latitudes.lo()),
+                                                      std::abs(latitudes.hi()));
   const auto polar = 1 - _spheroid.Flattening();
-  return use_spheroid ? _spheroid.EquatorialRadius() * polar * polar
-                      : _sphere.Radius();
+  const auto sine = std::sin(least);
+  const auto rest = 1 - (1 - polar * polar) * sine * sine;
+  return _spheroid.EquatorialRadius() * polar * polar /
+         (rest * std::sqrt(rest));
 }
 
-double Globe::LongestPerRadian(bool use_spheroid) const noexcept {
-  return use_spheroid
-           ? _spheroid.EquatorialRadius() / (1 - _spheroid.Flattening())
-           : _sphere.Radius();
+double Globe::LongestPerRadian(bool use_spheroid,
+                               const R1Interval& latitudes) const noexcept {
+  if (!use_spheroid) {
+    return _sphere.Radius();
+  }
+  const auto polar = 1 - _spheroid.Flattening();
+  const auto sine =
+    std::sin(std::max(std::abs(latitudes.lo()), std::abs(latitudes.hi())));
+  return _spheroid.EquatorialRadius() /
+         std::sqrt(1 - (1 - polar * polar) * sine * sine);
 }
 
-S1ChordAngle Globe::ReachOf(double distance, bool use_spheroid) const {
+S1ChordAngle Globe::ReachOf(double distance, bool use_spheroid,
+                            const R1Interval& latitudes) const {
   const auto farthest =
-    distance / ShortestPerRadian(use_spheroid) + kReachSlack;
+    distance / ShortestPerRadian(use_spheroid, latitudes) + kReachSlack;
   return farthest < std::numbers::pi
            ? S1ChordAngle(S1Angle::Radians(farthest)).Successor()
            : S1ChordAngle::Infinity();
@@ -313,12 +329,22 @@ S2LatLngRect BoundsOnGlobe(const GlobeShape& shape) {
   return bounds;
 }
 
+R1Interval LatitudesWithin(const R1Interval& latitudes, S1ChordAngle reach) {
+  constexpr double kSlack = 1e-9;
+  const auto full = S2LatLngRect::FullLat();
+  return reach.length2() < 4
+           ? latitudes.Expanded(reach.radians() + kSlack).Intersection(full)
+           : full;
+}
+
 GlobeSurroundings::GlobeSurroundings(const GlobeShape& shape,
                                      S1ChordAngle reach) {
   if (shape.IsEmpty() || shape.IsEverywhere() || !(reach.length2() < 4)) {
     return;
   }
-  const auto bounds = BoundsOnGlobe(shape).ExpandedByDistance(reach.ToAngle());
+  const auto own = BoundsOnGlobe(shape);
+  _latitudes = LatitudesWithin(own.lat(), reach);
+  const auto bounds = own.ExpandedByDistance(reach.ToAngle());
   constexpr double kSlack = 1e-9;
   _south = bounds.lat_lo().degrees() - kSlack;
   _north = bounds.lat_hi().degrees() + kSlack;
@@ -360,11 +386,13 @@ std::optional<GlobeNearest> GlobeDistance::Between(const GlobeShape& left,
   return closest.Ends();
 }
 
-GlobeReach::GlobeReach(const Globe& globe, double distance,
-                       bool use_spheroid) noexcept
-  : certain{std::max(
-      0.0, distance / globe.LongestPerRadian(use_spheroid) - kDrawingSlack)},
-    possible{distance / globe.ShortestPerRadian(use_spheroid) + kDrawingSlack} {
+GlobeReach::GlobeReach(const Globe& globe, double distance, bool use_spheroid,
+                       const R1Interval& latitudes) noexcept
+  : certain{
+      std::max(0.0, distance / globe.LongestPerRadian(use_spheroid, latitudes) -
+                      kDrawingSlack)},
+    possible{distance / globe.ShortestPerRadian(use_spheroid, latitudes) +
+             kDrawingSlack} {
   constexpr double kRounding = 1e-15;
   const auto gap = [](double angle, double rounding) {
     if (angle >= std::numbers::pi) {
@@ -375,6 +403,28 @@ GlobeReach::GlobeReach(const Globe& globe, double distance,
   };
   certain_gap = gap(certain, -kRounding);
   possible_gap = gap(possible, kRounding);
+  constexpr double kNearest = 1e-8;
+  constexpr double kFarthest = 1.5;
+  constexpr double kMostFlattening = 0.01;
+  const auto& spheroid = globe.OfSpheroid();
+  const auto flattening = use_spheroid ? spheroid.Flattening() : 0;
+  const auto angle = distance / (use_spheroid ? spheroid.EquatorialRadius()
+                                              : globe.OfSphere().Radius());
+  if (!(kNearest < angle && angle < kFarthest) ||
+      flattening > kMostFlattening) {
+    return;
+  }
+  constexpr double kSecondOrder = 8;
+  const auto chord = 2 * std::sin(angle / 2);
+  const auto sine = std::sin(angle);
+  flat_gap = chord * chord;
+  slope = 2 * sine;
+  bend = std::cos(angle);
+  per_across = flattening / 2 * (3 * sine + angle) / flat_gap;
+  per_along = flattening / 4 * (3 * sine - angle) / (1 + bend);
+  slack = 2.1 * chord *
+          (kSecondOrder * flattening * flattening * angle + kDrawingSlack +
+           kRounding);
 }
 
 std::optional<bool> GlobeDistance::IsNear(const SeenPoint& seen,

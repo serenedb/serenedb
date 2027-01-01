@@ -48,7 +48,7 @@ RESULT_COLLECTOR (rows=0)
             Must Not
               Terms {Field: body(string); Values: 'city'}
         Index Filter Execute: Rows: 17,142
-          count::BooleanWindow {Plans: 1; Calls: 3; Rows: 17,142}
+          count::BooleanWindow {Plans: 1; Calls: 2; Rows: 17,142}
 
 
 query
@@ -67,7 +67,7 @@ RESULT_COLLECTOR (rows=0)
             Terms {Field: body(string); Values: 'city'}
             Terms {Field: body(null)}
         Index Filter Execute: Rows: 62,856
-          count::Subtract {Plans: 1; Calls: 3; Rows: 62,856}
+          count::Subtract {Plans: 1; Calls: 2; Rows: 62,856}
 
 
 query
@@ -86,7 +86,7 @@ RESULT_COLLECTOR (rows=0)
             Should {Min Match: 2}
               Terms {Field: body(string); Values: 'city', 'town', 'york'}
         Index Filter Execute: Rows: 54,286
-          count::BooleanWindow {Plans: 1; Calls: 3; Rows: 54,286}
+          count::BooleanWindow {Plans: 1; Calls: 2; Rows: 54,286}
 
 
 query
@@ -105,7 +105,7 @@ RESULT_COLLECTOR (rows=0)
             Terms {Field: id(numeric); Values: 5}
             Terms {Field: body(string); Values: 'city'}
         Index Filter Execute: Rows: 37,145
-          count::Subtract {Plans: 1; Calls: 3; Rows: 37,145}
+          count::Subtract {Plans: 1; Calls: 2; Rows: 37,145}
 
 
 query
@@ -178,7 +178,7 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 1 of 1
           Term {Field: body(string); Value: city; Posting Lists: 1; Estimated Matches: 37,144; Postings: 37,144}
         Index Filter Execute: Rows: 37,144
-          count::TermCount {Plans: 1; Calls: 3; Rows: 37,144}
+          count::TermCount {Plans: 1; Calls: 2; Rows: 37,144}
 
 
 statement ok
@@ -369,7 +369,7 @@ RESULT_COLLECTOR (rows=0)
             Terms {Field: body(string); Values: 'city'}
             Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 16,667; Postings: 66,667}
         Index Filter Execute: Rows: 16,667
-          count::BooleanWindow {Plans: 1; Calls: 3; Rows: 16,667}
+          count::BooleanWindow {Plans: 1; Calls: 2; Rows: 16,667}
             fill::Impl<fill::WalkDocs> {Filter: Phrase; Plans: 1; Calls: 13; Rows: 16,667}
 
 

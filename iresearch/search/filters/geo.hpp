@@ -96,12 +96,6 @@ class CellLists {
 
 class GeoFilter;
 
-enum class MatchInside : uint8_t {
-  Unknown,
-  Points,
-  Shapes,
-};
-
 struct GeoFilterOptions {
   using FilterType = GeoFilter;
 
@@ -119,7 +113,7 @@ struct GeoFilterOptions {
   std::vector<geo::StoredCells::Mark> marks;
   field_id store_field_id{irs::field_limits::invalid()};
   std::shared_ptr<const GeoCheck> check;
-  MatchInside match_inside = MatchInside::Unknown;
+  bool match_inside = false;
   bool is_checked_later = false;
 };
 

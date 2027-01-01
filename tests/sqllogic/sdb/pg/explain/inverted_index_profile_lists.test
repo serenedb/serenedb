@@ -54,7 +54,7 @@ RESULT_COLLECTOR (rows=0)
               Phrase {Field: body(string); Parts: "Term:w5(0, 0); Term:y5(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800}
               Phrase {Field: body(string); Parts: "Term:w6(0, 0); Term:y6(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800}
         Index Filter Execute: Rows: 40
-          count::Walk<lead::BooleanSparse> {Plans: 1; Calls: 3; Rows: 40}
+          count::Walk<lead::BooleanSparse> {Plans: 1; Calls: 2; Rows: 40}
             probe::Impl<probe::BooleanSparse> {Filter: Or; Plans: 1; Calls: 44; Timed: 1; Rows: 40}
               probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 44; Timed: 1; Rows: 10}
               probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 34; Timed: 1; Rows: 10}
@@ -86,7 +86,7 @@ RESULT_COLLECTOR (rows=0)
                 Phrase {Field: body(string); Parts: "Term:w5(0, 0); Term:y5(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800}
                 Phrase {Field: body(string); Parts: "Term:y5(0, 0); Term:z(1, 1);"; Posting Lists: 2; Estimated Matches: 401; Postings: 4,400}
         Index Filter Execute: Rows: 20
-          count::Walk<lead::BooleanSparse> {Plans: 1; Calls: 3; Rows: 20}
+          count::Walk<lead::BooleanSparse> {Plans: 1; Calls: 2; Rows: 20}
             probe::Impl<probe::BooleanSparse> {Filter: Bool; Plans: 1; Calls: 100; Timed: 3; Rows: 20}
               probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Rows: 10}
               probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Rows: 10}
@@ -118,7 +118,7 @@ RESULT_COLLECTOR (rows=0)
               Phrase {Field: body(string); Parts: "Term:w5(0, 0); Term:y5(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800}
               Phrase {Field: body(string); Parts: "Term:w6(0, 0); Term:y6(1, 1);"; Posting Lists: 2; Estimated Matches: 127; Postings: 800}
         Index Filter Execute: Rows: 60
-          count::Walk<lead::BooleanSparse> {Plans: 1; Calls: 3; Rows: 60}
+          count::Walk<lead::BooleanSparse> {Plans: 1; Calls: 2; Rows: 60}
             probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 100; Timed: 3; Rows: 10}
             probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 90; Timed: 3; Rows: 10}
             probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 80; Timed: 3; Rows: 10}

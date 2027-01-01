@@ -44,13 +44,13 @@ class GeoVerifier {
  public:
   GeoVerifier(const ColumnReader* stored, const SegmentReader& reader,
               const GeoCheck& check, const DoubtfulDocs& doubtful,
-              doc_id_t docs_count)
+              doc_id_t docs_count, detail::SegmentFolds* folds)
     : _worker{check.Start()} {
     if (stored) {
       _cursor.emplace(reader, *stored);
     }
     if (doubtful.docs) {
-      _doubtful.emplace(doubtful, docs_count);
+      _doubtful.emplace(doubtful, docs_count, folds);
     }
   }
 
@@ -147,18 +147,23 @@ class GeoQuery : public QueryBuilderImpl<GeoQuery> {
     const SegmentReader* reader = nullptr;
     const GeoCheck* check = nullptr;
     const DoubtfulDocs* doubtful = nullptr;
+    detail::SegmentFolds* folds = nullptr;
     doc_id_t docs_count = 0;
 
     GeoVerifier Make() const {
-      return {stored, *reader, *check, *doubtful, docs_count};
+      return {stored, *reader, *check, *doubtful, docs_count, folds};
     }
   };
 
   const QueryBuilder& Candidates() const noexcept { return *_candidates; }
 
   Recipe MakeRecipe() const {
-    return {_segment.Column(_store_field_id), &_segment.Base().Reader(),
-            _check.get(), &_doubtful, static_cast<doc_id_t>(_segment.Docs())};
+    return {_segment.Column(_store_field_id),
+            &_segment.Base().Reader(),
+            _check.get(),
+            &_doubtful,
+            detail::gFoldReach.folds,
+            static_cast<doc_id_t>(_segment.Docs())};
   }
 
   void Visit(PreparedStateVisitor&, score_t) const final {}

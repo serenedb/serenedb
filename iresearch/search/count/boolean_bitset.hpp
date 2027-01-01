@@ -68,7 +68,7 @@ class BooleanBitset : public Root {
         }
         total += _table.CountAndClear(at * kBits, batch, n);
       }
-      return total;
+      return total + _table.CountWaiting();
     } else {
       return CountBitRange(words, lo, hi);
     }

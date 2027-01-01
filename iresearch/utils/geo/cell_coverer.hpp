@@ -88,8 +88,8 @@ struct FaceVertices {
 
 class ShapeCoverer {
  public:
-  void Cover(const GlobeShape& shape, uint32_t most,
-             std::vector<S2CellId>& cells);
+  [[nodiscard]] bool Cover(const GlobeShape& shape, uint32_t most,
+                           std::vector<S2CellId>& cells);
 
  private:
   struct Piece {

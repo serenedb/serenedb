@@ -20,7 +20,10 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <memory>
 #include <span>
@@ -102,6 +105,7 @@ inline constexpr double kPlanProbeCost = 3.0;
 inline constexpr double kPlanMissCost = 1.0;
 inline constexpr double kPlanClusterCost = 8.0;
 inline constexpr uint64_t kPlanReadCost = 32;
+inline constexpr uint64_t kLeastJointRead = uint64_t{1} << 16;
 inline constexpr double kFoldMargin = 1.25;
 inline constexpr double kFoldProbeMargin = 1.7;
 inline constexpr double kFoldExcludeMargin = 2.0;
@@ -304,12 +308,21 @@ ListExtents ExtentsOf(Terms terms, doc_id_t docs_count) {
   return folds ? folds->Extents(TermsKey(terms), sum) : sum();
 }
 
+inline double OwnPartOfFold(double read) noexcept {
+  constexpr double kSplitCost = 2;
+  const auto* const folds = gFoldReach.folds;
+  return folds && read >= kLeastJointRead
+           ? std::min(kSplitCost / folds->Threads(), 1.0)
+           : 1.0;
+}
+
 template<typename Terms>
 bool SharedFoldIsFaster(Terms terms, double share, doc_id_t docs_count) {
   const auto lists = ExtentsOf(terms, docs_count);
   const auto planned = kPlanListCost * static_cast<double>(terms.size()) +
                        kPlanVisitCost * share * lists.windows;
-  return planned >= kFoldMargin * ((1.0 - share) * lists.read + lists.build);
+  const auto extra = std::max(OwnPartOfFold(lists.read) - share, 0.0);
+  return planned >= kFoldMargin * (extra * lists.read + lists.build);
 }
 
 template<typename Terms>
@@ -337,7 +350,8 @@ bool FoldProbeIsFaster(std::span<const Term> terms, double interrogations,
   const auto probed =
     kPlanListCost * (1.0 - share) * static_cast<double>(terms.size()) +
     share * interrogations * lists.probe;
-  return probed >= margin * (lists.read + lists.build);
+  return probed >=
+         margin * (OwnPartOfFold(lists.read) * lists.read + lists.build);
 }
 
 template<typename Term>
@@ -432,11 +446,33 @@ BitsetBuckets DisjunctionBuckets(std::span<const Term> terms,
 }
 
 template<typename Term>
+bool HasMarks(std::span<const Term> terms) noexcept {
+  if constexpr (requires(const Term& term) { term.is_marked; }) {
+    return absl::c_any_of(terms,
+                          [](const Term& term) { return term.is_marked; });
+  } else {
+    return false;
+  }
+}
+
+template<typename Term>
 BitsetStorage TermsBitset(std::span<const Term> terms, const TermReader* field,
                           const duckdb::InputFile* doc, doc_id_t docs_count) {
   BitsetStorage set{docs_count};
+  const bool has_marks = HasMarks(terms);
+  if (has_marks) {
+    set.Mark(BitsetStorage{docs_count});
+  }
   Resolve(doc, [&]<typename Input> {
     PostingReader<Input> reader{doc};
+    if constexpr (requires(const Term& term) { term.is_marked; }) {
+      if (has_marks) {
+        OrMarkedBits bits{set};
+        ReadTerms(terms, field, reader, bits);
+        set.AddMarked(0, set.WordCount());
+        return;
+      }
+    }
     OrBits bits{set.Words()};
     ReadTerms(terms, field, reader, bits);
   });
@@ -445,12 +481,86 @@ BitsetStorage TermsBitset(std::span<const Term> terms, const TermReader* field,
 }
 
 template<typename Term>
+FoldSplit SplitFold(std::span<const Term> terms, double threads,
+                    doc_id_t docs_count) noexcept {
+  constexpr uint32_t kLeastRanges = 16;
+  constexpr uint64_t kRangesPerThread = 4;
+  constexpr uint64_t kPartsPerThread = 32;
+  constexpr uint64_t kDocsPerRange = doc_limits::kBlockSize / 2;
+  const auto fillers = static_cast<uint64_t>(std::ceil(threads));
+  if (fillers < 2 ||
+      SumDocs(terms) + kPlanReadCost * terms.size() < kLeastJointRead) {
+    return {};
+  }
+  const auto last = static_cast<uint32_t>(docs_count - 1);
+  FoldSplit split;
+  split.range_shift = std::max(
+    std::countr_zero(static_cast<uint32_t>(kWindowDocs)),
+    std::bit_width(last) -
+      std::countr_zero(std::bit_ceil(std::clamp<uint64_t>(
+        kRangesPerThread * fillers, kLeastRanges, JointFold::kMostRanges))));
+  split.ranges = (last >> split.range_shift) + 1;
+  while (split.long_lists != terms.size() &&
+         CookieOf(terms[split.long_lists]).docs_count >=
+           kDocsPerRange * split.ranges) {
+    ++split.long_lists;
+  }
+  split.has_marks = HasMarks(terms);
+  const auto short_lists = terms.size() - split.long_lists;
+  split.lists_per_part = short_lists / (kPartsPerThread * fillers) + 1;
+  split.parts = static_cast<uint32_t>((short_lists + split.lists_per_part - 1) /
+                                      split.lists_per_part);
+  return split;
+}
+
+template<typename Term>
 FoldPtr FoldTerms(std::span<const Term> terms, const TermReader* field,
                   const duckdb::InputFile* doc, doc_id_t docs_count) {
-  return MakeFold(TermsKey(terms), [&](bool shared) {
+  const auto key = TermsKey(terms);
+  const auto alone = [&](bool shared) {
     return BitsetStorage::Share(TermsBitset(terms, field, doc, docs_count),
                                 shared);
-  });
+  };
+  auto* const folds = gFoldReach.folds;
+  const auto split = folds && !folds->Has(key)
+                       ? SplitFold(terms, folds->Threads(), docs_count)
+                       : FoldSplit{};
+  if (split.ranges == 0) {
+    return MakeFold(key, alone);
+  }
+  const FoldReachScope whole{0};
+  return folds->GetTogether(
+    key,
+    [&](JointFold& fold) {
+      const auto long_lists = terms.first(split.long_lists);
+      const auto short_lists = terms.subspan(split.long_lists);
+      Resolve(doc, [&]<typename Input> {
+        PostingReader<Input> reader{doc};
+        fold.Join(
+          docs_count, split,
+          [&](uint32_t part, JointFold::Splitter& docs) {
+            const auto first = part * split.lists_per_part;
+            ReadTerms(
+              short_lists.subspan(first, std::min(split.lists_per_part,
+                                                  short_lists.size() - first)),
+              field, reader, docs);
+          },
+          [&](doc_id_t begin, doc_id_t end, BitsetStorage& set) {
+            const auto at = static_cast<uint32_t>(begin) / BitsetStorage::kBits;
+            for (const auto& term : long_lists) {
+              const auto& own = FieldOf(term, field);
+              auto* words = set.Words();
+              if constexpr (requires { term.is_marked; }) {
+                words = term.is_marked ? set.Marked()->Words() : words;
+              }
+              PostingFill<Input>{CookieOf(term), doc, LayoutOf(own),
+                                 BoundsOf(own), FreqOf(own)}
+                .FillOr(begin, end, words + at);
+            }
+          });
+      });
+    },
+    [&] { return alone(/*shared=*/true); });
 }
 
 template<typename Result, typename Term>

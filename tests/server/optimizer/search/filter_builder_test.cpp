@@ -555,8 +555,8 @@ irs::geo::CellSearch::ptr NearOnPlane(
 }
 
 irs::geo::SearchReach ReachOf(double distance) {
-  return irs::geo::SearchReach::Of(
-    irs::geo::Globe{irs::geo::Spheroid{6378137, 1 / 298.257223563}}, distance);
+  return {irs::geo::Globe{irs::geo::Spheroid{6378137, 1 / 298.257223563}},
+          distance};
 }
 
 irs::geo::CellSearch::ptr NearOnGlobe(

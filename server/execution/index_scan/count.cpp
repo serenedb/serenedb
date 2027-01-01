@@ -31,14 +31,6 @@ namespace {
 
 constexpr uint64_t kEmitSlice = 64 * STANDARD_VECTOR_SIZE;
 
-void FinishRoot(CountLocalState& l) {
-  if (l.root) {
-    l.local_count += l.root->Finish();
-    l.root.reset();
-    l.root_seg = std::numeric_limits<uint32_t>::max();
-  }
-}
-
 uint64_t ClaimCounted(ScanGlobalState& g) {
   auto counted = g.counted.load(std::memory_order_relaxed);
   uint64_t take = 0;
@@ -49,42 +41,44 @@ uint64_t ClaimCounted(ScanGlobalState& g) {
   return take;
 }
 
+uint64_t CountUnit(ScanGlobalState& g, CountLocalState& l) {
+  const auto& unit = l.unit;
+  const auto& sub = g.reader[unit.seg];
+  if (unit.whole && l.seg_cls.active.empty() && !g.ClaimedWhere() &&
+      !g.vector_scorer) {
+    return sub.LiveDocs();
+  }
+  const auto range = g.RangeOf(unit);
+  if (!l.root || l.root_seg != unit.seg || range.begin < l.root_end) {
+    l.root.reset();
+    const auto& seg_query = EnsureSegmentQuery(g, &l, unit.seg);
+    auto* table = BeginVerify(l.col_verify, sub, g, l);
+    l.root = irs::count::MakeRoot(
+      seg_query, {.table = table, .span = g.UnitSpan(unit), .partial = true});
+    EnsurePlanned(l.root != nullptr);
+    l.root_seg = unit.seg;
+  }
+  l.root_end = range.end;
+  const auto counted = l.root->Run(range.begin, range.end);
+  return counted + l.root->Finish();
+}
+
 }  // namespace
 
 void RunCountScan(duckdb::TableFunctionInput&, ScanGlobalState& g,
                   CountLocalState& l, duckdb::DataChunk& output) {
-  while (NextLiveUnit(g, l)) {
-    const auto& unit = l.unit;
-    const auto& sub = g.reader[unit.seg];
-    if (unit.whole && l.seg_cls.active.empty() && !g.ClaimedWhere() &&
-        !g.vector_scorer) {
-      l.local_count += sub.LiveDocs();
-    } else {
-      const auto range = g.RangeOf(unit);
-      if (l.root_seg != unit.seg || range.begin < l.root_end) {
-        FinishRoot(l);
-        const auto& seg_query = EnsureSegmentQuery(g, &l, unit.seg);
-        auto* table = BeginVerify(l.col_verify, sub, g, l);
-        auto plan = irs::count::MakeRoot(
-          seg_query,
-          {.table = table, .span = g.UnitSpan(unit), .partial = true});
-        EnsurePlanned(plan != nullptr);
-        l.root = std::move(plan);
-        l.root_seg = unit.seg;
-      }
-      l.local_count += l.root->Run(range.begin, range.end);
-      l.local_count += l.root->Finish();
-      l.root_end = range.end;
+  while (l.to_emit == 0) {
+    if (!NextLiveUnit(g, l)) {
+      l.root.reset();
+      l.to_emit = ClaimCounted(g);
+      break;
     }
+    const auto counted = CountUnit(g, l);
     FinishUnit(g, l);
-  }
-  FinishRoot(l);
-  if (l.local_count != 0) {
-    g.counted.fetch_add(std::exchange(l.local_count, 0),
-                        std::memory_order_relaxed);
-  }
-  if (l.to_emit == 0) {
-    l.to_emit = ClaimCounted(g);
+    l.to_emit = std::min(counted, kEmitSlice);
+    if (l.to_emit != counted) {
+      g.counted.fetch_add(counted - l.to_emit, std::memory_order_relaxed);
+    }
   }
   const auto batch = std::min<uint64_t>(l.to_emit, STANDARD_VECTOR_SIZE);
   l.to_emit -= batch;

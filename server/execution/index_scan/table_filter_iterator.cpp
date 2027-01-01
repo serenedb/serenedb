@@ -306,6 +306,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
       .extract = std::move(extract),
       .source = spec.source,
       .found = spec.source ? spec.doubtful : nullptr,
+      .folds = spec.folds,
     });
   }
 }
@@ -382,6 +383,10 @@ void ColFilterChain::FinishBind() {
     }
   }
   _point_reads = ClassifyPointReads();
+  _point_density = 1;
+  for (const auto& c : _cols) {
+    _point_density = std::max(_point_density, c.reader->PointDensity());
+  }
   _picks_rows =
     absl::c_none_of(
       _cols,
@@ -617,10 +622,11 @@ const uint64_t* ColFilterChain::DoubtfulAmong(Col& f, irs::doc_id_t begin,
                                               irs::doc_id_t end,
                                               duckdb::idx_t rows) {
   if (const auto* found = std::exchange(f.found, nullptr)) [[unlikely]] {
-    if (const auto* own = FindIf(*found, [&](const DoubtfulDocs& docs) {
-          return docs.filter == f.source;
-        })) {
-      f.doubtful.emplace(*own, _docs_count);
+    if (const auto* own = FindIf(
+          *found,
+          [&](const DoubtfulDocs& docs) { return docs.filter == f.source; });
+        own && own->docs) {
+      f.doubtful.emplace(*own, _docs_count, f.folds);
     }
   }
   return f.doubtful ? f.doubtful->IfWorthListing(begin, end, rows) : nullptr;
@@ -662,6 +668,109 @@ duckdb::idx_t ColFilterChain::CheckDoubtful(const uint64_t* doubtful,
   return kept;
 }
 
+bool ColFilterChain::IsCheckedAhead(Col& f, const uint64_t* doubtful,
+                                    uint64_t anchor, duckdb::idx_t span,
+                                    const duckdb::SelectionVector& sel,
+                                    duckdb::idx_t survivors) {
+  constexpr duckdb::idx_t kFew = 64;
+  const auto end = anchor + span;
+  if (f.ahead_from <= anchor && end <= f.ahead_to) {
+    return true;
+  }
+  if (f.state->can_throw) {
+    return false;
+  }
+  const auto density = f.reader->PointDensity();
+  const auto inside = CountBitRange(doubtful, anchor, end);
+  if (inside * density > span) {
+    return false;
+  }
+  duckdb::idx_t asked = 0;
+  for (duckdb::idx_t k = 0; k != survivors; ++k) {
+    const auto row = anchor + sel.get_index(k);
+    asked += CheckBit(doubtful[row / 64], row % 64);
+  }
+  if (4 * asked < 3 * inside) {
+    return false;
+  }
+  const bool goes_on = f.ahead_from <= anchor && anchor <= f.ahead_to + span;
+  f.ahead_count = std::clamp<duckdb::idx_t>(
+    goes_on ? 2 * f.ahead_count : 0, std::max<duckdb::idx_t>(inside, kFew),
+    STANDARD_VECTOR_SIZE);
+  const auto limit = std::max<uint64_t>(
+    std::min<uint64_t>(f.reader->RowGroupEnd(anchor), f.reader->RowCount()),
+    end);
+  doubtful = f.doubtful->Until(static_cast<doc_id_t>(limit));
+  std::array<doc_id_t, STANDARD_VECTOR_SIZE> rows;
+  duckdb::idx_t n = 0;
+  f.ahead_from = anchor;
+  f.ahead_to = limit;
+  constexpr uint64_t kStep = STANDARD_VECTOR_SIZE / 64;
+  for (auto w = anchor / 64; w * 64 < limit && n != f.ahead_count; ++w) {
+    if (w % kStep == 0 && w * 64 >= end &&
+        CountBitRange(doubtful, w * 64,
+                      std::min<uint64_t>((w + kStep) * 64, limit)) *
+            density >
+          STANDARD_VECTOR_SIZE) {
+      f.ahead_to = w * 64;
+      break;
+    }
+    auto word = doubtful[w];
+    if (w == anchor / 64) {
+      word &= ~uint64_t{0} << (anchor % 64);
+    }
+    for (; word != 0 && n != f.ahead_count; word &= word - 1) {
+      const auto row = w * 64 + std::countr_zero(word);
+      if (row >= limit) {
+        break;
+      }
+      rows[n++] = static_cast<doc_id_t>(row);
+    }
+  }
+  if (n == f.ahead_count) {
+    f.ahead_to = std::max<uint64_t>(rows[n - 1] + 1, end);
+  }
+  f.failed_ahead.clear();
+  if (n == 0) {
+    return true;
+  }
+  auto& points = PointsOf(f);
+  auto& values = f.point_scratch->Reset();
+  points.FetchRows({rows.data(), n}, values, 0);
+  duckdb::SelectionVector passed;
+  auto approved = n;
+  const auto kept = codecs::FilterRows(passed, values, *f.state, n, approved);
+  for (duckdb::idx_t k = 0, next = 0; kept != n && k != n; ++k) {
+    if (next != kept && passed.get_index(next) == k) {
+      ++next;
+    } else {
+      f.failed_ahead.push_back(rows[k]);
+    }
+  }
+  return true;
+}
+
+duckdb::idx_t ColFilterChain::DropFailedAhead(
+  const Col& f, uint64_t anchor, duckdb::idx_t span,
+  const duckdb::SelectionVector& sel, duckdb::idx_t survivors) {
+  auto failed =
+    absl::c_lower_bound(f.failed_ahead, static_cast<doc_id_t>(anchor));
+  const auto end = f.failed_ahead.end();
+  if (failed == end || static_cast<uint64_t>(*failed) >= anchor + span) {
+    return survivors;
+  }
+  duckdb::idx_t kept = 0;
+  for (duckdb::idx_t k = 0; k != survivors; ++k) {
+    const auto row = static_cast<doc_id_t>(anchor + sel.get_index(k));
+    while (failed != end && *failed < row) {
+      ++failed;
+    }
+    _checked.set_index(kept, k);
+    kept += failed == end || *failed != row;
+  }
+  return kept;
+}
+
 duckdb::idx_t ColFilterChain::ApplyToDoubtful(Col& f, const uint64_t* doubtful,
                                               uint64_t anchor,
                                               duckdb::idx_t span,
@@ -673,6 +782,13 @@ duckdb::idx_t ColFilterChain::ApplyToDoubtful(Col& f, const uint64_t* doubtful,
   };
   const auto kept = [&] {
     if (f.output_slots.empty()) {
+      if (IsCheckedAhead(f, doubtful, anchor, span, sel, survivors)) {
+        _certain_rows +=
+          survivors -
+          std::min<duckdb::idx_t>(
+            CountBitRange(doubtful, anchor, anchor + span), survivors);
+        return DropFailedAhead(f, anchor, span, sel, survivors);
+      }
       return CheckDoubtful<true>(
         doubtful, survivors, row_at,
         [&](duckdb::idx_t asked, duckdb::SelectionVector& passed) {
@@ -813,8 +929,7 @@ bool ColFilterChain::PicksRows(const irs::doc_id_t* docs,
                                duckdb::idx_t n) const noexcept {
   const uint32_t first = docs[0];
   const uint32_t last = docs[n - 1];
-  return _picks_rows &&
-         (n == 1 || n * column_internal::kPointDensity <= last - first);
+  return _picks_rows && (n == 1 || n * _point_density <= last - first);
 }
 
 duckdb::idx_t ColFilterChain::PickRows(irs::doc_id_t* docs,
@@ -1056,20 +1171,19 @@ bool ColFilterChain::AdmitRow(uint64_t row) {
   return true;
 }
 
-template<bool Keep>
-duckdb::idx_t ColFilterChain::PickMask(
-  uint32_t base, std::conditional_t<Keep, const uint64_t*, uint64_t*> mask,
-  duckdb::idx_t words, utils::Need<Keep, uint64_t*> out) {
+bool ColFilterChain::PicksMask(const uint64_t* mask,
+                               duckdb::idx_t words) const noexcept {
+  return _picks_rows && CountBits(mask, words) * _point_density <= words * 64;
+}
+
+duckdb::idx_t ColFilterChain::PickMask(uint32_t base, const uint64_t* mask,
+                                       duckdb::idx_t words, uint64_t* out) {
   std::array<doc_id_t, STANDARD_VECTOR_SIZE> docs;
   duckdb::idx_t n = 0;
   SDB_ASSERT(words <= docs.size());
   for (duckdb::idx_t w = 0; w != words; ++w) {
     const auto word = mask[w];
-    if constexpr (Keep) {
-      out[w] = 0;
-    } else {
-      mask[w] = 0;
-    }
+    out[w] = 0;
     ForEachSetBit(word, [&](uint32_t bit) IRS_FORCE_INLINE {
       docs[n++] = static_cast<doc_id_t>(base + w * 64 + bit);
     });
@@ -1078,13 +1192,18 @@ duckdb::idx_t ColFilterChain::PickMask(
     return 0;
   }
   n = PickRows(docs.data(), nullptr, n);
-  if constexpr (Keep) {
-    for (duckdb::idx_t k = 0; k != n; ++k) {
-      const auto bit = static_cast<uint32_t>(docs[k]) - base;
-      out[bit / 64] |= uint64_t{1} << (bit % 64);
-    }
+  for (duckdb::idx_t k = 0; k != n; ++k) {
+    const auto bit = static_cast<uint32_t>(docs[k]) - base;
+    out[bit / 64] |= uint64_t{1} << (bit % 64);
   }
   return n;
+}
+
+duckdb::idx_t ColFilterChain::CountWaiting() {
+  const auto n = _waiting.size();
+  const auto kept = n == 0 ? 0 : PickRows(_waiting.data(), nullptr, n);
+  _waiting.clear();
+  return kept;
 }
 
 template<bool Keep>
@@ -1092,9 +1211,10 @@ duckdb::idx_t ColFilterChain::WalkMask(
   uint32_t base, std::conditional_t<Keep, const uint64_t*, uint64_t*> mask,
   duckdb::idx_t words, utils::Need<Keep, uint64_t*> out) {
   SDB_ASSERT(!Empty());
-  if (_picks_rows &&
-      CountBits(mask, words) * column_internal::kPointDensity <= words * 64) {
-    return PickMask<Keep>(base, mask, words, out);
+  if constexpr (Keep) {
+    if (PicksMask(mask, words)) {
+      return PickMask(base, mask, words, out);
+    }
   }
   duckdb::idx_t total = 0;
   const auto* const window_col = WindowColumn();
@@ -1226,7 +1346,20 @@ duckdb::idx_t ColFilterChain::CountMask(irs::doc_id_t base, uint64_t* mask,
     }
     _certain_rows += sure;
   }
-  return sure + WalkMask<false>(base, mask, words, {});
+  if (!PicksMask(mask, words)) {
+    const auto before = CountWaiting();
+    return sure + before + WalkMask<false>(base, mask, words, {});
+  }
+  auto kept = sure;
+  for (duckdb::idx_t w = 0; w != words; ++w) {
+    ForEachSetBit(std::exchange(mask[w], 0), [&](uint32_t bit) {
+      if (_waiting.size() == STANDARD_VECTOR_SIZE) {
+        kept += CountWaiting();
+      }
+      _waiting.push_back(static_cast<doc_id_t>(base + w * 64 + bit));
+    });
+  }
+  return kept;
 }
 
 duckdb::idx_t ColFilterChain::FilterMask(irs::doc_id_t base, const uint64_t* in,

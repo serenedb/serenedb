@@ -51,7 +51,7 @@ RESULT_COLLECTOR (rows=0)
             Terms {Field: body(string); Values: 'rare'}
             Phrase {Field: body(string); Parts: "Term:york(0, 0); Term:city(1, 1);"; Posting Lists: 2; Estimated Matches: 27,368; Postings: 91,430}
         Index Filter Execute: Rows: 38
-          count::Walk<lead::BooleanSparse> {Plans: 1; Calls: 3; Rows: 38}
+          count::Walk<lead::BooleanSparse> {Plans: 1; Calls: 2; Rows: 38}
             probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 101; Timed: 3; Rows: 38}
 
 
@@ -140,7 +140,7 @@ RESULT_COLLECTOR (rows=0)
               Must Not
                 Terms {Field: body(string); Values: 'pad'}
         Index Filter Execute: Rows: 31,428
-          count::BooleanWindow {Plans: 1; Calls: 3; Rows: 31,428}
+          count::BooleanWindow {Plans: 1; Calls: 2; Rows: 31,428}
             fill::Impl<fill::WalkDocs> {Filter: And; Plans: 1; Calls: 25; Rows: 31,428}
               lead::Impl<lead::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 31,429; Timed: 969; Rows: 31,428}
               probe::Impl<probe::BooleanSparse> {Filter: Or; Plans: 1; Calls: 31,428; Timed: 969; Rows: 31,428}
@@ -191,7 +191,7 @@ RESULT_COLLECTOR (rows=0)
             Starts With {Field: body(string); Prefix: ci; Posting Lists: 1; Estimated Matches: 37,144; Postings: 37,144}
             Levenshtein {Field: body(string); Target: tovn; Max Terms: 50; Posting Lists: 1; Estimated Matches: 24,674; Postings: 24,674}
         Index Filter Execute: Rows: 3,377
-          count::Subtract {Plans: 1; Calls: 3; Rows: 3,377}
+          count::Subtract {Plans: 1; Calls: 2; Rows: 3,377}
 
 
 query
@@ -208,7 +208,7 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 1 of 1
           NGram Similarity {Field: body(string); NGrams: newyorkcity; Threshold: 0.5; Estimated Matches: 100,000}
         Index Filter Execute: Rows: 54,286
-          count::Walk<lead::TwoPhase> {Plans: 1; Calls: 3; Rows: 54,286}
+          count::Walk<lead::TwoPhase> {Plans: 1; Calls: 2; Rows: 54,286}
 
 
 query
@@ -225,7 +225,7 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 1 of 1
           Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:city(1, 1);"; Slop: 1; Posting Lists: 2; Estimated Matches: 19,155; Postings: 68,572}
         Index Filter Execute: Rows: 14,286
-          count::Walk<lead::TwoPhase> {Plans: 1; Calls: 3; Rows: 14,286}
+          count::Walk<lead::TwoPhase> {Plans: 1; Calls: 2; Rows: 14,286}
 
 
 query

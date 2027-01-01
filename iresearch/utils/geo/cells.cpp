@@ -202,9 +202,8 @@ double WithSlack(double distance) noexcept {
 }
 
 constexpr Effort OnPlane(bool points_only) noexcept {
-  return points_only
-           ? Effort{.rows_to_split = 256, .coarsest = 1, .joins_ends = true}
-           : Effort{};
+  return points_only ? Effort{.rows_to_split = 256, .joins_ends = true}
+                     : Effort{};
 }
 
 constexpr Effort OnGlobe(bool are_cheap) noexcept {
@@ -254,7 +253,7 @@ class PlaneRegion final : public CellRegion {
 
   Effort WorthwhileEffort() const noexcept final {
     if (_shape && !_shape->HasAreas() && _distance == 0) {
-      return {.rows_to_split = 32, .coarsest = 1};
+      return {.rows_to_split = 32};
     }
     auto effort = OnPlane(_points_only);
     if (!_shape) {
@@ -476,6 +475,26 @@ GlobePlace PlaceOf(const GeometryRow& row, Extent extent) {
   return {std::move(shape), point};
 }
 
+struct ReachAround {
+  ReachAround(const GlobePlace& place, const SearchReach& wanted)
+    : ReachAround{
+        wanted,
+        LatitudesWithin(
+          place.point
+            ? R1Interval::FromPoint(S2LatLng::Latitude(*place.point).radians())
+            : BoundsOnGlobe(*place.shape).lat(),
+          wanted.globe.ReachOf(wanted.distance, wanted.use_spheroid))} {}
+
+  S1ChordAngle farthest;
+  GlobeReach reach;
+
+ private:
+  ReachAround(const SearchReach& wanted, const R1Interval& latitudes)
+    : farthest{
+        wanted.globe.ReachOf(wanted.distance, wanted.use_spheroid, latitudes)},
+      reach{wanted.globe, wanted.distance, wanted.use_spheroid, latitudes} {}
+};
+
 class DistanceToPlace {
  public:
   explicit DistanceToPlace(const GlobePlace& place) : _place{place} {}
@@ -545,10 +564,113 @@ class DistanceToPlace {
   std::optional<S2ClosestEdgeQuery> _edges;
 };
 
+std::optional<Box> LonLatOf(S2CellId cell) noexcept {
+  const auto box = PlaneCells::BoxOf(cell);
+  const Box rows{{std::max(box.low.x, -180.0), std::max(box.low.y, -90.0)},
+                 {std::min(box.high.x, 180.0), std::min(box.high.y, 90.0)}};
+  return rows.low.x <= rows.high.x && rows.low.y <= rows.high.y
+           ? std::optional{rows}
+           : std::nullopt;
+}
+
+class DiscRegion final : public CellRegion {
+ public:
+  static constexpr double kFarthest = 1.5;
+
+  DiscRegion(const Boxes& bounds, const S2Point& middle,
+             const GlobeReach& reach, double bulge)
+    : _bounds{bounds},
+      _middle{middle},
+      _degrees{DegreesOf(middle)},
+      _across{std::sqrt(middle.x() * middle.x() + middle.y() * middle.y())},
+      _reach{reach},
+      _farthest{std::sqrt(reach.possible_gap) + bulge},
+      _certain{std::sqrt(reach.certain_gap) - bulge},
+      _bulge{bulge} {}
+
+  Effort WorthwhileEffort() const noexcept final { return OnGlobe(true); }
+
+  bool MayMeet(S2CellId cell) final {
+    const auto rows = LonLatOf(cell);
+    return rows && MeetsAny(_bounds, *rows) &&
+           GapTo(*rows) <= _farthest * _farthest;
+  }
+
+  bool Covers(S2CellId cell) final {
+    const auto rows = LonLatOf(cell);
+    if (!rows || SurroundsOpposite(*rows)) {
+      return false;
+    }
+    const auto& [low, high] = *rows;
+    const std::array<Point, 4> corners{low, Point{high.x, low.y}, high,
+                                       Point{low.x, high.y}};
+    std::array<S2Point, 4> places;
+    PointsAt(corners, places.data());
+    return absl::c_all_of(places, [&](const S2Point& corner) {
+      return _bulge == 0 ? _reach.Holds(_middle, corner) == std::optional{true}
+                         : std::sqrt((corner - _middle).Norm2()) <= _certain;
+    });
+  }
+
+  double DistanceTo(S2CellId cell) final {
+    const auto rows = LonLatOf(cell);
+    return rows ? AtLeast(
+                    2 * std::asin(std::min(std::sqrt(GapTo(*rows)) / 2, 1.0)) -
+                    _bulge)
+                : std::numeric_limits<double>::infinity();
+  }
+
+ private:
+  static double Radians(double degrees) noexcept {
+    return S1Angle::Degrees(degrees).radians();
+  }
+
+  bool SurroundsOpposite(const Box& rows) const noexcept {
+    return absl::c_any_of(std::array{-180.0, 180.0}, [&](double opposite) {
+      return rows.low.x < _degrees.x + opposite &&
+             _degrees.x + opposite < rows.high.x;
+    });
+  }
+
+  double LeastTurn(const Box& rows) const noexcept {
+    const auto west = rows.low.x - _degrees.x;
+    const auto east = rows.high.x - _degrees.x;
+    if ((west <= 0 && east >= 0) || west <= -360 || east >= 360) {
+      return 0;
+    }
+    const auto turn = [](double longitude) {
+      const auto size = std::abs(longitude);
+      return std::min(size, 360 - size);
+    };
+    return Radians(std::min(turn(west), turn(east)));
+  }
+
+  double GapTo(const Box& rows) const noexcept {
+    const auto turn = LeastTurn(rows);
+    const auto cosine = std::cos(turn);
+    const auto latitude = std::clamp(std::atan2(_middle.z(), _across * cosine),
+                                     Radians(rows.low.y), Radians(rows.high.y));
+    const auto across = std::cos(latitude);
+    return (S2Point{across * cosine, across * std::sin(turn),
+                    std::sin(latitude)} -
+            S2Point{_across, 0, _middle.z()})
+      .Norm2();
+  }
+
+  const Boxes& _bounds;
+  S2Point _middle;
+  Point _degrees;
+  double _across;
+  GlobeReach _reach;
+  double _farthest;
+  double _certain;
+  double _bulge;
+};
+
 class MapRegion final : public CellRegion {
  public:
   MapRegion(const Boxes& bounds, const GlobePlace& place, const S2Cap& around,
-            const SearchReach& reach, double bulge)
+            const ReachAround& reach, double bulge)
     : _bounds{bounds},
       _around{around},
       _distance{place},
@@ -564,8 +686,9 @@ class MapRegion final : public CellRegion {
 
   bool Covers(S2CellId cell) final {
     const auto rows = RowsOf(cell);
-    return rows && (_distance.Farthest(*rows) + _bulge <= _reach.certain ||
-                    _distance.Surrounds(*rows, _bulge));
+    return rows &&
+           (_distance.Farthest(*rows) + _bulge <= _reach.reach.certain ||
+            _distance.Surrounds(*rows, _bulge));
   }
 
   double DistanceTo(S2CellId cell) final {
@@ -576,29 +699,24 @@ class MapRegion final : public CellRegion {
 
  private:
   static std::optional<S2LatLngRect> RowsOf(S2CellId cell) {
-    const auto box = PlaneCells::BoxOf(cell);
-    const auto west = std::max(box.low.x, -180.0);
-    const auto east = std::min(box.high.x, 180.0);
-    const auto south = std::max(box.low.y, -90.0);
-    const auto north = std::min(box.high.y, 90.0);
-    if (west > east || south > north) {
-      return std::nullopt;
-    }
-    return S2LatLngRect{S2LatLng::FromDegrees(south, west),
-                        S2LatLng::FromDegrees(north, east)};
+    const auto rows = LonLatOf(cell);
+    return rows ? std::optional{S2LatLngRect{
+                    S2LatLng::FromDegrees(rows->low.y, rows->low.x),
+                    S2LatLng::FromDegrees(rows->high.y, rows->high.x)}}
+                : std::nullopt;
   }
 
   const Boxes& _bounds;
   const S2Cap& _around;
   DistanceToPlace _distance;
-  SearchReach _reach;
+  const ReachAround& _reach;
   double _bulge;
 };
 
 class MapSearch final : public CellSearch {
  public:
   MapSearch(const Asked& asked, std::vector<Mark> marks, Boxes bounds,
-            GlobePlace place, const SearchReach& reach)
+            GlobePlace place, const ReachAround& reach)
     : CellSearch{asked, std::move(marks)},
       _bounds{std::move(bounds)},
       _place{std::move(place)},
@@ -610,15 +728,19 @@ class MapSearch final : public CellSearch {
   std::vector<S2CellId> Around() const { return CellsAround(_bounds); }
 
   std::unique_ptr<CellRegion> Open(bool points_only) const final {
-    return std::make_unique<MapRegion>(_bounds, _place, _around, _reach,
-                                       points_only ? 0 : kBulge);
+    const auto bulge = points_only ? 0 : kBulge;
+    if (_place.point && _reach.reach.possible < DiscRegion::kFarthest) {
+      return std::make_unique<DiscRegion>(_bounds, *_place.point, _reach.reach,
+                                          bulge);
+    }
+    return std::make_unique<MapRegion>(_bounds, _place, _around, _reach, bulge);
   }
 
  private:
   Boxes _bounds;
   GlobePlace _place;
   S2Cap _around;
-  SearchReach _reach;
+  ReachAround _reach;
 };
 
 class FaceEdges {
@@ -774,11 +896,11 @@ class GlobeRegion final : public CellRegion {
 
 class GlobeSearch final : public CellSearch {
  public:
-  GlobeSearch(const Asked& asked, GlobePlace place, const SearchReach& reach)
+  GlobeSearch(const Asked& asked, GlobePlace place, const ReachAround& reach)
     : CellSearch{asked, {Mark::Anywhere}},
       _place{std::move(place)},
       _region{_place.Within(reach.farthest)},
-      _certain{_place.Within(Angle(reach.certain))},
+      _certain{_place.Within(Angle(reach.reach.certain))},
       _bounds{_region->GetCapBound()} {
     _place.shape->Index().ForceBuild();
   }
@@ -907,6 +1029,38 @@ bool MayHaveCentroidAside(const GeometryRow& row, const Box& box) {
       return false;
     default:
       return !HoldsCentroidOnGlobe(box, row, kReserve);
+  }
+}
+
+void Merge(std::vector<FoundCells>& found, uint64_t least_inside) {
+  absl::c_sort(found, [](const FoundCells& l, const FoundCells& r) {
+    return l.numbers.first < r.numbers.first;
+  });
+  const auto join = [&] {
+    size_t kept = 0;
+    for (const auto& next : found) {
+      if (kept != 0) {
+        auto& last = found[kept - 1];
+        if (last.Touches(next) && last.are_inside == next.are_inside) {
+          last.numbers.last = std::max(last.numbers.last, next.numbers.last);
+          last.rows += next.rows;
+          continue;
+        }
+      }
+      found[kept++] = next;
+    }
+    found.resize(kept);
+  };
+  join();
+  bool are_mixed = false;
+  for (auto& cells : found) {
+    if (cells.are_inside && cells.rows < least_inside) {
+      cells.are_inside = false;
+      are_mixed = true;
+    }
+  }
+  if (are_mixed) {
+    join();
   }
 }
 
@@ -1049,12 +1203,20 @@ void StoredCells::ReadOnGlobe(const GeometryRow& row) {
     _numbers.push_back(CellOf(_shape.At(0)).id());
     return;
   }
-  if (const auto centroid = CentroidOnGlobe(_shape)) {
-    if (const auto point = PointAt(*centroid); !_shape.Contains(point)) {
-      _numbers.push_back(CellOf(point).id());
-    }
+  const bool are_connected =
+    _coverer.Cover(_shape, MostFor(row, _shape.VertexCount()), _cells);
+  const auto centroid = CentroidOnGlobe(_shape);
+  const auto middle = centroid ? CellOf(PointAt(*centroid)) : S2CellId::None();
+  const bool is_aside =
+    !centroid || absl::c_none_of(_cells, [&](S2CellId cell) {
+      return cell.contains(middle);
+    });
+  if (is_aside || !are_connected) {
+    Add(Mark::Apart);
   }
-  _coverer.Cover(_shape, MostFor(row, _shape.VertexCount()), _cells);
+  if (is_aside && centroid) {
+    _numbers.push_back(middle.id());
+  }
   AddCells();
 }
 
@@ -1093,42 +1255,177 @@ bool StoredCells::ReadPoints(const duckdb::Vector& rows, duckdb::idx_t count,
   return true;
 }
 
-SearchReach SearchReach::Of(const Globe& globe, double distance) {
-  constexpr bool kUseSpheroid = true;
-  return {.farthest = globe.ReachOf(distance, kUseSpheroid),
-          .certain = GlobeReach{globe, distance, kUseSpheroid}.certain};
+void CellCover::AddLarger(S2CellId cell, int from_level) {
+  for (int level = from_level; level < cell.level(); ++level) {
+    _found.push_back({NumberRange::Of(cell.parent(level).id())});
+    ++_larger;
+  }
 }
 
-void CellSearch::Merge(std::vector<FoundCells>& found, uint64_t least_inside) {
-  absl::c_sort(found, [](const FoundCells& l, const FoundCells& r) {
+void CellCover::Visit(S2CellId cell, CellRegion& region, CountRows count_rows) {
+  const auto range = NumberRange::Within(cell);
+  const uint64_t held = count_rows(range);
+  if (held == 0) {
+    return;
+  }
+  const auto rows = static_cast<uint64_t>(
+    std::ceil(static_cast<double>(held) * _rows.share_to_check));
+  const bool is_small = rows <= _effort.fewest_rows || cell.is_leaf();
+  if (is_small || region.Covers(cell)) {
+    const bool are_inside = !is_small && _rows.match_inside;
+    _taken_rows += OfAll(rows);
+    _inside_rows += are_inside ? OfAll(rows) : 0;
+    _found.push_back({range, held, are_inside});
+  } else {
+    _unsure_rows += OfAll(rows);
+    _unsure.push_back({rows, held, cell});
+    absl::c_push_heap(_unsure, Unsure::Fewer);
+  }
+}
+
+bool CellCover::KnowsEnough() const noexcept {
+  return _inside_rows >= static_cast<int64_t>(_rows.least_inside) &&
+         2 * _inside_rows >= _taken_rows + _unsure_rows;
+}
+
+bool CellCover::IsWorthIt(uint64_t rows) const noexcept {
+  constexpr uint64_t kMostDoubtful = 128;
+  constexpr int64_t kShare = 32;
+  const auto share = static_cast<uint64_t>(
+    std::max<int64_t>((_taken_rows + _unsure_rows) / kShare, 0));
+  if (_rows.match_inside && KnowsEnough()) {
+    return rows > std::clamp(share, _effort.fewest_rows,
+                             std::min(_effort.rows_to_split, kMostDoubtful));
+  }
+  return rows > std::clamp(share, _effort.fewest_rows, _effort.rows_to_split) &&
+         _unsure_rows >
+           _taken_rows / static_cast<int64_t>(_effort.sure_per_unsure);
+}
+
+void CellCover::Split(CellRegion& region, CountRows count_rows) {
+  absl::c_pop_heap(_unsure, Unsure::Fewer);
+  const auto [rows, held, cell] = _unsure.back();
+  _unsure.pop_back();
+  _unsure_rows -= OfAll(rows);
+  ++_splits;
+  bool is_own_next = !_rows.points_only;
+  ForEachChild(cell, [&](S2CellId child) {
+    if (is_own_next && child > cell) {
+      is_own_next = false;
+      const auto own = NumberRange::Of(cell.id());
+      if (const uint64_t own_rows = count_rows(own); own_rows != 0) {
+        _found.push_back({own, own_rows});
+      }
+    }
+    if (region.MayMeet(child)) {
+      Visit(child, region, count_rows);
+    }
+  });
+}
+
+void CellCover::Refine(CellRegion& region, CountRows count_rows, size_t until) {
+  while (_splits < until && MayImprove()) {
+    Split(region, count_rows);
+  }
+}
+
+uint64_t CellCover::WorkLeft() const noexcept {
+  const bool goes_on = MayImprove();
+  uint64_t work = _found.size() - _larger + _unsure.size();
+  for (const auto& unsure : _unsure) {
+    work += goes_on ? unsure.rows / _effort.rows_to_split : 0;
+  }
+  return work;
+}
+
+std::vector<CellCover> CellCover::Divide(size_t parts) && {
+  absl::c_sort(_found, [](const FoundCells& l, const FoundCells& r) {
     return l.numbers.first < r.numbers.first;
   });
-  const auto join = [&] {
-    size_t kept = 0;
-    for (const auto& next : found) {
-      if (kept != 0) {
-        auto& last = found[kept - 1];
-        if (last.Touches(next) && last.are_inside == next.are_inside) {
-          last.numbers.last = std::max(last.numbers.last, next.numbers.last);
-          last.rows += next.rows;
-          continue;
-        }
-      }
-      found[kept++] = next;
-    }
-    found.resize(kept);
+  const auto again =
+    std::ranges::unique(_found, [](const FoundCells& l, const FoundCells& r) {
+      return l.numbers == r.numbers;
+    });
+  _found.erase(again.begin(), again.end());
+  const bool goes_on_splitting = MayImprove();
+  absl::c_sort(
+    _unsure, [](const Unsure& l, const Unsure& r) { return l.cell < r.cell; });
+  const auto work_of = [&](const Unsure& unsure) {
+    return goes_on_splitting ? 1 + unsure.rows / _effort.rows_to_split : 1;
   };
-  join();
-  bool are_mixed = false;
-  for (auto& cells : found) {
-    if (cells.are_inside && cells.rows < least_inside) {
-      cells.are_inside = false;
-      are_mixed = true;
+  uint64_t work = _found.size();
+  for (const auto& unsure : _unsure) {
+    work += work_of(unsure);
+  }
+  const auto most = work / parts + 1;
+  std::vector<CellCover> divided;
+  work = most;
+  const auto part_for = [&](uint64_t more) -> CellCover& {
+    if (work >= most) {
+      work = 0;
+      auto& part = divided.emplace_back(_rows, _effort);
+      part._inside_rows = _inside_rows;
+      part._taken_rows = _taken_rows;
+      part._unsure_rows = _unsure_rows;
+    }
+    work += more;
+    return divided.back();
+  };
+  auto found = _found.begin();
+  auto unsure = _unsure.begin();
+  while (found != _found.end() || unsure != _unsure.end()) {
+    if (unsure == _unsure.end() ||
+        (found != _found.end() &&
+         found->numbers.first < unsure->cell.range_min().id())) {
+      const bool goes_on = found != _found.begin() && !divided.empty() &&
+                           found->are_inside && found[-1].are_inside &&
+                           found[-1].Touches(*found);
+      auto& part = goes_on ? divided.back() : part_for(1);
+      part._found.push_back(*found++);
+    } else {
+      part_for(work_of(*unsure))._unsure.push_back(*unsure);
+      ++unsure;
     }
   }
-  if (are_mixed) {
-    join();
+  for (auto& part : divided) {
+    absl::c_make_heap(part._unsure, Unsure::Fewer);
+    part._parts = _parts * divided.size();
+    part._most_splits = (_most_splits - _splits) / divided.size() + 1;
   }
+  return divided;
+}
+
+std::vector<FoundCells> CellCover::Take() && {
+  for (const auto& unsure : _unsure) {
+    _found.push_back({NumberRange::Within(unsure.cell), unsure.held});
+  }
+  Merge(_found, KnowsEnough() ? _effort.least_together
+                              : std::numeric_limits<uint64_t>::max());
+  return std::move(_found);
+}
+
+CellCover CellSearch::Cover(CellRegion& region, const SearchedRows& rows,
+                            CellCover::CountRows count_rows) const {
+  CellCover cover{rows, region.EffortFor(rows)};
+  auto previous = S2CellId::None();
+  bool holds_rows = false;
+  for (const auto cell : _first) {
+    const bool is_next_face =
+      previous == S2CellId::None() || previous.face() != cell.face();
+    if (is_next_face) {
+      const auto face = S2CellId::FromFace(cell.face());
+      holds_rows = count_rows(NumberRange::Within(face)) != 0;
+    }
+    if (holds_rows && !rows.points_only) {
+      cover.AddLarger(
+        cell, is_next_face ? 0 : cell.GetCommonAncestorLevel(previous) + 1);
+    }
+    if (holds_rows) {
+      cover.Visit(cell, region, count_rows);
+    }
+    previous = cell;
+  }
+  return cover;
 }
 
 CellSearch::ptr CellSearch::Begin(std::unique_ptr<CellSearch> search,
@@ -1171,12 +1468,13 @@ CellSearch::ptr CellSearch::OnPlane(const GeometryRow& row, Extent extent,
 }
 
 CellSearch::ptr CellSearch::OnMapOfGlobe(const GeometryRow& row, Extent extent,
-                                         const SearchReach& reach) {
+                                         const SearchReach& wanted) {
   const auto box = BoxToFind(RangesOf<2>(row));
   if (!box) {
     return nullptr;
   }
   auto place = PlaceOf(row, extent);
+  const ReachAround reach{place, wanted};
   std::vector<Mark> marks{Mark::Anywhere, Mark::Wide};
   if (extent == Extent::Centroid) {
     marks.push_back(Mark::CentroidAside);
@@ -1211,22 +1509,23 @@ CellSearch::ptr CellSearch::OnMapOfGlobe(const GeometryRow& row, Extent extent,
 }
 
 CellSearch::ptr CellSearch::OnGlobe(const GeometryRow& row, Extent extent,
-                                    const SearchReach& reach) {
+                                    const SearchReach& wanted) {
   const auto box = BoxToFind(RangesOf<2>(row));
   if (!box) {
     return nullptr;
   }
+  auto place = PlaceOf(row, extent);
+  const ReachAround reach{place, wanted};
   const Asked asked{.box = *box,
                     .reach = reach.farthest.length2(),
                     .extent = extent,
                     .space = StoredCells::Space::Globe,
                     .on_globe = true};
-  auto place = PlaceOf(row, extent);
   if (!place.point) {
     if (auto edges = FaceEdges::Of(*place.shape, reach.farthest.ToAngle())) {
       constexpr double kFewMetres = 1e-6;
       auto surroundings = reach.farthest.radians() > kFewMetres
-                            ? place.Within(Angle(reach.certain))
+                            ? place.Within(Angle(reach.reach.certain))
                             : nullptr;
       auto search = std::make_unique<FaceSearch>(
         asked, std::move(place), *std::move(edges), std::move(surroundings));

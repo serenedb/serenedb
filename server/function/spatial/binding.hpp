@@ -248,8 +248,7 @@ struct GlobeState final : FunctionLocalState {
   template<typename IsNear>
   bool EvaluatePoints(const DataChunk& args, Vector& result,
                       const irs::geo::Globe& globe, double farthest,
-                      bool use_spheroid,
-                      const std::optional<irs::geo::GlobeReach>& reach,
+                      bool use_spheroid, std::optional<double> decided_within,
                       Undecided undecided, IsNear&& is_near) {
     const bool on_left = left.IsConstant();
     if (on_left == right.IsConstant() || !(farthest >= 0) ||
@@ -266,6 +265,12 @@ struct GlobeState final : FunctionLocalState {
     const irs::geo::GeometryRow constant{on_left ? left_rows : right_rows, 0};
     const auto& around = Around(constant, globe, farthest, use_spheroid);
     const auto& shape = (on_left ? left : right).Of(constant);
+    const auto reach =
+      decided_within
+        ? std::optional<irs::geo::GlobeReach>{std::in_place, globe,
+                                              *decided_within, use_spheroid,
+                                              around.Latitudes()}
+        : std::nullopt;
     result.SetVectorType(VectorType::FLAT_VECTOR);
     auto* out = FlatVector::GetDataMutableUnsafe<bool>(result);
     auto& valid = result.BufferMutable().GetValidityMask();

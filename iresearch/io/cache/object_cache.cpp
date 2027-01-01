@@ -24,6 +24,7 @@
 #include <absl/container/inlined_vector.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <mutex>
 
 #include "iresearch/io/buffer/pool.hpp"
@@ -37,6 +38,11 @@
 #include "iresearch/utils/sync/lazy.hpp"
 
 namespace duckdb {
+
+static bool Once() {
+  static const bool once = std::getenv("ONCE") != nullptr;
+  return once;
+}
 
 ObjectCacheEntry::~ObjectCacheEntry() {
   if (auto bytes = reserved.load(std::memory_order_relaxed)) {
@@ -177,7 +183,7 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
       return failure;
     };
     const auto reserved = [&] {
-      if (self.HoldsMoreThanTheCache()) {
+      if (!Once() && self.HoldsMoreThanTheCache()) {
         return !charge();
       }
       try {
@@ -361,6 +367,11 @@ bool GlobalObjectCache::CanAdmit(const Handle& target, idx_t bytes,
                                  bool scan) const {
   const auto limit = GetMaxMemory();
   const auto room = scan ? limit / 2 : limit;
+  if (Once() && target.session &&
+      target.session->decoded_data_left.load(std::memory_order_relaxed) !=
+        SessionMemory::NOT_SHORT) {
+    return false;
+  }
   return bytes && bytes <= room && target &&
          target.cache->Occupancy() <= room - bytes;
 }
@@ -416,6 +427,23 @@ bool GlobalObjectCache::Handle::HoldsMoreThanTheCache() const {
 idx_t GlobalObjectCache::EvictDecodedData(idx_t target_bytes,
                                           const Handle& taker) {
   idx_t freed = 0;
+  if (Once()) {
+    if (!taker.HoldsMoreThanTheCache()) {
+      return 0;
+    }
+    auto& left = taker.session->decoded_data_left;
+    auto now = SessionMemory::NOT_SHORT;
+    if (left.compare_exchange_strong(
+          now, static_cast<int64_t>(taker.cache->Occupancy()))) {
+      now = left.load();
+    }
+    if (now > 0) {
+      taker.cache->Evict(std::min<idx_t>(target_bytes, now), true, freed, 0,
+                         std::numeric_limits<uint64_t>::max());
+      left.fetch_sub(static_cast<int64_t>(freed));
+    }
+    return freed;
+  }
   if (taker.HoldsMoreThanTheCache()) {
     taker.cache->Evict(target_bytes, true, freed, 0, taker.Statement());
   }

@@ -48,6 +48,8 @@ struct SessionMemory {
   Allocator sort_allocator{&budget, MemoryTag::ORDER_BY};
   TemporaryMemoryLevel temporary{budget};
   std::atomic<uint64_t> statement{0};
+  static constexpr int64_t NOT_SHORT = INT64_MAX;
+  mutable std::atomic<int64_t> decoded_data_left{NOT_SHORT};
 };
 
 }  // namespace duckdb

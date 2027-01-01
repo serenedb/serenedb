@@ -381,6 +381,7 @@ void ConnectionContext::StartQuery(std::string_view query,
   logger->Flush();
   _active_query->number = catalog::Transactions::Get().NextQuery();
   memory->statement = _active_query->number;
+  memory->decoded_data_left = duckdb::SessionMemory::NOT_SHORT;
   logger = irs::Runtime::Get().Logs().CreateLogger({
     .scope = duckdb::LogContextScope::CONNECTION,
     .connection_id = _session->Number(),

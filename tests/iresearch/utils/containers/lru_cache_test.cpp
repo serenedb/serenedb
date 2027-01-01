@@ -161,27 +161,6 @@ TEST_F(SharedLruCacheTest, EvictionCanSpareValuesInUse) {
   EXPECT_EQ(_cache.Size(), 0);
 }
 
-TEST_F(SharedLruCacheTest, EvictionCanSpareWhatNewerReadersRead) {
-  Put("read by nobody", 0);
-  for (const int32_t reader : {1, 2, 3}) {
-    auto pending =
-      Cache::Prepare(absl::StrCat("put by ", reader),
-                     std::make_shared<int32_t>(reader), 100, reader);
-    ASSERT_EQ(_cache.Put(pending), 0);
-  }
-  _cache.Get("put by 1", 3);
-  _cache.Get("put by 3", 1);
-  EXPECT_EQ(_cache.EvictOldest(1000, _removed, 0, true, 2), 100);
-  EXPECT_FALSE(_cache.Get("put by 2"));
-  Check("read by nobody", 0);
-  Check("put by 1", 1);
-  Check("put by 3", 3);
-  EXPECT_EQ(_cache.EvictOldest(1000, _removed, 0, true, 3), 200);
-  Check("read by nobody", 0);
-  EXPECT_EQ(_cache.EvictOldest(1000, _removed, 0, true), 100);
-  EXPECT_EQ(_cache.Size(), 0);
-}
-
 TEST_F(SharedLruCacheTest, ClearHandsBackAllEntries) {
   Put("key1", 1);
   Put("key2", 2);

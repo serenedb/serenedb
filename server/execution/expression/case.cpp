@@ -14,9 +14,11 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -53,6 +55,7 @@ void ExpressionExecutor::Execute(const BoundCaseExpression& expr,
                                  ExpressionState* state_p,
                                  const SelectionVector* sel, idx_t count,
                                  Vector& result) {
+  SDB_ASSERT(!sel || FlatVector::GetCapacity(result) >= STANDARD_VECTOR_SIZE);
   auto& state = downCast<CaseExpressionState>(*state_p);
 
   state.intermediate_chunk.Reset();

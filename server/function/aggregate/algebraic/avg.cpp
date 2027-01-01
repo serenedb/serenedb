@@ -27,28 +27,15 @@
 namespace duckdb {
 namespace {
 
-template<typename T>
+template<typename T, typename COUNT = uint64_t>
 struct AvgState {
   static constexpr const char* STATE_NAMES[] = {"count", "value"};
-  using STATE_TYPE = StructStateType<uint64_t, T>;
+  using STATE_TYPE = StructStateType<COUNT, T>;
 
-  uint64_t count;
+  COUNT count;
   T value;
 
-  void Combine(const AvgState<T>& other) {
-    this->count += other.count;
-    CombineSumStateValue(this->value, other.value);
-  }
-};
-
-struct IntervalAvgState {
-  static constexpr const char* STATE_NAMES[] = {"count", "value"};
-  using STATE_TYPE = StructStateType<int64_t, interval_t>;
-
-  int64_t count;
-  interval_t value;
-
-  void Combine(const IntervalAvgState& other) {
+  void Combine(const AvgState& other) {
     this->count += other.count;
     CombineSumStateValue(this->value, other.value);
   }
@@ -91,6 +78,15 @@ struct AverageSetOperation {
     target.Combine(source);
   }
   template<typename STATE>
+  static void RepeatedCombine(const STATE& source, STATE& target, idx_t count) {
+    if (source.count == 0) {
+      return;
+    }
+    RepeatedStateValue::Add(target.count,
+                            RepeatedStateValue::Multiply(source.count, count));
+    RepeatedStateValue::AddRepeated(target, source.value, count);
+  }
+  template<typename STATE>
   static void AddValues(STATE& state, idx_t count) {
     state.count += count;
   }
@@ -108,12 +104,6 @@ T GetAverageDivident(uint64_t count, optional_ptr<FunctionData> bind_data) {
 
 struct IntegerAverageOperation
   : public BaseSumOperation<AverageSetOperation, RegularAdd> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedAverageState::Combine(source, target, input, count);
-  }
-
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
@@ -127,15 +117,9 @@ struct IntegerAverageOperation
   }
 };
 
-struct IntegerAverageOperationHugeint
-  : public BaseSumOperation<AverageSetOperation, AddToHugeint>,
-    public SmallHugeintInputs<AverageSetOperation> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedAverageState::Combine(source, target, input, count);
-  }
-
+template<typename ADDOP>
+struct HugeintAverageOperation
+  : public BaseSumOperation<AverageSetOperation, ADDOP> {
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
@@ -149,15 +133,13 @@ struct IntegerAverageOperationHugeint
   }
 };
 
+struct IntegerAverageOperationHugeint
+  : public HugeintAverageOperation<AddToHugeint>,
+    public SmallHugeintInputs<AverageSetOperation> {};
+
 struct DiscreteAverageOperation
   : public BaseSumOperation<AverageSetOperation, AddToHugeint>,
     public SmallHugeintInputs<AverageSetOperation> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedAverageState::Combine(source, target, input, count);
-  }
-
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
@@ -236,7 +218,8 @@ struct TimestampAverageOperation
     if (source.count == INFINITE_COUNT || target.count == INFINITE_COUNT) {
       Combine<STATE, OP>(source, target, input);
     } else {
-      RepeatedAverageState::Combine(source, target, input, count);
+      DiscreteAverageOperation::RepeatedCombine<STATE, OP>(source, target,
+                                                           input, count);
     }
   }
 
@@ -275,35 +258,8 @@ struct TimeAverageOperation : public DiscreteAverageOperation {
   }
 };
 
-struct HugeintAverageOperation
-  : public BaseSumOperation<AverageSetOperation, HugeintAdd> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedAverageState::Combine(source, target, input, count);
-  }
-
-  template<typename T, typename STATE>
-  static void Finalize(STATE& state, T& target,
-                       AggregateFinalizeData& finalize_data) {
-    if (state.count == 0) {
-      finalize_data.ReturnNull();
-    } else {
-      long double divident = GetAverageDivident<long double>(
-        state.count, finalize_data.input.bind_data);
-      target = Hugeint::Cast<long double>(state.value) / divident;
-    }
-  }
-};
-
 struct NumericAverageOperation
   : public BaseSumOperation<AverageSetOperation, RegularAdd> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedAverageState::Combine(source, target, input, count);
-  }
-
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
@@ -345,13 +301,7 @@ struct KahanAverageOperation
 };
 
 struct IntervalAverageOperation
-  : public BaseSumOperation<AverageSetOperation, IntervalAdd> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedAverageState::Combine(source, target, input, count);
-  }
-
+  : public BaseSumOperation<AverageSetOperation, RegularAdd> {
   template<typename RESULT_TYPE, typename STATE>
   static void Finalize(STATE& state, RESULT_TYPE& target,
                        AggregateFinalizeData& finalize_data) {
@@ -369,12 +319,6 @@ struct IntervalAverageOperation
 
 struct TimeTZAverageOperation
   : public BaseSumOperation<AverageSetOperation, AddToHugeint> {
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    RepeatedAverageState::Combine(source, target, input, count);
-  }
-
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         AggregateUnaryInput& aggr_unary) {
@@ -423,12 +367,12 @@ struct AverageOf<T> {
 template<>
 struct AverageOf<hugeint_t> {
   using STATE = AvgState<hugeint_t>;
-  using OP = HugeintAverageOperation;
+  using OP = HugeintAverageOperation<RegularAdd>;
 };
 
 template<>
 struct AverageOf<interval_t> {
-  using STATE = IntervalAvgState;
+  using STATE = AvgState<interval_t, int64_t>;
   using OP = IntervalAverageOperation;
 };
 

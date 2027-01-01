@@ -2258,9 +2258,12 @@ struct FixedArrayText {
   template<typename Sink>
   static bool Decode(DeserializeContext& ctx, std::string_view data,
                      Sink& sink) {
-    if (Nested<DeserializeTextList>::Decode(ctx, data, sink)) {
-      return true;
-    }
+    return Nested<DeserializeTextList>::Decode(ctx, data, sink) ||
+           Cast(ctx, data, sink);
+  }
+
+  template<typename Sink>
+  static bool Cast(DeserializeContext& ctx, std::string_view data, Sink& sink) {
     const auto failure = std::exchange(ctx.failure, {});
     if (DefaultText::Decode(ctx, data, sink)) {
       return true;
@@ -2345,9 +2348,10 @@ duckdb::idx_t DecodeColumn<FixedArrayText>(
   return DecodeArrayColumn(
     ctx, fields, vec, offset, failed,
     [&](std::string_view field, VectorSink& sink) {
-      return IsListText(field)
-               ? duckdb::FlatVector::Validity(vec).RowIsValid(sink.row)
-               : decode(field, sink);
+      if (IsListText(field)) {
+        return duckdb::FlatVector::Validity(vec).RowIsValid(sink.row);
+      }
+      return decode(field, sink) || FixedArrayText::Cast(ctx, field, sink);
     });
 }
 

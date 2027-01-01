@@ -291,6 +291,44 @@ id	maps
 4	[{5=6}, {7=8}]
 
 
+# braces hold elements that are only valid for a cast: with commas of their own, in DuckDB's notation, too large for the
+# type
+
+statement count 3
+COPY (SELECT * FROM (VALUES
+    (1, '{(1,2),(3,4)}', '{(1,x),(2,y)}', '{[1,2],[3,4]}', '{{a=1},{a=2}}', '{POINT (1 2),POINT (3 4)}', '{1e99,1}', '{1e999,1}'),
+    (2, '{(1,2),(3,4)}', '{(1,x),(two,y)}', '{[1,2],[3,4]}', '{{a=1},{a=2}}', '{POINT (1 2),POINT (3 4)}', '{1e99,1}', '{1e999,1}'),
+    (3, NULL, '{{''a'': 3, ''b'': x},{''a'': 4, ''b'': y}}', '{{5,6},[7,8]}', NULL, NULL, '{-1e99,2}', '{2,-1e999}')
+) t(id, spot, pair, grid, m, shape, small, large) ORDER BY id) TO '${__TEST_DIR__}/cfa_cast.txt';
+
+
+statement ok
+CREATE TABLE cfa_cast (
+    id INT, spot POINT[2], pair STRUCT(a INTEGER, b TEXT)[2], grid INTEGER[2][2], m MAP(TEXT, INTEGER)[2],
+    shape GEOMETRY[2], small REAL[2], large DOUBLE PRECISION[2]
+);
+
+
+statement error
+COPY cfa_cast FROM '${__TEST_DIR__}/cfa_cast.txt';
+----
+db error: ERROR: invalid input syntax for type struct(a integer, b varchar)[2]: "{(1,x),(two,y)}"
+
+
+statement count 2
+COPY cfa_cast FROM '${__TEST_DIR__}/cfa_cast.txt' (ON_ERROR ignore);
+
+
+query
+SELECT id, spot::TEXT AS spot, pair::TEXT AS pair, grid::TEXT AS grid, m::TEXT AS m, shape::TEXT AS shape,
+    small::TEXT AS small, large::TEXT AS large
+FROM cfa_cast ORDER BY id;
+----
+id	spot	pair	grid	m	shape	small	large
+1	['(1,2)', '(3,4)']	[{'a': 1, 'b': x}, {'a': 2, 'b': y}]	[[1, 2], [3, 4]]	[{a=1}, {a=2}]	['POINT (1 2)', 'POINT (3 4)']	[Infinity, 1]	[Infinity, 1]
+3	NULL	[{'a': 3, 'b': x}, {'a': 4, 'b': y}]	[[5, 6], [7, 8]]	NULL	NULL	[-Infinity, 2]	[2, -Infinity]
+
+
 # the number of elements has to fit
 
 statement ok

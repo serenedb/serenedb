@@ -2043,6 +2043,18 @@ SinkResultType RadixPartitionedHashTable::Sink(
   return SinkGroups(context, group_chunk, input, payload_input, filter);
 }
 
+SinkResultType RadixPartitionedHashTable::SinkSelected(
+  ExecutionContext& context, DataChunk& chunk, const SelectionVector& selected,
+  const idx_t count, OperatorSinkInput& input) const {
+  D_ASSERT(!grouping_set.empty());
+  auto& group_chunk =
+    downCast<RadixHTLocalSinkState>(input.local_state).group_chunk;
+  PopulateGroupChunk(group_chunk, chunk);
+  group_chunk.Slice(selected, count);
+  DataChunk empty_chunk;
+  return SinkGroups(context, group_chunk, input, empty_chunk, {});
+}
+
 SinkResultType RadixPartitionedHashTable::SinkGroups(
   ExecutionContext& context, DataChunk& groups, OperatorSinkInput& input,
   DataChunk& payload, const std::vector<idx_t>& filter) const {

@@ -20,11 +20,14 @@
 
 #include "server/execution/index_scan/col_filter_verify.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/index_scan/col_filter_share.hpp"
 #include "server/execution/index_scan/state.hpp"
+#include "server/planner/expression/barrier.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 
 namespace sdb::connector {
@@ -32,8 +35,10 @@ namespace sdb::connector {
 void ColFilterVerify::Begin(const irs::SegmentView& seg,
                             std::span<const irs::ColFilterSpec> active,
                             duckdb::ClientContext& context,
-                            irs::ColFilterStateCache& states) {
+                            irs::ColFilterStateCache& states,
+                            bool guards_barrier) {
   _chain.Clear();
+  _guards_barrier = guards_barrier;
   _active = active;
   _score_state = nullptr;
   bool any_col = false;
@@ -215,7 +220,12 @@ void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
       seg_cls.segment_dead = true;
       seg_cls.active.clear();
     } else {
-      seg_cls.active.append_range(column_form_cls.active);
+      const auto first_barrier =
+        absl::c_find_if(seg_cls.active, [](const irs::ColFilterSpec& spec) {
+          return duckdb::ExpressionBarrier::Contains(
+            *irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter).expr);
+        });
+      seg_cls.active.insert_range(first_barrier, column_form_cls.active);
     }
   }
   classified_seg = seg;
@@ -224,7 +234,8 @@ void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
 irs::detail::TableFilter* BeginVerify(ColFilterVerify& verify,
                                       const irs::SegmentView& seg,
                                       ScanGlobalState& g, ScanLocalState& l) {
-  verify.Begin(seg, l.seg_cls.active, *g.client_context, l.filter_states);
+  verify.Begin(seg, l.seg_cls.active, *g.client_context, l.filter_states,
+               g.Bind().score.guards_barrier);
   return verify.Empty() ? nullptr : &verify;
 }
 
@@ -241,8 +252,8 @@ irs::detail::TableFilter* BeginColumnVerify(const irs::SegmentView& seg,
   }
   l.column_specs.assign(l.dual_cls.active.begin(), l.dual_cls.active.end());
   l.column_specs.append_range(l.seg_cls.active);
-  l.column_verify.Begin(seg, l.column_specs, *g.client_context,
-                        l.filter_states);
+  l.column_verify.Begin(seg, l.column_specs, *g.client_context, l.filter_states,
+                        g.Bind().score.guards_barrier);
   return l.column_verify.Empty() ? nullptr : &l.column_verify;
 }
 

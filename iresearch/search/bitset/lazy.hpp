@@ -41,7 +41,7 @@ class LazyBitset {
   static constexpr auto kBits = BitsetStorage::kBits;
 
   LazyBitset(BitsetStorage&& set, GenericDocsMask&& mask,
-             TableFilter* table = nullptr) noexcept
+             TableFilter* table = nullptr)
     : _set{std::move(set)},
       _mask{mask},
       _has_removals{!doc_limits::eof(_mask.Probe(doc_limits::kMin))},

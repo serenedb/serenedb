@@ -48,6 +48,9 @@ struct TableFilter {
 
   virtual bool Foldable() const noexcept = 0;
 
+  // Whether a check may only see the docs that the search itself returns.
+  virtual bool ChecksMatchesOnly() const noexcept = 0;
+
   virtual uint64_t CountAndClear(doc_id_t base, uint64_t* mask,
                                  uint32_t words) = 0;
 

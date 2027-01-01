@@ -13,6 +13,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <limits>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/scalar/compressed_materialization/utils.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
@@ -227,21 +229,16 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(
   // barred expressions may only cross the projection if every other filter
   // does: a filter kept on top of the projection, or split off below it, would
   // otherwise be evaluated after them
-  bool hold_back_barriers = false;
-  for (auto& filter : filters) {
-    if (!filter->has_barrier && (stays_on_top(*filter) || splits_off(*filter) ||
-                                 catches_value_error(*filter))) {
-      hold_back_barriers = true;
-    }
-  }
+  auto stuck_level = std::numeric_limits<idx_t>::max();
   for (auto& filter : filters) {
     auto& f = *filter;
     D_ASSERT(f.bindings.size() <= 1);
-    if (stays_on_top(f) || (f.has_barrier && hold_back_barriers)) {
+    if (stays_on_top(f) || f.barrier_level > stuck_level) {
       // Volatile inputs and throwing filters cannot move across the projection.
       // Expressions carrying a barrier are the exception: a projection does not
       // remove any rows, so pushing them through it does not change which rows
       // they are evaluated on - unless another filter stays behind, see above.
+      stuck_level = std::min(stuck_level, f.barrier_level);
       remain_expressions.push_back(std::move(f.filter));
       continue;
     }
@@ -264,6 +261,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(
     }
     if (result == FilterResult::UNSUPPORTED) {
       // Compute filter-dependent projection expressions once, below the filter.
+      stuck_level = std::min(stuck_level, f.barrier_level);
       split_expressions.push_back(std::move(f.filter));
     } else if (result == FilterResult::UNSATISFIABLE) {
       // filter statically evaluates to false, strip tree

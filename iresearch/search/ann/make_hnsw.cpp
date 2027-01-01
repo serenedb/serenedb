@@ -95,8 +95,7 @@ class HnswHits : public Root {
 namespace irs {
 
 ann::Root::ptr HnswQuery::PlanAnn(const ann::Context& ctx) const {
-  auto* const narrow =
-    ctx.table && !ctx.table->Foldable() ? ctx.table : nullptr;
+  auto* const narrow = ctx.table && !Folds(*ctx.table) ? ctx.table : nullptr;
   std::vector<score_t> spreads;
   auto hits = RunSearch(ctx.table, ctx.columns, &spreads);
   if (hits.empty()) {

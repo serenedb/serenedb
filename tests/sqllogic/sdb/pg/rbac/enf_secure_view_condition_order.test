@@ -1,0 +1,573 @@
+control substitution on
+
+statement ok
+DROP ROLE IF EXISTS esvo_reader;
+
+
+statement ok
+CREATE ROLE esvo_reader LOGIN PASSWORD 'esvo_pw';
+
+
+statement ok
+CREATE TABLE esvo_data (id INT, s TEXT, k TEXT, a INT, b INT);
+
+
+statement ok
+INSERT INTO esvo_data VALUES
+    (1, '7', '1', 1, 2),
+    (2, 'esvo_hidden', '0', 2, 1),
+    (3, '8', '1', 1, 2);
+
+
+statement error
+SELECT count(*) AS n FROM esvo_data WHERE s::INT = 7;
+----
+db error: ERROR: Could not convert string 'esvo_hidden' to INT32 when casting from source column s
+
+
+statement ok
+CREATE SECURE VIEW esvo_table AS SELECT * FROM esvo_data WHERE a < 2;
+
+
+statement ok
+CREATE SECURE VIEW esvo_subquery AS SELECT * FROM (SELECT * FROM esvo_data) q WHERE a < 2;
+
+
+statement ok
+CREATE SECURE VIEW esvo_cte AS WITH q AS (SELECT * FROM esvo_data) SELECT * FROM q WHERE a < 2;
+
+
+statement ok
+CREATE VIEW esvo_plain AS SELECT * FROM esvo_data;
+
+
+statement ok
+CREATE SECURE VIEW esvo_over_plain AS SELECT * FROM esvo_plain WHERE k = '1';
+
+
+statement ok
+CREATE SECURE VIEW esvo_same_column AS SELECT * FROM esvo_data WHERE s <> 'esvo_hidden';
+
+
+statement ok
+CREATE SECURE VIEW esvo_two_columns AS SELECT * FROM esvo_data WHERE a < b;
+
+
+statement ok
+CREATE SECURE VIEW esvo_rowid AS SELECT id, s FROM esvo_data WHERE rowid <> 1;
+
+
+statement ok
+CREATE SECURE VIEW esvo_nested AS SELECT id, s FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM (SELECT id, s, (a + a) % 1000 AS a FROM esvo_data) q) q) q) q) q) q) q) q) q) q) q) q) q) q) q) q) q) q) q) q) q) q) q) q WHERE a > 0 AND id <> 2;
+
+
+statement ok
+CREATE SECURE VIEW esvo_places AS SELECT id, s, r FROM (SELECT *, rowid AS r FROM esvo_data) q WHERE id > 0;
+
+
+statement ok
+CREATE SECURE VIEW esvo_with_rowid AS SELECT id, s, rowid AS r FROM esvo_data WHERE a < 2;
+
+
+statement ok
+CREATE SECURE VIEW esvo_outer_places AS SELECT id, s FROM esvo_places WHERE r <> 1;
+
+
+statement ok
+CREATE SECURE VIEW esvo_inner AS SELECT * FROM esvo_data WHERE id > 0;
+
+
+statement ok
+CREATE SECURE VIEW esvo_outer AS SELECT * FROM esvo_inner WHERE k::INT > 0;
+
+
+statement ok
+CREATE SECURE VIEW esvo_outer_cannot_fail AS SELECT * FROM esvo_inner WHERE a < 2;
+
+
+statement ok
+CREATE SECURE VIEW esvo_outer_same_column AS
+SELECT * FROM esvo_inner WHERE CASE WHEN s = 'esvo_hidden' THEN false ELSE s::INT > 0 END;
+
+
+statement ok
+CREATE SECURE VIEW esvo_outer_two_columns AS SELECT * FROM esvo_inner WHERE k::INT > a - a;
+
+
+statement ok
+CREATE SECURE VIEW esvo_outer_volatile AS SELECT * FROM esvo_inner WHERE k::INT > 0 AND random() < 2;
+
+
+statement ok
+CREATE SECURE VIEW esvo_third AS SELECT * FROM esvo_outer_cannot_fail WHERE b::TEXT::INT > 1;
+
+
+statement ok
+CREATE SECURE VIEW esvo_inner_volatile AS SELECT id, s, k, random() AS r FROM esvo_data;
+
+
+statement ok
+CREATE SECURE VIEW esvo_outer_reads_volatile AS SELECT * FROM esvo_inner_volatile WHERE k::INT + r >= 1;
+
+
+statement ok
+CREATE SECURE VIEW esvo_inner_computed AS SELECT id, s, k, k::INT AS n FROM esvo_data;
+
+
+statement ok
+CREATE SECURE VIEW esvo_outer_catches AS SELECT * FROM esvo_inner_computed WHERE coalesce(TRY(n), 0) + k::INT > 0;
+
+
+statement ok
+CREATE SECURE VIEW esvo_inner_by_k AS SELECT * FROM (SELECT * FROM esvo_data) q WHERE k <> '0';
+
+
+statement ok
+CREATE SECURE VIEW esvo_outer_by_s AS SELECT * FROM esvo_inner_by_k WHERE s::INT > 0;
+
+
+statement ok
+CREATE TABLE esvo_ids (id INT);
+
+
+statement ok
+INSERT INTO esvo_ids VALUES (1), (2), (3);
+
+
+statement ok
+CREATE SECURE VIEW esvo_inner_join AS SELECT d.* FROM esvo_data d JOIN esvo_ids i ON d.id = i.id;
+
+
+statement ok
+CREATE SECURE VIEW esvo_outer_join AS SELECT * FROM esvo_inner_join WHERE k::INT > 0;
+
+
+statement ok
+CREATE SECURE VIEW esvo_inner_group AS SELECT id, s, k, count(*) AS n FROM esvo_data GROUP BY id, s, k;
+
+
+statement ok
+CREATE SECURE VIEW esvo_outer_group AS SELECT * FROM esvo_inner_group WHERE k::INT > 0;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY esvo_words AS split_text();
+
+
+statement ok
+CREATE SECURE VIEW esvo_split_later AS SELECT id, s FROM esvo_data WHERE id IS NULL OR (id > a - a AND a < b);
+
+
+statement ok
+CREATE SECURE VIEW esvo_join_now AS
+SELECT d.id, d.s FROM esvo_data d JOIN esvo_ids i ON d.id = i.id WHERE clock_timestamp() < '2020-01-01';
+
+
+statement ok
+CREATE TABLE esvo_keys (a INT, b INT, c INT, s TEXT, PRIMARY KEY (a, b, c));
+
+
+statement ok
+INSERT INTO esvo_keys VALUES (1, 1, 0, '7'), (2, 1, 0, 'esvo_hidden'), (3, 2, 0, '8');
+
+
+statement ok
+CREATE SECURE VIEW esvo_by_keys AS SELECT a, b, s FROM esvo_keys WHERE (a = 1 OR b = 2) AND s <> 'x';
+
+
+statement ok
+CREATE TABLE esvo_points (id INT, s TEXT, body TEXT, a INT, b INT, emb FLOAT[3]);
+
+
+statement ok
+INSERT INTO esvo_points VALUES
+    (1, '7', 'apple', 1, 2, [0, 0, 0]),
+    (2, 'esvo_hidden', 'apple', 2, 1, [0.1, 0, 0]),
+    (3, '8', 'apple', 1, 2, [0.2, 0, 0]);
+
+
+statement ok
+CREATE INDEX esvo_points_idx ON esvo_points
+USING inverted(body esvo_words, emb hnsw (metric = 'l2', quant = 'none'));
+
+
+statement ok
+CREATE SECURE VIEW esvo_near AS
+SELECT id, s FROM esvo_points_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] < 0.5 AND a < b AND id > 0;
+
+
+statement ok
+INSERT INTO esvo_points VALUES (4, 'esvo_hidden', 'apple', 2, 1, [5, 5, 5]);
+
+
+statement ok
+CREATE SECURE VIEW esvo_range AS SELECT id, s FROM esvo_points_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] < 0.5 AND id <> 2;
+
+
+statement ok
+CREATE SECURE VIEW esvo_index AS SELECT * FROM esvo_points_idx WHERE s <> 'x';
+
+
+statement ok
+CREATE SECURE VIEW esvo_join_list AS
+SELECT p.id, p.s FROM (SELECT * FROM esvo_index) p JOIN esvo_ids i ON p.id = i.id WHERE a::TEXT::INT IN (1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41, 43, 45, 47, 49, 51, 53, 55, 57, 59, 61, 63, 65);
+
+
+statement ok
+CREATE SECURE VIEW esvo_distance AS SELECT id, emb <-> [0, 0, 0]::FLOAT[3] AS d FROM esvo_points_idx WHERE a < 2;
+
+
+statement ok
+COPY (SELECT id, s, body FROM esvo_points) TO '${__TEST_DIR__}/esvo.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW esvo_file AS SELECT * FROM read_parquet('${__TEST_DIR__}/esvo.parquet');
+
+
+statement ok
+CREATE INDEX esvo_file_idx ON esvo_file USING inverted(body esvo_words) INCLUDE (s);
+
+
+statement ok
+CREATE SECURE VIEW esvo_looked_up AS SELECT id, s FROM esvo_file_idx WHERE body @@ 'apple' AND id NOT IN (2, 4);
+
+
+statement ok
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO esvo_reader;
+
+
+statement ok
+REVOKE SELECT ON esvo_data, esvo_plain, esvo_points, esvo_ids, esvo_keys FROM esvo_reader;
+
+
+statement ok
+GRANT UPDATE (c) ON esvo_keys TO esvo_reader;
+
+
+query
+SELECT
+    has_table_privilege('esvo_reader', 'esvo_data', 'SELECT') AS reads_table,
+    has_table_privilege('esvo_reader', 'esvo_outer', 'SELECT') AS reads_view;
+----
+reads_table	reads_view
+f	t
+
+
+foreach view esvo_table esvo_subquery esvo_cte esvo_over_plain esvo_same_column esvo_two_columns esvo_rowid esvo_nested esvo_outer_places esvo_outer esvo_outer_cannot_fail esvo_outer_same_column esvo_outer_two_columns esvo_outer_volatile esvo_third esvo_outer_reads_volatile esvo_outer_catches esvo_outer_by_s esvo_outer_join esvo_outer_group esvo_near esvo_range esvo_split_later esvo_join_list
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+SELECT id, s FROM ${view} ORDER BY id;
+----
+id	s
+1	7
+3	8
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+SELECT count(*) AS n FROM ${view} WHERE s::INT = 7;
+----
+n
+1
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+WITH q AS MATERIALIZED (SELECT * FROM ${view} WHERE s::INT = 7)
+SELECT count(*) AS n FROM q a JOIN q b ON a.id = b.id WHERE a.id > 0 AND b.id < 3;
+----
+n
+1
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+SELECT id, s FROM ${view} WHERE s::INT > 0 AND s <> 'x' ORDER BY id;
+----
+id	s
+1	7
+3	8
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+SELECT count(*) AS n FROM ${view} WHERE s::INT IN (1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41, 43, 45, 47, 49, 51, 53, 55, 57, 59, 61, 63, 65);
+----
+n
+1
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+SELECT count(*) AS n FROM ${view} WHERE s::INT NOT IN (1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41, 43, 45, 47, 49, 51, 53, 55, 57, 59, 61, 63, 65);
+----
+n
+1
+
+
+endloop
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+SELECT count(*) AS n FROM esvo_outer_by_s WHERE k::INT = 1;
+----
+n
+2
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+SELECT count(*) AS n FROM esvo_outer WHERE s::INT > 0 AND b::TEXT::INT > 0;
+----
+n
+2
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+SELECT count(*) AS n FROM esvo_outer WHERE b::TEXT::INT > 0 AND s::INT > 0;
+----
+n
+2
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+statement ok
+PREPARE esvo_by_key(INT) AS SELECT count(*) AS n FROM esvo_by_keys WHERE b <> $1 AND s::INT = 7;
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+statement ok
+BEGIN;
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+statement ok
+UPDATE esvo_keys SET c = 1;
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+SELECT count(*) AS n FROM esvo_by_keys WHERE s::INT = 7;
+----
+n
+1
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+EXECUTE esvo_by_key(9);
+----
+n
+1
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+statement ok
+ROLLBACK;
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+SELECT o.id, (SELECT count(*) FROM esvo_join_list v WHERE v.id = o.id AND v.s::INT = 7) AS n FROM esvo_near o ORDER BY id;
+----
+id	n
+1	1
+3	0
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+SELECT count(*) AS n FROM esvo_join_now WHERE s::INT = 7;
+----
+n
+0
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+SELECT count(*) AS n FROM esvo_distance WHERE CASE WHEN d > 1.5 THEN ('esvo' || d::TEXT)::INT = 1 ELSE true END;
+----
+n
+2
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+statement ok
+PREPARE esvo_guess(TEXT) AS SELECT count(*) AS n FROM esvo_outer WHERE $1::INT > 0 AND s::INT = 7;
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+EXECUTE esvo_guess('1');
+----
+n
+1
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+EXECUTE esvo_guess('0');
+----
+n
+0
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+statement error
+SELECT count(*) AS n FROM esvo_outer WHERE 1 / (s::INT - 7) > 0;
+----
+db error: ERROR: Division by zero<slt:ignore>
+
+
+query
+SELECT id, s FROM esvo_looked_up ORDER BY id;
+----
+id	s
+1	7
+3	8
+
+
+query
+SELECT count(*) AS n FROM esvo_looked_up WHERE s::INT = 7;
+----
+n
+1
+
+
+query
+SELECT count(*) AS n FROM esvo_looked_up WHERE id <> 3 AND s <> 'x' AND s::INT > 0;
+----
+n
+1
+
+
+query
+SELECT count(*) AS n FROM esvo_with_rowid WHERE r >= 0 AND s <> 'x' AND s::INT = 7;
+----
+n
+1
+
+
+query
+SELECT count(*) AS n FROM esvo_looked_up WHERE s::INT IN (1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41, 43, 45, 47, 49, 51, 53, 55, 57, 59, 61, 63, 65);
+----
+n
+1
+
+
+statement ok
+COPY esvo_data TO '${__TEST_DIR__}/esvo_data.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE SECURE VIEW esvo_inner_file AS SELECT * FROM read_parquet('${__TEST_DIR__}/esvo_data.parquet') WHERE id > 0;
+
+
+statement ok
+CREATE SECURE VIEW esvo_outer_file AS SELECT * FROM esvo_inner_file WHERE k::INT > 0;
+
+
+query
+SELECT count(*) AS n FROM esvo_outer_file WHERE s::INT = 7;
+----
+n
+1
+
+
+statement ok
+VACUUM (FLUSH_TABLE) esvo_data;
+
+
+foreach view esvo_table esvo_subquery esvo_over_plain esvo_rowid esvo_outer esvo_outer_cannot_fail esvo_outer_same_column esvo_third
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+SELECT count(*) AS n FROM ${view} WHERE s::INT = 7;
+----
+n
+1
+
+
+endloop
+
+statement ok
+CREATE TABLE esvo_fallible (s TEXT, a TEXT);
+
+
+statement ok
+INSERT INTO esvo_fallible VALUES ('esvo_hidden', 'none'), ('7', '1'), ('8', '2');
+
+
+statement ok
+CREATE SECURE VIEW esvo_own_cast AS SELECT * FROM esvo_fallible WHERE s <> 'esvo_hidden' AND a::INT > 0;
+
+
+statement ok
+GRANT SELECT ON esvo_own_cast TO esvo_reader;
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+SELECT s FROM esvo_own_cast WHERE s::INT = 7;
+----
+s
+7
+
+
+statement ok
+CREATE TABLE esvo_added (id INT PRIMARY KEY, s TEXT, z TEXT);
+
+
+statement ok
+INSERT INTO esvo_added VALUES (1, 'esvo_hidden', 'm'), (2, '7', 'm');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) esvo_added;
+
+
+statement ok
+ALTER TABLE esvo_added ADD COLUMN added TEXT;
+
+
+statement ok
+CREATE SECURE VIEW esvo_added_column AS SELECT * FROM esvo_added WHERE coalesce(added, 'esvo_view')::INT = 1;
+
+
+statement ok
+CREATE SECURE VIEW esvo_added_column_by_key AS SELECT * FROM esvo_added WHERE id = 1 AND coalesce(added, 'esvo_view')::INT = 1;
+
+
+statement ok
+CREATE SECURE VIEW esvo_added_column_outer AS SELECT * FROM (SELECT * FROM esvo_added) q WHERE z <> 'x' AND coalesce(added, 'esvo_view')::INT = 1;
+
+
+foreach view esvo_added_column esvo_added_column_by_key esvo_added_column_outer
+
+statement ok
+GRANT SELECT ON ${view} TO esvo_reader;
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+statement error
+SELECT s FROM ${view} WHERE s::INT = 7;
+----
+<REGEX>:.*'esvo_view'.*
+
+
+endloop
+
+statement ok
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM esvo_reader;
+
+
+statement ok
+REVOKE UPDATE (c) ON esvo_keys FROM esvo_reader;
+
+
+statement ok
+DROP ROLE esvo_reader;

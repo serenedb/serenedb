@@ -236,6 +236,10 @@ class ProfiledChecks final : public detail::TableFilter {
 
   bool Foldable() const noexcept final { return _inner.Foldable(); }
 
+  bool ChecksMatchesOnly() const noexcept final {
+    return _inner.ChecksMatchesOnly();
+  }
+
   uint64_t CountAndClear(doc_id_t base, uint64_t* mask, uint32_t words) final {
     const auto checked = CountWords(mask, words);
     const auto kept =

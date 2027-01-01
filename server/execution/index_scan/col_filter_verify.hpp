@@ -41,11 +41,14 @@ class ColFilterVerify : public irs::detail::TableFilter {
  public:
   void Begin(const irs::SegmentView& seg,
              std::span<const irs::ColFilterSpec> active,
-             duckdb::ClientContext& context, irs::ColFilterStateCache& states);
+             duckdb::ClientContext& context, irs::ColFilterStateCache& states,
+             bool guards_barrier);
 
   bool Empty() const noexcept { return _chain.Empty() && !_score_state; }
 
   bool Foldable() const noexcept final { return !_score_state; }
+
+  bool ChecksMatchesOnly() const noexcept final { return _guards_barrier; }
 
   irs::doc_id_t Live(irs::doc_id_t doc) final {
     if (_chain.Empty()) {
@@ -90,6 +93,7 @@ class ColFilterVerify : public irs::detail::TableFilter {
   irs::ColFilterChain _chain;
   std::span<const irs::ColFilterSpec> _active;
   duckdb::TableFilterState* _score_state = nullptr;
+  bool _guards_barrier = false;
 };
 
 }  // namespace sdb::connector

@@ -856,7 +856,7 @@ void HnswQuery::Search(HnswSearchScratch& scratch,
                        std::vector<score_t>* spreads,
                        detail::TableFilter* table,
                        detail::TableFilter* columns) const {
-  if (table && !table->Foldable()) {
+  if (table && !Folds(*table)) {
     table = nullptr;
   }
   if (!_has_column_part || (columns && !columns->Foldable())) {

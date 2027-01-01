@@ -95,6 +95,16 @@ bool IResearchPushdownExpression(duckdb::ClientContext& context,
                                  const duckdb::LogicalGet& get,
                                  duckdb::Expression& expr);
 
+// Whether the scan has filters on whole rows, which run after those of columns.
+bool FiltersRows(const ScanBindData& bind);
+
+bool CanRunAfterRows(const duckdb::LogicalGet& get,
+                     duckdb::ProjectionIndex column,
+                     const duckdb::Expression& barrier);
+
+void PushToRows(duckdb::LogicalGet& get, duckdb::ProjectionIndex column,
+                std::unique_ptr<duckdb::Expression> barrier);
+
 bool IResearchPushdownProjectionExpression(
   duckdb::ClientContext& context,
   const duckdb::TableFunctionProjectionExpressionInput& input);

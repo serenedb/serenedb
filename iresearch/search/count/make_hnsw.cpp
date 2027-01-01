@@ -26,12 +26,17 @@ namespace irs::count {
 
 Root::ptr Family::Make(const HnswQuery& query, const Context& ctx) {
   auto hits = query.RunSearch(ctx.table);
-  if (!ctx.table || ctx.table->Foldable()) {
+  if (!ctx.table || query.Folds(*ctx.table)) {
     return MakeConstant(hits.size());
   }
   uint64_t live = 0;
-  for (const auto& hit : hits) {
-    live += ctx.table->Live(hit.doc) == hit.doc;
+  doc_id_t docs[kScoreBlock];
+  for (size_t i = 0; i < hits.size();) {
+    uint32_t n = 0;
+    for (; n < kScoreBlock && i < hits.size(); ++i) {
+      docs[n++] = hits[i].doc;
+    }
+    live += ctx.table->Narrow(docs, nullptr, n);
   }
   return MakeConstant(live);
 }

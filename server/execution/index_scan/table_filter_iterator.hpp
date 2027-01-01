@@ -348,7 +348,10 @@ class ColFilterChain {
     std::vector<irs::ColumnReader::ScanState> scans;
     std::vector<std::unique_ptr<irs::ColumnReader::PointReader>> points;
     std::vector<ColFilterLeaf> leaves;
+    size_t cols_before = 0;
   };
+
+  static std::span<Row> TakeRowsBefore(std::span<Row>& rows, size_t col);
 
   void OrderFilters();
   duckdb::idx_t Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
@@ -360,8 +363,8 @@ class ColFilterChain {
   duckdb::idx_t EvaluateRow(Row& row, duckdb::idx_t count, const auto& doc_of);
   duckdb::idx_t FilterRows(uint64_t anchor, duckdb::idx_t span,
                            duckdb::SelectionVector& sel,
-                           duckdb::idx_t survivors);
-  bool AdmitRows(uint64_t row);
+                           duckdb::idx_t survivors, std::span<Row> rows);
+  bool AdmitRows(uint64_t row, std::span<Row> rows);
   detail::PointRead ClassifyPointReads() const noexcept;
 
   std::vector<Col> _cols;

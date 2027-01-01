@@ -295,6 +295,9 @@ void FilterPushdown::GenerateFilters() {
     f->ExtractBindings();
     filters.push_back(std::move(f));
   });
+  absl::c_stable_sort(filters, [](const auto& left, const auto& right) {
+    return left->barrier_level < right->barrier_level;
+  });
 }
 
 std::unique_ptr<LogicalOperator> FilterPushdown::AddLogicalFilter(
@@ -307,10 +310,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::AddLogicalFilter(
   // barred expressions are evaluated after every other expression in the
   // filter, so that they never run on rows that one of the other expressions
   // removes
-  absl::c_stable_partition(expressions,
-                           [](const std::unique_ptr<Expression>& expr) {
-                             return !ExpressionBarrier::Contains(*expr);
-                           });
+  ExpressionBarrier::Sort(expressions);
   auto filter =
     std::make_unique<LogicalFilter>(std::move(expressions), std::move(op));
   // set the filter's estimated cardinality as the child op's.
@@ -386,7 +386,8 @@ void FilterPushdown::Filter::ExtractBindings() {
 }
 
 void FilterPushdown::Filter::ExtractBarrier() {
-  has_barrier = ExpressionBarrier::Contains(*filter);
+  barrier_level = ExpressionBarrier::Level(*filter);
+  has_barrier = barrier_level != 0;
 }
 
 }  // namespace duckdb

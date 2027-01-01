@@ -46,6 +46,7 @@
 #include "server/formats/multi_file/reader.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/function/scalar_function.hpp"
+#include "server/planner/expression/barrier.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
@@ -287,7 +288,11 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
 void BuildRowFilters(ScanGlobalState& state, const ScanBindData& bind_data) {
   for (const auto& row : bind_data.search.row_filters) {
     auto& cf = state.col_filters.emplace_back();
-    if (row.columns.size() == 1 && row.leaves.empty()) {
+    const auto& expr = *duckdb::ExpressionFilter::GetExpressionFilter(
+                          *row.filter, "BuildRowFilters")
+                          .expr;
+    if (row.columns.size() == 1 && row.leaves.empty() &&
+        !duckdb::ExpressionBarrier::Contains(expr)) {
       cf.field = row.columns.front();
       BindExpressionFilter(cf, *row.filter, row.types.front());
       continue;
@@ -609,6 +614,13 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
     BuildTableFilter(state, bind_data, *input.filters);
   }
   BuildRowFilters(state, bind_data);
+  if (state.col_filters.size() > 1) {
+    absl::c_stable_sort(
+      state.col_filters, [](const auto& left, const auto& right) {
+        return duckdb::ExpressionBarrier::LevelsOf(*left.filter) <
+               duckdb::ExpressionBarrier::LevelsOf(*right.filter);
+      });
+  }
   if (!bind_data.plan_cache.deferred) {
     AddDeferredChecks(state, bind_data.search.deferred);
     BuildDualFilters(state, bind_data.search.duals);

@@ -11,6 +11,9 @@
 
 #include "server/planner/filter/set.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <algorithm>
 #include <ranges>
 
 #include "iresearch/utils/containers/find.hpp"
@@ -18,6 +21,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression_map.hpp"
+#include "server/planner/expression/barrier.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 
@@ -89,6 +93,26 @@ static bool IsConjunctionAnd(const Expression& expr) {
   return expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND;
 }
 
+bool TableFilterSet::TakesBarrier(ProjectionIndex col_idx, idx_t level) const {
+  auto lowest = level;
+  if (const auto same = TryGetFilterByColumnIndex(col_idx)) {
+    lowest = std::min(lowest, ExpressionBarrier::LevelsOf(*same).lowest);
+  }
+  const bool delays_conditions = lowest == 0 && level != 0;
+  return absl::c_all_of(filters, [&](const auto& entry) {
+    if (entry.first == col_idx) {
+      return true;
+    }
+    const auto other = ExpressionBarrier::LevelsOf(*entry.second);
+    if (delays_conditions && other.highest == 0 &&
+        ExpressionFilter::GetExpressionFilter(*entry.second, "TakesBarrier")
+          .expr->CanThrow()) {
+      return false;
+    }
+    return other.highest <= lowest || other.lowest >= level;
+  });
+}
+
 void TableFilterSet::PushFilter(ProjectionIndex col_idx,
                                 std::unique_ptr<TableFilter> filter) {
   if (!col_idx.IsValid()) {
@@ -124,9 +148,15 @@ void TableFilterSet::PushFilter(ProjectionIndex col_idx,
     return;
   }
   if (IsConjunctionAnd(*new_filter.expr)) {
-    downCast<BoundConjunctionExpression>(*new_filter.expr)
-      .GetChildrenMutable()
-      .push_back(std::move(existing.expr));
+    auto& children = downCast<BoundConjunctionExpression>(*new_filter.expr)
+                       .GetChildrenMutable();
+    const bool keeps_order =
+      ExpressionBarrier::Contains(*existing.expr) &&
+      absl::c_any_of(children, [](const auto& child) {
+        return !ExpressionFilter::IsOptionalExpression(*child);
+      });
+    children.insert(keeps_order ? children.begin() : children.end(),
+                    std::move(existing.expr));
     entry->second = std::move(filter);
     return;
   }

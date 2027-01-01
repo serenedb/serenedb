@@ -256,6 +256,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
     }
     if (!spec.row_fields.empty()) {
       auto& row = _rows.emplace_back();
+      row.cols_before = _cols.size();
       row.evaluator = &utils::downCast<duckdb::ExpressionFilterState>(
                          states.State(context, *spec.filter))
                          .Evaluator();
@@ -392,6 +393,13 @@ void ColFilterChain::OrderFilters() {
     _order, [&](uint32_t lhs, uint32_t rhs) { return rank(lhs) < rank(rhs); });
   _movable = absl::c_count_if(_order, [&](uint32_t i) { return rank(i) != 2; });
   const auto movable = std::span{_order}.first(_movable);
+  SDB_ASSERT(
+    absl::c_adjacent_find(_order, [&](uint32_t left, uint32_t right) {
+      return duckdb::ExpressionBarrier::LevelsOf(*_cols[left].expr->expr)
+               .highest >
+             duckdb::ExpressionBarrier::LevelsOf(*_cols[right].expr->expr)
+               .lowest;
+    }) == _order.end());
   // Reordering must not evaluate a throwing expression on rows an earlier
   // filter would have excluded (duckdb's AdaptiveFilter applies the same
   // guard); keep such chains in push order.
@@ -611,16 +619,30 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
       survivors = ApplyAgain(*failed, span, sel, survivors, output);
     }
   }
+  std::span<Row> rows{_rows};
   for (duckdb::idx_t i = _movable; i < _order.size() && survivors != 0; ++i) {
+    survivors =
+      FilterRows(anchor, span, sel, survivors, TakeRowsBefore(rows, _order[i]));
     auto& f = _cols[_order[i]];
     f.state->speculative = false;
-    survivors = Apply(f, anchor, span, sel, survivors, output);
+    survivors =
+      survivors != 0 ? Apply(f, anchor, span, sel, survivors, output) : 0;
   }
   if (_adaptive) {
     _adaptive->EndFilter(timing);
   }
   SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
-  return _rows.empty() ? survivors : FilterRows(anchor, span, sel, survivors);
+  return rows.empty() ? survivors
+                      : FilterRows(anchor, span, sel, survivors, rows);
+}
+
+std::span<ColFilterChain::Row> ColFilterChain::TakeRowsBefore(
+  std::span<Row>& rows, size_t col) {
+  const auto end = absl::c_find_if(
+    rows, [&](const Row& row) { return row.cols_before > col; });
+  const std::span taken{rows.begin(), end};
+  rows = {end, rows.end()};
+  return taken;
 }
 
 IRS_FORCE_INLINE duckdb::idx_t ColFilterChain::EvaluateRow(Row& row,
@@ -640,8 +662,9 @@ IRS_FORCE_INLINE duckdb::idx_t ColFilterChain::EvaluateRow(Row& row,
 
 duckdb::idx_t ColFilterChain::FilterRows(uint64_t anchor, duckdb::idx_t span,
                                          duckdb::SelectionVector& sel,
-                                         duckdb::idx_t survivors) {
-  for (auto& row : _rows) {
+                                         duckdb::idx_t survivors,
+                                         std::span<Row> rows) {
+  for (auto& row : rows) {
     if (survivors == 0) {
       break;
     }
@@ -666,8 +689,8 @@ duckdb::idx_t ColFilterChain::FilterRows(uint64_t anchor, duckdb::idx_t span,
   return survivors;
 }
 
-bool ColFilterChain::AdmitRows(uint64_t row) {
-  for (auto& r : _rows) {
+bool ColFilterChain::AdmitRows(uint64_t row, std::span<Row> rows) {
+  for (auto& r : rows) {
     auto& chunk = *r.chunk;
     chunk.Reset();
     for (size_t j = 0; j < r.readers.size(); ++j) {
@@ -767,8 +790,10 @@ bool ColFilterChain::AdmitRow(uint64_t row) {
     return codecs::FilterRows(sel, f.point_scratch->vector, *f.state, 1,
                               approved) == 0;
   };
+  std::span<Row> rows{_rows};
   for (duckdb::idx_t i = 0; i < _order.size(); ++i) {
-    if (i == _movable && failed && rejects(*failed, false)) {
+    if ((i == _movable && failed && rejects(*failed, false)) ||
+        (i >= _movable && !AdmitRows(row, TakeRowsBefore(rows, _order[i])))) {
       return false;
     }
     auto& f = _cols[_order[i]];
@@ -807,7 +832,7 @@ bool ColFilterChain::AdmitRow(uint64_t row) {
   if (failed && _movable == _order.size() && rejects(*failed, false)) {
     return false;
   }
-  return _rows.empty() || AdmitRows(row);
+  return rows.empty() || AdmitRows(row, rows);
 }
 
 template<bool Keep>

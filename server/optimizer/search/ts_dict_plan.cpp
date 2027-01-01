@@ -60,6 +60,7 @@
 #include "server/catalog/tokenizer/pool.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/execution/index_scan/bind.hpp"
+#include "server/execution/index_scan/function.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/search/search.hpp"
 #include "server/function/search/ts_query_codec.hpp"
@@ -70,6 +71,7 @@
 #include "server/optimizer/search/plan_common.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/barrier.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -2570,19 +2572,29 @@ void ClaimTsDictFilter(
 
 bool IResearchPushdownRemainingFilter(
   duckdb::LogicalGet& get, std::unique_ptr<duckdb::Expression>& filter) {
-  if (!irs::utils::downCast<connector::ScanBindData>(*get.bind_data)
-         .ts_dict.Active()) {
+  const auto* ref = OnlyColumn(*filter);
+  if (!ref) {
     return false;
   }
   const PlannedScan scan{get};
-  const auto* column = OnlyColumn(*filter);
-  if (!column || !IsReadableColumn(ColumnFilterTarget(*filter, scan), scan)) {
+  auto& bind = scan.Bind();
+  const bool reads_terms = bind.ts_dict.Active();
+  const auto level = duckdb::ExpressionBarrier::Level(*filter);
+  const auto column = ref->Binding().column_index;
+  if (reads_terms
+        ? !IsReadableColumn(ColumnFilterTarget(*filter, scan), scan)
+        : level == 0 || !connector::CanRunAfterRows(get, column, *filter)) {
     return false;
   }
-  const auto column_index = column->Binding().column_index;
-  get.table_filters.PushFilter(column_index,
-                               std::make_unique<duckdb::ExpressionFilter>(
-                                 ColumnFormOf(std::move(filter))));
+  bind.score.guards_barrier |= level != 0;
+  auto form = ColumnFormOf(std::move(filter));
+  if (level != 0 && (connector::FiltersRows(bind) ||
+                     !get.table_filters.TakesBarrier(column, level))) {
+    connector::PushToRows(get, column, std::move(form));
+  } else {
+    get.table_filters.PushFilter(
+      column, std::make_unique<duckdb::ExpressionFilter>(std::move(form)));
+  }
   return true;
 }
 

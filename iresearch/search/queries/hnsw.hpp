@@ -60,6 +60,11 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
 
   const QueryBuilder* Inner() const noexcept { return _inner.get(); }
 
+  // Whether the search runs the checks itself, before it knows the distances.
+  bool Folds(const detail::TableFilter& table) const noexcept {
+    return table.Foldable() && (_ef != 0 || !table.ChecksMatchesOnly());
+  }
+
   void Visit(PreparedStateVisitor&, score_t) const final {}
 
   score_t Boost() const noexcept final { return _boost; }

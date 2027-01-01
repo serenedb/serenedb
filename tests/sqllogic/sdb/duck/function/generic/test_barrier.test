@@ -58,6 +58,381 @@ EXPLAIN SELECT * FROM secrets WHERE __internal_barrier(s::INT = 42) AND id = 2
 ----
 physical_plan	<REGEX>:[\s\S]*IRESEARCH_SCAN[\s\S]*__internal_barrier[\s\S]*
 
+statement ok
+CREATE TABLE guarded(a VARCHAR, b INTEGER, c VARCHAR)
+
+statement ok
+INSERT INTO guarded VALUES ('hidden', 1, '0'), ('42', 2, '1')
+
+query
+EXPLAIN SELECT * FROM (SELECT * FROM guarded) q WHERE b > 0 AND __internal_barrier(a::INT = 42) AND __internal_barrier(c::INT = 1)
+----
+physical_plan	<!REGEX>:[\s\S]*FILTER[\s\S]*
+
+query
+EXPLAIN SELECT * FROM (SELECT * FROM guarded) q WHERE b > 0 AND __internal_barrier(c::INT = 1) AND __internal_barrier(a::INT = 42)
+----
+physical_plan	<!REGEX>:[\s\S]*FILTER[\s\S]*
+
+query
+EXPLAIN SELECT * FROM (SELECT * FROM guarded) q WHERE __internal_barrier(__internal_barrier(a::INT = 42)) AND __internal_barrier(c::INT = 1) AND b > 0
+----
+physical_plan	<!REGEX>:[\s\S]*FILTER[\s\S]*
+
+query
+SELECT * FROM (SELECT * FROM guarded) q WHERE __internal_barrier(__internal_barrier(a::INT = 42)) AND __internal_barrier(c::INT = 1) AND b > 0
+----
+42	2	1
+
+query
+EXPLAIN SELECT * FROM guarded WHERE length(c) < b AND __internal_barrier(a || c = '421') AND __internal_barrier(__internal_barrier(a::INT = 42)) AND __internal_barrier(b < 9)
+----
+physical_plan	<REGEX>:[\s\S]*FILTER[\s\S]*length[\s\S]*\|\|[\s\S]*CAST\(a AS INTEGER\)[\s\S]*IRESEARCH_SCAN[\s\S]*
+
+query
+EXPLAIN SELECT * FROM guarded WHERE b > 0 AND a <> 'x' AND __internal_barrier(a::INT = 42)
+----
+physical_plan	<!REGEX>:[\s\S]*FILTER[\s\S]*
+
+query
+EXPLAIN SELECT * FROM guarded WHERE rowid = 1 AND __internal_barrier(a::INT = 42)
+----
+physical_plan	<REGEX>:[\s\S]*FILTER[\s\S]*__internal_barrier[\s\S]*FILTER[\s\S]*rowid[\s\S]*IRESEARCH_SCAN[\s\S]*
+
+query
+SELECT * FROM guarded WHERE rowid = 1 AND __internal_barrier(a::INT = 42)
+----
+42	2	1
+
+query
+EXPLAIN SELECT * FROM guarded WHERE length(c) < b AND __internal_barrier(a::INT IN (2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64, 66))
+----
+physical_plan	<REGEX>:[\s\S]*FILTER[\s\S]*__internal_barrier[\s\S]*HASH_JOIN[\s\S]*FILTER[\s\S]*length[\s\S]*
+
+query
+SELECT * FROM guarded WHERE length(c) < b AND __internal_barrier(a::INT IN (2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64, 66))
+----
+42	2	1
+
+query
+SELECT * FROM guarded WHERE length(c) < b AND __internal_barrier(a::INT NOT IN (2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64, 66))
+----
+
+query
+EXPLAIN SELECT * FROM (SELECT * FROM guarded) q WHERE b > 0 AND __internal_barrier(c::INT = 1) AND __internal_barrier(__internal_barrier(c::INT < 5)) AND __internal_barrier(__internal_barrier(a::INT = 42))
+----
+physical_plan	<!REGEX>:[\s\S]*FILTER[\s\S]*
+
+query
+SELECT * FROM (SELECT * FROM guarded) q WHERE b > 0 AND __internal_barrier(c::INT = 1) AND __internal_barrier(__internal_barrier(c::INT < 5)) AND __internal_barrier(__internal_barrier(a::INT = 42))
+----
+42	2	1
+
+query
+EXPLAIN SELECT * FROM (SELECT * FROM guarded) q WHERE a <> 'x' AND __internal_barrier(c::INT = 1) AND __internal_barrier(__internal_barrier(a::INT = 42))
+----
+physical_plan	<REGEX>:[\s\S]*FILTER[\s\S]*CAST\(a AS INTEGER\)[\s\S]*IRESEARCH_SCAN[\s\S]*CAST\(c AS INTEGER\)[\s\S]*
+
+query
+SELECT * FROM (SELECT * FROM guarded) q WHERE a <> 'x' AND __internal_barrier(c::INT = 1) AND __internal_barrier(__internal_barrier(a::INT = 42))
+----
+42	2	1
+
+query
+EXPLAIN SELECT * FROM guarded WHERE b > 0 AND __internal_barrier(a::INT > 0) AND __internal_barrier(a::INT < 99) AND __internal_barrier(c::INT > 0) AND __internal_barrier(c::INT < 5)
+----
+physical_plan	<!REGEX>:[\s\S]*FILTER[\s\S]*
+
+query
+EXPLAIN SELECT * FROM guarded WHERE __internal_barrier(a::INT = 42) AND c <> '0' AND __internal_barrier(c::INT = 1)
+----
+physical_plan	<!REGEX>:[\s\S]*FILTER[\s\S]*
+
+query
+SELECT * FROM guarded WHERE __internal_barrier(a::INT = 42) AND c <> '0' AND __internal_barrier(c::INT = 1)
+----
+42	2	1
+
+query
+SELECT g.b FROM guarded g JOIN (VALUES ('42', '42')) t(x, y) ON g.a = t.x AND g.a = t.y WHERE __internal_barrier(a::INT > 0) AND c <> '0' AND __internal_barrier(c::INT = 1)
+----
+2
+
+statement ok
+CREATE TABLE keyed(s VARCHAR, z VARCHAR, c INTEGER, a INTEGER PRIMARY KEY)
+
+statement ok
+INSERT INTO keyed VALUES ('7', 'm', 0, 1), ('hidden', 'm', 0, 2), ('8', 'm', 0, 3)
+
+statement ok
+PREPARE by_key AS SELECT s FROM keyed WHERE a = $1 AND z <> 'x' AND __internal_barrier(s::INT > 0)
+
+query
+EXPLAIN EXECUTE by_key(1)
+----
+physical_plan	<!REGEX>:[\s\S]*FILTER[\s\S]*
+
+statement ok
+BEGIN
+
+statement ok
+UPDATE keyed SET z = 'n'
+
+query
+SELECT count(*) FROM keyed WHERE a <> 2 AND z <> 'x' AND __internal_barrier(s::INT > 0)
+----
+2
+
+query
+EXECUTE by_key(1)
+----
+7
+
+statement ok
+ROLLBACK
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY barrier_words AS split_text() WITH (frequency = true, norm = true)
+
+statement ok
+CREATE TABLE scored(id INTEGER, body VARCHAR, s VARCHAR)
+
+statement ok
+INSERT INTO scored VALUES (1, 'apple apple apple', '7'), (2, 'apple pear pear pear pear pear pear pear pear', 'hidden'), (3, 'apple apple', '8'), (4, 'pear', '1')
+
+statement ok
+CREATE INDEX scored_idx ON scored USING inverted(body barrier_words)
+
+query
+SELECT id FROM scored_idx WHERE body @@ 'apple' AND bm25(scored_idx.tableoid) > 0.13 AND __internal_barrier(s::INT > 0) ORDER BY bm25(scored_idx.tableoid) DESC LIMIT 3
+----
+1
+3
+
+query
+EXPLAIN SELECT id FROM scored_idx WHERE body @@ 'apple' AND bm25(scored_idx.tableoid) > 0.13 AND __internal_barrier(s::INT > 0)
+----
+physical_plan	<!REGEX>:[\s\S]*FILTER[\s\S]*
+
+query
+EXPLAIN SELECT id FROM scored_idx WHERE body @@ 'apple' AND bm25(scored_idx.tableoid) > 0.13 AND __internal_barrier(1 / bm25(scored_idx.tableoid)::VARCHAR::FLOAT > 0)
+----
+physical_plan	<!REGEX>:[\s\S]*FILTER[\s\S]*
+
+query
+EXPLAIN SELECT id FROM scored_idx WHERE body @@ 'apple' AND s <> 'x' AND __internal_barrier(1 / bm25(scored_idx.tableoid)::VARCHAR::FLOAT > 0)
+----
+physical_plan	<REGEX>:[\s\S]*FILTER[\s\S]*__internal_barrier[\s\S]*IRESEARCH_SCAN[\s\S]*
+
+statement ok
+CREATE TABLE located(id INTEGER, a INTEGER, b INTEGER, s VARCHAR, emb FLOAT[3])
+
+statement ok
+INSERT INTO located SELECT i, i % 10, i % 7, i::VARCHAR, [i, 0, 0]::FLOAT[3] FROM range(1, 3000) t(i)
+
+statement ok
+INSERT INTO located VALUES (5000, 1, 1, 'hidden', [5000, 0, 0]), (5001, 9, 1, 'hidden', [2.5, 0, 0])
+
+statement ok
+CREATE INDEX located_idx ON located USING inverted(emb hnsw (metric = 'l2', quant = 'none'), a, b)
+
+query
+EXPLAIN SELECT id FROM located_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] < 6 AND id <> 1 AND __internal_barrier(s::INT > 2)
+----
+physical_plan	<!REGEX>:[\s\S]*FILTER[\s\S]*
+
+query
+SELECT count(*) FROM located_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] < 6 AND a < 9 AND id <> 1 AND __internal_barrier(s::INT > 2)
+----
+3
+
+query
+SELECT id FROM located_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] < 6 AND a < 9 AND id <> 1 AND __internal_barrier(s::INT > 2) ORDER BY emb <-> [0, 0, 0]::FLOAT[3] LIMIT 2
+----
+3
+4
+
+statement error
+SELECT count(*) FROM located_idx WHERE (a < 5 OR b = 1) AND emb <-> [0, 0, 0]::FLOAT[3] < 6 AND s::INT > 0
+----
+db error: ERROR: Could not convert string 'hidden' to INT32 when casting from source column s
+
+
+statement error
+SELECT id FROM located_idx WHERE (a < 5 OR b = 1) AND s::INT > 0 ORDER BY emb <-> [0, 0, 0]::FLOAT[3] LIMIT 3
+----
+db error: ERROR: Could not convert string 'hidden' to INT32 when casting from source column s
+
+
+query
+EXPLAIN SELECT s FROM keyed WHERE rowid >= 0 AND z <> 'x' AND __internal_barrier(s::INT > 0)
+----
+physical_plan	<REGEX>:[\s\S]*FILTER[\s\S]*__internal_barrier[\s\S]*FILTER[\s\S]*rowid[\s\S]*IRESEARCH_SCAN[\s\S]*
+
+statement ok
+CREATE TABLE measured AS SELECT i::INTEGER AS id, [sin(i), sin(i * 2), sin(i * 3), sin(i * 5), sin(i * 7), sin(i * 11), sin(i * 13), sin(i * 17)]::FLOAT[8] AS emb FROM range(1, 5000) t(i)
+
+statement ok
+CREATE TABLE estimated AS SELECT id, emb, CASE WHEN emb <-> [0, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] > 1.5 THEN id::VARCHAR ELSE 'hidden' END AS s FROM measured
+
+statement ok
+CREATE INDEX estimated_idx ON estimated USING inverted(emb ivf (metric = 'l2', quant = 'sq4'))
+
+statement ok
+VACUUM (FLUSH_TABLE) estimated
+
+query
+SELECT (SELECT list(id ORDER BY id) FROM (SELECT id FROM estimated_idx WHERE emb <-> [0, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] > 1.5 AND __internal_barrier(s::INT > 0) ORDER BY emb <-> [0, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 4)) = (SELECT list(id ORDER BY id) FROM (SELECT id FROM measured WHERE emb <-> [0, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] > 1.5 ORDER BY emb <-> [0, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 4))
+----
+true
+
+statement ok
+CREATE TABLE double_keyed(s VARCHAR, z VARCHAR, c INTEGER, a INTEGER, b INTEGER, PRIMARY KEY (a, b))
+
+statement ok
+INSERT INTO double_keyed VALUES ('7', 'm', 5, 1, 1), ('hidden', 'm', 5, 2, 5), ('8', 'm', 5, 3, 2)
+
+query
+EXPLAIN SELECT s FROM double_keyed WHERE (a = 1 OR b = 2) AND z <> 'x' AND __internal_barrier(s::INT > 0)
+----
+physical_plan	<!REGEX>:[\s\S]*FILTER[\s\S]*
+
+query
+SELECT count(*) FROM double_keyed WHERE (a = 1 OR b = 2) AND z <> 'x' AND __internal_barrier(s::INT > 0)
+----
+2
+
+query
+SELECT count(*) FROM double_keyed WHERE (a = 1 OR b = 2) AND z <> 'x' AND __internal_barrier(s::INT > random() - 1)
+----
+2
+
+query
+SELECT count(*) FROM double_keyed WHERE (a = 1 OR b = 2) AND z <> 'x' AND __internal_barrier(s::INT + c > 0)
+----
+2
+
+query
+SELECT count(*) FROM double_keyed WHERE (a = 1 OR b = 2) AND z <> 'x' AND __internal_barrier(rowid::VARCHAR::INT >= 0) AND __internal_barrier(s::INT > 0)
+----
+2
+
+query
+SELECT count(*) FROM double_keyed WHERE (a = 1 OR b = 2) AND rowid >= 0 AND __internal_barrier(s::INT > 0)
+----
+2
+
+query
+SELECT count(*) FROM double_keyed WHERE (a = 1 OR b = 2) AND rowid >= 0 AND NOT __internal_barrier(s::INT <= 0)
+----
+2
+
+query
+SELECT count(*) FROM double_keyed WHERE (a = 1 OR b = 2) AND z <> 'x' AND __internal_barrier(s::INT > 0) AND __internal_barrier(s::INT > 0)
+----
+2
+
+statement ok
+PREPARE by_two_keys AS SELECT count(*) FROM double_keyed WHERE (a = 1 OR b = 2) AND z <> 'x' AND __internal_barrier(s::INT > $1)
+
+query
+EXECUTE by_two_keys(7)
+----
+1
+
+statement ok
+CREATE TABLE numbered AS SELECT i::INTEGER AS n, CASE WHEN i = 7 THEN 'hidden' ELSE i::VARCHAR END AS v, 'm' AS z FROM range(1, 1000) t(i)
+
+statement ok
+CREATE TABLE bounds AS SELECT 5 AS x, 9 AS y, 'm' AS z
+
+query
+SELECT count(*) FROM (SELECT * FROM numbered WHERE __internal_barrier(1 // (n - 7) < 5) AND v <> 'hidden' AND __internal_barrier(length(v)::VARCHAR::INT > 0)) q JOIN bounds ON q.z = bounds.z AND n > x AND n < y
+----
+2
+
+query
+SELECT count(*) FROM located_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] < 100 AND id <> 1
+----
+99
+
+query
+SELECT count(*) FROM located_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] < 100 AND id < 5000 AND __internal_barrier(s::INT > 1)
+----
+98
+
+query
+EXPLAIN ANALYZE SELECT count(*) FROM located_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] < 100 AND id < 5000 AND __internal_barrier(s::INT > 1)
+----
+analyzed_plan	<REGEX>:[\s\S]*TABLE_SCAN[\s\S]*Rows: 98 [\s\S]*Column Filter[\s\S]*
+
+query
+SELECT count(*) FROM scored_idx WHERE body @@ 'apple' AND id <> 2 AND s <> 'hidden' AND __internal_barrier(s::INT > 0) AND __internal_barrier(1 / bm25(scored_idx.tableoid)::VARCHAR::FLOAT > 0)
+----
+2
+
+statement ok
+CREATE TABLE many_vectors AS SELECT i::INTEGER AS id, i::VARCHAR AS s, [[sin(i), cos(i)], [sin(i * 3), cos(i * 3)]]::FLOAT[2][] AS toks FROM range(1, 500) t(i)
+
+statement ok
+CREATE INDEX many_vectors_idx ON many_vectors USING inverted(toks hnsw (metric = 'ip', quant = 'none'))
+
+query
+SELECT count(*) FROM (SELECT id FROM many_vectors_idx WHERE maxsim(toks, [[1, 0], [0, 1]]) > 0.5 AND id <> 1 AND __internal_barrier(s::INT > 0) ORDER BY maxsim(toks, [[1, 0], [0, 1]]) DESC LIMIT 5) q
+----
+5
+
+statement ok
+CREATE TABLE worded(id INTEGER, body VARCHAR, a VARCHAR, b VARCHAR)
+
+statement ok
+INSERT INTO worded VALUES (1, 'apple pear', '1', '1'), (2, 'apple fig', '2', 'hidden'), (3, 'apple kiwi', 'hidden', '2')
+
+statement ok
+CREATE INDEX worded_idx ON worded USING inverted(body barrier_words) INCLUDE (a, b)
+
+query
+SELECT list_sort(ts_dict_agg(body)) FROM worded_idx WHERE a <> 'hidden' AND b <> 'hidden' AND __internal_barrier(a::INT > 0) AND __internal_barrier(b::INT > 0)
+----
+{apple,pear}
+
+query
+SELECT list_sort(ts_dict_agg(body)) FROM worded_idx WHERE a <> 'hidden' AND b <> 'hidden' AND __internal_barrier(b::INT > 0) AND __internal_barrier(__internal_barrier(a::INT > 0))
+----
+{apple,pear}
+
+query
+SELECT list_sort(ts_dict_agg(body)) FROM worded_idx WHERE a <> 'hidden' AND __internal_barrier(length(b) = 1) AND __internal_barrier(__internal_barrier(b::INT = 1))
+----
+{apple,pear}
+
+query
+SELECT count(*) FROM double_keyed WHERE s <> 'hidden' AND ((__internal_barrier(s::INT > 0) AND a > 1) OR (__internal_barrier(s::INT > 0) AND a < 2))
+----
+2
+
+statement ok
+ALTER TABLE located ADD COLUMN added VARCHAR
+
+statement error
+SELECT id FROM located_idx WHERE id <> 1 AND coalesce(added, 'view')::INT > 5 AND __internal_barrier(s::INT > 2) ORDER BY emb <-> [5000, 0, 0]::FLOAT[3] LIMIT 2
+----
+db error: ERROR: Could not convert string 'view' to INT32
+
+
+statement ok
+PREPARE by_added AS SELECT count(*) FROM located WHERE id < 5000 AND coalesce(added, $1)::INT > 5 AND __internal_barrier(s::INT > 2)
+
+query
+EXECUTE by_added('9')
+----
+2997
+
+query
+EXECUTE by_added('1')
+----
+0
+
 # a barrier is never pushed below an operator that removes rows
 statement ok
 CREATE TABLE t AS SELECT i FROM range(10) t(i)

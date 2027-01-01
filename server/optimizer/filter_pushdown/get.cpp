@@ -11,6 +11,9 @@
 
 #include "server/planner/operator/get.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <limits>
 #include <ranges>
 
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -77,43 +80,39 @@ void FilterPushdown::PushdownBarrierFilters(
   if (!get.function.ordered_filter_pushdown) {
     return;
   }
-  for (idx_t i = 0; i < barrier_filters.size(); i++) {
-    auto& expr = *barrier_filters[i]->filter;
-    if (expr.IsVolatile()) {
-      continue;
+  auto stuck_level = std::numeric_limits<idx_t>::max();
+  std::erase_if(barrier_filters, [&](const std::unique_ptr<Filter>& filter) {
+    if (filter->barrier_level <= stuck_level &&
+        PushdownBarrierFilter(get, *filter)) {
+      return true;
     }
-    // restrict this to single-column expressions - a multi-column expression is
-    // only pushed down partially, and is then also used for zone map pruning
-    std::vector<ColumnBinding> bindings;
-    ExtractFilterBindings(expr, bindings);
-    if (bindings.empty()) {
-      continue;
-    }
-    bool single_column = true;
-    for (idx_t binding_idx = 1; binding_idx < bindings.size(); binding_idx++) {
-      if (bindings[binding_idx] != bindings[0]) {
-        single_column = false;
-        break;
-      }
-    }
-    if (!single_column) {
-      continue;
-    }
-    const auto pushed =
-      get.table_filters.TryGetFilterByColumnIndex(bindings[0].column_index);
-    if (pushed &&
-        !ExpressionBarrier::Contains(*ExpressionFilter::GetExpressionFilter(
-                                        *pushed, "PushdownBarrierFilters")
-                                        .expr)) {
-      continue;
-    }
-    if (combiner.TryPushdownGenericExpression(get, expr) !=
-        FilterPushdownResult::PUSHED_DOWN_FULLY) {
-      continue;
-    }
-    barrier_filters.erase(barrier_filters.begin() + i);
-    i--;
+    stuck_level = std::min(stuck_level, filter->barrier_level);
+    return false;
+  });
+}
+
+bool FilterPushdown::PushdownBarrierFilter(LogicalGet& get,
+                                           const Filter& filter) {
+  auto& expr = *filter.filter;
+  if (expr.IsVolatile()) {
+    return false;
   }
+  // restrict this to single-column expressions - a multi-column expression is
+  // only pushed down partially, and is then also used for zone map pruning
+  std::vector<ColumnBinding> bindings;
+  ExtractFilterBindings(expr, bindings);
+  if (bindings.empty() ||
+      absl::c_any_of(bindings, [&](const ColumnBinding& binding) {
+        return binding != bindings[0];
+      })) {
+    return false;
+  }
+  if (!get.table_filters.TakesBarrier(bindings[0].column_index,
+                                      filter.barrier_level)) {
+    return false;
+  }
+  return combiner.TryPushdownGenericExpression(get, expr) ==
+         FilterPushdownResult::PUSHED_DOWN_FULLY;
 }
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
@@ -147,8 +146,11 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
       return;
     }
     idx_t kept = 0;
+    auto stuck_level = std::numeric_limits<idx_t>::max();
     for (auto& filter : filters) {
-      if (!get.function.pushdown_remaining_filter(get, filter->filter)) {
+      if (filter->barrier_level > stuck_level ||
+          !get.function.pushdown_remaining_filter(get, filter->filter)) {
+        stuck_level = std::min(stuck_level, filter->barrier_level);
         filters[kept++] = std::move(filter);
       }
     }

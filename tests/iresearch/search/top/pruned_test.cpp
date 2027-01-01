@@ -291,6 +291,8 @@ class AlternateRuns final : public irs::detail::TableFilter {
 
   bool Foldable() const noexcept final { return true; }
 
+  bool ChecksMatchesOnly() const noexcept final { return false; }
+
   double Share() const final { return 0.5; }
 
   uint64_t CountAndClear(doc_id_t base, uint64_t* mask, uint32_t words) final {

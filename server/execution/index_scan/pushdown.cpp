@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <limits>
 #include <optional>
 
@@ -25,9 +27,12 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/index_scan/bind.hpp"
 #include "server/execution/index_scan/function.hpp"
+#include "server/execution/index_scan/plan.hpp"
 #include "server/optimizer/column_lifetime_analyzer.hpp"
 #include "server/optimizer/type_pushdown.hpp"
+#include "server/planner/expression/barrier.hpp"
 #include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/iterator.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/get.hpp"
 
@@ -97,7 +102,7 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
       bool exact = false;
       const auto floor = StaticScoreFloor(*conjunct, exact);
       bind.score.static_floor = std::max(bind.score.static_floor, floor);
-      if (exact && collector_enforces) {
+      if (exact && collector_enforces && !bind.score.guards_barrier) {
         continue;
       }
     }
@@ -117,7 +122,50 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
   return duckdb::TableFilterPushdown::BeforeLimit;
 }
 
+bool ReadsSeveralColumns(const duckdb::Expression& expr) {
+  std::optional<duckdb::ColumnBinding> previous;
+  bool several = false;
+  duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
+    expr, [&](const duckdb::BoundColumnRefExpression& column) {
+      several |= previous && *previous != column.Binding();
+      previous = column.Binding();
+    });
+  return several;
+}
+
+bool IsScore(const ScanBindData& bind, const duckdb::ColumnIndex& column) {
+  const auto index = column.GetPrimaryIndex();
+  return index < bind.columns.ids.size() &&
+         bind.columns.ids[index] == kInvertedIndexScoreId;
+}
+
+bool FiltersUnstoredColumn(const ScanBindData& bind,
+                           const duckdb::LogicalGet& get,
+                           const duckdb::Expression& barrier) {
+  const auto level = duckdb::ExpressionBarrier::Level(barrier);
+  return absl::c_any_of(get.table_filters, [&](const auto& entry) {
+    const auto& column = get.GetColumnIds()[entry.GetIndex()];
+    return !IsScore(bind, column) && !IsStoreServed(bind, column) &&
+           duckdb::ExpressionBarrier::LevelsOf(entry.Filter()).lowest < level &&
+           duckdb::ExpressionBarrier::WaitsFor(barrier,
+                                               column.GetPrimaryIndex());
+  });
+}
+
 }  // namespace
+
+bool FiltersRows(const ScanBindData& bind) {
+  const auto& [filter, index_only, duals, deferred, filter_scorers,
+               row_filters] = bind.search;
+  return !row_filters.empty() ||
+         absl::c_any_of(
+           duals, [](const auto& dual) { return dual.columns.size() > 1; }) ||
+         (bind.plan_cache.deferred &&
+          absl::c_any_of(bind.plan_cache.deferred->conjuncts,
+                         [](const auto& conjunct) {
+                           return ReadsSeveralColumns(*conjunct);
+                         }));
+}
 
 bool IResearchSupportsPushdownExtract(const duckdb::FunctionData& bind_data_p,
                                       const duckdb::LogicalIndex& col_idx) {
@@ -168,7 +216,7 @@ duckdb::TableFilterPushdown IResearchSupportsPushdownFilter(
 bool IResearchPushdownExpression(duckdb::ClientContext&,
                                  const duckdb::LogicalGet& get,
                                  duckdb::Expression& expr) {
-  const auto& bind = irs::utils::downCast<ScanBindData>(*get.bind_data);
+  auto& bind = irs::utils::downCast<ScanBindData>(*get.bind_data);
   std::vector<duckdb::ColumnBinding> bindings;
   duckdb::ColumnLifetimeAnalyzer::ExtractColumnBindings(expr, bindings);
   if (bindings.empty()) {
@@ -178,15 +226,51 @@ bool IResearchPushdownExpression(duckdb::ClientContext&,
   if (bindings[0].column_index >= column_ids.size()) {
     return false;
   }
-  const auto col_idx = column_ids[bindings[0].column_index].GetPrimaryIndex();
+  const auto level = duckdb::ExpressionBarrier::Level(expr);
+  if (level != 0 &&
+      (FiltersRows(bind) || FiltersUnstoredColumn(bind, get, expr))) {
+    return false;
+  }
+  const auto column = bindings[0].column_index;
+  const auto col_idx = column_ids[column].GetPrimaryIndex();
   if (col_idx >= bind.columns.ids.size()) {
     return false;
   }
   const auto col_id = bind.columns.ids[col_idx];
-  if (col_id == kInvertedIndexScoreId) {
-    return true;
-  }
-  return bind.relation.Reads(col_id);
+  // the scan tests the score first
+  const bool pushed =
+    col_id == kInvertedIndexScoreId
+      ? absl::c_none_of(
+          get.table_filters,
+          [&](const auto& entry) {
+            return entry.GetIndex() != column &&
+                   duckdb::ExpressionBarrier::LevelsOf(entry.Filter()).lowest <
+                     level;
+          })
+      : bind.relation.Reads(col_id);
+  bind.score.guards_barrier |= pushed && level != 0;
+  return pushed;
+}
+
+bool CanRunAfterRows(const duckdb::LogicalGet& get,
+                     duckdb::ProjectionIndex column,
+                     const duckdb::Expression& barrier) {
+  const auto& bind = irs::utils::downCast<ScanBindData>(*get.bind_data);
+  return FiltersRows(bind) && !barrier.IsVolatile() &&
+         !barrier.HasParameter() &&
+         IsStoreServed(bind, get.GetColumnIds()[column]) &&
+         !FiltersUnstoredColumn(bind, get, barrier);
+}
+
+void PushToRows(duckdb::LogicalGet& get, duckdb::ProjectionIndex column,
+                std::unique_ptr<duckdb::Expression> barrier) {
+  auto& bind = irs::utils::downCast<ScanBindData>(*get.bind_data);
+  const auto index = get.GetColumnIds()[column].GetPrimaryIndex();
+  bind.search.row_filters.push_back({
+    .columns = {bind.columns.ids[index]},
+    .types = {bind.columns.types[index]},
+    .filter = std::make_shared<duckdb::ExpressionFilter>(std::move(barrier)),
+  });
 }
 
 bool IResearchPushdownProjectionExpression(

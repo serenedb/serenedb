@@ -242,6 +242,7 @@ add_library(
     types/blob_test.cpp
     types/cast/registered_cast_test.cpp
     types/cast/variant_test.cpp
+    types/comparison_axis_test.cpp
     types/hugeint_test.cpp
     types/logical_type_test.cpp
     types/operator/cast_test.cpp
@@ -354,6 +355,7 @@ add_library(
     utils/write_helpers.cpp
     vector/executor/scalar_test.cpp
     vector/immutable_strings_test.cpp
+    vector/operations/compare_test.cpp
     vector/operations/hash_test.cpp
     vector/validity_mask_test.cpp
     vector/vector_test.cpp

@@ -366,6 +366,12 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
     return temporary_memory_state->GetReservation() / number_of_threads / 10 *
            8;
   }
+  bool IsOverLimit(const idx_t thread_bytes) const {
+    const auto share = GetThreadLimit();
+    return thread_bytes > share &&
+           (external || held_bytes.load(std::memory_order_relaxed) >
+                          share * number_of_threads);
+  }
   bool HasFewThreads() const {
     static constexpr idx_t MANY_THREADS = 8;
     return number_of_threads < MANY_THREADS;
@@ -416,6 +422,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   bool finalized{false};
   //! Whether we are doing an external aggregation
   std::atomic<bool> external;
+  std::atomic<idx_t> held_bytes{0};
 
   //! The radix HT
   const RadixPartitionedHashTable& radix_ht;
@@ -829,6 +836,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   bool adapted{false};
   bool may_grow = true;
   bool sampled = false;
+  idx_t held_bytes = 0;
   idx_t last_bytes = 0;
   idx_t next_check_bytes = 0;
   idx_t table_count = 1;
@@ -932,6 +940,7 @@ void RadixHTLocalSinkState::ResetForReuse(
   groups_in_bound.reset();
   bounded_groups.reset();
   sampled = false;
+  held_bytes = 0;
   last_bytes = 0;
   next_check_bytes = 0;
   table_count = 1;
@@ -999,6 +1008,7 @@ void RadixPartitionedHashTable::ResetGlobalSinkState(ClientContext& context,
   gstate.SizeForThreads(context, thread_count);
   gstate.finalized = false;
   gstate.external = false;
+  gstate.held_bytes = 0;
   gstate.any_combined = false;
   gstate.uncombined_exported_data.clear();
   {
@@ -1750,6 +1760,7 @@ static bool MustLeaveMemory(ClientContext& context,
   while (BufferPool::Get().MissingFor(
            context, gstate.number_of_threads * (step + least_step)) != 0) {
     if (step <= least_step) {
+      gstate.config.SetRadixBitsToExternal();
       return true;
     }
     step /= 2;
@@ -1785,13 +1796,16 @@ static void KeepWithinLimit(ClientContext& context,
     ht.GetAggregateAllocator()->AllocationSize();
   const auto total_size =
     aggregate_allocator_size + TableSize(gstate, ht, rows_to_come);
-  if (total_size > gstate.GetThreadLimit()) {
+  gstate.held_bytes.fetch_add(
+    total_size - std::exchange(lstate.held_bytes, total_size),
+    std::memory_order_relaxed);
+  if (gstate.IsOverLimit(total_size)) {
     // We're over the thread memory limit
     if (!gstate.external) {
       // We haven't yet triggered out-of-core behavior, but maybe we don't have
       // to, grab the lock and check again
       const absl::MutexLock guard{gstate.lock};
-      if (total_size > gstate.GetThreadLimit()) {
+      if (gstate.IsOverLimit(total_size)) {
         // Out-of-core would be triggered below, update minimum reservation and
         // try to increase the reservation
         GrowReservation(context, gstate, aggregate_allocator_size, total_size);
@@ -1799,8 +1813,11 @@ static void KeepWithinLimit(ClientContext& context,
     }
   }
 
-  if (total_size > gstate.GetThreadLimit()) {
+  if (gstate.IsOverLimit(total_size)) {
     if (gstate.config.SetRadixBitsToExternal()) {
+      SDB_IF_FAILURE("groups_leave_memory") {
+        THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+      }
       // We're approaching the memory limit, unpin the data
       const auto external_radix_bits = config.GetRadixBits();
       auto& abandoned_data =

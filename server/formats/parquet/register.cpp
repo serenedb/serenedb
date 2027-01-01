@@ -145,10 +145,6 @@ ParquetWriteLocalState::ParquetWriteLocalState(
   buffer.InitializeAppend(append_state);
 }
 
-constexpr std::initializer_list<BlockCodec> PARQUET_BLOCK_CODECS = {
-  BlockCodec::SNAPPY, BlockCodec::GZIP, BlockCodec::ZSTD, BlockCodec::BROTLI,
-  BlockCodec::LZ4};
-
 static void ParquetListCopyOptions(ClientContext& context,
                                    CopyOptionsInput& input) {
   auto& copy_options = input.options;
@@ -207,7 +203,8 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(
   D_ASSERT(names.size() == sql_types.size());
   auto bind_data = std::make_unique<ParquetWriteBindData>();
   const auto compression = ParseCompressionOptions(
-    input.info.options, PARQUET_BLOCK_CODECS, BlockCodec::ZSTD, "Parquet");
+    input.info.options, ParquetScanFunction::BLOCK_CODECS, BlockCodec::ZSTD,
+    "Parquet");
   bind_data->codec = compression.block
                        ? ParquetCompressionCodec(*compression.block)
                        : duckdb_parquet::CompressionCodec::UNCOMPRESSED;
@@ -572,22 +569,6 @@ std::optional<LogicalType> ParquetWrittenType(ClientContext&,
 
 }  // namespace
 
-//! Bind a COPY ... FROM a parquet file - the reader is the same one
-//! read_parquet is built on
-static std::unique_ptr<FunctionData> ParquetCopyFromBind(
-  ClientContext& context, CopyFromFunctionBindInput& input,
-  std::vector<Identifier>& expected_names,
-  std::vector<LogicalType>& expected_types) {
-  auto info = input.info.Copy();
-  TakeBlockCompressionOptions(info->options, PARQUET_BLOCK_CODECS, "Parquet");
-  CopyFromFunctionBindInput read_input{*info, input.tf, input.relation,
-                                       input.binder};
-  return TableFunctionMultiFileWrapper::MultiFileBindCopyWith(
-    context, read_input, expected_names, expected_types,
-    ParquetScanFunction::GetSingleFileFunction(),
-    ParquetScanFunction::GetMultiFileSettings());
-}
-
 void RegisterParquet(BuiltinFunctions& loader) {
   auto scan_fun = MultiFileReader::CreateFunctionSet(
     ParquetScanFunction::GetMultiFileFunction("read_parquet"));
@@ -623,7 +604,9 @@ void RegisterParquet(BuiltinFunctions& loader) {
   function.copy_to_finalize = ParquetWriteFinalize;
   function.execution_mode = CopyFunction::ParallelUnlessOrdered;
   function.initialize_operator = ParquetWriteInitializeOperator;
-  function.copy_from_bind = ParquetCopyFromBind;
+  // the reader is the same one read_parquet is built on
+  function.copy_from_bind =
+    TableFunctionMultiFileWrapper::MultiFileBindCopyFormat<ParquetScanFunction>;
   function.copy_from_function = *scan_fun.functions[0];
 
   function.prepare_batch = ParquetWritePrepareBatch;

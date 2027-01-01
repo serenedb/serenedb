@@ -103,7 +103,8 @@ simdjson::error_code TypeOf(T& value, ondemand::json_type& type) {
   if (duckdb::ParseJSONInfOrNan(token, special)) {
     type = ondemand::json_type::number;
   }
-  return simdjson::SUCCESS;
+  return type == ondemand::json_type::unknown ? simdjson::TAPE_ERROR
+                                              : simdjson::SUCCESS;
 }
 
 template<typename Read>
@@ -582,59 +583,19 @@ void JsonTypeofFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     });
 }
 
-enum class JsonKind : uint8_t {
-  Null,
-  String,
-  Number,
-  Boolean,
-  Array,
-  Object,
-};
-
 struct JsonValue {
-  JsonKind kind;
+  ondemand::json_type type;
   std::string_view text;
 };
-
-template<typename T>
-simdjson::error_code KindOf(T& value, JsonKind& kind) {
-  ondemand::json_type type;
-  if (const auto error = TypeOf(value, type)) {
-    return error;
-  }
-  switch (type) {
-    case ondemand::json_type::array:
-      kind = JsonKind::Array;
-      return simdjson::SUCCESS;
-    case ondemand::json_type::object:
-      kind = JsonKind::Object;
-      return simdjson::SUCCESS;
-    case ondemand::json_type::number:
-      kind = JsonKind::Number;
-      return simdjson::SUCCESS;
-    case ondemand::json_type::string:
-      kind = JsonKind::String;
-      return simdjson::SUCCESS;
-    case ondemand::json_type::boolean:
-      kind = JsonKind::Boolean;
-      return simdjson::SUCCESS;
-    case ondemand::json_type::null:
-      kind = JsonKind::Null;
-      return simdjson::SUCCESS;
-    case ondemand::json_type::unknown:
-      return simdjson::TAPE_ERROR;
-  }
-  SDB_UNREACHABLE();
-}
 
 simdjson::error_code ReadValue(const duckdb::JSONSource& source,
                                ondemand::value value, bool unescape,
                                JsonValue& out) {
-  if (const auto error = KindOf(value, out.kind)) {
+  if (const auto error = TypeOf(value, out.type)) {
     return error;
   }
   std::string_view text;
-  if (unescape && out.kind == JsonKind::String) {
+  if (unescape && out.type == ondemand::json_type::string) {
     if (const auto error = value.get_string().get(text)) {
       return error;
     }
@@ -1007,10 +968,11 @@ struct JsonRecordBindData final : duckdb::FunctionData {
   RecordLayout layout;
 };
 
-[[noreturn]] void ThrowCompositeMismatch(JsonKind kind) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                  ERR_MSG("cannot call populate_composite on ",
-                          kind == JsonKind::Array ? "an array" : "a scalar"));
+[[noreturn]] void ThrowCompositeMismatch(ondemand::json_type type) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("cannot call populate_composite on ",
+            type == ondemand::json_type::array ? "an array" : "a scalar"));
 }
 
 [[noreturn]] void ThrowExpectedArray(std::string_view key) {
@@ -1085,7 +1047,7 @@ class RecordWriter {
       const auto& value = record[i];
       auto& target =
         field.kind == FieldKind::Cast ? _staging.data[i] : targets[i];
-      if (!value || value->kind == JsonKind::Null) {
+      if (!value || value->type == ondemand::json_type::null) {
         if (!value && !duckdb::FlatVector::IsNull(base, base_row) &&
             !duckdb::FlatVector::IsNull(
               duckdb::StructVector::GetEntries(base)[i], base_row)) {
@@ -1147,7 +1109,7 @@ class RecordWriter {
 
  private:
   std::string_view JsonText(const JsonValue& value) {
-    if (value.kind != JsonKind::String) {
+    if (value.type != ondemand::json_type::string) {
       return value.text;
     }
     _escaped.Clear();
@@ -1203,15 +1165,16 @@ class RecordWriter {
   void WriteField(size_t id, const JsonValue& value, std::string_view name,
                   duckdb::idx_t row) {
     const auto kind = _nodes[id].kind;
-    if (value.kind == JsonKind::String) {
+    if (value.type == ondemand::json_type::string) {
       WriteText(id, value.text, row);
       return;
     }
-    if (kind == FieldKind::List && value.kind != JsonKind::Array) {
+    if (kind == FieldKind::List && value.type != ondemand::json_type::array) {
       ThrowExpectedArray(name);
     }
-    if (kind == FieldKind::Struct && value.kind != JsonKind::Object) {
-      ThrowCompositeMismatch(value.kind);
+    if (kind == FieldKind::Struct &&
+        value.type != ondemand::json_type::object) {
+      ThrowCompositeMismatch(value.type);
     }
     ReadJson(_nested, value.text,
              [&](ondemand::document& doc,
@@ -1336,11 +1299,11 @@ class RecordWriter {
   simdjson::error_code WriteElement(size_t id, const duckdb::JSONSource& source,
                                     ondemand::value element,
                                     std::string_view key, duckdb::idx_t row) {
-    JsonKind value;
-    if (const auto error = KindOf(element, value)) {
+    ondemand::json_type type;
+    if (const auto error = TypeOf(element, type)) {
       return error;
     }
-    if (value == JsonKind::Null) {
+    if (type == ondemand::json_type::null) {
       WriteNull(id, row);
       return simdjson::SUCCESS;
     }
@@ -1354,7 +1317,7 @@ class RecordWriter {
       return simdjson::SUCCESS;
     }
     std::string_view text;
-    if (value == JsonKind::String) {
+    if (type == ondemand::json_type::string) {
       if (const auto error = element.get_string().get(text)) {
         return error;
       }
@@ -1362,7 +1325,7 @@ class RecordWriter {
       return simdjson::SUCCESS;
     }
     if (kind == FieldKind::List) {
-      if (value != JsonKind::Array) {
+      if (type != ondemand::json_type::array) {
         ThrowExpectedArray(key);
       }
       ondemand::array array;
@@ -1372,8 +1335,8 @@ class RecordWriter {
       return WriteList(id, source, array, key, row);
     }
     if (kind == FieldKind::Struct) {
-      if (value != JsonKind::Object) {
-        ThrowCompositeMismatch(value);
+      if (type != ondemand::json_type::object) {
+        ThrowCompositeMismatch(type);
       }
       ondemand::object object;
       if (const auto error = element.get_object().get(object)) {
@@ -1440,16 +1403,16 @@ simdjson::error_code ParseRecords(ondemand::document& doc,
                                   const duckdb::JSONSource& source,
                                   const RecordLayout& layout,
                                   JsonRecordState& state) {
-  JsonKind kind;
-  if (const auto error = KindOf(doc, kind)) {
+  ondemand::json_type type;
+  if (const auto error = TypeOf(doc, type)) {
     return error;
   }
-  if (kind == JsonKind::Object) {
+  if (type == ondemand::json_type::object) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("cannot call json_populate_recordset on an object"));
   }
-  if (kind != JsonKind::Array) {
+  if (type != ondemand::json_type::array) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("cannot call json_populate_recordset on a scalar"));
   }
@@ -1462,11 +1425,10 @@ simdjson::error_code ParseRecords(ondemand::document& doc,
     if (const auto error = std::move(element_result).get(element)) {
       return error;
     }
-    JsonKind element_kind;
-    if (const auto error = KindOf(element, element_kind)) {
+    if (const auto error = TypeOf(element, type)) {
       return error;
     }
-    if (element_kind != JsonKind::Object) {
+    if (type != ondemand::json_type::object) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG(
@@ -1630,12 +1592,12 @@ void JsonPopulateRecordFunction(duckdb::DataChunk& args,
                [&](ondemand::document& doc,
                    const duckdb::JSONSource& source) -> simdjson::error_code {
                  absl::c_fill(local.record, std::nullopt);
-                 JsonKind kind;
-                 if (const auto error = KindOf(doc, kind)) {
+                 ondemand::json_type type;
+                 if (const auto error = TypeOf(doc, type)) {
                    return error;
                  }
-                 if (kind != JsonKind::Object) {
-                   ThrowCompositeMismatch(kind);
+                 if (type != ondemand::json_type::object) {
+                   ThrowCompositeMismatch(type);
                  }
                  ondemand::object object;
                  if (const auto error = doc.get_object().get(object)) {

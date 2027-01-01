@@ -1849,6 +1849,14 @@ idx_t EnumType::GetSize(const LogicalType& type) {
   return downCast<EnumTypeInfo>(info).GetDictSize();
 }
 
+bool EnumType::HaveSameLabels(const LogicalType& left,
+                              const LogicalType& right) {
+  D_ASSERT(left.id() == LogicalTypeId::ENUM);
+  D_ASSERT(right.id() == LogicalTypeId::ENUM);
+  return downCast<EnumTypeInfo>(left.GetTypeInfo())
+    .HasLabelsOf(downCast<EnumTypeInfo>(right.GetTypeInfo()));
+}
+
 uint32_t EnumType::GetLayout(const LogicalType& type) {
   D_ASSERT(type.id() == LogicalTypeId::ENUM);
   return downCast<EnumTypeInfo>(type.GetTypeInfo()).GetLayout();

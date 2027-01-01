@@ -52,6 +52,13 @@ duckdb::LogicalType Retyped(const duckdb::LogicalType& type,
 std::shared_ptr<const Definition> Retyped(const Object& object,
                                           const duckdb::LogicalType& row);
 
+//! The type to put in place of a part of a type, or null to keep it
+using OtherPart =
+  absl::FunctionRef<const duckdb::LogicalType*(const duckdb::LogicalType&)>;
+//! Null if `instead` keeps every part
+std::shared_ptr<const Definition> Retyped(const Object& object,
+                                          OtherPart instead);
+
 struct RenamedLabel {
   Oid type = 0;
   std::string_view label;

@@ -541,6 +541,38 @@ class Retype : public NothingReader {
   const duckdb::LogicalType& _row;
 };
 
+class PartFinder : public NothingReader {
+ public:
+  explicit PartFinder(OtherPart instead) : _instead{instead} {}
+
+  void Type(const duckdb::LogicalType& type) { found = found || Holds(type); }
+
+  bool found = false;
+
+ private:
+  bool Holds(const duckdb::LogicalType& type) const {
+    return type.ContainsNamed() &&
+           duckdb::TypeVisitor::Contains(
+             type, [&](const duckdb::LogicalType& part) {
+               return _instead(part) || (part.HasBase() && Holds(part.Base()));
+             });
+  }
+
+  OtherPart _instead;
+};
+
+class RetypeParts : public NothingReader {
+ public:
+  explicit RetypeParts(OtherPart instead) : _instead{instead} {}
+
+  void Type(duckdb::LogicalType& type) {
+    type = Rebuilt(type, std::identity{}, _instead);
+  }
+
+ private:
+  OtherPart _instead;
+};
+
 class Relabel : public NothingReader {
  public:
   explicit Relabel(const RenamedLabel& renamed) : _renamed{renamed} {}
@@ -661,6 +693,23 @@ std::shared_ptr<const Definition> Retyped(const Object& object,
     if (finder.found) {
       auto after = std::make_shared<D>(before);
       Retype retype{row};
+      Visit(*after, retype);
+      retyped = std::move(after);
+    }
+  });
+  return retyped;
+}
+
+std::shared_ptr<const Definition> Retyped(const Object& object,
+                                          OtherPart instead) {
+  std::shared_ptr<const Definition> retyped;
+  irs::Resolve<StoredDefinition>(object.header.kind, [&]<typename D> {
+    const auto& before = object.As<D>();
+    PartFinder finder{instead};
+    Visit(before, finder);
+    if (finder.found) {
+      auto after = std::make_shared<D>(before);
+      RetypeParts retype{instead};
       Visit(*after, retype);
       retyped = std::move(after);
     }

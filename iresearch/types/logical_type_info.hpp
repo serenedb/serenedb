@@ -121,6 +121,8 @@ struct EnumTypeInfo : public LogicalTypeInfo {
   const EnumDictType& GetEnumDictType() const { return dict_type; }
   const Vector& GetValuesInsertOrder() const { return values_insert_order; }
   const idx_t& GetDictSize() const { return dict_size; }
+  //! Whether both have the same labels at the same positions
+  bool HasLabelsOf(const EnumTypeInfo& other) const;
   uint32_t GetLayout() const { return layout; }
   void SetLayout(uint32_t layout_p) { layout = layout_p; }
   static PhysicalType DictType(idx_t size);

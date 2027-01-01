@@ -1,0 +1,12 @@
+SELECT count(*), max(c), max(s) FROM (SELECT k, count(*) AS c, sum(i) AS s FROM (SELECT i, hash(i % 1000000) AS k FROM range(24000000) t(i)) GROUP BY k);
+SELECT count(*), max(c), max(s) FROM (SELECT k, count(*) AS c, sum(i) AS s FROM (SELECT i, hash(i % 2000000) AS k FROM range(24000000) t(i)) GROUP BY k);
+SELECT count(*), max(c), max(s) FROM (SELECT k, count(*) AS c, sum(i) AS s FROM (SELECT i, hash(i % 4000000) AS k FROM range(24000000) t(i)) GROUP BY k);
+SELECT count(*), max(c), max(s) FROM (SELECT k, count(*) AS c, sum(i) AS s FROM (SELECT i, hash(hash(i) % 300000) AS k FROM range(24000000) t(i)) GROUP BY k);
+SELECT count(*), max(c), max(s) FROM (SELECT k, count(*) AS c, sum(i) AS s FROM (SELECT i, hash(hash(i) % 1000000) AS k FROM range(24000000) t(i)) GROUP BY k);
+SELECT count(*), max(c), max(s) FROM (SELECT k, count(*) AS c, sum(i) AS s FROM (SELECT i, hash(hash(i) % 4000000) AS k FROM range(24000000) t(i)) GROUP BY k);
+SELECT count(*), max(c), max(s) FROM (SELECT k, count(*) AS c, sum(i) AS s FROM (SELECT i, hash(hash(i) % 10000000) AS k FROM range(24000000) t(i)) GROUP BY k);
+SELECT count(*), max(c), max(s) FROM (SELECT k, count(*) AS c, sum(i) AS s FROM (SELECT i, hash(i) AS k FROM range(20000000) t(i)) GROUP BY k);
+SELECT count(*), max(c), max(s) FROM (SELECT k, count(*) AS c, sum(i) AS s FROM (SELECT i, 'device number ' || (i % 2000000) AS k FROM range(20000000) t(i)) GROUP BY k);
+SELECT count(*), max(c), max(s) FROM (SELECT k, count(*) AS c, sum(i) AS s FROM (SELECT i, 'device number ' || (hash(i) % 2000000) AS k FROM range(20000000) t(i)) GROUP BY k);
+SELECT count(*), max(c), max(s) FROM (SELECT k, count(*) AS c, sum(i) AS s FROM (SELECT i, 'the serial number of a device that somebody bought in a shop is ' || (i % 1000000) AS k FROM range(10000000) t(i)) GROUP BY k);
+SELECT count(*), max(c), max(s) FROM (SELECT a, b, count(*) AS c, sum(i) AS s FROM (SELECT i, i % 2000000 // 1000 * 1000003 AS a, i % 1000 * 1000003 AS b FROM range(24000000) t(i)) GROUP BY a, b);

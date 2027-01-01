@@ -88,7 +88,10 @@ VariantNode VariantIterator::ShreddedRoot(idx_t row) const {
   auto root = VariantNode::ResolveShredded(PlainVariantNode(unshredded, row, 0),
                                            shredded_format, row);
   //! a root value is never "missing" - treat any such case as a SQL NULL
-  return root.IsMissing() ? VariantNode() : root;
+  if (root.IsMissing()) {
+    root.kind = VariantNode::Kind::NULL_VALUE;
+  }
+  return root;
 }
 
 //===--------------------------------------------------------------------===//
@@ -170,17 +173,17 @@ bool VariantNode::IsMissing(const RecursiveUnifiedVectorFormat& node,
 //===--------------------------------------------------------------------===//
 // Shredded accessors
 //===--------------------------------------------------------------------===//
-VariantLogicalType VariantNode::GetShreddedTypeId() const {
-  if (kind != Kind::SHREDDED) {
+VariantLogicalType VariantNode::GetShreddedTypeId(this VariantNode self) {
+  if (self.kind != Kind::SHREDDED) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("VariantNode::GetTypeId called on a MISSING value"));
   }
-  auto& content = *shredded_format;
+  auto& content = *self.shredded_format;
   auto& type = content.logical_type;
   if (type.id() == LogicalTypeId::BOOLEAN) {
-    return content.unified
-               .GetData<bool>()[content.unified.sel->get_index(shredded_index)]
+    return content.unified.GetData<bool>()[content.unified.sel->get_index(
+             self.shredded_index)]
              ? VariantLogicalType::BOOL_TRUE
              : VariantLogicalType::BOOL_FALSE;
   }
@@ -192,52 +195,53 @@ VariantLogicalType VariantNode::GetShreddedTypeId() const {
   return VariantTypes::FromSQL(type.id());
 }
 
-const_data_ptr_t VariantNode::GetShreddedDataPointer() const {
-  D_ASSERT(kind == Kind::SHREDDED);
-  auto& content = *shredded_format;
+const_data_ptr_t VariantNode::GetShreddedDataPointer(this VariantNode self) {
+  D_ASSERT(self.kind == Kind::SHREDDED);
+  auto& content = *self.shredded_format;
   auto type_size = GetTypeIdSize(content.unified.physical_type);
   return content.unified.data +
-         content.unified.sel->get_index(shredded_index) * type_size;
+         content.unified.sel->get_index(self.shredded_index) * type_size;
 }
 
-string_t VariantNode::GetShreddedString() const {
-  D_ASSERT(kind == Kind::SHREDDED);
-  auto& content = *shredded_format;
+string_t VariantNode::GetShreddedString(this VariantNode self) {
+  D_ASSERT(self.kind == Kind::SHREDDED);
+  auto& content = *self.shredded_format;
   return content.unified
-    .GetData<string_t>()[content.unified.sel->get_index(shredded_index)];
+    .GetData<string_t>()[content.unified.sel->get_index(self.shredded_index)];
 }
 
-VariantDecimalData VariantNode::GetShreddedDecimal() const {
-  D_ASSERT(kind == Kind::SHREDDED);
-  auto& type = shredded_format->logical_type;
+VariantDecimalData VariantNode::GetShreddedDecimal(this VariantNode self) {
+  D_ASSERT(self.kind == Kind::SHREDDED);
+  auto& type = self.shredded_format->logical_type;
   return VariantDecimalData(DecimalType::GetWidth(type),
                             DecimalType::GetScale(type),
-                            GetShreddedDataPointer());
+                            self.GetShreddedDataPointer());
 }
 
 //===--------------------------------------------------------------------===//
 // Nested accessors
 //===--------------------------------------------------------------------===//
-VariantNode VariantNode::GetField(const string_t& key) const {
-  if (kind == Kind::SHREDDED) {
+VariantNode VariantNode::GetField(this VariantNode self, const string_t& key) {
+  if (self.kind == Kind::SHREDDED) {
+    const auto& content = *self.shredded_format;
     const auto position =
-      VariantUtils::FindTypedField(shredded_format->logical_type, key.AsView());
+      VariantUtils::FindTypedField(content.logical_type, key.AsView());
     if (position.IsValid()) {
-      const auto field = ResolveShredded(
-        unshredded, shredded_format->children[position.GetIndex()],
-        shredded_index);
+      const auto field =
+        ResolveShredded(self.unshredded, content.children[position.GetIndex()],
+                        self.shredded_index);
       if (!field.IsMissing()) {
         return field;
       }
     }
-    if (!has_leftover) {
+    if (!self.has_leftover) {
       return Missing();
     }
   }
-  const auto nested = unshredded.GetNestedData();
-  const auto child = unshredded.FindChild(nested, key);
+  const auto nested = self.unshredded.GetNestedData();
+  const auto child = self.unshredded.FindChild(nested, key);
   return child < nested.child_count
-           ? VariantNode(unshredded.GetChild(nested.children_idx + child))
+           ? VariantNode(self.unshredded.GetChild(nested.children_idx + child))
            : Missing();
 }
 
@@ -259,7 +263,7 @@ VariantArrayIterator::VariantArrayIterator(
 //===--------------------------------------------------------------------===//
 // VariantObjectIterator
 //===--------------------------------------------------------------------===//
-VariantObjectIterator::VariantObjectIterator(const VariantNode& object)
+VariantObjectIterator::VariantObjectIterator(VariantNode object)
   : unshredded(object.unshredded),
     unshredded_fields(
       object.unshredded,

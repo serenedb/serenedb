@@ -517,12 +517,6 @@ string_t ParquetObjectIterator::Key(idx_t position) const {
   return string_t(state.get().GetMetadata().Key(children.KeyId(position)));
 }
 
-void ParquetVariantIterator::EmitBinary(const_data_ptr_t data,
-                                        const_data_ptr_t end,
-                                        VariantBuilder& builder) const {
-  EmitIterator(ParquetVariantNode::MakeBinary(*this, data, end), builder);
-}
-
 namespace {
 
 //! BuildVariant source over binary Variant blobs (each row being the metadata
@@ -538,12 +532,13 @@ struct ParquetBinaryVariantSource {
       return true;
     }
     iterator.BeginRow(row);
-    EmitIterator(iterator.BinaryRoot(), builder);
+    emitter.Emit(iterator.BinaryRoot(), builder);
     return false;
   }
 
   ParquetVariantIterator& iterator;
   UnifiedVectorFormat blob_format;
+  VariantEmitter<ParquetVariantNode> emitter;
 };
 
 }  // namespace

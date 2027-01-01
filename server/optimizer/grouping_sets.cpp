@@ -504,19 +504,25 @@ bool GroupingSetsOptimizer::TryCascade(std::unique_ptr<LogicalOperator>& op) {
   return true;
 }
 
-bool GroupingSetsOptimizer::ExpandsFirst(const LogicalAggregate& aggr) {
-  if (aggr.grouping_sets.size() == 1) {
+bool GroupingSetsOptimizer::ExpandsNow(const LogicalAggregate& aggr) const {
+  if (expanded == Expanded::REST || aggr.grouping_sets.size() == 1) {
     return true;
   }
-  return aggr.grouping_sets.size() <= MOST_NESTED_SETS &&
-         absl::c_any_of(aggr.expressions, [](const auto& expr) {
-           const auto& aggregate = downCast<BoundAggregateExpression>(*expr);
-           return aggregate.Function().HasRewriteCallback() &&
-                  aggregate.Function().GetRewritePolicy() ==
-                    AggregateRewritePolicy::MANDATORY &&
-                  aggregate.StateExportMode() !=
-                    AggregateStateExportMode::STATE_EXPORT;
-         });
+  if (expanded == Expanded::SHARED ||
+      aggr.grouping_sets.size() > MOST_NESTED_SETS) {
+    return false;
+  }
+  return absl::c_any_of(aggr.expressions, [&](const auto& expr) {
+    const auto& aggregate = downCast<BoundAggregateExpression>(*expr);
+    const auto& function = aggregate.Function();
+    return expanded == Expanded::DISTINCT
+             ? aggregate.IsDistinct()
+             : function.HasRewriteCallback() &&
+                 function.GetRewritePolicy() ==
+                   AggregateRewritePolicy::MANDATORY &&
+                 aggregate.StateExportMode() !=
+                   AggregateStateExportMode::STATE_EXPORT;
+  });
 }
 
 void GroupingSetsOptimizer::VisitOperator(
@@ -534,10 +540,9 @@ void GroupingSetsOptimizer::VisitOperator(
     const auto groups = ProjectionIndex::GetIndexes(aggr.groups.size());
     aggr.grouping_sets.emplace_back(groups.begin(), groups.end());
   }
-  if (expanded == Expanded::REST ||
-      (expanded == Expanded::MANDATORY && ExpandsFirst(aggr))) {
+  if (ExpandsNow(aggr)) {
     ExpandOverInput(op);
-  } else if (expanded == Expanded::MANDATORY || !TryCascade(op)) {
+  } else if (expanded != Expanded::SHARED || !TryCascade(op)) {
     leaves_sets = true;
   }
 }

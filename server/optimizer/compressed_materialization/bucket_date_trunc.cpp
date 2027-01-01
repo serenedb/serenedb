@@ -616,6 +616,12 @@ void CompressedMaterialization::BucketDateTruncGroups(
       groups[group.group_idx] = std::move(bucket);
     }
     group_stats[group.group_idx] = bucket_stats.ToUnique();
+    if (aggregate.LeavesOut(ProjectionIndex(group.group_idx))) {
+      bucket_stats.Set(StatsInfo::CAN_HAVE_NULL_VALUES);
+      if (group.stats) {
+        group.stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
+      }
+    }
     statistics_map[old_bindings[group.group_idx]] = bucket_stats.ToUnique();
     bucketed_groups.insert(old_bindings[group.group_idx]);
   }

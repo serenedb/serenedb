@@ -447,7 +447,13 @@ void Optimizer::RunBuiltInOptimizers() {
     RemoveUnusedColumns unused(*this);
     unused.VisitOperator(plan);
   });
-  if (has_window_aggregates) {
+  // DISTINCT aggregates over several grouping sets and those of windows become
+  // GROUP BYs when unread columns are gone
+  if (has_grouping_sets) {
+    GroupingSetsOptimizer(*this, GroupingSetsOptimizer::Expanded::DISTINCT)
+      .VisitOperator(plan);
+  }
+  if (has_grouping_sets || has_window_aggregates) {
     MultiStageAggregateRewriter(*this, AggregateRewritePolicy::MANDATORY, true)
       .VisitOperator(plan);
   }

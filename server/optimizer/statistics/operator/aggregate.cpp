@@ -290,20 +290,6 @@ std::optional<Value> TryGetCountOrSum(
                     : Value::HUGEINT(sum).WithType(result_type);
 }
 
-bool GroupingSetCanIntroduceNull(const LogicalAggregate& aggr,
-                                 idx_t group_idx) {
-  if (aggr.grouping_sets.empty()) {
-    return false;
-  }
-  const auto projection_idx = ProjectionIndex(group_idx);
-  for (const auto& grouping_set : aggr.grouping_sets) {
-    if (!grouping_set.contains(projection_idx)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 bool ReturnsInputValue(const BoundAggregateExpression& aggregate) {
   return aggregate.Function().GetStatisticsCallback() ==
            AggregateFunction::PropagateInputValueStats &&
@@ -692,14 +678,14 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   }
   for (idx_t group_idx = 0; group_idx < aggr.groups.size(); group_idx++) {
     auto stats = PropagateExpression(aggr.groups[group_idx]);
-    if (stats && GroupingSetCanIntroduceNull(aggr, group_idx)) {
-      stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
-    }
     if (is_final) {
       aggr.group_stats[group_idx] = stats ? stats->ToUnique() : nullptr;
     }
     if (!stats) {
       continue;
+    }
+    if (aggr.LeavesOut(ProjectionIndex(group_idx))) {
+      stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
     }
     ColumnBinding group_binding(aggr.group_index, ProjectionIndex(group_idx));
     statistics_map[group_binding] = std::move(stats);

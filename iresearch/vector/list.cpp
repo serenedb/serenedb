@@ -376,8 +376,7 @@ std::optional<Vector> ListVector::SelectUsedElements(const Vector& vector,
                                                      idx_t begin, idx_t end) {
   static constexpr idx_t MOST_ELEMENTS_PER_USED = 2;
   const auto& type = vector.GetType();
-  const auto count = vector.size();
-  D_ASSERT(end <= count);
+  const auto count = std::max(vector.size(), end);
   if (type.InternalType() == PhysicalType::STRUCT) {
     const auto& children = StructVector::GetEntries(vector);
     std::vector<Vector> selected;

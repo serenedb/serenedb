@@ -335,32 +335,30 @@ CopiedTable FindCopiedTable(ConnectionContext& context,
   return found;
 }
 
-// Staged (not written to the metrics) because QueryBegin resets the metrics
-// before applying it.
-void StagePendingCopyProgress(ConnectionContext& context,
-                              const duckdb::SQLStatement& statement) {
+ConnectionContext::ShownCommand CommandOf(
+  ConnectionContext& context, const duckdb::SQLStatement& statement) {
   if (statement.type == duckdb::StatementType::CREATE_STATEMENT) {
     const auto& info =
       *irs::utils::downCast<duckdb::CreateStatement>(statement).info;
     if (info.kind == catalog::Kind::Table &&
         irs::utils::downCast<duckdb::CreateTableInfo>(info).query) {
-      context.pending_copy_command = sdb::pg::ProgressCommand::CreateTableAs;
+      return {.command = sdb::pg::ProgressCommand::CreateTableAs};
     }
-    return;
+    return {};
   }
   if (statement.type != duckdb::StatementType::COPY_STATEMENT) {
-    return;
+    return {};
   }
   const auto& info =
     *irs::utils::downCast<duckdb::CopyStatement>(statement).info;
-  context.pending_copy_command = info.is_from
-                                   ? sdb::pg::ProgressCommand::CopyFrom
-                                   : sdb::pg::ProgressCommand::CopyTo;
-  context.pending_copy_io =
-    info.file_path == "/dev/stdin" || info.file_path == "/dev/stdout"
-      ? sdb::pg::ProgressIoType::Pipe
-      : sdb::pg::ProgressIoType::File;
-  context.pending_copy_relid = FindCopiedTable(context, info).oid;
+  return {
+    .command = info.is_from ? sdb::pg::ProgressCommand::CopyFrom
+                            : sdb::pg::ProgressCommand::CopyTo,
+    .io = info.file_path == "/dev/stdin" || info.file_path == "/dev/stdout"
+            ? sdb::pg::ProgressIoType::Pipe
+            : sdb::pg::ProgressIoType::File,
+    .relid = FindCopiedTable(context, info).oid,
+  };
 }
 
 inline bool IsNativeCopyFormat(CopyFormat format) {
@@ -631,7 +629,8 @@ void PgWireSession::SendStartupBurst() {
 std::unique_ptr<duckdb::QueryResult> PgWireSession::Submit(
   duckdb::PreparedStatement& prepared, const std::vector<duckdb::Value>& values,
   std::shared_ptr<WireSinkContext> wire) {
-  StagePendingCopyProgress(*_connection_ctx, prepared.GetStatement());
+  const auto shown = _connection_ctx->ShowNextQueryAs(
+    CommandOf(*_connection_ctx, prepared.GetStatement()));
   if (!wire) {
     return prepared.Submit(values, DrivenQuery());
   }
@@ -644,7 +643,8 @@ std::unique_ptr<duckdb::QueryResult> PgWireSession::Submit(
 std::unique_ptr<duckdb::QueryResult> PgWireSession::Submit(
   std::unique_ptr<duckdb::SQLStatement> statement,
   const std::shared_ptr<WireSinkContext>& wire) {
-  StagePendingCopyProgress(*_connection_ctx, *statement);
+  const auto shown =
+    _connection_ctx->ShowNextQueryAs(CommandOf(*_connection_ctx, *statement));
   FillContext(*_connection_ctx, wire->proto, CurrentOutputSettings());
   _connection_ctx->wire_sink = wire;
   absl::Cleanup disarm = [this] { _connection_ctx->wire_sink.reset(); };
@@ -1392,7 +1392,8 @@ yaclib::Task<> PgWireSession::RunCopyToStdout(
   auto query = std::make_unique<duckdb::SelectStatement>(info.TakeSource());
   query->query = std::move(statement->query);
   auto prepared = PrepareInternal(std::move(query));
-  StagePendingCopyProgress(*_connection_ctx, *statement);
+  const auto shown =
+    _connection_ctx->ShowNextQueryAs(CommandOf(*_connection_ctx, *statement));
 
   std::vector<irs::pg::VarFormat> formats{irs::pg::VarFormat::Binary};
   if (!binary) {
@@ -2013,9 +2014,11 @@ void PgWireSession::DescribePortal(Portal& portal) {
                  ? _connection_ctx->StatementOf(*portal.exec.pending)
                  : nullptr;
   if (!shape) {
-    shape =
-      ResolvePlan(*portal.stmt, portal.plan, portal.bind_info.param_values)
-        ->Describe(portal.bind_info.param_values);
+    const auto& values = portal.bind_info.param_values;
+    const auto plan = portal.exec.state == PortalState::Unstarted
+                        ? ResolvePlan(*portal.stmt, portal.plan, values)
+                        : portal.plan;
+    shape = plan->Describe(values);
   }
   if (shape->properties.return_type !=
       duckdb::StatementReturnType::QUERY_RESULT) {

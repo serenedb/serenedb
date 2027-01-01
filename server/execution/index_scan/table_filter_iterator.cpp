@@ -1149,7 +1149,7 @@ bool ColFilterChain::BoundMoved() const {
   });
 }
 
-uint64_t ColFilterChain::FindDeadUntil(uint64_t row) {
+uint64_t ColFilterChain::FindDeadUntil(uint64_t row, bool whole_blocks) {
   uint64_t dead_end = 0;
   auto live_end = std::numeric_limits<uint64_t>::max();
   for (auto& f : _cols) {
@@ -1174,10 +1174,11 @@ uint64_t ColFilterChain::FindDeadUntil(uint64_t row) {
     return dead_end;
   }
   if (const auto* const known = _memory ? _memory->known : nullptr) {
-    if (const auto next = known->SkipVectors(row, live_end); next != row) {
+    if (const auto next = known->SkipVectors(row, live_end);
+        next != row && (next >= live_end || !whole_blocks)) {
       return next;
     }
-    live_end = std::min(live_end, known->LiveUntil(row));
+    live_end = whole_blocks ? row : std::min(live_end, known->LiveUntil(row));
   }
   _live_begin = row;
   _live_rows = live_end - row;

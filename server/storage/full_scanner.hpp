@@ -23,7 +23,9 @@
 #include <absl/functional/function_ref.h>
 
 #include <algorithm>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -48,6 +50,11 @@ struct MultiColumnCheck {
   std::vector<duckdb::BaseStatistics> stats;
 };
 
+struct WindowPause {
+  uint64_t end = 0;
+  uint64_t length = 0;
+};
+
 class FullScanner {
  public:
   FullScanner(const irs::SegmentView& segment,
@@ -56,7 +63,10 @@ class FullScanner {
               std::span<const MultiColumnCheck> multi,
               duckdb::ClientContext* context, irs::ColFilterStateCache& states,
               bool share_payloads, double read_share = 0,
-              const irs::EmptyRowsPtr* known = nullptr);
+              const irs::EmptyRowsPtr* known = nullptr,
+              std::vector<irs::codecs::CodesPlace>* unread_codes = nullptr,
+              WindowPause pause = {});
+  ~FullScanner();
 
   FullScanner(const FullScanner&) = delete;
   FullScanner& operator=(const FullScanner&) = delete;
@@ -73,7 +83,8 @@ class FullScanner {
   // Zonemap skip for the bulk loop: no row before the returned end can pass
   // the pushed filters (0 = no skip), so the caller jumps the scan cursor.
   uint64_t DeadUntil(uint64_t row) {
-    const auto dead_end = _filters.Empty() ? 0 : _filters.DeadUntil(row);
+    const auto dead_end =
+      _filters.Empty() ? 0 : _filters.DeadUntil(row, DistinctIsDue(row));
     return _multi.empty() ? dead_end : std::max(dead_end, MultiDeadUntil(row));
   }
 
@@ -93,7 +104,18 @@ class FullScanner {
     return _selection;
   }
 
+  WindowPause PauseFrom(uint64_t row) const noexcept;
+  bool DistinctIsDue(uint64_t row) const noexcept {
+    return row >= _distinct_from;
+  }
+
+  std::optional<irs::codecs::DistinctScan> ScanDistinct(
+    uint64_t row, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,
+    absl::FunctionRef<void()> read_ahead);
+
  private:
+  class Distinct;
+
   void FillAbsent(duckdb::DataChunk& output) const;
   uint64_t MultiDeadUntil(uint64_t row);
 
@@ -125,6 +147,8 @@ class FullScanner {
   duckdb::SelectionVector _sel;
   const duckdb::SelectionVector* _selection = nullptr;
   uint64_t _scanned_end = 0;
+  std::unique_ptr<Distinct> _distinct;
+  uint64_t _distinct_from = std::numeric_limits<uint64_t>::max();
 };
 
 void ScanLiveRows(duckdb::ClientContext& context,

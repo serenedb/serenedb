@@ -51,6 +51,7 @@
 #include "iresearch/formats/column/codecs/numeric/writer.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/formats/column/filter/state.hpp"
+#include "iresearch/formats/column/filter/window_rows.hpp"
 #include "iresearch/formats/column/filter/zonemap_checker.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/io/buffer/handle.hpp"
@@ -688,6 +689,13 @@ class DictionaryReader final : public FrameReader<T> {
 
   static constexpr bool kFiltersEntries = true;
 
+  static duckdb::FileRange CodesRange(duckdb::const_data_ptr_t base,
+                                      uint64_t size, uint64_t rows,
+                                      duckdb::CompressionType codec) {
+    const auto begin = ParseFrames(base, size, rows, codec).off_data;
+    return {.offset = begin, .size = size - begin};
+  }
+
   uint32_t EntryCount() const noexcept { return _own.count; }
 
   void Entries(uint32_t first, uint32_t count, T* out) const noexcept {
@@ -810,6 +818,7 @@ struct ScanState final : SegmentScanState {
   RangeVerdict<typename R::Value> frame_verdict;
   RangeVerdict<typename R::Value> value_verdict;
   std::unique_ptr<EntryBatch<typename R::Value>> batch;
+  uint32_t listed = 0;
   std::unique_ptr<RunsFilter<R>> runs;
   [[no_unique_address]] R::Matches matches;
 };
@@ -918,8 +927,13 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
   }
   auto* out = duckdb::FlatVector::GetDataMutable<typename R::Value>(result) +
               result_offset;
-  for (idx_t i = 0; i < sel_count; ++i) {
-    out[i] = frames.Get(start + sel.get_index(i));
+  if constexpr (requires { frames.Select(start, {}, out); }) {
+    SDB_ASSERT(sel.data() && ListsWindowRows(sel, sel_count, vector_count));
+    frames.Select(start, {sel.data(), sel_count}, out);
+  } else {
+    for (idx_t i = 0; i < sel_count; ++i) {
+      out[i] = frames.Get(start + sel.get_index(i));
+    }
   }
 }
 
@@ -1068,8 +1082,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
       }
     }
   }
-  if (verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-      verdict == duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL) {
+  if (ZoneDead(verdict)) {
     sel_count = 0;
     return;
   }
@@ -1106,6 +1119,27 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
   }
   FilterRows(sel, result, filter_state, vector_count, sel_count);
   state.looks.NoteKept(sel_count);
+}
+
+template<typename R>
+MarkedRows MarkChanges(const ColumnSegment&, ColumnScanState& state,
+                       uint32_t rows, uint64_t* changes) {
+  auto& frames = utils::downCast<ScanState<R>>(*state.scan_state).frames;
+  const auto row = state.GetPositionInSegment();
+  frames.Seek(row);
+  const auto same_until = frames.MarkChanges(row, rows, changes);
+  return {.known_until = frames.FrameEnd(), .same_until = same_until};
+}
+
+template<typename R>
+uint64_t RepeatRuns(const ColumnSegment&, ColumnScanState& state,
+                    const uint64_t* changes, idx_t count,
+                    duckdb::Vector& result, idx_t result_offset) {
+  return utils::downCast<ScanState<R>>(*state.scan_state)
+    .frames.RepeatRuns(
+      changes, static_cast<uint32_t>(count),
+      duckdb::FlatVector::GetDataMutable<typename R::Value>(result) +
+        result_offset);
 }
 
 template<typename R>
@@ -1199,14 +1233,102 @@ inline duckdb::InsertionOrderPreservingMap<std::string> SegmentInfo(
 }
 
 template<typename R>
-inline constexpr DecompressionFunction kDecompression{
+DistinctScan ListRuns(const ColumnSegment& segment, ColumnScanState& state,
+                      uint64_t rows, idx_t most,
+                      duckdb::TableFilterState* filter_state,
+                      duckdb::Vector& result) {
+  auto& scan = utils::downCast<ScanState<R>>(*state.scan_state);
+  auto& frames = scan.frames;
+  auto* out = duckdb::FlatVector::GetDataMutable<typename R::Value>(result);
+  const auto begin = state.GetPositionInSegment();
+  const auto* checker = filter_state ? filter_state->zonemap_checker : nullptr;
+  scan.frame_verdict = {};
+  DistinctScan scanned;
+  for (auto frame = frames.FrameOf(begin);
+       scanned.values != most && scanned.rows != rows; ++frame) {
+    const auto row = begin + scanned.rows;
+    const auto end = std::min(frames.EndRow(frame), begin + rows);
+    if constexpr (std::is_integral_v<typename R::Value>) {
+      if (checker && checker->IsFullyCompiled() &&
+          ZoneDead(VerdictOf(scan, scan.frame_verdict, segment.stats.GetType(),
+                             frames.FrameMin(frame), frames.FrameMax(frame),
+                             *checker))) {
+        scanned.rows = end - begin;
+        continue;
+      }
+    }
+    if (row == 0) {
+      scanned.different =
+        uint64_t{frames.RunsIn(frame)} * segment.count / frames.EndRow(frame);
+    }
+    const auto room = most - scanned.values;
+    auto next = end;
+    idx_t count = frames.ListFrame(frame, row, end, room, out + scanned.values);
+    if (count == 0) {
+      frames.Seek(row);
+      if (frames.FrameEnd() <= row) {
+        return {};
+      }
+      const auto runs = frames.RunsOf(row, end - row);
+      count = std::min<idx_t>(runs.count, room);
+      frames.RunValues(runs.first, count, out + scanned.values);
+      next = std::min<uint64_t>(
+        frames.FrameBegin() + frames.RunEnds()[runs.first + count - 1], end);
+    }
+    scanned.values += count;
+    scanned.rows = next - begin;
+  }
+  return scanned;
+}
+
+template<typename R>
+DistinctScan ListEntries(const ColumnSegment& segment, ColumnScanState& state,
+                         uint64_t rows, idx_t most, duckdb::TableFilterState*,
+                         duckdb::Vector& result) {
+  auto& scan = utils::downCast<ScanState<R>>(*state.scan_state);
+  const auto entries = scan.frames.EntryCount();
+  if (rows != segment.count || entries == 0) {
+    return {};
+  }
+  SDB_ASSERT(scan.listed < entries);
+  const auto count = std::min<idx_t>(entries - scan.listed, most);
+  scan.frames.Entries(
+    scan.listed, static_cast<uint32_t>(count),
+    duckdb::FlatVector::GetDataMutable<typename R::Value>(result));
+  scan.listed += static_cast<uint32_t>(count);
+  return {
+    .values = count,
+    .rows = scan.listed == entries ? rows : 0,
+    .different = entries,
+  };
+}
+
+template<typename R>
+constexpr DecompressionFunction WithDistinct(DecompressionFunction function) {
+  if constexpr (R::kHasRuns) {
+    function.distinct_values = ListRuns<R>;
+  } else if constexpr (requires(const R& frames) { frames.EntryCount(); }) {
+    function.distinct_values = ListEntries<R>;
+  }
+  if constexpr (std::is_same_v<R, RunsReader<typename R::Value>>) {
+    function.mark_changes = MarkChanges<R>;
+    function.repeat_runs = RepeatRuns<R>;
+  }
+  if constexpr (requires { R::CodesRange; }) {
+    function.codes_range = R::CodesRange;
+  }
+  return function;
+}
+
+template<typename R>
+inline constexpr auto kDecompression = WithDistinct<R>({
   .init_scan = InitScan<R>,
   .scan = Scan<R>,
   .select = Select<R>,
   .filter = Filter<R>,
   .fetch_rows = FetchRows<R>,
   .get_segment_info = SegmentInfo,
-};
+});
 
 constexpr bool StoresHalves(duckdb::CompressionType codec) noexcept {
   using enum duckdb::CompressionType;
@@ -1416,6 +1538,20 @@ class WideReader {
     }
   }
 
+  uint32_t FrameOf(uint64_t row) const noexcept { return _low.FrameOf(row); }
+
+  uint64_t EndRow(uint32_t f) const noexcept { return _low.EndRow(f); }
+
+  uint32_t RunsIn(uint32_t f) const { return _low.RunsIn(f); }
+
+  uint32_t ListFrame(uint32_t f, uint64_t row, uint64_t end, uint64_t room,
+                     W* out) {
+    const auto count =
+      _high ? 0 : _low.ListFrame(f, row, end, room, Sized(_lows, room));
+    Widen(count, out);
+    return count;
+  }
+
   void Seek(uint64_t row) { _low.Seek(row); }
 
   uint64_t FrameBegin() const noexcept { return _low.FrameBegin(); }
@@ -1466,6 +1602,17 @@ class WideReader {
     }
     value = WideValue<W>(_high ? absl::MakeUint128(high, low) : Base() + low);
     return true;
+  }
+
+  uint32_t EntryCount() const noexcept
+    requires requires(const R& half) { half.EntryCount(); }
+  {
+    return _high ? 0 : _low.EntryCount();
+  }
+
+  void Entries(uint32_t first, uint32_t count, W* out) {
+    _low.Entries(first, count, Sized(_lows, count));
+    Widen(count, out);
   }
 
  private:
@@ -1661,6 +1808,38 @@ class WideDictionaryReader {
     return true;
   }
 
+  static duckdb::FileRange CodesRange(duckdb::const_data_ptr_t base,
+                                      uint64_t size, uint64_t rows,
+                                      duckdb::CompressionType codec) {
+    auto begin = size;
+    if (size >= sizeof(WideHeader)) {
+      const auto header = duckdb::Load<WideHeader>(base);
+      const auto at = sizeof(WideHeader) + uint64_t{header.entries} * sizeof(W);
+      if (header.form == WideForm::Entries) {
+        begin = std::min(at + sizeof(FrameHeader), size);
+      } else if (header.form == WideForm::Offsets) {
+        begin = sizeof(WideHeader) + ParseFrames(base + sizeof(WideHeader),
+                                                 size - sizeof(WideHeader),
+                                                 rows, codec)
+                                       .off_data;
+      }
+    }
+    return {.offset = begin, .size = size - begin};
+  }
+
+  uint32_t EntryCount() const noexcept {
+    return _parts ? _parts->EntryCount() : _count;
+  }
+
+  void Entries(uint32_t first, uint32_t count, W* out) {
+    if (_parts) {
+      _parts->Entries(first, count, out);
+      return;
+    }
+    std::memcpy(out, _entries + size_t{first} * sizeof(W),
+                size_t{count} * sizeof(W));
+  }
+
  private:
   static_assert(kMostWideDictionaryEntries <= STANDARD_VECTOR_SIZE);
 
@@ -1727,14 +1906,14 @@ duckdb::InsertionOrderPreservingMap<std::string> WideSegmentInfo(
 }
 
 template<typename R>
-inline constexpr DecompressionFunction kWideDecompression{
+inline constexpr auto kWideDecompression = WithDistinct<R>({
   .init_scan = InitScan<R>,
   .scan = Scan<R>,
   .select = Select<R>,
   .filter = Filter<R>,
   .fetch_rows = FetchRows<R>,
   .get_segment_info = WideSegmentInfo<R>,
-};
+});
 
 namespace {
 

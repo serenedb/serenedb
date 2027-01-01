@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -223,6 +224,30 @@ struct TemplatedValidityMask {
       return true;
     }
     return RowIsValidUnsafe(row_idx);
+  }
+
+  template<typename FUNC>
+  IRS_FORCE_INLINE void ForEachValidRow(idx_t begin, idx_t end,
+                                        FUNC&& func) const {
+    D_ASSERT(begin % BITS_PER_VALUE == 0);
+    for (auto row = begin; row < end;) {
+      const auto entry = GetValidityEntry(row / BITS_PER_VALUE);
+      const auto start = row;
+      const auto next = std::min<idx_t>(start + BITS_PER_VALUE, end);
+      if (AllValid(entry)) {
+        for (; row < next; row++) {
+          func(row);
+        }
+      } else if (NoneValid(entry)) {
+        row = next;
+      } else {
+        for (; row < next; row++) {
+          if (RowIsValid(entry, row - start)) {
+            func(row);
+          }
+        }
+      }
+    }
   }
 
   //! Same as SetValid, but skips a null check on validity_mask

@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/filter/adaptive_filter.hpp"
+#include "iresearch/formats/column/filter/zonemap_checker.hpp"
 #include "iresearch/formats/column/output.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
@@ -292,10 +293,10 @@ class ColFilterChain {
   // such end so the caller can jump the scan there (duckdb
   // CheckZonemapSegments) instead of emitting and dropping window by window.
   // 0 = no skip. Shares the per-filter verdict cache with FilterWindow.
-  uint64_t DeadUntil(uint64_t row) {
+  uint64_t DeadUntil(uint64_t row, bool whole_blocks = false) {
     return row - _live_begin < _live_rows && !(_has_dynamic && BoundMoved())
              ? 0
-             : FindDeadUntil(row);
+             : FindDeadUntil(row, whole_blocks);
   }
 
   bool FinishNotes();
@@ -400,7 +401,7 @@ class ColFilterChain {
   };
 
   bool BoundMoved() const;
-  uint64_t FindDeadUntil(uint64_t row);
+  uint64_t FindDeadUntil(uint64_t row, bool whole_blocks);
   void PlanNotes();
   bool Lasts(const Col& f) const noexcept {
     return _memory->all_last || _memory->cols[&f - _cols.data()].lasting;
@@ -462,11 +463,6 @@ struct ColFilterClassification {
   bool segment_dead = false;
   std::vector<ColFilterSpec> active;
 };
-
-inline bool ZoneDead(duckdb::FilterPropagateResult verdict) noexcept {
-  return verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-         verdict == duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL;
-}
 
 const ColumnReader* FilteredColumn(const ColumnReader& column,
                                    const ColFilterSpec& spec);

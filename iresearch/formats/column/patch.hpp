@@ -85,6 +85,7 @@ class ColumnPatch final {
 
   const Chunk* FindChunk(uint64_t chunk) const noexcept;
   bool Overlaps(uint64_t first, uint64_t last) const noexcept;
+  uint64_t NextRow(uint64_t first, uint64_t last) const noexcept;
   void MergeStats(uint64_t first, uint64_t last,
                   duckdb::BaseStatistics& stats) const;
 
@@ -188,6 +189,10 @@ class PatchedColumnReader final : public ColumnReader {
   PatchedColumnReader(std::unique_ptr<const ColumnReader> base,
                       std::shared_ptr<const ColumnPatch> patch);
 
+  const std::shared_ptr<const ColumnPatch>& Patch() const noexcept {
+    return _patch;
+  }
+
   uint64_t RowGroupEnd(uint64_t row) const noexcept final {
     return _patch_base->RowGroupEnd(row);
   }
@@ -223,10 +228,6 @@ class PatchedColumnReader final : public ColumnReader {
                   duckdb::idx_t out_offset) const final;
   bool ValidPoint(PointReader& reader, uint64_t row,
                   duckdb::Vector& scratch) const final;
-
-  const std::shared_ptr<const ColumnPatch>& Patch() const noexcept {
-    return _patch;
-  }
 
  private:
   PatchedColumnReader(const ColumnReader& base,

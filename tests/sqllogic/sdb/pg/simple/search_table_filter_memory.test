@@ -1192,3 +1192,94 @@ SELECT count(*) AS n FROM fm_zone WHERE line LIKE '%ne%dle%';
 ----
 n
 4
+
+# A scan that leaves out repeated rows takes the values of a block from its dictionary or its runs, without looking at every row. The same filter without DISTINCT learns as before, and what is known about a filter doesn't hide a value.
+
+statement ok
+CREATE TABLE fm_again (id BIGINT, x TEXT, k INTEGER, u INTEGER) WITH (compaction_interval = 0, row_group_size = 16384);
+
+statement ok
+INSERT INTO fm_again SELECT i, 'text ' || (i // 4096 % 5), i // 4096 % 5, i % 50 FROM range(65536) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) fm_again;
+
+foreach run 1 2 3
+
+query
+SELECT DISTINCT x FROM fm_again WHERE x LIKE '%3';
+----
+x
+text 3
+
+query
+SELECT count(*) AS n, count(DISTINCT u) AS u FROM fm_again WHERE x LIKE '%3';
+----
+n	u
+12288	50
+
+query
+SELECT DISTINCT k FROM fm_again WHERE x LIKE '%3';
+----
+k
+3
+
+query
+SELECT DISTINCT k FROM fm_again WHERE k = 4;
+----
+k
+4
+
+query
+SELECT count(*) AS n, min(x) AS x FROM fm_again WHERE k = 4;
+----
+n	x
+12288	text 4
+
+query
+SELECT DISTINCT x FROM fm_again WHERE k = 4;
+----
+x
+text 4
+
+endloop
+
+foreach run 1 2 3
+
+query
+SELECT count(*) AS n FROM fm_again WHERE x LIKE '%1' OR x LIKE '%2';
+----
+n
+24576
+
+query
+SELECT count(*) AS n FROM fm_again WHERE k >= 3;
+----
+n
+24576
+
+endloop
+
+foreach run 1 2
+
+query
+SELECT DISTINCT x FROM fm_again WHERE x LIKE '%1' OR x LIKE '%2' ORDER BY x;
+----
+x
+text 1
+text 2
+
+query
+SELECT DISTINCT k FROM fm_again WHERE k >= 3 ORDER BY k;
+----
+k
+3
+4
+
+query
+SELECT count(DISTINCT k) AS k, max(x) AS x FROM fm_again WHERE k >= 3;
+----
+k	x
+2	text 4
+
+endloop

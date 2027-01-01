@@ -147,7 +147,8 @@ irs::NotesFor NotesOf(const ScanGlobalState& scan,
 }
 
 bool ReadsEveryRow(const ScanGlobalState& scan) {
-  return scan.Bind().ReadsEveryRow() && !scan.sampling.do_system_sample &&
+  return scan.Bind().ReadsEveryRow() && !scan.distinct_hint &&
+         !scan.sampling.do_system_sample &&
          scan.pushed_filters->GetMultiColumnFilters().empty() &&
          absl::c_all_of(scan.col_filters,
                         [](const ScanGlobalState::ColFilter& cf) {

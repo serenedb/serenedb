@@ -189,7 +189,7 @@ void ArrowStreamWriter::InitOutputFile(FileSystem& fs,
                                        const std::string& file_path) {
   file = std::make_unique<CopyFileWriter>(
     *options.client_context, fs, file_path, FileCompressionType::UNCOMPRESSED,
-    std::string(), std::nullopt, true);
+    "", std::nullopt, true);
   if (size_metadata && !file->OverwritesInPlace()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),

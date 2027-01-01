@@ -133,7 +133,7 @@ void CopyFileWriter::Batch::Finish() {
 
 CopyFileWriter::CopyFileWriter(ClientContext& context, const std::string& path,
                                const FileCompressionType& compression,
-                               std::string separator_p,
+                               irs::TrackedString separator_p,
                                std::optional<int64_t> level,
                                bool async_local_writes)
   : CopyFileWriter(context, FileSystem::GetFileSystem(context), path,
@@ -143,7 +143,7 @@ CopyFileWriter::CopyFileWriter(ClientContext& context, const std::string& path,
 CopyFileWriter::CopyFileWriter(ClientContext& context, FileSystem& fs,
                                const std::string& path,
                                const FileCompressionType& compression,
-                               std::string separator_p,
+                               irs::TrackedString separator_p,
                                std::optional<int64_t> level,
                                bool async_local_writes)
   : pieced(CreatePiecedFile(fs, compression, path, level)),

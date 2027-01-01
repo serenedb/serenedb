@@ -65,12 +65,14 @@ class CopyFileWriter {
   };
 
   CopyFileWriter(ClientContext& context, const std::string& path,
-                 const FileCompressionType& compression, std::string separator,
+                 const FileCompressionType& compression,
+                 irs::TrackedString separator,
                  std::optional<int64_t> level = std::nullopt,
                  bool async_local_writes = false);
   CopyFileWriter(ClientContext& context, FileSystem& fs,
                  const std::string& path,
-                 const FileCompressionType& compression, std::string separator,
+                 const FileCompressionType& compression,
+                 irs::TrackedString separator,
                  std::optional<int64_t> level = std::nullopt,
                  bool async_local_writes = false);
 
@@ -114,7 +116,7 @@ class CopyFileWriter {
   std::unique_ptr<AsyncFileWriter> file;
   std::unique_ptr<PieceCompressor> compressor;
   std::unique_ptr<CompressedPiece> separator_piece;
-  const std::string separator;
+  const irs::TrackedString separator;
   irs::TrackedVector<std::unique_ptr<AsyncWritePayload>> queued;
   idx_t queued_bytes = 0;
   std::atomic<idx_t> written{0};

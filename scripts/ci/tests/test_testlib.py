@@ -280,6 +280,21 @@ def test_an_untimed_gtest_runs_alone_and_timed_ones_batch(monkeypatch):
                                           ("gtest:b:D.new",)]
 
 
+def test_test_generation_runs_once_for_shared_roots_and_skips_an_explicit_static_file(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic" / "generators"
+    for root in ("sdb", "any/pg", "recovery", "pg", "duck"):
+        (base / root).mkdir(parents=True)
+        (base / root / "a.py").touch()
+    commands = []
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda cmd, **_: commands.append(Path(cmd[3]).relative_to(base)))
+    ctx = SimpleNamespace(root=tmp_path, build=SimpleNamespace(fault_injection=True))
+    suites = ["sqllogic", "postgres", "recovery", "internet"]
+    sqllogic.prepare_tests(ctx, SimpleNamespace(test=["sqllogic:*:sdb/a.test"]), suites)
+    assert not commands
+    sqllogic.prepare_tests(ctx, SimpleNamespace(test=[]), suites)
+    assert list(map(str, commands)) == ["any/pg/a.py", "pg/a.py", "recovery/a.py", "sdb/a.py"]
+
+
 def test_session_faults_share_servers_only_in_builds_with_fault_injection(tmp_path):
     base = tmp_path / "tests" / "sqllogic" / "sdb"
     (base / "faults").mkdir(parents=True)
@@ -297,6 +312,25 @@ def test_session_faults_share_servers_only_in_builds_with_fault_injection(tmp_pa
         assert {u.id for u in units} == {f"sqllogic:{e}:{f}" for f in expected for e in sqllogic.ENGINES}
         assert all(u.shared == ("servers",) for u in units)
         assert set(fuzz._cancellable_files(ctx)) == expected
+
+
+def test_startup_wait_checks_the_process_and_all_listeners(monkeypatch):
+    import serened
+
+    elapsed = []
+    monkeypatch.setattr(serened, "time", SimpleNamespace(monotonic=lambda: sum(elapsed), sleep=elapsed.append))
+    process = SimpleNamespace(pid=42, poll=lambda: None)
+    listeners = []
+    monkeypatch.setattr(serened, "listens_on", lambda pid, ports: listeners.append((pid, ports)) or len(elapsed) > 2)
+
+    def ready(host, port):
+        return len(elapsed) >= 2
+
+    assert serened.wait_ready(process, 123, [123, 124], ready, 1)
+    assert elapsed == [0.01, 0.02, 0.04]
+    assert listeners == [(42, [123, 124])] * 2
+    process.poll = lambda: 1
+    assert not serened.wait_ready(process, 123, [123], ready, 1)
 
 
 def test_an_inference_test_waits_for_the_shared_model_server(monkeypatch, tmp_path):

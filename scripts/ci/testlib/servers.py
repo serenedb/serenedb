@@ -7,7 +7,7 @@ import threading
 import time
 from pathlib import Path
 
-from serened import listens_on, pg_startup_reachable, reserve_port
+from serened import pg_startup_reachable, reserve_port, wait_ready
 
 from . import proc, reports
 from .scheduler import CRASHED, FAILED, STUCK, Fixture, Outcome, Result
@@ -127,16 +127,9 @@ class Server:
         self.reserved = []
 
     def _wait_ready(self):
-        deadline = time.monotonic() + START_TIMEOUT
-        while time.monotonic() < deadline:
-            if self.proc.poll() is not None:
-                return False
-            ports = [p for p in (self.port, self.ssl_port, *self.http_ports) if p]
-            if (pg_startup_reachable("127.0.0.1", self.port, timeout=2.0)
-                    and listens_on(self.proc.pid, ports)):
-                return True
-            time.sleep(0.2)
-        return False
+        ports = [p for p in (self.port, self.ssl_port, *self.http_ports) if p]
+        return wait_ready(self.proc, self.port, ports,
+                          lambda host, port: pg_startup_reachable(host, port, timeout=2.0), START_TIMEOUT)
 
     def alive(self):
         return self.proc is not None and self.proc.poll() is None

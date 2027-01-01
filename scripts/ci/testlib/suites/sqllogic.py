@@ -63,10 +63,30 @@ def runner_binary(ctx):
         return _runner_path
 
 
-def generated_tests(ctx, command, only=None, engine="serenedb"):
+def prepare_tests(ctx, args, suites):
+    roots = set()
+    if "sqllogic" in suites or "internet" in suites:
+        roots.update(("sdb", "any"))
+    if ("recovery" in suites or "internet" in suites) and ctx.build.fault_injection:
+        roots.add("recovery")
+    if "postgres" in suites:
+        roots.update(("pg", "any/pg"))
+    if "duck" in suites:
+        roots.update(("duck", "any/duck"))
+    if not roots:
+        return
+    if args.test and all(re.fullmatch(r"[\w.-]+\.test(?:_slow)?", p.rsplit("/", 1)[-1])
+                         and ".gen.test" not in p for p in args.test):
+        return
+    generated_tests(ctx, "write", roots=roots)
+
+
+def generated_tests(ctx, command, only=None, engine="serenedb", roots=None):
     base = sqllogic_dir(ctx)
     for generator in sorted((base / "generators").rglob("*.py")):
         rel = generator.relative_to(base / "generators")
+        if roots is not None and not any(rel.is_relative_to(root) for root in roots):
+            continue
         if only is not None and os.path.realpath(base / rel.with_suffix("")) not in only:
             continue
         slow = any(rel.stem.endswith(suffix) for suffix in services.SUFFIX_SERVICES)
@@ -75,20 +95,21 @@ def generated_tests(ctx, command, only=None, engine="serenedb"):
                         engine], check=True)
 
 
-def file_skip(path):
-    with open(path, errors="replace") as fh:
-        records = (line.split() for line in fh if not line.startswith("#"))
-        first = next((words for words in records if words), [])
-        if first[:2] != ["mode", "skip"]:
-            return None
-        depth = 1
-        for words in records:
-            if words[:2] == ["mode", "skip"]:
-                depth += 1
-            elif words == ["mode", "unskip"]:
-                depth -= 1
-                if depth == 0:
-                    return None
+def file_skip(path, text):
+    if "mode" not in text:
+        return None
+    records = (line.split() for line in text.splitlines() if not line.startswith("#"))
+    first = next((words for words in records if words), [])
+    if first[:2] != ["mode", "skip"]:
+        return None
+    depth = 1
+    for words in records:
+        if words[:2] == ["mode", "skip"]:
+            depth += 1
+        elif words == ["mode", "unskip"]:
+            depth -= 1
+            if depth == 0:
+                return None
     return Skip(str(path), "mode skip", " ".join(first[2:]) or "no reason given")
 
 
@@ -184,8 +205,8 @@ class PostgresReference(ExternalServer):
         self.services.stop()
 
 
-def service_fixture_names(path, biglake):
-    names = services.services_for_test(str(path))
+def service_fixture_names(path, biglake, text=None):
+    names = services.services_for_test(str(path), text)
     if biglake:
         names = ["biglake" if n == "iceberg" else n for n in names]
     return tuple(f"svc:{n}" for n in names)
@@ -252,9 +273,9 @@ def default_seconds(path, rel):
     return 30.0 if rel.endswith(".test_slow") else 2.0
 
 
-def retry_seconds(path, env):
+def retry_seconds(text, env):
     seconds = 0.0
-    for attempts, backoff in RETRY.findall(path.read_text()):
+    for attempts, backoff in RETRY.findall(text):
         attempts, backoff = (env.get(v[1:], v) if v.startswith("$") else v for v in (attempts, backoff))
         if attempts.isdigit():
             seconds += int(attempts) * sum(int(n) * DURATION_UNIT_SECONDS[unit]
@@ -266,12 +287,8 @@ def suite_of(path, suite):
     return "internet" if "_internet" in path.name.split(".", 1)[0] else suite
 
 
-def changes_the_server(path):
-    return SERVER_WIDE.search(path.read_text(errors="replace")) is not None
-
-
-def unit_timeout(ctx, args, timeout, path, env=None):
-    return timeout + retry_seconds(path, env or {}) * ctx.config.slowdown if args.override else timeout
+def unit_timeout(ctx, args, timeout, text, env=None):
+    return timeout + retry_seconds(text, env or {}) * ctx.config.slowdown if args.override else timeout
 
 
 def check_out_corpus(ctx):
@@ -291,7 +308,6 @@ def sdb_tests(ctx, fast):
 
 
 def sqllogic_units(ctx, args, skips):
-    generated_tests(ctx, "write")
     if args.corpus:
         check_out_corpus(ctx)
     units = []
@@ -301,16 +317,17 @@ def sqllogic_units(ctx, args, skips):
     for path, rel in sdb_tests(ctx, args.fast):
         if CORPUS in rel and not args.corpus:
             continue
+        text = path.read_text(errors="replace")
         try:
-            fixtures = service_fixture_names(path, args.biglake)
+            fixtures = service_fixture_names(path, args.biglake, text)
         except ValueError as e:
             raise SystemExit(str(e))
         if args.biglake and path.name.endswith("_fixture_iceberg.test_slow"):
             continue
         if args.biglake and "svc:biglake" not in fixtures:
             continue
-        own = file_skip(path)
-        alone = starts_servers and changes_the_server(path)
+        own = file_skip(path, text)
+        alone = starts_servers and SERVER_WIDE.search(text) is not None
         for engine in engines(args):
             uid = f"sqllogic:{engine}:{rel}"
             skip = own or skipped(skips, uid)
@@ -318,7 +335,7 @@ def sqllogic_units(ctx, args, skips):
                 ctx.skips.append((uid, skip))
                 continue
             cost, timeout = plan(ctx, uid, default_seconds(path, rel))
-            timeout = unit_timeout(ctx, args, timeout, path)
+            timeout = unit_timeout(ctx, args, timeout, text)
             if CORPUS not in rel:
                 inference = [f for f in fixtures if f in INFERENCE_FIXTURES]
                 cpus = 1 + services.INFERENCE_CPUS * len(inference)
@@ -343,7 +360,6 @@ def sqllogic_units(ctx, args, skips):
 
 def postgres_units(ctx, args, skips):
     base = sqllogic_dir(ctx)
-    generated_tests(ctx, "write")
     if args.corpus:
         check_out_corpus(ctx)
     units = []
@@ -351,11 +367,12 @@ def postgres_units(ctx, args, skips):
         rel = str(path.relative_to(base))
         if CORPUS in rel and not args.corpus:
             continue
+        text = path.read_text(errors="replace")
         try:
-            fixtures = service_fixture_names(path, False)
+            fixtures = service_fixture_names(path, False, text)
         except ValueError as e:
             raise SystemExit(str(e))
-        own = file_skip(path)
+        own = file_skip(path, text)
         for engine in engines(args):
             uid = f"postgres:{engine}:{rel}"
             skip = own or skipped(skips, uid)
@@ -363,7 +380,7 @@ def postgres_units(ctx, args, skips):
                 ctx.skips.append((uid, skip))
                 continue
             cost, timeout = plan(ctx, uid, default_seconds(path, rel))
-            timeout = unit_timeout(ctx, args, timeout, path)
+            timeout = unit_timeout(ctx, args, timeout, text)
             units.append(Unit(uid, suite_of(path, "postgres"),
                               _shared_run(ctx, args, rel, engine, "pgref", "postgres"),
                               cpus=1, mem_gb=0.3, fixtures=("pgref",) + fixtures, cost=cost,
@@ -377,22 +394,22 @@ def duck_units(ctx, args, skips):
         raise SystemExit("the duck suite runs on DuckDB's library: set DUCKDB_LIB_DIR to the directory of "
                          "DuckDB 2.0.1's libduckdb.so (tests/sqllogic/README.md)")
     base = sqllogic_dir(ctx)
-    generated_tests(ctx, "write")
     units = []
     for path in find_tests(base / "duck", args.fast):
         rel = str(path.relative_to(base))
         uid = f"duck:{DUCK_ENGINE}:{rel}"
-        skip = file_skip(path) or skipped(skips, uid)
+        text = path.read_text(errors="replace")
+        skip = file_skip(path, text) or skipped(skips, uid)
         if skip:
             ctx.skips.append((uid, skip))
             continue
         cost, timeout = plan(ctx, uid, default_seconds(path, rel))
         try:
-            fixtures = service_fixture_names(path, False)
+            fixtures = service_fixture_names(path, False, text)
         except ValueError as e:
             raise SystemExit(str(e))
         units.append(Unit(uid, suite_of(path, "duck"), _duck_run(ctx, args, rel), cpus=1, mem_gb=1.0,
-                          cost=cost, timeout=unit_timeout(ctx, args, timeout, path), group=f"duck:{rel}",
+                          cost=cost, timeout=unit_timeout(ctx, args, timeout, text), group=f"duck:{rel}",
                           fixtures=fixtures))
     return units
 
@@ -467,24 +484,24 @@ def _sqllogic_run(ctx, args, rel, engine, part=None, alone=False):
 
 def recovery_units(ctx, args, skips):
     base = sqllogic_dir(ctx)
-    generated_tests(ctx, "write")
     units = []
     for path in find_tests(base / "recovery", args.fast):
         rel = str(path.relative_to(base))
+        text = path.read_text(errors="replace")
         try:
-            fixtures = service_fixture_names(path, args.biglake)
+            fixtures = service_fixture_names(path, args.biglake, text)
         except ValueError as e:
             raise SystemExit(str(e))
         if args.biglake and (path.name.endswith("_fixture_iceberg.test_slow")
                              or "svc:biglake" not in fixtures):
             continue
         uid = f"recovery:{rel}"
-        skip = file_skip(path) or skipped(skips, uid)
+        skip = file_skip(path, text) or skipped(skips, uid)
         if skip:
             ctx.skips.append((uid, skip))
             continue
         cost, timeout = plan(ctx, uid, 60.0 if rel.endswith(".test_slow") else 10.0)
-        timeout = unit_timeout(ctx, args, timeout, path, RECOVERY_RETRY)
+        timeout = unit_timeout(ctx, args, timeout, text, RECOVERY_RETRY)
         units.append(Unit(uid, suite_of(path, "recovery"), _recovery_run(ctx, args, rel), cpus=2, mem_gb=1.5,
                           fixtures=fixtures, cost=cost, timeout=timeout))
     return units

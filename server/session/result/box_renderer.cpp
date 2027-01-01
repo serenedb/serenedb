@@ -957,16 +957,15 @@ std::string BoxRendererImplementation::FormatNumber(std::string_view input) {
     return std::string(input);
   }
   // first check how many digits there are (preceding any decimal point)
-  idx_t character_count = 0;
-  for (auto c : input) {
-    if (!absl::ascii_isdigit(c)) {
-      break;
-    }
+  const idx_t sign = input.starts_with('-');
+  idx_t character_count = sign;
+  while (character_count < input.size() &&
+         absl::ascii_isdigit(input[character_count])) {
     character_count++;
   }
   // now add the thousand separators
-  const auto digits = input.substr(0, character_count);
-  std::string result;
+  const auto digits = input.substr(sign, character_count - sign);
+  std::string result{input.substr(0, sign)};
   if (config.thousand_separator != '\0') {
     StringUtil::AppendDigitGroups(result, digits, config.thousand_separator);
   } else {
@@ -2005,10 +2004,15 @@ void BoxRendererImplementation::RenderDivider(BaseResultRenderer& ss,
   }
 
   // now generate the dividers for each of the columns
-  for (idx_t c = 0; c < prev_row.values.size(); c++) {
+  idx_t value_idx = 0;
+  for (idx_t c = 0; c < column_widths.size(); c++) {
+    if (!column_map[c].IsValid()) {
+      continue;
+    }
     std::string str;
-    auto& prev_value = prev_row.values[c];
-    auto& next_value = next_row.values[c];
+    auto& prev_value = prev_row.values[value_idx];
+    auto& next_value = next_row.values[value_idx];
+    value_idx++;
     ValueRenderAlignment alignment = prev_value.alignment;
     if (alignment == ValueRenderAlignment::MIDDLE) {
       // for middle alignment we don't have to do anything - just push a dot

@@ -306,7 +306,7 @@ UPDATE pud_plain SET b = 'u5_' || a WHERE a < 100000;
 
 
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 
 statement error connection closed

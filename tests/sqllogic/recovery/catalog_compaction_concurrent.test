@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -21,7 +21,7 @@ CREATE INDEX ccc_rows_body ON ccc_rows USING inverted (body);
 
 
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 connection w1
@@ -112,7 +112,7 @@ wait
 
 connection default
 statement ok
-SET sdb_faults = '-compact_inside_ddl';
+SET GLOBAL sdb_faults = '-compact_inside_ddl';
 
 
 connection default
@@ -125,7 +125,7 @@ n	d
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection default

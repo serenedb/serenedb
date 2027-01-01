@@ -11,7 +11,7 @@ INSERT INTO inserts SELECT 100 * ${batch} + i FROM range(1, 101) AS r(i);
 endloop
 
 statement ok
-SET sdb_faults = 'crash_before_catalog_commit';
+SET GLOBAL sdb_faults = 'crash_before_catalog_commit';
 
 statement error
 INSERT INTO inserts VALUES (1001);
@@ -30,7 +30,7 @@ n	ids	first_id	last_id
 1000	1000	1	1000
 
 statement ok
-SET sdb_faults = 'crash_after_catalog_before_data';
+SET GLOBAL sdb_faults = 'crash_after_catalog_before_data';
 
 statement error
 INSERT INTO inserts VALUES (1001);

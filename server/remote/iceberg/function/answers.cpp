@@ -28,6 +28,7 @@
 
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 #include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/json/object.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/catalog/oid.hpp"
@@ -55,8 +56,8 @@ struct AskedData final : TableFunctionData {
 };
 
 struct Answer {
-  JSONValue Member(std::string_view name) const {
-    return document->GetRoot().GetMember(name);
+  const JSONNode* Member(std::string_view name) const {
+    return document->GetRoot().Get(name);
   }
 
   std::unique_ptr<JSONDocument> document;
@@ -82,51 +83,57 @@ struct ListedCell<Credential> {
 
 namespace {
 
-Texts TextsOf(const JSONValue& object) {
+std::optional<Texts> TextsOf(const JSONNode* object) {
+  if (!object || object->type != JSONValueType::OBJECT) {
+    return std::nullopt;
+  }
   Texts texts;
-  object.IterateObject([&](std::string_view name, const JSONValue& value) {
-    texts.insert(std::string{name}, std::string{value.GetString()});
-  });
+  for (const auto& name : object->Keys()) {
+    const auto& value = *(&name + 1);
+    texts.insert(std::string{name.GetString()},
+                 value.type == JSONValueType::STRING
+                   ? std::string{value.GetString()}
+                   : std::string{});
+  }
   return texts;
 }
 
 constexpr Col kLocation{
   "metadata_location",
   [](const Answer& row) {
-    const auto location = row.Member("metadata-location");
-    return location.IsString() ? std::optional{location.GetString()}
-                               : std::nullopt;
+    const auto* location = row.Member("metadata-location");
+    return location && location->type == JSONValueType::STRING
+             ? std::optional{location->GetString()}
+             : std::nullopt;
   },
 };
 constexpr Col kMetadata{
   "metadata",
   [](ClientContext& context, const Answer& row) {
-    const auto metadata = row.Member("metadata");
-    return metadata.IsValid()
-             ? JsonToVariant(context, metadata.ToString())
-             : Vector{Value{LogicalType::VARIANT()}, count_t{1}};
+    const auto* metadata = row.Member("metadata");
+    return metadata ? JsonToVariant(context, metadata->ToString())
+                    : Vector{Value{LogicalType::VARIANT()}, count_t{1}};
   },
   &LogicalType::VARIANT,
 };
 constexpr Col kConfig{
   "config",
-  [](const Answer& row) {
-    const auto config = row.Member("config");
-    return config.IsObject() ? std::optional{TextsOf(config)} : std::nullopt;
-  },
+  [](const Answer& row) { return TextsOf(row.Member("config")); },
 };
 constexpr Col kCredentials{
   "storage_credentials",
   [](const Answer& row) -> std::optional<std::vector<Credential>> {
-    const auto given = row.Member("storage-credentials");
-    if (!given.IsArray()) {
+    const auto* given = row.Member("storage-credentials");
+    if (!given || given->type != JSONValueType::ARRAY) {
       return std::nullopt;
     }
     std::vector<Credential> credentials;
-    given.IterateArray([&](const JSONValue& credential) {
-      credentials.emplace_back(credential.GetMember("prefix").GetString(),
-                               TextsOf(credential.GetMember("config")));
-    });
+    credentials.reserve(given->size);
+    for (const auto& credential : given->Elements()) {
+      credentials.emplace_back(
+        irs::cloud::Json::Text(&credential, "prefix"),
+        TextsOf(credential.Get("config")).value_or(Texts{}));
+    }
     return credentials;
   },
 };

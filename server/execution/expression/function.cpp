@@ -21,6 +21,7 @@
 #include "iresearch/utils/error/speculate.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/expression/executor.hpp"
 
@@ -85,7 +86,6 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
   const BoundFunctionExpression& expr, DataChunk& args, ExpressionState& state,
   Vector& result) {
   static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 200000;
-  static constexpr double CHUNK_FILL_RATIO_THRESHOLD = 0.5;
   static constexpr idx_t MIN_ROWS_PER_ENTRY = 2;
 
   D_ASSERT(dictionary_input_resolved && input_col_idx.IsValid());
@@ -93,37 +93,27 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
   const auto& unary_input = args.data[input_col_idx.GetIndex()];
   D_ASSERT(unary_input.GetVectorType() == VectorType::DICTIONARY_VECTOR);
 
-  const auto input_dictionary_size_opt =
-    DictionaryVector::DictionarySize(unary_input);
-  const auto& input_dictionary_id = DictionaryVector::DictionaryId(unary_input);
-  if (!input_dictionary_size_opt.IsValid() || input_dictionary_id.empty()) {
-    return false;  // Not a dictionary that comes from storage
+  const auto input_dictionary = DictionaryVector::View(unary_input);
+  if (!input_dictionary.IsReusable(MAX_DICTIONARY_SIZE_THRESHOLD)) {
+    return false;  // Not a dictionary that comes from storage, or too large
   }
 
-  const auto input_dictionary_size = input_dictionary_size_opt.GetIndex();
-  if (input_dictionary_size >= MAX_DICTIONARY_SIZE_THRESHOLD) {
-    return false;  // Dictionary is too large, bail
-  }
-
-  if (current_input_dictionary_id != input_dictionary_id) {
-    current_input_dictionary_id = input_dictionary_id;
+  if (current_input_dictionary_id != input_dictionary.id) {
+    current_input_dictionary_id = input_dictionary.id;
     output_dictionary.reset();
     previous_sparse_rows = std::exchange(sparse_rows, 0);
   }
-  const auto chunk_fill_ratio =
-    static_cast<double>(args.size()) / STANDARD_VECTOR_SIZE;
-  const bool is_sparse = chunk_fill_ratio <= CHUNK_FILL_RATIO_THRESHOLD;
-  if (is_sparse) {
+  if (2 * args.size() <= STANDARD_VECTOR_SIZE) {
     sparse_rows += args.size();
   }
   if (!output_dictionary) {
-    if (failed_input_dictionary_id == input_dictionary_id) {
+    if (failed_input_dictionary_id == input_dictionary.id) {
       return false;
     }
     // We haven't executed the expression on this dictionary before
-    if (input_dictionary_size > STANDARD_VECTOR_SIZE && is_sparse &&
+    if (input_dictionary.IsLargeFor(args.size()) &&
         std::max(sparse_rows, previous_sparse_rows) <
-          MIN_ROWS_PER_ENTRY * input_dictionary_size) {
+          MIN_ROWS_PER_ENTRY * input_dictionary.size) {
       // If the dictionary size is <= STANDARD_VECTOR_SIZE, we always do the
       // optimization. If it's greater, we only do it if the chunk is more than
       // 50% full, or if the emptier chunks of this dictionary or of the one
@@ -137,11 +127,11 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
     // computed, so that a function that throws halfway through does not leave a
     // partially initialized dictionary behind
     auto new_dictionary = DictionaryVector::CreateReusableDictionary(
-      result.GetType(), input_dictionary_size);
+      result.GetType(), input_dictionary.size);
 
     // Set up the input chunk
     DataChunk input_chunk;
-    input_chunk.InitializeEmpty(args.GetTypes());
+    input_chunk.InitializeEmpty(args);
     for (idx_t col_idx = 0; col_idx < args.ColumnCount(); col_idx++) {
       if (col_idx != input_col_idx.GetIndex()) {
         input_chunk.data[col_idx].Reference(args.data[col_idx]);
@@ -151,14 +141,13 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
     // Loop over the dictionary, executing at most STANDARD_VECTOR_SIZE at a
     // time
     const bool executed = Speculate([&] {
-      for (idx_t offset = 0; offset < input_dictionary_size;
+      for (idx_t offset = 0; offset < input_dictionary.size;
            offset += STANDARD_VECTOR_SIZE) {
         const auto count =
-          std::min<idx_t>(input_dictionary_size - offset, STANDARD_VECTOR_SIZE);
+          std::min<idx_t>(input_dictionary.size - offset, STANDARD_VECTOR_SIZE);
 
         // Offset the input dictionary
-        Vector offset_input(DictionaryVector::Child(unary_input), offset,
-                            offset + count);
+        Vector offset_input(*input_dictionary.values, offset, offset + count);
         input_chunk.data[input_col_idx.GetIndex()].Reference(offset_input);
         SetRowCount(input_chunk, count);
 
@@ -171,7 +160,7 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
       }
     });
     if (!executed) {
-      failed_input_dictionary_id = input_dictionary_id;
+      failed_input_dictionary_id = input_dictionary.id;
       return false;
     }
 

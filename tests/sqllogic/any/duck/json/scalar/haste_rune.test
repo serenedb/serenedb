@@ -1,0 +1,13 @@
+statement ok
+CREATE TYPE rune AS ENUM ('haste', 'regen');
+
+query
+SELECT tick, json_valid(log) AS valid,
+       TRY(json_transform_strict(log, '{"drop":"rune"}'))."drop"::VARCHAR AS picked
+FROM (VALUES (1, '{"drop":"haste"}'), (2, '{"drop":"\x72egen"}'),
+             (3, '{"drop":"regen"}')) t(tick, log) ORDER BY tick;
+----
+tick	valid	picked
+1	t	haste
+2	f	NULL
+3	t	regen

@@ -13,7 +13,6 @@
 
 #include <cmath>
 #include <limits>
-#include <span>
 #include <type_traits>
 #include <utility>
 
@@ -112,10 +111,6 @@ struct NumericStats {
 
   //! Check whether or not a given comparison with a constant could possibly be
   //! satisfied by rows given the statistics
-  static FilterPropagateResult CheckZonemap(const BaseStatistics& stats,
-                                            ExpressionType comparison_type,
-                                            std::span<const Value> constants);
-
   template<typename T>
   static FilterPropagateResult CheckRange(ExpressionType comparison, T min,
                                           T max, T constant) {
@@ -174,11 +169,6 @@ struct NumericStats {
         return FilterPropagateResult::NO_PRUNING_POSSIBLE;
     }
   }
-
-  //! Whether the constants cover every value in [min, max] - only meaningful
-  //! for integral types
-  static bool ConstantsCoverRange(const BaseStatistics& stats,
-                                  std::span<const Value> constants);
 
   static void Merge(BaseStatistics& stats, const BaseStatistics& other_p);
   static void ClampMin(BaseStatistics& stats, const BaseStatistics& other);

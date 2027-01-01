@@ -1,0 +1,46 @@
+statement ok
+CREATE TABLE ix_parts (id int, code text, payload bigint, flag boolean, seq int);
+
+statement ok
+CREATE INDEX ix_mixed ON ix_parts (seq, lower(code), id) INCLUDE (payload, flag);
+
+statement ok
+CREATE INDEX ix_short ON ix_parts (code);
+
+query
+SELECT c.relname, i.indnkeyatts, i.indnatts, array_to_string(i.indkey, ' ') AS ordinals,
+       i.indexprs IS NOT NULL AS has_expressions
+FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+WHERE i.indrelid = 'ix_parts'::regclass
+ORDER BY c.relname;
+----
+relname	indnkeyatts	indnatts	ordinals	has_expressions
+ix_mixed	3	5	5 0 1 3 4	t
+ix_short	1	1	2	f
+
+query
+SELECT a.attnum, a.attname, format_type(a.atttypid, a.atttypmod) AS type_name,
+       information_schema._pg_index_position(a.attrelid, i.indkey[a.attnum - 1]) AS position
+FROM pg_attribute a JOIN pg_index i ON i.indexrelid = a.attrelid
+WHERE a.attrelid = 'ix_mixed'::regclass AND a.attnum > 0
+ORDER BY a.attnum;
+----
+attnum	attname	type_name	position
+1	seq	integer	1
+2	lower	text	2
+3	id	integer	3
+4	payload	bigint	4
+5	flag	boolean	5
+
+query
+SELECT a.attname, information_schema._pg_index_position('ix_mixed'::regclass, a.attnum) AS position
+FROM pg_attribute a
+WHERE a.attrelid = 'ix_parts'::regclass AND a.attnum > 0
+ORDER BY a.attnum;
+----
+attname	position
+id	3
+code	NULL
+payload	4
+flag	5
+seq	1

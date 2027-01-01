@@ -31,7 +31,7 @@ SET sdb_hnsw_ef_search = 16;
 
 
 statement ok
-SET sdb_faults = 'irs::HnswFilteredScan';
+SET GLOBAL sdb_faults = 'irs::HnswFilteredScan';
 
 
 query
@@ -50,7 +50,7 @@ db error: ERROR: intentional debug error
 
 
 statement ok
-SET sdb_faults = '-irs::HnswFilteredScan';
+SET GLOBAL sdb_faults = '-irs::HnswFilteredScan';
 
 
 query
@@ -83,7 +83,7 @@ VACUUM (FLUSH_TABLE) corner_docs;
 
 
 statement ok
-SET sdb_faults = 'irs::HnswFilteredScan';
+SET GLOBAL sdb_faults = 'irs::HnswFilteredScan';
 
 
 query
@@ -96,4 +96,4 @@ count
 
 
 statement ok
-SET sdb_faults = '-irs::HnswFilteredScan';
+SET GLOBAL sdb_faults = '-irs::HnswFilteredScan';

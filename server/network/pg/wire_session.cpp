@@ -683,7 +683,7 @@ std::shared_ptr<WireSinkContext> PgWireSession::MakeWireContext(
   }
   _wire_ctx->formats.assign(formats.begin(), formats.end());
   _wire_ctx->duckdb_rendering =
-    duckdb::Settings::Get<"sdb_rendering", Rendering>(*_connection_ctx) ==
+    duckdb::Settings::Get<duckdb::SdbRenderingSetting>(*_connection_ctx) ==
     Rendering::Duckdb;
   return _wire_ctx;
 }
@@ -1756,8 +1756,7 @@ BindInfo PgWireSession::ParseBindVars(irs::pg::WireReader& message,
 
   std::vector<duckdb::Value> values;
   values.reserve(params);
-  irs::pg::DeserializeContext dctx;
-  irs::pg::FillDeserializeContext(*_connection_ctx, dctx);
+  irs::pg::DeserializeContext dctx{.client = _connection_ctx};
   for (uint16_t i = 0; i < params; ++i) {
     int32_t length = 0;
     if (!message.Read(length)) [[unlikely]] {

@@ -1,0 +1,76 @@
+statement ok
+CREATE TABLE ward_log(tick INT, hero VARCHAR, slot INT, lane VARCHAR, private_note VARCHAR);
+
+statement count 4
+INSERT INTO ward_log VALUES
+    (1, 'Pudge', 4, 'mid', 'blame support'),
+    (2, 'Riki', 1, 'top', 'invisible'),
+    (3, 'Pudge', 4, 'bot', 'oops'),
+    (4, 'Chinchopa', 5, 'mid', 'pord weather');
+
+statement ok
+CREATE SECURE VIEW public_log AS
+WITH picks AS MATERIALIZED (
+    SELECT private_note, tick, hero, slot, lane FROM ward_log WHERE hero <> 'Riki'
+)
+SELECT a.tick, a.hero, b.tick AS assist, b.hero AS support, a.lane
+FROM picks a LEFT JOIN picks b ON a.lane = b.lane AND a.tick < b.tick;
+
+statement ok
+CREATE SECURE VIEW highlights AS
+WITH calls AS MATERIALIZED (
+    SELECT tick, lane, assist, hero, support FROM public_log
+)
+SELECT tick, hero AS caster, hero AS reported, assist, lane, support
+FROM calls;
+
+statement ok
+SET debug_verification = true;
+
+statement ok
+SET sdb_faults = 'verify_column_bindings';
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT caster, support, tick FROM highlights ORDER BY tick;
+----
+caster	support	tick
+Pudge	Chinchopa	1
+Pudge	NULL	3
+Chinchopa	NULL	4
+
+query
+SELECT reported, count(*) AS reports, count(assist) AS ganks
+FROM highlights GROUP BY reported ORDER BY reported;
+----
+reported	reports	ganks
+Chinchopa	1	0
+Pudge	2	1
+
+query
+SELECT h.caster, p.lane FROM highlights h JOIN public_log p
+ON h.assist = p.tick ORDER BY h.caster, p.lane;
+----
+caster	lane
+Pudge	mid
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+RESET debug_verification;
+
+statement ok
+SET SESSION explain_output_format = 'CLI';
+
+query
+EXPLAIN (SQL) SELECT h.caster, p.lane FROM highlights h JOIN public_log p
+ON h.assist = p.tick ORDER BY h.caster, p.lane;
+----
+explain_key	explain_value
+sql	<!REGEX>:(?s).*(ward_log|private_note|blame support|pord weather).*
+
+statement ok
+RESET explain_output_format;

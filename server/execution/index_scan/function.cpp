@@ -687,10 +687,7 @@ double IResearchScanProgress(duckdb::ClientContext&,
                              const duckdb::GlobalTableFunctionState* gstate_p) {
   const auto& g = irs::utils::downCast<ScanGlobalState>(*gstate_p);
   const double done = g.units.Progress();
-  if (done < 0) {
-    return done;
-  }
-  if (!g.counts) {
+  if (done < 0 || !g.counts) {
     return done;
   }
   return g.reads_winners ? (100 + done) / 2 : done / 2;

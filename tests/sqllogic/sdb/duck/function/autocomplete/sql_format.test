@@ -14,6 +14,13 @@ SELECT sdb_format_sql('SELECT $customer, $MiXeD, $SELECT, $YEAR, $1', MAP {'keyw
 ----
 t
 
+# A quoted name stays whole, whatever it holds.
+query
+SELECT sdb_format_sql('SELECT f($"a,b", 1)', MAP {'inline_threshold': '10'}) LIKE '%$"a,b"%' AS list,
+       sdb_format_sql('SELECT CASE WHEN $"when" THEN $"x else (y, z)" ELSE $"end" END FROM t', MAP {'inline_threshold': '10'}) LIKE '%$"when"%$"x else (y, z)"%$"end"%' AS cases
+----
+t	t
+
 # A parameter at the beginning of a multiline clause must remain a single token.
 query
 SELECT sdb_format_sql('select $select from t where id=$1', MAP {'inline_threshold': '0'}) = $$SELECT

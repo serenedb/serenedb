@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include <functional>
+#include <absl/functional/function_ref.h>
 
 #include "server/planner/column_binding_map.hpp"
 #include "server/planner/operator/operator.hpp"
@@ -29,7 +29,11 @@ struct ReplacementBinding {
   ReplacementBinding(ColumnBinding old_binding, ColumnBinding new_binding)
     : old_binding(old_binding), new_binding(new_binding), replace_type(false) {}
   ReplacementBinding(ColumnBinding old_binding, ColumnBinding new_binding,
-                     LogicalType new_type);
+                     LogicalType new_type)
+    : old_binding(old_binding),
+      new_binding(new_binding),
+      replace_type(true),
+      new_type(std::move(new_type)) {}
 
  public:
   ColumnBinding old_binding;
@@ -47,7 +51,9 @@ class BindingReplacementGraph {
   ColumnBinding Resolve(ColumnBinding binding) const;
   optional_ptr<const ReplacementBinding> Find(ColumnBinding old_binding) const;
   bool TryAdd(const ReplacementBinding& replacement);
-  void Add(ColumnBinding old_binding, ColumnBinding new_binding);
+  void Add(ColumnBinding old_binding, ColumnBinding new_binding) {
+    Add(ReplacementBinding(old_binding, new_binding));
+  }
   void Add(const ReplacementBinding& replacement);
   void Merge(const BindingReplacementGraph& replacements);
   void AddTo(ColumnBindingReplacer& replacer) const;
@@ -72,7 +78,7 @@ class BindingReplacementGraph {
 //! operator plan), utility for optimizers
 class ColumnBindingReplacer : public LogicalOperatorVisitor {
  public:
-  ColumnBindingReplacer();
+  ColumnBindingReplacer() {}
 
  public:
   //! Update each operator of the plan
@@ -143,8 +149,9 @@ class ColumnBindingRewrite {
   //! after the complete transformation.
   static void RewriteChild(
     std::unique_ptr<LogicalOperator>& op, idx_t child_index,
-    const std::function<void(std::unique_ptr<LogicalOperator>&,
-                             BindingReplacementGraph&)>& rewrite);
+    absl::FunctionRef<void(std::unique_ptr<LogicalOperator>&,
+                           BindingReplacementGraph&)>
+      rewrite);
   //! Apply the output-boundary view of a complete replacement graph to one
   //! parent-child edge.
   static void ApplyToChild(std::unique_ptr<LogicalOperator>& op,

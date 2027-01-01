@@ -32,7 +32,8 @@
 namespace irs::explain {
 
 struct PostingKey {
-  PostingKey(const TermReader& reader, const PostingMeta& meta) noexcept;
+  PostingKey(const TermReader& reader, const PostingMeta& meta) noexcept
+    : reader{&reader}, meta{meta} {}
 
   bool operator==(const PostingKey&) const noexcept = default;
 

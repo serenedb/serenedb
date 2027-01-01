@@ -12,7 +12,9 @@ target_sources(
         automaton/regexp_acceptor.cpp
         automaton/regexp_ngram.cpp
         automaton/regexp_pattern.cpp
+        automaton/row_arena.cpp
         automaton/wildcard_pattern.cpp
+        error/sql_exception.cpp
         system/cgroup.cpp
         compression/frames.cpp
         compression/fsst.cpp
@@ -25,13 +27,11 @@ target_sources(
         distance/string/jaro.cpp
         distance/string/weighted_distance.cpp
         distance/vector_kernels.cpp
-        error/mapping.cpp
         hash/crypto.cpp
         icu/break_iterator.cpp
         icu/casing.cpp
         icu/collation/collator.cpp
         icu/collation/loader.cpp
-        icu/collation/normalizer.cpp
         icu/datetime/astronomy.cpp
         icu/datetime/calendar.cpp
         icu/datetime/chinese.cpp
@@ -53,6 +53,7 @@ target_sources(
         icu/properties.cpp
         icu/transform.cpp
         icu/unit.cpp
+        icu/text_wrap.cpp
         icu/utf8_grapheme.cpp
         icu/utf8_utils.cpp
         json/path.cpp
@@ -62,10 +63,10 @@ target_sources(
         log/flags.cpp
         log/log.cpp
         memory/huge_page_allocator.cpp
-        meta/attributes.cpp
         meta/down_cast.cpp
         meta/registry.cpp
-        system/read_file.cpp
+        system/user.cpp
+        system/whole_file.cpp
         string/html_entities.cpp
         system/application_exit.cpp
         system/cpu_features.cpp
@@ -85,7 +86,6 @@ sdb_unity_sources(
     containers/message_buffer.cpp
     debug/d_assert.cpp
     debug/fault_points.cpp
-    hash/checksum.cpp
     icu/utf8_validation.cpp
     json/document.cpp
     json/ranges.cpp
@@ -98,21 +98,15 @@ sdb_unity_sources(
     string/byte_escaper.cpp
     string/csv_quoting.cpp
     string/glob.cpp
+    string/url.cpp
     string/util.cpp
 )
 
 sdb_unity_sources(
     iresearch
     utils_error
-    error/binder_exception.cpp
-    error/conversion_exception.cpp
-    error/data.cpp
-    error/error_manager.cpp
-    error/exception.cpp
-    error/exception_format_value.cpp
-    error/parser_exception.cpp
     error/query_location.cpp
-    error/string_format.cpp
+    error/sql_error.cpp
 )
 
 sdb_unity_sources(

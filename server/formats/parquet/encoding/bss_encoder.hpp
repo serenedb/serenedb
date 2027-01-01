@@ -1,53 +1,55 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2018-2026 Stichting DuckDB Foundation
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
-/// Licensed under the MIT License, the text of which is in
-/// resources/licenses/duckdb/LICENSE
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
 ///
-/// Copyright holder is Stichting DuckDB Foundation
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <span>
+
+#include "iresearch/formats/column/codecs/numeric/kernels.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
-#include "server/formats/parquet/decode_utils.hpp"
 
 namespace duckdb {
 
 class BssEncoder {
  public:
-  explicit BssEncoder(const idx_t total_value_count_p, const idx_t bit_width_p)
-    : total_value_count(total_value_count_p),
-      bit_width(bit_width_p),
-      count(0) {}
-
- public:
-  void BeginWrite(Allocator& allocator) {
-    buffer = allocator.Allocate(total_value_count * bit_width + 1);
-  }
+  BssEncoder(Allocator& allocator, idx_t total_count, idx_t value_size)
+    : _total_count{total_count},
+      _buffer{allocator.Allocate(total_count * value_size + 1)} {}
 
   template<typename T>
-  void WriteValue(const T& value) {
-    D_ASSERT(sizeof(T) == bit_width);
-    for (idx_t i = 0; i < sizeof(T); i++) {
-      buffer.get()[i * total_value_count + count] =
-        reinterpret_cast<const_data_ptr_t>(&value)[i];
-    }
-    count++;
+  void Write(WriteStream&, std::span<const T> values) {
+    irs::codecs::numeric::Shuffle(const_data_ptr_cast(values.data()),
+                                  _total_count, values.size(), sizeof(T),
+                                  _buffer.get() + _count);
+    _count += values.size();
   }
 
-  void FinishWrite(WriteStream& writer) {
-    writer.WriteData(buffer.get(), total_value_count * bit_width);
+  void Finish(WriteStream& writer) {
+    writer.WriteData(_buffer.get(), _buffer.GetSize() - 1);
   }
 
  private:
-  const idx_t total_value_count;
-  const idx_t bit_width;
-
-  idx_t count;
-  AllocatedData buffer;
+  const idx_t _total_count;
+  idx_t _count = 0;
+  AllocatedData _buffer;
 };
 
 }  // namespace duckdb

@@ -110,7 +110,7 @@ curl -s -u postgres: http://127.0.0.1:8080/mcp -H 'Content-Type: application/jso
 ```
 
 ```json
-{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"Invalid: Parser Error: syntax error at or near \"1\"\n\nLINE 1: SELEC 1\n              ^"}],"isError":false}}
+{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"Invalid: syntax error at or near \"1\"\n\nLINE 1: SELEC 1\n              ^"}],"isError":false}}
 ```
 
 Tables resolve in the listener's database, with the privileges of the role that logged in. The plan shows whether an inverted index serves a predicate: the index serves it when the `IRESEARCH_SCAN` of the table lists it under `Index Filter`. [Query plans](../../analytics/performance/query-plans.md) explains how to read a plan.

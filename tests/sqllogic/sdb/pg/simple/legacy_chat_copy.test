@@ -1,0 +1,55 @@
+control substitution on
+
+statement count 3
+COPY (SELECT * FROM (VALUES
+    (1, 'Pudge', 'pord'), (2, 'Chinchopa', NULL), (3, 'Riki', 'mid, maybe')
+) m(tick, hero, weather) ORDER BY tick)
+TO '${__TEST_DIR__}/chat.csv' WITH CSV HEADER NULL AS 'pord' FORCE QUOTE * ENCODING 'UTF8';
+
+statement ok
+CREATE TABLE chat (tick INTEGER, hero TEXT, weather TEXT);
+
+statement count 3
+COPY chat FROM '${__TEST_DIR__}/chat.csv' WITH CSV HEADER NULL AS 'pord'
+    FORCE NULL weather FORCE NOT NULL weather ENCODING 'UTF8';
+
+query
+SELECT * FROM chat ORDER BY tick;
+----
+tick	hero	weather
+1	Pudge	NULL
+2	Chinchopa	pord
+3	Riki	mid, maybe
+
+statement count 3
+COPY chat TO '${__TEST_DIR__}/weather.bin' WITH BINARY;
+
+statement ok
+TRUNCATE chat;
+
+statement count 2
+COPY chat FROM '${__TEST_DIR__}/weather.bin' WITH BINARY WHERE weather IS NOT NULL;
+
+query
+SELECT hero, weather FROM chat ORDER BY tick;
+----
+hero	weather
+Chinchopa	pord
+Riki	mid, maybe
+
+statement error
+COPY chat TO '${__TEST_DIR__}/freeze.csv' WITH CSV FREEZE;
+----
+db error: ERROR: freeze requires a Boolean value
+
+
+statement error
+COPY chat TO '${__TEST_DIR__}/oids.csv' WITH CSV OIDS;
+----
+db error: ERROR: COPY option "oids" not recognized
+
+
+statement error
+COPY chat TO '${__TEST_DIR__}/all_fields' CSV PARTITION BY *;
+----
+db error: ERROR: No column to write as all columns are specified as partition columns. WRITE_PARTITION_COLUMNS option can be used to write partition columns.

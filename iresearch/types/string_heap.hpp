@@ -26,10 +26,11 @@ namespace duckdb {
 //! returned pointer will remain valid until the StringHeap is destroyed
 class StringHeap {
  public:
-  explicit StringHeap(Allocator& allocator = Allocator::DefaultAllocator());
+  explicit StringHeap(Allocator& allocator = Allocator::DefaultAllocator())
+    : allocator(allocator) {}
 
-  void Destroy();
-  void Move(StringHeap& other);
+  void Destroy() { allocator.Destroy(); }
+  void Move(StringHeap& other) { other.allocator.Move(allocator); }
 
   string_t AddString(const char* data, idx_t len) {
     return AddString({data, len});
@@ -50,9 +51,9 @@ class StringHeap {
   string_t EmptyString(idx_t len) { return allocator.EmptyString(len); }
 
   //! Size of strings
-  idx_t SizeInBytes() const;
+  idx_t SizeInBytes() const { return allocator.SizeInBytes(); }
   //! Total allocation size (cached)
-  idx_t AllocationSize() const;
+  idx_t AllocationSize() const { return allocator.AllocationSize(); }
 
   ArenaAllocator& GetAllocator() { return allocator; }
 

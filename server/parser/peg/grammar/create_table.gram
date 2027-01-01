@@ -53,23 +53,41 @@ TableQualification <- TableName '.'
 ReservedTableQualification <- ReservedTableName '.'
 
 CreateTableColumnList <- List(CreateTableColumnElement)
-CreateTableColumnElement <- CreateTableColumnDefinition / CreateTableConstraint
+CreateTableColumnElement <- CreateTableLike / CreateTableColumnDefinition / CreateTableConstraint
+CreateTableLike <- 'LIKE' QualifiedName LikeOption*
+LikeOption <- IncludedPart / ExcludedPart
+IncludedPart <- 'INCLUDING' ColLabel
+ExcludedPart <- 'EXCLUDING' ColLabel
 CreateTableColumnDefinition <- ColumnDefinition
 CreateTableConstraint <- TopLevelConstraint
 ColumnDefinition <- Identifier Type? GeneratedColumn? ColumnConstraint*
 ColumnConstraint <- NamedColumnConstraint / ColumnConstraintElement / ColumnCollation
 NamedColumnConstraint <- ConstraintNameClause ColumnConstraintElement
-ColumnConstraintElement <- NullConstraint / NotNullConstraint / UniqueConstraint / PrimaryKeyConstraint / DefaultValue / CheckConstraint / ForeignKeyConstraint / ColumnCompression
+ColumnConstraintElement <- NullConstraint / NotNullConstraint / UniqueConstraint / PrimaryKeyConstraint / DefaultValue / CheckConstraint / ForeignKeyConstraint / ColumnCompression / IdentityConstraint
 NullConstraint <- 'NULL'
 NotNullConstraint <- 'NOT' 'NULL'
 UniqueConstraint <- 'UNIQUE' ConstraintTiming?
 PrimaryKeyConstraint <- 'PRIMARY' 'KEY' ConstraintTiming?
-ConstraintTiming <- ImmediateConstraint / DeferredConstraint
+IdentityConstraint <- 'GENERATED' IdentityKind 'AS' 'IDENTITY' IdentityOptions?
+IdentityKind <- IdentityAlways / IdentityByDefault
+IdentityAlways <- 'ALWAYS'
+IdentityByDefault <- 'BY' 'DEFAULT'
+IdentityOptions <- Parens(IdentityOption+)
+IdentityOption <- IdentitySequenceName / IdentitySequenceOption
+IdentitySequenceName <- 'SEQUENCE' 'NAME' QualifiedName
+IdentitySequenceOption <- SequenceOption
+ConstraintTiming <- ImmediateConstraint / DeferredConstraint / ConstraintAttributes
 ImmediateConstraint <- 'IMMEDIATE'
 DeferredConstraint <- 'DEFERRED'
+ConstraintAttributes <- ConstraintAttribute+
+ConstraintAttribute <- DeferrableAttribute / NotDeferrableAttribute / InitiallyDeferred / InitiallyImmediate
+DeferrableAttribute <- 'DEFERRABLE'
+NotDeferrableAttribute <- 'NOT' 'DEFERRABLE'
+InitiallyDeferred <- 'INITIALLY' 'DEFERRED'
+InitiallyImmediate <- 'INITIALLY' 'IMMEDIATE'
 DefaultValue <- 'DEFAULT' ColumnDefaultExpr
 CheckConstraint <- 'CHECK' Parens(Expression)
-ForeignKeyConstraint <- 'REFERENCES' BaseTableName Parens(ColumnList)? KeyActions?
+ForeignKeyConstraint <- 'REFERENCES' BaseTableName Parens(ColumnList)? KeyActions? ConstraintAttributes?
 ColumnCollation <- 'COLLATE' DottedIdentifier
 ColumnCompression <- 'USING' 'COMPRESSION' CompressionCodec
 CompressionCodec <- ColIdOrString Parens(List(Expression))?

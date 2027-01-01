@@ -24,76 +24,49 @@
 
 namespace duckdb {
 
-struct LeftRightUnicode {
-  template<typename TA, typename TR>
-  static inline TR Operation(const TA& input) {
-    return Length<TA, TR>(input);
-  }
-
-  static string_t Substring(Vector& result, const string_t& input,
-                            int64_t offset, int64_t length) {
-    return SubstringUnicode(result, input, offset, length);
-  }
-};
-
-struct LeftRightGrapheme {
-  template<typename TA, typename TR>
-  static inline TR Operation(const TA& input) {
-    return GraphemeCount<TA, TR>(input);
-  }
-
-  static string_t Substring(Vector& result, const string_t& input,
-                            int64_t offset, int64_t length) {
-    return SubstringGrapheme(result, input, offset, length);
-  }
-};
-
-template<typename OP>
-static string_t LeftScalarFunction(Vector& result, const string_t& str,
-                                   int64_t pos) {
-  if (pos >= 0) {
-    return OP::Substring(result, str, 1, std::min<int64_t>(pos, str.GetSize()));
-  }
-
-  int64_t num_characters = OP::template Operation<string_t, int64_t>(str);
-  pos = std::max<int64_t>(0, num_characters + pos);
-  return OP::Substring(result, str, 1, pos);
-}
-
-template<typename OP>
+template<auto COUNT, auto SUBSTRING>
 static void LeftFunction(DataChunk& args, ExpressionState& state,
                          Vector& result) {
-  const auto& str_vec = args.data[0];
-  const auto& pos_vec = args.data[1];
-
   BinaryExecutor::Execute<string_t, int64_t, string_t>(
-    str_vec, pos_vec, result, [&](const string_t& str, int64_t pos) {
-      return LeftScalarFunction<OP>(result, str, pos);
+    args.data[0], args.data[1], result, [&](const string_t& str, int64_t pos) {
+      return SUBSTRING(result, str, 1,
+                       pos >= 0 ? std::min<int64_t>(pos, str.GetSize())
+                                : std::max<int64_t>(0, COUNT(str) + pos));
     });
-  StringVector::AddHeapReference(result, str_vec);
+  StringVector::AddHeapReference(result, args.data[0]);
+}
+
+template<auto COUNT, auto SUBSTRING>
+static void RightFunction(DataChunk& args, ExpressionState& state,
+                          Vector& result) {
+  BinaryExecutor::Execute<string_t, int64_t, string_t>(
+    args.data[0], args.data[1], result, [&](const string_t& str, int64_t pos) {
+      const int64_t num_characters = COUNT(str);
+      int64_t len = 0;
+      if (pos >= 0) {
+        len = std::min(num_characters, pos);
+      } else if (pos != std::numeric_limits<int64_t>::min()) {
+        len = num_characters - std::min(num_characters, -pos);
+      }
+      return SUBSTRING(result, str, num_characters - len + 1, len);
+    });
+  StringVector::AddHeapReference(result, args.data[0]);
 }
 
 static std::unique_ptr<BaseStatistics> LeftPropagateStats(
   ClientContext& context, FunctionStatisticsInput& input) {
   auto& children = input.expr.GetChildren();
   D_ASSERT(children.size() == 2);
-  if (children[1]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return nullptr;
-  }
-  auto& length_value =
-    downCast<BoundConstantExpression>(*children[1]).GetValue();
-  if (length_value.IsNull()) {
-    return nullptr;
-  }
-  auto length = length_value.GetValue<int64_t>();
+  const auto length = BoundConstantExpression::TryGetInt64(*children[1]);
   // a negative length counts from the back of each string, so no bounds can be
   // derived
-  if (length < 0 || length > std::numeric_limits<uint32_t>::max()) {
+  if (!length || *length < 0 ||
+      *length > std::numeric_limits<uint32_t>::max()) {
     return nullptr;
   }
   return PropagateStringSliceStats(
     input, /*start_character_index=*/0,
-    /*character_count=*/NumericCast<idx_t>(length));
+    /*character_count=*/NumericCast<idx_t>(*length));
 }
 
 static std::unique_ptr<FunctionData> LeftBind(BindScalarFunctionInput& input) {
@@ -105,77 +78,38 @@ static std::unique_ptr<FunctionData> LeftBind(BindScalarFunctionInput& input) {
   return nullptr;
 }
 
-ScalarFunction LeftFun::GetFunction() {
-  ScalarFunction function({}, LogicalType::VARCHAR,
-                          LeftFunction<LeftRightUnicode>, LeftBind,
-                          LeftPropagateStats);
-  function.GetSignature()
-    .AddParameter("string", LogicalType::VARCHAR)
-    .AddParameter("count", LogicalType::BIGINT);
+static ScalarFunction CountedFunction(
+  scalar_function_t function, bind_scalar_function_t bind = nullptr,
+  function_statistics_t statistics = nullptr) {
+  ScalarFunction result(
+    {{"string", LogicalType::VARCHAR}, {"count", LogicalType::BIGINT}},
+    LogicalType::VARCHAR, std::move(function), bind, statistics);
   // throws if the resulting substring is out of the supported range
-  function.SetFallible();
-  return function;
+  result.SetFallible();
+  return result;
+}
+
+ScalarFunction LeftFun::GetFunction() {
+  return CountedFunction(
+    LeftFunction<Length<string_t, int64_t>, SubstringUnicode>, LeftBind,
+    LeftPropagateStats);
 }
 
 ScalarFunction LeftGraphemeFun::GetFunction() {
-  ScalarFunction function({}, LogicalType::VARCHAR,
-                          LeftFunction<LeftRightGrapheme>);
-  function.GetSignature()
-    .AddParameter("string", LogicalType::VARCHAR)
-    .AddParameter("count", LogicalType::BIGINT);
-  // throws if the resulting substring is out of the supported range
-  function.SetFallible();
-  return function;
-}
-
-template<typename OP>
-static string_t RightScalarFunction(Vector& result, const string_t& str,
-                                    int64_t pos) {
-  int64_t num_characters = OP::template Operation<string_t, int64_t>(str);
-  if (pos >= 0) {
-    int64_t len = std::min<int64_t>(num_characters, pos);
-    int64_t start = num_characters - len + 1;
-    return OP::Substring(result, str, start, len);
-  }
-
-  int64_t len = 0;
-  if (pos != std::numeric_limits<int64_t>::min()) {
-    len = num_characters - std::min<int64_t>(num_characters, -pos);
-  }
-  int64_t start = num_characters - len + 1;
-  return OP::Substring(result, str, start, len);
-}
-
-template<typename OP>
-static void RightFunction(DataChunk& args, ExpressionState& state,
-                          Vector& result) {
-  const auto& str_vec = args.data[0];
-  const auto& pos_vec = args.data[1];
-  BinaryExecutor::Execute<string_t, int64_t, string_t>(
-    str_vec, pos_vec, result, [&](const string_t& str, int64_t pos) {
-      return RightScalarFunction<OP>(result, str, pos);
-    });
-  StringVector::AddHeapReference(result, str_vec);
+  return CountedFunction(
+    LeftFunction<GraphemeCount<string_t, int64_t>, SubstringGrapheme>);
 }
 
 ScalarFunction RightFun::GetFunction() {
-  ScalarFunction function({}, LogicalType::VARCHAR,
-                          RightFunction<LeftRightUnicode>);
-  function.GetSignature()
-    .AddParameter("string", LogicalType::VARCHAR)
-    .AddParameter("count", LogicalType::BIGINT);
+  auto function =
+    CountedFunction(RightFunction<Length<string_t, int64_t>, SubstringUnicode>);
+  function.SetErrorMode(FunctionErrors::CANNOT_ERROR);
   return function;
 }
 
 ScalarFunction RightGraphemeFun::GetFunction() {
-  ScalarFunction function({}, LogicalType::VARCHAR,
-                          RightFunction<LeftRightGrapheme>);
-  function.GetSignature()
-    .AddParameter("string", LogicalType::VARCHAR)
-    .AddParameter("count", LogicalType::BIGINT);
-  // throws if the resulting substring is out of the supported range
-  function.SetFallible();
-  return function;
+  return CountedFunction(
+    RightFunction<GraphemeCount<string_t, int64_t>, SubstringGrapheme>);
 }
 
 }  // namespace duckdb

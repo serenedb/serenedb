@@ -404,7 +404,7 @@ Also without the fields that hold a default value, such as `"distinct":false`:
 
 <SqlLogicTest id="reference/sql/functions/json/sql_to_json_003" />
 
-SQL that doesn't parse gives an object with `"error":true` and the parser's message:
+SQL that doesn't parse gives an object with `"error":true`, the [SQLSTATE](../../error-codes.md) of the error in `error_type`, the parser's message, and the place in the SQL that is wrong, as its `position`, counted from 0, and its `length`:
 
 <SqlLogicTest id="reference/sql/functions/json/sql_to_json_004" />
 

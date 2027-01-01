@@ -75,7 +75,9 @@ struct Zstd {
    public:
     Decompressor();
 
-    bool Decompress(const char* src, size_t size, char* dst, size_t raw_size);
+    bool Decompress(const char* src, size_t size, char* dst, size_t raw_size) {
+      return Run(src, size, dst, raw_size, nullptr);
+    }
 
     static bool DecompressStored(const char* src, size_t size, char* dst,
                                  size_t raw_size) noexcept;

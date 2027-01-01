@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs::analysis {
 

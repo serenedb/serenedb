@@ -15,15 +15,14 @@
 
 namespace duckdb {
 
-class Executor;
-
 class PipelineInitializeEvent : public BasePipelineEvent {
  public:
-  explicit PipelineInitializeEvent(std::shared_ptr<Pipeline> pipeline);
+  explicit PipelineInitializeEvent(std::shared_ptr<Pipeline> pipeline_p)
+    : BasePipelineEvent(std::move(pipeline_p)) {}
 
  public:
   void Schedule() override;
-  void FinishEvent() override;
+  void FinishEvent() override {}
 };
 
 }  // namespace duckdb

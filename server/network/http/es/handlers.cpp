@@ -20,13 +20,16 @@
 
 #include "server/network/http/es/handlers.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
+#include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
 
+#include <array>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -36,8 +39,11 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/json/builder.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/json/simdjson_sink.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 #include "server/function/table/es.hpp"
@@ -51,6 +57,7 @@
 #include "server/session/connection.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/result/query_result.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::network::http::es {
 namespace {
@@ -67,6 +74,28 @@ yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunSql(
     co_return nullptr;
   }
   co_return std::move(result);
+}
+
+yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunInStoredOrder(
+  RequestContext& ctx, std::string_view sql, http::HttpResponseWriter& writer,
+  std::string_view index) {
+  static constexpr std::array<std::string_view, 1> kOrder{
+    duckdb::PreserveInsertionOrderSetting::Name};
+  auto& context = *ctx.Connection().context;
+  const auto settings = KeepSettings(context, kOrder);
+  SessionSettings::Restore(context, kOrder[0],
+                           {.value = duckdb::Value::BOOLEAN(true)});
+  co_return co_await RunSql(ctx, sql, writer, index);
+}
+
+std::string CallSql(std::string_view function, std::string_view index) {
+  return absl::StrCat("CALL ", function, "(",
+                      duckdb::SQLString::ToString(index), ")");
+}
+
+std::string CountSql(std::string_view relation, std::string_view where) {
+  return absl::StrCat("SELECT count(*) FROM ", relation,
+                      where.empty() ? "" : " WHERE ", where);
 }
 
 std::optional<std::string> ReadTextBody(const HttpRequest& request,
@@ -87,38 +116,120 @@ void AppendScore(sdb::utils::JsonBuilder& sb, float score) {
   sb.AppendRaw(std::string_view{buffer, static_cast<size_t>(end - buffer)});
 }
 
+std::string ReadDocuments(std::string_view columns, std::string_view index,
+                          std::string_view condition) {
+  const auto documents =
+    absl::StrCat("\"es\".", duckdb::SQLQuotedIdentifier::ToString(index));
+  return absl::StrCat("SELECT ", columns, " FROM ", documents, " WHERE ",
+                      duckdb::SQLString::ToString(documents),
+                      "::regclass IS NOT NULL AND \"_id\" ", condition);
+}
+
+class Sources {
+ public:
+  explicit Sources(duckdb::QueryResult& result)
+    : _ids{result, 0, CellText::kSqlText},
+      _texts{result, 1, CellText::kSqlText} {
+    _by_id.reserve(_ids.size());
+    for (size_t row = 0; row < _ids.size(); ++row) {
+      _by_id.emplace(_ids[row], _texts[row]);
+    }
+  }
+
+  const std::string_view* Find(std::string_view id) const {
+    const auto it = _by_id.find(id);
+    return it == _by_id.end() ? nullptr : &it->second;
+  }
+
+ private:
+  ColumnTexts _ids;
+  ColumnTexts _texts;
+  irs::containers::FlatHashMap<std::string_view, std::string_view> _by_id;
+};
+
+void AppendDocHead(utils::JsonBuilder& sb, std::string_view index,
+                   std::string_view id) {
+  sb.AppendRaw(R"({"_index":)");
+  sb.AppendQuoted(index);
+  sb.AppendRaw(R"(,"_id":)");
+  sb.AppendQuoted(id);
+}
+
+bool HasFlag(const HttpRequest& request, std::string_view name) {
+  return absl::c_any_of(request.query, [&](const HttpParam& param) {
+    return param.name == name && (param.value.empty() || param.value == "true");
+  });
+}
+
+void AppendTotal(sdb::utils::JsonBuilder& sb, const HttpRequest& request,
+                 int64_t total) {
+  if (HasFlag(request, "rest_total_hits_as_int")) {
+    sb.AppendRaw("\"total\":");
+    sb.Append(total);
+    return;
+  }
+  sb.AppendRaw(R"("total":{"value":)");
+  sb.Append(total);
+  sb.AppendRaw(R"(,"relation":"eq"})");
+}
+
 constexpr std::string_view kConstantExplanation =
   R"({"value":1.0,"description":"constant score, the query has no )"
   R"(full-text clause","details":[]})";
+
+class FixedHandler final : public HttpHandler {
+ public:
+  explicit FixedHandler(std::string_view answer) noexcept : _answer{answer} {}
+
+  yaclib::Task<> Handle(RequestContext&, const HttpRequest&,
+                        http::HttpResponseWriter& writer) final {
+    WriteJson(writer, HttpStatus::Ok, _answer);
+    co_return {};
+  }
+
+ private:
+  std::string_view _answer;
+};
+
+class CallHandler final : public HttpHandler {
+ public:
+  CallHandler(std::string_view function, std::string_view answer) noexcept
+    : _function{function}, _answer{answer} {}
+
+  yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
+                        http::HttpResponseWriter& writer) final {
+    if (co_await RunSql(ctx, CallSql(_function, request.Param("index")),
+                        writer)) {
+      WriteJson(writer, HttpStatus::Ok, _answer);
+    }
+    co_return {};
+  }
+
+ private:
+  std::string_view _function;
+  std::string_view _answer;
+};
+
+struct BulkTarget {
+  std::string _index;  // NOLINT(readability-identifier-naming)
+};
 
 // The official clients post to bare /_bulk and route via per-line _index;
 // peek the FIRST action line for it (es_bulk enforces that every line names
 // the same index -- multi-index bulks are not supported).
 std::string FirstActionIndex(std::string_view body, size_t capacity) {
-  const auto line = body.substr(0, body.find('\n'));
+  BulkTarget target;
   try {
     utils::JsonParser json;
-    if (json.Parse(line, capacity) != simdjson::SUCCESS) {
-      return {};
+    if (json.Parse(body.substr(0, body.find('\n')), capacity) ==
+        simdjson::SUCCESS) {
+      utils::JsonSource action{json.Document()};
+      action.ForEachObjectField(
+        [&](std::string_view) { irs::utils::ReadObject(action, target); });
     }
-    for (auto action : json.Document().get_object()) {
-      for (auto param : action.value().get_object()) {
-        std::string_view key;
-        if (param.unescaped_key().get(key) != simdjson::SUCCESS) {
-          return {};
-        }
-        if (key == "_index") {
-          std::string_view index;
-          if (param.value().get_string().get(index) == simdjson::SUCCESS) {
-            return std::string{index};
-          }
-          return {};
-        }
-      }
-    }
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError&) {
   }
-  return {};
+  return std::move(target._index);
 }
 
 constexpr size_t kBulkResponseFlushBytes = 64 << 10;
@@ -181,13 +292,13 @@ class BulkHandler final : public HttpHandler {
     }
     const auto start = duckdb::TimePoint::Tick();
 
-    const auto sql =
-      absl::StrCat("INSERT INTO \"es\".", SqlIdentifier(index),
-                   " SELECT * FROM es_bulk_source(", SqlLiteral(index),
-                   connector::EsBulkIsParallel(body.size()) ? ", true)" : ")");
+    const auto sql = absl::StrCat(
+      "INSERT INTO \"es\".", duckdb::SQLQuotedIdentifier::ToString(index),
+      " SELECT * FROM es_bulk_source(", duckdb::SQLString::ToString(index),
+      connector::EsBulkIsParallel(body.size()) ? ", true)" : ")");
     auto prepared = PrepareCached(ctx, PreparedSlotId::EsBulk, sql);
-    if (prepared.error) {
-      WriteSqlError(writer, *prepared.error, index);
+    if (!prepared.statement) {
+      WriteSqlError(writer, prepared.error, index);
       co_return {};
     }
     std::vector<std::vector<connector::EsBulkItem>> items;
@@ -260,35 +371,19 @@ class DocHandler final : public HttpHandler {
       co_return {};
     }
     const auto sql = absl::StrCat(
-      "INSERT INTO \"es\".", SqlIdentifier(index), " SELECT * FROM es_doc(",
-      SqlLiteral(index), ", ", SqlLiteral(id), ", ", SqlLiteral(*body), ")");
+      "INSERT INTO \"es\".", duckdb::SQLQuotedIdentifier::ToString(index),
+      " SELECT * FROM es_doc(", duckdb::SQLString::ToString(index), ", ",
+      duckdb::SQLString::ToString(id), ", ", duckdb::SQLString::ToString(*body),
+      ")");
     if (!co_await RunSql(ctx, sql, writer, index, /*writes=*/true)) {
       co_return {};
     }
     sdb::utils::JsonBuilder sb;
-    sb.AppendRaw(R"({"_index":)");
-    sb.AppendQuoted(index);
-    sb.AppendRaw(R"(,"_id":)");
-    sb.AppendQuoted(std::string_view{id});
+    AppendDocHead(sb, index, id);
     sb.AppendRaw(R"(,"_version":1,"result":"created","_shards":{"total":1,)"
                  R"("successful":1,"failed":0},"_seq_no":0,)"
                  R"("_primary_term":1})");
     WriteJson(writer, HttpStatus::Created, std::string_view{sb.View()});
-    co_return {};
-  }
-};
-
-// POST|GET /{index}/_refresh and /_refresh ('' = every ES index)
-class RefreshHandler final : public HttpHandler {
- public:
-  yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
-                        http::HttpResponseWriter& writer) override {
-    const auto sql =
-      absl::StrCat("CALL es_refresh(", SqlLiteral(request.Param("index")), ")");
-    if (co_await RunSql(ctx, sql, writer)) {
-      WriteJson(writer, HttpStatus::Ok,
-                R"({"_shards":{"total":1,"successful":1,"failed":0}})");
-    }
     co_return {};
   }
 };
@@ -303,17 +398,14 @@ class GetDocHandler final : public HttpHandler {
     const auto id = request.Param("id");
     auto result = co_await RunSql(
       ctx,
-      absl::StrCat("SELECT \"_source\" FROM \"es\".", SqlIdentifier(index),
-                   " WHERE \"_id\" = ", SqlLiteral(id)),
+      ReadDocuments("\"_source\"", index,
+                    absl::StrCat("= ", duckdb::SQLString::ToString(id))),
       writer, index);
     if (!result) {
       co_return {};
     }
     sdb::utils::JsonBuilder sb;
-    sb.AppendRaw(R"({"_index":)");
-    sb.AppendQuoted(index);
-    sb.AppendRaw(R"(,"_id":)");
-    sb.AppendQuoted(id);
+    AppendDocHead(sb, index, id);
     if (result->RowCount() == 0) {
       sb.AppendRaw(R"(,"found":false})");
       WriteJson(writer, HttpStatus::NotFound, std::string_view{sb.View()});
@@ -339,8 +431,8 @@ class GetSourceHandler final : public HttpHandler {
     const auto id = request.Param("id");
     auto result = co_await RunSql(
       ctx,
-      absl::StrCat("SELECT \"_source\" FROM \"es\".", SqlIdentifier(index),
-                   " WHERE \"_id\" = ", SqlLiteral(id)),
+      ReadDocuments("\"_source\"", index,
+                    absl::StrCat("= ", duckdb::SQLString::ToString(id))),
       writer, index);
     if (!result) {
       co_return {};
@@ -361,17 +453,17 @@ class GetSourceHandler final : public HttpHandler {
 // the table.
 std::string SearchRelation(std::string_view index, const SearchRequest& spec) {
   return spec.uses_match
-           ? absl::StrCat("\"es\".", SqlIdentifier(absl::StrCat(
-                                       index, connector::kEsTextIndexSuffix)))
-           : absl::StrCat("\"es\".", SqlIdentifier(index));
+           ? absl::StrCat("\"es\".",
+                          duckdb::SQLQuotedIdentifier::ToString(
+                            absl::StrCat(index, connector::kEsTextIndexSuffix)))
+           : absl::StrCat("\"es\".",
+                          duckdb::SQLQuotedIdentifier::ToString(index));
 }
 
 // A wildcard index pattern resolves against nothing here (no pattern
 // support yet); like ES with allow_no_indices, that is an empty 200 without
 // executing the query (rally telemetry searches .ml-anomalies-* this way).
-bool IsIndexPattern(std::string_view index) {
-  return index.find('*') != std::string_view::npos;
-}
+bool IsIndexPattern(std::string_view index) { return index.contains('*'); }
 
 // --- scroll: a stateless keyset cursor -------------------------------------
 // The scroll id is base64url of {index, raw query JSON, last "_id", size,
@@ -390,80 +482,24 @@ struct ScrollState {
 };
 
 std::string EncodeScrollId(const ScrollState& state) {
-  sdb::utils::JsonBuilder sb;
-  sb.AppendRaw(R"({"i":)");
-  sb.AppendQuoted(std::string_view{state.index});
-  sb.AppendRaw(R"(,"q":)");
-  sb.AppendQuoted(std::string_view{state.query});
-  sb.AppendRaw(R"(,"a":)");
-  sb.AppendQuoted(std::string_view{state.last_id});
-  sb.AppendRaw(R"(,"s":)");
-  sb.Append(state.size);
-  sb.AppendRaw(R"(,"t":)");
-  sb.Append(state.total);
-  sb.AppendRaw(R"(,"src":)");
-  sb.AppendRaw(state.include_source ? "true" : "false");
-  sb.AppendRaw(R"(,"d":)");
-  sb.AppendRaw(state.done ? "true" : "false");
-  sb.AppendRaw("}");
-  return absl::WebSafeBase64Escape(std::string_view{sb.View()});
+  utils::JsonBuilder json;
+  utils::JsonSink sink{json};
+  irs::utils::WriteObject(sink, state);
+  return absl::WebSafeBase64Escape(json.View());
 }
 
 bool DecodeScrollId(std::string_view id, ScrollState& state) {
-  std::string json;
-  if (!absl::WebSafeBase64Unescape(id, &json)) {
-    return false;
-  }
-  try {
-    utils::JsonParser parser;
-    if (parser.Parse(json) != simdjson::SUCCESS) {
-      return false;
-    }
-    simdjson::ondemand::object object;
-    if (parser.Document().get_object().get(object) != simdjson::SUCCESS) {
-      return false;
-    }
-    for (auto field : object) {
-      std::string_view key;
-      if (field.unescaped_key().get(key) != simdjson::SUCCESS) {
-        return false;
-      }
-      auto value = field.value();
-      bool ok = true;
-      if (key == "i") {
-        std::string_view v;
-        ok = value.get_string().get(v) == simdjson::SUCCESS;
-        state.index = v;
-      } else if (key == "q") {
-        std::string_view v;
-        ok = value.get_string().get(v) == simdjson::SUCCESS;
-        state.query = v;
-      } else if (key == "a") {
-        std::string_view v;
-        ok = value.get_string().get(v) == simdjson::SUCCESS;
-        state.last_id = v;
-      } else if (key == "s") {
-        ok = value.get_int64().get(state.size) == simdjson::SUCCESS;
-      } else if (key == "t") {
-        ok = value.get_int64().get(state.total) == simdjson::SUCCESS;
-      } else if (key == "src") {
-        ok = value.get_bool().get(state.include_source) == simdjson::SUCCESS;
-      } else if (key == "d") {
-        ok = value.get_bool().get(state.done) == simdjson::SUCCESS;
-      }
-      if (!ok) {
-        return false;
-      }
-    }
-  } catch (const std::exception&) {
-    return false;
-  }
-  return !state.index.empty() && state.size >= 0;
+  std::string text;
+  utils::JsonParser json;
+  return absl::WebSafeBase64Unescape(id, &text) &&
+         utils::ReadJson(json, text, state) && !state.index.empty() &&
+         state.size >= 0;
 }
 
 // One scroll page; rows == nullptr renders the empty terminal page. Advances
 // the cursor and embeds the refreshed id.
-void WriteScrollPage(http::HttpResponseWriter& writer, ScrollState& state,
+void WriteScrollPage(const HttpRequest& request,
+                     http::HttpResponseWriter& writer, ScrollState& state,
                      duckdb::QueryResult* result, int64_t took) {
   std::optional<ColumnTexts> ids;
   std::optional<ColumnTexts> sources;
@@ -488,17 +524,14 @@ void WriteScrollPage(http::HttpResponseWriter& writer, ScrollState& state,
   sb.AppendRaw(",\"took\":");
   sb.Append(took);
   sb.AppendRaw(R"(,"timed_out":false,"_shards":{"total":1,"successful":1,)"
-               R"("skipped":0,"failed":0},"hits":{"total":{"value":)");
-  sb.Append(state.total);
-  sb.AppendRaw(R"(,"relation":"eq"},"max_score":null,"hits":[)");
+               R"("skipped":0,"failed":0},"hits":{)");
+  AppendTotal(sb, request, state.total);
+  sb.AppendRaw(R"(,"max_score":null,"hits":[)");
   for (duckdb::idx_t row = 0; row < rows; ++row) {
     if (row > 0) {
       sb.AppendRaw(",");
     }
-    sb.AppendRaw(R"({"_index":)");
-    sb.AppendQuoted(std::string_view{state.index});
-    sb.AppendRaw(R"(,"_id":)");
-    sb.AppendQuoted((*ids)[row]);
+    AppendDocHead(sb, state.index, (*ids)[row]);
     sb.AppendRaw(",\"_score\":null");
     if (sources) {
       sb.AppendRaw(",\"_source\":");
@@ -521,7 +554,8 @@ std::string ScrollPageSql(const std::string& relation,
   absl::StrAppend(&sql, " FROM ", relation, " WHERE ",
                   spec.where.empty() ? "TRUE" : spec.where);
   if (!state.last_id.empty()) {
-    absl::StrAppend(&sql, " AND \"_id\" > ", SqlLiteral(state.last_id));
+    absl::StrAppend(&sql, " AND \"_id\" > ",
+                    duckdb::SQLString::ToString(state.last_id));
   }
   absl::StrAppend(&sql, " ORDER BY \"_id\" LIMIT ", state.size);
   return sql;
@@ -530,13 +564,11 @@ std::string ScrollPageSql(const std::string& relation,
 // Appends `"name":{...}` to the aggregations fragment; each aggregation is
 // one GROUP-BY/aggregate statement over the query's relation and WHERE.
 // false = the error response is already written.
-yaclib::Task<bool> RunAggregation(RequestContext& ctx, const Aggregation& agg,
-                                  const std::string& relation,
-                                  const std::string& where,
-                                  std::string_view index,
-                                  sdb::utils::JsonBuilder& sb,
-                                  http::HttpResponseWriter& writer) {
-  const auto field = SqlIdentifier(agg.field);
+yaclib::Task<bool> RunAggregation(
+  RequestContext& ctx, const Aggregation& agg, const std::string& relation,
+  const std::string& where, const FieldTypes& fields, std::string_view index,
+  sdb::utils::JsonBuilder& sb, http::HttpResponseWriter& writer) {
+  const auto field = duckdb::SQLQuotedIdentifier::ToString(agg.field);
   const std::string_view filter =
     where.empty() ? std::string_view{"TRUE"} : std::string_view{where};
   std::string sql;
@@ -581,7 +613,13 @@ yaclib::Task<bool> RunAggregation(RequestContext& ctx, const Aggregation& agg,
           fn = "approx_count_distinct";
           break;
       }
-      sql = absl::StrCat("SELECT ", fn, "(", field, ") FROM ", relation,
+      const auto type = fields.find(agg.field);
+      const bool adds_dates = (agg.kind == Aggregation::Kind::kAvg ||
+                               agg.kind == Aggregation::Kind::kSum) &&
+                              type != fields.end() &&
+                              type->second.type == "date";
+      sql = absl::StrCat("SELECT ", fn, adds_dates ? "(epoch_ms(" : "(", field,
+                         adds_dates ? ")) FROM " : ") FROM ", relation,
                          " WHERE ", filter);
       break;
     }
@@ -666,15 +704,14 @@ yaclib::Task<bool> RunAggregation(RequestContext& ctx, const Aggregation& agg,
 yaclib::Task<bool> FetchFieldTypes(RequestContext& ctx, std::string_view index,
                                    FieldTypes& fields,
                                    http::HttpResponseWriter& writer) {
-  auto result = co_await RunSql(
-    ctx, absl::StrCat("CALL es_mapping(", SqlLiteral(index), ")"), writer,
-    index);
+  auto result =
+    co_await RunSql(ctx, CallSql("es_mapping", index), writer, index);
   if (!result) {
     co_return false;
   }
   const ColumnTexts mapping{*result, 0, CellText::kSqlText};
   if (!ParseFieldTypes(mapping[0], fields)) {
-    WriteError(writer, HttpStatus::InternalError, "exception",
+    WriteError(writer, HttpStatus::InternalServerError, "exception",
                "malformed index mapping");
     co_return false;
   }
@@ -718,7 +755,7 @@ class SearchHandler final : public HttpHandler {
         co_return {};
       }
     }
-    spec.explain = request.Query("explain") == "true";
+    spec.explain = HasFlag(request, "explain");
     FieldTypes fields;
     if (!co_await FetchFieldTypes(ctx, index, fields, writer)) {
       co_return {};
@@ -745,7 +782,7 @@ class SearchHandler final : public HttpHandler {
     std::string sql = "SELECT \"_id\"";
     const duckdb::idx_t sort_base = 1;
     for (const auto& field : spec.sort_fields) {
-      absl::StrAppend(&sql, ", ", SqlIdentifier(field));
+      absl::StrAppend(&sql, ", ", duckdb::SQLQuotedIdentifier::ToString(field));
     }
     if (relevance) {
       absl::StrAppend(&sql, ", BM25(t.tableoid) AS \"_score\"");
@@ -763,11 +800,16 @@ class SearchHandler final : public HttpHandler {
     if (relevance) {
       absl::StrAppend(&sql, " ORDER BY \"_score\" DESC, \"_id\"");
     } else if (!spec.order_by.empty()) {
-      absl::StrAppend(&sql, " ORDER BY ", spec.order_by);
+      const bool has_rowid_field =
+        absl::c_any_of(fields, [](const auto& field) {
+          return absl::EqualsIgnoreCase(field.first, "rowid");
+        });
+      absl::StrAppend(&sql, " ORDER BY ", spec.order_by,
+                      has_rowid_field ? ", \"_id\"" : ", rowid");
     }
     absl::StrAppend(&sql, " LIMIT ", spec.size, " OFFSET ", spec.from);
 
-    auto result = co_await RunSql(ctx, sql, writer, index);
+    auto result = co_await RunInStoredOrder(ctx, sql, writer, index);
     if (!result) {
       co_return {};
     }
@@ -775,29 +817,23 @@ class SearchHandler final : public HttpHandler {
     const auto rows = ids.size();
 
     // Fetch _source for just this page, by PK -- point lookups, not a scan.
-    std::optional<ColumnTexts> source_ids;
-    std::optional<ColumnTexts> sources;
-    irs::containers::FlatHashMap<std::string_view, std::string_view>
-      source_by_id;
+    std::optional<Sources> sources;
     if (spec.include_source && rows > 0) {
       std::string in;
       for (duckdb::idx_t row = 0; row < rows; ++row) {
-        absl::StrAppend(&in, row > 0 ? "," : "", SqlLiteral(ids[row]));
+        absl::StrAppend(&in, row > 0 ? "," : "",
+                        duckdb::SQLString::ToString(ids[row]));
       }
       auto source_result = co_await RunSql(
         ctx,
         absl::StrCat("SELECT \"_id\", \"_source\" FROM \"es\".",
-                     SqlIdentifier(index), " WHERE \"_id\" IN (", in, ")"),
+                     duckdb::SQLQuotedIdentifier::ToString(index),
+                     " WHERE \"_id\" IN (", in, ")"),
         writer, index);
       if (!source_result) {
         co_return {};
       }
-      source_ids.emplace(*source_result, 0, CellText::kSqlText);
-      sources.emplace(*source_result, 1, CellText::kSqlText);
-      source_by_id.reserve(sources->size());
-      for (size_t row = 0; row < sources->size(); ++row) {
-        source_by_id.emplace((*source_ids)[row], (*sources)[row]);
-      }
+      sources.emplace(*source_result);
     }
 
     // The page bounds the total exactly unless it is full (or skipped past
@@ -805,15 +841,12 @@ class SearchHandler final : public HttpHandler {
     int64_t total = spec.from + static_cast<int64_t>(rows);
     if (static_cast<int64_t>(rows) == spec.size ||
         (rows == 0 && spec.from > 0)) {
-      std::string count_sql = absl::StrCat("SELECT count(*) FROM ", relation);
-      if (!spec.where.empty()) {
-        absl::StrAppend(&count_sql, " WHERE ", spec.where);
-      }
-      auto count_result = co_await RunSql(ctx, count_sql, writer, index);
-      if (!count_result) {
+      auto count =
+        co_await RunSql(ctx, CountSql(relation, spec.where), writer, index);
+      if (!count) {
         co_return {};
       }
-      total = ColumnValues<int64_t>(*count_result, 0).front();
+      total = ColumnValues<int64_t>(*count, 0).front();
     }
 
     // Filter-only queries score a constant 1.0; field sorts render null
@@ -837,14 +870,7 @@ class SearchHandler final : public HttpHandler {
     sb.Append(start.ElapsedMillis());
     sb.AppendRaw(R"(,"timed_out":false,"_shards":{"total":1,)"
                  R"("successful":1,"skipped":0,"failed":0},"hits":{)");
-    if (request.Query("rest_total_hits_as_int") == "true") {
-      sb.AppendRaw("\"total\":");
-      sb.Append(total);
-    } else {
-      sb.AppendRaw(R"("total":{"value":)");
-      sb.Append(total);
-      sb.AppendRaw(R"(,"relation":"eq"})");
-    }
+    AppendTotal(sb, request, total);
     sb.AppendRaw(",\"max_score\":");
     if (rows == 0 || !scored) {
       sb.AppendRaw("null");
@@ -858,10 +884,7 @@ class SearchHandler final : public HttpHandler {
       if (row > 0) {
         sb.AppendRaw(",");
       }
-      sb.AppendRaw(R"({"_index":)");
-      sb.AppendQuoted(index);
-      sb.AppendRaw(R"(,"_id":)");
-      sb.AppendQuoted(ids[row]);
+      AppendDocHead(sb, index, ids[row]);
       sb.AppendRaw(",\"_score\":");
       if (!scored) {
         sb.AppendRaw("null");
@@ -880,10 +903,9 @@ class SearchHandler final : public HttpHandler {
       }
       if (spec.include_source) {
         sb.AppendRaw(",\"_source\":");
-        const auto it = source_by_id.find(ids[row]);
+        const auto* source = sources->Find(ids[row]);
         // A doc deleted between rank and fetch leaves an empty object.
-        sb.AppendRaw(it != source_by_id.end() ? it->second
-                                              : std::string_view{"{}"});
+        sb.AppendRaw(source ? *source : std::string_view{"{}"});
       }
       if (!sorts.empty()) {
         sb.AppendRaw(",\"sort\":[");
@@ -905,7 +927,7 @@ class SearchHandler final : public HttpHandler {
           sb.AppendRaw(",");
         }
         if (!co_await RunAggregation(ctx, spec.aggs[i], relation, spec.where,
-                                     index, sb, writer)) {
+                                     fields, index, sb, writer)) {
           co_return {};
         }
       }
@@ -938,12 +960,9 @@ class SearchHandler final : public HttpHandler {
     }
 
     const auto relation = SearchRelation(index, spec);
-    std::string count_sql = absl::StrCat("SELECT count(*) FROM ", relation);
-    if (!spec.where.empty()) {
-      absl::StrAppend(&count_sql, " WHERE ", spec.where);
-    }
-    auto count_result = co_await RunSql(ctx, count_sql, writer, index);
-    if (!count_result) {
+    auto count =
+      co_await RunSql(ctx, CountSql(relation, spec.where), writer, index);
+    if (!count) {
       co_return {};
     }
 
@@ -951,7 +970,7 @@ class SearchHandler final : public HttpHandler {
       .index = std::string{index},
       .query = std::move(spec.query_raw),
       .size = spec.size,
-      .total = ColumnValues<int64_t>(*count_result, 0).front(),
+      .total = ColumnValues<int64_t>(*count, 0).front(),
       .include_source = spec.include_source,
     };
     auto result =
@@ -959,9 +978,14 @@ class SearchHandler final : public HttpHandler {
     if (!result) {
       co_return {};
     }
-    WriteScrollPage(writer, state, result.get(), start.ElapsedMillis());
+    WriteScrollPage(request, writer, state, result.get(),
+                    start.ElapsedMillis());
     co_return {};
   }
+};
+
+struct ScrollBody {
+  std::string scroll_id;
 };
 
 // GET|POST /_search/scroll: decode the cursor, re-translate the embedded
@@ -971,22 +995,27 @@ class ScrollHandler final : public HttpHandler {
   yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
                         http::HttpResponseWriter& writer) override {
     const auto start = duckdb::TimePoint::Tick();
-    std::string scroll_id{request.Query("scroll_id")};
-    if (scroll_id.empty() &&
-        !ParseScrollIdBody(FlattenBody(request.body), scroll_id)) {
+    ScrollBody body{.scroll_id = std::string{request.Query("scroll_id")}};
+    if (body.scroll_id.empty()) {
+      utils::JsonParser json;
+      if (!utils::ReadJson(json, FlattenBody(request.body), body)) {
+        body.scroll_id.clear();
+      }
+    }
+    if (body.scroll_id.empty()) {
       WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
                  "scroll_id is required");
       co_return {};
     }
     ScrollState state;
-    if (!DecodeScrollId(scroll_id, state)) {
+    if (!DecodeScrollId(body.scroll_id, state)) {
       WriteError(writer, HttpStatus::NotFound,
                  "search_context_missing_exception",
                  "No search context found for the given scroll id");
       co_return {};
     }
     if (state.done) {
-      WriteScrollPage(writer, state, nullptr, start.ElapsedMillis());
+      WriteScrollPage(request, writer, state, nullptr, start.ElapsedMillis());
       co_return {};
     }
     FieldTypes fields;
@@ -1004,51 +1033,8 @@ class ScrollHandler final : public HttpHandler {
     if (!result) {
       co_return {};
     }
-    WriteScrollPage(writer, state, result.get(), start.ElapsedMillis());
-    co_return {};
-  }
-
- private:
-  static bool ParseScrollIdBody(const std::string& body,
-                                std::string& scroll_id) {
-    if (body.empty()) {
-      return false;
-    }
-    try {
-      utils::JsonParser json;
-      if (json.Parse(body) != simdjson::SUCCESS) {
-        return false;
-      }
-      simdjson::ondemand::object object;
-      if (json.Document().get_object().get(object) != simdjson::SUCCESS) {
-        return false;
-      }
-      for (auto field : object) {
-        std::string_view key;
-        if (field.unescaped_key().get(key) != simdjson::SUCCESS) {
-          return false;
-        }
-        if (key == "scroll_id") {
-          std::string_view value;
-          if (field.value().get_string().get(value) != simdjson::SUCCESS) {
-            return false;
-          }
-          scroll_id = value;
-        }
-      }
-    } catch (const std::exception&) {
-      return false;
-    }
-    return !scroll_id.empty();
-  }
-};
-
-// DELETE /_search/scroll: nothing server-side to free.
-class ClearScrollHandler final : public HttpHandler {
- public:
-  yaclib::Task<> Handle(RequestContext&, const HttpRequest&,
-                        http::HttpResponseWriter& writer) override {
-    WriteJson(writer, HttpStatus::Ok, R"({"succeeded":true,"num_freed":1})");
+    WriteScrollPage(request, writer, state, result.get(),
+                    start.ElapsedMillis());
     co_return {};
   }
 };
@@ -1073,12 +1059,8 @@ class CountHandler final : public HttpHandler {
     if (!ParseCountBody(FlattenBody(request.body), fields, spec, writer)) {
       co_return {};
     }
-    auto sql =
-      absl::StrCat("SELECT count(*) FROM ", SearchRelation(index, spec));
-    if (!spec.where.empty()) {
-      absl::StrAppend(&sql, " WHERE ", spec.where);
-    }
-    auto result = co_await RunSql(ctx, sql, writer, index);
+    auto result = co_await RunSql(
+      ctx, CountSql(SearchRelation(index, spec), spec.where), writer, index);
     if (!result) {
       co_return {};
     }
@@ -1105,9 +1087,9 @@ class ExplainHandler final : public HttpHandler {
     if (!ParseExplainBody(FlattenBody(request.body), fields, spec, writer)) {
       co_return {};
     }
-    const auto key = SqlLiteral(id);
+    const auto key = duckdb::SQLString::ToString(id);
     auto sql = absl::StrCat(
-      "SELECT m.hit FROM \"es\".", SqlIdentifier(index),
+      "SELECT m.hit FROM \"es\".", duckdb::SQLQuotedIdentifier::ToString(index),
       " AS d LEFT JOIN (SELECT ",
       spec.uses_match
         ? "BM25(t.tableoid), ts_explain_json(ts_explain(t.tableoid))"
@@ -1123,10 +1105,7 @@ class ExplainHandler final : public HttpHandler {
       co_return {};
     }
     sdb::utils::JsonBuilder sb;
-    sb.AppendRaw(R"({"_index":)");
-    sb.AppendQuoted(index);
-    sb.AppendRaw(R"(,"_id":)");
-    sb.AppendQuoted(id);
+    AppendDocHead(sb, index, id);
     if (result->RowCount() == 0) {
       sb.AppendRaw(R"(,"matched":false})");
       WriteJson(writer, HttpStatus::NotFound, std::string_view{sb.View()});
@@ -1147,35 +1126,6 @@ class ExplainHandler final : public HttpHandler {
   }
 };
 
-class RootHandler final : public HttpHandler {
- public:
-  yaclib::Task<> Handle(RequestContext&, const HttpRequest&,
-                        http::HttpResponseWriter& writer) override {
-    WriteJson(writer, HttpStatus::Ok,
-              R"({"name":"serenedb","cluster_name":"serenedb","version":{)"
-              R"("number":"9.6.0","build_flavor":"default"},)"
-              R"("tagline":"You Know, for Search"})");
-    co_return {};
-  }
-};
-
-class HealthHandler final : public HttpHandler {
- public:
-  yaclib::Task<> Handle(RequestContext&, const HttpRequest&,
-                        http::HttpResponseWriter& writer) override {
-    WriteJson(
-      writer, HttpStatus::Ok,
-      R"({"cluster_name":"serenedb","status":"green","timed_out":false,)"
-      R"("number_of_nodes":1,"number_of_data_nodes":1,)"
-      R"("active_primary_shards":0,"active_shards":0,"relocating_shards":0,)"
-      R"("initializing_shards":0,"unassigned_shards":0,)"
-      R"("delayed_unassigned_shards":0,"number_of_pending_tasks":0,)"
-      R"("number_of_in_flight_fetch":0,"task_max_waiting_in_queue_millis":0,)"
-      R"("active_shards_percent_as_number":100.0})");
-    co_return {};
-  }
-};
-
 // PUT /{index}
 class CreateIndexHandler final : public HttpHandler {
  public:
@@ -1186,42 +1136,16 @@ class CreateIndexHandler final : public HttpHandler {
     if (!body) {
       co_return {};
     }
-    const auto sql = absl::StrCat("CALL es_create_index(", SqlLiteral(index),
-                                  ", ", SqlLiteral(*body), ")");
-    if (co_await RunSql(ctx, sql, writer)) {
-      WriteJson(
-        writer, HttpStatus::Ok,
-        absl::StrCat(R"({"acknowledged":true,"shards_acknowledged":true,)"
-                     R"("index":")",
-                     index, R"("})"));
-    }
-    co_return {};
-  }
-};
-
-// DELETE /{index}
-class DeleteIndexHandler final : public HttpHandler {
- public:
-  yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
-                        http::HttpResponseWriter& writer) override {
-    const auto sql = absl::StrCat("CALL es_drop_index(",
-                                  SqlLiteral(request.Param("index")), ")");
-    if (co_await RunSql(ctx, sql, writer)) {
-      WriteJson(writer, HttpStatus::Ok, R"({"acknowledged":true})");
-    }
-    co_return {};
-  }
-};
-
-// HEAD /{index}
-class IndexExistsHandler final : public HttpHandler {
- public:
-  yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
-                        http::HttpResponseWriter& writer) override {
     const auto sql =
-      absl::StrCat("CALL es_mapping(", SqlLiteral(request.Param("index")), ")");
+      absl::StrCat("CALL es_create_index(", duckdb::SQLString::ToString(index),
+                   ", ", duckdb::SQLString::ToString(*body), ")");
     if (co_await RunSql(ctx, sql, writer)) {
-      WriteJson(writer, HttpStatus::Ok, "{}");
+      utils::JsonBuilder sb;
+      sb.AppendRaw(
+        R"({"acknowledged":true,"shards_acknowledged":true,"index":)");
+      sb.AppendQuoted(index);
+      sb.AppendRaw("}");
+      WriteJson(writer, HttpStatus::Ok, sb.View());
     }
     co_return {};
   }
@@ -1233,15 +1157,19 @@ class MappingHandler final : public HttpHandler {
   yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
                         http::HttpResponseWriter& writer) override {
     const auto index = request.Param("index");
-    const auto sql = absl::StrCat("CALL es_mapping(", SqlLiteral(index), ")");
-    auto result = co_await RunSql(ctx, sql, writer);
+    auto result =
+      co_await RunSql(ctx, CallSql("es_mapping", index), writer, index);
     if (!result) {
       co_return {};
     }
-    const ColumnTexts mappings{*result, 0, CellText::kSqlText};
-    WriteJson(
-      writer, HttpStatus::Ok,
-      absl::StrCat(R"({")", index, R"(":{"mappings":)", mappings[0], "}}"));
+    const ColumnTexts mapping{*result, 0, CellText::kSqlText};
+    utils::JsonBuilder sb;
+    sb.AppendRaw("{");
+    sb.AppendQuoted(index);
+    sb.AppendRaw(R"(:{"mappings":)");
+    sb.AppendRaw(mapping[0]);
+    sb.AppendRaw("}}");
+    WriteJson(writer, HttpStatus::Ok, sb.View());
     co_return {};
   }
 };
@@ -1258,149 +1186,106 @@ class CatIndicesHandler final : public HttpHandler {
       co_return {};
     }
     const bool json = request.Query("format") == "json";
-    std::string body;
+    utils::JsonBuilder body;
     if (json) {
-      body.push_back('[');
+      body.StartArray();
     }
     const ColumnTexts indexes{*result, 0, CellText::kSqlText};
     const auto docs_counts = ColumnValues<int64_t>(*result, 1);
     for (size_t row = 0; row < indexes.size(); ++row) {
-      const auto index = indexes[row];
-      const auto docs = docs_counts[row];
       if (json) {
-        absl::StrAppend(
-          &body, row > 0 ? "," : "",
-          R"({"health":"green","status":"open","index":")", index,
-          R"(","uuid":"_na_","pri":"1","rep":"0","docs.count":")", docs,
+        body.AppendRaw(row > 0 ? "," : "");
+        body.AppendRaw(R"({"health":"green","status":"open","index":)");
+        body.AppendQuoted(indexes[row]);
+        body.AppendRaw(R"(,"uuid":"_na_","pri":"1","rep":"0","docs.count":")");
+        body.Append(docs_counts[row]);
+        body.AppendRaw(
           R"(","docs.deleted":"0","store.size":"0b","pri.store.size":"0b"})");
       } else {
-        absl::StrAppend(&body, "green open ", index, " _na_ 1 0 ", docs,
-                        " 0 0b 0b\n");
+        body.AppendRaw("green open ");
+        body.AppendRaw(indexes[row]);
+        body.AppendRaw(" _na_ 1 0 ");
+        body.Append(docs_counts[row]);
+        body.AppendRaw(" 0 0b 0b\n");
       }
     }
     if (json) {
-      body.push_back(']');
-      WriteJson(writer, HttpStatus::Ok, body);
+      body.EndArray();
+      WriteJson(writer, HttpStatus::Ok, body.View());
     } else {
-      WriteText(writer, HttpStatus::Ok, body);
+      WriteText(writer, HttpStatus::Ok, body.View());
     }
     co_return {};
   }
 };
 
-// GET /_nodes/stats[/{metric}] -- enough node introspection for rally's
-// telemetry devices (empty collectors/pools iterate to nothing).
-class NodesStatsHandler final : public HttpHandler {
- public:
-  yaclib::Task<> Handle(RequestContext&, const HttpRequest&,
-                        http::HttpResponseWriter& writer) override {
-    WriteJson(
-      writer, HttpStatus::Ok,
-      R"({"_nodes":{"total":1,"successful":1,"failed":0},)"
-      R"("cluster_name":"serenedb","nodes":{"sdb0":{"name":"serenedb-0",)"
-      R"("jvm":{"gc":{"collectors":{}},"mem":{"pools":{}}},)"
-      R"("ingest":{"total":{"count":0,"time_in_millis":0,"current":0,)"
-      R"("failed":0},"pipelines":{}}}}})");
-    co_return {};
-  }
-};
-
-// POST [/{index}]/_forcemerge -- segment merging is the engine's own
-// consolidation; acknowledge.
-class ForceMergeHandler final : public HttpHandler {
- public:
-  yaclib::Task<> Handle(RequestContext&, const HttpRequest&,
-                        http::HttpResponseWriter& writer) override {
-    WriteJson(writer, HttpStatus::Ok,
-              R"({"_shards":{"total":1,"successful":1,"failed":0}})");
-    co_return {};
-  }
-};
-
-// GET|PUT /_cluster/settings -- nothing configurable yet; PUT acknowledges,
-// GET reports empty (rally's delete-index runner reads
-// action.destructive_requires_name before deleting).
-class ClusterSettingsHandler final : public HttpHandler {
- public:
-  yaclib::Task<> Handle(RequestContext&, const HttpRequest&,
-                        http::HttpResponseWriter& writer) override {
-    WriteJson(writer, HttpStatus::Ok,
-              R"({"acknowledged":true,"persistent":{},"transient":{}})");
-    co_return {};
-  }
-};
-
-// GET [/{index}]/_stats -- index stats with no pending merges (rally's
-// wait-until-merges-finish polls _all.total.merges.current).
-class IndexStatsHandler final : public HttpHandler {
- public:
-  yaclib::Task<> Handle(RequestContext&, const HttpRequest&,
-                        http::HttpResponseWriter& writer) override {
-    WriteJson(writer, HttpStatus::Ok,
-              R"({"_shards":{"total":1,"successful":1,"failed":0},)"
-              R"("_all":{"total":{"merges":{"current":0}},)"
-              R"("primaries":{"merges":{"current":0}}},"indices":{}})");
-    co_return {};
-  }
-};
-
-// GET|POST /{index}/_mget -- multi-get by id. Body {"ids":["1","2"]} or
-// {"docs":[{"_id":"1"},...]}; index comes from the path. Returns docs in
-// request order with per-doc found flag (a missing doc is found:false, not
-// an error; a missing index 404s the whole request like other path-index
-// ops).
+// GET|POST [/{index}]/_mget: {"ids":[...]} or {"docs":[{"_index","_id"},...]}.
+// One answer per entry, in the order of the request; a missing document or
+// index is the answer of its entry, not an error of the request.
 class MgetHandler final : public HttpHandler {
  public:
   yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
                         http::HttpResponseWriter& writer) override {
-    const auto index = request.Param("index");
-    std::vector<std::string> ids;
-    if (!ParseMgetIds(FlattenBody(request.body), ids, writer)) {
+    std::vector<Item> items;
+    if (!ParseItems(FlattenBody(request.body), request.Param("index"), items,
+                    writer)) {
       co_return {};
     }
-    if (ids.empty()) {
-      WriteJson(writer, HttpStatus::Ok, R"({"docs":[]})");
-      co_return {};
+    std::vector<Documents> read;
+    irs::containers::FlatHashMap<std::string_view, size_t> position;
+    for (const auto& item : items) {
+      const auto [it, added] = position.try_emplace(item.index, read.size());
+      if (added) {
+        read.push_back({.index = item.index});
+      }
+      auto& ids = read[it->second].ids;
+      absl::StrAppend(&ids, ids.empty() ? "IN (" : ",",
+                      duckdb::SQLString::ToString(item.id));
     }
-    std::string in;
-    for (size_t i = 0; i < ids.size(); ++i) {
-      absl::StrAppend(&in, i > 0 ? "," : "", SqlLiteral(ids[i]));
-    }
-    auto result = co_await RunSql(
-      ctx,
-      absl::StrCat("SELECT \"_id\", \"_source\" FROM \"es\".",
-                   SqlIdentifier(index), " WHERE \"_id\" IN (", in, ")"),
-      writer, index);
-    if (!result) {
-      co_return {};
-    }
-    const ColumnTexts found_ids{*result, 0, CellText::kSqlText};
-    const ColumnTexts sources{*result, 1, CellText::kSqlText};
-    irs::containers::FlatHashMap<std::string_view, std::string_view>
-      source_by_id;
-    source_by_id.reserve(found_ids.size());
-    for (size_t row = 0; row < found_ids.size(); ++row) {
-      source_by_id.emplace(found_ids[row], sources[row]);
+    for (auto& documents : read) {
+      documents.result = co_await ctx.RunQuery(
+        ReadDocuments("\"_id\", \"_source\"", documents.index,
+                      absl::StrCat(documents.ids, ")")),
+        /*writes=*/false);
+      if (!documents.result->HasError()) {
+        documents.sources.emplace(*documents.result);
+        continue;
+      }
+      const auto& error = documents.result->GetErrorObject();
+      if (error.errcode != ERRCODE_UNDEFINED_TABLE) {
+        WriteSqlError(writer, error, documents.index);
+        co_return {};
+      }
     }
     sdb::utils::JsonBuilder sb;
     sb.AppendRaw(R"({"docs":[)");
-    for (size_t i = 0; i < ids.size(); ++i) {
+    for (size_t i = 0; i < items.size(); ++i) {
+      const auto& item = items[i];
       if (i > 0) {
         sb.AppendRaw(",");
       }
-      sb.AppendRaw(R"({"_index":)");
-      sb.AppendQuoted(index);
-      sb.AppendRaw(R"(,"_id":)");
-      sb.AppendQuoted(std::string_view{ids[i]});
-      const auto it = source_by_id.find(ids[i]);
-      if (it == source_by_id.end()) {
-        sb.AppendRaw(R"(,"found":false})");
-      } else {
-        sb.AppendRaw(R"(,"_version":1,"_seq_no":0,"_primary_term":1,)"
-                     R"("found":true,"_source":)");
-        sb.AppendRaw(std::string_view{it->second});
-        sb.AppendRaw("}");
+      AppendDocHead(sb, item.index, item.id);
+      const auto& documents = read[position.find(item.index)->second];
+      if (!documents.sources) {
+        sb.AppendRaw(R"(,"error":{"type":"index_not_found_exception",)"
+                     R"("reason":)");
+        sb.AppendQuoted(
+          std::string_view{absl::StrCat("no such index [", item.index, "]")});
+        sb.AppendRaw("}}");
+        continue;
       }
+      const auto* source = documents.sources->Find(item.id);
+      if (!source) {
+        sb.AppendRaw(R"(,"found":false})");
+        continue;
+      }
+      sb.AppendRaw(R"(,"_version":1,"_seq_no":0,"_primary_term":1,)"
+                   R"("found":true)");
+      if (item.include_source) {
+        sb.AppendRaw(R"(,"_source":)");
+        sb.AppendRaw(*source);
+      }
+      sb.AppendRaw("}");
     }
     sb.AppendRaw("]}");
     WriteJson(writer, HttpStatus::Ok, std::string_view{sb.View()});
@@ -1408,54 +1293,122 @@ class MgetHandler final : public HttpHandler {
   }
 
  private:
-  static bool ParseMgetIds(const std::string& body,
-                           std::vector<std::string>& ids,
-                           http::HttpResponseWriter& writer) {
+  struct Item {
+    std::string index;
+    std::string id;
+    bool include_source = true;
+  };
+
+  struct Documents {
+    std::string_view index;
+    std::string ids;
+    std::unique_ptr<duckdb::QueryResult> result;
+    std::optional<Sources> sources;
+  };
+
+  static std::optional<std::string> TextOf(simdjson::ondemand::value value) {
+    const simdjson::ondemand::json_type type = value.type();
+    switch (type) {
+      case simdjson::ondemand::json_type::string:
+        return std::string{std::string_view{value.get_string()}};
+      case simdjson::ondemand::json_type::number:
+      case simdjson::ondemand::json_type::boolean:
+        return std::string{absl::StripAsciiWhitespace(value.raw_json_token())};
+      default:
+        return std::nullopt;
+    }
+  }
+
+  static bool ParseItems(const std::string& body, std::string_view index,
+                         std::vector<Item>& items,
+                         http::HttpResponseWriter& writer) {
+    const auto refuse = [&](std::string_view type, std::string_view reason) {
+      WriteError(writer, HttpStatus::BadRequest, type, reason);
+      return false;
+    };
+    std::string missing;
+    size_t missing_parts = 0;
+    const auto miss = [&](std::string_view part) {
+      absl::StrAppend(&missing, ++missing_parts, ": ", part,
+                      " is missing for doc ", items.size(), ";");
+    };
+    const auto add = [&](Item item, bool has_id) {
+      if (item.index.empty()) {
+        miss("index");
+      }
+      if (!has_id) {
+        miss("id");
+      }
+      items.push_back(std::move(item));
+    };
     try {
       utils::JsonParser json;
       if (json.Parse(body) != simdjson::SUCCESS) {
-        WriteError(writer, HttpStatus::BadRequest, "parsing_exception",
-                   "malformed _mget body");
-        return false;
+        return refuse("parsing_exception", "malformed _mget body");
       }
       for (auto field : json.Document().get_object()) {
-        std::string_view key;
-        if (field.unescaped_key().get(key) != simdjson::SUCCESS) {
-          WriteError(writer, HttpStatus::BadRequest, "parsing_exception",
-                     "malformed _mget body");
-          return false;
-        }
-        if (key == "ids") {
-          for (auto v : field.value().get_array()) {
-            std::string_view id;
-            if (v.get_string().get(id) != simdjson::SUCCESS) {
-              WriteError(writer, HttpStatus::BadRequest,
-                         "illegal_argument_exception",
-                         "_mget ids must be strings");
-              return false;
+        const std::string_view name = field.unescaped_key();
+        if (name == "ids") {
+          for (auto id : field.value().get_array()) {
+            auto text = TextOf(id.value());
+            if (!text) {
+              return refuse("illegal_argument_exception",
+                            "ids array element should only contain ids");
             }
-            ids.emplace_back(id);
+            add({.index = std::string{index}, .id = *std::move(text)}, true);
           }
-        } else if (key == "docs") {
+        } else if (name == "docs") {
           for (auto entry : field.value().get_array()) {
-            for (auto param : entry.get_object()) {
-              std::string_view pk;
-              if (param.unescaped_key().get(pk) == simdjson::SUCCESS &&
-                  pk == "_id") {
-                std::string_view id;
-                if (param.value().get_string().get(id) == simdjson::SUCCESS) {
-                  ids.emplace_back(id);
+            simdjson::ondemand::object params;
+            if (entry.get_object().get(params) != simdjson::SUCCESS) {
+              return refuse("illegal_argument_exception",
+                            "docs array element should include an object");
+            }
+            Item item{.index = std::string{index}};
+            bool has_id = false;
+            for (auto param : params) {
+              const std::string key{std::string_view{param.unescaped_key()}};
+              if (key == "_id") {
+                if (auto text = TextOf(param.value())) {
+                  item.id = *std::move(text);
+                  has_id = true;
                 }
+              } else if (key == "_index") {
+                if (auto text = TextOf(param.value())) {
+                  item.index = *std::move(text);
+                }
+              } else if (key == "_source") {
+                if (param.value().get_bool().get(item.include_source) !=
+                    simdjson::SUCCESS) {
+                  return refuse("illegal_argument_exception",
+                                "only boolean [_source] is supported yet");
+                }
+              } else if (key == "stored_fields" || key == "version" ||
+                         key == "version_type") {
+                return refuse("illegal_argument_exception",
+                              absl::StrCat("[docs] parameter [", key,
+                                           "] is not supported yet"));
+              } else if (key != "routing") {
+                return refuse(
+                  "parse_exception",
+                  absl::StrCat(
+                    "failed to parse multi get request. unknown field [", key,
+                    "]"));
               }
             }
+            add(std::move(item), has_id);
           }
         }
       }
     } catch (const std::exception& e) {
-      WriteError(writer, HttpStatus::BadRequest, "parsing_exception", e.what());
-      return false;
+      return refuse("parsing_exception", e.what());
     }
-    return true;
+    if (items.empty()) {
+      missing = "1: no documents to get;";
+    }
+    return missing.empty() ||
+           refuse("action_request_validation_exception",
+                  absl::StrCat("Validation Failed: ", missing));
   }
 };
 
@@ -1467,9 +1420,10 @@ class ExistsDocHandler final : public HttpHandler {
     const auto index = request.Param("index");
     auto result = co_await RunSql(
       ctx,
-      absl::StrCat("SELECT 1 FROM \"es\".", SqlIdentifier(index),
-                   " WHERE \"_id\" = ", SqlLiteral(request.Param("id")),
-                   " LIMIT 1"),
+      ReadDocuments(
+        "1", index,
+        absl::StrCat("= ", duckdb::SQLString::ToString(request.Param("id")),
+                     " LIMIT 1")),
       writer, index);
     if (!result) {
       co_return {};
@@ -1489,19 +1443,22 @@ class IndexInfoHandler final : public HttpHandler {
   yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
                         http::HttpResponseWriter& writer) override {
     const auto index = request.Param("index");
-    auto result = co_await RunSql(
-      ctx, absl::StrCat("CALL es_mapping(", SqlLiteral(index), ")"), writer,
-      index);
+    auto result =
+      co_await RunSql(ctx, CallSql("es_mapping", index), writer, index);
     if (!result) {
       co_return {};
     }
-    const ColumnTexts mappings{*result, 0, CellText::kSqlText};
-    WriteJson(writer, HttpStatus::Ok,
-              absl::StrCat(R"({")", index, R"(":{"aliases":{},"mappings":)",
-                           mappings[0],
-                           R"(,"settings":{"index":{"number_of_shards":"1",)"
-                           R"("number_of_replicas":"0","provided_name":")",
-                           index, R"("}}}})"));
+    const ColumnTexts mapping{*result, 0, CellText::kSqlText};
+    utils::JsonBuilder sb;
+    sb.AppendRaw("{");
+    sb.AppendQuoted(index);
+    sb.AppendRaw(R"(:{"aliases":{},"mappings":)");
+    sb.AppendRaw(mapping[0]);
+    sb.AppendRaw(R"(,"settings":{"index":{"number_of_shards":"1",)"
+                 R"("number_of_replicas":"0","provided_name":)");
+    sb.AppendQuoted(index);
+    sb.AppendRaw("}}}}");
+    WriteJson(writer, HttpStatus::Ok, sb.View());
     co_return {};
   }
 };
@@ -1598,9 +1555,19 @@ class CatCountHandler final : public HttpHandler {
 std::unique_ptr<HttpHandler> Make(Endpoint endpoint) {
   switch (endpoint) {
     case Endpoint::Root:
-      return std::make_unique<RootHandler>();
+      return std::make_unique<FixedHandler>(
+        R"({"name":"serenedb","cluster_name":"serenedb","version":{)"
+        R"("number":"9.6.0","build_flavor":"default"},)"
+        R"("tagline":"You Know, for Search"})");
     case Endpoint::Health:
-      return std::make_unique<HealthHandler>();
+      return std::make_unique<FixedHandler>(
+        R"({"cluster_name":"serenedb","status":"green","timed_out":false,)"
+        R"("number_of_nodes":1,"number_of_data_nodes":1,)"
+        R"("active_primary_shards":0,"active_shards":0,"relocating_shards":0,)"
+        R"("initializing_shards":0,"unassigned_shards":0,)"
+        R"("delayed_unassigned_shards":0,"number_of_pending_tasks":0,)"
+        R"("number_of_in_flight_fetch":0,"task_max_waiting_in_queue_millis":0,)"
+        R"("active_shards_percent_as_number":100.0})");
     case Endpoint::CatIndices:
       return std::make_unique<CatIndicesHandler>();
     case Endpoint::CatCount:
@@ -1610,21 +1577,42 @@ std::unique_ptr<HttpHandler> Make(Endpoint endpoint) {
     case Endpoint::Bulk:
       return std::make_unique<BulkHandler>();
     case Endpoint::NodesStats:
-      return std::make_unique<NodesStatsHandler>();
+      // GET /_nodes/stats[/{metric}] -- enough node introspection for rally's
+      // telemetry devices (empty collectors/pools iterate to nothing).
+      return std::make_unique<FixedHandler>(
+        R"({"_nodes":{"total":1,"successful":1,"failed":0},)"
+        R"("cluster_name":"serenedb","nodes":{"sdb0":{"name":"serenedb-0",)"
+        R"("jvm":{"gc":{"collectors":{}},"mem":{"pools":{}}},)"
+        R"("ingest":{"total":{"count":0,"time_in_millis":0,"current":0,)"
+        R"("failed":0},"pipelines":{}}}}})");
     case Endpoint::ClusterSettings:
-      return std::make_unique<ClusterSettingsHandler>();
+      // GET|PUT /_cluster/settings -- nothing configurable yet; PUT
+      // acknowledges, GET reports empty (rally's delete-index runner reads
+      // action.destructive_requires_name before deleting).
+      return std::make_unique<FixedHandler>(
+        R"({"acknowledged":true,"persistent":{},"transient":{}})");
     case Endpoint::IndexStats:
-      return std::make_unique<IndexStatsHandler>();
+      // GET [/{index}]/_stats -- index stats with no pending merges (rally's
+      // wait-until-merges-finish polls _all.total.merges.current).
+      return std::make_unique<FixedHandler>(
+        R"({"_shards":{"total":1,"successful":1,"failed":0},)"
+        R"("_all":{"total":{"merges":{"current":0}},)"
+        R"("primaries":{"merges":{"current":0}}},"indices":{}})");
     case Endpoint::ForceMerge:
-      return std::make_unique<ForceMergeHandler>();
+      // POST [/{index}]/_forcemerge -- segment merging is the engine's own
+      // consolidation; acknowledge.
+      return std::make_unique<FixedHandler>(
+        R"({"_shards":{"total":1,"successful":1,"failed":0}})");
     case Endpoint::Refresh:
-      return std::make_unique<RefreshHandler>();
+      return std::make_unique<CallHandler>(
+        "es_refresh", R"({"_shards":{"total":1,"successful":1,"failed":0}})");
     case Endpoint::CreateIndex:
       return std::make_unique<CreateIndexHandler>();
     case Endpoint::DeleteIndex:
-      return std::make_unique<DeleteIndexHandler>();
+      return std::make_unique<CallHandler>("es_drop_index",
+                                           R"({"acknowledged":true})");
     case Endpoint::IndexExists:
-      return std::make_unique<IndexExistsHandler>();
+      return std::make_unique<CallHandler>("es_mapping", "{}");
     case Endpoint::IndexInfo:
       return std::make_unique<IndexInfoHandler>();
     case Endpoint::Mapping:
@@ -1648,7 +1636,9 @@ std::unique_ptr<HttpHandler> Make(Endpoint endpoint) {
     case Endpoint::Scroll:
       return std::make_unique<ScrollHandler>();
     case Endpoint::ClearScroll:
-      return std::make_unique<ClearScrollHandler>();
+      // DELETE /_search/scroll: nothing server-side to free.
+      return std::make_unique<FixedHandler>(
+        R"({"succeeded":true,"num_freed":1})");
   }
   SDB_UNREACHABLE();
 }

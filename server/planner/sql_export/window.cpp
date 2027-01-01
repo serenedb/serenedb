@@ -75,38 +75,26 @@ static optional_ptr<const Expression> RangeOffset(
   if (!origin_matches_endpoint) {
     return nullptr;
   }
-  const bool has_literal_offset =
-    literal && literal->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT;
-  const bool endpoint_is_order =
-    has_literal_offset && Expression::Equals(*endpoint, *order.expression);
-  if (endpoint_is_order) {
-    auto& value = downCast<BoundConstantExpression>(*literal).GetValue();
-    if (!value.IsNull() && value.type().IsNumeric() &&
-        value == Value::Numeric(value.type(), 0)) {
-      return literal.get();
-    }
+  const auto* original =
+    literal ? BoundConstantExpression::TryGetNotNull(*literal) : nullptr;
+  const bool is_number = original && original->type().IsNumeric();
+  if (is_number && Expression::Equals(*endpoint, *order.expression) &&
+      *original == Value::Numeric(original->type(), 0)) {
+    return literal.get();
   }
   auto input = origin->Match(*endpoint, *frame.order);
   if (!input) {
     return nullptr;
   }
   auto& offset = *input;
-  const bool offset_is_constant =
-    offset.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT;
-  if (offset_is_constant &&
-      downCast<BoundConstantExpression>(offset).GetValue().IsNull()) {
+  const auto* current = BoundConstantExpression::TryGet(offset);
+  if (current && current->IsNull()) {
     return nullptr;
   }
-  if (has_literal_offset && offset_is_constant) {
-    auto& original = downCast<BoundConstantExpression>(*literal).GetValue();
-    auto& current = downCast<BoundConstantExpression>(offset).GetValue();
-    const bool has_numeric_offsets =
-      original.type().IsNumeric() && current.type().IsNumeric();
-    if (!original.IsNull() && has_numeric_offsets && original == current) {
-      return literal.get();
-    }
-  }
-  return &offset;
+  return is_number && current && current->type().IsNumeric() &&
+             *original == *current
+           ? literal.get()
+           : &offset;
 }
 
 static WindowSQLFrame ReconstructWindowFrame(
@@ -200,8 +188,8 @@ BoundExpressionSQLExportState::ExportWindowFunction(
     source_children.emplace_back(frame.order ? frame.order
                                              : order.expression.get());
   }
-  for (idx_t i = 0; i < expression.GetChildren().size(); i++) {
-    source_children.emplace_back(expression.GetChildren()[i].get());
+  for (const auto& child : expression.GetChildren()) {
+    source_children.emplace_back(child.get());
   }
   if (expression.Filter()) {
     source_children.emplace_back(expression.Filter().get(),
@@ -236,21 +224,16 @@ BoundExpressionSQLExportState::ExportWindowFunction(
       SQLExportHelpers::OrderExpression(order.expression->GetReturnType(),
                                         std::move(children[ordinal++])));
   }
-  auto& named_arguments = function.GetNamedArguments();
-  auto positional_count = function.GetPositionalArgumentCount();
-  if (!named_arguments.empty() && positional_count + named_arguments.size() !=
-                                    expression.GetChildren().size()) {
+  const auto argument_count = expression.GetChildren().size();
+  auto arguments = CallArguments(
+    function, std::span{children}.subspan(ordinal, argument_count));
+  if (!arguments) {
     return BoundExpressionSQLExportResult::Failure(
       {BoundExpressionSQLExportState::UnsupportedFunction(
         path, std::move(identity), "The named SQL arguments are incomplete")});
   }
-  for (idx_t i = 0; i < expression.GetChildren().size(); i++) {
-    auto argument_name = !named_arguments.empty() && i >= positional_count
-                           ? named_arguments[i - positional_count]
-                           : Identifier();
-    window->GetArgumentsMutable().emplace_back(std::move(argument_name),
-                                               std::move(children[ordinal++]));
-  }
+  window->GetArgumentsMutable() = std::move(*arguments);
+  ordinal += argument_count;
   if (expression.Filter()) {
     window->FilterMutable() = std::move(children[ordinal++]);
   }
@@ -272,14 +255,8 @@ BoundExpressionSQLExportState::ExportWindowFunction(
   window->WindowStartMutable() = expression.WindowStart();
   window->WindowEndMutable() = expression.WindowEnd();
   window->WindowExcludeMutable() = expression.WindowExclude();
-  std::unique_ptr<ParsedExpression> result = std::move(window);
-  if (SQLExportHelpers::IsSQLRepresentableType(expression.GetReturnType()) &&
-      definition->HasBindCallback() &&
-      definition->GetReturnType() != expression.GetReturnType()) {
-    return RestoreResultType(expression.GetReturnType(), std::move(result),
-                             path);
-  }
-  return BoundExpressionSQLExportResult::Success(std::move(result));
+  return RestoreResultType(*definition, expression.GetReturnType(),
+                           std::move(window), path);
 }
 
 }  // namespace duckdb

@@ -20,10 +20,12 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iterator>
+#include <ranges>
 
 #include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/perfect_hash_budget.hpp"
 #include "server/optimizer/column_binding_replacer.hpp"
@@ -67,26 +69,10 @@ bool TryAddPerfectHashBits(const BaseStatistics& stats, idx_t& total_bits) {
 
 bool TryAddPerfectHashBits(const LogicalType& type, const BaseStatistics& stats,
                            idx_t& total_bits) {
-  switch (type.InternalType()) {
-    case PhysicalType::INT8:
-      return TryAddPerfectHashBits<int8_t>(stats, total_bits);
-    case PhysicalType::INT16:
-      return TryAddPerfectHashBits<int16_t>(stats, total_bits);
-    case PhysicalType::INT32:
-      return TryAddPerfectHashBits<int32_t>(stats, total_bits);
-    case PhysicalType::INT64:
-      return TryAddPerfectHashBits<int64_t>(stats, total_bits);
-    case PhysicalType::UINT8:
-      return TryAddPerfectHashBits<uint8_t>(stats, total_bits);
-    case PhysicalType::UINT16:
-      return TryAddPerfectHashBits<uint16_t>(stats, total_bits);
-    case PhysicalType::UINT32:
-      return TryAddPerfectHashBits<uint32_t>(stats, total_bits);
-    case PhysicalType::UINT64:
-      return TryAddPerfectHashBits<uint64_t>(stats, total_bits);
-    default:
-      return false;
-  }
+  return irs::ResolveOr<IntegerTypes>(
+    type.InternalType(),
+    [&]<typename T> { return TryAddPerfectHashBits<T>(stats, total_bits); },
+    [&] { return false; });
 }
 
 Expression& RewriteInput(Expression& group, const BucketRewrite& rewrite) {
@@ -108,9 +94,8 @@ optional_ptr<const BaseStatistics> ColumnStatistics(
   if (expr.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
     return nullptr;
   }
-  auto it =
-    statistics_map.find(downCast<BoundColumnRefExpression>(expr).Binding());
-  return it == statistics_map.end() ? nullptr : it->second.get();
+  return irs::FindIn(statistics_map,
+                     downCast<BoundColumnRefExpression>(expr).Binding());
 }
 
 bool UsableStatistics(optional_ptr<const BaseStatistics> stats) {
@@ -215,7 +200,7 @@ void CollectColumnSlots(std::unique_ptr<Expression>& expr,
                         std::vector<ExpressionSlot>& slots) {
   ExpressionIterator::VisitExpressionClassMutable(
     expr, ExpressionClass::BOUND_COLUMN_REF,
-    [&](std::unique_ptr<Expression>& child) { slots.push_back(&child); });
+    [&](std::unique_ptr<Expression>& child) { slots.emplace_back(&child); });
 }
 
 std::unique_ptr<Expression> CanonicalShape(const Expression& expr) {
@@ -288,7 +273,7 @@ std::vector<std::vector<std::unique_ptr<BucketRewrite>>> CollectCandidates(
         composites.insert(same_input, std::move(hooked));
       }
     }
-    absl::c_move(composites, std::back_inserter(candidates[group_idx]));
+    candidates[group_idx].append_range(std::views::as_rvalue(composites));
   }
   return candidates;
 }
@@ -407,8 +392,7 @@ class AliasResolver {
           if (level > 0) {
             alias.links.push_back(current);
           }
-          alias.links.insert(alias.links.end(), branch_links.begin(),
-                             branch_links.end());
+          alias.links.append_range(branch_links);
           alias.definitions = std::move(branches);
         }
       }
@@ -479,8 +463,7 @@ class AliasResolver {
 void CompressedMaterialization::BucketDateTruncGroups(
   std::unique_ptr<LogicalOperator>& op) {
   auto& aggregate = downCast<LogicalAggregate>(*op);
-  if (aggregate.grouping_sets.size() > 1 ||
-      !aggregate.grouping_functions.empty()) {
+  if (!aggregate.HasOneGrouping()) {
     return;
   }
   auto& groups = aggregate.groups;
@@ -711,9 +694,7 @@ void CompressedMaterialization::BucketDateTruncGroups(
 
   auto projection = std::make_unique<LogicalProjection>(
     optimizer.binder.GenerateTableIndex(), std::move(projections));
-  if (op->has_estimated_cardinality) {
-    projection->SetEstimatedCardinality(op->estimated_cardinality);
-  }
+  projection->CopyEstimateFrom(*op);
   const bool was_root = RefersToSameObject(*op, *root);
   projection->children.push_back(std::move(op));
   op = std::move(projection);

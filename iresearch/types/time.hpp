@@ -24,8 +24,6 @@ namespace duckdb {
 //! type.
 class Time {
  public:
-  static dtime_t FromCString(const char* buf, idx_t len, bool strict = false,
-                             optional_ptr<int32_t> nanos = nullptr);
   static bool TryConvertTime(const char* buf, idx_t len, idx_t& pos,
                              dtime_t& result, bool strict = false,
                              optional_ptr<int32_t> nanos = nullptr);
@@ -69,7 +67,7 @@ class Time {
                       int32_t& out_sec, int32_t& out_micros);
 
   static std::string ConversionError(std::string_view str);
-  static std::string ConversionError(string_t str);
+  static int ConversionErrcode(std::string_view str);
 
   static dtime_t FromTimeMs(int64_t time_ms);
   static dtime_t FromTimeNs(int64_t time_ns);

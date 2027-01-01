@@ -21,6 +21,8 @@
 #pragma once
 
 #include "iresearch/utils/compression/block_codecs.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {
@@ -65,7 +67,8 @@ inline duckdb_parquet::CompressionCodec::type ParquetCompressionCodec(
     case BlockCodec::BROTLI:
       return duckdb_parquet::CompressionCodec::BROTLI;
     default:
-      throw InternalException("Parquet writes no blocks with this codec");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Parquet writes no blocks with this codec"));
   }
 }
 

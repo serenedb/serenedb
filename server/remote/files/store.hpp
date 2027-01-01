@@ -32,7 +32,9 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/network/http/client.hpp"
 
 namespace irs::httpfs {
@@ -161,12 +163,6 @@ struct UploadPart {
   uint32_t crc = 0;
 };
 
-class AmbiguousUpload : public duckdb::IOException {
- public:
-  explicit AmbiguousUpload(const std::string& message)
-    : duckdb::IOException{message} {}
-};
-
 using Body = std::span<const std::span<const char>>;
 
 class Store {
@@ -179,38 +175,49 @@ class Store {
   virtual std::string Display(std::string_view key) const = 0;
   virtual void Prepare(const Call& call, std::string& url,
                        http::HeaderMap& headers, Attempts& attempts) = 0;
-  virtual Recovery Recover(const Call& call, const Failure& failure,
-                           Attempts& attempts);
-  virtual std::string_view Verb(Op op) const;
+  virtual Recovery Recover(const Call&, const Failure&, Attempts&) {
+    return Recovery::Fail;
+  }
+  virtual std::string_view Verb(Op) const { return "on"; }
   virtual std::string Explain(const Call& call, const Failure& failure) const;
 
-  virtual void Annotate(duckdb::OpenFileInfo& file) const;
+  virtual void Annotate(duckdb::OpenFileInfo&) const {}
   virtual void Select(Call& call, const ReadOptions& read) const;
   virtual Version VersionOf(const http::Headers& headers) const;
-  virtual bool Directory(std::string_view key,
-                         const http::Headers& headers) const;
+  virtual bool Directory(std::string_view, const http::Headers&) const {
+    return false;
+  }
 
-  virtual void List(std::string_view prefix, bool delimited,
-                    std::string_view token, uint32_t max_keys, ListPage& page);
-  virtual void Delete(std::string_view key);
+  virtual void List(std::string_view, bool, std::string_view, uint32_t,
+                    ListPage&) {
+    Unsupported("Listing");
+  }
+  virtual void Delete(std::string_view) { Unsupported("Deleting files"); }
   virtual void DeleteMany(std::span<const std::string> keys);
-  virtual void Copy(std::string_view source, std::string_view target);
-  virtual bool MakeDirectory(std::string_view key);
+  virtual void Copy(std::string_view, std::string_view) {
+    Unsupported("Copying files");
+  }
+  virtual bool MakeDirectory(std::string_view) {
+    Unsupported("Creating directories");
+  }
 
-  virtual UploadPolicy Policy() const;
-  virtual std::string UploadBegin(std::string_view key, bool checksum,
-                                  bool exclusive);
-  virtual UploadPart Upload(std::string_view key, std::string_view upload,
-                            uint32_t number, uint64_t offset, Body body,
-                            uint32_t crc, bool checksum);
-  virtual std::string UploadComplete(std::string_view key,
-                                     std::string_view upload,
-                                     std::span<const UploadPart> parts,
-                                     uint32_t crc, uint64_t size, bool checksum,
-                                     bool exclusive, bool last);
-  virtual void UploadAbort(std::string_view key, std::string_view upload);
-  virtual std::string Put(std::string_view key, Body body, uint32_t crc,
-                          bool checksum, bool exclusive);
+  virtual UploadPolicy Policy() const { Unsupported("Writing files"); }
+  virtual std::string UploadBegin(std::string_view, bool, bool) {
+    Unsupported("Writing files");
+  }
+  virtual UploadPart Upload(std::string_view, std::string_view, uint32_t,
+                            uint64_t, Body, uint32_t, bool) {
+    Unsupported("Writing files");
+  }
+  virtual std::string UploadComplete(std::string_view, std::string_view,
+                                     std::span<const UploadPart>, uint32_t,
+                                     uint64_t, bool, bool, bool) {
+    Unsupported("Writing files");
+  }
+  virtual void UploadAbort(std::string_view, std::string_view) {}
+  virtual std::string Put(std::string_view, Body, uint32_t, bool, bool) {
+    Unsupported("Writing files");
+  }
 
   template<typename Sink>
   bool Execute(const Call& call, Sink& sink, Failure& failure,
@@ -227,6 +234,17 @@ class Store {
   [[noreturn]] void Throw(const Call& call, const Failure& failure) const;
 
  protected:
+  virtual bool AlreadyExists(const Failure& failure) const {
+    return failure.status == 412;
+  }
+  [[noreturn]] void ThrowCreate(const Call& call, const Failure& failure,
+                                bool exclusive) const;
+  std::string Must(const Call& call);
+  bool Try(const Call& call, uint16_t tolerated);
+  std::string MustReturn(const Call& call, std::string_view header,
+                         bool exclusive);
+  bool CreateMarker(Call& call, std::string_view id_header);
+
   [[noreturn]] void Unsupported(std::string_view what) const;
 
   http::Options _options;
@@ -280,11 +298,15 @@ class Capture {
   bool _passing = false;
 };
 
-struct HeadSink {
-  ObjectMeta& meta;
+struct HeaderSink {
+  std::string_view name;
+  std::string value;
   char scratch[256];
 
-  bool OnHead(const http::Head& head);
+  bool OnHead(const http::Head& head) {
+    value = head.headers.Find(name).value_or("");
+    return true;
+  }
   std::span<char> Body(uint64_t) { return scratch; }
   void Commit(size_t) {}
 };
@@ -309,7 +331,8 @@ bool Store::Execute(const Call& call, Sink& sink, Failure& failure,
                   .budget = &attempts.budget},
                  attempts.options ? *attempts.options : _options, capture);
     if (result.interrupted) {
-      throw duckdb::InterruptException();
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                      ERR_MSG(irs::pg::kCanceledByUser));
     }
     if (result.status == 0) {
       failure.status = 0;

@@ -47,6 +47,7 @@ std::unique_ptr<TableRef> BaseTableRef::Copy() {
   copy->reference = reference;
   copy->seen = seen;
   copy->in_text = in_text;
+  copy->of_copy = of_copy;
   copy->at_clause = at_clause ? at_clause->Copy() : nullptr;
   CopyProperties(*copy);
   return copy;

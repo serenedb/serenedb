@@ -21,15 +21,14 @@
 #pragma once
 
 #include <cstddef>
-#include <cstdint>
 #include <memory>
-#include <optional>
 #include <utility>
 #include <vector>
 
+#include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/value.hpp"
-#include "server/catalog/oid.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 
@@ -40,17 +39,22 @@ struct PlanningRead {
 
 struct PlanningReads {
   template<typename Read>
-  PlanningRead Next(Read&& read) {
+  PlanningRead Next(const std::vector<LogicalType>& types, Read&& read) {
+    if (next < found.size() && found[next].rows &&
+        found[next].rows->Types() != types) {
+      found.resize(next);
+    }
     if (next == found.size()) {
       found.push_back(std::forward<Read>(read)());
     }
     return found[next++];
   }
 
-  sdb::catalog::Tick transaction = 0;
-  uint64_t statement = 0;
+  void Keep(std::unique_ptr<LogicalOperator> unused) noexcept;
+
   size_t next = 0;
   std::vector<PlanningRead> found;
+  std::vector<std::unique_ptr<LogicalOperator>> scans;
 };
 
 }  // namespace duckdb

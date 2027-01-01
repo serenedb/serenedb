@@ -31,6 +31,12 @@
 
 #include "iresearch/utils/compiler.hpp"
 
+#if defined(__x86_64__)
+#define IRS_TARGET_WIDE IRS_TARGET_AVX512
+#elif defined(__aarch64__)
+#define IRS_TARGET_WIDE IRS_TARGET_SVE
+#endif
+
 namespace irs {
 namespace {
 
@@ -206,9 +212,9 @@ IRS_NO_INLINE simd::F32x4 L2Sqr4(const float* x, const float* const* y,
 #if defined(__x86_64__)
 #pragma float_control(precise, off, push)
 
-IRS_NO_INLINE IRS_TARGET_AVX512 float InnerProduct512(const float* x,
-                                                      const float* y,
-                                                      size_t d) noexcept {
+IRS_NO_INLINE IRS_TARGET_WIDE float InnerProductWide(const float* x,
+                                                     const float* y,
+                                                     size_t d) noexcept {
   const auto [dot] = Sums512<1>(
     d,
     [](F32x16 xs, F32x16 ys)
@@ -217,8 +223,8 @@ IRS_NO_INLINE IRS_TARGET_AVX512 float InnerProduct512(const float* x,
   return Total512(dot);
 }
 
-IRS_NO_INLINE IRS_TARGET_AVX512 float L2Sqr512(const float* x, const float* y,
-                                               size_t d) noexcept {
+IRS_NO_INLINE IRS_TARGET_WIDE float L2SqrWide(const float* x, const float* y,
+                                              size_t d) noexcept {
   const auto [l2] = Sums512<1>(
     d,
     [](F32x16 xs, F32x16 ys) IRS_TARGET_AVX512 IRS_FORCE_INLINE {
@@ -229,8 +235,8 @@ IRS_NO_INLINE IRS_TARGET_AVX512 float L2Sqr512(const float* x, const float* y,
   return Total512(l2);
 }
 
-IRS_NO_INLINE IRS_TARGET_AVX512 float NormL2Sqr512(const float* x,
-                                                   size_t d) noexcept {
+IRS_NO_INLINE IRS_TARGET_WIDE float NormL2SqrWide(const float* x,
+                                                  size_t d) noexcept {
   const auto [norm] = Sums512<1>(
     d,
     [](F32x16 xs)
@@ -239,9 +245,9 @@ IRS_NO_INLINE IRS_TARGET_AVX512 float NormL2Sqr512(const float* x,
   return Total512(norm);
 }
 
-IRS_NO_INLINE IRS_TARGET_AVX512 float L1Distance512(const float* x,
-                                                    const float* y,
-                                                    size_t d) noexcept {
+IRS_NO_INLINE IRS_TARGET_WIDE float L1DistanceWide(const float* x,
+                                                   const float* y,
+                                                   size_t d) noexcept {
   const auto [l1] = Sums512<1>(
     d,
     [](F32x16 xs, F32x16 ys) IRS_TARGET_AVX512 IRS_FORCE_INLINE {
@@ -251,9 +257,9 @@ IRS_NO_INLINE IRS_TARGET_AVX512 float L1Distance512(const float* x,
   return Total512(l1);
 }
 
-IRS_NO_INLINE IRS_TARGET_AVX512 float CosineSimilarity512(const float* x,
-                                                          const float* y,
-                                                          size_t d) noexcept {
+IRS_NO_INLINE IRS_TARGET_WIDE float CosineSimilarityWide(const float* x,
+                                                         const float* y,
+                                                         size_t d) noexcept {
   const auto [dot, norm_x, norm_y] = Sums512<3>(
     d,
     [](F32x16 xs, F32x16 ys) IRS_TARGET_AVX512 IRS_FORCE_INLINE {
@@ -265,58 +271,47 @@ IRS_NO_INLINE IRS_TARGET_AVX512 float CosineSimilarity512(const float* x,
 }
 
 #pragma float_control(pop)
+#elif defined(__aarch64__)
+IRS_NO_INLINE IRS_TARGET_WIDE float InnerProductWide(const float* x,
+                                                     const float* y,
+                                                     size_t d) noexcept {
+  return InnerProductOf(x, y, d);
+}
 
-IRS_NO_INLINE IRS_TARGET_AVX512 simd::F32x4 InnerProduct4512(
+IRS_NO_INLINE IRS_TARGET_WIDE float L2SqrWide(const float* x, const float* y,
+                                              size_t d) noexcept {
+  return L2SqrOf(x, y, d);
+}
+
+IRS_NO_INLINE IRS_TARGET_WIDE float NormL2SqrWide(const float* x,
+                                                  size_t d) noexcept {
+  return NormL2SqrOf(x, d);
+}
+
+IRS_NO_INLINE IRS_TARGET_WIDE float L1DistanceWide(const float* x,
+                                                   const float* y,
+                                                   size_t d) noexcept {
+  return L1DistanceOf(x, y, d);
+}
+
+IRS_NO_INLINE IRS_TARGET_WIDE float CosineSimilarityWide(const float* x,
+                                                         const float* y,
+                                                         size_t d) noexcept {
+  const auto [dot, norm_x, norm_y] = CosineSumsOf(x, y, d);
+  return CosineFromSums(dot, norm_x, norm_y);
+}
+#endif
+
+IRS_NO_INLINE IRS_TARGET_WIDE simd::F32x4 InnerProduct4Wide(
   const float* x, const float* const* y, size_t d) noexcept {
   return InnerProduct4Of(x, y, d);
 }
 
-IRS_NO_INLINE IRS_TARGET_AVX512 simd::F32x4 L2Sqr4512(const float* x,
-                                                      const float* const* y,
-                                                      size_t d) noexcept {
+IRS_NO_INLINE IRS_TARGET_WIDE simd::F32x4 L2Sqr4Wide(const float* x,
+                                                     const float* const* y,
+                                                     size_t d) noexcept {
   return L2Sqr4Of(x, y, d);
 }
-#elif defined(__aarch64__)
-IRS_NO_INLINE IRS_TARGET_SVE float InnerProductSve(const float* x,
-                                                   const float* y,
-                                                   size_t d) noexcept {
-  return InnerProductOf(x, y, d);
-}
-
-IRS_NO_INLINE IRS_TARGET_SVE float L2SqrSve(const float* x, const float* y,
-                                            size_t d) noexcept {
-  return L2SqrOf(x, y, d);
-}
-
-IRS_NO_INLINE IRS_TARGET_SVE float NormL2SqrSve(const float* x,
-                                                size_t d) noexcept {
-  return NormL2SqrOf(x, d);
-}
-
-IRS_NO_INLINE IRS_TARGET_SVE float L1DistanceSve(const float* x, const float* y,
-                                                 size_t d) noexcept {
-  return L1DistanceOf(x, y, d);
-}
-
-IRS_NO_INLINE IRS_TARGET_SVE float CosineSimilaritySve(const float* x,
-                                                       const float* y,
-                                                       size_t d) noexcept {
-  const auto [dot, norm_x, norm_y] = CosineSumsOf(x, y, d);
-  return CosineFromSums(dot, norm_x, norm_y);
-}
-
-IRS_NO_INLINE IRS_TARGET_SVE simd::F32x4 InnerProduct4Sve(const float* x,
-                                                          const float* const* y,
-                                                          size_t d) noexcept {
-  return InnerProduct4Of(x, y, d);
-}
-
-IRS_NO_INLINE IRS_TARGET_SVE simd::F32x4 L2Sqr4Sve(const float* x,
-                                                   const float* const* y,
-                                                   size_t d) noexcept {
-  return L2Sqr4Of(x, y, d);
-}
-#endif
 
 }  // namespace vector_kernels
 
@@ -336,6 +331,16 @@ void RenormL2(float* x, size_t n, size_t d) noexcept {
 void NormsL2Sqr(const float* x, size_t n, size_t d, float* out) noexcept {
   for (size_t i = 0; i < n; ++i) {
     out[i] = NormL2Sqr(x + i * d, d);
+  }
+}
+
+void SuffixNorms(const float* v, size_t d, size_t width, size_t first,
+                 size_t stride, float* out) noexcept {
+  float sum = 0.f;
+  for (size_t level = (d + width - 1) / width; level-- > first;) {
+    const size_t begin = level * width;
+    sum += NormL2Sqr(v + begin, std::min(width, d - begin));
+    out[(level - first) * stride] = std::sqrt(sum);
   }
 }
 

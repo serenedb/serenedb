@@ -473,11 +473,6 @@ leaked
 
 connection c_edb user=edb_probe password=edb_pw
 statement ok
-SET profiling_renderer_settings = {'deterministic': true};
-
-
-connection c_edb user=edb_probe password=edb_pw
-statement ok
 SET disabled_optimizers = 'compressed_materialization';
 
 

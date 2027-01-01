@@ -22,10 +22,16 @@ using compiled_rules_map_t =
 
 struct CompiledGrammar {
  public:
-  CompiledGrammar(MatcherAllocator&& allocator,
-                  std::unique_ptr<PEGKeywordHelper>&& keyword_helper,
-                  std::unique_ptr<Tokenizer>&& tokenizer,
-                  compiled_rules_map_t&& rules, MatchProgram&& match_program);
+  CompiledGrammar(MatcherAllocator&& allocator_p,
+                  std::unique_ptr<PEGKeywordHelper>&& keyword_helper_p,
+                  std::unique_ptr<Tokenizer>&& tokenizer_p,
+                  compiled_rules_map_t&& rules_p,
+                  MatchProgram&& match_program_p)
+    : allocator(std::move(allocator_p)),
+      keyword_helper(std::move(keyword_helper_p)),
+      tokenizer(std::move(tokenizer_p)),
+      rules(std::move(rules_p)),
+      match_program(std::move(match_program_p)) {}
 
  public:
   const MatchProgram& GetMatchProgram() const { return match_program; }

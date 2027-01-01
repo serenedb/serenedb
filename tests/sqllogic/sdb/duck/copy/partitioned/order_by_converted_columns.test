@@ -1,0 +1,73 @@
+control substitution on
+
+# ORDER_BY sorts by the column's own value, also when the format writes the column as another type
+statement ok
+CREATE TYPE obc_mood AS ENUM ('sad', 'ok', 'happy');
+
+statement ok
+CREATE TABLE obc AS SELECT * FROM (VALUES
+	(1, '03:00:00+00'::TIMETZ, 'happy'::obc_mood, '10.0.0.9'::INET, 200::UHUGEINT, DATE '2024-03-05', TIMESTAMP '2024-03-05 01:00:00'),
+	(2, '01:00:00+00', 'sad', '9.0.0.10', 30, '2023-12-31', '2023-12-31 02:00:00'),
+	(3, '02:00:00+00', 'ok', '10.0.0.10', 1000, '2024-01-20', '2024-01-20 03:00:00')) t(v, tz, mood, ip, big, d, ts);
+
+foreach column,rows tz,231 mood,231 ip,213 big,213 d,231 ts,231
+
+statement ok
+COPY obc TO '${__TEST_DIR__}/obc_arrow_${column}' (FORMAT arrow, ORDER_BY (${column}));
+
+query
+SELECT string_agg(v::TEXT, '') = '${rows}' AS sorted, count(*) AS rows FROM '${__TEST_DIR__}/obc_arrow_${column}/*.arrow';
+----
+sorted	rows
+t	3
+
+statement ok
+COPY obc TO '${__TEST_DIR__}/obc_csv_${column}' (FORMAT csv, HEADER, DATEFORMAT '%d.%m.%Y', TIMESTAMPFORMAT '%d.%m.%Y %H:%M', ORDER_BY (${column}));
+
+query
+SELECT string_agg(v::TEXT, '') = '${rows}' AS sorted, count(*) AS rows FROM read_csv('${__TEST_DIR__}/obc_csv_${column}/*.csv');
+----
+sorted	rows
+t	3
+
+endloop
+
+query
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM '${__TEST_DIR__}/obc_arrow_mood/*.arrow') ORDER BY column_name;
+----
+column_name	column_type
+big	DECIMAL(38,0)
+d	DATE
+ip	VARCHAR
+mood	VARCHAR
+ts	TIMESTAMP
+tz	VARCHAR
+v	INTEGER
+
+query
+SELECT v, d, ts FROM read_csv('${__TEST_DIR__}/obc_csv_d/*.csv', all_varchar = true);
+----
+v	d	ts
+2	31.12.2023	31.12.2023 02:00
+3	20.01.2024	20.01.2024 03:00
+1	05.03.2024	05.03.2024 01:00
+
+# an expression, a descending key and partitions
+statement ok
+COPY obc TO '${__TEST_DIR__}/obc_expression' (FORMAT arrow, ORDER_BY (length(mood::TEXT) DESC, mood));
+
+query
+SELECT list(v) AS v FROM '${__TEST_DIR__}/obc_expression/*.arrow';
+----
+v
+{1,2,3}
+
+statement ok
+COPY (SELECT v, mood, tz, v % 2 AS odd FROM obc) TO '${__TEST_DIR__}/obc_partitions' (FORMAT arrow, PARTITION_BY (odd), ORDER_BY (mood DESC, tz));
+
+query
+SELECT odd, list(v) AS v FROM read_arrow('${__TEST_DIR__}/obc_partitions/*/*.arrow', hive_partitioning = true) GROUP BY odd ORDER BY odd;
+----
+odd	v
+0	{2}
+1	{1,3}

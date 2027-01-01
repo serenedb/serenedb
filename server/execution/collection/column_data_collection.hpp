@@ -16,7 +16,6 @@
 namespace duckdb {
 
 class BufferManager;
-class BlockHandle;
 class ClientContext;
 struct ColumnDataCopyFunction;
 class ColumnDataAllocator;
@@ -82,7 +81,9 @@ class ColumnDataCollection {
 
   //! Initializes a chunk with the correct types that can be used to call Scan
   void InitializeScanChunk(DataChunk& chunk) const;
-  void InitializeScanChunk(Allocator& allocator, DataChunk& chunk) const;
+  void InitializeScanChunk(Allocator& allocator, DataChunk& chunk) const {
+    chunk.Initialize(allocator, types);
+  }
   //! Initializes a chunk with the correct types for a given scan state
   void InitializeScanChunk(ColumnDataScanState& state, DataChunk& chunk) const;
   //! Initializes a Scan state for scanning all columns
@@ -98,13 +99,17 @@ class ColumnDataCollection {
   //! columns
   void InitializeScan(ColumnDataParallelScanState& state,
                       ColumnDataScanProperties properties =
-                        ColumnDataScanProperties::ALLOW_ZERO_COPY) const;
+                        ColumnDataScanProperties::ALLOW_ZERO_COPY) const {
+    InitializeScan(state.scan_state, properties);
+  }
   //! Initialize a parallel scan over the column data collection over a subset
   //! of the columns
   void InitializeScan(ColumnDataParallelScanState& state,
                       std::vector<column_t> column_ids,
                       ColumnDataScanProperties properties =
-                        ColumnDataScanProperties::ALLOW_ZERO_COPY) const;
+                        ColumnDataScanProperties::ALLOW_ZERO_COPY) const {
+    InitializeScan(state.scan_state, std::move(column_ids), properties);
+  }
   //! Scans a DataChunk from the ColumnDataCollection
   bool Scan(ColumnDataScanState& state, DataChunk& result) const;
   //! Scans a DataChunk from the ColumnDataCollection
@@ -140,7 +145,10 @@ class ColumnDataCollection {
   ColumnDataChunkIterationHelper Chunks() const;
   //! Constructs a class that can be iterated over to fetch individual chunks
   //! Only the column indexes specified in the column_ids list are scanned
-  ColumnDataChunkIterationHelper Chunks(std::vector<column_t> column_ids) const;
+  ColumnDataChunkIterationHelper Chunks(
+    std::vector<column_t> column_ids) const {
+    return ColumnDataChunkIterationHelper(*this, std::move(column_ids));
+  }
 
   //! Returns a materialized set of all of the rows in the column data
   //! collection Note that usage of this is slow - avoid using this unless the
@@ -182,7 +190,9 @@ class ColumnDataCollection {
 
   //! Get a vector of the segments in this ColumnDataCollection
   const std::vector<std::unique_ptr<ColumnDataCollectionSegment>>& GetSegments()
-    const;
+    const {
+    return segments;
+  }
 
   void Serialize(Serializer& serializer) const;
   static std::unique_ptr<ColumnDataCollection> Deserialize(
@@ -222,7 +232,9 @@ class ColumnDataRowCollection {
       ColumnDataScanProperties::DISALLOW_ZERO_COPY);
 
  public:
-  Value GetValue(idx_t column, idx_t index) const;
+  Value GetValue(idx_t column, idx_t index) const {
+    return rows[index].GetValue(column);
+  }
 
  public:
   // container API

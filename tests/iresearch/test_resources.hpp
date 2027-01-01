@@ -29,6 +29,7 @@
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/analysis/tokenizers/pipeline.hpp"
 #include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/io/cache/object_cache.hpp"
 #include "iresearch/io/cache/shared_object_cache.hpp"
 #include "iresearch/runtime/client_context.hpp"
@@ -38,6 +39,11 @@
 #include "iresearch/types/value.hpp"
 
 namespace tests {
+
+inline void DropCachedBlocks(duckdb::ExternalFileCache& cache) {
+  cache.SetEnabled(false);
+  cache.SetEnabled(true);
+}
 
 inline duckdb::SharedObjectCache& Cache() {
   return irs::Runtime::Get().SharedObjects();

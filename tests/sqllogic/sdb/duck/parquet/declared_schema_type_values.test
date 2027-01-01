@@ -1,0 +1,42 @@
+control substitution on
+
+statement ok
+COPY (SELECT 12 AS x, {'raw': 42} AS record) TO '${__TEST_DIR__}/fields.parquet' (FORMAT parquet);
+
+
+query
+SELECT v, typeof(v) AS kind, extra, typeof(extra) AS extra_kind
+FROM read_parquet('${__TEST_DIR__}/fields.parquet', schema = MAP {
+    'x': {name:'v', type:get_type(NULL::BIGINT), default_value:0},
+    'absent': {name:'extra', type:get_type(NULL::SMALLINT), default_value:7}
+});
+----
+v	kind	extra	extra_kind
+12	BIGINT	7	SMALLINT
+
+
+query
+SELECT item.code AS code, typeof(item.code) AS kind
+FROM read_parquet('${__TEST_DIR__}/fields.parquet', schema = MAP {
+    'record': {name:'item', type:get_type(NULL::STRUCT(code BIGINT)), default_value:NULL,
+               children:MAP {'raw': {name:'code', type:get_type(NULL::BIGINT), default_value:0}}}
+});
+----
+code	kind
+42	BIGINT
+
+
+query error
+SELECT * FROM read_parquet('${__TEST_DIR__}/fields.parquet',
+    schema = MAP {'x': {name:'v', type:NULL::TYPE, default_value:0}});
+----
+db error: ERROR: 'schema' 'type' cannot be NULL
+
+
+query error
+SELECT * FROM read_parquet('${__TEST_DIR__}/fields.parquet', schema = MAP {
+    'record': {name:'item', type:'STRUCT(code BIGINT)', default_value:NULL,
+               children:MAP {'raw': {name:'code', type:NULL::VARCHAR, default_value:0}}}
+});
+----
+db error: ERROR: 'schema' 'type' cannot be NULL

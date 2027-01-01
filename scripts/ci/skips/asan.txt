@@ -1,4 +1,3 @@
-recovery:recovery/online_create_index_concurrent_dml.test	issue	the server closes every connection during an online CREATE INDEX parked mid-build (#2470)
 pg-regress:horology	issue	UBSan: its setup runs interval.sql, whose interval 'P1W2147483647D' overflows an int in DuckDB's ISO 8601 interval parser (#2633)
 pg-regress:interval	issue	UBSan: interval 'P1W2147483647D' overflows an int in DuckDB's ISO 8601 interval parser (#2633)
 sqllogic:*:sdb/duck/any/optimizer/partitioned_execution.test_slow	slow	takes 4 min under asan; dev runs it

@@ -20,30 +20,22 @@
 
 #include "iresearch/utils/icu/utf8_validation.hpp"
 
-#include <absl/strings/match.h>
-
-#include "iresearch/utils/error/binder_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/enum_util.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
 
-Utf8Validation ParseUtf8Validation(const std::string& value) {
-  if (absl::EqualsIgnoreCase(value, "strict")) {
-    return Utf8Validation::STRICT_UTF8;
+Utf8Validation ParseUtf8Validation(std::string_view value) {
+  if (const auto mode = TryEnumFromString<Utf8Validation>(value)) {
+    return *mode;
   }
-  if (absl::EqualsIgnoreCase(value, "replace")) {
-    return Utf8Validation::REPLACE_UTF8;
-  }
-  if (absl::EqualsIgnoreCase(value, "ignore")) {
-    return Utf8Validation::IGNORE_UTF8;
-  }
-  throw BinderException(
-    "utf8_validation option \"%s\" not recognized, must be one of 'strict', "
-    "'replace', 'ignore'",
-    value);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("utf8_validation option \"", value,
+                          "\" not recognized, must be one of 'strict', "
+                          "'replace', 'ignore'"));
 }
 
 const ByteSet& NonAsciiBytes() {
@@ -74,7 +66,9 @@ Utf8Checked RepairInvalidUtf8(Utf8Validation mode, Vector* result,
     return Utf8Checked::INVALID;
   }
   if (!result) {
-    throw InternalException("Repairing invalid UTF-8 requires a target vector");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Repairing invalid UTF-8 requires a target vector"));
   }
   repaired = RepairUtf8(mode, *result, data, size);
   return Utf8Checked::REPAIRED;

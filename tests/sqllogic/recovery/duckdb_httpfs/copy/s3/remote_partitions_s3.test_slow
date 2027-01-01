@@ -1,0 +1,36 @@
+control substitution on
+
+statement ok
+CREATE SECRET (
+    TYPE S3, KEY_ID '${MINIO_ACCESS_KEY}', SECRET '${MINIO_SECRET_KEY}',
+    REGION 'eu-west-1', ENDPOINT '${MINIO_HOST}:${MINIO_PORT}', URL_STYLE 'path', USE_SSL false
+);
+
+statement ok
+SET sdb_faults = 'local_file_system_disabled';
+
+statement ok
+COPY (SELECT 1 AS p, 42 AS v) TO 's3://test-bucket/${__DATABASE__}/output/hive'
+    (FORMAT parquet, PARTITION_BY (p), FILENAME_PATTERN 'part_{i}');
+
+statement ok
+COPY (SELECT 1 AS p, 42 AS v) TO 's3://test-bucket/${__DATABASE__}/output/path'
+    (FORMAT parquet, PARTITION_BY (p), FILENAME_PATTERN 'part_{i}', PARTITION_PATH 'custom/part_' || p::VARCHAR);
+
+statement error
+COPY (SELECT 1 AS p, 42 AS v) TO '${__TEST_DIR__}/local' (FORMAT parquet, PARTITION_BY (p));
+----
+db error: ERROR: File system LocalFileSystem has been disabled by configuration
+
+
+statement ok
+RESET sdb_faults;
+
+query
+SELECT replace(filename, 's3://test-bucket/${__DATABASE__}/output/', '') AS part, v
+FROM read_parquet('s3://test-bucket/${__DATABASE__}/output/**/*.parquet', filename=true, hive_partitioning=false)
+ORDER BY part;
+----
+part	v
+hive/p=1/part_0.parquet	42
+path/custom/part_1/part_0.parquet	42

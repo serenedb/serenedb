@@ -67,8 +67,6 @@ void S2MultiPointRegion::GetCellUnionBound(
   }
 }
 
-bool S2MultiPointRegion::Contains(const S2Cell& cell) const { return false; }
-
 bool S2MultiPointRegion::MayIntersect(const S2Cell& cell) const {
   for (const auto& point : _impl) {
     if (cell.Contains(point)) {

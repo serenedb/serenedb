@@ -41,6 +41,14 @@ enum class InsertColumnOrder : uint8_t {
   INSERT_BY_NAME,
 };
 
+enum class InsertOverriding : uint8_t {
+  NONE,
+  SYSTEM_VALUE,
+  USER_VALUE,
+};
+
+std::string_view ToString(InsertOverriding overriding);
+
 enum class OnConflictAction : uint8_t {
   THROW,
   NOTHING,
@@ -97,6 +105,7 @@ class MergeIntoAction {
 
   MergeActionType action_type = MergeActionType::MERGE_DO_NOTHING;
   InsertColumnOrder column_order = InsertColumnOrder::INSERT_BY_POSITION;
+  InsertOverriding overriding = InsertOverriding::NONE;
   bool default_values = false;
   bool on_conflict_update = false;
   std::unique_ptr<ParsedExpression> condition;

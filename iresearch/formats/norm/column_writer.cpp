@@ -101,10 +101,6 @@ NormLayout PickNormLayout(const NormStats& stats) noexcept {
   return {.bits = 32};
 }
 
-NormColumnWriter::NormColumnWriter(field_id id, uint32_t row_group_size,
-                                   Open open)
-  : _id{id}, _open{std::move(open)}, _row_group_size{row_group_size} {}
-
 void NormColumnWriter::Append(uint64_t target_row, uint32_t value) {
   SDB_ASSERT(target_row >= RowCount(),
              "NormColumnWriter::Append target_row=", target_row,

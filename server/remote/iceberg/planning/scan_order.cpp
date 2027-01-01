@@ -23,8 +23,8 @@
 namespace duckdb {
 namespace {
 
-static bool ScanOrderCompare(const Value& v1, const Value& v2,
-                             OrderByStatistics stat_type) {
+bool ScanOrderCompare(const Value& v1, const Value& v2,
+                      OrderByStatistics stat_type) {
   return (stat_type == OrderByStatistics::MAX && v1 < v2) ||
          (stat_type == OrderByStatistics::MIN && v1 > v2);
 }
@@ -50,12 +50,6 @@ void IcebergScanOrder::Set(std::unique_ptr<RowGroupOrderOptions> new_options) {
 std::unique_ptr<RowGroupOrderOptions> IcebergScanOrder::CopyOptions() const {
   return options ? std::make_unique<RowGroupOrderOptions>(*options) : nullptr;
 }
-
-optional_ptr<const RowGroupOrderOptions> IcebergScanOrder::GetOptions() const {
-  return options.get();
-}
-
-bool IcebergScanOrder::IsPending() const { return options && !applied; }
 
 void IcebergScanOrder::Apply(
   ClientContext& context, const IcebergTableSchema& schema,

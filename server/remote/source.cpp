@@ -35,6 +35,8 @@
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/utils/containers/find.hpp"
+#include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -461,18 +463,10 @@ std::unique_ptr<RemoteSink> RemoteSink::Another() {
   return nullptr;
 }
 
-void RemoteSink::Write(duckdb::DataChunk&) { SDB_ASSERT(false); }
-
-void RemoteSink::Written(duckdb::DataChunk&) { SDB_ASSERT(false); }
-
 RemoteObject RemoteSession::Planned(RemoteCall& call,
                                     const duckdb::SQLStatement&,
                                     const RemotePath&) {
   ThrowRemoteCannot(call.server, "create tables");
-}
-
-bool RemoteSession::Unchanged(RemoteCall&, const RemoteObject&) {
-  return false;
 }
 
 std::vector<std::unique_ptr<RemoteRows>> RemoteSession::Read(
@@ -494,16 +488,6 @@ std::unique_ptr<RemoteRows> RemoteSession::Fetch(RemoteCall& call,
   ThrowRemoteCannot(call.server, "find rows by their key");
 }
 
-FetchCost RemoteSession::Fetches(RemoteCall&, const RemoteObject&) {
-  return FetchCost::None;
-}
-
-std::unique_ptr<FileLayout> RemoteSession::Layout(RemoteCall&,
-                                                  const RemoteObject&,
-                                                  const WriteRequest&) {
-  return nullptr;
-}
-
 std::unique_ptr<RemoteSink> RemoteSession::Write(RemoteCall& call,
                                                  const RemoteObject&,
                                                  const WriteRequest&) {
@@ -520,16 +504,6 @@ RemoteObject RemoteSession::DescribeQuery(RemoteCall& call, std::string_view,
   ThrowRemoteCannot(call.server, "run statements as text");
 }
 
-RemoteKeys RemoteSession::KeysFor(RemoteCall&, std::string_view,
-                                  std::string_view) {
-  return nullptr;
-}
-
-RemoteKeys RemoteSession::RenewKeys(RemoteCall&,
-                                    const duckdb::KeyValueSecret&) {
-  return nullptr;
-}
-
 Descriptions::Entry::Entry(const RemoteNameView& name,
                            const duckdb::BoundAtClause* at)
   : name{name},
@@ -541,8 +515,8 @@ AsOf Descriptions::Next() {
 
 const Descriptions::EntryPtr& Descriptions::EntryFor(
   const RemoteNameView& name, const duckdb::BoundAtClause* at) {
-  return *_entries.lazy_emplace(
-    name, [&](const auto& make) { make(std::make_shared<Entry>(name, at)); });
+  return *irs::containers::FindOrMake(
+    _entries, name, [&] { return std::make_shared<Entry>(name, at); });
 }
 
 AsOf Descriptions::Now() {
@@ -654,7 +628,7 @@ std::shared_ptr<const RemoteObject> Descriptions::Keep(
   entry.answer = as_of;
   entry.object = object;
   if (object) {
-    _numbers.insert_or_assign(object->number, &entry);
+    _numbers.insert_or_assign(object->number, *it);
   } else {
     _entries.erase(it);
   }
@@ -696,7 +670,7 @@ bool Descriptions::Holds(RemoteCall& call, RemoteSession& session,
     if (it == _numbers.end()) {
       return false;
     }
-    entry = *_entries.find(it->second->name);
+    entry = it->second;
   }
   auto described =
     Get(call, session, entry->name, entry->at.get(), max_staleness);
@@ -859,8 +833,7 @@ const SourceOption* FindSourceOption(const SourceKind& kind,
     return &*it;
   }
   const auto common = CommonOptions();
-  const auto it = absl::c_find_if(common, named);
-  return it == common.end() ? nullptr : &*it;
+  return irs::FindIf(common, named);
 }
 
 void SetSourceOption(const SourceKind& kind, Options& options,
@@ -1128,7 +1101,7 @@ const std::shared_ptr<const RemoteObject>& GetRemote(
   const RemotePath& path) {
   const auto& object = DescribeRemote(context, server, path, nullptr);
   if (!object) {
-    THROW_SQL_ERROR_FROM_DATA(
+    irs::ThrowSqlError(
       NameMissing(NameSet::Relations, absl::StrJoin(path, ".")));
   }
   return object;
@@ -1163,7 +1136,7 @@ bool SpellRemote(duckdb::ClientContext& context, const Object& server,
         return SetOf(*object) == set ? object->path.back() : std::string_view{};
       });
     if (match) {
-      part = std::string{match.name};
+      part = match.name;
     }
     return match.found;
   };
@@ -1317,7 +1290,7 @@ irs::pg::SqlErrorData NameMissing(NameSet set, std::string_view name) {
 void SkipOrThrow(duckdb::ClientContext& context, bool skips,
                  irs::pg::SqlErrorData problem) {
   if (!skips) {
-    THROW_SQL_ERROR_FROM_DATA(std::move(problem));
+    irs::ThrowSqlError(std::move(problem));
   }
   problem.errcode = ERRCODE_SUCCESSFUL_COMPLETION;
   problem.errmsg += ", skipping";

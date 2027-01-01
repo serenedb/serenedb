@@ -12,26 +12,20 @@
 #include "server/function/window/aggregator/distinct.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/hash/hash.h>
 
 #include <algorithm>
-#include <array>
-#include <bit>
-#include <type_traits>
+#include <span>
 
 #include "iresearch/parallel/shared_steps.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/free_memory.hpp"
-#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/sort/ordered_words.hpp"
 #include "server/function/window/aggregator/aggregate_states.hpp"
-#include "server/function/window/aggregator/count.hpp"
 #include "server/function/window/aggregator/tree_states.hpp"
+#include "server/function/window/boundaries_state.hpp"
+#include "server/function/window/collection.hpp"
 #include "server/function/window/counted_rows.hpp"
-#include "server/function/window/index_sort.hpp"
+#include "server/function/window/equal_rows.hpp"
 #include "server/function/window/merge_sort_tree.hpp"
-#include "server/planner/expression/reference.hpp"
 #include "server/planner/expression/window.hpp"
 
 namespace duckdb {
@@ -55,18 +49,9 @@ bool WindowDistinctAggregator::CanAggregate(
          wexpr.ArgOrders().empty();
 }
 
-static bool IsConstant(const std::unique_ptr<Expression>& boundary) {
-  return !boundary || boundary->IsFoldable();
-}
-
 WindowDistinctAggregator::WindowDistinctAggregator(
-  const BoundWindowExpression& wexpr, WindowSharedExpressions& shared,
-  ClientContext& context)
-  : WindowAggregator(wexpr, shared),
-    context(context),
-    counts_links(WindowCountAggregator::IsCount(*wexpr.AggregateFunction()) &&
-                 IsConstant(wexpr.StartExpr()) && IsConstant(wexpr.EndExpr())) {
-}
+  const BoundWindowExpression& wexpr, WindowSharedExpressions& shared)
+  : WindowAggregator(wexpr, shared) {}
 
 class WindowDistinctAggregatorLocalState;
 
@@ -82,8 +67,12 @@ class WindowDistinctSortTree : public MergeSortTree<idx_t, idx_t> {
     : gdastate(gdastate) {}
 
   void AllocateLike(const ZippedTree& zipped_tree, idx_t threads);
-  void Build(ClientContext& context,
+  void Build(ClientContext& context, idx_t widest_frame,
              WindowDistinctAggregatorLocalState& ldastate);
+
+  idx_t StateIndex(idx_t level_nr, idx_t row) const {
+    return level_nr * count + row;
+  }
 
  private:
   void BuildRuns(idx_t level_nr, idx_t begin, idx_t end, idx_t run_length,
@@ -92,238 +81,34 @@ class WindowDistinctSortTree : public MergeSortTree<idx_t, idx_t> {
   WindowDistinctAggregatorGlobalState& gdastate;
 };
 
-class WindowDistinctSort final : public WindowIndexSort {
- public:
-  WindowDistinctSort(ClientContext& client, const WindowAggregator& aggregator,
-                     const idx_t count,
-                     WindowDistinctAggregatorGlobalState& gdstate)
-    : WindowIndexSort(client, Orders(aggregator.arg_types),
-                      aggregator.child_idx, count, true),
-      gdstate(gdstate) {}
-
- private:
-  static std::vector<BoundOrderByNode> Orders(
-    const std::vector<LogicalType>& arg_types) {
-    std::vector<BoundOrderByNode> orders;
-    orders.reserve(arg_types.size());
-    for (const auto& type : arg_types) {
-      orders.emplace_back(
-        OrderType::ASCENDING, OrderByNullType::NULLS_FIRST,
-        std::make_unique<BoundReferenceExpression>(type, orders.size()));
-    }
-    return orders;
-  }
-
-  void Allocate(idx_t) final {}
-  void BuildBlocks(const Blocks& blocks) final;
-  template<bool COUNTS_LINKS, typename E>
-  void LinkRows(idx_t block_begin, idx_t block_end);
-
-  WindowDistinctAggregatorGlobalState& gdstate;
-};
-
 class WindowDistinctAggregatorGlobalState : public WindowAggregatorGlobalState {
  public:
-  using ZippedTuple = WindowDistinctSortTree::ZippedTuple;
-
-  struct LinkedRows {
-    idx_t first;
-    idx_t last;
-  };
-
-  struct KeyRows {
-    uint64_t key;
-    LinkedRows rows;
-  };
-
-  using KeyRowsMap = irs::containers::FlatHashMap<uint64_t, LinkedRows>;
-
-  struct LinkRun {
-    idx_t begin;
-    KeyRowsMap linked;
-    std::vector<std::vector<KeyRows>> partitions;
-    bool values_differ = false;
-  };
-
   WindowDistinctAggregatorGlobalState(
     ClientContext& context, const WindowDistinctAggregator& aggregator,
-    idx_t group_count);
+    idx_t group_count, const ValidityMask& partition_mask);
 
-  LinkRun& AddRun(idx_t begin) const;
-  void AddToRun(LinkRun& run, const uint64_t* keys,
-                const SelectionVector& counted, idx_t count, idx_t input_idx,
-                idx_t input_count) const;
-  void LinkByKey();
-
-  std::unique_ptr<WindowDistinctSort> sort;
-
-  std::unique_ptr<idx_t[]> previous;
-  std::unique_ptr<idx_t[]> next;
-  const bool links_by_key;
-  bool is_linked = false;
-  idx_t link_partitions;
-  mutable std::vector<std::unique_ptr<LinkRun>> link_runs;
-  SharedSteps link_steps{LINK_STEPS};
-
+  WindowEqualRows equal_rows;
+  const ValidityMask& partition_mask;
   //! The MST with the distinct back pointers
   WindowDistinctSortTree::ZippedTree zipped_tree;
   //! The merge sort tree for the aggregate.
   WindowDistinctSortTree merge_sort_tree;
 
-  //! The actual window segment tree: an array of aggregate states that
-  //! represent all the intermediate nodes
   WindowTreeStates levels_flat_native;
-  //! For each level, the starting location in the levels_flat_native array
-  std::vector<idx_t> levels_flat_start;
-
- private:
-  static constexpr idx_t MAX_LINK_PARTITIONS = 4096;
-  static constexpr idx_t MAX_MAP_KEYS = 16384;
-  enum LinkStep : uint8_t {
-    ORDER_RUNS,
-    SPLIT_RUNS,
-    LINK_RUNS,
-    LINK_STEPS,
-  };
-
-  void Link(KeyRowsMap& linked, uint64_t key, LinkedRows rows) const;
-  void AddToPartition(LinkRun& run, uint64_t key, LinkedRows rows) const;
-  void Split(LinkRun& run) const;
 };
 
 WindowDistinctAggregatorGlobalState::WindowDistinctAggregatorGlobalState(
   ClientContext& client, const WindowDistinctAggregator& aggregator,
-  idx_t group_count)
-  : WindowAggregatorGlobalState(client, aggregator,
-                                aggregator.counts_links ? 0 : group_count),
-    links_by_key(aggregator.counts_links &&
-                 irs::OrderedWordsOf(aggregator.arg_types[0].InternalType()) ==
-                   1),
-    link_partitions(std::bit_ceil(
-      std::clamp<idx_t>(group_count / MAX_MAP_KEYS, 1, MAX_LINK_PARTITIONS))),
+  idx_t group_count, const ValidityMask& partition_mask)
+  : WindowAggregatorGlobalState(client, aggregator, 0),
+    equal_rows(client, aggregator.arg_types, aggregator.child_idx, group_count,
+               nullptr, false),
+    partition_mask(partition_mask),
     merge_sort_tree(*this),
     levels_flat_native(client, aggr) {
-  if (aggregator.counts_links) {
-    previous = std::make_unique_for_overwrite<idx_t[]>(group_count);
-    next = std::make_unique_for_overwrite<idx_t[]>(group_count);
-  }
-  if (links_by_key) {
-    return;
-  }
-
-  // 1:  functionComputePrevIdcs(𝑖𝑛)
-  // 2:    sorted <- []
-  // We sort the aggregate arguments and use the partition index as a
-  // tie-breaker.
-  sort = std::make_unique<WindowDistinctSort>(client, aggregator, group_count,
-                                              *this);
-  if (aggregator.counts_links) {
-    return;
-  }
-
-  // 6:  prevIdcs <- []
-  // 7:  prevIdcs[0] <- "-"
   const auto threads = TaskScheduler::QueryThreads(client);
   zipped_tree.Allocate(group_count, threads);
-
-  // compute space required to store aggregation states of merge sort tree
-  // this is one aggregate state per entry per level
-  idx_t internal_nodes = 0;
-  levels_flat_start.push_back(internal_nodes);
-  for (idx_t level_nr = 0; level_nr < zipped_tree.tree.size(); ++level_nr) {
-    internal_nodes += zipped_tree.tree[level_nr].first.size();
-    levels_flat_start.push_back(internal_nodes);
-  }
-  levels_flat_native.Allocate(internal_nodes);
-
   merge_sort_tree.AllocateLike(zipped_tree, threads);
-}
-
-WindowDistinctAggregatorGlobalState::LinkRun&
-WindowDistinctAggregatorGlobalState::AddRun(const idx_t begin) const {
-  auto run = std::make_unique<LinkRun>();
-  run->begin = begin;
-  absl::MutexLock guard(lock);
-  return *link_runs.emplace_back(std::move(run));
-}
-
-void WindowDistinctAggregatorGlobalState::Link(KeyRowsMap& linked,
-                                               const uint64_t key,
-                                               const LinkedRows rows) const {
-  const auto [it, inserted] = linked.try_emplace(key, rows);
-  if (!inserted) {
-    auto& last = it->second.last;
-    previous[rows.first] = last + 1;
-    next[last] = rows.first;
-    last = rows.last;
-  }
-}
-
-void WindowDistinctAggregatorGlobalState::AddToPartition(
-  LinkRun& run, const uint64_t key, const LinkedRows rows) const {
-  const auto partition = (absl::HashOf(key) >> 48) & (link_partitions - 1);
-  run.partitions[partition].emplace_back(key, rows);
-}
-
-void WindowDistinctAggregatorGlobalState::Split(LinkRun& run) const {
-  run.partitions.resize(link_partitions);
-  for (const auto& [key, rows] : run.linked) {
-    AddToPartition(run, key, rows);
-  }
-  run.linked.clear();
-}
-
-void WindowDistinctAggregatorGlobalState::AddToRun(
-  LinkRun& run, const uint64_t* keys, const SelectionVector& counted,
-  const idx_t count, const idx_t input_idx, const idx_t input_count) const {
-  for (idx_t i = 0; i < count; ++i) {
-    const auto row = counted.get_index(i);
-    const LinkedRows rows{input_idx + row, input_idx + row};
-    if (run.values_differ) {
-      AddToPartition(run, keys[row], rows);
-    } else {
-      Link(run.linked, keys[row], rows);
-    }
-  }
-  if (run.linked.size() > MAX_MAP_KEYS) {
-    run.values_differ =
-      input_idx + input_count - run.begin < 2 * run.linked.size();
-    Split(run);
-  }
-}
-
-void WindowDistinctAggregatorGlobalState::LinkByKey() {
-  link_steps.Run(ORDER_RUNS, 1, [&](idx_t) {
-    absl::c_sort(link_runs, [](const auto& lhs, const auto& rhs) {
-      return lhs->begin < rhs->begin;
-    });
-    if (absl::c_any_of(link_runs, [](const auto& run) {
-          return !run->partitions.empty();
-        })) {
-      return;
-    }
-    is_linked = link_runs.size() == 1;
-    idx_t keys = 0;
-    for (const auto& run : link_runs) {
-      keys += run->linked.size();
-    }
-    link_partitions = std::bit_ceil(
-      std::min<idx_t>(keys / STANDARD_VECTOR_SIZE, link_runs.size()));
-  });
-  if (is_linked) {
-    return;
-  }
-  link_steps.Run(SPLIT_RUNS, link_runs.size(),
-                 [&](const idx_t run) { Split(*link_runs[run]); });
-  link_steps.Run(LINK_RUNS, link_partitions, [&](const idx_t partition) {
-    KeyRowsMap linked;
-    for (const auto& run : link_runs) {
-      for (const auto& [key, rows] : run->partitions[partition]) {
-        Link(linked, key, rows);
-      }
-      irs::containers::FreeMemory(run->partitions[partition]);
-    }
-  });
 }
 
 class WindowDistinctAggregatorLocalState : public WindowAggregatorLocalState {
@@ -334,20 +119,14 @@ class WindowDistinctAggregatorLocalState : public WindowAggregatorLocalState {
 
   ~WindowDistinctAggregatorLocalState() override { statef.Destroy(); }
 
-  void Sink(ExecutionContext& context, DataChunk& coll_chunk, idx_t input_idx,
-            optional_ptr<SelectionVector> filter_sel, idx_t filtered,
-            InterruptState& interrupt);
   void Finalize(ExecutionContext& context, WindowAggregatorGlobalState& gastate,
                 CollectionPtr collection) override;
   void Evaluate(ExecutionContext& context,
                 const WindowDistinctAggregatorGlobalState& gdstate,
                 const DataChunk& bounds, Vector& result, idx_t count,
                 idx_t row_idx);
-  void CountLinks(const DataChunk& bounds, Vector& result, idx_t count);
 
-  //! Thread-local sorting data
-  std::optional<WindowIndexSort::Local> local_sort;
-  optional_ptr<WindowDistinctAggregatorGlobalState::LinkRun> link_run;
+  WindowEqualRows::Local equal_rows;
   //! Thread-local tree aggregation
   Vector update_v;
   Vector source_v;
@@ -369,41 +148,30 @@ class WindowDistinctAggregatorLocalState : public WindowAggregatorLocalState {
   //! Reused state pointers for combining tree elements
   Vector statel;
   //! Count of buffered values
-  idx_t flush_count;
+  idx_t flush_count{0};
   //! The frame boundaries, used for the window functions
   SubFrames frames;
-
-  SelectionVector counted;
-  FrameBounds frame;
-  int64_t distinct_count = 0;
 };
 
 WindowDistinctAggregatorLocalState::WindowDistinctAggregatorLocalState(
   ExecutionContext& context, const WindowDistinctAggregatorGlobalState& gdstate)
   : WindowAggregatorLocalState(context),
+    equal_rows(context, gdstate.equal_rows),
     update_v(LogicalType::POINTER),
     source_v(LogicalType::POINTER),
     target_v(LogicalType::POINTER),
     gdstate(gdstate),
     statef(context.client, gdstate.aggr),
     statep(LogicalType::POINTER),
-    statel(LogicalType::POINTER),
-    flush_count(0) {
+    statel(LogicalType::POINTER) {
   InitSubFrames(frames, gdstate.aggregator.exclude_mode);
-
-  if (gdstate.sort) {
-    local_sort.emplace(context, *gdstate.sort);
-  }
-  if (gdstate.previous) {
-    counted.Initialize(STANDARD_VECTOR_SIZE);
-  }
 }
 
 std::unique_ptr<GlobalSinkState> WindowDistinctAggregator::GetGlobalState(
   ClientContext& context, idx_t group_count,
   const ValidityMask& partition_mask) const {
-  return std::make_unique<WindowDistinctAggregatorGlobalState>(context, *this,
-                                                               group_count);
+  return std::make_unique<WindowDistinctAggregatorGlobalState>(
+    context, *this, group_count, partition_mask);
 }
 
 void WindowDistinctAggregator::Sink(ExecutionContext& context,
@@ -411,61 +179,14 @@ void WindowDistinctAggregator::Sink(ExecutionContext& context,
                                     DataChunk& coll_chunk, idx_t input_idx,
                                     optional_ptr<SelectionVector> filter_sel,
                                     idx_t filtered, OperatorSinkInput& sink) {
-  if (!counts_links) {
-    WindowAggregator::Sink(context, sink_chunk, coll_chunk, input_idx,
-                           filter_sel, filtered, sink);
-
-    // To handle FILTER clauses we make the missing elements
-    // point to themselves so they won't be counted.
-    auto& prev_idcs =
+  downCast<WindowDistinctAggregatorLocalState>(sink.local_state)
+    .equal_rows.Sink(
+      context,
       downCast<WindowDistinctAggregatorGlobalState>(sink.global_state)
-        .zipped_tree.LowestLevel();
-    for (auto i = input_idx; i < input_idx + coll_chunk.size(); ++i) {
-      prev_idcs[i] = {i + 1, i};
-    }
-  }
-
-  auto& ldstate =
-    downCast<WindowDistinctAggregatorLocalState>(sink.local_state);
-  ldstate.Sink(context, coll_chunk, input_idx, filter_sel, filtered,
-               sink.interrupt_state);
-}
-
-void WindowDistinctAggregatorLocalState::Sink(
-  ExecutionContext& context, DataChunk& coll_chunk, const idx_t input_idx,
-  optional_ptr<SelectionVector> filter_sel, idx_t filtered,
-  InterruptState& interrupt) {
-  if (gdstate.previous) {
-    const auto count = coll_chunk.size();
-    auto& argument = coll_chunk.data[gdstate.aggregator.child_idx[0]];
-    WindowCountedRows rows(count, filter_sel, filtered);
-    rows.KeepValid(argument);
-    const auto previous = gdstate.previous.get() + input_idx;
-    const auto next = gdstate.next.get() + input_idx;
-    for (idx_t i = 0; i < count; ++i) {
-      const auto counts = rows.Counts(i);
-      previous[i] = counts ? 0 : input_idx + i + 1;
-      next[i] = counts ? DConstants::INVALID_INDEX : 0;
-    }
-    filtered = rows.Select(counted);
-    filter_sel = &counted;
-
-    if (gdstate.links_by_key) {
-      if (!link_run) {
-        link_run = gdstate.AddRun(input_idx);
-      }
-      std::array<uint64_t, STANDARD_VECTOR_SIZE> keys;
-      irs::OrderedWords(argument, count, keys.data());
-      gdstate.AddToRun(*link_run, keys.data(), counted, filtered, input_idx,
-                       count);
-      return;
-    }
-  }
-
-  // 3:   for i <- 0 to in.size do
-  // 4:     sorted[i] <- (in[i], i)
-  local_sort->Sink(context, coll_chunk, input_idx, filter_sel, filtered,
-                   interrupt);
+        .equal_rows,
+      coll_chunk, input_idx,
+      WindowCountedRows(coll_chunk.size(), filter_sel, filtered),
+      sink.interrupt_state);
 }
 
 void WindowDistinctAggregatorLocalState::Finalize(
@@ -490,123 +211,53 @@ void WindowDistinctAggregator::Finalize(ExecutionContext& context,
 
   // These are a parallel implementations,
   // so every thread can call them.
-  if (gdsink.links_by_key) {
-    gdsink.LinkByKey();
-  } else {
-    // 5: Sort sorted lexicographically increasing
-    gdsink.sort->Finalize(context, sink.interrupt_state);
-  }
-  if (!counts_links) {
-    gdsink.zipped_tree.Build(context.client);
-    gdsink.merge_sort_tree.Build(context.client, ldstate);
-  }
-
-  ++gdsink.finalized;
-}
-
-void WindowDistinctSort::BuildBlocks(const Blocks& blocks) {
-  ResolveIndex([&]<typename E> {
-    irs::Resolve(gdstate.previous != nullptr, [&]<bool COUNTS_LINKS> {
-      LinkRows<COUNTS_LINKS, E>(blocks.begin, blocks.end);
-    });
+  gdsink.equal_rows.Finalize(context, sink.interrupt_state);
+  auto& links = gdsink.zipped_tree.LowestLevel();
+  gdsink.zipped_tree.Build(context.client, [&](idx_t row, const idx_t end) {
+    const auto previous = gdsink.equal_rows.Previous();
+    for (; row < end; ++row) {
+      links[row] = {previous[row], row};
+    }
   });
-}
-
-template<bool COUNTS_LINKS, typename E>
-void WindowDistinctSort::LinkRows(const idx_t block_begin,
-                                  const idx_t block_end) {
-  using ZippedTuple = WindowDistinctSortTree::ZippedTuple;
-  const auto links = [&] {
-    if constexpr (COUNTS_LINKS) {
-      return gdstate.previous.get();
-    } else {
-      return gdstate.zipped_tree.LowestLevel().data();
-    }
-  }();
-
-  // Setting up the first row is a bit tricky - we have to scan the first value
-  // ourselves
-  idx_t prev_i = 0;
-  WindowCollectionChunkScanner scanner(*sorted, {IndexColumn()},
-                                       block_begin ? block_begin - 1 : 0);
-  if (!scanner.Scan()) {
-    return;
-  }
-  const auto scanned = FlatVector::GetData<E>(scanner.chunk.data[0]);
-  if (block_begin) {
-    // Move to the to end of the previous block
-    // so we can record the comparison result for the first row
-    prev_i = scanned[scanner.chunk.size() - 1];
-  } else {
-    // First block, so set up initial sentinel
-    prev_i = scanned[0];
-    if constexpr (!COUNTS_LINKS) {
-      links[prev_i] = ZippedTuple(0, prev_i);
-    }
-  }
-
-  // 8:  for i <- 1 to in.size do
-  WindowDeltaScanner(
-    *sorted, block_begin, block_end, columns, order_idx.size(),
-    [&](const idx_t row_idx, DataChunk& prev, DataChunk& curr,
-        const idx_t ndistinct, SelectionVector& distinct,
-        const SelectionVector& matching) {
-      const auto count = std::min<idx_t>(prev.size(), curr.size());
-
-      // The input index has probably been sliced.
-      auto input_idx = curr.data.back().Values<E>();
-
-      const auto nmatch = count - ndistinct;
-      // 9:  if sorted[i].first == sorted[i-1].first then
-      // 10:    prevIdcs[i] <- sorted[i-1].second
-      for (idx_t j = 0; j < nmatch; ++j) {
-        auto scan_idx = matching.get_index(j);
-        const idx_t i = input_idx[scan_idx].GetValueUnsafe();
-        const idx_t second =
-          scan_idx ? input_idx[scan_idx - 1].GetValueUnsafe() : prev_i;
-        if constexpr (COUNTS_LINKS) {
-          links[i] = second + 1;
-          gdstate.next[second] = i;
-        } else {
-          links[i] = ZippedTuple(second + 1, i);
-        }
-      }
-      // 11:  else
-      // 12:    prevIdcs[i] <- "-"
-      if constexpr (!COUNTS_LINKS) {
-        for (idx_t j = 0; j < ndistinct; ++j) {
-          const idx_t i = input_idx[distinct.get_index(j)].GetValueUnsafe();
-          links[i] = ZippedTuple(0, i);
-        }
-      }
-
-      // Remember the last input_idx of this chunk.
-      prev_i = input_idx[count - 1].GetValueUnsafe();
-    });
-
-  // 13:  return prevIdcs
+  gdsink.merge_sort_tree.Build(context.client,
+                               WidestFrame(stats, collection->size()), ldstate);
 }
 
 void WindowDistinctSortTree::AllocateLike(const ZippedTree& zipped_tree,
                                           const idx_t threads) {
-  tree.reserve(zipped_tree.tree.size());
-  for (const auto& level : zipped_tree.tree) {
-    tree.emplace_back(Elements(level.first.size()), Offsets());
+  const auto rows = zipped_tree.LowestLevel().size();
+  tree.resize(zipped_tree.tree.size());
+  for (idx_t level_nr = 1; level_nr < tree.size(); ++level_nr) {
+    tree[level_nr].first.resize(rows);
   }
-  PrepareBuild(tree.size() + 2, threads);
+  PrepareBuild(rows, tree.size() + 3, threads);
 }
 
 void WindowDistinctSortTree::Build(
-  ClientContext& context, WindowDistinctAggregatorLocalState& ldastate) {
-  gdastate.levels_flat_native.Initialize(*steps, tree.size() + 1);
+  ClientContext& context, const idx_t widest_frame,
+  WindowDistinctAggregatorLocalState& ldastate) {
+  const auto state_levels = std::max<idx_t>(
+    1, std::min<idx_t>(LevelsWithin(widest_frame), tree.size() - 1));
+  auto& states = gdastate.levels_flat_native;
+  steps->Run(tree.size() + 1, 1, [&](idx_t) {
+    LowestLevel() = gdastate.equal_rows.TakePrevious();
+    states.Allocate(state_levels * count);
+  });
+  states.Initialize(*steps, tree.size() + 2);
 
-  // Fan in parent levels until we are at the top
-  // Note that we don't build the top layer as that would just be all the data.
   SDB_PARK_ONCE_ON_FAILURE("pause_window_tree_build");
-  VisitRuns<false>(0, [&](const idx_t level_nr, const idx_t begin,
-                          const idx_t end, const idx_t run_length) {
+  VisitRuns<false>([&](const idx_t level_nr, const idx_t begin, const idx_t end,
+                       const idx_t run_length) {
     context.InterruptCheck();
-    BuildRuns(level_nr, begin, end, run_length, ldastate);
+    if (level_nr != 0) {
+      const std::span links{gdastate.zipped_tree.tree[level_nr].first};
+      absl::c_transform(
+        links.subspan(begin, end - begin), tree[level_nr].first.begin() + begin,
+        [](const ZippedTuple& link) { return std::get<0>(link); });
+    }
+    if (level_nr < state_levels) {
+      BuildRuns(level_nr, begin, end, run_length, ldastate);
+    }
   });
   steps->Run(tree.size(), 1, [&](idx_t) {
     auto& zipped_levels = gdastate.zipped_tree.tree;
@@ -640,7 +291,6 @@ void WindowDistinctSortTree::BuildRuns(
   auto targets = FlatVector::ScatterWriter<data_ptr_t>(target_v);
 
   const auto& zipped_level = gdastate.zipped_tree.tree[level_nr].first;
-  auto& level = tree[level_nr].first;
 
   idx_t nupdate = 0;
   idx_t ncombine = 0;
@@ -663,19 +313,28 @@ void WindowDistinctSortTree::BuildRuns(
     }
   };
 
-  idx_t levels_flat_offset = level_nr * zipped_level.size() + begin;
-  for (auto i = begin; i < end; i += run_length) {
+  for (auto run = begin; run < end; run += run_length) {
+    const auto run_end = std::min(end, run + run_length);
+    if (run_length > 1 && WindowBoundariesState::HasStart(
+                            gdastate.partition_mask, run + 1, run_end)) {
+      continue;
+    }
     data_ptr_t prev_state = nullptr;
-    const auto next_limit = std::min(end, i + run_length);
-    for (auto j = i; j < next_limit; ++j) {
-      // Initialise the next aggregate
-      auto curr_state = levels_flat_native.GetStatePtr(levels_flat_offset++);
+    for (auto first = run; first < run_end;) {
+      const auto prev_idx = std::get<0>(zipped_level[first]);
+      if (prev_idx > run) {
+        break;
+      }
+      auto next = first + 1;
+      while (next < run_end && std::get<0>(zipped_level[next]) == prev_idx) {
+        ++next;
+      }
+      const auto state =
+        levels_flat_native.GetStatePtr(StateIndex(level_nr, next - 1));
 
-      // Update this state (if it matches)
-      const auto [prev_idx, update_idx] = zipped_level[j];
-      level[j] = prev_idx;
-      if (prev_idx < i + 1) {
-        if (!cursor.RowIsVisible(update_idx)) {
+      for (auto row = next; row-- > first;) {
+        const auto update_idx = std::get<1>(zipped_level[row]);
+        if (!cursor.state.Contains(update_idx)) {
           // Flush if we have to move the cursor
           flush();
 
@@ -683,24 +342,24 @@ void WindowDistinctSortTree::BuildRuns(
           cursor.Seek(update_idx);
         }
 
-        updates[nupdate] = curr_state;
+        updates[nupdate] = state;
         // input_idx
         sel[nupdate] = cursor.RowOffset(update_idx);
-        ++nupdate;
+        if (++nupdate >= STANDARD_VECTOR_SIZE) {
+          flush();
+        }
       }
 
       // Merge the previous state (if any)
       if (prev_state) {
         sources[ncombine] = prev_state;
-        targets[ncombine] = curr_state;
-        ++ncombine;
+        targets[ncombine] = state;
+        if (++ncombine >= STANDARD_VECTOR_SIZE) {
+          flush();
+        }
       }
-      prev_state = curr_state;
-
-      // Flush the states if one is maxed out.
-      if (std::max<idx_t>(ncombine, nupdate) >= STANDARD_VECTOR_SIZE) {
-        flush();
-      }
+      prev_state = state;
+      first = next;
     }
   }
 
@@ -714,38 +373,12 @@ void WindowDistinctAggregatorLocalState::FlushStates() {
   }
 
   const auto& aggr = gdstate.aggr;
-  AggregateInputData aggr_input_data(aggr, allocator);
+  AggregateInputData aggr_input_data(aggr, statef.allocator);
   statel.Verify();
   aggr.function.GetStateCombineCallback()(statel, statep, aggr_input_data,
                                           flush_count);
 
   flush_count = 0;
-}
-
-void WindowDistinctAggregatorLocalState::CountLinks(const DataChunk& bounds,
-                                                    Vector& result,
-                                                    const idx_t count) {
-  const auto begins =
-    FlatVector::GetData<const idx_t>(bounds.data[FRAME_BEGIN]);
-  const auto ends = FlatVector::GetData<const idx_t>(bounds.data[FRAME_END]);
-  const auto previous = gdstate.previous.get();
-  const auto next = gdstate.next.get();
-  auto results = FlatVector::GetDataMutable<int64_t>(result);
-  for (idx_t i = 0; i < count; ++i) {
-    const auto begin = begins[i];
-    const auto end = std::max(ends[i], begin);
-    if (begin < frame.start || begin >= frame.end || end < frame.end) {
-      frame = FrameBounds(begin, begin);
-      distinct_count = 0;
-    }
-    for (; frame.end < end; ++frame.end) {
-      distinct_count += previous[frame.end] <= frame.start;
-    }
-    for (; frame.start < begin; ++frame.start) {
-      distinct_count -= next[frame.start] >= frame.end;
-    }
-    results[i] = distinct_count;
-  }
 }
 
 void WindowDistinctAggregatorLocalState::Evaluate(
@@ -774,8 +407,8 @@ void WindowDistinctAggregatorLocalState::Evaluate(
           if (run_pos != run_begin) {
             // Find the source aggregate
             // Buffer a merge of the indicated state into the current state
-            const auto agg_idx = gdstate.levels_flat_start[level] + run_pos - 1;
-            const auto running_agg = levels_flat_native.GetStatePtr(agg_idx);
+            const auto running_agg = levels_flat_native.GetStatePtr(
+              merge_sort_tree.StateIndex(level, run_pos - 1));
             pdata[flush_count] = agg_state;
             ldata[flush_count++] = running_agg;
             if (flush_count >= STANDARD_VECTOR_SIZE) {
@@ -809,10 +442,6 @@ void WindowDistinctAggregator::Evaluate(ExecutionContext& context,
     downCast<WindowDistinctAggregatorGlobalState>(sink.global_state);
   auto& ldstate =
     downCast<WindowDistinctAggregatorLocalState>(sink.local_state);
-  if (counts_links) {
-    ldstate.CountLinks(bounds, result, count);
-    return;
-  }
   ldstate.Evaluate(context, gdstate, bounds, result, count, row_idx);
 }
 

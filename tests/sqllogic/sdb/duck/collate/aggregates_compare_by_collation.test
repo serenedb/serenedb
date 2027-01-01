@@ -1,0 +1,55 @@
+# Aggregates that only compare their argument compare it by its collation, over frames and grouping sets too.
+statement ok
+CREATE TABLE acc (i INT, g INT, name VARCHAR COLLATE nocase);
+
+
+statement ok
+INSERT INTO acc VALUES (1, 1, 'Alice'), (2, 1, 'ALICE'), (3, 1, 'bob'), (4, 2, 'Bob'), (5, 2, NULL), (6, 2, 'BOB');
+
+
+query
+SELECT count(DISTINCT name) AS names, approx_count_distinct(name) AS about, count(DISTINCT name COLLATE "C") AS spellings, count(name) AS all_names, entropy(name) = entropy(lower(name)) AS same_entropy FROM acc;
+----
+names	about	spellings	all_names	same_entropy
+2	2	5	5	t
+
+
+query
+SELECT i, count(DISTINCT name) OVER (ORDER BY i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS frame, count(DISTINCT name) OVER (ORDER BY i) AS so_far, count(DISTINCT name) OVER () AS total FROM acc ORDER BY i;
+----
+i	frame	so_far	total
+1	1	1	2
+2	1	1	2
+3	2	2	2
+4	1	2	2
+5	1	2	2
+6	1	2	2
+
+
+query
+SELECT g, count(DISTINCT name) AS names, len(array_agg(DISTINCT name) FILTER (WHERE name IS NOT NULL)) AS listed, lower(string_agg(DISTINCT name, ',' ORDER BY name)) AS joined FROM acc GROUP BY ROLLUP (g) ORDER BY g NULLS LAST;
+----
+g	names	listed	joined
+1	2	2	alice,bob
+2	1	1	bob
+NULL	2	2	alice,bob
+
+
+# A representative is one of the spellings, not the key that they are compared by.
+query
+SELECT bool_and(spelling COLLATE "C" IN (SELECT name COLLATE "C" FROM acc)) AS from_the_table, count(*) AS n FROM (SELECT unnest(array_agg(DISTINCT name)) AS spelling FROM acc WHERE name IS NOT NULL) q;
+----
+from_the_table	n
+t	2
+
+
+# Two collations of the same column are counted apart.
+query
+SELECT count(DISTINCT name) AS nocase, count(DISTINCT name COLLATE "C") AS binary, len(list(DISTINCT name) FILTER (WHERE i < 4)) AS nocase_list, len(list(DISTINCT name COLLATE "C") FILTER (WHERE i < 4)) AS binary_list FROM acc;
+----
+nocase	binary	nocase_list	binary_list
+2	5	2	3
+
+
+statement ok
+DROP TABLE acc;

@@ -45,9 +45,11 @@ add_library(
     catalog/version_test.cpp
     execution/aggregate/group_limits_test.cpp
     execution/aggregate/group_pruning_test.cpp
+    execution/collection/column_data_allocator_test.cpp
     execution/collection/column_data_collection_test.cpp
     execution/collection/tuple_data_collection_test.cpp
     execution/cte/recursive_state_test.cpp
+    execution/dml/row_id_deduplication_test.cpp
     execution/explain/tree_renderer/text_test.cpp
     execution/index/reindex_removes_test.cpp
     execution/index/sink_writer_test.cpp
@@ -57,46 +59,75 @@ add_library(
     execution/index_scan/length_scan_test.cpp
     execution/index_scan/profile_test.cpp
     execution/index_scan/score_filter_test.cpp
+    execution/index_scan/small_batches_test.cpp
     execution/index_scan/units_test.cpp
     execution/join/ie_join_test.cpp
+    execution/join/probe_spill_test.cpp
     execution/pipeline/progress_verifier_test.cpp
     execution/scan/row_group_order_keys_test.cpp
+    execution/scan/sampling_test.cpp
     execution/sort/presorted_merge_test.cpp
     execution/sort/rank_selection_test.cpp
     execution/sort/row_order_check_test.cpp
     execution/sort/rows_test.cpp
     execution/sort/top_n_rows_test.cpp
     formats/arrow/appender_test.cpp
+    formats/arrow/arrow_nested_scan_test.cpp
+    formats/arrow/arrow_roundtrip_test.cpp
+    formats/arrow/extension_test.cpp
+    formats/arrow/format_test.cpp
     formats/arrow/scan_test.cpp
+    formats/copy/async_file_writer_test.cpp
     formats/copy/from_test.cpp
     formats/copy/in_batches_test.cpp
+    formats/copy/output_lifecycle_test.cpp
     formats/csv/copy_fields_test.cpp
     formats/csv/encoder_test.cpp
+    formats/multi_file/mapping_read_ahead_test.cpp
+    formats/parquet/bloom_filter_test.cpp
     formats/parquet/decoder_test.cpp
+    formats/parquet/metadata_cache_size_test.cpp
     formats/parquet/metadata_cache_test.cpp
+    formats/parquet/read_ahead_test.cpp
+    formats/parquet/variant_decoder_test.cpp
     formats/protobuf_test.cpp
     formats/rows/boundary_test.cpp
+    formats/rows/csv_splitter_test.cpp
     formats/rows/input_test.cpp
     formats/rows/json_chain_test.cpp
     formats/rows/lexer_test.cpp
     formats/rows/ranges_test.cpp
+    formats/rows/read_boundaries_test.cpp
+    formats/rows/remote_source_cache_test.cpp
     formats/rows/stream_test.cpp
     formats/shapefile_test.cpp
     formats/values/serialize_array_test.cpp
     formats/values/serialize_chunk_test.cpp
     formats/values/serialize_record_test.cpp
     formats/wire_format_test.cpp
+    function/aggregate/aggregate_state_callbacks_test.cpp
+    function/aggregate/aggregate_udf_test.cpp
+    function/aggregate/arena_value_test.cpp
+    function/aggregate/sql_value_map_test.cpp
     function/ai/ai_test.cpp
+    function/named_overload_test.cpp
+    function/qualified_overload_test.cpp
     function/scalar/date/strftime_format_test.cpp
     function/scalar/string/utf8_boundary_test.cpp
     function/scalar/string/utf8_test.cpp
+    function/scalar/timestamptz/time_zone_input_test.cpp
     function/scalar/variant/cast_test.cpp
     function/search/minhash_utils_test.cpp
     function/search/ts_query_codec_test.cpp
     function/spatial/geometry_vertices_test.cpp
+    function/series_test.cpp
     function/sql_functions_test.cpp
+    function/table/table_bind_replace_test.cpp
+    function/table/table_in_out_test.cpp
+    function/table/table_scan_test.cpp
     function/table_function_test.cpp
     function/types/pg_lsn_test.cpp
+    function/variadic_signature_test.cpp
     function/window/merge_sort_tree_test.cpp
     network/acceptor_test.cpp
     network/auth/hba_test.cpp
@@ -107,7 +138,9 @@ add_library(
     network/http/compression_test.cpp
     network/http/h1_codec_test.cpp
     network/http/header_test.cpp
+    network/http/http_request_body_test.cpp
     network/http/http_test.cpp
+    network/http/repeated_headers_test.cpp
     network/http/router_test.cpp
     network/io/thread_pool_test.cpp
     network/listen_spec_test.cpp
@@ -124,38 +157,90 @@ add_library(
     network/proxy_protocol_test.cpp
     network/stream_test.cpp
     network/stream_tls_test.cpp
+    optimizer/aggregate_rewrite_test.cpp
+    optimizer/bound_function_identity_test.cpp
+    optimizer/column_binding_rewrite_test.cpp
+    optimizer/copied_statement_plan_test.cpp
+    optimizer/expression_type_serialization_test.cpp
+    optimizer/filter_pushdown_alias_test.cpp
+    optimizer/function_invocation_serialization_test.cpp
+    optimizer/join_order/join_relation_set_test.cpp
+    optimizer/join_order_conflict_test.cpp
+    optimizer/logical_plan_verification_test.cpp
+    optimizer/optimizer_plan_test.cpp
+    optimizer/relation_statistics_test.cpp
     optimizer/search/filter_builder_test.cpp
     optimizer/search/filter_printer_test.cpp
     optimizer/search/scorer_options_test.cpp
+    optimizer/unchecked_cast_test.cpp
+    optimizer/wide_query_shapes_test.cpp
+    parser/expression_map_test.cpp
     parser/literal_conversion_test.cpp
     parser/literal_test.cpp
+    parser/ossfuzz_corpus_test.cpp
     parser/owner_role_test.cpp
     parser/parse_expression_test.cpp
     parser/peg_grammar_test.cpp
     parser/query_completeness_test.cpp
     parser/quoted_name_test.cpp
+    parser/statement_roundtrip_test.cpp
     parser/statement_test.cpp
     parser/value_roundtrip_test.cpp
+    planner/body_error_test.cpp
+    planner/expression_test.cpp
     planner/filter/codec_filter_test.cpp
     planner/filter/optional_filter_test.cpp
+    planner/filter/runtime_filter_test.cpp
     planner/filter/selection_test.cpp
+    planner/filter/table_filter_test.cpp
     planner/filter/text_filter_test.cpp
+    planner/sql_export/expression.cpp
+    planner/sql_export/expression_aggregates_test.cpp
+    planner/sql_export/expression_functions_test.cpp
+    planner/sql_export/expression_literals_test.cpp
+    planner/sql_export/expression_structure_test.cpp
+    planner/sql_export/plan.cpp
+    planner/sql_export/plan_chunks_test.cpp
+    planner/sql_export/plan_cte_limit_test.cpp
+    planner/sql_export/plan_extensions_test.cpp
+    planner/sql_export/plan_joins_test.cpp
+    planner/sql_export/plan_pivot_test.cpp
+    planner/sql_export/plan_relations_test.cpp
+    planner/sql_export/plan_sources_test.cpp
+    planner/sql_export/plan_values_test.cpp
     remote/cloud/aws/credentials_test.cpp
     remote/cloud/aws/sigv4_test.cpp
     remote/cloud/azure_test.cpp
     remote/cloud/gcp/credentials_test.cpp
     remote/files/files_test.cpp
+    remote/files/http_read_test.cpp
+    remote/files/http_session_test.cpp
+    remote/files/object_version_test.cpp
+    remote/files/s3_config_test.cpp
+    remote/files/s3_request_test.cpp
+    remote/files/s3_response_test.cpp
+    remote/files/s3_upload_test.cpp
     remote/iceberg/deletes/delete_data_test.cpp
+    remote/iceberg/expression/transform_test.cpp
+    remote/iceberg/metadata/table_metadata_test.cpp
+    remote/iceberg/metadata/type_test.cpp
     remote/source_test.cpp
     remote/sql/writer_test.cpp
     remote/test_source.cpp
     replication/pgoutput_test.cpp
     session/connection_context_test.cpp
+    session/driver_scheduling_test.cpp
     session/file_opener_test.cpp
+    session/logging_test.cpp
+    session/parse_iterator_test.cpp
     session/prepared_cache_test.cpp
+    session/prepared_handle_test.cpp
+    session/profiling_progress_test.cpp
     session/progress/registry_test.cpp
     session/progress/striped_counters_test.cpp
     session/result/on_finished_test.cpp
+    session/result/query_lifetime_test.cpp
+    session/result/unit_format_test.cpp
     session/settings/memory_settings_test.cpp
     session/threads_test.cpp
     storage/backup/label_test.cpp
@@ -170,6 +255,7 @@ add_library(
     storage/log/log_entry_test.cpp
     storage/maintenance/compaction_claims_test.cpp
     storage/maintenance/merge_executor_test.cpp
+    storage/proposed_keys_test.cpp
     storage/row_batches_test.cpp
     storage/row_position_deduplicator_test.cpp
     storage/row_position_test.cpp

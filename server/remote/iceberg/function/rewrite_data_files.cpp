@@ -18,9 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/algorithm/container.h>
-#include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
+#include <absl/types/span.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -39,6 +38,7 @@
 #include "server/catalog/oid.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/operator/get.hpp"
+#include "server/planner/operator/iceberg_files.hpp"
 #include "server/remote/iceberg/catalog/change.hpp"
 #include "server/remote/iceberg/catalog/layout.hpp"
 #include "server/remote/iceberg/catalog/names.hpp"
@@ -155,23 +155,6 @@ struct Group {
   int64_t bytes = 0;
 };
 
-struct PartitionHash {
-  size_t operator()(std::span<const IcebergPartitionInfo> partition) const {
-    size_t hash = 0;
-    for (const auto& field : partition) {
-      hash = absl::HashOf(hash, field.field_id, field.value.Hash());
-    }
-    return hash;
-  }
-};
-
-struct PartitionEqual {
-  bool operator()(std::span<const IcebergPartitionInfo> left,
-                  std::span<const IcebergPartitionInfo> right) const {
-    return absl::c_equal(left, right);
-  }
-};
-
 struct Selection {
   std::vector<IcebergFileIdentity> files;
   int64_t bytes = 0;
@@ -180,8 +163,7 @@ struct Selection {
 Selection Select(const IcebergManifestList& manifests, int32_t spec,
                  const Options& options) {
   std::vector<Group> groups;
-  irs::containers::FlatHashMap<std::span<const IcebergPartitionInfo>, size_t,
-                               PartitionHash, PartitionEqual>
+  irs::containers::FlatHashMap<absl::Span<const IcebergPartitionInfo>, size_t>
     places;
   for (const auto& manifest : manifests.GetManifestFilesConst()) {
     if (manifest.file.content != IcebergManifestContentType::DATA) {
@@ -380,7 +362,7 @@ std::unique_ptr<LogicalOperator> Bind(ClientContext& context,
     rewrite.selected = Select(*manifests, metadata.default_spec_id, options);
   }
   if (rewrite.selected.files.empty()) {
-    return sdb::remote::PlanIcebergFiles(
+    return std::make_unique<LogicalIcebergFiles>(
       index, std::make_shared<RewriteJob>(std::move(rewrite)));
   }
   auto rows = ScanFiles(context, binder, table, rewrite.selected.files);

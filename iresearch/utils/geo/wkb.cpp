@@ -32,12 +32,15 @@
 
 #include <algorithm>
 #include <limits>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <numbers>
 #include <utility>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/lat_lng.hpp"
 #include "iresearch/utils/geo/s2/multi_point_region.hpp"
 #include "iresearch/utils/geo/s2/multi_polyline_region.hpp"
 #include "iresearch/utils/geo/shape_container.hpp"
@@ -86,48 +89,17 @@ class WkbCursor {
 
   bool NeedsValidation() const noexcept { return _source == Source::Input; }
 
-  bool ReadByte(uint8_t& out) noexcept {
-    if (_ptr >= _end) {
+  template<bool LittleEndian, typename T>
+  bool Read(T& out) noexcept {
+    if (Remaining() < sizeof(T)) {
       return false;
     }
-    out = static_cast<uint8_t>(*_ptr);
-    ++_ptr;
-    return true;
-  }
-
-  bool ReadU32LE(uint32_t& out) noexcept {
-    if (static_cast<size_t>(_end - _ptr) < sizeof(uint32_t)) {
-      return false;
+    if constexpr (LittleEndian) {
+      out = absl::little_endian::Load<T>(_ptr);
+    } else {
+      out = absl::big_endian::Load<T>(_ptr);
     }
-    out = absl::little_endian::Load32(_ptr);
-    _ptr += sizeof(uint32_t);
-    return true;
-  }
-
-  bool ReadU32BE(uint32_t& out) noexcept {
-    if (static_cast<size_t>(_end - _ptr) < sizeof(uint32_t)) {
-      return false;
-    }
-    out = absl::big_endian::Load32(_ptr);
-    _ptr += sizeof(uint32_t);
-    return true;
-  }
-
-  bool ReadDoubleLE(double& out) noexcept {
-    if (static_cast<size_t>(_end - _ptr) < sizeof(double)) {
-      return false;
-    }
-    out = absl::little_endian::Load<double>(_ptr);
-    _ptr += sizeof(double);
-    return true;
-  }
-
-  bool ReadDoubleBE(double& out) noexcept {
-    if (static_cast<size_t>(_end - _ptr) < sizeof(double)) {
-      return false;
-    }
-    out = absl::big_endian::Load<double>(_ptr);
-    _ptr += sizeof(double);
+    _ptr += sizeof(T);
     return true;
   }
 
@@ -159,34 +131,23 @@ class WkbReader {
  public:
   explicit WkbReader(WkbCursor& cursor) noexcept : _cursor{&cursor} {}
 
-  bool ReadU32(uint32_t& out) noexcept {
-    if constexpr (LittleEndian) {
-      return _cursor->ReadU32LE(out);
-    } else {
-      return _cursor->ReadU32BE(out);
-    }
-  }
-
-  bool ReadDouble(double& out) noexcept {
-    if constexpr (LittleEndian) {
-      return _cursor->ReadDoubleLE(out);
-    } else {
-      return _cursor->ReadDoubleBE(out);
-    }
+  template<typename T>
+  bool Read(T& out) noexcept {
+    return _cursor->Read<LittleEndian>(out);
   }
 
   bool ReadCount(uint32_t& out, size_t min_item_size) noexcept {
-    return ReadU32(out) && out <= _cursor->Remaining() / min_item_size;
+    return Read(out) && out <= _cursor->Remaining() / min_item_size;
   }
 
   // WKB coordinate order is (lng, lat).
   bool ReadLatLng(S2LatLng& out) noexcept {
     double lng, lat;
-    if (!ReadDouble(lng) || !ReadDouble(lat) ||
+    if (!Read(lng) || !Read(lat) ||
         !_cursor->Skip(_point_size - kWkbPointSize)) {
       return false;
     }
-    out = S2LatLng::FromDegrees(lat, lng).Normalized();
+    out = NormalizedLatLng(lat, lng);
     return true;
   }
 
@@ -210,11 +171,13 @@ class WkbReader {
 template<typename Func>
 void WithGeometryReader(WkbCursor& cursor, Func&& func) {
   uint8_t b;
-  if (!cursor.ReadByte(b)) {
-    THROW_SQL_ERROR(ERR_MSG("WKB: truncated byte-order byte"));
+  if (!cursor.Read<true>(b)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                    ERR_MSG("WKB: truncated byte-order byte"));
   }
   if (b > 1) {
-    THROW_SQL_ERROR(ERR_MSG("WKB: bad byte-order byte"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                    ERR_MSG("WKB: bad byte-order byte"));
   }
   Resolve(b == 1, [&]<bool LittleEndian> IRS_FORCE_INLINE {
     WkbReader<LittleEndian> r{cursor};
@@ -229,8 +192,9 @@ void WithGeometryReader(WkbCursor& cursor, Func&& func) {
 template<typename R>
 void ReadHeader(R& r, WkbType& type) {
   uint32_t raw_type;
-  if (!r.ReadU32(raw_type)) {
-    THROW_SQL_ERROR(ERR_MSG("WKB: truncated type word"));
+  if (!r.Read(raw_type)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                    ERR_MSG("WKB: truncated type word"));
   }
   const bool has_srid = (raw_type & kEwkbSridFlag) != 0;
   const uint32_t code = raw_type & 0x0000FFFF;
@@ -238,18 +202,21 @@ void ReadHeader(R& r, WkbType& type) {
   const uint32_t dimensions = code / 1000;
   if (bare < std::to_underlying(WkbType::Min) ||
       bare > std::to_underlying(WkbType::Max) || dimensions > 3) {
-    THROW_SQL_ERROR(ERR_MSG("WKB: unsupported geometry type"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("WKB: unsupported geometry type"));
   }
   const bool has_z = (dimensions & 1) != 0 || (raw_type & kEwkbZFlag) != 0;
   const bool has_m = (dimensions & 2) != 0 || (raw_type & kEwkbMFlag) != 0;
   r.SetPointSize(kWkbPointSize + (has_z + has_m) * sizeof(double));
   if (has_srid) {
     uint32_t srid;
-    if (!r.ReadU32(srid)) {
-      THROW_SQL_ERROR(ERR_MSG("WKB: truncated SRID"));
+    if (!r.Read(srid)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                      ERR_MSG("WKB: truncated SRID"));
     }
     if (static_cast<int32_t>(srid) != kCRS84Srid) {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("WKB: only SRID 4326 (CRS84) is supported; got ", srid));
     }
   }
@@ -259,30 +226,42 @@ void ReadHeader(R& r, WkbType& type) {
 template<typename R>
 void ReadPoint(R& r, S2LatLng& out) {
   if (!r.ReadLatLng(out)) {
-    THROW_SQL_ERROR(ERR_MSG("WKB: truncated Point coordinates"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                    ERR_MSG("WKB: truncated Point coordinates"));
   }
 }
 
 template<typename R>
-void ReadLineStringVertices(R& r, std::vector<S2LatLng>& cache) {
+S2Polyline ReadPolyline(R& r, std::vector<S2Point>& points) {
   uint32_t count;
   if (!r.ReadCount(count, r.PointSize())) {
-    THROW_SQL_ERROR(ERR_MSG("WKB: truncated LineString vertex count"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                    ERR_MSG("WKB: truncated LineString vertex count"));
   }
-  cache.clear();
-  cache.reserve(count);
+  points.clear();
+  points.reserve(count);
+  S2LatLng last;
   for (uint32_t i = 0; i < count; ++i) {
     S2LatLng ll;
     if (!r.ReadLatLng(ll)) {
-      THROW_SQL_ERROR(ERR_MSG("WKB: truncated LineString vertex ", i));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                      ERR_MSG("WKB: truncated LineString vertex ", i));
     }
-    if (cache.empty() || cache.back() != ll) {
-      cache.push_back(ll);
+    if (points.empty() || last != ll) {
+      points.push_back(ll.ToPoint());
+      last = ll;
     }
   }
-  if (count > 1 && cache.size() == 1) {
-    THROW_SQL_ERROR(ERR_MSG("WKB: LineString has identical vertices only"));
+  if (count > 1 && points.size() == 1) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("WKB: LineString has identical vertices only"));
   }
+  S2Polyline line{points, S2Debug::DISABLE};
+  if (r.cursor().NeedsValidation() && !line.IsValid()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("WKB: LineString is not a valid S2Polyline"));
+  }
+  return line;
 }
 
 // Polygon = ring count + (ring = vertex count + vertices). First ring is
@@ -293,7 +272,8 @@ void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
   uint32_t ring_count;
   if (!r.ReadCount(ring_count,
                    sizeof(uint32_t) + kMinRingVertices * r.PointSize())) {
-    THROW_SQL_ERROR(ERR_MSG("WKB: truncated Polygon ring count"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                    ERR_MSG("WKB: truncated Polygon ring count"));
   }
   irs::containers::ReserveMore(out, ring_count);
   S2Loop* first = nullptr;
@@ -302,10 +282,12 @@ void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
     if (!r.ReadCount(vcount, r.PointSize()) ||
         !std::in_range<int32_t>(vcount)) {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
         ERR_MSG("WKB: truncated Polygon ring-", i, " vertex count"));
     }
     if (vcount < kMinRingVertices) {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("WKB: Polygon ring must have >= 4 vertices (closed); ring ", i,
                 " has ", vcount));
     }
@@ -318,6 +300,7 @@ void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
     for (uint32_t v = 0; v < vcount; ++v) {
       if (!r.ReadLatLng(ll)) {
         THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
           ERR_MSG("WKB: truncated Polygon ring-", i, " vertex ", v));
       }
       west = std::min(west, ll.lng().radians());
@@ -332,6 +315,7 @@ void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
     if (r.cursor().NeedsValidation() &&
         (loop->is_empty_or_full() || !loop->IsValid())) {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("WKB: Polygon ring-", i, " is not a valid ", "S2 loop"));
     }
     auto* current = loop.get();
@@ -348,14 +332,12 @@ void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
       current->Invert();
       if (r.cursor().NeedsValidation() && !first->Contains(*current)) {
         THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("WKB: Polygon ring-", i, " is not a hole in the outer ring"));
       }
     }
   }
 }
-
-template<typename R>
-void ParseGeometry(R& r, ShapeContainer& region);
 
 template<typename R>
 void ParsePoint(R& r, ShapeContainer& region) {
@@ -366,18 +348,9 @@ void ParsePoint(R& r, ShapeContainer& region) {
 
 template<typename R>
 void ParseLineString(R& r, ShapeContainer& region) {
-  std::vector<S2LatLng> verts;
-  ReadLineStringVertices(r, verts);
-  std::vector<S2Point> pts;
-  pts.reserve(verts.size());
-  for (const auto& ll : verts) {
-    pts.push_back(ll.ToPoint());
-  }
-  auto line = std::make_unique<S2Polyline>(pts, S2Debug::DISABLE);
-  if (r.cursor().NeedsValidation() && !line->IsValid()) {
-    THROW_SQL_ERROR(ERR_MSG("WKB: LineString is not a valid S2Polyline"));
-  }
-  region.reset(std::move(line), ShapeContainer::Type::S2Polyline);
+  std::vector<S2Point> points;
+  region.reset(std::make_unique<S2Polyline>(ReadPolyline(r, points)),
+               ShapeContainer::Type::S2Polyline);
 }
 
 std::unique_ptr<S2Polygon> MakePolygon(
@@ -388,6 +361,7 @@ std::unique_ptr<S2Polygon> MakePolygon(
   if (S2Error error; validate && poly->FindValidationError(&error)) {
     const auto kind = type == WkbType::Polygon ? "Polygon" : "MultiPolygon";
     THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("WKB: ", kind, " is not a valid S2 polygon: ", error.message()));
   }
   return poly;
@@ -401,93 +375,74 @@ void ParsePolygon(R& r, ShapeContainer& region) {
                ShapeContainer::Type::S2Polygon);
 }
 
+template<WkbType Member, typename R>
+uint32_t ReadMemberCount(R& r, size_t min_size) {
+  uint32_t count;
+  if (!r.ReadCount(count, kWkbHeaderSize + min_size)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+      ERR_MSG("WKB: truncated Multi", magic_enum::enum_name(Member), " count"));
+  }
+  return count;
+}
+
 // Each Multi* member is a complete WKB sub-geometry with its own
 // byte-order byte. WithGeometryReader consumes that BOM, resolves
 // Byteswap at compile time, and constructs a fresh WkbReader<Sub>
 // over the parent's cursor for the duration of the sub-parse. The
 // outer reader (`r`) is unused inside the lambda but its cursor flows
 // through transparently.
-template<typename R>
-void ParseMultiPoint(R& r, ShapeContainer& region) {
-  uint32_t count;
-  if (!r.ReadCount(count, kWkbHeaderSize + kWkbPointSize)) {
-    THROW_SQL_ERROR(ERR_MSG("WKB: truncated MultiPoint count"));
-  }
-  auto multi = std::make_unique<S2MultiPointRegion>();
-  multi->Impl().reserve(count);
+template<WkbType Member, typename R, typename Func>
+void ForEachMember(R& r, uint32_t count, Func&& func) {
   for (uint32_t i = 0; i < count; ++i) {
     WithGeometryReader(r.cursor(), [&]<typename Sub>(Sub& sub) {
-      WkbType sub_type;
-      ReadHeader(sub, sub_type);
-      if (sub_type != WkbType::Point) {
+      WkbType type;
+      ReadHeader(sub, type);
+      if (type != Member) {
+        constexpr auto kName = magic_enum::enum_name(Member);
         THROW_SQL_ERROR(
-          ERR_MSG("WKB: MultiPoint member ", i, " is not a Point"));
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("WKB: Multi", kName, " member ", i, " is not a ", kName));
       }
-      S2LatLng ll;
-      ReadPoint(sub, ll);
-      multi->Impl().push_back(ll.ToPoint());
+      func(sub);
     });
   }
+}
+
+template<typename R>
+void ParseMultiPoint(R& r, ShapeContainer& region) {
+  const auto count = ReadMemberCount<WkbType::Point>(r, kWkbPointSize);
+  auto multi = std::make_unique<S2MultiPointRegion>();
+  multi->Impl().reserve(count);
+  ForEachMember<WkbType::Point>(r, count, [&](auto& sub) {
+    S2LatLng ll;
+    ReadPoint(sub, ll);
+    multi->Impl().push_back(ll.ToPoint());
+  });
   region.reset(std::move(multi), ShapeContainer::Type::S2Multipoint);
 }
 
 template<typename R>
 void ParseMultiLineString(R& r, ShapeContainer& region) {
-  uint32_t count;
-  if (!r.ReadCount(count, kWkbHeaderSize + sizeof(uint32_t))) {
-    THROW_SQL_ERROR(ERR_MSG("WKB: truncated MultiLineString count"));
-  }
+  const auto count = ReadMemberCount<WkbType::LineString>(r, sizeof(uint32_t));
   auto multi = std::make_unique<S2MultiPolylineRegion>();
   multi->Impl().reserve(count);
-  // Reused across sub-iterations so per-line scratch allocations don't
-  // hit the allocator inside the loop.
-  std::vector<S2LatLng> verts;
-  for (uint32_t i = 0; i < count; ++i) {
-    WithGeometryReader(r.cursor(), [&]<typename Sub>(Sub& sub) {
-      WkbType sub_type;
-      ReadHeader(sub, sub_type);
-      if (sub_type != WkbType::LineString) {
-        THROW_SQL_ERROR(
-          ERR_MSG("WKB: MultiLineString member ", i, " is not a LineString"));
-      }
-      ReadLineStringVertices(sub, verts);
-      std::vector<S2Point> pts;
-      pts.reserve(verts.size());
-      for (const auto& ll : verts) {
-        pts.push_back(ll.ToPoint());
-      }
-      S2Polyline line{pts, S2Debug::DISABLE};
-      if (sub.cursor().NeedsValidation() && !line.IsValid()) {
-        THROW_SQL_ERROR(ERR_MSG("WKB: MultiLineString member ", i,
-                                " is not a valid S2Polyline"));
-      }
-      multi->Impl().push_back(std::move(line));
-    });
-  }
+  std::vector<S2Point> points;
+  ForEachMember<WkbType::LineString>(r, count, [&](auto& sub) {
+    multi->Impl().push_back(ReadPolyline(sub, points));
+  });
   region.reset(std::move(multi), ShapeContainer::Type::S2Multipolyline);
 }
 
 template<typename R>
 void ParseMultiPolygon(R& r, ShapeContainer& region) {
-  uint32_t count;
-  if (!r.ReadCount(count, kWkbHeaderSize + sizeof(uint32_t))) {
-    THROW_SQL_ERROR(ERR_MSG("WKB: truncated MultiPolygon count"));
-  }
+  const auto count = ReadMemberCount<WkbType::Polygon>(r, sizeof(uint32_t));
   // Flatten all member loops into one S2Polygon -- S2 handles disjoint
   // polygons natively through S2Polygon::InitNested.
   std::vector<std::unique_ptr<S2Loop>> all_loops;
   all_loops.reserve(count);
-  for (uint32_t i = 0; i < count; ++i) {
-    WithGeometryReader(r.cursor(), [&]<typename Sub>(Sub& sub) {
-      WkbType sub_type;
-      ReadHeader(sub, sub_type);
-      if (sub_type != WkbType::Polygon) {
-        THROW_SQL_ERROR(
-          ERR_MSG("WKB: MultiPolygon member ", i, " is not a Polygon"));
-      }
-      ReadPolygonLoops(sub, all_loops);
-    });
-  }
+  ForEachMember<WkbType::Polygon>(
+    r, count, [&](auto& sub) { ReadPolygonLoops(sub, all_loops); });
   region.reset(
     MakePolygon(std::move(all_loops), WkbType::MultiPolygon, r.cursor()),
     ShapeContainer::Type::S2Polygon);
@@ -511,9 +466,11 @@ void ParseGeometry(R& r, ShapeContainer& region) {
     case WkbType::MultiPolygon:
       return ParseMultiPolygon(r, region);
     case WkbType::GeometryCollection:
-      THROW_SQL_ERROR(ERR_MSG("WKB: GeometryCollection is not supported"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("WKB: GeometryCollection is not supported"));
   }
-  THROW_SQL_ERROR(ERR_MSG("WKB: unreachable geometry type"));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("WKB: unreachable geometry type"));
 }
 
 bool ParseWkb(WkbCursor cursor, ShapeContainer& region) {
@@ -521,10 +478,11 @@ bool ParseWkb(WkbCursor cursor, ShapeContainer& region) {
     WithGeometryReader(cursor,
                        [&]<typename R>(R& r) { ParseGeometry(r, region); });
     if (cursor.NeedsValidation() && !S2::IsUnitLength(region.centroid())) {
-      THROW_SQL_ERROR(ERR_MSG("WKB: degenerate geometry has no centroid"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("WKB: degenerate geometry has no centroid"));
     }
     return true;
-  } catch (const irs::SqlException&) {
+  } catch (const irs::SqlError&) {
     return false;
   }
 }

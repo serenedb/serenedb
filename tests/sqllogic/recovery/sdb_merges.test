@@ -252,7 +252,7 @@ mrg_held
 # turned on again, it waits from then on, not from before it was turned off
 connection default
 statement ok
-CREATE TEMP TABLE mrg_resumed AS SELECT now() AS at;
+CREATE TEMP TABLE mrg_resumed WITH (compaction_interval = 0) AS SELECT now() AS at;
 
 connection default
 statement ok
@@ -531,3 +531,33 @@ SELECT (SELECT count(*) FROM sdb_merges
 ----
 running	finished
 0	0
+
+# A merge of rows in memory keeps the deleted ones, and its live rows leave them out.
+connection default
+statement ok
+CREATE TABLE mrg_pieces (id INTEGER) WITH (compaction_interval = 0, row_group_size = 2048);
+
+loop i 0 7
+
+connection default
+statement ok
+INSERT INTO mrg_pieces SELECT n FROM range(256) t(n);
+
+endloop
+
+connection default
+statement count 70
+DELETE FROM mrg_pieces WHERE id < 10;
+
+connection default
+statement ok
+INSERT INTO mrg_pieces SELECT n FROM range(256) t(n);
+
+connection default
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT outcome, input_docs, input_live_docs, output_docs, estimated_bytes = input_bytes AS keeps_all
+FROM sdb_merges_history
+WHERE relation_id = 'mrg_pieces'::regclass AND origin = 'pieces';
+----
+outcome	input_docs	input_live_docs	output_docs	keeps_all
+merged	2048	1978	2048	t

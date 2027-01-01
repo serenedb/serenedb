@@ -20,14 +20,12 @@ namespace duckdb {
 
 PhysicalUnion::PhysicalUnion(
   PhysicalPlan& physical_plan, std::vector<LogicalType> types_p,
-  const ArenaLinkedList<std::reference_wrapper<PhysicalOperator>>& children_p,
+  std::span<const std::reference_wrapper<PhysicalOperator>> children_p,
   idx_t estimated_cardinality, bool allow_out_of_order)
   : PhysicalOperator(physical_plan, PhysicalOperatorType::UNION,
                      std::move(types_p), estimated_cardinality),
     allow_out_of_order(allow_out_of_order) {
-  for (auto& child : children_p) {
-    children.push_back(child);
-  }
+  children.append_range(children_p);
 }
 
 //===--------------------------------------------------------------------===//
@@ -81,7 +79,7 @@ void PhysicalUnion::BuildPipelines(Pipeline& current,
   for (idx_t i = 0; i + 1 < children.size(); i++) {
     auto& union_pipeline =
       meta_pipeline.CreateUnionPipeline(current, order_matters);
-    union_pipelines.push_back(union_pipeline);
+    union_pipelines.emplace_back(union_pipeline);
   }
   // continue with the current pipeline
   auto child = children.begin();
@@ -138,7 +136,7 @@ PhysicalUnion::GetSources() const {
   std::vector<std::reference_wrapper<const PhysicalOperator>> result;
   for (auto& child : children) {
     auto child_sources = child.get().GetSources();
-    result.insert(result.end(), child_sources.begin(), child_sources.end());
+    result.append_range(child_sources);
   }
   return result;
 }

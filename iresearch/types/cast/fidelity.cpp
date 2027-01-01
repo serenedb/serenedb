@@ -48,8 +48,7 @@ bool HoldsEveryDecimal(const LogicalType& source_type,
   uint8_t source_width, source_scale, target_width, target_scale;
   source_type.GetDecimalProperties(source_width, source_scale);
   target_type.GetDecimalProperties(target_width, target_scale);
-  const bool is_huge = source_type.id() == LogicalTypeId::HUGEINT ||
-                       source_type.id() == LogicalTypeId::UHUGEINT;
+  const bool is_huge = LogicalType::Is128Bit(source_type.id());
   const auto source_digits = source_width - source_scale + int(is_huge);
   const auto target_digits =
     target_width - target_scale - int(target_type.IsIntegral());

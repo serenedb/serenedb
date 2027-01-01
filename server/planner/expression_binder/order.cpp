@@ -15,6 +15,8 @@
 #include <utility>
 
 #include "iresearch/runtime/client_config.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/collate.hpp"
 #include "server/parser/expression/columnref.hpp"
@@ -33,9 +35,6 @@
 
 namespace duckdb {
 
-OrderBinder::OrderBinder(std::vector<std::reference_wrapper<Binder>> binders,
-                         SelectBindState& bind_state)
-  : binders(std::move(binders)), extra_list(nullptr), bind_state(bind_state) {}
 OrderBinder::OrderBinder(std::vector<std::reference_wrapper<Binder>> binders,
                          SelectNode& node, SelectBindState& bind_state)
   : binders(std::move(binders)), bind_state(bind_state) {
@@ -62,9 +61,10 @@ std::unique_ptr<Expression> OrderBinder::CreateProjectionReference(
 std::unique_ptr<Expression> OrderBinder::CreateExtraReference(
   std::unique_ptr<ParsedExpression> expr) {
   if (!extra_list) {
-    throw InternalException("CreateExtraReference called without extra_list");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("CreateExtraReference called without extra_list"));
   }
-  bind_state.projection_map[*expr] = extra_list->size();
+  bind_state.projection_map[ExpressionKey(*expr)] = extra_list->size();
   auto result = CreateProjectionReference(*expr, extra_list->size());
   extra_list->push_back(std::move(expr));
   return result;
@@ -86,11 +86,13 @@ optional_idx OrderBinder::TryGetProjectionReference(
           Settings::Get<OrderByNonIntegerLiteralSetting>(
             binders[0].get().context);
         if (!order_by_non_integer_literal) {
-          throw BinderException(
-            expr,
-            "%s non-integer literal has no effect.\n* SET "
-            "order_by_non_integer_literal=true to allow this behavior.",
-            query_component);
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_SYNTAX_ERROR),
+            ERR_MSG(
+              query_component,
+              " non-integer literal has no effect.\n* SET "
+              "order_by_non_integer_literal=true to allow this behavior."),
+            CURSOR_POS(expr));
         }
         break;
       }
@@ -176,8 +178,10 @@ std::unique_ptr<Expression> OrderBinder::Bind(
       break;
     }
     case ExpressionClass::PARAMETER: {
-      throw ParameterNotAllowedException("Parameter not supported in %s clause",
-                                         query_component);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Parameter not supported in ", query_component, " clause"),
+        CURSOR_POS(*expr));
     }
     case ExpressionClass::COLLATE: {
       auto& collation = downCast<CollateExpression>(*expr);
@@ -197,26 +201,30 @@ std::unique_ptr<Expression> OrderBinder::Bind(
   }
   // first check if the ORDER BY clause already points to an entry in the
   // projection list
-  auto entry = bind_state.projection_map.find(*expr);
+  auto entry = bind_state.projection_map.find(ExpressionKey(*expr));
   if (entry != bind_state.projection_map.end()) {
     if (entry->second == DConstants::INVALID_INDEX) {
-      throw BinderException("Ambiguous reference to column");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN),
+                      ERR_MSG("Ambiguous reference to column"));
     }
     // there is a matching entry in the projection list
     // just point to that entry
     if (auto recorder = binders[0].get().GetRecorder()) {
-      recorder->SameAs(*expr, entry->first.get());
+      recorder->SameAs(*expr, entry->first.Get());
     }
     bind_state.NoteItem(binders[0], entry->second);
     return CreateProjectionReference(*expr, entry->second);
   }
   if (!extra_list) {
     // no extra list specified: we cannot push an extra ORDER BY clause
-    throw BinderException(
-      "Could not ORDER BY column \"%s\": add the expression/function to every "
-      "SELECT, or move "
-      "the UNION into a FROM clause.",
-      expr->ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(expr->GetExpressionClass() == ExpressionClass::COLUMN_REF
+                 ? ERRCODE_UNDEFINED_COLUMN
+                 : ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Could not ORDER BY column \"", expr->ToString(),
+              "\": add the expression/function to every SELECT, or move the "
+              "UNION into a FROM clause."),
+      CURSOR_POS(*expr));
   }
   // otherwise we need to push the ORDER BY entry into the select list
   return CreateExtraReference(std::move(expr));

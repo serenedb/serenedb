@@ -159,6 +159,7 @@ struct Md5Kernel {
   static constexpr size_t kDigestSize = Md5::kDigestSize;
   static constexpr size_t kWords = 4;
   static constexpr size_t kGroups = 2;
+  static constexpr size_t kSteps = 64;
   static constexpr bool kBigEndian = false;
   static constexpr std::array<uint32_t, kWords> kInitial = {
     0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476};
@@ -225,22 +226,6 @@ struct Md5Kernel {
                         (words[group * 16 + WordOf(kStep)] + kSine[kStep]));
     }
   }
-
-  IRS_FORCE_INLINE static void Compress(State& state,
-                                        const uint8_t* const* blocks) {
-    std::array<Vec, 16 * kGroups> words;
-    for (size_t group = 0; group < kGroups; ++group) {
-      Gather<kBigEndian>(blocks + group * N, words.data() + group * 16);
-    }
-    State s = state;
-    [&]<size_t... kSteps> [[gnu::always_inline]] (
-      std::index_sequence<kSteps...>) {
-      (Step<kSteps>(s, words.data()), ...);
-    }(std::make_index_sequence<64>{});
-    for (size_t i = 0; i < state.size(); ++i) {
-      state[i] += s[i];
-    }
-  }
 };
 
 template<size_t N>
@@ -250,6 +235,7 @@ struct Sha1Kernel {
   static constexpr size_t kDigestSize = Sha1::kDigestSize;
   static constexpr size_t kWords = 5;
   static constexpr size_t kGroups = 1;
+  static constexpr size_t kSteps = 80;
   static constexpr bool kBigEndian = true;
   static constexpr std::array<uint32_t, kWords> kInitial = {
     0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0};
@@ -281,20 +267,6 @@ struct Sha1Kernel {
     s[kE] += mix + Rotl<5>(s[kA]) + (w[kStep % 16] + kRound[kStep / 20]);
     s[kB] = Rotl<30>(s[kB]);
   }
-
-  IRS_FORCE_INLINE static void Compress(State& state,
-                                        const uint8_t* const* blocks) {
-    std::array<Vec, 16> w;
-    Gather<kBigEndian>(blocks, w.data());
-    State s = state;
-    [&]<size_t... kSteps> [[gnu::always_inline]] (
-      std::index_sequence<kSteps...>) {
-      (Step<kSteps>(s, w.data()), ...);
-    }(std::make_index_sequence<80>{});
-    for (size_t i = 0; i < state.size(); ++i) {
-      state[i] += s[i];
-    }
-  }
 };
 
 template<size_t N>
@@ -304,6 +276,7 @@ struct Sha256Kernel {
   static constexpr size_t kDigestSize = Sha256::kDigestSize;
   static constexpr size_t kWords = 8;
   static constexpr size_t kGroups = 1;
+  static constexpr size_t kSteps = 64;
   static constexpr bool kBigEndian = true;
   static constexpr std::array<uint32_t, kWords> kInitial = {
     0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
@@ -351,25 +324,28 @@ struct Sha256Kernel {
     s[kD] += first;
     s[kH] = first + second;
   }
-
-  IRS_FORCE_INLINE static void Compress(State& state,
-                                        const uint8_t* const* blocks) {
-    std::array<Vec, 16> w;
-    Gather<kBigEndian>(blocks, w.data());
-    State s = state;
-    [&]<size_t... kSteps> [[gnu::always_inline]] (
-      std::index_sequence<kSteps...>) {
-      (Step<kSteps>(s, w.data()), ...);
-    }(std::make_index_sequence<64>{});
-    for (size_t i = 0; i < state.size(); ++i) {
-      state[i] += s[i];
-    }
-  }
 };
 
 template<typename Kernel>
+IRS_FORCE_INLINE void Compress(typename Kernel::State& state,
+                               const uint8_t* const* blocks) {
+  std::array<typename Kernel::Vec, 16 * Kernel::kGroups> words;
+  for (size_t group = 0; group < Kernel::kGroups; ++group) {
+    Gather<Kernel::kBigEndian>(blocks + group * Kernel::kLanes,
+                               words.data() + group * 16);
+  }
+  auto s = state;
+  [&]<size_t... kStep> [[gnu::always_inline]] (std::index_sequence<kStep...>) {
+    (Kernel::template Step<kStep>(s, words.data()), ...);
+  }(std::make_index_sequence<Kernel::kSteps>{});
+  for (size_t i = 0; i < state.size(); ++i) {
+    state[i] += s[i];
+  }
+}
+
+template<typename Kernel>
 struct Lanes {
-  using Vec = typename Kernel::Vec;
+  using Vec = Kernel::Vec;
   using Result = Digest<Kernel::kDigestSize>;
   static constexpr size_t kLanes = Kernel::kLanes * Kernel::kGroups;
 
@@ -451,7 +427,7 @@ struct Lanes {
             : tails[lane].data() +
                 (std::min(block, last[lane]) - full[lane]) * kBlockSize;
       }
-      Kernel::Compress(state, pointers.data());
+      Compress<Kernel>(state, pointers.data());
       uint64_t done = 0;
       for (size_t lane = 0; lane < kLanes; ++lane) {
         done |= uint64_t{last[lane] == block} << lane;

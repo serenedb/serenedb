@@ -31,7 +31,7 @@ void ArrowStructData::Initialize(ArrowAppendData& result,
 }
 
 void ArrowStructData::Append(ArrowAppendData& append_data, const Vector& input,
-                             idx_t from, idx_t to, idx_t input_size) {
+                             idx_t from, idx_t to) {
   UnifiedVectorFormat format;
   input.ToUnifiedFormat(format);
   idx_t size = to - from;
@@ -41,7 +41,7 @@ void ArrowStructData::Append(ArrowAppendData& append_data, const Vector& input,
   for (idx_t child_idx = 0; child_idx < children.size(); child_idx++) {
     auto& child = children[child_idx];
     auto& child_data = *append_data.child_data[child_idx];
-    child_data.AppendChild(child, from, to, input_size);
+    child_data.append_vector(child_data, child, from, to);
   }
   append_data.row_count += size;
 }
@@ -51,14 +51,9 @@ void ArrowStructData::Finalize(ArrowAppendData& append_data,
   result->n_buffers = 1;
 
   auto& child_types = StructType::GetChildTypes(type);
-  ArrowAppender::AddChildren(append_data, child_types.size());
-  result->children = append_data.child_pointers.data();
-  result->n_children = NumericCast<int64_t>(child_types.size());
-  for (idx_t i = 0; i < child_types.size(); i++) {
-    auto& child_type = child_types[i].second;
-    append_data.child_arrays[i] = *ArrowAppender::FinalizeChild(
-      child_type, std::move(append_data.child_data[i]));
-  }
+  append_data.FinalizeChildren(*result, [&](idx_t i) -> const LogicalType& {
+    return child_types[i].second;
+  });
 }
 
 }  // namespace duckdb

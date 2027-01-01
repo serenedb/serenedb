@@ -22,8 +22,8 @@ sdb_unity_sources(
 sdb_unity_sources(
     iresearch
     io_cache
+    cache/cached_file.cpp
     cache/caching_file_system.cpp
-    cache/caching_file_system_wrapper.cpp
     cache/external_file_cache.cpp
     cache/external_file_cache_util.cpp
     cache/file_buffer_handle_group.cpp
@@ -45,6 +45,7 @@ sdb_unity_sources(
     files/compression_type.cpp
     files/concurrent_read.cpp
     files/file_list.cpp
+    files/file_range.cpp
     files/file_system.cpp
     files/gzip_file_system.cpp
     files/handle_file_writer.cpp

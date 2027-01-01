@@ -24,7 +24,6 @@
 #include <ranges>
 #include <span>
 
-#include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizers/keyword.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/compiler.hpp"
@@ -207,8 +206,8 @@ bool ShingleTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
   return fill(_sub->tokens);
 }
 
-bool ShingleTokenizer::FillTokens(std::span<const duckdb::string_t> tokens,
-                                  TokenSink& sink, FillCtx ctx) {
+void ShingleTokenizer::FillTokens(std::span<const duckdb::string_t> tokens,
+                                  TokenSink& sink) {
   struct TokenList {
     std::span<const duckdb::string_t> values;
 
@@ -216,14 +215,14 @@ bool ShingleTokenizer::FillTokens(std::span<const duckdb::string_t> tokens,
     static auto pos() noexcept { return std::views::iota(uint32_t{1}); }
   };
 
-  return ResolveValues(
-    [&](auto layout_tag, auto unigrams_tag, auto frequent_tag)
-      IRS_FORCE_INLINE {
-        EmitBaseTokens<layout_tag(), unigrams_tag(), frequent_tag()>(
-          nullptr, sink, TokenList{tokens});
-        return true;
-      },
-    ctx.layout, OutputUnigrams(), HasFrequentWords());
+  const TokenList list{tokens};
+  if (HasFrequentWords()) {
+    EmitBaseTokens<TokenLayout::Terms, true, true>(nullptr, sink, list);
+  } else if (OutputUnigrams()) {
+    EmitBaseTokens<TokenLayout::Terms, true, false>(nullptr, sink, list);
+  } else {
+    EmitBaseTokens<TokenLayout::Terms, false, false>(nullptr, sink, list);
+  }
 }
 
 template class TypedTokenizer<ShingleTokenizer>;

@@ -197,7 +197,7 @@ constexpr irs::doc_id_t kSegment = 8'000'000;
 TEST(SegmentFoldsTest, a_list_is_costed_by_the_docs_between_its_ends) {
   const auto extent = [](uint32_t docs, irs::doc_id_t span) {
     const auto terms = Lists(1, docs, span);
-    return irs::detail::SumExtents(std::span{terms}, kSegment);
+    return irs::detail::SumExtents(std::span{terms}, kSegment, kSegment);
   };
   const auto one = extent(1, 1);
   EXPECT_EQ(1, one.read);
@@ -240,10 +240,25 @@ TEST(SegmentFoldsTest, plans_of_one_segment_measure_the_lists_once) {
   EXPECT_GT(before, read());
 }
 
+TEST(SegmentFoldsTest, threads_join_when_each_reads_its_own_range) {
+  const auto joins = [](size_t lists, uint32_t docs, double threads) {
+    const auto terms = Lists(lists, docs, kSegment);
+    SegmentFolds folds{1 / threads, threads};
+    const FoldReachScope reach{{kUnitDocs, &folds}};
+    return irs::detail::SharedFoldIsFaster(std::span{terms}, 1 / threads,
+                                           kSegment);
+  };
+  for (const double threads : {2.0, 3.0, 4.0, 16.0}) {
+    SCOPED_TRACE(threads);
+    EXPECT_TRUE(joins(200, 28'000, threads));
+    EXPECT_FALSE(joins(2, 200, threads));
+  }
+}
+
 TEST(SegmentFoldsTest, a_row_is_asked_about_until_a_list_has_it) {
   const auto probe = [](size_t lists, uint32_t docs) {
     const auto terms = Lists(lists, docs, kSegment);
-    return irs::detail::SumExtents(std::span{terms}, kSegment).probe;
+    return irs::detail::SumExtents(std::span{terms}, kSegment, kSegment).probe;
   };
   EXPECT_EQ(probe(1, 1), probe(1, kSegment / 2));
   EXPECT_EQ(1.5 * probe(1, 1), probe(2, kSegment / 2));

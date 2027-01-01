@@ -56,6 +56,7 @@ H AbslHashValue(H h, const FoldKey& key) {
 struct ListExtents {
   double docs = 0;
   double read = 0;
+  double long_read = 0;
   double windows = 0;
   double probe = 0;
   double build = 0;

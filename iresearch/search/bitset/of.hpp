@@ -233,8 +233,14 @@ uint64_t SumDocs(Terms terms) noexcept {
   return docs;
 }
 
+inline uint64_t DocsOfLongList(double ranges) noexcept {
+  constexpr double kDocsPerRange = doc_limits::kBlockSize / 2;
+  return static_cast<uint64_t>(kDocsPerRange * ranges);
+}
+
 template<typename Terms>
-ListExtents SumExtents(Terms terms, doc_id_t docs_count) noexcept {
+ListExtents SumExtents(Terms terms, doc_id_t docs_count,
+                       uint64_t docs_of_long) noexcept {
   ListExtents sum;
   sum.build = static_cast<double>(SegmentWords(docs_count));
   const auto share_of_doc = 1.0 / static_cast<double>(docs_count);
@@ -244,16 +250,19 @@ ListExtents SumExtents(Terms terms, doc_id_t docs_count) noexcept {
     const uint64_t docs = meta.docs_count;
     const uint64_t span = meta.last - meta.first + 1;
     sum.docs += static_cast<double>(docs);
+    double read = 0;
     if (DensePosting(docs, static_cast<uint32_t>(span))) {
       const auto blocks = static_cast<double>(docs / doc_limits::kBlockSize);
-      sum.read +=
+      read =
         static_cast<double>(SegmentWords(static_cast<uint32_t>(span))) + blocks;
       if (!DensePosting(docs, docs_count)) {
         sum.build += kPlanClusterCost * blocks;
       }
     } else {
-      sum.read += static_cast<double>(docs + (docs > 2 ? kPlanReadCost : 0));
+      read = static_cast<double>(docs + (docs > 2 ? kPlanReadCost : 0));
     }
+    sum.read += read;
+    sum.long_read += docs >= docs_of_long ? read : 0;
     sum.windows += static_cast<double>(std::min(docs, span / kWindowDocs + 1));
     sum.probe +=
       left * (kPlanMissCost +
@@ -329,27 +338,38 @@ FoldKey TermsKey(Terms terms) noexcept {
   return {.terms = terms.data(), .term_count = terms.size()};
 }
 
+inline constexpr double kFewThreads = 4;
+
 template<typename Terms>
 ListExtents ExtentsOf(Terms terms, doc_id_t docs_count) {
-  const auto sum = [&] { return SumExtents(terms, docs_count); };
   auto* const folds = gFoldReach.folds;
+  const auto threads = folds ? folds->Threads() : 1.0;
+  const auto sum = [&] {
+    return SumExtents(
+      terms, docs_count,
+      DocsOfLongList(threads <= kFewThreads ? std::ceil(threads)
+                                            : JointFold::kMostRanges));
+  };
   return folds ? folds->Extents(TermsKey(terms), sum) : sum();
 }
 
 inline bool EachReadsAllLists(double read, double threads) noexcept {
-  return threads <= 4 || read <= kMostReadByEach;
+  return threads <= kFewThreads || read <= kMostReadByEach;
 }
 
-inline double OwnPartOfFold(double read) noexcept {
+inline double OwnReadOfFold(const ListExtents& lists) noexcept {
   constexpr double kSplitCost = 2;
   const auto* const folds = gFoldReach.folds;
-  if (!folds || folds->Threads() < 2 || read < 2 * kLeastJointRead) {
-    return 1.0;
+  if (!folds || folds->Threads() < 2 || lists.read < 2 * kLeastJointRead) {
+    return lists.read;
   }
   const auto threads = folds->Threads();
-  return EachReadsAllLists(read, threads)
-           ? (1.0 + 1.0 / threads) / 2
-           : kSplitCost / std::min(threads, read / kReadPerFiller);
+  const auto part_of_short =
+    EachReadsAllLists(lists.read, threads)
+      ? (1.0 + 1.0 / threads) / 2
+      : kSplitCost / std::min(threads, lists.read / kReadPerFiller);
+  return lists.long_read / threads +
+         (lists.read - lists.long_read) * part_of_short;
 }
 
 template<typename Terms>
@@ -357,8 +377,8 @@ bool SharedFoldIsFaster(Terms terms, double share, doc_id_t docs_count) {
   const auto lists = ExtentsOf(terms, docs_count);
   const auto planned = kPlanListCost * static_cast<double>(terms.size()) +
                        kPlanVisitCost * share * lists.windows;
-  const auto extra = std::max(OwnPartOfFold(lists.read) - share, 0.0);
-  return planned >= kFoldMargin * (extra * lists.read + lists.build);
+  const auto extra = std::max(OwnReadOfFold(lists) - share * lists.read, 0.0);
+  return planned >= kFoldMargin * (extra + lists.build);
 }
 
 template<typename Terms>
@@ -386,8 +406,7 @@ bool FoldProbeIsFaster(std::span<const Term> terms, double interrogations,
   const auto probed =
     kPlanListCost * (1.0 - share) * static_cast<double>(terms.size()) +
     share * interrogations * lists.probe;
-  return probed >=
-         margin * (OwnPartOfFold(lists.read) * lists.read + lists.build);
+  return probed >= margin * (OwnReadOfFold(lists) + lists.build);
 }
 
 template<typename Term>
@@ -551,7 +570,6 @@ FoldSplit SplitFold(std::span<const Term> terms, double threads,
   constexpr uint32_t kLeastRanges = 16;
   constexpr uint64_t kRangesPerThread = 4;
   constexpr uint64_t kPartsPerThread = 8;
-  constexpr uint64_t kDocsPerRange = doc_limits::kBlockSize / 2;
   constexpr uint64_t kWordsPerRead = 4;
   const auto workers = static_cast<uint64_t>(std::ceil(threads));
   const auto read = SumDocs(terms) + kPlanReadCost * terms.size();
@@ -581,7 +599,7 @@ FoldSplit SplitFold(std::span<const Term> terms, double threads,
   }
   while (split.long_lists != terms.size() &&
          CookieOf(terms[split.long_lists]).docs_count >=
-           kDocsPerRange * split.ranges) {
+           DocsOfLongList(split.ranges)) {
     ++split.long_lists;
   }
   if (!reads_all) {

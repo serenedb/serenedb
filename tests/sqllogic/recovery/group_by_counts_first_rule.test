@@ -1,6 +1,6 @@
 control substitution on
 
-# description: GROUP BY ... ORDER BY count(*) DESC LIMIT counts its keys first where many rows belong to rare groups, also behind a WHERE that keeps a part of every row group, and reads the table once where there are few groups, up to about 40,000 equally frequent ones, where nearly all rows belong to frequent groups or a large part of them to the groups of the result, where the rows are few for the number of threads, of which 64 count at most, where a WHERE keeps few rows or only a few row groups, and where the table is small; a table whose first rows all have one key counts first; a prepared statement decides anew each time it is executed; a rare key with the greatest of all hashes doesn't bring a second plain read
+# description: GROUP BY ... ORDER BY count(*) DESC LIMIT counts its keys first where many rows belong to rare groups, also behind a WHERE that keeps a part of every row group, and reads the table once where there are few groups, up to about 40,000 equally frequent ones, where nearly all rows belong to frequent groups or a large part of them to the groups of the result, where the rows are few for the threads that read them, never more than there are row groups, where a WHERE keeps few rows or only a few row groups, and where the table is small; a table whose first rows all have one key counts first; a prepared statement decides anew each time it is executed; a rare key with the greatest of all hashes doesn't bring a second plain read
 
 statement ok
 CREATE TABLE shapes WITH (row_group_size = 8192) AS
@@ -18,6 +18,9 @@ FROM (SELECT *, CASE WHEN h2 % 100 < 60 THEN 'often' || h3 % 10 WHEN h2 % 100 < 
 
 statement ok
 CREATE TABLE small_shapes AS SELECT rare FROM shapes LIMIT 25000;
+
+statement ok
+CREATE TABLE few_row_groups AS SELECT rare FROM shapes;
 
 statement ok
 CREATE TABLE sparse AS SELECT i * 1000003 AS rare, CASE WHEN i % 200 = 7 THEN 1 WHEN i // 2048 % 200 = 5 THEN 2 ELSE i % 2 * 3 END AS kind FROM range(6000000) r(i);
@@ -111,7 +114,7 @@ statement ok
 SET profiling_output = '${__TEST_DIR__}/counts_first.json';
 
 query
-SELECT count(*) AS rows FROM (SELECT rare, count(*), sum(duration), min(duration), max(duration), sum(percent), max(percent) FROM shapes GROUP BY rare ORDER BY count(*) DESC LIMIT 10) q;
+SELECT count(*) AS rows FROM (SELECT rare, count(*) FROM few_row_groups GROUP BY rare ORDER BY count(*) DESC LIMIT 10) q;
 ----
 rows
 10

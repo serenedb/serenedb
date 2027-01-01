@@ -97,7 +97,8 @@ inline constexpr auto kSpread = [] {
 template<typename V>
 IRS_FORCE_INLINE V Spread(const V& words, size_t mask) noexcept {
   if constexpr (simd::kLanes<V> == 4) {
-    mask = 3 * (mask & 1 | (mask & 2) << 1 | (mask & 4) << 2 | (mask & 8) << 3);
+    mask =
+      3 * ((mask & 1) | (mask & 2) << 1 | (mask & 4) << 2 | (mask & 8) << 3);
   }
   const auto index = __builtin_convertvector(
     simd::Load<simd::U8x8>(kSpread[mask].data()), U32x8);

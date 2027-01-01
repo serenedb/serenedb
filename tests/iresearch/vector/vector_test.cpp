@@ -25,6 +25,7 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <random>
 #include <utility>
 #include <vector>
 
@@ -299,6 +300,59 @@ TEST(vector_test, select_mask_respects_exact_row_capacity) {
     }
     for (size_t i = input_rows.size(); i < buffer.size(); ++i) {
       EXPECT_EQ(buffer[i], kUntouched);
+    }
+  }
+}
+
+TEST(vector_test, select_mask_finds_every_set_bit) {
+  constexpr size_t kMost = STANDARD_VECTOR_SIZE;
+  std::mt19937_64 gen{7};
+  std::array<duckdb::sel_t, kMost> given;
+  for (size_t i = 0; i < given.size(); ++i) {
+    given[i] = static_cast<duckdb::sel_t>(3 * i + 1);
+  }
+  for (const size_t count :
+       {size_t{0}, size_t{1}, size_t{15}, size_t{16}, size_t{17}, size_t{63},
+        size_t{64}, size_t{65}, size_t{1000}, kMost - 1, kMost}) {
+    for (const unsigned thinned : {0U, 1U, 3U, 6U}) {
+      std::array<uint64_t, duckdb::MASK_WORDS> mask;
+      for (auto& word : mask) {
+        word = gen();
+        for (unsigned i = 0; i < thinned; ++i) {
+          word &= gen();
+        }
+      }
+      std::vector<duckdb::sel_t> set;
+      for (size_t i = 0; i < count; ++i) {
+        if ((mask[i / 64] >> i % 64 & 1) != 0) {
+          set.push_back(static_cast<duckdb::sel_t>(i));
+        }
+      }
+      SCOPED_TRACE(absl::StrCat(count, " rows, ", set.size(), " set"));
+      const auto expect = [&](const duckdb::SelectionVector& found, size_t at,
+                              auto row_of) {
+        for (size_t i = 0; i < set.size(); ++i) {
+          ASSERT_EQ(row_of(set[i]), found.get_index(at + i)) << i;
+        }
+      };
+      duckdb::SelectionVector rows{kMost};
+      ASSERT_EQ(set.size(), rows.SelectMask(mask.data(), count));
+      ASSERT_NO_FATAL_FAILURE(
+        expect(rows, 0, [](duckdb::sel_t row) { return row; }));
+      std::vector<duckdb::sel_t> some(given.begin(), given.begin() + count);
+      const duckdb::SelectionVector source{some.data(), some.size()};
+      ASSERT_EQ(set.size(), rows.SelectMask(mask.data(), count, &source));
+      ASSERT_NO_FATAL_FAILURE(
+        expect(rows, 0, [&](duckdb::sel_t row) { return given[row]; }));
+      auto own = given;
+      duckdb::SelectionVector in_place{own.data(), own.size()};
+      ASSERT_EQ(set.size(), in_place.SelectMask(mask.data(), count, &in_place));
+      ASSERT_NO_FATAL_FAILURE(
+        expect(in_place, 0, [&](duckdb::sel_t row) { return given[row]; }));
+      duckdb::SelectionVector behind{kMost + 5};
+      ASSERT_EQ(set.size(), behind.SelectMaskFrom(5, mask.data(), count, 100));
+      ASSERT_NO_FATAL_FAILURE(
+        expect(behind, 5, [](duckdb::sel_t row) { return 100 + row; }));
     }
   }
 }

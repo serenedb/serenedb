@@ -14,7 +14,6 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <functional>
 #include <span>
 #include <string>
 
@@ -25,6 +24,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 #include "iresearch/utils/system/printer.hpp"
 
 namespace duckdb {
@@ -183,8 +183,67 @@ idx_t SelectMaskRows(const uint64_t* mask, idx_t count, sel_t* result,
   return result_count;
 }
 
+constexpr idx_t WIDE_ROWS = 16;
+
+struct RowsFrom {
+  sel_t first;
+
+  sel_t operator()(sel_t row) const noexcept { return first + row; }
+
+#if defined(__x86_64__)
+  IRS_TARGET_AVX512 IRS_FORCE_INLINE __m512i At(idx_t row,
+                                                __mmask16) const noexcept {
+    const auto steps =
+      _mm512_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+    return _mm512_add_epi32(
+      _mm512_set1_epi32(static_cast<int>(first + static_cast<sel_t>(row))),
+      steps);
+  }
+#endif
+};
+
+struct RowsIn {
+  const sel_t* source;
+
+  sel_t operator()(sel_t row) const noexcept { return source[row]; }
+
+#if defined(__x86_64__)
+  IRS_TARGET_AVX512 IRS_FORCE_INLINE __m512i
+  At(idx_t row, __mmask16 taken) const noexcept {
+    return _mm512_maskz_loadu_epi32(taken, source + row);
+  }
+#endif
+};
+
+#if defined(__x86_64__)
+template<typename ROWS>
+IRS_TARGET_AVX512 idx_t SelectMaskWide(const uint64_t* mask, idx_t count,
+                                       sel_t* result,
+                                       const ROWS& rows) noexcept {
+  idx_t result_count = 0;
+  for (idx_t first = 0; first < count; first += WORD_ROWS) {
+    auto bits = mask[first / WORD_ROWS];
+    if (count - first < WORD_ROWS) {
+      bits &= (uint64_t{1} << (count - first)) - 1;
+    }
+    for (auto row = first; bits != 0; bits >>= WIDE_ROWS, row += WIDE_ROWS) {
+      const auto taken = static_cast<__mmask16>(bits);
+      _mm512_storeu_si512(result + result_count, _mm512_maskz_compress_epi32(
+                                                   taken, rows.At(row, taken)));
+      result_count += static_cast<idx_t>(std::popcount(taken));
+    }
+  }
+  return result_count;
+}
+#endif
+
 idx_t SelectMaskRows(const uint64_t* mask, idx_t count, sel_t* result,
-                     idx_t capacity, auto row_of) {
+                     idx_t capacity, const auto& row_of) {
+#if defined(__x86_64__)
+  if (irs::HasAvx512() && capacity >= AlignValue<idx_t, WIDE_ROWS>(count)) {
+    return SelectMaskWide(mask, count, result, row_of);
+  }
+#endif
   if (capacity >= AlignValue<idx_t, 8>(count)) {
     return SelectMaskRows<SPARSE_WORD_ROWS>(mask, count, result, row_of);
   }
@@ -197,17 +256,16 @@ idx_t SelectionVector::SelectMask(const uint64_t* mask, idx_t count,
                                   const SelectionVector* sel) {
   D_ASSERT(count <= capacity);
   if (const auto* source = sel ? sel->data() : nullptr) {
-    return SelectMaskRows(mask, count, sel_vector, capacity,
-                          [source](sel_t row) { return source[row]; });
+    return SelectMaskRows(mask, count, sel_vector, capacity, RowsIn{source});
   }
-  return SelectMaskRows(mask, count, sel_vector, capacity, std::identity{});
+  return SelectMaskRows(mask, count, sel_vector, capacity, RowsFrom{0});
 }
 
 idx_t SelectionVector::SelectMaskFrom(idx_t at, const uint64_t* mask,
                                       idx_t count, sel_t first) {
   D_ASSERT(at + count <= capacity);
   return SelectMaskRows(mask, count, sel_vector + at, capacity - at,
-                        [first](sel_t row) { return first + row; });
+                        RowsFrom{first});
 }
 
 void SelectionVector::Verify(idx_t count, idx_t vector_size) const {

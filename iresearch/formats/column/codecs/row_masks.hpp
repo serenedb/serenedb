@@ -269,10 +269,10 @@ inline constexpr size_t kMostPieces =
 inline bool AnySelected(const duckdb::SelectionVector& sel,
                         duckdb::idx_t sel_count, duckdb::idx_t& next,
                         const Piece& piece) {
-  while (next < sel_count && sel.get_index(next) < piece.done) {
-    ++next;
-  }
-  return next < sel_count && sel.get_index(next) < piece.done + piece.rows;
+  const auto* const rows = sel.data();
+  next = static_cast<duckdb::idx_t>(
+    std::lower_bound(rows + next, rows + sel_count, piece.done) - rows);
+  return next < sel_count && rows[next] < piece.done + piece.rows;
 }
 
 struct BlockVerdicts {

@@ -212,6 +212,28 @@ SELECT k, min(10 / i) FROM hab GROUP BY k HAVING min(10 / i) < 2;
 <REGEX>:(?i).*division by zero.*
 
 
+# but not when a join leaves out the row that it can't be computed for
+query
+SELECT k, max(v) AS highest FROM (SELECT k, 10 / i AS v FROM hab) x CROSS JOIN (SELECT g FROM hab WHERE g * g = 3) y GROUP BY k HAVING max(v) > 1;
+----
+k	highest
+
+
+query
+SELECT k, max(v) AS highest FROM (SELECT k, i, 1000 / i AS v FROM hab) x JOIN (SELECT i FROM hab WHERE i > 8) y ON y.i = x.i GROUP BY k HAVING max(v) > 50;
+----
+k	highest
+2	111
+
+
+query
+SELECT k, max(v) AS highest FROM (SELECT k, 100 / i AS v FROM hab WHERE i <> 0) x GROUP BY k HAVING max(v) > 20 ORDER BY k;
+----
+k	highest
+2	50
+NULL	25
+
+
 query
 SELECT k, highest FROM (SELECT k, max(i) AS highest FROM hab GROUP BY k) x WHERE highest > 7 ORDER BY k;
 ----

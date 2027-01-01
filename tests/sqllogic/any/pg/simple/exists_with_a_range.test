@@ -133,9 +133,33 @@ t	t	t	t	t	t
 endloop
 
 
+# A value that can't be computed is no error when no outer row asks for its key.
+
+statement ok
+CREATE TABLE ewr_texts AS SELECT i % 100 AS k, CASE WHEN i % 100 = 77 THEN 'none' ELSE (i % 50)::TEXT END AS t FROM generate_series(0, 4999) g(i);
+
+
+statement ok
+CREATE TABLE ewr_asks AS SELECT i % 50 AS k, i % 40 AS x FROM generate_series(0, 999) g(i);
+
+
+foreach not TRUE/**/AND NOT
+
+query
+SELECT (SELECT count(*) FROM ewr_asks a WHERE ${not} EXISTS (SELECT 1 FROM (SELECT k, t::INTEGER AS x FROM ewr_texts) s WHERE s.k = a.k AND s.x > a.x)) = (SELECT count(*) FROM ewr_asks WHERE ${not} k > x) AS range_of_a_cast,
+  (SELECT count(*) FROM ewr_asks a WHERE ${not} EXISTS (SELECT 1 FROM (SELECT k, t::INTEGER AS x FROM ewr_texts) s WHERE s.k = a.k AND s.x <> a.x)) = (SELECT count(*) FROM ewr_asks WHERE ${not} k <> x) AS other_cast,
+  (SELECT count(*) FROM ewr_asks a WHERE ${not} EXISTS (SELECT 1 FROM (SELECT k, t::INTEGER AS x FROM ewr_texts) s CROSS JOIN ewr_none n WHERE s.k = a.k AND s.x > a.x)) = (SELECT count(*) FROM ewr_asks WHERE ${not} FALSE) AS beside_no_rows;
+----
+range_of_a_cast	other_cast	beside_no_rows
+t	t	t
+
+
+endloop
+
+
 statement ok
 DROP VIEW ewr_right;
 
 
 statement ok
-DROP TABLE ewr_nulls, ewr_few, ewr_none, ewr_rows, ewr_many, ewr_outer, ewr_inner, ewr_bounds;
+DROP TABLE ewr_nulls, ewr_few, ewr_none, ewr_rows, ewr_many, ewr_outer, ewr_inner, ewr_bounds, ewr_texts, ewr_asks;

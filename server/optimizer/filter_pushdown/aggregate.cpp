@@ -25,9 +25,11 @@
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression/subquery_value.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/empty_result.hpp"
 #include "server/planner/operator/join.hpp"
+#include "server/planner/operator/projection.hpp"
 
 namespace duckdb {
 
@@ -74,6 +76,67 @@ static bool IsColumnOrItsCast(const Expression& expr) {
   return value.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF;
 }
 
+//! Whether computing one of the columns can fail in the operator or below it
+static bool ComputingCanFail(LogicalOperator& op,
+                             column_binding_set_t& columns) {
+  const auto can_fail = [&](const TableIndex table, const auto& expressions) {
+    for (idx_t i = 0; i < expressions.size(); i++) {
+      if (!columns.contains(ColumnBinding(table, ProjectionIndex(i)))) {
+        continue;
+      }
+      if (SubqueryValue::CanThrow(*expressions[i])) {
+        return true;
+      }
+      CollectColumns(*expressions[i], columns);
+    }
+    return false;
+  };
+  const auto is_read = [&](const ColumnBinding& column) {
+    return columns.contains(column);
+  };
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_PROJECTION: {
+      auto& projection = downCast<LogicalProjection>(op);
+      if (can_fail(projection.table_index, projection.expressions)) {
+        return true;
+      }
+      break;
+    }
+    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
+      auto& aggregate = downCast<LogicalAggregate>(op);
+      if (can_fail(aggregate.group_index, aggregate.groups)) {
+        return true;
+      }
+      break;
+    }
+    case LogicalOperatorType::LOGICAL_UNION:
+    case LogicalOperatorType::LOGICAL_EXCEPT:
+    case LogicalOperatorType::LOGICAL_INTERSECT: {
+      const auto outputs = op.GetColumnBindings();
+      for (const auto& child : op.children) {
+        const auto inputs = child->GetColumnBindings();
+        for (idx_t i = 0; i < outputs.size(); i++) {
+          if (is_read(outputs[i])) {
+            columns.insert(inputs[i]);
+          }
+        }
+      }
+      break;
+    }
+    case LogicalOperatorType::LOGICAL_CTE_REF:
+    case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
+      if (absl::c_any_of(op.GetColumnBindings(), is_read)) {
+        return true;
+      }
+      break;
+    default:
+      break;
+  }
+  return absl::c_any_of(op.children, [&](const auto& child) {
+    return ComputingCanFail(*child, columns);
+  });
+}
+
 static bool BoundsInput(const LogicalAggregate& aggr,
                         const Expression& filter) {
   if (!BoundComparisonExpression::IsComparison(filter)) {
@@ -97,7 +160,12 @@ static bool BoundsInput(const LogicalAggregate& aggr,
   }
   const auto input = aggr.BoundedInput(
     downCast<BoundColumnRefExpression>(output.get()).Binding(), type);
-  return input && IsColumnOrItsCast(*input) && !input->CanThrow();
+  if (!input || !IsColumnOrItsCast(*input) || input->CanThrow()) {
+    return false;
+  }
+  column_binding_set_t columns;
+  CollectColumns(*input, columns);
+  return !ComputingCanFail(*aggr.children[0], columns);
 }
 
 static std::unique_ptr<Expression> ReplaceFirstValues(

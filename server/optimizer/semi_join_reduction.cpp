@@ -40,8 +40,11 @@
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/operator.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/planner/operator/repeatability.hpp"
 
 namespace duckdb {
 namespace {
@@ -95,6 +98,11 @@ void StopAtFirstMatch(LogicalComparisonJoin& join) {
   if (pairs.join_type != JoinType::INNER || pairs.HasProjectionMap() ||
       !pairs.has_estimated_cardinality ||
       absl::c_count_if(pairs.conditions, IsUnequal) > 1) {
+    return;
+  }
+  if (absl::c_any_of(pairs.children, [](const auto& child) {
+        return HasThrowingExpressions(*child);
+      })) {
     return;
   }
   const auto kept = absl::c_find_if(pairs.children, [&](const auto& child) {
@@ -198,6 +206,12 @@ void SemiJoinReduction::KeepDecidingRows(LogicalComparisonJoin& join) {
   if (names.empty() || (!is_range && join.conditions.size() == 1)) {
     return;
   }
+  if (HasThrowingExpressions(*join.children[1]) ||
+      absl::c_any_of(join.conditions, [](const JoinCondition& condition) {
+        return condition.IsComparison() && condition.GetRHS().CanThrow();
+      })) {
+    return;
+  }
   RelationStatsExtractor extractor(optimizer.context);
   const auto stats = extractor.Extract(*join.children[1]);
   const auto keys = stats ? CountKeys(join, *stats) : std::nullopt;
@@ -258,10 +272,18 @@ void SemiJoinReduction::KeepDecidingRows(LogicalComparisonJoin& join) {
     }
     decider = JoinCondition(std::move(differs));
   }
+  const bool has_keys = !kept->groups.empty();
   kept->children.push_back(std::move(join.children[1]));
   kept->ResolveOperatorTypes();
   kept->SetEstimatedCardinality(static_cast<idx_t>(*keys));
   join.children[1] = std::move(kept);
+  if (!has_keys) {
+    auto has_value =
+      std::make_unique<LogicalFilter>(std::make_unique<BoundOperatorExpression>(
+        ExpressionType::OPERATOR_IS_NOT_NULL, kept_value(0)));
+    has_value->PutOnTopOf(std::move(join.children[1]));
+    join.children[1] = std::move(has_value);
+  }
 }
 
 }  // namespace duckdb

@@ -16,9 +16,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
-#include <array>
 #include <ranges>
-#include <string_view>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -51,6 +49,7 @@
 #include "server/planner/operator/materialized_cte.hpp"
 #include "server/planner/operator/projection.hpp"
 #include "server/planner/operator/recursive_cte.hpp"
+#include "server/planner/operator/repeatability.hpp"
 #include "server/planner/operator/set_operation.hpp"
 #include "server/planner/operator/visitor.hpp"
 #include "server/planner/subquery/equal_outer_values.hpp"
@@ -1685,7 +1684,7 @@ class GeneratedDedupRefEliminator {
                       bool under_aggregate = false,
                       bool under_evidence_side = false);
   bool RemoveInequalityJoinConditions(
-    LogicalOperator& target_op,
+    LogicalOperator& target_op, const LogicalOperator& searched,
     const std::vector<JoinCondition>& join_conditions, idx_t dedup_idx);
   bool RewriteJoin(std::unique_ptr<LogicalOperator>& join,
                    BindingReplacementGraph& replacements,
@@ -1937,8 +1936,8 @@ static bool ConsumersCanThrow(
 }
 
 bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
-  LogicalOperator& target_op, const std::vector<JoinCondition>& join_conditions,
-  idx_t dedup_idx) {
+  LogicalOperator& target_op, const LogicalOperator& searched,
+  const std::vector<JoinCondition>& join_conditions, idx_t dedup_idx) {
   auto& correlated_conditions = correlated_join.conditions;
   const auto join_type = correlated_join.join_type;
   if (dedup_ref_count != 1 ||
@@ -1949,7 +1948,9 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
   }
   const bool decides_mark =
     join_type == JoinType::MARK || FiltersByMark(correlated_join);
+  const bool searched_can_throw = HasThrowingExpressions(searched);
   const bool one_row_decides =
+    !searched_can_throw &&
     (join_type == JoinType::SEMI || join_type == JoinType::ANTI) &&
     absl::c_count_if(join_conditions, [](const JoinCondition& condition) {
       return !condition.IsEquality();
@@ -2035,7 +2036,8 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
       if (comparison != ExpressionType::COMPARE_DISTINCT_FROM &&
           ((comparison != ExpressionType::COMPARE_NOTEQUAL &&
             !takes_range(comparison)) ||
-           (join_type == JoinType::MARK &&
+           (decides_mark &&
+            (join_type == JoinType::MARK || searched_can_throw) &&
             !nullability.IsNotNull(*correlated_join.children[0],
                                    correlated_condition.GetLHS())))) {
         return false;
@@ -2059,49 +2061,17 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
   return true;
 }
 
-static bool CanThrowByItself(const BoundAggregateExpression& aggregate) {
-  static constexpr std::array<std::string_view, 10> NEVER_THROW = {
-    "any_value", "bool_and", "bool_or", "count", "count_star",
-    "first",     "last",     "max",     "min",   "sum_no_overflow"};
-  const auto name = aggregate.Function().GetPrimaryName();
-  if (aggregate.GetChildren().size() < 2 &&
-      absl::c_linear_search(NEVER_THROW, name)) {
-    return false;
-  }
-  if ((name != "sum" && name != "avg") || aggregate.GetChildren().size() != 1) {
-    return true;
-  }
-  const auto& type = aggregate.GetChildren()[0]->GetReturnType();
-  const bool is_decimal_average =
-    name == "avg" && type.id() == LogicalTypeId::DECIMAL;
-  return is_decimal_average || !TypeIsNumeric(type.InternalType()) ||
-         GetTypeIdSize(type.InternalType()) > sizeof(int64_t);
-}
-
-static bool ComputesWhatCanThrow(const LogicalOperator& op) {
-  bool can_throw = false;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](const std::unique_ptr<Expression>* expression) {
-      can_throw =
-        can_throw || (*expression)->CanThrow() ||
-        ((*expression)->GetExpressionClass() ==
-           ExpressionClass::BOUND_AGGREGATE &&
-         CanThrowByItself(downCast<BoundAggregateExpression>(**expression)));
-    });
-  return can_throw;
-}
-
 bool GeneratedDedupRefEliminator::CanCompareEveryRow(
   const LogicalOperator& base, const std::vector<JoinCondition>& conditions,
   idx_t base_side, bool filters_domain, bool compares_keys) const {
-  if (can_throw_above || ComputesWhatCanThrow(correlated_join)) {
+  if (can_throw_above || HasOwnThrowingExpressions(correlated_join)) {
     return false;
   }
   bool under_aggregate = false;
   for (idx_t index = 1; index < consumer_path.size(); index++) {
     auto& [consumer, child_idx] = consumer_path[index];
     auto& op = consumer.get();
-    if (ComputesWhatCanThrow(op)) {
+    if (HasOwnThrowingExpressions(op)) {
       return false;
     }
     switch (op.type) {
@@ -2292,7 +2262,7 @@ bool GeneratedDedupRefEliminator::RewriteJoin(
     return false;
   }
   if (!replacement.all_equality &&
-      !RemoveInequalityJoinConditions(*op, conditions, domain_side)) {
+      !RemoveInequalityJoinConditions(*op, *base, conditions, domain_side)) {
     return false;
   }
   computed.Apply(base, *correlated_op, replacements);

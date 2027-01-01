@@ -38,6 +38,7 @@
 #include "server/planner/operator/join_type.hpp"
 #include "server/planner/operator/order.hpp"
 #include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/repeatability.hpp"
 #include "server/planner/unique_keys.hpp"
 #include "server/session/settings/settings.hpp"
 
@@ -310,7 +311,8 @@ RangeOfLargeScan BuildProbeSideOptimizer::FindRangeOfLargeScan(
   auto result = RangeOfLargeScan::NONE;
   if ((join.join_type != JoinType::SEMI && join.join_type != JoinType::ANTI) ||
       join.looks_up_outer_rows ||
-      !JoinFilterPushdownOptimizer::IsFiltering(*join.children[0], filtering)) {
+      !JoinFilterPushdownOptimizer::IsFiltering(*join.children[0], filtering) ||
+      HasThrowingExpressions(*join.children[0])) {
     return result;
   }
   for (const auto& [scan, columns] :

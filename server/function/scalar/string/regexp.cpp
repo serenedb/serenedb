@@ -179,8 +179,12 @@ std::unique_ptr<FunctionData> RegexpMatchesBind(
   bool constant_pattern;
   constant_pattern =
     TryParseConstantPattern(input.TryGetConstant(1), constant_string);
-  return std::make_unique<RegexpMatchesBindData>(
+  auto bind_data = std::make_unique<RegexpMatchesBindData>(
     options, std::move(constant_string), constant_pattern);
+  if (constant_pattern) {
+    input.GetBoundFunction().SetErrorMode(FunctionErrors::CANNOT_ERROR);
+  }
+  return bind_data;
 }
 
 struct RegexPartialMatch {

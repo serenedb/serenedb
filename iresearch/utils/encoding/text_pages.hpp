@@ -33,6 +33,8 @@
 
 namespace irs::encoding {
 
+inline constexpr size_t kReadRoom = 128;
+
 struct PagePart {
   uint32_t bytes;
   uint32_t pieces;

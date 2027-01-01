@@ -59,6 +59,7 @@ struct PatternNeedle {
   const LikeSegment* segment = nullptr;
   bool negated = false;
   bool whole = false;
+  bool prefix = false;
 };
 
 PatternNeedle FindNeedle(const Expression& expr);

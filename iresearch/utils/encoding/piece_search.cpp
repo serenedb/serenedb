@@ -54,7 +54,7 @@ IRS_FORCE_INLINE uint64_t PlacesOf(const byte_type* needle,
 IRS_FORCE_INLINE NeedleMarks::Kind NeedleMarks::Judge(
   const byte_type* piece, size_t size) const noexcept {
   const auto* const needle = _needle.data();
-  const uint64_t inside = LowBits(_size) & ~uint64_t{1};
+  const uint64_t inside = LowBits(_size) & ~(_prefix ? 0 : kFromStart);
   Kind kind;
   ForEachSetBit(PlacesOf(needle, piece[0]) & inside, [&](uint32_t cut) {
     const size_t rest = _size - cut;
@@ -63,6 +63,9 @@ IRS_FORCE_INLINE NeedleMarks::Kind NeedleMarks::Judge(
       kind.finishes |= uint64_t{size >= rest} << cut;
     }
   });
+  if (_prefix) {
+    return kind;
+  }
   const uint64_t beginnings = inside & LowBits(std::min<size_t>(size + 1, 64));
   ForEachSetBit(PlacesOf(needle, piece[size - 1]) << 1 & beginnings,
                 [&](uint32_t cut) {
@@ -84,10 +87,11 @@ IRS_FORCE_INLINE NeedleMarks::Kind NeedleMarks::Judge(
   return kind;
 }
 
-NeedleMarks::NeedleMarks(std::string_view needle, const PoolView& pool)
-  : _text{needle}, _size{std::min(needle.size(), kMost)} {
+NeedleMarks::NeedleMarks(std::string_view needle, bool prefix,
+                         const PoolView& pool)
+  : _text{needle}, _prefix{prefix}, _size{std::min(needle.size(), kMost)} {
   SDB_ASSERT(_size != 0);
-  needle.remove_prefix(needle.size() - _size);
+  needle.remove_prefix(prefix ? 0 : needle.size() - _size);
   std::memcpy(_needle.data(), needle.data(), _size);
   containers::FlatHashMap<Kind, uint16_t> known{{Kind{}, 0}};
   std::array<size_t, kMost> ending{};
@@ -110,6 +114,10 @@ NeedleMarks::NeedleMarks(std::string_view needle, const PoolView& pool)
       ForEachSetBit(kind.ends, [&](uint32_t cut) { ++ending[cut]; });
       ForEachSetBit(kind.rests, [&](uint32_t cut) { ++going_on[cut]; });
     }
+  }
+  if (prefix) {
+    _wanted = {.rests = kFromStart};
+    return;
   }
   for (size_t cut = 1; cut != _size; ++cut) {
     auto& wanted = ending[cut] < going_on[cut] ? _wanted.ends : _wanted.rests;

@@ -1,0 +1,58 @@
+# The same answers the first time a column is read and later, when its texts may still be in memory: filters, lengths and
+# parts of texts, with ASCII texts, other texts and NULLs, and with filters that can raise an error.
+control substitution on
+
+foreach compression default compact
+
+statement ok
+CREATE TABLE again_tbl (i INT, s TEXT, n TEXT)
+WITH (compression = '${compression}', compaction_interval = 0);
+
+statement ok
+INSERT INTO again_tbl SELECT i,
+  CASE WHEN i % 9 = 0 THEN NULL
+       WHEN i % 1000 = 1 THEN 'http://пример.рф/' || (i % 5000)
+       ELSE (CASE WHEN i % 4 = 0 THEN 'ftp://' ELSE 'http://' END) || 'host-' || (i * 7919::BIGINT % 9000) || '/a/rather/long/way/to/page?' || (i % 3) END,
+  CASE WHEN i % 1000 = 0 THEN 'x' ELSE (i % 300)::TEXT END
+FROM generate_series(1, 150000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) again_tbl;
+
+foreach round first second third fourth
+
+query
+SELECT (SELECT sum(length(s)) FROM again_tbl) = (SELECT sum(length(s || '|') - 1) FROM again_tbl) AS length,
+       (SELECT sum(octet_length(s)) FROM again_tbl) = (SELECT sum(octet_length(s || '|') - 1) FROM again_tbl) AS octet_length,
+       (SELECT count(DISTINCT left(s, 20)) FROM again_tbl) = (SELECT count(DISTINCT left(s || '|', 20)) FROM again_tbl) AS "left",
+       (SELECT min(s) || max(s) FROM again_tbl) = (SELECT min(rtrim(s || '|', '|')) || max(rtrim(s || '|', '|')) FROM again_tbl) AS least_and_most;
+----
+length	octet_length	left	least_and_most
+t	t	t	t
+
+query
+SELECT (SELECT sum(i) FROM again_tbl WHERE s LIKE '%host-7%') = (SELECT sum(i) FROM again_tbl WHERE s || '|' LIKE '%host-7%|') AS "like",
+       (SELECT sum(i) FROM again_tbl WHERE s LIKE '%/%') = (SELECT sum(i) FROM again_tbl WHERE s || '|' LIKE '%/%|') AS frequent,
+       (SELECT sum(i) FROM again_tbl WHERE s NOT LIKE 'http%') = (SELECT sum(i) FROM again_tbl WHERE s || '|' NOT LIKE 'http%|') AS no_prefix,
+       (SELECT sum(i) FROM again_tbl WHERE s !~ '^http') = (SELECT sum(i) FROM again_tbl WHERE s || '|' NOT LIKE 'http%|') AS no_prefix_again,
+       (SELECT sum(i) FROM again_tbl WHERE s ~ 'host-[0-9]+1/') = (SELECT sum(i) FROM again_tbl WHERE s || '|' ~ 'host-[0-9]+1/') AS regular,
+       (SELECT sum(i) FROM again_tbl WHERE s LIKE '%пример%') = (SELECT sum(i) FROM again_tbl WHERE s || '|' LIKE '%пример%|') AS other_letters;
+----
+like	frequent	no_prefix	no_prefix_again	regular	other_letters
+t	t	t	t	t	t
+
+query
+SELECT count(*) AS n FROM again_tbl WHERE n <> 'x' AND n::INT > 290;
+----
+n
+4500
+
+statement error 22P02: invalid input syntax for type integer: "x"
+SELECT count(*) FROM again_tbl WHERE n::INT > 290;
+
+endloop
+
+statement ok
+DROP TABLE again_tbl;
+
+endloop

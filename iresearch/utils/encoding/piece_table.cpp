@@ -24,6 +24,8 @@
 #include <array>
 #include <cstring>
 
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/encoding/part_bytes.hpp"
 
 namespace irs::encoding {
@@ -86,6 +88,20 @@ void PieceTable::Build(const PoolView& pool, std::span<const uint8_t> classes,
   } else {
     Fill<16>(pool, classes);
   }
+}
+
+std::vector<uint16_t> PieceTable::NonAscii() const {
+  std::vector<uint16_t> codes;
+  for (size_t code = 0; code != _size; ++code) {
+    const auto* const row = Rows() + code * _stride;
+    const uint64_t high =
+      Wide() ? uint64_t{simd::MoveMask(simd::Load<simd::U8x32>(row) > 127)}
+             : uint64_t{simd::MoveMask(simd::Load<simd::U8x16>(row) > 127)};
+    if ((high & LowBits(row[_stride - 1])) != 0) {
+      codes.push_back(static_cast<uint16_t>(code));
+    }
+  }
+  return codes;
 }
 
 }  // namespace irs::encoding

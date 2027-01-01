@@ -48,6 +48,9 @@ class PageSearch {
 
   bool Judge(std::span<const uint32_t> sizes, Mask& found);
 
+  bool Holds(const byte_type* page, size_t texts, const PieceTable& table,
+             const CodeSet& set);
+
  private:
   struct Part {
     size_t part;
@@ -77,6 +80,8 @@ class PageSearch {
     }
   };
 
+  const uint16_t* Unpack(const PageCodes& stored, const PieceTable& table);
+  void Mark(const CodeSet& set, const uint16_t* codes, size_t count) noexcept;
   size_t NextThatMatters(size_t from) noexcept;
   bool Matters(const Page& page, size_t at) noexcept;
   bool Goes(const Page& page, size_t at, uint64_t open,

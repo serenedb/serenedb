@@ -20,6 +20,7 @@
 #include "iresearch/formats/column/filter/filters.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/expression/filter_order.hpp"
 #include "server/formats/raw_predicates.hpp"
@@ -524,16 +525,38 @@ idx_t ExpressionFilterExecutor::FilterSelection(SelectionVector& sel,
   return approved_tuple_count;
 }
 
-std::optional<TextNeedle> ExpressionFilterExecutor::Needle() {
+const PatternNeedle& ExpressionFilterExecutor::Pattern() {
   if (!needle_known) {
     needle = FindNeedle(*expression.expressions[0]);
     needle_known = true;
   }
-  if (!needle.segment) {
+  return needle;
+}
+
+bool ExpressionFilterExecutor::FindEntries(TextLookup& lookup,
+                                           irs::EntryRanges& out) {
+  const auto& pattern = Pattern();
+  if (!pattern.prefix || !lookup.sorted) {
+    return false;
+  }
+  std::string next = pattern.segment->pattern;
+  const auto first = lookup.Lower(next);
+  const auto last =
+    StringUtil::FindNextPrefix(next) ? lookup.Lower(next) : lookup.lookup_size;
+  out = pattern.negated
+          ? irs::Normalize({{1, first}, {last, lookup.lookup_size}})
+          : irs::Normalize({{first, last}});
+  return true;
+}
+
+std::optional<TextNeedle> ExpressionFilterExecutor::Needle() {
+  const auto& pattern = Pattern();
+  if (!pattern.segment) {
     return std::nullopt;
   }
-  const auto& [text, finder] = *needle.segment;
-  return TextNeedle{text, finder, needle.negated, needle.whole};
+  const auto& [text, finder] = *pattern.segment;
+  return TextNeedle{text, finder, pattern.negated, pattern.whole,
+                    pattern.prefix};
 }
 
 ExpressionFilterState::ExpressionFilterState(ClientContext& context_p,

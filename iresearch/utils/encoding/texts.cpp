@@ -68,7 +68,7 @@ struct Texts::Others {
   std::string_view Read(size_t text) {
     if (const size_t wanted = text / kPageTexts; wanted != page) {
       page = wanted;
-      texts.Read(page, RoomFor(bytes, texts.BytesIn(page) + 2 * kCopyStep),
+      texts.Read(page, RoomFor(bytes, texts.BytesIn(page) + kReadRoom),
                  ends.data());
     }
     const size_t at = text % kPageTexts;
@@ -212,42 +212,62 @@ const PieceTable& Texts::Table() {
 }
 
 const char* Texts::Stored(size_t page, uint32_t* ends) {
-  if (_form != TextForm::Raw) {
+  const char* const texts = Plain();
+  if (!texts) {
     return nullptr;
   }
   EndsOf({Sizes(page), TextsIn(page)}, ends);
-  return reinterpret_cast<const char*>(_data) + _bytes[page];
+  return texts + _bytes[page];
+}
+
+bool Texts::IsAscii(size_t page) {
+  if (_form != TextForm::Pieces) {
+    return false;
+  }
+  if (!_non_ascii) {
+    const auto codes = Table().NonAscii();
+    auto& found = _non_ascii.emplace();
+    found.any = !codes.empty();
+    found.many = codes.size() > Table().Size() / 16;
+    if (found.any && !found.many) {
+      found.codes.Set(codes);
+    }
+  }
+  return !_non_ascii->any ||
+         (!_non_ascii->many &&
+          !_page_search.Holds(_data + _starts[page], TextsIn(page), Table(),
+                              _non_ascii->codes));
 }
 
 void Texts::Read(size_t page, char* out, uint32_t* ends, size_t bytes) {
+  if (const char* const texts = Stored(page, ends)) {
+    std::memcpy(out, texts, BytesIn(page));
+    return;
+  }
   if (_form == TextForm::Fields) {
     ReadFields(page, out, ends, bytes);
     return;
   }
-  const std::span sizes{Sizes(page), TextsIn(page)};
-  if (_form == TextForm::Pieces) {
-    _pages.Read(_data + _starts[page], sizes, Table(), out, ends);
-    return;
-  }
-  std::memcpy(out, _data + _bytes[page], BytesIn(page));
-  EndsOf(sizes, ends);
+  _pages.Read(_data + _starts[page], {Sizes(page), TextsIn(page)}, Table(), out,
+              ends);
 }
 
 std::string_view Texts::ReadOne(size_t text) {
-  if (_form == TextForm::Fields) {
+  const char* const texts = Plain();
+  if (!texts && _form == TextForm::Fields) {
     return ReadField(text);
   }
   const size_t page = text / kPageTexts;
   const size_t at = text % kPageTexts;
   const std::span sizes{Sizes(page), TextsIn(page)};
-  if (_form == TextForm::Pieces) {
+  if (!texts) {
     return _pages.ReadOne(_data + _starts[page], sizes, at, Table());
   }
   size_t start = _bytes[page];
   for (size_t i = 0; i != at; ++i) {
     start += sizes[i];
   }
-  return {reinterpret_cast<const char*>(_data) + start, sizes[at]};
+  return {texts + start, sizes[at]};
 }
 
 void Texts::Describe(std::string& out) {

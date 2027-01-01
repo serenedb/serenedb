@@ -25,10 +25,11 @@
 
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/encoding/text_pages.hpp"
 
 namespace irs::codecs {
 
-inline constexpr size_t kTextRoom = 64;
+inline constexpr size_t kTextRoom = encoding::kReadRoom;
 
 IRS_FORCE_INLINE inline duckdb::string_t TextAt(const char* at, uint32_t size,
                                                 const char* home) noexcept {

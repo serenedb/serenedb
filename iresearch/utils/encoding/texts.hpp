@@ -28,6 +28,7 @@
 #include <string>
 #include <string_view>
 
+#include "iresearch/utils/encoding/code_set.hpp"
 #include "iresearch/utils/encoding/numbers.hpp"
 #include "iresearch/utils/encoding/packed_line.hpp"
 #include "iresearch/utils/encoding/page_search.hpp"
@@ -86,6 +87,10 @@ class Texts {
 
   const char* Stored(size_t page, uint32_t* ends);
 
+  void UseDecoded(const char* texts) noexcept { _decoded = texts; }
+
+  bool IsAscii(size_t page);
+
   std::string_view ReadOne(size_t text);
 
   std::optional<PieceSearch> SearchFor(
@@ -100,6 +105,18 @@ class Texts {
  private:
   struct Others;
 
+  struct NonAscii {
+    bool any;
+    bool many;
+    CodeSet codes;
+  };
+
+  const char* Plain() const noexcept {
+    return _decoded || _form != TextForm::Raw
+             ? _decoded
+             : reinterpret_cast<const char*>(_data);
+  }
+
   const PieceTable& Table();
   void OpenFields(PartCursor& in, const PoolView& pool);
   void ReadFields(size_t page, char* out, uint32_t* ends, size_t bytes);
@@ -110,6 +127,7 @@ class Texts {
   PackedLine _bytes;
   PackedLine _starts;
   const byte_type* _data = nullptr;
+  const char* _decoded = nullptr;
   std::optional<NumberCursor<uint32_t>> _sizes;
   const PoolView* _pool = nullptr;
   NumbersPtr<uint8_t> _kinds;
@@ -119,6 +137,7 @@ class Texts {
   std::shared_ptr<const PieceTable> _table;
   PageReader _pages;
   PageSearch _page_search;
+  std::optional<NonAscii> _non_ascii;
   FieldTexts _fields;
   std::unique_ptr<Others> _others;
   ScratchVector<char> _one;

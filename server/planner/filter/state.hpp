@@ -36,11 +36,14 @@ class ExpressionFilterExecutor final : public FilterExecutor {
 
   idx_t FilterSelection(SelectionVector& sel, Vector& vector, idx_t scan_count,
                         idx_t& approved_tuple_count) final;
+  bool FindEntries(TextLookup& lookup, irs::EntryRanges& out) final;
   std::optional<TextNeedle> Needle() final;
 
   ExpressionExecutor expression;
 
  private:
+  const PatternNeedle& Pattern();
+
   bool needle_known = false;
   PatternNeedle needle;
   //! Scratch selections reused across FilterSelection calls: the result is

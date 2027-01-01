@@ -57,10 +57,15 @@ class NeedleMarks {
   };
 
   static constexpr uint64_t kWithin = 1;
+  static constexpr uint64_t kFromStart = 1;
 
-  NeedleMarks(std::string_view needle, const PoolView& pool);
+  NeedleMarks(std::string_view needle, bool prefix, const PoolView& pool);
 
-  const std::string& Needle() const noexcept { return _text; }
+  bool IsFor(std::string_view needle, bool prefix) const noexcept {
+    return _prefix == prefix && _text == needle;
+  }
+
+  bool Prefix() const noexcept { return _prefix; }
 
   bool Exact() const noexcept { return _text.size() == _size; }
 
@@ -84,6 +89,7 @@ class NeedleMarks {
   Kind Judge(const byte_type* piece, size_t size) const noexcept;
 
   std::string _text;
+  bool _prefix;
   size_t _size;
   std::array<byte_type, kMost + kPieceReach> _needle{};
   std::vector<Kind> _kinds{Kind{}};
@@ -106,10 +112,7 @@ class PieceSearch {
     return _wanted.size() > _marks.size() / 16;
   }
 
-  void Find(const uint16_t* codes, size_t count,
-            uint32_t* found) const noexcept {
-    _set.Find(codes, count, found);
-  }
+  const CodeSet& Codes() const noexcept { return _set; }
 
   Mark MarkOf(uint16_t code) const noexcept { return _marks.data()[code]; }
 

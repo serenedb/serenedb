@@ -136,14 +136,6 @@ class PageCodes {
 struct PageParts {
   void Open(const byte_type* page, std::span<const uint32_t> sizes) noexcept;
 
-  size_t RunOf(size_t text) const noexcept {
-    return static_cast<size_t>(
-      std::upper_bound(run_ends.data(), run_ends.data() + runs - 1, text) -
-      run_ends.data());
-  }
-
-  size_t NodeOfRun(size_t run) const noexcept { return ids[run]; }
-
   size_t ParentOf(size_t node) const noexcept { return ids[runs + node]; }
 
   size_t nodes = 0;
@@ -151,7 +143,7 @@ struct PageParts {
   size_t count = 0;
   std::array<uint32_t, 2 * kPageTexts + 1> ends;
   std::array<uint8_t, 2 * kPageTexts + 64> ids;
-  std::array<uint8_t, kPageTexts + 64> run_ends;
+  std::array<uint8_t, kPageTexts + 64> node_of;
   std::array<uint32_t, kPageTexts + 1> node_sizes;
 };
 

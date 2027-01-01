@@ -56,10 +56,13 @@ char* CopyPieces(const byte_type* rows, const uint16_t* codes, size_t count,
   return to;
 }
 
+inline constexpr size_t kTextStep = kReadRoom;
+
 IRS_FORCE_INLINE inline void CopyText(const char* from, size_t bytes,
                                       char* to) noexcept {
-  for (size_t at = 0; at < bytes; at += kPieceReach) {
-    __builtin_memcpy_inline(to + at, from + at, kPieceReach);
+  __builtin_memcpy_inline(to, from, kTextStep);
+  for (size_t at = kTextStep; at < bytes; at += kTextStep) [[unlikely]] {
+    __builtin_memcpy_inline(to + at, from + at, kTextStep);
   }
 }
 
@@ -153,12 +156,12 @@ void PageReader::Read(const byte_type* page, std::span<const uint32_t> sizes,
     return;
   }
   text_ends[0] = 0;
-  auto* const flat = RoomFor(_flat, ends[nodes + texts] + kPieceReach);
+  auto* const flat = RoomFor(_flat, ends[nodes + texts] + kTextStep);
   ReadPieces(codes, table, flat);
   const auto& sizes_of = _parts.node_sizes;
   size_t room = 0;
   for (size_t node = 0; node != nodes; ++node) {
-    room += sizes_of[node + 1] + kPieceReach;
+    room += sizes_of[node + 1] + kTextStep;
   }
   auto* node_at = RoomFor(_beginnings, room);
   std::array<const char*, kPageTexts + 1> node_texts;
@@ -169,22 +172,19 @@ void PageReader::Read(const byte_type* page, std::span<const uint32_t> sizes,
     CopyText(node_texts[parent], shared, node_at);
     CopyText(flat + ends[node], sizes_of[node + 1] - shared, node_at + shared);
     node_texts[node + 1] = node_at;
-    node_at += sizes_of[node + 1] + kPieceReach;
+    node_at += sizes_of[node + 1] + kTextStep;
   }
   const char* const begin = out;
   const auto* const end = ends.data() + nodes;
-  size_t text = 0;
-  for (size_t run = 0; run != _parts.runs; ++run) {
-    const size_t node = _parts.NodeOfRun(run);
+  for (size_t text = 0; text != texts; ++text) {
+    const size_t node = _parts.node_of[text];
     const size_t shared = sizes_of[node];
-    for (; text != _parts.run_ends[run]; ++text) {
-      CopyText(node_texts[node], shared, out);
-      out += shared;
-      const uint32_t size = end[text + 1] - end[text];
-      CopyText(flat + end[text], size, out);
-      out += size;
-      text_ends[text + 1] = static_cast<uint32_t>(out - begin);
-    }
+    CopyText(node_texts[node], shared, out);
+    out += shared;
+    const uint32_t size = end[text + 1] - end[text];
+    CopyText(flat + end[text], size, out);
+    out += size;
+    text_ends[text + 1] = static_cast<uint32_t>(out - begin);
   }
 }
 
@@ -197,7 +197,7 @@ std::string_view PageReader::ReadOne(const byte_type* page,
   std::array<size_t, kPageTexts + 1> chain;
   size_t depth = 0;
   chain[depth++] = _parts.nodes + at;
-  for (size_t node = _parts.NodeOfRun(_parts.RunOf(at)); node != 0;
+  for (size_t node = _parts.node_of[at]; node != 0;
        node = _parts.ParentOf(node - 1)) {
     chain[depth++] = node - 1;
   }

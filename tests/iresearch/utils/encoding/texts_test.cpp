@@ -55,9 +55,9 @@ uint32_t Shared(std::string_view a, std::string_view b) {
 }
 
 size_t FindsNeedle(Texts& texts, const PoolView& pool, const Group& group,
-                   std::string_view needle) {
+                   std::string_view needle, bool prefix = false) {
   const auto search =
-    texts.SearchFor(std::make_shared<NeedleMarks>(needle, pool));
+    texts.SearchFor(std::make_shared<NeedleMarks>(needle, prefix, pool));
   EXPECT_EQ(texts.Form() == TextForm::Pieces, search.has_value());
   size_t read = search ? 0 : texts.Pages();
   for (size_t page = 0; search && page != texts.Pages(); ++page) {
@@ -68,8 +68,10 @@ size_t FindsNeedle(Texts& texts, const PoolView& pool, const Group& group,
     }
     for (size_t i = 0; i != kPageTexts; ++i) {
       const size_t text = page * kPageTexts + i;
-      EXPECT_EQ(text < group.size() && group[text].contains(needle),
-                (found[i / 64] >> i % 64 & 1) != 0)
+      const bool holds =
+        text < group.size() && (prefix ? group[text].starts_with(needle)
+                                       : group[text].contains(needle));
+      EXPECT_EQ(holds, (found[i / 64] >> i % 64 & 1) != 0)
         << "page " << page << ", \"" << needle << "\" in text " << i;
     }
   }
@@ -143,9 +145,9 @@ void Check(std::vector<Group> groups, bool sorted, bool compact,
     std::vector<uint32_t> ends(kPageTexts + 1);
     for (size_t page = 0; page != texts.Pages(); ++page) {
       const size_t bytes = texts.BytesIn(page);
-      read.assign(bytes + 64, 0x5A);
+      read.assign(bytes + 2 * kReadRoom, 0x5A);
       texts.Read(page, read.data(), ends.data());
-      for (size_t i = 32; i != 64; ++i) {
+      for (size_t i = kReadRoom; i != 2 * kReadRoom; ++i) {
         ASSERT_EQ(0x5A, read[bytes + i]) << "written behind page " << page;
       }
       for (const size_t wanted :
@@ -181,6 +183,7 @@ void Check(std::vector<Group> groups, bool sorted, bool compact,
       }
       FindsNeedle(texts, view, group,
                   text.substr(gen() % (text.size() - size + 1), size));
+      FindsNeedle(texts, view, group, text.substr(0, size), /*prefix=*/true);
       ASSERT_FALSE(testing::Test::HasFailure());
     }
   }

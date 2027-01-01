@@ -23,6 +23,8 @@
 #include <algorithm>
 #include <bit>
 
+#include "iresearch/utils/bits/words.hpp"
+
 namespace irs::encoding {
 namespace {
 
@@ -36,6 +38,36 @@ void Add(PageSearch::Mask& mask, size_t bit) noexcept {
 
 }  // namespace
 
+const uint16_t* PageSearch::Unpack(const PageCodes& stored,
+                                   const PieceTable& table) {
+  const size_t count = stored.Count();
+  auto* const codes = RoomFor(_codes, count + kCodeChunk + 64);
+  for (size_t chunk = 0; chunk * kCodeChunk < count; ++chunk) {
+    table.Codes().Unpack(stored[chunk], stored.CodesIn(chunk),
+                         codes + chunk * kCodeChunk);
+  }
+  _words = (count + CodeSet::kTogether - 1) / CodeSet::kTogether;
+  RoomFor(_wanted, _words);
+  return codes;
+}
+
+void PageSearch::Mark(const CodeSet& set, const uint16_t* codes,
+                      size_t count) noexcept {
+  auto* const wanted = _wanted.data();
+  set.Find(codes, count, wanted);
+  if (const size_t last = count % CodeSet::kTogether; last != 0) {
+    wanted[_words - 1] &= static_cast<uint32_t>(LowBits(last));
+  }
+}
+
+bool PageSearch::Holds(const byte_type* page, size_t texts,
+                       const PieceTable& table, const CodeSet& set) {
+  const PageCodes stored{page, texts};
+  Mark(set, Unpack(stored, table), stored.Count());
+  return std::any_of(_wanted.data(), _wanted.data() + _words,
+                     [](uint32_t word) { return word != 0; });
+}
+
 PageSearch::Look PageSearch::LookAt(const byte_type* page, size_t texts,
                                     const PieceTable& table,
                                     const PieceSearch& search) {
@@ -45,20 +77,17 @@ PageSearch::Look PageSearch::LookAt(const byte_type* page, size_t texts,
   if (search.Everywhere()) {
     return Look::Everywhere;
   }
-  const PageCodes stored{page, texts};
-  const size_t count = stored.Count();
-  auto* const codes = RoomFor(_codes, count + kCodeChunk + 64);
-  for (size_t chunk = 0; chunk * kCodeChunk < count; ++chunk) {
-    table.Codes().Unpack(stored[chunk], stored.CodesIn(chunk),
-                         codes + chunk * kCodeChunk);
-  }
   constexpr size_t kBits = CodeSet::kTogether;
-  _words = (count + kBits - 1) / kBits;
-  auto* const wanted = RoomFor(_wanted, _words);
-  search.Find(codes, count, wanted);
+  const PageCodes stored{page, texts};
+  if (search.Needle().Prefix() && stored.Head().nodes != 0) {
+    return Look::Everywhere;
+  }
+  const size_t count = stored.Count();
+  const auto* const codes = Unpack(stored, table);
+  Mark(search.Codes(), codes, count);
   size_t some = 0;
   for (size_t word = 0; word != _words; ++word) {
-    some += static_cast<size_t>(std::popcount(wanted[word]));
+    some += static_cast<size_t>(std::popcount(_wanted[word]));
   }
   if (some == 0) {
     return Look::Nowhere;
@@ -89,7 +118,7 @@ size_t PageSearch::NextThatMatters(size_t from) noexcept {
     for (; bits != 0; bits &= bits - 1) {
       const size_t at =
         word * kBits + static_cast<size_t>(std::countr_zero(bits));
-      if (at < page.count && Matters(page, at)) {
+      if (Matters(page, at)) {
         return at;
       }
     }
@@ -114,8 +143,11 @@ bool PageSearch::Judge(std::span<const uint32_t> sizes, Mask& found) {
       }
     } else {
       const size_t text = part.part - _parts.nodes;
-      const size_t parent = _parts.NodeOfRun(_parts.RunOf(text));
-      own = JudgePart(page, part, OpenBefore(page, part, parent));
+      const size_t parent = _parts.node_of[text];
+      const uint64_t open = !page.search.Needle().Prefix()
+                              ? OpenBefore(page, part, parent)
+                              : (part.code == at ? NeedleMarks::kFromStart : 0);
+      own = JudgePart(page, part, open);
       if (own.found) {
         Add(found, text);
       }
@@ -169,6 +201,9 @@ bool PageSearch::Goes(const Page& page, size_t at, uint64_t open,
 }
 
 bool PageSearch::Matters(const Page& page, size_t at) noexcept {
+  if (page.search.Needle().Prefix()) {
+    return Goes(page, at, NeedleMarks::kFromStart, false);
+  }
   const auto& kind = page.KindAt(at);
   const bool in_node = at < page.of_nodes;
   if ((kind.finishes & NeedleMarks::kWithin) != 0 ||
@@ -227,7 +262,8 @@ PageSearch::Judged PageSearch::JudgePart(const Page& page, const Part& part,
                                          uint64_t open) const noexcept {
   const auto& needle = page.search.Needle();
   const uint32_t end = _parts.ends[part.part + 1];
-  open |= NeedleMarks::kWithin;
+  const uint64_t anywhere = needle.Prefix() ? 0 : NeedleMarks::kWithin;
+  open |= anywhere;
   uint64_t found = 0;
   size_t code = part.code;
   for (uint32_t byte = _parts.ends[part.part]; byte < end && code != page.count;
@@ -235,7 +271,7 @@ PageSearch::Judged PageSearch::JudgePart(const Page& page, const Part& part,
     const auto mark = page.MarkAt(code);
     const auto& kind = needle.KindOf(mark);
     found |= open & kind.finishes;
-    open = (open & kind.rests) << mark.size | kind.ends | NeedleMarks::kWithin;
+    open = (open & kind.rests) << mark.size | kind.ends | anywhere;
     byte += mark.size;
   }
   return {code, open & ~NeedleMarks::kWithin, found != 0};
@@ -275,16 +311,11 @@ void PageSearch::PassOn(Mask& found) noexcept {
       Add(_holding, node);
     }
   }
-  size_t text = 0;
-  for (size_t run = 0; run != _parts.runs; ++run) {
-    const size_t parent = _parts.NodeOfRun(run);
-    const size_t end = _parts.run_ends[run];
+  for (size_t text = 0; text != _parts.count - _parts.nodes; ++text) {
+    const size_t parent = _parts.node_of[text];
     if (parent != 0 && Has(_holding, parent - 1)) {
-      for (; text != end; ++text) {
-        Add(found, text);
-      }
+      Add(found, text);
     }
-    text = end;
   }
 }
 

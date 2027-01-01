@@ -213,11 +213,12 @@ void ImproveNeedle(const Expression& expr, bool alone, PatternNeedle& best) {
         (best.segment ? best.segment->pattern.size() : 0)) {
     return;
   }
+  const bool one = alone && segments.size() == 1 && !predicate.anchored_end;
   best = {.like = predicate.like,
           .segment = &*longest,
           .negated = negated,
-          .whole = alone && segments.size() == 1 && !predicate.anchored_start &&
-                   !predicate.anchored_end};
+          .whole = one && !predicate.anchored_start,
+          .prefix = one && predicate.anchored_start};
 }
 
 }  // namespace

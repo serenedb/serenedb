@@ -46,6 +46,8 @@ class PieceTable {
 
   std::span<const uint32_t> Ids() const noexcept { return _ids; }
 
+  std::vector<uint16_t> NonAscii() const;
+
   size_t Size() const noexcept { return _size; }
 
   size_t MemoryUsage() const noexcept {

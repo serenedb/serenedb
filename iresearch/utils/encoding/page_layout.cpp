@@ -20,6 +20,7 @@
 
 #include "iresearch/utils/encoding/page_layout.hpp"
 
+#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compression/bitpacking.hpp"
 
@@ -55,6 +56,7 @@ void PageParts::Open(const byte_type* page,
   nodes = head.nodes;
   runs = head.runs;
   count = nodes + texts;
+  std::array<uint8_t, kPageTexts + 64> run_ends;
   if (head.RunsMarked()) {
     size_t run = 0;
     for (size_t word = 0; word != kPageTexts / 64; ++word) {
@@ -79,14 +81,20 @@ void PageParts::Open(const byte_type* page,
     end += own[node];
     ends[node + 1] = end;
   }
-  auto* const text_ends = ends.data() + nodes + 1;
-  size_t text = 0;
-  for (size_t run = 0; run != runs; ++run) {
-    const uint32_t shared = node_sizes[NodeOfRun(run)];
-    for (; text != run_ends[run]; ++text) {
-      end += sizes[text] - shared;
-      text_ends[text] = end;
+  using Lanes = simd::U8x32;
+  for (size_t run = 0, at = 0; run != runs; ++run) {
+    const Lanes node = Lanes{} + ids[run];
+    const size_t stop = run_ends[run];
+    simd::Store(node_of.data() + at, node);
+    for (at += sizeof(Lanes); at < stop; at += sizeof(Lanes)) [[unlikely]] {
+      simd::Store(node_of.data() + at, node);
     }
+    at = stop;
+  }
+  auto* const text_ends = ends.data() + nodes + 1;
+  for (size_t text = 0; text != texts; ++text) {
+    end += sizes[text] - node_sizes[node_of[text]];
+    text_ends[text] = end;
   }
 }
 

@@ -198,9 +198,11 @@ std::unique_ptr<LogicalOperator> GroupingSetsOptimizer::CreateBranch(
     columns.push_back(std::make_unique<BoundConstantExpression>(
       Value::BIGINT(GetGroupingValue(grouping_set, grouping_function))));
   }
-  return std::make_unique<LogicalProjection>(
-    optimizer.binder.GenerateTableIndex(), std::move(columns),
-    std::move(source));
+  auto result =
+    std::make_unique<LogicalProjection>(optimizer.binder.GenerateTableIndex(),
+                                        std::move(columns), std::move(source));
+  result->CopyEstimateFrom(*result->children[0]);
+  return result;
 }
 
 std::unique_ptr<LogicalOperator> GroupingSetsOptimizer::UnionBranches(
@@ -375,6 +377,7 @@ bool GroupingSetsOptimizer::TryCascade(std::unique_ptr<LogicalOperator>& op) {
       level_child = std::make_unique<LogicalCTERef>(
         cte_ref_index, source.cte_index, source.output_types,
         source.output_names);
+      level_child->CopyEstimateFrom(aggr);
 
       idx_t source_pos = 0;
       for (const auto group_idx : source_set) {
@@ -449,6 +452,7 @@ bool GroupingSetsOptimizer::TryCascade(std::unique_ptr<LogicalOperator>& op) {
       first_state = grouping_set.size();
       source = std::make_unique<LogicalCTERef>(
         groups, level.cte_index, level.output_types, level.output_names);
+      source->CopyEstimateFrom(aggr);
     } else {
       source = std::move(level.aggregate);
     }
@@ -500,7 +504,10 @@ bool GroupingSetsOptimizer::TryCascade(std::unique_ptr<LogicalOperator>& op) {
   return true;
 }
 
-bool GroupingSetsOptimizer::MustExpand(const LogicalAggregate& aggr) {
+bool GroupingSetsOptimizer::ExpandsFirst(const LogicalAggregate& aggr) {
+  if (aggr.grouping_sets.size() == 1) {
+    return true;
+  }
   return aggr.grouping_sets.size() <= MOST_NESTED_SETS &&
          absl::c_any_of(aggr.expressions, [](const auto& expr) {
            const auto& aggregate = downCast<BoundAggregateExpression>(*expr);
@@ -528,7 +535,7 @@ void GroupingSetsOptimizer::VisitOperator(
     aggr.grouping_sets.emplace_back(groups.begin(), groups.end());
   }
   if (expanded == Expanded::REST ||
-      (expanded == Expanded::MANDATORY && MustExpand(aggr))) {
+      (expanded == Expanded::MANDATORY && ExpandsFirst(aggr))) {
     ExpandOverInput(op);
   } else if (expanded == Expanded::MANDATORY || !TryCascade(op)) {
     leaves_sets = true;

@@ -27,7 +27,7 @@ class Optimizer;
 class GroupingSetsOptimizer : public LogicalOperatorVisitor {
  public:
   enum class Expanded : uint8_t {
-    //! Those with an aggregate that has to be lowered
+    //! A single set, and those with an aggregate that has to be lowered
     MANDATORY,
     //! Those whose sets can be computed from each other
     SHARED,
@@ -42,7 +42,7 @@ class GroupingSetsOptimizer : public LogicalOperatorVisitor {
   bool LeavesSets() const { return leaves_sets; }
 
  private:
-  static bool MustExpand(const LogicalAggregate& aggr);
+  static bool ExpandsFirst(const LogicalAggregate& aggr);
   bool TryCascade(std::unique_ptr<LogicalOperator>& op);
   void ExpandOverInput(std::unique_ptr<LogicalOperator>& op);
   std::unique_ptr<LogicalOperator> CreateBranch(

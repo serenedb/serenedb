@@ -482,7 +482,7 @@ struct ICUStrftime : public ICUDateFunc {
     ParsedFormat(std::string_view text, std::string_view tz_name) {
       StrTimeFormat::ParseOrThrow(text, format);
       has_offset = format.HasFormatSpecifier(StrTimeSpecifier::UTC_OFFSET);
-      has_plan = PlanFor(0, tz_name) != nullptr;
+      has_plan = PlanFor(0, tz_name);
     }
 
     const civil::WritePlan* PlanFor(int64_t offset, std::string_view tz_name) {

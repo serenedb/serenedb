@@ -376,6 +376,8 @@ std::optional<Vector> ListVector::SelectUsedElements(const Vector& vector,
                                                      idx_t begin, idx_t end) {
   static constexpr idx_t MOST_ELEMENTS_PER_USED = 2;
   const auto& type = vector.GetType();
+  const auto count = vector.size();
+  D_ASSERT(end <= count);
   if (type.InternalType() == PhysicalType::STRUCT) {
     const auto& children = StructVector::GetEntries(vector);
     std::vector<Vector> selected;
@@ -396,9 +398,9 @@ std::optional<Vector> ListVector::SelectUsedElements(const Vector& vector,
       return {};
     }
     auto buffer = std::make_shared<VectorStructBuffer>(std::move(selected),
-                                                       capacity_t(end));
-    buffer->GetValidityMask().Copy(FlatVector::Validity(vector), end);
-    buffer->SetVectorSize(end);
+                                                       capacity_t(count));
+    buffer->GetValidityMask().Copy(FlatVector::Validity(vector), count);
+    buffer->SetVectorSize(count);
     return Vector(type, std::move(buffer));
   }
   if (type.InternalType() != PhysicalType::LIST ||
@@ -427,9 +429,10 @@ std::optional<Vector> ListVector::SelectUsedElements(const Vector& vector,
   }
 
   auto data =
-    Allocator::DefaultAllocator().Allocate(end * sizeof(list_entry_t));
+    Allocator::DefaultAllocator().Allocate(count * sizeof(list_entry_t));
   auto* const selected = reinterpret_cast<list_entry_t*>(data.get());
   std::fill_n(selected, begin, list_entry_t(0, 0));
+  std::fill_n(selected + end, count - end, list_entry_t(0, 0));
   SelectionVector elements(used);
   idx_t size = 0;
   for (idx_t row = begin; row < end; row++) {
@@ -445,7 +448,7 @@ std::optional<Vector> ListVector::SelectUsedElements(const Vector& vector,
     child.Reference(*inner);
   }
   auto buffer =
-    std::make_shared<VectorListBuffer>(std::move(data), count_t(end), child);
+    std::make_shared<VectorListBuffer>(std::move(data), count_t(count), child);
   buffer->GetValidityMask().CopySel(format.validity, *format.sel, begin, begin,
                                     end - begin);
   return Vector(type, std::move(buffer));

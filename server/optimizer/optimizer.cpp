@@ -416,9 +416,8 @@ void Optimizer::RunBuiltInOptimizers() {
     partial_aggregate_pushdown.VisitOperator(plan);
   });
 
-  RunOptimizer(OptimizerType::REDUNDANT_ORDER_KEYS, [&] {
-    RemoveRedundantOrderKeys(*plan);
-  });
+  RunOptimizer(OptimizerType::REDUNDANT_ORDER_KEYS,
+               [&] { RemoveRedundantOrderKeys(*plan); });
 
   // rewrites UNNESTs over the distinct keys of correlated rows by moving them
   // to the projection

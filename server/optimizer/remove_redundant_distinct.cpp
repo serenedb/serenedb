@@ -95,9 +95,9 @@ std::unique_ptr<LogicalOperator> ProjectRows(
   auto columns = std::move(aggr.groups);
   columns.reserve(columns.size() + aggr.expressions.size());
   for (auto i : ProjectionIndex::GetIndexes(aggr.expressions.size())) {
-    moved.emplace(ColumnBinding(aggr.aggregate_index, i),
-                  ColumnBinding(aggr.group_index,
-                                ProjectionIndex(columns.size())));
+    moved.emplace(
+      ColumnBinding(aggr.aggregate_index, i),
+      ColumnBinding(aggr.group_index, ProjectionIndex(columns.size())));
     columns.push_back(
       std::move(downCast<BoundAggregateExpression>(*aggr.expressions[i])
                   .GetChildrenMutable()[0]));
@@ -136,10 +136,10 @@ void Visit(std::unique_ptr<LogicalOperator>& op,
   for (auto& expression : aggr.expressions) {
     auto& aggregate = downCast<BoundAggregateExpression>(*expression);
     if (aggregate.IsDistinct() &&
-        ArgumentsAreUnique(*aggr.children[0],
-                           aggr.GroupsOnce() ? expressions_t(aggr.groups)
-                                             : expressions_t(),
-                           aggregate.GetChildren(), aggregate.Function())) {
+        ArgumentsAreUnique(
+          *aggr.children[0],
+          aggr.GroupsOnce() ? expressions_t(aggr.groups) : expressions_t(),
+          aggregate.GetChildren(), aggregate.Function())) {
       aggregate.GetAggregateTypeMutable() = AggregateType::NON_DISTINCT;
     }
   }

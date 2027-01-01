@@ -13,18 +13,17 @@
 
 #include <absl/algorithm/container.h>
 
-#include <algorithm>
+#include <memory>
+#include <span>
+#include <utility>
+#include <vector>
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/window/boundaries_state.hpp"
-#include "server/planner/column_binding_map.hpp"
-#include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/window.hpp"
 #include "server/planner/expression_binder/base_select.hpp"
-#include "server/planner/operator/aggregate.hpp"
-#include "server/planner/operator/get.hpp"
 #include "server/planner/operator/order.hpp"
-#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/visitor.hpp"
 #include "server/planner/unique_keys.hpp"
 
 namespace duckdb {

@@ -186,8 +186,7 @@ void AddEqualColumns(
     }
     auto& operand = side == 0 ? condition.GetLHS() : condition.GetRHS();
     auto& other = side == 0 ? condition.GetRHS() : condition.GetLHS();
-    if (const auto column = KeyColumn(operand);
-        column && is_fixed(other)) {
+    if (const auto column = KeyColumn(operand); column && is_fixed(other)) {
       keys.push_back(*column);
       if (without_null &&
           condition.GetComparisonType() == ExpressionType::COMPARE_EQUAL) {
@@ -298,17 +297,26 @@ bool AreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys,
     auto& node = current.get();
     switch (node.type) {
       case LogicalOperatorType::LOGICAL_PROJECTION: {
-        auto& projection = downCast<LogicalProjection>(node);
-        const auto computed = std::erase_if(keys, [&](ColumnBinding& key) {
-          return !projection.RebindToInput(key);
-        });
-        if (computed > 0 && !trace_sources) {
-          return false;
+        const auto& projection = downCast<LogicalProjection>(node);
+        std::vector<ColumnBinding> inputs;
+        inputs.reserve(keys.size());
+        for (const auto key : keys) {
+          const auto known = inputs.size();
+          AddKeyColumns(projection.GetExpression(key), inputs);
+          if (inputs.size() == known && !trace_sources) {
+            return false;
+          }
         }
+        keys = std::move(inputs);
         for (const auto columns :
              {std::ref(at_most_one), std::ref(without_null)}) {
           std::erase_if(columns.get(), [&](ColumnBinding& column) {
-            return !projection.RebindToInput(column);
+            if (column.table_index != projection.table_index) {
+              return true;
+            }
+            const auto input = KeyColumn(projection.GetExpression(column));
+            column = input.value_or(column);
+            return !input;
           });
         }
         break;
@@ -347,6 +355,23 @@ bool AreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys,
         }
         current = *node.children[1];
         continue;
+      case LogicalOperatorType::LOGICAL_EXCEPT:
+      case LogicalOperatorType::LOGICAL_INTERSECT: {
+        const auto table_index =
+          downCast<LogicalSetOperation>(node).table_index;
+        const auto inputs = node.children[0]->GetColumnBindings();
+        for (const auto columns :
+             {std::ref(keys), std::ref(at_most_one), std::ref(without_null)}) {
+          std::erase_if(columns.get(), [&](ColumnBinding& column) {
+            if (column.table_index != table_index) {
+              return true;
+            }
+            column = inputs[column.column_index];
+            return false;
+          });
+        }
+        break;
+      }
       case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
         return GroupsAreCovered(downCast<LogicalAggregate>(node), keys);
       case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
@@ -480,7 +505,8 @@ bool RepeatsMatter(const LogicalOperator& op, const idx_t child,
                                FunctionStability::CONSISTENT;
     case LogicalOperatorType::LOGICAL_EXCEPT:
     case LogicalOperatorType::LOGICAL_INTERSECT:
-      return downCast<LogicalSetOperation>(op).setop_all;
+      return downCast<LogicalSetOperation>(op).setop_all ||
+             (child == 0 && matter_above);
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
       const auto type = downCast<LogicalJoin>(op).join_type;

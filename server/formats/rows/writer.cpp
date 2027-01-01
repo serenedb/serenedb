@@ -36,78 +36,67 @@ TextColumn TextRenderedColumn::Bind(Render render_p, idx_t fixed_bound_p,
   render = render_p;
   fixed_bound = fixed_bound_p;
   state = state_p;
-  TextColumn column;
-  column.size = SizeRendered;
-  column.write = WriteRendered;
-  column.state = this;
-  return column;
-}
-
-void TextRenderedColumn::SizeRendered(const TextColumn& column, idx_t begin,
-                                      idx_t count, uint32_t* sizes_out) {
-  auto& rendered =
-    *static_cast<TextRenderedColumn*>(const_cast<void*>(column.state));
-  rendered.first = begin;
-  rendered.offsets.resize(count + 1);
-  rendered.scratch.resize_and_overwrite(
-    count * rendered.fixed_bound, [](char*, size_t size) { return size; });
-  rendered.slots.resize(count);
-  for (idx_t i = 0; i < count; i++) {
-    rendered.offsets[i] = i * rendered.fixed_bound;
-    rendered.slots[i] = rendered.scratch.data() + rendered.offsets[i];
-  }
-  rendered.offsets[count] = count * rendered.fixed_bound;
-  rendered.render(rendered.state, begin, count, rendered.slots.data());
-  rendered.sizes.resize(count);
-  for (idx_t i = 0; i < count; i++) {
-    rendered.sizes[i] = string_t::CheckedSize(
-      rendered.slots[i] - (rendered.scratch.data() + rendered.offsets[i]));
-  }
-  if (count > 0) {
-    memcpy(sizes_out, rendered.sizes.data(), count * sizeof(uint32_t));
-  }
+  return {
+    .size = SizeRendered<false>, .write = WriteRendered<false>, .state = this};
 }
 
 TextColumn TextRenderedColumn::BindAppend(Append append_p,
                                           const void* state_p) {
   append = append_p;
   state = state_p;
-  TextColumn column;
-  column.size = SizeAppended;
-  column.write = WriteRendered;
-  column.state = this;
-  return column;
+  return {
+    .size = SizeRendered<true>, .write = WriteRendered<true>, .state = this};
 }
 
-void TextRenderedColumn::SizeAppended(const TextColumn& column, idx_t begin,
+template<bool Appended>
+void TextRenderedColumn::SizeRendered(const TextColumn& column, idx_t begin,
                                       idx_t count, uint32_t* sizes_out) {
   auto& rendered =
     *static_cast<TextRenderedColumn*>(const_cast<void*>(column.state));
   rendered.first = begin;
-  rendered.scratch.clear();
-  rendered.offsets.resize(count + 1);
-  rendered.append(rendered.state, begin, count, rendered.scratch,
-                  rendered.offsets.data());
-  rendered.sizes.resize(count);
-  for (idx_t i = 0; i < count; i++) {
-    rendered.sizes[i] =
-      string_t::CheckedSize(rendered.offsets[i + 1] - rendered.offsets[i]);
-  }
-  if (count > 0) {
-    memcpy(sizes_out, rendered.sizes.data(), count * sizeof(uint32_t));
+  rendered.sizes = sizes_out;
+  if constexpr (Appended) {
+    rendered.scratch.clear();
+    rendered.offsets.resize(count + 1);
+    auto* offsets = rendered.offsets.data();
+    rendered.append(rendered.state, begin, count, rendered.scratch, offsets);
+    for (idx_t i = 0; i < count; ++i) {
+      sizes_out[i] = string_t::CheckedSize(offsets[i + 1] - offsets[i]);
+    }
+  } else {
+    const auto bound = rendered.fixed_bound;
+    rendered.scratch.resize_and_overwrite(
+      count * bound, [](char*, size_t size) { return size; });
+    auto* base = rendered.scratch.data();
+    rendered.slots.resize(count);
+    auto* slots = rendered.slots.data();
+    for (idx_t i = 0; i < count; ++i) {
+      slots[i] = base + i * bound;
+    }
+    rendered.render(rendered.state, begin, count, slots);
+    for (idx_t i = 0; i < count; ++i) {
+      sizes_out[i] = string_t::CheckedSize(slots[i] - (base + i * bound));
+    }
   }
 }
 
+template<bool Appended>
 void TextRenderedColumn::WriteRendered(const TextColumn& column, idx_t begin,
                                        idx_t count, char** cursors) {
   const auto& rendered = *static_cast<const TextRenderedColumn*>(column.state);
-  for (idx_t i = 0; i < count; i++) {
-    const idx_t slot = begin + i - rendered.first;
-    const auto size = rendered.sizes[slot];
+  const auto first = begin - rendered.first;
+  const auto* base = rendered.scratch.data();
+  const auto bound = rendered.fixed_bound;
+  const auto* offsets = rendered.offsets.data();
+  const auto* sizes = rendered.sizes;
+  for (idx_t i = 0; i < count; ++i) {
+    const auto slot = first + i;
+    const auto size = sizes[slot];
     if (size == 0) {
       continue;
     }
-    memcpy(cursors[i], rendered.scratch.data() + rendered.offsets[slot], size);
+    const auto offset = Appended ? offsets[slot] : slot * bound;
+    memcpy(cursors[i], base + offset, size);
     cursors[i] += size;
   }
 }

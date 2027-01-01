@@ -9,15 +9,17 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <optional>
+
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/vector/flat.hpp"
-#include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/function/aggregate/histogram_helpers.hpp"
+#include "server/function/aggregate/list_aggregate.hpp"
 #include "server/function/aggregate/nested/functions.hpp"
 #include "server/function/aggregate/sql_value_map.hpp"
 #include "server/function/builtin/lookup.hpp"
@@ -120,47 +122,27 @@ void HistogramFinalizeFunction(Vector& state_vector,
                                idx_t count, idx_t offset) {
   using HIST_STATE = HistogramAggState<T, typename Map::Type>;
 
-  auto states = state_vector.Values<HIST_STATE*>();
-
-  auto& mask = FlatVector::ValidityMutable(result);
-  auto old_len = ListVector::GetListSize(result);
-  idx_t new_entries = 0;
-  // figure out how much space we need
-  for (idx_t i = 0; i < count; i++) {
-    auto& state = *states[i].GetValue();
-    if (!state.hist) {
-      continue;
-    }
-    new_entries += state.hist->size();
-  }
-  // reserve space in the list vector
-  ListVector::Reserve(result, old_len + new_entries);
-  auto& keys = MapVector::GetKeys(result);
-  auto& values = MapVector::GetValues(result);
-  auto list_entries = FlatVector::GetDataMutable<list_entry_t>(result);
-  auto count_entries = FlatVector::GetDataMutable<uint64_t>(values);
-
-  idx_t current_offset = old_len;
-  for (idx_t i = 0; i < count; i++) {
-    const auto rid = i + offset;
-    auto& state = *states[i].GetValue();
-    if (!state.hist) {
-      mask.SetInvalid(rid);
-      continue;
-    }
-
-    auto& list_entry = list_entries[rid];
-    list_entry.offset = current_offset;
-    for (auto& entry : *state.hist) {
-      OP::template HistogramFinalize<T>(entry.first, keys, current_offset);
-      count_entries[current_offset] = entry.second;
-      current_offset++;
-    }
-    list_entry.length = current_offset - list_entry.offset;
-  }
-  D_ASSERT(current_offset == old_len + new_entries);
-  ListVector::SetListSize(result, current_offset);
-  result.Verify();
+  FinalizeLists<HIST_STATE>(
+    state_vector, result, count, offset,
+    [](const HIST_STATE& state) -> std::optional<idx_t> {
+      if (!state.hist) {
+        return {};
+      }
+      return state.hist->size();
+    },
+    [&] {
+      return
+        [&keys = MapVector::GetKeys(result),
+         counts = FlatVector::GetDataMutable<uint64_t>(
+           MapVector::GetValues(result))](const HIST_STATE& state, idx_t row) {
+          for (auto& entry : *state.hist) {
+            OP::template HistogramFinalize<T>(entry.first, keys, row);
+            counts[row] = entry.second;
+            row++;
+          }
+          return row;
+        };
+    });
 }
 
 template<typename OP, typename T, typename Map>

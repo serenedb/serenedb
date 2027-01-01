@@ -224,7 +224,7 @@ bool ConvertVariantToVariant(
            source_value_index < source_values_list_entry.length;
            source_value_index++) {
         values_offset_data[result_index]++;
-        OffsetData::AddBlobOffset(
+        OffsetData::AddBlobOffset<WRITE_DATA>(
           blob_size,
           VariantVisitor<VariantToVariantSizeAnalyzer>::Visit(
             source, scan_index, source_value_index, 0, analyze_state));
@@ -233,7 +233,7 @@ bool ConvertVariantToVariant(
 
     keys_offset += keys_count;
     children_offset += source_children_list_entry.length;
-    OffsetData::AddBlobOffset(blob_offset, blob_size);
+    OffsetData::AddBlobOffset<WRITE_DATA>(blob_offset, blob_size);
   }
   return true;
 }

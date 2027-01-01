@@ -25,18 +25,9 @@
 #include <cstring>
 #include <limits>
 
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
-
-void ThrowTextTooLarge(idx_t size) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-    ERR_MSG("value takes ", size, " bytes in the output, the maximum is ",
-            std::numeric_limits<uint32_t>::max()));
-}
 
 TextColumn TextRenderedColumn::Bind(Render render_p, idx_t fixed_bound_p,
                                     const void* state_p) {
@@ -67,7 +58,7 @@ void TextRenderedColumn::SizeRendered(const TextColumn& column, idx_t begin,
   rendered.render(rendered.state, begin, count, rendered.slots.data());
   rendered.sizes.resize(count);
   for (idx_t i = 0; i < count; i++) {
-    rendered.sizes[i] = CheckedTextSize(
+    rendered.sizes[i] = string_t::CheckedSize(
       rendered.slots[i] - (rendered.scratch.data() + rendered.offsets[i]));
   }
   if (count > 0) {
@@ -98,7 +89,7 @@ void TextRenderedColumn::SizeAppended(const TextColumn& column, idx_t begin,
   rendered.sizes.resize(count);
   for (idx_t i = 0; i < count; i++) {
     rendered.sizes[i] =
-      CheckedTextSize(rendered.offsets[i + 1] - rendered.offsets[i]);
+      string_t::CheckedSize(rendered.offsets[i + 1] - rendered.offsets[i]);
   }
   if (count > 0) {
     memcpy(sizes_out, rendered.sizes.data(), count * sizeof(uint32_t));
@@ -173,7 +164,7 @@ void TextListColumn::SizeLists(const TextColumn& column, idx_t begin,
         size += first[k];
       }
     }
-    sizes[i] = CheckedTextSize(size);
+    sizes[i] = string_t::CheckedSize(size);
   }
 }
 
@@ -478,7 +469,7 @@ void TextNestedColumn::Size(const TextColumn& column, idx_t begin, idx_t count,
   self.measured = begin;
   self.rows.Measure(*self.members, begin, count, self.shape);
   for (idx_t i = 0; i < count; i++) {
-    sizes[i] = CheckedTextSize(self.rows.RowSize(i));
+    sizes[i] = string_t::CheckedSize(self.rows.RowSize(i));
   }
 }
 

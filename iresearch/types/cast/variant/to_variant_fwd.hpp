@@ -46,12 +46,12 @@ struct OffsetData {
   }
   //! Adds len to offset, throwing if the running total would exceed what a
   //! uint32_t blob offset can represent.
+  template<bool WRITE_DATA>
   static void AddBlobOffset(uint32_t& offset, idx_t len) {
-    if (len > std::numeric_limits<uint32_t>::max() - offset) [[unlikely]] {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-                      ERR_MSG("Cannot convert value to VARIANT: encoded row "
-                              "size exceeds the maximum supported ",
-                              std::numeric_limits<uint32_t>::max(), " bytes"));
+    if constexpr (!WRITE_DATA) {
+      if (len > std::numeric_limits<uint32_t>::max() - offset) [[unlikely]] {
+        VariantUtils::ThrowRowTooLarge();
+      }
     }
     offset += static_cast<uint32_t>(len);
   }
@@ -144,8 +144,8 @@ void WriteContainerData(VariantVectorData& result, idx_t result_index,
     }
   }
 
-  OffsetData::AddBlobOffset(blob_offset,
-                            length_varint_size + child_offset_varint_size);
+  OffsetData::AddBlobOffset<WRITE_DATA>(
+    blob_offset, length_varint_size + child_offset_varint_size);
 }
 
 struct ToVariantSourceData {

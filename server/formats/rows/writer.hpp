@@ -20,12 +20,10 @@
 
 #pragma once
 
-#include <limits>
 #include <span>
 #include <string_view>
 #include <vector>
 
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
@@ -49,15 +47,6 @@ class VectorRows {
   const sel_t* sel;
   const validity_t* validity;
 };
-
-[[noreturn]] void ThrowTextTooLarge(idx_t size);
-
-IRS_FORCE_INLINE inline uint32_t CheckedTextSize(idx_t size) {
-  if (size > std::numeric_limits<uint32_t>::max()) [[unlikely]] {
-    ThrowTextTooLarge(size);
-  }
-  return static_cast<uint32_t>(size);
-}
 
 struct TextRowShape {
   char tag = '\0';
@@ -115,7 +104,7 @@ TextColumn BindTextStrings(const TextStringCell& cell) {
       const auto value = values[idx].AsView();
       const auto size = ESCAPE::Size(value, cell.context);
       plain[i] = size == value.size() + ESCAPE::PLAIN_EXTRA;
-      sizes[i] = CheckedTextSize(size);
+      sizes[i] = string_t::CheckedSize(size);
     }
     cell.plain_first = begin;
     cell.plain = plain;

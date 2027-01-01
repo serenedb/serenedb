@@ -571,12 +571,6 @@ std::string_view StringUtil::GetFilePath(std::string_view file_path) {
   return file_path.substr(0, pos + 1);
 }
 
-std::string StringUtil::URLEncode(std::string_view input) {
-  std::string result;
-  irs::url::AppendEncoded(result, input);
-  return result;
-}
-
 std::string StringUtil::URLDecode(std::string_view input, bool plus_to_space) {
   std::string result;
   CheckURLDecoded(irs::url::AppendDecoded(result, input, plus_to_space), input);

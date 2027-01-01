@@ -188,7 +188,7 @@ class PEGTransformer {
   void RequireNoInto() const;
   bool IsWindowFrameDefault(WindowBoundary start, WindowBoundary end);
   void RegisterWindowClause(const Identifier& window_name,
-                            const WindowExpression& window);
+                            std::unique_ptr<WindowExpression> window);
   std::unique_ptr<WindowExpression> GetWindowClause(
     const Identifier& window_name);
   static std::string FoldKeyword(ParseResult& keyword) {

@@ -386,12 +386,20 @@ void ListVector::Append(Vector& target, const Vector& source,
   target_buffer.AppendToChild(source, sel, source_size);
 }
 
+list_entry_t ListVector::Extend(Vector& vector, idx_t count) {
+  D_ASSERT(vector.GetVectorType() == VectorType::FLAT_VECTOR ||
+           vector.GetVectorType() == VectorType::CONSTANT_VECTOR);
+  auto& lists = downCast<VectorListBuffer>(vector.BufferMutable());
+  const auto offset = lists.GetChildSize();
+  lists.Reserve(offset + count);
+  lists.SetChildSize(offset + count);
+  return {offset, count};
+}
+
 idx_t ListVector::AppendList(Vector& vector, idx_t row, idx_t count) {
-  const auto offset = GetListSize(vector);
-  Reserve(vector, offset + count);
-  SetListSize(vector, offset + count);
-  FlatVector::GetDataMutable<list_entry_t>(vector)[row] = {offset, count};
-  return offset;
+  const auto entry = Extend(vector, count);
+  FlatVector::GetDataMutable<list_entry_t>(vector)[row] = entry;
+  return entry.offset;
 }
 
 idx_t ListVector::GetTotalEntryCount(const Vector& list) {

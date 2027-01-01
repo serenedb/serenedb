@@ -841,7 +841,7 @@ void StrfTimeFormat::ConvertVector(const Vector& input, Vector& result) const {
     }
     return FormatRow(PartsOf(value), {}, heap);
   };
-  if (!plan) {
+  if (!plan || input.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     UnaryExecutor::Execute<T, string_t>(input, result, write_row);
     return;
   }
@@ -854,20 +854,21 @@ void StrfTimeFormat::ConvertVector(const Vector& input, Vector& result) const {
                         });
 }
 
-void StrfTimeFormat::ConvertDateVector(const Vector& input, Vector& result) {
+void StrfTimeFormat::ConvertDateVector(const Vector& input,
+                                       Vector& result) const {
   D_ASSERT(input.GetType().id() == LogicalTypeId::DATE);
   ConvertVector<date_t>(input, result);
 }
 
 void StrfTimeFormat::ConvertTimestampVector(const Vector& input,
-                                            Vector& result) {
+                                            Vector& result) const {
   D_ASSERT(input.GetType().id() == LogicalTypeId::TIMESTAMP ||
            input.GetType().id() == LogicalTypeId::TIMESTAMP_TZ);
   ConvertVector<timestamp_t>(input, result);
 }
 
 void StrfTimeFormat::ConvertTimestampNSVector(const Vector& input,
-                                              Vector& result) {
+                                              Vector& result) const {
   D_ASSERT(input.GetType().id() == LogicalTypeId::TIMESTAMP_NS ||
            input.GetType().id() == LogicalTypeId::TIMESTAMP_TZ_NS);
   ConvertVector<timestamp_ns_t>(input, result);

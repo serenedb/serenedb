@@ -794,8 +794,7 @@ idx_t JoinHashTable::SelectProbeCandidates(
     }
   }
   auto& stats = *state.probe_filter_stats;
-  if (!stats.IsActive()) {
-    stats.Update(0, 0);
+  if (stats.SkipIfPaused()) {
     return count;
   }
 

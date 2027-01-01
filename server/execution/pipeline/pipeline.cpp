@@ -273,12 +273,7 @@ OperatorPartitionInfo Pipeline::SourcePartitionInfo() const {
       absl::c_none_of(operators, [](const PhysicalOperator& op) {
         return op.OperatorOrder() == OrderPreservationType::FIXED_ORDER;
       })) {
-    result.row_use = sink->UsesRows();
-  }
-  if (result.row_use == irs::RowUse::EachOnce &&
-      !absl::c_all_of(
-        operators, [](const PhysicalOperator& op) { return op.MapsRows(); })) {
-    result.row_use = irs::RowUse::AnyOrder;
+    result.any_row_order = sink->TakesAnyRowOrder();
   }
   return result;
 }

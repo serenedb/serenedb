@@ -914,10 +914,4 @@ void TransactionReadOnlySetting::ResetLocal(ClientContext&, SetScope) {
     ERR_MSG("parameter \"transaction_read_only\" cannot be reset"));
 }
 
-std::vector<ConfigurationOption> GeneratedSettings() {
-  return {
-#include "server/session/settings/config_options.gen.inc"
-  };
-}
-
 }  // namespace duckdb

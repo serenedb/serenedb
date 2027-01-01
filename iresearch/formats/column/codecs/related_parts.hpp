@@ -30,6 +30,7 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/utils/encoding/number_writer.hpp"
 #include "iresearch/utils/encoding/packed_line.hpp"
+#include "iresearch/utils/encoding/part_bytes.hpp"
 
 namespace irs::codecs {
 
@@ -46,6 +47,7 @@ struct EncodedPart {
   uint64_t pieces = 0;
   uint64_t least = 1;
   uint64_t most = 0;
+  encoding::ValueList list;
   size_t source = kAlone;
   size_t source_size = 0;
 };

@@ -114,6 +114,9 @@ BoundCastInfo CastFunctionSet::GetCastFunction(
     if (!result.HasStatisticsCallback()) {
       result.SetStatisticsCallback(CastStatistics::Propagate);
     }
+    if (target.id() == LogicalTypeId::VARCHAR) {
+      result.SetTextForm(CastTextForm::DUCKDB);
+    }
     return result;
   }
   // no cast found: return the default null cast

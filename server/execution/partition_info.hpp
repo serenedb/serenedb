@@ -13,7 +13,6 @@
 
 #include <vector>
 
-#include "iresearch/formats/column/row_use.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
@@ -54,7 +53,7 @@ struct OperatorPartitionInfo {
   bool batch_index = false;
   bool any_batch_order = false;
   bool order_dependent = false;
-  irs::RowUse row_use = irs::RowUse::InOrder;
+  bool any_row_order = false;
   optional_idx preferred_batch_size;
   std::vector<column_t> partition_columns;
 

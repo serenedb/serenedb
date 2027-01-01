@@ -52,7 +52,7 @@ class ColMapping final : public duckdb::MemoryMappedFile {
   void Close() final {}
 };
 
-constexpr uint64_t kFront = 1;
+constexpr uint64_t kPartUses = 7;
 
 class PinnedColBlock final : public duckdb::Block {
  public:
@@ -104,10 +104,12 @@ std::shared_ptr<duckdb::BlockHandle> ReadContext::RegisterColBlock(
   return Register(offset, {size, size + slack});
 }
 
-std::shared_ptr<duckdb::BlockHandle> ReadContext::RegisterFront(uint64_t offset,
-                                                                uint64_t size) {
-  SDB_ASSERT((offset & kFront) == 0);
-  return Register(offset | kFront, {size, size + encoding::kReadSlack});
+std::shared_ptr<duckdb::BlockHandle> ReadContext::RegisterPart(PartUse use,
+                                                               uint64_t offset,
+                                                               uint64_t size) {
+  SDB_ASSERT((offset & kPartUses) == 0);
+  return Register(offset | std::to_underlying(use),
+                  {size, size + encoding::kReadSlack});
 }
 
 std::shared_ptr<duckdb::BlockHandle> ReadContext::Register(uint64_t id,
@@ -133,7 +135,7 @@ std::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
   if (range == _sizes.end()) {
     return BlockManager::CreateBlock(block_id, source_buffer);
   }
-  const auto offset = range->first & ~kFront;
+  const auto offset = range->first & ~kPartUses;
   const auto [size, readable] = range->second;
   if (offset % 8 != 0 || offset + readable > File()->GetSize()) [[unlikely]] {
     encoding::PartErrors::Throw("its place doesn't fit its file");

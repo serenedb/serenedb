@@ -711,15 +711,16 @@ bool MergePlan::WriteIndex() {
   return _progress();
 }
 
+std::unique_ptr<MergeUnitItem> MergePlan::MakeUnit(
+  MergeStep step, std::unique_ptr<MergeItem> steps,
+  absl::AnyInvocable<bool()> finish) {
+  return std::make_unique<MergeUnitItem>(_profile, step, _progress,
+                                         std::move(steps), std::move(finish));
+}
+
 std::unique_ptr<MergeUnitItem> MergePlan::StartSetupUnit(size_t threads) {
   SDB_ASSERT(_stage == MergeStage::Setup);
   _threads = std::max<size_t>(threads, 1);
-  const auto make = [&](std::unique_ptr<MergeItem> steps,
-                        absl::AnyInvocable<bool()> finish) {
-    return std::make_unique<MergeUnitItem>(_profile, MergeStep::Prepare,
-                                           _progress, std::move(steps),
-                                           std::move(finish));
-  };
   uint64_t live_docs = 0;
   for (const auto& input : _doc_map) {
     live_docs += input.reader->LiveDocs();
@@ -746,7 +747,7 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartSetupUnit(size_t threads) {
       return ++input != _doc_map.size();
     });
   }
-  return make(std::move(inputs), [this, live_docs] {
+  return MakeUnit(MergeStep::Prepare, std::move(inputs), [this, live_docs] {
     FinishSetup(live_docs);
     return true;
   });
@@ -836,14 +837,8 @@ void MergePlan::PlanPrep(uint64_t live_docs) {
 std::unique_ptr<MergeUnitItem> MergePlan::StartPrepUnit(size_t unit) {
   SDB_ASSERT(unit < _prep_units.size());
   const auto& work = _prep_units[unit];
-  const auto make = [&](std::unique_ptr<MergeItem> steps,
-                        absl::AnyInvocable<bool()> finish) {
-    return std::make_unique<MergeUnitItem>(_profile, MergeStep::Prepare,
-                                           _progress, std::move(steps),
-                                           std::move(finish));
-  };
   if (work.group == kPlanGroup) {
-    return make(nullptr, [this] { return Plan(); });
+    return MakeUnit(MergeStep::Prepare, nullptr, [this] { return Plan(); });
   }
   const auto& group = _prep_groups[work.group];
   const auto hold = [this](uint64_t bytes) {
@@ -854,12 +849,13 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartPrepUnit(size_t unit) {
   };
   switch (group.kind) {
     case PrepKind::Order:
-      return make(_key_order->StartItem(work.phase, work.index),
-                  hold(_key_order->Memory(work.phase, work.index).held));
+      return MakeUnit(MergeStep::Prepare,
+                      _key_order->StartItem(work.phase, work.index),
+                      hold(_key_order->Memory(work.phase, work.index).held));
     case PrepKind::Remap: {
       auto& input = _doc_map[_remapped[work.index]];
-      return make(std::make_unique<RemapItem>(input),
-                  hold(IdMapBytes(*input.reader)));
+      return MakeUnit(MergeStep::Prepare, std::make_unique<RemapItem>(input),
+                      hold(IdMapBytes(*input.reader)));
     }
     case PrepKind::Terms:
       break;
@@ -867,12 +863,13 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartPrepUnit(size_t unit) {
   auto& split = *_candidates[group.split];
   switch (TermsPhase{work.phase}) {
     case TermsPhase::Sample:
-      return make(nullptr, [&split, input = work.index] {
-        split.Sample(input);
-        return true;
-      });
+      return MakeUnit(MergeStep::Prepare, nullptr,
+                      [&split, input = work.index] {
+                        split.Sample(input);
+                        return true;
+                      });
     case TermsPhase::Cut:
-      return make(nullptr, [&split] {
+      return MakeUnit(MergeStep::Prepare, nullptr, [&split] {
         split.Cut();
         if (split.PartCount() > 1) {
           split.Train();
@@ -959,41 +956,36 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartUnit(size_t unit) {
   SDB_IF_FAILURE("irs::MergeUnit") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  const auto make = [&](MergeStep step, std::unique_ptr<MergeItem> steps,
-                        absl::AnyInvocable<bool()> finish) {
-    return std::make_unique<MergeUnitItem>(_profile, step, _progress,
-                                           std::move(steps), std::move(finish));
-  };
   const auto done = [] { return true; };
   const auto& work = _units[unit];
   SDB_IF_FAILURE("irs::MergeUnit::Skip") {
-    return make(MergeStep::Prepare, nullptr, done);
+    return MakeUnit(MergeStep::Prepare, nullptr, done);
   }
   switch (work.kind) {
     case MergeUnitKind::Norms: {
       const auto it = _merged_norm_ids.find(work.id);
       SDB_ASSERT(it != _merged_norm_ids.end());
-      return make(MergeStep::Norms,
-                  MergeNormColumn(_norms_writer->Stream(it->second), work.id,
-                                  _sources, Order()),
-                  done);
+      return MakeUnit(MergeStep::Norms,
+                      MergeNormColumn(_norms_writer->Stream(it->second),
+                                      work.id, _sources, Order()),
+                      done);
     }
     case MergeUnitKind::NormsCommit:
-      return make(MergeStep::Norms, nullptr, [this] {
+      return MakeUnit(MergeStep::Norms, nullptr, [this] {
         _norms = _norms_writer->Commit(_docs);
         return true;
       });
     case MergeUnitKind::Column:
     case MergeUnitKind::ColumnCopy:
-      return make(MergeStep::Columns, MergeColumn(work), done);
+      return MakeUnit(MergeStep::Columns, MergeColumn(work), done);
     case MergeUnitKind::ColumnsCommit:
-      return make(MergeStep::ColumnsCommit, nullptr, [this] {
+      return MakeUnit(MergeStep::ColumnsCommit, nullptr, [this] {
         _col_writer->Commit(_docs);
         _col_reader = _col_writer->TakeReader();
         return true;
       });
     case MergeUnitKind::Ann:
-      return make(MergeStep::Ann, nullptr, [this] {
+      return MakeUnit(MergeStep::Ann, nullptr, [this] {
         return _idx->BuildVectors(
           *_col_reader, _field_options,
           _key_order ? std::span<const MergeSource>{} : _sources,
@@ -1001,15 +993,16 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartUnit(size_t unit) {
       });
     case MergeUnitKind::TermPart: {
       const auto [split, part] = _term_parts[work.part];
-      return make(MergeStep::Postings,
-                  _splits[split]->StartPart(part, OrdinalWidth()),
-                  [this] { return !Aborted(); });
+      return MakeUnit(MergeStep::Postings,
+                      _splits[split]->StartPart(part, OrdinalWidth()),
+                      [this] { return !Aborted(); });
     }
     case MergeUnitKind::Postings:
-      return make(MergeStep::Postings, MergePostings(work.part),
-                  [this, link = work.part] { return EndPostings(link); });
+      return MakeUnit(MergeStep::Postings, MergePostings(work.part),
+                      [this, link = work.part] { return EndPostings(link); });
     case MergeUnitKind::Index:
-      return make(MergeStep::Commit, nullptr, [this] { return WriteIndex(); });
+      return MakeUnit(MergeStep::Commit, nullptr,
+                      [this] { return WriteIndex(); });
   }
   SDB_UNREACHABLE();
 }

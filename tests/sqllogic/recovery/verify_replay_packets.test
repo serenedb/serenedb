@@ -32,7 +32,7 @@ tick	replay
 4	NULL
 
 statement ok
-SET sdb_faults = 'verify_vector_sequence_operator';
+SET GLOBAL sdb_faults = 'verify_vector_sequence_operator';
 
 query
 SELECT i::INTEGER AS wave, 322 - 10 * i AS mmr, 'Pudge' AS hero, [i, NULL]::BIGINT[2] AS hooks
@@ -45,7 +45,7 @@ wave	mmr	hero	hooks
 3	292	Pudge	{3,NULL}
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 RESET debug_verification_mode;

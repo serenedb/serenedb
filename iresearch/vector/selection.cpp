@@ -125,8 +125,6 @@ void SelectionVector::Sort(idx_t count) {
     irs::ordering::OneWord{[](const sel_t row) { return row; }});
 }
 
-// LCOV_EXCL_STOP
-
 std::shared_ptr<SelectionData> SelectionVector::Slice(
   const SelectionVector& sel, idx_t count, idx_t offset) const {
   auto data = std::make_shared<SelectionData>(count);

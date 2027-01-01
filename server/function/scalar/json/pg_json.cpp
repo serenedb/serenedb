@@ -24,11 +24,10 @@
 #include <absl/strings/ascii.h>
 #include <simdjson.h>
 
+#include <algorithm>
 #include <array>
 #include <functional>
-#include <limits>
 #include <memory>
-#include <optional>
 #include <ranges>
 #include <span>
 #include <string>
@@ -36,7 +35,6 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
@@ -49,16 +47,21 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/vector/cache.hpp"
+#include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "iresearch/vector/writer.hpp"
 #include "server/execution/expression/state.hpp"
+#include "server/formats/json/direct.hpp"
 #include "server/function/builtin/loader.hpp"
+#include "server/function/scalar/json/transform.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/function/table_function.hpp"
 #include "server/function/types/json.hpp"
@@ -103,7 +106,8 @@ simdjson::error_code TypeOf(T& value, ondemand::json_type& type) {
   if (duckdb::ParseJSONInfOrNan(token, special)) {
     type = ondemand::json_type::number;
   }
-  return simdjson::SUCCESS;
+  return type == ondemand::json_type::unknown ? simdjson::TAPE_ERROR
+                                              : simdjson::SUCCESS;
 }
 
 template<typename Read>
@@ -114,12 +118,6 @@ void ReadJson(duckdb::JSONTreeParser& parser, std::string_view json,
                                 std::forward<Read>(read))) {
     irs::pg::ThrowInvalidJson(error.message);
   }
-}
-
-[[noreturn]] void ThrowNulText() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNTRANSLATABLE_CHARACTER),
-                  ERR_MSG("unsupported Unicode escape sequence"),
-                  ERR_DETAIL("\\u0000 cannot be converted to text."));
 }
 
 template<JSONPathOutput Output>
@@ -133,7 +131,7 @@ void MatchJson(
     irs::pg::ThrowInvalidJson(error.message);
   }
   if (matches.nul) {
-    ThrowNulText();
+    irs::pg::ThrowNulInJson();
   }
 }
 
@@ -154,19 +152,6 @@ const duckdb::JSONPathTree& WildcardTree(duckdb::JSONPathStepType type) {
   static const auto kMembers = MakeTree(
     {duckdb::JSONPathStep::Wildcard(duckdb::JSONPathStepType::MEMBERS)});
   return type == duckdb::JSONPathStepType::ELEMENTS ? kElements : kMembers;
-}
-
-std::string_view CheckText(std::string_view text) {
-  if (text.contains('\0')) {
-    ThrowNulText();
-  }
-  return text;
-}
-
-void SetString(duckdb::Vector& vector, duckdb::idx_t row,
-               std::string_view text) {
-  duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vector)[row] =
-    duckdb::StringVector::AddString(vector, text);
 }
 
 void JsonInFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
@@ -582,72 +567,6 @@ void JsonTypeofFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     });
 }
 
-enum class JsonKind : uint8_t {
-  Null,
-  String,
-  Number,
-  Boolean,
-  Array,
-  Object,
-};
-
-struct JsonValue {
-  JsonKind kind;
-  std::string_view text;
-};
-
-template<typename T>
-simdjson::error_code KindOf(T& value, JsonKind& kind) {
-  ondemand::json_type type;
-  if (const auto error = TypeOf(value, type)) {
-    return error;
-  }
-  switch (type) {
-    case ondemand::json_type::array:
-      kind = JsonKind::Array;
-      return simdjson::SUCCESS;
-    case ondemand::json_type::object:
-      kind = JsonKind::Object;
-      return simdjson::SUCCESS;
-    case ondemand::json_type::number:
-      kind = JsonKind::Number;
-      return simdjson::SUCCESS;
-    case ondemand::json_type::string:
-      kind = JsonKind::String;
-      return simdjson::SUCCESS;
-    case ondemand::json_type::boolean:
-      kind = JsonKind::Boolean;
-      return simdjson::SUCCESS;
-    case ondemand::json_type::null:
-      kind = JsonKind::Null;
-      return simdjson::SUCCESS;
-    case ondemand::json_type::unknown:
-      return simdjson::TAPE_ERROR;
-  }
-  SDB_UNREACHABLE();
-}
-
-simdjson::error_code ReadValue(const duckdb::JSONSource& source,
-                               ondemand::value value, bool unescape,
-                               JsonValue& out) {
-  if (const auto error = KindOf(value, out.kind)) {
-    return error;
-  }
-  std::string_view text;
-  if (unescape && out.kind == JsonKind::String) {
-    if (const auto error = value.get_string().get(text)) {
-      return error;
-    }
-    out.text = CheckText(text);
-    return simdjson::SUCCESS;
-  }
-  if (const auto error = value.raw_json().get(text)) {
-    return error;
-  }
-  out.text = source.Original(absl::StripTrailingAsciiWhitespace(text));
-  return simdjson::SUCCESS;
-}
-
 enum class JsonSetFunction : uint8_t {
   ArrayElements,
   ArrayElementsText,
@@ -910,625 +829,221 @@ duckdb::TableFunction MakeJsonSetFunction(
   return function;
 }
 
-enum class FieldKind : uint8_t {
-  Text,
-  Json,
-  Cast,
-  List,
-  Struct,
-};
-
-FieldKind KindOfField(const duckdb::LogicalType& type) {
-  if (type.IsDomain()) {
-    return FieldKind::Cast;
-  }
-  if (type.IsJSONType()) {
-    return FieldKind::Json;
-  }
-  if (type == duckdb::LogicalType::VARCHAR) {
-    return FieldKind::Text;
-  }
-  if (type.id() == duckdb::LogicalTypeId::LIST) {
-    return FieldKind::List;
-  }
-  if (type.id() == duckdb::LogicalTypeId::STRUCT) {
-    return FieldKind::Struct;
-  }
-  return FieldKind::Cast;
-}
-
-struct RecordField {
-  std::string name;
-  duckdb::LogicalType type;
-  FieldKind kind;
-
-  bool operator==(const RecordField&) const = default;
-};
-
-class RecordLayout {
- public:
-  explicit RecordLayout(
-    std::span<const std::pair<duckdb::Identifier, duckdb::LogicalType>>
-      columns) {
-    _fields.reserve(columns.size());
-    for (const auto& [name, type] : columns) {
-      _positions.try_emplace(name.GetIdentifierName(), _fields.size());
-      _fields.emplace_back(name.GetIdentifierName(), type, KindOfField(type));
-    }
-  }
-
-  std::span<const RecordField> Fields() const { return _fields; }
-
-  simdjson::error_code Scan(const duckdb::JSONSource& source,
-                            ondemand::object object,
-                            std::span<std::optional<JsonValue>> record) const {
-    for (auto field_result : object) {
-      ondemand::field field;
-      if (const auto error = std::move(field_result).get(field)) {
-        return error;
-      }
-      std::string_view key;
-      if (const auto error = field.unescaped_key().get(key)) {
-        return error;
-      }
-      if (const auto it = _positions.find(CheckText(key));
-          it != _positions.end()) {
-        JsonValue value;
-        if (const auto error = ReadValue(source, field.value(), true, value)) {
-          return error;
-        }
-        record[it->second] = value;
-      }
-    }
-    return simdjson::SUCCESS;
-  }
-
-  bool operator==(const RecordLayout& other) const {
-    return _fields == other._fields;
-  }
-
- private:
-  std::vector<RecordField> _fields;
-  irs::containers::FlatHashMap<std::string, size_t> _positions;
-};
-
 struct JsonRecordBindData final : duckdb::FunctionData {
-  explicit JsonRecordBindData(RecordLayout layout)
-    : layout{std::move(layout)} {}
+  explicit JsonRecordBindData(duckdb::LogicalType type_p)
+    : type{std::move(type_p)},
+      root{duckdb::PlanJsonRecord(nodes, type.Base())} {}
 
   std::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return std::make_unique<JsonRecordBindData>(layout);
+    return std::make_unique<JsonRecordBindData>(*this);
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    return layout == irs::utils::downCast<JsonRecordBindData>(other).layout;
+    return type == irs::utils::downCast<JsonRecordBindData>(other).type;
   }
 
-  RecordLayout layout;
-};
-
-[[noreturn]] void ThrowCompositeMismatch(JsonKind kind) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                  ERR_MSG("cannot call populate_composite on ",
-                          kind == JsonKind::Array ? "an array" : "a scalar"));
-}
-
-[[noreturn]] void ThrowExpectedArray(std::string_view key) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                  ERR_MSG("expected JSON array"),
-                  ERR_HINT("See the value of key \"", key, "\"."));
-}
-
-struct BaseField {
-  duckdb::idx_t row;
-  size_t field;
-  duckdb::sel_t base_row;
-};
-
-struct TextField {
-  duckdb::Vector* target;
-  duckdb::idx_t row;
-  duckdb::Value value;
-};
-
-struct NestedNode {
   duckdb::LogicalType type;
-  FieldKind kind;
-  std::vector<size_t> children;
-  duckdb::Vector* target = nullptr;
-  std::unique_ptr<duckdb::Vector> stage;
-  duckdb::idx_t stage_capacity = 0;
-  duckdb::idx_t size = 0;
-  std::vector<uint8_t> found;
+  std::vector<duckdb::JsonDirectNode> nodes;
+  duckdb::idx_t root;
 };
 
-class RecordWriter {
- public:
-  RecordWriter(duckdb::ClientContext& context, const RecordLayout& layout)
-    : _context{context},
-      _layout{layout},
-      _nested{duckdb::JSON_TYPE_READ_FLAGS,
-              duckdb::BufferAllocator::Get(context)} {
-    const auto fields = _layout.Fields();
-    std::vector<duckdb::LogicalType> types(fields.size(),
-                                           duckdb::LogicalType::VARCHAR);
-    std::vector<bool> staged;
-    _field_nodes.reserve(fields.size());
-    staged.reserve(fields.size());
-    for (const auto& field : fields) {
-      staged.push_back(field.kind == FieldKind::Cast);
-      _field_nodes.push_back(field.kind == FieldKind::List ||
-                                 field.kind == FieldKind::Struct
-                               ? PlanNode(field.type)
-                               : kNoNode);
-    }
-    _staging.Initialize(context, types, staged);
-  }
+struct JsonRecordReader {
+  JsonRecordReader(duckdb::ClientContext& context,
+                   const JsonRecordBindData& data)
+    : options{.context = &context},
+      parser{duckdb::JSON_TYPE_READ_FLAGS,
+             duckdb::BufferAllocator::Get(context)},
+      decoder{data.nodes, options, parser, writer},
+      root{data.root} {}
 
-  void Reset(std::span<duckdb::Vector> targets) {
-    _staging.Reset();
-    _base_fields.clear();
-    _text_fields.clear();
-    for (size_t i = 0; i < _field_nodes.size(); ++i) {
-      if (_field_nodes[i] != kNoNode) {
-        BindNode(_field_nodes[i], targets[i]);
-      }
-    }
-  }
-
-  void Write(std::span<const std::optional<JsonValue>> record,
-             const duckdb::Vector& base, duckdb::idx_t base_row,
-             std::span<duckdb::Vector> targets, duckdb::idx_t row) {
-    const auto fields = _layout.Fields();
-    for (size_t i = 0; i < fields.size(); ++i) {
-      const auto& field = fields[i];
-      const auto& value = record[i];
-      auto& target =
-        field.kind == FieldKind::Cast ? _staging.data[i] : targets[i];
-      if (!value || value->kind == JsonKind::Null) {
-        if (!value && !duckdb::FlatVector::IsNull(base, base_row) &&
-            !duckdb::FlatVector::IsNull(
-              duckdb::StructVector::GetEntries(base)[i], base_row)) {
-          duckdb::FlatVector::SetNull(target, row,
-                                      field.kind == FieldKind::Cast);
-          _base_fields.emplace_back(row, i,
-                                    static_cast<duckdb::sel_t>(base_row));
-        } else {
-          duckdb::FlatVector::SetNull(target, row, true);
-        }
-        continue;
-      }
-      switch (field.kind) {
-        case FieldKind::Text:
-        case FieldKind::Cast:
-          SetString(target, row, value->text);
-          break;
-        case FieldKind::Json:
-          SetString(target, row, JsonText(*value));
-          break;
-        case FieldKind::List:
-        case FieldKind::Struct:
-          WriteField(_field_nodes[i], *value, field.name, row);
-          break;
-      }
-    }
-  }
-
-  void Flush(const duckdb::Vector& base, std::span<duckdb::Vector> targets,
-             duckdb::idx_t count) {
-    const auto fields = _layout.Fields();
-    _staging.SetChildCardinality(count);
-    for (size_t i = 0; i < fields.size(); ++i) {
-      if (fields[i].kind == FieldKind::Cast) {
-        duckdb::VectorOperations::Cast(_context, _staging.data[i], targets[i],
-                                       count);
-      }
-    }
-    for (auto& node : _nodes) {
-      if (node.stage && node.size != 0) {
-        duckdb::Vector cast{node.type, node.size};
-        duckdb::VectorOperations::Cast(_context, *node.stage, cast, node.size);
-        duckdb::VectorOperations::Copy(cast, *node.target, node.size, 0, 0);
-      }
-    }
-    for (auto& text : _text_fields) {
-      text.target->SetValue(text.row, text.value);
-    }
-    if (_base_fields.empty()) {
+  void Bind(duckdb::Vector& records, duckdb::idx_t capacity,
+            const duckdb::Vector& base) {
+    decoder.Bind(root, records, capacity);
+    if (base.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR &&
+        duckdb::ConstantVector::IsNull(base)) {
+      decoder.BindBase(root, nullptr);
       return;
     }
-    const auto& base_children = duckdb::StructVector::GetEntries(base);
-    for (auto& field : _base_fields) {
-      duckdb::SelectionVector sel{&field.base_row, 1};
-      duckdb::VectorOperations::Copy(
-        base_children[field.field], targets[field.field], sel, 1, 0, field.row);
-    }
+    base.Flatten();
+    decoder.BindBase(root, &base);
   }
 
- private:
-  std::string_view JsonText(const JsonValue& value) {
-    if (value.kind != JsonKind::String) {
-      return value.text;
-    }
-    _escaped.Clear();
-    _escaped.String(value.text);
-    return _escaped.View();
-  }
-
-  static constexpr size_t kNoNode = std::numeric_limits<size_t>::max();
-
-  size_t PlanNode(const duckdb::LogicalType& type) {
-    const auto id = _nodes.size();
-    _nodes.push_back({.type = type, .kind = KindOfField(type)});
-    std::vector<size_t> children;
-    if (type.id() == duckdb::LogicalTypeId::LIST) {
-      children.push_back(PlanNode(duckdb::ListType::GetChildType(type)));
-    } else if (type.id() == duckdb::LogicalTypeId::STRUCT) {
-      irs::containers::ReserveMore(
-        children, duckdb::StructType::GetChildTypes(type).size());
-      for (const auto& child : duckdb::StructType::GetChildTypes(type)) {
-        children.push_back(PlanNode(child.second));
-      }
-    }
-    auto& node = _nodes[id];
-    node.children = std::move(children);
-    node.found.resize(node.children.size());
-    if (node.kind == FieldKind::Json || node.kind == FieldKind::Cast) {
-      node.stage_capacity = STANDARD_VECTOR_SIZE;
-    }
-    return id;
-  }
-
-  void BindNode(size_t id, duckdb::Vector& target) {
-    auto& node = _nodes[id];
-    node.target = &target;
-    node.size = 0;
-    if (node.stage_capacity != 0) {
-      node.stage = std::make_unique<duckdb::Vector>(
-        duckdb::LogicalType::VARCHAR, node.stage_capacity);
-      duckdb::FlatVector::ValidityMutable(*node.stage)
-        .SetAllInvalid(node.stage_capacity);
-    }
-    if (node.kind == FieldKind::List) {
-      duckdb::ListVector::SetListSize(target, 0);
-      BindNode(node.children[0], duckdb::ListVector::GetChildMutable(target));
-    } else if (node.kind == FieldKind::Struct) {
-      auto& entries = duckdb::StructVector::GetEntries(target);
-      for (size_t i = 0; i < node.children.size(); ++i) {
-        BindNode(node.children[i], entries[i]);
-      }
-    }
-  }
-
-  void WriteField(size_t id, const JsonValue& value, std::string_view name,
-                  duckdb::idx_t row) {
-    const auto kind = _nodes[id].kind;
-    if (value.kind == JsonKind::String) {
-      WriteText(id, value.text, row);
-      return;
-    }
-    if (kind == FieldKind::List && value.kind != JsonKind::Array) {
-      ThrowExpectedArray(name);
-    }
-    if (kind == FieldKind::Struct && value.kind != JsonKind::Object) {
-      ThrowCompositeMismatch(value.kind);
-    }
-    ReadJson(_nested, value.text,
+  template<typename ReadDocument>
+  void Read(std::string_view json, ReadDocument&& read) {
+    bool again = false;
+    ReadJson(parser, json,
              [&](ondemand::document& doc,
                  const duckdb::JSONSource& source) -> simdjson::error_code {
-               if (kind == FieldKind::List) {
-                 ondemand::array array;
-                 if (const auto error = doc.get_array().get(array)) {
-                   return error;
-                 }
-                 return WriteList(id, source, array, name, row);
-               }
-               ondemand::object object;
-               if (const auto error = doc.get_object().get(object)) {
+               decoder.source = &source;
+               decoder.document_end = source.input + json.size();
+               ondemand::json_type type;
+               if (const auto error = TypeOf(doc, type)) {
                  return error;
                }
-               return WriteStruct(id, source, object, row);
+               return read(doc, type, std::exchange(again, true));
              });
   }
 
-  void WriteNull(size_t id, duckdb::idx_t row) {
-    auto& node = _nodes[id];
-    if (node.stage) {
-      Stage(node, row).SetInvalid(row);
-    }
-    duckdb::FlatVector::SetNull(*node.target, row, true);
+  simdjson::error_code ReadRecord(ondemand::value value, duckdb::idx_t row,
+                                  duckdb::idx_t base_row) {
+    return decoder.DecodeRecord(root, value, row, base_row)
+             ? simdjson::SUCCESS
+             : simdjson::TAPE_ERROR;
   }
 
-  duckdb::ValidityMask& Stage(NestedNode& node, duckdb::idx_t row) {
-    if (row >= node.stage_capacity) {
-      const auto capacity = std::max(row + 1, 2 * node.stage_capacity);
-      node.stage->Reserve(capacity);
-      auto& validity = duckdb::FlatVector::ValidityMutable(*node.stage);
-      validity.SetInvalidRange(node.stage_capacity, capacity);
-      node.stage_capacity = capacity;
+  void CheckDomain(const duckdb::Vector& records,
+                   const duckdb::SelectionVector& rows, duckdb::idx_t count) {
+    if (count == 0) {
+      return;
     }
-    node.size = std::max(node.size, row + 1);
-    return duckdb::FlatVector::ValidityMutable(*node.stage);
+    const auto& type = records.GetType();
+    duckdb::Vector values{type.Base(), nullptr};
+    values.Reinterpret(records);
+    values.Slice(rows, count);
+    duckdb::Vector checked{type, count};
+    duckdb::VectorOperations::Cast(*options.context, values, checked, count);
   }
 
-  void WriteText(size_t id, std::string_view text, duckdb::idx_t row) {
-    auto& node = _nodes[id];
-    switch (node.kind) {
-      case FieldKind::Text:
-        duckdb::FlatVector::ValidityMutable(*node.target).SetValid(row);
-        SetString(*node.target, row, text);
-        return;
-      case FieldKind::Json:
-      case FieldKind::Cast:
-        Stage(node, row).SetValid(row);
-        SetString(*node.stage, row, text);
-        return;
-      case FieldKind::List:
-      case FieldKind::Struct:
-        _text_fields.emplace_back(
-          node.target, row,
-          duckdb::Value{std::string{text}}.CastAs(_context, node.type));
-        return;
+  duckdb::JSONTransformOptions options;
+  duckdb::JSONTreeParser parser;
+  duckdb::JSONStringWriter writer{
+    duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
+  duckdb::JsonDirectDecoder decoder;
+  duckdb::idx_t root;
+};
+
+struct JsonRecordsetState final : duckdb::LocalTableFunctionState {
+  JsonRecordsetState(duckdb::ClientContext& context,
+                     const JsonRecordBindData& data)
+    : reader{context, data},
+      cache{duckdb::BufferAllocator::Get(context), data.type},
+      records{cache} {}
+
+  void ReadBatch(duckdb::DataChunk& input) {
+    count = 0;
+    next_record = 0;
+    if (next_row == input.size()) {
+      return;
+    }
+    records.ResetFromCache(cache);
+    capacity = STANDARD_VECTOR_SIZE;
+    reader.Bind(records, capacity, input.data[0]);
+    duckdb::UnifiedVectorFormat json;
+    input.data[1].ToUnifiedFormat(json);
+    const auto* jsons =
+      duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(json);
+    while (count < STANDARD_VECTOR_SIZE && next_row < input.size()) {
+      const auto row = next_row++;
+      const auto index = json.sel->get_index(row);
+      if (!json.validity.RowIsValid(index)) {
+        continue;
+      }
+      const auto first = count;
+      reader.Read(jsons[index].AsView(),
+                  [&](ondemand::document& doc, ondemand::json_type type,
+                      bool again) -> simdjson::error_code {
+                    if (again) {
+                      for (auto record = std::min(count + 1, capacity);
+                           record-- > first;) {
+                        reader.decoder.Null(reader.root, record);
+                      }
+                      count = first;
+                    }
+                    return ReadRecords(doc, type, row);
+                  });
+    }
+    reader.decoder.Finish(reader.root, count);
+    duckdb::FlatVector::SetSize(records, count);
+    if (records.GetType().IsDomain()) {
+      reader.CheckDomain(
+        records, *duckdb::FlatVector::IncrementalSelectionVector(), count);
     }
   }
 
-  simdjson::error_code WriteList(size_t id, const duckdb::JSONSource& source,
-                                 ondemand::array array, std::string_view key,
-                                 duckdb::idx_t row) {
-    auto& target = *_nodes[id].target;
-    const auto child = _nodes[id].children[0];
-    const auto offset = duckdb::ListVector::GetListSize(target);
-    duckdb::idx_t length = 0;
+  simdjson::error_code ReadRecords(ondemand::document& doc,
+                                   ondemand::json_type type,
+                                   duckdb::idx_t base_row) {
+    if (type == ondemand::json_type::object) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("cannot call json_populate_recordset on an object"));
+    }
+    if (type != ondemand::json_type::array) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("cannot call json_populate_recordset on a scalar"));
+    }
+    ondemand::array array;
+    if (const auto error = doc.get_array().get(array)) {
+      return error;
+    }
     for (auto element_result : array) {
       ondemand::value element;
       if (const auto error = std::move(element_result).get(element)) {
         return error;
       }
-      duckdb::ListVector::Reserve(target, offset + length + 1);
-      if (const auto error =
-            WriteElement(child, source, element, key, offset + length)) {
+      if (const auto error = TypeOf(element, type)) {
         return error;
       }
-      ++length;
-      duckdb::ListVector::SetListSize(target, offset + length);
+      if (type != ondemand::json_type::object) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG(
+            "argument of json_populate_recordset must be an array of objects"));
+      }
+      if (count == capacity) {
+        reader.decoder.Reserve(reader.root, capacity, 2 * capacity);
+        capacity *= 2;
+      }
+      if (const auto error = reader.ReadRecord(element, count, base_row)) {
+        return error;
+      }
+      ++count;
     }
-    duckdb::FlatVector::ValidityMutable(target).SetValid(row);
-    duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(target)[row] = {
-      offset, length};
     return simdjson::SUCCESS;
   }
 
-  simdjson::error_code WriteStruct(size_t id, const duckdb::JSONSource& source,
-                                   ondemand::object object, duckdb::idx_t row) {
-    const auto& children = duckdb::StructType::GetChildTypes(_nodes[id].type);
-    absl::c_fill(_nodes[id].found, 0);
-    for (auto field_result : object) {
-      ondemand::field field;
-      if (const auto error = std::move(field_result).get(field)) {
-        return error;
-      }
-      std::string_view key;
-      if (const auto error = field.unescaped_key().get(key)) {
-        return error;
-      }
-      key = CheckText(key);
-      const auto it = absl::c_find_if(children, [&](const auto& child) {
-        return child.first.GetIdentifierName() == key;
-      });
-      if (it != children.end()) {
-        const auto index = static_cast<size_t>(it - children.begin());
-        _nodes[id].found[index] = 1;
-        if (const auto error = WriteElement(_nodes[id].children[index], source,
-                                            field.value(), key, row)) {
-          return error;
-        }
-      }
-    }
-    for (size_t i = 0; i < children.size(); ++i) {
-      if (!_nodes[id].found[i]) {
-        WriteNull(_nodes[id].children[i], row);
-      }
-    }
-    duckdb::FlatVector::ValidityMutable(*_nodes[id].target).SetValid(row);
-    return simdjson::SUCCESS;
-  }
-
-  simdjson::error_code WriteElement(size_t id, const duckdb::JSONSource& source,
-                                    ondemand::value element,
-                                    std::string_view key, duckdb::idx_t row) {
-    JsonKind value;
-    if (const auto error = KindOf(element, value)) {
-      return error;
-    }
-    if (value == JsonKind::Null) {
-      WriteNull(id, row);
-      return simdjson::SUCCESS;
-    }
-    const auto kind = _nodes[id].kind;
-    if (kind == FieldKind::Json) {
-      JsonValue read;
-      if (const auto error = ReadValue(source, element, true, read)) {
-        return error;
-      }
-      WriteText(id, JsonText(read), row);
-      return simdjson::SUCCESS;
-    }
-    std::string_view text;
-    if (value == JsonKind::String) {
-      if (const auto error = element.get_string().get(text)) {
-        return error;
-      }
-      WriteText(id, CheckText(text), row);
-      return simdjson::SUCCESS;
-    }
-    if (kind == FieldKind::List) {
-      if (value != JsonKind::Array) {
-        ThrowExpectedArray(key);
-      }
-      ondemand::array array;
-      if (const auto error = element.get_array().get(array)) {
-        return error;
-      }
-      return WriteList(id, source, array, key, row);
-    }
-    if (kind == FieldKind::Struct) {
-      if (value != JsonKind::Object) {
-        ThrowCompositeMismatch(value);
-      }
-      ondemand::object object;
-      if (const auto error = element.get_object().get(object)) {
-        return error;
-      }
-      return WriteStruct(id, source, object, row);
-    }
-    if (const auto error = element.raw_json().get(text)) {
-      return error;
-    }
-    WriteText(id, source.Original(absl::StripTrailingAsciiWhitespace(text)),
-              row);
-    return simdjson::SUCCESS;
-  }
-
-  duckdb::ClientContext& _context;
-  const RecordLayout& _layout;
-  duckdb::DataChunk _staging;
-  duckdb::JSONTreeParser _nested;
-  duckdb::JSONStringWriter _escaped{
-    duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
-  std::vector<NestedNode> _nodes;
-  std::vector<size_t> _field_nodes;
-  std::vector<BaseField> _base_fields;
-  std::vector<TextField> _text_fields;
-};
-
-struct JsonRecordState final : duckdb::LocalTableFunctionState {
-  JsonRecordState(duckdb::ClientContext& context, const RecordLayout& layout)
-    : writer{context, layout},
-      parser{duckdb::JSON_TYPE_READ_FLAGS,
-             duckdb::BufferAllocator::Get(context)},
-      width{layout.Fields().size()} {}
-
-  std::span<std::optional<JsonValue>> AddRecord() {
-    fields.resize(fields.size() + width);
-    ++records;
-    return std::span{fields}.last(width);
-  }
-
-  std::span<const std::optional<JsonValue>> Record(size_t record) const {
-    return std::span{fields}.subspan(record * width, width);
-  }
-
-  RecordWriter writer;
-  duckdb::JSONTreeParser parser;
-  size_t width;
-  std::vector<std::optional<JsonValue>> fields;
-  duckdb::idx_t base_row = 0;
-  size_t records = 0;
-  size_t next_record = 0;
+  JsonRecordReader reader;
+  duckdb::VectorCache cache;
+  duckdb::Vector records;
+  duckdb::idx_t capacity = 0;
+  duckdb::idx_t count = 0;
+  duckdb::idx_t next_record = 0;
   duckdb::idx_t next_row = 0;
 };
 
-std::unique_ptr<duckdb::LocalTableFunctionState> InitJsonRecordState(
+std::unique_ptr<duckdb::LocalTableFunctionState> InitJsonRecordsetState(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput& input,
   duckdb::GlobalTableFunctionState*) {
-  return std::make_unique<JsonRecordState>(
-    context.client,
-    irs::utils::downCast<JsonRecordBindData>(*input.bind_data).layout);
-}
-
-simdjson::error_code ParseRecords(ondemand::document& doc,
-                                  const duckdb::JSONSource& source,
-                                  const RecordLayout& layout,
-                                  JsonRecordState& state) {
-  JsonKind kind;
-  if (const auto error = KindOf(doc, kind)) {
-    return error;
-  }
-  if (kind == JsonKind::Object) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("cannot call json_populate_recordset on an object"));
-  }
-  if (kind != JsonKind::Array) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("cannot call json_populate_recordset on a scalar"));
-  }
-  ondemand::array array;
-  if (const auto error = doc.get_array().get(array)) {
-    return error;
-  }
-  for (auto element_result : array) {
-    ondemand::value element;
-    if (const auto error = std::move(element_result).get(element)) {
-      return error;
-    }
-    JsonKind element_kind;
-    if (const auto error = KindOf(element, element_kind)) {
-      return error;
-    }
-    if (element_kind != JsonKind::Object) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG(
-          "argument of json_populate_recordset must be an array of objects"));
-    }
-    ondemand::object object;
-    if (const auto error = element.get_object().get(object)) {
-      return error;
-    }
-    if (const auto error = layout.Scan(source, object, state.AddRecord())) {
-      return error;
-    }
-  }
-  return simdjson::SUCCESS;
+  return std::make_unique<JsonRecordsetState>(
+    context.client, irs::utils::downCast<JsonRecordBindData>(*input.bind_data));
 }
 
 duckdb::OperatorResultType JsonPopulateRecordsetFunction(
   duckdb::ExecutionContext&, duckdb::TableFunctionInput& data,
   duckdb::DataChunk& input, duckdb::DataChunk& output) {
-  auto& state = irs::utils::downCast<JsonRecordState>(*data.local_state);
-  const auto& layout =
-    irs::utils::downCast<JsonRecordBindData>(*data.bind_data).layout;
-  duckdb::UnifiedVectorFormat json;
-  input.data[1].ToUnifiedFormat(json);
-  const auto* jsons =
-    duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(json);
-  auto& base = input.data[0];
-  base.Flatten();
-  state.writer.Reset(output.data);
-  duckdb::idx_t count = 0;
-  while (count < STANDARD_VECTOR_SIZE) {
-    if (state.next_record < state.records) {
-      state.writer.Write(state.Record(state.next_record++), base,
-                         state.base_row, output.data, count++);
-      continue;
-    }
-    if (state.next_row == input.size()) {
-      break;
-    }
-    const auto row = state.next_row++;
-    state.fields.clear();
-    state.records = 0;
-    state.next_record = 0;
-    state.base_row = row;
-    const auto index = json.sel->get_index(row);
-    if (!json.validity.RowIsValid(index)) {
-      continue;
-    }
-    ReadJson(state.parser, jsons[index].AsView(),
-             [&](ondemand::document& doc, const duckdb::JSONSource& source) {
-               state.fields.clear();
-               state.records = 0;
-               return ParseRecords(doc, source, layout, state);
-             });
+  auto& state = irs::utils::downCast<JsonRecordsetState>(*data.local_state);
+  if (state.next_record == state.count) {
+    state.ReadBatch(input);
   }
-  if (count == 0) {
+  const auto first = state.next_record;
+  const auto last =
+    std::min<duckdb::idx_t>(state.count, first + STANDARD_VECTOR_SIZE);
+  if (first == last) {
     output.SetChildCardinality(0);
     state.next_row = 0;
     return duckdb::OperatorResultType::NEED_MORE_INPUT;
   }
-  state.writer.Flush(base, output.data, count);
-  output.SetChildCardinality(count);
+  const auto& columns = duckdb::StructVector::GetEntries(state.records);
+  for (size_t i = 0; i < columns.size(); ++i) {
+    if (last - first == state.count) {
+      output.data[i].Reference(columns[i]);
+    } else {
+      output.data[i].Slice(columns[i], first, last);
+    }
+  }
+  state.next_record = last;
+  output.SetChildCardinality(last - first);
   return duckdb::OperatorResultType::HAVE_MORE_OUTPUT;
 }
 
@@ -1554,7 +1069,7 @@ std::unique_ptr<duckdb::FunctionData> JsonPopulateRecordsetBind(
     names.push_back(name);
     return_types.push_back(type);
   }
-  return std::make_unique<JsonRecordBindData>(RecordLayout{children});
+  return std::make_unique<JsonRecordBindData>(input.input_table_types[0]);
 }
 
 duckdb::TableFunction MakeJsonPopulateRecordsetFunction(
@@ -1564,7 +1079,7 @@ duckdb::TableFunction MakeJsonPopulateRecordsetFunction(
                                  nullptr,
                                  JsonPopulateRecordsetBind,
                                  nullptr,
-                                 InitJsonRecordState};
+                                 InitJsonRecordsetState};
   function.in_out_function = JsonPopulateRecordsetFunction;
   function.return_type =
     duckdb::TableFunctionReturnType::TABLE_RETURNING_FUNCTION;
@@ -1573,15 +1088,10 @@ duckdb::TableFunction MakeJsonPopulateRecordsetFunction(
 
 struct JsonPopulateRecordState final : duckdb::FunctionLocalState {
   JsonPopulateRecordState(duckdb::ClientContext& context,
-                          const RecordLayout& layout)
-    : writer{context, layout},
-      parser{duckdb::JSON_TYPE_READ_FLAGS,
-             duckdb::BufferAllocator::Get(context)},
-      record(layout.Fields().size()) {}
+                          const JsonRecordBindData& data)
+    : reader{context, data} {}
 
-  RecordWriter writer;
-  duckdb::JSONTreeParser parser;
-  std::vector<std::optional<JsonValue>> record;
+  JsonRecordReader reader;
 };
 
 std::unique_ptr<duckdb::FunctionData> JsonPopulateRecordBind(
@@ -1592,67 +1102,64 @@ std::unique_ptr<duckdb::FunctionData> JsonPopulateRecordBind(
   duckdb::BoundCastExpression::SetPropertiesOfDomains(
     input.GetBoundFunction(), input.GetClientContext(),
     input.HasBinder() ? &input.GetBinder() : nullptr, type);
-  return std::make_unique<JsonRecordBindData>(
-    RecordLayout{duckdb::StructType::GetChildTypes(type)});
+  return std::make_unique<JsonRecordBindData>(type);
 }
 
 std::unique_ptr<duckdb::FunctionLocalState> InitJsonPopulateRecordState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
   return std::make_unique<JsonPopulateRecordState>(
-    state.GetContext(),
-    irs::utils::downCast<JsonRecordBindData>(*bind_data).layout);
+    state.GetContext(), irs::utils::downCast<JsonRecordBindData>(*bind_data));
 }
 
 void JsonPopulateRecordFunction(duckdb::DataChunk& args,
                                 duckdb::ExpressionState& state,
                                 duckdb::Vector& result) {
-  auto& local = irs::utils::downCast<JsonPopulateRecordState>(
-    *duckdb::ExecuteFunctionState::GetFunctionState(state));
-  const auto& layout =
-    irs::utils::downCast<JsonRecordBindData>(
-      *irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
-         .BindInfo())
-      .layout;
+  auto& reader = irs::utils::downCast<JsonPopulateRecordState>(
+                   *duckdb::ExecuteFunctionState::GetFunctionState(state))
+                   .reader;
   const auto count = args.size();
-  auto& base = args.data[0];
-  base.Flatten();
+  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
+  reader.Bind(result, count, args.data[0]);
   duckdb::UnifiedVectorFormat json;
   args.data[1].ToUnifiedFormat(json);
   const auto* jsons =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(json);
-  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
-  auto& targets = duckdb::StructVector::GetEntries(result);
-  local.writer.Reset(targets);
   for (duckdb::idx_t row = 0; row < count; ++row) {
-    absl::c_fill(local.record, std::nullopt);
     const auto index = json.sel->get_index(row);
-    const bool has_json = json.validity.RowIsValid(index);
-    if (has_json) {
-      ReadJson(local.parser, jsons[index].AsView(),
-               [&](ondemand::document& doc,
-                   const duckdb::JSONSource& source) -> simdjson::error_code {
-                 absl::c_fill(local.record, std::nullopt);
-                 JsonKind kind;
-                 if (const auto error = KindOf(doc, kind)) {
-                   return error;
-                 }
-                 if (kind != JsonKind::Object) {
-                   ThrowCompositeMismatch(kind);
-                 }
-                 ondemand::object object;
-                 if (const auto error = doc.get_object().get(object)) {
-                   return error;
-                 }
-                 return layout.Scan(source, object, local.record);
-               });
+    if (!json.validity.RowIsValid(index)) {
+      reader.decoder.DefaultRecord(reader.root, row, row);
+      continue;
     }
-    local.writer.Write(local.record, base, row, targets, row);
-    if (!has_json && duckdb::FlatVector::IsNull(base, row)) {
-      duckdb::FlatVector::SetNull(result, row, true);
-    }
+    reader.Read(
+      jsons[index].AsView(),
+      [&](ondemand::document& doc, ondemand::json_type type,
+          bool again) -> simdjson::error_code {
+        if (type != ondemand::json_type::object) {
+          irs::pg::ThrowNotJsonObject(type == ondemand::json_type::array);
+        }
+        if (again) {
+          reader.decoder.Null(reader.root, row);
+        }
+        ondemand::value value;
+        if (const auto error = doc.get_value().get(value)) {
+          return error;
+        }
+        return reader.ReadRecord(value, row, row);
+      });
   }
-  local.writer.Flush(base, targets, count);
+  reader.decoder.Finish(reader.root, count);
+  if (result.GetType().IsDomain()) {
+    duckdb::FlatVector::SetSize(result, count);
+    duckdb::SelectionVector given{count};
+    duckdb::idx_t given_count = 0;
+    for (duckdb::idx_t row = 0; row < count; ++row) {
+      if (json.validity.RowIsValid(json.sel->get_index(row))) {
+        given.set_index(given_count++, row);
+      }
+    }
+    reader.CheckDomain(result, given, given_count);
+  }
 }
 
 template<typename Members>

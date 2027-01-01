@@ -29,6 +29,7 @@
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/encoding/part_bytes.hpp"
 #include "iresearch/utils/encoding/piece_pool.hpp"
 #include "iresearch/vector/vector.hpp"
 
@@ -38,6 +39,7 @@ struct WrittenPart {
   Kind kind;
   duckdb::BaseStatistics stats;
   size_t front_size = 0;
+  encoding::ValueList list;
 };
 
 struct PartTarget {

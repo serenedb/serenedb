@@ -15,7 +15,6 @@
 
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -153,14 +152,6 @@ struct StringAggFunction {
                      unary_input.input.bind_data);
   }
 
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
-                                AggregateUnaryInput& unary_input, idx_t count) {
-    for (idx_t i = 0; i < count; i++) {
-      Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
-    }
-  }
-
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target,
                       AggregateInputData& aggr_input_data) {
@@ -210,12 +201,7 @@ std::unique_ptr<FunctionData> StringAggBind(BindAggregateFunctionInput& input) {
     return std::make_unique<StringAggBindData>(",");
   }
   D_ASSERT(arguments.size() == 2);
-  // Check if any argument is of UNKNOWN type (parameter not yet bound)
-  for (auto& arg : arguments) {
-    if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw irs::ParameterNotResolved{};
-    }
-  }
+  input.RequireKnownTypes();
   auto separator_val = input.GetConstant(1);
   std::string separator_string = ",";
   if (separator_val.IsNull()) {

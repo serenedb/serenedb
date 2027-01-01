@@ -939,7 +939,7 @@ void CardinalityEstimator::InitCardinalityEstimatorProps(
   state->relation_set_2_cardinality[*set] = cardinality;
   const auto relation = set->relations[0].index;
   auto& of_each = state->relation_cardinality;
-  of_each.resize(std::max(of_each.size(), relation + 1), 1);
+  of_each.resize(std::max<idx_t>(of_each.size(), relation + 1), 1);
   of_each[relation] = std::max(cardinality, 1.0);
 
   UpdateTotalDomains(set, stats);
@@ -967,8 +967,6 @@ void CardinalityEstimator::UpdateTotalDomains(optional_ptr<JoinRelationSet> set,
   }
 }
 
-// LCOV_EXCL_START
-
 void CardinalityEstimator::AddRelationNamesToRelationStats(
   std::vector<RelationStats>& stats) {
 #ifdef DEBUG
@@ -989,7 +987,5 @@ void CardinalityEstimator::AddRelationNamesToRelationStats(
   }
 #endif
 }
-
-// LCOV_EXCL_STOP
 
 }  // namespace duckdb

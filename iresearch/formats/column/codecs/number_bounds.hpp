@@ -22,7 +22,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
+#include "iresearch/formats/column/codecs/row_masks.hpp"
 #include "iresearch/utils/encoding/block_bounds.hpp"
 #include "iresearch/utils/encoding/number_writer.hpp"
 #include "iresearch/utils/encoding/numbers.hpp"
@@ -30,6 +32,18 @@
 #include "iresearch/utils/encoding/row_set.hpp"
 
 namespace irs::codecs {
+
+template<typename U>
+encoding::ValueList FindList(size_t rows, encoding::Buffer& bytes,
+                             std::span<const byte_type> source = {}) {
+  const size_t size = bytes.size();
+  bytes.resize(size + encoding::kReadSlack);
+  encoding::PartCursor in{{bytes.data(), size}, source};
+  PartHead::Take(in);
+  const auto list = encoding::OpenNumbers<U>(in, rows)->List();
+  bytes.resize(size);
+  return list;
+}
 
 template<typename U>
 size_t BlocksWithLooseBounds(const encoding::NumberWriter& numbers, size_t rows,

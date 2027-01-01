@@ -97,6 +97,8 @@ A filter on an integer of up to 64 bits, a decimal of up to 18 digits, a date or
 
 Filters and expressions on a text column, and its `MIN` and `MAX`, get cheaper the more its values repeat.
 
+Queries that need each value of a column only once, such as `SELECT DISTINCT country` or `count(DISTINCT country)`, take the different values of a row group where values repeat and don't look at its rows ([what counts as such a query](../analytics/performance/query-plans.md#explain-analyze)). On a local disk they then also leave out most of what tells which row has which value: nearly the whole column if it has few different values.
+
 Queries that need only the sizes of a text column's values take less time than reading the values, the more so the longer the values are: `octet_length` and `strlen`, the character lengths (`length`, `char_length`, `character_length`, `len`) of ASCII-only values, comparisons with `''` and the length tests that mean the same (any of these length functions compared as `= 0`, `<= 0`, `< 1`, `<> 0`, `> 0` or `>= 1`).
 
 Texts that repeat stay in memory decompressed while there is room, so repeated scans can reuse them. All databases share the limit set by `SET GLOBAL sdb_object_cache_size = <bytes>`. A smaller value saves memory and makes repeated reads slower. Setting `0` restores the default of an eighth of `memory_limit`, at least 256 MB.

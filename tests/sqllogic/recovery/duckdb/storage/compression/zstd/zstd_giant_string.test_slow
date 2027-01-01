@@ -13,7 +13,7 @@ statement ok
 INSERT INTO zstd_giant_string.public.foo SELECT repeat('a', 10000000) FROM range(0, 500);
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

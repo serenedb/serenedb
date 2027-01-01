@@ -721,25 +721,40 @@ std::string TextField(VarFormat format, std::optional<std::string_view> text,
   return {};
 }
 
+std::string ByChunk(irs::pg::SerializationContext& ctx,
+                    std::span<const duckdb::LogicalType> types,
+                    std::span<const VarFormat> formats,
+                    const duckdb::DataChunk& chunk,
+                    const irs::pg::RowShape& shape, duckdb::idx_t begin,
+                    duckdb::idx_t end) {
+  sdb::message::Buffer out{64, 4096};
+  irs::pg::ChunkSerializer serializer{types, formats, ctx};
+  serializer.Write(out, ctx, chunk, begin, end, shape);
+  return Collect(out);
+}
+
+std::string BinaryField(irs::pg::SerializationContext& ctx,
+                        const duckdb::LogicalType& type,
+                        const duckdb::DataChunk& chunk, size_t column,
+                        duckdb::idx_t row) {
+  const auto format = VarFormat::Binary;
+  duckdb::DataChunk alone;
+  alone.InitializeEmpty(std::span{&type, 1});
+  alone.data[0].Reference(chunk.data[column]);
+  alone.SetCardinalityUnsafe(chunk.size());
+  return ByChunk(ctx, std::span{&type, 1}, std::span{&format, 1}, alone, {},
+                 row, row + 1);
+}
+
 std::string Reference(irs::pg::SerializationContext& ctx,
                       std::span<const duckdb::LogicalType> types,
                       std::span<const VarFormat> formats,
                       const duckdb::DataChunk& chunk, const Texts& texts,
                       const irs::pg::RowShape& shape, duckdb::idx_t begin,
                       duckdb::idx_t end) {
-  std::vector<irs::pg::SerializationFunction> binary(types.size());
-  std::vector<duckdb::RecursiveUnifiedVectorFormat> decoded(types.size());
-  for (size_t column = 0; column < types.size(); ++column) {
-    if (formats[column] == VarFormat::Binary) {
-      binary[column] = irs::pg::GetSerialization(types[column], ctx);
-      duckdb::Vector::RecursiveToUnifiedFormat(chunk.data[column],
-                                               decoded[column]);
-    }
-  }
   sdb::message::Buffer out{64, 4096};
   for (auto row = begin; row < end; ++row) {
     sdb::message::Writer writer{out};
-    ctx.writer = &writer;
     uint8_t* header = shape.tag != '\0' ? writer.Alloc(5) : nullptr;
     if (row == begin && !shape.first.empty()) {
       writer.Write(shape.first);
@@ -755,11 +770,9 @@ std::string Reference(irs::pg::SerializationContext& ctx,
       if (column > 0 && shape.delimited) {
         writer.Write(ctx.copy_delim);
       }
-      if (binary[column]) {
-        binary[column](ctx, decoded[column], row);
-      } else {
-        writer.Write(TextField(formats[column], texts[column][row], ctx));
-      }
+      writer.Write(formats[column] == VarFormat::Binary
+                     ? BinaryField(ctx, types[column], chunk, column, row)
+                     : TextField(formats[column], texts[column][row], ctx));
     }
     if (!shape.after.empty()) {
       writer.Write(shape.after);
@@ -771,19 +784,6 @@ std::string Reference(irs::pg::SerializationContext& ctx,
     }
     writer.Commit(false);
   }
-  ctx.writer = nullptr;
-  return Collect(out);
-}
-
-std::string ByChunk(irs::pg::SerializationContext& ctx,
-                    std::span<const duckdb::LogicalType> types,
-                    std::span<const VarFormat> formats,
-                    const duckdb::DataChunk& chunk,
-                    const irs::pg::RowShape& shape, duckdb::idx_t begin,
-                    duckdb::idx_t end) {
-  sdb::message::Buffer out{64, 4096};
-  irs::pg::ChunkSerializer serializer{types, formats, ctx};
-  serializer.Write(out, ctx, chunk, begin, end, shape);
   return Collect(out);
 }
 

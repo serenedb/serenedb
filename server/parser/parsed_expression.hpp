@@ -108,11 +108,6 @@ class ParsedExpression : public BaseExpression {
   //! query_location) from other into this
   void CopyBase(const ParsedExpression& other);
 
-  static bool Equals(const std::unique_ptr<ParsedExpression>& left,
-                     const std::unique_ptr<ParsedExpression>& right);
-  static bool ListEquals(
-    const std::vector<std::unique_ptr<ParsedExpression>>& left,
-    const std::vector<std::unique_ptr<ParsedExpression>>& right);
   static bool NamedListEquals(
     const std::vector<std::unique_ptr<ParsedExpression>>& left,
     const std::vector<std::unique_ptr<ParsedExpression>>& right);

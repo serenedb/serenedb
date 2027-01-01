@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -24,7 +24,7 @@ SELECT filename, size, last_modified FROM read_blob('${SDB_DATADIR:-/nonexistent
 
 connection default
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 connection default
@@ -203,7 +203,7 @@ t
 
 connection default
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 connection default

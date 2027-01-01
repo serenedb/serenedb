@@ -141,9 +141,4 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateDomainStmt(
   return info;
 }
 
-ColumnClause PEGTransformerFactory::TransformNamedDomainConstraint(
-  PEGTransformer& transformer, const Identifier& name, ColumnClause clause) {
-  return TransformNamedColumnConstraint(transformer, name, std::move(clause));
-}
-
 }  // namespace duckdb

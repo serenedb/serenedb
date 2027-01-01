@@ -274,7 +274,7 @@ statement ok
 DROP TABLE alt_tx;
 
 statement ok
-SET sdb_faults = 'verify_statement_reparse';
+SET GLOBAL sdb_faults = 'verify_statement_reparse';
 
 statement ok
 CREATE SCHEMA "alt rp";
@@ -313,7 +313,7 @@ sql
 CREATE TABLE "alt rp"."t rp"(id INTEGER PRIMARY KEY, "odd col" VARCHAR, w VARCHAR USING COMPRESSION compact);
 
 statement ok
-SET sdb_faults = '-verify_statement_reparse';
+SET GLOBAL sdb_faults = '-verify_statement_reparse';
 
 statement ok
 DROP SCHEMA "alt rp" CASCADE;

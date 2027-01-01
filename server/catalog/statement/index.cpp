@@ -34,9 +34,9 @@
 #include "server/catalog/statement/alter.hpp"
 #include "server/catalog/statement/create.hpp"
 #include "server/catalog/statement/table.hpp"
-#include "server/session/connection_context.hpp"
 #include "server/session/settings/config.hpp"
-#include "server/session/settings/config_variable_names.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/storage/store_options.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -48,19 +48,27 @@ struct IndexOption {
 };
 
 constexpr auto kIndexOptions = std::to_array<IndexOption>({
-  {.name = kCompactionIntervalSetting, .alterable = true, .setting = true},
-  {.name = kCompactionMaxSegmentsSetting, .alterable = true, .setting = true},
-  {.name = kCompactionMaxSegmentsBytesSetting,
+  {.name = duckdb::CompactionIntervalSetting::Name,
    .alterable = true,
    .setting = true},
-  {.name = kCompactionFloorSegmentBytesSetting,
+  {.name = duckdb::CompactionMaxSegmentsSetting::Name,
+   .alterable = true,
+   .setting = true},
+  {.name = duckdb::CompactionMaxSegmentsBytesSetting::Name,
+   .alterable = true,
+   .setting = true},
+  {.name = duckdb::CompactionFloorSegmentBytesSetting::Name,
    .alterable = true,
    .setting = true},
   {.name = kCompressionOption, .alterable = true, .setting = true},
-  {.name = kSegmentMemoryMaxSetting, .alterable = true, .setting = true},
-  {.name = kSegmentDocsMaxSetting, .alterable = true, .setting = true},
-  {.name = kRowGroupSizeSetting, .setting = true},
-  {.name = kOptimizeTopKSetting},
+  {.name = duckdb::SegmentMemoryMaxSetting::Name,
+   .alterable = true,
+   .setting = true},
+  {.name = duckdb::SegmentDocsMaxSetting::Name,
+   .alterable = true,
+   .setting = true},
+  {.name = duckdb::RowGroupSizeSetting::Name, .setting = true},
+  {.name = search::kOptimizeTopKOption},
   {.name = "store_pk"},
   {.name = "key_columns"},
 });
@@ -101,10 +109,10 @@ JobSchedule Every(uint32_t milliseconds) {
 
 IndexSettings NewIndexSettings(duckdb::ClientContext& context,
                                const Options& given, bool of_view) {
-  const auto refresh = given.find(kReindexIntervalSetting);
+  const auto refresh = given.find(duckdb::ReindexIntervalSetting::Name);
   IndexSettings settings;
   for (const auto& [name, value] : given) {
-    if (name != kReindexIntervalSetting) {
+    if (name != duckdb::ReindexIntervalSetting::Name) {
       RequireIndexOption(name);
       settings.options.emplace(name, value);
     }
@@ -150,20 +158,17 @@ uint32_t RefreshInterval(duckdb::ClientContext& context,
   if (!of_view) {
     if (given) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                      ERR_MSG("option \"", kReindexIntervalSetting,
+                      ERR_MSG("option \"", duckdb::ReindexIntervalSetting::Name,
                               "\" only applies to view-backed inverted "
                               "indexes"));
     }
     return 0;
   }
-  duckdb::Value value;
-  if (given) {
-    value =
-      connector::ValidateSetting(context, kReindexIntervalSetting, *given);
-  } else {
-    ConnectionContext::Get(context).TryGetCurrentSetting(
-      kReindexIntervalSetting, value);
+  if (!given) {
+    return duckdb::Settings::Get<duckdb::ReindexIntervalSetting>(context);
   }
+  const auto value = connector::ValidateSetting(
+    context, duckdb::ReindexIntervalSetting::Name, *given);
   return value.IsNull() ? 0 : value.GetValue<uint32_t>();
 }
 

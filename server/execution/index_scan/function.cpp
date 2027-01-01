@@ -29,7 +29,6 @@
 
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/search/filters/nested.hpp"
 #include "iresearch/search/scorers/vector_similarity.hpp"
 #include "iresearch/utils/containers/indexes.hpp"
@@ -54,6 +53,7 @@
 #include "server/planner/result_modifier.hpp"
 #include "server/session/profiler/profiling_node.hpp"
 #include "server/session/profiler/query_profiler.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -137,7 +137,8 @@ void StartProfile(ScanGlobalState& g, const ScanBindData& bind,
     g.filter ? IndexFilterTree(bind, *g.filter)
              : irs::FilterTree{duckdb::ExplainNode{}},
     ColumnChecks(g), bind.lookup.label,
-    duckdb::Settings::Get<"sdb_index_profile_nodes", bool>(*g.client_context),
+    duckdb::Settings::Get<duckdb::SdbIndexProfileNodesSetting>(
+      *g.client_context),
     snapshot_ticks);
 }
 
@@ -352,8 +353,21 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   state->shape = DecideShape(*state, ss);
   state->in_order = EmitsUnits(state->shape) && input.partition_info &&
                     input.partition_info->RequiresOrder();
-  if (input.partition_info && !state->OutputsPlaces() && !ss.scan_order) {
-    state->row_use = input.partition_info->row_use;
+  if (!state->in_order && !state->sampling.do_system_sample &&
+      !state->NumbersRows() &&
+      state->row_id_output_idx == duckdb::DConstants::INVALID_INDEX &&
+      state->doc_address_output_idx == duckdb::DConstants::INVALID_INDEX &&
+      !(state->pushed_filters &&
+        state->pushed_filters->HasMultiColumnFilters())) {
+    state->distinct_hint = ss.distinct_hint;
+    state->any_order = !ss.distinct_hint && !ss.scan_order &&
+                       input.partition_info &&
+                       input.partition_info->any_row_order;
+    if (ss.distinct_hint && ss.distinct_hint->reads_entries) {
+      for (auto& projection : state->cs_projections) {
+        projection.output.SetReadsEntries();
+      }
+    }
   }
 
   if (state->shape == ScanShape::TsDict) {
@@ -457,7 +471,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
     }
   } else if (state->shape == ScanShape::Stream) {
     const bool topk_disabled =
-      duckdb::Settings::Get<"sdb_disable_top_k_optimization", bool>(context);
+      duckdb::Settings::Get<duckdb::SdbDisableTopKOptimizationSetting>(context);
     const bool dynamic_bound =
       state->score_dynamic_filter &&
       (state->score_dynamic_filter->comparison_type ==
@@ -527,7 +541,9 @@ std::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
       break;
     }
     case ScanShape::ColScan: {
-      result = std::make_unique<ColScanLocalState>();
+      auto l = std::make_unique<ColScanLocalState>();
+      l->next_chunk = g.first_chunk;
+      result = std::move(l);
       break;
     }
     case ScanShape::Stream: {
@@ -677,7 +693,8 @@ void IResearchSetScanOrder(
     bd.scan_order = order();
     return;
   }
-  if (duckdb::Settings::Get<"sdb_disable_top_k_optimization", bool>(context) ||
+  if (duckdb::Settings::Get<duckdb::SdbDisableTopKOptimizationSetting>(
+        context) ||
       order_col >= bd.columns.ids.size()) {
     return;
   }

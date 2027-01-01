@@ -356,21 +356,21 @@ SET disabled_optimizers = 'compressed_materialization';
 query error
 SELECT v, count(*), sum(n) FROM '${__TEST_DIR__}/gbl_wrong_stats.parquet' GROUP BY v;
 ----
-db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 exceeded total groups 4. This likely means that the statistics in your data source are corrupt.
 * PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
 
 
 query error
 SELECT v, count(*) FILTER (WHERE n > 5), max(n) FROM '${__TEST_DIR__}/gbl_wrong_stats.parquet' GROUP BY v;
 ----
-db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 exceeded total groups 4. This likely means that the statistics in your data source are corrupt.
 * PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
 
 
 query error
 SELECT v, count(*), sum(n) FROM '${__TEST_DIR__}/gbl_wrong_stats.parquet' WHERE n % 100 = 3 GROUP BY v;
 ----
-db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 exceeded total groups 4. This likely means that the statistics in your data source are corrupt.
 * PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
 
 
@@ -387,7 +387,7 @@ v	rows	total
 query error
 SELECT v, count(*), sum(n) FROM '${__TEST_DIR__}/gbl_wrong_stats.parquet' WHERE n BETWEEN 1536 AND 1791 GROUP BY v;
 ----
-db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551615 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551615 exceeded total groups 4. This likely means that the statistics in your data source are corrupt.
 * PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
 
 
@@ -404,14 +404,14 @@ TO '${__TEST_DIR__}/gbl_dict_wrong_stats.parquet' (FORMAT blob);
 query error
 SELECT v, count(*) FROM '${__TEST_DIR__}/gbl_dict_wrong_stats.parquet' GROUP BY v;
 ----
-db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 exceeded total groups 4. This likely means that the statistics in your data source are corrupt.
 * PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
 
 
 query error
 SELECT v, count(*) FROM '${__TEST_DIR__}/gbl_dict_wrong_stats.parquet' WHERE n BETWEEN 1536 AND 1791 GROUP BY v;
 ----
-db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551615 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551615 exceeded total groups 4. This likely means that the statistics in your data source are corrupt.
 * PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
 
 
@@ -435,14 +435,14 @@ stats_min	stats_max
 query error
 SELECT v, count(*), sum(n) FROM '${__TEST_DIR__}/gbl_high_wrong_stats.parquet' GROUP BY v;
 ----
-db error: ERROR: Perfect hash aggregate: aggregate group 4294967297 exceeded total groups 16. This likely means that the statistics in your data source are corrupt.
+db error: ERROR: Perfect hash aggregate: aggregate group 4294967297 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
 * PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
 
 
 query error
 SELECT v, count(*), sum(n), arg_max(n, n) FROM '${__TEST_DIR__}/gbl_high_wrong_stats.parquet' GROUP BY v;
 ----
-db error: ERROR: Perfect hash aggregate: aggregate group 4294967297 exceeded total groups 16. This likely means that the statistics in your data source are corrupt.
+db error: ERROR: Perfect hash aggregate: aggregate group 4294967297 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
 * PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
 
 

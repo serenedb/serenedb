@@ -74,6 +74,12 @@ inline void Align(Buffer& out) {
   std::fill_n(Grow(out, gap), gap, byte_type{0});
 }
 
+struct ValueList {
+  size_t size = 0;
+  size_t begin = 0;
+  size_t end = 0;
+};
+
 struct PartErrors {
   [[noreturn]] static void Throw(const char* what);
 };

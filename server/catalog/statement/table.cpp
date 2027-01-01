@@ -51,7 +51,8 @@
 #include "server/planner/binder.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/settings/config.hpp"
-#include "server/session/settings/config_variable_names.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/storage/store_options.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -63,14 +64,14 @@ struct TableOption {
 };
 
 constexpr auto kTableOptions = std::to_array<TableOption>({
-  {.name = kCompactionIntervalSetting, .alterable = true},
-  {.name = kCompactionMaxSegmentsSetting, .alterable = true},
-  {.name = kCompactionMaxSegmentsBytesSetting, .alterable = true},
-  {.name = kCompactionFloorSegmentBytesSetting, .alterable = true},
+  {.name = duckdb::CompactionIntervalSetting::Name, .alterable = true},
+  {.name = duckdb::CompactionMaxSegmentsSetting::Name, .alterable = true},
+  {.name = duckdb::CompactionMaxSegmentsBytesSetting::Name, .alterable = true},
+  {.name = duckdb::CompactionFloorSegmentBytesSetting::Name, .alterable = true},
   {.name = kCompressionOption, .alterable = true},
-  {.name = kSegmentMemoryMaxSetting},
-  {.name = kRowGroupSizeSetting, .of_database = true},
-  {.name = kOptimizeTopKSetting},
+  {.name = duckdb::SegmentMemoryMaxSetting::Name},
+  {.name = duckdb::RowGroupSizeSetting::Name, .of_database = true},
+  {.name = search::kOptimizeTopKOption},
 });
 
 const TableOption* FindOption(std::string_view name) noexcept {
@@ -281,7 +282,7 @@ void RenameConstraint(Change& change, const Object& table,
 
 duckdb::Value CheckedOption(duckdb::ClientContext& context,
                             std::string_view name, const duckdb::Value& value) {
-  if (name == kOptimizeTopKSetting) {
+  if (name == search::kOptimizeTopKOption) {
     auto scorer = value.CastAs(context, duckdb::LogicalType::VARCHAR);
     search::ParseScorerExpression(nullptr, scorer.GetValue<std::string>());
     return scorer;
@@ -296,11 +297,12 @@ duckdb::Value CheckedOption(duckdb::ClientContext& context,
 
 void TakeSessionValue(duckdb::ClientContext& context, Options& options,
                       std::string_view name) {
-  const auto setting =
-    name == kCompressionOption ? kDefaultTableCompressionSetting : name;
+  const auto setting = name == kCompressionOption
+                         ? duckdb::DefaultTableCompressionSetting::Name
+                         : name;
   const auto* option = duckdb::RuntimeConfig::GetOptionByName(setting);
   duckdb::Value value;
-  if (option && name != kOptimizeTopKSetting &&
+  if (option && name != search::kOptimizeTopKOption &&
       ConnectionContext::Get(context).TryGetCurrentSetting(setting, value) &&
       value != option->initial.value) {
     options.insert_or_assign(name, CheckedOption(context, name, value));
@@ -308,7 +310,7 @@ void TakeSessionValue(duckdb::ClientContext& context, Options& options,
 }
 
 void RefuseOptionOfTable(std::string_view name) {
-  if (name == kSegmentDocsMaxSetting) {
+  if (name == duckdb::SegmentDocsMaxSetting::Name) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG(name, " does not apply to an index on a table"));
   }

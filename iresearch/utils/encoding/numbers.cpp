@@ -959,6 +959,28 @@ class BinNumbers final : public Numbers<U> {
 };
 
 template<typename U>
+NumbersPtr<U> OpenListed(PartCursor& in, size_t size, U bias,
+                         ValueList& list) {
+  const size_t begin = in.Position();
+  auto values = OpenNumbers<U>(in, size, bias);
+  list = values->List();
+  if (list.size == 0) {
+    list = {.size = size, .begin = begin, .end = in.Position()};
+  }
+  return values;
+}
+
+template<typename U>
+size_t ReadRuns(NumberCursor<U>& stored, size_t before, size_t count,
+                uint64_t* starts, U* values) {
+  const size_t passed = starts[0] & 1;
+  starts[0] &= ~uint64_t{1};
+  const size_t runs = count + 1 - passed;
+  stored.Copy(before + passed, runs, values);
+  return runs;
+}
+
+template<typename U>
 class RunNumbers final : public Numbers<U> {
  public:
   RunNumbers(PartCursor& in, size_t size, bool shared, U bias)
@@ -983,6 +1005,26 @@ class RunNumbers final : public Numbers<U> {
   U At(size_t index) final { return _values->At(_starts->Rank(index + 1)); }
 
   size_t AloneRows() const noexcept final { return 1; }
+
+  ValueList List() const noexcept final { return _list; }
+
+  size_t SameUntil(size_t index) final {
+    uint32_t from = index % kBlockRows + 1;
+    for (size_t block = index / kBlockRows; block != BlocksOf(this->Size());
+         ++block) {
+      const auto& place = _starts.At(block);
+      if (place.count != 0 && from != kBlockRows) {
+        uint64_t mask[kMaskWords] = {};
+        _starts->Mask(block, place, mask);
+        const auto next = NextSetBit(mask, from, kMaskWords);
+        if (next != kBlockRows) {
+          return block * kBlockRows + next;
+        }
+      }
+      from = 0;
+    }
+    return this->Size();
+  }
 
   bool Bounds(size_t block, ValueRange<U>& range) final {
     const auto& place = _starts.At(block);
@@ -1044,6 +1086,12 @@ class RunNumbers final : public Numbers<U> {
     return true;
   }
 
+  size_t KnownRuns(size_t block, uint64_t* starts, U* values) final {
+    const auto& place = _starts.At(block);
+    _starts->Mask(block, place, starts);
+    return ReadRuns(_values, place.before, place.count, starts, values);
+  }
+
   NumbersPtr<U> Open(PartCursor& in, size_t size, U bias) {
     if (_shared) {
       auto there = in.TakeInSource();
@@ -1051,7 +1099,7 @@ class RunNumbers final : public Numbers<U> {
     } else {
       _starts.Open(in, size);
     }
-    return OpenNumbers<U>(in, _starts->Size() + 1, bias);
+    return OpenListed<U>(in, _starts->Size() + 1, bias, _list);
   }
 
   U Value(size_t run) {
@@ -1059,6 +1107,7 @@ class RunNumbers final : public Numbers<U> {
   }
 
   bool _shared;
+  ValueList _list;
   RowSetWalk _starts;
   NumberCursor<U> _values;
 };
@@ -1112,7 +1161,9 @@ class DictionaryNumbers final : public Numbers<U> {
     _last = static_cast<C>(
       std::min<uint64_t>(entries - 1, std::numeric_limits<C>::max()));
     _codes = OpenNumbers<C>(in, size);
+    _list = {.size = entries, .begin = in.Position()};
     _table.Open(in, entries, bias);
+    _list.end = in.Position();
   }
 
   void Read(size_t block, U* out) final {
@@ -1208,6 +1259,10 @@ class DictionaryNumbers final : public Numbers<U> {
 
   void Nulls(size_t block, uint64_t* mask) final { _codes->Nulls(block, mask); }
 
+  ValueList List() const noexcept final { return _list; }
+
+  size_t SameUntil(size_t index) final { return _codes->SameUntil(index); }
+
   void Describe(std::string& out) const final {
     absl::StrAppend(&out, _use == DictionaryUse::Sorted ? "dict" : "often",
                     _table.Size(), "(");
@@ -1229,6 +1284,16 @@ class DictionaryNumbers final : public Numbers<U> {
     return true;
   }
 
+  size_t KnownRuns(size_t block, uint64_t* starts, U* values) final {
+    C codes[kBlockRows + kRunsRoom];
+    const size_t runs = _codes->Runs(block, starts, codes);
+    const U* const entries = _table.Entries();
+    for (size_t i = 0; i != runs; ++i) {
+      values[i] = entries[std::min(codes[i], _last)];
+    }
+    return runs;
+  }
+
   void ReadCodes(size_t block, C* codes) {
     _codes->Read(block, codes);
     if (_use == DictionaryUse::Clamped) {
@@ -1241,6 +1306,7 @@ class DictionaryNumbers final : public Numbers<U> {
   NumberTable<U> _table;
   KeptEntries _kept;
   NumbersPtr<C> _codes;
+  ValueList _list;
   U _bias;
   C _last = 0;
   DictionaryUse _use;
@@ -1515,6 +1581,8 @@ class ScaleNumbers final : public Numbers<U> {
 
   void Nulls(size_t block, uint64_t* mask) final { _inner->Nulls(block, mask); }
 
+  size_t SameUntil(size_t index) final { return _inner->SameUntil(index); }
+
   void Describe(std::string& out) const final {
     absl::StrAppend(&out, "scale", uint64_t{_factor}, "(");
     _inner->Describe(out);
@@ -1529,6 +1597,15 @@ class ScaleNumbers final : public Numbers<U> {
       out[i] = static_cast<U>(_base + static_cast<U>(values[i]) * _factor);
     }
     return true;
+  }
+
+  size_t KnownRuns(size_t block, uint64_t* starts, U* values) final {
+    W stored[kBlockRows + kRunsRoom];
+    const size_t runs = _inner->Runs(block, starts, stored);
+    for (size_t i = 0; i != runs; ++i) {
+      values[i] = static_cast<U>(_base + static_cast<U>(stored[i]) * _factor);
+    }
+    return runs;
   }
 
   U _least = 0;
@@ -1706,6 +1783,8 @@ class ListNumbers final : public Numbers<U> {
 
   void Nulls(size_t block, uint64_t* mask) final { _index->Nulls(block, mask); }
 
+  ValueList List() const noexcept final { return _list; }
+
   void Describe(std::string& out) const final {
     out += "lists(";
     _entries->Describe(out);
@@ -1730,9 +1809,10 @@ class ListNumbers final : public Numbers<U> {
     const size_t blocks = BlocksOf(size);
     _ends.Open(in, blocks + 1);
     CheckPart(_ends[blocks] <= size);
-    return OpenNumbers<U>(in, _ends[blocks], bias);
+    return OpenListed<U>(in, _ends[blocks], bias, _list);
   }
 
+  ValueList _list;
   PackedLine _ends;
   NumberCursor<U> _entries;
   NumbersPtr<C> _index;
@@ -1745,7 +1825,7 @@ class RunAtNumbers final : public Numbers<U> {
     : Numbers<U>{size},
       _shared{shared},
       _starts{shared ? OpenShared(in, size) : OpenStarts(in, size)},
-      _values{OpenNumbers<U>(in, _runs, bias)} {}
+      _values{OpenListed<U>(in, _runs, bias, _list)} {}
 
   void Read(size_t block, U* out) final {
     const size_t rows = RowsOf(block, this->Size());
@@ -1764,22 +1844,16 @@ class RunAtNumbers final : public Numbers<U> {
     FillRuns(starts, values, more, rows, out);
   }
 
-  U At(size_t index) final {
-    const size_t block = index / kBlockRows;
-    size_t low = _before[block];
-    size_t high = _before[block + 1];
-    while (low != high) {
-      const size_t middle = low + (high - low + 1) / 2;
-      if (_starts->At(middle) <= index) {
-        low = middle;
-      } else {
-        high = middle - 1;
-      }
-    }
-    return _values->At(low);
-  }
+  U At(size_t index) final { return _values->At(RunOf(index)); }
 
   size_t AloneRows() const noexcept final { return 0; }
+
+  ValueList List() const noexcept final { return _list; }
+
+  size_t SameUntil(size_t index) final {
+    const size_t next = RunOf(index) + 1;
+    return next == _runs ? this->Size() : _starts->At(next);
+  }
 
   bool Bounds(size_t block, ValueRange<U>& range) final {
     const size_t run = _before[block + 1];
@@ -1847,6 +1921,30 @@ class RunAtNumbers final : public Numbers<U> {
     return true;
   }
 
+  size_t RunOf(size_t index) {
+    const size_t block = index / kBlockRows;
+    size_t low = _before[block];
+    size_t high = _before[block + 1];
+    while (low != high) {
+      const size_t middle = low + (high - low + 1) / 2;
+      if (_starts->At(middle) <= index) {
+        low = middle;
+      } else {
+        high = middle - 1;
+      }
+    }
+    return low;
+  }
+
+  size_t KnownRuns(size_t block, uint64_t* starts, U* values) final {
+    const size_t first = _before[block];
+    const size_t more = _before[block + 1] - first;
+    uint16_t rows[kBlockRows];
+    ReadStarts(block, first, more, RowsOf(block, this->Size()), rows);
+    FlipRows(rows, more, 0, starts);
+    return ReadRuns(_values, first, more, starts, values);
+  }
+
   void ReadStarts(size_t block, size_t first, size_t more, size_t rows,
                   uint16_t* starts) {
     uint32_t room[kBlockRows];
@@ -1873,6 +1971,7 @@ class RunAtNumbers final : public Numbers<U> {
   }
 
   bool _shared;
+  ValueList _list;
   PackedLine _before;
   size_t _runs = 0;
   NumberCursor<uint32_t> _starts;
@@ -2090,6 +2189,8 @@ class DecimalNumbers final : public Numbers<U> {
 
   void Nulls(size_t block, uint64_t* mask) final { _inner->Nulls(block, mask); }
 
+  size_t SameUntil(size_t index) final { return _inner->SameUntil(index); }
+
   void Describe(std::string& out) const final {
     if (_step.form == DecimalForm::Divisor) {
       absl::StrAppend(&out, "ratio", _step.divisor, "(");
@@ -2108,6 +2209,15 @@ class DecimalNumbers final : public Numbers<U> {
       out[i] = ValueOf(values[i]);
     }
     return true;
+  }
+
+  size_t KnownRuns(size_t block, uint64_t* starts, U* values) final {
+    W stored[kBlockRows + kRunsRoom];
+    const size_t runs = _inner->Runs(block, starts, stored);
+    for (size_t i = 0; i != runs; ++i) {
+      values[i] = ValueOf(stored[i]);
+    }
+    return runs;
   }
 
   U ValueOf(W value) const noexcept {
@@ -2206,6 +2316,31 @@ NumbersPtr<U> OpenNumbers(PartCursor& in, size_t size, U bias) {
 }
 
 template<typename U>
+size_t Numbers<U>::Runs(size_t block, uint64_t* starts, U* values) {
+  constexpr size_t kWord = 64;
+  std::fill_n(starts, kMaskWords, 0);
+  if (const size_t runs = KnownRuns(block, starts, values)) {
+    return runs;
+  }
+  const size_t rows = RowsOf(block, _size);
+  U stored[1 + kBlockRows];
+  Read(block, stored + 1);
+  stored[0] = stored[1];
+  size_t runs = 0;
+  values[runs++] = stored[1];
+  for (size_t first = 0; first < rows; first += kWord) {
+    const auto* const here = stored + 1 + first;
+    const uint64_t word =
+      Differences(here, here - 1, std::min(kWord, rows - first));
+    starts[first / kWord] = word;
+    ForEachSetBit(word, [&](uint32_t row) IRS_FORCE_INLINE {
+      values[runs++] = here[row];
+    });
+  }
+  return runs;
+}
+
+template<typename U>
 void NumberCursor<U>::Copy(size_t first, size_t count, U* out) {
   while (count != 0) {
     const size_t block = first / kBlockRows;
@@ -2224,7 +2359,8 @@ void NumberCursor<U>::Copy(size_t first, size_t count, U* out) {
 
 #define IRS_NUMBERS_OF(U)                                        \
   template NumbersPtr<U> OpenNumbers<U>(PartCursor&, size_t, U); \
-  template class NumberCursor<U>;
+  template class NumberCursor<U>;                                \
+  template size_t Numbers<U>::Runs(size_t, uint64_t*, U*);
 
 IRS_NUMBERS_OF(uint8_t)
 IRS_NUMBERS_OF(uint16_t)

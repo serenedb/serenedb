@@ -75,6 +75,27 @@ class Path {
   static bool IsNormalized(std::string_view path);
   //! Whether [name] is one segment of a path
   static bool IsSegment(std::string_view name);
+  //! Appends "normal" segments, ignores ".", and consumes trailing segment via
+  //! "..", popping "<segment>/..". A ".." with nothing to pop stays in a
+  //! relative path and is dropped from an absolute one, which has nothing above
+  //! its root
+  template<typename Segment>
+  static void AppendSegment(std::vector<Segment>& segments,
+                            std::string_view segment, bool absolute) {
+    if (segment.empty() || segment == ".") {
+      return;
+    }
+    if (segment == "..") {
+      if (!segments.empty() && segments.back() != "..") {
+        segments.pop_back();
+        return;
+      }
+      if (absolute) {
+        return;
+      }
+    }
+    segments.emplace_back(segment);
+  }
   //! Whether FromString(path).IsRemote(), parsing no URL
   static bool IsRemote(std::string_view path);
   static std::string_view WithoutQuery(std::string_view path) {

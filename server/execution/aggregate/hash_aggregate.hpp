@@ -13,7 +13,6 @@
 
 #include <variant>
 
-#include "iresearch/utils/containers/reference_map.hpp"
 #include "server/execution/aggregate/distinct_aggregate_data.hpp"
 #include "server/execution/aggregate/group_top_n_table.hpp"
 #include "server/execution/aggregate/grouped_aggregate_data.hpp"
@@ -72,15 +71,14 @@ struct HashAggregateGroupingGlobalState {
 
 struct HashAggregateGroupingLocalState {
  public:
-  HashAggregateGroupingLocalState(const PhysicalHashAggregate& op,
-                                  const HashAggregateGroupingData& data,
+  HashAggregateGroupingLocalState(const HashAggregateGroupingData& data,
                                   ExecutionContext& context);
 
  public:
   // Radix state of the GROUPING_SET ht
   std::unique_ptr<LocalSinkState> table_state;
-  // Local states of the DISTINCT aggregates hashtables
-  std::vector<std::unique_ptr<LocalSinkState>> distinct_states;
+  // Local state of the DISTINCT aggregates of this GROUPING_SET
+  std::unique_ptr<DistinctAggregateLocalState> distinct_state;
 };
 
 //! PhysicalHashAggregate is a group-by and aggregate implementation that uses a
@@ -117,7 +115,7 @@ class PhysicalHashAggregate : public PhysicalOperator {
     std::vector<GroupingSet> grouping_sets,
     std::vector<std::vector<ProjectionIndex>> grouping_functions,
     idx_t estimated_cardinality, TupleDataValidityType group_validity,
-    TupleDataValidityType distinct_validity);
+    TupleDataValidityType distinct_validity, GroupLimit group_limit = {});
 
   //! The grouping sets
   GroupedAggregateData grouped_aggregate_data;
@@ -132,9 +130,8 @@ class PhysicalHashAggregate : public PhysicalOperator {
 
   //! Filters given to Sink and friends
   std::vector<idx_t> non_distinct_filter;
-  std::vector<idx_t> distinct_filter;
 
-  reference_map_t<const Expression, size_t> filter_indexes;
+  std::vector<column_t> payload_columns;
 
  public:
   // Source interface
@@ -197,13 +194,8 @@ class PhysicalHashAggregate : public PhysicalOperator {
     return AggregateObject::AnyDependsOnOrder(
       grouped_aggregate_data.aggregates);
   }
-  irs::RowUse UsesRows() const override {
-    if (ResultDependsOnOrder() || grouped_aggregate_data.StopsAtLimit()) {
-      return irs::RowUse::InOrder;
-    }
-    return AggregateObject::AllIgnoreRepeats(grouped_aggregate_data.aggregates)
-             ? irs::RowUse::EachOnce
-             : irs::RowUse::AnyOrder;
+  bool TakesAnyRowOrder() const override {
+    return !ResultDependsOnOrder() && !grouped_aggregate_data.StopsAtLimit();
   }
 
  public:
@@ -227,15 +219,6 @@ class PhysicalHashAggregate : public PhysicalOperator {
   SinkFinalizeType FinalizeDistinct(Pipeline& pipeline, Event& event,
                                     ClientContext& context,
                                     GlobalSinkState& gstate) const;
-  //! Combine the distinct aggregates
-  void CombineDistinct(ExecutionContext& context,
-                       OperatorSinkCombineInput& input) const;
-  //! Sink the distinct aggregates for a single grouping
-  void SinkDistinctGrouping(ExecutionContext& context, DataChunk& chunk,
-                            OperatorSinkInput& input, idx_t grouping_idx) const;
-  //! Sink the distinct aggregates
-  void SinkDistinct(ExecutionContext& context, DataChunk& chunk,
-                    OperatorSinkInput& input) const;
 };
 
 }  // namespace duckdb

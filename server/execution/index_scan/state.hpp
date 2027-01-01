@@ -38,7 +38,6 @@
 #include <vector>
 
 #include "iresearch/formats/column/reader.hpp"
-#include "iresearch/formats/column/row_use.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/iterators.hpp"
@@ -495,6 +494,10 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   duckdb::ScanSamplingInfo sampling;
   duckdb::optional_idx sample_seed;
   duckdb::optional_idx row_limit;
+  std::optional<DistinctHint> distinct_hint;
+  duckdb::idx_t first_chunk = 0;
+  duckdb::idx_t largest_chunk = 0;
+  duckdb::idx_t short_chunks_until = 0;
 
   std::vector<duckdb::idx_t> projected_columns;
   std::vector<duckdb::LogicalType> projected_types;
@@ -609,7 +612,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   ScanUnits units;
   bool ordered = false;
   bool in_order = false;
-  irs::RowUse row_use = irs::RowUse::InOrder;
+  bool any_order = false;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t ahead_unit{0};
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t counted{0};
   duckdb::LogicalType order_type;
@@ -827,6 +830,8 @@ struct ColScanLocalState final : public ScanLocalState {
   irs::GenericDocsMask mask = irs::MakeGenericDocsMask(nullptr);
   uint32_t scanner_seg = std::numeric_limits<uint32_t>::max();
   bool has_mask = false;
+  duckdb::idx_t next_chunk = 0;
+  duckdb::idx_t handed_rows = 0;
   std::vector<std::unique_ptr<FullScanner>> full_scanners;
   std::shared_ptr<duckdb::SelectionData> live_sel_data;
   duckdb::SelectionVector live_sel;
@@ -914,6 +919,7 @@ void BuildRowGroupChecks(const ScanGlobalState& g,
                          RowGroupChecks& checks);
 void BuildMultiColumnChecks(const ScanGlobalState& g,
                             const irs::SegmentView& col_reader,
+                            irs::ColFilterStateCache& states,
                             std::vector<MultiColumnCheck>& checks);
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end);

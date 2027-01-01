@@ -131,16 +131,14 @@ std::unique_ptr<SubqueryExpression> SubqueryExpression::ArrayAsScalar() const {
     }
   }
 
-  CaseCheck empty;
-  empty.when_expr = std::make_unique<OperatorExpression>(
+  auto is_empty = std::make_unique<OperatorExpression>(
     ExpressionType::OPERATOR_IS_NULL, array->Copy());
-  empty.then_expr = std::make_unique<FunctionExpression>(
-    "list_value", std::vector<std::unique_ptr<ParsedExpression>>{});
-  auto result = std::make_unique<CaseExpression>();
-  result->CaseChecksMutable().push_back(std::move(empty));
-  result->ElseMutable() = std::move(array);
   auto node = std::make_unique<SelectNode>();
-  node->select_list.push_back(std::move(result));
+  node->select_list.push_back(std::make_unique<CaseExpression>(
+    std::move(is_empty),
+    std::make_unique<FunctionExpression>(
+      "list_value", std::vector<std::unique_ptr<ParsedExpression>>{}),
+    std::move(array)));
   node->from_table = std::make_unique<SubqueryRef>(std::move(rows));
 
   auto scalar = Scalar(std::move(node));

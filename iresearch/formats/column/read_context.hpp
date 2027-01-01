@@ -43,6 +43,11 @@ namespace irs {
 
 class SegmentReader;
 
+enum class PartUse : uint8_t {
+  Source = 1,
+  Front = 2,
+};
+
 class ReadContext final : public BlockManager {
  public:
   ReadContext();
@@ -95,8 +100,9 @@ class ReadContext final : public BlockManager {
   std::shared_ptr<duckdb::BlockHandle> RegisterColBlock(uint64_t offset,
                                                         uint64_t size,
                                                         uint64_t slack = 0);
-  std::shared_ptr<duckdb::BlockHandle> RegisterFront(uint64_t offset,
-                                                     uint64_t size);
+  std::shared_ptr<duckdb::BlockHandle> RegisterPart(PartUse use,
+                                                    uint64_t offset,
+                                                    uint64_t size);
 
   std::unique_ptr<duckdb::Block> CreateBlock(
     duckdb::block_id_t block_id, duckdb::FileBuffer* source_buffer) final;

@@ -86,7 +86,7 @@ statement ok
 EXECUTE configure('{}');
 
 statement ok
-SET sdb_faults = 'verify_statement_reparse';
+SET GLOBAL sdb_faults = 'verify_statement_reparse';
 
 statement ok
 ATTACH '' AS radiant (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
@@ -101,7 +101,7 @@ statement ok
 ALTER SERVER radiant OPTIONS (DROP default_region);
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT setting FROM (SELECT unnest(srvoptions) AS setting FROM pg_foreign_server WHERE srvname = 'radiant')

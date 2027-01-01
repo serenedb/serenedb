@@ -56,7 +56,7 @@ struct AggregateObject {  // NOLINT: work-around bug in clang-tidy
     std::span<BoundAggregateExpression* const> bindings);
   static bool AnyDependsOnOrder(
     std::span<const std::unique_ptr<Expression>> aggregates);
-  static bool AllIgnoreRepeats(
+  static std::vector<column_t> BindPayload(
     std::span<const std::unique_ptr<Expression>> aggregates);
 };
 

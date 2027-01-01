@@ -113,7 +113,7 @@ bool ReadsNoColumns(std::span<const FunctionArgument> arguments) {
 
 bool WaitsForValues(optional_ptr<BoundParameterMap> parameters,
                     std::span<const FunctionArgument> arguments) {
-  return parameters && parameters->GetParameterData().empty() &&
+  return parameters && parameters->arguments.empty() &&
          absl::c_any_of(arguments,
                         [](const FunctionArgument& argument) {
                           return argument.GetExpression().HasParameter();

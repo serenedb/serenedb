@@ -62,6 +62,7 @@ BoundCastInfo BoundCastInfo::Copy() const {
   result.statistics = statistics;
   result.parallel_unsafe = parallel_unsafe;
   result.is_volatile = is_volatile;
+  result.SetTextForm(text_form, extra_float_digits);
   return result;
 }
 

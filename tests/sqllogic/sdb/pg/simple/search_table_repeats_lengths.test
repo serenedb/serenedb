@@ -1,0 +1,231 @@
+control substitution on
+
+statement ok
+SET threads = 1
+
+foreach codec dict_fsst dict_fsst12 dict_fsst_plus dict_onpair dict_lz4 dict_zstd
+
+statement ok
+CREATE TABLE rep_length (id INTEGER, f TEXT USING COMPRESSION ${codec}, z TEXT USING COMPRESSION ${codec})
+WITH (compaction_interval = 0, row_group_size = 8192)
+
+statement count 24576
+INSERT INTO rep_length
+SELECT i,
+  CASE WHEN i % 777 <> 5 THEN repeat('ä', (i::BIGINT * 7919 % 800 % 37)::INT) || 'key ' || i::BIGINT * 7919 % 800 END,
+  CASE WHEN i % 11 <> 0 THEN 'zone ' || i % 600 ELSE '' END
+FROM generate_series(0, 24575) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_length
+
+query
+SELECT string_agg(DISTINCT compression, ',') = upper('${codec}') AS compressed_so
+FROM pragma_storage_info('rep_length') WHERE segment_type <> 'VALIDITY' AND column_name <> 'id'
+----
+compressed_so
+t
+
+statement ok
+CREATE TABLE rep_length_reference (id INTEGER, f TEXT USING COMPRESSION uncompressed, z TEXT USING COMPRESSION uncompressed)
+WITH (compaction_interval = 0, row_group_size = 8192)
+
+statement count 24576
+INSERT INTO rep_length_reference FROM rep_length ORDER BY id
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_length_reference
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
+SELECT count(DISTINCT octet_length(f)) FROM rep_length
+UNION ALL SELECT count(DISTINCT length(f)) FROM rep_length
+UNION ALL SELECT count(DISTINCT left(f, 3)) FROM rep_length
+UNION ALL SELECT count(DISTINCT z <> '') FROM rep_length
+UNION ALL SELECT max(octet_length(f)) FROM rep_length
+UNION ALL SELECT count(DISTINCT octet_length(f)) FROM rep_length WHERE octet_length(f) > 40
+UNION ALL SELECT count(DISTINCT f) FROM rep_length WHERE f LIKE '%key 7%'
+UNION ALL SELECT count(DISTINCT octet_length(f)) FROM rep_length WHERE f LIKE '%key 7%'
+UNION ALL SELECT count(DISTINCT length(f)) FROM rep_length_reference
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNION (rows=0)
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
+        PROJECTION (est=12288, rows=76) Projections: CAST(#0 AS BIGINT)
+          PERFECT_HASH_GROUP_BY (est=12288, rows=76) Groups: #0
+            PROJECTION (est=24576, rows=2403) Projections: CAST(octet_length(f) AS TINYINT)
+              TABLE_SCAN (est=24576, rows=2403) Table: rep_length; Projections: octet_length(f)
+                Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
+        PROJECTION (est=12288, rows=40) Projections: CAST(#0 AS BIGINT)
+          PERFECT_HASH_GROUP_BY (est=12288, rows=40) Groups: #0
+            PROJECTION (est=24576, rows=2403) Projections: CAST(length(f) AS TINYINT)
+              TABLE_SCAN (est=24576, rows=2403) Table: rep_length; Projections: length(f)
+                Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
+        HASH_GROUP_BY (est=12288, rows=5) Groups: #0
+          TABLE_SCAN (est=24576, rows=2403) Table: rep_length; Projections: "\\"left\\"(f, 3)"
+            Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
+        HASH_GROUP_BY (est=12288, rows=2) Groups: #0; Counted Groups: #0
+          PROJECTION (est=24576, rows=1803) Projections: (z != '')
+            TABLE_SCAN (est=24576, rows=1803) Table: rep_length; Projections: z
+              Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: max(#0)
+        TABLE_SCAN (est=24576, rows=2403) Table: rep_length; Projections: octet_length(f)
+          Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
+        PROJECTION (est=2457, rows=39) Projections: CAST(#0 AS BIGINT)
+          PERFECT_HASH_GROUP_BY (est=2457, rows=39) Groups: #0
+            PROJECTION (est=4915, rows=1269) Projections: CAST(octet_length(f) AS TINYINT)
+              TABLE_SCAN (est=4915, rows=1269) Table: rep_length; Projections: octet_length(f)
+                Index Filter Prepare: Segments: 1 of 1
+                Column Filter:
+                  Column {Field: f; Check: octet_length(f) > 40}
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
+        HASH_GROUP_BY (est=2457, rows=111) Groups: #0
+          TABLE_SCAN (est=4915, rows=333) Table: rep_length; Projections: f
+            Index Filter Prepare: Segments: 1 of 1
+            Column Filter:
+              Column {Field: f; Check: contains(f, 'key 7')}
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
+        PROJECTION (est=2457, rows=47) Projections: CAST(#0 AS BIGINT)
+          PERFECT_HASH_GROUP_BY (est=2457, rows=47) Groups: #0
+            PROJECTION (est=4915, rows=333) Projections: CAST(octet_length(f) AS TINYINT)
+              TABLE_SCAN (est=4915, rows=333) Table: rep_length; Projections: f
+                Index Filter Prepare: Segments: 1 of 1
+                Column Filter:
+                  Column {Field: f; Check: contains(f, 'key 7')}
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
+        PROJECTION (est=12288, rows=40) Projections: CAST(#0 AS BIGINT)
+          PERFECT_HASH_GROUP_BY (est=12288, rows=40) Groups: #0
+            PROJECTION (est=24576, rows=24576) Projections: CAST(length(f) AS TINYINT)
+              TABLE_SCAN (est=24576, rows=24576) Table: rep_length_reference; Projections: length(f)
+                Index Filter Prepare: Segments: 1 of 1
+
+foreach part f octet_length(f) length(f) z<>'' left(f,3) substring(f,2,5)
+
+foreach rows TRUE z<>'' (f)LIKE'%key_7%' (f)LIKE'ääk%' octet_length(f)>40 (f)ISNULL id%3=1
+
+query
+WITH scanned AS (SELECT DISTINCT ${part} AS x FROM rep_length WHERE ${rows}),
+  reference AS (SELECT DISTINCT ${part} AS x FROM rep_length_reference WHERE ${rows})
+SELECT count(*) AS different
+FROM ((FROM scanned EXCEPT ALL FROM reference) UNION ALL (FROM reference EXCEPT ALL FROM scanned))
+----
+different
+0
+
+endloop
+
+endloop
+
+statement ok
+DROP TABLE rep_length_reference
+
+statement ok
+DROP TABLE rep_length
+
+endloop
+
+statement ok
+CREATE TABLE rep_length (
+  id INTEGER, many TEXT, blocks TEXT, same TEXT, plain TEXT USING COMPRESSION fsst, stored TEXT USING COMPRESSION uncompressed
+) WITH (compaction_interval = 0, row_group_size = 8192)
+
+statement count 32768
+INSERT INTO rep_length
+SELECT i, 'http://example.org/' || i % 900 || repeat('/path', i % 7),
+  CASE i // 8192 WHEN 0 THEN 'constant' WHEN 1 THEN NULL WHEN 2 THEN '' ELSE 'text ' || i % 50 END,
+  'always the same', 'text ' || i // 9, 'text ' || i // 9
+FROM generate_series(0, 32767) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_length
+
+statement ok
+CREATE TABLE rep_length_reference (
+  id INTEGER, many TEXT USING COMPRESSION uncompressed, blocks TEXT USING COMPRESSION uncompressed,
+  same TEXT USING COMPRESSION uncompressed, plain TEXT USING COMPRESSION uncompressed, stored TEXT USING COMPRESSION uncompressed
+) WITH (compaction_interval = 0, row_group_size = 8192)
+
+statement count 32768
+INSERT INTO rep_length_reference FROM rep_length ORDER BY id
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_length_reference
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
+SELECT count(DISTINCT octet_length(blocks)) FROM rep_length
+UNION ALL SELECT count(DISTINCT left(same, 6)) FROM rep_length
+UNION ALL SELECT count(DISTINCT octet_length(plain)) FROM rep_length
+UNION ALL SELECT count(DISTINCT octet_length(stored)) FROM rep_length
+UNION ALL SELECT count(DISTINCT octet_length(blocks)) FROM rep_length_reference
+UNION ALL SELECT count(DISTINCT left(same, 6)) FROM rep_length_reference
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNION (rows=0)
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
+        PROJECTION (est=16384, rows=5) Projections: CAST(#0 AS BIGINT)
+          PERFECT_HASH_GROUP_BY (est=16384, rows=5) Groups: #0
+            PROJECTION (est=32768, rows=53) Projections: CAST(octet_length(blocks) AS TINYINT)
+              TABLE_SCAN (est=32768, rows=53) Table: rep_length; Projections: octet_length(blocks)
+                Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        HASH_GROUP_BY (est=16384, rows=1) Groups: #0; Unread Groups: #0
+          TABLE_SCAN (est=32768, rows=4) Table: rep_length; Projections: "\\"left\\"(same, 6)"
+            Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=16384, rows=4) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=16384, rows=4) Groups: #0
+            PROJECTION (est=32768, rows=32768) Projections: CAST(octet_length(plain) AS TINYINT)
+              TABLE_SCAN (est=32768, rows=32768) Table: rep_length; Projections: octet_length(plain)
+                Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=16384, rows=4) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=16384, rows=4) Groups: #0
+            PROJECTION (est=32768, rows=32768) Projections: CAST(octet_length(stored) AS TINYINT)
+              TABLE_SCAN (est=32768, rows=32768) Table: rep_length; Projections: octet_length(stored)
+                Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
+        PROJECTION (est=16384, rows=5) Projections: CAST(#0 AS BIGINT)
+          PERFECT_HASH_GROUP_BY (est=16384, rows=5) Groups: #0
+            PROJECTION (est=32768, rows=8195) Projections: CAST(octet_length(blocks) AS TINYINT)
+              TABLE_SCAN (est=32768, rows=8195) Table: rep_length_reference; Projections: octet_length(blocks)
+                Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        HASH_GROUP_BY (est=16384, rows=1) Groups: #0; Unread Groups: #0
+          TABLE_SCAN (est=32768, rows=4) Table: rep_length_reference; Projections: "\\"left\\"(same, 6)"
+            Index Filter Prepare: Segments: 1 of 1
+
+foreach part octet_length(many) left(many,25) octet_length(blocks) left(blocks,4) blocks<>'' octet_length(same) left(same,99) octet_length(plain) left(stored,7) (blocks,octet_length(blocks)) (same,octet_length(same),left(blocks,2))
+
+foreach rows TRUE many>'http://example.org/5' blocks<>'' (blocks)ISNULL length(blocks)<8 left(blocks,1)='t'
+
+query
+WITH scanned AS (SELECT DISTINCT ${part} AS x FROM rep_length WHERE ${rows}),
+  reference AS (SELECT DISTINCT ${part} AS x FROM rep_length_reference WHERE ${rows})
+SELECT count(*) AS different
+FROM ((FROM scanned EXCEPT ALL FROM reference) UNION ALL (FROM reference EXCEPT ALL FROM scanned))
+----
+different
+0
+
+endloop
+
+endloop
+
+foreach aggregate count(DISTINCT(octet_length(many))) min(octet_length(many)) max(length(blocks)) min(left(many,25)) max(substring(many,20,9)) bool_and(length(blocks)<9) bit_or(octet_length(many)) count(DISTINCT(left(blocks,4)))
+
+query
+SELECT (SELECT ${aggregate} FROM rep_length) IS NOT DISTINCT FROM (SELECT ${aggregate} FROM rep_length_reference) AS same
+----
+same
+t
+
+endloop

@@ -31,6 +31,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/formats/column/codecs/number_bounds.hpp"
 #include "iresearch/formats/column/codecs/number_config.hpp"
 #include "iresearch/formats/column/codecs/number_types.hpp"
 #include "iresearch/formats/column/codecs/row_masks.hpp"
@@ -912,6 +913,14 @@ class Relations {
     }
     part.kind = part.kind == Kind::Plain ? Kind::Numbers : part.kind;
     part.front_size = bytes.size() - (part.size - part.front_size);
+    if (part.list.size != 0 && part.kind == Kind::Texts) {
+      part.list.begin = bytes.size() - (part.size - part.list.begin);
+      part.list.end = bytes.size();
+    } else if (part.kind == Kind::Numbers) {
+      part.list = WithStored(column, [&]<typename U>(U) {
+        return FindList<U>(_rows, bytes, BytesOf(*from.part));
+      });
+    }
     part.bytes = std::move(bytes);
     part.size = part.bytes.size();
     part.source = static_cast<size_t>(from.part - _parts.data());

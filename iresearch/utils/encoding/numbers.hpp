@@ -195,11 +195,21 @@ class Numbers : public NullSource {
     return false;
   }
 
+  virtual ValueList List() const noexcept { return {}; }
+
+  size_t Runs(size_t block, uint64_t* starts, U* values);
+
+  virtual size_t SameUntil(size_t index) { return index + 1; }
+
   virtual void Describe(std::string& out) const = 0;
 
  private:
   virtual bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) {
     return false;
+  }
+
+  virtual size_t KnownRuns(size_t block, uint64_t* starts, U* values) {
+    return 0;
   }
 
   size_t _size;

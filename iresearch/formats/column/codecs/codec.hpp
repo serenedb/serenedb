@@ -34,7 +34,6 @@
 #include "iresearch/formats/column/filter/state.hpp"
 #include "iresearch/formats/column/output.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/column/row_use.hpp"
 #include "iresearch/io/buffer/handle.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/base.hpp"
@@ -100,6 +99,8 @@ struct ColumnSegment {
   uint64_t count = 0;
   uint64_t size = 0;
   Kind kind = Kind::Constant;
+  encoding::ValueList list;
+  bool lists_source = false;
   uint64_t shared_offset = 0;
   uint64_t shared_size = 0;
   uint64_t source_size = 0;
@@ -116,7 +117,7 @@ struct ColumnScanState {
   uint64_t rows_expected = 0;
   bool dynamic_filter = false;
   bool filter_only = false;
-  RowUse use = RowUse::InOrder;
+  bool any_order = false;
 };
 
 struct ColumnFetchState {
@@ -129,6 +130,12 @@ struct ColumnFetchState {
   }
 
   std::unique_ptr<SegmentScanState> segment_state;
+};
+
+struct DistinctScan {
+  duckdb::idx_t values = 0;
+  uint64_t rows = 0;
+  bool filtered = false;
 };
 
 struct ReadFunctions {
@@ -153,7 +160,18 @@ struct ReadFunctions {
                      const duckdb::SelectionVector& result_sel,
                      duckdb::idx_t result_offset);
   void (*describe)(const ColumnSegment& segment, std::string& out) = nullptr;
-  uint64_t (*rows_once)(ColumnScanState& state) = nullptr;
+  std::unique_ptr<SegmentScanState> (*open_list)(const ColumnSegment& segment) =
+    nullptr;
+  DistinctScan (*list_values)(const ColumnSegment& segment,
+                              SegmentScanState& list, duckdb::idx_t most,
+                              duckdb::TableFilterState* filter_state,
+                              duckdb::Vector& result) = nullptr;
+  uint64_t (*mark_changes)(const ColumnSegment& segment, ColumnScanState& state,
+                           uint32_t rows, uint64_t* changes) = nullptr;
+  uint64_t (*repeat_runs)(const ColumnSegment& segment, ColumnScanState& state,
+                          const uint64_t* changes, duckdb::idx_t count,
+                          duckdb::Vector& result,
+                          duckdb::idx_t result_offset) = nullptr;
   bool (*count)(const ColumnSegment& segment, ColumnScanState& state,
                 uint64_t rows, duckdb::TableFilterState& filter_state,
                 uint64_t& passing) = nullptr;

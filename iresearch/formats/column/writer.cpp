@@ -228,6 +228,7 @@ ColumnBlockMeta& ColumnWriter::PutPart(const duckdb::LogicalType& type,
       .front_size = front_size,
       .bytes = encoding::Buffer(bytes.size() + encoding::kReadSlack),
       .pieces = state.pieces ? state.pieces->Fingerprint() : 0,
+      .list = written.list,
     };
     absl::c_copy(bytes, part.bytes.begin());
     codecs::SetBounds(part, block.statistics);
@@ -243,6 +244,7 @@ ColumnBlockMeta& ColumnWriter::PutPart(const duckdb::LogicalType& type,
     block.file_offset = WriteCtx().Blocks().AppendAligned({&part, 1});
     block.byte_size = part.size();
     block.front_size = front_size;
+    block.list = written.list;
   }
   return block;
 }

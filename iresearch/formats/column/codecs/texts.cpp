@@ -39,6 +39,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
+#include "iresearch/formats/column/codecs/marked_runs.hpp"
 #include "iresearch/formats/column/codecs/row_masks.hpp"
 #include "iresearch/formats/column/codecs/text_values.hpp"
 #include "iresearch/formats/column/filter/executor.hpp"
@@ -174,12 +175,18 @@ inline constexpr bool kMeasured =
 
 class TextPart final : private encoding::PieceTables {
  public:
-  explicit TextPart(const ColumnSegment& segment)
+  explicit TextPart(const ColumnSegment& segment, bool lists = false)
     : _type{segment.type},
       _slot{segment.cache_slot},
       _bytes{segment.PinPart()},
       _rows{segment.count},
-      _rest{_bytes.Cursor()} {
+      _rest{lists ? CursorAtList(segment, _bytes) : _bytes.Cursor()},
+      _has_nulls{segment.stats.CanHaveNull()} {
+    if (lists) {
+      _dictionary = true;
+      _texts.OpenSizes(_rest, segment.list.size);
+      return;
+    }
     const auto head = PartHead::Take(_rest);
     _dictionary = head.dictionary;
     if (_dictionary) {
@@ -260,6 +267,8 @@ class TextPart final : private encoding::PieceTables {
     return (*_codes)->Bounds(block, range);
   }
 
+  bool HasNulls() const noexcept { return _has_nulls; }
+
   RowNulls& Nulls() noexcept { return _nulls; }
 
   uint64_t TextOf(uint64_t row) const noexcept {
@@ -327,6 +336,7 @@ class TextPart final : private encoding::PieceTables {
   std::optional<encoding::NumberCursor<uint32_t>> _codes;
   RowNulls _nulls;
   std::optional<encoding::BlockBounds> _bounds;
+  bool _has_nulls;
   bool _dictionary = false;
 };
 
@@ -508,7 +518,7 @@ void TextPart::DecodeWhole() {
       to += decoder.DecodeTo(_texts, page, to, RawBytes() > kMostCached,
                              values + kFirstEntry + page * kPageTexts);
     }
-    const bool nulls = _nulls.Any() || Entries() == 0;
+    const bool nulls = _has_nulls || Entries() == 0;
     values[kNullEntry] = nulls ? string_t{} : values[kFirstEntry];
     if (nulls) {
       duckdb::FlatVector::ValidityMutable(data).SetInvalid(kNullEntry);
@@ -613,7 +623,7 @@ class Entries {
     _values = duckdb::FlatVector::GetDataMutable<Value>(data);
     _values[kNullEntry] = Value{};
     _ready.assign(_left / 64 + 1, 0);
-    if (_part.Nulls().Any() || _left == 0) {
+    if (_part.HasNulls() || _left == 0) {
       duckdb::FlatVector::ValidityMutable(data).SetInvalid(kNullEntry);
     }
   }
@@ -640,7 +650,7 @@ class Entries {
   }
 
   void Finish() {
-    if (!_part.Nulls().Any()) {
+    if (!_part.HasNulls()) {
       _values[kNullEntry] = _values[kFirstEntry];
     }
     if constexpr (kDecoded) {
@@ -740,14 +750,7 @@ constexpr PageMask FirstTexts(size_t count) noexcept {
 
 class RowsByEntry {
  public:
-  bool Moved() const noexcept { return _once || !_rows.empty(); }
-
-  bool Once() const noexcept { return _once; }
-
-  void EachOnce(uint32_t first) noexcept {
-    _once = true;
-    _entry = first;
-  }
+  bool Moved() const noexcept { return !_rows.empty(); }
 
   void Count(TextPart& part) {
     _rows.assign(part.Entries() + kFirstEntry, 0);
@@ -772,10 +775,6 @@ class RowsByEntry {
   static constexpr size_t kRoom = 16;
 
   void Codes(uint64_t first, idx_t count, uint32_t* out) noexcept {
-    if (_once) {
-      std::iota(out, out + count, static_cast<uint32_t>(first) + _entry);
-      return;
-    }
     using Lanes = simd::Vec<uint32_t, kRoom>;
     SDB_ASSERT(first >= _begin);
     while (_begin + _rows[_entry] <= first) {
@@ -801,7 +800,6 @@ class RowsByEntry {
   std::vector<uint32_t> _rows;
   uint64_t _begin = 0;
   uint32_t _entry = 0;
-  bool _once = false;
 };
 
 void ClearNulls(const uint64_t* valid, const Piece& piece,
@@ -830,9 +828,9 @@ class TextScan final : public SegmentScanState {
  public:
   using Value = OutputValue<O>;
 
-  explicit TextScan(const ColumnSegment& segment)
+  explicit TextScan(const ColumnSegment& segment, bool lists = false)
     : _type{segment.column.Type(segment.type)},
-      _part{segment},
+      _part{segment, lists},
       _entries{_part, segment},
       _decoder{segment.column} {
     if constexpr (!kMeasured<O>) {
@@ -840,15 +838,59 @@ class TextScan final : public SegmentScanState {
     }
   }
 
-  void Use(RowUse use) {
-    if (use == RowUse::InOrder || !_part.Dictionary() || _by_entry.Moved()) {
-      return;
-    }
-    if (use == RowUse::EachOnce) {
-      _by_entry.EachOnce(_part.Nulls().Any() ? kNullEntry : kFirstEntry);
-    } else if (_part.Entries() >= kScattered) {
+  void OrderByEntry() {
+    if (_part.Dictionary() && !_by_entry.Moved() &&
+        _part.Entries() >= kScattered) {
       _by_entry.Count(_part);
     }
+  }
+
+  DistinctScan List(const ColumnSegment& segment, idx_t most,
+                    duckdb::TableFilterState* filter_state,
+                    duckdb::Vector& result) {
+    const size_t size = _entries.Size();
+    if (!_listed) {
+      if (filter_state) {
+        const bool judged =
+          Judge(*filter_state->executor, segment.count, /*can_throw=*/false);
+        SDB_ASSERT(judged);
+      } else {
+        _kept.SetRange(0, size, size);
+      }
+      _listed = _part.HasNulls() ? kNullEntry : kFirstEntry;
+    }
+    std::array<uint32_t, STANDARD_VECTOR_SIZE> entries;
+    const auto count = _kept.List(*_listed, most, entries.data());
+    if (count != 0) {
+      GiveEntries(segment.column, {entries.data(), count}, result);
+    }
+    return {
+      .values = count,
+      .rows = *_listed == size ? segment.count : 0,
+      .filtered = true,
+    };
+  }
+
+  uint64_t MarkChanges(uint64_t first, uint32_t rows, uint64_t* changes) {
+    return _runs.Mark(*_part.Codes(), first, rows, changes);
+  }
+
+  uint64_t RepeatRuns(const uint64_t* changes, idx_t count,
+                      duckdb::Vector& result, idx_t offset) {
+    std::array<uint32_t, STANDARD_VECTOR_SIZE> entries;
+    const auto run_end =
+      _runs.Repeat(changes, static_cast<uint32_t>(count), entries.data());
+    _entries.Trim();
+    _entries.Allocate();
+    const auto* const values = _entries.Values();
+    auto* const out =
+      duckdb::FlatVector::GetDataMutable<Value>(result) + offset;
+    for (idx_t i = 0; i != count; ++i) {
+      _entries.NeedEntry(entries[i]);
+      out[i] = values[entries[i]];
+    }
+    _entries.Refer(result);
+    return run_end;
   }
 
   bool Count(uint64_t first, uint64_t rows, duckdb::FilterExecutor& executor,
@@ -887,11 +929,6 @@ class TextScan final : public SegmentScanState {
       at += left.rows;
     }
     return at;
-  }
-
-  uint64_t RowsOnce() {
-    return _by_entry.Once() ? _part.Entries() + (_part.Nulls().Any() ? 1 : 0)
-                            : _part.Rows();
   }
 
   void Scan(uint64_t first, idx_t count, duckdb::Vector& result, idx_t offset,
@@ -1022,6 +1059,30 @@ class TextScan final : public SegmentScanState {
 
   bool AreScattered(uint64_t rows) noexcept {
     return !_entries.Ready() && rows < kFewOfPage * _part.Texts().Pages();
+  }
+
+  void GiveEntries(const ScanColumn& column, std::span<const uint32_t> entries,
+                   duckdb::Vector& result) {
+    const bool scattered = AreScattered(_kept.Count());
+    if (scattered || !_kept.IsRange() || !_entries.Fits()) {
+      _entries.Trim();
+      auto& validity = duckdb::FlatVector::ValidityMutable(result);
+      WriteEntries(entries, scattered, result, [&](idx_t i, bool valid) {
+        if (!valid) {
+          validity.SetInvalid(i);
+        }
+        return i;
+      });
+      return;
+    }
+    const auto& whole = _entries.Whole();
+    const idx_t first = entries.front();
+    if (column.ReadsEntries() && whole->sorted) {
+      result.Dictionary(whole, duckdb::SelectionVector(first, entries.size()),
+                        entries.size());
+    } else {
+      result.Slice(whole->data, first, first + entries.size());
+    }
   }
 
   template<typename PlaceOf>
@@ -1456,7 +1517,7 @@ class TextScan final : public SegmentScanState {
     }
     _verdicts.block = BlockVerdicts::kNone;
     const size_t size = _entries.Size();
-    const bool nullable = _part.Nulls().Any();
+    const bool nullable = _part.HasNulls();
     if constexpr (O == ColumnOutput::Values) {
       if (!_lookup) {
         _lookup.emplace(_part);
@@ -1697,7 +1758,7 @@ class TextScan final : public SegmentScanState {
       }
     }
     const uint64_t of_null =
-      _part.Nulls().Any() ? uint64_t{KeepsNull(executor, _type)} : kept[0] & 1;
+      _part.HasNulls() ? uint64_t{KeepsNull(executor, _type)} : kept[0] & 1;
     for (size_t word = kept.size(); word-- != 1;) {
       kept[word] = kept[word] << kFirstEntry | kept[word - 1] >> 63;
     }
@@ -1930,6 +1991,8 @@ class TextScan final : public SegmentScanState {
   std::optional<duckdb::SelectionVector> _codes;
   Window _window;
   RowsByEntry _by_entry;
+  MarkedRuns<uint32_t> _runs;
+  std::optional<size_t> _listed;
   std::unique_ptr<typename PageDecoder<O>::Page> _page;
   std::vector<std::pair<uint64_t, idx_t>> _texts;
   std::vector<LoneText> _lone;
@@ -1962,7 +2025,9 @@ std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
 template<ColumnOutput O>
 TextScan<O>& ScanOf(ColumnScanState& state) {
   auto& scan = utils::downCast<TextScan<O>>(*state.scan_state);
-  scan.Use(state.use);
+  if (state.any_order) {
+    scan.OrderByEntry();
+  }
   return scan;
 }
 
@@ -2010,8 +2075,30 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
 }
 
 template<ColumnOutput O>
-uint64_t RowsOnce(ColumnScanState& state) {
-  return ScanOf<O>(state).RowsOnce();
+std::unique_ptr<SegmentScanState> OpenList(const ColumnSegment& segment) {
+  return std::make_unique<TextScan<O>>(segment, /*lists=*/true);
+}
+
+template<ColumnOutput O>
+DistinctScan ListValues(const ColumnSegment& segment, SegmentScanState& list,
+                        idx_t most, duckdb::TableFilterState* filter_state,
+                        duckdb::Vector& result) {
+  return utils::downCast<TextScan<O>>(list).List(segment, most, filter_state,
+                                                 result);
+}
+
+template<ColumnOutput O>
+uint64_t MarkChanges(const ColumnSegment&, ColumnScanState& state,
+                     uint32_t rows, uint64_t* changes) {
+  return ScanOf<O>(state).MarkChanges(state.GetPositionInSegment(), rows,
+                                      changes);
+}
+
+template<ColumnOutput O>
+uint64_t RepeatRuns(const ColumnSegment&, ColumnScanState& state,
+                    const uint64_t* changes, idx_t count,
+                    duckdb::Vector& result, idx_t offset) {
+  return ScanOf<O>(state).RepeatRuns(changes, count, result, offset);
 }
 
 template<ColumnOutput O>
@@ -2044,7 +2131,10 @@ constexpr ReadFunctions kRead{
   .scan_nulls = ScanNulls<O>,
   .fetch_rows = FetchRows<O>,
   .describe = Describe,
-  .rows_once = RowsOnce<O>,
+  .open_list = OpenList<O>,
+  .list_values = ListValues<O>,
+  .mark_changes = MarkChanges<O>,
+  .repeat_runs = RepeatRuns<O>,
   .count = Count<O>,
   .next_live = NextLive<O>,
   .reads_front = kMeasured<O>,

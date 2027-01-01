@@ -203,31 +203,12 @@ struct JoinCondition {
     right_stats = std::move(new_stats);
   }
 
-  const std::unique_ptr<BaseStatistics>& GetExpressionStats() const {
-    if (IsComparison()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG(
-          "GetExpressionStats used on a JoinCondition that is a comparison"));
-    }
-    return left_stats;
-  }
-
-  void SetExpressionStats(std::unique_ptr<BaseStatistics>&& new_stats) {
-    if (!IsComparison()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG(
-          "SetExpressionStats used on a JoinCondition that is a comparison"));
-    }
-    left_stats = std::move(new_stats);
-  }
-
   //! Turns the JoinCondition into an expression; note that this destroys the
   //! JoinCondition as the expression inherits the left/right expressions
   static std::unique_ptr<Expression> CreateExpression(JoinCondition cond);
   static std::unique_ptr<Expression> CreateExpression(
     std::vector<JoinCondition> conditions);
+  static JoinCondition FromComparison(Expression& comparison);
 
   void Serialize(Serializer& serializer) const;
 

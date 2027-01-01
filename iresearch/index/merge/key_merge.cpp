@@ -37,6 +37,7 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -199,6 +200,31 @@ class SegmentKeys final : public PresortedMergeInput {
   const duckdb::GlobalObjectCache::Scope* _cache;
 };
 
+template<typename NextRow>
+bool NumberLiveRows(MergeDocMap& doc_map, MergeOrder& order, size_t& input,
+                    uint32_t& first, NextRow&& next_row) {
+  const auto source = input;
+  const auto& reader = *doc_map[source].reader;
+  auto* const id_map = doc_map[source].remap.id_map.data();
+  auto mask = MakeGenericDocsMask(reader);
+  const uint32_t end =
+    std::min<uint64_t>(reader.Docs(), first + kMergeStepRows);
+  VisitLive(mask, first, end,
+            [&](uint32_t window, std::span<const uint32_t> live) {
+              for (const auto doc : live) {
+                const auto row = next_row();
+                order.Set(row, source);
+                id_map[window + doc] = row;
+              }
+            });
+  first = end;
+  if (first != reader.Docs()) {
+    return true;
+  }
+  first = 0;
+  return ++input != doc_map.size();
+}
+
 class SortedRunsItem final : public MergeItem {
  public:
   SortedRunsItem(MergeDocMap& doc_map, std::vector<KeyColumn> keys,
@@ -308,25 +334,8 @@ class SortedRunsItem final : public MergeItem {
   }
 
   bool Assign() {
-    const auto& reader = *_doc_map[_input].reader;
-    auto* const id_map = _doc_map[_input].remap.id_map.data();
-    auto mask = MakeGenericDocsMask(reader);
-    const uint32_t end =
-      std::min<uint64_t>(reader.Docs(), _first + kMergeStepRows);
-    VisitLive(mask, _first, end,
-              [&](uint32_t window, std::span<const uint32_t> live) {
-                for (const auto doc : live) {
-                  const auto row = _rank_rows[_rank++];
-                  _order.Set(row, _input);
-                  id_map[window + doc] = row;
-                }
-              });
-    _first = end;
-    if (_first != reader.Docs()) {
-      return true;
-    }
-    _first = 0;
-    if (++_input != _doc_map.size()) {
+    if (NumberLiveRows(_doc_map, _order, _input, _first,
+                       [&] IRS_FORCE_INLINE { return _rank_rows[_rank++]; })) {
       return true;
     }
     SDB_ASSERT(_rank == _rows);
@@ -377,27 +386,11 @@ class KeyOrder::ConcatItem final : public MergeItem {
     if (_input == _order._doc_map.size()) {
       return false;
     }
-    const auto& reader = _order.Reader(_input);
     if (_first == 0) {
       _order._isolated[_input] = _next;
     }
-    auto* const id_map = _order._doc_map[_input].remap.id_map.data();
-    auto mask = MakeGenericDocsMask(reader);
-    const uint32_t end =
-      std::min<uint64_t>(reader.Docs(), _first + kMergeStepRows);
-    VisitLive(mask, _first, end,
-              [&](uint32_t window, std::span<const uint32_t> live) {
-                for (const auto doc : live) {
-                  _order._order->Set(_next, _input);
-                  id_map[window + doc] = _next++;
-                }
-              });
-    _first = end;
-    if (_first != reader.Docs()) {
-      return true;
-    }
-    _first = 0;
-    return ++_input != _order._doc_map.size();
+    return NumberLiveRows(_order._doc_map, *_order._order, _input, _first,
+                          [&] IRS_FORCE_INLINE { return _next++; });
   }
 
  private:

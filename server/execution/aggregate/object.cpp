@@ -13,8 +13,11 @@
 
 #include <absl/algorithm/container.h>
 
+#include <utility>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/reference.hpp"
 #include "server/planner/expression/window.hpp"
 
 namespace duckdb {
@@ -60,15 +63,24 @@ bool AggregateObject::AnyDependsOnOrder(
     });
 }
 
-bool AggregateObject::AllIgnoreRepeats(
+std::vector<column_t> AggregateObject::BindPayload(
   std::span<const std::unique_ptr<Expression>> aggregates) {
-  return absl::c_all_of(
-    aggregates, [](const std::unique_ptr<Expression>& expr) {
-      const auto& aggregate = downCast<BoundAggregateExpression>(*expr);
-      return aggregate.IsDistinct() ||
-             aggregate.Function().GetDistinctDependent() ==
-               AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT;
-    });
+  std::vector<column_t> columns;
+  for (const auto& aggregate : aggregates) {
+    for (const auto& child :
+         downCast<BoundAggregateExpression>(*aggregate).GetChildren()) {
+      columns.push_back(downCast<BoundReferenceExpression>(*child).Index());
+    }
+  }
+  for (const auto& aggregate : aggregates) {
+    const auto& filter =
+      downCast<BoundAggregateExpression>(*aggregate).GetFilter();
+    if (filter) {
+      auto& column = downCast<BoundReferenceExpression>(*filter).IndexMutable();
+      columns.push_back(std::exchange(column, columns.size()));
+    }
+  }
+  return columns;
 }
 
 std::vector<AggregateObject> AggregateObject::CreateAggregateObjects(

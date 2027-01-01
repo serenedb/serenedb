@@ -27,6 +27,7 @@
 #include <cstring>
 #include <initializer_list>
 
+#include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/data.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
@@ -496,9 +497,8 @@ size_t EncodeFold(const CaseData& data, uint32_t c, uint8_t* out,
   return written;
 }
 
-constexpr auto FOLD_UNSAFE_LEADS =
-  irs::analysis::classify::NibbleClasses::FromBits(fold_unsafe_leads);
-static_assert(FOLD_UNSAFE_LEADS.Blockable());
+constexpr irs::ByteClassifier FOLD_UNSAFE_LEADS =
+  *irs::ByteClassifier::Of({.words = std::to_array(fold_unsafe_leads)});
 
 constexpr auto FOLD_UNSAFE_PAIRS =
   irs::analysis::classify::BuildPairClasses([](uint8_t lead) {
@@ -558,7 +558,7 @@ IRS_NO_INLINE size_t FoldFrom(std::string_view input, char* output,
     if (position >= end) {
       base = position;
       end = position + BLOCK;
-      unsafe = classify::ClassifyNibbleClassesBlock(block, FOLD_UNSAFE_LEADS);
+      unsafe = classify::ClassifyInSetBlock(block, FOLD_UNSAFE_LEADS);
       if (unsafe != 0) {
         unsafe = classify::RefinePairs(block, in + position, remaining,
                                        FOLD_UNSAFE_PAIRS, unsafe);

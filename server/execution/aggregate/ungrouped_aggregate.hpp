@@ -78,24 +78,11 @@ class PhysicalUngroupedAggregate : public PhysicalOperator {
     return AggregateObject::AnyDependsOnOrder(aggregates);
   }
 
-  irs::RowUse UsesRows() const override {
-    return !SinkOrderDependent() &&
-               AggregateObject::AllIgnoreRepeats(aggregates)
-             ? irs::RowUse::EachOnce
-             : irs::RowUse::InOrder;
-  }
-
  private:
   //! Finalize the distinct aggregates
   SinkFinalizeType FinalizeDistinct(Pipeline& pipeline, Event& event,
                                     ClientContext& context,
                                     GlobalSinkState& gstate) const;
-  //! Combine the distinct aggregates
-  void CombineDistinct(ExecutionContext& context,
-                       OperatorSinkCombineInput& input) const;
-  //! Sink the distinct aggregates
-  void SinkDistinct(ExecutionContext& context, DataChunk& chunk,
-                    OperatorSinkInput& input) const;
 };
 
 }  // namespace duckdb

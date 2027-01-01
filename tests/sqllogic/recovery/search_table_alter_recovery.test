@@ -29,7 +29,7 @@ statement ok
 ALTER TABLE alr_table SET (compression = 'compact');
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;

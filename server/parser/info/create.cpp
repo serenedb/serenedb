@@ -227,14 +227,8 @@ std::string ParsedConstraint::ToString(Place place) const {
 }
 
 std::string ParsedSortKey::ToString() const {
-  return absl::StrCat(expression->ToString(),
-                      order == OrderType::ASCENDING    ? " ASC"
-                      : order == OrderType::DESCENDING ? " DESC"
-                                                       : "",
-                      nulls == OrderByNullType::ORDER_DEFAULT ? "" : " ",
-                      nulls == OrderByNullType::ORDER_DEFAULT
-                        ? std::string_view{}
-                        : magic_enum::enum_name(nulls));
+  return absl::StrCat(expression->ToString(), OrderSuffix(order),
+                      OrderSuffix(nulls));
 }
 
 std::string LikeClause::ToString() const {
@@ -353,12 +347,7 @@ std::string ParsedIndexKey::ToString() const {
   if (options) {
     absl::StrAppend(&sql, " (", duckdb::ToString(*options), ")");
   }
-  absl::StrAppend(&sql, order == OrderType::ASCENDING    ? " ASC"
-                        : order == OrderType::DESCENDING ? " DESC"
-                                                         : "");
-  if (nulls != OrderByNullType::ORDER_DEFAULT) {
-    absl::StrAppend(&sql, " ", magic_enum::enum_name(nulls));
-  }
+  absl::StrAppend(&sql, OrderSuffix(order), OrderSuffix(nulls));
   return sql;
 }
 

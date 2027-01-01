@@ -45,6 +45,7 @@
 #include "server/catalog/statement/table.hpp"
 #include "server/function/scalar/list/vector_function_names.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -234,9 +235,9 @@ class VectorReader final {
         "ivf rabitq quantization does not support metric 'cosine'");
     }
     _info.sample_factor = static_cast<float>(
-      duckdb::Settings::Get<"sdb_ivf_sample_factor", double>(context));
-    _info.posting_size = static_cast<uint32_t>(
-      duckdb::Settings::Get<"sdb_ivf_posting_size", int32_t>(context));
+      duckdb::Settings::Get<duckdb::SdbIvfSampleFactorSetting>(context));
+    _info.posting_size =
+      duckdb::Settings::Get<duckdb::SdbIvfPostingSizeSetting>(context);
     return Finish(kIvfPqDims);
   }
 

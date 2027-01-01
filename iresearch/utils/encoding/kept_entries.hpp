@@ -24,6 +24,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <utility>
 #include <vector>
 
@@ -110,6 +111,24 @@ class KeptEntries {
   bool KeepsEveryOf(size_t least, size_t most) const noexcept {
     return _range && least >= _first && most < _first + _count;
   }
+
+  size_t List(size_t& from, size_t most, uint32_t* out) const noexcept {
+    size_t count = 0;
+    if (_range) {
+      const size_t first = std::clamp(from, _first, _first + _count);
+      count = std::min(most, _first + _count - first);
+      std::iota(out, out + count, static_cast<uint32_t>(first));
+      from = first + count == _first + _count ? _size : first + count;
+      return count;
+    }
+    for (; count != most && from != _size; ++from) {
+      out[count] = static_cast<uint32_t>(from);
+      count += Keeps(from) ? 1 : 0;
+    }
+    return count;
+  }
+
+  size_t Count() const noexcept { return _count; }
 
   bool IsRange() const noexcept { return _range && _count != 0; }
 

@@ -17,149 +17,38 @@
 #include "server/function/aggregate/distributive_function_utils.hpp"
 #include "server/function/aggregate/executor.hpp"
 #include "server/function/aggregate/operators.hpp"
-#include "server/function/aggregate_state_layout.hpp"
 
 namespace duckdb {
 namespace {
 
 template<typename T>
-struct BitState {
-  using value_type = T;
-  using STATE_TYPE = OptionalStateType<StateTypedValue<T, StateReturnType>>;
-  T value;
-  bool is_set;
-};
-
-template<typename T>
 using BitStateOf =
-  BitState<std::conditional_t<sizeof(T) == sizeof(hugeint_t), T,
-                              typename MakeUnsigned<T>::type>>;
+  ReduceState<std::conditional_t<sizeof(T) == sizeof(hugeint_t), T,
+                                 typename MakeUnsigned<T>::type>>;
 
-struct BitwiseOperation {
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void Operation(STATE& state, const INPUT_TYPE& input,
-                        AggregateUnaryInput&) {
-    if (!state.is_set) {
-      OP::template Assign<INPUT_TYPE>(state, input);
-      state.is_set = true;
-    } else {
-      OP::template Execute<INPUT_TYPE>(state, input);
+struct BitXorOperation : public ReduceAggregate<BitXor> {
+  using ReduceAggregate<BitXor>::UpdateClusteredLocal;
+
+  template<typename INPUT_TYPE, typename STATE>
+  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
+                                   idx_t count) {
+    if ((count & 1) != 0) {
+      ReduceAggregate<BitXor>::template UpdateClusteredLocal<INPUT_TYPE>(local,
+                                                                         input);
+    } else if (count != 0 && !local.is_set) {
+      local.value = decltype(local.value)(0);
+      local.is_set = true;
     }
   }
+};
 
+struct BitStringBitwiseOperation {
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
                                 AggregateUnaryInput& unary_input, idx_t count) {
     OP::template Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
   }
 
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
-    if (!source.is_set) {
-      // source is NULL, nothing to do.
-      return;
-    }
-    if (!target.is_set) {
-      // target is NULL, use source value directly.
-      OP::template Assign<typename STATE::value_type>(target, source.value);
-      target.is_set = true;
-    } else {
-      OP::template Execute<typename STATE::value_type>(target, source.value);
-    }
-  }
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void Assign(STATE& state, INPUT_TYPE input) {
-    state.value = typename STATE::value_type(input);
-  }
-
-  template<typename T, typename STATE>
-  static void Finalize(STATE& state, T& target,
-                       AggregateFinalizeData& finalize_data) {
-    if (!state.is_set) {
-      finalize_data.ReturnNull();
-    } else {
-      target = T(state.value);
-    }
-  }
-
-  static bool IgnoreNull() { return true; }
-};
-
-template<typename OP>
-struct
-  NumericBitwiseOperation  // NOLINT(bugprone-crtp-constructor-accessibility)
-  : public BitwiseOperation,
-    public ClusteredStateCopy {
-  static constexpr bool PLAIN_STATE = true;
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input) {
-    if (!local.is_set) {
-      Assign(local, input);
-      local.is_set = true;
-    } else {
-      OP::template Execute<INPUT_TYPE>(local, input);
-    }
-  }
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
-                                   idx_t count) {
-    if (count != 0) {
-      UpdateClusteredLocal(local, input);
-    }
-  }
-};
-
-template<typename OP>
-struct SimpleBitwiseOperation
-  : public NumericBitwiseOperation<SimpleBitwiseOperation<OP>> {
-  template<typename INPUT_TYPE, typename STATE>
-  static void Execute(STATE& state, INPUT_TYPE input) {
-    state.value = OP::template Operation<typename STATE::value_type>(
-      state.value, typename STATE::value_type(input));
-  }
-};
-
-using BitAndOperation = SimpleBitwiseOperation<BitAnd>;
-using BitOrOperation = SimpleBitwiseOperation<BitOr>;
-
-constexpr idx_t StepsOf(idx_t count) { return count == 0 ? 0 : 2 - count % 2; }
-
-struct BitXorOperation : public NumericBitwiseOperation<BitXorOperation> {
-  using NumericBitwiseOperation<BitXorOperation>::UpdateClusteredLocal;
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void Execute(STATE& state, INPUT_TYPE input) {
-    state.value = BitXor::template Operation<typename STATE::value_type>(
-      state.value, typename STATE::value_type(input));
-  }
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
-                                   idx_t count) {
-    if ((count & 1) != 0) {
-      NumericBitwiseOperation<BitXorOperation>::template UpdateClusteredLocal<
-        INPUT_TYPE>(local, input);
-    } else if (count != 0 && !local.is_set) {
-      local.value = typename STATE::value_type(0);
-      local.is_set = true;
-    }
-  }
-
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
-                                AggregateUnaryInput& unary_input, idx_t count) {
-    for (idx_t i = 0; i < StepsOf(count); i++) {
-      Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
-    }
-  }
-};
-
-using BitStringState = BitState<string_t>;
-
-struct BitStringBitwiseOperation : public BitwiseOperation {
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         AggregateUnaryInput& unary_input) {
@@ -180,11 +69,10 @@ struct BitStringBitwiseOperation : public BitwiseOperation {
     }
     if (!target.is_set) {
       // target is NULL, use source value directly.
-      OP::template Assign<typename STATE::value_type>(target, source.value,
-                                                      aggr_input_data);
+      OP::template Assign<string_t>(target, source.value, aggr_input_data);
       target.is_set = true;
     } else {
-      OP::template Execute<typename STATE::value_type>(target, source.value);
+      OP::template Execute<string_t>(target, source.value);
     }
   }
 
@@ -212,6 +100,8 @@ struct BitStringBitwiseOperation : public BitwiseOperation {
       target = finalize_data.ReturnString(state.value);
     }
   }
+
+  static bool IgnoreNull() { return true; }
 };
 
 struct BitStringAndOperation : public BitStringBitwiseOperation {
@@ -237,7 +127,8 @@ struct BitStringXorOperation : public BitStringBitwiseOperation {
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
                                 AggregateUnaryInput& unary_input, idx_t count) {
-    for (idx_t i = 0; i < StepsOf(count); i++) {
+    const idx_t steps = count == 0 ? 0 : 2 - count % 2;
+    for (idx_t i = 0; i < steps; i++) {
       Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
     }
   }
@@ -253,20 +144,32 @@ AggregateFunctionSet BitAggregates() {
           type, type, "arg");
       }));
   }
-  result.AddFunction(AggregateFunction::UnaryAggregate<BitStringState, string_t,
-                                                       string_t, STRING_OP>(
-    LogicalType::BIT, LogicalType::BIT, "arg"));
+  result.AddFunction(
+    AggregateFunction::UnaryAggregate<ReduceState<string_t>, string_t, string_t,
+                                      STRING_OP>(LogicalType::BIT,
+                                                 LogicalType::BIT, "arg"));
   return result;
+}
+
+AggregateFunctionSet IgnoreRepeats(AggregateFunctionSet functions) {
+  functions.ApplyToFunctions([](AggregateFunction& function) {
+    function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+    function.SetDistinctDependent(
+      AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
+  });
+  return functions;
 }
 
 }  // namespace
 
 AggregateFunctionSet BitAndFun::GetFunctions() {
-  return BitAggregates<BitAndOperation, BitStringAndOperation>();
+  return IgnoreRepeats(
+    BitAggregates<ReduceAggregate<BitAnd>, BitStringAndOperation>());
 }
 
 AggregateFunctionSet BitOrFun::GetFunctions() {
-  return BitAggregates<BitOrOperation, BitStringOrOperation>();
+  return IgnoreRepeats(
+    BitAggregates<ReduceAggregate<BitOr>, BitStringOrOperation>());
 }
 
 AggregateFunctionSet BitXorFun::GetFunctions() {

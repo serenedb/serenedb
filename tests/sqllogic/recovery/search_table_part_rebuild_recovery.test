@@ -7,7 +7,7 @@ control substitution on
 # snapshot.
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -314,7 +314,7 @@ id
 endloop
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -372,7 +372,7 @@ CHECKPOINT;
 
 connection after_log
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_log
@@ -440,7 +440,7 @@ UPDATE prw SET n = -n WHERE id % 11 = 0;
 
 connection after_snapshot
 statement ok
-SET sdb_faults = 'search_backfill_rewrites_all';
+SET GLOBAL sdb_faults = 'search_backfill_rewrites_all';
 
 
 connection after_snapshot
@@ -450,7 +450,7 @@ CREATE INDEX prw_body ON prw USING inverted(body prr_words) INCLUDE (id);
 
 connection after_snapshot
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 connection after_snapshot

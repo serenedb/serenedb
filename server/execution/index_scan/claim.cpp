@@ -37,6 +37,7 @@
 #include "iresearch/search/filters/term.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
@@ -715,26 +716,26 @@ std::vector<PlacedRun> RunsByPlace(const ScanGlobalState& g) {
 }  // namespace
 
 static std::vector<uint32_t> LiveUnits(ScanGlobalState& g,
-                                       duckdb::ClientContext& context) {
+                                       duckdb::ClientContext& context,
+                                       uint32_t step) {
   std::vector<uint32_t> live;
-  live.reserve(g.units.Size());
   irs::ColFilterStateCache states;
   irs::ColFilterClassification cls;
   RowGroupChecks checks;
-  for (uint32_t run = 0, unit = 0; unit != g.units.Size(); ++run) {
+  for (uint32_t run = 0, unit = 0; unit < g.units.Size(); ++run) {
     const auto end = g.units.RunEnd(run);
-    const auto seg = g.units.At(run, unit).seg;
-    ClassifySegmentColFilters(g.reader[seg], g, g.col_filters, states, cls);
-    if (cls.segment_dead) {
-      unit = end;
+    if (unit >= end) {
       continue;
     }
+    const auto seg = g.units.At(run, unit).seg;
+    ClassifySegmentColFilters(g.reader[seg], g, g.col_filters, states, cls);
     checks.Clear();
     BuildRowGroupChecks(g, seg, cls.active, context, states, checks);
-    for (; unit != end; ++unit) {
+    for (; unit < end; unit += step) {
       const auto rows = g.units.At(run, unit).rows;
-      if (checks.Empty() ||
-          RowGroupLive(context, checks, rows.begin, rows.end)) {
+      if (!cls.segment_dead &&
+          (checks.Empty() ||
+           RowGroupLive(context, checks, rows.begin, rows.end))) {
         live.push_back(unit);
       }
     }
@@ -744,22 +745,34 @@ static std::vector<uint32_t> LiveUnits(ScanGlobalState& g,
 
 static void ChooseFirstRead(ScanGlobalState& g, duckdb::ClientContext& context,
                             size_t threads, size_t windows) {
+  static constexpr uint32_t kMostChecked = 512;
   static constexpr size_t kUnitsPerLook = 8;
+  static constexpr size_t kPlacesPerLook = 4;
   static constexpr size_t kFewest = irs::KeySampler::kFewestLooks;
-  const auto units = LiveUnits(g, context);
-  if (units.size() < kUnitsPerLook) {
+  const auto step = g.units.Size() / kMostChecked + 1;
+  auto units = LiveUnits(g, context, step);
+  const auto live = std::min<size_t>(units.size() * step, g.units.Size());
+  if (units.size() < kFewest || live < kUnitsPerLook) {
     return;
   }
   auto& top = *g.top_groups;
-  const size_t rows =
-    g.view.version->LiveDocs() * units.size() / g.units.Size();
-  if (rows < top.LeastRows(threads)) {
+  const size_t rows = g.view.version->LiveDocs() * live / g.units.Size();
+  const size_t most_passing = live < kFewest * kUnitsPerLook
+                                ? std::min(rows, top.MostRowsExpected())
+                                : rows;
+  if (most_passing < top.LeastRows(threads)) {
     return;
   }
-  const auto looks =
-    std::clamp<size_t>(g.workers, kFewest,
-                       std::clamp(units.size() / kUnitsPerLook, kFewest,
-                                  irs::KeySampler::kMostLooks));
+  const auto looks = std::clamp<size_t>(
+    g.workers, kFewest,
+    std::clamp(live / kUnitsPerLook, kFewest,
+               std::min(irs::KeySampler::kMostLooks, units.size())));
+  const auto places = std::min(looks * kPlacesPerLook, units.size());
+  for (size_t i = 0; i < places; ++i) {
+    std::swap(units[i],
+              units[i + irs::ScatteredPlace(i + 1, units.size() - i)]);
+  }
+  units.resize(places);
   top.StartLooks(context, looks, rows, threads);
   irs::ParallelFor(context, looks, [&](size_t look) {
     LookAt(g, context, units, looks, look);

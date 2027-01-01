@@ -160,8 +160,8 @@ bool PEGTransformer::IsWindowFrameDefault(WindowBoundary start,
   return start_is_default && end_is_default;
 }
 
-void PEGTransformer::RegisterWindowClause(const Identifier& window_name,
-                                          const WindowExpression& window) {
+void PEGTransformer::RegisterWindowClause(
+  const Identifier& window_name, std::unique_ptr<WindowExpression> window) {
   D_ASSERT(named_windows);
   const auto [entry, is_new] = named_windows->try_emplace(window_name);
   if (!is_new) {
@@ -170,7 +170,7 @@ void PEGTransformer::RegisterWindowClause(const Identifier& window_name,
       ERR_MSG("window ", SQLQuotedIdentifier::ToString(window_name),
               " is already defined"));
   }
-  entry->second = {downCast<WindowExpression>(window.Copy()), height};
+  entry->second = {std::move(window), height};
 }
 
 std::unique_ptr<WindowExpression> PEGTransformer::GetWindowClause(

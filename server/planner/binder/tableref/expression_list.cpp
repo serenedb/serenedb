@@ -15,7 +15,7 @@
 
 #include "iresearch/runtime/log/logger.hpp"
 #include "server/planner/binder.hpp"
-#include "server/planner/expression/cast.hpp"
+#include "server/planner/binder/resolved_cast.hpp"
 #include "server/planner/expression_binder/insert.hpp"
 #include "server/planner/operator/dummy_scan.hpp"
 #include "server/planner/operator/expression_get.hpp"
@@ -50,34 +50,30 @@ static void WarnIfDecimalScaleIsReduced(
 }
 
 BoundStatement Binder::Bind(ExpressionListRef& expr) {
-  BoundStatement result;
-  result.types = expr.expected_types;
-  result.names = expr.expected_names;
+  BoundStatement result{.types = std::move(expr.expected_types),
+                        .names = std::move(expr.expected_names)};
+  if (result.names.empty() && !expr.values.empty()) {
+    const auto columns = expr.values.front().size();
+    result.names.reserve(columns);
+    for (idx_t i = 0; i < columns; ++i) {
+      result.names.emplace_back(absl::StrCat("column", i + 1));
+    }
+  }
 
   std::vector<std::vector<std::unique_ptr<Expression>>> values;
-  // bind value list
+  values.reserve(expr.values.size());
   InsertBinder binder(*this, context);
-  binder.target_type = LogicalType(LogicalTypeId::INVALID);
   for (auto& expression_list : expr.values) {
-    if (result.names.empty()) {
-      // no names provided, generate them
-      for (idx_t val_idx = 0; val_idx < expression_list.size(); val_idx++) {
-        result.names.emplace_back(absl::StrCat("column", val_idx + 1));
-      }
-    }
-
-    std::vector<std::unique_ptr<Expression>> list;
+    D_ASSERT(result.types.empty() ||
+             result.types.size() == expression_list.size());
+    auto& list = values.emplace_back();
+    list.reserve(expression_list.size());
     for (idx_t val_idx = 0; val_idx < expression_list.size(); val_idx++) {
       if (!result.types.empty()) {
-        D_ASSERT(result.types.size() == expression_list.size());
         binder.target_type = result.types[val_idx];
-      } else {
-        binder.target_type = LogicalType(LogicalTypeId::INVALID);
       }
-      auto bound_expr = binder.Bind(expression_list[val_idx]);
-      list.push_back(std::move(bound_expr));
+      list.push_back(binder.Bind(expression_list[val_idx]));
     }
-    values.push_back(std::move(list));
   }
   bool infer_types = result.types.empty();
   if (!infer_types) {
@@ -129,13 +125,11 @@ BoundStatement Binder::Bind(ExpressionListRef& expr) {
         if (!should_infer[val_idx]) {
           continue;
         }
-        auto source_type =
-          ExpressionBinder::GetExpressionReturnType(*list[val_idx]);
-        auto& target_type = result.types[val_idx];
-        WarnIfDecimalScaleIsReduced(context, source_type, target_type, val_idx,
+        const auto& target_type = result.types[val_idx];
+        WarnIfDecimalScaleIsReduced(context, list[val_idx]->GetReturnType(),
+                                    target_type, val_idx,
                                     warned_about_scale_reduction);
-        list[val_idx] = BoundCastExpression::AddCastToType(
-          *this, std::move(list[val_idx]), target_type);
+        CastToResolvedType(*this, list[val_idx], target_type);
       }
     }
   }

@@ -28,6 +28,7 @@
 #include "iresearch/types/name/identifier.hpp"
 #include "server/parser/sql_statement.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/bound_parameter_data.hpp"
 #include "server/planner/bound_parameter_map.hpp"
 #include "server/planner/operator/operator.hpp"
 
@@ -41,9 +42,11 @@ class Planner {
 
   static std::unique_ptr<LogicalOperator> Decorrelate(
     Binder& binder, std::unique_ptr<LogicalOperator> bound);
-  void CreatePlan(std::unique_ptr<SQLStatement> statement);
+  void CreatePlan(std::unique_ptr<SQLStatement> statement,
+                  const identifier_map_t<BoundParameterData>& arguments = {});
   std::shared_ptr<PreparedStatementData> PrepareSQLStatement(
-    std::unique_ptr<SQLStatement> statement, bool keep);
+    std::unique_ptr<SQLStatement> statement, bool keep,
+    const identifier_map_t<BoundParameterData>& arguments = {});
   void Optimize();
 
   ClientContext& context;
@@ -51,7 +54,6 @@ class Planner {
   std::unique_ptr<LogicalOperator> plan;
   std::vector<Identifier> names;
   std::vector<LogicalType> types;
-  identifier_map_t<BoundParameterData> parameter_data;
   identifier_map_t<LogicalType> parameter_type_hints;
   StatementProperties properties;
   bound_parameter_map_t value_map;

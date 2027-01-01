@@ -19,6 +19,7 @@
 #include <bit>
 #include <functional>
 #include <limits>
+#include <numeric>
 #include <ranges>
 
 #include "iresearch/io/buffer/manager.hpp"
@@ -1434,14 +1435,43 @@ static bool AddToFirstGroups(const RadixHTGlobalSinkState& gstate,
   return lstate.first_groups->AddTo(ht, groups, payload, filter);
 }
 
-idx_t RadixPartitionedHashTable::AddedGroups(const LocalSinkState& lstate_p) {
-  const auto& lstate = downCast<RadixHTLocalSinkState>(lstate_p);
-  auto groups = lstate.ht ? lstate.ht->GetMaterializedCount() : 0;
-  groups += lstate.abandoned_data ? lstate.abandoned_data->Count() : 0;
-  for (const auto& exported : lstate.abandoned_exported_data) {
-    groups += exported ? exported->Count() : 0;
+idx_t RadixPartitionedHashTable::CountGroups(ClientContext& context,
+                                             LocalSinkState& lstate_p) const {
+  auto& lstate = downCast<RadixHTLocalSinkState>(lstate_p);
+  if (!lstate.ht || lstate.table_count == 1) {
+    return lstate.ht ? lstate.ht->Count() : 0;
   }
-  return groups;
+  GroupedAggregateHashTable groups(context, Allocator::Get(context),
+                                   group_types, group_validity);
+  std::vector<column_t> columns(group_types.size());
+  std::iota(columns.begin(), columns.end(), column_t{0});
+  DataChunk keys;
+  keys.Initialize(Allocator::Get(context), group_types);
+  Vector addresses(LogicalType::POINTER);
+  const auto add_all = [&](auto& rows, auto& scan) {
+    rows.InitializeScan(scan, columns);
+    while (rows.Scan(scan, keys)) {
+      context.InterruptCheck();
+      groups.FindOrCreateGroups(keys, addresses);
+    }
+  };
+  const auto add_rows = [&](PartitionedTupleData& data) {
+    for (const auto& partition : data.GetPartitions()) {
+      TupleDataScanState scan;
+      add_all(*partition, scan);
+    }
+  };
+  add_rows(lstate.ht->FlushedRows());
+  if (lstate.abandoned_data) {
+    add_rows(*lstate.abandoned_data);
+  }
+  for (const auto& exported : lstate.abandoned_exported_data) {
+    if (exported) {
+      ColumnDataScanState scan;
+      add_all(*exported, scan);
+    }
+  }
+  return groups.Count();
 }
 
 void RadixPartitionedHashTable::DecideLimit(GlobalSinkState& gstate_p,

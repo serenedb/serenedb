@@ -725,12 +725,8 @@ static void PlanLooks(ScanGlobalState& g, duckdb::ClientContext& context) {
   const size_t looks = std::clamp<size_t>(
     g.workers, kFewest,
     std::clamp(units / kUnitsPerLook, kFewest, irs::KeySampler::kMostLooks));
-  const size_t slices = g.units.Slices();
   for (size_t look = 0; look < looks; ++look) {
-    g.look_units.push_back(
-      looks <= slices
-        ? g.units.SliceOf(look * slices / looks).next
-        : static_cast<uint32_t>(irs::ScatteredPlace(look + 1, units)));
+    g.look_units.push_back(irs::ScatteredPlace(look + 1, units));
   }
   g.top_groups->StartLooks(context, looks, g.view.version->LiveDocs(),
                            g.workers);

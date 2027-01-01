@@ -459,8 +459,9 @@ SinkCombineResultType PhysicalHashAggregate::Combine(
     return SinkCombineResultType::FINISHED;
   }
   if (top_groups && top_groups->ReadsWinners()) {
-    top_groups->Counts()->AddGroups(RadixPartitionedHashTable::AddedGroups(
-      *llstate.grouping_states[0].table_state));
+    top_groups->Counts()->AddGroups(
+      std::get<RadixPartitionedHashTable>(groupings[0].table_data)
+        .CountGroups(context.client, *llstate.grouping_states[0].table_state));
   }
 
   if (distinct_collection_info) {

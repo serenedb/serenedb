@@ -164,12 +164,14 @@ class WinnerKeys {
 
   bool Has(size_t slot) const { return _has[slot]; }
   size_t Count() const { return _count; }
+  size_t CountMixed() const;
   void Add(const duckdb::DataChunk& keys, size_t row, size_t slot);
-  size_t AddOthers(const WinnerKeys& other);
+  void AddOthers(const WinnerKeys& other);
 
  private:
   duckdb::DataChunk _keys;
   std::vector<bool> _has;
+  std::vector<bool> _mixed;
   size_t _count = 0;
 };
 

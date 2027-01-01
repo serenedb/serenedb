@@ -42,7 +42,7 @@ class RadixPartitionedHashTable final : public GroupingSetTable {
   void ResetLocalSinkState(ExecutionContext& context, GlobalSinkState& gstate,
                            LocalSinkState& lstate) const;
 
-  static idx_t AddedGroups(const LocalSinkState& lstate);
+  idx_t CountGroups(ClientContext& context, LocalSinkState& lstate) const;
   static void DecideLimit(GlobalSinkState& gstate, irs::GroupLimiter limiter,
                           double expected_groups);
   static void LeaveMemoryWithin(GlobalSinkState& gstate,

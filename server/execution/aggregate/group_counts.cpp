@@ -196,7 +196,7 @@ Winners::Winners(std::span<const RankedKey> keys)
 
 WinnerKeys::WinnerKeys(duckdb::Allocator& allocator,
                        std::span<const duckdb::LogicalType> types, size_t slots)
-  : _has(slots) {
+  : _has(slots), _mixed(slots) {
   _keys.Initialize(allocator, types, slots);
   for (auto& column : _keys.data) {
     duckdb::FlatVector::ValidityMutable(column).SetAllInvalid(slots);
@@ -213,10 +213,10 @@ void WinnerKeys::Add(const duckdb::DataChunk& keys, size_t row, size_t slot) {
   }
 }
 
-size_t WinnerKeys::AddOthers(const WinnerKeys& other) {
+void WinnerKeys::AddOthers(const WinnerKeys& other) {
   duckdb::SelectionVector both{STANDARD_VECTOR_SIZE};
-  duckdb::SelectionVector same{STANDARD_VECTOR_SIZE};
-  size_t different = 0;
+  duckdb::SelectionVector equal{STANDARD_VECTOR_SIZE};
+  duckdb::SelectionVector different{STANDARD_VECTOR_SIZE};
   for (size_t begin = 0; begin < _has.size(); begin += STANDARD_VECTOR_SIZE) {
     const size_t end = std::min(begin + STANDARD_VECTOR_SIZE, _has.size());
     size_t count = 0;
@@ -227,18 +227,21 @@ size_t WinnerKeys::AddOthers(const WinnerKeys& other) {
         Add(other._keys, slot, slot);
       }
     }
-    different += count;
     for (size_t c = 0; count != 0 && c < _keys.ColumnCount(); ++c) {
       const duckdb::Vector mine{_keys.data[c], both, count};
       const duckdb::Vector others{other._keys.data[c], both, count};
-      count = duckdb::VectorOperations::NotDistinctFrom(
-        mine, others, &both, count, &same, nullptr);
-      std::swap(both, same);
+      const size_t left = duckdb::VectorOperations::NotDistinctFrom(
+        mine, others, &both, count, &equal, &different);
+      for (size_t i = 0; i < count - left; ++i) {
+        _mixed[different.get_index(i)] = true;
+      }
+      std::swap(both, equal);
+      count = left;
     }
-    different -= count;
   }
-  return different;
 }
+
+size_t WinnerKeys::CountMixed() const { return absl::c_count(_mixed, true); }
 
 WinnerReader::WinnerReader(duckdb::ClientContext& context,
                            const GroupKeys& keys,
@@ -548,14 +551,13 @@ bool GroupCounts::IsProven() const {
     return true;
   }
   WinnerKeys keys{_allocator, _keys.types, _winners->Count()};
-  size_t mixed = 0;
   size_t seen = 0;
   for (const auto& reader : std::span{_readers}.first(_reading)) {
-    mixed += keys.AddOthers(reader->Keys());
+    keys.AddOthers(reader->Keys());
     seen += reader->Keys().Count();
   }
   SDB_ASSERT(seen <= _groups);
-  return _winners->Count() >= _limit + mixed + _groups - seen;
+  return _winners->Count() + seen >= _limit + keys.CountMixed() + _groups;
 }
 
 }  // namespace irs

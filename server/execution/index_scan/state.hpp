@@ -208,9 +208,6 @@ class ScanUnits {
              ? std::min(next, _size)
              : _slices[std::min<size_t>(next, _slices.size() - 1)];
   }
-  uint32_t Slices() const noexcept {
-    return _slices.empty() ? 0 : static_cast<uint32_t>(_slices.size() - 1);
-  }
   Range SliceOf(uint32_t slice) const noexcept {
     return slice + 1 < _slices.size()
              ? Range{.next = _slices[slice], .end = _slices[slice + 1]}

@@ -1,6 +1,6 @@
 control substitution on
 
-# description: GROUP BY ... ORDER BY count(*) DESC LIMIT over more groups than fit into memory counts its keys first: it writes no temporary files while 8 bytes per row fit, and only these when they don't; a frequent group whose list has to leave memory comes back whole
+# description: GROUP BY ... ORDER BY count(*) DESC LIMIT over more groups than fit into memory counts its keys first: it writes no temporary files while 8 bytes per row fit, and only these when they don't; a frequent group whose list has to leave memory comes back whole, and lists that leave memory are no reason to read the table again
 
 statement ok
 SET temp_directory = '${__TEST_DIR__}/counts_first_tmp';
@@ -74,3 +74,40 @@ FROM (SELECT k, count(*) AS c, string_agg(v::VARCHAR, ',') AS positions FROM lis
 ----
 groups	most	longest
 200	299875	2065883
+
+statement ok
+SET memory_limit = '4GB';
+
+statement ok
+CREATE TABLE many_lists WITH (row_group_size = 20480) AS SELECT CASE WHEN hash(i) % 10 < 3 THEN hash(i + 5) % 300 ELSE i * 1000003 END::BIGINT AS k, 'a text of some length for the list ' || i AS t FROM range(1000000) r(i);
+
+statement ok
+SET memory_limit = '100MB';
+
+foreach threads 1 4 16
+
+statement ok
+SET threads = ${threads};
+
+statement ok
+SET enable_profiling = 'json';
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/many_lists_${threads}.json';
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, sum(texts) AS texts, max(k) AS largest FROM (SELECT k, count(*) AS c, len(list(t)) AS texts FROM many_lists GROUP BY k ORDER BY count(*) DESC LIMIT 300) q;
+----
+groups	rows	texts	largest
+300	299875	299875	299
+
+statement ok
+RESET enable_profiling;
+
+query
+SELECT regexp_extract(content, '"Top Groups": *"([^"]+)"', 1) AS top_groups FROM read_text('${__TEST_DIR__}/many_lists_${threads}.json');
+----
+top_groups
+counted first
+
+endloop

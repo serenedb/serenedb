@@ -335,6 +335,10 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   const PartitionedTupleData& GetPartitionedData() const {
     return *partitioned_data;
   }
+  PartitionedTupleData& FlushedRows() {
+    partitioned_data->FlushAppendState(partitioned_append);
+    return *partitioned_data;
+  }
   std::unique_ptr<PartitionedTupleData> AcquirePartitionedData(
     std::unique_ptr<PartitionedTupleData> replacement = nullptr);
   std::unique_ptr<PartitionedTupleData> TakePinnedData();

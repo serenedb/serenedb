@@ -457,8 +457,7 @@ uint64_t KeptRows::Write(duckdb::ClientContext& context, message::Buffer& out,
   if (index >= _rows->Count()) {
     return 0;
   }
-  if (!_page || index < _scan.current_row_index ||
-      index >= _scan.next_row_index) {
+  if (!_page || !_scan.Contains(index)) {
     _rows->Seek(index, _scan, _chunk);
     _page = &_encoder->Render(context, _chunk);
   }

@@ -442,12 +442,7 @@ class CopyToFileGlobalState : public GlobalSinkState {
     optional_ptr<const std::vector<Value>> partition_values = nullptr)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   PendingFileStateOpen CreateFileStateOpenLocked(
-    FileStateHandle& file_state, std::string output_path = std::string(),
-    optional_ptr<const std::vector<Value>> partition_values = nullptr)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-  PendingFileStateOpen CreatePartitionFileStateOpenLocked(
-    FileStateHandle& file_state, std::string output_path,
-    optional_ptr<const std::vector<Value>> partition_values)
+    FileStateHandle& file_state, PendingFileState pending_file_state)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   std::unique_ptr<GlobalFileState> InitializeFileState(
     PendingFileState pending_file_state) ABSL_LOCKS_EXCLUDED(lock);
@@ -3483,10 +3478,12 @@ std::optional<PartitionFileRequest> PartitionFileRequestBuilder::Build() {
   auto& fs = FileSystem::GetFileSystem(context);
   auto full_path = op.filename_pattern.CreateFilename(
     fs, directory.path, op.file_extension, reservation.offset);
+  auto pending_file_state =
+    partitioned_copy.copy_gstate.output_files.ReserveFile(std::move(full_path),
+                                                          values);
   auto pending_file_state_open =
-    partitioned_copy.copy_gstate.CreatePartitionFileStateOpenLocked(
-      file_state, std::move(full_path), values);
-  D_ASSERT(pending_file_state_open);
+    partitioned_copy.copy_gstate.CreateFileStateOpenLocked(
+      file_state, std::move(pending_file_state));
 
   PartitionFileOpenRequest open_request(std::move(pending_file_state_open),
                                         std::move(directory),
@@ -3956,28 +3953,10 @@ void CopyToFileGlobalState::RegisterPrepareGlobalStateLocked(
 }
 
 PendingFileStateOpen CopyToFileGlobalState::CreateFileStateOpenLocked(
-  FileStateHandle& file_state, std::string output_path,
-  optional_ptr<const std::vector<Value>> partition_values) {
-  if (file_state.HasFileState()) {
-    return PendingFileStateOpen();
-  }
+  FileStateHandle& file_state, PendingFileState pending_file_state) {
+  D_ASSERT(!file_state.HasFileState());
   PendingFileStateOpen result;
-  result.pending_file_state =
-    PrepareFileStateLocked(std::move(output_path), partition_values);
-  result.open_job = std::make_shared<FileStateOpenJob>();
-  file_state.open_job = result.open_job;
-  return result;
-}
-
-PendingFileStateOpen CopyToFileGlobalState::CreatePartitionFileStateOpenLocked(
-  FileStateHandle& file_state, std::string output_path,
-  optional_ptr<const std::vector<Value>> partition_values) {
-  if (file_state.HasFileState()) {
-    return PendingFileStateOpen();
-  }
-  PendingFileStateOpen result;
-  result.pending_file_state =
-    output_files.ReserveFile(std::move(output_path), partition_values);
+  result.pending_file_state = std::move(pending_file_state);
   result.open_job = std::make_shared<FileStateOpenJob>();
   file_state.open_job = result.open_job;
   return result;
@@ -4058,12 +4037,14 @@ void CopyToFileGlobalState::RequestFileState(
   PendingFileStateOpen pending_file_state_open;
   {
     absl::MutexLock guard(lock);
+    if (file_state.HasFileState()) {
+      return;
+    }
     pending_file_state_open = CreateFileStateOpenLocked(
-      file_state, std::move(output_path), partition_values);
+      file_state,
+      PrepareFileStateLocked(std::move(output_path), partition_values));
   }
-  if (pending_file_state_open) {
-    ScheduleFileStateOpen(std::move(pending_file_state_open));
-  }
+  ScheduleFileStateOpen(std::move(pending_file_state_open));
 }
 
 GlobalFileState& CopyToFileGlobalState::EnsureFileStateReady(

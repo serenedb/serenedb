@@ -1781,14 +1781,14 @@ TEST_F(ColumnCopyTest, CopiedBlocksWithAndWithoutAPoolStayAsTheyAre) {
 
 TEST_F(ColumnCopyTest, SmallInputsWithPoolsOfTheirOwnShareOneAfterTheMerge) {
   constexpr size_t kInputs = 6;
-  constexpr uint64_t kPhrases = 700;
+  constexpr uint64_t kPhrases = 100;
   const auto phrase = [](uint64_t i) {
     std::mt19937_64 rng{i};
     return RandomId(rng, 40);
   };
   FlushRowGroups(kRowGroup);
   for (size_t s = 0; s != kInputs; ++s) {
-    AddSegment(4 * kRowGroup, [&](auto& doc, size_t row) {
+    AddSegment(8 * kRowGroup, [&](auto& doc, size_t row) {
       std::mt19937_64 rng{row};
       std::string text;
       for (size_t i = 0; i != 3; ++i) {

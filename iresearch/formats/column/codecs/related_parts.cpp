@@ -586,7 +586,7 @@ class Relations {
       settled[best] = 1;
       for (size_t to = 0; to != size; ++to) {
         if (settled[to] == 0 && saved(best, to) > 0) {
-          Offer(to, best, Over::Runs, bits[best * size + to]);
+          _partners[to].push_back({best, Over::Runs, bits[best * size + to]});
           settled[to] = 1;
           follows[to] = 1;
         }

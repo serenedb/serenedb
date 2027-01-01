@@ -73,9 +73,9 @@ The generators need `python3` and a C compiler: they compress with the `zstd` co
    scripts/ci/test.py --build-dir build --suite sqllogic --test 'sqllogic:*:sdb/duck/any/collate/*'
    ```
 
-The generator writes one file, so the update is `collation/data.cpp` with its record plus the
-two version constants. The size of the compressed tables is printed at the end of the run; a large jump is
-worth understanding before committing.
+The generator writes one file, so the update is `collation/data.cpp`, its entry in
+`third_party/generated_from.txt` and the version constants. The size of the compressed tables is
+printed at the end of the run; a large jump is worth understanding before committing.
 
 # Updating the text and property data
 

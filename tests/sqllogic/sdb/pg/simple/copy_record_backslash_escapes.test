@@ -31,7 +31,7 @@ CREATE TABLE crb_short (r STRUCT(x TEXT, y TEXT));
 
 
 # A record ends at the first parenthesis that nothing protects.
-foreach record (a\,b) (a)b,c) (a),b) (a,b)) (a,b)c)
+foreach record (a\,b) (a)b,c) (a),b) (a,b)) (a,b)c) (a,b\)
 
 statement count 1
 COPY (SELECT '${record}') TO '${__TEST_DIR__}/crb_short.txt';
@@ -46,11 +46,11 @@ COPY crb_short FROM '${__TEST_DIR__}/crb_short.txt';
 endloop
 
 
-statement count 3
-COPY (SELECT * FROM (VALUES ('(a\)b,c)'), ('("a)b",(c)'), ('(a")"b,"c)")')) v(r)) TO '${__TEST_DIR__}/crb_closed.txt';
+statement count 4
+COPY (SELECT * FROM (VALUES ('(a\)b,c)'), ('("a)b",(c)'), ('(a")"b,"c)")'), ('(a,b\\)')) v(r)) TO '${__TEST_DIR__}/crb_closed.txt';
 
 
-statement count 3
+statement count 4
 COPY crb_short FROM '${__TEST_DIR__}/crb_closed.txt';
 
 
@@ -58,6 +58,7 @@ query rowsort
 SELECT (r).x AS x, (r).y AS y FROM crb_short;
 ----
 x	y
+a	b\
 a)b	(c
 a)b	c
 a)b	c)

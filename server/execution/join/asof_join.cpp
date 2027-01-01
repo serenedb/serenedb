@@ -32,13 +32,14 @@ namespace duckdb {
 PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan& physical_plan,
                                    LogicalComparisonJoin& op,
                                    PhysicalOperator& left,
-                                   PhysicalOperator& right,
-                                   std::vector<column_t> lhs_partition_cols,
-                                   std::vector<column_t> rhs_partition_cols)
+                                   PhysicalOperator& right)
   : PhysicalComparisonJoin(physical_plan, op, PhysicalOperatorType::ASOF_JOIN,
                            std::move(op.conditions), op.join_type,
                            op.estimated_cardinality) {
-  // Convert the conditions partitions and sorts
+  D_ASSERT(!conditions.empty());
+  join_key_types.reserve(conditions.size());
+  lhs_partitions.reserve(conditions.size() - 1);
+  rhs_partitions.reserve(conditions.size() - 1);
   for (auto& cond : conditions) {
     D_ASSERT(cond.IsComparison());
     D_ASSERT(cond.GetLHS().GetReturnType() == cond.GetRHS().GetReturnType());
@@ -85,6 +86,7 @@ PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan& physical_plan,
   }
   D_ASSERT(!lhs_orders.empty());
   D_ASSERT(!rhs_orders.empty());
+  D_ASSERT(lhs_partitions.size() == rhs_partitions.size());
 
   children.push_back(left);
   children.push_back(right);
@@ -92,13 +94,6 @@ PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan& physical_plan,
   // Fill out the right projection map.
   right_projection_map =
     FillProjectionMap(children[1].get(), op.right_projection_map);
-
-  // Set up input partitioning
-  D_ASSERT(lhs_partitions.size() == rhs_partitions.size());
-  if (!lhs_partition_cols.empty()) {
-    partition_infos.emplace_back(std::move(lhs_partition_cols));
-    partition_infos.emplace_back(std::move(rhs_partition_cols));
-  }
 }
 
 //===--------------------------------------------------------------------===//

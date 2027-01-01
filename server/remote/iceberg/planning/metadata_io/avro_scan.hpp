@@ -14,6 +14,7 @@
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -64,10 +65,12 @@ class AvroScanReader {
 
  private:
   void Initialize();
+  void AddEntries(IcebergManifestFileScanInfo& scan_info);
 
   const AvroScan& _scan;
   DataChunk _chunk;
   std::unique_ptr<LocalTableFunctionState> _local_state;
+  optional_idx _batch;
   bool _initialized = false;
   bool _finished = false;
 };

@@ -1740,9 +1740,11 @@ static Value TextsOfColumn(const CopyFunctionColumnStatistics& statistics) {
     add("column_size_bytes", absl::StrCat(*statistics.column_size_bytes));
   }
   if (geo_stats && !geo_stats->types.IsEmpty()) {
+    const auto names = geo_stats->types.ToString(true);
     std::vector<Value> types;
-    for (const auto& type : geo_stats->types.ToString(true)) {
-      types.emplace_back(absl::AsciiStrToLower(type));
+    types.reserve(names.size());
+    for (const auto& name : names) {
+      types.emplace_back(absl::AsciiStrToLower(name));
     }
     add("geo_types", Value::LIST(std::move(types)));
   }

@@ -819,6 +819,7 @@ std::vector<GroupingSet> PEGTransformerFactory::GroupByExpressionUnfolding(
     }
 
     std::vector<GroupingSet> unfolding_sets;
+    unfolding_sets.reserve(group_by_expr.expressions.size());
     for (auto& expr : group_by_expr.expressions) {
       std::vector<ProjectionIndex> indexes;
       AddGroupByExpression(std::move(expr), map, result, indexes);

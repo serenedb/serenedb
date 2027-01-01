@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <limits>
+
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -32,14 +34,13 @@ namespace duckdb {
 template<typename RowOf>
 void TakeRowsOrNull(Vector& result, const Vector& source, idx_t count,
                     RowOf&& row_of) {
+  constexpr auto kMissing = std::numeric_limits<sel_t>::max();
   SelectionVector rows(count);
-  ValidityMask found(count);
   idx_t missing = 0;
   for (idx_t i = 0; i < count; ++i) {
     const optional_idx row = row_of(i);
     if (!row.IsValid()) {
-      rows.set_index(i, 0);
-      found.SetInvalid(i);
+      rows.set_index(i, kMissing);
       ++missing;
       continue;
     }
@@ -53,9 +54,18 @@ void TakeRowsOrNull(Vector& result, const Vector& source, idx_t count,
     ConstantVector::SetNull(result, count_t(count));
     return;
   }
+  ValidityArray found;
+  const auto is_found = found.Allocate(count);
+  for (idx_t i = 0; i < count; ++i) {
+    const auto row = rows.get_index_unsafe(i);
+    is_found[i] = row != kMissing;
+    rows.set_index(i, is_found[i] ? row : 0);
+  }
+  ValidityMask valid(count);
+  found.Pack(valid, count);
   result.Reference(source);
   result.Flatten(rows, count);
-  FlatVector::SetNulls(result, found, count);
+  FlatVector::SetNulls(result, valid, count);
 }
 
 }  // namespace duckdb

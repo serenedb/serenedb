@@ -27,6 +27,7 @@
 
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/segment/segment.hpp"
+#include "iresearch/io/files/page_residency.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -106,7 +107,7 @@ void MergeRun::Finish(const Worker& worker, bool ok) {
 
 duckdb::SourceResultType MergeRun::Step(
   Worker& worker, const duckdb::InterruptState& interrupt) {
-  if (!_plan.MakesWay()) {
+  if (!duckdb::PageResidency::ReadRecently() || !_plan.MakesWay()) {
     return Work(worker, interrupt);
   }
   const auto begin = Clock::now();
@@ -155,7 +156,8 @@ duckdb::SourceResultType MergeRun::Work(
       return duckdb::SourceResultType::FINISHED;
     }
     auto& memory = _plan.Memory();
-    if (memory.Units() >= _width) {
+    if (memory.Units() >= _width && _plan.MakesWay()) {
+      _admission->Park(_waker);
       return _blocked.BlockSource(interrupt);
     }
     const auto next = _stages.Pick();

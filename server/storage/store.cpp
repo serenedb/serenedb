@@ -43,7 +43,6 @@
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/io/buffer/block_manager.hpp"
 #include "iresearch/io/files/memory_file_system.hpp"
-#include "iresearch/io/files/page_residency.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/files.hpp"
@@ -1077,15 +1076,14 @@ bool Store::Merge::Progress() {
 }
 
 bool Store::Merge::MakesWay() {
-  if (!duckdb::PageResidency::ReadRecently() || !Progress() ||
+  if (!Progress() ||
       _store->_merges_awaited.load(std::memory_order_relaxed) != 0) {
     return false;
   }
   const auto state = _store->State();
   const size_t segments = absl::c_count_if(
     state->entries, [](const auto& entry) { return !entry->piece; });
-  return segments <
-         _cold->entries.size() + std::max<size_t>(_entries.size() - 1, 1);
+  return segments <= _cold->entries.size();
 }
 
 MergeOutcome Store::Merge::Commit() {

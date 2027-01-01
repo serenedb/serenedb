@@ -125,7 +125,7 @@ segments
 1
 
 
-# A table that has got as many new segments as its merge removes doesn't wait.
+# The merge of a table that gets a new segment doesn't wait.
 
 statement ok
 CREATE TABLE mmw_grows (id INTEGER, body VARCHAR)

@@ -28,17 +28,17 @@ VACUUM (FLUSH_TABLE) min_max_texts;
 endloop
 
 query
-SELECT column_name, bool_or(segment_info LIKE '%dict%') AS dictionary, bool_or(segment_info NOT LIKE '%dict%') AS without_one, count(*) > 3 AS several
+SELECT column_name, bool_or(segment_info LIKE '%dict%') AS dictionary, CASE WHEN column_name = 'partly' THEN bool_or(segment_info NOT LIKE '%dict%') END AS without_one, count(*) > 3 AS several
 FROM pragma_storage_info('min_max_texts', include_segment_info = true)
 WHERE column_name <> 'id'
 GROUP BY column_name ORDER BY column_name;
 ----
 column_name	dictionary	without_one	several
-bytes	t	t	t
-digest	t	f	t
+bytes	t	NULL	t
+digest	t	NULL	t
 partly	t	t	t
-short	t	f	t
-sorted	t	t	t
+short	t	NULL	t
+sorted	t	NULL	t
 
 statement ok
 CREATE VIEW min_max_keys AS

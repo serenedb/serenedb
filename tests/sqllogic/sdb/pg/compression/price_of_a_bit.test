@@ -47,7 +47,7 @@ SELECT sql FROM sdb_tables() WHERE table_name = 'price_columns';
 sql
 CREATE TABLE public.price_columns(a INTEGER USING COMPRESSION compact(ns_per_bit = 2), b VARCHAR USING COMPRESSION compact, c INTEGER USING COMPRESSION compact(ns_per_bit = 0.5), d INTEGER USING COMPRESSION compact(ns_per_bit = 4));
 
-foreach option compact(ns_per_bit=0.29) compact(ns_per_bit=0) compact(ns_per_bit=-2) compact(ns_per_bit=fast) compact(ns_per_bit=) compact(ns_per_bit=nan)
+foreach option compact(ns_per_bit=0.19) compact(ns_per_bit=0) compact(ns_per_bit=-2) compact(ns_per_bit=fast) compact(ns_per_bit=) compact(ns_per_bit=nan)
 
 statement error invalid value for ns_per_bit
 CREATE TABLE price_refused (a INT) WITH (compression = '${option}');

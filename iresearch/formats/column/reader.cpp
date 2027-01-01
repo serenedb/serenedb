@@ -747,7 +747,7 @@ uint64_t ColumnReader::RepeatRuns(ScanState& s, const RunWindow& window,
 }
 
 uint64_t ColumnReader::DifferentRows(bool alone) const noexcept {
-  if (_segments.empty()) {
+  if (_segments.empty() || InMemory()) {
     return _row_count;
   }
   if (Patched()) {

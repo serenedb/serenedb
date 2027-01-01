@@ -66,7 +66,8 @@ class FullScanner::Distinct {
         reader = reader->PatchBase();
       }
       const auto type = reader->Type().InternalType();
-      if (projection.IsExtract() || reader->DataBlocks().empty() ||
+      if (projection.IsExtract() || reader->InMemory() ||
+          reader->DataBlocks().empty() ||
           !(duckdb::TypeIsConstantSize(type) ||
             type == duckdb::PhysicalType::VARCHAR)) {
         return nullptr;

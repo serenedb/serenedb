@@ -289,13 +289,8 @@ bool HasAllFields(const duckdb::RecursiveUnifiedVectorFormat& range,
 std::unique_ptr<duckdb::FunctionLocalState> InitRangeCast(
   duckdb::CastLocalStateParameters& parameters) {
   auto state = std::make_unique<RangeCastState>();
-  const auto& element =
-    irs::utils::downCast<RangeCastData>(*parameters.cast_data).element;
-  if (element.HasInitLocalState()) {
-    duckdb::CastLocalStateParameters element_parameters{parameters,
-                                                        element.GetCastData()};
-    state->element = element.InitLocalState(element_parameters);
-  }
+  state->element = irs::utils::downCast<RangeCastData>(*parameters.cast_data)
+                     .element.InitChildState(parameters);
   return state;
 }
 

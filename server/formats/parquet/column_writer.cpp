@@ -39,7 +39,6 @@
 #include "server/formats/parquet/writer.hpp"
 #include "server/formats/parquet/writer/array.hpp"
 #include "server/formats/parquet/writer/boolean.hpp"
-#include "server/formats/parquet/writer/decimal.hpp"
 #include "server/formats/parquet/writer/enum.hpp"
 #include "server/formats/parquet/writer/list.hpp"
 #include "server/formats/parquet/writer/operators.hpp"
@@ -556,7 +555,8 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
           return std::make_unique<StandardColumnWriter<int64_t, int64_t>>(
             writer, std::move(schema), path_in_schema);
         default:
-          return std::make_unique<FixedDecimalColumnWriter>(
+          return std::make_unique<StandardColumnWriter<
+            hugeint_t, ParquetDecimalBytes, ParquetDecimalOperator>>(
             writer, std::move(schema), path_in_schema);
       }
     case LogicalTypeId::BLOB:

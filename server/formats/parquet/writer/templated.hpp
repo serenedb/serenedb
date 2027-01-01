@@ -11,9 +11,15 @@
 
 #pragma once
 
+#include <absl/functional/overload.h>
+
 #include <algorithm>
 #include <array>
+#include <magic_enum/magic_enum.hpp>
 #include <span>
+#include <type_traits>
+#include <utility>
+#include <variant>
 
 #include "iresearch/utils/containers/free_memory.hpp"
 #include "iresearch/utils/containers/primitive_dictionary.hpp"
@@ -29,54 +35,9 @@
 #include "server/formats/parquet/writer.hpp"
 #include "server/formats/parquet/writer/operators.hpp"
 #include "server/formats/parquet/writer/primitive.hpp"
+#include "server/formats/parquet/writer/valid_batches.hpp"
 
 namespace duckdb {
-
-template<typename SRC, typename TGT, typename OP = ParquetCastOperator,
-         bool ALL_VALID>
-static void TemplatedWritePlain(Vector& col, ColumnWriterStatistics* stats,
-                                const idx_t chunk_start, const idx_t chunk_end,
-                                const ValidityMask& mask, WriteStream& ser) {
-  static constexpr bool COPY_DIRECTLY_FROM_VECTOR =
-    ALL_VALID && std::is_same_v<SRC, TGT> && std::is_arithmetic_v<TGT> &&
-    std::is_same_v<OP, ParquetCastOperator>;
-
-  const auto* const ptr = FlatVector::GetData<SRC>(col);
-
-  TGT local_write[STANDARD_VECTOR_SIZE];
-  idx_t local_write_count = 0;
-
-  for (idx_t r = chunk_start; r < chunk_end; r++) {
-    if (!ALL_VALID && !mask.RowIsValid(r)) {
-      continue;
-    }
-
-    TGT target_value = OP::template Operation<SRC, TGT>(ptr[r]);
-    OP::template HandleStats<SRC, TGT>(stats, target_value);
-
-    if constexpr (COPY_DIRECTLY_FROM_VECTOR) {
-      continue;
-    } else if constexpr (std::is_arithmetic_v<TGT>) {
-      local_write[local_write_count++] = target_value;
-      if (local_write_count == STANDARD_VECTOR_SIZE) {
-        ser.WriteData(data_ptr_cast(local_write),
-                      local_write_count * sizeof(TGT));
-        local_write_count = 0;
-      }
-    } else {
-      OP::template WriteToStream<SRC, TGT>(target_value, ser);
-    }
-  }
-
-  if constexpr (COPY_DIRECTLY_FROM_VECTOR) {
-    ser.WriteData(const_data_ptr_cast(&ptr[chunk_start]),
-                  (chunk_end - chunk_start) * sizeof(TGT));
-    return;
-  } else if constexpr (std::is_arithmetic_v<TGT>) {
-    ser.WriteData(data_ptr_cast(local_write), local_write_count * sizeof(TGT));
-  }
-  // Else we already wrote to stream
-}
 
 template<typename SRC, typename TGT, typename OP>
 class StandardColumnWriterState : public PrimitiveColumnWriterState {
@@ -95,38 +56,24 @@ class StandardColumnWriterState : public PrimitiveColumnWriterState {
 
   PrimitiveDictionary<SRC, TGT, OP> dictionary;
   irs::ScratchVector<uint32_t> dictionary_indices;
+  idx_t next_dictionary_index = 0;
   duckdb_parquet::Encoding::type encoding{duckdb_parquet::Encoding::PLAIN};
 };
+
+template<typename TGT>
+using ParquetValueEncoder = std::conditional_t<
+  std::is_integral_v<TGT>, DbpEncoder,
+  std::conditional_t<std::is_same_v<TGT, string_t>, DlbaEncoder, BssEncoder>>;
 
 template<typename SRC, typename TGT, typename OP>
 class StandardWriterPageState : public ColumnWriterPageState {
  public:
   explicit StandardWriterPageState(
-    const idx_t total_value_count, const idx_t estimated_page_size,
-    duckdb_parquet::Encoding::type encoding_p,
-    const PrimitiveDictionary<SRC, TGT, OP>& dictionary_p,
-    std::span<const uint32_t> dictionary_indices_p)
-    : encoding(encoding_p),
-      dbp_encoder(total_value_count),
-      dlba_encoder(total_value_count, estimated_page_size),
-      bss_encoder(total_value_count, sizeof(TGT)),
-      dictionary(dictionary_p),
-      dictionary_indices(dictionary_indices_p),
-      dict_bit_width(
-        RleBpDecoder::ComputeBitWidthFromValueCount(dictionary.GetSize())),
-      dict_encoder(dict_bit_width) {}
-  duckdb_parquet::Encoding::type encoding;
+    StandardColumnWriterState<SRC, TGT, OP>& column)
+    : column(column) {}
 
-  bool started{false};
-
-  DbpEncoder dbp_encoder;
-  DlbaEncoder dlba_encoder;
-  BssEncoder bss_encoder;
-
-  const PrimitiveDictionary<SRC, TGT, OP>& dictionary;
-  std::span<const uint32_t> dictionary_indices;
-  uint32_t dict_bit_width;
-  RleBpEncoder dict_encoder;
+  StandardColumnWriterState<SRC, TGT, OP>& column;
+  std::variant<std::monostate, RleBpEncoder, ParquetValueEncoder<TGT>> encoder;
 };
 
 template<typename SRC, typename TGT, typename OP = ParquetCastOperator>
@@ -145,6 +92,9 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
   static constexpr bool STATS_PER_OCCURRENCE =
     std::is_same_v<OP, FloatingPointOperator>;
 
+  static constexpr bool KEEPS_VALUES =
+    std::is_same_v<SRC, TGT> &&
+    (std::is_same_v<OP, ParquetCastOperator> || std::is_same_v<TGT, string_t>);
   static constexpr size_t KEPT_INDICES_PER_ROW = 8;
 
  public:
@@ -161,70 +111,57 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
 
   std::unique_ptr<ColumnWriterPageState> InitializePageState(
     PrimitiveColumnWriterState& state_p, idx_t page_idx) override {
+    using Encoding = duckdb_parquet::Encoding;
     auto& state = downCast<StandardColumnWriterState<SRC, TGT, OP>>(state_p);
     const auto& page_info = state_p.page_info[page_idx];
-    std::span<const uint32_t> dictionary_indices{state.dictionary_indices};
-    if (!dictionary_indices.empty()) {
-      idx_t first_value = 0;
-      for (idx_t i = 0; i < page_idx; i++) {
-        const auto& previous = state_p.page_info[i];
-        first_value +=
-          previous.row_count - (previous.empty_count + previous.null_count);
-      }
-      dictionary_indices = dictionary_indices.subspan(
-        std::min<size_t>(first_value, dictionary_indices.size()));
+    const auto value_count =
+      page_info.row_count - (page_info.empty_count + page_info.null_count);
+    auto result =
+      std::make_unique<StandardWriterPageState<SRC, TGT, OP>>(state);
+    auto& encoder = result->encoder;
+    switch (state.encoding) {
+      case Encoding::PLAIN_DICTIONARY:
+      case Encoding::RLE_DICTIONARY:
+        D_ASSERT(state.key_bit_width != 0);
+        encoder.template emplace<RleBpEncoder>(state.key_bit_width, true);
+        return result;
+      case Encoding::DELTA_BINARY_PACKED:
+        if constexpr (std::is_integral_v<TGT>) {
+          encoder.template emplace<DbpEncoder>(value_count);
+          return result;
+        }
+        break;
+      case Encoding::DELTA_LENGTH_BYTE_ARRAY:
+        if constexpr (std::is_same_v<TGT, string_t>) {
+          encoder.template emplace<DlbaEncoder>(
+            BufferAllocator::Get(writer.GetContext()), value_count,
+            page_info.estimated_page_size);
+          return result;
+        }
+        break;
+      case Encoding::BYTE_STREAM_SPLIT:
+        if constexpr (std::is_floating_point_v<TGT>) {
+          encoder.template emplace<BssEncoder>(
+            BufferAllocator::Get(writer.GetContext()), value_count,
+            sizeof(TGT));
+          return result;
+        }
+        break;
+      case Encoding::PLAIN:
+        return result;
+      default:
+        break;
     }
-    // The prepared page size bounds the string payload for
-    // DELTA_LENGTH_BYTE_ARRAY.
-    auto result = std::make_unique<StandardWriterPageState<SRC, TGT, OP>>(
-      page_info.row_count - (page_info.empty_count + page_info.null_count),
-      page_info.estimated_page_size, state.encoding, state.dictionary,
-      dictionary_indices);
-    return std::move(result);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Encoding ", magic_enum::enum_name(state.encoding),
+                            " is not one of this column's"));
   }
 
   void FlushPageState(WriteStream& temp_writer,
                       ColumnWriterPageState* state_p) override {
-    auto& page_state =
-      downCast<StandardWriterPageState<SRC, TGT, OP>>(*state_p);
-    const bool started = std::exchange(page_state.started, true);
-    switch (page_state.encoding) {
-      case duckdb_parquet::Encoding::DELTA_BINARY_PACKED:
-        if (!started) {
-          page_state.dbp_encoder.BeginWrite(temp_writer, 0);
-        }
-        page_state.dbp_encoder.FinishWrite(temp_writer);
-        break;
-      case duckdb_parquet::Encoding::PLAIN_DICTIONARY:
-        // PLAIN_DICTIONARY can be treated the same as RLE_DICTIONARY
-      case duckdb_parquet::Encoding::RLE_DICTIONARY:
-        D_ASSERT(page_state.dict_bit_width != 0);
-        if (!started) {
-          temp_writer.Write<uint8_t>(page_state.dict_bit_width);
-        }
-        page_state.dict_encoder.FinishWrite(temp_writer);
-        break;
-      case duckdb_parquet::Encoding::DELTA_LENGTH_BYTE_ARRAY:
-        if (!started) {
-          page_state.dlba_encoder.BeginWrite(
-            BufferAllocator::Get(writer.GetContext()), temp_writer,
-            string_t(""));
-        }
-        page_state.dlba_encoder.FinishWrite(temp_writer);
-        break;
-      case duckdb_parquet::Encoding::BYTE_STREAM_SPLIT:
-        if (!started) {
-          page_state.bss_encoder.BeginWrite(
-            BufferAllocator::Get(writer.GetContext()));
-        }
-        page_state.bss_encoder.FinishWrite(temp_writer);
-        break;
-      case duckdb_parquet::Encoding::PLAIN:
-        break;
-      default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG("Unknown encoding"));
-    }
+    downCast<StandardWriterPageState<SRC, TGT, OP>>(*state_p).encoder.visit(
+      absl::Overload{[](std::monostate) {},
+                     [&](auto& encoder) { encoder.Finish(temp_writer); }});
   }
 
   duckdb_parquet::Encoding::type GetEncoding(
@@ -259,7 +196,7 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
                                              [](uint32_t) {});
     };
 
-    ForValidValues(data_ptr, validity, 0, count, insert);
+    ForEachValidBatch(validity, data_ptr, 0, count, insert);
   }
 
   void FinalizeAnalyze(ColumnWriterState& state_p) override {
@@ -315,14 +252,95 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
   void WriteVector(WriteStream& temp_writer, ColumnWriterStatistics* stats,
                    ColumnWriterPageState* page_state_p, Vector& input_column,
                    idx_t chunk_start, idx_t chunk_end) override {
+    auto& page_state =
+      downCast<StandardWriterPageState<SRC, TGT, OP>>(*page_state_p);
     const auto& mask = FlatVector::Validity(input_column);
-    if (mask.CannotHaveNull()) {
-      WriteVectorInternal<true>(temp_writer, stats, page_state_p, input_column,
-                                chunk_start, chunk_end);
-    } else {
-      WriteVectorInternal<false>(temp_writer, stats, page_state_p, input_column,
-                                 chunk_start, chunk_end);
-    }
+    const auto* const data = FlatVector::GetData<SRC>(input_column);
+    const auto for_each_target = [&](auto&& write) {
+      if constexpr (OP::STATS_OF_SOURCE) {
+        ForEachValidBatch(mask, data, chunk_start, chunk_end,
+                          [&](std::span<const SRC> values) {
+                            OP::template HandleStats<SRC, TGT>(stats, values);
+                            ForEachBatch<TGT>(
+                              values,
+                              [](const SRC& value) {
+                                return OP::template Operation<SRC, TGT>(value);
+                              },
+                              write);
+                          });
+      } else {
+        const auto sink = [&](std::span<const TGT> values) {
+          OP::template HandleStats<SRC, TGT>(stats, values);
+          write(values);
+        };
+        if constexpr (KEEPS_VALUES) {
+          ForEachValidBatch(mask, data, chunk_start, chunk_end, sink);
+        } else {
+          ForEachValidBatch<TGT>(
+            mask, chunk_start, chunk_end,
+            [&](idx_t row) {
+              return OP::template Operation<SRC, TGT>(data[row]);
+            },
+            sink);
+        }
+      }
+    };
+    page_state.encoder.visit(absl::Overload{
+      [&](std::monostate) {
+        for_each_target([&](std::span<const TGT> values) {
+          if constexpr (std::is_same_v<TGT, string_t>) {
+            for (const auto& value : values) {
+              OP::template WriteToStream<SRC, TGT>(value, temp_writer);
+            }
+          } else {
+            temp_writer.WriteData(const_data_ptr_cast(values.data()),
+                                  values.size_bytes());
+          }
+        });
+      },
+      [&](RleBpEncoder& encoder) {
+        if constexpr (STATS_PER_OCCURRENCE) {
+          for_each_target([](std::span<const TGT>) {});
+        }
+        auto& column = page_state.column;
+        const auto kept =
+          std::span<const uint32_t>{column.dictionary_indices}.subspan(
+            column.next_dictionary_index);
+        const auto count = mask.CountValid(chunk_start, chunk_end);
+        if (count <= kept.size()) {
+          encoder.Write(temp_writer, kept.first(count));
+          column.next_dictionary_index += count;
+          return;
+        }
+        encoder.Write(temp_writer, kept);
+        column.next_dictionary_index += kept.size();
+        auto row = chunk_start;
+        for (auto skipped = kept.size(); skipped != 0; row++) {
+          skipped -= mask.RowIsValid(row);
+        }
+        std::array<uint32_t, STANDARD_VECTOR_SIZE> indices;
+        idx_t found = 0;
+        const auto flush = [&] {
+          encoder.Write(temp_writer, std::span<const uint32_t>{indices}.first(
+                                       std::exchange(found, 0)));
+        };
+        ForEachValidBatch(
+          mask, data, row, chunk_end, [&](std::span<const SRC> values) {
+            column.dictionary.GetIndices(values, [&](uint32_t index) {
+              indices[found++] = index;
+              if (found == indices.size()) {
+                flush();
+              }
+            });
+          });
+        flush();
+      },
+      [&](ParquetValueEncoder<TGT>& encoder) {
+        for_each_target([&](std::span<const TGT> values) {
+          encoder.Write(temp_writer, values);
+        });
+      },
+    });
   }
 
   void FlushDictionary(PrimitiveColumnWriterState& state_p,
@@ -343,7 +361,11 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
                                        const TGT& tgt_value) {
       if constexpr (!STATS_PER_OCCURRENCE) {
         // update the statistics
-        OP::template HandleStats<SRC, TGT>(stats, tgt_value);
+        if constexpr (OP::STATS_OF_SOURCE) {
+          OP::template HandleStats<SRC, TGT>(stats, std::span{&src_value, 1});
+        } else {
+          OP::template HandleStats<SRC, TGT>(stats, std::span{&tgt_value, 1});
+        }
       }
       if (state.bloom_filter) {
         // update the bloom filter
@@ -375,148 +397,6 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
     } else {
       return OP::template GetRowSize<SRC, TGT>(vector, index);
     }
-  }
-
- private:
-  template<bool ALL_VALID, typename BEGIN, typename WRITE>
-  static void WriteTargets(ColumnWriterStatistics* stats, const SRC* data,
-                           const ValidityMask& mask, idx_t row, idx_t end,
-                           bool& started, BEGIN&& begin, WRITE&& write) {
-    const auto target = [&](idx_t at) {
-      const TGT value = OP::template Operation<SRC, TGT>(data[at]);
-      OP::template HandleStats<SRC, TGT>(stats, value);
-      return value;
-    };
-    if (!started) {
-      while (row < end && !mask.RowIsValid(row)) {
-        row++;
-      }
-      if (row == end) {
-        return;
-      }
-      begin(target(row++));
-      started = true;
-    }
-    for (; row < end; row++) {
-      if (ALL_VALID || mask.RowIsValid(row)) {
-        write(target(row));
-      }
-    }
-  }
-
-  template<typename F>
-  static void ForValidValues(const SRC* values, const ValidityMask& validity,
-                             idx_t begin, idx_t end, F&& f) {
-    if (validity.CannotHaveNull()) {
-      f(std::span<const SRC>{values + begin, end - begin});
-      return;
-    }
-    std::array<SRC, 128> valid_values;
-    idx_t valid_count = 0;
-    for (idx_t i = begin; i < end; i++) {
-      if (validity.RowIsValid(i)) {
-        valid_values[valid_count++] = values[i];
-        if (valid_count == valid_values.size()) {
-          f(std::span<const SRC>{valid_values});
-          valid_count = 0;
-        }
-      }
-    }
-    f(std::span<const SRC>{valid_values.data(), valid_count});
-  }
-
-  template<bool ALL_VALID>
-  void WriteVectorInternal(WriteStream& temp_writer,
-                           ColumnWriterStatistics* stats,
-                           ColumnWriterPageState* page_state_p,
-                           Vector& input_column, idx_t chunk_start,
-                           idx_t chunk_end) {
-    auto& page_state =
-      downCast<StandardWriterPageState<SRC, TGT, OP>>(*page_state_p);
-
-    const auto& mask = FlatVector::Validity(input_column);
-    const auto* data_ptr = FlatVector::GetData<SRC>(input_column);
-
-    switch (page_state.encoding) {
-      case duckdb_parquet::Encoding::PLAIN_DICTIONARY:
-        // PLAIN_DICTIONARY can be treated the same as RLE_DICTIONARY
-      case duckdb_parquet::Encoding::RLE_DICTIONARY: {
-        if (!std::exchange(page_state.started, true)) {
-          temp_writer.Write<uint8_t>(page_state.dict_bit_width);
-        }
-        if constexpr (STATS_PER_OCCURRENCE) {
-          for (idx_t row = chunk_start; row < chunk_end; row++) {
-            if (ALL_VALID || mask.RowIsValid(row)) {
-              OP::template HandleStats<SRC, TGT>(
-                stats, OP::template Operation<SRC, TGT>(data_ptr[row]));
-            }
-          }
-        }
-        const auto write = [&](uint32_t value_index) {
-          page_state.dict_encoder.WriteValue(temp_writer, value_index);
-        };
-        auto row = chunk_start;
-        auto kept = page_state.dictionary_indices;
-        for (; row < chunk_end && !kept.empty(); row++) {
-          if (ALL_VALID || mask.RowIsValid(row)) {
-            D_ASSERT(kept.front() ==
-                     page_state.dictionary.GetIndex(data_ptr[row]));
-            write(kept.front());
-            kept = kept.subspan(1);
-          }
-        }
-        page_state.dictionary_indices = kept;
-        ForValidValues(data_ptr, mask, row, chunk_end,
-                       [&](std::span<const SRC> values) {
-                         page_state.dictionary.GetIndices(values, write);
-                       });
-        return;
-      }
-      case duckdb_parquet::Encoding::DELTA_BINARY_PACKED:
-        if constexpr (std::is_integral_v<TGT>) {
-          auto& encoder = page_state.dbp_encoder;
-          WriteTargets<ALL_VALID>(
-            stats, data_ptr, mask, chunk_start, chunk_end, page_state.started,
-            [&](TGT value) { encoder.BeginWrite(temp_writer, value); },
-            [&](TGT value) { encoder.WriteValue(temp_writer, value); });
-          return;
-        }
-        break;
-      case duckdb_parquet::Encoding::DELTA_LENGTH_BYTE_ARRAY:
-        if constexpr (std::is_same_v<TGT, string_t>) {
-          auto& encoder = page_state.dlba_encoder;
-          WriteTargets<ALL_VALID>(
-            stats, data_ptr, mask, chunk_start, chunk_end, page_state.started,
-            [&](const string_t& value) {
-              encoder.BeginWrite(BufferAllocator::Get(writer.GetContext()),
-                                 temp_writer, value);
-            },
-            [&](const string_t& value) {
-              encoder.WriteValue(temp_writer, value);
-            });
-          return;
-        }
-        break;
-      case duckdb_parquet::Encoding::BYTE_STREAM_SPLIT:
-        if (!std::exchange(page_state.started, true)) {
-          page_state.bss_encoder.BeginWrite(
-            BufferAllocator::Get(writer.GetContext()));
-        }
-        TemplatedWritePlain<SRC, TGT, OP, ALL_VALID>(
-          input_column, stats, chunk_start, chunk_end, mask,
-          page_state.bss_encoder);
-        return;
-      case duckdb_parquet::Encoding::PLAIN:
-        TemplatedWritePlain<SRC, TGT, OP, ALL_VALID>(
-          input_column, stats, chunk_start, chunk_end, mask, temp_writer);
-        return;
-      default:
-        break;
-    }
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("Encoding ", magic_enum::enum_name(page_state.encoding),
-              " is not one of this column's"));
   }
 };
 

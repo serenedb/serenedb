@@ -87,9 +87,17 @@ struct IcebergValue {
   IcebergValue() = delete;
 
  public:
-  //! Convert a decoded manifest partition value to its source column type.
-  static Value TransformPartitionValue(const Value& value,
-                                       const LogicalType& type);
+  static bool IsNaN(const Value& value) {
+    switch (value.type().id()) {
+      case LogicalTypeId::FLOAT:
+        return Value::IsNan(value.GetValueUnsafe<float>());
+      case LogicalTypeId::DOUBLE:
+        return Value::IsNan(value.GetValueUnsafe<double>());
+      default:
+        return false;
+    }
+  }
+
   //! Pass 'bound' when deserializing a lower/upper bound: invalid UTF-8 string
   //! bounds are then repaired where possible.
   static DeserializeResult DeserializeValue(

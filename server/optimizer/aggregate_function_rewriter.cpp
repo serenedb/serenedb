@@ -347,8 +347,8 @@ std::unique_ptr<Expression> ListRewriteRule::Rewrite(
   return nullptr;
 }
 
-//! Internal LogicalOperatorVisitor that does the actual rewriting
-class AggregateFunctionRewriterInternal : public LogicalOperatorVisitor {
+//! Does the actual rewriting
+class AggregateFunctionRewriterInternal {
  public:
   AggregateFunctionRewriterInternal(Optimizer& optimizer,
                                     const AggregateRewriteRule& rule)
@@ -370,7 +370,8 @@ class AggregateFunctionRewriterInternal : public LogicalOperatorVisitor {
     VisitOperator(*op);
   }
 
-  void VisitOperator(LogicalOperator& op) override {
+ private:
+  void VisitOperator(LogicalOperator& op) {
     switch (op.type) {
       case LogicalOperatorType::LOGICAL_UNION:
       case LogicalOperatorType::LOGICAL_EXCEPT:
@@ -387,23 +388,11 @@ class AggregateFunctionRewriterInternal : public LogicalOperatorVisitor {
     StandardVisitOperator(op);
   }
 
- private:
   void StandardVisitOperator(LogicalOperator& op) {
     for (auto& child : op.children) {
       Optimize(child, op);
     }
-    if (!aggregate_map.empty()) {
-      VisitOperatorExpressions(op);
-    }
-  }
-
-  std::unique_ptr<Expression> VisitReplace(
-    BoundColumnRefExpression& expr, std::unique_ptr<Expression>*) override {
-    const auto entry = aggregate_map.find(expr.Binding());
-    if (entry != aggregate_map.end()) {
-      expr.BindingMutable() = entry->second;
-    }
-    return nullptr;
+    RebindColumns(op, aggregate_map);
   }
 
   void RewriteAggregates(std::unique_ptr<LogicalOperator>& op,

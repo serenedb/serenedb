@@ -92,6 +92,11 @@ http::Options HttpOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
   return options;
 }
 
+bool OpensAnyFile(duckdb::optional_ptr<duckdb::FileOpener> opener) {
+  const auto session = duckdb::FileOpener::TryGetClientContext(opener);
+  return !session || sdb::ConnectionContext::Get(*session).OpensAnyFile();
+}
+
 void ApplyEnvironment(duckdb::RuntimeConfig& config) {
   SetFromEnvironment(config, "s3_region", "AWS_DEFAULT_REGION");
   SetFromEnvironment(config, "s3_region", "AWS_REGION");

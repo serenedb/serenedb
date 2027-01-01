@@ -290,6 +290,10 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
     QuantileFrames<INPUT_TYPE> frames(partition, g_state, l_state,
                                       {subframes_per_row, count},
                                       kDeviationSelects);
+    D_ASSERT(!partition.all_valid.empty());
+    // Paged chunks do not track this but it is really necessary for performance
+    const bool all_included =
+      partition.filter_mask.CannotHaveNull() && partition.all_valid[0];
     const idx_t most_scanned = frames.tree ? kMaxScannedDeviations : 0;
     std::vector<Deviation> deviations;
     int64_t hint = 0;
@@ -311,8 +315,7 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
         deviations.reserve(n);
 
         auto& data = frames.data;
-        auto& included = frames.included;
-        if (included.AllValid()) {
+        if (all_included) {
           for (const auto& frame : subframes_per_row[row]) {
             for (auto i = frame.start; i < frame.end; ++i) {
               deviations.push_back(mad(data[i]));
@@ -321,7 +324,7 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
         } else {
           for (const auto& frame : subframes_per_row[row]) {
             for (auto i = frame.start; i < frame.end; ++i) {
-              if (included(i)) {
+              if (frames.included(i)) {
                 deviations.push_back(mad(data[i]));
               }
             }

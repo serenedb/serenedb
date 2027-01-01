@@ -562,8 +562,8 @@ struct RankWithNext : std::array<idx_t, 2> {
 
 template<typename INPUT_TYPE>
 struct WindowQuantileState {
-  using IncludedType = QuantileIncluded<INPUT_TYPE>;
-  using CursorType = QuantileCursor<INPUT_TYPE>;
+  using IncludedType = WindowIncludedRows<INPUT_TYPE>;
+  using CursorType = WindowColumnCursor<INPUT_TYPE>;
 
   SubFrames prevs;
   QuantileWindowValues<INPUT_TYPE> values;
@@ -613,7 +613,7 @@ struct WindowQuantileState {
       if (!leaving) {
         leaving = std::make_unique<CursorType>(partition);
       }
-      IncludedType leaving_included(partition.filter_mask, *leaving);
+      IncludedType leaving_included{partition.filter_mask, *leaving};
       FrameUpdater updater{values, *leaving, leaving_included, data, included};
       AggregateExecutor::IntersectFrames(prevs, frames, updater);
     }
@@ -659,7 +659,7 @@ void WriteQuantileList(Vector& list, const idx_t lidx,
 template<typename INPUT_TYPE>
 struct QuantileState : ListAggState {
   using InputType = INPUT_TYPE;
-  using CursorType = QuantileCursor<INPUT_TYPE>;
+  using CursorType = WindowColumnCursor<INPUT_TYPE>;
 
   // Window Quantile State (only used for window execution)
   std::unique_ptr<QuantileWindowTree<INPUT_TYPE>> window_tree;
@@ -693,7 +693,7 @@ struct QuantileFrames {
       batch(batch),
       data(
         reinterpret_cast<State*>(l_state)->GetOrCreateWindowCursor(partition)),
-      included(partition.filter_mask, data),
+      included{partition.filter_mask, data},
       updated(reinterpret_cast<State*>(l_state)->GetOrCreateWindowState()),
       tree(reinterpret_cast<const State*>(g_state)->window_tree->ForBatch(
         partition, batch, selects, updated.prevs)) {}
@@ -740,8 +740,8 @@ struct QuantileFrames {
 
   const WindowPartitionInput& partition;
   const std::span<const SubFrames> batch;
-  QuantileCursor<INPUT_TYPE>& data;
-  QuantileIncluded<INPUT_TYPE> included;
+  WindowColumnCursor<INPUT_TYPE>& data;
+  WindowIncludedRows<INPUT_TYPE> included;
   WindowQuantileState<INPUT_TYPE>& updated;
   const Tree* const tree;
 };

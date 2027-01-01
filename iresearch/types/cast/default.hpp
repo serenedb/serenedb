@@ -155,10 +155,14 @@ struct BoundCastInfo {
  public:
   BoundCastInfo Copy() const;
   optional_ptr<BoundCastData> GetCastData() const { return cast_data; }
-  bool HasInitLocalState() const { return init_local_state; }
   std::unique_ptr<FunctionLocalState> InitLocalState(
     CastLocalStateParameters& parameters) const {
-    return init_local_state(parameters);
+    return init_local_state ? init_local_state(parameters) : nullptr;
+  }
+  std::unique_ptr<FunctionLocalState> InitChildState(
+    CastLocalStateParameters& parent) const {
+    CastLocalStateParameters parameters(parent, cast_data);
+    return InitLocalState(parameters);
   }
   bool HasFunction() const { return function; }
   bool UsesFunction(cast_function_t other) const { return function == other; }
@@ -272,9 +276,6 @@ struct DefaultCasts {
   static BoundCastInfo StructCastSwitch(BindCastInput& input,
                                         const LogicalType& source,
                                         const LogicalType& target);
-  static BoundCastInfo TupleCastSwitch(BindCastInput& input,
-                                       const LogicalType& source,
-                                       const LogicalType& target);
   static BoundCastInfo UnionCastSwitch(BindCastInput& input,
                                        const LogicalType& source,
                                        const LogicalType& target);

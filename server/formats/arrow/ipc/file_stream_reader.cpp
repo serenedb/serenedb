@@ -438,9 +438,8 @@ void IPCFileStreamReader::ReadBodyPositionally(data_ptr_t body,
   file_reader.Seek(body_start + body_size);
 }
 
-bool IPCFileStreamReader::ProjectedRanges(const_data_ptr_t base,
-                                          idx_t body_size,
-                                          std::vector<BodyRange>& merged) {
+bool IPCFileStreamReader::ProjectedRanges(idx_t body_size,
+                                          std::vector<FileRange>& ranges) {
   if (!HasProjection() || body_size < kMinBodyBytesForRanges) {
     return false;
   }
@@ -460,42 +459,23 @@ bool IPCFileStreamReader::ProjectedRanges(const_data_ptr_t base,
     return false;
   }
 
-  std::vector<BodyRange> ranges;
-  {
+  try {
     // Compressed buffers are found at the same offsets, only their contents
     // differ
-    std::vector<std::pair<idx_t, idx_t>> spans;
-    try {
-      decoder->ColumnRanges(message, projected_columns, spans);
-    } catch (const irs::SqlError&) {
-      return false;
-    }
-    for (auto& span : spans) {
-      if (span.second > body_size) {
-        return false;
-      }
-      ranges.push_back(BodyRange{span.first, span.second});
-    }
-  }
-  if (ranges.empty()) {
+    decoder->ColumnRanges(message, projected_columns, ranges);
+  } catch (const irs::SqlError&) {
     return false;
   }
-
-  absl::c_sort(ranges, [](const BodyRange& a, const BodyRange& b) {
-    return a.begin < b.begin;
-  });
-  const auto gap = CoalesceGap();
-  for (const auto& range : ranges) {
-    if (!merged.empty() && range.begin <= merged.back().end + gap) {
-      merged.back().end = std::max(merged.back().end, range.end);
-    } else {
-      merged.push_back(range);
-    }
+  if (ranges.empty() || absl::c_any_of(ranges, [&](const FileRange& range) {
+        return range.End() > body_size;
+      })) {
+    return false;
   }
+  JoinRanges(ranges, CoalesceGap());
 
   idx_t projected_bytes = 0;
-  for (const auto& range : merged) {
-    projected_bytes += range.end - range.begin;
+  for (const auto& range : ranges) {
+    projected_bytes += range.size;
   }
   return static_cast<double>(projected_bytes) <=
          static_cast<double>(body_size) * kMaxProjectedFraction;
@@ -504,15 +484,15 @@ bool IPCFileStreamReader::ProjectedRanges(const_data_ptr_t base,
 bool IPCFileStreamReader::TryReadProjectedBody(data_ptr_t body,
                                                idx_t body_start,
                                                idx_t body_size) {
-  std::vector<BodyRange> merged;
-  if (!ProjectedRanges(body, body_size, merged)) {
+  std::vector<FileRange> ranges;
+  if (!ProjectedRanges(body_size, ranges)) {
     return false;
   }
-  for (const auto& range : merged) {
-    ReadFileAt(*file_reader.handle,
-               FileRead{body + range.begin, range.end - range.begin,
-                        body_start + range.begin},
-               context);
+  for (const auto& range : ranges) {
+    ReadFileAt(
+      *file_reader.handle,
+      FileRead{body + range.offset, range.size, body_start + range.offset},
+      context);
   }
   file_reader.Seek(body_start + body_size);
   return true;
@@ -847,20 +827,19 @@ void IPCFileStreamReader::PlanProjectedBlock(const ArrowIpcBlock& block,
     fetched = FetchedBlock{std::move(data), body - metadata_size};
   }
 
-  std::vector<BodyRange> ranges;
+  std::vector<FileRange> ranges;
   // The header decodes here only to find the buffers, the scan decodes it again
   if (!DecodeBlockHeader(block, fetched) ||
-      !ProjectedRanges(fetched.ptr + metadata_size, body_size, ranges)) {
-    ranges.clear();
-    ranges.push_back(BodyRange{0, body_size});
+      !ProjectedRanges(body_size, ranges)) {
+    ranges.assign(1, {.offset = 0, .size = body_size});
   }
   const auto body_start = block_start + metadata_size;
   for (const auto& range : ranges) {
     if (rows) {
-      ReadInPlace(body_start + range.begin, range.end - range.begin);
+      ReadInPlace(body_start + range.offset, range.size);
     } else {
-      reads.push_back(FileRead{body + range.begin, range.end - range.begin,
-                               body_start + range.begin});
+      reads.push_back(
+        FileRead{body + range.offset, range.size, body_start + range.offset});
     }
   }
 }

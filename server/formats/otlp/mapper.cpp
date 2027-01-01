@@ -98,14 +98,6 @@ void SerdeWrite(Context ctx, NullableNumber number) {
   }
 }
 
-template<typename T>
-std::string ToJson(const T& value) {
-  sdb::utils::JsonBuilder sb;
-  utils::JsonSink sink{sb};
-  irs::utils::WriteObject(sink, value);
-  return std::string{sb.View()};
-}
-
 std::string FormatTimestampNs(uint64_t unix_nano) {
   const auto seconds = static_cast<int64_t>(unix_nano / 1000000000ULL);
   const auto nanos = static_cast<uint32_t>(unix_nano % 1000000000ULL);
@@ -176,7 +168,7 @@ void SerdeWrite(Context ctx, const AnyValue* value) {
 }
 
 std::string AttributesToJson(const KeyValueList& attributes) {
-  return ToJson(SortedAttributes{&attributes});
+  return utils::ToJson(SortedAttributes{&attributes});
 }
 
 std::string BodyToText(const AnyValue* body) {
@@ -192,7 +184,7 @@ std::string BodyToText(const AnyValue* body) {
   if (std::holds_alternative<std::monostate>(body->value)) {
     return {};
   }
-  return ToJson(body);
+  return utils::ToJson(body);
 }
 
 const AnyValue* FindAttribute(const KeyValueList& attributes,
@@ -214,7 +206,7 @@ std::string EventsToJson(const duckdb::ArenaSpan<SpanEvent>& events) {
                      .name = event.name,
                      .timestamp = FormatTimestampNs(event.time_unix_nano)});
   }
-  return ToJson(items);
+  return utils::ToJson(items);
 }
 
 std::string LinksToJson(const duckdb::ArenaSpan<SpanLink>& links) {
@@ -226,7 +218,7 @@ std::string LinksToJson(const duckdb::ArenaSpan<SpanLink>& links) {
                      .trace_id = {link.trace_id.hex},
                      .trace_state = {link.trace_state}});
   }
-  return ToJson(items);
+  return utils::ToJson(items);
 }
 
 std::string ExemplarsToJson(const duckdb::ArenaSpan<Exemplar>& exemplars) {
@@ -239,7 +231,7 @@ std::string ExemplarsToJson(const duckdb::ArenaSpan<Exemplar>& exemplars) {
                      .trace_id = {exemplar.trace_id.hex},
                      .value = ExemplarNumber(exemplar)});
   }
-  return ToJson(items);
+  return utils::ToJson(items);
 }
 
 }  // namespace sdb::otel

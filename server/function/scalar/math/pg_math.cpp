@@ -49,7 +49,6 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/generic.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
@@ -62,13 +61,13 @@
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/date/date_bucket_rewrite.hpp"
 #include "server/function/scalar/date/date_part_reader.hpp"
+#include "server/function/scalar/random/random_state.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/optimizer/expression_rewriter.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression_binder.hpp"
-#include "server/session/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -97,37 +96,20 @@ void DroundFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     [](double x) -> double { return std::rint(x); });
 }
 
-struct RandomNormalLocalState : duckdb::FunctionLocalState {
-  explicit RandomNormalLocalState(uint64_t seed) : random_engine{0} {
-    random_engine.SetSeed(seed);
-  }
-
-  double Next(double mean, double stddev) {
-    const double u1 = 1.0 - random_engine.NextRandom();
-    const double u2 = random_engine.NextRandom();
-    return stddev * std::sqrt(-2.0 * std::log(u1)) *
-             std::sin(2.0 * std::numbers::pi * u2) +
-           mean;
-  }
-
-  duckdb::RandomEngine random_engine;
-};
-
-std::unique_ptr<duckdb::FunctionLocalState> RandomNormalInitLocalState(
-  duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
-  duckdb::FunctionData*) {
-  auto& random_engine =
-    ConnectionContext::Get(state.GetContext()).random_engine;
-  absl::MutexLock guard(random_engine.lock);
-  return std::make_unique<RandomNormalLocalState>(
-    random_engine.NextRandomInteger64());
+double NextNormal(duckdb::RandomEngine& random, double mean, double stddev) {
+  const double u1 = 1.0 - random.NextRandom();
+  const double u2 = random.NextRandom();
+  return stddev * std::sqrt(-2.0 * std::log(u1)) *
+           std::sin(2.0 * std::numbers::pi * u2) +
+         mean;
 }
 
 void RandomNormalFunction(duckdb::DataChunk& args,
                           duckdb::ExpressionState& state,
                           duckdb::Vector& result) {
-  auto& lstate = irs::utils::downCast<RandomNormalLocalState>(
-    *duckdb::ExecuteFunctionState::GetFunctionState(state));
+  auto& random = irs::utils::downCast<RandomState>(
+                   *duckdb::ExecuteFunctionState::GetFunctionState(state))
+                   .random;
   const auto count = args.size();
   std::array<duckdb::UnifiedVectorFormat, 2> params;
   for (duckdb::idx_t p = 0; p < args.ColumnCount(); ++p) {
@@ -147,7 +129,7 @@ void RandomNormalFunction(duckdb::DataChunk& args,
       value[p] = duckdb::UnifiedVectorFormat::GetData<double>(params[p])[idx];
     }
     if (valid) {
-      out.WriteValue(lstate.Next(value[0], value[1]));
+      out.WriteValue(NextNormal(random, value[0], value[1]));
     } else {
       out.WriteNull();
     }
@@ -1298,7 +1280,7 @@ void RegisterPgMathFunctions(duckdb::BuiltinFunctions& loader) {
         "random_normal",
         std::vector<duckdb::LogicalType>(arity, duckdb::LogicalType::DOUBLE),
         duckdb::LogicalType::DOUBLE, RandomNormalFunction};
-      func.SetInitStateCallback(RandomNormalInitLocalState);
+      func.SetInitStateCallback(InitRandomState);
       func.SetVolatile();
       random_normal_set.AddFunction(func);
     }

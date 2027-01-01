@@ -19,6 +19,8 @@ import DocCallout from "@site/src/components/DocCallout";
 
 SereneDB works with Apache Iceberg tables in two ways. `iceberg_scan` reads a single table from the path of its metadata file. An [Iceberg REST catalog](https://iceberg.apache.org/rest-catalog-spec/) attached with [`CREATE SERVER`](../../reference/sql/statements/create-server.md) gives you all tables of the catalog as schemas and tables, for reading and writing.
 
+On tables partitioned by a `REAL` or `DOUBLE` column, a single `DELETE` can remove matching rows from both the `NaN` partition and other partitions. Iceberg partition summaries record `NaN` in `contains_nan` and leave it out of the lower and upper bounds.
+
 ## Read one table with iceberg_scan
 
 <a id="credentials"></a>

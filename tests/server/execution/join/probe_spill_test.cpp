@@ -25,12 +25,14 @@
 #include <cstdint>
 #include <vector>
 
-#include "iresearch/types/value.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
-#include "server/execution/collection/partitioned_column_data.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/validity_mask.hpp"
+#include "server/execution/collection/column_data_scan_states.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
+#include "server/execution/join/probe_spill.hpp"
 #include "server/session/connection.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -43,12 +45,15 @@ constexpr duckdb::idx_t kThreads = 2;
 
 }  // namespace
 
-TEST(PartitionedColumnData, EveryRowGoesIntoThePartitionOfItsHash) {
+TEST(ProbeSpill, EveryChosenRowGoesIntoThePartitionOfItsHash) {
   duckdb::Connection connection;
   const std::vector<duckdb::LogicalType> types{duckdb::LogicalType::BIGINT,
                                                duckdb::LogicalType::HASH};
   duckdb::DataChunk chunk;
-  chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+  chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
+                   std::vector<duckdb::LogicalType>{types.front()});
+  duckdb::Vector hashes{types.back()};
+  duckdb::SelectionVector chosen{STANDARD_VECTOR_SIZE};
 
   for (const auto radix_bits : kRadixBits) {
     SCOPED_TRACE(radix_bits);
@@ -57,62 +62,72 @@ TEST(PartitionedColumnData, EveryRowGoesIntoThePartitionOfItsHash) {
     const auto hash_of = [&](duckdb::idx_t partition) {
       return partition << duckdb::RadixPartitioning::Shift(radix_bits);
     };
-    duckdb::RadixPartitionedColumnData data{*connection.context, types,
-                                            radix_bits, 1};
+    duckdb::ProbeSpill spill{*connection.context, types, radix_bits};
     std::vector<duckdb::hash_t> hash_of_row;
-    const auto fill = [&](duckdb::idx_t count, auto&& partition_of) {
+    std::vector<int64_t> expected;
+    const auto append = [&](duckdb::ProbeSpill::Local& local,
+                            duckdb::idx_t count, duckdb::idx_t step,
+                            auto&& partition_of) {
       chunk.Reset();
       auto* rows = duckdb::FlatVector::GetDataMutable<int64_t>(chunk.data[0]);
-      auto* hashes =
-        duckdb::FlatVector::GetDataMutable<duckdb::hash_t>(chunk.data[1]);
+      auto* hash = duckdb::FlatVector::GetDataMutable<duckdb::hash_t>(hashes);
+      duckdb::idx_t chosen_count = 0;
       for (duckdb::idx_t i = 0; i < count; ++i) {
         const duckdb::idx_t row = hash_of_row.size();
         rows[i] = static_cast<int64_t>(row);
-        hashes[i] = hash_of_row.emplace_back(hash_of(partition_of(row)));
+        hash[i] = hash_of_row.emplace_back(hash_of(partition_of(row)));
+        if (i % step == 0) {
+          chosen.set_index(chosen_count++, i);
+          expected.push_back(rows[i]);
+        }
       }
       chunk.SetChildCardinality(count);
+      spill.Append(local, chunk, hashes, chosen, chosen_count);
     };
 
     for (duckdb::idx_t thread = 0; thread < kThreads; ++thread) {
-      auto local = data.CreateShared();
-      duckdb::PartitionedColumnDataAppendState state;
-      local->InitializeAppendState(state);
+      auto& local = spill.RegisterThread();
       for (const auto count : kChunkSizes) {
-        fill(count, [&](duckdb::idx_t row) {
-          return absl::StableHash(row) % partition_count;
-        });
-        local->Append(state, chunk);
-        fill(count, [](duckdb::idx_t row) { return row % 2; });
-        local->Append(state, chunk);
-        fill(count, [&](duckdb::idx_t) { return partition_count - 1; });
-        local->Append(state, chunk);
-        fill(count, [&](duckdb::idx_t) { return partition_count / 2; });
-        chunk.data[1].Reference(duckdb::Value::UBIGINT(hash_of_row.back()),
-                                duckdb::count_t{count});
-        local->Append(state, chunk);
-      }
-      local->FlushAppendState(state);
-      data.Combine(*local);
-    }
-
-    std::vector<int64_t> found;
-    auto& partitions = data.GetPartitions();
-    ASSERT_EQ(partitions.size(), partition_count);
-    for (duckdb::idx_t partition = 0; partition < partition_count;
-         ++partition) {
-      for (auto& part : partitions[partition]->Chunks()) {
-        const auto* rows = duckdb::FlatVector::GetData<int64_t>(part.data[0]);
-        const auto* hashes =
-          duckdb::FlatVector::GetData<duckdb::hash_t>(part.data[1]);
-        for (duckdb::idx_t i = 0; i < part.size(); ++i) {
-          EXPECT_EQ(hashes[i], hash_of(partition)) << rows[i];
-          EXPECT_EQ(hashes[i], hash_of_row[rows[i]]) << rows[i];
-          found.push_back(rows[i]);
+        for (const duckdb::idx_t step : {1, 3}) {
+          append(local, count, step, [&](duckdb::idx_t row) {
+            return absl::StableHash(row) % partition_count;
+          });
+          append(local, count, step, [](duckdb::idx_t row) { return row % 2; });
+          append(local, count, step,
+                 [&](duckdb::idx_t) { return partition_count - 1; });
         }
       }
+      append(local, 0, 1, [](duckdb::idx_t) { return duckdb::idx_t{0}; });
     }
-    std::vector<int64_t> expected(hash_of_row.size());
-    absl::c_iota(expected, int64_t{0});
+    spill.RegisterThread();
+    spill.Finalize();
+
+    std::vector<int64_t> found;
+    duckdb::DataChunk part;
+    part.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+    for (duckdb::idx_t partition = 0; partition < partition_count;
+         ++partition) {
+      duckdb::ValidityMask current{partition_count};
+      current.SetAllInvalid(partition_count);
+      current.SetValid(partition);
+      spill.PrepareNextProbe(current);
+      auto& consumer = spill.Consumer();
+      duckdb::ColumnDataConsumerScanState state;
+      state.current_chunk_state.properties =
+        duckdb::ColumnDataScanProperties::ALLOW_ZERO_COPY;
+      while (consumer.AssignChunk(state)) {
+        consumer.ScanChunk(state, part);
+        const auto* rows = duckdb::FlatVector::GetData<int64_t>(part.data[0]);
+        const auto* hash =
+          duckdb::FlatVector::GetData<duckdb::hash_t>(part.data[1]);
+        for (duckdb::idx_t i = 0; i < part.size(); ++i) {
+          EXPECT_EQ(hash[i], hash_of(partition)) << rows[i];
+          EXPECT_EQ(hash[i], hash_of_row[rows[i]]) << rows[i];
+          found.push_back(rows[i]);
+        }
+        consumer.FinishChunk(state);
+      }
+    }
     absl::c_sort(found);
     EXPECT_EQ(found, expected);
   }

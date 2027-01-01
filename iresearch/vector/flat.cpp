@@ -18,6 +18,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
@@ -291,12 +292,13 @@ void StandardVectorBuffer::ScatterArrays(const_data_ptr_t source,
                                          const SelectionVector& source_sel,
                                          const SelectionVector& target_sel,
                                          idx_t copy_count, idx_t array_size) {
+  SDB_ASSERT(target_sel.IsSet());
   const auto* const from = source_sel.data();
   const auto* const to = target_sel.data();
   CopyItems(
     data_ptr, source, copy_count, array_size * type_size,
     [=](idx_t i, idx_t item) { return (from ? from[i] : i) * item; },
-    [=](idx_t i) { return to ? to[i] : i; });
+    [=](idx_t i) { return idx_t{to[i]}; });
 }
 
 void StandardVectorBuffer::CopyLists(const_data_ptr_t source,

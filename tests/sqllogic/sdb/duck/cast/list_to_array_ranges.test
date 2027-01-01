@@ -65,6 +65,27 @@ i	pair
 4	{10,NULL}
 
 query
+SELECT i, TRY_CAST(v AS INT[2]) AS pair
+FROM (VALUES (1, [1]::BIGINT[]), (2, [2, 3]), (3, []), (4, [4, 5, 6]), (5, [7, 8])) t(i, v) ORDER BY i;
+----
+i	pair
+1	NULL
+2	{2,3}
+3	NULL
+4	NULL
+5	{7,8}
+
+query
+SELECT count(*) AS n, count(none::INT[2]) AS pairs, bool_and((half::BIGINT[2])[1] = i + 1) AS halves
+FROM (
+    SELECT i, CASE WHEN i < 0 THEN [i, i] END AS none, CASE WHEN i % 2 = 0 THEN ([i, i + 1, i + 2])[2:3] END AS half
+    FROM range(3000) t(i)
+) s;
+----
+n	pairs	halves
+3000	0	t
+
+query
 SELECT count(*) AS n, bool_and(pair[1] = i AND pair[2] = i + 1) AS matches
 FROM (SELECT i, [i, i + 1]::BIGINT[2] AS pair FROM range(4097) t(i) ORDER BY i DESC) s;
 ----

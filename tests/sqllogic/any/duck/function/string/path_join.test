@@ -72,6 +72,9 @@ SELECT path_join('s3://foo', 'az://foo');
 statement error incompatible paths
 SELECT path_join('dir', '/abs/path');
 
+statement error incompatible paths: "/abs" onto "\."
+SELECT path_join('', '/abs');
+
 # empty and NULL checks
 
 statement error No function matches

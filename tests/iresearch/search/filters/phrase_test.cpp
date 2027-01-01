@@ -161,11 +161,9 @@ TEST(ExpandedSlotsCollectorTest, CollectsExpandedTermsInTermOrder) {
   irs::ExpandedSlotsCollector collector{&scorer, 0, 1, arena, kThreads};
 
   for (size_t i = kTerms; i-- != 0;) {
-    const auto term = absl::StrCat("term", 100 + i);
-    auto& counter = collector.Expanded(
-      i % kThreads,
-      0)[irs::bstring{irs::ViewCast<irs::byte_type>(std::string_view{term})}];
-    counter.docs_with_term = i + 1;
+    const auto text = absl::StrCat("term", 100 + i);
+    const auto term = irs::ViewCast<irs::byte_type>(std::string_view{text});
+    collector.Expanded(i % kThreads, 0)[term].docs_with_term = i + 1;
   }
   collector.Finish(arena);
 

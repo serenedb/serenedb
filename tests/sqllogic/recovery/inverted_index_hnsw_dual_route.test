@@ -41,7 +41,7 @@ SET sdb_hnsw_ef_search = 8;
 
 
 statement ok
-SET sdb_faults = 'irs::HnswReadsColumns';
+SET GLOBAL sdb_faults = 'irs::HnswReadsColumns';
 
 
 statement error
@@ -71,7 +71,7 @@ db error: ERROR: intentional debug error
 
 
 statement ok
-SET sdb_faults = '-irs::HnswReadsColumns';
+SET GLOBAL sdb_faults = '-irs::HnswReadsColumns';
 
 
 query
@@ -84,7 +84,7 @@ rows	kept
 
 
 statement ok
-SET sdb_faults = 'irs::HnswColumnsStalled';
+SET GLOBAL sdb_faults = 'irs::HnswColumnsStalled';
 
 
 query
@@ -104,7 +104,7 @@ db error: ERROR: intentional debug error
 
 
 statement ok
-SET sdb_faults = '-irs::HnswColumnsStalled';
+SET GLOBAL sdb_faults = '-irs::HnswColumnsStalled';
 
 
 query
@@ -117,7 +117,7 @@ count
 
 
 statement ok
-SET sdb_faults = 'irs::HnswReadsColumns';
+SET GLOBAL sdb_faults = 'irs::HnswReadsColumns';
 
 
 statement ok
@@ -149,4 +149,4 @@ db error: ERROR: intentional debug error
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

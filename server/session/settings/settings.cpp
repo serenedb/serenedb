@@ -45,6 +45,11 @@ const duckdb::ConfigurationOption& StoredAs(
 
 void RefuseInBlock(duckdb::ClientContext& context, std::string_view name,
                    duckdb::SetScope scope, std::string_view change) {
+#ifdef SDB_FAULT_INJECTION
+  if (name == duckdb::SdbFaultsSetting::Name) {
+    return;
+  }
+#endif
   if (scope == duckdb::SetScope::GLOBAL &&
       ConnectionContext::Get(context).Session().InTransactionBlock()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

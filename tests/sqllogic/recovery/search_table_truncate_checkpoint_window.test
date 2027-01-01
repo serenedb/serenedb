@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TABLE tcw (id BIGINT, body TEXT)
@@ -17,7 +17,7 @@ statement ok
 VACUUM (FLUSH_TABLE) tcw;
 
 statement ok
-SET sdb_faults = 'pause_search_commit_before_irs';
+SET GLOBAL sdb_faults = 'pause_search_commit_before_irs';
 
 connection truncator
 statement async ok
@@ -25,7 +25,7 @@ TRUNCATE tcw;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_commit_before_irs:parked';
+SET GLOBAL sdb_faults = '-pause_search_commit_before_irs:parked';
 
 connection checkpointer
 statement ok
@@ -33,7 +33,7 @@ CHECKPOINT;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_commit_before_irs:release';
+SET GLOBAL sdb_faults = 'pause_search_commit_before_irs:release';
 
 wait
 
@@ -62,7 +62,7 @@ INSERT INTO tcw_rows SELECT i, repeat('x', 100) FROM range(100) t(i);
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_commit_before_irs';
+SET GLOBAL sdb_faults = 'pause_search_commit_before_irs';
 
 connection truncator
 statement async error connection closed
@@ -70,7 +70,7 @@ TRUNCATE tcw;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_commit_before_irs:parked';
+SET GLOBAL sdb_faults = '-pause_search_commit_before_irs:parked';
 
 connection checkpointer
 statement ok
@@ -78,7 +78,7 @@ CHECKPOINT;
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection default
 statement error connection closed

@@ -10,15 +10,15 @@ INSERT INTO srp SELECT i, 'fox' FROM generate_series(1, 10) s(i)
 
 
 statement ok
-SET sdb_faults = 'search_compaction_before_selection'
+SET GLOBAL sdb_faults = 'search_compaction_before_selection'
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_compaction_before_selection:parked'
+SET GLOBAL sdb_faults = '-search_compaction_before_selection:parked'
 
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet'
+SET GLOBAL sdb_faults = 'shutdown_on_packet'
 
 
 statement error connection closed

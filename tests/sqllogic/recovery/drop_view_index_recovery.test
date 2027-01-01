@@ -47,7 +47,7 @@ count
 
 skipif pg-wire-extended
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 skipif pg-wire-extended
 statement error connection closed
@@ -55,7 +55,7 @@ SELECT 1;
 
 onlyif pg-wire-extended
 statement error connection closed
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 # Across a restart the index must stay gone (no orphaned definition row gets
 # resurrected), and recreating the same names must work cleanly.

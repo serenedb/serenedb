@@ -60,7 +60,7 @@ SELECT pg_sleep(4.5);
 
 # a VACUUM merge parked in its first part takes the only slot
 statement ok
-SET sdb_faults = 'pause_merge_unit';
+SET GLOBAL sdb_faults = 'pause_merge_unit';
 
 connection vacuum
 statement async ok
@@ -68,7 +68,7 @@ VACUUM (COMPACT_TABLE) cms_vacuumed;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_merge_unit:parked';
+SET GLOBAL sdb_faults = '-pause_merge_unit:parked';
 
 # the second check of each quiet table would settle it: the limit holds all three back
 query ok retry 80 backoff 250ms
@@ -88,12 +88,12 @@ written
 0
 
 statement ok
-SET sdb_faults = 'pause_merge_unit:release';
+SET GLOBAL sdb_faults = 'pause_merge_unit:release';
 
 wait
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query ok retry 80 backoff 250ms
 SELECT count(*) AS written FROM sdb_merges_history

@@ -72,12 +72,10 @@ static bool TryConvertUsualForm(const char* str, idx_t len, timestamp_t& result,
   if (end == len) {
     return true;
   }
-  int hh = 0;
-  int mm = 0;
-  int ss = 0;
+  int32_t offset = 0;
   if (str[end] == 'Z') {
     end++;
-  } else if (!Timestamp::TryParseUTCOffset(str, end, len, hh, mm, ss, false)) {
+  } else if (!Timestamp::TryParseUTCOffset(str, end, len, offset)) {
     return false;
   }
   if (end != len) {
@@ -85,9 +83,7 @@ static bool TryConvertUsualForm(const char* str, idx_t len, timestamp_t& result,
   }
   has_offset = true;
   if (use_offset) {
-    result.value -= hh * Interval::MICROS_PER_HOUR +
-                    mm * Interval::MICROS_PER_MINUTE +
-                    ss * Interval::MICROS_PER_SEC;
+    result.value -= offset * Interval::MICROS_PER_SEC;
   }
   return true;
 }

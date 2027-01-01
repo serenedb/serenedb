@@ -99,14 +99,7 @@ void Bignum::Verify(const bignum_t& input) {
 #endif
 }
 void Bignum::SetHeader(char* blob, uint64_t number_of_bytes, bool is_negative) {
-  uint32_t header = static_cast<uint32_t>(number_of_bytes);
-  // Set MSBit of 3rd byte
-  header |= 0x00800000;
-  if (is_negative) {
-    header = ~header;
-  }
-  // we ignore MSByte  of header.
-  // write the 3 bytes to blob.
+  const auto header = Header(number_of_bytes, is_negative);
   blob[0] = static_cast<char>(header >> 16);
   blob[1] = static_cast<char>(header >> 8 & 0xFF);
   blob[2] = static_cast<char>(header & 0xFF);
@@ -316,9 +309,10 @@ std::string Bignum::VarcharToBignum(const string_t& value) {
       ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
       ERR_MSG("Could not convert string '", value.AsView(), "' to Bignum"));
   }
+  const auto size = BlobSize(number.words);
   std::string result;
   result.resize_and_overwrite(
-    BlobSize(number.words), [&](char* blob, size_t size) {
+    std::max(size, string_t::INLINE_LENGTH), [&](char* blob, size_t) {
       WriteBlob(number.words, number.is_negative, blob, size);
       return size;
     });

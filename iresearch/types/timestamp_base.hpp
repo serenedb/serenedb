@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <utility>
 
 namespace duckdb {
 
@@ -29,20 +30,19 @@ struct timestamp_base_t {  // NOLINT
   int64_t value;
 
   timestamp_base_t() = default;
-  explicit inline constexpr timestamp_base_t(int64_t value) : value(value) {}
+  explicit constexpr timestamp_base_t(int64_t value) : value(value) {}
 
   // Allow explicit conversion of same precision types
   using not_zone = timestamp_base_t<P, !Z>;
-  explicit inline constexpr timestamp_base_t(const not_zone& nz)
-    : value(nz.value) {}
+  explicit constexpr timestamp_base_t(const not_zone& nz) : value(nz.value) {}
 
-  inline timestamp_base_t& operator=(int64_t input) {
+  timestamp_base_t& operator=(int64_t input) {
     value = input;
     return *this;
   }
 
   // explicit conversion
-  explicit inline operator int64_t() const { return value; }
+  explicit operator int64_t() const { return value; }
 
   // comparison operators
   auto operator<=>(const timestamp_base_t& rhs) const = default;
@@ -90,58 +90,15 @@ using timestamp_ns_t = timestamp_base_t<1000000000, false>;
 //! since 1970-01-01 (UTC). It is physically the same as timestamp_t, both hold
 //! microseconds since epoch.
 using timestamp_tz_t = timestamp_base_t<1000000, true>;
-using timestamp_tz_us_t = timestamp_base_t<1000000, true>;
 
 //! Type used to represent TIMESTAMPTZ_NS. timestamp_tz_ns_t holds the
 //! nanooseconds since 1970-01-01 (UTC). It is physically the same as
 //! timestamp_ns_t, both hold nanoseconds since epoch.
 using timestamp_tz_ns_t = timestamp_base_t<1000000000, true>;
 
+template<typename H, int64_t P, bool Z>
+H AbslHashValue(H state, const timestamp_base_t<P, Z>& value) {
+  return H::combine(std::move(state), value.value);
+}
+
 }  // namespace duckdb
-namespace std {
-
-//! Timestamp
-template<>
-struct hash<duckdb::timestamp_t> {
-  std::size_t operator()(const duckdb::timestamp_t& k) const {
-    using std::hash;
-    return hash<int64_t>()((int64_t)k);
-  }
-};
-template<>
-struct hash<duckdb::timestamp_ms_t> {
-  std::size_t operator()(const duckdb::timestamp_ms_t& k) const {
-    using std::hash;
-    return hash<int64_t>()((int64_t)k);
-  }
-};
-template<>
-struct hash<duckdb::timestamp_ns_t> {
-  std::size_t operator()(const duckdb::timestamp_ns_t& k) const {
-    using std::hash;
-    return hash<int64_t>()((int64_t)k);
-  }
-};
-template<>
-struct hash<duckdb::timestamp_sec_t> {
-  std::size_t operator()(const duckdb::timestamp_sec_t& k) const {
-    using std::hash;
-    return hash<int64_t>()((int64_t)k);
-  }
-};
-template<>
-struct hash<duckdb::timestamp_tz_t> {
-  std::size_t operator()(const duckdb::timestamp_tz_t& k) const {
-    using std::hash;
-    return hash<int64_t>()((int64_t)k);
-  }
-};
-template<>
-struct hash<duckdb::timestamp_tz_ns_t> {
-  std::size_t operator()(const duckdb::timestamp_tz_ns_t& k) const {
-    using std::hash;
-    return hash<int64_t>()((int64_t)k);
-  }
-};
-
-}  // namespace std

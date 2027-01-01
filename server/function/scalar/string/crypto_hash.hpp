@@ -27,8 +27,7 @@
 #include "server/function/scalar_function.hpp"
 #include "server/function/set.hpp"
 
-namespace duckdb {
-namespace crypto_hash_scalar {
+namespace duckdb::crypto_hash_scalar {
 
 template<typename Hash>
 struct LocalState : public FunctionLocalState {
@@ -153,8 +152,8 @@ ScalarFunction HashFunction(Identifier name, const Identifier& parameter,
                             const LogicalType& type,
                             const LogicalType& result_type,
                             scalar_function_t function) {
-  ScalarFunction fun(std::move(name), {}, result_type, function, nullptr,
-                     nullptr, InitLocalState<Hash>);
+  ScalarFunction fun(std::move(name), {}, result_type, std::move(function),
+                     nullptr, nullptr, InitLocalState<Hash>);
   fun.GetSignature().AddParameter(parameter, type);
   return fun;
 }
@@ -163,7 +162,7 @@ template<typename Hash>
 ScalarFunctionSet HashFunctions(const Identifier& name,
                                 const Identifier& string_parameter,
                                 const LogicalType& result_type,
-                                scalar_function_t function) {
+                                const scalar_function_t& function) {
   ScalarFunctionSet set(name);
   set.AddFunction(HashFunction<Hash>(
     name, string_parameter, LogicalType::VARCHAR, result_type, function));
@@ -172,5 +171,4 @@ ScalarFunctionSet HashFunctions(const Identifier& name,
   return set;
 }
 
-}  // namespace crypto_hash_scalar
-}  // namespace duckdb
+}  // namespace duckdb::crypto_hash_scalar

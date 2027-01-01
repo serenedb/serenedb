@@ -37,7 +37,6 @@
 #include <array>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <string>
 
@@ -45,6 +44,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/math/shuffle.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 
 namespace irs::pg {
 namespace {
@@ -55,72 +55,90 @@ constexpr std::string_view kUriDesignator = "postgresql://";
 constexpr std::string_view kShortUriDesignator = "postgres://";
 constexpr size_t kScramKeyLen = 32;
 
-struct Keyword {
-  std::string_view name;
-  const char* envvar;
-  const char* compiled;
-  bool secret = false;
+constexpr ConnOption kOptions[] = {
+  {.name = "service", .envvar = "PGSERVICE", .server_file = true},
+  {.name = "user", .envvar = "PGUSER", .any_owner = true},
+  {.name = "password",
+   .envvar = "PGPASSWORD",
+   .secret = true,
+   .any_owner = true},
+  {.name = "passfile", .envvar = "PGPASSFILE", .server_file = true},
+  {.name = "channel_binding",
+   .envvar = "PGCHANNELBINDING",
+   .compiled = "prefer",
+   .any_owner = true},
+  {.name = "connect_timeout", .envvar = "PGCONNECT_TIMEOUT", .any_owner = true},
+  {.name = "dbname", .envvar = "PGDATABASE", .any_owner = true},
+  {.name = "host", .envvar = "PGHOST", .any_owner = true},
+  {.name = "hostaddr", .envvar = "PGHOSTADDR", .any_owner = true},
+  {.name = "port", .envvar = "PGPORT", .compiled = "5432", .any_owner = true},
+  {.name = "client_encoding", .envvar = "PGCLIENTENCODING", .any_owner = true},
+  {.name = "options", .envvar = "PGOPTIONS", .compiled = "", .any_owner = true},
+  {.name = "application_name", .envvar = "PGAPPNAME", .any_owner = true},
+  {.name = "fallback_application_name"},
+  {.name = "keepalives", .any_owner = true},
+  {.name = "keepalives_idle", .any_owner = true},
+  {.name = "keepalives_interval", .any_owner = true},
+  {.name = "keepalives_count", .any_owner = true},
+  {.name = "tcp_user_timeout", .any_owner = true},
+  {.name = "sslmode",
+   .envvar = "PGSSLMODE",
+   .compiled = "prefer",
+   .any_owner = true},
+  {.name = "sslnegotiation",
+   .envvar = "PGSSLNEGOTIATION",
+   .compiled = "postgres",
+   .any_owner = true},
+  {.name = "sslcompression",
+   .envvar = "PGSSLCOMPRESSION",
+   .compiled = "0",
+   .any_owner = true},
+  {.name = "sslcert", .envvar = "PGSSLCERT", .server_file = true},
+  {.name = "sslkey", .envvar = "PGSSLKEY", .server_file = true},
+  {.name = "sslcertmode", .envvar = "PGSSLCERTMODE"},
+  {.name = "sslpassword", .secret = true},
+  {.name = "sslrootcert", .envvar = "PGSSLROOTCERT"},
+  {.name = "sslcrl", .envvar = "PGSSLCRL", .server_file = true},
+  {.name = "sslcrldir", .envvar = "PGSSLCRLDIR", .server_file = true},
+  {.name = "sslsni", .envvar = "PGSSLSNI", .compiled = "1", .any_owner = true},
+  {.name = "requirepeer", .envvar = "PGREQUIREPEER"},
+  {.name = "require_auth", .envvar = "PGREQUIREAUTH"},
+  {.name = "min_protocol_version",
+   .envvar = "PGMINPROTOCOLVERSION",
+   .any_owner = true},
+  {.name = "max_protocol_version",
+   .envvar = "PGMAXPROTOCOLVERSION",
+   .any_owner = true},
+  {.name = "ssl_min_protocol_version",
+   .envvar = "PGSSLMINPROTOCOLVERSION",
+   .compiled = "TLSv1.2",
+   .any_owner = true},
+  {.name = "ssl_max_protocol_version",
+   .envvar = "PGSSLMAXPROTOCOLVERSION",
+   .any_owner = true},
+  {.name = "gssencmode", .envvar = "PGGSSENCMODE", .compiled = "disable"},
+  {.name = "krbsrvname", .envvar = "PGKRBSRVNAME", .compiled = "postgres"},
+  {.name = "gsslib", .envvar = "PGGSSLIB"},
+  {.name = "gssdelegation", .envvar = "PGGSSDELEGATION", .compiled = "0"},
+  {.name = "replication"},
+  {.name = "target_session_attrs",
+   .envvar = "PGTARGETSESSIONATTRS",
+   .compiled = "any",
+   .any_owner = true},
+  {.name = "load_balance_hosts",
+   .envvar = "PGLOADBALANCEHOSTS",
+   .compiled = "disable",
+   .any_owner = true},
+  {.name = "scram_client_key", .secret = true},
+  {.name = "scram_server_key", .secret = true},
+  {.name = "oauth_issuer"},
+  {.name = "oauth_client_id"},
+  {.name = "oauth_client_secret", .secret = true},
+  {.name = "oauth_scope"},
+  {.name = "sslkeylogfile", .server_file = true},
 };
 
-constexpr Keyword kKeywords[] = {
-  {"service", "PGSERVICE", nullptr},
-  {"user", "PGUSER", nullptr},
-  {"password", "PGPASSWORD", nullptr, true},
-  {"passfile", "PGPASSFILE", nullptr},
-  {"channel_binding", "PGCHANNELBINDING", "prefer"},
-  {"connect_timeout", "PGCONNECT_TIMEOUT", nullptr},
-  {"dbname", "PGDATABASE", nullptr},
-  {"host", "PGHOST", nullptr},
-  {"hostaddr", "PGHOSTADDR", nullptr},
-  {"port", "PGPORT", "5432"},
-  {"client_encoding", "PGCLIENTENCODING", nullptr},
-  {"options", "PGOPTIONS", ""},
-  {"application_name", "PGAPPNAME", nullptr},
-  {"fallback_application_name", nullptr, nullptr},
-  {"keepalives", nullptr, nullptr},
-  {"keepalives_idle", nullptr, nullptr},
-  {"keepalives_interval", nullptr, nullptr},
-  {"keepalives_count", nullptr, nullptr},
-  {"tcp_user_timeout", nullptr, nullptr},
-  {"sslmode", "PGSSLMODE", "prefer"},
-  {"sslnegotiation", "PGSSLNEGOTIATION", "postgres"},
-  {"sslcompression", "PGSSLCOMPRESSION", "0"},
-  {"sslcert", "PGSSLCERT", nullptr},
-  {"sslkey", "PGSSLKEY", nullptr},
-  {"sslcertmode", "PGSSLCERTMODE", nullptr},
-  {"sslpassword", nullptr, nullptr, true},
-  {"sslrootcert", "PGSSLROOTCERT", nullptr},
-  {"sslcrl", "PGSSLCRL", nullptr},
-  {"sslcrldir", "PGSSLCRLDIR", nullptr},
-  {"sslsni", "PGSSLSNI", "1"},
-  {"requirepeer", "PGREQUIREPEER", nullptr},
-  {"require_auth", "PGREQUIREAUTH", nullptr},
-  {"min_protocol_version", "PGMINPROTOCOLVERSION", nullptr},
-  {"max_protocol_version", "PGMAXPROTOCOLVERSION", nullptr},
-  {"ssl_min_protocol_version", "PGSSLMINPROTOCOLVERSION", "TLSv1.2"},
-  {"ssl_max_protocol_version", "PGSSLMAXPROTOCOLVERSION", nullptr},
-  {"gssencmode", "PGGSSENCMODE", "disable"},
-  {"krbsrvname", "PGKRBSRVNAME", "postgres"},
-  {"gsslib", "PGGSSLIB", nullptr},
-  {"gssdelegation", "PGGSSDELEGATION", "0"},
-  {"replication", nullptr, nullptr},
-  {"target_session_attrs", "PGTARGETSESSIONATTRS", "any"},
-  {"load_balance_hosts", "PGLOADBALANCEHOSTS", "disable"},
-  {"scram_client_key", nullptr, nullptr, true},
-  {"scram_server_key", nullptr, nullptr, true},
-  {"oauth_issuer", nullptr, nullptr},
-  {"oauth_client_id", nullptr, nullptr},
-  {"oauth_client_secret", nullptr, nullptr, true},
-  {"oauth_scope", nullptr, nullptr},
-  {"sslkeylogfile", nullptr, nullptr},
-};
-
-constexpr std::string_view kServerFiles[] = {
-  "passfile", "service",   "sslcert",       "sslkey",
-  "sslcrl",   "sslcrldir", "sslkeylogfile",
-};
-
-using Values = std::array<std::optional<std::string>, std::size(kKeywords)>;
+using Values = std::array<std::optional<std::string>, std::size(kOptions)>;
 
 [[noreturn]] void InvalidConnInfo(std::string_view reason) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(reason));
@@ -132,8 +150,8 @@ using Values = std::array<std::optional<std::string>, std::size(kKeywords)>;
 }
 
 std::optional<size_t> FindKeyword(std::string_view name) {
-  for (size_t i = 0; i != std::size(kKeywords); ++i) {
-    if (kKeywords[i].name == name) {
+  for (size_t i = 0; i != std::size(kOptions); ++i) {
+    if (kOptions[i].name == name) {
       return i;
     }
   }
@@ -212,7 +230,7 @@ void ParseUriParameters(std::string_view params, Values& values) {
     }
     const auto raw_keyword = parameter.substr(0, separator);
     const auto raw_value = parameter.substr(separator + 1);
-    if (raw_value.find('=') != std::string_view::npos) {
+    if (raw_value.contains('=')) {
       InvalidConnInfo(absl::StrCat(
         "extra key/value separator \"=\" in URI query parameter: \"",
         raw_keyword, "\""));
@@ -343,13 +361,14 @@ Values ParseValues(std::string_view conninfo) {
 
 bool ParseServiceFile(const std::string& path, std::string_view service,
                       Values& values) {
-  std::ifstream file{path};
-  if (!file) {
+  const auto content = ReadFile(path);
+  if (!content) {
     InvalidConnInfo(absl::StrCat("service file \"", path, "\" not found"));
   }
   bool found = false;
-  std::string line;
-  for (int number = 1; std::getline(file, line); ++number) {
+  int number = 0;
+  for (const std::string_view line : absl::StrSplit(*content, '\n')) {
+    ++number;
     const auto text = absl::StripAsciiWhitespace(line);
     if (text.empty() || text.front() == '#') {
       continue;
@@ -383,7 +402,7 @@ bool ParseServiceFile(const std::string& path, std::string_view service,
                                    "\", line ", number));
     }
     if (!values[*index]) {
-      values[*index] = std::string{text.substr(separator + 1)};
+      values[*index] = text.substr(separator + 1);
     }
   }
   return found;
@@ -421,12 +440,12 @@ void ApplyService(Values& values, bool use_defaults) {
 void ApplyDefaults(Values& values, bool use_defaults) {
   ApplyService(values, use_defaults);
   bool sslmode_default = false;
-  for (size_t i = 0; i != std::size(kKeywords); ++i) {
+  for (size_t i = 0; i != std::size(kOptions); ++i) {
     auto& value = values[i];
     if (value) {
       continue;
     }
-    const auto& keyword = kKeywords[i];
+    const auto& keyword = kOptions[i];
     if (use_defaults && keyword.envvar) {
       if (const char* env = std::getenv(keyword.envvar)) {
         value = env;
@@ -751,9 +770,11 @@ std::optional<std::string_view> MatchPassField(std::string_view& line,
 
 }  // namespace
 
+std::span<const ConnOption> ConnOptions() noexcept { return kOptions; }
+
 std::string HomeFile(std::string_view name) {
   const char* home = std::getenv("HOME");
-  if (home == nullptr || *home == '\0') {
+  if (!home || *home == '\0') {
     return {};
   }
   return absl::StrCat(home, "/", name);
@@ -768,15 +789,15 @@ bool NamesServerFiles(std::string_view conninfo) {
   Values values;
   try {
     values = ParseValues(conninfo);
-  } catch (const SqlException&) {
+  } catch (const irs::SqlError&) {
     return false;
   }
   if (const auto& root = values[KeywordIndex("sslrootcert")];
       root && *root != "system") {
     return true;
   }
-  return absl::c_any_of(kServerFiles, [&](std::string_view keyword) {
-    return IsSet(values, keyword);
+  return absl::c_any_of(kOptions, [&](const ConnOption& option) {
+    return option.server_file && IsSet(values, option.name);
   });
 }
 
@@ -848,7 +869,7 @@ std::vector<ConnInfoValue> ConnInfoValues(std::string_view conninfo) {
     values, [](const auto& value) { return static_cast<bool>(value); })));
   for (size_t i = 0; i != values.size(); ++i) {
     if (values[i]) {
-      named.emplace_back(kKeywords[i].name, std::move(*values[i]));
+      named.emplace_back(kOptions[i].name, std::move(*values[i]));
     }
   }
   return named;
@@ -862,7 +883,7 @@ std::string WithoutSecrets(std::string_view conninfo) {
     if (!values[i]) {
       continue;
     }
-    if (kKeywords[i].secret) {
+    if (kOptions[i].secret) {
       left_out = true;
       continue;
     }
@@ -870,7 +891,7 @@ std::string WithoutSecrets(std::string_view conninfo) {
     const bool plain = !value.empty() && absl::c_none_of(value, [](char c) {
       return IsSpace(c) || c == '\'' || c == '\\';
     });
-    absl::StrAppend(&text, text.empty() ? "" : " ", kKeywords[i].name, "=",
+    absl::StrAppend(&text, text.empty() ? "" : " ", kOptions[i].name, "=",
                     plain ? "" : "'",
                     absl::StrReplaceAll(value, {{"\\", "\\\\"}, {"'", "\\'"}}),
                     plain ? "" : "'");
@@ -1066,10 +1087,9 @@ std::string PasswordFromFile(const ConnInfo& conninfo, const ConnHost& host) {
              "(0600) or less");
     return {};
   }
-  std::ifstream file{conninfo.passfile};
-  std::string line;
-  while (std::getline(file, line)) {
-    std::string_view rest = absl::StripTrailingAsciiWhitespace(line);
+  const auto content = ReadFile(conninfo.passfile).value_or("");
+  for (const std::string_view line : absl::StrSplit(content, '\n')) {
+    auto rest = absl::StripTrailingAsciiWhitespace(line);
     if (rest.empty() || rest.front() == '#') {
       continue;
     }

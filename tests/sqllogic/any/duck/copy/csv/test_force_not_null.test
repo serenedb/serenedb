@@ -53,22 +53,45 @@ COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/force_not_null.csv' (FORC
 <slt:ignore>"force_not_null" expects a column list or * as parameter<slt:ignore>
 
 
+onlyif duckdb
 statement error "force_not_null" expected to find 42, but it was not found in the table
 COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/force_not_null.csv' (FORCE_NOT_NULL 42, NULL 'test');
 
+skipif duckdb
+statement error FORCE_NOT_NULL column "42" not referenced by COPY
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/force_not_null.csv' (FORCE_NOT_NULL 42, NULL 'test');
+
 # test using a column in FORCE_NOT_NULL that is not set as output, but that is a column of the table
+onlyif duckdb
 statement error "force_not_null" expected to find col_c, but it was not found in the table
 COPY test (col_b, col_a) FROM '${TEST_RESOURCES}/duckdb/data/csv/test/force_not_null_reordered.csv' (FORCE_NOT_NULL (col_c, col_b));
 
+skipif duckdb
+statement error FORCE_NOT_NULL column "col_c" not referenced by COPY
+COPY test (col_b, col_a) FROM '${TEST_RESOURCES}/duckdb/data/csv/test/force_not_null_reordered.csv' (FORCE_NOT_NULL (col_c, col_b));
+
 # test using a column in FORCE_NOT_NULL that is not a column of the table
+onlyif duckdb
 statement error "force_not_null" expected to find col_d, but it was not found in the table
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/force_not_null_reordered.csv' (FORCE_NOT_NULL (col_c, col_d));
+
+skipif duckdb
+statement error FORCE_NOT_NULL column "col_d" not referenced by COPY
 COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/force_not_null_reordered.csv' (FORCE_NOT_NULL (col_c, col_d));
 
 # FORCE_NOT_NULL fails on integer columns with NULL values, but only if there are null values
 statement count 3
 COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/force_not_null.csv' (FORCE_NOT_NULL (col_a), HEADER 0);
 
+onlyif duckdb
 statement error
 COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/force_not_null_inull.csv' (FORCE_NOT_NULL (col_a), HEADER 0);
 ----
 <slt:ignore>Error when converting column "col_a".<slt:ignore>
+
+
+skipif duckdb
+statement error
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/force_not_null_inull.csv' (FORCE_NOT_NULL (col_a), HEADER 0);
+----
+db error: ERROR: invalid input syntax for type integer: ""

@@ -4,10 +4,6 @@
 # scans once for all of them. Volatile inputs are never shared.
 
 statement ok
-SET profiling_renderer_settings = {'deterministic': true};
-
-
-statement ok
 CREATE TABLE agg_dedupe(x INTEGER, y INTEGER);
 
 

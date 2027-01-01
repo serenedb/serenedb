@@ -1,0 +1,96 @@
+control substitution on
+
+statement ok
+SET sdb_faults = 'verify_statement_reparse';
+
+statement ok
+SET VARIABLE archive_backend = 's3';
+
+statement error
+CREATE SECRET (TYPE getvariable('archive_backend'));
+----
+db error: ERROR: Can not combine a non-constant expression for the secret type with a default-named secret. Either provide an explicit secret name or use a constant expression for the secret type.
+
+
+statement ok
+RESET VARIABLE archive_backend;
+
+statement ok
+CREATE SCHEMA "Radiant, Dire";
+
+statement ok
+SET SESSION search_path TO "Radiant, Dire", public;
+
+statement ok
+SET SESSION draft.captain TO 'Chinchopa';
+
+statement error
+SET GLOBAL draft.captain TO 'Roshan';
+----
+db error: ERROR: parameter "draft.captain" cannot be set globally
+
+
+statement ok
+CREATE TABLE "Missed Hooks" (tick INTEGER PRIMARY KEY, captain TEXT, excuse TEXT);
+
+statement ok
+BEGIN;
+
+statement ok
+SET LOCAL draft.captain TO 'Pudge';
+
+statement ok
+INSERT INTO "Missed Hooks" VALUES (1, current_setting('draft.captain'), 'pord weather');
+
+statement ok
+COMMIT;
+
+statement ok
+INSERT INTO "Missed Hooks" VALUES (2, current_setting('draft.captain'), 'Roshan, please stand still');
+
+statement ok
+CREATE UNIQUE INDEX "One excuse" ON "Missed Hooks" (excuse);
+
+statement ok
+REINDEX INDEX CONCURRENTLY "Radiant, Dire"."One excuse";
+
+statement ok
+REINDEX TABLE "Missed Hooks";
+
+statement ok
+PREPARE "who missed" AS
+SELECT tick, excuse FROM "Missed Hooks" WHERE captain = current_setting('draft.captain') ORDER BY tick;
+
+statement ok
+DISCARD PLANS;
+
+query
+EXECUTE "who missed";
+----
+tick	excuse
+2	Roshan, please stand still
+
+statement ok
+DEALLOCATE "who missed";
+
+statement ok
+SET SESSION search_path TO DEFAULT;
+
+statement ok
+EXPORT DATABASE "${__DATABASE__}" TO '${__TEST_DIR__}/Pudge''s replays' (FORMAT CSV);
+
+statement ok
+DROP SCHEMA "Radiant, Dire" CASCADE;
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/Pudge''s replays';
+
+query
+SELECT tick, captain, excuse FROM "Radiant, Dire"."Missed Hooks" ORDER BY tick;
+----
+tick	captain	excuse
+1	Pudge	pord weather
+2	Chinchopa	Roshan, please stand still
+
+statement ok
+RESET sdb_faults;

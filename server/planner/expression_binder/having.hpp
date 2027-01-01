@@ -36,7 +36,9 @@ class HavingBinder : public BaseSelectBinder {
   ColumnAliasBinder column_alias_binder;
 
  public:
-  bool ClaimsAlias(ColumnRefExpression& colref) override;
+  bool ClaimsAlias(ColumnRefExpression& colref) override {
+    return column_alias_binder.DoesColumnAliasExist(binder, colref);
+  }
 
  private:
   AggregateHandling aggregate_handling;

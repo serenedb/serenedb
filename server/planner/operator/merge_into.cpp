@@ -33,7 +33,7 @@ void LogicalMergeInto::ResolveTypes() {
     return;
   }
   types = RowTypes();
-  types.push_back(LogicalType::VARCHAR);
+  types.emplace_back(LogicalType::VARCHAR);
 }
 
 }  // namespace duckdb

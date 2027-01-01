@@ -12,6 +12,8 @@
 #include "server/execution/command/set_variable.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/plan/generator.hpp"
 
@@ -23,12 +25,6 @@ PhysicalSetVariable::PhysicalSetVariable(PhysicalPlan& physical_plan,
   : PhysicalOperator(physical_plan, PhysicalOperatorType::SET_VARIABLE,
                      {LogicalType::BOOLEAN}, estimated_cardinality),
     name(physical_plan.ArenaRef().MakeString(name_p.GetIdentifierName())) {}
-
-SourceResultType PhysicalSetVariable::GetDataInternal(
-  ExecutionContext& context, DataChunk& chunk,
-  OperatorSourceInput& input) const {
-  return SourceResultType::FINISHED;
-}
 
 class SetVariableGlobalState : public GlobalSinkState {
  public:
@@ -47,8 +43,9 @@ SinkResultType PhysicalSetVariable::Sink(ExecutionContext& context,
                                          OperatorSinkInput& input) const {
   auto& gstate = downCast<SetVariableGlobalState>(input.global_state);
   if (chunk.size() != 1 || gstate.is_set) {
-    throw InvalidInputException(
-      "PhysicalSetVariable can only handle a single value");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CARDINALITY_VIOLATION),
+      ERR_MSG("PhysicalSetVariable can only handle a single value"));
   }
   context.client.config.user_variables.insert_or_assign(name.AsView(),
                                                         chunk.GetValue(0, 0));

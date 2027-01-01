@@ -21,18 +21,21 @@ class PositionalReferenceExpression : public ParsedExpression {
     ExpressionClass::POSITIONAL_REFERENCE;
 
  public:
-  explicit PositionalReferenceExpression(idx_t index);
+  explicit PositionalReferenceExpression(idx_t index)
+    : ParsedExpression(ExpressionType::POSITIONAL_REFERENCE,
+                       ExpressionClass::POSITIONAL_REFERENCE),
+      index(index) {}
 
  public:
   idx_t Index() const { return index; }
   idx_t& IndexMutable() { return index; }
   bool IsScalar() const override { return false; }
 
-  std::string ToString() const override;
+  std::string ToString() const override { return absl::StrCat("#", index); }
 
   bool Equals(const ParsedExpression& other) const override;
+  absl::HashState HashTo(absl::HashState state) const override;
   std::unique_ptr<ParsedExpression> Copy() const override;
-  hash_t NodeHash() const override;
 
   void Serialize(Serializer& serializer) const override;
   static std::unique_ptr<ParsedExpression> Deserialize(
@@ -42,7 +45,9 @@ class PositionalReferenceExpression : public ParsedExpression {
   idx_t index;
 
  private:
-  PositionalReferenceExpression();
+  PositionalReferenceExpression()
+    : ParsedExpression(ExpressionType::POSITIONAL_REFERENCE,
+                       ExpressionClass::POSITIONAL_REFERENCE) {}
 };
 
 }  // namespace duckdb

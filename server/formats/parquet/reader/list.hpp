@@ -24,7 +24,7 @@ class ListColumnReader : public ColumnReader {
   ListColumnReader(const ParquetReader& reader,
                    const ParquetColumnSchema& schema,
                    std::unique_ptr<ColumnReader> child_column_reader_p);
-  ColumnReader& GetChildReader();
+  ColumnReader& GetChildReader() { return *child_column_reader; }
 
   idx_t Read(ColumnReaderInput& input, Vector& result) override;
 
@@ -65,7 +65,7 @@ class ListColumnReader : public ColumnReader {
   VectorCache read_cache;
   Vector read_vector;
 
-  idx_t overflow_child_count;
+  idx_t overflow_child_count{0};
 };
 
 }  // namespace duckdb

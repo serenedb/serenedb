@@ -90,10 +90,6 @@ void RecordRatio(RatioHistory& hist, uint64_t raw, uint64_t comp,
   hist.comp += comp;
 }
 
-uint64_t PlainRows::Estimate() const noexcept {
-  return kHeaderSize + Packed(EntryCount(), _max_len);
-}
-
 uint64_t DictionaryRows::Estimate() const noexcept {
   return kHeaderSize + Packed(EntryCount(), _max_len) +
          CodesBytes(_rows, _entries.size(), _codes_ratio);

@@ -1,0 +1,143 @@
+control substitution on
+
+statement ok
+SET VARIABLE lobby = json('{
+  "/v1/config":{"defaults":{},"overrides":{},"endpoints":[
+    "GET /v1/{prefix}/namespaces",
+    "GET /v1/{prefix}/namespaces/{namespace}",
+    "GET /v1/{prefix}/namespaces/{namespace}/tables",
+    "GET /v1/{prefix}/namespaces/{namespace}/tables/{table}",
+    "GET /v1/{prefix}/namespaces/{namespace}/views/{view}"
+  ]},
+  "/v1/namespaces":{"next-page-token":"","namespaces":[["db"]]},
+  "/v1/namespaces/db/tables":{"next-page-token":"","identifiers":[
+    {"namespace":["db"],"name":"events"}
+  ]}
+}');
+
+statement ok
+CREATE MACRO replay(patch) AS json_merge_patch('{
+  "metadata-location":"hook.metadata.json",
+  "metadata":{
+    "view-uuid":"11111111-2222-3333-4444-555555555555","format-version":1,
+    "location":"warehouse/db/pudge","current-version-id":1,
+    "versions":[{"version-id":1,"timestamp-ms":1,"schema-id":0,"summary":{"operation":"create"},
+      "default-namespace":["db"],
+      "representations":[{"type":"sql","dialect":"duckdb","sql":"SELECT 5 AS hooks"}]}],
+    "version-log":[{"version-id":1,"timestamp-ms":1}],
+    "schemas":[{"type":"struct","schema-id":0,"fields":[{"id":1,"name":"hooks","required":false,"type":"int"}]}]
+  }
+}', patch);
+
+statement ok
+COPY (SELECT encode(json_merge_patch(getvariable('lobby'), json_object(
+  '/v1/namespaces/db/views/pudge', replay('{}'),
+  '/v1/namespaces/db/views/bad_schema', replay('{"metadata":{"schemas":[
+    {"type":"struct"},{"type":"struct","fields":[]}
+  ]}}'),
+  '/v1/namespaces/db/views/bad_history', replay('{"metadata":{"version-log":[
+    {"version-id":1},{"version-id":2,"timestamp-ms":2}
+  ]}}'),
+  '/v1/namespaces/db/views/bad_pick', replay('{"metadata":{"versions":[
+    {"version-id":1,"timestamp-ms":1,"schema-id":0,"summary":{},"representations":[
+      {"type":"sql"},{"type":"sql","dialect":"duckdb","sql":"SELECT 0 AS hooks"}
+    ]},
+    {"version-id":2}
+  ]}}'),
+  '/v1/namespaces/db/views/bad_summary', replay('{"metadata":{"versions":[
+    {"version-id":1,"timestamp-ms":1,"schema-id":0,"summary":{"hero":false,"weather":"pord"}}
+  ]}}'),
+  '/v1/namespaces/db/views/bad_owner', replay('{"metadata":{"properties":{"owner":false,"captain":"Chinchopa"}}}'),
+  '/v1/namespaces/db/views/bad_config', replay('{"config":{"team":false,"lane":"mid"}}')
+))::VARCHAR)) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+ATTACH '' AS captains (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
+
+query
+SELECT schema_name, table_name FROM sdb_tables() WHERE database_name = 'captains';
+----
+schema_name	table_name
+db	events
+
+statement error
+CREATE TABLE captains.db.draft (pick STRUCT(hero VARCHAR, skill VARIANT)
+  DEFAULT {'hero':'Pudge','skill':'hook'::VARIANT}) WITH ('format-version' = 3);
+----
+db error: ERROR: DEFAULT values for VARIANT are not supported yet
+
+
+statement error
+SELECT * FROM captains.db.bad_schema;
+----
+db error: ERROR: StructType required property 'fields' is missing
+
+
+statement error
+SELECT * FROM captains.db.bad_history;
+----
+db error: ERROR: ViewHistoryEntry required property 'timestamp-ms' is missing
+
+
+statement error
+SELECT * FROM captains.db.bad_pick;
+----
+db error: ERROR: ViewRepresentation failed to parse, none of the oneOf candidates matched
+
+
+statement error
+SELECT * FROM captains.db.bad_summary;
+----
+db error: ERROR: ViewVersion property 'tmp' is not of type 'string', found JSON type 2 instead
+
+
+statement error
+SELECT * FROM captains.db.bad_owner;
+----
+db error: ERROR: ViewMetadata property 'tmp' is not of type 'string', found JSON type 2 instead
+
+
+statement error
+SELECT * FROM captains.db.bad_config;
+----
+db error: ERROR: LoadViewResult property 'tmp' is not of type 'string', found JSON type 2 instead
+
+
+query
+SELECT hooks FROM captains.db.pudge;
+----
+hooks
+5
+
+statement ok
+SET warnings_as_errors = true;
+
+statement ok
+COPY (SELECT encode(json_merge_patch(getvariable('lobby'), '{
+  "/v1/namespaces/db/tables":{"identifiers":[
+    {"namespace":["db"],"name":null},{"namespace":["db"],"name":"events"}
+  ]}
+}')::VARCHAR)) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+statement error
+SELECT table_name FROM sdb_tables() WHERE database_name = 'captains';
+----
+db error: ERROR: catalog listing skipped schema "captains"."db": TableIdentifier property 'name' is not nullable, but is 'null'
+
+
+statement ok
+DETACH captains;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

@@ -20,8 +20,12 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "iresearch/vector/array.hpp"
@@ -72,9 +76,10 @@ TupleDataCollection::~TupleDataCollection() {
 void TupleDataCollection::Initialize() {
   D_ASSERT(!layout.GetTypes().empty());
   if (TuplesPerBlock() == 0) {
-    throw NotImplementedException(
-      "Too many columns: tuple width exceeds block size of %llu",
-      allocator->GetBufferManager().GetBlockSize());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("Too many columns: tuple width exceeds block size of ",
+              allocator->GetBufferManager().GetBlockSize()));
   }
   this->count = 0;
   this->data_size = 0;
@@ -89,27 +94,16 @@ void TupleDataCollection::Initialize() {
 
 void GetAllColumnIDsInternal(std::vector<column_t>& column_ids,
                              const idx_t column_count) {
-  column_ids.reserve(column_count);
-  for (idx_t col_idx = 0; col_idx < column_count; col_idx++) {
-    column_ids.emplace_back(col_idx);
-  }
+  column_ids = irs::Indexes<column_t>(column_count);
 }
 
 void TupleDataCollection::GetAllColumnIDs(std::vector<column_t>& column_ids) {
   GetAllColumnIDsInternal(column_ids, layout.ColumnCount());
 }
 
-std::shared_ptr<TupleDataLayout> TupleDataCollection::GetLayoutPtr() const {
-  return layout_ptr;
-}
-
-const TupleDataLayout& TupleDataCollection::GetLayout() const { return layout; }
-
 idx_t TupleDataCollection::TuplesPerBlock() const {
   return allocator->GetBufferManager().GetBlockSize() / layout.GetRowWidth();
 }
-
-const idx_t& TupleDataCollection::Count() const { return count; }
 
 idx_t TupleDataCollection::ChunkCount() const {
   idx_t total_chunk_count = 0;
@@ -117,10 +111,6 @@ idx_t TupleDataCollection::ChunkCount() const {
     total_chunk_count += segment->ChunkCount();
   }
   return total_chunk_count;
-}
-
-idx_t TupleDataCollection::SizeInBytes() const {
-  return data_size + stl_allocator->AllocationSize();
 }
 
 idx_t TupleDataCollection::GetBlockAllocationSize() const {
@@ -200,7 +190,7 @@ void TupleDataCollection::RemoveFirstChunks(idx_t chunk_count) {
 // LCOV_EXCL_START
 void VerifyAppendColumns(const TupleDataLayout& layout,
                          std::span<const column_t> column_ids) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   for (idx_t col_idx = 0; col_idx < layout.ColumnCount(); col_idx++) {
     if (absl::c_linear_search(column_ids, col_idx)) {
       continue;
@@ -286,14 +276,9 @@ void TupleDataCollection::InitializeChunkState(
                                             std::move(column_ids));
 }
 
-void TupleDataCollection::InitializeChunkState(
-  TupleDataChunkState& chunk_state, std::span<const LogicalType> types,
-  std::vector<column_t> column_ids) {
-  if (column_ids.empty()) {
-    GetAllColumnIDsInternal(column_ids, types.size());
-  }
-  InitializeVectorFormat(chunk_state.vector_data, types);
-
+static void InitializeCachedCasts(TupleDataChunkState& chunk_state,
+                                  std::span<const LogicalType> types,
+                                  std::span<const column_t> column_ids) {
   chunk_state.cached_cast_vectors.clear();
   chunk_state.cached_cast_vector_cache.clear();
   for (auto& col : column_ids) {
@@ -310,6 +295,17 @@ void TupleDataCollection::InitializeChunkState(
       chunk_state.cached_cast_vector_cache.emplace_back();
     }
   }
+}
+
+void TupleDataCollection::InitializeChunkState(
+  TupleDataChunkState& chunk_state, std::span<const LogicalType> types,
+  std::vector<column_t> column_ids) {
+  if (column_ids.empty()) {
+    GetAllColumnIDsInternal(column_ids, types.size());
+  }
+  InitializeVectorFormat(chunk_state.vector_data, types);
+
+  InitializeCachedCasts(chunk_state, types, column_ids);
 
   chunk_state.column_ids = std::move(column_ids);
 }
@@ -480,16 +476,12 @@ void TupleDataCollection::FinishAppend(TupleDataPinState& pin_state,
   cursor = TupleDataCursor();
 }
 
-void TupleDataCollection::FinishAppend(TupleDataAppendState& append_state) {
-  FinishAppend(append_state.pin_state, append_state.cursor);
-}
-
 // LCOV_EXCL_START
 void VerifyHeapSizes(const data_ptr_t source_locations[],
                      const idx_t heap_sizes[],
                      const SelectionVector& append_sel,
                      const idx_t append_count, const idx_t heap_size_offset) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   for (idx_t i = 0; i < append_count; i++) {
     auto idx = append_sel.get_index(i);
     const auto stored_heap_size =
@@ -608,8 +600,10 @@ void TupleDataCollection::Combine(TupleDataCollection& other) {
     return;
   }
   if (this->layout.GetTypes() != other.GetLayout().GetTypes()) {
-    throw InternalException(
-      "Attempting to combine TupleDataCollection with mismatching types");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Attempting to combine TupleDataCollection with mismatching types"));
   }
   irs::containers::ReserveMore(this->segments, other.segments.size());
   for (auto& other_seg : other.segments) {
@@ -668,11 +662,7 @@ void TupleDataCollection::InitializeScanChunk(const TupleDataScanState& state,
 
 void TupleDataCollection::InitializeScan(
   TupleDataScanState& state, TupleDataPinProperties properties) const {
-  std::vector<column_t> column_ids;
-  column_ids.reserve(layout.ColumnCount());
-  for (idx_t i = 0; i < layout.ColumnCount(); i++) {
-    column_ids.push_back(i);
-  }
+  auto column_ids = irs::Indexes<column_t>(layout.ColumnCount());
   InitializeScan(state, std::move(column_ids), properties);
 }
 
@@ -686,34 +676,9 @@ void TupleDataCollection::InitializeScan(
 
   auto& chunk_state = state.chunk_state;
 
-  for (auto& col : column_ids) {
-    auto& type = layout.GetTypes()[col];
-
-    if (TypeVisitor::Contains(type, LogicalTypeId::ARRAY)) {
-      auto cast_type = ArrayType::ConvertToList(type);
-      chunk_state.cached_cast_vector_cache.push_back(
-        std::make_unique<VectorCache>(Allocator::DefaultAllocator(),
-                                      cast_type));
-      chunk_state.cached_cast_vectors.push_back(
-        std::make_unique<Vector>(*chunk_state.cached_cast_vector_cache.back()));
-    } else {
-      chunk_state.cached_cast_vectors.emplace_back();
-      chunk_state.cached_cast_vector_cache.emplace_back();
-    }
-  }
+  InitializeCachedCasts(chunk_state, layout.GetTypes(), column_ids);
 
   state.chunk_state.column_ids = std::move(column_ids);
-}
-
-void TupleDataCollection::InitializeScan(
-  TupleDataParallelScanState& gstate, TupleDataPinProperties properties) const {
-  InitializeScan(gstate.scan_state, properties);
-}
-
-void TupleDataCollection::InitializeScan(
-  TupleDataParallelScanState& state, std::vector<column_t> column_ids,
-  TupleDataPinProperties properties) const {
-  InitializeScan(state.scan_state, std::move(column_ids), properties);
 }
 
 bool TupleDataCollection::Scan(TupleDataScanState& state, DataChunk& result) {
@@ -882,7 +847,7 @@ void TupleDataCollection::ResetCachedCastVectors(
 }
 
 void TupleDataCollection::Verify() const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   idx_t total_count = 0;
   idx_t total_size = 0;
@@ -897,7 +862,7 @@ void TupleDataCollection::Verify() const {
 }
 
 void TupleDataCollection::VerifyEverythingPinned() const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   for (const auto& segment : segments) {
     segment->VerifyEverythingPinned();
   }

@@ -11,6 +11,8 @@
 
 #include "server/formats/csv/sniffer/schema_discovery.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/csv/reader/buffer.hpp"
 #include "server/formats/csv/sniffer/sniffer.hpp"
 
@@ -118,10 +120,10 @@ CSVSchema CSVSchemaDiscovery::SchemaDiscovery(
     return_types = best_schema.GetTypes();
   }
   if (names.empty() && return_types.empty()) {
-    throw InvalidInputException(
-      "No columns found in CSV files. Provide the columns option or ensure at "
-      "least one "
-      "file contains a header or data row.");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("No columns found in CSV files. Provide the columns option or "
+              "ensure at least one file contains a header or data row."));
   }
   if (replace_null_with_varchar && only_header_or_empty_files == current_file &&
       !options.columns_set) {

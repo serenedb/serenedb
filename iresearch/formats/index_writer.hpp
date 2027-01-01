@@ -61,7 +61,7 @@ class IndexWriter final {
   IndexWriter(const IndexWriter&) = delete;
   IndexWriter& operator=(const IndexWriter&) = delete;
 
-  duckdb::WriteStream& BlocksOut();
+  duckdb::WriteStream& BlocksOut() { return _out.Get(); }
 
 #ifndef IRESEARCH_NO_VECTOR
   void AddIvf(field_id id, const IvfMeta& meta);
@@ -69,7 +69,9 @@ class IndexWriter final {
   void AddHnsw(field_id id, HnswMeta&& meta);
 #endif
 
-  void SetTerms(term_dict::TermsMeta&& terms);
+  void SetTerms(term_dict::TermsMeta&& terms) {
+    _meta.terms = std::move(terms);
+  }
 
   bool BuildVectors(const SegmentReader& columns,
                     const IndexFieldOptions* options,

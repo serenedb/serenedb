@@ -37,9 +37,6 @@
 
 namespace duckdb {
 
-PartialAggregatePushdown::PartialAggregatePushdown(Optimizer& optimizer_p)
-  : optimizer(optimizer_p) {}
-
 //===--------------------------------------------------------------------===//
 // Shared Pushdown Helpers
 //===--------------------------------------------------------------------===//
@@ -137,18 +134,6 @@ static bool IsSupportedAggregate(const BoundAggregateExpression& expr) {
   return true;
 }
 
-static bool ContainsAggregateInput(const LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-    return true;
-  }
-  for (auto& child : op.children) {
-    if (ContainsAggregateInput(*child)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 static bool IsPushdownJoinType(JoinType join_type) {
   return join_type == JoinType::INNER || join_type == JoinType::LEFT ||
          join_type == JoinType::RIGHT;
@@ -203,11 +188,12 @@ static idx_t CollectLowerSideGroups(
   column_binding_map_t<ColumnBinding>& out_map,
   column_binding_map_t<LogicalType>& out_types) {
   auto add = [&](ColumnBinding binding, const LogicalType& type) {
-    if (out_map.find(binding) != out_map.end()) {
+    if (!out_map
+           .try_emplace(binding, group_index,
+                        ProjectionIndex(out_groups.size()))
+           .second) {
       return;
     }
-    out_map[binding] =
-      ColumnBinding(group_index, ProjectionIndex(out_groups.size()));
     out_types[binding] = type;
     out_groups.push_back(
       std::make_unique<BoundColumnRefExpression>(type, binding));
@@ -374,7 +360,9 @@ static bool AnalyzePushdown(LogicalAggregate& aggr, LogicalComparisonJoin& join,
   if (!JoinPreservesAggregateSide(join, info)) {
     return false;
   }
-  if (ContainsAggregateInput(*join.children[info.aggregate_side])) {
+  if (LogicalOperatorVisitor::Contains(
+        *join.children[info.aggregate_side],
+        LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY)) {
     return false;
   }
   if (info.side_bindings[info.dimension_side].empty()) {
@@ -543,7 +531,7 @@ static std::unique_ptr<LogicalAggregate> CreateUpperAggregate(
 
 static void AddReplacement(column_binding_map_t<ColumnBinding>& replacement_map,
                            ColumnBinding key, ColumnBinding value) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   D_ASSERT(replacement_map.find(key) == replacement_map.end());
   for (auto& entry : replacement_map) {
     D_ASSERT(entry.second != key);   // the new key must not already be a value
@@ -589,10 +577,7 @@ static std::unique_ptr<LogicalProjection> BuildFinalProjection(
 
   auto projection =
     std::make_unique<LogicalProjection>(proj_index, std::move(expressions));
-  if (upper_aggr->has_estimated_cardinality) {
-    projection->SetEstimatedCardinality(upper_aggr->estimated_cardinality);
-  }
-  projection->children.push_back(std::move(upper_aggr));
+  projection->PutOnTopOf(std::move(upper_aggr));
   projection->ResolveOperatorTypes();
   return projection;
 }
@@ -894,7 +879,7 @@ static std::unique_ptr<LogicalAggregate> DECreateUpperAggregate(
   for (auto& group : aggr.groups) {
     auto& ref = downCast<BoundColumnRefExpression>(*group);
     idx_t gs;
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     auto has_side = GetExpressionSide(*group, side_bindings, gs);
     D_ASSERT(has_side);
 #else
@@ -1010,11 +995,8 @@ bool PartialAggregatePushdown::TryOwnerOuterCountPushdown(
   if ((join.join_type != JoinType::LEFT && join.join_type != JoinType::RIGHT) ||
       join.conditions.size() != 1 || join.HasProjectionMap() ||
       join.HasArbitraryConditions() || aggr.groups.size() != 1 ||
-      aggr.expressions.size() != 1 || aggr.grouping_sets.size() > 1 ||
-      !aggr.grouping_functions.empty() ||
-      (!aggr.grouping_sets.empty() &&
-       aggr.grouping_sets[0].find(ProjectionIndex(0)) ==
-         aggr.grouping_sets[0].end())) {
+      aggr.expressions.size() != 1 || !aggr.HasOneGrouping() ||
+      !aggr.GroupsByAll()) {
     return false;
   }
   auto& condition = join.conditions[0];
@@ -1112,9 +1094,7 @@ bool PartialAggregatePushdown::TryOwnerOuterCountPushdown(
   auto count_ref = std::make_unique<BoundColumnRefExpression>(
     count_type, ColumnBinding(lower_aggregate_index, ProjectionIndex(0)));
   auto count_value = std::make_unique<BoundOperatorExpression>(
-    ExpressionType::OPERATOR_COALESCE, count_type);
-  count_value->GetChildrenMutable().push_back(std::move(count_ref));
-  count_value->GetChildrenMutable().push_back(
+    ExpressionType::OPERATOR_COALESCE, count_type, std::move(count_ref),
     std::make_unique<BoundConstantExpression>(
       Value::BIGINT(count_star ? 1 : 0)));
   std::vector<std::unique_ptr<Expression>> sum_children;
@@ -1151,9 +1131,8 @@ bool PartialAggregatePushdown::TryOwnerOuterCountPushdown(
   count_result->SetAlias(count_alias);
   expressions.push_back(std::move(count_result));
 
-  auto projection = std::make_unique<LogicalProjection>(projection_index,
-                                                        std::move(expressions));
-  projection->children.push_back(std::move(upper));
+  auto projection = std::make_unique<LogicalProjection>(
+    projection_index, std::move(expressions), std::move(upper));
   projection->ResolveOperatorTypes();
   CopyCardinality(*projection, aggr);
   AddReplacement(replacement_map,
@@ -1198,7 +1177,7 @@ bool PartialAggregatePushdown::FuseInterveningProjections(LogicalOperator& op) {
   std::reference_wrapper<LogicalOperator> cur = *op.children[0];
   while (cur.get().type == LogicalOperatorType::LOGICAL_PROJECTION &&
          cur.get().children.size() == 1) {
-    projections.push_back(downCast<LogicalProjection>(cur.get()));
+    projections.emplace_back(downCast<LogicalProjection>(cur.get()));
     cur = *cur.get().children[0];
   }
   if (cur.get().type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
@@ -1246,26 +1225,19 @@ bool PartialAggregatePushdown::FuseInterveningProjections(LogicalOperator& op) {
 
 void PartialAggregatePushdown::VisitOperator(
   std::unique_ptr<LogicalOperator>& op) {
-  LogicalOperatorVisitor::VisitOperator(op);
+  VisitOperatorChildren(*op);
+  RebindColumns(*op, replacement_map);
   FuseInterveningProjections(*op);
   if (TryDoubleEagerPushdown(op) || TryOwnerOuterCountPushdown(op) ||
       TryPushdownAggregate(op)) {
     // Revisit rewritten subtrees so nested aggregate-over-join shapes can be
     // pushed too.
-    LogicalOperatorVisitor::VisitOperator(op);
+    VisitOperatorChildren(*op);
+    RebindColumns(*op, replacement_map);
     final_projections.insert(downCast<LogicalProjection>(*op).table_index);
   } else {
     LogicalProjection::TryInlineChild(*op, final_projections);
   }
-}
-
-std::unique_ptr<Expression> PartialAggregatePushdown::VisitReplace(
-  BoundColumnRefExpression& expr, std::unique_ptr<Expression>* expr_ptr) {
-  auto entry = replacement_map.find(expr.Binding());
-  if (entry != replacement_map.end()) {
-    expr.BindingMutable() = entry->second;
-  }
-  return nullptr;
 }
 
 bool PartialAggregatePushdown::TryPushdownAggregate(

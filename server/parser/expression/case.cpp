@@ -11,18 +11,12 @@
 
 #include "server/parser/expression/case.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
+#include <memory>
+
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 
 namespace duckdb {
-
-CaseExpression::CaseExpression()
-  : ParsedExpression(ExpressionType::CASE_EXPR, ExpressionClass::CASE) {}
-
-std::string CaseExpression::ToString() const {
-  return ToString<CaseExpression, ParsedExpression>(*this, operand.get());
-}
 
 void CaseExpression::Serialize(Serializer& serializer) const {
   ParsedExpression::Serialize(serializer);
@@ -36,7 +30,7 @@ void CaseExpression::Serialize(Serializer& serializer) const {
 
 std::unique_ptr<ParsedExpression> CaseExpression::Deserialize(
   Deserializer& deserializer) {
-  auto result = std::unique_ptr<CaseExpression>(new CaseExpression());
+  auto result = std::make_unique<CaseExpression>();
   deserializer.ReadPropertyWithDefault<std::vector<CaseCheck>>(
     200, "case_checks", result->case_checks);
   deserializer.ReadRequiredProperty<std::unique_ptr<ParsedExpression>>(

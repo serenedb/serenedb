@@ -1,0 +1,36 @@
+statement ok
+CREATE TABLE full_join_small AS SELECT range AS x FROM range(3)
+
+query
+WITH RECURSIVE r(n, unmatched) AS (
+	SELECT 0, []::BIGINT[]
+	UNION ALL
+	SELECT max(r.n) + 1, list(s.x ORDER BY s.x) FILTER (WHERE r.n IS NULL)
+	FROM r FULL JOIN full_join_small s ON (r.n + s.x) % 5 = 0 OR r.n + s.x = 100
+	HAVING max(r.n) < 4
+)
+SELECT n, unmatched FROM r ORDER BY n
+----
+n	unmatched
+0	{}
+1	{1,2}
+2	{0,1,2}
+3	{0,1,2}
+4	{0,1}
+
+query
+WITH RECURSIVE r(n, unmatched) AS (
+	SELECT 0, []::BIGINT[]
+	UNION ALL
+	SELECT max(r.n) + 1, list(s.x ORDER BY s.x) FILTER (WHERE r.n IS NULL)
+	FROM r FULL JOIN full_join_small s ON r.n < s.x
+	HAVING max(r.n) < 4
+)
+SELECT n, unmatched FROM r ORDER BY n
+----
+n	unmatched
+0	{}
+1	{0}
+2	{0,1}
+3	{0,1,2}
+4	{0,1,2}

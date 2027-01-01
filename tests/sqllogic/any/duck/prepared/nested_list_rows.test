@@ -1,0 +1,29 @@
+statement ok
+PREPARE join_parts AS
+SELECT id, flatten(parts) AS joined, flatten(list_reverse(parts)) AS reversed
+FROM (VALUES (1, NULL), (2, $1), (3, $2)) AS v(id, parts)
+ORDER BY id;
+
+query
+EXECUTE join_parts([[1], NULL, [2, NULL], [], [3]], [[], NULL, []]);
+----
+id	joined	reversed
+1	NULL	NULL
+2	{1,2,NULL,3}	{3,2,NULL,1}
+3	{}	{}
+
+query
+EXECUTE join_parts([NULL, NULL], []);
+----
+id	joined	reversed
+1	NULL	NULL
+2	{}	{}
+3	{}	{}
+
+query
+EXECUTE join_parts([['first long list element'], ['last']], [[NULL], NULL]);
+----
+id	joined	reversed
+1	NULL	NULL
+2	{"first long list element",last}	{last,"first long list element"}
+3	{NULL}	{NULL}

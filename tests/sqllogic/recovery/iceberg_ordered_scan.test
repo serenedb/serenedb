@@ -1,0 +1,137 @@
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (VALUES (1::BIGINT, 'pord weather'), (2, NULL)) t(id, kind))
+TO '${__TEST_DIR__}/dire.parquet' (FIELD_IDS {id: 1, kind: 2});
+
+statement ok
+COPY (SELECT * FROM (VALUES (3::BIGINT, 'Pudge'), (4, 'Chinchopa')) t(id, kind))
+TO '${__TEST_DIR__}/radiant.parquet' (FIELD_IDS {id: 1, kind: 2});
+
+statement ok
+CREATE TABLE teams AS
+SELECT team, json_object(
+  'content', 'data', 'file-path', filename, 'file-format', 'parquet',
+  'spec-id', 0, 'partition', json_array(), 'record-count', 2, 'file-size-in-bytes', size,
+  'lower-bounds', json_object('keys', json_array(1), 'values', json_array(lo)),
+  'upper-bounds', json_object('keys', json_array(1), 'values', json_array(hi)),
+  'null-value-counts', json_object('keys', json_array(1, 2), 'values', json_array(0, missing))
+) AS data_file
+FROM read_blob('${__TEST_DIR__}/*.parquet') JOIN (VALUES
+  ('dire',    '0100000000000000', '0200000000000000', 1),
+  ('radiant', '0300000000000000', '0400000000000000', 0)
+) t(team, lo, hi, missing) ON parse_filename(filename, true) = team;
+
+statement ok
+SET VARIABLE events = json('{
+  "config":{"scan-planning-mode":"server"},
+  "metadata":{
+    "format-version":1, "table-uuid":"11111111-2222-3333-4444-555555555555",
+    "location":"${__TEST_DIR__}", "last-updated-ms":1, "last-column-id":2,
+    "schema":{"type":"struct","schema-id":0,"identifier-field-ids":[1],"fields":[
+      {"id":1,"name":"id","required":true,"type":"long"},
+      {"id":2,"name":"kind","required":false,"type":"string"}
+    ]},
+    "partition-spec":[], "current-snapshot-id":1,
+    "snapshots":[{"snapshot-id":1,"timestamp-ms":1,"schema-id":0,
+      "manifest-list":"${__TEST_DIR__}/missing.avro","summary":{"operation":"append"}}]
+  }
+}');
+
+statement ok
+PREPARE publish AS COPY (
+  SELECT encode(json_object(
+    '/v1/namespaces/db/tables/events', getvariable('events'),
+    '/v1/namespaces/db/tables/events/plan',
+      json('{"status":"completed","plan-id":"duel","plan-tasks":["mid"]}'),
+    '/v1/namespaces/db/tables/events/tasks',
+      json_object('file-scan-tasks', to_json(list(json_object(
+        'data-file', json_merge_patch(data_file, $1), 'residual-filter', json('{"type":"true"}')
+      ) ORDER BY team)))
+  )::VARCHAR) FROM teams
+) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+statement ok
+EXECUTE publish('{"key-metadata":"5075646765"}');
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+ATTACH '' AS plans (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
+
+statement ok
+SET disabled_optimizers = 'join_order';
+
+query
+SELECT id FROM plans.db.events ORDER BY id DESC LIMIT 2;
+----
+id
+4
+3
+
+query
+SELECT content::JSON ->> 'min-rows-requested' AS wanted,
+       content::JSON -> 'stats-fields' ->> 0 AS sort_key
+FROM read_text('${__TEST_DIR__}/request.json');
+----
+wanted	sort_key
+2	id
+
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+CALL enable_logging('', level='warning', storage='memory');
+
+statement ok
+EXECUTE publish('{"key-metadata":42}');
+
+statement error
+SELECT * FROM plans.db.events;
+----
+db error: ERROR: Unable to plan scan for table db.events, but table's config disabled non-server-side scan planning
+
+
+query
+SELECT bool_or(contains(message, 'BinaryTypeValue property ''value'' is not of type ''string''')) AS warned
+FROM sdb_logs() WHERE type = '';
+----
+warned
+t
+
+query
+SELECT content FROM read_text('${__TEST_DIR__}/cancelled');
+----
+content
+/v1/namespaces/db/tables/events/plan/duel
+
+statement ok
+EXECUTE publish('{"nan-value-counts":{"keys":[1],"values":"pord"}}');
+
+statement error
+SELECT * FROM plans.db.events;
+----
+db error: ERROR: Unable to plan scan for table db.events, but table's config disabled non-server-side scan planning
+
+
+query
+SELECT bool_or(contains(message, 'CountMap property ''values_tmp'' is not of type ''array''')) AS warned
+FROM sdb_logs() WHERE type = '';
+----
+warned
+t
+
+statement ok
+DETACH plans;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

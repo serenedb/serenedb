@@ -11,8 +11,12 @@
 
 #include "server/execution/join/blockwise_nl_join.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <magic_enum/magic_enum.hpp>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
@@ -35,9 +39,10 @@ PhysicalBlockwiseNLJoin::PhysicalBlockwiseNLJoin(
   // MARK and SINGLE joins not handled
   D_ASSERT(join_type != JoinType::MARK);
   if (join_type == JoinType::SINGLE) {
-    throw NotImplementedException(
-      "Unimplemented type %s for blockwise nested loop join!",
-      magic_enum::enum_name(join_type));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Unimplemented type ", magic_enum::enum_name(join_type),
+              " for blockwise nested loop join!"));
   }
 }
 
@@ -56,18 +61,22 @@ class BlockwiseNLJoinGlobalState : public GlobalSinkState {
   explicit BlockwiseNLJoinGlobalState(ClientContext& context,
                                       const PhysicalBlockwiseNLJoin& op)
     : right_chunks(context, op.children[1].get().GetTypes()),
-      right_outer(PropagatesBuildSide(op.join_type)) {}
+      right_outer(PropagatesBuildSide(op.join_type)) {
+    right_chunks.InitializeAppend(append_state);
+  }
 
   bool SupportsReuse() const override { return true; }
 
   void Reset(ClientContext& context) override {
     right_chunks.ResetForReuse();
+    right_chunks.InitializeAppend(append_state);
     right_outer.Reset();
     GlobalSinkState::Reset(context);
   }
 
   absl::Mutex lock;
   ColumnDataCollection right_chunks;
+  ColumnDataAppendState append_state;
   OuterJoinMarker right_outer;
 };
 
@@ -86,7 +95,7 @@ SinkResultType PhysicalBlockwiseNLJoin::Sink(ExecutionContext& context,
                                              OperatorSinkInput& input) const {
   auto& gstate = downCast<BlockwiseNLJoinGlobalState>(input.global_state);
   absl::MutexLock nl_lock(gstate.lock);
-  gstate.right_chunks.Append(chunk);
+  gstate.right_chunks.Append(gstate.append_state, chunk);
   return SinkResultType::NEED_MORE_INPUT;
 }
 
@@ -97,6 +106,7 @@ SinkFinalizeType PhysicalBlockwiseNLJoin::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
   auto& gstate = downCast<BlockwiseNLJoinGlobalState>(input.global_state);
+  gstate.append_state = ColumnDataAppendState();
   gstate.right_outer.Initialize(gstate.right_chunks.Count());
 
   if (gstate.right_chunks.Count() == 0 && EmptyResultIfRHSIsEmpty()) {
@@ -134,9 +144,7 @@ class BlockwiseNLJoinState : public CachingOperatorState {
     if (op.join_type != JoinType::SEMI && op.join_type != JoinType::ANTI) {
       return;
     }
-    for (idx_t i = 0; i < STANDARD_VECTOR_SIZE; i++) {
-      found_match[i] = false;
-    }
+    absl::c_fill(found_match, false);
   }
 
   bool SupportsReuse() const override { return true; }
@@ -156,19 +164,16 @@ std::unique_ptr<OperatorState> PhysicalBlockwiseNLJoin::GetOperatorState(
   auto result =
     std::make_unique<BlockwiseNLJoinState>(context, gstate.right_chunks, *this);
   if (join_type == JoinType::SEMI || join_type == JoinType::ANTI) {
-    std::vector<LogicalType> intermediate_types;
-    for (auto& type : children[0].get().GetTypes()) {
-      intermediate_types.emplace_back(type);
-    }
-    for (auto& type : children[1].get().GetTypes()) {
-      intermediate_types.emplace_back(type);
-    }
+    auto intermediate_types = children[0].get().GetTypes();
+    intermediate_types.append_range(children[1].get().GetTypes());
     result->intermediate_chunk.Initialize(Allocator::DefaultAllocator(),
                                           intermediate_types);
   }
   if (join_type == JoinType::RIGHT_ANTI || join_type == JoinType::RIGHT_SEMI) {
-    throw NotImplementedException(
-      "physical blockwise RIGHT_SEMI/RIGHT_ANTI join not yet implemented");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "physical blockwise RIGHT_SEMI/RIGHT_ANTI join not yet implemented"));
   }
   return std::move(result);
 }
@@ -181,14 +186,7 @@ OperatorResultType PhysicalBlockwiseNLJoin::ExecuteInternal(
   auto& gstate = downCast<BlockwiseNLJoinGlobalState>(*sink_state);
 
   if (gstate.right_chunks.Count() == 0) {
-    // empty RHS
-    if (!EmptyResultIfRHSIsEmpty()) {
-      PhysicalComparisonJoin::ConstructEmptyJoinResult(join_type, false, input,
-                                                       chunk);
-      return OperatorResultType::NEED_MORE_INPUT;
-    } else {
-      return OperatorResultType::FINISHED;
-    }
+    return JoinEmptyRight(input, chunk);
   }
 
   DataChunk* intermediate_chunk = &chunk;
@@ -281,70 +279,32 @@ PhysicalBlockwiseNLJoin::ParamsToString() const {
 //===--------------------------------------------------------------------===//
 // Source
 //===--------------------------------------------------------------------===//
-class BlockwiseNLJoinGlobalScanState : public GlobalSourceState {
- public:
-  explicit BlockwiseNLJoinGlobalScanState(const PhysicalBlockwiseNLJoin& op)
-    : op(op) {
-    D_ASSERT(op.sink_state);
-    auto& sink = downCast<BlockwiseNLJoinGlobalState>(*op.sink_state);
-    sink.right_outer.InitializeScan(sink.right_chunks, scan_state);
-  }
-
-  const PhysicalBlockwiseNLJoin& op;
-  OuterJoinGlobalScanState scan_state;
-
- public:
-  idx_t MaxThreads() override {
-    auto& sink = downCast<BlockwiseNLJoinGlobalState>(*op.sink_state);
-    return sink.right_outer.MaxThreads();
-  }
-};
-
-class BlockwiseNLJoinLocalScanState : public LocalSourceState {
- public:
-  explicit BlockwiseNLJoinLocalScanState(
-    const PhysicalBlockwiseNLJoin& op, BlockwiseNLJoinGlobalScanState& gstate) {
-    D_ASSERT(op.sink_state);
-    auto& sink = downCast<BlockwiseNLJoinGlobalState>(*op.sink_state);
-    sink.right_outer.InitializeScan(gstate.scan_state, scan_state);
-  }
-
-  OuterJoinLocalScanState scan_state;
-};
-
 ProgressData PhysicalBlockwiseNLJoin::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
-  return downCast<BlockwiseNLJoinGlobalScanState>(gstate)
-    .scan_state.GetProgress();
+  return downCast<OuterJoinGlobalSourceState>(gstate).GetProgress();
 }
 
 std::unique_ptr<GlobalSourceState>
 PhysicalBlockwiseNLJoin::GetGlobalSourceState(ClientContext& context) const {
-  return std::make_unique<BlockwiseNLJoinGlobalScanState>(*this);
+  D_ASSERT(sink_state);
+  auto& sink = downCast<BlockwiseNLJoinGlobalState>(*sink_state);
+  return std::make_unique<OuterJoinGlobalSourceState>(sink.right_outer,
+                                                      sink.right_chunks);
 }
 
 std::unique_ptr<LocalSourceState> PhysicalBlockwiseNLJoin::GetLocalSourceState(
   ExecutionContext& context, GlobalSourceState& gstate) const {
-  return std::make_unique<BlockwiseNLJoinLocalScanState>(
-    *this, downCast<BlockwiseNLJoinGlobalScanState>(gstate));
+  return downCast<OuterJoinGlobalSourceState>(gstate).GetLocalState();
 }
 
 SourceResultType PhysicalBlockwiseNLJoin::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
   D_ASSERT(PropagatesBuildSide(join_type));
-  // check if we need to scan any unmatched tuples from the RHS for the
-  // full/right outer join
-  auto& sink = downCast<BlockwiseNLJoinGlobalState>(*sink_state);
-  auto& gstate = downCast<BlockwiseNLJoinGlobalScanState>(input.global_state);
-  auto& lstate = downCast<BlockwiseNLJoinLocalScanState>(input.local_state);
-
   // if the LHS is exhausted in a FULL/RIGHT OUTER JOIN, we scan chunks we still
   // need to output
-  sink.right_outer.Scan(gstate.scan_state, lstate.scan_state, chunk);
-
-  return chunk.size() == 0 ? SourceResultType::FINISHED
-                           : SourceResultType::HAVE_MORE_OUTPUT;
+  return downCast<OuterJoinGlobalSourceState>(input.global_state)
+    .GetData(input.local_state, chunk);
 }
 
 }  // namespace duckdb

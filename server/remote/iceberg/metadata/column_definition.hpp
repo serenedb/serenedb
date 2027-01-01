@@ -29,17 +29,16 @@ struct IcebergColumnDefinition {
  public:
   static std::unique_ptr<IcebergColumnDefinition> ParseStructField(
     const rest_api_objects::StructField& field);
+  static std::unique_ptr<IcebergColumnDefinition> Create(
+    std::string_view name, const LogicalType& type, bool required,
+    const Value& default_value, absl::FunctionRef<idx_t()> next_id,
+    idx_t iceberg_version);
 
  public:
-  static LogicalType ParsePrimitiveType(
-    const rest_api_objects::PrimitiveType& type);
-  static LogicalType ParsePrimitiveTypeString(const std::string& type_str);
-  static LogicalType ParseDecimalType(std::string_view type_str);
   static Value ParsePrimitiveValue(
     const LogicalType& type,
     const rest_api_objects::PrimitiveTypeValue& primitive_value,
     std::string_view field_name);
-  bool IsIcebergPrimitiveType() const;
 
   rest_api_objects::StructField ToRESTObject() const;
   MultiFileColumnDefinition GetMultiFileColumnDefinition() const;
@@ -47,7 +46,7 @@ struct IcebergColumnDefinition {
   std::unique_ptr<IcebergColumnDefinition> Copy() const;
   bool Equals(const IcebergColumnDefinition& other) const;
   void SetWriteDefault(const Value& default_value, idx_t iceberg_version);
-  Value GetWriteDefault() const;
+  Value GetWriteDefault() const { return GetDefault(true); }
 
  public:
   void AddChild(std::unique_ptr<IcebergColumnDefinition>&& child);
@@ -56,12 +55,14 @@ struct IcebergColumnDefinition {
     std::string_view name) const;
   optional_ptr<const IcebergColumnDefinition> GetChild(idx_t index) const;
   const std::vector<std::unique_ptr<IcebergColumnDefinition>>& GetChildren()
-    const;
-  idx_t GetChildCount() const;
+    const {
+    return children;
+  }
+  idx_t GetChildCount() const { return children.size(); }
   void RewriteType();
 
  private:
-  Value GetInitialDefault() const;
+  Value GetDefault(bool for_write) const;
 
  public:
   int32_t id;

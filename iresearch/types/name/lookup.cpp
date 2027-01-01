@@ -220,7 +220,7 @@ void ThrowAmbiguousName(std::string_view written, QueryLocation location) {
                   ERR_MSG("column reference \"", written, "\" is ambiguous"),
                   ERR_HINT("Several names differ only in case. Write the one "
                            "you mean with quotes."),
-                  CURSOR_POS(location.CursorPosition()));
+                  CURSOR_POS(location));
 }
 
 void ThrowListedTwice(std::string_view column, std::string_view option) {
@@ -237,7 +237,7 @@ void ThrowTwoMeanings(std::string_view written, std::string_view nearer,
                written, "\", which is written the same way."),
     ERR_HINT("Write \"", nearer, "\" with quotes, or \"", written,
              "\" with the name of its table or function."),
-    CURSOR_POS(location.CursorPosition()));
+    CURSOR_POS(location));
 }
 
 }  // namespace duckdb

@@ -17,43 +17,33 @@
 namespace duckdb {
 
 AggregateFunction StdDevSampFun::GetFunction() {
-  auto fun = AggregateFunction::UnaryAggregate<StddevState, double, double,
-                                               STDDevSampOperation>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("x");
-  return fun;
+  return AggregateFunction::UnaryAggregate<StddevState, double, double,
+                                           STDDevSampOperation>(
+    LogicalType::DOUBLE, LogicalType::DOUBLE, "x");
 }
 
 AggregateFunction StdDevPopFun::GetFunction() {
-  auto fun = AggregateFunction::UnaryAggregate<StddevState, double, double,
-                                               STDDevPopOperation>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("x");
-  return fun;
+  return AggregateFunction::UnaryAggregate<StddevState, double, double,
+                                           STDDevPopOperation>(
+    LogicalType::DOUBLE, LogicalType::DOUBLE, "x");
 }
 
 AggregateFunction VarPopFun::GetFunction() {
-  auto fun = AggregateFunction::UnaryAggregate<StddevState, double, double,
-                                               VarPopOperation>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("x");
-  return fun;
+  return AggregateFunction::UnaryAggregate<StddevState, double, double,
+                                           VarPopOperation>(
+    LogicalType::DOUBLE, LogicalType::DOUBLE, "x");
 }
 
 AggregateFunction VarSampFun::GetFunction() {
-  auto fun = AggregateFunction::UnaryAggregate<StddevState, double, double,
-                                               VarSampOperation>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("x");
-  return fun;
+  return AggregateFunction::UnaryAggregate<StddevState, double, double,
+                                           VarSampOperation>(
+    LogicalType::DOUBLE, LogicalType::DOUBLE, "x");
 }
 
 AggregateFunction StandardErrorOfTheMeanFun::GetFunction() {
-  auto fun = AggregateFunction::UnaryAggregate<StddevState, double, double,
-                                               StandardErrorOfTheMeanOperation>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("x");
-  return fun;
+  return AggregateFunction::UnaryAggregate<StddevState, double, double,
+                                           StandardErrorOfTheMeanOperation>(
+    LogicalType::DOUBLE, LogicalType::DOUBLE, "x");
 }
 
 }  // namespace duckdb

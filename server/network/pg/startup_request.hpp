@@ -21,20 +21,19 @@
 #pragma once
 
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/sql_error.hpp"
 
 namespace sdb::network::pg {
 
 // A decoded StartupMessage: the requested protocol version, the client's GUC
 // parameters (with the `_pq_.*` protocol options removed), the names of those
-// removed `_pq_` options (the client is told which were ignored), and whether a
-// replication mode was requested.
+// removed `_pq_` options (the client is told which were ignored), whether a
+// replication mode was requested, and whether the parameters end where the
+// message does.
 struct StartupRequest {
   uint32_t major = 0;
   uint32_t minor = 0;
@@ -42,6 +41,7 @@ struct StartupRequest {
   std::vector<std::string> unrecognized_pq;
   bool replication = false;
   bool replication_invalid = false;
+  bool terminated = false;
 };
 
 // Decode a StartupMessage payload: the version word followed by null-delimited
@@ -53,7 +53,6 @@ struct StartupSetting {
   std::string value;
 };
 
-std::optional<irs::pg::SqlErrorData> ParseStartupOptions(
-  std::string_view options, std::vector<StartupSetting>& settings);
+std::vector<StartupSetting> ParseStartupOptions(std::string_view options);
 
 }  // namespace sdb::network::pg

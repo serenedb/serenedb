@@ -1,0 +1,87 @@
+# DOCS_TEST: forward
+
+statement ok
+CREATE TABLE readings AS
+SELECT i AS id, i * 10 AS value
+FROM generate_series(1, 5) AS t(i);
+
+# DOCS_TEST_BODY
+
+statement ok
+BEGIN;
+
+statement ok
+DECLARE parts CURSOR FOR
+SELECT * FROM readings ORDER BY id;
+
+query
+FETCH 2 FROM parts;
+----
+id	value
+1	10
+2	20
+
+query
+FETCH ALL FROM parts;
+----
+id	value
+3	30
+4	40
+5	50
+
+statement ok
+CLOSE parts;
+
+statement ok
+COMMIT;
+
+# DOCS_TEST: scroll
+
+# DOCS_TEST_BODY
+
+statement ok
+BEGIN;
+
+statement ok
+DECLARE both_ways SCROLL CURSOR FOR
+SELECT * FROM readings ORDER BY id;
+
+query
+FETCH LAST FROM both_ways;
+----
+id	value
+5	50
+
+query
+FETCH BACKWARD 2 FROM both_ways;
+----
+id	value
+4	40
+3	30
+
+query
+FETCH ABSOLUTE 1 FROM both_ways;
+----
+id	value
+1	10
+
+statement ok
+COMMIT;
+
+# DOCS_TEST: hold
+
+# DOCS_TEST_BODY
+
+statement ok
+DECLARE kept CURSOR WITH HOLD FOR
+SELECT * FROM readings ORDER BY id;
+
+query
+FETCH 2 FROM kept;
+----
+id	value
+1	10
+2	20
+
+statement ok
+CLOSE kept;

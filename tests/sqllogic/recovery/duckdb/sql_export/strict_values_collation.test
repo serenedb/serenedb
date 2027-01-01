@@ -1,0 +1,51 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+foreach fn list_sort array_sort
+
+statement ok
+SET default_collation = '';
+
+query
+SELECT ${fn}(list(x)) AS ordered
+FROM (VALUES ('b',0),('B',1)) t(i,k), LATERAL (VALUES (i,k,0),(i,k,1),(i,k,2)) v(x,id,r);
+----
+ordered
+{B,B,B,b,b,b}
+
+query
+SELECT ${fn}(list(x)) AS ordered
+FROM (VALUES ('a',0),('B',1)) t(i,k), LATERAL (VALUES (i,k,0),(i,k,1),(i,k,2)) v(x,id,r);
+----
+ordered
+{B,B,B,a,a,a}
+
+statement ok
+SET default_collation = 'nocase';
+
+query
+SELECT ${fn}(list(x)) AS ordered
+FROM (VALUES ('a',0),('B',1)) t(i,k), LATERAL (VALUES (i,k,0),(i,k,1),(i,k,2)) v(x,id,r);
+----
+ordered
+{a,a,a,B,B,B}
+
+query
+SELECT ascii(item) AS code, count(*) AS n FROM (
+    SELECT unnest(${fn}(list(x))) AS item
+    FROM (VALUES ('b',0),('B',1)) t(i,k), LATERAL (VALUES (i,k,0),(i,k,1),(i,k,2)) v(x,id,r)
+) u GROUP BY code ORDER BY code;
+----
+code	n
+66	3
+98	3
+
+endloop
+
+statement ok
+RESET sdb_faults;

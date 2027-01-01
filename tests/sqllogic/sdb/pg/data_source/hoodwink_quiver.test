@@ -1,0 +1,84 @@
+control substitution on
+
+statement count 4
+COPY (
+    SELECT id, CASE id
+        WHEN 1 THEN {'damage':[3, 2, 2], 'hero':'Hoodwink'}::VARIANT
+        WHEN 2 THEN ['Pudge', NULL, 'Riki']::VARIANT
+        WHEN 3 THEN 322::VARIANT
+    END AS gear
+    FROM range(1, 5) AS draft(id)
+) TO '${__TEST_DIR__}/draft.arrow' (FORMAT ARROW);
+
+query
+SELECT id, gear, gear IS NULL AS missing
+FROM read_arrow('${__TEST_DIR__}/draft.arrow')
+ORDER BY id;
+----
+id	gear	missing
+1	{"damage":[3,2,2],"hero":"Hoodwink"}	f
+2	["Pudge",null,"Riki"]	f
+3	322	f
+4	NULL	t
+
+statement count 3
+COPY (
+    SELECT id, {'value': from_hex(payload), 'metadata': from_hex(names)} AS hero
+    FROM (VALUES (1, '155075646765', '010000'),
+                 (2, NULL, '010000'),
+                 (3, '155075646765', NULL)) AS quiver(id, payload, names)
+) TO '${__TEST_DIR__}/reversed.arrows'
+(FORMAT ARROWS, FIELD_METADATA {'hero': {'ARROW:extension:name': 'arrow.parquet.variant'}});
+
+query
+SELECT id, hero::VARCHAR AS pick
+FROM read_arrow('${__TEST_DIR__}/reversed.arrows')
+ORDER BY id;
+----
+id	pick
+1	Pudge
+2	NULL
+3	NULL
+
+statement count 1
+COPY (SELECT {'metadata': from_hex('010000'), 'value': 'Pudge'} AS hero)
+TO '${__TEST_DIR__}/text.arrows'
+(FORMAT ARROWS, FIELD_METADATA {'hero': {'ARROW:extension:name': 'arrow.parquet.variant'}});
+
+statement error
+SELECT hero FROM read_arrow('${__TEST_DIR__}/text.arrows');
+----
+db error: ERROR: arrow.parquet.variant field 'value' must be a binary type, got VARCHAR
+
+
+statement count 1
+COPY (SELECT {'metadata': from_hex('010000')} AS hero)
+TO '${__TEST_DIR__}/missing.arrows'
+(FORMAT ARROWS, FIELD_METADATA {'hero': {'ARROW:extension:name': 'arrow.parquet.variant'}});
+
+statement error
+SELECT hero FROM read_arrow('${__TEST_DIR__}/missing.arrows');
+----
+db error: ERROR: arrow.parquet.variant column must have a 'metadata' and a 'value' field, got STRUCT(metadata BLOB)
+
+
+statement count 1
+COPY (SELECT {'metadata': from_hex('010000'), 'quiver': from_hex('00')} AS hero)
+TO '${__TEST_DIR__}/unknown.arrows'
+(FORMAT ARROWS, FIELD_METADATA {'hero': {'ARROW:extension:name': 'arrow.parquet.variant'}});
+
+statement error
+SELECT hero FROM read_arrow('${__TEST_DIR__}/unknown.arrows');
+----
+db error: ERROR: arrow.parquet.variant column has an unexpected or duplicate field 'quiver' (expected 'metadata' and 'value')
+
+
+statement count 1
+COPY (SELECT {'metadata': from_hex('010000'), 'value': from_hex('00'), 'typed_value': 322} AS hero)
+TO '${__TEST_DIR__}/shredded.arrows'
+(FORMAT ARROWS, FIELD_METADATA {'hero': {'ARROW:extension:name': 'arrow.parquet.variant'}});
+
+statement error
+SELECT hero FROM read_arrow('${__TEST_DIR__}/shredded.arrows');
+----
+db error: ERROR: arrow.parquet.variant column with a 'typed_value' field (a shredded variant) is not supported yet

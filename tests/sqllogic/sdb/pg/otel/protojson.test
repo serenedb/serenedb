@@ -1,0 +1,120 @@
+include schema.inc
+
+query
+SELECT epoch_ns("timestamp") AS tick, severity_number, trace_flags, trace_id, span_id, body,
+       log_attributes ->> 'afk' AS afk
+FROM otel_parse_logs('{"resourceLogs":[{"scopeLogs":[{"logRecords":[
+  {"observedTimeUnixNano":"10","severityNumber":"17","flags":"1","traceId":"","spanId":"",
+   "body":{"stringValue":"pord weather"},"attributes":[{"key":"afk","value":{"boolValue":"true"}}]},
+  {"timeUnixNano":"20","severityNumber":"SEVERITY_NUMBER_warn","flags":0,
+   "body":{"futureValue":"blink dagger"},"attributes":[{"key":"afk","value":{"boolValue":"false"}}]}
+]}]}]}', 'json')
+ORDER BY 1;
+----
+tick	severity_number	trace_flags	trace_id	span_id	body	afk
+10	17	1	NULL	NULL	pord weather	true
+20	13	0	NULL	NULL	NULL	false
+
+query
+SELECT span_name, span_kind, status_code, duration_ns, trace_id, span_id, parent_span_id
+FROM otel_parse_traces('{"resourceSpans":[{"scopeSpans":[{"spans":[
+  {"name":"Pudge hooks Chinchopa","kind":"2","status":{"code":"1"},
+   "startTimeUnixNano":"20","endTimeUnixNano":"420",
+   "traceId":"0000000000000000000000000000ABCD","spanId":"AABBCCDDEEFF0011","parentSpanId":""}
+]}]}]}');
+----
+span_name	span_kind	status_code	duration_ns	trace_id	span_id	parent_span_id
+Pudge hooks Chinchopa	Server	Ok	400	0000000000000000000000000000abcd	aabbccddeeff0011	NULL
+
+query
+SELECT metric_name, epoch_ns("timestamp") AS tick, value
+FROM otel_parse_metrics_gauge('{"resourceMetrics":[{"scopeMetrics":[{"metrics":[
+  {"name":"pudge.ping","gauge":{"dataPoints":[
+    {"timeUnixNano":"1","asDouble":"NaN"},
+    {"timeUnixNano":"2","asDouble":"Infinity"},
+    {"timeUnixNano":"3","asDouble":"-Infinity"},
+    {"timeUnixNano":"4","asDouble":"1.25e1"}
+  ]}}
+]}]}]}')
+ORDER BY 2;
+----
+metric_name	tick	value
+pudge.ping	1	NaN
+pudge.ping	2	Infinity
+pudge.ping	3	-Infinity
+pudge.ping	4	12.5
+
+query
+SELECT metric_name, value, aggregation_temporality, is_monotonic
+FROM otel_parse_metrics_sum('{"resourceMetrics":[{"scopeMetrics":[{"metrics":[
+  {"name":"pudge.hooks","sum":{"aggregationTemporality":"2","isMonotonic":"true",
+    "dataPoints":[{"timeUnixNano":"5","asInt":"42"}]}},
+  {"name":"pudge.mmr","sum":{"aggregationTemporality":"1","isMonotonic":"false",
+    "dataPoints":[{"timeUnixNano":"6","asInt":"-25"}]}}
+]}]}]}')
+ORDER BY 1;
+----
+metric_name	value	aggregation_temporality	is_monotonic
+pudge.hooks	42	Cumulative	t
+pudge.mmr	-25	Delta	f
+
+statement error
+SELECT * FROM otel_parse_logs('');
+----
+db error: ERROR: OTLP/JSON: EMPTY: no JSON found
+
+
+statement error
+SELECT * FROM otel_parse_logs('[]');
+----
+db error: ERROR: OTLP/JSON: field [<root>] must be an object
+
+
+statement error
+SELECT * FROM otel_parse_logs('{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"timeUnixNano":"soon"}]}]}]}');
+----
+db error: ERROR: OTLP/JSON: OTLP/JSON: expected an integer
+
+
+statement error
+SELECT * FROM otel_parse_logs('{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"flags":4294967296}]}]}]}');
+----
+db error: ERROR: OTLP/JSON: OTLP/JSON: expected an integer in range
+
+
+statement error
+SELECT * FROM otel_parse_metrics_exponential_histogram('{"resourceMetrics":[{"scopeMetrics":[{"metrics":[
+  {"name":"chinchopa.mmr","exponentialHistogram":{"dataPoints":[{"scale":-2147483649}]}}
+]}]}]}');
+----
+db error: ERROR: OTLP/JSON: OTLP/JSON: expected an integer in range
+
+
+statement error
+SELECT * FROM otel_parse_logs('{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"body":{"boolValue":"maybe"}}]}]}]}');
+----
+db error: ERROR: OTLP/JSON: OTLP/JSON: expected a boolean
+
+
+statement error
+SELECT * FROM otel_parse_logs('{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"body":{"doubleValue":"ez"}}]}]}]}');
+----
+db error: ERROR: OTLP/JSON: OTLP/JSON: expected a number
+
+
+statement error
+SELECT * FROM otel_parse_logs('{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"severityNumber":"PUDGE"}]}]}]}');
+----
+db error: ERROR: OTLP/JSON: OTLP/JSON: expected a SeverityNumber name
+
+
+statement error
+SELECT * FROM otel_parse_logs('{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"spanId":"bad"}]}]}]}');
+----
+db error: ERROR: OTLP/JSON: OTLP/JSON: expected a hex string of the declared width
+
+
+statement error
+SELECT * FROM otel_parse_logs('{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"spanId":"GGGGGGGGGGGGGGGG"}]}]}]}');
+----
+db error: ERROR: OTLP/JSON: OTLP/JSON: expected a hex string

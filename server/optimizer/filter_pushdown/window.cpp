@@ -48,14 +48,6 @@ bool CanPushdownFilter(
     });
 }
 
-std::unique_ptr<Expression> MakeUnary(ExpressionType type,
-                                      const LogicalType& return_type,
-                                      std::unique_ptr<Expression> child) {
-  auto result = std::make_unique<BoundOperatorExpression>(type, return_type);
-  result->GetChildrenMutable().push_back(std::move(child));
-  return result;
-}
-
 std::unique_ptr<Filter> CreateAuxiliaryFilter(ClientContext& context,
                                               const Expression& partition,
                                               const Filter& filter) {
@@ -140,21 +132,22 @@ std::unique_ptr<Filter> CreateAuxiliaryFilter(ClientContext& context,
   }
   if (e_b->CanThrow()) {
     const auto type = e_b->GetReturnType();
-    e_b = MakeUnary(ExpressionType::OPERATOR_TRY, type, std::move(e_b));
+    auto attempt = std::make_unique<BoundOperatorExpression>(
+      ExpressionType::OPERATOR_TRY, type);
+    attempt->GetChildrenMutable().push_back(std::move(e_b));
+    e_b = std::move(attempt);
   }
   std::unique_ptr<Expression> without_value;
   if (aux_type != ExpressionType::COMPARE_DISTINCT_FROM) {
-    without_value = MakeUnary(ExpressionType::OPERATOR_IS_NULL,
-                              LogicalType::BOOLEAN, e_b->Copy());
+    without_value = std::make_unique<BoundOperatorExpression>(
+      ExpressionType::OPERATOR_IS_NULL, e_b->Copy());
   }
   auto aux_expr = BoundComparisonExpression::Create(
     aux_type, std::move(e_b),
     std::make_unique<BoundConstantExpression>(std::move(bound)));
-  if (without_value) {
-    aux_expr = std::make_unique<BoundConjunctionExpression>(
-      ExpressionType::CONJUNCTION_OR, std::move(aux_expr),
-      std::move(without_value));
-  }
+  aux_expr = BoundConjunctionExpression::Combine(ExpressionType::CONJUNCTION_OR,
+                                                 std::move(aux_expr),
+                                                 std::move(without_value));
   auto aux_filter = std::make_unique<Filter>(std::move(aux_expr));
   aux_filter->ExtractBindings();
   aux_filter->ExtractBarrier();
@@ -174,7 +167,12 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(
   // investigate the partitions if a filter applies to a partition in each
   // window expression then you can push the filter into the children.
   std::vector<column_binding_set_t> window_exprs_partition_bindings;
-  expression_map_t<idx_t> window_partition_funcs;
+  struct PartitionFunction {
+    std::reference_wrapper<const Expression> function;
+    idx_t window_count;
+  };
+  std::vector<PartitionFunction> window_partition_funcs;
+  expression_map_t<idx_t> function_positions;
   for (auto& expr : window.expressions) {
     if (expr->GetExpressionClass() != ExpressionClass::BOUND_WINDOW) {
       continue;
@@ -207,7 +205,16 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(
               downCast<BoundFunctionExpression>(*partition_expr);
             auto& children = partition_func.GetChildren();
             if (children.size() == 1) {
-              window_partition_funcs[partition_func]++;
+              const auto [position, is_new] = function_positions.try_emplace(
+                ExpressionKey(partition_func), window_partition_funcs.size());
+              if (is_new) {
+                window_partition_funcs.push_back({partition_func, 0});
+              }
+              auto& window_count =
+                window_partition_funcs[position->second].window_count;
+              if (window_count == window_exprs_partition_bindings.size()) {
+                window_count++;
+              }
             }
           }
           break;
@@ -223,31 +230,30 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(
   }
 
   std::vector<std::unique_ptr<Filter>> leftover_filters;
-  for (idx_t i = 0; i < filters.size(); i++) {
+  for (auto& filter : filters) {
     // If a filter is on a partition in every window expression it can be pushed
     // down.
-    if (CanPushdownFilter(window_exprs_partition_bindings,
-                          *filters.at(i)->filter) &&
-        !filters.at(i)->filter->IsVolatile()) {
-      pushdown.filters.push_back(std::move(filters.at(i)));
+    if (CanPushdownFilter(window_exprs_partition_bindings, *filter->filter) &&
+        !filter->filter->IsVolatile()) {
+      pushdown.filters.push_back(std::move(filter));
       continue;
     }
 
     // Now look for filters of the form b 𝜃 c, 𝜃 𝜖 { < <= = >= > IDF INDF}, b 𝜖
     // P If the partition expression e(b) is order-preserving, we can inject
     // (not push down!) a predicate of the form e(b) 𝜃' e(c)
-    for (const auto& p : window_partition_funcs) {
+    for (const auto& [function, window_count] : window_partition_funcs) {
       // Skip partition functions that are not in all window functions
-      if (p.second != window_exprs_partition_bindings.size()) {
+      if (window_count != window_exprs_partition_bindings.size()) {
         continue;
       }
       auto aux_filter =
-        CreateAuxiliaryFilter(optimizer.context, p.first, *filters.at(i));
+        CreateAuxiliaryFilter(optimizer.context, function, *filter);
       if (aux_filter) {
         pushdown.filters.push_back(std::move(aux_filter));
       }
     }
-    leftover_filters.push_back(std::move(filters.at(i)));
+    leftover_filters.push_back(std::move(filter));
   }
 
   op->children[0] = pushdown.Rewrite(std::move(op->children[0]));

@@ -197,21 +197,14 @@ db error: ERROR: relation "vedernikoff" does not exist<slt:ignore>
 
 onlyif serenedb
 connection my_very_unique_name_for_ctas
-statement ok
-SET profiling_renderer_settings = {'deterministic': true};
-
-
-onlyif serenedb
-connection my_very_unique_name_for_ctas
 query
-EXPLAIN (ANALYZE, FORMAT compact) CREATE TABLE vedernikoff AS SELECT x FROM generate_series(1, 10) AS t(x);
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) CREATE TABLE vedernikoff AS SELECT x FROM generate_series(1, 10) AS t(x);
 ----
 QUERY PLAN
-QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    EXTENSION (rows=1, time=0.000000s)
-      TABLE_SCAN (est=10, rows=10, time=0.000000s) Function: GENERATE_SERIES
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    TABLE_WRITE (rows=1)
+      TABLE_SCAN (est=10, rows=10) Function: GENERATE_SERIES
 
 
 onlyif serenedb

@@ -125,9 +125,15 @@ class RightsInVersion final {
 
  private:
   const CatalogVersion& VersionOf(Oid oid) const noexcept;
-  const Object* Find(Oid oid) const noexcept;
-  Oid PlaceOf(const Object& object) const noexcept;
-  const RoleAccess& RoleIn(Oid place) const noexcept;
+  const Object* Find(Oid oid) const noexcept {
+    return VersionOf(oid).Find(oid).get();
+  }
+  Oid PlaceOf(const Object& object) const noexcept {
+    return VersionOf(object.header.oid).PlaceOf(object);
+  }
+  const RoleAccess& RoleIn(Oid place) const noexcept {
+    return _version.Roles().In(_role, place);
+  }
 
   AclMode Held(const RoleAccess& role, const Object& object,
                bool grant_option) const;
@@ -177,6 +183,7 @@ struct GrantChange {
   bool cascade = false;
 };
 
+std::optional<AclMode> FindPrivilege(std::string_view keyword, AclMode allowed);
 std::optional<AclMode> ParsePrivilege(std::string_view keyword, Kind kind);
 
 Grantor BestGrantor(std::span<const Oid> roles, Oid owner, AclMode needed,

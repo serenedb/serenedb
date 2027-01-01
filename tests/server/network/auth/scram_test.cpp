@@ -423,12 +423,33 @@ TEST(PgScramServer, TheFinalMessageEchoesTheExchange) {
     EXPECT_EQ(server.ClientFinal(final, server_final),
               ScramServer::Proof::Malformed)
       << final;
+    EXPECT_EQ(server.Error().errcode, ERRCODE_PROTOCOL_VIOLATION) << final;
     EXPECT_EQ(server.Error().errmsg, message) << final;
   }
   std::string server_final;
   EXPECT_EQ(
     server.ClientFinal("c=biws,r=" + nonce + ",p=" + proof, server_final),
     ScramServer::Proof::Invalid);
+}
+
+TEST(PgScramServer, AClientBoundToAnotherChannelIsRefused) {
+  ScramSecret secret;
+  ScramServer server{VerifierOf("pw", secret), true};
+  ScramClient client{"pw", {}, {}};
+  const auto first = client.ClientFirst(true, true, "another-certificate");
+  ASSERT_TRUE(first);
+  const auto server_first =
+    server.ClientFirst(ScramClient::kMechanismPlus, *first, Binding);
+  ASSERT_TRUE(server_first) << server.Error().errmsg;
+  std::string error;
+  const auto final = client.ServerFirst(*server_first, error);
+  ASSERT_TRUE(final) << error;
+  std::string server_final;
+  EXPECT_EQ(server.ClientFinal(*final, server_final),
+            ScramServer::Proof::Malformed);
+  EXPECT_EQ(server.Error().errcode,
+            ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION);
+  EXPECT_EQ(server.Error().errmsg, "SCRAM channel binding check failed");
 }
 
 TEST(PgScramServer, TheFinalMessageMayCarryExtensionsBeforeTheProof) {

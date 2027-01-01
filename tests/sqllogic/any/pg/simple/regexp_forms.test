@@ -1,0 +1,210 @@
+# The regexp functions with a start, the number of a match, an end option, flags and a subexpression.
+query
+SELECT regexp_replace('A PostgreSQL function', 'A|e|i|o|u', 'X', 1, 0, 'i') AS every, regexp_replace('A PostgreSQL function', 'a|e|i|o|u', 'X', 1, 1, 'i') AS first, regexp_replace('A PostgreSQL function', 'a|e|i|o|u', 'X', 1, 3, 'i') AS third, regexp_replace('A PostgreSQL function', 'a|e|i|o|u', 'X', 1, 9, 'i') AS ninth, regexp_replace('A PostgreSQL function', 'a|e|i|o|u', 'X', 7, 0, 'i') AS from_seventh;
+----
+every	first	third	ninth	from_seventh
+X PXstgrXSQL fXnctXXn	X PostgreSQL function	A PostgrXSQL function	A PostgreSQL function	A PostgrXSQL fXnctXXn
+
+
+query
+SELECT regexp_replace('foobarbaz', 'b..', 'X', 5) AS one, regexp_replace('foobarbaz', 'b..', 'X', 1, 2) AS second, regexp_replace('foobarbaz', 'b..', 'X', 1, 3) AS none, regexp_replace('foobarbaz', 'b(..)', '[\1\&]', 1, 2) AS groups, regexp_replace('foobarbaz', '', '-', 2, 0) AS nothing, regexp_replace('foobarbaz', '', '-', 2, 3) AS third_nothing, regexp_replace('abc', '$', '!', 4) AS at_end, regexp_replace('abc', '$', '!', 5) AS behind_end;
+----
+one	second	none	groups	nothing	third_nothing	at_end	behind_end
+foobarX	foobarX	foobarbaz	foobar[azbaz]	f-o-o-b-a-r-b-a-z-	foo-barbaz	abc!	abc
+
+
+query
+SELECT regexp_replace('äöüäöü', 'ö', 'o', 3) AS characters, regexp_replace('äöü', '', '-', 2, 2) AS between, regexp_replace('foo', '^o', 'X', 2) AS anchor;
+----
+characters	between	anchor
+äöüäoü	äö-ü	foo
+
+
+query
+SELECT regexp_replace(NULL, 'b', 'c', 1) AS text, regexp_replace('a', NULL, 'c', 1) AS pattern, regexp_replace('a', 'b', NULL, 1) AS replacement, regexp_replace('a', 'b', 'c', NULL::int) AS start, regexp_replace('a', 'b', 'c', 1, NULL) AS n;
+----
+text	pattern	replacement	start	n
+NULL	NULL	NULL	NULL	NULL
+
+
+statement error
+SELECT regexp_replace('A PostgreSQL function', 'a|e|i|o|u', 'X', -1, 0, 'i');
+----
+db error: ERROR: invalid value for parameter "start": -1
+
+
+statement error
+SELECT regexp_replace('A PostgreSQL function', 'a|e|i|o|u', 'X', 1, -1, 'i');
+----
+db error: ERROR: invalid value for parameter "n": -1
+
+
+query
+SELECT regexp_count('123123123123', '(12)3') AS all_of_them, regexp_count('123123123123', '123', 1) AS one, regexp_count('123123123123', '123', 3) AS three, regexp_count('123123123123', '123', 33) AS beyond, regexp_count('ABCABCABCABC', 'Abc', 1, '') AS exact, regexp_count('ABCABCABCABC', 'Abc', 1, 'i') AS any_case;
+----
+all_of_them	one	three	beyond	exact	any_case
+4	4	3	0	0	4
+
+
+statement error
+SELECT regexp_count('123123123123', '123', 0);
+----
+db error: ERROR: invalid value for parameter "start": 0
+
+
+statement error
+SELECT regexp_count('123123123123', '123', -3);
+----
+db error: ERROR: invalid value for parameter "start": -3
+
+
+query
+SELECT regexp_instr('grep', 'r(.)e') AS none, regexp_instr('abcdefghi', 'd.f') AS found, regexp_instr('abcabcabc', 'a.c', 1, 3) AS third, regexp_instr('abcabcabc', 'a.c', 1, 4) AS fourth, regexp_instr('abcabcabc', 'A.C', 1, 2, 0, 'i') AS any_case;
+----
+none	found	third	fourth	any_case
+0	4	7	0	4
+
+
+query
+SELECT regexp_instr('1234567890', '(123)(4(56)(78))', 1, 1, 0, 'i', 0) AS whole, regexp_instr('1234567890', '(123)(4(56)(78))', 1, 1, 0, 'i', 1) AS s1, regexp_instr('1234567890', '(123)(4(56)(78))', 1, 1, 0, 'i', 2) AS s2, regexp_instr('1234567890', '(123)(4(56)(78))', 1, 1, 0, 'i', 3) AS s3, regexp_instr('1234567890', '(123)(4(56)(78))', 1, 1, 0, 'i', 4) AS s4, regexp_instr('1234567890', '(123)(4(56)(78))', 1, 1, 0, 'i', 5) AS s5;
+----
+whole	s1	s2	s3	s4	s5
+1	1	4	5	7	0
+
+
+query
+SELECT regexp_instr('1234567890', '(123)(4(56)(78))', 1, 1, 1, 'i', 0) AS whole, regexp_instr('1234567890', '(123)(4(56)(78))', 1, 1, 1, 'i', 1) AS s1, regexp_instr('1234567890', '(123)(4(56)(78))', 1, 1, 1, 'i', 2) AS s2, regexp_instr('1234567890', '(123)(4(56)(78))', 1, 1, 1, 'i', 4) AS s4, regexp_instr('1234567890', '(123)(4(56)(78))', 1, 1, 1, 'i', 5) AS s5;
+----
+whole	s1	s2	s4	s5
+9	4	9	9	0
+
+
+query
+SELECT regexp_instr('foobar', 'bar', 1, 1, 0, '', 1) AS without_groups, regexp_instr('foobar', 'bar', 1, 1, 0, '', 2) AS second, regexp_instr('foobar', '(x)?bar', 1, 1, 0, '', 1) AS not_taken, regexp_instr('äöüb', 'b', 1, 1, 1) AS characters;
+----
+without_groups	second	not_taken	characters
+4	0	0	5
+
+
+statement error
+SELECT regexp_instr('abcabcabc', 'a.c', 0, 1);
+----
+db error: ERROR: invalid value for parameter "start": 0
+
+
+statement error
+SELECT regexp_instr('abcabcabc', 'a.c', 1, 0);
+----
+db error: ERROR: invalid value for parameter "n": 0
+
+
+statement error
+SELECT regexp_instr('abcabcabc', 'a.c', 1, 1, -1);
+----
+db error: ERROR: invalid value for parameter "endoption": -1
+
+
+statement error
+SELECT regexp_instr('abcabcabc', 'a.c', 1, 1, 2);
+----
+db error: ERROR: invalid value for parameter "endoption": 2
+
+
+statement error
+SELECT regexp_instr('abcabcabc', 'a.c', 1, 1, 0, '', -1);
+----
+db error: ERROR: invalid value for parameter "subexpr": -1
+
+
+query
+SELECT regexp_substr('abcdefghi', 'd.f') AS found, regexp_substr('abcdefghi', 'd.q') IS NULL AS none, regexp_substr('abcabcabc', 'a.c') AS first, regexp_substr('abcabcabc', 'a.c', 2) AS from_two, regexp_substr('abcabcabc', 'a.c', 1, 3) AS third, regexp_substr('abcabcabc', 'a.c', 1, 4) IS NULL AS fourth, regexp_substr('abcabcabc', 'A.C', 1, 2, 'i') AS any_case;
+----
+found	none	first	from_two	third	fourth	any_case
+def	t	abc	abc	abc	t	abc
+
+
+query
+SELECT regexp_substr('1234567890', '(123)(4(56)(78))', 1, 1, 'i', 0) AS whole, regexp_substr('1234567890', '(123)(4(56)(78))', 1, 1, 'i', 1) AS s1, regexp_substr('1234567890', '(123)(4(56)(78))', 1, 1, 'i', 2) AS s2, regexp_substr('1234567890', '(123)(4(56)(78))', 1, 1, 'i', 3) AS s3, regexp_substr('1234567890', '(123)(4(56)(78))', 1, 1, 'i', 4) AS s4, regexp_substr('1234567890', '(123)(4(56)(78))', 1, 1, 'i', 5) IS NULL AS s5;
+----
+whole	s1	s2	s3	s4	s5
+12345678	123	45678	56	78	t
+
+
+statement error
+SELECT regexp_substr('abcabcabc', 'a.c', 0, 1);
+----
+db error: ERROR: invalid value for parameter "start": 0
+
+
+statement error
+SELECT regexp_substr('abcabcabc', 'a.c', 1, 0);
+----
+db error: ERROR: invalid value for parameter "n": 0
+
+
+statement error
+SELECT regexp_substr('abcabcabc', 'a.c', 1, 1, '', -1);
+----
+db error: ERROR: invalid value for parameter "subexpr": -1
+
+
+query
+SELECT regexp_match('foobarbequebaz', 'B(A)R', 'i') AS any_case, regexp_match('foobarbequebaz', 'BAR', 'c') IS NULL AS exact, regexp_match('foobarbequebaz', 'bar', NULL) IS NULL AS no_flags;
+----
+any_case	exact	no_flags
+{a}	t	t
+
+
+query
+SELECT regexp_count(string => 'abab', pattern => 'B', start => 1, flags => 'i') AS count, regexp_instr('abab', pattern => 'B', start => 1, "N" => 2, endoption => 1, flags => 'i') AS instr, regexp_replace(string => 'abab', pattern => 'b', replacement => 'x', start => 3) AS replace;
+----
+count	instr	replace
+2	5	abax
+
+
+statement ok
+CREATE TABLE rgxf (id INT, s TEXT, p TEXT, st INT, n INT, e INT, g INT);
+
+
+statement ok
+INSERT INTO rgxf VALUES (1, 'foobarbaz', 'b(..)', 1, 2, 0, 1), (2, 'foobarbaz', 'b(..)', 1, 2, 1, 1), (3, 'äöüäöü', '(ö)ü', 3, 1, 1, 1), (4, NULL, 'a', 1, 1, 0, 0), (5, 'abc', '(z)?c', 1, 1, 0, 1), (6, 'abc', 'b', 1, 1, NULL, 0), (7, '', '', 1, 1, 0, 0);
+
+
+query
+SELECT id, regexp_instr(s, p, st, n, e, 'i', g) AS instr, regexp_substr(s, p, st, n, 'i', g) AS substr, regexp_count(s, p, st, 'i') AS count, regexp_replace(s, p, '<\1>', st, n) AS nth, regexp_replace(s, p, '<\1>', st, n - 1, 'i') AS before FROM rgxf ORDER BY id;
+----
+id	instr	substr	count	nth	before
+1	8	az	2	foobar<az>	foo<ar>baz
+2	10	az	2	foobar<az>	foo<ar>baz
+3	6	ö	1	äöüä<ö>	äöüä<ö>
+4	NULL	NULL	NULL	NULL	NULL
+5	0	NULL	1	ab<>	ab<>
+6	NULL	b	1	a<>c	a<>c
+7	1	(empty)	1	<>	<>
+
+
+query
+SELECT id, regexp_replace(s, 'b', '!', st) AS replaced, regexp_instr(s, 'b', 1, 1, 1) AS behind FROM rgxf ORDER BY id;
+----
+id	replaced	behind
+1	foo!arbaz	5
+2	foo!arbaz	5
+3	äöüäöü	0
+4	NULL	NULL
+5	a!c	3
+6	a!c	3
+7	(empty)	0
+
+
+statement ok
+UPDATE rgxf SET st = 0 WHERE id = 5;
+
+
+statement error
+SELECT regexp_replace(s, p, 'x', st) FROM rgxf;
+----
+db error: ERROR: invalid value for parameter "start": 0
+
+
+statement ok
+DROP TABLE rgxf;

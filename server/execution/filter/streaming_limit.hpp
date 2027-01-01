@@ -27,7 +27,12 @@ class PhysicalStreamingLimit : public PhysicalOperator {
                          std::vector<LogicalType> types,
                          BoundLimitNode limit_val_p,
                          BoundLimitNode offset_val_p,
-                         idx_t estimated_cardinality, bool parallel);
+                         idx_t estimated_cardinality, bool parallel)
+    : PhysicalOperator(physical_plan, PhysicalOperatorType::STREAMING_LIMIT,
+                       std::move(types), estimated_cardinality),
+      limit_val(std::move(limit_val_p)),
+      offset_val(std::move(offset_val_p)),
+      parallel(parallel) {}
 
   BoundLimitNode limit_val;
   BoundLimitNode offset_val;
@@ -43,8 +48,10 @@ class PhysicalStreamingLimit : public PhysicalOperator {
                              DataChunk& chunk, GlobalOperatorState& gstate,
                              OperatorState& state) const override;
 
-  OrderPreservationType OperatorOrder() const override;
-  bool ParallelOperator() const override;
+  OrderPreservationType OperatorOrder() const override {
+    return OrderPreservationType::FIXED_ORDER;
+  }
+  bool ParallelOperator() const override { return parallel; }
   PipelineExternalInputSupport GetExternalInputSupport() const override {
     return PipelineExternalInputSupport::SUPPORTED;
   }

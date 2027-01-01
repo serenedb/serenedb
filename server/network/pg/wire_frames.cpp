@@ -62,7 +62,7 @@ bool HasNul(std::string_view value) {
   const auto* data = value.data();
   const auto size = value.size();
   if (size > 2 * sizeof(uint64_t)) {
-    return value.find('\0') != std::string_view::npos;
+    return value.contains('\0');
   }
   if (size >= sizeof(uint64_t)) {
     return (duckdb::SwarWord::MaybeZeroBytes(

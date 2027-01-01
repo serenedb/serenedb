@@ -55,7 +55,8 @@ void SerdeRead(Context ctx, RpcId& id) {
       id.value = std::monostate{};
       return;
     default:
-      THROW_SQL_ERROR(ERR_MSG("id must be a string, a number or null"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                      ERR_MSG("id must be a string, a number or null"));
   }
 }
 
@@ -76,13 +77,5 @@ void SerdeWrite(Context ctx, const RpcId& id) {
 }
 
 using EmptyObject = std::map<std::string, bool>;
-
-template<typename T>
-std::string ToJson(const T& value) {
-  sdb::utils::JsonBuilder sb;
-  utils::JsonSink sink{sb};
-  irs::utils::WriteObject(sink, value);
-  return std::string{sb.View()};
-}
 
 }  // namespace sdb::network::http::mcp

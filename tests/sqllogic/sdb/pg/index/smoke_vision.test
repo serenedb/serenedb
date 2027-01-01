@@ -1,0 +1,71 @@
+statement ok
+CREATE TABLE wards(team TEXT PRIMARY KEY, calls TEXT);
+
+statement count 3
+INSERT INTO wards VALUES
+    ('Dire', repeat('Pudge#1 ', 2047) || 'Riki Techies#3'),
+    ('Radiant', 'Chinchopa Slark'), ('Jungle', '');
+
+statement ok
+CREATE INDEX minimap ON wards USING inverted (team) INCLUDE (calls);
+
+statement ok
+CREATE TABLE smoke(hero TEXT PRIMARY KEY, team TEXT, slot INT);
+
+statement count 7
+INSERT INTO smoke VALUES
+    ('Pudge', 'Dire', 1), ('Riki', 'Dire', NULL), ('Lion', 'Dire', 2),
+    ('Techies', 'Dire', 3), ('Chinchopa', 'Radiant', NULL),
+    ('Treant', 'Jungle', 4), ('Roshan', 'Pit', 5);
+
+statement ok
+CREATE VIEW sightings AS
+SELECT team, list_transform(
+    regexp_extract_all(calls, '([A-Za-z]+)(?:#([0-9]+))?', ['hero', 'slot']),
+    lambda ping: ping.slot::INT) AS spotted
+FROM minimap;
+
+query
+SELECT hero, list_position(spotted, slot) AS first_ping, list_contains(spotted, slot) AS seen,
+       list_position([NULL::INT, NULL], slot) AS invisible
+FROM smoke LEFT JOIN sightings USING (team)
+ORDER BY hero;
+----
+hero	first_ping	seen	invisible
+Chinchopa	1	NULL	1
+Lion	NULL	f	NULL
+Pudge	1	t	NULL
+Riki	2048	NULL	1
+Roshan	NULL	NULL	NULL
+Techies	2049	t	NULL
+Treant	NULL	f	NULL
+
+query
+SELECT hero FROM smoke
+WHERE list_position([NULL::INT], slot) IS NOT NULL
+  AND list_contains([NULL::INT], slot) IS NULL
+ORDER BY hero;
+----
+hero
+Chinchopa
+Riki
+
+query
+SELECT hero FROM smoke LEFT JOIN sightings USING (team)
+WHERE NOT list_contains([NULL::INT], slot)
+  AND list_position(spotted, slot) IS NULL
+ORDER BY hero;
+----
+hero
+Lion
+Roshan
+Treant
+
+query
+SELECT count(list_position([]::INT[], slot)) AS empty,
+       count(list_position(NULL::INT[], slot)) AS no_vision,
+       count(list_position([NULL::TEXT], hero)) AS known
+FROM smoke;
+----
+empty	no_vision	known
+0	0	0

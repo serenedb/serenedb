@@ -1,0 +1,15 @@
+query
+WITH voice AS (
+  SELECT repeat('gg! ', 15) || '  PÜDGE322' || chr(9) || '幻影' || chr(10) || 'pord-weather' AS call
+), split AS (
+  SELECT split_by_non_alpha(call, break := 'whitespace', case := 'lower') AS chat,
+         split_by_non_alpha(call, break := 'alnum', case := 'lower') AS nick,
+         split_by_non_alpha(call, break := 'letters', case := 'lower') AS letters
+  FROM voice
+)
+SELECT len(chat) AS words, chat[16] AS hero, chat[-1] AS forecast, len(nick) AS parts, nick[16] AS mmr,
+       letters[16] AS player, letters[17] AS shadow, letters[18] AS pord, letters[19] AS weather
+FROM split;
+----
+words	hero	forecast	parts	mmr	player	shadow	pord	weather
+18	püdge322	pord-weather	19	püdge322	püdge	幻影	pord	weather

@@ -13,7 +13,11 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <utility>
+
 #include "iresearch/types/value_map.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
+#include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 
@@ -32,17 +36,14 @@ class PartitionedSortGlobalSinkState : public GlobalSinkState {
   optional_ptr<GlobalSinkState> GetOrCreatePartition(ClientContext& client,
                                                      const Value& partition) {
     absl::MutexLock l(lock);
-    // find the state that corresponds to this partition and combine
-    auto entry = strategy_sinks.find(partition);
-    if (entry != strategy_sinks.end()) {
-      return entry->second.get();
-    }
-    // no state yet for this partition - allocate a new one
-    auto new_global_state = child_strategy.GetGlobalSinkState(client);
-    auto result = new_global_state.get();
-    strategy_sinks.insert(
-      std::make_pair(partition, std::move(new_global_state)));
-    return result;
+    // find the state that corresponds to this partition or allocate a new one
+    return irs::containers::FindOrMake(
+             strategy_sinks, partition,
+             [&] {
+               return std::pair{partition,
+                                child_strategy.GetGlobalSinkState(client)};
+             })
+      ->second.get();
   }
 
   void SyncPartitioning(ClientContext& client,
@@ -162,8 +163,7 @@ SinkResultType PartitionedSort::Sink(ExecutionContext& context,
       auto column_name = absl::StrCat(partition_idx);
       auto& partition = lstate.partition_info.partition_data[partition_idx];
       D_ASSERT(Value::NotDistinctFrom(partition.min_val, partition.max_val));
-      partition_values.emplace_back(
-        std::make_pair(std::move(column_name), partition.min_val));
+      partition_values.emplace_back(std::move(column_name), partition.min_val);
     }
     lstate.current_partition = Value::STRUCT(std::move(partition_values));
 
@@ -271,13 +271,9 @@ PartitionedSortGlobalSourceState::PartitionedSortGlobalSourceState(
   auto& child_strategy = gsink.child_strategy;
 
   // Process the sinks in a deterministic order so join sides match up.
-  std::set<Value> ordered_values;
-  for (auto& strategy_sink : gsink.strategy_sinks) {
-    ordered_values.insert(strategy_sink.first);
-  }
-
-  for (auto& value : ordered_values) {
-    auto& strategy_sink = gsink.strategy_sinks[value];
+  for (const auto* partition :
+       irs::containers::EntriesByKey(gsink.strategy_sinks)) {
+    const auto& strategy_sink = partition->second;
     auto child_source =
       child_strategy.GetGlobalSourceState(client, *strategy_sink);
 

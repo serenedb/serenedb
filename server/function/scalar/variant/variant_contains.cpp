@@ -136,7 +136,6 @@ static bool RecursiveHaystackWalk(const VariantNode& haystack,
 static void VariantContainsFunction(DataChunk& input, ExpressionState& state,
                                     Vector& result) {
   D_ASSERT(input.ColumnCount() == 2);
-  (void)state;
 
   const auto count = input.size();
   const VectorIterator<VectorVariantType> haystacks(input.data[0]);

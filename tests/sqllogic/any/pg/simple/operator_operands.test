@@ -1,0 +1,22 @@
+query
+SELECT n, -(n + 2) * (n - 1) AS product, (n ^ 2)::integer AS squared,
+       ~n AS inverted, OPERATOR(pg_catalog.-) n AS negated,
+       (n OPERATOR(pg_catalog.+) 2) OPERATOR(pg_catalog.*) n AS scaled
+FROM (VALUES (1), (3), (NULL)) AS t(n) ORDER BY n NULLS LAST;
+----
+n	product	squared	inverted	negated	scaled
+1	0	1	-2	-1	3
+3	-10	9	-4	-3	15
+NULL	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT id, s || '!' AS suffixed, s ~* '^a' AS matches_a, s !~* 'x$' AS no_x,
+       s SIMILAR TO 'A%' AS starts_a, s SIMILAR TO 'A!_b' ESCAPE '!' AS literal_a,
+       s ILIKE 'a!_%' ESCAPE '!' AS prefix_a
+FROM (VALUES (1, 'A_b'), (2, 'abX'), (3, NULL)) AS t(id, s) ORDER BY id;
+----
+id	suffixed	matches_a	no_x	starts_a	literal_a	prefix_a
+1	A_b!	t	t	t	t	t
+2	abX!	t	f	f	f	f
+3	NULL	NULL	NULL	NULL	NULL	NULL

@@ -107,6 +107,8 @@ class FunctionBinder {
 
   static Value CastToParameterType(ClientContext& context, Value value,
                                    const LogicalType& type);
+  static LogicalType KeepCollations(const LogicalType& from,
+                                    const LogicalType& to);
   static void DropDomain(ClientContext& context,
                          std::unique_ptr<Expression>& argument);
   static std::vector<std::pair<Identifier, std::unique_ptr<Expression>>>

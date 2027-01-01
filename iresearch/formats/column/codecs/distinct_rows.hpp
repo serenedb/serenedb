@@ -146,12 +146,12 @@ inline encoding::PartCursor CursorAtList(const ColumnSegment& segment,
 template<typename T, typename Values>
 class ListedValues final : public SegmentScanState {
  public:
-  template<typename Open>
-  ListedValues(const ColumnSegment& segment, Open&& open)
+  template<typename... Args>
+  explicit ListedValues(const ColumnSegment& segment, const Args&... args)
     : _bytes{segment.PinPart()},
       _null{segment.stats.CanHaveNull()},
       _left{segment.list.size},
-      _values{open(CursorAtList(segment, _bytes), segment.list.size)} {}
+      _values{CursorAtList(segment, _bytes), segment, args...} {}
 
   DistinctScan Take(const ColumnSegment& segment, duckdb::idx_t most,
                     duckdb::Vector& result) {

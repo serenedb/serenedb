@@ -472,7 +472,35 @@ struct NumberScan final : SegmentScanState {
 };
 
 template<typename U>
-using NumberList = ListedValues<U, encoding::NumberCursor<U>>;
+class ListedNumbers {
+ public:
+  ListedNumbers(encoding::PartCursor in, const ColumnSegment& segment, U bias) {
+    const auto& list = segment.list;
+    if (list.begin != 0) {
+      _stored.emplace(encoding::OpenNumbers<U>(in, list.size, bias));
+      return;
+    }
+    PartHead::Take(in);
+    _values.resize(list.size);
+    encoding::OpenNumbers<U>(in, segment.count, bias)
+      ->ReadList(_values.data());
+  }
+
+  void Copy(size_t first, size_t count, U* out) {
+    if (_stored) {
+      _stored->Copy(first, count, out);
+    } else {
+      std::copy_n(_values.data() + first, count, out);
+    }
+  }
+
+ private:
+  std::optional<encoding::NumberCursor<U>> _stored;
+  std::vector<U> _values;
+};
+
+template<typename U>
+using NumberList = ListedValues<U, ListedNumbers<U>>;
 
 template<typename T>
 std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
@@ -550,12 +578,7 @@ void ScanNulls(const ColumnSegment&, ColumnScanState& state, idx_t count,
 
 template<typename T>
 std::unique_ptr<SegmentScanState> OpenList(const ColumnSegment& segment) {
-  using U = StoredOf<T>;
-  return std::make_unique<NumberList<U>>(
-    segment, [](encoding::PartCursor in, size_t size) {
-      return encoding::NumberCursor<U>{
-        encoding::OpenNumbers<U>(in, size, kBias<T>)};
-    });
+  return std::make_unique<NumberList<StoredOf<T>>>(segment, kBias<T>);
 }
 
 template<typename U>

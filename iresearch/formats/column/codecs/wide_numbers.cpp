@@ -146,6 +146,9 @@ struct WideFields<duckdb::interval_t> {
 template<typename T>
 class WideValues {
  public:
+  WideValues(encoding::PartCursor in, const ColumnSegment& segment)
+    : WideValues{in, segment.list.size} {}
+
   WideValues(encoding::PartCursor& in, size_t size)
     : _fields{WideFields<T>::Take(in)} {
     for (auto& numbers : _numbers) {
@@ -501,10 +504,7 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
 
 template<typename T>
 std::unique_ptr<SegmentScanState> OpenList(const ColumnSegment& segment) {
-  return std::make_unique<ListedValues<T, WideValues<T>>>(
-    segment, [](encoding::PartCursor in, size_t size) {
-      return WideValues<T>{in, size};
-    });
+  return std::make_unique<ListedValues<T, WideValues<T>>>(segment);
 }
 
 template<typename T>

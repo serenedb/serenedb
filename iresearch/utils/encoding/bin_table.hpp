@@ -37,6 +37,8 @@ class BinTable {
  public:
   void Set(std::span<const U> lows, std::span<const uint8_t> widths) noexcept;
 
+  U Low(size_t bin) const noexcept { return _lows[bin]; }
+
   void Pack(const U* values, const uint8_t* ids, size_t count, byte_type* out,
             size_t bit) const noexcept;
 

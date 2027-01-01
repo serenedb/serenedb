@@ -20,6 +20,7 @@
 
 #include "iresearch/utils/encoding/numbers.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -834,6 +835,11 @@ class BinNumbers final : public Numbers<U> {
     }
     _bases.Open(in, blocks);
     _offsets.Open(in, blocks + 1);
+    if (!kDelta && _bases.Constant() &&
+        std::all_of(widths, widths + used,
+                    [](byte_type width) { return width == 0; })) {
+      _list = {.size = used, .end = in.Position()};
+    }
     _data = in.Take(_offsets[blocks]);
   }
 
@@ -912,6 +918,15 @@ class BinNumbers final : public Numbers<U> {
                 mask);
   }
 
+  ValueList List() const noexcept final { return _list; }
+
+  void ReadList(U* out) final {
+    const auto base = static_cast<U>(_bases[0] + _bias);
+    for (size_t bin = 0; bin != _list.size; ++bin) {
+      out[bin] = static_cast<U>(base + _table.Low(bin));
+    }
+  }
+
   void Describe(std::string& out) const final {
     absl::StrAppend(&out, kDelta ? "delta+" : "", _coded ? "coded" : "bins",
                     size_t{_null_bin} + 1, _holds_nulls ? "+null" : "");
@@ -942,6 +957,7 @@ class BinNumbers final : public Numbers<U> {
   }
 
   BinTable<W> _table;
+  ValueList _list;
   std::array<KeptNulls, 2> _nulls;
   PivotTree _tree;
   PackedLine _bases;
@@ -964,10 +980,19 @@ NumbersPtr<U> OpenListed(PartCursor& in, size_t size, U bias,
   const size_t begin = in.Position();
   auto values = OpenNumbers<U>(in, size, bias);
   list = values->List();
-  if (list.size == 0) {
+  if (list.begin == 0) {
     list = {.size = size, .begin = begin, .end = in.Position()};
   }
   return values;
+}
+
+template<typename U>
+void ReadListed(NumberCursor<U>& values, U* out) {
+  if (values->List().begin != 0) {
+    values->ReadList(out);
+  } else {
+    values.Copy(0, values->Size(), out);
+  }
 }
 
 template<typename U>
@@ -1007,6 +1032,8 @@ class RunNumbers final : public Numbers<U> {
   size_t AloneRows() const noexcept final { return 1; }
 
   ValueList List() const noexcept final { return _list; }
+
+  void ReadList(U* out) final { ReadListed(_values, out); }
 
   size_t SameUntil(size_t index) final {
     uint32_t from = index % kBlockRows + 1;
@@ -1260,6 +1287,10 @@ class DictionaryNumbers final : public Numbers<U> {
   void Nulls(size_t block, uint64_t* mask) final { _codes->Nulls(block, mask); }
 
   ValueList List() const noexcept final { return _list; }
+
+  void ReadList(U* out) final {
+    std::copy_n(_table.Entries(), _table.Size(), out);
+  }
 
   size_t SameUntil(size_t index) final { return _codes->SameUntil(index); }
 
@@ -1523,6 +1554,7 @@ class ScaleNumbers final : public Numbers<U> {
     _base = static_cast<U>(_least + bias);
     _factor = static_cast<U>(in.ReadVarint());
     _inner = OpenNumbers<W>(in, size);
+    _list = {.size = _inner->List().size, .end = in.Position()};
   }
 
   void Read(size_t block, U* out) final {
@@ -1535,9 +1567,7 @@ class ScaleNumbers final : public Numbers<U> {
     });
   }
 
-  U At(size_t index) final {
-    return static_cast<U>(_base + static_cast<U>(_inner->At(index)) * _factor);
-  }
+  U At(size_t index) final { return ValueOf(_inner->At(index)); }
 
   size_t AloneRows() const noexcept final { return _inner->AloneRows(); }
 
@@ -1583,6 +1613,14 @@ class ScaleNumbers final : public Numbers<U> {
 
   size_t SameUntil(size_t index) final { return _inner->SameUntil(index); }
 
+  ValueList List() const noexcept final { return _list; }
+
+  void ReadList(U* out) final {
+    std::vector<W> values(_list.size);
+    _inner->ReadList(values.data());
+    absl::c_transform(values, out, [&](W value) { return ValueOf(value); });
+  }
+
   void Describe(std::string& out) const final {
     absl::StrAppend(&out, "scale", uint64_t{_factor}, "(");
     _inner->Describe(out);
@@ -1594,16 +1632,20 @@ class ScaleNumbers final : public Numbers<U> {
     W values[kFewRows];
     TakeFew(*_inner, block, rows, values);
     for (size_t i = 0; i != rows.size(); ++i) {
-      out[i] = static_cast<U>(_base + static_cast<U>(values[i]) * _factor);
+      out[i] = ValueOf(values[i]);
     }
     return true;
+  }
+
+  U ValueOf(W value) const noexcept {
+    return static_cast<U>(_base + static_cast<U>(value) * _factor);
   }
 
   size_t KnownRuns(size_t block, uint64_t* starts, U* values) final {
     W stored[kBlockRows + kRunsRoom];
     const size_t runs = _inner->Runs(block, starts, stored);
     for (size_t i = 0; i != runs; ++i) {
-      values[i] = static_cast<U>(_base + static_cast<U>(stored[i]) * _factor);
+      values[i] = ValueOf(stored[i]);
     }
     return runs;
   }
@@ -1611,6 +1653,7 @@ class ScaleNumbers final : public Numbers<U> {
   U _least = 0;
   U _base = 0;
   U _factor = 0;
+  ValueList _list;
   NumbersPtr<W> _inner;
 };
 
@@ -1785,6 +1828,8 @@ class ListNumbers final : public Numbers<U> {
 
   ValueList List() const noexcept final { return _list; }
 
+  void ReadList(U* out) final { ReadListed(_entries, out); }
+
   void Describe(std::string& out) const final {
     out += "lists(";
     _entries->Describe(out);
@@ -1849,6 +1894,8 @@ class RunAtNumbers final : public Numbers<U> {
   size_t AloneRows() const noexcept final { return 0; }
 
   ValueList List() const noexcept final { return _list; }
+
+  void ReadList(U* out) final { ReadListed(_values, out); }
 
   size_t SameUntil(size_t index) final {
     const size_t next = RunOf(index) + 1;
@@ -2011,6 +2058,14 @@ class TupleNumbers final : public Numbers<U> {
     _symbols->Prefetch(at / kBlockRows, at % kBlockRows);
   }
 
+  ValueList List() const noexcept final {
+    return 2 * _list.size <= this->Size() ? _list : ValueList{};
+  }
+
+  void ReadList(U* out) final {
+    std::copy_n(_table.Entries(), _list.size, out);
+  }
+
   bool Filter(size_t block, uint64_t rows_to_judge, KeepValues<U> keep,
               uint64_t* mask) final {
     if (_kept.empty()) {
@@ -2117,11 +2172,14 @@ class TupleNumbers final : public Numbers<U> {
     const size_t entries = in.ReadVarint();
     CheckPart(log2 >= 1 && log2 <= 3 && entries < size + (size_t{1} << log2));
     _arity = size_t{1} << log2;
+    _list = {.size = entries, .begin = in.Position()};
     _table.Open(in, entries, bias);
+    _list.end = in.Position();
     return OpenNumbers<uint16_t>(in, (size + _arity - 1) / _arity);
   }
 
   size_t _arity = 0;
+  ValueList _list;
   NumberTable<U> _table;
   std::vector<KeptEntries> _kept;
   NumberCursor<uint16_t> _symbols;
@@ -2145,6 +2203,7 @@ class DecimalNumbers final : public Numbers<U> {
     }
     _base = in.ReadFixed<int64_t>();
     _inner = OpenNumbers<W>(in, size);
+    _list = {.size = _inner->List().size, .end = in.Position()};
   }
 
   static constexpr byte_type kDivisor = 0xFF;
@@ -2191,6 +2250,14 @@ class DecimalNumbers final : public Numbers<U> {
 
   size_t SameUntil(size_t index) final { return _inner->SameUntil(index); }
 
+  ValueList List() const noexcept final { return _list; }
+
+  void ReadList(U* out) final {
+    std::vector<W> values(_list.size);
+    _inner->ReadList(values.data());
+    absl::c_transform(values, out, [&](W value) { return ValueOf(value); });
+  }
+
   void Describe(std::string& out) const final {
     if (_step.form == DecimalForm::Divisor) {
       absl::StrAppend(&out, "ratio", _step.divisor, "(");
@@ -2233,6 +2300,7 @@ class DecimalNumbers final : public Numbers<U> {
 
   DecimalStep _step;
   int64_t _base = 0;
+  ValueList _list;
   NumbersPtr<W> _inner;
 };
 

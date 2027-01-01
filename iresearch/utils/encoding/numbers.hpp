@@ -197,6 +197,8 @@ class Numbers : public NullSource {
 
   virtual ValueList List() const noexcept { return {}; }
 
+  virtual void ReadList(U* out) { SDB_UNREACHABLE(); }
+
   size_t Runs(size_t block, uint64_t* starts, U* values);
 
   virtual size_t SameUntil(size_t index) { return index + 1; }

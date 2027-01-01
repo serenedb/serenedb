@@ -121,8 +121,7 @@ class AsyncFileWriter : public WriteStream,
   //! Register an owned buffer whose bytes were already counted in
   //! total_written.
   void RegisterStagedWrite(std::unique_ptr<AsyncWriteBuffer> buffer,
-                           idx_t offset,
-                           ScheduleMode schedule_mode = ScheduleMode::ALLOW);
+                           idx_t offset, ScheduleMode schedule_mode);
   //! Add a buffer with its assigned file offset to the configured sync/async
   //! write path.
   void RegisterWriteInternal(std::unique_ptr<AsyncWriteBuffer> buffer,
@@ -137,6 +136,7 @@ class AsyncFileWriter : public WriteStream,
   void WriteDataInternal(const_data_ptr_t buffer, idx_t write_size);
   //! Adopt an owned write buffer after public error handling has run.
   void WriteDataInternal(std::unique_ptr<AsyncWriteBuffer> buffer);
+  void Stage(const_data_ptr_t buffer, idx_t write_size);
   //! Move any staged copied bytes into the pending write queue.
   void SealCopiedBuffer(ScheduleMode schedule_mode = ScheduleMode::ALLOW);
   //! Enter a registration batch, delaying async draining until the batch is

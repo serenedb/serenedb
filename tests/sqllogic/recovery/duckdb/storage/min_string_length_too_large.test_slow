@@ -21,7 +21,7 @@ select s.min, s.max, s.min_string_length, s.max_string_length, s.total_string_le
 "aaaaaaaaaaaa"	"aaaaaaaaaaaa"	2097149	2097149	2097149
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -47,7 +47,7 @@ statement ok
 create table test as select repeat('a', 2097150) s;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -90,7 +90,7 @@ select s.min_string_length from (select stats(s) s from test limit 1)
 11
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

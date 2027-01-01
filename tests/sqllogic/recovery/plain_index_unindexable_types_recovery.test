@@ -18,7 +18,7 @@ INSERT INTO pitr VALUES (1, 10.50, '00000000-0000-0000-0000-000000000001'), (2, 
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

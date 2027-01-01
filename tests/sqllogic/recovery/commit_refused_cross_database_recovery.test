@@ -62,7 +62,7 @@ INSERT INTO crx_other.public.crx_remote VALUES (4, 4);
 
 connection t2
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection t2

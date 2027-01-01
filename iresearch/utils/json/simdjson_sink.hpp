@@ -189,11 +189,17 @@ class JsonSource {
 };
 
 template<typename T>
-std::string ToJson(const T& value) {
-  JsonBuilder builder;
+std::string_view WriteJson(JsonBuilder& builder, const T& value) {
+  builder.Clear();
   JsonSink sink{builder};
   irs::utils::WriteObject(sink, value);
-  return std::string{builder.View()};
+  return builder.View();
+}
+
+template<typename T>
+std::string ToJson(const T& value) {
+  JsonBuilder builder;
+  return std::string{WriteJson(builder, value)};
 }
 
 template<typename T>

@@ -11,8 +11,12 @@ db error: ERROR: roster is a table's row type
 HINT: Use ALTER TABLE instead.
 
 
-statement error (2BP01)
+statement error
 DROP TYPE roster CASCADE;
+----
+db error: ERROR: cannot drop type roster because table roster requires it
+HINT: You can drop table roster instead.
+
 
 query
 SELECT slot, hero FROM roster;

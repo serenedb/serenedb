@@ -39,8 +39,12 @@ SELECT * FROM illusion;
 hero	clone	lane	timer
 Morphling	1	jungle	30
 
-statement error (23514)
+statement error
 INSERT INTO illusion (clone) VALUES (0);
+----
+db error: ERROR: new row for relation "illusion" violates check constraint "meepo_clone_check"
+DETAIL: Failing row contains (null, 0, jungle, null).
+
 
 statement ok
 ALTER TABLE meepo ALTER COLUMN clone DROP IDENTITY;

@@ -1,0 +1,56 @@
+control substitution on
+
+statement ok
+CREATE TABLE roster (seat INT PRIMARY KEY, hero TEXT, gold INT);
+
+statement ok
+CREATE TABLE picks (seat INT, hero TEXT);
+
+statement ok
+CREATE TABLE bounties (seat INT, reward INT);
+
+statement ok
+CREATE TABLE horn (minute INT);
+
+statement count 2
+INSERT INTO roster VALUES (1, 'Pudge', 320), (2, 'Riki', 420);
+
+statement count 2
+INSERT INTO picks VALUES (1, 'Pudge'), (3, 'Rubick');
+
+statement count 2
+INSERT INTO bounties VALUES (1, 2), (3, 900);
+
+statement ok
+CREATE TRIGGER lane_bonus AFTER INSERT ON horn FOR EACH STATEMENT
+MERGE INTO roster AS r USING (picks AS p JOIN bounties AS b ON p.seat = b.seat)
+ON r.seat = p.seat
+WHEN MATCHED THEN UPDATE SET gold = r.gold + b.reward
+WHEN NOT MATCHED BY TARGET THEN INSERT (seat, hero, gold) VALUES (p.seat, p.hero, b.reward)
+WHEN NOT MATCHED BY SOURCE THEN DELETE;
+
+statement ok
+ALTER TABLE bounties RENAME COLUMN reward TO gold;
+
+statement ok
+ALTER TABLE roster RENAME COLUMN seat TO lane;
+
+let replay
+SELECT pg_get_triggerdef(oid) FROM pg_trigger
+WHERE tgname = 'lane_bonus' AND tgrelid = 'horn'::regclass;
+
+statement ok
+DROP TRIGGER lane_bonus ON horn;
+
+statement ok
+${replay};
+
+statement count 1
+INSERT INTO horn VALUES (0);
+
+query
+SELECT lane, hero, gold FROM roster ORDER BY lane;
+----
+lane	hero	gold
+1	Pudge	322
+3	Rubick	900

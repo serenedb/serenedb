@@ -5,14 +5,14 @@ show-column-names false
 statement error
 SELECT 1 FROM (SELECT 2) t0, (SELECT 3) t1 WHERE INTERVAL '1' DAYS USING SAMPLE (1 ROWS) REPEATABLE (1);
 ----
-<slt:ignore>Unimplemented type for cast (INTERVAL -> BOOLEAN)<slt:ignore>
+<REGEX>:.*(Unimplemented type for cast \(INTERVAL -> BOOLEAN\)|cannot cast INTERVAL to BOOLEAN).*
 
 
 onlyif duckdb
 statement error
 SELECT (SELECT 1 WHERE INTERVAL '1' DAY HAVING EXISTS (SELECT 1));
 ----
-<slt:ignore>Unimplemented type for cast (INTERVAL -> BOOLEAN)<slt:ignore>
+<REGEX>:.*(Unimplemented type for cast \(INTERVAL -> BOOLEAN\)|cannot cast INTERVAL to BOOLEAN).*
 
 
 skipif duckdb
@@ -24,7 +24,7 @@ SELECT (SELECT 1 WHERE INTERVAL '1' DAY HAVING EXISTS (SELECT 1));
 statement error
 SELECT (SELECT count(*) WHERE INTERVAL '1' DAY HAVING EXISTS (SELECT 1));
 ----
-<slt:ignore>Unimplemented type for cast (INTERVAL -> BOOLEAN)<slt:ignore>
+<REGEX>:.*(Unimplemented type for cast \(INTERVAL -> BOOLEAN\)|cannot cast INTERVAL to BOOLEAN).*
 
 
 statement ok

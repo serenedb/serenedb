@@ -56,7 +56,7 @@ skipif duckdb
 query error
 SELECT 4 / 0
 ----
-db error: ERROR: Division by zero in expression (4 // 0). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (4 / 0). Use TRY(...) to return NULL for this expression.
 
 
 statement ok
@@ -94,7 +94,7 @@ skipif duckdb
 query error
 SELECT a / 0 FROM test;
 ----
-db error: ERROR: Division by zero in expression (a // 0). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (a / 0). Use TRY(...) to return NULL for this expression.
 
 
 # division by non-constant zero as well
@@ -110,7 +110,7 @@ skipif duckdb
 query error
 SELECT a / (a - a) FROM test;
 ----
-db error: ERROR: Division by zero in expression (a // (a - a)). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (a / (a - a)). Use TRY(...) to return NULL for this expression.
 
 
 # NULL addition results in NULL

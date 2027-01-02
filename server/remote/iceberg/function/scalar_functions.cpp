@@ -32,20 +32,16 @@ namespace duckdb {
 
 namespace {
 
-[[noreturn]] IRS_NO_INLINE void ThrowInvalidBucketCount(int32_t num_buckets) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-    ERR_MSG("iceberg_bucket: modulo must be a positive integer, got ",
-            num_buckets));
-}
-
 template<typename T, auto Hash>
 void IcebergBucket(DataChunk& input, ExpressionState& state, Vector& result) {
   BinaryExecutor::Execute<int32_t, T, int32_t>(
     input.data[0], input.data[1], result, input.size(),
     [](int32_t num_buckets, T value) -> int32_t {
       if (num_buckets <= 0) {
-        ThrowInvalidBucketCount(num_buckets);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("iceberg_bucket: modulo must be a positive integer, got ",
+                  num_buckets));
       }
       return (Hash(value) & 0x7FFFFFFF) % num_buckets;
     });

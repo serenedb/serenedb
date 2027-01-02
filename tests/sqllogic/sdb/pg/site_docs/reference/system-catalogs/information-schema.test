@@ -455,7 +455,7 @@ CREATE TYPE point_pair AS (x INTEGER, y INTEGER);
 statement error
 CREATE TABLE points OF point_pair;
 ----
-db error: ERROR: syntax error at or near "OF"
+db error: ERROR: CREATE TABLE ... OF is not supported by SereneDB yet
 
 
 # DOCS_TEST: temporary_tables

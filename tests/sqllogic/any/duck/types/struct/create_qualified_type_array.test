@@ -28,7 +28,7 @@ select j::main.u from i;
 statement error
 select j::main.u[] from i;
 ----
-<REGEX>:.*Unimplemented type for cast.*
+<REGEX>:.*(Unimplemented type for cast|cannot cast).*
 
 
 query

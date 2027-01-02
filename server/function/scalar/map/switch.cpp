@@ -49,9 +49,7 @@ std::unique_ptr<FunctionData> SwitchBind(BindScalarFunctionInput& input) {
   constexpr idx_t map_index = MAP_INDEX;
   D_ASSERT(map_index < arguments.size());
   auto& cases = arguments[map_index];
-  if (cases->HasParameter()) {
-    throw irs::ParameterNotResolved{};
-  }
+  cases->RequireParameterValues();
   if (cases->IsFoldable() &&
       ExpressionExecutor::EvaluateScalar(context, *cases).IsNull()) {
     return std::make_unique<SwitchFunctionBindData>(DConstants::INVALID_INDEX);
@@ -79,10 +77,6 @@ void ExtractConstantExprFromList(
   if (list_function.Function().GetName() != "list_value") {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                     ERR_MSG("Expected a list function"));
-  }
-  if (list_function.GetChildren().empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("No values provided for SWITCH expression"));
   }
   for (auto& list_child : list_function.GetChildrenMutable()) {
     if (BoundCastExpression::IsCast(*list_child) && list_child->IsFoldable()) {
@@ -136,15 +130,18 @@ std::unique_ptr<Expression> SwitchBindExpression(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                     ERR_MSG("SWITCH expected a map function for the cases"));
   }
-  auto& cases_func = downCast<BoundFunctionExpression>(*cases);
-  D_ASSERT(cases_func.GetChildren().size() == 2);
+  auto& lists = downCast<BoundFunctionExpression>(*cases).GetChildrenMutable();
 
   std::vector<std::unique_ptr<Expression>> keys_unpacked;
   std::vector<std::unique_ptr<Expression>> values_unpacked;
-  ExtractConstantExprFromList(input.context, cases_func.GetChildrenMutable()[0],
-                              keys_unpacked);
-  ExtractConstantExprFromList(input.context, cases_func.GetChildrenMutable()[1],
-                              values_unpacked);
+  if (!lists.empty()) {
+    ExtractConstantExprFromList(input.context, lists[0], keys_unpacked);
+    ExtractConstantExprFromList(input.context, lists[1], values_unpacked);
+  }
+  if (keys_unpacked.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("No values provided for SWITCH expression"));
+  }
 
   result->CaseChecksMutable().reserve(keys_unpacked.size());
   for (idx_t i = 0; i < keys_unpacked.size(); i++) {

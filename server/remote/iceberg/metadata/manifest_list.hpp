@@ -24,6 +24,8 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/find.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/context.hpp"
 #include "server/execution/thread_context.hpp"
 #include "server/function/copy_function.hpp"
@@ -188,11 +190,13 @@ struct IcebergManifestFile {
     const IcebergTableMetadata& metadata) const {
     const auto* spec = irs::FindIn(metadata.partition_specs, partition_spec_id);
     if (!spec) [[unlikely]] {
-      ThrowUnknownPartitionSpec();
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Manifest ", manifest_path, " references 'partition_spec_id' ",
+                partition_spec_id, " which doesn't exist"));
     }
     return *spec;
   }
-  [[noreturn]] void ThrowUnknownPartitionSpec() const;
   void CheckPartitions(const IcebergPartitionSpec& partition_spec) const;
   void SetCountsFromEntries(std::span<const IcebergManifestEntry> entries);
   void SetPartitionsFromEntries(const IcebergTableMetadata& metadata,

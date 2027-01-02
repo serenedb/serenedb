@@ -362,13 +362,13 @@ db error: ERROR: cannot delete from view "open_orders"
 statement error
 CREATE MATERIALIZED VIEW stored_orders AS SELECT * FROM orders;
 ----
-db error: ERROR: syntax error at or near "MATERIALIZED"
+db error: ERROR: CREATE MATERIALIZED VIEW is not supported by SereneDB yet
 
 
 statement error
 CREATE VIEW checked_orders AS SELECT * FROM orders WHERE status = 'open' WITH CHECK OPTION;
 ----
-db error: ERROR: syntax error at or near "WITH"
+db error: ERROR: WITH CHECK OPTION is not supported by SereneDB yet
 
 
 # DOCS_TEST: cleanup

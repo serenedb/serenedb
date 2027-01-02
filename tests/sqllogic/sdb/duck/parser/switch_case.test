@@ -38,6 +38,18 @@ SELECT switch(val, MAP { 1+1 : 'one', 1: 'is_null'}, 'other') FROM null_test ORD
 statement error No values provided for SWITCH expression
 SELECT switch(val, MAP {}, 'other') FROM null_test ORDER BY val;
 
+statement error
+SELECT switch(val, map(), 'other') FROM null_test ORDER BY val;
+----
+db error: ERROR: No values provided for SWITCH expression
+
+
+statement error
+SELECT switch(1, map());
+----
+db error: ERROR: No values provided for SWITCH expression
+
+
 statement ok
 CREATE TABLE map_expr(i map(integer, integer));
 

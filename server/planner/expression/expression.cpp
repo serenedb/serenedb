@@ -15,6 +15,7 @@
 
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/parser/expression_util.hpp"
 #include "server/planner/expression/iterator.hpp"
 
@@ -135,6 +136,14 @@ bool Expression::IsFoldable() const {
 bool Expression::HasParameter() const {
   return ExpressionIterator::AnyChild(
     *this, [](const Expression& child) { return child.HasParameter(); });
+}
+
+void Expression::RequireParameterValues() const {
+  if (HasParameter()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE),
+                    ERR_MSG("a parameter has no value yet"),
+                    CURSOR_POS(GetQueryLocation()));
+  }
 }
 
 bool Expression::HasSubquery() const {

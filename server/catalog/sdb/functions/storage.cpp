@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -80,9 +81,7 @@ std::unique_ptr<FunctionData> BindStorage(ClientContext&,
   const auto it = input.named_parameters.find("include_segment_info");
   if (it != input.named_parameters.end()) {
     if (it->second.IsNull()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-        ERR_MSG("Cannot use NULL as argument for include_segment_info"));
+      irs::ThrowNullArgument(it->first);
     }
     result->details = BooleanValue::Get(it->second);
   }

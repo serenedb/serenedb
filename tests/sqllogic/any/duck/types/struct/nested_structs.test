@@ -75,13 +75,13 @@ SELECT (c).a FROM b
 statement error
 INSERT INTO a VALUES (1)
 ----
-<REGEX>:.*Unimplemented type for cast.*
+<REGEX>:.*(Unimplemented type for cast|cannot cast).*
 
 
 statement error
 INSERT INTO a VALUES (ROW(1, 2))
 ----
-<REGEX>:.*Unimplemented type for cast.*
+<REGEX>:.*(Unimplemented type for cast|cannot cast).*
 
 
 statement error

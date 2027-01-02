@@ -39,7 +39,7 @@ db error: ERROR: INSERT BY NAME can only be used when inserting from a SELECT st
 statement error
 INSERT INTO ubn_t BY NAME DEFAULT VALUES ON CONFLICT (k) DO UPDATE SET a = 5;
 ----
-db error: ERROR: INSERT BY NAME cannot be combined with with DEFAULT VALUES
+db error: ERROR: INSERT BY NAME cannot be combined with DEFAULT VALUES
 
 
 statement ok

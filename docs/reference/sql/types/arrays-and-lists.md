@@ -106,7 +106,7 @@ A product with an empty list has no rows in the result.
 
 Beside a list of lists, `||` adds a list as one row: `[[1, 2]] || [3, 4]` and `[[1, 2]] || '{3,4}'` both give `{{1,2},{3,4}}`. A `NULL` or empty list adds no row, while a `NULL` element is added as an element.
 
-An assignment to one element, such as `SET tags[1] = 'sale'`, is a syntax error. Write `SET tags = ['sale'] || tags[2:]` to replace the first element.
+An assignment to one element, such as `SET tags[1] = 'sale'`, is not supported. Write `SET tags = ['sale'] || tags[2:]` to replace the first element.
 
 ### Compare and sort lists {#comparison-and-ordering}
 

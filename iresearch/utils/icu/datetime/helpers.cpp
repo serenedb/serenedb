@@ -12,7 +12,7 @@
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 
 #include <absl/strings/match.h>
-#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include <utility>
 #include <vector>
@@ -20,6 +20,7 @@
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/time_zone_names.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/calendar.hpp"
 #include "iresearch/utils/icu/datetime/timezone.hpp"
@@ -71,8 +72,8 @@ std::unique_ptr<TimeZone> ICUHelpers::TryGetTimeZone(std::string_view tz_str) {
   return GetTimeZoneInternal(tz_str, nullptr, nullptr);
 }
 
-std::unique_ptr<TimeZone> ICUHelpers::GetTimeZone(std::string& tz_str,
-                                                  std::string* error_message) {
+std::unique_ptr<TimeZone> ICUHelpers::GetTimeZone(
+  std::string& tz_str, std::unique_ptr<irs::pg::SqlErrorData>* error) {
   std::vector<std::string> candidates;
   std::string resolved;
   auto tz = GetTimeZoneInternal(tz_str, &resolved, &candidates);
@@ -82,15 +83,18 @@ std::unique_ptr<TimeZone> ICUHelpers::GetTimeZone(std::string& tz_str,
     }
     return tz;
   }
-  std::string candidate_str = StringUtil::CandidatesMessage(
-    StringUtil::TopNJaroWinkler(candidates, tz_str), "Candidate time zones");
-  if (error_message) {
-    *error_message =
-      absl::StrCat("Unknown TimeZone '", tz_str, "'!\n", candidate_str);
-    return nullptr;
+  auto unknown = irs::pg::NewError(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("Unknown TimeZone '", tz_str, "'!"),
+    ERR_HINT(
+      "Candidate time zones: \"",
+      absl::StrJoin(StringUtil::TopNJaroWinkler(candidates, tz_str), "\", \""),
+      "\""));
+  if (!error) {
+    irs::ThrowSqlError(std::move(*unknown));
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                  ERR_MSG("Unknown TimeZone '", tz_str, "'!\n", candidate_str));
+  *error = std::move(unknown);
+  return nullptr;
 }
 
 std::unique_ptr<TimeZone> ICUHelpers::TryGetInputTimeZone(
@@ -102,11 +106,11 @@ std::unique_ptr<TimeZone> ICUHelpers::TryGetInputTimeZone(
 }
 
 std::unique_ptr<TimeZone> ICUHelpers::GetInputTimeZone(
-  std::string& tz_str, std::string* error_message) {
+  std::string& tz_str, std::unique_ptr<irs::pg::SqlErrorData>* error) {
   if (auto tz = TryGetAbbreviationTimeZone(tz_str)) {
     return tz;
   }
-  return GetTimeZone(tz_str, error_message);
+  return GetTimeZone(tz_str, error);
 }
 
 uint64_t ICUHelpers::SetTime(Calendar* calendar, timestamp_tz_t date) {

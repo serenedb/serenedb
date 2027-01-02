@@ -327,10 +327,11 @@ db error: ERROR: split_by_pattern(): required option "pattern" not given
 statement error
 SELECT split_text_csv(delimiter := ',', delimiter := ';');
 ----
-db error: ERROR: No function matches the given name and argument types 'split_text_csv("delimiter" := STRING_LITERAL, "delimiter" := STRING_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
+db error: ERROR: No function matches the given name and argument types 'split_text_csv("delimiter" := STRING_LITERAL, "delimiter" := STRING_LITERAL)'
+DETAIL: Candidate functions:
 	split_text_csv(value ANY, delimiter VARCHAR) -> ANY[]
 	split_text_csv(delimiter VARCHAR) -> tokenizer
+HINT: You might need to add explicit type casts.
 
 
 statement error
@@ -342,10 +343,11 @@ db error: ERROR: generate_shingles(): option "min_gram" takes INTEGER, not INTEG
 statement error
 SELECT generate_wildcard_ngrams(split_text(), [1]);
 ----
-db error: ERROR: No function matches the given name and argument types 'generate_wildcard_ngrams(tokenizer, INTEGER[])'. You might need to add explicit type casts.
-	Candidate functions:
+db error: ERROR: No function matches the given name and argument types 'generate_wildcard_ngrams(tokenizer, INTEGER[])'
+DETAIL: Candidate functions:
 	generate_wildcard_ngrams(value ANY, ngram_size INTEGER := 3) -> ANY[]
 	generate_wildcard_ngrams(base tokenizer, *, ngram_size INTEGER := 3) -> tokenizer
+HINT: You might need to add explicit type casts.
 
 
 statement ok
@@ -466,14 +468,15 @@ db error: ERROR: Referenced column "nope" was not found because the FROM clause 
 statement error
 SELECT ts_lexize((lambda x: upper(x)));
 ----
-db error: ERROR: No function matches the given name and argument types 'ts_lexize(lambda)'. You might need to add explicit type casts.
-	Candidate functions:
+db error: ERROR: No function matches the given name and argument types 'ts_lexize(lambda)'
+DETAIL: Candidate functions:
 	ts_lexize(col0 VARCHAR, col1 VARCHAR, /) -> VARCHAR[]
 	ts_lexize(col0 VARCHAR, col1 VARCHAR[], /) -> VARCHAR[]
 	ts_lexize(col0 VARCHAR, col1 BLOB, /) -> BLOB[]
 	ts_lexize(col0 VARCHAR, col1 BLOB[], /) -> BLOB[]
 	ts_lexize(col0 VARCHAR, col1 GEOMETRY, /) -> BLOB[]
 	ts_lexize(col0 lambda, col1 ANY, /) -> ANY[]
+HINT: You might need to add explicit type casts.
 
 
 statement error

@@ -38,7 +38,9 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/statement/describe.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/parser/statement/visit_query.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/definition_recorder.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
@@ -207,6 +209,8 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
   }
   const auto entry = found->second;
   const auto stored = entry->plan;
+  const bool is_named =
+    !sdb::ConnectionContext::IsPreparedStatementHandle(statement.name);
   if (stored->unbound_statement->type == StatementType::INVALID_STATEMENT) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("cannot execute prepared statement \"",
@@ -300,10 +304,13 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
   const auto plan_again = [&](const Arguments* given, bool keep) {
     Planner planner{context};
     planner.binder->TakeReads(*this, std::move(plan));
-    static const Arguments kNoArguments;
     planner.parameter_type_hints = stored->parameter_type_hints;
-    auto planned = planner.PrepareSQLStatement(
-      stored->unbound_statement->Copy(), keep, given ? *given : kNoArguments);
+    auto executed = stored->unbound_statement->Copy();
+    if (is_named) {
+      VisitQuery(*executed, [](const auto& query) { ForgetText(*query); });
+    }
+    auto planned =
+      planner.PrepareSQLStatement(std::move(executed), keep, given);
     TakeOver(*planner.binder);
     plan = std::move(planner.plan);
     if (!planned->properties.bound_all_parameters) {
@@ -345,9 +352,6 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
       }
     }
     if (!is_planned) {
-      if (refused.empty()) {
-        throw irs::ParameterNotResolved();
-      }
       std::rethrow_exception(refused.front().error);
     }
     if (lacks_cast != refused.end() &&
@@ -378,6 +382,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
   properties = prepared->properties;
   properties.parameter_count = statement.named_param_map.size();
   properties.executes_prepared_statement = true;
+  properties.runs_stored_text |= is_named;
   prepared->Bind(context, std::move(arguments));
 
   BoundStatement result{

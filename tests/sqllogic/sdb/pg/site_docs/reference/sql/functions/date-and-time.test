@@ -237,7 +237,7 @@ centuries	decades	quarters	week	minutes	milliseconds	count_and_unit
 statement error
 SELECT INTERVAL '1 dow';
 ----
-db error: ERROR: extract specifier "dow" not supported for interval
+db error: ERROR: Could not convert string '1 dow' to INTERVAL: "dow" is not a unit of time
 
 
 # DOCS_TEST: make_interval
@@ -1118,8 +1118,7 @@ statement error
 SELECT TIMESTAMP '2024-02-29 09:00:00' AT TIME ZONE '0200';
 ----
 db error: ERROR: Unknown TimeZone '0200'!
-
-Candidate time zones: "GMT0"
+HINT: Candidate time zones: "GMT0"
 
 
 # DOCS_TEST: at_time_zone_interval
@@ -1495,9 +1494,10 @@ db error: ERROR: "interval" units "dow" not recognized
 statement error
 SELECT make_interval(hours => 1.5);
 ----
-db error: ERROR: Function make_interval() does not support the supplied arguments. You might need to add explicit type casts.
-Candidate functions:
+db error: ERROR: Function make_interval() does not support the supplied arguments
+DETAIL: Candidate functions:
 	make_interval(years INTEGER := 0, months INTEGER := 0, weeks INTEGER := 0, days INTEGER := 0, hours INTEGER := 0, mins INTEGER := 0, secs DOUBLE := 0.0)
+HINT: You might need to add explicit type casts.
 
 
 query

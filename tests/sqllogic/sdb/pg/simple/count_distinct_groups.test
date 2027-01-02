@@ -172,7 +172,7 @@ n
 statement error
 SELECT max(1000 / (v - 7919023757)) FROM (SELECT DISTINCT full8 AS v FROM cdg)
 ----
-db error: ERROR: Division by zero in expression (1000 // (v - 7919023757)). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (1000 / (v - 7919023757)). Use TRY(...) to return NULL for this expression.
 
 
 statement ok

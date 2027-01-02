@@ -22,24 +22,21 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <utility>
+
 #include "iresearch/utils/error/query_location.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/system/stacktrace.hpp"
 
 namespace irs::pg {
 
-SqlErrorData MakeSqlErrorData(absl::FunctionRef<void(SqlErrorData&)> fill) {
-  SqlErrorData error{.errcode = ERRCODE_INTERNAL_ERROR};
-  fill(error);
-  return error;
+SqlErrorData TakeSqlError(std::unique_ptr<SqlErrorData> error) {
+  return std::move(*error);
 }
 
-std::string FullMessage(const SqlErrorData& error, std::string_view query) {
-  auto text = duckdb::MessageAt(query, error.errmsg,
-                                error.cursorpos > 0
-                                  ? duckdb::optional_idx(error.cursorpos - 1)
-                                  : duckdb::optional_idx(),
-                                error.cursorlen);
+namespace {
+
+void AppendFields(std::string& text, const SqlErrorData& error) {
   const auto add = [&](std::string_view name, std::string_view value) {
     if (!value.empty()) {
       absl::StrAppend(&text, "\n", name, ": ", value);
@@ -48,6 +45,23 @@ std::string FullMessage(const SqlErrorData& error, std::string_view query) {
   add("DETAIL", error.errdetail);
   add("HINT", error.errhint);
   add("CONTEXT", error.context);
+}
+
+}  // namespace
+
+std::string MessageWithDetails(const SqlErrorData& error) {
+  auto text = error.errmsg;
+  AppendFields(text, error);
+  return text;
+}
+
+std::string FullMessage(const SqlErrorData& error, std::string_view query) {
+  auto text = duckdb::MessageAt(query, error.errmsg,
+                                error.cursorpos > 0
+                                  ? duckdb::optional_idx(error.cursorpos - 1)
+                                  : duckdb::optional_idx(),
+                                error.cursorlen);
+  AppendFields(text, error);
   if (!error.stack_pointers.empty()) {
     absl::StrAppend(
       &text,

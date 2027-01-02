@@ -1090,32 +1090,24 @@ std::optional<Value> Value::DefaultTryCastAs(const LogicalType& target_type,
 
 Value Value::CastAs(CastFunctionSet& set, GetCastFunctionInput& get_input,
                     const LogicalType& target_type, bool strict) const {
-  if (target_type.id() == LogicalTypeId::ANY) {
-    return *this;
-  }
-  std::string error_message;
-  auto new_value =
-    TryCastAs(set, get_input, target_type, &error_message, strict);
-  if (!new_value) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Failed to cast value: ", error_message));
-  }
-  return std::move(*new_value);
-}
-
-Value Value::CastAs(ClientContext& context, const LogicalType& target_type,
-                    bool strict) const {
   if (target_type.id() == LogicalTypeId::ANY || type_ == target_type) {
     return Copy();
   }
   Vector input(*this, count_t(1));
   Vector result(target_type, 1);
   try {
-    VectorOperations::Cast(context, input, result, 1, strict);
+    VectorOperations::TryCast(set, get_input, input, result, 1, nullptr,
+                              strict);
   } catch (const irs::SqlError& error) {
     irs::pg::ThrowWithContext("Failed to cast value", error);
   }
   return result.GetValue(0);
+}
+
+Value Value::CastAs(ClientContext& context, const LogicalType& target_type,
+                    bool strict) const {
+  GetCastFunctionInput get_input(context);
+  return CastAs(CastFunctionSet::Get(), get_input, target_type, strict);
 }
 
 Value Value::DefaultCastAs(const LogicalType& target_type, bool strict) const {

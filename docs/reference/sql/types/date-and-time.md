@@ -178,7 +178,7 @@ Text in another form is an error. Read it with [`strptime`](../functions/date-fo
 | An unknown zone in a cast to `TIMESTAMPTZ` | `Unknown TimeZone 'Berlin'!` |
 | An unknown zone in a cast to `TIMESTAMP` | `invalid timestamp field format: ...` |
 | `now`, `today` and `yesterday` | `invalid timestamp field format: ...` |
-| A number | `Unimplemented type for cast (INTEGER -> TIMESTAMP)` |
+| A number | `cannot cast INTEGER to TIMESTAMP` |
 
 For the current time, use `now()` and `current_date`. For a number in Unix time, use [`to_timestamp`](../functions/date-and-time.md#convert-to-and-from-unix-time).
 

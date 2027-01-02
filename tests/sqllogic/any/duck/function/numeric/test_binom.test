@@ -42,7 +42,7 @@ SELECT binom(130, 65);
 ----
 95067625827960698145584333020095113100
 
-statement error Value out of range
+statement error (Value out of range|binom\(131, 65\) is out of range)
 SELECT binom(131, 65);
 
 query

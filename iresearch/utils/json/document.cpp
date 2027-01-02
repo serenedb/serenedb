@@ -3358,12 +3358,6 @@ void JSONStringWriter::BeforeValue() {
   }
 }
 
-void JSONStringWriter::ThrowNotFinite() {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-    ERR_MSG("Failed to write JSON: NaN and Infinity are not allowed"));
-}
-
 char* JSONStringWriter::WriteCheckedString(char* out, std::string_view value,
                                            JSONWriteFlags flags) {
   auto end = WriteString(out, value, flags);

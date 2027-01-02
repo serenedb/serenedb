@@ -410,14 +410,14 @@ class WKBReader {
   bool IsAtEnd() const { return pos >= end; }
 
  private:
-  [[noreturn]] IRS_NO_INLINE void ThrowEnd(const char* action) const {
+  [[noreturn]] void ThrowEnd(const char* action) const {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
       ERR_MSG(action, " end of binary data at position ", pos - beg));
   }
 
-  [[noreturn]] IRS_NO_INLINE static void ThrowInvalidHeader(
-    uint8_t byte_order, WKBTypeCode type_code) {
+  [[noreturn]] static void ThrowInvalidHeader(uint8_t byte_order,
+                                              WKBTypeCode type_code) {
     if (byte_order != 1) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),

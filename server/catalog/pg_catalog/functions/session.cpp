@@ -200,9 +200,7 @@ std::optional<std::string> CurrentSetting(const Session& session,
                                           bool missing_ok) {
   auto text = SessionSettings::FindText(*session.context, session.scope, name);
   if (!text && !missing_ok) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-      ERR_MSG("unrecognized configuration parameter \"", name, "\""));
+    SessionSettings::ThrowUnrecognized(*session.context, name);
   }
   return text;
 }

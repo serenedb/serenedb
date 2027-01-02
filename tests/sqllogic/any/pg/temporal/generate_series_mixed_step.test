@@ -42,7 +42,7 @@ n
 statement error
 SELECT * FROM generate_series(TIMESTAMP '2024-01-01', TIMESTAMP '2024-03-01', INTERVAL '1 month -30 days') AS t(ts);
 ----
-<REGEX>:.*(step size cannot equal zero|interval cannot be 0).*
+<REGEX>:.*(step size cannot equal zero|the step of generate_series\(\) must not be 0).*
 
 
 statement ok

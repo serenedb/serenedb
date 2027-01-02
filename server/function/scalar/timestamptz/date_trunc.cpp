@@ -13,6 +13,7 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -95,7 +96,7 @@ struct ICUDateTrunc : public ICUDateFunc {
       in_range = local.TryUnitStart(OP::MICROS, start.value);
     }
     if (!in_range) [[unlikely]] {
-      DateTrunc::ThrowOutOfRange();
+      irs::ThrowDatetimeOutOfRange();
     }
     return start;
   }

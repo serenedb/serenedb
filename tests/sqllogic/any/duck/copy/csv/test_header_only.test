@@ -27,7 +27,7 @@ statement error
 SELECT REGEXP_MATCHES(abs_file_name, 'foo')
   FROM ( SELECT abs_file_name FROM read_csv(['${TEST_RESOURCES}/duckdb/data/csv/header_only.csv','${TEST_RESOURCES}/duckdb/data/csv/bool.csv','${TEST_RESOURCES}/duckdb/data/csv/header_only.csv'], header=True, ignore_errors=True))
 ----
-<slt:ignore>No function matches the given name and argument types 'regexp_matches(BOOLEAN, STRING_LITERAL)'. You might need to add explicit type casts.<slt:ignore>
+<slt:ignore>No function matches the given name and argument types 'regexp_matches(BOOLEAN, STRING_LITERAL)'<slt:ignore>You might need to add explicit type casts.<slt:ignore>
 
 
 # Try to replace column type

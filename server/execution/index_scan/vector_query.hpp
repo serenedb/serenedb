@@ -94,7 +94,7 @@ class VectorQueryInput {
   }
 
  private:
-  [[noreturn]] static IRS_NO_INLINE void ThrowNull() {
+  [[noreturn]] static void ThrowNull() {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("the query vector of a vector search holds NULL"));
   }

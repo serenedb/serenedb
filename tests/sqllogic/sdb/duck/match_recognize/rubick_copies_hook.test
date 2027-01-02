@@ -55,4 +55,15 @@ SELECT * FROM hooks MATCH_RECOGNIZE (
     DEFINE hook AS damage > 20, echo AS sum(hero) > 0
 );
 ----
-db error: ERROR: No function matches the given name and argument types 'sum(VARCHAR)'. You might need to add explicit type casts.<slt:ignore>
+db error: ERROR: No function matches the given name and argument types 'sum(VARCHAR)'
+DETAIL: Candidate functions:
+	sum(arg DECIMAL) -> DECIMAL
+	sum(arg BOOLEAN, /) -> HUGEINT
+	sum(arg SMALLINT, /) -> HUGEINT
+	sum(arg INTEGER, /) -> HUGEINT
+	sum(arg BIGINT, /) -> HUGEINT
+	sum(arg HUGEINT, /) -> HUGEINT
+	sum(arg DOUBLE, /) -> DOUBLE
+	sum(arg BIGNUM, /) -> BIGNUM
+	sum(arg INTERVAL, /) -> INTERVAL
+HINT: You might need to add explicit type casts.

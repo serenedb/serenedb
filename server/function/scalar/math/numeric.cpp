@@ -29,6 +29,7 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
@@ -925,11 +926,9 @@ struct ExpOperator {
     }
     if (std::isfinite(left)) {
       if (result == 0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("value out of range: underflow"));
+        irs::ThrowUnderflow();
       }
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                      ERR_MSG("value out of range: overflow"));
+      irs::ThrowOverflow();
     }
     return result;
   }
@@ -969,12 +968,10 @@ struct PowOperator {
     if (std::isfinite(base) && std::isfinite(exponent)) {
       if (result == 0.0) {
         if (base != 0.0) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                          ERR_MSG("value out of range: underflow"));
+          irs::ThrowUnderflow();
         }
       } else {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("value out of range: overflow"));
+        irs::ThrowOverflow();
       }
     }
     return result;
@@ -1187,11 +1184,10 @@ struct IEEELogBaseOperator {
   }
 };
 
-[[noreturn]] IRS_NO_INLINE void ThrowLogBaseError(double b, double x) {
+[[noreturn]] void ThrowLogBaseError(double b, double x) {
   const auto argument = b > 0 && x <= 0 ? x : b;
   if (argument == 1) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
-                    ERR_MSG("division by zero"));
+    irs::ThrowDivisionByZero();
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_LOG),
                   ERR_MSG("cannot take logarithm of ",
@@ -1396,12 +1392,10 @@ IRS_NO_INLINE double CheckedGamma(double input) {
     return result;
   }
   if (result == 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("value out of range: underflow"));
+    irs::ThrowUnderflow();
   }
   if (!std::isnan(input) && input != std::numeric_limits<double>::infinity()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("value out of range: overflow"));
+    irs::ThrowOverflow();
   }
   return result;
 }
@@ -1419,8 +1413,7 @@ struct GammaOperator {
 IRS_NO_INLINE double CheckedLogGamma(double input) {
   const double result = std::lgamma(input);
   if (std::isinf(result) && std::isfinite(input)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("value out of range: overflow"));
+    irs::ThrowOverflow();
   }
   return result;
 }
@@ -1571,7 +1564,7 @@ struct FactorialOperator {
     for (TA i = 2; i <= left; i++) {
       if (!TryMultiplyOperator::Operation(ret, TR(i), ret)) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("Value out of range"));
+                        ERR_MSG("factorial(", left, ") is out of range"));
       }
     }
     return ret;
@@ -1625,16 +1618,14 @@ ScalarFunction EvenFun::GetFunction() { return MathFunction<EvenOperator>(); }
 
 namespace {
 
-[[noreturn]] IRS_NO_INLINE void ThrowOutOfRange(std::string_view type) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                  ERR_MSG(type, " out of range"));
-}
-
 template<typename TA>
 TA FromMagnitude(uint64_t magnitude) {
   if (magnitude > static_cast<uint64_t>(NumericLimits<TA>::Maximum()))
     [[unlikely]] {
-    ThrowOutOfRange(std::is_same_v<TA, int32_t> ? "integer" : "bigint");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_MSG(std::is_same_v<TA, int32_t> ? "integer out of range"
+                                          : "bigint out of range"));
   }
   return static_cast<TA>(magnitude);
 }
@@ -1742,8 +1733,9 @@ struct BinomOperator {
       D_ASSERT(denominator == 1);
 
       if (!TryMultiplyOperator::Operation(ret, numerator, ret)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("Value out of range"));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+          ERR_MSG("binom(", left, ", ", right, ") is out of range"));
       }
     }
     return ret;

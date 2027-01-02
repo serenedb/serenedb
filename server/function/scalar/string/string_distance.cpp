@@ -92,7 +92,7 @@ using Arguments = std::array<UnifiedVectorFormat, kMaxArguments>;
 using Limits = std::array<uint64_t, STANDARD_VECTOR_SIZE>;
 using Distances = std::array<int64_t, STANDARD_VECTOR_SIZE>;
 
-[[noreturn]] IRS_NO_INLINE void ThrowInvalidInput(std::string_view message) {
+[[noreturn]] void ThrowInvalidInput(std::string_view message) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(message));
 }
 

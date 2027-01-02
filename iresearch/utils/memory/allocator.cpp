@@ -21,8 +21,6 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/system/whole_file.hpp"
 
@@ -108,13 +106,6 @@ AllocatedData Allocator::TryAllocateHuge(idx_t size) {
   }
 #endif
   return result;
-}
-
-void Allocator::ThrowAllocationSizeError(idx_t size) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INTERNAL_ERROR),
-    ERR_MSG("Requested allocation size of ", size, " is out of range [1, ",
-            MAXIMUM_ALLOC_SIZE - 1, "]"));
 }
 
 data_ptr_t Allocator::AllocateData(idx_t size) {

@@ -204,7 +204,7 @@ a
 query error
 SELECT count(DISTINCT 1 / (a - 5000015)) FROM ${table}
 ----
-db error: ERROR: Division by zero in expression (1 // (a - 5000015)). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (1 / (a - 5000015)). Use TRY(...) to return NULL for this expression.
 
 
 query

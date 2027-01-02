@@ -13,19 +13,19 @@
 statement error
 SAVEPOINT sp1;
 ----
-db error: ERROR: syntax error at or near "sp1"
+db error: ERROR: SAVEPOINT is not supported by SereneDB yet
 
 
 statement error
 RELEASE SAVEPOINT sp1;
 ----
-db error: ERROR: syntax error at or near "SAVEPOINT"
+db error: ERROR: RELEASE SAVEPOINT is not supported by SereneDB yet
 
 
 statement error
 ROLLBACK TO SAVEPOINT sp1;
 ----
-db error: ERROR: syntax error at or near "TO"
+db error: ERROR: ROLLBACK TO SAVEPOINT is not supported by SereneDB yet
 
 
 # --- BEGIN READ ONLY rejects writes, allows reads ---

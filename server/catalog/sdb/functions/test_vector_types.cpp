@@ -18,6 +18,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -289,8 +290,7 @@ static std::unique_ptr<FunctionData> TestVectorTypesBind(
   for (auto& entry : input.named_parameters) {
     if (entry.first == "all_flat") {
       if (entry.second.IsNull()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                        ERR_MSG("Cannot use NULL as argument for all_flat"));
+        irs::ThrowNullArgument("all_flat");
       }
       result->all_flat = BooleanValue::Get(entry.second);
     } else {

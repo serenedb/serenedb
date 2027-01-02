@@ -170,7 +170,7 @@ struct BitwiseShiftLeftOperator {
   }
 
   template<typename TA, typename TB>
-  [[noreturn, gnu::noinline]] static void ThrowOutOfRange(TA input, TB shift) {
+  [[noreturn]] static void ThrowOutOfRange(TA input, TB shift) {
     if (input < 0) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                       ERR_MSG("Cannot left-shift negative number ",

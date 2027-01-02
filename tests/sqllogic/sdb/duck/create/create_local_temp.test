@@ -64,7 +64,8 @@ db error: ERROR: syntax error at or near "PERSISTENT"
 statement error
 CREATE GLOBAL TEMP TABLE t5(i INTEGER);
 ----
-db error: ERROR: syntax error at or near "GLOBAL"
+db error: ERROR: CREATE GLOBAL TEMPORARY TABLE is not supported by SereneDB yet
+HINT: Leave GLOBAL out: a temporary table belongs to its session.
 
 
 statement error
@@ -84,13 +85,13 @@ db error: ERROR: syntax error at or near "LOCAL"
 statement error
 CREATE UNLOGGED TABLE t5(i INTEGER);
 ----
-db error: ERROR: syntax error at or near "UNLOGGED"
+db error: ERROR: CREATE UNLOGGED TABLE is not supported by SereneDB yet
 
 
 statement error
 CREATE UNLOGGED TABLE t5 AS SELECT 42 AS i;
 ----
-db error: ERROR: syntax error at or near "UNLOGGED"
+db error: ERROR: CREATE UNLOGGED TABLE is not supported by SereneDB yet
 
 
 statement error
@@ -102,7 +103,7 @@ db error: ERROR: syntax error at or near "UNLOGGED"
 statement error
 CREATE UNLOGGED SEQUENCE s2;
 ----
-db error: ERROR: syntax error at or near "UNLOGGED"
+db error: ERROR: CREATE UNLOGGED SEQUENCE is not supported by SereneDB yet
 
 
 statement error

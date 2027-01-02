@@ -78,7 +78,7 @@ void MergeHeaders(const duckdb::Value& headers,
     const auto& pair = duckdb::StructValue::GetChildren(entry);
     auto name = pair[0].GetValue<std::string>();
     if (pair[1].IsNull()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                       ERR_MSG("extra_http_headers value for \"", name,
                               "\" must not be NULL"));
     }

@@ -1277,9 +1277,10 @@ HINT: Its result must follow from the value alone, not from settings such as Tim
 statement error
 CREATE INDEX btext_upper_idx ON bfilter USING inverted(id, w btext_upper)
 ----
-db error: ERROR: Column 'w': sql: No function matches the given name and argument types 'upper(BLOB)'. You might need to add explicit type casts.
-	Candidate functions:
+db error: ERROR: Column 'w': sql: No function matches the given name and argument types 'upper(BLOB)'
+DETAIL: Candidate functions:
 	upper(string VARCHAR) -> VARCHAR
+HINT: You might need to add explicit type casts.
 
 
 statement ok
@@ -1318,9 +1319,10 @@ CREATE TABLE bb64t(id INTEGER PRIMARY KEY, t VARCHAR)
 statement error
 CREATE INDEX bb64t_idx ON bb64t USING inverted(id, t btext_b64)
 ----
-db error: ERROR: Column 't': sql: No function matches the given name and argument types 'to_base64(VARCHAR)'. You might need to add explicit type casts.
-	Candidate functions:
+db error: ERROR: Column 't': sql: No function matches the given name and argument types 'to_base64(VARCHAR)'
+DETAIL: Candidate functions:
 	to_base64(blob BLOB) -> VARCHAR
+HINT: You might need to add explicit type casts.
 
 
 query

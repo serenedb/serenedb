@@ -125,4 +125,4 @@ NULL	NULL
 statement error
 SELECT switch(map([1],[2]), map([true],[7]), 55);
 ----
-<REGEX>:.*Cannot deduce template type 'K'.*
+<REGEX>:.*(Cannot deduce template type 'K'|arguments of switch\(\) have different types).*

@@ -15,6 +15,7 @@
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/time.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -297,8 +298,7 @@ struct IntervalAverageOperation
     } else {
       if (!TryDivideInterval(state.value, static_cast<double>(state.count),
                              target)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("interval out of range"));
+        irs::ThrowIntervalOutOfRange();
       }
     }
   }

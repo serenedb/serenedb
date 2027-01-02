@@ -560,6 +560,7 @@ statement error
 SELECT ts_highlight(body) FROM hl_docs WHERE body LIKE '%fox%'
 ----
 db error: ERROR: ts_offsets() requires an inverted index scan in the same sub-query
+HINT: Add `WHERE <col> @@ <tsquery>` on the column being looked up, or use the standalone ts_offsets(dict, body, filter) form.
 
 
 # Error: virtual-column form without a WHERE predicate on the FTS column.
@@ -570,6 +571,7 @@ statement error
 SELECT ts_highlight(body) FROM hl_docs_idx
 ----
 db error: ERROR: ts_offsets() requires an inverted index scan in the same sub-query
+HINT: Add `WHERE <col> @@ <tsquery>` on the column being looked up, or use the standalone ts_offsets(dict, body, filter) form.
 
 
 # Error: virtual-column form with a literal first arg (no col-ref). The

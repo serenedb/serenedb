@@ -21,6 +21,7 @@ statement error
 SET TimeZone='Pacific/Honolooloo';
 ----
 db error: ERROR: invalid value for parameter "TimeZone": "Pacific/Honolooloo"
+HINT: Candidate time zones: "Pacific/Honolulu", "Pacific/Norfolk", "Pacific/Johnston", "Pacific/Ponape", "Pacific/Wallis"
 
 
 # Calendars are lowercase

@@ -299,6 +299,7 @@ void WriteDiagnostic(message::Buffer& out, char type, std::string_view severity,
     write_given('s', data.schema);
     write_given('t', data.table);
     write_given('c', data.column);
+    write_given('d', data.datatype);
     write_given('n', data.constraint);
     if (data.cursorpos > 0) {
       WriteNoticeField(w, 'P', absl::StrCat(data.cursorpos));

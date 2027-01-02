@@ -228,7 +228,7 @@ TEST_F(TemporaryFilesTest, WriteWithoutADirectoryNamesTheSetting) {
       duckdb::optional_idx{});
     FAIL() << "wrote a buffer without a temporary directory";
   } catch (const irs::OutOfMemory& error) {
-    const std::string_view message = error.what();
+    const auto message = irs::pg::MessageWithDetails(error.Error());
     EXPECT_TRUE(
       absl::StrContains(message, "no temporary directory is specified"))
       << message;

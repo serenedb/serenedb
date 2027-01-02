@@ -76,20 +76,21 @@ bytes	characters	bits_as_text
 statement error
 SELECT damerau_levenshtein(t, b) FROM typed
 ----
-db error: ERROR: No function matches the given name and argument types 'damerau_levenshtein(VARCHAR, BLOB)'. You might need to add explicit type casts.
-	Candidate functions:
+db error: ERROR: No function matches the given name and argument types 'damerau_levenshtein(VARCHAR, BLOB)'
+DETAIL: Candidate functions:
 	damerau_levenshtein(s1 VARCHAR, s2 VARCHAR) -> BIGINT
 	damerau_levenshtein(s1 BLOB, s2 BLOB) -> BIGINT
+HINT: You might need to add explicit type casts.
 
 
 statement error
 SELECT hamming(v, t) FROM typed
 ----
-db error: ERROR: No function matches the given name and argument types 'hamming(BIT, VARCHAR)'. You might need to add explicit type casts.
-	Candidate functions:
+db error: ERROR: No function matches the given name and argument types 'hamming(BIT, VARCHAR)'
+DETAIL: Candidate functions:
 	hamming(s1 VARCHAR, s2 VARCHAR) -> BIGINT
-	hamming(s1 BLOB, s2 BLOB) -> BIGINT
 	hamming(s1 BIT, s2 BIT) -> BIGINT
+HINT: You might need to add explicit type casts.
 
 
 statement ok

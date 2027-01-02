@@ -19,7 +19,7 @@ BEGIN;
 statement ok
 INSERT INTO preserved VALUES (84);
 
-statement error (?i).*(BLOB -> INTEGER|integer but expression is of type bytea).*
+statement error (cannot cast BLOB to INTEGER|integer but expression is of type bytea)
 INSERT INTO preserved VALUES ('\x150000000040'::BYTEA);
 
 statement error

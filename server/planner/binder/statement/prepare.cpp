@@ -44,6 +44,7 @@ BoundStatement Binder::Bind(PrepareStatement& statement) {
     }
   }
   Planner planner{context};
+  planner.binder->SetBindingMode(BindingMode::PREPARE);
   planner.parameter_type_hints = std::move(statement.parameter_type_hints);
   statement.statement->query = statement.query;
   if (const auto ahead = sdb::ConnectionContext::Get(context).TakePlannedAhead(

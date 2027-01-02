@@ -113,7 +113,19 @@ class TruncatedTables final {
           const auto& other = *version.Find(key.object);
           const bool shown = observer.Sees(other);
           if (!_statement.cascade) {
-            ThrowCannotTruncate(table, shown ? &other : nullptr);
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+              ERR_MSG("cannot truncate a table referenced in a foreign key "
+                      "constraint"),
+              ERR_DETAIL(shown
+                           ? absl::StrCat("Table \"", other.header.name, "\"")
+                           : "Another table",
+                         " references \"", table.header.name, "\"."),
+              ERR_HINT(shown
+                         ? absl::StrCat("Truncate table \"", other.header.name,
+                                        "\" at the same time, or use "
+                                        "TRUNCATE ... CASCADE.")
+                         : ""));
           }
           if (!shown) {
             THROW_SQL_ERROR(

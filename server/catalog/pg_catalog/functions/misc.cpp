@@ -35,6 +35,7 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/data.hpp"
@@ -89,9 +90,7 @@ std::optional<std::string> SerialSequence(const Session& session,
   }
   const auto attribute = FindAttribute(session, relation, column);
   if (!attribute) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                    ERR_MSG("column \"", column, "\" of relation \"",
-                            NameOf(relation), "\" does not exist"));
+    irs::ThrowNoColumn(column, NameOf(relation));
   }
   if (relation.key || relation.object->header.kind != Kind::Table) {
     return std::nullopt;

@@ -164,7 +164,13 @@ with integers as (
 )
 select *COLUMNS(*) + 42 from integers
 ----
-<slt:ignore>No function matches the given name and argument types '+(INTEGER, INTEGER, INTEGER_LITERAL)'.<slt:ignore>
+<slt:ignore>No function matches the given name and argument types '+(INTEGER, INTEGER, INTEGER_LITERAL)'
+DETAIL: Candidate functions:
+	"+"(x INTEGER, /) -> INTEGER
+	"+"("left" INTEGER, "right" INTEGER, /) -> INTEGER
+	"+"("left" DATE, "right" INTEGER, /) -> DATE
+	"+"("left" INTEGER, "right" DATE, /) -> DATE
+HINT: You might need to add explicit type casts.<slt:ignore>
 
 
 query rowsort

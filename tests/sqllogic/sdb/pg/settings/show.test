@@ -34,8 +34,7 @@ statement error
 SHOW datestyle_missing;
 ----
 db error: ERROR: unrecognized configuration parameter "datestyle_missing"
-
-Did you mean: "DateStyle"
+HINT: Did you mean "DateStyle"?
 
 
 statement error

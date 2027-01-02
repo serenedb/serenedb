@@ -76,12 +76,6 @@ std::string DirectoryPrefix(std::string_view directory) {
                                   : absl::StrCat(directory, "/");
 }
 
-[[noreturn]] void ThrowMissing(const char* verb, const std::string& path) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
-                  ERR_MSG("Cannot ", verb, " file \"", path,
-                          "\": No such file or directory"));
-}
-
 void RequireClosed(const MemoryFile& file, const char* verb) {
   if (!file.closed.load(std::memory_order_acquire)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
@@ -242,7 +236,9 @@ std::shared_ptr<MemoryFile> MemoryFileSystem::FindExisting(
   const std::string& path, const char* verb, bool null_if_missing) {
   auto file = Find(path);
   if (!file && !null_if_missing) {
-    ThrowMissing(verb, path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
+                    ERR_MSG("Cannot ", verb, " file \"", path,
+                            "\": No such file or directory"));
   }
   return file;
 }

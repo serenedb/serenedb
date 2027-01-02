@@ -104,10 +104,10 @@ inline bool TryCastStringBool(std::string_view value, bool& result,
 }
 
 struct TryCast {
-  [[noreturn, gnu::noinline]] static void ThrowUnimplemented(
-    PhysicalType source, PhysicalType target);
-  static std::string UnimplementedCastMessage(const LogicalType& source,
-                                              const LogicalType& target);
+  static std::string NoCastText(std::string_view source,
+                                std::string_view target);
+  [[noreturn]] static void ThrowNoCast(PhysicalType source,
+                                       PhysicalType target);
 
   template<typename SRC, typename DST>
   static inline bool Operation(SRC input, DST& result, bool strict = false) {
@@ -123,7 +123,7 @@ struct TryCast {
     } else if constexpr (std::is_same_v<SRC, string_t> && TypeIsNumber<DST>()) {
       return TextToNumber(input, result, strict);
     } else {
-      ThrowUnimplemented(GetTypeId<SRC>(), GetTypeId<DST>());
+      ThrowNoCast(GetTypeId<SRC>(), GetTypeId<DST>());
     }
   }
 };
@@ -200,7 +200,7 @@ inline constexpr int kCastErrcode = [] {
 
 struct Cast {
   template<typename DST, typename SRC>
-  [[noreturn, gnu::noinline]] static void ThrowFails(SRC input) {
+  [[noreturn]] static void ThrowFails(SRC input) {
     THROW_SQL_ERROR(ERR_CODE((kCastErrcode<SRC, DST>)),
                     ERR_MSG(CastExceptionText<SRC, DST>(input)));
   }
@@ -224,11 +224,13 @@ struct Cast {
 
 struct HandleCastError {
   static void AssignError(std::string_view error_message,
-                          CastParameters& parameters, int errcode);
+                          CastParameters& parameters, int errcode,
+                          std::string_view hint = {});
   static void AssignError(std::string_view error_message,
                           std::string* error_message_ptr, int errcode,
                           optional_ptr<const Identifier> source_name = nullptr,
-                          QueryLocation error_location = QueryLocation());
+                          QueryLocation error_location = QueryLocation(),
+                          std::string_view hint = {});
   static void AssignStringToDecimalError(string_t input, uint8_t width,
                                          uint8_t scale, char decimal_separator,
                                          CastParameters& parameters);

@@ -194,10 +194,11 @@ class MultiFileFunction : public TableFunction {
         }
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-          ERR_MSG(
-            "Failed to read file(s) \"", file_string,
-            "\" - column count mismatch: expected ", return_types.size(),
-            " columns but found ", result->types.size(), "\nTable schema: ",
+          ERR_MSG("Failed to read file(s) \"", file_string,
+                  "\" - column count mismatch: expected ", return_types.size(),
+                  " columns but found ", result->types.size()),
+          ERR_DETAIL(
+            "Table schema: ",
             absl::StrJoin(
               std::views::iota(size_t{0}, return_types.size()), ", ",
               [&](std::string* out, size_t col_idx) {
@@ -210,10 +211,10 @@ class MultiFileFunction : public TableFunction {
               [&](std::string* out, size_t col_idx) {
                 absl::StrAppend(out, result->names[col_idx].GetIdentifierName(),
                                 " ", result->types[col_idx].ToString());
-              }),
-            "\n\nPossible solutions:\n* Manually specify which columns to "
-            "insert using \"INSERT INTO tbl SELECT ... FROM ",
-            function_name.GetIdentifierName(), "(...)\""));
+              })),
+          ERR_HINT("Manually specify which columns to insert using \"INSERT "
+                   "INTO tbl SELECT ... FROM ",
+                   function_name.GetIdentifierName(), "(...)\""));
       }
       // expected types - overwrite the types we want to read instead
       result->types = return_types;

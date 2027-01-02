@@ -387,7 +387,7 @@ void Binder::Call(const Object& routine, uint32_t node) {
   }
   if (IsCreated(routine) &&
       routine.As<sdb::catalog::FunctionDefinition>().result.empty()) {
-    throw irs::ParameterNotResolved{};
+    LogicalType::ThrowUnresolved();
   }
 }
 

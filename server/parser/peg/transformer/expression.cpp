@@ -506,7 +506,7 @@ PEGTransformerFactory::TransformFunctionExpression(
   }
   if (function_expression_arguments.has_ignore_nulls) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
       ERR_MSG(
         "RESPECT/IGNORE NULLS is not supported for non-window functions"));
   }
@@ -1763,7 +1763,7 @@ PEGTransformerFactory::TransformMethodExpression(
     arguments.clear();
   }
   if (method_expression_arguments.has_ignore_nulls) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                     ERR_MSG("RESPECT/IGNORE NULLS is not supported for "
                             "non-window functions"));
   }

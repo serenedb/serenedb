@@ -38,16 +38,19 @@ SELECT current_setting('memory_limit')
 statement error
 SET memory_limit='150%'
 ----
-<REGEX>:.*Unable to parse valid percentage.*
+db error: ERROR: invalid value for parameter "memory_limit": "150%"
+HINT: A percentage must be between 0% and 100%.
 
 
 statement error
 SET memory_limit='-3%'
 ----
-<REGEX>:.*Unable to parse valid percentage.*
+db error: ERROR: invalid value for parameter "memory_limit": "-3%"
+HINT: A percentage must be between 0% and 100%.
 
 
 statement error
 SET memory_limit='abc%'
 ----
-<REGEX>:.*Unable to parse valid percentage.*
+db error: ERROR: invalid value for parameter "memory_limit": "abc%"
+HINT: A percentage must be between 0% and 100%.

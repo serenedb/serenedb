@@ -1,0 +1,279 @@
+statement ok
+CREATE TABLE hints_t (a int, "order" int);
+
+
+statement ok
+CREATE TABLE hints_u (a int);
+
+
+statement error (42601)
+SELEC 1;
+
+
+statement error
+SELEC 1;
+----
+db error: ERROR: syntax error at or near "1"
+HINT: Did you mean "SELECT"?
+
+
+statement error
+SELECT * FORM hints_t;
+----
+db error: ERROR: syntax error at or near "hints_t"
+HINT: Did you mean "FROM"?
+
+
+statement error
+SELECT 1 FROM hints_t WEHRE a = 1;
+----
+db error: ERROR: syntax error at or near "a"
+HINT: Did you mean "WHERE"?
+
+
+statement error
+CREATE TABEL hints_v (a int);
+----
+db error: ERROR: syntax error at or near "TABEL"
+HINT: Did you mean "TABLE"?
+
+
+statement error
+INSERT INTO hints_t VALEUS (1, 2);
+----
+db error: ERROR: syntax error at or near "VALEUS"
+HINT: Did you mean "VALUES"?
+
+
+statement error
+INSERT ITNO hints_t VALUES (1, 2);
+----
+db error: ERROR: syntax error at or near "ITNO"
+HINT: Did you mean "INTO"?
+
+
+statement error
+UPDATE hints_t SET a = 1 WERE a = 2;
+----
+db error: ERROR: syntax error at or near "WERE"
+HINT: Did you mean "WHERE"?
+
+
+statement error
+DELETE FORM hints_t;
+----
+db error: ERROR: syntax error at or near "FORM"
+HINT: Did you mean "FROM"?
+
+
+statement error
+SELECT * FROM hints_t LIMIT 1 OFSET 2;
+----
+db error: ERROR: syntax error at or near "OFSET"
+HINT: Did you mean "OFFSET"?
+
+
+statement error
+SELECT a FROM hints_t GRUOP BY a;
+----
+db error: ERROR: syntax error at or near "BY"
+HINT: Did you mean "GROUP"?
+
+
+statement error
+SELECT a FROM hints_t ORDER YB a;
+----
+db error: ERROR: syntax error at or near "YB"
+HINT: Did you mean "BY"?
+
+
+statement error
+SELECT * FROM hints_t JOIN hints_u ONN hints_t.a = hints_u.a;
+----
+db error: ERROR: syntax error at or near "hints_t"
+HINT: Did you mean "ON"?
+
+
+statement error
+SELECT * FROM hints_t LEFT JION hints_u USING (a);
+----
+db error: ERROR: syntax error at or near "JION"
+HINT: Did you mean "JOIN"?
+
+
+statement error
+SELECT CASE WHEN true THEN 2 EDN;
+----
+db error: ERROR: syntax error at or near "EDN"
+HINT: Did you mean "END"?
+
+
+statement error
+SELECT CASE WHEN true THNE 2 END;
+----
+db error: ERROR: syntax error at or near "THNE"
+HINT: Did you mean "THEN"?
+
+
+statement error
+WITH x AS (SELECT 1) SELCT * FROM x;
+----
+db error: ERROR: syntax error at or near "SELCT"
+HINT: Did you mean "SELECT"?
+
+
+statement error
+SELECT 1; SELEC 2;
+----
+db error: ERROR: syntax error at or near "2"
+HINT: Did you mean "SELECT"?
+
+
+statement error
+EXPLIAN SELECT 1;
+----
+db error: ERROR: syntax error at or near "SELECT"
+HINT: Did you mean "EXPLAIN"?
+
+
+statement error
+BEGIN TRANSACTON;
+----
+db error: ERROR: syntax error at or near "TRANSACTON"
+HINT: Did you mean "TRANSACTION"?
+
+
+statement error
+DROP TABLE IF EXIST hints_v;
+----
+db error: ERROR: syntax error at or near "EXIST"
+HINT: Did you mean "EXISTS"?
+
+
+statement error
+CREATE INDEX hints_i ON hints_t USNIG btree (a);
+----
+db error: ERROR: syntax error at or near "USNIG"
+HINT: Did you mean "USING"?
+
+
+statement error
+SELECT order FROM hints_t;
+----
+db error: ERROR: syntax error at or near "FROM"
+HINT: "order" is a reserved word: write it in double quotes to use it as a name.
+
+
+statement error
+SELECT a, order FROM hints_t;
+----
+db error: ERROR: syntax error at or near "FROM"
+HINT: "order" is a reserved word: write it in double quotes to use it as a name.
+
+
+statement error
+SELECT * FROM order;
+----
+db error: ERROR: syntax error at or near "order"
+HINT: "order" is a reserved word: write it in double quotes to use it as a name.
+
+
+statement error
+SELECT count(order) FROM hints_t;
+----
+db error: ERROR: syntax error at or near ")"
+HINT: "order" is a reserved word: write it in double quotes to use it as a name.
+
+
+statement error
+SELECT setof(1);
+----
+db error: ERROR: syntax error at or near "("
+
+
+statement error
+SELECT 1 IS IN;
+----
+db error: ERROR: syntax error at or near "IN"
+
+
+statement error
+SELECT * FROM hints_t WHERE;
+----
+db error: ERROR: syntax error at or near ";"
+
+
+statement error
+SELECT * FROM hints_t WHERE ORDER BY a;
+----
+db error: ERROR: syntax error at or near "ORDER"
+
+
+statement error
+CREATE TABLE hints_v (order int, group int);
+----
+db error: ERROR: syntax error at or near "order"
+HINT: "order" is a reserved word: write it in double quotes to use it as a name.
+
+
+statement error
+CREATE TABLE hints_v (a int, limit int);
+----
+db error: ERROR: syntax error at or near "limit"
+HINT: "limit" is a reserved word: write it in double quotes to use it as a name.
+
+
+statement error
+INSERT INTO hints_t (a, order) VALUES (1, 2);
+----
+db error: ERROR: syntax error at or near "order"
+HINT: "order" is a reserved word: write it in double quotes to use it as a name.
+
+
+statement error
+UPDATE hints_t SET order = 1;
+----
+db error: ERROR: syntax error at or near "order"
+HINT: "order" is a reserved word: write it in double quotes to use it as a name.
+
+
+statement error
+SELECT a, FROM hints_t WHERE;
+----
+db error: ERROR: syntax error at or near ";"
+
+
+statement error
+SELECT 1 1;
+----
+db error: ERROR: syntax error at or near "1"
+
+
+statement error
+SELECT abc def ghi;
+----
+db error: ERROR: syntax error at or near "ghi"
+
+
+statement error
+DELETE hints_t WHERE a = 1;
+----
+db error: ERROR: syntax error at or near "hints_t"
+
+
+statement error
+SELECT * FROM hints_t WHERE a = = 1;
+----
+db error: ERROR: syntax error at or near "="
+
+
+statement error
+GRANT FLY ON hints_t TO postgres;
+----
+db error: ERROR: syntax error at or near "ON"
+
+
+query
+SELECT "order", hints_t.order FROM hints_t;
+----
+order	order

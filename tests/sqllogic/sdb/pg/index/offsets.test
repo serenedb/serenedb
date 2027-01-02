@@ -377,12 +377,14 @@ query error
 SELECT ts_offsets(body) FROM offsets_test;
 ----
 db error: ERROR: ts_offsets() requires an inverted index scan in the same sub-query
+HINT: Add `WHERE <col> @@ <tsquery>` on the column being looked up, or use the standalone ts_offsets(dict, body, filter) form.
 
 
 query error
 SELECT ts_offsets(body) FROM offsets_test;
 ----
 db error: ERROR: ts_offsets() requires an inverted index scan in the same sub-query
+HINT: Add `WHERE <col> @@ <tsquery>` on the column being looked up, or use the standalone ts_offsets(dict, body, filter) form.
 
 
 # Extract a context window around the first search hit using byte offsets.
@@ -1093,7 +1095,13 @@ ts_offsets
 statement error
 SELECT ts_offsets('standalone_dict', 42, ts_phrase('fox'))
 ----
-db error: ERROR: No function matches the given name and argument types 'ts_offsets(STRING_LITERAL, INTEGER_LITERAL, tsquery)'. You might need to add explicit type casts.<slt:ignore>
+db error: ERROR: No function matches the given name and argument types 'ts_offsets(STRING_LITERAL, INTEGER_LITERAL, tsquery)'
+DETAIL: Candidate functions:
+	ts_offsets(col0 ANY, /) -> INTEGER[]
+	ts_offsets(col0 ANY, col1 INTEGER, /) -> INTEGER[]
+	ts_offsets(col0 VARCHAR, col1 VARCHAR, col2 tsquery, /) -> INTEGER[]
+	ts_offsets(col0 VARCHAR, col1 VARCHAR, col2 tsquery, col3 INTEGER, /) -> INTEGER[]
+HINT: You might need to add explicit type casts.
 
 
 statement ok

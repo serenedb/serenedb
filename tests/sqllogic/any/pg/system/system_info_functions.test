@@ -1238,7 +1238,7 @@ NULL
 statement error
 SELECT current_setting('sif_nosuch', false);
 ----
-db error: ERROR: unrecognized configuration parameter "sif_nosuch"
+db error: ERROR: unrecognized configuration parameter "sif_nosuch"<slt:ignore>
 
 
 query

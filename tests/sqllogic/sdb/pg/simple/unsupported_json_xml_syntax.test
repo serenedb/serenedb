@@ -1,0 +1,270 @@
+statement error (0A000)
+SELECT JSON_VALUE('{"a": 1}', '$.a' RETURNING int);
+
+
+statement error
+SELECT JSON_VALUE('{"a": 1}', '$.a' RETURNING int);
+----
+db error: ERROR: JSON_VALUE ... RETURNING is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_OBJECT(RETURNING text);
+----
+db error: ERROR: JSON_OBJECT ... RETURNING is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_ARRAY(JSON_VALUE('{"a": 1}', '$.a') RETURNING jsonb);
+----
+db error: ERROR: JSON_ARRAY ... RETURNING is not supported by SereneDB yet
+
+
+statement error
+INSERT INTO j1 SELECT json_serialize('{}' RETURNING text);
+----
+db error: ERROR: JSON_SERIALIZE ... RETURNING is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_EXISTS('{"a": 1}', '$.a ? (@ > $x)' PASSING 1 AS x);
+----
+db error: ERROR: JSON_EXISTS ... PASSING is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_VALUE('{"a": 1}', '$.b' DEFAULT 1 ON EMPTY);
+----
+db error: ERROR: JSON_VALUE ... ON EMPTY is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_VALUE('{"a": 1}', '$.b' ERROR ON EMPTY);
+----
+db error: ERROR: JSON_VALUE ... ON EMPTY is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_QUERY('{"a": 1}', '$.b' EMPTY ARRAY ON ERROR);
+----
+db error: ERROR: JSON_QUERY ... ON ERROR is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_QUERY('{"a": 1}', '$.b' NULL ON ERROR);
+----
+db error: ERROR: JSON_QUERY ... ON ERROR is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_ARRAY(1, NULL ABSENT ON NULL);
+----
+db error: ERROR: JSON_ARRAY ... ABSENT ON NULL is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_ARRAYAGG(a NULL ON NULL) FROM j1;
+----
+db error: ERROR: JSON_ARRAYAGG ... NULL ON NULL is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON('{}' FORMAT JSON);
+----
+db error: ERROR: JSON ... FORMAT JSON is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON('{}' WITH UNIQUE KEYS);
+----
+db error: ERROR: JSON ... WITH UNIQUE KEYS is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON('{}' WITHOUT UNIQUE KEYS);
+----
+db error: ERROR: JSON ... WITHOUT UNIQUE KEYS is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_QUERY('{"a": 1}', '$.a' WITH WRAPPER);
+----
+db error: ERROR: JSON_QUERY ... WITH WRAPPER is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_QUERY('{"a": 1}', '$.a' WITH CONDITIONAL WRAPPER);
+----
+db error: ERROR: JSON_QUERY ... WITH WRAPPER is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_QUERY('{"a": 1}', '$.a' WITH UNCONDITIONAL ARRAY WRAPPER);
+----
+db error: ERROR: JSON_QUERY ... WITH WRAPPER is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_QUERY('{"a": 1}', '$.a' WITHOUT WRAPPER);
+----
+db error: ERROR: JSON_QUERY ... WITHOUT WRAPPER is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_QUERY('{"a": 1}', '$.a' WITHOUT ARRAY WRAPPER);
+----
+db error: ERROR: JSON_QUERY ... WITHOUT WRAPPER is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_QUERY('{"a": 1}', '$.a' KEEP QUOTES);
+----
+db error: ERROR: JSON_QUERY ... KEEP QUOTES is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_QUERY('{"a": 1}', '$.a' OMIT QUOTES);
+----
+db error: ERROR: JSON_QUERY ... OMIT QUOTES is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_OBJECT('a' : 1);
+----
+db error: ERROR: JSON_OBJECT(key : value) is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_OBJECT('a' || 'b' : 1, 'c' : 2);
+----
+db error: ERROR: JSON_OBJECT(key : value) is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_OBJECT('a' VALUE 1);
+----
+db error: ERROR: JSON_OBJECT(key VALUE value) is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_OBJECTAGG(k : v) FROM j1;
+----
+db error: ERROR: JSON_OBJECTAGG(key : value) is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_OBJECTAGG('k' VALUE v) FROM j1;
+----
+db error: ERROR: JSON_OBJECTAGG(key VALUE value) is not supported by SereneDB yet
+
+
+statement error
+SELECT JSON_ARRAY(SELECT a FROM j1);
+----
+db error: ERROR: JSON_ARRAY(SELECT ...) is not supported by SereneDB yet
+
+
+statement error
+SELECT * FROM JSON_TABLE('[1]', '$[*]' COLUMNS (a int PATH '$'));
+----
+db error: ERROR: JSON_TABLE is not supported by SereneDB yet
+
+
+statement error
+SELECT * FROM JSON_TABLE('[1]', '$[*]' PASSING 1 AS x COLUMNS (a int PATH '$'));
+----
+db error: ERROR: JSON_TABLE is not supported by SereneDB yet
+
+
+statement error
+SELECT * FROM JSON_TABLE('[1]', '$[*]' AS p COLUMNS (a int PATH '$'));
+----
+db error: ERROR: JSON_TABLE is not supported by SereneDB yet
+
+
+statement error
+SELECT * FROM JSON_TABLE('[1]', '$[*]' AS p PASSING 1 AS x COLUMNS (a int PATH '$'));
+----
+db error: ERROR: JSON_TABLE is not supported by SereneDB yet
+
+
+statement error
+SELECT '{}' IS JSON;
+----
+db error: ERROR: IS JSON is not supported by SereneDB yet
+
+
+statement error
+SELECT '{}' IS NOT JSON;
+----
+db error: ERROR: IS NOT JSON is not supported by SereneDB yet
+
+
+statement error
+SELECT xmlelement(name foo);
+----
+db error: ERROR: XMLELEMENT is not supported by SereneDB yet
+
+
+statement error
+SELECT xmlexists('//a' PASSING '<a/>');
+----
+db error: ERROR: XMLEXISTS is not supported by SereneDB yet
+
+
+statement error
+SELECT xmlparse(DOCUMENT '<a/>');
+----
+db error: ERROR: XMLPARSE is not supported by SereneDB yet
+
+
+statement error
+SELECT xmlpi(name foo);
+----
+db error: ERROR: XMLPI is not supported by SereneDB yet
+
+
+statement error
+SELECT xmlroot('<a/>', version '1.0');
+----
+db error: ERROR: XMLROOT is not supported by SereneDB yet
+
+
+statement error
+SELECT xmlserialize(CONTENT '<a/>' AS text);
+----
+db error: ERROR: XMLSERIALIZE is not supported by SereneDB yet
+
+
+statement error
+SELECT * FROM xmltable('/a' PASSING '<a/>' COLUMNS b text);
+----
+db error: ERROR: XMLTABLE is not supported by SereneDB yet
+
+
+statement error
+SELECT json_array(1 2);
+----
+db error: ERROR: syntax error at or near "2"
+
+
+statement error
+SELECT a FORMAT JSON FROM j1;
+----
+db error: ERROR: syntax error at or near "JSON"
+
+
+statement error
+SELECT 1 FROM j1 WITH WRAPPER;
+----
+db error: ERROR: syntax error at or near "WITH"
+
+
+statement ok
+CREATE TABLE json_table (passing int, returning_ int, columns int);
+
+
+query
+SELECT passing, returning_, columns FROM json_table;
+----
+passing	returning_	columns

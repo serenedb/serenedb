@@ -272,12 +272,6 @@ bool PatchesColumns(duckdb::ClientContext& context, const LocalRelation& local,
   return patched;
 }
 
-[[noreturn]] void RefuseSystemRelation(const SystemRelation& relation) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-                  ERR_MSG("permission denied: \"", relation.object->header.name,
-                          "\" is a system catalog"));
-}
-
 duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
                                      duckdb::PhysicalPlanGenerator& planner,
                                      const catalog::Object& table,
@@ -829,7 +823,10 @@ duckdb::PhysicalOperator& PlanWrite(duckdb::ClientContext& context,
         return catalog::WriteRemote(context, planner, remote, write, child);
       },
       [](const SystemRelation& system) -> duckdb::PhysicalOperator& {
-        RefuseSystemRelation(system);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+          ERR_MSG("permission denied: \"", system.object->header.name,
+                  "\" is a system catalog"));
       },
     },
     relation);

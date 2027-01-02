@@ -180,7 +180,7 @@ DROP SCHEMA staging CASCADE;
 statement error
 CREATE SCHEMA hr CREATE TABLE staff (id INTEGER);
 ----
-db error: ERROR: syntax error at or near "CREATE"
+db error: ERROR: CREATE SCHEMA ... CREATE is not supported by SereneDB yet
 
 
 # DOCS_TEST: reserved_and_combined

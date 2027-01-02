@@ -132,7 +132,7 @@ SELECT parse_formatted_bytes('1 Ki');
 statement error
 SELECT parse_formatted_bytes(1933);
 ----
-<slt:ignore>No function matches the given name and argument types 'parse_formatted_bytes(INTEGER_LITERAL)'. You might need to add explicit type casts.<slt:ignore>
+<slt:ignore>No function matches the given name and argument types 'parse_formatted_bytes(INTEGER_LITERAL)'<slt:ignore>You might need to add explicit type casts.<slt:ignore>
 
 
 statement error Memory value out of range: value is too large

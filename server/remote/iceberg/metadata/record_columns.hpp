@@ -38,6 +38,8 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "iresearch/vector/writer.hpp"
@@ -69,9 +71,6 @@ void SetStruct(
   std::vector<std::unique_ptr<duckdb::IcebergColumnDefinition>> fields);
 
 [[noreturn]] void ThrowNull(const char* column);
-[[noreturn]] void ThrowNegative(const char* column);
-[[noreturn]] void ThrowNullElement(const char* column);
-[[noreturn]] void ThrowNullOfKey(const char* column, int32_t key);
 
 template<typename T>
 concept HasColumns = requires { T::Columns(); };
@@ -123,7 +122,9 @@ struct ColumnType {
     const Stored value = entry.GetValueUnsafe();
     if constexpr (kUnsigned) {
       if (value < 0) {
-        ThrowNegative(name);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+          ERR_MSG("manifest_file field '", name, "' cannot be negative"));
       }
     }
     member = static_cast<T>(value);
@@ -198,7 +199,8 @@ struct ColumnType<std::vector<T>> {
     member.reserve(entry.GetListLength());
     for (const auto element : entry.GetChildValues()) {
       if (!element.IsValid()) {
-        ThrowNullElement(name);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("'", name, "' list contains NULL"));
       }
       ColumnType<T>::Read(name, element, member.emplace_back());
     }
@@ -240,7 +242,9 @@ struct ColumnType<irs::containers::FlatHashMap<int32_t, T>> {
       } else if constexpr (std::is_same_v<T, duckdb::Value>) {
         mapped = duckdb::Value{duckdb::LogicalType::BLOB};
       } else {
-        ThrowNullOfKey(name, key);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+          ERR_MSG("'", name, "' map's value for key '", key, "' is NULL"));
       }
     }
   }

@@ -43,11 +43,6 @@ std::string_view ParseResult::Name() const {
   }
 }
 
-void ParseResult::ThrowChildIndexError() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                  ERR_MSG("Child index out of bounds"));
-}
-
 std::unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
   switch (string_type) {
     case SpecialStringCharacter::STANDARD:
@@ -64,17 +59,6 @@ std::unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
       return ConstantExpression::Bit(std::string(result));
   }
   return ConstantExpression::String(std::string(result));
-}
-
-void ParseResult::ThrowEmptyOptionalError() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                  ERR_MSG("OptionalParseResult is null"));
-}
-
-void PEGTransformer::ThrowMissingTransform(const ParseResult& parse_result) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INTERNAL_ERROR),
-    ERR_MSG("No transform is registered for rule '", parse_result.Name(), "'"));
 }
 
 void PEGTransformer::ThrowUnexpectedResult(const ParseResult& parse_result) {
@@ -130,10 +114,11 @@ void PEGTransformer::PivotEntryCheck(std::string_view type) const {
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("PIVOT statements with pivot elements extracted from the data "
               "cannot be used in ",
-              type, "s.\nIn order to use PIVOT in a ", type,
-              " the PIVOT values must be manually specified, e.g.:\n"
-              "PIVOT ... ON ",
-              pivot_on_data, " IN (val1, val2, ...)"));
+              type, "s"),
+      ERR_HINT("In order to use PIVOT in a ", type,
+               " the PIVOT values must be manually specified, e.g.: PIVOT ... "
+               "ON ",
+               pivot_on_data, " IN (val1, val2, ...)"));
   }
 }
 

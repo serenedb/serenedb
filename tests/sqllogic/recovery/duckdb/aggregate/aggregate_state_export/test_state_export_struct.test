@@ -690,8 +690,11 @@ SELECT g, FINALIZE(to_aggregate_state(s1, 'avg', [make_type('DOUBLE')])) FROM '$
 9	54
 
 # the input type must be convertable to the state layout
-statement error Unimplemented type for cast
+statement error
 SELECT to_aggregate_state(42, 'avg', ['DOUBLE']);
+----
+db error: ERROR: cannot cast INTEGER to STRUCT(count UBIGINT, value DOUBLE)
+
 
 # the aggregate name must be constant
 statement error must be constant

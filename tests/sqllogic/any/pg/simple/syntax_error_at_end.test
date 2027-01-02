@@ -1,0 +1,90 @@
+statement error (42601)
+SELECT 1 +
+
+
+statement error
+SELECT 1 +
+----
+db error: ERROR: syntax error at end of input
+
+
+statement error
+SELECT * FROM
+----
+db error: ERROR: syntax error at end of input
+
+
+statement error
+SELECT 1 FROM t WHERE
+----
+db error: ERROR: syntax error at end of input
+
+
+statement error
+SELECT (1
+----
+db error: ERROR: syntax error at end of input
+
+
+statement error
+SELECT * FROM t GROUP BY
+----
+db error: ERROR: syntax error at end of input
+
+
+statement error
+CREATE TABLE t (a int
+----
+db error: ERROR: syntax error at end of input
+
+
+statement error
+CREATE TABLE t (a int,
+----
+db error: ERROR: syntax error at end of input
+
+
+statement error
+INSERT INTO t VALUES (1,
+----
+db error: ERROR: syntax error at end of input
+
+
+statement error
+SELECT CASE WHEN true THEN 2
+----
+db error: ERROR: syntax error at end of input
+
+
+statement error
+SELECT 1; SELECT (2
+----
+db error: ERROR: syntax error at end of input
+
+
+statement error
+SELECT (1;
+----
+db error: ERROR: syntax error at or near ";"
+
+
+statement error (42601)
+SELECT $$abc
+
+
+statement error
+SELECT $$abc
+----
+db error: ERROR: unterminated dollar-quoted string at or near "$$abc"
+
+
+statement error
+SELECT $tag$abc$other$
+----
+db error: ERROR: unterminated dollar-quoted string at or near "$tag$abc$other$"
+
+
+statement error
+SELECT /* abc
+----
+db error: ERROR: unterminated /* comment at or near "/* abc"

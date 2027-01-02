@@ -155,55 +155,30 @@ struct AlpTypedConstants<double> {
   };
 };
 
-[[noreturn]] IRS_NO_INLINE void ThrowAlpVectorOutOfRange() {
+[[noreturn]] void ThrowAlpVectorOutOfRange() {
   ThrowCorrupted("ALP", "vector exceeds its data range");
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowAlpExponentOutOfRange(
-  uint8_t exponent, uint8_t max_exponent) {
-  ThrowCorrupted("ALP", absl::StrCat("exponent ", exponent,
-                                     " exceeds the maximum ", max_exponent));
-}
-
-[[noreturn]] IRS_NO_INLINE void ThrowAlpFactorOutOfRange(uint8_t factor,
-                                                         uint8_t exponent) {
-  ThrowCorrupted(
-    "ALP", absl::StrCat("factor ", factor, " exceeds exponent ", exponent));
-}
-
-[[noreturn]] IRS_NO_INLINE void ThrowAlpExceptionCountOutOfRange(
-  uint16_t exception_count, idx_t vector_size) {
-  ThrowCorrupted("ALP", absl::StrCat("exception count ", exception_count,
-                                     " exceeds vector size ", vector_size));
-}
-
-[[noreturn]] IRS_NO_INLINE void ThrowAlpBitWidthOutOfRange(uint8_t bit_width) {
-  ThrowCorrupted(
-    "ALP", absl::StrCat("bit width ", bit_width, " exceeds ", kMaxBitWidth));
-}
-
-[[noreturn]] IRS_NO_INLINE void ThrowAlpExceptionPositionOutOfRange(
-  uint16_t position, idx_t vector_size) {
-  ThrowCorrupted("ALP", absl::StrCat("exception position ", position,
-                                     " is outside vector size ", vector_size));
-}
-
 template<typename T>
-[[noreturn]] IRS_NO_INLINE void ThrowAlpVector(uint8_t exponent, uint8_t factor,
-                                               uint16_t exceptions_count,
-                                               uint8_t bit_width,
-                                               idx_t vector_size) {
+[[noreturn]] void ThrowAlpVector(uint8_t exponent, uint8_t factor,
+                                 uint16_t exceptions_count, uint8_t bit_width,
+                                 idx_t vector_size) {
   if (exponent > AlpTypedConstants<T>::kMaxExponent) {
-    ThrowAlpExponentOutOfRange(exponent, AlpTypedConstants<T>::kMaxExponent);
+    ThrowCorrupted("ALP",
+                   absl::StrCat("exponent ", exponent, " exceeds the maximum ",
+                                AlpTypedConstants<T>::kMaxExponent));
   }
   if (exceptions_count > vector_size) {
-    ThrowAlpExceptionCountOutOfRange(exceptions_count, vector_size);
+    ThrowCorrupted("ALP", absl::StrCat("exception count ", exceptions_count,
+                                       " exceeds vector size ", vector_size));
   }
   if (factor > exponent) {
-    ThrowAlpFactorOutOfRange(factor, exponent);
+    ThrowCorrupted(
+      "ALP", absl::StrCat("factor ", factor, " exceeds exponent ", exponent));
   }
   if (bit_width > kMaxBitWidth) {
-    ThrowAlpBitWidthOutOfRange(bit_width);
+    ThrowCorrupted(
+      "ALP", absl::StrCat("bit width ", bit_width, " exceeds ", kMaxBitWidth));
   }
   ThrowAlpVectorOutOfRange();
 }
@@ -563,7 +538,8 @@ void Decompress(duckdb::const_data_ptr_t for_encoded, T* output, idx_t count,
     const auto position =
       duckdb::Load<uint16_t>(exceptions_positions + i * kExceptionPositionSize);
     if (position >= count) [[unlikely]] {
-      ThrowAlpExceptionPositionOutOfRange(position, count);
+      ThrowCorrupted("ALP", absl::StrCat("exception position ", position,
+                                         " is outside vector size ", count));
     }
     output[position] = duckdb::Load<T>(exceptions + i * sizeof(T));
   }

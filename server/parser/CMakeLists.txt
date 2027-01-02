@@ -17,6 +17,7 @@ sdb_unity_sources(
     result_modifier.cpp
     role_spec.cpp
     statement_type.cpp
+    syntax_error.cpp
     tableref.cpp
     text_form.cpp
     token_iterator.cpp

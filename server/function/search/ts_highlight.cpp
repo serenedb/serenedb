@@ -556,7 +556,8 @@ std::unique_ptr<duckdb::Expression> RewriteToPostings(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("ts_highlight(): non-column doc requires POSTINGS form "
                 "ts_highlight(doc, offsets_list[, options]): ",
-                err->errmsg));
+                err->errmsg),
+        ERR_DETAIL(err->errdetail), ERR_HINT(err->errhint));
     }
     return bound;
   }
@@ -593,7 +594,8 @@ std::unique_ptr<duckdb::Expression> RewriteToPostings(
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("ts_highlight(): failed to synthesize ts_offsets() call: ",
-              offsets_err->errmsg));
+              offsets_err->errmsg),
+      ERR_DETAIL(offsets_err->errdetail), ERR_HINT(offsets_err->errhint));
   }
 
   std::vector<std::unique_ptr<duckdb::Expression>> postings_args;
@@ -612,7 +614,8 @@ std::unique_ptr<duckdb::Expression> RewriteToPostings(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("ts_highlight(): failed to rewrite to POSTINGS "
                             "form: ",
-                            err->errmsg));
+                            err->errmsg),
+                    ERR_DETAIL(err->errdetail), ERR_HINT(err->errhint));
   }
   return bound;
 }

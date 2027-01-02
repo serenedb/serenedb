@@ -80,8 +80,7 @@ statement error
 SHOW s3_regions;
 ----
 db error: ERROR: unrecognized configuration parameter "s3_regions"
-
-Did you mean: "s3_region"
+HINT: Did you mean "s3_region"?
 
 
 statement error

@@ -24,6 +24,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/parser/expression/comparison.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/type.hpp"
 #include "server/parser/expression_depth_check.hpp"
@@ -190,6 +191,16 @@ PEGTransformerFactory::TransformTypeModifiers(
   if (absl::c_any_of(*modifiers, [](const auto& modifier) {
         return modifier->GetExpressionClass() != ExpressionClass::CONSTANT;
       })) {
+    if (absl::c_any_of(*modifiers, [](const auto& modifier) {
+          return modifier->GetExpressionClass() ==
+                   ExpressionClass::COMPARISON &&
+                 downCast<ComparisonExpression>(*modifier).Left().ToString() ==
+                   "subtype";
+        })) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("CREATE TYPE ... AS RANGE is not supported by "
+                              "SereneDB yet"));
+    }
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("Expected a constant as type modifier"));
   }

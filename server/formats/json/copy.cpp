@@ -59,8 +59,8 @@ static const char* GetJSONCopyFormatName(const JSONCopyToFormat format) {
   return format == JSONCopyToFormat::GEOJSON ? "GEOJSON" : "JSON";
 }
 
-static void ThrowJSONCopyParameterException(const JSONCopyToFormat format,
-                                            const Identifier& option_name) {
+[[noreturn]] static void ThrowJSONCopyParameterException(
+  const JSONCopyToFormat format, const Identifier& option_name) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_SYNTAX_ERROR),
     ERR_MSG("COPY (FORMAT ", GetJSONCopyFormatName(format), ") parameter ",
@@ -68,18 +68,17 @@ static void ThrowJSONCopyParameterException(const JSONCopyToFormat format,
             " expects a single argument."));
 }
 
-static void ThrowJSONCopyNullException(const JSONCopyToFormat format,
-                                       const Identifier& option_name) {
+[[noreturn]] static void ThrowJSONCopyNullException(
+  const JSONCopyToFormat format, const Identifier& option_name) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
     ERR_MSG("COPY (FORMAT ", GetJSONCopyFormatName(format), ") parameter ",
             SQLQuotedIdentifier::ToString(option_name), " cannot be NULL."));
 }
 
-static void ThrowJSONCopyTypeException(const JSONCopyToFormat format,
-                                       const Identifier& option_name,
-                                       const Value& value,
-                                       const std::string& expected_type) {
+[[noreturn]] static void ThrowJSONCopyTypeException(
+  const JSONCopyToFormat format, const Identifier& option_name,
+  const Value& value, const std::string& expected_type) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_SYNTAX_ERROR),
     ERR_MSG("COPY (FORMAT ", GetJSONCopyFormatName(format), ") parameter ",

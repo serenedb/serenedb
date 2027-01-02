@@ -289,8 +289,7 @@ SELECT length(string_agg(repeat('x', 1000), '')) AS total_length
 FROM range(300000);
 ----
 db error: ERROR: failed to allocate data of size <slt:ignore> used by this session)
-
-Possible solutions:
+HINT: Possible solutions:
 * Reducing the number of threads (SET threads=X)
 * Disabling insertion-order preservation (SET preserve_insertion_order=false)
 * Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
@@ -505,7 +504,7 @@ RESET enable_optimizer;
 statement error
 SELECT 1.0 / 0.0 AS a;
 ----
-db error: ERROR: Division by zero in expression (1 // 0). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (1 / 0). Use TRY(...) to return NULL for this expression.
 
 
 # DOCS_TEST: ieee_floating_point_ops
@@ -609,8 +608,8 @@ statement error
 SELECT 42 AS answer
 ORDER BY 'hello world';
 ----
-db error: ERROR: ORDER BY non-integer literal has no effect.
-* SET order_by_non_integer_literal=true to allow this behavior.
+db error: ERROR: ORDER BY non-integer literal has no effect
+HINT: SET order_by_non_integer_literal=true to allow this behavior.
 
 
 # DOCS_TEST: order_by_literal_allowed

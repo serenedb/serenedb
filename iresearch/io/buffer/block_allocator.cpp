@@ -218,8 +218,8 @@ static data_ptr_t CheckAllocation(void* pointer, const idx_t size) {
   if (!pointer) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-      ERR_MSG("Failed to allocate block of ", size, " bytes (bad allocation)",
-              irs::pg::kOutOfMemoryAdvice));
+      ERR_MSG("Failed to allocate block of ", size, " bytes (bad allocation)"),
+      ERR_HINT(irs::pg::kOutOfMemoryAdvice));
   }
   return data_ptr_cast(pointer);
 }

@@ -69,11 +69,7 @@ void PopulateAnyChild(DataChunk& args, Vector& result) {
       staged.Append(column, row_count, VectorAppendMode::ALLOW_RESIZE);
     } else {
       Vector cast(child_type, row_count);
-      std::string error;
-      if (!VectorOperations::DefaultTryCast(column, cast, row_count, &error)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                        ERR_MSG("Failed to cast value: ", error));
-      }
+      VectorOperations::DefaultCast(column, cast, row_count);
       staged.Append(cast, row_count, VectorAppendMode::ALLOW_RESIZE);
     }
   }

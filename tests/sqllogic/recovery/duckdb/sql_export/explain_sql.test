@@ -34,7 +34,8 @@ sql	<REGEX>:.*error.*execution only.*
 statement error
 EXPLAIN (SQL) PIVOT (SELECT nextval('explain_sequence') AS i) ON i;
 ----
-<slt:ignore>PIVOT statements with pivot elements extracted from the data cannot be used in EXPLAIN (SQL) statements.<slt:ignore>
+<slt:ignore>PIVOT statements with pivot elements extracted from the data cannot be used in EXPLAIN (SQL) statements
+HINT: In order to use PIVOT in a EXPLAIN (SQL) statement the PIVOT values must be manually specified, e.g.: PIVOT ... ON i IN (val1, val2, ...<slt:ignore>
 
 
 query

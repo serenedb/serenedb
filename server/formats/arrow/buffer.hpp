@@ -104,9 +104,10 @@ struct ArrowBuffer {
       new_ptr = data_ptr_cast(malloc(bytes));
     }
     if (!new_ptr) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-                      ERR_MSG("ArrowBuffer: failed to allocate ", bytes,
-                              " bytes", irs::pg::kOutOfMemoryAdvice));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+        ERR_MSG("ArrowBuffer: failed to allocate ", bytes, " bytes"),
+        ERR_HINT(irs::pg::kOutOfMemoryAdvice));
     }
     dataptr = new_ptr;
     capacity = bytes;

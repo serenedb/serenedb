@@ -81,9 +81,6 @@ struct Settings {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(message...));
   }
-  [[noreturn]] static void ThrowInvalidValue(std::string_view name,
-                                             std::string_view text,
-                                             std::string_view hint = {});
   [[noreturn]] static void ThrowNotOneOf(
     std::string_view name, std::string_view text,
     std::span<const std::string_view> values);

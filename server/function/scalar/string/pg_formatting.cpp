@@ -56,6 +56,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/timestamp_tz_zone.hpp"
@@ -978,16 +979,12 @@ struct TmToChar {
   std::string_view tzn;
 };
 
-[[noreturn]] IRS_NO_INLINE void ThrowIntervalFormat() {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
-    ERR_MSG("invalid format specification for an interval value"),
-    ERR_HINT("Intervals are not tied to specific calendar dates."));
-}
-
 void RejectInterval(bool is_interval) {
   if (is_interval) {
-    ThrowIntervalFormat();
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+      ERR_MSG("invalid format specification for an interval value"),
+      ERR_HINT("Intervals are not tied to specific calendar dates."));
   }
 }
 
@@ -1587,13 +1584,6 @@ int32_t AdjustPartialYearTo2020(int32_t year) {
   return year + 1000;
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowMixedDateModes() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
-                  ERR_MSG("invalid combination of date conventions"),
-                  ERR_HINT("Do not mix Gregorian and ISO week date "
-                           "conventions in a formatting template."));
-}
-
 void FromCharSetMode(TmFromChar& tmfc, DateMode mode) {
   if (mode == DateMode::kNone) {
     return;
@@ -1601,22 +1591,21 @@ void FromCharSetMode(TmFromChar& tmfc, DateMode mode) {
   if (tmfc.mode == DateMode::kNone) {
     tmfc.mode = mode;
   } else if (tmfc.mode != mode) {
-    ThrowMixedDateModes();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+                    ERR_MSG("invalid combination of date conventions"),
+                    ERR_HINT("Do not mix Gregorian and ISO week date "
+                             "conventions in a formatting template."));
   }
-}
-
-[[noreturn]] IRS_NO_INLINE void ThrowConflictingValues(const DchNode& node) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
-    ERR_MSG("conflicting values for \"", node.key->name,
-            "\" field in formatting string"),
-    ERR_DETAIL(
-      "This value contradicts a previous setting for the same field type."));
 }
 
 void FromCharSetInt(int32_t& dest, int32_t value, const DchNode& node) {
   if (dest != 0 && dest != value) {
-    ThrowConflictingValues(node);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+      ERR_MSG("conflicting values for \"", node.key->name,
+              "\" field in formatting string"),
+      ERR_DETAIL(
+        "This value contradicts a previous setting for the same field type."));
   }
   dest = value;
 }
@@ -1654,15 +1643,6 @@ IRS_NO_INLINE void CheckShortInteger(const char* init, const char* field,
   }
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowIntegerOutOfRange(const DchNode& node) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("value for \"", node.key->name,
-                          "\" in source string is out of range"),
-                  ERR_DETAIL("Value must be in the range ",
-                             std::numeric_limits<int32_t>::min(), " to ",
-                             std::numeric_limits<int32_t>::max(), "."));
-}
-
 int32_t FromCharParseIntLength(int32_t* dest, const char*& src, int32_t length,
                                const DchNode& node) {
   const char* const init = src;
@@ -1685,7 +1665,12 @@ int32_t FromCharParseIntLength(int32_t* dest, const char*& src, int32_t length,
   }
   result = negative ? -result : result;
   if (!std::in_range<int32_t>(result)) {
-    ThrowIntegerOutOfRange(node);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("value for \"", node.key->name,
+                            "\" in source string is out of range"),
+                    ERR_DETAIL("Value must be in the range ",
+                               std::numeric_limits<int32_t>::min(), " to ",
+                               std::numeric_limits<int32_t>::max(), "."));
   }
   src += used;
   if (dest) {
@@ -3138,11 +3123,6 @@ NumberText PrepareInt32(int32_t value, NumDesc& num) {
   return text;
 }
 
-[[noreturn]] void ThrowBigintOutOfRange() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("bigint out of range"));
-}
-
 NumberText PrepareInt64(int64_t value, NumDesc& num) {
   NumberText text;
   if (num.Has(kNumRoman)) {
@@ -3161,7 +3141,7 @@ NumberText PrepareInt64(int64_t value, NumDesc& num) {
     if (multiplier >= limit ||
         __builtin_mul_overflow(value, static_cast<int64_t>(multiplier),
                                &value)) {
-      ThrowBigintOutOfRange();
+      irs::ThrowBigintOutOfRange();
     }
     num.pre += num.multi;
   }
@@ -3276,7 +3256,7 @@ int64_t ToWall(int64_t instant, int64_t offset) {
   int64_t wall = 0;
   if (__builtin_add_overflow(instant, offset, &wall) ||
       !duckdb::timestamp_t{wall}.IsFinite()) {
-    duckdb::Timestamp::ThrowOutOfRange();
+    irs::ThrowTimestampOutOfRange();
   }
   return wall;
 }
@@ -3769,7 +3749,7 @@ int64_t AdjustTimestampPrecision(int64_t instant, int32_t precision) {
     instant >= kPostgresEpochUsecs ? rest >= offset : rest > offset;
   int64_t rounded = 0;
   if (__builtin_add_overflow(instant - rest, up ? scale : 0, &rounded)) {
-    duckdb::Timestamp::ThrowOutOfRange();
+    irs::ThrowTimestampOutOfRange();
   }
   return rounded;
 }
@@ -3784,7 +3764,7 @@ void ToTimestampFunction(duckdb::DataChunk& args,
       const auto parsed = ParseDateTime(local, text, nodes);
       const auto& tm = parsed.tm;
       if (!IsValidJulian(tm.tm_year, tm.tm_mon)) {
-        duckdb::Timestamp::ThrowOutOfRange();
+        irs::ThrowTimestampOutOfRange();
       }
       const int64_t days =
         DateToJulian(tm.tm_year, tm.tm_mon, tm.tm_mday) - kUnixEpochJulianDay;
@@ -3796,13 +3776,13 @@ void ToTimestampFunction(duckdb::DataChunk& args,
       int64_t wall = 0;
       if (__builtin_mul_overflow(days, kUsecsPerDay, &wall) ||
           __builtin_add_overflow(wall, time, &wall)) {
-        duckdb::Timestamp::ThrowOutOfRange();
+        irs::ThrowTimestampOutOfRange();
       }
       int64_t instant = 0;
       if (parsed.has_tz) {
         if (__builtin_add_overflow(
               wall, int64_t{parsed.gmtoffset} * kUsecsPerSec, &instant)) {
-          duckdb::Timestamp::ThrowOutOfRange();
+          irs::ThrowTimestampOutOfRange();
         }
       } else if (!parsed.zone.empty()) {
         instant = local.ResolveIn(parsed.zone, wall);
@@ -3811,7 +3791,7 @@ void ToTimestampFunction(duckdb::DataChunk& args,
       }
       if (instant < kMinTimestampUsecs ||
           !duckdb::timestamp_t{instant}.IsFinite()) {
-        duckdb::Timestamp::ThrowOutOfRange();
+        irs::ThrowTimestampOutOfRange();
       }
       if (parsed.fprec) {
         instant = AdjustTimestampPrecision(instant, parsed.fprec);

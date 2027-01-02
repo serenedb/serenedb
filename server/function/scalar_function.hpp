@@ -216,7 +216,7 @@ struct ScalarFunctionCallbacks {
 };
 
 #ifdef SDB_DEV
-[[noreturn]] IRS_NO_INLINE void ThrowNonFallibleFunctionError(
+[[noreturn]] void ThrowNonFallibleFunctionError(
   const Identifier& name, const irs::DataException& error);
 #endif
 

@@ -61,15 +61,11 @@ int DimOf(const BoostSingle& geom) {
   return static_cast<int>(GetDimension(geom));
 }
 
-[[noreturn]] void RejectCollection() {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-    ERR_MSG("this function does not support GEOMETRYCOLLECTION arguments"));
-}
-
 const BoostSingle& Only(const BoostGeometry& geom) {
   if (geom.IsCollection()) {
-    RejectCollection();
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("this function does not support GEOMETRYCOLLECTION arguments"));
   }
   return geom.Single();
 }

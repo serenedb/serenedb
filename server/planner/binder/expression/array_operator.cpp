@@ -53,7 +53,6 @@
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/lambda.hpp"
 #include "server/planner/expression/operator.hpp"
-#include "server/planner/expression/parameter.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression/subquery.hpp"
 #include "server/planner/expression_binder.hpp"

@@ -231,7 +231,7 @@ bool AddColumn(const Vector& column, const Value& min, idx_t bits, idx_t count,
     });
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowOutside(uintptr_t group, idx_t groups) {
+[[noreturn]] void ThrowOutside(uintptr_t group, idx_t groups) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_DATA_CORRUPTED),
     ERR_MSG("Perfect hash aggregate: aggregate group ", group,

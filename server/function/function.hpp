@@ -515,7 +515,7 @@ class BoundSimpleFunction {
 
 inline void RequireKnown(const LogicalType& type) {
   if (type.IsUnknown()) {
-    throw irs::ParameterNotResolved{};
+    LogicalType::ThrowUnresolved();
   }
 }
 

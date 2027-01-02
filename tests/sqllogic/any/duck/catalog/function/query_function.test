@@ -197,7 +197,7 @@ FROM query_table(['tbl', 'tbl2']);
 statement error
 FROM query_table();
 ----
-<slt:ignore>No function matches the given name and argument types 'query_table()'.<slt:ignore>
+<slt:ignore>No function matches the given name and argument types 'query_table()'<slt:ignore>
 
 
 statement error
@@ -221,7 +221,7 @@ FROM query_table(['']);
 statement error
 FROM query_table('tbl_int', 'tbl_varchar', 'tbl2_varchar');
 ----
-<slt:ignore>No function matches the given name and argument types 'query_table(STRING_LITERAL, STRING_LITERAL, STRING_LITERAL)'.<slt:ignore>
+<slt:ignore>No function matches the given name and argument types 'query_table(STRING_LITERAL, STRING_LITERAL, STRING_LITERAL)'<slt:ignore>
 
 
 # the table's name is a string: a bare name in a table function's arguments is a column in serened, as in PostgreSQL
@@ -334,7 +334,7 @@ NULL	duckdb	NULL	NULL
 statement error
 FROM query_table(true);
 ----
-<slt:ignore>No function matches the given name and argument types 'query_table(BOOLEAN)'.<slt:ignore>
+<slt:ignore>No function matches the given name and argument types 'query_table(BOOLEAN)'<slt:ignore>
 
 
 # a single table name is accepted alongside by_name - the string satisfies the VARCHAR[] parameter

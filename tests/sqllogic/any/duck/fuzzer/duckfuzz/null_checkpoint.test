@@ -11,3 +11,4 @@ statement error
 CHECKPOINT NULL
 ----
 db error: ERROR: syntax error at or near "NULL"
+HINT: "NULL" is a reserved word: write it in double quotes to use it as a name.

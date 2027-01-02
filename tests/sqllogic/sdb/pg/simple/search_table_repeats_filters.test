@@ -265,7 +265,7 @@ text beside	1165	1165	2596683	7081
 query error
 SELECT count(*) AS n, sum(d) AS d FROM (SELECT DISTINCT d FROM ${table} WHERE 1000 / (d - 50) > 5)
 ----
-db error: ERROR: Division by zero in expression (1000 // (d - 50)). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (1000 / (d - 50)). Use TRY(...) to return NULL for this expression.
 
 
 query error

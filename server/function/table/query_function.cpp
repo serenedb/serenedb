@@ -27,6 +27,7 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/table/range.hpp"
@@ -39,6 +40,7 @@
 #include "server/parser/tableref/base_table.hpp"
 #include "server/parser/tableref/file_ref.hpp"
 #include "server/parser/tableref/subquery.hpp"
+#include "server/planner/definition_recorder.hpp"
 
 namespace duckdb {
 namespace {
@@ -54,12 +56,17 @@ std::unique_ptr<TableRef> ReplaceQuery(ClientContext& context,
     ThrowNullArgument();
   }
   Parser parser{context};
-  parser.ParseQuery(StringValue::Get(input.inputs[0]));
+  try {
+    parser.ParseQuery(StringValue::Get(input.inputs[0]));
+  } catch (const irs::SqlError& error) {
+    irs::pg::ThrowWithContext("query()", error);
+  }
   auto& statements = parser.statements;
   if (statements.size() == 1 &&
       statements.front()->type == StatementType::SELECT_STATEMENT) {
-    return std::make_unique<SubqueryRef>(
-      downCast<SelectStatement>(std::move(statements.front())));
+    auto select = downCast<SelectStatement>(std::move(statements.front()));
+    ForgetText(*select->node);
+    return std::make_unique<SubqueryRef>(std::move(select));
   }
   if (statements.size() > 1 &&
       statements.front()->type == StatementType::CREATE_STATEMENT &&

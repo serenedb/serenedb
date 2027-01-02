@@ -64,7 +64,7 @@ select m['Tenacious D'] from (select MAP(LIST_VALUE('Jon Lajoie', 'Backstreet Bo
 ----
 1
 
-statement error Cannot deduce template type
+statement error (Cannot deduce template type|arguments of map_extract_value\(\) have different types)
 select m[0] from (select MAP(LIST_VALUE('Jon Lajoie', 'Backstreet Boys', 'Tenacious D' ),LIST_VALUE(10,9,10)) as m) as T
 
 query

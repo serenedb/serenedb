@@ -35,7 +35,7 @@ skipif duckdb
 query error
 SELECT t0.c1, (1/t0.c1) IS NULL FROM t0;
 ----
-db error: ERROR: Division by zero in expression (1 // c1). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (1 / c1). Use TRY(...) to return NULL for this expression.
 
 
 onlyif duckdb
@@ -49,7 +49,7 @@ skipif duckdb
 query error
 SELECT t0.c1 FROM t0 WHERE (((1/(t0.c1))) IS NULL);
 ----
-db error: ERROR: Division by zero in expression (1 // c1). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (1 / c1). Use TRY(...) to return NULL for this expression.
 
 
 statement ok

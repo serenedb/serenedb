@@ -30,6 +30,8 @@
 #include "iresearch/io/cache/object_cache.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/query_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -199,11 +201,11 @@ class BufferPool {
     const auto evicted = evicted_data_per_tag[uint8_t(tag)].fetch_sub(
       size, std::memory_order_relaxed);
     if (evicted < size) [[unlikely]] {
-      ThrowEvictedDataUnderflow(size, evicted);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Released ", size, " evicted bytes, but only ",
+                              evicted, " were evicted"));
     }
   }
-  [[noreturn, gnu::noinline]] static void ThrowEvictedDataUnderflow(
-    idx_t size, idx_t evicted);
   //! Gets the eviction queue for the specified type
   EvictionQueue& GetEvictionQueueForBlockMemory(const BlockMemory& memory);
 

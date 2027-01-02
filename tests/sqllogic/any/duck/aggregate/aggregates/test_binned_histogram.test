@@ -145,7 +145,7 @@ skipif duckdb
 statement error
 SELECT histogram(l, b) FROM (VALUES ([1], [1]), ([2], [1])) t(l, b)
 ----
-db error: ERROR: Unimplemented type for cast (INTEGER -> INTEGER[])
+db error: ERROR: cannot cast INTEGER to INTEGER[]
 
 
 # the deduction recurses into nested lists
@@ -163,7 +163,7 @@ skipif duckdb
 statement error
 SELECT histogram(l, b) FROM (VALUES ([[1]], [[1]])) t(l, b)
 ----
-db error: ERROR: Unimplemented type for cast (INTEGER -> INTEGER[])
+db error: ERROR: cannot cast INTEGER to INTEGER[]
 
 
 
@@ -181,7 +181,7 @@ skipif duckdb
 statement error
 SELECT histogram(s, b) FROM (VALUES ({'a': 1}, [1])) t(s, b)
 ----
-db error: ERROR: Unimplemented type for cast (INTEGER -> STRUCT(a INTEGER))
+db error: ERROR: cannot cast INTEGER to STRUCT(a INTEGER)
 
 
 # the bind error also surfaces in the window form
@@ -202,7 +202,7 @@ skipif duckdb
 statement error
 SELECT histogram(l, b) OVER (ROWS BETWEEN CURRENT ROW AND CURRENT ROW) FROM (VALUES ([1], [1])) t(l, b)
 ----
-<REGEX>:.*Unimplemented type for cast .INTEGER -> INTEGER.*
+db error: ERROR: cannot cast INTEGER to INTEGER[]
 
 
 # the rejection happens at bind time - PREPARE itself fails
@@ -255,7 +255,7 @@ skipif duckdb
 statement error
 SELECT histogram(s, b) FROM (VALUES ({'a': [1]}, [{'a': 1}])) t(s, b)
 ----
-db error: ERROR: Unimplemented type for cast (INTEGER -> INTEGER[])
+db error: ERROR: cannot cast INTEGER to INTEGER[]
 
 
 # the same holds for unnamed structs
@@ -276,7 +276,7 @@ skipif duckdb
 statement error
 SELECT histogram(s, b) FROM (VALUES (row([1]), [row(1)])) t(s, b)
 ----
-db error: ERROR: Unimplemented type for cast (INTEGER -> INTEGER[])
+db error: ERROR: cannot cast INTEGER to INTEGER[]
 
 
 # map bins with an incompatible value type are rejected at bind time
@@ -297,7 +297,7 @@ skipif duckdb
 statement error
 SELECT histogram(m, b) FROM (VALUES (MAP([1], [[1]]), [MAP([1], [1])])) t(m, b)
 ----
-db error: ERROR: Unimplemented type for cast (INTEGER -> INTEGER[])
+db error: ERROR: cannot cast INTEGER to INTEGER[]
 
 
 # map bins with compatible key and value types keep working
@@ -392,7 +392,7 @@ SELECT histogram(DATE '2020-01-01', ['2020-06-01'])
 statement error
 SELECT list_contains(b, d) FROM (VALUES (DATE '2020-01-01', ['2020-06-01'])) t(d, b)
 ----
-<REGEX>:.*Cannot deduce template type 'T'.*
+<REGEX>:(?s).*(Cannot deduce template type 'T'|arguments of list_contains\(\) have different types: VARCHAR and DATE).*
 
 
 # an explicit cast re-enables them
@@ -465,7 +465,7 @@ skipif duckdb
 statement error
 SELECT histogram(get_type(1), ['INTEGER'::ENUM('INTEGER')])
 ----
-db error: ERROR: Unimplemented type for cast (VARCHAR -> TYPE)
+db error: ERROR: cannot cast VARCHAR to TYPE
 
 
 # member-typed bins for a union argument no longer bind - the member does not unify with the union
@@ -519,7 +519,7 @@ SELECT list_aggregate(map_values(histogram(union_value(b := 1)::UNION(a INTEGER[
 statement error
 SELECT histogram(union_value(a := [1])::UNION(a INTEGER[], b DATE), b) FROM (VALUES ([union_value(a := 1)::UNION(a INTEGER, b INTEGER)])) t(b)
 ----
-<REGEX>:.*Unimplemented type for cast.*
+<REGEX>:.*(Unimplemented type for cast|cannot cast).*
 
 
 # the union-to-union bins cast converts inactive members as all-NULL vectors - a member with
@@ -566,7 +566,7 @@ skipif duckdb
 statement error
 SELECT histogram(get_type(1), [1::VARIANT])
 ----
-db error: ERROR: Unimplemented type for cast (VARIANT -> TYPE)
+db error: ERROR: cannot cast VARIANT to TYPE
 
 
 

@@ -93,11 +93,6 @@ compression::Frames WritePacked(duckdb::WriteStream& out,
   return frames;
 }
 
-[[noreturn]] void Corrupted(std::string_view what) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
-                  ERR_MSG("HNSW graph: ", what));
-}
-
 template<typename T, typename A>
 void ReadPacked(duckdb::InputFileReader& in, const compression::Frames& frames,
                 std::vector<T, A>& v, Parallel parallel) {
@@ -234,7 +229,9 @@ HnswGraph HnswGraph::DeserializePacked(duckdb::InputFileReader& in,
   if (frames.base.raw_bytes !=
         uint64_t{g._levels.size()} * g._m0 * sizeof(uint32_t) ||
       frames.upper.raw_bytes != upper * sizeof(uint32_t)) {
-    Corrupted("link arrays that do not match its levels");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATA_CORRUPTED),
+      ERR_MSG("HNSW graph: link arrays that do not match its levels"));
   }
   ReadPacked(in, frames.base, g._base, parallel);
   ReadPacked(in, frames.upper, g._upper, parallel);

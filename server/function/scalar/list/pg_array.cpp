@@ -413,12 +413,6 @@ std::unique_ptr<duckdb::FunctionData> ShuffleBind(
   return nullptr;
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowTrimCount(uint64_t length) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
-    ERR_MSG("number of elements to trim must be between 0 and ", length));
-}
-
 void TrimArrayFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                        duckdb::Vector& result) {
   duckdb::ListVector::GetChildMutable(result).Reference(
@@ -429,7 +423,10 @@ void TrimArrayFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     [](duckdb::list_entry_t array, int64_t count) {
       const auto trimmed = static_cast<uint64_t>(count);
       if (trimmed > array.length) [[unlikely]] {
-        ThrowTrimCount(array.length);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
+          ERR_MSG("number of elements to trim must be between 0 and ",
+                  array.length));
       }
       array.length -= trimmed;
       return array;

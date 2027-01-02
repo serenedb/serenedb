@@ -13,6 +13,8 @@
 
 #include <absl/cleanup/cleanup.h>
 
+#include <utility>
+
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/type_visitor.hpp"
@@ -32,6 +34,7 @@
 #include "server/catalog/types/logical.hpp"
 #include "server/execution/context.hpp"
 #include "server/function/scalar/struct/utils.hpp"
+#include "server/planner/body_error.hpp"
 #include "server/planner/expression/case.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -42,6 +45,22 @@
 #include "server/planner/expression/reference.hpp"
 
 namespace duckdb {
+namespace {
+
+template<typename Run>
+decltype(auto) WithRunning(ExpressionState& root, Run&& run) {
+  try {
+    return std::forward<Run>(run)();
+  } catch (const irs::SqlError& error) {
+    const auto* failed = std::exchange(root.root.running, nullptr);
+    if (!failed || !failed->HasQueryLocation()) {
+      throw;
+    }
+    ThrowAt(error, failed->GetQueryLocation());
+  }
+}
+
+}  // namespace
 
 ExpressionExecutor::ExpressionExecutor(ClientContext& context)
   : context(&context) {
@@ -143,7 +162,8 @@ void ExpressionExecutor::ExecuteExpression(DataChunk& input, Vector& result,
   D_ASSERT(!expressions.empty());
   auto& expression = expressions[0];
   D_ASSERT(result.GetType().id() == expression->GetReturnType().id());
-  Execute(*expression, RootState(0), &sel, count, result);
+  auto* root = RootState(0);
+  WithRunning(*root, [&] { Execute(*expression, root, &sel, count, result); });
 }
 
 idx_t ExpressionExecutor::SelectExpression(
@@ -160,10 +180,11 @@ idx_t ExpressionExecutor::SelectExpression(
   D_ASSERT(expressions.size() == 1);
   D_ASSERT(current_count <= input.size());
   SetChunk(&input);
-  idx_t selected_tuples =
-    Select(*expressions[0], RootState(0), current_sel.get(), current_count,
-           &true_sel, false_sel.get());
-  return selected_tuples;
+  auto* root = RootState(0);
+  return WithRunning(*root, [&] {
+    return Select(*expressions[0], root, current_sel.get(), current_count,
+                  &true_sel, false_sel.get());
+  });
 }
 
 void ExpressionExecutor::ExecuteExpression(Vector& result) {
@@ -175,8 +196,11 @@ void ExpressionExecutor::ExecuteExpression(idx_t expr_idx, Vector& result) {
   D_ASSERT(expr_idx < expressions.size());
   D_ASSERT(result.GetType().id() ==
            expressions[expr_idx]->GetReturnType().id());
-  Execute(*expressions[expr_idx], RootState(expr_idx), nullptr,
-          chunk ? chunk->size() : 1, result);
+  auto* root = RootState(expr_idx);
+  WithRunning(*root, [&] {
+    Execute(*expressions[expr_idx], root, nullptr, chunk ? chunk->size() : 1,
+            result);
+  });
 }
 
 static bool TryFoldNestedValue(ClientContext& context, const Expression& expr,
@@ -516,10 +540,13 @@ void ExpressionExecutor::Execute(const Expression& expr, ExpressionState* state,
       Execute(downCast<BoundConstantExpression>(expr), state, sel, count,
               result);
       break;
-    case ExpressionClass::BOUND_FUNCTION:
+    case ExpressionClass::BOUND_FUNCTION: {
+      const auto* caller = std::exchange(state->root.running, &expr);
       Execute(downCast<BoundFunctionExpression>(expr), state, sel, count,
               result);
+      state->root.running = caller;
       break;
+    }
     case ExpressionClass::BOUND_LAMBDA:
       Execute(downCast<BoundLambdaExpression>(expr), state, sel, count, result);
       break;
@@ -558,10 +585,13 @@ idx_t ExpressionExecutor::Select(const Expression& expr, ExpressionState* state,
     case ExpressionClass::BOUND_CONJUNCTION:
       return Select(downCast<BoundConjunctionExpression>(expr), state, sel,
                     count, true_sel, false_sel);
-    case ExpressionClass::BOUND_FUNCTION:
-      return Select(downCast<BoundFunctionExpression>(expr), state, sel, count,
-                    true_sel,
-                    false_sel);  // NOLINT: c-style cast
+    case ExpressionClass::BOUND_FUNCTION: {
+      const auto* caller = std::exchange(state->root.running, &expr);
+      const auto selected = Select(downCast<BoundFunctionExpression>(expr),
+                                   state, sel, count, true_sel, false_sel);
+      state->root.running = caller;
+      return selected;
+    }
     default:
       return DefaultSelect(expr, state, sel, count, true_sel, false_sel);
   }

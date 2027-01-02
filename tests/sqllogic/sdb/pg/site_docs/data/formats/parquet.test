@@ -484,11 +484,9 @@ statement error
 COPY ticket_archive FROM '${__TEST_DIR__}/tickets.parquet';
 ----
 db error: ERROR: Failed to read file(s) "<slt:ignore>" - column count mismatch: expected 6 columns but found 5
-Table schema: id INTEGER, product VARCHAR, priority VARCHAR, body VARCHAR, opened_on DATE, closed_on DATE
+DETAIL: Table schema: id INTEGER, product VARCHAR, priority VARCHAR, body VARCHAR, opened_on DATE, closed_on DATE
 File schema: id INTEGER, opened_on DATE, product VARCHAR, priority VARCHAR, body VARCHAR
-
-Possible solutions:
-* Manually specify which columns to insert using "INSERT INTO tbl SELECT ... FROM read_parquet(...)"
+HINT: Manually specify which columns to insert using "INSERT INTO tbl SELECT ... FROM read_parquet(...)"
 
 
 # DOCS_TEST: adjust_schema
@@ -989,9 +987,8 @@ statement error
 COPY macs FROM '${__TEST_DIR__}/bad.parquet';
 ----
 db error: ERROR: Error while reading file "<slt:ignore>": failed to cast column "mac" from type VARCHAR to macaddr: invalid input syntax for type macaddr: "not a mac"
-
-In file "<slt:ignore>" the column "mac" has type VARCHAR, but we are trying to load it into column "mac" with type macaddr.
+DETAIL: In file "<slt:ignore>/bad.parquet" the column "mac" has type VARCHAR, but we are trying to load it into column "mac" with type macaddr.
 This means the Parquet schema does not match the schema of the table.
-Possible solutions:
+HINT: Possible solutions:
 * Insert by name instead of by position using "INSERT INTO tbl BY NAME SELECT * FROM read_parquet(...)"
 * Manually specify which columns to insert using "INSERT INTO tbl SELECT ... FROM read_parquet(...)"

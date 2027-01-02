@@ -36,6 +36,8 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/utils/string/csv_quoting.hpp"
@@ -93,34 +95,37 @@ inline constexpr size_t kMaxMessageSize = std::numeric_limits<int32_t>::max();
 
 inline constexpr size_t kIntStrMaxLen = 22;
 
-[[noreturn]] void ThrowMessageTooLarge();
-
 IRS_FORCE_INLINE inline void CheckMessageSize(size_t size) {
   if (size > kMaxMessageSize) [[unlikely]] {
-    ThrowMessageTooLarge();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                    ERR_MSG("row exceeds maximum allowed message length (",
+                            kMaxMessageSize, " bytes)"));
   }
 }
 
 inline constexpr size_t kMaxColumns = std::numeric_limits<int16_t>::max();
 
-[[noreturn]] void ThrowTooManyColumns(size_t columns, size_t limit);
-
 IRS_FORCE_INLINE inline void CheckColumnCount(size_t columns,
                                               size_t limit = kMaxColumns) {
   if (columns > limit) [[unlikely]] {
-    ThrowTooManyColumns(columns, limit);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("row exceeds maximum allowed number of columns (", limit, ")"),
+      ERR_DETAIL("The row has ", columns, " columns."));
   }
 }
 
 inline constexpr size_t kMaxParameters = std::numeric_limits<uint16_t>::max();
 
-[[noreturn]] void ThrowTooManyParameters(size_t parameters, size_t limit);
-
 IRS_FORCE_INLINE inline void CheckParameterCount(size_t parameters) {
   size_t limit = kMaxParameters;
   SDB_IF_FAILURE("parameter_limit_100") { limit = 100; }
   if (parameters > limit) [[unlikely]] {
-    ThrowTooManyParameters(parameters, limit);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("statement exceeds maximum allowed number of parameters (", limit,
+              ")"),
+      ERR_DETAIL("The statement has ", parameters, " parameters."));
   }
 }
 

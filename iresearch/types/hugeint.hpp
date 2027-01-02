@@ -20,6 +20,8 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -104,17 +106,15 @@ class Hugeint {
     return true;
   }
 
-  [[noreturn, gnu::noinline]] static void ThrowConvertOutOfRange(
-    double value, PhysicalType source);
-  [[noreturn, gnu::noinline]] static void ThrowNegateOutOfRange();
-  [[noreturn, gnu::noinline]] static void ThrowOutOfRange(std::string_view what,
-                                                          hugeint_t lhs,
-                                                          std::string_view op,
-                                                          hugeint_t rhs);
+  [[noreturn]] static void ThrowConvertOutOfRange(double value,
+                                                  PhysicalType source);
+  [[noreturn]] static void ThrowOutOfRange(std::string_view what, hugeint_t lhs,
+                                           std::string_view op, hugeint_t rhs);
 
   static hugeint_t Negate(hugeint_t input) {
     if (!TryNegate(input, input)) {
-      ThrowNegateOutOfRange();
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Negation of HUGEINT is out of range!"));
     }
     return input;
   }

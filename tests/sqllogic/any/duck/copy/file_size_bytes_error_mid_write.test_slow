@@ -20,7 +20,7 @@ statement error
 COPY (SELECT try_cast((u8 + 7) AS UTINYINT) AS u8, f, d, s, g FROM src)
   TO '${__TEST_DIR__}/error_mid_write_${i}' (FORMAT parquet, ROW_GROUP_SIZE 2048, FILE_SIZE_BYTES 300000, OVERWRITE_OR_IGNORE);
 ----
-<slt:ignore>Overflow in addition of UINT8 (250 + 7)<slt:ignore>
+<REGEX>:.*Overflow in addition of (UINT8|UTINYINT) \(250 \+ 7\).*
 
 
 endloop

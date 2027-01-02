@@ -666,18 +666,15 @@ CallArguments Binder::BindArguments(const Object& function,
     }
     TableFunctionBinder binder{*this, context, function.header.name};
     auto bound = binder.Bind(expression);
-    if (bound->HasParameter()) {
-      throw irs::ParameterNotResolved{};
-    }
+    bound->RequireParameterValues();
     if (!bound->IsScalar()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("Table function \"", function.header.name,
                 "\" does not support lateral join column parameters - cannot "
                 "use column \"",
-                bound->GetName(),
-                "\" in this context.\nThe function only supports literals as "
-                "parameters."),
+                bound->GetName(), "\" in this context"),
+        ERR_DETAIL("The function only supports literals as parameters."),
         CURSOR_POS(location));
     }
     if (!name.empty()) {
@@ -730,8 +727,8 @@ BoundStatement Binder::BindTableFunction(TableFunctionRef& ref,
                ? signature.GetParameter(position).GetType()
                : LogicalType{LogicalTypeId::UNKNOWN};
     });
-    if (absl::c_linear_search(input.types, LogicalType::UNKNOWN)) {
-      throw irs::ParameterNotResolved{};
+    for (const auto& type : input.types) {
+      RequireKnown(type);
     }
   }
 

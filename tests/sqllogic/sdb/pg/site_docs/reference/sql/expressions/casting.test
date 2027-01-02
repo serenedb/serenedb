@@ -101,12 +101,13 @@ Sale #3	4
 statement error
 SELECT length(12345) AS digits;
 ----
-db error: ERROR: No function matches the given name and argument types 'length(INTEGER_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
+db error: ERROR: No function matches the given name and argument types 'length(INTEGER_LITERAL)'
+DETAIL: Candidate functions:
 	length(string VARCHAR) -> BIGINT
 	length("bit" BIT) -> BIGINT
 	length(list ANY[]) -> BIGINT
 	length(blob BLOB) -> BIGINT
+HINT: You might need to add explicit type casts.
 
 
 # DOCS_TEST: to_number
@@ -248,7 +249,7 @@ NULL	NULL	NULL
 statement error
 SELECT TRY_CAST(1 / 0 AS TEXT) AS ratio;
 ----
-db error: ERROR: Division by zero in expression (1 // 0). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (1 / 0). Use TRY(...) to return NULL for this expression.
 
 
 query
@@ -312,13 +313,13 @@ db error: ERROR: date field value out of range: "2024-02-30"
 statement error
 SELECT CAST(1 AS DATE);
 ----
-db error: ERROR: Unimplemented type for cast (INTEGER -> DATE)
+db error: ERROR: cannot cast INTEGER to DATE
 
 
 statement error
 SELECT CAST(1 AS TIMESTAMP);
 ----
-db error: ERROR: Unimplemented type for cast (INTEGER -> TIMESTAMP)
+db error: ERROR: cannot cast INTEGER to TIMESTAMP
 
 
 query
@@ -334,7 +335,7 @@ BIGINT
 statement error
 SELECT CAST(1710513000 AS TIMESTAMPTZ);
 ----
-db error: ERROR: Unimplemented type for cast (INTEGER -> TIMESTAMP WITH TIME ZONE)
+db error: ERROR: cannot cast INTEGER to TIMESTAMP WITH TIME ZONE
 
 
 query
@@ -1000,12 +1001,13 @@ paid_on
 statement error
 SELECT year('2024-03-15') AS y;
 ----
-db error: ERROR: Could not choose a best candidate function for the function call "year(STRING_LITERAL)". In order to select one, please add explicit type casts.
-	Candidate functions:
+db error: ERROR: Could not choose a best candidate function for the function call "year(STRING_LITERAL)"
+DETAIL: Candidate functions:
+	year(ts DATE) -> BIGINT
 	year(ts TIMESTAMP) -> BIGINT
 	year(ts INTERVAL) -> BIGINT
 	year(ts TIMESTAMP WITH TIME ZONE) -> BIGINT
-	year(ts DATE) -> BIGINT
+HINT: In order to select one, please add explicit type casts.
 
 
 query
@@ -1047,9 +1049,10 @@ SMALLINT	INTEGER	42	DOUBLE
 statement error
 SELECT left(12345, 2) AS prefix;
 ----
-db error: ERROR: No function matches the given name and argument types 'left(INTEGER_LITERAL, INTEGER_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
+db error: ERROR: No function matches the given name and argument types 'left(INTEGER_LITERAL, INTEGER_LITERAL)'
+DETAIL: Candidate functions:
 	"left"(string VARCHAR, count BIGINT) -> VARCHAR
+HINT: You might need to add explicit type casts.
 
 
 query
@@ -1344,10 +1347,8 @@ statement error
 SELECT [sensor, 42] AS mixed
 FROM readings;
 ----
-db error: ERROR: Cannot deduce template type 'T' in function: 'list_value(T, T) -> T[]'
-Type 'T' was inferred to be:
- - 'VARCHAR', from first occurrence
- - 'INTEGER_LITERAL', which is incompatible with previously inferred type!
+db error: ERROR: list elements have different types: VARCHAR and INTEGER
+DETAIL: In list_value(T, T) -> T[], T is VARCHAR; it can't be INTEGER too.
 
 
 statement error
@@ -1470,7 +1471,7 @@ id
 statement error
 INSERT INTO line_items (id) VALUES (DATE '2024-03-15');
 ----
-db error: ERROR: Unimplemented type for cast (DATE -> INTEGER)
+db error: ERROR: cannot cast DATE to INTEGER
 
 
 # DOCS_TEST: cast_to_type

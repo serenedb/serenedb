@@ -29,6 +29,7 @@
 #include <ranges>
 
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -63,7 +64,7 @@ Identifier NewRoleName(const RoleSpec& role) {
 void Add(RoleAttributes& merged, const RoleAttributes& added) {
   const auto given = merged.set | merged.clear;
   if ((given & (added.set | added.clear)) != RoleOption::None) {
-    PEGTransformerFactory::ThrowRedundantOptions();
+    irs::ThrowRedundantOptions();
   }
   merged.set = merged.set | added.set;
   merged.clear = merged.clear | added.clear;
@@ -378,7 +379,7 @@ SettingsClause PEGTransformerFactory::TransformSetClause(
   const auto& path = *downCast<SetVariableStatement>(*statement).value;
   if (path.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("SET search_path: expected identifier or string literal"));
   }
   change.value =

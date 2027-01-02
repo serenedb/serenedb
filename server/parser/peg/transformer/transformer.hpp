@@ -15,6 +15,9 @@
 #include <span>
 
 #include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/kind.hpp"
@@ -199,12 +202,12 @@ class PEGTransformer {
  private:
   static const RuleTransform& GetTransform(const ParseResult& parse_result) {
     if (!HasTransform(parse_result)) {
-      ThrowMissingTransform(parse_result);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("No transform is registered for rule '",
+                              parse_result.Name(), "'"));
     }
     return parse_result.GetRule()->transform;
   }
-  [[noreturn]] static void ThrowMissingTransform(
-    const ParseResult& parse_result);
   [[noreturn]] static void ThrowUnexpectedResult(
     const ParseResult& parse_result);
 
@@ -308,7 +311,6 @@ class PEGTransformerFactory {
   ExtractParseResultsFromList(ParseResult& parse_result);
   static bool ExpressionIsEmptyStar(const ParsedExpression& expr);
 
-  [[noreturn]] static void ThrowRedundantOptions();
   template<typename T>
   static void TakeOnce(std::optional<T>& merged,
                        const std::optional<T>& added) {
@@ -316,7 +318,7 @@ class PEGTransformerFactory {
       return;
     }
     if (merged) {
-      ThrowRedundantOptions();
+      irs::ThrowRedundantOptions();
     }
     merged = added;
   }

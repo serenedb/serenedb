@@ -148,20 +148,23 @@ struct Match {
 };
 
 TEST(PegGrammarTest, RuleThatCannotBeMatchedIsRejected) {
-  EXPECT_EQ(CompileError("ListenStatement <- ListenStatement 'LISTEN'"),
-            "Grammar rule 'ListenStatement' refers to itself before it matches "
-            "a token");
-  EXPECT_EQ(CompileError("ListenStatement <- Identifier? ListenStatement"),
-            "Grammar rule 'ListenStatement' refers to itself before it matches "
-            "a token");
-  EXPECT_EQ(CompileError("ListenStatement <- 'LISTEN' (Identifier?)+"),
+  EXPECT_EQ(
+    CompileError("DiscardStatement <- DiscardStatement 'DISCARD'"),
+    "Grammar rule 'DiscardStatement' refers to itself before it matches "
+    "a token");
+  EXPECT_EQ(
+    CompileError("DiscardStatement <- Identifier? DiscardStatement"),
+    "Grammar rule 'DiscardStatement' refers to itself before it matches "
+    "a token");
+  EXPECT_EQ(CompileError("DiscardStatement <- 'DISCARD' (Identifier?)+"),
             "Grammar repeats '(Identifier?)', which can match nothing");
-  EXPECT_EQ(CompileError("ListenStatement <- 'LISTEN' / Identifier?"),
+  EXPECT_EQ(CompileError("DiscardStatement <- 'DISCARD' / Identifier?"),
             "Grammar uses the optional 'Identifier?' outside of a sequence");
-  EXPECT_EQ(CompileError("ListenStatement <- 'LISTEN' ''"),
+  EXPECT_EQ(CompileError("DiscardStatement <- 'DISCARD' ''"),
             "Grammar literal '' can't be matched");
-  EXPECT_EQ(CompileError("ListenStatement <- 'LISTEN' Missing"),
-            "Grammar rule 'ListenStatement' references missing rule 'Missing'");
+  EXPECT_EQ(
+    CompileError("DiscardStatement <- 'DISCARD' Missing"),
+    "Grammar rule 'DiscardStatement' references missing rule 'Missing'");
 }
 
 TEST(PegGrammarTest, ListHasOneShape) {
@@ -197,7 +200,7 @@ TEST(PegGrammarTest, KeywordRuleIsAChoiceOfLiterals) {
             "token 'List' in rule 'BareLabelKeyword'");
   EXPECT_EQ(ErrorOf([] {
               auto grammar =
-                ParsedGrammar::Parse("TopLevelStatement <- 'LISTEN'\n");
+                ParsedGrammar::Parse("TopLevelStatement <- 'DISCARD'\n");
               CompiledGrammar::Compile(grammar);
             }),
             "No registered data exists for keyword rule 'UnreservedKeyword'");
@@ -205,8 +208,8 @@ TEST(PegGrammarTest, KeywordRuleIsAChoiceOfLiterals) {
 
 TEST(PegGrammarTest, RuleNamesAreUnique) {
   auto grammar = ParsedGrammar::CreateDefault();
-  EXPECT_EQ(ErrorOf([&] { grammar.AddRule("listenstatement <- 'LISTEN'"); }),
-            "Grammar rule 'listenstatement' already exists");
+  EXPECT_EQ(ErrorOf([&] { grammar.AddRule("discardstatement <- 'DISCARD'"); }),
+            "Grammar rule 'discardstatement' already exists");
   EXPECT_EQ(ErrorOf([] { ParsedGrammar::Parse("A <- 'X'\nA <- 'Y'\n"); }),
             "Grammar rule 'A' already exists");
 }
@@ -216,23 +219,23 @@ TEST(PegGrammarTest, EveryLiteralIsFound) {
   const auto literal = [](size_t i) {
     return absl::StrCat(i % 2 ? "LongKeyword_" : "K", i, "_LongKeyword");
   };
-  std::string rule = "ListenStatement <- 'LISTEN' ('K'";
+  std::string rule = "DiscardStatement <- 'DISCARD' ('K'";
   for (size_t i = 0; i < kLiterals; ++i) {
     absl::StrAppend(&rule, " / '", literal(i), "'");
   }
   absl::StrAppend(&rule, ")");
   const auto grammar = CompileWith(rule);
   for (size_t i = 0; i < kLiterals; ++i) {
-    ASSERT_TRUE(Accepts(grammar, absl::StrCat("listen ", literal(i)))) << i;
+    ASSERT_TRUE(Accepts(grammar, absl::StrCat("discard ", literal(i)))) << i;
   }
-  EXPECT_TRUE(Accepts(grammar, "LISTEN longKEYWORD_1_LONGkeyword"));
+  EXPECT_TRUE(Accepts(grammar, "DISCARD longKEYWORD_1_LONGkeyword"));
   EXPECT_FALSE(
-    Accepts(grammar, absl::StrCat("LISTEN ", literal(kLiterals + 1))));
-  EXPECT_FALSE(Accepts(grammar, "LISTEN channel"));
+    Accepts(grammar, absl::StrCat("DISCARD ", literal(kLiterals + 1))));
+  EXPECT_FALSE(Accepts(grammar, "DISCARD channel"));
 }
 
 TEST(PegGrammarTest, LiteralsAreLimited) {
-  std::string rule = "ListenStatement <- 'LISTEN' ('K'";
+  std::string rule = "DiscardStatement <- 'DISCARD' ('K'";
   for (size_t i = 0; i < duckdb::TokenSymbol::MAX_LITERAL_ID; ++i) {
     absl::StrAppend(&rule, " / 'K", i, "'");
   }
@@ -248,23 +251,23 @@ TEST(PegGrammarTest, WordsThatFollowADotKeepTheirMeaning) {
   EXPECT_FALSE(Accepts(base, "SELECT a.b c.d FROM t"));
 
   for (const std::string rule :
-       {"ListenStatement <- 'LISTEN' (ColId '.' 'STATUS' 'ON' / "
+       {"DiscardStatement <- 'DISCARD' (ColId '.' 'STATUS' 'ON' / "
         "ColId '.' ColLabel 'OFF')",
-        "ListenStatement <- 'LISTEN' (ColId '.' ('STATUS' 'ON' / "
+        "DiscardStatement <- 'DISCARD' (ColId '.' ('STATUS' 'ON' / "
         "ColLabel 'OFF') / ColId)"}) {
-    const auto listen = CompileWith(rule);
-    EXPECT_TRUE(Accepts(listen, "LISTEN a.status ON")) << rule;
-    EXPECT_TRUE(Accepts(listen, "LISTEN a.status OFF")) << rule;
-    EXPECT_TRUE(Accepts(listen, "LISTEN a.b OFF")) << rule;
-    EXPECT_FALSE(Accepts(listen, "LISTEN a.b ON")) << rule;
-    EXPECT_FALSE(Accepts(listen, "LISTEN a.b")) << rule;
+    const auto discard = CompileWith(rule);
+    EXPECT_TRUE(Accepts(discard, "DISCARD a.status ON")) << rule;
+    EXPECT_TRUE(Accepts(discard, "DISCARD a.status OFF")) << rule;
+    EXPECT_TRUE(Accepts(discard, "DISCARD a.b OFF")) << rule;
+    EXPECT_FALSE(Accepts(discard, "DISCARD a.b ON")) << rule;
+    EXPECT_FALSE(Accepts(discard, "DISCARD a.b")) << rule;
   }
 }
 
 TEST(PegGrammarTest, LiteralOfDigitsIsStillANumber) {
-  const auto grammar = CompileWith("ListenStatement <- 'LISTEN' ('1' / '2')");
-  EXPECT_TRUE(Accepts(grammar, "LISTEN 1; LISTEN 2; SELECT 1, 2, 3"));
-  EXPECT_FALSE(Accepts(grammar, "LISTEN 3"));
+  const auto grammar = CompileWith("DiscardStatement <- 'DISCARD' ('1' / '2')");
+  EXPECT_TRUE(Accepts(grammar, "DISCARD 1; DISCARD 2; SELECT 1, 2, 3"));
+  EXPECT_FALSE(Accepts(grammar, "DISCARD 3"));
 }
 
 TEST(PegGrammarTest, GrammarNeedsNoDot) {
@@ -278,22 +281,22 @@ TEST(PegGrammarTest, GrammarNeedsNoDot) {
 
 TEST(PegGrammarTest, ChoiceHasAnyNumberOfAlternatives) {
   constexpr size_t kAlternatives = 200;
-  std::string rule = "ListenStatement <- 'LISTEN' (Identifier 'K0'";
+  std::string rule = "DiscardStatement <- 'DISCARD' (Identifier 'K0'";
   for (size_t i = 1; i < kAlternatives; ++i) {
     absl::StrAppend(&rule, " / Identifier 'K", i, "'");
   }
   absl::StrAppend(&rule, ")");
   const auto grammar = CompileWith(rule);
   for (size_t i = 0; i < kAlternatives; ++i) {
-    EXPECT_TRUE(Accepts(grammar, absl::StrCat("LISTEN a k", i))) << i;
+    EXPECT_TRUE(Accepts(grammar, absl::StrCat("DISCARD a k", i))) << i;
   }
-  EXPECT_FALSE(Accepts(grammar, absl::StrCat("LISTEN a k", kAlternatives)));
+  EXPECT_FALSE(Accepts(grammar, absl::StrCat("DISCARD a k", kAlternatives)));
 }
 
 TEST(PegGrammarTest, CatchAllRuleSuggestsNothing) {
-  EXPECT_EQ(
-    KeywordsAfter(CompileWith("ListenStatement <- 'LISTEN' 'NOW'"), "LISTEN "),
-    (std::vector<std::string>{"NOW", ";"}));
+  EXPECT_EQ(KeywordsAfter(CompileWith("DiscardStatement <- 'DISCARD' 'NOW'"),
+                          "DISCARD "),
+            (std::vector<std::string>{"NOW", ";"}));
   EXPECT_EQ(
     KeywordsAfter(CompileWith("ExpressionStatement <- 'ZZZ' 'NOW'"), "ZZZ "),
     std::vector<std::string>{});
@@ -449,10 +452,10 @@ TEST(PegGrammarTest, TreePrintsASharedResultOnce) {
 }
 
 TEST(PegGrammarTest, TokensOfAnotherGrammarAreLookedUpAgain) {
-  const auto grammar = CompileWith("ListenStatement <- 'LISTEN' 'NEWWORD'");
-  const std::string_view sql = "LISTEN NEWWORD";
+  const auto grammar = CompileWith("DiscardStatement <- 'DISCARD' 'NEWWORD'");
+  const std::string_view sql = "DISCARD NEWWORD";
   EXPECT_NE(Match(grammar, sql, CompiledGrammar::Base()).result, nullptr);
-  EXPECT_EQ(Match(grammar, "LISTEN a", CompiledGrammar::Base()).result,
+  EXPECT_EQ(Match(grammar, "DISCARD a", CompiledGrammar::Base()).result,
             nullptr);
 }
 

@@ -21,7 +21,9 @@
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/time_zone_names.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -101,12 +103,6 @@ ICUDateFunc::CalendarCacheState::GetEntry(const string_t& tz_id) {
   return entry;
 }
 
-void ICUDateFunc::CalendarCacheState::ThrowUnknownZone(
-  const CacheEntry& entry) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                  ERR_MSG(entry.error));
-}
-
 std::unique_ptr<ICUDateFunc::CastData> ICUDateFunc::BindCastZone(
   BindCastInput& input) {
   if (!input.context) {
@@ -149,7 +145,7 @@ timestamp_tz_t ICUDateFunc::GetTimeUnsafe(Calendar* calendar, uint64_t micros) {
   }
   int64_t result;
   if (!TryAddMicros(millis, micros, result)) {
-    Timestamp::ThrowOutOfRange();
+    irs::ThrowTimestampOutOfRange();
   }
   return timestamp_tz_t(result);
 }

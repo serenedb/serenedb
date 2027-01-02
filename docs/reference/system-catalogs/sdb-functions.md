@@ -309,7 +309,7 @@ The `sdb_job_runs()` function returns the most recent runs of [jobs](../sql/stat
 | `start_time`    | When the run started.                                                                               | `TIMESTAMPTZ` |
 | `finish_time`   | When the run finished.                                                                              | `TIMESTAMPTZ` |
 | `success`       | `true` if the run succeeded.                                                                        | `BOOLEAN`     |
-| `error`         | The error of a failed run, `NULL` for a successful one.                                             | `VARCHAR`     |
+| `error`         | The error of a failed run with its detail and hint, `NULL` for a successful one.                    | `VARCHAR`     |
 
 ## `sdb_jobs`
 
@@ -335,7 +335,7 @@ The `sdb_jobs()` function provides metadata about the [jobs](../sql/statements/c
 | `last_start`         | When the last run started, `NULL` before the first run.                                                                              | `TIMESTAMPTZ` |
 | `last_finish`        | When the last run finished, `NULL` before the first run.                                                                             | `TIMESTAMPTZ` |
 | `last_status`        | `success` or `failed` for the last run, `NULL` before the first run.                                                                 | `VARCHAR`     |
-| `last_error`         | The error of the last run when it failed, otherwise `NULL`.                                                                          | `VARCHAR`     |
+| `last_error`         | The error of the last run with its detail and hint when it failed, otherwise `NULL`.                                                 | `VARCHAR`     |
 | `run_count`          | The number of runs, scheduled and manual, since the job was created or replaced or the server started.                               | `BIGINT`      |
 | `failure_count`      | The number of those runs that failed.                                                                                                | `BIGINT`      |
 | `comment`            | A comment created by the [`COMMENT ON`](../sql/statements/comment-on.md) statement.                                                  | `VARCHAR`     |

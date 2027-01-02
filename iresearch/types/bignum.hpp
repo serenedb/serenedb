@@ -116,13 +116,13 @@ class Bignum {
   static bool BignumToFloating(const bignum_t& blob, T& result);
   template<typename T>
   static bool BignumToInt(const bignum_t& blob, T& result);
-  [[noreturn]] static void ThrowInvalidSize();
 };
 
 struct BignumDigits {
   explicit BignumDigits(const bignum_t& blob) : bytes(blob.data.AsView()) {
     if (bytes.size() <= Bignum::BIGNUM_HEADER_SIZE) [[unlikely]] {
-      Bignum::ThrowInvalidSize();
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                      ERR_MSG("Invalid blob size."));
     }
     is_negative = (bytes[0] & 0x80) == 0;
     bytes.remove_prefix(Bignum::BIGNUM_HEADER_SIZE);

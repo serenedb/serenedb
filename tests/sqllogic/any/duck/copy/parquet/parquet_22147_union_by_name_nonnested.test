@@ -54,4 +54,4 @@ COPY (SELECT 42::INTEGER AS x) TO '${__TEST_DIR__}/ubn22147_int_val.parquet' (FO
 statement error
 SELECT x FROM read_parquet(['${__TEST_DIR__}/ubn22147_struct.parquet', '${__TEST_DIR__}/ubn22147_int_val.parquet'], union_by_name=true);
 ----
-<slt:ignore>INTEGER -> STRUCT(a INTEGER)<slt:ignore>
+<REGEX>:.*(INTEGER -> STRUCT\(a INTEGER\)|cannot cast INTEGER to STRUCT\(a INTEGER\)).*

@@ -53,6 +53,14 @@ void AssignFieldOverflowErrorOrThrow(std::string_view input,
     error_message, ERRCODE_INTERVAL_FIELD_OVERFLOW);
 }
 
+void AssignUnitError(std::string_view input, std::string_view word,
+                     std::string* error_message) {
+  HandleCastError::AssignError(
+    absl::StrCat("Could not convert string '", input, "' to INTERVAL: \"", word,
+                 "\" is not a unit of time"),
+    error_message, ERRCODE_INVALID_DATETIME_FORMAT);
+}
+
 }  // namespace
 
 bool Interval::FromString(const std::string& str, interval_t& result) {
@@ -204,10 +212,7 @@ bool IntervalTryAddition(std::string_view input, T& target, int64_t value,
     case DatePartSpecifier::HOUR:
       return add.template operator()<DatePartSpecifier::HOUR>();
     default:
-      HandleCastError::AssignError(
-        absl::StrCat("extract specifier \"", specifier_str,
-                     "\" not supported for interval"),
-        error_message, ERRCODE_INVALID_DATETIME_FORMAT);
+      AssignUnitError(input, specifier_str, error_message);
       return false;
   }
   return true;
@@ -489,9 +494,7 @@ class IntervalReader {
     DatePartSpecifier unit;
     if (!TryGetDatePartSpecifier(word, unit)) {
       if (last == Field::NUMBER) {
-        HandleCastError::AssignError(
-          absl::StrCat("extract specifier \"", word, "\" not recognized"),
-          error_message, ERRCODE_INVALID_DATETIME_FORMAT);
+        AssignUnitError(input, word, error_message);
       }
       return false;
     }
@@ -897,35 +900,6 @@ interval_t Interval::GetAge(timestamp_t timestamp_1, timestamp_t timestamp_2) {
                           timestamp_1 < timestamp_2);
 }
 
-[[noreturn, gnu::noinline]] void Interval::ThrowInfiniteDifference() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("cannot subtract infinite timestamps"));
-}
-
-[[noreturn, gnu::noinline]] void Interval::ThrowOutOfRange() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("interval out of range"));
-}
-
-[[noreturn, gnu::noinline]] void Interval::ThrowMonthDayMillisRange() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("a duration is out of range"));
-}
-
-[[noreturn, gnu::noinline]] void Interval::ThrowInvertRange(
-  interval_t interval) {
-  if (interval.days == std::numeric_limits<int32_t>::min()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Interval days value out of range"));
-  }
-  if (interval.micros == std::numeric_limits<int64_t>::min()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Interval micros value out of range"));
-  }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("Interval months value out of range"));
-}
-
 date_t Interval::Add(date_t left, interval_t right) {
   if (!left.IsFinite()) {
     return left;
@@ -951,21 +925,18 @@ date_t Interval::Add(date_t left, interval_t right) {
   }
   if (right.days != 0) {
     if (!TryAddOperator::Operation(result.days, right.days, result.days)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                      ERR_MSG("Date out of range"));
+      irs::ThrowDateOutOfRange();
     }
   }
   if (right.micros != 0) {
     if (!TryAddOperator::Operation(
           result.days, int32_t(right.micros / Interval::MICROS_PER_DAY),
           result.days)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                      ERR_MSG("Date out of range"));
+      irs::ThrowDateOutOfRange();
     }
   }
   if (!result.IsFinite()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Date out of range"));
+    irs::ThrowDateOutOfRange();
   }
   return result;
 }

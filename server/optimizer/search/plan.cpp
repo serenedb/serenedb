@@ -901,7 +901,7 @@ std::unique_ptr<duckdb::Expression> PushdownOffsetsCall(
   const auto resolved = index.Column(col_ref.Binding());
   if (!resolved) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("ts_offsets(", col_ref.GetAlias().GetIdentifierName(),
               ") requires an inverted index scan in the same sub-query"));
   }

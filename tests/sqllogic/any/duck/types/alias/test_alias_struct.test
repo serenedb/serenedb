@@ -87,4 +87,4 @@ INSERT INTO a VALUES (ROW('hello', [1, 2]))
 statement error
 INSERT INTO a VALUES (ROW(1, ROW(1, 7)))
 ----
-<REGEX>:.*Unimplemented type for cast.*
+<REGEX>:.*(Unimplemented type for cast|cannot cast).*

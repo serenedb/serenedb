@@ -24,6 +24,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <tuple>
+
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -73,7 +75,7 @@ void PreparedStatement::ThrowExcess(std::vector<std::string_view> names) {
 
 void PreparedStatement::ThrowMissing(std::vector<Missing> parameters) {
   absl::c_sort(parameters, [](const Missing& lhs, const Missing& rhs) {
-    return lhs.position < rhs.position;
+    return std::tie(lhs.position, lhs.name) < std::tie(rhs.position, rhs.name);
   });
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_UNDEFINED_PARAMETER),

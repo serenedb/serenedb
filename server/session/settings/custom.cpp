@@ -22,6 +22,7 @@
 #include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
@@ -45,6 +46,7 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/heap.hpp"
@@ -76,24 +78,25 @@ Value Size(idx_t bytes) {
   return Value{StringUtil::BytesToHumanReadableString(bytes)};
 }
 
-idx_t ParseSize(const Value& input) {
-  return RuntimeConfig::ParseMemoryLimit(StringValue::Get(input));
+idx_t ParseSize(std::string_view name, const Value& input) {
+  return RuntimeConfig::ParseMemoryLimit(name, StringValue::Get(input));
 }
 
-idx_t ParseSizeOrZero(const Value& input) {
-  return StringValue::Get(input) == "0" ? 0 : ParseSize(input);
+idx_t ParseSizeOrZero(std::string_view name, const Value& input) {
+  return StringValue::Get(input) == "0" ? 0 : ParseSize(name, input);
 }
 
-idx_t ParseSizeOrShare(const Value& input, absl::FunctionRef<idx_t()> whole) {
+idx_t ParseSizeOrShare(std::string_view name, const Value& input,
+                       absl::FunctionRef<idx_t()> whole) {
   const auto& text = StringValue::Get(input);
   std::string_view number = text;
   if (!absl::ConsumeSuffix(&number, "%")) {
-    return ParseSize(input);
+    return ParseSize(name, input);
   }
   const auto percentage = irs::ParseNumber<double>(number);
   if (!percentage || !(*percentage >= 0 && *percentage <= 100)) {
-    Settings::ThrowInvalid("Unable to parse valid percentage (input: ", text,
-                           ")");
+    irs::ThrowInvalidSetting(name, text,
+                             "A percentage must be between 0% and 100%.");
   }
   const auto bytes = *percentage * static_cast<double>(whole()) / 100;
   return bytes >= 0x1p64 ? std::numeric_limits<idx_t>::max()
@@ -142,18 +145,20 @@ irs::containers::FlatHashMap<std::string, Value> RendererSettings(
     const auto& pair = StructValue::GetChildren(entry);
     auto name = absl::AsciiStrToLower(StringValue::Get(pair[0]));
     if (pair[1].IsNull()) {
-      Settings::ThrowInvalid("Renderer setting \"", name,
-                             "\" must not be NULL");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+        ERR_MSG("Renderer setting \"", name, "\" must not be NULL"));
     }
     settings.insert_or_assign(std::move(name), pair[1]);
   }
   return settings;
 }
 
-idx_t PositiveThreads(const Value& input) {
+idx_t PositiveThreads(std::string_view name, const Value& input) {
   const auto threads = BigIntValue::Get(input);
   if (threads < 1) {
-    Settings::ThrowInvalid("Must have at least 1 thread!");
+    irs::ThrowInvalidSetting(name, absl::StrCat(threads),
+                             "There must be at least 1 thread.");
   }
   return static_cast<idx_t>(threads);
 }
@@ -174,7 +179,7 @@ Value AllocatorBulkDeallocationFlushThresholdSetting::GetGlobal(
 
 void AllocatorBulkDeallocationFlushThresholdSetting::SetGlobal(
   RuntimeConfig& config, const Value& input) {
-  const auto bytes = ParseSize(input);
+  const auto bytes = ParseSize(Name, input);
   config.options.allocator_bulk_deallocation_flush_threshold = bytes;
   BufferPool::Get().SetAllocatorBulkDeallocationFlushThreshold(bytes);
 }
@@ -247,7 +252,7 @@ Value BlockAllocatorMemorySetting::GetGlobal(const RuntimeConfig&) {
 void BlockAllocatorMemorySetting::SetGlobal(RuntimeConfig& config,
                                             const Value& input) {
   const bool started = irs::Runtime::Find();
-  const auto bytes = ParseSizeOrShare(input, [&] {
+  const auto bytes = ParseSizeOrShare(Name, input, [&] {
     const auto maximum = config.options.maximum_memory;
     return started || maximum == DConstants::INVALID_INDEX
              ? BufferPool::Get().GetMaxMemory()
@@ -470,7 +475,7 @@ Value ExternalFileCacheMinMemorySetting::GetGlobal(const RuntimeConfig&) {
 
 void ExternalFileCacheMinMemorySetting::SetGlobal(RuntimeConfig& config,
                                                   const Value& input) {
-  const auto bytes = ParseSizeOrZero(input);
+  const auto bytes = ParseSizeOrZero(Name, input);
   config.options.external_file_cache_min_memory = bytes;
   BufferPool::Get().SetExternalFileCacheMinMemory(bytes);
 }
@@ -496,7 +501,7 @@ void ExternalFileCacheSpillSizeSetting::SetGlobal(RuntimeConfig& config,
   config.options.external_file_cache_spill_size =
     StringValue::Get(input) == MaxTempDirectorySizeSetting::Name
       ? DConstants::INVALID_INDEX
-      : ParseSizeOrZero(input);
+      : ParseSizeOrZero(Name, input);
 }
 
 void HomeDirectorySetting::OnSet(SettingCallbackInfo& info, Value& input) {
@@ -562,7 +567,7 @@ void MemoryLimitSetting::SetGlobal(RuntimeConfig& config, const Value& input) {
   const auto bytes =
     StringValue::Get(input) == kLimitOfMemory
       ? RuntimeConfig::DefaultMaxMemory()
-      : ParseSizeOrShare(input, &RuntimeConfig::GetSystemAvailableMemory);
+      : ParseSizeOrShare(Name, input, &RuntimeConfig::GetSystemAvailableMemory);
   if (auto* runtime = irs::Runtime::Find()) {
     runtime->Buffers().SetMemoryLimit(bytes);
   }
@@ -579,7 +584,7 @@ void MemoryLimitSetting::SetLocal(ClientContext& context, const Value& input,
                                   SetScope) {
   constexpr idx_t kMinimum = 64 * 1024;
   const auto bytes =
-    ParseSizeOrShare(input, &RuntimeConfig::GetSystemAvailableMemory);
+    ParseSizeOrShare(Name, input, &RuntimeConfig::GetSystemAvailableMemory);
   if (bytes < kMinimum) {
     Settings::ThrowInvalid(
       StringUtil::BytesToHumanReadableString(bytes),
@@ -600,7 +605,7 @@ Value MaxStreamingBufferSizeSetting::GetLocal(const ClientContext& context) {
 
 void MaxStreamingBufferSizeSetting::SetLocal(ClientContext& context,
                                              const Value& input, SetScope) {
-  context.config.max_streaming_buffer_size = ParseSize(input);
+  context.config.max_streaming_buffer_size = ParseSize(Name, input);
 }
 
 Value MaxTempDirectorySizeSetting::GetGlobal(const RuntimeConfig& config) {
@@ -614,10 +619,10 @@ Value MaxTempDirectorySizeSetting::GetGlobal(const RuntimeConfig& config) {
 
 void MaxTempDirectorySizeSetting::SetGlobal(RuntimeConfig& config,
                                             const Value& input) {
-  const auto bytes =
-    StringValue::Get(input) == kSwapOfDisk
-      ? optional_idx{}
-      : optional_idx{std::min(ParseSize(input), DConstants::INVALID_INDEX - 1)};
+  const auto bytes = StringValue::Get(input) == kSwapOfDisk
+                       ? optional_idx{}
+                       : optional_idx{std::min(ParseSize(Name, input),
+                                               DConstants::INVALID_INDEX - 1)};
   if (auto* runtime = irs::Runtime::Find()) {
     runtime->Buffers().SetSwapLimit(bytes);
   }
@@ -633,7 +638,7 @@ Value OperatorMemoryLimitSetting::GetLocal(const ClientContext& context) {
 void OperatorMemoryLimitSetting::SetLocal(ClientContext& context,
                                           const Value& input, SetScope) {
   const auto limit =
-    input.IsNull() ? DConstants::INVALID_INDEX : ParseSize(input);
+    input.IsNull() ? DConstants::INVALID_INDEX : ParseSize(Name, input);
   context.config.operator_memory_limit =
     limit == DConstants::INVALID_INDEX ? optional_idx{} : optional_idx{limit};
 }
@@ -771,11 +776,8 @@ void SchemaSetting::SetLocal(ClientContext& context, const Value& input,
   const auto& text = StringValue::Get(input);
   auto path = sdb::catalog::ParseSearchPath(text);
   if (path.entries.size() != 1) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("invalid value for parameter \"", Name, "\": \"", text, "\""),
-      ERR_DETAIL("One schema is expected."),
-      ERR_HINT("search_path takes several."));
+    irs::ThrowInvalidSetting(Name, text, "search_path takes several.",
+                             "One schema is expected.");
   }
   UsePath(context,
           std::make_shared<const sdb::catalog::SearchPath>(std::move(path)),
@@ -843,7 +845,7 @@ Value ThreadsSetting::GetGlobal(const RuntimeConfig& config) {
 }
 
 void ThreadsSetting::SetGlobal(RuntimeConfig& config, const Value& input) {
-  const auto threads = PositiveThreads(input);
+  const auto threads = PositiveThreads(Name, input);
   irs::Runtime::SetThreads(threads,
                            Settings::Get<ExternalThreadsSetting>(config));
   config.options.maximum_threads = threads;
@@ -858,7 +860,7 @@ Value ThreadsSetting::GetLocal(const ClientContext& context) {
 
 void ThreadsSetting::SetLocal(ClientContext& context, const Value& input,
                               SetScope) {
-  context.config.threads = PositiveThreads(input);
+  context.config.threads = PositiveThreads(Name, input);
 }
 
 void ThreadsSetting::ResetLocal(ClientContext& context, SetScope) {

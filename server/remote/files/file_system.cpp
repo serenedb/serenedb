@@ -819,11 +819,11 @@ void RemoteFileSystem::Check(RemoteHandle& handle, const http::Head& head) {
     ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
     ERR_MSG("ETag on reading file \"", handle.path, "\" was initially ",
             read.etag, " and now it returned ", *etag,
-            ", this likely means the remote file has changed.\nFor parquet or "
-            "similar single table sources, consider retrying the query, for "
-            "persistent FileHandles such as databases consider `DETACH` and "
-            "re-`ATTACH` \nYou can disable checking etags via `SET "
-            "unsafe_disable_etag_checks = true;`"));
+            ", this likely means the remote file has changed"),
+    ERR_HINT("For parquet or similar single table sources, consider retrying "
+             "the query, for persistent FileHandles such as databases consider "
+             "`DETACH` and re-`ATTACH`. You can disable checking etags via "
+             "`SET unsafe_disable_etag_checks = true;`"));
 }
 
 void RemoteFileSystem::CheckCached(RemoteHandle& handle,

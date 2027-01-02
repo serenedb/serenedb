@@ -773,10 +773,11 @@ currval('tesp_sq.tesp_seq1')
 statement error
 CREATE TABLE public.tesp_nv0 (n BIGINT DEFAULT nextval());
 ----
-db error: ERROR: No function matches the given name and argument types 'nextval()'. You might need to add explicit type casts.
-	Candidate functions:
+db error: ERROR: No function matches the given name and argument types 'nextval()'
+DETAIL: Candidate functions:
 	nextval(sequence_name VARCHAR) -> BIGINT
 	nextval(sequence_name regclass) -> BIGINT
+HINT: You might need to add explicit type casts.
 
 
 statement ok

@@ -2,5 +2,5 @@ show-column-names false
 
 # description: Intersect empty array
 
-statement error Unimplemented
+statement error (Unimplemented|cannot cast INTEGER to "NULL"\[\])
 SELECT 2 INTERSECT VALUES([]);

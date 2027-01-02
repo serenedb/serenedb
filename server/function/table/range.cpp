@@ -33,6 +33,13 @@
 namespace duckdb {
 namespace {
 
+[[noreturn]] void ThrowNoStep(bool inclusive) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("the step of ", inclusive ? "generate_series" : "range",
+            "() must not be 0"));
+}
+
 struct SeriesBindData : public TableFunctionData {
   std::optional<Series> series;
   optional_idx estimate;
@@ -132,8 +139,7 @@ class IntegerSeries {
     }
     _series = SeriesOf({values, _columns.size()}, inclusive);
     if (_series.step == 0) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("interval cannot be 0!"));
+      ThrowNoStep(inclusive);
     }
     return _series.count;
   }
@@ -223,8 +229,7 @@ class TimestampSeries {
                       ERR_MSG("RANGE with infinite bounds is not supported"));
     }
     if (_step == NO_STEP) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("interval cannot be 0!"));
+      ThrowNoStep(inclusive);
     }
     _series = TryEvenSeries<STEP>(_value, _end->end, _step, inclusive);
     if (_series) {

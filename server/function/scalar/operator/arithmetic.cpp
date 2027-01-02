@@ -16,6 +16,7 @@
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
+#include <string>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/bignum_t.hpp"
@@ -33,6 +34,7 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -625,7 +627,7 @@ template<>
 interval_t NegateOperator::Operation(interval_t input) {
   if (!CanNegate(input.months) || !CanNegate(input.days) ||
       !CanNegate(input.micros)) {
-    Interval::ThrowOutOfRange();
+    irs::ThrowIntervalOutOfRange();
   }
   return {
     .months = -input.months,
@@ -1047,21 +1049,38 @@ interval_t DivideOperator::Operation(interval_t left, double right) {
 
 namespace {
 
-[[noreturn, gnu::noinline]] void ThrowDivisionByZero(ExpressionState& state) {
+void PrintOneSlash(std::string& expression) {
+  char quote = '\0';
+  for (size_t at = 0; at < expression.size(); ++at) {
+    const char symbol = expression[at];
+    if (quote != '\0') {
+      quote = symbol == quote ? '\0' : quote;
+    } else if (symbol == '\'' || symbol == '"') {
+      quote = symbol;
+    } else if (expression.compare(at, 2, "//") == 0) {
+      expression.erase(at, 1);
+    }
+  }
+}
+
+[[noreturn]] void ThrowDivisionByZero(ExpressionState& state) {
+  auto expression = state.expr.ToString();
+  const auto* context = state.TryGetContext();
+  if (context && Settings::Get<IntegerDivisionSetting>(*context)) {
+    PrintOneSlash(expression);
+  }
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
-    ERR_MSG("Division by zero in expression ", state.expr.ToString(),
+    ERR_MSG("Division by zero in expression ", expression,
             ". Use TRY(...) to return NULL for this expression."));
 }
 
-[[noreturn, gnu::noinline]] void ThrowDivisionOverflow(int64_t left,
-                                                       int64_t right) {
+[[noreturn]] void ThrowDivisionOverflow(int64_t left, int64_t right) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                   ERR_MSG("Overflow in division of ", left, " / ", right));
 }
 
-[[noreturn, gnu::noinline]] void ThrowDivisionOverflow(hugeint_t left,
-                                                       hugeint_t right) {
+[[noreturn]] void ThrowDivisionOverflow(hugeint_t left, hugeint_t right) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                   ERR_MSG("Overflow in division of ", left.ToString(), " / ",
                           right.ToString()));

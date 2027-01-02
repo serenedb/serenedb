@@ -58,7 +58,7 @@ onlyif duckdb
 statement error
 ALTER TYPE mood ADD VALUE 'depressive';
 ----
-<REGEX>:.*syntax error at or near.*
+<REGEX>:.*(syntax error at or near|ALTER TYPE ... ADD VALUE is not supported by SereneDB yet).*
 
 
 skipif duckdb

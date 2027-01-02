@@ -30,7 +30,6 @@
 #include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/type_util.hpp"
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 
@@ -48,7 +47,7 @@ struct OverflowCheck {
   }
 
   template<typename TA, typename TB>
-  [[noreturn]] IRS_NO_INLINE static void ThrowOverflow(TA left, TB right) {
+  [[noreturn]] static void ThrowOverflow(TA left, TB right) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                     ERR_MSG("Overflow in ", Try::kName, " of ",
                             magic_enum::enum_name(GetTypeId<TA>()), " (",

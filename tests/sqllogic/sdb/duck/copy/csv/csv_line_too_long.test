@@ -14,9 +14,8 @@ COPY T1(name) from '${TEST_RESOURCES}/duckdb/data/csv/line_too_long.csv.gz' (DEL
 db error: ERROR: CSV Error on Line: 1
 Original Line: <slt:ignore>
 Maximum line size of 2000000 bytes exceeded. Actual Size:2097162 bytes.
-
-Possible Solution: Change the maximum length size, e.g., max_line_size=2097164
-<slt:ignore>
+DETAIL: <slt:ignore>
+HINT: Possible Solution: Change the maximum length size, e.g., max_line_size=2097164
 
 
 # as above
@@ -26,9 +25,8 @@ COPY T1(name) from '${TEST_RESOURCES}/duckdb/data/csv/line_too_long_with_newline
 db error: ERROR: CSV Error on Line: 1
 Original Line: <slt:ignore>
 Maximum line size of 2000000 bytes exceeded. Actual Size:2097163 bytes.
-
-Possible Solution: Change the maximum length size, e.g., max_line_size=2097165
-<slt:ignore>
+DETAIL: <slt:ignore>
+HINT: Possible Solution: Change the maximum length size, e.g., max_line_size=2097165
 
 
 # as above
@@ -38,9 +36,8 @@ COPY T1(name) from '${TEST_RESOURCES}/duckdb/data/csv/multiple_line_too_long.csv
 db error: ERROR: CSV Error on Line: 1
 Original Line: <slt:ignore>
 Maximum line size of 2000000 bytes exceeded. Actual Size:2097163 bytes.
-
-Possible Solution: Change the maximum length size, e.g., max_line_size=2097165
-<slt:ignore>
+DETAIL: <slt:ignore>
+HINT: Possible Solution: Change the maximum length size, e.g., max_line_size=2097165
 
 
 endloop

@@ -50,6 +50,7 @@
 #include "iresearch/types/time.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
@@ -117,7 +118,7 @@ int64_t ParseDurationMillis(std::string_view name, std::string_view text,
     return result;
   }();
   if (ec != std::errc{} || !std::isfinite(number) || trimmed.starts_with('-')) {
-    duckdb::Settings::ThrowInvalidValue(name, text);
+    irs::ThrowInvalidSetting(name, text);
   }
   const auto unit = absl::StripLeadingAsciiWhitespace(
     trimmed.substr(static_cast<size_t>(ptr - trimmed.data())));
@@ -130,11 +131,10 @@ int64_t ParseDurationMillis(std::string_view name, std::string_view text,
         return time_unit.first == unit;
       });
     if (it == std::end(kTimeUnits)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("invalid value for parameter \"", name, "\": \"", text, "\""),
-        ERR_HINT("Valid units for this parameter are \"us\", "
-                 "\"ms\", \"s\", \"min\", \"h\", and \"d\"."));
+      irs::ThrowInvalidSetting(
+        name, text,
+        "Valid units for this parameter are \"us\", \"ms\", \"s\", \"min\", "
+        "\"h\", and \"d\".");
     }
     ms *= it->second;
     if (it != std::begin(kTimeUnits)) {
@@ -180,13 +180,11 @@ CreateroleSelfGrant ParseCreateroleSelfGrant(std::string_view text) {
     } else if (keyword == "inherit") {
       result.inherit = true;
     } else {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("invalid value for parameter \"createrole_self_grant\": \"",
-                text, "\""),
-        ERR_DETAIL(keyword.empty() ? std::string{"List syntax is invalid."}
-                                   : absl::StrCat("Unrecognized key word: \"",
-                                                  keyword, "\".")));
+      irs::ThrowInvalidSetting(
+        "createrole_self_grant", text, {},
+        keyword.empty()
+          ? std::string{"List syntax is invalid."}
+          : absl::StrCat("Unrecognized key word: \"", keyword, "\"."));
     }
   }
   return result;
@@ -205,7 +203,7 @@ namespace {
 
 void RejectZero(SettingCallbackInfo& info, Value& input) {
   if (input.GetValue<uint64_t>() == 0) {
-    Settings::ThrowInvalidValue(info.option.name, input.ToString());
+    irs::ThrowInvalidSetting(info.option.name, input.ToString());
   }
 }
 
@@ -219,14 +217,14 @@ template<int32_t Least, int32_t Most = std::numeric_limits<int32_t>::max()>
 void InRange(SettingCallbackInfo& info, Value& input) {
   const auto number = input.GetValue<int32_t>();
   if (number < Least || number > Most) {
-    Settings::ThrowInvalidValue(info.option.name, input.ToString());
+    irs::ThrowInvalidSetting(info.option.name, input.ToString());
   }
 }
 
 void PositiveOrMinusOne(SettingCallbackInfo& info, Value& input) {
   const auto number = input.GetValue<int32_t>();
   if (number == 0 || number < -1) {
-    Settings::ThrowInvalidValue(info.option.name, input.ToString());
+    irs::ThrowInvalidSetting(info.option.name, input.ToString());
   }
 }
 
@@ -314,14 +312,14 @@ std::vector<ConfigurationOption> GeneratedSettings() {
 void SdbAnnRescoreWidthSetting::OnSet(SettingCallbackInfo&, Value& input) {
   const auto width = input.GetValue<double>();
   if (!std::isfinite(width) || (width < 0.0 && width != -1.0)) {
-    Settings::ThrowInvalidValue(Name, input.ToString());
+    irs::ThrowInvalidSetting(Name, input.ToString());
   }
 }
 
 void SdbIvfSampleFactorSetting::OnSet(SettingCallbackInfo&, Value& input) {
   const auto factor = input.GetValue<double>();
   if (factor <= 0.0 || factor > 1.0) {
-    Settings::ThrowInvalidValue(Name, input.ToString());
+    irs::ThrowInvalidSetting(Name, input.ToString());
   }
 }
 
@@ -369,22 +367,17 @@ void DefaultTablespaceSetting::OnSet(SettingCallbackInfo& info, Value& input) {
   const QualifiedName written{Identifier{name}};
   if (!sdb::catalog::SessionLookup(*info.context)
          .Find(sdb::catalog::NameSet::Tablespaces, {.name = written})) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("invalid value for parameter \"", Name, "\": \"", name, "\""),
-      ERR_DETAIL("Tablespace \"", name, "\" does not exist."));
+    irs::ThrowInvalidSetting(
+      Name, name, {},
+      absl::StrCat("Tablespace \"", name, "\" does not exist."));
   }
 }
 
 void MaxWalSizeSetting::OnSet(SettingCallbackInfo&, Value& input) {
   const auto text = input.ToString();
-  uint64_t bytes = 0;
-  try {
-    bytes = RuntimeConfig::ParseMemoryLimit(text);
-  } catch (const irs::SqlError&) {
-  }
+  const auto bytes = RuntimeConfig::ParseMemoryLimit(Name, text);
   if (bytes == 0) {
-    Settings::ThrowInvalidValue(Name, text);
+    irs::ThrowInvalidSetting(Name, text);
   }
   sdb::catalog::Transactions::Get().SetMaxLogBytes(bytes);
 }
@@ -486,7 +479,7 @@ void DateStyleSetting::OnSet(SettingCallbackInfo&, Value& input) {
       absl::StartsWith(token, "EURO") || absl::StartsWith(token, "NONEURO") ||
       absl::c_any_of(kKnown, [&](std::string_view k) { return k == token; });
     if (!ok) {
-      Settings::ThrowInvalidValue(Name, raw);
+      irs::ThrowInvalidSetting(Name, raw);
     }
   }
 }
@@ -496,7 +489,7 @@ void IntervalStyleSetting::OnSet(SettingCallbackInfo&, Value& input) {
   const auto token = absl::AsciiStrToUpper(raw);
   if (token != "POSTGRES" && token != "POSTGRES_VERBOSE" &&
       token != "SQL_STANDARD" && token != "ISO_8601") {
-    Settings::ThrowInvalidValue(Name, raw);
+    irs::ThrowInvalidSetting(Name, raw);
   }
 }
 
@@ -526,10 +519,8 @@ void TimeZoneSetting::OnSet(SettingCallbackInfo&, Value& input) {
     constexpr double kDay = Interval::HOURS_PER_DAY * Interval::MINS_PER_HOUR;
     const double exact = hours * Interval::MINS_PER_HOUR;
     if (!(exact > -kDay && exact < kDay)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("invalid value for parameter \"", Name, "\": \"", raw, "\""),
-        ERR_DETAIL("UTC timezone offset is out of range."));
+      irs::ThrowInvalidSetting(Name, raw, {},
+                               "UTC timezone offset is out of range.");
     }
     const auto minutes = std::lround(exact);
     zone = datetime::TimeZone::FixedOffsetId(
@@ -537,9 +528,9 @@ void TimeZoneSetting::OnSet(SettingCallbackInfo&, Value& input) {
   } else {
     zone = raw;
   }
-  std::string error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   if (!ICUHelpers::GetTimeZone(zone, &error)) {
-    Settings::ThrowInvalidValue(Name, raw);
+    irs::ThrowInvalidSetting(Name, raw, error->errhint);
   }
   input = Value{std::move(zone)};
 }

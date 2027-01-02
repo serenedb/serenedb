@@ -35,7 +35,7 @@ WITH RECURSIVE t(k, v) USING KEY (k, max(v)) AS (
   SELECT 1, 1 UNION ALL SELECT k + 1 FROM t WHERE k < 3
 ) TABLE t;
 ----
-<REGEX>:^(db error: ERROR|Binder Error): Set operations can only apply to expressions with the same number of result columns\n$
+<REGEX>:^(db error: ERROR|Binder Error): Set operations can only apply to expressions with the same number of result columns\n(DETAIL: The first query returns 2 columns, this one 1\.\n)?$
 
 
 query

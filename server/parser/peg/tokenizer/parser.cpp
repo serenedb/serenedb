@@ -39,6 +39,12 @@ void ParserTokenizerBehavior::PushToken(idx_t start, idx_t end, TokenType type,
                             sql.substr(start, end - start), "\""),
                     CURSOR_POS(QueryLocation(start, 0)));
   }
+  if (type == TokenType::STRING_LITERAL && unterminated) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("unterminated dollar-quoted string at or near \"",
+                            sql.substr(start, end - start), "\""),
+                    CURSOR_POS(QueryLocation(start, 0)));
+  }
   if (type == TokenType::IDENTIFIER) {
     CheckName(start, end);
   }

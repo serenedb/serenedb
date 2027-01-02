@@ -488,11 +488,6 @@ std::string Literals(const std::vector<duckdb::Value>& values) {
                        });
 }
 
-[[noreturn]] void ThrowNoType(const LogicalType& type) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("ClickHouse has no type for ", type.ToString()));
-}
-
 }  // namespace
 
 ClickHouseEnum::ClickHouseEnum(std::span<const Entry> entries)
@@ -801,7 +796,9 @@ std::string ClickHouseTypeName(const LogicalType& type, bool nullable) {
           "Map(", ClickHouseTypeName(duckdb::MapType::KeyType(type), false),
           ", ", child_name(duckdb::MapType::ValueType(type)), ")");
       default:
-        ThrowNoType(type);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("ClickHouse has no type for ", type.ToString()));
     }
   }();
   return nullable && !IsCompound(type) ? absl::StrCat("Nullable(", name, ")")

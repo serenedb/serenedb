@@ -233,7 +233,7 @@ n
 statement error
 DROP MATERIALIZED VIEW IF EXISTS die_mv;
 ----
-db error: ERROR: syntax error at or near "MATERIALIZED"
+db error: ERROR: DROP MATERIALIZED VIEW is not supported by SereneDB yet
 
 
 statement error

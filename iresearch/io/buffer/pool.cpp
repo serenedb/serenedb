@@ -292,12 +292,6 @@ void BufferPool::CountEviction(const BlockMemory& memory) {
     1, std::memory_order_relaxed);
 }
 
-void BufferPool::ThrowEvictedDataUnderflow(idx_t size, idx_t evicted) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                  ERR_MSG("Released ", size, " evicted bytes, but only ",
-                          evicted, " were evicted"));
-}
-
 EvictionQueue& BufferPool::GetEvictionQueueForBlockMemory(
   const BlockMemory& memory) {
   const auto& group = QueueGroupFor(memory);
@@ -332,11 +326,11 @@ void BufferPool::ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes,
     failure = Reclaim(charge);
   }
   if (failure) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-      ERR_MSG("failed to allocate data of size ",
-              StringUtil::BytesToHumanReadableString(bytes), " (",
-              failure.full->Usage(), ")", irs::pg::kOutOfMemoryAdvice));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+                    ERR_MSG("failed to allocate data of size ",
+                            StringUtil::BytesToHumanReadableString(bytes), " (",
+                            failure.full->Usage(), ")"),
+                    ERR_HINT(irs::pg::kOutOfMemoryAdvice));
   }
 }
 
@@ -366,7 +360,8 @@ SharedBudget::Failure BufferPool::Reclaim(
         ERR_CODE(ERRCODE_OUT_OF_MEMORY),
         ERR_MSG("failed to free ",
                 StringUtil::BytesToHumanReadableString(failure.missing),
-                " of memory: ", error.Message(), irs::pg::kOutOfMemoryAdvice));
+                " of memory: ", error.Message()),
+        ERR_HINT(irs::pg::kOutOfMemoryAdvice));
     };
     try {
       return EvictAny(QueryContext(), failure, seen, requester);
@@ -589,8 +584,8 @@ void BufferPool::ChangeLimit(idx_t limit, const char* exception_postscript) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_OUT_OF_MEMORY),
       ERR_MSG("Failed to change memory limit to ", limit,
-              ": could not free up enough memory for the new limit",
-              exception_postscript, irs::pg::kOutOfMemoryAdvice));
+              ": could not free up enough memory for the new limit"),
+      ERR_DETAIL(exception_postscript), ERR_HINT(irs::pg::kOutOfMemoryAdvice));
   }
   GlobalObjectCache::Get().FollowMemoryLimit(limit);
 }

@@ -120,11 +120,7 @@ struct ReduceExecuteInfo {
     } else {
       Vector selected(source, source_sel, count);
       Vector cast(finished.GetType(), count);
-      std::string error;
-      if (!VectorOperations::DefaultTryCast(selected, cast, count, &error)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                        ERR_MSG("Failed to cast value: ", error));
-      }
+      VectorOperations::DefaultCast(selected, cast, count);
       finished.Append(cast, count, VectorAppendMode::ALLOW_RESIZE);
     }
     for (idx_t i = 0; i < count; i++) {

@@ -792,7 +792,8 @@ bool JsonScanGlobal::Claim(idx_t& unit, idx_t& begin) {
   return true;
 }
 
-static void ThrowJsonError(const std::string& message, idx_t line) {
+[[noreturn]] static void ThrowJsonError(const std::string& message,
+                                        idx_t line) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
     ERR_MSG(absl::StrReplaceAll(message, {{"{line}", absl::StrCat(line)}})));
@@ -812,7 +813,8 @@ void JsonScanGlobal::ThrowObjectSizeError(idx_t object_size) const {
     ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
     ERR_MSG("\"maximum_object_size\" of ", options.maximum_object_size,
             " bytes exceeded while reading file \"", source->Path(), "\" (>",
-            object_size, " bytes).\n Try increasing \"maximum_object_size\"."));
+            object_size, " bytes)"),
+    ERR_HINT("Try increasing \"maximum_object_size\"."));
 }
 
 JsonScan::JsonScan(JsonScanGlobal& global_p)
@@ -1096,12 +1098,11 @@ void JsonScan::SkipArrayStart() {
   if (data[cursor] != '[') {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-      ERR_MSG(
-        "Expected top-level JSON array with format='array', but first "
-        "character is '",
-        std::string_view(data + cursor, 1), "' in file \"",
-        global.source->Path(),
-        "\".\n Try setting format='auto' or format='newline_delimited'."));
+      ERR_MSG("Expected top-level JSON array with format='array', but first "
+              "character is '",
+              std::string_view(data + cursor, 1), "' in file \"",
+              global.source->Path(), "\""),
+      ERR_HINT("Try setting format='auto' or format='newline_delimited'."));
   }
   cursor++;
   SkipBlank();

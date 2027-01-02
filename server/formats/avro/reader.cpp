@@ -61,7 +61,7 @@ constexpr int64_t MAX_EMPTY_ITEMS = int64_t(1) << 32;
 
 //! A number that could not be read: longer than ten bytes, or running past the
 //! end of its block
-[[noreturn]] [[gnu::noinline]] [[gnu::cold]] void ThrowNumber(bool read) {
+[[noreturn]] void ThrowNumber(bool read) {
   ThrowData(read ? "a value runs past the end of its bytes"
                  : "a varint is longer than ten bytes");
 }

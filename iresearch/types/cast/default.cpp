@@ -83,15 +83,17 @@ bool DefaultCasts::NopCast(Vector& source, Vector& result, idx_t count,
 }
 
 void HandleCastError::AssignError(std::string_view error_message,
-                                  CastParameters& parameters, int errcode) {
+                                  CastParameters& parameters, int errcode,
+                                  std::string_view hint) {
   AssignError(error_message, parameters.error_message, errcode,
-              parameters.source_name, parameters.query_location);
+              parameters.source_name, parameters.query_location, hint);
 }
 
 void HandleCastError::AssignError(std::string_view error_message,
                                   std::string* error_message_ptr, int errcode,
                                   optional_ptr<const Identifier> source_name,
-                                  QueryLocation error_location) {
+                                  QueryLocation error_location,
+                                  std::string_view hint) {
   std::string_view column_prefix;
   std::string_view column;
   if (source_name && !source_name->empty()) {
@@ -101,10 +103,11 @@ void HandleCastError::AssignError(std::string_view error_message,
   if (!error_message_ptr) {
     THROW_SQL_ERROR(ERR_CODE(errcode),
                     ERR_MSG(error_message, column_prefix, column),
-                    CURSOR_POS(error_location));
+                    ERR_HINT(hint), CURSOR_POS(error_location));
   }
   if (error_message_ptr->empty()) {
-    *error_message_ptr = absl::StrCat(error_message, column_prefix, column);
+    *error_message_ptr = absl::StrCat(error_message, column_prefix, column,
+                                      hint.empty() ? "" : "\n", hint);
   }
 }
 
@@ -164,7 +167,8 @@ bool DefaultCasts::TryVectorNullCast(Vector& source, Vector& result,
   bool success = true;
   if (VectorOperations::HasNotNull(source)) {
     HandleCastError::AssignError(
-      TryCast::UnimplementedCastMessage(source.GetType(), result.GetType()),
+      TryCast::NoCastText(source.GetType().ToString(),
+                          result.GetType().ToString()),
       parameters, ERRCODE_CANNOT_COERCE);
     success = false;
   }

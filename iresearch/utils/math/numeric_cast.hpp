@@ -67,7 +67,7 @@ constexpr bool SAME_INTEGER_TYPE =
   !std::is_same_v<TA, bool>;
 
 template<typename TO, typename FROM>
-[[noreturn]] IRS_NO_INLINE void ThrowNumericCastError(FROM value) {
+[[noreturn]] void ThrowNumericCastError(FROM value) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INTERNAL_ERROR),
     ERR_MSG("Information loss on integer cast: value ", +value,

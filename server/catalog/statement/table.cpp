@@ -39,6 +39,7 @@
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -152,14 +153,6 @@ void RenameIn(StoredExpression& tree, Oid column, std::string_view name) {
   tree = std::move(renamed);
 }
 
-[[noreturn]] void ThrowNoColumn(const Object& relation, std::string_view name,
-                                std::string_view hint) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                  ERR_MSG("column \"", name, "\" of relation \"",
-                          relation.header.name, "\" does not exist"),
-                  ERR_HINT(hint));
-}
-
 }  // namespace
 
 const Column* ColumnNamed(const TableDefinition& table,
@@ -171,8 +164,8 @@ const Column& RequireColumn(const Object& table, std::string_view name) {
   const auto& definition = table.As<TableDefinition>();
   const auto* column = ColumnNamed(definition, name);
   if (!column) {
-    ThrowNoColumn(
-      table, name,
+    irs::ThrowNoColumn(
+      name, table.header.name,
       CaseHint(definition.columns | std::views::transform(&Column::name),
                name));
   }
@@ -190,8 +183,8 @@ Oid RequireColumnOf(duckdb::ClientContext& context, const Object& relation,
   const auto it = absl::c_find_if(
     columns, [&](const ViewColumn& column) { return column.name == name; });
   if (it == columns.end()) {
-    ThrowNoColumn(
-      relation, name,
+    irs::ThrowNoColumn(
+      name, relation.header.name,
       CaseHint(columns | std::views::transform(&ViewColumn::name), name));
   }
   return it->oid;
@@ -375,23 +368,6 @@ void RefuseOptionOfTable(std::string_view name) {
                                  : "Set it in CREATE TABLE ... WITH (",
                name, " = ...)."));
   }
-}
-
-void ThrowCannotTruncate(const Object& table, const Object* referencing) {
-  const auto& name = table.header.name;
-  if (!referencing) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("cannot truncate a table referenced in a foreign key constraint"),
-      ERR_DETAIL("Another table references \"", name, "\"."));
-  }
-  const auto& other = referencing->header.name;
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-    ERR_MSG("cannot truncate a table referenced in a foreign key constraint"),
-    ERR_DETAIL("Table \"", other, "\" references \"", name, "\"."),
-    ERR_HINT("Truncate table \"", other,
-             "\" at the same time, or use TRUNCATE ... CASCADE."));
 }
 
 Options NewDatabaseOptions(duckdb::ClientContext& context,

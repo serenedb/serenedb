@@ -1,0 +1,803 @@
+control substitution on
+
+statement ok
+CREATE TABLE ed_t (a int, b int, s text);
+
+
+statement ok
+INSERT INTO ed_t VALUES (1, 2, 'x');
+
+
+statement error
+SELECT date_trunc('fortnight', TIMESTAMP '2024-01-01');
+----
+db error: ERROR: unit "fortnight" not recognized
+HINT: The units are microseconds, milliseconds, second, minute, hour, day, week, month, quarter, year, decade, century and millennium; extract() also takes epoch, dow, isodow, doy, isoyear, yearweek, era, julian, timezone, timezone_hour and timezone_minute.
+
+
+statement error
+SELECT extract(fortnight FROM TIMESTAMP '2024-01-01');
+----
+db error: ERROR: unit "fortnight" not recognized
+HINT: The units are microseconds, milliseconds, second, minute, hour, day, week, month, quarter, year, decade, century and millennium; extract() also takes epoch, dow, isodow, doy, isoyear, yearweek, era, julian, timezone, timezone_hour and timezone_minute.
+
+
+statement error
+SELECT date_trunc('timezone', TIMESTAMP '2024-01-01');
+----
+db error: ERROR: unit "timezone" not supported by date_trunc()
+
+
+statement error
+SELECT date_diff('timezone_hour', DATE '2024-01-01', DATE '2024-01-02');
+----
+db error: ERROR: unit "timezone_hour" not supported by date_diff()
+
+
+statement error
+SELECT date_sub('era', DATE '2024-01-01', DATE '2024-01-02');
+----
+db error: ERROR: unit "era" not supported by date_sub()
+
+
+statement error
+SELECT '3 fortnights'::interval;
+----
+db error: ERROR: Could not convert string '3 fortnights' to INTERVAL: "fortnights" is not a unit of time
+
+
+statement error
+SELECT '3 days 2 doy'::interval;
+----
+db error: ERROR: Could not convert string '3 days 2 doy' to INTERVAL: "doy" is not a unit of time
+
+
+statement error
+SELECT time_bucket(INTERVAL '0 days', TIMESTAMP '2024-01-01');
+----
+db error: ERROR: the bucket width of time_bucket() must be greater than 0
+
+
+statement error
+SELECT * FROM generate_series(1, 10, 0);
+----
+db error: ERROR: the step of generate_series() must not be 0
+
+
+statement error
+SELECT * FROM generate_series(TIMESTAMP '2024-01-01', TIMESTAMP '2024-01-02', INTERVAL '0 days');
+----
+db error: ERROR: the step of generate_series() must not be 0
+
+
+statement error
+SELECT * FROM range(1, 10, 0);
+----
+db error: ERROR: the step of range() must not be 0
+
+
+statement error
+SELECT * FROM repeat(1, -1);
+----
+db error: ERROR: Repeat second parameter cannot be less than 0
+
+
+statement error
+SELECT factorial(100);
+----
+db error: ERROR: factorial(100) is out of range
+
+
+statement error
+SELECT binom(131, 65);
+----
+db error: ERROR: binom(131, 65) is out of range
+
+
+statement error
+SELECT [1, 'x'::text, DATE '2024-01-01'];
+----
+db error: ERROR: list elements have different types: INTEGER and VARCHAR
+DETAIL: In list_value(T, T, T) -> T[], T is INTEGER; it can't be VARCHAR too.
+
+
+statement error
+SELECT ARRAY[ARRAY[1], ARRAY['hello'::text]];
+----
+db error: ERROR: list elements have different types: INTEGER[] and VARCHAR[]
+DETAIL: In list_value(T, T) -> T[], T is INTEGER[]; it can't be VARCHAR[] too.
+
+
+statement error
+SELECT list_has_any([1], ['a'::text]);
+----
+db error: ERROR: arguments of list_has_any() have different types: INTEGER and VARCHAR
+DETAIL: In list_has_any(T[], T[]) -> BOOLEAN, T is INTEGER; it can't be VARCHAR too.
+
+
+statement error
+SELECT list_zip([1], 2);
+----
+db error: ERROR: list_zip() needs lists, but argument 2 is INTEGER
+
+
+statement error
+SELECT enum_range(1);
+----
+db error: ERROR: enum_range() needs an enum, not INTEGER
+
+
+statement error
+SELECT enum_first(NULL);
+----
+db error: ERROR: enum_first() needs an enum, not NULL
+
+
+statement error
+SELECT enum_range_boundary('a'::text, 'b'::text);
+----
+db error: ERROR: enum_range_boundary() needs an enum, not VARCHAR
+
+
+statement error
+SELECT decode('\xff'::blob);
+----
+db error: ERROR: Failure in decode: could not convert blob to UTF8 string, the blob contained invalid UTF8 characters
+HINT: Use try(decode(BLOB)) to return NULL and continue instead of returning an error. Specify decode(BLOB, 'replace') to replace invalid characters with '?'. Specify decode(BLOB, 'ignore') to remove invalid characters when encountered.
+
+
+statement error
+SELECT decode('\xff'::blob, 'strict');
+----
+db error: ERROR: Failure in decode: could not convert blob to UTF8 string, the blob contained invalid UTF8 characters
+HINT: Use try(decode(BLOB)) to return NULL and continue instead of returning an error. Specify decode(BLOB, 'replace') to replace invalid characters with '?'. Specify decode(BLOB, 'ignore') to remove invalid characters when encountered.
+
+
+statement error
+SELECT json_transform('[1]', '[1,2]');
+----
+db error: ERROR: an array in a JSON structure must have exactly one element, not 2
+
+
+statement error
+SELECT ('abcdef')[1:4:2];
+----
+db error: ERROR: Slice with steps has not been implemented for string types
+HINT: You can consider rewriting your query as follows: SELECT array_to_string(str_split(string, '')[begin:end:step], '');
+
+
+statement error
+SELECT 1 / 0;
+----
+db error: ERROR: Division by zero in expression (1 / 0). Use TRY(...) to return NULL for this expression.
+
+
+statement error
+SELECT a / (b - 2) FROM ed_t;
+----
+db error: ERROR: Division by zero in expression (a / (b - 2)). Use TRY(...) to return NULL for this expression.
+
+
+statement error
+SELECT 7 // 0;
+----
+db error: ERROR: Division by zero in expression (7 / 0). Use TRY(...) to return NULL for this expression.
+
+
+statement error
+SELECT position(' // ' IN s) / (i - i) FROM (VALUES ('a // b', 1)) AS t(s, i);
+----
+db error: ERROR: Division by zero in expression ("position"(s, ' // ') / CAST((i - i) AS BIGINT)). Use TRY(...) to return NULL for this expression.
+
+
+statement error
+SELECT '[1, 2'::int[];
+----
+db error: ERROR: Type VARCHAR with value '[1, 2' can't be cast to the destination type INTEGER[]: a closing ] is missing
+
+
+statement error
+SELECT '[1, 2'::int[3];
+----
+db error: ERROR: Type VARCHAR with value '[1, 2' can't be cast to the destination type INTEGER[3]: a closing ] is missing
+
+
+statement error
+SELECT '[1, 2]'::int[3];
+----
+db error: ERROR: Type VARCHAR with value '[1, 2]' can't be cast to the destination type INTEGER[3], the size of the array must match the destination type
+
+
+statement error
+SELECT '{a: 1'::struct(a int);
+----
+db error: ERROR: Type VARCHAR with value '{a: 1' can't be cast to the destination type STRUCT(a INTEGER): a closing } is missing
+
+
+statement error
+SELECT 'a: 1'::struct(a int);
+----
+db error: ERROR: Type VARCHAR with value 'a: 1' can't be cast to the destination type STRUCT(a INTEGER): it must start with { or (
+
+
+statement error
+SELECT 'x'::map(text, int);
+----
+db error: ERROR: Type VARCHAR with value 'x' can't be cast to the destination type MAP(VARCHAR, INTEGER): it must start with {
+
+
+statement error
+SELECT DATE '2024-01-01' + DATE '2024-01-02';
+----
+db error: ERROR: No function matches the given name and argument types '+(DATE, DATE)'
+DETAIL: Candidate functions:
+	"+"("left" DATE, "right" INTEGER, /) -> DATE
+	"+"("left" INTEGER, "right" DATE, /) -> DATE
+	"+"("left" DATE, "right" INTERVAL, /) -> TIMESTAMP
+	"+"("left" INTERVAL, "right" DATE, /) -> TIMESTAMP
+	"+"("left" TIME, "right" DATE, /) -> TIMESTAMP
+	"+"("left" DATE, "right" TIME, /) -> TIMESTAMP
+	"+"("left" TIME WITH TIME ZONE, "right" DATE, /) -> TIMESTAMP WITH TIME ZONE
+	"+"("left" DATE, "right" TIME WITH TIME ZONE, /) -> TIMESTAMP WITH TIME ZONE
+HINT: You might need to add explicit type casts.
+
+
+statement error
+SELECT s + 1.5 FROM ed_t;
+----
+db error: ERROR: No function matches the given name and argument types '+(VARCHAR, DECIMAL(2,1))'
+DETAIL: Candidate functions:
+	"+"("left" DECIMAL, "right" DECIMAL, /) -> DECIMAL
+HINT: You might need to add explicit type casts.
+
+
+statement error
+SELECT upper(1, 2, 3);
+----
+db error: ERROR: No function matches the given name and argument types 'upper(INTEGER_LITERAL, INTEGER_LITERAL, INTEGER_LITERAL)'
+DETAIL: Candidate functions:
+	upper(string VARCHAR) -> VARCHAR
+HINT: You might need to add explicit type casts.
+
+
+statement error
+SELECT 1::uuid;
+----
+db error: ERROR: cannot cast INTEGER to UUID
+
+
+statement error
+SELECT 300::tinyint;
+----
+db error: ERROR: Type INT32 with value 300 can't be cast because the value is out of range for the destination type INT8
+
+
+statement error
+SELECT 2147483647 + 1;
+----
+db error: ERROR: Overflow in addition of INT32 (2147483647 + 1)!
+
+
+statement error
+SELECT 'abc'::int;
+----
+db error: ERROR: Could not convert string 'abc' to INT32
+
+
+statement error
+SELECT 'maybe'::boolean;
+----
+db error: ERROR: Could not convert string 'maybe' to BOOL
+
+
+statement error
+SELECT a, count(*) FROM ed_t;
+----
+db error: ERROR: column "a" must appear in the GROUP BY clause or must be part of an aggregate function
+HINT: Either add it to the GROUP BY list, or use ANY_VALUE("a") if the exact value of "a" is not important.
+
+
+statement error
+SELECT a, count(*) FROM ed_t GROUP BY ALL ORDER BY s;
+----
+db error: ERROR: column "s" must appear in the GROUP BY clause or must be part of an aggregate function
+HINT: GROUP BY ALL will only group entries in the SELECT list. Add it to the SELECT list or GROUP BY this entry explicitly.
+
+
+statement error
+SELECT list(a ORDER BY 'x') FROM ed_t;
+----
+db error: ERROR: ORDER BY non-integer literal has no effect
+HINT: Perhaps you misplaced ORDER BY; ORDER BY must appear after all regular arguments of the aggregate. SET order_by_non_integer_literal=true to allow this behavior.
+
+
+statement error
+SELECT a FROM ed_t ORDER BY 'x';
+----
+db error: ERROR: ORDER BY non-integer literal has no effect
+HINT: SET order_by_non_integer_literal=true to allow this behavior.
+
+
+statement error
+CREATE VIEW ed_v AS PIVOT ed_t ON s USING sum(a);
+----
+db error: ERROR: PIVOT statements with pivot elements extracted from the data cannot be used in views
+HINT: In order to use PIVOT in a view the PIVOT values must be manually specified, e.g.: PIVOT ... ON s IN (val1, val2, ...)
+
+
+statement error
+MERGE INTO ed_t USING (SELECT 5 AS a) AS n ON ed_t.a = n.a WHEN NOT MATCHED THEN UPDATE SET b = 1;
+----
+db error: ERROR: WHEN NOT MATCHED (BY TARGET) cannot be combined with UPDATE or DELETE actions - as there is no corresponding row in the target to update or delete
+HINT: Did you mean to use WHEN MATCHED or WHEN NOT MATCHED BY SOURCE?
+
+
+statement error
+INSERT INTO ed_t BY NAME DEFAULT VALUES;
+----
+db error: ERROR: INSERT BY NAME cannot be combined with DEFAULT VALUES
+
+
+statement error
+SELECT 1 UNION ALL SELECT 2, 3;
+----
+db error: ERROR: Set operations can only apply to expressions with the same number of result columns
+DETAIL: The first query returns 1 column, this one 2.
+
+
+statement error
+SELECT 1, 2 UNION SELECT 3;
+----
+db error: ERROR: Set operations can only apply to expressions with the same number of result columns
+DETAIL: The first query returns 2 columns, this one 1.
+
+
+statement error
+WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n, n FROM r) SELECT * FROM r;
+----
+db error: ERROR: Set operations can only apply to expressions with the same number of result columns
+DETAIL: The first query returns 1 column, this one 2.
+
+
+statement error
+SELECT * FROM ed_t TABLESAMPLE BERNOULLI (150);
+----
+db error: ERROR: the sample percentage must be between 0 and 100, not 150
+
+
+statement error
+SELECT * FROM read_csv(ed_file);
+----
+db error: ERROR: Referenced column "ed_file" not found in FROM clause!
+HINT: Write a text argument in single quotes: 'ed_file'.
+
+
+statement error
+SELECT * FROM ed_t, read_csv(ed_t.s);
+----
+db error: ERROR: Table function "read_csv" does not support lateral join column parameters - cannot use column "ed_t.s" in this context
+DETAIL: The function only supports literals as parameters.
+
+
+statement error
+SELECT * FROM read_csv('http://localhost/*.csv');
+----
+db error: ERROR: Globs (`*`) for generic HTTP files are not supported
+HINT: Consider `SET allow_asterisks_in_http_paths = true;` to allow this behaviour.
+
+
+statement error
+EXPLAIN (EVERYTHING) SELECT 1;
+----
+db error: ERROR: unrecognized EXPLAIN option "everything"
+HINT: The options are ANALYZE, BUFFERS, COSTS, FORMAT, GENERIC_PLAN, MEMORY, SERIALIZE, SETTINGS, SQL, SUMMARY, TIMING, VERBOSE and WAL.
+
+
+statement error
+COPY ed_t TO '${__TEST_DIR__}/ed.out' (FORMAT);
+----
+db error: ERROR: FORMAT requires a parameter, e.g. FORMAT 'csv', 'parquet'
+
+
+statement error
+EXPORT DATABASE '${__TEST_DIR__}/ed_export' (FORMAT);
+----
+db error: ERROR: FORMAT requires a parameter, e.g. FORMAT 'csv', 'parquet'
+
+
+statement error
+COPY (SELECT 1 AS "a b") TO '${__TEST_DIR__}/ed.avro';
+----
+db error: ERROR: Invalid Avro identifier "a b": field names have to match the regex [A-Za-z_][A-Za-z0-9_]*, or set SANITIZE_FIELD_NAMES
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/ed.geojson' (FORMAT GEOJSON);
+----
+db error: ERROR: COPY ... TO ... (FORMAT GEOJSON) requires a GEOMETRY column, but none of the columns being written has type GEOMETRY
+HINT: Use GEOMETRY_COLUMN NULL to write features without a geometry instead.
+
+
+statement ok
+COPY (SELECT 1 AS a, 2 AS b) TO '${__TEST_DIR__}/ed_1.parquet';
+
+
+statement ok
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/ed_2.parquet';
+
+
+statement error
+SELECT * FROM read_parquet(['${__TEST_DIR__}/ed_1.parquet', '${__TEST_DIR__}/ed_2.parquet']);
+----
+db error: ERROR: Failed to read file "<slt:ignore>/ed_2.parquet": schema mismatch in glob: column "b" was read from the original file "<slt:ignore>/ed_1.parquet", but could not be found in file "<slt:ignore>/ed_2.parquet"
+DETAIL: Candidate names: a
+HINT: If you are trying to read files with different schemas, try setting union_by_name=True
+
+
+statement ok
+COPY (SELECT repeat('x', 100) AS a) TO '${__TEST_DIR__}/ed_text.csv';
+
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/ed_text.csv');
+----
+db error: ERROR: "<slt:ignore>/ed_text.csv" is not a Parquet file
+DETAIL: The file does not end with "PAR1" or "PARE".
+
+
+statement ok
+COPY (SELECT '[1, 2, 3]') TO '${__TEST_DIR__}/ed_array.json' (FORMAT csv, HEADER false, QUOTE '');
+
+
+statement error
+SELECT * FROM read_json('${__TEST_DIR__}/ed_array.json', records = true);
+----
+db error: ERROR: json_read expected records, but got non-record JSON instead
+HINT: Try setting records='auto' or records='false'.
+
+
+statement error
+SELECT * FROM read_json('${__TEST_DIR__}/ed_text.csv', format = 'array');
+----
+db error: ERROR: Expected top-level JSON array with format='array', but first character is 'x' in file "<slt:ignore>/ed_text.csv"
+HINT: Try setting format='auto' or format='newline_delimited'.
+
+
+statement error
+SELECT * FROM read_csv('${__TEST_DIR__}/ed_text.csv', encoding = 'klingon');
+----
+db error: ERROR: The CSV Reader does not support the encoding: "klingon"
+DETAIL: The currently supported encodings are: utf-8, latin-1, utf-16, utf-16le, utf-16be, utf-32, utf-32le, utf-32be
+
+
+statement error
+SELECT * FROM read_csv('${__TEST_DIR__}/ed_text.csv', hedaer = true);
+----
+db error: ERROR: Invalid named parameter "hedaer" for function read_csv
+HINT: Did you mean "header"?
+
+
+statement error
+SELECT * FROM read_text('${__TEST_DIR__}/ed_text.csv', nothing = true);
+----
+db error: ERROR: Invalid named parameter "nothing" for function read_text
+
+
+statement error
+SET memory_limit = 'abc';
+----
+db error: ERROR: invalid value for parameter "memory_limit": "abc"
+HINT: Memory must have a number (e.g. 1GB)
+
+
+statement ok
+SET memory_limit = '-1GB';
+
+
+statement error
+SET threads = 0;
+----
+db error: ERROR: invalid value for parameter "threads": "0"
+HINT: There must be at least 1 thread.
+
+
+statement error
+SET memory_limt = '1GB';
+----
+db error: ERROR: unrecognized configuration parameter "memory_limt"
+HINT: Did you mean "memory_limit"?
+
+
+statement error
+SET zzz_nothing_like_it = 1;
+----
+db error: ERROR: unrecognized configuration parameter "zzz_nothing_like_it"
+HINT: Did you mean "pivot_limit"?
+
+
+statement error
+SET TimeZone = 'Europ/Berlin';
+----
+db error: ERROR: invalid value for parameter "TimeZone": "Europ/Berlin"
+HINT: Candidate time zones: "Europe/Berlin", "Europe/Dublin", "Europe/Lisbon", "Europe/Riga", "Europe/Tallinn"
+
+
+statement error
+SELECT TIMESTAMPTZ '2024-01-01 00:00:00+00' AT TIME ZONE 'Europ/Berlin';
+----
+db error: ERROR: Unknown TimeZone 'Europ/Berlin'!
+HINT: Candidate time zones: "Europe/Berlin", "Europe/Dublin", "Europe/Lisbon", "Europe/Riga", "Europe/Tallinn"
+
+
+statement error
+SELECT TIMESTAMPTZ '2024-01-01 00:00:00+00' AT TIME ZONE 'Mars/Olympus';
+----
+db error: ERROR: Unknown TimeZone 'Mars/Olympus'!
+HINT: Candidate time zones: "Asia/Omsk", "Asia/Tomsk", "Asia/Colombo", "Asia/Thimphu", "Asia/Yakutsk"
+
+
+statement error
+SELECT '2024-01-01 00:00:00 Europ/Berlin'::timestamptz;
+----
+db error: ERROR: Unknown TimeZone 'Europ/Berlin'!
+HINT: Candidate time zones: "Europe/Berlin", "Europe/Dublin", "Europe/Lisbon", "Europe/Riga", "Europe/Tallinn"
+
+
+query
+SELECT TRY_CAST('2024-01-01 00:00:00 Europ/Berlin' AS timestamptz) AS t;
+----
+t
+NULL
+
+
+statement ok
+SELECT COLUMNS('aa') FROM (SELECT 1 AS aab);
+
+
+statement error
+SELECT COLUMNS('indxe.*') FROM (SELECT 1 AS index1, 2 AS other);
+----
+db error: ERROR: No matching columns found that match regex "indxe.*"
+HINT: Did you mean "index1"?
+
+
+statement error
+SELECT COLUMNS('zzz') FROM ed_t;
+----
+db error: ERROR: No matching columns found that match regex "zzz"
+HINT: Did you mean "a", "b", "s"?
+
+
+statement error
+INSERT INTO ed_t (a, bb) VALUES (1, 2);
+----
+db error: ERROR: column "bb" of relation "ed_t" does not exist
+HINT: Did you mean "b"?
+
+
+statement error
+SELECT * FROM ed_tt;
+----
+db error: ERROR: relation "ed_tt" does not exist
+HINT: Did you mean "ed_t"?
+
+
+statement error
+SELECT * FROM ed_something_else;
+----
+db error: ERROR: relation "ed_something_else" does not exist
+HINT: Did you mean "ed_t"?
+
+
+statement error
+SELECT * FROM ed_t_of_last_year;
+----
+db error: ERROR: relation "ed_t_of_last_year" does not exist
+HINT: Did you mean "ed_t"?
+
+
+statement error
+ATTACH 'x' AS ed_db (TYPE mysql);
+----
+db error: ERROR: unknown database type "mysql"
+HINT: The types are clickhouse, iceberg, postgres, serenedb.
+
+
+statement error
+CREATE SERVER ed_server FOREIGN DATA WRAPPER postgres_fdw OPTIONS (hosst 'x');
+----
+db error: ERROR: invalid option "hosst"
+HINT: Perhaps you meant the option "host".
+
+
+statement error
+CREATE SERVER ed_server FOREIGN DATA WRAPPER postgres_fdw OPTIONS (nothing 'x');
+----
+db error: ERROR: invalid option "nothing"
+HINT: Perhaps you meant the option "options".
+
+
+statement ok
+CREATE FUNCTION ed_f(a int) RETURNS int LANGUAGE sql AS 'SELECT a';
+
+
+statement error
+SELECT ed_f('x'::text);
+----
+db error: ERROR: Function ed_f() does not support the supplied arguments
+DETAIL: Candidate functions:
+	ed_f(a INTEGER)
+HINT: You might need to add explicit type casts.
+
+
+statement error
+SELECT 'x'::decimal(1, 2, 3);
+----
+db error: ERROR: Type "decimal" does not accept type parameters (INTEGER, INTEGER, INTEGER)
+DETAIL: Candidate definitions:
+	decimal()
+	decimal(width BIGINT, scale BIGINT := 0)
+
+
+statement ok
+CREATE FUNCTION ed_g(a int, b int DEFAULT 1) RETURNS int LANGUAGE sql AS 'SELECT a';
+
+
+statement ok
+CREATE FUNCTION ed_g(a int, b text DEFAULT 'x') RETURNS int LANGUAGE sql AS 'SELECT a';
+
+
+statement error
+SELECT ed_g(1);
+----
+db error: ERROR: Function ed_g() has multiple overloads that match the supplied arguments
+DETAIL: Candidate functions:
+	ed_g(a INTEGER, b INTEGER := 1)
+	ed_g(a INTEGER, b VARCHAR := 'x')
+HINT: In order to select one, please supply all arguments by name, and/or add explicit type casts.
+
+
+statement ok
+CREATE FUNCTION ed_next(x int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT x + 1';
+
+
+statement ok
+CREATE TABLE ed_used (a int);
+
+
+statement ok
+CREATE VIEW ed_used_v AS SELECT ed_next(a) AS n FROM ed_used;
+
+
+statement error
+ALTER TABLE ed_used ALTER COLUMN a TYPE text;
+----
+db error: ERROR: cannot alter table "ed_used" because view ed_used_v does not fit it any more
+DETAIL: Function ed_next() does not support the supplied arguments
+Candidate functions:
+	ed_next(x INTEGER)
+HINT: You might need to add explicit type casts.
+
+
+statement ok
+CREATE JOB ed_job EVERY INTERVAL '1 day' AS SELECT upper(1, 2);
+
+
+statement error
+EXECUTE JOB ed_job;
+----
+db error: ERROR: No function matches the given name and argument types 'upper(INTEGER_LITERAL, INTEGER_LITERAL)'
+DETAIL: Candidate functions:
+	upper(string VARCHAR) -> VARCHAR
+HINT: You might need to add explicit type casts.
+
+
+query
+SELECT translate(error, E'\n\t', '| ') AS error FROM sdb_job_runs() WHERE database_name = current_database() AND job_name = 'ed_job';
+----
+error
+No function matches the given name and argument types 'upper(INTEGER_LITERAL, INTEGER_LITERAL)'|DETAIL: Candidate functions:| upper(string VARCHAR) -> VARCHAR|HINT: You might need to add explicit type casts.
+
+
+statement error
+SELECT json_transform_strict('{"t": "2024-01-01 00:00:00 Europ/Berlin"}', '{"t": "TIMESTAMPTZ"}');
+----
+db error: ERROR: Unknown TimeZone 'Europ/Berlin'!
+Candidate time zones: "Europe/Berlin", "Europe/Dublin", "Europe/Lisbon", "Europe/Riga", "Europe/Tallinn"
+ If this error occurred during read_json, line/object number information is approximate
+
+
+statement error
+WITH RECURSIVE r(a, b) USING KEY (a, max(b), max(b)) AS (SELECT 1, 2 UNION SELECT a, b FROM r WHERE a < 1) SELECT * FROM r;
+----
+db error: ERROR: Column "b" referenced multiple times in USING KEY clause
+HINT: Try using an alias for one of the aggregates.
+
+
+statement ok
+CREATE TYPE ed_mood AS ENUM ('a');
+
+
+statement error
+ALTER TYPE _ed_mood RENAME TO ed_other;
+----
+db error: ERROR: cannot alter array type ed_mood[]
+HINT: You can alter type ed_mood, which will alter the array type as well.
+
+
+statement error
+DROP TYPE _ed_mood;
+----
+db error: ERROR: cannot drop type ed_mood[] because type ed_mood requires it
+HINT: You can drop type ed_mood instead.
+
+
+statement error
+SET TIME ZONE 200;
+----
+db error: ERROR: invalid value for parameter "TimeZone": "200"
+DETAIL: UTC timezone offset is out of range.
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/ed.avro' (ROOT_NAME 'a b');
+----
+db error: ERROR: 'a b' is not a valid Avro identifier
+DETAIL: The identifier has to match the regex: [A-Za-z_][A-Za-z0-9_]*
+
+
+statement error
+SELECT ST_AsMVT(t) FROM (SELECT ST_Point(1, 2) AS geom, DATE '2020-01-01' AS d) t;
+----
+db error: ERROR: ST_AsMVT: property column "d" has unsupported type "DATE"
+DETAIL: Only the following property types are supported: VARCHAR, FLOAT, DOUBLE, INTEGER, BIGINT, BOOLEAN
+
+
+statement error
+SELECT list_slice([1, 2, 3], 1, 2, 0);
+----
+db error: ERROR: Slice step cannot be zero
+
+
+statement error (22004)
+SELECT ai_embed('x', NULL);
+
+
+statement error (22P02)
+SELECT json_transform('{}', '{"a": "INTEGER", "a": "INTEGER"}');
+
+
+statement error (22004)
+SELECT regexp_matches('a', 'a', NULL::text);
+
+
+statement error (42601)
+COPY ed_t TO '${__TEST_DIR__}/ed.out' (FORMAT);
+
+
+statement error (42601)
+EXPORT DATABASE '${__TEST_DIR__}/ed_export' (FORMAT);
+
+
+statement error (22023)
+COPY ed_t TO '${__TEST_DIR__}/ed.csv' (FORMAT csv, FORCE_QUOTE);
+
+
+statement error (22023)
+SELECT * FROM read_csv('${__TEST_DIR__}/ed_text.csv', nullstr = []);
+
+
+statement error (42809)
+SELECT upper('x' IGNORE NULLS);
+
+
+statement error (42601)
+ALTER ROLE CURRENT_USER SET search_path = 1 + 1;
+
+
+statement error (0A000)
+SELECT bm25(ed_t.tableoid) FROM ed_t;
+
+
+statement error (22023)
+SET threads = 'abc';

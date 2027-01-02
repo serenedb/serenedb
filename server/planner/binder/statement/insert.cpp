@@ -66,6 +66,7 @@
 #include "server/parser/tableref/expression_list.hpp"
 #include "server/parser/tableref/subquery.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/body_error.hpp"
 #include "server/planner/column_qualifier.hpp"
 #include "server/planner/definition_recorder.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -536,6 +537,11 @@ std::unique_ptr<TableRef> ExcludedRows(std::unique_ptr<SelectNode> rows) {
     std::make_unique<SelectStatement>(std::move(rows)), Identifier{kExcluded});
 }
 
+QueryLocation ValueLocation(
+  std::span<const std::unique_ptr<ParsedExpression>> row, size_t value) {
+  return value < row.size() ? row[value]->GetQueryLocation() : QueryLocation{};
+}
+
 bool ReadsOnlyColumns(const LogicalOperator& op) {
   return op.type == LogicalOperatorType::LOGICAL_PROJECTION &&
          absl::c_all_of(op.expressions, [](const auto& expression) {
@@ -657,7 +663,9 @@ void Binder::BindValuesList(ExpressionListRef& values,
                             std::span<const uint32_t> columns,
                             RowIndexes& indexes) {
   SDB_ASSERT(!values.values.empty());
-  CheckInsertCount(target, columns.size(), values.values.front().size());
+  const auto& first = values.values.front();
+  WithLocation(ValueLocation(first, columns.size()),
+               [&] { CheckInsertCount(target, columns.size(), first.size()); });
   OmitServerDefaults(target, columns, values.values, indexes);
   values.expected_types.resize(columns.size());
   values.expected_names.resize(columns.size());
@@ -1185,7 +1193,7 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
         "statement");
     }
     if (node.default_values) {
-      refuse("INSERT BY NAME cannot be combined with with DEFAULT VALUES");
+      refuse("INSERT BY NAME cannot be combined with DEFAULT VALUES");
     }
     if (!node.columns.empty()) {
       refuse("INSERT BY NAME cannot be combined with an explicit column list");
@@ -1201,17 +1209,23 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
     }
     if (values) {
       const auto& rows = values->values;
-      return ColumnsOfValues(target, rows.front().size(), [&](size_t value) {
-        return absl::c_all_of(rows, [&](const auto& row) {
-          return row[value]->GetExpressionType() ==
-                 ExpressionType::VALUE_DEFAULT;
+      const auto extra = ValueLocation(rows.front(), target.listed.size());
+      return WithLocation(extra, [&] {
+        return ColumnsOfValues(target, rows.front().size(), [&](size_t value) {
+          return absl::c_all_of(rows, [&](const auto& row) {
+            return row[value]->GetExpressionType() ==
+                   ExpressionType::VALUE_DEFAULT;
+          });
         });
       });
     }
     if (node.select_statement) {
       bind_source();
-      return ColumnsOfValues(target, source.types.size(),
-                             [](size_t) { return false; });
+      return WithLocation(
+        OutputLocation(*source.plan, target.listed.size()), [&] {
+          return ColumnsOfValues(target, source.types.size(),
+                                 [](size_t) { return false; });
+        });
     }
     return {};
   }();
@@ -1245,7 +1259,9 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
     if (!source_binder) {
       bind_source();
     }
-    CheckInsertCount(target, columns.size(), source.types.size());
+    WithLocation(OutputLocation(*source.plan, columns.size()), [&] {
+      CheckInsertCount(target, columns.size(), source.types.size());
+    });
     TypeBareParameters(source, [&](idx_t i) {
       return target.KeepsGivenType(columns[i])
                ? LogicalType{LogicalTypeId::UNKNOWN}

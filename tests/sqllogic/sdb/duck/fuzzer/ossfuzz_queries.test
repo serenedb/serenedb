@@ -13,14 +13,22 @@ t	t
 statement error
 seLect+inteRval''minute+pct+inte;
 ----
-db error: ERROR: No function matches the given name and argument types '+(INTERVAL)'. You might need to add explicit type casts.<slt:ignore>
+db error: ERROR: No function matches the given name and argument types '+(INTERVAL)'
+DETAIL: Candidate functions:
+	"+"("left" INTERVAL, "right" INTERVAL, /) -> INTERVAL
+	"+"("left" INTERVAL, "right" DATE, /) -> TIMESTAMP
+	"+"("left" INTERVAL, "right" TIME, /) -> TIME
+	"+"("left" INTERVAL, "right" TIMESTAMP, /) -> TIMESTAMP
+	"+"("left" INTERVAL, "right" TIME WITH TIME ZONE, /) -> TIME WITH TIME ZONE
+	"+"("left" INTERVAL, "right" TIMESTAMP WITH TIME ZONE, /) -> TIMESTAMP WITH TIME ZONE
+HINT: You might need to add explicit type casts.
 
 
 statement error
 SElECT list'';
 ----
 db error: ERROR: Type "list" requires type parameters
-	Candidate definitions:
+DETAIL: Candidate definitions:
 	list(child TYPE)
 
 
@@ -35,12 +43,13 @@ onlyif pg-wire-extended
 statement error
 SELECT?[5e6];
 ----
-db error: ERROR: No function matches the given name and argument types 'array_extract(UNKNOWN, DOUBLE)'. You might need to add explicit type casts.
-	Candidate functions:
+db error: ERROR: No function matches the given name and argument types 'array_extract(UNKNOWN, DOUBLE)'
+DETAIL: Candidate functions:
 	array_extract(list T[], index BIGINT) -> T
 	array_extract(string VARCHAR, index BIGINT) -> VARCHAR
 	array_extract("struct" STRUCT, entry VARCHAR) -> ANY
 	array_extract("tuple" TUPLE, index BIGINT) -> ANY
+HINT: You might need to add explicit type casts.
 
 
 statement error
@@ -117,7 +126,7 @@ statement error
 SELECT list'';
 ----
 db error: ERROR: Type "list" requires type parameters
-	Candidate definitions:
+DETAIL: Candidate definitions:
 	list(child TYPE)
 
 
@@ -172,7 +181,7 @@ db error: ERROR: Expected a single SELECT statement
 statement error
 select struct'';
 ----
-db error: ERROR: Type VARCHAR with value '' can't be cast to the destination type STRUCT
+db error: ERROR: Type VARCHAR with value '' can't be cast to the destination type STRUCT: it must start with { or (
 
 
 statement ok
@@ -181,9 +190,10 @@ Summarize select-170141183460469231731687303715884105728;
 statement error
 select(select(current_catalog(a)));
 ----
-db error: ERROR: Function "current_catalog"() does not support the supplied arguments. You might need to add explicit type casts.
-Candidate functions:
+db error: ERROR: Function "current_catalog"() does not support the supplied arguments
+DETAIL: Candidate functions:
 	"current_catalog"()
+HINT: You might need to add explicit type casts.
 
 
 statement error

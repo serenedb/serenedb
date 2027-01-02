@@ -51,17 +51,15 @@
 
 namespace duckdb {
 
-void TryCast::ThrowUnimplemented(PhysicalType source, PhysicalType target) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_CANNOT_COERCE),
-    ERR_MSG("Unimplemented type for cast (", magic_enum::enum_name(source),
-            " -> ", magic_enum::enum_name(target), ")"));
+std::string TryCast::NoCastText(std::string_view source,
+                                std::string_view target) {
+  return absl::StrCat("cannot cast ", source, " to ", target);
 }
 
-std::string TryCast::UnimplementedCastMessage(const LogicalType& source,
-                                              const LogicalType& target) {
-  return absl::StrCat("Unimplemented type for cast (", source.ToString(),
-                      " -> ", target.ToString(), ")");
+void TryCast::ThrowNoCast(PhysicalType source, PhysicalType target) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+                  ERR_MSG(NoCastText(magic_enum::enum_name(source),
+                                     magic_enum::enum_name(target))));
 }
 
 //===--------------------------------------------------------------------===//

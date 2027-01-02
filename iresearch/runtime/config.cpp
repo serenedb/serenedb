@@ -50,6 +50,7 @@
 #include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/parse_number.hpp"
@@ -253,15 +254,16 @@ SettingLookupResult RuntimeConfig::TryGetCurrentSetting(std::string_view name,
   return {SettingScope::GLOBAL};
 }
 
-idx_t RuntimeConfig::ParseMemoryLimit(const std::string& text) {
+idx_t RuntimeConfig::ParseMemoryLimit(std::string_view name,
+                                      const std::string& text) {
   const auto trimmed = absl::StripAsciiWhitespace(text);
   if (trimmed.starts_with('-') || trimmed == "null" || trimmed == "none") {
     return std::numeric_limits<idx_t>::max();
   }
   idx_t bytes = 0;
-  if (const auto error = StringUtil::TryParseFormattedBytes(text, bytes);
-      !error.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(error));
+  if (const auto problem = StringUtil::TryParseFormattedBytes(text, bytes);
+      !problem.empty()) {
+    irs::ThrowInvalidSetting(name, text, problem);
   }
   return bytes;
 }

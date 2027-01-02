@@ -179,7 +179,7 @@ TEST(ArrowAppenderTest, lists_and_maps_end_where_32_bit_offsets_do) {
     } catch (const irs::SqlException& e) {
       EXPECT_EQ(e.Code(), ERRCODE_PROGRAM_LIMIT_EXCEEDED);
       EXPECT_TRUE(e.Message().contains("2147483648")) << e.Message();
-      EXPECT_EQ(e.Message().contains("arrow_large_buffer_size"), !is_map);
+      EXPECT_EQ(e.Error().errhint.contains("arrow_large_buffer_size"), !is_map);
     }
   }
 }

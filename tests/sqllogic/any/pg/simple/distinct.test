@@ -153,8 +153,8 @@ FROM
 ) as clickclack(name, grade)
 GROUP BY name;
 ----
-db error: ERROR: column "grade" must appear in the GROUP BY clause or must be part of an aggregate function.
-Either add it to the GROUP BY list, or use ANY_VALUE("grade") if the exact value of "grade" is not important.
+db error: ERROR: column "grade" must appear in the GROUP BY clause or must be part of an aggregate function
+HINT: Either add it to the GROUP BY list, or use ANY_VALUE("grade") if the exact value of "grade" is not important.
 
 
 query

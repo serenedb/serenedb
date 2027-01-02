@@ -1103,10 +1103,11 @@ db error: ERROR: invalid regular expression: pattern too large - compile failed
 statement error
 SELECT 1042 ~ '\d+';
 ----
-db error: ERROR: No function matches the given name and argument types 'regexp_matches(INTEGER_LITERAL, STRING_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
+db error: ERROR: No function matches the given name and argument types 'regexp_matches(INTEGER_LITERAL, STRING_LITERAL)'
+DETAIL: Candidate functions:
 	regexp_matches(string VARCHAR, regex VARCHAR) -> BOOLEAN
 	regexp_matches(string VARCHAR, regex VARCHAR, options VARCHAR) -> BOOLEAN
+HINT: You might need to add explicit type casts.
 
 
 query

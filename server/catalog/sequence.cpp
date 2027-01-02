@@ -74,15 +74,6 @@ uint64_t TakeAhead(const SequenceDefinition& sequence, CounterValue& value,
   return taken;
 }
 
-[[noreturn]] void ThrowLimit(const Object& sequence) {
-  const auto& definition = sequence.As<SequenceDefinition>();
-  const bool up = definition.increment > 0;
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_SEQUENCE_GENERATOR_LIMIT_EXCEEDED),
-                  ERR_MSG("nextval: reached ", up ? "maximum" : "minimum",
-                          " value of sequence \"", sequence.header.name, "\" (",
-                          up ? definition.max : definition.min, ")"));
-}
-
 [[noreturn]] void ThrowNotDefined(std::string_view what) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
                   ERR_MSG(what, " is not yet defined in this session"));
@@ -150,7 +141,12 @@ Counter::Taken Counter::Take(const Object& sequence, uint64_t count) {
     const auto run =
       TakeRun(definition, _value, (count + cache - 1) / cache * cache);
     if (!run) {
-      ThrowLimit(sequence);
+      const bool up = definition.increment > 0;
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SEQUENCE_GENERATOR_LIMIT_EXCEEDED),
+        ERR_MSG("nextval: reached ", up ? "maximum" : "minimum",
+                " value of sequence \"", sequence.header.name, "\" (",
+                up ? definition.max : definition.min, ")"));
     }
     taken.run = *run;
     _used += run->count;

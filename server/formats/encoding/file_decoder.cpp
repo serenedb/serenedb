@@ -32,12 +32,12 @@ CSVEncoder::CSVEncoder(ClientContext& context_p, std::string_view name,
   if (!found) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("The CSV Reader does not support the encoding: \"", name,
-              "\"\nThe currently supported encodings are: \n",
-              absl::StrJoin(kNamedEncodings, "",
-                            [](std::string* out, const NamedEncoding& each) {
-                              absl::StrAppend(out, "*  ", each.name, "\n");
-                            })));
+      ERR_MSG("The CSV Reader does not support the encoding: \"", name, "\""),
+      ERR_DETAIL("The currently supported encodings are: ",
+                 absl::StrJoin(kNamedEncodings, ", ",
+                               [](std::string* out, const NamedEncoding& each) {
+                                 out->append(each.name);
+                               })));
   }
   encoding = found->encoding;
   if (encoding) {

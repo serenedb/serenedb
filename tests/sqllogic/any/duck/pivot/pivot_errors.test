@@ -30,7 +30,7 @@ PIVOT test ON j IN ('a', 'b') USING sum(sum(41) over ());
 statement error
 FROM tbl PIVOT (c FOR IN enum_val);
 
-statement error Unimplemented type for cast
+statement error (Unimplemented type for cast|cannot cast)
 SELECT * FROM (SELECT 1 AS a, 'x' AS b) t PIVOT (sum(a) FOR b IN (CAST(map() AS INTEGER)));
 
 # issue #26362: zero-argument row() in PIVOT IN list

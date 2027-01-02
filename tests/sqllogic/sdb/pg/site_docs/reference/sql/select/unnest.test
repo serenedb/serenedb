@@ -800,7 +800,7 @@ SELECT *
 FROM unnest([[12, 10], [9]], recursive := true);
 ----
 db error: ERROR: Invalid named parameter "recursive" for function unnest
-Function does not accept any named parameters.
+DETAIL: Function does not accept any named parameters.
 
 
 # DOCS_TEST: max_depth

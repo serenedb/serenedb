@@ -32,6 +32,7 @@
 #include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/memory/heap.hpp"
 #include "iresearch/utils/string/util.hpp"
 
@@ -78,17 +79,9 @@ const StoredSetting& Settings::Find(const ClientContext& context,
   return own ? *own : Find(irs::Runtime::Get().Config(), index);
 }
 
-void Settings::ThrowInvalidValue(std::string_view name, std::string_view text,
-                                 std::string_view hint) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-    ERR_MSG("invalid value for parameter \"", name, "\": \"", text, "\""),
-    ERR_HINT(hint));
-}
-
 void Settings::ThrowNotOneOf(std::string_view name, std::string_view text,
                              std::span<const std::string_view> values) {
-  ThrowInvalidValue(
+  irs::ThrowInvalidSetting(
     name, text,
     absl::StrCat("Available values: ",
                  absl::AsciiStrToLower(absl::StrJoin(values, ", ")), "."));
@@ -101,9 +94,15 @@ void AllocatorBackgroundThreadsSetting::OnSet(SettingCallbackInfo& info,
   }
 }
 
-uint64_t AllocatorFlushThresholdSetting::Number(std::string_view,
+uint64_t AllocatorFlushThresholdSetting::Number(std::string_view name,
                                                 const Value& value) {
-  return StringUtil::ParseFormattedBytes(StringValue::Get(value));
+  const auto& text = StringValue::Get(value);
+  idx_t bytes = 0;
+  if (const auto problem = StringUtil::TryParseFormattedBytes(text, bytes);
+      !problem.empty()) {
+    irs::ThrowInvalidSetting(name, text, problem);
+  }
+  return bytes;
 }
 
 void AsyncThreadsSetting::OnSet(SettingCallbackInfo&, Value& input) {

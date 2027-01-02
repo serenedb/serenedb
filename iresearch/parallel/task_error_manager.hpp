@@ -40,7 +40,9 @@ class TaskErrorManager {
 
   bool HasError() { return has_error; }
 
-  [[noreturn]] void ThrowException() { irs::ThrowSqlError(GetError()); }
+  [[noreturn]] void ThrowException() {
+    irs::ThrowSqlError(new irs::pg::SqlErrorData{GetError()});
+  }
 
   void Reset() {
     absl::MutexLock elock(error_lock);

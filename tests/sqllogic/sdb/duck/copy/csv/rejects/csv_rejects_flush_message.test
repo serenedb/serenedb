@@ -38,8 +38,7 @@ statement error
 SELECT c FROM read_csv('${__TEST_DIR__}/flush_projected.csv', columns = {'a': 'INTEGER', 'b': 'INTEGER', 'c': 'UUID'}, header = true, auto_detect = false)
 ----
 <slt:ignore>Error when converting column "c". Could not convert string 'x' to UUID
-
-Column c is being converted as type UUID<slt:ignore>
+DETAIL: Column c is being converted as type UUID<slt:ignore>
 
 
 statement ok

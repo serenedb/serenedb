@@ -164,7 +164,7 @@ The name of a table as a value, as in `to_json(orders)`, is its whole row. In a 
 
 ## Differences from PostgreSQL
 
-- Views are read-only. `INSERT`, `UPDATE` and `DELETE` work on tables, and `WITH CHECK OPTION` is a syntax error.
+- Views are read-only. `INSERT`, `UPDATE` and `DELETE` work on tables, and `WITH CHECK OPTION` is not supported.
 - There are no materialized views. To store the result of a query, use [`CREATE TABLE ... AS`](./create-table.md#create-table--as-select-ctas) and refresh the table with a [job](./create-job.md). To search the rows of a view, [index the view](../../../search/views.md).
 - `CREATE SECURE VIEW` takes the place of the `security_barrier` option.
 - `ALTER TABLE ... ALTER COLUMN ... TYPE` works on a column that a view uses, if the view's query works with the new type. PostgreSQL refuses it.

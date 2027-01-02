@@ -262,11 +262,11 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
           if (!order_by_non_integer_literal) {
             THROW_SQL_ERROR(
               ERR_CODE(ERRCODE_SYNTAX_ERROR),
-              ERR_MSG(
-                "ORDER BY non-integer literal has no effect.\n* SET "
-                "order_by_non_integer_literal=true to allow this "
-                "behavior.\n\nPerhaps you misplaced ORDER BY; ORDER BY must "
-                "appear after all regular arguments of the aggregate."),
+              ERR_MSG("ORDER BY non-integer literal has no effect"),
+              ERR_HINT("Perhaps you misplaced ORDER BY; ORDER BY must appear "
+                       "after all regular arguments of the aggregate. SET "
+                       "order_by_non_integer_literal=true to allow this "
+                       "behavior."),
               CURSOR_POS(*order.expression));
           }
         }

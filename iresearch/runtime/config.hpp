@@ -92,7 +92,7 @@ struct RuntimeConfig {
   SettingLookupResult TryGetCurrentSetting(std::string_view name,
                                            Value& result) const;
 
-  static idx_t ParseMemoryLimit(const std::string& text);
+  static idx_t ParseMemoryLimit(std::string_view name, const std::string& text);
   static optional_idx ParseMemoryLimitSlurm(std::string_view text);
 
   static idx_t GetSystemMaxAsyncThreads();

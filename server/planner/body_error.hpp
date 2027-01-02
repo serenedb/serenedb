@@ -26,6 +26,7 @@
 #include "iresearch/utils/error/query_location.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "server/catalog/object.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 
@@ -40,6 +41,8 @@ struct BodyName {
 
 [[noreturn]] void ThrowInBody(const irs::SqlError& error, BodyName body);
 [[noreturn]] void ThrowAt(const irs::SqlError& error, QueryLocation location);
+
+QueryLocation OutputLocation(const LogicalOperator& plan, size_t column);
 
 template<typename Bind>
 decltype(auto) InBody(BodyName body, Bind&& bind) {

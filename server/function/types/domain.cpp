@@ -60,14 +60,15 @@ struct DomainCheck {
 
 struct DomainCastData final : duckdb::BoundCastData {
   DomainCastData(duckdb::BoundCastInfo base_cast, duckdb::LogicalType base_type,
-                 std::string domain)
+                 std::string schema, std::string domain)
     : base_cast{std::move(base_cast)},
       base_type{std::move(base_type)},
+      schema{std::move(schema)},
       domain{std::move(domain)} {}
 
   std::unique_ptr<duckdb::BoundCastData> Copy() const final {
-    auto copy =
-      std::make_unique<DomainCastData>(base_cast.Copy(), base_type, domain);
+    auto copy = std::make_unique<DomainCastData>(base_cast.Copy(), base_type,
+                                                 schema, domain);
     copy->not_null = not_null;
     copy->checks.reserve(checks.size());
     for (const auto& [name, expression] : checks) {
@@ -78,6 +79,7 @@ struct DomainCastData final : duckdb::BoundCastData {
 
   duckdb::BoundCastInfo base_cast;
   duckdb::LogicalType base_type;
+  std::string schema;
   std::string domain;
   std::vector<DomainCheck> checks;
   bool not_null = false;
@@ -104,11 +106,12 @@ std::unique_ptr<duckdb::FunctionLocalState> InitDomainCast(
   return state;
 }
 
-void Reject(duckdb::CastParameters& parameters, int code,
-            const std::string& message, std::string_view constraint = {}) {
+void Reject(const DomainCastData& data, duckdb::CastParameters& parameters,
+            int code, const std::string& message,
+            std::string_view constraint = {}) {
   if (!parameters.error_message) {
-    THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG(message),
-                    ERR_CONSTRAINT(constraint));
+    THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG(message), ERR_SCHEMA(data.schema),
+                    ERR_DATATYPE(data.domain), ERR_CONSTRAINT(constraint));
   }
   duckdb::HandleCastError::AssignError(message, parameters, code);
 }
@@ -143,7 +146,7 @@ std::vector<duckdb::idx_t> CheckValues(const DomainCastData& data,
       for (const auto entry : passed.Values<bool>()) {
         if (entry.IsValid() && !entry.GetValue()) {
           const auto& name = data.checks[check].name;
-          Reject(parameters, ERRCODE_CHECK_VIOLATION,
+          Reject(data, parameters, ERRCODE_CHECK_VIOLATION,
                  absl::StrCat("value for domain ", data.domain,
                               " violates check constraint \"", name, "\""),
                  name);
@@ -168,7 +171,7 @@ bool DomainCast(duckdb::Vector& source, duckdb::Vector& result,
   bool converted = data.base_cast.Cast(source, value, count, base);
 
   if (data.not_null && duckdb::VectorOperations::HasNull(value)) {
-    Reject(parameters, ERRCODE_NOT_NULL_VIOLATION,
+    Reject(data, parameters, ERRCODE_NOT_NULL_VIOLATION,
            absl::StrCat("domain ", data.domain, " does not allow null values"));
     converted = false;
   }
@@ -259,12 +262,13 @@ duckdb::BoundCastInfo BindDomainCast(duckdb::BindCastInput& input,
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("cache lookup failed for domain ", target.ToString()));
   }
-  const auto& domain =
-    DomainOf(ConnectionContext::Get(*input.context).View(), target);
+  const auto& view = ConnectionContext::Get(*input.context).View();
+  const auto& domain = DomainOf(view, target);
   auto base = target.Base();
   auto cast = input.GetCastFunction(source, base);
-  auto data = std::make_unique<DomainCastData>(std::move(cast), std::move(base),
-                                               domain.header.name);
+  auto data = std::make_unique<DomainCastData>(
+    std::move(cast), std::move(base),
+    view.Get(view.SchemaOf(domain)).header.name, domain.header.name);
   if (!ConnectionContext::Get(*input.context).replays_rows) {
     AddConstraints(*input.context,
                    static_cast<const duckdb::BodyScope*>(input.scope), domain,

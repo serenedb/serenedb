@@ -152,19 +152,19 @@ FROM query('SELECT * FROM ' || repeat('t JOIN (', 100) || 't JOIN t ON true' || 
 statement error
 FROM query('SELECT * FROM ' || repeat('t JOIN (', 20000) || ';');
 ----
-db error: ERROR: stack depth limit exceeded
+db error: ERROR: query(): stack depth limit exceeded
 
 
 statement error
 FROM query('SELECT * FROM ' || repeat('t JOIN (', 20000) || 't' || repeat(') NEAREST BY DISTANCE x', 20000));
 ----
-db error: ERROR: stack depth limit exceeded
+db error: ERROR: query(): stack depth limit exceeded
 
 
 statement error
 FROM query('SELECT * FROM ' || repeat('t JOIN (', 20000) || 't JOIN t' || repeat(') ON true', 20000));
 ----
-db error: ERROR: stack depth limit exceeded
+db error: ERROR: query(): stack depth limit exceeded
 
 
 # nested joins inside nested data-modifying CTEs
@@ -178,7 +178,7 @@ FROM query(repeat('WITH a AS (', 20) || 'SELECT * FROM ' || repeat('t JOIN (', 2
 statement error
 FROM query(repeat('WITH a AS (', 20000) || 'DELETE FROM t' || repeat(') DELETE FROM t', 20000));
 ----
-db error: ERROR: stack depth limit exceeded
+db error: ERROR: query(): stack depth limit exceeded
 
 
 # long runs of prefix operators
@@ -228,4 +228,4 @@ v
 statement error
 FROM query('SELECT ' || repeat('- ', 100000) || '~ 1');
 ----
-db error: ERROR: stack depth limit exceeded
+db error: ERROR: query(): stack depth limit exceeded

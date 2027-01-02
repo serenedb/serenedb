@@ -172,7 +172,7 @@ int64_t ParseRejectLimit(std::span<const Value> values) {
 CopyColumns ParseColumns(std::span<const Value> values,
                          std::string_view option) {
   if (values.empty()) {
-    ThrowCopyError(ERRCODE_SYNTAX_ERROR,
+    ThrowCopyError(ERRCODE_INVALID_PARAMETER_VALUE,
                    absl::StrCat(absl::AsciiStrToUpper(option),
                                 " expects a column list or * as parameter"));
   }
@@ -342,7 +342,7 @@ std::vector<std::string> ReaderNulls(const Value& value,
       auto& children_ref = ListValue::GetChildren(value);
       if (list_grandchild.id() != LogicalTypeId::VARCHAR ||
           children_ref.size() != 1) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("CSV Reader function option ",
                                 SQLQuotedIdentifier::ToString(key),
                                 " requires a non-empty list of possible null "
@@ -350,7 +350,7 @@ std::vector<std::string> ReaderNulls(const Value& value,
       }
       children = &ListValue::GetChildren(children_ref.back());
     } else if (list_child.id() != LogicalTypeId::VARCHAR) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("CSV Reader function option ",
                               SQLQuotedIdentifier::ToString(key),
                               " requires a non-empty list of possible null "
@@ -410,7 +410,7 @@ std::string DuckDBRejectsName(const Value& value, const Identifier& key,
   }
   if (sdb::pg::RequiresQuotes(table_name)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("rejects_scan option: ", table_name,
+                    ERR_MSG(key, " option: ", table_name,
                             " requires quotes to be used as an identifier"));
   }
   return table_name;

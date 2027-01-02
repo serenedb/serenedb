@@ -162,7 +162,8 @@ std::unique_ptr<duckdb::FunctionData> AggBind(
     instruction = FoldString(input, 1);
     if (!instruction || absl::StripAsciiWhitespace(*instruction).empty()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(instruction ? ERRCODE_INVALID_PARAMETER_VALUE
+                             : ERRCODE_NULL_VALUE_NOT_ALLOWED),
         ERR_MSG(name, ": \"instruction\" must not be NULL or empty"));
     }
   }

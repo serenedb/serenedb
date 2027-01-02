@@ -171,6 +171,24 @@ def test_a_file_replaced_in_the_second_it_was_cached_is_read_again(
     assert web.taken() == {"HEAD": 1}
 
 
+def test_a_query_fails_when_its_file_is_replaced_after_it_was_opened(
+        web: Web, conn: psycopg.Connection) -> None:
+    url = web.put("d.csv", FOX, LONG_AGO, True)
+    web.put("d.csv", OWL, LONG_AGO, True, after_head=True)
+    with pytest.raises(psycopg.errors.SerializationFailure) as error:
+        conn.execute(f"SELECT * FROM read_csv('{url}')")
+    was, now = (f'"{hashlib.md5(body).hexdigest()}"' for body in (FOX, OWL))
+    diag = error.value.diag
+    assert diag.message_primary == (
+        f'ETag on reading file "{url}" was initially {was} and now it returned '
+        f"{now}, this likely means the remote file has changed")
+    assert diag.message_hint == (
+        "For parquet or similar single table sources, consider retrying the "
+        "query, for persistent FileHandles such as databases consider `DETACH` "
+        "and re-`ATTACH`. You can disable checking etags via `SET "
+        "unsafe_disable_etag_checks = true;`")
+
+
 @pytest.mark.parametrize("etag", [True, False])
 def test_reindex_of_an_unchanged_file_costs_one_request(
         web: Web, conn: psycopg.Connection, etag: bool) -> None:

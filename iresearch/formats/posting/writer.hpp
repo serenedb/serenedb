@@ -174,8 +174,7 @@ struct DocTee {
 
 inline constexpr uint64_t kNoBudget = std::numeric_limits<uint64_t>::max();
 
-[[noreturn]] IRS_NO_INLINE inline void ThrowDocsOutOfOrder(doc_id_t doc,
-                                                           doc_id_t last) {
+[[noreturn]] inline void ThrowDocsOutOfOrder(doc_id_t doc, doc_id_t last) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                   ERR_MSG("While beginning document in postings_writer, error: "
                           "docs out of order '",

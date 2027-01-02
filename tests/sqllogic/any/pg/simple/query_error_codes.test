@@ -194,6 +194,10 @@ statement error (22014)
 SELECT ntile(0) OVER () FROM qec_t;
 
 
+statement error (22P02)
+SELECT sum(b::int) OVER (ROWS BETWEEN CURRENT ROW AND CURRENT ROW) FROM qec_t;
+
+
 statement error (22003)
 SELECT percentile_cont(2) WITHIN GROUP (ORDER BY a) FROM qec_t;
 

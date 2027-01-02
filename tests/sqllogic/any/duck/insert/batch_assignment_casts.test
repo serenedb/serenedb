@@ -20,7 +20,7 @@ i	flag	label
 statement ok
 CREATE TABLE batch_lists(i BIGINT, flags BOOLEAN[]);
 
-statement error ^(?:db error: ERROR|Conversion Error): Unimplemented type for cast \(BOOLEAN -> BOOLEAN\[\]\)
+statement error ^(?:db error: ERROR|Conversion Error): (?:Unimplemented type for cast \(BOOLEAN -> BOOLEAN\[\]\)|cannot cast BOOLEAN to BOOLEAN\[\])
 INSERT INTO batch_lists SELECT i::SMALLINT, flag FROM batch_flags;
 
 query

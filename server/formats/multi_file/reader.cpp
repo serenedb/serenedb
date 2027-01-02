@@ -25,6 +25,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -467,9 +468,7 @@ namespace {
 
 const Value& NotNull(const Identifier& key, const Value& val) {
   if (val.IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                    ERR_MSG("Cannot use NULL as argument for ",
-                            SQLQuotedIdentifier::ToString(key)));
+    irs::ThrowNullArgument(SQLQuotedIdentifier::ToString(key));
   }
   return val;
 }
@@ -806,78 +805,67 @@ ReaderInitializeType MultiFileReader::CreateMapping(
                        bind_data.mapping);
 }
 
-static std::string GetExtendedMultiFileError(const MultiFileBindData& bind_data,
-                                             const Expression& expr,
-                                             BaseFileReader& reader,
-                                             idx_t expr_idx,
-                                             std::string& first_message) {
+static void ExplainCast(const MultiFileBindData& bind_data,
+                        const Expression& expr, BaseFileReader& reader,
+                        idx_t expr_idx, irs::pg::SqlErrorData& error) {
   if (expr.GetExpressionType() == ExpressionType::BOUND_FUNCTION) {
-    auto& children = downCast<BoundFunctionExpression>(expr).GetChildren();
+    const auto& children =
+      downCast<BoundFunctionExpression>(expr).GetChildren();
     if (children.size() == 1) {
-      return GetExtendedMultiFileError(bind_data, *children[0], reader,
-                                       expr_idx, first_message);
+      ExplainCast(bind_data, *children[0], reader, expr_idx, error);
     }
+    return;
   }
   if (expr.GetExpressionType() != ExpressionType::OPERATOR_CAST) {
-    // not a cast
-    return std::string();
+    return;
   }
-  auto& cast_expr = downCast<BoundFunctionExpression>(expr);
-  if (BoundCastExpression::Child(cast_expr).GetExpressionType() !=
-      ExpressionType::BOUND_REF) {
-    return std::string();
+  const auto& cast = downCast<BoundFunctionExpression>(expr);
+  const auto& child = BoundCastExpression::Child(cast);
+  if (child.GetExpressionType() != ExpressionType::BOUND_REF) {
+    return;
   }
-  auto& ref =
-    downCast<BoundReferenceExpression>(BoundCastExpression::Child(cast_expr));
-  auto& source_type = ref.GetReturnType();
-  auto& target_type = cast_expr.GetReturnType();
-  auto& columns = reader.GetColumns();
-  auto local_col_id = reader.column_indexes[ref.Index()].GetPrimaryIndex();
-  auto& local_col = columns[local_col_id];
-
-  auto reader_type = reader.GetReaderType();
-  const auto column_name = SQLQuotedIdentifier::ToString(local_col.name);
-  const auto source_name = source_type.ToString();
-  const auto target_name = target_type.ToString();
-  std::string extended_error;
+  const auto index = downCast<BoundReferenceExpression>(child).Index();
+  const auto column = SQLQuotedIdentifier::ToString(
+    reader.GetColumns()[reader.column_indexes[index].GetPrimaryIndex()].name);
+  const auto source = child.GetReturnType().ToString();
+  const auto target = cast.GetReturnType().ToString();
+  const auto format = reader.GetReaderType();
+  auto& detail = error.errdetail;
+  auto& hint = error.errhint;
+  absl::StrAppend(&detail, detail.empty() ? "" : "\n", "In file \"",
+                  reader.GetFileName(), "\" the column ", column, " has type ",
+                  source);
+  absl::StrAppend(&hint, hint.empty() ? "" : "\n", "Possible solutions:\n");
   if (!bind_data.table_columns.empty()) {
-    // COPY .. FROM
-    const auto function_name =
-      absl::StrCat("read_", absl::AsciiStrToLower(reader_type));
-    std::string target_column;
+    const auto function =
+      absl::StrCat("read_", absl::AsciiStrToLower(format), "(...)\"");
+    absl::StrAppend(&detail, ", but we are trying to load it into column ");
     if (expr_idx < bind_data.table_columns.size()) {
-      target_column =
-        absl::StrCat("\"", bind_data.table_columns[expr_idx], "\" ");
+      absl::StrAppend(&detail, "\"", bind_data.table_columns[expr_idx], "\" ");
     }
-    extended_error =
-      absl::StrCat("In file \"", reader.GetFileName(), "\" the column ",
-                   column_name, " has type ", source_name,
-                   ", but we are trying to load it into column ", target_column,
-                   "with type ", target_name, ".\nThis means the ", reader_type,
-                   " schema does not match the schema of the table.\nPossible "
-                   "solutions:\n* Insert by name instead of by "
-                   "position using \"INSERT INTO tbl BY NAME SELECT * FROM ",
-                   function_name,
-                   "(...)\"\n* Manually specify which columns to insert using "
-                   "\"INSERT INTO tbl SELECT ... FROM ",
-                   function_name, "(...)\"");
+    absl::StrAppend(&detail, "with type ", target, ".\nThis means the ", format,
+                    " schema does not match the schema of the table.");
+    absl::StrAppend(&hint,
+                    "* Insert by name instead of by position using \"INSERT "
+                    "INTO tbl BY NAME SELECT * FROM ",
+                    function,
+                    "\n* Manually specify which columns to insert using "
+                    "\"INSERT INTO tbl SELECT ... FROM ",
+                    function);
   } else {
-    // read_parquet() with multiple files
-    extended_error = absl::StrCat(
-      "In file \"", reader.GetFileName(), "\" the column ", column_name,
-      " has type ", source_name, ", but we are trying to read it as type ",
-      target_name, ".\nThis can happen when reading multiple ", reader_type,
-      " files. The schema information is taken from the first ", reader_type,
-      " file by default. Possible solutions:\n* Enable the union_by_name=True "
-      "option to combine the schema of "
-      "all ",
-      reader_type,
-      " files\n* Use a COPY statement to automatically derive types from an "
-      "existing table.");
+    absl::StrAppend(&detail, ", but we are trying to read it as type ", target,
+                    ".\nThis can happen when reading multiple ", format,
+                    " files. The schema information is taken from the first ",
+                    format, " file by default.");
+    absl::StrAppend(&hint,
+                    "* Enable the union_by_name=True option to combine the "
+                    "schema of all ",
+                    format,
+                    " files\n* Use a COPY statement to automatically derive "
+                    "types from an existing table.");
   }
-  first_message = absl::StrCat("failed to cast column ", column_name,
-                               " from type ", source_name, " to ", target_name);
-  return extended_error;
+  error.errmsg = absl::StrCat("failed to cast column ", column, " from type ",
+                              source, " to ", target, ": ", error.errmsg);
 }
 
 void MultiFileReader::FinalizeChunk(
@@ -889,20 +877,16 @@ void MultiFileReader::FinalizeChunk(
   for (idx_t i = 0; i < executor.expressions.size(); i++) {
     try {
       SDB_IF_FAILURE("file_cast_out_of_memory") {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-          ERR_MSG("intentional debug error", irs::pg::kOutOfMemoryAdvice));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+                        ERR_MSG("intentional debug error"),
+                        ERR_HINT(irs::pg::kOutOfMemoryAdvice));
       }
       executor.ExecuteExpression(i, output_chunk.data[i]);
     } catch (const irs::SqlError& error) {
-      std::string first_message;
-      const auto extended_error = GetExtendedMultiFileError(
-        bind_data, *executor.expressions[i], reader, i, first_message);
       auto data = error.Error();
-      data.errmsg = absl::StrCat(
-        "Error while reading file \"", reader.GetFileName(),
-        "\": ", first_message, first_message.empty() ? "" : ": ", data.errmsg,
-        extended_error.empty() ? "" : "\n\n", extended_error);
+      ExplainCast(bind_data, *executor.expressions[i], reader, i, data);
+      data.errmsg = absl::StrCat("Error while reading file \"",
+                                 reader.GetFileName(), "\": ", data.errmsg);
       irs::ThrowSqlError(std::move(data));
     }
   }

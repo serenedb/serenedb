@@ -196,9 +196,9 @@ struct JSONCommon {
                           {{"\r", "\\r"}}),
       truncated ? "..." : "", "\"");
   }
-  static void ThrowParseError(const char* data, idx_t length,
-                              const JSONParseError& error,
-                              std::string_view extra = {}) {
+  [[noreturn]] static void ThrowParseError(const char* data, idx_t length,
+                                           const JSONParseError& error,
+                                           std::string_view extra = {}) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     ERR_MSG(FormatParseError(data, length, error, extra)));
   }
@@ -236,7 +236,6 @@ struct JSONCommon {
   //! Slow and easy ToString for errors
   static std::string ValToString(const JSONNode& val,
                                  idx_t max_len = DConstants::INVALID_INDEX);
-  static void ThrowValFormatError(std::string_view prefix, const JSONNode& val);
 
  public:
   //===--------------------------------------------------------------------===//

@@ -16,6 +16,7 @@ statement error
 SELECT * FROM repeat_row(NULL, 1, "52", true, num_rows=2)
 ----
 db error: ERROR: Referenced column "52" not found in FROM clause!
+HINT: Write a text argument in single quotes: '52'.
 
 
 # the string '52' gives the rows that DuckDB's test gets from the bare name

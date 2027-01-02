@@ -91,7 +91,7 @@ SELECT list_aggregate(map_values(histogram_exact(n, [10, 10, 20])), 'sum') FROM 
 statement error
 SELECT histogram_exact(l, b) FROM (VALUES ([1], [1])) t(l, b)
 ----
-db error: ERROR: Unimplemented type for cast (INTEGER -> INTEGER[])
+db error: ERROR: cannot cast INTEGER to INTEGER[]
 
 
 # the argument promotes to the wider bins element type, the other values are keyed by the largest DECIMAL(11,1)

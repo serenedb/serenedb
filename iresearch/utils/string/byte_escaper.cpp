@@ -20,17 +20,10 @@
 
 #include "iresearch/utils/string/byte_escaper.hpp"
 
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
-
-IRS_NO_INLINE void ByteSet::ThrowTooManyGroups() {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INTERNAL_ERROR),
-    ERR_MSG("ByteSet holds at most eight different low-nibble patterns"));
-}
 
 static std::string_view EntityText(char byte, std::string_view apostrophe) {
   switch (byte) {

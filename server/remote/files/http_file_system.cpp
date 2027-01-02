@@ -133,9 +133,9 @@ std::vector<duckdb::OpenFileInfo> HttpFileSystem::Glob(
       !Setting<duckdb::AllowAsterisksInHttpPathsSetting>(opener)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG(
-        "Globs (`*`) for generic HTTP file is are not supported.\nConsider "
-        "`SET allow_asterisks_in_http_paths = true;` to allow this behaviour"));
+      ERR_MSG("Globs (`*`) for generic HTTP files are not supported"),
+      ERR_HINT("Consider `SET allow_asterisks_in_http_paths = true;` to allow "
+               "this behaviour."));
   }
   return {duckdb::OpenFileInfo{path}};
 }

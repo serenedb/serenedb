@@ -95,12 +95,11 @@ class Uhugeint {
     }
   }
 
-  [[noreturn, gnu::noinline]] static void ThrowConvertOutOfRange(
-    double value, PhysicalType source);
-  [[noreturn, gnu::noinline]] static void ThrowOutOfRange(std::string_view what,
-                                                          uhugeint_t lhs,
-                                                          std::string_view op,
-                                                          uhugeint_t rhs);
+  [[noreturn]] static void ThrowConvertOutOfRange(double value,
+                                                  PhysicalType source);
+  [[noreturn]] static void ThrowOutOfRange(std::string_view what,
+                                           uhugeint_t lhs, std::string_view op,
+                                           uhugeint_t rhs);
 
   static bool TryMultiply(uhugeint_t lhs, uhugeint_t rhs, uhugeint_t& result) {
     if ((lhs.upper | rhs.upper) == 0) [[likely]] {

@@ -29,7 +29,16 @@ CONSTRAINT NAME:  accounts_pkey
 
 Drivers report the code with the error they raise, such as psycopg in `sqlstate`, JDBC in `getSQLState()` and node-postgres in `code`.
 
-The error of a `NOT NULL` column or of a `CHECK`, `UNIQUE`, `PRIMARY KEY` or `FOREIGN KEY` constraint also carries the names of the schema, the table and the column or constraint. The table is the one that has the constraint, also when a foreign key refuses to delete a row of the table it refers to; a table the role [cannot see](../operate/security/privileges.md#what-other-roles-can-see) is not named. `\errverbose` shows them, and drivers have them beside the code, such as psycopg in `diag.table_name`, `diag.column_name` and `diag.constraint_name`.
+The error of a `NOT NULL` column or of a `CHECK`, `UNIQUE`, `PRIMARY KEY` or `FOREIGN KEY` constraint also carries the names of the schema, the table and the column or constraint. The table is the one that has the constraint, also when a foreign key refuses to delete a row of the table it refers to; a table the role [cannot see](../operate/security/privileges.md#what-other-roles-can-see) is not named. The error of a value that a domain refuses carries the names of the schema, the domain and its `CHECK` constraint. `\errverbose` shows them, and drivers have them beside the code, such as psycopg in `diag.table_name`, `diag.column_name`, `diag.datatype_name` and `diag.constraint_name`.
+
+An error about a place in the statement carries its position. `psql` prints the line with a mark below the place, and drivers have the position beside the code, such as psycopg in `diag.statement_position`. A statement that PostgreSQL has and SereneDB does not is marked the same way:
+
+```text
+postgres=# SELECT * FROM accounts WHERE id = 1 FOR UPDATE;
+ERROR:  FOR UPDATE is not supported by SereneDB yet
+LINE 1: SELECT * FROM accounts WHERE id = 1 FOR UPDATE;
+                                            ^
+```
 
 `pg_input_error_info` returns the message and the code that a text would fail with when cast to a type, without raising the error. A text that casts gives `NULL`:
 
@@ -74,7 +83,7 @@ An error that an [attached](./sql/statements/attach.md) PostgreSQL or ClickHouse
 
 | Code | Name | Raised when |
 | --- | --- | --- |
-| `0A000` | `feature_not_supported` | A statement asks for something SereneDB does not have: `transaction isolation level "serializable" is not supported` |
+| `0A000` | `feature_not_supported` | A statement asks for something SereneDB does not have: `transaction isolation level "serializable" is not supported`. Also a statement or clause that only PostgreSQL has: `SAVEPOINT is not supported by SereneDB yet` |
 
 ### Class 0L: Invalid grantor
 
@@ -110,7 +119,7 @@ An error that an [attached](./sql/statements/attach.md) PostgreSQL or ClickHouse
 | `2200N` | `invalid_xml_content` | A text cast to `xml` is not well-formed: `invalid XML content` |
 | `2200S` | `invalid_xml_comment` | `xmlcomment` gets a text that holds `--`: `invalid XML comment` |
 | `22011` | `substring_error` | `substring` of a `BYTEA` gets a negative length: `negative substring length not allowed` |
-| `22012` | `division_by_zero` | A number is divided by zero: `Division by zero in expression (1 // 0). Use TRY(...) to return NULL for this expression.` |
+| `22012` | `division_by_zero` | A number is divided by zero: `Division by zero in expression (1 / 0). Use TRY(...) to return NULL for this expression.` |
 | `22013` | `invalid_preceding_or_following_size` | A window frame gets a negative offset: `Window ROWS PRECEDING expression cannot be negative` |
 | `22014` | `invalid_argument_for_ntile_function` | `ntile` gets a number below 1: `Argument for ntile must be greater than zero` |
 | `22015` | `interval_field_overflow` | A field of an interval is out of its range: `interval field value out of range: "2147483648 months"` |
@@ -125,11 +134,11 @@ An error that an [attached](./sql/statements/attach.md) PostgreSQL or ClickHouse
 | `22025` | `invalid_escape_sequence` | An `ESCAPE` has more than one character: `invalid escape string`. Also a `LIKE` pattern that ends in its escape character |
 | `22026` | `string_data_length_mismatch` | An operator gets two bit strings of different lengths: `Cannot AND bit strings of different sizes` |
 | `2202E` | `array_subscript_error` | An array has the wrong shape for a function: `array must have even number of elements` from `json_object`. Also a list cast to an array of another size, and a count that `trim_array` cannot take off the array: `number of elements to trim must be between 0 and 3` |
-| `2202H` | `invalid_tablesample_argument` | `TABLESAMPLE` gets a size out of its range: `Sample sample_size 150.000000 out of range, must be between 0 and 100` |
+| `2202H` | `invalid_tablesample_argument` | `TABLESAMPLE` gets a size out of its range: `the sample percentage must be between 0 and 100, not 150` |
 | `22030` | `duplicate_json_object_key_value` | `variant_group_object` gets a key twice: `variant_group_object contains duplicate key "a"` |
 | `22P02` | `invalid_text_representation` | A text does not have the form of the type it is cast to: `Could not convert string 'abc' to INT32` |
 | `22P03` | `invalid_binary_representation` | Bytes do not hold a value of the type: `incorrect binary data format in bind parameter 1` for a parameter in binary format, `invalid input length for type uuid: expected 16 bytes, got 1` for a cast |
-| `22P04` | `bad_copy_file_format` | A row of `COPY ... FROM` does not fit the table or the format: `extra data after last expected column`. Also a file that is damaged or not of the format it is read as: `No magic bytes found at end of file 'x.parquet'` |
+| `22P04` | `bad_copy_file_format` | A row of `COPY ... FROM` does not fit the table or the format: `extra data after last expected column`. Also a file that is damaged or not of the format it is read as: `"x.parquet" is not a Parquet file` |
 | `22P05` | `untranslatable_character` | A character has no equivalent in the target encoding: `character with byte sequence 0xe2 0x82 0xac in encoding "UTF8" has no equivalent in encoding "LATIN1"` |
 
 ### Class 23: Integrity constraint violation
@@ -227,11 +236,11 @@ An error that an [attached](./sql/statements/attach.md) PostgreSQL or ClickHouse
 | `42712` | `duplicate_alias` | Two tables of a `FROM` clause or two `WITH` queries have the same name: `Duplicate CTE name "c"` |
 | `42723` | `duplicate_function` | A function gets the name and the argument types of another one: `function "f" already exists with same argument types` |
 | `42725` | `ambiguous_function` | A function name matches several functions where it must name one, as in a `regproc` cast: `more than one function named "abs"` |
-| `42803` | `grouping_error` | A column is neither grouped nor aggregated: `column "a" must appear in the GROUP BY clause or must be part of an aggregate function.` |
+| `42803` | `grouping_error` | A column is neither grouped nor aggregated: `column "a" must appear in the GROUP BY clause or must be part of an aggregate function` |
 | `42804` | `datatype_mismatch` | A value has a type its place does not take: `Column 'm' has unsupported type MAP(VARCHAR, INTEGER) and can not be indexed`. Also values that need one type and have none in common: `Cannot mix values of type BOOLEAN and DATE in COALESCE operator - an explicit cast is required` |
-| `42809` | `wrong_object_type` | A statement for one kind of object names another kind: `"t" is not a view` |
+| `42809` | `wrong_object_type` | A statement for one kind of object names another kind: `"t" is not a view`. Also a call that asks a function for what only window functions do: `RESPECT/IGNORE NULLS is not supported for non-window functions` |
 | `42830` | `invalid_foreign_key` | A foreign key refers to columns that no primary key or unique constraint covers: `there is no unique constraint matching given keys for referenced table "t"` |
-| `42846` | `cannot_coerce` | A type has no cast to the other one: `Unimplemented type for cast (UUID -> INTEGER)` |
+| `42846` | `cannot_coerce` | A type has no cast to the other one: `cannot cast UUID to INTEGER` |
 | `42883` | `undefined_function` | A function does not exist: `function "f" does not exist`. Also two types that do not compare: `Cannot compare values of type BOOLEAN and type DATE - an explicit cast is required` |
 | `428C9` | `generated_always` | A statement gives a generated column a value: `cannot insert a non-DEFAULT value into column "b"` |
 | `42939` | `reserved_name` | A name uses a reserved prefix: `unacceptable schema name "pg_mine"` |

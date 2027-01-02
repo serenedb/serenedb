@@ -32,6 +32,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/definition.hpp"
@@ -72,8 +73,7 @@ class OptionsParser {
         out.try_emplace(absl::AsciiStrToLower(key_raw),
                         std::make_unique<duckdb::Value>(value_raw));
       if (!inserted) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                        ERR_MSG("conflicting or redundant options"));
+        irs::ThrowRedundantOptions();
       }
     }
     return out;

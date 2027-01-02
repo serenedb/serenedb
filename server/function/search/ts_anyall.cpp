@@ -86,7 +86,7 @@ void FromTokenizeListInAnyAllOf(
                     ERR_HINT(kSyntaxHint));
   }
   if (list_const->IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                     ERR_MSG("ts_tokenize text array must not be NULL"),
                     ERR_HINT(kSyntaxHint));
   }
@@ -221,7 +221,7 @@ void ExtractAnyAllOfArgs(
   }
   if (!AppendListItems(list_expr, {"list arg", kSyntaxHint}, args,
                        synthesised)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                     ERR_MSG("list arg must not be NULL"),
                     ERR_HINT(kSyntaxHint));
   }

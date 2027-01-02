@@ -23,6 +23,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/builtin/lookup.hpp"
+#include "server/function/function.hpp"
 #include "server/function/scalar/nested_functions.hpp"
 #include "server/function/scalar/struct/functions.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -37,7 +38,6 @@
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/expanded.hpp"
 #include "server/planner/expression/function.hpp"
-#include "server/planner/expression/parameter.hpp"
 #include "server/planner/expression_binder/group.hpp"
 #include "server/planner/expression_binder/select.hpp"
 #include "server/planner/query_node/select.hpp"
@@ -334,11 +334,10 @@ BindResult UnnestBinder::Bind(FunctionExpression& function, idx_t depth,
       bound_child = BoundCastExpression::AddArrayCastToList(
         context, std::move(bound_child));
       auto& child_type = bound_child->GetReturnType();
+      RequireKnown(child_type);
 
       LogicalType return_type;
       switch (child_type.id()) {
-        case LogicalTypeId::UNKNOWN:
-          throw irs::ParameterNotResolved{};
         case LogicalTypeId::LIST:
           return_type = ListType::GetChildType(child_type);
           break;
@@ -392,9 +391,8 @@ BindResult UnnestBinder::Bind(FunctionExpression& function, idx_t depth,
       CURSOR_POS(function));
   }
 
+  RequireKnown(child_type);
   switch (child_type.id()) {
-    case LogicalTypeId::UNKNOWN:
-      throw irs::ParameterNotResolved{};
     case LogicalTypeId::LIST:
     case LogicalTypeId::STRUCT:
     case LogicalTypeId::TUPLE:

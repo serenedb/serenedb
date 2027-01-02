@@ -49,7 +49,7 @@ execute ${q}([1, 2, 3], 2, 3, 4);
 statement error
 execute ${q}([1, 2, 3], 1, [1, 2, 3]);
 ----
-<slt:ignore>Unimplemented type for cast (INTEGER[] -> INTEGER)<slt:ignore>
+<REGEX>:.*(Unimplemented type for cast \(INTEGER\[\] -> INTEGER\)|cannot cast INTEGER\[\] to INTEGER).*
 
 
 endloop

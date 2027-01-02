@@ -350,12 +350,13 @@ std::string_view KindOf(const catalog::Object& routine) {
   THROW_SQL_ERROR(
     ERR_CODE(none ? ERRCODE_UNDEFINED_FUNCTION : ERRCODE_AMBIGUOUS_FUNCTION),
     ERR_MSG(kind, " ", SQLIdentifier::ToString(overloads.front()->header.name),
-            none ? "() does not support the supplied arguments. You might need "
-                   "to add explicit type casts."
+            none ? "() does not support the supplied arguments"
                  : "() has multiple overloads that match the supplied "
-                   "arguments.\nIn order to select one, please supply all "
-                   "arguments by name, and/or add explicit type casts.",
-            "\nCandidate ", absl::AsciiStrToLower(kind), "s:", candidates),
+                   "arguments"),
+    ERR_DETAIL("Candidate ", absl::AsciiStrToLower(kind), "s:", candidates),
+    ERR_HINT(none ? "You might need to add explicit type casts."
+                  : "In order to select one, please supply all arguments by "
+                    "name, and/or add explicit type casts."),
     CURSOR_POS(call.GetQueryLocation()));
 }
 

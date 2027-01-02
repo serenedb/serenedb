@@ -22,6 +22,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/parser/expression/columnref.hpp"
@@ -159,8 +160,9 @@ ParsedOptions PEGTransformerFactory::TransformRelOptionList(
 
 ParsedOptions PEGTransformerFactory::TransformOptionList(
   PEGTransformer& transformer, std::vector<OptionClause> options) {
-  return DistinctOptions(std::move(options),
-                         [](const Identifier&) { ThrowRedundantOptions(); });
+  return DistinctOptions(std::move(options), [](const Identifier&) {
+    irs::ThrowRedundantOptions();
+  });
 }
 
 ParsedOptions PEGTransformerFactory::TransformOids(PEGTransformer& transformer,

@@ -37,8 +37,7 @@ namespace duckdb {
 //! scripts/codegen/generate_parquet_types.py writes from parquet.thrift
 class ThriftCompactReader {
   struct Errors {
-    [[noreturn]] [[gnu::noinline]] [[gnu::cold]] static void Throw(
-      const char* what) {
+    [[noreturn]] static void Throw(const char* what) {
       ThriftCompactReader::Throw(what);
     }
   };
@@ -203,21 +202,19 @@ class ThriftCompactReader {
     }
   }
 
-  [[noreturn]] [[gnu::noinline]] [[gnu::cold]] static void Throw(
-    std::string_view what) {
+  [[noreturn]] static void Throw(std::string_view what) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Invalid Thrift: ", what));
   }
 
-  [[noreturn]] [[gnu::noinline]] [[gnu::cold]] static void ThrowMissing(
-    const char* structure, const char* field) {
+  [[noreturn]] static void ThrowMissing(const char* structure,
+                                        const char* field) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Invalid Thrift: ", structure,
                             " lacks its required field ", field));
   }
 
-  [[noreturn]] [[gnu::noinline]] [[gnu::cold]] static void ThrowEnum(
-    const char* enumeration, int32_t value) {
+  [[noreturn]] static void ThrowEnum(const char* enumeration, int32_t value) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Invalid Thrift: ", value, " is not a ", enumeration));

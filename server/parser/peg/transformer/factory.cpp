@@ -15,6 +15,7 @@
 #include <absl/strings/strip.h>
 
 #include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -108,11 +109,6 @@ bool PEGTransformerFactory::ExpressionIsEmptyStar(
     return false;
   }
   return true;
-}
-
-void PEGTransformerFactory::ThrowRedundantOptions() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                  ERR_MSG("conflicting or redundant options"));
 }
 
 void PEGTransformerFactory::RequireName(std::string_view name) {
@@ -210,10 +206,8 @@ sdb::catalog::Options PEGTransformerFactory::ValuesOf(
           !downCast<ColumnRefExpression>(*expression).IsQualified()) {
         return Value{ConstantText(*expression)};
       }
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("invalid value for parameter \"", name, "\": \"",
-                              expression->ToString(), "\""),
-                      ERR_DETAIL("The value has to be a constant."));
+      irs::ThrowInvalidSetting(name, expression->ToString(), {},
+                               "The value has to be a constant.");
     }());
   }
   return values;

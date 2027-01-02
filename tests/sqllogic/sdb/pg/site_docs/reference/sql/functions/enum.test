@@ -18,7 +18,7 @@ statuses
 statement error
 SELECT enum_range('paid');
 ----
-db error: ERROR: This function needs an ENUM as an argument
+db error: ERROR: enum_range() needs an enum, not VARCHAR
 
 
 # DOCS_TEST_END
@@ -26,7 +26,7 @@ db error: ERROR: This function needs an ENUM as an argument
 statement error
 SELECT enum_range(NULL);
 ----
-db error: ERROR: This function needs an ENUM as an argument
+db error: ERROR: enum_range() needs an enum, not NULL
 
 
 statement error
@@ -161,7 +161,7 @@ quoted
 statement error
 SELECT enum_range_boundary(NULL, NULL);
 ----
-db error: ERROR: This function needs an ENUM as an argument
+db error: ERROR: enum_range_boundary() needs an enum, not NULL
 
 
 query

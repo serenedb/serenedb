@@ -968,6 +968,11 @@ static LogicalType CombineNumericTypes(const LogicalType& left,
                           left.ToString(), " & ", right.ToString(), ")"));
 }
 
+void LogicalType::ThrowUnresolved() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE),
+                  ERR_MSG("could not determine data type of a parameter"));
+}
+
 LogicalType LogicalType::NormalizeType(const LogicalType& type) {
   switch (type.id()) {
     case LogicalTypeId::STRING_LITERAL:
@@ -975,7 +980,7 @@ LogicalType LogicalType::NormalizeType(const LogicalType& type) {
     case LogicalTypeId::INTEGER_LITERAL:
       return IntegerLiteral::GetType(type);
     case LogicalTypeId::UNKNOWN:
-      throw irs::ParameterNotResolved{};
+      ThrowUnresolved();
     default:
       return type;
   }

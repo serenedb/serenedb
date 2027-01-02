@@ -29,6 +29,8 @@
 #include "iresearch/utils/bits/csv_simd.hpp"
 #include "iresearch/utils/bits/read_within_page.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -66,12 +68,12 @@ class ByteSet {
   inline idx_t Find(std::string_view field, idx_t from) const;
 
  private:
-  [[noreturn]] static void ThrowTooManyGroups();
-
   constexpr void Take(const irs::ByteSet& next) {
     const auto fitting = irs::ByteClassifier::Of(next);
     if (!fitting) [[unlikely]] {
-      ThrowTooManyGroups();
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("ByteSet holds at most eight different low-nibble patterns"));
     }
     members = next;
     classifier = *fitting;

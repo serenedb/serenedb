@@ -21,6 +21,7 @@
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/binary.hpp"
@@ -51,7 +52,7 @@ timestamp_t ToBucketTimestamp(T t) {
   if constexpr (std::is_same_v<T, date_t>) {
     timestamp_t result;
     if (!TryCast::Operation(t, result)) [[unlikely]] {
-      Timestamp::ThrowOutOfRange();
+      irs::ThrowTimestampOutOfRange();
     }
     return result;
   } else {
@@ -119,7 +120,8 @@ struct TimeBucket {
       width.months != 0 ? width.months : Interval::GetMicro(width);
     D_ASSERT(period <= 0);
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Period must be greater than 0"));
+                    ERR_MSG("the bucket width of time_bucket() must be greater "
+                            "than 0"));
   }
 
   template<typename T>

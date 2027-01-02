@@ -214,6 +214,7 @@ statement error
 CREATE TABLE order (id INTEGER);
 ----
 db error: ERROR: syntax error at or near "order"
+HINT: "order" is a reserved word: write it in double quotes to use it as a name.
 
 
 statement ok
@@ -243,12 +244,14 @@ statement error
 SELECT 1 join;
 ----
 db error: ERROR: syntax error at or near "join"
+HINT: "join" is a reserved word: write it in double quotes to use it as a name.
 
 
 statement error
 SELECT 1 day;
 ----
 db error: ERROR: syntax error at or near "day"
+HINT: "day" is a keyword: write it in double quotes to use it as a name.
 
 
 # DOCS_TEST: long_names

@@ -83,10 +83,8 @@ IRS_FORCE_INLINE auto RaiseByCode(pg::SqlErrorData& data, Raise raise) {
 }
 
 union WithoutCleanup {
-  explicit WithoutCleanup(absl::FunctionRef<void(pg::SqlErrorData&)> fill)
-    : data{.errcode = ERRCODE_INTERNAL_ERROR} {
-    fill(data);
-  }
+  explicit WithoutCleanup(pg::SqlErrorData&& error) noexcept
+    : data{std::move(error)} {}
   ~WithoutCleanup() {}
 
   pg::SqlErrorData data;
@@ -99,17 +97,12 @@ SqlException::SqlException(pg::SqlErrorData&& error) noexcept
 
 SqlException::~SqlException() = default;
 
-ParameterNotResolved::ParameterNotResolved()
-  : SqlException{pg::SqlErrorData{
-      .errcode = ERRCODE_INDETERMINATE_DATATYPE,
-      .errmsg = "Parameter types could not be resolved",
-    }} {}
-
 void ThrowSqlError(pg::SqlErrorData error) { Throw(error); }
 
-void ThrowSqlError(absl::FunctionRef<void(pg::SqlErrorData&)> fill) {
-  WithoutCleanup error{fill};
-  Throw(error.data);
+void ThrowSqlError(pg::SqlErrorData* error) {
+  WithoutCleanup thrown{std::move(*error)};
+  delete error;
+  Throw(thrown.data);
 }
 
 std::exception_ptr MakeSqlError(pg::SqlErrorData error) {

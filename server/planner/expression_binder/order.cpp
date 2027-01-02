@@ -88,10 +88,9 @@ optional_idx OrderBinder::TryGetProjectionReference(
         if (!order_by_non_integer_literal) {
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_SYNTAX_ERROR),
-            ERR_MSG(
-              query_component,
-              " non-integer literal has no effect.\n* SET "
-              "order_by_non_integer_literal=true to allow this behavior."),
+            ERR_MSG(query_component, " non-integer literal has no effect"),
+            ERR_HINT("SET order_by_non_integer_literal=true to allow this "
+                     "behavior."),
             CURSOR_POS(expr));
         }
         break;

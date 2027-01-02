@@ -1858,14 +1858,14 @@ t.statement("""CREATE TABLE pgonly.identity_tab (
 pgonly("CREATE FUNCTION pgonly.touch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$",
        'language "plpgsql" is not supported')
 pgonly("CREATE TRIGGER parent_touch BEFORE UPDATE ON pgonly.parent FOR EACH ROW EXECUTE FUNCTION pgonly.touch()",
-       'syntax error at or near "EXECUTE"')
+       r"CREATE TRIGGER \.\.\. EXECUTE FUNCTION is not supported by SereneDB yet")
 pgonly("ALTER TABLE pgonly.parent ENABLE ROW LEVEL SECURITY", "row-level security is not supported")
 pgonly("CREATE POLICY parent_reader ON pgonly.parent FOR SELECT TO conf_reader USING (id > 0)",
        "row-level security is not supported")
 t.statement("COMMENT ON SCHEMA pgonly IS 'Objects SereneDB cannot create yet'")
 t.statement("COMMENT ON CONSTRAINT identity_tab_qty_check ON pgonly.identity_tab IS 'Allowed quantities'")
 pgonly("COMMENT ON FUNCTION pgonly.touch() IS 'Trigger function'", r"function pgonly\.touch\(\) does not exist")
-pgonly("CREATE FOREIGN DATA WRAPPER conf_fdw", 'syntax error at or near "FOREIGN"')
+pgonly("CREATE FOREIGN DATA WRAPPER conf_fdw", "CREATE FOREIGN DATA WRAPPER is not supported by SereneDB yet")
 pgonly("CREATE SERVER conf_srv FOREIGN DATA WRAPPER conf_fdw", 'foreign-data wrapper "conf_fdw" does not exist')
 
 for dump in (pg_class, pg_attribute, pg_attribute_types, pg_type, pg_constraint, pg_sequence, pg_description, pg_depend,
@@ -1960,7 +1960,7 @@ asyncpg_check("'app.mood'::regtype::oid, 'app.address'::regtype::oid, 'pgonly.po
               "pgonly")
 
 pgonly("DROP SERVER conf_srv", 'server "conf_srv" does not exist')
-pgonly("DROP FOREIGN DATA WRAPPER conf_fdw", 'syntax error at or near "FOREIGN"')
+pgonly("DROP FOREIGN DATA WRAPPER conf_fdw", "DROP FOREIGN DATA WRAPPER is not supported by SereneDB yet")
 for sql in ("DROP SCHEMA pgonly CASCADE", "DROP VIEW app.order_totals", "DROP VIEW active_customers",
             "DROP TABLE app.child_tab", "DROP TABLE app.unique_tab", "DROP TABLE app.json_tab", "DROP TABLE app.all_types",
             "DROP TABLE order_items", "DROP TABLE orders", "DROP TABLE customers", "DROP SEQUENCE plain_seq",

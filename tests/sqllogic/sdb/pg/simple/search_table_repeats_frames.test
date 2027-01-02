@@ -285,14 +285,14 @@ count
 statement error
 SELECT count(*) FROM (SELECT DISTINCT 1000 / (a - 1030) AS x, b FROM ${table}) q
 ----
-db error: ERROR: Division by zero in expression (1000 // (a - 1030)). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (1000 / (a - 1030)). Use TRY(...) to return NULL for this expression.
 
 
 
 statement error
 SELECT count(*) FROM (SELECT DISTINCT a, b FROM ${table} WHERE 1000 / (a - 1030) < 0) q
 ----
-db error: ERROR: Division by zero in expression (1000 // (a - 1030)). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (1000 / (a - 1030)). Use TRY(...) to return NULL for this expression.
 
 
 
@@ -355,14 +355,14 @@ query error
 SELECT count(*), max(a) FROM (
   SELECT DISTINCT a, 1000 / (a - 1000) AS v FROM ${table} WHERE a IN (SELECT i FROM generate_series(0, 2000) g(i)) ORDER BY a LIMIT 5) q
 ----
-db error: ERROR: Division by zero in expression (1000 // (a - 1000)). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (1000 / (a - 1000)). Use TRY(...) to return NULL for this expression.
 
 
 query error
 SELECT count(*), max(a) FROM (
   SELECT DISTINCT a, 1000 / (a - 1000) AS v FROM ${table} JOIN generate_series(0, 2000) g(i) ON a = i ORDER BY a LIMIT 5) q
 ----
-db error: ERROR: Division by zero in expression (1000 // (a - 1000)). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (1000 / (a - 1000)). Use TRY(...) to return NULL for this expression.
 
 
 query

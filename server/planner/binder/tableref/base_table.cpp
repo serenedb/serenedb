@@ -34,6 +34,7 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -126,9 +127,7 @@ Listing MatchList(const SeenRelation& seen,
                   const virtual_column_map_t& virtual_columns) {
   const auto require = [&](const SeenColumn& known, bool is_there) {
     if (!is_there) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                      ERR_MSG("column \"", known.name, "\" of relation \"",
-                              seen.name, "\" does not exist"));
+      irs::ThrowNoColumn(known.name, seen.name);
     }
   };
   const auto virtuals = absl::c_find_if(
@@ -381,9 +380,7 @@ std::unique_ptr<BoundAtClause> Binder::BindAtClause(
   }
   ConstantBinder binder{*this, context, "AT clause"};
   const auto expression = binder.Bind(at_clause->GetExpression());
-  if (expression->HasParameter()) {
-    throw irs::ParameterNotResolved{};
-  }
+  expression->RequireParameterValues();
   return std::make_unique<BoundAtClause>(
     at_clause->Unit(),
     ExpressionExecutor::EvaluateScalar(context, *expression));

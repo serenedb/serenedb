@@ -63,7 +63,7 @@ class CSVError {
   CSVError(std::string error_message, CSVErrorType type, idx_t column_idx,
            std::string csv_row, LinesPerBoundary error_info,
            idx_t row_byte_position, optional_idx byte_position,
-           const CSVReaderOptions& reader_options, std::string_view fixes,
+           const CSVReaderOptions& reader_options, std::string fixes,
            std::string_view current_path);
   CSVError(std::string error_message_p, CSVErrorType type_p,
            LinesPerBoundary error_info_p)
@@ -128,11 +128,6 @@ class CSVError {
 
   //! Actual error message
   std::string error_message;
-  //! Full error message used in throws
-  //! 1. The Actual error
-  //! 2. How to fix it
-  //! 3. Options that generated the error
-  std::string full_error_message;
   //! Error Type
   CSVErrorType type{};
   bool copy_has_value = false;

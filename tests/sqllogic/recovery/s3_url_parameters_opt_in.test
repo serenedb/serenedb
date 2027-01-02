@@ -33,9 +33,8 @@ db error: ERROR: R2 requires an endpoint; set ACCOUNT_ID or ENDPOINT in the R2 s
 statement error
 SELECT * FROM read_blob('r2://bucket/key?s3_access_key_id=key&s3_bucket=other');
 ----
-db error: ERROR: Invalid query parameters found. Supported parameters are:
-'s3_region', 's3_access_key_id', 's3_secret_access_key', 's3_session_token',
-'s3_endpoint', 's3_url_style', 's3_use_ssl', 's3_requester_pays', 's3_sse_c_key', 's3_version_id'
+db error: ERROR: Invalid query parameters found
+DETAIL: Supported parameters are: 's3_region', 's3_access_key_id', 's3_secret_access_key', 's3_session_token', 's3_endpoint', 's3_url_style', 's3_use_ssl', 's3_requester_pays', 's3_sse_c_key', 's3_version_id'
 
 
 statement ok

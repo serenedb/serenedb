@@ -34,7 +34,7 @@ The server is one program, `serened`, with no other service to run beside it.
 
 ## Limitations
 
-- SereneDB follows PostgreSQL's SQL and differs from it in places. [SQL support](../reference/postgresql-compatibility/sql.md) lists the statements that fail to parse, such as `SAVEPOINT` and `SELECT ... FOR UPDATE`, and the [behavioral differences](../reference/postgresql-compatibility/sql.md#behavioral-differences-from-postgresql). Functions in `LANGUAGE plpgsql` are not supported.
+- SereneDB follows PostgreSQL's SQL and differs from it in places. [SQL support](../reference/postgresql-compatibility/sql.md) lists statements that are not supported, such as `SAVEPOINT` and `SELECT ... FOR UPDATE`, and the [behavioral differences](../reference/postgresql-compatibility/sql.md#behavioral-differences-from-postgresql). Functions in `LANGUAGE plpgsql` are not supported.
 - `SERIALIZABLE` is not supported. Without savepoints, a statement that fails aborts its whole transaction.
 - [Limits](../reference/limits.md) lists the largest sizes SereneDB accepts, such as 32767 columns in a result and 65535 parameters in a statement.
 - A `SET GLOBAL` value lasts until the server stops, and there is no `ALTER SYSTEM`. [Configure the server](../operate/configure.md#what-a-restart-keeps) shows what a restart keeps.

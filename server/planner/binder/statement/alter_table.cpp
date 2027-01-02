@@ -36,6 +36,7 @@
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -187,14 +188,10 @@ std::string_view NameOf(const Action& action) {
     ERR_DETAIL(sdb::catalog::NotSupportedFor(relation.header.kind)));
 }
 
-[[noreturn]] void ThrowNested(std::string_view change) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG(change, " is not yet supported"));
-}
-
 const Identifier& TopLevel(const Info::Path& path, std::string_view change) {
   if (path.size() != 1) {
-    ThrowNested(change);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG(change, " is not yet supported"));
   }
   return path.front();
 }
@@ -1379,13 +1376,11 @@ void RenameViewColumn(const Object& view, ViewDefinition& definition,
   };
   const auto renamed = find(name);
   if (renamed == columns.end()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-      ERR_MSG("column \"", name, "\" of relation \"", view.header.name,
-              "\" does not exist"),
-      ERR_HINT(sdb::catalog::CaseHint(
+    irs::ThrowNoColumn(
+      name, view.header.name,
+      sdb::catalog::CaseHint(
         columns | std::views::transform(&sdb::catalog::ViewColumn::name),
-        name)));
+        name));
   }
   if (find(rename.new_name) != columns.end()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),

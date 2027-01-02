@@ -46,6 +46,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -155,12 +156,10 @@ void DivIntFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     args.data[0], args.data[1], result, args.size(),
     [](int64_t y, int64_t x) -> int64_t {
       if (x == 0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
-                        ERR_MSG("division by zero"));
+        irs::ThrowDivisionByZero();
       }
       if (y == std::numeric_limits<int64_t>::min() && x == -1) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("bigint out of range"));
+        irs::ThrowBigintOutOfRange();
       }
       return y / x;
     });
@@ -172,13 +171,11 @@ void DivDoubleFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     args.data[0], args.data[1], result, args.size(),
     [](double y, double x) -> int64_t {
       if (x == 0.0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
-                        ERR_MSG("division by zero"));
+        irs::ThrowDivisionByZero();
       }
       double truncated = std::trunc(y / x);
       if (!(truncated >= -0x1p63 && truncated < 0x1p63)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("bigint out of range"));
+        irs::ThrowBigintOutOfRange();
       }
       return static_cast<int64_t>(truncated);
     });
@@ -209,11 +206,6 @@ void DecimalGcdFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     [](duckdb::hugeint_t a, duckdb::hugeint_t b) { return Apply(a, b); });
 }
 
-[[noreturn]] void ThrowInputOutOfRange() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("input is out of range"));
-}
-
 constexpr double kRadiansPerDegree = std::numbers::pi / 180;
 constexpr double kDegreesPerRadian = 180 / std::numbers::pi;
 
@@ -233,7 +225,8 @@ FoldedAngle FoldAngle(double x) {
     return {.angle = x, .periods = 0};
   }
   if (std::isinf(x)) {
-    ThrowInputOutOfRange();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("input is out of range"));
   }
   const auto turn = std::remainder(x, 360);
   return {.angle = std::remainder(turn, Period),
@@ -283,7 +276,8 @@ double TangentDegrees(double x) {
 double AsinDegrees(double x) {
   const auto size = std::abs(x);
   if (size > 1) [[unlikely]] {
-    ThrowInputOutOfRange();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("input is out of range"));
   }
   return size == 0.5 ? std::copysign(30, x) : std::asin(x) * kDegreesPerRadian;
 }
@@ -337,8 +331,7 @@ void ShiftByZoneFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
             moment.value, kSign * seconds * duckdb::Interval::MICROS_PER_SEC,
             shifted.value) ||
           !shifted.IsFinite()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("timestamp out of range"));
+        irs::ThrowTimestampOutOfRange();
       }
       return shifted;
     });
@@ -388,8 +381,7 @@ void DateBinFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       }
       int64_t stride_us = 0;
       if (!TryStrideMicros(stride, stride_us)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("interval out of range"));
+        irs::ThrowIntervalOutOfRange();
       }
       if (stride_us <= 0) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
@@ -398,15 +390,14 @@ void DateBinFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       int64_t diff = 0;
       if (!duckdb::TrySubtractOperator::Operation(source.value, origin.value,
                                                   diff)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("interval out of range"));
+        irs::ThrowIntervalOutOfRange();
       }
       const auto modulo = diff % stride_us;
       duckdb::timestamp_t bin{origin.value + (diff - modulo)};
       if (modulo < 0 && (!duckdb::TrySubtractOperator::Operation(
                            bin.value, stride_us, bin.value) ||
                          bin <= duckdb::timestamp_t::ninfinity())) {
-        duckdb::Timestamp::ThrowOutOfRange();
+        irs::ThrowTimestampOutOfRange();
       }
       return bin;
     });
@@ -418,8 +409,7 @@ int32_t AddIntervalField(int32_t field, int64_t delta) {
   const auto sum = static_cast<int64_t>(field) + delta;
   if (sum < std::numeric_limits<int32_t>::min() ||
       sum > std::numeric_limits<int32_t>::max()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("interval out of range"));
+    irs::ThrowIntervalOutOfRange();
   }
   return static_cast<int32_t>(sum);
 }
@@ -574,16 +564,6 @@ std::unique_ptr<duckdb::Expression> TrimScaleExpression(
     value.DefaultCastAs(type));
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowDivisionByZero() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
-                  ERR_MSG("division by zero"));
-}
-
-[[noreturn]] IRS_NO_INLINE void ThrowNumericOverflow() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("value overflows numeric format"));
-}
-
 absl::uint128 Magnitude(duckdb::hugeint_t value) {
   return (value < duckdb::hugeint_t{0} ? -value : value).ToUint128();
 }
@@ -602,7 +582,7 @@ absl::uint128 TruncatedQuotient(absl::uint128 dividend, absl::uint128 divisor,
   auto remainder = dividend % divisor;
   for (; shift > 0; --shift) {
     if (quotient >= tenth_of_limit) {
-      ThrowNumericOverflow();
+      irs::ThrowNumericOverflow();
     }
     uint32_t digit = 0;
     absl::uint128 tenfold = 0;
@@ -629,7 +609,7 @@ void DivTruncFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::hugeint_t dividend, duckdb::hugeint_t divisor) {
       if (divisor == duckdb::hugeint_t{0}) {
-        ThrowDivisionByZero();
+        irs::ThrowDivisionByZero();
       }
       const auto quotient = duckdb::hugeint_t::FromUint128(
         TruncatedQuotient(Magnitude(dividend), Magnitude(divisor), shift));
@@ -989,18 +969,7 @@ std::unique_ptr<duckdb::FunctionData> ClampBind(
                               arg_type.ToString(), " cannot be matched"));
     }
   }
-  switch (type.id()) {
-    case duckdb::LogicalTypeId::UNKNOWN:
-      throw irs::ParameterNotResolved{};
-    case duckdb::LogicalTypeId::INTEGER_LITERAL:
-      type = duckdb::IntegerLiteral::GetType(type);
-      break;
-    case duckdb::LogicalTypeId::STRING_LITERAL:
-      type = duckdb::LogicalType::VARCHAR;
-      break;
-    default:
-      break;
-  }
+  type = duckdb::LogicalType::NormalizeType(type);
   auto& function = input.GetBoundFunction();
   for (auto& arg : function.GetArguments()) {
     arg = type;

@@ -259,6 +259,7 @@ statement error
 CALL enable_profiling(format);
 ----
 db error: ERROR: Referenced column "format" not found in FROM clause!
+HINT: Write a text argument in single quotes: 'format'.
 
 
 # there is one metrics parameter, so a second positional argument matches no overload

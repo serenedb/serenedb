@@ -161,7 +161,7 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   auto local = duckdb::ExecuteFunctionState::GetFunctionState(state);
   if (!local) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("ts_offsets() requires an inverted index scan in the same "
               "sub-query"),
       ERR_HINT("Add `WHERE <col> @@ <tsquery>` on the column being looked "
@@ -297,9 +297,7 @@ std::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
   auto& arguments = input.GetArguments();
   SDB_ASSERT(arguments.size() == 3 || arguments.size() == 4);
 
-  if (arguments[2]->HasParameter()) {
-    throw irs::ParameterNotResolved{};
-  }
+  arguments[2]->RequireParameterValues();
   const auto dict_name = duckdb::StringValue::Get(input.GetNonNullConstant(0));
   const auto* dict = BindDictionary(input, dict_name);
   if (!dict) {

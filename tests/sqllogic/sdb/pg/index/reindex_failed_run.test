@@ -76,7 +76,7 @@ ORDER BY finish_time;
 schema_name	index_name	trigger	ordered	action	files_added	files_changed	files_removed	files_rescanned	error
 public	rfr_idx	manual	t	NULL	NULL	NULL	NULL	NULL	Could not convert string 'three' to INT32 when casting from source column id
 public	rfr_idx	job	t	NULL	NULL	NULL	NULL	NULL	Could not convert string 'three' to INT32 when casting from source column id
-public	rfr_idx	manual	t	NULL	NULL	NULL	NULL	NULL	No files found that match the pattern "<slt:ignore>/rfr/*.parquet"
+public	rfr_idx	manual	t	NULL	NULL	NULL	NULL	NULL	No files found that match the pattern "<slt:ignore>/rfr/*.parquet"\nCONTEXT: view "rfr_v"
 public	rfr_idx	manual	t	delta	1	0	1	0	NULL
 
 statement ok

@@ -9,7 +9,8 @@ SET threads TO '3'
 statement error
 SET threads TO '-1'
 ----
-<REGEX>:.*Must have at least 1 thread.*
+db error: ERROR: invalid value for parameter "threads": "-1"
+HINT: There must be at least 1 thread.
 
 
 statement error

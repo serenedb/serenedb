@@ -172,5 +172,5 @@ CREATE TABLE mixed_array_table (a INTEGER[2], b VARCHAR[2], c DOUBLE[2]);
 statement ok
 INSERT INTO mixed_array_table VALUES ([1, 2], ['a', 'b'], [1.5, 2.5]);
 
-statement error Cannot deduce template type
+statement error (Cannot deduce template type|list elements have different types)
 SELECT list_value(a, b, c) FROM mixed_array_table;

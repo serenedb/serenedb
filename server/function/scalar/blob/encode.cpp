@@ -9,7 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -26,15 +25,15 @@ void EncodeFunction(DataChunk& args, ExpressionState& state, Vector& result) {
   result.Reinterpret(args.data[0]);
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowInvalidUtf8() {
+[[noreturn]] void ThrowInvalidUtf8() {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
-    ERR_MSG(
-      "Failure in decode: could not convert blob to UTF8 string, the blob "
-      "contained invalid UTF8 characters. \nUse try(decode(BLOB)) to return "
-      "NULL and continue instead of returning an error. Specify decode(BLOB, "
-      "'replace') to replace invalid characters with '?'. Specify decode(BLOB, "
-      "'ignore') to remove invalid characters when encountered."));
+    ERR_MSG("Failure in decode: could not convert blob to UTF8 string, the "
+            "blob contained invalid UTF8 characters"),
+    ERR_HINT("Use try(decode(BLOB)) to return NULL and continue instead of "
+             "returning an error. Specify decode(BLOB, 'replace') to replace "
+             "invalid characters with '?'. Specify decode(BLOB, 'ignore') to "
+             "remove invalid characters when encountered."));
 }
 
 Utf8Validation ParseMode(std::string_view text) {

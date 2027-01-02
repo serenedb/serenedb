@@ -308,9 +308,12 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   const auto& ss = bind_data;
   if (!ss.offsets.requests.empty() && !ss.search.filter) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("ts_offsets() requires an inverted index scan in the same "
-              "sub-query"));
+              "sub-query"),
+      ERR_HINT("Add `WHERE <col> @@ <tsquery>` on the column being looked "
+               "up, or use the standalone ts_offsets(dict, body, filter) "
+               "form."));
   }
   if (state->ScanExplain() && !ss.score.text && !ss.score.vector) {
     THROW_SQL_ERROR(

@@ -18,6 +18,8 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/fixed_string.hpp"
 
 namespace duckdb {
@@ -109,7 +111,9 @@ class Bit {
   static void Bitwise(const bitstring_t& rhs, const bitstring_t& lhs,
                       bitstring_t& result) {
     if (BitLength(lhs) != BitLength(rhs)) {
-      ThrowDifferentSizes(VERB);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_STRING_DATA_LENGTH_MISMATCH),
+        ERR_MSG("Cannot ", VERB, " bit strings of different sizes"));
     }
     auto* const output = data_ptr_cast(result.GetDataWriteable());
     const auto* const right = const_data_ptr_cast(rhs.GetData());
@@ -126,7 +130,6 @@ class Bit {
   static void Verify(const bitstring_t& input);
 
  private:
-  [[noreturn]] static void ThrowDifferentSizes(std::string_view verb);
   static void Finalize(bitstring_t& str);
   static idx_t GetBitInternal(bitstring_t bit_string, idx_t n);
   static idx_t GetBitIndex(idx_t n) { return n / 8 + 1; }

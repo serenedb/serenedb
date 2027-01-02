@@ -12,7 +12,6 @@
 #pragma once
 
 #include <absl/container/inlined_vector.h>
-#include <absl/functional/function_ref.h>
 
 #include <memory>
 #include <optional>
@@ -106,7 +105,6 @@ struct ColumnResolution {
 struct BindResult {
   BindResult() {}
   explicit BindResult(irs::pg::SqlErrorData error);
-  explicit BindResult(absl::FunctionRef<void(irs::pg::SqlErrorData&)> fill);
   explicit BindResult(std::unique_ptr<irs::pg::SqlErrorData> error)
     : error(std::move(error)) {}
   explicit BindResult(std::unique_ptr<Expression> expr)
@@ -119,8 +117,7 @@ struct BindResult {
 };
 
 #define BIND_ERROR(...) \
-  ::duckdb::BindResult( \
-    [&](::irs::pg::SqlErrorData& sdb_sql_error_data) { __VA_ARGS__; })
+  ::duckdb::BindResult { ::irs::pg::NewError(__VA_ARGS__) }
 
 class ExpressionBinder {
  public:

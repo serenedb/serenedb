@@ -288,7 +288,7 @@ f
 statement error
 EXECUTE v18([1])
 ----
-<REGEX>:.*(Cannot deduce template type|cannot be coerced to the expected type).*
+<REGEX>:.*(Cannot deduce template type|cannot be coerced to the expected type|have different types).*
 
 
 statement ok

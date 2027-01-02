@@ -366,7 +366,7 @@ q1
 statement error
 SELECT q1 FROM int8_tbl EXCEPT ALL SELECT q1 FROM int8_tbl FOR NO KEY UPDATE;
 ----
-<REGEX>:(.*SELECT locking clause is not supported.*|.*syntax error at or near "(FOR|NO)".*)
+db error: ERROR: FOR NO KEY UPDATE is not supported by SereneDB yet
 
 
 #-- nested cases

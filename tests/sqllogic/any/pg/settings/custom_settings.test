@@ -100,8 +100,7 @@ statement error
 SHOW cst."not simple";
 ----
 db error: ERROR: unrecognized configuration parameter "cst.not simple"
-
-Did you mean: <slt:ignore>
+HINT: Did you mean <slt:ignore>
 
 
 statement error
@@ -130,8 +129,7 @@ statement error
 SELECT set_config('nodot_setting_cst', 'x', false);
 ----
 db error: ERROR: unrecognized configuration parameter "nodot_setting_cst"
-
-Did you mean: <slt:ignore>
+HINT: Did you mean <slt:ignore>
 
 
 statement ok

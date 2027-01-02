@@ -140,4 +140,4 @@ Add [`NOT NULL`](../constraints.md#not-null-constraint) to a column to require a
 
 <SqlLogicTest id="reference/sql/types/nulls/typed_null" />
 
-Without the cast, the `INSERT` fails with `Unimplemented type for cast (VARCHAR -> "NULL")`. PostgreSQL gives such a column the type `text`.
+Without the cast, the `INSERT` fails with `cannot cast VARCHAR to "NULL"`. PostgreSQL gives such a column the type `text`.

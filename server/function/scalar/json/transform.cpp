@@ -54,7 +54,9 @@ static LogicalType StructureStringToTypeArray(const JSONNode& arr,
                                               BindScalarFunctionInput& input) {
   if (arr.size != 1) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Too many values in array of JSON structure"));
+                    ERR_MSG("an array in a JSON structure must have exactly "
+                            "one element, not ",
+                            arr.size));
   }
   return LogicalType::LIST(StructureStringToType(*arr.First(), input));
 }
@@ -73,8 +75,9 @@ static LogicalType StructureToTypeObject(const JSONNode& obj,
                       ERR_MSG("Empty key in object in JSON structure"));
     }
     if (!names.insert(key_str).second) {
-      JSONCommon::ThrowValFormatError(
-        "Duplicate keys in object in JSON structure: ", val);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                      ERR_MSG("Duplicate keys in object in JSON structure: ",
+                              JSONCommon::ValToString(val)));
     }
     child_types.emplace_back(key_str, StructureStringToType(val, input));
   }

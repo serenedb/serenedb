@@ -33,6 +33,7 @@
 #include <variant>
 #include <vector>
 
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -804,9 +805,7 @@ class StatementWriter final {
         return *column;
       }
     }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                    ERR_MSG("column \"", name, "\" of relation \"",
-                            _target.back(), "\" does not exist"));
+    irs::ThrowNoColumn(name, _target.back());
   }
 
   void ChangeColumn(const Info::Path& path) {

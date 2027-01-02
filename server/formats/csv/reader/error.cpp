@@ -100,13 +100,11 @@ void CSVErrorHandler::ThrowOverRejectLimit() {
     return;
   }
   const auto& last = errors.back();
-  const auto [line_end, reason] =
-    last.errcode
-      ? std::pair<std::string_view, std::string_view>{}
-      : std::pair<std::string_view, std::string_view>{"\n", last.error_message};
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                  ERR_MSG("skipped more than REJECT_LIMIT (", reject_tolerance,
-                          ") rows due to ", SkipReason(), line_end, reason));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    ERR_MSG("skipped more than REJECT_LIMIT (", reject_tolerance,
+            ") rows due to ", SkipReason()),
+    ERR_DETAIL(last.errcode ? std::string_view{} : last.error_message));
 }
 
 static idx_t EarliestOf(std::span<const CSVError> list) {
@@ -186,18 +184,19 @@ void CSVErrorHandler::Throw(const CSVError& csv_error) {
   if (csv_error.errcode) {
     ThrowCopyError(csv_error);
   }
-  std::string error;
+  std::string place;
   if (PrintLineNumber(csv_error)) {
-    absl::StrAppend(&error, "CSV Error on Line: ",
+    absl::StrAppend(&place, "CSV Error on Line: ",
                     GetLineInternal(csv_error.error_info), "\n");
     if (!csv_error.csv_row.empty()) {
-      absl::StrAppend(&error, "Original Line: ", csv_error.csv_row, "\n");
+      absl::StrAppend(&place, "Original Line: ", csv_error.csv_row, "\n");
     }
   }
-  absl::StrAppend(&error, csv_error.full_error_message.empty()
-                            ? csv_error.error_message
-                            : csv_error.full_error_message);
-  THROW_SQL_ERROR(ERR_CODE(ErrcodeOf(csv_error.type)), ERR_MSG(error));
+  THROW_SQL_ERROR(
+    ERR_CODE(ErrcodeOf(csv_error.type)),
+    ERR_MSG(place, absl::StripTrailingAsciiWhitespace(csv_error.error_message)),
+    ERR_DETAIL(absl::StripTrailingAsciiWhitespace(csv_error.detail)),
+    ERR_HINT(absl::StripTrailingAsciiWhitespace(csv_error.hint)));
 }
 
 idx_t CSVErrorHandler::EarliestError() const { return EarliestOf(errors); }
@@ -342,15 +341,18 @@ CSVError::CSVError(std::string error_message_p, CSVErrorType type_p,
                    idx_t column_idx_p, std::string csv_row_p,
                    LinesPerBoundary error_info_p, idx_t row_byte_position,
                    optional_idx byte_position_p,
-                   const CSVReaderOptions& reader_options,
-                   std::string_view fixes, std::string_view current_path)
+                   const CSVReaderOptions& reader_options, std::string fixes,
+                   std::string_view current_path)
   : error_message(std::move(error_message_p)),
     type(type_p),
     column_idx(column_idx_p),
     csv_row(std::move(csv_row_p)),
     error_info(error_info_p),
     row_byte_position(row_byte_position),
-    byte_position(byte_position_p) {
+    byte_position(byte_position_p),
+    detail(absl::StrCat("The file was read with:\n",
+                        reader_options.ToString(current_path))),
+    hint(std::move(fixes)) {
   // What were the options
   if (reader_options.ignore_errors.GetValue()) {
     RemoveNewLine(error_message);
@@ -365,9 +367,6 @@ CSVError::CSVError(std::string error_message_p, CSVErrorType type_p,
     csv_row.resize(
       irs::utf8_utils::MakeValid(csv_row.data(), csv_row.size(), '.'));
   }
-  full_error_message =
-    absl::StrCat(error_message, "\n", fixes, "\n",
-                 reader_options.ToString(current_path), "\n");
 }
 
 CSVError CSVError::ColumnTypesError(
@@ -405,20 +404,13 @@ CSVError CSVError::CastError(const CSVReaderOptions& options,
                              std::string_view current_path) {
   auto error = absl::StrCat("Error when converting column \"", column_name,
                             "\". ", cast_error, "\n");
-  const auto type_name = magic_enum::enum_name(type);
-  const auto how_to_fix_it =
-    options.WasTypeManuallySet(column_idx)
-      ? absl::StrCat("Column ", column_name, " is being converted as type ",
-                     type_name,
-                     "\nThis type was either manually set or derived from an "
-                     "existing table. Select a different "
-                     "type to correctly parse this column.\n"
-                     "* Check whether the null string value is set correctly "
-                     "(e.g., nullstr = 'N/A')\n")
-      : absl::StrCat("Column ", column_name, " is being converted as type ",
-                     type_name,
-                     "\nThis type was auto-detected from the CSV "
-                     "file.\nPossible solutions:\n"
+  const bool is_type_set = options.WasTypeManuallySet(column_idx);
+  auto how_to_fix_it =
+    is_type_set
+      ? std::string{"Select a different type to correctly parse this column.\n"
+                    "* Check whether the null string value is set correctly "
+                    "(e.g., nullstr = 'N/A')\n"}
+      : absl::StrCat("Possible solutions:\n"
                      "* Override the type for this column manually by setting "
                      "the type explicitly, e.g., "
                      "types={'",
@@ -431,9 +423,17 @@ CSVError CSVError::CastError(const CSVReaderOptions& options,
                      "from an existing table.\n"
                      "* Check whether the null string value is set correctly "
                      "(e.g., nullstr = 'N/A')\n");
-  return CSVError(std::move(error), CAST_ERROR, column_idx, csv_row, error_info,
-                  row_byte_position, byte_position, options, how_to_fix_it,
-                  current_path);
+  CSVError result(std::move(error), CAST_ERROR, column_idx, csv_row, error_info,
+                  row_byte_position, byte_position, options,
+                  std::move(how_to_fix_it), current_path);
+  result.detail.insert(
+    0, absl::StrCat("Column ", column_name, " is being converted as type ",
+                    magic_enum::enum_name(type),
+                    is_type_set ? "\nThis type was either manually set or "
+                                  "derived from an existing table.\n"
+                                : "\nThis type was auto-detected from the CSV "
+                                  "file.\n"));
+  return result;
 }
 
 CSVError CSVError::LineSizeError(const CSVReaderOptions& options,
@@ -472,27 +472,28 @@ CSVError CSVError::InvalidState(const CSVReaderOptions& options,
 CSVError CSVError::HeaderSniffingError(
   const CSVReaderOptions& options, std::span<const HeaderValue> best_header_row,
   const idx_t column_count, std::string_view delimiter) {
-  return CSVError(
-    absl::StrCat(
-      "Error when sniffing file \"", options.file_path,
-      "\".\nIt was not possible to detect the CSV Header, due to the header "
-      "having less columns than expected\n"
-      "Number of expected columns: ",
-      column_count, ". Actual number of columns ", best_header_row.size(),
-      "\nDetected row as Header:\n",
-      absl::StrJoin(best_header_row, absl::StrCat(delimiter, " "),
-                    [](std::string* out, const HeaderValue& value) {
-                      out->append(value.is_null ? std::string_view{"NULL"}
-                                                : value.value);
-                    }),
-      "\nPossible fixes:\n", StrictModeFix(options),
-      SettingFix("Header", options.dialect_options.header,
-                 "header (header = true) if your CSV has a header, or "
-                 "(header = false) if it doesn't"),
-      SettingFix("Skip", options.dialect_options.skip_rows, kHowToSkip),
-      IgnoreErrorsFix(options, "ignore potential errors"),
-      NullPaddingFix(options, "pad missing columns with NULL values")),
+  CSVError result(
+    absl::StrCat("Error when sniffing file \"", options.file_path,
+                 "\".\nIt was not possible to detect the CSV Header, due to "
+                 "the header having less columns than expected"),
     SNIFFING, {});
+  result.detail = absl::StrCat(
+    "Number of expected columns: ", column_count, ". Actual number of columns ",
+    best_header_row.size(), "\nDetected row as Header:\n",
+    absl::StrJoin(best_header_row, absl::StrCat(delimiter, " "),
+                  [](std::string* out, const HeaderValue& value) {
+                    out->append(value.is_null ? std::string_view{"NULL"}
+                                              : value.value);
+                  }));
+  result.hint = absl::StrCat(
+    "Possible fixes:\n", StrictModeFix(options),
+    SettingFix("Header", options.dialect_options.header,
+               "header (header = true) if your CSV has a header, or "
+               "(header = false) if it doesn't"),
+    SettingFix("Skip", options.dialect_options.skip_rows, kHowToSkip),
+    IgnoreErrorsFix(options, "ignore potential errors"),
+    NullPaddingFix(options, "pad missing columns with NULL values"));
+  return result;
 }
 
 CSVError CSVError::SniffingError(const CSVReaderOptions& options,
@@ -500,12 +501,16 @@ CSVError CSVError::SniffingError(const CSVReaderOptions& options,
                                  idx_t max_columns_found,
                                  SetColumns& set_columns, bool type_detection) {
   const auto& marks = options.dialect_options.state_machine_options;
-  auto error = absl::StrCat(
-    "Error when sniffing file \"", options.file_path,
-    "\".\nIt was not possible to automatically detect the CSV parsing ",
-    type_detection ? "types" : "dialect", "\nThe search space used was:\n",
-    search_space, "Encoding: ", options.encoding, "\nPossible fixes:\n",
-    StrictModeFix(options),
+  CSVError result(
+    absl::StrCat(
+      "Error when sniffing file \"", options.file_path,
+      "\".\nIt was not possible to automatically detect the CSV parsing ",
+      type_detection ? "types" : "dialect"),
+    SNIFFING, {});
+  result.detail = absl::StrCat("The search space used was:\n", search_space,
+                               "Encoding: ", options.encoding);
+  result.hint = absl::StrCat(
+    "Possible fixes:\n", StrictModeFix(options),
     options.columns_set
       ? absl::StrCat("* Columns are set as: \"", set_columns.ToString(),
                      "\", and they contain: ", set_columns.Size(),
@@ -528,7 +533,7 @@ CSVError CSVError::SniffingError(const CSVReaderOptions& options,
     "* Be sure that the maximum line size is set to an appropriate value, "
     "otherwise set it (e.g., "
     "max_line_size=10000000)\n");
-  return CSVError(std::move(error), SNIFFING, {});
+  return result;
 }
 
 CSVError CSVError::UnterminatedQuotesError(

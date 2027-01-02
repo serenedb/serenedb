@@ -20,6 +20,7 @@
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
@@ -54,7 +55,7 @@ std::unique_ptr<BaseStatistics> MakeDateFromEpochStatistics(
 }
 
 template<typename T>
-[[noreturn]] IRS_NO_INLINE void ThrowDateOutOfRange(T year, T month, T day) {
+[[noreturn]] void ThrowDateOutOfRange(T year, T month, T day) {
   for (const auto field : {year, month, day}) {
     Cast::Operation<T, int32_t>(field);
   }
@@ -109,8 +110,7 @@ void ExecuteStructMakeDate(DataChunk& input, ExpressionState& state,
 }
 
 template<typename T>
-[[noreturn]] IRS_NO_INLINE void ThrowTimeOutOfRange(T hour, T minute,
-                                                    double seconds) {
+[[noreturn]] void ThrowTimeOutOfRange(T hour, T minute, double seconds) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
     ERR_MSG(absl::StrFormat("time field value out of range: %d:%02d:%02g", hour,
@@ -150,7 +150,7 @@ struct MakeTimestampOperator {
     timestamp_t result;
     if (!Timestamp::TryFromDatetime(date, TimeOf(hour, minute, seconds),
                                     result)) {
-      Timestamp::ThrowOutOfRange();
+      irs::ThrowTimestampOutOfRange();
     }
     return result;
   }
@@ -159,10 +159,14 @@ struct MakeTimestampOperator {
   static RESULT_TYPE Operation(T value) {
     const auto result = RESULT_TYPE(value);
     if (!result.IsFinite()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                      ERR_MSG("Timestamp microseconds out of range: ", value));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Timestamp ",
+                std::is_same_v<RESULT_TYPE, timestamp_ns_t> ? "nanoseconds"
+                                                            : "microseconds",
+                " out of range: ", value));
     }
-    return RESULT_TYPE(value);
+    return result;
   }
 };
 

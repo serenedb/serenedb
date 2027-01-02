@@ -74,9 +74,7 @@ std::unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput& input) {
 
   for (idx_t i = 1; i < arguments.size(); i++) {
     auto& arg = arguments[i];
-    if (arg->HasParameter()) {
-      throw irs::ParameterNotResolved{};
-    }
+    arg->RequireParameterValues();
     const auto name = input.GetArgumentName(i);
     if (name == "disable_logging") {
       if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {

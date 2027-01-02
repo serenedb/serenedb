@@ -39,6 +39,7 @@
 
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/find.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -402,9 +403,7 @@ std::optional<Target> OfColumn(const Session& session, const Given& given,
     return target;
   }
   if (const auto* name = std::get_if<std::string_view>(asked)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                    ERR_MSG("column \"", *name, "\" of relation \"",
-                            NameOf(relation), "\" does not exist"));
+    irs::ThrowNoColumn(*name, NameOf(relation));
   }
   return std::nullopt;
 }

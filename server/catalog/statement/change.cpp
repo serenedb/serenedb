@@ -480,11 +480,14 @@ void BindUser(const Lookup& names, const Object& user, std::string_view refusal,
   try {
     bind();
   } catch (const irs::SqlError& error) {
+    const irs::pg::SqlErrorData hidden;
+    const auto& why = names.Sees(user) ? error.Error() : hidden;
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG(refusal, " because ", DescribeDependent(names, user),
               " does not fit it any more"),
-      ERR_DETAIL(names.Sees(user) ? error.Message() : std::string{}));
+      ERR_DETAIL(why.errmsg, why.errdetail.empty() ? "" : "\n", why.errdetail),
+      ERR_HINT(why.errhint));
   }
 }
 

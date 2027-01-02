@@ -179,12 +179,13 @@ day
 statement error
 SELECT to_char('2024-03-05', 'DD.MM.YYYY');
 ----
-db error: ERROR: Could not choose a best candidate function for the function call "to_char(STRING_LITERAL, STRING_LITERAL)". In order to select one, please add explicit type casts.
-	Candidate functions:
+db error: ERROR: Could not choose a best candidate function for the function call "to_char(STRING_LITERAL, STRING_LITERAL)"
+DETAIL: Candidate functions:
+	to_char(col0 INTEGER, col1 VARCHAR, /) -> VARCHAR
 	to_char(col0 BIGINT, col1 VARCHAR, /) -> VARCHAR
 	to_char(col0 FLOAT, col1 VARCHAR, /) -> VARCHAR
 	to_char(col0 DOUBLE, col1 VARCHAR, /) -> VARCHAR
-	to_char(col0 INTEGER, col1 VARCHAR, /) -> VARCHAR
+HINT: In order to select one, please add explicit type casts.
 
 
 # DOCS_TEST: to_char_timestamptz

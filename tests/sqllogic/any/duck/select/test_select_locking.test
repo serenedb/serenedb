@@ -9,21 +9,21 @@ CREATE TABLE t (t TEXT);
 statement error
 SELECT * FROM t FOR UPDATE;
 ----
-<REGEX>:(.*SELECT locking clause is not supported.*|.*syntax error at or near "(FOR|UPDATE|NO|SHARE|KEY)".*)
+<REGEX>:.*(syntax error at or near "FOR"|FOR UPDATE is not supported by SereneDB yet).*
 
 
 # unsupported
 statement error
 SELECT * FROM t FOR NO KEY UPDATE;
 ----
-<REGEX>:(.*SELECT locking clause is not supported.*|.*syntax error at or near "(FOR|UPDATE|NO|SHARE|KEY)".*)
+<REGEX>:.*(syntax error at or near "FOR"|FOR NO KEY UPDATE is not supported by SereneDB yet).*
 
 
 # unsupported
 statement error
 SELECT * FROM t FOR SHARE;
 ----
-<REGEX>:(.*SELECT locking clause is not supported.*|.*syntax error at or near "(FOR|UPDATE|NO|SHARE|KEY)".*)
+<REGEX>:.*(syntax error at or near "FOR"|FOR SHARE is not supported by SereneDB yet).*
 
 
 # unsupported

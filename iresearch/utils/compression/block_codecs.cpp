@@ -29,8 +29,8 @@
 #include "brotli/encode.h"
 #include "iresearch/io/files/compression_type.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #define LZ4_STATIC_LINKING_ONLY
@@ -340,9 +340,7 @@ bool BlockDecompressor::Zstd(const_data_ptr_t src, idx_t src_size, Output& out,
   if (!state.zstd) {
     state.zstd = ZSTD_createDCtx();
     if (!state.zstd) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-                      ERR_MSG("Failed to allocate the zstd decoder",
-                              irs::pg::kOutOfMemoryAdvice));
+      irs::ThrowOutOfMemory("the zstd decoder");
     }
   }
   if (out.Fixed()) {
@@ -517,9 +515,7 @@ std::unique_ptr<z_stream> CreateDeflater(BlockCodec codec, int level) {
 ZSTD_CCtx_s* CreateZstdEncoder(int level) {
   auto context = ZSTD_createCCtx();
   if (!context) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-                    ERR_MSG("Failed to allocate the zstd encoder",
-                            irs::pg::kOutOfMemoryAdvice));
+    irs::ThrowOutOfMemory("the zstd encoder");
   }
   ZSTD_CCtx_setParameter(
     context, ZSTD_c_compressionLevel,
@@ -530,9 +526,7 @@ ZSTD_CCtx_s* CreateZstdEncoder(int level) {
 LZ4F_cctx_s* CreateLz4FrameEncoder() {
   LZ4F_cctx_s* context = nullptr;
   if (LZ4F_isError(LZ4F_createCompressionContext(&context, LZ4F_VERSION))) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-                    ERR_MSG("Failed to allocate the LZ4 frame encoder",
-                            irs::pg::kOutOfMemoryAdvice));
+    irs::ThrowOutOfMemory("the LZ4 frame encoder");
   }
   return context;
 }
@@ -884,25 +878,19 @@ BlockStreamDecoder::BlockStreamDecoder(BlockCodec codec_p) : codec(codec_p) {
     case BlockCodec::ZSTD:
       zstd = ZSTD_createDCtx();
       if (!zstd) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-                        ERR_MSG("Failed to allocate the zstd decoder",
-                                irs::pg::kOutOfMemoryAdvice));
+        irs::ThrowOutOfMemory("the zstd decoder");
       }
       break;
     case BlockCodec::LZ4_FRAME:
       if (LZ4F_isError(LZ4F_createDecompressionContext(&lz4f, LZ4F_VERSION))) {
         lz4f = nullptr;
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-                        ERR_MSG("Failed to allocate the LZ4 frame decoder",
-                                irs::pg::kOutOfMemoryAdvice));
+        irs::ThrowOutOfMemory("the LZ4 frame decoder");
       }
       break;
     case BlockCodec::BROTLI:
       brotli = BrotliDecoderCreateInstance(nullptr, nullptr, nullptr);
       if (!brotli) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-                        ERR_MSG("Failed to allocate the Brotli decoder",
-                                irs::pg::kOutOfMemoryAdvice));
+        irs::ThrowOutOfMemory("the Brotli decoder");
       }
       break;
     default:
@@ -947,9 +935,7 @@ void BlockStreamDecoder::Reset() {
     BrotliDecoderDestroyInstance(brotli);
     brotli = BrotliDecoderCreateInstance(nullptr, nullptr, nullptr);
     if (!brotli) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-                      ERR_MSG("Failed to allocate the Brotli decoder",
-                              irs::pg::kOutOfMemoryAdvice));
+      irs::ThrowOutOfMemory("the Brotli decoder");
     }
   }
 }
@@ -1141,9 +1127,7 @@ BlockStreamEncoder::BlockStreamEncoder(BlockCodec codec_p, int level_p)
     case BlockCodec::BROTLI:
       brotli = BrotliEncoderCreateInstance(nullptr, nullptr, nullptr);
       if (!brotli) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-                        ERR_MSG("Failed to allocate the Brotli encoder",
-                                irs::pg::kOutOfMemoryAdvice));
+        irs::ThrowOutOfMemory("the Brotli encoder");
       }
       if (level != BlockCompressor::DEFAULT_LEVEL) {
         BrotliEncoderSetParameter(brotli, BROTLI_PARAM_QUALITY,

@@ -339,7 +339,7 @@ std::shared_ptr<const ZoneLUT> ZoneLUT::Get(const TimeZone& tz) {
 }
 
 std::shared_ptr<const ZoneLUT> ZoneLUT::Get(std::string& tz_name) {
-  std::string error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto tz = ICUHelpers::GetTimeZone(tz_name, &error);
   return tz ? Get(*tz) : nullptr;
 }

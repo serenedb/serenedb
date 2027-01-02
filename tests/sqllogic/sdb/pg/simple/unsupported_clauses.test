@@ -1,0 +1,525 @@
+statement error (0A000)
+CREATE TABLE n1 (a text COMPRESSION pglz);
+
+
+statement error
+CREATE TABLE n1 (a text COMPRESSION pglz);
+----
+db error: ERROR: CREATE TABLE ... COMPRESSION is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 (a text STORAGE plain);
+----
+db error: ERROR: CREATE TABLE ... STORAGE is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 (a int, CHECK (a > 0) DEFERRABLE);
+----
+db error: ERROR: DEFERRABLE on a CHECK constraint is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 ADD CONSTRAINT k1 CHECK (a > 0) INITIALLY DEFERRED;
+----
+db error: ERROR: INITIALLY DEFERRED on a CHECK constraint is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 (a int, b int, UNIQUE (a) INCLUDE (b));
+----
+db error: ERROR: CREATE TABLE ... INCLUDE is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 () INHERITS (r1);
+----
+db error: ERROR: CREATE TABLE ... INHERITS is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 OF ty1;
+----
+db error: ERROR: CREATE TABLE ... OF is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 (a int) PARTITION BY HASH (a);
+----
+db error: ERROR: CREATE TABLE ... PARTITION BY HASH is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 (a int) PARTITION BY LIST (a);
+----
+db error: ERROR: CREATE TABLE ... PARTITION BY LIST is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 (a int) PARTITION BY RANGE (a);
+----
+db error: ERROR: CREATE TABLE ... PARTITION BY RANGE is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 PARTITION OF r1 FOR VALUES IN (1);
+----
+db error: ERROR: CREATE TABLE ... PARTITION OF is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 (a int, EXCLUDE USING gist (a WITH =));
+----
+db error: ERROR: EXCLUDE USING is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 (a int REFERENCES r1 MATCH FULL);
+----
+db error: ERROR: MATCH FULL is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 (a int, CHECK (a > 0) NO INHERIT);
+----
+db error: ERROR: NO INHERIT is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 (a int, CONSTRAINT k1 NOT NULL a);
+----
+db error: ERROR: NOT NULL as a table constraint is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 (a int UNIQUE NULLS NOT DISTINCT);
+----
+db error: ERROR: NULLS NOT DISTINCT is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 (a int, b int, UNIQUE (a, b WITHOUT OVERLAPS));
+----
+db error: ERROR: WITHOUT OVERLAPS is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 ALTER COLUMN a SET EXPRESSION AS (1);
+----
+db error: ERROR: ALTER TABLE ... SET EXPRESSION is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 ALTER COLUMN a DROP EXPRESSION;
+----
+db error: ERROR: ALTER TABLE ... DROP EXPRESSION is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 ALTER COLUMN a SET STATISTICS 100;
+----
+db error: ERROR: ALTER TABLE ... SET STATISTICS is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 ALTER COLUMN a SET STORAGE plain;
+----
+db error: ERROR: ALTER TABLE ... SET STORAGE is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 ADD CONSTRAINT k1 UNIQUE (a) INCLUDE (b);
+----
+db error: ERROR: ALTER TABLE ... INCLUDE is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 ADD CONSTRAINT k1 PRIMARY KEY USING INDEX i1;
+----
+db error: ERROR: ALTER TABLE ... USING INDEX is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 ADD CONSTRAINT k1 CHECK (a > 0) NOT ENFORCED;
+----
+db error: ERROR: NOT ENFORCED is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 ADD CONSTRAINT k1 NOT NULL a;
+----
+db error: ERROR: NOT NULL as a table constraint is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 ATTACH PARTITION r2 FOR VALUES IN (1);
+----
+db error: ERROR: ALTER TABLE ... ATTACH PARTITION is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 DETACH PARTITION r2;
+----
+db error: ERROR: ALTER TABLE ... DETACH PARTITION is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 CLUSTER ON i1;
+----
+db error: ERROR: ALTER TABLE ... CLUSTER ON is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 SET WITHOUT CLUSTER;
+----
+db error: ERROR: ALTER TABLE ... SET WITHOUT CLUSTER is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 DISABLE RULE ru1;
+----
+db error: ERROR: ALTER TABLE ... DISABLE RULE is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 ENABLE RULE ru1;
+----
+db error: ERROR: ALTER TABLE ... ENABLE RULE is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 INHERIT r2;
+----
+db error: ERROR: ALTER TABLE ... INHERIT is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 NO INHERIT r2;
+----
+db error: ERROR: NO INHERIT is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 REPLICA IDENTITY FULL;
+----
+db error: ERROR: ALTER TABLE ... REPLICA IDENTITY is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 SET ACCESS METHOD heap;
+----
+db error: ERROR: ALTER TABLE ... SET ACCESS METHOD is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 SET LOGGED;
+----
+db error: ERROR: ALTER TABLE ... SET LOGGED is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 SET UNLOGGED;
+----
+db error: ERROR: ALTER TABLE ... SET UNLOGGED is not supported by SereneDB yet
+
+
+statement error
+SELECT * FROM r1 FOR UPDATE;
+----
+db error: ERROR: FOR UPDATE is not supported by SereneDB yet
+
+
+statement error
+SELECT * FROM r1 FOR UPDATE SKIP LOCKED;
+----
+db error: ERROR: FOR UPDATE is not supported by SereneDB yet
+
+
+statement error
+SELECT * FROM r1 FOR NO KEY UPDATE;
+----
+db error: ERROR: FOR NO KEY UPDATE is not supported by SereneDB yet
+
+
+statement error
+SELECT * FROM r1 FOR SHARE;
+----
+db error: ERROR: FOR SHARE is not supported by SereneDB yet
+
+
+statement error
+SELECT * FROM r1 FOR KEY SHARE NOWAIT;
+----
+db error: ERROR: FOR KEY SHARE is not supported by SereneDB yet
+
+
+statement error
+SELECT * FROM r1 ORDER BY a FETCH FIRST 1 ROW WITH TIES;
+----
+db error: ERROR: WITH TIES is not supported by SereneDB yet
+
+
+statement error
+SELECT * FROM ROWS FROM (generate_series(1, 2), generate_series(1, 3)) AS t;
+----
+db error: ERROR: ROWS FROM is not supported by SereneDB yet
+
+
+statement error
+SELECT format('%s', VARIADIC ARRAY['a']);
+----
+db error: ERROR: VARIADIC in a function call is not supported by SereneDB yet
+
+
+statement error
+SELECT COLLATION FOR ('a');
+----
+db error: ERROR: COLLATION FOR is not supported by SereneDB yet
+
+
+statement error
+INSERT INTO r1 (l[1]) VALUES (1);
+----
+db error: ERROR: Assigning to an array element is not supported by SereneDB yet
+
+
+statement error
+UPDATE r1 SET l[1] = 1;
+----
+db error: ERROR: Assigning to an array element is not supported by SereneDB yet
+
+
+statement error
+UPDATE r1 SET a = 1 WHERE CURRENT OF c1;
+----
+db error: ERROR: WHERE CURRENT OF is not supported by SereneDB yet
+
+
+statement error
+DELETE FROM r1 WHERE CURRENT OF c1;
+----
+db error: ERROR: WHERE CURRENT OF is not supported by SereneDB yet
+
+
+statement error
+WITH RECURSIVE s AS (SELECT 1 AS a UNION ALL SELECT a + 1 FROM s WHERE a < 3) CYCLE a SET is_cycle USING path SELECT * FROM s;
+----
+db error: ERROR: CYCLE is not supported by SereneDB yet
+
+
+statement error
+WITH RECURSIVE s AS (SELECT 1 AS a UNION ALL SELECT a + 1 FROM s WHERE a < 3) SEARCH BREADTH FIRST BY a SET o SELECT * FROM s;
+----
+db error: ERROR: SEARCH BREADTH FIRST is not supported by SereneDB yet
+
+
+statement error
+WITH RECURSIVE s AS (SELECT 1 AS a UNION ALL SELECT a + 1 FROM s WHERE a < 3) SEARCH DEPTH FIRST BY a SET o SELECT * FROM s;
+----
+db error: ERROR: SEARCH DEPTH FIRST is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 (a int, b int NOT NULL GENERATED ALWAYS AS (a + 1) STORED);
+----
+db error: ERROR: GENERATED ALWAYS AS (...) after a constraint of the column is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 (a int CHECK (a > 0) ENFORCED);
+----
+db error: ERROR: ENFORCED is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 (a int REFERENCES r1 ON DELETE SET NULL (a));
+----
+db error: ERROR: ON DELETE SET NULL (...) is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 (a int REFERENCES r1 ON DELETE SET DEFAULT (a));
+----
+db error: ERROR: ON DELETE SET DEFAULT (...) is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 (a int, b int, FOREIGN KEY (a, PERIOD b) REFERENCES r1 (a, PERIOD b));
+----
+db error: ERROR: PERIOD in a foreign key is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 ADD FOREIGN KEY (a, PERIOD b) REFERENCES r1 (a, PERIOD b);
+----
+db error: ERROR: PERIOD in a foreign key is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 (a int, EXCLUDE (a WITH =));
+----
+db error: ERROR: EXCLUDE is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 ADD EXCLUDE (a WITH =);
+----
+db error: ERROR: EXCLUDE is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 ADD NOT NULL a;
+----
+db error: ERROR: NOT NULL as a table constraint is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 (a int) USING heap;
+----
+db error: ERROR: CREATE TABLE ... USING is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 USING heap AS SELECT 1;
+----
+db error: ERROR: CREATE TABLE ... USING is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 (a int) WITHOUT OIDS;
+----
+db error: ERROR: WITHOUT OIDS is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE n1 (a int PRIMARY KEY USING INDEX TABLESPACE pg_default);
+----
+db error: ERROR: USING INDEX TABLESPACE is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 OF ty1;
+----
+db error: ERROR: ALTER TABLE ... OF is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 NOT OF;
+----
+db error: ERROR: ALTER TABLE ... NOT OF is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 ALTER COLUMN a SET (n_distinct = 1);
+----
+db error: ERROR: ALTER TABLE ... ALTER COLUMN ... SET (...) is not supported by SereneDB yet
+
+
+statement error
+ALTER TABLE r1 ALTER COLUMN a RESET (n_distinct);
+----
+db error: ERROR: ALTER TABLE ... ALTER COLUMN ... RESET (...) is not supported by SereneDB yet
+
+
+statement error
+SELECT * INTO UNLOGGED n1 FROM r1;
+----
+db error: ERROR: SELECT ... INTO UNLOGGED is not supported by SereneDB yet
+
+
+statement error
+SELECT INTERVAL '1.23' SECOND(2);
+----
+db error: ERROR: SECOND with a precision is not supported by SereneDB yet
+
+
+statement error
+SELECT * FROM r1 TABLESAMPLE bernoulli (pct);
+----
+db error: ERROR: TABLESAMPLE with an expression is not supported by SereneDB yet
+
+
+statement error
+SELECT * FROM f1(1) AS x(a int, b text);
+----
+db error: ERROR: A column definition list is not supported by SereneDB yet
+
+
+statement error
+SELECT * FROM f1(1) AS (a int, b text);
+----
+db error: ERROR: A column definition list is not supported by SereneDB yet
+
+
+statement error
+SELECT * FROM (SELECT 1) AS x(a int);
+----
+db error: ERROR: syntax error at or near "int"
+
+
+statement error
+SELECT * FROM r1 JOIN LATERAL (VALUES (1)) AS x(a int) ON true;
+----
+db error: ERROR: syntax error at or near "int"
+
+
+statement error (42601)
+SELECT f(1) CYCLE b FROM r1;
+
+
+statement error (42601)
+SELECT a, period 1 FROM r1;
+
+
+statement error (42601)
+SELECT 1 RETURNING 2;
+
+
+statement error
+SELECT 1; SAVEPOINT s1; SELECT 2;
+----
+db error: ERROR: SAVEPOINT is not supported by SereneDB yet
+
+
+statement error
+SELECT 1 AS savepoint, for update;
+----
+db error: ERROR: FOR UPDATE is not supported by SereneDB yet
+
+
+statement error
+CREATE TABLE savepoint (listen int, lock int) INHERITS (r1);
+----
+db error: ERROR: CREATE TABLE ... INHERITS is not supported by SereneDB yet
+
+
+statement ok
+CREATE TABLE savepoint (listen int, declare int, fetch_ int, "fetch" int);
+
+
+statement ok
+INSERT INTO savepoint VALUES (1, 2, 3, 4);
+
+
+query
+SELECT listen, declare, fetch_, "fetch" FROM savepoint ORDER BY declare, listen;
+----
+listen	declare	fetch_	fetch
+1	2	3	4
+
+
+statement ok
+CREATE TABLE unsupported_words (cluster int, "do" int, extension int, rule int, statistics int, share int, ties int);
+
+
+query
+SELECT cluster, extension, rule, statistics, share, ties FROM unsupported_words FETCH FIRST 1 ROW ONLY;
+----
+cluster	extension	rule	statistics	share	ties
+
+
+query
+SELECT 1 AS n FROM unsupported_words AS materialized;
+----
+n

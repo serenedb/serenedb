@@ -23,6 +23,8 @@
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/cast.hpp"
@@ -113,8 +115,6 @@ class ParseResult {
   bool AllowsDownCast() const {
     return T::TYPE == ParseResultType::INVALID || type == T::TYPE;
   }
-  [[noreturn]] static void ThrowChildIndexError();
-  [[noreturn]] static void ThrowEmptyOptionalError();
 
   std::string_view Name() const;
 
@@ -231,7 +231,8 @@ struct ParseResultList : ParseResult {
 
   ParseResult& GetChild(idx_t index) {
     if (index >= child_count) {
-      ThrowChildIndexError();
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Child index out of bounds"));
     }
     return GetChildren()[index].get();
   }
@@ -284,17 +285,13 @@ struct OptionalParseResult : ParseResult {
 
   bool HasResult() const { return optional_result != nullptr; }
 
-  ParseResult& GetResult() {
-    if (!optional_result) {
-      ThrowEmptyOptionalError();
+  template<typename Self>
+  auto& GetResult(this Self& self) {
+    if (!self.optional_result) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("OptionalParseResult is null"));
     }
-    return *optional_result;
-  }
-  const ParseResult& GetResult() const {
-    if (!optional_result) {
-      ThrowEmptyOptionalError();
-    }
-    return *optional_result;
+    return *self.optional_result;
   }
 
   void ToStringInternal(

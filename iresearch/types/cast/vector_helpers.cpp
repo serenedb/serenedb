@@ -11,11 +11,14 @@
 
 #include "iresearch/types/cast/vector_helpers.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
 #include <cstring>
+#include <string>
+#include <string_view>
 
 #include "iresearch/types/cast/array_tokenizer.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
@@ -199,11 +202,58 @@ bool SplitStructText(const string_t& input, idx_t row,
     });
 }
 
+static std::string WhyMalformed(std::string_view text,
+                                std::string_view opening) {
+  text = absl::StripAsciiWhitespace(text);
+  if (text.empty() || !DuckDBListGrammar::Closer(text.front()) ||
+      !absl::StrContains(opening, text.front())) {
+    return absl::StrCat(": it must start with ", opening);
+  }
+  std::string closing;
+  char quote = '\0';
+  for (size_t i = 0; i < text.size(); ++i) {
+    const char c = text[i];
+    if (c == '\\') {
+      ++i;
+    } else if (quote) {
+      quote = c == quote ? '\0' : quote;
+    } else if (IsQuote(c)) {
+      quote = c;
+    } else if (const char closer = DuckDBListGrammar::Closer(c)) {
+      closing.push_back(closer);
+    } else if (!closing.empty() && (c == '}' || c == ']' || c == ')')) {
+      if (c != closing.back()) {
+        break;
+      }
+      closing.pop_back();
+    }
+  }
+  if (quote) {
+    closing = quote;
+  }
+  return closing.empty()
+           ? std::string{}
+           : absl::StrCat(": a closing ",
+                          std::string_view{closing}.substr(closing.size() - 1),
+                          " is missing");
+}
+
 std::string MalformedNestedText(const string_t& text,
                                 const LogicalType& target) {
+  const auto opening = [&] -> std::string_view {
+    switch (target.id()) {
+      case LogicalTypeId::MAP:
+        return "{";
+      case LogicalTypeId::STRUCT:
+      case LogicalTypeId::TUPLE:
+        return "{ or (";
+      default:
+        return "{ or [";
+    }
+  }();
   return absl::StrCat("Type VARCHAR with value '", text.AsView(),
                       "' can't be cast to the destination type ",
-                      target.ToString());
+                      target.ToString(), WhyMalformed(text.AsView(), opening));
 }
 
 }  // namespace duckdb

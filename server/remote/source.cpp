@@ -27,6 +27,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/strip.h>
 #include <absl/time/clock.h>
 
 #include <tuple>
@@ -47,6 +48,7 @@
 #include "server/catalog/plan_uses.hpp"
 #include "server/catalog/secret/secret.hpp"
 #include "server/catalog/session.hpp"
+#include "server/catalog/system/oids.hpp"
 #include "server/catalog/transaction.hpp"
 #include "server/catalog/view.hpp"
 #include "server/remote/write_files.hpp"
@@ -872,7 +874,14 @@ std::shared_ptr<ServerDefinition> AttachedServer(duckdb::ClientContext& context,
     if (!wrapper) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-        ERR_MSG("foreign-data wrapper \"", type, "_fdw\" does not exist"));
+        ERR_MSG("unknown database type \"", type, "\""),
+        ERR_HINT("The types are ",
+                 absl::StrJoin(pg::kForeignDataWrappers, ", ",
+                               [](std::string* out, const auto& known) {
+                                 absl::StrAppend(
+                                   out, absl::StripSuffix(known.name, "_fdw"));
+                               }),
+                 "."));
     }
     options.erase(it);
   } else if (const auto colon = attached.find(':');

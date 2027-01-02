@@ -129,8 +129,7 @@ statement error
 SELECT time_bucket(INTERVAL '1 day', tstz, 'Mars/Olympus') AS b, count(*) AS c FROM dst GROUP BY 1;
 ----
 db error: ERROR: Unknown TimeZone 'Mars/Olympus'!
-
-Candidate time zones: "Asia/Omsk", "Asia/Tomsk", "Asia/Colombo", "Asia/Thimphu", "Asia/Yakutsk"
+HINT: Candidate time zones: "Asia/Omsk", "Asia/Tomsk", "Asia/Colombo", "Asia/Thimphu", "Asia/Yakutsk"
 
 
 statement ok
@@ -220,8 +219,7 @@ statement error
 SELECT time_bucket(INTERVAL '1 day', tstz, 'Mars/Olympus') AS b, count(*) AS c FROM dst GROUP BY 1;
 ----
 db error: ERROR: Unknown TimeZone 'Mars/Olympus'!
-
-Candidate time zones: "Asia/Omsk", "Asia/Tomsk", "Asia/Colombo", "Asia/Thimphu", "Asia/Yakutsk"
+HINT: Candidate time zones: "Asia/Omsk", "Asia/Tomsk", "Asia/Colombo", "Asia/Thimphu", "Asia/Yakutsk"
 
 
 statement ok
@@ -236,7 +234,8 @@ db error: ERROR: Time zone bucket width must be positive
 statement error
 SELECT __internal_icu_date_trunc_unbucket('fortnight', 1, 1, 0);
 ----
-db error: ERROR: extract specifier "fortnight" not recognized
+db error: ERROR: unit "fortnight" not recognized
+HINT: The units are microseconds, milliseconds, second, minute, hour, day, week, month, quarter, year, decade, century and millennium; extract() also takes epoch, dow, isodow, doy, isoyear, yearweek, era, julian, timezone, timezone_hour and timezone_minute.
 
 
 statement ok

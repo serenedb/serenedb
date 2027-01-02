@@ -21,6 +21,9 @@
 #include "iresearch/types/datetime.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/timestamp_base.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
@@ -146,7 +149,8 @@ class Interval {
     const auto months = absl::little_endian::Load32(input);
     const auto days = absl::little_endian::Load32(input + sizeof(uint32_t));
     if (months > limit || days > limit) {
-      ThrowMonthDayMillisRange();
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("a duration is out of range"));
     }
     interval_t result;
     result.months = static_cast<int32_t>(months);
@@ -156,7 +160,6 @@ class Interval {
                     MICROS_PER_MSEC;
     return result;
   }
-  [[noreturn, gnu::noinline]] static void ThrowMonthDayMillisRange();
 
   //! Convert milliseconds to a normalised interval
   static interval_t FromMicro(int64_t micros) {
@@ -193,29 +196,34 @@ class Interval {
   static interval_t GetDifference(timestamp_t timestamp_1,
                                   timestamp_t timestamp_2) {
     if (!timestamp_1.IsFinite() || !timestamp_2.IsFinite()) {
-      ThrowInfiniteDifference();
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("cannot subtract infinite timestamps"));
     }
     int64_t delta_us = 0;
     if (__builtin_sub_overflow(timestamp_1.value, timestamp_2.value,
                                &delta_us)) {
-      ThrowOutOfRange();
+      irs::ThrowIntervalOutOfRange();
     }
     return FromMicro(delta_us);
   }
-  [[noreturn, gnu::noinline]] static void ThrowInfiniteDifference();
-  [[noreturn, gnu::noinline]] static void ThrowOutOfRange();
 
   //! Returns the inverted interval
   static interval_t Invert(interval_t interval) {
     interval_t result{};
-    if (__builtin_sub_overflow(0, interval.days, &result.days) ||
-        __builtin_sub_overflow(0, interval.micros, &result.micros) ||
-        __builtin_sub_overflow(0, interval.months, &result.months)) {
-      ThrowInvertRange(interval);
+    if (__builtin_sub_overflow(0, interval.days, &result.days)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Interval days value out of range"));
+    }
+    if (__builtin_sub_overflow(0, interval.micros, &result.micros)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Interval micros value out of range"));
+    }
+    if (__builtin_sub_overflow(0, interval.months, &result.months)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Interval months value out of range"));
     }
     return result;
   }
-  [[noreturn, gnu::noinline]] static void ThrowInvertRange(interval_t interval);
 
   //! Add an interval to a date
   static date_t Add(date_t left, interval_t right);

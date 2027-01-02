@@ -63,8 +63,7 @@ statement error
 SET wal_autocheckpoint_entries=1;
 ----
 db error: ERROR: unrecognized configuration parameter "wal_autocheckpoint_entries"
-
-Did you mean: "checkpoint_timeout"
+HINT: Did you mean "checkpoint_timeout"?
 
 
 statement ok

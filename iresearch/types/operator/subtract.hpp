@@ -23,6 +23,7 @@
 #include "iresearch/types/operator/overflow_check.hpp"
 #include "iresearch/types/timestamp_base.hpp"
 #include "iresearch/types/uhugeint.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
@@ -40,10 +41,9 @@ struct TrySubtractOperator {
     return !__builtin_sub_overflow(left, right, &result);
   }
 
-  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowDecimalOverflow(
-    int64_t left, int64_t right);
-  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowDecimalOverflow(
-    hugeint_t left, hugeint_t right);
+  [[noreturn]] static void ThrowDecimalOverflow(int64_t left, int64_t right);
+  [[noreturn]] static void ThrowDecimalOverflow(hugeint_t left,
+                                                hugeint_t right);
 };
 
 template<>
@@ -71,14 +71,13 @@ struct SubtractOperator {
   static TR Operation(TA left, TB right) {
     return left - right;
   }
-
-  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowInfiniteDates();
 };
 
 template<>
 inline int64_t SubtractOperator::Operation(date_t left, date_t right) {
   if (!left.IsFinite() || !right.IsFinite()) {
-    ThrowInfiniteDates();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("cannot subtract infinite dates"));
   }
   return int64_t(left.days) - int64_t(right.days);
 }
@@ -91,8 +90,7 @@ inline date_t SubtractOperator::Operation(date_t left, int32_t right) {
   date_t result;
   if (!TrySubtractOperator::Operation(left.days, right, result.days) ||
       !result.IsFinite()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Date out of range"));
+    irs::ThrowDateOutOfRange();
   }
   return result;
 }

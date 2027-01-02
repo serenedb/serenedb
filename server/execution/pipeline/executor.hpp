@@ -84,7 +84,7 @@ class Executor {
   bool HasError() { return error_manager.HasError(); }
   //! Throw the exception that was pushed using PushError.
   //! Should only be called if HasError returns true
-  void ThrowException();
+  [[noreturn]] void ThrowException();
   bool IsCancelled();
 
   bool TrySubmitInlineTask(const std::shared_ptr<Task>& task);

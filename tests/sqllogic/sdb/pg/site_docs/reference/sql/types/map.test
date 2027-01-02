@@ -72,10 +72,8 @@ map
 query error
 SELECT MAP {'key1': 5, 'key2': 43}[123];
 ----
-db error: ERROR: Cannot deduce template type 'K' in function: 'map_extract_value(MAP(K, V), K) -> V'
-Type 'K' was inferred to be:
- - 'VARCHAR', from first occurrence
- - 'INTEGER_LITERAL', which is incompatible with previously inferred type!
+db error: ERROR: arguments of map_extract_value() have different types: VARCHAR and INTEGER
+DETAIL: In map_extract_value(MAP(K, V), K) -> V, K is VARCHAR; it can't be INTEGER too.
 
 
 # DOCS_TEST: example_011

@@ -141,7 +141,7 @@ db error: ERROR: syntax error at or near ","
 statement error
 $x :=
 ----
-db error: ERROR: syntax error at or near ":="
+db error: ERROR: syntax error at end of input
 
 
 statement error

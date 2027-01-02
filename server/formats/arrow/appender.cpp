@@ -349,9 +349,9 @@ static void InitializeFunctionPointers(ArrowAppendData& append_data,
       InitializeAppenderForType<ArrowVariantData>(append_data);
       break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                      ERR_MSG("Unsupported type in Arrow Conversion: ",
-                              type.ToString(), "\n"));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Unsupported type in Arrow Conversion: ", type.ToString()));
   }
 }
 

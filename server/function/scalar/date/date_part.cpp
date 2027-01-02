@@ -83,8 +83,8 @@ constexpr bool IsTimePart(DatePartSpecifier part) {
   }
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowUnitsNotRecognized(
-  std::string_view type, std::string_view units) {
+[[noreturn]] void ThrowUnitsNotRecognized(std::string_view type,
+                                          std::string_view units) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG(type, " units \"", units, "\" not recognized"));
 }
@@ -767,15 +767,7 @@ struct DatePart {
   };
 
   struct EpochMicrosecondsOperator {
-    static int64_t Of(date_t input) {
-      int64_t result;
-      if (!TryOf(input, result)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("Could not convert DATE (",
-                                Date::ToString(input), ") to microseconds"));
-      }
-      return result;
-    }
+    static int64_t Of(date_t input) { return Date::EpochMicroseconds(input); }
     static int64_t Of(timestamp_t input) {
       return Timestamp::GetEpochMicroSeconds(input);
     }

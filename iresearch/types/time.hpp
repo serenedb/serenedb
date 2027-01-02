@@ -17,6 +17,8 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/timestamp_base.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -77,11 +79,11 @@ class Time {
   static bool InDay(int64_t value, int64_t units_per_day) {
     return value >= 0 && value <= units_per_day;
   }
-  [[noreturn]] static void ThrowOutsideDay(const char* source, int64_t value);
   static int64_t CheckInDay(int64_t value, int64_t units_per_day,
                             const char* source) {
     if (!InDay(value, units_per_day)) {
-      ThrowOutsideDay(source, value);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG(source, " time ", value, " is outside of a day"));
     }
     return value;
   }

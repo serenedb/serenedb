@@ -54,7 +54,7 @@ struct JSONParserBuffers {
       ThrowError();
     }
   }
-  [[noreturn, gnu::noinline]] void ThrowError() {
+  [[noreturn]] void ThrowError() {
     std::rethrow_exception(std::exchange(error, nullptr));
   }
 

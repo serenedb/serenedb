@@ -46,7 +46,7 @@ statement ok
 INSERT INTO dd_t VALUES (5, 'post drop hotel');
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

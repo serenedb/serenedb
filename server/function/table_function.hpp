@@ -98,6 +98,8 @@ struct TableFunctionInfo : Castable {
 
 struct LocalTableFunctionState : Castable {
   virtual ~LocalTableFunctionState() = default;
+
+  virtual void Leave() {}
 };
 
 struct GlobalTableFunctionState : Castable {

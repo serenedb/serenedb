@@ -18,8 +18,10 @@
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/meta/are_equal.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -79,7 +81,7 @@ std::string PivotColumn::ToString() const {
 }
 
 bool PivotColumnEntry::Equals(const PivotColumnEntry& other) const {
-  if (alias != other.alias || !ParsedExpression::Equals(expr, other.expr)) {
+  if (alias != other.alias || !irs::utils::AreEqual(expr, other.expr)) {
     return false;
   }
   return absl::c_equal(
@@ -93,13 +95,17 @@ bool PivotColumnEntry::Equals(const PivotColumnEntry& other) const {
 //===--------------------------------------------------------------------===//
 void PivotRef::VerifyPivots(const Deserializer& deserializer) const {
   const bool unpivots = aggregates.empty();
+  const auto is_written = [&](const Value& value) {
+    return !deserializer.IsText() ||
+           (value.type() == LogicalType::VARCHAR && !value.IsNull());
+  };
   const auto fits = [&](const PivotColumn& column) {
     return column.pivot_expressions.empty() == unpivots &&
            column.unpivot_names.size() == unpivots &&
            absl::c_all_of(column.entries, [&](const PivotColumnEntry& entry) {
              return entry.expr ? entry.values.empty()
-                               : !unpivots && !deserializer.IsText() &&
-                                   !entry.values.empty();
+                               : !unpivots && !entry.values.empty() &&
+                                   absl::c_all_of(entry.values, is_written);
            });
   };
   if (!absl::c_all_of(pivots, fits) ||
@@ -110,6 +116,7 @@ void PivotRef::VerifyPivots(const Deserializer& deserializer) const {
 }
 
 std::string PivotRef::ToString() const {
+  StackDepth::Check();
   auto result = source->ToString();
   if (!aggregates.empty()) {
     // pivot
@@ -124,20 +131,11 @@ std::string PivotRef::ToString() const {
       &result, " UNPIVOT ", include_nulls ? "INCLUDE NULLS " : "", "((",
       absl::StrJoin(unpivot_names, ", ", SQLIdentifierFormatter()), ")");
   }
-  const bool has_column_aliases = !alias.empty() && !column_name_alias.empty();
-  absl::StrAppend(
-    &result, " FOR", pivots.empty() ? "" : " ",
-    absl::StrJoin(pivots, " ", ToStringFormatter()),
-    groups.empty() ? "" : " GROUP BY ",
-    absl::StrJoin(groups, ", ", SQLIdentifierFormatter()), ")",
-    alias.empty() ? "" : " AS ",
-    alias.empty() ? std::string() : SQLIdentifier::ToString(alias),
-    has_column_aliases ? "(" : "",
-    has_column_aliases
-      ? absl::StrJoin(column_name_alias, ", ", SQLIdentifierFormatter())
-      : std::string(),
-    has_column_aliases ? ")" : "");
-  return result;
+  absl::StrAppend(&result, " FOR", pivots.empty() ? "" : " ",
+                  absl::StrJoin(pivots, " ", ToStringFormatter()),
+                  groups.empty() ? "" : " GROUP BY ",
+                  absl::StrJoin(groups, ", ", SQLIdentifierFormatter()), ")");
+  return BaseToString(std::move(result), column_name_alias);
 }
 
 }  // namespace duckdb

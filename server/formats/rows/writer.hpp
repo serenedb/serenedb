@@ -20,61 +20,68 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
+#include <cstring>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/string/scattered_texts.hpp"
+#include "iresearch/vector/rows.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
 
-class VectorRows {
- public:
-  explicit VectorRows(const UnifiedVectorFormat& data)
-    : sel(data.sel->data()), validity(data.validity.GetData()) {}
-  idx_t Index(idx_t row) const { return sel ? sel[row] : row; }
-  bool Valid(idx_t idx) const {
-    return !validity || ValidityMask::RowIsValid(
-                          validity[idx / ValidityMask::BITS_PER_VALUE],
-                          idx % ValidityMask::BITS_PER_VALUE);
-  }
-
- private:
-  const sel_t* sel;
-  const validity_t* validity;
-};
-
 struct TextRowShape {
   char tag = '\0';
   bool field_count = false;
-  bool first_without_before = false;
   std::string_view delimiter;
   std::string_view first;
   std::string_view before;
   std::string_view after;
   const UnifiedVectorFormat* row_validity = nullptr;
   std::string_view null_row;
+  bool* found_null = nullptr;
 };
 
 struct TextColumn {
   using Size = void (*)(const TextColumn& column, idx_t begin, idx_t count,
                         uint32_t* sizes);
+  using Add = void (*)(const TextColumn& column, idx_t begin, idx_t count,
+                       idx_t* row_sizes);
   using Write = void (*)(const TextColumn& column, idx_t begin, idx_t count,
                          char** cursors);
 
   Size size = nullptr;
+  Add add = nullptr;
   Write write = nullptr;
   const void* state = nullptr;
-  const void* data = nullptr;
   std::string_view prefix;
   const UnifiedVectorFormat* framed = nullptr;
 };
+
+inline char* PutText(char* out, std::string_view text) {
+  memcpy(out, text.data(), text.size());
+  return out + text.size();
+}
+
+template<typename SIZE>
+char* PlaceTexts(const SIZE* sizes, idx_t count, char* out, char** cursors) {
+  for (idx_t i = 0; i < count; i++) {
+    cursors[i] = out;
+    out += sizes[i];
+  }
+  return out;
+}
 
 struct TextStringCell {
   const UnifiedVectorFormat* data = nullptr;
@@ -97,7 +104,14 @@ TextColumn BindTextStrings(const TextStringCell& cell) {
     const auto null_size = static_cast<uint32_t>(cell.null_text.size());
     auto plain =
       reinterpret_cast<bool*>(cell.arena->Allocate(std::max<idx_t>(count, 1)));
+    const auto text_at = [&](idx_t i) IRS_FORCE_INLINE {
+      return rows.Find(values, begin + i);
+    };
+    const bool scattered = irs::AreTextsScattered(count, text_at);
     for (idx_t i = 0; i < count; i++) {
+      if (scattered) {
+        irs::PrefetchTextAhead(i, count, text_at);
+      }
       const auto idx = rows.Index(begin + i);
       if (!rows.Valid(idx)) {
         sizes[i] = null_size;
@@ -146,11 +160,13 @@ class TextRenderedColumn {
   TextColumn BindAppend(Append append, const void* state);
 
  private:
-  template<bool Appended>
   static void SizeRendered(const TextColumn& column, idx_t begin, idx_t count,
                            uint32_t* sizes);
-  template<bool Appended>
+  static void SizeAppended(const TextColumn& column, idx_t begin, idx_t count,
+                           uint32_t* sizes);
   static void WriteRendered(const TextColumn& column, idx_t begin, idx_t count,
+                            char** cursors);
+  static void WriteAppended(const TextColumn& column, idx_t begin, idx_t count,
                             char** cursors);
 
   Render render = nullptr;
@@ -160,8 +176,34 @@ class TextRenderedColumn {
   idx_t first = 0;
   std::string scratch;
   irs::ScratchVector<idx_t> offsets;
-  irs::ScratchVector<char*> slots;
-  const uint32_t* sizes = nullptr;
+  irs::ScratchVector<char*> ends;
+};
+
+class TextListRuns {
+ public:
+  TextListRuns(const TextColumn& child, char** cursors)
+    : child(child), cursors(cursors) {}
+
+  IRS_FORCE_INLINE char** Add(const list_entry_t& list) {
+    if (list.offset != end) {
+      Write();
+      first = list.offset;
+    }
+    end = list.offset + list.length;
+    return cursors + (list.offset - first);
+  }
+
+  IRS_FORCE_INLINE void Write() const {
+    if (end > first) {
+      child.write(child, first, end - first, cursors);
+    }
+  }
+
+ private:
+  const TextColumn& child;
+  char** cursors;
+  idx_t first = 0;
+  idx_t end = 0;
 };
 
 struct TextListSyntax {
@@ -179,18 +221,12 @@ class TextListColumn {
  private:
   static void SizeLists(const TextColumn& column, idx_t begin, idx_t count,
                         uint32_t* sizes);
+  template<typename MARK>
   static void WriteLists(const TextColumn& column, idx_t begin, idx_t count,
                          char** cursors);
 
-  list_entry_t Entry(idx_t idx) const {
-    if (array_size) {
-      return list_entry_t(idx * array_size, array_size);
-    }
-    return UnifiedVectorFormat::GetData<list_entry_t>(*lists)[idx];
-  }
-
   const UnifiedVectorFormat* lists = nullptr;
-  idx_t array_size = 0;
+  ListEntries entries;
   TextColumn child;
   TextListSyntax syntax;
   idx_t child_first = 0;
@@ -206,20 +242,23 @@ class TextRows {
   void Measure(std::span<const TextColumn> columns, idx_t begin, idx_t count,
                const TextRowShape& shape);
   idx_t RowSize(idx_t row) const { return row_sizes[row]; }
+  idx_t TotalSize() const { return absl::c_accumulate(row_sizes, idx_t{0}); }
   idx_t Write(std::span<const TextColumn> columns, const TextRowShape& shape,
               idx_t first, idx_t last, char* base);
   void WriteAt(std::span<const TextColumn> columns, const TextRowShape& shape,
                idx_t first, idx_t last, char** row_cursors);
+  void Append(std::span<const TextColumn> columns, idx_t rows,
+              const TextRowShape& shape, message::Buffer& out);
 
  private:
   void WriteRows(std::span<const TextColumn> columns, const TextRowShape& shape,
-                 idx_t first, idx_t rows);
+                 idx_t first, idx_t rows, char** row_cursors);
 
-  std::vector<uint32_t> field_sizes;
+  irs::ScratchVector<uint32_t> field_sizes;
   std::vector<idx_t> row_sizes;
   std::vector<bool> null_rows;
   std::string null_scratch;
-  std::vector<char*> cursors;
+  irs::ScratchVector<char*> cursors;
   idx_t begin = 0;
   idx_t count = 0;
 };
@@ -228,10 +267,15 @@ class TextNestedColumn {
  public:
   TextColumn Bind(const std::vector<TextColumn>& members,
                   const TextRowShape& shape);
+  TextColumn BindAdd(const std::vector<TextColumn>& members,
+                     const TextRowShape& shape);
 
  private:
+  void Measure(idx_t begin, idx_t count);
   static void Size(const TextColumn& column, idx_t begin, idx_t count,
                    uint32_t* sizes);
+  static void Add(const TextColumn& column, idx_t begin, idx_t count,
+                  idx_t* row_sizes);
   static void Write(const TextColumn& column, idx_t begin, idx_t count,
                     char** cursors);
 

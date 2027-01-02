@@ -11,11 +11,14 @@
 
 #include "iresearch/vector/flat.hpp"
 
+#include <functional>
+
 #include "iresearch/types/bignum.hpp"
 #include "iresearch/types/logical_type_axis.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
@@ -231,6 +234,17 @@ struct CopySizeAxis : irs::Axis<idx_t{1}, idx_t{2}, idx_t{4}, idx_t{8},
   }
 };
 
+template<typename FROM, typename TO>
+void CopyItems(data_ptr_t target, const_data_ptr_t source, idx_t count,
+               idx_t size, FROM from, TO to) {
+  irs::Resolve<CopySizeAxis>(size, [=]<idx_t kSize> IRS_FORCE_INLINE {
+    const auto item = kSize ? kSize : size;
+    for (idx_t i = 0; i < count; i++) {
+      memcpy(target + to(i) * item, source + from(i, item), item);
+    }
+  });
+}
+
 void CopyFixedSize(data_ptr_t target, const_data_ptr_t source,
                    const SelectionVector& sel, idx_t source_offset,
                    idx_t target_offset, idx_t count, idx_t size) {
@@ -240,12 +254,9 @@ void CopyFixedSize(data_ptr_t target, const_data_ptr_t source,
     return;
   }
   const auto* const rows = sel.data() + source_offset;
-  irs::Resolve<CopySizeAxis>(size, [=]<idx_t kSize> IRS_FORCE_INLINE {
-    const auto item = kSize ? kSize : size;
-    for (idx_t i = 0; i < count; i++) {
-      memcpy(target + i * item, source + rows[i] * item, item);
-    }
-  });
+  CopyItems(
+    target, source, count, size,
+    [=](idx_t i, idx_t item) { return rows[i] * item; }, std::identity{});
 }
 
 }  // namespace
@@ -275,6 +286,30 @@ void StandardVectorBuffer::CopyArrays(const_data_ptr_t source,
                                       idx_t copy_count, idx_t array_size) {
   CopyFixedSize(data_ptr, source, source_sel, source_offset, target_offset,
                 copy_count, array_size * type_size);
+}
+
+void StandardVectorBuffer::ScatterArrays(const_data_ptr_t source,
+                                         const SelectionVector& source_sel,
+                                         const SelectionVector& target_sel,
+                                         idx_t copy_count, idx_t array_size) {
+  SDB_ASSERT(target_sel.IsSet());
+  const auto* const from = source_sel.data();
+  const auto* const to = target_sel.data();
+  CopyItems(
+    data_ptr, source, copy_count, array_size * type_size,
+    [=](idx_t i, idx_t item) { return (from ? from[i] : i) * item; },
+    [=](idx_t i) { return idx_t{to[i]}; });
+}
+
+void StandardVectorBuffer::CopyLists(const_data_ptr_t source,
+                                     const SelectionVector& starts,
+                                     idx_t copy_count, idx_t array_size) {
+  CopyItems(
+    data_ptr, source, copy_count, array_size * type_size,
+    [from = starts.data(), type_size = type_size](idx_t i, idx_t) {
+      return from[i] * type_size;
+    },
+    std::identity{});
 }
 
 std::shared_ptr<VectorBuffer> StandardVectorBuffer::FlattenSliceInternal(
@@ -473,14 +508,26 @@ void FlatVector::SetNulls(Vector& vector, idx_t from, idx_t to) {
 }
 
 void FlatVector::SetNulls(Vector& vector, const ValidityMask& valid,
-                          idx_t count, idx_t offset) {
+                          idx_t count) {
   if (valid.CannotHaveNull()) {
     return;
   }
-  for (const auto [row, rows, word] : ValidityWords(valid, 0, count)) {
-    irs::ForEachSetBit(
-      ~word & ValidityMask::EntryWithValidBits(rows),
-      [&](uint32_t bit) { SetNull(vector, offset + row + bit, true); });
+  ValidityMutable(vector).IntersectWith(valid, count);
+  const auto& type = vector.GetType();
+  if (type.InternalType() == PhysicalType::STRUCT) {
+    for (auto& entry : StructVector::GetEntries(vector)) {
+      SetNulls(entry, valid, count);
+    }
+  } else if (type.InternalType() == PhysicalType::ARRAY) {
+    auto& child = ArrayVector::GetChildMutable(vector);
+    const auto array_size = ArrayType::GetSize(type);
+    for (const auto [row, rows, word] : ValidityWords(valid, 0, count)) {
+      irs::ForEachSetBit(~word & ValidityMask::EntryWithValidBits(rows),
+                         [&](uint32_t bit) {
+                           const auto begin = (row + bit) * array_size;
+                           SetNulls(child, begin, begin + array_size);
+                         });
+    }
   }
 }
 

@@ -27,7 +27,7 @@ def check():
 
 
 t.control("substitution on")
-t.statement("RESET sdb_faults;")
+t.statement("RESET GLOBAL sdb_faults;")
 t.statement("CREATE TABLE rl (id BIGINT, grp INT) WITH (compaction_interval = 10, "
             "compaction_max_segments = 3);", kind=f"statement ok {RETRY}")
 for _ in range(120):
@@ -52,7 +52,7 @@ for _ in range(120):
     else:
         crashes += 1
         t.connection(conn)
-        t.statement("SET sdb_faults = 'crash_after_commit';")
+        t.statement("SET GLOBAL sdb_faults = 'crash_after_commit';")
         m, r = t.rng.choice([(11, 4), (17, 9), (3, 2)])
         t.connection(conn)
         t.error(f"DELETE FROM rl WHERE id % {m} = {r};", "connection closed")

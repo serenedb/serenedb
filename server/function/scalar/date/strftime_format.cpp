@@ -841,7 +841,7 @@ void StrfTimeFormat::ConvertVector(const Vector& input, Vector& result) const {
     }
     return FormatRow(PartsOf(value), {}, heap);
   };
-  if (!plan) {
+  if (!plan || input.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     UnaryExecutor::Execute<T, string_t>(input, result, write_row);
     return;
   }
@@ -854,20 +854,21 @@ void StrfTimeFormat::ConvertVector(const Vector& input, Vector& result) const {
                         });
 }
 
-void StrfTimeFormat::ConvertDateVector(const Vector& input, Vector& result) {
+void StrfTimeFormat::ConvertDateVector(const Vector& input,
+                                       Vector& result) const {
   D_ASSERT(input.GetType().id() == LogicalTypeId::DATE);
   ConvertVector<date_t>(input, result);
 }
 
 void StrfTimeFormat::ConvertTimestampVector(const Vector& input,
-                                            Vector& result) {
+                                            Vector& result) const {
   D_ASSERT(input.GetType().id() == LogicalTypeId::TIMESTAMP ||
            input.GetType().id() == LogicalTypeId::TIMESTAMP_TZ);
   ConvertVector<timestamp_t>(input, result);
 }
 
 void StrfTimeFormat::ConvertTimestampNSVector(const Vector& input,
-                                              Vector& result) {
+                                              Vector& result) const {
   D_ASSERT(input.GetType().id() == LogicalTypeId::TIMESTAMP_NS ||
            input.GetType().id() == LogicalTypeId::TIMESTAMP_TZ_NS);
   ConvertVector<timestamp_ns_t>(input, result);
@@ -955,6 +956,23 @@ static bool PlanSpecifier(civil::ReadPlanner& planner,
   }
 }
 
+// A fraction takes all the digits it can, so before another digit it is never
+// shorter than its width.
+bool StrpTimeFormat::FractionBeforeDigit() const {
+  for (idx_t i = 0; i < specifiers.size(); i++) {
+    if (specifiers[i] != StrTimeSpecifier::MICROSECOND_PADDED &&
+        specifiers[i] != StrTimeSpecifier::MILLISECOND_PADDED) {
+      continue;
+    }
+    const auto& text = literals[i + 1];
+    if (text.empty() ? i + 1 < specifiers.size() && numeric_width[i + 1] > 0
+                     : absl::ascii_isdigit(text.front())) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void StrpTimeFormat::Finish() {
   plans = civil::PlansBySize();
   const auto starts_with = [&](const DateSpecial& special) {
@@ -974,8 +992,9 @@ void StrpTimeFormat::Finish() {
     HasFormatSpecifier(StrTimeSpecifier::MICROSECOND_PADDED)   ? 6
     : HasFormatSpecifier(StrTimeSpecifier::MILLISECOND_PADDED) ? 3
                                                                : 1;
+  const uint8_t least_digits = FractionBeforeDigit() ? most_digits : 1;
   civil::PlansBySize by_size;
-  for (uint8_t digits = 1; digits <= most_digits; digits++) {
+  for (uint8_t digits = least_digits; digits <= most_digits; digits++) {
     civil::ReadPlanner planner{{
       .first_of_1900s = FIRST_YEAR_OF_1900S,
       .missing_is_1900 = true,

@@ -115,6 +115,7 @@ class TaskScheduler {
   bool HasWorkers() const {
     return target.load(std::memory_order_relaxed) != 0;
   }
+  bool HasWaitingTasks() const { return queue.GetTasksInQueue() != 0; }
   static idx_t QueryThreads(ClientContext& context);
   //! Returns the number of async threads
   idx_t NumberOfAsyncThreads() {

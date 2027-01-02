@@ -19,7 +19,6 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/formats/parquet/reader.hpp"
-#include "server/planner/filter/expression_filter.hpp"
 
 namespace duckdb_parquet {
 
@@ -72,10 +71,13 @@ std::unique_ptr<BaseStatistics> ExpressionColumnReader::Stats(
     if (!child_stats) {
       return nullptr;
     }
-    input_stats.push_back(child_stats->Copy());
+    input_stats.push_back(std::move(*child_stats));
   }
-  return ExpressionFilter::TryGetExpressionStatistics(context, *expr,
-                                                      input_stats);
+  if (!derived) {
+    derived.emplace(*expr, child_readers.size());
+  }
+  const auto stats = derived->Derive(context, input_stats);
+  return stats ? stats->ToUnique() : nullptr;
 }
 
 static void ReverseSelectionVector(const SelectionVector& input,

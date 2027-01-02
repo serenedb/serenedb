@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -105,7 +105,7 @@ UPDATE mrr SET body = 'changed 33000' WHERE id = 33000;
 
 
 statement ok
-SET sdb_faults = 'pause_search_pieces_merged';
+SET GLOBAL sdb_faults = 'pause_search_pieces_merged';
 
 
 statement ok
@@ -125,11 +125,11 @@ INSERT INTO mri SELECT i, 'many ' || i FROM range(100, 200) r(i);
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_pieces_merged:parked';
+SET GLOBAL sdb_faults = '-pause_search_pieces_merged:parked';
 
 
 statement ok
-SET sdb_faults = 'pause_search_pieces_merged:release';
+SET GLOBAL sdb_faults = 'pause_search_pieces_merged:release';
 
 
 statement ok
@@ -185,7 +185,7 @@ RESET threads;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -298,7 +298,7 @@ INSERT INTO mrr VALUES (38000, 'last');
 
 connection after_log
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_log

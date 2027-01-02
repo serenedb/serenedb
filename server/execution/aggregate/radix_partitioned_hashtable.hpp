@@ -12,21 +12,17 @@
 #pragma once
 
 #include "server/execution/aggregate/group_limits.hpp"
-#include "server/execution/aggregate/grouping_set_table.hpp"
+#include "server/execution/aggregate/group_table.hpp"
 
 namespace duckdb {
 
 class GlobalSinkState;
 class LocalSinkState;
 
-class RadixPartitionedHashTable final : public GroupingSetTable {
+class RadixPartitionedHashTable final : public GroupTable {
  public:
-  RadixPartitionedHashTable(GroupingSet& grouping_set_p,
-                            const GroupedAggregateData& op_p,
-                            TupleDataValidityType group_validity_p)
-    : GroupingSetTable(grouping_set_p, op_p, group_validity_p) {}
+  using GroupTable::GroupTable;
 
- public:
   void AddParams(InsertionOrderPreservingMap<std::string>& result) const;
 
  public:
@@ -55,14 +51,9 @@ class RadixPartitionedHashTable final : public GroupingSetTable {
                 LocalSinkState& lstate, std::span<data_ptr_t> rows) const;
   SinkResultType Sink(ExecutionContext& context, DataChunk& chunk,
                       OperatorSinkInput& input,
-                      DataChunk& aggregate_input_chunk,
-                      const std::vector<idx_t>& filter) const;
-  SinkResultType SinkSelected(ExecutionContext& context, DataChunk& chunk,
-                              const SelectionVector& selected, idx_t count,
-                              OperatorSinkInput& input) const;
+                      DataChunk& aggregate_input_chunk) const;
   SinkResultType SinkGroups(ExecutionContext& context, DataChunk& groups,
-                            OperatorSinkInput& input, DataChunk& payload,
-                            const std::vector<idx_t>& filter) const;
+                            OperatorSinkInput& input, DataChunk& payload) const;
   void Combine(ExecutionContext& context, GlobalSinkState& gstate,
                LocalSinkState& lstate) const;
   void Finalize(ClientContext& context, GlobalSinkState& gstate) const;

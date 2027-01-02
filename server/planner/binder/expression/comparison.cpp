@@ -18,7 +18,7 @@
 #include "server/function/overloads.hpp"
 #include "server/function/scalar/comparison/row_comparison.hpp"
 #include "server/parser/expression/function.hpp"
-#include "server/planner/expression/cast.hpp"
+#include "server/planner/binder/resolved_cast.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
@@ -207,9 +207,9 @@ void ExpressionBinder::CompareAsOneType(
                       CURSOR_POS(expr.GetQueryLocation()));
     }
   }
+  const bool try_cast = common.id() == LogicalTypeId::ENUM;
   for (auto& side : sides) {
-    side = BoundCastExpression::AddCastToType(
-      binder, std::move(side), common, common.id() == LogicalTypeId::ENUM);
+    CastToResolvedType(binder, side, common, try_cast);
     PushCollation(context, side, common, collations);
   }
 }
@@ -237,13 +237,9 @@ bool ExpressionBinder::PrepareComparison(
       ComparisonAcceptsNulls(comparison_type)) {
     input_type = LogicalType::VARCHAR;
   }
-  // add casts (if necessary)
-  left =
-    BoundCastExpression::AddCastToType(binder, std::move(left), input_type,
-                                       input_type.id() == LogicalTypeId::ENUM);
-  right =
-    BoundCastExpression::AddCastToType(binder, std::move(right), input_type,
-                                       input_type.id() == LogicalTypeId::ENUM);
+  const bool try_cast = input_type.id() == LogicalTypeId::ENUM;
+  CastToResolvedType(binder, left, input_type, try_cast);
+  CastToResolvedType(binder, right, input_type, try_cast);
 
   const auto collation_type = ComparisonCollationType(comparison_type);
   PushCollation(context, left, input_type, collation_type);

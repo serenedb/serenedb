@@ -365,6 +365,14 @@ bool PhysicalTableScan::SupportsPartitioning(
          function.order_preservation_type != OrderPreservationType::NO_ORDER;
 }
 
+void PhysicalTableScan::LocalSourceFinished(ExecutionContext&,
+                                            GlobalSourceState&,
+                                            LocalSourceState& lstate) const {
+  if (auto& state = downCast<TableScanLocalSourceState>(lstate).local_state) {
+    state->Leave();
+  }
+}
+
 OperatorPartitionData PhysicalTableScan::GetPartitionData(
   ExecutionContext& context, DataChunk& chunk, GlobalSourceState& gstate_p,
   LocalSourceState& lstate, const OperatorPartitionInfo& partition_info) const {

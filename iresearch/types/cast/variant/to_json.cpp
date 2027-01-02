@@ -129,7 +129,10 @@ struct JSONConverter {
       Blob::ToHex(str.AsView(), buffer);
       WriteString(std::string_view(buffer, size), json);
     } else if constexpr (ID == VariantLogicalType::BIGNUM) {
-      json.Writer().Raw(Bignum::BignumToVarchar(bignum_t(str)));
+      const bignum_t value(str);
+      const BignumDigits number(value);
+      json.Scalar(number.TextBound(), false,
+                  [&](char* out) { return number.WriteText(out); });
     } else if constexpr (ID == VariantLogicalType::GEOMETRY) {
       auto& writer = json.Writer();
       char* cursor = writer.RawSpace(Geometry::TextBound(str) + 2);
@@ -178,11 +181,7 @@ struct JSONConverter {
     const auto children = object.GetObjectChildren();
     const auto keys = json.KeySorter().Sort(children, depth);
     json.Writer().StartObject();
-    for (idx_t i = 0; i < keys.size(); i++) {
-      const auto& [key, position] = keys[i];
-      if (i + 1 < keys.size() && keys[i + 1].key == key) {
-        continue;
-      }
+    for (const auto& [key, position] : keys) {
       json.Writer().Key(key.AsView());
       VariantVisitor<JSONConverter<false>>::Visit(children.Value(position),
                                                   depth + 1, json);

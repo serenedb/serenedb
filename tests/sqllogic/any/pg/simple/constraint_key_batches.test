@@ -1,0 +1,34 @@
+statement ok
+CREATE TABLE batch_keys (
+    tenant bigint,
+    item bigint,
+    code text,
+    PRIMARY KEY (tenant, item),
+    UNIQUE (tenant, code)
+);
+
+statement count 4097
+INSERT INTO batch_keys
+SELECT i % 2, i, CASE WHEN i % 3 <> 0 THEN repeat('x', 32) || i END
+FROM generate_series(1, 4097) AS g(i);
+
+statement count 2
+INSERT INTO batch_keys VALUES
+    (1, 1, 'other'),
+    (1, 4098, repeat('x', 32) || '4097'),
+    (0, 4098, repeat('x', 32) || '4097'),
+    (0, 4099, NULL)
+ON CONFLICT DO NOTHING;
+
+query
+SELECT tenant, count(*) AS rows_kept, count(code) AS codes, max(item) AS last_item
+FROM batch_keys
+GROUP BY tenant
+ORDER BY tenant;
+----
+tenant	rows_kept	codes	last_item
+0	2050	1367	4099
+1	2049	1366	4097
+
+statement ok
+DROP TABLE batch_keys;

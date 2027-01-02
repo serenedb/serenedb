@@ -433,9 +433,67 @@ statement ok
 RESET memory_limit
 
 
+# The first rows of this table are all that the EXISTS and the GROUP BY need, and the thread that reads them leaves while the other one still
+# reads the other row group. It takes the rest of its own along, so the scan hands out one chunk of the first row group and all of the other.
+
+statement ok
+CREATE TABLE shared_found (id INTEGER, note TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+SET threads = 1
+
+
+statement ok
+INSERT INTO shared_found SELECT i, CASE WHEN i < 10 THEN 'found' ELSE 'other' END FROM range(245760) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) shared_found;
+
+
+statement ok
+SET threads = 16
+
+
+statement ok
+SET SESSION preserve_insertion_order = false
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT EXISTS (SELECT 1 FROM shared_found WHERE note || CASE WHEN id = 245759 THEN coalesce(length(pg_sleep(1)::TEXT), 0) ELSE 0 END = 'found0');
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    PROJECTION (est=1, rows=1) Projections: (#0 = 1)
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=1, rows=1) Projections: 42
+          STREAMING_LIMIT (est=1, rows=1) Limit: 1
+            FILTER (est=49152, rows=10) Expression: ((note || CAST(CASE  WHEN ((id = 245759)) THEN (COALESCE(length(CAST(sleep_ms(1000) AS VARCHAR)), 0)) ELSE 0 END AS VARCHAR)) = 'found0')
+              TABLE_SCAN (est=245760, rows=124928) Table: shared_found; Projections: note, id
+                Index Filter Prepare: Segments: 1 of 1
+
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT note FROM shared_found WHERE note || CASE WHEN id = 245759 THEN coalesce(length(pg_sleep(1)::TEXT), 0) ELSE 0 END = 'found0' GROUP BY note LIMIT 1;
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    STREAMING_LIMIT (est=1, rows=1) Limit: 1
+      PROJECTION (est=44548, rows=1) Projections: __internal_decompress_string(#0)
+        HASH_GROUP_BY (est=44548, rows=1) Groups: #0; Group Limit: 1
+          PROJECTION (est=49152, rows=10) Projections: __internal_compress_string_ubigint(note)
+            PROJECTION (est=49152, rows=10) Projections: #0
+              FILTER (est=49152, rows=10) Expression: ((note || CAST(CASE  WHEN ((id = 245759)) THEN (COALESCE(length(CAST(sleep_ms(1000) AS VARCHAR)), 0)) ELSE 0 END AS VARCHAR)) = 'found0')
+                TABLE_SCAN (est=245760, rows=124928) Table: shared_found; Projections: note, id
+                  Index Filter Prepare: Segments: 1 of 1
+
+
 statement ok
 DEALLOCATE groups_of;
 
 
 statement ok
-DROP TABLE shared, shared_copy, shared_small, shared_large, shared_whole, shared_texts;
+DROP TABLE shared, shared_copy, shared_small, shared_large, shared_whole, shared_texts, shared_found;

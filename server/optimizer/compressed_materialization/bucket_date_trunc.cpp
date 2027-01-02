@@ -22,11 +22,10 @@
 
 #include <ranges>
 
-#include "iresearch/types/hugeint.hpp"
-#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include "server/execution/aggregate/perfect_hash_budget.hpp"
 #include "server/optimizer/column_binding_replacer.hpp"
 #include "server/optimizer/compressed_materialization.hpp"
@@ -47,33 +46,6 @@
 
 namespace duckdb {
 namespace {
-
-bool TryAddPerfectHashBits(const hugeint_t& min, const hugeint_t& max,
-                           idx_t& total_bits) {
-  uint64_t range = 0;
-  if (max < min || !Hugeint::TryCast(max - min, range) ||
-      range >= std::numeric_limits<int32_t>::max()) {
-    return false;
-  }
-  total_bits +=
-    PerfectHashBudget::RequiredBits(UnsafeNumericCast<uint32_t>(range + 2));
-  return true;
-}
-
-template<typename T>
-bool TryAddPerfectHashBits(const BaseStatistics& stats, idx_t& total_bits) {
-  return TryAddPerfectHashBits(Hugeint::Convert(NumericStats::GetMin<T>(stats)),
-                               Hugeint::Convert(NumericStats::GetMax<T>(stats)),
-                               total_bits);
-}
-
-bool TryAddPerfectHashBits(const LogicalType& type, const BaseStatistics& stats,
-                           idx_t& total_bits) {
-  return irs::ResolveOr<IntegerTypes>(
-    type.InternalType(),
-    [&]<typename T> { return TryAddPerfectHashBits<T>(stats, total_bits); },
-    [&] { return false; });
-}
 
 Expression& RewriteInput(Expression& group, const BucketRewrite& rewrite) {
   auto custom = rewrite.CustomInput();
@@ -239,19 +211,23 @@ struct GroupAlias {
 std::vector<std::vector<std::unique_ptr<BucketRewrite>>> CollectCandidates(
   ClientContext& context,
   std::span<const std::reference_wrapper<Expression>> groups,
-  std::span<const std::unique_ptr<BaseStatistics>> group_stats,
-  idx_t max_bits) {
-  auto coordinate_rewrites = CoordinateBucketRewrites(context, groups);
+  std::span<const std::unique_ptr<BaseStatistics>> group_stats, idx_t max_bits,
+  const bool groups_once) {
+  auto coordinate_rewrites =
+    groups_once ? CoordinateBucketRewrites(context, groups)
+                : std::vector<std::unique_ptr<BucketRewrite>>(groups.size());
   std::vector<std::vector<std::unique_ptr<BucketRewrite>>> candidates(
     groups.size());
   for (idx_t group_idx = 0; group_idx < groups.size(); group_idx++) {
     auto& group = groups[group_idx].get();
     auto& stats = group_stats[group_idx];
-    idx_t dense_bits = 0;
+    const auto dense_bits =
+      group.GetReturnType().IsIntegral() && UsableStatistics(stats.get())
+        ? PerfectHashBudget::RequiredBits(group.GetReturnType().InternalType(),
+                                          *stats)
+        : optional_idx();
     const bool dense_already =
-      group.GetReturnType().IsIntegral() && UsableStatistics(stats.get()) &&
-      TryAddPerfectHashBits(group.GetReturnType(), *stats, dense_bits) &&
-      dense_bits <= max_bits;
+      dense_bits.IsValid() && dense_bits.GetIndex() <= max_bits;
     if (coordinate_rewrites[group_idx]) {
       candidates[group_idx].push_back(
         std::move(coordinate_rewrites[group_idx]));
@@ -463,9 +439,7 @@ class AliasResolver {
 void CompressedMaterialization::BucketDateTruncGroups(
   std::unique_ptr<LogicalOperator>& op) {
   auto& aggregate = downCast<LogicalAggregate>(*op);
-  if (!aggregate.HasOneGrouping()) {
-    return;
-  }
+  const bool groups_once = aggregate.GroupsOnce();
   auto& groups = aggregate.groups;
   auto& group_stats = aggregate.group_stats;
   if (groups.empty() || group_stats.size() != groups.size()) {
@@ -504,8 +478,8 @@ void CompressedMaterialization::BucketDateTruncGroups(
 
   const auto max_bits =
     PerfectHashBudget::MaxBits(context, aggregate.expressions);
-  auto candidates =
-    CollectCandidates(context, analysed_groups, group_stats, max_bits);
+  auto candidates = CollectCandidates(context, analysed_groups, group_stats,
+                                      max_bits, groups_once);
   if (absl::c_all_of(
         candidates,
         [](std::span<const std::unique_ptr<BucketRewrite>> options) {
@@ -515,7 +489,7 @@ void CompressedMaterialization::BucketDateTruncGroups(
   }
 
   std::vector<std::unique_ptr<BaseStatistics>> derived_stats;
-  idx_t total_bits = 0;
+  std::vector<optional_idx> bits_of_group(groups.size());
   std::vector<BucketedGroup> bucketed;
   for (idx_t group_idx = 0; group_idx < groups.size(); group_idx++) {
     auto& stats = group_stats[group_idx];
@@ -525,7 +499,6 @@ void CompressedMaterialization::BucketDateTruncGroups(
       const auto& alias = aliases[group_idx];
       const auto& group_type = analysed(group_idx).GetReturnType();
       for (auto& candidate : options) {
-        idx_t bits = total_bits;
         auto& input = RewriteInput(analysed(group_idx), *candidate);
         if (!alias.Admits(*candidate, input, group_type)) {
           continue;
@@ -541,32 +514,54 @@ void CompressedMaterialization::BucketDateTruncGroups(
           ranged = range_stats && candidate->TryBucketRange(
                                     *range_stats, group.min, group.max);
         }
-        if (ranged && TryAddPerfectHashBits(group.min, group.max, bits)) {
+        const auto bits =
+          ranged ? PerfectHashBudget::RequiredBits(group.min, group.max)
+                 : optional_idx();
+        if (bits.IsValid()) {
           group.rewrite = std::move(candidate);
-          group.bits = bits - total_bits;
-          total_bits = bits;
+          group.bits = bits.GetIndex();
+          bits_of_group[group_idx] = bits;
           break;
         }
       }
-      if (!group.rewrite) {
-        return;
+      if (group.rewrite) {
+        bucketed.push_back(std::move(group));
       }
-      bucketed.push_back(std::move(group));
-      continue;
+    } else if (UsableStatistics(stats.get())) {
+      bits_of_group[group_idx] = PerfectHashBudget::RequiredBits(
+        groups[group_idx]->GetReturnType().InternalType(), *stats);
     }
-    if (!UsableStatistics(stats.get())) {
-      return;
-    }
-    if (!TryAddPerfectHashBits(groups[group_idx]->GetReturnType(), *stats,
-                               total_bits)) {
+    if (groups_once && !bits_of_group[group_idx].IsValid()) {
       return;
     }
   }
 
-  total_bits -= EliminateNested(bucketed, analysed_groups);
-
-  if (total_bits > max_bits) {
-    return;
+  if (groups_once) {
+    idx_t total_bits = 0;
+    for (const auto bits : bits_of_group) {
+      total_bits += bits.GetIndex();
+    }
+    if (total_bits - EliminateNested(bucketed, analysed_groups) > max_bits) {
+      return;
+    }
+  } else {
+    const auto fits = [&](const GroupingSet& grouping_set) {
+      idx_t total_bits = 0;
+      return absl::c_all_of(grouping_set, [&](const ProjectionIndex group) {
+        const auto bits = bits_of_group[group];
+        return bits.IsValid() && (total_bits += bits.GetIndex()) <= max_bits;
+      });
+    };
+    std::erase_if(bucketed, [&](const BucketedGroup& group) {
+      return absl::c_none_of(
+        aggregate.grouping_sets, [&](const GroupingSet& grouping_set) {
+          return grouping_set.contains(ProjectionIndex(group.group_idx)) &&
+                 fits(grouping_set);
+        });
+    });
+    if (bucketed.empty()) {
+      return;
+    }
   }
 
   const auto old_bindings = aggregate.GetColumnBindings();
@@ -621,6 +616,12 @@ void CompressedMaterialization::BucketDateTruncGroups(
       groups[group.group_idx] = std::move(bucket);
     }
     group_stats[group.group_idx] = bucket_stats.ToUnique();
+    if (aggregate.LeavesOut(ProjectionIndex(group.group_idx))) {
+      bucket_stats.Set(StatsInfo::CAN_HAVE_NULL_VALUES);
+      if (group.stats) {
+        group.stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
+      }
+    }
     statistics_map[old_bindings[group.group_idx]] = bucket_stats.ToUnique();
     bucketed_groups.insert(old_bindings[group.group_idx]);
   }
@@ -635,7 +636,7 @@ void CompressedMaterialization::BucketDateTruncGroups(
       aggregate.group_limit.RemoveGroup(group_idx - 1);
     }
   }
-  if (!aggregate.grouping_sets.empty()) {
+  if (groups_once && !aggregate.grouping_sets.empty()) {
     GroupingSet all;
     for (idx_t group_idx = 0; group_idx < groups.size(); group_idx++) {
       all.insert(ProjectionIndex(group_idx));

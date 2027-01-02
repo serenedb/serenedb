@@ -33,10 +33,6 @@ class Optimizer {
   //! Optimize a plan by running specialized optimizers
   std::unique_ptr<LogicalOperator> Optimize(
     std::unique_ptr<LogicalOperator> plan);
-  //! Lower aggregates whose ordinary grouped execution requires an explicit
-  //! relational plan.
-  std::unique_ptr<LogicalOperator> LowerMandatoryAggregateRewrites(
-    std::unique_ptr<LogicalOperator> plan);
   //! Return a reference to the client context of this optimizer
   ClientContext& GetContext() { return context; }
   //! Whether the specific optimizer is disabled
@@ -60,6 +56,10 @@ class Optimizer {
  private:
   friend class FilterStatisticsOptimizer;
 
+  //! Lower aggregates whose ordinary grouped execution requires an explicit
+  //! relational plan.
+  std::unique_ptr<LogicalOperator> LowerMandatoryAggregateRewrites(
+    std::unique_ptr<LogicalOperator> plan, bool lower_distinct);
   void RunBuiltInOptimizers();
   void RunOptimizer(OptimizerType type, absl::FunctionRef<void()> callback);
   void Verify(LogicalOperator& op);
@@ -81,6 +81,7 @@ class Optimizer {
   std::unique_ptr<LogicalOperator> plan;
   //! Value of the enable_optimizer setting, read once per optimizer
   bool enable_optimizer;
+  bool has_grouping_sets = false;
   bool becomes_sql = false;
 };
 

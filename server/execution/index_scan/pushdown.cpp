@@ -25,8 +25,8 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/index_scan/bind.hpp"
 #include "server/execution/index_scan/function.hpp"
-#include "server/optimizer/column_lifetime_analyzer.hpp"
 #include "server/optimizer/type_pushdown.hpp"
+#include "server/planner/column_binding_map.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/get.hpp"
@@ -170,7 +170,7 @@ bool IResearchPushdownExpression(duckdb::ClientContext&,
                                  duckdb::Expression& expr) {
   const auto& bind = irs::utils::downCast<ScanBindData>(*get.bind_data);
   std::vector<duckdb::ColumnBinding> bindings;
-  duckdb::ColumnLifetimeAnalyzer::ExtractColumnBindings(expr, bindings);
+  duckdb::CollectColumns(expr, bindings);
   if (bindings.empty()) {
     return false;
   }

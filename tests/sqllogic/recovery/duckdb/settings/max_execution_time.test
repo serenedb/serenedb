@@ -167,7 +167,7 @@ SET max_execution_time=50
 
 # as above
 statement error
-SELECT DISTINCT i FROM range(50000000) t(i)
+SELECT DISTINCT -i FROM range(50000000) t(i)
 ----
 db error: ERROR: canceling statement due to statement timeout
 

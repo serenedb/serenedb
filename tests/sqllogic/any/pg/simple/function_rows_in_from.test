@@ -443,7 +443,7 @@ row
 
 
 query
-SELECT count(s.*) AS rows, count(DISTINCT s) AS different, max(nr) AS last FROM generate_series(1, 5000) WITH ORDINALITY s(a, nr);
+SELECT count(s.*) AS rows, count(DISTINCT s::TEXT || '.') AS different, max(nr) AS last FROM generate_series(1, 5000) WITH ORDINALITY s(a, nr);
 ----
 rows	different	last
 5000	5000	5000

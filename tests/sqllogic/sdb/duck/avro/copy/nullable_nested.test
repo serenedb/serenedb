@@ -1,0 +1,109 @@
+control substitution on
+
+# description: COPY TO avro refuses a NULL that FIELD_IDS do not allow on every level, but only in a value that is written
+
+# a field of a struct in a list
+statement error
+COPY (SELECT [{'a': 1, 'b': 'x'}, {'a': NULL, 'b': 'y'}]::STRUCT(a INTEGER, b VARCHAR)[] AS l)
+TO '${__TEST_DIR__}/field_in_list.avro' (
+	FIELD_IDS {'l': {'__duckdb_field_id': 1, 'list': {'__duckdb_field_id': 2, 'a': {'__duckdb_field_id': 3, '__duckdb_nullable': false}, 'b': 4}}}
+);
+----
+db error: ERROR: Cannot insert NULL to non-nullable field of type INTEGER
+
+
+# a struct in a list
+statement error
+COPY (SELECT [{'a': 1}, NULL]::STRUCT(a INTEGER)[] AS l)
+TO '${__TEST_DIR__}/struct_in_list.avro' (
+	FIELD_IDS {'l': {'__duckdb_field_id': 1, 'list': {'__duckdb_field_id': 2, '__duckdb_nullable': false, 'a': 3}}}
+);
+----
+db error: ERROR: Cannot insert NULL to non-nullable field of type STRUCT
+
+
+# a list in a struct in a list
+statement error
+COPY (SELECT [{'v': [1]}, {'v': NULL}]::STRUCT(v INTEGER[])[] AS l)
+TO '${__TEST_DIR__}/list_in_struct.avro' (
+	FIELD_IDS {'l': {'__duckdb_field_id': 1, 'list': {'__duckdb_field_id': 2, 'v': {'__duckdb_field_id': 3, '__duckdb_nullable': false, 'list': 4}}}}
+);
+----
+db error: ERROR: Cannot insert NULL to non-nullable field of type LIST
+
+
+# a value of a map
+statement error
+COPY (SELECT MAP {'k': 1, 'n': NULL}::MAP(VARCHAR, INTEGER) AS m)
+TO '${__TEST_DIR__}/map_value.avro' (
+	FIELD_IDS {'m': {'__duckdb_field_id': 1, 'key': 2, 'value': {'__duckdb_field_id': 3, '__duckdb_nullable': false}}}
+);
+----
+db error: ERROR: Cannot insert NULL to non-nullable field of type INTEGER
+
+
+# the first row with such a NULL names the type, NULLs that are allowed before it do not
+statement error
+COPY (
+	SELECT
+		i,
+		CASE i WHEN 1 THEN NULL WHEN 2 THEN {'a': NULL::INTEGER} ELSE {'a': 3} END AS s,
+		CASE WHEN i = 3 THEN NULL ELSE 'x' END AS b
+	FROM range(1, 4) t(i)
+	ORDER BY i
+) TO '${__TEST_DIR__}/first_row.avro' (
+	FIELD_IDS {
+		'i': 1,
+		's': {'__duckdb_field_id': 2, 'a': {'__duckdb_field_id': 3, '__duckdb_nullable': false}},
+		'b': {'__duckdb_field_id': 4, '__duckdb_nullable': false}
+	}
+);
+----
+db error: ERROR: Cannot insert NULL to non-nullable field of type INTEGER
+
+
+# b is NULL in every second row, l in every third, s in every fifth
+statement ok
+CREATE TABLE src AS
+SELECT
+	i,
+	CASE WHEN i % 3 = 0 THEN NULL ELSE [{'a': i, 'b': CASE WHEN i % 2 = 0 THEN NULL ELSE 'x' || i END}] END AS l,
+	CASE WHEN i % 5 = 0 THEN NULL ELSE {'c': i, 'v': [i, i + 1]} END AS s
+FROM range(10000) t(i);
+
+# the fields of a NULL struct and the elements of a NULL list are not written, and neither are the lists that the join left out
+statement ok
+COPY (SELECT * FROM src WHERE i IN (SELECT j * 2 + 1 FROM range(5000) o(j)))
+TO '${__TEST_DIR__}/not_written.avro' (
+	FIELD_IDS {
+		'i': {'__duckdb_field_id': 1, '__duckdb_nullable': false},
+		'l': {'__duckdb_field_id': 2, 'list': {
+			'__duckdb_field_id': 3,
+			'__duckdb_nullable': false,
+			'a': {'__duckdb_field_id': 4, '__duckdb_nullable': false},
+			'b': {'__duckdb_field_id': 5, '__duckdb_nullable': false}
+		}},
+		's': {
+			'__duckdb_field_id': 6,
+			'c': {'__duckdb_field_id': 7, '__duckdb_nullable': false},
+			'v': {'__duckdb_field_id': 8, '__duckdb_nullable': false, 'list': {'__duckdb_field_id': 9, '__duckdb_nullable': false}}
+		}
+	}
+);
+
+query
+SELECT
+	(SELECT count(*) FROM read_avro('${__TEST_DIR__}/not_written.avro')) AS written,
+	(SELECT count(*) FROM (SELECT * FROM src WHERE i % 2 = 1 EXCEPT ALL SELECT * FROM read_avro('${__TEST_DIR__}/not_written.avro'))) AS lost,
+	(SELECT count(*) FROM (SELECT * FROM read_avro('${__TEST_DIR__}/not_written.avro') EXCEPT ALL SELECT * FROM src WHERE i % 2 = 1)) AS added;
+----
+written	lost	added
+5000	0	0
+
+# all rows: b is NULL in lists that are written
+statement error
+COPY src TO '${__TEST_DIR__}/written.avro' (
+	FIELD_IDS {'l': {'__duckdb_field_id': 2, 'list': {'__duckdb_field_id': 3, 'a': 4, 'b': {'__duckdb_field_id': 5, '__duckdb_nullable': false}}}}
+);
+----
+db error: ERROR: Cannot insert NULL to non-nullable field of type VARCHAR

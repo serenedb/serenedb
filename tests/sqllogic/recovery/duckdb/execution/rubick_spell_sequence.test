@@ -1,0 +1,58 @@
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE spells(tick INT, spell STRUCT(hero VARCHAR, combo INT[], wards INT[2], steal VARIANT));
+
+statement count 7
+INSERT INTO spells VALUES
+    (1, {'hero': 'Pudge', 'combo': [5, NULL], 'wards': [1, NULL], 'steal': 7::INT::VARIANT}),
+    (2, {'hero': 'Pudge', 'combo': [5, NULL], 'wards': [1, NULL], 'steal': 7::INT::VARIANT}),
+    (3, {'hero': 'Pudge', 'combo': [5, NULL], 'wards': [1, NULL], 'steal': 7::BIGINT::VARIANT}),
+    (4, {'hero': 'Pudge', 'combo': [5, NULL], 'wards': [1, 0], 'steal': 7::BIGINT::VARIANT}),
+    (5, {'hero': 'Pudge', 'combo': [], 'wards': [1, 0], 'steal': 7::BIGINT::VARIANT}),
+    (6, {'hero': 'Pudge', 'combo': [5], 'wards': [1, 0], 'steal': 7::BIGINT::VARIANT}),
+    (7, NULL);
+
+statement ok
+SET debug_verification = true;
+
+statement ok
+SET debug_verification_mode = 'verify_vectors';
+
+statement ok
+SET sdb_faults = 'verify_vector_sequence_operator';
+
+query
+SELECT tick, spell.combo AS combo, spell.wards AS wards,
+       struct_pack(hero := spell.hero, mana := spell.combo[1]) AS copied,
+       spell.steal AS gold, variant_typeof(spell.steal) AS kind
+FROM spells ORDER BY tick;
+----
+tick	combo	wards	copied	gold	kind
+1	{5,NULL}	{1,NULL}	(Pudge,5)	7	INT32
+2	{5,NULL}	{1,NULL}	(Pudge,5)	7	INT32
+3	{5,NULL}	{1,NULL}	(Pudge,5)	7	INT64
+4	{5,NULL}	{1,0}	(Pudge,5)	7	INT64
+5	{}	{1,0}	(Pudge,)	7	INT64
+6	{5}	{1,0}	(Pudge,5)	7	INT64
+7	NULL	NULL	(,)	NULL	VARIANT_NULL
+
+query
+SELECT variant_typeof(spell.steal) AS copied, count(*) AS casts,
+       sum(spell.combo[1]) AS mana, count(spell.wards[2]) AS sentries
+FROM spells GROUP BY copied ORDER BY copied NULLS LAST;
+----
+copied	casts	mana	sentries
+INT32	2	10	0
+INT64	4	15	3
+VARIANT_NULL	1	NULL	0
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+RESET debug_verification_mode;
+
+statement ok
+RESET debug_verification;

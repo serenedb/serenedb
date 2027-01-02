@@ -321,9 +321,7 @@ BindResult ExpressionBinder::BindExpression(ArrayOperatorExpression& expr,
       LogicalType::LIST(LogicalType::NormalizeType(left_type)));
   }
   array = BoundCastExpression::AddArrayCastToList(context, std::move(array));
-  if (array->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw irs::ParameterNotResolved{};
-  }
+  RequireKnown(array->GetReturnType());
   if (array->GetReturnType().id() != LogicalTypeId::LIST) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                     ERR_MSG("op ANY/ALL (array) requires array on right side"),

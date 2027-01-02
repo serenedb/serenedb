@@ -133,6 +133,10 @@ class ScanUnits {
 
   static constexpr uint64_t kStep = STANDARD_VECTOR_SIZE;
   using Unread = std::atomic<UnreadSteps>;
+  struct Rest {
+    Unread* unread = nullptr;
+    UnreadSteps steps;
+  };
 
   static constexpr uint64_t Pack(Range range) noexcept {
     return uint64_t{range.end} << 32 | range.next;
@@ -226,10 +230,11 @@ class ScanUnits {
   static constexpr uint64_t BatchOf(uint32_t unit, uint64_t step) noexcept {
     return uint64_t{unit} << 16 | step;
   }
-  Unread* Busiest(UnreadSteps& rest) const noexcept;
+  static constexpr uint32_t UnitOf(uint64_t batch) noexcept {
+    return static_cast<uint32_t>(batch >> 16);
+  }
 
-  bool Claim(Slot& own, Range& range, uint32_t& run,
-             uint32_t& finished) noexcept;
+  bool Claim(Slot& own, Range& range, uint32_t& run, Rest& rest) noexcept;
   bool ClaimNext(Range& range, uint32_t& run) noexcept {
     const auto unit = _next.fetch_add(1, std::memory_order_relaxed);
     if (unit >= _size) {
@@ -304,13 +309,19 @@ class ScanUnits {
     return unit.whole ||
            _left[unit.seg].fetch_sub(1, std::memory_order_acq_rel) == 1;
   }
-  void Finished(uint32_t count) noexcept {
-    if (count != 0) {
-      _done.fetch_add(count, std::memory_order_acq_rel);
+  void PassHalf(const ScanUnit& unit) noexcept {
+    if (!unit.part) {
+      _half_groups += unit.rg_end - unit.rg_begin;
+      SDB_ASSERT(_half_groups <= 2 * _run_groups.back());
+    }
+  }
+  void Drop(const ScanUnit& unit) noexcept {
+    if (!unit.part) {
+      _dropped_groups += unit.rg_end - unit.rg_begin;
     }
   }
   bool Done() const noexcept {
-    return _done.load(std::memory_order_acquire) == Size();
+    return _half_groups == 2 * (_run_groups.back() - _dropped_groups);
   }
   double Progress() const noexcept;
 
@@ -360,7 +371,7 @@ class ScanUnits {
                .end = std::min(run.rows.end, run.groups->End(rg))},
     };
   }
-  bool Steal(Slot& own, uint32_t& run) noexcept;
+  bool Steal(Slot& own, uint32_t& run, Rest& rest) noexcept;
   bool TakeUnit(const OrderEntry& expected, OrderCursor& cursor, Range& range);
   template<typename KeysOf>
   void SortRun(const OrderEntry& entry, KeysOf&& keys_of) {
@@ -392,7 +403,8 @@ class ScanUnits {
   std::unique_ptr<std::atomic_uint32_t[]> _left;
   uint32_t _workers = 1;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next{0};
-  ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _done{0};
+  ABSL_CACHELINE_ALIGNED std::atomic_uint64_t _half_groups{0};
+  std::atomic_uint64_t _dropped_groups{0};
 };
 
 struct ScanOrderBound {
@@ -726,6 +738,12 @@ struct RowGroupChecks {
 };
 
 struct ScanLocalState : public duckdb::LocalTableFunctionState {
+  void Leave() override {
+    if (unread) {
+      unread->store({}, std::memory_order_relaxed);
+    }
+  }
+
   duckdb::DataChunk scan_chunk;
   uint32_t worker = std::numeric_limits<uint32_t>::max();
   uint32_t thread_slot = std::numeric_limits<uint32_t>::max();
@@ -737,7 +755,6 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   RowGroupChecks rg_checks;
   ScanUnits::Range claimed;
   uint32_t claimed_run = 0;
-  uint32_t finished = 0;
   ScanUnits::Slot* slot = nullptr;
   ScanUnits::Slot private_slot{0};
   duckdb::optional_ptr<duckdb::BoundKeeper> bound_keeper;
@@ -751,6 +768,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   uint64_t rows_end = 0;
   uint64_t unit_begin = 0;
   ScanUnits::Unread* unread = nullptr;
+  uint64_t claims = 0;
   int64_t began = 0;
   int64_t opened = 0;
   int64_t opening = 0;
@@ -906,6 +924,7 @@ void BuildRowGroupChecks(const ScanGlobalState& g,
                          RowGroupChecks& checks);
 void BuildMultiColumnChecks(const ScanGlobalState& g,
                             const irs::SegmentView& col_reader,
+                            irs::ColFilterStateCache& states,
                             std::vector<MultiColumnCheck>& checks);
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end);

@@ -13,6 +13,7 @@
 
 #include <absl/strings/str_join.h>
 
+#include <algorithm>
 #include <bit>
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
@@ -356,9 +357,9 @@ void VectorBuffer::SetValue(const LogicalType& type, idx_t index,
                             const Value& val) {
   if (!val.IsNull() && val.type() != type) {
     SetValueInternal(type, index, val.DefaultCastAs(type));
-    return;
+  } else {
+    SetValueInternal(type, index, val);
   }
-  SetValueInternal(type, index, val);
 }
 
 void VectorBuffer::SetValueInternal(const LogicalType& type, idx_t index,
@@ -429,9 +430,13 @@ void VectorBuffer::Copy(const Vector& source_p,
   D_ASSERT(source_type == VectorType::CONSTANT_VECTOR ||
            source_type == VectorType::FLAT_VECTOR);
   auto& validity = GetValidityMask();
+  const auto target_end = target_offset + copy_count;
+  if (target_end > validity.Capacity()) {
+    validity.Resize(std::max(target_end, Capacity()));
+  }
   if (source_type == VectorType::CONSTANT_VECTOR) {
     if (ConstantVector::IsNull(source)) {
-      validity.SetInvalidRange(target_offset, target_offset + copy_count);
+      validity.SetInvalidRange(target_offset, target_end);
     } else {
       validity.SliceInPlace(ValidityMask(copy_count), target_offset, 0,
                             copy_count);

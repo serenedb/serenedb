@@ -156,18 +156,12 @@ SELECT 1;
 ----
 1
 
-statement ok
-SET disabled_optimizers='distinct_aggregate_rewrite';
-
 query rowsort
 SELECT x,sum(DISTINCT y) FILTER (WHERE y>5), list(y ORDER BY y DESC NULLS FIRST) FROM (VALUES (1,10),(1,20),(NULL,5),(2,NULL),(2,NULL)) t(x,y) GROUP BY x;
 ----
 1	30	{20,10}
 2	NULL	{NULL,NULL}
 NULL	NULL	{5}
-
-statement ok
-SET disabled_optimizers='';
 
 query rowsort
 SELECT x,sum(y) FROM (VALUES (1,10),(1,20),(NULL,5),(2,NULL),(2,NULL)) t(x,y) WHERE false GROUP BY x;

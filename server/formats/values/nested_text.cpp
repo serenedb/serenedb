@@ -20,13 +20,15 @@
 
 #include "server/formats/values/nested_text.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <cstring>
-#include <numeric>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/string/scattered_texts.hpp"
 #include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
@@ -51,11 +53,6 @@ char ControlLetter(char c) {
     default:
       return 'r';
   }
-}
-
-char* Put(char* out, std::string_view text) {
-  memcpy(out, text.data(), text.size());
-  return out + text.size();
 }
 
 }  // namespace
@@ -105,7 +102,7 @@ idx_t TextEscaping::EscapedLength(std::string_view raw) const {
 char* TextEscaping::EscapeTo(char* out, std::string_view raw) const {
   return WriteEscaped(out, raw, specials, [&](char* cursor, char c) {
     if (c == '"') {
-      return Put(cursor, quote);
+      return PutText(cursor, quote);
     }
     if (c == '\\') {
       memset(cursor, '\\', backslashes);
@@ -118,7 +115,7 @@ char* TextEscaping::EscapeTo(char* out, std::string_view raw) const {
 }
 
 char* TextEscaping::Write(char* out, std::string_view raw) const {
-  return identity ? Put(out, raw) : EscapeTo(out, raw);
+  return identity ? PutText(out, raw) : EscapeTo(out, raw);
 }
 
 std::string TextEscaping::Escape(std::string_view raw) const {
@@ -220,17 +217,13 @@ std::string_view TextQuotedColumn::View(idx_t slot, idx_t idx) const {
 void TextQuotedColumn::Render(idx_t begin, std::span<uint32_t> sizes) {
   const auto count = sizes.size();
   raw.size(raw, begin, count, sizes.data());
-  const auto total = std::accumulate(sizes.begin(), sizes.end(), idx_t{0});
-  scratch.resize_and_overwrite(total, [](char*, size_t size) { return size; });
+  scratch.resize_and_overwrite(absl::c_accumulate(sizes, idx_t{0}),
+                               [](char*, size_t size) { return size; });
   boundaries.resize(count + 1);
-  auto* cursor = scratch.data();
-  boundaries[0] = cursor;
-  auto* starts = boundaries.data() + 1;
-  for (idx_t i = 0; i < count; ++i) {
-    starts[i] = cursor;
-    cursor += sizes[i];
-  }
-  raw.write(raw, begin, count, starts);
+  boundaries[0] = scratch.data();
+  auto* const ends = boundaries.data() + 1;
+  PlaceTexts(sizes.data(), count, scratch.data(), ends);
+  raw.write(raw, begin, count, ends);
 }
 
 void TextQuotedColumn::SizePlain(const TextColumn& column, idx_t begin,
@@ -255,7 +248,7 @@ void TextQuotedColumn::WritePlain(const TextColumn& column, idx_t begin,
   for (idx_t i = 0; i < count; i++) {
     const auto idx = rows.Index(begin + i);
     cursors[i] =
-      Put(cursors[i], rows.Valid(idx) ? strings[idx].AsView() : null_text);
+      PutText(cursors[i], rows.Valid(idx) ? strings[idx].AsView() : null_text);
   }
 }
 
@@ -273,7 +266,15 @@ void TextQuotedColumn::Size(const TextColumn& column, idx_t begin, idx_t count,
   const auto null_size = NumericCast<uint32_t>(framing.null_text.size());
   const ByteSet quotes =
     QUOTING == TextQuoting::Csv ? *framing.csv->specials : self.quotes;
+  const auto text_at = [&](idx_t i) IRS_FORCE_INLINE {
+    return rows.Find(UnifiedVectorFormat::GetData<string_t>(*self.row_data),
+                     begin + i);
+  };
+  const bool scattered = !RENDERED && irs::AreTextsScattered(count, text_at);
   for (idx_t i = 0; i < count; i++) {
+    if (scattered) {
+      irs::PrefetchTextAhead(i, count, text_at);
+    }
     const auto idx = rows.Index(begin + i);
     if (!rows.Valid(idx)) {
       sizes[i] = null_size;
@@ -310,7 +311,7 @@ void TextQuotedColumn::Write(const TextColumn& column, idx_t begin, idx_t count,
     char*& out = cursors[i];
     const auto idx = rows.Index(begin + i);
     if (!rows.Valid(idx)) {
-      out = Put(out, framing.null_text);
+      out = PutText(out, framing.null_text);
       continue;
     }
     const idx_t slot = begin + i - self.first;
@@ -322,11 +323,11 @@ void TextQuotedColumn::Write(const TextColumn& column, idx_t begin, idx_t count,
     } else {
       const bool quoted = self.classes[slot];
       if (quoted) {
-        out = Put(out, framing.wrap);
+        out = PutText(out, framing.wrap);
       }
       out = framing.escaping->EscapeTo(out, text);
       if (quoted) {
-        out = Put(out, framing.wrap);
+        out = PutText(out, framing.wrap);
       }
     }
   }

@@ -42,7 +42,7 @@ DROP SCHEMA s CASCADE
 
 # replay the WAL that holds the schema drop (no checkpoint on shutdown)
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

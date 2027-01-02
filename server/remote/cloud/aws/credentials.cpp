@@ -448,41 +448,46 @@ std::string SsoToken(const Files& files, std::string_view profile,
     if (endpoint.empty()) {
       endpoint = absl::StrCat("https://oidc.", region, ".amazonaws.com");
     }
-    duckdb::JSONWriter writer;
-    auto request = writer.CreateObject();
-    request.AddString("clientId", cached->Text("clientId"));
-    request.AddString("clientSecret", cached->Text("clientSecret"));
-    request.AddString("grantType", "refresh_token");
-    request.AddString("refreshToken", refresh_token);
-    writer.SetRoot(request);
-    const auto body = writer.ToString();
+    duckdb::JSONStringWriter request;
+    request.StartObject();
+    request.Key("clientId");
+    request.String(cached->Text("clientId"));
+    request.Key("clientSecret");
+    request.String(cached->Text("clientSecret"));
+    request.Key("grantType");
+    request.String("refresh_token");
+    request.Key("refreshToken");
+    request.String(refresh_token);
+    request.EndObject();
     const http::Header headers[] = {{"Content-Type", "application/json"}};
     auto response =
       Send(proxy, http::Method::Post, absl::StrCat(endpoint, "/token"), headers,
-           body, kTimeout);
+           request.View(), kTimeout);
     if (response.status == 200) {
       auto refreshed = cloud::Json::Parse(response.body);
       if (refreshed && !refreshed->Text("accessToken").empty()) {
         token = std::string{refreshed->Text("accessToken")};
         const auto lifetime = refreshed->Integer("expiresIn").value_or(3600);
-        duckdb::JSONWriter cache;
-        auto root = cache.CreateObject();
+        duckdb::JSONStringWriter cache;
+        cache.StartObject();
         for (const auto* field : {"startUrl", "region", "clientId",
                                   "clientSecret", "registrationExpiresAt"}) {
           if (auto value = cached->Text(field); !value.empty()) {
-            root.AddString(field, value);
+            cache.Key(field);
+            cache.String(value);
           }
         }
-        root.AddString("accessToken", token);
-        root.AddString("expiresAt",
-                       absl::FormatTime("%Y-%m-%dT%H:%M:%SZ",
-                                        absl::FromUnixSeconds(now + lifetime),
-                                        absl::UTCTimeZone()));
+        cache.Key("accessToken");
+        cache.String(token);
+        cache.Key("expiresAt");
+        cache.String(absl::FormatTime("%Y-%m-%dT%H:%M:%SZ",
+                                      absl::FromUnixSeconds(now + lifetime),
+                                      absl::UTCTimeZone()));
         auto rotated = refreshed->Text("refreshToken");
-        root.AddString("refreshToken",
-                       rotated.empty() ? refresh_token : rotated);
-        cache.SetRoot(root);
-        ReplaceFile(path, cache.ToString(), 0600);
+        cache.Key("refreshToken");
+        cache.String(rotated.empty() ? refresh_token : rotated);
+        cache.EndObject();
+        ReplaceFile(path, cache.View(), 0600);
         return token;
       }
     }

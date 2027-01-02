@@ -14,7 +14,7 @@ statement ok
 CREATE TABLE wpd (k INTEGER, v VARCHAR) WITH (compaction_interval = 0);
 
 statement ok
-SET sdb_faults = 'piece_100_docs_max';
+SET GLOBAL sdb_faults = 'piece_100_docs_max';
 
 statement ok
 INSERT INTO wpd SELECT 1000 + n, 'small' FROM range(3) t(n);
@@ -39,7 +39,7 @@ statement ok
 VACUUM (FLUSH_TABLE) wpd;
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT origin, cardinality(inputs) AS inputs, input_docs
@@ -62,7 +62,7 @@ statement ok
 CREATE TABLE spd (k INTEGER, v VARCHAR) WITH (compaction_interval = 0);
 
 statement ok
-SET sdb_faults = 'piece_100_docs_max';
+SET GLOBAL sdb_faults = 'piece_100_docs_max';
 
 statement ok
 INSERT INTO spd SELECT 1000 + n, 'small' FROM range(3) t(n);
@@ -92,7 +92,7 @@ write_out	2	80
 write_out	1	40
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT count(*) AS rows, sum(k) AS keys FROM spd;

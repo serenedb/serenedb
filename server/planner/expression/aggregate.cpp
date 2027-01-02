@@ -15,6 +15,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/utils/meta/are_equal.hpp"
 #include "iresearch/utils/meta/copy_of.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/scalar/generic/common.hpp"
@@ -92,12 +93,26 @@ bool BoundAggregateExpression::Equals(const BaseExpression& other_p) const {
                        }) &&
          Expression::Equals(filter, other.filter) &&
          FunctionData::Equals(bind_info.get(), other.bind_info.get()) &&
-         BoundOrderModifier::Equals(order_bys, other.order_bys);
+         irs::utils::AreEqual(order_bys, other.order_bys);
 }
 
 bool BoundAggregateExpression::IsNullWithoutRows() const {
   return function.GetNullHandling() != FunctionNullHandling::SPECIAL_HANDLING &&
          Expression::PropagatesNullValues();
+}
+
+Value BoundAggregateExpression::ValueWithoutRows(ArenaAllocator& arena) const {
+  // initialize an empty aggregate state and finalize it immediately
+  const auto state_size = function.GetStateSize(bind_info.get());
+  auto state = std::make_unique_for_overwrite<data_t[]>(state_size);
+  Vector state_vector(LogicalType::POINTER, 1);
+  SetStateAddresses(state_vector, state.get(), state_size, 1);
+  const AggregateStates states(function, bind_info.get(), state_vector, 1,
+                               arena);
+  Vector result(GetReturnType(), 1);
+  AggregateFinalizeInputData input(*this, arena);
+  function.GetStateFinalizeCallback()(state_vector, input, result, 1, 0);
+  return result.GetValue(0);
 }
 
 bool BoundAggregateExpression::PropagatesNullValues() const {

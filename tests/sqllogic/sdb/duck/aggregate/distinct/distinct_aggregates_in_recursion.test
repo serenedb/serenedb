@@ -3,13 +3,21 @@ control substitution on
 statement ok
 CREATE TABLE numbers AS SELECT range AS x FROM range(20000);
 
-statement ok
-SET disabled_optimizers = 'distinct_aggregate_rewrite';
-
-foreach threads 1 4
+foreach threads,optimizer,disabled 1,true,none 4,true,none 4,true,grouping_sets 4,false,none
 
 statement ok
 SET threads = ${threads};
+
+statement ok
+SET SESSION enable_optimizer = ${optimizer};
+
+onlyif disabled=grouping_sets
+statement ok
+SET disabled_optimizers = 'grouping_sets';
+
+onlyif disabled=none
+statement ok
+RESET disabled_optimizers;
 
 query
 WITH RECURSIVE r(n, d, s, f) AS (

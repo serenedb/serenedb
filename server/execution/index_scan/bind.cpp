@@ -238,10 +238,6 @@ bool PinsKey(const ScanBindData& bind, const DeferredClaim& claim,
 }
 
 bool PinsKeyValue(const ScanBindData& bind, KeyKinds kinds) {
-  if (!bind.relation.OnTable() || bind.score.vector || bind.score.HasTopK() ||
-      bind.ts_dict.Active() || bind.offsets.Active()) {
-    return false;
-  }
   if (bind.plan_cache.deferred) {
     return PinsKey(bind, *bind.plan_cache.deferred, kinds);
   }
@@ -555,10 +551,8 @@ duckdb::idx_t ScanColumnOfStorage(const ScanBindData& bind,
 }
 
 std::optional<size_t> ScanBindData::ViewColumnOf(ColumnId col_id) const {
-  const auto ids = std::span{columns.ids}.first(view->column_names.size());
-  const auto it = absl::c_find(ids, col_id);
-  return it == ids.end() ? std::nullopt
-                         : std::optional<size_t>{it - ids.begin()};
+  return col_id < view->column_names.size() ? std::optional{col_id}
+                                            : std::nullopt;
 }
 
 std::string_view ScanBindData::ColumnNameById(ColumnId col_id) const {
@@ -602,8 +596,18 @@ bool ScanBindData::IsColumnNotNull(ColumnId col_id) const {
   return column && IsNotNull(relation.table->constraints, column->oid);
 }
 
-bool ScanBindData::IsPointRead() const {
-  return PinsKeyValue(*this, KeyKinds::All);
+void ScanBindData::SetFilter(irs::Filter::ptr filter) {
+  search.filter = std::move(filter);
+  pinned_key = [&] {
+    if (!MayPinKey()) {
+      return PinnedKey::None;
+    }
+    if (PinsKeyValue(*this, KeyKinds::Unique)) {
+      return PinnedKey::Unique;
+    }
+    return PinsKeyValue(*this, KeyKinds::All) ? PinnedKey::NonUnique
+                                              : PinnedKey::None;
+  }();
 }
 
 std::unique_ptr<duckdb::NodeStatistics> ScanBindData::Cardinality(
@@ -611,7 +615,8 @@ std::unique_ptr<duckdb::NodeStatistics> ScanBindData::Cardinality(
   if (ts_dict.Active()) {
     return TsDictEstimation(context, *this);
   }
-  if (PinsKeyValue(*this, KeyKinds::Unique)) {
+  const bool point_read = IsPointRead();
+  if (point_read && pinned_key == PinnedKey::Unique) {
     return std::make_unique<duckdb::NodeStatistics>(1, 1);
   }
   const auto live = Read(context).version->LiveDocs();
@@ -620,7 +625,7 @@ std::unique_ptr<duckdb::NodeStatistics> ScanBindData::Cardinality(
     filter ? EstimateFilterMatchCount(*filter, live,
                                       KeyTermsOf(*this, KeyKinds::Unique))
            : live;
-  if (IsPointRead()) {
+  if (point_read) {
     return std::make_unique<duckdb::NodeStatistics>(estimate);
   }
   return std::make_unique<duckdb::NodeStatistics>(estimate, live);

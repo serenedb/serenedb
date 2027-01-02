@@ -1,0 +1,49 @@
+skipif postgres
+statement ok
+SET threads = 2;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE tickets AS SELECT i::BIGINT AS tick FROM generate_series(0, 8192) t(i);
+
+query
+WITH RECURSIVE pulls(hook, depth) AS (
+    SELECT 0::BIGINT, 0
+    UNION ALL (
+        WITH wave AS MATERIALIZED (
+            SELECT t.tick, p.depth FROM tickets t JOIN pulls p ON t.tick = p.hook + 2048
+        )
+        SELECT w.tick, w.depth + 1
+        FROM wave w JOIN wave s USING (tick)
+    )
+)
+SELECT hook, depth FROM pulls ORDER BY depth;
+----
+hook	depth
+0	0
+2048	1
+4096	2
+6144	3
+8192	4
+
+query
+WITH RECURSIVE tickets_sold(tick, round_num) AS (
+    SELECT 0::BIGINT, 0
+    UNION ALL (
+        WITH first_row AS MATERIALIZED (
+            SELECT tick FROM tickets ORDER BY tick LIMIT 2049
+        )
+        SELECT p.tick + r.tick, p.round_num + 1
+        FROM tickets_sold p JOIN first_row r ON r.tick = 2048 WHERE p.round_num < 3
+    )
+)
+SELECT tick, round_num FROM tickets_sold ORDER BY round_num;
+----
+tick	round_num
+0	0
+2048	1
+4096	2
+6144	3

@@ -10,7 +10,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/types/statistics/base.hpp"
-#include "iresearch/types/variant/normalize.hpp"
+#include "iresearch/types/variant/iterator.hpp"
+#include "iresearch/types/variant/utils.hpp"
 #include "server/function/scalar/variant/functions.hpp"
 
 namespace duckdb {
@@ -18,8 +19,7 @@ namespace duckdb {
 static void VariantNormalizeFunction(DataChunk& input, ExpressionState& state,
                                      Vector& result) {
   D_ASSERT(input.ColumnCount() == 1);
-  const auto& variant_vec = input.data[0];
-  VariantNormalizer::Normalize(variant_vec, result);
+  VariantUtils::ToVariant(VariantIterator(input.data[0]), input.size(), result);
 }
 
 static std::unique_ptr<BaseStatistics> VariantNormalizeStats(

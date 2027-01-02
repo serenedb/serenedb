@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -93,6 +94,24 @@ TEST(IcebergTransformTest, TimestampsRoundDown) {
       ExpectAll(Value::TIMESTAMPTZNS(duckdb::timestamp_tz_ns_t(value)), moment);
     }
   }
+}
+
+TEST(IcebergTransformTest, InfinityIsBeyondEveryHour) {
+  const auto hour = [](const Value& value) {
+    return duckdb::HourTransform::ApplyTransform(value,
+                                                 IcebergTransform::Identity())
+      .GetValue<int32_t>();
+  };
+  const auto infinity = duckdb::timestamp_t::infinity();
+  const auto ninfinity = duckdb::timestamp_t::ninfinity();
+  EXPECT_EQ(std::numeric_limits<int32_t>::max(),
+            hour(Value::TIMESTAMP(infinity)));
+  EXPECT_EQ(std::numeric_limits<int32_t>::min(),
+            hour(Value::TIMESTAMP(ninfinity)));
+  EXPECT_EQ(std::numeric_limits<int32_t>::max(),
+            hour(Value::TIMESTAMPTZ(duckdb::timestamp_tz_t(infinity.value))));
+  EXPECT_EQ(std::numeric_limits<int32_t>::min(),
+            hour(Value::TIMESTAMPTZ(duckdb::timestamp_tz_t(ninfinity.value))));
 }
 
 TEST(IcebergTransformTest, DatesHaveNoHours) {

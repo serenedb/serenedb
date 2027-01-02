@@ -126,7 +126,7 @@ EXPLAIN (FORMAT compact) SELECT count(DISTINCT even) FROM lights;
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  PERFECT_HASH_GROUP_BY (est=150000) Groups: #0
+  PERFECT_HASH_GROUP_BY (est=300000) Groups: #0
     IRESEARCH_SCAN (est=300000) Table: lights; Projections: even
 
 
@@ -165,3 +165,22 @@ SELECT max(light), min(even), max(id) FROM lights WHERE i > 1000;
 ----
 max	min	max
 green	f	00000000-0000-0000-0000-000000299999
+
+
+query
+EXPLAIN (FORMAT compact) SELECT even, v, count(*) FROM lights GROUP BY even, v ORDER BY even LIMIT 2;
+----
+QUERY PLAN
+PROJECTION (est=1900) Projections: even, CAST(#1 AS BIGINT), count_star()
+  HASH_GROUP_BY (est=1900) Groups: #0, #1; Aggregates: count_star(); Top: 2; Order By: #0 ASC, #1 ASC
+    PROJECTION (est=300000) Projections: even, CAST(v AS SMALLINT)
+      IRESEARCH_SCAN (est=300000) Table: lights; Projections: even, v
+
+
+query
+EXPLAIN (FORMAT compact) SELECT even, count(*) FROM lights GROUP BY even ORDER BY even LIMIT 1;
+----
+QUERY PLAN
+TOP_N (est=1) Top: 1; Order By: even ASC
+  PERFECT_HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
+    IRESEARCH_SCAN (est=300000) Table: lights; Projections: even

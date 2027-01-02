@@ -183,3 +183,40 @@ SELECT count(*) AS rows, sum(column0) AS a, sum(column1) AS b FROM read_csv('${_
 ----
 rows	a	b
 9990	49940010	99880020
+
+
+# a line counts once, whatever number of its values fail and whenever they are converted
+statement ok
+COPY (SELECT encode(E'1;2\nx;y\nz;w\n3;4')) TO '${__TEST_DIR__}/rcc_two_bad.csv' (FORMAT blob);
+
+
+query
+SELECT a, b FROM read_csv('${__TEST_DIR__}/rcc_two_bad.csv', delim := ';', header := false, auto_detect := false, columns := {'a': 'INTEGER', 'b': 'INTEGER'}, rendering := 'postgres', ignore_errors := true, reject_limit := 2) ORDER BY a;
+----
+a	b
+1	2
+3	4
+
+
+statement error
+SELECT a, b FROM read_csv('${__TEST_DIR__}/rcc_two_bad.csv', delim := ';', header := false, auto_detect := false, columns := {'a': 'INTEGER', 'b': 'INTEGER'}, rendering := 'postgres', ignore_errors := true, reject_limit := 1);
+----
+<REGEX>:db error: ERROR: skipped more than REJECT_LIMIT \(1\) rows due to data type incompatibility(?s).*
+
+
+statement ok
+COPY (SELECT encode(E'1;[1,2];[3]\nx;[y];[z]\n2;[a];[b]\n3;[4];[5]\nq;[6];[7]')) TO '${__TEST_DIR__}/rcc_lists.csv' (FORMAT blob);
+
+
+query
+SELECT a, b, c FROM read_csv('${__TEST_DIR__}/rcc_lists.csv', delim := ';', header := false, auto_detect := false, columns := {'a': 'INTEGER', 'b': 'INTEGER[]', 'c': 'INTEGER[]'}, ignore_errors := true, reject_limit := 3) ORDER BY a;
+----
+a	b	c
+1	{1,2}	{3}
+3	{4}	{5}
+
+
+statement error
+SELECT a, b, c FROM read_csv('${__TEST_DIR__}/rcc_lists.csv', delim := ';', header := false, auto_detect := false, columns := {'a': 'INTEGER', 'b': 'INTEGER[]', 'c': 'INTEGER[]'}, ignore_errors := true, reject_limit := 2);
+----
+<REGEX>:db error: ERROR: skipped more than REJECT_LIMIT \(2\) rows due to data type incompatibility(?s).*

@@ -85,6 +85,11 @@ inline void Note(const char* name, uint32_t kind, int64_t arg = 0) {
 
 inline thread_local int64_t blocks_made = 0;
 
+inline bool Shares(size_t radix_bits) {
+  static const char* const mode = std::getenv("SIX_SHARE");
+  return mode && (*mode == 'a' || radix_bits > 4);
+}
+
 struct Scope {
   explicit Scope(const char* name, int64_t arg = 0) : name{name} {
     Note(name, 0, arg);

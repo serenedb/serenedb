@@ -1584,6 +1584,7 @@ static PartitionedTupleData& AbandonedData(ClientContext& context,
 
 static void AbandonHTData(ClientContext& context, GroupedAggregateHashTable& ht,
                           PartitionedTupleData& abandoned_data) {
+  ht.StopSharingBlocks();
   auto data = ht.AcquirePartitionedData();
   absl::Cleanup destroy = [&] {
     GroupedAggregateHashTable::DestroyStates(*data);

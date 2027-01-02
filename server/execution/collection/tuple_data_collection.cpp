@@ -448,14 +448,13 @@ void TupleDataCollection::CommitCursor(TupleDataCursor& cursor) {
 
 void TupleDataCollection::AdvanceCursor(TupleDataPinState& pin_state,
                                         TupleDataCursor& cursor,
-                                        const idx_t heap_size,
-                                        TupleDataOpenBlocks* open) {
+                                        const idx_t heap_size) {
   if (segments.empty()) {
     segments.emplace_back(stl_allocator->MakePtr<TupleDataSegment>(allocator));
   }
   CommitCursor(cursor);
   auto& segment = *segments.back();
-  segment.allocator->AdvanceCursor(segment, pin_state, cursor, heap_size, open);
+  segment.allocator->AdvanceCursor(segment, pin_state, cursor, heap_size);
 }
 
 void TupleDataCollection::ReleasePreviousBlocks(TupleDataPinState& pin_state) {

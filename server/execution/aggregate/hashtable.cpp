@@ -11,6 +11,8 @@
 
 #include "server/execution/aggregate/hashtable.hpp"
 
+#include "iresearch/utils/six_trace.hpp"
+
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
@@ -122,7 +124,8 @@ void GroupedAggregateHashTable::InitializePartitionedData() {
     D_ASSERT(!partitioned_data || partitioned_data->Count() == 0);
     partitioned_data = std::make_unique<PartitionedTupleData>(
       buffer_manager, layout_ptr, MemoryTag::HASH_TABLE, radix_bits,
-      layout_ptr->ColumnCount() - 1, context);
+      layout_ptr->ColumnCount() - 1, context, 0,
+      shares_blocks && six::Shares(radix_bits));
   } else {
     partitioned_data->Reset();
   }
@@ -2117,6 +2120,7 @@ void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p) {
   stored_allocators.clear();
 
   radix_bits = radix_bits_p;
+  shares_blocks = true;
   InitializePartitionedData();
 
   count = 0;

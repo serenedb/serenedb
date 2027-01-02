@@ -49,6 +49,8 @@ struct TupleDataBlock {
     return RemainingCapacity() / row_width;
   }
 
+  void DestroyUponUnpin();
+
  public:
   //! The underlying row block
   std::shared_ptr<BlockHandle> handle;
@@ -56,22 +58,8 @@ struct TupleDataBlock {
   idx_t capacity{0};
   //! Occupied size (in bytes)
   idx_t size{0};
-  //! Where this partition's part of a shared block begins
   idx_t begin{0};
-  bool shared{false};
-
-  void DestroyUponUnpin();
-};
-
-struct TupleDataOpenBlock {
-  BufferHandle handle;
-  idx_t used{0};
-};
-
-struct TupleDataOpenBlocks {
-  static constexpr idx_t SHARED_BY = 4;
-  TupleDataOpenBlock rows;
-  TupleDataOpenBlock heap;
+  bool is_shared{false};
 };
 
 class TupleDataAllocator {
@@ -117,8 +105,7 @@ class TupleDataAllocator {
  public:
   idx_t CommitCursor(TupleDataSegment& segment, TupleDataCursor& cursor);
   void AdvanceCursor(TupleDataSegment& segment, TupleDataPinState& pin_state,
-                     TupleDataCursor& cursor, idx_t heap_size,
-                     TupleDataOpenBlocks* open = nullptr);
+                     TupleDataCursor& cursor, idx_t heap_size);
   void ReleasePreviousBlocks(TupleDataPinState& pin_state,
                              TupleDataSegment& segment);
   //! Initializes a chunk, making its pointers valid
@@ -174,8 +161,9 @@ class TupleDataAllocator {
   //! Create a row/heap block, store the handle so the block stays pinned
   void CreateBlock(arena_vector<TupleDataBlock>& blocks,
                    arena_vector<BufferHandle>& pinned_handles,
-                   buffer_handle_map_t& handles, idx_t size, idx_t needed,
-                   TupleDataOpenBlock* open);
+                   buffer_handle_map_t& handles, idx_t needed,
+                   optional_ptr<TupleDataOpenBlock> open_block);
+  BufferHandle AllocateBlock(idx_t size);
   //! Pins the given row/heap block
   BufferHandle& PinBlock(TupleDataPinProperties properties,
                          std::span<TupleDataBlock> blocks,

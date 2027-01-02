@@ -11,6 +11,8 @@
 
 #include "iresearch/io/buffer/standard_manager.hpp"
 
+#include "iresearch/utils/six_trace.hpp"
+
 #include <absl/base/dynamic_annotations.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
@@ -618,6 +620,10 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(
   SDB_ASSERT(temporary_directory.handle);
   auto id = block.BlockId();
   auto& memory = block.GetMemory();
+  if (memory.GetMemoryTag() == MemoryTag::HASH_TABLE) {
+    six::Note(memory.GetUsedSize().IsValid() ? "back" : "back whole", 2,
+              static_cast<int64_t>(memory.GetMemoryUsage()));
+  }
   if (memory.GetCopyName().IsSet()) {
     auto& copies = temporary_directory.handle->GetCopies();
     auto buffer =

@@ -11,6 +11,8 @@
 
 #include "iresearch/io/buffer/block_handle.hpp"
 
+#include "iresearch/utils/six_trace.hpp"
+
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
@@ -268,6 +270,12 @@ std::unique_ptr<FileBuffer> BlockMemory::UnloadAndTakeBlock(
     absl::Cleanup restore = [&] { SetState(BlockState::BLOCK_LOADED); };
     SDB_PARK_ONCE_ON_FAILURE("block_unload_before_temporary_write");
     if (must_write) {
+      if (GetMemoryTag() == MemoryTag::HASH_TABLE) {
+        six::Note(GetUsedSize().IsValid() ? "wrote" : "wrote whole", 2,
+                  static_cast<int64_t>(GetUsedSize().IsValid()
+                                         ? GetUsedSize().GetIndex()
+                                         : GetMemoryUsage()));
+      }
       buffer_manager.WriteTemporaryBuffer(context, GetMemoryTag(), BlockId(),
                                           *GetBuffer(), GetUsedSize());
       has_temporary_file = true;

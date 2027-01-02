@@ -81,9 +81,9 @@ class SharedVariants {
         std::memcpy(column_internal::Allocated(read).data(), rows.sel.data(),
                     count * sizeof(duckdb::sel_t));
       }
-      column_internal::GatherSelected(*column, state, rows.anchor, rows.sel,
-                                      rows.count, rows.span,
-                                      ResetScratch(values, column->Type()));
+      column_internal::GatherSelected(
+        *column, state, rows.anchor, is_dense ? rows.sel : read, rows.count,
+        rows.span, ResetScratch(values, column->Type()));
     }
 
     void Keep(const SelectedRows& rows) {

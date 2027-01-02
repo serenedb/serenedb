@@ -9,8 +9,13 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
+#include <algorithm>
 #include <memory>
+#include <numeric>
 #include <span>
+#include <vector>
 
 #include "iresearch/types/statistics/variant.hpp"
 #include "iresearch/types/variant/builder.hpp"
@@ -56,25 +61,83 @@ bool IsValue(const VariantNode& node) {
          node.GetTypeId() != VariantLogicalType::VARIANT_NULL;
 }
 
+SelectionVector WithNestedValues(const UnifiedVariantVectorData& variant,
+                                 const SelectionVector& roots,
+                                 std::span<const uint32_t> nested,
+                                 const SelectionVector& plain, idx_t size,
+                                 idx_t source_size, list_entry_t* out_values) {
+  SelectionVector selected(size + source_size);
+  auto* out = std::copy_n(plain.data(), size, selected.data());
+  std::iota(out, out + source_size, sel_t{0});
+  for (const auto i : nested) {
+    const auto entry = variant.GetValuesListEntry(i);
+    out_values[i] = {size + entry.offset, entry.length};
+    out[entry.offset] = entry.offset + roots[i];
+  }
+
+  std::vector<sel_t> copies;
+  for (const auto i : nested) {
+    const auto entry = variant.GetValuesListEntry(i);
+    const auto root = UnsafeNumericCast<sel_t>(entry.offset + roots[i]);
+    if (out[entry.offset] == root) {
+      continue;
+    }
+    out_values[i].offset = size + source_size + copies.size();
+    copies.push_back(root);
+    for (idx_t j = 1; j < entry.length; j++) {
+      copies.push_back(entry.offset + j);
+    }
+  }
+  if (copies.empty()) {
+    return selected;
+  }
+  SelectionVector all(size + source_size + copies.size());
+  absl::c_copy(copies,
+               std::copy_n(selected.data(), size + source_size, all.data()));
+  return all;
+}
+
 void SliceValues(const Vector& source,
                  const RecursiveUnifiedVectorFormat& format,
-                 const SelectionVector& roots, const ValidityMask& validity,
+                 const SelectionVector& roots, ValidityMask& validity,
                  idx_t count, Vector& result) {
   const UnifiedVariantVectorData variant(format);
   const auto& source_values =
     ListVector::GetChild(VariantVector::GetValues(source));
-  auto selected = SelectionVector::Incremental(source_values.size());
   auto& values = VariantVector::GetValues(result);
   auto* out_values = FlatVector::GetDataMutable<list_entry_t>(values);
+  SelectionVector selected(count);
+  std::vector<uint32_t> nested;
+  idx_t size = 0;
   for (idx_t i = 0; i < count; i++) {
-    if (validity.RowIsValid(i)) {
-      const auto entry = variant.GetValuesListEntry(i);
-      out_values[i] = entry;
-      selected.set_index(entry.offset, entry.offset + roots[i]);
+    if (!validity.RowIsValid(i)) {
+      continue;
+    }
+    switch (variant.GetTypeId(i, roots[i])) {
+      case VariantLogicalType::VARIANT_NULL:
+        validity.SetInvalid(i);
+        break;
+      case VariantLogicalType::OBJECT:
+      case VariantLogicalType::ARRAY:
+        if (nested.empty()) {
+          nested.reserve(count);
+        }
+        nested.push_back(i);
+        break;
+      default:
+        selected.set_index(size,
+                           variant.GetValuesListEntry(i).offset + roots[i]);
+        out_values[i] = {size++, 1};
+        break;
     }
   }
-  ListVector::GetChildMutable(values).Slice(source_values, selected,
-                                            source_values.size());
+  if (!nested.empty()) {
+    const auto source_size = source_values.size();
+    selected = WithNestedValues(variant, roots, nested, selected, size,
+                                source_size, out_values);
+    size = selected.Capacity();
+  }
+  ListVector::GetChildMutable(values).Slice(source_values, selected, size);
 
   auto& keys = VariantVector::GetKeys(result);
   auto& children = VariantVector::GetChildren(result);
@@ -262,12 +325,6 @@ void VariantUtils::VariantExtract(
     std::swap(value_index_sel, new_value_index_sel);
   }
 
-  for (idx_t i = 0; i < count; i++) {
-    if (validity.RowIsValid(i) && variant.GetTypeId(i, value_index_sel[i]) ==
-                                    VariantLogicalType::VARIANT_NULL) {
-      validity.SetInvalid(i);
-    }
-  }
   SliceValues(variant_vec, source_format, value_index_sel, validity, count,
               result);
 }

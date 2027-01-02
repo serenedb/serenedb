@@ -54,6 +54,46 @@ uint32_t Shared(std::string_view a, std::string_view b) {
   return static_cast<uint32_t>(shared);
 }
 
+class KeptTables final : public PieceTables {
+ public:
+  std::shared_ptr<const PieceTable> FindTable() final { return _table; }
+
+  std::shared_ptr<const PieceRows> FindRows() final { return _rows; }
+
+  void Keep(const std::shared_ptr<const PieceTable>& table) final {
+    _table = table;
+  }
+
+  void Keep(const std::shared_ptr<const PieceRows>& rows) final {
+    _rows = rows;
+  }
+
+ private:
+  std::shared_ptr<const PieceTable> _table;
+  std::shared_ptr<const PieceRows> _rows;
+};
+
+void ReadsSingleTexts(Texts& texts, const Group& group, Random& gen) {
+  for (size_t i = 0; i < group.size(); i += 1 + group.size() / 150) {
+    ASSERT_EQ(group[i], texts.ReadOne(i)) << "text " << i;
+  }
+  for (const size_t count : {size_t{1}, 1 + gen() % 15, 17 + gen() % 50}) {
+    std::vector<uint32_t> some(count);
+    for (auto& text : some) {
+      text = static_cast<uint32_t>(gen() % group.size());
+    }
+    if (gen() % 2 == 0) {
+      std::sort(some.begin(), some.end());
+    }
+    size_t next = 0;
+    texts.ReadEach(some, [&](size_t i, std::string_view text) {
+      ASSERT_EQ(next++, i);
+      ASSERT_EQ(group[some[i]], text) << "text " << some[i] << " of " << count;
+    });
+    ASSERT_EQ(count, next);
+  }
+}
+
 size_t FindsNeedle(Texts& texts, const PoolView& pool, const Group& group,
                    std::string_view needle, bool prefix = false) {
   const auto marks = std::make_shared<NeedleMarks>(needle, prefix, pool);
@@ -112,8 +152,8 @@ void Check(std::vector<Group> groups, bool sorted, bool compact,
                                    .shared = shared,
                                    .bytes = bytes,
                                    .holds_ends = holds_ends},
-                                  TextConfig::At(compact ? kSizeOnly : 0.2), pool,
-                                  part));
+                                  TextConfig::At(compact ? kSizeOnly : 0.2),
+                                  pool, part));
   }
   Buffer pool_bytes;
   pool.Write(pool_bytes);
@@ -174,24 +214,15 @@ void Check(std::vector<Group> groups, bool sorted, bool compact,
           << "group " << g << ", text " << page * kPageTexts + i;
       }
     }
-    for (size_t i = 0; i < group.size(); i += 1 + group.size() / 150) {
-      ASSERT_EQ(group[i], texts.ReadOne(i)) << "group " << g << ", text " << i;
-    }
-    for (const size_t count : {size_t{1}, 1 + gen() % 15, 17 + gen() % 50}) {
-      std::vector<uint32_t> some(count);
-      for (auto& text : some) {
-        text = static_cast<uint32_t>(gen() % group.size());
-      }
-      if (gen() % 2 == 0) {
-        std::sort(some.begin(), some.end());
-      }
-      size_t next = 0;
-      texts.ReadEach(some, [&](size_t i, std::string_view text) {
-        ASSERT_EQ(next++, i);
-        ASSERT_EQ(group[some[i]], text)
-          << "group " << g << ", text " << some[i] << " of " << count;
-      });
-      ASSERT_EQ(count, next);
+    KeptTables tables;
+    for (size_t visit = 0; visit != 4; ++visit) {
+      SCOPED_TRACE(absl::StrCat("group ", g, ", visit ", visit));
+      PartCursor again{part.Bytes()};
+      again.Advance(1);
+      Texts opened;
+      opened.OpenSizes(again, group.size());
+      opened.OpenTexts(again, view, visit == 0 ? nullptr : &tables);
+      ReadsSingleTexts(opened, group, gen);
       ASSERT_FALSE(testing::Test::HasFailure());
     }
     for (size_t i = 0; i != 20; ++i) {

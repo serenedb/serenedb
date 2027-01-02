@@ -540,6 +540,43 @@ void Check(const std::vector<U>& values, const std::vector<uint8_t>& any,
         }
       }
     }
+    if (KeptRuns<U> kept; numbers->FilterRuns(block, keep, kept)) {
+      std::vector<uint8_t> covered(RowsOf(block, rows));
+      size_t last = 0;
+      for (size_t run = 0; run != kept.size; ++run) {
+        ASSERT_LE(last, kept.begin[run]);
+        last = kept.end[run];
+        ASSERT_LE(last, covered.size());
+        for (size_t i = kept.begin[run]; i != last; ++i) {
+          covered[i] = 1;
+          if (!is_any(begin + i)) {
+            ASSERT_EQ(values[begin + i], kept.values[run])
+              << "row " << begin + i;
+          }
+        }
+      }
+      for (size_t i = 0; i != covered.size(); ++i) {
+        if (!is_any(begin + i)) {
+          ASSERT_EQ(values[begin + i] <= pivot, covered[i] != 0)
+            << "row " << begin + i;
+        }
+      }
+    }
+    if (U usual; numbers->Usual(block, usual)) {
+      std::array<uint64_t, kMaskWords> places{};
+      std::vector<U> others(kBlockRows + 128);
+      const size_t count = numbers->Others(block, places.data(), others.data());
+      size_t other = 0;
+      for (size_t i = 0; i != kBlockRows; ++i) {
+        const bool listed = (places[i / 64] >> i % 64 & 1) != 0;
+        if (i < RowsOf(block, rows) && !is_any(begin + i)) {
+          ASSERT_EQ(values[begin + i], listed ? others[other] : usual)
+            << "row " << begin + i;
+        }
+        other += listed ? 1 : 0;
+      }
+      ASSERT_EQ(count, other);
+    }
     if (written.holds_any) {
       numbers->Nulls(block, mask.data());
       for (size_t i = 0; i != RowsOf(block, rows); ++i) {

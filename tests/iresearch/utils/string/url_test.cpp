@@ -68,6 +68,56 @@ TEST(url_test, every_byte_survives) {
   EXPECT_EQ(url::Decoded(encoded), bytes);
 }
 
+TEST(url_test, splits) {
+  const auto whole = url::Split("https://me:p@w@[::1]:8080/a/b?x=1&y=http://z");
+  EXPECT_EQ(whole.scheme, "https");
+  EXPECT_EQ(whole.user_info, "me:p@w");
+  EXPECT_EQ(whole.authority, "[::1]:8080");
+  EXPECT_EQ(whole.target, "/a/b?x=1&y=http://z");
+  EXPECT_EQ(whole.Path(), "/a/b");
+  EXPECT_EQ(whole.Query(), "x=1&y=http://z");
+
+  const auto bare = url::Split("host:90?next=s3://b/@c");
+  EXPECT_EQ(bare.scheme, "");
+  EXPECT_EQ(bare.user_info, std::nullopt);
+  EXPECT_EQ(bare.authority, "host:90");
+  EXPECT_EQ(bare.Path(), "");
+  EXPECT_EQ(bare.Query(), "next=s3://b/@c");
+
+  const auto empty = url::Split("http://@/");
+  EXPECT_EQ(empty.scheme, "http");
+  EXPECT_EQ(empty.user_info, "");
+  EXPECT_EQ(empty.authority, "");
+  EXPECT_EQ(empty.Path(), "/");
+  EXPECT_EQ(empty.Query(), "");
+
+  for (const std::string_view text : {"", "a", "://a", "/a://b", "a:/b"}) {
+    EXPECT_EQ(url::Split(text).scheme, "") << text;
+  }
+}
+
+TEST(url_test, splits_hosts) {
+  const auto expect = [](std::string_view authority, std::string_view name,
+                         std::optional<std::string_view> port, bool bracketed,
+                         bool bare_ipv6) {
+    const auto host = url::SplitHost(authority);
+    ASSERT_TRUE(host) << authority;
+    EXPECT_EQ(host->name, name) << authority;
+    EXPECT_EQ(host->port, port) << authority;
+    EXPECT_EQ(host->bracketed, bracketed) << authority;
+    EXPECT_EQ(host->IsBareIpv6(), bare_ipv6) << authority;
+  };
+  expect("host", "host", std::nullopt, false, false);
+  expect("host:", "host", "", false, false);
+  expect("host:90", "host", "90", false, false);
+  expect(":90", "", "90", false, false);
+  expect("[::1]", "::1", std::nullopt, true, false);
+  expect("[::1]:90", "::1", "90", true, false);
+  expect("fe80::1", "fe80:", "1", false, true);
+  EXPECT_FALSE(url::SplitHost("[::1"));
+  EXPECT_FALSE(url::SplitHost("[::1]90"));
+}
+
 TEST(url_test, trailing_slashes) {
   EXPECT_EQ(url::WithoutSlashes("s3://b/k//"), "s3://b/k");
   EXPECT_EQ(url::WithoutSlashes("k"), "k");

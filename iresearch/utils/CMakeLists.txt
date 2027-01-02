@@ -134,7 +134,6 @@ sdb_unity_sources(
     system/process_util.cpp
     system/stack_depth.cpp
     system/stacktrace.cpp
-    system/thread.cpp
     system/time_point.cpp
     system/windows_util.cpp
 )

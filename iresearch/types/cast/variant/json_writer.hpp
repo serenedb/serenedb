@@ -41,7 +41,7 @@ class VariantJSONWriter {
   explicit VariantJSONWriter(optional_ptr<ClientContext> context_p = nullptr)
     : writer(JSONWriteFlags::QUOTE_INF_AND_NAN), context(context_p) {}
 
-  std::optional<string_t> Write(PlainVariantNode variant, StringHeap& target,
+  std::optional<string_t> Write(const VariantNode& variant, StringHeap& target,
                                 std::string& error);
   std::optional<string_t> WriteText(const VariantNode& variant,
                                     StringHeap& target, std::string& error);

@@ -1,0 +1,51 @@
+statement ok
+CREATE TABLE heroes(id integer PRIMARY KEY, hero text, hidden boolean);
+
+statement count 4
+INSERT INTO heroes VALUES
+    (1, 'Riki', true), (2, 'Pudge', false), (3, 'Bounty Hunter', true), (4, 'Rubick', false);
+
+onlyif serenedb
+statement ok
+CREATE SECURE VIEW visible AS SELECT id, hero FROM heroes WHERE NOT hidden;
+
+onlyif postgres
+statement ok
+CREATE VIEW visible WITH (security_barrier = true) AS SELECT id, hero FROM heroes WHERE NOT hidden;
+
+onlyif serenedb
+statement ok
+CREATE INDEX sentry ON visible USING inverted(id) INCLUDE (id, hero)
+WITH (reindex_interval = 0, compaction_interval = 0);
+
+onlyif postgres
+statement ok
+CREATE MATERIALIZED VIEW sentry AS SELECT * FROM visible;
+
+query
+SELECT id, hero FROM sentry WHERE id > 0 ORDER BY id;
+----
+id	hero
+2	Pudge
+4	Rubick
+
+statement count 2
+UPDATE heroes SET hidden = NOT hidden WHERE id IN (1, 2);
+
+onlyif serenedb
+statement ok
+REINDEX INDEX sentry;
+
+onlyif postgres
+statement ok
+REFRESH MATERIALIZED VIEW sentry;
+
+query
+SELECT id, hero FROM sentry WHERE id > 0 ORDER BY id;
+----
+id	hero
+1	Riki
+4	Rubick
+
+statement ok
+DROP TABLE heroes CASCADE;

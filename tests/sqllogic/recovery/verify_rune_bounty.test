@@ -20,7 +20,7 @@ Riki	322	0
 Rubick	1000000000000000000000000000000000000000000000000322	5
 
 query
-SELECT count(*) AS drops, count(DISTINCT id) AS unique_drops,
+SELECT count(*) AS drops, count(DISTINCT -id) AS unique_drops,
        bool_and(prize[1] = id AND prize[2] = 322) AS intact
 FROM (SELECT i AS id, [i, 322] AS prize FROM range(32768) t(i)) bag
 USING SAMPLE reservoir(322 ROWS) REPEATABLE (17);

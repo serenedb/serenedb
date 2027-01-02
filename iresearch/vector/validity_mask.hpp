@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -141,16 +142,18 @@ struct TemplatedValidityMask {
     }
     const auto first = from / BITS_PER_VALUE;
     const auto last = (to - 1) / BITS_PER_VALUE;
-    idx_t valid = 0;
-    for (auto entry = first; entry <= last; ++entry) {
+    const V head =
+      validity_mask[first] & ~EntryWithValidBits(from % BITS_PER_VALUE);
+    const V until = EntryWithValidBits((to - 1) % BITS_PER_VALUE + 1);
+    if (first == last) {
+      return static_cast<idx_t>(std::popcount(head & until));
+    }
+    auto valid = static_cast<idx_t>(std::popcount(head)) +
+                 static_cast<idx_t>(std::popcount(validity_mask[last] & until));
+    for (auto entry = first + 1; entry != last; ++entry) {
       valid += static_cast<idx_t>(std::popcount(validity_mask[entry]));
     }
-    const V before =
-      validity_mask[first] & EntryWithValidBits(from % BITS_PER_VALUE);
-    const V after =
-      validity_mask[last] & ~EntryWithValidBits((to - 1) % BITS_PER_VALUE + 1);
-    return valid - static_cast<idx_t>(std::popcount(before)) -
-           static_cast<idx_t>(std::popcount(after));
+    return valid;
   }
 
   V* GetData() const { return validity_mask; }
@@ -223,6 +226,30 @@ struct TemplatedValidityMask {
       return true;
     }
     return RowIsValidUnsafe(row_idx);
+  }
+
+  template<typename FUNC>
+  IRS_FORCE_INLINE void ForEachValidRow(idx_t begin, idx_t end,
+                                        FUNC&& func) const {
+    D_ASSERT(begin % BITS_PER_VALUE == 0);
+    for (auto row = begin; row < end;) {
+      const auto entry = GetValidityEntry(row / BITS_PER_VALUE);
+      const auto start = row;
+      const auto next = std::min<idx_t>(start + BITS_PER_VALUE, end);
+      if (AllValid(entry)) {
+        for (; row < next; row++) {
+          func(row);
+        }
+      } else if (NoneValid(entry)) {
+        row = next;
+      } else {
+        for (; row < next; row++) {
+          if (RowIsValid(entry, row - start)) {
+            func(row);
+          }
+        }
+      }
+    }
   }
 
   //! Same as SetValid, but skips a null check on validity_mask

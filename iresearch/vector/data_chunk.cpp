@@ -15,6 +15,7 @@
 #include <absl/strings/str_join.h>
 
 #include <array>
+#include <ranges>
 #include <vector>
 
 #include "iresearch/runtime/config.hpp"
@@ -40,26 +41,30 @@ DataChunk::DataChunk() {}
 
 DataChunk::~DataChunk() = default;
 
-void DataChunk::InitializeEmpty(std::span<const LogicalType> types) {
+static void InitializeEmptyVectors(std::vector<Vector>& data,
+                                   const auto& types) {
   D_ASSERT(data.empty());
+  data.reserve(types.size());
   for (const auto& type : types) {
     data.emplace_back(type, nullptr);
   }
 }
 
-void DataChunk::Initialize(Allocator& allocator,
-                           std::span<const LogicalType> types,
-                           idx_t capacity_p) {
-  auto initialize = std::vector<bool>(types.size(), true);
-  Initialize(allocator, types, initialize, capacity_p);
+void DataChunk::InitializeEmpty(std::span<const LogicalType> types) {
+  InitializeEmptyVectors(data, types);
 }
 
-void DataChunk::Initialize(Allocator& allocator,
-                           std::span<const LogicalType> types,
-                           const std::vector<bool>& initialize,
-                           idx_t capacity) {
-  D_ASSERT(types.size() == initialize.size());
+void DataChunk::InitializeEmpty(const DataChunk& source) {
+  InitializeEmptyVectors(data, source.GetTypesView());
+}
+
+static void InitializeVectors(Allocator& allocator, std::vector<Vector>& data,
+                              std::vector<VectorCache>& caches,
+                              const auto& types, idx_t capacity,
+                              auto initialize) {
   D_ASSERT(data.empty());
+  data.reserve(types.size());
+  caches.reserve(types.size());
 
   for (idx_t i = 0; i < types.size(); i++) {
     // We copy the type here so we don't create another reference to the same
@@ -69,16 +74,41 @@ void DataChunk::Initialize(Allocator& allocator,
     // types, there will still be contention on the atomic(s) one level down,
     // because this is a shallow copy (only copies LogicalTypeInfo to depth=1)
     auto copied_type = types[i].Copy();
-    if (!initialize[i]) {
-      data.emplace_back(copied_type, nullptr);
-      vector_caches.emplace_back();
-      continue;
+    if (initialize(i)) {
+      data.emplace_back(caches.emplace_back(allocator, copied_type, capacity));
+    } else {
+      data.emplace_back(std::move(copied_type), nullptr);
+      caches.emplace_back();
     }
-
-    VectorCache cache(allocator, copied_type, capacity);
-    data.emplace_back(cache);
-    vector_caches.push_back(std::move(cache));
   }
+}
+
+void DataChunk::Initialize(Allocator& allocator,
+                           std::span<const LogicalType> types, idx_t capacity) {
+  InitializeVectors(allocator, data, vector_caches, types, capacity,
+                    [](idx_t) { return true; });
+}
+
+void DataChunk::Initialize(Allocator& allocator,
+                           std::span<const LogicalType> types,
+                           const std::vector<bool>& initialize,
+                           idx_t capacity) {
+  D_ASSERT(types.size() == initialize.size());
+  InitializeVectors(allocator, data, vector_caches, types, capacity,
+                    [&](idx_t i) { return initialize[i]; });
+}
+
+void DataChunk::InitializeProjected(Allocator& allocator,
+                                    std::span<const LogicalType> types,
+                                    std::span<const column_t> columns) {
+  const auto projected =
+    columns |
+    std::views::transform([types](column_t column) -> const LogicalType& {
+      D_ASSERT(column < types.size());
+      return types[column];
+    });
+  InitializeVectors(allocator, data, vector_caches, projected,
+                    STANDARD_VECTOR_SIZE, [](idx_t) { return true; });
 }
 
 idx_t DataChunk::DeriveSize() const {
@@ -275,6 +305,7 @@ void DataChunk::ReferenceColumns(const DataChunk& other,
                                  const std::span<const column_t> column_ids) {
   D_ASSERT(ColumnCount() == column_ids.size());
   for (idx_t col_idx = 0; col_idx < ColumnCount(); col_idx++) {
+    D_ASSERT(column_ids[col_idx] < other.ColumnCount());
     const auto& other_col = other.data[column_ids[col_idx]];
     auto& this_col = data[col_idx];
     D_ASSERT(other_col.GetType() == this_col.GetType());
@@ -330,12 +361,7 @@ void DataChunk::Flatten() {
 }
 
 std::vector<LogicalType> DataChunk::GetTypes() const {
-  std::vector<LogicalType> types;
-  types.reserve(ColumnCount());
-  for (idx_t i = 0; i < ColumnCount(); i++) {
-    types.push_back(data[i].GetType());
-  }
-  return types;
+  return {std::from_range, GetTypesView()};
 }
 
 std::string DataChunk::ToString() const {

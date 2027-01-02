@@ -11,9 +11,6 @@
 
 #include "server/planner/operator/join.hpp"
 
-#include <absl/strings/str_cat.h>
-
-#include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/iterator.hpp"
@@ -42,15 +39,6 @@ std::vector<TableIndex> LogicalJoin::GetTableIndex() const {
     result.emplace_back(mark_index);
   }
   return result;
-}
-
-std::string LogicalJoin::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings && join_type == JoinType::MARK) {
-    return absl::StrCat(LogicalOperator::GetName(), " #", mark_index.index);
-  }
-#endif
-  return LogicalOperator::GetName();
 }
 
 void LogicalJoin::ResolveTypes() {

@@ -94,3 +94,34 @@ bcd	aXYdef	3
 
 statement ok
 DEALLOCATE bsf;
+
+
+# a negative count shifts the other way
+query
+SELECT (B'1010' >> -1)::text AS right_minus_one, (B'1010' << -1)::text AS left_minus_one,
+       (B'1010' >> -4)::text AS right_minus_all, (B'1010' << -9)::text AS left_minus_more,
+       (B'1010' >> (-2147483648))::text AS right_least, (B'1010' << (-2147483648))::text AS left_least,
+       length(B'' >> -1) AS empty;
+----
+right_minus_one	left_minus_one	right_minus_all	left_minus_more	right_least	left_least	empty
+0100	0101	0000	0000	0000	0000	0
+
+
+query
+SELECT count(*) AS shifts,
+       count(*) FILTER (WHERE (b << -n) = (b >> n) AND (b >> -n) = (b << n)) AS mirrored
+FROM (SELECT left(repeat('1101000110', 20), l)::varbit AS b, n
+      FROM generate_series(1, 200) l, generate_series(-201, 201, 3) n) t;
+----
+shifts	mirrored
+27000	27000
+
+
+query
+SELECT n, (b << n)::text AS shifted_left, (b >> n)::text AS shifted_right
+FROM (VALUES (B'100111', -2), (B'100111', 2), (B'100111', NULL)) t(b, n) ORDER BY n;
+----
+n	shifted_left	shifted_right
+-2	001001	011100
+2	011100	001001
+NULL	NULL	NULL

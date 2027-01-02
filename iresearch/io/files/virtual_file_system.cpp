@@ -11,6 +11,7 @@
 
 #include "iresearch/io/files/virtual_file_system.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -143,52 +144,47 @@ std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(
     return nullptr;
   }
 
-  try {
-    // Evaluate and apply compression option then.
-    const auto context = !flags.MultiClientAccess()
-                           ? FileOpener::TryGetClientContext(opener)
-                           : QueryContext();
-    auto cached = CachedFile::HandleOf(*file_handle);
-    const bool fifo = (!cached || !cached->CanSeek()) &&
-                      file_handle->GetType() == FileType::FILE_TYPE_FIFO;
-    const bool detect = !flags.OpenForWriting() && compression.IsAutoDetect();
-    const bool anonymous = detect && file_handle->IsAnonymousInput();
-    auto compression_filesystem =
-      anonymous ? nullptr
-                : CompressionCandidate(*this, file.path, compression, context);
-    if (detect && (anonymous || compression_filesystem)) {
-      auto candidate = anonymous ? FileCompressionType::AUTO_DETECT
-                                 : compression_filesystem->GetCompressionType();
-      if (anonymous || candidate == FileCompressionType::GZIP ||
-          candidate == FileCompressionType::ZSTD) {
-        if (fifo || !file_handle->CanSeek()) {
-          return PipeFileSystem::OpenPipe(context, std::move(file_handle), this,
-                                          std::move(candidate));
-        }
-        auto detected = FileStreamDecoder::Verify(
-          candidate, file_handle->GetFileSize(), [&](char* prefix, idx_t size) {
-            file_handle->Read(context, prefix, size, 0);
-          });
-        compression_filesystem = FindCompressionFileSystem(detected, file.path);
-      }
-    }
-    if (fifo) {
-      file_handle = PipeFileSystem::OpenPipe(context, std::move(file_handle));
-    }
-    if (compression_filesystem) {
-      file_handle = compression_filesystem->OpenCompressedFile(
-        context, std::move(file_handle), flags.OpenForWriting());
-    }
-  } catch (...) {
-    auto error = std::current_exception();
+  absl::Cleanup abort = [&] {
     if (flags.OpenForWriting() && file_handle) {
-      try {
-        file_handle->AbortWrite();
-      } catch (...) {  // NOLINT
-      }
+      file_handle->AbortWriteQuietly();
     }
-    std::rethrow_exception(error);
+  };
+  // Evaluate and apply compression option then.
+  const auto context = !flags.MultiClientAccess()
+                         ? FileOpener::TryGetClientContext(opener)
+                         : QueryContext();
+  auto cached = CachedFile::HandleOf(*file_handle);
+  const bool fifo = (!cached || !cached->CanSeek()) &&
+                    file_handle->GetType() == FileType::FILE_TYPE_FIFO;
+  const bool detect = !flags.OpenForWriting() && compression.IsAutoDetect();
+  const bool anonymous = detect && file_handle->IsAnonymousInput();
+  auto compression_filesystem =
+    anonymous ? nullptr
+              : CompressionCandidate(*this, file.path, compression, context);
+  if (detect && (anonymous || compression_filesystem)) {
+    auto candidate = anonymous ? FileCompressionType::AUTO_DETECT
+                               : compression_filesystem->GetCompressionType();
+    if (anonymous || candidate == FileCompressionType::GZIP ||
+        candidate == FileCompressionType::ZSTD) {
+      if (fifo || !file_handle->CanSeek()) {
+        return PipeFileSystem::OpenPipe(context, std::move(file_handle), this,
+                                        std::move(candidate));
+      }
+      auto detected = FileStreamDecoder::Verify(
+        candidate, file_handle->GetFileSize(), [&](char* prefix, idx_t size) {
+          file_handle->Read(context, prefix, size, 0);
+        });
+      compression_filesystem = FindCompressionFileSystem(detected, file.path);
+    }
   }
+  if (fifo) {
+    file_handle = PipeFileSystem::OpenPipe(context, std::move(file_handle));
+  }
+  if (compression_filesystem) {
+    file_handle = compression_filesystem->OpenCompressedFile(
+      context, std::move(file_handle), flags.OpenForWriting());
+  }
+  std::move(abort).Cancel();
   return file_handle;
 }
 

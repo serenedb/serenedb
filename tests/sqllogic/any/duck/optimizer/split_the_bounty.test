@@ -1,0 +1,73 @@
+statement ok
+SET disabled_optimizers = 'projection_pullup,join_order,common_subplan,cte_filter_pusher,filter_pushdown,filter_pullup';
+
+statement ok
+CREATE TABLE captains(slot INT, lane INT, hero VARCHAR);
+
+statement count 4
+INSERT INTO captains VALUES (1, 2, 'Pudge'), (1, 2, 'Rubick'), (2, 1, 'Riki'), (3, 2, 'Chinchopa');
+
+statement ok
+CREATE TABLE ganks(owner INT, lane INT, gold INT, assists INT);
+
+statement count 7
+INSERT INTO ganks VALUES (1, 2, 20, 1), (1, 2, 20, 3), (1, 2, 5, 0), (1, 1, 99, 2),
+    (2, 1, 322, 1), (3, 2, NULL, 0), (2, 3, 7, 4);
+
+query
+WITH picks AS MATERIALIZED (
+    SELECT p.slot, p.lane, g.gold
+    FROM ganks g JOIN captains p ON g.lane = p.lane AND g.owner = p.slot
+)
+SELECT g.owner, g.lane, max(g.gold) AS purse, min(g.gold + g.owner) AS tip
+FROM ganks g SEMI JOIN picks p ON g.owner = p.slot AND g.lane = p.lane
+GROUP BY g.owner, g.lane ORDER BY g.owner, g.lane;
+----
+owner	lane	purse	tip
+1	2	20	6
+2	1	322	324
+3	2	NULL	NULL
+
+query
+WITH picks AS MATERIALIZED (
+    SELECT p.slot, p.lane, g.gold
+    FROM ganks g JOIN captains p ON g.lane = p.lane AND g.owner = p.slot
+)
+SELECT g.owner, g.lane, max(g.gold) AS purse, min(g.assists + g.owner) AS tip
+FROM ganks g SEMI JOIN picks p ON g.owner = p.slot AND g.lane = p.lane
+GROUP BY g.lane, g.owner ORDER BY g.owner, g.lane;
+----
+owner	lane	purse	tip
+1	2	20	1
+2	1	322	3
+3	2	NULL	3
+
+query
+WITH picks AS MATERIALIZED (
+    SELECT p.slot, p.lane, g.gold
+    FROM ganks g JOIN captains p ON g.lane = p.lane AND g.owner = p.slot
+)
+SELECT g.owner, g.lane, max(g.gold) AS purse, min(g.gold + g.owner) AS tip
+FROM ganks g SEMI JOIN picks p ON g.owner = p.lane AND g.lane = p.slot
+GROUP BY g.owner, g.lane ORDER BY g.owner, g.lane;
+----
+owner	lane	purse	tip
+1	2	20	6
+2	1	322	324
+2	3	7	9
+
+query
+WITH picks AS MATERIALIZED (
+    SELECT p.slot, p.lane, g.gold
+    FROM ganks g JOIN captains p ON g.lane = p.lane AND g.owner = p.slot
+)
+SELECT g.owner, g.lane, max(g.gold) AS purse, min(g.gold + g.owner) AS tip
+FROM (SELECT * FROM ganks WHERE assists > 0) g SEMI JOIN picks p ON g.owner = p.slot AND g.lane = p.lane
+GROUP BY g.owner, g.lane ORDER BY g.owner, g.lane;
+----
+owner	lane	purse	tip
+1	2	20	21
+2	1	322	324
+
+statement ok
+RESET disabled_optimizers;

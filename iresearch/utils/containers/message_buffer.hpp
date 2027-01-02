@@ -510,9 +510,16 @@ class Writer {
   size_t _written = 0;
 };
 
+inline void Append(Buffer& buffer, std::string_view data) {
+  Writer writer{buffer};
+  writer.Write(data);
+  writer.Commit(false);
+}
+
 }  // namespace duckdb::message
 namespace sdb::message {
 
+using duckdb::message::Append;
 using duckdb::message::AsChars;
 using duckdb::message::Buffer;
 using duckdb::message::BufferOffset;

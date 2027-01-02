@@ -20,6 +20,9 @@
 
 #include "iresearch/utils/icu/utf8_utils.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include <algorithm>
 
 #include "iresearch/utils/error/errcodes.hpp"
@@ -59,7 +62,7 @@ UnicodeType ExtraByteLoop(size_t first_pos, int32_t utf8char, size_t& i,
     utf8char = (utf8char << 6) | (c & 0x3F);
   }
   if ((utf8char & Mask) == 0 || utf8char > static_cast<int32_t>(kMaxChar32) ||
-      (utf8char & 0x1FFF800) == 0xD800) {
+      IsSurrogate(static_cast<uint32_t>(utf8char))) {
     AssignInvalidReason(invalid_reason, invalid_pos, first_pos,
                         UnicodeInvalidReason::InvalidUnicode);
     return UnicodeType::Invalid;
@@ -166,6 +169,13 @@ void ThrowInvalid(std::string_view text, std::string_view what) {
                           " detected in ", what));
 }
 
+std::string ByteSequence(std::string_view bytes) {
+  return absl::StrJoin(bytes, " ", [](std::string* out, char byte) {
+    absl::StrAppend(out, "0x",
+                    absl::Hex(static_cast<uint8_t>(byte), absl::kZeroPad2));
+  });
+}
+
 size_t MakeValid(char* s, size_t len, char special_flag) {
   size_t out = 0;
   ForEachValidRun(
@@ -201,7 +211,7 @@ size_t InvalidSequenceLength(const char* s, size_t len) noexcept {
 
 bool CodepointToUtf8(int32_t cp, int32_t& sz, char* c) noexcept {
   if (cp < 0 || cp > static_cast<int32_t>(kMaxChar32) ||
-      (cp >= 0xD800 && cp <= 0xDFFF)) {
+      IsSurrogate(static_cast<uint32_t>(cp))) {
     sz = -1;
     return false;
   }
@@ -266,7 +276,7 @@ bool FindNextLegalUtf8(std::string& str) {
       const int32_t next = Utf8ToCodepoint(str.c_str() + last_start, size,
                                            str.size() - last_start) +
                            1;
-      return next >= 0xD800 && next <= 0xDFFF ? 0xE000 : next;
+      return IsSurrogate(static_cast<uint32_t>(next)) ? 0xE000 : next;
     }();
     str.resize(last_start);
     if (codepoint <= static_cast<int32_t>(kMaxChar32)) {
@@ -282,10 +292,7 @@ bool ValidUpperBound(std::string_view str, std::string& result) {
     return false;
   }
   const auto* data = reinterpret_cast<const uint8_t*>(str.data());
-  size_t start = str.size() - 1;
-  while (start > 0 && IsContinuation(data[start])) {
-    start--;
-  }
+  const size_t start = CharacterStart(str, str.size() - 1);
   const uint8_t lead = data[start];
   if (!IsLead(lead)) {
     result.assign(str.data(), start);

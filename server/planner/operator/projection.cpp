@@ -12,9 +12,7 @@
 #include "server/planner/operator/projection.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/str_cat.h>
 
-#include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -41,8 +39,10 @@ static std::vector<std::unique_ptr<Expression>> IdentityExpressions(
 std::unique_ptr<LogicalProjection> LogicalProjection::CreateIdentity(
   TableIndex table_index, std::unique_ptr<LogicalOperator> child) {
   child->ResolveOperatorTypes();
-  return std::make_unique<LogicalProjection>(
-    table_index, IdentityExpressions(*child), std::move(child));
+  auto projection = std::make_unique<LogicalProjection>(
+    table_index, IdentityExpressions(*child));
+  projection->PutOnTopOf(std::move(child));
+  return projection;
 }
 
 std::unique_ptr<LogicalProjection> LogicalProjection::CreateResolvedIdentity(
@@ -78,24 +78,29 @@ bool LogicalProjection::RebindToInput(Expression& expression) const {
     expression, [&](Expression& child) { return RebindToInput(child); });
 }
 
-void LogicalProjection::ResolveTypes() {
-  for (auto& expr : expressions) {
-    types.push_back(expr->GetReturnType());
+bool LogicalProjection::RebindToInput(ColumnBinding& column) const {
+  if (column.table_index != table_index ||
+      column.column_index.GetIndexUnsafe() >= expressions.size()) {
+    return false;
   }
+  const auto& source = *expressions[column.column_index];
+  if (source.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
+    return false;
+  }
+  column = downCast<BoundColumnRefExpression>(source).Binding();
+  return true;
 }
 
-std::vector<TableIndex> LogicalProjection::GetTableIndex() const {
-  return std::vector<TableIndex>{table_index};
+bool LogicalProjection::RebindToInput(std::span<ColumnBinding> columns) const {
+  for (auto& column : columns) {
+    if (!RebindToInput(column)) {
+      return false;
+    }
+  }
+  return true;
 }
 
-std::string LogicalProjection::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
-  }
-#endif
-  return LogicalOperator::GetName();
-}
+void LogicalProjection::ResolveTypes() { AppendTypesOf(expressions); }
 
 const Expression& LogicalProjection::GetExpression(
   ColumnBinding binding) const {

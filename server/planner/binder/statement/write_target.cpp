@@ -43,18 +43,23 @@
 #include "server/catalog/kind.hpp"
 #include "server/catalog/names.hpp"
 #include "server/catalog/plan_uses.hpp"
+#include "server/function/types/domain.hpp"
+#include "server/optimizer/column_binding_replacer.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/parser.hpp"
+#include "server/parser/query_node/merge.hpp"
 #include "server/parser/tableref/base_table.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/binder/resolved_cast.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
 #include "server/planner/body_error.hpp"
 #include "server/planner/column_binding_map.hpp"
 #include "server/planner/definition_recorder.hpp"
-#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression/subquery.hpp"
 #include "server/planner/expression_binder/constant.hpp"
 #include "server/planner/expression_binder/returning.hpp"
 #include "server/planner/operator/get.hpp"
@@ -123,17 +128,27 @@ bool IsEvaluatedOnce(const Expression& value) {
   return value.IsVolatile() || value.HasSubquery();
 }
 
-virtual_column_map_t VirtualReturned(const QueryNode& node,
-                                     const WriteTarget& target) {
-  switch (node.type) {
-    case QueryNodeType::DELETE_QUERY_NODE:
-      return sdb::connector::VirtualColumnsOf(target.relation);
+virtual_column_map_t VirtualReturned(const ReturnedRows& returned,
+                                     bool may_be_missing) {
+  switch (returned.node.type) {
     case QueryNodeType::MERGE_QUERY_NODE:
       return {{VIRTUAL_COLUMN_START,
                TableColumn{"merge_action", LogicalType::VARCHAR}}};
+    case QueryNodeType::DELETE_QUERY_NODE:
+      return sdb::connector::VirtualColumnsOf(returned.target.relation);
     default:
-      return {};
+      return may_be_missing
+               ? sdb::connector::VirtualColumnsOf(returned.target.relation)
+               : virtual_column_map_t{};
   }
+}
+
+bool MayDelete(const MergeQueryNode& merge) {
+  return absl::c_any_of(merge.actions, [](const auto& of_condition) {
+    return absl::c_any_of(of_condition.second, [](const auto& action) {
+      return action->action_type == MergeActionType::MERGE_DELETE;
+    });
+  });
 }
 
 }  // namespace
@@ -147,7 +162,7 @@ StoredDefault FindDefault(const sdb::catalog::CatalogView& view,
   if (!type.IsDomain()) {
     return {};
   }
-  const auto& domain = view.Get(type.Oid());
+  const auto& domain = sdb::pg::DomainOf(view, type);
   return {
     .value =
       domain.As<sdb::catalog::TypeDefinition>().domain->default_value.get(),
@@ -480,7 +495,8 @@ std::unique_ptr<Expression> Binder::BindValue(
   }
   const auto& type = *target.columns[column].type;
   if (given) {
-    return BoundCastExpression::AddCastToType(*this, std::move(given), type);
+    CastToResolvedType(*this, given, type);
+    return given;
   }
   auto value = BindDefault(target.relation, column);
   return value ? std::move(value)
@@ -645,15 +661,19 @@ void Binder::EvaluateOnce(LogicalProjection& projection) {
   projection.children[0] = std::move(values);
 }
 
-std::unique_ptr<TableBinding> Binder::WrittenRows(
-  const QueryNode& node, const WriteTarget& target, TableIndex index,
-  std::vector<ColumnIndex>& columns) {
-  const bool for_triggers = global_binder_state->trigger_bases.contains(&node);
+std::unique_ptr<TableBinding> Binder::WrittenRows(const ReturnedRows& returned,
+                                                  bool may_be_missing) {
+  const auto& target = returned.target;
+  const bool for_triggers =
+    global_binder_state->trigger_bases.contains(&returned.node);
   auto rows = std::make_unique<TableBinding>(
     target.alias, TypesOf(target.columns),
-    for_triggers ? NamesOfNow(target.columns) : target.names, index, columns,
-    target.relation, target.columns, VirtualReturned(node, target),
-    sdb::connector::RowIdOf(target.relation));
+    for_triggers ? NamesOfNow(target.columns) : target.names, returned.index,
+    returned.columns, target.relation, target.columns,
+    VirtualReturned(returned, may_be_missing),
+    returned.node.type == QueryNodeType::MERGE_QUERY_NODE
+      ? std::vector<column_t>{VIRTUAL_COLUMN_START}
+      : sdb::connector::RowIdOf(target.relation));
   if (!for_triggers) {
     rows->node = target.node;
     rows->checks = ReadChecks(target.relation, target.checks);
@@ -661,19 +681,96 @@ std::unique_ptr<TableBinding> Binder::WrittenRows(
   return rows;
 }
 
-BoundStatement Binder::BindReturning(
-  std::vector<std::unique_ptr<ParsedExpression>> returning_list,
-  std::unique_ptr<TableBinding> rows) {
+void Binder::AddRowVersions(const ReturningClause& returning,
+                            const ReturnedRows& returned,
+                            std::unique_ptr<Binding> scanned,
+                            BindContext& scope) {
+  const auto add = [&](const Identifier& given, const Identifier& name,
+                       absl::FunctionRef<std::unique_ptr<Binding>()> make_row) {
+    if (given.empty() && !returning.MayRead(name)) {
+      return;
+    }
+    if (!scope.KnowsTable(QualifiedName{name})) {
+      if (auto row = make_row()) {
+        scope.AddRowVersion(name, std::move(row));
+      }
+    } else if (!given.empty()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_ALIAS),
+                      ERR_MSG("table name \"", name.GetIdentifierName(),
+                              "\" specified more than once"));
+    }
+  };
+  const auto add_old = [&](auto make_row) {
+    add(returning.names.old_row, returning.names.OldRow(), make_row);
+  };
+  const auto add_new = [&](auto make_row) {
+    add(returning.names.new_row, returning.names.NewRow(), make_row);
+  };
+  const auto get_scanned = [&] { return std::move(scanned); };
+  const auto get_written = [&] { return WrittenRows(returned); };
+  const auto get_missing = [&] {
+    auto rows = WrittenRows(returned, true);
+    rows->SetExists(
+      std::make_unique<BoundConstantExpression>(Value::BOOLEAN(false)));
+    return rows;
+  };
+  const auto get_kept = [&] {
+    auto rows = WrittenRows(returned);
+    auto action = std::make_unique<BoundColumnRefExpression>(
+      LogicalType::VARCHAR, rows->GetColumnBinding(VIRTUAL_COLUMN_START));
+    rows->SetExists(BoundComparisonExpression::Create(
+      ExpressionType::COMPARE_NOTEQUAL, std::move(action),
+      std::make_unique<BoundConstantExpression>(Value{"DELETE"})));
+    return rows;
+  };
+  switch (returned.node.type) {
+    case QueryNodeType::INSERT_QUERY_NODE:
+      add_old(get_missing);
+      add_new(get_written);
+      return;
+    case QueryNodeType::DELETE_QUERY_NODE:
+      add_old(get_written);
+      add_new(get_missing);
+      return;
+    case QueryNodeType::MERGE_QUERY_NODE:
+      add_old(get_scanned);
+      if (MayDelete(downCast<MergeQueryNode>(returned.node))) {
+        add_new(get_kept);
+      } else {
+        add_new(get_written);
+      }
+      return;
+    default:
+      add_old(get_scanned);
+      add_new(get_written);
+  }
+}
+
+BoundStatement Binder::BindReturning(ReturningClause returning,
+                                     const ReturnedRows& returned) {
+  const auto& bases = global_binder_state->trigger_bases;
+  const auto base = bases.find(&returned.node);
   const auto binder = CreateBinder(context, this);
-  binder->bind_context.AddBinding(std::move(rows));
+  auto& scope = binder->bind_context;
+  auto rows = WrittenRows(returned);
+  auto& written = *rows;
+  std::unique_ptr<Binding> scanned;
+  if (returned.scan && base == bases.end()) {
+    scanned = bind_context.ReplaceByWritten(returned.scan->table_index,
+                                            std::move(rows));
+    scope.AddContext(std::move(bind_context));
+  } else {
+    scope.AddBinding(std::move(rows));
+  }
+  AddRowVersions(returning, returned, std::move(scanned), scope);
   std::vector<std::unique_ptr<ParsedExpression>> items;
   BoundStatement result;
-  binder->ExpandStarExpressions(returning_list, items, result.sources);
+  binder->ExpandStarExpressions(returning.list, items, result.sources);
   if (items.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("RETURNING list is empty!"));
   }
-  ReturningBinder returning{*binder, context};
+  ReturningBinder values_binder{*binder, context, written};
   std::vector<std::unique_ptr<Expression>> values;
   values.reserve(items.size());
   result.names.reserve(items.size());
@@ -687,16 +784,74 @@ BoundStatement Binder::BindReturning(
              ? result.sources[i].name
              : binder->bind_context.ShownName(*items[i], std::move(name));
     LogicalType type;
-    values.push_back(returning.Bind(items[i], &type));
+    values.push_back(values_binder.Bind(items[i], &type));
     result.types.push_back(std::move(type));
   }
   result.plan = std::make_unique<LogicalProjection>(GenerateTableIndex(),
                                                     std::move(values));
 
+  if (base != bases.end()) {
+    for (const auto id : base->second.virtual_columns) {
+      const auto& column = written.virtual_columns.at(id);
+      ReturnHidden(result, column.name, column.type,
+                   written.GetColumnBinding(id));
+    }
+  }
+
   auto& properties = GetStatementProperties();
   properties.result_eagerness = ResultEagerness::FORCED;
   properties.return_type = StatementReturnType::QUERY_RESULT;
   return result;
+}
+
+void Binder::ReturnFrom(std::unique_ptr<LogicalOperator> write,
+                        BoundStatement& result) {
+  for (auto& value : result.plan->expressions) {
+    PlanSubqueries(value, write);
+  }
+  result.plan->AddChild(std::move(write));
+}
+
+std::vector<std::unique_ptr<Expression>> Binder::PassColumns(
+  LogicalWrite& write, BoundStatement& result) {
+  std::vector<std::unique_ptr<Expression>> passed;
+  const auto first = write.GetColumnBindings().size();
+  column_binding_set_t known;
+  CorrelatedColumnBindingReplacer replacer;
+  const auto pass = [&](const Identifier& name, const LogicalType& type,
+                        ColumnBinding column) {
+    if (column.table_index == write.table_index ||
+        !known.insert(column).second) {
+      return;
+    }
+    replacer.replacement_bindings.emplace_back(
+      column,
+      ColumnBinding{write.table_index, ProjectionIndex(first + passed.size())});
+    write.passed.push_back(type);
+    passed.push_back(
+      std::make_unique<BoundColumnRefExpression>(name, type, column));
+  };
+  auto& values = result.plan->expressions;
+  for (const auto& value : values) {
+    ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+      *value, [&](const BoundColumnRefExpression& column) {
+        if (column.Depth() == 0) {
+          pass(column.GetName(), column.GetReturnType(), column.Binding());
+        }
+      });
+    ExpressionIterator::VisitExpression<BoundSubqueryExpression>(
+      *value, [&](const BoundSubqueryExpression& subquery) {
+        for (const auto& column : subquery.GetBinder()->correlated_columns) {
+          if (column.depth == 1) {
+            pass(column.name, column.type, column.binding);
+          }
+        }
+      });
+  }
+  for (auto& value : values) {
+    replacer.VisitExpression(&value);
+  }
+  return passed;
 }
 
 void Binder::ReturnHidden(BoundStatement& result, std::string_view name,
@@ -710,23 +865,6 @@ void Binder::ReturnHidden(BoundStatement& result, std::string_view name,
   });
   result.names.emplace_back(name);
   result.types.push_back(type);
-}
-
-void Binder::ReturnVirtual(const QueryNode& node, const WriteTarget& target,
-                           TableIndex index, std::vector<ColumnIndex>& returned,
-                           BoundStatement& result) {
-  const auto& bases = global_binder_state->trigger_bases;
-  const auto base = bases.find(&node);
-  if (base == bases.end()) {
-    return;
-  }
-  const auto columns = VirtualReturned(node, target);
-  for (const auto id : base->second.virtual_columns) {
-    const auto& column = columns.at(id);
-    ReturnHidden(result, column.name, column.type,
-                 {index, ProjectionIndex(returned.size())});
-    returned.emplace_back(id);
-  }
 }
 
 BoundStatement Binder::CountOf(std::unique_ptr<LogicalOperator> write) {

@@ -35,7 +35,7 @@ INSERT INTO dcsv_t (a, c) VALUES (5, 'five');
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

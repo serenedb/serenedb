@@ -44,6 +44,8 @@ A row group whose values are all equal is stored as `constant` whatever the code
 
 Filters and expressions on a text column stored with a dictionary codec (`dict_fsst`, `dict_lz4`, `dict_zstd`) get cheaper the more its values repeat, and so do filters on a `UUID` column stored with `dict`. `MIN` and `MAX` do too where the values are stored in order: `dict_fsst` always stores them so, `dict_lz4` and `dict_zstd` where that takes less space.
 
+Queries that need each value of a column only once, such as `SELECT DISTINCT country` or `count(DISTINCT country)`, take the values from the dictionary of a row group and don't look at its rows ([what counts as such a query](../analytics/performance/query-plans.md#explain-analyze)). On a local disk they then also leave out most of what tells which row has which value: nearly the whole column if it has few different values.
+
 Queries that use only the lengths of a text column's values (`length`, `char_length`, `character_length`, `len`, `octet_length`, `strlen`, comparisons with `''`) or their first characters (`left`, `substring` from constant positions) take less time than reading the values. On a local disk, comparisons with `''` and the length tests that mean the same (any of these length functions compared as `= 0`, `<= 0`, `< 1`, `<> 0`, `> 0` or `>= 1`) read only the sizes of the values with every text codec, and `octet_length`, `strlen` and the character lengths of ASCII-only values do so over `uncompressed`, `lz4`, `zstd`, `dict_lz4` and `dict_zstd` columns.
 
 Decompressed data stays in memory while there is room, so repeated scans and lookups can reuse it. All databases share the limit set by `SET GLOBAL sdb_object_cache_size = <bytes>`. A smaller value saves memory and makes repeated reads slower. Setting `0` restores the default of an eighth of `memory_limit`, at least 256 MB.
@@ -74,7 +76,7 @@ On an inverted index, an `INCLUDE`d column takes the same names through `include
 
 <SqlLogicTest id="data/compression/example_002" />
 
-An index stores no copy of its `INCLUDE`d columns: a codec named there applies to the table's column, overriding the column's own `USING COMPRESSION` for the rows written while the index exists. Dropping the index hands the column back to its own declaration.
+An index stores no copy of its `INCLUDE`d columns: a codec named there applies to the table's column, overriding the column's own `USING COMPRESSION` for the rows written while the index exists. When this changes the column's codec or level, `CREATE INDEX` also writes the existing rows anew, which takes longer. Dropping the index hands the column back to its own declaration.
 
 A codec named with `ALTER TABLE ... SET COMPRESSION` applies to the rows written afterwards; the existing rows keep their codecs until [background compaction](../search/visibility-and-maintenance.md#background-compaction) writes them anew with the column's codec. Rows that a statement wrote straight to disk likewise keep their faster codecs until then.
 

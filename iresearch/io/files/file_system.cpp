@@ -439,7 +439,6 @@ std::string FileSystem::ExpandPath(const std::string& path,
   return path;
 }
 
-// LCOV_EXCL_START
 std::unique_ptr<FileHandle> FileSystem::OpenFileExtended(
   const OpenFileInfo& path,
   FileOpenFlags flags,  // NOLINT: virtual, overrides mutate flags
@@ -1084,13 +1083,6 @@ FileWriteMode FileSystem::GetWriteMode(FileHandle& handle) {
 
 bool FileSystem::WritesMayBlock(FileHandle& handle) { return true; }
 
-std::unique_ptr<FileHandle> FileSystem::OpenCompressedFile(
-  QueryContext context, std::unique_ptr<FileHandle> handle, bool write) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-    ERR_MSG(GetName(), ": OpenCompressedFile is not implemented!"));
-}
-
 optional_ptr<CompressedFileSystem> FileSystem::GetCompressedFileSystem(
   const FileCompressionType& compression, const std::string& path) {
   return nullptr;
@@ -1102,7 +1094,6 @@ bool FileSystem::OnDiskFile(FileHandle& handle) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG(GetName(), ": OnDiskFile is not implemented!"));
 }
-// LCOV_EXCL_STOP
 
 namespace {
 
@@ -1130,12 +1121,22 @@ int64_t FileHandle::Read(QueryContext context, void* buffer, idx_t nr_bytes) {
 }
 
 int64_t FileHandle::Write(void* buffer, idx_t nr_bytes) {
-  return file_system.Write(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes));
+  return Write(QueryContext(), buffer, nr_bytes);
 }
 
 int64_t FileHandle::Write(QueryContext context, void* buffer, idx_t nr_bytes) {
-  return Tracked<&QueryCounters::Wrote>(
-    *this, context, [&] { return Write(buffer, nr_bytes); });
+  for (idx_t done = 0; done != nr_bytes;) {
+    const auto written = Tracked<&QueryCounters::Wrote>(*this, context, [&] {
+      return file_system.Write(*this, data_ptr_cast(buffer) + done,
+                               UnsafeNumericCast<int64_t>(nr_bytes - done));
+    });
+    if (written <= 0 || UnsafeNumericCast<idx_t>(written) > nr_bytes - done) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("Failed to write to file \"", path, "\""));
+    }
+    done += UnsafeNumericCast<idx_t>(written);
+  }
+  return UnsafeNumericCast<int64_t>(nr_bytes);
 }
 
 void FileHandle::Read(void* buffer, idx_t nr_bytes, idx_t location) {
@@ -1220,6 +1221,13 @@ void FileHandle::Truncate(int64_t new_size) {
 
 void FileHandle::AbortWrite() { file_system.AbortFileWrite(*this); }
 
+void FileHandle::AbortWriteQuietly() noexcept {
+  try {
+    AbortWrite();
+  } catch (...) {  // NOLINT
+  }
+}
+
 FileType FileHandle::GetType() { return file_system.GetFileType(*this); }
 
 FileMetadata FileHandle::Stats() { return file_system.Stats(*this); }
@@ -1244,36 +1252,18 @@ bool FileSystem::IsRemoteFile(std::string_view path) {
 
 std::string FileSystem::CanonicalizePath(const std::string& path_p,
                                          optional_ptr<FileOpener> opener) {
-  // TODO: @benfleis - integrate this properly with Path (needs additional work)
   if (IsRemoteFile(path_p) || !Path::FromString(path_p).IsLocal()) {
     // don't canonicalize remote paths
     return path_p;
   }
-  auto path_sep = PathSeparator(path_p);
-  std::vector<std::string_view> elements =
-    absl::StrSplit(path_p, path_sep, absl::SkipEmpty());
-  if (elements.empty()) {
-    elements.push_back(path_p);
-  }
-
-  std::vector<std::string_view> path_stack;
-  for (auto element : elements) {
-    if (element.empty() || element == ".") {
-      // we ignore empty and `.`
-      continue;
-    }
-    if (element == "..") {
-      // .. pops from stack if possible, if already at root its ignored
-      if (!path_stack.empty()) {
-        path_stack.pop_back();
-      }
-    } else {
-      path_stack.push_back(element);
-    }
+  const auto path_sep = PathSeparator(path_p);
+  std::vector<std::string_view> segments;
+  for (const std::string_view segment : absl::StrSplit(path_p, path_sep)) {
+    Path::AppendSegment(segments, segment, true);
   }
   // we lost the leading / in the split/loop so lets put it back
   return absl::StrCat(path_p[0] == '/' ? "/" : "",
-                      absl::StrJoin(path_stack, path_sep));
+                      absl::StrJoin(segments, path_sep));
 }
 
 }  // namespace duckdb

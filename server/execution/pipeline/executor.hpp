@@ -23,7 +23,6 @@
 #include "iresearch/utils/containers/reference_map.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/helper.hpp"
-#include "iresearch/utils/system/thread.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
 #include "server/execution/progress_data.hpp"
 #include "server/session/result/query_result.hpp"
@@ -144,6 +143,7 @@ class Executor {
     caller_drives = caller_drives_p;
   }
   void SetDriverOnly(bool driver_only_p) { driver_only = driver_only_p; }
+  bool IsDriverOnly() const noexcept { return driver_only; }
 
   optional_ptr<ProgressVerifier> GetProgressVerifier() {
     return progress_verifier.get();

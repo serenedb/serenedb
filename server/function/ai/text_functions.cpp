@@ -41,8 +41,8 @@
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/json/builder.hpp"
-#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/function/ai/chat.hpp"
@@ -513,18 +513,14 @@ duckdb::Value ExtractSchemaReply(const TextBindData& bind,
       json.Document().get_object().get(object) != simdjson::SUCCESS) {
     ThrowBadReply(bind.spec->name, "model reply is not a JSON object", reply);
   }
-  sdb::utils::JsonBuilder builder;
-  builder.StartObject();
-  for (size_t i = 0; i != bind.keys.size(); ++i) {
-    if (i != 0) {
-      builder.Comma();
-    }
-    builder.AppendQuoted(bind.keys[i]);
-    builder.Colon();
+  duckdb::JSONStringWriter out{duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
+  out.StartObject();
+  for (const auto& key : bind.keys) {
+    out.Key(key);
     simdjson::ondemand::value element;
-    const auto error = object[bind.keys[i]].get(element);
+    const auto error = object[key].get(element);
     if (error == simdjson::NO_SUCH_FIELD) {
-      builder.Null();
+      out.Null();
       continue;
     }
     std::string_view raw;
@@ -532,10 +528,10 @@ duckdb::Value ExtractSchemaReply(const TextBindData& bind,
         element.raw_json().get(raw) != simdjson::SUCCESS) {
       ThrowBadReply(bind.spec->name, "model reply is not a JSON object", reply);
     }
-    builder.AppendRaw(MinifyJson(raw));
+    out.Raw(MinifyJson(raw));
   }
-  builder.EndObject();
-  return duckdb::Value{builder.View()}.WithType(duckdb::LogicalType::JSON());
+  out.EndObject();
+  return duckdb::Value{out.View()}.WithType(duckdb::LogicalType::JSON());
 }
 
 duckdb::Value ExtractReply(const TextBindData& bind, std::string_view text) {

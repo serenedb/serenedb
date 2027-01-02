@@ -15,8 +15,8 @@
 
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/array.hpp"
@@ -27,231 +27,110 @@
 #include "iresearch/vector/struct.hpp"
 
 namespace duckdb {
+namespace {
 
-// forward declarations
-//===--------------------------------------------------------------------===//
-// Primitives
-//===--------------------------------------------------------------------===//
-template<typename T>
-static idx_t GetAllocationSize(uint16_t capacity) {
-  return AlignValue(GetValuesOffset<T>(capacity) + capacity * sizeof(T));
+constexpr idx_t MAX_SEGMENT_CAPACITY = std::numeric_limits<uint16_t>::max();
+
+template<typename T, typename Segment>
+auto* At(Segment* segment, idx_t offset) {
+  D_ASSERT((cast_pointer_to_uint64(segment) + offset) % alignof(T) == 0);
+  if constexpr (std::is_const_v<Segment>) {
+    return reinterpret_cast<const T*>(const_data_ptr_cast(segment) + offset);
+  } else {
+    return reinterpret_cast<T*>(data_ptr_cast(segment) + offset);
+  }
 }
 
-template<typename T>
-static data_ptr_t AllocatePrimitiveData(ArenaAllocator& allocator,
-                                        uint16_t capacity) {
-  return allocator.Allocate(GetAllocationSize<T>(capacity));
+template<typename Segment>
+auto* NullMaskOf(Segment* segment) {
+  return At<bool>(segment, sizeof(ListSegment));
 }
 
-template<typename T>
-static T* GetPrimitiveData(ListSegment* segment) {
-  return reinterpret_cast<T*>(data_ptr_cast(segment) +
-                              GetValuesOffset<T>(segment->capacity));
+template<typename Segment>
+auto* CharsOf(Segment* segment) {
+  return At<char>(segment, sizeof(ListSegment));
 }
 
-//===--------------------------------------------------------------------===//
-// Strings
-//===--------------------------------------------------------------------===//
-static idx_t GetStringAllocationSize(uint16_t capacity) {
-  return AlignValue(sizeof(ListSegment) + (capacity * (sizeof(char))));
+template<typename T, typename Segment>
+auto* ValuesOf(Segment* segment) {
+  return At<T>(segment, GetValuesOffset<T>(segment->capacity));
 }
 
-static data_ptr_t AllocateStringData(ArenaAllocator& allocator,
-                                     uint16_t capacity) {
-  return allocator.Allocate(GetStringAllocationSize(capacity));
+template<bool HasLengths>
+idx_t ChildListOffset(uint16_t capacity) {
+  if constexpr (HasLengths) {
+    return GetValuesOffset<uint64_t>(capacity) + capacity * sizeof(uint64_t);
+  } else {
+    return GetValuesOffset<LinkedList>(capacity);
+  }
 }
 
-static char* GetStringData(ListSegment* segment) {
-  return reinterpret_cast<char*>(data_ptr_cast(segment) + sizeof(ListSegment));
+template<bool HasLengths, typename Segment>
+auto* ChildListOf(Segment* segment) {
+  return At<data_t>(segment, ChildListOffset<HasLengths>(segment->capacity));
 }
-
-static const char* GetStringData(const ListSegment* segment) {
-  return reinterpret_cast<const char*>(const_data_ptr_cast(segment) +
-                                       sizeof(ListSegment));
-}
-
-//===--------------------------------------------------------------------===//
-// Lists
-//===--------------------------------------------------------------------===//
-static idx_t GetAllocationSizeList(uint16_t capacity) {
-  return AlignValue(GetValuesOffset<uint64_t>(capacity) +
-                    capacity * sizeof(uint64_t) + sizeof(LinkedList));
-}
-
-static data_ptr_t AllocateListData(ArenaAllocator& allocator,
-                                   uint16_t capacity) {
-  return allocator.Allocate(GetAllocationSizeList(capacity));
-}
-
-static uint64_t* GetListLengthData(ListSegment* segment) {
-  return GetPrimitiveData<uint64_t>(segment);
-}
-
-static const uint64_t* GetListLengthData(const ListSegment* segment) {
-  return GetPrimitiveData<uint64_t>(segment);
-}
-
-static const LinkedList* GetListChildData(const ListSegment* segment) {
-  return reinterpret_cast<const LinkedList*>(GetListLengthData(segment) +
-                                             segment->capacity);
-}
-
-static LinkedList* GetListChildData(ListSegment* segment) {
-  return reinterpret_cast<LinkedList*>(GetListLengthData(segment) +
-                                       segment->capacity);
-}
-
-//===--------------------------------------------------------------------===//
-// Array
-//===--------------------------------------------------------------------===//
-static idx_t GetAllocationSizeArray(uint16_t capacity) {
-  // Only store the null mask for the array segment, length is fixed so we don't
-  // need to store it
-  return AlignValue(GetValuesOffset<LinkedList>(capacity) + sizeof(LinkedList));
-}
-
-static data_ptr_t AllocateArrayData(ArenaAllocator& allocator,
-                                    uint16_t capacity) {
-  return allocator.Allocate(GetAllocationSizeArray(capacity));
-}
-
-static const LinkedList* GetArrayChildData(const ListSegment* segment) {
-  return GetPrimitiveData<LinkedList>(segment);
-}
-
-static LinkedList* GetArrayChildData(ListSegment* segment) {
-  return GetPrimitiveData<LinkedList>(segment);
-}
-
-//===--------------------------------------------------------------------===//
-// Structs
-//===--------------------------------------------------------------------===//
-static idx_t GetAllocationSizeStruct(uint16_t capacity, idx_t child_count) {
-  return AlignValue(GetValuesOffset<ListSegment*>(capacity) +
-                    child_count * sizeof(ListSegment*));
-}
-
-static data_ptr_t AllocateStructData(ArenaAllocator& allocator,
-                                     uint16_t capacity, idx_t child_count) {
-  return allocator.Allocate(GetAllocationSizeStruct(capacity, child_count));
-}
-
-static ListSegment** GetStructData(ListSegment* segment) {
-  return GetPrimitiveData<ListSegment*>(segment);
-}
-
-static const ListSegment* const* GetStructData(const ListSegment* segment) {
-  return GetPrimitiveData<const ListSegment*>(segment);
-}
-
-static bool* GetNullMask(ListSegment* segment) {
-  return reinterpret_cast<bool*>(data_ptr_cast(segment) + sizeof(ListSegment));
-}
-
-static const bool* GetNullMask(const ListSegment* segment) {
-  return reinterpret_cast<const bool*>(const_data_ptr_cast(segment) +
-                                       sizeof(ListSegment));
-}
-
-static constexpr idx_t MAX_SEGMENT_CAPACITY =
-  std::numeric_limits<uint16_t>::max();
 
 //===--------------------------------------------------------------------===//
 // Create
 //===--------------------------------------------------------------------===//
+ListSegment* NewSegment(ArenaAllocator& allocator, idx_t size,
+                        uint16_t capacity) {
+  auto* segment =
+    reinterpret_cast<ListSegment*>(allocator.Allocate(AlignValue(size)));
+  segment->capacity = capacity;
+  segment->count = 0;
+  segment->next = nullptr;
+  return segment;
+}
+
 template<typename T>
-static ListSegment* CreatePrimitiveSegment(const ListSegmentFunctions&,
-                                           ArenaAllocator& allocator,
-                                           uint16_t capacity) {
-  // allocate data and set the header
-  auto segment = reinterpret_cast<ListSegment*>(
-    AllocatePrimitiveData<T>(allocator, capacity));
-  segment->capacity = capacity;
-  segment->count = 0;
-  segment->next = nullptr;
+ListSegment* CreatePrimitives(const ListSegmentFunctions&,
+                              ArenaAllocator& allocator, uint16_t capacity) {
+  return NewSegment(
+    allocator, GetValuesOffset<T>(capacity) + capacity * sizeof(T), capacity);
+}
+
+ListSegment* CreateChars(const ListSegmentFunctions&, ArenaAllocator& allocator,
+                         uint16_t capacity) {
+  return NewSegment(allocator, sizeof(ListSegment) + capacity, capacity);
+}
+
+template<bool HasLengths>
+ListSegment* CreateLists(const ListSegmentFunctions&, ArenaAllocator& allocator,
+                         uint16_t capacity) {
+  auto* segment = NewSegment(
+    allocator, ChildListOffset<HasLengths>(capacity) + sizeof(LinkedList),
+    capacity);
+  Store<LinkedList>(LinkedList(), ChildListOf<HasLengths>(segment));
   return segment;
 }
 
-static ListSegment* CreateVarcharDataSegment(const ListSegmentFunctions&,
-                                             ArenaAllocator& allocator,
-                                             uint16_t capacity) {
-  // allocate data and set the header
-  auto segment =
-    reinterpret_cast<ListSegment*>(AllocateStringData(allocator, capacity));
-  segment->capacity = capacity;
-  segment->count = 0;
-  segment->next = nullptr;
-  return segment;
-}
-
-static ListSegment* CreateListSegment(const ListSegmentFunctions&,
-                                      ArenaAllocator& allocator,
-                                      uint16_t capacity) {
-  // allocate data and set the header
-  auto segment =
-    reinterpret_cast<ListSegment*>(AllocateListData(allocator, capacity));
-  segment->capacity = capacity;
-  segment->count = 0;
-  segment->next = nullptr;
-
-  // create an empty linked list for the child vector
-  auto linked_child_list = GetListChildData(segment);
-  LinkedList linked_list(0, nullptr, nullptr);
-  Store<LinkedList>(linked_list, data_ptr_cast(linked_child_list));
-
-  return segment;
-}
-
-static ListSegment* CreateStructSegment(const ListSegmentFunctions& functions,
-                                        ArenaAllocator& allocator,
-                                        uint16_t capacity) {
-  // allocate data and set header
-  auto segment = reinterpret_cast<ListSegment*>(
-    AllocateStructData(allocator, capacity, functions.child_functions.size()));
-  segment->capacity = capacity;
-  segment->count = 0;
-  segment->next = nullptr;
-
+ListSegment* CreateStructs(const ListSegmentFunctions& functions,
+                           ArenaAllocator& allocator, uint16_t capacity) {
+  const auto child_count = functions.child_functions.size();
+  auto* segment = NewSegment(allocator,
+                             GetValuesOffset<ListSegment*>(capacity) +
+                               child_count * sizeof(ListSegment*),
+                             capacity);
   // create a child ListSegment with exactly the same capacity for each child
   // vector
-  auto child_segments = GetStructData(segment);
-  for (idx_t i = 0; i < functions.child_functions.size(); i++) {
-    const auto& child_function = functions.child_functions[i];
-    auto child_segment =
-      child_function.create_segment(child_function, allocator, capacity);
-    Store<ListSegment*>(child_segment, data_ptr_cast(child_segments + i));
+  auto* const child_segments = ValuesOf<ListSegment*>(segment);
+  for (idx_t i = 0; i < child_count; i++) {
+    const auto& child = functions.child_functions[i];
+    Store<ListSegment*>(child.create_segment(child, allocator, capacity),
+                        data_ptr_cast(child_segments + i));
   }
-
   return segment;
 }
 
-static ListSegment* CreateArraySegment(const ListSegmentFunctions&,
-                                       ArenaAllocator& allocator,
-                                       uint16_t capacity) {
-  // allocate data and set header
-  auto segment =
-    reinterpret_cast<ListSegment*>(AllocateArrayData(allocator, capacity));
-
-  segment->capacity = capacity;
-  segment->count = 0;
-  segment->next = nullptr;
-
-  // create an empty linked list for the child vector
-  auto linked_child_list = GetArrayChildData(segment);
-  LinkedList linked_list(0, nullptr, nullptr);
-  Store<LinkedList>(linked_list, data_ptr_cast(linked_child_list));
-
-  return segment;
-}
-
-static bool HasRoom(const LinkedList& linked_list) {
+bool HasRoom(const LinkedList& linked_list) {
   const auto* last = linked_list.last_segment;
   return last && last->count < last->capacity;
 }
 
-static ListSegment* AddSegment(const ListSegmentFunctions& functions,
-                               ArenaAllocator& allocator,
-                               LinkedList& linked_list, idx_t expected_values) {
+ListSegment* AddSegment(const ListSegmentFunctions& functions,
+                        ArenaAllocator& allocator, LinkedList& linked_list,
+                        idx_t expected_values) {
   static constexpr idx_t MAX_GROWN_CAPACITY = 32768;
   auto* last = linked_list.last_segment;
   const auto grown = last
@@ -269,38 +148,42 @@ static ListSegment* AddSegment(const ListSegmentFunctions& functions,
 //===--------------------------------------------------------------------===//
 // Append
 //===--------------------------------------------------------------------===//
-template<typename T>
-static void WriteDataToPrimitiveSegment(
-  const ListSegmentFunctions&, ArenaAllocator&, ListSegment* segment,
-  RecursiveUnifiedVectorFormat& input_data, idx_t offset, idx_t count) {
-  auto null_mask = GetNullMask(segment);
-  auto segment_data = GetPrimitiveData<T>(segment);
-  auto input_data_ptr = UnifiedVectorFormat::GetData<T>(input_data.unified);
-
+template<typename Write>
+IRS_FORCE_INLINE void WriteRows(ListSegment* segment,
+                                const UnifiedVectorFormat& input, idx_t offset,
+                                idx_t count, Write&& write) {
+  auto* const null_mask = NullMaskOf(segment);
+  const idx_t first = segment->count;
   for (idx_t i = 0; i < count; i++) {
-    auto sel_entry_idx = input_data.unified.sel->get_index(offset + i);
-    auto target_idx = segment->count + i;
-
-    // write null validity
-    auto valid = input_data.unified.validity.RowIsValid(sel_entry_idx);
-    null_mask[target_idx] = !valid;
-
-    // write value
-    if (valid) {
-      Store<T>(input_data_ptr[sel_entry_idx],
-               data_ptr_cast(segment_data + target_idx));
-    }
+    const auto source = input.sel->get_index(offset + i);
+    const bool valid = input.validity.RowIsValid(source);
+    null_mask[first + i] = !valid;
+    write(i, source, first + i, valid);
   }
 }
 
-static void WriteDataToVarcharSegment(const ListSegmentFunctions& functions,
-                                      ArenaAllocator& allocator,
-                                      ListSegment* segment,
-                                      RecursiveUnifiedVectorFormat& input_data,
-                                      idx_t offset, idx_t count) {
-  auto null_mask = GetNullMask(segment);
-  auto str_length_data = GetListLengthData(segment);
-  auto input_strings =
+template<typename T>
+void WritePrimitives(const ListSegmentFunctions&, ArenaAllocator&,
+                     ListSegment* segment,
+                     RecursiveUnifiedVectorFormat& input_data, idx_t offset,
+                     idx_t count) {
+  auto* const values = ValuesOf<T>(segment);
+  const auto* const input = UnifiedVectorFormat::GetData<T>(input_data.unified);
+  WriteRows(segment, input_data.unified, offset, count,
+            [&](idx_t, idx_t source, idx_t target, bool valid)
+              IRS_FORCE_INLINE {
+                if (valid) {
+                  Store<T>(input[source], data_ptr_cast(values + target));
+                }
+              });
+}
+
+void WriteStrings(const ListSegmentFunctions& functions,
+                  ArenaAllocator& allocator, ListSegment* segment,
+                  RecursiveUnifiedVectorFormat& input_data, idx_t offset,
+                  idx_t count) {
+  auto* const lengths = ValuesOf<uint64_t>(segment);
+  const auto* const strings =
     UnifiedVectorFormat::GetData<string_t>(input_data.unified);
   const auto expected_bytes = [&](idx_t from, idx_t written) {
     idx_t bytes = 0;
@@ -308,7 +191,7 @@ static void WriteDataToVarcharSegment(const ListSegmentFunctions& functions,
          i++) {
       const auto idx = input_data.unified.sel->get_index(offset + i);
       if (input_data.unified.validity.RowIsValid(idx)) {
-        bytes += input_strings[idx].GetSize();
+        bytes += strings[idx].GetSize();
       }
     }
     return bytes - written;
@@ -316,149 +199,346 @@ static void WriteDataToVarcharSegment(const ListSegmentFunctions& functions,
 
   // load the linked list of child segments once, and store it back after
   // writing all strings
-  auto child_segments =
-    Load<LinkedList>(data_ptr_cast(GetListChildData(segment)));
-  for (idx_t i = 0; i < count; i++) {
-    auto sel_entry_idx = input_data.unified.sel->get_index(offset + i);
-    auto target_idx = segment->count + i;
-
-    // write null validity
-    auto valid = input_data.unified.validity.RowIsValid(sel_entry_idx);
-    null_mask[target_idx] = !valid;
-
-    // we can reconstruct the offset from the length
-    if (!valid) {
-      Store<uint64_t>(0, data_ptr_cast(str_length_data + target_idx));
-      continue;
-    }
-
-    // set the length of this string
-    auto& str_entry = input_strings[sel_entry_idx];
-    auto str_data = str_entry.GetData();
-    idx_t str_size = str_entry.GetSize();
-    Store<uint64_t>(str_size, data_ptr_cast(str_length_data + target_idx));
-
-    // write the characters to the linked list of child segments
-    idx_t current_offset = 0;
-    while (current_offset < str_size) {
-      auto child_segment =
-        HasRoom(child_segments)
-          ? child_segments.last_segment
-          : AddSegment(functions.child_functions.back(), allocator,
-                       child_segments, expected_bytes(i, current_offset));
-      auto data = GetStringData(child_segment);
-      idx_t copy_count =
-        std::min<idx_t>(str_size - current_offset,
-                        child_segment->capacity - child_segment->count);
-      memcpy(data + child_segment->count, str_data + current_offset,
-             copy_count);
-      current_offset += copy_count;
-      child_segment->count += copy_count;
-    }
-    child_segments.total_capacity += str_size;
-  }
+  auto* const child_list = ChildListOf<true>(segment);
+  auto child_segments = Load<LinkedList>(child_list);
+  WriteRows(
+    segment, input_data.unified, offset, count,
+    [&](idx_t row, idx_t source, idx_t target, bool valid) IRS_FORCE_INLINE {
+      // we can reconstruct the offset from the length
+      const idx_t length = valid ? strings[source].GetSize() : 0;
+      Store<uint64_t>(length, data_ptr_cast(lengths + target));
+      if (!valid) {
+        return;
+      }
+      // write the characters to the linked list of child segments
+      const auto* const data = strings[source].GetData();
+      idx_t written = 0;
+      while (written < length) {
+        auto* const chars =
+          HasRoom(child_segments)
+            ? child_segments.last_segment
+            : AddSegment(functions.child_functions.back(), allocator,
+                         child_segments, expected_bytes(row, written));
+        const auto copy_count =
+          std::min<idx_t>(length - written, chars->capacity - chars->count);
+        memcpy(CharsOf(chars) + chars->count, data + written, copy_count);
+        written += copy_count;
+        chars->count += copy_count;
+      }
+      child_segments.total_capacity += length;
+    });
   // store the updated linked list
-  Store<LinkedList>(child_segments, data_ptr_cast(GetListChildData(segment)));
+  Store<LinkedList>(child_segments, child_list);
 }
 
-static void WriteDataToListSegment(const ListSegmentFunctions& functions,
-                                   ArenaAllocator& allocator,
-                                   ListSegment* segment,
-                                   RecursiveUnifiedVectorFormat& input_data,
-                                   idx_t offset, idx_t count) {
-  auto null_mask = GetNullMask(segment);
-  auto list_length_data = GetListLengthData(segment);
-  auto input_lists =
+void WriteLists(const ListSegmentFunctions& functions,
+                ArenaAllocator& allocator, ListSegment* segment,
+                RecursiveUnifiedVectorFormat& input_data, idx_t offset,
+                idx_t count) {
+  auto* const lengths = ValuesOf<uint64_t>(segment);
+  const auto* const lists =
     UnifiedVectorFormat::GetData<list_entry_t>(input_data.unified);
 
   D_ASSERT(functions.child_functions.size() == 1);
   // load the linked list of child segments once, and store it back after
   // writing all lists
-  auto child_segments =
-    Load<LinkedList>(data_ptr_cast(GetListChildData(segment)));
-  for (idx_t i = 0; i < count; i++) {
-    auto sel_entry_idx = input_data.unified.sel->get_index(offset + i);
-    auto target_idx = segment->count + i;
-
-    // write null validity
-    auto valid = input_data.unified.validity.RowIsValid(sel_entry_idx);
-    null_mask[target_idx] = !valid;
-
-    // set the length of this list
-    uint64_t list_length = 0;
-    if (valid) {
-      // get list entry information
-      const auto& list_entry = input_lists[sel_entry_idx];
-      list_length = list_entry.length;
-
-      // recurse on the child vector entries of this list
-      functions.child_functions[0].AppendRows(
-        allocator, child_segments, input_data.children.back(),
-        list_entry.offset, list_entry.length);
-    }
-    Store<uint64_t>(list_length, data_ptr_cast(list_length_data + target_idx));
-  }
+  auto* const child_list = ChildListOf<true>(segment);
+  auto child_segments = Load<LinkedList>(child_list);
+  WriteRows(
+    segment, input_data.unified, offset, count,
+    [&](idx_t, idx_t source, idx_t target, bool valid) IRS_FORCE_INLINE {
+      const auto list = valid ? lists[source] : list_entry_t(0, 0);
+      if (valid) {
+        functions.child_functions[0].AppendRows(allocator, child_segments,
+                                                input_data.children.back(),
+                                                list.offset, list.length);
+      }
+      Store<uint64_t>(list.length, data_ptr_cast(lengths + target));
+    });
   // store the updated linked list
-  Store<LinkedList>(child_segments, data_ptr_cast(GetListChildData(segment)));
+  Store<LinkedList>(child_segments, child_list);
 }
 
-static void WriteDataToStructSegment(const ListSegmentFunctions& functions,
-                                     ArenaAllocator& allocator,
-                                     ListSegment* segment,
-                                     RecursiveUnifiedVectorFormat& input_data,
-                                     idx_t offset, idx_t count) {
-  // write null validity
-  auto null_mask = GetNullMask(segment);
-  for (idx_t i = 0; i < count; i++) {
-    auto sel_entry_idx = input_data.unified.sel->get_index(offset + i);
-    auto valid = input_data.unified.validity.RowIsValid(sel_entry_idx);
-    null_mask[segment->count + i] = !valid;
-  }
-
-  // write value
-  D_ASSERT(input_data.children.size() == functions.child_functions.size());
-  auto child_list = GetStructData(segment);
-
-  // write the data of each of the children of the struct
-  for (idx_t i = 0; i < input_data.children.size(); i++) {
-    auto child_list_segment = Load<ListSegment*>(data_ptr_cast(child_list + i));
-    auto& child_function = functions.child_functions[i];
-    child_function.write_data(child_function, allocator, child_list_segment,
-                              input_data.children[i], offset, count);
-    child_list_segment->count += count;
-  }
-}
-
-static void WriteDataToArraySegment(const ListSegmentFunctions& functions,
-                                    ArenaAllocator& allocator,
-                                    ListSegment* segment,
-                                    RecursiveUnifiedVectorFormat& input_data,
-                                    idx_t offset, idx_t count) {
-  auto null_mask = GetNullMask(segment);
-  auto array_size = ArrayType::GetSize(input_data.logical_type);
+void WriteArrays(const ListSegmentFunctions& functions,
+                 ArenaAllocator& allocator, ListSegment* segment,
+                 RecursiveUnifiedVectorFormat& input_data, idx_t offset,
+                 idx_t count) {
+  const auto array_size = ArrayType::GetSize(input_data.logical_type);
 
   D_ASSERT(functions.child_functions.size() == 1);
   // load the linked list of child segments once, and store it back after
   // writing all arrays
-  auto child_segments =
-    Load<LinkedList>(data_ptr_cast(GetArrayChildData(segment)));
-  for (idx_t i = 0; i < count; i++) {
-    auto sel_entry_idx = input_data.unified.sel->get_index(offset + i);
-
-    // write null validity
-    auto valid = input_data.unified.validity.RowIsValid(sel_entry_idx);
-    null_mask[segment->count + i] = !valid;
-
-    // Arrays require there to be values in the child even when the entry is
-    // NULL.
-    auto array_offset = sel_entry_idx * array_size;
-    functions.child_functions[0].AppendRows(allocator, child_segments,
-                                            input_data.children.back(),
-                                            array_offset, array_size);
-  }
+  auto* const child_list = ChildListOf<false>(segment);
+  auto child_segments = Load<LinkedList>(child_list);
+  WriteRows(segment, input_data.unified, offset, count,
+            [&](idx_t, idx_t source, idx_t, bool) IRS_FORCE_INLINE {
+              // Arrays require there to be values in the child even when the
+              // entry is NULL.
+              functions.child_functions[0].AppendRows(
+                allocator, child_segments, input_data.children.back(),
+                source * array_size, array_size);
+            });
   // store the updated linked list
-  Store<LinkedList>(child_segments, data_ptr_cast(GetArrayChildData(segment)));
+  Store<LinkedList>(child_segments, child_list);
 }
+
+void WriteStructs(const ListSegmentFunctions& functions,
+                  ArenaAllocator& allocator, ListSegment* segment,
+                  RecursiveUnifiedVectorFormat& input_data, idx_t offset,
+                  idx_t count) {
+  WriteRows(segment, input_data.unified, offset, count,
+            [](idx_t, idx_t, idx_t, bool) IRS_FORCE_INLINE {});
+
+  // write the data of each of the children of the struct
+  D_ASSERT(input_data.children.size() == functions.child_functions.size());
+  auto* const child_segments = ValuesOf<ListSegment*>(segment);
+  for (idx_t i = 0; i < input_data.children.size(); i++) {
+    auto* const child_segment =
+      Load<ListSegment*>(data_ptr_cast(child_segments + i));
+    const auto& child = functions.child_functions[i];
+    child.write_data(child, allocator, child_segment, input_data.children[i],
+                     offset, count);
+    child_segment->count += count;
+  }
+}
+
+//===--------------------------------------------------------------------===//
+// Scan
+//===--------------------------------------------------------------------===//
+template<typename Scan>
+IRS_FORCE_INLINE idx_t ScanSegments(ListSegmentScanState& state, idx_t count,
+                                    idx_t result_offset, Scan&& scan) {
+  idx_t total_read = 0;
+  while (total_read < count && state.segment) {
+    const auto* const segment = state.segment;
+    const auto read_count =
+      std::min<idx_t>(count - total_read, segment->count - state.offset);
+    scan(segment, read_count, result_offset + total_read);
+    total_read += read_count;
+    state.offset += read_count;
+    if (state.offset == segment->count) {
+      state.segment = segment->next;
+      state.offset = 0;
+      state.children.clear();
+    }
+  }
+  return total_read;
+}
+
+template<bool HasLengths>
+ListSegmentScanState& ChildStateOf(ListSegmentScanState& state) {
+  if (state.children.empty()) {
+    state.children.emplace_back().segment =
+      Load<LinkedList>(ChildListOf<HasLengths>(state.segment)).first_segment;
+  }
+  return state.children.back();
+}
+
+IRS_FORCE_INLINE void ScanNulls(const ListSegmentScanState& state, idx_t count,
+                                ValidityMask& validity, idx_t target) {
+  const auto* const null_mask = NullMaskOf(state.segment) + state.offset;
+  for (idx_t i = 0; i < count; i++) {
+    if (null_mask[i]) {
+      validity.SetInvalid(target + i);
+    }
+  }
+}
+
+template<typename T>
+idx_t ScanPrimitives(const ListSegmentFunctions&, ListSegmentScanState& state,
+                     idx_t count, Vector& result, idx_t result_offset) {
+  auto& validity = FlatVector::ValidityMutable(result);
+  auto* const result_data = FlatVector::GetDataMutable<T>(result);
+  return ScanSegments(
+    state, count, result_offset,
+    [&](const ListSegment* segment, idx_t read_count, idx_t target)
+      IRS_FORCE_INLINE {
+        const auto* const null_mask = NullMaskOf(segment) + state.offset;
+        const auto* const values = ValuesOf<T>(segment) + state.offset;
+        for (idx_t i = 0; i < read_count; i++) {
+          if (null_mask[i]) {
+            validity.SetInvalid(target + i);
+          } else {
+            result_data[target + i] = Load<T>(const_data_ptr_cast(values + i));
+          }
+        }
+      });
+}
+
+idx_t ScanStrings(const ListSegmentFunctions&, ListSegmentScanState& state,
+                  idx_t count, Vector& result, idx_t result_offset) {
+  auto& validity = FlatVector::ValidityMutable(result);
+  auto* const result_data = FlatVector::GetDataMutable<string_t>(result);
+  return ScanSegments(
+    state, count, result_offset,
+    [&](const ListSegment* segment, idx_t read_count,
+        idx_t target) IRS_FORCE_INLINE {
+      auto& chars = ChildStateOf<true>(state);
+      const auto advance = [&](idx_t size) IRS_FORCE_INLINE {
+        chars.offset += size;
+        D_ASSERT(chars.offset <= chars.segment->capacity);
+        if (chars.offset == chars.segment->capacity) {
+          chars.segment = chars.segment->next;
+          chars.offset = 0;
+        }
+      };
+      const auto* const null_mask = NullMaskOf(segment);
+      const auto* const lengths = ValuesOf<uint64_t>(segment);
+      for (idx_t i = 0; i < read_count; i++) {
+        const auto source = state.offset + i;
+        if (null_mask[source]) {
+          validity.SetInvalid(target + i);
+          continue;
+        }
+        auto& value = result_data[target + i];
+        const auto length =
+          Load<uint64_t>(const_data_ptr_cast(lengths + source));
+        if (chars.segment && chars.offset + length <= chars.segment->capacity) {
+          // the string fits in the current segment - reference it directly
+          // instead of copying
+          value = string_t(CharsOf(chars.segment) + chars.offset,
+                           NumericCast<uint32_t>(length));
+          advance(length);
+          continue;
+        }
+        // allocate an empty string for the given size
+        value = StringVector::EmptyString(result, length);
+        auto* const data = value.GetDataWriteable();
+        idx_t copied = 0;
+        while (copied < length) {
+          if (!chars.segment) {
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                            ERR_MSG("Insufficient data to read string"));
+          }
+          const auto size = std::min<idx_t>(
+            length - copied, chars.segment->capacity - chars.offset);
+          memcpy(data + copied, CharsOf(chars.segment) + chars.offset, size);
+          copied += size;
+          advance(size);
+        }
+        value.Finalize();
+      }
+    });
+}
+
+idx_t ScanLists(const ListSegmentFunctions& functions,
+                ListSegmentScanState& state, idx_t count, Vector& result,
+                idx_t result_offset) {
+  auto& validity = FlatVector::ValidityMutable(result);
+  auto* const lists = FlatVector::GetDataMutable<list_entry_t>(result);
+
+  D_ASSERT(functions.child_functions.size() == 1);
+  const auto& child = functions.child_functions[0];
+  return ScanSegments(
+    state, count, result_offset,
+    [&](const ListSegment* segment, idx_t read_count, idx_t target)
+      IRS_FORCE_INLINE {
+        auto& child_state = ChildStateOf<true>(state);
+        // get the starting offset in the result child vector
+        const idx_t first_child =
+          target ? lists[target - 1].offset + lists[target - 1].length : 0;
+        idx_t offset = first_child;
+
+        // set length and offsets
+        const auto* const null_mask = NullMaskOf(segment) + state.offset;
+        const auto* const lengths = ValuesOf<uint64_t>(segment) + state.offset;
+        for (idx_t i = 0; i < read_count; i++) {
+          if (null_mask[i]) {
+            validity.SetInvalid(target + i);
+          }
+          const auto length = Load<uint64_t>(const_data_ptr_cast(lengths + i));
+          lists[target + i] = list_entry_t(offset, length);
+          offset += length;
+        }
+
+        // recurse into the linked list of child values
+        ListVector::Reserve(result, offset);
+        const auto child_read =
+          child.scan_data(child, child_state, offset - first_child,
+                          ListVector::GetChildMutable(result), first_child);
+        if (child_read != offset - first_child) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Insufficient data in linked list to read list entries"));
+        }
+        ListVector::SetListSize(result, offset);
+      });
+}
+
+idx_t ScanArrays(const ListSegmentFunctions& functions,
+                 ListSegmentScanState& state, idx_t count, Vector& result,
+                 idx_t result_offset) {
+  auto& validity = FlatVector::ValidityMutable(result);
+  auto& child_vector = ArrayVector::GetChildMutable(result);
+  const auto array_size = ArrayType::GetSize(result.GetType());
+
+  D_ASSERT(functions.child_functions.size() == 1);
+  const auto& child = functions.child_functions[0];
+  return ScanSegments(state, count, result_offset,
+                      [&](const ListSegment*, idx_t read_count, idx_t target)
+                        IRS_FORCE_INLINE {
+                          ScanNulls(state, read_count, validity, target);
+                          child.scan_data(child, ChildStateOf<false>(state),
+                                          read_count * array_size, child_vector,
+                                          target * array_size);
+                        });
+}
+
+idx_t ScanStructs(const ListSegmentFunctions& functions,
+                  ListSegmentScanState& state, idx_t count, Vector& result,
+                  idx_t result_offset) {
+  auto& validity = FlatVector::ValidityMutable(result);
+  auto& children = StructVector::GetEntries(result);
+  D_ASSERT(children.size() == functions.child_functions.size());
+  return ScanSegments(
+    state, count, result_offset,
+    [&](const ListSegment* segment, idx_t read_count, idx_t target)
+      IRS_FORCE_INLINE {
+        if (state.children.empty()) {
+          // entering this segment - point the child states at the segment's
+          // child segments
+          const auto* const child_segments = ValuesOf<ListSegment*>(segment);
+          state.children.resize(children.size());
+          for (idx_t i = 0; i < children.size(); i++) {
+            state.children[i].segment =
+              Load<ListSegment*>(const_data_ptr_cast(child_segments + i));
+          }
+        }
+        ScanNulls(state, read_count, validity, target);
+        // the child segments are aligned with the parent segment, so they
+        // advance in lockstep
+        for (idx_t i = 0; i < children.size(); i++) {
+          const auto& child = functions.child_functions[i];
+          child.scan_data(child, state.children[i], read_count, children[i],
+                          target);
+        }
+      });
+}
+
+template<bool HasLengths>
+idx_t NestedBytesOfLists(const ListSegmentFunctions& functions,
+                         const ListSegment* segment) {
+  const auto& child = functions.child_functions[0];
+  const auto children = Load<LinkedList>(ChildListOf<HasLengths>(segment));
+  return children.total_capacity * child.value_bytes +
+         child.NestedBytes(children);
+}
+
+idx_t NestedBytesOfStructs(const ListSegmentFunctions& functions,
+                           const ListSegment* segment) {
+  idx_t bytes = 0;
+  const auto* const child_segments = ValuesOf<ListSegment*>(segment);
+  for (idx_t i = 0; i < functions.child_functions.size(); i++) {
+    const auto& child = functions.child_functions[i];
+    if (child.nested_bytes) {
+      bytes += child.nested_bytes(
+        child, Load<ListSegment*>(const_data_ptr_cast(child_segments + i)));
+    }
+  }
+  return bytes;
+}
+
+}  // namespace
 
 void ListSegmentFunctions::AppendRows(ArenaAllocator& allocator,
                                       LinkedList& linked_list,
@@ -494,332 +574,6 @@ void ListSegmentFunctions::AppendListEntry(
              list_entry.length);
 }
 
-//===--------------------------------------------------------------------===//
-// Scan
-//===--------------------------------------------------------------------===//
-//! Move the scan state to the next segment of the linked list (clearing any
-//! child scan states)
-static void MoveToNextSegment(ListSegmentScanState& state) {
-  state.segment = state.segment->next;
-  state.offset = 0;
-  state.children.clear();
-}
-
-template<typename T>
-static idx_t ScanPrimitiveData(const ListSegmentFunctions&,
-                               ListSegmentScanState& state, idx_t count,
-                               Vector& result, idx_t result_offset) {
-  auto& aggr_vector_validity = FlatVector::ValidityMutable(result);
-  auto aggr_vector_data = FlatVector::GetDataMutable<T>(result);
-
-  idx_t total_read = 0;
-  while (total_read < count && state.segment) {
-    auto segment = state.segment;
-    auto read_count =
-      std::min<idx_t>(count - total_read, segment->count - state.offset);
-    auto null_mask = GetNullMask(segment);
-    auto data = GetPrimitiveData<T>(segment);
-    for (idx_t i = 0; i < read_count; i++) {
-      auto source_idx = state.offset + i;
-      auto target_idx = result_offset + total_read + i;
-      if (null_mask[source_idx]) {
-        aggr_vector_validity.SetInvalid(target_idx);
-      } else {
-        aggr_vector_data[target_idx] =
-          Load<T>(const_data_ptr_cast(data + source_idx));
-      }
-    }
-    total_read += read_count;
-    state.offset += read_count;
-    if (state.offset == segment->count) {
-      MoveToNextSegment(state);
-    }
-  }
-  return total_read;
-}
-
-static idx_t ScanVarcharData(const ListSegmentFunctions&,
-                             ListSegmentScanState& state, idx_t count,
-                             Vector& result, idx_t result_offset) {
-  auto& aggr_vector_validity = FlatVector::ValidityMutable(result);
-  auto aggr_vector_data = FlatVector::GetDataMutable<string_t>(result);
-
-  idx_t total_read = 0;
-  while (total_read < count && state.segment) {
-    auto segment = state.segment;
-    if (state.children.empty()) {
-      // entering this segment - point the child state at the start of the
-      // segment's character data
-      auto linked_child_list =
-        Load<LinkedList>(const_data_ptr_cast(GetListChildData(segment)));
-      state.children.emplace_back();
-      state.children.back().segment = linked_child_list.first_segment;
-    }
-    auto& child_state = state.children.back();
-    auto read_count =
-      std::min<idx_t>(count - total_read, segment->count - state.offset);
-    auto null_mask = GetNullMask(segment);
-    auto str_length_data = GetListLengthData(segment);
-    for (idx_t i = 0; i < read_count; i++) {
-      auto source_idx = state.offset + i;
-      auto target_idx = result_offset + total_read + i;
-      if (null_mask[source_idx]) {
-        // set to null
-        aggr_vector_validity.SetInvalid(target_idx);
-        continue;
-      }
-      // read the string
-      auto& result_str = aggr_vector_data[target_idx];
-      auto str_length =
-        Load<uint64_t>(const_data_ptr_cast(str_length_data + source_idx));
-      if (child_state.segment &&
-          child_state.offset + str_length <= child_state.segment->capacity) {
-        // the string fits in the current segment - reference it directly
-        // instead of copying
-        result_str =
-          string_t(GetStringData(child_state.segment) + child_state.offset,
-                   NumericCast<uint32_t>(str_length));
-        child_state.offset += str_length;
-        if (child_state.offset == child_state.segment->capacity) {
-          child_state.segment = child_state.segment->next;
-          child_state.offset = 0;
-        }
-        continue;
-      }
-      // allocate an empty string for the given size
-      result_str = StringVector::EmptyString(result, str_length);
-      auto result_data = result_str.GetDataWriteable();
-      idx_t current_offset = 0;
-      while (current_offset < str_length) {
-        if (!child_state.segment) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                          ERR_MSG("Insufficient data to read string"));
-        }
-        auto child_data = GetStringData(child_state.segment);
-        idx_t max_copy =
-          std::min<idx_t>(str_length - current_offset,
-                          child_state.segment->capacity - child_state.offset);
-        memcpy(result_data + current_offset, child_data + child_state.offset,
-               max_copy);
-        current_offset += max_copy;
-        child_state.offset += max_copy;
-        if (child_state.offset >= child_state.segment->capacity) {
-          D_ASSERT(child_state.offset == child_state.segment->capacity);
-          child_state.segment = child_state.segment->next;
-          child_state.offset = 0;
-        }
-      }
-
-      // finalize the str
-      result_str.Finalize();
-    }
-    total_read += read_count;
-    state.offset += read_count;
-    if (state.offset == segment->count) {
-      MoveToNextSegment(state);
-    }
-  }
-  return total_read;
-}
-
-static idx_t ScanListData(const ListSegmentFunctions& functions,
-                          ListSegmentScanState& state, idx_t count,
-                          Vector& result, idx_t result_offset) {
-  auto& aggr_vector_validity = FlatVector::ValidityMutable(result);
-  auto list_vector_data = FlatVector::GetDataMutable<list_entry_t>(result);
-
-  D_ASSERT(functions.child_functions.size() == 1);
-  auto& child_function = functions.child_functions[0];
-
-  idx_t total_read = 0;
-  while (total_read < count && state.segment) {
-    auto segment = state.segment;
-    if (state.children.empty()) {
-      // entering this segment - point the child state at the start of the
-      // segment's child values
-      auto linked_child_list =
-        Load<LinkedList>(const_data_ptr_cast(GetListChildData(segment)));
-      state.children.emplace_back();
-      state.children.back().segment = linked_child_list.first_segment;
-    }
-    auto& child_state = state.children.back();
-    auto read_count =
-      std::min<idx_t>(count - total_read, segment->count - state.offset);
-    auto null_mask = GetNullMask(segment);
-    auto list_length_data = GetListLengthData(segment);
-
-    // get the starting offset in the result child vector
-    auto current_result_offset = result_offset + total_read;
-    idx_t offset = 0;
-    if (current_result_offset != 0) {
-      offset = list_vector_data[current_result_offset - 1].offset +
-               list_vector_data[current_result_offset - 1].length;
-    }
-    idx_t starting_offset = offset;
-
-    // set length and offsets
-    for (idx_t i = 0; i < read_count; i++) {
-      auto source_idx = state.offset + i;
-      auto target_idx = current_result_offset + i;
-      if (null_mask[source_idx]) {
-        aggr_vector_validity.SetInvalid(target_idx);
-      }
-      auto list_length =
-        Load<uint64_t>(const_data_ptr_cast(list_length_data + source_idx));
-      list_vector_data[target_idx].length = list_length;
-      list_vector_data[target_idx].offset = offset;
-      offset += list_length;
-    }
-
-    ListVector::Reserve(result, offset);
-    auto& child_vector = ListVector::GetChildMutable(result);
-
-    // recurse into the linked list of child values
-    auto child_read = child_function.scan_data(child_function, child_state,
-                                               offset - starting_offset,
-                                               child_vector, starting_offset);
-    if (child_read != offset - starting_offset) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG("Insufficient data in linked list to read list entries"));
-    }
-    ListVector::SetListSize(result, offset);
-
-    total_read += read_count;
-    state.offset += read_count;
-    if (state.offset == segment->count) {
-      MoveToNextSegment(state);
-    }
-  }
-  return total_read;
-}
-
-static idx_t ScanStructData(const ListSegmentFunctions& functions,
-                            ListSegmentScanState& state, idx_t count,
-                            Vector& result, idx_t result_offset) {
-  auto& aggr_vector_validity = FlatVector::ValidityMutable(result);
-  auto& children = StructVector::GetEntries(result);
-  D_ASSERT(children.size() == functions.child_functions.size());
-
-  idx_t total_read = 0;
-  while (total_read < count && state.segment) {
-    auto segment = state.segment;
-    if (state.children.empty()) {
-      // entering this segment - point the child states at the segment's child
-      // segments
-      auto struct_children = GetStructData(segment);
-      state.children.resize(children.size());
-      for (idx_t child_idx = 0; child_idx < children.size(); child_idx++) {
-        state.children[child_idx].segment =
-          Load<ListSegment*>(const_data_ptr_cast(struct_children + child_idx));
-      }
-    }
-    auto read_count =
-      std::min<idx_t>(count - total_read, segment->count - state.offset);
-    auto null_mask = GetNullMask(segment);
-    for (idx_t i = 0; i < read_count; i++) {
-      if (null_mask[state.offset + i]) {
-        aggr_vector_validity.SetInvalid(result_offset + total_read + i);
-      }
-    }
-
-    // recurse into the child segments of each child of the struct
-    // the child segments are aligned with the parent segment, so they advance
-    // in lockstep
-    for (idx_t child_idx = 0; child_idx < children.size(); child_idx++) {
-      auto& child_function = functions.child_functions[child_idx];
-      child_function.scan_data(child_function, state.children[child_idx],
-                               read_count, children[child_idx],
-                               result_offset + total_read);
-    }
-
-    total_read += read_count;
-    state.offset += read_count;
-    if (state.offset == segment->count) {
-      MoveToNextSegment(state);
-    }
-  }
-  return total_read;
-}
-
-static idx_t ScanArrayData(const ListSegmentFunctions& functions,
-                           ListSegmentScanState& state, idx_t count,
-                           Vector& result, idx_t result_offset) {
-  auto& aggr_vector_validity = FlatVector::ValidityMutable(result);
-  auto& child_vector = ArrayVector::GetChildMutable(result);
-  auto array_size = ArrayType::GetSize(result.GetType());
-
-  D_ASSERT(functions.child_functions.size() == 1);
-  auto& child_function = functions.child_functions[0];
-
-  idx_t total_read = 0;
-  while (total_read < count && state.segment) {
-    auto segment = state.segment;
-    if (state.children.empty()) {
-      // entering this segment - point the child state at the start of the
-      // segment's child values
-      auto linked_child_list =
-        Load<LinkedList>(const_data_ptr_cast(GetArrayChildData(segment)));
-      state.children.emplace_back();
-      state.children.back().segment = linked_child_list.first_segment;
-    }
-    auto& child_state = state.children.back();
-    auto read_count =
-      std::min<idx_t>(count - total_read, segment->count - state.offset);
-    auto null_mask = GetNullMask(segment);
-    for (idx_t i = 0; i < read_count; i++) {
-      if (null_mask[state.offset + i]) {
-        aggr_vector_validity.SetInvalid(result_offset + total_read + i);
-      }
-    }
-
-    // recurse into the linked list of child values
-    child_function.scan_data(child_function, child_state,
-                             read_count * array_size, child_vector,
-                             (result_offset + total_read) * array_size);
-
-    total_read += read_count;
-    state.offset += read_count;
-    if (state.offset == segment->count) {
-      MoveToNextSegment(state);
-    }
-  }
-  return total_read;
-}
-
-static idx_t BytesOfChildren(const ListSegmentFunctions& functions,
-                             const_data_ptr_t child_list) {
-  const auto& child_functions = functions.child_functions[0];
-  const auto children = Load<LinkedList>(child_list);
-  return children.total_capacity * child_functions.value_bytes +
-         child_functions.NestedBytes(children);
-}
-
-static idx_t NestedBytesOfList(const ListSegmentFunctions& functions,
-                               const ListSegment* segment) {
-  return BytesOfChildren(functions,
-                         const_data_ptr_cast(GetListChildData(segment)));
-}
-
-static idx_t NestedBytesOfArray(const ListSegmentFunctions& functions,
-                                const ListSegment* segment) {
-  return BytesOfChildren(functions,
-                         const_data_ptr_cast(GetArrayChildData(segment)));
-}
-
-static idx_t NestedBytesOfStruct(const ListSegmentFunctions& functions,
-                                 const ListSegment* segment) {
-  idx_t bytes = 0;
-  const auto children = GetStructData(segment);
-  for (idx_t i = 0; i < functions.child_functions.size(); i++) {
-    const auto& child_functions = functions.child_functions[i];
-    if (child_functions.nested_bytes) {
-      bytes += child_functions.nested_bytes(child_functions, children[i]);
-    }
-  }
-  return bytes;
-}
-
 idx_t ListSegmentFunctions::NestedBytes(const LinkedList& linked_list) const {
   idx_t bytes = 0;
   if (nested_bytes) {
@@ -848,7 +602,8 @@ void ListSegmentFunctions::BuildListVector(const LinkedList& linked_list,
 }
 
 void ListSegmentFunctions::BuildLists(std::span<const LinkedList> linked_lists,
-                                      Vector& result, idx_t offset) const {
+                                      Vector& result, idx_t offset,
+                                      bool empty_is_null) const {
   D_ASSERT(result.GetType().id() == LogicalTypeId::LIST);
   const idx_t count = linked_lists.size();
 
@@ -863,8 +618,9 @@ void ListSegmentFunctions::BuildLists(std::span<const LinkedList> linked_lists,
     const auto rid = offset + i;
     result_data[rid].offset = total_len;
     if (linked_list.total_capacity == 0) {
-      // empty linked list - set the result row to NULL
-      mask.SetInvalid(rid);
+      if (empty_is_null) {
+        mask.SetInvalid(rid);
+      }
       result_data[rid].length = 0;
       continue;
     }
@@ -891,32 +647,34 @@ void ListSegmentFunctions::BuildLists(std::span<const LinkedList> linked_lists,
 //===--------------------------------------------------------------------===//
 // Functions
 //===--------------------------------------------------------------------===//
+namespace {
+
 template<typename T>
 void SegmentPrimitiveFunction(ListSegmentFunctions& functions) {
-  functions.create_segment = CreatePrimitiveSegment<T>;
-  functions.write_data = WriteDataToPrimitiveSegment<T>;
-  functions.scan_data = ScanPrimitiveData<T>;
+  functions.create_segment = CreatePrimitives<T>;
+  functions.write_data = WritePrimitives<T>;
+  functions.scan_data = ScanPrimitives<T>;
   functions.value_bytes = sizeof(T);
   if constexpr (sizeof(T) == 1) {
     functions.initial_capacity = 8;
   }
 }
 
-static void GetVariableSizeFunctions(ListSegmentFunctions& functions,
-                                     const LogicalType& type) {
+void GetVariableSizeFunctions(ListSegmentFunctions& functions,
+                              const LogicalType& type) {
   switch (type.InternalType()) {
     case PhysicalType::BIT:
       SegmentPrimitiveFunction<bool>(functions);
       break;
     case PhysicalType::VARCHAR: {
-      functions.create_segment = CreateListSegment;
-      functions.write_data = WriteDataToVarcharSegment;
-      functions.scan_data = ScanVarcharData;
-      functions.nested_bytes = NestedBytesOfList;
+      functions.create_segment = CreateLists<true>;
+      functions.write_data = WriteStrings;
+      functions.scan_data = ScanStrings;
+      functions.nested_bytes = NestedBytesOfLists<true>;
       functions.value_bytes = sizeof(string_t);
 
       auto& child_function = functions.child_functions.emplace_back();
-      child_function.create_segment = CreateVarcharDataSegment;
+      child_function.create_segment = CreateChars;
       child_function.write_data = nullptr;
       child_function.scan_data = nullptr;
       child_function.value_bytes = 1;
@@ -924,10 +682,10 @@ static void GetVariableSizeFunctions(ListSegmentFunctions& functions,
       break;
     }
     case PhysicalType::LIST: {
-      functions.create_segment = CreateListSegment;
-      functions.write_data = WriteDataToListSegment;
-      functions.scan_data = ScanListData;
-      functions.nested_bytes = NestedBytesOfList;
+      functions.create_segment = CreateLists<true>;
+      functions.write_data = WriteLists;
+      functions.scan_data = ScanLists;
+      functions.nested_bytes = NestedBytesOfLists<true>;
       functions.value_bytes = sizeof(list_entry_t);
 
       // recurse
@@ -937,9 +695,9 @@ static void GetVariableSizeFunctions(ListSegmentFunctions& functions,
       break;
     }
     case PhysicalType::STRUCT: {
-      functions.create_segment = CreateStructSegment;
-      functions.write_data = WriteDataToStructSegment;
-      functions.scan_data = ScanStructData;
+      functions.create_segment = CreateStructs;
+      functions.write_data = WriteStructs;
+      functions.scan_data = ScanStructs;
 
       // recurse
       const auto& child_types = StructType::GetChildTypes(type);
@@ -950,16 +708,16 @@ static void GetVariableSizeFunctions(ListSegmentFunctions& functions,
         GetSegmentDataFunctions(child_functions, child_type.second);
         functions.value_bytes += child_functions.value_bytes;
         if (child_functions.nested_bytes) {
-          functions.nested_bytes = NestedBytesOfStruct;
+          functions.nested_bytes = NestedBytesOfStructs;
         }
       }
       break;
     }
     case PhysicalType::ARRAY: {
-      functions.create_segment = CreateArraySegment;
-      functions.write_data = WriteDataToArraySegment;
-      functions.scan_data = ScanArrayData;
-      functions.nested_bytes = NestedBytesOfArray;
+      functions.create_segment = CreateLists<false>;
+      functions.write_data = WriteArrays;
+      functions.scan_data = ScanArrays;
+      functions.nested_bytes = NestedBytesOfLists<false>;
 
       // recurse
       functions.child_functions.emplace_back();
@@ -973,6 +731,8 @@ static void GetVariableSizeFunctions(ListSegmentFunctions& functions,
         ERR_MSG("LIST aggregate not yet implemented for ", type.ToString()));
   }
 }
+
+}  // namespace
 
 void GetSegmentDataFunctions(ListSegmentFunctions& functions,
                              const LogicalType& type) {

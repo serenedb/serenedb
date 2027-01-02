@@ -1,0 +1,41 @@
+statement ok
+CREATE TABLE meepo_clones (clone INTEGER, kills INTEGER);
+
+statement count 3
+INSERT INTO meepo_clones VALUES (1, 2), (2, 4), (3, NULL);
+
+onlyif serenedb
+statement ok
+SET SESSION enable_optimizer = false;
+
+onlyif serenedb
+statement ok
+EXPLAIN (SQL)
+SELECT award, score FROM (VALUES
+    ('best streak', (SELECT max(streak) FROM (
+        SELECT sum(kills) OVER (ORDER BY clone) AS streak FROM meepo_clones
+    ) streaks)),
+    ('best clone', (SELECT max(kills) FROM meepo_clones)),
+    ('clones spotted', (SELECT max(spot) FROM (
+        SELECT row_number() OVER (ORDER BY clone) AS spot FROM meepo_clones
+    ) spots))
+) rewards(award, score) ORDER BY award;
+
+query
+SELECT award, score FROM (VALUES
+    ('best streak', (SELECT max(streak) FROM (
+        SELECT sum(kills) OVER (ORDER BY clone) AS streak FROM meepo_clones
+    ) streaks)),
+    ('best clone', (SELECT max(kills) FROM meepo_clones)),
+    ('clones spotted', (SELECT max(spot) FROM (
+        SELECT row_number() OVER (ORDER BY clone) AS spot FROM meepo_clones
+    ) spots))
+) rewards(award, score) ORDER BY award;
+----
+award	score
+best clone	4
+best streak	6
+clones spotted	3
+
+statement ok
+DROP TABLE meepo_clones;

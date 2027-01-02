@@ -1,0 +1,39 @@
+control substitution on
+
+statement ok
+CREATE SERVER river_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw
+    OPTIONS (host '${PGHOST}', port '${PGPORT}', dbname 'postgres', user '${PGUSER}');
+
+statement ok
+CREATE SCHEMA river_${__DATABASE__}.wave_${__DATABASE__};
+
+statement ok
+CALL postgres_execute('river_${__DATABASE__}',
+    'CREATE TYPE wave_${__DATABASE__}.mood AS ENUM (''Fresh meat'', ''Pord weather'')');
+
+statement ok
+CREATE VIEW morphling AS
+SELECT 'Fresh meat'::river_${__DATABASE__}.wave_${__DATABASE__}.mood::text AS pudge,
+       make_type('river_${__DATABASE__}.wave_${__DATABASE__}.mood')::text AS form;
+
+let replay
+SELECT pg_get_viewdef('morphling'::regclass);
+
+statement ok
+CREATE VIEW morphling_copy AS ${replay}
+
+query
+SELECT original.pudge, original.form = replayed.form AS same_form, replayed.pudge AS copy
+FROM morphling original CROSS JOIN morphling_copy replayed;
+----
+pudge	same_form	copy
+Fresh meat	t	Fresh meat
+
+statement ok
+DROP VIEW morphling_copy, morphling;
+
+statement ok
+DROP SCHEMA river_${__DATABASE__}.wave_${__DATABASE__} CASCADE;
+
+statement ok
+DROP SERVER river_${__DATABASE__};

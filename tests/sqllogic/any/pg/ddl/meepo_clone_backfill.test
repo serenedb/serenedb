@@ -1,0 +1,55 @@
+onlyif serenedb
+statement ok
+SET threads = 1;
+
+
+onlyif serenedb
+statement ok
+CREATE TABLE meepo_camps (camp TEXT USING COMPRESSION uncompressed, creep TEXT USING COMPRESSION uncompressed)
+WITH (compaction_interval = 0, row_group_size = 10240);
+
+
+skipif serenedb
+statement ok
+CREATE TABLE meepo_camps (camp TEXT, creep TEXT);
+
+
+statement count 20000
+INSERT INTO meepo_camps
+SELECT repeat('Meepo ', 12) || (i % 5), repeat('Kobold ', 23) || lpad(i::TEXT, 5, '0')
+FROM generate_series(0, 19999) t(i);
+
+
+onlyif serenedb
+statement ok
+VACUUM (FLUSH_TABLE) meepo_camps;
+
+
+onlyif serenedb
+statement ok
+SET threads = 2;
+
+
+statement ok
+ALTER TABLE meepo_camps ADD COLUMN bounty INT DEFAULT 50;
+
+
+query
+SELECT right(camp, 1) AS clone, count(*) AS creeps, sum(right(creep, 5)::INT) AS ids, sum(bounty) AS gold
+FROM meepo_camps GROUP BY clone ORDER BY clone;
+----
+clone	creeps	ids	gold
+0	4000	39990000	200000
+1	4000	39994000	200000
+2	4000	39998000	200000
+3	4000	40002000	200000
+4	4000	40006000	200000
+
+
+statement ok
+DROP TABLE meepo_camps;
+
+
+onlyif serenedb
+statement ok
+RESET threads;

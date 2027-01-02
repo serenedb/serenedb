@@ -40,6 +40,7 @@
 #include "server/catalog/lookup.hpp"
 #include "server/catalog/relation.hpp"
 #include "server/catalog/search_path.hpp"
+#include "server/execution/collection/row_appender.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/pragma/show_queries.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -93,15 +94,8 @@ BaseColumn FindBaseColumn(LogicalOperator& op, ColumnBinding binding,
     }
     case LogicalOperatorType::LOGICAL_PROJECTION: {
       auto& projection = downCast<LogicalProjection>(op);
-      if (projection.table_index != binding.table_index) {
-        return {};
-      }
-      const auto& expression = projection.GetExpression(binding);
-      return expression.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF
-               ? FindBaseColumn(
-                   *projection.children[0],
-                   downCast<BoundColumnRefExpression>(expression).Binding(),
-                   ctes)
+      return projection.RebindToInput(binding)
+               ? FindBaseColumn(*projection.children[0], binding, ctes)
                : BaseColumn{};
     }
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
@@ -263,12 +257,9 @@ BoundStatement Binder::BindDescribe(ShowRef& ref) {
     .types = std::vector<LogicalType>(6, LogicalType::VARCHAR),
     .names = {"column_name", "column_type", "null", "key", "default", "extra"},
   };
-  DataChunk rows;
-  rows.Initialize(Allocator::Get(context), result.types);
   auto collection =
     std::make_unique<ColumnDataCollection>(context, result.types);
-  ColumnDataAppendState append;
-  collection->InitializeAppend(append);
+  RowAppender rows{*collection};
 
   irs::containers::FlatHashMap<const LogicalGet*, Described> scans;
   Definitions ctes;
@@ -289,18 +280,14 @@ BoundStatement Binder::BindDescribe(ShowRef& ref) {
       key = KeyOf(relation, position);
       default_value = DefaultText(*scan, position, printer);
     }
-    rows.data[0].Append(Value{query.names[i].GetIdentifierName()});
-    rows.data[1].Append(Value{query.types[i].ToString()});
-    rows.data[2].Append(Value{not_null ? "NO" : "YES"});
-    rows.data[3].Append(key);
-    rows.data[4].Append(default_value);
-    rows.data[5].Append(Value{});
-    if (rows.size() == STANDARD_VECTOR_SIZE) {
-      collection->Append(append, rows);
-      rows.Reset();
-    }
+    rows.Append(Value{query.names[i].GetIdentifierName()});
+    rows.Append(Value{query.types[i].ToString()});
+    rows.Append(Value{not_null ? "NO" : "YES"});
+    rows.Append(key);
+    rows.Append(default_value);
+    rows.Append(Value{});
   }
-  collection->Append(append, rows);
+  rows.Finish();
 
   const auto index = GenerateTableIndex();
   bind_context.AddGenericBinding(index, "__show_select", result.names,

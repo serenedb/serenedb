@@ -41,13 +41,14 @@ class ProjectionState : public OperatorState {
 
 void PhysicalProjection::InitializeOutputChunk(Allocator& allocator,
                                                DataChunk& chunk) const {
-  for (auto& expression : select_list) {
-    if (expression->GetExpressionClass() != ExpressionClass::BOUND_REF) {
-      PhysicalOperator::InitializeOutputChunk(allocator, chunk);
-      return;
-    }
+  std::vector<bool> is_computed;
+  is_computed.reserve(select_list.size());
+  for (const auto& expression : select_list) {
+    const auto expression_class = expression->GetExpressionClass();
+    is_computed.push_back(expression_class != ExpressionClass::BOUND_REF &&
+                          expression_class != ExpressionClass::BOUND_CONSTANT);
   }
-  chunk.InitializeEmpty(types);
+  chunk.Initialize(allocator, types, is_computed);
 }
 
 OperatorResultType PhysicalProjection::Execute(ExecutionContext& context,

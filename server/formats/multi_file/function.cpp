@@ -2680,9 +2680,15 @@ TableFunctionMultiFileWrapper::MultiFileBindCopyWith(
   ClientContext& context, CopyFromFunctionBindInput& input,
   std::vector<Identifier>& expected_names,
   std::vector<LogicalType>& expected_types, TableFunction single_file_function,
-  TableFunctionMultiFileSettings settings) {
+  TableFunctionMultiFileSettings settings,
+  std::span<const BlockCodec> block_codecs) {
+  auto info = input.info.Copy();
+  TakeBlockCompressionOptions(info->options, block_codecs,
+                              settings.reader_type);
+  CopyFromFunctionBindInput read_input{*info, input.tf, input.relation,
+                                       input.binder};
   return MultiFileFunction::MultiFileBindCopyInterface(
-    context, input, expected_names, expected_types,
+    context, read_input, expected_names, expected_types,
     Wrap(std::move(single_file_function), std::move(settings)));
 }
 

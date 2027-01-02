@@ -74,7 +74,7 @@ struct FoundFunctions {
 struct UnfoldedRoutine {
   const sdb::catalog::Object* function = nullptr;
   optional_ptr<BodyScope> scope;
-  bool probed = false;
+  std::unique_ptr<Expression> placeholder;
   std::vector<std::unique_ptr<Expression>> shared_arguments;
 };
 
@@ -377,8 +377,11 @@ class ExpressionBinder {
   BindResult BindExpression(
     LambdaExpression& expr, idx_t depth,
     const std::vector<LogicalType>& function_child_types,
-    optional_ptr<bind_lambda_function_t> bind_lambda_function,
-    optional_ptr<BindLambdaContext> bind_lambda_context);
+    optional_ptr<bind_lambda_function_t> bind_lambda_function);
+  void RebindReduceLambda(LambdaExpression& lambda, idx_t depth,
+                          bind_lambda_function_t bind_lambda_function,
+                          std::vector<LogicalType>& function_child_types,
+                          BindResult& bound);
   BindResult BindExpression(OperatorExpression& expr, idx_t depth);
   BindResult BindOperatorAsFunction(
     OperatorExpression& op, std::string_view builtin,
@@ -408,13 +411,11 @@ class ExpressionBinder {
     std::unique_ptr<Expression>& replacement,
     BoundLambdaExpression& bound_lambda_expr,
     const optional_ptr<bind_lambda_function_t> bind_lambda_function,
-    const optional_ptr<BindLambdaContext> bind_lambda_context,
     const std::vector<LogicalType>& function_child_types);
 
   std::unique_ptr<Expression> CaptureLambdaColumns(
     BoundLambdaExpression& bound_lambda_expr, Expression& expr,
     const optional_ptr<bind_lambda_function_t> bind_lambda_function,
-    const optional_ptr<BindLambdaContext> bind_lambda_context,
     const std::vector<LogicalType>& function_child_types);
 
   LogicalType ResolveOperatorType(
@@ -463,6 +464,8 @@ class ExpressionBinder {
                                    idx_t depth);
   BindResult BindWindow(FunctionExpression& expr,
                         const sdb::catalog::Object& function, idx_t depth);
+  BindResult BindHypotheticalSet(FunctionExpression& function, idx_t depth,
+                                 std::unique_ptr<ParsedExpression>& expr_ptr);
   virtual BindResult BindUnnest(FunctionExpression& expr, idx_t depth,
                                 bool root_expression) {
     return BindUnsupportedExpression(expr, depth, ERRCODE_FEATURE_NOT_SUPPORTED,

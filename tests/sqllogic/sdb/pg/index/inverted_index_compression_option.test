@@ -367,3 +367,30 @@ id
 1
 2
 5
+
+# --- 14. INCLUDE of the primary key with forced UNCOMPRESSED ------------
+statement ok
+CREATE TABLE compr_pk (pk INTEGER PRIMARY KEY, txt VARCHAR);
+
+statement ok
+INSERT INTO compr_pk SELECT i, 'row ' || i FROM range(3000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) compr_pk;
+
+statement ok
+CREATE INDEX compr_pk_idx ON compr_pk USING inverted(txt compr_english)
+  INCLUDE (pk included (compression = 'uncompressed'));
+
+query
+SELECT DISTINCT compression FROM pragma_storage_info('compr_pk')
+WHERE column_name = 'pk' AND segment_type <> 'VALIDITY';
+----
+compression
+Uncompressed
+
+query
+SELECT pk FROM compr_pk_idx WHERE txt @@ ts_phrase('2999');
+----
+pk
+2999

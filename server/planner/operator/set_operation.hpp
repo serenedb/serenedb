@@ -59,8 +59,7 @@ class LogicalSetOperation : public LogicalOperator {
   void Serialize(Serializer& serializer) const override;
   std::unique_ptr<LogicalOperator> Copy() const final;
 
-  std::vector<TableIndex> GetTableIndex() const override;
-  std::string GetName() const override;
+  std::vector<TableIndex> GetTableIndex() const final { return {table_index}; }
 
   bool AgreesOnEqualRows(ClientContext& context, const Expression& condition);
 

@@ -36,29 +36,19 @@ SELECT ST_AsText(ST_MakeLine('POINT EMPTY'::GEOMETRY, 'POINT EMPTY'::GEOMETRY)) 
 missed	landed
 LINESTRING EMPTY	LINESTRING (0 0, 3 4)
 
-statement error
-SELECT ST_IsClosed(ST_Point(3, 4));
+query
+SELECT ST_IsClosed(ST_Point(3, 4)) AS closed;
 ----
-db error: ERROR: ST_IsClosed only accepts LINESTRING and MULTILINESTRING geometries
+closed
+t
 
-
-statement error
-SELECT ST_MakeLine(ST_Point(3, 4), 'LINESTRING (0 0, 3 4)'::GEOMETRY);
+query
+SELECT ST_AsText(ST_MakeLine(ST_Point(3, 4), 'LINESTRING (0 0, 3 4)'::GEOMETRY)) AS two,
+       ST_AsText(ST_MakeLine([ST_Point(3, 4), 'LINESTRING (0 0, 3 4)'::GEOMETRY])) AS list,
+       ST_AsText(ST_MakeLine([ST_Point(3, 4), 'POINT M (3 4 322)'::GEOMETRY])) AS measured;
 ----
-db error: ERROR: ST_MakeLine only accepts POINT geometries
-
-
-statement error
-SELECT ST_MakeLine([ST_Point(3, 4), 'LINESTRING (0 0, 3 4)'::GEOMETRY]);
-----
-db error: ERROR: ST_MakeLine only accepts POINT geometries
-
-
-statement error
-SELECT ST_MakeLine([ST_Point(3, 4), 'POINT M (3 4 322)'::GEOMETRY]);
-----
-db error: ERROR: ST_MakeLine from list does not accept POINT geometries with Z or M values
-
+two	list	measured
+LINESTRING (3 4, 0 0, 3 4)	LINESTRING (3 4, 0 0, 3 4)	LINESTRING M (3 4 0, 3 4 322)
 
 statement error
 SELECT ST_MakePolygon('LINESTRING Z (0 0 0,0 8 0,8 8 0,0 0 0)'::GEOMETRY, []::GEOMETRY[]);

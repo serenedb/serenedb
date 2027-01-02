@@ -13,10 +13,8 @@
 
 #include <absl/base/internal/endian.h>
 
-#include <exception>
 #include <memory>
 #include <string>
-#include <utility>
 
 #include "iresearch/io/files/compression_type.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"

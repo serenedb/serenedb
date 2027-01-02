@@ -1136,7 +1136,7 @@ bool SpellRemote(duckdb::ClientContext& context, const Object& server,
         return SetOf(*object) == set ? object->path.back() : std::string_view{};
       });
     if (match) {
-      part = std::string{match.name};
+      part = match.name;
     }
     return match.found;
   };

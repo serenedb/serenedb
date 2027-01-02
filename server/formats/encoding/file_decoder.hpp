@@ -18,58 +18,31 @@
 
 namespace duckdb {
 
-//! Struct that holds encoder buffers
-struct CSVEncoderBuffer {
-  CSVEncoderBuffer() {}
-  void Initialize(idx_t encoded_buffer_size);
-
-  char* Ptr() const { return encoded_buffer.get(); }
-
-  idx_t GetCapacity() const { return encoded_buffer_size; }
-
-  idx_t GetSize() const { return actual_encoded_buffer_size; }
-
-  void SetSize(const idx_t buffer_size);
-
-  bool HasDataToRead() const { return cur_pos < actual_encoded_buffer_size; }
-
-  void Reset();
-  idx_t cur_pos = 0;
-  //! The actual encoded buffer size, from the last file_handle read.
-  idx_t actual_encoded_buffer_size = 0;
-  //! If this is the last buffer
-  bool last_buffer = false;
-
- private:
-  //! The encoded buffer, we only have one per file, so we cache it and make
-  //! sure to pass over unused bytes.
-  std::unique_ptr<char[]> encoded_buffer;
-  //! The encoded buffer size is defined as buffer_size/GetRatio()
-  idx_t encoded_buffer_size{0};
-};
-
 class CSVEncoder {
  public:
   //! Constructor, basically takes an encoding and the output buffer size
-  CSVEncoder(ClientContext& context, const std::string& encoding_name,
+  CSVEncoder(ClientContext& context, std::string_view encoding_name,
              idx_t buffer_size);
   //! Main encode function, it reads the file into an encoded buffer and
   //! converts it to the output buffer
-  idx_t Encode(FileHandle& file_handle_input, char* output_buffer,
-               const idx_t decoded_buffer_size);
+  idx_t Encode(FileHandle& file_handle_input, char* output, idx_t output_size);
   //! Resets the encoder so the file can be read again from the beginning
   void Reset();
+
   std::string encoding_name;
 
  private:
-  QueryContext context;
+  void Decode(char* output, idx_t& written, idx_t output_size);
 
-  //! The actual encoded buffer
-  CSVEncoderBuffer encoded_buffer;
-  //! Potential remaining bytes
-  CSVEncoderBuffer remaining_bytes_buffer;
-  //! Actual Encoding Function
-  optional_ptr<EncodingFunction> encoding_function;
+  QueryContext context;
+  std::optional<TextEncoding> encoding;
+  bool last_buffer = false;
+  uint8_t rest_size = 0;
+  char rest[3];
+  std::unique_ptr<char[]> input;
+  idx_t input_capacity = 0;
+  idx_t input_size = 0;
+  idx_t input_pos = 0;
 };
 
 }  // namespace duckdb

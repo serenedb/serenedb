@@ -1,0 +1,21 @@
+query
+SELECT printf('Pudge %jd / %zu / %ti', -322, 65536, 0) AS balance,
+       printf('%#B %#+o %#X', 5, 8, 255) AS runes,
+       printf('%hhu %hu %lu', 257, 65537, 322) AS stacks;
+----
+balance	runes	stacks
+Pudge -322 / 65536 / 0	0B101 +010 0XFF	1 1 322
+
+query
+SELECT printf('%.1F|%.2G|%.1E|%.2g', 12.5::DOUBLE, 32.0::DOUBLE, 10.0::DOUBLE, 0.25::DOUBLE) AS bids,
+       printf('%a %A', 1.5::DOUBLE, 2.5::DOUBLE) AS prices;
+----
+bids	prices
+12.5|32|1.0E+01|0.25	0x1.8p+0 0X1.4P+1
+
+query
+SELECT printf('Chinchopa %+.2f / %-*.1f!', 322.25::DOUBLE, 6, 32.5::DOUBLE) AS buyback,
+       printf('%#.4o %#.3o', 8, 0) AS wards;
+----
+buyback	wards
+Chinchopa +322.25 / 32.5  !	0010 000

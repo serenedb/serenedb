@@ -30,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -56,11 +57,6 @@ constexpr idx_t kMaxBlocks = 32;
 constexpr idx_t kBits = ValidityMask::BITS_PER_VALUE;
 constexpr idx_t kFewValues = 4;
 constexpr idx_t kShortConstant = kBlockSize / 16;
-
-struct ValueSizeAxis
-  : irs::Axis<idx_t{8}, idx_t{16}, idx_t{4}, idx_t{1}, idx_t{2}> {
-  static constexpr idx_t Of(idx_t size) noexcept { return size; }
-};
 
 using Ranges = irs::ScratchVector<list_entry_t>;
 

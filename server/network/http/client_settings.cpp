@@ -37,6 +37,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/parse_number.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "iresearch/utils/system/build_info.hpp"
 #include "iresearch/utils/system/timeout.hpp"
 
@@ -46,18 +47,16 @@ void ParseProxy(std::string_view value, Proxy& proxy) {
   if (absl::StartsWithIgnoreCase(value, "http://")) {
     value.remove_prefix(7);
   }
-  const auto colon = value.find(':');
-  proxy.host = std::string{value.substr(0, colon)};
-  proxy.port = 80;
-  if (colon == std::string_view::npos) {
-    return;
-  }
-  const auto port = ParsePort(value.substr(colon + 1));
+  const auto host = url::SplitHost(url::WithoutSlashes(value));
+  const auto port = !host || host->IsBareIpv6() ? std::nullopt
+                    : host->port                ? ParsePort(*host->port)
+                                                : std::optional<uint16_t>{80};
   if (!port) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("Failed to parse http_proxy '", value, "' into a host and port"));
   }
+  proxy.host = host->name;
   proxy.port = *port;
 }
 
@@ -123,7 +122,7 @@ Options ReadOptions(duckdb::optional_ptr<duckdb::FileOpener> opener) {
   }
   read("http_retry_backoff", options.retry_backoff);
   read("http_keep_alive", options.keep_alive);
-  read("enable_curl_server_cert_verification", options.verify);
+  read("enable_server_cert_verification", options.verify);
   read("ca_cert_file", options.ca_file);
   read("http_proxy_username", options.proxy.username);
   read("http_proxy_password", options.proxy.password);

@@ -25,7 +25,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 
-#include "fast_float/fast_float.h"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/name/lookup.hpp"
@@ -39,8 +38,10 @@
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "server/formats/values/parse_integer.hpp"
 #include "server/function/binder.hpp"
 #include "server/parser/sql_utils.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/constant.hpp"
 
 namespace duckdb {
@@ -155,16 +156,7 @@ int64_t ParseBigint(std::span<const Value> values, std::string_view option) {
     ThrowCopyError(ERRCODE_SYNTAX_ERROR,
                    absl::StrCat(option, " requires a numeric value"));
   }
-  const auto text = OptionText(values);
-  int64_t result = 0;
-  const auto end = text.data() + text.size();
-  const auto parsed = fast_float::from_chars(text.data(), end, result);
-  if (parsed.ec != std::errc() || parsed.ptr != end) {
-    ThrowCopyError(
-      ERRCODE_INVALID_TEXT_REPRESENTATION,
-      absl::StrCat("invalid input syntax for type bigint: \"", text, "\""));
-  }
-  return result;
+  return irs::pg::ParseInteger<int64_t>("bigint", OptionText(values));
 }
 
 void CheckRejectLimit(int64_t limit) {
@@ -815,7 +807,10 @@ void CheckMarks(bool from, const CopyFormatOptions& options) {
                                     what, " specification"));
       }
     };
-    check(!delimiter.empty() && marker.contains(delimiter), "COPY delimiter");
+    // the marker and the delimiter behind it must not hold another delimiter
+    check(!delimiter.empty() &&
+            absl::StrCat(marker, delimiter).find(delimiter) < marker.size(),
+          "COPY delimiter");
     check(quote != '\0' && marker.contains(quote), "CSV quote");
     check(comment != '\0' && marker.contains(comment), "COPY comment");
   };
@@ -1029,7 +1024,7 @@ void CheckCopyCompression(const FileCompressionType& compression,
 
 CopyCompression ParseCompressionOptions(
   optional_ptr<const Value> compression, optional_ptr<const Value> level,
-  std::initializer_list<BlockCodec> block_codecs,
+  std::span<const BlockCodec> block_codecs,
   std::optional<BlockCodec> default_block, std::string_view format) {
   CopyCompression result;
   if (level) {
@@ -1051,23 +1046,26 @@ CopyCompression ParseCompressionOptions(
   return result;
 }
 
+const Value& SingleCopyOption(std::span<const Value> values,
+                              const Identifier& key) {
+  if (values.size() != 1) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG(absl::AsciiStrToUpper(key.GetIdentifierName()),
+                            " requires exactly one argument"));
+  }
+  return values.front();
+}
+
 static optional_ptr<const Value> SingleCompressionOption(
   const identifier_map_t<std::vector<Value>>& options, const char* key) {
-  auto it = options.find(key);
-  if (it == options.end()) {
-    return nullptr;
-  }
-  if (it->second.size() != 1) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
-      ERR_MSG(absl::AsciiStrToUpper(key), " requires exactly one argument"));
-  }
-  return it->second.data();
+  const auto it = options.find(key);
+  return it == options.end() ? nullptr
+                             : &SingleCopyOption(it->second, it->first);
 }
 
 CopyCompression ParseCompressionOptions(
   const identifier_map_t<std::vector<Value>>& options,
-  std::initializer_list<BlockCodec> block_codecs,
+  std::span<const BlockCodec> block_codecs,
   std::optional<BlockCodec> default_block, std::string_view format) {
   const auto compression = SingleCompressionOption(options, "compression");
   const auto codec =
@@ -1089,7 +1087,7 @@ CopyCompression ParseCompressionOptions(
 }
 
 void TakeBlockCompressionOptions(identifier_map_t<std::vector<Value>>& options,
-                                 std::initializer_list<BlockCodec> block_codecs,
+                                 std::span<const BlockCodec> block_codecs,
                                  std::string_view format) {
   ParseCompressionOptions(options, block_codecs, std::nullopt, format);
   options.erase("compression");
@@ -1322,6 +1320,10 @@ std::unique_ptr<Expression> BindCopyTimeFormat(
                                                      : std::string_view();
   if (format.empty()) {
     return nullptr;
+  }
+  if (id == LogicalTypeId::TIMESTAMP_SEC || id == LogicalTypeId::TIMESTAMP_MS) {
+    expr = BoundCastExpression::AddCastToType(context, std::move(expr),
+                                              LogicalType::TIMESTAMP);
   }
   FunctionBinder binder(context);
   std::vector<std::unique_ptr<Expression>> children;

@@ -944,12 +944,7 @@ bool ComputesOverColumn(const duckdb::Expression& expr) {
     return false;
   }
   const auto type = expr.GetExpressionType();
-  const bool plain_comparison =
-    type == T::COMPARE_EQUAL || type == T::COMPARE_NOTEQUAL ||
-    type == T::COMPARE_LESSTHAN || type == T::COMPARE_GREATERTHAN ||
-    type == T::COMPARE_LESSTHANOREQUALTO ||
-    type == T::COMPARE_GREATERTHANOREQUALTO || type == T::CONJUNCTION_AND;
-  if (!plain_comparison) {
+  if (!duckdb::IsPlainComparison(type) && type != T::CONJUNCTION_AND) {
     return !expr.IsFoldable();
   }
   return duckdb::ExpressionIterator::AnyChild(expr, ComputesOverColumn);
@@ -2495,7 +2490,7 @@ class TsDictFilterClaim {
     }
     irs::Filter::ptr doc = std::move(_where_and);
     Optimize(doc);
-    _bind_data.search.filter = std::move(doc);
+    _bind_data.SetFilter(std::move(doc));
   }
 
   void RewritePostFilters() {

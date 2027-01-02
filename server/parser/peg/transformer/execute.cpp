@@ -20,12 +20,6 @@
 
 namespace duckdb {
 
-std::unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformExecuteJobStatement(
-  PEGTransformer& transformer, const QualifiedName& qualified_name) {
-  return std::make_unique<ExecuteJobStatement>(qualified_name);
-}
-
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExecuteStatement(
   PEGTransformer& transformer, const Identifier& identifier,
   std::optional<std::vector<FunctionArgument>> table_function_arguments) {

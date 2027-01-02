@@ -33,16 +33,19 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/comparison_axis.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/bits/csv_simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/ranges.hpp"
 #include "iresearch/utils/json/raw_reader.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/map.hpp"
@@ -450,20 +453,9 @@ bool CompareLeaf(const T& leaf, const JsonPathPredicate& predicate) {
     return false;
   }
   const T value = LeafConstant<T>(predicate, 0);
-  switch (predicate.compare) {
-    case ExpressionType::COMPARE_EQUAL:
-      return Equals::Operation(leaf, value);
-    case ExpressionType::COMPARE_NOTEQUAL:
-      return NotEquals::Operation(leaf, value);
-    case ExpressionType::COMPARE_LESSTHAN:
-      return LessThan::Operation(leaf, value);
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      return LessThanEquals::Operation(leaf, value);
-    case ExpressionType::COMPARE_GREATERTHAN:
-      return GreaterThan::Operation(leaf, value);
-    default:
-      return GreaterThanEquals::Operation(leaf, value);
-  }
+  return irs::Resolve<ValueComparisons>(
+    predicate.compare,
+    [&]<typename OP> IRS_FORCE_INLINE { return OP::Operation(leaf, value); });
 }
 
 std::optional<bool> FollowsBrokenLine(const char* data, idx_t size,
@@ -823,13 +815,14 @@ JsonScan::JsonScan(JsonScanGlobal& global_p)
   : global(global_p),
     options(global_p.options),
     window(*global_p.ranges),
+    intake(window),
     arena(BufferAllocator::Get(global_p.context)),
     parser(global_p.read_flags, BufferAllocator::Get(global_p.context)),
     writer(JSONCommon::WRITE_FLAG),
     transform_options(global_p.columns.transform_options),
     direct_memory(BufferAllocator::Get(global_p.context)),
     decoder(global_p.nodes, transform_options, parser, writer) {
-  transform_options.parameters.context = &global.context;
+  transform_options.context = &global.context;
   parser.SetUtf8Replacement(Utf8Replacement(options.utf8_validation));
   pushed_filters.Initialize(global.context, global.columns.filter_set);
   if (global.direct) {
@@ -862,17 +855,6 @@ JsonScan::JsonScan(JsonScanGlobal& global_p)
   }
 }
 
-JsonScan::~JsonScan() {
-  if (claimed && !loaded && global.ranges->Intake()) {
-    global.ranges->FailIntake();
-  }
-}
-
-bool JsonScan::Park(TableFunctionInput& input) {
-  return claimed && !loaded && !intake && global.ranges->Intake() &&
-         global.ranges->Park(unit, input);
-}
-
 bool JsonScan::Claim() {
   claimed = false;
   done = false;
@@ -880,6 +862,9 @@ bool JsonScan::Claim() {
   unit_records = 0;
   if (!global.Claim(unit, begin)) {
     return false;
+  }
+  if (global.ranges->Intake()) {
+    intake.Reserve(unit);
   }
   loaded = false;
   claimed = true;
@@ -889,24 +874,15 @@ bool JsonScan::Claim() {
 void JsonScan::Load(optional_ptr<TableFunctionInput> input) {
   auto& ranges = *global.ranges;
   if (ranges.Intake()) {
-    if (!intake) {
-      intake.emplace(window);
-      if (!intake->Read(unit, global.stream_bytes)) {
-        intake.reset();
-        claimed = false;
-        return;
-      }
-    }
-    const auto turn = intake->Claim(input);
+    const auto turn = intake.Take(global.stream_bytes, input);
     if (turn == RowTurn::PARKED) {
       return;
     }
-    absl::Cleanup done_intake = [this] { intake.reset(); };
     if (turn == RowTurn::ENDED) {
       claimed = false;
       return;
     }
-    const auto& claim = intake->claim;
+    const auto& claim = intake.claim;
     begin = claim.begin;
     first = begin == 0;
     data = window.bytes->data;
@@ -918,12 +894,12 @@ void JsonScan::Load(optional_ptr<TableFunctionInput> input) {
     search.searched_to = claim.resumed ? claim.search.searched_to : begin;
     limit = CutRecords(search.searched_to);
     if (limit == DConstants::INVALID_INDEX) {
-      intake->CarryOn(search);
+      intake.CarryOn(search);
       global.Finish(unit, 0);
       claimed = false;
       return;
     }
-    intake->Cut(limit);
+    intake.Cut(limit);
     Begin();
     return;
   }

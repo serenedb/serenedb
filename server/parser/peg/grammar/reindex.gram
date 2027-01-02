@@ -1,9 +1,9 @@
-ReindexStatement <- 'REINDEX' ExplainOptionList? ReindexTarget
+ReindexStatement <- 'REINDEX' _:ExplainOptionList? ReindexTarget
 ReindexTarget <- ReindexRelation / ReindexSchema / ReindexDatabase
-ReindexRelation <- ReindexKind ReindexConcurrently? BaseTableName
+ReindexRelation <- scope:ReindexKind concurrently:ReindexConcurrently? name:BaseTableName
 ReindexKind <- 'INDEX' / 'TABLE'
-ReindexSchema <- 'SCHEMA' ReindexConcurrently? QualifiedName
-ReindexDatabase <- ReindexDatabaseKind ReindexConcurrently? ColId?
+ReindexSchema <- scope=SCHEMA:'SCHEMA' concurrently:ReindexConcurrently? name:QualifiedName
+ReindexDatabase <- scope:ReindexDatabaseKind concurrently:ReindexConcurrently? name:ColId?
 ReindexDatabaseKind <- 'DATABASE' / 'SYSTEM'
 ReindexConcurrently <- 'CONCURRENTLY'
-ClusterStatement <- 'CLUSTER' AnalyzeOptions? BaseTableName? ('USING' IndexName)?
+ClusterStatement <- 'CLUSTER' AnalyzeOptions? BaseTableName? ('USING' Identifier)?

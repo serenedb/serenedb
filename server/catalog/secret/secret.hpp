@@ -36,6 +36,7 @@
 #include "server/catalog/definition.hpp"
 #include "server/catalog/kind.hpp"
 #include "server/catalog/object.hpp"
+#include "server/catalog/rights/role_graph.hpp"
 #include "server/catalog/secret/key_value_secret.hpp"
 #include "server/catalog/secret/secrets_of.hpp"
 #include "server/function/named_parameter_map.hpp"
@@ -48,6 +49,9 @@ struct SecretProvider {
     duckdb::ClientContext& context, duckdb::CreateSecretInput& input) = nullptr;
   duckdb::named_parameter_type_map_t parameters;
 };
+
+void AddTextOptions(duckdb::named_parameter_type_map_t& parameters,
+                    std::span<const std::string_view> names);
 
 struct SecretTypeDefinition : Definition {
   static constexpr auto kKind = Kind::SecretType;
@@ -69,8 +73,12 @@ class SecretValues final : public Running {
             const duckdb::KeyValueSecret& seen) ABSL_LOCKS_EXCLUDED(_mutex);
 
  private:
+  Ptr Fetched(const duckdb::KeyValueSecret* seen,
+              absl::FunctionRef<Ptr()> fetch) ABSL_LOCKS_EXCLUDED(_mutex);
+
   mutable absl::Mutex _mutex;
   Ptr _values ABSL_GUARDED_BY(_mutex);
+  bool _fetching ABSL_GUARDED_BY(_mutex) = false;
 };
 
 SecretValues::Ptr RenewInTime(
@@ -86,6 +94,8 @@ ObjectPtr FindSecretByName(duckdb::ClientContext& context, SecretsOf whose,
                            std::string_view name);
 ObjectPtr GetSecretByName(duckdb::ClientContext& context, SecretsOf whose,
                           std::string_view name);
+bool MayUseSecretFor(duckdb::ClientContext& context, const RoleAccess& role,
+                     std::string_view path);
 std::string WhySecretIsUnused(duckdb::ClientContext* context,
                               std::span<const char* const> types,
                               std::string_view path);

@@ -216,6 +216,19 @@ irs::pg::ScramVerifier MockScram(std::string_view user) {
                            backup::PositionSource::Instance().GetMockNonce());
 }
 
+bool PasswordMatches(hba::Method method, std::string_view user,
+                     std::string_view password) {
+  const auto credential = CredentialOf(user);
+  const bool usable =
+    credential && (method != hba::Method::Scram || credential->scram);
+  const auto verify = [&](const Credential& stored) {
+    return VerifyCleartext(stored, user, password);
+  };
+  const bool matches =
+    usable ? verify(*credential) : verify({.scram = MockScram(user)});
+  return usable && matches;
+}
+
 LoginMark::LoginMark()
   : _rules{gPublishedRules.load(std::memory_order_acquire)},
     _commit{catalog::Transactions::Get().CatalogCommit()},

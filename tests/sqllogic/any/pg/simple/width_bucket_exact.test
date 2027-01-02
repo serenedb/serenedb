@@ -1,0 +1,124 @@
+# With NUMERIC arguments the bucket is computed exactly.
+query
+SELECT width_bucket(0.3, 0, 0.4, 4) AS by_bounds, width_bucket(0.3, ARRAY[0, 0.1, 0.2, 0.3]) AS by_thresholds,
+       width_bucket(9007199254740993::numeric, 9007199254740992::numeric, 9007199254740994::numeric, 2) AS midpoint,
+       width_bucket(0.5, 0.1, 0.10000000000000001, 3) AS close_bounds,
+       width_bucket(5.35, 0.024, 10.06, 5) AS documented;
+----
+by_bounds	by_thresholds	midpoint	close_bounds	documented
+4	4	2	4	3
+
+query
+SELECT x, width_bucket(x, 0.1, 0.7, 6) AS up, width_bucket(x, 0.7, 0.1, 6) AS down,
+       width_bucket(x, -0.7, 0.1, 8) AS negative, width_bucket(x::numeric(38, 10), 0.1, 0.7, 6) AS wide
+FROM (VALUES (0.00), (0.10), (0.20), (0.30), (0.35), (0.60), (0.70), (0.80), (NULL)) t(x) ORDER BY x;
+----
+x	up	down	negative	wide
+0.00	0	7	8	0
+0.10	1	7	9	1
+0.20	2	6	9	2
+0.30	3	5	9	3
+0.35	3	4	9	3
+0.60	6	2	9	6
+0.70	7	1	9	7
+0.80	7	0	9	7
+NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT width_bucket(33333333333333333333333333333333333333::numeric(38, 0), 0::numeric(38, 0), 99999999999999999999999999999999999999::numeric(38, 0), 3) AS a_third,
+       width_bucket(33333333333333333333333333333333333332::numeric(38, 0), 0::numeric(38, 0), 99999999999999999999999999999999999999::numeric(38, 0), 3) AS below_a_third,
+       width_bucket(0::numeric(38, 0), -99999999999999999999999999999999999999::numeric(38, 0), 99999999999999999999999999999999999999::numeric(38, 0), 2147483646) AS middle,
+       width_bucket(99999999999999999999999999999999999998::numeric(38, 0), -99999999999999999999999999999999999999::numeric(38, 0), 99999999999999999999999999999999999999::numeric(38, 0), 2147483647) AS last,
+       width_bucket(-99999999999999999999999999999999999998::numeric(38, 0), 99999999999999999999999999999999999999::numeric(38, 0), -99999999999999999999999999999999999999::numeric(38, 0), 2147483647) AS reversed;
+----
+a_third	below_a_third	middle	last	reversed
+2	1	1073741824	2147483647	2147483647
+
+query
+SELECT width_bucket(5, 0, 10, 4) AS integers, width_bucket('5', 0, 10, 4) AS text, width_bucket(NULL, 0, 10, 4) AS nothing,
+       width_bucket(5::bigint, 0.5, 10, 4) AS mixed, width_bucket(0.3::float8, 0, 0.4, 4) AS doubles,
+       width_bucket(1e30::numeric(38, 0), 0::numeric(38, 0), 0.5::numeric(38, 37), 4) AS too_wide;
+----
+integers	text	nothing	mixed	doubles	too_wide
+3	3	NULL	2	3	5
+
+query
+SELECT bucket, count(*) AS rows, min(x) AS low, max(x) AS high
+FROM (SELECT x, width_bucket(x, 0, 1, 10) AS bucket FROM (SELECT i::numeric(10, 2) / 100 AS y, (i * 0.01)::numeric(10, 2) AS x FROM generate_series(-1, 101) g(i)) s) b
+GROUP BY bucket ORDER BY bucket;
+----
+bucket	rows	low	high
+0	1	-0.01	-0.01
+1	10	0.00	0.09
+2	10	0.10	0.19
+3	10	0.20	0.29
+4	10	0.30	0.39
+5	10	0.40	0.49
+6	10	0.50	0.59
+7	10	0.60	0.69
+8	10	0.70	0.79
+9	10	0.80	0.89
+10	10	0.90	0.99
+11	2	1.00	1.01
+
+statement error
+SELECT width_bucket(0.5, 0.1, 0.10, 3);
+----
+db error: ERROR: lower bound cannot equal upper bound
+
+
+statement error
+SELECT width_bucket(0.5, 0.1, 0.2, 0);
+----
+db error: ERROR: count must be greater than zero
+
+
+statement error
+SELECT width_bucket(0.5, 0.1, 0.2, 2147483647);
+----
+db error: ERROR: integer out of range
+
+
+# Thresholds are compared as < compares, not by the bytes of a value.
+query
+SELECT width_bucket('12:00:00+05'::timetz, ARRAY['10:00:00+00'::timetz]) AS zoned_time,
+       width_bucket('1'::varbit, ARRAY['11'::varbit]) AS bits,
+       width_bucket('10.0.0.5/8'::inet, ARRAY['10.0.0.1/32'::inet]) AS address,
+       width_bucket('1 month 1 day'::interval, ARRAY['31 days'::interval, '32 days'::interval]) AS span,
+       width_bucket('b'::text COLLATE "C", ARRAY['A', 'a', 'c']) AS text;
+----
+zoned_time	bits	address	span	text
+0	0	0	1	2
+
+query
+SELECT id, width_bucket(b, cuts) AS bucket, (SELECT count(*) FROM unnest(cuts) u(cut) WHERE b >= cut) AS expected
+FROM (VALUES (1, '1'::varbit, ARRAY['0'::varbit, '01', '011', '11', '1111']), (2, '011', ARRAY['0'::varbit, '01', '011', '11', '1111']),
+             (3, '1111', ARRAY['0'::varbit, '01', '011', '11', '1111']), (4, NULL, ARRAY['0'::varbit])) v(id, b, cuts) ORDER BY id;
+----
+id	bucket	expected
+1	3	3
+2	3	3
+3	5	5
+4	NULL	0
+
+query
+SELECT id, width_bucket(a, cuts) AS bucket, (SELECT count(*) FROM unnest(cuts) u(cut) WHERE a >= cut) AS expected
+FROM (VALUES (1, '10.0.0.5/8'::inet, ARRAY['9.0.0.0/8'::inet, '10.0.0.0/8', '10.0.0.1/32', '11.0.0.0/8']),
+             (2, '10.0.0.5/32', ARRAY['9.0.0.0/8'::inet, '10.0.0.0/8', '10.0.0.1/32', '11.0.0.0/8']),
+             (3, '::1', ARRAY['9.0.0.0/8'::inet, '10.0.0.0/8', '10.0.0.1/32', '11.0.0.0/8'])) v(id, a, cuts) ORDER BY id;
+----
+id	bucket	expected
+1	2	2
+2	3	3
+3	4	4
+
+# PostgreSQL 18 reads only the first element of a TIMETZ array correctly.
+skipif postgres
+query
+SELECT id, width_bucket(t, cuts) AS bucket, (SELECT count(*) FROM unnest(cuts) u(cut) WHERE t >= cut) AS expected
+FROM (VALUES (1, '12:00:00+05'::timetz, ARRAY['06:00:00+00'::timetz, '10:00:00+02'::timetz, '09:00:00+00'::timetz]),
+             (2, '09:00:00+00'::timetz, ARRAY['06:00:00+00'::timetz, '10:00:00+02'::timetz, '09:00:00+00'::timetz])) v(id, t, cuts) ORDER BY id;
+----
+id	bucket	expected
+1	1	1
+2	3	3

@@ -1,0 +1,36 @@
+statement ok
+CREATE TABLE replays (slot integer, title text);
+
+statement count 3
+INSERT INTO replays VALUES (1, NULL), (2, NULL), (3, 'Pudge misses from melee range');
+
+onlyif serenedb
+statement ok
+CREATE SECURE VIEW fog_of_war WITH (security_invoker = true)
+AS SELECT slot, title FROM replays WHERE slot < 3;
+
+onlyif postgres
+statement ok
+CREATE VIEW fog_of_war WITH (security_barrier = true, security_invoker = true)
+AS SELECT slot, title FROM replays WHERE slot < 3;
+
+query
+SELECT unnest(reloptions) AS option_name FROM pg_class
+WHERE oid = 'fog_of_war'::regclass ORDER BY option_name;
+----
+option_name
+security_barrier=true
+security_invoker=true
+
+query
+SELECT slot, pg_backup_start(title, true) IS NULL AS skipped FROM fog_of_war ORDER BY slot;
+----
+slot	skipped
+1	t
+2	t
+
+statement ok
+DROP VIEW fog_of_war;
+
+statement ok
+DROP TABLE replays;

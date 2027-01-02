@@ -2814,16 +2814,21 @@ TEST_F(ColumnValuesTest,
   ASSERT_EQ(col->RowCount(), kRows);
   duckdb::Connection con;
   irs::ReadContext ctx{r};
-  const std::string_view path[] = {"a"};
-  irs::ExtractBinding binding;
-  binding.Bind(*col, ctx, path, duckdb::LogicalType::BIGINT, con.context.get());
+  const irs::ExtractPath path{.variant_keys = {"a"}};
+  irs::SharedColumns shared;
+  irs::ExtractBinding binding{
+    *col, ctx, path, duckdb::LogicalType::BIGINT, *con.context, shared};
   const uint64_t rows[] = {10, 200, 255, 256, 300, 511, 512, 700};
-  std::vector<irs::doc_id_t> docs;
-  for (const auto row : rows) {
-    docs.push_back(row);
+  duckdb::SelectionVector sel{std::size(rows)};
+  for (size_t k = 0; k < std::size(rows); ++k) {
+    sel.set_index(k, rows[k] - rows[0]);
   }
   duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
-  binding.MaterializeRows(irs::DocRows{docs}, out, 0, false);
+  binding.Read({.anchor = rows[0],
+                .sel = sel,
+                .count = std::size(rows),
+                .span = rows[std::size(rows) - 1] - rows[0] + 1},
+               out, 0, /*entire=*/false);
   for (size_t k = 0; k < std::size(rows); ++k) {
     EXPECT_EQ(out.GetValue(k).ToString(), std::to_string(rows[k] * 3))
       << "row " << rows[k];

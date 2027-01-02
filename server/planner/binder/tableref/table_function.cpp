@@ -113,7 +113,7 @@ bool ReadsNoColumns(std::span<const FunctionArgument> arguments) {
 
 bool WaitsForValues(optional_ptr<BoundParameterMap> parameters,
                     std::span<const FunctionArgument> arguments) {
-  return parameters && parameters->GetParameterData().empty() &&
+  return parameters && parameters->arguments.empty() &&
          absl::c_any_of(arguments,
                         [](const FunctionArgument& argument) {
                           return argument.GetExpression().HasParameter();
@@ -207,6 +207,10 @@ std::unique_ptr<FunctionData> BindScan(
     return function.bind(binder.context, input, types, names);
   }();
   properties.AddFiles(files);
+  if (auto* reads = binder.context.ReadsOfPlan();
+      reads && own.looks_at_files.load(std::memory_order_relaxed)) {
+    reads->files = true;
+  }
   if (own.uses_files.load(std::memory_order_relaxed)) {
     files.storage_locations = std::move(own.storage_locations);
     file_scan = std::make_unique<FileScan>(access.role, access.secrets, names,
@@ -623,9 +627,6 @@ CallArguments Binder::BindArguments(const Object& function,
     result.input = bind_input(input);
     result.input_types = result.input.types;
     if (waits_for_values) {
-      if (absl::c_linear_search(result.input_types, LogicalType::UNKNOWN)) {
-        throw irs::ParameterNotResolved{};
-      }
       parameters->rebind |= reads_no_columns;
     }
     if (result.input_types.size() == arguments.size()) {
@@ -712,7 +713,8 @@ BoundStatement Binder::BindTableFunction(TableFunctionRef& ref,
   std::unique_ptr<irs::pg::SqlErrorData> error;
   const auto chosen =
     arguments.in_out
-      ? binder.BindFunction(name, functions, arguments.input_types, error)
+      ? binder.BindFunction(name, functions, arguments.input_types, error,
+                            Inference::Function)
       : binder.BindFunction(name, functions, arguments.positional,
                             arguments.named, parameters, named_parameters,
                             error);
@@ -721,6 +723,17 @@ BoundStatement Binder::BindTableFunction(TableFunctionRef& ref,
     irs::ThrowSqlError(std::move(*error));
   }
   const auto& overload = functions.GetFunctionByOffset(chosen.GetIndex());
+  if (arguments.in_out) {
+    TypeBareParameters(input, [&](idx_t position) {
+      const auto& signature = overload->GetSignature();
+      return position < signature.GetPositionalParameterCount()
+               ? signature.GetParameter(position).GetType()
+               : LogicalType{LogicalTypeId::UNKNOWN};
+    });
+    if (absl::c_linear_search(input.types, LogicalType::UNKNOWN)) {
+      throw irs::ParameterNotResolved{};
+    }
+  }
 
   std::vector<LogicalType> input_types;
   std::vector<Identifier> input_names;

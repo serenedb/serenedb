@@ -37,7 +37,6 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/free_memory.hpp"
@@ -46,7 +45,7 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/builder.hpp"
-#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/url.hpp"
 #include "server/catalog/definition.hpp"
@@ -59,11 +58,12 @@
 #include "server/planner/expression/function.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/file_opener.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::connector::ai {
 namespace {
 
-constexpr uint64_t kMaxRetryDelayMs = 60'000;
+constexpr auto kMaxRetryDelay = absl::Minutes(1);
 constexpr size_t kMaxErrorBody = 256;
 
 template<typename Source>
@@ -76,19 +76,7 @@ std::string DefaultSecretIn(const Source& source, const Api& api) {
 bool IsSuccess(uint16_t status) { return status >= 200 && status < 300; }
 
 bool IsRetryable(uint16_t status) {
-  switch (status) {
-    case 0:
-    case 408:
-    case 429:
-    case 500:
-    case 502:
-    case 503:
-    case 504:
-    case 529:
-      return true;
-    default:
-      return false;
-  }
+  return status == 0 || status == 529 || irs::http::IsRetryable(status);
 }
 
 bool IsQuotaExhausted(std::string_view body) {
@@ -186,13 +174,12 @@ std::string ProviderError(std::string_view body) {
   ThrowRowError(std::move(message));
 }
 
-uint64_t RetryDelayMs(uint32_t initial_ms, uint32_t attempt,
-                      std::string_view retry_after) {
-  if (uint64_t seconds = 0; absl::SimpleAtoi(retry_after, &seconds)) {
-    return std::min(seconds, kMaxRetryDelayMs / 1000) * 1000;
-  }
-  return std::min(uint64_t{initial_ms} << std::min(attempt, 16U),
-                  kMaxRetryDelayMs);
+absl::Duration RetryDelay(uint32_t initial_ms, uint32_t attempt,
+                          std::string_view retry_after) {
+  return std::min(irs::http::RetryAfter(retry_after)
+                    .value_or(absl::Milliseconds(uint64_t{initial_ms}
+                                                 << std::min(attempt, 16U))),
+                  kMaxRetryDelay);
 }
 
 void CheckSecretUse(const EndpointRef& ref, std::string_view name) {
@@ -239,17 +226,16 @@ Endpoint ResolveEndpoint(duckdb::ClientContext& context,
   }
   const auto values = catalog::ValuesOf(&context, *secret);
   auto get = [&](std::string_view key, std::string_view fallback) {
-    duckdb::Value v;
-    if (values->TryGetValue(key, v) && !v.IsNull()) {
-      if (auto value = v.ToString(); !value.empty()) {
-        return value;
-      }
+    auto value = values->Text(key);
+    if (value.empty()) {
+      value = fallback;
     }
-    return std::string{fallback};
+    return value;
   };
   auto base_url = get("base_url", api.base_url);
   if (!irs::http::SecureUrl(base_url) &&
-      !duckdb::Settings::Get<"sdb_ai_allow_insecure_endpoint", bool>(context)) {
+      !duckdb::Settings::Get<duckdb::SdbAiAllowInsecureEndpointSetting>(
+        context)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG(fn, ": secret '", name, "' uses the insecure endpoint",
@@ -320,7 +306,8 @@ class Sender {
           attempt >= settings.max_retries) {
         return response;
       }
-      Sleep(RetryDelayMs(settings.retry_delay_ms, attempt, retry_after));
+      _exec.context.Sleep(
+        RetryDelay(settings.retry_delay_ms, attempt, retry_after));
     }
   }
 
@@ -349,12 +336,6 @@ class Sender {
       response.error = std::current_exception();
     }
     irs::containers::FreeMemory(response.body);
-  }
-
-  void Sleep(uint64_t ms) const {
-    duckdb::TaskScheduler::BlockingScope blocking;
-    std::ignore = _exec.context.GetSchedulerAccount()->interrupts.Sleep(
-      absl::Milliseconds(ms));
   }
 
   const AIExecution& _exec;
@@ -805,20 +786,20 @@ void AIQuery::Begin(duckdb::ClientContext& context) {
   using duckdb::Settings;
   settings = {
     .max_calls =
-      Settings::Get<"sdb_ai_max_api_calls_per_query", uint32_t>(context),
+      Settings::Get<duckdb::SdbAiMaxApiCallsPerQuerySetting>(context),
     .max_output_tokens =
-      Settings::Get<"sdb_ai_max_output_tokens_per_query", uint32_t>(context),
-    .max_retries = Settings::Get<"sdb_ai_max_retries", uint32_t>(context),
+      Settings::Get<duckdb::SdbAiMaxOutputTokensPerQuerySetting>(context),
+    .max_retries = Settings::Get<duckdb::SdbAiMaxRetriesSetting>(context),
     .retry_delay_ms =
-      Settings::Get<"sdb_ai_retry_initial_delay_ms", uint32_t>(context),
-    .timeout = Settings::Get<"sdb_ai_request_timeout", uint32_t>(context),
+      Settings::Get<duckdb::SdbAiRetryInitialDelayMsSetting>(context),
+    .timeout = Settings::Get<duckdb::SdbAiRequestTimeoutSetting>(context),
     .concurrency =
-      Settings::Get<"sdb_ai_max_concurrent_requests", uint32_t>(context),
+      Settings::Get<duckdb::SdbAiMaxConcurrentRequestsSetting>(context),
     .embedding_batch =
-      Settings::Get<"sdb_ai_embedding_max_batch_size", uint32_t>(context),
-    .throw_on_error = Settings::Get<"sdb_ai_throw_on_error", bool>(context),
+      Settings::Get<duckdb::SdbAiEmbeddingMaxBatchSizeSetting>(context),
+    .throw_on_error = Settings::Get<duckdb::SdbAiThrowOnErrorSetting>(context),
     .throw_on_quota =
-      Settings::Get<"sdb_ai_throw_on_quota_exceeded", bool>(context),
+      Settings::Get<duckdb::SdbAiThrowOnQuotaExceededSetting>(context),
   };
   _calls.store(0, std::memory_order_relaxed);
   _output_tokens.store(0, std::memory_order_relaxed);

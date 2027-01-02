@@ -25,7 +25,7 @@ int64_t GregorianCalendar::HandleComputeMonthStart(int32_t eyear, int32_t month,
   const int64_t y = int64_t(eyear) - 1;
   // the Julian calendar day of the day before the first of January
   int64_t julian_day =
-    365 * y + FloorDiv::Divide(y, int64_t(4)) + JULIAN_1_CE - 3;
+    365 * y + DateTrunc::FloorDiv(y, int64_t(4)) + JULIAN_1_CE - 3;
 
   is_gregorian = (eyear >= cutover_year);
   if (invert_gregorian) {
@@ -97,11 +97,10 @@ void GregorianCalendar::HandleComputeFields(int32_t julian_day) {
     // the Julian calendar epoch day is zero on Saturday December 30, 0
     // (Gregorian)
     const auto julian_epoch_day = julian_day - (JULIAN_1_CE - 2);
-    int32_t unused;
-    eyear = int32_t(FloorDiv::Divide(4 * int64_t(julian_epoch_day) + 1464,
-                                     int32_t(1461), unused));
+    eyear = int32_t(
+      DateTrunc::FloorDiv(4 * int64_t(julian_epoch_day) + 1464, int64_t{1461}));
 
-    const auto january1 = 365 * (eyear - 1) + FloorDiv::Divide(eyear - 1, 4);
+    const auto january1 = 365 * (eyear - 1) + DateTrunc::FloorDiv(eyear - 1, 4);
     doy = julian_epoch_day - january1;
 
     // Julian leap years are every four years throughout, which is the proleptic

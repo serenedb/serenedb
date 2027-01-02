@@ -26,6 +26,7 @@
 #include <bit>
 
 #include "iresearch/io/cache/cached_file.hpp"
+#include "iresearch/io/cache/read_ahead_window.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/map_for_reading.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -216,7 +217,9 @@ class PiecedRowCursor : public RowSourceCursor {
   explicit PiecedRowCursor(const PiecedRowSource& source_p)
     : source(source_p), decompressor(source.decompressors.TakeOr([&] {
         return source.compressed.CreateDecompressor();
-      })) {}
+      })) {
+    window.Until(source.mapping->Size());
+  }
 
   idx_t Read(char* out, idx_t count, idx_t offset) override {
     if (offset >= source.size) {
@@ -235,9 +238,10 @@ class PiecedRowCursor : public RowSourceCursor {
       D_ASSERT(take > 0);
       const auto target = data_ptr_cast(out + done);
       if (!begun) {
-        source.mapping->PrefetchMissing(
-          span.offset,
-          std::min(ROW_PREFETCH_BYTES, source.mapping->Size() - span.offset));
+        if (const auto range = window.Follow(span.offset, span.offset);
+            range.size != 0) {
+          source.mapping->PrefetchMissing(range.offset, range.size);
+        }
         if (position == span.output_offset && take == span.output_size) {
           decompressor->DecompressAll(source.data + span.offset, span, target);
           done += take;
@@ -263,6 +267,7 @@ class PiecedRowCursor : public RowSourceCursor {
 
   const PiecedRowSource& source;
   BlockCodecPool<PieceDecompressor>::Lease decompressor;
+  ReadAheadWindow<SteppedRefill<ROW_PREFETCH_BYTES, ROW_PREFETCH_STEP>> window;
   idx_t index = 0;
   idx_t next = 0;
   bool begun = false;

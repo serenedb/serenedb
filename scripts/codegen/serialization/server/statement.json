@@ -19,6 +19,10 @@
   },
   {
     "class": "UpdateSetInfo",
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
     "includes": [
       "server/parser/statement/update.hpp"
     ],
@@ -39,10 +43,18 @@
         "name": "expressions",
         "type": "std::vector<ParsedExpression*>"
       }
+    ],
+    "children": [
+      "expressions",
+      "condition"
     ]
   },
   {
     "class": "OnConflictInfo",
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
     "includes": [
       "server/parser/statement/insert.hpp"
     ],
@@ -68,11 +80,25 @@
         "id": 104,
         "name": "target",
         "type": "std::vector<ParsedExpression*>"
+      },
+      {
+        "id": 105,
+        "name": "constraint",
+        "type": "Identifier"
       }
+    ],
+    "children": [
+      "target",
+      "condition",
+      "set_info"
     ]
   },
   {
     "class": "MergeIntoAction",
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
     "includes": [
       "server/parser/statement/merge_into.hpp"
     ],
@@ -132,6 +158,74 @@
         "name": "on_conflict_update",
         "type": "bool",
         "default": "false"
+      }
+    ]
+  },
+  {
+    "class": "CopyInfo",
+    "custom_implementation": true,
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
+    "includes": [
+      "server/parser/info/copy.hpp"
+    ],
+    "members": [
+      {
+        "name": "table",
+        "type": "QualifiedName",
+        "serialize_skip": true
+      },
+      {
+        "name": "select_list",
+        "type": "std::vector<Identifier>",
+        "serialize_skip": true
+      },
+      {
+        "name": "format",
+        "type": "std::string",
+        "serialize_skip": true
+      },
+      {
+        "name": "file_path",
+        "type": "std::string",
+        "serialize_skip": true
+      },
+      {
+        "name": "options",
+        "type": "identifier_map_t<std::vector<Value>>",
+        "serialize_skip": true
+      },
+      {
+        "name": "is_from",
+        "type": "bool",
+        "serialize_skip": true
+      },
+      {
+        "name": "is_format_auto_detected",
+        "type": "bool",
+        "serialize_skip": true
+      },
+      {
+        "name": "select_statement",
+        "type": "QueryNode*",
+        "serialize_skip": true
+      },
+      {
+        "name": "file_path_expression",
+        "type": "ParsedExpression*",
+        "serialize_skip": true
+      },
+      {
+        "name": "where_clause",
+        "type": "ParsedExpression*",
+        "serialize_skip": true
+      },
+      {
+        "name": "parsed_options",
+        "type": "identifier_map_t<ParsedExpression*>",
+        "serialize_skip": true
       }
     ]
   }

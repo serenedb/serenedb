@@ -305,7 +305,7 @@ Returns the size of the tables and indexes of a database in bytes. The argument 
 
 #### `pg_relation_size(relation)`
 
-Returns the size in bytes of a table with its indexes, or of an inverted index on a view. `pg_table_size(relation)` and `pg_total_relation_size(relation)` return the same. An index on a table has no storage of its own, so its size is `0`. [`pg_size_pretty`](#pg_size_prettysize) adds a unit: `pg_size_pretty(pg_relation_size('events'))` returns a text such as `10 MB`.
+Returns the size in bytes of a table with its indexes, or of an inverted index on a view. For a table, `pg_table_size(relation)` and `pg_total_relation_size(relation)` return the same. For a view, `pg_total_relation_size(relation)` returns the size of its inverted indexes. An index on a table has no storage of its own, so its size is `0`. [`pg_size_pretty`](#pg_size_prettysize) adds a unit: `pg_size_pretty(pg_relation_size('events'))` returns a text such as `10 MB`.
 
 #### `pg_size_pretty(size)`
 
@@ -371,7 +371,9 @@ Returns the value that the map `cases` holds for the key `value`: `switch(2, MAP
 
 #### `to_regtype(type_name)`
 
-Returns the type with the given name as a `regtype`, or `NULL` if there is none: `to_regtype('int4')` returns `integer`.
+Returns the type with the given name as a `regtype`, or `NULL` if there is none. For example, `to_regtype('int4')` returns `integer`.
+
+A type on a foreign server has no local OID. For such a type, `to_regtype` returns `NULL` and a cast to `regtype` reports that the type is on a server and has no OID.
 
 #### `txid_current()`
 

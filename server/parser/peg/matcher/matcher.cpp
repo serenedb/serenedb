@@ -18,6 +18,7 @@
 
 #include <optional>
 
+#include "iresearch/utils/bits/digits.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -103,32 +104,25 @@ static constexpr UnicodeEscapeForms UNICODE_STRING_FORMS{ERRCODE_SYNTAX_ERROR,
 
 static uint32_t ReadHexDigits(std::string_view text, idx_t& pos, idx_t digits,
                               const UnicodeEscapeForms& forms) {
-  if (pos + digits >= text.size()) {
+  const auto code_point = irs::ReadHexDigits(text.substr(pos + 1), digits);
+  if (!code_point) {
     forms.ThrowInvalid();
   }
-  uint32_t code_point = 0;
-  for (idx_t k = 1; k <= digits; k++) {
-    if (!absl::IsHexDigit(text[pos + k])) {
-      forms.ThrowInvalid();
-    }
-    code_point = (code_point << 4) | absl::HexDigitValue(text[pos + k]);
-  }
   pos += digits;
-  return code_point;
+  return *code_point;
 }
 
 template<typename NEXT>
 static idx_t CopyCodePoint(uint32_t code_point, NEXT&& next, char* target) {
-  if (code_point >= 0xD800 && code_point <= 0xDBFF) {
-    const std::optional<uint32_t> low = next();
-    if (!low || *low < 0xDC00 || *low > 0xDFFF) {
+  if (irs::utf8_utils::IsSurrogate(code_point)) {
+    const auto low = irs::utf8_utils::IsHighSurrogate(code_point)
+                       ? next()
+                       : std::optional<uint32_t>{};
+    if (!low || !irs::utf8_utils::IsLowSurrogate(*low)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("invalid Unicode surrogate pair"));
     }
-    code_point = 0x10000 + ((code_point - 0xD800) << 10) + (*low - 0xDC00);
-  } else if (code_point >= 0xDC00 && code_point <= 0xDFFF) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG("invalid Unicode surrogate pair"));
+    code_point = irs::utf8_utils::JoinSurrogates(code_point, *low);
   }
   if (code_point == 0 || code_point > 0x10FFFF) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),

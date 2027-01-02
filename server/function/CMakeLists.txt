@@ -44,7 +44,6 @@ target_sources(
         scalar/json/pg_json.cpp
         scalar/json/pretty.cpp
         scalar/json/register.cpp
-        scalar/json/serialize_plan.cpp
         scalar/json/serialize_sql.cpp
         scalar/json/strip_nulls.cpp
         scalar/json/structure.cpp
@@ -77,8 +76,9 @@ target_sources(
         scalar/timestamptz/strptime.cpp
         scalar/timestamptz/time_bucket.cpp
         scalar/timestamptz/time_zone.cpp
-        search/highlight/memory_index.cpp
         search/highlight/options.cpp
+        search/highlight/positional_match.cpp
+        search/highlight/query_matcher.cpp
         search/minhash.cpp
         search/search.cpp
         search/tokenizer_functions.cpp
@@ -258,13 +258,13 @@ sdb_unity_sources(
     function_scalar_date
     scalar/date/age.cpp
     scalar/date/civil_read.cpp
+    scalar/date/civil_write.cpp
     scalar/date/current.cpp
     scalar/date/date_diff.cpp
     scalar/date/date_part.cpp
     scalar/date/date_trunc.cpp
     scalar/date/date_trunc_bucket.cpp
     scalar/date/epoch.cpp
-    scalar/date/fast_strftime.cpp
     scalar/date/make_date.cpp
     scalar/date/strftime.cpp
     scalar/date/strftime_format.cpp
@@ -312,6 +312,7 @@ sdb_unity_sources(
     scalar/list/list_select.cpp
     scalar/list/list_sort.cpp
     scalar/list/list_transform.cpp
+    scalar/list/list_append.cpp
     scalar/list/list_value.cpp
     scalar/list/list_zip.cpp
     scalar/list/range.cpp
@@ -343,8 +344,6 @@ sdb_unity_sources(
 sdb_unity_sources(
     sereneserver
     function_scalar_string
-    scalar/string/ascii.cpp
-    scalar/string/ascii_translate.cpp
     scalar/string/bar.cpp
     scalar/string/caseconvert.cpp
     scalar/string/chr.cpp
@@ -370,7 +369,6 @@ sdb_unity_sources(
     scalar/string/printf.cpp
     scalar/string/regexp.cpp
     scalar/string/regexp/regexp_extract_all.cpp
-    scalar/string/regexp/regexp_replace_constant.cpp
     scalar/string/regexp/regexp_util.cpp
     scalar/string/regexp_escape.cpp
     scalar/string/repeat.cpp
@@ -502,6 +500,7 @@ if(SDB_TPC_EXTENSIONS)
         sereneserver
         PRIVATE
             ${CMAKE_SOURCE_DIR}/third_party/dbgen/include
+            ${CMAKE_SOURCE_DIR}/third_party/dbgen-cmake/include
             ${CMAKE_SOURCE_DIR}/third_party/dsdgen/include
     )
 endif()

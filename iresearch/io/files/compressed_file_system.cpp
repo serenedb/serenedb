@@ -11,6 +11,7 @@
 
 #include "iresearch/io/files/compressed_file_system.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <zlib.h>
@@ -461,6 +462,18 @@ void CompressedFile::AbortCompressedWrite() {
   if (child) {
     child->AbortWrite();
   }
+}
+
+std::unique_ptr<FileHandle> CompressedFileSystem::OpenCompressedFile(
+  QueryContext context, std::unique_ptr<FileHandle> handle, bool write) {
+  absl::Cleanup abort = [&] {
+    if (handle) {
+      handle->AbortWriteQuietly();
+    }
+  };
+  auto file = std::make_unique<CompressedFile>(*this, std::move(handle));
+  file->Initialize(context, write);
+  return file;
 }
 
 int64_t CompressedFileSystem::Read(FileHandle& handle, void* buffer,

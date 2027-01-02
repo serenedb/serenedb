@@ -22,6 +22,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <array>
+
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -87,33 +89,6 @@ JobBodyClause PEGTransformerFactory::TransformJobScript(
   return {.script = std::move(script), .quoted = true};
 }
 
-ParsedSchedule PEGTransformerFactory::TransformJobEvery(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> interval,
-  std::optional<std::unique_ptr<ParsedExpression>> offset,
-  std::optional<std::unique_ptr<ParsedExpression>> randomize,
-  const std::optional<bool>& concurrent) {
-  ParsedSchedule schedule{.interval = std::move(interval)};
-  if (offset) {
-    schedule.offset = std::move(*offset);
-  }
-  if (randomize) {
-    schedule.randomize = std::move(*randomize);
-  }
-  schedule.concurrent = concurrent.value_or(false);
-  return schedule;
-}
-
-ParsedSchedule PEGTransformerFactory::TransformJobAfter(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> interval,
-  std::optional<std::unique_ptr<ParsedExpression>> randomize) {
-  ParsedSchedule schedule{.interval = std::move(interval)};
-  if (randomize) {
-    schedule.randomize = std::move(*randomize);
-  }
-  schedule.kind = JobScheduleKind::AFTER;
-  return schedule;
-}
-
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformJobIntervalShort(
   PEGTransformer& transformer,
@@ -121,28 +96,10 @@ PEGTransformerFactory::TransformJobIntervalShort(
   transformer.AddDepth(units.size() - 1);
   auto result = std::move(units.front());
   for (size_t i = 1; i != units.size(); ++i) {
-    std::vector<std::unique_ptr<ParsedExpression>> operands;
-    operands.push_back(std::move(result));
-    operands.push_back(std::move(units[i]));
-    result = FunctionExpression::OfOperator("+", std::move(operands));
+    std::array operands{std::move(result), std::move(units[i])};
+    result = FunctionExpression::OfOperator("+", operands);
   }
   return result;
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformJobIntervalUnit(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> number,
-  const DatePartSpecifier& interval) {
-  return TransformIntervalLiteral(transformer, std::move(number), interval);
-}
-
-bool PEGTransformerFactory::TransformJobConcurrent(
-  PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformJobSuspended(PEGTransformer& transformer) {
-  return true;
 }
 
 }  // namespace duckdb

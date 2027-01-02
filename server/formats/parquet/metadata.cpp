@@ -40,7 +40,6 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
-#include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/optional_idx.hpp"
@@ -55,6 +54,7 @@
 #include "iresearch/vector/vector.hpp"
 #include "parquet_types.h"
 #include "server/execution/partition_info.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/formats/multi_file/data.hpp"
 #include "server/formats/multi_file/reader.hpp"
 #include "server/formats/parquet/column_schema.hpp"
@@ -103,8 +103,7 @@ struct ParquetMetadataGlobalState : public GlobalTableFunctionState {
   double GetProgress() const {
     // Not the most accurate, instantly assumes all files are done and equal
     absl::MutexLock guard(lock);
-    return static_cast<double>(scan_data.current_file_idx) /
-           static_cast<double>(files->GetTotalFileCount());
+    return Percent(scan_data.current_file_idx, files->GetTotalFileCount());
   }
 
   std::shared_ptr<MultiFileList> files;
@@ -710,11 +709,9 @@ class ParquetBloomProbeProcessor {
   bool Excludes(ParquetReader& reader,
                 const duckdb_parquet::RowGroup& row_group) const {
     D_ASSERT(!probe_constant.IsNull());
-    return hash_strategy &&
-           ParquetStatisticsUtils::BloomFilterExcludes(
-             *filter, row_group.columns[probe_column_idx], *transport,
-             *allocator, reader.root_schema->children[probe_column_idx],
-             *hash_strategy, reader, row_group.ordinal);
+    return ParquetStatisticsUtils::BloomFilterExcludes(
+      *filter, reader.root_schema->children[probe_column_idx], row_group,
+      *transport, reader);
   }
 
   std::string probe_column_name;
@@ -722,9 +719,7 @@ class ParquetBloomProbeProcessor {
   idx_t probe_column_idx = 0;
 
   std::unique_ptr<ThriftFileTransport> transport;
-  Allocator* allocator = nullptr;
   std::unique_ptr<ExpressionFilter> filter;
-  std::optional<ParquetBloomFilterHashStrategy> hash_strategy;
 };
 
 void ParquetBloomProbeProcessor::Initialize(ClientContext& context,
@@ -741,13 +736,9 @@ void ParquetBloomProbeProcessor::Initialize(ClientContext& context,
 
   transport =
     std::make_unique<ThriftFileTransport>(context, reader.GetHandle(), false);
-  allocator = &BufferAllocator::Get(context);
   filter = ExpressionFilter::CreateComparisonFilter(
     ExpressionType::COMPARE_EQUAL,
     probe_constant.CastAs(context, reader.GetColumns()[probe_column_idx].type));
-  hash_strategy = ParquetStatisticsUtils::GetBloomFilterHashStrategy(
-    reader.root_schema->children[probe_column_idx],
-    reader.GetIntervalBloomFilterVersion());
 }
 
 //===--------------------------------------------------------------------===//
@@ -876,8 +867,7 @@ struct ParquetMetadataScan {
   static double Progress(ClientContext& context,
                          const FunctionData* bind_data_p,
                          const GlobalTableFunctionState* global_state) {
-    return downCast<ParquetMetadataGlobalState>(*global_state).GetProgress() *
-           100.0;
+    return downCast<ParquetMetadataGlobalState>(*global_state).GetProgress();
   }
 
   static TableFunction Create(const char* name) {

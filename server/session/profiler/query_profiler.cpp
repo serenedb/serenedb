@@ -17,7 +17,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_replace.h>
-#include <absl/strings/str_split.h>
 
 #include <algorithm>
 #include <fstream>
@@ -39,11 +38,13 @@
 #include "server/execution/command/execute.hpp"
 #include "server/execution/explain/render_tree.hpp"
 #include "server/execution/explain/tree_renderer/base.hpp"
+#include "server/execution/explain/tree_renderer/json.hpp"
 #include "server/execution/explain/tree_renderer/text.hpp"
 #include "server/execution/explain/tree_renderer/tree_renderer.hpp"
 #include "server/execution/operator.hpp"
 #include "server/execution/scan/column_data_scan.hpp"
 #include "server/execution/scan/table_scan.hpp"
+#include "server/execution/thread_context.hpp"
 #include "server/remote/files/file_system.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/profiler/gathered_metrics.hpp"
@@ -214,6 +215,7 @@ bool QueryProfiler::OperatorRequiresProfiling(
     case PhysicalOperatorType::CROSS_PRODUCT:
     case PhysicalOperatorType::PIECEWISE_MERGE_JOIN:
     case PhysicalOperatorType::IE_JOIN:
+    case PhysicalOperatorType::SPATIAL_JOIN:
     case PhysicalOperatorType::UNION:
     case PhysicalOperatorType::CTE:
     case PhysicalOperatorType::CTE_SCAN:
@@ -221,7 +223,11 @@ bool QueryProfiler::OperatorRequiresProfiling(
     case PhysicalOperatorType::RECURSIVE_KEY_CTE:
     case PhysicalOperatorType::RECURSIVE_KEY_JOIN:
     case PhysicalOperatorType::EMPTY_RESULT:
-    case PhysicalOperatorType::EXTENSION:
+    case PhysicalOperatorType::TABLE_WRITE:
+    case PhysicalOperatorType::REMOTE_WRITE:
+    case PhysicalOperatorType::REMOTE_ROWS:
+    case PhysicalOperatorType::BUILD_INDEX:
+    case PhysicalOperatorType::MERGE_WORK:
       return true;
     default:
       return false;
@@ -515,6 +521,12 @@ void OperatorProfiler::Flush(const PhysicalOperator& phys_op) {
   }
 }
 
+void QueryProfiler::FlushOperator(ExecutionContext& context,
+                                  const PhysicalOperator& op) {
+  context.thread.profiler.Flush(op);
+  Get(context.client).Flush(context.thread.profiler);
+}
+
 void QueryProfiler::Flush(OperatorProfiler& profiler) {
   if (!profiler.IsEnabled()) {
     return;
@@ -728,20 +740,8 @@ static void ValueToJSON(JSONStringWriter& writer, const Value& val) {
     writer.StartObject();
     for (auto& child : MapValue::GetChildren(val)) {
       auto& kv = StructValue::GetChildren(child);
-      auto k = kv[0].GetValue<std::string>();
-      auto v = kv[1].GetValue<std::string>();
-      writer.Key(k);
-      std::vector<std::string_view> splits =
-        absl::StrSplit(v, "\n", absl::SkipEmpty());
-      if (splits.size() > 1) {
-        writer.StartArray();
-        for (auto& s : splits) {
-          writer.String(s);
-        }
-        writer.EndArray();
-      } else {
-        writer.String(v);
-      }
+      writer.Key(kv[0].GetValue<std::string>());
+      JSONTreeRenderer::WriteLines(writer, kv[1].GetValue<std::string>());
     }
     writer.EndObject();
     return;

@@ -1,0 +1,23 @@
+onlyif postgres
+statement ok
+CREATE FUNCTION clamp(timetz, timetz, timetz) RETURNS timetz LANGUAGE sql IMMUTABLE STRICT AS $$
+    SELECT least(greatest($1, $2), $3)
+$$;
+
+query
+SELECT hero, clamp(arrival, start_at, end_at) AS unpaused
+FROM (VALUES
+    ('Axe', TIMETZ '09:59:59.999999+05:30', TIMETZ '10:00+05:30', TIMETZ '10:05+05:30'),
+    ('Drow', '10:02:30.000001+05:30', '10:00+05:30', '10:05+05:30'),
+    ('Meepo', '10:06+05:30', '10:00+05:30', '10:05+05:30'),
+    ('Pudge', '10:09+05:30', '10:07+05:30', '10:07+05:30'),
+    ('Riki', '10:09+05:30', NULL, '10:07+05:30')
+) AS draft(hero, arrival, start_at, end_at)
+ORDER BY hero;
+----
+hero	unpaused
+Axe	10:00:00+05:30
+Drow	10:02:30.000001+05:30
+Meepo	10:05:00+05:30
+Pudge	10:07:00+05:30
+Riki	NULL

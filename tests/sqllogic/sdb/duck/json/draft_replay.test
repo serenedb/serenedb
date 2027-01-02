@@ -3,23 +3,31 @@ control substitution on
 foreach flag skip_null skip_empty skip_default format
 
 statement error
-SELECT json_serialize_plan('SELECT 0 AS hooks', ${flag} := 'false');
+SELECT json_serialize_plan('SELECT 0 AS hooks', ${flag} := 'smoke');
 ----
-db error: ERROR: json_serialize_plan: '<slt:ignore>' argument must be a boolean
+db error: ERROR: Could not convert string 'smoke' to BOOL when casting from source column <slt:ignore>
 
 
 statement error
-SELECT json_serialize_sql('SELECT 9001 AS reports', ${flag} := 'true');
+SELECT json_serialize_sql('SELECT 9001 AS reports', ${flag} := 'smoke');
 ----
-db error: ERROR: json_serialize_sql: '<slt:ignore>' argument must be a boolean
+db error: ERROR: Could not convert string 'smoke' to BOOL when casting from source column <slt:ignore>
+
+
+query
+SELECT json_serialize_plan('SELECT 0 AS hooks', ${flag} := 'false')::TEXT = json_serialize_plan('SELECT 0 AS hooks')::TEXT AS same_plan,
+       json_serialize_sql('SELECT 9001 AS reports', ${flag} := 'false')::TEXT = json_serialize_sql('SELECT 9001 AS reports')::TEXT AS same_sql;
+----
+same_plan	same_sql
+t	t
 
 
 endloop
 
 statement error
-SELECT json_serialize_plan('SELECT 322 AS gold', optimize := 'false');
+SELECT json_serialize_plan('SELECT 322 AS gold', optimize := 'smoke');
 ----
-db error: ERROR: json_serialize_plan: 'optimize' argument must be a boolean
+db error: ERROR: Could not convert string 'smoke' to BOOL when casting from source column optimize
 
 
 query

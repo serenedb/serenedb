@@ -12,6 +12,7 @@
 #pragma once
 
 #include <span>
+#include <string_view>
 
 #include "server/execution/operator.hpp"
 #include "server/planner/operator/comparison_join.hpp"
@@ -36,8 +37,10 @@ class PhysicalJoin : public CachingPhysicalOperator {
 
  public:
   bool EmptyResultIfRHSIsEmpty() const;
+  OperatorResultType JoinEmptyRight(
+    DataChunk& left, DataChunk& result, bool has_null = false,
+    optional_ptr<const std::vector<idx_t>> left_columns = nullptr) const;
 
-  static bool HasNullValues(DataChunk& chunk);
   static void ConstructSemiJoinResult(DataChunk& left, DataChunk& result,
                                       bool found_match[]);
   static void ConstructAntiJoinResult(DataChunk& left, DataChunk& result,
@@ -54,6 +57,8 @@ class PhysicalJoin : public CachingPhysicalOperator {
  public:
   static void BuildJoinPipelines(Pipeline& current, MetaPipeline& meta_pipeline,
                                  PhysicalOperator& op, bool build_rhs = true);
+  void BuildSinkBothPipelines(Pipeline& current, MetaPipeline& meta_pipeline,
+                              std::string_view joins);
   void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override {
     PhysicalJoin::BuildJoinPipelines(current, meta_pipeline, *this);
   }

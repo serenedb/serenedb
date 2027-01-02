@@ -39,6 +39,7 @@ struct GroupLimit {
   bool keys_in_order = false;
   bool needs_order = false;
   bool stays_above = false;
+  bool is_ordered = false;
   optional_idx split_column;
 
   void AddColumn(idx_t column, OrderType order_type,
@@ -49,6 +50,7 @@ struct GroupLimit {
     }
   }
   void RemoveGroup(idx_t group) {
+    is_ordered &= filter_column != group;
     const auto move_up = [&](idx_t& column) { column -= column > group; };
     absl::c_for_each(columns, move_up);
     move_up(filter_column);

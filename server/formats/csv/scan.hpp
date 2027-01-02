@@ -221,10 +221,7 @@ class CsvScan {
   void UseFilterOrder(optional_ptr<AdaptiveFilter> order) {
     pushed_filters.UseOrder(order);
   }
-  bool Park(TableFunctionInput& input) {
-    return reserved && !started && global.ranges->Park(range, input);
-  }
-  ~CsvScan();
+  bool Park(TableFunctionInput& input) { return reader.taken.Park(input); }
 
   void Start(idx_t range);
   bool Scan(DataChunk& output, idx_t max_rows = STANDARD_VECTOR_SIZE,
@@ -316,8 +313,10 @@ class CsvScan {
   void ApplyCopyDefaults(DataChunk& output,
                          idx_t only = DConstants::INVALID_INDEX);
   CSVError CopyRowError(const CsvRow& row, const CsvRowError& error);
+  // Marks the row as failed. Returns whether it was not yet.
+  bool Fail(idx_t row);
   void ReportRow(idx_t row_idx, const CsvRow& row,
-                 std::vector<CsvRowError>& errors);
+                 std::vector<CsvRowError>& errors, bool first_of_row = true);
   void Report(idx_t row, CSVError& error, bool force);
   void FlushCasts(idx_t from, idx_t count, DataChunk& output, bool late,
                   bool filter_pass, idx_t only = DConstants::INVALID_INDEX);
@@ -336,7 +335,6 @@ class CsvScan {
   idx_t base = 0;
   bool done = true;
   bool started = false;
-  bool reserved = false;
   bool cutting = false;
   bool counting = false;
   bool chunk_open = false;

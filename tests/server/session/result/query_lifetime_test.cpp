@@ -20,8 +20,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
-#include <absl/synchronization/notification.h>
-#include <absl/time/time.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -50,6 +48,7 @@
 #include "server/session/result/query_result_stream.hpp"
 #include "server/session/result/retained_result_collection.hpp"
 #include "server/session/result/unit.hpp"
+#include "tests/server/check_result.hpp"
 
 namespace duckdb {
 namespace {
@@ -165,16 +164,7 @@ TEST(QueryLifetimeTest, UndecidedResultWaitsForItsConsumer) {
   result->ThrowIfError();
   auto& buffer = result->GetBufferedData();
   EXPECT_EQ(buffer.Lifetime(), ResultLifetime::UNDECIDED);
-  auto state = QueryResultState::NOT_READY;
-  while (!IsObservable(state)) {
-    auto wake = std::make_shared<absl::Notification>();
-    state = result->ExecuteTask([wake] { wake->Notify(); });
-    if (state == QueryResultState::BLOCKED ||
-        state == QueryResultState::NO_TASKS_AVAILABLE) {
-      ASSERT_TRUE(wake->WaitForNotificationWithTimeout(absl::Seconds(10)));
-    }
-  }
-  ASSERT_EQ(state, QueryResultState::READY);
+  ASSERT_EQ(test::RunUntilObservable(*result), QueryResultState::READY);
   EXPECT_TRUE(buffer.WaitsOnConsumer());
   EXPECT_EQ(result->ExecuteTask(), QueryResultState::READY);
   EXPECT_EQ(result->ExecuteTask(), QueryResultState::READY);

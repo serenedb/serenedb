@@ -42,6 +42,7 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -58,6 +59,7 @@
 #include "server/catalog/view.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/function/types/pg_lsn.hpp"
+#include "server/network/pg/wire.hpp"
 #include "server/parser/sql_utils.hpp"
 #include "server/planner/relation/plan.hpp"
 #include "server/replication/change_batch.hpp"
@@ -82,12 +84,6 @@ constexpr int64_t kGroupMicros = 100000;
 int64_t SteadyMicros() {
   return std::chrono::duration_cast<std::chrono::microseconds>(
            std::chrono::steady_clock::now().time_since_epoch())
-    .count();
-}
-
-int64_t NowMicros() {
-  return std::chrono::duration_cast<std::chrono::microseconds>(
-           std::chrono::system_clock::now().time_since_epoch())
     .count();
 }
 
@@ -174,7 +170,8 @@ void PgReplicationClient::RunClient() {
       _sync_failed.store(true, std::memory_order_release);
       streaming = false;
     }
-    streaming = streaming && !Interrupted() && StartReplication();
+    streaming =
+      streaming && !Interrupted() && ReconnectForStream() && StartReplication();
     _streaming.store(streaming, std::memory_order_release);
     if (streaming) {
       ScopedJob apply{[this] { ReplicationLoop(); }};
@@ -449,6 +446,14 @@ void PgReplicationClient::MarkSynced(const SyncTable& table, uint64_t lsn) {
   synced.position = lsn;
 }
 
+bool PgReplicationClient::ReconnectForStream() {
+  if (_sync_tables.empty()) {
+    return true;
+  }
+  _target.connection.hosts = {_publisher.Host()};
+  return Connect();
+}
+
 bool PgReplicationClient::StartReplication() {
   const auto version = _publisher.ServerVersion();
   const bool streaming = _target.streaming && version >= 14;
@@ -646,32 +651,32 @@ void PgReplicationClient::Feeder() {
 }
 
 bool PgReplicationClient::Receive(std::string_view payload, bool in_place) {
-  _last_receipt_time.store(NowMicros(), std::memory_order_relaxed);
+  _last_receipt_time.store(duckdb::Timestamp::GetCurrentTimestamp().value,
+                           std::memory_order_relaxed);
   _last_activity = SteadyMicros();
   const auto record_lsn = [&](uint64_t lsn) {
     if (lsn > _received_lsn.load(std::memory_order_relaxed)) {
       _received_lsn.store(lsn, std::memory_order_relaxed);
     }
   };
-  if (payload[0] == 'k' && payload.size() >= 18) {
-    record_lsn(absl::big_endian::Load64(payload.data() + 1));
-    _last_send_time.store(
-      static_cast<int64_t>(absl::big_endian::Load64(payload.data() + 9)) +
-        kPgEpochMicros,
-      std::memory_order_relaxed);
-    SendFeedback(false, payload[17] != 0);
+  irs::pg::WireReader reader{payload};
+  const auto kind = reader.Read<char>();
+  if (kind != 'k' && kind != 'w') {
     return true;
   }
-  if (payload[0] != 'w' || payload.size() <= 25) {
+  const auto start = reader.Read<uint64_t>();
+  const auto end = kind == 'w' ? reader.Read<uint64_t>() : start;
+  const auto sent = reader.Read<int64_t>();
+  if (reader.Rest().empty()) {
     return true;
   }
-  record_lsn(std::max(absl::big_endian::Load64(payload.data() + 1),
-                      absl::big_endian::Load64(payload.data() + 9)));
-  _last_send_time.store(
-    static_cast<int64_t>(absl::big_endian::Load64(payload.data() + 17)) +
-      kPgEpochMicros,
-    std::memory_order_relaxed);
-  const auto message = payload.substr(25);
+  record_lsn(std::max(start, end));
+  _last_send_time.store(sent + kPgEpochMicros, std::memory_order_relaxed);
+  if (kind == 'k') {
+    SendFeedback(false, reader.Read<char>() != 0);
+    return true;
+  }
+  const auto message = reader.Rest();
   try {
     switch (message.front()) {
       case 'S': {
@@ -692,6 +697,7 @@ bool PgReplicationClient::Receive(std::string_view payload, bool in_place) {
         const auto commit =
           std::get<StreamCommitMessage>(DecodePgOutput(message));
         if (_eager_xid == commit.xid) {
+          _commit_lsn = commit.end_lsn;
           _eager_xid.reset();
           _txn_open = false;
           _spools.erase(commit.xid);
@@ -707,6 +713,7 @@ bool PgReplicationClient::Receive(std::string_view payload, bool in_place) {
           _subxacts.erase(commit.xid);
           return true;
         }
+        _commit_lsn = commit.end_lsn;
         return (!_eager_xid || CancelEager()) &&
                ReplayStream(commit.xid, commit);
       }
@@ -740,13 +747,18 @@ bool PgReplicationClient::Receive(std::string_view payload, bool in_place) {
         break;
     }
     if (!_streamed_xid) {
-      const bool ok =
-        (message.front() != 'B' || !_eager_xid || CancelEager()) &&
-        Enqueue(message, false, in_place);
-      if (message.front() == 'B' || message.front() == 'C') {
-        _txn_open = message.front() == 'B';
+      if ((message.front() == 'B' && _eager_xid && !CancelEager()) ||
+          !Enqueue(message, false, in_place)) {
+        return false;
       }
-      return ok;
+      if (message.front() == 'B') {
+        _txn_open = true;
+      } else if (message.front() == 'C') {
+        _commit_lsn =
+          std::get<CommitMessage>(_outboxes[_staging].messages.back()).end_lsn;
+        _txn_open = false;
+      }
+      return true;
     }
     bool ok = true;
     auto& spool = _spools.at(*_streamed_xid);
@@ -815,28 +827,30 @@ void PgReplicationClient::SendFeedback(bool reply, bool force) {
     return;
   }
   const auto received = _received_lsn.load(std::memory_order_relaxed);
-  auto flushed = _flushed_lsn.load(std::memory_order_relaxed);
-  const bool pending = _in_flight && !_stream.IsDrained();
-  if (!pending && _outboxes[_staging].messages.empty() &&
-      _apply_idle.load(std::memory_order_acquire) && !_streamed_xid &&
-      _spools.empty() && received > flushed) {
-    flushed = received;
-  }
-  if (!force && !reply && flushed == _reported_flush) {
+  const auto flushed = _flushed_lsn.load(std::memory_order_relaxed);
+  const auto last = _confirmed_lsn.load(std::memory_order_relaxed);
+  const bool receiving = _streamed_xid || (_txn_open && !_eager_xid);
+  const auto confirmed = std::max(last, receiving || flushed < _commit_lsn
+                                          ? flushed
+                                          : std::max(flushed, received));
+  if (!force && confirmed == last) {
     return;
   }
-  _reported_flush = flushed;
+  _confirmed_lsn.store(confirmed, std::memory_order_relaxed);
   std::array<char, 34> body{};
   body[0] = 'r';
   absl::big_endian::Store64(body.data() + 1, received);
-  absl::big_endian::Store64(body.data() + 9, flushed);
-  absl::big_endian::Store64(body.data() + 17, flushed);
+  absl::big_endian::Store64(body.data() + 9, confirmed);
+  absl::big_endian::Store64(body.data() + 17, confirmed);
   absl::big_endian::Store64(
-    body.data() + 25, static_cast<uint64_t>(NowMicros() - kPgEpochMicros));
+    body.data() + 25,
+    static_cast<uint64_t>(duckdb::Timestamp::GetCurrentTimestamp().value -
+                          kPgEpochMicros));
   body[33] = reply ? 1 : 0;
   if (_publisher.PutCopyData({body.data(), body.size()}) &&
       _publisher.Flush()) {
-    _latest_end_time.store(NowMicros(), std::memory_order_relaxed);
+    _latest_end_time.store(duckdb::Timestamp::GetCurrentTimestamp().value,
+                           std::memory_order_relaxed);
   }
 }
 
@@ -850,23 +864,13 @@ void PgReplicationClient::ReplicationLoop() {
     return PassThrough(message);
   };
   _connection_ctx->SetSideChannel(&_batch);
-  uint64_t reported = _flushed_lsn.load(std::memory_order_relaxed);
   for (;;) {
     while (!_stream.Ready() && !Interrupted()) {
-      if (!InBlock()) {
-        _apply_idle.store(true, std::memory_order_release);
-        if (const auto flushed = _flushed_lsn.load(std::memory_order_relaxed);
-            flushed != reported) {
-          reported = flushed;
-          _publisher.Wake();
-        }
-      }
       _stream.Wait();
     }
     if (Interrupted()) {
       return;
     }
-    _apply_idle.store(false, std::memory_order_release);
     bool ok = false;
     try {
       const auto* message = _stream.Current();
@@ -1192,6 +1196,7 @@ bool PgReplicationClient::FlushCommit() {
   }
   if (_pending_lsn > _flushed_lsn.load(std::memory_order_relaxed)) {
     _flushed_lsn.store(_pending_lsn, std::memory_order_relaxed);
+    _publisher.Wake();
   }
   return true;
 }
@@ -1295,7 +1300,9 @@ bool PgReplicationClient::RunBatch() {
     error = irs::pg::ToSqlError(ex);
   }
   if (!affected) {
-    if (error.errcode == ERRCODE_UNIQUE_VIOLATION && shape.op != 'D') {
+    if (error.errcode == ERRCODE_UNIQUE_VIOLATION && shape.op != 'D' &&
+        error.schema == relation.name.schema &&
+        error.table == relation.name.name) {
       const bool insert = shape.op == 'I';
       std::string_view conflict = insert ? "insert_exists" : "update_exists";
       if (retained && MultipleUniqueConflicts(*retained)) {

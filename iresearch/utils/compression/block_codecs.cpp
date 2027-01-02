@@ -61,34 +61,25 @@ uInt StreamStep(idx_t size) {
 }
 
 struct LevelRange {
-  const char* codec;
   int minimum;
   int maximum;
 };
 
-bool TryGetLevelRange(BlockCodec codec, LevelRange& range) {
+std::optional<LevelRange> LevelsOf(BlockCodec codec) {
   switch (codec) {
     case BlockCodec::DEFLATE:
-      range = {"deflate", Z_NO_COMPRESSION, Z_BEST_COMPRESSION};
-      return true;
     case BlockCodec::GZIP:
-      range = {"gzip", Z_NO_COMPRESSION, Z_BEST_COMPRESSION};
-      return true;
     case BlockCodec::ZLIB:
-      range = {"zlib", Z_NO_COMPRESSION, Z_BEST_COMPRESSION};
-      return true;
+      return LevelRange{Z_NO_COMPRESSION, Z_BEST_COMPRESSION};
     case BlockCodec::ZSTD:
-      range = {"zstd", ZSTD_minCLevel(), ZSTD_maxCLevel()};
-      return true;
+      return LevelRange{ZSTD_minCLevel(), ZSTD_maxCLevel()};
     case BlockCodec::LZ4:
     case BlockCodec::LZ4_FRAME:
-      range = {"lz4", 1 - LZ4_ACCELERATION_MAX, LZ4HC_CLEVEL_MAX};
-      return true;
+      return LevelRange{1 - LZ4_ACCELERATION_MAX, LZ4HC_CLEVEL_MAX};
     case BlockCodec::BROTLI:
-      range = {"brotli", BROTLI_MIN_QUALITY, BROTLI_MAX_QUALITY};
-      return true;
+      return LevelRange{BROTLI_MIN_QUALITY, BROTLI_MAX_QUALITY};
     default:
-      return false;
+      return std::nullopt;
   }
 }
 
@@ -408,12 +399,12 @@ bool BlockDecompressor::Lz4Hadoop(const_data_ptr_t src, idx_t src_size,
 
 namespace {
 
-struct BlockCodecName {
-  const char* name;
+struct CodecOption {
+  std::string_view name;
   BlockCodec codec;
 };
 
-constexpr BlockCodecName BLOCK_CODEC_NAMES[] = {
+constexpr CodecOption kCodecOptions[] = {
   {"gzip", BlockCodec::GZIP},           {"deflate", BlockCodec::DEFLATE},
   {"snappy", BlockCodec::SNAPPY},       {"zstd", BlockCodec::ZSTD},
   {"zstandard", BlockCodec::ZSTD},      {"lz4_raw", BlockCodec::LZ4},
@@ -422,22 +413,43 @@ constexpr BlockCodecName BLOCK_CODEC_NAMES[] = {
 
 }  // namespace
 
+std::string_view BlockCodecName(BlockCodec codec) {
+  switch (codec) {
+    case BlockCodec::DEFLATE:
+    case BlockCodec::ZLIB:
+      return "deflate";
+    case BlockCodec::GZIP:
+      return "gzip";
+    case BlockCodec::SNAPPY:
+      return "snappy";
+    case BlockCodec::ZSTD:
+      return "zstd";
+    case BlockCodec::LZ4:
+    case BlockCodec::LZ4_FRAME:
+    case BlockCodec::LZ4_HADOOP:
+      return "lz4";
+    case BlockCodec::BROTLI:
+      return "brotli";
+  }
+  std::unreachable();
+}
+
 std::optional<BlockCodec> ParseBlockCodecOption(
-  const std::string& value, std::initializer_list<BlockCodec> allowed,
+  const std::string& value, std::span<const BlockCodec> allowed,
   std::string_view format) {
   const FileCompressionType compression(value);
   if (compression.IsUncompressed()) {
     return std::nullopt;
   }
   const auto& name = compression.ToString();
-  for (const auto& entry : BLOCK_CODEC_NAMES) {
+  for (const auto& entry : kCodecOptions) {
     if (name == entry.name && absl::c_linear_search(allowed, entry.codec)) {
       return entry.codec;
     }
   }
   std::vector<std::string_view> names{"uncompressed"};
   for (const auto codec : allowed) {
-    for (const auto& entry : BLOCK_CODEC_NAMES) {
+    for (const auto& entry : kCodecOptions) {
       if (entry.codec == codec && !absl::c_linear_search(names, entry.name)) {
         names.emplace_back(entry.name);
       }
@@ -463,8 +475,7 @@ int ParseBlockLevelOption(std::optional<BlockCodec> codec,
 }
 
 bool BlockCompressor::TakesLevel(BlockCodec codec) {
-  LevelRange range;
-  return TryGetLevelRange(codec, range);
+  return static_cast<bool>(LevelsOf(codec));
 }
 
 int BlockCompressor::CheckLevel(BlockCodec codec,
@@ -472,16 +483,16 @@ int BlockCompressor::CheckLevel(BlockCodec codec,
   if (!level) {
     return DEFAULT_LEVEL;
   }
-  LevelRange range;
-  if (!TryGetLevelRange(codec, range)) {
+  const auto levels = LevelsOf(codec);
+  if (!levels) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("This block codec takes no compression level"));
   }
-  if (*level < range.minimum || *level > range.maximum) {
+  if (*level < levels->minimum || *level > levels->maximum) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("Compression level for ", range.codec, " must be between ",
-              range.minimum, " and ", range.maximum));
+      ERR_MSG("Compression level for ", BlockCodecName(codec),
+              " must be between ", levels->minimum, " and ", levels->maximum));
   }
   return static_cast<int>(*level);
 }
@@ -840,26 +851,6 @@ bool IsZlibHeader(const_data_ptr_t in, idx_t size) {
   return size < 2 || (cmf * 256 + in[1]) % 31 == 0;
 }
 
-const char* CodecName(BlockCodec codec) {
-  switch (codec) {
-    case BlockCodec::GZIP:
-      return "gzip";
-    case BlockCodec::ZLIB:
-    case BlockCodec::DEFLATE:
-      return "deflate";
-    case BlockCodec::ZSTD:
-      return "zstd";
-    case BlockCodec::BROTLI:
-      return "brotli";
-    case BlockCodec::LZ4_FRAME:
-      return "lz4";
-    case BlockCodec::SNAPPY:
-      return "snappy";
-    default:
-      return "block";
-  }
-}
-
 size_t CheckLz4(size_t ret) {
   if (LZ4F_isError(ret)) {
     THROW_SQL_ERROR(
@@ -917,7 +908,7 @@ BlockStreamDecoder::BlockStreamDecoder(BlockCodec codec_p) : codec(codec_p) {
     default:
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG("The ", CodecName(codec), " codec has no stream decoder"));
+        ERR_MSG("The ", BlockCodecName(codec), " codec has no stream decoder"));
   }
 }
 
@@ -1170,7 +1161,7 @@ BlockStreamEncoder::BlockStreamEncoder(BlockCodec codec_p, int level_p)
     default:
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG("The ", CodecName(codec), " codec has no stream encoder"));
+        ERR_MSG("The ", BlockCodecName(codec), " codec has no stream encoder"));
   }
 }
 
@@ -1230,16 +1221,16 @@ void BlockStreamEncoder::Deflate(std::span<const data_t> input, bool finish,
       ret = deflate(&stream, flush);
       if (ret != Z_OK && ret != Z_STREAM_END && ret != Z_BUF_ERROR) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG("Failed to compress a ", CodecName(codec),
+                        ERR_MSG("Failed to compress a ", BlockCodecName(codec),
                                 " stream: ", zError(ret)));
       }
       return STREAM_OUT_BLOCK - stream.avail_out;
     });
   } while (ret != Z_BUF_ERROR && stream.avail_out == 0);
   if (stream.avail_in != 0) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("A ", CodecName(codec), " stream did not consume its input"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("A ", BlockCodecName(codec),
+                            " stream did not consume its input"));
   }
 }
 

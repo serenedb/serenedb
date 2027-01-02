@@ -16,6 +16,7 @@
 
 #include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/scan/row_group_reorderer.hpp"
@@ -128,6 +129,7 @@ void IcebergScanPlanner::InitializeView(absl::MutexLock& guard) const {
     delete_manifest_matches.push_back(matches);
     has_matching_deletes |= matches;
   }
+  delete_entry_matches.resize(delete_manifests.size());
   has_matching_delete_manifests.store(has_matching_deletes);
   view_initialized = true;
 }
@@ -177,14 +179,6 @@ optional_ptr<const BoundIcebergManifestEntry> IcebergScanPlanner::GetDataFile(
       auto& manifest_entry =
         batch.entries[data_view_cursor.current_batch_offset];
       auto& data_file = manifest_entry.data_file;
-      IcebergPartition partition{manifest_file.partition_spec_id,
-                                 data_file.partition_info};
-      if (auto open_path = GetOpenPath(data_file.file_path);
-          open_path != data_file.file_path) {
-        shared_state->data_file_partitions[std::move(open_path)] = partition;
-      }
-      shared_state->data_file_partitions[data_file.file_path] =
-        std::move(partition);
       auto bound_entry = bound_manifest.BindEntry(manifest_entry);
       if (manifest_entry.status == IcebergManifestEntryStatusType::DELETED) {
         continue;
@@ -286,7 +280,7 @@ IcebergScanPlanner::GetPartitionConstants(idx_t file_id) const {
   EnsureScanOrderApplied(guard);
   const auto& entry = data_manifest_entries.at(file_id);
   return IcebergPartitionConstants::Resolve(
-    CreateDataFileDescriptor(entry).partition_spec_id,
+    data_manifests[entry.manifest_file_idx].entry.file.partition_spec_id,
     entry.entry.data_file.partition_info, GetMetadata(), GetSchema());
 }
 
@@ -372,14 +366,26 @@ void IcebergScanPlanner::GetStatistics(
 
 IcebergPartition IcebergScanPlanner::GetPartitionForDataFile(
   std::string_view file_path) const {
+  SDB_ASSERT(!GetOptions().allow_moved_paths);
   absl::MutexLock guard(shared_state->lock);
-  auto entry = shared_state->data_file_partitions.find(file_path);
-  if (entry != shared_state->data_file_partitions.end()) {
-    return entry->second;
+  auto& partitions = shared_state->data_file_partitions;
+  if (partitions.empty()) {
+    InitializeView(guard);
+    FinishScanTasks(guard);
+    for (const auto& manifest : data_manifests) {
+      for (const auto& entry : manifest.entry.GetManifestEntries()) {
+        if (entry.status != IcebergManifestEntryStatusType::DELETED) {
+          partitions.try_emplace(entry.data_file.file_path,
+                                 manifest.entry.file.partition_spec_id,
+                                 entry.data_file.partition_info);
+        }
+      }
+    }
   }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-    ERR_MSG("Could not find data file '", file_path, "' in manifest entries"));
+  const auto entry = partitions.find(file_path);
+  SDB_ENSURE(entry != partitions.end(), "Could not find data file '", file_path,
+             "' in manifest entries");
+  return entry->second;
 }
 
 std::vector<IcebergDeleteFile> IcebergScanPlanner::ResolveApplicableDeleteFiles(
@@ -421,11 +427,18 @@ std::vector<IcebergDeleteFile> IcebergScanPlanner::ResolveApplicableDeleteFiles(
                 " is out of bounds for manifest ", delete_file.manifest_idx));
     }
     auto& delete_entry = entries[delete_file.entry_idx];
-    if (IcebergDeletePlanner::DeleteEntryMatchesFilters(
-          delete_context, pruner, delete_file.manifest_idx, delete_entry) &&
-        IcebergDeletePlanner::DeleteEntryAppliesToDataFile(
-          delete_context, pruner, delete_file.manifest_idx, delete_entry,
-          data_manifest_entry)) {
+    auto& entry_matches = delete_entry_matches[delete_file.manifest_idx];
+    if (entry_matches.size() < entries.size()) {
+      entry_matches.resize(entries.size());
+    }
+    auto& matches = entry_matches[delete_file.entry_idx];
+    if (!matches) {
+      matches = IcebergDeletePlanner::DeleteEntryMatchesFilters(
+        delete_context, pruner, delete_file.manifest_idx, delete_entry);
+    }
+    if (*matches && IcebergDeletePlanner::DeleteEntryAppliesToDataFile(
+                      delete_context, pruner, delete_file.manifest_idx,
+                      delete_entry, data_manifest_entry)) {
       auto& applicable = result.emplace_back(delete_entry.data_file);
       applicable.file_path = GetOpenPath(std::move(applicable.file_path));
       applicable.sequence_number =

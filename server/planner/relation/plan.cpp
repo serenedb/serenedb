@@ -291,6 +291,7 @@ duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
       table, RowRules{context, scope, table}, std::move(insert.types),
       insert.estimated_cardinality, insert.return_chunk, order,
       insert.row_id_handling);
+    irs::utils::downCast<SereneDBSearchInsert>(result).Return(insert);
     result.children.emplace_back(child);
     ShareScanPayloads(child);
     return result;
@@ -314,6 +315,7 @@ duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
     insert.estimated_cardinality, insert.return_chunk, order,
     insert.row_id_handling, replace, in_place,
     std::move(insert.conflict_target), std::move(patched));
+  irs::utils::downCast<SereneDBSearchInsert>(result).Return(insert);
   result.children.emplace_back(child);
   return result;
 }
@@ -373,6 +375,17 @@ std::vector<std::unique_ptr<duckdb::Expression>> RowIdReferences(
   return result;
 }
 
+std::vector<std::unique_ptr<duckdb::Expression>> PassedReferences(
+  const duckdb::LogicalMergeInto& merge) {
+  std::vector<std::unique_ptr<duckdb::Expression>> result;
+  result.reserve(merge.passed.size());
+  for (const auto& type : merge.passed) {
+    result.push_back(std::make_unique<duckdb::BoundReferenceExpression>(
+      type, merge.passed_start + result.size()));
+  }
+  return result;
+}
+
 std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
   duckdb::ClientContext& context, duckdb::PhysicalPlanGenerator& planner,
   duckdb::LogicalMergeInto& merge, duckdb::PhysicalOperator& input,
@@ -389,8 +402,21 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
     value = duckdb::BoundCastExpression::AddCastToType(
       context, std::move(value), *row_types[in_row]);
   };
-  const auto plan = [&](duckdb::LogicalOperator& write,
+  const auto carry =
+    [&](std::vector<std::unique_ptr<duckdb::Expression>> columns) {
+      if (!result->shared.empty()) {
+        for (auto& column : columns) {
+          auto carried = std::make_unique<duckdb::BoundReferenceExpression>(
+            column->GetReturnType(), result->shared.size());
+          result->shared.push_back(std::exchange(column, std::move(carried)));
+        }
+      }
+      result->expressions.append_range(std::views::as_rvalue(columns));
+    };
+  const auto plan = [&](duckdb::LogicalWrite& write,
                         duckdb::PhysicalOperator& source) {
+    write.return_chunk = merge.return_chunk;
+    write.passed = merge.passed;
     write.estimated_cardinality = merge.estimated_cardinality;
     write.ResolveOperatorTypes();
     result->op = PlanWrite(context, planner, merge.relation, write, source);
@@ -414,18 +440,15 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
             value->GetReturnType(), result->expressions.size()));
         result->expressions.push_back(std::move(value));
       }
-      auto row_ids = RowIdReferences(merge, input);
-      if (!result->shared.empty()) {
-        for (auto& row_id : row_ids) {
-          auto passed = std::make_unique<duckdb::BoundReferenceExpression>(
-            row_id->GetReturnType(), result->shared.size());
-          result->shared.push_back(std::exchange(row_id, std::move(passed)));
-        }
+      for (size_t i = 0; i != merge.passed.size(); ++i) {
+        update.expressions.push_back(
+          std::make_unique<duckdb::BoundReferenceExpression>(
+            merge.passed[i], result->expressions.size() + i));
       }
-      absl::c_move(row_ids, std::back_inserter(result->expressions));
+      carry(PassedReferences(merge));
+      carry(RowIdReferences(merge, input));
       auto& source = PlanMergeActionSource(planner, input, condition, *result);
       update.columns = std::move(action.columns);
-      update.return_chunk = merge.return_chunk;
       update.row_id_handling = merge.row_id_handling;
       update.update_is_del_and_insert = action.update_is_del_and_insert;
       update.update_column_count = action.update_column_count;
@@ -437,7 +460,6 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
       duckdb::LogicalDelete del{merge.relation, merge.scope,
                                 duckdb::TableIndex{0}};
       del.expressions = RowIdReferences(merge, input);
-      del.return_chunk = merge.return_chunk;
       del.row_id_handling = merge.row_id_handling;
       del.return_columns.reserve(merge.delete_return_columns.size());
       for (const auto column : merge.delete_return_columns) {
@@ -450,6 +472,8 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
           std::make_unique<duckdb::BoundReferenceExpression>(
             input.types[column], column));
       }
+      absl::c_move(PassedReferences(merge),
+                   std::back_inserter(del.expressions));
       plan(del, source);
       break;
     }
@@ -459,18 +483,19 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
                 action.columns.empty() ? i : action.columns[i].index);
       }
       result->expressions = std::move(action.expressions);
+      carry(PassedReferences(merge));
       auto& source = PlanMergeActionSource(planner, input, condition, *result);
       duckdb::LogicalInsert insert{merge.relation, merge.scope,
                                    duckdb::TableIndex{0}};
       insert.columns = std::move(action.columns);
-      insert.return_chunk = merge.return_chunk;
       insert.row_id_handling = merge.row_id_handling;
       plan(insert, source);
       if (std::holds_alternative<LocalRelation>(merge.relation)) {
-        irs::utils::downCast<SereneDBSearchInsert>(*result->op)
-          .MarkMergeInsert(action.on_conflict_update
-                             ? search::KeyConflict::UpsertUpdate
-                             : search::KeyConflict::Upsert);
+        auto& inserts = irs::utils::downCast<SereneDBSearchInsert>(*result->op);
+        inserts.MarkMergeInsert();
+        if (action.on_conflict_update) {
+          inserts.MarkUpserted(merge.conflict_target);
+        }
       }
       break;
     }
@@ -843,7 +868,8 @@ duckdb::PhysicalOperator& PlanMerge(duckdb::ClientContext& context,
   return planner.Make<duckdb::PhysicalMergeInto>(
     std::move(merge.types), child, std::move(actions), merge.row_id_start,
     merge.source_marker, !serialize && !merge.return_chunk, merge.return_chunk,
-    serialize, local ? local->object->header.oid : catalog::Oid{0});
+    merge.passed.size(), serialize,
+    local ? local->object->header.oid : catalog::Oid{0});
 }
 
 }  // namespace sdb::connector

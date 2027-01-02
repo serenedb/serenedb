@@ -1,0 +1,51 @@
+control substitution on
+
+statement ok
+COPY (SELECT id, [id, 0, 0]::FLOAT[3] AS spot,
+             CASE WHEN id > 3000 AND id % 500 = 0 THEN 'Riki' ELSE 'Meepo' END AS hero
+      FROM range(1, 4501) t(id))
+TO '${__TEST_DIR__}/jungle.parquet' (FORMAT parquet);
+
+statement ok
+CREATE VIEW jungle AS
+SELECT id, spot::FLOAT[3] AS spot, hero
+FROM read_parquet('${__TEST_DIR__}/jungle.parquet');
+
+onlyif serenedb
+statement ok
+CREATE INDEX track ON jungle USING inverted(spot hnsw (metric = 'l2', quant = 'none'));
+
+skipif serenedb
+statement ok
+CREATE VIEW track AS SELECT * FROM jungle;
+
+onlyif serenedb
+statement ok
+SET SESSION sdb_ann_force_exact = true;
+
+query
+SELECT id, hero FROM track WHERE hero = 'Riki'
+ORDER BY spot <-> [0, 0, 0]::FLOAT[3] LIMIT 2 OFFSET 1;
+----
+id	hero
+4000	Riki
+4500	Riki
+
+query
+SELECT id, hero FROM track WHERE hero = 'Riki'
+ORDER BY spot <-> [4500, 0, 0]::FLOAT[3] LIMIT 5;
+----
+id	hero
+4500	Riki
+4000	Riki
+3500	Riki
+
+query
+SELECT id FROM track WHERE hero = 'Bounty Hunter'
+ORDER BY spot <-> [2500.25, 0, 0]::FLOAT[3] LIMIT 1;
+----
+id
+
+onlyif serenedb
+statement ok
+RESET sdb_ann_force_exact;

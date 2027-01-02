@@ -1,4 +1,4 @@
-DropStatement <- 'DROP' DropEntries DropBehavior?
+DropInfo <- 'DROP' DropEntries cascade:DropBehavior?
 
 DropEntries <-
 	DropTable /
@@ -7,7 +7,7 @@ DropEntries <-
 	DropSchema /
 	DropIndex /
 	DropSequence /
-	DropCollation /
+	_:DropCollation /
 	DropType /
 	DropNamed /
 	DropSecret /
@@ -15,32 +15,29 @@ DropEntries <-
 	DropPlace /
 	DropDatabase /
 	DropRole /
-	DropPolicy
+	_:DropPolicy
 
-DropTable <- TableOrView IfExists? List(BaseTableName)
+DropTable <- type:TableOrView if_exists:IfExists? objects:List(BaseTableName)
 TableOrView <- 'TABLE' / 'VIEW'
-DropMacroTable <- 'MACRO' 'TABLE' IfExists? List(RoutineSignature)
-DropFunction <- RoutineOrMacro IfExists? List(RoutineSignature)
+DropMacroTable <- type=TableMacro:('MACRO' 'TABLE') if_exists:IfExists? objects:List(RoutineSignature)
+DropFunction <- type:RoutineOrMacro if_exists:IfExists? objects:List(RoutineSignature)
 RoutineOrMacro <- 'MACRO' / 'FUNCTION' / 'PROCEDURE' / 'ROUTINE'
-DropSchema <- 'SCHEMA' IfExists? List(QualifiedName)
-DropIndex <- 'INDEX' IfExists? List(QualifiedIndexName)
-QualifiedIndexName <- CatalogReservedSchemaIndex / SchemaReservedIndex / QualifiedIndexNameString
-QualifiedIndexNameString <- IndexName
-SchemaReservedIndex <- SchemaQualification ReservedIndexName
-CatalogReservedSchemaIndex <- CatalogQualification ReservedSchemaQualification+ ReservedIndexName
-DropSequence <- 'SEQUENCE' IfExists? List(QualifiedSequenceName)
+DropSchema <- type=Schema:'SCHEMA' if_exists:IfExists? objects:List(QualifiedName)
+DropIndex <- type=Index:'INDEX' if_exists:IfExists? objects:List(QualifiedIndexName)
+QualifiedIndexName <- CatalogReservedSchemaIdentifier / SchemaReservedIdentifier / QualifiedIndexNameString
+QualifiedIndexNameString <- Identifier
+DropSequence <- type=Sequence:'SEQUENCE' if_exists:IfExists? objects:List(QualifiedSequenceName)
 DropCollation <- 'COLLATION' IfExists? List(CollationName)
-DropType <- TypeOrDomain IfExists? List(QualifiedTypeName)
+DropType <- type:TypeOrDomain if_exists:IfExists? objects:List(QualifiedTypeName)
 TypeOrDomain <- 'TYPE' / 'DOMAIN'
-DropNamed <- JobOrDictionary IfExists? List(QualifiedName)
+DropNamed <- type:JobOrDictionary if_exists:IfExists? objects:List(QualifiedName)
 JobOrDictionary <- ('TEXT' 'SEARCH' 'DICTIONARY') / 'JOB'
-DropSecret <- Persistence? 'SECRET' IfExists? SecretName
-DropTrigger <- 'TRIGGER' IfExists? TriggerName 'ON' BaseTableName
-DropPlace <- DroppedPlaceType IfExists? List(PlaceName)
-DroppedPlaceType <- 'SERVER' / 'TABLESPACE' / 'SUBSCRIPTION'
-DropDatabase <- 'DATABASE' IfExists? PlaceName DropDatabaseForce?
+DropSecret <- persistent:Persistence? type=Secret:'SECRET' if_exists:IfExists? objects:SecretName
+DropTrigger <- type=Trigger:'TRIGGER' if_exists:IfExists? objects:TriggerName 'ON' table:BaseTableName
+DropPlace <- type:OtherPlaceType if_exists:IfExists? objects:List(PlaceName)
+DropDatabase <- type=Database:'DATABASE' if_exists:IfExists? objects:PlaceName force:DropDatabaseForce?
 DropDatabaseForce <- 'WITH'? '(' 'FORCE' ')'
-DropRole <- RoleOrUser IfExists? List(OwnerRoleSpec)
+DropRole <- type=Role:RoleOrUser if_exists:IfExists? objects:List(OwnerRoleSpec)
 DropPolicy <- 'POLICY' IfExists? ColId 'ON' QualifiedName
 
 DropBehavior <- CascadeDropBehavior / RestrictDropBehavior
@@ -49,5 +46,6 @@ RestrictDropBehavior <- 'RESTRICT'
 
 IfExists <- 'IF' 'EXISTS'
 
-DropOwnedStatement <- 'DROP' 'OWNED' 'BY' List(OwnerRoleSpec) DropBehavior?
-ReassignOwnedStatement <- 'REASSIGN' 'OWNED' 'BY' List(OwnerRoleSpec) 'TO' OwnerRoleSpec
+AlterOwnedInfo <- ReassignOwned / DropOwned
+DropOwned <- 'DROP' 'OWNED' 'BY' roles:List(OwnerRoleSpec) cascade:DropBehavior?
+ReassignOwned <- 'REASSIGN' 'OWNED' 'BY' roles:List(OwnerRoleSpec) 'TO' new_owner:OwnerRoleSpec

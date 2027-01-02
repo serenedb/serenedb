@@ -105,7 +105,8 @@ class Transaction final {
   void EndStatement(duckdb::ClientContext& context);
 
   void Apply(duckdb::ClientContext& context, Operations operations);
-  void ClaimLayout(const Object& relation, const search::LayoutChange& change);
+  search::LayoutPtr ClaimLayout(const Object& relation,
+                                const search::LayoutChange& change);
   bool HasClaim(const search::Store& store) const;
   void ClaimReindex(duckdb::ClientContext& context, const Object& index);
   void ClaimPlace(const Object& place);
@@ -124,6 +125,12 @@ class Transaction final {
 
   bool HasMade(Oid oid) const noexcept {
     return _stored.own && _stored.own->Find(oid) && !_stored.base->Find(oid);
+  }
+  template<typename Each>
+  void ForEachMade(Each&& each) const {
+    for (const auto& made : _made) {
+      each(made->header.oid);
+    }
   }
   VersionPtr SecretsNow() const;
   const Object* Newest(Oid oid) const noexcept {

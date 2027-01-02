@@ -13,7 +13,6 @@
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "server/execution/aggregate/hash_aggregate.hpp"
 #include "server/execution/join/hash_join.hpp"
 #include "server/execution/plan/generator.hpp"
 #include "server/execution/projection/projection.hpp"
@@ -80,8 +79,8 @@ static std::vector<LogicalType> GetComparisonTypes(
 }
 
 PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSetOperation& op) {
-  ArenaLinkedList<std::reference_wrapper<PhysicalOperator>> children(
-    physical_plan->ArenaRef());
+  std::vector<std::reference_wrapper<PhysicalOperator>> children;
+  children.reserve(op.children.size());
   for (auto& child : op.children) {
     children.push_back(CreatePlan(*child));
   }
@@ -97,9 +96,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSetOperation& op) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_UNION:
       // UNION
-      result =
-        Make<PhysicalUnion>(op.types, std::move(children),
-                            op.estimated_cardinality, op.allow_out_of_order);
+      result = Make<PhysicalUnion>(op.types, children, op.estimated_cardinality,
+                                   op.allow_out_of_order);
       break;
     case LogicalOperatorType::LOGICAL_EXCEPT:
     case LogicalOperatorType::LOGICAL_INTERSECT: {
@@ -175,22 +173,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSetOperation& op) {
     default:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unexpected operator type for set operation"));
-  }
-
-  // if the ALL specifier is not given, we have to ensure distinct results.
-  // Hence, push a GROUP BY ALL
-  if (!op.setop_all) {  // no ALL, use distinct semantics
-    auto& types = result->GetTypes();
-    std::vector<std::unique_ptr<Expression>> groups,
-      aggregates /* left empty */;
-    for (idx_t i = 0; i < types.size(); i++) {
-      groups.push_back(std::make_unique<BoundReferenceExpression>(types[i], i));
-    }
-    auto& group_by = Make<PhysicalHashAggregate>(
-      context, op.types, std::move(aggregates), std::move(groups),
-      result->estimated_cardinality);
-    group_by.children.push_back(*result);
-    result = group_by;
   }
 
   D_ASSERT(result);

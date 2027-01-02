@@ -31,6 +31,7 @@
 #include <string_view>
 
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
@@ -200,15 +201,15 @@ constexpr bool HasCaseFrom(uint32_t first) {
 }
 
 template<bool ToLower>
-inline constexpr auto kCasedLeads = [] {
-  uint64_t leads[4]{};
+inline constexpr ByteClassifier kCasedLeads = [] {
+  ByteSet leads;
   const auto add = [&](const auto& table) {
     for (const auto& m : table) {
       if (m.cp >= 0x80 && m.to != m.cp) {
         const uint32_t lead = m.cp < 0x800     ? 0xC0 | (m.cp >> 6)
                               : m.cp < 0x10000 ? 0xE0 | (m.cp >> 12)
                                                : 0xF0 | (m.cp >> 18);
-        leads[lead / 64] |= uint64_t{1} << (lead % 64);
+        leads.Add(static_cast<byte_type>(lead));
       }
     }
   };
@@ -217,9 +218,8 @@ inline constexpr auto kCasedLeads = [] {
   } else {
     add(utf8_utils::kSimpleUpperTable);
   }
-  return classify::NibbleClasses::FromBits(leads);
+  return *ByteClassifier::Of(leads);
 }();
-static_assert(kCasedLeads<true>.Blockable() && kCasedLeads<false>.Blockable());
 
 template<typename Block>
 struct ScriptBlock {
@@ -427,11 +427,11 @@ IRS_FORCE_INLINE inline ScriptBlock<Block> LowerGreekBlock(
                 kGreekSigma == 0x04);
   static constexpr std::array<byte_type, 16> kDelta{0, 0x20, 0xE0, 0, 0x01};
   const auto& classes = kGreekClasses<Fold>;
-  const Block second = classify::LookupNibbles(classes.lo, classes.hi, b) &
+  const Block second = LookupNibbles(classes.lo, classes.hi, b) &
                        ((bytes(prev == uint8_t{0xCE}) & kCe) |
                         (bytes(prev == uint8_t{0xCF}) & kCf));
   const Block first =
-    classify::LookupNibbles(classes.lo, classes.hi, next) &
+    LookupNibbles(classes.lo, classes.hi, next) &
     ((bytes(b == uint8_t{0xCE}) & kCe) | (bytes(b == uint8_t{0xCF}) & kCf));
   Block delta = simd::Lookup16(simd::Load<simd::U8x16>(kDelta.data()),
                                second & uint8_t{0x07});
@@ -679,7 +679,7 @@ IRS_FORCE_INLINE inline duckdb::string_t CaseConvertTermAscii(
     return CaseConvertTermViewAscii<ToLower>(term);
   }
   const auto size = static_cast<uint32_t>(term.GetSize());
-  auto* mem = arena.Allocate(std::max<size_t>(size, kTermViewSlack));
+  auto* mem = AllocateTerm(arena, size);
   CaseConvertAsciiTerm<ToLower>(reinterpret_cast<char*>(mem), term.GetData(),
                                 size);
   return MakeTermViewPadded(mem, size);

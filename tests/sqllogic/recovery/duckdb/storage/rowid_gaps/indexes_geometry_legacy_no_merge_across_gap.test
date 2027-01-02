@@ -15,6 +15,9 @@ statement ok
 SET max_vacuum_tasks = 0;
 
 statement ok
+SET compaction_interval = 0;
+
+statement ok
 CREATE TABLE geom_no_merge.public.t(i INTEGER, geom GEOMETRY);
 
 statement ok
@@ -50,7 +53,7 @@ statement ok
 CHECKPOINT geom_no_merge;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -101,7 +104,7 @@ SELECT rowid, i FROM geom_no_merge.public.t WHERE geom = 'POINT (2000 2000)'::GE
 2000	2000
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

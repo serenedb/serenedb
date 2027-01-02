@@ -1497,7 +1497,7 @@ def log_in_memory(m):
 
 
 def arm_fault_point(m):
-    return f"{m.group(1)}SET sdb_faults = '{'' if m.group(3) else '-'}{FAULT_POINTS[m.group(2).lower()]}'"
+    return f"{m.group(1)}SET GLOBAL sdb_faults = '{'' if m.group(3) else '-'}{FAULT_POINTS[m.group(2).lower()]}'"
 
 
 @functools.cache
@@ -1509,7 +1509,7 @@ def server_wide(serened):
     names = {"all"}
     for path in (library, *sorted((serened / "server" / "session" / "settings" / "specs").glob("*.json"))):
         for e in load_json(path):
-            if "global" in (e.get("scope"), e.get("default_scope")):
+            if e.get("scope") == "global":
                 names.add(e["name"].lower())
     return frozenset(names)
 
@@ -2178,7 +2178,7 @@ class Converter:
     def restart_records(self, line, *tags):
         self.restarted = True
         outs = [
-            Out(kind="statement", header="statement ok", sql="SET sdb_faults = 'shutdown_on_packet';"),
+            Out(kind="statement", header="statement ok", sql="SET GLOBAL sdb_faults = 'shutdown_on_packet';"),
             Out(kind="statement", header="statement error connection closed", sql="SELECT 1;"),
             Out(kind="statement", header="statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION",
                 sql="SELECT 1;"),

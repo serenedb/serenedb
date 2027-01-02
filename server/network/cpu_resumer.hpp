@@ -40,16 +40,12 @@ class Resumable {
   ~Resumable() = default;
 };
 
-// Hosts one long-lived coroutine (a session's duck-side half) as a duckdb::Task
-// on the worker pool. It never migrates: it suspends (Park/Yield) and every
-// resume is a fresh Execute() frame the scheduler pulls off its run queue.
-//
 // _run coalesces wakes from any thread, wait-free (one atomic, RMWs, no CAS
 // loop -- yaclib BaseCore style). 0 = parked; odd = running; even > 0 =
 // scheduled. A wake adds 2 and enqueues only on the 0-> edge, so exactly one
 // scheduler entry is ever live -- the same coroutine can't run on two workers.
-// Execute exchanges to 1 on entry; for a park it fetch_sub(1) on exit: landing
-// on 0 means nobody woke (block), even means a wake arrived (requeue).
+// Enter exchanges to 1; for a park Leave does fetch_sub(1): landing on 0 means
+// nobody woke (block), even means a wake arrived (requeue).
 //
 // All acq_rel, no seq_cst / fence: a wake (fetch_add) and a run (exchange /
 // fetch_sub) are RMWs on the SAME word, so the run always reads-from the wake
@@ -57,6 +53,28 @@ class Resumable {
 // it carries the woken data (published release-before the fetch_add) into the
 // run -- so there is no cross-variable store/load race for seq_cst to guard.
 // The entry op is an exchange, not a store, precisely so this read-from exists.
+class HostedJob {
+ public:
+  void Set(yaclib::Job& job) noexcept { _job = &job; }
+
+  bool Wake() noexcept {
+    return _run.fetch_add(2, std::memory_order_acq_rel) == 0;
+  }
+  void Start() noexcept { _run.fetch_add(1, std::memory_order_acq_rel); }
+  void Enter() noexcept { _run.exchange(1, std::memory_order_acq_rel); }
+  void Call() noexcept { _job->Call(); }
+  bool Leave() noexcept {
+    return _run.fetch_sub(1, std::memory_order_acq_rel) == 1;
+  }
+
+ private:
+  yaclib::Job* _job = nullptr;
+  std::atomic<uint32_t> _run{1};
+};
+
+// Hosts one long-lived coroutine (a session's duck-side half) as a duckdb::Task
+// on the worker pool. It never migrates: it suspends (Park/Yield) and every
+// resume is a fresh Execute() frame the scheduler pulls off its run queue.
 //
 // Standalone shared_ptr, not embedded in the session and holding no session
 // reference: the session keeps one ref, each Enqueue hands the scheduler
@@ -89,7 +107,7 @@ class CpuResumer final : public duckdb::Task, public Resumable {
     bool await_ready() const noexcept { return false; }
     template<typename Promise>
     void await_suspend(std::coroutine_handle<Promise> handle) noexcept {
-      _runner._job = &handle.promise();
+      _runner._job.Set(handle.promise());
       if (_yield) {
         _runner._result = duckdb::TaskExecutionResult::TASK_NOT_FINISHED;
       }
@@ -119,20 +137,20 @@ class CpuResumer final : public duckdb::Task, public Resumable {
   // The one wake primitive, callable from any thread. Only the 0-> edge
   // enqueues; while running/scheduled a wake just bumps so Execute requeues.
   void RequestRun() noexcept final {
-    if (_run.fetch_add(2, std::memory_order_acq_rel) == 0) {
+    if (_job.Wake()) {
       _scheduler.ScheduleTask(*_producer, shared_from_this());
     }
   }
 
   void Start() noexcept {
-    _run.fetch_add(1, std::memory_order_acq_rel);
+    _job.Start();
     _scheduler.ScheduleTask(*_producer, shared_from_this());
   }
 
   duckdb::TaskExecutionResult Execute(duckdb::TaskExecutionMode) override {
-    _run.exchange(1, std::memory_order_acq_rel);
+    _job.Enter();
     _result = duckdb::TaskExecutionResult::TASK_BLOCKED;
-    _job->Call();
+    _job.Call();
     // Yield / Finish set _result during the Call; otherwise the coroutine
     // parked and the counter decides.
     if (_parent) {
@@ -145,9 +163,8 @@ class CpuResumer final : public duckdb::Task, public Resumable {
     if (_result != duckdb::TaskExecutionResult::TASK_BLOCKED) {
       return _result;
     }
-    return _run.fetch_sub(1, std::memory_order_acq_rel) == 1
-             ? duckdb::TaskExecutionResult::TASK_BLOCKED
-             : duckdb::TaskExecutionResult::TASK_NOT_FINISHED;
+    return _job.Leave() ? duckdb::TaskExecutionResult::TASK_BLOCKED
+                        : duckdb::TaskExecutionResult::TASK_NOT_FINISHED;
   }
 
   void Deschedule() override {}
@@ -156,12 +173,11 @@ class CpuResumer final : public duckdb::Task, public Resumable {
   duckdb::TaskScheduler& _scheduler;
   std::shared_ptr<duckdb::SchedulerAccount> _account;
   std::unique_ptr<duckdb::ProducerToken> _producer;
-  yaclib::Job* _job = nullptr;
+  HostedJob _job;
   std::shared_ptr<CpuResumer> _parent;
   std::atomic<bool>* _done = nullptr;
   duckdb::TaskExecutionResult _result =
     duckdb::TaskExecutionResult::TASK_BLOCKED;
-  std::atomic<uint32_t> _run{1};
 };
 
 }  // namespace sdb::network

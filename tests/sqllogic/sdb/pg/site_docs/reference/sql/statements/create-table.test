@@ -38,3 +38,32 @@ INSERT INTO invoices OVERRIDING SYSTEM VALUE VALUES (1, 70) RETURNING number, to
 ----
 number	total
 1	70
+
+# DOCS_TEST: foreign_key_types
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE accounts (id INTEGER PRIMARY KEY);
+
+statement ok
+CREATE TABLE payments (account BIGINT REFERENCES accounts (id), amount INTEGER);
+
+statement ok
+INSERT INTO accounts VALUES (1), (2);
+
+statement ok
+INSERT INTO payments VALUES (2, 50);
+
+statement error
+INSERT INTO payments VALUES (5000000000, 70);
+----
+db error: ERROR: insert or update on table "payments" violates foreign key constraint "payments_account_fkey"
+DETAIL: Key (account)=(5000000000) is not present in table "accounts".
+
+
+query
+SELECT amount FROM payments WHERE account = 2;
+----
+amount
+50

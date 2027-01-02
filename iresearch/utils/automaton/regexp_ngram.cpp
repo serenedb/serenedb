@@ -164,10 +164,6 @@ RuneSet Union(RuneSet x, std::span<const std::u32string> y, bool suffix) {
   return x;
 }
 
-bool IsSurrogate(re2::Rune rune) noexcept {
-  return rune >= 0xD800 && rune <= 0xDFFF;
-}
-
 bool MayFold(re2::Rune rune) noexcept {
   return rune < 0x80 && absl::ascii_isalpha(static_cast<unsigned char>(rune));
 }
@@ -327,15 +323,12 @@ class Extractor {
           Pieces(re->sub()[i], depth + 1, pieces);
         }
         return;
-      case re2::kRegexpLiteral: {
-        const auto rune = re->rune();
-        AppendLiteral({&rune, 1}, fold, pieces);
+      case re2::kRegexpLiteral:
+      case re2::kRegexpLiteralString: {
+        re2::Rune single;
+        AppendLiteral(LiteralRunes(*re, single), fold, pieces);
         return;
       }
-      case re2::kRegexpLiteralString:
-        AppendLiteral({re->runes(), static_cast<size_t>(re->nrunes())}, fold,
-                      pieces);
-        return;
       default:
         pieces.push_back(Analyze(re, depth));
         return;
@@ -404,7 +397,7 @@ class Extractor {
       }
     };
     for (const auto rune : runes) {
-      _poisoned = _poisoned || IsSurrogate(rune);
+      _poisoned = _poisoned || utf8_utils::IsSurrogate(rune);
       if (fold && MayFold(rune)) {
         flush();
         pieces.push_back(AsciiCases(rune));
@@ -440,7 +433,7 @@ class Extractor {
     set.reserve(size);
     for (const auto& range : cc) {
       for (auto rune = range.lo; rune <= range.hi; ++rune) {
-        _poisoned = _poisoned || IsSurrogate(rune);
+        _poisoned = _poisoned || utf8_utils::IsSurrogate(rune);
         set.emplace_back(1, static_cast<char32_t>(rune));
       }
     }
@@ -741,12 +734,11 @@ class LikeShape {
       case re2::kRegexpEndText:
         _end = true;
         return true;
-      case re2::kRegexpLiteral: {
-        const auto rune = re->rune();
-        return Literal(re, {&rune, 1});
+      case re2::kRegexpLiteral:
+      case re2::kRegexpLiteralString: {
+        re2::Rune single;
+        return Literal(re, LiteralRunes(*re, single));
       }
-      case re2::kRegexpLiteralString:
-        return Literal(re, {re->runes(), static_cast<size_t>(re->nrunes())});
       case re2::kRegexpAnyChar:
         return Wildcard(Unit::One, true);
       case re2::kRegexpCharClass:
@@ -814,7 +806,7 @@ class LikeShape {
     Spellings tails;
     tails.reserve(runes.size());
     for (auto rune : runes) {
-      if (IsSurrogate(rune)) {
+      if (utf8_utils::IsSurrogate(rune)) {
         return false;
       }
       AppendRune(tails.emplace_back(), rune, _bytes);

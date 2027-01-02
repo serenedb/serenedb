@@ -1,0 +1,46 @@
+statement ok
+CREATE TABLE bench(slot INT PRIMARY KEY, hero TEXT, lane TEXT);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY lane_names AS (lambda x: lower(x));
+
+statement ok
+CREATE INDEX reserves ON bench USING inverted(hero, lane lane_names);
+
+statement count 2
+INSERT INTO bench VALUES (3, 'Axe', NULL), (4, 'Zeus', NULL);
+
+statement count 2
+INSERT INTO bench VALUES (1, 'Pudge', 'MID'), (2, 'Rubick', 'top');
+
+statement ok
+VACUUM (FLUSH_TABLE) bench;
+
+query
+SELECT hero FROM reserves WHERE lane IS NULL ORDER BY hero;
+----
+hero
+Axe
+Zeus
+
+statement ok
+BEGIN;
+
+statement count 1
+UPDATE bench SET lane = 'Mid' WHERE hero = 'Axe';
+
+query
+SELECT hero FROM reserves WHERE lane @@ ts_phrase('mid') ORDER BY hero;
+----
+hero
+Axe
+Pudge
+
+statement ok
+ROLLBACK;
+
+query
+SELECT hero FROM reserves WHERE lane @@ ts_phrase('mid') ORDER BY hero;
+----
+hero
+Pudge

@@ -1,0 +1,22 @@
+query
+WITH clones AS (
+    SELECT 'Meepo:' || CASE WHEN i % 2 = 0 THEN 'mid' ELSE 'top' END AS target
+    FROM generate_series(1, 100) AS copies(i)
+)
+SELECT cast_id, regexp_replace(target, '([A-Za-z]+):([a-z]+)', label) AS destination,
+       count(*) AS arrivals
+FROM clones CROSS JOIN (VALUES
+    (1, '\1'),
+    (2, '\2'),
+    (3, 'Fountain'),
+    (4, '\2: \1')
+) AS poof(cast_id, label)
+GROUP BY cast_id, destination ORDER BY cast_id, destination
+----
+cast_id	destination	arrivals
+1	Meepo	100
+2	mid	50
+2	top	50
+3	Fountain	100
+4	mid: Meepo	50
+4	top: Meepo	50

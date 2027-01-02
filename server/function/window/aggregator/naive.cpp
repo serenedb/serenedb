@@ -52,7 +52,7 @@ class WindowNaiveGlobalState : public WindowAggregatorGlobalState {
         client, aggregator.wexpr.ArgOrders(), aggregator.arg_order_idx,
         group_count, WindowOrderIndex::Use::COMPARE_PEERS);
     }
-    if (aggr.IsDistinct()) {
+    if (aggregator.wexpr.Distinct()) {
       hash_data =
         BufferAllocator::Get(client).Allocate(group_count * sizeof(hash_t));
       row_hashes = reinterpret_cast<hash_t*>(hash_data.get());
@@ -107,7 +107,8 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
  protected:
   void OrderRows(const WindowNaiveGlobalState& gsink);
   //! Flush the accumulated intermediate states into the result states
-  void FlushStates(const WindowAggregatorGlobalState& gsink);
+  void FlushStates(ClientContext& client,
+                   const WindowAggregatorGlobalState& gsink);
 
   //! Compares two values for the hash table
   bool KeyEqual(const idx_t& lhs, const idx_t& rhs);
@@ -183,10 +184,11 @@ void WindowNaiveLocalState::Finalize(ExecutionContext& context,
 }
 
 void WindowNaiveLocalState::FlushStates(
-  const WindowAggregatorGlobalState& gsink) {
+  ClientContext& client, const WindowAggregatorGlobalState& gsink) {
   if (!flush_count) {
     return;
   }
+  client.InterruptCheck();
 
   auto& scanned = cursor->chunk;
   leaves.Slice(scanned, update_sel, flush_count);
@@ -204,9 +206,9 @@ bool WindowNaiveLocalState::KeyEqual(const idx_t& lidx, const idx_t& ridx) {
   // One of the indices will be scanned, so make it the left one
   auto lhs = lidx;
   auto rhs = ridx;
-  if (!cursor->RowIsVisible(lhs)) {
+  if (!cursor->state.Contains(lhs)) {
     std::swap(lhs, rhs);
-    D_ASSERT(cursor->RowIsVisible(lhs));
+    D_ASSERT(cursor->state.Contains(lhs));
   }
 
   auto& scanned = cursor->chunk;
@@ -214,7 +216,7 @@ bool WindowNaiveLocalState::KeyEqual(const idx_t& lidx, const idx_t& ridx) {
   SelectionVector lsel(&l, 1);
 
   auto rreader = cursor.get();
-  if (!cursor->RowIsVisible(rhs)) {
+  if (!cursor->state.Contains(rhs)) {
     // Values on different pages!
     rreader = comparer.get();
     rreader->Seek(rhs);
@@ -282,9 +284,9 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext& context,
 
   const auto update = [&](data_ptr_t agg_state, const idx_t f) {
     // Seek to the current position
-    if (!cursor->RowIsVisible(f)) {
+    if (!cursor->state.Contains(f)) {
       // We need to flush when we cross a chunk boundary
-      FlushStates(gsink);
+      FlushStates(context.client, gsink);
       cursor->Seek(f);
     }
 
@@ -297,7 +299,7 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext& context,
     pdata[flush_count] = agg_state;
     update_sel[flush_count++] = cursor->RowOffset(f);
     if (flush_count >= STANDARD_VECTOR_SIZE) {
-      FlushStates(gsink);
+      FlushStates(context.client, gsink);
     }
   };
 
@@ -330,7 +332,7 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext& context,
                                       row_idx, frames, update_frame);
 
   // Flush the final states
-  FlushStates(gsink);
+  FlushStates(context.client, gsink);
 
   // Finalise the result aggregates and write to the result
   statef.Finalize(result);

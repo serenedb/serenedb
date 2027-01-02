@@ -22,7 +22,7 @@
 
 namespace duckdb {
 
-class ZStdFileSystem : public CodecFileSystem<ZStdFileSystem> {
+class ZStdFileSystem : public CompressedFileSystem {
  public:
   std::string GetName() const override { return "ZStdFileSystem"; }
 

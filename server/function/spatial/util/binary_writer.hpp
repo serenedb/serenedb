@@ -83,4 +83,19 @@ class BinaryWriter {
   char* ptr;
 };
 
+class BinarySizer {
+ public:
+  template<typename T>
+  void Write(const T&) {
+    size += sizeof(T);
+  }
+
+  void Copy(const char*, const size_t bytes) { size += bytes; }
+
+  size_t Size() const { return size; }
+
+ private:
+  size_t size = 0;
+};
+
 }  // namespace duckdb

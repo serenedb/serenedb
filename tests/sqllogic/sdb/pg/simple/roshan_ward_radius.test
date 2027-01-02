@@ -43,7 +43,7 @@ WITH plans AS (
         ('combined', 'h.team = w.team WHERE ST_DWithin(w.pos, h.pos, 5)')
     ) cases(kind, predicate)
 )
-SELECT kind, contains(plan, 'logical_spatial_join') AS spatial,
+SELECT kind, contains(plan, 'LOGICAL_SPATIAL_JOIN') AS spatial,
        contains(plan, '"has_const_distance":true') AS fixed_radius
 FROM plans ORDER BY kind;
 ----

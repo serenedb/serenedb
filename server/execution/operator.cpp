@@ -48,21 +48,10 @@ PhysicalOperator::PhysicalOperator(PhysicalPlan& physical_plan,
 std::string PhysicalOperator::ToString(
   optional_ptr<ClientContext> context,
   const ProfilerPrintFormat& format) const {
-  auto renderer = context ? TreeRenderer::CreateRenderer(*context, format)
-                          : TreeRenderer::CreateRenderer(format);
-  if (!renderer) {
-    // formats without output (e.g. "no_output") render nothing
-    return std::string();
-  }
-  StringTreeRenderer ss;
-  auto tree = RenderTree::CreateRenderTree(*this);
-  renderer->ToStream(*tree, ss);
-  return ss.str();
+  return TreeRenderer::RenderPlan(*this, context, format);
 }
 
-// LCOV_EXCL_START
 void PhysicalOperator::Print() const { Printer::Print(ToString()); }
-// LCOV_EXCL_STOP
 
 std::vector<std::reference_wrapper<const PhysicalOperator>>
 PhysicalOperator::GetChildren() const {
@@ -89,11 +78,7 @@ void PhysicalOperator::SetEstimatedCardinality(
 
 InsertionOrderPreservingMap<ExplainValue> PhysicalOperator::ParamsToValue()
   const {
-  InsertionOrderPreservingMap<ExplainValue> result;
-  for (auto& entry : ParamsToString()) {
-    result[entry.first] = std::move(entry.second);
-  }
-  return result;
+  return ToExplainValues(ParamsToString());
 }
 
 idx_t PhysicalOperator::EstimatedThreadCount() const {
@@ -136,7 +121,6 @@ bool PhysicalOperator::CanSaturateThreads(ClientContext& context) const {
 //===--------------------------------------------------------------------===//
 // Operator
 //===--------------------------------------------------------------------===//
-// LCOV_EXCL_START
 std::unique_ptr<OperatorState> PhysicalOperator::GetOperatorState(
   ExecutionContext& context) const {
   return std::make_unique<OperatorState>();
@@ -176,13 +160,11 @@ OperatorFinalResultType PhysicalOperator::OperatorFinalize(
     ERR_CODE(ERRCODE_INTERNAL_ERROR),
     ERR_MSG("Calling FinalExecute on a node that is not an operator!"));
 }
-// LCOV_EXCL_STOP
 
 //===--------------------------------------------------------------------===//
 // Source
 //===--------------------------------------------------------------------===//
 
-// LCOV_EXCL_START
 SourceResultType PhysicalOperator::GetData(ExecutionContext& context,
                                            DataChunk& chunk,
                                            OperatorSourceInput& input) const {
@@ -218,20 +200,16 @@ void PhysicalOperator::LocalSourceFinished(ExecutionContext& context,
                                            LocalSourceState&) const {
   SourceFinished(context.client, gstate);
 }
-// LCOV_EXCL_STOP
 
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//
-// LCOV_EXCL_START
 SinkResultType PhysicalOperator::Sink(ExecutionContext& context,
                                       DataChunk& chunk,
                                       OperatorSinkInput& input) const {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                   ERR_MSG("Calling Sink on a node that is not a sink!"));
 }
-
-// LCOV_EXCL_STOP
 
 idx_t PhysicalOperator::GetMaxThreadMemory(ClientContext& context) {
   // Memory usage per thread should scale with max mem / num threads

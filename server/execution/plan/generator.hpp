@@ -22,6 +22,7 @@
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "server/catalog/oid.hpp"
 #include "server/execution/cte/cte.hpp"
 #include "server/execution/operator.hpp"
 #include "server/parser/group_by_node.hpp"
@@ -90,6 +91,12 @@ class PhysicalPlan {
   void SeedSamples(RandomEngine& random);
   bool IsParallelUnsafe() const noexcept { return parallel_unsafe; }
   void SetParallelUnsafe() noexcept { parallel_unsafe = true; }
+  //! The tables whose indexes the plan fills, also those that a transaction is
+  //! adding when it runs
+  std::span<const sdb::catalog::Oid> FilledTables() const noexcept {
+    return filled_tables;
+  }
+  void Fills(sdb::catalog::Oid table) { filled_tables.push_back(table); }
   void Include(const PhysicalPlan& other);
 
  private:
@@ -99,6 +106,7 @@ class PhysicalPlan {
   //! References to the physical operators.
   std::vector<std::reference_wrapper<PhysicalOperator>> ops;
   std::vector<std::reference_wrapper<SampleOptions>> samples;
+  std::vector<sdb::catalog::Oid> filled_tables;
   bool parallel_unsafe = false;
   //! The root of the physical plan.
   optional_ptr<PhysicalOperator> root;
@@ -178,6 +186,7 @@ class PhysicalPlanGenerator {
  protected:
   PhysicalOperator& CreatePlan(LogicalAggregate& op);
   PhysicalOperator& CreatePlan(LogicalAnyJoin& op);
+  PhysicalOperator& CreatePlan(LogicalSpatialJoin& op);
   PhysicalOperator& CreatePlan(LogicalBuildIndex& op);
   PhysicalOperator& CreatePlan(LogicalColumnDataGet& op);
   PhysicalOperator& CreatePlan(LogicalCommand& op);
@@ -190,9 +199,11 @@ class PhysicalPlanGenerator {
   PhysicalOperator& CreatePlan(LogicalFillTable& op);
   PhysicalOperator& CreatePlan(LogicalFilter& op);
   PhysicalOperator& CreatePlan(LogicalGet& op);
+  PhysicalOperator& CreatePlan(LogicalIcebergFiles& op);
   PhysicalOperator& CreatePlan(LogicalLimit& op);
   PhysicalOperator& CreatePlan(LogicalLookupJoin& op);
   PhysicalOperator& CreatePlan(LogicalMergeInto& op);
+  PhysicalOperator& CreatePlan(LogicalMergeWork& op);
   PhysicalOperator& CreatePlan(LogicalOrder& op);
   PhysicalOperator& CreatePlan(LogicalTopN& op);
   PhysicalOperator& CreatePlan(LogicalPositionalJoin& op);
@@ -236,8 +247,7 @@ class PhysicalPlanGenerator {
                                                 PrunedJoinProjection info);
   PhysicalOperator& ExtractAggregateExpressions(
     PhysicalOperator& child, std::span<std::unique_ptr<Expression>> expressions,
-    std::span<std::unique_ptr<Expression>> groups,
-    optional_ptr<std::vector<GroupingSet>> grouping_sets);
+    std::span<std::unique_ptr<Expression>> groups);
 
  private:
   ClientContext& context;

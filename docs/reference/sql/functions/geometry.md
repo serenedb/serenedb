@@ -527,6 +527,8 @@ Returns the part shared by both geometries.
 
 Returns the combination of both geometries. Both arguments must have the same dimension, because a mixed result would need a `GEOMETRYCOLLECTION`.
 
+The aggregates `ST_Union_Agg(geom)` and `ST_MemUnion_Agg(geom)` combine the non-NULL geometries in a group. The order of parts and vertices can vary. Use [`ST_Equals`](#st_equals-function) to compare the shapes.
+
 <SqlLogicTest id="reference/sql/functions/geometry/st_union" />
 
 #### `ST_Difference(geom1, geom2)` {#st_difference-function}

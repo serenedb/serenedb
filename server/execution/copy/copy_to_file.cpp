@@ -16,6 +16,7 @@
 #include <absl/container/btree_map.h>
 #include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
@@ -27,6 +28,7 @@
 #include <mutex>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <type_traits>
 
 #include "fmt/format.h"
@@ -38,11 +40,11 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/statistics/hyperloglog.hpp"
 #include "iresearch/types/value_map.hpp"
 #include "iresearch/types/value_operations.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -61,6 +63,7 @@
 #include "server/execution/pipeline/base_event.hpp"
 #include "server/execution/sort/strategy.hpp"
 #include "server/execution/thread_context.hpp"
+#include "server/formats/copy/written_file.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/scalar/string/functions.hpp"
 #include "server/function/window/collection.hpp"
@@ -324,6 +327,7 @@ class CopyFileLifecycleExecutor {
  private:
   bool WorkOnTask(bool throw_error = true);
   void WaitForTaskSlot(CopyFileLifecycleWaitMode mode);
+  void CheckStopped(CopyFileLifecycleWaitMode mode);
   void ThrowError();
 
  private:
@@ -442,12 +446,7 @@ class CopyToFileGlobalState : public GlobalSinkState {
     optional_ptr<const std::vector<Value>> partition_values = nullptr)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   PendingFileStateOpen CreateFileStateOpenLocked(
-    FileStateHandle& file_state, std::string output_path = std::string(),
-    optional_ptr<const std::vector<Value>> partition_values = nullptr)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-  PendingFileStateOpen CreatePartitionFileStateOpenLocked(
-    FileStateHandle& file_state, std::string output_path,
-    optional_ptr<const std::vector<Value>> partition_values)
+    FileStateHandle& file_state, PendingFileState pending_file_state)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   std::unique_ptr<GlobalFileState> InitializeFileState(
     PendingFileState pending_file_state) ABSL_LOCKS_EXCLUDED(lock);
@@ -1709,28 +1708,118 @@ void CheckDirectory(FileSystem& fs, const std::string& file_path,
   }
 }
 
-template<typename T, typename ToValue>
-static Value SortedMap(const irs::containers::FlatHashMap<std::string, T>& map,
-                       const LogicalType& type, ToValue to_value) {
-  std::vector<Value> keys;
-  std::vector<Value> values;
-  keys.reserve(map.size());
-  values.reserve(map.size());
-  for (const auto* entry : irs::containers::EntriesByKey(map)) {
-    keys.emplace_back(entry->first);
-    values.push_back(to_value(entry->second));
-  }
-  return Value::MAP(LogicalType::VARCHAR, type, std::move(keys),
-                    std::move(values));
+static std::string TextOfStats(const Value& value) {
+  return value.type().id() == LogicalTypeId::BLOB
+           ? absl::BytesToHexString<true>(StringValue::Get(value))
+           : value.ToString();
 }
 
-static Value ColumnStatistics(const CopyFunctionFileStatistics& statistics) {
-  const auto of_column =
-    LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
-  return SortedMap(
-    statistics.column_statistics, of_column, [](const auto& column) {
-      return SortedMap(column, LogicalType::VARCHAR, std::identity{});
+static Value TextsOfColumn(const CopyFunctionColumnStatistics& statistics) {
+  std::vector<Value> names;
+  std::vector<Value> texts;
+  const auto add = [&](const char* name, Value text) {
+    names.emplace_back(name);
+    texts.push_back(std::move(text));
+  };
+  const auto& geo_stats = statistics.geo_stats;
+  if (geo_stats && geo_stats->extent.HasXY()) {
+    const auto& bbox = geo_stats->extent;
+    if (bbox.HasM()) {
+      add("bbox_mmax", Value::DOUBLE(bbox.m_max));
+      add("bbox_mmin", Value::DOUBLE(bbox.m_min));
+    }
+    add("bbox_xmax", Value::DOUBLE(bbox.x_max));
+    add("bbox_xmin", Value::DOUBLE(bbox.x_min));
+    add("bbox_ymax", Value::DOUBLE(bbox.y_max));
+    add("bbox_ymin", Value::DOUBLE(bbox.y_min));
+    if (bbox.HasZ()) {
+      add("bbox_zmax", Value::DOUBLE(bbox.z_max));
+      add("bbox_zmin", Value::DOUBLE(bbox.z_min));
+    }
+  }
+  if (statistics.column_size_bytes) {
+    add("column_size_bytes", absl::StrCat(*statistics.column_size_bytes));
+  }
+  if (geo_stats && !geo_stats->types.IsEmpty()) {
+    const auto names = geo_stats->types.ToString(true);
+    std::vector<Value> types;
+    types.reserve(names.size());
+    for (const auto& name : names) {
+      types.emplace_back(absl::AsciiStrToLower(name));
+    }
+    add("geo_types", Value::LIST(std::move(types)));
+  }
+  if (statistics.nan_count) {
+    add("has_nan", *statistics.nan_count != 0 ? "true" : "false");
+  }
+  if (!statistics.min.IsNull()) {
+    add("max", TextOfStats(statistics.max));
+    add("max_is_exact", statistics.max_is_exact ? "true" : "false");
+    add("min", TextOfStats(statistics.min));
+    add("min_is_exact", statistics.min_is_exact ? "true" : "false");
+  }
+  if (statistics.nan_count) {
+    add("nan_count", absl::StrCat(*statistics.nan_count));
+  }
+  add("null_count", absl::StrCat(statistics.null_count));
+  add("num_values", absl::StrCat(statistics.num_values));
+  if (statistics.variant_type.id() != LogicalTypeId::INVALID) {
+    add("variant_type", statistics.variant_type.ToString());
+  }
+  D_ASSERT(absl::c_is_sorted(names));
+  return Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR,
+                    std::move(names), std::move(texts));
+}
+
+static Value TextsOfPartition(const PhysicalCopyToFile& op,
+                              std::span<const Value> values) {
+  if (values.empty()) {
+    return Value();
+  }
+  std::vector<Value> names;
+  std::vector<Value> texts;
+  names.reserve(values.size());
+  texts.reserve(values.size());
+  for (idx_t i = 0; i < values.size(); i++) {
+    names.emplace_back(op.names[op.partition_columns[i]]);
+    texts.push_back(values[i].DefaultCastAs(LogicalType::VARCHAR));
+  }
+  return Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR,
+                    std::move(names), std::move(texts));
+}
+
+static Value TextsOfColumns(
+  std::span<const CopyFunctionColumnStatistics> column_statistics) {
+  struct NamedColumn {
+    std::string name;
+    const CopyFunctionColumnStatistics* statistics;
+  };
+  std::vector<NamedColumn> columns;
+  columns.reserve(column_statistics.size());
+  for (const auto& statistics : column_statistics) {
+    columns.push_back({
+      absl::StrJoin(statistics.path, ".",
+                    [](std::string* out, std::string_view name) {
+                      AppendQuoted(out, name, '"');
+                    }),
+      &statistics,
     });
+  }
+  absl::c_sort(columns, [](const NamedColumn& lhs, const NamedColumn& rhs) {
+    return lhs.name < rhs.name;
+  });
+  std::vector<Value> names;
+  std::vector<Value> texts;
+  names.reserve(columns.size());
+  texts.reserve(columns.size());
+  for (auto& column : columns) {
+    names.emplace_back(std::move(column.name));
+    texts.push_back(TextsOfColumn(*column.statistics));
+  }
+  return Value::MAP(
+    LogicalType::VARCHAR,
+    LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR),
+    std::move(names), std::move(texts));
 }
 
 //===--------------------------------------------------------------------===//
@@ -1754,11 +1843,10 @@ static void FinalizeLifecycleFileState(ClientContext& context,
 }
 void CopyFileLifecycleExecutor::WaitForJob(CopyFileLifecycleJob& job,
                                            CopyFileLifecycleWaitMode mode) {
+  CheckStopped(mode);
   while (!job.IsFinished()) {
-    if (mode == CopyFileLifecycleWaitMode::INTERRUPTIBLE) {
-      context.InterruptCheck();
-    }
     WorkOnTaskOrYield();
+    CheckStopped(mode);
   }
   job.Rethrow();
 }
@@ -1816,15 +1904,21 @@ void CopyFileLifecycleExecutor::WorkOnTaskOrYield() {
 
 void CopyFileLifecycleExecutor::WaitForTaskSlot(
   CopyFileLifecycleWaitMode mode) {
+  CheckStopped(mode);
   while (pending_tasks >= max_pending_tasks) {
-    if (mode == CopyFileLifecycleWaitMode::INTERRUPTIBLE) {
-      context.InterruptCheck();
-    }
     if (async_threads == 0 || mode == CopyFileLifecycleWaitMode::DRAIN) {
       WorkOnTaskOrYield();
     } else {
       executor.WaitForProgress();
     }
+    CheckStopped(mode);
+  }
+}
+
+void CopyFileLifecycleExecutor::CheckStopped(CopyFileLifecycleWaitMode mode) {
+  if (mode == CopyFileLifecycleWaitMode::INTERRUPTIBLE) {
+    ThrowError();
+    context.InterruptCheck();
   }
 }
 
@@ -1864,18 +1958,7 @@ PendingFileState CopyOutputFileRegistry::ReserveFile(
 
   if (result.written_file_info && !op.partition_columns.empty()) {
     D_ASSERT(partition_values);
-    std::vector<Value> partition_keys;
-    std::vector<Value> partition_values_as_varchar;
-    for (idx_t i = 0; i < op.partition_columns.size(); i++) {
-      const auto& partition_col_name = op.names[op.partition_columns[i]];
-      const auto& partition_value = (*partition_values)[i];
-      partition_keys.emplace_back(partition_col_name);
-      partition_values_as_varchar.push_back(
-        partition_value.DefaultCastAs(LogicalType::VARCHAR));
-    }
-    result.written_file_info->partition_keys = Value::MAP(
-      LogicalType::VARCHAR, LogicalType::VARCHAR, std::move(partition_keys),
-      std::move(partition_values_as_varchar));
+    result.written_file_info->partition_values = *partition_values;
   }
   return result;
 }
@@ -1892,7 +1975,8 @@ void CopyOutputFileRegistry::PublishCreatedPath(
 optional_ptr<CopyToFileInfo> CopyOutputFileRegistry::AddFile(
   const std::string& file_name) {
   auto file_info = std::make_unique<CopyToFileInfo>(file_name);
-  if (op.return_type == CopyFunctionReturnType::WRITTEN_FILE_STATISTICS) {
+  if (op.return_type == CopyFunctionReturnType::WRITTEN_FILE_STATISTICS ||
+      op.return_type == CopyFunctionReturnType::WRITTEN_FILES) {
     file_info->file_stats = std::make_unique<CopyFunctionFileStatistics>();
   }
   auto result = file_info.get();
@@ -3483,10 +3567,12 @@ std::optional<PartitionFileRequest> PartitionFileRequestBuilder::Build() {
   auto& fs = FileSystem::GetFileSystem(context);
   auto full_path = op.filename_pattern.CreateFilename(
     fs, directory.path, op.file_extension, reservation.offset);
+  auto pending_file_state =
+    partitioned_copy.copy_gstate.output_files.ReserveFile(std::move(full_path),
+                                                          values);
   auto pending_file_state_open =
-    partitioned_copy.copy_gstate.CreatePartitionFileStateOpenLocked(
-      file_state, std::move(full_path), values);
-  D_ASSERT(pending_file_state_open);
+    partitioned_copy.copy_gstate.CreateFileStateOpenLocked(
+      file_state, std::move(pending_file_state));
 
   PartitionFileOpenRequest open_request(std::move(pending_file_state_open),
                                         std::move(directory),
@@ -3956,28 +4042,10 @@ void CopyToFileGlobalState::RegisterPrepareGlobalStateLocked(
 }
 
 PendingFileStateOpen CopyToFileGlobalState::CreateFileStateOpenLocked(
-  FileStateHandle& file_state, std::string output_path,
-  optional_ptr<const std::vector<Value>> partition_values) {
-  if (file_state.HasFileState()) {
-    return PendingFileStateOpen();
-  }
+  FileStateHandle& file_state, PendingFileState pending_file_state) {
+  D_ASSERT(!file_state.HasFileState());
   PendingFileStateOpen result;
-  result.pending_file_state =
-    PrepareFileStateLocked(std::move(output_path), partition_values);
-  result.open_job = std::make_shared<FileStateOpenJob>();
-  file_state.open_job = result.open_job;
-  return result;
-}
-
-PendingFileStateOpen CopyToFileGlobalState::CreatePartitionFileStateOpenLocked(
-  FileStateHandle& file_state, std::string output_path,
-  optional_ptr<const std::vector<Value>> partition_values) {
-  if (file_state.HasFileState()) {
-    return PendingFileStateOpen();
-  }
-  PendingFileStateOpen result;
-  result.pending_file_state =
-    output_files.ReserveFile(std::move(output_path), partition_values);
+  result.pending_file_state = std::move(pending_file_state);
   result.open_job = std::make_shared<FileStateOpenJob>();
   file_state.open_job = result.open_job;
   return result;
@@ -4058,12 +4126,14 @@ void CopyToFileGlobalState::RequestFileState(
   PendingFileStateOpen pending_file_state_open;
   {
     absl::MutexLock guard(lock);
+    if (file_state.HasFileState()) {
+      return;
+    }
     pending_file_state_open = CreateFileStateOpenLocked(
-      file_state, std::move(output_path), partition_values);
+      file_state,
+      PrepareFileStateLocked(std::move(output_path), partition_values));
   }
-  if (pending_file_state_open) {
-    ScheduleFileStateOpen(std::move(pending_file_state_open));
-  }
+  ScheduleFileStateOpen(std::move(pending_file_state_open));
 }
 
 GlobalFileState& CopyToFileGlobalState::EnsureFileStateReady(
@@ -4179,6 +4249,7 @@ void CopyToFileGlobalState::TryFinalizeOwnedFileState() {
 
 void CopyToFileGlobalState::WaitForLifecycleTasks() {
   lifecycle_executor.WaitAll(CopyFileLifecycleWaitMode::DRAIN);
+  context.InterruptCheck();
 }
 
 void CopyToFileGlobalState::MarkSuccessful() noexcept {
@@ -4238,7 +4309,8 @@ std::string PhysicalCopyToFile::GetTrimmedPath(ClientContext& context,
 }
 
 void PhysicalCopyToFile::ReturnStatistics(DataChunk& chunk,
-                                          CopyToFileInfo& info) {
+                                          CopyToFileInfo& info,
+                                          const Value& partition_keys) {
   auto& file_stats = *info.file_stats;
 
   // filename VARCHAR
@@ -4249,10 +4321,10 @@ void PhysicalCopyToFile::ReturnStatistics(DataChunk& chunk,
   chunk.data[2].Append(Value::UBIGINT(file_stats.file_size_bytes));
   // footer size bytes BIGINT
   chunk.data[3].Append(file_stats.footer_size_bytes);
-  chunk.data[4].Append(ColumnStatistics(file_stats));
+  chunk.data[4].Append(TextsOfColumns(file_stats.column_statistics));
 
   // partition_keys map(varchar, varchar)
-  chunk.data[5].Append(info.partition_keys);
+  chunk.data[5].Append(partition_keys);
 
   // extra info map(varchar, variant)
   std::vector<Value> extra_keys;
@@ -4264,6 +4336,12 @@ void PhysicalCopyToFile::ReturnStatistics(DataChunk& chunk,
   chunk.data[6].Append(Value::MAP(LogicalType::VARCHAR, LogicalType::VARIANT(),
                                   std::move(extra_keys),
                                   std::move(extra_values)));
+}
+
+std::span<const std::unique_ptr<CopyToFileInfo>>
+PhysicalCopyToFile::WrittenFiles() const {
+  return downCast<CopyToFileGlobalState>(*sink_state)
+    .output_files.GetWrittenFiles();
 }
 
 bool PhysicalCopyToFile::EndsBatch(
@@ -4698,18 +4776,25 @@ SourceResultType PhysicalCopyToFile::GetDataInternal(
   auto& gstate = downCast<CopyToFileGlobalState>(*sink_state);
   gstate.WaitForLifecycleTasks();
   absl::MutexLock global_guard(gstate.lock);
-  if (return_type == CopyFunctionReturnType::WRITTEN_FILE_STATISTICS) {
+  const bool returns_positions =
+    return_type == CopyFunctionReturnType::WRITTEN_FILES;
+  if (returns_positions ||
+      return_type == CopyFunctionReturnType::WRITTEN_FILE_STATISTICS) {
     auto& source_state =
       downCast<CopyToFileGlobalSourceState>(input.global_state);
     idx_t next_end = std::min<idx_t>(source_state.offset + STANDARD_VECTOR_SIZE,
                                      gstate.output_files.WrittenFileCount());
-    idx_t count = next_end - source_state.offset;
-    for (idx_t i = 0; i < count; i++) {
-      auto& file_entry =
-        gstate.output_files.GetWrittenFile(source_state.offset + i);
-      ReturnStatistics(chunk, file_entry);
+    for (idx_t file_idx = source_state.offset; file_idx < next_end;
+         file_idx++) {
+      if (returns_positions) {
+        chunk.data[0].Append(Value::UBIGINT(file_idx));
+      } else {
+        auto& file = gstate.output_files.GetWrittenFile(file_idx);
+        ReturnStatistics(chunk, file,
+                         TextsOfPartition(*this, file.partition_values));
+      }
     }
-    source_state.offset += count;
+    source_state.offset = next_end;
     return source_state.offset < gstate.output_files.WrittenFileCount()
              ? SourceResultType::HAVE_MORE_OUTPUT
              : SourceResultType::FINISHED;

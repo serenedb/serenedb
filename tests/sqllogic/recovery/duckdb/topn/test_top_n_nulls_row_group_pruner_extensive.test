@@ -135,7 +135,7 @@ SELECT i FROM repeat(NULL::${type}, 2048) t(i);
 endloop
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

@@ -16,7 +16,6 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
-#include "server/execution/aggregate/clustered.hpp"
 #include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
@@ -96,9 +95,11 @@ std::unique_ptr<Expression> RewriteOrderedFirst(AggregateRewriteInput& input) {
                                  : "arg_min_null";
   }
   aggregate->GetOrderBysMutable().reset();
-  return BindBuiltinAggregate(input.context, function_name, std::move(children),
-                              std::move(aggregate->GetFilterMutable()),
-                              aggregate->GetAggregateType());
+  auto result = BindBuiltinAggregate(
+    input.context, function_name, std::move(children),
+    std::move(aggregate->GetFilterMutable()), aggregate->GetAggregateType());
+  result->FunctionMutable().SetSingleValueIdentity(true);
+  return result;
 }
 
 //! The aggregate state of first/last/any_value is nullable on two levels: the
@@ -157,31 +158,32 @@ struct FirstSortKeyState : FirstStringStateBase {
     OptionalStateType<StateSortKey<StateReturnType, OrderType::ASCENDING>>>>;
 };
 
+template<bool LAST, bool SKIP_NULLS>
 struct FirstFunctionBase {
   static constexpr bool PLAIN_STATE = true;
+  static constexpr bool READS_ROWS_ONCE = true;
 
   static bool IgnoreNull() { return false; }
-};
 
-template<bool LAST, typename FUNC>
-inline void ScanClusterRange(idx_t pos, idx_t end, FUNC&& func) {
-  if constexpr (LAST) {
-    for (idx_t k = end; k > pos; k--) {
-      if (func(k - 1)) {
-        return;
-      }
+  template<typename INPUT_TYPE, typename STATE, typename OP, typename ROWS>
+  static void ClusteredOp(STATE& state, const INPUT_TYPE* values,
+                          AggregateUnaryInput& input, const ROWS& rows) {
+    if (!LAST && state.is_set) {
+      return;
     }
-  } else {
-    for (idx_t k = pos; k < end; k++) {
-      if (func(k)) {
+    for (idx_t i = 0; i < rows.count; ++i) {
+      input.input_idx = rows[LAST ? rows.count - 1 - i : i];
+      if (!SKIP_NULLS || rows.IsValid(input.input_idx)) {
+        OP::template Operation<INPUT_TYPE, STATE, OP>(
+          state, values[input.input_idx], input);
         return;
       }
     }
   }
-}
+};
 
 template<bool LAST, bool SKIP_NULLS>
-struct FirstFunction : public FirstFunctionBase {
+struct FirstFunction : public FirstFunctionBase<LAST, SKIP_NULLS> {
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         AggregateUnaryInput& unary_input) {
@@ -205,50 +207,6 @@ struct FirstFunction : public FirstFunctionBase {
     Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
   }
 
-  // Clustered early-exit: first/any_value scan forward and stop at the first
-  // valid value; last scans backward and stops at the first valid value from
-  // the end.
-  template<typename INPUT_TYPE, typename STATE_TYPE, typename OP,
-           bool ALL_VALID>
-  static void ClusteredOpInternal(STATE_TYPE& state, const INPUT_TYPE* vals,
-                                  const sel_t* sel, const SelectionVector& isel,
-                                  const ValidityMask& validity, idx_t pos,
-                                  idx_t end) {
-    if (!LAST && state.is_set) {
-      return;
-    }
-    ScanClusterRange<LAST>(pos, end, [&](idx_t k) {
-      auto idx = isel.get_index(sel ? sel[k] : k);
-      if (ALL_VALID || validity.RowIsValidUnsafe(idx)) {
-        state.is_set = true;
-        state.value_is_valid = true;
-        state.value = vals[idx];
-        return true;
-      }
-      if constexpr (!SKIP_NULLS) {
-        state.is_set = true;
-        state.value_is_valid = false;
-        return true;
-      } else {
-        return false;
-      }
-    });
-  }
-
-  template<typename INPUT_TYPE, typename STATE_TYPE, typename OP>
-  static void ClusteredOp(STATE_TYPE& state, const INPUT_TYPE* vals,
-                          AggregateUnaryInput& input, const sel_t* sel,
-                          const SelectionVector& isel,
-                          const ValidityMask& validity, idx_t pos, idx_t end) {
-    if (validity.CanHaveNull()) {
-      ClusteredOpInternal<INPUT_TYPE, STATE_TYPE, OP, false>(
-        state, vals, sel, isel, validity, pos, end);
-    } else {
-      ClusteredOpInternal<INPUT_TYPE, STATE_TYPE, OP, true>(
-        state, vals, sel, isel, validity, pos, end);
-    }
-  }
-
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
     if (source.is_set && (LAST || !target.is_set)) {
@@ -268,7 +226,7 @@ struct FirstFunction : public FirstFunctionBase {
 };
 
 template<bool LAST, bool SKIP_NULLS>
-struct FirstFunctionStringBase : public FirstFunctionBase {
+struct FirstFunctionStringBase : public FirstFunctionBase<LAST, SKIP_NULLS> {
   template<typename STATE>
   static void SetValue(STATE& state, AggregateInputData& input_data,
                        string_t value, bool is_null) {
@@ -308,39 +266,6 @@ struct FirstFunctionString : FirstFunctionStringBase<LAST, SKIP_NULLS> {
   static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
                                 AggregateUnaryInput& unary_input, idx_t count) {
     Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
-  }
-
-  template<typename INPUT_TYPE, typename STATE_TYPE, typename OP,
-           bool ALL_VALID>
-  static void ClusteredOpInternal(STATE_TYPE& state, const INPUT_TYPE* vals,
-                                  AggregateUnaryInput& input, const sel_t* sel,
-                                  const SelectionVector& isel,
-                                  const ValidityMask& validity, idx_t pos,
-                                  idx_t end) {
-    if (!LAST && state.is_set) {
-      return;
-    }
-    ScanClusterRange<LAST>(pos, end, [&](idx_t k) {
-      auto idx = isel.get_index(sel ? sel[k] : k);
-      bool is_null = ALL_VALID ? false : !validity.RowIsValidUnsafe(idx);
-      FirstFunctionStringBase<LAST, SKIP_NULLS>::template SetValue<STATE_TYPE>(
-        state, input.input, vals[idx], is_null);
-      return state.is_set;
-    });
-  }
-
-  template<typename INPUT_TYPE, typename STATE_TYPE, typename OP>
-  static void ClusteredOp(STATE_TYPE& state, const INPUT_TYPE* vals,
-                          AggregateUnaryInput& input, const sel_t* sel,
-                          const SelectionVector& isel,
-                          const ValidityMask& validity, idx_t pos, idx_t end) {
-    if (validity.CanHaveNull()) {
-      ClusteredOpInternal<INPUT_TYPE, STATE_TYPE, OP, false>(
-        state, vals, input, sel, isel, validity, pos, end);
-    } else {
-      ClusteredOpInternal<INPUT_TYPE, STATE_TYPE, OP, true>(
-        state, vals, input, sel, isel, validity, pos, end);
-    }
   }
 
   template<typename T, typename STATE>
@@ -438,50 +363,6 @@ struct FirstVectorFunction : FirstFunctionStringBase<LAST, SKIP_NULLS> {
   }
 };
 
-template<typename T, bool LAST, bool SKIP_NULLS>
-void FirstFunctionClusterUpdate(Vector inputs[],
-                                AggregateInputData& aggregate_input_data,
-                                idx_t input_count,
-                                const ClusteredAggr& clustered, idx_t count) {
-  D_ASSERT(input_count == 1);
-  UnifiedVectorFormat idata;
-  inputs[0].ToUnifiedFormat(idata);
-  auto input_data = UnifiedVectorFormat::GetData<T>(idata);
-  AggregateUnaryInput unary_input(aggregate_input_data, idata.validity);
-  for (auto& run : clustered.runs()) {
-    auto& state = *reinterpret_cast<FirstState<T>*>(run.state);
-    const auto* run_sel = run.sel;
-    const auto run_count = run.count;
-    FirstFunction<LAST, SKIP_NULLS>::template ClusteredOp<
-      T, FirstState<T>, FirstFunction<LAST, SKIP_NULLS>>(
-      state, input_data, unary_input, run_sel, *idata.sel, idata.validity, 0,
-      run_count);
-  }
-}
-
-template<typename T, bool LAST, bool SKIP_NULLS>
-AggregateFunction GetFirstAggregateTemplated(const LogicalType& type) {
-  auto result = AggregateFunction(
-    {type}, type, AggregateFunction::StateSize<FirstState<T>>,
-    AggregateFunction::StateInitialize<FirstState<T>,
-                                       FirstFunction<LAST, SKIP_NULLS>>,
-    AggregateFunction::UnaryScatterUpdate<FirstState<T>, T,
-                                          FirstFunction<LAST, SKIP_NULLS>>,
-    AggregateFunction::StateCombine<FirstState<T>,
-                                    FirstFunction<LAST, SKIP_NULLS>>,
-    AggregateFunction::StateFinalize<FirstState<T>, T,
-                                     FirstFunction<LAST, SKIP_NULLS>>,
-    FunctionNullHandling::DEFAULT_NULL_HANDLING,
-    FirstFunctionClusterUpdate<T, LAST, SKIP_NULLS>);
-  using OP = FirstFunction<LAST, SKIP_NULLS>;
-  AggregateFunction::WireFrameKernels<
-    AggregateUnaryFrameReader<FirstState<T>, T, OP>, FirstState<T>, T, OP>(
-    result);
-  AggregateFunction::WireStructStateType<FirstState<T>>(result);
-  result.SetPlainStateValue<FirstState<T>>();
-  return result;
-}
-
 template<bool LAST, bool SKIP_NULLS>
 AggregateFunction GetFirstFunction(const LogicalType& type) {
   return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
@@ -492,7 +373,12 @@ AggregateFunction GetFirstFunction(const LogicalType& type) {
           FirstStringState, string_t, string_t,
           FirstFunctionString<LAST, SKIP_NULLS>>(type, type);
       } else {
-        return GetFirstAggregateTemplated<T, LAST, SKIP_NULLS>(type);
+        auto fun =
+          AggregateFunction::UnaryAggregate<FirstState<T>, T, T,
+                                            FirstFunction<LAST, SKIP_NULLS>>(
+            type, type);
+        fun.template SetPlainStateValue<FirstState<T>>();
+        return fun;
       }
     },
     [&] {
@@ -529,13 +415,6 @@ std::unique_ptr<FunctionData> BindFirst(BindAggregateFunctionInput& input) {
 
 template<bool LAST, bool SKIP_NULLS>
 void AddFirstOperator(AggregateFunctionSet& set) {
-  AggregateFunction decimal_fun({}, LogicalTypeId::DECIMAL, nullptr, nullptr,
-                                nullptr, nullptr, nullptr,
-                                FunctionNullHandling::DEFAULT_NULL_HANDLING,
-                                nullptr, BindFirst<LAST, SKIP_NULLS>);
-  decimal_fun.GetSignature().AddParameter("arg", LogicalTypeId::DECIMAL);
-  set.AddFunction(decimal_fun);
-
   AggregateFunction any_fun({}, LogicalType::ANY, nullptr, nullptr, nullptr,
                             nullptr, nullptr,
                             FunctionNullHandling::DEFAULT_NULL_HANDLING,

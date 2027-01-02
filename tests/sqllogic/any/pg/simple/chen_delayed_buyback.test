@@ -1,0 +1,41 @@
+statement ok
+SET TimeZone = 'America/New_York';
+
+statement ok
+CREATE TABLE fallen(died TIMESTAMPTZ, bounty INTEGER);
+
+statement ok
+INSERT INTO fallen VALUES
+    ('2025-03-08 01:59:59-05', 10),
+    ('2025-03-08 02:22:00-05', 322),
+    ('2025-03-08 03:00:00-05', 100),
+    ('2025-03-08 04:00:00-05', 50);
+
+query
+SELECT date_trunc('hour', died) + INTERVAL '1 day 1 hour' AS respawn,
+       count(*) AS heroes, sum(bounty) AS gold
+FROM fallen GROUP BY 1 ORDER BY 1;
+----
+respawn	heroes	gold
+2025-03-09 03:00:00-04	1	10
+2025-03-09 04:00:00-04	2	422
+2025-03-09 05:00:00-04	1	50
+
+query
+SELECT date_trunc('hour', died) + INTERVAL '25 hours' AS respawn,
+       count(*) AS heroes, sum(bounty) AS gold
+FROM fallen GROUP BY 1 ORDER BY 1;
+----
+respawn	heroes	gold
+2025-03-09 03:00:00-04	1	10
+2025-03-09 04:00:00-04	1	322
+2025-03-09 05:00:00-04	1	100
+2025-03-09 06:00:00-04	1	50
+
+query
+SELECT date_trunc('day', died) + INTERVAL '1 day 3 hours' AS next_match,
+       sum(bounty) AS gold
+FROM fallen GROUP BY 1 ORDER BY 1;
+----
+next_match	gold
+2025-03-09 04:00:00-04	482

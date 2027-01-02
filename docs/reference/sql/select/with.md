@@ -81,6 +81,8 @@ A statement changes a row only once. If several of its parts reach the same row,
 
 The `DELETE` comes first here, so only task 2 is left for the `UPDATE`.
 
+`ON CONFLICT` finds the rows that the parts before it have written, too. If one of them has taken the key of a new row, `DO NOTHING` skips the new row, and `DO UPDATE` fails, because it would change that row a second time.
+
 ## Recursive CTEs
 
 `WITH RECURSIVE` allows the definition of CTEs which can refer to themselves. Note that the query must be formulated in a way that ensures termination, otherwise, it may run into an infinite loop.

@@ -1,0 +1,28 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}'
+AS sideshop_${__DATABASE__} (TYPE postgres, remote true);
+
+statement ok
+CREATE TABLE sideshop_${__DATABASE__}.public.meepo_${__DATABASE__}(item text);
+
+statement error
+WITH boots AS (INSERT INTO sideshop_${__DATABASE__}.public.meepo_${__DATABASE__} VALUES ('Treads')),
+     blink AS (INSERT INTO sideshop_${__DATABASE__}.public.meepo_${__DATABASE__} VALUES ('Dagger'))
+SELECT 1;
+----
+db error: ERROR: Multiple DML statements in a single WITH clause are not supported for database sideshop_<slt:ignore>
+
+
+query
+SELECT count(*) AS purchases FROM sideshop_${__DATABASE__}.public.meepo_${__DATABASE__};
+----
+purchases
+0
+
+statement ok
+DROP TABLE sideshop_${__DATABASE__}.public.meepo_${__DATABASE__};
+
+statement ok
+DETACH sideshop_${__DATABASE__};

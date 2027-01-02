@@ -389,9 +389,11 @@ Each option that takes a column list, as `FORCE_NULL (body)`, fails the `COPY` w
 
 `DELIMITER` has one to four bytes, such as `'||'`, and none of them is a newline or a carriage return.
 
-In the `text` format it doesn't start with a period, a lowercase letter or a digit, holds no backslash, and must not appear in the `NULL` string. `COPY ... TO` writes a backslash before every character of a value that equals the first one of the delimiter, whatever the column's type, so the file reads back with the same `DELIMITER`.
+In the `text` format it doesn't start with a period, a lowercase letter or a digit, and holds no backslash. `COPY ... TO` writes a backslash before every character of a value that equals the first one of the delimiter, whatever the column's type, so the file reads back with the same `DELIMITER`.
 
-In the `csv` format `DELIMITER` must not hold the `QUOTE` character, and neither may appear in the `NULL` string. `COPY ... TO` quotes a value that holds the first character of the delimiter, the quote character or a line break, and an empty string, which would otherwise read back as `NULL`.
+In the `csv` format `DELIMITER` must not hold the `QUOTE` character, and the `QUOTE` character must not appear in the `NULL` string. `COPY ... TO` quotes a value that holds the first character of the delimiter, the quote character or a line break, and an empty string, which would otherwise read back as `NULL`.
+
+`DELIMITER` must not appear in the `NULL` string, nor begin in it and end behind it: `NULL '|'` doesn't work with `DELIMITER '||'`, as the three characters `|||` would be read as a delimiter and `|`.
 
 ### Comments
 
@@ -482,6 +484,8 @@ The below options are applicable when writing Parquet files.
 | `ROW_GROUP_SIZE`       | The target size, i.e., number of rows, of each row group.                                                                                                                                                                                                                                                                                                                                                | `BIGINT`  | 122880                                                          |
 | `ROW_GROUPS_PER_FILE`  | Create a new Parquet file if the current one has a specified number of row groups. Each file holds at most that many row groups, also while several threads write. | `BIGINT`  | (empty)                                                         |
 | `PARQUET_VERSION`      | The Parquet version to use (`V1`, `V2`).                                                                                                                                                                                                                                                                                                                                                                 | `VARCHAR` | `V1`                                                            |
+
+`BATCH_SIZE`, `BATCH_SIZE_BYTES` and `BATCHES_PER_FILE` are other names of `ROW_GROUP_SIZE`, `ROW_GROUP_SIZE_BYTES` and `ROW_GROUPS_PER_FILE`.
 
 Some examples of `FIELD_IDS` are as follows.
 

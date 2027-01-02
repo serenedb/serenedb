@@ -5,7 +5,7 @@ statement ok
 INSERT INTO bans VALUES ('Pudge', 14), ('Pudge', 2), ('Chinchopa', 1), ('Riki', 42), ('Riki', NULL);
 
 statement ok
-SET sdb_faults = 'verify_statement_explain_sql_strict';
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
 
 query
 SELECT hero, finalize(cast_to_type(reports::BIGINT, (SELECT count(*) EXPORT_STATE FROM bans))) AS reported
@@ -34,6 +34,42 @@ FROM bans;
 first_pick
 Chinchopa
 
+statement ok
+CREATE TABLE picks(drafts STRUCT(v0 INTEGER, v1 VARCHAR)[]);
+
+statement ok
+INSERT INTO picks VALUES ([{'v0': 3, 'v1': 'riki'}, {'v0': 1, 'v1': 'Chinchopa'}, {'v0': 2, 'v1': 'Pudge'}]);
+
+query
+SELECT finalize(cast_to_type(drafts, (SELECT list(i ORDER BY hero COLLATE nocase) EXPORT_STATE FROM (VALUES (1, 'a')) AS draft(i, hero)))) AS in_order FROM picks;
+----
+in_order
+{1,2,3}
+
+statement ok
+CREATE SCHEMA ranked;
+
+statement ok
+CREATE TYPE ranked.medal AS ENUM ('herald', 'guardian', 'immortal');
+
+statement ok
+CREATE TYPE medal AS ENUM ('immortal', 'guardian', 'herald');
+
+statement ok
+CREATE TYPE ranked."Role" AS ENUM ('support', 'mid');
+
+statement ok
+CREATE TABLE players(medal ranked.medal, role ranked."Role");
+
+statement ok
+INSERT INTO players VALUES ('herald', 'mid'), ('immortal', 'support');
+
+query
+SELECT finalize(combine_aggr(cast_to_type(medal, (SELECT min(medal) EXPORT_STATE FROM players)))) AS lowest, finalize(combine_aggr(cast_to_type(role, (SELECT max(role) EXPORT_STATE FROM players)))) AS last_role FROM players;
+----
+lowest	last_role
+herald	mid
+
 statement error
 SELECT finalize(cast_to_type(reports::DOUBLE, (SELECT min(hero) EXPORT_STATE FROM bans))) AS reported
 FROM bans;
@@ -42,4 +78,4 @@ db error: ERROR: EXPLAIN (SQL) cannot render this query: Aggregate state TRY_CAS
 
 
 statement ok
-SET sdb_faults = '-verify_statement_explain_sql_strict';
+SET GLOBAL sdb_faults = '-verify_statement_explain_sql_strict';

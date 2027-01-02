@@ -113,6 +113,4 @@ RegexpType ComputeRegexpType(bytes_view pattern, RegexpSyntax syntax) noexcept;
 
 bytes_view ExtractRegexpPrefix(bytes_view pattern) noexcept;
 
-bytes_view UnescapeRegexp(bytes_view in, bstring& out);
-
 }  // namespace irs

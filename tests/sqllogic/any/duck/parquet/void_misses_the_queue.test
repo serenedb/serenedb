@@ -1,0 +1,33 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+COPY (
+    SELECT CASE WHEN i NOT IN (16, 500000) THEN i END AS ticket,
+           {hero: 'Void', queued: TIMETZ '12:00:00+02' + (i % 3600) * INTERVAL '1 second'} AS draft
+    FROM range(524288) AS queue(i)
+    ORDER BY i
+) TO '${__TEST_DIR__}/queue.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 8192);
+
+query
+SELECT ticket, count(*) AS players, max(draft.queued)::VARCHAR AS last_pick
+FROM read_parquet('${__TEST_DIR__}/queue.parquet')
+GROUP BY ticket ORDER BY ticket NULLS FIRST LIMIT 2;
+----
+ticket	players	last_pick
+NULL	2	10:53:20+00
+0	1	10:00:00+00
+
+query
+SELECT ticket, count(*) AS players, max(draft.queued)::VARCHAR AS last_pick
+FROM read_parquet('${__TEST_DIR__}/queue.parquet')
+GROUP BY ticket ORDER BY ticket NULLS FIRST LIMIT 2 OFFSET 200000;
+----
+ticket	players	last_pick
+200000	1	10:33:20+00
+200001	1	10:33:21+00
+
+statement ok
+RESET threads;

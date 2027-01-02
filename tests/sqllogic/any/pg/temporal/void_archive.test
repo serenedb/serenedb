@@ -1,0 +1,17 @@
+query
+SELECT hero, pg_input_is_valid(replay, 'date') AS date_ok,
+       pg_input_is_valid(replay, 'timestamp') AS instant_ok,
+       sql_error_code AS date_error
+FROM (VALUES
+    ('Chinchopa', '300000-02-29 12:34:56'),
+    ('Faceless Void', '300000-02-29 24:00:01'),
+    ('Pudge', '2024-02-29 24:00:00'),
+    ('Rubick', '2024-02-29 13:00 PM')
+) archive(hero, replay), pg_input_error_info(replay, 'date')
+ORDER BY hero;
+----
+hero	date_ok	instant_ok	date_error
+Chinchopa	t	f	NULL
+Faceless Void	f	f	22008
+Pudge	t	t	NULL
+Rubick	f	f	22008

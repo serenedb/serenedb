@@ -222,7 +222,7 @@ VacuumOptions PEGTransformerFactory::TransformVacuumLegacyOptions(
   PEGTransformer& transformer, const std::optional<std::string>& full,
   const std::optional<std::string>& freeze,
   const std::optional<std::string>& verbose,
-  const std::optional<std::string>& analyze) {
+  const std::optional<Identifier>& analyze) {
   if (full) {
     ThrowUnsupported(*full);
   }
@@ -283,31 +283,6 @@ VacuumOptions PEGTransformerFactory::TransformVacuumParensOptions(
   return options;
 }
 
-std::string PEGTransformerFactory::TransformOptAnalyze(
-  PEGTransformer& transformer, const Identifier& keyword) {
-  return "analyze";
-}
-
-std::string PEGTransformerFactory::TransformOptFull(
-  PEGTransformer& transformer) {
-  return "full";
-}
-
-std::string PEGTransformerFactory::TransformOptFreeze(
-  PEGTransformer& transformer) {
-  return "freeze";
-}
-
-std::string PEGTransformerFactory::TransformOptVerbose(
-  PEGTransformer& transformer) {
-  return "verbose";
-}
-
-std::vector<std::string> PEGTransformerFactory::TransformNameList(
-  PEGTransformer& transformer, const std::vector<Identifier>& names) {
-  return IdentifiersToStrings(names);
-}
-
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAnalyzeStatement(
   PEGTransformer& transformer, const Identifier& keyword,
   const std::optional<std::vector<GenericCopyOption>>& options,
@@ -322,31 +297,14 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAnalyzeStatement(
   return Vacuum({.analyze = true}, std::move(targets));
 }
 
-std::vector<GenericCopyOption> PEGTransformerFactory::TransformAnalyzeVerbose(
-  PEGTransformer& transformer) {
-  return {GenericCopyOption{"verbose", Value::BOOLEAN(true)}};
-}
-
 VacuumTarget PEGTransformerFactory::TransformAnalyzeTarget(
   PEGTransformer& transformer, std::unique_ptr<BaseTableRef> table,
-  const std::optional<std::vector<std::string>>& columns) {
+  std::optional<std::vector<Identifier>> columns) {
   VacuumTarget target{.name = table->GetQualifiedName()};
   if (columns) {
-    target.columns = StringsToIdentifiers(*columns);
+    target.columns = std::move(*columns);
   }
   return target;
-}
-
-std::unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformCheckpointStatement(
-  PEGTransformer& transformer, const std::optional<bool>& force,
-  const std::optional<Identifier>& database) {
-  return std::make_unique<CheckpointStatement>(database.value_or(Identifier{}));
-}
-
-bool PEGTransformerFactory::TransformCheckpointForce(
-  PEGTransformer& transformer) {
-  return true;
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformReindexStatement(

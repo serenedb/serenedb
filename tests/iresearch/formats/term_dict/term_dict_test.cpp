@@ -58,6 +58,7 @@
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "tests/iresearch/formats/test_case_base.hpp"
 #include "tests/iresearch/index_dir.hpp"
+#include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_param.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 #include "tests/iresearch/utils/memory/thread_allocated_bytes.hpp"
@@ -1724,6 +1725,49 @@ TEST_P(TermDictTest, keys_skipped_across_restarts_materialize) {
   }
 }
 
+TEST_P(TermDictTest, cursors_jump_to_the_last_key_of_a_block) {
+  std::vector<Field> fields;
+  fields.push_back(
+    {.id = 1, .entries = MakeEntries(Words(10000, 19)), .sample = false});
+  fields.push_back({.id = 2, .entries = MakeEntries(Words(10000, 19))});
+  std::mt19937_64 rng{19};
+  for (const uint32_t width : {5, 8, 16}) {
+    std::vector<irs::bstring> keys;
+    for (size_t i = 0; i != 10000; ++i) {
+      irs::bstring key(width, irs::byte_type{0});
+      for (auto& byte : key) {
+        byte = static_cast<irs::byte_type>(rng());
+      }
+      keys.push_back(std::move(key));
+    }
+    fields.push_back({.id = width, .entries = MakeEntries(std::move(keys))});
+  }
+  Write(fields);
+  for (const auto& field : fields) {
+    SCOPED_TRACE(testing::Message("field ") << field.id);
+    const auto& impl = Blocks(*Get(field));
+    ASSERT_LT(2, impl.Blocks());
+    irs::term_dict::PinnedRange pinned;
+    irs::term_dict::BlockCursor walking{impl.Fsst()};
+    irs::term_dict::BlockCursor jumping{impl.Fsst()};
+    for (uint32_t block = 0; block != impl.Blocks(); ++block) {
+      SCOPED_TRACE(testing::Message("block ") << block);
+      const auto bytes = impl.Block(block, pinned);
+      walking.Open(bytes, irs::term_dict::kNoEntry);
+      do {
+        walking.Next();
+      } while (!walking.AtEnd());
+      jumping.Open(bytes, irs::term_dict::kNoEntry);
+      jumping.Next();
+      for (int repeat = 0; repeat != 2; ++repeat) {
+        jumping.Last();
+        ASSERT_EQ(walking.Entry(), jumping.Entry());
+        ASSERT_EQ(walking.Key(), jumping.Key());
+      }
+    }
+  }
+}
+
 TEST_P(TermDictTest, many_blocks) {
   const Field fields[]{{.id = 2, .entries = MakeEntries(Words(60000, 7))}};
   Write(fields);
@@ -1906,9 +1950,7 @@ TEST_P(TermDictTest, a_cold_open_reads_none_of_a_large_dictionary) {
   if (_reader->Store().Mapped() || _reader->Store().Input().IsUnbacked()) {
     GTEST_SKIP() << "only a file on an object store is read on demand";
   }
-  auto& cache = irs::Runtime::Get().FileCache();
-  cache.SetEnabled(false);
-  cache.SetEnabled(true);
+  tests::DropCachedBlocks(irs::Runtime::Get().FileCache());
   Open(dir());
   const auto& field = Blocks(*Get(2));
   const uint32_t middle = field.Blocks() / 2;
@@ -4236,9 +4278,7 @@ TEST_P(TermDictTest, batches_ask_for_all_their_cold_blocks_at_once) {
     probes.push_back(entries[i].key + irs::byte_type{0});
   }
   const std::vector<irs::bytes_view> terms{probes.begin(), probes.end()};
-  auto& cache = irs::Runtime::Get().FileCache();
-  cache.SetEnabled(false);
-  cache.SetEnabled(true);
+  tests::DropCachedBlocks(irs::Runtime::Get().FileCache());
   Open(dir());
   const auto* reader = Get(fields[0]);
   ASSERT_NE(nullptr, reader);

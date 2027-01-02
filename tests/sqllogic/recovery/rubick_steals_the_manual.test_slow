@@ -1,0 +1,38 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT ticket, 'POST' AS method, '/mcp' AS path,
+           json_object('jsonrpc', '2.0', 'id', ticket, 'method', 'tools/call',
+                       'params', json_object('name', tool, 'arguments', args::json))::text AS payload
+    FROM (VALUES
+        ('factorial', 'describe_object', '{"name":"!__postfix","kind":"function"}'),
+        ('unknown', 'describe_object', '{"name":"chinchopa322xyz","kind":"spell"}'),
+        ('missing', 'check_sql', '{"sql":"SELECT $1::integer AS mana"}')
+    ) t(ticket, tool, args)
+    ORDER BY ticket
+) TO '${__TEST_DIR__}/mcp.requests' (FORMAT json);
+
+include http_replay.inc
+
+statement ok
+CREATE VIEW stolen AS
+SELECT ticket, coalesce((body->'result'->>'isError')::bool, false) AS rejected,
+       body->'result'->'content'->0->>'text' AS advice
+FROM replies WHERE status = 200 AND (body->>'id') = ticket;
+
+query
+SELECT ticket, rejected, split_part(advice, chr(10), 1) AS summary
+FROM stolen ORDER BY ticket;
+----
+ticket	rejected	summary
+factorial	f	No documented function named: !__postfix. The server has it, undocumented:
+missing	f	Invalid: Values were not provided for the following parameters: 1
+unknown	t	No documented spell named: chinchopa322xyz. Use list_objects to see what exists, or search_docs to search the prose.
+
+query
+SELECT contains(lower(advice), 'factorial') AS described
+FROM stolen WHERE ticket = 'factorial';
+----
+described
+t

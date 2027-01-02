@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/strings/str_cat.h>
-
 #include <memory>
 #include <string>
 
@@ -37,9 +35,7 @@ class CallStatement final
   CallStatement(const CallStatement& other)
     : StatementOf{other}, function{other.function->Copy()} {}
 
-  std::string ToString() const final {
-    return absl::StrCat("CALL ", function->ToString(), ";");
-  }
+  std::string ToString() const final;
 
   std::unique_ptr<ParsedExpression> function;
 };

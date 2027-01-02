@@ -89,6 +89,9 @@ class CompressedFileSystem : public FileSystem {
   bool OnDiskFile(FileHandle& handle) override;
   void AbortFileWrite(FileHandle& handle) override;
 
+  virtual std::unique_ptr<FileHandle> OpenCompressedFile(
+    QueryContext context, std::unique_ptr<FileHandle> handle, bool write);
+
   //! The compression scheme provided by this filesystem, e.g. "gzip"
   virtual FileCompressionType GetCompressionType() = 0;
   virtual BlockCodec GetStreamCodec() const;
@@ -181,6 +184,10 @@ class CompressedFile : public FileHandle {
                  std::unique_ptr<FileHandle>&& child_handle_p);
   ~CompressedFile() override;
 
+  FileCompressionType GetFileCompressionType() final {
+    return compressed_fs.GetCompressionType();
+  }
+
   idx_t GetProgress() override {
     return compressed_bytes_consumed.load(std::memory_order_relaxed);
   }
@@ -221,40 +228,6 @@ class CompressedFile : public FileHandle {
   std::unique_ptr<data_t[]> pending;
   idx_t pending_size = 0;
   CompressedPiece piece;
-};
-
-template<typename FS>
-class CodecFileSystem : public CompressedFileSystem {
-  struct Holder {
-    FS fs;
-  };
-  class File final : private Holder, public CompressedFile {
-   public:
-    explicit File(std::unique_ptr<FileHandle>&& child)
-      : CompressedFile(this->fs, std::move(child)) {}
-    FileCompressionType GetFileCompressionType() override {
-      return this->fs.GetCompressionType();
-    }
-  };
-
- public:
-  std::unique_ptr<FileHandle> OpenCompressedFile(
-    QueryContext context, std::unique_ptr<FileHandle> handle,
-    bool write) override {
-    try {
-      auto file = std::make_unique<File>(std::move(handle));
-      file->Initialize(context, write);
-      return file;
-    } catch (...) {
-      if (handle) {
-        try {
-          handle->AbortWrite();
-        } catch (...) {  // NOLINT
-        }
-      }
-      throw;
-    }
-  }
 };
 
 }  // namespace duckdb

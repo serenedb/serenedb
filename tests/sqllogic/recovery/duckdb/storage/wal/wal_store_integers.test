@@ -21,7 +21,7 @@ INSERT INTO test2 VALUES (13), (12), (11)
 
 # verify that the tables are still there after a restart
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

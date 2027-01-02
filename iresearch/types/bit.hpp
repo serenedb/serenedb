@@ -46,7 +46,14 @@ class Bit {
   }
   //! Sets the nth bit in bit string to newvalue; the first (leftmost) bit is
   //! indexed 0
-  static void SetBit(bitstring_t& bit_string, idx_t n, idx_t new_value);
+  static void SetBit(bitstring_t& bit_string, idx_t n, bool new_value) {
+    auto* const data = data_ptr_cast(bit_string.GetDataWriteable());
+    const auto at = data[0] + n;
+    D_ASSERT(GetBitIndex(at) < bit_string.GetSize());
+    const auto mask = static_cast<data_t>(0x80 >> (at % 8));
+    auto& byte = data[GetBitIndex(at)];
+    byte = static_cast<data_t>(new_value ? byte | mask : byte & ~mask);
+  }
   //! Returns first starting index of the specified substring within bits, or
   //! zero if it's not present.
   static idx_t BitPosition(bitstring_t substring, bitstring_t bits);
@@ -85,7 +92,7 @@ class Bit {
   static void BitString(const string_t& input, idx_t len, bitstring_t& result);
   static void ExtendBitString(const bitstring_t& input, idx_t bit_length,
                               bitstring_t& result);
-  static void SetEmptyBitString(bitstring_t& target, string_t& input);
+  static void SetEmptyBitString(bitstring_t& target, const string_t& input);
   static void SetEmptyBitString(bitstring_t& target, idx_t len);
   static void CopyBits(const bitstring_t& source, idx_t from, idx_t count,
                        bitstring_t& target, idx_t to);
@@ -96,10 +103,8 @@ class Bit {
 
   static void Concat(const bitstring_t& lhs, const bitstring_t& rhs,
                      bitstring_t& result);
-  static void RightShift(const bitstring_t& bit_string, idx_t shift,
-                         bitstring_t& result);
-  static void LeftShift(const bitstring_t& bit_string, idx_t shift,
-                        bitstring_t& result);
+  static void Shift(const bitstring_t& bits, int64_t places_left,
+                    bitstring_t& result);
   template<typename OP, irs::utils::detail::FixedString VERB>
   static void Bitwise(const bitstring_t& rhs, const bitstring_t& lhs,
                       bitstring_t& result) {
@@ -124,7 +129,6 @@ class Bit {
   [[noreturn]] static void ThrowDifferentSizes(std::string_view verb);
   static void Finalize(bitstring_t& str);
   static idx_t GetBitInternal(bitstring_t bit_string, idx_t n);
-  static void SetBitInternal(bitstring_t& bit_string, idx_t n, idx_t new_value);
   static idx_t GetBitIndex(idx_t n) { return n / 8 + 1; }
   static uint8_t GetFirstByte(const bitstring_t& str);
 };

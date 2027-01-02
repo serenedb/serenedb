@@ -133,6 +133,7 @@ class LogicalGet : public LogicalOperator {
   //! This is used when we are running e.g. a COUNT(*) and don't care about the
   //! contents of any columns in the table
   column_t GetAnyColumn() const;
+  FieldReads GetFieldReads(const ColumnIndex& column) const;
 
   const LogicalType& GetColumnType(const ColumnIndex& column_index) const;
   const Identifier& GetColumnName(const ColumnIndex& column_index) const;
@@ -162,7 +163,7 @@ class LogicalGet : public LogicalOperator {
   bool FiltersBeforeLimit();
   bool EmitsRowsAsRead() const;
 
-  std::vector<TableIndex> GetTableIndex() const override;
+  std::vector<TableIndex> GetTableIndex() const final { return {table_index}; }
   bool SupportSerialization() const final {
     return function.verify_serialization && !bind_info;
   }

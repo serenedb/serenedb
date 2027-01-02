@@ -1,0 +1,50 @@
+statement ok
+CREATE ROLE ward_map_scout;
+
+
+statement ok
+CREATE TABLE ward_map AS
+SELECT crs_name, projjson::JSON->>'name' AS projection, wkt2_2019
+FROM sdb_coordinate_systems()
+WHERE database_name = current_database() AND crs_name = 'OGC:CRS84';
+
+
+statement ok
+GRANT SELECT (crs_name, projection) ON ward_map TO ward_map_scout;
+
+
+statement ok
+SET ROLE ward_map_scout;
+
+
+statement error
+SELECT crs_name FROM sdb_coordinate_systems();
+----
+db error: ERROR: permission denied for function sdb_coordinate_systems
+
+
+query
+SELECT crs_name, projection, has_column_privilege('ward_map', 'wkt2_2019', 'SELECT') AS read_wkt
+FROM ward_map;
+----
+crs_name	projection	read_wkt
+OGC:CRS84	WGS 84 (CRS84)	f
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT starts_with(wkt2_2019, 'GEOGCRS["' || projection || '"') AS same_projection FROM ward_map;
+----
+same_projection
+t
+
+
+statement ok
+DROP TABLE ward_map;
+
+
+statement ok
+DROP ROLE ward_map_scout;

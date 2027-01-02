@@ -1,0 +1,52 @@
+statement ok
+CREATE TABLE lanes (lane text);
+
+statement count 3
+INSERT INTO lanes VALUES ('mid'), ('top'), ('bot');
+
+statement ok
+CREATE TABLE scouts (lane text, hero text);
+
+statement count 3
+INSERT INTO scouts VALUES ('mid', 'Riki'), ('mid', 'Riki'), ('top', 'Nyx');
+
+statement ok
+SET SESSION enable_optimizer = false;
+
+query
+SELECT l.lane, seen.hero, seen.spotted
+FROM lanes l CROSS JOIN LATERAL (
+    SELECT h.hero, __mark_join_marker AS spotted
+    FROM (VALUES ('Nyx'), ('Riki')) AS h(hero)
+    JOIN BY (TYPE MARK) (SELECT hero FROM scouts WHERE lane = l.lane) AS s
+        ON h.hero IS NOT DISTINCT FROM s.hero
+) AS seen
+ORDER BY l.lane, seen.hero;
+----
+lane	hero	spotted
+bot	Nyx	f
+bot	Riki	f
+mid	Nyx	f
+mid	Riki	t
+top	Nyx	t
+top	Riki	f
+
+statement error
+EXPLAIN (SQL)
+SELECT l.lane, seen.hero, seen.spotted
+FROM lanes l CROSS JOIN LATERAL (
+    SELECT h.hero, __mark_join_marker AS spotted
+    FROM (VALUES ('Nyx'), ('Riki')) AS h(hero)
+    JOIN BY (TYPE MARK) (SELECT hero FROM scouts WHERE lane = l.lane) AS s
+        ON h.hero IS NOT DISTINCT FROM s.hero
+) AS seen
+ORDER BY l.lane, seen.hero;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The MARK join requires its group-specific NULL semantics
+
+
+statement ok
+RESET enable_optimizer;
+
+statement ok
+DROP TABLE lanes, scouts;

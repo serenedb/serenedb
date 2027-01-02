@@ -221,7 +221,6 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   sdb::pg::CommandTag TagOf(const duckdb::SQLStatement& statement) const;
 
   yaclib::Task<bool> Authenticate();
-  bool AuthFailed(hba::Method method);
   yaclib::Task<bool> ReadAuthMessage(uint32_t max_length, std::string_view what,
                                      std::string& out);
   yaclib::Task<LoginStatus> AuthenticateMd5(std::string stored_md5);
@@ -272,7 +271,9 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   yaclib::Task<> KeepRest(Portal& portal);
   yaclib::Task<> SendKept(PortalExecution& exec);
 
+  Portal* FindCursor(const duckdb::Identifier& name);
   Portal& CursorPortal(const duckdb::Identifier& name);
+  void StartCursor(Portal& portal, const CursorDeclaration& declared);
   void OpenCursor(const StatementPtr& statement, PlanPtr plan,
                   std::vector<duckdb::Value> values);
   void CloseCursor(const duckdb::Identifier& name);
@@ -314,13 +315,13 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
                       std::span<const duckdb::Value> values);
   std::unique_ptr<duckdb::PreparedStatement> PrepareInternal(
     std::unique_ptr<duckdb::SQLStatement> statement);
-  BindInfo ParseBindVars(std::string_view cursor, const Statement& stmt,
+  BindInfo ParseBindVars(irs::pg::WireReader& message, const Statement& stmt,
                          std::string_view statement_name,
                          std::string_view portal_name);
 
   std::string_view DatabaseName() const;
   std::string_view UserName() const;
-  bool SetupConnection();
+  void SetupConnection();
   void SendStartupBurst();
   std::unique_ptr<duckdb::QueryResult> Submit(
     duckdb::PreparedStatement& prepared,
@@ -363,6 +364,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   bool _require_tls = false;
   ProxyMode _proxy = ProxyMode::Off;
   uint32_t _max_message = kDefaultMaxMessageBytes;
+  uint32_t _protocol_minor = 0;
   std::atomic<uint32_t>* _active = nullptr;
   std::chrono::milliseconds _auth_timeout{0};
   std::span<const hba::Subnet> _proxy_from;

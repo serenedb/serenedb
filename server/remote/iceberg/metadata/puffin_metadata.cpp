@@ -27,67 +27,49 @@ constexpr idx_t FOOTER_FIXED_SIZE = sizeof(PUFFIN_MAGIC) + FOOTER_TRAILER_SIZE;
 
 std::string ParseProperties(
   std::optional<irs::containers::FlatHashMap<std::string, std::string>>& target,
-  JSONValue properties_val) {
-  if (!properties_val.IsObject()) {
+  const JSONNode& object) {
+  if (object.type != JSONValueType::OBJECT) {
     return "properties is not an object";
   }
   irs::containers::FlatHashMap<std::string, std::string> properties;
-  std::string error;
-  properties_val.IterateObject([&](std::string_view key, JSONValue val) {
-    if (!val.IsString()) {
-      error = "property value is not a string";
-      return;
+  for (const auto& key : object.Keys()) {
+    const auto& value = *(&key + 1);
+    if (value.type != JSONValueType::STRING) {
+      return "property value is not a string";
     }
-    properties.emplace(key, val.GetString());
-  });
-  if (!error.empty()) {
-    return error;
+    properties.emplace(key.GetString(), value.GetString());
   }
   target = std::move(properties);
   return "";
 }
 
 std::string ParseBlobMetadata(IcebergPuffinBlobMetadata& result,
-                              JSONValue obj) {
-  auto type_val = obj.GetMember("type");
-  if (!type_val.IsString()) {
+                              const JSONNode& blob) {
+  const auto* type = blob.Get("type");
+  if (!type || type->type != JSONValueType::STRING) {
     return "Puffin blob metadata property 'type' is missing or not a string";
   }
-  result.type = type_val.GetString();
+  result.type = type->GetString();
 
-  auto fields_val = obj.GetMember("fields");
-  if (!fields_val.IsArray()) {
+  const auto* fields = blob.Get("fields");
+  if (!fields || fields->type != JSONValueType::ARRAY) {
     return "Puffin blob metadata property 'fields' is missing or not an array";
   }
-  std::string fields_error;
-  fields_val.IterateArray([&](JSONValue val) {
-    if (!val.IsInteger()) {
-      fields_error = "Puffin blob metadata field-id is not an integer";
-      return;
+  for (const auto& field : fields->Elements()) {
+    if (!field.IsInteger()) {
+      return "Puffin blob metadata field-id is not an integer";
     }
-    result.fields.emplace_back(val.GetType() == JSONValueType::SIGNED_INTEGER
-                                 ? val.GetSignedInteger()
-                                 : val.GetUnsignedInteger());
-  });
-  if (!fields_error.empty()) {
-    return fields_error;
+    result.fields.emplace_back(field.GetInteger());
   }
 
-  auto parse_required_int = [&](const char* key,
-                                int64_t& target) -> std::string {
-    auto int_val = obj.GetMember(key);
-    if (!int_val.IsValid()) {
-      return absl::StrCat("Puffin blob metadata property '", key,
-                          "' is missing");
+  const auto parse_required_int = [&](std::string_view key,
+                                      int64_t& target) -> std::string {
+    const auto* value = blob.Get(key);
+    if (!value || !value->IsInteger()) {
+      return absl::StrCat("Puffin blob metadata property '", key, "' is ",
+                          value ? "not an integer" : "missing");
     }
-    if (int_val.GetType() == JSONValueType::SIGNED_INTEGER) {
-      target = int_val.GetSignedInteger();
-    } else if (int_val.GetType() == JSONValueType::UNSIGNED_INTEGER) {
-      target = static_cast<int64_t>(int_val.GetUnsignedInteger());
-    } else {
-      return absl::StrCat("Puffin blob metadata property '", key,
-                          "' is not an integer");
-    }
+    target = value->GetInteger();
     return "";
   };
 
@@ -108,18 +90,16 @@ std::string ParseBlobMetadata(IcebergPuffinBlobMetadata& result,
     return error;
   }
 
-  auto compression_val = obj.GetMember("compression-codec");
-  if (compression_val.IsValid()) {
-    if (!compression_val.IsString()) {
+  if (const auto* compression = blob.Get("compression-codec")) {
+    if (compression->type != JSONValueType::STRING) {
       return "Puffin blob metadata property 'compression-codec' is not a "
              "string";
     }
-    result.compression_codec = compression_val.GetString();
+    result.compression_codec = compression->GetString();
   }
 
-  auto properties_val = obj.GetMember("properties");
-  if (properties_val.IsValid()) {
-    error = ParseProperties(result.properties, properties_val);
+  if (const auto* properties = blob.Get("properties")) {
+    error = ParseProperties(result.properties, *properties);
     if (!error.empty()) {
       return absl::StrCat("Puffin blob metadata ", error);
     }
@@ -130,31 +110,21 @@ std::string ParseBlobMetadata(IcebergPuffinBlobMetadata& result,
 using IcebergPuffinFileMetadataResult =
   std::variant<IcebergPuffinFileMetadata, std::string>;
 
-IcebergPuffinFileMetadataResult ParseFileMetadata(JSONValue root) {
+IcebergPuffinFileMetadataResult ParseFileMetadata(const JSONNode& root) {
   IcebergPuffinFileMetadata result;
-  auto blobs_val = root.GetMember("blobs");
-  if (!blobs_val.IsArray()) {
+  const auto* blobs = root.Get("blobs");
+  if (!blobs || blobs->type != JSONValueType::ARRAY) {
     return "Puffin file metadata property 'blobs' is missing or not an array";
   }
-  std::string blobs_error;
-  blobs_val.IterateArray([&](JSONValue val) {
-    if (!blobs_error.empty()) {
-      return;
-    }
-    IcebergPuffinBlobMetadata blob;
-    auto error = ParseBlobMetadata(blob, val);
+  result.blobs.reserve(blobs->size);
+  for (const auto& blob : blobs->Elements()) {
+    auto error = ParseBlobMetadata(result.blobs.emplace_back(), blob);
     if (!error.empty()) {
-      blobs_error = std::move(error);
-      return;
+      return error;
     }
-    result.blobs.emplace_back(std::move(blob));
-  });
-  if (!blobs_error.empty()) {
-    return blobs_error;
   }
-  auto properties_val = root.GetMember("properties");
-  if (properties_val.IsValid()) {
-    auto error = ParseProperties(result.properties, properties_val);
+  if (const auto* properties = root.Get("properties")) {
+    auto error = ParseProperties(result.properties, *properties);
     if (!error.empty()) {
       return absl::StrCat("Puffin file metadata ", error);
     }
@@ -217,18 +187,11 @@ IcebergPuffinFileFooterResult IcebergPuffinReader::ReadFooter(
                         "' footer extends past the end of the file");
   }
 
-  auto footer_payload_start =
-    file_size - FOOTER_TRAILER_SIZE - result.footer_payload_size;
-  if (footer_payload_start < static_cast<int64_t>(sizeof(PUFFIN_MAGIC))) {
-    return absl::StrCat("Puffin file '", path,
-                        "' has an invalid footer payload offset");
-  }
-
   auto footer_buffer = Allocator::DefaultAllocator().Allocate(
     sizeof(PUFFIN_MAGIC) + result.footer_payload_size);
   auto footer = footer_buffer.get();
   fs.Read(handle, footer, sizeof(PUFFIN_MAGIC) + result.footer_payload_size,
-          footer_payload_start - static_cast<int64_t>(sizeof(PUFFIN_MAGIC)));
+          file_size - result.footer_size);
   if (memcmp(footer, PUFFIN_MAGIC, sizeof(PUFFIN_MAGIC)) != 0) {
     return absl::StrCat("Puffin file '", path,
                         "' has invalid footer leading magic");

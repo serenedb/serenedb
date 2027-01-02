@@ -53,7 +53,6 @@
 #include "iresearch/utils/sync/lazy.hpp"
 #include "iresearch/utils/system/posix.hpp"
 #include "iresearch/utils/system/process_util.hpp"
-#include "iresearch/utils/system/thread.hpp"
 #include "iresearch/utils/system/windows.hpp"
 
 #ifndef _WIN32
@@ -300,7 +299,10 @@ bool LocalFileSystem::IsPipe(const std::string& filename,
 namespace {
 
 void DelayIfSlow() {
-  SDB_IF_FAILURE("slow_local_file_io") { ThreadUtil::SleepMs(5); }
+  SDB_IF_FAILURE("slow_local_file_io") {
+    const TaskScheduler::BlockingScope blocking;
+    absl::SleepFor(absl::Milliseconds(5));
+  }
 }
 
 }  // namespace
@@ -316,7 +318,7 @@ struct UnixFileHandle : public FileHandle {
   UnixFileHandle(FileSystem& file_system, std::string path, int fd,
                  FileOpenFlags flags)
     : FileHandle(file_system, std::move(path), std::move(flags)), fd(fd) {}
-  ~UnixFileHandle() override { UnixFileHandle::Close(); }
+  ~UnixFileHandle() override { CloseDescriptor(); }
 
   int fd;
   irs::Lazy<bool> seekable;
@@ -326,10 +328,9 @@ struct UnixFileHandle : public FileHandle {
 
  public:
   void Close() override {
-    if (fd != -1) {
-      close(fd);
-      fd = -1;
-      DUCKDB_LOG_FILE_SYSTEM_CLOSE((*this));
+    const auto error = CloseDescriptor();
+    if (error != 0 && GetFlags().OpenForWriting()) {
+      ThrowErrno(error, "Could not close file \"%s\"", path);
     }
   }
   bool IsAnonymousInput() const override {
@@ -352,6 +353,17 @@ struct UnixFileHandle : public FileHandle {
   FileMetadata Stats();
 
  private:
+  int CloseDescriptor() {
+    if (fd == -1) {
+      return 0;
+    }
+    auto error = close(fd) == -1 ? errno : 0;
+    fd = -1;
+    SDB_IF_FAILURE("local_file_close_fails") { error = ENOSPC; }
+    DUCKDB_LOG_FILE_SYSTEM_CLOSE((*this));
+    return error;
+  }
+
   std::atomic<FileType> type{FileType::FILE_TYPE_INVALID};
 };
 
@@ -1160,11 +1172,9 @@ bool LocalFileSystem::IsPathAbsolute(const std::string& path) {
 
 std::string LocalFileSystem::MakePathAbsolute(const std::string& path_p,
                                               optional_ptr<FileOpener> opener) {
-  auto parsed = Path::FromString(ExpandPath(path_p, opener));
-  return (parsed.IsAbsolute()
-            ? parsed
-            : Path::FromString(GetWorkingDirectory()).Join(parsed))
-    .ToString();
+  auto path = ExpandPath(path_p, opener);
+  return IsPathAbsolute(path) ? path
+                              : absl::StrCat(GetWorkingDirectory(), "/", path);
 }
 
 //===----------------------------------------------------------------------===//
@@ -2564,7 +2574,10 @@ std::unique_ptr<MemoryMappedFile> LocalFileSystem::MemoryMapFile(
 void LocalFileSystem::AbortFileWrite(FileHandle& handle) {
   auto remove_path = handle.GetFlags().ExclusiveCreate();
   auto path = handle.GetPath();
-  handle.Close();
+  try {
+    handle.Close();
+  } catch (const std::exception&) {  // NOLINT
+  }
   if (remove_path) {
     TryRemoveFile(path);
   }

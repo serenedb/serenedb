@@ -83,6 +83,8 @@ Read two files with different columns, matching the columns by name:
 | `KV_METADATA`                    | Key-value metadata of the schema, as a struct: `KV_METADATA {'source': 'sensors'}`.                                                                                     | `STRUCT`              | (none)              |
 | `FIELD_METADATA`                 | Key-value metadata of columns, as a struct from column names to structs: `FIELD_METADATA {'weight': {'unit': 'g'}}`.                                                    | `STRUCT`              | (none)              |
 
+`BATCH_SIZE`, `BATCH_SIZE_BYTES` and `BATCHES_PER_FILE` are other names of `ROW_GROUP_SIZE`, `ROW_GROUP_SIZE_BYTES` and `ROW_GROUPS_PER_FILE`.
+
 A metadata value must not be `NULL`, and must be valid UTF-8 without NUL bytes.
 
 Write a query result as a directory of Arrow IPC files with two record batches each, and read them back with a glob:

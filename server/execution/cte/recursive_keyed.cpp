@@ -12,10 +12,12 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include <array>
 #include <span>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/string_heap.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -307,31 +309,10 @@ void RecursiveCTEFinalizedValues::ScatterColumns(
       }
       continue;
     }
-    switch (slot_width) {
-      case 1:
-        ScatterFixedSlots<1>(address_data, sel, count, source_format,
-                             region_offset, slot_offset, validity_index);
-        break;
-      case 2:
-        ScatterFixedSlots<2>(address_data, sel, count, source_format,
-                             region_offset, slot_offset, validity_index);
-        break;
-      case 4:
-        ScatterFixedSlots<4>(address_data, sel, count, source_format,
-                             region_offset, slot_offset, validity_index);
-        break;
-      case 8:
-        ScatterFixedSlots<8>(address_data, sel, count, source_format,
-                             region_offset, slot_offset, validity_index);
-        break;
-      case 16:
-        ScatterFixedSlots<16>(address_data, sel, count, source_format,
-                              region_offset, slot_offset, validity_index);
-        break;
-      default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG("Unsupported finalized value slot width"));
-    }
+    irs::Resolve<ValueSizeAxis>(slot_width, [&]<idx_t WIDTH> IRS_FORCE_INLINE {
+      ScatterFixedSlots<WIDTH>(address_data, sel, count, source_format,
+                               region_offset, slot_offset, validity_index);
+    });
   }
 }
 
@@ -380,32 +361,9 @@ static void ProjectStateSlots(const data_ptr_t* address_data,
   }
 }
 
-template<idx_t WIDTH>
-static void ProjectStateSlotsWidth(const data_ptr_t* address_data,
-                                   const SelectionVector& sel, idx_t count,
-                                   data_ptr_t target_data,
-                                   ValidityMask& target_validity,
-                                   idx_t state_offset,
-                                   const AggregateStateValueRead& read) {
-  switch (read.flag_count) {
-    case 0:
-      ProjectStateSlots<WIDTH, 0>(address_data, sel, count, target_data,
-                                  target_validity, state_offset, read);
-      break;
-    case 1:
-      ProjectStateSlots<WIDTH, 1>(address_data, sel, count, target_data,
-                                  target_validity, state_offset, read);
-      break;
-    case 2:
-      ProjectStateSlots<WIDTH, 2>(address_data, sel, count, target_data,
-                                  target_validity, state_offset, read);
-      break;
-    default:
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG("Unsupported flag count of a projected state value"));
-  }
-}
+using FlagCountAxis = irs::ArrayAxis<std::array<idx_t, 3>{0, 1, 2}>;
+static_assert(FlagCountAxis::kKeys.back() ==
+              AggregateStateValueRead::MAX_FLAGS);
 
 void RecursiveCTEFinalizedValues::GatherColumn(const Vector& addresses,
                                                const SelectionVector& sel,
@@ -421,31 +379,14 @@ void RecursiveCTEFinalizedValues::GatherColumn(const Vector& addresses,
   if (projections[agg_idx].IsValid()) {
     const auto state_offset = state_offsets[agg_idx];
     auto& projection = projections[agg_idx];
-    switch (slot_width) {
-      case 1:
-        ProjectStateSlotsWidth<1>(address_data, sel, count, target_data,
-                                  target_validity, state_offset, projection);
-        break;
-      case 2:
-        ProjectStateSlotsWidth<2>(address_data, sel, count, target_data,
-                                  target_validity, state_offset, projection);
-        break;
-      case 4:
-        ProjectStateSlotsWidth<4>(address_data, sel, count, target_data,
-                                  target_validity, state_offset, projection);
-        break;
-      case 8:
-        ProjectStateSlotsWidth<8>(address_data, sel, count, target_data,
-                                  target_validity, state_offset, projection);
-        break;
-      case 16:
-        ProjectStateSlotsWidth<16>(address_data, sel, count, target_data,
-                                   target_validity, state_offset, projection);
-        break;
-      default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG("Unsupported projected value width"));
-    }
+    irs::Resolve<ValueSizeAxis>(slot_width, [&]<idx_t WIDTH> IRS_FORCE_INLINE {
+      irs::Resolve<FlagCountAxis>(
+        projection.flag_count, [&]<idx_t FLAG_COUNT> IRS_FORCE_INLINE {
+          ProjectStateSlots<WIDTH, FLAG_COUNT>(address_data, sel, count,
+                                               target_data, target_validity,
+                                               state_offset, projection);
+        });
+    });
     FlatVector::SetSize(target, count);
     return;
   }
@@ -472,36 +413,11 @@ void RecursiveCTEFinalizedValues::GatherColumn(const Vector& addresses,
     }
     return;
   }
-  switch (slot_width) {
-    case 1:
-      GatherFixedSlots<1>(address_data, sel, count, target_data,
-                          target_validity, region_offset, slot_offset,
-                          validity_index);
-      break;
-    case 2:
-      GatherFixedSlots<2>(address_data, sel, count, target_data,
-                          target_validity, region_offset, slot_offset,
-                          validity_index);
-      break;
-    case 4:
-      GatherFixedSlots<4>(address_data, sel, count, target_data,
-                          target_validity, region_offset, slot_offset,
-                          validity_index);
-      break;
-    case 8:
-      GatherFixedSlots<8>(address_data, sel, count, target_data,
-                          target_validity, region_offset, slot_offset,
-                          validity_index);
-      break;
-    case 16:
-      GatherFixedSlots<16>(address_data, sel, count, target_data,
-                           target_validity, region_offset, slot_offset,
-                           validity_index);
-      break;
-    default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Unsupported finalized value slot width"));
-  }
+  irs::Resolve<ValueSizeAxis>(slot_width, [&]<idx_t WIDTH> IRS_FORCE_INLINE {
+    GatherFixedSlots<WIDTH>(address_data, sel, count, target_data,
+                            target_validity, region_offset, slot_offset,
+                            validity_index);
+  });
   FlatVector::SetSize(target, count);
 }
 
@@ -863,7 +779,7 @@ class RecursiveCTELocalPreaggregationState {
     while (candidates.Scan(scan_state, input)) {
       extractor.ExtractKeys(input, keys);
       extractor.EvaluatePayload(input, payload);
-      result->AddChunk(keys, payload, AggregateType::NON_DISTINCT);
+      result->AddChunk(keys, payload);
     }
     return result;
   }
@@ -1039,7 +955,7 @@ template<bool COLLECT_METRICS>
 idx_t RecursiveCTEKeyedState::AddUpdates(bool allow_candidate_reuse,
                                          idx_t& snapshot_work_ns) {
   return ht->AddChunk(
-    distinct_rows, payload_rows, AggregateType::NON_DISTINCT,
+    distinct_rows, payload_rows,
     [&](const Vector& group_addresses, const SelectionVector& new_groups,
         idx_t new_group_count) {
       Stopwatch watch(COLLECT_METRICS);
@@ -1125,7 +1041,7 @@ void RecursiveCTEKeyedState::CommitUsingKeyUpdatesInternal() {
   }
   ForEachUpdate<COLLECT_METRICS>([&](Stopwatch& watch) {
     if (op.UnionAll() && partial_key_indexes.empty()) {
-      ht->AddChunk(distinct_rows, payload_rows, AggregateType::NON_DISTINCT);
+      ht->AddChunk(distinct_rows, payload_rows);
       RecordHashCommit<COLLECT_METRICS>(watch, 0);
       return;
     }
@@ -1133,8 +1049,7 @@ void RecursiveCTEKeyedState::CommitUsingKeyUpdatesInternal() {
     idx_t new_group_count;
     if (op.UnionAll()) {
       new_group_count = ht->AddChunkAndGetNewGroups(
-        distinct_rows, payload_rows, AggregateType::NON_DISTINCT,
-        new_group_addresses, new_groups);
+        distinct_rows, payload_rows, new_group_addresses, new_groups);
     } else {
       new_group_count = AddUpdates<COLLECT_METRICS>(true, snapshot_work_ns);
       if (key_delta->deferred_previous_rows) {
@@ -1235,8 +1150,7 @@ RecursiveCTEKeyedState::PreaggregateUsingKeyUpdates() {
   auto epoch_ht = CreateUsingKeyHashTable();
   idx_t preaggregation_work_ns = 0;
   ForEachUpdate<COLLECT_METRICS>([&](Stopwatch& watch) {
-    epoch_ht->AddChunk(distinct_rows, payload_rows,
-                       AggregateType::NON_DISTINCT);
+    epoch_ht->AddChunk(distinct_rows, payload_rows);
     preaggregation_work_ns += watch.Lap();
   });
   if constexpr (COLLECT_METRICS) {

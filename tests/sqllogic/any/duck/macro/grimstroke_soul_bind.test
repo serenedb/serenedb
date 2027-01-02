@@ -1,0 +1,38 @@
+onlyif serenedb
+statement ok
+CREATE MACRO soul_bind(damage) SET search_path = public AS sum(damage);
+
+onlyif duckdb
+statement ok
+CREATE MACRO soul_bind(damage) AS sum(damage);
+
+statement ok
+CREATE TABLE spells (hero TEXT, damage INTEGER);
+
+statement count 3
+INSERT INTO spells VALUES ('Grimstroke', 70), ('Lion', 110), ('Oracle', NULL);
+
+query
+SELECT (SELECT soul_bind(caster.damage)) AS total_damage,
+       (SELECT soul_bind(CASE WHEN caster.hero <> 'Lion' THEN caster.damage + 10 END)) AS boosted
+FROM spells AS caster;
+----
+total_damage	boosted
+180	80
+
+query
+SELECT caster.hero,
+       (SELECT soul_bind(caster.damage + echo.damage)
+        FROM (VALUES (5), (15)) AS echo(damage)) AS linked_damage
+FROM spells AS caster ORDER BY caster.hero;
+----
+hero	linked_damage
+Grimstroke	160
+Lion	240
+Oracle	NULL
+
+statement ok
+DROP MACRO soul_bind;
+
+statement ok
+DROP TABLE spells;

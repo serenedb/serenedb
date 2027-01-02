@@ -55,6 +55,7 @@
 #include "server/catalog/transactions.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/catalog/version.hpp"
+#include "server/formats/values/input_error.hpp"
 #include "server/parser/qualified_name.hpp"
 
 using sdb::catalog::AclMode;
@@ -76,8 +77,12 @@ std::optional<uint64_t> RelationSize(const Session& session, uint64_t oid) {
     return 0;
   }
   const auto& object = *relation.object;
-  return (Data ? RelationBytes(object) : 0) +
-         (Indexes ? IndexesBytes(session.View(), object.header.oid) : 0);
+  if constexpr (Indexes) {
+    if (object.header.kind == Kind::View) {
+      return IndexesBytes(session.View(), object.header.oid);
+    }
+  }
+  return Data ? RelationBytes(object) : 0;
 }
 
 constexpr std::string_view kForkNames[] = {"main", "fsm", "vm", "init"};
@@ -276,10 +281,10 @@ std::optional<uint64_t> RoundedMagnitude(const SizeNumber& number,
     if (place == -1) {
       round = digit;
     } else if (place >= 0 && digit != 0) {
-      if (place >= std::ssize(duckdb::kPowersOfTen<uint64_t>)) {
+      if (place >= std::ssize(duckdb::kPowersOfTen<int64_t>)) {
         overflow = true;
       } else {
-        magnitude += digit * duckdb::kPowersOfTen<uint64_t>[place];
+        magnitude += digit * duckdb::kPowersOfTen<int64_t>[place];
       }
     }
     ++place;
@@ -332,9 +337,8 @@ int64_t SizeBytes(std::string_view text) {
     cursor = SkipDigits(text, cursor);
     if (cursor != digits) {
       if (spaced) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                        ERR_MSG("invalid input syntax for type numeric: \"",
-                                text.substr(start, cursor - start), "\""));
+        irs::ThrowSqlError(irs::pg::InvalidSyntax(
+          "numeric", text.substr(start, cursor - start)));
       }
       for (const auto digit : text.substr(digits, cursor - digits)) {
         number.exponent = number.exponent * 10 + (digit - '0');

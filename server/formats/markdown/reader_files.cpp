@@ -168,30 +168,22 @@ std::vector<OpenFileInfo> MarkdownReader::GetGlobFiles(
   std::vector<OpenFileInfo> result;
 
   // Don't bother if we can't identify a glob pattern
-  try {
-    if (!fs.HasGlob(pattern)) {
-      return result;
-    }
-  } catch (const irs::FeatureNotSupported&) {
+  if (!FileSystem::HasGlob(pattern)) {
     return result;
   }
 
   // Given a glob path, add any file results (ignoring directories)
   bool supports_directory_exists = true;
-  try {
-    for (auto& file : fs.Glob(pattern)) {
-      auto directory = ListedDirectory(file);
-      if (!directory && supports_directory_exists) {
-        directory =
-          ExistsIfSupported<&FileSystem::TryDirectoryExists>(fs, file.path);
-        supports_directory_exists = static_cast<bool>(directory);
-      }
-      if (!directory.value_or(false)) {
-        result.push_back(std::move(file));
-      }
+  for (auto& file : fs.Glob(pattern)) {
+    auto directory = ListedDirectory(file);
+    if (!directory && supports_directory_exists) {
+      directory =
+        ExistsIfSupported<&FileSystem::TryDirectoryExists>(fs, file.path);
+      supports_directory_exists = static_cast<bool>(directory);
     }
-  } catch (const irs::FeatureNotSupported&) {
-    // No glob support
+    if (!directory.value_or(false)) {
+      result.push_back(std::move(file));
+    }
   }
   absl::c_sort(result);
   return result;

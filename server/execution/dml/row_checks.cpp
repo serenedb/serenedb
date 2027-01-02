@@ -45,9 +45,7 @@
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression_binder/row.hpp"
-#include "server/planner/index/expression.hpp"
 #include "server/session/connection_context.hpp"
-#include "server/storage/store.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -64,20 +62,6 @@ bool MaySeeRows(duckdb::ClientContext& context, const catalog::RunScope* scope,
   return allowed;
 }
 
-bool IndexesUseTypes(const catalog::CatalogView& view,
-                     const catalog::Object& table) {
-  bool found = false;
-  const auto oid = table.header.oid;
-  view.VersionOf(oid).ForEachIndex(oid, [&](const catalog::Object& index) {
-    found |= absl::c_any_of(
-      index.As<catalog::IndexDefinition>().used, [&](catalog::Oid used) {
-        const auto& object = view.Find(used);
-        return object && object->header.kind == catalog::Kind::Type;
-      });
-  });
-  return found;
-}
-
 std::string Shown(duckdb::ClientContext& context, const duckdb::Value& value) {
   if (value.IsNull()) {
     return "null";
@@ -86,11 +70,9 @@ std::string Shown(duckdb::ClientContext& context, const duckdb::Value& value) {
     return duckdb::BooleanValue::Get(value) ? "t" : "f";
   }
   auto text = value.CastAs(context, duckdb::LogicalType::VARCHAR).ToString();
-  if (size_t size = 64; text.size() > size) {
-    while (irs::utf8_utils::IsContinuation(static_cast<uint8_t>(text[size]))) {
-      --size;
-    }
-    text.replace(size, std::string::npos, "...");
+  if (constexpr size_t kMost = 64; text.size() > kMost) {
+    text.replace(irs::utf8_utils::CharacterStart(text, kMost),
+                 std::string::npos, "...");
   }
   return text;
 }
@@ -187,10 +169,7 @@ RowRules::RowRules(duckdb::ClientContext& context,
   parallel_unsafe =
     absl::c_any_of(domains,
                    [](const auto& cast) { return cast->IsParallelUnsafe(); }) ||
-    absl::c_any_of(generated, unsafe) || absl::c_any_of(checks, unsafe) ||
-    (IndexesUseTypes(ConnectionContext::Get(context).View(), object) &&
-     IsParallelUnsafe(
-       context, *object.RunningAs<search::Store>().CurrentLayout()->Config()));
+    absl::c_any_of(generated, unsafe) || absl::c_any_of(checks, unsafe);
 }
 
 RowChecker::RowChecker(duckdb::ClientContext& context, const RowRules& rules)

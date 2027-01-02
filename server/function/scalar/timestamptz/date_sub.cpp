@@ -31,7 +31,9 @@ struct ICUDateSub : public ICUDateFunc {
   static int64_t Count(const TimestampTzZone*, Calendar* calendar,
                        DatePartSpecifier part, timestamp_tz_t start_date,
                        timestamp_tz_t end_date) {
-    return Subtract(calendar, part, start_date, end_date);
+    return start_date <= end_date
+             ? Subtract(calendar, part, start_date, end_date)
+             : -Subtract(calendar, part, end_date, start_date);
   }
 };
 
@@ -66,8 +68,7 @@ int64_t ICUDateFunc::Subtract(Calendar* calendar, DatePartSpecifier part,
     case DatePartSpecifier::MONTH:
       return count(CAL_MONTH);
     case DatePartSpecifier::ISOYEAR:
-      calendar->SetFirstDayOfWeek(CAL_MONDAY);
-      calendar->SetMinimalDaysInFirstWeek(4);
+      UseISOWeeks(calendar);
       return count(CAL_YEAR_WOY);
     case DatePartSpecifier::DAY:
       return count(CAL_DATE);
@@ -77,6 +78,15 @@ int64_t ICUDateFunc::Subtract(Calendar* calendar, DatePartSpecifier part,
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unsupported ICU subtraction part"));
   }
+}
+
+int64_t ICUDateFunc::SubtractTruncated(Calendar* calendar,
+                                       DatePartSpecifier part,
+                                       timestamp_tz_t start_date,
+                                       timestamp_tz_t end_date) {
+  return start_date > end_date
+           ? Subtract(calendar, part, start_date, end_date)
+           : -Subtract(calendar, part, end_date, start_date);
 }
 
 // MS-SQL differences can be computed using ICU by truncating both arguments
@@ -98,7 +108,7 @@ struct ICUDateDiff : public ICUDateFunc {
     // Truncate the two arguments. This is safe because we will stay in range
     const auto start = Truncate(zone, calendar, part, start_date);
     const auto end = Truncate(zone, calendar, part, end_date);
-    return Subtract(calendar, part, start, end);
+    return SubtractTruncated(calendar, part, start, end);
   }
 };
 

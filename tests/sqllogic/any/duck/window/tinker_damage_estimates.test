@@ -1,0 +1,17 @@
+query
+WITH lasers(hero, tick, damage) AS (
+    VALUES ('Tinker', 0::DOUBLE, 18014398509481984::BIGINT),
+           ('Tinker', 1e-200, NULL),
+           ('Tinker', 1e200, 36028797018963968),
+           ('Pudge', -1e200, 322),
+           ('Pudge', 0, NULL),
+           ('Pudge', 1, 644)
+)
+SELECT hero, fill(damage) OVER (PARTITION BY hero ORDER BY tick) AS estimate
+FROM lasers
+QUALIFY damage IS NULL
+ORDER BY hero;
+----
+hero	estimate
+Pudge	644
+Tinker	18014398509481984

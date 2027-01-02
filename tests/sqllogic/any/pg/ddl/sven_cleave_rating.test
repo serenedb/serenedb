@@ -1,0 +1,27 @@
+statement ok
+CREATE TABLE cleave_damage (hero TEXT, damage INTEGER);
+
+statement count 2
+INSERT INTO cleave_damage VALUES ('Sven', 250), ('Rubick', 50);
+
+statement error (42P20)
+ALTER TABLE cleave_damage ALTER COLUMN damage TYPE BIGINT
+USING row_number() OVER (ORDER BY damage);
+
+statement error (0A000)
+ALTER TABLE cleave_damage ALTER COLUMN damage TYPE BIGINT
+USING (SELECT max(damage) FROM cleave_damage);
+
+statement ok
+ALTER TABLE cleave_damage ALTER COLUMN damage TYPE BIGINT
+USING damage * 2;
+
+query
+SELECT hero, damage, pg_typeof(damage)::text AS damage_type FROM cleave_damage ORDER BY hero;
+----
+hero	damage	damage_type
+Rubick	100	bigint
+Sven	500	bigint
+
+statement ok
+DROP TABLE cleave_damage;

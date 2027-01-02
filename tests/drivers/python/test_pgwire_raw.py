@@ -352,6 +352,50 @@ def test_startup_rejects_missing_user():
         sock.close()
 
 
+def _startup_packet(protocol: int, *params: str, end: bytes = b"\0") -> bytes:
+    body = struct.pack("!I", protocol) + b"".join(map(_cstr, params)) + end
+    return struct.pack("!I", len(body) + 4) + body
+
+
+SSL_REQUEST = struct.pack("!II", 8, 80877103)
+GSS_REQUEST = struct.pack("!II", 8, 80877104)
+
+
+@pytest.mark.parametrize(
+    "packets, code, message",
+    [
+        ([_startup_packet(196608, "user", "postgres", "replication", "maybe")],
+         "22023", 'invalid value for parameter "replication": "maybe"'),
+        ([_startup_packet(196608, "user", "postgres", "replication", "database")],
+         "0A000", "replication connections are not supported by SereneDB"),
+        ([_startup_packet(2 << 16, "user", "postgres")],
+         "0A000", "unsupported frontend protocol 2.0: server supports 3.0 to 3.2"),
+        ([_startup_packet(196608, "user", "postgres", end=b"")],
+         "08P01", "invalid startup packet layout: expected terminator as last byte"),
+        ([_startup_packet(196608, "user", "postgres", end=b"\0\0")],
+         "08P01", "invalid startup packet layout: expected terminator as last byte"),
+        ([_startup_packet(196608, end=b"user\0postgres")],
+         "08P01", "invalid startup packet layout: expected terminator as last byte"),
+        ([GSS_REQUEST, GSS_REQUEST], "08P01", "received duplicate GSSENCRequest"),
+        ([SSL_REQUEST, SSL_REQUEST], "08P01", "received duplicate SSLRequest"),
+    ],
+)
+def test_startup_refusals_say_why(packets, code, message):
+    kw = conn_kwargs()
+    with socket.create_connection((kw["host"], kw["port"]), timeout=30) as sock:
+        for packet in packets[:-1]:
+            sock.sendall(packet)
+            if (answer := sock.recv(1)) != b"N":
+                pytest.skip(f"the server answers {answer!r}: it has TLS")
+        sock.sendall(packets[-1])
+        reply = b""
+        while chunk := sock.recv(4096):
+            reply += chunk
+    assert reply[:1] == b"E", reply
+    (refused,) = errors([("E", reply[5:])])
+    assert (refused["S"], refused["C"], refused["M"]) == ("FATAL", code, message)
+
+
 def _startup_collect(extra_params: dict[str, str], user: str | None = None):
     """Open a raw trust connection with extra startup params; collect every
     message from AuthenticationOk through the terminating ReadyForQuery (or an
@@ -472,6 +516,75 @@ def test_startup_options_bad_value_is_fatal():
 def test_startup_parameter_bad_value_is_fatal():
     m = _startup_collect({"statement_timeout": "nan"})
     assert [(e.get("S"), e.get("C")) for e in errors(m)] == [("FATAL", "22023")]
+
+
+def _versioned_session(protocol: int, *options: str):
+    """A session with this protocol version: its socket, its pid and cancel key,
+    and the NegotiateProtocolVersion messages."""
+    kw = conn_kwargs()
+    sock = socket.create_connection((kw["host"], kw["port"]), timeout=30)
+    sock.sendall(_startup_packet(protocol, "user", kw["user"],
+                                 "database", kw["dbname"], *options))
+    messages = _until_ready(sock)
+    assert not errors(messages), errors(messages)
+    (key,) = [body for t, body in messages if t == "K"]
+    return sock, *struct.unpack("!I", key[:4]), key[4:], [
+        body for t, body in messages if t == "v"]
+
+
+def _until_ready(sock):
+    received = sock.makefile("rb")
+    messages = []
+    while not messages or messages[-1][0] not in "ZE":
+        kind, size = struct.unpack("!cI", received.read(5))
+        messages.append((kind.decode(), received.read(size - 4)))
+    return messages
+
+
+def _request_cancel(pid: int, key: bytes):
+    kw = conn_kwargs()
+    with socket.create_connection((kw["host"], kw["port"]), timeout=30) as sock:
+        sock.sendall(struct.pack("!III", 12 + len(key), 80877102, pid) + key)
+        assert sock.recv(1) == b"", "a cancel request gets no answer"
+
+
+@pytest.mark.parametrize("protocol, options, key_size, negotiated", [
+    (196608, (), 4, []),
+    (196609, (), 4, []),
+    (196610, (), 32, []),
+    (196608 + 9999, (), 32, [struct.pack("!ii", 196610, 0)]),
+    (196610, ("_pq_.x", "1"), 32, [struct.pack("!ii", 196610, 1) + _cstr("_pq_.x")]),
+])
+def test_cancel_keys_are_long_from_protocol_3_2_on(protocol, options, key_size,
+                                                   negotiated):
+    sock, pid, key, versions = _versioned_session(protocol, *options)
+    with sock:
+        assert len(key) == key_size
+        assert versions == negotiated
+        sock.sendall(_frame("Q", _cstr("select pg_backend_pid()")))
+        assert int(first_field(_until_ready(sock))) == pid
+
+
+@pytest.mark.parametrize("protocol", [196608, 196610])
+def test_only_the_whole_key_cancels(conn, protocol):
+    sock, pid, key, _ = _versioned_session(protocol)
+    with sock:
+        sock.sendall(_frame("Q", _cstr("select pg_sleep(60)")))
+        running = f"select 1 from pg_stat_activity where pid = {pid} and state = 'active'"
+        deadline = time.monotonic() + 30
+        while not rows(conn.run(running)):
+            assert time.monotonic() < deadline, "the query never started"
+            time.sleep(0.05)
+        wrong = bytes([key[0] ^ 1]) + key[1:]
+        for other in (b"", key[:3], key[:4] if len(key) > 4 else key + bytes(28),
+                      key + b"\0", wrong, bytes(300)):
+            _request_cancel(pid, other)
+        _request_cancel(pid ^ 1, key)
+        time.sleep(0.2)
+        assert rows(conn.run(running)), "a wrong key stopped the query"
+        _request_cancel(pid, key)
+        (canceled,) = errors(_until_ready(sock))
+        assert canceled["C"] == "57014"
 
 
 def test_startup_unrecognized_protocol_option_is_negotiated():
@@ -774,7 +887,7 @@ def _list_of_parameters(count: int) -> str:
 @pytest.mark.faults
 @pytest.mark.usefixtures("own_server")
 def test_describe_of_more_parameters_than_the_limit_is_54000(conn):
-    conn.run_ok("set sdb_faults='parameter_limit_100'")
+    conn.run_ok("set GLOBAL sdb_faults='parameter_limit_100'")
     conn.parse("widest_params", _list_of_parameters(100))
     conn.describe("S", "widest_params")
     conn.sync()
@@ -841,6 +954,56 @@ def test_bind_param_count_mismatch_is_08p01(conn):
     m = conn.drain_to_ready()
     assert "E" not in types(m), errors(m)
     assert "2" in types(m) and len(rows(m)) == 1 and rows(m)[0].endswith(b"7")
+
+
+@pytest.mark.parametrize(
+    "message, payload, problem",
+    [
+        ("P", b"unterminated", "malformed Parse message"),
+        ("P", _cstr("s") + b"select 1", "malformed Parse message"),
+        ("P", _cstr("s") + _cstr("select 1") + b"\0", "malformed Parse message"),
+        ("P", _cstr("s") + _cstr("select 1") + b"\0\2" + b"\0" * 7,
+         "malformed Parse message"),
+        ("B", _cstr("") + b"unterminated", "malformed Bind message"),
+        ("B", _cstr("") + _cstr("one") + b"\0", "malformed Bind message"),
+        ("B", _cstr("") + _cstr("one") + b"\0\1\0", "malformed Bind message"),
+        ("B", _cstr("") + _cstr("one") + b"\0\1\0\2", "invalid format code: 2"),
+        ("B", _cstr("") + _cstr("one") + b"\0\0", "malformed Bind message"),
+        ("B", _cstr("") + _cstr("one") + b"\0\0\0\1\0\0", "malformed Bind message"),
+        ("B", _cstr("") + _cstr("one") + b"\0\0\0\1" + struct.pack("!i", 2) + b"1",
+         "invalid parameter length: 2"),
+        ("B", _cstr("") + _cstr("one") + b"\0\0\0\1" + struct.pack("!i", -2),
+         "invalid parameter length: -2"),
+        ("B", _cstr("") + _cstr("one") + b"\0\0\0\1" + struct.pack("!i", 1) + b"1",
+         "malformed Bind message"),
+        ("D", b"", "malformed Describe message"),
+        ("D", b"Sone", "malformed Describe message"),
+        ("D", b"S" + _cstr("one") + b"\0", "malformed Describe message"),
+        ("D", b"X" + _cstr("one"), "invalid Describe target"),
+        ("E", b"unterminated", "malformed Execute message"),
+        ("E", _cstr("") + b"\0\0", "malformed Execute message"),
+        ("C", b"P", "malformed Close message"),
+        ("C", b"X" + _cstr("one"), "invalid Close target"),
+    ],
+)
+def test_a_broken_message_is_refused_and_the_session_goes_on(
+        conn, message, payload, problem):
+    conn.parse("one", "select $1::int4")
+    conn.send(message, payload)
+    conn.sync()
+    refused = errors(conn.drain_to_ready())
+    assert [(e["C"], e["M"]) for e in refused] == [("08P01", problem)]
+    assert first_field(conn.run_ok("select 7")) == b"7"
+
+
+def test_a_message_over_the_size_limit_ends_the_session():
+    conn = WireConn()
+    with conn.sock:
+        conn.sock.sendall(b"Q" + struct.pack("!I", 0x7FFFFFFF))
+        (refused,) = errors([conn.read_msg()])
+        assert (refused["S"], refused["C"], refused["M"]) == (
+            "FATAL", "54000", "incoming message exceeds maximum size")
+        assert conn.sock.recv(1) == b""
 
 
 def test_fast_path_function_call_rejected_gracefully(conn):
@@ -1103,6 +1266,9 @@ def test_char_oid18_text_param(conn, param, text):
     [
         (27, 0, b"abc", "22P02"),
         (18, 1, b"ab", "22P03"),
+        (1562, 1, b"\x00\x00\x00", "22P03"),
+        (1562, 1, struct.pack("!i", -1), "22P03"),
+        (1562, 1, struct.pack("!i", 9) + b"\xff", "22P03"),
         (3904, 0, b"garbage", "22P02"),
         (3904, 1, b"", "22P03"),
         (3904, 1, b"\x02", "22P03"),
@@ -1339,6 +1505,22 @@ def _array_of(oid, *elements):
     for element in elements:
         out += struct.pack("!i", len(element)) + element
     return out
+
+
+@pytest.mark.parametrize("nbits", [0, 1, 7, 8, 9, 63, 64, 65, 88, 89, 137])
+def test_binary_bit_parameter_and_array_element(conn, nbits):
+    payload = (b"\x95\x3b\xe7" * 6)[:(nbits + 7) // 8]
+    bits = struct.pack("!i", nbits) + payload
+    expected = "".join(f"{byte:08b}" for byte in payload)[:nbits].encode()
+    conn.parse("", "SELECT a, b, bit_count(b) FROM "
+                   "(SELECT $1::varbit AS a, ($2::varbit[])[2] AS b) t")
+    conn.bind("", "", params=(bits, _array_of(1562, struct.pack("!i", 0), bits)),
+              formats=(1,))
+    conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert all_fields(m) == [expected, expected, str(expected.count(b"1")).encode()]
 
 
 _TS = _micros_since_2000(2024, 1, 2, 3, 4, 5)
@@ -1679,6 +1861,18 @@ def test_parse_skipped_parameter_number_needs_a_declared_type(conn):
     assert first_field(m) == b"7"
 
 
+def test_a_void_parameter_that_is_not_used(conn):
+    conn.parse("", "select abs($2)", oids=(2278, 23))
+    conn.describe("S", "")
+    conn.bind("", "", params=(None, b"-7"))
+    conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert "E" not in types(m), errors(m)
+    assert parameter_types(m) == [2278, 23], parameter_types(m)
+    assert first_field(m) == b"7"
+
+
 def test_parse_with_an_unknown_type_oid_does_not_define_the_name(conn):
     conn.parse("raw_bad_oid", "select $1", oids=(1000000000,))
     conn.sync()
@@ -1794,6 +1988,24 @@ def execute_named(conn, stmt, params, describe=False):
     m = conn.drain_to_ready()
     assert "E" not in types(m), errors(m)
     return m
+
+
+def test_bind_uses_the_current_zone_for_local_dates_and_times(conn):
+    conn.run_ok("SET TIME ZONE 'America/New_York'")
+    conn.parse(
+        "zone",
+        "SELECT $1 AT TIME ZONE 'UTC', $2 AT TIME ZONE 'UTC', $3, $4",
+        oids=(1184, 1184, 1266, 1266),
+    )
+    params = (b"2024-07-01 12:00+02", b"2024-07-01 12:00",
+              b"2024-01-15 12:00", b"12:00 UTC")
+    assert all_fields(execute_named(conn, "zone", params)) == [
+        b"2024-07-01 10:00:00", b"2024-07-01 16:00:00", b"12:00:00-05", b"12:00:00+00"
+    ]
+    conn.run_ok("SET TIME ZONE 'UTC'")
+    assert all_fields(execute_named(conn, "zone", params)) == [
+        b"2024-07-01 10:00:00", b"2024-07-01 12:00:00", b"12:00:00+00", b"12:00:00+00"
+    ]
 
 
 def test_untyped_params_run_one_statement_many_times(conn):
@@ -2579,6 +2791,47 @@ def test_a_declared_cursor_is_a_portal(conn):
     conn.run_ok("ROLLBACK")
 
 
+def test_a_portal_of_the_protocol_is_a_cursor(conn):
+    def bind(rows, result_format=None):
+        conn.parse("", "SELECT i::int4 AS i FROM generate_series(1, $1) AS t(i)", (23,))
+        conn.bind("p", "", (rows,), result_format)
+
+    def execute(max_rows):
+        conn.execute("p", max_rows)
+        conn.sync()
+        return conn.drain_to_ready()
+
+    conn.run_ok("BEGIN")
+    bind(b"9")
+    assert _numbers(execute(2)) == [1, 2]
+    assert tags(conn.run("MOVE 3 FROM p")) == [_cstr("MOVE 3")]
+    assert _numbers(conn.run("FETCH p")) == [6]
+    msgs = execute(2)
+    assert _numbers(msgs) == [7, 8] and types(msgs)[-2] == "s", msgs
+    msgs = execute(2)
+    assert _numbers(msgs) == [9] and tags(msgs) == [_cstr("SELECT 1")], msgs
+    assert tags(conn.run("MOVE 1 FROM p")) == [_cstr("MOVE 0")]
+    assert sqlstates(conn.run("FETCH PRIOR FROM p")) == ["55000"]
+    conn.run_ok("ROLLBACK")
+
+    conn.run_ok("BEGIN")
+    bind(b"5")
+    assert tags(conn.run("MOVE ABSOLUTE 2 FROM p")) == [_cstr("MOVE 1")]
+    assert _numbers(execute(0)) == [3, 4, 5]
+    assert tags(conn.run("MOVE ALL FROM p")) == [_cstr("MOVE 0")]
+    conn.run_ok("ROLLBACK")
+
+    conn.run_ok("BEGIN")
+    bind(b"5", result_format=1)
+    assert first_field(execute(1)) == struct.pack("!i", 1)
+    msgs = _simple(conn, "FETCH p")
+    assert types(msgs) == ["T", "D", "C", "Z"] and _numbers(msgs) == [2], msgs
+    assert first_field(execute(1)) == struct.pack("!i", 3)
+    assert tags(conn.run("CLOSE p")) == [_cstr("CLOSE CURSOR")]
+    assert sqlstates(execute(1)) == ["34000"]
+    conn.run_ok("ROLLBACK")
+
+
 def test_paged_portal_stops_at_chunk_boundary(conn):
     conn.run("drop sequence if exists smoke_page_seq")
     assert "E" not in types(conn.run("create sequence smoke_page_seq"))
@@ -3081,7 +3334,7 @@ def test_implicit_block_commit_error_replaces_command_complete(conn):
         conn.send("Q", _cstr(sql))
         return conn.drain_to_ready()
 
-    assert "E" not in types(simple("set sdb_faults='implicit_block_commit'"))
+    assert "E" not in types(simple("set GLOBAL sdb_faults='implicit_block_commit'"))
     try:
         assert "E" not in types(simple("drop table if exists t_c5"))
         assert "E" not in types(simple("create table t_c5(id int)"))
@@ -3098,7 +3351,7 @@ def test_implicit_block_commit_error_replaces_command_complete(conn):
         # Failed commit rolled the whole block back: no rows survived.
         assert first_field(simple("select count(*) from t_c5")) == b"0"
     finally:
-        simple("set sdb_faults='-implicit_block_commit'")
+        simple("set GLOBAL sdb_faults='-implicit_block_commit'")
         simple("drop table if exists t_c5")
 
 
@@ -3189,7 +3442,7 @@ def test_copy_feeder_error_ends_the_copy(conn):
     # whose place in the client's stream is lost. The throw used to end the
     # feeder without telling the COPY: the worker waited for data forever, and
     # the client for the COPY's answer.
-    conn.run_ok("set sdb_faults='copy_feeder_throw'")
+    conn.run_ok("set GLOBAL sdb_faults='copy_feeder_throw'")
     c = WireConn()
     try:
         c.run_ok("drop table if exists t_copy_feeder")
@@ -3204,7 +3457,7 @@ def test_copy_feeder_error_ends_the_copy(conn):
                 c.read_msg()
         assert first_field(conn.run("select count(*) from t_copy_feeder")) == b"0"
     finally:
-        conn.run("set sdb_faults='-copy_feeder_throw'")
+        conn.run("set GLOBAL sdb_faults='-copy_feeder_throw'")
         c.sock.close()
         conn.run("drop table if exists t_copy_feeder")
 
@@ -3212,7 +3465,7 @@ def test_copy_feeder_error_ends_the_copy(conn):
 @pytest.mark.faults
 @pytest.mark.usefixtures("own_server")
 def test_copy_takes_rows_while_the_client_waits(conn):
-    conn.run_ok("set sdb_faults='pause_copy_take_blocked'")
+    conn.run_ok("set GLOBAL sdb_faults='pause_copy_take_blocked'")
     c = WireConn()
     try:
         conn.run_ok("drop table if exists t_copy_taken")
@@ -3220,17 +3473,17 @@ def test_copy_takes_rows_while_the_client_waits(conn):
         c.send("Q", _cstr("copy t_copy_taken from stdin"))
         assert c.read_msg()[0] == "G"
         deadline = time.time() + 10
-        while "E" in types(conn.run("set sdb_faults='-pause_copy_take_blocked:parked'")):
+        while "E" in types(conn.run("set GLOBAL sdb_faults='-pause_copy_take_blocked:parked'")):
             assert time.time() < deadline, "the COPY never waited for data"
             time.sleep(0.05)
-        conn.run_ok("set sdb_faults='pause_copy_take_blocked:release'")
+        conn.run_ok("set GLOBAL sdb_faults='pause_copy_take_blocked:release'")
         c.send("d", b"1\n2\n")
         await_copied(conn, "t_copy_taken", 2)
         c.send("c")
         m = c.drain_to_ready()
         assert tags(m) == [b"COPY 2\x00"], errors(m)
     finally:
-        conn.run("reset sdb_faults")
+        conn.run("reset GLOBAL sdb_faults")
         c.close()
         conn.run("drop table if exists t_copy_taken")
 
@@ -3246,18 +3499,18 @@ def test_copy_readers_waiting_for_data_leave_their_threads_to_other_sessions(con
         assert c.read_msg()[0] == "G"
         c.send("d", b"1\n2\n")
         await_copied(conn, "t_copy_slots", 2)
-        conn.run_ok("set sdb_faults='pause_copy_take_blocked'")
+        conn.run_ok("set GLOBAL sdb_faults='pause_copy_take_blocked'")
         c.send("d", b"3\n4\n")
         deadline = time.time() + 10
-        while "E" in types(conn.run("set sdb_faults='-pause_copy_take_blocked:parked'")):
+        while "E" in types(conn.run("set GLOBAL sdb_faults='-pause_copy_take_blocked:parked'")):
             assert time.time() < deadline, "the COPY never waited for data again"
             time.sleep(0.05)
-        conn.run_ok("set sdb_faults='pause_copy_take_blocked:release'")
+        conn.run_ok("set GLOBAL sdb_faults='pause_copy_take_blocked:release'")
         c.send("c")
         m = c.drain_to_ready()
         assert tags(m) == [b"COPY 4\x00"], errors(m)
     finally:
-        conn.run("reset sdb_faults")
+        conn.run("reset GLOBAL sdb_faults")
         c.close()
         conn.run("drop table if exists t_copy_slots")
 
@@ -3269,25 +3522,25 @@ def test_copy_takes_rows_that_arrive_while_earlier_rows_are_held(conn):
     try:
         conn.run_ok("drop table if exists t_copy_held")
         conn.run_ok("create table t_copy_held(a int)")
-        conn.run_ok("set sdb_faults='pause_copy_from_mid_stream'")
+        conn.run_ok("set GLOBAL sdb_faults='pause_copy_from_mid_stream'")
         c.send("Q", _cstr("copy t_copy_held from stdin"))
         assert c.read_msg()[0] == "G"
         c.send("d", b"1\n2\n")
         await_copied(conn, "t_copy_held", 2)
-        conn.run_ok("set sdb_faults='pause_copy_take_blocked'")
+        conn.run_ok("set GLOBAL sdb_faults='pause_copy_take_blocked'")
         c.send("d", b"3\n4\n")
         deadline = time.time() + 10
-        while "E" in types(conn.run("set sdb_faults='-pause_copy_take_blocked:parked'")):
+        while "E" in types(conn.run("set GLOBAL sdb_faults='-pause_copy_take_blocked:parked'")):
             assert time.time() < deadline, "the COPY never waited for more data"
             time.sleep(0.05)
-        conn.run_ok("set sdb_faults='pause_copy_take_blocked:release'")
-        conn.run_ok("set sdb_faults='-pause_copy_from_mid_stream'")
+        conn.run_ok("set GLOBAL sdb_faults='pause_copy_take_blocked:release'")
+        conn.run_ok("set GLOBAL sdb_faults='-pause_copy_from_mid_stream'")
         await_copied(conn, "t_copy_held", 4)
         c.send("c")
         m = c.drain_to_ready()
         assert tags(m) == [b"COPY 4\x00"], errors(m)
     finally:
-        conn.run("reset sdb_faults")
+        conn.run("reset GLOBAL sdb_faults")
         c.close()
         conn.run("drop table if exists t_copy_held")
 
@@ -3310,7 +3563,7 @@ def test_copy_stops_reading_while_its_rows_wait(conn):
         finally:
             finished.set()
 
-    conn.run_ok("set sdb_faults='pause_copy_from_mid_stream'")
+    conn.run_ok("set GLOBAL sdb_faults='pause_copy_from_mid_stream'")
     try:
         c.run_ok("set threads = 1")
         c.run_ok("drop table if exists t_copy_backlog")
@@ -3326,14 +3579,14 @@ def test_copy_stops_reading_while_its_rows_wait(conn):
             last = sent
             time.sleep(1)
         assert not finished.is_set() and sent < blocks
-        conn.run_ok("set sdb_faults='-pause_copy_from_mid_stream'")
+        conn.run_ok("set GLOBAL sdb_faults='-pause_copy_from_mid_stream'")
         writer.join(timeout=120)
         assert finished.is_set()
         c.send("c")
         m = c.drain_to_ready()
         assert tags(m) == [b"COPY %d\x00" % (blocks * 6000)], errors(m)
     finally:
-        conn.run("reset sdb_faults")
+        conn.run("reset GLOBAL sdb_faults")
         c.close()
         conn.run("drop table if exists t_copy_backlog")
 
@@ -3376,19 +3629,19 @@ def test_terminate_closes_a_session_that_waits_for_its_canceled_write():
         pid = int(first_field(victim.run("select pg_backend_pid()")))
         victim.send("Q", _cstr("select repeat('x', 1000) from range(40000)"))
         await_full_socket(victim.sock)
-        ctl.run_ok("set sdb_faults='pause_write_completed'")
+        ctl.run_ok("set GLOBAL sdb_faults='pause_write_completed'")
         ctl.run_ok(f"select pg_terminate_backend({pid})")
         deadline = time.time() + 10
-        while "E" in types(ctl.run("set sdb_faults='-pause_write_completed:parked'")):
+        while "E" in types(ctl.run("set GLOBAL sdb_faults='-pause_write_completed:parked'")):
             assert time.time() < deadline, "the write was never canceled"
             time.sleep(0.05)
         time.sleep(0.5)
-        ctl.run_ok("set sdb_faults='pause_write_completed:release'")
+        ctl.run_ok("set GLOBAL sdb_faults='pause_write_completed:release'")
         victim.sock.settimeout(10)
         while victim.sock.recv(1 << 20):
             pass
     finally:
-        ctl.run("reset sdb_faults")
+        ctl.run("reset GLOBAL sdb_faults")
         ctl.close()
         victim.sock.close()
 
@@ -3399,16 +3652,16 @@ def test_bytes_read_while_a_query_runs_keep_their_place():
     ctl = WireConn()
     c = WireConn()
     try:
-        c.send("Q", _cstr("set sdb_faults='pause_recv_completed'; select pg_sleep(1)"))
+        c.send("Q", _cstr("set GLOBAL sdb_faults='pause_recv_completed'; select pg_sleep(1)"))
         time.sleep(0.3)
         c.send("Q", _cstr("select 1"))
         first = c.drain_to_ready()
         assert not errors(first), errors(first)
         deadline = time.time() + 10
-        while "E" in types(ctl.run("set sdb_faults='-pause_recv_completed:parked'")):
+        while "E" in types(ctl.run("set GLOBAL sdb_faults='-pause_recv_completed:parked'")):
             assert time.time() < deadline, "the read never completed"
             time.sleep(0.05)
-        ctl.run_ok("set sdb_faults='pause_recv_completed:release'")
+        ctl.run_ok("set GLOBAL sdb_faults='pause_recv_completed:release'")
         assert first_field(c.drain_to_ready()) == b"1"
         for i in range(2, 6):
             c.send("Q", _cstr(f"select {i}"))
@@ -3416,7 +3669,7 @@ def test_bytes_read_while_a_query_runs_keep_their_place():
             assert not errors(msgs), errors(msgs)
             assert first_field(msgs) == str(i).encode()
     finally:
-        ctl.run("reset sdb_faults")
+        ctl.run("reset GLOBAL sdb_faults")
         ctl.close()
         c.close()
 
@@ -5248,6 +5501,20 @@ def test_rows_keep_the_described_types_when_parameter_values_rebind(conn):
     ]
 
 
+def test_repeated_parameter_survives_describe_and_replanning(conn):
+    conn.parse(
+        "repeated",
+        "SELECT strftime(DATE '2000-02-29', $1), $2::text, $2::text || $2::text",
+    )
+    value = b"a string longer than an inline value"
+    assert all_fields(execute_named(conn, "repeated", (b"%Y", value), True)) == [
+        b"2000", value, value + value
+    ]
+    assert all_fields(execute_named(conn, "repeated", (b"%m", None), True)) == [
+        b"02", None, None
+    ]
+
+
 def test_rows_that_need_a_value_never_differ_from_the_description(conn):
     query = "SELECT date_part($1, DATE '2000-02-29') AS p, strftime(DATE '2000-02-29', $2) AS t"
     conn.parse("dv", query)
@@ -5588,6 +5855,28 @@ def test_a_portal_is_described_with_its_own_columns(conn):
         _simple(conn, "ROLLBACK")
 
 
+@pytest.mark.parametrize("query", [
+    "SELECT * FROM range($1::int)",
+    "INSERT INTO sp_counted SELECT * FROM range($1::int)",
+])
+def test_describing_a_finished_portal_keeps_a_half_read_one(conn, query):
+    _drop(conn, "sp_counted")
+    conn.run_ok("CREATE TABLE sp_counted(i int8)")
+    try:
+        assert statuses(_simple(conn, "BEGIN")) == ["T"]
+        conn.parse("sp_done", query)
+        conn.bind("sp_done", "sp_done", params=(b"3",))
+        assert not errors(_page(conn, "sp_done"))
+        _suspend(conn, "sp_half", "SELECT i FROM generate_series(1, 5000) g(i)")
+        conn.describe("P", "sp_done")
+        page = _page(conn, "sp_half")
+        assert _numbers(page) == list(range(3, 5001)), errors(page)
+        assert statuses(_simple(conn, "COMMIT")) == ["I"]
+    finally:
+        _simple(conn, "ROLLBACK")
+        _drop(conn, "sp_counted")
+
+
 def test_an_error_in_the_rest_belongs_to_its_portal(conn):
     try:
         assert statuses(_simple(conn, "BEGIN")) == ["T"]
@@ -5831,6 +6120,21 @@ def test_binary_fixed_size_array_parameter(conn):
     m = conn.drain_to_ready()
     assert not errors(m), errors(m)
     assert [_data_row(r) for r in rows(m)] == [[b"t", b"2"]]
+
+
+@pytest.mark.parametrize("text, state", [
+    (b"{1,2,3}", None), (b"[1,2,3]", None), (b"[1,2]", "22P02"), (b"[1,two,3]", "22P02")])
+def test_text_fixed_size_array_parameter(conn, text, state):
+    conn.parse("", "SELECT $1::FLOAT[3] = [1, 2, 3]::FLOAT[3], ($1::FLOAT[3])[2]")
+    conn.bind("", "", params=(text,))
+    conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    if state:
+        assert sqlstates(m) == [state], errors(m)
+    else:
+        assert not errors(m), errors(m)
+        assert [_data_row(r) for r in rows(m)] == [[b"t", b"2"]]
 
 
 def test_binary_fixed_size_array_parameter_of_the_wrong_length(conn):

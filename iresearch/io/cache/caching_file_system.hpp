@@ -24,6 +24,7 @@
 #include "iresearch/io/files/open_flags.hpp"
 #include "iresearch/io/files/opener.hpp"
 #include "iresearch/runtime/query_context.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/sync/blocking_once.hpp"
 
 namespace duckdb {
@@ -65,7 +66,7 @@ struct CachingFileHandle {
   int64_t ReadSequential(void* buffer, idx_t nr_bytes);
   std::optional<FileBufferHandleGroup> TryReadResident(idx_t nr_bytes,
                                                        idx_t location);
-  bool ReadAhead(idx_t nr_bytes, idx_t location);
+  optional_idx ReadAhead(idx_t nr_bytes, idx_t location, idx_t needed);
   bool CacheAllowed() const;
   bool IsAnonymousInput() const { return anonymous_input; }
   //! Get some properties of the file

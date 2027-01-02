@@ -17,7 +17,6 @@
 
 #include <span>
 
-#include "iresearch/runtime/config.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -242,6 +241,14 @@ column_t LogicalGet::GetAnyColumn() const {
   return 0;
 }
 
+FieldReads LogicalGet::GetFieldReads(const ColumnIndex& column) const {
+  return !column.IsPushdownExtract() && function.field_reads &&
+             !function.statistics
+           ? function.field_reads(*bind_data,
+                                  LogicalIndex(column.GetPrimaryIndex()))
+           : FieldReads::NEVER;
+}
+
 void LogicalGet::ResolveTypes() {
   if (column_ids.empty()) {
     // no projection - we need to push a column
@@ -457,18 +464,7 @@ std::unique_ptr<LogicalOperator> LogicalGet::Copy() const {
   return WithChildren(std::move(copy));
 }
 
-std::vector<TableIndex> LogicalGet::GetTableIndex() const {
-  return std::vector<TableIndex>{table_index};
-}
-
 std::string LogicalGet::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return absl::StrCat(
-      absl::AsciiStrToUpper(function.GetName().GetIdentifierName()), " #",
-      table_index.index);
-  }
-#endif
   return absl::AsciiStrToUpper(function.GetName().GetIdentifierName());
 }
 

@@ -30,6 +30,7 @@
 #include "server/catalog/builtin.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/definition/print.hpp"
+#include "server/catalog/definition/tree.hpp"
 #include "server/catalog/kind.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/lambda_functions.hpp"
@@ -267,12 +268,17 @@ std::string SourceOf(Binder& binder, const ParsedExpression& lambda) {
   const auto tree = lambda.Copy();
   ReferToTypes(binder, *tree);
   if (auto recorder = binder.GetRecorder()) {
-    ParsedExpressionIterator::VisitExpression<FunctionExpression>(
-      *tree, [&](const FunctionExpression& call) {
+    const auto record = [&](const ParsedExpression& node) {
+      if (node.GetExpressionClass() == ExpressionClass::FUNCTION) {
+        const auto& call = downCast<FunctionExpression>(node);
         if (const auto* builtin = FindBuiltinCall(call)) {
           recorder->Found(call.node, *builtin);
         }
-      });
+      }
+    };
+    sdb::catalog::VisitTree(
+      *tree, sdb::catalog::TreeReader{record, [](const TableRef&) {},
+                                      [](const QueryNode&) {}});
   }
   return sdb::catalog::Printer{binder.View(), 0}.Expression(*tree);
 }

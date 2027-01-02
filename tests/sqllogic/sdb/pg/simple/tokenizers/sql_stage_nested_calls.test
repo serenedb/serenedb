@@ -1,0 +1,27 @@
+query
+SELECT ts_lexize((lambda x: upper(trim(x))), '  oak  ') AS tokens;
+----
+tokens
+{OAK}
+
+
+statement ok
+CREATE VIEW token_names AS
+SELECT ts_lexize((lambda x: trim(x)), name) AS trimmed,
+       ts_lexize((lambda x: upper(trim(x))), name) AS folded,
+       ts_lexize((lambda x: concat(pg_catalog.lower(trim(x)), '-', pg_catalog.upper(trim(x)))), name) AS combined
+FROM (VALUES ('  Oak  ')) AS trees(name);
+
+
+query
+SELECT * FROM token_names;
+----
+trimmed	folded	combined
+{Oak}	{OAK}	{oak-OAK}
+
+
+statement error
+CREATE VIEW bad_token_name AS
+SELECT ts_lexize((lambda x: upper(bad_schema.missing(x))), '  oak  ') AS tokens;
+----
+db error: ERROR: sql: function "missing": only built-in functions are allowed

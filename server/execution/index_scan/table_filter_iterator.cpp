@@ -47,7 +47,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/list.hpp"
 #include "server/execution/expression/executor.hpp"
-#include "server/optimizer/expression_heuristics.hpp"
+#include "server/execution/expression/filter_order.hpp"
 #include "server/planner/expression/barrier.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
@@ -411,14 +411,28 @@ void ColFilterChain::OrderFilters() {
     });
   if (can_reorder) {
     // The learned order survives rebinding onto the next segment as long as
-    // the active filter count is unchanged.
-    absl::c_stable_sort(movable, [&](uint32_t lhs, uint32_t rhs) {
-      return duckdb::ExpressionHeuristics::Cost(*_cols[lhs].filter) <
-             duckdb::ExpressionHeuristics::Cost(*_cols[rhs].filter);
-    });
-    if (!_adaptive || _adaptive->GetPermutation().size() != _movable) {
-      _adaptive = std::make_unique<duckdb::AdaptiveFilter>(
-        duckdb::FilterOrder::AsGiven(_movable));
+    // the active filters are the same.
+    std::vector<duckdb::idx_t> filters;
+    filters.reserve(_movable);
+    for (const auto i : movable) {
+      filters.push_back(_states->Number(*_cols[i].filter));
+    }
+    if (!_adaptive || !_adaptive->Remap(filters)) {
+      std::vector<double> prices;
+      std::vector<bool> on_texts;
+      prices.reserve(_movable);
+      on_texts.reserve(_movable);
+      for (const auto i : movable) {
+        const auto& c = _cols[i];
+        prices.push_back(c.nested ? duckdb::FilterOrder::EXPENSIVE
+                                  : duckdb::PriceOf(*c.filter));
+        on_texts.push_back(!c.nested && c.reader->Type().InternalType() ==
+                                          duckdb::PhysicalType::VARCHAR);
+      }
+      auto order = duckdb::FilterOrder::ByPrice(std::move(prices));
+      order.on_texts = std::move(on_texts);
+      order.positions = std::move(filters);
+      _adaptive = std::make_unique<duckdb::AdaptiveFilter>(std::move(order));
     }
   } else {
     _adaptive.reset();
@@ -543,6 +557,7 @@ duckdb::idx_t ColFilterChain::Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
     f.deferred = !f.output_slots.empty();
     return survivors;
   }
+  f.asked = survivors;
   if (f.nested) {
     if (survivors == span) {
       ListEveryRow(sel, span);
@@ -601,15 +616,31 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
                                            duckdb::idx_t survivors,
                                            duckdb::DataChunk* output) {
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE);
-  duckdb::AdaptiveFilterState timing;
   if (_adaptive) {
-    timing = _adaptive->BeginFilter();
+    for (duckdb::idx_t i = 0; i < _movable; ++i) {
+      const auto& f = _cols[_order[i]];
+      _adaptive->SetAnswersKnown(
+        i, anchor >= f.answered.begin && anchor + span <= f.answered.end);
+    }
+    _adaptive->Adapt();
   }
   Col* failed = nullptr;
   for (duckdb::idx_t i = 0; i < _movable && survivors != 0; ++i) {
-    auto& f = _cols[_order[_adaptive ? _adaptive->GetPermutation()[i] : i]];
+    const auto place = _adaptive ? _adaptive->GetPermutation()[i] : i;
+    auto& f = _cols[_order[place]];
     f.state->speculative = f.state->can_throw && i + 1 < _movable;
+    f.asked = 0;
+    f.column_state->answers_known = false;
     survivors = Apply(f, anchor, span, sel, survivors, output);
+    uint64_t answered = f.asked;
+    if (f.column_state->answers_known) {
+      f.answered = f.checked;
+      answered = std::max(answered,
+                          f.reader->RowCount() / f.reader->DataBlocks().size());
+    }
+    if (_adaptive && f.asked != 0) {
+      _adaptive->Count(place, f.asked, f.asked - survivors, answered);
+    }
     if (std::exchange(f.state->failed, false)) {
       failed = &f;
     }
@@ -625,9 +656,6 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     auto& f = _cols[_order[i]];
     f.state->speculative = false;
     survivors = Apply(f, anchor, span, sel, survivors, output);
-  }
-  if (_adaptive) {
-    _adaptive->EndFilter(timing);
   }
   SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
   return _rows.empty() ? survivors : FilterRows(anchor, span, sel, survivors);

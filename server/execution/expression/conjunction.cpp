@@ -142,8 +142,7 @@ idx_t ExpressionExecutor::Select(const BoundConjunctionExpression& expr,
   auto& state = downCast<ConjunctionState>(*state_p);
 
   if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-    // get runtime statistics
-    auto filter_state = state.adaptive_filter->BeginFilter();
+    state.adaptive_filter->Adapt();
     const auto& permutation = state.adaptive_filter->GetPermutation();
     const SelectionVector* current_sel = sel;
     idx_t current_count = count;
@@ -159,6 +158,7 @@ idx_t ExpressionExecutor::Select(const BoundConjunctionExpression& expr,
                state.child_states[permutation[i]].get(), current_sel,
                current_count, true_sel, temp_false.get());
       idx_t fcount = current_count - tcount;
+      state.adaptive_filter->Count(permutation[i], current_count, fcount);
       if (fcount > 0 && false_sel) {
         // move failing tuples into the false_sel
         // tuples passed, move them into the actual result vector
@@ -176,12 +176,9 @@ idx_t ExpressionExecutor::Select(const BoundConjunctionExpression& expr,
         current_sel = true_sel;
       }
     }
-    // adapt runtime statistics
-    state.adaptive_filter->EndFilter(filter_state);
     return current_count;
   } else {
-    // get runtime statistics
-    auto filter_state = state.adaptive_filter->BeginFilter();
+    state.adaptive_filter->Adapt();
     const auto& permutation = state.adaptive_filter->GetPermutation();
 
     const SelectionVector* current_sel = sel;
@@ -196,6 +193,7 @@ idx_t ExpressionExecutor::Select(const BoundConjunctionExpression& expr,
       idx_t tcount = Select(*expr.GetChildren()[permutation[i]],
                             state.child_states[permutation[i]].get(),
                             current_sel, current_count, &temp_true, false_sel);
+      state.adaptive_filter->Count(permutation[i], current_count, tcount);
       if (tcount > 0) {
         // tuples passed, move them into the actual result vector
         for (idx_t i = 0; i < tcount; i++) {
@@ -208,8 +206,6 @@ idx_t ExpressionExecutor::Select(const BoundConjunctionExpression& expr,
     }
     true_sel->Sort(result_count);
 
-    // adapt runtime statistics
-    state.adaptive_filter->EndFilter(filter_state);
     return result_count;
   }
 }

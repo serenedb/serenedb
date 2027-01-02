@@ -52,6 +52,7 @@ struct TableFilterState {
   bool speculative = false;
   bool failed = false;
   bool has_failed = false;
+  bool answers_known = false;
 };
 
 }  // namespace duckdb

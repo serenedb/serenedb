@@ -13,6 +13,7 @@
 
 #include <span>
 
+#include "iresearch/formats/column/filter/adaptive_filter.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "server/optimizer/optimizer.hpp"
 
@@ -23,7 +24,7 @@ class TableFilter;
 
 class ExpressionHeuristics : public LogicalOperatorVisitor {
  public:
-  static constexpr idx_t EXPENSIVE = 100;
+  static constexpr idx_t EXPENSIVE = FilterOrder::EXPENSIVE;
 
   explicit ExpressionHeuristics(Optimizer& optimizer) : optimizer(optimizer) {}
 
@@ -38,9 +39,6 @@ class ExpressionHeuristics : public LogicalOperatorVisitor {
   //! Return the cost of an expression
   static idx_t Cost(const Expression& expr);
   static idx_t Cost(const TableFilter& filter);
-
-  static std::vector<idx_t> GetInitialOrder(
-    const TableFilterSet& table_filters);
 
   std::unique_ptr<Expression> VisitReplace(
     BoundConjunctionExpression& expr,

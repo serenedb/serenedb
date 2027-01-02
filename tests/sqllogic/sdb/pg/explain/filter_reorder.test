@@ -65,6 +65,15 @@ PROJECTION (est=200) Projections: #0
     IRESEARCH_SCAN (est=1000) Table: filter_reorder_t; Projections: a, b, s, c, d
 
 
+query
+EXPLAIN (FORMAT compact) SELECT a FROM filter_reorder_t WHERE b::TEXT <> s AND (a & b) IN (1, 2, 3, 4, 5);
+----
+QUERY PLAN
+PROJECTION (est=200) Projections: #2
+  FILTER (est=200) Expression: (((a & b) IN (1, 2, 3, 4, 5)) AND (CAST(b AS VARCHAR) != s))
+    IRESEARCH_SCAN (est=1000) Table: filter_reorder_t; Projections: b, s, a
+
+
 statement error
 SET filter_reorder = 'sometimes';
 ----

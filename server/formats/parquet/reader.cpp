@@ -2348,7 +2348,7 @@ idx_t ParquetReader::EvaluateFilters(ParquetReaderScanState& state,
 
   // first load the columns that are used in filters
   auto& adaptive_filter = state.FilterOrder();
-  auto filter_state = adaptive_filter.BeginFilter();
+  adaptive_filter.Adapt();
   const auto& permutation = adaptive_filter.GetPermutation();
   for (idx_t i = 0; i < state.scan_filters.size(); i++) {
     auto& scan_filter = state.scan_filters[permutation[i]];
@@ -2364,9 +2364,11 @@ idx_t ParquetReader::EvaluateFilters(ParquetReaderScanState& state,
     if (scan_filter.verdict == FilterPropagateResult::FILTER_ALWAYS_TRUE) {
       child_reader.Select(reader_input, result_vector, state.sel, filter_count);
     } else {
+      const auto rows = filter_count;
       child_reader.Filter(reader_input, result_vector, scan_filter.filter,
                           *scan_filter.filter_state, state.sel, filter_count,
                           is_first_filter);
+      adaptive_filter.Count(permutation[i], rows, rows - filter_count);
     }
     if (log_prefetch) {
       auto& filters_used = state.prefetch_metrics.logger.filters_used;
@@ -2380,7 +2382,6 @@ idx_t ParquetReader::EvaluateFilters(ParquetReaderScanState& state,
       state.filter_eliminated_all_rows[permutation[i]] = true;
     }
   }
-  adaptive_filter.EndFilter(filter_state);
   state.prefetch_metrics.filter_ran = true;
   if (filter_count > 0) {
     state.prefetch_metrics.had_match = true;

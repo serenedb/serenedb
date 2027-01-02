@@ -21,8 +21,6 @@
 #include "iresearch/runtime/log/type.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
-#include "iresearch/utils/math/random_engine.hpp"
-#include "iresearch/utils/system/time_point.hpp"
 
 namespace duckdb {
 
@@ -37,19 +35,20 @@ struct AdaptiveFilterLogType {
     std::span<const std::pair<std::string, std::string>> info);
 };
 
-struct AdaptiveFilterState {
-  TimePoint monotonic_start;
-};
-
 enum class AdaptiveFilterSource : uint8_t {
   INITIAL,
   SEEDED,
 };
 
 struct FilterOrder {
-  static FilterOrder AsGiven(idx_t count);
+  static constexpr idx_t EXPENSIVE = 100;
+
+  static FilterOrder AsGiven(std::vector<double> prices);
+  static FilterOrder ByPrice(std::vector<double> prices);
 
   std::vector<idx_t> permutation;
+  std::vector<double> prices;
+  std::vector<bool> on_texts;
   std::vector<bool> can_throw;
   std::vector<idx_t> positions;
   FilterReorder reorder = FilterReorder::ALWAYS;
@@ -61,14 +60,18 @@ class AdaptiveFilter {
   explicit AdaptiveFilter(FilterOrder order);
 
  public:
-  void AdaptRuntimeStatistics(double duration);
+  void SetAnswersKnown(idx_t filter, bool known) {
+    counts[filter].answers_known = known;
+  }
+  void Adapt();
+  void Count(idx_t filter, idx_t rows, idx_t decided) {
+    Count(filter, rows, decided, rows);
+  }
+  void Count(idx_t filter, idx_t rows, idx_t decided, idx_t answered);
 
   bool Remap(const std::vector<idx_t>& new_ids);
 
-  bool WasMeasured() const { return !warmup || iteration_count != 0; }
-
-  AdaptiveFilterState BeginFilter() const;
-  void EndFilter(AdaptiveFilterState state);
+  bool WasMeasured() const;
 
   const std::vector<idx_t>& GetPermutation() const { return order.permutation; }
 
@@ -79,21 +82,22 @@ class AdaptiveFilter {
   std::vector<std::pair<std::string, std::string>> BuildInitInfo(
     AdaptiveFilterSource source) const;
   bool CanSwap(idx_t idx) const;
+  double PricePerDecision(idx_t filter, idx_t next) const;
+  bool IsTimed(idx_t filter) const;
 
  private:
+  struct Counts {
+    double rows = 0;
+    double decided = 0;
+    double texts_saved = 0;
+    uint32_t windows_to_time = 0;
+    uint32_t times_measured = 0;
+    bool answers_known = false;
+  };
+
   FilterOrder order;
-  std::vector<idx_t> swap_likeliness;
-  bool observe = false;
-  bool warmup = true;
-  //! used for adaptive expression reordering
-  idx_t iteration_count = 0;
-  idx_t swap_idx = 0;
-  idx_t right_random_border = 0;
-  idx_t observe_interval = 10;
-  idx_t execute_interval = 20;
-  double runtime_sum = 0;
-  double prev_mean = 0;
-  RandomEngine generator;
+  std::vector<Counts> counts;
+  int64_t started = 0;
   std::shared_ptr<Logger> logger;
   std::string log_file_path;
 };

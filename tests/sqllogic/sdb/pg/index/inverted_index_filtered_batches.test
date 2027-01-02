@@ -212,7 +212,7 @@ t	0	0
 
 
 query
-SELECT count(*) = ${k} AS full_limit, count(DISTINCT id) = ${k} AS different, bool_and(kind >= 4) AS kept
+SELECT count(*) = ${k} AS full_limit, count(DISTINCT -id) = ${k} AS different, bool_and(kind >= 4) AS kept
 FROM (SELECT id, kind FROM batches WHERE words @@ 'some' AND kind >= 4 LIMIT ${k}) t;
 ----
 full_limit	different	kept

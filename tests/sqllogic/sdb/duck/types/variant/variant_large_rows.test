@@ -1,0 +1,59 @@
+# description: Rows of many megabytes become a VARIANT with every value at its place
+
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'a very happy mood');
+
+statement ok
+CREATE TABLE parts AS SELECT
+	i,
+	repeat(chr(97 + i::INT), 3000000) AS t,
+	('{"k": [1, 2.5, "' || repeat('y', 100) || '"], "k2": ' || i || ', "k": [' || i || ']}')::JSON AS j,
+	{'a': [1, 2], 'b': 'in ' || i}::VARIANT AS v,
+	union_value(n := 5 + i::INT)::UNION(n INT, s VARCHAR) AS u
+FROM range(2) r(i);
+
+statement ok
+CREATE TABLE large AS
+SELECT i, ROW(t, t, t, j, t, v, t, t, 1.25::DECIMAL(5, 2), t, [t, NULL, 'z'], MAP {'m': t}, u, 'a very happy mood'::mood, NULL::INT, true, [1, 2, 3]::INT[3])::VARIANT AS v
+FROM parts;
+
+query
+SELECT i, variant_typeof(v) AS kind, length(v::JSON::VARCHAR) AS size FROM large ORDER BY i;
+----
+i	kind	size
+0	ARRAY(17)	27000146
+1	ARRAY(17)	27000146
+
+query
+SELECT i,
+	length(v::JSON->>0) AS first,
+	(v::JSON->3)::VARCHAR AS j,
+	(v::JSON->5)::VARCHAR AS v,
+	(v::JSON->8)::VARCHAR AS d,
+	length(v::JSON->10->>0) AS in_list,
+	(v::JSON->10->2)::VARCHAR AS after_it,
+	length(v::JSON->11->0->>'value') AS in_map,
+	(v::JSON->12)::VARCHAR AS u,
+	(v::JSON->13)::VARCHAR AS e,
+	(v::JSON->14)::VARCHAR AS n,
+	(v::JSON->15)::VARCHAR AS b,
+	(v::JSON->16)::VARCHAR AS a
+FROM large ORDER BY i;
+----
+i	first	j	v	d	in_list	after_it	in_map	u	e	n	b	a
+0	3000000	{"k":[0],"k2":0}	{"a":[1,2],"b":"in 0"}	1.25	3000000	"z"	3000000	5	"a very happy mood"	null	true	[1,2,3]
+1	3000000	{"k":[1],"k2":1}	{"a":[1,2],"b":"in 1"}	1.25	3000000	"z"	3000000	6	"a very happy mood"	null	true	[1,2,3]
+
+query
+SELECT variant_typeof(v) AS kind, (v::JSON->2199999)::BIGINT AS last, (v::JSON->1100000)::BIGINT AS middle
+FROM (SELECT range(2200000)::VARIANT AS v);
+----
+kind	last	middle
+ARRAY(2200000)	2199999	1100000
+
+query
+SELECT variant_typeof(v) AS kind, (v::JSON->0->99999)::DOUBLE AS first, (v::JSON->29->99999)::DOUBLE AS last, (v::JSON->30)::VARCHAR AS tail
+FROM (SELECT list_append(list_transform(range(30), lambda x: list_transform(range(100000), lambda y: (x + y)::DOUBLE)), [0.5::DOUBLE])::VARIANT AS v);
+----
+kind	first	last	tail
+ARRAY(31)	99999	100028	[0.5]

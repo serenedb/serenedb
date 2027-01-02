@@ -36,7 +36,7 @@ WHEN NOT MATCHED BY SOURCE THEN UPDATE SET c = 'kept';
 
 
 query
-SELECT count(*), count(DISTINCT id) AS ids, min(c), max(c), sum(id % 2) AS odd FROM mtd;
+SELECT count(*), count(DISTINCT -id) AS ids, min(c), max(c), sum(id % 2) AS odd FROM mtd;
 ----
 count	ids	min	max	odd
 50000	50000	kept	kept	0
@@ -57,7 +57,7 @@ WHEN NOT MATCHED THEN INSERT VALUES (s.id, 'new');
 
 
 query
-SELECT count(*), count(DISTINCT id) AS ids, sum(id % 2) AS odd, count(*) FILTER (WHERE c = 'new') AS new FROM mtd;
+SELECT count(*), count(DISTINCT -id) AS ids, sum(id % 2) AS odd, count(*) FILTER (WHERE c = 'new') AS new FROM mtd;
 ----
 count	ids	odd	new
 100000	100000	50000	50000

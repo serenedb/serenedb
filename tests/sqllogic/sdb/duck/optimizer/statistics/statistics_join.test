@@ -70,7 +70,7 @@ logical_opt	<REGEX>:.*CROSS_PRODUCT.*
 # join cannot match
 # note that the result is not actually empty here; only the RHS is set to the empty result
 query
-EXPLAIN SELECT i1.i FROM integers i1 LEFT JOIN integers2 i2 ON i1.i=i2.i ORDER BY 1;
+EXPLAIN SELECT i1.i, i2.i FROM integers i1 LEFT JOIN integers2 i2 ON i1.i=i2.i ORDER BY 1;
 ----
 logical_opt	<REGEX>:.*EMPTY_RESULT.*
 

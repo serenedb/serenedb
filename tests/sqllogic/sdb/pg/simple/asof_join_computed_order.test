@@ -68,3 +68,21 @@ t	payload
 10	four
 11	two
 11	two
+
+statement ok
+PRAGMA disable_optimizer;
+
+query
+SELECT p.t, e.d
+FROM range(1, 4) p(t)
+ASOF LEFT JOIN (VALUES (3), (6)) e(d)
+  ON p.t >= 12 / COALESCE(e.d, 0)
+ORDER BY p.t;
+----
+t	d
+1	NULL
+2	6
+3	6
+
+statement ok
+PRAGMA enable_optimizer;

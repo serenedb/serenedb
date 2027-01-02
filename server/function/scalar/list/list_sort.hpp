@@ -23,12 +23,13 @@
 #include <memory>
 #include <vector>
 
+#include "server/function/set.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 
 std::vector<std::unique_ptr<ParsedExpression>> ListSortArguments(
-  const Expression& expression);
+  const ScalarFunctionSet& overloads, const Expression& expression);
 
 }  // namespace duckdb

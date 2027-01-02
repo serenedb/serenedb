@@ -66,3 +66,49 @@ id	descending_items	ascending_items	named	backwards
 1	{NULL,2,1}	{1,2,NULL}	{1,2,NULL}	{1,2,NULL}
 2	{NULL,7,3}	{3,7,NULL}	{3,7,NULL}	{3,7,NULL}
 3	NULL	NULL	NULL	NULL
+
+statement ok
+CREATE FUNCTION sorted_entries(items int[]) RETURNS SETOF int LANGUAGE sql
+AS 'SELECT unnest(list_sort(items, false, true))';
+
+statement ok
+CREATE VIEW entry_view AS
+SELECT inv AS source, sorted_entries(inv.items) AS item FROM inventory inv;
+
+query
+SELECT source.id AS id, item FROM entry_view ORDER BY id, item NULLS FIRST;
+----
+id	item
+1	NULL
+1	1
+1	2
+2	NULL
+2	3
+2	7
+
+statement error
+CREATE VIEW missing_items AS SELECT list_sort(no_items, false, true) AS ordered;
+----
+db error: ERROR: Referenced column "no_items" was not found because the FROM clause is missing
+
+
+query
+EXPLAIN (SQL) SELECT list_sort(items, false, true) AS sorted
+FROM (VALUES (NULL::int[])) AS t(items);
+----
+QUERY PLAN
+SELECT CAST(cast_to_type(list_sort(cast_to_type(r0.c0, CAST(NULL AS integer[])), 'ASC', 'NULLS FIRST'), CAST(NULL AS integer[])) AS integer[]) AS sorted FROM (VALUES (CAST(NULL AS integer[]))) AS r0(c0)
+
+statement ok
+CREATE VIEW cast_items AS
+SELECT id, cast_to_type(list_sort(items, false, true), NULL::int[]) AS sorted,
+       list_sort(NULL::int[]) AS missing
+FROM inventory;
+
+query
+SELECT * FROM cast_items ORDER BY id;
+----
+id	sorted	missing
+1	{NULL,1,2}	NULL
+2	{NULL,3,7}	NULL
+3	NULL	NULL

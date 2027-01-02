@@ -575,7 +575,7 @@ BindResult ExpressionBinder::BindExpression(
       auto presence = PresenceOf(function);
       auto result = BindFunction(function, func, depth);
       if (recorder && function.node && result.expression) {
-        auto options = ListSortArguments(*result.expression);
+        auto options = ListSortArguments(ScalarsOf(func), *result.expression);
         if (!options.empty()) {
           recorder->Arguments(function.node, std::move(options));
         }

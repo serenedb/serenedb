@@ -11,6 +11,7 @@
 
 #include "server/function/scalar/list/list_sort.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 
 #include <algorithm>
@@ -600,12 +601,14 @@ static std::unique_ptr<ParsedExpression> ListSortUnbind(
 }
 
 std::vector<std::unique_ptr<ParsedExpression>> ListSortArguments(
-  const Expression& expression) {
+  const ScalarFunctionSet& overloads, const Expression& expression) {
   if (expression.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return {};
   }
   const auto& call = downCast<BoundFunctionExpression>(expression);
-  if (call.Function().GetUnbindCallback() != ListSortUnbind) {
+  if (call.Function().GetUnbindCallback() != ListSortUnbind ||
+      !absl::c_linear_search(overloads.functions,
+                             call.Function().GetDefinition())) {
     return {};
   }
   std::vector<std::unique_ptr<ParsedExpression>> options;

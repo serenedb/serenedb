@@ -43,8 +43,6 @@ enum class GeoParquetVersion : uint8_t {
   // GeoParquet 1.0 has the widest support among readers and writers
   V1,
 
-  // Write GeoParquet 2.0 metadata, which describes columns of Parquet's own
-  // geometry types
   V2,
 
   // Write GeoParquet 1.0 metadata, with native Parquet geometry types

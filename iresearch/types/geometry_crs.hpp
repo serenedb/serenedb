@@ -61,7 +61,6 @@ class CoordinateReferenceSystem {
     return identifier.empty() ? definition : identifier;
   }
 
-  //! How an error names this system beside another one
   const std::string& GetNameBeside(
     const CoordinateReferenceSystem& other) const {
     return GetIdentifier() == other.GetIdentifier() ? definition
@@ -109,16 +108,12 @@ class CoordinateReferenceSystem {
   std::optional<CoordinateReferenceSystem> ToProjJson() const;
 
   uint32_t GetSrid() const { return srid; }
-  //! Whether the name says all about the system: an authority defines it
   bool IsRegistered() const;
   Ellipsoid GetEllipsoid() const;
   bool IsProjected() const;
   static bool IsProjected(uint32_t srid);
   bool IsWgs84() const { return srid == kWgs84; }
 
-  //! Two systems are equal when an authority gave them the same code or their
-  //! definitions are the same text. A name alone says nothing: every system
-  //! somebody made up is called "unknown"
   bool Equals(const CoordinateReferenceSystem& other) const {
     return (has_code && other.has_code && identifier == other.identifier) ||
            (type == other.type && definition == other.definition);
@@ -163,7 +158,6 @@ class CoordinateReferenceSystem {
 
   uint32_t srid = 0;
 
-  //! Is the identifier an authority with its code, and not just a name?
   bool has_code = false;
 };
 

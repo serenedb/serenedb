@@ -1,0 +1,25 @@
+onlyif duckdb
+statement ok
+LOAD spatial
+
+query
+SELECT round((ST_MaximumInscribedCircle('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::GEOMETRY)).radius, 9) AS radius;
+----
+radius
+0.5
+
+
+onlyif duckdb
+statement error
+SELECT ST_MaximumInscribedCircle('POLYGON EMPTY'::GEOMETRY);
+----
+<slt:ignore>
+
+
+# PostGIS's answer for an empty shape.
+skipif duckdb
+query
+SELECT (ST_MaximumInscribedCircle('POLYGON EMPTY'::GEOMETRY)).radius AS radius, ST_IsEmpty((ST_MaximumInscribedCircle('POLYGON EMPTY'::GEOMETRY)).center) AS is_empty;
+----
+radius	is_empty
+0	t

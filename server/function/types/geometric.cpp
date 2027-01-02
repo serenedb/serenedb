@@ -90,14 +90,10 @@ struct Circle {
   double radius;
 };
 
-struct Box2d {
-  Point low;
-  Point high;
-};
-
-struct Box3d {
-  std::array<double, 3> low;
-  std::array<double, 3> high;
+template<size_t Axes>
+struct Corners {
+  std::array<double, Axes> low;
+  std::array<double, Axes> high;
 };
 
 constexpr double kInfinity = std::numeric_limits<double>::infinity();
@@ -293,10 +289,7 @@ template<typename T>
 using GeometricArg = RecursiveArg<T, Read<T>>;
 
 template<typename T>
-  requires(std::is_same_v<T, Point> || std::is_same_v<T, Line> ||
-           std::is_same_v<T, Lseg> || std::is_same_v<T, Box> ||
-           std::is_same_v<T, Circle> || std::is_same_v<T, Box2d> ||
-           std::is_same_v<T, Box3d>)
+  requires std::is_trivially_copyable_v<T>
 void StoreValue(duckdb::Vector& vector, duckdb::idx_t row, const T& value) {
   const auto fields =
     std::bit_cast<std::array<double, sizeof(T) / sizeof(double)>>(value);
@@ -1576,18 +1569,9 @@ bool ComparePointCounts(const PathView& left, const PathView& right) {
   return Compare(left.points.Size(), right.points.Size());
 }
 
-Box2d Ordered(Box2d box) {
-  if (box.low.x > box.high.x) {
-    std::swap(box.low.x, box.high.x);
-  }
-  if (box.low.y > box.high.y) {
-    std::swap(box.low.y, box.high.y);
-  }
-  return box;
-}
-
-Box3d Ordered(Box3d box) {
-  for (size_t axis = 0; axis != box.low.size(); ++axis) {
+template<size_t Axes>
+Corners<Axes> Ordered(Corners<Axes> box) {
+  for (size_t axis = 0; axis != Axes; ++axis) {
     if (box.low[axis] > box.high[axis]) {
       std::swap(box.low[axis], box.high[axis]);
     }
@@ -1595,17 +1579,16 @@ Box3d Ordered(Box3d box) {
   return box;
 }
 
-Box2d Flatten(const Box3d& box) {
-  return {.low = {.x = box.low[0], .y = box.low[1]},
-          .high = {.x = box.high[0], .y = box.high[1]}};
+Corners<2> Flatten(const Corners<3>& box) {
+  return {.low = {box.low[0], box.low[1]}, .high = {box.high[0], box.high[1]}};
 }
 
-Box3d Raise(const Box2d& box) {
-  return {.low = {box.low.x, box.low.y, 0},
-          .high = {box.high.x, box.high.y, 0}};
+Corners<3> Raise(const Corners<2>& box) {
+  return {.low = {box.low[0], box.low[1], 0},
+          .high = {box.high[0], box.high[1], 0}};
 }
 
-Box NativeBox(const Box3d& box) {
+Box NativeBox(const Corners<3>& box) {
   return {.high = {.x = box.high[0], .y = box.high[1]},
           .low = {.x = box.low[0], .y = box.low[1]}};
 }
@@ -1793,29 +1776,19 @@ std::optional<irs::pg::SqlErrorData> Parse(std::string_view text, Box& box) {
   return std::nullopt;
 }
 
-std::optional<irs::pg::SqlErrorData> Parse(std::string_view text, Box2d& box) {
-  Input input{text, "box2d"};
-  Point first{};
-  Point second{};
-  if (!input.Word("BOX") || !input.Word("(") || !input.Number(first.x) ||
-      !input.Number(first.y) || !input.Word(",") || !input.Number(second.x) ||
-      !input.Number(second.y) || !input.Word(")") || !input.AtEnd()) {
-    return input.TakeError();
-  }
-  box = Ordered(Box2d{.low = first, .high = second});
-  return std::nullopt;
-}
-
-std::optional<irs::pg::SqlErrorData> Parse(std::string_view text, Box3d& box) {
-  Input input{text, "box3d"};
+template<size_t Axes>
+std::optional<irs::pg::SqlErrorData> Parse(std::string_view text,
+                                           Corners<Axes>& box) {
+  constexpr bool kHasZ = Axes == 3;
+  Input input{text, kHasZ ? "box3d" : "box2d"};
   box = {};
-  const auto corner = [&](std::array<double, 3>& values, char end) {
+  const auto corner = [&](std::array<double, Axes>& values, char end) {
     return input.Number(values[0]) && input.Number(values[1]) &&
-           (input.Peek() == end || input.Number(values[2]));
+           (!kHasZ || input.Peek() == end || input.Number(values.back()));
   };
-  if (!input.Word("BOX3D") || !input.Word("(") || !corner(box.low, ',') ||
-      !input.Word(",") || !corner(box.high, ')') || !input.Word(")") ||
-      !input.AtEnd()) {
+  if (!input.Word(kHasZ ? "BOX3D" : "BOX") || !input.Word("(") ||
+      !corner(box.low, ',') || !input.Word(",") || !corner(box.high, ')') ||
+      !input.Word(")") || !input.AtEnd()) {
     return input.TakeError();
   }
   box = Ordered(box);
@@ -1932,12 +1905,8 @@ std::optional<irs::pg::SqlErrorData> Check(Box& box) {
   return std::nullopt;
 }
 
-std::optional<irs::pg::SqlErrorData> Check(Box2d& box) {
-  box = Ordered(box);
-  return std::nullopt;
-}
-
-std::optional<irs::pg::SqlErrorData> Check(Box3d& box) {
+template<size_t Axes>
+std::optional<irs::pg::SqlErrorData> Check(Corners<Axes>& box) {
   box = Ordered(box);
   return std::nullopt;
 }
@@ -2143,12 +2112,11 @@ void Write(Writer& writer, const Circle& circle) {
   writer.Text(">");
 }
 
-template<typename Writer>
-void WriteSpaced(Writer& writer, std::string_view name,
-                 std::span<const double> low, std::span<const double> high) {
-  writer.Text(name);
+template<typename Writer, size_t Axes>
+void Write(Writer& writer, const Corners<Axes>& box) {
+  writer.Text(Axes == 3 ? "BOX3D" : "BOX");
   std::string_view before = "(";
-  for (const auto corner : {low, high}) {
+  for (const auto& corner : {box.low, box.high}) {
     for (const auto value : corner) {
       writer.Text(before);
       writer.Number(value);
@@ -2157,17 +2125,6 @@ void WriteSpaced(Writer& writer, std::string_view name,
     before = ",";
   }
   writer.Text(")");
-}
-
-template<typename Writer>
-void Write(Writer& writer, const Box2d& box) {
-  WriteSpaced(writer, "BOX", std::array{box.low.x, box.low.y},
-              std::array{box.high.x, box.high.y});
-}
-
-template<typename Writer>
-void Write(Writer& writer, const Box3d& box) {
-  WriteSpaced(writer, "BOX3D", box.low, box.high);
 }
 
 template<typename T>
@@ -2236,16 +2193,10 @@ template<>
 struct Kind<Geometric::Circle> : KindOf<Circle> {};
 
 template<>
-struct Kind<Geometric::Box2d> {
-  using Value = Box2d;
-  using View = Box2d;
-};
+struct Kind<Geometric::Box2d> : KindOf<Corners<2>> {};
 
 template<>
-struct Kind<Geometric::Box3d> {
-  using Value = Box3d;
-  using View = Box3d;
-};
+struct Kind<Geometric::Box3d> : KindOf<Corners<3>> {};
 
 Path ToValue(const PathView& path) {
   return {.closed = path.closed,
@@ -2495,14 +2446,14 @@ struct Sql<Circle> {
 };
 
 template<>
-struct Sql<Box2d> {
-  using Arg = GeometricArg<Box2d>;
+struct Sql<Corners<2>> {
+  using Arg = GeometricArg<Corners<2>>;
   static duckdb::LogicalType Type() { return BOX2D(); }
 };
 
 template<>
-struct Sql<Box3d> {
-  using Arg = GeometricArg<Box3d>;
+struct Sql<Corners<3>> {
+  using Arg = GeometricArg<Corners<3>>;
   static duckdb::LogicalType Type() { return BOX3D(); }
 };
 

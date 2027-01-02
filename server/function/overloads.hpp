@@ -180,14 +180,16 @@ optional_idx ChooseOverload(ClientContext& context, const Identifier& name,
                             std::unique_ptr<irs::pg::SqlErrorData>& error,
                             bool infer_parameters = false) {
   const auto cheapest = ChooseOverloads(set, arguments, infer_parameters);
+  const auto signature_at = [&](uint32_t version) -> const FunctionSignature& {
+    return set.functions[version]->GetSignature();
+  };
   if (set.functions.size() > 1 &&
-      (cheapest.size() > 1 || HasUntypedBesideTyped(arguments))) {
-    const auto chosen = ChooseForConstants(
-      context, static_cast<uint32_t>(set.functions.size()),
-      [&](uint32_t version) -> const FunctionSignature& {
-        return set.functions[version]->GetSignature();
-      },
-      arguments, cheapest);
+      (cheapest.size() > 1 || HasUntypedBesideTyped(arguments) ||
+       (!cheapest.empty() &&
+        !ReadsConstants(context, signature_at(cheapest.front()), arguments)))) {
+    const auto chosen =
+      ChooseForConstants(context, static_cast<uint32_t>(set.functions.size()),
+                         signature_at, arguments, cheapest);
     if (chosen.IsValid()) {
       return chosen;
     }

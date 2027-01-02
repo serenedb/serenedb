@@ -186,7 +186,9 @@ static std::unique_ptr<ParsedExpression> IntervalExpression(
   return ValueFunction("add", std::move(result));
 }
 
-static std::unique_ptr<ParsedExpression> GeoExpression(const Value& value) {
+namespace {
+
+std::unique_ptr<ParsedExpression> GeoExpression(const Value& value) {
   auto& type = value.type();
   if (GeoType::GetShape(type)) {
     const auto plain = GeoType::WithShape(type, std::nullopt);
@@ -227,6 +229,8 @@ static std::unique_ptr<ParsedExpression> GeoExpression(const Value& value) {
   }
   return result;
 }
+
+}  // namespace
 
 static bool HasUnsupportedVariantKeys(const VariantNode& node) {
   // Struct literals require nonempty, unique keys; inspect before the lossy

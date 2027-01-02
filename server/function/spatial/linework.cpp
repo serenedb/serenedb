@@ -32,6 +32,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/types/shape_input.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/box_clipper.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
@@ -181,31 +182,76 @@ void PolygonizeLists(const Vector& lists, idx_t count, Vector& result,
     });
 }
 
+class AreaBuilder {
+ public:
+  explicit AreaBuilder(StringHeap& heap) : _writer{heap} {}
+
+  uint32_t Read(const GeometryRow& row, std::string_view function) {
+    _shape.Read(row);
+    _shape.CheckCoordinates(function);
+    _lines.Clear(_shape.HasZ());
+    irs::geo::AddLinesOf(_shape, 0, _lines);
+    _polygonizer.Read(_lines);
+    _area.Clear(_shape.HasZ());
+    _polygonizer.AddArea(_area);
+    return _area.Count();
+  }
+
+  std::optional<string_t> Write(Grouping group) {
+    if (_shape.IsEmpty()) {
+      _writer.Empty(
+        {group == Grouping::Always ? MULTIPOLYGON : POLYGON, _area.Axes()});
+    } else if (_area.IsEmpty()) {
+      return std::nullopt;
+    } else {
+      _area.WritePolygons(_writer, group);
+    }
+    return _writer.Finish();
+  }
+
+ private:
+  ShapeWriter _writer;
+  Polygonizer _polygonizer;
+  PlaneShape _shape{Heights::Keep};
+  LineSet _lines;
+  PlaneResult _area;
+};
+
 void BuildArea(DataChunk& args, ExpressionState&, Vector& result) {
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
-  Polygonizer polygonizer;
-  PlaneShape shape{Heights::Keep};
-  LineSet lines;
-  PlaneResult area;
-  Evaluate<string_t, GeometryRow>(
-    ArgumentsOf(args), args.size(), result,
-    [&](const GeometryRow& row) -> std::optional<string_t> {
-      shape.Read(row);
-      area.Clear(shape.HasZ());
-      if (shape.IsEmpty()) {
-        writer.Empty({POLYGON, area.Axes()});
-        return writer.Finish();
+  AreaBuilder area{StringVector::GetStringHeap(result)};
+  Evaluate<string_t, GeometryRow>(ArgumentsOf(args), args.size(), result,
+                                  [&](const GeometryRow& row) {
+                                    area.Read(row, "ST_BuildArea");
+                                    return area.Write(Grouping::Many);
+                                  });
+}
+
+template<Grouping Group>
+void AreaFromText(DataChunk& args, ExpressionState&, Vector& result) {
+  constexpr std::string_view kName =
+    Group == Grouping::Always ? "ST_BdMPolyFromText" : "ST_BdPolyFromText";
+  ShapeInput input{result.GetType()};
+  input.TakeAnySrid();
+  StringHeap texts;
+  AreaBuilder area{StringVector::GetStringHeap(result)};
+  Evaluate<string_t, string_t>(
+    ArgumentsOf(args), args.size(), result, [&](const string_t& text) {
+      const auto lines = input.FromText(text, texts);
+      if (!lines) {
+        input.ThrowError();
       }
-      shape.CheckCoordinates("ST_BuildArea");
-      lines.Clear(shape.HasZ());
-      irs::geo::AddLinesOf(shape, 0, lines);
-      polygonizer.Read(lines);
-      polygonizer.AddArea(area);
-      if (area.IsEmpty()) {
-        return std::nullopt;
+      const GeometryRow row{*lines};
+      if (row.Shape().type != MULTILINESTRING) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG(kName, " takes a MULTILINESTRING"));
       }
-      area.WritePolygons(writer, Grouping::Many);
-      return writer.Finish();
+      if (area.Read(row, kName) > 1 && Group != Grouping::Always) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("ST_BdPolyFromText found more than one polygon, which "
+                  "ST_BdMPolyFromText returns"));
+      }
+      return area.Write(Group);
     });
 }
 
@@ -621,6 +667,18 @@ AggregateFunction PolygonizeAggregateFun::GetFunction() {
 
 ScalarFunction StBuildareaFun::GetFunction() {
   return OfShapes({Geom()}, BuildArea);
+}
+
+ScalarFunction StBdpolyfromtextFun::GetFunction() {
+  return MakeGeoFunction(kNoAxes, {Text("text"), Integer("srid")},
+                         LogicalType::GEOMETRY(), AreaFromText<Grouping::Many>,
+                         {.bind = BindSrid});
+}
+
+ScalarFunction StBdmpolyfromtextFun::GetFunction() {
+  return MakeGeoFunction(kNoAxes, {Text("text"), Integer("srid")},
+                         LogicalType::GEOMETRY(),
+                         AreaFromText<Grouping::Always>, {.bind = BindSrid});
 }
 
 ScalarFunction StMakevalidFun::GetFunction() {

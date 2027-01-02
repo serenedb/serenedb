@@ -187,13 +187,15 @@ bool IsShapeOpclass(std::string_view name) {
 class IndexBuilder final {
  public:
   IndexBuilder(Binder& binder, const Object& relation, const Object& index,
-               IndexDefinition& definition, AccessMethod method)
+               IndexDefinition& definition, std::string_view access,
+               AccessMethod method)
     : _binder{binder},
       _relation{relation},
       _index{index},
       _definition{definition},
       _columns{ColumnsOf(relation)},
       _owner{binder.ScopeAs(binder.OwnerOf(relation)).run},
+      _access{access},
       _method{method} {
     _by_name.Reserve(_columns.size());
     for (size_t i = 0; i < _columns.size(); ++i) {
@@ -238,7 +240,8 @@ class IndexBuilder final {
         ERR_MSG("data type ",
                 sdb::catalog::TypeName(
                   sdb::catalog::SessionLookup(_binder.context), element.type),
-                " has no default operator class for access method \"gist\""),
+                " has no default operator class for access method \"", _access,
+                "\""),
         ERR_HINT("GiST and SP-GiST indexes take columns of type geometry or "
                  "geography."));
     }
@@ -493,6 +496,7 @@ class IndexBuilder final {
   NameIndex _by_name;
   std::shared_ptr<const RunScope> _owner;
   const Object* _session_object = nullptr;
+  std::string_view _access;
   AccessMethod _method;
 };
 
@@ -529,7 +533,8 @@ NewObject MakeIndex(Binder& binder, const CreateIndexInfo& info,
     TablespaceFor(binder, info.tablespace, binder.View().PlaceOf(relation),
                   without_tablespace);
   definition->unique = info.unique;
-  IndexBuilder builder{binder, relation, index, *definition, method};
+  IndexBuilder builder{binder,      relation,    index,
+                       *definition, info.method, method};
   if (index.header.name.empty()) {
     index.header.name = sdb::catalog::FreeRelationName(
       change, relation.header.parent, builder.AutomaticName(info));

@@ -600,6 +600,11 @@ optional_idx ChooseForConstants(ClientContext& context, uint32_t count,
       return type == LogicalType::VARCHAR ? 0 : IsTextOrList(type) ? 1 : 2;
     });
   }
+  if (left.size() > 1 && only_constants) {
+    std::erase_if(left, [&](uint32_t version) {
+      return !ReadsConstants(context, signature_at(version), arguments);
+    });
+  }
   return left.size() == 1 ? optional_idx{left.front()} : optional_idx{};
 }
 

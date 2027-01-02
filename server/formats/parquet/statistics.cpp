@@ -602,12 +602,12 @@ ParquetStatisticsUtils::TransformParquetStatistics(
   return unknown_stats.ToUnique();
 }
 
-static constexpr std::array kLowSides{
-  &GeometryExtent::x_min, &GeometryExtent::y_min, &GeometryExtent::z_min,
-  &GeometryExtent::m_min};
-static constexpr std::array kHighSides{
-  &GeometryExtent::x_max, &GeometryExtent::y_max, &GeometryExtent::z_max,
-  &GeometryExtent::m_max};
+namespace {
+
+constexpr std::array kLowSides{&GeometryExtent::x_min, &GeometryExtent::y_min,
+                               &GeometryExtent::z_min, &GeometryExtent::m_min};
+constexpr std::array kHighSides{&GeometryExtent::x_max, &GeometryExtent::y_max,
+                                &GeometryExtent::z_max, &GeometryExtent::m_max};
 
 struct CoordinateBounds {
   bool Known() const noexcept { return min && max; }
@@ -616,9 +616,9 @@ struct CoordinateBounds {
   std::optional<double> max;
 };
 
-static CoordinateBounds BoundsOf(const ParquetColumnSchema& coordinates,
-                                 const ArenaSpan<ColumnChunk>& columns,
-                                 bool can_have_nan) {
+CoordinateBounds BoundsOf(const ParquetColumnSchema& coordinates,
+                          const ArenaSpan<ColumnChunk>& columns,
+                          bool can_have_nan) {
   if (coordinates.column_index >= columns.size() ||
       !columns[coordinates.column_index].__isset.meta_data) {
     return {};
@@ -648,9 +648,9 @@ static CoordinateBounds BoundsOf(const ParquetColumnSchema& coordinates,
           .max = number(stored.max, kInfinity)};
 }
 
-static GeometryExtent ExtentOfVertices(const ParquetColumnSchema& shapes,
-                                       const ArenaSpan<ColumnChunk>& columns,
-                                       bool can_have_nan) {
+GeometryExtent ExtentOfVertices(const ParquetColumnSchema& shapes,
+                                const ArenaSpan<ColumnChunk>& columns,
+                                bool can_have_nan) {
   auto extent = GeometryExtent::Unknown();
   const auto* vertices = &shapes;
   while (vertices->type.id() == LogicalTypeId::LIST) {
@@ -671,9 +671,9 @@ static GeometryExtent ExtentOfVertices(const ParquetColumnSchema& shapes,
   return extent;
 }
 
-static GeometryExtent ExtentOfBoxes(std::span<const ParquetColumnSchema> sides,
-                                    const ArenaSpan<ColumnChunk>& columns,
-                                    bool can_have_nan) {
+GeometryExtent ExtentOfBoxes(std::span<const ParquetColumnSchema> sides,
+                             const ArenaSpan<ColumnChunk>& columns,
+                             bool can_have_nan) {
   auto extent = GeometryExtent::Unknown();
   for (size_t axis = 0; axis != 2; ++axis) {
     const auto low = BoundsOf(sides[axis], columns, can_have_nan);
@@ -687,7 +687,7 @@ static GeometryExtent ExtentOfBoxes(std::span<const ParquetColumnSchema> sides,
   return extent;
 }
 
-static GeometryExtent ExtentOf(const duckdb_parquet::BoundingBox& box) {
+GeometryExtent ExtentOf(const duckdb_parquet::BoundingBox& box) {
   auto extent = GeometryExtent::Unknown();
   extent.x_min = box.xmin;
   extent.x_max = box.xmax;
@@ -704,7 +704,7 @@ static GeometryExtent ExtentOf(const duckdb_parquet::BoundingBox& box) {
   return extent;
 }
 
-static std::unique_ptr<BaseStatistics> GeometryColumnStatistics(
+std::unique_ptr<BaseStatistics> GeometryColumnStatistics(
   const ParquetColumnSchema& schema, const ArenaSpan<ColumnChunk>& columns,
   bool can_have_nan) {
   const auto& metadata = columns[schema.column_index].meta_data;
@@ -754,6 +754,8 @@ static std::unique_ptr<BaseStatistics> GeometryColumnStatistics(
   }
   return stats.ToUnique();
 }
+
+}  // namespace
 
 std::unique_ptr<BaseStatistics>
 ParquetStatisticsUtils::TransformColumnStatistics(

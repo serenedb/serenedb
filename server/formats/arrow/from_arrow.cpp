@@ -1072,10 +1072,12 @@ static void ArrowToDuckDBStruct(Vector& vector, ArrowArray& array,
   }
 }
 
-static void DenseMemberToDuckDB(Vector& member, ArrowArray& array,
-                                ArrowArrayScanState& array_state,
-                                const ArrowType& type, const int32_t* offsets,
-                                const ValidityMask& member_rows, idx_t size) {
+namespace {
+
+void DenseMemberToDuckDB(Vector& member, ArrowArray& array,
+                         ArrowArrayScanState& array_state,
+                         const ArrowType& type, const int32_t* offsets,
+                         const ValidityMask& member_rows, idx_t size) {
   auto first = std::numeric_limits<int32_t>::max();
   int32_t last = -1;
   for (idx_t row = 0; row < size; ++row) {
@@ -1108,11 +1110,10 @@ static void DenseMemberToDuckDB(Vector& member, ArrowArray& array,
   member.Slice(values, chosen, size);
 }
 
-static void ArrowToDuckDBUnion(Vector& vector, ArrowArray& array,
-                               idx_t chunk_offset,
-                               ArrowArrayScanState& array_state, idx_t size,
-                               const ArrowType& arrow_type,
-                               int64_t nested_offset, uint64_t parent_offset) {
+void ArrowToDuckDBUnion(Vector& vector, ArrowArray& array, idx_t chunk_offset,
+                        ArrowArrayScanState& array_state, idx_t size,
+                        const ArrowType& arrow_type, int64_t nested_offset,
+                        uint64_t parent_offset) {
   const auto& info = arrow_type.GetTypeInfo<ArrowUnionInfo>();
   const bool is_dense = info.IsDense();
   const auto offset = GetEffectiveOffset(
@@ -1169,10 +1170,12 @@ static void ArrowToDuckDBUnion(Vector& vector, ArrowArray& array,
   }
 }
 
-static const GeoArrowStorage* StoredShapes(const Vector& vector,
-                                           const ArrowType& arrow_type) {
+const GeoArrowStorage* StoredShapes(const Vector& vector,
+                                    const ArrowType& arrow_type) {
   return GeoType::IsGeo(vector.GetType()) ? arrow_type.GetShapes() : nullptr;
 }
+
+}  // namespace
 
 void ArrowToDuckDBConversion::ColumnArrowToDuckDB(
   Vector& vector, ArrowArray& array, idx_t chunk_offset,
@@ -1363,16 +1366,17 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDBDictionary(
   vector.Verify();
 }
 
-static bool IsStoredNested(const Vector& vector, const ArrowType& arrow_type) {
+namespace {
+
+bool IsStoredNested(const Vector& vector, const ArrowType& arrow_type) {
   const auto* const shapes = StoredShapes(vector, arrow_type);
   return (shapes ? shapes->type : vector.GetType()).IsNested();
 }
 
-static bool GatherRows(Vector& vector, ArrowArray& array, idx_t chunk_offset,
-                       int64_t parent_offset,
-                       const ArrowArrayScanState& array_state,
-                       const SelectionVector& rows, idx_t count,
-                       const ArrowType& arrow_type) {
+bool GatherRows(Vector& vector, ArrowArray& array, idx_t chunk_offset,
+                int64_t parent_offset, const ArrowArrayScanState& array_state,
+                const SelectionVector& rows, idx_t count,
+                const ArrowType& arrow_type) {
   if (const auto* const shapes = StoredShapes(vector, arrow_type)) {
     Vector storage(shapes->type, std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
     if (!GatherRows(storage, array, chunk_offset, parent_offset, array_state,
@@ -1397,6 +1401,8 @@ static bool GatherRows(Vector& vector, ArrowArray& array, idx_t chunk_offset,
   }
   return true;
 }
+
+}  // namespace
 
 template<typename T>
 static void GatherDictionaryIndices(const_data_ptr_t indices_p,

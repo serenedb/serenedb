@@ -39,6 +39,13 @@ HINT: GiST and SP-GiST indexes take columns of type geometry or geography.
 
 
 statement error
+CREATE INDEX ON places USING spgist (n)
+----
+db error: ERROR: data type integer has no default operator class for access method "spgist"
+HINT: GiST and SP-GiST indexes take columns of type geometry or geography.
+
+
+statement error
 CREATE INDEX ON places USING gist (geom, n)
 ----
 db error: ERROR: data type integer has no default operator class for access method "gist"

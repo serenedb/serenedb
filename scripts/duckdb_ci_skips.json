@@ -17,7 +17,7 @@
   ],
   "duckdb_spatial": [
     {
-      "reason": "The persistent RTREE index is not built (SPATIAL_USE_RTREE=OFF). SereneDB indexes geometry through `USING inverted` (iresearch/S2), so spatial's index type, its CREATE INDEX plan, its rtree_index_* pragmas and its scan-pushdown optimizer pass are compiled out rather than merely rejected by the CREATE INDEX access-method whitelist. Every file below creates that index and tests it. The in-memory FlatRTree that accelerates spatial joins is a separate per-query structure, is still built, and its tests (test/sql/join/) run.",
+      "reason": "There is no RTREE index: shapes are indexed with `USING inverted`, `gist` or `spgist`, and its pragmas rtree_index_* don't exist. Every file below creates that index and tests it.",
       "paths": [
         "test/sql/index/rtree_basic.test",
         "test/sql/index/rtree_basic_data.test_slow",
@@ -55,22 +55,7 @@
       ]
     },
     {
-      "reason": "GEOS is not vendored (SPATIAL_USE_GEOS=OFF, SPATIAL_USE_BOOST=ON): geometry operations run on Boost.Geometry, which has no equivalent for ST_MakeValid, ST_Node, ST_Polygonize, ST_BuildArea, ST_LineMerge, ST_SimplifyPreserveTopology, ST_ConcaveHull, ST_VoronoiDiagram, ST_MaximumInscribedCircle, ST_MinimumRotatedRectangle, ST_ReducePrecision, ST_AsMVTGeom or the seven ST_Coverage* functions, so none of them is registered, and each file below tests one of them. The rest of test/sql/geos/ uses functions Boost.Geometry does provide and runs.",
-      "paths": [
-        "test/sql/geos/st_concavehull.test",
-        "test/sql/geos/st_coverageclean.test",
-        "test/sql/geos/st_maximuminscribedcircle.test",
-        "test/sql/geos/st_minimumrotatedrectangle.test",
-        "test/sql/geos/st_polygonize.test",
-        "test/sql/geos/st_voronoidiagram.test",
-        "test/sql/mvt/st_asmvtgeom.test",
-        "test/sql/postgis/st_coverageunion.test",
-        "test/sql/postgis/st_linemerge.test",
-        "test/sql/postgis/st_reduceprecision.test"
-      ]
-    },
-    {
-      "reason": "GDAL and PROJ are not vendored: ST_Read, ST_Read_Meta, ST_Drivers, COPY ... (FORMAT GDAL) and ST_Transform are not registered. The files under test/sql/gdal/ and test/sql/proj.test test them; test/sql/shapefile/test_shapefile_read.test writes its shapefile through GDAL to compare ST_Read with read_shapefile; test/sql/mvt/st_asmvt.test and test/sql/mvt/st_asmvt_linestring.test read the tiles back through GDAL's MVT driver, and any/pg/geometry/vector_tiles.test compares the tiles with PostGIS's byte by byte.",
+      "reason": "GDAL is not vendored: ST_Read, ST_Read_Meta, ST_Drivers and COPY ... (FORMAT GDAL) are not registered. The files under test/sql/gdal/ test them; test/sql/shapefile/test_shapefile_read.test writes its shapefile through GDAL to compare ST_Read with read_shapefile; test/sql/mvt/st_asmvt.test and test/sql/mvt/st_asmvt_linestring.test read the tiles back through GDAL's MVT driver, and any/pg/geometry/vector_tiles.test compares the tiles with PostGIS's byte by byte.",
       "paths": [
         "test/sql/gdal/gdal_axis_order.test",
         "test/sql/gdal/gdal_filter_pushdown.test",
@@ -83,7 +68,6 @@
         "test/sql/gdal/st_read_xlsx.test",
         "test/sql/gdal/st_write_basic.test",
         "test/sql/gdal/st_write_types.test",
-        "test/sql/proj.test",
         "test/sql/shapefile/test_shapefile_read.test",
         "test/sql/mvt/st_asmvt.test",
         "test/sql/mvt/st_asmvt_linestring.test"

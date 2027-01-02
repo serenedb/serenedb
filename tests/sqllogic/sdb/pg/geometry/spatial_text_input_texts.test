@@ -202,7 +202,7 @@ db error: ERROR: Failed to parse geometry: Expected ';' but got '2' at offset 7
 statement error
 SELECT 'POINT(1 2)x'::GEOMETRY;
 ----
-db error: ERROR: Could not convert string 'POINT(1 2)x' to GEOMETRY
+db error: ERROR: Failed to parse geometry: Unexpected trailing text at offset 10
 
 
 statement error

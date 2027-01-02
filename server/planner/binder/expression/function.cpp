@@ -379,8 +379,9 @@ FoundFunctions ExpressionBinder::FindFunctions(FunctionExpression& function) {
 }
 
 std::optional<std::vector<LogicalType>> ExpressionBinder::ArgumentTypes(
-  const FunctionExpression& function, idx_t depth) {
-  const auto& arguments = function.GetArguments();
+  FunctionExpression& function, idx_t depth) {
+  const bool is_probe = binder.global_binder_state->macro_type_probing != 0;
+  auto& arguments = function.GetArgumentsMutable();
   std::vector<LogicalType> types;
   types.reserve(arguments.size());
   ExpressionBinder probe(binder, context);
@@ -394,11 +395,16 @@ std::optional<std::vector<LogicalType>> ExpressionBinder::ArgumentTypes(
       return std::nullopt;
     }
     types.push_back(GetExpressionReturnType(*bound.expression));
+    if (is_probe && argument.GetExpression().GetExpressionClass() ==
+                      ExpressionClass::FUNCTION) {
+      argument.GetExpressionMutable() =
+        binder.KeepBound(std::move(bound.expression));
+    }
   }
   return types;
 }
 
-bool ExpressionBinder::CallsAggregate(const FunctionExpression& function,
+bool ExpressionBinder::CallsAggregate(FunctionExpression& function,
                                       const FoundFunctions& found,
                                       idx_t depth) {
   if (function.Distinct() || function.Filter() ||
@@ -428,7 +434,7 @@ bool ExpressionBinder::CallsAggregate(const FunctionExpression& function,
 }
 
 std::span<const Object* const> ExpressionBinder::RoutinesToCall(
-  const FunctionExpression& function, const FoundFunctions& found,
+  FunctionExpression& function, const FoundFunctions& found,
   const Object* builtin, idx_t depth) {
   const auto& routines = found.routines;
   if (!builtin || routines.empty()) {

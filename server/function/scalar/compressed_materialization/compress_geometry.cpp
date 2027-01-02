@@ -41,7 +41,6 @@ constexpr auto POINT_XY_BLOB_SIZE =
 }
 
 uhugeint_t GeometryPointCompress(const string_t& input) {
-  // The statistics that lead to this compression can come from a file
   if (input.GetSize() != POINT_XY_BLOB_SIZE ||
       Geometry::GetType(input) !=
         std::pair{GeometryType::POINT, VertexType::XY}) [[unlikely]] {

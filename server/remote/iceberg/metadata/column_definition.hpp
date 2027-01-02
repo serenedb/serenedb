@@ -72,8 +72,6 @@ struct IcebergColumnDefinition {
   std::optional<std::string> doc;
   std::string name;
   LogicalType type;
-  //! What the table calls the type of a column without fields: several names
-  //! can stand for one type
   std::string type_name;
   std::unique_ptr<Value> initial_default;
   std::unique_ptr<Value> write_default;

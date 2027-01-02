@@ -116,19 +116,6 @@ constexpr BuiltinMacro kMacros[] = {
    .parameters = {{"geom"}},
    .expression = "unnest(sdb_dump_rings(geom))",
    .returns_record = true},
-  {"st_bdpolyfromtext",
-   {{"wkt"}, {"srid"}},
-   "CASE WHEN geometrytype(st_geomfromtext(wkt)) <> 'MULTILINESTRING' "
-   "THEN error('ST_BdPolyFromText takes a MULTILINESTRING') "
-   "WHEN geometrytype(st_buildarea(st_geomfromtext(wkt))) = 'MULTIPOLYGON' "
-   "THEN error('ST_BdPolyFromText found more than one polygon, "
-   "which ST_BdMPolyFromText returns') "
-   "ELSE st_buildarea(st_geomfromtext(wkt, srid)) END"},
-  {"st_bdmpolyfromtext",
-   {{"wkt"}, {"srid"}},
-   "CASE WHEN geometrytype(st_geomfromtext(wkt)) <> 'MULTILINESTRING' "
-   "THEN error('ST_BdMPolyFromText takes a MULTILINESTRING') "
-   "ELSE st_multi(st_buildarea(st_geomfromtext(wkt, srid))) END"},
   {"postgis_lib_version", {}, "'3.6.4'"},
   {"postgis_scripts_installed", {}, "postgis_lib_version()"},
   {"postgis_scripts_released", {}, "postgis_lib_version()"},

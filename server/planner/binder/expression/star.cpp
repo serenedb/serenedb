@@ -67,7 +67,9 @@ static std::vector<FunctionArgument>& GetFunctionArgumentsMutable(
   return downCast<FunctionExpression>(expr).GetArgumentsMutable();
 }
 
-static bool IsQualifiedStar(const ParsedExpression& expr) {
+namespace {
+
+bool IsQualifiedStar(const ParsedExpression& expr) {
   if (!StarExpression::IsStar(expr)) {
     return false;
   }
@@ -76,10 +78,12 @@ static bool IsQualifiedStar(const ParsedExpression& expr) {
          star.ReplaceList().empty() && star.RenameList().empty();
 }
 
-static bool IsRowConstructor(const ParsedExpression& expr) {
+bool IsRowConstructor(const ParsedExpression& expr) {
   return expr.GetExpressionClass() == ExpressionClass::FUNCTION &&
          downCast<FunctionExpression>(expr).FunctionName() == "row";
 }
+
+}  // namespace
 
 std::unique_ptr<ParsedExpression> Binder::RowOfStar(
   const StarExpression& star) {

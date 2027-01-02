@@ -30,7 +30,6 @@ using IcebergProperties =
 class IcebergTypeHelper {
  public:
   static std::string LogicalTypeToIcebergType(const LogicalType& type);
-  //! Adds the properties the name of the type refers to
   static void DefineType(const LogicalType& type,
                          IcebergProperties& properties);
   static LogicalType IcebergTypeToLogicalType(

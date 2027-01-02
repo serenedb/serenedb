@@ -339,7 +339,9 @@ static std::unique_ptr<FunctionData> ArrayToJSONBind(
   return JSONCreateBindParams(input, false);
 }
 
-static void NameFields(BindScalarFunctionInput& input) {
+namespace {
+
+void NameFields(BindScalarFunctionInput& input) {
   auto& row = input.GetArguments()[0];
   if (row->GetReturnType().id() != LogicalTypeId::TUPLE) {
     return;
@@ -353,6 +355,8 @@ static void NameFields(BindScalarFunctionInput& input) {
     BoundCastExpression::AddCastToType(input.GetClientContext(), std::move(row),
                                        LogicalType::STRUCT(std::move(fields)));
 }
+
+}  // namespace
 
 static std::unique_ptr<FunctionData> RowToJSONBind(
   BindScalarFunctionInput& input) {

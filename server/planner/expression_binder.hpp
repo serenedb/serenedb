@@ -150,7 +150,7 @@ class ExpressionBinder {
   bool HasSetReturningFunction(const ParsedExpression& expr);
 
   std::span<const sdb::catalog::Object* const> RoutinesToCall(
-    const FunctionExpression& function, const FoundFunctions& found,
+    FunctionExpression& function, const FoundFunctions& found,
     const sdb::catalog::Object* builtin, idx_t depth);
   BindResult BindMacroArgumentType(std::unique_ptr<ParsedExpression>& argument,
                                    idx_t depth);
@@ -439,9 +439,9 @@ class ExpressionBinder {
                     const FoundFunctions& found);
   FoundFunctions FindFunctions(FunctionExpression& function);
   std::optional<std::vector<LogicalType>> ArgumentTypes(
-    const FunctionExpression& function, idx_t depth);
-  bool CallsAggregate(const FunctionExpression& function,
-                      const FoundFunctions& found, idx_t depth);
+    FunctionExpression& function, idx_t depth);
+  bool CallsAggregate(FunctionExpression& function, const FoundFunctions& found,
+                      idx_t depth);
   bool CallReturnsSet(const FunctionExpression& function,
                       std::span<const sdb::catalog::Object* const> routines,
                       idx_t depth);

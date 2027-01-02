@@ -1023,8 +1023,10 @@ std::unique_ptr<ColumnReader> ParquetReader::CreateReaderRecursive(
   }
 }
 
-static LogicalType GeoTypeOf(LogicalTypeId id, std::string_view crs,
-                             const FileMetaData& file) {
+namespace {
+
+LogicalType GeoTypeOf(LogicalTypeId id, std::string_view crs,
+                      const FileMetaData& file) {
   if (std::string_view key = crs; absl::ConsumePrefix(&key, "projjson:")) {
     const auto entry = absl::c_find_if(
       file.key_value_metadata,
@@ -1037,7 +1039,7 @@ static LogicalType GeoTypeOf(LogicalTypeId id, std::string_view crs,
   return system ? GeoType::WithCRS(id, *system) : LogicalType{id};
 }
 
-static std::optional<std::string_view> NamedCrs(const SchemaElement& element) {
+std::optional<std::string_view> NamedCrs(const SchemaElement& element) {
   const auto named = [](const auto& type) {
     return type.__isset.crs ? std::optional<std::string_view>{type.crs}
                             : std::nullopt;
@@ -1047,8 +1049,7 @@ static std::optional<std::string_view> NamedCrs(const SchemaElement& element) {
            : named(element.logicalType.GEOMETRY);
 }
 
-static LogicalType GeoTypeOf(const SchemaElement& element,
-                             const FileMetaData& file) {
+LogicalType GeoTypeOf(const SchemaElement& element, const FileMetaData& file) {
   if (element.type != Type::BYTE_ARRAY || !element.__isset.logicalType) {
     return LogicalType::INVALID;
   }
@@ -1067,10 +1068,10 @@ static LogicalType GeoTypeOf(const SchemaElement& element,
     file);
 }
 
-static ParquetColumnSchema GeometrySchema(ParquetColumnSchema stored,
-                                          const LogicalType& type,
-                                          GeometryType encoding,
-                                          const FileMetaData& file) {
+ParquetColumnSchema GeometrySchema(ParquetColumnSchema stored,
+                                   const LogicalType& type,
+                                   GeometryType encoding,
+                                   const FileMetaData& file) {
   if (encoding == GeometryType::INVALID) {
     stored.type = LogicalType::BLOB;
     stored.schema_type = ParquetColumnSchemaType::COLUMN;
@@ -1098,8 +1099,8 @@ static ParquetColumnSchema GeometrySchema(ParquetColumnSchema stored,
   return schema;
 }
 
-static void CheckStoredShapes(const ParquetColumnSchema& column,
-                              GeometryType encoding) {
+void CheckStoredShapes(const ParquetColumnSchema& column,
+                       GeometryType encoding) {
   const auto lists = irs::geo::ListsOf(encoding);
   if (absl::c_none_of(
         magic_enum::enum_values<VertexType>(), [&](VertexType vertex) {
@@ -1114,9 +1115,9 @@ static void CheckStoredShapes(const ParquetColumnSchema& column,
   }
 }
 
-static void DescribeGeometries(const GeoParquetFileMetadata& geo,
-                               const FileMetaData& file,
-                               std::vector<ParquetColumnSchema>& columns) {
+void DescribeGeometries(const GeoParquetFileMetadata& geo,
+                        const FileMetaData& file,
+                        std::vector<ParquetColumnSchema>& columns) {
   irs::containers::FlatHashMap<std::string_view, std::vector<idx_t>> boxed;
   for (idx_t i = 0; i != columns.size(); ++i) {
     auto& column = columns[i];
@@ -1176,6 +1177,8 @@ static void DescribeGeometries(const GeoParquetFileMetadata& geo,
     }
   }
 }
+
+}  // namespace
 
 static bool IsVariantBinaryColumn(const ParquetColumnSchema& schema) {
   const auto is_binary = schema.type.id() == LogicalTypeId::BLOB ||

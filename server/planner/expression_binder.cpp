@@ -49,7 +49,6 @@
 #include "server/planner/binder/resolved_cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/expression/parameter.hpp"
 
 namespace duckdb {
 

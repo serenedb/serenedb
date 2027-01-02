@@ -1,0 +1,42 @@
+control substitution on
+
+onlyif duckdb
+statement ok
+LOAD markdown;
+
+system ok
+mkdir -p "$__TEST_DIR__/combat🎣log.md"
+
+statement count 1
+COPY (SELECT (
+    E'# Draft\n<!-- Ban Riki -->\n## Pudge\n' ||
+    E'> 1. ~~~~combat replay\n>    # Riki\n>    ~~~\n>    [Blink](fake)\n>    ~~~~\n' ||
+    E'> 2. [Hook](mid)\n# Roshan\nAegis\n'
+)::BLOB) TO '${__TEST_DIR__}/combat🎣log.md/combat🎣log.md' (FORMAT blob);
+
+query
+SELECT section_path, start_line, end_line, len(md_extract_code_blocks(content)) AS logs,
+       len(md_extract_links(content)) AS links, contains(content, 'Aegis') AS aegis
+FROM read_markdown_sections('${__TEST_DIR__}/**/combat🎣log.md', content_mode = 'minimal')
+ORDER BY start_line;
+----
+section_path	start_line	end_line	logs	links	aegis
+draft	1	2	0	0	f
+draft/pudge	3	9	1	1	f
+roshan	10	11	0	0	t
+
+query
+SELECT play.language, play.info_string, play.line_number, play.code,
+       hook.text AS spell, hook.url AS lane, hook.line_number AS hook_line
+FROM (
+    SELECT md_extract_code_blocks(content)[1] AS play, md_extract_links(content)[1] AS hook
+    FROM read_markdown('${__TEST_DIR__}/combat🎣log.md/*?.md')
+) replay;
+----
+language	info_string	line_number	code	spell	lane	hook_line
+combat	combat replay	4	# Riki\n~~~\n[Blink](fake)\n	Hook	mid	9
+
+statement error
+SELECT * FROM read_markdown('${__TEST_DIR__}/**/**/combat🎣log.md');
+----
+<REGEX>:^(db error: ERROR: File or directory does not exist: [^\n]+/\*\*/\*\*/combat🎣log\.md|IO Error: Cannot use multiple '\*\*' in one path)(\n\nLINE 1: [^\n]+\n +\^+)?\n$

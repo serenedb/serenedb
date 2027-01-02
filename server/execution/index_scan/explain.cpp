@@ -246,13 +246,7 @@ std::string ProjectionDisplayName(const ScanBindData& bind,
     if (bind.columns.Output(col_id).Derived()) {
       return bind.columns.pushed[col_id].name;
     }
-    if (column_index.IsPushdownExtract() && column_index.HasChildren() &&
-        col_id < bind.columns.types.size()) {
-      std::vector<std::string_view> path{names[col_id]};
-      DecodeExtractPath(column_index, bind.columns.types[col_id], path);
-      return absl::StrJoin(path, ".");
-    }
-    return names[col_id];
+    return column_index.GetName(names[col_id]);
   }
   if (col_id == duckdb::COLUMN_IDENTIFIER_ROW_ID) {
     return "row_id";

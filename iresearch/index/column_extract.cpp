@@ -20,8 +20,6 @@
 
 #include "iresearch/index/column_extract.hpp"
 
-#include <absl/strings/match.h>
-
 #include "iresearch/formats/column/gather.hpp"
 #include "iresearch/formats/column/variant_reader.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -37,17 +35,6 @@ const duckdb::LogicalType& VariantType() {
   return kType;
 }
 
-size_t FindStructFieldIndex(const duckdb::LogicalType& struct_type,
-                            std::string_view field) {
-  const auto& fields = duckdb::StructType::GetChildTypes(struct_type);
-  for (size_t i = 0; i < fields.size(); ++i) {
-    if (absl::EqualsIgnoreCase(field, fields[i].first.GetIdentifierName())) {
-      return i;
-    }
-  }
-  return fields.size();
-}
-
 duckdb::Vector& GatherScratch(
   std::unique_ptr<irs::ColumnReader::VectorScratch>& slot,
   const duckdb::LogicalType& type) {
@@ -59,134 +46,78 @@ duckdb::Vector& GatherScratch(
 }  // namespace
 
 const irs::ColumnReader* DirectExtractLeaf(
-  const irs::ColumnReader& column, std::span<const std::string_view> path,
+  const irs::ColumnReader& column, const ExtractPath& path,
   const duckdb::LogicalType& scan_type) {
+  if (!path.variant_keys.empty()) {
+    return nullptr;
+  }
   const auto* leaf = &column;
-  for (const auto field : path) {
-    if (leaf->Type().id() != duckdb::LogicalTypeId::STRUCT) {
-      return nullptr;
-    }
-    const auto idx = FindStructFieldIndex(leaf->Type(), field);
-    if (idx >= leaf->StructFieldCount()) {
-      return nullptr;
-    }
-    leaf = &leaf->StructField(idx);
+  for (const auto field : path.struct_fields) {
+    leaf = &leaf->StructField(field);
   }
   return leaf->Type() == scan_type ? leaf : nullptr;
 }
 
 void ExtractBinding::Bind(const irs::ColumnReader& column,
-                          irs::ReadContext& ctx,
-                          std::span<const std::string_view> path,
+                          irs::ReadContext& ctx, const ExtractPath& path,
                           const duckdb::LogicalType& scan_type,
                           duckdb::ClientContext* context) {
-  _reader = &column;
   _state = std::make_unique<irs::ColumnReader::ScanState>(column.InitScan(ctx));
-  _extract_path = path;
+  _variant_keys = path.variant_keys;
+  _components.clear();
   _extract_scan_type = scan_type;
   _context = context;
-  Resolve();
-}
-
-void ExtractBinding::Resolve() {
-  const auto* leaf = _reader;
-  auto* leaf_st = _state.get();
-  for (size_t pi = 0; pi < _extract_path.size(); ++pi) {
-    if (leaf->Type().id() == duckdb::LogicalTypeId::VARIANT) {
-      _extract_kind = ExtractKind::Variant;
-      _variant_skip = pi;
-      _leaf_reader = leaf;
-      _leaf_state = leaf_st;
-      return;
-    }
-    if (leaf->Type().id() != duckdb::LogicalTypeId::STRUCT) {
-      _extract_kind = ExtractKind::AllNull;
-      return;
-    }
-    const size_t idx = FindStructFieldIndex(leaf->Type(), _extract_path[pi]);
-    if (idx >= leaf->StructFieldCount()) {
-      _extract_kind = ExtractKind::AllNull;
-      return;
-    }
-    leaf = &leaf->StructField(idx);
-    leaf_st = &leaf_st->child_states[idx + 1];
+  _leaf_reader = &column;
+  _leaf_state = _state.get();
+  for (const auto field : path.struct_fields) {
+    _leaf_reader = &_leaf_reader->StructField(field);
+    _leaf_state = &_leaf_state->child_states[field + 1];
   }
-  _leaf_reader = leaf;
-  _leaf_state = leaf_st;
-  if (leaf->Type().id() == duckdb::LogicalTypeId::VARIANT) {
-    _extract_kind = ExtractKind::Variant;
-    _variant_skip = _extract_path.size();
-  } else {
-    _extract_kind = ExtractKind::ScalarLeaf;
-    _leaf_scalar = !leaf->Type().IsNested();
-  }
+  const auto& leaf_type = _leaf_reader->Type();
+  _leaf_variant = leaf_type.id() == duckdb::LogicalTypeId::VARIANT;
+  _leaf_scalar = !leaf_type.IsNested();
+  SDB_ASSERT(_leaf_variant || _variant_keys.empty());
 }
 
 const std::vector<duckdb::VariantPathComponent>& ExtractBinding::Components()
   const {
-  if (!_components_built) {
-    _components.reserve(_extract_path.size());
-    for (const auto& field : _extract_path) {
-      _components.emplace_back(field);
+  if (_components.empty()) {
+    _components.reserve(_variant_keys.size());
+    for (const auto key : _variant_keys) {
+      _components.emplace_back(key);
     }
-    _components_built = true;
   }
   return _components;
-}
-
-const std::vector<duckdb::VariantPathComponent>&
-ExtractBinding::ComponentsSuffix(size_t skip) const {
-  const auto& all = Components();
-  if (skip == 0) {
-    return all;
-  }
-  if (skip >= all.size()) {
-    static const std::vector<duckdb::VariantPathComponent> kEmpty;
-    return kEmpty;
-  }
-  if (!_components_suffix_built || _components_suffix_skip != skip) {
-    _components_suffix.assign(all.begin() + static_cast<std::ptrdiff_t>(skip),
-                              all.end());
-    _components_suffix_skip = skip;
-    _components_suffix_built = true;
-  }
-  return _components_suffix;
 }
 
 void ExtractBinding::MaterializeRows(DocRows rows, duckdb::Vector& out_vec,
                                      duckdb::idx_t at, bool entire) const {
   SDB_ASSERT(_context);
-  ExtractPath(rows, out_vec, at, /*contiguous=*/false,
-              /*entire=*/entire && at == 0);
+  Extract(rows, out_vec, at, /*contiguous=*/false,
+          /*entire=*/entire && at == 0);
 }
 
 void ExtractBinding::MaterializeContiguous(uint64_t start_row,
                                            duckdb::idx_t count,
                                            duckdb::Vector& out_vec) const {
   SDB_ASSERT(_context);
-  ExtractPath(irs::IotaRange{start_row, count}, out_vec, 0,
-              /*contiguous=*/true, /*entire=*/true);
+  Extract(irs::IotaRange{start_row, count}, out_vec, 0,
+          /*contiguous=*/true, /*entire=*/true);
 }
 
 template<typename Rows>
-void ExtractBinding::ExtractPath(const Rows& rows, duckdb::Vector& out_vec,
-                                 duckdb::idx_t at, bool contiguous,
-                                 bool entire) const {
+void ExtractBinding::Extract(const Rows& rows, duckdb::Vector& out_vec,
+                             duckdb::idx_t at, bool contiguous,
+                             bool entire) const {
   const auto n = static_cast<duckdb::idx_t>(rows.size());
   SDB_ASSERT(n <= STANDARD_VECTOR_SIZE);
   if (n == 0) {
     return;
   }
-  switch (_extract_kind) {
-    case ExtractKind::AllNull:
-      duckdb::FlatVector::ValidityMutable(out_vec).SetInvalidRange(at, at + n);
-      return;
-    case ExtractKind::Variant:
-      VariantExtract(rows, out_vec, at, contiguous, entire);
-      return;
-    case ExtractKind::ScalarLeaf:
-      ExtractLeaf(rows, out_vec, at, contiguous, entire);
-      return;
+  if (_leaf_variant) {
+    VariantExtract(rows, out_vec, at, contiguous, entire);
+  } else {
+    ExtractLeaf(rows, out_vec, at, contiguous, entire);
   }
 }
 
@@ -270,14 +201,10 @@ void ExtractBinding::VariantExtract(const Rows& rows, duckdb::Vector& out_vec,
   SDB_ASSERT(_leaf_reader->Type().id() == duckdb::LogicalTypeId::VARIANT);
   const auto& column = *_leaf_reader;
   auto& variant_state = *_leaf_state;
-  const size_t skip = _variant_skip;
-
-  const auto remaining =
-    _extract_path.subspan(std::min<size_t>(skip, _extract_path.size()));
 
   duckdb::LogicalType leaf_type;
-  if (!variant_out &&
-      column.CachedUniformShreddedLeaf(variant_state, remaining, leaf_type)) {
+  if (!variant_out && column.CachedUniformShreddedLeaf(
+                        variant_state, _variant_keys, leaf_type)) {
     const auto& variant_col =
       static_cast<const irs::VariantColumnReader&>(column);
     if (at == 0 && n != 0) {
@@ -298,7 +225,7 @@ void ExtractBinding::VariantExtract(const Rows& rows, duckdb::Vector& out_vec,
         (contiguous || entire) && out_off == 0 && glen == n;
       if (variant_col.RgLeafOk(variant_state, rg.block)) {
         const auto [leaf, leaf_scan] =
-          variant_col.ShreddedLeafScan(variant_state, rg.block, remaining);
+          variant_col.ShreddedLeafScan(variant_state, rg.block, _variant_keys);
         const Shifted<Rows> local{Sub(rows, i, glen), rg.begin};
         if (direct) {
           irs::column_internal::GatherRows(*leaf, *leaf_scan, local, out_vec,
@@ -316,8 +243,8 @@ void ExtractBinding::VariantExtract(const Rows& rows, duckdb::Vector& out_vec,
                                          Sub(rows, i, glen), variant, 0,
                                          /*whole_output=*/true);
         auto& extracted = ResetScratch(_extracted, VariantType());
-        duckdb::VariantUtils::VariantExtract(variant, ComponentsSuffix(skip),
-                                             extracted, glen);
+        duckdb::VariantUtils::VariantExtract(variant, Components(), extracted,
+                                             glen);
         PlaceCast(extracted, scan_type, out_vec, out_off, glen, _casted,
                   entire_group);
       }
@@ -332,8 +259,7 @@ void ExtractBinding::VariantExtract(const Rows& rows, duckdb::Vector& out_vec,
   const bool direct_out = variant_out && entire && at == 0;
   auto& extracted =
     direct_out ? out_vec : ResetScratch(_extracted, VariantType());
-  duckdb::VariantUtils::VariantExtract(variant, ComponentsSuffix(skip),
-                                       extracted, n);
+  duckdb::VariantUtils::VariantExtract(variant, Components(), extracted, n);
 
   if (variant_out) {
     if (!direct_out) {
@@ -362,8 +288,8 @@ void ExtractBinding::MaterializeSelected(uint64_t start_row,
                                          duckdb::idx_t survivors,
                                          duckdb::Vector& out_vec) const {
   SDB_ASSERT(_context);
-  ExtractPath(SelRows{start_row, &sel, 0, survivors}, out_vec, 0,
-              /*contiguous=*/false, /*entire=*/true);
+  Extract(SelRows{start_row, &sel, 0, survivors}, out_vec, 0,
+          /*contiguous=*/false, /*entire=*/true);
 }
 
 }  // namespace irs

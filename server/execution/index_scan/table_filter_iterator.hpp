@@ -107,7 +107,7 @@ struct ColFilterSpec {
   // IS NOT NULL replacement used when the segment's statistics classify the
   // filter TRUE_OR_NULL; owned by the scan state.
   const duckdb::TableFilter* not_null = nullptr;
-  std::span<const std::string_view> extract_path;
+  const irs::ExtractPath* extract_path = nullptr;
   const duckdb::LogicalType* extract_type = nullptr;
   std::span<const irs::field_id> row_fields;
   std::span<const duckdb::LogicalType> row_types;
@@ -215,7 +215,7 @@ class ColFilterChain {
     duckdb::FilterExecutor* point_filter = nullptr;
     uint32_t point_heap_fetches = 0;
     bool point_heap = false;
-    std::span<const std::string_view> extract_path;
+    const irs::ExtractPath* extract_path = nullptr;
     const duckdb::LogicalType* extract_type = nullptr;
     std::unique_ptr<irs::ExtractBinding> extract;
     duckdb::SelectionVector gathered;

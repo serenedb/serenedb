@@ -121,7 +121,7 @@ void ClassifySegmentColFilters(
       .null_check = cf.null_check,
       .row_gather = cf.row_gather,
       .not_null = cf.not_null.get(),
-      .extract_path = cf.extract_path,
+      .extract_path = cf.extract_path.Empty() ? nullptr : &cf.extract_path,
       .extract_type = &cf.type,
       .row_fields = cf.row_fields,
       .row_types = cf.row_types,
@@ -143,8 +143,8 @@ void ClassifySegmentColFilters(
       continue;
     }
     const auto* reader =
-      column && !cf.extract_path.empty()
-        ? irs::DirectExtractLeaf(*column, cf.extract_path, cf.type)
+      column && spec.extract_path
+        ? irs::DirectExtractLeaf(*column, *spec.extract_path, cf.type)
         : column;
     if (column && !reader) {
       out.active.push_back(spec);

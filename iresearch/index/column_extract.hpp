@@ -46,18 +46,27 @@ struct DocRows {
   uint32_t operator[](size_t i) const noexcept { return docs[i]; }
 };
 
+struct ExtractPath {
+  std::vector<size_t> struct_fields;
+  std::vector<std::string_view> variant_keys;
+
+  bool Empty() const noexcept {
+    return struct_fields.empty() && variant_keys.empty();
+  }
+};
+
 struct ColumnstoreProjection {
   duckdb::idx_t output_slot;
   irs::field_id column_id;
-  std::vector<std::string_view> extract_path;
+  ExtractPath extract_path;
   duckdb::LogicalType extract_scan_type = duckdb::LogicalType::INVALID;
   ScanColumn output;
 
-  bool IsExtract() const noexcept { return !extract_path.empty(); }
+  bool IsExtract() const noexcept { return !extract_path.Empty(); }
 };
 
 const irs::ColumnReader* DirectExtractLeaf(
-  const irs::ColumnReader& column, std::span<const std::string_view> path,
+  const irs::ColumnReader& column, const ExtractPath& path,
   const duckdb::LogicalType& scan_type);
 
 class ExtractBinding {
@@ -68,8 +77,7 @@ class ExtractBinding {
   ExtractBinding& operator=(const ExtractBinding&) = delete;
 
   void Bind(const irs::ColumnReader& column, irs::ReadContext& ctx,
-            std::span<const std::string_view> path,
-            const duckdb::LogicalType& scan_type,
+            const ExtractPath& path, const duckdb::LogicalType& scan_type,
             duckdb::ClientContext* context);
 
   void MaterializeRows(DocRows rows, duckdb::Vector& out_vec, duckdb::idx_t at,
@@ -87,20 +95,11 @@ class ExtractBinding {
                            duckdb::Vector& out_vec) const;
 
  private:
-  enum class ExtractKind : uint8_t {
-    ScalarLeaf,
-    Variant,
-    AllNull,
-  };
-
-  void Resolve();
   const std::vector<duckdb::VariantPathComponent>& Components() const;
-  const std::vector<duckdb::VariantPathComponent>& ComponentsSuffix(
-    size_t skip) const;
 
   template<typename Rows>
-  void ExtractPath(const Rows& rows, duckdb::Vector& out_vec, duckdb::idx_t at,
-                   bool contiguous, bool entire) const;
+  void Extract(const Rows& rows, duckdb::Vector& out_vec, duckdb::idx_t at,
+               bool contiguous, bool entire) const;
   template<typename Rows>
   void ExtractLeaf(const Rows& rows, duckdb::Vector& out_vec, duckdb::idx_t at,
                    bool contiguous, bool entire) const;
@@ -113,24 +112,18 @@ class ExtractBinding {
                  std::unique_ptr<irs::ColumnReader::VectorScratch>& slot,
                  bool entire) const;
 
-  const irs::ColumnReader* _reader = nullptr;
   std::unique_ptr<irs::ColumnReader::ScanState> _state;
-  std::span<const std::string_view> _extract_path;
+  std::span<const std::string_view> _variant_keys;
   duckdb::LogicalType _extract_scan_type = duckdb::LogicalType::INVALID;
   duckdb::ClientContext* _context = nullptr;
 
   mutable std::vector<duckdb::VariantPathComponent> _components;
-  mutable bool _components_built = false;
-  mutable bool _components_suffix_built = false;
-  ExtractKind _extract_kind = ExtractKind::ScalarLeaf;
+  bool _leaf_variant = false;
   bool _leaf_scalar = false;
-  mutable std::vector<duckdb::VariantPathComponent> _components_suffix;
-  mutable size_t _components_suffix_skip = 0;
   mutable std::unique_ptr<irs::ColumnReader::VectorScratch> _scratch;
   mutable std::unique_ptr<irs::ColumnReader::VectorScratch> _casted;
   mutable std::unique_ptr<irs::ColumnReader::VectorScratch> _variant;
   mutable std::unique_ptr<irs::ColumnReader::VectorScratch> _extracted;
-  size_t _variant_skip = 0;
   const irs::ColumnReader* _leaf_reader = nullptr;
   irs::ColumnReader::ScanState* _leaf_state = nullptr;
 };

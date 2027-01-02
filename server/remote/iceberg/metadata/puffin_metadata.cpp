@@ -187,18 +187,11 @@ IcebergPuffinFileFooterResult IcebergPuffinReader::ReadFooter(
                         "' footer extends past the end of the file");
   }
 
-  auto footer_payload_start =
-    file_size - FOOTER_TRAILER_SIZE - result.footer_payload_size;
-  if (footer_payload_start < static_cast<int64_t>(sizeof(PUFFIN_MAGIC))) {
-    return absl::StrCat("Puffin file '", path,
-                        "' has an invalid footer payload offset");
-  }
-
   auto footer_buffer = Allocator::DefaultAllocator().Allocate(
     sizeof(PUFFIN_MAGIC) + result.footer_payload_size);
   auto footer = footer_buffer.get();
   fs.Read(handle, footer, sizeof(PUFFIN_MAGIC) + result.footer_payload_size,
-          footer_payload_start - static_cast<int64_t>(sizeof(PUFFIN_MAGIC)));
+          file_size - result.footer_size);
   if (memcmp(footer, PUFFIN_MAGIC, sizeof(PUFFIN_MAGIC)) != 0) {
     return absl::StrCat("Puffin file '", path,
                         "' has invalid footer leading magic");

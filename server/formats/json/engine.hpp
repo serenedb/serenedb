@@ -293,14 +293,14 @@ class JsonScan {
   idx_t unit = 0;
   idx_t begin = 0;
   idx_t unit_records = 0;
-  bool claimed = false;
-  bool loaded = false;
   optional_ptr<JSONStructureSample> sample;
   bool first = false;
   bool done = false;
   bool stopped = false;
   bool idle = false;
   bool after_comma = false;
+  bool claimed = false;
+  bool loaded = false;
   RowIntake intake;
   ArenaAllocator arena;
   JSONTreeParser parser;

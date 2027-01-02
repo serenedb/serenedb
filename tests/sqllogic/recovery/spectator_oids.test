@@ -40,6 +40,18 @@ db error: ERROR: relation "spectator.radiant.picks" is on a server and has no oi
 
 
 statement error
+SELECT 'spectator.radiant.draft'::regtype;
+----
+db error: ERROR: type "spectator.radiant.draft" is on a server and has no oid
+
+
+statement error
+SELECT 'spectator.radiant.benched'::regtype;
+----
+db error: ERROR: type "spectator.radiant.benched" does not exist
+
+
+statement error
 SELECT 'spectator.radiant'::regnamespace;
 ----
 db error: ERROR: schema "spectator.radiant" is on a server and has no oid

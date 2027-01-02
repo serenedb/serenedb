@@ -871,9 +871,9 @@ class FrameReader {
   std::shared_ptr<DecodedFrame> _held;
   std::shared_ptr<DecodedFrame> _view_held;
   uint32_t _source_frame = kNoFrame;
+  uint32_t _source_opens = 0;
   size_t _source_len = 0;
   const uint8_t* _source = nullptr;
-  uint32_t _source_opens = 0;
   uint64_t _fetched = std::numeric_limits<uint64_t>::max();
   ScratchVector<U> _block;
   uint64_t _steps_block = kNoRow;

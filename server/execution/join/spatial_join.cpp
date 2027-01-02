@@ -210,6 +210,7 @@ class PairFilterState {
     }
     _executor.AddExpression(*filter.condition);
     std::vector<LogicalType> types;
+    types.reserve(filter.columns.size());
     for (const auto& column : filter.columns) {
       types.push_back(column.type);
     }
@@ -255,6 +256,7 @@ class SpatialJoinOperatorState final : public CachingOperatorState {
       _counted{context, op.counted} {
     std::vector<LogicalType> types;
     const auto& input = op.children[0].get().GetTypes();
+    types.reserve(op.left_output.size());
     for (const auto column : op.left_output) {
       types.push_back(input[column]);
     }

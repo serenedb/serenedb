@@ -99,7 +99,7 @@ std::unique_ptr<Expression> AreWithin(duckdb::ClientContext& context,
         ? measured->call->GetChildren()[rule.use_spheroid]->Copy()
         : Constant(duckdb::Value::BOOLEAN(rule.is_on_spheroid)));
   }
-  return duckdb::BindBuiltinScalarExpression(context, std::string{rule.within},
+  return duckdb::BindBuiltinScalarExpression(context, rule.within,
                                              std::move(arguments));
 }
 

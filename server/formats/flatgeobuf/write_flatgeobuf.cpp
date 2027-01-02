@@ -259,10 +259,9 @@ void Finish(ClientContext& context, FunctionData& bind_data,
   auto& state = downCast<WriterState>(global);
   auto& manager = BufferManager::GetBufferManager(context);
   absl::MutexLock guard{state.lock};
-  fgb::WriteStart(data.header, state.rows.output, data.with_index,
-                  [&](std::string_view bytes) {
-                    state.file->WriteFrame(std::string{bytes});
-                  });
+  fgb::WriteStart(
+    data.header, state.rows.output, data.with_index,
+    [&](std::string_view bytes) { state.file->WriteFrame(bytes); });
   for (auto& block : state.rows.blocks) {
     {
       const auto pin = manager.Pin(block.memory);

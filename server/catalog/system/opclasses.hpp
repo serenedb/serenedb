@@ -27,6 +27,7 @@
 #include "iresearch/utils/constants.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/system/oids.hpp"
+#include "server/catalog/types/builtin.hpp"
 
 namespace sdb::pg {
 

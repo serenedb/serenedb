@@ -23,6 +23,36 @@ NULL	30
 
 query
 SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r ON COALESCE(l.k, -1) = r.k
+WHERE COALESCE(l.k, -1, r.k) BETWEEN 1 AND 4
+ORDER BY 1, 2;
+----
+lid	rid
+1	10
+2	NULL
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r ON l.k = COALESCE(r.k, -1)
+WHERE COALESCE(r.k, -1, l.k) BETWEEN 1 AND 4
+ORDER BY 1, 2;
+----
+lid	rid
+1	10
+NULL	20
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r ON COALESCE(l.k, -1) = r.k
+WHERE COALESCE(l.k, -1, r.k) = 1 OR COALESCE(r.k, l.k, -1) = 4
+ORDER BY 1, 2;
+----
+lid	rid
+1	10
+NULL	20
+
+query
+SELECT l.id AS lid, r.id AS rid
 FROM l FULL JOIN r ON l.k = COALESCE(r.k, 0)
 WHERE COALESCE(l.k, r.k, 0) = 0
 ORDER BY 1, 2;

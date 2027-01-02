@@ -186,3 +186,10 @@ ON [t4.id, t4.a] = [t5.id, t5.a]
 WHERE coalesce([t4.id, t4.a], [t5.id, t5.a])[1] < 4;
 ----
 3
+
+query
+EXPLAIN SELECT l.k, r.k FROM range(0, 100000) l(k)
+FULL JOIN range(30000, 130000) r(k) ON coalesce(l.k, -1) = r.k
+WHERE coalesce(l.k, -1, r.k) BETWEEN 34999 AND 36000;
+----
+logical_opt	<REGEX>:.*FILTER.*COMPARISON_JOIN.*FILTER.*FILTER.*

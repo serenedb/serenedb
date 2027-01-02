@@ -177,6 +177,48 @@ a	later	earlier	joined	three
 1	t	t	t	t
 
 
+statement ok
+CREATE TABLE wre_sort (n INT, label TEXT);
+
+
+statement ok
+INSERT INTO wre_sort VALUES (3, 'a'), (2, 'b'), (1, 'c'), (1, 'c'), (2, NULL);
+
+
+query
+SELECT label, rank() OVER (ORDER BY wre_sort.*) AS place, count(*) OVER (ORDER BY wre_sort.* DESC) AS behind FROM wre_sort ORDER BY place;
+----
+label	place	behind
+c	1	5
+c	1	5
+b	3	3
+NULL	4	2
+a	5	1
+
+
+statement ok
+CREATE VIEW wre_places AS SELECT label, row_number() OVER (ORDER BY wre_sort.*) AS place FROM wre_sort;
+
+
+statement ok
+ALTER TABLE wre_sort RENAME COLUMN label TO title;
+
+
+query
+SELECT * FROM wre_places ORDER BY place;
+----
+label	place
+c	1
+c	2
+b	3
+NULL	4
+a	5
+
+
+statement ok
+DROP TABLE wre_sort CASCADE;
+
+
 statement error (42P01)
 SELECT nothing.* IS NULL FROM wre_new;
 

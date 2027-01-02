@@ -42,6 +42,7 @@
 #include "server/parser/expression_map.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
 #include "server/parser/tableref/base_table.hpp"
+#include "server/parser/tableref/empty.hpp"
 #include "server/parser/tableref/join.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/binder/query_node/debug_order_verification.hpp"
@@ -82,7 +83,8 @@ std::unique_ptr<Expression> Binder::BindOrderExpression(
 
 BoundLimitNode Binder::BindLimitValue(
   OrderBinder& order_binder, std::unique_ptr<ParsedExpression> limit_val,
-  LimitValueType value_type, bool is_offset) {
+  LimitValueType value_type, optional_ptr<const BoundLimitNode> limit) {
+  const bool is_offset = bool(limit);
   auto new_binder = Binder::CreateBinder(context, this);
   ExpressionBinder expr_binder(*new_binder, context);
   bool is_percentage = value_type == LimitValueType::PERCENTAGE;
@@ -90,12 +92,24 @@ BoundLimitNode Binder::BindLimitValue(
   expr_binder.target_type = target_type;
   auto original_limit = limit_val->Copy();
   auto expr = expr_binder.Bind(limit_val);
-  if (expr->HasSubquery()) {
+  const bool has_subquery = expr->HasSubquery();
+  const bool projected_limit = limit && limit->GetExpression() &&
+                               limit->GetExpression()->GetExpressionType() ==
+                                 ExpressionType::VALUE_CONSTANT;
+  const bool project_once =
+    (has_subquery || projected_limit) &&
+    original_limit->GetExpressionClass() != ExpressionClass::SUBQUERY &&
+    expr->IsVolatile();
+  if (has_subquery || project_once) {
     if (!order_binder.HasExtraList()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("Subquery in LIMIT/OFFSET not supported in set operation"),
         CURSOR_POS(*expr));
+    }
+    if (project_once) {
+      original_limit = SubqueryExpression::Scalar(SelectNode::Of(
+        std::move(original_limit), std::make_unique<EmptyTableRef>()));
     }
     auto bound_limit =
       order_binder.CreateExtraReference(std::move(original_limit));
@@ -155,12 +169,12 @@ std::unique_ptr<BoundResultModifier> Binder::BindLimit(
   auto result = std::make_unique<BoundLimitModifier>();
   if (limit_mod.limit) {
     result->limit_val = BindLimitValue(order_binder, std::move(limit_mod.limit),
-                                       limit_mod.limit_type, false);
+                                       limit_mod.limit_type, nullptr);
   }
   if (limit_mod.offset) {
     result->offset_val =
       BindLimitValue(order_binder, std::move(limit_mod.offset),
-                     LimitValueType::ROW_COUNT, true);
+                     LimitValueType::ROW_COUNT, result->limit_val);
   }
   return std::move(result);
 }

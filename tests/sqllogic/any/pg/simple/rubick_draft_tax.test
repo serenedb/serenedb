@@ -8,12 +8,12 @@ statement ok
 CREATE SEQUENCE spell_tax;
 
 onlyif serenedb
-statement error
+query
 EXPLAIN (SQL) SELECT spell FROM stolen_spells ORDER BY slot
 LIMIT ((SELECT min(slot) FROM stolen_spells) + nextval('spell_tax'));
 ----
-db error: ERROR: EXPLAIN (SQL) cannot render this query: SQL LIMIT requires an independent, single-row scalar input
-
+QUERY PLAN
+<REGEX>:SELECT .* AS spell FROM .* AS MATERIALIZED .*nextval\(.*'spell_tax'.* ORDER BY .* LIMIT \(SELECT .*
 
 query
 SELECT spell FROM stolen_spells ORDER BY slot

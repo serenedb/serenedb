@@ -419,6 +419,8 @@ Region- and language-specific collations, such as German, are available, so a qu
 
 `LIMIT` sets the most rows the query returns, and `OFFSET` the number of rows to skip before the first one returned. Both apply last, after the rows are sorted.
 
+Each bound is evaluated once per execution of the query, even when it combines a scalar subquery with a call to `nextval`. The call advances the sequence once regardless of how many rows the query returns.
+
 Without `ORDER BY`, the rows that `LIMIT` keeps can differ from one run to the next. That is still handy for a quick look at some of the data. With the `preserve_insertion_order` setting on, a query that only filters a table keeps the same first rows in every run; see [Row order without ORDER BY](../../postgresql-compatibility/behavior-differences.md#row-order-without-order-by).
 
 A query without `ORDER BY` whose rows come in no guaranteed [order](../../postgresql-compatibility/behavior-differences.md), such as one that has a `GROUP BY` or a join, or that reads a table while `preserve_insertion_order` is off, sends the client a `WARNING` notice when it has an `OFFSET`: the rows it skips may differ between runs.

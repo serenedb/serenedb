@@ -94,9 +94,9 @@ IRS_FORCE_INLINE inline uint16_t* PairCounts::Add(const Place& place) noexcept {
 class PieceLearner::Pace {
  public:
   Pace(uint32_t room, uint64_t budget) noexcept
-    : _room{room},
-      _budget{budget},
+    : _budget{budget},
       _window{budget / kLooks + 1},
+      _room{room},
       _interval{std::max<uint32_t>(room / kLooks, 8)},
       _next{_window},
       _next_created{_interval} {}
@@ -141,10 +141,10 @@ class PieceLearner::Pace {
     _next_created = _created + _interval;
   }
 
-  uint32_t _room = 0;
-  uint32_t _interval = 0;
   uint64_t _budget = 0;
   uint64_t _window = 0;
+  uint32_t _room = 0;
+  uint32_t _interval = 0;
   uint64_t _next;
   uint64_t _position = 0;
   uint64_t _position_at = 0;

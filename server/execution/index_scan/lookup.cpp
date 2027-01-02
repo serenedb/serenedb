@@ -90,9 +90,7 @@ duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,
     l.hits[r] = {.doc = RowPositionDoc(order[r].word),
                  .segment_idx = RowPositionIndex(order[r].word)};
   }
-  if (g.remote) {
-    PrefetchColumns(g, l, l.hits, FetchUnitsOf(g, l.hits));
-  }
+  PrefetchColumns(g, l, l.hits, FetchUnitsOf(g, l.hits));
   l.fetched.Reset();
   duckdb::idx_t appended = 0;
   std::span<const irs::ScoreDoc> hits = l.hits;

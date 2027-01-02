@@ -54,7 +54,10 @@ class ByteArrayLengthColumnReader : public ColumnReader {
     const duckdb_parquet::Statistics& statistics,
     optional_ptr<const ColumnChunk> column) const;
 
-  bool SupportsDirectSelect() const override { return true; }
+  void KeepSelected(Vector& result, const SelectionVector& sel, idx_t count,
+                    SelCache& cache) const override {
+    MoveSelected<int64_t>(result, sel, count, cache);
+  }
 
  protected:
   void Plain(ByteBuffer& plain_data, uint8_t* defines, idx_t num_values,
@@ -74,6 +77,7 @@ class ByteArrayLengthColumnReader : public ColumnReader {
                    idx_t result_offset) override;
 
   bool SupportsDirectFilter() const override { return true; }
+  bool SupportsDirectSelect() const override { return true; }
 };
 
 struct ByteArrayLengthValueConversion {

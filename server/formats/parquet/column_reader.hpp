@@ -109,7 +109,10 @@ class ColumnReader {
                           TableFilterState& filter_state, idx_t scan_count,
                           SelectionVector& sel, idx_t& approved_tuple_count);
   virtual void Skip(idx_t num_values) { pending_skips += num_values; }
-  virtual bool SupportsDirectSelect() const { return false; }
+  virtual void KeepSelected(Vector& result, const SelectionVector& sel,
+                            idx_t count, SelCache& cache) const {
+    result.Slice(sel, count, cache);
+  }
 
   const ParquetReader& Reader() { return reader; }
   const LogicalType& Type() const { return column_schema.type; }
@@ -210,6 +213,26 @@ class ColumnReader {
     }
   }
 
+  template<typename VALUE_TYPE>
+  void MoveSelected(Vector& result, const SelectionVector& sel, idx_t count,
+                    SelCache& cache) const {
+    if (result.GetVectorType() != VectorType::FLAT_VECTOR) {
+      ColumnReader::KeepSelected(result, sel, count, cache);
+      return;
+    }
+    auto* values = FlatVector::GetDataMutable<VALUE_TYPE>(result);
+    for (idx_t i = 0; i < count; i++) {
+      values[i] = values[sel.get_index(i)];
+    }
+    if (auto& validity = FlatVector::ValidityMutable(result);
+        validity.CanHaveNull()) {
+      for (idx_t i = 0; i < count; i++) {
+        validity.Set(i, validity.RowIsValid(sel.get_index(i)));
+      }
+    }
+    FlatVector::SetSize(result, count_t(count));
+  }
+
   idx_t GetValidCount(uint8_t* defines, idx_t count, idx_t offset = 0) const {
     if (!defines) {
       return count;
@@ -223,6 +246,7 @@ class ColumnReader {
 
  protected:
   virtual bool SupportsDirectFilter() const { return false; }
+  virtual bool SupportsDirectSelect() const { return false; }
   virtual bool PlainFilters(const TableFilter& filter) { return false; }
   virtual void PlainFilter(std::shared_ptr<ResizeableBuffer>& plain_data,
                            uint8_t* defines, idx_t num_values, Vector& result,

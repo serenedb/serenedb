@@ -2421,21 +2421,6 @@ std::vector<std::unique_ptr<AsyncTask>> ParquetReader::ScheduleRemainingColumns(
   return io_tasks;
 }
 
-static void KeepSelected(ParquetReaderScanState& state, DataChunk& result) {
-  const auto count = state.filter_count;
-  SelCache cache;
-  for (idx_t i = 0; i < result.ColumnCount(); i++) {
-    auto& column = result.data[i];
-    if (count != 0 && column.GetVectorType() == VectorType::FLAT_VECTOR &&
-        state.GetColumnReader(MultiFileLocalIndex(i)).SupportsDirectSelect()) {
-      column.Flatten(state.sel, count);
-    } else {
-      column.Slice(state.sel, count, cache);
-    }
-  }
-  result.SetCardinalityUnsafe(count);
-}
-
 AsyncResult ParquetReader::ProcessFilters(ParquetReaderScanState& state,
                                           DataChunk& result, idx_t scan_count,
                                           uint8_t* define_ptr,
@@ -2452,7 +2437,12 @@ AsyncResult ParquetReader::ProcessFilters(ParquetReaderScanState& state,
   DecodeRemainingColumns(state, result, state.filter_count, define_ptr,
                          repeat_ptr);
   if (scan_count != state.filter_count) {
-    KeepSelected(state, result);
+    SelCache cache;
+    for (idx_t i = 0; i < result.ColumnCount(); i++) {
+      state.GetColumnReader(MultiFileLocalIndex(i))
+        .KeepSelected(result.data[i], state.sel, state.filter_count, cache);
+    }
+    result.SetCardinalityUnsafe(state.filter_count);
   }
   return SourceResultType::HAVE_MORE_OUTPUT;
 }

@@ -76,7 +76,10 @@ class StringColumnReader : public ColumnReader {
   static void ReferenceBlock(Vector& result,
                              std::shared_ptr<ResizeableBuffer>& block);
 
-  bool SupportsDirectSelect() const override { return true; }
+  void KeepSelected(Vector& result, const SelectionVector& sel, idx_t count,
+                    SelCache& cache) const override {
+    MoveSelected<string_t>(result, sel, count, cache);
+  }
 
  protected:
   void Plain(ByteBuffer& plain_data, uint8_t* defines, idx_t num_values,
@@ -97,6 +100,7 @@ class StringColumnReader : public ColumnReader {
   void PlainPage(const ByteBuffer& values) override;
 
   bool SupportsDirectFilter() const override { return true; }
+  bool SupportsDirectSelect() const override { return true; }
   bool PlainFilters(const TableFilter& filter) override;
   void PlainFilter(std::shared_ptr<ResizeableBuffer>& plain_data,
                    uint8_t* defines, idx_t num_values, Vector& result,

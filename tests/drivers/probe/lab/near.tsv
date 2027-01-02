@@ -1,0 +1,20 @@
+pages of 1 user in 5	SELECT COUNT(*), MAX(c) FROM (SELECT URL AS k, COUNT(*) AS c FROM hits WHERE UserID % 5 > 3 GROUP BY k) t
+pages of 1 user in 6	SELECT COUNT(*), MAX(c) FROM (SELECT URL AS k, COUNT(*) AS c FROM hits WHERE UserID % 6 > 4 GROUP BY k) t
+pages of 1 user in 7	SELECT COUNT(*), MAX(c) FROM (SELECT URL AS k, COUNT(*) AS c FROM hits WHERE UserID % 7 > 5 GROUP BY k) t
+pages of 1 user in 8	SELECT COUNT(*), MAX(c) FROM (SELECT URL AS k, COUNT(*) AS c FROM hits WHERE UserID % 8 > 6 GROUP BY k) t
+pages of 1 user in 10	SELECT COUNT(*), MAX(c) FROM (SELECT URL AS k, COUNT(*) AS c FROM hits WHERE UserID % 10 > 8 GROUP BY k) t
+different pages of 1 user in 5	SELECT COUNT(DISTINCT URL) FROM hits WHERE UserID % 5 > 3
+different pages of 1 user in 6	SELECT COUNT(DISTINCT URL) FROM hits WHERE UserID % 6 > 4
+different pages of 1 user in 7	SELECT COUNT(DISTINCT URL) FROM hits WHERE UserID % 7 > 5
+different pages of 1 user in 8	SELECT COUNT(DISTINCT URL) FROM hits WHERE UserID % 8 > 6
+different pages of 1 user in 10	SELECT COUNT(DISTINCT URL) FROM hits WHERE UserID % 10 > 8
+Q13	SELECT SearchPhrase, COUNT(DISTINCT UserID) AS u FROM hits WHERE SearchPhrase <> '' GROUP BY SearchPhrase ORDER BY u DESC LIMIT 10
+Q13 with 12 of 16 users	SELECT SearchPhrase, COUNT(DISTINCT UserID) AS u FROM hits WHERE SearchPhrase <> '' AND abs(UserID % 16) < 12 GROUP BY SearchPhrase ORDER BY u DESC LIMIT 10
+referers of 1 user in 5	SELECT COUNT(*), MAX(c) FROM (SELECT Referer AS k, COUNT(*) AS c FROM hits WHERE UserID % 5 > 3 GROUP BY k) t
+visits of 1 user in 8	SELECT COUNT(*), MAX(c) FROM (SELECT WatchID AS k, COUNT(*) AS c FROM hits WHERE UserID % 8 > 6 GROUP BY k) t
+visits of 1 user in 13	SELECT COUNT(*), MAX(c) FROM (SELECT WatchID AS k, COUNT(*) AS c FROM hits WHERE UserID % 13 > 11 GROUP BY k) t
+visits of 1 user in 20	SELECT COUNT(*), MAX(c) FROM (SELECT WatchID AS k, COUNT(*) AS c FROM hits WHERE UserID % 20 > 18 GROUP BY k) t
+different visits of 1 user in 10	SELECT COUNT(DISTINCT WatchID) FROM hits WHERE UserID % 10 > 8
+different users without ads	SELECT COUNT(DISTINCT UserID) FROM hits WHERE AdvEngineID = 0
+users without ads, count	SELECT COUNT(*), MAX(c) FROM (SELECT UserID AS k, COUNT(*) AS c FROM hits WHERE AdvEngineID = 0 GROUP BY k) t
+visits after a join	SELECT COUNT(*), MAX(c) FROM (SELECT h.WatchID AS k, COUNT(*) AS c FROM hits h JOIN (SELECT DISTINCT RegionID AS r FROM hits WHERE RegionID > 200) g ON h.RegionID = g.r GROUP BY k) t

@@ -136,6 +136,9 @@ struct ScalarExecutor {
   template<typename ADAPTER>
   static constexpr bool TAKES_BATCHES = requires { &ADAPTER::Batch; };
 
+  template<typename ADAPTER>
+  static constexpr bool HAS_UNCOVERED_VALUES = requires { &ADAPTER::Covers; };
+
   enum class BatchSource : uint8_t {
     FLAT,
     CONSTANT,
@@ -247,16 +250,20 @@ struct ScalarExecutor {
   template<typename ADAPTER, typename... ROWS>
   static bool CoversMost(const ValidityMask& validity, idx_t count,
                          ADAPTER& adapter, const ROWS... rows) {
-    static constexpr idx_t SAMPLED_ROWS = 32;
-    idx_t sampled = 0;
-    idx_t uncovered = 0;
-    for (idx_t row = 0; row < std::min(count, SAMPLED_ROWS); row++) {
-      if (validity.RowIsValid(row)) {
-        sampled++;
-        uncovered += !adapter.Covers(rows[row]...);
+    if constexpr (HAS_UNCOVERED_VALUES<ADAPTER>) {
+      static constexpr idx_t SAMPLED_ROWS = 32;
+      idx_t sampled = 0;
+      idx_t uncovered = 0;
+      for (idx_t row = 0; row < std::min(count, SAMPLED_ROWS); row++) {
+        if (validity.RowIsValid(row)) {
+          sampled++;
+          uncovered += !adapter.Covers(rows[row]...);
+        }
       }
+      return AreFew(uncovered, sampled);
+    } else {
+      return true;
     }
-    return AreFew(uncovered, sampled);
   }
 
   template<typename RESULT_TYPE, typename ADAPTER, typename... INPUTS>
@@ -307,15 +314,6 @@ struct ScalarExecutor {
     static_assert(BATCH_SIZE % ValidityMask::BITS_PER_VALUE == 0);
     static constexpr idx_t MAX_REFUSALS = 2;
     static constexpr idx_t FEW_VALUES = BATCH_SIZE / 16;
-    static constexpr bool HAS_UNCOVERED_VALUES =
-      requires { adapter.Covers(inputs.Rows()[0]...); };
-    if constexpr (HAS_UNCOVERED_VALUES) {
-      if (!CoversMost(result_validity, count, adapter, inputs.Rows()...)) {
-        ExecuteRows(result_data, 0, count, result_validity, adapter,
-                    inputs.Rows()...);
-        return;
-      }
-    }
     idx_t refusals = 0;
     for (idx_t begin = 0; begin < count; begin += BATCH_SIZE) {
       const auto end = std::min<idx_t>(begin + BATCH_SIZE, count);
@@ -331,7 +329,7 @@ struct ScalarExecutor {
           continue;
         }
         refusals++;
-        if constexpr (HAS_UNCOVERED_VALUES) {
+        if constexpr (HAS_UNCOVERED_VALUES<ADAPTER>) {
           if (ExecuteCoveredRows(result_data, begin, end, result_validity,
                                  adapter, inputs...)) {
             refusals = 0;
@@ -403,12 +401,19 @@ struct ScalarExecutor {
 #endif
 
     if constexpr (TAKES_BATCHES<ADAPTER>) {
-      ExecuteBatches(result_data, count, result_validity, adapter,
-                     BatchInput<ARGS, (CONSTANT_MASK & (uint64_t(1) << Is))
-                                        ? BatchSource::CONSTANT
-                                        : BatchSource::FLAT>(
-                       std::get<Is>(input_data), nullptr)...);
-    } else {
+      static constexpr std::array SOURCES{(CONSTANT_MASK & (uint64_t(1) << Is))
+                                            ? BatchSource::CONSTANT
+                                            : BatchSource::FLAT...};
+      if (CoversMost(result_validity, count, adapter,
+                     BatchRows<ARGS, SOURCES[Is]>{std::get<Is>(input_data),
+                                                  nullptr}...)) {
+        ExecuteBatches(
+          result_data, count, result_validity, adapter,
+          BatchInput<ARGS, SOURCES[Is]>(std::get<Is>(input_data), nullptr)...);
+        return;
+      }
+    }
+    if constexpr (!TAKES_BATCHES<ADAPTER> || HAS_UNCOVERED_VALUES<ADAPTER>) {
       const auto execute_row = [&](idx_t row) __attribute__((always_inline)) {
         result_data[row] = adapter.Operation(
           result_validity, row,
@@ -580,6 +585,15 @@ struct ScalarExecutor {
             result_validity.IntersectWith(valid, count);
           }
         }
+      }
+      if (!CoversMost(
+            result_validity, count, adapter,
+            BatchRows<ARGS, BatchSource::SELECTED>{
+              std::get<Is>(input_data), formats[Is].sel->data()}...)) {
+        ExecuteRows(result_data, 0, count, result_validity, adapter,
+                    BatchRows<ARGS, BatchSource::SELECTED>{
+                      std::get<Is>(input_data), formats[Is].sel->data()}...);
+        return;
       }
       ExecuteBatches(result_data, count, result_validity, adapter,
                      BatchInput<ARGS, BatchSource::SELECTED>(

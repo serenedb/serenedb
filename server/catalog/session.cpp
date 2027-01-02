@@ -22,14 +22,20 @@
 
 #include <absl/cleanup/cleanup.h>
 
+#include <memory>
+#include <optional>
 #include <utility>
 
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/app/job_scheduler.hpp"
+#include "server/catalog/definition/references.hpp"
 #include "server/catalog/object.hpp"
 #include "server/catalog/operation.hpp"
+#include "server/function/type_constructor.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/storage/version_chain_impl.hpp"
 
@@ -134,6 +140,41 @@ void Session::OwnObjects() {
     _objects = std::make_shared<SessionObjects>();
     Transactions::Get().SetObjects(_slot, _objects);
   }
+}
+
+VersionPtr Session::WithLabelsOf(const CatalogVersion& stored,
+                                 VersionPtr objects) {
+  if (_labeled.stored != stored.Number() ||
+      _labeled.objects != objects->Number()) {
+    irs::containers::NodeHashMap<Oid, std::optional<duckdb::LogicalType>> types;
+    const auto current =
+      [&](const duckdb::LogicalType& part) -> const duckdb::LogicalType* {
+      const auto oid = part.Oid();
+      if (part.id() != duckdb::LogicalTypeId::ENUM || IsBuiltin(oid) ||
+          IsSession(oid)) {
+        return nullptr;
+      }
+      const auto [it, added] = types.try_emplace(oid);
+      if (const auto& object = stored.Find(oid); added && object) {
+        it->second = duckdb::TypeOf(*object);
+      }
+      const auto& type = it->second;
+      return type && *type == part &&
+                 !duckdb::EnumType::HaveSameLabels(*type, part)
+               ? &*type
+               : nullptr;
+    };
+    Operations operations;
+    objects->ForEach([&](const ObjectPtr& object) {
+      if (auto definition = Retyped(*object, current)) {
+        operations.emplace_back(Put{std::make_shared<Object>(
+          object->header, std::move(definition), object->running)});
+      }
+    });
+    _labeled = {stored.Number(), objects->Number(),
+                operations.empty() ? nullptr : objects->With(operations)};
+  }
+  return _labeled.labeled ? _labeled.labeled : std::move(objects);
 }
 
 void Session::Discard(duckdb::ClientContext& context) {

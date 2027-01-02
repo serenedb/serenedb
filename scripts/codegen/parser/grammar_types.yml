@@ -1044,7 +1044,7 @@ GenericCopyOption:
     - EscapeAsOption
     - ExplainOption
     - BinaryOption: '{"format", Value("binary")}'
-    - FreezeOption: '{"freeze", Value()}'
+    - FreezeOption: '{"freeze", Value(true)}'
     - OidsOption: '{"oids", Value()}'
     - CsvOption: '{"format", Value("csv")}'
     - HeaderOption: '{"header", Value(true)}'

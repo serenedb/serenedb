@@ -74,6 +74,7 @@ FilterCombiner::StoredExpression& FilterCombiner::GetNode(
   if (is_new) {
     // expression does not exist yet: create a copy and store it
     node.expr = expr.Copy();
+    node.place = place;
     entry->first.PointTo(*node.expr);
   }
   return node;
@@ -177,10 +178,11 @@ FilterResult FilterCombiner::AddConstantComparison(
 FilterResult FilterCombiner::AddFilter(std::unique_ptr<Expression> expr) {
   // LookUpConjunctions(expr.get());
   // try to push the filter into the combiner
+  ++place;
   auto result = AddFilter(*expr);
   if (result == FilterResult::UNSUPPORTED) {
     // unsupported filter, push into remaining filters
-    remaining_filters.push_back(std::move(expr));
+    remaining_filters.emplace_back(std::move(expr), place);
     return FilterResult::SUCCESS;
   }
   return result;
@@ -241,9 +243,24 @@ void FilterCombiner::GenerateEquivalentFilters(
 
 void FilterCombiner::GenerateFilters(
   absl::FunctionRef<void(std::unique_ptr<Expression> filter)> callback) {
+  struct GeneratedFilter {
+    std::unique_ptr<Expression> expr;
+    bool can_fail = false;
+  };
+  std::vector<GeneratedFilter> generated;
+  std::vector<std::pair<idx_t, idx_t>> can_fail;
+  idx_t written_at = 0;
+  const auto add = [&](std::unique_ptr<Expression> filter) {
+    const bool filter_can_fail = filter->CanThrow();
+    if (filter_can_fail) {
+      can_fail.emplace_back(written_at, generated.size());
+    }
+    generated.emplace_back(std::move(filter), filter_can_fail);
+  };
   // first loop over the remaining filters
-  for (auto& filter : remaining_filters) {
-    callback(std::move(filter));
+  for (auto& [filter, filter_place] : remaining_filters) {
+    written_at = filter_place;
+    add(std::move(filter));
   }
   remaining_filters.clear();
   // now loop over the equivalence sets
@@ -258,12 +275,14 @@ void FilterCombiner::GenerateFilters(
         auto comparison = BoundComparisonExpression::Create(
           ExpressionType::COMPARE_EQUAL, entries[i].get().expr->Copy(),
           entries[k].get().expr->Copy());
-        callback(std::move(comparison));
+        written_at = std::max(entries[i].get().place, entries[k].get().place);
+        add(std::move(comparison));
       }
+      written_at = entries[i].get().place;
       auto& node = *entries[i].get().expr;
       auto& own = entries[i].get().written_constants;
       if (own.empty()) {
-        GenerateConstantFilters(node, constant_list, true, callback);
+        GenerateConstantFilters(node, constant_list, true, add);
         continue;
       }
       value_set_t own_not_equal;
@@ -287,10 +306,10 @@ void FilterCombiner::GenerateFilters(
         }
       }
       if (carried.empty()) {
-        GenerateConstantFilters(node, constant_list, false, callback);
+        GenerateConstantFilters(node, constant_list, false, add);
       } else {
-        GenerateConstantFilters(node, own, false, callback);
-        GenerateConstantFilters(node, carried, true, callback);
+        GenerateConstantFilters(node, own, false, add);
+        GenerateConstantFilters(node, carried, true, add);
       }
     }
   }
@@ -298,6 +317,19 @@ void FilterCombiner::GenerateFilters(
   constant_values.clear();
   constant_indexes.clear();
   equivalence_map.clear();
+
+  // a filter that can fail waits for those written before it, which may remove
+  // the rows it fails on
+  absl::c_sort(can_fail);
+  auto next = can_fail.begin();
+  for (idx_t i = 0; i < generated.size(); i++) {
+    if (!generated[i].can_fail) {
+      callback(std::move(generated[i].expr));
+    }
+    for (; next != can_fail.end() && next->second <= i; ++next) {
+      callback(std::move(generated[next->second].expr));
+    }
+  }
 }
 
 void FilterCombiner::GenerateConstantFilters(
@@ -1218,7 +1250,7 @@ void FilterCombiner::GenerateTableScanFilters(
        rem_fil_idx++) {
     auto& remaining_filter = remaining_filters[rem_fil_idx];
     auto pushdown_result =
-      TryPushdownExpression(table_filters, column_ids, *remaining_filter);
+      TryPushdownExpression(table_filters, column_ids, *remaining_filter.expr);
     if (pushdown_result == FilterPushdownResult::PUSHED_DOWN_FULLY) {
       // the filter has been pushed down entirely - we can prune it
       remaining_filters.erase(remaining_filters.begin() + rem_fil_idx--);
@@ -1470,7 +1502,7 @@ FilterResult FilterCombiner::AddTransitiveFilters(
         // Add the filter j >= i in the remaining filters
         auto filter = BoundComparisonExpression::Create(
           comparison.GetExpressionType(), left.Copy(), right.Copy());
-        remaining_filters.push_back(std::move(filter));
+        remaining_filters.emplace_back(std::move(filter), place);
         is_inserted = true;
       }
     } else if ((comparison.GetExpressionType() ==
@@ -1487,7 +1519,7 @@ FilterResult FilterCombiner::AddTransitiveFilters(
         // Add the filter j [>, <] i
         auto filter = BoundComparisonExpression::Create(
           comparison.GetExpressionType(), left.Copy(), right.Copy());
-        remaining_filters.push_back(std::move(filter));
+        remaining_filters.emplace_back(std::move(filter), place);
         is_inserted = true;
       }
     } else {
@@ -1526,7 +1558,7 @@ FilterResult FilterCombiner::AddRemainingTransitiveFilter(
     AddTransitiveFilters(downCast<BoundFunctionExpression>(*filter), is_root);
   if (result == FilterResult::UNSUPPORTED) {
     // in case of unsuccessful re-add filter into remaining ones
-    remaining_filters.push_back(std::move(filter));
+    remaining_filters.emplace_back(std::move(filter), place);
   }
   return result;
 }
@@ -1544,13 +1576,13 @@ std::unique_ptr<Expression> FilterCombiner::FindTransitiveFilter(
     return nullptr;
   }
   for (idx_t i = 0; i < remaining_filters.size(); i++) {
-    if (BoundComparisonExpression::IsComparison(*remaining_filters[i])) {
+    if (BoundComparisonExpression::IsComparison(*remaining_filters[i].expr)) {
       auto& comparison =
-        downCast<BoundFunctionExpression>(*remaining_filters[i]);
+        downCast<BoundFunctionExpression>(*remaining_filters[i].expr);
       auto& right = BoundComparisonExpression::Right(comparison);
       if (expr.Equals(right) &&
           comparison.GetExpressionType() != ExpressionType::COMPARE_NOTEQUAL) {
-        auto filter = std::move(remaining_filters[i]);
+        auto filter = std::move(remaining_filters[i].expr);
         remaining_filters.erase(remaining_filters.begin() + i);
         return filter;
       }

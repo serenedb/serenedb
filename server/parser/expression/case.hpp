@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/parsed_expression.hpp"
 
 namespace duckdb {
@@ -81,6 +82,7 @@ class CaseExpression : public ParsedExpression {
   template<typename T, typename BASE>
   static std::string ToString(const T& entry,
                               optional_ptr<const BASE> operand = nullptr) {
+    StackDepth::Check();
     return absl::StrCat(
       "CASE ", operand ? operand->ToString() : "",
       absl::StrJoin(entry.CaseChecks(), "",

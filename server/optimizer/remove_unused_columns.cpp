@@ -1473,7 +1473,8 @@ std::pair<column_index_set::iterator, idx_t> FindShortestMatchingPath(
 void RemoveUnusedColumns::WritePushdownExtractColumns(
   ReferencedColumn& col,
   absl::FunctionRef<ProjectionIndex(const ColumnIndex& extract_path,
-                                    optional_ptr<const LogicalType> cast_type)>
+                                    optional_ptr<const LogicalType> cast_type,
+                                    BoundColumnRefExpression& reference)>
     callback) {
   D_ASSERT(mode == RemoveUnusedColumnsMode::APPLY);
   //! For each struct extract, replace the expression with a
@@ -1506,7 +1507,8 @@ void RemoveUnusedColumns::WritePushdownExtractColumns(
     new_expr.SetReturnType(return_type);
 
     auto column_index = callback(
-      *entry, component.cast ? &(*component.cast)->GetReturnType() : nullptr);
+      *entry, component.cast ? &(*component.cast)->GetReturnType() : nullptr,
+      new_expr);
     new_expr.BindingMutable().column_index = column_index;
     RecordSecureViewReplacement(old_binding, new_expr.Binding(),
                                 std::move(source));
@@ -1626,7 +1628,8 @@ void RemoveUnusedColumns::RewriteExpressions(
     WritePushdownExtractColumns(
       entry->second,
       [&](const ColumnIndex& extract_path,
-          optional_ptr<const LogicalType> cast_type) -> ProjectionIndex {
+          optional_ptr<const LogicalType> cast_type,
+          BoundColumnRefExpression&) -> ProjectionIndex {
         ColumnIndex full_path(i);
         full_path.AddChildIndex(extract_path);
         const auto [new_binding, is_new] = new_bindings.try_emplace(full_path);
@@ -1895,10 +1898,12 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
       filters_read_fields |= use.reader == Reader::FILTER;
       WritePushdownExtractColumns(
         use.column,
-        [&](const ColumnIndex& path,
-            optional_ptr<const LogicalType> cast_type) -> ProjectionIndex {
+        [&](const ColumnIndex& path, optional_ptr<const LogicalType> cast_type,
+            BoundColumnRefExpression& reference) -> ProjectionIndex {
           ColumnIndex field(column_id.GetPrimaryIndex(), {path});
           field.SetPushdownExtractType(get.GetColumnType(column_id), cast_type);
+          reference.SetAlias(Identifier(
+            field.GetName(get.GetColumnName(column_id).GetIdentifierName())));
           const auto [entry, is_new] =
             fields.try_emplace(field, new_column_ids.size());
           const auto position = entry->second;

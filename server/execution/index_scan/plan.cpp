@@ -269,6 +269,7 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
       auto type = bind_data.columns.types[bind_index];
       if (proj_idx < state.projected_column_indexes.size()) {
         const auto& column_index = state.projected_column_indexes[proj_idx];
+        cf.column_index = &column_index;
         cf.extract_path = ExtractPathOf(column_index);
         if (!cf.extract_path.Empty()) {
           type = column_index.GetScanType();

@@ -245,8 +245,9 @@ class RemoveUnusedColumns : public BaseColumnPruner {
   void RemoveSide(std::unique_ptr<LogicalOperator>& op_ref, idx_t side);
   void WritePushdownExtractColumns(
     ReferencedColumn& col,
-    absl::FunctionRef<ProjectionIndex(
-      const ColumnIndex& new_index, optional_ptr<const LogicalType> cast_type)>
+    absl::FunctionRef<ProjectionIndex(const ColumnIndex& new_index,
+                                      optional_ptr<const LogicalType> cast_type,
+                                      BoundColumnRefExpression& reference)>
       callback);
   irs::containers::NodeHashMap<TableIndex, MaterializedCTEInfo>& GetCTEMap();
   optional_ptr<irs::containers::NodeHashMap<TableIndex, MaterializedCTEInfo>>

@@ -191,6 +191,10 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
     return LossyNumericCast<idx_t>(static_cast<double>(capacity) / LOAD_FACTOR);
   }
   static idx_t RoomyThreshold(idx_t capacity, idx_t cached_bytes);
+  //! Capacity once there is room for so many more groups
+  idx_t CapacityToAdd(idx_t row_count) const;
+  //! Memory that so many more groups are likely to take
+  idx_t BytesToAdd(idx_t row_count) const;
 
   //! Add the given data to the HT, computing the aggregates grouped by the
   //! data in the group chunk. When resize = true, aggregates will not be
@@ -494,7 +498,6 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   void InitializePartitionedData();
   void AppendGroups(const SelectionVector& sel, idx_t count);
   void InsertRow(data_ptr_t row_location);
-  void GrowFor(idx_t row_count);
   struct RowKeys {
     explicit RowKeys(const TupleDataLayout& layout);
     bool AreEqual(const_data_ptr_t row, const_data_ptr_t other) const;

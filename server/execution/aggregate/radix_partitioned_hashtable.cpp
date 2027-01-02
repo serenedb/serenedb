@@ -1784,12 +1784,25 @@ static idx_t TableSize(const RadixHTGlobalSinkState& gstate,
                        const GroupedAggregateHashTable& ht,
                        const idx_t rows_to_come) {
   const auto& rows = ht.GetPartitionedData();
-  const auto slots_size = ht.Capacity() * sizeof(ht_entry_t);
-  if (!gstate.radix_ht.StoresHashOnly()) {
-    return rows.SizeInBytes() + slots_size;
+  return gstate.radix_ht.StoresHashOnly()
+           ? rows.GetAllocatedSizeInBytes() +
+               ht.CapacityToAdd(rows_to_come) * sizeof(ht_entry_t)
+           : rows.SizeInBytes() + ht.Capacity() * sizeof(ht_entry_t);
+}
+
+static bool HasRoomToAdd(ClientContext& context,
+                         const RadixHTGlobalSinkState& gstate,
+                         const GroupedAggregateHashTable& ht,
+                         const idx_t row_count) {
+  const auto& rows = ht.GetPartitionedData();
+  const auto size = rows.SizeInBytes();
+  if (row_count == 0 ||
+      size < rows.PartitionCount() * gstate.block_alloc_size) {
+    return true;
   }
-  const auto grows = ht.Count() + rows_to_come > ht.ResizeThreshold();
-  return rows.GetAllocatedSizeInBytes() + (grows ? 3 : 1) * slots_size;
+  const auto wanted = gstate.number_of_threads * ht.BytesToAdd(row_count);
+  // A table with less than that would free too little by leaving
+  return size < wanted || BufferPool::Get().MissingFor(context, wanted) == 0;
 }
 
 static void KeepWithinLimit(ClientContext& context,
@@ -1810,11 +1823,12 @@ static void KeepWithinLimit(ClientContext& context,
   gstate.held_bytes.fetch_add(
     total_size - std::exchange(lstate.held_bytes, total_size),
     std::memory_order_relaxed);
-  if (!gstate.IsOverLimit(total_size)) {
+  const auto has_room = HasRoomToAdd(context, gstate, ht, rows_to_come);
+  if (has_room && !gstate.IsOverLimit(total_size)) {
     return;
   }
   // We're over the thread memory limit
-  if (!gstate.external) {
+  if (has_room && !gstate.external) {
     // We haven't yet triggered out-of-core behavior, but maybe we don't have
     // to, grab the lock and check again
     const absl::MutexLock guard{gstate.lock};

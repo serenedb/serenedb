@@ -48,11 +48,6 @@ size_t ListPlaces(const byte_type* in, const SetShape& shape,
   return places;
 }
 
-size_t ListMask(const uint64_t* mask, size_t words, uint16_t* rows) noexcept {
-  return static_cast<size_t>(MaterializeWords<uint16_t>(0, mask, words, rows) -
-                             rows);
-}
-
 constexpr size_t WordsOf(size_t rows) noexcept { return (rows + 63) / 64; }
 
 void FillMask(size_t rows, uint64_t* mask) noexcept {
@@ -231,6 +226,11 @@ void RowSet::Mask(size_t block, const Place& place,
       break;
     }
   }
+}
+
+size_t ListMask(const uint64_t* mask, size_t words, uint16_t* rows) noexcept {
+  return static_cast<size_t>(MaterializeWords<uint16_t>(0, mask, words, rows) -
+                             rows);
 }
 
 size_t RowSet::List(size_t block, const Place& place,

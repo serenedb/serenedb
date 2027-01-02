@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/utils/encoding/numbers.hpp"
-#include "iresearch/utils/encoding/range_mask.hpp"
 
 #include <algorithm>
 #include <array>
@@ -35,9 +34,9 @@
 #include <vector>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
+#include "iresearch/formats/column/codecs/distinct_rows.hpp"
 #include "iresearch/formats/column/codecs/encoder_pool.hpp"
 #include "iresearch/formats/column/codecs/narrow_rows.hpp"
-#include "iresearch/formats/column/codecs/distinct_rows.hpp"
 #include "iresearch/formats/column/codecs/number_bounds.hpp"
 #include "iresearch/formats/column/codecs/number_config.hpp"
 #include "iresearch/formats/column/codecs/number_types.hpp"
@@ -51,6 +50,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/encoding/expand_runs.hpp"
 #include "iresearch/utils/encoding/number_writer.hpp"
+#include "iresearch/utils/encoding/range_mask.hpp"
 #include "iresearch/utils/encoding/row_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
@@ -92,7 +92,7 @@ class NumberPart {
 
   RowNulls& Nulls() noexcept { return _nulls; }
 
-  template<typename RowOf, typename ToOf>
+  template<RowOrder Order, typename RowOf, typename ToOf>
   void Pick(idx_t count, RowOf row_of, ToOf to_of, duckdb::Vector& result) {
     auto* const out = duckdb::FlatVector::GetDataMutableUnsafe<U>(result);
     auto& validity = duckdb::FlatVector::ValidityMutable(result);
@@ -109,13 +109,17 @@ class NumberPart {
         PickNulls(valid, from, end, row_of, to_of, validity);
       }
     };
-    ForEachBlockAhead(count, row_of, ahead, pick);
+    if constexpr (Order == RowOrder::Ascending) {
+      ForEachBlockInOrder(count, row_of, pick);
+    } else {
+      ForEachBlockAhead(count, row_of, ahead, pick);
+    }
   }
 
   void PickInPlace(uint64_t first, const duckdb::SelectionVector& sel,
                    idx_t count, duckdb::Vector& result) {
     const auto* const rows = sel.data();
-    Pick(
+    Pick<RowOrder::Ascending>(
       count,
       [first, rows](idx_t i) IRS_FORCE_INLINE { return first + rows[i]; },
       [rows](idx_t i) IRS_FORCE_INLINE { return idx_t{rows[i]}; }, result);
@@ -203,9 +207,8 @@ Passing FindRange(duckdb::FilterExecutor& executor,
         break;
       case ExpressionType::COMPARE_GREATERTHAN:
         nothing = nothing || value == kMost;
-        least = value == kMost
-                  ? value
-                  : std::max(least, static_cast<T>(value + T{1}));
+        least = value == kMost ? value
+                               : std::max(least, static_cast<T>(value + T{1}));
         break;
       case ExpressionType::COMPARE_LESSTHAN:
         nothing = nothing || value == kLeast;
@@ -220,7 +223,7 @@ Passing FindRange(duckdb::FilterExecutor& executor,
     return Passing::Other;
   }
   range = {std::bit_cast<StoredOf<T>>(least), std::bit_cast<StoredOf<T>>(most)};
-  return nothing || least > most ? Passing::Nothing
+  return nothing || least > most            ? Passing::Nothing
          : least == kLeast && most == kMost ? Passing::Everything
                                             : Passing::Range;
 }
@@ -404,9 +407,8 @@ class ValueFilter {
   }
 
   void FindPassing() {
-    _passing = _order.find_range
-                 ? _order.find_range(*_state.executor, _passed)
-                 : Passing::Other;
+    _passing = _order.find_range ? _order.find_range(*_state.executor, _passed)
+                                 : Passing::Other;
   }
 
   Found FoundIn(const ValueRange<U>& range) const noexcept {
@@ -482,8 +484,7 @@ class ListedNumbers {
     }
     PartHead::Take(in);
     _values.resize(list.size);
-    encoding::OpenNumbers<U>(in, segment.count, bias)
-      ->ReadList(_values.data());
+    encoding::OpenNumbers<U>(in, segment.count, bias)->ReadList(_values.data());
   }
 
   void Copy(size_t first, size_t count, U* out) {
@@ -560,7 +561,7 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t count,
   auto& part = utils::downCast<NumberScan<U>>(*state.scan_state).part;
   const uint64_t first = state.GetPositionInSegment();
   if (!ScanSame(part, first, count, scan_type, result)) {
-    part.Pick(
+    part.template Pick<RowOrder::Ascending>(
       sel_count,
       [first, rows = sel.data()](idx_t i)
         IRS_FORCE_INLINE { return first + rows[i]; },
@@ -611,7 +612,7 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
                const duckdb::SelectionVector& result_sel, idx_t offset) {
   auto& scan = state.GetOrCreateSegmentState<NumberScan<StoredOf<T>>>(
     [&] { return InitScan<T>(segment); });
-  scan.part.Pick(
+  scan.part.template Pick<RowOrder::Any>(
     count, [rows](idx_t i) IRS_FORCE_INLINE { return uint64_t{rows[i]}; },
     [&](idx_t i) { return offset + result_sel.get_index(i); }, result);
 }
@@ -645,9 +646,8 @@ ValueFilter<U>& FilterOf(const ColumnSegment& segment, ColumnScanState& state,
                          duckdb::TableFilterState& filter_state) {
   auto& scan = utils::downCast<NumberScan<U>>(*state.scan_state);
   if (!scan.filter) [[unlikely]] {
-    scan.filter =
-      std::make_unique<ValueFilter<U>>(segment.stats.GetType(), filter_state,
-                                       scan.order, state.dynamic_filter);
+    scan.filter = std::make_unique<ValueFilter<U>>(
+      segment.stats.GetType(), filter_state, scan.order, state.dynamic_filter);
   }
   scan.filter->Begin();
   return *scan.filter;
@@ -726,7 +726,7 @@ void FilterFew(NumberPart<U>& part, ValueFilter<U>& filter, uint64_t first,
   const bool keeps_null = nulls && filter.KeepsNull();
   bool every = !nulls || keeps_null;
   idx_t left = 0;
-  ForEachBlockOf(
+  ForEachBlockInOrder(
     sel_count,
     [first, rows](idx_t i) IRS_FORCE_INLINE { return first + rows[i]; },
     [&](uint64_t block, idx_t from, idx_t end) {

@@ -39,7 +39,7 @@ inline void FlipRows(const uint16_t* rows, size_t count, uint64_t filled,
   uint64_t bits = filled;
   for (size_t i = 0; i != count; ++i) {
     const size_t at = rows[i] / 64;
-    bits = (at == word ? bits : filled) ^ uint64_t{1} << rows[i] % 64;
+    bits = (at == word ? bits : filled) ^ uint64_t { 1 } << rows[i] % 64;
     mask[at] = bits;
     word = at;
   }
@@ -50,6 +50,8 @@ inline constexpr size_t kMaskWords = kBlockRows / 64;
 inline constexpr size_t kMarkBlocks = 8;
 inline constexpr size_t kPlacePrice = 1;
 inline constexpr size_t kListRoom = kBlockRows + kMaterializeRoom;
+
+size_t ListMask(const uint64_t* mask, size_t words, uint16_t* rows) noexcept;
 
 constexpr size_t BlocksOf(size_t rows) noexcept {
   return (rows + kBlockRows - 1) / kBlockRows;

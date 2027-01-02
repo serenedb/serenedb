@@ -1007,7 +1007,8 @@ class TextScan final : public SegmentScanState {
       return;
     }
     if (ServesWhole(expected)) {
-      result.Dictionary(_entries.Whole(), Codes(first, count), count);
+      result.Dictionary(_entries.Whole(), CodesOf(first, count, sel, sel_count),
+                        count);
       return;
     }
     result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
@@ -1042,7 +1043,7 @@ class TextScan final : public SegmentScanState {
     }
     SDB_ASSERT(count <= STANDARD_VECTOR_SIZE);
     std::array<uint32_t, STANDARD_VECTOR_SIZE> entries;
-    EntriesAt(
+    EntriesAt<RowOrder::Any>(
       count, [rows](idx_t i) { return uint64_t{rows[i]}; }, entries.data());
     WriteEntries({entries.data(), count}, AreScattered(count), result,
                  [&](idx_t i, bool valid) IRS_FORCE_INLINE {
@@ -1234,6 +1235,25 @@ class TextScan final : public SegmentScanState {
         }
         ClearNulls(valid, piece, _codes->data() + piece.done);
       });
+    }
+    return *_codes;
+  }
+
+  const duckdb::SelectionVector& CodesOf(uint64_t first, idx_t count,
+                                         const duckdb::SelectionVector& sel,
+                                         idx_t sel_count) {
+    const bool started = _window.first == first && _window.count == count;
+    if (started || _by_entry.Moved() || !AreFew(sel_count, count)) {
+      return Codes(first, count);
+    }
+    std::array<uint32_t, STANDARD_VECTOR_SIZE / kFewShare> entries;
+    EntriesOf(first, count, sel, sel_count, entries.data());
+    OpenWindow(first, count);
+    _window = {};
+    auto* const codes = _codes->data();
+    std::fill_n(codes, count, kNullEntry);
+    for (idx_t i = 0; i < sel_count; ++i) {
+      codes[sel.get_index(i)] = entries[i];
     }
     return *_codes;
   }
@@ -1864,11 +1884,13 @@ class TextScan final : public SegmentScanState {
       }
       return;
     }
-    EntriesAt(
-      sel_count, [&](idx_t i) { return first + sel.get_index(i); }, entries);
+    EntriesAt<RowOrder::Ascending>(
+      sel_count,
+      [&](idx_t i) IRS_FORCE_INLINE { return first + sel.get_index(i); },
+      entries);
   }
 
-  template<typename RowOf>
+  template<RowOrder Order, typename RowOf>
   void EntriesAt(idx_t count, RowOf row_of, uint32_t* entries) {
     const auto ahead = [&](uint64_t block, uint64_t row) {
       _part.Codes()->Prefetch(block, row);
@@ -1887,7 +1909,11 @@ class TextScan final : public SegmentScanState {
         }
       }
     };
-    ForEachBlockAhead(count, row_of, ahead, pick);
+    if constexpr (Order == RowOrder::Ascending) {
+      ForEachBlockInOrder(count, row_of, pick);
+    } else {
+      ForEachBlockAhead(count, row_of, ahead, pick);
+    }
   }
 
   void KeepRanges(const EntryRanges& ranges) {
@@ -1943,12 +1969,11 @@ class TextScan final : public SegmentScanState {
 
   bool KeepsRange(uint64_t block, uint64_t* mask) {
     return _kept.IsRange() && _kept.Last() >= kFirstEntry &&
-           _part.Codes()->Within(
-             block,
-             {static_cast<uint32_t>(std::max<size_t>(_kept.First(),
-                                                     kFirstEntry)),
-              static_cast<uint32_t>(_kept.Last())},
-             mask);
+           _part.Codes()->Within(block,
+                                 {static_cast<uint32_t>(std::max<size_t>(
+                                    _kept.First(), kFirstEntry)),
+                                  static_cast<uint32_t>(_kept.Last())},
+                                 mask);
   }
 
   uint64_t* Verdicts(uint64_t first, idx_t count, const Piece& piece,

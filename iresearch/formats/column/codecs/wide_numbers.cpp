@@ -285,11 +285,11 @@ class WideScan final : public SegmentScanState {
     _nulls.ReadValidity(first, count, result, 0);
   }
 
-  template<typename RowOf, typename ToOf>
+  template<RowOrder Order, typename RowOf, typename ToOf>
   void Pick(idx_t count, duckdb::Vector& result, RowOf row_of, ToOf to_of) {
     auto* const out = duckdb::FlatVector::GetDataMutableUnsafe<T>(result);
     auto& validity = duckdb::FlatVector::ValidityMutable(result);
-    ForEachBlockOf(count, row_of, [&](uint64_t block, idx_t from, idx_t end) {
+    const auto pick = [&](uint64_t block, idx_t from, idx_t end) {
       const auto at = [&](idx_t i) IRS_FORCE_INLINE {
         return row_of(from + i) % kBlockRows;
       };
@@ -305,7 +305,12 @@ class WideScan final : public SegmentScanState {
       if (const auto* const valid = _nulls.Valid(block)) {
         PickNulls(valid, from, end, row_of, to_of, validity);
       }
-    });
+    };
+    if constexpr (Order == RowOrder::Ascending) {
+      ForEachBlockInOrder(count, row_of, pick);
+    } else {
+      ForEachBlockOf(count, row_of, pick);
+    }
   }
 
   void Filter(const ColumnSegment& segment, uint64_t first, idx_t count,
@@ -315,7 +320,7 @@ class WideScan final : public SegmentScanState {
     result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
     const auto pick = [&] {
       const auto* const rows = sel.data();
-      Pick(
+      Pick<RowOrder::Ascending>(
         sel_count, result,
         [first, rows](idx_t i) IRS_FORCE_INLINE { return first + rows[i]; },
         [rows](idx_t i) IRS_FORCE_INLINE { return idx_t{rows[i]}; });
@@ -465,7 +470,7 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t,
             ScanVectorType) {
   const uint64_t first = state.GetPositionInSegment();
   utils::downCast<WideScan<T>>(*state.scan_state)
-    .Pick(
+    .template Pick<RowOrder::Ascending>(
       sel_count, result,
       [first, rows = sel.data()](idx_t i)
         IRS_FORCE_INLINE { return first + rows[i]; },
@@ -497,7 +502,7 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
   state
     .GetOrCreateSegmentState<WideScan<T>>(
       [&] { return std::make_unique<WideScan<T>>(segment); })
-    .Pick(
+    .template Pick<RowOrder::Any>(
       count, result,
       [rows](idx_t i) IRS_FORCE_INLINE { return uint64_t{rows[i]}; },
       [&](idx_t i) { return offset + result_sel.get_index(i); });

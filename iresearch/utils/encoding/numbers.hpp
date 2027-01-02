@@ -199,6 +199,12 @@ class Numbers : public NullSource {
 
   virtual void ReadList(U* out) { SDB_UNREACHABLE(); }
 
+  virtual bool Usual(size_t block, U& usual) { return false; }
+
+  virtual size_t Others(size_t block, uint64_t* places, U* values) {
+    SDB_UNREACHABLE();
+  }
+
   size_t Runs(size_t block, uint64_t* starts, U* values);
 
   virtual size_t SameUntil(size_t index) { return index + 1; }

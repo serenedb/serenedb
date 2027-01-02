@@ -85,6 +85,11 @@ IRS_FORCE_INLINE void ForEachValid(const uint64_t* valid, const Piece& piece,
   }
 }
 
+enum class RowOrder : uint8_t {
+  Any,
+  Ascending,
+};
+
 template<typename RowOf, typename F>
 IRS_FORCE_INLINE void ForEachBlockOf(duckdb::idx_t count, RowOf&& row_of,
                                      F&& f) {
@@ -96,6 +101,42 @@ IRS_FORCE_INLINE void ForEachBlockOf(duckdb::idx_t count, RowOf&& row_of,
     while (end != most && row_of(end) / kBlockRows == block) {
       ++end;
     }
+    f(block, i, end);
+    i = end;
+  }
+}
+
+template<typename RowOf>
+IRS_FORCE_INLINE duckdb::idx_t EndOfBlock(duckdb::idx_t from,
+                                          duckdb::idx_t count, uint64_t next,
+                                          RowOf&& row_of) {
+  constexpr duckdb::idx_t kFirstStep = 8;
+  auto low = from + 1;
+  if (low == count || row_of(low) >= next) {
+    return low;
+  }
+  auto step = kFirstStep;
+  while (low + step < count && row_of(low + step) < next) {
+    low += step;
+    step *= 2;
+  }
+  auto size = std::min(step, count - low);
+  while (size > 1) {
+    const auto half = size / 2;
+    low += row_of(low + half) < next ? half : 0;
+    size -= half;
+  }
+  return low + 1;
+}
+
+template<typename RowOf, typename F>
+IRS_FORCE_INLINE void ForEachBlockInOrder(duckdb::idx_t count, RowOf&& row_of,
+                                          F&& f) {
+  using encoding::kBlockRows;
+  for (duckdb::idx_t i = 0; i < count;) {
+    const uint64_t block = row_of(i) / kBlockRows;
+    const auto end = EndOfBlock(i, count, (block + 1) * kBlockRows, row_of);
+    SDB_ASSERT(row_of(end - 1) / kBlockRows == block);
     f(block, i, end);
     i = end;
   }

@@ -171,7 +171,7 @@ void ComputeStringHeapSizesInternal(
       ALL_VALID || source_validity.RowIsValidUnsafe(source_idx);
     heap_sizes[i] += valid * StringHeapSize(source_data[source_idx]) +
                      !valid * null_string_size;
-    if (HAS_SOURCE_SEL && valid && (kTry & 1) != 0) {
+    if (HAS_SOURCE_SEL && valid) {
       PrefetchText(source_data[source_idx]);
     }
   }

@@ -601,8 +601,7 @@ class PackedNumbers final : public Numbers<U> {
     return value;
   }
 
-  bool Within(size_t block, const ValueRange<U>& range,
-              uint64_t* mask) final {
+  bool Within(size_t block, const ValueRange<U>& range, uint64_t* mask) final {
     const size_t rows = RowsOf(block, this->Size());
     const auto [data, bits] = _packed.Read(block);
     const auto least = static_cast<U>(_bases[block]);
@@ -904,8 +903,8 @@ class BinNumbers final : public Numbers<U> {
 
   void Prefetch(size_t block, size_t) const noexcept final {
     const uint64_t offset = _offsets[block];
-    PrefetchBytes(_data + offset, std::min<uint64_t>(
-                                    _offsets[block + 1] - offset, kMostAhead));
+    PrefetchBytes(_data + offset,
+                  std::min<uint64_t>(_offsets[block + 1] - offset, kMostAhead));
   }
 
   bool Bounds(size_t block, ValueRange<U>& range) final {
@@ -987,8 +986,7 @@ class BinNumbers final : public Numbers<U> {
 };
 
 template<typename U>
-NumbersPtr<U> OpenListed(PartCursor& in, size_t size, U bias,
-                         ValueList& list) {
+NumbersPtr<U> OpenListed(PartCursor& in, size_t size, U bias, ValueList& list) {
   const size_t begin = in.Position();
   auto values = OpenNumbers<U>(in, size, bias);
   list = values->List();
@@ -1081,8 +1079,7 @@ class RunNumbers final : public Numbers<U> {
     return true;
   }
 
-  bool Within(size_t block, const ValueRange<U>& range,
-              uint64_t* mask) final {
+  bool Within(size_t block, const ValueRange<U>& range, uint64_t* mask) final {
     return Filter(block, 0, KeepWithin<U>{range}, mask);
   }
 
@@ -1236,8 +1233,7 @@ class DictionaryNumbers final : public Numbers<U> {
     return true;
   }
 
-  bool Within(size_t block, const ValueRange<U>& range,
-              uint64_t* mask) final {
+  bool Within(size_t block, const ValueRange<U>& range, uint64_t* mask) final {
     if (_use != DictionaryUse::Sorted) {
       return false;
     }
@@ -1482,15 +1478,30 @@ class PatchNumbers final : public Numbers<U> {
     _inner->Prefetch(block, row);
   }
 
-  bool Within(size_t block, const ValueRange<U>& range,
-              uint64_t* mask) final {
+  bool Within(size_t block, const ValueRange<U>& range, uint64_t* mask) final {
     return Filter(block, 0, KeepWithin<U>{range}, mask);
+  }
+
+  bool Usual(size_t block, U& usual) final {
+    ValueRange<U> range;
+    if (!_inner->Bounds(block, range) || range.least != range.most) {
+      return false;
+    }
+    usual = range.least;
+    return true;
+  }
+
+  size_t Others(size_t block, uint64_t* places, U* values) final {
+    const auto& place = _rows.At(block);
+    _rows->Mask(block, place, places);
+    _values.Copy(place.before, place.count, values);
+    return place.count;
   }
 
   bool Filter(size_t block, uint64_t rows_to_judge, KeepValues<U> keep,
               uint64_t* mask) final {
     U usual;
-    if (!UsualIn(block, usual)) {
+    if (!Usual(block, usual)) {
       return false;
     }
     const auto& place = _rows.At(block);
@@ -1518,18 +1529,9 @@ class PatchNumbers final : public Numbers<U> {
   }
 
  private:
-  bool UsualIn(size_t block, U& usual) {
-    ValueRange<U> range;
-    if (!_inner->Bounds(block, range) || range.least != range.most) {
-      return false;
-    }
-    usual = range.least;
-    return true;
-  }
-
   bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) final {
     U usual;
-    if (UsualIn(block, usual)) {
+    if (Usual(block, usual)) {
       std::fill_n(out, rows.size(), usual);
     } else if (!_inner->ReadFew(block, rows, out)) {
       return false;
@@ -1600,8 +1602,7 @@ class ScaleNumbers final : public Numbers<U> {
     return true;
   }
 
-  bool Within(size_t block, const ValueRange<U>& range,
-              uint64_t* mask) final {
+  bool Within(size_t block, const ValueRange<U>& range, uint64_t* mask) final {
     const auto bias = static_cast<U>(_base - _least);
     const auto from = static_cast<U>(range.least - bias);
     const auto to = static_cast<U>(range.most - bias);
@@ -1615,10 +1616,9 @@ class ScaleNumbers final : public Numbers<U> {
       std::fill_n(mask, kMaskWords, 0);
       return true;
     }
-    return _inner->Within(block,
-                          {static_cast<W>(first),
-                           static_cast<W>(std::min(last, kMost))},
-                          mask);
+    return _inner->Within(
+      block, {static_cast<W>(first), static_cast<W>(std::min(last, kMost))},
+      mask);
   }
 
   void Nulls(size_t block, uint64_t* mask) final { _inner->Nulls(block, mask); }
@@ -1682,6 +1682,19 @@ class StrideNumbers final : public Numbers<U> {
 
   void Read(size_t block, U* out) final {
     const size_t rows = RowsOf(block, this->Size());
+    if (Repeats(block)) {
+      uint64_t starts[kMaskWords];
+      U values[kBlockRows + kRunsRoom];
+      const size_t count = ListRuns(block, starts, values) - 1;
+      if (PaysToExpand(count, rows)) {
+        ExpandRuns(starts, values, rows, out);
+      } else {
+        uint16_t places[kListRoom];
+        ListMask(starts, kMaskWords, places);
+        FillRuns(places, values, count, rows, out);
+      }
+      return;
+    }
     _steps->Read(block, out);
     if (_stride == 1) {
       out[0] = 0;
@@ -1709,6 +1722,19 @@ class StrideNumbers final : public Numbers<U> {
     _steps->Prefetch(block, row);
   }
 
+  size_t SameUntil(size_t index) final {
+    const size_t block = index / kBlockRows;
+    const size_t from = index % kBlockRows + 1;
+    if (from == kBlockRows || !Repeats(block)) {
+      return index + 1;
+    }
+    uint64_t starts[kMaskWords];
+    U values[kBlockRows + kRunsRoom];
+    ListRuns(block, starts, values);
+    return std::min(block * kBlockRows + NextSetBit(starts, from, kMaskWords),
+                    this->Size());
+  }
+
   bool Bounds(size_t block, ValueRange<U>& range) final {
     return _rising &&
            BoundsOfRising(_firsts, block, this->Size(), _bias, range);
@@ -1721,6 +1747,43 @@ class StrideNumbers final : public Numbers<U> {
   }
 
  private:
+  bool Repeats(size_t block) {
+    U usual;
+    return _stride == 1 && _steps->Usual(block, usual) &&
+           static_cast<U>(usual + _least) == 0;
+  }
+
+  size_t ListRuns(size_t block, uint64_t* starts, U* values) {
+    U steps[kBlockRows + kRunsRoom];
+    const size_t others = _steps->Others(block, starts, steps);
+    const size_t passed = starts[0] & 1;
+    starts[0] &= ~uint64_t{1};
+    auto value = static_cast<U>(_firsts[block] + _bias);
+    values[0] = value;
+    for (size_t i = passed; i != others; ++i) {
+      value = static_cast<U>(value + steps[i] + _least);
+      values[i + 1 - passed] = value;
+    }
+    return others + 1 - passed;
+  }
+
+  size_t KnownRuns(size_t block, uint64_t* starts, U* values) final {
+    return Repeats(block) ? ListRuns(block, starts, values) : 0;
+  }
+
+  bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) final {
+    if (!Repeats(block)) {
+      return false;
+    }
+    uint64_t starts[kMaskWords];
+    U values[kBlockRows + kRunsRoom];
+    const size_t count = ListRuns(block, starts, values) - 1;
+    uint16_t places[kListRoom];
+    ListMask(starts, kMaskWords, places);
+    PickFromRuns(places, values, count, rows, out);
+    return true;
+  }
+
   template<size_t kBytes>
   size_t AddFar(size_t from, size_t rows, U* out) const noexcept {
     using V = simd::Vec<U, kBytes / sizeof(U)>;
@@ -1932,8 +1995,7 @@ class RunAtNumbers final : public Numbers<U> {
     return true;
   }
 
-  bool Within(size_t block, const ValueRange<U>& range,
-              uint64_t* mask) final {
+  bool Within(size_t block, const ValueRange<U>& range, uint64_t* mask) final {
     return Filter(block, 0, KeepWithin<U>{range}, mask);
   }
 
@@ -2116,8 +2178,7 @@ class TupleNumbers final : public Numbers<U> {
     const size_t first = block * (kBlockRows / _arity);
     for (size_t i = 0; i != rows.size(); ++i) {
       const size_t at = first + rows[i] / _arity;
-      const size_t symbol =
-        _symbols.Block(at / kBlockRows)[at % kBlockRows];
+      const size_t symbol = _symbols.Block(at / kBlockRows)[at % kBlockRows];
       out[i] = _table.At(symbol * _arity + rows[i] % _arity);
     }
     return true;
@@ -2413,9 +2474,8 @@ size_t Numbers<U>::Runs(size_t block, uint64_t* starts, U* values) {
     const uint64_t word =
       Differences(here, here - 1, std::min(kWord, rows - first));
     starts[first / kWord] = word;
-    ForEachSetBit(word, [&](uint32_t row) IRS_FORCE_INLINE {
-      values[runs++] = here[row];
-    });
+    ForEachSetBit(
+      word, [&](uint32_t row) IRS_FORCE_INLINE { values[runs++] = here[row]; });
   }
   return runs;
 }

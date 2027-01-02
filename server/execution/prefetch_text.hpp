@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <cstdlib>
-
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -29,7 +27,6 @@
 namespace duckdb {
 
 inline constexpr idx_t kTextsAhead = 16;
-inline const int kTry = getenv("SDB_TRY") ? atoi(getenv("SDB_TRY")) : 0;
 
 IRS_FORCE_INLINE inline void PrefetchText(const string_t& text) {
   const auto* const bytes =

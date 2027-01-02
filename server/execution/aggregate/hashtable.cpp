@@ -1018,9 +1018,7 @@ static FoundEntries FindSlots(ht_entry_t* const entries, const hash_t bitmask,
                         const ht_entry_t entry) IRS_FORCE_INLINE {
     ht_offsets[row] = slot;
     if (entry.IsOccupied()) {
-      if ((kTry & 4) != 0) {
-        __builtin_prefetch(entry.GetPointer());
-      }
+      __builtin_prefetch(entry.GetPointer());
       compare_vector.set_index(found.to_compare++, row);
       return;
     }
@@ -1081,9 +1079,6 @@ static FoundEntries FindSlots(ht_entry_t* const entries, const hash_t bitmask,
 
 void GroupedAggregateHashTable::FetchTexts(const DataChunk& groups) {
   constexpr idx_t kEntriesPerRow = 16;
-  if ((kTry & 2) == 0) {
-    return;
-  }
   auto& fetched = state.fetched_texts;
   fetched.resize(groups.ColumnCount());
   for (idx_t i = 0; i != groups.ColumnCount(); ++i) {

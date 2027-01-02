@@ -770,16 +770,28 @@ static void ChooseFirstRead(ScanGlobalState& g, duckdb::ClientContext& context,
               units[i + irs::ScatteredPlace(i + 1, units.size() - i)]);
   }
   top.StartLooks(context, looks, rows, threads);
-  size_t looked = 0;
-  for (const auto end : {kFewLooks, looks}) {
-    DeclareLooks(g, std::span{units}.subspan(looked, end - looked));
-    for (; looked < end; ++looked) {
-      LookAt(g, context, units[looked], looked);
-      if (top.PassesFew()) {
-        return;
-      }
+  const auto places = std::span{units}.first(looks);
+  const auto filters = FilterFields(g);
+  std::vector<irs::field_id> keys;
+  for (const auto& key : g.key_projections) {
+    const auto field = static_cast<irs::field_id>(key.column_id);
+    if (!absl::c_linear_search(filters, field)) {
+      keys.push_back(field);
     }
-    if (top.Weigh() || looked == looks) {
+  }
+  DeclareLooks(g, places, filters);
+  size_t declared = 0;
+  for (size_t look = 0; look < looks; ++look) {
+    if (look == declared) {
+      declared = look == 0 && !filters.empty() ? 1 : looks;
+      DeclareLooks(g, places.subspan(look, declared - look), keys);
+    }
+    LookAt(g, context, units[look], look);
+    if (top.PassesFew()) {
+      return;
+    }
+    const size_t looked = look + 1;
+    if ((looked == kFewLooks || looked == looks) && top.Weigh()) {
       break;
     }
   }

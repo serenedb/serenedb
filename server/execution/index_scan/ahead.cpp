@@ -32,6 +32,7 @@
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "server/execution/aggregate/top_groups.hpp"
 #include "server/execution/index_scan/state.hpp"
 #include "server/execution/index_scan/table_filter_iterator.hpp"
 
@@ -241,26 +242,22 @@ void CollectProjectedAhead(const ScanGlobalState& g, ScanLocalState& l,
   l.projected_rg = std::max(l.projected_rg, stop);
 }
 
-void AddFilterFields(const ScanGlobalState& g,
-                     std::vector<irs::field_id>& fields) {
+}  // namespace
+
+std::vector<irs::field_id> FilterFields(const ScanGlobalState& g) {
+  std::vector<irs::field_id> fields;
   for (const auto& filter : g.col_filters) {
     if (!filter.is_score && (!filter.optional || filter.is_dynamic)) {
       fields.push_back(filter.field);
     }
   }
+  return fields;
 }
 
-}  // namespace
-
-void DeclareLooks(const ScanGlobalState& g, std::span<const uint32_t> units) {
-  static constexpr auto kPiece = duckdb::InputFile::HINT_CHUNK;
-  std::vector<irs::field_id> fields;
-  AddFilterFields(g, fields);
-  for (const auto& key : g.key_projections) {
-    const auto field = static_cast<irs::field_id>(key.column_id);
-    if (!absl::c_linear_search(fields, field)) {
-      fields.push_back(field);
-    }
+void DeclareLooks(const ScanGlobalState& g, std::span<const uint32_t> units,
+                  std::span<const irs::field_id> fields) {
+  if (fields.empty()) {
+    return;
   }
   std::vector<duckdb::FileRange> extents;
   for (const auto i : units) {
@@ -271,23 +268,19 @@ void DeclareLooks(const ScanGlobalState& g, std::span<const uint32_t> units) {
       continue;
     }
     extents.clear();
-    CollectRowGroup(columns, fields,
-                    {.begin = unit.rows.begin, .end = unit.rows.begin + 1},
-                    extents);
-    for (auto& extent : extents) {
-      const auto end =
-        std::min(duckdb::AlignValue(extent.offset + extent.size, kPiece),
-                 file->GetSize());
-      extent.offset -= extent.offset % kPiece;
-      extent.size = end - extent.offset;
-    }
+    CollectRowGroup(
+      columns, fields,
+      {.begin = unit.rows.begin,
+       .end = std::min(unit.rows.end,
+                       unit.rows.begin + g.top_groups->MostReadPerLook())},
+      extents);
     file->Prefetch(extents);
   }
 }
 
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
   const bool searched = g.shape == ScanShape::Stream;
-  AddFilterFields(g, searched ? g.ahead_projections : g.ahead_fields);
+  (searched ? g.ahead_projections : g.ahead_fields) = FilterFields(g);
   for (const auto& projection : g.cs_projections) {
     const auto field = static_cast<irs::field_id>(projection.column_id);
     if (g.col_filters.empty() && !searched) {

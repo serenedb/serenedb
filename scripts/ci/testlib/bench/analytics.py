@@ -1,6 +1,8 @@
+import os
 import re
+from pathlib import Path
 
-from . import api, our_format
+from . import api, cycles, our_format
 
 REPO = "serenedb/analyticsbench"
 TIMEOUT = 600
@@ -11,9 +13,19 @@ def published(bench, run, dataset):
     run.takes(checkout / "serenedb", "SERENED_BIN")
     measured = run.work / "results.json"
     measured.unlink(missing_ok=True)
-    run.sh(["./benchmark.sh"], checkout / "serenedb",
-           {"SERENED_BIN": run.binary(), "ANALYTICSBENCH_DATASET": dataset,
-            "ANALYTICSBENCH_DATA_DIR": str(run.work / "data"), "ANALYTICSBENCH_RESULTS": str(measured)})
+    entry = checkout / "serenedb"
+    queries = cycles.analytics_queries(entry / "queries" / f"{bench.name}.sql")
+    (entry / "queries" / "first.sql").write_text(f"-- {queries[0][0]}\n{queries[0][1]}\n")
+    env = {"SERENED_BIN": run.binary(), "ANALYTICSBENCH_DATASET": dataset,
+           "ANALYTICSBENCH_DATA_DIR": str(run.work / "data"), "ANALYTICSBENCH_RESULTS": str(measured),
+           "ANALYTICSBENCH_QUERIES": "queries/first.sql"}
+    run.sh(["./benchmark.sh"], entry, env)
+    c = cycles.Cycles(entry, {**env, "ANALYTICSBENCH_BENCHMARK": bench.name,
+                              "ANALYTICSBENCH_DATA_DIR": str(run.work / "data" / dataset)},
+                      queries, entry / "serened_data",
+                      Path(run.unit.ctx.out_dir).absolute() / "bench" / bench.name / "cycles.json", run.log)
+    for i in range(int(os.environ.get("SDB_CYCLE_LOADS", "4"))):
+        c.measure(c.load(settle=i % 2 == 1), int(os.environ.get("SDB_CYCLES", "3")))
     return run.load(measured)
 
 

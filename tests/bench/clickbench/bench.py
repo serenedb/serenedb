@@ -1,9 +1,11 @@
 import json
 import math
+import os
 import re
 import time
+from pathlib import Path
 
-from testlib.bench import api
+from testlib.bench import api, cycles
 from testlib.bench.compare import OURS, query, row, rows, standing
 
 URL = "https://datasets.clickhouse.com/hits_compatible/athena_partitioned/hits_{}.parquet"
@@ -187,13 +189,23 @@ class ClickBench(api.SqlBenchmark):
 
     def published(self, run):
         entry_name = run.entry or "serenedb"
-        checkout = run.clone("ClickBench", "lib", "duckdb", "serenedb-parquet", entry_name)
-        entry = checkout / entry_name
-        run.takes(entry, "SERENED_BIN")
-        run.sh(["./benchmark.sh"], entry, {"SERENED_BIN": run.binary()})
-        queries = sum(1 for line in (entry / "queries.sql").read_text().split("\n") if line)
-        return result(run.output(), json.loads((entry / "template.json").read_text()),
-                      time.strftime("%Y-%m-%d", time.gmtime()), queries)
+        c = None
+        for i in range(int(os.environ.get("SDB_CYCLE_LOADS", "1"))):
+            checkout = run.clone("ClickBench", "lib", "duckdb", "serenedb-parquet", entry_name)
+            entry = checkout / entry_name
+            run.takes(entry, "SERENED_BIN")
+            queries = [(f"Q{q}", line) for q, line in
+                       enumerate(line for line in (entry / "queries.sql").read_text().split("\n") if line)]
+            (entry / "queries.sql").write_text(queries[0][1] + "\n")
+            env = {"SERENED_BIN": run.binary(), "BENCH_CONCURRENT_DURATION": "0"}
+            run.sh(["./benchmark.sh"], entry, env)
+            c = c or cycles.Cycles(entry, {**env, "PGPORT": "7890"}, queries, entry / "db",
+                                   Path(run.unit.ctx.out_dir).absolute() / "bench" / self.name / "cycles.json", run.log)
+            loads = re.findall(r"^\s*Load time: ([0-9.]+)", run.output(), re.MULTILINE)
+            c.measure({"settled": False, "load_time": float(loads[-1]) if loads else None},
+                      int(os.environ.get("SDB_CYCLES", "5")))
+        return result(run.output().split("$ git clone")[-1], json.loads((entry / "template.json").read_text()),
+                      time.strftime("%Y-%m-%d", time.gmtime()), 1)
 
     def query_sources(self, checkout, entry=""):
         path = f"{entry or 'serenedb'}/queries.sql"

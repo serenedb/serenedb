@@ -10,7 +10,6 @@ scale="$3"
 storage="$4"
 machine="$5"
 store=false
-[[ "${GITHUB_ACTIONS:-false}" == true && -n "${SDB_STORE_S3:-${SDB_STORE_HOST:-}}" ]] && store=true
 day=$(date -u +%F)
 case "$benchmark" in
 clickbench) label="$storage" ;;
@@ -46,21 +45,23 @@ if jq -e --arg machine "$machine" '.benchmarks.clickbench | index($machine)' scr
 		exit 1
 fi
 out=out/bench-cloud
-python3 scripts/ci/test.py --build-dir "$bundle" --config bench --suite bench --test "bench:$benchmark" \
-	--bench-published --bench-scale "$benchmark=$scale" --bench-entry "$storage" --bench-ref "${SDB_BENCH_REF:-}" \
-	--bench-machine "$machine" --out "$out"
-rc=$?
-dir="$out/bench/$benchmark"
-if ((rc == 0)) && [[ -f "$dir/result.json" ]]; then
-	if $store; then
-		python3 scripts/ci/ci.py upload "$dir/result.json" "$name.json" || echo "warning: the result did not reach the store" >&2
-	fi
-	work=$(mktemp -d)
-	python3 scripts/ci/bench_report.py compare --benchmark "$benchmark" --result "$dir/result.json" --machine "$machine" \
-		--label "$label" --work "$work" --out "$dir" || rc=$?
-	rm -rf "$work"
-	if ((rc == 0)) && $store; then
-		upload_report "$dir"
-	fi
-fi
+mkdir -p "$out"
+lscpu >"$out/lscpu.txt"
+sudo sysctl -w kernel.perf_event_paranoid=1
+case "$benchmark" in
+tpch) items="uk=full tpch=10 ssb=sf10 mgbench=full taxi=8 coffeeshop=50m jsonbench=10m" ;;
+*) items="$benchmark=$scale" ;;
+esac
+rc=0
+for item in $items; do
+	export SDB_CYCLE_LOADS=4 SDB_CYCLES=3
+	case "$item" in
+	jsonbench=*) export SDB_CYCLE_LOADS=2 ;;
+	clickbench=large) export SDB_CYCLE_LOADS=2 SDB_CYCLES=4 ;;
+	clickbench=*) export SDB_CYCLE_LOADS=1 SDB_CYCLES=5 ;;
+	esac
+	python3 scripts/ci/test.py --build-dir "$bundle" --config bench --suite bench --test "bench:${item%%=*}" \
+		--bench-published --bench-scale "$item" --bench-entry "$storage" --bench-ref "${SDB_BENCH_REF:-}" \
+		--bench-machine "$machine" --out "$out/${item%%=*}" || rc=1
+done
 exit $rc

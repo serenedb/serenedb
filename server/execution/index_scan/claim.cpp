@@ -481,13 +481,36 @@ auto KeysOfRuns(ScanGlobalState& g) {
   };
 }
 
+template<typename Check>
+bool AllSampledBlocks(const ScanGlobalState& g, Check&& check) {
+  constexpr size_t kBlocksAsked = 8;
+  for (size_t i = 0; i != kBlocksAsked; ++i) {
+    const auto seg = static_cast<uint32_t>(i * g.total_segments / kBlocksAsked);
+    const auto* const file = g.reader[seg].Base().Reader().File();
+    const auto* const column = OrderColumn(g, seg);
+    if (!file || !column || column->DataBlocks().empty()) {
+      continue;
+    }
+    const auto blocks = column->DataBlocks();
+    const auto& block =
+      blocks[(2 * i + 1) * blocks.size() / (2 * kBlocksAsked)];
+    if ((block.byte_size != 0 && !file->IsResident(block.file_offset, 1)) ||
+        !check(block)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 constexpr uint32_t kThreadsToFindBound = 16;
 
-bool MayFindBoundFirst(const ScanGlobalState& g,
-                       std::span<const duckdb::RowGroupOrderKey> keys) {
+bool FindsBoundFirst(const ScanGlobalState& g,
+                     std::span<const duckdb::RowGroupOrderKey> keys) {
   return g.shape == ScanShape::ColScan && !g.remote && g.order_dynamic_filter &&
-         !keys.empty() &&
-         absl::c_count(keys, *absl::c_min_element(keys)) <= kThreadsToFindBound;
+         g.workers > kThreadsToFindBound &&
+         absl::c_count(keys, *absl::c_min_element(keys)) <=
+           kThreadsToFindBound &&
+         !AllSampledBlocks(g, [](const auto&) { return true; });
 }
 
 void OrderUnits(ScanGlobalState& g,
@@ -505,7 +528,7 @@ void OrderUnits(ScanGlobalState& g,
     g.known_keys.least = g.known_keys.wanted;
   }
   g.ordered = true;
-  if (MayFindBoundFirst(g, keys)) {
+  if (FindsBoundFirst(g, keys)) {
     g.first_threads = kThreadsToFindBound;
   }
   g.units.Order(std::move(keys));
@@ -600,7 +623,6 @@ bool GainsFromSiblings(const ScanGlobalState& g) {
 }
 
 bool RunsOneThreadPerCore(const ScanGlobalState& g, uint64_t threads) {
-  constexpr size_t kBlocksAsked = 8;
   constexpr double kFewRowsPerThread = 3;
   constexpr duckdb::idx_t kMostGroupsOfSibling = 5000;
   if (g.remote || g.total_segments == 0 || GainsFromSiblings(g)) {
@@ -608,24 +630,14 @@ bool RunsOneThreadPerCore(const ScanGlobalState& g, uint64_t threads) {
   }
   uint64_t rows = 0;
   uint64_t bytes = 0;
-  for (size_t i = 0; i != kBlocksAsked; ++i) {
-    const auto seg = static_cast<uint32_t>(i * g.total_segments / kBlocksAsked);
-    const auto* const file = g.reader[seg].Base().Reader().File();
-    const auto* const column = OrderColumn(g, seg);
-    if (!file || !column || column->DataBlocks().empty()) {
-      continue;
-    }
-    const auto blocks = column->DataBlocks();
-    const auto& block =
-      blocks[(2 * i + 1) * blocks.size() / (2 * kBlocksAsked)];
-    const auto codec = block.codec->type;
-    if ((irs::codecs::IsForm(codec) &&
-         irs::codecs::LeafOf(codec) != irs::codecs::ByteCodec::None) ||
-        (block.byte_size != 0 && !file->IsResident(block.file_offset, 1))) {
-      return false;
-    }
-    rows += block.tuple_count;
-    bytes += block.byte_size;
+  if (!AllSampledBlocks(g, [&](const auto& block) {
+        const auto codec = block.codec->type;
+        rows += block.tuple_count;
+        bytes += block.byte_size;
+        return !irs::codecs::IsForm(codec) ||
+               irs::codecs::LeafOf(codec) == irs::codecs::ByteCodec::None;
+      })) {
+    return false;
   }
   const auto& order = *g.Bind().scan_order;
   if (rows == 0 || (order.single_key && !order.group_limit.IsValid())) {
@@ -935,11 +947,12 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
 }
 
 void StartMoreThreads(ScanGlobalState& g, ScanLocalState& l) {
-  constexpr uint32_t kWindowsPerThread = 2;
   auto& held = g.held_threads;
+  if (l.windows_begun++ == 1) {
+    held.back.fetch_add(1, std::memory_order_relaxed);
+  }
   auto started = held.started.load(std::memory_order_relaxed);
-  if (held.windows.fetch_add(1, std::memory_order_relaxed) <
-        kWindowsPerThread * started ||
+  if (held.back.load(std::memory_order_relaxed) < started ||
       !g.units.HasMoreThan(started, OrderPruned(g, l))) {
     return;
   }

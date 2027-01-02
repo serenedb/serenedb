@@ -413,7 +413,7 @@ struct ScanHeldThreads {
   std::function<void(duckdb::idx_t)> start;
   uint32_t most = 0;
   std::atomic_uint32_t started{0};
-  ABSL_CACHELINE_ALIGNED std::atomic_uint32_t windows{0};
+  ABSL_CACHELINE_ALIGNED std::atomic_uint32_t back{0};
 
   bool Any() const noexcept {
     return started.load(std::memory_order_relaxed) < most;
@@ -770,6 +770,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   ScanUnits::OrderCursor order_cursor;
   bool has_unit = false;
   bool units_exhausted = false;
+  uint32_t windows_begun = 0;
   bool sample_seeded = false;
   ScanUnit unit;
   uint64_t batch = 0;

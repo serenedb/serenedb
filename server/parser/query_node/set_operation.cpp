@@ -17,7 +17,6 @@
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -25,6 +24,7 @@
 namespace duckdb {
 
 std::string SetOperationNode::ToString() const {
+  StackDepth::Check();
   const auto keyword = [&] -> std::string_view {
     switch (setop_type) {
       case SetOperationType::UNION:
@@ -47,43 +47,6 @@ std::string SetOperationNode::ToString() const {
     });
   return WithResultModifiers(
     absl::StrCat(cte_map.ToString(), "(", children[0]->ToString(), ") ", rest));
-}
-
-bool SetOperationNode::Equals(const QueryNode* other_p) const {
-  if (!QueryNode::Equals(other_p)) {
-    return false;
-  }
-  if (this == other_p) {
-    return true;
-  }
-  auto& other = downCast<SetOperationNode>(*other_p);
-  if (setop_type != other.setop_type) {
-    return false;
-  }
-  if (setop_all != other.setop_all) {
-    return false;
-  }
-  if (children.size() != other.children.size()) {
-    return false;
-  }
-  for (idx_t i = 0; i < children.size(); i++) {
-    if (!children[i]->Equals(other.children[i].get())) {
-      return false;
-    }
-  }
-  return true;
-}
-
-std::unique_ptr<QueryNode> SetOperationNode::Copy() const {
-  StackDepth::Check();
-  auto result = std::make_unique<SetOperationNode>();
-  result->setop_type = setop_type;
-  result->setop_all = setop_all;
-  for (auto& child : children) {
-    result->children.push_back(child->Copy());
-  }
-  this->CopyProperties(*result);
-  return std::move(result);
 }
 
 void SetOperationNode::VerifyChildren(const Deserializer& deserializer) const {

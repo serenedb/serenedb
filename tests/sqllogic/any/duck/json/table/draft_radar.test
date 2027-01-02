@@ -1,0 +1,31 @@
+control substitution on
+
+statement count 2
+COPY (
+    SELECT report FROM (VALUES
+        (1, '{"tick":1,"radar":{"Pudge":null,"Riki":null,"Meepo":null}}'),
+        (2, '{"tick":2,"radar":{"Pudge":{"hooks":322},"Riki":"invisible","Meepo":[1,2,3]}}')
+    ) t(tick, report) ORDER BY tick
+) TO '${__TEST_DIR__}/draft_radar.ndjson' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '', ESCAPE '');
+
+statement ok
+CREATE VIEW reports AS
+SELECT tick, typeof(radar) AS detected, radar['Pudge'] AS pudge,
+       radar['Riki'] AS riki, json_array_length(radar['Meepo']) AS clones
+FROM read_ndjson('${__TEST_DIR__}/draft_radar.ndjson', sample_size = 1, map_inference_threshold = 3);
+
+onlyif duckdb
+query
+SELECT * FROM reports ORDER BY tick;
+----
+tick	detected	pudge	riki	clones
+1	MAP(VARCHAR, "NULL")	NULL	NULL	NULL
+2	MAP(VARCHAR, "NULL")	NULL	NULL	NULL
+
+skipif duckdb
+query
+SELECT * FROM reports ORDER BY tick;
+----
+tick	detected	pudge	riki	clones
+1	MAP(VARCHAR, JSON)	NULL	NULL	NULL
+2	MAP(VARCHAR, JSON)	{"hooks":322}	"invisible"	3

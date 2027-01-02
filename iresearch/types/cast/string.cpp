@@ -233,6 +233,7 @@ struct TextToStruct {
       }
     }
 
+    child_names.last_keys.resize(named ? children.size() : 0);
     Vector key_strings(LogicalType::VARCHAR);
     bool all_converted = SplitTexts(
       source, result, count, parameters, [&](idx_t row, const string_t& text) {

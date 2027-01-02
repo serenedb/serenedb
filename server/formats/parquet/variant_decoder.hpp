@@ -144,6 +144,7 @@ class VariantChildren {
  public:
   VariantChildren(const_data_ptr_t value, const_data_ptr_t end);
 
+  const_data_ptr_t End() const { return end; }
   idx_t Count() const { return count; }
   idx_t KeyId(idx_t i) const;
   const_data_ptr_t Child(idx_t i) const;

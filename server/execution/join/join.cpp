@@ -61,14 +61,12 @@ void PhysicalJoin::BuildJoinPipelines(Pipeline& current,
   auto& state = meta_pipeline.GetState();
   state.AddPipelineOperator(current, op);
 
-  // save the last added pipeline to set up dependencies later (in case we need
-  // to add a child pipeline)
-  std::vector<std::shared_ptr<Pipeline>> pipelines_so_far;
-  meta_pipeline.GetPipelines(pipelines_so_far, false);
-  auto& last_pipeline = *pipelines_so_far.back();
+  // save where the next pipeline is added to set up dependencies later (in case
+  // we need to add a child pipeline)
+  const auto begin = meta_pipeline.PipelineCount();
 
   std::vector<std::shared_ptr<Pipeline>> dependencies;
-  optional_ptr<MetaPipeline> last_child_ptr;
+  optional_idx first_child;
   if (build_rhs) {
     // on the RHS (build side), we construct a child MetaPipeline with this
     // operator as its sink
@@ -80,22 +78,22 @@ void PhysicalJoin::BuildJoinPipelines(Pipeline& current,
       // we don't just make the LHS pipeline depend on the RHS, but recursively
       // all LHS children too. this prevents breadth-first plan evaluation
       child_meta_pipeline.GetPipelines(dependencies, false);
-      last_child_ptr = meta_pipeline.GetLastChild();
+      first_child = meta_pipeline.ChildCount();
     }
   }
 
   // continue building the current pipeline on the LHS (probe side)
   op.children[0].get().BuildPipelines(current, meta_pipeline);
 
-  if (last_child_ptr) {
-    // the pointer was set, set up the dependencies
-    meta_pipeline.AddRecursiveDependencies(dependencies, *last_child_ptr);
+  if (first_child.IsValid()) {
+    meta_pipeline.AddRecursiveDependencies(dependencies,
+                                           first_child.GetIndex());
   }
 
   switch (op.type) {
     case PhysicalOperatorType::POSITIONAL_JOIN:
       // Positional joins are always outer
-      meta_pipeline.CreateChildPipeline(current, op, last_pipeline);
+      meta_pipeline.CreateChildPipeline(current, op, begin);
       return;
     case PhysicalOperatorType::CROSS_PRODUCT:
       return;
@@ -106,7 +104,7 @@ void PhysicalJoin::BuildJoinPipelines(Pipeline& current,
   // Join can become a source operator if it's RIGHT/OUTER, or if the hash join
   // goes out-of-core
   if (downCast<PhysicalJoin>(op).IsSource()) {
-    meta_pipeline.CreateChildPipeline(current, op, last_pipeline);
+    meta_pipeline.CreateChildPipeline(current, op, begin);
   }
 }
 

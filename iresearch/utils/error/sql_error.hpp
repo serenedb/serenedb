@@ -36,6 +36,7 @@ struct SqlErrorData {
   int cursorpos{-1};
   int cursorlen{};
   bool remote{};
+  uint16_t http_status{};
   std::string errmsg;
   std::string errdetail;
   std::string errhint;

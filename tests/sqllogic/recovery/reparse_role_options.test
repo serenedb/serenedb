@@ -17,7 +17,7 @@ statement ok
 CREATE INDEX "missed hooks" ON predictions USING inverted (hero);
 
 statement ok
-SET sdb_faults = 'verify_statement_reparse';
+SET GLOBAL sdb_faults = 'verify_statement_reparse';
 
 statement ok
 ALTER ROLE chinchopa WITH CREATEDB NOLOGIN CONNECTION LIMIT 5;
@@ -175,7 +175,7 @@ statement ok
 DROP OWNED BY pudge CASCADE;
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT count(*) AS predictions_left FROM pg_class WHERE relname IN ('predictions', 'missed hooks');

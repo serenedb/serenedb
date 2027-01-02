@@ -28,6 +28,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -51,7 +52,7 @@ enum class Normality : uint8_t {
 inline constexpr size_t STRIP_MODE =
   static_cast<size_t>(NormalizationForm::NFKC_CF) + 1;
 
-extern const std::array<irs::analysis::classify::NibbleClasses, STRIP_MODE + 1>
+extern const std::array<irs::ByteClassifier, STRIP_MODE + 1>
   UNSAFE_LEAD_CLASSES;
 
 class Normalizer {
@@ -91,7 +92,7 @@ class Normalizer {
     if (!irs::simd::AnyHighBit(block)) {
       return Normality::CLEAN;
     }
-    const auto unsafe = classify::ClassifyNibbleClassesBlock(
+    const auto unsafe = classify::ClassifyInSetBlock(
       block, UNSAFE_LEAD_CLASSES[static_cast<size_t>(form)]);
     return unsafe == 0
              ? Normality::CLEAN

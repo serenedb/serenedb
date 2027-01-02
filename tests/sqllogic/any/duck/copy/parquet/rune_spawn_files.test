@@ -1,0 +1,38 @@
+control substitution on
+
+statement ok
+SET SESSION dynamic_or_filter_threshold = 0;
+
+statement ok
+COPY (
+    SELECT 'Pudge' AS hero, i::SMALLINT AS minute, i % 2 AS side
+    FROM range(8192) t(i)
+) TO '${__TEST_DIR__}/replay' (FORMAT PARQUET, PARTITION_BY (side), FILENAME_PATTERN 'rune_{i}_{m}', ROW_GROUP_SIZE 2048);
+
+statement ok
+CREATE VIEW spawns AS
+SELECT hero, minute, filename FROM read_parquet('${__TEST_DIR__}/replay/*/*.parquet',
+    hive_partitioning = false, filename = true, schema = MAP {
+        'hero': {name: 'hero', type: 'VARCHAR', default_value: NULL},
+        'minute': {name: 'minute', type: 'BIGINT', default_value: NULL}
+    });
+
+query
+SELECT s.hero, s.minute, ends_with(s.filename, '_{m}.parquet') AS literal_suffix
+FROM spawns s JOIN (VALUES (7::BIGINT), (322), (4097)) rune(minute) USING (minute)
+ORDER BY minute;
+----
+hero	minute	literal_suffix
+Pudge	7	t
+Pudge	322	t
+Pudge	4097	t
+
+query
+SELECT count(*) AS pickups, min(s.minute) AS first_spawn, max(s.minute) AS last_spawn
+FROM spawns s JOIN range(3000, 3200, 2) haste(minute) USING (minute);
+----
+pickups	first_spawn	last_spawn
+100	3000	3198
+
+statement ok
+RESET dynamic_or_filter_threshold;

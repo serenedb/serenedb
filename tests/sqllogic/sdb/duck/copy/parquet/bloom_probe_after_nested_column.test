@@ -1,0 +1,48 @@
+control substitution on
+
+# A row group has a column chunk for every leaf, so the chunk of x isn't the second one.
+
+statement ok
+COPY (SELECT {'a': i % 10, 'b': i % 10 + 100} AS s, (i % 10) * 2 AS x FROM range(20480) t(i))
+TO '${__TEST_DIR__}/bloom_after_nested.parquet' (FORMAT parquet, ROW_GROUP_SIZE 2048, WRITE_BLOOM_FILTER true);
+
+query
+SELECT column_id, bool_and(bloom_filter_offset IS NOT NULL) AS has_filter
+FROM parquet_metadata('${__TEST_DIR__}/bloom_after_nested.parquet')
+GROUP BY column_id
+ORDER BY column_id;
+----
+column_id	has_filter
+0	t
+1	t
+2	t
+
+query
+SELECT bool_or(bloom_filter_excludes) AS excludes
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_after_nested.parquet', 'x', 18);
+----
+excludes
+f
+
+query
+SELECT bool_and(bloom_filter_excludes) AS excludes
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_after_nested.parquet', 'x', 7);
+----
+excludes
+t
+
+# A nested column has no Bloom filter of its own
+query
+SELECT bool_or(bloom_filter_excludes) AS excludes
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_after_nested.parquet', 's', {'a': 50, 'b': 50});
+----
+excludes
+f
+
+query
+SELECT count(*) FILTER (WHERE x = 18) AS stored, count(*) FILTER (WHERE x = 7) AS missing
+FROM read_parquet('${__TEST_DIR__}/bloom_after_nested.parquet')
+WHERE x IN (7, 18);
+----
+stored	missing
+2048	0

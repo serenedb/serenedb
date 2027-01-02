@@ -1,0 +1,26 @@
+statement ok
+CREATE TABLE things AS
+SELECT i % 4 AS g,
+       CASE WHEN i % 4 > 0 THEN i::UBIGINT END AS u,
+       CASE WHEN i % 4 > 0 THEN [i * 7 % 5, i] END AS l,
+       i * 3 % 7 > 3 AS b
+FROM range(20) t(i);
+
+query
+SELECT g,
+       quantile_disc(u, 0.5) AS number,
+       quantile_disc(u, [1, 0, 0.5, 0]) AS numbers,
+       quantile_disc(u, [-1, -0.3]) AS falling,
+       quantile_disc(l, 0.5) AS pair,
+       quantile_disc(l, [0.9, 0.1]) AS pairs,
+       quantile_disc(l, -0.2) AS high_pair,
+       quantile_disc(b, [0, 1]) AS flags
+FROM things
+GROUP BY g
+ORDER BY g;
+----
+g	number	numbers	falling	pair	pairs	high_pair	flags
+0	NULL	NULL	NULL	NULL	NULL	NULL	{f,t}
+1	9	{17,1,9,1}	{1,13}	{2,1}	{{4,17},{0,5}}	{4,17}	{f,t}
+2	10	{18,2,10,2}	{2,14}	{2,6}	{{4,2},{0,10}}	{4,2}	{f,t}
+3	11	{19,3,11,3}	{3,15}	{2,11}	{{4,7},{0,15}}	{4,7}	{f,t}

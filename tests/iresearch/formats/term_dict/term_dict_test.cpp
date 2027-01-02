@@ -1725,6 +1725,49 @@ TEST_P(TermDictTest, keys_skipped_across_restarts_materialize) {
   }
 }
 
+TEST_P(TermDictTest, cursors_jump_to_the_last_key_of_a_block) {
+  std::vector<Field> fields;
+  fields.push_back(
+    {.id = 1, .entries = MakeEntries(Words(10000, 19)), .sample = false});
+  fields.push_back({.id = 2, .entries = MakeEntries(Words(10000, 19))});
+  std::mt19937_64 rng{19};
+  for (const uint32_t width : {5, 8, 16}) {
+    std::vector<irs::bstring> keys;
+    for (size_t i = 0; i != 10000; ++i) {
+      irs::bstring key(width, irs::byte_type{0});
+      for (auto& byte : key) {
+        byte = static_cast<irs::byte_type>(rng());
+      }
+      keys.push_back(std::move(key));
+    }
+    fields.push_back({.id = width, .entries = MakeEntries(std::move(keys))});
+  }
+  Write(fields);
+  for (const auto& field : fields) {
+    SCOPED_TRACE(testing::Message("field ") << field.id);
+    const auto& impl = Blocks(*Get(field));
+    ASSERT_LT(2, impl.Blocks());
+    irs::term_dict::PinnedRange pinned;
+    irs::term_dict::BlockCursor walking{impl.Fsst()};
+    irs::term_dict::BlockCursor jumping{impl.Fsst()};
+    for (uint32_t block = 0; block != impl.Blocks(); ++block) {
+      SCOPED_TRACE(testing::Message("block ") << block);
+      const auto bytes = impl.Block(block, pinned);
+      walking.Open(bytes, irs::term_dict::kNoEntry);
+      do {
+        walking.Next();
+      } while (!walking.AtEnd());
+      jumping.Open(bytes, irs::term_dict::kNoEntry);
+      jumping.Next();
+      for (int repeat = 0; repeat != 2; ++repeat) {
+        jumping.Last();
+        ASSERT_EQ(walking.Entry(), jumping.Entry());
+        ASSERT_EQ(walking.Key(), jumping.Key());
+      }
+    }
+  }
+}
+
 TEST_P(TermDictTest, many_blocks) {
   const Field fields[]{{.id = 2, .entries = MakeEntries(Words(60000, 7))}};
   Write(fields);

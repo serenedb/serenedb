@@ -1,0 +1,33 @@
+statement ok
+CREATE TABLE mmr (hero TEXT, before_match INTEGER, after_match INTEGER);
+
+statement count 5
+INSERT INTO mmr VALUES ('Pudge', 310, 322), ('Riki', 321, 322), ('Rubick', 322, 310), ('Chinchopa', 322, 334), ('Techies', 350, 348);
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT hero, after_match - before_match AS swing
+FROM mmr
+WHERE after_match - before_match > -12 AND after_match - before_match <= 12
+ORDER BY hero;
+----
+hero	swing
+Chinchopa	12
+Pudge	12
+Riki	1
+Techies	-2
+
+query
+SELECT hero, before_match FROM mmr
+WHERE before_match >= 321 AND before_match < 350
+ORDER BY hero;
+----
+hero	before_match
+Chinchopa	322
+Riki	321
+Rubick	322
+
+statement ok
+RESET sdb_faults;

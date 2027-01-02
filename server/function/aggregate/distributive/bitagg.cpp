@@ -26,18 +26,23 @@ using BitStateOf =
   ReduceState<std::conditional_t<sizeof(T) == sizeof(hugeint_t), T,
                                  typename MakeUnsigned<T>::type>>;
 
-struct BitXorOperation : public ReduceAggregate<BitXor> {
-  using ReduceAggregate<BitXor>::UpdateClusteredLocal;
+struct BitAndOperation : public ReduceAggregate<BitAnd> {};
+struct BitOrOperation : public ReduceAggregate<BitOr> {};
 
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
-                                   idx_t count) {
-    if ((count & 1) != 0) {
-      ReduceAggregate<BitXor>::template UpdateClusteredLocal<INPUT_TYPE>(local,
-                                                                         input);
-    } else if (count != 0 && !local.is_set) {
-      local.value = decltype(local.value)(0);
-      local.is_set = true;
+struct BitXorOperation : public ReduceAggregate<BitXor> {
+  template<typename T>
+  static T InsteadOfNull(T) {
+    return T(0);
+  }
+
+  template<typename STATE, typename INPUT_TYPE>
+  static void ReduceRepeated(STATE& state, const INPUT_TYPE& input,
+                             idx_t count) {
+    if (count % 2 != 0) {
+      Reduce(state, input);
+    } else if (count != 0 && !state.is_set) {
+      state.value = decltype(state.value)(0);
+      state.is_set = true;
     }
   }
 };
@@ -150,14 +155,23 @@ AggregateFunctionSet BitAggregates() {
   return result;
 }
 
+AggregateFunctionSet IgnoreRepeats(AggregateFunctionSet functions) {
+  functions.ApplyToFunctions([](AggregateFunction& function) {
+    function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+    function.SetDistinctDependent(
+      AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
+  });
+  return functions;
+}
+
 }  // namespace
 
 AggregateFunctionSet BitAndFun::GetFunctions() {
-  return BitAggregates<ReduceAggregate<BitAnd>, BitStringAndOperation>();
+  return IgnoreRepeats(BitAggregates<BitAndOperation, BitStringAndOperation>());
 }
 
 AggregateFunctionSet BitOrFun::GetFunctions() {
-  return BitAggregates<ReduceAggregate<BitOr>, BitStringOrOperation>();
+  return IgnoreRepeats(BitAggregates<BitOrOperation, BitStringOrOperation>());
 }
 
 AggregateFunctionSet BitXorFun::GetFunctions() {

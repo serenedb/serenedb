@@ -573,15 +573,10 @@ void HashResults(std::vector<QueryResult>& results) {
 }
 
 std::string SerializeResults(const std::vector<QueryResult>& results) {
-  // Drive the templated reflection-based writer through `sdb::utils::JsonSink`
-  // (sdb::utils::JsonBuilder), emitting JSON text directly without an
-  // intermediate builder + slice round-trip.
-  sdb::utils::JsonBuilder sb(1024);
-  {
-    sdb::utils::JsonSink sink{sb};
-    irs::utils::WriteObject(sink, results);
-  }
-  return std::string{sb.View()};
+  // Drive the templated reflection-based writer through `sdb::utils::JsonSink`,
+  // emitting JSON text directly without an intermediate builder + slice
+  // round-trip.
+  return sdb::utils::ToJson(results);
 }
 
 std::vector<QueryResult> DeserializeResults(std::string_view json_str) {

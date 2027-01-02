@@ -11,66 +11,45 @@
 
 #include "server/planner/bound_parameter_map.hpp"
 
+#include <memory>
+#include <utility>
+
+#include "iresearch/utils/debug/assert.hpp"
 #include "server/parser/expression/parameter.hpp"
 #include "server/planner/expression/parameter.hpp"
 
 namespace duckdb {
 
-LogicalType BoundParameterMap::GetReturnType(const Identifier& identifier) {
-  D_ASSERT(!identifier.empty());
-  auto it = parameter_data.find(identifier);
-  if (it != parameter_data.end()) {
-    return it->second.return_type;
-  }
-  // fall back to caller-supplied type hint (e.g. PG OID at Parse).
-  if (parameter_type_hints) {
-    auto hint_it = parameter_type_hints->find(identifier);
-    if (hint_it != parameter_type_hints->end()) {
-      return hint_it->second;
-    }
-  }
-  return LogicalTypeId::UNKNOWN;
+LogicalType BoundParameterMap::GetReturnType(
+  const Identifier& identifier) const {
+  const auto it = arguments.find(identifier);
+  return it == arguments.end() ? Hint(identifier) : it->second.return_type;
 }
 
-std::shared_ptr<BoundParameterData> BoundParameterMap::CreateOrGetData(
-  const Identifier& identifier) {
-  auto& data = parameters[identifier];
-  if (!data) {
-    data = std::make_shared<BoundParameterData>();
-    data->return_type = GetReturnType(identifier);
-  }
-  return data;
+LogicalType BoundParameterMap::Hint(const Identifier& identifier) const {
+  SDB_ASSERT(!identifier.empty());
+  const auto it = hints.find(identifier);
+  return it == hints.end() ? LogicalTypeId::UNKNOWN : it->second;
 }
 
 std::unique_ptr<BoundParameterExpression>
 BoundParameterMap::BindParameterExpression(ParameterExpression& expr) {
-  auto& identifier = expr.Identifier();
-  D_ASSERT(!parameter_data.count(identifier));
-
-  // No value has been supplied yet,
-  // We return a shared pointer to an object that will get populated with a
-  // Value later When the BoundParameterExpression gets executed, this will be
-  // used to get the corresponding value
-  auto param_data = CreateOrGetData(identifier);
-  auto bound_expr = std::make_unique<BoundParameterExpression>(identifier);
-
-  bound_expr->ParameterDataMutable() = param_data;
-  bound_expr->SetAlias(expr.GetAlias());
-
-  auto param_type = param_data->return_type;
-  auto identifier_type = GetReturnType(identifier);
-
-  // we found a type for this bound parameter, but now we found another
-  // occurrence with the same identifier, a CAST around this consecutive
-  // occurrence might swallow the unknown type of this consecutive occurrence,
-  // then, if we do not rebind, we potentially have unknown data types during
-  // execution
-  if (identifier_type == LogicalType::UNKNOWN &&
-      param_type != LogicalType::UNKNOWN) {
+  const auto& identifier = expr.Identifier();
+  SDB_ASSERT(!arguments.contains(identifier));
+  auto identifier_type = Hint(identifier);
+  const auto [it, inserted] = bindings.try_emplace(identifier);
+  auto& data = it->second;
+  if (inserted) {
+    data = std::make_shared<BoundParameterData>();
+    data->return_type = identifier_type;
+  } else if (identifier_type == LogicalType::UNKNOWN &&
+             data->return_type != LogicalType::UNKNOWN) {
     rebind = true;
   }
-
-  bound_expr->SetReturnType(identifier_type);
+  auto bound_expr = std::make_unique<BoundParameterExpression>(identifier);
+  bound_expr->ParameterDataMutable() = data;
+  bound_expr->SetAlias(expr.GetAlias());
+  bound_expr->SetReturnType(std::move(identifier_type));
   return bound_expr;
 }
 

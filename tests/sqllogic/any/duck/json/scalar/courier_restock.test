@@ -1,0 +1,27 @@
+statement ok
+CREATE TABLE courier(hero VARCHAR, bag VARCHAR);
+
+statement ok
+INSERT INTO courier VALUES
+    ('Pudge', '{"quick/buy":["Blink","Dust"],"gold":322}'),
+    ('Riki', '{"quick/buy":[],"gold":0}');
+
+query
+SELECT hero,
+       json_extract_string(json_set(bag, '/quick~1buy/-', '"Ward"'), ['/quick~1buy/0', '/quick~1buy/2', '/gold'])[1] AS first_item,
+       json_extract_string(json_set(bag, '/quick~1buy/-', '"Ward"'), ['/quick~1buy/0', '/quick~1buy/2', '/gold'])[2] AS third_item,
+       json_extract_string(json_set(bag, '/quick~1buy/-', '"Ward"'), ['/quick~1buy/0', '/quick~1buy/2', '/gold'])[3] AS gold
+FROM courier ORDER BY hero;
+----
+hero	first_item	third_item	gold
+Pudge	Blink	Ward	322
+Riki	Ward	NULL	0
+
+query
+SELECT hero, json_set(bag, '/quick~1buy/0', '"Smoke"') AS swapped,
+       json_set(bag, '/quick~1buy/-', '"Smoke"') AS appended
+FROM courier ORDER BY hero;
+----
+hero	swapped	appended
+Pudge	{"quick/buy":["Smoke","Dust"],"gold":322}	{"quick/buy":["Blink","Dust","Smoke"],"gold":322}
+Riki	{"quick/buy":["Smoke"],"gold":0}	{"quick/buy":["Smoke"],"gold":0}

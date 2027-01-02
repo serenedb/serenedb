@@ -1,0 +1,34 @@
+statement ok
+CREATE FUNCTION spawn_meepos(copies INTEGER) RETURNS SETOF INTEGER LANGUAGE sql AS $$
+    SELECT n::INTEGER FROM generate_series(1, copies) t(n)
+$$;
+
+query
+SELECT hero, spawn_meepos(copies) AS clone
+FROM (VALUES (3, 'Meepo'), (0, 'Rubick'), (1, 'Pudge')) t(copies, hero)
+ORDER BY hero, clone;
+----
+hero	clone
+Meepo	1
+Meepo	2
+Meepo	3
+Pudge	1
+
+onlyif serenedb
+statement error
+SELECT unnest([spawn_meepos(3)]);
+----
+db error: ERROR: Nested UNNEST calls are not supported - use UNNEST(x, recursive := true) to unnest multiple levels
+
+
+onlyif serenedb
+statement error
+SELECT count(*) FROM range(2) GROUP BY TRY(spawn_meepos(3));
+----
+db error: ERROR: UNNEST not supported here
+
+
+statement error
+SELECT spawn_meepos(missing_clone);
+----
+<REGEX>:^db error: ERROR: (?:Referenced column "missing_clone" was not found because the FROM clause is missing|column "missing_clone" does not exist).*

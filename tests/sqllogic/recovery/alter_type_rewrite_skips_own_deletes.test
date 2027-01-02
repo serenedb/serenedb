@@ -15,7 +15,7 @@ DELETE FROM atro WHERE id = 1;
 
 
 statement ok
-SET sdb_faults = 'search_backfill_rewrites_all';
+SET GLOBAL sdb_faults = 'search_backfill_rewrites_all';
 
 
 statement ok
@@ -47,7 +47,7 @@ COMMIT;
 
 
 statement ok
-SET sdb_faults = '-search_backfill_rewrites_all';
+SET GLOBAL sdb_faults = '-search_backfill_rewrites_all';
 
 
 query

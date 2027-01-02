@@ -1,0 +1,67 @@
+query
+SELECT id, timezone('UTC', try_strptime(s, '%Y-%m-%d %z')) AS at_utc
+FROM (VALUES (1, '2024-01-01 +05:30 '),
+             (2, '2024-01-01 +05:30junk'),
+             (3, '2024-01-01 +05:'),
+             (4, '2024-01-01 -01:5'),
+             (5, '2024-01-01 -03:30:'),
+             (6, '2024-01-01 -03:30:01'),
+             (7, '2024-01-01  '),
+             (8, '2024-01-01 +05:30'),
+             (9, '2024-01-01 +0530'),
+             (10, '2024-01-01 +05'),
+             (11, '2024-01-01 0530'),
+             (12, '2024-01-01 +'),
+             (13, '2024-01-01 +0x'),
+             (14, '2024-01-01 +xx'),
+             (15, '2024-01-01'),
+             (16, '2024-01-01+05')) t(id, s)
+ORDER BY id;
+----
+id	at_utc
+1	2023-12-31 18:30:00
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	2024-01-01 03:30:01
+7	NULL
+8	2023-12-31 18:30:00
+9	2023-12-31 18:30:00
+10	2023-12-31 19:00:00
+11	NULL
+12	NULL
+13	NULL
+14	NULL
+15	NULL
+16	NULL
+
+
+query
+SELECT z, timezone('UTC', strptime('2024-01-01 ' || z, '%Y-%m-%d %Z')) AS at_utc
+FROM (VALUES ('EST+05'), ('GMT+05'), ('UTC+05'), ('UTC')) t(z)
+ORDER BY z;
+----
+z	at_utc
+EST+05	2024-01-01 05:00:00
+GMT+05	2023-12-31 19:00:00
+UTC	2024-01-01 00:00:00
+UTC+05	2023-12-31 19:00:00
+
+
+query
+SELECT try_strptime('date2024-1', 'date%Y-%-d') AS ordinary,
+       try_strptime('infinity', 'infinity%Y') AS positive,
+       try_strptime('-infinity', '-infinity%Y') AS negative,
+       try_strptime('epoch', 'epoch%Y') AS epoch,
+       try_strptime('infinity2024', 'infinity%Y') AS positive_suffix,
+       try_strptime('-infinity2024', '-infinity%Y') AS negative_suffix;
+----
+ordinary	positive	negative	epoch	positive_suffix	negative_suffix
+2024-01-01 00:00:00	infinity	-infinity	1970-01-01 00:00:00	NULL	NULL
+
+
+statement error
+SELECT try_strptime('2024', '%Y%-');
+----
+db error: ERROR: Failed to parse format specifier %Y%-: Unrecognized format for strftime/strptime: %-

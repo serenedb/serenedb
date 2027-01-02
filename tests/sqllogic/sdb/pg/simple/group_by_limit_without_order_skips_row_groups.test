@@ -43,6 +43,48 @@ groups	are_whole
 5	t
 
 statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE scattered (wide BIGINT, narrow INTEGER) WITH (row_group_size = 2048, compaction_interval = 0)
+
+loop part 0 40
+
+statement ok
+INSERT INTO scattered SELECT (hash(i) >> 1)::BIGINT, (hash(i * 3) % 30000)::INTEGER FROM range(${part} * 4096, (${part} + 1) * 4096) r(i)
+
+endloop
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT wide, count(*) FROM scattered GROUP BY wide LIMIT 5
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    STREAMING_LIMIT (est=5, rows=5) Limit: 5
+      HASH_GROUP_BY (est=103566, rows=5) Groups: #0; Aggregates: count_star(); Group Limit: 5
+        TABLE_SCAN (est=163840, rows=7) Table: scattered; Projections: wide
+          Index Filter Prepare: Segments: 40 of 40
+          Column Filter:
+            Dynamic Column {Field: wide; Check: optional: Dynamic Filter (wide <= ?)}
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT narrow, count(*) FROM scattered GROUP BY narrow LIMIT 5
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    STREAMING_LIMIT (est=5, rows=5) Limit: 5
+      PERFECT_HASH_GROUP_BY (est=29872, rows=5) Groups: #0; Aggregates: count_star(); Group Limit: 5
+        TABLE_SCAN (est=163840, rows=23) Table: scattered; Projections: narrow
+          Index Filter Prepare: Segments: 40 of 40
+          Column Filter:
+            Dynamic Column {Field: narrow; Check: optional: Dynamic Filter (narrow <= ?)}
+
+statement ok
+SET threads = 16
+
+statement ok
 CREATE TABLE many_segments (spread DOUBLE, close INTEGER, rising BIGINT, falling BIGINT, day DATE, name TEXT, small SMALLINT, price DECIMAL(18,2), i BIGINT) WITH (row_group_size = 2048, compaction_interval = 0)
 
 loop part 0 40

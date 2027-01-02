@@ -123,6 +123,7 @@ void PhysicalPerfectHashAggregate::LimitGroups(const idx_t limit,
   group_limit.limit = limit;
   group_limit.columns = {column};
   group_limit.order = {order};
+  group_limit.filter->returns_least_keys = true;
 }
 
 //===--------------------------------------------------------------------===//

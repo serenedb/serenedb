@@ -598,22 +598,25 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
   if (_adaptive) {
     timing = _adaptive->BeginFilter();
   }
-  Col* failed = nullptr;
+  bool failed = false;
   for (duckdb::idx_t i = 0; i < _movable && survivors != 0; ++i) {
     const bool timed = _adaptive && i < _adaptive->GetPermutation().size();
     auto& f = _cols[_order[timed ? _adaptive->GetPermutation()[i] : i]];
-    f.state->speculative = f.state->can_throw && i + 1 < _movable;
+    f.state->speculative = f.state->can_throw && (failed || i + 1 < _movable);
     survivors = Apply(f, anchor, span, sel, survivors, output);
-    if (std::exchange(f.state->failed, false)) {
-      failed = &f;
-    }
+    failed |= f.state->failed;
   }
   if (failed) {
-    failed->state->has_failed = true;
-    OrderFilters();
-    if (survivors != 0) {
-      survivors = ApplyAgain(*failed, span, sel, survivors, output);
+    for (auto& f : _cols) {
+      if (!std::exchange(f.state->failed, false)) {
+        continue;
+      }
+      f.state->has_failed = true;
+      if (survivors != 0) {
+        survivors = ApplyAgain(f, span, sel, survivors, output);
+      }
     }
+    OrderFilters();
   }
   for (duckdb::idx_t i = _movable; i < _order.size() && survivors != 0; ++i) {
     auto& f = _cols[_order[i]];

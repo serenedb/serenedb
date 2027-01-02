@@ -185,6 +185,50 @@ statement ok
 DROP TABLE td_col
 
 
+# Every condition that fails on an excluded row still applies to the other rows.
+statement ok
+CREATE TABLE td_fail(id INTEGER PRIMARY KEY, body VARCHAR, a VARCHAR, b VARCHAR, c VARCHAR, d VARCHAR, kind VARCHAR)
+
+statement ok
+INSERT INTO td_fail VALUES (1, 'apple', '1', '1', '1', '1', 'int'), (2, 'pear', 'abc', 'xyz', 'abc', '0', 'name'), (3, 'pear', '9', '0', '9', 'xyz', 'int'), (4, 'pear', '0', '9', '0', '9', 'int')
+
+statement ok
+CREATE INDEX td_fail_idx ON td_fail USING inverted(body td_simple)
+
+query
+SELECT list_sort(ts_dict_agg(body)) AS terms FROM td_fail_idx WHERE CAST(a AS INTEGER) < 3 AND CAST(b AS INTEGER) < 3 AND kind <> 'name'
+----
+terms
+{apple}
+
+query
+SELECT list_sort(ts_dict_agg(body)) AS terms FROM td_fail_idx WHERE CAST(b AS INTEGER) < 3 AND CAST(a AS INTEGER) < 3 AND kind <> 'name'
+----
+terms
+{apple}
+
+query
+SELECT list_sort(ts_dict_agg(body)) AS terms FROM td_fail_idx WHERE CAST(c AS INTEGER) < 3 AND kind <> 'name' AND CAST(d AS INTEGER) < 3
+----
+terms
+{apple}
+
+query
+SELECT list_sort(ts_dict_agg(body)) AS terms FROM td_fail_idx WHERE kind <> 'name' AND CAST(a AS INTEGER) < 3 AND CAST(b AS INTEGER) < 3
+----
+terms
+{apple}
+
+statement error
+SELECT list_sort(ts_dict_agg(body)) AS terms FROM td_fail_idx WHERE CAST(a AS INTEGER) < 3 AND CAST(b AS INTEGER) < 3
+----
+<REGEX>:.*Could not convert string 'abc' to INT32.*
+
+
+statement ok
+DROP TABLE td_fail
+
+
 # Patterns DuckDB pushes only as a prefix range still filter the documents.
 statement ok
 CREATE TABLE td_like(id INTEGER PRIMARY KEY, body VARCHAR, s VARCHAR, cat VARCHAR NOT NULL)

@@ -5,7 +5,7 @@ statement ok
 CREATE TABLE nli_t (id INTEGER, s nli_state, t TEXT);
 
 statement ok
-CREATE INDEX nli_i ON nli_t USING inverted (id, s, (s::TEXT), (s::TEXT || '!'), (COALESCE(s, 'new')) included());
+CREATE INDEX nli_i ON nli_t USING inverted (id, (s::TEXT), (s::TEXT || '!'), (COALESCE(s, 'new')) included());
 
 statement ok
 CREATE UNIQUE INDEX nli_u ON nli_t ((t::nli_state), (id + 0));
@@ -66,6 +66,9 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM nli_t WHERE (s::TEXT || '!') = 'gone!';
 ----
 QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: nli_t; Projections: id
+  Index Filter:
+    Term {Field: (CAST(s AS text) || '!')(string); Value: gone!}
 
 statement ok
 VACUUM (COMPACT_TABLE) nli_t;

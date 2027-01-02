@@ -1,0 +1,35 @@
+statement ok
+CREATE TABLE voice_lines (hero TEXT);
+
+statement count 3
+INSERT INTO voice_lines VALUES ('Pudge'), ('Riki'), (NULL);
+
+onlyif serenedb
+statement ok
+SET SESSION enable_optimizer = false;
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL)
+SELECT cast_to_type(hero, union_value(speaker := 'Silencer' COLLATE nocase))
+FROM voice_lines;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The nested value type has no SQL constructor
+
+
+query
+SELECT union_tag(line) AS channel, union_extract(line, 'speaker') AS speaker,
+       union_extract(line, 'speaker') = 'PUDGE' AS is_pudge
+FROM (
+    SELECT cast_to_type(hero, union_value(speaker := 'Silencer' COLLATE nocase)) AS line
+    FROM voice_lines
+) chat
+ORDER BY speaker NULLS LAST;
+----
+channel	speaker	is_pudge
+speaker	Pudge	t
+speaker	Riki	f
+speaker	NULL	NULL
+
+statement ok
+DROP TABLE voice_lines;

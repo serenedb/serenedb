@@ -1,0 +1,53 @@
+control substitution on
+
+foreach replay,offset,patch zero_precision,1805,00 excess_scale,1805,01 excess_precision,1805,27 negative_scale,1809,ffffffff
+
+statement count 1
+COPY (SELECT overlay(content placing '\x${patch}'::bytea from ${offset})
+      FROM read_blob('${TEST_RESOURCES}/duckdb/data/arrow/arrow-testing/arrow-ipc-stream/integration/1.0.0-littleendian/generated_decimal.stream'))
+TO '${__TEST_DIR__}/${replay}.arrows' (FORMAT blob);
+
+endloop
+
+statement error
+SELECT f0 AS bounty FROM read_arrow('${__TEST_DIR__}/zero_precision.arrows');
+----
+db error: ERROR: Unsupported Internal Arrow Type for Decimal d:0,2
+
+
+statement error
+SELECT f0 AS bounty FROM read_arrow('${__TEST_DIR__}/excess_scale.arrows');
+----
+db error: ERROR: Unsupported Internal Arrow Type for Decimal d:1,2
+
+
+statement error
+SELECT f0 AS bounty FROM read_arrow('${__TEST_DIR__}/excess_precision.arrows');
+----
+db error: ERROR: Unsupported Internal Arrow Type for Decimal d:39,2
+
+
+statement error
+SELECT f0 AS bounty FROM read_arrow('${__TEST_DIR__}/negative_scale.arrows');
+----
+db error: ERROR: Arrow IPC: the format "d:3,-1" is not supported
+
+
+statement count 1
+COPY (SELECT overlay(content placing '\x0000'::bytea from 71)
+      FROM read_blob('${TEST_RESOURCES}/duckdb/data/arrow/arrow_js_dictionary.arrow'))
+TO '${__TEST_DIR__}/missing_bounty_data.arrow' (FORMAT blob);
+
+query
+SELECT id AS pick FROM read_arrow('${__TEST_DIR__}/missing_bounty_data.arrow') ORDER BY pick;
+----
+pick
+1
+2
+3
+4
+
+statement error
+SELECT cat AS squad FROM read_arrow('${__TEST_DIR__}/missing_bounty_data.arrow');
+----
+db error: ERROR: Arrow IPC: a dictionary batch has no data

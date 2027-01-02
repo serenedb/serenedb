@@ -1,0 +1,18 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+query
+WITH wards AS (
+    SELECT '01030000000100000000000000'::geometry AS expired,
+           'POLYGON ((0 0,4 0,4 4,0 4,0 0))'::geometry AS active,
+           'POINT (7 2)'::geometry AS riki
+)
+SELECT ST_Distance(riki, active) AS gap,
+       ST_Distance(riki, expired) AS last_seen,
+       ST_Distance(expired, active) AS between_wards,
+       ST_DWithin(active, expired, 3) AS shared_vision
+FROM wards;
+----
+gap	last_seen	between_wards	shared_vision
+3	NULL	NULL	f

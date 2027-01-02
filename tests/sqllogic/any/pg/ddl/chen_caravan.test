@@ -1,0 +1,23 @@
+statement ok
+CREATE TABLE camps (id int PRIMARY KEY, spot text, next_camp int);
+
+statement count 3
+INSERT INTO camps VALUES (1, '(9,2)', 3), (2, '(4,8)', NULL), (3, '(1,6)', 2);
+
+statement ok
+CREATE RECURSIVE VIEW caravan (leg, waypoint, next_id) AS
+SELECT 1, spot, next_camp FROM camps WHERE id = 1
+UNION ALL
+SELECT route.leg + 1, c.spot, c.next_camp
+FROM caravan route JOIN camps c ON c.id = route.next_id;
+
+statement ok
+ALTER TABLE camps RENAME COLUMN spot TO ward;
+
+query
+SELECT leg, waypoint::tid AS destination FROM caravan ORDER BY leg;
+----
+leg	destination
+1	(9,2)
+2	(1,6)
+3	(4,8)

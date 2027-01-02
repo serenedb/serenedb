@@ -1,0 +1,44 @@
+control substitution on
+
+statement count 2
+COPY (VALUES ('Pudge', 0), ('Chinchopa', 3)) TO '${__TEST_DIR__}/early.parquet' (FORMAT parquet);
+
+statement count 2
+COPY (VALUES ('Pudge', 2), ('Chinchopa', 1)) TO '${__TEST_DIR__}/late.parquet' (FORMAT parquet);
+
+statement ok
+CREATE VIEW hook_archive(hero, hits) AS
+SELECT * FROM read_parquet(['${__TEST_DIR__}/early.parquet', '${__TEST_DIR__}/late.parquet']);
+
+query
+SELECT hero, hits FROM hook_archive WHERE hits > 1 ORDER BY hero;
+----
+hero	hits
+Chinchopa	3
+Pudge	2
+
+onlyif serenedb
+statement ok
+CREATE INDEX double_hooks ON hook_archive USING inverted(hits);
+
+onlyif serenedb
+query
+SELECT count(*) AS clips FROM double_hooks WHERE hits > 1;
+----
+clips
+2
+
+onlyif serenedb
+statement error
+SELECT hero FROM double_hooks WHERE hits > 1;
+----
+db error: ERROR: materialising real columns from this view-backed inverted index is not yet supported -- view body must be a simple `SELECT * FROM <reader>(literal_args)` over a recognised fast-path source (read_parquet/csv/json/...)
+HINT: A table on another server needs a primary key, or the index WITH (key_columns = '...').
+
+
+onlyif serenedb
+statement ok
+DROP INDEX double_hooks;
+
+statement ok
+DROP VIEW hook_archive;

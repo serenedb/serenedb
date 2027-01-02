@@ -1,0 +1,8 @@
+query
+SELECT normalize_tokens('Ĳsvogel', locale := 'nl_NL', form := 'nfkc_cf', case := 'upper')[1] AS ice_bird,
+       normalize_tokens('Ĳsvogel', locale := '', form := 'nfkc_cf')[1] AS folded,
+       normalize_tokens('Chínchöpá', locale := '', case := 'lower', accent := false,
+                        keep_marks := [NULL, 'U+0301', ''])[1] AS player;
+----
+ice_bird	folded	player
+IJSVOGEL	ijsvogel	chínchopá

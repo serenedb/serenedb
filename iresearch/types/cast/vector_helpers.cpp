@@ -60,7 +60,7 @@ static string_t HandleString(Vector& vec, std::string_view text) {
       }
       if constexpr (RESPECT_SCOPES) {
         if (!quoted && DuckDBListGrammar::Closer(c)) {
-          next = std::min(
+          next = std::min<idx_t>(
             DuckDBListGrammar::SkipGroup(text, at, [] { return true; }),
             text.size());
         }

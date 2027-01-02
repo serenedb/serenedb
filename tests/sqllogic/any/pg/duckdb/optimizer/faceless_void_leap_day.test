@@ -1,0 +1,39 @@
+statement ok
+CREATE TABLE time_walk(hero TEXT, landed TIMESTAMP);
+
+statement count 5
+INSERT INTO time_walk VALUES
+    ('Weaver', '2024-02-28 23:59:59.999999'),
+    ('Faceless Void', '2024-02-29 00:00:00'),
+    ('Rubick', '2024-02-29 23:59:59.999999'),
+    ('Pudge', '2024-03-01 00:00:00'),
+    ('Riki', NULL);
+
+query
+SELECT hero FROM time_walk
+WHERE landed::DATE = make_timestamp(2024, 2, 29, 12, 0, 0)::DATE
+ORDER BY landed;
+----
+hero
+Faceless Void
+Rubick
+
+statement error
+SELECT hero FROM time_walk
+WHERE landed::DATE = make_timestamp(2023, 2, 29, 12, 0, 0)::DATE;
+----
+db error: ERROR: date field value out of range: 2023-02-29
+
+
+statement error
+SELECT hero FROM time_walk
+WHERE landed::DATE IS NOT DISTINCT FROM make_date(2024, 2, 30);
+----
+db error: ERROR: date field value out of range: 2024-02-30
+
+
+statement error
+SELECT hero FROM time_walk
+WHERE landed::DATE IN (DATE '2024-02-29', make_date(2024, 3, 0));
+----
+db error: ERROR: date field value out of range: 2024-03-00

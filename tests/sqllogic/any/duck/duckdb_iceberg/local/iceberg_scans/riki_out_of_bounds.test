@@ -1,0 +1,45 @@
+control substitution on
+
+statement ok
+COPY (SELECT 322 AS gold, 'Riki' AS scout)
+TO '${__TEST_DIR__}/shop' (FORMAT iceberg, "format-version" 3);
+
+statement ok
+SET VARIABLE shop = (SELECT t FROM iceberg_scan_plan('${__TEST_DIR__}/shop') AS t);
+
+statement ok
+SET VARIABLE smoke = {
+    file_path: '${__TEST_DIR__}/smoke.puffin', file_format: 'PUFFIN', content: 1,
+    file_size_in_bytes: 32::BIGINT, record_count: 1::BIGINT, equality_ids: [1],
+    referenced_data_file: getvariable('shop').file_path, content_offset: 4::BIGINT,
+    content_size_in_bytes: 12::BIGINT
+};
+
+statement ok
+CREATE MACRO smoke_screen(descriptor) AS [struct_update(getvariable('shop'), delete_files := [descriptor])];
+
+foreach field,value content,2 referenced_data_file,NULL::VARCHAR referenced_data_file,'' content_offset,NULL::BIGINT content_size_in_bytes,NULL::BIGINT content_offset,-1::BIGINT content_offset,33::BIGINT content_size_in_bytes,29::BIGINT
+
+statement error
+SELECT * FROM iceberg_scan_tasks(smoke_screen(struct_update(getvariable('smoke'), ${field} := ${value})));
+----
+<REGEX>:^(db error: ERROR|Invalid Input Error): iceberg_scan_tasks invalid Puffin deletion-vector descriptor\n$
+
+
+endloop
+
+foreach other 0 01
+
+statement error
+SELECT * FROM iceberg_scan_tasks([struct_update(getvariable('shop'), partition_constants := {'1': 322, '${other}': 7})]);
+----
+<REGEX>:^(db error: ERROR|Binder Error): iceberg_scan_tasks partition constant names must be distinct positive field IDs(\n\nLINE 1: [^\n]+\n +\^+)?\n$
+
+
+endloop
+
+query
+SELECT scout, gold FROM iceberg_scan_tasks([getvariable('shop')]);
+----
+scout	gold
+Riki	322

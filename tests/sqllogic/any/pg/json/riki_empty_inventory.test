@@ -1,0 +1,13 @@
+query
+WITH courier(hero, slots) AS (VALUES
+    ('Riki', '[' || repeat(E' \t\r\n', 32) || ']'),
+    ('Pudge', '[null, {"hook": [1,2], "chat": "gg, go next"}, []]'),
+    ('Chinchopa', '[' || repeat(' ', 60) || '"[ , \"x,y\" ]",false]')
+)
+SELECT hero, json_array_length(slots::json) AS occupied
+FROM courier ORDER BY hero;
+----
+hero	occupied
+Chinchopa	2
+Pudge	3
+Riki	0

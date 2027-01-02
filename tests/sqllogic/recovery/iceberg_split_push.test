@@ -1,0 +1,72 @@
+control substitution on
+
+statement ok
+SET logging_storage = 'memory';
+
+statement ok
+SET logging_level = 'debug';
+
+statement ok
+COPY (SELECT encode(json('{
+  "/v1/config":{"defaults":{},"overrides":{},"endpoints":[
+    "GET /v1/{prefix}/namespaces",
+    "GET /v1/{prefix}/namespaces/{namespace}",
+    "POST /v1/{prefix}/namespaces",
+    "POST /v1/{prefix}/namespaces/{namespace}/properties"
+  ]},
+  "/v1/namespaces":{"namespaces":[["db"]]},
+  "/v1/namespaces/db/properties":[403,{"error":{"code":403,"type":"ForbiddenException",
+    "message":"Glyph is on cooldown","stack":["Dire","Chinchopa"]}}]
+}')::VARCHAR)) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+ATTACH '' AS dire (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE SCHEMA dire.outpost;
+
+statement ok
+CALL set_iceberg_schema_properties('dire.db', {'draft':'Pudge'});
+
+statement error
+COMMIT;
+----
+db error: ERROR: Failed to commit Iceberg transaction: server "dire" answered with HTTP 403 (Forbidden): Glyph is on cooldown
+DETAIL: The request was POST http://127.0.0.1:<slt:ignore>/v1/namespaces/db/properties.
+
+
+query
+SELECT replace(request.url, '${url}', '') AS path, count(*) AS attempts
+FROM sdb_logs_parsed('HTTP')
+WHERE request.type = 'POST' AND starts_with(request.url, '${url}/')
+GROUP BY 1 ORDER BY 1;
+----
+path	attempts
+/v1/namespaces	1
+/v1/namespaces/db/properties	1
+
+query
+SELECT replace(message, chr(10), ' ') AS frames FROM sdb_logs() WHERE message LIKE 'Dire%Chinchopa';
+----
+frames
+Dire Chinchopa
+
+statement ok
+DETACH dire;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

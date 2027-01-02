@@ -1,0 +1,26 @@
+query
+SELECT split_text_icu('Pudge hooks', 'en_US_' || repeat('pudge_', 29) || 'pudge') AS variants,
+       split_text_icu('Dota 2', 'en_US.' || repeat('dota', 16)) AS charset;
+----
+variants	charset
+{Pudge,hooks}	{Dota,2}
+
+statement error
+SELECT split_text_icu('Pudge', 'en_US_' || repeat('pudge_', 29) || 'pudge2');
+----
+db error: ERROR: Invalid locale "en_US_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge_pudge2" for option "locale"
+DETAIL: it is not a locale identifier
+
+
+statement error
+SELECT split_text_icu('Pudge', 'en_US.' || repeat('dota', 16) || '2');
+----
+db error: ERROR: Invalid locale "en_US.dotadotadotadotadotadotadotadotadotadotadotadotadotadotadotadota2" for option "locale"
+DETAIL: it is not a locale identifier
+
+
+statement error
+SELECT split_text_icu('Pudge', 'en_US.');
+----
+db error: ERROR: Invalid locale "en_US." for option "locale"
+DETAIL: the charset is not letters, digits, '-' and '_'

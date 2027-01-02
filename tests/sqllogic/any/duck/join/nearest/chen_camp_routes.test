@@ -1,0 +1,47 @@
+statement ok
+CREATE TABLE creeps(id INT PRIMARY KEY, spot FLOAT[3]);
+
+onlyif serenedb
+statement ok
+CREATE INDEX camps ON creeps USING inverted(id, spot hnsw (metric = 'l2', quant = 'none'));
+
+skipif serenedb
+statement ok
+CREATE VIEW camps AS SELECT * FROM creeps;
+
+statement ok
+INSERT INTO creeps VALUES (1, [1, 0, 0]), (2, [5, 0, 0]), (3, [8, 0, 0]);
+
+statement ok
+CREATE TABLE spawns(hero TEXT, aim FLOAT[]);
+
+statement ok
+INSERT INTO spawns VALUES ('Chen', [0, 0, 0]), ('Enchantress', [7, 0, 0]), ('Riki', NULL);
+
+query
+SELECT s.hero, c.id
+FROM spawns s LEFT JOIN LATERAL (
+    SELECT id FROM camps
+    WHERE list_distance(spot, s.aim) IS NOT NULL
+    ORDER BY list_distance(spot, s.aim) LIMIT 2
+) c ON true ORDER BY s.hero, c.id;
+----
+hero	id
+Chen	1
+Chen	2
+Enchantress	2
+Enchantress	3
+Riki	NULL
+
+query
+SELECT s.hero, c.id, c.steps
+FROM spawns s LEFT JOIN LATERAL (
+    SELECT id, list_distance(s.aim, spot) AS steps FROM camps
+    WHERE list_distance(s.aim, spot) IS NOT NULL
+    ORDER BY steps LIMIT 1
+) c ON true ORDER BY s.hero;
+----
+hero	id	steps
+Chen	1	1
+Enchantress	3	1
+Riki	NULL	NULL

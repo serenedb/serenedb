@@ -1,0 +1,15 @@
+query
+WITH pauses(hero, cooldown) AS (VALUES
+    ('Riki', INTERVAL '1 year'),
+    ('Void', INTERVAL '1 month' + INTERVAL '9223372036854775807 microseconds'),
+    ('Pudge', INTERVAL '1 day' + INTERVAL '9223372036854775807 microseconds')
+)
+SELECT hero, patch
+FROM pauses, LATERAL generate_series(TIMESTAMP '1500-01-01', TIMESTAMP '1501-01-01', cooldown) AS updates(patch)
+ORDER BY hero, patch;
+----
+hero	patch
+Pudge	1500-01-01 00:00:00
+Riki	1500-01-01 00:00:00
+Riki	1501-01-01 00:00:00
+Void	1500-01-01 00:00:00

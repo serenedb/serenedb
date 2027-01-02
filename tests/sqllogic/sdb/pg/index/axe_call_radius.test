@@ -1,0 +1,38 @@
+statement ok
+CREATE TABLE creeps (hero TEXT PRIMARY KEY, spot FLOAT[3]);
+
+statement ok
+CREATE INDEX call_idx ON creeps USING inverted (hero, spot hnsw (metric = 'l2', quant = 'none'));
+
+statement count 4
+INSERT INTO creeps VALUES
+    ('Pudge', [3, 4, 0]),
+    ('Riki', [0, 0, 1]),
+    ('Zeus', [3, 4, 1]),
+    ('Spectre', NULL);
+
+statement ok
+SET SESSION sdb_ann_force_exact = true;
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT json)
+SELECT hero FROM call_idx WHERE spot <-> [0, 0, 0]::FLOAT[3] <= 5;
+----
+QUERY PLAN
+<slt:ignore>"Vector Range"<slt:ignore>"  Radius: <= 5"<slt:ignore>"  Exact: brute force over the stored vectors"<slt:ignore>
+
+query
+SELECT hero, spot <-> [0, 0, 0]::FLOAT[3] AS distance
+FROM call_idx WHERE spot <-> [0, 0, 0]::FLOAT[3] <= 5
+ORDER BY hero;
+----
+hero	distance
+Pudge	5
+Riki	1
+
+query
+SELECT hero FROM call_idx WHERE spot <-> [0, 0, 0]::FLOAT[3] < 5
+ORDER BY hero;
+----
+hero
+Riki

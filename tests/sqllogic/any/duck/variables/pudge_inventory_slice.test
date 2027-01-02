@@ -1,0 +1,16 @@
+statement ok
+SET VARIABLE first_slot = 2;
+
+query
+SELECT array_slice(['Boots', 'Blink Dagger', 'Black King Bar'], getvariable('first_slot'), 3) AS items;
+----
+items
+{"Blink Dagger","Black King Bar"}
+
+statement ok
+SET VARIABLE first_slot = [2];
+
+statement error
+SELECT array_slice(['Boots', 'Blink Dagger', 'Black King Bar'], getvariable('first_slot'), 3);
+----
+<REGEX>:^(db error: ERROR|Binder Error): The upper and lower bounds of the slice must be a BIGINT\n$

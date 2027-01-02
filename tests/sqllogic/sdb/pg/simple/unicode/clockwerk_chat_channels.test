@@ -1,0 +1,48 @@
+query
+SELECT split_text_icu(line, 'en_US@all-chat', break := 'sentence') AS all_chat,
+       split_text_icu(line, 'en_US@ s s = standard ;channel=Team-2', break := 'sentence') AS team_chat
+FROM (VALUES ('Mr. Clockwerk is missing. Retreat!')) AS chat(line);
+----
+all_chat	team_chat
+{Mr.,"Clockwerk is missing.",Retreat!}	{"Mr. Clockwerk is missing.",Retreat!}
+
+statement error
+SELECT split_text_icu('Hookshot', 'und@ss=standard');
+----
+db error: ERROR: Invalid locale "und@ss=standard" for option "locale"
+DETAIL: the language is not an ISO 639 code
+
+
+statement error
+SELECT split_text_icu('Hookshot', 'en_A2');
+----
+db error: ERROR: Invalid locale "en_A2" for option "locale"
+DETAIL: the region is not an ISO 3166 code or a UN M.49 area
+
+
+statement error
+SELECT split_text_icu('Battery Assault', 'en_US_DOTA__TURBO');
+----
+db error: ERROR: Invalid locale "en_US_DOTA__TURBO" for option "locale"
+DETAIL: a variant is not 1 to 8 letters or digits
+
+
+statement error
+SELECT split_text_icu('Power Cogs', 'en@ss=standard;channel;mode=turbo');
+----
+db error: ERROR: Invalid locale "en@ss=standard;channel;mode=turbo" for option "locale"
+DETAIL: it is not a locale identifier
+
+
+statement error
+SELECT split_text_icu('Rocket Flare', 'en@channel=  ');
+----
+db error: ERROR: Invalid locale "en@channel=  " for option "locale"
+DETAIL: it is not a locale identifier
+
+
+statement error
+SELECT split_text_icu('Rocket Flare', 'en@all-chat=on');
+----
+db error: ERROR: Invalid locale "en@all-chat=on" for option "locale"
+DETAIL: a keyword is not key=value with letters and digits

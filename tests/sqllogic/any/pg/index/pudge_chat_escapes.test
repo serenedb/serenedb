@@ -1,0 +1,39 @@
+statement ok
+CREATE TABLE chat(hero TEXT PRIMARY KEY, ping TEXT);
+
+statement count 6
+INSERT INTO chat VALUES
+    ('Pudge', '🎣hook'),
+    ('Rubick', chr(65533) || 'hook'),
+    ('Morphling', chr(65533) || 'uZZZZhook'),
+    ('Clockwerk', 'hook'),
+    ('Riki', chr(65533) || 'ook'),
+    ('Slark', '🎣fish');
+
+onlyif serenedb
+statement ok
+CREATE INDEX callouts ON chat USING inverted(ping) INCLUDE(hero);
+
+onlyif serenedb
+statement ok
+CREATE VIEW hook_pings AS
+SELECT hero, 'intact' AS icon FROM callouts
+WHERE ping @@ to_tsquery('\uD83C\uDFA3hook')
+UNION ALL
+SELECT hero, 'broken' AS icon FROM callouts
+WHERE ping @@ to_tsquery('fn:or(\uD83C\u0068ook \uD83C\uZZZZhook)');
+
+onlyif postgres
+statement ok
+CREATE VIEW hook_pings AS
+SELECT hero, 'intact' AS icon FROM chat WHERE ping = U&'\+01F3A3hook'
+UNION ALL
+SELECT hero, 'broken' AS icon FROM chat WHERE ping IN (U&'\FFFDhook', U&'\FFFDuZZZZhook');
+
+query
+SELECT hero, icon FROM hook_pings ORDER BY hero;
+----
+hero	icon
+Morphling	broken
+Pudge	intact
+Rubick	broken

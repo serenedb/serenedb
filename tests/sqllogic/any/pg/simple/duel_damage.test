@@ -1,0 +1,31 @@
+statement ok
+CREATE TABLE duel (id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, winner text);
+
+statement count 1
+INSERT INTO duel (winner) VALUES ('Legion Commander');
+
+statement error (cannot open relation "duel_pkey"|"duel_pkey" is not a sequence)
+SELECT pg_sequence_last_value('duel_pkey'::regclass);
+
+statement error
+SELECT * FROM pg_sequence_parameters('duel_pkey'::regclass);
+----
+db error: ERROR: cache lookup failed for sequence <slt:ignore>
+
+
+query
+SELECT nextval(CASE WHEN false THEN lower('PUDGE')::int::text END) AS next_duel,
+       currval(CASE WHEN false THEN lower('PUDGE')::int::text END) AS current_duel,
+       setval(CASE WHEN false THEN lower('PUDGE')::int::text END, 42, false) AS reroll;
+----
+next_duel	current_duel	reroll
+NULL	NULL	NULL
+
+query
+SELECT id, winner, pg_sequence_last_value('duel_id_seq'::regclass) AS last_duel FROM duel;
+----
+id	winner	last_duel
+1	Legion Commander	1
+
+statement ok
+DROP TABLE duel;

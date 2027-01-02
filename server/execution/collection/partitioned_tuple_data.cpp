@@ -66,10 +66,12 @@ void PartitionedTupleData::InitializeAppendState(
   }
   state.cursors.assign(num_partitions, TupleDataCursor());
   state.advanced_partitions.clear();
-  static const bool shares = std::getenv("SIX_SHARE");
+  static const auto least_shared = [] {
+    const char* mode = std::getenv("SIX_SHARE");
+    return !mode ? idx_t{1} << 20 : *mode == 'a' ? idx_t{4} : idx_t{17};
+  }();
   state.open_blocks.clear();
-  if (shares && num_partitions == 64 &&
-      properties == TupleDataPinProperties::KEEP_EVERYTHING_PINNED) {
+  if (num_partitions >= least_shared && num_partitions <= 64) {
     state.open_blocks.resize(num_partitions / TupleDataOpenBlocks::SHARED_BY);
   }
 

@@ -1,5 +1,3 @@
-# Two threads with little memory: their tables go to disk before the blocks for the next rows don't fit any more.
-
 statement ok
 SET threads = 2;
 

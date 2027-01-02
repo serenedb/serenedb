@@ -86,7 +86,7 @@ class ReadContext final : public BlockManager {
   void Read(duckdb::idx_t position, duckdb::data_ptr_t target,
             duckdb::idx_t size);
 
-  using FirstTouches = containers::FlatHashSet<const std::atomic<bool>*>;
+  using FirstTouches = containers::FlatHashSet<const std::atomic<uint8_t>*>;
 
   void PairScans(field_id column) { _pairs[column].clear(); }
   FirstTouches* PairedTouches(field_id column) noexcept {
@@ -97,7 +97,7 @@ class ReadContext final : public BlockManager {
   struct CacheSlot {
     uint64_t cache_id = 0;
     uint64_t file_offset = 0;
-    std::atomic<bool>* touched = nullptr;
+    std::atomic<uint8_t>* touched = nullptr;
     FirstTouches* paired_touches = nullptr;
     duckdb::GlobalObjectCache::Handle cache;
     bool streams = false;
@@ -134,14 +134,32 @@ std::shared_ptr<ReadContext> MergeReadContext(
   const SegmentReader& reader, const duckdb::GlobalObjectCache::Scope* cache,
   bool streams = false);
 
+inline constexpr double kWholePrice = 254;
+
 inline bool Touched(const ReadContext::CacheSlot& slot) noexcept {
-  return slot.touched->load(std::memory_order_relaxed) &&
+  return slot.touched->load(std::memory_order_relaxed) != 0 &&
          !(slot.paired_touches && slot.paired_touches->contains(slot.touched));
 }
 
+inline double PaidShare(const ReadContext::CacheSlot& slot) noexcept {
+  return std::max(slot.touched->load(std::memory_order_relaxed) - 1, 0) /
+         kWholePrice;
+}
+
+inline void Pay(const ReadContext::CacheSlot& slot, double share) noexcept {
+  auto paid = slot.touched->load(std::memory_order_relaxed);
+  const auto more = std::min(share, 1.0) * kWholePrice;
+  while (!slot.touched->compare_exchange_weak(
+    paid, static_cast<uint8_t>(std::min(paid + more, kWholePrice + 1)),
+    std::memory_order_relaxed)) {
+  }
+}
+
 inline bool SecondTouch(const ReadContext::CacheSlot& slot) {
-  if (slot.touched->load(std::memory_order_relaxed) ||
-      slot.touched->exchange(true, std::memory_order_relaxed)) {
+  uint8_t untouched = 0;
+  if (slot.touched->load(std::memory_order_relaxed) != 0 ||
+      !slot.touched->compare_exchange_strong(untouched, 1,
+                                             std::memory_order_relaxed)) {
     return Touched(slot);
   }
   if (slot.paired_touches) {

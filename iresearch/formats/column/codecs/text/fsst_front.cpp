@@ -667,6 +667,7 @@ struct Scan {
                  group_heap_bytes += v.size();
                });
     group_rows[index] = static_cast<uint16_t>(kept | rows);
+    s.singles += std::popcount(rows);
   }
 
   template<typename Frames, typename Visit>

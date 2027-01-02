@@ -73,7 +73,6 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _compact_dense = false;
   const auto read_share = LargestReadShare(_columns);
   _columns.clear();
-  _variants.Clear();
   _absent.clear();
   _filters.Clear();
   _score_state = nullptr;
@@ -152,7 +151,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
       c.out_type = p.type;
       c.list_like = IsListLike(c.out_type);
       c.extract_binding = std::make_unique<ExtractBinding>(
-        *r, *_ctx, p.extract_path, p.type, *context, &_variants);
+        *r, *_ctx, p.extract_path, p.type, *context, _filters.Variants());
       if (!_rg_col) {
         _rg_col = r;
       }
@@ -372,7 +371,7 @@ void HitBatcher::ScatterGroup(uint64_t anchor, duckdb::idx_t span) {
       _scratch.resize(_projections.size());
     }
   }
-  _variants.NextRows();
+  _filters.Variants().NextWindow();
   for (auto& c : _columns) {
     auto& scratch = c.is_pk ? _pk_out : _scratch[c.projection][_scratch_idx];
     auto& out =
@@ -448,7 +447,6 @@ HitBatcher::Batch HitBatcher::EmitFiltered(duckdb::DataChunk& output) {
   // keyed off the same anchor/span the `_sel` offsets were built against.
   if (survivors != 0) {
     PrefetchColumns(anchor, span);
-    _variants.NextRows();
   }
   for (auto& c : _columns) {
     auto& out = c.is_pk ? _pk_out->Reset() : output.data[c.slot];
@@ -475,7 +473,7 @@ HitBatcher::Batch HitBatcher::Emit(duckdb::DataChunk& output) {
   if (_ready == Pending::Dense) {
     const auto [anchor, span] = BuildSel(0, _batch);
     PrefetchColumns(anchor, span);
-    _variants.NextRows();
+    _filters.Variants().NextWindow();
     for (auto& c : _columns) {
       auto& out = c.is_pk ? _pk_out->Reset() : output.data[c.slot];
       MaterializeColumn(c, anchor, span, _batch, 0, out, 0, /*dense=*/true);

@@ -377,7 +377,7 @@ FullScanner::FullScanner(
     if (projection.IsExtract()) {
       b.extract = std::make_unique<irs::ExtractBinding>(
         *column_reader, *_ctx, projection.extract_path, projection.type,
-        *context, &_variants);
+        *context, _filters.Variants());
       continue;
     }
     const auto type_id = column_reader->Type().id();
@@ -443,7 +443,9 @@ duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
 void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
                           duckdb::idx_t survivors, duckdb::DataChunk& output) {
   SDB_ASSERT(survivors != 0);
-  _variants.NextRows();
+  if (_filters.Empty()) {
+    _filters.Variants().NextWindow();
+  }
   if (!_selection) {
     SDB_ASSERT(survivors == count);
     for (auto& b : _bound) {

@@ -54,7 +54,7 @@ ExtractBinding::ExtractBinding(const irs::ColumnReader& column,
                                irs::ReadContext& ctx, const ExtractPath& path,
                                const duckdb::LogicalType& scan_type,
                                duckdb::ClientContext& context,
-                               SharedVariants* shared)
+                               SharedVariants& shared)
   : _leaf{LeafOf(column, path)},
     _ctx{ctx},
     _field_type{path.field_type},

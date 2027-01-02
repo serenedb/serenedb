@@ -21,25 +21,24 @@
 #pragma once
 
 #include <cstdint>
+#include <cstring>
 #include <memory>
+#include <optional>
 
 #include "iresearch/formats/column/gather.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/selected_rows.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace irs {
 
 class SharedVariants {
  public:
-  void NextRows() {
-    ++_batch;
-    absl::erase_if(_columns, [&](const auto& column) {
-      return column.second.batch + 1 < _batch;
-    });
-  }
+  void NextWindow() noexcept { ++_window; }
 
   void Rewind(ReadContext& ctx) {
     for (auto& [_, shared] : _columns) {
@@ -47,6 +46,7 @@ class SharedVariants {
     }
   }
 
+  void Drop(const ColumnReader& row_group) { _columns.erase(&row_group); }
   void Clear() { _columns.clear(); }
 
   const duckdb::Vector& Read(const ColumnReader& row_group,
@@ -57,25 +57,67 @@ class SharedVariants {
       shared.column = &column;
       shared.state = column.InitScan(ctx);
     }
-    if (shared.batch != _batch) {
-      shared.batch = _batch;
-      column_internal::GatherSelected(
-        column, shared.state, rows.anchor, rows.sel, rows.count, rows.span,
-        ResetScratch(shared.values, column.Type()));
+    if (shared.window != _window) {
+      shared.window = _window;
+      shared.ReadAll(rows);
+      return shared.values->vector;
     }
-    return shared.values->vector;
+    if (rows.count == shared.count) {
+      return shared.values->vector;
+    }
+    if (rows.count != shared.left) {
+      shared.Keep(rows);
+    }
+    return *shared.kept;
   }
 
  private:
   struct Column {
+    void ReadAll(const SelectedRows& rows) {
+      count = rows.count;
+      left = rows.count;
+      is_dense = rows.count == rows.span;
+      if (!is_dense) {
+        std::memcpy(column_internal::Allocated(read).data(), rows.sel.data(),
+                    count * sizeof(duckdb::sel_t));
+      }
+      column_internal::GatherSelected(*column, state, rows.anchor, rows.sel,
+                                      rows.count, rows.span,
+                                      ResetScratch(values, column->Type()));
+    }
+
+    void Keep(const SelectedRows& rows) {
+      SDB_ASSERT(rows.count < left);
+      left = rows.count;
+      auto& places = column_internal::Allocated(positions);
+      for (duckdb::idx_t i = 0, at = 0; i < left; ++i) {
+        const auto row = rows.sel.get_index(i);
+        if (is_dense) {
+          at = row;
+        } else {
+          while (read.get_index(at) != row) {
+            ++at;
+          }
+        }
+        places.set_index(i, at);
+      }
+      kept.emplace(values->vector, places, left);
+    }
+
     const ColumnReader* column = nullptr;
     ColumnReader::ScanState state;
     std::unique_ptr<ColumnReader::VectorScratch> values;
-    uint64_t batch = 0;
+    std::optional<duckdb::Vector> kept;
+    duckdb::SelectionVector read;
+    duckdb::SelectionVector positions;
+    duckdb::idx_t count = 0;
+    duckdb::idx_t left = 0;
+    uint64_t window = 0;
+    bool is_dense = false;
   };
 
   containers::NodeHashMap<const ColumnReader*, Column> _columns;
-  uint64_t _batch = 0;
+  uint64_t _window = 1;
 };
 
 }  // namespace irs

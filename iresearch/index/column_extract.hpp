@@ -74,8 +74,7 @@ class ExtractBinding {
  public:
   ExtractBinding(const irs::ColumnReader& column, irs::ReadContext& ctx,
                  const ExtractPath& path, const duckdb::LogicalType& scan_type,
-                 duckdb::ClientContext& context,
-                 SharedVariants* shared = nullptr);
+                 duckdb::ClientContext& context, SharedVariants& shared);
 
   ExtractBinding(const ExtractBinding&) = delete;
   ExtractBinding& operator=(const ExtractBinding&) = delete;

@@ -43,7 +43,7 @@ class VariantFieldReader {
   VariantFieldReader(const ColumnReader& column, ReadContext& ctx,
                      std::span<const std::string_view> keys,
                      const duckdb::LogicalType& type,
-                     duckdb::ClientContext& context, SharedVariants* shared);
+                     duckdb::ClientContext& context, SharedVariants& shared);
 
   void Read(const SelectedRows& rows, duckdb::Vector& out, duckdb::idx_t at,
             bool entire);
@@ -72,7 +72,6 @@ class VariantFieldReader {
   ReadContext& _ctx;
   const duckdb::LogicalType _type;
   duckdb::ClientContext& _context;
-  SharedVariants _own;
   SharedVariants& _shared;
   std::vector<duckdb::VariantPathComponent> _path;
   std::vector<RowGroup> _row_groups;

@@ -256,8 +256,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
   _context = &context;
   _states = &states;
   _col_reader = &segment.Base().Reader();
-  _cols.clear();
-  _rows.clear();
+  Clear();
   _cols.reserve(specs.size());
   for (const auto& spec : specs) {
     if (spec.is_score) {
@@ -290,7 +289,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
     std::unique_ptr<ExtractBinding> extract;
     if (!reader) {
       extract = std::make_unique<ExtractBinding>(
-        *column, ctx, *spec.extract_path, *spec.type, context);
+        *column, ctx, *spec.extract_path, *spec.type, context, _variants);
       reader = column;
     }
     const auto& type = *spec.type;
@@ -601,6 +600,7 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
                                            duckdb::idx_t survivors,
                                            duckdb::DataChunk* output) {
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE);
+  _variants.NextWindow();
   duckdb::AdaptiveFilterState timing;
   if (_adaptive) {
     timing = _adaptive->BeginFilter();
@@ -951,6 +951,7 @@ duckdb::idx_t ColFilterChain::FilterMask(irs::doc_id_t base, const uint64_t* in,
 }
 
 void ColFilterChain::Rewind(irs::ReadContext& ctx) {
+  _variants.Rewind(ctx);
   for (auto& f : _cols) {
     if (f.extract) {
       f.extract->Rewind();

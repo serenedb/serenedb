@@ -84,12 +84,12 @@ VariantFieldReader::VariantFieldReader(const ColumnReader& column,
                                        std::span<const std::string_view> keys,
                                        const duckdb::LogicalType& type,
                                        duckdb::ClientContext& context,
-                                       SharedVariants* shared)
+                                       SharedVariants& shared)
   : _column{column},
     _ctx{ctx},
     _type{type},
     _context{context},
-    _shared{shared ? *shared : _own} {
+    _shared{shared} {
   SDB_ASSERT(column.Type().id() == duckdb::LogicalTypeId::VARIANT);
   _path.reserve(keys.size());
   for (const auto key : keys) {
@@ -117,9 +117,6 @@ VariantFieldReader::VariantFieldReader(const ColumnReader& column,
 
 void VariantFieldReader::Read(const SelectedRows& rows, duckdb::Vector& out,
                               duckdb::idx_t at, bool entire) {
-  if (&_shared == &_own) {
-    _own.NextRows();
-  }
   if (_row_groups.empty()) {
     ReadWhole(rows, out, at, entire);
     return;
@@ -144,28 +141,30 @@ void VariantFieldReader::Read(const SelectedRows& rows, duckdb::Vector& out,
       ReadRowGroup(rows, out, at, is_all);
       return;
     }
+    const auto anchor = std::max(rows.anchor, _open->begin);
     auto& piece = column_internal::Allocated(_piece);
     for (duckdb::idx_t k = 0; k < count; ++k) {
-      piece.set_index(k, rows.Row(i + k) - first);
+      piece.set_index(k, rows.Row(i + k) - anchor);
     }
-    ReadRowGroup({.anchor = first,
+    ReadRowGroup({.anchor = anchor,
                   .sel = piece,
                   .count = count,
-                  .span = rows.Row(i + count - 1) - first + 1},
+                  .span = rows.Row(i + count - 1) - anchor + 1},
                  out, at + i, is_all);
     i += count;
   }
 }
 
 void VariantFieldReader::Rewind() {
-  SDB_ASSERT(&_shared == &_own);
-  _own.Rewind(_ctx);
   if (_values) {
     _state = _values->InitScan(_ctx);
   }
 }
 
 void VariantFieldReader::Open(const RowGroup& group) {
+  if (_open) {
+    _shared.Drop(*_open->unshredded);
+  }
   _open = &group;
   _values = nullptr;
   if (!group.shredded) {

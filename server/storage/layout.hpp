@@ -155,8 +155,7 @@ bool IsRule(const catalog::Constraint& constraint) noexcept;
 std::vector<KeySpec> KeysOf(const catalog::CatalogVersion& version,
                             const catalog::TableDefinition& table,
                             catalog::Oid oid);
-KeySpec UniqueKeyOf(const catalog::Object& table,
-                    const catalog::Object& index);
+KeySpec UniqueKeyOf(const catalog::Object& table, const catalog::Object& index);
 
 LayoutPtr MakeLayout(const catalog::CatalogVersion& version,
                      const catalog::Object& relation,

@@ -32,12 +32,15 @@
 #include <bit>
 #include <limits>
 #include <ranges>
+#include <span>
 #include <utility>
 
 #include "iresearch/formats/hnsw/bases.hpp"
 #include "iresearch/index/compaction_policy.hpp"
 #include "iresearch/index/docs_mask/doc_removal.hpp"
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/index/merge/doc_map.hpp"
+#include "iresearch/index/merge/key_merge.hpp"
 #include "iresearch/index/merge/order.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/io/buffer/block_manager.hpp"
@@ -197,6 +200,41 @@ size_t MergeInputsMax(const Layout& layout) {
   }
   SDB_IF_FAILURE("sorted_merge_4_inputs_max") { return 4; }
   return irs::kSortedMergeInputsMax;
+}
+
+std::vector<std::vector<uint64_t>> CompactionGroups(
+  std::span<const irs::SegmentView> segments, const Layout& layout,
+  size_t count) {
+  SDB_ASSERT(count <= segments.size());
+  std::vector<std::vector<uint64_t>> groups(count);
+  const auto* const sort = layout.Sort();
+  if (!sort || count == 1) {
+    for (size_t i = 0; i != segments.size(); ++i) {
+      groups[i % count].push_back(segments[i].Id());
+    }
+    return groups;
+  }
+  uint64_t bytes = 0;
+  for (const auto& segment : segments) {
+    bytes += segment.Base().Bytes();
+  }
+  const auto order =
+    irs::OrderByFirstRow(irs::MakeMergeDocMap(segments), *sort);
+  size_t next = 0;
+  for (auto& group : groups) {
+    const auto share = bytes / count;
+    uint64_t taken = 0;
+    do {
+      const auto& segment = segments[order[next]];
+      group.push_back(segment.Id());
+      taken += segment.Base().Bytes();
+      ++next;
+    } while (order.size() - next >= count &&
+             taken + segments[order[next]].Base().Bytes() / 2 <= share);
+    bytes -= taken;
+    --count;
+  }
+  return groups;
 }
 
 irs::WrittenSegment RunMerge(irs::MergeWriter& merger, MergeInfo info,
@@ -1122,7 +1160,8 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
   WriteOut();
   const auto merge = MergeWorkersOf(context);
   const auto workers = GetSearchEngine().BackgroundWorkers(merge.threads);
-  const auto inputs_max = MergeInputsMax(*CurrentLayout());
+  const auto layout = CurrentLayout();
+  const auto inputs_max = MergeInputsMax(*layout);
   for (size_t pass = 0; pass < 8; ++pass) {
     std::vector<std::vector<uint64_t>> groups;
     {
@@ -1132,12 +1171,8 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
           absl::c_none_of(segments, &irs::SegmentView::HasChanges)) {
         break;
       }
-      std::vector<std::vector<uint64_t>> buckets(
-        std::min<size_t>(target, segments.size()));
-      for (size_t i = 0; i < segments.size(); ++i) {
-        buckets[i % buckets.size()].push_back(segments[i].Id());
-      }
-      for (auto& bucket : buckets) {
+      const auto count = std::min<size_t>(target, segments.size());
+      for (auto& bucket : CompactionGroups(segments, *layout, count)) {
         const auto parts = 1 + (bucket.size() - 1) / inputs_max;
         if (parts == 1) {
           groups.push_back(std::move(bucket));

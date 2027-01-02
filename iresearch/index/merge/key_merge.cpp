@@ -20,10 +20,13 @@
 
 #include "iresearch/index/merge/key_merge.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -228,21 +231,19 @@ bool NumberLiveRows(MergeDocMap& doc_map, MergeOrder& order, size_t& input,
 
 class SortedRunsItem final : public MergeItem {
  public:
-  SortedRunsItem(MergeDocMap& doc_map, std::vector<KeyColumn> keys,
-                 const std::vector<duckdb::LogicalType>& types,
-                 std::span<const duckdb::OrderModifiers> modifiers,
-                 uint64_t rows, const duckdb::GlobalObjectCache::Scope* cache,
+  SortedRunsItem(MergeDocMap& doc_map, const MergeKeys& keys, uint64_t rows,
+                 const duckdb::GlobalObjectCache::Scope* cache,
                  MergeOrder& order)
     : _doc_map{doc_map},
-      _keys{std::move(keys)},
+      _keys{keys.columns},
       _cache{cache},
       _order{order},
       _rows{rows},
-      _sort{std::in_place, types, modifiers, rows,
+      _sort{std::in_place, keys.types, keys.modifiers, rows,
             KeyColumns::TextOwner::Columns},
       _runs{std::in_place, *_sort, rows},
       _live(STANDARD_VECTOR_SIZE + doc_limits::kDocsSlack) {
-    _chunk.InitializeEmpty(types);
+    _chunk.InitializeEmpty(keys.types);
   }
 
   bool Step() final {
@@ -347,7 +348,7 @@ class SortedRunsItem final : public MergeItem {
   }
 
   MergeDocMap& _doc_map;
-  std::vector<KeyColumn> _keys;
+  std::span<const KeyColumn> _keys;
   const duckdb::GlobalObjectCache::Scope* _cache;
   MergeOrder& _order;
   uint64_t _rows;
@@ -481,19 +482,47 @@ void KeyOrder::PlanParts() {
   }
 }
 
-void KeyOrder::Begin(size_t partitions) {
-  for (const auto& key : _spec) {
-    for (const auto& input : _doc_map) {
-      const auto* col = input.reader->Column(key.column);
-      if (!col) {
+MergeKeys::MergeKeys(const MergeDocMap& doc_map,
+                     std::span<const SortKey> spec) {
+  for (const auto& key : spec) {
+    for (const auto& input : doc_map) {
+      const auto* column = input.reader->Column(key.column);
+      if (!column) {
         continue;
       }
-      _keys.emplace_back(key.column, col->Type());
-      _types.emplace_back(col->Type());
-      _modifiers.emplace_back(key.order, key.null_order);
+      columns.emplace_back(key.column, column->Type());
+      types.emplace_back(column->Type());
+      modifiers.emplace_back(key.order, key.null_order);
       break;
     }
   }
+}
+
+std::vector<size_t> OrderByFirstRow(const MergeDocMap& doc_map,
+                                    std::span<const SortKey> spec) {
+  std::vector<size_t> order(doc_map.size());
+  absl::c_iota(order, size_t{0});
+  const MergeKeys keys{doc_map, spec};
+  SDB_ASSERT(!keys.columns.empty());
+  duckdb::DataChunk row;
+  row.Initialize(duckdb::Allocator::DefaultAllocator(), keys.types);
+  std::vector<std::string> first;
+  first.reserve(order.size());
+  for (const auto& input : doc_map) {
+    SegmentKeyReader reader{*input.reader, keys.columns, nullptr};
+    row.Reset();
+    reader.Read(0, 1, row);
+    duckdb::Vector key{duckdb::LogicalType::BLOB, 1};
+    duckdb::CreateSortKeyHelpers::CreateSortKey(row, keys.modifiers, key);
+    first.emplace_back(
+      duckdb::FlatVector::GetData<duckdb::string_t>(key)[0].AsView());
+  }
+  absl::c_stable_sort(
+    order, [&](size_t lhs, size_t rhs) { return first[lhs] < first[rhs]; });
+  return order;
+}
+
+void KeyOrder::Begin(size_t partitions) {
   _isolated.assign(_doc_map.size(), kNotIsolated);
   uint64_t docs = 0;
   for (const auto& input : _doc_map) {
@@ -501,7 +530,7 @@ void KeyOrder::Begin(size_t partitions) {
     docs += input.reader->Docs();
   }
   uint64_t key_bytes = 0;
-  for (const auto& key : _keys) {
+  for (const auto& key : _keys.columns) {
     uint64_t bytes = 0;
     for (const auto& input : _doc_map) {
       bytes += DecodedEstimate(*input.reader, key.id);
@@ -526,7 +555,7 @@ void KeyOrder::Begin(size_t partitions) {
     .items = 1,
     .cost = _rows + 1,
   };
-  if (_keys.empty() || _rows == 0) {
+  if (_keys.columns.empty() || _rows == 0) {
     _phases = {
       init,
       {.kind = PhaseKind::Concat, .items = 1, .cost = _rows + 1},
@@ -546,9 +575,9 @@ void KeyOrder::Begin(size_t partitions) {
   std::vector<std::shared_ptr<PresortedMergeInput>> keys;
   for (const auto& input : _doc_map) {
     keys.emplace_back(
-      std::make_shared<SegmentKeys>(*input.reader, _keys, _cache));
+      std::make_shared<SegmentKeys>(*input.reader, _keys.columns, _cache));
   }
-  _merge.emplace(_types, _modifiers, std::move(keys));
+  _merge.emplace(_keys.types, _keys.modifiers, std::move(keys));
   _partition.emplace(_merge->BeginPartition(partitions));
   _expand_bytes = PartitionBytes();
   for (const auto& input : _doc_map) {
@@ -590,8 +619,8 @@ std::unique_ptr<MergeItem> KeyOrder::StartItem(size_t phase, size_t index) {
     case PhaseKind::Concat:
       return std::make_unique<ConcatItem>(*this);
     case PhaseKind::SortRuns:
-      return std::make_unique<SortedRunsItem>(
-        _doc_map, _keys, _types, _modifiers, _rows, _cache, *_order);
+      return std::make_unique<SortedRunsItem>(_doc_map, _keys, _rows, _cache,
+                                              *_order);
     case PhaseKind::Split:
       return call([this] { _merge->Split(*_partition); });
     case PhaseKind::Locate:

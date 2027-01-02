@@ -86,6 +86,12 @@ EXPLAIN (SQL) SELECT right_value,left_value FROM secure_data WHERE right_value >
 ----
 sql	<REGEX>:.*FROM.*secure_data.*
 
+statement error
+EXPLAIN (SQL) SELECT left_value FROM secure_data WHERE union_extract(union_value(n := right_value), 'n') >= 20;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
 statement ok
 CREATE SECURE VIEW repeated_data(w, x, y, z) AS SELECT a,a,b,a FROM source_data;
 

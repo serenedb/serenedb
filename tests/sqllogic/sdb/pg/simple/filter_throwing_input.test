@@ -53,6 +53,23 @@ n
 50
 
 
+query
+SELECT count(*) AS n FROM fti_visible WHERE s::INT = i;
+----
+n
+50
+
+
+statement ok
+PREPARE fti_share(INT) AS SELECT count(*) AS n FROM fti_visible WHERE 100 / $1 > 1;
+
+
+statement error
+EXECUTE fti_share(0);
+----
+db error: ERROR: Division by zero in expression (100 // $1). Use TRY(...) to return NULL for this expression.
+
+
 statement ok
 CREATE VIEW fti_kept AS SELECT b.id FROM fti_big b WHERE NOT EXISTS (SELECT 1 FROM fti_big g WHERE g.id = b.id AND g.id > 3);
 

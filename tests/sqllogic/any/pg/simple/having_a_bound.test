@@ -237,3 +237,30 @@ SELECT k, highest FROM (SELECT k, max(i) AS highest FROM hab GROUP BY k) x WHERE
 k	highest
 2	9
 4	100
+
+
+query
+SELECT k, max(v) AS highest FROM (SELECT k, 100 / i AS v FROM hab WHERE i <> 0 GROUP BY k, 100 / i UNION ALL SELECT k, i FROM hab) x GROUP BY k HAVING max(v) > 20 ORDER BY k;
+----
+k	highest
+2	50
+4	100
+NULL	25
+
+
+query
+SELECT k, max(v) AS highest FROM (SELECT k, g AS v FROM hab EXCEPT (SELECT k, i FROM hab INTERSECT SELECT k, g FROM hab)) x GROUP BY k HAVING max(v) > 1 ORDER BY k;
+----
+k	highest
+1	2
+3	2
+4	3
+NULL	2
+
+
+query
+SELECT k, max(d::INT) AS highest FROM hab WHERE d < 10 GROUP BY k HAVING max(d::INT) > 0 ORDER BY k;
+----
+k	highest
+1	1
+NULL	6

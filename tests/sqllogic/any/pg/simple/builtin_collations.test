@@ -38,6 +38,16 @@ id
 
 
 query
+SELECT root, count(*) AS n FROM bc_words GROUP BY root HAVING root > 'b' ORDER BY root;
+----
+root	n
+B	1
+é	1
+f	1
+Z	1
+
+
+query
 SELECT 'ucs_basic'::regcollation AS a, to_regcollation('pg_c_utf8') AS b, to_regcollation('pg_catalog.pg_unicode_fast') AS c, 'unicode'::regcollation AS d;
 ----
 a	b	c	d

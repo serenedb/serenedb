@@ -185,6 +185,24 @@ explain_key	explain_value
 logical_opt	<REGEX>:.*EMPTY_RESULT.*
 
 query
+EXPLAIN SELECT * FROM (VALUES (1, 9), (9, 1)) tbl(a, b) WHERE a < 5 AND b >= 5 AND a = b;
+----
+explain_key	explain_value
+logical_opt	<REGEX>:.*EMPTY_RESULT.*
+
+query
+EXPLAIN SELECT * FROM (VALUES (1, 9), (9, 1)) tbl(a, b) WHERE a = b AND a < b AND b >= 4;
+----
+explain_key	explain_value
+logical_opt	<REGEX>:.*EMPTY_RESULT.*
+
+query
+EXPLAIN SELECT * FROM (VALUES (1, 2, 9), (9, 2, 1)) tbl(a, b, c) WHERE c <= 4 AND c > b AND b >= a AND a >= 4;
+----
+explain_key	explain_value
+logical_opt	<REGEX>:.*EMPTY_RESULT.*
+
+query
 EXPLAIN SELECT * FROM (VALUES(1),(2),(3)) tbl(a) WHERE a <= 2 AND a >= 2;
 ----
 explain_key	explain_value

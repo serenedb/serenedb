@@ -14,6 +14,9 @@ CREATE TYPE nonempty_enum AS ENUM ('a', 'b');
 statement ok
 CREATE TABLE empty_enum_values AS SELECT NULL::empty_enum AS e;
 
+statement ok
+CREATE SECURE VIEW secure_enum_values AS SELECT e FROM empty_enum_values;
+
 foreach optimizer enable disable
 
 statement ok
@@ -57,6 +60,12 @@ query
 SELECT e FROM empty_enum_values;
 ----
 NULL
+
+statement error
+EXPLAIN (SQL) SELECT e FROM secure_enum_values;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: A secure view source type cannot be represented in SQL
+
 
 query
 SELECT NULL::nonempty_enum, 'a'::nonempty_enum, ['a', NULL]::nonempty_enum[];

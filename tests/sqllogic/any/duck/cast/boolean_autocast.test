@@ -43,6 +43,12 @@ SELECT 1=false;
 ----
 f
 
+# boolean <-> decimal
+query
+SELECT true=0.99::DECIMAL(2,2), 0.00::DECIMAL(2,2)=false, 1.01::DECIMAL(3,2)=true, true=1::DECIMAL(1,0);
+----
+f	t	f	t
+
 # boolean <-> string
 query
 SELECT true='1';

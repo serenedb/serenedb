@@ -1,13 +1,13 @@
 statement ok
-CREATE TABLE team_fight (hero text, x int, y int, target_x int, target_y int, backpack text[]);
+CREATE TABLE team_fight (hero text, x int, y int, target_x int, target_y int, backpack text[], bounties int[]);
 
 
 statement ok
 INSERT INTO team_fight VALUES
-    ('Pudge', 7, 9, NULL, NULL, ['boots', 'pord weather']),
-    ('Riki', NULL, NULL, NULL, NULL, NULL),
-    ('Chinchopa', 3, 2, 7, 9, ['ward', NULL]),
-    ('Techies', 4, 5, 4, 5, []);
+    ('Pudge', 7, 9, NULL, NULL, ['boots', 'pord weather'], [300, NULL]),
+    ('Riki', NULL, NULL, NULL, NULL, NULL, NULL),
+    ('Chinchopa', 3, 2, 7, 9, ['ward', NULL], [40, 50]),
+    ('Techies', 4, 5, 4, 5, [], []);
 
 
 statement ok
@@ -37,6 +37,28 @@ replay
 {"hero":"Pudge","route":[[7,9],null],"backpack":["boots","pord weather"]}
 {"hero":"Riki","route":null,"backpack":null}
 {"hero":"Techies","route":[[4,5],[4,5]],"backpack":[]}
+
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_vector_nested_shuffle';
+
+
+query
+SELECT hero, bounties, CASE WHEN bounties IS NOT NULL THEN ROW(bounties, x) END AS fight, upper(backpack[1]) AS item FROM team_fight ORDER BY hero;
+----
+hero	bounties	fight	item
+Chinchopa	{40,50}	("{40,50}",3)	WARD
+Pudge	{300,NULL}	("{300,NULL}",7)	BOOTS
+Riki	NULL	NULL	NULL
+Techies	{}	({},4)	NULL
+
+
+query
+SELECT hero, bounties FROM team_fight WHERE bounties[1] IS NULL ORDER BY hero;
+----
+hero	bounties
+Riki	NULL
+Techies	{}
 
 
 statement ok

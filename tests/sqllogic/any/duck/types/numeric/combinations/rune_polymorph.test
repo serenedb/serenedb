@@ -1,0 +1,26 @@
+query
+SELECT hero, typeof(gold) AS gold_type, gold, typeof(chance) AS chance_type,
+       chance, typeof(marker) AS marker_type, replace(ST_AsText(marker), ' (', '(') AS location
+FROM (
+    SELECT 'Pudge' AS hero, 340282366920938463463374607431768211455::UHUGEINT AS gold,
+           0.25::FLOAT AS chance, 'POINT (3 2)'::GEOMETRY AS marker
+    UNION ALL
+    SELECT 'Riki', 'hidden'::VARCHAR, 'invisible'::VARCHAR, 'POINT (7 1)'::VARCHAR
+) drops ORDER BY hero;
+----
+hero	gold_type	gold	chance_type	chance	marker_type	location
+Pudge	VARCHAR	340282366920938463463374607431768211455	VARCHAR	0.25	GEOMETRY	POINT(3 2)
+Riki	VARCHAR	hidden	VARCHAR	invisible	GEOMETRY	POINT(7 1)
+
+query
+SELECT hero, typeof(wallet) AS currency, (wallet + 1::BIGNUM)::VARCHAR AS after_tip,
+       typeof(cooldown) AS timer, cooldown::INTERVAL = INTERVAL '30 seconds' AS ready
+FROM (
+    SELECT 'Chinchopa' AS hero, '-322'::VARCHAR AS wallet, '30 seconds'::VARCHAR AS cooldown
+    UNION ALL
+    SELECT 'Rubick', repeat('9', 42)::BIGNUM, INTERVAL '1 minute'
+) players ORDER BY hero;
+----
+hero	currency	after_tip	timer	ready
+Chinchopa	BIGNUM	-321	VARCHAR	t
+Rubick	BIGNUM	1000000000000000000000000000000000000000000	VARCHAR	f

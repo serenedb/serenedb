@@ -521,14 +521,6 @@ void RequireAxis(const GeometryRow& row, size_t axis, const char* function) {
   }
 }
 
-void RequireLinear(const GeometryTree& tree, const char* function) {
-  const auto type = tree.Root().Type();
-  if (type == POLYGON || type == MULTIPOLYGON || type == GEOMETRYCOLLECTION) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(function, " takes only points and lines"));
-  }
-}
-
 constexpr size_t kM = 3;
 
 class MeasureLocator {
@@ -540,40 +532,48 @@ class MeasureLocator {
                   const char* function) {
     RequireAxis(row, kM, function);
     _tree.Read(row);
-    RequireLinear(_tree, function);
-    const auto [type, axes] = _tree.Root().shape;
     _points.Clear();
-    for (const auto& run : _tree.RunsOf(_tree.Root())) {
-      if (type == POINT || type == MULTIPOINT) {
-        for (idx_t at = 0; at != run.size(); ++at) {
-          if (run.At(kM, at) == measure) {
-            _points.Add(run, at);
+    ForEachLeaf(_tree, _tree.Root(), [&](const irs::geo::Member& member) {
+      const auto& run = RunsOf(_tree, member)[0];
+      switch (member.shape.type) {
+        case POINT:
+          if (Columns::At(run, 0)[kM] == measure) {
+            _points.Add(run, 0);
           }
-        }
-        continue;
+          break;
+        case LINESTRING:
+          LocateOnLine(run, measure, offset);
+          break;
+        default:
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                          ERR_MSG(function, " takes only points and lines"));
       }
-      for (idx_t at = 1; at < run.size(); ++at) {
-        const auto from = Columns::At(run, at - 1);
-        const auto to = Columns::At(run, at);
-        const auto [low, high] = std::minmax(from[kM], to[kM]);
-        if (!(measure >= low && measure <= high)) {
-          continue;
-        }
-        const auto part =
-          low == high ? 0.5 : (measure - from[kM]) / (to[kM] - from[kM]);
-        auto point = Mixed(from, to, part);
-        point[kM] = measure;
-        OffsetPoint(point, from, to, offset);
-        Add(point);
-      }
-    }
-    _writer.Begin({MULTIPOINT, axes}, static_cast<uint32_t>(_points.size()));
+    });
+    _writer.Begin({MULTIPOINT, row.Shape().vertex},
+                  static_cast<uint32_t>(_points.size()));
     _writer.Part(_points.View());
     _writer.End();
     return _writer.Finish();
   }
 
  private:
+  void LocateOnLine(const Vertices& line, double measure, double offset) {
+    for (idx_t at = 1; at < line.size(); ++at) {
+      const auto from = Columns::At(line, at - 1);
+      const auto to = Columns::At(line, at);
+      const auto [low, high] = std::minmax(from[kM], to[kM]);
+      if (!(measure >= low && measure <= high)) {
+        continue;
+      }
+      const auto part =
+        low == high ? 0.5 : (measure - from[kM]) / (to[kM] - from[kM]);
+      auto point = Mixed(from, to, part);
+      point[kM] = measure;
+      OffsetPoint(point, from, to, offset);
+      Add(point);
+    }
+  }
+
   void Add(const Values& point) {
     if (_points.size() == 0 ||
         Columns::At(_points.View(), _points.size() - 1) != point) {
@@ -611,8 +611,7 @@ class RangeCutter {
     _ends.clear();
     _pieces.clear();
     ForEachLeaf(_tree, _tree.Root(), [&](const irs::geo::Member& member) {
-      const auto runs = member.node ? _tree.RunsOf(*member.node)
-                                    : std::span{&member.vertices, 1};
+      const auto runs = RunsOf(_tree, member);
       switch (member.shape.type) {
         case POINT:
           CutPoint(runs[0]);

@@ -12,6 +12,7 @@
 #include "server/parser/expression/cast.hpp"
 
 #include "iresearch/types/cast/function_set.hpp"
+#include "server/function/binder.hpp"
 #include "server/function/function.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -53,8 +54,9 @@ BindResult ExpressionBinder::BindExpression(CastExpression& expr, idx_t depth) {
   auto target_type = binder.BindLogicalType(expr.TargetType(), true);
   // the children have been successfully resolved
   auto child = std::move(result.expression);
-  target_type =
-    BoundCastExpression::WithSourceSrid(context, *child, target_type);
+  target_type = FunctionBinder::KeepCollations(
+    child->GetReturnType(),
+    BoundCastExpression::WithSourceSrid(context, *child, target_type));
   if (expr.IsTryCast()) {
     if (ExpressionBinder::GetExpressionReturnType(*child) == target_type) {
       // no cast required: type matches

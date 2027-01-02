@@ -176,11 +176,11 @@ class SvgSink {
 
   void Path(const Vertices& vertices, bool ring) {
     const auto end = vertices.size() - (ring ? 1 : 0);
+    auto x = _relative ? Rounded(vertices.X(0)) : vertices.X(0);
+    auto y = _relative ? Rounded(-vertices.Y(0)) : -vertices.Y(0);
     _text.Write("M ");
-    Pair(vertices.X(0), -vertices.Y(0));
+    Pair(x, y);
     _text.Write(_relative ? " l" : " L");
-    auto x = Rounded(vertices.X(0));
-    auto y = Rounded(-vertices.Y(0));
     for (idx_t at = 1; at < end; ++at) {
       _text.Write(" ");
       if (!_relative) {

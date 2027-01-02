@@ -130,13 +130,6 @@
         "default_value": "auto"
     },
     {
-        "name": "storage_block_prefetch",
-        "description": "Configures the scenario in which to use storage block prefetching.",
-        "type": "ENUM<StorageBlockPrefetch>",
-        "scope": "global",
-        "default_value": "REMOTE_ONLY"
-    },
-    {
         "name": "validate_external_file_cache",
         "description": "The cache validation mode. VALIDATE_ALL is the default, it validates all cache entries., VALIDATE_REMOTE only validates remote cache entries. NO_VALIDATION disables cache validation.",
         "type": "ENUM<CacheValidationMode>",

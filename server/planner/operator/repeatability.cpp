@@ -11,12 +11,18 @@
 
 #include "server/planner/operator/repeatability.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <array>
+#include <string_view>
+
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/window_function.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/window.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/cte.hpp"
 #include "server/planner/operator/cteref.hpp"
 #include "server/planner/operator/get.hpp"
@@ -123,6 +129,56 @@ bool LogicalSubtreeIsRepeatable(const LogicalOperator& op) {
       return ClassifyLogicalOperatorRepeatability(op) ==
              LogicalOperatorRepeatability::REPEATABLE;
     });
+}
+
+static bool CanThrowByItself(const BoundAggregateExpression& aggregate) {
+  static constexpr std::array<std::string_view, 10> NEVER_THROW = {
+    "any_value", "bool_and", "bool_or", "count", "count_star",
+    "first",     "last",     "max",     "min",   "sum_no_overflow"};
+  const auto name = aggregate.Function().GetPrimaryName();
+  if (aggregate.GetChildren().size() < 2 &&
+      absl::c_linear_search(NEVER_THROW, name)) {
+    return false;
+  }
+  if ((name != "sum" && name != "avg") || aggregate.GetChildren().size() != 1) {
+    return true;
+  }
+  const auto& type = aggregate.GetChildren()[0]->GetReturnType();
+  const bool is_decimal_average =
+    name == "avg" && type.id() == LogicalTypeId::DECIMAL;
+  return is_decimal_average || !TypeIsNumeric(type.InternalType()) ||
+         GetTypeIdSize(type.InternalType()) > sizeof(int64_t);
+}
+
+static bool ScanFilterCanThrow(const LogicalGet& get) {
+  const auto can_throw = [](const TableFilter& filter) {
+    return downCast<ExpressionFilter>(filter).expr->CanThrow();
+  };
+  for (const auto& entry : get.table_filters) {
+    if (can_throw(entry.Filter())) {
+      return true;
+    }
+  }
+  return absl::c_any_of(get.table_filters.GetMultiColumnFilters(),
+                        [&](const auto& filter) { return can_throw(*filter); });
+}
+
+bool HasOwnThrowingExpressions(const LogicalOperator& op) {
+  if (op.type == LogicalOperatorType::LOGICAL_GET &&
+      ScanFilterCanThrow(downCast<LogicalGet>(op))) {
+    return true;
+  }
+  return LogicalOperatorVisitor::AnyExpression(
+    op, [](const Expression& expression) {
+      return expression.CanThrow() ||
+             (expression.GetExpressionClass() ==
+                ExpressionClass::BOUND_AGGREGATE &&
+              CanThrowByItself(downCast<BoundAggregateExpression>(expression)));
+    });
+}
+
+bool HasThrowingExpressions(const LogicalOperator& op) {
+  return LogicalOperatorVisitor::AnyOperator(op, HasOwnThrowingExpressions);
 }
 
 static void GatherLocalCTEInfo(

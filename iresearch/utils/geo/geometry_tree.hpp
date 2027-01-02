@@ -102,6 +102,12 @@ struct Member {
   Vertices vertices{{}, 0, 0};
 };
 
+inline std::span<const Vertices> RunsOf(const GeometryTree& tree,
+                                        const Member& member) noexcept {
+  return member.node ? tree.RunsOf(*member.node)
+                     : std::span{&member.vertices, 1};
+}
+
 template<typename OnMember>
 void GeometryTree::ForEachMember(const Node& node, OnMember&& on_member) const {
   using enum duckdb::GeometryType;

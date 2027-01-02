@@ -194,6 +194,8 @@ class IndexConfig final : public irs::IndexFieldOptions {
   irs::containers::FlatHashSet<irs::field_id> table_columns;
   std::vector<ConstraintKey> constraint_keys;
   std::vector<std::string> expression_texts;
+  // Its expressions may cast to a domain, whose checks can change without it
+  bool uses_types = false;
   PkColumnKind pk = PkColumnKind::Has;
 
  private:

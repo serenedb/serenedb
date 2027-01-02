@@ -1,0 +1,26 @@
+control substitution on
+
+statement count 5
+COPY (
+    SELECT note FROM (VALUES
+        (1, '{"tick":1,"call":["Pudge",322],"spot":{"type":"Point","coordinates":[322,1]}}'),
+        (2, '{"tick":2,"call":["Riki" 42],"spot":"POINT (1 2)"}'),
+        (3, '{"tick":3,"call":["Meepo",1],"spot":{"type":"Point","coordinates":[1 2]}}'),
+        (4, '{"tick":4,"call":["Rubick",5],"spot":"POINT (\x32 3)"}'),
+        (5, '{"tick":5,"call":["Chinchopa",9],"spot":"POINT (3 4)"}')
+    ) t(tick, note) ORDER BY tick
+) TO '${__TEST_DIR__}/river_pings.ndjson' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '', ESCAPE '');
+
+query
+SELECT tick, call[1] AS hero, call[2] AS bounty, replace(ST_AsText(spot), ' (', '(') AS marker
+FROM read_ndjson('${__TEST_DIR__}/river_pings.ndjson',
+                 columns = {tick: 'INTEGER', call: 'TUPLE(VARCHAR, INTEGER)', spot: 'GEOMETRY'},
+                 ignore_errors = true)
+ORDER BY tick NULLS LAST;
+----
+tick	hero	bounty	marker
+1	Pudge	322	POINT(322 1)
+5	Chinchopa	9	POINT(3 4)
+NULL	NULL	NULL	NULL
+NULL	NULL	NULL	NULL
+NULL	NULL	NULL	NULL

@@ -27,6 +27,11 @@
 #include "server/optimizer/optimizer.hpp"
 #include "server/optimizer/search/partial_index_scan.hpp"
 #include "server/optimizer/spatial_subquery.hpp"
+#include "server/parser/query_node/query_outputs.hpp"
+#include "server/parser/statement/delete.hpp"
+#include "server/parser/statement/insert.hpp"
+#include "server/parser/statement/merge_into.hpp"
+#include "server/parser/statement/update.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/client_types.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -208,6 +213,30 @@ static bool IsMissingName(const irs::SqlError& error) {
   }
 }
 
+static StatementReturnType ReturnsWithoutPlan(const SQLStatement& statement,
+                                              StatementReturnType known) {
+  const auto of_write = [](const QueryNode& write) {
+    return OutputsOf(write)->empty() ? StatementReturnType::CHANGED_ROWS
+                                     : StatementReturnType::QUERY_RESULT;
+  };
+  switch (statement.type) {
+    case StatementType::INSERT_STATEMENT:
+      return of_write(*downCast<InsertStatement>(statement).node);
+    case StatementType::UPDATE_STATEMENT:
+      return of_write(*downCast<UpdateStatement>(statement).node);
+    case StatementType::DELETE_STATEMENT:
+      return of_write(*downCast<DeleteStatement>(statement).node);
+    case StatementType::MERGE_INTO_STATEMENT:
+      return of_write(*downCast<MergeIntoStatement>(statement).node);
+    case StatementType::CREATE_STATEMENT:
+      return StatementReturnType::CHANGED_ROWS;
+    case StatementType::EXPLAIN_STATEMENT:
+      return StatementReturnType::QUERY_RESULT;
+    default:
+      return known;
+  }
+}
+
 void Planner::CreatePlan(
   std::unique_ptr<SQLStatement> statement,
   const identifier_map_t<BoundParameterData>& arguments) {
@@ -222,6 +251,8 @@ void Planner::CreatePlan(
     names = {"unknown"};
     types = {LogicalTypeId::UNKNOWN};
     resolved = false;
+    auto& returned = binder->GetStatementProperties().return_type;
+    returned = ReturnsWithoutPlan(*statement, returned);
   };
   try {
     auto timer =

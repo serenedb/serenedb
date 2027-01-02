@@ -88,6 +88,7 @@ void PhysicalPlan::SeedSamples(RandomEngine& random) {
 
 void PhysicalPlan::Include(const PhysicalPlan& other) {
   samples.append_range(other.samples);
+  filled_tables.append_range(other.filled_tables);
   parallel_unsafe |= other.parallel_unsafe;
 }
 

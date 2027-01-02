@@ -676,11 +676,22 @@ static void WriteFormatted(const JSONCopyFormatOptions& options,
       }
       DataChunk input;
       input.InitializeEmpty({value_v.GetType()});
-      input.data[0].Reference(value_v);
-      input.CheckCardinality(count);
       ExpressionExecutor executor(*options.context.get_mutable(),
                                   *format_expression);
-      executor.ExecuteExpression(input, texts);
+      if (count <= STANDARD_VECTOR_SIZE) {
+        input.data[0].Reference(value_v);
+        input.CheckCardinality(count);
+        executor.ExecuteExpression(input, texts);
+        return;
+      }
+      for (idx_t from = 0; from < count; from += STANDARD_VECTOR_SIZE) {
+        const auto rows = std::min<idx_t>(count - from, STANDARD_VECTOR_SIZE);
+        input.data[0].Slice(value_v, from, from + rows);
+        input.CheckCardinality(rows);
+        Vector part(LogicalType::VARCHAR, rows);
+        executor.ExecuteExpression(input, part);
+        VectorOperations::Copy(part, texts, rows, 0, from);
+      }
       return;
     }
     case LogicalTypeId::TIMESTAMP_MS:

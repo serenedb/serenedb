@@ -1,0 +1,88 @@
+control substitution on
+
+onlyif postgres
+statement ok
+CREATE FUNCTION signbit(value DOUBLE PRECISION) RETURNS BOOLEAN LANGUAGE sql IMMUTABLE STRICT AS $$
+    SELECT get_byte(float8send(value), 0) >= 128
+$$;
+
+statement ok
+CREATE TABLE queue (hero TEXT, mmr DOUBLE PRECISION);
+
+statement count 4
+INSERT INTO queue VALUES ('Pudge', '-0'::DOUBLE PRECISION), ('Chinchopa', 1), ('Lion', -1), ('Riki', NULL);
+
+statement ok
+CREATE TABLE games (bracket DOUBLE PRECISION, streak INT);
+
+statement count 6
+INSERT INTO games VALUES (0, 7), (0, 9), (1, 2), (1, 4), (-1, 3), (NULL, 322);
+
+foreach disabled join_order join_order,domain_elimination
+
+onlyif serenedb
+statement ok
+SET disabled_optimizers = '${disabled}';
+
+onlyif serenedb
+query
+SELECT q.hero, r.streak
+FROM queue q LEFT JOIN LATERAL (
+    SELECT streak FROM games WHERE bracket = q.mmr
+    QUALIFY row_number() OVER (ORDER BY CASE WHEN signbit(q.mmr) THEN -streak ELSE streak END) = 1
+) r ON true ORDER BY q.hero;
+----
+hero	streak
+Chinchopa	2
+Lion	3
+Pudge	9
+Riki	NULL
+
+onlyif postgres
+query
+SELECT q.hero, r.streak
+FROM queue q LEFT JOIN LATERAL (
+    SELECT streak FROM games WHERE bracket = q.mmr
+    ORDER BY CASE WHEN signbit(q.mmr) THEN -streak ELSE streak END LIMIT 1
+) r ON true ORDER BY q.hero;
+----
+hero	streak
+Chinchopa	2
+Lion	3
+Pudge	9
+Riki	NULL
+
+query
+SELECT q.hero,
+       (SELECT sum(streak) FILTER (WHERE signbit(q.mmr)) FROM games WHERE bracket = q.mmr) AS losing,
+       (SELECT max(streak) FROM games WHERE bracket = q.mmr AND signbit(bracket) <> signbit(q.mmr)) AS flipped
+FROM queue q ORDER BY q.hero;
+----
+hero	losing	flipped
+Chinchopa	NULL	NULL
+Lion	3	NULL
+Pudge	16	9
+Riki	NULL	NULL
+
+query
+SELECT q.hero, r.streak, r.negative
+FROM queue q CROSS JOIN LATERAL (
+    SELECT streak, signbit(q.mmr) AS negative FROM games WHERE bracket = q.mmr
+    UNION ALL
+    SELECT streak, signbit(bracket) FROM games WHERE bracket IS NOT DISTINCT FROM q.mmr AND streak > 8
+) r ORDER BY q.hero, r.streak, r.negative;
+----
+hero	streak	negative
+Chinchopa	2	f
+Chinchopa	4	f
+Lion	3	t
+Pudge	7	t
+Pudge	9	f
+Pudge	9	t
+Riki	322	NULL
+
+endloop
+
+onlyif serenedb
+statement ok
+RESET disabled_optimizers;

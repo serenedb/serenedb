@@ -151,10 +151,54 @@ COPY (SELECT line FROM (VALUES (1, '{"d": "09-11-04"}'), (2, '{"d": "15-11-1997"
 query
 SELECT * FROM read_json('${__TEST_DIR__}/two_years.json', sample_size = 1);
 ----
-2004-11-09
+2009-11-04
 1997-11-15
 1997-11-15
 2024-01-02
+
+statement ok
+COPY (SELECT line FROM (VALUES (1, '{"d": "12-24-97"}'), (2, '{"d": "12-25-2024"}'), (3, '{"d": "01-02-97"}'), (4, '{"d": "01-02-2024"}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/us_years.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+foreach sample 1 2 4
+
+query
+SELECT * FROM read_json('${__TEST_DIR__}/us_years.json', sample_size = ${sample});
+----
+1997-12-24
+2024-12-25
+1997-01-02
+2024-01-02
+
+endloop
+
+# A date is the same whichever rows are read with it
+statement ok
+COPY (SELECT line FROM (VALUES (1, '{"x": 0, "d": "03-04-2024", "t": "03-04-2024 10:00:00"}'), (2, '{"x": 1, "d": "12-25-2024", "t": "25-12-2024 10:00:00"}'), (3, '{"x": 2, "d": "01-02-2024", "t": "01-02-2024 10:00:00"}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/unclear.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT * FROM read_json('${__TEST_DIR__}/unclear.json', sample_size = 1);
+----
+0	2024-04-03	2024-04-03 10:00:00
+1	2024-12-25	2024-12-25 10:00:00
+2	2024-02-01	2024-02-01 10:00:00
+
+foreach x 0 1 2
+
+query
+SELECT count(*) FROM read_json('${__TEST_DIR__}/unclear.json', sample_size = 1) one JOIN read_json('${__TEST_DIR__}/unclear.json', sample_size = 1) every USING (x, d, t) WHERE one.x = ${x};
+----
+1
+
+endloop
+
+statement ok
+COPY (SELECT '{"i": ' || i || ', "d": "' || CASE WHEN i = 21000 THEN '01-13-2024' ELSE '01-02-2024' END || '"}' FROM range(22528) r(i) ORDER BY i) TO '${__TEST_DIR__}/shown_later.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT d, count(*) FROM read_json('${__TEST_DIR__}/shown_later.json') GROUP BY d ORDER BY d;
+----
+2024-01-13	1
+2024-02-01	22527
 
 statement ok
 COPY (SELECT line FROM (VALUES (1, '{"d": "2024-01-02"}'), (2, '{"d": "none"}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/no_date.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
@@ -163,6 +207,15 @@ statement error
 SELECT * FROM read_json('${__TEST_DIR__}/no_date.json', sample_size = 1);
 ----
 <REGEX>:(?s).*in line 2: Could not parse string "none" according to format specifier "%Y-%m-%d".*
+
+
+statement ok
+COPY (SELECT CASE WHEN i < 5000 THEN '{"d": "2024-01-02"}' ELSE '{"d": "none"}' END FROM range(9000) r(i) ORDER BY i) TO '${__TEST_DIR__}/no_date_later.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+statement error
+SELECT * FROM read_json('${__TEST_DIR__}/no_date_later.json', sample_size = 1);
+----
+<REGEX>:(?s).*Could not parse string "none" according to format specifier "%Y-%m-%d".*
 
 
 statement ok

@@ -1,0 +1,86 @@
+control substitution on
+
+statement ok
+CREATE TABLE team(slot INT, hero TEXT, lane INT);
+
+statement count 4
+INSERT INTO team VALUES (1, 'Pudge', 1), (2, 'Chinchopa', 2), (3, 'Riki', 1), (4, 'Rubick', 3);
+
+statement ok
+CREATE TABLE lanes(lane INT, captain INT);
+
+statement count 3
+INSERT INTO lanes VALUES (1, 1), (2, 2), (3, 5);
+
+statement ok
+CREATE TABLE wards(owner INT, lane INT, ward INT);
+
+statement count 5
+INSERT INTO wards VALUES (1, 1, 21), (2, 1, 11), (2, 2, 42), (3, 1, 21), (5, 3, 7);
+
+statement ok
+CREATE TABLE spotted(ward INT, lane INT);
+
+statement count 3
+INSERT INTO spotted VALUES (21, 1), (42, 3), (NULL, 3);
+
+statement ok
+SET disabled_optimizers = 'filter_pushdown,filter_pullup,build_side_probe_side';
+
+statement ok
+SET sdb_faults = 'force_no_cross_product';
+
+foreach threshold 0 30
+
+statement ok
+SET approximate_join_order_threshold = ${threshold};
+
+query
+SELECT p.hero, l.captain, w.ward, s.lane AS revealed
+FROM team p JOIN lanes l ON l.lane = p.lane
+LEFT JOIN (wards w LEFT JOIN spotted s ON s.ward = w.ward AND s.lane = w.lane)
+    ON w.owner = p.slot AND w.lane = l.lane
+WHERE p.slot IS DISTINCT FROM l.captain OR s.ward IS NULL
+ORDER BY p.hero;
+----
+hero	captain	ward	revealed
+Chinchopa	2	42	NULL
+Riki	1	21	1
+Rubick	5	NULL	NULL
+
+query
+SELECT p.hero, w.ward
+FROM team p LEFT JOIN wards w ON w.owner = p.slot AND w.lane = p.lane
+SEMI JOIN lanes l ON p.lane = l.lane AND w.owner = l.captain
+ANTI JOIN spotted s ON s.lane = p.lane AND s.ward = w.ward
+ORDER BY p.hero;
+----
+hero	ward
+Chinchopa	42
+
+query
+SELECT p.hero, s.ward, w.lane
+FROM spotted s CROSS JOIN (team p JOIN lanes l ON l.lane = p.lane)
+JOIN wards w ON w.owner = p.slot AND w.lane = p.lane
+WHERE w.ward = s.ward AND s.lane = l.lane AND s.ward = p.slot + 20
+ORDER BY p.hero;
+----
+hero	ward	lane
+Pudge	21	1
+
+statement error
+SELECT p.hero, w.ward FROM team p LEFT JOIN lanes l ON l.lane = p.lane CROSS JOIN wards w;
+----
+db error: ERROR: Query requires a cross-product, but 'force_no_cross_product' is armed
+
+
+endloop
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+RESET approximate_join_order_threshold;

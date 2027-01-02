@@ -67,6 +67,7 @@ enum class OptimizerType : uint32_t {
   SEARCH_SCAN_FINISH = 49,
   SPATIAL_JOIN = 51,
   DISTINCT_PUSHDOWN = 53,
+  SEMI_JOIN_REDUCTION = 54,
 };
 
 OptimizerType OptimizerTypeFromString(std::string_view str);

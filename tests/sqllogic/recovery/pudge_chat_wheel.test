@@ -1,0 +1,28 @@
+control substitution on
+
+system ok
+NO_COLOR=1 "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail \
+    -c ".help shortcuts" -c ".help pudge_hook" \
+    -c ".maxwidth 90" -c ".pager set_row_threshold 22" -c ".pager automatic" -c ".pager" \
+    > "$__TEST_DIR__/help"
+
+query
+SELECT regexp_replace(trim(line), ' +', ' ', 'g') AS shortcut
+FROM (SELECT unnest(string_split(content, chr(10))) AS line FROM read_text('${__TEST_DIR__}/help'))
+WHERE split_part(trim(line), ' ', 1) IN ('Tab', 'Ctrl+U', 'Ctrl+A', 'Ctrl+R', 'Nothing')
+ORDER BY shortcut;
+----
+shortcut
+Ctrl+A / Home Go to beginning of line
+Ctrl+R Reverse search history
+Ctrl+U Delete entire line
+Nothing matches 'pudge_hook'
+Tab Auto-complete
+
+query
+SELECT regexp_extract(content, 'Pager mode: (\w+)', 1) AS mode,
+       regexp_extract(content, 'Trigger pager when rows exceed [0-9]+ or result set is wider than [0-9]+ characters') AS rule
+FROM read_text('${__TEST_DIR__}/help');
+----
+mode	rule
+automatic	Trigger pager when rows exceed 22 or result set is wider than 90 characters

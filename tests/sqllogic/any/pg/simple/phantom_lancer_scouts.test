@@ -1,0 +1,28 @@
+statement ok
+CREATE TABLE scouts(hero TEXT, lane INT, sight INT);
+
+statement ok
+INSERT INTO scouts VALUES
+    ('Pudge', 1, 14), ('Chinchopa', 1, 322), ('Riki', 2, NULL), ('Phantom Lancer', 3, 5);
+
+query
+SELECT hero,
+       (SELECT max(b.sight) FROM scouts b WHERE b.lane = a.lane) > ANY(ARRAY[5, 14]) AS spotted,
+       a.sight = ANY(ARRAY[(SELECT max(b.sight) FROM scouts b WHERE b.lane = a.lane), 5]) AS best_sight,
+       a.sight <> ALL(ARRAY[(SELECT min(b.sight) FROM scouts b), 14]) AS hidden
+FROM scouts a ORDER BY hero;
+----
+hero	spotted	best_sight	hidden
+Chinchopa	t	t	t
+Phantom Lancer	f	t	f
+Pudge	t	f	f
+Riki	NULL	NULL	NULL
+
+statement ok
+CREATE SEQUENCE illusion START 14;
+
+query
+SELECT 14 = ANY(ARRAY[nextval('illusion'), 322]) AS found;
+----
+found
+t

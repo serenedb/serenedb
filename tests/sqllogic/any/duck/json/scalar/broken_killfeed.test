@@ -1,0 +1,35 @@
+query
+SELECT tick, union_tag(event) AS outcome, union_extract(event, 'kill')[1] AS hero,
+       union_extract(event, 'kill')[2] AS assists, union_extract(event, 'miss') AS excuse
+FROM (
+    SELECT tick, json_transform(entry, '"UNION(kill TUPLE(VARCHAR, INTEGER[2]), miss VARCHAR)"') AS event
+    FROM (VALUES
+        (1, '{"kill":["Pudge",[3,22]]}'),
+        (2, '{"kill":["Riki",[1]]}'),
+        (3, '{"miss":"pord weather"}'),
+        (4, '{"kill":["Chinchopa",[null,4],"replay"]}')
+    ) feed(tick, entry)
+) rounds ORDER BY tick;
+----
+tick	outcome	hero	assists	excuse
+1	kill	Pudge	{3,22}	NULL
+2	kill	Riki	NULL	NULL
+3	miss	NULL	NULL	pord weather
+4	kill	Chinchopa	{NULL,4}	NULL
+
+statement error
+SELECT json_transform_strict(
+    '{"kill":["Pudge",{"hook":322}]}',
+    '"UNION(kill TUPLE(VARCHAR, INTEGER[2]), miss VARCHAR)"'
+);
+----
+<REGEX>:^(db error: ERROR: |Invalid Input Error: )Expected ARRAY, but got OBJECT: \{"hook":322\}\n$
+
+
+statement error
+SELECT json_transform_strict(
+    '{"kill":["Pudge",[1,2,3]]}',
+    '"UNION(kill TUPLE(VARCHAR, INTEGER[2]), miss VARCHAR)"'
+);
+----
+<REGEX>:^(db error: ERROR: |Invalid Input Error: )Expected array of size 2, but got '\[1,2,3\]' with size 3\n$

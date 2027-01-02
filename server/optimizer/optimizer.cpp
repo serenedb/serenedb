@@ -66,6 +66,7 @@
 #include "server/optimizer/row_number_rewriter.hpp"
 #include "server/optimizer/sampling_pushdown.hpp"
 #include "server/optimizer/scalar_fn_pushdown.hpp"
+#include "server/optimizer/semi_join_reduction.hpp"
 #include "server/optimizer/spatial_join.hpp"
 #include "server/optimizer/statistics_propagator.hpp"
 #include "server/optimizer/topn.hpp"
@@ -425,6 +426,11 @@ void Optimizer::RunBuiltInOptimizers() {
     AggregateReuseOptimizer aggregate_reuse(*this);
     aggregate_reuse.CollectCTEs(*plan);
     aggregate_reuse.VisitOperator(plan);
+  });
+
+  RunOptimizer(OptimizerType::SEMI_JOIN_REDUCTION, [&] {
+    SemiJoinReduction semi_join_reduction(*this);
+    semi_join_reduction.VisitOperator(plan);
   });
 
   // Pre-aggregate SUM/COUNT below joins when GROUP BY is on dimension columns

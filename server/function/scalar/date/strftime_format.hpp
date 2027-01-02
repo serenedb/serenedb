@@ -285,6 +285,7 @@ struct StrpTimeFormat
   void Finish() final;
 
  private:
+  bool FractionBeforeDigit() const;
   template<typename T>
   bool TryParseAs(std::string_view text, T& result, std::string_view type,
                   std::string* error_message) const;

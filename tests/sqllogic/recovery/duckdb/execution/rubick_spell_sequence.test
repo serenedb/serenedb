@@ -24,6 +24,17 @@ statement ok
 SET sdb_faults = 'verify_vector_sequence_operator';
 
 query
+SELECT id, zeros, durations FROM (
+    VALUES (1, ARRAY['0'::FLOAT8], ARRAY[INTERVAL '1 month']),
+           (2, ARRAY['-0'::FLOAT8], ARRAY[INTERVAL '30 days'])
+) AS samples(id, zeros, durations)
+ORDER BY id;
+----
+id	zeros	durations
+1	{0}	{"1 mon"}
+2	{-0}	{"30 days"}
+
+query
 SELECT tick, spell.combo AS combo, spell.wards AS wards,
        struct_pack(hero := spell.hero, mana := spell.combo[1]) AS copied,
        spell.steal AS gold, variant_typeof(spell.steal) AS kind

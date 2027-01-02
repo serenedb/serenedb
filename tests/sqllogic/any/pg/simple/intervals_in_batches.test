@@ -209,5 +209,17 @@ statement error db error: ERROR: .*out of range.*
 SELECT max(ts + INTERVAL '178956970 years') FROM days;
 
 
+statement error db error: ERROR: .*(out of range|not in timestamp range).*
+SELECT max(ts + INTERVAL '213503983 days') FROM days;
+
+
+statement error db error: ERROR: .*(out of range|not in timestamp range).*
+SELECT max(d - INTERVAL '213503982 days') FROM days;
+
+
+statement error db error: ERROR: .*(out of range|not in timestamp range).*
+SELECT max(ts + INTERVAL '1 month 213503983 days') FROM days;
+
+
 statement ok
 DROP TABLE days;

@@ -305,16 +305,12 @@ void LookAt(ScanGlobalState& g, duckdb::ClientContext& context, uint32_t unit,
   }
   duckdb::DataChunk rows;
   rows.Initialize(context, g.projected_types, is_key);
-  const auto begin = l.doc_cursor;
-  const auto end = std::min<uint64_t>(std::exchange(l.doc_end, begin),
-                                      begin + top.MostReadPerLook());
+  const auto end =
+    std::min<uint64_t>(std::exchange(l.doc_end, l.doc_cursor),
+                       l.doc_cursor + top.MostReadPerLook());
   while (l.doc_end < end && top.LooksOn(look)) {
     context.InterruptCheck();
-    const auto read = l.doc_cursor - begin;
-    const auto next =
-      read == 0 ? top.KeysPerLook()
-                : (read / STANDARD_VECTOR_SIZE + 1) * STANDARD_VECTOR_SIZE;
-    l.doc_end = std::min<uint64_t>(begin + next, end);
+    l.doc_end = std::min<uint64_t>(l.doc_cursor + STANDARD_VECTOR_SIZE, end);
     const auto window = l.doc_end - l.doc_cursor;
     rows.SetChildCardinality(EmitFromUnit<false>(g, l, rows));
     top.Look(look, rows, window);

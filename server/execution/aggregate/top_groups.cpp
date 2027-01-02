@@ -187,24 +187,17 @@ size_t TopGroups::LeastRows(size_t threads) const {
 
 void TopGroups::StartLooks(duckdb::ClientContext& context, size_t looks,
                            size_t rows, size_t threads) {
-  static constexpr size_t kRowsPerKey = 200;
-  static constexpr size_t kMostRowsPerKey = 1000;
   static constexpr size_t kRowsPerRead = 500;
-  static constexpr size_t kEnoughKeys = 8192;
+  static constexpr size_t kRowsPerKey = 200;
+  static constexpr size_t kMostWindows = 8;
   _rows = rows;
   _threads = threads;
   _most_read_per_look =
-    std::max<size_t>(rows / (kRowsPerRead * looks), STANDARD_VECTOR_SIZE);
-  const size_t share = std::min(kRowsPerKey * threads, kMostRowsPerKey);
-  _keys_per_look =
-    std::clamp<size_t>(rows / share, looks, kEnoughKeys) / looks;
-  _sampler = std::make_unique<KeySampler>(context, _keys, looks);
-}
-
-bool TopGroups::PassesFew() const {
-  static constexpr size_t kSurely = 4;
-  return kSurely * (_sampler->PassedRows() + 1) * _rows <
-         LeastRows(_threads) * _sampler->ReadRows();
+    std::clamp<size_t>(rows / (kRowsPerRead * looks), STANDARD_VECTOR_SIZE,
+                       kMostWindows * STANDARD_VECTOR_SIZE);
+  _sampler = std::make_unique<KeySampler>(
+    context, _keys, looks,
+    std::clamp<size_t>(rows / (kRowsPerKey * looks), 1, STANDARD_VECTOR_SIZE));
 }
 
 bool TopGroups::Weigh() {

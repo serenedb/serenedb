@@ -254,11 +254,16 @@ std::vector<irs::field_id> FilterFields(const ScanGlobalState& g) {
   return fields;
 }
 
+std::vector<irs::field_id> KeyFields(const ScanGlobalState& g) {
+  std::vector<irs::field_id> fields;
+  for (const auto& key : g.key_projections) {
+    fields.push_back(static_cast<irs::field_id>(key.column_id));
+  }
+  return fields;
+}
+
 void DeclareLooks(const ScanGlobalState& g, std::span<const uint32_t> units,
                   std::span<const irs::field_id> fields) {
-  if (fields.empty()) {
-    return;
-  }
   std::vector<duckdb::FileRange> extents;
   for (const auto i : units) {
     const auto unit = g.units.At(g.units.RunOf(i), i);

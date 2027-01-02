@@ -744,54 +744,41 @@ static void ChooseFirstRead(ScanGlobalState& g, duckdb::ClientContext& context,
                             size_t threads, size_t windows) {
   static constexpr uint32_t kFewChecked = 64;
   static constexpr uint32_t kMostChecked = 512;
-  static constexpr size_t kUnitsPerLook = 32;
-  static constexpr size_t kFewLooks = 4;
-  static constexpr size_t kMostLooks = 16;
+  static constexpr size_t kEnoughLive = 16;
+  static constexpr size_t kFewLive = 32;
+  static constexpr size_t kLooks = 4;
+  static constexpr size_t kLooksAtOnce = 2;
   auto step = g.units.Size() / kFewChecked + 1;
   auto units = LiveUnits(g, context, step);
-  if (units.size() < kMostLooks && step > 1) {
+  if (units.size() < kEnoughLive && step > 1) {
     step = g.units.Size() / kMostChecked + 1;
     units = LiveUnits(g, context, step);
   }
-  if (units.size() < kFewLooks) {
+  if (units.size() < kLooks) {
     return;
   }
   auto& top = *g.top_groups;
   const auto live = std::min<size_t>(units.size() * step, g.units.Size());
   const size_t rows = g.view.version->LiveDocs() * live / g.units.Size();
   const size_t least = top.LeastRows(threads);
-  if (rows < least || (live < kUnitsPerLook && top.RowsExpected() < least)) {
+  if (rows < least || (live < kFewLive && top.RowsExpected() < least)) {
     return;
   }
-  const auto looks = std::clamp(live / kUnitsPerLook, kFewLooks,
-                                std::min(kMostLooks, units.size()));
-  for (size_t i = 0; i < looks; ++i) {
+  for (size_t i = 0; i < kLooks; ++i) {
     std::swap(units[i],
               units[i + irs::ScatteredPlace(i + 1, units.size() - i)]);
   }
-  top.StartLooks(context, looks, rows, threads);
-  const auto places = std::span{units}.first(looks);
+  const auto places = std::span{units}.first(kLooks);
   const auto filters = FilterFields(g);
-  std::vector<irs::field_id> keys;
-  for (const auto& key : g.key_projections) {
-    const auto field = static_cast<irs::field_id>(key.column_id);
-    if (!absl::c_linear_search(filters, field)) {
-      keys.push_back(field);
+  const auto keys = KeyFields(g);
+  top.StartLooks(context, kLooks, rows, threads);
+  DeclareLooks(g, places, filters.empty() ? keys : filters);
+  for (size_t look = 0; look < kLooks; look += kLooksAtOnce) {
+    DeclareLooks(g, places.subspan(look, kLooksAtOnce), keys);
+    for (size_t i = look; i < look + kLooksAtOnce; ++i) {
+      LookAt(g, context, places[i], i);
     }
-  }
-  DeclareLooks(g, places, filters);
-  size_t declared = 0;
-  for (size_t look = 0; look < looks; ++look) {
-    if (look == declared) {
-      declared = look == 0 && !filters.empty() ? 1 : looks;
-      DeclareLooks(g, places.subspan(look, declared - look), keys);
-    }
-    LookAt(g, context, units[look], look);
-    if (top.PassesFew()) {
-      return;
-    }
-    const size_t looked = look + 1;
-    if ((looked == kFewLooks || looked == looks) && top.Weigh()) {
+    if (top.Weigh()) {
       break;
     }
   }

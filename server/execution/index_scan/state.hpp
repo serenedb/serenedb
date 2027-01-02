@@ -911,6 +911,7 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end);
 std::vector<irs::field_id> FilterFields(const ScanGlobalState& g);
+std::vector<irs::field_id> KeyFields(const ScanGlobalState& g);
 void DeclareLooks(const ScanGlobalState& g, std::span<const uint32_t> units,
                   std::span<const irs::field_id> fields);
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context);

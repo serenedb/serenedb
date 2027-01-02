@@ -514,6 +514,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void EnterTrigger(const sdb::catalog::Object& trigger);
   void EnterDirectory(
     std::shared_ptr<const sdb::catalog::InstanceDirectory> directory);
+  void EnterCatalog(const sdb::catalog::VersionPtr& version);
   void AddBoundView(const sdb::catalog::Object& view);
 
   void LeaveTextBodies() { global_binder_state->leaves_text_bodies = true; }

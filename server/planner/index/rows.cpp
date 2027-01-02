@@ -297,7 +297,7 @@ std::optional<IndexRows> BindIndexRows(duckdb::Binder& binder,
   std::vector<std::unique_ptr<duckdb::Expression>> computed;
   for (size_t i = 0; i != form.keys.size(); ++i) {
     const auto& part = form.keys[i];
-    if (part.expression.empty()) {
+    if (!part.IsComputed()) {
       if (!absl::c_linear_search(input.columns, part.column)) {
         input.columns.push_back(part.column);
         values.push_back(row.Column(part.column));

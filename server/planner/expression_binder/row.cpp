@@ -36,6 +36,7 @@
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/table_binding.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 namespace {
@@ -128,6 +129,11 @@ std::unique_ptr<Expression> RowBinder::BindUnchecked(
   ClientContext& context, const sdb::catalog::Object& relation,
   const ParsedExpression& expression, const LogicalType& type, Clause clause) {
   const auto binder = Binder::CreateBinder(context);
+  if (const auto other =
+        sdb::ConnectionContext::Get(context).OtherCatalogHolding(
+          relation.header.oid)) {
+    binder->EnterCatalog(other);
+  }
   binder->Enter(RunsIn(*binder, binder->View().PlaceOf(relation)));
   binder->Scope().unchecked = true;
   return BindWith(*binder, relation, expression, type, clause);

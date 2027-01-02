@@ -500,14 +500,13 @@ const std::shared_ptr<const InstanceDirectory>& Transaction::Directory(
 }
 
 std::shared_ptr<const InstanceDirectory> Transaction::DirectoryHolding(
-  const Object& object) {
-  const auto oid = object.header.oid;
+  Oid oid) {
   if (!IsSession(oid)) {
     return nullptr;
   }
   absl::MutexLock lock{&_remotes_mutex};
   const auto it = absl::c_find_if(_directories, [&](const HeldDirectory& held) {
-    return !!held.directory->Version()->Find(oid);
+    return !!held.directory->Version()->Holding(oid);
   });
   return it == _directories.end() ? nullptr : it->directory;
 }

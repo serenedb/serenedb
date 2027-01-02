@@ -226,7 +226,7 @@ BodyScope& Binder::ScopeOf(const Object& function) {
   if (!scope->directory) {
     if (auto directory =
           sdb::ConnectionContext::Get(context).Transaction().DirectoryHolding(
-            function)) {
+            function.header.oid)) {
       auto*& known = scope->bodies[function.header.oid];
       if (!known) {
         const auto inside = Inside(*scope);
@@ -326,16 +326,18 @@ void Binder::EnterTrigger(const Object& trigger) {
 
 void Binder::EnterDirectory(
   std::shared_ptr<const sdb::catalog::InstanceDirectory> directory) {
-  const auto& version = directory->Version();
+  EnterCatalog(directory->Version());
+  scope->directory = std::move(directory);
+}
+
+void Binder::EnterCatalog(const sdb::catalog::VersionPtr& version) {
   const auto& view =
     global_binder_state->views.emplace_back(version, version, version);
   const auto& outside = scope->runs_in->lookup;
   auto acting = outside.ActsAs();
   acting.lookups = &RoleAccess::System();
   acting.privileges = &RoleAccess::System();
-  auto& created = NewScope({context, view, outside.Scope(), acting});
-  created.directory = std::move(directory);
-  Enter(created);
+  Enter(NewScope({context, view, outside.Scope(), acting}));
 }
 
 PrivilegeCheck Binder::CheckRight(const RoleAccess& role, const Object& object,

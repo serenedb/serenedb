@@ -118,13 +118,14 @@ void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores) {
 }
 
 bool RecoverSearchStorages(duckdb::ClientContext& context,
+                           const catalog::VersionPtr& version,
                            std::span<const std::shared_ptr<Store>> tables) {
   const auto begin = std::chrono::steady_clock::now();
   auto& scheduler = irs::Runtime::Get().Scheduler();
   {
     auto& connection = ConnectionContext::Get(context);
-    connection.replays_rows = true;
-    const absl::Cleanup replayed = [&] { connection.replays_rows = false; };
+    connection.replayed = version;
+    const absl::Cleanup replayed = [&] { connection.replayed.reset(); };
     duckdb::TaskExecutor replays{scheduler};
     for (const auto& table : tables) {
       table->ScheduleRecovery(context, replays);

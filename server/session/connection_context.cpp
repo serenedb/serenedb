@@ -39,6 +39,7 @@
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/definition.hpp"
+#include "server/catalog/instance_directory.hpp"
 #include "server/catalog/lookup.hpp"
 #include "server/catalog/plan_uses.hpp"
 #include "server/catalog/rights/rights.hpp"
@@ -234,6 +235,18 @@ const catalog::RoleAccess& ConnectionContext::Role(
     View().Role(bound ? bound : _session->CurrentRole(),
                 database ? database : _session->LoggedIn().database);
   return access ? *access : catalog::RoleAccess::Nobody();
+}
+
+catalog::VersionPtr ConnectionContext::OtherCatalogHolding(
+  catalog::Oid oid) const {
+  if (View().Holding(oid)) {
+    return nullptr;
+  }
+  if (replayed && replayed->Holding(oid)) {
+    return replayed;
+  }
+  const auto directory = Transaction().DirectoryHolding(oid);
+  return directory ? directory->Version() : nullptr;
 }
 
 void ConnectionContext::LeaveRegistry() {

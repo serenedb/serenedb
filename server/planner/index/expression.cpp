@@ -22,11 +22,14 @@
 
 #include <absl/algorithm/container.h>
 
+#include <optional>
 #include <utility>
 #include <vector>
 
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
@@ -50,19 +53,25 @@
 namespace sdb::connector {
 namespace {
 
+std::optional<duckdb::LogicalType> TypeNumbered(duckdb::ClientContext& context,
+                                                catalog::Oid oid) {
+  const auto& connection = ConnectionContext::Get(context);
+  const auto other = connection.OtherCatalogHolding(oid);
+  const auto& object =
+    other ? other->Holding(oid) : connection.View().Holding(oid);
+  return object ? std::optional{duckdb::TypeOf(*object, oid)} : std::nullopt;
+}
+
 // A type that has an object is written by its number: a new name or a new
 // definition of it leaves the bytes as they are
 std::string SerializeBoundExpression(const duckdb::Expression& expr,
                                      duckdb::ClientContext& context) {
-  const auto& view = ConnectionContext::Get(context).View();
   const auto has_object = [&](const duckdb::LogicalType& type) {
-    const auto oid = type.Oid();
-    if (catalog::IsBuiltin(oid)) {
+    if (catalog::IsBuiltin(type.Oid())) {
       return false;
     }
-    const auto& object = view.Holding(oid);
-    return object &&
-           duckdb::TypeOf(*object, oid).EqualsIncludingCollation(type);
+    const auto known = TypeNumbered(context, type.Oid());
+    return known && known->EqualsIncludingCollation(type);
   };
   duckdb::MemoryStream stream;
   duckdb::BinarySerializer serializer{stream};
@@ -103,7 +112,10 @@ const duckdb::TableIndex kRow{0};
 std::unique_ptr<duckdb::Expression> NormalizeBoundExpression(
   const duckdb::Expression& expr, std::span<const ColumnId> col_index_to_id,
   duckdb::ClientContext& context) {
-  auto copy = duckdb::Optimizer::OptimizeExpression(context, expr.Copy());
+  std::vector<std::unique_ptr<duckdb::Expression>> rewritten;
+  rewritten.push_back(expr.Copy());
+  duckdb::Optimizer::RewriteExpressions(context, rewritten);
+  auto copy = std::move(rewritten.front());
   duckdb::ExpressionIterator::EnumerateExpression(
     copy, [&](duckdb::Expression& e) {
       ClearSource(e);
@@ -145,8 +157,12 @@ std::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
     reinterpret_cast<duckdb::data_ptr_t>(const_cast<char*>(bytes.data())),
     bytes.size());
   const auto find_type = [&](catalog::Oid oid) {
-    return duckdb::TypeOf(*ConnectionContext::Get(context).View().Holding(oid),
-                          oid);
+    auto type = TypeNumbered(context, oid);
+    if (!type) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("cache lookup failed for type ", oid));
+    }
+    return *std::move(type);
   };
   duckdb::BinaryDeserializer deserializer{stream};
   deserializer.Set<duckdb::ClientContext&>(context);

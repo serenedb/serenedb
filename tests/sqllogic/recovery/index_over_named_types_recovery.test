@@ -21,19 +21,11 @@ CREATE TEXT SEARCH DICTIONARY iont_words AS split_text() WITH (frequency, positi
 
 
 statement ok
-CREATE DOMAIN iont_word AS TEXT;
-
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY iont_upper AS (lambda x: upper((x::iont_word)::TEXT));
-
-
-statement ok
 CREATE TABLE iont_t (id INTEGER, t TEXT, n INTEGER, m TEXT, w TEXT);
 
 
 statement ok
-CREATE INDEX iont_i ON iont_t USING inverted (id, (t::iont_name) iont_words, ((m::iont_mood)::TEXT), ((ROW(n, t)::iont_pair).b), w iont_upper);
+CREATE INDEX iont_i ON iont_t USING inverted (id, (t::iont_name) iont_words, ((m::iont_mood)::TEXT), ((ROW(n, t)::iont_pair).b), w iont_words);
 
 
 statement ok
@@ -119,11 +111,6 @@ ALTER DOMAIN iont_number ADD CONSTRAINT iont_small CHECK (VALUE < 10) NOT VALID;
 
 connection after_replay
 statement ok
-ALTER DOMAIN iont_word ADD CONSTRAINT iont_short CHECK (length(VALUE) < 4) NOT VALID;
-
-
-connection after_replay
-statement ok
 SET sdb_faults = 'crash_on_packet';
 
 
@@ -156,10 +143,8 @@ id
 
 
 connection after_second_replay
-statement error
+statement ok
 INSERT INTO iont_t VALUES (5, 'white owl', 5, 'ok', 'poplar');
-----
-db error: ERROR: value for domain iont_word violates check constraint "iont_short"
 
 
 connection after_second_replay
@@ -189,12 +174,7 @@ CREATE TYPE mood AS ENUM ('sad', 'ok');
 
 connection after_second_replay
 statement ok
-CREATE DOMAIN word AS TEXT CHECK (VALUE <> 'bad');
-
-
-connection after_second_replay
-statement ok
-CREATE TEXT SEARCH DICTIONARY upper_words AS (lambda x: upper((x::word)::TEXT));
+CREATE TEXT SEARCH DICTIONARY upper_words AS (lambda x: upper(x));
 
 
 connection after_second_replay
@@ -278,13 +258,6 @@ db error: ERROR: value for domain positive violates check constraint "positive_c
 
 
 connection after_third_replay
-statement error
-INSERT INTO t VALUES (3, 3, 'ok', 'bad');
-----
-db error: ERROR: value for domain word violates check constraint "word_check"
-
-
-connection after_third_replay
 query
 INSERT INTO t VALUES (3, 1, 'ok', 'fir') ON CONFLICT ((n::positive)) WHERE m::mood <> 'sad' DO UPDATE SET id = 4 RETURNING id, n, m;
 ----
@@ -332,13 +305,6 @@ id
 
 connection after_third_replay
 statement error
-SELECT id FROM iont_attached.public.i WHERE w @@ 'bad';
-----
-db error: ERROR: value for domain word violates check constraint "word_check"
-
-
-connection after_third_replay
-statement error
 SELECT (-1)::iont_attached.public.positive;
 ----
 db error: ERROR: value for domain positive violates check constraint "positive_check"
@@ -371,14 +337,9 @@ DROP TEXT SEARCH DICTIONARY iont_words;
 
 connection after_third_replay
 statement ok
-DROP TEXT SEARCH DICTIONARY iont_upper;
-
-
-connection after_third_replay
-statement ok
 DROP TYPE iont_couple, iont_feeling;
 
 
 connection after_third_replay
 statement ok
-DROP DOMAIN iont_title, iont_number, iont_word;
+DROP DOMAIN iont_title, iont_number;

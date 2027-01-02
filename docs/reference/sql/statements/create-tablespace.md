@@ -53,7 +53,7 @@ A location is kept in normal form, with backslashes read as slashes, repeated an
 ERROR:  tablespace location "/mnt/nvme/serenedb" is already used by tablespace "fast"
 ```
 
-The directory of a server, this one or another, is refused as well, whichever path or URL leads to it, and so are WAL directories and temporary directories. Their [`OWNER` files](../../../operate/upgrades.md#owner-files) say what they are for:
+The directory of a server, this one or another, is refused as well, whichever path or URL leads to it, and so are WAL directories and temporary directories. Their [`OWNER` files](../../../operate/upgrades.md#owner-files) say what they are for. On an object store, a prefix with the `snapshot` of a server is refused also without that file, since a server that handed its directory over removes it:
 
 ```text
 ERROR:  tablespace location "/mnt/nvme/link" is the directory of this server

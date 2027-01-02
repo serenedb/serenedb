@@ -111,10 +111,10 @@ void ConfigureScan(ColFilterChain::Col& c) {
 
 const ColumnReader* FilteredColumn(const ColumnReader& column,
                                    const ColFilterSpec& spec) {
-  if (spec.extract_path.empty()) {
+  if (!spec.extract_path) {
     return &column;
   }
-  return DirectExtractLeaf(column, spec.extract_path, *spec.type);
+  return DirectExtractLeaf(column, *spec.extract_path, *spec.type);
 }
 
 void ColFilterLeaf::Prepare() {
@@ -290,7 +290,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
     std::unique_ptr<ExtractBinding> extract;
     if (!reader) {
       extract = std::make_unique<ExtractBinding>();
-      extract->Bind(*column, ctx, spec.extract_path, *spec.type, &context);
+      extract->Bind(*column, ctx, *spec.extract_path, *spec.type, &context);
       reader = column;
     }
     const auto& type = *spec.type;
@@ -329,7 +329,7 @@ const irs::ColumnReader* ColFilterChain::WindowColumn() const noexcept {
 bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
                                       const irs::ScanColumn& output) {
   for (auto& c : _cols) {
-    if (c.field != field || !c.extract_path.empty()) {
+    if (c.field != field || c.extract_path) {
       continue;
     }
     if (output.Derived() && (c.null_check == NullCheckKind::IsNull ||
@@ -951,7 +951,7 @@ void ColFilterChain::Rewind(irs::ReadContext& ctx) {
     f.scan = f.reader->InitScan(ctx);
     ConfigureScan(f);
     if (f.extract) {
-      f.extract->Bind(*f.reader, ctx, f.extract_path, *f.type, _context);
+      f.extract->Bind(*f.reader, ctx, *f.extract_path, *f.type, _context);
     }
   }
   for (auto& r : _rows) {

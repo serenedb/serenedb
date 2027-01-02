@@ -107,7 +107,7 @@ struct ColFilterSpec {
   // IS NOT NULL replacement used when the segment's statistics classify the
   // filter TRUE_OR_NULL; owned by the scan state.
   const duckdb::TableFilter* not_null = nullptr;
-  std::span<const std::string_view> extract_path;
+  const irs::ExtractPath* extract_path = nullptr;
   // The type the filter reads the column with, or the field at the path. The
   // type in a segment can hold names of an enum that have changed since.
   const duckdb::LogicalType* type = nullptr;
@@ -217,7 +217,7 @@ class ColFilterChain {
     duckdb::FilterExecutor* point_filter = nullptr;
     uint32_t point_heap_fetches = 0;
     bool point_heap = false;
-    std::span<const std::string_view> extract_path;
+    const irs::ExtractPath* extract_path = nullptr;
     const duckdb::LogicalType* type = nullptr;
     std::unique_ptr<irs::ExtractBinding> extract;
     duckdb::SelectionVector gathered;

@@ -1,0 +1,5 @@
+SELECT * FROM hits WHERE "UserID" % 1000003 = 5 ORDER BY "EventTime" LIMIT 10
+SELECT * FROM hits WHERE "UserID" % 1000003 < 300 ORDER BY "EventTime" LIMIT 100
+SELECT * FROM (SELECT * FROM hits WHERE "UserID" % 1003 = 5 ORDER BY "EventTime" LIMIT 2000) ORDER BY "WatchID" LIMIT 1
+SELECT * FROM (SELECT * FROM hits ORDER BY "EventTime", "WatchID" LIMIT 20000) ORDER BY "WatchID" LIMIT 1
+SELECT max("URL"), max("Title"), max("Referer") FROM (SELECT "URL", "Title", "Referer" FROM hits ORDER BY "EventTime", "WatchID" LIMIT 20000)

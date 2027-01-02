@@ -311,6 +311,7 @@ add_library(
     utils/encoding/numbers_test.cpp
     utils/encoding/packed_block_test.cpp
     utils/encoding/packed_line_test.cpp
+    utils/encoding/piece_search_test.cpp
     utils/encoding/plain_search_test.cpp
     utils/encoding/row_set_test.cpp
     utils/encoding/shared_index_test.cpp

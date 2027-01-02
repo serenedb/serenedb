@@ -974,7 +974,7 @@ class TextScan final : public SegmentScanState {
       return;
     }
     auto& validity = duckdb::FlatVector::ValidityMutable(result);
-    WriteSome(first, count, sel, sel_count, result,
+    WriteSome(first, count, sel, sel_count, expected, result,
               [&](idx_t i, bool valid) IRS_FORCE_INLINE {
                 if (!valid) {
                   validity.SetInvalid(offset + i);
@@ -1002,13 +1002,13 @@ class TextScan final : public SegmentScanState {
       if (sel_count == count) {
         Scan(first, count, result, 0, ScanVectorType::SCAN_FLAT_VECTOR);
       } else {
-        WriteKept(first, count, sel, sel_count, result);
+        WriteKept(first, count, sel, sel_count, expected, result);
       }
       return;
     }
     if (!_part.Dictionary()) {
       if (sel_count * 2 < count) {
-        WriteKept(first, count, sel, sel_count, result);
+        WriteKept(first, count, sel, sel_count, expected, result);
       } else {
         Scan(first, count, result, 0, ScanVectorType::SCAN_FLAT_VECTOR);
       }
@@ -1032,7 +1032,7 @@ class TextScan final : public SegmentScanState {
     if (sel_count == count) {
       ScanEntries(first, count, result, 0);
     } else {
-      WriteKept(first, count, sel, sel_count, result);
+      WriteKept(first, count, sel, sel_count, expected, result);
     }
   }
 
@@ -1350,9 +1350,10 @@ class TextScan final : public SegmentScanState {
   template<typename PlaceOf>
   void WriteSome(uint64_t first, idx_t count,
                  const duckdb::SelectionVector& sel, idx_t sel_count,
-                 duckdb::Vector& result, PlaceOf&& place_of) {
+                 uint64_t expected, duckdb::Vector& result,
+                 PlaceOf&& place_of) {
     if (_part.Dictionary()) {
-      SelectEntries(first, count, sel, sel_count, result, place_of);
+      SelectEntries(first, count, sel, sel_count, expected, result, place_of);
     } else {
       SelectRows(first, sel, sel_count, result, place_of);
     }
@@ -1360,10 +1361,10 @@ class TextScan final : public SegmentScanState {
 
   void WriteKept(uint64_t first, idx_t count,
                  const duckdb::SelectionVector& sel, idx_t sel_count,
-                 duckdb::Vector& result) {
+                 uint64_t expected, duckdb::Vector& result) {
     auto& validity = duckdb::FlatVector::ValidityMutable(result);
     validity.SetAllInvalid(STANDARD_VECTOR_SIZE);
-    WriteSome(first, count, sel, sel_count, result,
+    WriteSome(first, count, sel, sel_count, expected, result,
               [&](idx_t i, bool valid) IRS_FORCE_INLINE {
                 const auto row = sel.get_index(i);
                 if (valid) {
@@ -1376,9 +1377,10 @@ class TextScan final : public SegmentScanState {
   template<typename PlaceOf>
   void SelectEntries(uint64_t first, idx_t count,
                      const duckdb::SelectionVector& sel, idx_t sel_count,
-                     duckdb::Vector& result, PlaceOf&& place_of) {
+                     uint64_t expected, duckdb::Vector& result,
+                     PlaceOf&& place_of) {
     _entries.Trim();
-    const bool scattered = AreScattered(sel_count * _part.Rows() / count);
+    const bool scattered = AreScattered(expected);
     if (scattered || _by_entry.Moved()) {
       std::array<uint32_t, STANDARD_VECTOR_SIZE> entries;
       EntriesOf(first, count, sel, sel_count, entries.data());

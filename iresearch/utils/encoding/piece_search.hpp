@@ -88,14 +88,20 @@ class NeedleMarks {
  private:
   static constexpr size_t kMost = 64;
 
+  struct Touching {
+    std::vector<uint32_t> pieces;
+    size_t opening = 0;
+    size_t closing = 0;
+  };
+
   Kind Judge(const byte_type* piece, size_t size) const noexcept;
-  void Want(std::span<const uint32_t> touching);
+  void Want(const Touching& touching);
 
   std::string _text;
   bool _prefix;
   size_t _size;
   std::array<byte_type, kMost + kPieceReach> _needle{};
-  std::vector<Kind> _kinds{Kind{}};
+  std::vector<Kind> _kinds;
   ScratchVector<Mark> _marks;
   Kind _wanted{.finishes = kWithin};
   std::vector<uint32_t> _wanted_pieces;

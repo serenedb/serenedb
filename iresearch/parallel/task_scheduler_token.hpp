@@ -72,6 +72,7 @@ class SchedulerAccount : public std::enable_shared_from_this<SchedulerAccount> {
   SchedulerAccount* rekey_next = nullptr;
   std::atomic<int64_t> vruntime{0};
   int64_t key = 0;
+  bool ahead = false;
   idx_t level = DConstants::INVALID_INDEX;
   idx_t heap_index = DConstants::INVALID_INDEX;
   SchedulerAccount* bucket_prev = nullptr;

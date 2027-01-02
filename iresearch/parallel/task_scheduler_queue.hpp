@@ -32,6 +32,7 @@
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/system/time_point.hpp"
 
 namespace duckdb {
 
@@ -54,13 +55,16 @@ class TaskSchedulerQueue {
   void Charge(SchedulerAccount& account, int64_t used_nanos) {
     account.vruntime.fetch_add(used_nanos, std::memory_order_relaxed);
   }
+  int64_t Settle(SchedulerAccount& account);
   bool HasListed() const;
+  bool IsOutdated(idx_t workers) const;
   bool HasArrivals() const;
   bool TakeArrival();
   void Arrived() { arrivals_leaving.fetch_sub(1, std::memory_order_relaxed); }
+  void MoveFloor(idx_t slots) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   std::shared_ptr<SchedulerAccount> Select()
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-  void Refresh() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+  void Refresh(idx_t slots) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   bool Leave(SchedulerAccount& account);
   bool Unclaim(SchedulerAccount& account);
   void Detach(SchedulerAccount& account);
@@ -127,7 +131,7 @@ class TaskSchedulerQueue {
   optional_ptr<SchedulerAccount> First() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   void Push(SchedulerAccount& account) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   void Remove(SchedulerAccount& account) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-  int64_t Clamp(int64_t vruntime) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+  void Place(SchedulerAccount& account) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   bool Unlist(SchedulerAccount& account);
   void DrainInbox() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   void DrainRekeys() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
@@ -142,6 +146,7 @@ class TaskSchedulerQueue {
   std::vector<uint64_t> occupied_levels ABSL_GUARDED_BY(lock);
   idx_t size ABSL_GUARDED_BY(lock) = 0;
   uint32_t generation ABSL_GUARDED_BY(lock) = 0;
+  TimePoint floor_moved ABSL_GUARDED_BY(lock);
   std::atomic<uint64_t> top{NO_TOP};
   std::atomic<const SchedulerAccount*> top_account{nullptr};
   std::atomic<int64_t> top_key{0};

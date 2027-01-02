@@ -158,6 +158,8 @@ This matches [`UNION ALL BY NAME`](../reference/sql/select/set-operations.md#uni
 
 <SqlLogicTest id="data/many-files/filename_column_name" />
 
+With `filename = 'source_file'`, a filter on `filename` tests the value stored in each row. A filter on `source_file` tests the path.
+
 ## Glob function to find filenames
 
 The `glob` table function lists the files that match a pattern, without reading them. It takes one argument, a path that may contain wildcards or a list of such paths, and returns one row per file:

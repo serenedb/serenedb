@@ -1,0 +1,56 @@
+control substitution on
+
+statement ok
+COPY (SELECT 'oracle.log' AS filename, 1 AS tick)
+TO '${__TEST_DIR__}/before.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT 'pudge.log' AS filename, 2 AS tick)
+TO '${__TEST_DIR__}/after.parquet' (FORMAT parquet);
+
+query
+SELECT tick, filename, parse_filename(source_path) AS source
+FROM read_parquet('${__TEST_DIR__}/*.parquet', filename = 'source_path')
+WHERE filename = 'oracle.log';
+----
+tick	filename	source
+1	oracle.log	before.parquet
+
+query
+SELECT tick FROM read_parquet('${__TEST_DIR__}/*.parquet', filename = 'source_path')
+WHERE filename = 'pudge.log';
+----
+tick
+2
+
+query
+SELECT tick FROM read_parquet('${__TEST_DIR__}/*.parquet', filename = 'source_path')
+WHERE parse_filename(source_path) = 'before.parquet' AND filename <> 'oracle.log';
+----
+tick
+
+query
+SELECT filename FROM read_parquet('${__TEST_DIR__}/*.parquet', filename = 'source_path')
+WHERE parse_filename(source_path) = 'after.parquet';
+----
+filename
+pudge.log
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'blue', 'a.log'), (2, 'red', 'b.log')) v(id, team, filename))
+TO '${__TEST_DIR__}/teams' (FORMAT csv, PARTITION_BY (team), HEADER);
+
+query
+SELECT id, team, filename FROM read_csv('${__TEST_DIR__}/teams/*/*.csv',
+  filename = 'source_file', hive_partitioning = true)
+WHERE filename = 'b.log' AND team = 'red' AND source_file LIKE '%team=red%';
+----
+id	team	filename
+2	red	b.log
+
+query
+SELECT id, filename FROM read_csv('${__TEST_DIR__}/teams/*/*.csv', hive_partitioning = true)
+WHERE filename = 'a.log' AND team = 'blue';
+----
+id	filename
+1	a.log

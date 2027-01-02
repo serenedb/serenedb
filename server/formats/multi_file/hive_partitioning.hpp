@@ -15,6 +15,7 @@
 
 #include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include "server/parser/tree_delete.hpp"
 
 namespace duckdb {
@@ -23,8 +24,7 @@ struct MultiFilePushdownInfo;
 
 struct HivePartitioningFilterInfo {
   irs::containers::FlatHashMap<std::string, column_t> column_map;
-  bool hive_enabled;
-  bool filename_enabled;
+  optional_idx filename_index;
 };
 
 class HivePartitioning {

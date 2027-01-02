@@ -377,10 +377,7 @@ void GroupedAggregateHashTable::Resize(idx_t size) {
   }
   D_ASSERT(Count() == 0 || adopted_rows || Count() == GetMaterializedCount());
 
-  auto old_table = std::exchange(pointer_table, {});
-  if (!adopted_rows) {
-    old_table.Free();
-  }
+  const auto old_table = std::exchange(pointer_table, {});
   pointer_table.Allocate(buffer_manager.GetBufferAllocator(), size);
   pointer_table.Clear();
 
@@ -394,37 +391,9 @@ void GroupedAggregateHashTable::Resize(idx_t size) {
   Verify();
 }
 
-idx_t GroupedAggregateHashTable::CapacityToAdd(const idx_t row_count) const {
-  const auto rows = Count() + row_count;
-  return rows <= ResizeThreshold() ? Capacity()
-                                   : std::max({2 * Capacity(), next_capacity,
-                                               MinimumCapacityForCount(rows)});
-}
-
-idx_t GroupedAggregateHashTable::BytesToAdd(const idx_t row_count) const {
-  const auto& rows = *partitioned_data;
-  const auto block_size = buffer_manager.GetBlockSize();
-  const auto row_width = layout_ptr->GetRowWidth();
-  const auto heap_width =
-    layout_ptr->AllConstant()
-      ? 0
-      : std::max<idx_t>(rows.SizeInBytes() / std::max<idx_t>(rows.Count(), 1),
-                        row_width + 1) -
-          row_width;
-  // Hashes spread the rows over the partitions, but not exactly
-  const auto rows_of_partition = 2 * row_count / rows.PartitionCount() + 1;
-  const auto new_blocks = [&](const TupleDataCursorSpace& space,
-                              const idx_t width) {
-    const auto wanted = rows_of_partition * width;
-    return AlignValue<idx_t>(wanted - std::min(wanted, space.Free()),
-                             block_size);
-  };
-  auto bytes = (CapacityToAdd(row_count) - Capacity()) * sizeof(ht_entry_t);
-  for (const auto& cursor : partitioned_append.cursors) {
-    bytes +=
-      new_blocks(cursor.rows, row_width) + new_blocks(cursor.heap, heap_width);
-  }
-  return bytes;
+void GroupedAggregateHashTable::GrowFor(const idx_t row_count) {
+  Resize(std::max({2 * Capacity(), next_capacity,
+                   MinimumCapacityForCount(Count() + row_count)}));
 }
 
 IRS_FORCE_INLINE static idx_t NextSlot(const ht_entry_t* const entries,
@@ -1134,7 +1103,7 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   if (Count() + chunk_size > Capacity() ||
       Count() + chunk_size > ResizeThreshold()) {
     Verify();
-    Resize(CapacityToAdd(chunk_size));
+    GrowFor(chunk_size);
   }
   auto* const entries = pointer_table.Entries();
   const auto capacity = Capacity();
@@ -1873,7 +1842,7 @@ void GroupedAggregateHashTable::AdoptRows(
   static constexpr idx_t PREFETCHED_ROWS = 16;
   static constexpr idx_t MOST_PREFETCHED_BYTES = 512;
   if (Count() + row_count > ResizeThreshold()) {
-    Resize(CapacityToAdd(row_count));
+    GrowFor(row_count);
   }
   auto* const entries = pointer_table.Entries();
   const auto bitmask = pointer_table.Mask();

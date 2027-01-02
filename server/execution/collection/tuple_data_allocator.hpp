@@ -92,7 +92,7 @@ class TupleDataAllocator {
   //! Number of heap blocks
   idx_t HeapBlockCount() const { return heap_blocks.size(); }
   //! Bytes of the row and heap blocks, including their unused capacity
-  idx_t GetBlockAllocationSize() const { return block_bytes; }
+  idx_t GetBlockAllocationSize() const;
   //! Sets the partition index of this tuple data allocator
   void SetPartitionIndex(idx_t index);
   //! Gets the partition index of this tuple data allocator
@@ -188,7 +188,6 @@ class TupleDataAllocator {
   //! Blocks storing the variable-size data of the fixed-size rows (e.g.,
   //! string, list)
   arena_vector<TupleDataBlock> heap_blocks;
-  idx_t block_bytes = 0;
 };
 
 }  // namespace duckdb

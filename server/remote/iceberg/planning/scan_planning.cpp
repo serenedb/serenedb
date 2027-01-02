@@ -268,10 +268,9 @@ class Planning final {
       _rest.ThrowRefused(_call, request, response);
     }
     _poll_after = std::nullopt;
-    if (const auto after = response.Find("Retry-After")) {
-      if (uint32_t seconds; absl::SimpleAtoi(*after, &seconds)) {
-        _poll_after = std::min(absl::Seconds(seconds), kLongestPoll);
-      }
+    if (const auto after =
+          irs::http::RetryAfter(response.Find("Retry-After").value_or(""))) {
+      _poll_after = std::min(*after, kLongestPoll);
     }
     return _rest.Parse(_call, request, response);
   }
@@ -303,7 +302,7 @@ class Planning final {
                         ERR_MSG("the server did not plan the scan: ", status));
       }
       _plan = TextOf(root, "plan-id");
-      sdb::remote::Pause(_call.session, _poll_after.value_or(poll));
+      _call.session.Sleep(_poll_after.value_or(poll));
       answer = Ask(absl::StrCat("/plan/", _plan), {});
     }
   }

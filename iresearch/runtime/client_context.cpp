@@ -102,6 +102,18 @@ void ClientContext::Block(const absl::Condition& ready) {
   }
 }
 
+void ClientContext::Sleep(absl::Duration duration) {
+  InterruptCheck();
+  if (duration <= absl::ZeroDuration()) {
+    return;
+  }
+  {
+    const TaskScheduler::BlockingScope blocking;
+    std::ignore = _scheduler_account->interrupts.Sleep(duration);
+  }
+  InterruptCheck();
+}
+
 void ClientContext::ClearInterrupt() {
   interrupt_state = ClientInterruptState::NOT_INTERRUPTED;
   _scheduler_account->interrupts.Clear();

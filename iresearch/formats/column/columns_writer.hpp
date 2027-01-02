@@ -141,8 +141,8 @@ class ColWriter final {
   static ColumnMeta Assemble(Column& column);
 
   FileTracker& _tracker;
-  WriteTier _tier;
   const IndexFieldOptions* _field_options = nullptr;
+  WriteTier _tier;
   bool _committed = false;
   bool _deferred = false;
   ColFileWriter _file;

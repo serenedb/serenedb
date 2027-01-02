@@ -23,7 +23,6 @@
 #include "iresearch/types/variant/visitor.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -89,49 +88,6 @@ Value VariantUtils::ConvertVariantToValue(PlainVariantNode variant) {
   return VariantVisitor<ValueConverter>::Visit(variant, 0);
 }
 
-void VariantUtils::FinalizeVariantKeys(
-  Vector& variant, OrderedOwningStringMap<uint32_t>& dictionary,
-  SelectionVector& sel, idx_t sel_size) {
-  auto& keys = VariantVector::GetKeys(variant);
-  auto& keys_entry = ListVector::GetChildMutable(keys);
-  auto keys_entry_data = FlatVector::GetDataMutable<string_t>(keys_entry);
-
-  bool already_sorted = true;
-
-  irs::TrackedVector<uint32_t> unsorted_to_sorted(dictionary.size());
-  auto it = dictionary.begin();
-  for (uint32_t sorted_idx = 0; sorted_idx < dictionary.size(); sorted_idx++) {
-    auto unsorted_idx = it->second;
-    if (unsorted_idx != sorted_idx) {
-      already_sorted = false;
-    }
-    unsorted_to_sorted[unsorted_idx] = sorted_idx;
-    D_ASSERT(sorted_idx < ListVector::GetListSize(keys));
-    keys_entry_data[sorted_idx] = it->first;
-    auto size = static_cast<uint32_t>(keys_entry_data[sorted_idx].GetSize());
-    keys_entry_data[sorted_idx].SetSizeAndFinalize(size, size);
-    it++;
-  }
-
-  //! The caller slices this vector into a dictionary that still spans every key
-  //! slot, but only the distinct keys are written above - zero the remaining
-  //! slots so they hold empty strings instead of uninitialized memory
-  auto keys_entry_size = ListVector::GetListSize(keys);
-  if (dictionary.size() < keys_entry_size) {
-    memset(keys_entry_data + dictionary.size(), 0,
-           sizeof(string_t) * (keys_entry_size - dictionary.size()));
-  }
-
-  if (!already_sorted) {
-    //! Adjust the selection vector to point to the right dictionary index
-    for (idx_t i = 0; i < sel_size; i++) {
-      auto& entry = sel[i];
-      auto sorted_idx = unsorted_to_sorted[entry];
-      entry = sorted_idx;
-    }
-  }
-}
-
 LogicalType VariantUtils::ShreddedType(const LogicalType& logical_type) {
   auto shredding_type =
     TypeVisitor::VisitReplace(logical_type, [](const LogicalType& type) {
@@ -155,8 +111,15 @@ bool VariantUtils::VariantSupportsType(const LogicalType& type) {
 //===--------------------------------------------------------------------===//
 namespace {
 
-struct VariantIteratorSource {
+struct VariantIteratorSource : VariantRowSizes {
   explicit VariantIteratorSource(const VariantIterator& state) : state(state) {}
+
+  VariantSize SizeOf(idx_t row) const final {
+    const auto root = state.Root(row);
+    const auto* plain = root.GetUnshredded();
+    return plain ? VariantSize{plain->BlobSize(), plain->ChildrenOfRow()}
+                 : VariantSize{};
+  }
   bool Emit(idx_t row, VariantBuilder& builder) {
     auto root = state.Root(row);
     //! Root() resolves a missing/absent root to a SQL NULL
@@ -176,7 +139,7 @@ struct VariantIteratorSource {
 void VariantUtils::ToVariant(const VariantIterator& state, idx_t count,
                              Vector& result) {
   VariantIteratorSource source(state);
-  BuildVariant(source, count, result);
+  BuildVariant(source, count, result, &source);
 }
 
 }  // namespace duckdb

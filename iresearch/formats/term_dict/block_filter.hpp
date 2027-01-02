@@ -872,11 +872,11 @@ class InfixFilter {
   uint32_t _rejects = 0;
   bool _checked = false;
   bool _coded = false;
+  bool _prefix_holds = false;
   uint64_t _hits_generation = 0;
   size_t _hit = 0;
   TrackedVector<uint32_t> _hits;
   TrackedVector<uint32_t> _prefix_hits;
-  bool _prefix_holds = false;
   TrackedVector<HitSpan> _spans;
   ByteSet _anchors;
   TrackedBytes _decoded;

@@ -738,8 +738,7 @@ ResolvedFunction<AggregateFunction> FunctionBinder::BindSortedAggregateState(
 
 void FunctionBinder::BindSortedAggregate(
   ClientContext& context, BoundAggregateExpression& expr,
-  std::span<const std::unique_ptr<Expression>> groups,
-  optional_ptr<std::vector<GroupingSet>> grouping_sets) {
+  std::span<const std::unique_ptr<Expression>> groups) {
   if (!expr.SortsItsInput()) {
     return;
   }
@@ -748,7 +747,7 @@ void FunctionBinder::BindSortedAggregate(
   const bool state_export =
     expr.StateExportMode() == AggregateStateExportMode::STATE_EXPORT;
   if (!state_export && Settings::Get<EnableOptimizerSetting>(context)) {
-    if (expr.GetOrderBysMutable()->Simplify(groups, grouping_sets)) {
+    if (expr.GetOrderBysMutable()->Simplify(groups, nullptr)) {
       expr.GetOrderBysMutable().reset();
       return;
     }

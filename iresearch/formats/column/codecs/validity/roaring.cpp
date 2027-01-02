@@ -1668,10 +1668,13 @@ void SelectValidity(const ColumnSegment&, ColumnScanState& state,
 void ScanBoolean(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
                  duckdb::Vector& result, idx_t result_offset,
                  duckdb::ScanVectorType) {
-  ExtractValidityMaskToData(
-    DecodeWindow(utils::downCast<RoaringScanState>(*state.scan_state),
-                 state.GetPositionInSegment(), scan_count),
-    result, result_offset, scan_count);
+  auto& scan = utils::downCast<RoaringScanState>(*state.scan_state);
+  const auto start = state.GetPositionInSegment();
+  for (idx_t done = 0; done < scan_count; done += STANDARD_VECTOR_SIZE) {
+    const auto count = std::min<idx_t>(scan_count - done, STANDARD_VECTOR_SIZE);
+    ExtractValidityMaskToData(DecodeWindow(scan, start + done, count), result,
+                              result_offset + done, count);
+  }
 }
 
 RoaringScanState& FetchScanState(const ColumnSegment& segment,

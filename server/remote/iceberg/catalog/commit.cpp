@@ -106,7 +106,7 @@ class Backoff {
     if (_attempts > 1 && absl::Now() - _start + _last > _retry.total) {
       return false;
     }
-    Pause(_context, _last);
+    _context.Sleep(_last);
     return true;
   }
 

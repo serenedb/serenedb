@@ -400,11 +400,7 @@ void ClusteredAggrState::BuildRuns(ClusteredAggr& clustered,
                                    const sel_t starts[], const idx_t runs,
                                    const data_ptr_t groups[],
                                    const idx_t state_offset) {
-  if (!group_runs) {
-    group_runs = irs::MakeTrackedArrayForOverwrite<ClusteredAggr::GroupRun>(
-      ClusteredAggr::MAX_RUNS);
-  }
-  auto* IRS_RESTRICT const built = group_runs.get();
+  auto* IRS_RESTRICT const built = AttachRuns(clustered);
   for (idx_t run = 0; run < runs; run++) {
     const idx_t begin = starts[run];
     const idx_t end = starts[run + 1];
@@ -413,10 +409,54 @@ void ClusteredAggrState::BuildRuns(ClusteredAggr& clustered,
     built[run].count = end - begin;
     built[run].gid = run;
   }
+  clustered.n_group_runs = runs;
+}
+
+template<typename ID>
+bool ClusteredAggrState::TryBuildCounts(ClusteredAggr& clustered,
+                                        std::span<const ID> ids,
+                                        const idx_t most_ids) {
+  if (!only_counts_rows || most_ids > MOST_COUNTED_IDS ||
+      ids.size() < most_ids * ROWS_PER_COUNTED_ID) {
+    return false;
+  }
+  static constexpr idx_t LANES = 4;
+  static_assert(STANDARD_VECTOR_SIZE <= std::numeric_limits<uint16_t>::max());
+  std::array<std::array<uint16_t, MOST_COUNTED_IDS>, LANES> counts{};
+#pragma clang loop unroll_count(LANES)
+  for (idx_t row = 0; row < ids.size(); row++) {
+    counts[row % LANES][ids[row]]++;
+  }
+  auto* const built = AttachRuns(clustered);
+  idx_t runs = 0;
+  for (idx_t id = 0; id < most_ids; id++) {
+    idx_t rows = 0;
+    for (const auto& lane : counts) {
+      rows += lane[id];
+    }
+    built[runs] = {.state = nullptr, .begin = 0, .count = rows, .gid = id};
+    runs += rows != 0;
+  }
+  clustered.n_group_runs = runs;
+  return true;
+}
+
+template bool ClusteredAggrState::TryBuildCounts(ClusteredAggr&,
+                                                 std::span<const uint64_t>,
+                                                 idx_t);
+template bool ClusteredAggrState::TryBuildCounts(ClusteredAggr&,
+                                                 std::span<const sel_t>, idx_t);
+
+ClusteredAggr::GroupRun* ClusteredAggrState::AttachRuns(
+  ClusteredAggr& clustered) {
+  if (!group_runs) {
+    group_runs = irs::MakeTrackedArrayForOverwrite<ClusteredAggr::GroupRun>(
+      ClusteredAggr::MAX_RUNS);
+  }
   clustered.consecutive = true;
   clustered.group_runs = group_runs.get();
-  clustered.n_group_runs = runs;
   clustered.state = this;
+  return clustered.group_runs;
 }
 
 optional_ptr<const DictProps> ClusteredAggrState::GetDictProps(

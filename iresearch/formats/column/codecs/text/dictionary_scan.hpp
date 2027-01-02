@@ -531,10 +531,10 @@ class FilterVerdicts {
   ScratchVector<uint64_t> _mask;
   TrackedVector<uint32_t> _pending;
   EntryRange _range{};
-  uint32_t _hole = kNoHole;
   idx_t _matches = 0;
   uint64_t _filtered = 0;
   uint64_t _accepted_bits = 0;
+  uint32_t _hole = kNoHole;
   bool _lazy = false;
   bool _ranged = false;
 };

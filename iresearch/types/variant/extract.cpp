@@ -98,6 +98,24 @@ bool TryFromShreddedExtract(const Vector& variant_vec,
   return TryShreddedExtractRecursive(shredded_vec, components, result, count);
 }
 
+void CollectNestedData(const UnifiedVariantVectorData& variant,
+                       VariantLogicalType expected_type,
+                       const SelectionVector& values, idx_t count,
+                       std::span<VariantNestedData> nested_data,
+                       ValidityMask& validity) {
+  for (idx_t i = 0; i < count; i++) {
+    if (!validity.RowIsValid(i)) {
+      continue;
+    }
+    const PlainVariantNode node(variant, i, values[i]);
+    if (node.GetTypeId() == expected_type) {
+      nested_data[i] = node.GetNestedData();
+    } else {
+      validity.SetInvalid(i);
+    }
+  }
+}
+
 }  // namespace
 
 void VariantUtils::VariantExtract(
@@ -133,12 +151,11 @@ void VariantUtils::VariantExtract(
 
   //! Perform the extract
   for (const auto& component : components) {
-    VariantUtils::CollectNestedData(
-      variant,
-      component.lookup_mode == VariantChildLookupMode::BY_INDEX
-        ? VariantLogicalType::ARRAY
-        : VariantLogicalType::OBJECT,
-      rows, value_index_sel, count, nested_data, validity, [](idx_t) {});
+    CollectNestedData(variant,
+                      component.lookup_mode == VariantChildLookupMode::BY_INDEX
+                        ? VariantLogicalType::ARRAY
+                        : VariantLogicalType::OBJECT,
+                      value_index_sel, count, nested_data, validity);
     //! Look up the value_index of the child we're extracting
     ValidityMask found(count);
     VariantUtils::FindChildValues(variant, component, rows, count, nested_data,

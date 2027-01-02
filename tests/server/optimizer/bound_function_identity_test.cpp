@@ -209,8 +209,8 @@ TEST(BoundFunctionIdentityTest,
   Connection con;
   con
     .Query(
-      "CREATE TEMP TABLE integers AS SELECT * FROM "
-      "(VALUES (1, 1), (1, NULL), (2, 3)) t(g, i)")
+      "CREATE TEMP TABLE integers AS SELECT g, i FROM "
+      "(VALUES (1, 1), (1, NULL), (2, 3)) t(g, i), range(1000)")
     ->ThrowIfError();
 
   sdb::test::BeginStatement(*con.context);

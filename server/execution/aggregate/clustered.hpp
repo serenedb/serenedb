@@ -300,11 +300,15 @@ struct ClusteredAggr {
 //! Scratch state shared by GroupedAggregateHashTable and
 //! PerfectAggregateHashTable.
 struct ClusteredAggrState {
+  static constexpr idx_t MOST_COUNTED_IDS = 64;
+  static constexpr idx_t ROWS_PER_COUNTED_ID = 4;
+
   irs::TrackedArray<sel_t> arena;
   irs::TrackedArray<uint64_t> slots;
   irs::TrackedArray<ClusteredAggr::GroupRun> group_runs;
   mutable irs::TrackedArray<sel_t> composed_sel_data;
   bool all_clustered = false;
+  bool only_counts_rows = false;
   idx_t n_clustered = 0;
   idx_t skipped_opportunities = 0;
   idx_t retry_backoff = 1;
@@ -312,10 +316,14 @@ struct ClusteredAggrState {
   mutable irs::TrackedFlatHashMap<std::string, DictProps> dict_props;
 
   void Initialize();
+  ClusteredAggr::GroupRun* AttachRuns(ClusteredAggr& clustered);
   bool TryBuild(ClusteredAggr& clustered, const uint64_t* group_ids,
                 idx_t count);
   void BuildRuns(ClusteredAggr& clustered, const sel_t starts[], idx_t runs,
                  const data_ptr_t groups[], idx_t state_offset);
+  template<typename ID>
+  bool TryBuildCounts(ClusteredAggr& clustered, std::span<const ID> ids,
+                      idx_t most_ids);
   optional_ptr<const DictProps> GetDictProps(const Vector& input) const;
 };
 

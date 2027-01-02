@@ -150,6 +150,9 @@ std::unique_ptr<duckdb::BaseStatistics> ColumnStats(
   uint64_t term_distinct = 0;
   const auto bounds = KeywordBounds(bind, reader, column_index, term_distinct);
   auto stats = stored ? stored->ToUnique() : nullptr;
+  if (stats) {
+    stats->TakeType(bind.columns.types[column_index]);
+  }
   if (bounds) {
     if (!stats) {
       stats = duckdb::StringStats::CreateUnknown(duckdb::LogicalType::VARCHAR)
@@ -481,7 +484,6 @@ std::unique_ptr<duckdb::BaseStatistics> IResearchScanStatistics(
   const auto& reader = *bind.Read(context).version;
   if (!input.column_index.IsPushdownExtract()) {
     auto stats = ColumnStats(bind, reader, column_index);
-    SDB_ASSERT(!stats || stats->GetType() == bind.columns.types[column_index]);
     if (stats &&
         (!bind.ReadsEveryRow() || reader.Docs() != reader.LiveDocs())) {
       stats->ResetAdditiveStatistics();
@@ -499,6 +501,10 @@ std::unique_ptr<duckdb::BaseStatistics> IResearchScanStatistics(
   auto result = stats->PushdownExtract(
     duckdb::StorageIndex::FromColumnIndex(input.column_index.GetChildIndex(0)));
   if (result) {
+    if (const auto& type = input.column_index.GetScanType();
+        result->GetType() == type) {
+      result->TakeType(type);
+    }
     result->ResetAdditiveStatistics();
   }
   return result;

@@ -2815,7 +2815,7 @@ TEST_F(ColumnValuesTest,
   ASSERT_EQ(col->RowCount(), kRows);
   duckdb::Connection con;
   irs::ReadContext ctx{r};
-  const std::string_view path[] = {"a"};
+  const irs::ExtractPath path{.variant_keys = {"a"}};
   irs::ExtractBinding binding;
   binding.Bind(*col, ctx, path, duckdb::LogicalType::BIGINT, con.context.get());
   const uint64_t rows[] = {10, 200, 255, 256, 300, 511, 512, 700};

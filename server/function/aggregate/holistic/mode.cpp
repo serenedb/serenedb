@@ -468,7 +468,7 @@ std::unique_ptr<FunctionData> BindModeAggregate(
   function.ReplaceImplementation(
     GetModeAggregate(arguments[0]->GetReturnType()));
   function.SetName("mode");
-  function.SetRewriteCallback(RewriteMode, AggregateRewritePolicy::MANDATORY);
+  function.SetRewriteCallback(RewriteMode);
   function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
   return nullptr;
 }
@@ -613,8 +613,7 @@ std::unique_ptr<FunctionData> BindEntropyAggregate(
   function.ReplaceImplementation(
     GetEntropyFunction(arguments[0]->GetReturnType()));
   function.SetName("entropy");
-  function.SetRewriteCallback(RewriteEntropy,
-                              AggregateRewritePolicy::MANDATORY);
+  function.SetRewriteCallback(RewriteEntropy);
   return nullptr;
 }
 

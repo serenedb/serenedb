@@ -53,7 +53,6 @@
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/posix.hpp"
 #include "iresearch/utils/system/process_util.hpp"
-#include "iresearch/utils/system/thread.hpp"
 #include "iresearch/utils/system/windows.hpp"
 
 #ifndef _WIN32
@@ -300,7 +299,10 @@ bool LocalFileSystem::IsPipe(const std::string& filename,
 namespace {
 
 void DelayIfSlow() {
-  SDB_IF_FAILURE("slow_local_file_io") { ThreadUtil::SleepMs(5); }
+  SDB_IF_FAILURE("slow_local_file_io") {
+    const TaskScheduler::BlockingScope blocking;
+    absl::SleepFor(absl::Milliseconds(5));
+  }
 }
 
 }  // namespace

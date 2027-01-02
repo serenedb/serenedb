@@ -89,7 +89,6 @@ IcebergToken FetchIcebergToken(const IcebergCredentials& credentials,
 std::shared_ptr<irs::cloud::TokenSource> GoogleTokens(
   const IcebergCredentials& credentials, const irs::http::Options& options);
 [[noreturn]] void ThrowNoGoogleLogin();
-void Pause(duckdb::ClientContext& context, absl::Duration duration);
 
 template<typename T>
 std::string ToJson(const T& object) {

@@ -210,11 +210,11 @@ class DefaultRetainedCollection : public RetainedResultCollection {
   std::unique_ptr<ResultFormatLocalState> local_state;
   idx_t current_batch = 0;
   bool has_current_batch = false;
+  bool finalized = false;
   irs::TrackedVector<Entry> entries;
   PayloadCollection payloads;
   idx_t total_rows = 0;
   idx_t fetch_index = 0;
-  bool finalized = false;
 };
 
 namespace result_format_detail {

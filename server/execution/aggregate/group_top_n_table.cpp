@@ -522,7 +522,7 @@ enum class HeldIn : uint8_t {
 struct PartitionedGroups {
   PartitionedGroups(ClientContext& context, const GroupTopNTable& top_n,
                     const AggregateInput& input)
-    : table(top_n.grouping_set, top_n.op, top_n.group_validity),
+    : table(top_n.op, top_n.group_validity),
       sink(table.GetGlobalSinkState(context, input)) {}
 
   const RadixPartitionedHashTable table;
@@ -534,11 +534,11 @@ class GroupTopNGlobalSinkState : public GlobalSinkState {
   GroupTopNGlobalSinkState(ClientContext& context, const GroupTopNTable& top_n,
                            const AggregateInput& input)
     : shared_bound(std::make_shared<irs::GroupBound>(
-        BufferAllocator::Get(context), top_n.group_types, top_n.Limit())),
+        BufferAllocator::Get(context), top_n.op.group_types, top_n.Limit())),
       bound(*shared_bound),
       threads(TaskScheduler::QueryThreads(context)),
       radix_bits(RadixBitsFor(threads)),
-      hash_offset(top_n.GetLayout().GetOffsets()[top_n.group_types.size()]),
+      hash_offset(top_n.GetLayout().GetOffsets()[top_n.op.group_types.size()]),
       input(input),
       most_bytes(
         BufferManager::GetBufferManager(context).GetOperatorMemoryLimit() / 2),
@@ -1175,7 +1175,7 @@ void GroupTopNGlobalSinkState::PartitionKept(ClientContext& context) {
 class GroupTopNLocalSinkState : public LocalSinkState, public BoundKeeper {
  public:
   explicit GroupTopNLocalSinkState(const GroupTopNTable& top_n) {
-    group_chunk.InitializeEmpty(top_n.group_types);
+    group_chunk.InitializeEmpty(top_n.op.group_types);
   }
 
   void Tighten() override {
@@ -1337,7 +1337,7 @@ void GroupTopNLocalSinkState::StartCollecting(ClientContext& context,
                                               const DataChunk& payload) {
   if (collected_groups.ColumnCount() == 0) {
     collected_groups.Initialize(BufferAllocator::Get(context),
-                                top_n.group_types);
+                                top_n.op.group_types);
     collected_payload.Initialize(BufferAllocator::Get(context),
                                  payload.GetTypes());
   }
@@ -1400,7 +1400,7 @@ class GroupTopNLocalSourceState : public LocalSourceState {
       row_state(aggregate_allocator) {
     scan_chunk.Initialize(BufferAllocator::Get(context.client),
                           top_n.ScanChunkTypes());
-    cast_vectors.resize(top_n.group_types.size());
+    cast_vectors.resize(top_n.op.group_types.size());
   }
 
   ArenaAllocator aggregate_allocator;
@@ -1662,7 +1662,7 @@ SourceResultType GroupTopNTable::GetData(ExecutionContext& context,
                                 scan_chunk, all, lstate.cast_vectors);
   scan_chunk.SetChildCardinality(count);
   RowOperations::FinalizeStates(lstate.row_state, GetLayout(), locations,
-                                scan_chunk, group_types.size());
+                                scan_chunk, op.GroupCount());
   PopulateOutput(scan_chunk, chunk);
   return SourceResultType::HAVE_MORE_OUTPUT;
 }

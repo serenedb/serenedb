@@ -107,9 +107,9 @@ class ShellRenderer {
 
   ShellState& state;
   bool show_header;
+  bool automatic_pager = true;
   std::string col_sep;
   std::string row_sep;
-  bool automatic_pager = true;
 
  public:
   virtual SuccessState RenderQueryResult(PrintStream& out, ShellState& state,

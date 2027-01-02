@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/six_trace.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
 #include <absl/algorithm/container.h>
@@ -880,7 +881,10 @@ void TaskScheduler::WorkerLoop(std::atomic<bool>* marker, bool spare) {
       RunTask(worker, task);
       continue;
     }
-    if (!*marker || !Park(worker)) {
+    six::Note("park", 0);
+    const bool goes_on = *marker && Park(worker);
+    six::Note("park", 1);
+    if (!goes_on) {
       break;
     }
   }

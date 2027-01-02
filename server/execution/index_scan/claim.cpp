@@ -26,6 +26,7 @@
 #include <optional>
 #include <vector>
 
+#include "iresearch/utils/six_trace.hpp"
 #include "iresearch/formats/column/codecs/type.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/docs_mask/document_mask.hpp"
@@ -897,6 +898,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     SizeChunks(g);
   }
   g.units.Seal(g.total_segments, g.workers);
+  six::Note("workers", 2, g.workers);
   if (ordered) {
     OrderUnits(g, std::move(keys));
   } else if (!g.in_order) {

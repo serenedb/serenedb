@@ -33,6 +33,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/six_trace.hpp"
 #include "iresearch/utils/sort/pairwise_merge.hpp"
 #include "iresearch/utils/system/cpu_groups.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -485,6 +486,36 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   ABSL_CACHELINE_ALIGNED std::atomic<idx_t> stored_rows{0};
 };
 
+struct SixWay {
+  bool is_off = false;
+  bool is_full = false;
+  bool asks_all = false;
+  bool checks_groups = true;
+  double tables = 3;
+  idx_t steps = 8;
+};
+
+static const SixWay& Way() {
+  static const auto way = [] {
+    SixWay result;
+    const auto guess = six::guess;
+    result.is_off = guess == "off";
+    result.is_full = guess.starts_with("full");
+    if (guess.starts_with("early") || result.is_full) {
+      result.tables =
+        std::atof(guess.data() + (result.is_full ? 4 : 5));
+      if (const auto at = guess.find('/'); at != std::string_view::npos) {
+        result.steps = std::atoi(guess.data() + at + 1);
+        const auto tail = guess.substr(at);
+        result.asks_all = tail.find('a') != std::string_view::npos;
+        result.checks_groups = tail.find('n') == std::string_view::npos;
+      }
+    }
+    return result;
+  }();
+  return way;
+}
+
 static bool StoresSmallRows(const RadixPartitionedHashTable& radix_ht) {
   static constexpr idx_t MOST_ROW_WIDTH = 2 * ABSL_CACHELINE_SIZE;
   const auto& layout = radix_ht.GetLayout();
@@ -528,8 +559,9 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(
   }
   lookups_may_rest = !pruning && !radix_ht.op.group_limit.limit.IsValid() &&
                      StoresSmallRows(radix_ht);
-  asks_source =
-    likely_rows != input_rows && !radix_ht.op.group_limit.limit.IsValid();
+  asks_source = !Way().is_off &&
+                (Way().asks_all || likely_rows != input_rows) &&
+                !radix_ht.op.group_limit.limit.IsValid();
   StartLimit();
 
   minimum_reservation = MinimumReservation();
@@ -986,6 +1018,8 @@ void RadixHTLocalSinkState::ResetForReuse(
 void RadixHTLocalSinkState::CreateTable(
   ClientContext& context, const RadixPartitionedHashTable& radix_ht,
   RadixHTGlobalSinkState& gstate, const idx_t first_rows) {
+  const six::Scope scope{"table",
+                         static_cast<int64_t>(gstate.config.sink_capacity)};
   ht = radix_ht.CreateHT(context, gstate.config.FirstCapacity(first_rows),
                          gstate.config.GetRadixBits());
   ht->GrowsTo(gstate.config.sink_capacity);
@@ -1932,16 +1966,25 @@ static bool ManyRowsToCome(ExecutionContext& context,
   const auto table_of_merge = gstate.radix_ht.StoresHashOnly()
                                 ? DifferentHashes::CACHED_CAPACITY
                                 : config.sink_capacity;
-  const auto many_rows = TABLES_PER_PARTITION * partitions * table_of_merge;
+  const auto many_rows =
+    Way().tables * static_cast<double>(partitions * table_of_merge);
   const auto read_part = read.ProgressDone();
   const auto rows_to_come =
     static_cast<double>(gstate.stored_rows) * (1 - read_part) / read_part;
-  return rows_to_come > static_cast<double>(many_rows) &&
-         !GroupsFitOneTable(gstate, lstate);
+  const auto goes =
+    rows_to_come > many_rows && config.GetRadixBits() < 6 &&
+    !(Way().checks_groups && GroupsFitOneTable(gstate, lstate));
+  if (goes) {
+    six::Note("to come", 2, static_cast<int64_t>(rows_to_come));
+    six::Note("counted", 2, static_cast<int64_t>(gstate.stored_rows.load()));
+    six::Note("read", 2, static_cast<int64_t>(read_part * 100000));
+  }
+  return goes;
 }
 
 bool MaybeRepartition(ExecutionContext& context, RadixHTGlobalSinkState& gstate,
-                      RadixHTLocalSinkState& lstate, const bool combine) {
+                      RadixHTLocalSinkState& lstate, const bool combine,
+                      const bool is_early = false) {
   auto& config = gstate.config;
   auto& ht = *lstate.ht;
 
@@ -1973,7 +2016,7 @@ bool MaybeRepartition(ExecutionContext& context, RadixHTGlobalSinkState& gstate,
       width = ht.GetPartitionedData().SizeInBytes() / rows;
     }
     config.RaiseRadixBits(width);
-  } else if (ExpectsManyRows(gstate, ht) ||
+  } else if ((!is_early && ExpectsManyRows(gstate, ht)) ||
              (!combine && ManyRowsToCome(context, gstate, lstate))) {
     config.RaiseRadixBits(RadixHTConfig::ROW_WIDTH_THRESHOLD_TWO);
   }
@@ -1986,6 +2029,8 @@ bool MaybeRepartition(ExecutionContext& context, RadixHTGlobalSinkState& gstate,
   // We're out-of-sync with the global radix bits, repartition
   const auto reads_rows_again =
     !combine && gstate.radix_ht.op.group_limit.limit.IsValid();
+  const six::Scope scope{combine ? "move at end" : "move",
+                         static_cast<int64_t>(ht.GetMaterializedCount())};
   ht.SetRadixBits(global_radix_bits);
   ht.Repartition(reads_rows_again
                    ? TupleDataPinProperties::KEEP_EVERYTHING_PINNED
@@ -2009,7 +2054,6 @@ static void FinishChunk(ExecutionContext& execution,
                         RadixHTGlobalSinkState& gstate,
                         RadixHTLocalSinkState& lstate,
                         const LimitUse limit_use) {
-  static constexpr idx_t STEPS_PER_TABLE = 8;
   auto& context = execution.client;
   auto& ht = *lstate.ht;
   // Decide whether we should adapt our strategy to the data
@@ -2045,7 +2089,10 @@ static void FinishChunk(ExecutionContext& execution,
   const auto is_done =
     is_full || (gstate.spill_plan && StatePressureExceeded(gstate, ht));
   const auto asks =
-    CountStoredRows(gstate, lstate, is_full ? 0 : full_count / STEPS_PER_TABLE);
+    CountStoredRows(
+      gstate, lstate,
+      is_full ? 0 : full_count / (Way().is_full ? 4 : Way().steps)) &&
+    !Way().is_full;
   if (limit_use == LimitUse::UNDECIDED && IsJudgementDue(gstate, lstate)) {
     HelpJudgeLimit(context, gstate, lstate);
   }
@@ -2053,7 +2100,7 @@ static void FinishChunk(ExecutionContext& execution,
     MakeRoom(gstate, lstate);
   }
   if (!is_done && !MustLeaveMemory(context, gstate, lstate)) {
-    if (asks && MaybeRepartition(execution, gstate, lstate, false)) {
+    if (asks && MaybeRepartition(execution, gstate, lstate, false, true)) {
       lstate.AbandonTable();
     }
     return;
@@ -2267,6 +2314,8 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
   if (!lstate.ht) {
     return;
   }
+  const six::Scope scope{
+    "combine", static_cast<int64_t>(lstate.ht->GetMaterializedCount())};
   if (auto pruning = gstate.Pruning(); pruning && pruning->Samples()) {
     pruning->Sample(*lstate.ht);
   }
@@ -2383,6 +2432,7 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
 void RadixPartitionedHashTable::Finalize(ClientContext& context,
                                          GlobalSinkState& gstate_p) const {
   auto& gstate = downCast<RadixHTGlobalSinkState>(gstate_p);
+  const six::Scope scope{"finalize"};
   const absl::MutexLock guard{gstate.lock};
   D_ASSERT(!gstate.finalized);
 
@@ -2473,6 +2523,8 @@ void RadixPartitionedHashTable::Finalize(ClientContext& context,
     gstate.count_before_combining++;
   }
 
+  six::Note("stored", 2, static_cast<int64_t>(gstate.count_before_combining));
+  six::Note("partitions", 2, static_cast<int64_t>(gstate.partitions.size()));
   // Minimum of combining one partition at a time
   gstate.temporary_memory_state->SetMinimumReservation(
     gstate.stored_allocators_size + gstate.max_partition_size);
@@ -2919,6 +2971,9 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState& sink,
   D_ASSERT(task == RadixHTSourceTaskType::FINALIZE);
   D_ASSERT(scan_status != RadixHTScanStatus::IN_PROGRESS);
   auto& partition = *sink.partitions[task_idx];
+  const six::Scope scope{
+    "merge",
+    partition.data ? static_cast<int64_t>(partition.data->Count()) : 0};
 
   // When a partition holds exported states, it gets a fresh HT so that its
   // arena can be released as soon as the partition has been scanned

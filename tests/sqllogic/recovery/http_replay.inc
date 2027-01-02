@@ -13,10 +13,7 @@ root = Path(sys.argv[1])
 draft, = root.glob("*.requests")
 server = Serened(os.environ["SDB_DRV_SERENED_BIN"], datadir_root=root, http=f"api={draft.stem}",
                  extra_args=["--cpu_threads=2"], log_path=root / "replay.log")
-headers = {
-    "Authorization": "Basic " + base64.b64encode(b"postgres:").decode(),
-    "Content-Type": "application/json",
-}
+headers = {"Authorization": "Basic " + base64.b64encode(b"postgres:").decode()}
 cursor = None
 with server.start(), closing(http.client.HTTPConnection(server.host, server.http_port, timeout=60)) as client:
     subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "-d", server.dsn(),
@@ -27,10 +24,13 @@ with server.start(), closing(http.client.HTTPConnection(server.host, server.http
             payload = request["payload"]
             if request["path"] == "/_search/scroll":
                 payload = json.dumps({"scroll_id": cursor})
+            headers["Content-Type"] = "text/plain" if request["path"] == "/test/copy" else "application/json"
             client.request(request["method"], request["path"], payload.encode(), headers)
             response = client.getresponse()
-            body = json.load(response)
-            cursor = body.get("_scroll_id")
+            body = response.read().decode()
+            if body and response.headers.get_content_type() == "application/json":
+                body = json.loads(body)
+                cursor = body.get("_scroll_id")
             print(json.dumps({"ticket": request["ticket"], "status": response.status, "body": body}), file=out)
 if server.last_exit != 0:
     raise RuntimeError(f"serened exited with {server.last_exit}")

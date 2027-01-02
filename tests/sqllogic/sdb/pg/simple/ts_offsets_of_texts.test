@@ -138,3 +138,55 @@ EXECUTE lw_offsets('fox')
 ----
 hits
 {12,15}
+
+query
+SELECT count(*) AS words, count(*) FILTER (hits = ARRAY[0, 5]) AS found
+FROM (
+  SELECT ts_offsets('lw_words', w, ts_levenshtein('brown', 1)) AS hits
+  FROM (
+    SELECT overlay('brown' PLACING chr(ascii('a') + i) FROM k FOR 1) AS w
+    FROM generate_series(0, 25) a(i), generate_series(1, 5) b(k)
+  ) t
+) t
+----
+words	found
+130	130
+
+query
+SELECT id, ts_offsets('lw_words', body, ts_phrase('a', [0, 1], 'x', [0, 1], 'b')) AS twice,
+       ts_offsets('lw_words', body, ts_phrase('a', [0, 1], 'x', [0, 1], 'b'), 2) AS limited
+FROM (VALUES (1, 'a x x b'), (2, 'a x x b a x b')) t(id, body) ORDER BY id
+----
+id	twice	limited
+1	{0,7}	{0,7}
+2	{0,7,8,13}	{0,7,8,13}
+
+query
+SELECT n, ts_offsets('lw_words', repeat('x ', n) || 'quick brown fox', ts_phrase('quick brown')) AS phrase,
+       ts_offsets('lw_words', repeat('x ', n) || 'quick brown fox', ts_phrase('quick') ## ts_like('b%')) AS expanded,
+       ts_offsets('lw_words', repeat('x ', n) || 'quick brown fox', 'brown'::tsquery) AS word
+FROM (VALUES (1022), (1023), (1024), (2047)) t(n) ORDER BY n
+----
+n	phrase	expanded	word
+1022	{2044,2055}	{2044,2055}	{2050,2055}
+1023	{2046,2057}	{2046,2057}	{2052,2057}
+1024	{2048,2059}	{2048,2059}	{2054,2059}
+2047	{4094,4105}	{4094,4105}	{4100,4105}
+
+query
+SELECT id, ts_offsets('lw_grams', body, ts_ngram('fox', 1.0)) AS grams,
+       ts_highlight('lw_grams', body, ts_ngram('fox', 1.0)) AS snippet
+FROM (VALUES (1, 'fox fox'), (2, 'a fox and a fox')) t(id, body) ORDER BY id
+----
+id	grams	snippet
+1	{0,3,4,7}	<b>fox fox</b>
+2	{2,5,12,15}	a <b>fox</b> and a <b>fox</b>
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY lw_two_sizes AS generate_ngrams(2, 3, preserve_original := false) WITH (frequency, position)
+
+query
+SELECT ts_offsets('lw_two_sizes', 'xaaaab', ts_regexp('a+') ## ts_like('a%')) AS shortest
+----
+shortest
+{1,4,2,5,3,6}

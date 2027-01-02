@@ -25,6 +25,7 @@ struct DynamicFilterData {
 
   const ExpressionType comparison_type;
   const LogicalType type;
+  bool returns_least_keys = false;
 
   const irs::Published<Value>& Constant() const { return constant; }
   void SetValue(Value val);

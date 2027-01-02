@@ -38,10 +38,14 @@ struct KeySample {
   double rare_keys = 0;
   double most_rare_keys = 0;
   double rows_of_winners = 0;
-  double rows_of_table = 0;
+  double passing = 0;
+  double least_passing = 0;
+  double most_passing = 0;
 };
 
 struct LookedAt {
+  size_t read_rows = 0;
+  size_t passed_rows = 0;
   size_t rows = 0;
   std::vector<uint64_t> key_runs;
 };
@@ -59,7 +63,7 @@ class KeySampler {
     return _looks[look].key_runs.size() < _runs_per_look;
   }
   void Add(size_t look, duckdb::DataChunk& rows, size_t read_rows);
-  KeySample Summarize(size_t rows_of_table, size_t limit) const;
+  KeySample Summarize(size_t limit) const;
 
  private:
   struct Key {
@@ -74,8 +78,6 @@ class KeySampler {
   const GroupKeys& _keys;
   const size_t _runs_per_look;
   std::vector<LookedAt> _looks;
-  size_t _read_rows = 0;
-  size_t _passed_rows = 0;
 };
 
 }  // namespace irs

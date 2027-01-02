@@ -95,7 +95,8 @@ class TopGroups {
     Everything,
   };
 
-  bool PaysToCount(const KeySample& sample, double rare_keys) const;
+  bool PaysToCount(const KeySample& sample, double rare_keys,
+                   double passing) const;
 
   const GroupKeys _keys;
   const size_t _limit;

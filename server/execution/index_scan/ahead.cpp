@@ -264,6 +264,7 @@ std::vector<irs::field_id> KeyFields(const ScanGlobalState& g) {
 
 void DeclareLooks(const ScanGlobalState& g, std::span<const uint32_t> units,
                   std::span<const irs::field_id> fields) {
+  static constexpr auto kPiece = duckdb::InputFile::HINT_CHUNK;
   std::vector<duckdb::FileRange> extents;
   for (const auto i : units) {
     const auto unit = g.units.At(g.units.RunOf(i), i);
@@ -279,6 +280,15 @@ void DeclareLooks(const ScanGlobalState& g, std::span<const uint32_t> units,
        .end = std::min(unit.rows.end,
                        unit.rows.begin + g.top_groups->MostReadPerLook())},
       extents);
+    for (auto& extent : extents) {
+      if (extent.size < kPiece) {
+        const auto end =
+          std::min(duckdb::AlignValue(extent.offset + extent.size, kPiece),
+                   file->GetSize());
+        extent.offset -= extent.offset % kPiece;
+        extent.size = end - extent.offset;
+      }
+    }
     file->Prefetch(extents);
   }
 }

@@ -67,14 +67,14 @@ double RarerThanTwice(const TimesDrawn& met, const RowsTogether& looked_at) {
 }  // namespace
 
 void KeySampler::Add(size_t look, duckdb::DataChunk& rows, size_t read_rows) {
-  _read_rows += read_rows;
-  _passed_rows += rows.size();
+  auto& seen = _looks[look];
+  seen.read_rows += read_rows;
+  seen.passed_rows += rows.size();
   if (rows.size() == 0) {
     return;
   }
   KeyReader reader{_context, _keys};
   auto& keys = reader.Read(rows);
-  auto& seen = _looks[look];
   KeyRuns runs;
   const size_t known = seen.key_runs.size();
   seen.key_runs.resize(known + runs.Find(keys, rows.size()));
@@ -85,15 +85,30 @@ void KeySampler::Add(size_t look, duckdb::DataChunk& rows, size_t read_rows) {
   }
 }
 
-KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
+KeySample KeySampler::Summarize(size_t limit) const {
   static constexpr size_t kFrequentKeys = 256;
   static constexpr size_t kSlotsOfTable = size_t{1} << 16;
   size_t looks = 0;
   size_t runs = 0;
+  size_t read_rows = 0;
+  size_t passed_rows = 0;
+  size_t places = 0;
+  double least_passing = 1;
+  double most_passing = 0;
   RowsTogether looked_at;
   for (const auto& look : _looks) {
+    if (look.read_rows == 0) {
+      continue;
+    }
+    ++places;
     looks += look.rows != 0;
     runs += look.key_runs.size();
+    read_rows += look.read_rows;
+    passed_rows += look.passed_rows;
+    const double passing = static_cast<double>(look.passed_rows) /
+                           static_cast<double>(look.read_rows);
+    least_passing = std::min(least_passing, passing);
+    most_passing = std::max(most_passing, passing);
     looked_at.Add(static_cast<double>(look.rows));
   }
   if (looks == 0) {
@@ -143,9 +158,12 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
                    ? met.once
                    : RarerThanTwice(met, looked_at),
     .most_rare_keys = met.once,
-    .rows_of_table = static_cast<double>(_passed_rows) /
-                     static_cast<double>(_read_rows) *
-                     static_cast<double>(rows_of_table),
+    .passing =
+      static_cast<double>(passed_rows) / static_cast<double>(read_rows),
+    .least_passing = least_passing,
+    .most_passing = std::min(1.0, most_passing *
+                                    static_cast<double>(_looks.size()) /
+                                    static_cast<double>(places)),
   };
   for (const Key* const key : frequent) {
     sample.rows_of_winners += key->rows;

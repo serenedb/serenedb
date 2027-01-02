@@ -188,8 +188,9 @@ size_t TopGroups::LeastRows(size_t threads) const {
 void TopGroups::StartLooks(duckdb::ClientContext& context, size_t looks,
                            size_t rows, size_t threads) {
   static constexpr size_t kRowsPerRead = 500;
-  static constexpr size_t kRowsPerKey = 200;
   static constexpr size_t kMostWindows = 8;
+  static constexpr size_t kRowsPerKey = 200;
+  static constexpr size_t kMostKeys = 1024;
   _rows = rows;
   _threads = threads;
   _most_read_per_look =
@@ -197,13 +198,14 @@ void TopGroups::StartLooks(duckdb::ClientContext& context, size_t looks,
                        kMostWindows * STANDARD_VECTOR_SIZE);
   _sampler = std::make_unique<KeySampler>(
     context, _keys, looks,
-    std::clamp<size_t>(rows / (kRowsPerKey * looks), 1, STANDARD_VECTOR_SIZE));
+    std::clamp<size_t>(rows / (kRowsPerKey * looks), 1, kMostKeys));
 }
 
 bool TopGroups::Weigh() {
-  const auto sample = _sampler->Summarize(_rows, _limit);
-  _counts_first = PaysToCount(sample, sample.rare_keys);
-  return _counts_first || !PaysToCount(sample, sample.most_rare_keys);
+  const auto sample = _sampler->Summarize(_limit);
+  _counts_first = PaysToCount(sample, sample.rare_keys, sample.passing);
+  return PaysToCount(sample, sample.rare_keys, sample.least_passing) ||
+         !PaysToCount(sample, sample.most_rare_keys, sample.most_passing);
 }
 
 bool TopGroups::CountsFirst(duckdb::ClientContext& context) {
@@ -215,12 +217,13 @@ bool TopGroups::CountsFirst(duckdb::ClientContext& context) {
   return _counts_first;
 }
 
-bool TopGroups::PaysToCount(const KeySample& sample, double rare_keys) const {
+bool TopGroups::PaysToCount(const KeySample& sample, double rare_keys,
+                            double passing) const {
   SDB_IF_FAILURE("group_keys_counted_first") { return sample.rows > 0; }
   const double saved =
     (kRowsPerGrouped + static_cast<double>(_aggregates)) * rare_keys;
   const double spent = sample.runs + kRowsPerGrouped * sample.rows_of_winners;
-  return (saved - spent) * sample.rows_of_table >
+  return (saved - spent) * passing * static_cast<double>(_rows) >
          RowsPerRead(_threads) * sample.rows;
 }
 

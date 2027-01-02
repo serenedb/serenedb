@@ -143,6 +143,8 @@ attributes from one side to attributes from the other side.
 The conditions can be explicitly specified using an `ON` clause
 with the join (clearer) or implied by the `WHERE` clause (old-fashioned).
 
+A correlated subquery in `ON` sees the original fields of each interval. For example, `EXTRACT(MONTH FROM duration)` returns `1` for `INTERVAL '1 month'` and `0` for `INTERVAL '30 days'`, even though the two intervals compare equal.
+
 We use the `l_regions` and the `l_nations` tables from the TPC-H schema:
 
 <SqlLogicTest id="reference/sql/select/joins/example_021" />

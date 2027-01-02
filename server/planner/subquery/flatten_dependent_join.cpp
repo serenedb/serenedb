@@ -32,7 +32,6 @@
 #include "server/function/aggregate/minmax_n_helpers.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/lookup.hpp"
-#include "server/function/scalar/date/functions.hpp"
 #include "server/function/scalar/struct/utils.hpp"
 #include "server/function/window/functions.hpp"
 #include "server/optimizer/column_binding_replacer.hpp"
@@ -974,7 +973,8 @@ void FlattenDependentJoins::KeyByRepresentation(LogicalDependentJoin& op,
            is_ambiguous(
              columns[aliases.GetCorrelatedIndex(binding).GetIndex()]);
   };
-  if (!TellsEqualValuesApart(is_outer, *op.children[1], op.condition.get())) {
+  if (!TellsEqualValuesApart(is_outer, op.children[1].get(),
+                             op.condition.get())) {
     return;
   }
   const auto left_bindings = op.children[0]->GetColumnBindings();
@@ -990,23 +990,6 @@ void FlattenDependentJoins::KeyByRepresentation(LogicalDependentJoin& op,
     bases.push_back(base ? std::optional(*base) : std::nullopt);
   }
   auto& projection = ProjectLeft(op, outer_state);
-  const auto add_key = [&](std::unique_ptr<Expression> representation,
-                           idx_t depth) {
-    const auto type = representation->GetReturnType();
-    const ColumnBinding binding(
-      projection.table_index,
-      ColumnBinding::PushExpression(projection.expressions,
-                                    std::move(representation)));
-    columns.AddColumnToBack(
-      CorrelatedColumnInfo(binding, type, "representation", depth));
-  };
-  const auto call = [&](const Identifier& function,
-                        std::unique_ptr<Expression> value) {
-    std::vector<std::unique_ptr<Expression>> arguments;
-    arguments.push_back(std::move(value));
-    return BindBuiltinScalarFunction(binder.context, function,
-                                     std::move(arguments));
-  };
   for (idx_t i = 0; i < sources.size(); i++) {
     if (bases[i]) {
       correlated_aliases.emplace(columns[i].binding, *bases[i]);
@@ -1014,19 +997,15 @@ void FlattenDependentJoins::KeyByRepresentation(LogicalDependentJoin& op,
     if (!is_ambiguous(columns[i])) {
       continue;
     }
-    const auto type = columns[i].type;
     const auto depth = columns[i].depth;
-    auto value = std::make_unique<BoundColumnRefExpression>(type, sources[i]);
-    if (type.id() == LogicalTypeId::INTERVAL) {
-      add_key(call(IntervalPartsFun::Name, std::move(value)), depth);
-      continue;
+    const auto first_key = projection.expressions.size();
+    AppendRepresentationKeys(binder.context, projection, columns[i].type,
+                             sources[i]);
+    for (idx_t key = first_key; key < projection.expressions.size(); ++key) {
+      columns.AddColumnToBack(CorrelatedColumnInfo(
+        ColumnBinding(projection.table_index, ProjectionIndex(key)),
+        projection.expressions[key]->GetReturnType(), "representation", depth));
     }
-    if (type.id() == LogicalTypeId::VARIANT) {
-      add_key(call("variant_typeof", value->Copy()), depth);
-    }
-    add_key(BoundCastExpression::AddCastToType(binder.context, std::move(value),
-                                               LogicalType::VARCHAR),
-            depth);
   }
 }
 

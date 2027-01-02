@@ -1,0 +1,49 @@
+statement ok
+CREATE TABLE samples (id int, k variant);
+
+statement ok
+INSERT INTO samples VALUES (1, 1::integer::variant), (2, 1::bigint::variant),
+                           (3, 1::integer::variant), (4, NULL);
+
+statement ok
+CREATE TABLE kinds (id int, kind varchar);
+
+statement ok
+INSERT INTO kinds VALUES (10, 'INT32'), (20, 'INT64'), (30, 'DOUBLE');
+
+query
+SELECT s.id AS sid, t.id AS tid FROM samples s FULL JOIN kinds t
+  ON EXISTS (SELECT 1 WHERE variant_typeof(s.k) = t.kind)
+ORDER BY 1, 2;
+----
+sid	tid
+1	10
+2	20
+3	10
+4	NULL
+NULL	30
+
+statement ok
+CREATE SEQUENCE pairs;
+
+query
+SELECT s.id AS sid, t.id AS tid FROM samples s FULL JOIN kinds t
+  ON nextval('pairs') > 0 AND EXISTS (SELECT 1 WHERE variant_typeof(s.k) = t.kind)
+ORDER BY 1, 2;
+----
+sid	tid
+1	10
+2	20
+3	10
+4	NULL
+NULL	30
+
+query
+SELECT id, (SELECT count(*) FROM kinds t WHERE s.k = 1::variant AND t.id > 10) AS matches
+FROM samples s ORDER BY id;
+----
+id	matches
+1	2
+2	2
+3	2
+4	0

@@ -36,6 +36,7 @@
 #include "server/planner/operator/materialized_cte.hpp"
 #include "server/planner/operator/projection.hpp"
 #include "server/planner/operator/window.hpp"
+#include "server/planner/subquery/equal_outer_values.hpp"
 #include "server/planner/subquery/recursive_dependent_join_planner.hpp"
 
 namespace duckdb {
@@ -124,24 +125,27 @@ static std::unique_ptr<LogicalOperator> AddRowIdentity(
 static PairDependentJoinSide PreparePairDependentJoinSide(
   Binder& binder, std::unique_ptr<LogicalOperator> source,
   const column_binding_set_t& domain_bindings, std::string_view name_prefix,
-  bool preserve_row_identity) {
+  const Expression& condition, bool preserve_row_identity) {
   source->ResolveOperatorTypes();
   PairDependentJoinSide result;
-  result.payload_count = source->GetColumnBindings().size();
+  result.payload_count = source->types.size();
   if (preserve_row_identity) {
     source = AddRowIdentity(binder, std::move(source));
     source->ResolveOperatorTypes();
   }
   result.bindings = source->GetColumnBindings();
   result.types = source->types;
-  result.names =
-    LogicalCTERef::GenerateColumnNames(name_prefix, result.types.size());
   result.cte_index = binder.GenerateTableIndex();
-  result.source = LogicalProjection::CreateIdentity(binder.GenerateTableIndex(),
-                                                    std::move(source));
+  auto projection = LogicalProjection::CreateIdentity(
+    binder.GenerateTableIndex(), std::move(source));
+  column_binding_set_t ambiguous;
   for (idx_t i = 0; i < result.payload_count; i++) {
-    if (domain_bindings.count(result.bindings[i])) {
-      result.domain_positions.push_back(i);
+    if (!domain_bindings.contains(result.bindings[i])) {
+      continue;
+    }
+    result.domain_positions.push_back(i);
+    if (!preserve_row_identity && HasSeveralRepresentations(result.types[i])) {
+      ambiguous.insert(result.bindings[i]);
     }
   }
   if (result.domain_positions.empty()) {
@@ -149,9 +153,29 @@ static PairDependentJoinSide PreparePairDependentJoinSide(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Pair-dependent FULL OUTER join side has no domain bindings"));
   }
-  if (preserve_row_identity) {
-    result.domain_positions.push_back(result.bindings.size() - 1);
+  const auto is_outer = [&](const ColumnBinding& binding) {
+    return ambiguous.contains(binding);
+  };
+  if (!ambiguous.empty() &&
+      TellsEqualValuesApart(is_outer, nullptr, &condition)) {
+    for (auto i : result.domain_positions) {
+      if (ambiguous.contains(result.bindings[i])) {
+        AppendRepresentationKeys(binder.context, *projection, result.types[i],
+                                 result.bindings[i]);
+      }
+    }
+    for (idx_t i = result.payload_count; i < projection->expressions.size();
+         ++i) {
+      result.bindings.emplace_back(projection->table_index, ProjectionIndex(i));
+      result.types.push_back(projection->expressions[i]->GetReturnType());
+    }
   }
+  for (idx_t i = result.payload_count; i < result.types.size(); ++i) {
+    result.domain_positions.push_back(i);
+  }
+  result.names =
+    LogicalCTERef::GenerateColumnNames(name_prefix, result.types.size());
+  result.source = std::move(projection);
   return result;
 }
 
@@ -253,12 +277,12 @@ PairDependentJoinPlan PairDependentFullOuterJoinBuilder::Build() {
                                right_references);
   auto preserve_row_identity = condition->IsVolatile();
 
-  auto left_side =
-    PreparePairDependentJoinSide(binder, std::move(left), left_references,
-                                 "__duckdb_full_l", preserve_row_identity);
-  auto right_side =
-    PreparePairDependentJoinSide(binder, std::move(right), right_references,
-                                 "__duckdb_full_r", preserve_row_identity);
+  auto left_side = PreparePairDependentJoinSide(
+    binder, std::move(left), left_references, "__duckdb_full_l", *condition,
+    preserve_row_identity);
+  auto right_side = PreparePairDependentJoinSide(
+    binder, std::move(right), right_references, "__duckdb_full_r", *condition,
+    preserve_row_identity);
   auto left_domain = CreatePairDependentDomain(binder, left_side);
   auto right_domain = CreatePairDependentDomain(binder, right_side);
 

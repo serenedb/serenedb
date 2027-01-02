@@ -176,6 +176,24 @@ bool ParameterShapesConjunction(const duckdb::Expression& expr) {
   return duckdb::ExpressionIterator::AnyChild(expr, ParameterShapesConjunction);
 }
 
+bool ReadsColumn(const duckdb::Expression& expr,
+                 const duckdb::ColumnBinding& column) {
+  return duckdb::ExpressionIterator::AnyExpression<
+    duckdb::BoundColumnRefExpression>(
+    expr, [&](const duckdb::BoundColumnRefExpression& ref) {
+      return ref.Binding() == column;
+    });
+}
+
+bool ReadsAllColumnsOf(const duckdb::Expression& shaped,
+                       const duckdb::Expression& conjunct) {
+  return !duckdb::ExpressionIterator::AnyExpression<
+    duckdb::BoundColumnRefExpression>(
+    conjunct, [&](const duckdb::BoundColumnRefExpression& ref) {
+      return !ReadsColumn(shaped, ref.Binding());
+    });
+}
+
 bool TryClaimIResearchConjunctImpl(
   irs::BooleanFilter& root, const std::unique_ptr<duckdb::Expression>& conjunct,
   const connector::ColumnGetter& getter,
@@ -199,7 +217,8 @@ bool TryClaimIResearchConjunctImpl(
     try {
       auto shaped = NormalizeClaimShape(context, std::move(substituted));
       connector::FilterScorers shaped_scorers;
-      if (!connector::MakeConjunctFilter(
+      if (!ReadsAllColumnsOf(*shaped, *conjunct) ||
+          !connector::MakeConjunctFilter(
             shaped, deferred->Recording(getter), context,
             deferred->Recording(expr_getter), &shaped_scorers) ||
           deferred->used_expr_getter) {

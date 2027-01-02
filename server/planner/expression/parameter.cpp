@@ -40,17 +40,28 @@ bool BoundParameterExpression::IsUntyped(const Expression& expr) {
          expr.GetReturnType().IsUnknown();
 }
 
-void BoundParameterExpression::TakeType(Expression& expr,
-                                        const LogicalType& type) {
+void BoundParameterExpression::TakeKnownType(Expression& expr) {
   if (!IsUntyped(expr)) {
     return;
   }
   auto& parameter = downCast<BoundParameterExpression>(expr);
-  auto& known = parameter.parameter_data->return_type;
-  if (known.IsUnknown()) {
-    known = type.WithBases();
+  if (const auto& known = parameter.parameter_data->return_type;
+      known.IsValid()) {
+    parameter.SetReturnType(known);
   }
-  parameter.SetReturnType(known.IsValid() ? known : type);
+}
+
+void BoundParameterExpression::TakeType(Expression& expr,
+                                        const LogicalType& type) {
+  TakeKnownType(expr);
+  if (!IsUntyped(expr)) {
+    return;
+  }
+  auto& parameter = downCast<BoundParameterExpression>(expr);
+  if (parameter.parameter_data->return_type.IsUnknown()) {
+    parameter.parameter_data->return_type = type.WithBases();
+  }
+  parameter.SetReturnType(type.WithBases());
 }
 
 bool BoundParameterExpression::Equals(const BaseExpression& other_p) const {

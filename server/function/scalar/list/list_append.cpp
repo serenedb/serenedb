@@ -27,6 +27,7 @@
 #include "server/function/scalar/list/functions.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/planner/expression/parameter.hpp"
 #include "server/planner/expression_binder.hpp"
 
 namespace duckdb {
@@ -59,6 +60,9 @@ LogicalType TypeOfElement(ClientContext& context, const LogicalType& array,
 template<idx_t ELEMENT>
 std::unique_ptr<FunctionData> TypeElement(BindScalarFunctionInput& input) {
   constexpr idx_t ARRAY = 1 - ELEMENT;
+  for (const auto& argument : input.GetArguments()) {
+    BoundParameterExpression::TakeKnownType(*argument);
+  }
   const auto type_of = [&](idx_t argument) {
     return ExpressionBinder::GetExpressionReturnType(
       *input.GetArguments()[argument]);

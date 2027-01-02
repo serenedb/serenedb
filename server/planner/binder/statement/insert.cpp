@@ -722,13 +722,19 @@ void Binder::TypeBareParameters(BoundStatement& query,
   if (query.plan->type != LogicalOperatorType::LOGICAL_PROJECTION) {
     return;
   }
+  auto& outputs = query.plan->expressions;
   for (idx_t i = 0; i < query.types.size(); ++i) {
-    auto& output = query.plan->expressions[i];
-    if (!BoundParameterExpression::IsUntyped(*output)) {
-      continue;
+    BoundParameterExpression::TakeKnownType(*outputs[i]);
+  }
+  for (idx_t i = 0; i < query.types.size(); ++i) {
+    auto& output = outputs[i];
+    if (BoundParameterExpression::IsUntyped(*output)) {
+      if (const auto type = type_of(i); !type.IsUnknown()) {
+        output =
+          BoundCastExpression::AddCastToType(*this, std::move(output), type);
+      }
     }
-    if (const auto type = type_of(i); !type.IsUnknown()) {
-      BoundParameterExpression::TakeType(*output, type);
+    if (query.types[i].IsUnknown()) {
       query.types[i] = output->GetReturnType();
     }
   }

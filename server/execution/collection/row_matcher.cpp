@@ -63,7 +63,7 @@ static idx_t TemplatedMatchLoop(const TupleDataVectorFormat& lhs_format,
     const auto& rhs_location = rhs_locations[idx];
 
     if constexpr (std::is_same_v<T, string_t>) {
-      if (i + kTextsAhead < count) {
+      if ((kTry & 1) != 0 && i + kTextsAhead < count) {
         const auto next = sel.get_index(i + kTextsAhead);
         const auto lhs_next = lhs_sel.get_index(next);
         if (LHS_ALL_VALID || lhs_validity.RowIsValidUnsafe(lhs_next)) {

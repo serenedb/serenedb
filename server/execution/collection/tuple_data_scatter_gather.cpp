@@ -727,7 +727,7 @@ static void TupleDataTemplatedScatterInternal(
   const auto null_value = NullValue<T>();
   for (idx_t i = 0; i < append_count; i++) {
     if constexpr (std::is_same_v<T, string_t> && HAS_SOURCE_SEL) {
-      if (i + kTextsAhead < append_count) {
+      if ((kTry & 1) != 0 && i + kTextsAhead < append_count) {
         const auto next = source_of(i + kTextsAhead);
         if (ALL_VALID || validity.RowIsValidUnsafe(next)) {
           PrefetchText(data[next]);

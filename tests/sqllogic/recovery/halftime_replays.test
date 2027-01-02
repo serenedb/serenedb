@@ -1,0 +1,35 @@
+statement ok
+SET threads = 1;
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET sdb_faults = 'verify_progress';
+
+query
+WITH pudge AS (
+    SELECT i AS hook FROM range(10000) t(i) ORDER BY i LIMIT 50% OFFSET 1024
+), chinchopa AS (
+    SELECT i + 1024 AS reply FROM range(8193) t(i) ORDER BY i
+)
+SELECT count(*) AS clips, count(hook) AS hooks, count(reply) AS replies,
+       count(*) FILTER (WHERE hook IS NULL) AS unanswered,
+       min(hook) AS first_hook, max(hook) AS last_hook, max(abs(reply - hook)) AS drift
+FROM pudge POSITIONAL JOIN chinchopa;
+----
+clips	hooks	replies	unanswered	first_hook	last_hook	drift
+8193	5000	8193	3193	1024	6023	0
+
+query
+SELECT count(*) AS clips, min(tick) AS first_tick, max(tick) AS last_tick
+FROM (
+    SELECT i AS tick FROM range(12000) t(i)
+    ORDER BY i DESC LIMIT (SELECT 75::DOUBLE)% OFFSET 7000
+) roshan;
+----
+clips	first_tick	last_tick
+5000	0	4999
+
+statement ok
+RESET sdb_faults;

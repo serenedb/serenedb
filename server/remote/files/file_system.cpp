@@ -255,6 +255,7 @@ void QueryState::QueryEnd() {
   }
   stats_used.store(false, std::memory_order_relaxed);
   azure_used.store(false, std::memory_order_relaxed);
+  aborts_unanswered.store(false, std::memory_order_relaxed);
   metadata.Clear();
   absl::MutexLock lock{&_mutex};
   _files.clear();
@@ -1366,20 +1367,24 @@ duckdb::FileExistence RemoteFileSystem::TryFileExists(
   const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener,
   duckdb::optional_ptr<irs::pg::SqlErrorData> error) {
   try {
-    duckdb::OpenFileInfo file{path};
-    auto handle =
-      CreateHandle(file,
-                   duckdb::FileFlags::FILE_FLAGS_READ |
-                     duckdb::FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS,
-                   opener);
-    handle->metadata_only = true;
-    Initialize(*handle, opener);
+    const auto handle = OpenMetadata(path, opener);
     return handle->not_found || handle->meta.directory
              ? duckdb::FileExistence::MISSING
              : duckdb::FileExistence::EXISTS;
   } catch (const SqlError& ex) {
     return ClassifyExistenceFailure(ex, error);
   }
+}
+
+std::unique_ptr<RemoteHandle> RemoteFileSystem::OpenMetadata(
+  std::string path, duckdb::optional_ptr<duckdb::FileOpener> opener) {
+  auto handle = CreateHandle(duckdb::OpenFileInfo{std::move(path)},
+                             duckdb::FileFlags::FILE_FLAGS_READ |
+                               duckdb::FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS,
+                             opener);
+  handle->metadata_only = true;
+  Initialize(*handle, opener);
+  return handle;
 }
 
 }  // namespace irs::httpfs

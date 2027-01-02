@@ -36,6 +36,7 @@
 #include "server/catalog/rights/rights.hpp"
 #include "server/catalog/types/builtin.hpp"
 #include "server/catalog/types/mapping.hpp"
+#include "server/function/binder.hpp"
 #include "server/function/builtin/types.hpp"
 #include "server/function/type_constructor.hpp"
 #include "server/parser/expression/cast.hpp"
@@ -621,8 +622,10 @@ RoutineCall ChooseRoutine(Binder& binder,
       expression = std::make_unique<CastExpression>(*parameter.type,
                                                     std::move(expression));
       if (bound) {
-        bound = BoundCastExpression::AddCastToType(binder, std::move(bound),
-                                                   *parameter.type);
+        const auto type = FunctionBinder::KeepCollations(bound->GetReturnType(),
+                                                         *parameter.type);
+        bound =
+          BoundCastExpression::AddCastToType(binder, std::move(bound), type);
       }
     }
     result.arguments.push_back(std::move(expression));

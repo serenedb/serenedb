@@ -11,11 +11,12 @@
 
 #pragma once
 
-#include "iresearch/types/cast/default.hpp"
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/vector/vector.hpp"
 #include "server/formats/values/codecs.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
 
@@ -25,19 +26,6 @@ struct DateFormatMap;
 
 //! Options for error handling while transforming JSON
 struct JSONTransformOptions {
- public:
-  JSONTransformOptions() : parameters(false, &error_message) {}
-  JSONTransformOptions(bool strict_cast_p, bool error_duplicate_key_p,
-                       bool error_missing_key_p, bool error_unknown_key_p)
-    : strict_cast(strict_cast_p),
-      error_duplicate_key(error_duplicate_key_p),
-      error_missing_key(error_missing_key_p),
-      error_unknown_key(error_unknown_key_p),
-      parameters(false, &error_message) {}
-  JSONTransformOptions(const JSONTransformOptions& other);
-  JSONTransformOptions& operator=(const JSONTransformOptions& other);
-
- public:
   //! Throws an error if the cast doesn't work (instead of NULL-ing it)
   bool strict_cast = false;
   //! Throws an error if there is a duplicate key (instead of ignoring it)
@@ -53,12 +41,11 @@ struct JSONTransformOptions {
   ValueRendering rendering = ValueRendering::NATIVE;
   //! Date format used for parsing (can be NULL)
   optional_ptr<const DateFormatMap> date_format_map = nullptr;
+  optional_ptr<ClientContext> context;
   //! String to store errors in
   std::string error_message;
   //! Index of the object where the error occurred
   idx_t object_index = DConstants::INVALID_INDEX;
-  //! Cast parameters
-  CastParameters parameters;
 };
 
 struct JSONTransform {

@@ -228,6 +228,8 @@ void FieldWriter::BeginSplit(DictRef dict, const BasicTermReader& reader,
   Cut();
   _key_prefix.clear();
   _split = {.fsst = &fsst, .docs = &docs, .props = props, .id = reader.id()};
+  _split.codes = ImportDictFsst(fsst.table, _split.id);
+  _split.keys.emplace(_split.codes.get());
 }
 
 void FieldWriter::BeginAppend(DictPart& part) {
@@ -300,8 +302,8 @@ bool FieldWriter::StepAppend(uint64_t& budget) {
       return false;
     }
     auto& block = blocks[_split.block++];
-    block.records.Rebase(_split.shift);
-    budget -= std::min<uint64_t>(budget, block.keys.ends.size());
+    block.Rebase(_split.shift);
+    budget -= std::min<uint64_t>(budget, BlockEntries(block.bytes));
     if (_key_prefix.empty()) {
       _split.pending.push_back(std::move(block));
       continue;
@@ -325,27 +327,29 @@ bool FieldWriter::StepAppend(uint64_t& budget) {
 }
 
 void FieldWriter::WriteSplitBlock(DictPart::Block& block) {
-  auto& built = block.keys;
-  SDB_ASSERT(!built.ends.empty());
-  SDB_ASSERT(
-    _key_prefix.size() <=
-    (built.kind == BlockKind::FixedStride ? built.prefix : built.head_skip));
-  const auto last = static_cast<uint32_t>(built.ends.size() - 1);
-  const auto set_ordinal = [&](uint32_t i) {
-    const uint32_t begin = i == 0 ? 0 : built.ends[i - 1];
-    absl::c_copy(_key_prefix, built.keys.begin() + begin);
-  };
-  set_ordinal(0);
-  set_ordinal(last);
+  auto& bytes = block.bytes;
+  auto& keys = *_split.keys;
+  keys.Open(bytes, kNoEntry);
+  const auto prefix = Prefix(keys.View());
+  SDB_ASSERT(_key_prefix.size() <= prefix.size());
+  absl::c_copy(_key_prefix, bytes.begin() + (prefix.data() - bytes.data()));
   if (_first_block == kNoBlock) {
     _first_block = _blocks;
     _first_entry = 0;
     _first_record = 0;
   }
-  FeedIndex(built);
-  WriteBlock(built, block.records,
-             block.size - block.records_bytes + block.records.Bytes());
-  _split.last_entry = last;
+  keys.Next();
+  AddSeparator(keys.Key());
+  _index.Add(keys.Stop(), [&](uint32_t i) {
+    if (i != 0) {
+      keys.Next();
+    }
+    return keys.Key().substr(_key_prefix.size());
+  });
+  keys.Last();
+  StartBlock(bytes.size()).WriteData(bytes.data(), bytes.size());
+  EndBlock(keys.Key());
+  _split.last_entry = keys.Entry();
 }
 
 void FieldWriter::EndSplit() {
@@ -477,23 +481,10 @@ bool FieldWriter::StepTerms(uint64_t& budget) {
   const auto add = [&](bytes_view term, const PostingRecord& record) {
     AddTerm(term, record);
   };
-  if (_compaction) {
-    if (!cursor.Step(_pw, budget, add)) {
-      return false;
-    }
-    EndTerms();
-    return true;
-  }
-  constexpr size_t kTermBatch = 128;
-  bytes_view term_batch[kTermBatch];
-  PostingRows posting_batch[kTermBatch];
-  while (const size_t n = cursor.terms->NextTermsWithPostings(
-           term_batch, posting_batch, cursor.features)) {
-    for (size_t i = 0; i != n; ++i) {
-      PostingRecord record;
-      _pw.WritePostings(posting_batch[i], record, cursor.tee);
-      cursor.Consume(term_batch[i], record, add);
-    }
+  if (!_compaction) {
+    cursor.WriteBatches(_pw, add);
+  } else if (!cursor.Step(_pw, budget, add)) {
+    return false;
   }
   EndTerms();
   return true;
@@ -616,21 +607,24 @@ void FieldWriter::FeedIndex(const BlockBuilder& block) {
 }
 
 void FieldWriter::Cut() {
-  SealBlock(_assembler,
-            [&](const BlockBuilder& block, const BlockRecords& records,
-                uint64_t size, uint64_t) { WriteBlock(block, records, size); });
+  SealBlock(_assembler, [&](const BlockBuilder& block,
+                            const BlockRecords& records, uint64_t size) {
+    AddSeparator(KeyAt(block, 0));
+    SerializeBlock(block, records, size, StartBlock(size));
+    EndBlock(KeyAt(block, block.ends.size() - 1));
+  });
 }
 
-void FieldWriter::WriteBlock(const BlockBuilder& block,
-                             const BlockRecords& records, uint64_t size) {
-  const auto first = KeyAt(block, 0);
+void FieldWriter::AddSeparator(bytes_view first) {
   if (_blocks != 0) {
     _separators.arena.append(
       first.substr(0, CommonPrefixLength(bytes_view{_last}, first) + 1));
     _separators.offsets.push_back(
       static_cast<uint32_t>(_separators.arena.size()));
   }
-  _last.assign(KeyAt(block, block.ends.size() - 1));
+}
+
+duckdb::WriteStream& FieldWriter::StartBlock(uint64_t size) {
   auto& out = Out();
   const uint64_t position = out.Position();
   const uint64_t pad = (kPage - position % kPage) % kPage;
@@ -644,10 +638,11 @@ void FieldWriter::WriteBlock(const BlockBuilder& block,
   if (pages != 1) {
     _spans.push_back({.block = _blocks, .extra = pages - 1});
   }
-  SerializeBlock(block, records, out);
-  SDB_ENSURE(out.Position() == position + pad + size,
-             "term dictionary: block of ", out.Position() - position - pad,
-             " bytes, sized as ", size);
+  return out;
+}
+
+void FieldWriter::EndBlock(bytes_view last) {
+  _last.assign(last);
   ++_blocks;
 }
 

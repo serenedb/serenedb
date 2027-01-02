@@ -9,7 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/planner/operator/comparison_join.hpp"
@@ -19,16 +18,15 @@ namespace duckdb {
 using Filter = FilterPushdown::Filter;
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSingleJoin(
-  std::unique_ptr<LogicalOperator> op,
-  irs::containers::FlatHashSet<TableIndex>& left_bindings,
-  irs::containers::FlatHashSet<TableIndex>& right_bindings) {
+  std::unique_ptr<LogicalOperator> op) {
   D_ASSERT(downCast<LogicalJoin>(*op).join_type == JoinType::SINGLE);
+  const JoinTables tables{*op->children[0], *op->children[1]};
   FilterPushdown left_pushdown(optimizer, options);
   FilterPushdown right_pushdown(optimizer, options);
   // now check the set of filters
   std::erase_if(filters, [&](std::unique_ptr<Filter>& filter) {
-    if (JoinSide::GetJoinSide(filter->bindings, left_bindings,
-                              right_bindings) != JoinSide::LEFT) {
+    if (JoinSide::GetJoinSide(filter->bindings, tables.left, tables.right) !=
+        JoinSide::LEFT) {
       return false;
     }
     // bindings match left side: push into left

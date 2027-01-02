@@ -1,0 +1,57 @@
+statement ok
+CREATE TABLE laners(hero TEXT, lane INT, last_hits INT, target INT);
+
+statement ok
+INSERT INTO laners VALUES
+    ('Pudge', 1, 21, 28), ('Rubick', 1, 27, 24), ('Riki', 1, 22, 16),
+    ('Chinchopa', 2, 5, 6), ('Chen', 3, 0, 0), ('Luna', 1, NULL, 11);
+
+statement ok
+CREATE TABLE waves(lane INT, creeps INT);
+
+statement ok
+INSERT INTO waves VALUES (1, 20), (1, 24), (1, NULL), (2, 10), (NULL, 30);
+
+query
+SELECT hero
+FROM laners l
+WHERE (SELECT max(w.creeps) > l.last_hits
+       FROM waves w WHERE w.lane = l.lane) = (l.target > l.last_hits)
+ORDER BY hero;
+----
+hero
+Chinchopa
+Pudge
+Rubick
+
+onlyif serenedb
+statement ok
+SET disabled_optimizers = 'filter_pushdown';
+
+query
+SELECT hero
+FROM laners l
+WHERE (SELECT max(w.creeps) > l.last_hits
+       FROM waves w WHERE w.lane = l.lane
+       HAVING count(w.creeps) >= 2) IS NOT NULL
+ORDER BY hero;
+----
+hero
+Pudge
+Riki
+Rubick
+
+query
+SELECT hero
+FROM laners l
+WHERE (SELECT max(w.creeps)::DOUBLE PRECISION - l.last_hits
+       FROM waves w WHERE w.lane = l.lane) > 2
+ORDER BY hero;
+----
+hero
+Chinchopa
+Pudge
+
+onlyif serenedb
+statement ok
+RESET disabled_optimizers;

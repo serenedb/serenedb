@@ -1,0 +1,55 @@
+statement ok
+SET asof_loop_join_threshold = 0;
+
+statement ok
+CREATE TABLE dives (hero VARCHAR, lane INT, tick INT);
+
+statement count 6
+INSERT INTO dives VALUES ('Pudge', 1, 2), ('Pudge', 1, 4), ('Pudge', 2, 4),
+    ('Chinchopa', NULL, 5), ('Riki', 1, NULL), ('Lion', 1, 5);
+
+statement ok
+CREATE TABLE saves (hero VARCHAR, lane INT, tick INT, spell VARCHAR);
+
+statement count 7
+INSERT INTO saves VALUES ('Pudge', 1, 4, 'hook'), ('Pudge', 1, 6, 'grave'),
+    ('Pudge', 1, 9, 'buyback'), ('Pudge', 2, 1, 'fountain'),
+    ('Chinchopa', NULL, 7, 'swap'), ('Riki', 1, 7, 'dust'), ('Dazzle', 1, NULL, 'lag');
+
+query
+SELECT s.spell, d.hero, d.tick AS dive
+FROM dives d ASOF RIGHT JOIN saves s
+    ON d.hero = s.hero AND d.lane IS NOT DISTINCT FROM s.lane AND d.tick < s.tick
+ORDER BY s.spell;
+----
+spell	hero	dive
+buyback	NULL	NULL
+dust	NULL	NULL
+fountain	NULL	NULL
+grave	Pudge	4
+hook	Pudge	2
+lag	NULL	NULL
+swap	Chinchopa	5
+
+query
+SELECT coalesce(d.hero, s.hero) AS hero, d.lane, d.tick AS dive, s.spell
+FROM dives d ASOF FULL JOIN saves s
+    ON d.hero = s.hero AND d.lane = s.lane AND d.tick <= s.tick
+ORDER BY hero, dive NULLS LAST, d.lane, s.spell;
+----
+hero	lane	dive	spell
+Chinchopa	NULL	5	NULL
+Chinchopa	NULL	NULL	swap
+Dazzle	NULL	NULL	lag
+Lion	1	5	NULL
+Pudge	1	2	hook
+Pudge	1	4	hook
+Pudge	2	4	NULL
+Pudge	NULL	NULL	buyback
+Pudge	NULL	NULL	fountain
+Pudge	NULL	NULL	grave
+Riki	1	NULL	NULL
+Riki	NULL	NULL	dust
+
+statement ok
+RESET asof_loop_join_threshold;

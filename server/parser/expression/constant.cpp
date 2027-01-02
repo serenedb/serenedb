@@ -11,10 +11,22 @@
 
 #include "server/parser/expression/constant.hpp"
 
+#include <memory>
+#include <utility>
+
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 
 namespace duckdb {
 
 static_assert(sizeof(ConstantExpression) == 80);
+
+std::unique_ptr<ParsedExpression> ConstantExpression::Copy() const {
+  StackDepth::Check();
+  auto copy = std::make_unique<ConstantExpression>(std::in_place,
+                                                   [&] { return literal; });
+  copy->CopyBase(*this);
+  return copy;
+}
 
 }  // namespace duckdb

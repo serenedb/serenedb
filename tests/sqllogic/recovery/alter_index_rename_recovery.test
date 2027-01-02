@@ -104,7 +104,7 @@ CREATE INDEX rni_ri ON rni_t(id, body);
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -181,7 +181,7 @@ rni_ri
 # that reads only the rewritten file.
 connection after_crash
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 connection after_crash
@@ -191,7 +191,7 @@ CREATE TABLE rni_compact (x INTEGER);
 
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_crash

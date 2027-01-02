@@ -30,7 +30,7 @@ DELETE FROM tbl WHERE a >= ${i}*10000 AND a <= ${i}*10000 + 5000;
 endloop
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

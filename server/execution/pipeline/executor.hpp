@@ -144,6 +144,7 @@ class Executor {
     caller_drives = caller_drives_p;
   }
   void SetDriverOnly(bool driver_only_p) { driver_only = driver_only_p; }
+  bool IsDriverOnly() const noexcept { return driver_only; }
 
   optional_ptr<ProgressVerifier> GetProgressVerifier() {
     return progress_verifier.get();

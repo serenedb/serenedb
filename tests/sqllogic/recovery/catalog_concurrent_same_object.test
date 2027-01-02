@@ -357,7 +357,7 @@ postgres=arwdDxtm/postgres|ccso_grantee=r/postgres
 # ----------------------------------------------------------------------
 
 statement ok
-SET sdb_faults = 'crash_on_packet'
+SET GLOBAL sdb_faults = 'crash_on_packet'
 
 
 statement error connection closed

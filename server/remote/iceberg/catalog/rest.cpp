@@ -150,11 +150,10 @@ std::optional<api::ErrorModel> ErrorOf(const irs::http::Response& response) {
   if (!document) {
     return std::nullopt;
   }
-  const auto root = document->GetRoot();
-  const auto error = root.GetMember("error");
-  if (!error.IsValid() || !error.GetMember("message").IsValid() ||
-      !error.GetMember("type").IsValid() ||
-      !error.GetMember("code").IsValid()) {
+  const auto& root = document->GetRoot();
+  const auto* error = root.Get("error");
+  if (!error || !error->Get("message") || !error->Get("type") ||
+      !error->Get("code")) {
     return std::nullopt;
   }
   return std::move(api::IcebergErrorResponse::FromJSON(root)._error);
@@ -198,14 +197,10 @@ Signer SignerOf(const IcebergSettings& settings, std::string_view host) {
 }
 
 irs::aws::Credentials SigningKeysOf(const duckdb::KeyValueSecret& secret) {
-  const auto text = [&](const char* name) {
-    const auto value = secret.TryGetValue(name);
-    return value.IsNull() ? std::string{} : value.ToString();
-  };
   return {
-    .access_key_id = text("key_id"),
-    .secret_access_key = text("secret"),
-    .session_token = text("session_token"),
+    .access_key_id = secret.Text("key_id"),
+    .secret_access_key = secret.Text("secret"),
+    .session_token = secret.Text("session_token"),
   };
 }
 
@@ -618,7 +613,7 @@ std::unique_ptr<duckdb::JSONDocument> IcebergRest::Parse(
       ERR_DETAIL("The request was ", irs::http::MethodName(request.method), " ",
                  UrlOf(request), "."));
   }
-  if (document->GetRoot().GetMember("error").IsValid()) {
+  if (document->GetRoot().Get("error")) {
     ThrowRefused(call, request, response);
   }
   return document;

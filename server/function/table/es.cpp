@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstring>
 #include <exception>
 #include <limits>
@@ -464,9 +465,10 @@ std::string EsMapping(duckdb::ClientContext& context,
                                 data.index, catalog::AclMode::NoRights);
   const auto text_columns = TextColumns(table);
 
-  sdb::utils::JsonBuilder sb;
-  sb.AppendRaw(R"({"properties":{)");
-  bool first = true;
+  duckdb::JSONStringWriter json{duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
+  json.StartObject();
+  json.Key("properties");
+  json.StartObject();
   for (const auto& column :
        table.object->As<catalog::TableDefinition>().columns) {
     if (column.name == kIdColumn || column.name == kSourceColumn) {
@@ -477,17 +479,15 @@ std::string EsMapping(duckdb::ClientContext& context,
     if (es_type.empty()) {
       continue;
     }
-    if (!first) {
-      sb.Comma();
-    }
-    first = false;
-    sb.AppendQuoted(column.name);
-    sb.AppendRaw(R"(:{"type":")");
-    sb.AppendRaw(es_type);
-    sb.AppendRaw(R"("})");
+    json.Key(column.name);
+    json.StartObject();
+    json.Key("type");
+    json.String(es_type);
+    json.EndObject();
   }
-  sb.AppendRaw("}}");
-  return std::string{sb.View()};
+  json.EndObject();
+  json.EndObject();
+  return json.ToString();
 }
 
 bool RefreshEsIndex(duckdb::ClientContext& context,
@@ -620,8 +620,12 @@ void SetBody(EsWriteBindData& data, const duckdb::Value& value,
                     ERR_MSG(missing));
   }
   data.body_size = body.size();
-  data.body.reserve(body.size() + simdjson::SIMDJSON_PADDING);
-  data.body.append(body).append(simdjson::SIMDJSON_PADDING, '\0');
+  data.body.resize_and_overwrite(
+    body.size() + simdjson::SIMDJSON_PADDING, [&](char* out, size_t size) {
+      std::memcpy(out, body.data(), body.size());
+      std::memset(out + body.size(), 0, simdjson::SIMDJSON_PADDING);
+      return size;
+    });
 }
 
 [[noreturn]] void ThrowFieldParseError(std::string_view index,
@@ -675,6 +679,12 @@ bool ParseText(std::string_view text, T& out) {
          ParseLooseText(text, out);
 }
 
+bool NamesItsBase(std::string_view number) {
+  const auto digits = number.substr(number.starts_with('-'));
+  return digits.size() > 1 && digits[0] == '0' &&
+         absl::ascii_isalpha(digits[1]) && digits[1] != 'e' && digits[1] != 'E';
+}
+
 // ES default coercion: numeric fields accept JSON strings ("42") and
 // truncate floating points; real corpora (e.g. rally's pmc) depend on it.
 int64_t CoerceInt64(simdjson::ondemand::value& value, const FieldValue& read,
@@ -693,7 +703,7 @@ int64_t CoerceInt64(simdjson::ondemand::value& value, const FieldValue& read,
     }
     d = parsed.get_double();
   } else if (read.type == simdjson::ondemand::json_type::string) {
-    if (int64_t v = 0; ParseText(read.text, v)) {
+    if (int64_t v = 0; !NamesItsBase(read.text) && ParseText(read.text, v)) {
       return v;
     }
     if (read.text.find_first_of(".eE") == std::string_view::npos ||
@@ -716,7 +726,7 @@ double CoerceDouble(simdjson::ondemand::value& value, const FieldValue& read,
       return v;
     }
   } else if (read.type == simdjson::ondemand::json_type::string) {
-    if (double v = 0; ParseText(read.text, v)) {
+    if (double v = 0; ParseText(read.text, v) && std::isfinite(v)) {
       return v;
     }
   }
@@ -841,8 +851,12 @@ bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
       return true;
     }
     case duckdb::LogicalTypeId::FLOAT: {
-      duckdb::FlatVector::GetDataMutable<float>(vec)[row] =
+      const auto v =
         static_cast<float>(CoerceDouble(value, read, index, field));
+      if (!std::isfinite(v)) {
+        ThrowFieldParseError(index, field, "a number");
+      }
+      duckdb::FlatVector::GetDataMutable<float>(vec)[row] = v;
       return true;
     }
     case duckdb::LogicalTypeId::BOOLEAN: {

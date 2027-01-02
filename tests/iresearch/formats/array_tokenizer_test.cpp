@@ -21,6 +21,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <random>
@@ -29,6 +30,9 @@
 #include <vector>
 
 #include "iresearch/types/cast/array_tokenizer.hpp"
+#include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/vector.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
@@ -235,6 +239,50 @@ class DuckDBReference {
   bool _escaped = false;
 };
 
+std::string Unescaped(std::string_view text) {
+  std::string out;
+  std::string brackets;
+  char quote = '\0';
+  for (size_t i = 0; i < text.size(); ++i) {
+    const char c = text[i];
+    const bool quote_follows =
+      i + 1 < text.size() && (text[i + 1] == '"' || text[i + 1] == '\'');
+    if (c == '\\' && (quote || (brackets.empty() && quote_follows))) {
+      if (!brackets.empty()) {
+        out += c;
+      }
+      if (i + 1 < text.size()) {
+        out += text[++i];
+      }
+      continue;
+    }
+    if (c == '"' || c == '\'') {
+      if (!quote || quote == c) {
+        quote = quote ? '\0' : c;
+        if (brackets.empty()) {
+          continue;
+        }
+      }
+    } else if (!quote) {
+      if (c == '[' || c == '{' || c == '(') {
+        brackets += c == '[' ? ']' : c == '{' ? '}' : ')';
+      } else if (!brackets.empty() && c == brackets.back()) {
+        brackets.pop_back();
+      }
+    }
+    out += c;
+  }
+  return out;
+}
+
+void CheckPlain(std::string_view part, bool plain, std::string_view text) {
+  if (plain) {
+    ASSERT_EQ(Unescaped(part), part) << text;
+  } else {
+    ASSERT_NE(part.find_first_of("\"'\\"), std::string_view::npos) << text;
+  }
+}
+
 TEST(ArrayTokenizerTest, DuckDBListsMatchTheScalarScanner) {
   RandomText samples{42, "[]{}()\"'\\,; a1\t"};
   Parts expected;
@@ -250,7 +298,11 @@ TEST(ArrayTokenizerTest, DuckDBListsMatchTheScalarScanner) {
         DuckDBReference{text}.SplitList(delimiter, expected);
       const bool ok = duckdb::SplitDuckDBList(
         text, delimiter,
-        [&](std::string_view element) { actual.push_back(element); }, [] {});
+        [&](std::string_view element, bool plain) {
+          actual.push_back(element);
+          CheckPlain(element, plain, text);
+        },
+        [] {});
       ASSERT_EQ(ok, expected_ok) << text << " delimiter=" << delimiter;
       if (ok) {
         ASSERT_EQ(actual, expected) << text << " delimiter=" << delimiter;
@@ -267,22 +319,74 @@ TEST(ArrayTokenizerTest, DuckDBListNestingBeyondTheInlineStack) {
   Parts actual;
   ASSERT_TRUE(DuckDBReference{text}.SplitList(',', expected));
   ASSERT_TRUE(duckdb::SplitDuckDBList(
-    text, ',', [&](std::string_view element) { actual.push_back(element); },
+    text, ',',
+    [&](std::string_view element, bool plain) {
+      actual.push_back(element);
+      EXPECT_TRUE(plain);
+    },
     [] {}));
   EXPECT_EQ(actual, expected);
 }
+
+TEST(ArrayTokenizerTest, DuckDBListPartsMatchTheScalarUnescaping) {
+  RandomText samples{7, "[]\"'\\, a[]\"'\\"};
+  duckdb::CastParameters parameters;
+  Parts expected;
+  for (idx_t round = 0; round < kRounds; ++round) {
+    const duckdb::string_t text{samples.Next("[]")};
+    duckdb::Vector vector{duckdb::LogicalType::VARCHAR, text.GetSize()};
+    duckdb::NestedTextParts parts{vector};
+    expected.clear();
+    idx_t count = 0;
+    const bool ok = duckdb::SplitListText(text, ',', count, parts, parameters);
+    ASSERT_EQ(ok, DuckDBReference{text.AsView()}.SplitList(',', expected));
+    if (!ok) {
+      continue;
+    }
+    ASSERT_EQ(count, expected.size()) << text.AsView();
+    const auto* const values =
+      duckdb::FlatVector::GetData<duckdb::string_t>(vector);
+    for (idx_t i = 0; i < count; ++i) {
+      ASSERT_EQ(values[i].AsView(), Unescaped(expected[i])) << text.AsView();
+    }
+  }
+}
+
+struct LastKey {
+  std::string text;
+  size_t name_size = 0;
+};
 
 void CheckObjects(RandomText& samples, ObjectKind kind) {
   Parts expected_keys;
   Parts expected_values;
   Parts keys;
   Parts values;
-  const auto key = [&](std::string_view name) {
+  std::string_view text;
+  const auto key = [&](std::string_view name, bool plain = false) {
     keys.push_back(name);
+    if (kind == ObjectKind::Map) {
+      CheckPlain(name, plain, text);
+    }
     return true;
   };
-  const auto value = [&](std::string_view part) {
+  std::array<LastKey, 16> last_keys;
+  const auto known = [&](std::string_view rest) -> idx_t {
+    const auto& last = last_keys[keys.size()];
+    if (last.text.empty() || !rest.starts_with(last.text)) {
+      return 0;
+    }
+    keys.push_back(rest.substr(0, last.name_size));
+    return last.text.size();
+  };
+  const auto name = [&](std::string_view part, std::string_view text) {
+    last_keys[keys.size()] = {std::string{text}, part.size()};
+    keys.push_back(part);
+    return true;
+  };
+  const auto value = [&](std::string_view part, bool plain) {
     values.push_back(part);
+    CheckPlain(part, plain, text);
     return true;
   };
   for (idx_t round = 0; round < kRounds; ++round) {
@@ -292,7 +396,7 @@ void CheckObjects(RandomText& samples, ObjectKind kind) {
       }
       return round % 3 == 0 ? "{}" : round % 3 == 1 ? "()" : "";
     }();
-    const auto text = samples.Next(wrap);
+    text = samples.Next(wrap);
     expected_keys.clear();
     expected_values.clear();
     keys.clear();
@@ -301,7 +405,7 @@ void CheckObjects(RandomText& samples, ObjectKind kind) {
       DuckDBReference{text}.SplitObject(kind, expected_keys, expected_values);
     const bool ok = kind == ObjectKind::Map
                       ? duckdb::SplitDuckDBMap(text, key, value, [] {})
-                      : duckdb::SplitDuckDBStruct(text, key, value);
+                      : duckdb::SplitDuckDBStruct(text, known, name, value);
     ASSERT_EQ(ok, expected_ok) << text;
     if (ok) {
       ASSERT_EQ(keys, expected_keys) << text;

@@ -53,6 +53,7 @@ const irs::ColumnReader* DirectExtractLeaf(
   }
   const auto* leaf = &column;
   for (const auto field : path.struct_fields) {
+    SDB_ASSERT(leaf->Type().id() == duckdb::LogicalTypeId::STRUCT);
     leaf = &leaf->StructField(field);
   }
   return leaf->Type() == scan_type ? leaf : nullptr;
@@ -70,6 +71,7 @@ void ExtractBinding::Bind(const irs::ColumnReader& column,
   _leaf_reader = &column;
   _leaf_state = _state.get();
   for (const auto field : path.struct_fields) {
+    SDB_ASSERT(_leaf_reader->Type().id() == duckdb::LogicalTypeId::STRUCT);
     _leaf_reader = &_leaf_reader->StructField(field);
     _leaf_state = &_leaf_state->child_states[field + 1];
   }

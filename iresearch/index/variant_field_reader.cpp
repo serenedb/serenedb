@@ -115,6 +115,30 @@ VariantFieldReader::VariantFieldReader(const ColumnReader& column,
   });
 }
 
+const VariantFieldReader::RowGroup& VariantFieldReader::RowGroupOf(
+  uint64_t row) const {
+  return *std::prev(absl::c_upper_bound(
+    _row_groups, row,
+    [](uint64_t row, const RowGroup& group) { return row < group.begin; }));
+}
+
+FieldBounds VariantFieldReader::BoundsAt(
+  uint64_t row, const duckdb::StorageIndex& field) const {
+  if (_row_groups.empty()) {
+    return {.window = {.end = _column.RowCount()}};
+  }
+  const auto& group = RowGroupOf(row);
+  FieldBounds bounds{.window = {.begin = group.begin, .end = group.end}};
+  if (group.shredded) {
+    auto stats = duckdb::VariantStats::CreateEmpty(_column.Type());
+    stats.CopyValidity(_column.MergedStatistics());
+    duckdb::VariantStats::SetShreddedStats(stats,
+                                           group.shredded->MergedStatistics());
+    bounds.stats = stats.PushdownExtract(field);
+  }
+  return bounds;
+}
+
 void VariantFieldReader::Read(const SelectedRows& rows, duckdb::Vector& out,
                               duckdb::idx_t at, bool entire) {
   if (_row_groups.empty()) {
@@ -124,10 +148,7 @@ void VariantFieldReader::Read(const SelectedRows& rows, duckdb::Vector& out,
   for (duckdb::idx_t i = 0; i < rows.count;) {
     const auto first = rows.Row(i);
     if (!_open || first < _open->begin || first >= _open->end) {
-      Open(*std::prev(absl::c_upper_bound(
-        _row_groups, first, [](uint64_t row, const RowGroup& group) {
-          return row < group.begin;
-        })));
+      Open(RowGroupOf(first));
     }
     auto count = rows.count - i;
     if (rows.Row(rows.count - 1) >= _open->end) {

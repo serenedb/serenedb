@@ -70,6 +70,10 @@ const irs::ColumnReader* DirectExtractLeaf(
   const irs::ColumnReader& column, const ExtractPath& path,
   const duckdb::LogicalType& scan_type);
 
+std::unique_ptr<duckdb::BaseStatistics> FieldStatistics(
+  const duckdb::BaseStatistics& column, const ExtractPath& path,
+  const duckdb::LogicalType& type);
+
 class ExtractBinding {
  public:
   ExtractBinding(const irs::ColumnReader& column, irs::ReadContext& ctx,
@@ -82,12 +86,13 @@ class ExtractBinding {
   void Read(const SelectedRows& rows, duckdb::Vector& out, duckdb::idx_t at,
             bool entire);
   void Rewind();
+  FieldBounds BoundsAt(uint64_t row) const;
 
  private:
   const irs::ColumnReader& _leaf;
   irs::ReadContext& _ctx;
   irs::ColumnReader::ScanState _state;
-  const duckdb::LogicalType _field_type;
+  const ExtractPath& _path;
   const duckdb::LogicalType _scan_type;
   duckdb::ClientContext& _context;
   std::unique_ptr<irs::ColumnReader::VectorScratch> _scratch;

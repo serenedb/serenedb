@@ -32,11 +32,18 @@
 #include "iresearch/index/shared_variants.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/storage_index.hpp"
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace irs {
+
+struct FieldBounds {
+  BlockWindow window;
+  std::unique_ptr<duckdb::BaseStatistics> stats;
+};
 
 class VariantFieldReader {
  public:
@@ -48,6 +55,7 @@ class VariantFieldReader {
   void Read(const SelectedRows& rows, duckdb::Vector& out, duckdb::idx_t at,
             bool entire);
   void Rewind();
+  FieldBounds BoundsAt(uint64_t row, const duckdb::StorageIndex& field) const;
 
  private:
   struct RowGroup {
@@ -57,6 +65,7 @@ class VariantFieldReader {
     const ColumnReader* shredded = nullptr;
   };
 
+  const RowGroup& RowGroupOf(uint64_t row) const;
   void Open(const RowGroup& group);
   void ReadRowGroup(const SelectedRows& rows, duckdb::Vector& out,
                     duckdb::idx_t at, bool entire);

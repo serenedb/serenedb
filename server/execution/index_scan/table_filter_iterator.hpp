@@ -220,6 +220,7 @@ class ColFilterChain {
     const irs::ExtractPath* extract_path = nullptr;
     const duckdb::LogicalType* type = nullptr;
     std::unique_ptr<irs::ExtractBinding> extract;
+    std::unique_ptr<duckdb::BaseStatistics> field_stats;
     duckdb::SelectionVector gathered;
     duckdb::idx_t gathered_count = 0;
   };

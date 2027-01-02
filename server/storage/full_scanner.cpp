@@ -374,7 +374,8 @@ FullScanner::FullScanner(
     auto& b = _bound.emplace_back();
     b.reader = column_reader;
     b.output_slot = projection.output_slot;
-    if (projection.IsExtract()) {
+    if (projection.IsExtract() ||
+        column_reader->Type().id() == duckdb::LogicalTypeId::VARIANT) {
       b.extract = std::make_unique<irs::ExtractBinding>(
         *column_reader, *_ctx, projection.extract_path, projection.type,
         *context, _filters.Variants());

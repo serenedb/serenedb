@@ -145,7 +145,8 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     auto& c = _columns.emplace_back();
     c.slot = p.output_slot;
     c.projection = i;
-    c.extract = p.IsExtract();
+    c.extract =
+      p.IsExtract() || r->Type().id() == duckdb::LogicalTypeId::VARIANT;
     if (c.extract) {
       c.reader = r;
       c.out_type = p.type;

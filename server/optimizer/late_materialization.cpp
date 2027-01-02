@@ -540,8 +540,11 @@ bool LateMaterialization::TryLateMaterialization(
   }
   auto& get = downCast<LogicalGet>(child.get());
   column_binding_set_t required_columns;
-  for (auto& entry : column_references) {
-    required_columns.insert(entry.first);
+  for (const auto& [binding, column] : column_references) {
+    if (column.child_columns.empty() ||
+        !get.ReadsFieldsOf(get.GetColumnIndex(binding))) {
+      required_columns.insert(binding);
+    }
   }
   for (auto& filter_entry : get.table_filters) {
     required_columns.insert(

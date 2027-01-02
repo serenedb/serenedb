@@ -241,6 +241,13 @@ column_t LogicalGet::GetAnyColumn() const {
   return 0;
 }
 
+bool LogicalGet::ReadsFieldsOf(const ColumnIndex& column) const {
+  return !column.IsPushdownExtract() && function.supports_pushdown_extract &&
+         !function.statistics &&
+         function.supports_pushdown_extract(
+           *bind_data, LogicalIndex(column.GetPrimaryIndex()));
+}
+
 void LogicalGet::ResolveTypes() {
   if (column_ids.empty()) {
     // no projection - we need to push a column

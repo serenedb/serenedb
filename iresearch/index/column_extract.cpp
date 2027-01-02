@@ -20,7 +20,13 @@
 
 #include "iresearch/index/column_extract.hpp"
 
+#include <ranges>
+#include <string>
+#include <utility>
+#include <vector>
+
 #include "iresearch/formats/column/gather.hpp"
+#include "iresearch/types/cast/statistics.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -38,6 +44,26 @@ const irs::ColumnReader& LeafOf(const irs::ColumnReader& column,
   return *leaf;
 }
 
+duckdb::StorageIndex IndexOf(const ExtractPath& path,
+                             const duckdb::LogicalType& type) {
+  std::vector<duckdb::StorageIndex> steps;
+  const auto add = [&](const auto& step) {
+    const bool is_last = steps.empty();
+    duckdb::StorageIndex index{step, std::exchange(steps, {})};
+    if (is_last) {
+      index.SetType(type);
+    }
+    steps.push_back(std::move(index));
+  };
+  for (const auto key : path.variant_keys | std::views::reverse) {
+    add(std::string{key});
+  }
+  for (const auto field : path.struct_fields | std::views::reverse) {
+    add(duckdb::idx_t{field});
+  }
+  return std::move(steps.front());
+}
+
 }  // namespace
 
 const irs::ColumnReader* DirectExtractLeaf(
@@ -50,6 +76,12 @@ const irs::ColumnReader* DirectExtractLeaf(
   return leaf.Type() == scan_type ? &leaf : nullptr;
 }
 
+std::unique_ptr<duckdb::BaseStatistics> FieldStatistics(
+  const duckdb::BaseStatistics& column, const ExtractPath& path,
+  const duckdb::LogicalType& type) {
+  return column.PushdownExtract(IndexOf(path, type));
+}
+
 ExtractBinding::ExtractBinding(const irs::ColumnReader& column,
                                irs::ReadContext& ctx, const ExtractPath& path,
                                const duckdb::LogicalType& scan_type,
@@ -57,7 +89,7 @@ ExtractBinding::ExtractBinding(const irs::ColumnReader& column,
                                SharedVariants& shared)
   : _leaf{LeafOf(column, path)},
     _ctx{ctx},
-    _field_type{path.field_type},
+    _path{path},
     _scan_type{scan_type},
     _context{context} {
   if (_leaf.Type().id() == duckdb::LogicalTypeId::VARIANT) {
@@ -83,7 +115,7 @@ void ExtractBinding::Read(const SelectedRows& rows, duckdb::Vector& out,
     column_internal::GatherSelected(_leaf, _state, rows.anchor, rows.sel,
                                     rows.count, rows.span, target, at, entire);
   };
-  if (_field_type == _scan_type) {
+  if (_path.field_type == _scan_type) {
     SDB_ASSERT(
       duckdb::FlatVector::Validity(out).CheckAllValid(at + rows.count, at),
       "columnstore extract leaf requires an all-valid target; "
@@ -91,7 +123,7 @@ void ExtractBinding::Read(const SelectedRows& rows, duckdb::Vector& out,
     gather(out, at, entire);
     return;
   }
-  auto& fields = ResetScratch(_scratch, _field_type);
+  auto& fields = ResetScratch(_scratch, _path.field_type);
   gather(fields, 0, true);
   if (entire && at == 0) {
     duckdb::VectorOperations::Cast(_context, fields, out, rows.count);
@@ -100,6 +132,23 @@ void ExtractBinding::Read(const SelectedRows& rows, duckdb::Vector& out,
   auto& casted = ResetScratch(_casted, _scan_type);
   duckdb::VectorOperations::Cast(_context, fields, casted, rows.count);
   duckdb::VectorOperations::Copy(casted, out, rows.count, 0, at);
+}
+
+FieldBounds ExtractBinding::BoundsAt(uint64_t row) const {
+  if (_variant) {
+    return _variant->BoundsAt(
+      row, IndexOf({.variant_keys = _path.variant_keys}, _scan_type));
+  }
+  if (_leaf.Type().IsNested()) {
+    return {.window = {.end = _leaf.RowCount()}};
+  }
+  const auto window = _leaf.Locate(row, {});
+  return {
+    .window = window,
+    .stats = duckdb::CastStatistics::TryPropagate(
+      _leaf.DataBlocks()[window.block].statistics, _path.field_type,
+      _scan_type),
+  };
 }
 
 void ExtractBinding::Rewind() {

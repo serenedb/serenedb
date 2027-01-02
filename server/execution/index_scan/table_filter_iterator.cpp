@@ -97,6 +97,25 @@ IRS_NO_INLINE void ListEveryRow(duckdb::SelectionVector& sel,
   std::iota(sel.data(), sel.data() + span, duckdb::sel_t{0});
 }
 
+void Locate(ColFilterChain::Col& c, uint64_t row) {
+  if (!c.extract) {
+    c.checked = c.reader->Locate(row, c.checked);
+    return;
+  }
+  auto bounds = c.extract->BoundsAt(row);
+  c.checked = bounds.window;
+  c.field_stats = std::move(bounds.stats);
+}
+
+duckdb::FilterPropagateResult Verdict(const ColFilterChain::Col& c) {
+  if (!c.extract) {
+    return c.expr->CheckStatistics(
+      c.reader->DataBlocks()[c.checked.block].statistics, *c.state);
+  }
+  return c.field_stats ? c.expr->CheckStatistics(*c.field_stats, *c.state)
+                       : duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
+}
+
 void ConfigureScan(ColFilterChain::Col& c) {
   c.scan.st.dynamic_filter = c.is_dynamic;
   c.scan.st.filter_only = c.output_slots.empty();
@@ -519,10 +538,10 @@ duckdb::idx_t ColFilterChain::Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
   // re-evaluates them per window on every scan path, and a dynamic bound
   // only tightens -- every dynamic filter is advisory (prune-only), so a
   // one-window-stale verdict merely under-prunes, never drops a live row.
-  if (!f.nested && (anchor >= f.checked.end || anchor < f.checked.begin)) {
-    f.checked = f.reader->Locate(anchor, f.checked);
-    const auto& stats = f.reader->DataBlocks()[f.checked.block].statistics;
-    f.verdict = f.expr->CheckStatistics(stats, *f.state);
+  if ((f.extract || !f.nested) &&
+      (anchor >= f.checked.end || anchor < f.checked.begin)) {
+    Locate(f, anchor);
+    f.verdict = Verdict(f);
   }
   // A window crossing the block boundary cannot use the block's verdict.
   const auto z = anchor + span <= f.checked.end
@@ -972,16 +991,15 @@ void ColFilterChain::Rewind(irs::ReadContext& ctx) {
 uint64_t ColFilterChain::DeadUntil(uint64_t row) {
   uint64_t dead_end = 0;
   for (auto& f : _cols) {
-    if (f.nested || row >= f.reader->RowCount()) {
+    if ((f.nested && !f.extract) || row >= f.reader->RowCount()) {
       continue;
     }
     const bool stale = row >= f.checked.end || row < f.checked.begin;
     if (f.is_dynamic || stale) {
       if (stale) {
-        f.checked = f.reader->Locate(row, f.checked);
+        Locate(f, row);
       }
-      const auto& stats = f.reader->DataBlocks()[f.checked.block].statistics;
-      f.verdict = f.expr->CheckStatistics(stats, *f.state);
+      f.verdict = Verdict(f);
     }
     if (ZoneDead(f.verdict)) {
       dead_end = std::max<uint64_t>(dead_end, f.checked.end);

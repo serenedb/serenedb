@@ -1,0 +1,12 @@
+query
+SELECT n, a = b AS eq, a < b AS lt, a IN (b, 1) AS member, a = '1.00' AS one
+FROM (VALUES (1, 1, 1.0001), (2, -2.50, -2.5), (3, 99999.99, -0.0001),
+             (4, NULL, 0)) t(n, x, y)
+CROSS JOIN LATERAL (SELECT x::DECIMAL(7,2) AS a, y::DECIMAL(6,4) AS b) d
+ORDER BY n;
+----
+n	eq	lt	member	one
+1	f	t	t	t
+2	t	f	t	f
+3	f	f	f	f
+4	NULL	NULL	NULL	NULL

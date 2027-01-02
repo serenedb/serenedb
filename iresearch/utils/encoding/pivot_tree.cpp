@@ -506,7 +506,11 @@ void PivotTree::Build(const SymbolDepths& depths, size_t symbols) noexcept {
     }
     level_end = _size;
   }
-  _labels.Number({_nodes.data(), _size});
+#if defined(__BMI2__)
+  if (!HasAvx512Vbmi2()) {
+    _labels.Number({_nodes.data(), _size});
+  }
+#endif
 }
 
 void PivotLabels::Number(std::span<const PivotNode> tree) noexcept {

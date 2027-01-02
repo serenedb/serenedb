@@ -11,9 +11,6 @@
 
 #include "iresearch/types/cast/nested_to_varchar.hpp"
 
-#include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
-
 #include <algorithm>
 #include <bit>
 #include <cstring>
@@ -29,6 +26,7 @@
 
 #include "iresearch/types/cast/bound_data.hpp"
 #include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/cast/nested_text.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/text/value_text.hpp"
 #include "iresearch/types/variant/iterator.hpp"
@@ -51,10 +49,8 @@
 namespace duckdb {
 namespace {
 
-const ByteSet QUOTE_BYTES("\"'(),:=[\\]{}");
 const ByteSet OWN_TEXT_QUOTE_BYTES(",'\"\\()[]{}=");
 
-constexpr std::string_view NULL_TEXT = "NULL";
 constexpr std::string_view NULL_KEY_TEXT = "invalid";
 
 const ByteSet* QuoteBytesOf(BindCastInput& input, const LogicalType& type) {
@@ -66,45 +62,6 @@ const ByteSet* QuoteBytesOf(BindCastInput& input, const LogicalType& type) {
     return &OWN_TEXT_QUOTE_BYTES;
   }
   return nullptr;
-}
-
-IRS_FORCE_INLINE bool NeedsQuotes(std::string_view text,
-                                  const ByteSet& quote_bytes) {
-  return text.empty() || absl::ascii_isspace(text.front()) ||
-         absl::ascii_isspace(text.back()) ||
-         absl::EqualsIgnoreCase(text, "null") || quote_bytes.In(text);
-}
-
-idx_t QuotedLength(std::string_view text) {
-  return text.size() + CountSpecials(text, MatchAny('\'', '\\')) + 2;
-}
-
-char* WriteQuotedText(char* out, std::string_view text) {
-  *out = '\'';
-  char* end = WritePrefixed(out + 1, text, MatchAny('\'', '\\'), '\\');
-  *end++ = '\'';
-  return end;
-}
-
-IRS_FORCE_INLINE idx_t StringLength(std::string_view text,
-                                    const ByteSet* quote_bytes,
-                                    bool& needs_quotes) {
-  needs_quotes = quote_bytes && NeedsQuotes(text, *quote_bytes);
-  return needs_quotes ? QuotedLength(text) : text.size();
-}
-
-IRS_FORCE_INLINE char* WriteString(char* out, std::string_view text,
-                                   bool needs_quotes) {
-  if (needs_quotes) {
-    return WriteQuotedText(out, text);
-  }
-  memcpy(out, text.data(), text.size());
-  return out + text.size();
-}
-
-IRS_FORCE_INLINE char* WriteNullText(char* out) {
-  memcpy(out, NULL_TEXT.data(), NULL_TEXT.size());
-  return out + NULL_TEXT.size();
 }
 
 class NestedTextLength {
@@ -181,21 +138,11 @@ class NestedTextRows {
 
   template<typename WRITE>
   IRS_FORCE_INLINE void WriteUpTo(idx_t max_length, WRITE&& write) {
-    auto& arena = _rows.GetHeap().GetAllocator();
-    const bool in_place = max_length <= MAX_RESERVED;
-    char* const begin = in_place ? char_ptr_cast(arena.Allocate(max_length))
-                                 : irs::RoomFor(_long, max_length);
-    const std::string_view text(begin, write(begin));
-    SDB_ASSERT(text.size() <= max_length);
-    _rows.WriteStringRef(
-      in_place ? StringVector::FinalizeShrinkableBuffer(
-                   arena, data_ptr_cast(begin), max_length, text.size())
-               : arena.MakeString(text));
+    _rows.WriteStringRef(WriteTextUpTo(_rows.GetHeap().GetAllocator(), _long,
+                                       max_length, std::forward<WRITE>(write)));
   }
 
  private:
-  static constexpr idx_t MAX_RESERVED = idx_t(1) << 20;
-
   VectorWriter<string_t> _rows;
   bool* _needs_quotes = _few;
   idx_t _capacity = std::size(_few);

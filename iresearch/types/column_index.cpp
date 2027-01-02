@@ -128,8 +128,9 @@ bool ColumnIndex::IsChildPathOf(const ColumnIndex& path) const {
       return false;
     }
     if (!b_has_children) {
-      //! b's path is a subset of a's path, so it's a parent path
-      return true;
+      //! b's path is a subset of a's path, so it's a parent path - unless b is
+      //! read as another type
+      return !b.get().HasType();
     }
     a = a.get().GetChildIndexes()[0];
     b = b.get().GetChildIndexes()[0];

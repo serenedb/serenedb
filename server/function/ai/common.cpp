@@ -63,7 +63,7 @@
 namespace sdb::connector::ai {
 namespace {
 
-constexpr uint64_t kMaxRetryDelayMs = 60'000;
+constexpr auto kMaxRetryDelay = absl::Minutes(1);
 constexpr size_t kMaxErrorBody = 256;
 
 template<typename Source>
@@ -76,19 +76,7 @@ std::string DefaultSecretIn(const Source& source, const Api& api) {
 bool IsSuccess(uint16_t status) { return status >= 200 && status < 300; }
 
 bool IsRetryable(uint16_t status) {
-  switch (status) {
-    case 0:
-    case 408:
-    case 429:
-    case 500:
-    case 502:
-    case 503:
-    case 504:
-    case 529:
-      return true;
-    default:
-      return false;
-  }
+  return status == 0 || status == 529 || irs::http::IsRetryable(status);
 }
 
 bool IsQuotaExhausted(std::string_view body) {
@@ -186,13 +174,12 @@ std::string ProviderError(std::string_view body) {
   ThrowRowError(std::move(message));
 }
 
-uint64_t RetryDelayMs(uint32_t initial_ms, uint32_t attempt,
-                      std::string_view retry_after) {
-  if (uint64_t seconds = 0; absl::SimpleAtoi(retry_after, &seconds)) {
-    return std::min(seconds, kMaxRetryDelayMs / 1000) * 1000;
-  }
-  return std::min(uint64_t{initial_ms} << std::min(attempt, 16U),
-                  kMaxRetryDelayMs);
+absl::Duration RetryDelay(uint32_t initial_ms, uint32_t attempt,
+                          std::string_view retry_after) {
+  return std::min(irs::http::RetryAfter(retry_after)
+                    .value_or(absl::Milliseconds(uint64_t{initial_ms}
+                                                 << std::min(attempt, 16U))),
+                  kMaxRetryDelay);
 }
 
 void CheckSecretUse(const EndpointRef& ref, std::string_view name) {
@@ -319,7 +306,8 @@ class Sender {
           attempt >= settings.max_retries) {
         return response;
       }
-      Sleep(RetryDelayMs(settings.retry_delay_ms, attempt, retry_after));
+      _exec.context.Sleep(
+        RetryDelay(settings.retry_delay_ms, attempt, retry_after));
     }
   }
 
@@ -348,12 +336,6 @@ class Sender {
       response.error = std::current_exception();
     }
     irs::containers::FreeMemory(response.body);
-  }
-
-  void Sleep(uint64_t ms) const {
-    duckdb::TaskScheduler::BlockingScope blocking;
-    std::ignore = _exec.context.GetSchedulerAccount()->interrupts.Sleep(
-      absl::Milliseconds(ms));
   }
 
   const AIExecution& _exec;

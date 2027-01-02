@@ -1,0 +1,136 @@
+# the values of an enum, and the rows and definitions that name them, after a crash before and after the log is flushed into the tables
+
+control substitution on
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CREATE TYPE aev_state AS ENUM ('new', 'open', 'closed');
+
+
+statement ok
+CREATE TABLE aev_t (id INTEGER PRIMARY KEY, s aev_state DEFAULT 'open', l aev_state[]);
+
+
+statement ok
+CREATE INDEX aev_i ON aev_t (s);
+
+
+statement ok
+CREATE VIEW aev_v AS SELECT id, s FROM aev_t WHERE s >= 'open';
+
+
+statement ok
+INSERT INTO aev_t VALUES (1, 'new', '{closed}'), (2, 'open', NULL), (3, 'closed', '{new,open}');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) aev_t;
+
+
+statement ok
+ALTER TYPE aev_state ADD VALUE 'lost';
+
+
+statement ok
+INSERT INTO aev_t VALUES (4, 'lost', '{lost}');
+
+
+statement ok
+ALTER TYPE aev_state ADD VALUE 'paused' BEFORE 'closed';
+
+
+statement ok
+INSERT INTO aev_t VALUES (5, 'paused', '{paused,closed}');
+
+
+statement ok
+ALTER TYPE aev_state RENAME VALUE 'open' TO 'running';
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT id, s, l FROM aev_t ORDER BY s, id;
+----
+id	s	l
+1	new	{closed}
+2	running	NULL
+5	paused	{paused,closed}
+3	closed	{new,running}
+4	lost	{lost}
+
+
+connection after_crash
+query
+SELECT id FROM aev_v ORDER BY s DESC;
+----
+id
+4
+3
+5
+2
+
+
+connection after_crash
+query
+SELECT id FROM aev_t WHERE s = 'closed';
+----
+id
+3
+
+
+connection after_crash
+statement ok
+INSERT INTO aev_t (id) VALUES (6);
+
+
+connection after_crash
+statement ok
+ALTER TYPE aev_state ADD VALUE 'first' BEFORE 'new';
+
+
+connection after_crash
+statement ok
+VACUUM (FLUSH_TABLE) aev_t;
+
+
+connection after_crash
+statement ok
+CHECKPOINT;
+
+
+connection after_crash
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_crash
+statement error connection closed
+SELECT 1;
+
+
+connection after_second_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT id, s, s > 'running' AS is_late FROM aev_t ORDER BY s, id;
+----
+id	s	is_late
+1	new	f
+2	running	f
+6	running	f
+5	paused	t
+3	closed	t
+4	lost	t
+
+
+connection after_second_crash
+query
+SELECT enum_range(NULL::aev_state) AS range;
+----
+range
+{first,new,running,paused,closed,lost}

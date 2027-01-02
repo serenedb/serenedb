@@ -233,7 +233,7 @@ void BindExpressionFilter(ScanGlobalState::ColFilter& cf,
   cf.type = std::move(type);
   cf.null_check = DetectNullCheck(expr);
   cf.not_null = MakeNotNullFilter(cf.type);
-  cf.split = cf.extract_path.empty() ? irs::ScanFilter::Of(expr) : std::nullopt;
+  cf.split = cf.extract_path.Empty() ? irs::ScanFilter::Of(expr) : std::nullopt;
 }
 
 void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
@@ -288,8 +288,8 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
       auto type = bind_data.columns.types[bind_index];
       if (proj_idx < state.projected_column_indexes.size()) {
         const auto& column_index = state.projected_column_indexes[proj_idx];
-        if (column_index.IsPushdownExtract() && column_index.HasChildren()) {
-          DecodeExtractPath(column_index, type, cf.extract_path);
+        cf.extract_path = ExtractPathOf(column_index);
+        if (!cf.extract_path.Empty()) {
           type = column_index.GetScanType();
         }
       }
@@ -456,30 +456,25 @@ float StaticScoreFloor(const duckdb::Expression& expr, bool& exact) {
   return t;
 }
 
-void DecodeExtractPath(const duckdb::ColumnIndex& column_index,
-                       const duckdb::LogicalType& root_type,
-                       std::vector<std::string_view>& out) {
-  SDB_ASSERT(column_index.ChildIndexCount() == 1);
-  const duckdb::ColumnIndex* node = &column_index.GetChildIndex(0);
-  const duckdb::LogicalType* cur_type = &root_type;
-  while (true) {
-    if (node->HasPrimaryIndex()) {
-      SDB_ASSERT(cur_type->id() == duckdb::LogicalTypeId::STRUCT,
-                 "Numeric identifiers are only in structs");
-      const auto node_index = node->GetPrimaryIndex();
-      const auto& children = duckdb::StructType::GetChildTypes(*cur_type);
-      SDB_ASSERT(node_index < children.size(), "Invalid index node");
-      out.emplace_back(children[node_index].first.GetIdentifierName());
-      cur_type = &children[node_index].second;
-    } else {
-      out.emplace_back(node->GetFieldName());
-    }
-    if (!node->HasChildren()) {
-      break;
-    }
-    SDB_ASSERT(node->ChildIndexCount() == 1);
-    node = &node->GetChildIndex(0);
+irs::ExtractPath ExtractPathOf(const duckdb::ColumnIndex& column_index) {
+  irs::ExtractPath path;
+  if (!column_index.IsPushdownExtract()) {
+    return path;
   }
+  for (const auto* step = &column_index; step->HasChildren();) {
+    SDB_ASSERT(step->ChildIndexCount() == 1);
+    const auto& parent = step->GetType();
+    step = &step->GetChildIndex(0);
+    if (step->HasPrimaryIndex()) {
+      SDB_ASSERT(path.variant_keys.empty(), "a VARIANT has keys only");
+      const auto field = step->GetPrimaryIndex();
+      path.struct_fields.push_back(field);
+      path.field_type = duckdb::StructType::GetChildType(parent, field);
+    } else {
+      path.variant_keys.emplace_back(step->GetFieldName());
+    }
+  }
+  return path;
 }
 
 void AcquireScanSnapshot(ScanGlobalState& state, duckdb::ClientContext& context,
@@ -661,18 +656,19 @@ void ClassifyColumnstoreProjections(ScanGlobalState& state,
     state.cs_projections.emplace_back(irs::ColumnstoreProjection{
       .output_slot = state.row_number_output_idx,
       .column_id = term_dict::kPKFieldId,
-      .extract_path = {"row_number"},
-      .extract_scan_type = duckdb::LogicalType::BIGINT});
+      .extract_path = {.struct_fields = {1},
+                       .field_type = duckdb::LogicalType::BIGINT},
+      .type = duckdb::LogicalType::BIGINT});
   }
   if (state.file_index_output_idx != duckdb::DConstants::INVALID_INDEX) {
     state.cs_projections.emplace_back(irs::ColumnstoreProjection{
       .output_slot = state.file_index_output_idx,
       .column_id = term_dict::kPKFieldId,
-      .extract_path = {"file_index"},
-      .extract_scan_type = duckdb::LogicalType::UBIGINT});
+      .extract_path = {.struct_fields = {0},
+                       .field_type = duckdb::LogicalType::UBIGINT},
+      .type = duckdb::LogicalType::UBIGINT});
   }
   if (bind_data.relation.OnTable()) {
-    std::vector<std::string_view> path;
     for (duckdb::idx_t proj = 0; proj < state.projected_columns.size();
          ++proj) {
       const auto bind_col = state.projected_columns[proj];
@@ -687,24 +683,19 @@ void ClassifyColumnstoreProjections(ScanGlobalState& state,
       irs::ColumnstoreProjection cp{
         .output_slot = proj,
         .column_id = col_id,
+        .type = bind_data.columns.types[bind_col],
         .output = bind_data.columns.Output(bind_col)};
       if (proj < state.projected_column_indexes.size()) {
         const auto& column_index = state.projected_column_indexes[proj];
-        if (column_index.IsPushdownExtract() && column_index.HasChildren()) {
-          path.clear();
-          DecodeExtractPath(column_index, bind_data.columns.types[bind_col],
-                            path);
-          if (!path.empty()) {
-            cp.extract_path = std::move(path);
-            cp.extract_scan_type = column_index.GetScanType();
-          }
+        cp.extract_path = ExtractPathOf(column_index);
+        if (cp.IsExtract()) {
+          cp.type = column_index.GetScanType();
         }
       }
       state.cs_projections.emplace_back(std::move(cp));
     }
     return;
   }
-  std::vector<std::string_view> path;
   for (duckdb::idx_t proj = 0; proj < state.projected_columns.size(); ++proj) {
     const auto bind_col = state.projected_columns[proj];
     if (bind_col == duckdb::DConstants::INVALID_INDEX) {
@@ -720,17 +711,13 @@ void ClassifyColumnstoreProjections(ScanGlobalState& state,
       irs::ColumnstoreProjection cp{
         .output_slot = proj,
         .column_id = col_id,
+        .type = bind_data.columns.types[bind_col],
         .output = bind_data.columns.Output(bind_col)};
       if (info->store_values && proj < state.projected_column_indexes.size()) {
         const auto& column_index = state.projected_column_indexes[proj];
-        if (column_index.IsPushdownExtract() && column_index.HasChildren()) {
-          path.clear();
-          DecodeExtractPath(column_index, bind_data.columns.types[bind_col],
-                            path);
-          if (!path.empty()) {
-            cp.extract_path = std::move(path);
-            cp.extract_scan_type = column_index.GetScanType();
-          }
+        cp.extract_path = ExtractPathOf(column_index);
+        if (cp.IsExtract()) {
+          cp.type = column_index.GetScanType();
         }
       }
       state.cs_projections.emplace_back(std::move(cp));

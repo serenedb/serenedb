@@ -76,7 +76,7 @@ STREAMING_LIMIT (est=4900000) Limit: 4900000
 
 
 query
-SELECT count(*), count(DISTINCT n), bool_and(v = n % 7) FROM (SELECT n, sum(v) AS v FROM many_groups GROUP BY n LIMIT 4900000) q;
+SELECT count(*), count(DISTINCT -n), bool_and(v = n % 7) FROM (SELECT n, sum(v) AS v FROM many_groups GROUP BY n LIMIT 4900000) q;
 ----
 count	count	bool_and
 4900000	4900000	t
@@ -117,7 +117,7 @@ RESULT_COLLECTOR (rows=0)
 
 
 query
-SELECT count(*), count(DISTINCT k) FROM (SELECT k FROM many_groups GROUP BY k LIMIT 10) q;
+SELECT count(*), count(DISTINCT hash(k)) FROM (SELECT k FROM many_groups GROUP BY k LIMIT 10) q;
 ----
 count	count
 10	10

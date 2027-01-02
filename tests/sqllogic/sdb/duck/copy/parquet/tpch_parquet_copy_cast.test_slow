@@ -45,9 +45,9 @@ COPY lineitem FROM '${__TEST_DIR__}/lineitem_different_types.parquet'
 query
 PRAGMA tpch(1)
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf0.01/q01.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf0.01/q01.csv
 
 query
 PRAGMA tpch(6)
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf0.01/q06.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf0.01/q06.csv

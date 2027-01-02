@@ -89,7 +89,7 @@ ROLLBACK;
 
 connection default
 query
-SELECT count(*) AS n, count(DISTINCT id) AS d FROM scs_ids;
+SELECT count(*) AS n, count(DISTINCT -id) AS d FROM scs_ids;
 ----
 n	d
 600000	600000
@@ -202,7 +202,7 @@ SELECT 1;
 
 connection after_crash
 query
-SELECT count(*) AS n, count(DISTINCT id) AS d, max(id) AS m FROM scs_ids;
+SELECT count(*) AS n, count(DISTINCT -id) AS d, max(id) AS m FROM scs_ids;
 ----
 n	d	m
 601100	601100	2001099
@@ -254,7 +254,7 @@ SELECT 1;
 
 connection after_second_crash
 query
-SELECT count(*) AS n, count(DISTINCT id) AS d FROM scs_ids;
+SELECT count(*) AS n, count(DISTINCT -id) AS d FROM scs_ids;
 ----
 n	d
 601110	601110

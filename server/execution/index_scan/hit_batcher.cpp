@@ -101,10 +101,11 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _rg_col = _filters.WindowColumn();
 
   const auto bind = [&](Column& c, const irs::ColumnReader& r,
+                        const duckdb::LogicalType& type,
                         irs::ScanColumn output) {
     c.reader = &r;
-    c.out_type = output.Type(r.Type());
-    c.list_like = IsListLike(r.Type());
+    c.out_type = output.Type(type);
+    c.list_like = IsListLike(type);
     c.state = std::make_unique<irs::ColumnReader::ScanState>(r.InitScan(*_ctx));
     c.state->column = output;
     c.state->read_share = read_share;
@@ -118,7 +119,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     SDB_ASSERT(pk);
     auto& c = _columns.emplace_back();
     c.is_pk = true;
-    bind(c, *pk, {});
+    bind(c, *pk, pk->Type(), {});
     if (!_pk_out) {
       _pk_out = std::make_unique<irs::ColumnReader::VectorScratch>(pk->Type());
     }
@@ -147,16 +148,15 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     c.extract = p.IsExtract();
     if (c.extract) {
       c.reader = r;
-      c.out_type = p.extract_scan_type;
+      c.out_type = p.type;
       c.list_like = IsListLike(c.out_type);
       c.extract_binding = std::make_unique<ExtractBinding>();
-      c.extract_binding->Bind(*r, *_ctx, p.extract_path, p.extract_scan_type,
-                              context);
+      c.extract_binding->Bind(*r, *_ctx, p.extract_path, p.type, context);
       if (!_rg_col) {
         _rg_col = r;
       }
     } else {
-      bind(c, *r, p.output);
+      bind(c, *r, p.type.IsValid() ? p.type : r->Type(), p.output);
     }
   }
 

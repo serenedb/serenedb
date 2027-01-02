@@ -144,12 +144,12 @@ checkpoint
 
 # Run the tpch queries
 
-loop i 1 9
+loop i 1 10
 
 query
 PRAGMA tpch(${i})
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q0${i}.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf1/q0${i}.csv
 
 endloop
 
@@ -158,7 +158,7 @@ loop i 10 15
 query
 PRAGMA tpch(${i})
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q${i}.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf1/q${i}.csv
 
 endloop
 
@@ -202,14 +202,14 @@ WHERE
 ORDER BY
     s_suppkey;
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q15.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf1/q15.csv
 
 loop i 16 23
 
 query
 PRAGMA tpch(${i})
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q${i}.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf1/q${i}.csv
 
 endloop
 

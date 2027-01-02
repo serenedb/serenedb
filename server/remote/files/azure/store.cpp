@@ -149,13 +149,9 @@ void AzureStore::Prepare(const Call& call, std::string& url,
   const auto config = Settings();
   attempts.prepared = config;
   attempts.options = config->refreshed ? &config->options : nullptr;
-  const auto scheme = config->base.find("://");
-  const auto slash = config->base.find('/', scheme + 3);
-  const std::string_view origin =
-    std::string_view{config->base}.substr(0, slash);
-  std::string path{slash == std::string::npos
-                     ? std::string_view{}
-                     : std::string_view{config->base}.substr(slash)};
+  const std::string_view base = config->base;
+  std::string path{url::Split(base).target};
+  const auto origin = base.substr(0, base.size() - path.size());
   path += '/';
   url::AppendEncoded(path, _url.container, url::kPathBytes);
   if (call.op != Op::List && call.op != Op::DeleteMany) {

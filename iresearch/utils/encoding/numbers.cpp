@@ -619,6 +619,15 @@ class LineNumbers final : public Numbers<U> {
   U _bias;
 };
 
+bool FollowEachOther(std::span<const uint16_t> rows) noexcept {
+  const uint16_t first = rows[0];
+  unsigned apart = 0;
+  for (size_t i = 0; i != rows.size(); ++i) {
+    apart |= rows[i] ^ (first + static_cast<unsigned>(i));
+  }
+  return apart == 0;
+}
+
 template<typename U, typename W>
 class PackedNumbers final : public Numbers<U> {
  public:
@@ -762,7 +771,7 @@ class PackedNumbers final : public Numbers<U> {
         out[i] = static_cast<U>(
           base + bitpack::BlockValue<W>(data, size, bits, rows[i]));
       }
-    } else if (rows.back() - rows.front() + size_t{1} == rows.size()) {
+    } else if (FollowEachOther(rows)) {
       alignas(64) W values[kFewRows + kLaneBytes];
       bitpack::UnpackRange<W>(data, size, bits, rows.front(), rows.size(),
                               values);
@@ -1605,8 +1614,8 @@ class PatchNumbers final : public Numbers<U> {
     const size_t block = index / kBlockRows;
     const auto& place = _rows.At(block);
     const auto [members, before] =
-      _rows->From(block, place, index % kBlockRows);
-    return (members & 1) != 0 ? _values->At(place.before + before)
+      _rows->From(block, place, index % kBlockRows, 1);
+    return members != 0 ? _values->At(place.before + before)
                               : _inner->At(index);
   }
 

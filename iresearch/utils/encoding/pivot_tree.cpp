@@ -70,23 +70,38 @@ IRS_FORCE_INLINE inline uint64_t BitsAt(const byte_type* in,
   return ReadAs<uint64_t>(at) >> shift | uint64_t{at[8]} << 1 << (63 - shift);
 }
 
-size_t CountOnes(const byte_type* in, size_t bit, size_t count) noexcept {
-  const auto* const from = in + bit / 8;
-  const size_t skipped = bit % 8;
-  const size_t end = skipped + count;
-  const auto ones = [&](size_t word) IRS_FORCE_INLINE {
-    return ReadAs<uint64_t>(from + word * sizeof(uint64_t));
-  };
-  const uint64_t ahead = ones(0) & ((uint64_t{1} << skipped) - 1);
-  const uint64_t last = ones(end / 64) & ((uint64_t{1} << end % 64) - 1);
-  auto sum = static_cast<size_t>(std::popcount(last)) -
-             static_cast<size_t>(std::popcount(ahead));
-#pragma clang loop vectorize(disable) unroll(disable)
-  for (size_t word = 0; word != end / 64; ++word) {
-    sum += static_cast<size_t>(std::popcount(ones(word)));
+class OnesBefore {
+ public:
+  explicit OnesBefore(const byte_type* from) noexcept : _from{from} {
+    _before[0] = 0;
   }
-  return sum;
-}
+
+  IRS_FORCE_INLINE size_t operator[](size_t bit) noexcept {
+    const size_t word = bit / 64;
+    while (_known < word) {
+#pragma clang loop vectorize(disable) unroll(full)
+      for (size_t i = 0; i != kTogether; ++i, ++_known) {
+        _before[_known + 1] = static_cast<uint16_t>(
+          _before[_known] + static_cast<size_t>(std::popcount(Word(_known))));
+      }
+    }
+    return _before[word] + static_cast<size_t>(std::popcount(
+                             Word(word) & ((uint64_t{1} << bit % 64) - 1)));
+  }
+
+ private:
+  static constexpr size_t kTogether = 4;
+  static constexpr size_t kMost =
+    kDeepestSymbol * bitpack::kBlockValues / 64 + 2 * kTogether;
+
+  IRS_FORCE_INLINE uint64_t Word(size_t word) const noexcept {
+    return ReadAs<uint64_t>(_from + word * sizeof(uint64_t));
+  }
+
+  const byte_type* _from;
+  size_t _known = 0;
+  std::array<uint16_t, kMost> _before;
+};
 
 inline constexpr size_t kRoom = 64;
 
@@ -185,8 +200,8 @@ inline constexpr auto kMerges = [] {
   return merges;
 }();
 
-void MergeSides(const byte_type* in, size_t bit, size_t count,
-                const Sides& from, uint8_t* out) noexcept {
+IRS_NO_INLINE void MergePlain(const byte_type* in, size_t bit, size_t count,
+                              const Sides& from, uint8_t* out) noexcept {
   auto [left, right, left_moves, right_moves] = from;
   for (size_t i = 0; i < count; i += 32) {
     auto word = static_cast<uint32_t>(BitsAt(in, bit + i));
@@ -206,8 +221,8 @@ void MergeSides(const byte_type* in, size_t bit, size_t count,
   }
 }
 
-void BlendLeaves(const byte_type* in, size_t bit, size_t count, uint8_t left,
-                 uint8_t right, uint8_t* out) noexcept {
+void BlendPlain(const byte_type* in, size_t bit, size_t count, uint8_t left,
+                uint8_t right, uint8_t* out) noexcept {
   const simd::U8x32 bits = std::bit_cast<simd::U8x32>(
     simd::U64x4{0x8040201008040201, 0x8040201008040201, 0x8040201008040201,
                 0x8040201008040201});
@@ -225,9 +240,9 @@ void BlendLeaves(const byte_type* in, size_t bit, size_t count, uint8_t left,
 }
 
 #if defined(__x86_64__)
-IRS_TARGET_AVX512_VBMI2 void MergeSidesWide(const byte_type* in, size_t bit,
-                                            size_t count, const Sides& from,
-                                            uint8_t* out) noexcept {
+IRS_TARGET_AVX512_VBMI2 void MergeWide(const byte_type* in, size_t bit,
+                                       size_t count, const Sides& from,
+                                       uint8_t* out) noexcept {
   auto [left, right, left_moves, right_moves] = from;
   BitSteps steps{in, bit};
   for (size_t i = 0; i < count; i += BitSteps::kBits) {
@@ -243,10 +258,9 @@ IRS_TARGET_AVX512_VBMI2 void MergeSidesWide(const byte_type* in, size_t bit,
   }
 }
 
-IRS_TARGET_AVX512_VBMI2 void BlendLeavesWide(const byte_type* in, size_t bit,
-                                             size_t count, uint8_t left,
-                                             uint8_t right,
-                                             uint8_t* out) noexcept {
+IRS_TARGET_AVX512_VBMI2 void BlendWide(const byte_type* in, size_t bit,
+                                       size_t count, uint8_t left,
+                                       uint8_t right, uint8_t* out) noexcept {
   const auto lefts = _mm512_set1_epi8(static_cast<char>(left));
   const auto rights = _mm512_set1_epi8(static_cast<char>(right));
   BitSteps steps{in, bit};
@@ -264,6 +278,55 @@ inline constexpr auto kSame = [] {
   }
   return same;
 }();
+
+struct FoundNodes {
+  const byte_type* in;
+  std::span<const PivotNode> nodes;
+  std::array<uint32_t, kMostSymbols> starts;
+  std::array<uint16_t, kPivotLeaf + kMostSymbols> counts;
+};
+
+template<auto kMerge, auto kBlend>
+IRS_FORCE_INLINE void FillNodes(const FoundNodes& found,
+                                uint8_t* out) noexcept {
+  alignas(64) uint8_t
+    room[kDeepestSymbol * bitpack::kBlockValues + kMostSymbols * 2 * kRoom];
+  std::array<const uint8_t*, kMostSymbols> made;
+  uint8_t* to = room;
+  for (size_t i = found.nodes.size(); i-- != 0;) {
+    const auto [left, right] = found.nodes[i].child;
+    const size_t count = found.counts[i];
+    auto* const target = i == 0 ? out : to;
+    if (left >= kPivotLeaf && right >= kPivotLeaf) {
+      kBlend(found.in, found.starts[i], count, left - kPivotLeaf,
+             right - kPivotLeaf, target);
+    } else {
+      const auto from = [&](uint8_t child) {
+        return child >= kPivotLeaf ? kSame[child - kPivotLeaf].data()
+                                   : made[child];
+      };
+      kMerge(found.in, found.starts[i], count,
+             {.left = from(left),
+              .right = from(right),
+              .left_moves = left >= kPivotLeaf ? 0 : ~size_t{0},
+              .right_moves = right >= kPivotLeaf ? 0 : ~size_t{0}},
+             target);
+    }
+    made[i] = target;
+    to += count + kRoom;
+  }
+}
+
+void FillPlain(const FoundNodes& found, uint8_t* out) noexcept {
+  FillNodes<MergePlain, BlendPlain>(found, out);
+}
+
+#if defined(__x86_64__)
+IRS_TARGET_AVX512_VBMI2 void FillWide(const FoundNodes& found,
+                                      uint8_t* out) noexcept {
+  FillNodes<MergeWide, BlendWide>(found, out);
+}
+#endif
 
 }  // namespace
 
@@ -339,7 +402,7 @@ void PivotTree::Build(const SymbolDepths& depths, size_t symbols) noexcept {
       --slots;
     };
     while (next != used && depths[order[next]] == depth) {
-      put(static_cast<uint8_t>(order[next++] | kLeaf));
+      put(static_cast<uint8_t>(order[next++] | kPivotLeaf));
     }
     level_begin = level_end;
     while (slots != 0) {
@@ -362,6 +425,7 @@ void PivotTree::Open(PartCursor& in, size_t symbols) {
   for (size_t symbol = 0; symbol != symbols; ++symbol) {
     const auto depth =
       static_cast<uint8_t>(packed[symbol / 2] >> symbol % 2 * 4 & 0xF);
+    CheckPart(depth <= kDeepestSymbol);
     depths[symbol] = depth;
     leaves += depth == 0 ? 0 : size_t{1} << (kDeepest - depth);
   }
@@ -383,54 +447,32 @@ size_t PivotTree::Unpack(const byte_type* in, size_t bit, size_t count,
     std::fill_n(out, count, 0);
     return bit;
   }
-  std::array<uint16_t, kMostSymbols> counts;
-  std::array<size_t, kMostSymbols> starts;
-  counts[0] = static_cast<uint16_t>(count);
+  FoundNodes found;
+  found.in = in + bit / 8;
+  found.nodes = {_nodes.data(), _size};
+  found.counts[0] = static_cast<uint16_t>(count);
+  OnesBefore ones{found.in};
+  size_t at = bit % 8;
+  size_t before = ones[at];
   for (size_t i = 0; i != _size; ++i) {
-    starts[i] = bit;
-    const size_t size = counts[i];
-    const size_t ones = CountOnes(in, bit, size);
+    const size_t size = found.counts[i];
+    found.starts[i] = static_cast<uint32_t>(at);
+    at += size;
+    const size_t until = ones[at];
+    const size_t rights = until - before;
+    before = until;
     const auto [left, right] = _nodes[i].child;
-    if (left < kLeaf) {
-      counts[left] = static_cast<uint16_t>(size - ones);
-    }
-    if (right < kLeaf) {
-      counts[right] = static_cast<uint16_t>(ones);
-    }
-    bit += size;
+    found.counts[left] = static_cast<uint16_t>(size - rights);
+    found.counts[right] = static_cast<uint16_t>(rights);
   }
 #if defined(__x86_64__)
-  const bool wide = HasAvx512Vbmi2();
-  const auto merge = wide ? &MergeSidesWide : &MergeSides;
-  const auto blend = wide ? &BlendLeavesWide : &BlendLeaves;
-#else
-  const auto merge = &MergeSides;
-  const auto blend = &BlendLeaves;
-#endif
-  alignas(64) uint8_t
-    room[kDeepestSymbol * bitpack::kBlockValues + kMostSymbols * 2 * kRoom];
-  std::array<const uint8_t*, kMostSymbols> made;
-  uint8_t* to = room;
-  for (size_t i = _size; i-- != 0;) {
-    const auto [left, right] = _nodes[i].child;
-    auto* target = i == 0 ? out : to;
-    if (left >= kLeaf && right >= kLeaf) {
-      blend(in, starts[i], counts[i], left - kLeaf, right - kLeaf, target);
-    } else {
-      const auto from = [&](uint8_t child) {
-        return child >= kLeaf ? kSame[child - kLeaf].data() : made[child];
-      };
-      merge(in, starts[i], counts[i],
-            {.left = from(left),
-             .right = from(right),
-             .left_moves = left >= kLeaf ? 0 : ~size_t{0},
-             .right_moves = right >= kLeaf ? 0 : ~size_t{0}},
-            target);
-    }
-    made[i] = target;
-    to += counts[i] + kRoom;
+  if (HasAvx512Vbmi2()) {
+    FillWide(found, out);
+    return bit / 8 * 8 + at;
   }
-  return bit;
+#endif
+  FillPlain(found, out);
+  return bit / 8 * 8 + at;
 }
 
 PivotSides PivotTree::Sides() const noexcept {
@@ -438,7 +480,7 @@ PivotSides PivotTree::Sides() const noexcept {
   std::array<uint16_t, kMostSymbols> held{};
   for (size_t i = _size; i-- != 0;) {
     const auto holds = [&](uint8_t child) {
-      return child >= kLeaf ? static_cast<uint16_t>(1U << (child - kLeaf))
+      return child >= kPivotLeaf ? static_cast<uint16_t>(1U << (child - kPivotLeaf))
                             : held[child];
     };
     const auto [left, right] = _nodes[i].child;
@@ -479,13 +521,13 @@ size_t PivotTree::Pack(const PivotSides& sides,
     uint8_t* const lefts = next;
     alignas(64) uint8_t rights[kLevel];
     Split to{lefts, rights};
-    split(part, sides[i].data(), left_child < kLeaf || right_child < kLeaf,
+    split(part, sides[i].data(), left_child < kPivotLeaf || right_child < kPivotLeaf,
           sink, to);
-    if (left_child < kLeaf) {
+    if (left_child < kPivotLeaf) {
       parts[left_child] = {lefts, static_cast<size_t>(to.left - lefts)};
       next = to.left;
     }
-    if (right_child < kLeaf) {
+    if (right_child < kPivotLeaf) {
       const auto right_size = static_cast<size_t>(to.right - rights);
       std::memcpy(next, rights, right_size);
       parts[right_child] = {next, right_size};
@@ -500,7 +542,7 @@ size_t PivotTree::LevelEnd(size_t node) const noexcept {
   for (size_t i = node; i-- != 0;) {
     const auto [left, right] = _nodes[i].child;
     const size_t end =
-      std::max(left < kLeaf ? left + 1U : 0U, right < kLeaf ? right + 1U : 0U);
+      std::max(left < kPivotLeaf ? left + 1U : 0U, right < kPivotLeaf ? right + 1U : 0U);
     if (end > node) {
       return end;
     }

@@ -195,7 +195,8 @@ template<typename Word, typename Value, typename To>
 IRS_TARGET_AVX512_VBMI2 void ReadWide(const byte_type* in, size_t bit,
                                       const uint8_t* ids,
                                       const uint8_t* width_of,
-                                      const Value* low_of, size_t rows, To base,
+                                      const Value* low_of, size_t rows,
+                                      size_t wanted, To base,
                                       To* out) noexcept {
   constexpr size_t kSize = 64 / sizeof(Value);
   constexpr size_t kTogether = kWordLanes<Word>;
@@ -204,7 +205,7 @@ IRS_TARGET_AVX512_VBMI2 void ReadWide(const byte_type* in, size_t bit,
   const WideTable<Value> lows{low_of};
   lanes::LaneReader<Word> reader;
   reader.Open(in, bit, lanes::WidthsWide(ids, width_of, rows));
-  for (size_t i = 0; i < rows; i += kTogether) {
+  for (size_t i = 0; i < wanted; i += kTogether) {
     const auto id = WidenWide<Word>(ids + i);
     const Wide<Word> rests = reader.Take(widths.At(id)) & masks.At(id);
     if constexpr (std::is_same_v<Word, Value>) {
@@ -308,6 +309,20 @@ template<typename U>
 template<typename To>
 void BinTable<U>::Read(const byte_type* in, size_t bit, size_t rows,
                        uint8_t* ids, To base, To* out) const noexcept {
+  if (rows % kLaneBytes == 0) {
+    ReadRoomy(in, bit, rows, rows, ids, base, out);
+    return;
+  }
+  alignas(64) std::array<To, kMostRows + kLaneBytes> room;
+  ReadRoomy(in, bit, rows, rows, ids, base, room.data());
+  std::copy_n(room.data(), rows, out);
+}
+
+template<typename U>
+template<typename To>
+void BinTable<U>::ReadRoomy(const byte_type* in, size_t bit, size_t rows,
+                            size_t wanted, uint8_t* ids, To base,
+                            To* out) const noexcept {
   SDB_ASSERT(ReadsAtOnce());
 #if defined(__x86_64__)
   using Value = std::conditional_t<sizeof(U) == 1, uint16_t, U>;
@@ -315,16 +330,8 @@ void BinTable<U>::Read(const byte_type* in, size_t bit, size_t rows,
   std::copy(_lows.begin(), _lows.end(), lows.begin());
   std::memset(ids + rows, lanes::kNoId, kLaneBytes);
   WithWord<Value>(_widest, [&]<typename Word> {
-    const auto read = [&](To* to) {
-      ReadWide<Word>(in, bit, ids, _widths.data(), lows.data(), rows, base, to);
-    };
-    if (rows % kLaneBytes == 0) {
-      read(out);
-      return;
-    }
-    alignas(64) std::array<To, kMostRows + kLaneBytes> room;
-    read(room.data());
-    std::copy_n(room.data(), rows, out);
+    ReadWide<Word>(in, bit, ids, _widths.data(), lows.data(), rows, wanted,
+                   base, out);
   });
 #endif
 }
@@ -333,6 +340,9 @@ template class BinTable<uint8_t>;
 template class BinTable<uint16_t>;
 template class BinTable<uint32_t>;
 template class BinTable<uint64_t>;
+template void BinTable<uint16_t>::ReadRoomy(const byte_type*, size_t, size_t,
+                                            size_t, uint8_t*, uint16_t,
+                                            uint16_t*) const noexcept;
 template void BinTable<uint8_t>::Read(const byte_type*, size_t, size_t,
                                       uint8_t*, uint8_t,
                                       uint8_t*) const noexcept;

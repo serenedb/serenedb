@@ -40,6 +40,12 @@ SymbolDepths DepthsFor(std::span<const uint64_t> counts) noexcept;
 
 using PivotSides = std::array<std::array<uint8_t, kMostSymbols>, kMostSymbols>;
 
+inline constexpr uint8_t kPivotLeaf = 0x80;
+
+struct PivotNode {
+  std::array<uint8_t, 2> child;
+};
+
 class PivotTree {
  public:
   void Build(const SymbolDepths& depths, size_t symbols) noexcept;
@@ -57,16 +63,10 @@ class PivotTree {
               byte_type* out, size_t bit) const noexcept;
 
  private:
-  static constexpr uint8_t kLeaf = 0x80;
-
-  struct Node {
-    std::array<uint8_t, 2> child;
-  };
-
   size_t LevelEnd(size_t node) const noexcept;
 
   SymbolDepths _depths{};
-  std::array<Node, kMostSymbols - 1> _nodes{};
+  std::array<PivotNode, kMostSymbols - 1> _nodes{};
   size_t _size = 0;
   size_t _symbols = 0;
 };

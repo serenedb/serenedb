@@ -336,7 +336,7 @@ CREATE TABLE bad (a INT) WITH (compression = 'compact', compression = 'default')
 db error: ERROR: parameter "compression" specified more than once
 
 
-statement error table option cannot contain DEFAULT clause
+statement error DEFAULT is not allowed in this context
 CREATE TABLE bad (a INT) WITH (compression = default);
 
 statement error

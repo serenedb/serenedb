@@ -51,6 +51,10 @@ class BinTable {
   void Read(const byte_type* in, size_t bit, size_t rows, uint8_t* ids, To base,
             To* out) const noexcept;
 
+  template<typename To>
+  void ReadRoomy(const byte_type* in, size_t bit, size_t rows, size_t wanted,
+                 uint8_t* ids, To base, To* out) const noexcept;
+
  private:
   alignas(64) std::array<U, kMostBins> _lows{};
   std::array<uint8_t, kMostBins> _widths{};

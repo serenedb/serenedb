@@ -60,28 +60,24 @@ size_t BehindGaps(const byte_type* in, size_t bit, size_t gaps) noexcept {
 }
 
 RowSet::Window PlacesFrom(const byte_type* in, const SetShape& shape,
-                          size_t first) noexcept {
+                          size_t first, size_t end) noexcept {
   const unsigned low_bits = shape.low_bits;
   const size_t highs = size_t{shape.places} * low_bits;
   const size_t gaps = first >> low_bits;
   size_t bit = gaps == 0 ? highs : BehindGaps(in, highs, gaps);
   size_t place = bit - highs - gaps;
   RowSet::Window window{0, place};
-  for (; place != shape.places; ++place, ++bit) {
-    uint64_t ahead = BitsAt(in, bit, 64);
-    for (; ahead == 0; ahead = BitsAt(in, bit, 64)) {
-      bit += 64;
-    }
-    bit += static_cast<size_t>(std::countr_zero(ahead));
-    const size_t row = (bit - highs - place) << low_bits |
-                       BitsAt(in, place * low_bits, low_bits);
-    if (row >= first + 64) {
-      break;
-    }
-    if (row < first) {
-      ++window.before;
-    } else {
-      window.members |= uint64_t{1} << (row - first);
+  for (; place != shape.places; bit += 64) {
+    for (uint64_t ahead = BitsAt(in, bit, 64);
+         ahead != 0 && place != shape.places; ahead = PopBit(ahead), ++place) {
+      const size_t at = bit + static_cast<size_t>(std::countr_zero(ahead));
+      const size_t row = (at - highs - place) << low_bits |
+                         BitsAt(in, place * low_bits, low_bits);
+      if (row >= end) {
+        return window;
+      }
+      window.before += row < first ? 1 : 0;
+      window.members |= uint64_t{row >= first} << (row - first) % 64;
     }
   }
   return window;
@@ -229,15 +225,20 @@ void RowSet::Open(PartCursor& in, size_t rows) {
 }
 
 RowSet::Place RowSet::Locate(size_t block) const noexcept {
+  using simd::U32x8;
+  static_assert(kMarkBlocks == simd::kLanes<U32x8>);
   const size_t mark = block / kMarkBlocks;
-  size_t before = _marks_before[mark];
+  const auto inside = static_cast<uint32_t>(block % kMarkBlocks);
+  const auto counts = _counts.Eight(mark * kMarkBlocks);
+  const auto ahead =
+    counts & std::bit_cast<U32x8>(simd::Iota<U32x8>() < inside);
   size_t offset = _marks_offset[mark];
-  for (size_t b = mark * kMarkBlocks; b != block; ++b) {
-    const size_t count = _counts[b];
-    before += count;
-    offset += kFullShapes[count].bytes;
+#pragma clang loop unroll(full)
+  for (size_t i = 0; i != kMarkBlocks; ++i) {
+    offset += kFullBytes[ahead[i]];
   }
-  return {before, _counts[block], _data + offset};
+  return {_marks_before[mark] + __builtin_reduce_add(ahead), counts[inside],
+          _data + offset};
 }
 
 void RowSet::Mask(size_t block, const Place& place,
@@ -287,12 +288,11 @@ size_t RowSet::List(size_t block, const Place& place,
   return ListMask(mask, WordsOf(size), rows);
 }
 
-RowSet::Window RowSet::From(size_t block, const Place& place,
-                            size_t first) const noexcept {
+RowSet::Window RowSet::From(size_t block, const Place& place, size_t first,
+                            size_t count) const noexcept {
   const size_t rows = RowsOf(block, _rows);
-  SDB_ASSERT(first < rows);
-  const uint64_t known =
-    ~uint64_t{0} >> (64 - std::min<size_t>(64, rows - first));
+  SDB_ASSERT(count != 0 && count <= 64 && first + count <= rows);
+  const uint64_t known = ~uint64_t{0} >> (64 - count);
   const auto shape = ShapeOf(place.count, rows);
   switch (shape.form) {
     case SetForm::None:
@@ -312,7 +312,8 @@ RowSet::Window RowSet::From(size_t block, const Place& place,
       return {BitsAt(place.data, first, 64) & known, before};
     }
     case SetForm::Places: {
-      auto [members, before] = PlacesFrom(place.data, shape, first);
+      auto [members, before] =
+        PlacesFrom(place.data, shape, first, first + count);
       if (shape.inverted) {
         members = ~members;
         before = first - before;
@@ -328,12 +329,12 @@ size_t RowSet::Rank(size_t row) const noexcept {
     return _size;
   }
   const auto place = Locate(block);
-  return place.before + From(block, place, row % kBlockRows).before;
+  return place.before + From(block, place, row % kBlockRows, 1).before;
 }
 
 bool RowSet::Contains(size_t row) const noexcept {
   const size_t block = row / kBlockRows;
-  return (From(block, Locate(block), row % kBlockRows).members & 1) != 0;
+  return From(block, Locate(block), row % kBlockRows, 1).members != 0;
 }
 
 size_t RowSetBytes(std::span<const uint32_t> members, size_t rows) {

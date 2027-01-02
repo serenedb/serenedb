@@ -40,14 +40,17 @@ void CheckWindows(const RowSet& set, const std::vector<bool>& plain) {
     const size_t size = RowsOf(block, plain.size());
     size_t before = 0;
     for (size_t first = 0; first != size; ++first) {
-      uint64_t members = 0;
-      for (size_t i = first; i != std::min(size, first + 64); ++i) {
-        members |= uint64_t{plain[block * kBlockRows + i]} << (i - first);
+      for (const size_t most : {1, 9, 64}) {
+        const size_t count = std::min(most, size - first);
+        uint64_t members = 0;
+        for (size_t i = 0; i != count; ++i) {
+          members |= uint64_t{plain[block * kBlockRows + first + i]} << i;
+        }
+        const auto window = set.From(block, place, first, count);
+        ASSERT_EQ(members, window.members) << count << " from " << first;
+        ASSERT_EQ(before, window.before) << count << " from " << first;
       }
-      const auto window = set.From(block, place, first);
-      ASSERT_EQ(members, window.members) << "row " << first;
-      ASSERT_EQ(before, window.before) << "row " << first;
-      before += members & 1;
+      before += plain[block * kBlockRows + first] ? 1 : 0;
     }
   }
 }
@@ -70,6 +73,10 @@ void CheckPicks(const Buffer& bytes, const std::vector<bool>& plain) {
         for (size_t row = gen() % size; row < size && rows.size() != most;
              row += 1 + gen() % step) {
           rows.push_back(static_cast<uint16_t>(row));
+        }
+        if (gen() % 3 == 0) {
+          rows.push_back(rows[gen() % rows.size()]);
+          std::shuffle(rows.begin(), rows.end(), gen);
         }
         std::vector<std::pair<size_t, size_t>> expected;
         for (size_t i = 0; i != rows.size(); ++i) {

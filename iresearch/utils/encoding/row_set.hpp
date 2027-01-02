@@ -112,6 +112,15 @@ inline constexpr auto kFullShapes = [] {
   return shapes;
 }();
 
+inline constexpr auto kFullBytes = [] {
+  std::array<uint8_t, kBlockRows + 1> bytes;
+  for (size_t count = 0; count != bytes.size(); ++count) {
+    bytes[count] = static_cast<uint8_t>(kFullShapes[count].bytes);
+  }
+  return bytes;
+}();
+static_assert(kFullShapes[kBlockRows / 2].bytes <= 0xFF);
+
 IRS_FORCE_INLINE inline SetShape ShapeOf(size_t count, size_t rows) noexcept {
   return rows == kBlockRows ? kFullShapes[count] : ShapeFor(count, rows);
 }
@@ -147,7 +156,8 @@ class RowSet {
     size_t before;
   };
 
-  Window From(size_t block, const Place& place, size_t first) const noexcept;
+  Window From(size_t block, const Place& place, size_t first,
+              size_t count) const noexcept;
 
   size_t Rank(size_t row) const noexcept;
 
@@ -210,29 +220,31 @@ class RowSetWalk {
     if (place.count == 0 || rows.empty()) {
       return;
     }
-    constexpr size_t kMostWindows = 4;
-    const size_t reach = size_t{rows.back()} - rows.front();
-    if (std::min(rows.size(), reach / 64 + 1) <= kMostWindows) {
-      for (size_t at = 0; at != rows.size();) {
-        const size_t first = rows[at];
-        auto [members, before] = _set.From(block, place, first);
-        const size_t begin = at;
-        at = rows.back() - first < 64
-               ? rows.size()
-               : static_cast<size_t>(
-                   std::lower_bound(rows.begin() + at, rows.end(), first + 64) -
-                   rows.begin());
-        members &= ~uint64_t{0} >> (63 - (rows[at - 1] - first));
-        ForEachSetBit(members, [&](uint32_t bit) IRS_FORCE_INLINE {
-          size_t i = std::min(begin + bit, at - 1);
-          while (rows[i] > first + bit) {
-            --i;
-          }
-          if (rows[i] == first + bit) {
-            found(i, before);
-          }
-          ++before;
-        });
+    uint16_t first = rows[0];
+    uint16_t last = rows[0];
+    for (const uint16_t row : rows) {
+      first = std::min(first, row);
+      last = std::max(last, row);
+    }
+    if (last - first < 64) {
+      const auto [members, before] =
+        _set.From(block, place, first, last - first + size_t{1});
+      for (size_t i = 0; members != 0 && i != rows.size(); ++i) {
+        const uint64_t member = uint64_t{1} << (rows[i] - first);
+        if ((members & member) != 0) {
+          found(i, before + static_cast<size_t>(
+                              std::popcount(members & (member - 1))));
+        }
+      }
+      return;
+    }
+    constexpr size_t kMostApart = 4;
+    if (rows.size() <= kMostApart) {
+      for (size_t i = 0; i != rows.size(); ++i) {
+        const auto [member, before] = _set.From(block, place, rows[i], 1);
+        if (member != 0) {
+          found(i, before);
+        }
       }
       return;
     }

@@ -143,6 +143,16 @@ class PackedLine {
     return _bits == 0 ? line : line + BitsAt(_rest, index * _bits, _bits);
   }
 
+  IRS_FORCE_INLINE simd::U32x8 Eight(size_t first) const noexcept {
+    const auto line =
+      simd::Iota<simd::U32x8>() * static_cast<uint32_t>(_step) +
+      static_cast<uint32_t>(_base + first * _step);
+    return _bits == 0
+             ? line
+             : line + FewReader{_rest, static_cast<ptrdiff_t>(first * _bits),
+                                _bits}[0];
+  }
+
   template<typename T>
   void Copy(size_t first, size_t count, T* out) const noexcept;
 

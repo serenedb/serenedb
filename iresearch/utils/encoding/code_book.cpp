@@ -223,7 +223,11 @@ void CodeBook::Unpack(const byte_type* in, size_t count, size_t wanted,
   }
   alignas(64) std::array<uint8_t, kCodeChunk + kLaneBytes> ids;
   const size_t bit = _tree.Unpack(in, 0, count, ids.data());
-  _table.Unpack(in, bit, count, wanted, ids.data(), out);
+  if (_table.ReadsAtOnce()) {
+    _table.ReadRoomy(in, bit, count, wanted, ids.data(), uint16_t{0}, out);
+  } else {
+    _table.Unpack(in, bit, count, wanted, ids.data(), out);
+  }
 }
 
 }  // namespace irs::encoding

@@ -124,14 +124,17 @@ std::string IdentityOf(const duckdb::Expression& normalized,
          layouts;
 }
 
-duckdb::LogicalType WithCurrentLabels(duckdb::ClientContext& context,
-                                      const duckdb::LogicalType& type) {
-  const auto now = TypeNumbered(context, type.Oid());
-  return now && now->id() == duckdb::LogicalTypeId::ENUM &&
-             duckdb::EnumType::GetLayout(*now) ==
-               duckdb::EnumType::GetLayout(type)
-           ? *now
-           : type;
+std::optional<duckdb::LogicalType> WithCurrentLabels(
+  duckdb::ClientContext& context, const duckdb::LogicalType& type) {
+  if (catalog::IsBuiltin(type.Oid())) {
+    return std::nullopt;
+  }
+  auto now = TypeNumbered(context, type.Oid());
+  if (!now || now->id() != duckdb::LogicalTypeId::ENUM ||
+      duckdb::EnumType::GetLayout(*now) != duckdb::EnumType::GetLayout(type)) {
+    return std::nullopt;
+  }
+  return now;
 }
 
 const duckdb::TableIndex kRow{0};
@@ -185,8 +188,14 @@ std::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
     bytes.size());
   duckdb::BinaryDeserializer deserializer{stream};
   deserializer.Set<duckdb::ClientContext&>(context);
+  catalog::Oid known = 0;
+  std::optional<duckdb::LogicalType> now;
   const auto update = [&](const duckdb::LogicalType& type) {
-    return WithCurrentLabels(context, type);
+    if (type.Oid() != known) {
+      now = WithCurrentLabels(context, type);
+      known = type.Oid();
+    }
+    return now ? *now : type;
   };
   deserializer.Set(duckdb::UpdateEnum{update});
   return deserializer.Deserialize<duckdb::Expression>();

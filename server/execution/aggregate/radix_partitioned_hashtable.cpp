@@ -1716,11 +1716,24 @@ static bool FullTablesAreSmall(ClientContext& context,
   return TABLES_PER_SHARE * full_table <= share;
 }
 
+static void ReportHeldBytes(RadixHTGlobalSinkState& gstate,
+                            RadixHTLocalSinkState& lstate, const idx_t bytes) {
+  gstate.held_bytes.fetch_add(bytes - std::exchange(lstate.held_bytes, bytes),
+                              std::memory_order_relaxed);
+}
+
 static bool MustLeaveMemory(ClientContext& context,
                             RadixHTGlobalSinkState& gstate,
                             RadixHTLocalSinkState& lstate) {
   static constexpr idx_t CHECKS_PER_DOUBLING = 8;
-  const auto bytes = lstate.ht->GetPartitionedData().SizeInBytes();
+  static constexpr idx_t REPORTS_PER_SHARE = 16;
+  const auto& ht = *lstate.ht;
+  const auto bytes = ht.GetPartitionedData().SizeInBytes();
+  const auto held = bytes + ht.Capacity() * sizeof(ht_entry_t) +
+                    ht.GetAggregateAllocator()->AllocationSize();
+  if (held > lstate.held_bytes + gstate.GetThreadLimit() / REPORTS_PER_SHARE) {
+    ReportHeldBytes(gstate, lstate, held);
+  }
   const auto added =
     bytes - std::min(bytes, std::exchange(lstate.last_bytes, bytes));
   if (bytes <= gstate.GetThreadLimit() || bytes < lstate.next_check_bytes) {
@@ -1785,9 +1798,7 @@ static void KeepWithinLimit(ClientContext& context,
     ht.GetAggregateAllocator()->AllocationSize();
   const auto total_size =
     aggregate_allocator_size + TableSize(gstate, ht, rows_to_come);
-  gstate.held_bytes.fetch_add(
-    total_size - std::exchange(lstate.held_bytes, total_size),
-    std::memory_order_relaxed);
+  ReportHeldBytes(gstate, lstate, total_size);
   if (!gstate.IsOverLimit(total_size)) {
     return;
   }

@@ -1,0 +1,42 @@
+statement error
+SELECT finalize(42::INTEGER);
+----
+db error: ERROR: Argument 1 of "finalize" must have type AGGREGATE_STATE, got INTEGER
+
+
+statement error
+SELECT combine(1::INTEGER, count(*) EXPORT_STATE);
+----
+db error: ERROR: Argument 1 of "combine" must have type AGGREGATE_STATE, got INTEGER
+
+
+statement error
+SELECT combine(avg(x) EXPORT_STATE, 1::INTEGER) FROM (VALUES (1), (2)) t(x);
+----
+db error: ERROR: Argument 2 of "combine" must have type AGGREGATE_STATE, got INTEGER
+
+
+statement error
+SELECT combine(avg(x) EXPORT_STATE, avg(x::DOUBLE) EXPORT_STATE) FROM (VALUES (1), (2)) t(x);
+----
+db error: ERROR: Cannot COMBINE aggregate states of "avg" that were created with different parameters: [INTEGER] <> [DOUBLE]
+
+
+statement error
+SELECT combine_aggr(42::BIGINT);
+----
+db error: ERROR: Argument 1 of "combine_aggr" must have type AGGREGATE_STATE, got BIGINT
+
+
+statement error
+SELECT combine_aggr(42::BIGINT, 3::BIGINT);
+----
+db error: ERROR: Argument 1 of "combine_aggr" must have type AGGREGATE_STATE, got BIGINT
+
+
+query
+WITH counts AS (SELECT count(*) EXPORT_STATE AS n FROM (VALUES (1), (2)) t(x))
+SELECT finalize(combine_aggr(combine(n, n))) AS twice, finalize(combine_aggr(n, 3::BIGINT)) AS triple FROM counts;
+----
+twice	triple
+4	6

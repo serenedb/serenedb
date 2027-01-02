@@ -51,6 +51,12 @@ Returns the amount of the first sale using the `first()` aggregate function:
 
 Aggregates are functions that _combine_ multiple rows into a single value. Aggregates are different from scalar functions and window functions because they change the cardinality of the result. As such, aggregates can only be used in the `SELECT` and `HAVING` clauses of a SQL query.
 
+### Aggregate states
+
+Use `EXPORT_STATE` to keep an aggregate's intermediate result. For example, `avg(price) EXPORT_STATE` returns an `AGGREGATE_STATE` that `finalize` turns into an average. Passing a price or a finished average to `finalize` raises a type error.
+
+`combine(a, b)` takes two compatible aggregate states. Use `combine_aggr(state)` to combine states across rows. The optional second argument in `combine_aggr(state, copies)` is a `BIGINT` that specifies how many times to include each state.
+
 ### `DISTINCT` Clause in Aggregate Functions
 
 When the `DISTINCT` clause is provided, only distinct values are considered in the computation of the aggregate. This is typically used in combination with the `count` aggregate to get the number of distinct elements; but it can be used together with any aggregate function in the system.

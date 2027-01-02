@@ -15,7 +15,7 @@ ExplainableStatements <-
     DeallocateStatement /
     DeleteStatement /
     TruncateStatement /
-    DropStatement /
+    DropInfo /
     ExecuteStatement /
     InsertStatement /
     MergeIntoStatement /

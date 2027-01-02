@@ -357,3 +357,119 @@ SELECT count(*) AS n FROM kdl_child JOIN kdl_parent ON kdl_child.pa = kdl_parent
 ----
 n
 7
+
+
+statement ok
+CREATE TABLE kdl_wide (id BIGINT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE kdl_short (id NUMERIC(10,2) PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE kdl_float (id DOUBLE PRECISION PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE kdl_folded (id TEXT COLLATE nocase PRIMARY KEY);
+
+
+statement ok
+INSERT INTO kdl_wide SELECT i FROM range(1, 8) t(i);
+
+
+statement ok
+INSERT INTO kdl_short SELECT i FROM range(1, 8) t(i);
+
+
+statement ok
+INSERT INTO kdl_float SELECT i FROM range(1, 8) t(i);
+
+
+statement ok
+INSERT INTO kdl_folded SELECT 'K' || i FROM range(1, 8) t(i);
+
+
+statement ok
+CREATE TABLE kdl_others (c INTEGER, small SMALLINT REFERENCES kdl_wide (id), digits NUMERIC(12,4) REFERENCES kdl_short (id), big BIGINT REFERENCES kdl_float (id), name TEXT REFERENCES kdl_folded (id));
+
+
+statement ok
+INSERT INTO kdl_others SELECT i, i % 7 + 1, i % 7 + 1, i % 7 + 1, CASE WHEN i % 2 = 0 THEN 'K' ELSE 'k' END || i % 7 + 1 FROM range(1, 51) t(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT c FROM kdl_others WHERE small = 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=10) Table: kdl_others; Projections: c
+  Index Filter:
+    Term {Field: small(key); Value: 3}
+
+
+query
+SELECT count(*) AS n FROM kdl_others WHERE small = 3;
+----
+n
+7
+
+
+query
+EXPLAIN (FORMAT compact) SELECT c FROM kdl_others WHERE digits IN (3, 4.5);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=10) Table: kdl_others; Projections: c
+  Index Filter:
+    Or
+      Terms {Field: digits(key); Values: 3.00, 4.50}
+
+
+query
+SELECT count(*) AS n FROM kdl_others WHERE digits IN (3, 4.5);
+----
+n
+7
+
+
+query
+EXPLAIN (FORMAT compact) SELECT c FROM kdl_others WHERE digits IN (3, 4.555);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=10) Table: kdl_others; Projections: c; Column Filter: (digits IN (3.0000, 4.5550))
+
+
+query
+SELECT count(*) AS n FROM kdl_others WHERE digits IN (3, 4.555);
+----
+n
+7
+
+
+query
+EXPLAIN (FORMAT compact) SELECT c FROM kdl_others WHERE big = 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=8) Table: kdl_others; Projections: c; Column Filter: (big = 3)
+
+
+query
+SELECT count(*) AS n FROM kdl_others WHERE big = 3;
+----
+n
+7
+
+
+query
+SELECT name, count(*) AS n FROM kdl_others WHERE name IN ('K3', 'k3') GROUP BY name ORDER BY n, name;
+----
+name	n
+k3	3
+K3	4
+
+
+query
+SELECT count(*) AS n FROM kdl_others WHERE name = 'k3';
+----
+n
+3

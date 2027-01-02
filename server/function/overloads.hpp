@@ -73,6 +73,8 @@ bool ReadsAs(ClientContext& context, const Value& constant,
              const LogicalType& type);
 bool ReadsConstants(ClientContext& context, const FunctionSignature& signature,
                     std::span<const ArgumentType> arguments);
+bool MisreadsShape(ClientContext& context, const FunctionSignature& signature,
+                   std::span<const ArgumentType> arguments);
 
 LogicalType SharedType(std::span<const ArgumentType> arguments);
 ArgumentTypes AssumeType(std::span<const ArgumentType> arguments,
@@ -192,7 +194,7 @@ optional_idx ChooseOverload(ClientContext& context, const Identifier& name,
   if (set.functions.size() > 1 &&
       (cheapest.size() > 1 || HasUntypedBesideTyped(arguments) ||
        (!cheapest.empty() &&
-        !ReadsConstants(context, signature_at(cheapest.front()), arguments)))) {
+        MisreadsShape(context, signature_at(cheapest.front()), arguments)))) {
     const auto chosen =
       ChooseForConstants(context, static_cast<uint32_t>(set.functions.size()),
                          signature_at, arguments, cheapest);

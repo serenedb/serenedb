@@ -452,6 +452,7 @@ QueryBuilder::ptr GeoFilter::PrepareSegment(const SegmentView& segment,
   constexpr double kCostOfCorner = 16;
   constexpr double kCostOfPoint = 64;
   constexpr double kCostOfShape = 1024;
+  constexpr double kLargerInDoubt = 3;
   const auto corners = CornersPerShape(segment, own.store_field_id);
   DoubtfulDocs unsure{
     .filter = this,
@@ -461,7 +462,8 @@ QueryBuilder::ptr GeoFilter::PrepareSegment(const SegmentView& segment,
     .marked_in = are_marked ? all.get() : nullptr,
     .cost_to_open = cost_to_open,
     .cost_of_fetch = corners > 1 ? kCostOfShape : kCostOfPoint,
-    .cost_of_check = kCostOfCorner * std::max(corners, 1.0),
+    .cost_of_check =
+      kCostOfCorner * (corners > 1 ? kLargerInDoubt * corners : 1),
   };
   const auto boost = ctx.boost * GetBoost();
   if (own.is_checked_later) {

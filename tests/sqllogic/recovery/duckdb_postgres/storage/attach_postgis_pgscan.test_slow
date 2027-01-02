@@ -147,7 +147,7 @@ CREATE TABLE s.public.srid_made AS SELECT g FROM s.public.srid_src;
 query rowsort
 SELECT * FROM postgres_query('s', 'SELECT ST_SRID(g), ST_AsText(g), format_type(atttypid, atttypmod) FROM srid_points, pg_attribute WHERE attrelid = ''srid_points''::regclass AND attname = ''g'' UNION ALL SELECT ST_SRID(g), ST_AsText(g), format_type(atttypid, atttypmod) FROM srid_made, pg_attribute WHERE attrelid = ''srid_made''::regclass AND attname = ''g''')
 ----
-4326	POINT(1 2)	geometry(Geometry,4326)
+4326	POINT(1 2)	geometry(Point,4326)
 4326	POINT(1 2)	geometry(Point,4326)
 
 statement ok

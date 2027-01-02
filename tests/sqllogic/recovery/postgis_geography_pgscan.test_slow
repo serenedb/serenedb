@@ -31,7 +31,7 @@ query
 SELECT id, typeof(g) AS g, typeof(p) AS p, typeof(n) AS n, typeof(m) AS m, typeof(f) AS f FROM pgg.public.places ORDER BY id LIMIT 1;
 ----
 id	g	p	n	m	f
-1	GEOGRAPHY	GEOGRAPHY	GEOGRAPHY('EPSG:4269')	GEOMETRY('EPSG:3857')	GEOMETRY
+1	GEOGRAPHY	GEOGRAPHY(Point,4326)	GEOGRAPHY(PointZ,4269)	GEOMETRY(PointZ,3857)	GEOMETRY
 
 
 statement ok
@@ -97,7 +97,7 @@ SELECT * FROM postgres_query('pgg', 'SELECT attname, format_type(atttypid, attty
 attname	type
 id	integer
 g	geography
-p	geography
+p	geography(Point,4326)
 m	geometry(Geometry,3857)
 f	geometry
 

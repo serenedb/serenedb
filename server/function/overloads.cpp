@@ -56,6 +56,12 @@ bool HasOwnOverloads(const LogicalType& type) {
           HasOwnOverloads(ListType::GetChildType(type)));
 }
 
+bool IsShapeOrBox(const LogicalType& type) {
+  const auto box = irs::pg::GeometricOf(type);
+  return GeoType::IsGeo(type) || box == irs::pg::Geometric::Box2d ||
+         box == irs::pg::Geometric::Box3d;
+}
+
 bool MayHoldAnyShape(const ArgumentType& argument) {
   const auto& type = *argument.type;
   return type.IsJSONType() ||
@@ -77,9 +83,7 @@ int64_t CastCost(const ArgumentType& argument, const LogicalType& to,
     return kReadShape +
            (prefers_plane && to.id() == LogicalTypeId::GEOGRAPHY ? 1 : 0);
   }
-  if (const auto box = irs::pg::GeometricOf(to);
-      may_hold_shape &&
-      (box == irs::pg::Geometric::Box2d || box == irs::pg::Geometric::Box3d)) {
+  if (may_hold_shape && IsShapeOrBox(to)) {
     return -1;
   }
   return CastFunctionSet::Get().ImplicitCastCost(type, to);
@@ -436,6 +440,20 @@ bool ReadsConstants(ClientContext& context, const FunctionSignature& signature,
   return true;
 }
 
+bool MisreadsShape(ClientContext& context, const FunctionSignature& signature,
+                   std::span<const ArgumentType> arguments) {
+  for (idx_t i = 0; i < arguments.size() && arguments[i].name.empty(); ++i) {
+    const auto* constant = arguments[i].untyped;
+    if (constant) {
+      const auto& type = TypeAt(signature, i);
+      if (IsShapeOrBox(type) && !ReadsAs(context, *constant, type)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 LogicalType SharedType(std::span<const ArgumentType> arguments) {
   LogicalType shared;
   for (const auto& argument : arguments) {
@@ -644,7 +662,7 @@ optional_idx ChooseForConstants(ClientContext& context, uint32_t count,
   }
   if (left.size() > 1 && only_constants) {
     std::erase_if(left, [&](uint32_t version) {
-      return !ReadsConstants(context, signature_at(version), arguments);
+      return MisreadsShape(context, signature_at(version), arguments);
     });
   }
   return left.size() == 1 ? optional_idx{left.front()} : optional_idx{};

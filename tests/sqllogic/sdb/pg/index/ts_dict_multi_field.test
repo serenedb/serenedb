@@ -162,9 +162,17 @@ list_sort	list_sort
 {red}	{apple,banana,cherry}
 
 
+query
+SELECT list_sort(ts_dict_agg(title)), list_sort(ts_dict_agg(body)) FROM mf_idx
+WHERE (tag @@ 'hot') = false
+----
+list_sort	list_sort
+{green,red}	{date}
+
+
 statement error
 SELECT ts_dict_agg(title), ts_dict_agg(body) FROM mf_idx
-WHERE (tag @@ 'hot') = false
+WHERE (tag @@ 'hot')::INTEGER = 0
 ----
 db error: ERROR: multi-field ts_dict_agg() WHERE accepts indexed document predicates and keyword term acceptors only
 HINT: `@@` and its shorthands are evaluated by the index only, and it can't evaluate this condition.

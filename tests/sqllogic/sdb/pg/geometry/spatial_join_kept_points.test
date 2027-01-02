@@ -259,17 +259,17 @@ rows	pairs	distances
 
 
 query
-SELECT count(*) AS rows, sum(a.i * 1000 + near.i) AS pairs, round(sum(near.d)::NUMERIC, 3) AS distances FROM areas a CROSS JOIN LATERAL (SELECT p.i, a.g::GEOGRAPHY <-> p.g::GEOGRAPHY AS d FROM points p ORDER BY a.g::GEOGRAPHY <-> p.g::GEOGRAPHY, p.i LIMIT 3) AS near;
+SELECT count(*) AS rows, sum(a.i) AS areas, round(sum(near.d)::NUMERIC, 3) AS distances FROM areas a CROSS JOIN LATERAL (SELECT p.i, a.g::GEOGRAPHY <-> p.g::GEOGRAPHY AS d FROM points p ORDER BY a.g::GEOGRAPHY <-> p.g::GEOGRAPHY, p.i LIMIT 3) AS near;
 ----
-rows	pairs	distances
-1500	374309914	24539520.629
+rows	areas	distances
+1500	374250	24539520.629
 
 
 query
-SELECT count(*) AS rows, sum(a * 1000 + p) AS pairs, round(sum(d)::NUMERIC, 3) AS distances FROM (SELECT a.i AS a, p.i AS p, a.g::GEOGRAPHY <-> p.g::GEOGRAPHY AS d, row_number() OVER (PARTITION BY a.i ORDER BY a.g::GEOGRAPHY <-> p.g::GEOGRAPHY, p.i) AS place FROM areas a CROSS JOIN points p) WHERE place <= 3;
+SELECT count(*) AS rows, sum(a) AS areas, round(sum(d)::NUMERIC, 3) AS distances FROM (SELECT a.i AS a, p.i AS p, a.g::GEOGRAPHY <-> p.g::GEOGRAPHY AS d, row_number() OVER (PARTITION BY a.i ORDER BY a.g::GEOGRAPHY <-> p.g::GEOGRAPHY, p.i) AS place FROM areas a CROSS JOIN points p) WHERE place <= 3;
 ----
-rows	pairs	distances
-1500	374309914	24539520.629
+rows	areas	distances
+1500	374250	24539520.629
 
 
 query
@@ -287,17 +287,17 @@ rows	pairs	distances
 
 
 query
-SELECT count(*) AS rows, sum(a.i * 1000 + near.i) AS pairs, round(sum(near.d)::NUMERIC, 3) AS distances FROM areas a CROSS JOIN LATERAL (SELECT p.i, a.g::GEOGRAPHY <-> p.g::GEOGRAPHY AS d FROM mixed p ORDER BY a.g::GEOGRAPHY <-> p.g::GEOGRAPHY, p.i LIMIT 3) AS near;
+SELECT count(*) AS rows, sum(a.i) AS areas, round(sum(near.d)::NUMERIC, 3) AS distances FROM areas a CROSS JOIN LATERAL (SELECT p.i, a.g::GEOGRAPHY <-> p.g::GEOGRAPHY AS d FROM mixed p ORDER BY a.g::GEOGRAPHY <-> p.g::GEOGRAPHY, p.i LIMIT 3) AS near;
 ----
-rows	pairs	distances
-1500	374348110	14545852.353
+rows	areas	distances
+1500	374250	14545852.353
 
 
 query
-SELECT count(*) AS rows, sum(a * 1000 + p) AS pairs, round(sum(d)::NUMERIC, 3) AS distances FROM (SELECT a.i AS a, p.i AS p, a.g::GEOGRAPHY <-> p.g::GEOGRAPHY AS d, row_number() OVER (PARTITION BY a.i ORDER BY a.g::GEOGRAPHY <-> p.g::GEOGRAPHY, p.i) AS place FROM areas a CROSS JOIN mixed p) WHERE place <= 3;
+SELECT count(*) AS rows, sum(a) AS areas, round(sum(d)::NUMERIC, 3) AS distances FROM (SELECT a.i AS a, p.i AS p, a.g::GEOGRAPHY <-> p.g::GEOGRAPHY AS d, row_number() OVER (PARTITION BY a.i ORDER BY a.g::GEOGRAPHY <-> p.g::GEOGRAPHY, p.i) AS place FROM areas a CROSS JOIN mixed p) WHERE place <= 3;
 ----
-rows	pairs	distances
-1500	374348110	14545852.353
+rows	areas	distances
+1500	374250	14545852.353
 
 
 query

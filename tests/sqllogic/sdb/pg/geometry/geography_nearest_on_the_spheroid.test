@@ -51,7 +51,7 @@ WHERE id IN (5, 6) ORDER BY id, radius, spheroid;
 id	sphere	spheroid	length
 5	17.506	17.506	17.506
 5	35.011	15.562	15.562
-5	35.011	28.36	28.36
+5	35.011	28.360	28.360
 6	17.453	17.453	17.453
 6	34.907	34.907	34.907
 6	34.907	34.907	34.907
@@ -66,5 +66,5 @@ UNION ALL SELECT 'jupiter', count, round(length::NUMERIC, 1) FROM (SELECT ST_NPo
 ----
 body	count	each
 moon	32	85284.4
-earth	128	78184
+earth	128	78184.0
 jupiter	128	858366.6

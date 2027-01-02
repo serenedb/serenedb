@@ -1,0 +1,91 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string_view>
+#include <vector>
+
+#include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/index/selected_rows.hpp"
+#include "iresearch/index/shared_variants.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/variant/variant.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/vector.hpp"
+
+namespace irs {
+
+class VariantFieldReader {
+ public:
+  VariantFieldReader(const ColumnReader& column, ReadContext& ctx,
+                     std::span<const std::string_view> keys,
+                     const duckdb::LogicalType& type,
+                     duckdb::ClientContext& context, SharedVariants* shared);
+
+  void Read(const SelectedRows& rows, duckdb::Vector& out, duckdb::idx_t at,
+            bool entire);
+
+ private:
+  struct RowGroup {
+    uint64_t begin;
+    uint64_t end;
+    const ColumnReader* unshredded = nullptr;
+    const ColumnReader* shredded = nullptr;
+  };
+
+  void Open(const RowGroup& group);
+  void ReadRowGroup(const SelectedRows& rows, duckdb::Vector& out,
+                    duckdb::idx_t at, bool entire);
+  void ReadWhole(const SelectedRows& rows, duckdb::Vector& out,
+                 duckdb::idx_t at, bool entire);
+  void ExtractRest(const duckdb::Vector& variants, size_t keys,
+                   duckdb::idx_t count, duckdb::Vector& out, duckdb::idx_t at,
+                   bool entire);
+  void Put(duckdb::Vector& variants, duckdb::idx_t count, duckdb::Vector& out,
+           duckdb::idx_t at, bool entire);
+
+  const ColumnReader& _column;
+  ReadContext& _ctx;
+  const duckdb::LogicalType _type;
+  duckdb::ClientContext& _context;
+  SharedVariants _own;
+  SharedVariants& _shared;
+  std::vector<duckdb::VariantPathComponent> _path;
+  std::vector<RowGroup> _row_groups;
+
+  const RowGroup* _open = nullptr;
+  const ColumnReader* _values = nullptr;
+  ColumnReader::ScanState _state;
+  size_t _typed_keys = 0;
+  bool _has_leftovers = false;
+
+  duckdb::SelectionVector _piece;
+  std::unique_ptr<ColumnReader::VectorScratch> _parts;
+  std::unique_ptr<ColumnReader::VectorScratch> _extracted;
+  std::unique_ptr<ColumnReader::VectorScratch> _casted;
+};
+
+}  // namespace irs

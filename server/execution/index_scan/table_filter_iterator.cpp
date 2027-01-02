@@ -289,8 +289,8 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
     const auto* reader = FilteredColumn(*column, spec);
     std::unique_ptr<ExtractBinding> extract;
     if (!reader) {
-      extract = std::make_unique<ExtractBinding>();
-      extract->Bind(*column, ctx, *spec.extract_path, *spec.type, &context);
+      extract = std::make_unique<ExtractBinding>(
+        *column, ctx, *spec.extract_path, *spec.type, context);
       reader = column;
     }
     const auto& type = *spec.type;
@@ -568,7 +568,11 @@ duckdb::idx_t ColFilterChain::Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
       duckdb::ListVector::SetListSize(values, 0);
     }
     if (f.extract) {
-      f.extract->MaterializeSelected(anchor, rows, survivors, values);
+      f.extract->Read({.anchor = anchor,
+                       .sel = rows,
+                       .count = survivors,
+                       .span = gather_span},
+                      values, 0, /*entire=*/true);
     } else {
       column_internal::GatherSelected(*f.reader, f.scan, anchor, rows,
                                       survivors, gather_span, values);

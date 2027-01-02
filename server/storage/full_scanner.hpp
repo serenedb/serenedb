@@ -136,6 +136,7 @@ class FullScanner {
   };
 
   std::shared_ptr<irs::ReadContext> _ctx;
+  irs::SharedVariants _variants;
   std::vector<Binding> _bound;
   std::vector<duckdb::idx_t> _absent;
   irs::ColFilterChain _filters;

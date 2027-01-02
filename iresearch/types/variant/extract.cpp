@@ -12,6 +12,9 @@
 #include <memory>
 #include <span>
 
+#include "iresearch/types/statistics/variant.hpp"
+#include "iresearch/types/variant/builder.hpp"
+#include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -27,74 +30,167 @@
 namespace duckdb {
 namespace {
 
-bool TryShreddedExtractRecursive(
-  const Vector& input, std::span<const VariantPathComponent> components,
-  Vector& result, idx_t count, idx_t path_index = 0) {
-  if (path_index >= components.size()) {
-    // reached the end of the path - shred
-    if (input.GetType().IsNested()) {
-      // we only support this for non-nested types for now
-      return false;
+using Path = std::span<const VariantPathComponent>;
+
+VariantNode FollowPath(VariantNode node, Path path) {
+  for (const auto& step : path) {
+    if (step.lookup_mode == VariantChildLookupMode::BY_KEY) {
+      node = node.GetField(string_t(step.key));
+      continue;
     }
-    // create the shredded vector with an empty unshredded part
-    auto shredded_type = VariantUtils::ShreddedType(input.GetType());
-    Vector shredded_vector(shredded_type, count);
-    auto& top_shredded = StructVector::GetEntries(shredded_vector);
-    // NULL out everything in the unshredded part
-    ConstantVector::SetNull(top_shredded[0], count_t(count));
-    auto& shredded_child = top_shredded[1];
-    shredded_child.Reference(input);
-
-    FlatVector::SetSize(shredded_vector, count_t(count));
-    result.Shred(shredded_vector, count);
-    return true;
+    if (node.IsNull() || node.IsMissing() ||
+        node.GetTypeId() != VariantLogicalType::ARRAY) {
+      return {};
+    }
+    const auto elements = node.GetArrayChildren();
+    if (step.index >= elements.size()) {
+      return {};
+    }
+    node = elements[step.index];
   }
-  auto& component = components[path_index];
-  if (component.lookup_mode != VariantChildLookupMode::BY_KEY) {
-    // only by key supported
-    return false;
-  }
-  if (input.GetType().id() != LogicalTypeId::STRUCT) {
-    //! Not shredded on OBJECT, can't extract a key
-    return false;
-  }
-  // first entry is "typed_value"
-  auto& typed_entries = StructVector::GetEntries(input);
-  if (typed_entries.empty()) {
-    // An empty shredded STRUCT has no typed_value child.
-    return false;
-  }
-  auto& typed_value = typed_entries[0];
-  if (typed_value.GetType().id() != LogicalTypeId::STRUCT) {
-    // A shredded wrapper can also contain a primitive or an array.
-    return false;
-  }
-
-  const auto field =
-    VariantUtils::FindTypedField(typed_value.GetType(), component.key);
-  if (!field.IsValid()) {
-    // key not found - bail (FIXME: could we emit constant NULL here?)
-    return false;
-  }
-  // key found - move onto next component
-  return TryShreddedExtractRecursive(
-    StructVector::GetEntries(typed_value)[field.GetIndex()], components, result,
-    count, path_index + 1);
+  return node;
 }
 
-bool TryFromShreddedExtract(const Vector& variant_vec,
-                            std::span<const VariantPathComponent> components,
-                            Vector& result, idx_t count) {
-  if (variant_vec.GetVectorType() != VectorType::SHREDDED_VECTOR) {
-    // input vector is not shredded
-    return false;
+bool IsValue(const VariantNode& node) {
+  return !node.IsNull() && !node.IsMissing() &&
+         node.GetTypeId() != VariantLogicalType::VARIANT_NULL;
+}
+
+void SliceValues(const Vector& source,
+                 const RecursiveUnifiedVectorFormat& format,
+                 const SelectionVector& roots, const ValidityMask& validity,
+                 idx_t count, Vector& result) {
+  const UnifiedVariantVectorData variant(format);
+  const auto& source_values =
+    ListVector::GetChild(VariantVector::GetValues(source));
+  auto selected = SelectionVector::Incremental(source_values.size());
+  auto& values = VariantVector::GetValues(result);
+  auto* out_values = FlatVector::GetDataMutable<list_entry_t>(values);
+  for (idx_t i = 0; i < count; i++) {
+    if (validity.RowIsValid(i)) {
+      const auto entry = variant.GetValuesListEntry(i);
+      out_values[i] = entry;
+      selected.set_index(entry.offset, entry.offset + roots[i]);
+    }
   }
-  if (!ShreddedVector::IsFullyShredded(variant_vec)) {
-    // input vector is not fully shredded
-    return false;
+  ListVector::GetChildMutable(values).Slice(source_values, selected,
+                                            source_values.size());
+
+  auto& keys = VariantVector::GetKeys(result);
+  auto& children = VariantVector::GetChildren(result);
+  auto& data = VariantVector::GetData(result);
+  const auto& source_keys = VariantVector::GetKeys(source);
+  const auto& source_children = VariantVector::GetChildren(source);
+  const auto& source_data = VariantVector::GetData(source);
+  if (validity.CannotHaveNull()) {
+    keys.Reference(source_keys);
+    children.Reference(source_children);
+    data.Reference(source_data);
+  } else {
+    FlatVector::SetValidity(result, validity);
+    for (auto& field : StructVector::GetEntries(result)) {
+      FlatVector::SetValidity(field, validity);
+    }
+    ListVector::GetChildMutable(keys).Reference(
+      ListVector::GetChild(source_keys));
+    ListVector::GetChildMutable(children).Reference(
+      ListVector::GetChild(source_children));
+    data.AddHeapReference(source_data);
+    const auto& key_lists = UnifiedVariantVector::GetKeys(format);
+    const auto* key_entries = key_lists.GetData<list_entry_t>();
+    auto* out_keys = FlatVector::GetDataMutable<list_entry_t>(keys);
+    auto* out_children = FlatVector::GetDataMutable<list_entry_t>(children);
+    auto* out_data = FlatVector::GetDataMutable<string_t>(data);
+    for (idx_t i = 0; i < count; i++) {
+      if (validity.RowIsValidUnsafe(i)) {
+        out_keys[i] = key_entries[key_lists.sel->get_index(i)];
+        out_children[i] = variant.GetChildrenListEntry(i);
+        out_data[i] = variant.GetData(i);
+      }
+    }
   }
-  auto& shredded_vec = ShreddedVector::GetShreddedVector(variant_vec);
-  return TryShreddedExtractRecursive(shredded_vec, components, result, count);
+  FlatVector::SetSize(result, count);
+}
+
+void ExtractTyped(const Vector& variants, Path path, idx_t count,
+                  Vector& result) {
+  const auto& unshredded = ShreddedVector::GetUnshreddedVector(variants);
+  const Vector* node = &ShreddedVector::GetShreddedVector(variants);
+  for (; !path.empty(); path = path.subspan(1)) {
+    const auto& typed =
+      node->GetType().id() == LogicalTypeId::STRUCT
+        ? StructVector::GetEntries(*node)[VariantStats::TYPED_VALUE_INDEX]
+        : *node;
+    if (path[0].lookup_mode != VariantChildLookupMode::BY_KEY ||
+        typed.GetType().id() != LogicalTypeId::STRUCT) {
+      break;
+    }
+    const auto field =
+      VariantUtils::FindTypedField(typed.GetType(), path[0].key);
+    if (!field.IsValid()) {
+      break;
+    }
+    node = &StructVector::GetEntries(typed)[field.GetIndex()];
+  }
+  if (path.empty()) {
+    Vector parts(LogicalType::STRUCT({{"unshredded", unshredded.GetType()},
+                                      {"shredded", node->GetType()}}),
+                 count);
+    auto& entries = StructVector::GetEntries(parts);
+    if (node->GetType().IsNested()) {
+      entries[0].Reference(unshredded);
+    } else {
+      ConstantVector::SetNull(entries[0], count_t(count));
+    }
+    entries[1].Reference(*node);
+    FlatVector::SetSize(parts, count_t(count));
+    result.Shred(parts, count);
+    return;
+  }
+
+  const VariantIterator rows(unshredded, *node);
+  SelectionVector roots(count);
+  ValidityMask validity(count);
+  bool has_typed = false;
+  idx_t found = 0;
+  for (idx_t i = 0; i < count; i++) {
+    const auto value = FollowPath(rows.Root(i), path);
+    if (!IsValue(value)) {
+      validity.SetInvalid(i);
+      continue;
+    }
+    found++;
+    if (const auto* plain = value.GetUnshredded()) {
+      roots.set_index(i, plain->ValueIndex());
+    } else {
+      has_typed = true;
+    }
+  }
+  if (found == 0) {
+    ConstantVector::SetNull(result, count_t(count));
+    return;
+  }
+  if (!has_typed) {
+    RecursiveUnifiedVectorFormat format;
+    Vector::RecursiveToUnifiedFormat(unshredded, format);
+    SliceValues(unshredded, format, roots, validity, count, result);
+    return;
+  }
+  struct Source {
+    bool Emit(idx_t row, VariantBuilder& builder) {
+      const auto value = FollowPath(rows.Root(row), path);
+      if (!IsValue(value)) {
+        return true;
+      }
+      emitter.Emit(value, builder);
+      return false;
+    }
+
+    const VariantIterator& rows;
+    const Path path;
+    VariantEmitter<VariantNode> emitter;
+  } source{rows, path};
+  BuildVariant(source, count, result);
 }
 
 void CollectNestedData(const UnifiedVariantVectorData& variant,
@@ -124,7 +220,8 @@ void VariantUtils::VariantExtract(
     result.Slice(variant_vec, 0, count);
     return;
   }
-  if (TryFromShreddedExtract(variant_vec, components, result, count)) {
+  if (variant_vec.GetVectorType() == VectorType::SHREDDED_VECTOR) {
+    ExtractTyped(variant_vec, components, count, result);
     return;
   }
 
@@ -165,61 +262,14 @@ void VariantUtils::VariantExtract(
     std::swap(value_index_sel, new_value_index_sel);
   }
 
-  const auto& source_values =
-    ListVector::GetChild(VariantVector::GetValues(variant_vec));
-  auto selected = SelectionVector::Incremental(source_values.size());
-  auto& values = VariantVector::GetValues(result);
-  auto* out_values = FlatVector::GetDataMutable<list_entry_t>(values);
   for (idx_t i = 0; i < count; i++) {
-    if (!validity.RowIsValid(i)) {
-      continue;
-    }
-    const auto index = value_index_sel[i];
-    if (variant.GetTypeId(i, index) == VariantLogicalType::VARIANT_NULL) {
+    if (validity.RowIsValid(i) && variant.GetTypeId(i, value_index_sel[i]) ==
+                                    VariantLogicalType::VARIANT_NULL) {
       validity.SetInvalid(i);
-      continue;
-    }
-    const auto entry = variant.GetValuesListEntry(i);
-    out_values[i] = entry;
-    selected.set_index(entry.offset, entry.offset + index);
-  }
-  ListVector::GetChildMutable(values).Slice(source_values, selected,
-                                            source_values.size());
-
-  auto& keys = VariantVector::GetKeys(result);
-  auto& children = VariantVector::GetChildren(result);
-  auto& data = VariantVector::GetData(result);
-  const auto& source_keys = VariantVector::GetKeys(variant_vec);
-  const auto& source_children = VariantVector::GetChildren(variant_vec);
-  const auto& source_data = VariantVector::GetData(variant_vec);
-  if (validity.CannotHaveNull()) {
-    keys.Reference(source_keys);
-    children.Reference(source_children);
-    data.Reference(source_data);
-  } else {
-    FlatVector::SetValidity(result, validity);
-    for (auto& field : StructVector::GetEntries(result)) {
-      FlatVector::SetValidity(field, validity);
-    }
-    ListVector::GetChildMutable(keys).Reference(
-      ListVector::GetChild(source_keys));
-    ListVector::GetChildMutable(children).Reference(
-      ListVector::GetChild(source_children));
-    data.AddHeapReference(source_data);
-    const auto& key_lists = UnifiedVariantVector::GetKeys(source_format);
-    const auto* key_entries = key_lists.GetData<list_entry_t>();
-    auto* out_keys = FlatVector::GetDataMutable<list_entry_t>(keys);
-    auto* out_children = FlatVector::GetDataMutable<list_entry_t>(children);
-    auto* out_data = FlatVector::GetDataMutable<string_t>(data);
-    for (idx_t i = 0; i < count; i++) {
-      if (validity.RowIsValidUnsafe(i)) {
-        out_keys[i] = key_entries[key_lists.sel->get_index(i)];
-        out_children[i] = variant.GetChildrenListEntry(i);
-        out_data[i] = variant.GetData(i);
-      }
     }
   }
-  FlatVector::SetSize(result, count);
+  SliceValues(variant_vec, source_format, value_index_sel, validity, count,
+              result);
 }
 
 }  // namespace duckdb

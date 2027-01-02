@@ -370,17 +370,6 @@ void FillPlaces(const search::StoreVersion& version, uint32_t seg,
   }
 }
 
-struct FieldRead {
-  bool IsIn(const FieldRead& other) const noexcept {
-    return column == other.column && other.path->Holds(*path);
-  }
-
-  irs::field_id column;
-  bool is_returned;
-  irs::ExtractPath* path;
-  const duckdb::LogicalType* type;
-};
-
 void ShareFields(ScanGlobalState& state) {
   std::vector<FieldRead> reads;
   for (auto& filter : state.col_filters) {
@@ -401,13 +390,7 @@ void ShareFields(ScanGlobalState& state) {
                          &projection.type);
     }
   }
-  irs::ordering::UnstableSort(
-    std::span{reads}, [](const FieldRead& lhs, const FieldRead& rhs) {
-      return std::tie(lhs.column, lhs.path->struct_fields,
-                      lhs.path->variant_keys, lhs.is_returned) <
-             std::tie(rhs.column, rhs.path->struct_fields,
-                      rhs.path->variant_keys, rhs.is_returned);
-    });
+  SortByPlace(reads);
   std::vector<const FieldRead*> around;
   for (const auto& read : reads) {
     while (!around.empty() && !read.IsIn(*around.back())) {
@@ -435,6 +418,16 @@ void ShareFields(ScanGlobalState& state) {
 }
 
 }  // namespace
+
+void SortByPlace(std::span<FieldRead> reads) {
+  irs::ordering::UnstableSort(
+    reads, [](const FieldRead& lhs, const FieldRead& rhs) {
+      return std::tie(lhs.column, lhs.path->struct_fields,
+                      lhs.path->variant_keys, lhs.is_returned) <
+             std::tie(rhs.column, rhs.path->struct_fields,
+                      rhs.path->variant_keys, rhs.is_returned);
+    });
+}
 
 const irs::Filter& MatchAllFilter() {
   static const irs::All kInstance;

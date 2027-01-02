@@ -160,7 +160,7 @@ class FullScanner::Distinct {
     _active = 0;
     for (const auto& filter : _filters.Cols()) {
       if (!filter.nested) {
-        end = std::min<uint64_t>(end, filter.checked.end);
+        end = std::min<uint64_t>(end, filter.bounds.window.end);
       }
       if (filter.verdict != duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE) {
         ++_active;

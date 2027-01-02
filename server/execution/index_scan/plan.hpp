@@ -21,11 +21,14 @@
 #pragma once
 
 #include <optional>
+#include <span>
 
 #include "iresearch/formats/column/output.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/types/column_index.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/table_function.hpp"
@@ -37,6 +40,19 @@ namespace sdb::connector {
 struct ScanGlobalState;
 struct ScanBindData;
 enum class ScanShape : uint8_t;
+
+struct FieldRead {
+  bool IsIn(const FieldRead& other) const noexcept {
+    return column == other.column && other.path->Holds(*path);
+  }
+
+  irs::field_id column;
+  bool is_returned;
+  irs::ExtractPath* path;
+  const duckdb::LogicalType* type;
+};
+
+void SortByPlace(std::span<FieldRead> reads);
 
 const irs::Filter& MatchAllFilter();
 

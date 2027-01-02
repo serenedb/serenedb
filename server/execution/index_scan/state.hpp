@@ -42,6 +42,7 @@
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/segment/reader.hpp"
+#include "iresearch/index/stored_field.hpp"
 #include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/search/ann/collector.hpp"
 #include "iresearch/search/ann/maxsim.hpp"
@@ -594,8 +595,8 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   uint32_t workers = 1;
   uint64_t rg_size = 0;
   uint64_t fold_rgs = 0;
-  std::vector<irs::field_id> ahead_fields;
-  std::vector<irs::field_id> ahead_projections;
+  std::vector<FieldRead> ahead_fields;
+  std::vector<FieldRead> ahead_projections;
   bool ahead_projected = false;
   uint64_t ahead_bytes = 0;
   uint32_t ahead_rgs = 0;
@@ -688,10 +689,11 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
 };
 
 struct RowGroupCheck {
-  const irs::ColumnReader* reader;
+  irs::StoredField field;
+  const duckdb::LogicalType* type;
   const duckdb::ExpressionFilter* filter;
   duckdb::TableFilterState* state;
-  irs::BlockWindow window;
+  irs::BlockBounds bounds;
 };
 
 struct RowGroupChecks {
@@ -703,6 +705,15 @@ struct RowGroupChecks {
     multi.clear();
   }
   bool Empty() const noexcept { return columns.empty() && multi.empty(); }
+};
+
+struct SegmentAhead {
+  uint32_t seg = std::numeric_limits<uint32_t>::max();
+  bool is_checked = false;
+  std::vector<irs::StoredField> fields;
+  std::vector<irs::StoredField> projections;
+  irs::ColFilterClassification filters;
+  RowGroupChecks checks;
 };
 
 struct ScanLocalState : public duckdb::LocalTableFunctionState {
@@ -732,7 +743,6 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   uint64_t produced_rows = 0;
   duckdb::RandomEngine sample_random{-1};
   uint64_t ahead_check = std::numeric_limits<uint64_t>::max();
-  uint32_t ahead_seg = std::numeric_limits<uint32_t>::max();
   uint32_t ahead_from = 0;
   uint32_t ahead_rg = 0;
   uint32_t projected_rg = 0;
@@ -741,9 +751,8 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   uint64_t projected_until = std::numeric_limits<uint64_t>::max();
   uint64_t projected_rgs = 0;
   uint64_t projected_run = 0;
-  irs::ColFilterClassification ahead_cls;
-  RowGroupChecks ahead_checks;
-  RowGroupChecks declare_checks;
+  SegmentAhead ahead;
+  SegmentAhead declared;
   std::vector<uint32_t> ahead_live;
   std::vector<duckdb::FileRange> ahead_extents;
 

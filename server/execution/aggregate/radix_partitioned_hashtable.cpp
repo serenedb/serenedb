@@ -373,7 +373,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   }
   idx_t SureReservation() const {
     return std::min(temporary_memory_state->GetReservation(),
-                    std::max(memory_limit / 2, MinimumReservation()));
+                    std::max(memory_limit / 2, minimum_reservation));
   }
   idx_t GetThreadLimit() const {
     const auto share = ThreadPart(temporary_memory_state->GetReservation());
@@ -429,7 +429,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   ClientContext& context;
   //! Temporary memory state for managing this hash table's memory usage
   std::unique_ptr<TemporaryMemoryState> temporary_memory_state;
-  std::atomic<idx_t> minimum_reservation;
+  idx_t minimum_reservation;
 
   idx_t number_of_threads;
   idx_t partition_threads;
@@ -723,13 +723,6 @@ void RadixHTConfig::SetRadixBitsInternal(const idx_t radix_bits_p,
   const absl::MutexLock guard{sink.lock};
   const bool grows = may_grow();
   if (grows) {
-    if (external) {
-      const auto partition_multiplier =
-        RadixPartitioning::NumberOfPartitions(radix_bits_p) /
-        RadixPartitioning::NumberOfPartitions(sink_radix_bits);
-      sink.minimum_reservation =
-        sink.minimum_reservation * partition_multiplier;
-    }
     sink_radix_bits = radix_bits_p;
   }
   if (external && (grows || sink_radix_bits != 0)) {
@@ -760,10 +753,12 @@ idx_t RadixHTConfig::ExternalRadixBits(const bool dynamic) const {
 
   // Assume we can fill half of RAM with pages, and pessimistically assume 4
   // pages per partition
-  const auto reservation = sink.spill_plan
-                             ? sink.SureReservation()
-                             : sink.temporary_memory_state->GetReservation();
-  const auto memory_limit = dynamic ? reservation : sink.memory_limit / 2;
+  auto memory_limit = sink.memory_limit / 2;
+  if (dynamic) {
+    memory_limit = sink.spill_plan
+                     ? sink.SureReservation()
+                     : sink.temporary_memory_state->GetReservation();
+  }
   const auto max_partitions =
     memory_limit / sink.number_of_threads / sink.block_alloc_size / 4;
 

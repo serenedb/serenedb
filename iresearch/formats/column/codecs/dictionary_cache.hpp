@@ -43,6 +43,7 @@ class DecodedDictionary final : public duckdb::ObjectCacheEntry {
     : _dictionary{std::move(dictionary)}, _bytes{bytes}, _heap{heap} {}
 
   duckdb::idx_t GetEstimatedCacheMemory() const final { return _bytes; }
+  bool IsDecodedData() const final { return true; }
 
   const std::shared_ptr<duckdb::DictionaryEntry>& Dictionary() const noexcept {
     return _dictionary;
@@ -62,6 +63,7 @@ class DecodedFrame final : public duckdb::ObjectCacheEntry {
     : _bytes{std::move(bytes)} {}
 
   duckdb::idx_t GetEstimatedCacheMemory() const final { return _bytes.size(); }
+  bool IsDecodedData() const final { return true; }
 
   std::span<const uint8_t> Bytes() const noexcept { return _bytes; }
 

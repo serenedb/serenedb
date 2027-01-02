@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <atomic>
 #include <iterator>
 #include <list>
@@ -83,13 +85,15 @@ class SharedLruCache final {
     return removed.back().weight;
   }
 
-  idx_t EvictOldest(idx_t weight, Entries& removed, size_t keep = 0,
-                    bool skip_used = false) {
+  idx_t EvictOldest(
+    idx_t weight, Entries& removed, size_t keep = 0,
+    absl::FunctionRef<bool(const std::shared_ptr<Val>&)> skip =
+      [](const auto&) { return false; }) {
     idx_t freed = 0;
     auto next = lru.end();
     while (next != lru.begin() && lru.size() > keep && freed < weight) {
       const auto oldest = std::prev(next);
-      if (skip_used && oldest->value.use_count() > 1) {
+      if (skip(oldest->value)) {
         next = oldest;
         continue;
       }

@@ -154,7 +154,10 @@ TEST_F(SharedLruCacheTest, EvictionCanSpareValuesInUse) {
   const auto used = _cache.Get("key1");
   Put("key2", 2);
   Put("key3", 3);
-  EXPECT_EQ(_cache.EvictOldest(1000, _removed, 0, true), 200);
+  EXPECT_EQ(
+    _cache.EvictOldest(1000, _removed, 0,
+                       [](const auto& value) { return value.use_count() > 1; }),
+    200);
   EXPECT_EQ(_cache.Size(), 1);
   Check("key1", 1);
   EXPECT_EQ(_cache.EvictOldest(1000, _removed), 100);

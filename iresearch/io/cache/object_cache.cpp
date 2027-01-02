@@ -39,6 +39,7 @@ namespace duckdb {
 
 ObjectCacheEntry::~ObjectCacheEntry() {
   if (auto bytes = reserved.load(std::memory_order_relaxed)) {
+    BlockAllocator::Get().AddDeallocated(bytes);
     auto& pool = BufferPool::Get();
     pool.Free(pool.Root(), MemoryTag::OBJECT_CACHE, bytes);
   }
@@ -125,7 +126,7 @@ class ObjectCache final {
   }
   void Clear();
   bool Evict(std::optional<idx_t> target_bytes, bool wait, idx_t& freed,
-             size_t keep = 0);
+             size_t keep = 0, bool only_decoded = false);
 
  private:
   using Lru = SharedLruCache<Key, ObjectCacheEntry, KeyView>;
@@ -197,7 +198,7 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
 }
 
 bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait,
-                        idx_t& freed, size_t keep) {
+                        idx_t& freed, size_t keep, bool only_decoded) {
   Lru::Entries removed;
   std::unique_lock<absl::Mutex> lock(mutex, std::defer_lock);
   if (wait) {
@@ -208,8 +209,11 @@ bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait,
   D_ASSERT(!target_bytes || *target_bytes > freed);
   const auto bytes =
     target_bytes ? *target_bytes - freed : GlobalObjectCache::Get().Excess();
-  if (const auto evicted = lru.EvictOldest(bytes, removed, keep,
-                                           static_cast<bool>(target_bytes))) {
+  const auto skip = [&](const std::shared_ptr<ObjectCacheEntry>& value) {
+    return (target_bytes && value.use_count() > 1) ||
+           (only_decoded && !value->IsDecodedData());
+  };
+  if (const auto evicted = lru.EvictOldest(bytes, removed, keep, skip)) {
     BufferPool::EvictionProgress::Scope scope(
       BufferPool::Get().GetCacheProgress());
     scope.reclaimed = true;
@@ -343,7 +347,10 @@ bool GlobalObjectCache::CanAdmit(const Handle& target, idx_t bytes,
                                  bool scan) const {
   const auto limit = GetMaxMemory();
   const auto room = scan ? limit / 2 : limit;
-  return bytes && bytes <= room && target &&
+  const auto is_short =
+    target.budget && target.budget->decoded_data_left.load(
+                       std::memory_order_relaxed) != SharedBudget::kNotShort;
+  return bytes && bytes <= room && target && !is_short &&
          target.cache->Occupancy() <= room - bytes;
 }
 
@@ -385,6 +392,29 @@ idx_t GlobalObjectCache::EvictToReduceMemory(idx_t target_bytes,
     return 0;
   }
   return Evict(requester.cache.get(), target_bytes);
+}
+
+idx_t GlobalObjectCache::EvictDecodedData(idx_t target_bytes,
+                                          const Handle& target,
+                                          SharedBudget& payer) {
+  if (payer.Estimate() <= GetMaxMemory()) {
+    return 0;
+  }
+  const auto occupancy = static_cast<int64_t>(target.cache->Occupancy());
+  auto& left = payer.decoded_data_left;
+  auto now = SharedBudget::kNotShort;
+  if (left.compare_exchange_strong(now, occupancy, std::memory_order_relaxed)) {
+    now = occupancy;
+  }
+  if (now <= 0) {
+    return 0;
+  }
+  const auto wanted = std::min(target_bytes, static_cast<idx_t>(now));
+  idx_t freed = 0;
+  target.cache->Evict(wanted, true, freed, 0, true);
+  left.fetch_sub(freed < wanted ? now : static_cast<int64_t>(freed),
+                 std::memory_order_relaxed);
+  return freed;
 }
 
 idx_t GlobalObjectCache::Evict(ObjectCache* requester,

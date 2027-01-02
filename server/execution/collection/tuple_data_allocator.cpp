@@ -682,10 +682,11 @@ void TupleDataAllocator::CreateBlock(
   const idx_t needed, optional_ptr<TupleDataOpenBlock> open_block) {
   const auto block_size = buffer_manager.GetBlockSize();
   const auto part =
-    AlignValueFloor<idx_t>(block_size / TupleDataOpenBlocks::PARTITIONS);
+    AlignValueFloor<idx_t, 64>(block_size / TupleDataOpenBlocks::PARTITIONS);
   const auto block_index = NumericCast<uint32_t>(blocks.size());
   BufferHandle buffer_handle;
-  if (open_block && needed <= part) {
+  if (open_block && blocks.size() < TupleDataOpenBlocks::PARTITIONS &&
+      needed <= part) {
     if (open_block->room < part) {
       buffer_handle = AllocateBlock(block_size);
       open_block->handle = buffer_handle.GetBlockHandle();

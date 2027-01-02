@@ -1,0 +1,83 @@
+control substitution on
+
+statement count 1
+COPY (SELECT from_base64(
+    '/////+ABAAAQAAAAAAAKAAwABgAFAAgACgAAAAABBAAMAAAACAAIAAAABAAIAAAABAAAAAQAAACEAQAADAEAAGQAAAAEAAAAnP7//wAAAQwU' ||
+    'AAAAHAAAAAQAAAABAAAAFAAAAAUAAABraWxscwAAAJD+///I/v//AAABAhAAAAAYAAAABAAAAAAAAAAEAAAAaXRlbQAAAAAA////AAAAARAA' ||
+    'AAD4/v//AAABFhgAAAAgAAAABAAAAAIAAABYAAAAFAAAAAQAAABmYXJtAAAAAPD+//8o////AAABAhAAAAAYAAAABAAAAAAAAAAGAAAAdmFs' ||
+    'dWVzAABg////AAAAARAAAAAQABQACAAAAAcADAAAABAAEAAAAAAAAAIQAAAAHAAAAAQAAAAAAAAACAAAAHJ1bl9lbmRzAAAAAKT///8AAAAB' ||
+    'EAAAAJz///8AAAEZFAAAABwAAAAEAAAAAQAAABQAAAAEAAAAdGlwcwAAAACQ////yP///wAAAQIQAAAAIAAAAAQAAAAAAAAABAAAAGl0ZW0A' ||
+    'AAAACAAMAAgABwAIAAAAAAAAARAAAAAQABQACAAGAAcADAAAABAAEAAAAAAAARgQAAAAHAAAAAQAAAAAAAAABAAAAGhlcm8AAAAABAAEAAQA' ||
+    'AAD/////8AEAABQAAAAAAAAADAAWAAYABQAIAAwADAAAAAADBAAcAAAAoAAAAAAAAAAAAA4AHAAQAAQACAAAAAwADgAAADABAAAkAAAAEAAA' ||
+    'AAMAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAABEAAAAAAAAA' ||
+    'SAAAAAAAAAAAAAAAAAAAAEgAAAAAAAAADAAAAAAAAABYAAAAAAAAAAwAAAAAAAAAaAAAAAAAAAAAAAAAAAAAAGgAAAAAAAAABgAAAAAAAABw' ||
+    'AAAAAAAAAAAAAAAAAAAAcAAAAAAAAAAEAAAAAAAAAHgAAAAAAAAAAAAAAAAAAAB4AAAAAAAAAAQAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAIAA' ||
+    'AAAAAAAAEAAAAAAAAACQAAAAAAAAAAAAAAAAAAAAkAAAAAAAAAAKAAAAAAAAAAAAAAAIAAAAAwAAAAAAAAAAAAAAAAAAAAMAAAAAAAAAAAAA' ||
+    'AAAAAAADAAAAAAAAAAAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAAwAAAAAAAAAAAAAA' ||
+    'AAAAAAUAAAAAAAAAAAAAAAAAAAARAAAAUHVkZwAAAAAAAAAABAAAAFJpa2kAAAAAAAAAAAUAAABNZWVwbwAAAAAAAABQdWRnZSB0aGUgQnV0' ||
+    'Y2hlcgAAAAAAAAAAAAAAAgAAAAMAAAAAAAAAAgAAAAEAAAAAAAAAAAAAAEIBpAEEAAAAAgADAAAAAAAqAE0AAAAAAAAAAAABAAAAAwAAAAUA' ||
+    'AAABAAIAAwAEAAUAAAAAAAAA/////wAAAAA='
+)) TO '${__TEST_DIR__}/draft.arrows' (FORMAT blob);
+
+query
+SELECT hero, tips[1] AS tip, farm, len(kills) AS kills
+FROM read_arrow('${__TEST_DIR__}/draft.arrows') ORDER BY hero;
+----
+hero	tip	farm	kills
+Meepo	NULL	77	2
+Pudge the Butcher	322	42	1
+Riki	4	42	2
+
+foreach file,offset,patch missing_views,581,00 bogus_count,585,11 short_names,625,20 short_tips,689,08 no_runs,929,00 short_runs,945,01 negative_start,1121,ffffffff extra_kill,1133,06
+
+statement count 1
+COPY (SELECT overlay(content placing '\x${patch}'::bytea from ${offset}) FROM read_blob('${__TEST_DIR__}/draft.arrows'))
+TO '${__TEST_DIR__}/${file}.arrows' (FORMAT blob);
+
+endloop
+
+statement error
+SELECT hero FROM read_arrow('${__TEST_DIR__}/missing_views.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a record batch lists fewer variadic buffer counts than its view fields
+
+
+statement error
+SELECT hero FROM read_arrow('${__TEST_DIR__}/bogus_count.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a variadic buffer count is invalid
+
+
+statement error
+SELECT hero FROM read_arrow('${__TEST_DIR__}/short_names.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a views buffer is smaller than its field
+
+
+statement error
+SELECT tips FROM read_arrow('${__TEST_DIR__}/short_tips.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a list view buffer is smaller than its field
+
+
+statement error
+SELECT farm FROM read_arrow('${__TEST_DIR__}/no_runs.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a run end encoded field has no runs
+
+
+statement error
+SELECT farm FROM read_arrow('${__TEST_DIR__}/short_runs.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a run end encoded field has fewer values than runs
+
+
+foreach file negative_start extra_kill
+
+statement error
+SELECT kills FROM read_arrow('${__TEST_DIR__}/${file}.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: offsets point outside of their data
+
+
+endloop

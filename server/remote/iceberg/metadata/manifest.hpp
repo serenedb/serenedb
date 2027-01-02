@@ -23,7 +23,6 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 #include "server/execution/context.hpp"
 #include "server/execution/thread_context.hpp"
@@ -90,7 +89,7 @@ inline const Value* FindPartitionValue(
 //! spec, so the two travel as a pair.
 struct IcebergPartition {
   int32_t partition_spec_id = 0;
-  std::vector<IcebergPartitionInfo> fields;
+  std::span<const IcebergPartitionInfo> fields;
 };
 
 struct IcebergDataFile {
@@ -149,7 +148,7 @@ struct IcebergDataFile {
   static std::map<idx_t, LogicalType> GetFieldIdToTypeMapping(
     const IcebergSnapshotScanInfo& snapshot_info,
     const IcebergTableMetadata& metadata,
-    const irs::containers::FlatHashSet<int32_t>& partition_spec_ids);
+    std::span<const IcebergPartitionSpec* const> partition_specs);
   // The partition fields whose values this data file has. Resolve source types
   // in target_schema, falling back to historical schemas for dropped columns.
   std::vector<IcebergTypedPartitionField> GetPartitionFields(

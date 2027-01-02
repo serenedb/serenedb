@@ -12,6 +12,7 @@
 #include "server/planner/expression/operator.hpp"
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -142,6 +143,12 @@ std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(
   if (expression_type == ExpressionType::OPERATOR_COALESCE) {
     result = std::make_unique<CoalesceState>(expr, root);
   } else if (is_in) {
+    if (ConstantInList::Supports(expr)) {
+      result = std::make_unique<ExpressionState>(expr, root);
+      result->AddChild(*expr.GetChildren()[0]);
+      result->Finalize();
+      return result;
+    }
     result = std::make_unique<InState>(expr, root);
   } else {
     result = std::make_unique<ExpressionState>(expr, root);
@@ -174,10 +181,6 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("IN needs at least two children"));
     }
-    auto& in_state = downCast<InState>(*state);
-    if (!in_state.initialized) {
-      in_state.Initialize(expr);
-    }
     auto& chunk = state->intermediate_chunk;
     chunk.Reset();
     auto& left = chunk.data[0];
@@ -187,6 +190,10 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
       return;
     }
 
+    auto& in_state = downCast<InState>(*state);
+    if (!in_state.initialized) {
+      in_state.Initialize(expr);
+    }
     if (in_state.use_set &&
         left.GetVectorType() != VectorType::CONSTANT_VECTOR) {
       Vector left_keys(LogicalType::BLOB, count);
@@ -247,6 +254,7 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
       result.Reference(intermediate);
     }
   } else if (expression_type == ExpressionType::OPERATOR_COALESCE) {
+    SDB_ASSERT(!sel || FlatVector::GetCapacity(result) >= STANDARD_VECTOR_SIZE);
     auto& coalesce_state = downCast<CoalesceState>(*state);
     coalesce_state.Reserve(count);
     auto& sel_a = coalesce_state.sel_a;

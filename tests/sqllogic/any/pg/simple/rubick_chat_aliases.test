@@ -1,0 +1,31 @@
+statement ok
+CREATE TABLE all_chat(round INT PRIMARY KEY, tips JSON);
+
+statement count 3
+INSERT INTO all_chat VALUES
+    (1, '{"Pud\u0067e":"hook","Pudge":"miss","Chincho\u0070a":[3, 2, 2]}'),
+    (2, '{"\u0052iki":null,"Rubick":{"stolen": "hook"},"Pud\u0067e":322}'),
+    (3, '{}');
+
+query
+SELECT round, key AS hero, value AS ping
+FROM all_chat CROSS JOIN LATERAL json_each_text(tips)
+ORDER BY round, hero, ping;
+----
+round	hero	ping
+1	Chinchopa	[3, 2, 2]
+1	Pudge	hook
+1	Pudge	miss
+2	Pudge	322
+2	Riki	NULL
+2	Rubick	{"stolen": "hook"}
+
+query
+SELECT round, tips #>> '{Chinchopa,-1}' AS last_tip,
+       tips #>> '{Chinchopa,-4}' AS missing, tips #>> '{Rubick,stolen}' AS stolen
+FROM all_chat ORDER BY round;
+----
+round	last_tip	missing	stolen
+1	2	NULL	NULL
+2	NULL	NULL	hook
+3	NULL	NULL	NULL

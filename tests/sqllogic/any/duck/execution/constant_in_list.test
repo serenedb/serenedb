@@ -1,0 +1,160 @@
+query
+SELECT id,
+       k IN ('customer-00000001', 'customer-00000002', 'small',
+             'customer-00000001', 'customer-00000004', NULL) AS included,
+       k NOT IN ('customer-00000001', 'customer-00000002', 'small',
+                 'customer-00000001', 'customer-00000004', '') AS excluded
+FROM (VALUES (1, NULL), (2, 'customer-00000001'), (3, 'customer-00000003'),
+             (4, 'customer-00000004'), (5, 'small'), (6, '')) t(id, k)
+ORDER BY id;
+----
+id	included	excluded
+1	NULL	NULL
+2	t	f
+3	NULL	t
+4	t	f
+5	t	f
+6	NULL	f
+
+query
+SELECT count(*) FILTER (WHERE hit) AS hits, count(*) FILTER (WHERE NOT hit) AS misses,
+       count(*) FILTER (WHERE hit IS NULL) AS unknowns
+FROM (
+  SELECT CASE WHEN i % 4 = 0 THEN NULL ELSE 'customer-0000000' || (i % 4)::VARCHAR END
+         IN ('customer-00000001', 'customer-00000003', 'customer-00000004', 'customer-00000005',
+             'customer-00000006', 'customer-00000007', 'customer-00000008', 'customer-00000009',
+             'customer-00000010', 'customer-00000011', 'customer-00000012', 'customer-00000013',
+             'customer-00000014', 'customer-00000015', 'customer-00000016', 'customer-00000017') AS hit
+  FROM range(4097) t(i)
+) q;
+----
+hits	misses	unknowns
+2048	1024	1025
+
+query
+SELECT id,
+       CASE WHEN id % 2 = 1 THEN k IN (true, NULL, true, true, true, true)
+            ELSE k NOT IN (false, NULL, false, false, false, false) END AS matched
+FROM (VALUES (1, true), (2, false), (3, false), (4, true), (5, NULL)) t(id, k)
+ORDER BY id;
+----
+id	matched
+1	t
+2	f
+3	NULL
+4	NULL
+5	NULL
+
+query
+SELECT id,
+       CASE WHEN id % 2 = 0 THEN NULL
+            ELSE k IN (1.25, 2.5, 3.75, 4.5, 5.25, 6.0) END AS included
+FROM (VALUES (1, 1.25::DOUBLE), (2, 2.5), (3, 5.0), (4, NULL), (5, 6.0)) t(id, k)
+ORDER BY id;
+----
+id	included
+1	t
+2	NULL
+3	f
+4	NULL
+5	t
+
+query
+SELECT id, k IN (1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31,
+                 33, 35, 37, 39, 41, 43, 45, 47, 49, 51, 53, 55, 57, 59, 61, 63) AS included
+FROM (VALUES (1, NULL), (2, 1), (3, 32), (4, 63), (5, 64)) t(id, k)
+ORDER BY id;
+----
+id	included
+1	NULL
+2	t
+3	f
+4	t
+5	f
+
+statement ok
+SET disabled_optimizers = 'in_clause';
+
+query
+SELECT id, k IN (2) AS hit, k NOT IN (NULL::INTEGER) AS absent, k IN (other) AS same
+FROM (VALUES (1, NULL, 1), (2, 2, 2), (3, 3, 2), (4, 2, NULL)) t(id, k, other)
+ORDER BY id;
+----
+id	hit	absent	same
+1	NULL	NULL	NULL
+2	t	NULL	t
+3	f	NULL	f
+4	t	NULL	NULL
+
+query
+SELECT id, CASE WHEN s <> 'bad' THEN s::INTEGER IN (1, 3, 5, 7, 9, 11) END AS hit
+FROM (VALUES (1, 'bad'), (2, '5'), (3, '8'), (4, NULL)) t(id, s)
+ORDER BY id;
+----
+id	hit
+1	NULL
+2	t
+3	f
+4	NULL
+
+statement ok
+CREATE SEQUENCE constant_in_calls;
+
+query
+SELECT count(*) FILTER (WHERE hit) AS hits
+FROM (
+  SELECT CASE WHEN i % 2 = 0 THEN nextval('constant_in_calls') IN (1, 2, 3, 4, 5, NULL) END AS hit
+  FROM range(12) t(i)
+) t;
+----
+hits
+5
+
+query
+SELECT currval('constant_in_calls') AS calls;
+----
+calls
+6
+
+statement ok
+DROP SEQUENCE constant_in_calls;
+
+query
+SELECT id, k NOT IN (1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31,
+                     33, 35, 37, 39, 41, 43, 45, 47, 49, 51, 53, 55, 57, 59, 61, 63, NULL) AS excluded
+FROM (VALUES (1, NULL), (2, 1), (3, 32), (4, 63), (5, 64)) t(id, k)
+ORDER BY id;
+----
+id	excluded
+1	NULL
+2	f
+3	NULL
+4	f
+5	NULL
+
+query
+SELECT id, k IN (1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, other) AS included
+FROM (VALUES (1, 1, NULL), (2, 2, 2), (3, 2, 4), (4, 2, NULL), (5, NULL, 5)) t(id, k, other)
+ORDER BY id;
+----
+id	included
+1	t
+2	t
+3	f
+4	NULL
+5	NULL
+
+query
+SELECT id, k IN ([1], [3], [5], [7], [9], [11], [13], [15],
+                 [17], [19], [21], [23], [25], [27], [29], [31]) AS included
+FROM (VALUES (1, [1]), (2, [2]), (3, [31]), (4, NULL)) t(id, k)
+ORDER BY id;
+----
+id	included
+1	t
+2	f
+3	t
+4	NULL
+
+statement ok
+RESET disabled_optimizers;

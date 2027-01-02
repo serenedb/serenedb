@@ -1,0 +1,60 @@
+control substitution on
+
+statement ok
+CREATE TABLE readings AS
+SELECT i::INTEGER AS i,
+       CASE WHEN i % 11 > 0 THEN (i * 7919 % 97)::INTEGER END AS v,
+       CASE WHEN i % 13 > 0 THEN (i * 7919 % 1009)::DOUBLE / 8 END AS d,
+       CASE WHEN i % 7 > 0 THEN 'reading number ' || (i * 31 % 53) END AS s
+FROM range(3000) t(i);
+
+foreach jump 1 300
+
+query
+WITH framed AS (
+    SELECT i,
+           quantile_disc(v, 0.1) OVER w AS low,
+           quantile_disc(v, -0.1) OVER w AS high,
+           quantile_cont(v, -0.35) FILTER (WHERE i % 3 > 0) OVER w AS between_values,
+           quantile_disc(s, [-0.9, -0.2, -0.5]) OVER w AS texts,
+           quantile_cont(d, [0.9, 0.2, 0.5, 0.2]) OVER w AS rising,
+           quantile_cont(d, [-0.9, 0, -0.5]) OVER w AS falling,
+           median(d) OVER w AS middle,
+           mad(d) FILTER (WHERE i % 3 > 0) OVER w AS spread
+    FROM readings
+    WINDOW w AS (
+        ORDER BY i
+        ROWS BETWEEN 20 + (i * 7919) % ${jump} PRECEDING AND 10 + (i * 104729) % ${jump} FOLLOWING
+        EXCLUDE CURRENT ROW
+    )
+), joined AS (
+    SELECT f.i,
+           quantile_disc(r.v, 0.1) AS low,
+           quantile_disc(r.v, -0.1) AS high,
+           quantile_cont(r.v, -0.35) FILTER (WHERE r.i % 3 > 0) AS between_values,
+           quantile_disc(r.s, [-0.9, -0.2, -0.5]) AS texts,
+           quantile_cont(r.d, [0.9, 0.2, 0.5, 0.2]) AS rising,
+           quantile_cont(r.d, [-0.9, 0, -0.5]) AS falling,
+           median(r.d) AS middle,
+           mad(r.d) FILTER (WHERE r.i % 3 > 0) AS spread
+    FROM readings f
+    JOIN readings r
+      ON r.i BETWEEN f.i - 20 - (f.i * 7919) % ${jump} AND f.i + 10 + (f.i * 104729) % ${jump}
+     AND r.i <> f.i
+    GROUP BY f.i
+)
+SELECT count(*) AS compared,
+       count(*) FILTER (WHERE f.low IS DISTINCT FROM j.low) AS low,
+       count(*) FILTER (WHERE f.high IS DISTINCT FROM j.high) AS high,
+       count(*) FILTER (WHERE f.between_values IS DISTINCT FROM j.between_values) AS between_values,
+       count(*) FILTER (WHERE f.texts IS DISTINCT FROM j.texts) AS texts,
+       count(*) FILTER (WHERE f.rising IS DISTINCT FROM j.rising) AS rising,
+       count(*) FILTER (WHERE f.falling IS DISTINCT FROM j.falling) AS falling,
+       count(*) FILTER (WHERE f.middle IS DISTINCT FROM j.middle) AS middle,
+       count(*) FILTER (WHERE f.spread IS DISTINCT FROM j.spread) AS spread
+FROM framed f JOIN joined j USING (i);
+----
+compared	low	high	between_values	texts	rising	falling	middle	spread
+3000	0	0	0	0	0	0	0	0
+
+endloop

@@ -29,8 +29,7 @@ FetchBackward <- 'BACKWARD' FetchAmount?
 FetchRows <- FetchAmount
 FetchAmount <- FetchAll / FetchCount
 FetchAll <- 'ALL'
-FetchCount <- ZoneSign? NumberLiteral
+FetchCount <- PlusOrMinus? NumberLiteral
 
 CloseCursorStatement <- 'CLOSE' CloseTarget
-CloseTarget <- CloseAll / ColId
-CloseAll <- 'ALL'
+CloseTarget <- AllNames / ColId

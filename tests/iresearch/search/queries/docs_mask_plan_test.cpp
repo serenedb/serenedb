@@ -192,6 +192,38 @@ std::vector<Query> Queries() {
     }
     queries.push_back({"bucket_prefix", std::move(filter), std::move(parts)});
   }
+  const auto either = [](irs::TermClause one, irs::TermClause other) {
+    auto any = std::make_unique<irs::BooleanFilter>();
+    any->Add(std::move(one), irs::Occur::Should);
+    any->Add(std::move(other), irs::Occur::Should);
+    any->SetMinShouldMatch(1);
+    return any;
+  };
+  const auto all_of =
+    [&](std::string name,
+        std::vector<irs::TermClause> terms) -> irs::BooleanFilter& {
+    auto filter = std::make_unique<irs::BooleanFilter>();
+    for (auto& term : terms) {
+      filter->Add(std::move(term), irs::Occur::Must);
+    }
+    auto& added = *filter;
+    queries.push_back({std::move(name), std::move(filter)});
+    return added;
+  };
+  const auto few = Clause(kBucket, "9390");
+  const auto removed = Clause(kBucket, "7");
+  const auto third = Clause(kThird, "y");
+  const auto rare = Clause(kRare, "y");
+  const auto half = Clause(kHalf, "y");
+  all_of("few_and_third", {few, third});
+  all_of("removed_and_third", {removed, third});
+  all_of("few_and_third_and_half", {few, third, half});
+  all_of("few_and_third_not_rare", {few, third}).Add(rare, irs::Occur::MustNot);
+  all_of("few_and_either", {few}).Add(either(third, rare), irs::Occur::Must);
+  all_of("few_and_half_and_either", {few, half})
+    .Add(either(third, rare), irs::Occur::Must);
+  all_of("few_or_removed_and_third", {third})
+    .Add(either(few, removed), irs::Occur::Must);
   return queries;
 }
 

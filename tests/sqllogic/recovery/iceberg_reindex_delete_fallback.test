@@ -117,13 +117,13 @@ statement ok
 REINDEX INDEX fog_idx;
 
 statement ok
-SET sdb_faults = 'connector::ScanBind';
+SET GLOBAL sdb_faults = 'connector::ScanBind';
 
 statement ok
 REINDEX INDEX replay;
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT source, list(id ORDER BY id) AS survivors FROM (

@@ -16,7 +16,7 @@ statement ok
 SET debug_verification_mode = 'verify_vectors';
 
 statement ok
-SET sdb_faults = 'verify_vector_shredded_vector';
+SET GLOBAL sdb_faults = 'verify_vector_shredded_vector';
 
 query
 SELECT tick, (loadout.hero)::VARCHAR AS hero, (loadout.kills)::INTEGER AS kills,
@@ -50,7 +50,7 @@ Pudge	{322}
 Rubick	{1,NULL,3}
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 RESET debug_verification_mode;

@@ -140,12 +140,11 @@ static JSONBuildValue* BuildNodeJSON(JSONBuilder& builder, RenderTree& tree,
     JSONBuilder::Add(*detail, "key",
                      builder.String(RenderTree::DisplayKey(key)));
     auto values = builder.Array();
-    std::vector<std::string_view> lines =
-      absl::StrSplit(value, '\n', absl::SkipEmpty());
-    if (lines.empty()) {
-      lines.push_back(value);
+    const auto lines = absl::StrSplit(value, '\n', absl::SkipEmpty());
+    if (lines.begin() == lines.end()) {
+      JSONBuilder::Append(*values, builder.String(value));
     }
-    for (auto line : lines) {
+    for (const std::string_view line : lines) {
       JSONBuilder::Append(*values, builder.String(line));
     }
     JSONBuilder::Add(*detail, "values", values);

@@ -402,10 +402,13 @@ void ColFilterChain::OrderFilters() {
   if (timed.size() > 1) {
     // The learned order survives rebinding onto the next segment as long as
     // the active filter count is unchanged.
-    absl::c_stable_sort(timed, [&](uint32_t lhs, uint32_t rhs) {
-      return duckdb::ExpressionHeuristics::Cost(*_cols[lhs].filter) <
-             duckdb::ExpressionHeuristics::Cost(*_cols[rhs].filter);
-    });
+    if (absl::c_none_of(
+          timed, [&](uint32_t i) { return _cols[i].state->can_throw; })) {
+      absl::c_stable_sort(timed, [&](uint32_t lhs, uint32_t rhs) {
+        return duckdb::ExpressionHeuristics::Cost(*_cols[lhs].filter) <
+               duckdb::ExpressionHeuristics::Cost(*_cols[rhs].filter);
+      });
+    }
     if (!_adaptive || _adaptive->GetPermutation().size() != timed.size()) {
       _adaptive = std::make_unique<duckdb::AdaptiveFilter>(
         duckdb::FilterOrder::AsGiven(timed.size()));

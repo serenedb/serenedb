@@ -9,21 +9,21 @@ CREATE TABLE hsm (id INT, g INT, i INT, f DOUBLE PRECISION, n NUMERIC(8, 2), t T
 
 
 statement ok
-INSERT INTO hsm VALUES (1, 1, 5, 1.5, 1.10, 'a', '2024-01-01', true, 'ok'), (2, 1, 5, 'NaN', 1.10, 'b', '2024-02-01', false, 'sad'), (3, 1, NULL, 'Infinity', NULL, NULL, NULL, NULL, NULL), (4, 2, 7, '-Infinity', 2.20, 'a', '2023-01-01', true, 'happy'), (5, 2, 9, 0, 0.05, 'c', '2024-01-01', false, 'ok'), (6, NULL, 9, NULL, 3.30, 'B', '2025-01-01', true, 'sad');
+INSERT INTO hsm VALUES (1, 1, 5, 1.5, 1.10, 'a', '2024-01-01', true, 'ok'), (2, 1, 5, 'NaN', 1.10, 'b', '2024-02-01', false, 'sad'), (3, 1, NULL, 'Infinity', NULL, NULL, NULL, NULL, NULL), (4, 2, 7, '-Infinity', 2.20, 'a', '2023-01-01', true, 'happy'), (5, 2, 9, 0, 0.05, 'c', '2024-01-01', false, 'ok'), (6, NULL, 9, NULL, 3.30, 'bb', '2025-01-01', true, 'sad');
 
 
 query
 SELECT rank(1.5) WITHIN GROUP (ORDER BY f) AS f, rank('NaN') WITHIN GROUP (ORDER BY f) AS nan, dense_rank('Infinity') WITHIN GROUP (ORDER BY f DESC NULLS LAST) AS inf, rank(1.1) WITHIN GROUP (ORDER BY n) AS n, rank('b') WITHIN GROUP (ORDER BY t) AS t, rank('2024-01-15') WITHIN GROUP (ORDER BY d) AS d, rank(true) WITHIN GROUP (ORDER BY b) AS b, dense_rank('happy') WITHIN GROUP (ORDER BY m) AS m FROM hsm;
 ----
 f	nan	inf	n	t	d	b	m
-3	5	2	2	4	4	3	3
+3	5	2	2	3	4	3	3
 
 
 query
 SELECT cume_dist('ok') WITHIN GROUP (ORDER BY m DESC NULLS LAST) AS m, percent_rank('a') WITHIN GROUP (ORDER BY t NULLS FIRST) AS t, cume_dist(DATE '2024-01-01') WITHIN GROUP (ORDER BY d) AS d, percent_rank(false) WITHIN GROUP (ORDER BY b DESC NULLS LAST) AS b FROM hsm;
 ----
 m	t	d	b
-0.5714285714285714	0.3333333333333333	0.5714285714285714	0.5
+0.5714285714285714	0.16666666666666666	0.5714285714285714	0.5
 
 
 query

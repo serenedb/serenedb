@@ -57,12 +57,12 @@ DROP TABLE lineitem;
 statement ok
 CREATE VIEW lineitem as SELECT * FROM parquet_scan('s3://test-bucket/${__DATABASE__}/lineitem_sf1_partitioned/*/*/*.parquet', HIVE_PARTITIONING=1);
 
-loop i 1 9
+loop i 1 10
 
 query
 PRAGMA tpch(${i})
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q0${i}.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf1/q0${i}.csv
 
 endloop
 
@@ -71,6 +71,6 @@ loop i 10 23
 query
 PRAGMA tpch(${i})
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q${i}.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf1/q${i}.csv
 
 endloop

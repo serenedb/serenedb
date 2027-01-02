@@ -398,8 +398,12 @@ void NoteKeys(ScanGlobalState& g, const LeastKeys& found) {
 
 void NoteSegments(ScanGlobalState& g, LeastKeys least) {
   for (const auto seg : g.segment_order) {
-    const auto key = SegmentKey(g, seg);
-    if (HoldsItsKeys(g, seg, OrderColumn(g, seg)) && !IsNullKey(g, key)) {
+    const auto* column = OrderColumn(g, seg);
+    if (!HoldsItsKeys(g, seg, column)) {
+      continue;
+    }
+    const auto key = OrderKey(g, column->MergedStatistics());
+    if (!IsNullKey(g, key)) {
       least.Add(key);
     }
   }

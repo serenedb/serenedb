@@ -83,10 +83,8 @@ void RowGroupPruner::OrderFewGroups(LogicalOperator& op) const {
     return;
   }
   const auto groups = aggregate.EstimateCardinality(context);
-  const auto first =
-    FindGroupLimitOrder(context, aggregate,
-                        static_cast<double>(limit.GetIndex()) /
-                          static_cast<double>(std::max<idx_t>(groups, 1)));
+  const auto first = FindGroupLimitOrder(
+    context, aggregate, PartOfGroups(limit.GetIndex(), groups));
   if (first.row_groups == 0) {
     return;
   }

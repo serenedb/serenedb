@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <algorithm>
+
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "server/execution/join/filter_pushdown.hpp"
 #include "server/execution/scan/row_group_order_options.hpp"
@@ -47,6 +49,10 @@ class RowGroupPruner {
                         const BoundColumnRefExpression& key,
                         OrderType order_type, OrderByNullType null_order,
                         idx_t limit);
+  static double PartOfGroups(idx_t limit, idx_t groups) {
+    return static_cast<double>(limit) /
+           static_cast<double>(std::max<idx_t>(groups, 1));
+  }
   static GroupLimitOrder FindGroupLimitOrder(ClientContext& context,
                                              LogicalAggregate& aggregate,
                                              double needed_part);

@@ -17,9 +17,12 @@ namespace duckdb {
 namespace {
 
 template<typename REDUCE_OP>
+struct BoolOperation : public ReduceAggregate<REDUCE_OP> {};
+
+template<typename REDUCE_OP>
 AggregateFunction MakeBoolAggregate() {
   auto result = AggregateFunction::UnaryAggregate<ReduceState<bool>, bool, bool,
-                                                  ReduceAggregate<REDUCE_OP>>(
+                                                  BoolOperation<REDUCE_OP>>(
     LogicalType::BOOLEAN, LogicalType::BOOLEAN, "arg");
   result.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
   result.SetDistinctDependent(

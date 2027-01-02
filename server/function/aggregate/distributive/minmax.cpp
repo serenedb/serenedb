@@ -38,6 +38,9 @@
 namespace duckdb {
 namespace {
 
+struct MinOperation : public ReduceAggregate<Min> {};
+struct MaxOperation : public ReduceAggregate<Max> {};
+
 template<typename T, typename OP>
 AggregateFunction GetPlainMinMax(const LogicalType& type) {
   AggregateFunction function =
@@ -143,6 +146,8 @@ struct StringMinMaxBase {
 
 template<typename COMPARE>
 struct StringMinMaxOperation : public StringMinMaxBase {
+  static constexpr bool READS_ROWS_ONCE = true;
+
   static sel_t Rank(sel_t entry) {
     return std::is_same_v<COMPARE, LessThan> ? 0 - entry : entry;
   }
@@ -155,21 +160,15 @@ struct StringMinMaxOperation : public StringMinMaxBase {
     }
   }
 
-  template<typename INPUT_TYPE, typename STATE, typename OP>
+  template<typename INPUT_TYPE, typename STATE, typename OP, typename ROWS>
   static void ClusteredOp(STATE& state, const INPUT_TYPE* texts,
-                          AggregateUnaryInput& input, const sel_t* rows,
-                          const SelectionVector& entries,
-                          const ValidityMask& validity, idx_t begin,
-                          idx_t end) {
+                          AggregateUnaryInput& input, const ROWS& rows) {
     const INPUT_TYPE* best = nullptr;
-    for (auto i = begin; i < end; ++i) {
-      const auto entry = entries.get_index(rows ? rows[i] : i);
-      if (validity.RowIsValid(entry) &&
-          (!best ||
-           COMPARE::template Operation<INPUT_TYPE>(texts[entry], *best))) {
-        best = &texts[entry];
+    rows.VisitValid(0, [&](idx_t row) {
+      if (!best || COMPARE::template Operation<INPUT_TYPE>(texts[row], *best)) {
+        best = &texts[row];
       }
-    }
+    });
     if (best) {
       OP::template Operation<INPUT_TYPE, STATE, OP>(state, *best, input);
     }
@@ -375,12 +374,12 @@ AggregateFunction GetMinMaxOperator(const std::string& name) {
 }  // namespace
 
 AggregateFunction MinFunction::GetFunction() {
-  return GetMinMaxOperator<ReduceAggregate<Min>, MinOperationString,
+  return GetMinMaxOperator<MinOperation, MinOperationString,
                            MinOperationVector>("min");
 }
 
 AggregateFunction MaxFunction::GetFunction() {
-  return GetMinMaxOperator<ReduceAggregate<Max>, MaxOperationString,
+  return GetMinMaxOperator<MaxOperation, MaxOperationString,
                            MaxOperationVector>("max");
 }
 
@@ -398,30 +397,32 @@ struct MinMaxNState {
 
 template<typename STATE>
 struct MinMaxNRows {
+  using KEY = STATE::VAL_TYPE::TYPE;
+
   MinMaxNRows(Vector inputs[], AggregateInputData& aggr_input)
     : allocator(aggr_input.allocator) {
-    STATE::VAL_TYPE::PrepareData(inputs[0], extra_state, values, true);
+    STATE::VAL_TYPE::PrepareData(inputs[0], extra_state, keys, true);
     inputs[1].ToUnifiedFormat(counts);
   }
 
   void Insert(STATE& state, const idx_t row) {
-    const auto idx = values.sel->get_index(row);
-    if (!values.validity.RowIsValid(idx)) {
+    const auto idx = keys.sel->get_index(row);
+    if (!keys.validity.RowIsValid(idx)) {
       return;
     }
     if (!state.best.IsInitialized()) {
       MinMaxNOperation::InitializeState(state, counts, row, "MIN/MAX");
     }
-    const auto value = STATE::VAL_TYPE::Create(values, idx);
-    if (!state.best.Rejects(value)) {
-      state.best.Insert(allocator, value);
+    const auto key = STATE::VAL_TYPE::Create(keys, idx);
+    if (!state.best.Rejects(key)) {
+      state.best.Insert(allocator, key);
     }
   }
 
   ArenaAllocator& allocator;
   STATE::VAL_TYPE::EXTRA_STATE extra_state =
     STATE::VAL_TYPE::CreateExtraState();
-  UnifiedVectorFormat values;
+  UnifiedVectorFormat keys;
   UnifiedVectorFormat counts;
 };
 

@@ -13,17 +13,24 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
+#include <optional>
 #include <type_traits>
 #include <utility>
 
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/types/statistics/numeric_sum.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/vector/validity_range.hpp"
 #include "iresearch/vector/vector.hpp"
+#include "server/execution/aggregate/clustered.hpp"
+#include "server/function/aggregate/distributive_function_utils.hpp"
 #include "server/function/aggregate_state.hpp"
 #include "server/function/aggregate_state_layout.hpp"
 
@@ -292,6 +299,118 @@ struct BaseSumOperation {
     ADDOP::template AddConstant<STATE, INPUT_TYPE>(state, input, count);
   }
   static bool IgnoreNull() { return true; }
+};
+
+template<typename STATEOP, typename ADDOP>
+struct ClusteredSumOperation : public BaseSumOperation<STATEOP, ADDOP>,
+                               public ClusteredStateCopy {
+  template<typename INPUT_TYPE, typename STATE, typename OP, typename ROWS>
+  static void ClusteredOp(STATE& state, const INPUT_TYPE* values,
+                          AggregateUnaryInput& input, const ROWS& rows) {
+    if constexpr (SUMMABLE<INPUT_TYPE> && std::is_integral_v<INPUT_TYPE>) {
+      constexpr bool FITS = std::is_same_v<decltype(state.value), int64_t>;
+      if (FITS || rows.count >= ClusteredAggr::RUNLENGTH_THRESHOLD) {
+        std::conditional_t<FITS, Int64Sum, ValueSum<INPUT_TYPE>> sum;
+        STATEOP::AddValues(state, AddRows(sum, values, rows));
+        AddSum(state.value, sum.Total());
+        return;
+      }
+    }
+    if constexpr (std::is_same_v<INPUT_TYPE, hugeint_t> && ROWS::CONSECUTIVE) {
+      if (rows.count >= ClusteredAggr::LONG_RUN) {
+        ValueSum<INPUT_TYPE> sum;
+        const auto count = AddRows(sum, values, rows);
+        if (const auto total = sum.Total()) {
+          STATEOP::AddValues(state, count);
+          AddSum(state.value, *total);
+          return;
+        }
+      }
+    }
+    ClusteredStateCopy::ClusteredOp<INPUT_TYPE, STATE, OP>(state, values, input,
+                                                           rows);
+  }
+
+  template<typename INPUT_TYPE, typename STATE>
+    requires(std::is_same_v<ADDOP, AddToHugeint> &&
+             std::is_integral_v<INPUT_TYPE>)
+  static void ClusteredDictionaryOp(const UnifiedVectorFormat& format,
+                                    const ClusteredAggr& clustered,
+                                    const int64_t* values) {
+    const auto* const entries = format.sel->data();
+    const auto& validity = format.validity;
+    clustered.VisitRuns([&](data_ptr_t state_ptr, const auto& rows) {
+      auto& state = *reinterpret_cast<STATE*>(state_ptr);
+      int64_t sum = 0;
+      idx_t count = rows.count;
+      if (STATEOP::COUNTS_VALUES && validity.CanHaveNull()) {
+        count = 0;
+        for (idx_t i = 0; i < rows.count; i++) {
+          const auto entry = entries[rows[i]];
+          sum += values[entry];
+          count += validity.RowIsValidUnsafe(entry);
+        }
+      } else {
+        for (idx_t i = 0; i < rows.count; i++) {
+          sum += values[entries[rows[i]]];
+        }
+      }
+      if constexpr (!STATEOP::COUNTS_VALUES) {
+        if (sum == 0 && !state.is_set && validity.CanHaveNull()) {
+          count = 0;
+          for (idx_t i = 0; i < rows.count && count == 0; i++) {
+            count = validity.RowIsValidUnsafe(entries[rows[i]]);
+          }
+        }
+      }
+      STATEOP::AddValues(state, count);
+      state.value = Hugeint::Add(state.value, sum);
+    });
+  }
+
+ private:
+  template<typename SUM, typename T, typename ROWS>
+  IRS_FORCE_INLINE static idx_t AddRows(SUM& sum, const T* values,
+                                        const ROWS& rows) {
+    if constexpr (ROWS::CONSECUTIVE) {
+      if (rows.count >= ClusteredAggr::LONG_RUN) {
+        sum =
+          AddUpValues<SUM>(values, *rows.validity, rows[0], rows[rows.count]);
+        return rows.CountValid();
+      }
+    }
+    idx_t count = 0;
+    rows.VisitValid(0, [&](idx_t row) {
+      sum.Add(values[row]);
+      ++count;
+    });
+    return count;
+  }
+
+  static void AddSum(hugeint_t& value, const hugeint_t& sum) {
+    value = Hugeint::Add(value, sum);
+  }
+
+  static void AddSum(int64_t& value, int64_t sum) { value += sum; }
+};
+
+template<typename STATEOP>
+struct ClusteredKahanOperation : public BaseSumOperation<STATEOP, KahanAdd>,
+                                 public ClusteredStateCopy {
+  template<typename INPUT_TYPE, typename STATE, typename OP, typename ROWS>
+  static void ClusteredOp(STATE& state, const INPUT_TYPE* values,
+                          AggregateUnaryInput& input, const ROWS& rows) {
+    if constexpr (ROWS::CONSECUTIVE) {
+      if (rows.count >= ClusteredAggr::LONG_RUN &&
+          rows.CountValid() == rows.count) {
+        STATEOP::AddValues(state, rows.count);
+        KahanAddRun(values + rows[0], rows.count, state.value, state.err);
+        return;
+      }
+    }
+    ClusteredStateCopy::ClusteredOp<INPUT_TYPE, STATE, OP>(state, values, input,
+                                                           rows);
+  }
 };
 
 template<typename STATEOP>

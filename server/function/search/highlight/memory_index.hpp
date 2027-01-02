@@ -20,35 +20,55 @@
 
 #pragma once
 
-#include <atomic>
+#include <cstdint>
 #include <memory>
-#include <string>
+#include <vector>
 
-#include "iresearch/index/segment/session.hpp"
-#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/analysis/token_sink.hpp"
+#include "iresearch/index/inverter/columnar_flush.hpp"
+#include "iresearch/index/inverter/fields_inverter.hpp"
+#include "iresearch/search/filters/filter.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "server/execution/index_scan/offsets_collector.hpp"
 
 namespace sdb::connector::highlight {
 
-class MemoryIndex {
+class LightweightMemoryIndex final : private irs::TokenConsumer {
  public:
-  MemoryIndex();
+  static LightweightMemoryIndex Create(
+    std::shared_ptr<const irs::Filter> filter, irs::field_id id);
 
-  template<typename WriteDocs>
-  irs::WrittenSegment IndexChunk(size_t row_count, WriteDocs&& write_docs) {
-    irs::SegmentSession session{_directory, {}, _ids, {}};
-    session.SetHot(irs::NextSegmentId(_ids));
-    {
-      auto doc = session.Insert(static_cast<irs::doc_id_t>(row_count));
-      doc.NextFieldBatch();
-      write_docs(doc);
-    }
-    return session.Seal();
-  }
+  irs::TokenSink& Begin(const irs::TokenTraits& traits);
+  void Write(uint32_t count, size_t limit, duckdb::Vector& result);
 
  private:
-  duckdb::MemoryFileSystem _fs;
-  std::shared_ptr<const irs::SegmentDirectory> _directory;
-  std::atomic_uint64_t _ids{0};
+  LightweightMemoryIndex(std::shared_ptr<const irs::Filter> filter,
+                         irs::field_id id, irs::TermPredicate::ptr predicate,
+                         irs::bytes_view lower);
+
+  void Consume(irs::TokenBatch& batch, irs::DocRuns runs) final;
+  void MatchTerms();
+  void Prepare(uint32_t count);
+
+  struct Cursor {
+    uint32_t at;
+    uint32_t end;
+    uint32_t next;
+  };
+
+  std::shared_ptr<const irs::Filter> _filter;
+  irs::TermPredicate::ptr _predicate;
+  irs::bytes_view _lower;
+  irs::FieldsInverter _fields;
+  irs::FieldInverter* _field = nullptr;
+  irs::TokenSink _sink;
+  irs::ScatterScratch _scratch;
+  irs::ScatteredField _rows;
+  std::vector<Cursor> _terms;
+  std::vector<uint32_t> _heads;
+  FieldState _positional;
+  std::vector<HitRange> _hits;
+  irs::field_id _id;
 };
 
 }  // namespace sdb::connector::highlight

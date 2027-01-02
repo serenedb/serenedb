@@ -118,6 +118,7 @@ add_library(
     function/scalar/string/utf8_boundary_test.cpp
     function/scalar/string/utf8_test.cpp
     function/scalar/timestamptz/time_zone_input_test.cpp
+    function/search/memory_index_test.cpp
     function/search/minhash_utils_test.cpp
     function/search/ts_query_codec_test.cpp
     function/spatial/geometry_vertices_test.cpp

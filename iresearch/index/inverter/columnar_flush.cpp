@@ -69,19 +69,6 @@ class LogColumnReader {
   field_id _field;
 };
 
-template<typename T>
-IRS_FORCE_INLINE void Put(T* const* blocks, uint64_t i,
-                          std::type_identity_t<T> value) noexcept {
-  blocks[i >> ScatterScratch::kBlockShift][i & ScatterScratch::kBlockMask] =
-    value;
-}
-
-template<typename T>
-IRS_FORCE_INLINE T Get(T* const* blocks, uint64_t i) noexcept {
-  return blocks[i >> ScatterScratch::kBlockShift]
-               [i & ScatterScratch::kBlockMask];
-}
-
 constexpr uint64_t Joined(uint32_t high, uint32_t low) noexcept {
   return uint64_t{high} << 32 | low;
 }
@@ -139,8 +126,8 @@ void ScatteredField::RemapLogDocs(const DocOrder& order) {
     bool sorted = true;
     doc_id_t prev = 0;
     for (auto i = begin; i != end; ++i) {
-      const auto doc = order.NewDoc(Get(docs, i));
-      Put(docs, i, doc);
+      const auto doc = order.NewDoc(PostingRows::At(docs, i));
+      PostingRows::At(docs, i) = doc;
       sorted = sorted && prev <= doc;
       prev = doc;
     }
@@ -150,16 +137,21 @@ void ScatteredField::RemapLogDocs(const DocOrder& order) {
     if constexpr (kLayout == TokenLayout::Terms) {
       SortOccurrences(
         _s->sorted_docs, begin, end, ordering::OneWord{std::identity{}},
-        [&](uint64_t i) { return static_cast<uint32_t>(Get(docs, i)); },
-        [&](uint64_t i, uint32_t doc) { Put(docs, i, doc); });
+        [&](uint64_t i) {
+          return static_cast<uint32_t>(PostingRows::At(docs, i));
+        },
+        [&](uint64_t i, uint32_t doc) { PostingRows::At(docs, i) = doc; });
     } else if constexpr (kLayout == TokenLayout::TermsPos) {
       SortOccurrences(
         _s->sorted_positions, begin, end,
         ByDoc{ordering::OneWord{std::identity{}}},
-        [&](uint64_t i) { return Joined(Get(docs, i), Get(positions, i)); },
+        [&](uint64_t i) {
+          return Joined(PostingRows::At(docs, i),
+                        PostingRows::At(positions, i));
+        },
         [&](uint64_t i, uint64_t doc_pos) {
-          Put(docs, i, HighOf(doc_pos));
-          Put(positions, i, LowOf(doc_pos));
+          PostingRows::At(docs, i) = HighOf(doc_pos);
+          PostingRows::At(positions, i) = LowOf(doc_pos);
         });
     } else {
       auto* const* offs_start = _s->offs_start.data();
@@ -172,15 +164,17 @@ void ScatteredField::RemapLogDocs(const DocOrder& order) {
           }}},
         [&](uint64_t i) {
           return ScatterScratch::Occurrence{
-            .doc_pos = Joined(Get(docs, i), Get(positions, i)),
-            .offsets = Joined(Get(offs_start, i), Get(offs_end, i)),
+            .doc_pos =
+              Joined(PostingRows::At(docs, i), PostingRows::At(positions, i)),
+            .offsets = Joined(PostingRows::At(offs_start, i),
+                              PostingRows::At(offs_end, i)),
           };
         },
         [&](uint64_t i, const ScatterScratch::Occurrence& occurrence) {
-          Put(docs, i, HighOf(occurrence.doc_pos));
-          Put(positions, i, LowOf(occurrence.doc_pos));
-          Put(offs_start, i, HighOf(occurrence.offsets));
-          Put(offs_end, i, LowOf(occurrence.offsets));
+          PostingRows::At(docs, i) = HighOf(occurrence.doc_pos);
+          PostingRows::At(positions, i) = LowOf(occurrence.doc_pos);
+          PostingRows::At(offs_start, i) = HighOf(occurrence.offsets);
+          PostingRows::At(offs_end, i) = LowOf(occurrence.offsets);
         });
     }
   }
@@ -322,13 +316,13 @@ IRS_FORCE_INLINE bool ScatteredField::ScatterEntry(
   const auto emit = [&](auto&& pos_of) IRS_FORCE_INLINE {
     for (uint32_t j = 0; j != entry.count; ++j) {
       const auto c = cursors[ids[j]]++;
-      Put(docs, c, doc);
+      PostingRows::At(docs, c) = doc;
       if constexpr (kPos) {
-        Put(positions, c, pos_of(j));
+        PostingRows::At(positions, c) = pos_of(j);
       }
       if constexpr (kOffs) {
-        Put(offs_start, c, starts[j]);
-        Put(offs_end, c, ends[j]);
+        PostingRows::At(offs_start, c) = starts[j];
+        PostingRows::At(offs_end, c) = ends[j];
       }
     }
   };
@@ -360,11 +354,12 @@ void ScatteredField::Scatter(const Log& log, uint64_t nocc) {
   }
 
   if (!nocc) {
+    _docs_count = 0;
     return;
   }
 
   const size_t nblocks =
-    (nocc + ScatterScratch::kBlockMask) >> ScatterScratch::kBlockShift;
+    (nocc + PostingRows::kBlockMask) >> PostingRows::kBlockShift;
   size_t next = 0;
   doc_id_t** docs = AssignBlocks(_s->docs, nblocks, next);
   uint32_t** positions = nullptr;
@@ -415,12 +410,14 @@ void ScatteredField::Scatter(const Log& log, uint64_t nocc) {
   LogColumnReader doc_tokens{log.DocTokens(), field};
   const uint64_t doc_slots = log.DocTokens().Size();
   size_t doc_idx = 0;
+  uint32_t docs_count = 0;
   uint64_t consumed = 0;
   [[maybe_unused]] uint64_t pos_consumed = 0;
   for (const auto& run : log.Runs()) {
     for (uint32_t k = 0; k < run.ndocs; ++k, ++doc_idx) {
       const doc_id_t doc = run.first_doc + k;
       const uint32_t ntokens = doc_tokens.Read();
+      docs_count += ntokens != 0;
       if constexpr (kRefs) {
         if (log.DocRef(doc_idx)) {
           if (ScatterEntry<Log>(log, log.Entries()[refs.Read()], ntokens, doc,
@@ -436,14 +433,14 @@ void ScatteredField::Scatter(const Log& log, uint64_t nocc) {
       const auto emit = [&](auto&& pos_of) {
         for (uint32_t j = 0; j < ntokens; ++j) {
           const auto c = cursors[term_ids.Read()]++;
-          Put(docs, c, doc);
+          PostingRows::At(docs, c) = doc;
           if constexpr (kPos) {
-            Put(positions, c, pos_of(j));
+            PostingRows::At(positions, c) = pos_of(j);
           }
           if constexpr (kOffs) {
             offs += delta_col.Read();
-            Put(offs_start, c, offs);
-            Put(offs_end, c, offs + len_col.Read());
+            PostingRows::At(offs_start, c) = offs;
+            PostingRows::At(offs_end, c) = offs + len_col.Read();
           }
         }
       };
@@ -463,6 +460,7 @@ void ScatteredField::Scatter(const Log& log, uint64_t nocc) {
       }
     }
   }
+  _docs_count = docs_count;
   if (doc_idx != doc_slots) [[unlikely]] {
     ThrowDesyncedLog(_field->Meta().id, "runs disagree with doc slots");
   }

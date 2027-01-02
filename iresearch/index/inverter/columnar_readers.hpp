@@ -67,7 +67,7 @@ class ColumnarTermIterator final : public TermOnlyIterator {
     auto begin = _scattered->TermBegin(first);
     for (size_t i = 0; i < n; ++i) {
       const auto end = _scattered->TermEnd(first + i);
-      if (end <= BlockEnd(begin)) [[likely]] {
+      if (end <= PostingRows::BlockEnd(begin)) [[likely]] {
         postings[i] = {.span = BlockSpan(begin, end)};
       } else {
         postings[i] = {
@@ -78,7 +78,6 @@ class ColumnarTermIterator final : public TermOnlyIterator {
           .offs_end_blocks = _offs_end,
           .begin = begin,
           .end = end,
-          .block_shift = ScatterScratch::kBlockShift,
         };
       }
       terms[i] = _scattered->TermAt(first + i).AsBytesView();
@@ -91,19 +90,13 @@ class ColumnarTermIterator final : public TermOnlyIterator {
   const FieldMeta& Meta() const noexcept { return _scattered->Field().Meta(); }
 
  private:
-  static uint64_t BlockEnd(uint64_t row) noexcept {
-    return (row & ~uint64_t{ScatterScratch::kBlockMask}) +
-           ScatterScratch::kBlockValues;
-  }
-
   PostingsSpan BlockSpan(uint64_t begin, uint64_t end) const noexcept {
-    const auto block = begin >> ScatterScratch::kBlockShift;
-    const auto off = begin & ScatterScratch::kBlockMask;
     return {
-      .docs = _docs[block] + off,
-      .pos = _pos ? _pos[block] + off : nullptr,
-      .offs_start = _offs_start ? _offs_start[block] + off : nullptr,
-      .offs_end = _offs_end ? _offs_end[block] + off : nullptr,
+      .docs = &PostingRows::At(_docs, begin),
+      .pos = _pos ? &PostingRows::At(_pos, begin) : nullptr,
+      .offs_start =
+        _offs_start ? &PostingRows::At(_offs_start, begin) : nullptr,
+      .offs_end = _offs_end ? &PostingRows::At(_offs_end, begin) : nullptr,
       .count = static_cast<size_t>(end - begin),
     };
   }

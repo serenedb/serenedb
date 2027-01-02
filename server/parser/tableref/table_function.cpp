@@ -15,7 +15,6 @@
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "server/parser/expression/function.hpp"
 
@@ -27,16 +26,6 @@ std::string TableFunctionRef::ToString() const {
     result += " WITH ORDINALITY";
   }
   return BaseToString(std::move(result), column_name_alias);
-}
-
-bool TableFunctionRef::Equals(const TableRef& other_p) const {
-  if (!TableRef::Equals(other_p)) {
-    return false;
-  }
-  auto& other = downCast<TableFunctionRef>(other_p);
-  return bind_info == other.bind_info &&
-         with_ordinality == other.with_ordinality &&
-         function->Equals(*other.function);
 }
 
 void TableFunctionRef::VerifyFunction(const Deserializer& deserializer) const {
@@ -52,19 +41,6 @@ TableFunctionRef::SerializableFunction() const {
         "Cannot serialize a table function with process-local bind input"));
   }
   return function;
-}
-
-std::unique_ptr<TableRef> TableFunctionRef::Copy() {
-  auto copy = std::make_unique<TableFunctionRef>();
-
-  copy->seen = seen;
-  copy->function = function->Copy();
-  copy->bind_info = bind_info;
-  copy->with_ordinality = with_ordinality;
-  copy->in_select_list = in_select_list;
-  CopyProperties(*copy);
-
-  return std::move(copy);
 }
 
 }  // namespace duckdb

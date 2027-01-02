@@ -64,6 +64,7 @@ class DefinitionRecorder final {
   void FoundInTree(uint32_t node, uint32_t rows_of = 0);
   void Mark(uint32_t node, const sdb::catalog::Object& object,
             sdb::catalog::Oid oid);
+  void Label(uint32_t node, const sdb::catalog::Object& type);
   void Uses(const sdb::catalog::Object& object);
 
   void Read(uint32_t node, uint32_t column);
@@ -158,6 +159,7 @@ class DefinitionRecorder final {
     uint32_t dot_call = 0;
     uint32_t rows_of = 0;
     bool in_tree = false;
+    bool is_label = false;
   };
 
   void Meets(sdb::catalog::Oid oid);

@@ -16,21 +16,19 @@
 #include <cmath>
 
 #include "iresearch/io/buffer/manager.hpp"
-#include "iresearch/types/operator/cast.hpp"
-#include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/type_util.hpp"
+#include "iresearch/types/uhugeint.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/size.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"
-#include "server/execution/expression/state.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/function/scalar/tablefilter/helpers.hpp"
-#include "server/planner/expression/function.hpp"
+#include "server/function/scalar/tablefilter/runtime_filter.hpp"
 
 namespace duckdb {
 
@@ -305,135 +303,25 @@ bool BloomFilter::ReadView::LookupOne(const uint64_t hash) const {
   return LookupBloomBuffer(buffer, hash, bitmask);
 }
 
-std::unique_ptr<FunctionData> BloomFilterFunctionData::Copy() const {
-  return std::make_unique<BloomFilterFunctionData>(
-    filter, filters_null_values, key_column_name, key_type,
-    selectivity_threshold, n_vectors_to_check);
-}
-
-bool BloomFilterFunctionData::Equals(const FunctionData& other_p) const {
-  auto& other = downCast<BloomFilterFunctionData>(other_p);
-  return filter.get() == other.filter.get() &&
-         filters_null_values == other.filters_null_values &&
-         key_column_name == other.key_column_name && key_type == other.key_type;
-}
-
-struct BloomFilterLocalState : public SelectivityTrackingLocalState {
-  BloomFilterLocalState(idx_t n_vectors_to_check, float selectivity_threshold)
-    : SelectivityTrackingLocalState(n_vectors_to_check, selectivity_threshold),
-      hashes(LogicalType::HASH) {}
-
-  void Prepare(idx_t count) {
-    if (count <= capacity) {
-      return;
-    }
-    hashes.Initialize(VectorDataInitialization::UNINITIALIZED, count);
-    bloom_sel.Initialize(count);
-    capacity = count;
+idx_t BloomFilterLookup::Find(const BloomFilter& filter, const Vector& keys,
+                              optional_ptr<const SelectionVector> sel,
+                              SelectionVector& found, idx_t scan_count,
+                              idx_t count) {
+  const auto hashed_rows = sel ? scan_count : count;
+  if (capacity < hashed_rows) {
+    hashes.Initialize(VectorDataInitialization::UNINITIALIZED, hashed_rows);
+    capacity = hashed_rows;
   }
-
-  Vector hashes;
-  SelectionVector bloom_sel;
-  SelectionVector result_sel;
-  idx_t capacity = 0;
-};
-
-static idx_t SelectBloomFilter(Vector& input,
-                               const BloomFilterFunctionData& func_data,
-                               BloomFilterLocalState& state,
-                               SelectionVector& result_sel, idx_t count) {
-  D_ASSERT(func_data.filter);
-  state.Prepare(count);
-  auto& hashes = state.hashes;
-  VectorOperations::Hash(input, hashes, count);
-  auto validity = input.Validity();
-  auto& bloom_sel = validity.CannotHaveNull() ? result_sel : state.bloom_sel;
-  const auto view = func_data.filter->GetReadView();
-  idx_t bloom_count;
-  if (hashes.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    bloom_count =
-      view.LookupOne(*ConstantVector::GetData<hash_t>(hashes)) ? count : 0;
-    for (idx_t i = 0; i < bloom_count; i++) {
-      bloom_sel.set_index(i, i);
-    }
+  if (sel) {
+    VectorOperations::Hash(keys, hashes, *sel, count);
   } else {
-    bloom_count = view.LookupHashes(hashes, nullptr, bloom_sel, count);
+    VectorOperations::Hash(keys, hashes, count);
   }
-
-  if (validity.CannotHaveNull()) {
-    return bloom_count;
+  const auto view = filter.GetReadView();
+  if (hashes.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+    return view.LookupOne(*ConstantVector::GetData<hash_t>(hashes)) ? count : 0;
   }
-
-  if (func_data.filters_null_values) {
-    idx_t result_count = 0;
-    for (idx_t i = 0; i < bloom_count; i++) {
-      const auto row_idx = bloom_sel.get_index(i);
-      result_sel.set_index(result_count, row_idx);
-      result_count += validity.IsValid(row_idx);
-    }
-    return result_count;
-  }
-
-  idx_t result_count = 0;
-  idx_t bloom_idx = 0;
-  for (idx_t i = 0; i < count; i++) {
-    const auto matched =
-      bloom_idx < bloom_count && bloom_sel.get_index_unsafe(bloom_idx) == i;
-    if (matched) {
-      bloom_idx++;
-    }
-    bool passed;
-    if (!validity.IsValid(i)) {
-      passed = !func_data.filters_null_values;
-    } else {
-      passed = matched;
-    }
-    if (passed) {
-      result_sel.set_index(result_count++, i);
-    }
-  }
-  return result_count;
-}
-
-static std::unique_ptr<FunctionLocalState> BloomFilterInitLocalState(
-  ExpressionState& state, const BoundFunctionExpression& expr,
-  FunctionData* bind_data) {
-  auto& data = downCast<BloomFilterFunctionData>(*bind_data);
-  if (!data.filter) {
-    return nullptr;
-  }
-  return std::make_unique<BloomFilterLocalState>(data.n_vectors_to_check,
-                                                 data.selectivity_threshold);
-}
-
-static idx_t BloomFilterSelect(DataChunk& args, ExpressionState& state,
-                               optional_ptr<const SelectionVector> sel,
-                               optional_ptr<SelectionVector> true_sel,
-                               optional_ptr<SelectionVector> false_sel) {
-  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
-  auto& func_data = downCast<BloomFilterFunctionData>(*func_expr.BindInfo());
-  auto local_state_ptr = ExecuteFunctionState::GetFunctionState(state);
-  auto count = args.size();
-  if (!func_data.filter) {
-    return SetAllTrueSelection(count, sel, true_sel, false_sel);
-  }
-  D_ASSERT(local_state_ptr);
-  auto& local_state = downCast<BloomFilterLocalState>(*local_state_ptr);
-  if (func_data.n_vectors_to_check != 0 && !local_state.IsActive()) {
-    local_state.Update(0, 0);
-    return SetAllTrueSelection(count, sel, true_sel, false_sel);
-  }
-
-  auto& result_true_sel =
-    GetFilterResultSelection(count, sel, true_sel, local_state.result_sel);
-  auto approved_count = SelectBloomFilter(args.data[0], func_data, local_state,
-                                          result_true_sel, count);
-  approved_count = TranslateSelection(count, sel, result_true_sel,
-                                      approved_count, true_sel, false_sel);
-  if (func_data.n_vectors_to_check != 0) {
-    local_state.Update(approved_count, count);
-  }
-  return approved_count;
+  return view.LookupHashes(hashes, sel, found, count);
 }
 
 template<typename T>
@@ -448,13 +336,11 @@ static FilterPropagateResult TemplatedBloomFilterPrune(
   if (min > max) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  T range_typed;
-  idx_t range;
-  if (!TrySubtractOperator::Operation(max, min, range_typed) ||
-      !TryCast::Operation(range_typed, range) ||
-      range >= STANDARD_VECTOR_SIZE) {
+  const auto distance = Uhugeint::Distance(max, min);
+  if (distance >= STANDARD_VECTOR_SIZE) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
+  const auto range = distance.lower;
 
   T val = min;
   idx_t hits = 0;
@@ -472,48 +358,27 @@ static FilterPropagateResult TemplatedBloomFilterPrune(
   return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 }
 
-ScalarFunction BloomFilterScalarFun::GetFunction(
-  const LogicalType& input_type) {
-  ScalarFunction func(NAME, {input_type}, LogicalType::BOOLEAN, nullptr,
-                      TableFilterFunctions::Bind);
-  func.GetSignature().GetParameter(0).SetName("col");
-  func.SetInitStateCallback(BloomFilterInitLocalState);
-  func.SetSelectCallback(BloomFilterSelect);
-  func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  func.SetFilterPruneCallback(BloomFilterScalarFun::FilterPrune);
-  func.SetSerializeCallback(TableFilterFunctionSerialize);
-  func.SetToStringCallback(TableFilterFunctionToString);
-  return func;
-}
-
-FilterPropagateResult BloomFilterScalarFun::FilterPrune(
-  const FunctionStatisticsPruneInput& input) {
-  if (!input.bind_data) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto& data = downCast<BloomFilterFunctionData>(*input.bind_data);
-  if (!data.filter || !data.filter->IsInitialized()) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  if (!data.filters_null_values) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto column_stats = input.ChildStats(0);
-  if (!column_stats) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
+FilterPropagateResult BloomFilterLookup::Prune(const Data& data,
+                                               const BaseStatistics& stats) {
   const auto key_type = data.key_type.InternalType();
   if (!TypeIsIntegral(key_type)) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
   return irs::Resolve<FixedWidthTypes>(key_type, [&]<typename T> {
     if constexpr (NumericLimits<T>::IsIntegral() && !std::is_same_v<T, bool>) {
-      return TemplatedBloomFilterPrune<T>(data.filter->GetReadView(),
-                                          *column_stats);
+      return TemplatedBloomFilterPrune<T>(data.filter->GetReadView(), stats);
     } else {
       return FilterPropagateResult::NO_PRUNING_POSSIBLE;
     }
   });
+}
+
+ScalarFunction BloomFilterScalarFun::GetFunction(
+  const LogicalType& input_type) {
+  return MakeTableFilterFunction(NAME, input_type,
+                                 InitRuntimeFilter<BloomFilterLookup>,
+                                 SelectRuntimeFilter<BloomFilterLookup>,
+                                 PruneRuntimeFilter<BloomFilterLookup>);
 }
 
 ScalarFunction TableFilterBloomFilterFun::GetFunction() {

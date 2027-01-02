@@ -17,7 +17,6 @@
 #include <algorithm>
 #include <memory>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -57,18 +56,15 @@ bool AppendCodepoint(int32_t codepoint, bool is_like, std::string& text) {
 }
 
 bool AppendLiteral(re2::Regexp& part, bool is_like, std::string& text) {
-  if ((part.op() != re2::kRegexpLiteral &&
-       part.op() != re2::kRegexpLiteralString) ||
-      part.parse_flags() & re2::Regexp::FoldCase ||
+  re2::Rune single;
+  const auto runes = irs::LiteralRunes(part, single);
+  if (runes.empty() || part.parse_flags() & re2::Regexp::FoldCase ||
       !(part.parse_flags() & re2::Regexp::OneLine)) {
     return false;
   }
-  if (part.op() == re2::kRegexpLiteral) {
-    return AppendCodepoint(part.rune(), is_like, text);
-  }
-  return absl::c_all_of(
-    std::span(part.runes(), part.nrunes()),
-    [&](const auto rune) { return AppendCodepoint(rune, is_like, text); });
+  return absl::c_all_of(runes, [&](const auto rune) {
+    return AppendCodepoint(rune, is_like, text);
+  });
 }
 
 bool CanBeEmpty(re2::Regexp* part) {
@@ -91,18 +87,8 @@ bool IsAnyText(re2::Regexp& part) {
 class PatternParts {
  public:
   explicit PatternParts(re2::Regexp& regexp) {
-    std::vector<re2::Regexp*> left{&regexp};
-    while (!left.empty()) {
-      auto* part = left.back();
-      left.pop_back();
-      if (part->op() == re2::kRegexpConcat ||
-          part->op() == re2::kRegexpCapture) {
-        const std::span inner(part->sub(), part->nsub());
-        left.insert(left.end(), inner.rbegin(), inner.rend());
-      } else if (part->op() != re2::kRegexpEmptyMatch) {
-        parts.push_back(part);
-      }
-    }
+    irs::AppendParts<re2::kRegexpConcat, re2::kRegexpCapture,
+                     re2::kRegexpEmptyMatch>(&regexp, parts);
     TakeAnchors();
     if (!from_begin) {
       parts.erase(parts.begin(), absl::c_find_if_not(parts, CanBeEmpty));
@@ -251,7 +237,8 @@ std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
   ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
-  if (!root.BindInfo()) {
+  const auto& arguments = root.GetChildren();
+  if (!root.BindInfo() || arguments.size() > 4) {
     return nullptr;
   }
   auto& bind_data = downCast<RegexpReplaceBindData>(*root.BindInfo());
@@ -288,9 +275,8 @@ std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(
   }
 
   std::string options_str = "k";
-  if (root.GetChildrenMutable().size() == 4) {
-    const auto* options =
-      BoundConstantExpression::TryGetText(*root.GetChildrenMutable()[3]);
+  if (arguments.size() == 4) {
+    const auto* options = BoundConstantExpression::TryGetText(*arguments[3]);
     if (!options) {
       return nullptr;
     }

@@ -101,7 +101,7 @@ class FaultBroker:
     def reset_all(self):
         with self._lock:
             self._counts.clear()
-            self._exec("RESET sdb_faults")
+            self._exec("RESET GLOBAL sdb_faults")
 
     def armed(self):
         with self._lock:
@@ -111,7 +111,7 @@ class FaultBroker:
         if self._defined is not None and name not in self._defined:
             raise FaultUnavailable(
                 f"fault '{name}' is not defined in server/ or iresearch/; "
-                "SET sdb_faults would accept it and arm nothing"
+                "SET GLOBAL sdb_faults would accept it and arm nothing"
             )
 
     def arm(self, name):
@@ -119,7 +119,7 @@ class FaultBroker:
         with self._lock:
             n = self._counts.get(name, 0)
             if n == 0:
-                self._exec(f"SET sdb_faults = '{name}'")
+                self._exec(f"SET GLOBAL sdb_faults = '{name}'")
             self._counts[name] = n + 1
 
     def disarm(self, name):
@@ -128,7 +128,7 @@ class FaultBroker:
             if n <= 0:
                 return
             if n == 1:
-                self._exec(f"SET sdb_faults = '-{name}'")
+                self._exec(f"SET GLOBAL sdb_faults = '-{name}'")
                 self._counts.pop(name, None)
             else:
                 self._counts[name] = n - 1
@@ -144,7 +144,7 @@ class FaultBroker:
             self._counts.clear()
         for name in names:
             try:
-                self._exec(f"SET sdb_faults = '-{name}'")
+                self._exec(f"SET GLOBAL sdb_faults = '-{name}'")
             except Exception:
                 pass
 

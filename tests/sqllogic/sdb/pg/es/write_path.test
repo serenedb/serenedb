@@ -174,7 +174,7 @@ t
 
 
 query
-SELECT count(*), count(DISTINCT _id), sum(n) FROM es.slt_es_big;
+SELECT count(*), count(DISTINCT _id || '.'), sum(n) FROM es.slt_es_big;
 ----
 count	count	sum
 450000	450000	450000

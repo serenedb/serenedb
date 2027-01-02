@@ -16,7 +16,6 @@
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
@@ -24,6 +23,7 @@
 #include "server/function/aggregate/minmax_n_helpers.hpp"
 #include "server/function/aggregate/operators.hpp"
 #include "server/function/aggregate/sort_key_helpers.hpp"
+#include "server/function/aggregate/value_access.hpp"
 #include "server/function/aggregate_state_layout.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/lookup.hpp"
@@ -38,21 +38,14 @@
 namespace duckdb {
 namespace {
 
-template<typename T>
-struct MinMaxState {
-  using value_type = T;
-  //! The value is exported with the aggregate's return type (e.g. DATE or UUID
-  //! instead of the physical type)
-  using STATE_TYPE = OptionalStateType<StateTypedValue<T, StateReturnType>>;
-  T value;
-  bool is_set;
-};
+struct MinOperation : public ReduceAggregate<Min> {};
+struct MaxOperation : public ReduceAggregate<Max> {};
 
 template<typename T, typename OP>
 AggregateFunction GetPlainMinMax(const LogicalType& type) {
   AggregateFunction function =
-    AggregateFunction::UnaryAggregate<MinMaxState<T>, T, T, OP>(type, type);
-  function.SetPlainStateValue<MinMaxState<T>>();
+    AggregateFunction::UnaryAggregate<ReduceState<T>, T, T, OP>(type, type);
+  function.SetPlainStateValue<ReduceState<T>>();
   return function;
 }
 
@@ -65,96 +58,6 @@ AggregateFunction GetUnaryAggregate(const LogicalType& type) {
     type.InternalType(),
     [&]<typename T> { return GetPlainMinMax<T, OP>(type); });
 }
-
-struct MinMaxBase {
-  static constexpr bool PLAIN_STATE = true;
-
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
-                                AggregateUnaryInput& unary_input, idx_t count) {
-    OP::template Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
-  }
-
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void Operation(STATE& state, const INPUT_TYPE& input,
-                        AggregateUnaryInput& unary_input) {
-    if (!state.is_set) {
-      OP::template Assign<INPUT_TYPE, STATE>(state, input, unary_input.input);
-      state.is_set = true;
-    } else {
-      OP::template Execute<INPUT_TYPE, STATE>(state, input, unary_input.input);
-    }
-  }
-
-  static bool IgnoreNull() { return true; }
-};
-
-template<typename REDUCE_OP>
-struct NumericMinMaxBase : public MinMaxBase, public ClusteredStateCopy {
-  template<typename INPUT_TYPE, typename STATE>
-  static void Assign(STATE& state, INPUT_TYPE input, AggregateInputData&) {
-    state.value = input;
-  }
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input) {
-    if (!local.is_set) {
-      local.value = input;
-      local.is_set = true;
-    } else {
-      local.value =
-        REDUCE_OP::template Operation<INPUT_TYPE>(local.value, input);
-    }
-  }
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
-                                   idx_t count) {
-    if (count != 0) {
-      UpdateClusteredLocal(local, input);
-    }
-  }
-  template<typename INPUT_TYPE, typename STATE>
-  static void Execute(STATE& state, INPUT_TYPE input, AggregateInputData&) {
-    state.value = REDUCE_OP::template Operation<INPUT_TYPE>(state.value, input);
-  }
-
-  template<typename T, typename STATE>
-  static void Finalize(STATE& state, T& target,
-                       AggregateFinalizeData& finalize_data) {
-    if (!state.is_set) {
-      finalize_data.ReturnNull();
-    } else {
-      target = state.value;
-    }
-  }
-
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
-    if (!source.is_set) {
-      return;
-    }
-    if (!target.is_set) {
-      target = source;
-    } else {
-      using value_type = decltype(target.value);
-      target.value =
-        REDUCE_OP::template Operation<value_type>(target.value, source.value);
-    }
-  }
-
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData& input, idx_t count) {
-    if (count == 0) {
-      return;
-    }
-    Combine<STATE, OP>(source, target, input);
-  }
-};
-
-using MinOperation = NumericMinMaxBase<Min>;
-using MaxOperation = NumericMinMaxBase<Max>;
 
 //! Shared state layout for both MinMaxStringState and MinMaxSortKeyState.
 //! Stores a string_t value (regular string or sort key blob).
@@ -177,12 +80,33 @@ struct MinMaxStringState : BaseMinMaxStringState {
   using STATE_TYPE = OptionalStateType<StateString<StateReturnType>>;
 };
 
-struct StringMinMaxBase : public MinMaxBase {
+struct StringMinMaxBase {
+  static constexpr bool PLAIN_STATE = true;
+
   template<typename INPUT_TYPE, typename STATE>
   static void Assign(STATE& state, INPUT_TYPE input,
                      AggregateInputData& input_data) {
     state.Assign(input, input_data);
   }
+
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
+                                AggregateUnaryInput& unary_input, idx_t count) {
+    OP::template Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
+  }
+
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void Operation(STATE& state, const INPUT_TYPE& input,
+                        AggregateUnaryInput& unary_input) {
+    if (!state.is_set) {
+      OP::template Assign<INPUT_TYPE, STATE>(state, input, unary_input.input);
+      state.is_set = true;
+    } else {
+      OP::template Execute<INPUT_TYPE, STATE>(state, input, unary_input.input);
+    }
+  }
+
+  static bool IgnoreNull() { return true; }
 
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
@@ -222,6 +146,8 @@ struct StringMinMaxBase : public MinMaxBase {
 
 template<typename COMPARE>
 struct StringMinMaxOperation : public StringMinMaxBase {
+  static constexpr bool READS_ROWS_ONCE = true;
+
   static sel_t Rank(sel_t entry) {
     return std::is_same_v<COMPARE, LessThan> ? 0 - entry : entry;
   }
@@ -234,21 +160,15 @@ struct StringMinMaxOperation : public StringMinMaxBase {
     }
   }
 
-  template<typename INPUT_TYPE, typename STATE, typename OP>
+  template<typename INPUT_TYPE, typename STATE, typename OP, typename ROWS>
   static void ClusteredOp(STATE& state, const INPUT_TYPE* texts,
-                          AggregateUnaryInput& input, const sel_t* rows,
-                          const SelectionVector& entries,
-                          const ValidityMask& validity, idx_t begin,
-                          idx_t end) {
+                          AggregateUnaryInput& input, const ROWS& rows) {
     const INPUT_TYPE* best = nullptr;
-    for (auto i = begin; i < end; ++i) {
-      const auto entry = entries.get_index(rows ? rows[i] : i);
-      if (validity.RowIsValid(entry) &&
-          (!best ||
-           COMPARE::template Operation<INPUT_TYPE>(texts[entry], *best))) {
-        best = &texts[entry];
+    rows.VisitValid(0, [&](idx_t row) {
+      if (!best || COMPARE::template Operation<INPUT_TYPE>(texts[row], *best)) {
+        best = &texts[row];
       }
-    }
+    });
     if (best) {
       OP::template Operation<INPUT_TYPE, STATE, OP>(state, *best, input);
     }
@@ -401,9 +321,7 @@ std::unique_ptr<FunctionData> BindMinMax(BindAggregateFunctionInput& input) {
     return std::make_unique<ArgMinMaxFunctionData>();
   }
 
-  if (input_type.id() == LogicalTypeId::UNKNOWN) {
-    throw irs::ParameterNotResolved{};
-  }
+  RequireKnown(input_type);
   auto name = function.GetName();
 
   auto state_export_type = function.GetStateTypeCallback();
@@ -479,30 +397,32 @@ struct MinMaxNState {
 
 template<typename STATE>
 struct MinMaxNRows {
+  using KEY = STATE::VAL_TYPE::TYPE;
+
   MinMaxNRows(Vector inputs[], AggregateInputData& aggr_input)
     : allocator(aggr_input.allocator) {
-    STATE::VAL_TYPE::PrepareData(inputs[0], extra_state, values, true);
+    STATE::VAL_TYPE::PrepareData(inputs[0], extra_state, keys, true);
     inputs[1].ToUnifiedFormat(counts);
   }
 
   void Insert(STATE& state, const idx_t row) {
-    const auto idx = values.sel->get_index(row);
-    if (!values.validity.RowIsValid(idx)) {
+    const auto idx = keys.sel->get_index(row);
+    if (!keys.validity.RowIsValid(idx)) {
       return;
     }
     if (!state.best.IsInitialized()) {
       MinMaxNOperation::InitializeState(state, counts, row, "MIN/MAX");
     }
-    const auto value = STATE::VAL_TYPE::Create(values, idx);
-    if (!state.best.Rejects(value)) {
-      state.best.Insert(allocator, value);
+    const auto key = STATE::VAL_TYPE::Create(keys, idx);
+    if (!state.best.Rejects(key)) {
+      state.best.Insert(allocator, key);
     }
   }
 
   ArenaAllocator& allocator;
   STATE::VAL_TYPE::EXTRA_STATE extra_state =
     STATE::VAL_TYPE::CreateExtraState();
-  UnifiedVectorFormat values;
+  UnifiedVectorFormat keys;
   UnifiedVectorFormat counts;
 };
 
@@ -518,14 +438,9 @@ void SpecializeMinMaxNFunction(PhysicalType arg_type,
   irs::ResolveOr<NumericTypes::With<bool, string_t>>(
     arg_type,
     [&]<typename T> {
-      SpecializeMinMaxNFunction<
-        std::conditional_t<std::is_same_v<T, string_t>, MinMaxStringValue,
-                           MinMaxFixedValue<T>>,
-        COMPARATOR>(function);
+      SpecializeMinMaxNFunction<PlainValue<T>, COMPARATOR>(function);
     },
-    [&] {
-      SpecializeMinMaxNFunction<MinMaxFallbackValue, COMPARATOR>(function);
-    });
+    [&] { SpecializeMinMaxNFunction<SortKeyValue, COMPARATOR>(function); });
 }
 
 template<typename COMPARATOR>
@@ -533,11 +448,7 @@ std::unique_ptr<FunctionData> MinMaxNBind(BindAggregateFunctionInput& input) {
   auto& context = input.GetClientContext();
   auto& function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
-  for (const auto& arg : arguments) {
-    if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw irs::ParameterNotResolved{};
-    }
-  }
+  input.RequireKnownTypes();
   FunctionBinder::DropDomain(context, arguments[0]);
   const auto arg_type = arguments[0]->GetReturnType();
   std::unique_ptr<Expression> collation_probe =

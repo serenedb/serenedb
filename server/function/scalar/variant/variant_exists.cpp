@@ -16,13 +16,9 @@
 
 namespace duckdb {
 
-static void WriteExistsResult(const std::optional<VariantNode>& node,
+static void WriteExistsResult(const VariantNode& node,
                               VectorWriter<bool>& existence_writer) {
-  if (!node) {
-    existence_writer.WriteValue(false);
-    return;
-  }
-  existence_writer.WriteValue(true);
+  existence_writer.WriteValue(!node.IsMissing());
 }
 
 static void VariantExistsFunction(DataChunk& input, ExpressionState& state,

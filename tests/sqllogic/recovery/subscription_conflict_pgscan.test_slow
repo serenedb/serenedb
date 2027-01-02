@@ -230,6 +230,173 @@ apply_error_count	reset
 0	t
 
 
+# A trigger that breaks a key of another table fails the apply, and the
+# replicated table has no conflict, also when the other table has its name.
+
+statement ok
+CALL enable_logging(level => 'warning', storage => 'memory');
+
+
+statement ok
+SET GLOBAL wal_retrieve_retry_interval = '500ms';
+
+
+statement ok
+CREATE TABLE rcon_seen (id INTEGER PRIMARY KEY);
+
+
+statement ok
+INSERT INTO rcon_seen VALUES (80);
+
+
+statement ok
+CREATE TRIGGER rcon_inserted AFTER INSERT ON rcon_multi REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT INSERT INTO rcon_seen SELECT id FROM new_rows;
+
+
+statement ok
+ALTER TABLE rcon_multi ENABLE REPLICA TRIGGER rcon_inserted;
+
+
+statement ok
+CREATE SCHEMA rcon_away;
+
+
+statement ok
+CREATE TABLE rcon_away.rcon_multi (id INTEGER PRIMARY KEY);
+
+
+statement ok
+INSERT INTO rcon_away.rcon_multi VALUES (81);
+
+
+statement ok
+CREATE TRIGGER rcon_updated AFTER UPDATE ON rcon_multi REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT INSERT INTO rcon_away.rcon_multi SELECT id FROM new_rows;
+
+
+statement ok
+ALTER TABLE rcon_multi ENABLE REPLICA TRIGGER rcon_updated;
+
+
+statement ok
+CALL postgres_execute('rcon_${__DATABASE__}', 'INSERT INTO rcon_multi VALUES (80, ''g@x'', 80)');
+
+
+query ok retry 240 backoff 250ms
+SELECT DISTINCT split_part(message, ';', 1) AS failure FROM sdb_logs() WHERE message LIKE '%duplicate key value%' ORDER BY failure;
+----
+failure
+subscription 'rcon_sub': duplicate key value violates unique constraint "rcon_seen_pkey" (Key (id)=(80) already exists.)
+
+
+statement ok
+DELETE FROM rcon_seen WHERE id = 80;
+
+
+query ok retry 240 backoff 250ms
+SELECT count(*) AS n FROM rcon_multi WHERE id = 80;
+----
+n
+1
+
+
+statement ok
+CALL postgres_execute('rcon_${__DATABASE__}', 'UPDATE rcon_multi SET id = 81 WHERE id = 80');
+
+
+query ok retry 240 backoff 250ms
+SELECT DISTINCT split_part(message, ';', 1) AS failure FROM sdb_logs() WHERE message LIKE '%duplicate key value%' ORDER BY failure;
+----
+failure
+subscription 'rcon_sub': duplicate key value violates unique constraint "rcon_multi_pkey" (Key (id)=(81) already exists.)
+subscription 'rcon_sub': duplicate key value violates unique constraint "rcon_seen_pkey" (Key (id)=(80) already exists.)
+
+
+statement ok
+DELETE FROM rcon_away.rcon_multi WHERE id = 81;
+
+
+query ok retry 240 backoff 250ms
+SELECT count(*) AS n FROM rcon_multi WHERE id = 81;
+----
+n
+1
+
+
+query
+SELECT apply_error_count >= 2 AS failed, confl_insert_exists, confl_update_exists, confl_multiple_unique_conflicts FROM pg_stat_subscription_stats WHERE subname = 'rcon_sub';
+----
+failed	confl_insert_exists	confl_update_exists	confl_multiple_unique_conflicts
+t	0	0	0
+
+
+# A DELETE has no conflict either when the triggers of two tables bring a row
+# back into its own table, whose key is there already.
+
+statement ok
+DROP TRIGGER rcon_inserted ON rcon_multi;
+
+
+statement ok
+DROP TRIGGER rcon_updated ON rcon_multi;
+
+
+statement ok
+CREATE TABLE rcon_deleted (id INTEGER);
+
+
+statement ok
+CREATE TRIGGER rcon_first AFTER DELETE ON rcon_multi REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT INSERT INTO rcon_deleted SELECT id FROM old_rows;
+
+
+statement ok
+CREATE TRIGGER rcon_second AFTER INSERT ON rcon_deleted REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT INSERT INTO rcon_multi SELECT 20, 'again', 0 FROM new_rows;
+
+
+statement ok
+ALTER TABLE rcon_multi ENABLE REPLICA TRIGGER rcon_first;
+
+
+statement ok
+ALTER TABLE rcon_deleted ENABLE REPLICA TRIGGER rcon_second;
+
+
+statement ok
+CALL truncate_sdb_logs();
+
+
+statement ok
+SELECT pg_stat_reset_subscription_stats(oid) FROM pg_subscription WHERE subname = 'rcon_sub';
+
+
+statement ok
+CALL postgres_execute('rcon_${__DATABASE__}', 'DELETE FROM rcon_multi WHERE id = 50');
+
+
+query ok retry 240 backoff 250ms
+SELECT DISTINCT split_part(message, ';', 1) AS failure FROM sdb_logs() WHERE message LIKE '%duplicate key value%' ORDER BY failure;
+----
+failure
+subscription 'rcon_sub': duplicate key value violates unique constraint "rcon_multi_pkey" (Key (id)=(20) already exists.)
+
+
+query
+SELECT apply_error_count >= 1 AS failed, confl_insert_exists + confl_update_origin_differs + confl_update_exists + confl_update_missing + confl_delete_origin_differs + confl_delete_missing + confl_multiple_unique_conflicts AS conflicts FROM pg_stat_subscription_stats WHERE subname = 'rcon_sub';
+----
+failed	conflicts
+t	0
+
+
+statement ok
+DELETE FROM rcon_multi WHERE id = 20;
+
+
+query ok retry 240 backoff 250ms
+SELECT id, email, code FROM rcon_multi WHERE id IN (20, 50);
+----
+id	email	code
+20	again	0
+
+
 statement ok
 SELECT pg_stat_reset_subscription_stats(NULL);
 

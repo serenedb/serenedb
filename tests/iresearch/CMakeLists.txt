@@ -34,6 +34,7 @@ add_library(
     iresearch-tests
     OBJECT
     analysis/analyzer_test.cpp
+    analysis/delim/finders_test.cpp
     analysis/dict/stem_cache_test.cpp
     analysis/dict/string_table_test.cpp
     analysis/fast_text/model_test.cpp
@@ -77,6 +78,7 @@ add_library(
     formats/column/file_writer_test.cpp
     formats/column/filter/adaptive_filter_test.cpp
     formats/column/reader_test.cpp
+    formats/column/run_window_test.cpp
     formats/column/sparse_bitmap_test.cpp
     formats/hnsw/hnsw_test.cpp
     formats/ivf/centroids_test.cpp
@@ -238,9 +240,12 @@ add_library(
     search/top/score_prune_test.cpp
     types/bignum_encoding_test.cpp
     types/bignum_test.cpp
+    types/bignum_text_test.cpp
     types/blob_test.cpp
+    types/cast/bignum_cast_test.cpp
     types/cast/registered_cast_test.cpp
     types/cast/variant_test.cpp
+    types/comparison_axis_test.cpp
     types/hugeint_test.cpp
     types/logical_type_test.cpp
     types/operator/cast_test.cpp
@@ -267,6 +272,7 @@ add_library(
     utils/automaton/regexp_ngram_test.cpp
     utils/automaton/regexp_pattern_test.cpp
     utils/automaton/wildcard_pattern_test.cpp
+    utils/bits/byte_set_test.cpp
     utils/bits/bytes_io_test.cpp
     utils/bits/digits_test.cpp
     utils/bits/encoding_test.cpp
@@ -300,6 +306,7 @@ add_library(
     utils/hash/scatter_test.cpp
     utils/icu/collator_test.cpp
     utils/icu/normalize_test.cpp
+    utils/icu/segment/block_masks_test.cpp
     utils/icu/segment/case_test.cpp
     utils/icu/segment/sentences_test.cpp
     utils/icu/segment/words_test.cpp
@@ -351,8 +358,11 @@ add_library(
     utils/system/stacktrace_test.cpp
     utils/system/static_init_features.cpp
     utils/write_helpers.cpp
+    vector/dictionary_test.cpp
     vector/executor/scalar_test.cpp
     vector/immutable_strings_test.cpp
+    vector/map_test.cpp
+    vector/operations/compare_test.cpp
     vector/operations/hash_test.cpp
     vector/validity_mask_test.cpp
     vector/vector_test.cpp

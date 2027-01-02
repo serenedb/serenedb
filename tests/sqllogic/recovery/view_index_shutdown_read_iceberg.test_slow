@@ -34,7 +34,7 @@ id
 3
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -93,7 +93,7 @@ id
 
 connection after_shutdown
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_shutdown
 statement error connection closed

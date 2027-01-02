@@ -20,6 +20,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/list.hpp"
 #include "server/formats/copy/options.hpp"
 #include "server/formats/copy/rows_writer.hpp"
 #include "server/formats/encoding/encode.hpp"
@@ -374,6 +375,7 @@ class JSONCopyEncoder final : public CopyRowsEncoder {
       json(context) {}
 
   void Encode(DataChunk& chunk, message::Buffer& out) final {
+    ListVector::DropUnusedElements(chunk.data[0], chunk.size());
     chunk.data[0].Flatten();
     write(context, formats, json, chunk.data[0], chunk.size(), separator, out);
   }
@@ -388,44 +390,28 @@ class JSONCopyEncoder final : public CopyRowsEncoder {
 
 struct JSONCopyBindData final : public CopyRowsBindData {
   std::unique_ptr<FunctionData> formats;
-  FileCompressionType compression = FileCompressionType::AUTO_DETECT;
-  std::optional<int64_t> compression_level;
-  std::optional<TextEncoding> encoding;
   bool geojson = false;
   bool array = false;
 
   std::unique_ptr<CopyRowsEncoder> MakeEncoder(
     ClientContext& context) const final {
     return std::make_unique<JSONCopyEncoder>(
-      context, *formats, RowSeparator(),
+      context, *formats, row_separator,
       geojson ? JSONFunctions::WriteGeoJSONCopyRows
               : JSONFunctions::WriteJSONCopyRows);
   }
   void WriteHeader(ClientContext&, message::Buffer& out) const final {
     if (array) {
-      message::Writer writer(out);
-      writer.Write(
-        std::string_view(geojson ? GEOJSON_ARRAY_PREFIX : JSON_ARRAY_PREFIX));
-      writer.Commit(false);
+      message::Append(out, geojson ? GEOJSON_ARRAY_PREFIX : JSON_ARRAY_PREFIX);
     }
   }
   void WriteTrailer(bool rows, message::Buffer& out) const final {
-    if (array || rows) {
-      message::Writer writer(out);
-      writer.Write(std::string_view(
-        !array ? JSON_LINE_SEPARATOR
-               : (geojson ? GEOJSON_ARRAY_SUFFIX : JSON_ARRAY_SUFFIX)));
-      writer.Commit(false);
+    if (array) {
+      message::Append(out, geojson ? GEOJSON_ARRAY_SUFFIX : JSON_ARRAY_SUFFIX);
+    } else if (rows) {
+      message::Append(out, row_separator);
     }
   }
-  FileCompressionType Compression() const final { return compression; }
-  std::optional<int64_t> CompressionLevel() const final {
-    return compression_level;
-  }
-  std::string_view RowSeparator() const final {
-    return array ? JSON_ARRAY_SEPARATOR : JSON_LINE_SEPARATOR;
-  }
-  std::optional<TextEncoding> Encoding() const final { return encoding; }
 };
 
 std::unique_ptr<FunctionData> JSONCopyBindInternal(
@@ -472,6 +458,8 @@ std::unique_ptr<FunctionData> JSONCopyBindInternal(
   result->compression = options.compression;
   result->compression_level = options.compression_level;
   result->encoding = CopyOutputEncoding(options.encoding);
+  result->row_separator =
+    result->array ? JSON_ARRAY_SEPARATOR : JSON_LINE_SEPARATOR;
   if (geojson) {
     result->formats = JSONFunctions::BindGeoJSONCopy(
       context, sql_types[0], geometry_column ? &*geometry_column : nullptr,

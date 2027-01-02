@@ -66,7 +66,7 @@
 #include "server/planner/operator/write.hpp"
 #include "server/planner/relation/plan.hpp"
 #include "server/planner/table_binding.hpp"
-#include "server/session/settings/config.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {
@@ -318,7 +318,7 @@ std::vector<const Object*> Binder::FiringTriggers(const QueryNode& node,
             absl::c_linear_search(created->As<TriggerDefinition>().events,
                                   event));
   });
-  const auto role = sdb::GetReplicationRole(context);
+  const auto role = Settings::Get<SessionReplicationRoleSetting>(context);
   const auto add = [&](TriggerTiming timing, TriggerEventType event) {
     for (const auto* trigger : triggers) {
       const auto& definition = trigger->As<TriggerDefinition>();
@@ -550,8 +550,8 @@ BoundStatement Binder::BindRowTrigger(const Object& trigger, QueryNode& body,
   return result;
 }
 
-void Binder::BindTrigger(const Object& trigger, QueryNode& body,
-                         const SeenRelation& rows, uint32_t node) {
+BoundStatement Binder::BindTrigger(const Object& trigger, QueryNode& body,
+                                   const SeenRelation& rows, uint32_t node) {
   const auto& definition = trigger.As<TriggerDefinition>();
   const auto& table = View().Get(trigger.header.parent);
   if (definition.for_each == TriggerForEach::ROW) {
@@ -568,8 +568,7 @@ void Binder::BindTrigger(const Object& trigger, QueryNode& body,
         {.column = columns[i].oid, .node = node, .position = i});
     }
     CorrelatedColumns correlated;
-    BindRowTrigger(trigger, body, std::move(row), correlated);
-    return;
+    return BindRowTrigger(trigger, body, std::move(row), correlated);
   }
   CommonTableExpressionMap tables;
   for (const auto* name : {&definition.new_table, &definition.old_table}) {
@@ -588,7 +587,7 @@ void Binder::BindTrigger(const Object& trigger, QueryNode& body,
   }
   body.cte_map.PutFirst(std::move(tables));
   EnterTrigger(trigger);
-  Bind(body);
+  return Bind(body);
 }
 
 BoundStatement Binder::ExpandRowTriggers(

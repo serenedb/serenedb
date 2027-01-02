@@ -36,7 +36,7 @@ class CopyQueryNode final : public QueryNode {
     : QueryNode{TYPE}, info{std::move(info)} {}
 
   std::string ToString() const final;
-  bool Equals(const QueryNode* other) const final;
+  bool Equals(const QueryNode& other) const final;
   std::unique_ptr<QueryNode> Copy() const final;
   void Serialize(Serializer& serializer) const final;
 

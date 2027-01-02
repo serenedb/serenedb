@@ -6,7 +6,7 @@ control substitution on
 # go at the restart.
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE MACRO reuse_unowned() AS (
@@ -83,7 +83,7 @@ t
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection default
 statement error connection closed

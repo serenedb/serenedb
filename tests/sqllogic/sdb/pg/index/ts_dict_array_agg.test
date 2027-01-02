@@ -93,7 +93,7 @@ EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT body) FROM aa_idx
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: array_agg(#0)
-  HASH_GROUP_BY (est=3) Groups: #0
+  HASH_GROUP_BY (est=7) Groups: #0
     IRESEARCH_SCAN (est=7) Index: aa_idx; Lookup: search; Projections: body
 
 # --- nullable keyword column: NOT rewritten (NULL element must be kept).
@@ -102,7 +102,7 @@ EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT opt) FROM aa_idx
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: array_agg(#0)
-  HASH_GROUP_BY (est=3) Groups: #0
+  HASH_GROUP_BY (est=7) Groups: #0
     IRESEARCH_SCAN (est=7) Index: aa_idx; Lookup: search; Projections: opt
 
 query
@@ -135,7 +135,7 @@ CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELIN
   IRESEARCH_SCAN (est=7) Index: aa_idx; Lookup: search; Projections: cat
   CROSS_PRODUCT
     UNGROUPED_AGGREGATE (est=1) Aggregates: array_agg(#0)
-      HASH_GROUP_BY (est=3) Groups: #0
+      HASH_GROUP_BY (est=7) Groups: #0
         CTE_SCAN (est=7) CTE Index: 7
     UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
       CTE_SCAN (est=7) CTE Index: 7
@@ -145,10 +145,9 @@ query
 EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT cat) FROM aa_idx GROUP BY id
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: #1
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: array_agg(#1)
-    HASH_GROUP_BY (est=3) Groups: #0, #1
-      IRESEARCH_SCAN (est=7) Index: aa_idx; Lookup: search; Projections: id, cat
+PROJECTION (est=4) Projections: array_agg(DISTINCT cat)
+  HASH_GROUP_BY (est=4) Groups: #0; Aggregates: array_agg(#1); Unread Groups: #0
+    IRESEARCH_SCAN (est=7) Index: aa_idx; Lookup: search; Projections: id, cat
 
 # --- WHERE term constraint on the keyword field: rewritten + constrained.
 query

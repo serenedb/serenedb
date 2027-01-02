@@ -338,13 +338,9 @@ Credentials AssumeRole(const Credentials& source, std::string_view role_arn,
   if (!duration.empty()) {
     url::AppendParameter(body, "DurationSeconds", duration);
   }
-  const auto scheme = endpoint.find("://");
-  const auto host_begin = scheme == std::string::npos ? 0 : scheme + 3;
-  auto host = std::string_view{endpoint}.substr(host_begin);
-  const auto path_begin = host.find('/');
-  auto path = path_begin == std::string_view::npos ? std::string_view{"/"}
-                                                   : host.substr(path_begin);
-  host = host.substr(0, path_begin);
+  const auto parts = url::Split(endpoint);
+  const auto host = parts.authority;
+  const auto path = parts.target.empty() ? "/" : parts.target;
   const std::span<const char> piece{body};
   const auto digits = PayloadHash({&piece, 1});
   const std::string_view hash{digits};
@@ -369,7 +365,7 @@ Credentials AssumeRole(const Credentials& source, std::string_view role_arn,
                          headers.push_back({name, value});
                        });
   auto url = std::string{endpoint};
-  if (path_begin == std::string_view::npos) {
+  if (parts.target.empty()) {
     url += '/';
   }
   auto response = Send(proxy, http::Method::Post, url, headers, body, kTimeout);
@@ -385,7 +381,9 @@ Credentials Process(std::string_view command) {
   auto result = cloud::RunCommand(command, std::chrono::seconds{60});
   if (result.status != 0) {
     Fail(absl::StrCat("credential_process \"", command, "\" failed: ",
-                      result.err.empty() ? result.out : result.err));
+                      result.err.empty()
+                        ? absl::StrCat("exit status ", result.status)
+                        : result.err));
   }
   auto json = cloud::Json::Parse(result.out);
   if (!json || json->Integer("Version").value_or(0) != 1) {
@@ -446,41 +444,46 @@ std::string SsoToken(const Files& files, std::string_view profile,
     if (endpoint.empty()) {
       endpoint = absl::StrCat("https://oidc.", region, ".amazonaws.com");
     }
-    duckdb::JSONWriter writer;
-    auto request = writer.CreateObject();
-    request.AddString("clientId", cached->Text("clientId"));
-    request.AddString("clientSecret", cached->Text("clientSecret"));
-    request.AddString("grantType", "refresh_token");
-    request.AddString("refreshToken", refresh_token);
-    writer.SetRoot(request);
-    const auto body = writer.ToString();
+    duckdb::JSONStringWriter request;
+    request.StartObject();
+    request.Key("clientId");
+    request.String(cached->Text("clientId"));
+    request.Key("clientSecret");
+    request.String(cached->Text("clientSecret"));
+    request.Key("grantType");
+    request.String("refresh_token");
+    request.Key("refreshToken");
+    request.String(refresh_token);
+    request.EndObject();
     const http::Header headers[] = {{"Content-Type", "application/json"}};
     auto response =
       Send(proxy, http::Method::Post, absl::StrCat(endpoint, "/token"), headers,
-           body, kTimeout);
+           request.View(), kTimeout);
     if (response.status == 200) {
       auto refreshed = cloud::Json::Parse(response.body);
       if (refreshed && !refreshed->Text("accessToken").empty()) {
         token = std::string{refreshed->Text("accessToken")};
         const auto lifetime = refreshed->Integer("expiresIn").value_or(3600);
-        duckdb::JSONWriter cache;
-        auto root = cache.CreateObject();
+        duckdb::JSONStringWriter cache;
+        cache.StartObject();
         for (const auto* field : {"startUrl", "region", "clientId",
                                   "clientSecret", "registrationExpiresAt"}) {
           if (auto value = cached->Text(field); !value.empty()) {
-            root.AddString(field, value);
+            cache.Key(field);
+            cache.String(value);
           }
         }
-        root.AddString("accessToken", token);
-        root.AddString("expiresAt",
-                       absl::FormatTime("%Y-%m-%dT%H:%M:%SZ",
-                                        absl::FromUnixSeconds(now + lifetime),
-                                        absl::UTCTimeZone()));
+        cache.Key("accessToken");
+        cache.String(token);
+        cache.Key("expiresAt");
+        cache.String(absl::FormatTime("%Y-%m-%dT%H:%M:%SZ",
+                                      absl::FromUnixSeconds(now + lifetime),
+                                      absl::UTCTimeZone()));
         auto rotated = refreshed->Text("refreshToken");
-        root.AddString("refreshToken",
-                       rotated.empty() ? refresh_token : rotated);
-        cache.SetRoot(root);
-        ReplaceFile(path, cache.ToString(), 0600);
+        cache.Key("refreshToken");
+        cache.String(rotated.empty() ? refresh_token : rotated);
+        cache.EndObject();
+        ReplaceFile(path, cache.View(), 0600);
         return token;
       }
     }

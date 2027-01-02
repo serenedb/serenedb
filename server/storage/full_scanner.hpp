@@ -23,7 +23,9 @@
 #include <absl/functional/function_ref.h>
 
 #include <algorithm>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -36,16 +38,21 @@
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "server/execution/index_scan/table_filter_iterator.hpp"
-#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/compile_zonemap.hpp"
 #include "server/planner/filter/state.hpp"
 #include "server/planner/filter/table_filter.hpp"
 
 namespace sdb::connector {
 
 struct MultiColumnCheck {
-  const duckdb::ExpressionFilter* filter;
+  const duckdb::MultiColumnChecker* checker = nullptr;
   std::vector<const irs::ColumnReader*> readers;
   std::vector<duckdb::BaseStatistics> stats;
+};
+
+struct WindowPause {
+  uint64_t end = 0;
+  uint64_t length = 0;
 };
 
 class FullScanner {
@@ -55,7 +62,10 @@ class FullScanner {
               std::span<const irs::ColFilterSpec> filters,
               std::span<const MultiColumnCheck> multi,
               duckdb::ClientContext* context, irs::ColFilterStateCache& states,
-              bool share_payloads, double read_share = 0);
+              bool share_payloads, double read_share = 0,
+              std::vector<irs::codecs::CodesPlace>* unread_codes = nullptr,
+              WindowPause pause = {});
+  ~FullScanner();
 
   FullScanner(const FullScanner&) = delete;
   FullScanner& operator=(const FullScanner&) = delete;
@@ -92,12 +102,23 @@ class FullScanner {
     return _selection;
   }
 
+  WindowPause PauseFrom(uint64_t row) const noexcept;
+  bool DistinctIsDue(uint64_t row) const noexcept {
+    return row >= _distinct_from;
+  }
+
+  std::optional<irs::codecs::DistinctScan> ScanDistinct(
+    uint64_t row, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,
+    absl::FunctionRef<void()> read_ahead);
+
  private:
+  class Distinct;
+
   void FillAbsent(duckdb::DataChunk& output) const;
   uint64_t MultiDeadUntil(uint64_t row);
 
   struct MultiFilter {
-    const duckdb::ExpressionFilter* filter;
+    const duckdb::MultiColumnChecker* checker;
     std::vector<const irs::ColumnReader*> readers;
     std::vector<irs::BlockWindow> windows;
     std::vector<size_t> loaded;
@@ -124,6 +145,8 @@ class FullScanner {
   duckdb::SelectionVector _sel;
   const duckdb::SelectionVector* _selection = nullptr;
   uint64_t _scanned_end = 0;
+  std::unique_ptr<Distinct> _distinct;
+  uint64_t _distinct_from = std::numeric_limits<uint64_t>::max();
 };
 
 void ScanLiveRows(duckdb::ClientContext& context,

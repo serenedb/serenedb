@@ -55,8 +55,8 @@ StatisticsPropagator::StatisticsPropagator(
   StatisticsPropagationMode mode_p)
   : optimizer(optimizer_p),
     context(optimizer.context),
-    mode(mode_p),
-    root(root_p) {
+    root(root_p),
+    mode(mode_p) {
   root->ResolveOperatorTypes();
 }
 
@@ -196,6 +196,20 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   }
   CopyToPropagateStatsInput input{context, *op.bind_data, column_stats};
   op.function.copy_to_propagate_statistics(input);
+  return stats;
+}
+
+std::vector<BaseStatistics> StatisticsPropagator::PropagateArguments(
+  std::span<std::unique_ptr<Expression>> arguments) {
+  std::vector<BaseStatistics> stats;
+  stats.reserve(arguments.size());
+  for (auto& argument : arguments) {
+    if (auto stat = PropagateExpression(argument)) {
+      stats.push_back(std::move(*stat));
+    } else {
+      stats.push_back(BaseStatistics::CreateUnknown(argument->GetReturnType()));
+    }
+  }
   return stats;
 }
 

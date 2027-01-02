@@ -19,8 +19,8 @@
 #include "server/parser/expression/function.hpp"
 #include "server/parser/query_node/select.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/binder/resolved_cast.hpp"
 #include "server/planner/bound_parameter_map.hpp"
-#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/subquery.hpp"
 #include "server/planner/expression_binder.hpp"
@@ -245,8 +245,7 @@ IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(
                   " in IN/ANY/ALL clause - an explicit cast is required"),
           CURSOR_POS(expr.GetQueryLocation()));
       }
-      child = BoundCastExpression::AddCastToType(binder, std::move(child),
-                                                 compare_type);
+      CastToResolvedType(binder, child, compare_type);
       result->GetChildrenMutable().push_back(std::move(child));
       for (idx_t child_idx = 0; child_idx < node.types.size(); child_idx++) {
         auto& subquery_child_type = node.types[child_idx];
@@ -272,8 +271,7 @@ IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(
                     " in IN/ANY/ALL clause - an explicit cast is required"),
             CURSOR_POS(expr.GetQueryLocation()));
         }
-        child = BoundCastExpression::AddCastToType(binder, std::move(child),
-                                                   compare_type);
+        CastToResolvedType(binder, child, compare_type);
         result->ChildTypesMutable().push_back(subquery_type);
         result->ChildTargetsMutable().push_back(compare_type);
         result->GetChildrenMutable().push_back(std::move(child));

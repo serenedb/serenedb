@@ -29,6 +29,7 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/vector.hpp"
+#include "server/execution/aggregate/clustered.hpp"
 #include "server/function/aggregate_state.hpp"
 
 namespace duckdb {
@@ -80,46 +81,22 @@ class AggregateExecutor {
   }
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
-  static inline void UnaryFlatLoop(const INPUT_TYPE* IRS_RESTRICT idata,
-                                   AggregateInputData& aggr_input_data,
-                                   STATE_TYPE** IRS_RESTRICT states,
-                                   const ValidityMask& mask, idx_t count) {
+  IRS_NO_INLINE static void UnaryFlatLoop(const INPUT_TYPE* IRS_RESTRICT idata,
+                                          AggregateInputData& aggr_input_data,
+                                          STATE_TYPE** IRS_RESTRICT states,
+                                          const ValidityMask& mask,
+                                          idx_t count) {
+    AggregateUnaryInput input(aggr_input_data, mask);
+    const auto update = [&](idx_t row) IRS_FORCE_INLINE {
+      input.input_idx = row;
+      OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(*states[row],
+                                                         idata[row], input);
+    };
     if (OP::IgnoreNull() && mask.CanHaveNull()) {
-      AggregateUnaryInput input(aggr_input_data, mask);
-      auto& base_idx = input.input_idx;
-      base_idx = 0;
-      auto entry_count = ValidityMask::EntryCount(count);
-      for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
-        auto validity_entry = mask.GetValidityEntry(entry_idx);
-        idx_t next =
-          std::min<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
-        if (ValidityMask::AllValid(validity_entry)) {
-          // all valid: perform operation
-          for (; base_idx < next; base_idx++) {
-            OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(
-              *states[base_idx], idata[base_idx], input);
-          }
-        } else if (ValidityMask::NoneValid(validity_entry)) {
-          // nothing valid: skip all
-          base_idx = next;
-          continue;
-        } else {
-          // partially valid: need to check individual elements for validity
-          idx_t start = base_idx;
-          for (; base_idx < next; base_idx++) {
-            if (ValidityMask::RowIsValid(validity_entry, base_idx - start)) {
-              OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(
-                *states[base_idx], idata[base_idx], input);
-            }
-          }
-        }
-      }
+      mask.ForEachValidRow(0, count, update);
     } else {
-      AggregateUnaryInput input(aggr_input_data, mask);
-      auto& i = input.input_idx;
-      for (i = 0; i < count; i++) {
-        OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(*states[i], idata[i],
-                                                           input);
+      for (idx_t row = 0; row < count; row++) {
+        update(row);
       }
     }
   }
@@ -156,111 +133,19 @@ class AggregateExecutor {
   }
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
-  static inline void UnaryFlatUpdateLoop(const INPUT_TYPE* IRS_RESTRICT idata,
-                                         AggregateInputData& aggr_input_data,
-                                         STATE_TYPE* IRS_RESTRICT state,
-                                         idx_t count,
-                                         const ValidityMask& mask) {
-    AggregateUnaryInput input(aggr_input_data, mask);
-    auto& base_idx = input.input_idx;
-    base_idx = 0;
-    auto entry_count = ValidityMask::EntryCount(count);
-    for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
-      auto validity_entry = mask.GetValidityEntry(entry_idx);
-      idx_t next =
-        std::min<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
-      if (!OP::IgnoreNull() || ValidityMask::AllValid(validity_entry)) {
-        // all valid: perform operation
-        for (; base_idx < next; base_idx++) {
-          OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(
-            *state, idata[base_idx], input);
-        }
-      } else if (ValidityMask::NoneValid(validity_entry)) {
-        // nothing valid: skip all
-        base_idx = next;
-        continue;
-      } else {
-        // partially valid: need to check individual elements for validity
-        idx_t start = base_idx;
-        for (; base_idx < next; base_idx++) {
-          if (ValidityMask::RowIsValid(validity_entry, base_idx - start)) {
-            OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(
-              *state, idata[base_idx], input);
-          }
-        }
-      }
-    }
-  }
-
-  template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
-  static inline void UnaryUpdateLoop(
-    const INPUT_TYPE* IRS_RESTRICT idata, AggregateInputData& aggr_input_data,
-    STATE_TYPE* IRS_RESTRICT state, idx_t count, const ValidityMask& mask,
-    const SelectionVector& IRS_RESTRICT sel_vector) {
-    AggregateUnaryInput input(aggr_input_data, mask);
-    if (OP::IgnoreNull() && mask.CanHaveNull()) {
-      // potential NULL values and NULL values are ignored
-      for (idx_t i = 0; i < count; i++) {
-        input.input_idx = sel_vector.get_index(i);
-        if (mask.RowIsValid(input.input_idx)) {
-          OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(
-            *state, idata[input.input_idx], input);
-        }
-      }
+  static void RepeatedUpdate(STATE_TYPE& state, const INPUT_TYPE& input,
+                             AggregateUnaryInput& unary_input, idx_t count) {
+    if constexpr (requires {
+                    OP::template ConstantOperation<INPUT_TYPE, STATE_TYPE, OP>(
+                      state, input, unary_input, count);
+                  }) {
+      OP::template ConstantOperation<INPUT_TYPE, STATE_TYPE, OP>(
+        state, input, unary_input, count);
     } else {
-      // quick path: no NULL values or NULL values are not ignored
       for (idx_t i = 0; i < count; i++) {
-        input.input_idx = sel_vector.get_index(i);
-        OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(
-          *state, idata[input.input_idx], input);
+        OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(state, input,
+                                                           unary_input);
       }
-    }
-  }
-
-  template<bool CHECK_VALIDITY, typename STATE_TYPE, typename INPUT_TYPE,
-           typename OP>
-  static inline void UnarySelectedUpdateLoop(
-    const INPUT_TYPE* IRS_RESTRICT idata, AggregateInputData& aggr_input_data,
-    STATE_TYPE* IRS_RESTRICT state, idx_t count, const ValidityMask& mask,
-    const sel_t* IRS_RESTRICT sel) {
-    AggregateUnaryInput input(aggr_input_data, mask);
-    for (idx_t i = 0; i < count; i++) {
-      input.input_idx = sel[i];
-      if (!CHECK_VALIDITY || mask.RowIsValidUnsafe(input.input_idx)) {
-        OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(
-          *state, idata[input.input_idx], input);
-      }
-    }
-  }
-
-  template<bool CHECK_VALIDITY, typename STATE_TYPE, typename INPUT_TYPE,
-           typename OP>
-  static inline void UnarySelectedUpdateLoop(
-    const INPUT_TYPE* IRS_RESTRICT idata, AggregateInputData& aggr_input_data,
-    STATE_TYPE* IRS_RESTRICT state, idx_t count, const ValidityMask& mask,
-    const SelectionVector& isel, const sel_t* IRS_RESTRICT sel) {
-    AggregateUnaryInput input(aggr_input_data, mask);
-    for (idx_t i = 0; i < count; i++) {
-      input.input_idx = isel.get_index(sel[i]);
-      if (!CHECK_VALIDITY || mask.RowIsValidUnsafe(input.input_idx)) {
-        OP::template Operation<INPUT_TYPE, STATE_TYPE, OP>(
-          *state, idata[input.input_idx], input);
-      }
-    }
-  }
-
-  template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
-  static inline void UnaryUpdateLoop(const INPUT_TYPE* IRS_RESTRICT idata,
-                                     AggregateInputData& aggr_input_data,
-                                     STATE_TYPE* IRS_RESTRICT state,
-                                     idx_t count, const ValidityMask& mask,
-                                     const sel_t* IRS_RESTRICT sel) {
-    if (OP::IgnoreNull() && mask.CanHaveNull()) {
-      UnarySelectedUpdateLoop<true, STATE_TYPE, INPUT_TYPE, OP>(
-        idata, aggr_input_data, state, count, mask, sel);
-    } else {
-      UnarySelectedUpdateLoop<false, STATE_TYPE, INPUT_TYPE, OP>(
-        idata, aggr_input_data, state, count, mask, sel);
     }
   }
 
@@ -301,16 +186,6 @@ class AggregateExecutor {
   template<typename STATE_TYPE, typename OP>
   static void NullaryScatter(Vector& states,
                              AggregateInputData& aggr_input_data, idx_t count) {
-    // COUNT(*) can add run lengths directly.
-    if (aggr_input_data.clustered) {
-      auto& cs = *aggr_input_data.clustered;
-      for (auto& run : cs.runs()) {
-        OP::template ConstantOperation<STATE_TYPE, OP>(
-          *reinterpret_cast<STATE_TYPE*>(run.state), aggr_input_data,
-          run.count);
-      }
-      return;
-    }
     if (states.GetVectorType() == VectorType::CONSTANT_VECTOR) {
       auto sdata = ConstantVector::GetData<STATE_TYPE*>(states);
       OP::template ConstantOperation<STATE_TYPE, OP>(**sdata, aggr_input_data,
@@ -329,304 +204,20 @@ class AggregateExecutor {
   template<typename STATE_TYPE, typename OP>
   static void NullaryClustUpdate(AggregateInputData& aggr_input_data,
                                  const ClusteredAggr& clustered, idx_t count) {
+    // COUNT(*) can add run lengths directly.
     for (auto& run : clustered.runs()) {
       OP::template ConstantOperation<STATE_TYPE, OP>(
         *reinterpret_cast<STATE_TYPE*>(run.state), aggr_input_data, run.count);
     }
   }
 
-  template<typename OP, typename STATE>
-  static constexpr bool HasClusteredLocalState =
-    requires { typename OP::template ClusteredLocalState<STATE>::Type; };
-  template<typename OP, typename STATE>
-  using clustered_local_state_t = OP::template ClusteredLocalState<STATE>::Type;
-
-  template<bool CHECK_VALIDITY, typename LOCAL_TYPE, typename INPUT_TYPE,
-           typename OP>
-  static inline bool UpdateUnaryClusteredOpt(
-    const INPUT_TYPE* IRS_RESTRICT vals, LOCAL_TYPE& local, idx_t count,
-    const ValidityMask& mask, const sel_t* sel = nullptr,
-    const SelectionVector* isel = nullptr) {
-    bool saw_value = !CHECK_VALIDITY && count != 0;
-    if (isel) {
-      if (sel) {
-        for (idx_t i = 0; i < count; i++) {
-          auto idx = isel->get_index(sel[i]);
-          if constexpr (CHECK_VALIDITY) {
-            if (!mask.RowIsValidUnsafe(idx)) {
-              continue;
-            }
-            saw_value = true;
-          }
-          OP::template UpdateClusteredLocal<INPUT_TYPE>(local, vals[idx]);
-        }
-      } else {
-        for (idx_t i = 0; i < count; i++) {
-          auto idx = isel->get_index(i);
-          if constexpr (CHECK_VALIDITY) {
-            if (!mask.RowIsValidUnsafe(idx)) {
-              continue;
-            }
-            saw_value = true;
-          }
-          OP::template UpdateClusteredLocal<INPUT_TYPE>(local, vals[idx]);
-        }
-      }
-    } else if (sel) {
-      for (idx_t i = 0; i < count; i++) {
-        auto idx = sel[i];
-        if constexpr (CHECK_VALIDITY) {
-          if (!mask.RowIsValidUnsafe(idx)) {
-            continue;
-          }
-          saw_value = true;
-        }
-        OP::template UpdateClusteredLocal<INPUT_TYPE>(local, vals[idx]);
-      }
-    } else if constexpr (!CHECK_VALIDITY && requires {
-                           OP::template UpdateClusteredLocalRun<INPUT_TYPE>(
-                             local, vals, count);
-                         }) {
-      OP::template UpdateClusteredLocalRun<INPUT_TYPE>(local, vals, count);
-    } else {
-      for (idx_t i = 0; i < count; i++) {
-        if constexpr (CHECK_VALIDITY) {
-          if (!mask.RowIsValidUnsafe(i)) {
-            continue;
-          }
-          saw_value = true;
-        }
-        OP::template UpdateClusteredLocal<INPUT_TYPE>(local, vals[i]);
-      }
-    }
-    return saw_value;
-  }
-
-  template<typename LOCAL_TYPE, typename INPUT_TYPE, typename OP>
-  static inline bool UpdateUnaryClusteredDispatch(
-    const INPUT_TYPE* IRS_RESTRICT vals, LOCAL_TYPE& local, idx_t count,
-    const ValidityMask& mask, const sel_t* sel = nullptr,
-    const SelectionVector* isel = nullptr) {
-    if (OP::IgnoreNull() && mask.CanHaveNull()) {
-      return UpdateUnaryClusteredOpt<true, LOCAL_TYPE, INPUT_TYPE, OP>(
-        vals, local, count, mask, sel, isel);
-    }
-    return UpdateUnaryClusteredOpt<false, LOCAL_TYPE, INPUT_TYPE, OP>(
-      vals, local, count, mask, sel, isel);
-  }
-
-  template<typename LOCAL_TYPE, typename INPUT_TYPE, typename OP>
-  static inline void UpdateUnaryClusteredLocalRepeat(LOCAL_TYPE& local,
-                                                     const INPUT_TYPE& input,
-                                                     idx_t count) {
-    if constexpr (requires {
-                    OP::template UpdateClusteredLocal<INPUT_TYPE, LOCAL_TYPE>(
-                      local, input, count);
-                  }) {
-      OP::template UpdateClusteredLocal<INPUT_TYPE, LOCAL_TYPE>(local, input,
-                                                                count);
-    } else {
-      for (idx_t i = 0; i < count; i++) {
-        OP::template UpdateClusteredLocal<INPUT_TYPE>(local, input);
-      }
-    }
-  }
-
-  template<bool CHECK_VALIDITY, typename STATE_TYPE, typename INPUT_TYPE,
-           typename OP>
-  static void ExecuteUnaryClusteredOpt(const INPUT_TYPE* vals,
-                                       const ClusteredAggr& clustered,
-                                       const ValidityMask& validity,
-                                       const SelectionVector* isel = nullptr,
-                                       const sel_t* cluster_iter = nullptr) {
-    idx_t pos = 0;
-    using local_type = clustered_local_state_t<OP, STATE_TYPE>;
-    if (cluster_iter) {
-      for (auto& run : clustered.runs()) {
-        auto& state = *reinterpret_cast<STATE_TYPE*>(run.state);
-        local_type local;
-        OP::template InitializeClusteredLocal<STATE_TYPE>(local, state);
-        auto run_count = run.count;
-        auto saw_value =
-          UpdateUnaryClusteredOpt<CHECK_VALIDITY, local_type, INPUT_TYPE, OP>(
-            vals, local, run_count, validity, cluster_iter + pos);
-        OP::template FlushClusteredLocal<STATE_TYPE>(state, local, saw_value);
-        pos += run_count;
-      }
-    } else if (isel) {
-      for (auto& run : clustered.runs()) {
-        auto& state = *reinterpret_cast<STATE_TYPE*>(run.state);
-        local_type local;
-        OP::template InitializeClusteredLocal<STATE_TYPE>(local, state);
-        auto run_count = run.count;
-        auto saw_value =
-          UpdateUnaryClusteredOpt<CHECK_VALIDITY, local_type, INPUT_TYPE, OP>(
-            vals, local, run_count, validity, run.sel, isel);
-        OP::template FlushClusteredLocal<STATE_TYPE>(state, local, saw_value);
-      }
-    } else {
-      for (auto& run : clustered.runs()) {
-        auto& state = *reinterpret_cast<STATE_TYPE*>(run.state);
-        local_type local;
-        OP::template InitializeClusteredLocal<STATE_TYPE>(local, state);
-        auto run_count = run.count;
-        auto saw_value =
-          UpdateUnaryClusteredOpt<CHECK_VALIDITY, local_type, INPUT_TYPE, OP>(
-            vals, local, run_count, validity, run.sel);
-        OP::template FlushClusteredLocal<STATE_TYPE>(state, local, saw_value);
-      }
-    }
-  }
-
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
-  static inline void ExecuteUnaryClusteredDispatch(
-    const INPUT_TYPE* vals, const ClusteredAggr& clustered,
-    const ValidityMask& validity, const SelectionVector* isel = nullptr,
-    const sel_t* cluster_iter = nullptr) {
-    if constexpr (HasI64HugeintSumFastPath<INPUT_TYPE, OP>) {
-      if (!validity.CanHaveNull()) {
-        OP::template ExecuteFlatI64HugeintSum<STATE_TYPE, INPUT_TYPE>(
-          vals, clustered, isel, cluster_iter);
-        return;
-      }
-    }
-    if (OP::IgnoreNull() && validity.CanHaveNull()) {
-      ExecuteUnaryClusteredOpt<true, STATE_TYPE, INPUT_TYPE, OP>(
-        vals, clustered, validity, isel, cluster_iter);
-    } else {
-      ExecuteUnaryClusteredOpt<false, STATE_TYPE, INPUT_TYPE, OP>(
-        vals, clustered, validity, isel, cluster_iter);
-    }
-  }
-
-  static bool IsDenseSingleRun(const ClusteredAggr& clustered, idx_t count) {
-    auto runs = clustered.runs();
-    return runs.size() == 1 && runs[0].count == count && !runs[0].sel;
-  }
-
-  template<bool SIMPLE_DICT, typename STATE_TYPE, typename INPUT_TYPE,
-           typename OP>
-  static void ExecuteUnaryClusteredDictOpt(
-    Vector& input, const ClusteredAggr& clustered, idx_t count,
-    const sel_t* cluster_iter = nullptr) {
-    UnifiedVectorFormat idata;
-    input.ToUnifiedFormat(idata);
-    auto vals = UnifiedVectorFormat::GetData<INPUT_TYPE>(idata);
-    if constexpr (SIMPLE_DICT) {
-      ExecuteUnaryClusteredDispatch<STATE_TYPE, INPUT_TYPE, OP>(
-        vals, clustered, idata.validity, nullptr, cluster_iter);
-    } else {
-      ExecuteUnaryClusteredDispatch<STATE_TYPE, INPUT_TYPE, OP>(
-        vals, clustered, idata.validity, idata.sel);
-    }
-  }
-
-  template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
-  static void ExecuteUnaryClusteredOpt(Vector& input,
-                                       const ClusteredAggr& clustered,
-                                       idx_t count) {
-    auto vals = FlatVector::GetData<INPUT_TYPE>(input);
-    auto& validity = FlatVector::Validity(input);
-    if (IsDenseSingleRun(clustered, count)) {
-      auto runs = clustered.runs();
-      auto& state = *reinterpret_cast<STATE_TYPE*>(runs[0].state);
-      using local_type = clustered_local_state_t<OP, STATE_TYPE>;
-      local_type local;
-      OP::template InitializeClusteredLocal<STATE_TYPE>(local, state);
-      auto saw_value = UpdateUnaryClusteredDispatch<local_type, INPUT_TYPE, OP>(
-        vals, local, count, validity);
-      OP::template FlushClusteredLocal<STATE_TYPE>(state, local, saw_value);
-      return;
-    }
-    ExecuteUnaryClusteredDispatch<STATE_TYPE, INPUT_TYPE, OP>(vals, clustered,
-                                                              validity);
-  }
-
-  template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
-  static void ExecuteUnaryClusteredConstantOpt(Vector& input,
-                                               const ClusteredAggr& clustered) {
-    using local_type = clustered_local_state_t<OP, STATE_TYPE>;
-    if (OP::IgnoreNull() && ConstantVector::IsNull(input)) {
-      return;
-    }
-    const auto& constant_input = *ConstantVector::GetData<INPUT_TYPE>(input);
-    for (auto& run : clustered.runs()) {
-      auto& state = *reinterpret_cast<STATE_TYPE*>(run.state);
-      local_type local;
-      OP::template InitializeClusteredLocal<STATE_TYPE>(local, state);
-      auto run_count = run.count;
-      if (run_count != 0) {
-        UpdateUnaryClusteredLocalRepeat<local_type, INPUT_TYPE, OP>(
-          local, constant_input, run_count);
-        OP::template FlushClusteredLocal<STATE_TYPE>(state, local, true);
-      } else {
-        OP::template FlushClusteredLocal<STATE_TYPE>(state, local, false);
-      }
-    }
-  }
-
-  template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
-  static void ExecuteUnaryClusteredUnifiedOpt(Vector& input,
-                                              const ClusteredAggr& clustered,
-                                              idx_t count) {
-    UnifiedVectorFormat idata;
-    input.ToUnifiedFormat(idata);
-    auto vals = UnifiedVectorFormat::GetData<INPUT_TYPE>(idata);
-    ExecuteUnaryClusteredDispatch<STATE_TYPE, INPUT_TYPE, OP>(
-      vals, clustered, idata.validity, idata.sel);
-  }
-
-  // true if OP defines ClusteredOp (early-exit optimization for
-  // first/last/any_value).
-  template<typename OP, typename INPUT_TYPE, typename STATE_TYPE>
-  static constexpr bool HasClusteredOperation =
-    requires { &OP::template ClusteredOp<INPUT_TYPE, STATE_TYPE, OP>; };
-
-  template<typename INPUT_TYPE, typename OP>
-  static constexpr bool HasI64HugeintSumFastPath =
-    std::is_integral_v<INPUT_TYPE> &&
-    requires { requires OP::ClusteredI64HugeintSum; };
-
-  template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
-  static void ExecuteUnaryClustConstantCustomState(
-    Vector& input, AggregateInputData& aggr_input_data,
-    const ClusteredAggr& clustered) {
-    if (OP::IgnoreNull() && ConstantVector::IsNull(input)) {
-      return;
-    }
-    auto idata = ConstantVector::GetData<INPUT_TYPE>(input);
-    AggregateUnaryInput unary_input(aggr_input_data,
-                                    ConstantVector::Validity(input));
-    for (auto& run : clustered.runs()) {
-      auto& state = *reinterpret_cast<STATE_TYPE*>(run.state);
-      OP::template ConstantOperation<INPUT_TYPE, STATE_TYPE, OP>(
-        state, *idata, unary_input, run.count);
-    }
-  }
-
-  template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
-  static void ExecuteUnaryNoClusteredOpt(Vector& input,
-                                         AggregateInputData& aggr_input_data,
-                                         const ClusteredAggr& clustered,
-                                         idx_t count) {
-    static_assert(HasClusteredOperation<OP, INPUT_TYPE, STATE_TYPE>,
-                  "Expected custom clustered operation");
-    if (input.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-      ExecuteUnaryClustConstantCustomState<STATE_TYPE, INPUT_TYPE, OP>(
-        input, aggr_input_data, clustered);
-      return;
-    }
-    UnifiedVectorFormat idata;
-    input.ToUnifiedFormat(idata);
-    auto vals = UnifiedVectorFormat::GetData<INPUT_TYPE>(idata);
-    AggregateUnaryInput unary_input(aggr_input_data, idata.validity);
-    for (auto& run : clustered.runs()) {
-      auto& state = *reinterpret_cast<STATE_TYPE*>(run.state);
-      OP::template ClusteredOp<INPUT_TYPE, STATE_TYPE, OP>(
-        state, vals, unary_input, run.sel, *idata.sel, idata.validity, 0,
-        run.count);
-    }
-  }
+  static constexpr bool HasClusteredOp = requires(
+    STATE_TYPE& state, const INPUT_TYPE* values, AggregateUnaryInput& input,
+    const ClusteredAggr::RunRows<ClusteredAggr::RowRange, true>& rows) {
+    OP::template ClusteredOp<INPUT_TYPE, STATE_TYPE, OP>(state, values, input,
+                                                         rows);
+  };
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
   class RankedGroups {
@@ -710,78 +301,69 @@ class AggregateExecutor {
   }
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
-  static void ExecuteUnaryClustered(Vector& input,
-                                    AggregateInputData& aggr_input_data,
-                                    const ClusteredAggr& clustered,
-                                    idx_t count) {
+  static void UnaryClustUpdate(Vector& input,
+                               AggregateInputData& aggr_input_data,
+                               const ClusteredAggr& clustered) {
+    if (input.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+      if (OP::IgnoreNull() && ConstantVector::IsNull(input)) {
+        return;
+      }
+      const auto* const value = ConstantVector::GetData<INPUT_TYPE>(input);
+      AggregateUnaryInput unary_input(aggr_input_data,
+                                      ConstantVector::Validity(input));
+      for (const auto& run : clustered.runs()) {
+        if (run.count != 0) {
+          RepeatedUpdate<STATE_TYPE, INPUT_TYPE, OP>(
+            *reinterpret_cast<STATE_TYPE*>(run.state), *value, unary_input,
+            run.count);
+        }
+      }
+      return;
+    }
+    static constexpr bool ROWS_ONCE = requires { OP::READS_ROWS_ONCE; };
+    UnifiedVectorFormat format;
+    input.ToUnifiedFormat(format);
     if constexpr (AggregateRanksEntries<OP>) {
       if (DictionaryVector::IsSorted(input)) {
-        const auto* entries = DictionaryVector::SelVector(input).data();
         RankedGroups<STATE_TYPE, INPUT_TYPE, OP> groups{input, aggr_input_data};
-        for (const auto& run : clustered.runs()) {
-          sel_t best = 0;
-          for (idx_t i = 0; i < run.count; i++) {
-            best = std::max(best, OP::Rank(entries[run.sel ? run.sel[i] : i]));
-          }
-          groups.Offer(*reinterpret_cast<STATE_TYPE*>(run.state), best);
-        }
+        clustered.VisitRuns<ROWS_ONCE>(
+          format, [&](data_ptr_t state, const auto& rows) {
+            sel_t best = 0;
+            for (idx_t i = 0; i < rows.count; i++) {
+              const auto entry = UnsafeNumericCast<sel_t>(rows[i]);
+              best = std::max(best, OP::Rank(entry));
+            }
+            groups.Offer(*reinterpret_cast<STATE_TYPE*>(state), best);
+          });
         groups.Update();
         return;
       }
     }
-    if constexpr (HasClusteredLocalState<OP, STATE_TYPE>) {
-      switch (input.GetVectorType()) {
-        case VectorType::FLAT_VECTOR:
-          ExecuteUnaryClusteredOpt<STATE_TYPE, INPUT_TYPE, OP>(input, clustered,
-                                                               count);
-          return;
-        case VectorType::CONSTANT_VECTOR:
-          ExecuteUnaryClusteredConstantOpt<STATE_TYPE, INPUT_TYPE, OP>(
-            input, clustered);
-          return;
-        case VectorType::DICTIONARY_VECTOR: {
-          if constexpr (HasI64HugeintSumFastPath<INPUT_TYPE, OP>) {
-            if (clustered.state) {
-              auto props = clustered.state->GetDictProps(input);
-              if (props && *props) {
-                OP::template ExecuteDictI64HugeintSum<STATE_TYPE>(
-                  input, clustered, props->get());
-                return;
-              }
-            }
-          }
-          auto* cluster_iter = clustered.ClusterIter(input);
-          if (cluster_iter) {
-            ExecuteUnaryClusteredDictOpt<true, STATE_TYPE, INPUT_TYPE, OP>(
-              input, clustered, count, cluster_iter);
-          } else {
-            ExecuteUnaryClusteredDictOpt<false, STATE_TYPE, INPUT_TYPE, OP>(
-              input, clustered, count);
-          }
+    if constexpr (requires(const int64_t* values) {
+                    OP::template ClusteredDictionaryOp<INPUT_TYPE, STATE_TYPE>(
+                      format, clustered, values);
+                  }) {
+      if (clustered.state) {
+        const auto values = clustered.state->GetDictProps(input);
+        if (values && *values) {
+          OP::template ClusteredDictionaryOp<INPUT_TYPE, STATE_TYPE>(
+            format, clustered, values->get());
           return;
         }
-        default:
-          ExecuteUnaryClusteredUnifiedOpt<STATE_TYPE, INPUT_TYPE, OP>(
-            input, clustered, count);
-          return;
       }
     }
-    if constexpr (HasClusteredOperation<OP, INPUT_TYPE, STATE_TYPE>) {
-      ExecuteUnaryNoClusteredOpt<STATE_TYPE, INPUT_TYPE, OP>(
-        input, aggr_input_data, clustered, count);
-    } else {
-      D_ASSERT(false);
-    }
+    const auto* const values = UnifiedVectorFormat::GetData<INPUT_TYPE>(format);
+    AggregateUnaryInput unary_input(aggr_input_data, format.validity);
+    clustered.VisitRuns<ROWS_ONCE>(
+      format, [&](data_ptr_t state, const auto& rows) {
+        OP::template ClusteredOp<INPUT_TYPE, STATE_TYPE, OP>(
+          *reinterpret_cast<STATE_TYPE*>(state), values, unary_input, rows);
+      });
   }
 
   template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
   static void UnaryScatter(Vector& input, Vector& states,
                            AggregateInputData& aggr_input_data, idx_t count) {
-    if (aggr_input_data.clustered) {
-      ExecuteUnaryClustered<STATE_TYPE, INPUT_TYPE, OP>(
-        input, aggr_input_data, *aggr_input_data.clustered, count);
-      return;
-    }
     if constexpr (AggregateRanksEntries<OP>) {
       if (DictionaryVector::IsSorted(input)) {
         states.Flatten();
@@ -818,8 +400,8 @@ class AggregateExecutor {
       auto sdata = ConstantVector::GetData<STATE_TYPE*>(states);
       AggregateUnaryInput input_data(aggr_input_data,
                                      ConstantVector::Validity(input));
-      OP::template ConstantOperation<INPUT_TYPE, STATE_TYPE, OP>(
-        **sdata, *idata, input_data, count);
+      RepeatedUpdate<STATE_TYPE, INPUT_TYPE, OP>(**sdata, *idata, input_data,
+                                                 count);
     } else if (input.GetVectorType() == VectorType::FLAT_VECTOR &&
                states.GetVectorType() == VectorType::FLAT_VECTOR) {
       auto idata = FlatVector::GetData<INPUT_TYPE>(input);
@@ -839,39 +421,6 @@ class AggregateExecutor {
             (STATE_TYPE**)sdata.data, *idata.sel, *sdata.sel, idata.validity,
             count);
         });
-    }
-  }
-
-  template<typename STATE_TYPE, typename INPUT_TYPE, typename OP>
-  static void UnaryUpdate(Vector& input, AggregateInputData& aggr_input_data,
-                          data_ptr_t state, idx_t count) {
-    switch (input.GetVectorType()) {
-      case VectorType::CONSTANT_VECTOR: {
-        if (OP::IgnoreNull() && ConstantVector::IsNull(input)) {
-          return;
-        }
-        auto idata = ConstantVector::GetData<INPUT_TYPE>(input);
-        AggregateUnaryInput input_data(aggr_input_data,
-                                       ConstantVector::Validity(input));
-        OP::template ConstantOperation<INPUT_TYPE, STATE_TYPE, OP>(
-          *reinterpret_cast<STATE_TYPE*>(state), *idata, input_data, count);
-        break;
-      }
-      case VectorType::FLAT_VECTOR: {
-        auto idata = FlatVector::GetData<INPUT_TYPE>(input);
-        UnaryFlatUpdateLoop<STATE_TYPE, INPUT_TYPE, OP>(
-          idata, aggr_input_data, (STATE_TYPE*)state, count,
-          FlatVector::ValidityMutable(input));
-        break;
-      }
-      default: {
-        UnifiedVectorFormat idata;
-        input.ToUnifiedFormat(idata);
-        UnaryUpdateLoop<STATE_TYPE, INPUT_TYPE, OP>(
-          UnifiedVectorFormat::GetData<INPUT_TYPE>(idata), aggr_input_data,
-          (STATE_TYPE*)state, count, idata.validity, *idata.sel);
-        break;
-      }
     }
   }
 

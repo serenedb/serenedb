@@ -1,0 +1,42 @@
+show-column-names false
+
+control substitution on
+
+# max, min, arg_max and arg_min of three values against a sort: runs around 16 rows and long ones, NULLs, rising, falling and mixed values
+
+statement ok
+CREATE TABLE marks AS
+SELECT i, i AS up, 20000 - i AS down, (i * 7919) % 20011 AS mixed, CASE WHEN i % 5 <> 0 THEN (i * 7919) % 20011 END AS holes,
+       CASE WHEN i % 40 = 3 THEN ((i * 7919) % 20011)::INTEGER END AS rare, (i * 7919) % 20011 / 7.0 AS fraction, DATE '2020-01-01' + ((i * 7919) % 20011)::INTEGER AS day
+FROM range(20000) t(i)
+
+foreach size 15 16 17 40 5000 20000
+
+foreach mark up down mixed holes rare fraction day
+
+query
+WITH runs AS (SELECT i // ${size} AS run, i, ${mark} AS x FROM marks),
+places AS (SELECT run, i, x, row_number() OVER (PARTITION BY run ORDER BY x DESC NULLS LAST) AS high, row_number() OVER (PARTITION BY run ORDER BY x NULLS LAST) AS low FROM runs)
+SELECT count(*) > 0, count(*) FILTER (a.largest IS DISTINCT FROM b.largest OR a.smallest IS DISTINCT FROM b.smallest OR a.at_largest IS DISTINCT FROM b.at_largest OR a.at_smallest IS DISTINCT FROM b.at_smallest)
+FROM (SELECT run, max(x, 3) AS largest, min(x, 3) AS smallest, arg_max(i, x, 3) AS at_largest, arg_min(i, x, 3) AS at_smallest FROM runs GROUP BY run) a
+JOIN (SELECT run, list(x ORDER BY high) FILTER (high <= 3 AND x IS NOT NULL) AS largest, list(x ORDER BY low) FILTER (low <= 3 AND x IS NOT NULL) AS smallest,
+             list(i ORDER BY high) FILTER (high <= 3 AND x IS NOT NULL) AS at_largest, list(i ORDER BY low) FILTER (low <= 3 AND x IS NOT NULL) AS at_smallest FROM places GROUP BY run) b USING (run)
+----
+t	0
+
+endloop
+
+endloop
+
+query
+SELECT max(up, 2), min(up, 2), max(down, 2), min(down, 2), max(mixed, 2), min(mixed, 2), max(holes, 2), min(holes, 2), max(rare, 2), min(rare, 2) FROM marks
+----
+{19999,19998}	{0,1}	{20000,19999}	{1,2}	{20010,20009}	{0,1}	{20009,20008}	{1,2}	{20003,19982}	{13,34}
+
+query
+SELECT up, place FROM (SELECT up, row_number() OVER (ORDER BY mixed DESC) AS place FROM marks) z WHERE place <= 4 ORDER BY place
+----
+18980	1
+17949	2
+16918	3
+15887	4

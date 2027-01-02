@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -33,7 +33,7 @@ UPDATE pr SET v = 1 WHERE id % 10 = 1;
 
 
 statement ok
-SET sdb_faults = 'pause_search_compact_before_publish';
+SET GLOBAL sdb_faults = 'pause_search_compact_before_publish';
 
 
 connection compactor
@@ -43,7 +43,7 @@ VACUUM (COMPACT_TABLE) pr;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_compact_before_publish:parked';
+SET GLOBAL sdb_faults = '-pause_search_compact_before_publish:parked';
 
 
 connection writer
@@ -63,7 +63,7 @@ UPDATE pr SET v = 3 WHERE id = 3;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_compact_before_publish:release';
+SET GLOBAL sdb_faults = 'pause_search_compact_before_publish:release';
 
 
 wait
@@ -142,9 +142,61 @@ v	n
 8	1
 
 
+# One transaction updates the rows of a segment and then deletes all of them, and
+# deletes all rows of the segments that it added itself.
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+CREATE TABLE pr_gone (id BIGINT, v INT) WITH (compaction_interval = 0);
+
+
+loop first 0 2
+
+connection default
+statement ok
+INSERT INTO pr_gone SELECT ${first} * 10 + i, 0 FROM range(10) r(i);
+
+
+connection default
+statement ok
+VACUUM (FLUSH_TABLE) pr_gone;
+
+
+endloop
+
+
+connection default
+statement ok
+BEGIN;
+
+
+connection default
+statement count 20
+UPDATE pr_gone SET v = v + 1;
+
+
+connection default
+statement count 10
+DELETE FROM pr_gone WHERE id < 10;
+
+
+connection default
+statement count 300000
+INSERT INTO pr_gone SELECT i, 0 FROM range(20, 300020) r(i);
+
+
+connection default
+statement count 300000
+DELETE FROM pr_gone WHERE id >= 20;
+
+
+connection default
+statement ok
+COMMIT;
+
+
+connection default
+statement ok
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection default
@@ -162,6 +214,14 @@ v	n
 2	200
 3	1
 8	1
+
+
+connection after_crash
+query
+SELECT count(*) AS n, sum(id) AS ids, sum(v) AS updates FROM pr_gone;
+----
+n	ids	updates
+10	145	10
 
 
 connection after_crash
@@ -193,7 +253,7 @@ UPDATE pr SET v = 4 WHERE id % 10 = 4;
 
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_crash
@@ -240,7 +300,7 @@ v	n
 
 connection after_second
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_second

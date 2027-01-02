@@ -9,10 +9,12 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/function/scalar/tablefilter/helpers.hpp"
-#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 
@@ -23,18 +25,12 @@ std::unique_ptr<FunctionData> OptionalFilterFunctionData::Copy() const {
 
 bool OptionalFilterFunctionData::Equals(const FunctionData& other_p) const {
   auto& other = downCast<OptionalFilterFunctionData>(other_p);
-  if (!child_filter_expr && !other.child_filter_expr) {
-    return true;
-  }
-  if (!child_filter_expr || !other.child_filter_expr) {
-    return false;
-  }
-  return child_filter_expr->Equals(*other.child_filter_expr);
+  return Expression::Equals(child_filter_expr, other.child_filter_expr);
 }
 
-static void OptionalFilterSerialize(Serializer& serializer,
-                                    const optional_ptr<FunctionData> bind_data,
-                                    const BoundScalarFunction& function) {
+void OptionalFilterSerialize(Serializer& serializer,
+                             const optional_ptr<FunctionData> bind_data,
+                             const BoundScalarFunction& function) {
   if (!bind_data) {
     return;
   }
@@ -58,37 +54,19 @@ static idx_t OptionalFilterSelect(DataChunk& args, ExpressionState& state,
 
 ScalarFunction OptionalFilterScalarFun::GetFunction(
   const LogicalType& input_type) {
-  ScalarFunction func(NAME, {input_type}, LogicalType::BOOLEAN,
-                      OptionalFilterFunction, TableFilterFunctions::Bind);
-  func.GetSignature().GetParameter(0).SetName("col");
-  func.SetSelectCallback(OptionalFilterSelect);
-  func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  func.SetFilterPruneCallback(OptionalFilterScalarFun::FilterPrune);
-  func.SetSerializeCallback(OptionalFilterSerialize);
-  func.SetToStringCallback(TableFilterFunctionToString);
+  auto func =
+    MakeTableFilterFunction(NAME, input_type, nullptr, OptionalFilterSelect,
+                            nullptr, OptionalFilterSerialize);
+  func.SetFunctionCallback(OptionalFilterFunction);
   return func;
 }
 
-FilterPropagateResult OptionalFilterScalarFun::FilterPrune(
-  const FunctionStatisticsPruneInput& input) {
-  if (!input.bind_data) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto& data = downCast<OptionalFilterFunctionData>(*input.bind_data);
-  if (!data.child_filter_expr) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto column_stats = input.ChildStats(0);
-  if (!column_stats) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  return ExpressionFilter::CheckExpressionStatistics(*data.child_filter_expr,
-                                                     *column_stats);
-}
-
 std::string OptionalFilterScalarFun::ToString(
-  const std::string& child_filter_string) {
-  return FormatOptionalFilterString(child_filter_string);
+  std::string_view child_filter_string) {
+  if (child_filter_string.empty()) {
+    return "optional";
+  }
+  return absl::StrCat("optional: ", child_filter_string);
 }
 
 ScalarFunction TableFilterOptionalFun::GetFunction() {

@@ -37,7 +37,7 @@ void WriteCRS(JSONStringWriter& writer, const CoordinateReferenceSystem& crs) {
     writer.Key("crs_type");
     writer.String("projjson");
     writer.Key("crs");
-    writer.Value(*document->GetRoot().GetNode());
+    writer.Value(document->GetRoot());
     return;
   }
   const auto type = [&]() -> std::string_view {
@@ -74,23 +74,25 @@ LogicalType GeoArrowType(std::string_view metadata) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Invalid JSON in GeoArrow metadata"));
   }
-  const auto root = document->GetRoot();
-  if (!root.IsObject()) {
+  const auto& root = document->GetRoot();
+  if (root.type != JSONValueType::OBJECT) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Invalid GeoArrow metadata: not a JSON object"));
   }
-  const auto edges = root.GetMember("edges");
-  if (edges.IsString() && edges.GetString() != "planar") {
+  const auto* edges = root.Get("edges");
+  if (edges && edges->type == JSONValueType::STRING &&
+      edges->GetString() != "planar") {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Can't import non-planar edges"));
   }
-  const auto crs = root.GetMember("crs");
-  if (!crs.IsString() && !crs.IsObject()) {
+  const auto* crs = root.Get("crs");
+  if (!crs || (crs->type != JSONValueType::STRING &&
+               crs->type != JSONValueType::OBJECT)) {
     return LogicalType::GEOMETRY();
   }
   const auto known = TryIdentifyCoordinateSystem(
-    crs.IsString() ? std::string{crs.GetString()}
-                   : crs.ToString(JSONWriteFlags::NONE));
+    crs->type == JSONValueType::STRING ? std::string{crs->GetString()}
+                                       : crs->ToString());
   return known ? LogicalType::GEOMETRY(*known) : LogicalType::GEOMETRY();
 }
 

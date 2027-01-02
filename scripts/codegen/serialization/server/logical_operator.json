@@ -22,7 +22,6 @@
       "server/planner/operator/execute.hpp",
       "server/planner/operator/explain.hpp",
       "server/planner/operator/expression_get.hpp",
-      "server/planner/operator/extension_operator.hpp",
       "server/planner/operator/fill_table.hpp",
       "server/planner/operator/filter.hpp",
       "server/planner/operator/get.hpp",
@@ -150,12 +149,6 @@
       },
       {
         "id": 207,
-        "name": "distinct_validity",
-        "type": "TupleDataValidityType",
-        "default": "TupleDataValidityType::CAN_HAVE_NULL_VALUES"
-      },
-      {
-        "id": 208,
         "name": "removes_duplicates",
         "type": "bool"
       }

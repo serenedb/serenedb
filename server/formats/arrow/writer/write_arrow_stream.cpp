@@ -86,6 +86,20 @@ std::vector<ArrowFieldMetadata> ReadFieldMetadata(
   return result;
 }
 
+void ArrowListCopyOptions(ClientContext&, CopyOptionsInput& input) {
+  auto& copy_options = input.options;
+  for (const auto* option :
+       {"compression", "codec", "chunk_size", "kv_metadata", "field_metadata",
+        "type_metadata_namespace", "size_metadata"}) {
+    copy_options[option] =
+      CopyOption(LogicalType::ANY, CopyOptionMode::WRITE_ONLY);
+  }
+  copy_options["utf8_validation"] =
+    CopyOption(LogicalType::VARCHAR, CopyOptionMode::READ_ONLY);
+  copy_options["file_row_number"] =
+    CopyOption(LogicalType::BOOLEAN, CopyOptionMode::READ_ONLY);
+}
+
 std::unique_ptr<FunctionData> ArrowWriteBind(
   ClientContext& context, CopyFunctionBindInput& input,
   const std::vector<Identifier>& names,
@@ -108,30 +122,26 @@ std::unique_ptr<FunctionData> ArrowWriteBind(
       bind_data->size_metadata = CopyOptionBool(option.second, option.first);
       continue;
     }
-    if (option.second.size() != 1) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                      ERR_MSG(absl::AsciiStrToUpper(loption),
-                              " requires exactly one argument"));
-    }
+    const auto& value = SingleCopyOption(option.second, option.first);
 
     if (loption == "chunk_size") {
-      if (option.second[0].IsNull()) {
+      if (value.IsNull()) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                         ERR_MSG(SQLQuotedIdentifier::ToString(option.first),
                                 " expects a non-null integer value"));
       }
-      bind_data->row_group_size = option.second[0].GetValue<uint64_t>();
+      bind_data->row_group_size = value.GetValue<uint64_t>();
     } else if (loption == "kv_metadata") {
       bind_data->kv_metadata =
-        CopyOptionKeyValues(option.second[0], "kv_metadata argument", true);
+        CopyOptionKeyValues(value, "kv_metadata argument", true);
     } else if (loption == "field_metadata") {
-      bind_data->field_metadata = ReadFieldMetadata(option.second[0], names);
+      bind_data->field_metadata = ReadFieldMetadata(value, names);
     } else if (loption == "type_metadata_namespace") {
-      if (option.second[0].IsNull()) {
+      if (value.IsNull()) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                         ERR_MSG("TYPE_METADATA_NAMESPACE must not be NULL"));
       }
-      bind_data->type_metadata_namespace = option.second[0].ToString();
+      bind_data->type_metadata_namespace = value.ToString();
       if (bind_data->type_metadata_namespace.empty()) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("TYPE_METADATA_NAMESPACE must not be empty"));
@@ -387,6 +397,7 @@ std::optional<LogicalType> ArrowWrittenType(ClientContext& context,
 void RegisterArrowStreamCopyFunction(BuiltinFunctions& loader) {
   CopyFunction function("arrows");
   function.written_type = ArrowWrittenType;
+  function.copy_options = ArrowListCopyOptions;
   function.copy_to_bind = ArrowWriteBind;
   function.copy_to_initialize_global = ArrowWriteInitializeGlobal;
   function.copy_to_initialize_local = ArrowWriteInitializeLocal;

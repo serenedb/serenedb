@@ -27,11 +27,12 @@ class GroupedAggregateData {
   static idx_t MostUnpartitionedGroups(ClientContext& context,
                                        bool keys_in_order = false);
 
-  GroupedAggregateData() {}
+  GroupedAggregateData(std::vector<std::unique_ptr<Expression>> groups,
+                       std::vector<std::unique_ptr<Expression>> expressions,
+                       GroupLimit group_limit);
+
   //! The groups
   std::vector<std::unique_ptr<Expression>> groups;
-  //! The set of GROUPING functions
-  std::vector<std::vector<ProjectionIndex>> grouping_functions;
   //! The group types
   std::vector<LogicalType> group_types;
   std::vector<std::unique_ptr<BaseStatistics>> group_stats;
@@ -44,8 +45,10 @@ class GroupedAggregateData {
   std::vector<LogicalType> aggregate_return_types;
   //! Pointers to the aggregates
   std::vector<BoundAggregateExpression*> bindings;
-  idx_t filter_count;
+  idx_t filter_count = 0;
   GroupLimit group_limit;
+  std::vector<bool> unread_groups;
+  bool counts_groups = false;
   optional_idx minimum_aggregate;
   int64_t minimum = 0;
   ExpressionType minimum_comparison = ExpressionType::INVALID;
@@ -57,37 +60,19 @@ class GroupedAggregateData {
     return aggregates.empty() && group_limit.TakesFirstGroups();
   }
   bool KeepsValues() const;
-
-  const std::vector<std::vector<ProjectionIndex>>& GetGroupingFunctions()
-    const {
-    return grouping_functions;
+  bool ReadsGroup(const idx_t group) const {
+    return unread_groups.empty() || group_limit.limit.IsValid() ||
+           !unread_groups[group];
   }
 
   static bool CanLimitGroups(
     std::span<const std::unique_ptr<Expression>> groups,
-    std::span<const std::unique_ptr<Expression>> aggregates,
-    std::span<const GroupingSet> grouping_sets, bool has_grouping_functions);
+    std::span<const std::unique_ptr<Expression>> aggregates);
   static bool LimitFitsInMemory(ClientContext& context, idx_t limit);
   static bool LimitCutsGroups(ClientContext& context, idx_t limit,
                               idx_t groups);
   static bool TopCutsGroups(ClientContext& context, idx_t limit, idx_t groups,
                             bool keys_in_order);
-
-  void InitializeGroupby(
-    std::vector<std::unique_ptr<Expression>> groups,
-    std::vector<std::unique_ptr<Expression>> expressions,
-    std::vector<std::vector<ProjectionIndex>> grouping_functions);
-
-  //! Initialize a GroupedAggregateData object for use with distinct aggregates
-  void InitializeDistinct(
-    const std::unique_ptr<Expression>& aggregate,
-    const std::vector<std::unique_ptr<Expression>>* groups_p);
-
- private:
-  void InitializeDistinctGroups(
-    const std::vector<std::unique_ptr<Expression>>* groups);
-  void InitializeGroupbyGroups(std::vector<std::unique_ptr<Expression>> groups);
-  void SetGroupingFunctions(std::span<std::vector<ProjectionIndex>> functions);
 };
 
 }  // namespace duckdb

@@ -80,16 +80,13 @@ struct VectorOperations {
                              Vector& result);
 
   // result = -1 if left < right, 0 if left == right, 1 if left > right (stored
-  // in int8_t TINYINT result vector) if inequality is set, then scalars inside
-  // nested types will be compared with NULLS LAST semantics.
+  // in int8_t TINYINT result vector). Scalars inside nested types are compared
+  // with NULLS LAST semantics.
   static void Comparator(const Vector& left, const Vector& right,
-                         Vector& result, const ExpressionType comp);
-  // result = -1 if left < right, 0 if left == right, 1 if left > right; fills
-  // exactly count rows (for select paths) if inequality is set, then scalars
-  // inside nested types will be compared with NULLS LAST semantics.
+                         Vector& result);
+  // The same, fills exactly count rows (for select paths)
   static void ComparatorFill(const Vector& left, const Vector& right,
-                             Vector& result, idx_t count,
-                             const ExpressionType comp);
+                             Vector& result, idx_t count);
 
   // result = A != B with nulls being equal
   static void DistinctFrom(const Vector& left, const Vector& right,
@@ -97,6 +94,29 @@ struct VectorOperations {
   // result := A == B with nulls being equal
   static void NotDistinctFrom(const Vector& left, const Vector& right,
                               Vector& result);
+  static void Compare(ExpressionType comparison, const Vector& left,
+                      const Vector& right, Vector& result) {
+    switch (comparison) {
+      case ExpressionType::COMPARE_EQUAL:
+        return Equals(left, right, result);
+      case ExpressionType::COMPARE_NOTEQUAL:
+        return NotEquals(left, right, result);
+      case ExpressionType::COMPARE_LESSTHAN:
+        return LessThan(left, right, result);
+      case ExpressionType::COMPARE_GREATERTHAN:
+        return GreaterThan(left, right, result);
+      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+        return LessThanEquals(left, right, result);
+      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+        return GreaterThanEquals(left, right, result);
+      case ExpressionType::COMPARE_DISTINCT_FROM:
+        return DistinctFrom(left, right, result);
+      case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
+        return NotDistinctFrom(left, right, result);
+      default:
+        ThrowUnsupportedComparison(comparison);
+    }
+  }
   // result := comparator(A, B) with nulls being maximal (NULLS LAST), returns
   // -1/0/1 as int8_t
   static void DistinctComparator(const Vector& left, const Vector& right,
@@ -156,34 +176,38 @@ struct VectorOperations {
                                idx_t count,
                                optional_ptr<SelectionVector> true_sel,
                                optional_ptr<SelectionVector> false_sel);
-  // true := A > B with nulls being maximal
-  static idx_t DistinctGreaterThan(
-    const Vector& left, const Vector& right,
-    optional_ptr<const SelectionVector> sel, idx_t count,
-    optional_ptr<SelectionVector> true_sel,
-    optional_ptr<SelectionVector> false_sel,
-    optional_ptr<ValidityMask> null_mask = nullptr);
-  // true := A >= B with nulls being maximal
-  static idx_t DistinctGreaterThanEquals(
-    const Vector& left, const Vector& right,
-    optional_ptr<const SelectionVector> sel, idx_t count,
-    optional_ptr<SelectionVector> true_sel,
-    optional_ptr<SelectionVector> false_sel,
-    optional_ptr<ValidityMask> null_mask = nullptr);
-  // true := A < B with nulls being maximal
-  static idx_t DistinctLessThan(const Vector& left, const Vector& right,
-                                optional_ptr<const SelectionVector> sel,
-                                idx_t count,
-                                optional_ptr<SelectionVector> true_sel,
-                                optional_ptr<SelectionVector> false_sel,
-                                optional_ptr<ValidityMask> null_mask = nullptr);
-  // true := A <= B with nulls being maximal
-  static idx_t DistinctLessThanEquals(
-    const Vector& left, const Vector& right,
-    optional_ptr<const SelectionVector> sel, idx_t count,
-    optional_ptr<SelectionVector> true_sel,
-    optional_ptr<SelectionVector> false_sel,
-    optional_ptr<ValidityMask> null_mask = nullptr);
+  static idx_t Select(ExpressionType comparison, const Vector& left,
+                      const Vector& right,
+                      optional_ptr<const SelectionVector> sel, idx_t count,
+                      optional_ptr<SelectionVector> true_sel,
+                      optional_ptr<SelectionVector> false_sel,
+                      optional_ptr<ValidityMask> null_mask = nullptr) {
+    switch (comparison) {
+      case ExpressionType::COMPARE_EQUAL:
+        return Equals(left, right, sel, count, true_sel, false_sel, null_mask);
+      case ExpressionType::COMPARE_NOTEQUAL:
+        return NotEquals(left, right, sel, count, true_sel, false_sel,
+                         null_mask);
+      case ExpressionType::COMPARE_LESSTHAN:
+        return LessThan(left, right, sel, count, true_sel, false_sel,
+                        null_mask);
+      case ExpressionType::COMPARE_GREATERTHAN:
+        return GreaterThan(left, right, sel, count, true_sel, false_sel,
+                           null_mask);
+      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+        return LessThanEquals(left, right, sel, count, true_sel, false_sel,
+                              null_mask);
+      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+        return GreaterThanEquals(left, right, sel, count, true_sel, false_sel,
+                                 null_mask);
+      case ExpressionType::COMPARE_DISTINCT_FROM:
+        return DistinctFrom(left, right, sel, count, true_sel, false_sel);
+      case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
+        return NotDistinctFrom(left, right, sel, count, true_sel, false_sel);
+      default:
+        ThrowUnsupportedComparison(comparison);
+    }
+  }
 
   //===--------------------------------------------------------------------===//
   // Hash functions
@@ -206,6 +230,9 @@ struct VectorOperations {
   //! Whether a value of this type adds its own hash to that of its row, so that
   //! a column of its hashes can take its place. A number adds itself
   static bool AddsItsHashToRow(const LogicalType& type);
+  static bool HashIdentifies(PhysicalType type);
+  static bool HashGivesValue(PhysicalType type);
+  static void Unhash(const hash_t* hashes, idx_t count, Vector& values);
 
   //===--------------------------------------------------------------------===//
   // Generate functions

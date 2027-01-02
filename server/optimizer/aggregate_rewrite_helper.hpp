@@ -23,14 +23,16 @@ class Optimizer;
 struct AggregateRewriteHelper {
   static optional_idx GetDirectReferenceIndex(const Expression& expression,
                                               LogicalOperator& input);
-  static std::vector<Identifier> GenerateColumnNames(std::string_view prefix,
-                                                     idx_t column_count);
   static std::unique_ptr<Expression> CopyAndRebind(
     const Expression& expr,
     const column_binding_map_t<ColumnBinding>& replacement_map);
-  static void StageVolatileAggregateInputs(
-    Optimizer& optimizer, LogicalAggregate& aggr,
-    std::unique_ptr<LogicalOperator>& child);
+  enum class Staged : uint8_t {
+    VOLATILE,
+    COMPUTED,
+  };
+  static void StageAggregateInputs(Optimizer& optimizer, LogicalAggregate& aggr,
+                                   std::unique_ptr<LogicalOperator>& child,
+                                   Staged staged);
   static std::unique_ptr<LogicalOperator> CreateCTERef(
     Optimizer& optimizer, TableIndex cte_index,
     const std::vector<LogicalType>& input_types,

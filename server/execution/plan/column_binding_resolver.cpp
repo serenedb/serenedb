@@ -21,7 +21,6 @@
 #include "server/planner/expression/subquery_value.hpp"
 #include "server/planner/operator/any_join.hpp"
 #include "server/planner/operator/comparison_join.hpp"
-#include "server/planner/operator/extension_operator.hpp"
 #include "server/planner/operator/merge_into.hpp"
 #include "server/planner/operator/spatial_join.hpp"
 
@@ -29,8 +28,8 @@ namespace duckdb {
 
 //! Combine the types of both join sides for resolving expressions against the
 //! combined bindings. An empty type vector for a non-empty binding set means
-//! type verification was skipped for that side (e.g., legacy extension
-//! operators), in which case we skip it for the combined set too.
+//! that the types of that side were not resolved, in which case we skip type
+//! verification for the combined set too.
 static std::vector<LogicalType> CombineJoinTypes(
   std::span<const ColumnBinding> left_bindings,
   const std::vector<LogicalType>& left_types,
@@ -145,19 +144,6 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
       VisitOperatorExpressions(op);
       return;
     }
-    case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR: {
-      auto& ext_op = downCast<LogicalExtensionOperator>(op);
-      // Just to be very sure, we clear before and after resolving extension
-      // operator column bindings This skips checks, but makes sure we don't
-      // break any extension operators with type verification
-      types.clear();
-      external_binding_updates++;
-      ext_op.ResolveColumnBindings(*this, bindings);
-      external_binding_updates--;
-      binding_positions_valid = false;
-      types.clear();
-      return;
-    }
     case LogicalOperatorType::LOGICAL_MERGE_INTO: {
       VisitOperatorChildren(op);
       const auto row_bindings = bindings;
@@ -224,7 +210,7 @@ void ColumnBindingResolver::SetBindings(std::vector<ColumnBinding> new_bindings,
 
 optional_idx ColumnBindingResolver::FindBinding(ColumnBinding binding) {
   static constexpr idx_t LINEAR_SCAN_BINDINGS = 16;
-  if (bindings.size() <= LINEAR_SCAN_BINDINGS || external_binding_updates > 0) {
+  if (bindings.size() <= LINEAR_SCAN_BINDINGS) {
     for (idx_t i = 0; i < bindings.size(); i++) {
       if (bindings[i] == binding) {
         return i;
@@ -266,7 +252,6 @@ std::unique_ptr<Expression> ColumnBindingResolver::VisitReplace(
   if (position.IsValid()) {
     auto i = position.GetIndex();
     if (!types.empty()) {
-      // LCOV_EXCL_START
       if (bindings.size() != types.size()) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                         ERR_MSG("Failed to bind column reference ",
@@ -286,7 +271,6 @@ std::unique_ptr<Expression> ColumnBindingResolver::VisitReplace(
                   expr.GetReturnType().ToString(), " != ", types[i].ToString(),
                   ")"));
       }
-      // LCOV_EXCL_STOP
     }
     if (verify_only) {
       // in verification mode
@@ -295,7 +279,6 @@ std::unique_ptr<Expression> ColumnBindingResolver::VisitReplace(
     return std::make_unique<BoundReferenceExpression>(expr.GetAlias(),
                                                       expr.GetReturnType(), i);
   }
-  // LCOV_EXCL_START
   // could not bind the column reference, this should never happen and indicates
   // a bug in the code generate an error message
   THROW_SQL_ERROR(
@@ -305,7 +288,6 @@ std::unique_ptr<Expression> ColumnBindingResolver::VisitReplace(
             expr.Binding().table_index.index, ".",
             expr.Binding().column_index.GetIndex(), "] (bindings: ",
             LogicalOperator::ColumnBindingsToString(bindings), ")"));
-  // LCOV_EXCL_STOP
 }
 
 }  // namespace duckdb

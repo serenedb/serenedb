@@ -267,10 +267,9 @@ class Planning final {
       _rest.ThrowRefused(_call, request, response);
     }
     _poll_after = std::nullopt;
-    if (const auto after = response.Find("Retry-After")) {
-      if (uint32_t seconds; absl::SimpleAtoi(*after, &seconds)) {
-        _poll_after = std::min(absl::Seconds(seconds), kLongestPoll);
-      }
+    if (const auto after =
+          irs::http::RetryAfter(response.Find("Retry-After").value_or(""))) {
+      _poll_after = std::min(*after, kLongestPoll);
     }
     return _rest.Parse(_call, request, response);
   }
@@ -281,7 +280,7 @@ class Planning final {
       return false;
     }
     for (auto poll = kFirstPoll;; poll = std::min(poll * 2, kLastPoll)) {
-      const auto root = answer->GetRoot();
+      const auto& root = answer->GetRoot();
       const auto status = TextOf(root, "status");
       if (status == "completed") {
         auto completed =
@@ -290,8 +289,9 @@ class Planning final {
         if (auto& credentials = completed.object_5.storage_credentials) {
           _result.storage_credentials = std::move(*credentials);
         }
-        if (root.GetMember("plan-id").IsString()) {
-          _plan = TextOf(root, "plan-id");
+        if (const auto* plan = root.Get("plan-id");
+            plan && plan->type == JSONValueType::STRING) {
+          _plan = plan->GetString();
         }
         return true;
       }
@@ -301,17 +301,18 @@ class Planning final {
                         ERR_MSG("the server did not plan the scan: ", status));
       }
       _plan = TextOf(root, "plan-id");
-      sdb::remote::Pause(_call.session, _poll_after.value_or(poll));
+      _call.session.Sleep(_poll_after.value_or(poll));
       answer = Ask(absl::StrCat("/plan/", _plan), {});
     }
   }
 
-  static std::string_view TextOf(JSONValue object, const char* name) {
-    const auto value = object.GetMember(name);
-    if (!value.IsString()) {
+  static std::string_view TextOf(const JSONNode& object,
+                                 std::string_view name) {
+    const auto* value = object.Get(name);
+    if (!value || value->type != JSONValueType::STRING) {
       Refuse("\"", name, "\" is not a string");
     }
-    return value.GetString();
+    return value->GetString();
   }
 
   void Add(rest_api_objects::ScanTasks tasks) {

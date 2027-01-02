@@ -73,20 +73,6 @@ struct ProductState {
 struct ProductFunction : public ClusteredStateCopy {
   static constexpr bool PLAIN_STATE = true;
 
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input) {
-    local.is_set = true;
-    local.Multiply(input);
-  }
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
-                                   idx_t count) {
-    for (idx_t i = 0; i < count; i++) {
-      UpdateClusteredLocal(local, input);
-    }
-  }
-
   template<typename STATE>
   static void Initialize(STATE& state) {
     state.mantissa = 1;
@@ -114,13 +100,8 @@ struct ProductFunction : public ClusteredStateCopy {
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         AggregateUnaryInput&) {
-    UpdateClusteredLocal(state, input);
-  }
-
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
-                                AggregateUnaryInput&, idx_t count) {
-    UpdateClusteredLocal(state, input, count);
+    state.is_set = true;
+    state.Multiply(input);
   }
 
   static bool IgnoreNull() { return true; }

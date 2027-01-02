@@ -93,8 +93,7 @@ class ExpressionExecutor {
                          optional_ptr<SelectionVector> current_sel,
                          idx_t current_count);
 
-  idx_t SelectExpression(DataChunk& input,
-                         optional_ptr<SelectionVector> true_sel,
+  idx_t SelectExpression(DataChunk& input, SelectionVector& true_sel,
                          optional_ptr<SelectionVector> false_sel,
                          optional_ptr<SelectionVector> current_sel,
                          idx_t current_count);
@@ -198,6 +197,8 @@ class ExpressionExecutor {
   //! Verify that the output of a step in the ExpressionExecutor is correct
   void Verify(const Expression& expr, Vector& result, idx_t count);
 
+  void FillArrays(const Vector& vector, Vector& result,
+                  const SelectionVector& sel, sel_t count);
   void FillNested(const Vector& vector, Vector& result,
                   const SelectionVector& sel, sel_t count);
   void FillSwitch(const Vector& vector, Vector& result,
@@ -214,7 +215,16 @@ class ExpressionExecutor {
     DebugVectorVerification::NONE;
 
  private:
+  enum class EvaluatedArguments : uint8_t {
+    ROWS,
+    CONSTANTS,
+    CONSTANT_NULL,
+  };
+
   ExpressionState* RootState(idx_t expr_idx);
+  EvaluatedArguments EvaluateArguments(const BoundFunctionExpression& expr,
+                                       ExpressionState& state,
+                                       const SelectionVector* sel, idx_t count);
 };
 
 }  // namespace duckdb

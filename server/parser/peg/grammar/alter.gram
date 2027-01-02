@@ -10,6 +10,7 @@ AlterOptions <-
 	AlterSequenceStmt /
 	AlterFunctionStmt /
 	AlterDomainStmt /
+	AlterTypeStmt /
 	AlterJobStmt /
 	AlterSchemaStmt /
 	AlterDatabaseSettingsStmt /
@@ -33,8 +34,7 @@ AlterRenameStmt <- AlterRenameTarget 'RENAME' 'TO' ColIdOrString
 AlterRenameTarget <- RoutineTarget / RenamedTarget / RenamedPlaceTarget
 RenamedTarget <- RenamedType IfExists? 'ONLY'? QualifiedName
 RenamedType <- ('TEXT' 'SEARCH' 'DICTIONARY') / 'TABLE' / 'VIEW' / 'INDEX' / 'SEQUENCE' / 'SCHEMA' / 'TYPE' / 'DOMAIN' / 'JOB'
-RenamedPlaceTarget <- RenamedPlaceType PlaceName
-RenamedPlaceType <- 'SERVER' / 'TABLESPACE' / 'SUBSCRIPTION'
+RenamedPlaceTarget <- OtherPlaceType PlaceName
 
 AlterSetSchemaStmt <- AlterSetSchemaTarget 'SET' 'SCHEMA' ColId
 AlterSetSchemaTarget <- RoutineTarget / MovedTarget
@@ -139,7 +139,7 @@ SetData <- 'SET' 'DATA'?
 UsingExpression <- 'USING' Expression
 
 AlterSequenceStmt <- 'SEQUENCE' IfExists? QualifiedSequenceName AlterSequenceOption+
-QualifiedSequenceName <- CatalogQualification? SchemaQualification? SequenceName
+QualifiedSequenceName <- CatalogQualification? SchemaQualification? Identifier
 AlterSequenceOption <- SeqRestart / AlterSequenceSetting
 AlterSequenceSetting <- SequenceOption
 SeqRestart <- 'RESTART' SeqRestartValue?
@@ -154,6 +154,14 @@ AddServerOption <- 'ADD' ColLabel StringLiteral
 SetServerOption <- 'SET' ColLabel StringLiteral
 DropServerOption <- 'DROP' ColLabel
 PlainServerOption <- ColLabel StringLiteral
+
+AlterTypeStmt <- 'TYPE' QualifiedName AlterTypeAction
+AlterTypeAction <- AddEnumValue / RenameEnumValue
+AddEnumValue <- 'ADD' 'VALUE' IfNotExists? StringLiteral EnumNeighbor?
+EnumNeighbor <- EnumBefore / EnumAfter
+EnumBefore <- 'BEFORE' StringLiteral
+EnumAfter <- 'AFTER' StringLiteral
+RenameEnumValue <- 'RENAME' 'VALUE' StringLiteral 'TO' StringLiteral
 
 AlterDomainStmt <- 'DOMAIN' QualifiedName AlterDomainAction
 AlterDomainAction <- DomainSetDefault / DomainDropDefault / DomainSetNotNull / DomainDropNotNull /

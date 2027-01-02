@@ -1,0 +1,26 @@
+query
+SELECT (word).string_agg('/' ORDER BY id DESC) AS reversed,
+       (word).string_agg('+' ORDER BY word, id) AS sorted
+FROM (VALUES (1, 'z'), (2, NULL), (3, 'b'), (4, 'a')) t(id, word);
+----
+reversed	sorted
+a/b/z	a+b+z
+
+query
+SELECT id, first_value(v ORDER BY v DESC NULLS LAST, id) OVER w AS highest,
+       last_value(v ORDER BY v DESC NULLS LAST, id) OVER w AS lowest
+FROM (VALUES (1, 4), (2, 7), (3, NULL), (4, 5)) t(id, v)
+WINDOW w AS (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+ORDER BY id;
+----
+id	highest	lowest
+1	4	4
+2	7	4
+3	7	NULL
+4	7	NULL
+
+statement error STAR expression is only allowed as the root element of an expression
+SELECT count(* ORDER BY i) FROM range(5) t(i);
+
+statement error STAR expression is only allowed as the root element of an expression
+SELECT count(* ORDER BY i) OVER () FROM range(5) t(i);

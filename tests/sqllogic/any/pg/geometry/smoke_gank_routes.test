@@ -1,0 +1,37 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+query
+WITH routes(hero, path, zone) AS (
+    VALUES ('Pudge', 'LINESTRING EMPTY', 'POLYGON ((0 0,4 0,4 4,0 4,0 0))'),
+           ('Chinchopa', 'LINESTRING (0 0,0 4)', 'POLYGON EMPTY'),
+           ('Riki', 'POLYGON EMPTY', 'POLYGON ((0 0,4 0,4 4,0 4,0 0))'),
+           ('Rubick', 'POLYGON ((0 0,4 0,4 4,0 4,0 0))', 'POLYGON EMPTY'),
+           ('Dazzle', 'MULTILINESTRING (EMPTY,(7 0,7 4))', 'POLYGON ((0 0,4 0,4 4,0 4,0 0))')
+)
+SELECT hero, ST_Distance(path::GEOMETRY, zone::GEOMETRY) AS gap,
+       ST_DWithin(path::GEOMETRY, zone::GEOMETRY, 3) AS revealed
+FROM routes ORDER BY hero;
+----
+hero	gap	revealed
+Chinchopa	NULL	f
+Dazzle	3	t
+Pudge	NULL	f
+Riki	NULL	f
+Rubick	NULL	f
+
+query
+WITH smoke AS (
+    SELECT 'GEOMETRYCOLLECTION (POINT (1 1), LINESTRING (0 3, 5 3))'::GEOMETRY AS path
+)
+SELECT hero, ST_Intersects(path, patrol::GEOMETRY) AS seen, ST_Disjoint(path, patrol::GEOMETRY) AS hidden
+FROM smoke, (VALUES
+    ('Pudge', 'GEOMETRYCOLLECTION (POINT (0 0), LINESTRING (4 2, 4 5))'),
+    ('Chinchopa', 'GEOMETRYCOLLECTION (POINT (2 2), LINESTRING (0 4, 5 4))')
+) t(hero, patrol)
+ORDER BY hero;
+----
+hero	seen	hidden
+Chinchopa	f	t
+Pudge	t	f

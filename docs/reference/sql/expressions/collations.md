@@ -33,7 +33,8 @@ Text without a collation compares and sorts fastest, so give text a collation on
 | `nfc` | Compares text in [Unicode normalization form](https://www.unicode.org/reports/tr15/) NFC, so an accented letter equals the same letter written with a combining accent. |
 | `icu_noaccent` | Ignores accents and sorts in alphabetical order. |
 | `de`, `fr`, `sv` and the other language codes | Compare and sort by the rules of a language or region. See [Language collations](#language-collations). |
-| `C`, `POSIX`, `"binary"` | Compare bytes, whatever the default collation. |
+| `unicode` | Compares and sorts by the root rules of Unicode, which belong to no language. |
+| `C`, `POSIX`, `ucs_basic`, `pg_c_utf8`, `pg_unicode_fast`, `"binary"` | Compare bytes, whatever the default collation. |
 | `"default"` | Takes away the collation of a value. See [Mixed collations](#mixed-collations). |
 
 `pg_collation` lists these collations, except `"binary"`:
@@ -97,6 +98,10 @@ A combination holds at most one of `nfc`, `icu_noaccent` and the language collat
 A column gets a collation in `CREATE TABLE`. Comparisons and sorts of the column use it with no `COLLATE` in the query. Here the email address matches in any letter case:
 
 <SqlLogicTest id="reference/sql/expressions/collations/column" />
+
+The result of a function or a cast keeps the collation of its text, so `left(email, 1)` and `email::text` match in any letter case too. A [domain](../statements/create-domain.md) with a `COLLATE` gives its collation to every column of its type:
+
+<SqlLogicTest id="reference/sql/expressions/collations/domain" />
 
 A `PRIMARY KEY` or `UNIQUE` column with a collation rejects a value that the collation finds equal to a stored one. This `INSERT` fails with `duplicate key value violates unique constraint "users_pkey"`:
 

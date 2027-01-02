@@ -15,12 +15,14 @@
 #include <limits>
 #include <numeric>
 #include <optional>
+#include <span>
 #include <type_traits>
 #include <vector>
 
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/scalar/operator/interpolate.hpp"
@@ -209,6 +211,59 @@ struct WindowValueExecutor {
     const ValidityMask& order_mask);
   static std::unique_ptr<LocalSinkState> GetLocal(
     ExecutionContext& context, const GlobalSinkState& gstate);
+
+  template<bool FROM_END>
+  IRS_FORCE_INLINE static idx_t FindNthRow(const ValidityMask& ignore_nulls,
+                                           std::span<const FrameBounds> frames,
+                                           idx_t n) {
+    for (idx_t f = 0; f < frames.size(); ++f) {
+      const auto& frame = frames[FROM_END ? frames.size() - 1 - f : f];
+      if (frame.start >= frame.end) {
+        continue;
+      }
+
+      // Decrement as we go along.
+      const auto row = FROM_END ? WindowBoundariesState::FindPrevStart(
+                                    ignore_nulls, frame.start, frame.end, n)
+                                : WindowBoundariesState::FindNextStart(
+                                    ignore_nulls, frame.start, frame.end, n);
+      if (!n) {
+        return row;
+      }
+    }
+
+    // Didn't find one
+    return DConstants::INVALID_INDEX;
+  }
+
+  template<bool FROM_END, typename NTH>
+  static void GetNthRows(DataChunk& bounds, Vector& result, idx_t row_idx,
+                         OperatorSinkInput& sink, NTH nth) {
+    const auto& gvstate = downCast<WindowValueGlobalState>(sink.global_state);
+    auto& lvstate = downCast<WindowValueLocalState>(sink.local_state);
+    auto& cursor = *lvstate.cursor;
+    D_ASSERT(cursor.chunk.ColumnCount() == 1);
+    const auto count = bounds.size();
+    auto& frames = lvstate.frames;
+    const auto& ignore_nulls = *lvstate.ignore_nulls;
+    auto& rows = lvstate.rows;
+    const auto exclude_mode = gvstate.executor.wexpr.WindowExclude();
+    const auto* const arg_order = gvstate.arg_order.get();
+    WindowAggregator::EvaluateSubFrames(
+      bounds, exclude_mode, count, row_idx, frames, [&](idx_t i) {
+        const idx_t n = nth(i);
+        const auto row = n == 0 ? DConstants::INVALID_INDEX
+                         : arg_order
+                           ? arg_order->SelectNth(frames, n, FROM_END)
+                           : FindNthRow<FROM_END>(ignore_nulls, frames, n);
+        D_ASSERT(row == DConstants::INVALID_INDEX || row < cursor.Count());
+        rows[i] = row;
+        if (row == DConstants::INVALID_INDEX) {
+          FlatVector::SetNull(result, i, true);
+        }
+      });
+    cursor.CopyRows(0, rows.data(), count, result);
+  }
 
   //! Streaming APIs
   static bool ArgumentIsStreamable(const BoundWindowExpression& wexpr) {
@@ -491,7 +546,7 @@ class WindowLeadLagStreamingState : public WindowExecutorStreamingState {
       const idx_t delayed_end =
         std::min<idx_t>(delayed.size(), delayed_offset + (count - pos));
       if (!needed.ColumnCount()) {
-        needed.InitializeEmpty(delayed.GetTypes());
+        needed.InitializeEmpty(delayed);
       }
       needed.Slice(delayed, delayed_offset, delayed_end);
       curr_chunk.Reset();
@@ -847,7 +902,11 @@ struct WindowFirstValueExecutor : public WindowValueExecutor {
   //! Blocking APIs
   static void GetData(ExecutionContext& context, DataChunk& eval_chunk,
                       DataChunk& bounds, Vector& result, idx_t row_idx,
-                      OperatorSinkInput& sink);
+                      OperatorSinkInput& sink) {
+    // Same as NTH_VALUE(..., 1)
+    GetNthRows<false>(bounds, result, row_idx, sink,
+                      [](idx_t) { return idx_t{1}; });
+  }
 
   //! Streaming APIs
   static bool CanStream(ClientContext& client,
@@ -930,59 +989,6 @@ WindowFunction FirstValueFun::GetFunction() {
   return fun;
 }
 
-void WindowFirstValueExecutor::GetData(ExecutionContext& context,
-                                       DataChunk& eval_chunk, DataChunk& bounds,
-                                       Vector& result, idx_t row_idx,
-                                       OperatorSinkInput& sink) {
-  auto& gvstate = downCast<WindowValueGlobalState>(sink.global_state);
-  auto& lvstate = downCast<WindowValueLocalState>(sink.local_state);
-  auto& cursor = *lvstate.cursor;
-  const auto count = bounds.size();
-  auto& frames = lvstate.frames;
-  auto& ignore_nulls = *lvstate.ignore_nulls;
-  auto& rows = lvstate.rows;
-  auto exclude_mode = gvstate.executor.wexpr.WindowExclude();
-  WindowAggregator::EvaluateSubFrames(
-    bounds, exclude_mode, count, row_idx, frames, [&](idx_t i) {
-      rows[i] = DConstants::INVALID_INDEX;
-      if (gvstate.arg_order) {
-        idx_t frame_width = 0;
-        for (const auto& frame : frames) {
-          frame_width += frame.end - frame.start;
-        }
-
-        if (frame_width) {
-          const auto first_idx = gvstate.arg_order->SelectNth(frames, 0);
-          if (!first_idx.second && first_idx.first < cursor.Count()) {
-            rows[i] = first_idx.first;
-            return;
-          }
-        }
-        FlatVector::SetNull(result, i, true);
-        return;
-      }
-
-      for (const auto& frame : frames) {
-        if (frame.start >= frame.end) {
-          continue;
-        }
-
-        // Same as NTH_VALUE(..., 1)
-        idx_t n = 1;
-        const auto first_idx = WindowBoundariesState::FindNextStart(
-          ignore_nulls, frame.start, frame.end, n);
-        if (!n) {
-          rows[i] = first_idx;
-          return;
-        }
-      }
-
-      // Didn't find one
-      FlatVector::SetNull(result, i, true);
-    });
-  cursor.CopyRows(0, rows.data(), count, result);
-}
-
 //===--------------------------------------------------------------------===//
 // WindowLastValueExecutor
 //===--------------------------------------------------------------------===//
@@ -990,7 +996,10 @@ struct WindowLastValueExecutor : public WindowValueExecutor {
   //! Blocking APIs
   static void GetData(ExecutionContext& context, DataChunk& eval_chunk,
                       DataChunk& bounds, Vector& result, idx_t row_idx,
-                      OperatorSinkInput& sink);
+                      OperatorSinkInput& sink) {
+    GetNthRows<true>(bounds, result, row_idx, sink,
+                     [](idx_t) { return idx_t{1}; });
+  }
 
   //! Streaming APIs
   static bool CanStream(ClientContext& client,
@@ -1063,66 +1072,6 @@ WindowFunction LastValueFun::GetFunction() {
   fun.SetStreamingDataCallback(WindowLastValueExecutor::StreamData);
   fun.SetCanExclude(true);
   return fun;
-}
-
-void WindowLastValueExecutor::GetData(ExecutionContext& context,
-                                      DataChunk& eval_chunk, DataChunk& bounds,
-                                      Vector& result, idx_t row_idx,
-                                      OperatorSinkInput& sink) {
-  auto& gvstate = downCast<WindowValueGlobalState>(sink.global_state);
-  auto& lvstate = downCast<WindowValueLocalState>(sink.local_state);
-  auto& cursor = *lvstate.cursor;
-  const auto count = bounds.size();
-  auto& frames = lvstate.frames;
-  auto& ignore_nulls = *lvstate.ignore_nulls;
-  auto& rows = lvstate.rows;
-  auto exclude_mode = gvstate.executor.wexpr.WindowExclude();
-  WindowAggregator::EvaluateSubFrames(
-    bounds, exclude_mode, count, row_idx, frames, [&](idx_t i) {
-      rows[i] = DConstants::INVALID_INDEX;
-      if (gvstate.arg_order) {
-        idx_t frame_width = 0;
-        for (const auto& frame : frames) {
-          frame_width += frame.end - frame.start;
-        }
-
-        if (frame_width) {
-          auto n = frame_width - 1;
-          auto last_idx = gvstate.arg_order->SelectNth(frames, n);
-          if (last_idx.second && last_idx.second <= n) {
-            // Frame larger than data. Since we want last, we back off by the
-            // overflow
-            n -= last_idx.second;
-            last_idx = gvstate.arg_order->SelectNth(frames, n);
-          }
-          if (!last_idx.second && last_idx.first < cursor.Count()) {
-            rows[i] = last_idx.first;
-            return;
-          }
-        }
-        FlatVector::SetNull(result, i, true);
-        return;
-      }
-
-      for (idx_t f = frames.size(); f-- > 0;) {
-        const auto& frame = frames[f];
-        if (frame.start >= frame.end) {
-          continue;
-        }
-
-        idx_t n = 1;
-        const auto last_idx = WindowBoundariesState::FindPrevStart(
-          ignore_nulls, frame.start, frame.end, n);
-        if (!n) {
-          rows[i] = last_idx;
-          return;
-        }
-      }
-
-      // Didn't find one
-      FlatVector::SetNull(result, i, true);
-    });
-  cursor.CopyRows(0, rows.data(), count, result);
 }
 
 //===--------------------------------------------------------------------===//
@@ -1271,69 +1220,16 @@ void WindowNthValueExecutor::GetData(ExecutionContext& context,
                                      DataChunk& eval_chunk, DataChunk& bounds,
                                      Vector& result, idx_t row_idx,
                                      OperatorSinkInput& sink) {
-  auto& gvstate = downCast<WindowValueGlobalState>(sink.global_state);
-  auto& lvstate = downCast<WindowValueLocalState>(sink.local_state);
-  auto& cursor = *lvstate.cursor;
-  const auto count = bounds.size();
-  auto& frames = lvstate.frames;
-  auto& ignore_nulls = *lvstate.ignore_nulls;
-  auto exclude_mode = gvstate.executor.wexpr.WindowExclude();
-  D_ASSERT(cursor.chunk.ColumnCount() == 1);
-  const auto& child_idx = gvstate.executor.child_idx;
-  const auto nth_idx = child_idx[1];
-  WindowInputExpression nth_col(eval_chunk, nth_idx);
-  auto& rows = lvstate.rows;
-  WindowAggregator::EvaluateSubFrames(
-    bounds, exclude_mode, count, row_idx, frames, [&](idx_t i) {
-      rows[i] = DConstants::INVALID_INDEX;
-      // Returns value evaluated at the row that is the n'th row of the window
-      // frame (counting from 1); returns NULL if there is no such row.
-      if (nth_col.CellIsNull(i)) {
-        FlatVector::SetNull(result, i, true);
-        return;
-      }
-      auto n_param = nth_col.GetCell<int64_t>(i);
-      if (n_param < 1) {
-        FlatVector::SetNull(result, i, true);
-        return;
-      }
-
-      // Decrement as we go along.
-      auto n = idx_t(n_param);
-
-      if (gvstate.arg_order) {
-        idx_t frame_width = 0;
-        for (const auto& frame : frames) {
-          frame_width += frame.end - frame.start;
-        }
-
-        if (--n < frame_width) {
-          const auto nth_index = gvstate.arg_order->SelectNth(frames, n);
-          if (!nth_index.second && nth_index.first < cursor.Count()) {
-            rows[i] = nth_index.first;
-            return;
-          }
-        }
-        // Past end of frame
-        FlatVector::SetNull(result, i, true);
-        return;
-      }
-
-      for (const auto& frame : frames) {
-        if (frame.start >= frame.end) {
-          continue;
-        }
-
-        const auto nth_index = WindowBoundariesState::FindNextStart(
-          ignore_nulls, frame.start, frame.end, n);
-        if (!n) {
-          rows[i] = nth_index;
-          return;
-        }
-      }
-      FlatVector::SetNull(result, i, true);
-    });
-  cursor.CopyRows(0, rows.data(), count, result);
+  const auto& gvstate = downCast<WindowValueGlobalState>(sink.global_state);
+  WindowInputExpression nth_col(eval_chunk, gvstate.executor.child_idx[1]);
+  GetNthRows<false>(bounds, result, row_idx, sink, [&](idx_t i) -> idx_t {
+    // Returns value evaluated at the row that is the n'th row of the window
+    // frame (counting from 1); returns NULL if there is no such row.
+    if (nth_col.CellIsNull(i)) {
+      return 0;
+    }
+    return std::max<int64_t>(nth_col.GetCell<int64_t>(i), 0);
+  });
 }
 
 //===--------------------------------------------------------------------===//
@@ -1895,7 +1791,7 @@ void WindowFillExecutor::GetData(ExecutionContext& context,
     // Two values, so interpolate
     // y = y0 + (y1 - y0) / (x1 - x0) * (x - x0)
     const FillGap gap{row, i - offset, *prev, *next};
-    slopes.resize(std::max(slopes.size(), gap.count));
+    slopes.resize(std::max<idx_t>(slopes.size(), gap.count));
     slope_func(order_cursor, gap, slopes.data());
     interpolate_func(result, offset, cursor, gap, slopes.data(), least,
                      greatest);

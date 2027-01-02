@@ -124,3 +124,93 @@ statement error
 SELECT * FROM vft_from;
 ----
 <REGEX>:(?s).*relation "vft_items" does not exist.*
+
+
+# A function as a key of a join, and where the query needs its value: a separator, a precision, a number of rows
+statement ok
+CREATE TABLE vft_a (x INTEGER);
+
+statement ok
+CREATE TABLE vft_b (y INTEGER, s TEXT);
+
+statement ok
+INSERT INTO vft_a VALUES (1), (2), (3);
+
+statement ok
+INSERT INTO vft_b VALUES (1, 'q'), (2, 'r');
+
+statement ok
+CREATE FUNCTION vft_next(k INTEGER) RETURNS INTEGER LANGUAGE sql AS 'SELECT k + 1';
+
+statement ok
+CREATE FUNCTION vft_separator() RETURNS TEXT LANGUAGE sql AS 'SELECT ''-''';
+
+statement ok
+CREATE VIEW vft_joined AS SELECT x, y FROM vft_a LEFT JOIN vft_b ON vft_a.x = vft_next(vft_b.y);
+
+query
+SELECT * FROM vft_joined ORDER BY x;
+----
+x	y
+1	NULL
+2	1
+3	2
+
+statement ok
+CREATE VIEW vft_text AS SELECT string_agg(s, vft_separator() ORDER BY s) AS s, max(round(1.2345, vft_next(1))) AS r FROM vft_b;
+
+query
+SELECT s, r::FLOAT8 FROM vft_text;
+----
+s	r
+q-r	1.23
+
+statement ok
+CREATE VIEW vft_series AS SELECT * FROM generate_series(1, vft_next(2)) AS g(i);
+
+query
+SELECT * FROM vft_series ORDER BY i;
+----
+i
+1
+2
+3
+
+statement ok
+CREATE VIEW vft_types AS SELECT vft_next(x) AS f, count(*) AS n, vft_next(x)::NUMERIC(12,2) AS exact, coalesce(vft_next(x), 1::BIGINT) AS wide FROM vft_a GROUP BY vft_next(x);
+
+query
+SELECT * FROM vft_types ORDER BY f LIMIT 1;
+----
+f	n	exact	wide
+2	1	2.00	2
+
+query
+SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'vft_types' ORDER BY ordinal_position;
+----
+column_name	data_type
+f	integer
+n	bigint
+exact	numeric
+wide	bigint
+
+statement error (42809)
+CREATE VIEW vft_wrong AS SELECT vft_next(x ORDER BY x) FROM vft_a;
+
+statement error (42809)
+CREATE VIEW vft_wrong AS SELECT vft_next(DISTINCT x) FROM vft_a;
+
+statement error (42809)
+CREATE VIEW vft_wrong AS SELECT vft_next(x) FILTER (WHERE x > 1) FROM vft_a;
+
+statement ok
+DROP VIEW vft_joined, vft_text, vft_series, vft_types;
+
+statement ok
+DROP TABLE vft_a, vft_b;
+
+statement ok
+DROP FUNCTION vft_next(INTEGER);
+
+statement ok
+DROP FUNCTION vft_separator();

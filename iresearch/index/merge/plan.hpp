@@ -117,9 +117,9 @@ class MergeUnitItem final : public MergeItem {
  private:
   MergeProfile& _profile;
   MergeStep _step;
+  bool _failed = false;
   const MergeProgress& _progress;
   std::unique_ptr<MergeItem> _steps;
-  bool _failed = false;
   absl::AnyInvocable<bool()> _finish;
 };
 
@@ -239,6 +239,10 @@ class MergePlan {
     return _key_order->Permuted() ? MergedDocOrder::Permuted
                                   : MergedDocOrder::Interleaved;
   }
+
+  std::unique_ptr<MergeUnitItem> MakeUnit(MergeStep step,
+                                          std::unique_ptr<MergeItem> steps,
+                                          absl::AnyInvocable<bool()> finish);
 
   void FinishSetup(uint64_t live_docs);
 

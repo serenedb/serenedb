@@ -20,8 +20,9 @@
 
 #include "iresearch/io/cache/read_ahead.hpp"
 
+#include <algorithm>
 #include <cstring>
-#include <vector>
+#include <utility>
 
 #include "iresearch/io/cache/cached_file.hpp"
 #include "iresearch/io/files/concurrent_read.hpp"
@@ -48,30 +49,34 @@ ReadAhead::~ReadAhead() {
 }
 
 void ReadAhead::Launch(Batch& batch, idx_t begin, idx_t wanted_end) {
-  const idx_t limit =
-    begin < stop ? stop : std::min(begin + FIRST_BATCH_BYTES, file.size);
+  if (begin >= window.Stop()) {
+    window.Until(std::min(begin + FIRST_BATCH_BYTES, file.size));
+  }
+  window.Restart(begin, MAX_BATCH_BYTES);
   batch.begin = begin;
   batch.end =
-    std::min(std::max(begin + std::min<idx_t>(next_batch_size, limit - begin),
-                      wanted_end),
-             file.size);
-  next_batch_size = std::min<idx_t>(next_batch_size * 2, MAX_BATCH_BYTES);
-  if (file.cached && file.cached.get_mutable()->ReadAhead(
-                       batch.end - batch.begin, batch.begin)) {
-    batch.cached = true;
-    launched_batches++;
-    return;
+    std::max(begin + window.Extend(begin, MAX_BATCH_BYTES).size, wanted_end);
+  const auto size = batch.end - batch.begin;
+  if (file.cached) {
+    const auto needed =
+      wanted_end > begin ? std::max(wanted_end - begin, FIRST_BATCH_BYTES) : 0;
+    if (const auto asked =
+          file.cached.get_mutable()->ReadAhead(size, begin, needed);
+        asked.IsValid()) {
+      batch.end = std::max(begin, asked.GetIndex());
+      batch.cached = true;
+      launched_batches++;
+      return;
+    }
   }
-  batch.data = file.allocator.Allocate(batch.end - batch.begin);
-  std::vector<FileRead> chunks;
-  for (idx_t chunk = batch.begin; chunk < batch.end; chunk += CHUNK_BYTES) {
-    const auto size = std::min<idx_t>(CHUNK_BYTES, batch.end - chunk);
-    chunks.push_back(
-      FileRead{batch.data.get() + (chunk - batch.begin), size, chunk});
-  }
+  batch.data = file.allocator.Allocate(size);
   batch.executor = std::make_unique<TaskExecutor>(
     file.scheduler, TaskScheduler::CurrentAccount(), TaskSchedulerType::ASYNC);
-  ScheduleFileReads(*batch.executor, file.handle, chunks, file.context);
+  SplitRead({batch.data.get(), size, batch.begin}, CHUNK_BYTES,
+            [&](const FileRead& chunk) {
+              ScheduleFileReads(*batch.executor, file.handle, {&chunk, 1},
+                                file.context);
+            });
   launched_batches++;
 }
 
@@ -101,13 +106,14 @@ void ReadAhead::Advance(idx_t position, idx_t wanted_end) {
     Launch(current, position, wanted_end);
     Await(current);
   }
-  if (current.end < stop && launched_batches > 1) {
+  if (current.end < window.Stop() && launched_batches > 1) {
     Launch(next, current.end, 0);
   }
 }
 
 void ReadAhead::Expect(idx_t begin, idx_t end) {
-  stop = std::min(std::max(end, begin), file.size);
+  const auto stop = std::min(std::max(end, begin), file.size);
+  window.Until(stop);
   if (next.end > next.begin && (next.end <= begin || next.begin >= stop)) {
     Discard(next);
   }

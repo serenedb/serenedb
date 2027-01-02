@@ -44,6 +44,7 @@
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
 #include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/utils/json/document.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/formats/values/serialize.hpp"
@@ -122,17 +123,26 @@ struct DeserializeContext {
 struct VectorSink {
   duckdb::Vector& vec;
   duckdb::idx_t row;
+  void* data = nullptr;
 
   const duckdb::LogicalType& Type() const { return vec.GetType(); }
 
   template<typename T>
+  T* Data() {
+    if (!data) {
+      data = duckdb::FlatVector::GetDataMutable<T>(vec);
+    }
+    return static_cast<T*>(data);
+  }
+
+  template<typename T>
   void Fixed(T v) {
     static_assert(!std::is_same_v<T, duckdb::string_t>);
-    duckdb::FlatVector::GetDataMutable<T>(vec)[row] = v;
+    Data<T>()[row] = v;
   }
 
   void Varchar(std::string_view s) {
-    auto& slot = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row];
+    auto& slot = Data<duckdb::string_t>()[row];
     if (s.size() <= duckdb::string_t::INLINE_LENGTH) {
       slot = duckdb::string_t{s.data(), static_cast<uint32_t>(s.size())};
       return;
@@ -141,8 +151,7 @@ struct VectorSink {
   }
 
   void Blob(duckdb::string_t v) {
-    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] =
-      duckdb::StringVector::CopyBlob(vec, v);
+    Data<duckdb::string_t>()[row] = duckdb::StringVector::CopyBlob(vec, v);
   }
 
   duckdb::TextParsed ByteaText(std::string_view text);
@@ -153,7 +162,7 @@ struct VectorSink {
     auto result =
       duckdb::StringVector::EmptyString(vec, duckdb::Bit::BitStringSize(text));
     duckdb::Bit::ToBit(text, result, nullptr);
-    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] = result;
+    Data<duckdb::string_t>()[row] = result;
     return true;
   }
 
@@ -161,29 +170,27 @@ struct VectorSink {
     auto target = duckdb::StringVector::EmptyString(
       vec, duckdb::Bit::ComputeBitstringLen(bits));
     duckdb::Bit::FromLeftAligned(bytes, bits, target);
-    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] = target;
+    Data<duckdb::string_t>()[row] = target;
   }
 
   template<typename Read>
   bool Geometry(Read&& read) {
-    return read(duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row],
+    return read(Data<duckdb::string_t>()[row],
                 duckdb::StringVector::GetStringHeap(vec));
   }
 
-  void Uuid(duckdb::hugeint_t v) {
-    duckdb::FlatVector::GetDataMutable<duckdb::hugeint_t>(vec)[row] = v;
-  }
+  void Uuid(duckdb::hugeint_t v) { Fixed(v); }
 
   void Tsquery(std::string_view text);
 
   template<typename Phys>
   void Decimal(Phys v, uint8_t, uint8_t) {
-    duckdb::FlatVector::GetDataMutable<Phys>(vec)[row] = v;
+    Fixed(v);
   }
 
   template<typename Phys>
   void Enum(Phys v) {
-    duckdb::FlatVector::GetDataMutable<Phys>(vec)[row] = v;
+    Fixed(v);
   }
 
   void SetNull() { duckdb::FlatVector::SetNull(vec, row, true); }

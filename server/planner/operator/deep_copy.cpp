@@ -93,27 +93,10 @@ bool IgnoresOrder(const BoundAggregateFunction& function,
 
 using expressions_t = std::vector<std::reference_wrapper<const Expression>>;
 
-void AddColumns(const Expression& key, std::vector<ColumnBinding>& columns) {
-  if (key.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    columns.push_back(downCast<BoundColumnRefExpression>(key).Binding());
-    return;
-  }
-  if (key.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-    return;
-  }
-  auto& function = downCast<BoundFunctionExpression>(key);
-  const auto& name = function.Function().GetName();
-  if (name == CreateSortKeyFun::Name || name == RowFun::Name) {
-    for (auto& child : function.GetChildren()) {
-      AddColumns(*child, columns);
-    }
-  }
-}
-
 std::vector<ColumnBinding> GetColumns(const expressions_t& keys) {
   std::vector<ColumnBinding> columns;
   for (const Expression& key : keys) {
-    AddColumns(key, columns);
+    AddKeyColumns(key, columns);
   }
   return columns;
 }
@@ -123,7 +106,7 @@ bool HasUniqueOrder(LogicalOperator& input, expressions_t keys,
   for (auto& order : orders) {
     keys.emplace_back(*order.expression);
   }
-  return KeysAreUnique(input, GetColumns(keys), true);
+  return KeysAreUnique(input, GetColumns(keys));
 }
 
 expressions_t ToExpressions(

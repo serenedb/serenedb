@@ -12,21 +12,17 @@
 #pragma once
 
 #include "server/execution/aggregate/group_limits.hpp"
-#include "server/execution/aggregate/grouping_set_table.hpp"
+#include "server/execution/aggregate/group_table.hpp"
 
 namespace duckdb {
 
 class GlobalSinkState;
 class LocalSinkState;
 
-class RadixPartitionedHashTable final : public GroupingSetTable {
+class RadixPartitionedHashTable final : public GroupTable {
  public:
-  RadixPartitionedHashTable(GroupingSet& grouping_set_p,
-                            const GroupedAggregateData& op_p,
-                            TupleDataValidityType group_validity_p)
-    : GroupingSetTable(grouping_set_p, op_p, group_validity_p) {}
+  using GroupTable::GroupTable;
 
- public:
   void AddParams(InsertionOrderPreservingMap<std::string>& result) const;
 
  public:

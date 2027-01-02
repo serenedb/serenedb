@@ -99,7 +99,7 @@ physical_plan	<!REGEX>:.*Having:.*
 query
 EXPLAIN SELECT k, count(*), GROUPING(k) FROM skew GROUP BY k HAVING count(*) > 23000
 ----
-physical_plan	<!REGEX>:.*Having:.*
+physical_plan	<REGEX>:.*Having: count_star\(\) > 23000.*
 
 query
 EXPLAIN SELECT k, count(*), string_agg(s, ',' ORDER BY s) FROM skew GROUP BY k HAVING count(*) > 23000

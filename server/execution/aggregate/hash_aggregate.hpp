@@ -17,7 +17,6 @@
 #include "server/execution/aggregate/grouped_aggregate_data.hpp"
 #include "server/execution/aggregate/radix_partitioned_hashtable.hpp"
 #include "server/execution/operator.hpp"
-#include "server/parser/group_by_node.hpp"
 
 namespace irs {
 
@@ -28,36 +27,6 @@ namespace duckdb {
 
 class ClientContext;
 class PhysicalHashAggregate;
-
-struct HashAggregateGroupingData {
- public:
-  HashAggregateGroupingData(GroupingSet& grouping_set,
-                            const GroupedAggregateData& grouped_aggregate_data,
-                            TupleDataValidityType group_validity)
-    : table_data(std::in_place_type<RadixPartitionedHashTable>, grouping_set,
-                 grouped_aggregate_data, group_validity) {}
-
- public:
-  std::variant<RadixPartitionedHashTable, GroupTopNTable> table_data;
-
- public:
-  template<typename F>
-  decltype(auto) Visit(F&& f) const {
-    return std::visit(std::forward<F>(f), table_data);
-  }
-  const GroupingSetTable& Table() const {
-    return Visit([](const GroupingSetTable& table) -> const GroupingSetTable& {
-      return table;
-    });
-  }
-  bool ReturnsTopGroups() const {
-    return std::holds_alternative<GroupTopNTable>(table_data);
-  }
-  bool ReturnsSortedGroups() const {
-    const auto top_n = std::get_if<GroupTopNTable>(&table_data);
-    return top_n && top_n->IsSorted();
-  }
-};
 
 //! PhysicalHashAggregate is a group-by and aggregate implementation that uses a
 //! hash table to perform the grouping This only contains read-only variables,
@@ -71,41 +40,41 @@ class PhysicalHashAggregate : public PhysicalOperator {
   PhysicalHashAggregate(PhysicalPlan& physical_plan, ClientContext& context,
                         std::vector<LogicalType> types,
                         std::vector<std::unique_ptr<Expression>> expressions,
-                        idx_t estimated_cardinality)
-    : PhysicalHashAggregate(physical_plan, context, std::move(types),
-                            std::move(expressions), {}, estimated_cardinality) {
-  }
-  PhysicalHashAggregate(PhysicalPlan& physical_plan, ClientContext& context,
-                        std::vector<LogicalType> types,
-                        std::vector<std::unique_ptr<Expression>> expressions,
                         std::vector<std::unique_ptr<Expression>> groups_p,
                         idx_t estimated_cardinality)
     : PhysicalHashAggregate(physical_plan, context, std::move(types),
-                            std::move(expressions), std::move(groups_p), {}, {},
+                            std::move(expressions), std::move(groups_p),
                             estimated_cardinality,
                             TupleDataValidityType::CAN_HAVE_NULL_VALUES) {}
-  PhysicalHashAggregate(
-    PhysicalPlan& physical_plan, ClientContext& context,
-    std::vector<LogicalType> types,
-    std::vector<std::unique_ptr<Expression>> expressions,
-    std::vector<std::unique_ptr<Expression>> groups,
-    std::vector<GroupingSet> grouping_sets,
-    std::vector<std::vector<ProjectionIndex>> grouping_functions,
-    idx_t estimated_cardinality, TupleDataValidityType group_validity,
-    GroupLimit group_limit = {});
+  PhysicalHashAggregate(PhysicalPlan& physical_plan, ClientContext& context,
+                        std::vector<LogicalType> types,
+                        std::vector<std::unique_ptr<Expression>> expressions,
+                        std::vector<std::unique_ptr<Expression>> groups,
+                        idx_t estimated_cardinality,
+                        TupleDataValidityType group_validity,
+                        GroupLimit group_limit = {});
 
-  //! The grouping sets
   GroupedAggregateData grouped_aggregate_data;
-
-  std::vector<GroupingSet> grouping_sets;
-  //! The radix partitioned hash tables (one per grouping set)
-  std::vector<HashAggregateGroupingData> groupings;
-  //! A recreation of the input chunk, with nulls for everything that isnt a
-  //! group
-  std::vector<LogicalType> input_group_types;
-
+  std::variant<RadixPartitionedHashTable, GroupTopNTable> table;
   std::vector<column_t> payload_columns;
   std::shared_ptr<irs::TopGroups> top_groups;
+
+ public:
+  template<typename F>
+  decltype(auto) Visit(F&& f) const {
+    return std::visit(std::forward<F>(f), table);
+  }
+  const GroupTable& Table() const {
+    return Visit(
+      [](const GroupTable& table) -> const GroupTable& { return table; });
+  }
+  bool ReturnsTopGroups() const {
+    return std::holds_alternative<GroupTopNTable>(table);
+  }
+  bool ReturnsSortedGroups() const {
+    const auto top_n = std::get_if<GroupTopNTable>(&table);
+    return top_n && top_n->IsSorted();
+  }
 
  public:
   // Source interface
@@ -125,9 +94,8 @@ class PhysicalHashAggregate : public PhysicalOperator {
   bool ParallelSource() const override { return true; }
 
   OrderPreservationType SourceOrder() const override {
-    return groupings.size() == 1 && groupings[0].ReturnsSortedGroups()
-             ? OrderPreservationType::FIXED_ORDER
-             : OrderPreservationType::NO_ORDER;
+    return ReturnsSortedGroups() ? OrderPreservationType::FIXED_ORDER
+                                 : OrderPreservationType::NO_ORDER;
   }
 
  public:

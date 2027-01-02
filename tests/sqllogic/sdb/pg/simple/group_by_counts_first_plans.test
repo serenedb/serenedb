@@ -8,6 +8,9 @@ CREATE TABLE visits (visitor BIGINT, url TEXT, duration INTEGER);
 statement ok
 CREATE TABLE names (visitor BIGINT, name TEXT);
 
+statement ok
+CREATE TABLE orders (id BIGINT PRIMARY KEY, visitor BIGINT);
+
 query
 EXPLAIN (FORMAT compact) SELECT visitor, count(*) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;
 ----
@@ -98,23 +101,19 @@ query
 EXPLAIN (FORMAT compact) SELECT visitor, url, count(*) FROM visits GROUP BY ROLLUP (visitor, url) ORDER BY count(*) DESC LIMIT 10;
 ----
 QUERY PLAN
-TOP_N (est=1) Top: 10; Order By: count DESC
-  CTE (est=1) CTE Name: __grouping_sets_cte_9; Table Index: 9; Execution Mode: PIPELINE_DEPENDENT
-    HASH_GROUP_BY (est=0) Groups: #0, #1; Aggregates: count_star() EXPORT_STATE
-      IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor, url
-    CTE (est=1) CTE Name: __grouping_sets_cte_13; Table Index: 13; Execution Mode: PIPELINE_DEPENDENT
-      HASH_GROUP_BY (est=0) Groups: #0; Aggregates: combine_aggr(#1)
-        PROJECTION (est=0) Projections: #0, #2
-          CTE_SCAN (est=0) CTE Index: 9
-      UNION
-        PROJECTION (est=1) Projections: NULL::BIGINT, NULL::VARCHAR, finalize(#0)
-          UNGROUPED_AGGREGATE (est=1) Aggregates: combine_aggr(#0)
-            PROJECTION (est=0) Projections: #1
-              CTE_SCAN (est=0) CTE Index: 13
-        PROJECTION (est=0) Projections: #0, NULL::VARCHAR, finalize(#1)
-          CTE_SCAN (est=0) CTE Index: 13
-        PROJECTION (est=0) Projections: #0, #1, finalize(#2)
-          CTE_SCAN (est=0) CTE Index: 9
+TOP_N (est=0) Top: 10; Order By: count DESC
+  CTE (est=0) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor, url
+    UNION
+      PROJECTION (est=0) Projections: NULL::BIGINT, NULL::VARCHAR, #0
+        UNGROUPED_AGGREGATE (est=0) Aggregates: count_star()
+          CTE_SCAN (est=0) CTE Index: 7
+      PROJECTION (est=0) Projections: #0, NULL::VARCHAR, #1
+        HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star()
+          PROJECTION (est=0) Projections: visitor
+            CTE_SCAN (est=0) CTE Index: 7
+      HASH_GROUP_BY (est=0) Groups: #0, #1; Aggregates: count_star()
+        CTE_SCAN (est=0) CTE Index: 7
 
 query
 EXPLAIN (FORMAT compact) SELECT visitor, count(*), sum(url::INTEGER) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;
@@ -147,17 +146,26 @@ query
 EXPLAIN (FORMAT compact) SELECT visitor, count(*), count(DISTINCT url) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;
 ----
 QUERY PLAN
-TOP_N (est=1) Top: 10; Order By: count DESC
-  CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+TOP_N (est=0) Top: 10; Order By: count DESC
+  CTE (est=0) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor, url
-    PROJECTION (est=1) Projections: #0, #2, #1
-      HASH_JOIN (est=1) Join Type: INNER; Conditions: #0 IS NOT DISTINCT FROM #0
+    PROJECTION (est=0) Projections: #0, #2, #1
+      HASH_JOIN (est=0) Join Type: INNER; Conditions: #0 IS NOT DISTINCT FROM #0
         HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count(#1)
           HASH_GROUP_BY (est=0) Groups: #0, #1
             CTE_SCAN (est=0) CTE Index: 7
         HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star()
           PROJECTION (est=0) Projections: visitor
             CTE_SCAN (est=0) CTE Index: 7
+
+query
+EXPLAIN (FORMAT compact) SELECT visitor, count(*), count(DISTINCT id), GROUPING(visitor) FROM orders GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;
+----
+QUERY PLAN
+TOP_N (est=0) Top: 10; Order By: count DESC
+  PROJECTION (est=0) Projections: #0, #1, #2, 0
+    HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(), count(#1); Group Limit: 10; Top Groups: chosen while reading
+      IRESEARCH_SCAN (est=0) Table: orders; Projections: visitor, id
 
 query
 EXPLAIN (FORMAT compact) SELECT v.visitor, count(*) FROM visits v JOIN names n ON n.visitor = v.visitor GROUP BY v.visitor ORDER BY count(*) DESC LIMIT 10;

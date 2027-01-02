@@ -201,8 +201,7 @@ std::unique_ptr<FunctionData> HistogramBindFunction(
   RequireKnown(arguments[0]->GetReturnType());
   function.ReplaceImplementation(
     GetHistogramFunction(arguments[0]->GetReturnType()));
-  function.SetRewriteCallback(RewriteHistogram,
-                              AggregateRewritePolicy::MANDATORY);
+  function.SetRewriteCallback(RewriteHistogram);
   return std::make_unique<VariableReturnBindData>(function.GetReturnType());
 }
 

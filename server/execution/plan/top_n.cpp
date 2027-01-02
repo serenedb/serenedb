@@ -103,11 +103,11 @@ static bool TryLimitGroups(ClientContext& context, PhysicalOperator& plan,
     data.group_limit.columns.size() == data.groups.size();
   if (data.group_limit.RanksByAggregate(data.groups.size()) ||
       (!orders_all_groups &&
-       MayOutgrowMemory(aggregate->groupings[0].Table().GetLayout(), limit))) {
+       MayOutgrowMemory(aggregate->Table().GetLayout(), limit))) {
     return false;
   }
   return aggregate->TryFuseTopN(context, op.offset) &&
-         aggregate->groupings[0].ReturnsSortedGroups();
+         aggregate->ReturnsSortedGroups();
 }
 
 static std::vector<idx_t> RebaseColumns(

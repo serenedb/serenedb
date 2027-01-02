@@ -84,7 +84,7 @@ sdb_unity_sources(
     aggregate/group_pruning.cpp
     aggregate/group_top_n_table.cpp
     aggregate/grouped_aggregate_data.cpp
-    aggregate/grouping_set_table.cpp
+    aggregate/group_table.cpp
     aggregate/hash_aggregate.cpp
     aggregate/hash_runs.cpp
     aggregate/hashtable.cpp

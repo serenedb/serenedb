@@ -136,6 +136,20 @@
         ]
     },
     {
+        "name": "list_append",
+        "parameters": "list,element",
+        "description": "Returns the `list` with the `element` added at the end.",
+        "example": "list_append([2, 3], 4)",
+        "categories": [
+            "list"
+        ],
+        "type": "scalar_function",
+        "aliases": [
+            "array_append",
+            "array_push_back"
+        ]
+    },
+    {
         "name": "list_contains",
         "parameters": "list,element",
         "description": "Returns true if the list contains the element.",
@@ -322,6 +336,19 @@
             "list_indexof",
             "array_position",
             "array_indexof"
+        ]
+    },
+    {
+        "name": "list_prepend",
+        "parameters": "element,list",
+        "description": "Returns the `list` with the `element` added at the beginning.",
+        "example": "list_prepend(3, [4, 5, 6])",
+        "categories": [
+            "list"
+        ],
+        "type": "scalar_function",
+        "aliases": [
+            "array_prepend"
         ]
     },
     {

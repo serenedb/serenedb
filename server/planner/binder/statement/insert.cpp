@@ -668,8 +668,7 @@ void Binder::TypeBareParameters(BoundStatement& query,
       continue;
     }
     if (const auto type = type_of(i); !type.IsUnknown()) {
-      output =
-        BoundCastExpression::AddCastToType(*this, std::move(output), type);
+      BoundParameterExpression::TakeType(*output, type);
       query.types[i] = output->GetReturnType();
     }
   }

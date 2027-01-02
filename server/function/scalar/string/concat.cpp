@@ -302,16 +302,7 @@ bool IsArrayRow(const LogicalType& type) {
 void ReadQuotedArray(ClientContext& context,
                      std::unique_ptr<Expression>& quoted,
                      const LogicalType& array_type) {
-  if (!ArrayDimensions(array_type)) {
-    return;
-  }
-  if (BoundParameterExpression::IsUntyped(*quoted)) {
-    quoted = BoundCastExpression::AddCastToType(
-      context, std::move(quoted),
-      ArrayType::ConvertDimensionsToList(array_type));
-    return;
-  }
-  if (!IsStringLiteral(*quoted)) {
+  if (!IsStringLiteral(*quoted) || !ArrayDimensions(array_type)) {
     return;
   }
   auto type = ListOrArrayChildType(array_type);
@@ -344,9 +335,18 @@ std::unique_ptr<FunctionData> BindListConcat(
     ReadQuotedArray(context, arguments[0], arguments[1]->GetReturnType());
     ReadQuotedArray(context, arguments[1], arguments[0]->GetReturnType());
   }
-  idx_t dimensions = 0;
-  for (const auto& arg : arguments) {
-    dimensions = std::max(dimensions, ArrayDimensions(arg->GetReturnType()));
+  const auto deepest =
+    absl::c_max_element(arguments, [](const auto& left, const auto& right) {
+      return ArrayDimensions(left->GetReturnType()) <
+             ArrayDimensions(right->GetReturnType());
+    });
+  const auto array_type =
+    ArrayType::ConvertDimensionsToList((*deepest)->GetReturnType());
+  const auto dimensions = ArrayDimensions(array_type);
+  if (dimensions > 0) {
+    for (auto& arg : arguments) {
+      BoundParameterExpression::TakeType(*arg, array_type);
+    }
   }
   std::vector<ListConcatRole> roles(arguments.size(), ListConcatRole::List);
   absl::c_transform(arguments, roles.begin(), [&](const auto& arg) {

@@ -78,12 +78,9 @@ static std::unique_ptr<Expression> TypeParametersInside(
     return expr;
   }
   for (idx_t i = 0; i < parts.size(); ++i) {
-    if (BoundParameterExpression::IsUntyped(*parts[i])) {
-      parts[i] = BoundCastExpression::AddCastToType(
-        context, std::move(parts[i]),
-        is_row ? StructType::GetChildType(type, i)
-               : ListType::GetChildType(type));
-    }
+    BoundParameterExpression::TakeType(
+      *parts[i], is_row ? StructType::GetChildType(type, i)
+                        : ListType::GetChildType(type));
   }
   auto typed =
     BindBuiltinScalarFunction(context, constructor_name, std::move(parts));

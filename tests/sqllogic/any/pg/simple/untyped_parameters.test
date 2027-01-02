@@ -29,6 +29,22 @@ PREPARE up_scores AS SELECT scores || $1, array_cat($2, scores) FROM up_users WH
 
 
 statement ok
+PREPARE up_tag AS UPDATE up_users SET tags = array_append(tags, $1) WHERE id = $2 RETURNING tags;
+
+
+statement ok
+PREPARE up_first_score AS UPDATE up_users SET scores = array_prepend($1, scores) WHERE id = $2 RETURNING scores;
+
+
+statement ok
+PREPARE up_to_arrays AS SELECT array_append($1, 5), array_prepend('a'::text, $2), array_cat($3, ARRAY[1, 2]), array_append(ARRAY[DATE '2024-01-01'], $4);
+
+
+statement ok
+PREPARE up_twice AS INSERT INTO up_users (id, karma) SELECT least($1, 99.5)::int, $1 RETURNING id, karma;
+
+
+statement ok
 PREPARE up_zone AS SELECT $1 AT TIME ZONE 'UTC', age($2, $3);
 
 
@@ -75,6 +91,7 @@ name	parameters	results
 up_append	text[], integer	text[]
 up_cat	text[]	text[]
 up_days	double precision	timestamp without time zone
+up_first_score	integer, integer	integer[]
 up_late	double precision	text
 up_new	integer, text, text[]	integer, text, text[]
 up_numbers	double precision, double precision, double precision, double precision	double precision, double precision, double precision, double precision
@@ -86,6 +103,9 @@ up_score	integer[], integer	integer[]
 up_scores	integer[], integer[]	integer[], integer[]
 up_series	integer	integer
 up_steps	integer, integer	integer
+up_tag	text, integer	text[]
+up_to_arrays	integer[], text[], integer[], date	integer[], text[], integer[], date[]
+up_twice	numeric	integer, bigint
 up_zone	timestamp with time zone, timestamp with time zone, timestamp with time zone	timestamp without time zone, interval
 
 
@@ -122,6 +142,38 @@ EXECUTE up_scores('{6,7}', '{8}');
 ----
 ?column?	array_cat
 {3,6,7}	{8,3}
+
+
+query
+EXECUTE up_tag('new', 2);
+----
+tags
+{c,new}
+
+
+query
+EXECUTE up_first_score('9', 2);
+----
+scores
+{9,3}
+
+
+query
+EXECUTE up_to_arrays('{1,2}', '{b}', '{3}', '2024-02-02');
+----
+array_append	array_prepend	array_cat	array_append
+{1,2,5}	{a,b}	{3,1,2}	{2024-01-01,2024-02-02}
+
+
+query
+EXECUTE up_twice('70');
+----
+id	karma
+70	70
+
+
+statement ok
+DELETE FROM up_users WHERE id = 70;
 
 
 query

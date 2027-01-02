@@ -1914,6 +1914,18 @@ struct OpenPipeline {
 };
 template struct OpenPipeline<&Pipeline::GetSourceState>;
 
+arena_vector<arena_ptr<TupleDataSegment>>& SegmentsOf(
+  TupleDataCollection& data);
+
+template <auto MEMBER>
+struct OpenSegments {
+  friend arena_vector<arena_ptr<TupleDataSegment>>& SegmentsOf(
+    TupleDataCollection& data) {
+    return data.*MEMBER;
+  }
+};
+template struct OpenSegments<&TupleDataCollection::segments>;
+
 static bool CountStoredRows(RadixHTGlobalSinkState& gstate,
                             RadixHTLocalSinkState& lstate,
                             const idx_t least_rows) {
@@ -3031,6 +3043,14 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState& sink,
   const six::Scope scope{
     "merge",
     partition.data ? static_cast<int64_t>(partition.data->Count()) : 0};
+  static const bool turns = std::getenv("SIX_TURN") != nullptr;
+  if (turns && partition.data) {
+    auto& segments = SegmentsOf(*partition.data);
+    std::rotate(segments.begin(),
+                segments.begin() +
+                  task_idx * segments.size() / sink.partitions.size(),
+                segments.end());
+  }
 
   // When a partition holds exported states, it gets a fresh HT so that its
   // arena can be released as soon as the partition has been scanned

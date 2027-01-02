@@ -18,14 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
+
 #include <memory>
 #include <utility>
 #include <vector>
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "server/parser/expression/case.hpp"
-#include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/comparison.hpp"
 #include "server/parser/expression/conjunction.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -39,79 +39,34 @@ namespace {
 
 using Parsed = std::unique_ptr<ParsedExpression>;
 
-Parsed Join(ExpressionType type, Parsed left, Parsed right) {
-  return std::make_unique<ConjunctionExpression>(type, std::move(left),
-                                                 std::move(right));
+Parsed Compare(ExpressionType comparison, const ParsedExpression& key,
+               const ParsedExpression& value) {
+  return std::make_unique<ComparisonExpression>(comparison, key.Copy(),
+                                                value.Copy());
 }
 
-Parsed SortsBefore(const ParsedExpression& key,
-                   const ParsedExpression& argument, SortOrder order) {
-  const bool nulls_first = order.nulls == OrderByNullType::NULLS_FIRST;
-  const auto& null = nulls_first ? key : argument;
-  const auto& value = nulls_first ? argument : key;
-  return Join(
-    ExpressionType::CONJUNCTION_OR,
-    std::make_unique<ComparisonExpression>(
-      order.type == OrderType::DESCENDING ? ExpressionType::COMPARE_GREATERTHAN
-                                          : ExpressionType::COMPARE_LESSTHAN,
-      key.Copy(), argument.Copy()),
-    Join(ExpressionType::CONJUNCTION_AND,
-         std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NULL,
-                                              null.Copy()),
-         std::make_unique<OperatorExpression>(
-           ExpressionType::OPERATOR_IS_NOT_NULL, value.Copy())));
-}
-
-Parsed Ties(const ParsedExpression& key, const ParsedExpression& argument) {
-  return std::make_unique<ComparisonExpression>(
-    ExpressionType::COMPARE_NOT_DISTINCT_FROM, key.Copy(), argument.Copy());
-}
-
-Parsed Count(Parsed filter, Parsed distinct = nullptr) {
-  std::vector<Parsed> arguments;
-  if (distinct) {
-    arguments.push_back(std::move(distinct));
+Parsed Either(Parsed left, Parsed right) {
+  if (!left) {
+    return right;
   }
-  auto count = FunctionExpression::Builtin(
-    Identifier{arguments.empty() ? "count_star" : "count"},
-    std::move(arguments), sdb::catalog::Kind::Aggregate);
-  count->DistinctMutable() = !count->GetArguments().empty();
-  count->FilterMutable() = std::move(filter);
-  return count;
+  return std::make_unique<ConjunctionExpression>(
+    ExpressionType::CONJUNCTION_OR, std::move(left), std::move(right));
 }
 
-Parsed Operator(std::string_view symbol, Parsed left, Parsed right) {
-  Parsed operands[] = {std::move(left), std::move(right)};
-  return FunctionExpression::OfOperator(symbol, operands);
-}
-
-Parsed AndOneMore(Parsed count) {
-  return Operator("+", std::move(count),
-                  ConstantExpression::FromValue(Value::BIGINT(1)));
-}
-
-Parsed AsDouble(Parsed value) {
-  return std::make_unique<CastExpression>(LogicalType::DOUBLE,
-                                          std::move(value));
-}
-
-Parsed ShareOf(Parsed condition, Parsed filter) {
-  auto one = std::make_unique<CaseExpression>();
-  one->CaseChecksMutable().push_back({
-    .when_expr = std::move(condition),
-    .then_expr = ConstantExpression::FromValue(Value::DOUBLE(1)),
-  });
-  one->ElseMutable() = ConstantExpression::FromValue(Value::DOUBLE(0));
-  std::vector<Parsed> arguments;
-  arguments.push_back(std::move(one));
-  auto average = FunctionExpression::Builtin(
-    Identifier{"avg"}, std::move(arguments), sdb::catalog::Kind::Aggregate);
-  average->FilterMutable() = std::move(filter);
-  std::vector<Parsed> values;
-  values.push_back(std::move(average));
-  values.push_back(ConstantExpression::FromValue(Value::DOUBLE(0)));
-  return std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_COALESCE,
-                                              std::move(values));
+Parsed SortsBefore(const ParsedExpression& key, const ParsedExpression& value,
+                   SortOrder order) {
+  const bool nulls_first = order.nulls == OrderByNullType::NULLS_FIRST;
+  const auto& null = nulls_first ? key : value;
+  const auto& other = nulls_first ? value : key;
+  return Either(Compare(order.type == OrderType::DESCENDING
+                          ? ExpressionType::COMPARE_GREATERTHAN
+                          : ExpressionType::COMPARE_LESSTHAN,
+                        key, value),
+                ConjunctionExpression::Conjoin(
+                  std::make_unique<OperatorExpression>(
+                    ExpressionType::OPERATOR_IS_NULL, null.Copy()),
+                  std::make_unique<OperatorExpression>(
+                    ExpressionType::OPERATOR_IS_NOT_NULL, other.Copy())));
 }
 
 }  // namespace
@@ -139,62 +94,44 @@ BindResult ExpressionBinder::BindHypotheticalSet(
                     ERR_MSG(function.Distinct() ? "DISTINCT" : "EXPORT_STATE",
                             " is not supported for ", name));
   }
+
+  Parsed before;
+  Parsed ties;
+  std::vector<Parsed> keys;
+  keys.reserve(orders.size());
   std::unique_ptr<irs::pg::SqlErrorData> error;
-  for (const auto& argument : arguments) {
-    auto direct = argument.GetExpression().Copy();
-    if (!BindChild(direct, depth, error)) {
+  for (idx_t i = 0; i < orders.size(); ++i) {
+    const auto& key = *orders[i].expression;
+    const auto& value = arguments[i].GetExpression();
+    if (auto direct = value.Copy(); !BindChild(direct, depth, error)) {
       return BindResult(std::move(error));
     }
+    before = Either(std::move(before),
+                    ConjunctionExpression::Conjoin(
+                      ties ? ties->Copy() : nullptr,
+                      SortsBefore(key, value, binder.ResolveOrder(orders[i]))));
+    ties = ConjunctionExpression::Conjoin(
+      std::move(ties),
+      Compare(ExpressionType::COMPARE_NOT_DISTINCT_FROM, key, value));
+    keys.push_back(key.Copy());
   }
 
-  const bool or_ties = name == "cume_dist";
-  Parsed before;
-  for (idx_t i = orders.size(); i-- > 0;) {
-    const auto& key = *orders[i].expression;
-    const auto& argument = arguments[i].GetExpression();
-    auto rest = before    ? Join(ExpressionType::CONJUNCTION_AND,
-                                 Ties(key, argument), std::move(before))
-                : or_ties ? Ties(key, argument)
-                          : nullptr;
-    before = SortsBefore(key, argument, binder.ResolveOrder(orders[i]));
-    if (rest) {
-      before = Join(ExpressionType::CONJUNCTION_OR, std::move(before),
-                    std::move(rest));
-    }
-  }
-  const auto rows = [&] {
-    return function.Filter() ? function.Filter()->Copy() : nullptr;
-  };
-
-  Parsed result;
-  if (name == "percent_rank") {
-    result = ShareOf(std::move(before), rows());
-  } else {
-    before = ConjunctionExpression::Conjoin(rows(), std::move(before));
-    if (name == "dense_rank") {
-      Parsed key;
-      if (orders.size() == 1 &&
-          binder.ResolveOrder(orders[0]).nulls == OrderByNullType::NULLS_LAST) {
-        key = orders[0].expression->Copy();
-      } else {
-        std::vector<Parsed> keys;
-        for (const auto& order : orders) {
-          keys.push_back(order.expression->Copy());
-        }
-        key = FunctionExpression::Builtin(Identifier{"row"}, std::move(keys));
-      }
-      result = AndOneMore(Count(std::move(before), std::move(key)));
-    } else {
-      result = AndOneMore(Count(std::move(before)));
-      if (or_ties) {
-        result = Operator("/", AsDouble(std::move(result)),
-                          AsDouble(AndOneMore(Count(rows()))));
-      }
-    }
-  }
-  result->SetAlias(function.GetAlias());
-  result->SetQueryLocation(function.GetQueryLocation());
-  expr_ptr = std::move(result);
+  auto& filter = function.FilterMutable();
+  std::vector<Parsed> places;
+  places.push_back(filter
+                     ? std::move(filter)
+                     : ConstantExpression::FromValue(Value::BOOLEAN(true)));
+  places.push_back(std::move(before));
+  places.push_back(std::move(ties));
+  places.push_back(keys.size() == 1 ? std::move(keys.front())
+                                    : FunctionExpression::Builtin(
+                                        Identifier{"row"}, std::move(keys)));
+  auto place = FunctionExpression::Builtin(
+    Identifier{absl::StrCat("__internal_", name)}, std::move(places),
+    sdb::catalog::Kind::Function);
+  place->SetAlias(function.GetAlias());
+  place->SetQueryLocation(function.GetQueryLocation());
+  expr_ptr = std::move(place);
   return BindExpression(expr_ptr, depth);
 }
 

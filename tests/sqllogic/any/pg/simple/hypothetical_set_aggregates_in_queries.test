@@ -1,0 +1,258 @@
+# Hypothetical-set aggregates over other types, in subqueries, CTEs, views, joins, grouping sets and prepared statements
+
+statement ok
+CREATE TYPE hsm_mood AS ENUM ('sad', 'ok', 'happy');
+
+
+statement ok
+CREATE TABLE hsm (id INT, g INT, i INT, f DOUBLE PRECISION, n NUMERIC(8, 2), t TEXT, d DATE, b BOOLEAN, m hsm_mood);
+
+
+statement ok
+INSERT INTO hsm VALUES (1, 1, 5, 1.5, 1.10, 'a', '2024-01-01', true, 'ok'), (2, 1, 5, 'NaN', 1.10, 'b', '2024-02-01', false, 'sad'), (3, 1, NULL, 'Infinity', NULL, NULL, NULL, NULL, NULL), (4, 2, 7, '-Infinity', 2.20, 'a', '2023-01-01', true, 'happy'), (5, 2, 9, 0, 0.05, 'c', '2024-01-01', false, 'ok'), (6, NULL, 9, NULL, 3.30, 'B', '2025-01-01', true, 'sad');
+
+
+query
+SELECT rank(1.5) WITHIN GROUP (ORDER BY f) AS f, rank('NaN') WITHIN GROUP (ORDER BY f) AS nan, dense_rank('Infinity') WITHIN GROUP (ORDER BY f DESC NULLS LAST) AS inf, rank(1.1) WITHIN GROUP (ORDER BY n) AS n, rank('b') WITHIN GROUP (ORDER BY t) AS t, rank('2024-01-15') WITHIN GROUP (ORDER BY d) AS d, rank(true) WITHIN GROUP (ORDER BY b) AS b, dense_rank('happy') WITHIN GROUP (ORDER BY m) AS m FROM hsm;
+----
+f	nan	inf	n	t	d	b	m
+3	5	2	2	4	4	3	3
+
+
+query
+SELECT cume_dist('ok') WITHIN GROUP (ORDER BY m DESC NULLS LAST) AS m, percent_rank('a') WITHIN GROUP (ORDER BY t NULLS FIRST) AS t, cume_dist(DATE '2024-01-01') WITHIN GROUP (ORDER BY d) AS d, percent_rank(false) WITHIN GROUP (ORDER BY b DESC NULLS LAST) AS b FROM hsm;
+----
+m	t	d	b
+0.5714285714285714	0.3333333333333333	0.5714285714285714	0.5
+
+
+query
+SELECT rank(i) WITHIN GROUP (ORDER BY n) AS r, i FROM hsm GROUP BY i ORDER BY i NULLS FIRST;
+----
+r	i
+1	NULL
+3	5
+2	7
+3	9
+
+
+query
+SELECT g, rank(5) WITHIN GROUP (ORDER BY i) AS r, dense_rank(9) WITHIN GROUP (ORDER BY i) AS d, count(*) AS n FROM hsm GROUP BY ROLLUP (g) ORDER BY g NULLS LAST, n;
+----
+g	r	d	n
+1	1	2	3
+2	1	2	2
+NULL	1	1	1
+NULL	1	3	6
+
+
+query
+SELECT g, b, cume_dist(5) WITHIN GROUP (ORDER BY i) AS c FROM hsm GROUP BY GROUPING SETS ((g), (b), ()) ORDER BY g NULLS LAST, b NULLS LAST, c;
+----
+g	b	c
+1	NULL	0.75
+2	NULL	0.3333333333333333
+NULL	f	0.6666666666666666
+NULL	t	0.5
+NULL	NULL	0.42857142857142855
+NULL	NULL	0.5
+NULL	NULL	0.5
+
+
+query
+SELECT dense_rank(5, 'b', true) WITHIN GROUP (ORDER BY i, t DESC NULLS LAST, b) AS d, rank(5, 'b', true) WITHIN GROUP (ORDER BY i, t DESC NULLS LAST, b) AS r, cume_dist(5, 'b', false) WITHIN GROUP (ORDER BY i, t DESC NULLS LAST, b) AS c, percent_rank(9, NULL, NULL) WITHIN GROUP (ORDER BY i, t DESC NULLS LAST, b) AS p FROM hsm;
+----
+d	r	c	p
+2	2	0.2857142857142857	0.8333333333333334
+
+
+query
+SELECT dense_rank(NULL) WITHIN GROUP (ORDER BY i NULLS FIRST) AS first, dense_rank(5) WITHIN GROUP (ORDER BY i NULLS FIRST) AS five, dense_rank(5) WITHIN GROUP (ORDER BY i DESC NULLS FIRST) AS down, dense_rank(NULL) WITHIN GROUP (ORDER BY i NULLS LAST) AS last FROM hsm;
+----
+first	five	down	last
+1	2	4	4
+
+
+query
+SELECT o.id, (SELECT rank(o.i) WITHIN GROUP (ORDER BY h.i) FROM hsm AS h) AS r, (SELECT dense_rank(o.i, o.t) WITHIN GROUP (ORDER BY h.i, h.t) FROM hsm AS h WHERE h.g = o.g) AS d FROM hsm AS o ORDER BY o.id;
+----
+id	r	d
+1	1	1
+2	1	2
+3	6	3
+4	3	1
+5	4	2
+6	4	1
+
+
+query
+SELECT o.id, x.r FROM hsm AS o, LATERAL (SELECT cume_dist(o.n) WITHIN GROUP (ORDER BY h.n) AS r FROM hsm AS h WHERE h.id <> o.id) AS x ORDER BY o.id;
+----
+id	r
+1	0.5
+2	0.5
+3	1
+4	0.6666666666666666
+5	0.16666666666666666
+6	0.8333333333333334
+
+
+query
+SELECT rank((SELECT max(i) FROM hsm)) WITHIN GROUP (ORDER BY i) AS of_subquery, rank((SELECT 7)) WITHIN GROUP (ORDER BY i DESC NULLS LAST) AS down FROM hsm;
+----
+of_subquery	down
+4	3
+
+
+query
+WITH top AS (SELECT g, max(i) AS i FROM hsm GROUP BY g) SELECT top.g, rank(top.i) WITHIN GROUP (ORDER BY h.i) AS r FROM top JOIN hsm AS h ON h.g = top.g GROUP BY top.g, top.i ORDER BY top.g;
+----
+g	r
+1	1
+2	2
+
+
+query
+SELECT rank(5) WITHIN GROUP (ORDER BY i) AS r FROM (SELECT i FROM hsm UNION ALL SELECT i + 1 FROM hsm) AS u;
+----
+r
+1
+
+
+query
+SELECT g, rank(3) WITHIN GROUP (ORDER BY i) FILTER (WHERE b) AS r, sum(rank(5) WITHIN GROUP (ORDER BY i)) OVER (ORDER BY g NULLS LAST) AS running FROM hsm GROUP BY g ORDER BY g NULLS LAST;
+----
+g	r	running
+1	1	1
+2	1	2
+NULL	1	3
+
+
+query
+SELECT coalesce(sum(r), 0) AS total FROM (SELECT rank(6) WITHIN GROUP (ORDER BY i) AS r FROM hsm GROUP BY g HAVING percent_rank(6) WITHIN GROUP (ORDER BY i) > 0) AS q;
+----
+total
+3
+
+
+query
+SELECT rank(1) WITHIN GROUP (ORDER BY i) + dense_rank(6) WITHIN GROUP (ORDER BY i) * 10 AS mixed, mode() WITHIN GROUP (ORDER BY i) AS mode, percentile_disc(0.5) WITHIN GROUP (ORDER BY i) AS middle FROM hsm;
+----
+mixed	mode	middle
+21	5	7
+
+
+statement ok
+CREATE VIEW hsm_view AS SELECT g, cume_dist(5) WITHIN GROUP (ORDER BY i DESC NULLS LAST) AS c, dense_rank(5, 'a') WITHIN GROUP (ORDER BY i, t) AS d FROM hsm GROUP BY g;
+
+
+query
+SELECT * FROM hsm_view ORDER BY g NULLS LAST;
+----
+g	c	d
+1	0.75	1
+2	1	1
+NULL	1	1
+
+
+statement ok
+DROP VIEW hsm_view;
+
+
+statement ok
+CREATE FUNCTION hsm_place(x INT) RETURNS BIGINT LANGUAGE sql AS $$ SELECT rank(x) WITHIN GROUP (ORDER BY i) FROM hsm $$;
+
+
+query
+SELECT hsm_place(6) AS six, hsm_place(NULL) AS nothing;
+----
+six	nothing
+3	6
+
+
+statement ok
+DROP FUNCTION hsm_place;
+
+
+statement ok
+PREPARE hsm_rank (INT, TEXT) AS SELECT rank($1, $2) WITHIN GROUP (ORDER BY i, t) AS r, percent_rank($1) WITHIN GROUP (ORDER BY i) AS p FROM hsm;
+
+
+query
+EXECUTE hsm_rank(5, 'b');
+----
+r	p
+2	0
+
+
+query
+EXECUTE hsm_rank(NULL, 'b');
+----
+r	p
+6	0.8333333333333334
+
+
+statement ok
+DEALLOCATE hsm_rank;
+
+
+query
+SELECT g, rank(5) WITHIN GROUP (ORDER BY i) AS r FROM hsm WHERE false GROUP BY g;
+----
+g	r
+
+
+statement error (42803)
+SELECT rank(i + 1) WITHIN GROUP (ORDER BY i) AS r FROM hsm;
+
+
+statement error (42803)
+SELECT rank(max(i)) WITHIN GROUP (ORDER BY i) AS r FROM hsm;
+
+
+statement error (42883)
+SELECT rank() WITHIN GROUP (ORDER BY i) AS r FROM hsm;
+
+
+statement error (42809)
+SELECT rank(1) AS r FROM hsm;
+
+
+statement error (42601)
+SELECT rank(DISTINCT 1) WITHIN GROUP (ORDER BY i) AS r FROM hsm;
+
+
+statement error
+SELECT rank(1) WITHIN GROUP (ORDER BY i) OVER () AS r FROM hsm;
+
+
+statement error (22P02)
+SELECT rank('x') WITHIN GROUP (ORDER BY i) AS r FROM hsm;
+
+
+statement error
+SELECT rank(DATE '2024-01-01') WITHIN GROUP (ORDER BY b) AS r FROM hsm;
+
+
+statement error (42803)
+SELECT id FROM hsm WHERE rank(1) WITHIN GROUP (ORDER BY i) = 1;
+
+
+statement error (42883)
+SELECT row_number(1) WITHIN GROUP (ORDER BY i) AS r FROM hsm;
+
+
+query
+SELECT rank() OVER (ORDER BY i NULLS FIRST, id) AS r, id FROM hsm ORDER BY r LIMIT 2;
+----
+r	id
+1	3
+2	1
+
+
+statement ok
+DROP TABLE hsm;
+
+
+statement ok
+DROP TYPE hsm_mood;

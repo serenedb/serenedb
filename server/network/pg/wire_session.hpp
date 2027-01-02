@@ -203,7 +203,6 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
     Close,
   };
   yaclib::Task<StartupOutcome> NegotiateStartup(StartupRequest& startup);
-  void Cancel(uint32_t pid, std::string_view secret);
   yaclib::Task<irs::pg::Frame> NextFrame(irs::pg::FrameKind kind,
                                          uint32_t max_len);
   void DrainNotices();

@@ -26,7 +26,7 @@ statement ok
 INSERT INTO tbl VALUES (1), (2), (3);
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

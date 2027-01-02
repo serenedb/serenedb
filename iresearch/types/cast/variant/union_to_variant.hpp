@@ -12,59 +12,58 @@
 #pragma once
 
 #include "iresearch/types/cast/variant/to_variant_fwd.hpp"
-#include "iresearch/vector/map.hpp"
-#include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/union.hpp"
 
 namespace duckdb::variant {
 
-template<bool WRITE_DATA, bool IGNORE_NULLS>
+template<bool WRITE_DATA>
 bool ConvertUnionToVariant(
   ToVariantSourceData& source, ToVariantGlobalResultData& result, idx_t count,
   optional_ptr<const SelectionVector> selvec,
   optional_ptr<const SelectionVector> values_index_selvec, const bool is_root) {
-  auto& children = StructVector::GetEntries(source.vec);
-
-  std::vector<ToVariantSourceData> member_data;
-  for (idx_t child_idx = 1; child_idx < children.size(); child_idx++) {
-    auto& child = children[child_idx];
-
-    //! Convert all the children, ignore nulls, only write the non-null values
-    //! UNION will have exactly 1 non-null value for each row
-    member_data.emplace_back(child, source.source_sel);
-    if (!ConvertToVariant<WRITE_DATA, /*ignore_nulls = */ true>(
-          member_data.back(), result, count, selvec, values_index_selvec,
-          is_root)) {
-      return false;
-    }
-  }
-
-  if constexpr (IGNORE_NULLS) {
-    return true;
-  } else {
-    //! For some reason we can have nulls in members, so we need this check
-    //! So we are sure that we handled all nulls
+  const auto tags = UnionVector::GetTags(source.vec).Values<union_tag_t>();
+  if (tags.CanHaveNull()) {
     auto values_offset_data = OffsetData::GetValues(result.offsets);
     auto blob_offset_data = OffsetData::GetBlob(result.offsets);
     for (idx_t i = 0; i < count; i++) {
-      bool is_null = true;
-      for (idx_t child_idx = 1; child_idx < children.size() && is_null;
-           child_idx++) {
-        const auto& member = member_data[child_idx - 1];
-        is_null = member.vec.GetType().id() == LogicalTypeId::SQLNULL ||
-                  !member.source_format.validity.RowIsValid(member[i]);
+      if (!tags[source.GetMappedIndex(i)].IsValid()) {
+        const auto result_index = selvec ? selvec->get_index(i) : i;
+        HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
+                                      blob_offset_data[result_index],
+                                      values_index_selvec, i, is_root);
       }
-      if (!is_null) {
-        continue;
-      }
-      //! This row is NULL entirely
-      auto result_index = selvec ? selvec->get_index(i) : i;
-      auto& blob_offset = blob_offset_data[result_index];
-      HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
-                                    blob_offset, values_index_selvec, i,
-                                    is_root);
     }
-    return true;
   }
+
+  SelectionVector positions(count);
+  const auto member_count = UnionType::GetMemberCount(source.vec.GetType());
+  for (idx_t member_index = 0; member_index < member_count; member_index++) {
+    idx_t rows = 0;
+    for (idx_t i = 0; i < count; i++) {
+      const auto tag = tags[source.GetMappedIndex(i)];
+      positions.AppendIf(rows, i,
+                         tag.IsValid() && tag.GetValue() == member_index);
+    }
+    if (rows == 0) {
+      continue;
+    }
+    const auto at_positions = [&](optional_ptr<const SelectionVector> sel) {
+      return sel ? SelectionVector(sel->Slice(positions, rows))
+                 : SelectionVector(positions);
+    };
+    const auto source_rows = at_positions(source.source_sel);
+    const auto result_rows = at_positions(selvec);
+    const auto values_index_rows = at_positions(values_index_selvec);
+    ToVariantSourceData member(UnionVector::GetMember(source.vec, member_index),
+                               source_rows);
+    if (!ConvertToVariant<WRITE_DATA>(
+          member, result, rows, result_rows,
+          values_index_selvec ? &values_index_rows : nullptr, is_root)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 }  // namespace duckdb::variant

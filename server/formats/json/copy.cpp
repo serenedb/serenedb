@@ -20,6 +20,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/list.hpp"
 #include "server/formats/copy/options.hpp"
 #include "server/formats/copy/rows_writer.hpp"
 #include "server/formats/encoding/encode.hpp"
@@ -374,6 +375,7 @@ class JSONCopyEncoder final : public CopyRowsEncoder {
       json(context) {}
 
   void Encode(DataChunk& chunk, message::Buffer& out) final {
+    ListVector::DropUnusedElements(chunk.data[0], chunk.size());
     chunk.data[0].Flatten();
     write(context, formats, json, chunk.data[0], chunk.size(), separator, out);
   }

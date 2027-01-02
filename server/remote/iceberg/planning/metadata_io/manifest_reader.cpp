@@ -23,14 +23,6 @@
 #include "server/remote/iceberg/metadata/record_columns.hpp"
 
 namespace duckdb::manifest_file {
-
-void ManifestReader::Read() {
-  if (finished) {
-    return;
-  }
-  ScanInternal();
-}
-
 namespace {
 
 void ReadPartitions(
@@ -64,11 +56,10 @@ void ReadPartitions(
 
 }  // namespace
 
-void ManifestReader::ReadChunk(
-  DataChunk& chunk,
-  const std::map<idx_t, LogicalType>& partition_field_id_to_type,
-  IcebergManifestReaderInput& input,
-  std::vector<IcebergManifestEntry>& result) {
+void ReadChunk(DataChunk& chunk,
+               const std::map<idx_t, LogicalType>& partition_field_id_to_type,
+               IcebergManifestReaderInput& input,
+               std::vector<IcebergManifestEntry>& result) {
   const auto manifest_format_version = input.metadata.format_version;
   const auto table_format_version = input.table_format_version;
   if (manifest_format_version > table_format_version) {

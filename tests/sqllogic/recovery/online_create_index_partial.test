@@ -7,7 +7,7 @@
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -20,7 +20,7 @@ INSERT INTO ocp_race SELECT g, md5(g::text), g % 2 = 0 FROM generate_series(1, 2
 
 
 statement ok
-SET sdb_faults = 'pause_create_index_mid_build';
+SET GLOBAL sdb_faults = 'pause_create_index_mid_build';
 
 
 connection builder
@@ -67,7 +67,7 @@ VACUUM (FLUSH_TABLE) ocp_race;
 
 
 statement ok
-SET sdb_faults = '-pause_create_index_mid_build';
+SET GLOBAL sdb_faults = '-pause_create_index_mid_build';
 
 
 wait
@@ -131,4 +131,4 @@ live_row	dead_row
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

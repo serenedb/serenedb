@@ -45,7 +45,7 @@ n	t
 
 connection t2
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection t2

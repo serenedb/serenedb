@@ -1,0 +1,47 @@
+statement ok
+CREATE TABLE picks AS SELECT 'Pudge' AS hero;
+
+statement ok
+CREATE TEMP TABLE picks AS SELECT 'Morphling' AS hero;
+
+statement ok
+CREATE JOB draft_lock EVERY 1 HOUR SUSPENDED AS
+CREATE TABLE final_picks AS SELECT hero FROM picks;
+
+statement ok
+CREATE JOB draft_fake EVERY 1 HOUR SUSPENDED AS
+CREATE TABLE stolen_picks AS WITH picks AS (SELECT 'Rubick' AS hero) SELECT hero FROM picks;
+
+statement ok
+EXECUTE JOB draft_lock;
+
+statement ok
+EXECUTE JOB draft_fake;
+
+query
+SELECT picks.hero AS scrim, final_picks.hero AS official, stolen_picks.hero AS stolen
+FROM picks CROSS JOIN final_picks CROSS JOIN stolen_picks;
+----
+scrim	official	stolen
+Morphling	Pudge	Rubick
+
+statement error
+CREATE JOB no_respawn EVERY (NULL::INTERVAL) SUSPENDED AS SELECT 1;
+----
+db error: ERROR: job schedule interval must not be NULL
+
+
+query
+SELECT job_name, suspended FROM sdb_jobs()
+WHERE database_name = current_database() AND job_name IN ('draft_lock', 'draft_fake', 'no_respawn')
+ORDER BY job_name;
+----
+job_name	suspended
+draft_fake	t
+draft_lock	t
+
+statement ok
+DROP JOB draft_fake;
+
+statement ok
+DROP JOB draft_lock;

@@ -52,7 +52,10 @@ class SplitByNonAlphaTokenizer final
             .keeps_ascii = true};
   }
 
-  explicit SplitByNonAlphaTokenizer(Options opts) noexcept;
+  static ptr Make(const Options& opts, const MakeContext& ctx);
+
+  explicit SplitByNonAlphaTokenizer(Options opts,
+                                    bool is_valid_utf8 = true) noexcept;
 
   BlockTraits WantedBlockTraits() const noexcept final {
     using enum Options::Chars;
@@ -74,6 +77,7 @@ class SplitByNonAlphaTokenizer final
 
  private:
   Options _options;
+  bool _is_valid_utf8;
 };
 
 extern template class TypedTokenizer<SplitByNonAlphaTokenizer>;

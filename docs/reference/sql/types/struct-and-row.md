@@ -42,7 +42,7 @@ Braces take the keys as strings:
 
 <SqlLogicTest id="reference/sql/types/struct-and-row/example_002" />
 
-The name of a subquery stands for its whole row:
+The name of a subquery stands for its whole row, and inside of an expression `name.*` does too:
 
 <SqlLogicTest id="reference/sql/types/struct-and-row/example_003" />
 

@@ -1,0 +1,250 @@
+# A row against ANY or ALL of several rows is the row comparison with each of them: NULL where a NULL field decides.
+
+query
+SELECT (1, 2) < ANY (SELECT 1, NULL::INT) AS a, (1, NULL::INT) < ANY (SELECT 1, 5) AS b, (1, 2) < ANY (SELECT 1, 3) AS c, (1, 2) < ANY (SELECT 1, 1) AS d, (2, NULL::INT) < ANY (SELECT 1, 5) AS e, (NULL::INT, 1) < ANY (SELECT 1, 5) AS f, (1, 2) < ANY (SELECT 1, 5 WHERE false) AS g;
+----
+a	b	c	d	e	f	g
+NULL	NULL	t	f	f	NULL	f
+
+
+query
+SELECT (1, 2) >= ALL (SELECT 1, NULL::INT) AS a, (1, 2) > ALL (VALUES (1, 1), (NULL, 0)) AS b, (1, 2) > ALL (VALUES (1, 1), (0, NULL)) AS c, (1, 2) <= ALL (SELECT 1, 2 WHERE false) AS d, (1, 2) < ALL (VALUES (0, NULL::INT), (1, NULL)) AS e;
+----
+a	b	c	d	e
+NULL	NULL	t	t	f
+
+
+statement ok
+CREATE TABLE raa_x AS SELECT a, b FROM (VALUES (NULL), (1), (2)) p(a), (VALUES (NULL), (1), (2)) q(b);
+
+
+statement ok
+CREATE TABLE raa_s AS SELECT s.k, x.a AS c, x.b AS d FROM (SELECT row_number() OVER () AS k, l.a AS a1, l.b AS b1, r.a AS a2, r.b AS b2 FROM raa_x l, raa_x r) s, LATERAL (VALUES (s.a1, s.b1), (s.a2, s.b2)) x(a, b);
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT k) AS sets FROM raa_s;
+----
+rows	sets
+162	81
+
+
+query
+SELECT count(*) AS checked, bool_and(r1) AS r1, bool_and(r2) AS r2, bool_and(r3) AS r3, bool_and(r4) AS r4 FROM (SELECT ((a, b) < ANY (SELECT c, d FROM raa_s s WHERE s.k = n.k)) IS NOT DISTINCT FROM (SELECT CASE WHEN bool_or((a, b) < (c, d)) THEN true WHEN bool_or(((a, b) < (c, d)) IS NULL) THEN NULL ELSE false END FROM raa_s s WHERE s.k = n.k) AS r1, ((a, b) <= ANY (SELECT c, d FROM raa_s s WHERE s.k = n.k)) IS NOT DISTINCT FROM (SELECT CASE WHEN bool_or((a, b) <= (c, d)) THEN true WHEN bool_or(((a, b) <= (c, d)) IS NULL) THEN NULL ELSE false END FROM raa_s s WHERE s.k = n.k) AS r2, ((a, b) > ANY (SELECT c, d FROM raa_s s WHERE s.k = n.k)) IS NOT DISTINCT FROM (SELECT CASE WHEN bool_or((a, b) > (c, d)) THEN true WHEN bool_or(((a, b) > (c, d)) IS NULL) THEN NULL ELSE false END FROM raa_s s WHERE s.k = n.k) AS r3, ((a, b) >= ANY (SELECT c, d FROM raa_s s WHERE s.k = n.k)) IS NOT DISTINCT FROM (SELECT CASE WHEN bool_or((a, b) >= (c, d)) THEN true WHEN bool_or(((a, b) >= (c, d)) IS NULL) THEN NULL ELSE false END FROM raa_s s WHERE s.k = n.k) AS r4 FROM raa_x, generate_series(1, 82) n(k)) q;
+----
+checked	r1	r2	r3	r4
+738	t	t	t	t
+
+
+query
+SELECT count(*) AS checked, bool_and(r1) AS r1, bool_and(r2) AS r2, bool_and(r3) AS r3, bool_and(r4) AS r4 FROM (SELECT ((a, b) < ALL (SELECT c, d FROM raa_s s WHERE s.k = n.k)) IS NOT DISTINCT FROM (SELECT CASE WHEN bool_or(NOT ((a, b) < (c, d))) THEN false WHEN bool_or(((a, b) < (c, d)) IS NULL) THEN NULL ELSE true END FROM raa_s s WHERE s.k = n.k) AS r1, ((a, b) <= ALL (SELECT c, d FROM raa_s s WHERE s.k = n.k)) IS NOT DISTINCT FROM (SELECT CASE WHEN bool_or(NOT ((a, b) <= (c, d))) THEN false WHEN bool_or(((a, b) <= (c, d)) IS NULL) THEN NULL ELSE true END FROM raa_s s WHERE s.k = n.k) AS r2, ((a, b) > ALL (SELECT c, d FROM raa_s s WHERE s.k = n.k)) IS NOT DISTINCT FROM (SELECT CASE WHEN bool_or(NOT ((a, b) > (c, d))) THEN false WHEN bool_or(((a, b) > (c, d)) IS NULL) THEN NULL ELSE true END FROM raa_s s WHERE s.k = n.k) AS r3, ((a, b) >= ALL (SELECT c, d FROM raa_s s WHERE s.k = n.k)) IS NOT DISTINCT FROM (SELECT CASE WHEN bool_or(NOT ((a, b) >= (c, d))) THEN false WHEN bool_or(((a, b) >= (c, d)) IS NULL) THEN NULL ELSE true END FROM raa_s s WHERE s.k = n.k) AS r4 FROM raa_x, generate_series(1, 82) n(k)) q;
+----
+checked	r1	r2	r3	r4
+738	t	t	t	t
+
+
+query
+SELECT a, b, (a, b) < ANY (VALUES (1, NULL), (1, 1)) AS lt_any, (a, b) >= ALL (VALUES (1, NULL), (1, 1)) AS ge_all, (a, b) > ANY (VALUES (1, 1), (NULL, 2)) AS gt_any, (a, b) <= ALL (VALUES (1, 1), (NULL, 2)) AS le_all, (a, b) <= ANY (VALUES (1, 1)) AS le_one FROM raa_x ORDER BY a NULLS FIRST, b NULLS FIRST;
+----
+a	b	lt_any	ge_all	gt_any	le_all	le_one
+NULL	NULL	NULL	NULL	NULL	NULL	NULL
+NULL	1	NULL	NULL	NULL	NULL	NULL
+NULL	2	NULL	NULL	NULL	NULL	NULL
+1	NULL	NULL	NULL	NULL	NULL	NULL
+1	1	NULL	NULL	NULL	NULL	t
+1	2	NULL	NULL	t	f	f
+2	NULL	f	t	t	f	f
+2	1	f	t	t	f	f
+2	2	f	t	t	f	f
+
+
+query
+SELECT a, b FROM raa_x WHERE NOT ((a, b) < ANY (SELECT 1, NULL::INT)) ORDER BY a, b NULLS FIRST;
+----
+a	b
+2	NULL
+2	1
+2	2
+
+
+query
+SELECT a, b FROM raa_x WHERE (a, b) > ALL (VALUES (0, NULL), (1, 1)) ORDER BY a, b NULLS FIRST;
+----
+a	b
+1	2
+2	NULL
+2	1
+2	2
+
+
+query
+SELECT a, b, (a, b) <> ANY (VALUES (1, NULL), (1, 1)) AS ne_any, (a, b) = ALL (VALUES (1, NULL), (1, 1)) AS eq_all, (a, b) <> ANY (VALUES (1, 1), (1, 1)) AS ne_same, (a, b) <> ANY (SELECT NULL::INT, NULL::INT) AS ne_nulls, (a, b) <> ANY (SELECT 1, 1 WHERE false) AS ne_none, (a, b) = ALL (SELECT 1, 1 WHERE false) AS eq_none FROM raa_x ORDER BY a NULLS FIRST, b NULLS FIRST;
+----
+a	b	ne_any	eq_all	ne_same	ne_nulls	ne_none	eq_none
+NULL	NULL	NULL	NULL	NULL	NULL	f	t
+NULL	1	NULL	NULL	NULL	NULL	f	t
+NULL	2	t	f	t	NULL	f	t
+1	NULL	NULL	NULL	NULL	NULL	f	t
+1	1	NULL	NULL	f	NULL	f	t
+1	2	t	f	t	NULL	f	t
+2	NULL	t	f	t	NULL	f	t
+2	1	t	f	t	NULL	f	t
+2	2	t	f	t	NULL	f	t
+
+
+query
+SELECT a, b FROM raa_x WHERE (a, b) <> ANY (SELECT NULL::INT, NULL::INT) ORDER BY a NULLS FIRST, b NULLS FIRST;
+----
+a	b
+
+
+query
+SELECT a, b FROM raa_x WHERE (a, b) <> ANY (VALUES (1, NULL::INT)) ORDER BY a NULLS FIRST, b NULLS FIRST;
+----
+a	b
+2	NULL
+2	1
+2	2
+
+
+query
+SELECT a, b FROM raa_x WHERE (a, b) <> ANY (VALUES (1, NULL), (1, 1)) ORDER BY a NULLS FIRST, b NULLS FIRST;
+----
+a	b
+NULL	2
+1	2
+2	NULL
+2	1
+2	2
+
+
+query
+SELECT a, b FROM raa_x WHERE (a, b) = ALL (VALUES (1, 1), (1, 1)) OR (a, b) = ALL (SELECT 2, NULL::INT) ORDER BY a NULLS FIRST, b NULLS FIRST;
+----
+a	b
+1	1
+
+
+query
+SELECT a, b FROM raa_x WHERE NOT ((a, b) = ALL (VALUES (1, 1), (NULL, 1))) ORDER BY a NULLS FIRST, b NULLS FIRST;
+----
+a	b
+NULL	2
+1	2
+2	NULL
+2	1
+2	2
+
+
+query
+SELECT (SELECT count(*) FROM raa_x WHERE (a, b) < ANY (SELECT 1, 1 WHERE false)) AS lt_any, (SELECT count(*) FROM raa_x WHERE (a, b) < ALL (SELECT 1, 1 WHERE false)) AS lt_all, (SELECT count(*) FROM raa_x WHERE (a, b) <> ANY (SELECT 1, 1 WHERE false)) AS ne_any, (SELECT count(*) FROM raa_x WHERE (a, b) = ALL (SELECT 1, 1 WHERE false)) AS eq_all;
+----
+lt_any	lt_all	ne_any	eq_all
+0	9	0	9
+
+
+query
+SELECT ('b', 1.5) < ANY (VALUES ('a', 9.0), ('b', 2.0)) AS text_and_number, ('b', 'NaN'::float8) < ANY (VALUES ('b', 1.0::float8)) AS nan, (1::bigint, 2::smallint) < ANY (SELECT 1::int, 3::bigint) AS widened, ((SELECT 1), 2) < ANY (SELECT 1, 3) AS with_subquery, ROW(1, 2, NULL) < ANY (VALUES (1, 3, 0)) AS three_fields;
+----
+text_and_number	nan	widened	with_subquery	three_fields
+t	f	t	t	t
+
+
+# The left side is evaluated once for every row.
+statement ok
+CREATE SEQUENCE raa_seq;
+
+
+query
+SELECT count(*) AS n FROM generate_series(1, 5) WHERE nextval('raa_seq') < ANY (SELECT 100);
+----
+n
+5
+
+
+query
+SELECT currval('raa_seq') AS calls;
+----
+calls
+5
+
+
+query
+SELECT count(*) AS n FROM generate_series(1, 5) WHERE (nextval('raa_seq'), 0) < ANY (SELECT 8, 0);
+----
+n
+2
+
+
+query
+SELECT currval('raa_seq') AS calls;
+----
+calls
+10
+
+
+query
+SELECT nextval('raa_seq') < ANY (SELECT 12) AS one FROM generate_series(1, 3);
+----
+one
+t
+f
+f
+
+
+query
+SELECT (nextval('raa_seq'), 0) > ALL (SELECT 14, 0) AS pair FROM generate_series(1, 2);
+----
+pair
+f
+t
+
+
+query
+SELECT (nextval('raa_seq'), 0) <> ANY (SELECT 16, 0) AS other FROM generate_series(1, 2);
+----
+other
+f
+t
+
+
+query
+SELECT currval('raa_seq') AS calls;
+----
+calls
+17
+
+
+query
+SELECT count(*) BETWEEN 1 AND 999 AS some FROM generate_series(1, 1000) WHERE random() < ANY (SELECT 0.5);
+----
+some
+t
+
+
+statement ok
+DROP SEQUENCE raa_seq;
+
+
+statement ok
+DROP TABLE raa_x, raa_s;
+
+
+# A row from a column, which PostgreSQL refuses here, compares NULL fields as values, as in q.r < ROW(1, 3)::pair.
+
+onlyif postgres
+statement error
+SELECT q.r < ANY (SELECT 1, 3) FROM (SELECT ROW(1, 2) AS r) q;
+----
+<REGEX>:.*subquery has too many columns.*
+
+
+skipif postgres
+query
+SELECT q.id, q.r < ANY (SELECT 1, 3) AS less, q.r >= ALL (SELECT 1, 3) AS not_less FROM (VALUES (1, ROW(1, 2)), (2, ROW(1, NULL)), (3, NULL), (4, ROW(1, 3))) q(id, r) ORDER BY q.id;
+----
+id	less	not_less
+1	t	f
+2	f	t
+3	NULL	NULL
+4	f	t

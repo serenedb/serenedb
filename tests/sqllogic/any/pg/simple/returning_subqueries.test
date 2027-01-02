@@ -1,0 +1,100 @@
+# A subquery in RETURNING reads the returned row, and the tables as they were before the statement
+
+statement ok
+CREATE TABLE rsu (a INT PRIMARY KEY, b TEXT);
+
+
+statement ok
+INSERT INTO rsu VALUES (1, 'x'), (2, 'y'), (3, 'z'), (4, 'w'), (5, 'v');
+
+
+statement ok
+CREATE TABLE rsu_names (k INT, v TEXT);
+
+
+statement ok
+INSERT INTO rsu_names VALUES (1, 'one'), (2, 'two'), (6, 'six');
+
+
+query
+DELETE FROM rsu WHERE a = 1 RETURNING a, (SELECT v FROM rsu_names WHERE k = rsu.a) AS name;
+----
+a	name
+1	one
+
+
+query
+DELETE FROM rsu WHERE a = 2 RETURNING a, (SELECT count(*) FROM rsu) AS before;
+----
+a	before
+2	4
+
+
+query
+DELETE FROM rsu WHERE a = 3 RETURNING a, EXISTS (SELECT 1 FROM rsu_names WHERE k = a) AS known, a IN (SELECT k + 2 FROM rsu_names) AS near;
+----
+a	known	near
+3	f	t
+
+
+query
+UPDATE rsu SET b = b || '!' WHERE a = 4 RETURNING b, (SELECT v || rsu.b FROM rsu_names WHERE k = rsu.a - 2) AS name, (SELECT b FROM rsu AS o WHERE o.a = rsu.a) AS old_b;
+----
+b	name	old_b
+w!	twow!	w
+
+
+query
+INSERT INTO rsu VALUES (6, 'n'), (7, 'm') RETURNING a, (SELECT count(*) FROM rsu) AS before, (SELECT v FROM rsu_names WHERE k = a) AS name;
+----
+a	before	name
+6	2	six
+7	2	NULL
+
+
+query
+INSERT INTO rsu VALUES (6, 'k') ON CONFLICT (a) DO UPDATE SET b = excluded.b RETURNING b, (SELECT max(v) FROM rsu_names WHERE k <= rsu.a) AS name;
+----
+b	name
+k	two
+
+
+query
+MERGE INTO rsu USING (VALUES (6), (8)) AS s(id) ON a = id WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT VALUES (id, 'new') RETURNING a, (SELECT count(*) FROM rsu_names WHERE k = rsu.a) AS names;
+----
+a	names
+6	1
+8	0
+
+
+query
+WITH gone AS (DELETE FROM rsu RETURNING a, (SELECT min(k) FROM rsu_names) AS least) SELECT count(*) AS n, sum(least) AS least FROM gone;
+----
+n	least
+4	4
+
+
+query
+SELECT count(*) AS left_ FROM rsu;
+----
+left_
+0
+
+
+statement error (21000)
+INSERT INTO rsu VALUES (1, 'x') RETURNING (SELECT k FROM rsu_names);
+
+
+query
+SELECT count(*) AS nothing_written FROM rsu;
+----
+nothing_written
+0
+
+
+statement ok
+DROP TABLE rsu;
+
+
+statement ok
+DROP TABLE rsu_names;

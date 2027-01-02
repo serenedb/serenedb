@@ -1,0 +1,126 @@
+# A name that the written table and a joined one have means the written row, where PostgreSQL calls it ambiguous.
+statement ok
+CREATE TABLE rn_t (id INT PRIMARY KEY, a INT, "Mixed" TEXT);
+
+
+statement ok
+CREATE TABLE rn_s (id INT, a INT, "MIXED" TEXT, w INT);
+
+
+statement ok
+INSERT INTO rn_t VALUES (1, 10, 'target'), (2, 20, 'target');
+
+
+statement ok
+INSERT INTO rn_s VALUES (1, 100, 'source', 1000), (3, 300, 'source', 3000);
+
+
+query
+UPDATE rn_t t SET a = t.a + 1 FROM rn_s s WHERE t.id = s.id RETURNING id, a, mixed, w;
+----
+id	a	Mixed	w
+1	11	target	1000
+
+
+query
+UPDATE rn_t t SET id = t.id + 10 FROM rn_s s WHERE t.id = s.id RETURNING id, s.id AS was;
+----
+id	was
+11	1
+
+
+query
+DELETE FROM rn_t t USING rn_s s WHERE t.id = s.id + 10 RETURNING id, a, s.a AS other;
+----
+id	a	other
+11	11	100
+
+
+query rowsort
+MERGE INTO rn_t t USING rn_s s ON t.id = s.id
+  WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.a + 1, 'new')
+  WHEN NOT MATCHED BY SOURCE THEN UPDATE SET a = 0
+  RETURNING merge_action, merge_action(), id, a, w;
+----
+merge_action	merge_action	id	a	w
+INSERT	INSERT	1	101	1000
+INSERT	INSERT	3	301	3000
+UPDATE	UPDATE	2	0	NULL
+
+
+query rowsort
+MERGE INTO rn_t t USING rn_s s USING (id)
+  WHEN MATCHED THEN UPDATE SET a = s.a
+  WHEN NOT MATCHED BY SOURCE THEN DELETE
+  RETURNING id, a, w;
+----
+id	a	w
+1	100	1000
+2	0	NULL
+3	300	3000
+
+
+statement error (42883)
+UPDATE rn_t SET a = 1 RETURNING merge_action();
+
+
+# With a trigger on the table, RETURNING has the written row alone.
+statement ok
+CREATE TABLE rn_seen (id INT, a INT);
+
+
+statement ok
+CREATE TRIGGER rn_note AFTER UPDATE ON rn_t REFERENCING NEW TABLE AS n FOR EACH STATEMENT INSERT INTO rn_seen SELECT id, a FROM n;
+
+
+query
+UPDATE rn_t t SET a = 5 FROM rn_s s WHERE t.id = s.id AND s.id = 1 RETURNING *;
+----
+id	a	Mixed
+1	5	new
+
+
+statement error
+UPDATE rn_t t SET a = 6 FROM rn_s s WHERE t.id = s.id RETURNING s.w;
+----
+db error: ERROR: Referenced table "s" not found!
+Candidate tables: "t"
+
+
+query
+SELECT id, a FROM rn_seen;
+----
+id	a
+1	5
+
+
+# The row before and after a change as the subject of a call
+
+statement ok
+CREATE TABLE rn_call (id INT PRIMARY KEY, t TEXT);
+
+
+statement ok
+INSERT INTO rn_call VALUES (1, 'x');
+
+
+query
+UPDATE rn_call SET t = 'y' RETURNING old.t.upper() AS before, new.t.upper() AS after;
+----
+before	after
+X	Y
+
+
+query
+INSERT INTO rn_call VALUES (1, 'z') ON CONFLICT (id) DO UPDATE SET t = excluded.t RETURNING old.t.upper() AS before;
+----
+before
+Y
+
+
+statement ok
+DROP TABLE rn_call;
+
+
+statement ok
+DROP TABLE rn_t, rn_s, rn_seen;

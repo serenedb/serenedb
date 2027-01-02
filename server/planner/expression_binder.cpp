@@ -121,6 +121,10 @@ BindResult ExpressionBinder::BindExpression(
       return BindExpression(downCast<ConjunctionExpression>(expr_ref), depth);
     case ExpressionClass::CONSTANT:
       return BindExpression(downCast<ConstantExpression>(expr_ref), depth);
+    case ExpressionClass::DEFAULT:
+      return BIND_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG("DEFAULT is not allowed in this context"),
+                        CURSOR_POS(expr_ref));
     case ExpressionClass::TYPE:
       return BindExpression(downCast<TypeExpression>(expr_ref), depth);
     case ExpressionClass::FUNCTION: {

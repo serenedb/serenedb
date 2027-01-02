@@ -87,6 +87,10 @@ class DefinitionRecorder final {
   void InsertColumns(uint32_t node, std::vector<Identifier> columns) {
     _answers[node].insert_columns = std::move(columns);
   }
+  void ConflictTarget(uint32_t node,
+                      std::vector<std::unique_ptr<ParsedExpression>> columns) {
+    _answers[node].arguments = std::move(columns);
+  }
   void MergeColumns(uint32_t node, std::vector<Identifier> columns,
                     std::vector<std::unique_ptr<ParsedExpression>> values);
 

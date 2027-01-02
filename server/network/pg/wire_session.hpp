@@ -271,7 +271,9 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   yaclib::Task<> KeepRest(Portal& portal);
   yaclib::Task<> SendKept(PortalExecution& exec);
 
+  Portal* FindCursor(const duckdb::Identifier& name);
   Portal& CursorPortal(const duckdb::Identifier& name);
+  void StartCursor(Portal& portal, const CursorDeclaration& declared);
   void OpenCursor(const StatementPtr& statement, PlanPtr plan,
                   std::vector<duckdb::Value> values);
   void CloseCursor(const duckdb::Identifier& name);
@@ -362,6 +364,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   bool _require_tls = false;
   ProxyMode _proxy = ProxyMode::Off;
   uint32_t _max_message = kDefaultMaxMessageBytes;
+  uint32_t _protocol_minor = 0;
   std::atomic<uint32_t>* _active = nullptr;
   std::chrono::milliseconds _auth_timeout{0};
   std::span<const hba::Subnet> _proxy_from;

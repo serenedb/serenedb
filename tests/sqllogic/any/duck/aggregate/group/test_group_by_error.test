@@ -5,7 +5,7 @@ show-column-names false
 statement ok
 CREATE TABLE tbl(i INT)
 
-statement error cannot contain DEFAULT
+statement error (cannot contain DEFAULT|DEFAULT is not allowed in this context)
 SELECT * FROM tbl GROUP BY DEFAULT
 
 statement error cannot contain aggregates

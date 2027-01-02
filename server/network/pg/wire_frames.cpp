@@ -365,6 +365,14 @@ void WriteReadyForQuery(message::Buffer& out, char txn_status) {
   w.Commit(false);
 }
 
+void WriteBackendKeyData(message::Buffer& out, uint32_t pid,
+                         std::span<const uint8_t> secret) {
+  WriteFrame(out, PQ_MSG_BACKEND_KEY_DATA, [&](message::Writer& w) {
+    WriteBigEndian(w, pid);
+    w.Write({reinterpret_cast<const char*>(secret.data()), secret.size()});
+  });
+}
+
 void WriteNegotiateProtocolVersion(
   message::Buffer& out, int32_t protocol_version,
   std::span<const std::string> unrecognized_options) {

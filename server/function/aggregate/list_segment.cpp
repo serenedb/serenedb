@@ -602,7 +602,8 @@ void ListSegmentFunctions::BuildListVector(const LinkedList& linked_list,
 }
 
 void ListSegmentFunctions::BuildLists(std::span<const LinkedList> linked_lists,
-                                      Vector& result, idx_t offset) const {
+                                      Vector& result, idx_t offset,
+                                      bool empty_is_null) const {
   D_ASSERT(result.GetType().id() == LogicalTypeId::LIST);
   const idx_t count = linked_lists.size();
 
@@ -617,8 +618,9 @@ void ListSegmentFunctions::BuildLists(std::span<const LinkedList> linked_lists,
     const auto rid = offset + i;
     result_data[rid].offset = total_len;
     if (linked_list.total_capacity == 0) {
-      // empty linked list - set the result row to NULL
-      mask.SetInvalid(rid);
+      if (empty_is_null) {
+        mask.SetInvalid(rid);
+      }
       result_data[rid].length = 0;
       continue;
     }

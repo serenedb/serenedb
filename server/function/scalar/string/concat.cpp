@@ -41,6 +41,7 @@
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/planner/expression/parameter.hpp"
 #include "server/planner/expression_binder.hpp"
 
 namespace duckdb {
@@ -334,9 +335,18 @@ std::unique_ptr<FunctionData> BindListConcat(
     ReadQuotedArray(context, arguments[0], arguments[1]->GetReturnType());
     ReadQuotedArray(context, arguments[1], arguments[0]->GetReturnType());
   }
-  idx_t dimensions = 0;
-  for (const auto& arg : arguments) {
-    dimensions = std::max(dimensions, ArrayDimensions(arg->GetReturnType()));
+  const auto deepest =
+    absl::c_max_element(arguments, [](const auto& left, const auto& right) {
+      return ArrayDimensions(left->GetReturnType()) <
+             ArrayDimensions(right->GetReturnType());
+    });
+  const auto array_type =
+    ArrayType::ConvertDimensionsToList((*deepest)->GetReturnType());
+  const auto dimensions = ArrayDimensions(array_type);
+  if (dimensions > 0) {
+    for (auto& arg : arguments) {
+      BoundParameterExpression::TakeType(*arg, array_type);
+    }
   }
   std::vector<ListConcatRole> roles(arguments.size(), ListConcatRole::List);
   absl::c_transform(arguments, roles.begin(), [&](const auto& arg) {
@@ -425,7 +435,6 @@ std::unique_ptr<FunctionData> BindConcatFunctionInternal(
   std::span<std::unique_ptr<Expression>> arguments, bool is_operator) {
   bool list_concat = false;
   bool all_null = true;
-  bool has_unknown = false;
   // blob and bit string concat is only supported for the concat operator -
   // regular concat converts to varchar
   auto bytes_type = LogicalTypeId::VARCHAR;
@@ -433,7 +442,6 @@ std::unique_ptr<FunctionData> BindConcatFunctionInternal(
   bool has_text_literal = false;
   for (auto& arg : arguments) {
     if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      has_unknown = true;
       all_null = false;
       continue;
     }
@@ -458,9 +466,6 @@ std::unique_ptr<FunctionData> BindConcatFunctionInternal(
     }
   }
   if (list_concat) {
-    if (has_unknown) {
-      throw irs::ParameterNotResolved{};
-    }
     return BindListConcat(context, bound_function, arguments, is_operator);
   }
   if (is_operator) {

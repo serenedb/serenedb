@@ -284,11 +284,10 @@ bool SessionSettings::IsOfSession(const duckdb::ClientContext& context,
 duckdb::SetScope SessionSettings::ScopeOf(
   const duckdb::ConfigurationOption& option, std::string_view name,
   duckdb::SetScope scope) {
-  const bool global =
-    option.scope == duckdb::SettingScopeTarget::GLOBAL_ONLY ||
-    option.scope == duckdb::SettingScopeTarget::GLOBAL_DEFAULT;
   if (scope == duckdb::SetScope::AUTOMATIC) {
-    return global ? duckdb::SetScope::GLOBAL : duckdb::SetScope::SESSION;
+    return option.scope == duckdb::SettingScopeTarget::GLOBAL_ONLY
+             ? duckdb::SetScope::GLOBAL
+             : duckdb::SetScope::SESSION;
   }
   const auto only = scope == duckdb::SetScope::GLOBAL
                       ? duckdb::SettingScopeTarget::LOCAL_ONLY

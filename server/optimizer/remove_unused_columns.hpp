@@ -32,6 +32,7 @@ class ClientContext;
 class LogicalColumnDataGet;
 class LogicalRecursiveCTE;
 class LogicalSecureView;
+class LogicalWrite;
 class Optimizer;
 
 struct ReferencedExtractComponent {
@@ -239,6 +240,7 @@ class RemoveUnusedColumns : public BaseColumnPruner {
   void RemoveColumnsFromLogicalGet(LogicalGet& get,
                                    std::unique_ptr<LogicalOperator>& op_ref);
   void VisitSecureView(LogicalSecureView& view);
+  bool PruneReturned(LogicalWrite& write);
   void CheckPushdownExtract(LogicalOperator& op);
   void RewriteExpressions(std::vector<std::unique_ptr<Expression>>& source,
                           TableIndex table_index, idx_t expression_count);

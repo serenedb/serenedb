@@ -41,9 +41,12 @@
 #include "server/catalog/table_columns.hpp"
 #include "server/catalog/view.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/planner/expression/case.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression_binder.hpp"
@@ -76,6 +79,36 @@ std::vector<std::string> NamesOfUniqueKey(duckdb::ClientContext& context,
                            : spec.names[i]);
   }
   return names;
+}
+
+bool ConvertsAll(const duckdb::LogicalType& from,
+                 const duckdb::LogicalType& to) {
+  return (to.id() == duckdb::LogicalTypeId::VARCHAR ||
+          duckdb::BoundCastExpression::CastIsInvertible(from, to)) &&
+         !duckdb::BoundCastExpression::CastCanThrow(from, to, false);
+}
+
+std::unique_ptr<duckdb::Expression> EqualOrNull(
+  duckdb::ClientContext& context, const duckdb::Expression& value,
+  const duckdb::LogicalType& type) {
+  const auto cast = [&](const duckdb::Expression& from,
+                        const duckdb::LogicalType& to) {
+    return duckdb::BoundCastExpression::AddCastToType(context, from.Copy(), to,
+                                                      /*try_cast=*/true);
+  };
+  auto converted = cast(value, type);
+  const auto compared = duckdb::BoundComparisonExpression::BindComparison(
+    context, value.GetReturnType(), type,
+    duckdb::ExpressionType::COMPARE_EQUAL);
+  if (compared == type) {
+    return converted;
+  }
+  auto is_equal = duckdb::BoundComparisonExpression::Create(
+    duckdb::ExpressionType::COMPARE_EQUAL, cast(*converted, compared),
+    cast(value, compared));
+  return std::make_unique<duckdb::BoundCaseExpression>(
+    std::move(is_equal), std::move(converted),
+    std::make_unique<duckdb::BoundConstantExpression>(duckdb::Value{type}));
 }
 
 }  // namespace
@@ -156,12 +189,18 @@ void ConstraintKeyEncoder::Prepare(const duckdb::DataChunk& chunk,
   types.reserve(parts);
   for (size_t i = 0; i != parts; ++i) {
     auto part = PartOf(i, chunk, column_ids);
-    if (!_key.types.empty() && part->GetReturnType() != _key.types[i]) {
-      part = duckdb::BoundCastExpression::AddCastToType(
-        *_context, std::move(part), _key.types[i]);
+    auto type = part->GetReturnType();
+    if (!_key.types.empty()) {
+      const auto own = type.Base();
+      type = _key.types[i].Base();
+      if (ConvertsAll(own, type)) {
+        part = duckdb::BoundCastExpression::AddCastToType(
+          *_context, std::move(part), type);
+      } else if (own != type) {
+        part = EqualOrNull(*_context, *part, type);
+        prepared.converts_all = false;
+      }
     }
-    const auto type =
-      _key.types.empty() ? part->GetReturnType() : _key.types[i];
     if (type.id() == duckdb::LogicalTypeId::VARCHAR &&
         !duckdb::StringType::GetCollation(type).empty()) {
       duckdb::ExpressionBinder::PushCollation(
@@ -171,6 +210,12 @@ void ConstraintKeyEncoder::Prepare(const duckdb::DataChunk& chunk,
     types.push_back(part->GetReturnType());
     prepared.executor.AddExpression(*part);
     prepared.parts.push_back(std::move(part));
+  }
+  if (!prepared.converts_all) {
+    irs::containers::ReserveMore(prepared.values, parts);
+    for (size_t i = 0; i != parts; ++i) {
+      prepared.values.push_back(PartOf(i, chunk, column_ids));
+    }
   }
   auto& allocator = duckdb::Allocator::Get(*_context);
   prepared.input.Initialize(allocator, types);
@@ -197,6 +242,37 @@ void ConstraintKeyEncoder::EncodeAll(duckdb::DataChunk& chunk,
   input.Reset();
   _prepared->executor.Execute(&chunk, input);
   _prepared->encoder->Encode(input, keys);
+  if (!_prepared->converts_all) {
+    EncodeUnconverted(chunk, keys);
+  }
+}
+
+void ConstraintKeyEncoder::EncodeUnconverted(duckdb::DataChunk& chunk,
+                                             duckdb::Vector& keys) const {
+  auto& validity = duckdb::FlatVector::ValidityMutable(keys);
+  if (validity.CannotHaveNull()) {
+    return;
+  }
+  std::vector<duckdb::LogicalType> types;
+  types.reserve(_prepared->values.size());
+  for (const auto& value : _prepared->values) {
+    types.push_back(value->GetReturnType());
+  }
+  duckdb::DataChunk own;
+  own.Initialize(duckdb::Allocator::Get(*_context), types);
+  duckdb::ExpressionExecutor{*_context, _prepared->values}.Execute(&chunk, own);
+  duckdb::Vector encoded{duckdb::LogicalType::BLOB};
+  KeyEncoder{types.size()}.Encode(own, encoded);
+  const auto values = encoded.Values<duckdb::string_t>();
+  auto* data = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(keys);
+  for (duckdb::idx_t row = 0; row != chunk.size(); ++row) {
+    if (const auto value = values[row];
+        value.IsValid() && !validity.RowIsValid(row)) {
+      data[row] = duckdb::StringVector::AddStringOrBlob(
+        keys, absl::StrCat(data[row].AsView(), value.GetValue().AsView()));
+      validity.SetValid(row);
+    }
+  }
 }
 
 void ConstraintKeyEncoder::EncodeKept(duckdb::DataChunk& chunk,

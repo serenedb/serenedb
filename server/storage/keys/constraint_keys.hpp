@@ -99,6 +99,8 @@ class ConstraintKeyEncoder {
     explicit Prepared(duckdb::ClientContext& context) : executor{context} {}
 
     std::vector<std::unique_ptr<duckdb::Expression>> parts;
+    std::vector<std::unique_ptr<duckdb::Expression>> values;
+    bool converts_all = true;
     duckdb::ExpressionExecutor executor;
     duckdb::DataChunk input;
     std::optional<KeyEncoder> encoder;
@@ -112,6 +114,7 @@ class ConstraintKeyEncoder {
   void Prepare(const duckdb::DataChunk& chunk,
                std::span<const ColumnId> column_ids);
   void EncodeAll(duckdb::DataChunk& chunk, duckdb::Vector& keys);
+  void EncodeUnconverted(duckdb::DataChunk& chunk, duckdb::Vector& keys) const;
   void EncodeKept(duckdb::DataChunk& chunk, duckdb::Vector& keys);
 
   duckdb::ClientContext* _context;

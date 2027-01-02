@@ -979,17 +979,36 @@ absl::Status FromKeyLookup(BoolTarget filter, const FilterContext& ctx,
     return absl::UnimplementedError(
       "a negated key lookup would admit the column's NULL rows");
   }
-  if (!duckdb::StringType::GetCollation(info.logical_type).empty()) {
+  if (!duckdb::StringType::GetCollation(info.logical_type).empty() ||
+      !duckdb::StringType::GetCollation(info.key_type).empty()) {
     return absl::UnimplementedError(
       "a key lookup on a collated column compares the collation's form");
+  }
+  const auto own = info.logical_type.Base();
+  const auto key_type = info.key_type.Base();
+  const bool converts = own != key_type;
+  if (converts &&
+      !duckdb::BoundCastExpression::CastIsInvertible(own, key_type) &&
+      !duckdb::BoundCastExpression::CastIsInvertible(key_type, own)) {
+    return absl::UnimplementedError(
+      "neither type holds the values of the other");
   }
   std::vector<irs::bstring> terms;
   terms.reserve(values.size());
   for (const auto* value : values) {
     if (value->type() != info.logical_type) {
-      return absl::UnimplementedError("the value's type is not the key's");
+      return absl::UnimplementedError("the value's type is not the column's");
     }
-    const auto key = EncodeKeyValue(*value);
+    std::string key;
+    if (!converts) {
+      key = EncodeKeyValue(*value);
+    } else if (const auto converted =
+                 duckdb::BoundCastExpression::TryInvertConstant(key_type,
+                                                                *value)) {
+      key = EncodeKeyValue(*converted);
+    } else {
+      return absl::UnimplementedError("no key equals the value");
+    }
     terms.emplace_back(irs::ViewCast<irs::byte_type>(std::string_view{key}));
   }
   auto& node = AddTermSet(negated ? NegateScoped(filter, info) : filter,

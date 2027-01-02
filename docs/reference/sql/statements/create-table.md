@@ -173,7 +173,7 @@ The settings of the same names give the defaults of a new table, and the `defaul
 
 ## Key Lookups
 
-A filter that compares a single-column `PRIMARY KEY`, `UNIQUE` or `FOREIGN KEY` column with a value (`=`) or a list of values (`IN`) reads only the matching rows, whatever the column's type, instead of scanning the table. `EXPLAIN` shows it as an `Index Filter` on the column.
+A filter that compares a single-column `PRIMARY KEY`, `UNIQUE` or `FOREIGN KEY` column with a value (`=`) or a list of values (`IN`) reads only the matching rows, whatever the column's type, instead of scanning the table. `EXPLAIN` shows it as an `Index Filter` on the column. The table is scanned if the column, or the key that a foreign key references, has a collation, and if neither type of a foreign key holds all values of the other, as with `BIGINT` and `DOUBLE`.
 
 ## Check Constraints
 
@@ -216,6 +216,10 @@ Example:
 A foreign key may reference either a `PRIMARY KEY` or a `UNIQUE` column of the referenced table:
 
 <SqlLogicTest id="reference/sql/statements/create-table/example_026" />
+
+The two columns can have different types. Integers reference integers of another size, `REAL` and `DOUBLE PRECISION` each other, `DATE` and `TIMESTAMP` each other, and a `NUMERIC` one with other digits. Any other type must convert implicitly to the type of the key, as `INTEGER` does to `NUMERIC`. A value references the key that equals it, and a value that equals no key is refused, also when it's out of the range of the key's type:
+
+<SqlLogicTest id="reference/sql/statements/create-table/foreign_key_types" />
 
 Each statement checks the foreign keys of the rows it changes. With `DEFERRABLE INITIALLY DEFERRED` after it, a foreign key is checked when the transaction commits: see [Deferred Checking](../constraints.md#deferred-checking).
 

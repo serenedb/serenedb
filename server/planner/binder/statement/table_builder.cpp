@@ -45,6 +45,7 @@
 #include "server/catalog/statement/describe.hpp"
 #include "server/catalog/statement/sequence.hpp"
 #include "server/catalog/statement/table.hpp"
+#include "server/catalog/system/equality.hpp"
 #include "server/catalog/table_columns.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -53,6 +54,7 @@
 #include "server/parser/parsed_expression_iterator.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
 #include "server/planner/column_qualifier.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression_binder.hpp"
 #include "server/planner/stored_definition.hpp"
@@ -544,8 +546,11 @@ void CheckReferencedTypes(const sdb::catalog::CatalogView& view,
   for (size_t i = 0; i != reference.columns.size(); ++i) {
     const auto& own = *ColumnOf(definition, reference.columns[i]);
     const auto& other = *ColumnOf(parent, reference.referenced_columns[i]);
-    if (CastRules::ImplicitCast(TypeOfKey(own.type), TypeOfKey(other.type)) >=
-        0) {
+    const auto own_type = TypeOfKey(own.type);
+    const auto key_type = TypeOfKey(other.type);
+    if (CastRules::ImplicitCast(own_type, key_type) >= 0 ||
+        (sdb::pg::HaveCommonEquality(own_type, key_type) &&
+         BoundCastExpression::CastIsInvertible(key_type, own_type))) {
       continue;
     }
     const sdb::catalog::Printer printer{view, view.PlaceOf(table)};

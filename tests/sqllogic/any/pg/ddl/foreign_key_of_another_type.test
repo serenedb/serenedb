@@ -1,3 +1,5 @@
+control substitution on
+
 # A foreign key may have another type than the key it references, as long as the two
 # compare.
 
@@ -54,3 +56,746 @@ SELECT s.id, b.id AS referenced FROM fat_small s JOIN fat_big b USING (id);
 ----
 id	referenced
 1	1
+
+
+foreach own,key INT,BIGINT SMALLINT,BIGINT SMALLINT,INT BIGINT,INT BIGINT,SMALLINT INT,SMALLINT INT,INT
+
+
+statement ok
+CREATE TABLE fo_key (id ${key} PRIMARY KEY);
+
+
+statement ok
+INSERT INTO fo_key SELECT generate_series(1, 9);
+
+
+statement ok
+CREATE TABLE fo_row (n INT, id ${own} REFERENCES fo_key (id));
+
+
+statement ok
+INSERT INTO fo_row SELECT g, g FROM generate_series(1, 9) g;
+
+
+statement ok
+INSERT INTO fo_row VALUES (10, NULL), (11, 5);
+
+
+query
+SELECT n, id FROM fo_row WHERE id = 5 ORDER BY n;
+----
+n	id
+5	5
+11	5
+
+
+query
+SELECT n FROM fo_row WHERE id IN (2, 5, 70) ORDER BY n;
+----
+n
+2
+5
+11
+
+
+query
+SELECT n FROM fo_row WHERE id NOT IN (2, 3, 4, 5, 70) ORDER BY n;
+----
+n
+1
+6
+7
+8
+9
+
+
+query
+SELECT count(*) AS others FROM fo_row WHERE id <> 5;
+----
+others
+8
+
+
+query
+SELECT n FROM fo_row WHERE id IS NULL;
+----
+n
+10
+
+
+query
+SELECT r.n, k.id FROM fo_row r JOIN fo_key k ON k.id = r.id WHERE r.id = 7;
+----
+n	id
+7	7
+
+
+statement ok
+PREPARE fo_lookup AS SELECT n FROM fo_row WHERE id = $1 ORDER BY n;
+
+
+query
+EXECUTE fo_lookup(5);
+----
+n
+5
+11
+
+
+query
+EXECUTE fo_lookup(6);
+----
+n
+6
+
+
+statement ok
+DEALLOCATE fo_lookup;
+
+
+statement count 2
+UPDATE fo_row SET n = n + 100 WHERE id = 5;
+
+
+statement count 1
+DELETE FROM fo_row WHERE id = 6;
+
+
+statement count 1
+DELETE FROM fo_key WHERE id = 6;
+
+
+statement error
+DELETE FROM fo_key WHERE id = 5;
+----
+db error: ERROR: update or delete on table "fo_key" violates foreign key constraint "fo_row_id_fkey" on table "fo_row"
+DETAIL: Key (id)=(5) is still referenced from table "fo_row".
+
+
+statement error
+INSERT INTO fo_row VALUES (1, 6);
+----
+db error: ERROR: insert or update on table "fo_row" violates foreign key constraint "fo_row_id_fkey"
+DETAIL: Key (id)=(6) is not present in table "fo_key".
+
+
+query
+SELECT n, id FROM fo_row ORDER BY n;
+----
+n	id
+1	1
+2	2
+3	3
+4	4
+7	7
+8	8
+9	9
+10	NULL
+105	5
+111	5
+
+
+statement ok
+DROP TABLE fo_row, fo_key;
+
+
+endloop
+
+
+# A value that the key's type can't hold has no row that it references.
+statement ok
+CREATE TABLE fo_key (id INT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO fo_key VALUES (1), (705032704);
+
+
+statement ok
+CREATE TABLE fo_row (n INT, id BIGINT REFERENCES fo_key (id));
+
+
+statement error
+INSERT INTO fo_row VALUES (1, 1), (2, NULL), (3, 5000000000);
+----
+db error: ERROR: insert or update on table "fo_row" violates foreign key constraint "fo_row_id_fkey"
+DETAIL: Key (id)=(5000000000) is not present in table "fo_key".
+
+
+statement count 3
+INSERT INTO fo_row VALUES (1, 1), (2, NULL), (3, 705032704);
+
+
+query
+SELECT n FROM fo_row WHERE id = 5000000000 OR id = 705032704;
+----
+n
+3
+
+
+query
+SELECT n FROM fo_row WHERE id NOT IN (1, 5000000000);
+----
+n
+3
+
+
+statement ok
+DROP TABLE fo_row, fo_key;
+
+
+statement ok
+CREATE TABLE fo_key (id NUMERIC(10,2) PRIMARY KEY);
+
+
+statement ok
+INSERT INTO fo_key VALUES (1.23), (1.24), (5);
+
+
+statement ok
+CREATE TABLE fo_row (n INT, id NUMERIC(12,4) REFERENCES fo_key (id));
+
+
+statement count 3
+INSERT INTO fo_row VALUES (1, 1.23), (2, 1.24), (3, 5);
+
+
+statement error
+INSERT INTO fo_row VALUES (4, 1.2345);
+----
+db error: ERROR: insert or update on table "fo_row" violates foreign key constraint "fo_row_id_fkey"
+DETAIL: Key (id)=(1.2345) is not present in table "fo_key".
+
+
+statement error
+INSERT INTO fo_row VALUES (4, 1.2350);
+----
+db error: ERROR: insert or update on table "fo_row" violates foreign key constraint "fo_row_id_fkey"
+DETAIL: Key (id)=(1.2350) is not present in table "fo_key".
+
+
+statement error
+INSERT INTO fo_row VALUES (4, 99999999.9999);
+----
+db error: ERROR: insert or update on table "fo_row" violates foreign key constraint "fo_row_id_fkey"
+DETAIL: Key (id)=(99999999.9999) is not present in table "fo_key".
+
+
+query
+SELECT n, id FROM fo_row WHERE id = 1.23;
+----
+n	id
+1	1.2300
+
+
+query
+SELECT n FROM fo_row WHERE id IN (1.2345, 1.24) ORDER BY n;
+----
+n
+2
+
+
+statement ok
+DROP TABLE fo_row;
+
+
+statement ok
+CREATE TABLE fo_row (n INT, id INT REFERENCES fo_key (id));
+
+
+statement count 1
+INSERT INTO fo_row VALUES (1, 5);
+
+
+statement error
+INSERT INTO fo_row VALUES (2, 2000000000);
+----
+db error: ERROR: insert or update on table "fo_row" violates foreign key constraint "fo_row_id_fkey"
+DETAIL: Key (id)=(2000000000) is not present in table "fo_key".
+
+
+query
+SELECT n FROM fo_row WHERE id = 5;
+----
+n
+1
+
+
+statement ok
+DROP TABLE fo_row, fo_key;
+
+
+# Two integers can equal the same double.
+statement ok
+CREATE TABLE fo_key (id DOUBLE PRECISION PRIMARY KEY);
+
+
+statement ok
+INSERT INTO fo_key VALUES (0.1), (7), (9007199254740992);
+
+
+statement ok
+CREATE TABLE fo_row (n INT, id BIGINT REFERENCES fo_key (id));
+
+
+statement count 3
+INSERT INTO fo_row VALUES (1, 7), (2, 9007199254740992), (3, 9007199254740993);
+
+
+query
+SELECT n FROM fo_row WHERE id = 9007199254740992;
+----
+n
+2
+
+
+query
+SELECT n FROM fo_row WHERE id IN (7, 9007199254740993) ORDER BY n;
+----
+n
+1
+3
+
+
+statement ok
+DROP TABLE fo_row;
+
+
+statement ok
+CREATE TABLE fo_row (n INT, id REAL REFERENCES fo_key (id));
+
+
+statement count 1
+INSERT INTO fo_row VALUES (1, 7);
+
+
+statement error
+INSERT INTO fo_row VALUES (2, 0.1);
+----
+db error: ERROR: insert or update on table "fo_row" violates foreign key constraint "fo_row_id_fkey"
+DETAIL: Key (id)=(0.1) is not present in table "fo_key".
+
+
+query
+SELECT n FROM fo_row WHERE id = 7::REAL;
+----
+n
+1
+
+
+statement ok
+DROP TABLE fo_row, fo_key;
+
+
+statement ok
+CREATE TABLE fo_key (id REAL PRIMARY KEY);
+
+
+statement ok
+INSERT INTO fo_key VALUES (0.1), (0.5);
+
+
+statement ok
+CREATE TABLE fo_row (n INT, id DOUBLE PRECISION REFERENCES fo_key (id));
+
+
+statement count 1
+INSERT INTO fo_row VALUES (1, 0.5);
+
+
+statement error
+INSERT INTO fo_row VALUES (2, 0.1);
+----
+db error: ERROR: insert or update on table "fo_row" violates foreign key constraint "fo_row_id_fkey"
+DETAIL: Key (id)=(0.1) is not present in table "fo_key".
+
+
+query
+SELECT n FROM fo_row WHERE id = 0.5;
+----
+n
+1
+
+
+statement ok
+DROP TABLE fo_row, fo_key;
+
+
+statement ok
+CREATE TABLE fo_key (id TIMESTAMP PRIMARY KEY);
+
+
+statement ok
+INSERT INTO fo_key VALUES ('2026-01-01'), ('2026-01-02 10:00');
+
+
+statement ok
+CREATE TABLE fo_row (n INT, id DATE REFERENCES fo_key (id));
+
+
+statement count 1
+INSERT INTO fo_row VALUES (1, '2026-01-01');
+
+
+statement error
+INSERT INTO fo_row VALUES (2, '2026-01-02');
+----
+db error: ERROR: insert or update on table "fo_row" violates foreign key constraint "fo_row_id_fkey"
+DETAIL: Key (id)=(2026-01-02) is not present in table "fo_key".
+
+
+query
+SELECT n FROM fo_row WHERE id = DATE '2026-01-01';
+----
+n
+1
+
+
+statement ok
+DROP TABLE fo_row, fo_key;
+
+
+statement ok
+CREATE TABLE fo_key (id DATE PRIMARY KEY);
+
+
+statement ok
+INSERT INTO fo_key VALUES ('2026-01-01');
+
+
+statement ok
+CREATE TABLE fo_row (n INT, id TIMESTAMP REFERENCES fo_key (id));
+
+
+statement count 1
+INSERT INTO fo_row VALUES (1, '2026-01-01 00:00');
+
+
+statement error
+INSERT INTO fo_row VALUES (2, '2026-01-01 10:00');
+----
+db error: ERROR: insert or update on table "fo_row" violates foreign key constraint "fo_row_id_fkey"
+DETAIL: Key (id)=(2026-01-01 10:00:00) is not present in table "fo_key".
+
+
+query
+SELECT n FROM fo_row WHERE id = TIMESTAMP '2026-01-01 00:00';
+----
+n
+1
+
+
+statement ok
+DROP TABLE fo_row, fo_key;
+
+
+statement ok
+SET TIME ZONE 'Asia/Tokyo';
+
+
+statement ok
+CREATE TABLE fo_key (id TIMESTAMPTZ PRIMARY KEY);
+
+
+statement ok
+INSERT INTO fo_key VALUES ('2026-01-01 00:00+09'), ('2026-01-01 00:00+00');
+
+
+statement ok
+CREATE TABLE fo_row (n INT, id TIMESTAMP REFERENCES fo_key (id));
+
+
+statement count 2
+INSERT INTO fo_row VALUES (1, '2026-01-01 00:00'), (2, '2026-01-01 09:00');
+
+
+statement error
+INSERT INTO fo_row VALUES (3, '2025-12-31 15:00');
+----
+db error: ERROR: insert or update on table "fo_row" violates foreign key constraint "fo_row_id_fkey"
+DETAIL: Key (id)=(2025-12-31 15:00:00) is not present in table "fo_key".
+
+
+query
+SELECT n FROM fo_row WHERE id = TIMESTAMP '2026-01-01 09:00';
+----
+n
+2
+
+
+statement ok
+DROP TABLE fo_row, fo_key;
+
+
+statement ok
+RESET TIME ZONE;
+
+
+foreach key,own VARCHAR(3),TEXT TEXT,VARCHAR(5) VARCHAR(3),VARCHAR(5)
+
+
+statement ok
+CREATE TABLE fo_key (id ${key} PRIMARY KEY);
+
+
+statement ok
+INSERT INTO fo_key VALUES ('abc'), ('b');
+
+
+statement ok
+CREATE TABLE fo_row (n INT, id ${own} REFERENCES fo_key (id));
+
+
+statement count 2
+INSERT INTO fo_row VALUES (1, 'abc'), (2, 'b');
+
+
+statement error
+INSERT INTO fo_row VALUES (3, 'abcd');
+----
+db error: ERROR: insert or update on table "fo_row" violates foreign key constraint "fo_row_id_fkey"
+DETAIL: Key (id)=(abcd) is not present in table "fo_key".
+
+
+query
+SELECT n FROM fo_row WHERE id = 'abc';
+----
+n
+1
+
+
+query
+SELECT n FROM fo_row WHERE id IN ('abcd', 'b');
+----
+n
+2
+
+
+statement ok
+DROP TABLE fo_row, fo_key;
+
+
+endloop
+
+
+# A key of two columns, one of them converted.
+statement ok
+CREATE TABLE fo_key (id INT, name TEXT, PRIMARY KEY (id, name));
+
+
+statement ok
+INSERT INTO fo_key VALUES (1, 'a'), (2, 'b');
+
+
+statement ok
+CREATE TABLE fo_row (n INT, id BIGINT, name VARCHAR(5), CONSTRAINT fo_both FOREIGN KEY (id, name) REFERENCES fo_key (id, name));
+
+
+statement count 4
+INSERT INTO fo_row VALUES (1, 1, 'a'), (2, 2, 'b'), (3, NULL, 'z'), (4, 5000000000, NULL);
+
+
+statement error
+INSERT INTO fo_row VALUES (5, 5000000000, 'a');
+----
+db error: ERROR: insert or update on table "fo_row" violates foreign key constraint "fo_both"
+DETAIL: Key (id, name)=(5000000000, a) is not present in table "fo_key".
+
+
+statement error
+INSERT INTO fo_row VALUES (5, 1, 'b');
+----
+db error: ERROR: insert or update on table "fo_row" violates foreign key constraint "fo_both"
+DETAIL: Key (id, name)=(1, b) is not present in table "fo_key".
+
+
+query
+SELECT n FROM fo_row WHERE id = 2 AND name = 'b';
+----
+n
+2
+
+
+statement ok
+DROP TABLE fo_row;
+
+
+# Rows from before a constraint that is NOT VALID keep values that no key can have.
+statement ok
+CREATE TABLE fo_row (n INT, id BIGINT, name TEXT);
+
+
+statement ok
+INSERT INTO fo_row VALUES (1, 1, 'a'), (2, 5000000000, 'a'), (3, 6000000000, 'a');
+
+
+statement ok
+ALTER TABLE fo_row ADD CONSTRAINT fo_both FOREIGN KEY (id, name) REFERENCES fo_key (id, name) NOT VALID;
+
+
+statement count 3
+UPDATE fo_row SET n = n + 10;
+
+
+statement error
+UPDATE fo_row SET id = 6000000000 WHERE id = 5000000000;
+----
+db error: ERROR: insert or update on table "fo_row" violates foreign key constraint "fo_both"
+DETAIL: Key (id, name)=(6000000000, a) is not present in table "fo_key".
+
+
+query
+SELECT n FROM fo_row WHERE id = 5000000000;
+----
+n
+12
+
+
+statement count 1
+DELETE FROM fo_row WHERE id > 5000000000;
+
+
+statement error
+ALTER TABLE fo_row VALIDATE CONSTRAINT fo_both;
+----
+db error: ERROR: insert or update on table "fo_row" violates foreign key constraint "fo_both"
+DETAIL: Key (id, name)=(5000000000, a) is not present in table "fo_key".
+
+
+statement count 1
+DELETE FROM fo_row WHERE id > 5;
+
+
+statement ok
+ALTER TABLE fo_row VALIDATE CONSTRAINT fo_both;
+
+
+statement ok
+DROP TABLE fo_row, fo_key;
+
+
+# The type of either column can change while the constraint exists.
+statement ok
+CREATE TABLE fo_key (id INT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO fo_key VALUES (1), (2);
+
+
+statement ok
+CREATE TABLE fo_row (n INT, id INT REFERENCES fo_key (id));
+
+
+statement ok
+INSERT INTO fo_row VALUES (1, 1), (2, 2);
+
+
+statement ok
+ALTER TABLE fo_row ALTER COLUMN id TYPE BIGINT;
+
+
+query
+SELECT n FROM fo_row WHERE id = 2;
+----
+n
+2
+
+
+statement ok
+ALTER TABLE fo_key ALTER COLUMN id TYPE SMALLINT;
+
+
+query
+SELECT n FROM fo_row WHERE id = 2;
+----
+n
+2
+
+
+statement error
+INSERT INTO fo_row VALUES (3, 100000);
+----
+db error: ERROR: insert or update on table "fo_row" violates foreign key constraint "fo_row_id_fkey"
+DETAIL: Key (id)=(100000) is not present in table "fo_key".
+
+
+statement error
+ALTER TABLE fo_row ALTER COLUMN id TYPE TEXT;
+----
+db error: ERROR: foreign key constraint "fo_row_id_fkey" cannot be implemented
+DETAIL: Key columns "id" of the referencing table and "id" of the referenced table are of incompatible types: text and smallint.
+
+
+statement ok
+DROP TABLE fo_row, fo_key;
+
+
+# A key of a domain.
+statement ok
+CREATE DOMAIN fo_positive AS INT CHECK (VALUE > 0);
+
+
+statement ok
+CREATE TABLE fo_key (id fo_positive PRIMARY KEY);
+
+
+statement ok
+INSERT INTO fo_key VALUES (1), (2);
+
+
+statement ok
+CREATE TABLE fo_row (n INT, id BIGINT REFERENCES fo_key (id));
+
+
+statement ok
+INSERT INTO fo_row VALUES (1, 1), (2, 2);
+
+
+statement error
+INSERT INTO fo_row VALUES (3, -5);
+----
+db error: ERROR: insert or update on table "fo_row" violates foreign key constraint "fo_row_id_fkey"
+DETAIL: Key (id)=(-5) is not present in table "fo_key".
+
+
+query
+SELECT n FROM fo_row WHERE id = 2;
+----
+n
+2
+
+
+statement ok
+DROP TABLE fo_row;
+
+
+statement ok
+CREATE TABLE fo_other (id BIGINT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO fo_other VALUES (1), (2);
+
+
+statement ok
+CREATE TABLE fo_row (n INT, id fo_positive REFERENCES fo_other (id));
+
+
+statement ok
+INSERT INTO fo_row VALUES (1, 1), (2, 2);
+
+
+query
+SELECT n FROM fo_row WHERE id = 2;
+----
+n
+2
+
+
+statement ok
+DROP TABLE fo_row, fo_other, fo_key;
+
+
+statement ok
+DROP DOMAIN fo_positive;

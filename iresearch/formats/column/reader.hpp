@@ -590,7 +590,7 @@ class ColumnReader {
                                            duckdb::Vector& result) const;
 
   field_id _id;
-  std::unique_ptr<std::atomic<bool>[]> _touched;
+  std::unique_ptr<std::atomic<uint8_t>[]> _touched;
   Lazy<std::unique_ptr<BlockNote[]>> _notes;
   std::span<const ColumnBlockMeta> _segments;
   std::vector<uint64_t> _offsets;

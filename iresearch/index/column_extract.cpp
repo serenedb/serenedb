@@ -65,6 +65,7 @@ void ExtractBinding::Bind(const irs::ColumnReader& column,
                           duckdb::ClientContext* context) {
   _state = std::make_unique<irs::ColumnReader::ScanState>(column.InitScan(ctx));
   _variant_keys = path.variant_keys;
+  _field_type = path.field_type;
   _components.clear();
   _extract_scan_type = scan_type;
   _context = context;
@@ -134,7 +135,7 @@ void ExtractBinding::ExtractLeaf(const Rows& rows, duckdb::Vector& out_vec,
   const bool fastpath =
     contiguous && _leaf_scalar &&
     leaf.GatherCursor(leaf_state) == static_cast<uint64_t>(rows[0]);
-  if (leaf.Type() == scan_type) {
+  if (_field_type == scan_type) {
     SDB_ASSERT(duckdb::FlatVector::Validity(out_vec).CheckAllValid(at + n, at),
                "columnstore extract leaf requires an all-valid target; "
                "validity codec AND-combines into out_vec");
@@ -146,7 +147,7 @@ void ExtractBinding::ExtractLeaf(const Rows& rows, duckdb::Vector& out_vec,
     }
     return;
   }
-  auto& scratch = GatherScratch(_scratch, leaf.Type());
+  auto& scratch = GatherScratch(_scratch, _field_type);
   if (fastpath) {
     leaf.Scan(leaf_state, scratch, n);
   } else {

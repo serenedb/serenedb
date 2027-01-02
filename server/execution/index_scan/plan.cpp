@@ -440,10 +440,13 @@ irs::ExtractPath ExtractPathOf(const duckdb::ColumnIndex& column_index) {
   }
   for (const auto* step = &column_index; step->HasChildren();) {
     SDB_ASSERT(step->ChildIndexCount() == 1);
+    const auto& parent = step->GetType();
     step = &step->GetChildIndex(0);
     if (step->HasPrimaryIndex()) {
       SDB_ASSERT(path.variant_keys.empty(), "a VARIANT has keys only");
-      path.struct_fields.push_back(step->GetPrimaryIndex());
+      const auto field = step->GetPrimaryIndex();
+      path.struct_fields.push_back(field);
+      path.field_type = duckdb::StructType::GetChildType(parent, field);
     } else {
       path.variant_keys.emplace_back(step->GetFieldName());
     }
@@ -627,18 +630,20 @@ void ClassifyColumnstoreProjections(ScanGlobalState& state,
                                  .column_id = term_dict::kPKFieldId});
   }
   if (state.row_number_output_idx != duckdb::DConstants::INVALID_INDEX) {
-    state.cs_projections.emplace_back(
-      irs::ColumnstoreProjection{.output_slot = state.row_number_output_idx,
-                                 .column_id = term_dict::kPKFieldId,
-                                 .extract_path = {.struct_fields = {1}},
-                                 .type = duckdb::LogicalType::BIGINT});
+    state.cs_projections.emplace_back(irs::ColumnstoreProjection{
+      .output_slot = state.row_number_output_idx,
+      .column_id = term_dict::kPKFieldId,
+      .extract_path = {.struct_fields = {1},
+                       .field_type = duckdb::LogicalType::BIGINT},
+      .type = duckdb::LogicalType::BIGINT});
   }
   if (state.file_index_output_idx != duckdb::DConstants::INVALID_INDEX) {
-    state.cs_projections.emplace_back(
-      irs::ColumnstoreProjection{.output_slot = state.file_index_output_idx,
-                                 .column_id = term_dict::kPKFieldId,
-                                 .extract_path = {.struct_fields = {0}},
-                                 .type = duckdb::LogicalType::UBIGINT});
+    state.cs_projections.emplace_back(irs::ColumnstoreProjection{
+      .output_slot = state.file_index_output_idx,
+      .column_id = term_dict::kPKFieldId,
+      .extract_path = {.struct_fields = {0},
+                       .field_type = duckdb::LogicalType::UBIGINT},
+      .type = duckdb::LogicalType::UBIGINT});
   }
   if (bind_data.relation.OnTable()) {
     for (duckdb::idx_t proj = 0; proj < state.projected_columns.size();

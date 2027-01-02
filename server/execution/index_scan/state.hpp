@@ -756,7 +756,7 @@ duckdb::RandomEngine& SampleRandom(const ScanGlobalState& g, ScanLocalState& l);
 struct FetchLocalState {
   std::unique_ptr<irs::HitBatcher> hit_batcher;
   std::vector<FieldEntry> offsets_entries;
-  std::vector<highlight::HitRange> offsets_doc_scratch;
+  std::vector<irs::offsets::Range> offsets_doc_scratch;
   uint32_t offsets_prepped_seg = std::numeric_limits<uint32_t>::max();
   uint32_t explain_seg = std::numeric_limits<uint32_t>::max();
   std::unique_ptr<irs::explain::Explainer> explainer;

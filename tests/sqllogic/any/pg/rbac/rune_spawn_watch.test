@@ -1,0 +1,62 @@
+statement ok
+CREATE ROLE rune_spawn_scout;
+
+statement ok
+CREATE ROLE rune_spawn_keeper;
+
+statement ok
+GRANT rune_spawn_keeper TO rune_spawn_scout WITH INHERIT FALSE, SET TRUE;
+
+statement ok
+CREATE SEQUENCE rune_spawn_minutes START WITH 6 INCREMENT BY 2;
+
+statement ok
+GRANT USAGE ON SEQUENCE rune_spawn_minutes TO rune_spawn_scout;
+
+statement ok
+GRANT SELECT ON SEQUENCE rune_spawn_minutes TO rune_spawn_keeper;
+
+statement ok
+SET ROLE rune_spawn_scout;
+
+query
+SELECT capability, pg_has_role('rune_spawn_keeper', capability) AS allowed
+FROM (VALUES ('MEMBER'), ('USAGE'), ('SET')) AS checks(capability)
+ORDER BY capability;
+----
+capability	allowed
+MEMBER	t
+SET	t
+USAGE	f
+
+query
+SELECT nextval('rune_spawn_minutes') AS minute;
+----
+minute
+6
+
+query
+SELECT pg_sequence_last_value('rune_spawn_minutes') AS minute, last_value, is_called
+FROM pg_get_sequence_data('rune_spawn_minutes');
+----
+minute	last_value	is_called
+6	NULL	NULL
+
+statement ok
+SET ROLE rune_spawn_keeper;
+
+query
+SELECT pg_sequence_last_value('rune_spawn_minutes') AS minute, last_value, is_called
+FROM pg_get_sequence_data('rune_spawn_minutes');
+----
+minute	last_value	is_called
+6	6	t
+
+statement ok
+RESET ROLE;
+
+statement ok
+DROP SEQUENCE rune_spawn_minutes;
+
+statement ok
+DROP ROLE rune_spawn_scout, rune_spawn_keeper;

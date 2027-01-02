@@ -1,0 +1,51 @@
+control substitution on
+
+statement ok
+CREATE SECRET riki_loot (
+    TYPE s3, KEY_ID '${MINIO_ACCESS_KEY}', SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}', USE_SSL false, URL_STYLE 'path',
+    SCOPE 's3://${MINIO_BUCKET}/${__DATABASE__}/riki/'
+);
+
+statement ok
+SET SESSION parquet_metadata_cache = true;
+
+statement ok
+COPY (SELECT 'Riki' AS hero, i AS gold FROM range(1, 4) t(i))
+TO 's3://${MINIO_BUCKET}/${__DATABASE__}/riki/loot.parquet' (FORMAT parquet);
+
+query
+SELECT hero, count(*) AS drops, sum(gold) AS gold
+FROM read_parquet('s3://${MINIO_BUCKET}/${__DATABASE__}/riki/loot.parquet') GROUP BY hero;
+----
+hero	drops	gold
+Riki	3	6
+
+statement ok
+CREATE OR REPLACE SECRET riki_loot (
+    TYPE s3, KEY_ID '${MINIO_ACCESS_KEY}', SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}', USE_SSL false, URL_STYLE 'path',
+    EXTRA_HTTP_HEADERS MAP{'Cache-Control': 'no-store'},
+    SCOPE 's3://${MINIO_BUCKET}/${__DATABASE__}/riki/'
+);
+
+statement ok
+COPY (SELECT 'Bounty Hunter' AS hero, 322 AS gold)
+TO 's3://${MINIO_BUCKET}/${__DATABASE__}/riki/loot.parquet' (FORMAT parquet);
+
+loop i 0 2
+
+query
+SELECT hero, count(*) AS drops, sum(gold) AS gold
+FROM read_parquet('s3://${MINIO_BUCKET}/${__DATABASE__}/riki/loot.parquet') GROUP BY hero;
+----
+hero	drops	gold
+Bounty Hunter	1	322
+
+endloop
+
+statement ok
+RESET parquet_metadata_cache;
+
+statement ok
+DROP SECRET riki_loot;

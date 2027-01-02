@@ -69,10 +69,6 @@ BindResult BaseSelectBinder::BindExpression(
                                                 root_expression);
       }
       return BindColumnRef(expr_ptr, depth, root_expression);
-    case ExpressionClass::DEFAULT:
-      return BIND_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                        ERR_MSG("SELECT clause cannot contain DEFAULT clause"),
-                        CURSOR_POS(expr));
     case ExpressionClass::WINDOW:
       return BindWindowExpression(downCast<WindowExpression>(expr), depth);
     default:

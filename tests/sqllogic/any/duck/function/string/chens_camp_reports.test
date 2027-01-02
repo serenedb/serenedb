@@ -1,0 +1,23 @@
+query
+WITH reports AS (
+    SELECT hero, try_cast(report AS UTINYINT) AS camps
+    FROM (VALUES
+        ('Chen', '+2.5'),
+        ('Chinchopa', '255.5'),
+        ('Luna', '1e40'),
+        ('Meepo', '255.4'),
+        ('Pudge', '184467440737095516160.0'),
+        ('Riki', '0.4')
+    ) AS chat(hero, report)
+)
+SELECT hero, printf('%03d', camps) AS stacks,
+       printf('verified=%d', camps IS NOT NULL) AS badge
+FROM reports ORDER BY hero;
+----
+hero	stacks	badge
+Chen	003	verified=1
+Chinchopa	NULL	verified=0
+Luna	NULL	verified=0
+Meepo	255	verified=1
+Pudge	NULL	verified=0
+Riki	000	verified=1

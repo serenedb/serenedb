@@ -1,0 +1,13 @@
+query
+SELECT slot, orbs, round(100 * jaccard_similarity(orbs, 'QQW', cutoff))::int AS match_pct
+FROM (VALUES (1, 'QQQ', NULL), (2, 'WWQ', 1.0), (3, 'EEE', NULL),
+             (4, 'EEW', 0.5), (5, 'WWW', 0.5), (6, NULL, 0.0)) AS spells(slot, orbs, cutoff)
+ORDER BY slot;
+----
+slot	orbs	match_pct
+1	QQQ	50
+2	WWQ	100
+3	EEE	0
+4	EEW	0
+5	WWW	50
+6	NULL	NULL

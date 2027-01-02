@@ -1,0 +1,36 @@
+query
+SELECT hero, to_char(cooldown / 2, 'HH24:MI:SS.US') AS half_cooldown,
+       stolen_at + cooldown / 2 AS ready_at,
+       stolen_at + CASE WHEN false THEN lower('RUBICK')::interval END AS missing_delay,
+       date_trunc(CASE WHEN false THEN lower('VOID')::int::text END, stolen_at) AS missing_unit
+FROM (VALUES
+    ('Oracle', TIMESTAMP '2027-01-02 23:59:59.875', INTERVAL '0.25 seconds'),
+    ('Pudge', '2027-01-02 03:21:58', '5 seconds'),
+    ('Riki', '2027-01-02 03:22:00', NULL)
+) AS spells(hero, stolen_at, cooldown)
+ORDER BY hero;
+----
+hero	half_cooldown	ready_at	missing_delay	missing_unit
+Oracle	00:00:00.125000	2027-01-03 00:00:00	NULL	NULL
+Pudge	00:00:02.500000	2027-01-02 03:22:00.5	NULL	NULL
+Riki	NULL	NULL	NULL	NULL
+
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+query
+SELECT to_char(ready_at, 'YYYY-MM-DD') AS chronosphere,
+       ready_at - lag(ready_at) OVER (ORDER BY ready_at) AS cooldown
+FROM generate_series(TIMESTAMPTZ '9999-12-31 03:22+00',
+                     TIMESTAMPTZ '10000-03-31 03:22+00',
+                     INTERVAL '1 month') AS stolen(ready_at)
+ORDER BY ready_at;
+----
+chronosphere	cooldown
+9999-12-31	NULL
+10000-01-31	31 days
+10000-02-29	29 days
+10000-03-29	29 days
+
+statement ok
+RESET TimeZone;

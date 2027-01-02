@@ -82,30 +82,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterStatement(
   return std::make_unique<AlterStatement>(std::move(info));
 }
 
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterOwnerStmt(
-  PEGTransformer& transformer, AlterTarget target, const RoleSpec& owner) {
-  auto info = std::make_unique<SetOwnerInfo>();
-  info->target = std::move(target);
-  info->owner = owner;
-  return info;
-}
-
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterRenameStmt(
-  PEGTransformer& transformer, AlterTarget target, const Identifier& name) {
-  auto info = std::make_unique<RenameInfo>();
-  info->target = std::move(target);
-  info->new_name = name;
-  return info;
-}
-
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterSetSchemaStmt(
-  PEGTransformer& transformer, AlterTarget target, const Identifier& schema) {
-  auto info = std::make_unique<SetSchemaInfo>();
-  info->target = std::move(target);
-  info->schema = schema;
-  return info;
-}
-
 AlterTarget PEGTransformerFactory::TransformOwnedTarget(
   PEGTransformer& transformer, const ObjectType& type,
   const std::optional<bool>& if_exists, const QualifiedName& name) {

@@ -1,0 +1,62 @@
+control substitution on
+
+foreach hero,kills,deaths,assists,wards Rubick,7,2,11,8 Lion,3,5,17,6
+
+statement ok
+COPY (SELECT '${hero}' AS hero, ${kills} AS kills, ${deaths} AS deaths, ${assists} AS assists, ${wards} AS wards)
+TO '${__TEST_DIR__}/${hero}.parquet' (FIELD_IDS {hero: 1, kills: 2, deaths: 3, assists: 4, wards: 5});
+
+endloop
+
+statement ok
+COPY (
+    SELECT 1 AS status, 322::BIGINT AS snapshot_id, 1::BIGINT AS sequence_number, 1::BIGINT AS file_sequence_number,
+           {content: 0, file_path: filename, file_format: 'PARQUET', partition: {__duckdb_empty_struct_marker: NULL},
+            record_count: 1::BIGINT, file_size_in_bytes: size::BIGINT,
+            lower_bounds: MAP {2: unhex('03000000'), 3: unhex('02'), 4: unhex('0B000000'), 5: unhex('06000000')},
+            upper_bounds: MAP {2: unhex('07'), 3: unhex('05000000'), 5: unhex('08000000')}} AS data_file
+    FROM read_blob('${__TEST_DIR__}/*.parquet')
+) TO '${__TEST_DIR__}/stats.avro' (FORMAT avro,
+    METADATA {'schema-id': '0', 'partition-spec-id': '0', 'format-version': '2', 'content': 'data'},
+    FIELD_IDS {status: 0, snapshot_id: 1, sequence_number: 3, file_sequence_number: 4,
+               data_file: {__duckdb_field_id: 2, content: 134, file_path: 100, file_format: 101,
+                           partition: {__duckdb_field_id: 102}, record_count: 103, file_size_in_bytes: 104,
+                           lower_bounds: {__duckdb_field_id: 125, key: 126, value: 127},
+                           upper_bounds: {__duckdb_field_id: 128, key: 129, value: 130}}});
+
+statement ok
+COPY (
+    SELECT filename AS manifest_path, size::BIGINT AS manifest_length, 0 AS partition_spec_id,
+           0 AS content, 1::BIGINT AS sequence_number, 1::BIGINT AS min_sequence_number, 322::BIGINT AS added_snapshot_id
+    FROM read_blob('${__TEST_DIR__}/stats.avro')
+) TO '${__TEST_DIR__}/list.avro' (FORMAT avro,
+    FIELD_IDS {manifest_path: 500, manifest_length: 501, partition_spec_id: 502, content: 517,
+               sequence_number: 515, min_sequence_number: 516, added_snapshot_id: 503});
+
+statement ok
+COPY (SELECT encode('{
+    "format-version":2, "table-uuid":"00000000-0000-0000-0000-000000000322",
+    "location":"${__TEST_DIR__}", "last-updated-ms":2, "last-column-id":5,
+    "last-sequence-number":1, "current-schema-id":0,
+    "schemas":[{"schema-id":0, "type":"struct", "fields":[
+        {"id":1, "name":"hero", "type":"string", "required":false},
+        {"id":2, "name":"kills", "type":"int", "required":false},
+        {"id":3, "name":"deaths", "type":"int", "required":false},
+        {"id":4, "name":"assists", "type":"int", "required":false},
+        {"id":5, "name":"wards", "type":"int", "required":false}]}],
+    "partition-specs":[{"spec-id":0, "fields":[]}], "default-spec-id":0, "last-partition-id":999,
+    "sort-orders":[{"order-id":0, "fields":[]}], "default-sort-order-id":0,
+    "current-snapshot-id":322, "snapshots":[{"snapshot-id":322, "timestamp-ms":2, "sequence-number":1,
+        "schema-id":0, "summary":{"operation":"append"}, "manifest-list":"${__TEST_DIR__}/list.avro"}]
+}')) TO '${__TEST_DIR__}/match.metadata.json' (FORMAT blob);
+
+foreach stat,leader hero,Rubick kills,Rubick deaths,Lion assists,Lion wards,Rubick
+
+query
+SELECT hero = '${leader}' AS won FROM iceberg_scan('${__TEST_DIR__}/match.metadata.json')
+ORDER BY ${stat} DESC LIMIT 1;
+----
+won
+t
+
+endloop

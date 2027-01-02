@@ -1,0 +1,134 @@
+# ON CONFLICT DO UPDATE takes subqueries in its SET list and in its condition
+
+statement ok
+CREATE TABLE uws (a INT PRIMARY KEY, b TEXT, n INT DEFAULT 0);
+
+
+statement ok
+INSERT INTO uws VALUES (1, 'Foo', 10), (3, 'Bar', 30);
+
+
+statement ok
+CREATE TABLE uws_names (k INT, v TEXT);
+
+
+statement ok
+INSERT INTO uws_names VALUES (1, 'one'), (3, 'three'), (4, 'four');
+
+
+statement ok
+INSERT INTO uws VALUES (1, 'Baz'), (3, 'Zaz') ON CONFLICT (a) DO UPDATE SET (b, a) = (SELECT b || ', Correlated', a FROM uws i WHERE i.a = uws.a);
+
+
+query
+SELECT a, b, n FROM uws ORDER BY a;
+----
+a	b	n
+1	Foo, Correlated	10
+3	Bar, Correlated	30
+
+
+statement ok
+INSERT INTO uws VALUES (1, 'Bat'), (3, 'Zot') ON CONFLICT (a) DO UPDATE SET (b, a) = (SELECT b || ', Excluded', a FROM uws i WHERE i.a = excluded.a);
+
+
+query
+SELECT a, b, n FROM uws ORDER BY a;
+----
+a	b	n
+1	Foo, Correlated, Excluded	10
+3	Bar, Correlated, Excluded	30
+
+
+statement ok
+INSERT INTO uws SELECT k, v FROM uws_names ON CONFLICT (a) DO UPDATE SET b = (SELECT string_agg(o.v, ',' ORDER BY o.k) FROM uws_names o WHERE o.k <= excluded.a);
+
+
+query
+SELECT a, b, n FROM uws ORDER BY a;
+----
+a	b	n
+1	one	10
+3	one,three	30
+4	four	0
+
+
+query
+INSERT INTO uws VALUES (1, 'x'), (3, 'y') ON CONFLICT (a) DO UPDATE SET n = uws.n + 1 WHERE EXISTS (SELECT 1 FROM uws_names WHERE k = excluded.a AND v = 'one') RETURNING a, b, n;
+----
+a	b	n
+1	one	11
+
+
+query
+INSERT INTO uws VALUES (1, 'x') ON CONFLICT (a) DO UPDATE SET b = CASE WHEN uws.a = ANY (SELECT k FROM uws_names) THEN 'known' ELSE excluded.b END, n = (SELECT count(*) FROM uws_names) RETURNING a, b, n;
+----
+a	b	n
+1	known	3
+
+
+query
+INSERT INTO uws AS t VALUES (1, 'x') ON CONFLICT (a) DO UPDATE SET b = (WITH e AS (SELECT excluded.b AS q) SELECT q || t.n FROM e) RETURNING a, b, n;
+----
+a	b	n
+1	x3	3
+
+
+query
+INSERT INTO uws VALUES (1, 'x') ON CONFLICT (a) DO UPDATE SET b = (SELECT max(v) FROM uws_names WHERE k IN (SELECT excluded.a + d FROM generate_series(0, 2) AS g(d))) RETURNING a, b, n;
+----
+a	b	n
+1	three	3
+
+
+# A relation of the subquery that is called excluded hides the proposed row
+
+query
+INSERT INTO uws VALUES (1, 'x') ON CONFLICT (a) DO UPDATE SET b = (SELECT excluded.k || excluded.v FROM uws_names AS excluded WHERE excluded.k = 3) RETURNING a, b, n;
+----
+a	b	n
+1	3three	3
+
+
+# The proposed row has the types of the table
+
+query
+INSERT INTO uws SELECT 1.0, 'x' ON CONFLICT (a) DO UPDATE SET b = (SELECT excluded.a || '/' || excluded.b) RETURNING a, b, n;
+----
+a	b	n
+1	1/x	3
+
+
+statement error (21000)
+INSERT INTO uws VALUES (1, 'x') ON CONFLICT (a) DO UPDATE SET n = (SELECT k FROM uws_names);
+
+
+statement error (21000)
+INSERT INTO uws VALUES (1, 'x'), (1, 'y') ON CONFLICT (a) DO UPDATE SET b = (SELECT excluded.b);
+
+
+statement error (42702)
+INSERT INTO uws VALUES (1, 'x') ON CONFLICT (a) DO UPDATE SET n = (SELECT n);
+
+
+statement ok
+PREPARE put (INT, TEXT) AS INSERT INTO uws VALUES ($1, $2) ON CONFLICT (a) DO UPDATE SET b = (SELECT v || $2 FROM uws_names WHERE k = excluded.a) RETURNING a, b;
+
+
+query
+EXECUTE put(4, '!');
+----
+a	b
+4	four!
+
+
+statement ok
+DEALLOCATE put;
+
+
+statement ok
+DROP TABLE uws;
+
+
+statement ok
+DROP TABLE uws_names;

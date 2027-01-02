@@ -160,7 +160,7 @@ UPDATE table4
 SET b4 = temp_table.sum_a
 FROM (SELECT sum(a5) as sum_a, c5 FROM table5 GROUP BY c5 ORDER BY sum_a) as temp_table
 WHERE table4.c4 = temp_table.c5
-RETURNING *;
+RETURNING table4.*;
 ----
 1	11	2
 2	7	1
@@ -172,22 +172,20 @@ UPDATE table4
 SET b4 = temp_table.row_num
 FROM (SELECT row_number() OVER (ORDER BY a4) as row_num, c4 from table4) as temp_table
 WHERE table4.a4=temp_table.row_num
-RETURNING *;
+RETURNING table4.*;
 ----
 1	1	2
 2	2	1
 3	3	0
 
-# subquery not allowed in returning statement
-statement error
+# a subquery reads the table as it was before the statement
+query
 UPDATE table1 SET a = 0, b = 0, c = 0 WHERE a = 10 RETURNING a IN (SELECT a FROM table1);
 ----
-<REGEX>:.*SUBQUERY is not supported.*
-
 
 # updating using empty subquery returns nothing
 query
-UPDATE table3 SET a3 = 0, b3 = 0, c3 = 0 FROM table3 t3 WHERE t3.a3 = 0 returning *;
+UPDATE table3 SET a3 = 0, b3 = 0, c3 = 0 FROM table3 t3 WHERE t3.a3 = 0 returning table3.*;
 ----
 
 # using case statement

@@ -1,0 +1,32 @@
+statement ok
+CREATE TABLE dewards(hero TEXT, lane TEXT, gold INTEGER);
+
+statement count 8
+INSERT INTO dewards VALUES
+    ('Lion', 'mid', 30), ('Lion', 'mid', 25), ('Lion', 'bot', 50),
+    ('Lich', 'mid', 20), ('Lich', 'bot', 30), ('Lich', 'bot', 40),
+    ('Riki', 'top', 100), ('Pudge', 'mid', 15);
+
+query
+SELECT h.hero, sum(h.gold) AS earned,
+       (SELECT sum(stage.multiplier * best.gold)
+        FROM (VALUES (1), (2)) AS stage(multiplier)
+        CROSS JOIN LATERAL (
+            SELECT max(prize.gold) AS gold
+            FROM (VALUES ('mid'), ('bot')) AS eligible(lane)
+            JOIN LATERAL (
+                SELECT sum(w.gold) AS gold FROM dewards w
+                WHERE w.lane = eligible.lane AND w.hero = h.hero
+            ) AS prize ON EXISTS (
+                SELECT 1 FROM (VALUES (50), (100)) AS tier(goal)
+                JOIN LATERAL (SELECT tier.goal AS amount) AS bounty
+                  ON EXISTS (SELECT 1 WHERE prize.gold >= bounty.amount)
+            )
+        ) AS best) AS bonus
+FROM dewards h GROUP BY h.hero ORDER BY h.hero;
+----
+hero	earned	bonus
+Lich	90	210
+Lion	105	165
+Pudge	15	NULL
+Riki	100	NULL

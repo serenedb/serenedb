@@ -20,6 +20,7 @@ namespace duckdb {
 
 struct OnConflictExpressionTarget {
   std::vector<std::unique_ptr<ParsedExpression>> target;
+  Identifier constraint;
   std::unique_ptr<ParsedExpression> condition;
 };
 

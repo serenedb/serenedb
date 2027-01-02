@@ -1,0 +1,13 @@
+query
+WITH board AS (
+    SELECT {'hero': 'Morphling', 'gold': 322::INTEGER} AS stats,
+           union_value(assist := 1::INTEGER) AS event
+)
+SELECT can_cast_implicitly(stats, NULL::STRUCT(hero VARCHAR, gold BIGINT)) AS wider_gold,
+       can_cast_implicitly(stats, NULL::STRUCT(hero INTEGER, gold BIGINT)) AS numeric_hero,
+       can_cast_implicitly(event, NULL::UNION(kill INTEGER, assist BIGINT)) AS added_kill,
+       can_cast_implicitly(event, NULL::UNION(kill INTEGER, death BIGINT)) AS lost_assist
+FROM board;
+----
+wider_gold	numeric_hero	added_kill	lost_assist
+t	f	t	f

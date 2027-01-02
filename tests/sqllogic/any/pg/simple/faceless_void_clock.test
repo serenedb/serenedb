@@ -1,0 +1,35 @@
+statement ok
+SET TIME ZONE 'UTC';
+
+statement ok
+CREATE TABLE time_walk(hero text, landed timestamptz);
+
+statement ok
+INSERT INTO time_walk VALUES
+    ('Pudge', '2025-11-02 05:45+00'), ('Riki', '2025-11-02 06:45+00'),
+    ('Chinchopa', '2025-12-29 12:00+00'), ('Oracle', NULL);
+
+query
+SELECT hero FROM time_walk
+WHERE date_trunc('hour', landed, 'America/' || 'New_York')
+    BETWEEN TIMESTAMPTZ '2025-11-02 05:30+00' AND TIMESTAMPTZ '2025-11-02 06:30+00';
+----
+hero
+Riki
+
+query
+SELECT count(*) AS trapped FROM time_walk
+WHERE date_trunc('hour', landed, NULL::text) >= TIMESTAMPTZ '2025-11-02 05:00+00';
+----
+trapped
+0
+
+query
+SELECT hero FROM time_walk
+WHERE date_part('isoyear', landed) = 2026 AND date_part('year', landed) = 2025;
+----
+hero
+Chinchopa
+
+statement ok
+DROP TABLE time_walk;

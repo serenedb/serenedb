@@ -1,0 +1,28 @@
+statement ok
+CREATE TABLE finger_hits (victim VARCHAR, lane VARCHAR, damage INTEGER);
+
+statement ok
+INSERT INTO finger_hits VALUES
+    ('Pudge', 'mid', 600), ('Pudge', 'mid', 850), ('Pudge', 'top', 1050),
+    ('Pudge', NULL, 1200), ('Riki', 'mid', 600), ('Tidehunter', 'top', 1100);
+
+query
+SELECT victim, sum(damage) AS total_damage,
+       quantile_disc(damage, 0.25 ORDER BY damage::INTEGER DESC) AS upper_quartile
+FROM finger_hits
+GROUP BY ALL
+HAVING lane IS NOT NULL AND total_damage >= 1000
+ORDER BY victim, total_damage;
+----
+victim	total_damage	upper_quartile
+Pudge	1050	1050
+Pudge	1450	850
+Tidehunter	1100	1100
+
+statement error
+SELECT victim, sum(damage) AS total_damage
+FROM finger_hits
+GROUP BY ALL
+HAVING lanes IS NOT NULL AND total_damage >= 1000;
+----
+<REGEX>:.*Referenced column "lanes" not found in FROM clause!.*Candidate bindings: "lane".*

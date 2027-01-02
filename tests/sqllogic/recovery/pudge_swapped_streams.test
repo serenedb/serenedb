@@ -1,0 +1,45 @@
+control substitution on
+
+system ok
+status=0
+NO_COLOR=1 "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch \
+    > "$__TEST_DIR__/hooks.csv" 2> "$__TEST_DIR__/mistakes" <<'DRAFT' || status=$?
+.bail off
+.mode list
+.headers off
+CREATE TABLE hooks(hero text, misses int);
+INSERT INTO hooks VALUES ('Pudge', 322);
+BEGIN;
+INSERT INTO hooks VALUES ('Chinchopa', 9000);
+COPY hooks TO '/dev/stdin' (FORMAT csv, USE_TMP_FILE false);
+.history
+.dump hooks
+ROLLBACK;
+SELECT * FROM read_csv('/dev/stdout', auto_detect=false, columns={'name':'VARCHAR'});
+COPY hooks FROM STDIN (FORMAT csv, HEADER false);
+Riki,0
+\.
+COPY (SELECT * FROM hooks ORDER BY hero) TO STDOUT (FORMAT csv, HEADER false);
+DRAFT
+test "$status" -eq 1
+
+query
+SELECT content = 'Pudge,322' || chr(10) || 'Riki,0' || chr(10) AS copy_after_rollback
+FROM read_text('${__TEST_DIR__}/hooks.csv');
+----
+copy_after_rollback
+t
+
+query
+WITH complaints AS (
+    SELECT unnest(string_split(content, chr(10))) AS message
+    FROM read_text('${__TEST_DIR__}/mistakes')
+)
+SELECT split_part(message, ': ', -1) AS complaint
+FROM complaints WHERE message <> '' ORDER BY complaint;
+----
+complaint
+Cannot read from "/dev/stdout"
+Cannot write to "/dev/stdin"
+current transaction is aborted, commands ignored until end of transaction block
+current transaction is aborted, commands ignored until end of transaction block

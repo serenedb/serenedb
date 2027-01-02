@@ -1,0 +1,43 @@
+control substitution on
+
+statement ok
+SET VARIABLE lobby = 'postgresql://' || current_user || '@127.0.0.1:' || inet_server_port()
+    || '/' || current_database() || '?application_name=  Riki%20Mid  &password=';
+
+statement ok
+COPY (SELECT encode('127.0.0.1' || chr(10) || '127.0.0.1:*:riki:*:bench' || chr(10)
+                     || '127.0.0.' || chr(92) || '1:*:' || current_database() || ':' || current_user || ':postgres'))
+TO '${__TEST_DIR__}/guest.list' (FORMAT blob);
+
+system ok
+chmod 600 '$__TEST_DIR__/guest.list'
+
+statement ok
+ATTACH getvariable('lobby') AS riki_in_${__DATABASE__}
+    (TYPE postgres, PASSFILE '${__TEST_DIR__}/guest.list');
+
+query
+SELECT hero FROM postgres_query('riki_in_${__DATABASE__}', 'SELECT current_setting(''application_name'') AS hero');
+----
+hero
+Riki Mid
+
+statement ok
+DETACH riki_in_${__DATABASE__};
+
+statement error
+ATTACH getvariable('lobby') AS riki_out_${__DATABASE__} (TYPE postgres, PASSFILE '${__TEST_DIR__}');
+----
+db error: ERROR: could not connect to server "riki_out_<slt:ignore>": connection to server at "127.0.0.1", port <slt:ignore> failed: fe_sendauth: no password supplied
+
+
+statement ok
+COPY (SELECT encode('127.0.0.1:*:*:pudge:bench')) TO '${__TEST_DIR__}/bench.list' (FORMAT blob);
+
+system ok
+chmod 600 '$__TEST_DIR__/bench.list'
+
+statement error
+ATTACH getvariable('lobby') AS riki_out_${__DATABASE__} (TYPE postgres, PASSFILE '${__TEST_DIR__}/bench.list');
+----
+db error: ERROR: could not connect to server "riki_out_<slt:ignore>": connection to server at "127.0.0.1", port <slt:ignore> failed: fe_sendauth: no password supplied

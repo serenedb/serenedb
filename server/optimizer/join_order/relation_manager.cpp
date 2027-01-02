@@ -163,6 +163,16 @@ bool RelationManager::TryNormalizeBinding(ColumnBinding binding,
   return true;
 }
 
+bool RelationManager::ExtractMovableFilter(
+  const Expression& filter, irs::containers::FlatHashSet<RelationIndex>& read) {
+  ExtractBindings(filter, read);
+  return !read.empty() &&
+         !ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
+           filter, [&](const BoundColumnRefExpression& column) {
+             return !normalized_bindings.contains(column.Binding());
+           });
+}
+
 static bool OperatorNeedsRelation(LogicalOperatorType op_type) {
   switch (op_type) {
     case LogicalOperatorType::LOGICAL_PROJECTION:
@@ -1219,8 +1229,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(
       for (auto& expression : f_op.expressions) {
         if (is_new_filter(*expression)) {
           irs::containers::FlatHashSet<RelationIndex> bindings;
-          ExtractBindings(*expression, bindings);
-          if (bindings.empty()) {
+          if (!ExtractMovableFilter(*expression, bindings)) {
             // the filter is on a column that is not in our relational map.
             // (example: limit_rownum) in this case we do not create a
             // FilterInfo for it. (duckdb-internal/#1493)

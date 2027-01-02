@@ -1,0 +1,53 @@
+statement ok
+CREATE TABLE camp(seat INT PRIMARY KEY, hero TEXT, lane JSON NOT NULL);
+
+statement ok
+INSERT INTO camp VALUES
+    (1, 'pudge', '{"type":"Point","coordinates":[0,0]}'),
+    (2, 'pudge', '{"type":"Point","coordinates":[0,0.01]}'),
+    (3, 'riki', '{"type":"Point","coordinates":[10,0]}'),
+    (4, 'axe', '{"type":"Point","coordinates":[0,0]}');
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY fog AS generate_wildcard_ngrams(keyword(), 3) WITH (frequency, position);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY pit AS encode_geojson();
+
+statement ok
+CREATE INDEX camp_idx ON camp USING inverted(seat, hero fog, lane pit);
+
+query
+EXPLAIN (FORMAT compact) SELECT seat FROM camp_idx
+WHERE ST_Distance_Centroid(lane, '{"type":"Point","coordinates":[0,0]}') > 0;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: camp_idx; Lookup: search; Projections: seat
+  Index Filter:
+    Geo Distance {Field: lane(string); Range: >0; Verify: false}
+
+query
+SELECT seat FROM camp_idx
+WHERE ST_Distance_Centroid(lane, '{"type":"Point","coordinates":[0,0]}') > 0
+ORDER BY seat;
+----
+seat
+2
+3
+
+query
+EXPLAIN (FORMAT json) SELECT seat FROM camp_idx
+WHERE hero @@ ts_regexp('pu[ds]ge', 'posix')
+  AND ST_Distance_Centroid(lane, '{"type":"Point","coordinates":[0,0]}') >= 1000;
+----
+QUERY PLAN
+<slt:ignore>"name": "Wildcard NGram"<slt:ignore>"Pattern": "pu[ds]ge"<slt:ignore>"Syntax": "posix"<slt:ignore>"name": "Geo Distance"<slt:ignore>"Range": ">=1000"<slt:ignore>
+
+query
+SELECT seat FROM camp_idx
+WHERE hero @@ ts_regexp('pu[ds]ge', 'posix')
+  AND ST_Distance_Centroid(lane, '{"type":"Point","coordinates":[0,0]}') >= 1000
+ORDER BY seat;
+----
+seat
+2

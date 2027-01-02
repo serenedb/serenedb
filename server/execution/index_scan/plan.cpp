@@ -851,7 +851,10 @@ void WriteChunkOffsets(FetchLocalState& f, const ScanGlobalState& g,
   }
   for (size_t i = 0; i < docs.size(); ++i) {
     for (auto& entry : f.offsets_entries) {
-      FillRowOffsets(entry.state, docs[i], entry.limit, f.offsets_doc_scratch);
+      f.offsets_doc_scratch.clear();
+      AppendRowOffsets(entry.state, docs[i], entry.limit,
+                       f.offsets_doc_scratch);
+      FinishRowOffsets(f.offsets_doc_scratch, 0, entry.limit);
       WriteRowOffsets(output.data[entry.output_idx],
                       static_cast<duckdb::idx_t>(i), f.offsets_doc_scratch);
     }

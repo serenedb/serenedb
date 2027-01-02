@@ -1,0 +1,25 @@
+control substitution on
+
+statement ok
+COPY (SELECT inet_server_port(), current_user, current_database())
+TO '${__TEST_DIR__}/arena' (FORMAT csv, HEADER false, DELIMITER '|');
+
+statement ok
+CREATE TABLE replays(hero text, channel text, bytes bigint, recorded bigint);
+
+system ok
+cd "$__TEST_DIR__" || exit 1
+IFS='|' read -r port captain league < arena &&
+test -n "$port" && test -n "$captain" && test -n "$league" &&
+psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "$port" -U "$captain" -d "$league" \
+    -c "COPY (SELECT 'Rubick' AS hero, filename AS channel, size AS bytes,
+                     extract(epoch FROM last_modified)::bigint AS recorded
+              FROM read_blob('/dev/stdout')) TO STDOUT (FORMAT JSON)" > replay.json &&
+psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "$port" -U "$captain" -d "$league" \
+    -c "COPY replays FROM STDIN (FORMAT JSON)" < replay.json
+
+query
+SELECT hero, channel, bytes, recorded FROM replays ORDER BY hero;
+----
+hero	channel	bytes	recorded
+Rubick	/dev/stdout	0	0

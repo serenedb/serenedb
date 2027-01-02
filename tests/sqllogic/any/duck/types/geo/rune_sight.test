@@ -1,0 +1,29 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT hero, spot::geometry AS ward
+    FROM (VALUES
+        ('Lina', 'POINT(3 5)'),
+        ('Pudge', 'POINT(3 0)'),
+        ('Zeus', 'POINT(3 -5)')
+    ) AS runes(hero, spot)
+) TO '${__TEST_DIR__}/runes.parquet' (FORMAT PARQUET, GEOPARQUET_VERSION 'V2');
+
+query
+SELECT hero FROM '${__TEST_DIR__}/runes.parquet'
+WHERE ward && 'POLYGON((2 0,4 0,4 6,2 6,2 0))'::geometry
+ORDER BY hero;
+----
+hero
+Lina
+Pudge
+
+query
+SELECT hero FROM '${__TEST_DIR__}/runes.parquet'
+WHERE 'POLYGON((2 -6,4 -6,4 0,2 0,2 -6))'::geometry && ward
+ORDER BY hero;
+----
+hero
+Pudge
+Zeus

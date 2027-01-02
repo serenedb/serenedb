@@ -64,6 +64,8 @@ MOVE [ direction ] [ FROM | IN ] name
 | `ABSOLUTE n` | Row `n`, counted from the end when `n` is negative |
 | `RELATIVE n` | The `n`th row from here, backward when `n` is negative. `RELATIVE 0` returns the current row again |
 
+The name can also be the one of a portal that the client bound through the protocol, as asyncpg's cursors do: their `forward()` sends a `MOVE`. Such a portal only goes forward.
+
 A cursor that can't go back fails with SQLSTATE `55000`:
 
 ```text

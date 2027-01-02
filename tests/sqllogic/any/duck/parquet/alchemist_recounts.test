@@ -1,0 +1,30 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement count 8192
+COPY (SELECT (i + 99999)::BIGINT AS gold FROM range(8192) t(i))
+TO '${__TEST_DIR__}/rich.parquet' (FORMAT parquet);
+
+statement count 4096
+COPY (SELECT CASE WHEN i > 0 THEN i::SMALLINT END AS gold FROM range(4096) t(i))
+TO '${__TEST_DIR__}/poor.parquet' (FORMAT parquet);
+
+query
+SELECT gold FROM read_parquet(['${__TEST_DIR__}/rich.parquet', '${__TEST_DIR__}/poor.parquet'])
+ORDER BY gold NULLS FIRST LIMIT 3;
+----
+gold
+NULL
+1
+2
+
+query
+SELECT gold FROM read_parquet(['${__TEST_DIR__}/rich.parquet', '${__TEST_DIR__}/poor.parquet'])
+ORDER BY gold DESC NULLS LAST LIMIT 3;
+----
+gold
+108190
+108189
+108188

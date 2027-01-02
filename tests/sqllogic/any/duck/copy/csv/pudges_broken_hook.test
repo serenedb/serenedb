@@ -1,0 +1,24 @@
+control substitution on
+
+statement count 1
+COPY (SELECT from_hex('fffe6800650072006f000a00500075006400670065000a00410062006100640064006f006e003cd8a3df0a00'))
+TO '${__TEST_DIR__}/landed.csv' (FORMAT blob);
+
+query
+SELECT hero FROM read_csv('${__TEST_DIR__}/landed.csv', header = true,
+                          encoding = 'utf-16', buffer_size = 23)
+ORDER BY hero;
+----
+hero
+Abaddon🎣
+Pudge
+
+statement count 1
+COPY (SELECT from_hex('fffe6800650072006f000a00500075006400670065000a00410062006100640064006f006e00a3df0a00'))
+TO '${__TEST_DIR__}/missed.csv' (FORMAT blob);
+
+statement error
+SELECT hero FROM read_csv('${__TEST_DIR__}/missed.csv', header = true,
+                          encoding = 'utf-16', buffer_size = 23);
+----
+<REGEX>:^(db error: ERROR: |Invalid Input Error: )File is not utf-16 encoded(\n(.|\n)*)?$

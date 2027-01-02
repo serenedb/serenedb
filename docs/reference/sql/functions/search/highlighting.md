@@ -97,6 +97,8 @@ The standalone three-argument form computes offsets for arbitrary text — no in
 
 :::note Stored vs. on-the-fly offsets — the `offset` feature flag
 `ts_offsets` can source offsets two ways. When the column's text search dictionary is created with **`offset = true`** (which in turn requires **`position = true`**), the byte offsets are stored in the inverted index and read back directly — fast at query time, at the cost of a larger index. Otherwise SereneDB derives the offsets on the fly, re-analyzing the matched text for each result — no extra storage, but more work per query. The standalone form `ts_offsets(dictionary, text, query)` always computes offsets on the fly.
+
+A fuzzy term such as [`ts_levenshtein`](./full-text.md#ts_levenshtein) finds every word within its edit distance when the offsets are derived on the fly. Stored offsets are those of the words the search expanded to, at most [`sdb_levenshtein_max_terms`](../../../../search/visibility-and-maintenance.md#session-settings) in each index segment.
 :::
 
 ## Coming from Elasticsearch

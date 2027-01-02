@@ -1,0 +1,21 @@
+onlyif serenedb
+statement ok
+SET SESSION threads = 1;
+
+query
+WITH creeps AS (
+    SELECT floor((CASE WHEN i < 2048 THEN i ELSE 16383 - i END) / 8.0)::int AS wave,
+           5 + i % 8 AS gold
+    FROM generate_series(0, 16383) AS spawns(i)
+)
+SELECT DISTINCT wave, count(*) OVER w AS kills, sum(gold) OVER w AS bounty
+FROM creeps
+WINDOW w AS (PARTITION BY wave)
+ORDER BY bounty DESC, wave
+LIMIT 4 OFFSET 254;
+----
+wave	kills	bounty
+254	16	136
+255	16	136
+256	8	68
+257	8	68

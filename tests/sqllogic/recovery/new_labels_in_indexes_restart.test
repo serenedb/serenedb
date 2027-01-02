@@ -1,0 +1,85 @@
+control substitution on
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CREATE TYPE nlr_state AS ENUM ('new', 'done');
+
+
+statement ok
+CREATE TABLE nlr_t (id INTEGER, s nlr_state);
+
+
+statement ok
+CREATE INDEX nlr_i ON nlr_t USING inverted (id, (s::TEXT || '!'));
+
+
+statement ok
+CREATE UNIQUE INDEX nlr_u ON nlr_t ((COALESCE(s, 'new')));
+
+
+statement ok
+INSERT INTO nlr_t VALUES (1, 'done');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) nlr_t;
+
+
+statement ok
+ALTER TYPE nlr_state ADD VALUE 'gone';
+
+
+statement ok
+INSERT INTO nlr_t VALUES (2, 'gone');
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT id FROM nlr_t WHERE (s::TEXT || '!') = 'gone!';
+----
+id
+2
+
+
+connection after_crash
+statement error
+INSERT INTO nlr_t VALUES (3, 'gone');
+----
+db error: ERROR: duplicate key value violates unique constraint "nlr_u"
+DETAIL: Key (COALESCE(s, 'new'))=(gone) already exists.
+
+
+connection after_crash
+statement ok
+ALTER TYPE nlr_state ADD VALUE 'back';
+
+
+connection after_crash
+statement ok
+INSERT INTO nlr_t VALUES (4, 'back');
+
+
+connection after_crash
+query
+SELECT id FROM nlr_t WHERE (s::TEXT || '!') IN ('back!', 'done!') ORDER BY id;
+----
+id
+1
+4
+
+
+connection after_crash
+statement ok
+DROP TABLE nlr_t;
+
+
+connection after_crash
+statement ok
+DROP TYPE nlr_state;

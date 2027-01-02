@@ -1,0 +1,19 @@
+onlyif serenedb
+statement ok
+SET SESSION threads = 4;
+
+onlyif serenedb
+statement ok
+SET SESSION operator_memory_limit = '32MiB';
+
+query
+SELECT 'Doom' || lpad((i % 393216)::text, 6, '0') AS player, count(*) AS deaths
+FROM generate_series(0, 395775) AS buybacks(i)
+GROUP BY player ORDER BY deaths DESC, player LIMIT 5;
+----
+player	deaths
+Doom000000	2
+Doom000001	2
+Doom000002	2
+Doom000003	2
+Doom000004	2

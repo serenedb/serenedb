@@ -34,7 +34,7 @@ static bool TypeIsTuple(const LogicalType& type) {
 static void ExtractSubqueryChildren(
   std::unique_ptr<Expression>& child,
   std::vector<std::unique_ptr<Expression>>& result,
-  const std::vector<LogicalType>& types, ExpressionType comparison_type) {
+  const std::vector<LogicalType>& types) {
   // two scenarios
   // Single Expression (standard):
   // x IN (...)
@@ -63,19 +63,6 @@ static void ExtractSubqueryChildren(
     // i.e. (a, b) IN (SELECT (a, b) ...)
     // unnesting the struct is guaranteed to throw an error - match the structs
     // against each-other instead
-    return;
-  }
-  // For ordered comparisons (<, <=, >, >=), we cannot extract children
-  // because row comparison is lexicographic, not element-wise
-  // e.g. (0, 0) < (1, 0) is TRUE (first element comparison wins)
-  // but if we split into separate conditions: 0 < 1 AND 0 < 0, this becomes
-  // FALSE Only comparisons whose row semantics are element-wise can be safely
-  // split. Row-valued <> is not element-wise under SQL three-valued logic: e.g.
-  // (1, 2) <> (1, NULL) yields NULL, not FALSE.
-  if (comparison_type != ExpressionType::COMPARE_EQUAL &&
-      !ComparisonAcceptsNulls(comparison_type)) {
-    // Keep the struct intact for row-valued comparisons with non-element-wise
-    // semantics.
     return;
   }
   result.append_range(std::views::as_rvalue(function.GetChildrenMutable()));
@@ -185,8 +172,7 @@ IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(
       auto child = std::move(bound_child);
       // Check if child is an unexpanded struct before extraction
       has_unexpanded_struct = TypeIsTuple(child->GetReturnType());
-      ExtractSubqueryChildren(child, child_expressions, node.types,
-                              expr.GetComparisonType());
+      ExtractSubqueryChildren(child, child_expressions, node.types);
       if (child_expressions.empty()) {
         child_expressions.push_back(std::move(child));
       }

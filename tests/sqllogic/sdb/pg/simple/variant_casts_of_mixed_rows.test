@@ -1,0 +1,274 @@
+# description: Each row of a VARIANT column is cast by its own type, from a table and from the typed columns of Parquet
+control substitution on
+
+statement ok
+CREATE TYPE lane AS ENUM ('mid', 'top');
+
+statement ok
+CREATE TABLE heroes AS SELECT id, v::JSON::VARIANT AS v FROM (VALUES
+	(1, '{"id": 1, "hp": 600, "name": "Axe", "lane": "mid", "pos": [1, 2], "items": {"b": 1, "a": 2}}'),
+	(2, '{"id": 2, "hp": "700", "name": "a hero with a long name", "lane": "top", "pos": [3, 4], "items": {"a": 3}}'),
+	(3, '{"id": 3, "hp": 800.5, "name": "Lina", "lane": "jungle", "pos": [5, "6"], "items": {"01": 4, "1": 5}}'),
+	(4, '{"id": 4, "hp": 900, "name": 7, "pos": [7, 8], "items": [{"key": "c", "value": 6}]}'),
+	(5, '{"id": 5, "hp": 1000, "name": {"first": "Zeus"}, "pos": [9, 10, 11], "items": "{d=7}", "extra": {"x": [1]}}'),
+	(6, '{"ID": 6, "Hp": 1100, "name": null, "pos": null, "items": {"e": null}}'),
+	(7, '[7, 1200]'),
+	(8, '"{id: 8, hp: 1300}"'),
+	(9, 'null'),
+	(10, NULL),
+	(11, '{"Id": 11, "ID": 12, "name": "two spellings"}'),
+	(12, '{"level": 1}'),
+	(13, '{}')) t(id, v);
+
+statement ok
+COPY heroes TO '${__TEST_DIR__}/heroes.parquet' (FORMAT parquet);
+
+statement ok
+CREATE VIEW heroes_from_parquet AS SELECT * FROM read_parquet('${__TEST_DIR__}/heroes.parquet');
+
+foreach source heroes heroes_from_parquet
+
+query
+SELECT id, TRY_CAST(v AS STRUCT(id INTEGER, hp INTEGER, name TEXT)) AS r FROM ${source} ORDER BY id;
+----
+id	r
+1	(1,600,Axe)
+2	(2,700,"a hero with a long name")
+3	(3,800,Lina)
+4	(4,900,7)
+5	(5,1000,"{'first': Zeus}")
+6	(6,1100,)
+7	NULL
+8	(8,1300,)
+9	NULL
+10	NULL
+11	(,,"two spellings")
+12	NULL
+13	NULL
+
+query
+SELECT id, TRY_CAST(v['hp'] AS INTEGER) AS i, TRY_CAST(v['hp'] AS BIGINT) AS b, TRY_CAST(v['hp'] AS DOUBLE) AS d, v['hp']::TEXT AS t, v['hp']::JSON AS j FROM ${source} ORDER BY id;
+----
+id	i	b	d	t	j
+1	600	600	600	600	600
+2	700	700	700	700	"700"
+3	800	800	800.5	800.5	800.5
+4	900	900	900	900	900
+5	1000	1000	1000	1000	1000
+6	NULL	NULL	NULL	NULL	NULL
+7	NULL	NULL	NULL	NULL	NULL
+8	NULL	NULL	NULL	NULL	NULL
+9	NULL	NULL	NULL	NULL	NULL
+10	NULL	NULL	NULL	NULL	NULL
+11	NULL	NULL	NULL	NULL	NULL
+12	NULL	NULL	NULL	NULL	NULL
+13	NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT id, v['name']::TEXT AS t, v['name']::JSON AS j, TRY_CAST(v['lane'] AS lane) AS l FROM ${source} ORDER BY id;
+----
+id	t	j	l
+1	Axe	"Axe"	mid
+2	a hero with a long name	"a hero with a long name"	top
+3	Lina	"Lina"	NULL
+4	7	7	NULL
+5	{'first': Zeus}	{"first":"Zeus"}	NULL
+6	NULL	NULL	NULL
+7	NULL	NULL	NULL
+8	NULL	NULL	NULL
+9	NULL	NULL	NULL
+10	NULL	NULL	NULL
+11	two spellings	"two spellings"	NULL
+12	NULL	NULL	NULL
+13	NULL	NULL	NULL
+
+query
+SELECT id, TRY_CAST(v['pos'] AS INTEGER[]) AS l, TRY_CAST(v['pos'] AS BIGINT[]) AS b, TRY_CAST(v['pos'] AS BIGINT[2]) AS a, TRY_CAST(v['pos'] AS TUPLE(INTEGER, TEXT)) AS t FROM ${source} ORDER BY id;
+----
+id	l	b	a	t
+1	{1,2}	{1,2}	{1,2}	(1,2)
+2	{3,4}	{3,4}	{3,4}	(3,4)
+3	{5,6}	{5,6}	{5,6}	(5,6)
+4	{7,8}	{7,8}	{7,8}	(7,8)
+5	{9,10,11}	{9,10,11}	NULL	(9,10)
+6	NULL	NULL	NULL	NULL
+7	NULL	NULL	NULL	NULL
+8	NULL	NULL	NULL	NULL
+9	NULL	NULL	NULL	NULL
+10	NULL	NULL	NULL	NULL
+11	NULL	NULL	NULL	NULL
+12	NULL	NULL	NULL	NULL
+13	NULL	NULL	NULL	NULL
+
+query
+SELECT id, TRY_CAST(v['items'] AS MAP(TEXT, INTEGER)) AS m, TRY_CAST(v['items'] AS MAP(INTEGER, TEXT)) AS k, TRY_CAST(v['items'] AS TUPLE(INTEGER, INTEGER)) AS t FROM ${source} ORDER BY id;
+----
+id	m	k	t
+1	{"(a,2)","(b,1)"}	NULL	(2,1)
+2	{"(a,3)"}	NULL	NULL
+3	{"(01,4)","(1,5)"}	NULL	(4,5)
+4	{"(c,6)"}	NULL	NULL
+5	{"(d,7)"}	NULL	NULL
+6	{"(e,)"}	NULL	NULL
+7	NULL	NULL	NULL
+8	NULL	NULL	NULL
+9	NULL	NULL	NULL
+10	NULL	NULL	NULL
+11	NULL	NULL	NULL
+12	NULL	NULL	NULL
+13	NULL	NULL	NULL
+
+query
+SELECT id, TRY_CAST(v AS STRUCT(hp VARIANT, items JSON, pos VARIANT[])) AS r FROM ${source} ORDER BY id;
+----
+id	r
+1	(600,"{""a"":2,""b"":1}","{1,2}")
+2	("""700""","{""a"":3}","{3,4}")
+3	(800.5,"{""01"":4,""1"":5}","{5,""\\\\""6\\\\""""}")
+4	(900,"[{""key"":""c"",""value"":6}]","{7,8}")
+5	(1000,"""{d=7}""","{9,10,11}")
+6	(1100,"{""e"":null}",)
+7	NULL
+8	NULL
+9	NULL
+10	NULL
+11	NULL
+12	NULL
+13	NULL
+
+query
+SELECT id, TRY_CAST(v AS STRUCT(hp UNION(n BIGINT, t TEXT), name UNION(t TEXT, s STRUCT(first TEXT)))) AS r FROM ${source} ORDER BY id;
+----
+id	r
+1	(600,Axe)
+2	(700,"a hero with a long name")
+3	NULL
+4	NULL
+5	(1000,"{'first': Zeus}")
+6	(1100,)
+7	NULL
+8	NULL
+9	NULL
+10	NULL
+11	(,"two spellings")
+12	NULL
+13	NULL
+
+endloop
+
+statement error
+SELECT v::STRUCT(id INTEGER) FROM heroes WHERE id = 12;
+----
+db error: ERROR: VARIANT(OBJECT(level)) is missing key 'id' to 'STRUCT(id INTEGER)'
+
+
+statement error
+SELECT v::STRUCT(id INTEGER) FROM heroes WHERE id = 11;
+----
+db error: ERROR: VARIANT(OBJECT(ID,Id,name)) is missing key 'id' to 'STRUCT(id INTEGER)'
+
+
+statement error
+SELECT v['pos']::BIGINT[2] FROM heroes WHERE id = 5;
+----
+db error: ERROR: Array size '2' was expected, found '3', can't convert VARIANT to 'BIGINT[2]'
+
+
+statement error
+SELECT v['pos']::TUPLE(INTEGER, TEXT, INTEGER) FROM heroes WHERE id = 1;
+----
+db error: ERROR: VARIANT(ARRAY) is missing element at index 2, can't convert to TUPLE to 'TUPLE(INTEGER, VARCHAR, INTEGER)'
+
+
+statement error
+SELECT v['items']::MAP(INTEGER, TEXT) FROM heroes WHERE id = 3;
+----
+db error: ERROR: Map keys must be unique, can't convert VARIANT to 'MAP(INTEGER, VARCHAR)'
+
+
+statement error
+SELECT v['items']::MAP(INTEGER, TEXT) FROM heroes WHERE id = 1;
+----
+db error: ERROR: Can't convert VARIANT(VARCHAR) value 'a' to 'MAP(INTEGER, VARCHAR)'
+
+
+statement error
+SELECT v['items']::INTEGER FROM heroes WHERE id = 1;
+----
+db error: ERROR: Can't convert VARIANT(OBJECT) value '{'a': 2, 'b': 1}' to 'INTEGER'
+
+
+statement error
+SELECT v['hp']::DATE FROM heroes_from_parquet WHERE id = 1;
+----
+db error: ERROR: Can't convert VARIANT(INT64) value '600' to 'DATE'
+
+
+statement error
+SELECT v['name']::INTEGER FROM heroes_from_parquet WHERE id < 3;
+----
+db error: ERROR: Can't convert VARIANT(VARCHAR) value 'Axe' to 'INTEGER'
+
+
+statement error
+SELECT v['lane']::lane FROM heroes WHERE id = 3;
+----
+db error: ERROR: Can't convert VARIANT(VARCHAR) value 'jungle' to 'lane'
+
+
+statement ok
+CREATE TABLE vectors AS SELECT i, (CASE WHEN i % 5 = 4 THEN '[1, 2, "3"]' ELSE '[' || i || ', ' || i + 1 || ', ' || i + 2 || ']' END)::JSON::VARIANT AS v, {'f': [i / 2.0, 1.5, NULL]::DOUBLE[], 'i': [i, i + 1]}::VARIANT AS w FROM range(3000) t(i);
+
+query
+SELECT count(*) AS n, sum((v::BIGINT[])[1]) AS a, sum((v::INTEGER[3])[3]) AS b, sum((v::DOUBLE[])[2]) AS c, sum((w['i']::BIGINT[2])[2]) AS d, sum((w['f']::FLOAT[])[2]) AS e, count((w['f']::FLOAT[])[3]) AS f, max((w['i']::TEXT[])[1]) AS g FROM vectors;
+----
+n	a	b	c	d	e	f	g
+3000	3598200	3604200	3601200	4501500	4500	0	999
+
+query
+SELECT i, v::TEXT[] AS t, v::DATE[] IS NULL AS d FROM (SELECT i, v FROM vectors WHERE i < 0);
+----
+i	t	d
+
+query
+SELECT i, TRY_CAST(v AS TINYINT[]) AS t, TRY_CAST(w['i'] AS TINYINT[2]) AS a FROM vectors WHERE i IN (1, 4, 126, 127, 128) ORDER BY i;
+----
+i	t	a
+1	{1,2,3}	{1,2}
+4	{1,2,3}	{4,5}
+126	NULL	{126,127}
+127	NULL	NULL
+128	NULL	NULL
+
+query
+SELECT r.a, r.m FROM (SELECT '{"a": [1, 2], "m": {"k": "a text that is kept after its row"}}'::JSON::VARIANT::STRUCT(a INTEGER[], m MAP(TEXT, TEXT)) AS r FROM range(2));
+----
+a	m
+{1,2}	{"(k,\\"a text that is kept after its row\\")"}
+{1,2}	{"(k,\\"a text that is kept after its row\\")"}
+
+query
+SELECT t, count(*) AS n FROM (SELECT ('{"t": "a text that is longer than twelve ' || i % 3 || '"}')::JSON::VARIANT::STRUCT(t TEXT).t AS t FROM range(5000) r(i)) GROUP BY t ORDER BY t;
+----
+t	n
+a text that is longer than twelve 0	1667
+a text that is longer than twelve 1	1667
+a text that is longer than twelve 2	1666
+
+statement error
+SELECT v::DATE[] FROM vectors WHERE i = 7;
+----
+db error: ERROR: Can't convert VARIANT(INT64) value '7' to 'DATE[]'
+
+
+statement ok
+DROP TABLE vectors;
+
+statement ok
+DROP VIEW heroes_from_parquet;
+
+statement ok
+DROP TABLE heroes;
+
+statement ok
+DROP TYPE lane;

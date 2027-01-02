@@ -1,5 +1,5 @@
 scripts/generate_coordinate_systems.py
-  scripts  9c609f93afe2b5eb
+  scripts  dde208420c2582b6
   files    15ac56667b841b88
 
 scripts/generate_pg_catalog.py

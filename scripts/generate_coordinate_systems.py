@@ -9,28 +9,34 @@ area of use, and the shifts between each datum and WGS 84.
 The definitions come from PROJ's database. Which shifts a datum has, and in
 which order PROJ tries them, comes from its tool projinfo, asked with the
 database alone, so that no shift depends on a grid file that we don't have.
-
-Usage:
-  python3 scripts/generate_coordinate_systems.py --proj-db <proj.db> [--projinfo <command>]
-
-Both are in the packages proj-data and proj-bin of Debian, and in every build
-of PROJ. projinfo has to run with PROJ_DATA naming a directory that holds only
-proj.db; the script makes one unless --projinfo names a command of its own.
+Both are built from the release PROJ_VERSION, once, into
+~/.cache/serenedb-proj/<version>, which takes a C and a C++ compiler, CMake and
+Ninja.
 """
 
-import argparse
+import hashlib
 import json
 import math
 import os
 import re
-import shlex
 import shutil
 import sqlite3
 import subprocess
 import tempfile
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 import generated_from
+
+PROJ_VERSION = "9.9.0"
+SQLITE_VERSION = "3550000"
+SOURCES = (
+    (f"https://download.osgeo.org/proj/proj-{PROJ_VERSION}.tar.gz",
+     "791a0610547eeabb17006cfd49cdbd2034f3240f47ed5e88a1031811f4e2bcf3"),
+    (f"https://www.sqlite.org/2026/sqlite-amalgamation-{SQLITE_VERSION}.zip",
+     "c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782"),
+)
+PROJ = os.path.join(os.path.expanduser("~"), ".cache", "serenedb-proj", PROJ_VERSION)
 
 OUTPUT = os.path.join(generated_from.ROOT, "third_party", "proj-cmake", "iresearch", "utils", "geo",
                       "coordinate_systems.gen.inc")
@@ -140,41 +146,67 @@ def sexagesimal(value):
     return sign * (int(degrees) + int(minutes) / 60 + int(seconds) / 10 ** (len(seconds) - 2) / 3600)
 
 
-class Projinfo:
-    def __init__(self, command, db):
-        self.directory = None
-        self.environment = dict(os.environ)
-        if command is None:
-            self.directory = tempfile.mkdtemp()
-            shutil.copy(db, os.path.join(self.directory, "proj.db"))
-            self.environment["PROJ_DATA"] = self.directory
-            command = "projinfo"
-        self.command = shlex.split(command)
+def unpack(url, sha256, directory):
+    print(f"downloading {url}")
+    with urllib.request.urlopen(url) as response:
+        data = response.read()
+    if hashlib.sha256(data).hexdigest() != sha256:
+        raise SystemExit(f"{url} isn't the file this script was written for")
+    archive = os.path.join(directory, os.path.basename(url))
+    with open(archive, "wb") as handle:
+        handle.write(data)
+    shutil.unpack_archive(archive, directory)
+    return archive.removesuffix(".zip").removesuffix(".tar.gz")
 
-    def close(self):
-        if self.directory:
-            shutil.rmtree(self.directory)
 
-    def run(self, *arguments):
-        result = subprocess.run([*self.command, *arguments, "-o", "PROJJSON"], env=self.environment,
-                                capture_output=True, text=True)
-        decoder = json.JSONDecoder()
-        found, at = [], 0
-        text = "\n" + result.stdout
-        while (at := text.find("\n{", at)) >= 0:
-            value, at = decoder.raw_decode(text, at + 1)
-            found.append(value)
-        return found
+def build_proj():
+    if os.path.exists(PROJ):
+        return
+    os.makedirs(os.path.dirname(PROJ), exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(PROJ)) as directory:
+        proj, sqlite = (unpack(url, sha256, directory) for url, sha256 in SOURCES)
+        made = os.path.join(directory, "made")
+        os.mkdir(made)
 
-    def definition(self, name):
-        found = self.run(name)
-        if len(found) != 1:
-            raise SystemExit(f"projinfo has no definition of {name}")
-        return found[0]
+        def run(*command):
+            subprocess.run(command, check=True, cwd=sqlite)
 
-    def shifts(self, name):
-        found = self.run("-s", name, "-t", WGS84, "--spatial-test", "intersects", "--grid-check", "discard_missing")
-        return [shift for shift in found if "Ballpark" not in shift["name"]]
+        cc = os.environ.get("CC", "cc")
+        run(cc, "-O2", "-c", "sqlite3.c")
+        run("ar", "rcs", "libsqlite3.a", "sqlite3.o")
+        run(cc, "shell.c", "sqlite3.o", "-o", "sqlite3", "-lm", "-ldl", "-lpthread")
+        run("cmake", "-G", "Ninja", "-S", proj, "-B", "proj", "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_SHARED_LIBS=OFF",
+            "-DBUILD_TESTING=OFF", "-DBUILD_APPS=OFF", "-DBUILD_PROJINFO=ON", "-DENABLE_TIFF=OFF", "-DENABLE_CURL=OFF",
+            f"-DEXE_SQLITE3={sqlite}/sqlite3",
+            f"-DSQLite3_INCLUDE_DIR={sqlite}", f"-DSQLite3_LIBRARY={sqlite}/libsqlite3.a")
+        run("cmake", "--build", "proj", "--target", "projinfo", "generate_proj_db")
+        for name in ("bin/projinfo", "data/proj.db"):
+            shutil.copy(os.path.join(sqlite, "proj", name), made)
+        os.rename(made, PROJ)
+
+
+def projinfo(*arguments):
+    result = subprocess.run([os.path.join(PROJ, "projinfo"), *arguments, "-o", "PROJJSON"],
+                            env={**os.environ, "PROJ_DATA": PROJ}, capture_output=True, text=True)
+    decoder = json.JSONDecoder()
+    found, at = [], 0
+    text = "\n" + result.stdout
+    while (at := text.find("\n{", at)) >= 0:
+        value, at = decoder.raw_decode(text, at + 1)
+        found.append(value)
+    return found
+
+
+def definition_of(name):
+    found = projinfo(name)
+    if len(found) != 1:
+        raise SystemExit(f"projinfo has no definition of {name}")
+    return found[0]
+
+
+def shifts_of(name):
+    found = projinfo("-s", name, "-t", WGS84, "--spatial-test", "intersects", "--grid-check", "discard_missing")
+    return [shift for shift in found if "Ballpark" not in shift["name"]]
 
 
 def multiply(a, b):
@@ -433,9 +465,8 @@ DIRECTIONS = {
 
 
 class Generator:
-    def __init__(self, path, projinfo):
-        self.db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-        self.projinfo = projinfo
+    def __init__(self):
+        self.db = sqlite3.connect(f"file:{PROJ}/proj.db?mode=ro", uri=True)
         self.names = Names()
         self.units, self.ellipsoids, self.meridians = Table(), Table(), Table()
         self.datums, self.members, self.axes = Table(), [], Table()
@@ -681,7 +712,7 @@ class Generator:
         flat = [row for row in systems if row["type"] == "geographic 2D"]
         with ThreadPoolExecutor(32) as pool:
             found = dict(zip(((row["auth_name"], row["code"]) for row in flat), pool.map(
-                lambda row: self.projinfo.shifts(f"{row['auth_name']}:{row['code']}"), flat)))
+                lambda row: shifts_of(f"{row['auth_name']}:{row['code']}"), flat)))
         of_datum = {}
         greenwich = {(row["source_crs_auth_name"], row["source_crs_code"]):
                      (row["target_crs_auth_name"], row["target_crs_code"]) for row in rows(
@@ -719,7 +750,7 @@ class Generator:
                                          f" AND auth_name IN ({marks})", *AUTHORITIES)]
         with ThreadPoolExecutor(32) as pool:
             definitions = dict(zip(((row["auth_name"], row["code"]) for row in described), pool.map(
-                lambda row: self.projinfo.definition(f"{row['auth_name']}:{row['code']}"), described)))
+                lambda row: definition_of(f"{row['auth_name']}:{row['code']}"), described)))
         projected_rows = []
         for row in rows(self.db, f"SELECT * FROM projected_crs WHERE auth_name IN ({marks})"
                         " ORDER BY CAST(code AS INTEGER), auth_name", *AUTHORITIES):
@@ -843,15 +874,8 @@ class Generator:
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--proj-db", required=True)
-    parser.add_argument("--projinfo")
-    arguments = parser.parse_args()
-    projinfo = Projinfo(arguments.projinfo, arguments.proj_db)
-    try:
-        text = Generator(arguments.proj_db, projinfo).generate()
-    finally:
-        projinfo.close()
+    build_proj()
+    text = Generator().generate()
     os.makedirs(os.path.dirname(OUTPUT), exist_ok=True)
     with open(OUTPUT, "w", encoding="utf-8") as handle:
         handle.write(text)

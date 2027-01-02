@@ -67,10 +67,11 @@ ALTER SEQUENCE hook_streak RESTART WITH 0 RESTART WITH 1;
 db error: ERROR: conflicting or redundant options
 
 
-statement error
-SELECT TIME(3) '00:00:01' AS reaction_time;
+query
+SELECT TIME(3) '00:00:01.2345' AS reaction_time;
 ----
-db error: ERROR: Type TIME does not allow any modifiers
+reaction_time
+00:00:01.235
 
 
 statement error

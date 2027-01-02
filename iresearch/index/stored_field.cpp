@@ -223,7 +223,7 @@ void StoredField::Locate(uint64_t row, const duckdb::LogicalType& type,
     bounds.stats = &stats;
     if (stats.GetType() != type) {
       bounds.derived =
-        type.id() == duckdb::LogicalTypeId::VARIANT
+        _leaf->Type() == type
           ? duckdb::VariantStats::WrapExtractedFieldAsVariant(
               _leaf->MergedStatistics(), stats)
           : duckdb::CastStatistics::TryPropagate(stats, stats.GetType(), type);

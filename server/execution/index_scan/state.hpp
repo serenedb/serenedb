@@ -611,7 +611,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   bool ahead_projected = false;
   uint64_t ahead_bytes = 0;
   uint32_t ahead_rgs = 0;
-  uint64_t asked_most = 0;
+  uint64_t asked_most_kb = 0;
   std::unique_ptr<std::atomic<UnitMatch>[]> unit_matches;
   std::atomic_uint32_t worker_count{0};
 

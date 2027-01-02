@@ -31,7 +31,9 @@
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/index/stored_field.hpp"
+#include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/io/files/async_memory_governor.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "server/execution/index_scan/plan.hpp"
 #include "server/execution/index_scan/state.hpp"
@@ -338,7 +340,7 @@ void FindAhead(ScanGlobalState& g, ColScanLocalState& l, const Waits& waits) {
     }
     const bool waiting = waits();
     return (waiting || left-- != 0) &&
-           g.asked_kb.load(std::memory_order_relaxed) < g.asked_most &&
+           g.asked_kb.load(std::memory_order_relaxed) < g.asked_most_kb &&
            FindInUnit(g, l, g.units.At(run, i), match, waiting);
   };
   try {
@@ -449,8 +451,12 @@ void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
   if (g.shape == ScanShape::ColScan && !g.ahead_projections.empty() &&
       !g.Ordered() && !g.sampling.do_system_sample && !g.may_stop_early) {
     g.unit_matches = std::make_unique<std::atomic<UnitMatch>[]>(g.units.Size());
-    g.asked_most =
-      g.workers * (g.ahead_projected ? g.ahead_bytes : kMinWorkerAhead) >> 10;
+    const uint64_t most =
+      g.workers * (g.ahead_projected ? g.ahead_bytes : kMinWorkerAhead);
+    const uint64_t room =
+      duckdb::BufferManager::GetBufferManager(context).GetMaxMemory() /
+      duckdb::ManagedAsyncMemoryConfig::MAX_PENDING_MEMORY_LIMIT_DIVISOR;
+    g.asked_most_kb = std::min(most, room) >> 10;
   }
   irs::ColFilterStateCache states;
   SegmentAhead ahead;

@@ -172,3 +172,10 @@ months	years	weeks	hours	days	decades
 1	1	0	1	1	1
 119987	9998	521722	87649415	3652058	999
 NULL	NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT count(*) AS rows, count(*) FILTER (id % 700 = 100 AND days IS NULL AND hours IS NULL AND months IS NULL) AS infinite, count(*) FILTER (id % 700 <> 100 AND (days IS DISTINCT FROM date_diff('day', ts, te) OR hours IS DISTINCT FROM date_diff('hour', ts, te) OR months IS DISTINCT FROM date_diff('month', ts, te))) AS wrong
+FROM (SELECT id, ts, te, date_diff('day', ts, x) AS days, date_diff('hour', ts, x) AS hours, date_diff('month', ts, x) AS months FROM (SELECT id, ts, te, CASE WHEN id % 700 = 100 THEN 'infinity'::TIMESTAMP ELSE te END AS x FROM spans));
+----
+rows	infinite	wrong
+6000	9	0

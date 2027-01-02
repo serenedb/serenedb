@@ -192,6 +192,13 @@ share	infinite	far	total
 
 
 query
+SELECT count(*) AS rows, count(*) FILTER (WHERE id % 700 = 100 AND month = 'infinity' AND day = 'infinity' AND hour IS NULL) AS infinite, count(*) FILTER (WHERE id % 700 <> 100 AND (month IS DISTINCT FROM ts + INTERVAL '1 month' OR day IS DISTINCT FROM ts - INTERVAL '1 day' OR hour IS DISTINCT FROM extract(hour FROM ts))) AS wrong FROM (SELECT id, ts, x + INTERVAL '1 month' AS month, x - INTERVAL '1 day' AS day, extract(hour FROM x) AS hour FROM (SELECT id, ts, CASE WHEN id % 700 = 100 THEN 'infinity' ELSE ts END AS x FROM days) AS q) AS r;
+----
+rows	infinite	wrong
+6000	9	0
+
+
+query
 SELECT count(*) AS rows FROM days WHERE ts >= TIMESTAMP '2020-02-29' - INTERVAL '3 months' AND ts + INTERVAL '1 month' < TIMESTAMP '2020-02-29' + INTERVAL '1 year';
 ----
 rows

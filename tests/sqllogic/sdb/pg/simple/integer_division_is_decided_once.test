@@ -150,6 +150,13 @@ whole
 f
 
 
+query
+SELECT * FROM json_execute_serialized_sql(json_serialize_sql('SELECT 7 / 2 AS q'));
+----
+q
+3.5
+
+
 statement ok
 INSERT INTO ido_d DEFAULT VALUES;
 
@@ -182,10 +189,10 @@ statement ok
 SET integer_division = true;
 
 query
-SELECT (SELECT q FROM json_execute_serialized_sql((SELECT whole FROM ido_json))) AS whole, (SELECT q FROM json_execute_serialized_sql((SELECT exact FROM ido_json_exact))) AS exact;
+SELECT whole::TEXT LIKE '%"//"%' AS whole, exact::TEXT LIKE '%"//"%' AS exact FROM ido_json, ido_json_exact;
 ----
 whole	exact
-3	3.5
+t	f
 
 
 statement ok

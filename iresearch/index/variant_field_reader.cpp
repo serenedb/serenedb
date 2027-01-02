@@ -39,6 +39,8 @@ namespace {
 
 constexpr auto kTyped = duckdb::VariantStats::TYPED_VALUE_INDEX;
 constexpr auto kLeftover = duckdb::VariantStats::UNTYPED_VALUE_INDEX;
+constexpr size_t kUnshredded = 1;
+constexpr size_t kShredded = 2;
 
 bool IsWrapped(const ColumnReader& node) {
   return node.Type().id() == duckdb::LogicalTypeId::STRUCT;
@@ -79,17 +81,28 @@ bool HasLeftovers(const ColumnReader& node) {
 
 }  // namespace
 
-VariantFieldReader::VariantFieldReader(const ColumnReader& column,
-                                       ReadContext& ctx,
-                                       std::span<const std::string_view> keys,
-                                       const duckdb::LogicalType& type,
-                                       duckdb::ClientContext& context,
-                                       SharedVariants& shared)
+bool HasTypedFields(const ColumnReader& column) {
+  bool has_typed = false;
+  if (column.Type().id() == duckdb::LogicalTypeId::VARIANT) {
+    column.VisitSubColumns([&](const ColumnReader::SubColumn& sub) {
+      has_typed |= sub.index == kShredded;
+    });
+  }
+  return has_typed;
+}
+
+VariantFieldReader::VariantFieldReader(
+  const ColumnReader& column, ReadContext& ctx,
+  std::span<const std::string_view> keys, duckdb::StorageIndex field,
+  SharedPart part, const duckdb::LogicalType& type,
+  duckdb::ClientContext& context, SharedColumns& shared)
   : _column{column},
     _ctx{ctx},
     _type{type},
     _context{context},
-    _shared{shared} {
+    _shared{shared},
+    _field{std::move(field)},
+    _part{part} {
   SDB_ASSERT(column.Type().id() == duckdb::LogicalTypeId::VARIANT);
   _path.reserve(keys.size());
   for (const auto key : keys) {
@@ -102,7 +115,7 @@ VariantFieldReader::VariantFieldReader(const ColumnReader& column,
     if (sub.index == 0) {
       return;
     }
-    if (sub.index == 1) {
+    if (sub.index == kUnshredded) {
       if (!_row_groups.empty()) {
         _row_groups.back().end = sub.first_row;
       }
@@ -115,6 +128,29 @@ VariantFieldReader::VariantFieldReader(const ColumnReader& column,
   });
 }
 
+const VariantFieldReader::RowGroup& VariantFieldReader::RowGroupOf(
+  uint64_t row) const {
+  return *std::prev(absl::c_upper_bound(
+    _row_groups, row,
+    [](uint64_t row, const RowGroup& group) { return row < group.begin; }));
+}
+
+FieldBounds VariantFieldReader::BoundsAt(uint64_t row) const {
+  if (_row_groups.empty() || _path.empty()) {
+    return {.window = {.end = _column.RowCount()}};
+  }
+  const auto& group = RowGroupOf(row);
+  FieldBounds bounds{.window = {.begin = group.begin, .end = group.end}};
+  if (group.shredded) {
+    auto stats = duckdb::VariantStats::CreateEmpty(_column.Type());
+    stats.CopyValidity(_column.MergedStatistics());
+    duckdb::VariantStats::SetShreddedStats(stats,
+                                           group.shredded->MergedStatistics());
+    bounds.stats = stats.PushdownExtract(_field);
+  }
+  return bounds;
+}
+
 void VariantFieldReader::Read(const SelectedRows& rows, duckdb::Vector& out,
                               duckdb::idx_t at, bool entire) {
   if (_row_groups.empty()) {
@@ -124,10 +160,7 @@ void VariantFieldReader::Read(const SelectedRows& rows, duckdb::Vector& out,
   for (duckdb::idx_t i = 0; i < rows.count;) {
     const auto first = rows.Row(i);
     if (!_open || first < _open->begin || first >= _open->end) {
-      Open(*std::prev(absl::c_upper_bound(
-        _row_groups, first, [](uint64_t row, const RowGroup& group) {
-          return row < group.begin;
-        })));
+      Open(RowGroupOf(first));
     }
     auto count = rows.count - i;
     if (rows.Row(rows.count - 1) >= _open->end) {
@@ -157,7 +190,7 @@ void VariantFieldReader::Read(const SelectedRows& rows, duckdb::Vector& out,
 
 void VariantFieldReader::Rewind() {
   if (_values) {
-    _state = _values->InitScan(_ctx);
+    _values->Rewind();
   }
 }
 
@@ -165,8 +198,11 @@ void VariantFieldReader::Open(const RowGroup& group) {
   if (_open) {
     _shared.Drop(*_open->unshredded);
   }
+  if (_values && _part == SharedPart::Whole) {
+    _shared.Drop(_values->Column());
+  }
   _open = &group;
-  _values = nullptr;
+  _values.reset();
   if (!group.shredded) {
     return;
   }
@@ -186,20 +222,22 @@ void VariantFieldReader::Open(const RowGroup& group) {
     ++_typed_keys;
   }
   if (_typed_keys < _path.size()) {
-    _values = Leftovers(*node);
+    node = Leftovers(*node);
     _has_leftovers = true;
   } else {
     const auto& typed = TypedValues(*node);
     _has_leftovers = HasLeftovers(*node);
-    _values = _has_leftovers || typed.Type().IsNested() ? node : &typed;
+    if (!_has_leftovers && !typed.Type().IsNested()) {
+      node = &typed;
+    }
   }
-  if (!_values) {
+  if (!node) {
     return;
   }
-  _state = _values->InitScan(_ctx);
+  _values.emplace(*node, _ctx, _shared, _part);
   const auto shredded =
     _typed_keys == _path.size()
-      ? _values->Type()
+      ? node->Type()
       : duckdb::LogicalType::STRUCT(
           {{"typed_value", duckdb::LogicalType::BOOLEAN},
            {"untyped_value_index", duckdb::LogicalType::UINTEGER}});
@@ -223,32 +261,27 @@ void VariantFieldReader::ReadRowGroup(const SelectedRows& rows,
                            .sel = rows.sel,
                            .count = rows.count,
                            .span = rows.span};
-  const auto gather = [&](duckdb::Vector& target, duckdb::idx_t at,
-                          bool entire) {
-    column_internal::GatherSelected(*_values, _state, local.anchor, local.sel,
-                                    local.count, local.span, target, at,
-                                    entire);
-  };
   const bool is_typed = _typed_keys == _path.size();
-  if (is_typed && !_has_leftovers && _values->Type() == _type) {
-    gather(out, at, entire);
+  if (is_typed && !_has_leftovers && _values->Column().Type() == _type) {
+    _values->Read(local, out, at, entire);
     return;
   }
   auto& parts = _parts->Reset();
   auto& entries = duckdb::StructVector::GetEntries(parts);
   if (_has_leftovers) {
+    const auto& unshredded = *_open->unshredded;
     entries[0].Reference(
-      _shared.Read(*_open->unshredded, *_open->unshredded, _ctx, local));
+      _shared.Read(unshredded, unshredded, unshredded.Type(), _ctx, local));
   } else {
     duckdb::ConstantVector::SetNull(entries[0], duckdb::count_t{rows.count});
   }
   if (is_typed) {
-    gather(entries[1], 0, true);
+    _values->Read(local, entries[1], 0, /*entire=*/true);
   } else {
     auto& wrapped = duckdb::StructVector::GetEntries(entries[1]);
     duckdb::ConstantVector::SetNull(wrapped[kTyped],
                                     duckdb::count_t{rows.count});
-    gather(wrapped[kLeftover], 0, true);
+    _values->Read(local, wrapped[kLeftover], 0, /*entire=*/true);
   }
   duckdb::FlatVector::SetSize(parts, rows.count);
   duckdb::Vector variants{duckdb::LogicalType::VARIANT(), nullptr};
@@ -264,8 +297,8 @@ void VariantFieldReader::ReadWhole(const SelectedRows& rows,
                                    duckdb::Vector& out, duckdb::idx_t at,
                                    bool entire) {
   const auto& row_group = _open ? *_open->unshredded : _column;
-  ExtractRest(_shared.Read(row_group, _column, _ctx, rows), 0, rows.count, out,
-              at, entire);
+  ExtractRest(_shared.Read(row_group, _column, _column.Type(), _ctx, rows), 0,
+              rows.count, out, at, entire);
 }
 
 void VariantFieldReader::ExtractRest(const duckdb::Vector& variants,

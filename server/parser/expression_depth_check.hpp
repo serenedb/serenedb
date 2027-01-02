@@ -32,6 +32,9 @@ namespace duckdb {
 struct ExpressionDepthCheck {
   void Verify(const ParsedExpression& expression, idx_t depth = 1);
   void Verify(const QueryNode& query, idx_t depth = 1);
+#ifdef DEBUG
+  void VerifyPartial(ParsedExpression& expression, idx_t depth = 1);
+#endif
 
   idx_t deepest = 0;
 };

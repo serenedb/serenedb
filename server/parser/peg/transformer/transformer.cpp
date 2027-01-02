@@ -88,7 +88,7 @@ void PEGTransformer::VerifyHeight(const ParseResult& parse_result,
                                   ParsedExpression& expr) const {
   DUCKDB_DEBUG_VERIFY_GUARD();
   ExpressionDepthCheck measure;
-  measure.Verify(expr);
+  measure.VerifyPartial(expr);
   if (measure.deepest > height) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),

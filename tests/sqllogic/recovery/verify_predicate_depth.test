@@ -1,0 +1,28 @@
+statement ok
+SET GLOBAL debug_verification = true;
+
+
+query
+SELECT v IS TRUE AS t, v IS NOT FALSE AS nf, v IS UNKNOWN AS u
+FROM (VALUES (true), (false), (NULL)) AS b(v) ORDER BY v DESC NULLS LAST;
+----
+t	nf	u
+t	t	f
+f	f	f
+f	t	t
+
+
+query
+SELECT CASE WHEN x BETWEEN SYMMETRIC 3 AND 1 THEN x ELSE 0 END AS n
+FROM (VALUES (2), (4)) AS a(x) ORDER BY x;
+----
+n
+2
+0
+
+
+query
+SELECT 'ab' LIKE ANY (ARRAY['a%', 'c%']) AS matches, (SELECT 2 BETWEEN 1 AND 3) IS TRUE AS nested;
+----
+matches	nested
+t	t

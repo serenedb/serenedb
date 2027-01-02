@@ -1,0 +1,36 @@
+# groups may nest deeply
+query
+SELECT levels, 'xxaxx' ~ (repeat('(?:a|b', levels) || 'a' || repeat(')', levels)) AS found,
+       regexp_replace('xbbax', repeat('(?:a|b', levels) || 'a' || repeat(')', levels), 'y') AS replaced,
+       regexp_count('xbax', repeat('(?:a|b', levels) || 'a' || repeat(')', levels)) AS matches
+FROM (VALUES (1), (30), (1100)) AS t(levels)
+ORDER BY levels
+----
+levels	found	replaced	matches
+1	t	xbyx	1
+30	t	xyx	1
+1100	t	xyx	1
+
+
+query
+SELECT 'xxaxx' ~ (repeat('(?:a|b', 1100) || 'a' || repeat(')', 1100)) AS found,
+       regexp_replace('xbbax', repeat('(?:a|b', 1100) || 'a' || repeat(')', 1100), 'y') AS replaced
+----
+found	replaced
+t	xyx
+
+
+# and every one of them is an element of the result
+query
+SELECT name, count(*) AS groups, count(g) AS matched, min(g) AS first
+FROM (VALUES ('nested', regexp_match('xxaxx', repeat('(', 100) || 'a' || repeat(')', 100))),
+             ('alternatives', regexp_match('xxaxx', repeat('(a)|', 100) || '(b)')),
+             ('in a row', regexp_match('axx', repeat('(a?)', 100)))) AS t(name, groups),
+     unnest(groups) AS u(g)
+GROUP BY name
+ORDER BY name
+----
+name	groups	matched	first
+alternatives	101	1	a
+in a row	100	100	(empty)
+nested	100	100	a

@@ -247,6 +247,13 @@ t
 text[]
 
 
+query
+SELECT list_transform(split_by_pattern('aé', repeat('(?:a|b', 200000) || '\C' || repeat(')', 200000), group := 0), lambda x: hex(x)) AS bytes;
+----
+bytes
+{61}
+
+
 statement ok
 CREATE TEXT SEARCH DICTIONARY pattern_any_byte AS
     split_by_pattern('\C', group := 0)

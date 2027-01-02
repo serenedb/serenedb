@@ -44,19 +44,23 @@ bool HasCollation(ClientContext& context, const LogicalType& type) {
 
 }  // namespace
 
+bool AgreesOnEqualArgument(ClientContext& context, const Expression& expr,
+                           const LogicalType& column) {
+  const auto type = expr.GetExpressionType();
+  return type == ExpressionType::OPERATOR_IS_NULL ||
+         type == ExpressionType::OPERATOR_IS_NOT_NULL ||
+         ((ComparesArguments(expr) ||
+           !TypeVisitor::EqualValuesCanDiffer(column)) &&
+          !HasCollation(context, column));
+}
+
 bool AgreesOnEqualValues(ClientContext& context, const Expression& expr,
                          std::span<const LogicalType> columns) {
-  const auto type = expr.GetExpressionType();
-  const bool tests_null = type == ExpressionType::OPERATOR_IS_NULL ||
-                          type == ExpressionType::OPERATOR_IS_NOT_NULL;
-  const bool compares = ComparesArguments(expr);
   return ExpressionIterator::AllChild(expr, [&](const Expression& child) {
     if (child.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
       const auto& column = columns
         [downCast<BoundColumnRefExpression>(child).Binding().column_index];
-      return tests_null ||
-             (!HasCollation(context, column) &&
-              (compares || !TypeVisitor::EqualValuesCanDiffer(column)));
+      return AgreesOnEqualArgument(context, expr, column);
     }
     return AgreesOnEqualValues(context, child, columns);
   });

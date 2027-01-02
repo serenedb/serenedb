@@ -23,6 +23,10 @@ class LogicalComparisonJoin;
 class LogicalGet;
 class Optimizer;
 
+bool FilterRemovesNull(
+  Optimizer& optimizer, const Expression& expr,
+  const irs::containers::FlatHashSet<TableIndex>& bindings);
+
 class FilterPushdown {
  public:
   enum class ProjectionMode : uint8_t {

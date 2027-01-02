@@ -67,6 +67,9 @@ class LogicalSetOperation : public LogicalOperator {
   void ResolveTypes() override { types = children[0]->types; }
 };
 
+bool AgreesOnEqualArgument(ClientContext& context, const Expression& expr,
+                           const LogicalType& type);
+
 bool AgreesOnEqualValues(ClientContext& context, const Expression& expr,
                          std::span<const LogicalType> columns);
 

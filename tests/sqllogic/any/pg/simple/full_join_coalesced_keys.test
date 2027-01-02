@@ -1,0 +1,258 @@
+statement ok
+CREATE TABLE l (id INT, k INT);
+
+statement ok
+CREATE TABLE r (id INT, k INT);
+
+statement ok
+INSERT INTO l VALUES (1, 1), (2, 2), (3, NULL);
+
+statement ok
+INSERT INTO r VALUES (10, 1), (20, 4), (30, NULL);
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r ON COALESCE(l.k, 0) = r.k
+WHERE COALESCE(l.k, 0, r.k) = 0
+ORDER BY 1, 2;
+----
+lid	rid
+3	NULL
+NULL	20
+NULL	30
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r ON COALESCE(l.k, -1) = r.k
+WHERE COALESCE(l.k, -1, r.k) BETWEEN 1 AND 4
+ORDER BY 1, 2;
+----
+lid	rid
+1	10
+2	NULL
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r ON l.k = COALESCE(r.k, -1)
+WHERE COALESCE(r.k, -1, l.k) BETWEEN 1 AND 4
+ORDER BY 1, 2;
+----
+lid	rid
+1	10
+NULL	20
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r ON COALESCE(l.k, -1) = r.k
+WHERE COALESCE(l.k, -1, r.k) = 1 OR COALESCE(r.k, l.k, -1) = 4
+ORDER BY 1, 2;
+----
+lid	rid
+1	10
+NULL	20
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r ON l.k = COALESCE(r.k, 0)
+WHERE COALESCE(l.k, r.k, 0) = 0
+ORDER BY 1, 2;
+----
+lid	rid
+3	NULL
+NULL	30
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r ON NULLIF(1, l.k) = r.k
+WHERE COALESCE(NULLIF(1, l.k), r.k) < 2
+ORDER BY 1, 2;
+----
+lid	rid
+2	10
+3	10
+NULL	20
+NULL	30
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r ON ARRAY[l.k] = ARRAY[r.k]
+WHERE (COALESCE(ARRAY[l.k], ARRAY[r.k]))[1] IS NULL
+ORDER BY 1, 2;
+----
+lid	rid
+3	30
+NULL	20
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r ON (l.k IS NULL) = (r.k = 4)
+WHERE COALESCE(l.k IS NULL, r.k = 4)
+ORDER BY 1, 2;
+----
+lid	rid
+3	20
+NULL	30
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r USING (k)
+WHERE k = 1 OR COALESCE(l.id, r.id) = 20
+ORDER BY 1, 2;
+----
+lid	rid
+1	10
+NULL	20
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r USING (k)
+WHERE COALESCE(k = 1, TRUE)
+ORDER BY 1, 2;
+----
+lid	rid
+1	10
+3	NULL
+NULL	30
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r ON l.k = r.k AND l.id < r.id AND (l.id + r.id < 15 OR l.k = r.id)
+WHERE COALESCE(l.id, r.id) > 10
+ORDER BY 1, 2;
+----
+lid	rid
+NULL	20
+NULL	30
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r USING (k)
+WHERE 5 / k >= 2
+ORDER BY 1, 2;
+----
+lid	rid
+1	10
+2	NULL
+
+statement ok
+CREATE TABLE a (aid INT, span INTERVAL, v FLOAT8);
+
+statement ok
+CREATE TABLE b (bid INT, span INTERVAL, v FLOAT8);
+
+statement ok
+INSERT INTO a VALUES (1, '1 month', '-0'), (2, '60 days', 1);
+
+statement ok
+INSERT INTO b VALUES (10, '30 days', '0'), (20, '2 months', 2);
+
+query
+SELECT aid, bid FROM a FULL JOIN b USING (span)
+WHERE span::text LIKE '%mon%'
+ORDER BY 1, 2;
+----
+aid	bid
+1	10
+
+query
+SELECT aid, bid FROM a FULL JOIN b ON a.span = b.span
+WHERE COALESCE(b.span, a.span)::text LIKE '%mon%'
+ORDER BY 1, 2;
+----
+aid	bid
+2	20
+
+query
+SELECT aid, bid FROM a FULL JOIN b USING (v)
+WHERE v::text = '-0'
+ORDER BY 1, 2;
+----
+aid	bid
+1	10
+
+query
+SELECT aid, bid FROM a FULL JOIN b USING (v)
+WHERE v = 0 OR v IS NULL
+ORDER BY 1, 2;
+----
+aid	bid
+1	10
+
+query
+SELECT aid, bid FROM a FULL JOIN b USING (v)
+WHERE v IS NOT NULL
+ORDER BY 1, 2;
+----
+aid	bid
+1	10
+2	NULL
+NULL	20
+
+query
+SELECT x.id AS lid, y.id AS rid
+FROM (SELECT id, k = 1 AS flag FROM l) x
+FULL JOIN (SELECT id, k = 1 AS flag FROM r) y USING (flag)
+WHERE flag;
+----
+lid	rid
+1	10
+
+query
+SELECT k FROM (SELECT k FROM l INTERSECT SELECT k FROM r WHERE abs(k) = 1) s;
+----
+k
+1
+
+query
+SELECT k FROM (SELECT k FROM l INTERSECT SELECT k FROM r) s WHERE abs(k) = 1;
+----
+k
+1
+
+query
+SELECT s FROM (
+    SELECT span::text AS s FROM a
+    INTERSECT SELECT span::text FROM b
+) names WHERE length(s) > 2;
+----
+s
+
+statement ok
+PREPARE show_join(boolean) AS SELECT count(*) AS n FROM l FULL JOIN r USING (k) WHERE $1;
+
+query
+EXECUTE show_join(true);
+----
+n
+5
+
+query
+EXECUTE show_join(NULL);
+----
+n
+0
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l LEFT JOIN r ON l.k = r.k
+WHERE COALESCE(r.k, l.k) = 2
+ORDER BY 1, 2;
+----
+lid	rid
+2	NULL
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l LEFT JOIN r ON l.k = r.k
+WHERE l.id + r.id = 11;
+----
+lid	rid
+1	10
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM (VALUES (1, 1)) l(id, k) LEFT JOIN r ON l.k = r.k
+WHERE CAST(COALESCE(r.k::text, 'missing') AS integer) = 1;
+----
+lid	rid
+1	10

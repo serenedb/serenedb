@@ -12,13 +12,16 @@
 #include <functional>
 #include <span>
 
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
+#include "server/optimizer/optimizer.hpp"
 #include "server/parser/expression_map.hpp"
-#include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression_nullability.hpp"
 #include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/set_operation.hpp"
 
 namespace duckdb {
 
@@ -83,31 +86,8 @@ static std::unique_ptr<Expression> ReplaceIn(
   return expr;
 }
 
-//! True if replacing all the `args` expressions occurring in `expr` with a
-//! fixed constant would make the `expr` a scalar value.
-static bool ExprIsFunctionOnlyOf(const Expression& expr,
-                                 const expression_set_t& args) {
-  auto expr_to_check = expr.Copy();
-
-  ExpressionIterator::EnumerateExpression(
-    expr_to_check, [&](std::unique_ptr<Expression>& sub_expr) {
-      if (ContainsCoalesce(args, *sub_expr)) {
-        auto null_value = std::make_unique<BoundConstantExpression>(
-          Value(sub_expr->GetReturnType()));
-        sub_expr = std::move(null_value);
-      }
-    });
-
-  return expr_to_check->IsScalar();
-}
-
-//! Whenever a filter is of the form `P(coalesce(l, r))` or `P(coalesce(r, l))`
-//! where `P` is some predicate that depends only on `coalesce(l, r)` and there
-//! is a join condition of the form `l = r` where `l` and `r` are join keys for
-//! the left and right table respectively, then pushdown `P(l)` to the left
-//! table, `P(r)` to the right table, and remove the original filter.
 static bool PushDownFiltersOnCoalescedEqualJoinKeys(
-  std::vector<std::unique_ptr<Filter>>& filters,
+  Optimizer& optimizer, std::vector<std::unique_ptr<Filter>>& filters,
   std::vector<JoinCondition>& join_conditions,
   absl::FunctionRef<void(std::unique_ptr<Expression> filter)> pushdown_left,
   absl::FunctionRef<void(std::unique_ptr<Expression> filter)> pushdown_right) {
@@ -140,37 +120,37 @@ static bool PushDownFiltersOnCoalescedEqualJoinKeys(
       continue;
     }
 
-    // occurrences of equivalent coalesce expressions on the same join keys
-    // which need to be replaced if the filter is to be pushed down
     expression_set_t coalesce_exprs_to_replace;
     const JoinCondition* join_cond_ptr = nullptr;
-    bool many_non_equivalent_coalesce_exprs = false;
-
-    ExpressionIterator::EnumerateExpression(filter, [&](Expression& sub_expr) {
-      if (many_non_equivalent_coalesce_exprs ||
-          sub_expr.GetExpressionType() != ExpressionType::OPERATOR_COALESCE) {
-        return;
+    const auto can_push = [&](this const auto& self, const Expression& expr,
+                              const Expression* parent) -> bool {
+      if (expr.GetExpressionType() == ExpressionType::OPERATOR_COALESCE) {
+        const auto it =
+          join_cond_by_coalesced_join_keys.find(FlattenedCoalesce::Of({expr}));
+        if (it != join_cond_by_coalesced_join_keys.end()) {
+          const auto* cond = &it->second.get();
+          if (join_cond_ptr && join_cond_ptr != cond) {
+            return false;
+          }
+          const auto& type = expr.GetReturnType();
+          if (parent && TypeVisitor::EqualValuesCanDiffer(type) &&
+              !AgreesOnEqualArgument(optimizer.context, *parent, type)) {
+            return false;
+          }
+          join_cond_ptr = cond;
+          coalesce_exprs_to_replace.emplace(expr);
+          return true;
+        }
       }
-
-      auto join_cond_it = join_cond_by_coalesced_join_keys.find(
-        FlattenedCoalesce::Of({sub_expr}));
-      if (join_cond_it == join_cond_by_coalesced_join_keys.end()) {
-        return;
-      }
-
-      auto new_join_cond_ptr = &join_cond_it->second.get();
-      if (join_cond_ptr && new_join_cond_ptr != join_cond_ptr) {
-        many_non_equivalent_coalesce_exprs = true;
-        return;
-      }
-
-      join_cond_ptr = new_join_cond_ptr;
-      coalesce_exprs_to_replace.emplace(sub_expr);
-    });
-
-    if (coalesce_exprs_to_replace.empty() ||
-        many_non_equivalent_coalesce_exprs ||
-        !ExprIsFunctionOnlyOf(*filter, coalesce_exprs_to_replace)) {
+      bool leaf = true;
+      return ExpressionIterator::AllChild(expr,
+                                          [&](const Expression& child) {
+                                            leaf = false;
+                                            return self(child, &expr);
+                                          }) &&
+             (!leaf || expr.IsScalar());
+    };
+    if (!can_push(*filter, nullptr) || !join_cond_ptr) {
       continue;
     }
 
@@ -178,11 +158,26 @@ static bool PushDownFiltersOnCoalescedEqualJoinKeys(
                                  join_cond_ptr->GetLHS());
     auto right_filter = ReplaceIn(filter->Copy(), coalesce_exprs_to_replace,
                                   join_cond_ptr->GetRHS());
+    bool recheck = false;
+    const auto safe = [&](const Expression& key, const Expression& pushed) {
+      if (ExpressionBecomesNull(key, [](const auto&) { return true; })) {
+        return true;
+      }
+      recheck = true;
+      return coalesce_exprs_to_replace.size() == 1 &&
+             FilterRemovesNull(optimizer, pushed, filters[i]->bindings);
+    };
+    if (!safe(join_cond_ptr->GetLHS(), *left_filter) ||
+        !safe(join_cond_ptr->GetRHS(), *right_filter)) {
+      continue;
+    }
     pushdown_left(std::move(left_filter));
     pushdown_right(std::move(right_filter));
-    filters.erase(filters.begin() + i);
     has_applied_pushdown = true;
-    i--;
+    if (!recheck) {
+      filters.erase(filters.begin() + i);
+      i--;
+    }
   }
 
   return has_applied_pushdown;
@@ -190,7 +185,8 @@ static bool PushDownFiltersOnCoalescedEqualJoinKeys(
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownOuterJoin(
   std::unique_ptr<LogicalOperator> op) {
-  if (op->type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+  if (filters.empty() ||
+      op->type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
     return FinishPushdown(std::move(op));
   }
 
@@ -200,7 +196,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownOuterJoin(
   FilterPushdown left_pushdown(optimizer, options);
   FilterPushdown right_pushdown(optimizer, options);
   auto has_applied_pushdown = PushDownFiltersOnCoalescedEqualJoinKeys(
-    filters, join.conditions,
+    optimizer, filters, join.conditions,
     [&](std::unique_ptr<Expression> filter) {
       left_pushdown.AddFilter(std::move(filter));
     },

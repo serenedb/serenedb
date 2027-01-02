@@ -39,7 +39,9 @@ struct FourDigitYears {
 
   template<typename T>
   static bool Covers(T first, T second) {
-    return Covers(first) && Covers(second);
+    const bool covers_first = Covers(first);
+    const bool covers_second = Covers(second);
+    return covers_first && covers_second;
   }
 };
 

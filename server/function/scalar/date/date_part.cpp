@@ -304,7 +304,7 @@ struct DatePart {
   }
 
   template<typename OP>
-  struct PartOperator : FourDigitYears {
+  struct PartOperator {
     template<typename TA, typename TR>
     static inline TR Operation(TA input, ValidityMask& mask, idx_t idx,
                                Vector&) {
@@ -339,6 +339,12 @@ struct DatePart {
       requires requires { OP::kWithin; }
     {
       return ExtractTime<OP>(&input->value, count, parts);
+    }
+
+    static bool Covers(timestamp_t input)
+      requires requires { OP::kWithin; }
+    {
+      return FourDigitYears::Covers(input);
     }
 
    private:

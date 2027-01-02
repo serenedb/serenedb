@@ -21,6 +21,7 @@
 #include <utility>
 
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -187,11 +188,11 @@ struct ScalarExecutor {
       return loaded;
     }
 
-    const INPUT_TYPE* Keep(const std::array<bool, BATCH_SIZE>& covered,
+    const INPUT_TYPE* Keep(const std::array<uint8_t, BATCH_SIZE>& uncovered,
                            idx_t size, idx_t row) {
       const auto filler = loaded[row];
       for (idx_t i = 0; i < size; i++) {
-        values[i] = covered[i] ? loaded[i] : filler;
+        values[i] = uncovered[i] ? filler : loaded[i];
       }
       return values.data();
     }
@@ -248,8 +249,9 @@ struct ScalarExecutor {
   }
 
   template<typename ADAPTER, typename... ROWS>
-  static bool CoversMost(const ValidityMask& validity, idx_t count,
-                         ADAPTER& adapter, const ROWS... rows) {
+  IRS_NO_INLINE static bool CoversMost(const ValidityMask& validity,
+                                       idx_t count, ADAPTER& adapter,
+                                       const ROWS... rows) {
     if constexpr (HAS_UNCOVERED_VALUES<ADAPTER>) {
       static constexpr idx_t SAMPLED_ROWS = 32;
       idx_t sampled = 0;
@@ -274,26 +276,27 @@ struct ScalarExecutor {
                                                INPUTS&... inputs) {
     static constexpr idx_t WORD = ValidityMask::BITS_PER_VALUE;
     const auto size = end - begin;
-    std::array<bool, BATCH_SIZE> covered;
+    std::array<uint8_t, BATCH_SIZE> uncovered;
+    for (idx_t i = 0; i < size; i++) {
+      uncovered[i] = !adapter.Covers(inputs.Loaded(i)...);
+    }
+    std::fill(uncovered.begin() + size, uncovered.end(), 0);
     std::array<validity_t, BATCH_SIZE / WORD> left{};
     idx_t left_rows = 0;
     for (idx_t first = 0; first < size; first += WORD) {
-      const auto rows = std::min<idx_t>(WORD, size - first);
-      validity_t uncovered = 0;
-      for (idx_t i = 0; i < rows; i++) {
-        covered[first + i] = adapter.Covers(inputs.Loaded(first + i)...);
-        uncovered |= validity_t(!covered[first + i]) << i;
-      }
-      uncovered &= result_validity.GetValidityEntry((begin + first) / WORD);
-      left[first / WORD] = uncovered;
-      left_rows += std::popcount(uncovered);
+      const auto flags = irs::simd::Load<irs::simd::U8x64>(&uncovered[first]);
+      const auto rows =
+        irs::simd::MoveMask(flags != uint8_t{0}) &
+        result_validity.GetValidityEntry((begin + first) / WORD);
+      left[first / WORD] = rows;
+      left_rows += std::popcount(rows);
     }
     const auto filler = static_cast<idx_t>(
-      std::find(covered.begin(), covered.begin() + size, true) -
-      covered.begin());
+      std::find(uncovered.begin(), uncovered.begin() + size, 0) -
+      uncovered.begin());
     if (left_rows == 0 || filler == size ||
         !AreFew(left_rows, result_validity.CountValid(begin, end)) ||
-        !adapter.Batch(inputs.Keep(covered, size, filler)..., size,
+        !adapter.Batch(inputs.Keep(uncovered, size, filler)..., size,
                        result_data + begin)) {
       return false;
     }
@@ -308,9 +311,11 @@ struct ScalarExecutor {
   }
 
   template<typename RESULT_TYPE, typename ADAPTER, typename... INPUTS>
-  static void ExecuteBatches(RESULT_TYPE* result_data, idx_t count,
-                             ValidityMask& result_validity, ADAPTER& adapter,
-                             INPUTS&&... inputs) {
+  IRS_NO_INLINE static void ExecuteBatches(RESULT_TYPE* result_data,
+                                           idx_t count,
+                                           ValidityMask& result_validity,
+                                           ADAPTER& adapter,
+                                           INPUTS&&... inputs) {
     static_assert(BATCH_SIZE % ValidityMask::BITS_PER_VALUE == 0);
     static constexpr idx_t MAX_REFUSALS = 2;
     static constexpr idx_t FEW_VALUES = BATCH_SIZE / 16;

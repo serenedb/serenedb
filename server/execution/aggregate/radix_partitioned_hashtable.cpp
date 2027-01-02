@@ -492,6 +492,7 @@ struct SixWay {
   bool is_full = false;
   bool asks_all = false;
   bool checks_groups = true;
+  bool in_bytes = false;
   bool is_alone = false;
   double tables = 3;
   idx_t steps = 8;
@@ -503,9 +504,11 @@ static const SixWay& Way() {
     const auto guess = six::guess;
     result.is_off = guess == "off";
     result.is_full = guess.starts_with("full");
-    if (guess.starts_with("early") || result.is_full) {
+    const auto in_bytes = guess.starts_with("bytes");
+    if (guess.starts_with("early") || in_bytes || result.is_full) {
       result.tables =
         std::atof(guess.data() + (result.is_full ? 4 : 5));
+      result.in_bytes = in_bytes;
       if (const auto at = guess.find('/'); at != std::string_view::npos) {
         result.steps = std::atoi(guess.data() + at + 1);
         const auto tail = guess.substr(at);
@@ -1974,8 +1977,18 @@ static std::optional<bool> ManyRowsToCome(ExecutionContext& context,
   const auto read_part = read.ProgressDone();
   const auto rows_to_come =
     static_cast<double>(gstate.stored_rows) * (1 - read_part) / read_part;
+  const auto fills_cache = [&] {
+    const auto rows = LossyNumericCast<idx_t>(
+      rows_to_come / static_cast<double>(partitions));
+    const auto slots = GroupedAggregateHashTable::GetCapacityForCount(rows);
+    const auto bytes =
+      slots * sizeof(ht_entry_t) +
+      (gstate.radix_ht.StoresHashOnly() ? 0 : rows * config.row_width);
+    return static_cast<double>(bytes) > Way().tables * (1 << 20);
+  };
   const auto goes =
-    rows_to_come > many_rows && config.GetRadixBits() < 6 &&
+    (Way().in_bytes ? fills_cache() : rows_to_come > many_rows) &&
+    config.GetRadixBits() < 6 &&
     !(Way().checks_groups && GroupsFitOneTable(gstate, lstate));
   if (goes) {
     six::Note("to come", 2, static_cast<int64_t>(rows_to_come));

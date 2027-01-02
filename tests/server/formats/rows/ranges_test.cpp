@@ -62,6 +62,7 @@ using duckdb::ROW_FIELD_MASK;
 using duckdb::RowBytes;
 using duckdb::RowClaim;
 using duckdb::RowDialect;
+using duckdb::RowIntake;
 using duckdb::RowLexer;
 using duckdb::RowRangeReader;
 using duckdb::RowRanges;
@@ -853,6 +854,51 @@ TEST(RowRangesTest, FailedIntakeReleasesWaitingReaders) {
   ASSERT_FALSE(ranges.ClaimCut(pieces[0], claim));
   idx_t next = DConstants::INVALID_INDEX;
   ASSERT_FALSE(ranges.Claim(next));
+}
+
+TEST(RowRangesTest, ReservedRangeThatIsNeverReadReleasesWaitingReaders) {
+  PlainRowStream source{"{\"a\":1}\n{\"a\":2}\n"};
+  RowRanges ranges{Allocator::DefaultAllocator(), source, 0,
+                   std::numeric_limits<idx_t>::max(), 1 << 20};
+  idx_t pieces[2];
+  for (auto& piece : pieces) {
+    ASSERT_TRUE(ranges.Claim(piece));
+  }
+  RowWindow window{ranges};
+  std::future<bool> reader;
+  {
+    RowIntake intake{window};
+    intake.Reserve(pieces[0]);
+    reader = std::async(std::launch::async, [&] {
+      idx_t at = DConstants::INVALID_INDEX;
+      return ranges.ClaimRead(pieces[1], at);
+    });
+  }
+  ASSERT_FALSE(reader.get());
+  ASSERT_TRUE(ranges.Failed());
+}
+
+TEST(RowRangesTest, IntakeThatPassedItsRangeOnFailsNobody) {
+  const std::string input = "{\"a\":1}\n{\"a\":2}\n";
+  PlainRowStream source{input};
+  RowRanges ranges{Allocator::DefaultAllocator(), source, 0,
+                   std::numeric_limits<idx_t>::max(), 1 << 20};
+  idx_t pieces[2];
+  for (auto& piece : pieces) {
+    ASSERT_TRUE(ranges.Claim(piece));
+  }
+  RowWindow window{ranges};
+  {
+    RowIntake intake{window};
+    intake.Reserve(pieces[0]);
+    ASSERT_EQ(intake.Take(1 << 20, nullptr), RowTurn::TAKEN);
+    ASSERT_EQ(intake.claim.begin, 0);
+    ASSERT_EQ(window.read_to, input.size());
+    intake.Cut(window.read_to);
+    intake.Reserve(pieces[1]);
+    ASSERT_EQ(intake.Take(1 << 20, nullptr), RowTurn::ENDED);
+  }
+  ASSERT_FALSE(ranges.Failed());
 }
 
 }  // namespace

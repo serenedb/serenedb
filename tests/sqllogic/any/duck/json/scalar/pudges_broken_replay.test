@@ -1,0 +1,39 @@
+query
+SELECT tick, json_valid(replay) AS valid,
+       to_json(TRY(json_transform_strict(replay,
+           '{"streak":"INTEGER[2]","pick":"UNION(chat VARCHAR, ping INTEGER)"}'))) AS decoded
+FROM (VALUES
+    (1, '{"streak":[2,0],"pick":{"chat":"Pudge mid"}}'),
+    (2, '{"streak":[2 0],"pick":{"ping":322}}'),
+    (3, '{"streak":[0,1],"pick":{"chat" "Pudge"}}'),
+    (4, '{"streak":{"x":2 "y":1},"pick":{"chat":"mid"}}'),
+    (5, '{"streak":tru,"pick":{"ping":2}}'),
+    (6, '{"streak":[8,1],"pick":tru}'),
+    (7, '{"streak":[8],"pick":{"ping":2}}'),
+    (8, '{"streak":[2,1],"pick":{"ping":322}}')
+) t(tick, replay) ORDER BY tick;
+----
+tick	valid	decoded
+1	t	{"streak":[2,0],"pick":{"chat":"Pudge mid"}}
+2	f	NULL
+3	f	NULL
+4	f	NULL
+5	f	NULL
+6	f	NULL
+7	t	NULL
+8	t	{"streak":[2,1],"pick":{"ping":322}}
+
+query
+SELECT tick, json_valid(callout) AS valid,
+       TRY(json_transform_strict(callout, '"VARCHAR"')) AS caller
+FROM (VALUES (1, '"Pudge"'), (2, '"Riki'), (3, '"Meepo","Meepo"'),
+             (4, ' '), (5, '"Rubick"]'), (6, '"Chinchopa"')) t(tick, callout)
+ORDER BY tick;
+----
+tick	valid	caller
+1	t	Pudge
+2	f	NULL
+3	f	NULL
+4	f	NULL
+5	f	NULL
+6	t	Chinchopa

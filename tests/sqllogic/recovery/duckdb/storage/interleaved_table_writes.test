@@ -47,7 +47,7 @@ loop restart 0 3
 
 onlyif restart>0
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 onlyif restart>0
 statement error

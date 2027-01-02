@@ -5,7 +5,7 @@ statement count 1
 INSERT INTO draft VALUES (1, 'Pudge');
 
 statement ok
-SET sdb_faults = 'checkpoint_abort_before_truncate';
+SET GLOBAL sdb_faults = 'checkpoint_abort_before_truncate';
 
 statement error
 SELECT pg_backup_start('missed_hook');
@@ -14,7 +14,7 @@ db error: ERROR: cannot start a backup: the checkpoint failed: Checkpoint aborte
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement error
 SELECT * FROM pg_backup_stop();

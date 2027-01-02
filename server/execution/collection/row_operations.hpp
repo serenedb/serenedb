@@ -67,7 +67,6 @@ struct RowOperations {
   static void UpdateAggregates(RowOperationsState& state,
                                std::span<AggregateObject> aggregates,
                                AggregateFilterDataSet* filter_set,
-                               const std::vector<idx_t>* filter,
                                Vector& addresses, DataChunk& payload,
                                optional_ptr<ClusteredAggr> clustered,
                                bool skip_addresses);

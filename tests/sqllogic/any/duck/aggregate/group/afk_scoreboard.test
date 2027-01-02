@@ -1,0 +1,34 @@
+statement ok
+SET disabled_optimizers = 'grouping_sets,statistics_propagation';
+
+statement ok
+CREATE TABLE ticks(hero VARCHAR, tick DOUBLE, gold DOUBLE);
+
+statement ok
+CREATE VIEW scoreboard AS
+SELECT hero, grouping(hero) AS total, count(*) AS samples, count(DISTINCT tick) AS minutes,
+       sum(gold) AS bounty,
+       len(lttb(tick, gold, 2) FILTER (WHERE tick <= 2)) AS opening,
+       len(lttb(tick, coalesce(gold, 0), 3) FILTER (WHERE tick > 1)) AS after_spawn
+FROM ticks GROUP BY ROLLUP(hero);
+
+query
+SELECT * FROM scoreboard ORDER BY total, hero;
+----
+hero	total	samples	minutes	bounty	opening	after_spawn
+NULL	1	0	0	NULL	NULL	NULL
+
+statement ok
+INSERT INTO ticks VALUES
+    ('Pudge', 1, 100), ('Riki', 1, NULL), ('Chinchopa', 1, 5),
+    ('Pudge', 2, NULL), ('Riki', 2, NULL), ('Chinchopa', 2, 12),
+    ('Pudge', 3, 222), ('Chinchopa', 3, 1), ('Chinchopa', 4, 2);
+
+query
+SELECT * FROM scoreboard ORDER BY total, hero;
+----
+hero	total	samples	minutes	bounty	opening	after_spawn
+Chinchopa	0	4	4	20	2	3
+Pudge	0	3	3	322	1	2
+Riki	0	2	2	NULL	NULL	1
+NULL	1	9	4	342	2	3

@@ -2,7 +2,7 @@ statement ok
 CREATE TABLE "Pudge hooks" ("order" INTEGER, note VARCHAR);
 
 statement ok
-SET sdb_faults = 'verify_statement_reparse';
+SET GLOBAL sdb_faults = 'verify_statement_reparse';
 
 statement ok
 BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY, DEFERRABLE;
@@ -96,4 +96,4 @@ statement ok
 DETACH DATABASE IF EXISTS "Radiant base";
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

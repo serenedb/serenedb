@@ -79,7 +79,6 @@ void DuckDBTable(benchmark::State& state, const Dataset& data) {
   duckdb::DataChunk groups;
   groups.Initialize(allocator, {duckdb::LogicalType::BIGINT});
   duckdb::DataChunk payload;
-  const std::vector<duckdb::idx_t> filter;
   size_t total = 0;
   for (auto _ : state) {
     duckdb::GroupedAggregateHashTable ht(context, allocator,
@@ -90,7 +89,7 @@ void DuckDBTable(benchmark::State& state, const Dataset& data) {
       std::memcpy(duckdb::FlatVector::GetDataMutable<int64_t>(groups.data[0]),
                   data.keys.data() + row, count * sizeof(int64_t));
       groups.SetChildCardinality(count);
-      ht.AddChunk(groups, payload, filter);
+      ht.AddChunk(groups, payload);
     }
     total = ht.Count();
     benchmark::DoNotOptimize(total);
@@ -107,7 +106,6 @@ void DuckDBSplitTable(benchmark::State& state, const Dataset& data,
   duckdb::DataChunk groups;
   groups.Initialize(allocator, {duckdb::LogicalType::BIGINT});
   duckdb::DataChunk payload;
-  const std::vector<duckdb::idx_t> filter;
   const size_t splits = size_t{1} << split_bits;
   std::vector<std::vector<int64_t>> slices(splits);
   size_t total = 0;
@@ -129,7 +127,7 @@ void DuckDBSplitTable(benchmark::State& state, const Dataset& data,
         std::memcpy(duckdb::FlatVector::GetDataMutable<int64_t>(groups.data[0]),
                     slice.data() + row, count * sizeof(int64_t));
         groups.SetChildCardinality(count);
-        ht.AddChunk(groups, payload, filter);
+        ht.AddChunk(groups, payload);
       }
       total += ht.Count();
     }
@@ -302,6 +300,62 @@ void PackedRows(benchmark::State& state, const Dataset& data) {
   state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * kRows));
 }
 
+template<typename Visit>
+void ForEachChunk(const std::vector<int64_t>& keys, duckdb::DataChunk& groups,
+                  Visit&& visit) {
+  for (size_t row = 0; row < keys.size(); row += STANDARD_VECTOR_SIZE) {
+    const auto count =
+      std::min<size_t>(STANDARD_VECTOR_SIZE, keys.size() - row);
+    groups.Reset();
+    std::memcpy(duckdb::FlatVector::GetDataMutable<int64_t>(groups.data[0]),
+                keys.data() + row, count * sizeof(int64_t));
+    groups.SetChildCardinality(count);
+    visit();
+  }
+}
+
+std::vector<int64_t> KeysAt(size_t held, size_t rows, uint64_t known,
+                            size_t run) {
+  std::vector<int64_t> keys(rows);
+  for (size_t i = 0; i < rows; i++) {
+    const auto pick = Mix(i * 0x9e3779b97f4a7c15ULL);
+    keys[i] = i % run != 0 ? keys[i - 1]
+              : pick % 100 < known
+                ? static_cast<int64_t>(Mix((pick >> 7) % held + 1))
+                : static_cast<int64_t>(Mix(held + i + 1));
+  }
+  return keys;
+}
+
+void LookUpGroups(benchmark::State& state) {
+  static constexpr size_t kLookUps = size_t{1} << 17;
+  const auto slots = size_t{1} << state.range(0);
+  const auto held = slots * state.range(1) / 100;
+  duckdb::Connection con;
+  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  duckdb::DataChunk groups;
+  groups.Initialize(allocator, {duckdb::LogicalType::BIGINT});
+  duckdb::GroupedAggregateHashTable table(*con.context, allocator,
+                                          {duckdb::LogicalType::BIGINT});
+  table.Resize(slots);
+  duckdb::Vector addresses(duckdb::LogicalType::POINTER);
+  std::vector<int64_t> keys(held);
+  for (size_t i = 0; i < held; i++) {
+    keys[i] = static_cast<int64_t>(Mix(i + 1));
+  }
+  ForEachChunk(keys, groups,
+               [&] { table.FindOrCreateGroups(groups, addresses); });
+  keys = KeysAt(held, kLookUps, state.range(2), state.range(3));
+  duckdb::AggregateHTLookupState lookup;
+  duckdb::SelectionVector found(STANDARD_VECTOR_SIZE);
+  for (auto _ : state) {
+    ForEachChunk(keys, groups, [&] {
+      benchmark::DoNotOptimize(table.LookupGroups(groups, lookup, found));
+    });
+  }
+  state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * kLookUps));
+}
+
 int Main(int argc, char** argv) {
   benchmark::Initialize(&argc, argv);
   if (benchmark::ReportUnrecognizedArguments(argc, argv)) {
@@ -330,6 +384,9 @@ int Main(int argc, char** argv) {
       [&data](benchmark::State& state) { Packed(state, data); })
       ->Unit(benchmark::kMillisecond);
   }
+  benchmark::RegisterBenchmark("look_up", LookUpGroups)
+    ->ArgNames({"slots", "full", "known", "run"})
+    ->ArgsProduct({{14, 17}, {10, 30, 40, 50, 60}, {0, 50, 90, 100}, {1, 10}});
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
   sdb::bench::StopEngine();

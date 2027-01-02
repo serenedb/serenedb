@@ -1,0 +1,71 @@
+# strpos, position, split_part, replace and string_to_array over many rows: one needle for all rows and a needle per row, short and long texts beside each other
+
+
+control substitution on
+
+
+statement ok
+CREATE TABLE tsb AS SELECT needle, place, rest, repeat('a', place) || needle || rest AS s FROM (SELECT (ARRAY['ab', 'abc', 'aab', 'abcabcab', 'abcdefghijk'])[(i % 5 + 1)::INTEGER] AS needle, (i * 7 % 90)::INTEGER AS place, repeat('-', (i % 40)::INTEGER) AS rest FROM generate_series(0, 4999) AS t(i)) AS q;
+
+
+query
+SELECT count(*) FILTER (WHERE strpos(s, needle) = place + 1) AS found,
+       count(*) FILTER (WHERE position(needle::BYTEA IN s::BYTEA) = place + 1) AS found_bytes,
+       count(*) FILTER (WHERE split_part(s, needle, 1) = repeat('a', place)) AS first_part,
+       count(*) FILTER (WHERE split_part(s, needle, -1) = rest) AS last_part,
+       count(*) FILTER (WHERE replace(s, needle, '<>') = repeat('a', place) || '<>' || rest) AS replaced,
+       count(*) FILTER (WHERE string_to_array(s, needle) = ARRAY[repeat('a', place), rest]) AS parts
+FROM tsb;
+----
+found	found_bytes	first_part	last_part	replaced	parts
+5000	5000	5000	5000	5000	5000
+
+
+foreach needle ab abc aab abcabcab abcdefghijk
+
+query
+SELECT count(*) FILTER (WHERE strpos(s, '${needle}') = place + 1) AS found,
+       count(*) FILTER (WHERE position('${needle}'::BYTEA IN s::BYTEA) = place + 1) AS found_bytes,
+       count(*) FILTER (WHERE split_part(s, '${needle}', 1) = repeat('a', place)) AS first_part,
+       count(*) FILTER (WHERE split_part(s, '${needle}', -1) = rest) AS last_part,
+       count(*) FILTER (WHERE replace(s, '${needle}', '<>') = repeat('a', place) || '<>' || rest) AS replaced,
+       count(*) FILTER (WHERE string_to_array(s, '${needle}') = ARRAY[repeat('a', place), rest]) AS parts
+FROM tsb WHERE needle = '${needle}';
+----
+found	found_bytes	first_part	last_part	replaced	parts
+1000	1000	1000	1000	1000	1000
+
+
+endloop
+
+
+query
+SELECT needle,
+       count(*) FILTER (WHERE strpos(s, 'abc') = 0) AS missing,
+       count(*) FILTER (WHERE position('abc'::BYTEA IN s::BYTEA) = 0) AS missing_bytes,
+       count(*) FILTER (WHERE split_part(s, 'abc', 1) = s) AS one_part,
+       count(*) FILTER (WHERE replace(s, 'abc', '<>') = s) AS unchanged,
+       count(*) FILTER (WHERE string_to_array(s, 'abc') = ARRAY[s]) AS whole
+FROM tsb GROUP BY needle ORDER BY needle;
+----
+needle	missing	missing_bytes	one_part	unchanged	whole
+aab	1000	1000	1000	1000	1000
+ab	1000	1000	1000	1000	1000
+abc	0	0	0	0	0
+abcabcab	0	0	0	0	0
+abcdefghijk	0	0	0	0	0
+
+
+query
+SELECT count(*) FILTER (WHERE array_length(string_to_array(repeat(s, 3), needle), 1) = 4) AS parts,
+       count(*) FILTER (WHERE split_part(repeat(s, 3), needle, 3) = rest || repeat('a', place)) AS third_part,
+       count(*) FILTER (WHERE split_part(repeat(s, 3), needle, -4) = repeat('a', place)) AS fourth_from_end,
+       count(*) FILTER (WHERE replace(repeat(s, 3), needle, '') = repeat(repeat('a', place) || rest, 3)) AS removed
+FROM tsb;
+----
+parts	third_part	fourth_from_end	removed
+5000	5000	5000	5000
+
+
+statement ok
+DROP TABLE tsb;

@@ -846,7 +846,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
   }
   BoundStatement BindNode(UpdateQueryNode& node);
   BoundStatement BindNode(DeleteQueryNode& node);
-  BoundStatement BindNode(MergeQueryNode& node, bool inserts_checked = false);
+  BoundStatement BindNode(
+    MergeQueryNode& node,
+    const sdb::search::ConflictTarget* upserted = nullptr);
   BoundStatement BindNode(CopyQueryNode& node);
   BoundStatement BindSelectNode(SelectNode& statement,
                                 BoundStatement&& from_table);
@@ -908,7 +910,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
     std::unique_ptr<Expression> condition,
     std::unique_ptr<LogicalOperator> root);
   void PlanSubqueries(std::unique_ptr<Expression>& expr,
-                      std::unique_ptr<LogicalOperator>& root);
+                      std::unique_ptr<LogicalOperator>& root,
+                      const BoundSelectNode* select = nullptr);
   std::unique_ptr<Expression> PlanSubquery(
     BoundSubqueryExpression& expr, std::unique_ptr<LogicalOperator>& root);
   std::unique_ptr<LogicalOperator> PlanLateralJoin(

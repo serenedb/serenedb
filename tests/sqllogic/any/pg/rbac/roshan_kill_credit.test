@@ -1,0 +1,58 @@
+statement ok
+CREATE ROLE roshan_analyst;
+
+
+statement ok
+CREATE TABLE pit_squad (hero INT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE aegis_pickup (holder INT CONSTRAINT kill_credit REFERENCES pit_squad);
+
+
+statement ok
+GRANT SELECT ON pit_squad, aegis_pickup TO roshan_analyst;
+
+
+statement ok
+SET ROLE roshan_analyst;
+
+
+onlyif serenedb
+query
+SELECT (pg_identify_object('pg_constraint'::regclass, oid, 0)).identity AS credit,
+       conpfeqop[1] IS NOT NULL AS has_comparison,
+       (pg_identify_object('pg_operator'::regclass, conpfeqop[1], 0)).type AS operator_type,
+       pg_describe_object('pg_operator'::regclass, conpfeqop[1], 0) AS description
+FROM pg_constraint WHERE conrelid = 'aegis_pickup'::regclass AND conname = 'kill_credit';
+----
+credit	has_comparison	operator_type	description
+kill_credit on public.aegis_pickup	t	NULL	NULL
+
+
+skipif serenedb
+query
+SELECT (pg_identify_object('pg_constraint'::regclass, oid, 0)).identity AS credit,
+       conpfeqop[1] IS NOT NULL AS has_comparison,
+       (pg_identify_object('pg_operator'::regclass, conpfeqop[1], 0)).type AS operator_type,
+       pg_describe_object('pg_operator'::regclass, conpfeqop[1], 0) AS description
+FROM pg_constraint WHERE conrelid = 'aegis_pickup'::regclass AND conname = 'kill_credit';
+----
+credit	has_comparison	operator_type	description
+kill_credit on public.aegis_pickup	t	operator	operator =(integer,integer)
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP TABLE aegis_pickup;
+
+
+statement ok
+DROP TABLE pit_squad;
+
+
+statement ok
+DROP ROLE roshan_analyst;

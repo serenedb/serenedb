@@ -30,6 +30,13 @@
 
 namespace irs::httpfs::azure {
 
+inline constexpr std::string_view kPrefixes[] = {
+  "azure://",
+  "az://",
+  "abfss://",
+  "abfs://",
+};
+
 enum class Service : uint8_t {
   Blob,
   Dfs,

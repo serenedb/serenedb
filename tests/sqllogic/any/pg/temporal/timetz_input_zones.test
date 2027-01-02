@@ -94,6 +94,22 @@ a	b	c
 10:30:00-07	2024-07-01 19:30:00+02	10:30:00
 
 
+statement count 3
+COPY (VALUES ('12:00 Europe/Berlin'), ('2024-07-01 12:00 Mars/Olympus'), ('12:00 MSK'))
+TO '${__TEST_DIR__}/timetz_refused_zones.txt' (FORMAT text)
+
+
+statement count 1
+COPY timetz_zones(a) FROM '${__TEST_DIR__}/timetz_refused_zones.txt' (FORMAT text, ON_ERROR ignore)
+
+
+query
+SELECT a::text AS a FROM timetz_zones WHERE b IS NULL
+----
+a
+12:00:00+03
+
+
 statement ok
 DROP TABLE timetz_zones
 

@@ -13,6 +13,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/parsed_expression.hpp"
 
 namespace duckdb {
@@ -60,6 +61,7 @@ class BetweenExpression : public ParsedExpression {
   template<typename T>
   static std::string ToString(const T& input, const T& lower, const T& upper,
                               bool symmetric = false) {
+    StackDepth::Check();
     return absl::StrCat("(", input.ToString(), " BETWEEN ",
                         symmetric ? "SYMMETRIC " : "", lower.ToString(),
                         " AND ", upper.ToString(), ")");

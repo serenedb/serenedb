@@ -21,7 +21,6 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/variant/utils.hpp"
-#include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -196,6 +195,19 @@ idx_t VariantColumnReader::Read(ColumnReaderInput& input, Vector& result) {
   return value_values;
 }
 
+//! group: {
+//! value: BLOB,
+//! typed_value: <type>
+//! }
+static bool GroupLayoutToType(const LogicalType& group, LogicalType& output) {
+  for (const auto& [name, type] : StructType::GetChildTypes(group)) {
+    if (name == "typed_value") {
+      return VariantColumnReader::TypedValueLayoutToType(type, output);
+    }
+  }
+  return false;
+}
+
 bool VariantColumnReader::TypedValueLayoutToType(const LogicalType& typed_value,
                                                  LogicalType& output) {
   if (!typed_value.IsNested()) {
@@ -212,26 +224,11 @@ bool VariantColumnReader::TypedValueLayoutToType(const LogicalType& typed_value,
         //! An empty key can't be a STRUCT member name
         return false;
       }
-      //! <name>: {
-      //! value: BLOB,
-      //! typed_value: <type>
-      //! }
-      auto& field_children = StructType::GetChildTypes(field);
-      idx_t index = DConstants::INVALID_INDEX;
-      for (idx_t i = 0; i < field_children.size(); i++) {
-        if (field_children[i].first == "typed_value") {
-          index = i;
-          break;
-        }
-      }
-      if (index == DConstants::INVALID_INDEX) {
+      LogicalType child_type;
+      if (!GroupLayoutToType(field, child_type)) {
         //! FIXME: we might be able to just omit this field from the OBJECT,
         //! instead of flat-out failing the conversion No 'typed_value' field,
         //! so we can't assign a structured type to this field at all
-        return false;
-      }
-      LogicalType child_type;
-      if (!TypedValueLayoutToType(field_children[index].second, child_type)) {
         return false;
       }
       children.emplace_back(name, child_type);
@@ -241,25 +238,10 @@ bool VariantColumnReader::TypedValueLayoutToType(const LogicalType& typed_value,
   }
   if (type_id == LogicalTypeId::LIST) {
     //! ARRAY
-    auto& element = ListType::GetChildType(typed_value);
-    //! element: {
-    //! value: BLOB,
-    //! typed_value: <type>
-    //! }
-    auto& element_children = StructType::GetChildTypes(element);
-    idx_t index = DConstants::INVALID_INDEX;
-    for (idx_t i = 0; i < element_children.size(); i++) {
-      if (element_children[i].first == "typed_value") {
-        index = i;
-        break;
-      }
-    }
-    if (index == DConstants::INVALID_INDEX) {
-      //! This *might* be allowed by the spec, it's hard to reason about..
-      return false;
-    }
     LogicalType child_type;
-    if (!TypedValueLayoutToType(element_children[index].second, child_type)) {
+    if (!GroupLayoutToType(ListType::GetChildType(typed_value), child_type)) {
+      //! No 'typed_value' *might* be allowed by the spec, it's hard to reason
+      //! about..
       return false;
     }
     output = LogicalType::LIST(child_type);

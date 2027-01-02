@@ -345,11 +345,8 @@ class KeyComparison final {
     const RelationKey& key, const RelationKey::Computed& part, auto&& over) {
     auto value = over(*part.expression);
     if (key.predicate) {
-      auto kept = std::make_unique<CaseExpression>();
-      kept->CaseChecksMutable().emplace_back(over(*key.predicate),
-                                             std::move(value));
-      kept->ElseMutable() = ConstantExpression::Null();
-      value = std::move(kept);
+      value = std::make_unique<CaseExpression>(
+        over(*key.predicate), std::move(value), ConstantExpression::Null());
     }
     return InBinary(*part.type, std::move(value));
   }
@@ -1031,13 +1028,13 @@ bool Binder::BindConflict(InsertQueryNode& node, const WriteTarget& target,
   }
 
   arbiters = ArbitersOf(View(), conflict, target, named);
+  insert.conflict_target = std::move(named.form);
   if (target.source || conflict.action_type == OnConflictAction::UPDATE) {
     return false;
   }
   if (conflict.action_type == OnConflictAction::NOTHING) {
     if (!arbiters.empty()) {
       insert.action_type = OnConflictAction::NOTHING;
-      insert.conflict_target = std::move(named.form);
     }
     return true;
   }
@@ -1070,6 +1067,7 @@ bool Binder::BindConflict(InsertQueryNode& node, const WriteTarget& target,
   }
   RequireColumns(target, AclMode::Update, updated);
   insert.action_type = OnConflictAction::REPLACE;
+  insert.conflict_target = {};
   for (const auto column : key.columns) {
     insert.conflict_target.columns.push_back(target.columns[column].storage);
   }
@@ -1216,7 +1214,7 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
       if (bases.contains(&node)) {
         bases.try_emplace(merge.get());
       }
-      auto result = BindNode(*merge, true);
+      auto result = BindNode(*merge, &insert->conflict_target);
       bases.erase(merge.get());
       return result;
     }

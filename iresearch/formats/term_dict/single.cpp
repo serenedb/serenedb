@@ -24,7 +24,8 @@
 #include <utility>
 
 #include "iresearch/formats/posting/reader.hpp"
-#include "iresearch/formats/term_dict/cursor.hpp"
+#include "iresearch/formats/term_dict/format.hpp"
+#include "iresearch/formats/term_dict/iterator.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
@@ -33,34 +34,28 @@ namespace irs::term_dict {
 namespace {
 
 template<bool HasPayload>
-class SingleIterator : public SeekTermIterator {
+class SingleIterator
+  : public TermIteratorBase<SingleIterator<HasPayload>, HasPayload> {
+  using Base = TermIteratorBase<SingleIterator, HasPayload>;
+  using typename Base::Position;
+
+  using Base::_payload;
+  using Base::_position;
+  using Base::End;
+  using Base::StandAt;
+
  public:
   explicit SingleIterator(const SingleTermReader& field,
                           byte_type payload = 0) noexcept
-    : _field{&field}, _payload{payload} {
-    if constexpr (HasPayload) {
-      _pay.value = {&_payload, sizeof(_payload)};
-    }
+    : _field{&field} {
+    _payload = payload;
   }
-
-  Attribute* GetMutable(TypeInfo::type_id type) noexcept final {
-    if constexpr (HasPayload) {
-      if (type == irs::Type<PayAttr>::id()) {
-        return &_pay;
-      }
-    }
-    return type == irs::Type<TermAttr>::id() ? &_term : nullptr;
-  }
-
-  bytes_view value() const noexcept final { return _term.value; }
 
   bool next() final {
     if (_position != Position::Before) {
       return End();
     }
-    _position = Position::At;
-    _term.value = _field->min();
-    return true;
+    return StandAt(_field->min());
   }
 
   SeekResult seek_ge(bytes_view target) final {
@@ -69,30 +64,15 @@ class SingleIterator : public SeekTermIterator {
       End();
       return SeekResult::End;
     }
-    _position = Position::At;
-    _term.value = term;
+    StandAt(term);
     return term == target ? SeekResult::Found : SeekResult::NotFound;
-  }
-
-  bool seek(bytes_view target) final {
-    return seek_ge(target) == SeekResult::Found;
   }
 
   const PostingMeta& cookie() const final { return _field->SingleMeta(); }
   PostingPositions positions() const final { return _field->SinglePositions(); }
 
  private:
-  bool End() noexcept {
-    _position = Position::After;
-    _term.value = {};
-    return false;
-  }
-
   const SingleTermReader* _field;
-  TermAttr _term;
-  PayAttr _pay;
-  byte_type _payload;
-  Position _position = Position::Before;
 };
 
 template<typename A>

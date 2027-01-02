@@ -322,7 +322,7 @@ size_t RowSorter::CountUnit(Local& local) const {
     local.points.push_back(
       {_format.SortKeyOf(row_of(begin + count - 1)), count});
   }
-  _known->TryAdd(local.points);
+  _known->Add(local.points);
   return RowsInside(Bound(), rows, row_of);
 }
 
@@ -855,6 +855,17 @@ size_t RowSorter::Merging::RoomFor(duckdb::ClientContext& context,
   AskFor(context, *memory, needed_bytes + bytes);
   const size_t reserved = memory->GetReservation();
   return std::min(bytes, reserved - std::min(reserved, needed_bytes));
+}
+
+size_t RowSorter::Merging::ThreadsThatCollect(
+  duckdb::ClientContext& context) const {
+  constexpr size_t kBlock = duckdb::DEFAULT_BLOCK_ALLOC_SIZE;
+  const size_t limit =
+    duckdb::BufferManager::GetBufferManager(context).GetMaxMemory();
+  const size_t left = limit - std::min<size_t>(limit, needed_bytes);
+  const size_t chunk_bytes = chunk_rows * std::max(row_bytes, output_row_bytes);
+  const size_t pinned = (math::DivCeil64(chunk_bytes, kBlock) + 1) * kBlock;
+  return std::max<size_t>(left / (2 * pinned), 1);
 }
 
 std::vector<KeyRange> RowSorter::Ranges() const {

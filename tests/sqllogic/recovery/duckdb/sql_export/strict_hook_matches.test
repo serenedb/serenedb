@@ -16,7 +16,7 @@ statement ok
 INSERT INTO hooks VALUES (1, 322), (1, NULL), (2, NULL), (NULL, 44), (1, 322);
 
 statement ok
-SET sdb_faults = 'verify_statement_explain_sql_strict';
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
 
 query
 SELECT hero, row_number() OVER () AS pick_number FROM picks ORDER BY slot DESC;
@@ -81,4 +81,4 @@ db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar functi
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

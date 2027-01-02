@@ -12,7 +12,7 @@ SET threads = 4;
 
 
 statement ok
-SET sdb_faults = 'pause_wal_sync';
+SET GLOBAL sdb_faults = 'pause_wal_sync';
 
 
 connection writer
@@ -21,7 +21,7 @@ INSERT INTO pending_append SELECT i FROM generate_series(1, 200000) AS t(i);
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_wal_sync:parked';
+SET GLOBAL sdb_faults = '-pause_wal_sync:parked';
 
 
 connection first
@@ -69,7 +69,7 @@ rows
 
 
 statement ok
-SET sdb_faults = 'pause_wal_sync:release';
+SET GLOBAL sdb_faults = 'pause_wal_sync:release';
 
 
 connection writer

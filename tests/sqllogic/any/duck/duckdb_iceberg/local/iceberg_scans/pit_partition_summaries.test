@@ -1,0 +1,96 @@
+control substitution on
+
+statement ok
+COPY (SELECT 'Roshan' AS hero, 322 AS bounty, '11223344-5566-7788-99aa-bbccddeeff00'::UUID AS "kill""tag")
+TO '${__TEST_DIR__}/pit' (FORMAT iceberg, "format-version" 2);
+
+statement ok
+SET VARIABLE pit = (SELECT content::JSON FROM read_text('${__TEST_DIR__}/pit/metadata/*.metadata.json'));
+
+statement ok
+SET VARIABLE kill = getvariable('pit') -> 'snapshots' -> 0;
+
+statement ok
+COPY (
+    SELECT 1 AS status, (getvariable('kill') ->> 'snapshot-id')::BIGINT AS snapshot_id,
+           1::BIGINT AS sequence_number, 1::BIGINT AS file_sequence_number,
+           {content: 0, file_path: filename, file_format: 'PARQUET',
+            partition: {token: '11223344-5566-7788-99aa-bbccddeeff00'::UUID},
+            record_count: 1::BIGINT, file_size_in_bytes: size::BIGINT} AS data_file
+    FROM read_blob('${__TEST_DIR__}/pit/data/*.parquet')
+) TO '${__TEST_DIR__}/token.avro' (FORMAT avro,
+    METADATA {'schema-id': '0', 'partition-spec-id': '0', 'format-version': '2', 'content': 'data'},
+    FIELD_IDS {status: 0, snapshot_id: 1, sequence_number: 3, file_sequence_number: 4,
+               data_file: {__duckdb_field_id: 2, content: 134, file_path: 100, file_format: 101,
+                           partition: {__duckdb_field_id: 102, token: 1000}, record_count: 103, file_size_in_bytes: 104}});
+
+statement ok
+CREATE VIEW manifests AS
+SELECT 'original' AS layout, manifest_path, manifest_length
+FROM read_avro(getvariable('kill') ->> 'manifest-list')
+UNION ALL
+SELECT 'token', filename, size::BIGINT FROM read_blob('${__TEST_DIR__}/token.avro');
+
+foreach layout original token
+
+statement ok
+COPY (
+    SELECT manifest_path, manifest_length, 0 AS partition_spec_id,
+           0 AS content, 1::BIGINT AS sequence_number, 1::BIGINT AS min_sequence_number,
+           (getvariable('kill') ->> 'snapshot-id')::BIGINT AS added_snapshot_id,
+           [{contains_null: false, lower_bound: unhex('112233445566778899AABBCCDDEEFF00'),
+             upper_bound: unhex('112233445566778899AABBCCDDEEFF00')}] AS partitions
+    FROM manifests WHERE layout = '${layout}'
+) TO '${__TEST_DIR__}/${layout}_list.avro' (FORMAT avro,
+    FIELD_IDS {manifest_path: 500, manifest_length: 501, partition_spec_id: 502, content: 517,
+               sequence_number: 515, min_sequence_number: 516, added_snapshot_id: 503,
+               partitions: {__duckdb_field_id: 507,
+                            list: {__duckdb_field_id: 508, contains_null: 509, lower_bound: 510, upper_bound: 511}}});
+
+endloop
+
+statement ok
+COPY (
+    SELECT encode(json_merge_patch(getvariable('pit'), json_object('snapshots', json_array(
+        json_merge_patch(getvariable('kill'), '{"manifest-list":"${__TEST_DIR__}/original_list.avro"}')
+    )))::VARCHAR)
+) TO '${__TEST_DIR__}/sentry.metadata.json' (FORMAT blob);
+
+statement error
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/sentry.metadata.json') WHERE bounty = 322;
+----
+<REGEX>:^(db error: ERROR: |Invalid Input Error: )Manifest has 1 'field_summary' entries but the referenced partition spec has 0 fields\n$
+
+
+query
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/pit') WHERE bounty = 322;
+----
+hero
+Roshan
+
+foreach transform identity respawn
+
+statement ok
+COPY (
+    SELECT encode(json_merge_patch(getvariable('pit'), to_json({
+        'last-partition-id': 1000,
+        'partition-specs': [{'spec-id': 0, 'fields': [
+            {'field-id': 1000, 'source-id': 3, 'name': 'token', 'transform': '${transform}'}
+        ]}],
+        'snapshots': [json_merge_patch(getvariable('kill'), '{"manifest-list":"${__TEST_DIR__}/token_list.avro"}')]
+    }))::VARCHAR)
+) TO '${__TEST_DIR__}/${transform}.metadata.json' (FORMAT blob);
+
+endloop
+
+query
+SELECT partition_field_name, lower_bound, upper_bound
+FROM iceberg_partition_stats('${__TEST_DIR__}/identity.metadata.json');
+----
+partition_field_name	lower_bound	upper_bound
+token	11223344-5566-7788-99aa-bbccddeeff00	11223344-5566-7788-99aa-bbccddeeff00
+
+statement error
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/respawn.metadata.json');
+----
+<REGEX>:^(db error: ERROR: |Not implemented Error: )Unrecognized transform \('respawn'\)(\n\nLINE 1: [^\n]+\n +\^+)?\n$

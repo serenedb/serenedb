@@ -1,0 +1,38 @@
+# description: A lambda reads its arguments only for the rows that need them, in several steps, and an argument is a CASE
+
+query
+SELECT sum(invoke(lambda x, b: CASE WHEN x % 2 = 0 THEN b WHEN x % 3 = 0 THEN b + 1 ELSE 0 END,
+                  i, CASE WHEN i % 5 = 0 THEN i ELSE 2 * i END)) AS outcome
+FROM range(5000) r(i);
+----
+outcome
+14993332
+
+query
+SELECT i % 7 AS rest, count(*) AS rows, min(kept) AS least, max(kept) AS most
+FROM (SELECT i, invoke(lambda x, b: list_filter([x, x + 1], lambda y: CASE WHEN y % 2 = 0 THEN y > 3 WHEN b THEN true ELSE false END),
+                       i % 7, CASE WHEN i % 7 = 0 THEN NULL ELSE i % 7 < 3 END) AS kept
+      FROM range(5000) r(i)) q
+GROUP BY rest ORDER BY rest;
+----
+rest	rows	least	most
+0	715	{}	{}
+1	715	{1}	{1}
+2	714	{3}	{3}
+3	714	{4}	{4}
+4	714	{4}	{4}
+5	714	{6}	{6}
+6	714	{6}	{6}
+
+query
+SELECT i, invoke(lambda x, accepted: CASE WHEN x = 0 THEN 'zero' WHEN accepted THEN 'more' WHEN NOT accepted THEN 'less' END,
+                 i % 3, 10 / (i % 3) > 5) AS outcome
+FROM range(6) r(i) ORDER BY i;
+----
+i	outcome
+0	zero
+1	more
+2	less
+3	zero
+4	more
+5	less

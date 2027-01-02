@@ -1,0 +1,239 @@
+# A bound on the smallest or largest value of a group also holds for the rows that decide it.
+
+statement ok
+CREATE TABLE hab (k INT, g INT, i INT, d FLOAT8, t TIMESTAMP);
+
+
+statement ok
+INSERT INTO hab VALUES
+	(1, 1, 5, 'NaN', '2026-01-01'), (1, 2, 7, 1, '2026-01-02'), (1, NULL, NULL, NULL, NULL),
+	(2, 1, 9, 'Infinity', 'infinity'), (2, 1, 2, -1, '-infinity'), (2, 2, 0, 0, '2026-03-01'),
+	(3, 1, NULL, NULL, NULL), (3, 2, NULL, NULL, NULL),
+	(4, 3, -3, 'NaN', '2025-12-31'), (4, 3, 100, 'NaN', '2026-06-01'),
+	(NULL, 1, 4, 4, '2026-02-02'), (NULL, 2, 6, 6, '2026-02-03');
+
+
+query
+SELECT k, min(i) AS lowest FROM hab GROUP BY k HAVING min(i) < 5 ORDER BY k;
+----
+k	lowest
+2	0
+4	-3
+NULL	4
+
+
+query
+SELECT k, min(i) AS lowest FROM hab GROUP BY k HAVING 5 >= min(i) ORDER BY k;
+----
+k	lowest
+1	5
+2	0
+4	-3
+NULL	4
+
+
+query
+SELECT k, max(i) AS highest FROM hab GROUP BY k HAVING max(i) > 7 ORDER BY k;
+----
+k	highest
+2	9
+4	100
+
+
+query
+SELECT k, max(i) AS highest FROM hab GROUP BY k HAVING 7 <= max(i) ORDER BY k;
+----
+k	highest
+1	7
+2	9
+4	100
+
+
+# the other direction needs every row of the group
+query
+SELECT k, min(i) AS lowest, max(i) AS highest FROM hab GROUP BY k HAVING min(i) > 0 ORDER BY k;
+----
+k	lowest	highest
+1	5	7
+NULL	4	6
+
+
+query
+SELECT k, min(i) AS lowest FROM hab GROUP BY k HAVING min(i) > 0 ORDER BY k;
+----
+k	lowest
+1	5
+NULL	4
+
+
+query
+SELECT k, max(i) AS highest FROM hab GROUP BY k HAVING max(i) < 10 ORDER BY k;
+----
+k	highest
+1	7
+2	9
+NULL	6
+
+
+query
+SELECT k, min(i) AS lowest FROM hab GROUP BY k HAVING min(i) < 5 AND min(i) > -1 ORDER BY k;
+----
+k	lowest
+2	0
+NULL	4
+
+
+query
+SELECT k, min(i) AS lowest FROM hab GROUP BY k HAVING min(i) = 0 OR min(i) < -1 ORDER BY k;
+----
+k	lowest
+2	0
+4	-3
+
+
+# another aggregate of the group keeps all its rows
+query
+SELECT k, min(i) AS lowest, count(*) AS n, sum(i) AS total FROM hab GROUP BY k HAVING min(i) < 5 ORDER BY k;
+----
+k	lowest	n	total
+2	0	3	11
+4	-3	2	97
+NULL	4	2	10
+
+
+query
+SELECT k, max(i) AS highest FROM hab GROUP BY k HAVING max(i) > 7 AND count(*) > 2 ORDER BY k;
+----
+k	highest
+2	9
+
+
+statement ok
+PREPARE bounded(INT) AS SELECT k, min(i) AS lowest FROM hab GROUP BY k HAVING min(i) < $1 ORDER BY k;
+
+
+query
+EXECUTE bounded(5);
+----
+k	lowest
+2	0
+4	-3
+NULL	4
+
+
+query
+EXECUTE bounded(0);
+----
+k	lowest
+4	-3
+
+
+# NaN is above all other numbers
+query
+SELECT k, max(d) AS highest FROM hab GROUP BY k HAVING max(d) > 'Infinity' ORDER BY k;
+----
+k	highest
+1	NaN
+4	NaN
+
+
+query
+SELECT k, min(d) AS lowest FROM hab GROUP BY k HAVING min(d) <= 'Infinity' ORDER BY k;
+----
+k	lowest
+1	1
+2	-1
+NULL	4
+
+
+query
+SELECT k, max(t) AS latest FROM hab GROUP BY k HAVING max(t) > '2026-05-01' ORDER BY k;
+----
+k	latest
+2	infinity
+4	2026-06-01 00:00:00
+
+
+query
+SELECT k, g, max(i) AS highest FROM hab GROUP BY k, g HAVING max(i) > k + g ORDER BY k, g;
+----
+k	g	highest
+1	1	5
+1	2	7
+2	1	9
+4	3	100
+
+
+query
+SELECT k, max(DISTINCT i) FILTER (WHERE g = 1) AS highest FROM hab GROUP BY k HAVING max(DISTINCT i) FILTER (WHERE g = 1) > 3 ORDER BY k;
+----
+k	highest
+1	5
+2	9
+NULL	4
+
+
+query
+SELECT k, max(i + 1) AS highest FROM hab GROUP BY k HAVING max(i + 1) > 8 ORDER BY k;
+----
+k	highest
+2	10
+4	101
+
+
+query
+SELECT k, g, min(i) AS lowest FROM hab GROUP BY ROLLUP (k, g) HAVING min(i) < 2 ORDER BY k, g, lowest;
+----
+k	g	lowest
+2	2	0
+2	NULL	0
+4	3	-3
+4	NULL	-3
+NULL	NULL	-3
+
+
+query
+SELECT min(i) AS lowest FROM hab HAVING min(i) < 0;
+----
+lowest
+-3
+
+
+query
+SELECT max(i) AS highest FROM hab HAVING max(i) > 100;
+----
+highest
+
+
+# a value that can't be computed is still an error for every group
+statement error
+SELECT k, min(10 / i) FROM hab GROUP BY k HAVING min(10 / i) < 2;
+----
+<REGEX>:(?i).*division by zero.*
+
+
+# but not when a join leaves out the row that it can't be computed for
+statement ok
+CREATE TABLE hab_many AS SELECT i % 7 AS k, 20000 - i AS d FROM generate_series(1, 20000) r(i);
+
+
+query
+SELECT k, max(v) AS highest FROM (SELECT k, 1000 / d AS v FROM hab_many) x CROSS JOIN (SELECT g FROM hab WHERE g * g = 3) y GROUP BY k HAVING max(v) > 1;
+----
+k	highest
+
+
+query
+SELECT k, max(v) AS highest FROM (SELECT k, 100 / i AS v FROM hab WHERE i <> 0) x GROUP BY k HAVING max(v) > 20 ORDER BY k;
+----
+k	highest
+2	50
+NULL	25
+
+
+query
+SELECT k, highest FROM (SELECT k, max(i) AS highest FROM hab GROUP BY k) x WHERE highest > 7 ORDER BY k;
+----
+k	highest
+2	9
+4	100

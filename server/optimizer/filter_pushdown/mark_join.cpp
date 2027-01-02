@@ -9,7 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/planner/expression/operator.hpp"
@@ -39,23 +38,22 @@ void FilterPushdown::SimplifyNullSafeSemiJoinConditions(
         !analyzer.IsNotNull(*join.children[1], cond.GetRHS())) {
       continue;
     }
-    cond =
-      JoinCondition(cond.LeftReference()->Copy(), cond.RightReference()->Copy(),
-                    ExpressionType::COMPARE_EQUAL);
+    cond = JoinCondition(std::move(cond.LeftReference()),
+                         std::move(cond.RightReference()),
+                         ExpressionType::COMPARE_EQUAL);
   }
 }
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownMarkJoin(
-  std::unique_ptr<LogicalOperator> op,
-  irs::containers::FlatHashSet<TableIndex>& left_bindings,
-  irs::containers::FlatHashSet<TableIndex>& right_bindings) {
+  std::unique_ptr<LogicalOperator> op) {
   auto& join = downCast<LogicalJoin>(*op);
   auto& comp_join = downCast<LogicalComparisonJoin>(*op);
   D_ASSERT(join.join_type == JoinType::MARK);
   D_ASSERT(op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
            op->type == LogicalOperatorType::LOGICAL_ASOF_JOIN);
 
-  right_bindings.insert(comp_join.mark_index);
+  JoinTables tables{*op->children[0], *op->children[1]};
+  tables.right.insert(comp_join.mark_index);
   FilterPushdown left_pushdown(optimizer, options);
   FilterPushdown right_pushdown(optimizer, options);
 #ifdef DEBUG
@@ -63,8 +61,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownMarkJoin(
 #endif
   // now check the set of filters
   for (idx_t i = 0; i < filters.size(); i++) {
-    auto side = JoinSide::GetJoinSide(filters[i]->bindings, left_bindings,
-                                      right_bindings);
+    auto side =
+      JoinSide::GetJoinSide(filters[i]->bindings, tables.left, tables.right);
     if (side == JoinSide::LEFT) {
       // bindings match left side: push into left
       left_pushdown.filters.push_back(std::move(filters[i]));

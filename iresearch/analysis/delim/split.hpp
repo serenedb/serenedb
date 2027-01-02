@@ -39,20 +39,28 @@ IRS_FORCE_INLINE void SplitValue(TokenSink& sink, duckdb::string_t value,
   const auto* p = reinterpret_cast<const byte_type*>(value.GetData());
   const size_t size = value.GetSize();
   const auto* const bound = p + size;
-  size_t tok_begin = 0;
   const auto emit = [&](size_t begin, size_t end) IRS_FORCE_INLINE {
-    if (begin == end) {
-      return;
-    }
     sink.EmitSlice<Layout>(
       p, bound, Offs{static_cast<uint32_t>(begin), static_cast<uint32_t>(end)});
   };
+  if constexpr (requires { finder.SplitAtRuns(bytes_view{}, emit); }) {
+    if (finder.Blockable()) {
+      finder.SplitAtRuns(bytes_view{p, size}, emit);
+      return;
+    }
+  }
+  size_t tok_begin = 0;
+  const auto emit_until = [&](size_t end) IRS_FORCE_INLINE {
+    if (tok_begin != end) {
+      emit(tok_begin, end);
+    }
+  };
   finder.ForEachDelim(bytes_view{p, size},
                       [&](size_t pos, size_t len) IRS_FORCE_INLINE {
-                        emit(tok_begin, pos);
+                        emit_until(pos);
                         tok_begin = pos + len;
                       });
-  emit(tok_begin, size);
+  emit_until(size);
 }
 
 template<typename Owner, typename Finder>

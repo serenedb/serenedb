@@ -1,0 +1,53 @@
+control substitution on
+
+system ok
+cd "$__TEST_DIR__" || exit 1
+status=0
+NO_COLOR=1 LC_ALL=C "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch \
+    > draft 2> complaints <<'DRAFT' || status=$?
+.bail auto
+.bail off
+.mode list
+.headers off
+.decimal_sep ,
+.decimal_sep gold
+.decimal_sep
+.thousand_sep space
+.large_number_rendering on
+.progress_bar --add '{align:mid}Invoker'
+.progress_bar --add '{content_align:jungle}Chen'
+.dump --buff-pudge
+.schema pudge chinchopa
+.read courier_dropped_the_patch.sql
+.once --bom '|tr a-z A-Z > all_chat'
+SELECT 'buff Pudge';
+SELECT 'nerf Chen';
+DRAFT
+test "$status" -eq 1
+
+query
+SELECT unnest(string_split(trim(content, chr(10)), chr(10))) AS complaint
+FROM read_text('${__TEST_DIR__}/complaints') ORDER BY complaint;
+----
+complaint
+.decimal_sep SEP must be one byte, "space" or "none"
+Error: Unsupported type jungle for content_align: expected left or right
+Error: Unsupported type mid for align: expected left or right
+Error: cannot open "courier_dropped_the_patch.sql"
+Unknown option "--buff-pudge" on ".dump"
+Usage: .schema ?--indent|--no-indent? ?LIKE-PATTERN?
+
+query
+SELECT decode(content) = chr(65279) || 'BUFF PUDGE' || chr(10) AS sent
+FROM read_blob('${__TEST_DIR__}/all_chat');
+----
+sent
+t
+
+query
+SELECT unnest(string_split(trim(content, chr(10)), chr(10))) AS local_chat
+FROM read_text('${__TEST_DIR__}/draft') ORDER BY local_chat;
+----
+local_chat
+current decimal separator: ,
+nerf Chen

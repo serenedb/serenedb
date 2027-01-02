@@ -15,6 +15,7 @@
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/formats/csv/read_csv.hpp"
 #include "server/formats/csv/sniffer/sniffer.hpp"
 #include "server/formats/multi_file/reader.hpp"
@@ -170,8 +171,7 @@ double CSVFileScan::GetProgressInFile(ClientContext& context) {
       false});
     return progress.done * 100.0;
   }
-  return static_cast<double>(bytes_read.load(std::memory_order_relaxed)) /
-         static_cast<double>(file_size) * 100.0;
+  return Percent(bytes_read.load(std::memory_order_relaxed), file_size);
 }
 
 }  // namespace duckdb

@@ -15,6 +15,8 @@
 #include <absl/synchronization/mutex.h>
 
 #include <mutex>
+#include <string>
+#include <string_view>
 
 #include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/io/buffer/destroy_buffer_upon.hpp"
@@ -61,7 +63,7 @@ struct BlockCopyName {
   //! 32 hex digits
   std::string ToString() const;
   //! Parses what ToString returns, and nothing else
-  static bool TryParse(const std::string& text, BlockCopyName& result);
+  static bool TryParse(std::string_view text, BlockCopyName& result);
 };
 
 class ABSL_CACHELINE_ALIGNED BlockMemory

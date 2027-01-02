@@ -1,0 +1,67 @@
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY names AS split_text_csv(' ') WITH (frequency, position);
+
+statement count 4
+COPY (SELECT * FROM (VALUES
+    (1, 'hook hook hook', 'Pudge', 'tower'),
+    (2, 'hook hook', 'Chinchopa', 'creep'),
+    (3, 'hook', 'Riki', 'rune'),
+    (4, 'pord weather', 'Zeus', 'rampage')
+) t(id, chant, captain, result))
+TO '${__TEST_DIR__}/draft.parquet' (FORMAT parquet);
+
+statement ok
+CREATE VIEW pudge AS SELECT * FROM read_parquet('${__TEST_DIR__}/draft.parquet');
+
+statement ok
+CREATE INDEX drafters ON pudge USING inverted (id, chant names) INCLUDE (captain);
+
+statement ok
+SET disabled_optimizers = 'late_materialization';
+
+statement ok
+SET sdb_faults = 'SearchLookupFault';
+
+query
+SELECT captain FROM drafters WHERE chant @@ ts_phrase('hook') ORDER BY captain;
+----
+captain
+Chinchopa
+Pudge
+Riki
+
+statement error
+SELECT id, result FROM drafters WHERE chant @@ ts_phrase('hook') ORDER BY id;
+----
+db error: ERROR: intentional debug error
+
+
+statement ok
+RESET sdb_faults;
+
+query
+SELECT id, result FROM drafters WHERE chant @@ ts_phrase('hook') ORDER BY id;
+----
+id	result
+1	tower
+2	creep
+3	rune
+
+statement ok
+SET sdb_faults = 'TopKFetchBudget';
+
+query
+SELECT result, captain FROM drafters WHERE chant @@ 'hook'
+ORDER BY bm25(drafters.tableoid) DESC, captain LIMIT 2;
+----
+result	captain
+tower	Pudge
+creep	Chinchopa
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+RESET disabled_optimizers;

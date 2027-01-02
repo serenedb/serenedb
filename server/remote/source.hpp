@@ -45,6 +45,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/sort/order_type.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/instance_directory.hpp"
@@ -55,6 +56,7 @@
 #include "server/catalog/secret/key_value_secret.hpp"
 #include "server/catalog/secret/secrets_of.hpp"
 #include "server/catalog/table_column.hpp"
+#include "server/formats/copy/written_file.hpp"
 #include "server/function/table_function.hpp"
 #include "server/parser/info/write.hpp"
 #include "server/parser/sql_statement.hpp"
@@ -192,8 +194,8 @@ struct RemoteOrder {
   bool operator==(const RemoteOrder&) const = default;
 
   uint32_t column = 0;
-  bool descending = false;
-  bool nulls_first = false;
+  duckdb::OrderType direction = duckdb::OrderType::ASCENDING;
+  duckdb::OrderByNullType nulls = duckdb::OrderByNullType::NULLS_LAST;
 };
 
 struct ReadRequest {
@@ -230,7 +232,10 @@ class RemoteSink {
 
   virtual std::unique_ptr<RemoteSink> Another();
   virtual void Write(duckdb::DataChunk&) { SDB_ASSERT(false); }
-  virtual void Written(duckdb::DataChunk&) { SDB_ASSERT(false); }
+  virtual void Written(
+    std::span<const std::unique_ptr<duckdb::CopyToFileInfo>>) {
+    SDB_ASSERT(false);
+  }
   virtual uint64_t Finish() = 0;
 };
 

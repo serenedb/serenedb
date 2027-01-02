@@ -22,6 +22,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
@@ -152,6 +153,7 @@ const Identifier* LambdaExpression::FindParameter(
 }
 
 std::string LambdaExpression::ToString() const {
+  StackDepth::Check();
   return absl::StrCat(
     "(lambda ",
     absl::StrJoin(

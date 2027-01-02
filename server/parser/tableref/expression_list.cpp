@@ -15,7 +15,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 
 namespace duckdb {
@@ -45,33 +44,6 @@ void ExpressionListRef::VerifyShape(const Deserializer& deserializer) const {
     deserializer.ThrowInvalid(
       "The rows, types and names of a VALUES list differ in length");
   }
-}
-
-bool ExpressionListRef::Equals(const TableRef& other_p) const {
-  if (!TableRef::Equals(other_p)) {
-    return false;
-  }
-  auto& other = downCast<ExpressionListRef>(other_p);
-  return expected_names == other.expected_names &&
-         expected_types == other.expected_types &&
-         absl::c_equal(values, other.values, ParsedExpression::ListEquals);
-}
-
-std::unique_ptr<TableRef> ExpressionListRef::Copy() {
-  // value list
-  auto result = std::make_unique<ExpressionListRef>();
-  for (auto& val_list : values) {
-    std::vector<std::unique_ptr<ParsedExpression>> new_val_list;
-    new_val_list.reserve(val_list.size());
-    for (auto& val : val_list) {
-      new_val_list.push_back(val->Copy());
-    }
-    result->values.push_back(std::move(new_val_list));
-  }
-  result->expected_names = expected_names;
-  result->expected_types = expected_types;
-  CopyProperties(*result);
-  return std::move(result);
 }
 
 }  // namespace duckdb

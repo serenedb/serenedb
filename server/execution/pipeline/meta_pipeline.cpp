@@ -47,18 +47,6 @@ void MetaPipeline::GetMetaPipelines(
   }
 }
 
-MetaPipeline& MetaPipeline::GetLastChild() {
-  if (children.empty()) {
-    return *this;
-  }
-  std::reference_wrapper<const std::vector<std::shared_ptr<MetaPipeline>>>
-    current_children = children;
-  while (!current_children.get().back()->children.empty()) {
-    current_children = current_children.get().back()->children;
-  }
-  return *current_children.get().back();
-}
-
 void MetaPipeline::AddOptionalDependency(Pipeline& pipeline,
                                          Pipeline& dependency) {
   AddPipelineDependency(pipeline, dependency,
@@ -110,36 +98,6 @@ Pipeline& MetaPipeline::CreatePipeline() {
 }
 
 std::vector<std::shared_ptr<Pipeline>> MetaPipeline::AddDependenciesFrom(
-  Pipeline& dependant, const Pipeline& start, const bool including,
-  PipelineDependencyType dependency_type) {
-  // find 'start'
-  auto it = pipelines.begin();
-  for (; !RefersToSameObject(**it, start); it++) {
-  }
-
-  if (!including) {
-    it++;
-  }
-
-  // collect pipelines that were created from then
-  std::vector<std::shared_ptr<Pipeline>> created_pipelines;
-  for (; it != pipelines.end(); it++) {
-    if (RefersToSameObject(**it, dependant)) {
-      // cannot depend on itself
-      continue;
-    }
-    created_pipelines.push_back(*it);
-  }
-
-  // add them to the dependencies
-  for (auto& created_pipeline : created_pipelines) {
-    AddPipelineDependency(dependant, *created_pipeline, dependency_type);
-  }
-
-  return created_pipelines;
-}
-
-std::vector<std::shared_ptr<Pipeline>> MetaPipeline::AddDependenciesFrom(
   Pipeline& dependant, optional_idx previous_idx, idx_t begin,
   PipelineDependencyType dependency_type) {
   std::vector<std::shared_ptr<Pipeline>> dependencies;
@@ -170,23 +128,16 @@ static bool PipelineExceedsThreadCount(Pipeline& pipeline,
 
 void MetaPipeline::AddRecursiveDependencies(
   std::span<const std::shared_ptr<Pipeline>> new_dependencies,
-  const MetaPipeline& last_child, RecursiveDependencyMode dependency_mode,
+  const idx_t first_child, RecursiveDependencyMode dependency_mode,
   DataflowDependencyMode dataflow_mode) {
   if (recursive_cte) {
     return;  // let's not burn our fingers on this for now
   }
 
   std::vector<std::shared_ptr<MetaPipeline>> child_meta_pipelines;
-  this->GetMetaPipelines(child_meta_pipelines, true, false);
-
-  // find the meta pipeline that has the same sink as 'pipeline'
-  auto it = child_meta_pipelines.begin();
-  for (; !RefersToSameObject(last_child, **it); it++) {
+  for (idx_t i = first_child; i < children.size(); i++) {
+    children[i]->GetMetaPipelines(child_meta_pipelines, true, false);
   }
-  D_ASSERT(it != child_meta_pipelines.end());
-
-  // skip over it
-  it++;
 
   // we try to limit the performance impact of these dependencies on smaller
   // workloads, by only adding the dependencies if the source operator can
@@ -194,8 +145,8 @@ void MetaPipeline::AddRecursiveDependencies(
   // CTEs), we always add them regardless, because the ordering is required for
   // correctness, not just performance.
   const auto thread_count = TaskScheduler::QueryThreads(executor.context);
-  for (; it != child_meta_pipelines.end(); it++) {
-    for (auto& pipeline : it->get()->pipelines) {
+  for (auto& child : child_meta_pipelines) {
+    for (auto& pipeline : child->pipelines) {
       if (dependency_mode == RecursiveDependencyMode::RESPECT_PARALLELISM &&
           !PipelineExceedsThreadCount(*pipeline, thread_count)) {
         continue;
@@ -274,7 +225,7 @@ Pipeline& MetaPipeline::CreateUnionPipeline(Pipeline& current,
 }
 
 void MetaPipeline::CreateChildPipeline(Pipeline& current, PhysicalOperator& op,
-                                       Pipeline& last_pipeline) {
+                                       const idx_t begin) {
   // rule 2: 'current' must be fully built (down to the source) before creating
   // the child pipeline
   D_ASSERT(current.source);
@@ -288,7 +239,8 @@ void MetaPipeline::CreateChildPipeline(Pipeline& current, PhysicalOperator& op,
   // that were scheduled between 'current' and now (including 'current') - set
   // them up
   AddPipelineDependency(child_pipeline, current);
-  AddDependenciesFrom(child_pipeline, last_pipeline, false);
+  AddDependenciesFrom(child_pipeline, optional_idx(), begin,
+                      PipelineDependencyType::REQUIRED);
   D_ASSERT(!child_pipeline.GetIntraDependencies().empty());
 }
 

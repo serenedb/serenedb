@@ -110,6 +110,16 @@ TEST(HttpClientTest, RefusesAHostWithALineBreak) {
   EXPECT_EQ(server.Requests(), 0);
 }
 
+TEST(HttpClientTest, HidesTheSignaturesOfAUrlItRefuses) {
+  const auto response = Fetch(
+    {.url = "http://local host/a?part=1&X-Amz-Signature=secret&SIG=secret&"
+            "WebIdentityToken=secret&last"},
+    Fast());
+  EXPECT_EQ(response.error,
+            "URL rejected: http://local host/a?part=1&X-Amz-Signature=REDACTED&"
+            "SIG=REDACTED&WebIdentityToken=REDACTED&last");
+}
+
 TEST(HttpClientTest, KeepsAtMostThePoolCapacityOfIdleConnections) {
   const auto capacity = PoolCapacity();
   SetPoolCapacity(2);
@@ -569,7 +579,7 @@ TEST(HttpClientTest, ReadsOptionsFromSettings) {
     "http_retry_wait_ms = 11",
     "http_retry_backoff = 2",
     "http_keep_alive = false",
-    "enable_curl_server_cert_verification = false",
+    "enable_server_cert_verification = false",
     "ca_cert_file = '/nowhere.pem'",
     "http_proxy = 'http://proxy.local:3128'",
     "http_proxy_username = 'user'",

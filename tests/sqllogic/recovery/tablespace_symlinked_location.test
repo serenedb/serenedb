@@ -33,7 +33,7 @@ VACUUM (FLUSH_TABLE) tsl_t;
 
 skipif pg-wire-extended
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 skipif pg-wire-extended
@@ -43,7 +43,7 @@ SELECT 1;
 
 onlyif pg-wire-extended
 statement error connection closed
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_crash

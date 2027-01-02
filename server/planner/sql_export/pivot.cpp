@@ -194,19 +194,16 @@ LogicalPlanSQLExportResult LogicalPivot::ToSQL(
              Value::INTEGER(NumericCast<int32_t>(target_idx))));
     for (idx_t aggregate_idx = 0; aggregate_idx < aggregate_count;
          aggregate_idx++) {
-      CaseCheck check;
-      check.when_expr = std::make_unique<OperatorExpression>(
-        ExpressionType::OPERATOR_IS_NULL, position->Copy());
-      check.then_expr = std::make_unique<ColumnRefExpression>(
-        LogicalPlanSQLExportHelpers::FieldIdentifier(aggregate_idx),
-        defaults_name);
-      auto expression = std::make_unique<CaseExpression>();
-      expression->CaseChecksMutable().push_back(std::move(check));
-      expression->ElseMutable() =
+      auto expression = std::make_unique<CaseExpression>(
+        std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NULL,
+                                             position->Copy()),
+        std::make_unique<ColumnRefExpression>(
+          LogicalPlanSQLExportHelpers::FieldIdentifier(aggregate_idx),
+          defaults_name),
         call("list_extract",
              LogicalPlanSQLExportHelpers::ChildColumn(
                child.GetValue(), info.group_count + aggregate_idx),
-             position->Copy());
+             position->Copy()));
       expression->SetAlias(LogicalPlanSQLExportHelpers::FieldIdentifier(
         select->select_list.size()));
       select->select_list.push_back(std::move(expression));

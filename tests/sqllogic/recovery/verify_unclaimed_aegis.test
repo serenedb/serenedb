@@ -1,0 +1,44 @@
+statement ok
+SET threads = 2;
+
+statement ok
+SET SESSION enable_optimizer = false;
+
+statement ok
+SET asof_loop_join_threshold = 0;
+
+statement ok
+SET debug_verification = true;
+
+statement ok
+SET sdb_faults = 'verify_progress';
+
+query
+SELECT count(*) AS loot, count(d.tick) AS collected, sum(g.wave) AS total
+FROM range(0) d(tick) ASOF RIGHT JOIN range(4097) g(wave) ON d.tick >= g.wave;
+----
+loot	collected	total
+4097	0	8390656
+
+query
+SELECT count(*) AS no_deaths
+FROM range(0) d(tick) ASOF FULL JOIN range(0) g(wave) ON d.tick >= g.wave;
+----
+no_deaths
+0
+
+query
+SELECT count(*) AS deaths, count(g.wave) AS loot, count(*) FILTER (WHERE g.wave IS NULL) AS lost
+FROM range(4097) d(tick) ASOF LEFT JOIN range(0) g(wave) ON d.tick >= g.wave;
+----
+deaths	loot	lost
+4097	0	4097
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+RESET asof_loop_join_threshold;
+
+statement ok
+RESET enable_optimizer;

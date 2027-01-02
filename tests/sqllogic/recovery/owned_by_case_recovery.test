@@ -22,7 +22,7 @@ CREATE VIEW obcr_w AS SELECT a FROM "OBCR_V";
 
 
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 statement ok
@@ -30,7 +30,7 @@ CREATE TABLE obcr_trigger (x INT);
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

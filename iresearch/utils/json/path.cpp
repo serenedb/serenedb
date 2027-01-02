@@ -297,11 +297,11 @@ static inline const JSONNode* GetPathElement(const JSONNode* val,
     case JSONPathElementType::APPEND:
       // [#] always returns NULL in SQLite
       return nullptr;
-    default:  // LCOV_EXCL_START
+    default:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Invalid JSON path element encountered, call "
                               "JSONCommon::ValidatePath first!"));
-  }  // LCOV_EXCL_STOP
+  }
 }
 
 const JSONNode* JSONCommon::GetPath(const JSONNode* val, const char* ptr,

@@ -6,6 +6,27 @@ control comparemode duckdb
 statement ok
 SET SESSION default_null_order='nulls_first';
 
+query
+SELECT finalize(combine_aggr(piece, 3::BIGINT))
+FROM (SELECT string_agg('x', '|') EXPORT_STATE AS piece) t;
+----
+x|x|x
+
+query
+SELECT length(string_agg(repeat('x', 32), '')),
+       length(string_agg(CASE WHEN i >= 2048 THEN repeat('y', 32) END, '::')),
+       string_agg(i::TEXT, ',') FILTER (WHERE i % 1024 = 0)
+FROM range(4096) t(i);
+----
+131072	69630	0,1024,2048,3072
+
+query
+SELECT string_agg(CASE WHEN i % 2048 = 0 THEN '' END, '|'),
+       string_agg(CASE WHEN i < 0 THEN 'x' END, ',')
+FROM range(4097) t(i);
+----
+||	NULL
+
 # test incorrect usage of STRING_AGG function
 
 statement error

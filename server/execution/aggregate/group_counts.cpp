@@ -346,16 +346,16 @@ GroupCounts::GroupCounts(duckdb::ClientContext& context, const GroupKeys& keys,
     _keys{keys},
     _limit{limit},
     _threads{threads},
+    _held{threads *
+          (duckdb::BufferManager::GetBufferManager(context)
+             .GetBlockAllocSize() +
+           HashRun::kBins * sizeof(uint32_t))},
     _memory{duckdb::TemporaryMemoryManager::Get(context).Register(context)},
     _writers(threads),
     _readers(threads),
     _counters(threads) {
-  const auto block =
-    duckdb::BufferManager::GetBufferManager(context).GetBlockAllocSize();
-  _memory->SetMinimumReservation(threads *
-                                 (block + HashRun::kBins * sizeof(uint32_t)));
-  _memory->SetRemainingSizeAndUpdateReservation(
-    context, _memory->GetMinimumReservation());
+  _memory->SetMinimumReservation(_held);
+  _memory->SetRemainingSizeAndUpdateReservation(context, _held);
 }
 
 HashRunWriter& GroupCounts::NewWriter() {
@@ -502,6 +502,7 @@ uint64_t GroupCounts::TakeBins() {
 void GroupCounts::PlanPasses(uint64_t rows) {
   static constexpr size_t kUsualParts = size_t{1} << 10;
   static constexpr size_t kMostParts = size_t{1} << 14;
+  static constexpr size_t kMostPasses = 8;
   const auto runs =
     static_cast<size_t>(static_cast<double>(_runs) * static_cast<double>(rows) /
                         static_cast<double>(std::max(_rows, uint64_t{1})));
@@ -511,12 +512,11 @@ void GroupCounts::PlanPasses(uint64_t rows) {
                     kMostParts);
   const size_t bytes =
     HashRunDivider::BytesFor(runs, _parts, _joined_bins, _searchers);
-  const size_t held = _memory->GetMinimumReservation();
-  _memory->SetRemainingSizeAndUpdateReservation(_context, held + bytes);
-  const size_t room = _memory->GetReservation() - held;
-  _passes = room >= bytes / _parts
-              ? std::min(std::bit_ceil(math::DivCeil64(bytes, room)), _parts)
-              : _parts;
+  _memory->SetMinimumReservation(_held + bytes / kMostPasses);
+  _memory->SetRemainingSizeAndUpdateReservation(_context, _held + bytes);
+  const size_t room = _memory->GetReservation() - _held;
+  _passes = std::min({std::bit_ceil(math::DivCeil64(bytes, room)), kMostPasses,
+                      _parts});
   _parts /= _passes;
 }
 

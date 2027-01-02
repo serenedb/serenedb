@@ -435,7 +435,8 @@ struct DatePart {
     const auto& info = downCast<ICUDateFunc::BindData>(
       *downCast<BoundFunctionExpression>(state.expr).BindInfo());
     const auto* const zone = info.zone.get();
-    const auto extract = [zone](timestamp_tz_t instant) -> std::optional<TR> {
+    const auto extract = [zone](timestamp_tz_t instant)
+                           IRS_FORCE_INLINE -> std::optional<TR> {
       if (!instant.IsFinite()) {
         return std::nullopt;
       }

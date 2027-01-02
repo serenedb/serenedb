@@ -261,6 +261,8 @@ Rounds the number up. Alias of `ceil`.
 
 Returns `min` if `x` is smaller than `min`, `max` if `x` is larger than `max`, and `x` otherwise. The arguments are converted to their common type, so `clamp` works on any ordered type: numbers, strings, dates, intervals, lists. The result is NULL if any argument is NULL, and it is an error if `min` is larger than `max`. As in comparisons, NaN is larger than every other number.
 
+Intervals compare using 30 days per month and 24 hours per day. If `x` equals a bound, `clamp` keeps the original units of `x`. Adding `30 days` to a date can give a different date from adding `1 month`.
+
 <SqlLogicTest id="reference/sql/functions/numeric/clamp" />
 
 #### `cos(x)`

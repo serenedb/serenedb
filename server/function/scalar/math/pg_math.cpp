@@ -59,6 +59,7 @@
 #include "server/execution/expression/state.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/loader.hpp"
+#include "server/function/scalar/argument_selection.hpp"
 #include "server/function/scalar/date/date_bucket_rewrite.hpp"
 #include "server/function/scalar/date/date_part_reader.hpp"
 #include "server/function/scalar/random/random_state.hpp"
@@ -850,10 +851,15 @@ bool ClampGreater(T left, T right) {
   }
 }
 
+template<typename T, typename R>
+R ClampBetween(T value, T min, T max, R inside, R below, R above) {
+  const auto lower = ClampGreater(min, value) ? below : inside;
+  return ClampGreater(value, max) ? above : lower;
+}
+
 template<typename T>
 T ClampBetween(T value, T min, T max) {
-  const auto lower = ClampGreater(min, value) ? min : value;
-  return ClampGreater(lower, max) ? max : lower;
+  return ClampBetween(value, min, max, value, min, max);
 }
 
 [[noreturn]] void ThrowClampBounds() {
@@ -925,6 +931,7 @@ struct ClampSortKeyState final : duckdb::FunctionLocalState {
   }
 
   duckdb::DataChunk keys;
+  duckdb::ArgumentSelection selection{3};
   duckdb::OrderModifiers modifiers{duckdb::OrderType::ASCENDING,
                                    duckdb::OrderByNullType::NULLS_LAST};
 };
@@ -941,25 +948,21 @@ void ClampSortKeyFunction(duckdb::DataChunk& args,
   auto& local = irs::utils::downCast<ClampSortKeyState>(
     *duckdb::ExecuteFunctionState::GetFunctionState(state));
   local.keys.Reset();
-  auto result_type = duckdb::VectorType::CONSTANT_VECTOR;
   std::array<duckdb::UnifiedVectorFormat, 3> formats;
   for (duckdb::idx_t c = 0; c < formats.size(); ++c) {
-    if (args.data[c].GetVectorType() != duckdb::VectorType::CONSTANT_VECTOR) {
-      result_type = duckdb::VectorType::FLAT_VECTOR;
-    }
     args.data[c].ToUnifiedFormat(formats[c]);
-    duckdb::CreateSortKeyHelpers::CreateExactSortKey(
+    duckdb::CreateSortKeyHelpers::CreateSortKey(
       args.data[c], args.size(), local.modifiers, local.keys.data[c]);
   }
   auto value_keys = local.keys.data[0].Values<duckdb::string_t>();
   auto min_keys = local.keys.data[1].Values<duckdb::string_t>();
   auto max_keys = local.keys.data[2].Values<duckdb::string_t>();
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
-    const auto valid = absl::c_all_of(formats, [&](const auto& format) {
-      return format.validity.RowIsValid(format.sel->get_index(row));
+    const auto missing = absl::c_find_if(formats, [&](const auto& format) {
+      return !format.validity.RowIsValid(format.sel->get_index(row));
     });
-    if (!valid) {
-      duckdb::FlatVector::SetNull(result, row, true);
+    if (missing != formats.end()) {
+      local.selection.winners[row] = missing - formats.begin();
       continue;
     }
     const auto min = min_keys[row].GetValue();
@@ -967,11 +970,10 @@ void ClampSortKeyFunction(duckdb::DataChunk& args,
     if (ClampGreater(min, max)) {
       ThrowClampBounds();
     }
-    duckdb::CreateSortKeyHelpers::DecodeSortKey(
-      ClampBetween(value_keys[row].GetValue(), min, max), result, row,
-      local.modifiers);
+    local.selection.winners[row] =
+      ClampBetween(value_keys[row].GetValue(), min, max, 0, 1, 2);
   }
-  result.SetVectorType(result_type);
+  duckdb::GatherArguments(args, local.selection, result);
 }
 
 std::unique_ptr<duckdb::FunctionData> ClampBind(
@@ -1009,8 +1011,7 @@ std::unique_ptr<duckdb::FunctionData> ClampBind(
   const auto physical_type = type.id() == duckdb::LogicalTypeId::TIME_TZ
                                ? duckdb::PhysicalType::INVALID
                                : type.InternalType();
-  irs::ResolveOr<
-    duckdb::NumericTypes::With<bool, duckdb::string_t>::BoolAsByte>(
+  irs::ResolveOr<duckdb::PrimitiveTypes::BoolAsByte>(
     physical_type,
     [&]<typename T> { function.SetFunctionCallback(ClampFunction<T>); },
     [&] {

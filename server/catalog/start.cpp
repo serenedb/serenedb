@@ -381,7 +381,8 @@ OpenedServer OpenServer(duckdb::FileSystem& fs, const CatalogStart& start) {
   } else if (stored) {
     opened.identity = stored->identity;
     if (opened.owner != OwnerStart::Kept) {
-      Log::StartOver(fs, layout.wal, stored->number);
+      Log::StartOver(fs, layout.wal, stored->number,
+                     stored->covered - stored->begin);
     }
   } else {
     opened.identity = CreateServer(fs, start);

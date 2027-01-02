@@ -185,6 +185,32 @@ def test_a_server_moves_between_wal_directories_after_a_handover_stop(
 
 
 @pytest.mark.faults
+def test_a_server_moves_right_after_a_commit_larger_than_a_wal_file(
+        tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        url = f"s3://bucket/large-{tmp_path.name}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        first = _Server(url, tmp_path / "a", env)
+        try:
+            assert first.wait_ready(), first.output()
+            with first.connect() as conn:
+                conn.execute("CREATE TABLE t (a INT)")
+                conn.execute("INSERT INTO t VALUES (1)")
+                conn.execute(f"COMMENT ON TABLE t IS '{'x' * (17 << 20)}'")
+                conn.execute("SET sdb_faults = 'handover_at_stop'")
+        finally:
+            assert first.stop() == 0, first.output()
+
+        second = _Server(url, tmp_path / "b", env, "--require_existing")
+        try:
+            assert second.wait_ready(), second.output()
+            assert _count(second) == 1
+        finally:
+            assert second.stop() == 0, second.output()
+
+
+@pytest.mark.faults
 def test_an_idle_server_hands_over_without_a_new_snapshot(
         tmp_path: Path) -> None:
     with FakeS3() as fake:

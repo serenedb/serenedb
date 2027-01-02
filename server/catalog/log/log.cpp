@@ -218,8 +218,8 @@ std::unique_ptr<duckdb::FileHandle> CreateChunkFile(duckdb::FileSystem& fs,
   return file;
 }
 
-void FillChunk(duckdb::FileHandle& file) {
-  ZeroFill(file, Log::kChunkHeaderBytes, Log::kChunkBytes);
+void FillChunk(duckdb::FileHandle& file, uint64_t end = Log::kChunkBytes) {
+  ZeroFill(file, Log::kChunkHeaderBytes, end);
   file.Sync();
 }
 
@@ -588,11 +588,12 @@ void Log::Copy(duckdb::FileSystem& fs, const std::string& from,
 }
 
 void Log::StartOver(duckdb::FileSystem& fs, const std::string& dir,
-                    uint64_t number) {
+                    uint64_t number, uint64_t covered_bytes) {
   fs.CreateDirectoryExtended(
     dir, {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .sync = true});
   RemoveLogFiles(fs, dir);
-  FillChunk(*CreateChunkFile(fs, fs.JoinPath(dir, ChunkName(number))));
+  FillChunk(*CreateChunkFile(fs, fs.JoinPath(dir, ChunkName(number))),
+            std::max(kChunkBytes, kChunkHeaderBytes + covered_bytes));
   fs.SyncDirectory(dir);
 }
 
@@ -604,7 +605,7 @@ void Log::Create(duckdb::FileSystem& fs, const std::string& dir,
   const auto write = [&](duckdb::FileHandle& file) {
     WriteRecords(file, header, SegmentsRecord({}), records);
   };
-  StartOver(fs, dir, header.number);
+  StartOver(fs, dir, header.number, 0);
   if (remote) {
     irs::CreateWhole(fs, snapshot, write);
   } else {
@@ -631,7 +632,7 @@ void Log::Restore(duckdb::FileSystem& fs, const std::string& pin,
       WriteRecords(file, header, past.segments, past.records);
     },
     true);
-  StartOver(fs, dir, header.number);
+  StartOver(fs, dir, header.number, header.covered - header.begin);
 }
 
 Log::Log(duckdb::FileSystem& fs, std::string dir, std::string snapshot)

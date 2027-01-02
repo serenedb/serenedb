@@ -27,9 +27,26 @@
 #include "server/function/scalar/list/functions.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/planner/expression_binder.hpp"
 
 namespace duckdb {
 namespace {
+
+std::unique_ptr<FunctionData> KeepKnownTypes(BindScalarFunctionInput& input) {
+  const auto& arguments = input.GetArguments();
+  auto& types = input.GetBoundFunction().GetArguments();
+  for (idx_t i = 0; i < arguments.size(); ++i) {
+    switch (ExpressionBinder::GetExpressionReturnType(*arguments[i]).id()) {
+      case LogicalTypeId::UNKNOWN:
+      case LogicalTypeId::SQLNULL:
+      case LogicalTypeId::STRING_LITERAL:
+        break;
+      default:
+        types[i] = arguments[i]->GetReturnType();
+    }
+  }
+  return nullptr;
+}
 
 template<idx_t ELEMENT>
 std::unique_ptr<Expression> JoinWithElement(
@@ -47,7 +64,8 @@ std::unique_ptr<Expression> JoinWithElement(
 
 ScalarFunction ListAppendFun::GetFunction() {
   const auto element = LogicalType::TEMPLATE("T");
-  ScalarFunction function{{}, LogicalType::LIST(element), nullptr};
+  ScalarFunction function{
+    {}, LogicalType::LIST(element), nullptr, KeepKnownTypes};
   function.GetSignature()
     .AddParameter("list", LogicalType::LIST(element))
     .AddParameter("element", element);
@@ -58,7 +76,8 @@ ScalarFunction ListAppendFun::GetFunction() {
 
 ScalarFunction ListPrependFun::GetFunction() {
   const auto element = LogicalType::TEMPLATE("T");
-  ScalarFunction function{{}, LogicalType::LIST(element), nullptr};
+  ScalarFunction function{
+    {}, LogicalType::LIST(element), nullptr, KeepKnownTypes};
   function.GetSignature()
     .AddParameter("element", element)
     .AddParameter("list", LogicalType::LIST(element));

@@ -1,0 +1,20 @@
+query
+WITH RECURSIVE squad(slot, hp) USING KEY (slot) AS (
+    VALUES (1, 20), (2, 40), (3, 60)
+    UNION
+    SELECT a.slot, least(a.max_hp, s.hp + 25)
+    FROM (
+        WITH RECURSIVE aura(slot, max_hp) AS (
+            VALUES (1, 100)
+            UNION ALL
+            SELECT slot + 1, max_hp + 50 FROM aura WHERE slot < 2
+        )
+        SELECT slot, max_hp FROM aura
+    ) a JOIN recurring.squad s USING (slot)
+)
+SELECT slot, hp FROM squad ORDER BY slot;
+----
+slot	hp
+1	100
+2	150
+3	60

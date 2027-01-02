@@ -190,7 +190,7 @@ They also take a `TIMESTAMPTZ`, a `DATE` and a `TIME`, which counts from midnigh
 
 ### to_timestamp(seconds) {#to_timestampdouble}
 
-Returns the `TIMESTAMPTZ` that many seconds after 1970-01-01 00:00:00 UTC. The seconds can have a fraction.
+Returns the `TIMESTAMPTZ` that many seconds after 1970-01-01 00:00:00 UTC. The seconds can have a fraction. `Infinity` and `-Infinity` give the timestamps `infinity` and `-infinity`.
 
 ### make_timestamp(microseconds)
 
@@ -958,6 +958,8 @@ Set `TimeZone` to a time zone name, and `RESET TimeZone` to go back to the defau
 - `timestamptz AT TIME ZONE zone` returns the wall-clock time in `zone` at that moment, as a `TIMESTAMP`.
 - `date AT TIME ZONE zone` does the same for the start of the day in the session time zone.
 - `timetz AT TIME ZONE zone` returns the same moment as a `TIMETZ` with the offset `zone` has on the current date.
+
+`AT LOCAL` is `AT TIME ZONE` with the session time zone.
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/at_time_zone" />
 

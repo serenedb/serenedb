@@ -184,6 +184,7 @@ These operators and functions work on `BLOB` values. The [text similarity functi
 | :------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | <a href="#arg1--arg2"><code>arg1 &#124;&#124; arg2</code></a> | Concatenates two strings, lists, blobs or bit strings. A `NULL` string, blob or bit string makes the result `NULL`; a `NULL` list counts as an empty one, so a list result is `NULL` only when every input is `NULL`. See also [`concat(arg1, arg2, ...)`](text.md#concatvalue-) and [`list_concat(list1, list2, ...)`](./lists-and-arrays.md#list_concatlist_1--list_n). |
 | [`base64(blob)`](#to_base64blob)                   | Alias for `to_base64`.                                                                                                                                                                                                                  |
+| [`bit_count(blob)`](#bit_countblob)                | Counts the bits set to 1. |
 | [`bit_length(blob)`](#bit_lengthblob)              | Number of bits in `blob`. |
 | [`btrim(blob, bytes)`](#btrimblob-bytes)           | Removes the bytes that occur in `bytes` from both ends of `blob`. |
 | [`decode(blob[, on_error])`](#decodeblob-on_error) | Converts `blob` to `VARCHAR`. The optional `on_error` parameter controls handling of invalid UTF-8: `'strict'` (default, throws error), `'replace'` (replaces invalid characters with `?`), or `'ignore'` (removes invalid characters). |
@@ -220,6 +221,12 @@ These operators and functions work on `BLOB` values. The [text similarity functi
 Concatenates two strings, lists, blobs or bit strings. A `NULL` string, blob or bit string makes the result `NULL`; a `NULL` list counts as an empty one, so a list result is `NULL` only when every input is `NULL`. See also [`concat(arg1, arg2, ...)`](text.md#concatvalue-) and [`list_concat(list1, list2, ...)`](./lists-and-arrays.md#list_concatlist_1--list_n).
 
 <SqlLogicTest id="reference/sql/functions/binary/string_concat_op" />
+
+#### `bit_count(blob)`
+
+Counts the bits of `blob` that are set to 1.
+
+<SqlLogicTest id="reference/sql/functions/binary/blob_bit_count" />
 
 #### `bit_length(blob)`
 

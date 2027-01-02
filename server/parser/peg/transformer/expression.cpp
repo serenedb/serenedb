@@ -1542,6 +1542,14 @@ PEGTransformerFactory::TransformAtTimeZoneExpression(
   return expr;
 }
 
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformAtLocalTail(
+  PEGTransformer& transformer) {
+  std::vector<std::unique_ptr<ParsedExpression>> arguments;
+  arguments.push_back(ConstantExpression::String("TimeZone"));
+  return FunctionExpression::Builtin(Identifier{"current_setting"},
+                                     std::move(arguments));
+}
+
 static std::unique_ptr<ParsedExpression> TransformPrefixOperators(
   PEGTransformer& transformer, ParseResult& parse_result,
   bool locate_operators) {

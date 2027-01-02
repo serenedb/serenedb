@@ -323,6 +323,7 @@ void RegisterIcu(BuiltinFunctions& loader) {
   for (auto& collation : collation::Collator::GetCollations()) {
     add_collation(collation, collation, "");
   }
+  add_collation("unicode", "und", "");
 
   /**
    * This collation function is inpired on the Postgres "ignore_accents":

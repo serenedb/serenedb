@@ -338,3 +338,34 @@ SELECT count(*) AS sequences FROM pg_class WHERE relname = 'idc_named';
 ----
 sequences
 0
+
+# A domain is none of these types
+statement ok
+CREATE DOMAIN idc_number AS INTEGER;
+
+statement error
+CREATE TABLE idc_of_domain (id idc_number GENERATED ALWAYS AS IDENTITY);
+----
+db error: ERROR: identity column type must be smallint, integer, or bigint
+
+
+statement ok
+CREATE TABLE idc_of_domain (id idc_number NOT NULL, n INTEGER GENERATED ALWAYS AS IDENTITY);
+
+statement error
+ALTER TABLE idc_of_domain ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY;
+----
+db error: ERROR: identity column type must be smallint, integer, or bigint
+
+
+statement error
+ALTER TABLE idc_of_domain ALTER COLUMN n TYPE idc_number;
+----
+db error: ERROR: identity column type must be smallint, integer, or bigint
+
+
+statement ok
+DROP TABLE idc_of_domain;
+
+statement ok
+DROP DOMAIN idc_number;

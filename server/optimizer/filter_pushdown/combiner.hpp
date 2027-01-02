@@ -100,9 +100,14 @@ class FilterCombiner {
   };
   struct StoredExpression {
     std::unique_ptr<Expression> expr;
+    idx_t place = 0;
     optional_idx equivalence_set;
     std::vector<ExpressionValueInformation> written_constants;
     ConstantComparisonIndex written_index;
+  };
+  struct RemainingFilter {
+    std::unique_ptr<Expression> expr;
+    idx_t place = 0;
   };
 
   FilterResult AddFilter(Expression& expr);
@@ -148,7 +153,9 @@ class FilterCombiner {
     std::vector<ExpressionValueInformation>& info_list);
 
  private:
-  std::vector<std::unique_ptr<Expression>> remaining_filters;
+  //! The place of the filter that is being added among the written ones
+  idx_t place = 0;
+  std::vector<RemainingFilter> remaining_filters;
 
   irs::containers::NodeHashMap<ExpressionKey<Expression>, StoredExpression>
     stored_expressions;

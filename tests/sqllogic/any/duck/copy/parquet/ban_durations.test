@@ -1,0 +1,30 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT hero, duration, [duration] AS appeals
+    FROM (VALUES ('Pudge', INTERVAL '30 days'),
+                 ('Chinchopa', INTERVAL '1 month'),
+                 ('Lion', INTERVAL '24 hours'),
+                 ('Riki', INTERVAL '31 days')) bans(hero, duration)
+    CROSS JOIN range(1024)
+) TO '${__TEST_DIR__}/bans.parquet'
+(FORMAT PARQUET, ROW_GROUP_SIZE 2048, DICTIONARY_SIZE_LIMIT 1000, BLOOM_FILTER_FALSE_POSITIVE_RATIO 0.0001);
+
+query
+SELECT hero, count(*) AS reports FROM read_parquet('${__TEST_DIR__}/bans.parquet')
+WHERE normalized_interval(duration) IN (INTERVAL '1 month', INTERVAL '1 day')
+GROUP BY hero ORDER BY hero;
+----
+hero	reports
+Chinchopa	1024
+Lion	1024
+Pudge	1024
+
+query
+SELECT hero, count(*) AS appeals FROM read_parquet('${__TEST_DIR__}/bans.parquet')
+WHERE normalized_interval(appeals[1]) IN (INTERVAL '1 month 1 day', INTERVAL '2 months')
+GROUP BY hero ORDER BY hero;
+----
+hero	appeals
+Riki	1024

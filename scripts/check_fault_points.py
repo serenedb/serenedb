@@ -98,7 +98,6 @@ KNOWN_UNTESTED_SOURCE_FAULTS = {
     # Crash before the drop-task wipes the sequence counter; recovery test pending.
     "crash_before_seq_counter_wipe",
     # Armed only by DuckDB's C++ tests, which wait for their port: #2984 and #2988.
-    "async_write_failure_completed",
     "commit_appended",
 }
 

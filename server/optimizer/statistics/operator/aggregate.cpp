@@ -710,6 +710,9 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
     !aggr.groups.empty() &&
     absl::c_none_of(aggr.grouping_sets,
                     [](const GroupingSet& set) { return set.empty(); });
+  const bool reads_no_rows =
+    aggr.groups.empty() &&
+    aggr.children[0]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT;
   for (idx_t aggregate_idx = 0; aggregate_idx < aggr.expressions.size();
        aggregate_idx++) {
     auto& expr = aggr.expressions[aggregate_idx];
@@ -717,6 +720,12 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
     auto stats = PropagateExpression(expr);
     if (!stats) {
       continue;
+    }
+    if (reads_no_rows &&
+        expr->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE &&
+        ReturnsInputValue(downCast<BoundAggregateExpression>(*expr))) {
+      stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
+      stats->Set(StatsInfo::CANNOT_HAVE_VALID_VALUES);
     }
     if (groups_have_rows &&
         expr->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE) {

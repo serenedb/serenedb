@@ -50,6 +50,7 @@
 #include "server/catalog/transaction.hpp"
 #include "server/execution/dml/table_rewrite.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/tableref/base_table.hpp"
@@ -359,6 +360,12 @@ std::unique_ptr<Expression> BindCheck(Binder& binder, const Object& table,
                               RowBinder::kCheck);
 }
 
+bool TakesTypeOfColumn(const ParsedExpression& value) {
+  return value.GetExpressionClass() == ExpressionClass::CONSTANT &&
+         downCast<ConstantExpression>(value).GetLiteral().kind ==
+           LiteralKind::STRING;
+}
+
 class TableAlteration final {
  public:
   TableAlteration(Binder& binder, Change& draft, const Object& before)
@@ -621,6 +628,11 @@ class TableAlteration final {
     }
     if (set.type) {
       RequireCast(column, type, set.expression.get());
+    }
+    if (column.value && column.type.id() != LogicalTypeId::VARCHAR &&
+        TakesTypeOfColumn(*column.value)) {
+      _table.SetValue(column,
+                      CastExpression{column.type, column.value->Copy()});
     }
     if (column.identity != Column::Identity::None) {
       sdb::catalog::RequireIdentityType(type);
@@ -1075,7 +1087,7 @@ class TableAlteration final {
     for (const auto& spec : sdb::search::KeysOf(
            sdb::ConnectionContext::Get(_context).View().VersionOf(oid),
            after.As<TableDefinition>(), oid)) {
-      if (!absl::c_linear_search(wanted, spec.oid)) {
+      if (!spec.validated || !absl::c_linear_search(wanted, spec.oid)) {
         continue;
       }
       if (spec.kind == sdb::search::KeyKind::Unique) {
@@ -1091,9 +1103,7 @@ class TableAlteration final {
     std::vector<Oid> keys;
     for (const auto& constraint : Definition().constraints) {
       if (!IsOld(constraint.oid)
-            ? constraint.IsKey() ||
-                (constraint.type == Constraint::Type::Foreign &&
-                 constraint.validated)
+            ? constraint.IsKey() || constraint.type == Constraint::Type::Foreign
             : constraint.type == Constraint::Type::Foreign &&
                 absl::c_linear_search(_validated, constraint.oid)) {
         keys.push_back(constraint.oid);

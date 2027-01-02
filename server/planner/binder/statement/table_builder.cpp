@@ -250,7 +250,9 @@ void TableBuilder::AddSequence(Column& column, const Identifier& name,
   RequireNewName();
   const auto& table = _table.header;
   const auto oid = NewOid();
-  options.type = column.type;
+  if (!options.type) {
+    options.type = column.type;
+  }
   auto definition = std::make_shared<sdb::catalog::SequenceDefinition>(
     sdb::catalog::NewSequence(options));
   definition->table = table.oid;

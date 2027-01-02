@@ -161,7 +161,8 @@ bool Pipeline::ReadsInOrder() const {
 }
 
 bool Pipeline::SupportsParallelism() const {
-  return sink->ParallelSink() && source->ParallelSource() &&
+  return !executor.IsDriverOnly() && sink->ParallelSink() &&
+         source->ParallelSource() &&
          absl::c_all_of(operators, [](const PhysicalOperator& op) {
            return op.ParallelOperator();
          });

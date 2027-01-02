@@ -71,6 +71,18 @@ class BestNValues {
     return size == n && !COMPARATOR::Operation(key, worst);
   }
 
+  template<idx_t COUNT>
+  bool RejectsAll(const K* keys) const {
+    if (IsEmpty() || size != n) {
+      return false;
+    }
+    bool has_better = false;
+    for (idx_t i = 0; i < COUNT; i++) {
+      has_better |= COMPARATOR::Operation(keys[i], worst);
+    }
+    return !has_better;
+  }
+
   void Insert(ArenaAllocator& allocator, const K& key, const V& value = V()) {
     D_ASSERT(IsInitialized() && !Rejects(key));
     if (size != n && size == allocated) {
@@ -282,6 +294,16 @@ struct MinMaxWidenedValueOrNull : MinMaxFixedValueOrNull<int64_t, NULLS_LAST> {
   }
 };
 
+template<typename KEY>
+const KEY* KeysForBlocks(const UnifiedVectorFormat& keys) {
+  if constexpr (std::is_integral_v<KEY> && !std::is_same_v<KEY, bool>) {
+    if (!keys.sel->IsSet()) {
+      return UnifiedVectorFormat::GetData<KEY>(keys);
+    }
+  }
+  return nullptr;
+}
+
 //------------------------------------------------------------------------------
 // MinMaxN Operation (common for both ArgMinMaxN and MinMaxN)
 //------------------------------------------------------------------------------
@@ -377,13 +399,29 @@ struct MinMaxNOperation {
   template<typename STATE, typename ROWS>
   static void ClusterUpdate(Vector inputs[], AggregateInputData& aggr_input,
                             idx_t, const ClusteredAggr& clustered, idx_t) {
+    static constexpr idx_t BLOCK = 16;
     ROWS rows(inputs, aggr_input);
-    for (const auto& run : clustered.runs()) {
-      auto& state = *reinterpret_cast<STATE*>(run.state);
-      for (idx_t i = 0; i < run.count; i++) {
-        rows.Insert(state, run.sel ? run.sel[i] : i);
+    const auto* const keys = KeysForBlocks<typename ROWS::KEY>(rows.keys);
+    clustered.VisitRuns([&](data_ptr_t state_ptr, const auto& run) {
+      auto& state = *reinterpret_cast<STATE*>(state_ptr);
+      idx_t i = 0;
+      if constexpr (std::remove_cvref_t<decltype(run)>::CONSECUTIVE) {
+        bool had_better = false;
+        for (; keys && i + BLOCK <= run.count; i += BLOCK) {
+          if (!had_better &&
+              state.best.template RejectsAll<BLOCK>(keys + run[i])) {
+            continue;
+          }
+          had_better = !had_better;
+          for (idx_t row = run[i]; row < run[i] + BLOCK; row++) {
+            rows.Insert(state, row);
+          }
+        }
       }
-    }
+      for (; i < run.count; i++) {
+        rows.Insert(state, run[i]);
+      }
+    });
   }
 
   template<typename STATE, typename ROWS, typename FUNCTION>

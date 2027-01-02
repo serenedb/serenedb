@@ -1,0 +1,32 @@
+statement ok
+CREATE TABLE bolts(hero TEXT, charge FLOAT8, shield FLOAT8, burst FLOAT8, cooldown FLOAT8);
+
+statement ok
+INSERT INTO bolts VALUES
+    ('Zeus', 'Infinity', -4, 1e200, NULL),
+    ('Pudge', 2, 'NaN', 3, NULL),
+    ('Riki', 0, 0, 2, NULL),
+    ('Rubick', 0.5, 1, NULL, NULL);
+
+query
+SELECT hero, abs(shield) AS armor,
+       CASE WHEN shield <> 'NaN'::FLOAT8 THEN sign(shield)::INT END AS polarity,
+       sign(cooldown) AS ready
+FROM bolts ORDER BY hero;
+----
+hero	armor	polarity	ready
+Pudge	NaN	NULL	NULL
+Riki	0	0	NULL
+Rubick	1	1	NULL
+Zeus	4	-1	NULL
+
+query
+SELECT hero, power(charge, 2) AS squared, power(charge, 'Infinity'::FLOAT8) AS overcharge,
+       CASE WHEN burst < 1e100 THEN power(burst, 2) END AS safe_burst
+FROM bolts ORDER BY hero;
+----
+hero	squared	overcharge	safe_burst
+Pudge	4	Infinity	9
+Riki	0	0	4
+Rubick	0.25	0	NULL
+Zeus	Infinity	Infinity	NULL

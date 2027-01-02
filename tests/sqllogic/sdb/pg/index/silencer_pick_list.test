@@ -1,0 +1,51 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY roster_terms AS split_text(case := 'lower') WITH (frequency, position);
+
+statement ok
+CREATE TABLE picks(hero TEXT PRIMARY KEY, roles TEXT);
+
+statement count 3
+INSERT INTO picks VALUES ('Pudge', 'mid support'), ('Chinchopa', 'mid carry'), ('Silencer', 'support');
+
+statement ok
+CREATE INDEX draft ON picks USING inverted(hero, roles roster_terms);
+
+query
+SELECT hero FROM draft WHERE roles @@ ts_all(ts_tokenize(['MID', NULL, 'SUPPORT']));
+----
+hero
+Pudge
+
+query
+SELECT hero FROM draft
+WHERE roles @@ ts_compound(NULL::TSQUERY[], ts_phrase('carry'), [ts_phrase('mid'), ts_phrase('support')])
+ORDER BY hero;
+----
+hero
+Pudge
+Silencer
+
+query
+SELECT count(*) AS matches FROM draft WHERE roles @@ ts_any(NULL::TSQUERY[]);
+----
+matches
+0
+
+statement error
+SELECT hero FROM draft WHERE roles @@ ts_all([]::TSQUERY[]);
+----
+db error: ERROR: ts_all requires at least one argument
+HINT: Example: ts_any(['a', 'b'], 1) (OR), ts_all(['a', 'b']) (AND).
+
+
+query
+SELECT count(*) AS matches FROM draft WHERE roles @@ ts_any(ts_tokenize(NULL::TEXT[]));
+----
+matches
+0
+
+statement error
+SELECT hero FROM draft WHERE roles @@ ts_compound(NULL, NULL, ts_tokenize(['mid', 'carry']));
+----
+db error: ERROR: ts_compound should list arg must be a literal list or array (got: ts_tokenize)
+HINT: Pass a literal list/array, e.g. ['a', 'b'], or NULL for an empty bucket.

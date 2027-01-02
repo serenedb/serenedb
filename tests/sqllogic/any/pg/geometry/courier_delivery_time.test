@@ -1,0 +1,38 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+statement ok
+CREATE TABLE routes(courier TEXT, path GEOMETRY);
+
+statement count 4
+INSERT INTO routes VALUES
+    ('Riki', 'LINESTRING EMPTY'),
+    ('Pudge', 'LINESTRING M(0 0 1, 4 5 322)'),
+    ('Rubick', 'LINESTRING Z(1 1 7, 4 5 22)'),
+    ('Chinchopa', 'LINESTRING ZM(6 6 8 1, 4 5 22 86)');
+
+query
+SELECT courier, ST_Z(ST_EndPoint(path)) AS altitude,
+       ST_M(ST_EndPoint(path)) AS arrived,
+       ST_M(ST_EndPoint(path)) - ST_M(ST_StartPoint(path)) AS duration
+FROM routes ORDER BY courier;
+----
+courier	altitude	arrived	duration
+Chinchopa	22	86	85
+Pudge	NULL	322	321
+Riki	NULL	NULL	NULL
+Rubick	22	NULL	NULL
+
+onlyif postgres
+statement error
+SELECT ST_M(path) FROM routes WHERE courier = 'Pudge';
+----
+db error: ERROR: Argument to ST_M() must have type POINT
+
+
+onlyif serenedb
+statement error
+SELECT ST_M(path) FROM routes WHERE courier = 'Pudge';
+----
+db error: ERROR: ST_M only supports POINT geometries

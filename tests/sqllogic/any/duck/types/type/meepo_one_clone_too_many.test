@@ -1,0 +1,12 @@
+query
+SELECT len(regexp_extract_all(make_type('UNION', UNPACK(get_type(COLUMNS(*))))::VARCHAR, 'BIGINT')) AS clones
+FROM (PIVOT (FROM range(255) AS t(meepo)) ON ('meepo_' || meepo) USING count(*));
+----
+clones
+255
+
+statement error
+SELECT make_type('UNION', UNPACK(get_type(COLUMNS(*))))
+FROM (PIVOT (FROM range(256) AS t(meepo)) ON ('meepo_' || meepo) USING count(*));
+----
+<REGEX>:^(?:db error: ERROR|Binder Error|Invalid Input Error): UNION type supports at most 255 type modifiers.*

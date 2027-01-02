@@ -1,0 +1,70 @@
+control substitution on
+
+statement count 1
+COPY (SELECT from_base64(
+    '//////AAAAAQAAAAAAAKAAwABgAFAAgACgAAAAABBAAMAAAACAAIAAAABAAIAAAABAAAAAEAAAAEAAAA0P///wAAARYYAAAAIAAAAAQAAAAC' ||
+    'AAAAaAAAACQAAAADAAAAbW1yAAQABAAEAAAAEAAUAAgABgAHAAwAAAAQABAAAAAAAAECEAAAABgAAAAEAAAAAAAAAAYAAAB2YWx1ZXMAALz/' ||
+    '//8AAAABEAAAABAAFAAIAAAABwAMAAAAEAAQAAAAAAAAAhAAAAAkAAAABAAAAAAAAAAIAAAAcnVuX2VuZHMAAAAACAAMAAgABwAIAAAAAAAA' ||
+    'AUAAAAD/////yAAAABQAAAAAAAAADAAWAAYABQAIAAwADAAAAAADBAAYAAAAMAAAAAAAAAAAAAoAGAAMAAQACAAKAAAAXAAAABAAAAAECAAA' ||
+    'AAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAAAEAAAAAAAAAKAAAAAAAAAAIAAAAAAAAAAAAAAAD' ||
+    'AAAABAgAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAEAAAAAAAAA/wcAAAAAAAABCAAAAAAAAAIIAAAAAAAABAgAAAAA' ||
+    'AAALAAAAAAAAAEIBpAEAACkj/////wAAAAA='
+)) TO '${__TEST_DIR__}/ranked.arrows' (FORMAT blob);
+
+query
+SELECT mmr, count(*) AS games FROM read_arrow('${__TEST_DIR__}/ranked.arrows')
+GROUP BY mmr ORDER BY mmr NULLS LAST;
+----
+mmr	games
+322	2047
+420	2
+9001	2
+NULL	1
+
+query
+SELECT game, mmr FROM read_arrow('${__TEST_DIR__}/ranked.arrows') WITH ORDINALITY AS streak(mmr, game)
+WHERE game >= 2047 ORDER BY game;
+----
+game	mmr
+2047	322
+2048	420
+2049	420
+2050	NULL
+2051	9001
+2052	9001
+
+foreach file,offset,patch tiny_streak,245,08 bool_streak,196,06 long_streak,432,20 null_run,433,ff early_run,425,ffffffffffffffff
+
+statement count 1
+COPY (SELECT overlay(content placing '\x${patch}'::bytea from ${offset}) FROM read_blob('${__TEST_DIR__}/ranked.arrows'))
+TO '${__TEST_DIR__}/${file}.arrows' (FORMAT blob);
+
+endloop
+
+statement error
+SELECT mmr FROM read_arrow('${__TEST_DIR__}/tiny_streak.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: run ends must be 16, 32 or 64 bit integers
+
+
+statement error
+SELECT mmr FROM read_arrow('${__TEST_DIR__}/bool_streak.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: run ends must be integers
+
+
+statement error
+SELECT mmr FROM read_arrow('${__TEST_DIR__}/long_streak.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a buffer size overflows
+
+
+foreach file null_run early_run
+
+statement error
+SELECT mmr FROM read_arrow('${__TEST_DIR__}/${file}.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a field node's length or null count is invalid
+
+
+endloop

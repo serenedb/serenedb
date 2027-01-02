@@ -1,0 +1,22 @@
+statement ok
+PREPARE creep_draft AS
+SELECT length(list_zip($1, ['Pudge', 'Chinchopa'], $2)) AS pairs,
+       list_sort($1) AS pecking_order;
+
+query
+EXECUTE creep_draft([3, 2, 2], NULL::BOOLEAN);
+----
+pairs	pecking_order
+3	{2,2,3}
+
+query
+EXECUTE creep_draft(['Wolf', 'Ogre', 'Centaur'], true);
+----
+pairs	pecking_order
+2	{Centaur,Ogre,Wolf}
+
+query
+EXECUTE creep_draft([]::INT[], false);
+----
+pairs	pecking_order
+2	{}

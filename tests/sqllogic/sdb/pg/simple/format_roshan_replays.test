@@ -1,0 +1,15 @@
+query
+SELECT sdb_format_sql(
+    'select hero from roster where (select max(damage) from crits) > coalesce(roshan_damage, 322)',
+    MAP {'indent_size': '2', 'inline_threshold': '24'}) AS formatted;
+----
+formatted
+SELECT hero\nFROM roster\nWHERE (\n    SELECT max(damage)\n    FROM crits\n  ) > coalesce(roshan_damage, 322)
+
+query
+SELECT sdb_format_sql(
+    'select hero from roster where aegis and',
+    MAP {'inline_threshold': '12'}) AS unfinished;
+----
+unfinished
+SELECT hero\nFROM roster\nWHERE aegis\n    AND

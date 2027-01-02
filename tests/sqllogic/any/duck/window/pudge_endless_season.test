@@ -1,0 +1,16 @@
+query
+WITH hooks(day, hits) AS (
+    VALUES (NULL, 9), (DATE '2025-12-31', 2),
+           (DATE '2026-01-01', 1), (DATE '2026-12-31', 4), (DATE 'infinity', 6)
+), seasons AS (
+    SELECT day, sum(hits) OVER (PARTITION BY year(day)) AS season_hits
+    FROM hooks
+)
+SELECT day, season_hits FROM seasons
+WHERE day < DATE 'infinity'
+ORDER BY day;
+----
+day	season_hits
+2025-12-31	2
+2026-01-01	5
+2026-12-31	5

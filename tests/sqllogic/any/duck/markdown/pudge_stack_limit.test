@@ -1,0 +1,30 @@
+onlyif duckdb
+statement ok
+LOAD markdown;
+
+onlyif duckdb
+statement ok
+CREATE MACRO parse_markdown_to_md_blocks(md) AS parse_markdown_to_duck_blocks(md);
+
+query
+SELECT len(parse_markdown_to_md_blocks(repeat('- ', 99) || 'Pudge')) AS draft,
+       len(parse_markdown_to_md_blocks(repeat('> ', 99) || 'Pudge')) AS chat;
+----
+draft	chat
+198	100
+
+onlyif serenedb
+query
+SELECT len(parse_markdown_to_md_blocks(repeat('- ', 100) || 'Pudge')) AS draft,
+       len(parse_markdown_to_md_blocks(repeat('> ', 1000) || '- Pudge')) AS chat;
+----
+draft	chat
+199	1002
+
+onlyif duckdb
+query
+SELECT len(parse_markdown_to_md_blocks(repeat('- ', 100) || 'Pudge')) AS draft,
+       len(parse_markdown_to_md_blocks(repeat('> ', 1000) || '- Pudge')) AS chat;
+----
+draft	chat
+198	1001

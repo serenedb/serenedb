@@ -1,0 +1,19 @@
+statement ok
+CREATE TABLE coup_de_grace(hit int, damage real, crit double precision);
+
+statement ok
+INSERT INTO coup_de_grace VALUES
+    (1, 183.5, 825.75), (2, NULL, NULL), (3, '-0', '-0'), (4, -1.5, -6.75);
+
+query
+SELECT hit, damage / 1::real AS normal, crit / 1::double precision AS critical
+FROM coup_de_grace ORDER BY hit;
+----
+hit	normal	critical
+1	183.5	825.75
+2	NULL	NULL
+3	-0	-0
+4	-1.5	-6.75
+
+statement ok
+DROP TABLE coup_de_grace;

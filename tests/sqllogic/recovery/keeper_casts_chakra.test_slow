@@ -1,0 +1,155 @@
+control substitution on
+
+system async ok
+cd '$__TEST_DIR__' && python3 - <<'PY'
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from os import environ
+from pathlib import Path
+from threading import Event
+from time import monotonic
+slowdown = float(environ['SDB_SLOWDOWN'])
+ready = Event()
+scouted = Event()
+done = Event()
+class Fountain(BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers['Content-Length']))
+        if not Path('night').exists():
+            Path('night').touch()
+            if not ready.wait(10 * slowdown):
+                self.send_error(408)
+                return
+            body = b'{"access_token":"night","expires_in":240}'
+        elif not Path('refresh').exists():
+            Path('refresh').touch()
+            if not scouted.wait(10 * slowdown):
+                self.send_error(408)
+                return
+            body = b'{"access_token":"light","expires_in":3600}'
+        else:
+            self.send_error(409)
+            return
+        self.send_response(200)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def do_HEAD(self):
+        self.send_response(200)
+        self.send_header('Content-Length', '5')
+        self.end_headers()
+    def do_GET(self):
+        self.do_HEAD()
+        self.wfile.write({'Bearer night': b'Riki!', 'Bearer light': b'Kotl!'}[self.headers['Authorization']])
+        if self.path.endswith('/scout'):
+            scouted.set()
+        if self.path.endswith('/dawn'):
+            done.set()
+with ThreadingHTTPServer(('127.0.0.1', 0), Fountain) as server:
+    Path('endpoint').write_text(f'127.0.0.1:{server.server_port}')
+    server.timeout = 0.1
+    deadline = monotonic() + 30 * slowdown
+    while not done.is_set() and monotonic() < deadline:
+        server.handle_request()
+        if Path('ready').exists():
+            ready.set()
+PY
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/endpoint'
+
+let address
+SELECT content FROM read_text('${__TEST_DIR__}/endpoint');
+
+statement count 1
+COPY (SELECT 'authorized_user' AS type, 'Kotl' AS client_id, 'light' AS client_secret,
+             'chakra' AS refresh_token, 'http://${address}/mana' AS token_uri)
+TO '${__TEST_DIR__}/mana.json' (FORMAT json);
+
+statement ok
+CREATE PERSISTENT SECRET radiant (TYPE gcs, ENDPOINT '${address}', URL_STYLE 'path', USE_SSL false);
+
+statement ok
+CREATE PERSISTENT SECRET keeper (TYPE gcp, PROVIDER service_account, SERVICE_ACCOUNT_KEY_PATH '${__TEST_DIR__}/mana.json');
+
+statement ok
+CREATE VIEW mana_sources AS
+SELECT name FROM sdb_secrets()
+WHERE (name = 'radiant' AND type = 'gcs' AND contains(secret_string, '${address}'))
+   OR (name = 'keeper' AND type = 'gcp' AND provider = 'service_account');
+
+query
+SELECT name FROM mana_sources ORDER BY name;
+----
+name
+keeper
+radiant
+
+connection refill
+query
+SELECT name FROM mana_sources ORDER BY name;
+----
+name
+keeper
+radiant
+
+connection refill
+query async
+SELECT size AS charges FROM read_blob('gcs://radiant/empty');
+----
+charges
+5
+
+system ok retry 40 backoff 250ms
+test -f '$__TEST_DIR__/night'
+
+statement ok
+SET statement_timeout = 250 * ${SDB_SLOWDOWN};
+
+statement error
+SELECT size FROM read_blob('gcs://radiant/late');
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+statement ok
+RESET statement_timeout;
+
+system ok
+touch '$__TEST_DIR__/ready'
+
+connection refill
+query async
+SELECT decode(content) AS hero FROM read_blob('gcs://radiant/refill');
+----
+hero
+Kotl!
+
+system ok retry 40 backoff 250ms
+test -f '$__TEST_DIR__/refresh'
+
+query
+SELECT decode(content) AS hero FROM read_blob('gcs://radiant/scout');
+----
+hero
+Riki!
+
+connection refill
+statement ok
+SELECT 1;
+
+query
+SELECT decode(content) AS hero FROM read_blob('gcs://radiant/dawn');
+----
+hero
+Kotl!
+
+wait
+
+statement ok
+DROP VIEW mana_sources;
+
+statement ok
+DROP SECRET keeper;
+
+statement ok
+DROP SECRET radiant;

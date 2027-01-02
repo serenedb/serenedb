@@ -1,0 +1,144 @@
+onlyif duckdb
+statement ok
+LOAD markdown;
+
+onlyif duckdb
+statement ok
+CREATE MACRO md_blocks_to_md(blocks) AS duck_blocks_to_md(blocks);
+
+statement ok
+CREATE VIEW scoreboard AS
+SELECT 0 AS turn, cell.cell_value AS report
+FROM (SELECT unnest(md_extract_table_rows(
+    E'| Pudge |\n| --- |\n| Lost mid<BR/>No wards<br />Pord weather |'
+)) AS cell)
+WHERE cell.row_type = 'data'
+UNION ALL
+SELECT turn, md_blocks_to_md([{
+    kind: 'block', element_type: 'table', level: 1, encoding: 'json', element_order: 0,
+    content: '{"headers":["Hero"],"rows":[["Pudge"],["Chinchopa"],["Pudge"]]}',
+    attributes: MAP {'markdown': draft}
+}])
+FROM (VALUES
+    (1, E'| Hero |\n| :---: |\n| **Pudge** |'),
+    (2, '# Pudge banned'),
+    (3, '  ')
+) AS notes(turn, draft);
+
+onlyif duckdb
+query
+SELECT * FROM scoreboard ORDER BY turn;
+----
+turn	report
+0	Lost midNo wardsPord weather
+1	| Hero |\n|---|\n| Pudge |\n| Chinchopa |\n| Pudge |\n\n
+2	| Hero |\n|---|\n| Pudge |\n| Chinchopa |\n| Pudge |\n\n
+3	| Hero |\n|---|\n| Pudge |\n| Chinchopa |\n| Pudge |\n\n
+
+skipif duckdb
+query
+SELECT * FROM scoreboard ORDER BY turn;
+----
+turn	report
+0	Lost mid\nNo wards\nPord weather
+1	| Hero |\n|:---:|\n| **Pudge** |\n| Chinchopa |\n| **Pudge** |\n\n
+2	| Hero |\n|---|\n| Pudge |\n| Chinchopa |\n| Pudge |\n\n
+3	| Hero |\n|---|\n| Pudge |\n| Chinchopa |\n| Pudge |\n\n
+
+statement ok
+CREATE MACRO play(kind_name, label, props) AS md_blocks_to_md([{
+    kind: 'block', element_type: 'paragraph', content: '', level: 1,
+    encoding: 'text', attributes: MAP{}::MAP(VARCHAR, VARCHAR), element_order: 0
+}, {
+    kind: 'inline', element_type: kind_name, content: label, level: 2,
+    encoding: 'text', attributes: props::MAP(VARCHAR, VARCHAR), element_order: 1
+}]);
+
+statement ok
+CREATE VIEW invites AS
+SELECT slot, replace(trim(play('link', invitation, MAP{'href': invitation}), chr(10)), chr(1), '~') AS link
+FROM (VALUES
+    (1, 'dota+demo.v2-fast:Pudge'),
+    (2, '322:Chinchopa'),
+    (3, 'bad!hook:mid'),
+    (4, 'pudge-never-missed-another-hook-322:Roshan'),
+    (5, 'dota:pord weather'),
+    (6, 'dota:mid<bot'),
+    (7, 'dota:mid>bot'),
+    (8, 'dota:GG' || chr(1) || 'WP')
+) AS draft(slot, invitation);
+
+onlyif duckdb
+query
+SELECT * FROM invites ORDER BY slot;
+----
+slot	link
+1	[dota+demo.v2-fast:Pudge](dota+demo.v2-fast:Pudge)
+2	[322:Chinchopa](322:Chinchopa)
+3	[bad!hook:mid](bad!hook:mid)
+4	[pudge-never-missed-another-hook-322:Roshan](pudge-never-missed-another-hook-322:Roshan)
+5	[dota:pord weather](dota:pord weather)
+6	[dota:mid<bot](dota:mid<bot)
+7	[dota:mid>bot](dota:mid>bot)
+8	[dota:GG~WP](dota:GG~WP)
+
+skipif duckdb
+query
+SELECT * FROM invites ORDER BY slot;
+----
+slot	link
+1	<dota+demo.v2-fast:Pudge>
+2	[322:Chinchopa](322:Chinchopa)
+3	[bad!hook:mid](bad!hook:mid)
+4	[pudge-never-missed-another-hook-322:Roshan](pudge-never-missed-another-hook-322:Roshan)
+5	[dota:pord weather](<dota:pord weather>)
+6	[dota:mid<bot](dota:mid<bot)
+7	[dota:mid>bot](dota:mid>bot)
+8	[dota:GG~WP](<dota:GG~WP>)
+
+statement ok
+CREATE VIEW team_chat AS
+SELECT id, trim(play('text', body, MAP{}), chr(10)) AS chat
+FROM (VALUES
+    (1, E'\t322. Pudge\r# GG'),
+    (2, '1234567890. Chinchopa'),
+    (3, 'www.pudge-hook.gg/*mid* or www.roshan.gg/*pit*'),
+    (4, 'https://.gg/*ward*'),
+    (5, 'https://pudge-hook.gg *missed*'),
+    (6, E'Pudge  \r\n')
+) AS replay(id, body)
+UNION ALL
+SELECT 7, trim(play('link', 'GG', MAP{'href': '', 'title': E'\rChinchopa'}), chr(10));
+
+onlyif duckdb
+query
+SELECT * FROM team_chat ORDER BY id;
+----
+id	chat
+1	\t322. Pudge\r# GG
+2	1234567890. Chinchopa
+3	www.pudge-hook.gg/\\*mid\\* or www.roshan.gg/\\*pit\\*
+4	https://.gg/\\*ward\\*
+5	https://pudge-hook.gg \\*missed\\*
+6	Pudge  \r
+7	[GG]( "\rChinchopa")
+
+skipif duckdb
+query
+SELECT * FROM team_chat ORDER BY id;
+----
+id	chat
+1	 322\\. Pudge\n\\# GG
+2	1234567890. Chinchopa
+3	www.pudge-hook.gg/*mid* or www.roshan.gg/*pit*
+4	https://.gg/\\*ward\\*
+5	https://pudge-hook.gg \\*missed\\*
+6	Pudge
+7	[GG](<> " Chinchopa")
+
+query
+SELECT trim(play('code', '   ', MAP{}), chr(10)) AS blank,
+       trim(play('code', ' Pudge', MAP{}), chr(10)) AS leading;
+----
+blank	leading
+`   `	` Pudge`

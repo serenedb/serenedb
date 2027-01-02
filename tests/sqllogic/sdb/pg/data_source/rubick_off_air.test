@@ -1,0 +1,24 @@
+query
+SELECT file AS channel FROM glob(['/dev/stdin', '/dev/stdout']) ORDER BY channel;
+----
+channel
+/dev/stdin
+/dev/stdout
+
+query error
+SELECT content FROM read_text('/dev/stdin');
+----
+db error: ERROR: COPY /dev/stdin requires a PG wire connection (transport not attached)
+
+
+query error
+SELECT content FROM read_blob('/dev/stdout');
+----
+db error: ERROR: COPY /dev/stdout requires a PG wire connection (transport not attached)
+
+
+query
+SELECT 'Rubick is back on air' AS broadcast;
+----
+broadcast
+Rubick is back on air

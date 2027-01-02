@@ -1,0 +1,21 @@
+control substitution on
+
+system ok
+NO_COLOR=1 TERM=xterm SDB_PAGER='' PAGER='' \
+    python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
+    sh -c 'stty cols 100 && exec "$@"' sh "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --interactive --dark-mode --bail \
+    -c ".pager off" -c ".mode list" -c ".headers off" \
+    -c ".highlight on" -c ".progress_bar --clear" \
+    -c ".progress_bar --add '{color:green}{color:bold}Viper{color:reset}{highlight_element:prompt}>>{setting:memory_limit}|'" \
+    -c ".progress_bar --add '{color:red}Venom{color:reset}'" \
+    -c "SET GLOBAL memory_limit = '500MB'; SET threads = 1; SET progress_bar_time = 0;" \
+    -c "SELECT sum(i % 4) FROM range(1000000) t(i);" </dev/null > "$__TEST_DIR__/health"
+
+query
+SELECT contains(content, chr(27) || '[32m' || chr(27) || '[1mViper') AS green,
+       contains(content, '>>500.0 MB|' || chr(27) || '[31mVenom' || chr(27) || '[00m') AS red,
+       regexp_matches(content, '1500000\r?\n') AS damage
+FROM read_text('${__TEST_DIR__}/health');
+----
+green	red	damage
+t	t	t

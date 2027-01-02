@@ -1,0 +1,30 @@
+statement ok
+CREATE TABLE camps AS
+SELECT i AS camp, i * 1000000007::BIGINT AS beacon
+FROM generate_series(1, 8192) t(i);
+
+onlyif serenedb
+statement ok
+SET SESSION disabled_optimizers = 'join_order,build_side_probe_side';
+
+query
+WITH RECURSIVE convoy(beacon, tick) AS (
+    SELECT beacon, 0 FROM camps WHERE camp <= 64
+    UNION ALL
+    SELECT c.beacon + 64000000448, v.tick + 1
+    FROM camps c JOIN convoy v ON c.beacon = v.beacon WHERE v.tick < 3
+)
+SELECT tick, count(*) AS creeps,
+       (min(beacon) / 1000000007)::BIGINT AS first_camp,
+       (max(beacon) / 1000000007)::BIGINT AS last_camp
+FROM convoy GROUP BY tick ORDER BY tick;
+----
+tick	creeps	first_camp	last_camp
+0	64	1	64
+1	64	65	128
+2	64	129	192
+3	64	193	256
+
+onlyif serenedb
+statement ok
+RESET disabled_optimizers;

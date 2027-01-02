@@ -1,0 +1,38 @@
+statement ok
+CREATE MACRO ogre_draw(roll) AS json_set(
+    json_serialize_sql('SELECT * FROM range(5) heroes USING SAMPLE 1 ROWS'),
+    '$.statements[0].node.sample.sample_size', roll
+);
+
+onlyif duckdb
+query
+SELECT count(*) AS heroes FROM json_execute_serialized_sql(
+    ogre_draw('{"type":{"id":"SMALLINT"},"is_null":false,"value":2}')
+);
+----
+heroes
+2
+
+onlyif serenedb
+statement error
+SELECT count(*) AS heroes FROM json_execute_serialized_sql(
+    ogre_draw('{"type":{"id":"SMALLINT"},"is_null":false,"value":2}')
+);
+----
+db error: ERROR: The size of a sample can't be of type SMALLINT
+
+
+statement error
+SELECT json_deserialize_sql(ogre_draw(
+    '{"type":{"id":"SMALLINT"},"is_null":false,"value":-32769}'
+));
+----
+<REGEX>:^(db error: ERROR: |Serialization Error: )Value -32769 is out of range for type 'int16_t'\n$
+
+
+statement error
+SELECT json_deserialize_sql(ogre_draw(
+    '{"type":{"id":"SMALLINT"},"is_null":false,"value":"322"}'
+));
+----
+<REGEX>:^(db error: ERROR: |Parser Error: )property 'value' expected type 'int16_t', but got type: 'string'\n$

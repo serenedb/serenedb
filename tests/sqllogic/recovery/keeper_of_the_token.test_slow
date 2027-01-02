@@ -1,0 +1,107 @@
+control substitution on
+
+system async ok
+cd '$__TEST_DIR__' && python3 - <<'PY'
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from os import environ
+from pathlib import Path
+from time import monotonic
+class Keeper(BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers['Content-Length']))
+        payload = {
+            '/banned': b'no mana',
+            '/missing': b'not json',
+            '/sunrise': b'{"access_token":"day","expires_on":"2099-01-01T00:00:00UTC"}',
+            '/eclipse': b'{"access_token":"dark","expires_on":"never"}'
+        }[self.path]
+        self.send_response(403 if self.path == '/banned' else 200)
+        self.send_header('Content-Length', str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+    def do_HEAD(self):
+        ward = {'Bearer day': b'light', 'Bearer dark': b'shadow'}.get(self.headers.get('Authorization'))
+        if not ward:
+            self.send_error(403)
+            return b''
+        self.send_response(200)
+        self.send_header('Content-Length', str(len(ward)))
+        self.end_headers()
+        return ward
+    def do_GET(self):
+        self.wfile.write(self.do_HEAD())
+with HTTPServer(('127.0.0.1', 0), Keeper) as server:
+    endpoint = Path('endpoint')
+    endpoint.write_text(f'127.0.0.1:{server.server_port}')
+    server.timeout = 0.1
+    deadline = monotonic() + 30 * float(environ['SDB_SLOWDOWN'])
+    while endpoint.exists() and monotonic() < deadline:
+        server.handle_request()
+PY
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/endpoint'
+
+let address
+SELECT content FROM read_text('${__TEST_DIR__}/endpoint');
+
+statement ok
+CREATE SECRET radiant (TYPE gcs, ENDPOINT '${address}', URL_STYLE 'path', USE_SSL false);
+
+statement ok
+SET http_retries = 0;
+
+foreach phase banned missing sunrise eclipse
+
+statement count 1
+COPY (SELECT 'authorized_user' AS type, 'Kotl' AS client_id,
+             'chakra' AS client_secret, 'mana' AS refresh_token,
+             'http://${address}/${phase}' AS token_uri)
+TO '${__TEST_DIR__}/${phase}.json' (FORMAT json);
+
+endloop
+
+statement ok
+CREATE SECRET keeper (TYPE gcp, PROVIDER service_account,
+    SERVICE_ACCOUNT_KEY_PATH '${__TEST_DIR__}/banned.json');
+
+statement error
+SELECT * FROM read_blob('gcs://radiant/ban');
+----
+db error: ERROR: Could not get a token from the Google token endpoint for the application default credentials: HTTP 403 no mana
+
+
+statement ok
+CREATE OR REPLACE SECRET keeper (TYPE gcp, PROVIDER service_account,
+    SERVICE_ACCOUNT_KEY_PATH '${__TEST_DIR__}/missing.json');
+
+statement error
+SELECT * FROM read_blob('gcs://radiant/empty');
+----
+db error: ERROR: Could not get a token from the Google token endpoint for the application default credentials: invalid JSON
+
+
+foreach phase,vision sunrise,light eclipse,shadow
+
+statement ok
+CREATE OR REPLACE SECRET keeper (TYPE gcp, PROVIDER service_account,
+    SERVICE_ACCOUNT_KEY_PATH '${__TEST_DIR__}/${phase}.json');
+
+query
+SELECT decode(content) = '${vision}' AS sees_ward FROM read_blob('gcs://radiant/${phase}');
+----
+sees_ward
+t
+
+endloop
+
+statement ok
+DROP SECRET keeper;
+
+statement ok
+DROP SECRET radiant;
+
+system ok
+rm '$__TEST_DIR__/endpoint'
+
+wait

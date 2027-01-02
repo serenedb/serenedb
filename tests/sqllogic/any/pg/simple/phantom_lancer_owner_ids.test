@@ -1,0 +1,20 @@
+query
+WITH illusions AS NOT MATERIALIZED (
+    SELECT i AS owner_id FROM generate_series(1, 100000) AS wave(i)
+    WHERE i % 50000 = 0
+), squads AS (
+    SELECT carry.owner_id FROM illusions carry
+    CROSS JOIN illusions mid
+    CROSS JOIN illusions offlane
+    CROSS JOIN illusions roamer
+    CROSS JOIN illusions support
+)
+SELECT lancer.owner_id, count(squads.owner_id) AS squads
+FROM (VALUES (1), (50000), (100000)) AS lancer(owner_id)
+LEFT JOIN squads USING (owner_id)
+GROUP BY lancer.owner_id ORDER BY lancer.owner_id;
+----
+owner_id	squads
+1	0
+50000	16
+100000	16

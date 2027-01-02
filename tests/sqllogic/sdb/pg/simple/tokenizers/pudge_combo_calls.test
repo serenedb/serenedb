@@ -1,0 +1,29 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY combo_calls AS
+    generate_shingles(split_text(case := 'lower'), 2, 3,
+                      frequent_words := [NULL, 'and', ''], output_unigrams := false);
+
+query
+SELECT ts_lexize('combo_calls', 'Pudge hook and rot') AS combos,
+       ts_lexize('combo_calls', 'Pudge hook now') AS no_conjunction;
+----
+combos	no_conjunction
+{pudge,"pudge hook","pudge hook and",hook,"hook and","hook and rot",and,"and rot",rot}	{pudge,"pudge hook",hook,"hook now",now}
+
+statement error
+CREATE TEXT SEARCH DICTIONARY solo_hook AS generate_shingles(split_text(), 1, 2);
+----
+db error: ERROR: "min_gram" must be between 2 and 16
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY long_hook AS generate_shingles(split_text(), 2, 17);
+----
+db error: ERROR: "max_gram" must be between 2 and 16
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY no_split AS generate_shingles(split_text(break := 'none'), 2, 3);
+----
+db error: ERROR: invalid value in "break" parameter
+HINT: Token boundary detection mode: all, graphic, alpha, grapheme, sentence, line, paragraph

@@ -36,18 +36,11 @@ void ValidityMask::Combine(const Vector& other, idx_t count) {
     // other is not NULL - skip
     return;
   }
-  auto validity = other.Validity();
-  if (validity.CannotHaveNull()) {
-    // no NULL values - we can skip this
-    return;
-  }
-  ValidityMask valid(count);
-  for (idx_t r = 0; r < count; r++) {
-    if (!validity.IsValid(r)) {
-      valid.SetInvalid(r);
-    }
-  }
-  Combine(valid, count);
+  UnifiedVectorFormat format;
+  other.ToUnifiedFormat(format);
+  ValidityMask rows(count);
+  rows.CopySel(format.validity, *format.sel, 0, 0, count);
+  Combine(rows, count);
 }
 
 void ValidityMask::Combine(const ValidityMask& other, idx_t count) {

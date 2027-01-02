@@ -225,10 +225,12 @@ class ColFilterChain {
   };
 
   bool Empty() const noexcept { return _cols.empty() && _rows.empty(); }
+  irs::SharedVariants& Variants() noexcept { return _variants; }
   std::span<Col> Cols() noexcept { return {_cols.data(), _cols.size()}; }
   void Clear() noexcept {
     _cols.clear();
     _rows.clear();
+    _variants.Clear();
   }
   // The column whose blocks bound a window; null when only row-gather
   // columns are bound, which hold no rows past their last value.
@@ -372,6 +374,7 @@ class ColFilterChain {
   bool AdmitRows(uint64_t row);
   detail::PointRead ClassifyPointReads() const noexcept;
 
+  SharedVariants _variants;
   std::vector<Col> _cols;
   std::vector<Row> _rows;
   duckdb::FilterExecutor* _dense = nullptr;

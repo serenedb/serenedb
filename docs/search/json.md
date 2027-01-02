@@ -18,7 +18,7 @@ Semi-structured JSON documents are indexed and searched the same way as relation
 
 <DocCallout type="tip">
 
-**Store documents as [`VARIANT`](../reference/sql/types/variant.md) when queries read their fields.** `VARIANT` takes less space than `JSON`, and a field of the rows that an index finds reads more than twice as fast from it. A query that returns whole documents as text is faster on `JSON`: with 100,000 rows found through an index, it took 17 times as long on `VARIANT`. To keep a `JSON` column, index it [as `VARIANT`](#indexing-a-json-column-as-variant) or [as text](#indexing-raw-json-text).
+**Store documents as [`VARIANT`](../reference/sql/types/variant.md) when queries read their fields.** `VARIANT` takes less space than `JSON`, and fields read 4 to 10 times as fast from it. A query that returns whole documents as text is faster on `JSON`: with 100,000 rows found through an index, it took 7 times as long on `VARIANT`. To keep a `JSON` column, index it [as `VARIANT`](#indexing-a-json-column-as-variant) or [as text](#indexing-raw-json-text).
 
 </DocCallout>
 

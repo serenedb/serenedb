@@ -160,6 +160,7 @@ sdb_unity_sources(
     expression/expanded.cpp
     expression/expression.cpp
     expression/function.cpp
+    expression/invoke.cpp
     expression/iterator.cpp
     expression/lambda.cpp
     expression/lambdaref.cpp

@@ -1,0 +1,24 @@
+statement ok
+CREATE TABLE teleports(hero VARCHAR, trees FLOAT[2][], picks INTEGER[]);
+
+statement count 4
+INSERT INTO teleports VALUES
+    ('Furion', [[3, 4], [6, 8]], [2, 0, 1, 2]),
+    ('Treant', [[5, 12]], [1, 2, 1]),
+    ('Riki', NULL, [1]),
+    ('Timbersaw', [], []);
+
+query
+WITH routes AS (SELECT hero, list_select(trees, picks) AS stops FROM teleports)
+SELECT hero, len(stops) AS jumps, array_distance(stops[1], [0, 0]::FLOAT[2])::INT AS first_range,
+       stops[2] IS NULL AS missed, array_distance(stops[3], [0, 0]::FLOAT[2])::INT AS third_range
+FROM routes ORDER BY hero;
+----
+hero	jumps	first_range	missed	third_range
+Furion	4	10	t	5
+Riki	NULL	NULL	t	NULL
+Timbersaw	0	NULL	t	NULL
+Treant	3	13	t	13
+
+statement ok
+DROP TABLE teleports;

@@ -1,0 +1,54 @@
+statement ok
+CREATE TABLE chat(id INT PRIMARY KEY, message TEXT);
+
+statement ok
+INSERT INTO chat VALUES
+    (1, 'hook'), (2, 'book'), (3, 'hook'), (4, 'look'), (5, 'lag'),
+    (6, 'unhook'), (7, 'hooks'), (8, 'hookshot'), (9, 'troll'), (10, 'ward');
+
+onlyif serenedb
+statement ok
+CREATE INDEX calls ON chat USING inverted(message);
+
+onlyif serenedb
+statement ok
+CREATE VIEW pings AS
+SELECT unnest(ts_dict_agg(message)) AS word, unnest(ts_dict_count(message)) AS n FROM calls;
+
+onlyif postgres
+statement ok
+CREATE VIEW pings AS
+SELECT message AS word, count(*) AS n FROM chat GROUP BY message;
+
+query
+SELECT word, n FROM pings
+WHERE (word LIKE '%oo%' OR word LIKE '%ol%')
+  AND (word ~ '^h.*' OR word ~ '.*ll$')
+ORDER BY word;
+----
+word	n
+hook	2
+hooks	1
+hookshot	1
+troll	1
+
+query
+SELECT word, n FROM pings
+WHERE (word >= 'h' AND word < 'k' OR word LIKE '%ag')
+  AND (word LIKE 'bo%' OR word < 't')
+ORDER BY word;
+----
+word	n
+hook	2
+hooks	1
+hookshot	1
+lag	1
+
+query
+SELECT word, n FROM pings
+WHERE (word > 'a' AND word <= 'l' OR word >= 't')
+  AND (word > 'a' AND word < 'b' OR word = 'troll')
+ORDER BY word;
+----
+word	n
+troll	1

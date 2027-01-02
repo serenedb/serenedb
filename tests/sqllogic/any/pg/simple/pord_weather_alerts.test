@@ -1,0 +1,48 @@
+query
+SELECT hero, alert SIMILAR TO mask ESCAPE '#' AS sent
+FROM (VALUES
+    ('Chinchopa', 'storm' || chr(7) || '!', 'storm#07!'),
+    ('Pudge', 'pord weather $322', 'pord weather $[[:digit:]]+'),
+    ('Riki', 'smoke' || chr(1), 'smoke#01'),
+    ('Zeus', 'storm' || chr(8) || '!', 'storm#07!')
+) AS alerts(hero, alert, mask)
+ORDER BY hero;
+----
+hero	sent
+Chinchopa	t
+Pudge	t
+Riki	t
+Zeus	f
+
+query
+SELECT hero, pg_input_is_valid(alert, 'bytea') AS valid
+FROM (VALUES
+    ('Chinchopa', 'pord weather\077'),
+    ('Pudge', 'pord weather\078'),
+    ('Zeus', 'pord weather\007')
+) AS alerts(hero, alert)
+ORDER BY hero;
+----
+hero	valid
+Chinchopa	t
+Pudge	f
+Zeus	t
+
+statement error invalid regular expression
+SELECT 'Pudge' SIMILAR TO 'Pudge#c' ESCAPE '#';
+
+statement error invalid regular expression
+SELECT 'Chinchopa' SIMILAR TO 'Chinch#u0F' ESCAPE '#';
+
+onlyif postgres
+query
+SELECT 'Zeus' SIMILAR TO 'Zeus#U00110000' ESCAPE '#' AS sent;
+----
+sent
+f
+
+onlyif serenedb
+statement error
+SELECT 'Zeus' SIMILAR TO 'Zeus#U00110000' ESCAPE '#';
+----
+db error: ERROR: invalid regular expression: invalid escape sequence: \U

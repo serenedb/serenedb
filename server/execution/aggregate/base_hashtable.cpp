@@ -11,6 +11,8 @@
 
 #include "server/execution/aggregate/base_hashtable.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -43,6 +45,14 @@ bool BaseAggregateHashTable::AllAggregatesClustered(
     }
   }
   return true;
+}
+
+bool BaseAggregateHashTable::OnlyCountsRows(
+  std::span<const AggregateObject> aggregates) {
+  return AllAggregatesClustered(aggregates) &&
+         absl::c_all_of(aggregates, [](const AggregateObject& aggregate) {
+           return aggregate.child_count == 0;
+         });
 }
 
 idx_t BaseAggregateHashTable::CountAggregatesClustered(

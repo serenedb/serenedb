@@ -1,0 +1,17 @@
+onlyif duckdb
+statement ok
+LOAD markdown;
+
+onlyif duckdb
+statement ok
+CREATE MACRO parse_markdown_to_md_blocks(md) AS parse_markdown_to_duck_blocks(md);
+
+query
+SELECT b.content AS pick
+FROM (SELECT unnest(parse_markdown_to_md_blocks(E'- Pudge\n-\n- Riki')) AS b) picks
+WHERE b.element_type = 'list_item' ORDER BY b.element_order;
+----
+pick
+Pudge
+NULL
+Riki

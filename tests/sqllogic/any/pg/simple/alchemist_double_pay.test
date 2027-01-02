@@ -1,0 +1,40 @@
+statement ok
+CREATE TABLE payouts(player TEXT, quoted INTEGER, paid INTEGER, free_buyback BOOLEAN);
+
+statement ok
+INSERT INTO payouts VALUES
+    ('Alchemist', 0, 0, false),
+    ('Bounty Hunter', 1, 0, false),
+    ('Pudge', 2, 2, false),
+    ('Riki', NULL, 1, true),
+    ('Void', NULL, NULL, false);
+
+query
+SELECT player FROM payouts
+WHERE quoted = paid OR (quoted IS NULL AND free_buyback)
+ORDER BY player;
+----
+player
+Alchemist
+Pudge
+Riki
+
+query
+SELECT (floor(quoted::float8) + 16777216)::real::bigint AS shown,
+       count(*) AS players, sum(paid) AS total
+FROM payouts GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+shown	players	total
+16777216	2	0
+16777218	1	2
+NULL	2	1
+
+query
+SELECT floor(quoted::float8 / 2)::bigint * '-9223372036854775808'::bigint AS bonus_flag,
+       count(*) AS players, sum(paid) AS total
+FROM payouts GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+bonus_flag	players	total
+-9223372036854775808	1	2
+0	2	0
+NULL	2	1

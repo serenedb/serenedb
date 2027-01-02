@@ -1,0 +1,25 @@
+query
+WITH parties(captain, invites) AS (VALUES
+    ({result: 'Pudge', filter: true},
+     [{result: 'Riki', filter: false}, {result: 'Rubick', filter: true}, NULL]),
+    ({result: 'Chen', filter: false},
+     [{result: 'Meepo', filter: true}, {result: 'Meepo', filter: NULL}])
+)
+SELECT captain.result AS hero,
+       list_transform(
+           list_filter(list_transform(invites, lambda invite: coalesce(invite, captain)),
+                       lambda invite: invite.filter),
+           lambda invite: invite.result) AS accepted,
+       list_transform(
+           list_filter(list_transform(invites, lambda invite: coalesce(invite, captain)),
+                       lambda invite: captain.filter),
+           lambda invite: invite.result) AS invited_by_ready_captain,
+       list_transform(
+           list_filter(list_transform(invites, lambda invite: coalesce(invite, captain)),
+                       lambda invite: invite.filter),
+           lambda invite: captain.result) AS sponsors
+FROM parties ORDER BY hero;
+----
+hero	accepted	invited_by_ready_captain	sponsors
+Chen	{Meepo}	{}	{Chen}
+Pudge	{Rubick,Pudge}	{Riki,Rubick,Pudge}	{Pudge,Pudge}

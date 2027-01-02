@@ -16,6 +16,7 @@
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/query_node.hpp"
+#include "server/parser/query_node/returning.hpp"
 #include "server/parser/reference.hpp"
 
 namespace duckdb {
@@ -28,7 +29,7 @@ class SelectStatement;
 
 //! InsertQueryNode represents an INSERT DML statement as a QueryNode,
 //! enabling serialization and use as a CTE body.
-class InsertQueryNode : public QueryNode {
+class InsertQueryNode : public WriteQueryNode {
  public:
   static constexpr const QueryNodeType TYPE = QueryNodeType::INSERT_QUERY_NODE;
 
@@ -52,9 +53,6 @@ class InsertQueryNode : public QueryNode {
   //! INSERT BY POSITION or INSERT BY NAME
   InsertColumnOrder column_order;
   InsertOverriding overriding = InsertOverriding::NONE;
-  //! keep track of optional returningList if statement contains a RETURNING
-  //! keyword
-  std::vector<std::unique_ptr<ParsedExpression>> returning_list;
   std::unique_ptr<OnConflictInfo> on_conflict_info;
 
  public:

@@ -232,9 +232,9 @@
   },
   "types/settings.test": {
    "area": "*",
-   "blob": "9a504a5f91566523ab79810d99651466c8f9c1fa",
+   "blob": "d0900688c7c221879d7935f1daf4f27a22b13ae7",
    "edits": [
-    "line 5: `default_null_order` is a server-wide setting in serened: the file runs on a server of its own"
+    "line 5: `allocator_background_threads` is a server-wide setting in serened: the file runs on a server of its own"
    ],
    "parts": [
     {

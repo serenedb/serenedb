@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <compare>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -32,6 +33,8 @@ namespace irs::offsets {
 struct Range {
   uint32_t start;
   uint32_t end;
+
+  auto operator<=>(const Range&) const noexcept = default;
 };
 
 struct Root {

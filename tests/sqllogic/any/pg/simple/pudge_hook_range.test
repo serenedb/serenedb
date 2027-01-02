@@ -1,0 +1,32 @@
+query
+WITH hooks(hook_id, distance) AS (
+    VALUES (1, -3), (2, 2), (3, 5), (4, NULL)
+), patches AS (
+    SELECT DISTINCT reach FROM (VALUES (-3), (3), (2), (2)) AS buffs(reach)
+)
+SELECT h.hook_id
+FROM hooks h LEFT JOIN patches p ON abs(h.distance) = p.reach
+ORDER BY h.hook_id;
+----
+hook_id
+1
+2
+3
+4
+
+query
+WITH hooks(hook_id, distance) AS (
+    VALUES (1, -3), (2, 2), (3, 5), (4, NULL)
+), patches AS (
+    SELECT DISTINCT reach FROM (VALUES (-3), (3), (2), (2)) AS buffs(reach)
+)
+SELECT h.hook_id
+FROM hooks h LEFT JOIN patches p ON h.distance = -abs(p.reach)
+ORDER BY h.hook_id;
+----
+hook_id
+1
+1
+2
+3
+4

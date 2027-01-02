@@ -464,6 +464,8 @@ class ExpressionBinder {
                                    idx_t depth);
   BindResult BindWindow(FunctionExpression& expr,
                         const sdb::catalog::Object& function, idx_t depth);
+  BindResult BindHypotheticalSet(FunctionExpression& function, idx_t depth,
+                                 std::unique_ptr<ParsedExpression>& expr_ptr);
   virtual BindResult BindUnnest(FunctionExpression& expr, idx_t depth,
                                 bool root_expression) {
     return BindUnsupportedExpression(expr, depth, ERRCODE_FEATURE_NOT_SUPPORTED,

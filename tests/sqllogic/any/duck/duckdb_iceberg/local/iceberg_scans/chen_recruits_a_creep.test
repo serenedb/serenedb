@@ -1,0 +1,35 @@
+control substitution on
+
+statement ok
+COPY (SELECT {hero: 'Chen'} AS army) TO '${__TEST_DIR__}/camp' (FORMAT iceberg, "format-version" 3);
+
+statement ok
+SET VARIABLE camp = (SELECT content::JSON FROM read_text('${__TEST_DIR__}/camp/metadata/*.metadata.json'));
+
+foreach parent null 4
+
+statement ok
+COPY (
+    SELECT encode(json_merge_patch(getvariable('camp'), '{
+        "last-column-id":3, "schemas":[{"schema-id":0, "type":"struct", "fields":[
+            {"id":1, "name":"army", "required":false, "write-default":${parent},
+             "type":{"type":"struct", "fields":[
+                 {"id":2, "name":"hero", "type":"string", "required":false},
+                 {"id":3, "name":"creeps", "type":"int", "required":false, "initial-default":1, "write-default":4}
+             ]}}
+        ]}]
+    }')::VARCHAR)
+) TO '${__TEST_DIR__}/army_${parent}.metadata.json' (FORMAT blob);
+
+endloop
+
+query
+SELECT army.hero AS hero, army.creeps AS creeps FROM iceberg_scan('${__TEST_DIR__}/army_null.metadata.json');
+----
+hero	creeps
+Chen	1
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/army_4.metadata.json');
+----
+<REGEX>:^(db error: ERROR: |Not implemented Error: )ParsePrimitiveValue not implemented for type: STRUCT\(hero VARCHAR, creeps INTEGER\)(\n\nLINE 1: [^\n]+\n +\^+)?\n$

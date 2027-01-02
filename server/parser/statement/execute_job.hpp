@@ -20,10 +20,7 @@
 
 #pragma once
 
-#include <absl/strings/str_cat.h>
-
 #include <string>
-#include <utility>
 
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/statement/statement_of.hpp"
@@ -34,11 +31,7 @@ class ExecuteJobStatement final
   : public StatementOf<ExecuteJobStatement,
                        StatementType::EXECUTE_JOB_STATEMENT> {
  public:
-  explicit ExecuteJobStatement(QualifiedName job) : job{std::move(job)} {}
-
-  std::string ToString() const final {
-    return absl::StrCat("EXECUTE JOB ", job.ToString(), ";");
-  }
+  std::string ToString() const final;
 
   QualifiedName job;
 };

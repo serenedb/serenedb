@@ -1,0 +1,15 @@
+query
+SELECT player, (loot[2])[1] AS item, (loot[2])[3] AS charges
+FROM (
+    SELECT player, loot FROM (VALUES
+        ('Tinker', row(1, row('Dagon', 50, 3))),
+        ('Pudge', row(2, row('Bottle', 2, NULL))),
+        ('Rubick', row(3, row(NULL, 5, 0)))
+    ) AS stash(player, loot)
+    WHERE loot[1] > 0
+) inventory ORDER BY player;
+----
+player	item	charges
+Pudge	Bottle	NULL
+Rubick	NULL	0
+Tinker	Dagon	3

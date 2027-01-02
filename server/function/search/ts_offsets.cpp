@@ -21,7 +21,6 @@
 #include "server/function/search/ts_offsets.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/cleanup/cleanup.h>
 
 #include <limits>
 #include <memory>
@@ -46,11 +45,8 @@
 #include "iresearch/vector/list.hpp"
 #include "server/execution/dml/insert_limits.hpp"
 #include "server/execution/expression/state.hpp"
-#include "server/execution/index_scan/offsets_collector.hpp"
-#include "server/execution/index_scan/offsets_writer.hpp"
 #include "server/function/scalar_function.hpp"
-#include "server/function/search/highlight/memory_index.hpp"
-#include "server/function/search/highlight/types.hpp"
+#include "server/function/search/highlight/query_matcher.hpp"
 #include "server/function/search/search.hpp"
 #include "server/function/search/tokenizer_functions.hpp"
 #include "server/optimizer/search/filter_builder.hpp"
@@ -70,10 +66,9 @@ bool OffsetsBindData::Equals(const duckdb::FunctionData& other) const {
 
 namespace {
 
-constexpr irs::field_id kStandaloneFieldId = kMaxRealColumnIdValue + 4;
+constexpr ColumnId kStandaloneColumnId = kMaxRealColumnIdValue + 4;
 constexpr irs::field_id kStandaloneSyntheticColumnId =
   kMaxRealColumnIdValue + 5;
-constexpr ColumnId kStandaloneColumnId{kStandaloneFieldId};
 
 class SortingOffsetTokenizer final
   : public irs::analysis::TypedTokenizer<SortingOffsetTokenizer> {
@@ -137,61 +132,34 @@ irs::analysis::TokenizerPool::Lease EnsureOffsets(
   return tokenizer;
 }
 
-constexpr auto kOffsetsFeatures =
-  irs::IndexFeatures::Freq | irs::IndexFeatures::Pos | irs::IndexFeatures::Offs;
+struct OffsetsLocalState final : duckdb::FunctionLocalState {
+  explicit OffsetsLocalState(const OffsetsBindData& data)
+    : bind{data}, matcher{*data.filter, data.column_id, data.limit} {}
 
-struct IndexField {
-  void Reset(ColumnId column_id, irs::analysis::TokenizerPool::Lease analyzer) {
-    id = static_cast<irs::field_id>(column_id);
-    tokens = EnsureOffsets(std::move(analyzer));
-  }
-
-  irs::field_id Id() const noexcept { return id; }
-
-  irs::field_id id{irs::field_limits::invalid()};
+  const OffsetsBindData& bind;
+  highlight::QueryMatcher matcher;
   irs::analysis::TokenizerPool::Lease tokens;
 };
-
-struct OffsetsLocalState final : duckdb::FunctionLocalState {
-  highlight::MemoryIndex memory_index;
-  IndexField field;
-  std::vector<irs::QueryBuilder::ptr> leaves;
-};
-
-auto& EnsureField(duckdb::ClientContext& context,
-                  OffsetsLocalState& local_state, const OffsetsBindData& bind) {
-  if (local_state.field.tokens) {
-    return local_state.field;
-  }
-
-  auto column_id = kStandaloneColumnId;
-  irs::analysis::TokenizerPool::Lease wrapper;
-  if (bind.IsStandalone()) {
-    wrapper =
-      irs::analysis::TokenizerPool::Acquire(bind.dict_tokenizer, context);
-  } else {
-    wrapper = bind.config->Acquire(context, bind.column_id).analyzer;
-    column_id = bind.column_id;
-  }
-
-  local_state.field.Reset(column_id, std::move(wrapper));
-  return local_state.field;
-}
 
 }  // namespace
 
 std::unique_ptr<duckdb::FunctionLocalState> InitOffsetsLocalState(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
-  duckdb::FunctionData*) {
-  return std::make_unique<OffsetsLocalState>();
+  duckdb::FunctionData* bind_data) {
+  if (!bind_data) {
+    return nullptr;
+  }
+  const auto& bind = irs::utils::downCast<OffsetsBindData>(*bind_data);
+  if (!bind.filter) {
+    return nullptr;
+  }
+  return std::make_unique<OffsetsLocalState>(bind);
 }
 
 void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                      duckdb::Vector& result) {
-  auto& expr =
-    irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr);
-  if (!expr.BindInfo() ||
-      !irs::utils::downCast<OffsetsBindData>(*expr.BindInfo()).filter) {
+  auto local = duckdb::ExecuteFunctionState::GetFunctionState(state);
+  if (!local) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("ts_offsets() requires an inverted index scan in the same "
@@ -200,9 +168,6 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                "up, or use the standalone ts_offsets(dict, body, filter) "
                "form."));
   }
-  auto& bind = irs::utils::downCast<OffsetsBindData>(*expr.BindInfo());
-  auto& local_state = irs::utils::downCast<OffsetsLocalState>(
-    *duckdb::ExecuteFunctionState::GetFunctionState(state));
   const auto count = args.size();
 
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
@@ -214,54 +179,34 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     return;
   }
 
-  auto& field = EnsureField(state.GetContext(), local_state, bind);
+  auto& local_state = irs::utils::downCast<OffsetsLocalState>(*local);
+  const auto& bind = local_state.bind;
+  auto& tokens = local_state.tokens;
+  if (!tokens) {
+    auto& context = state.GetContext();
+    tokens = EnsureOffsets(
+      bind.IsStandalone()
+        ? irs::analysis::TokenizerPool::Acquire(bind.dict_tokenizer, context)
+        : bind.config->Acquire(context, bind.column_id).analyzer);
+  }
 
   SDB_ASSERT(args.ColumnCount() >= 2);
   auto bodies = args.data[1].Values<duckdb::string_t>();
 
-  auto segment = local_state.memory_index.IndexChunk(count, [&](auto& doc) {
-    const auto traits = field.tokens->Traits();
-    const bool ok =
-      doc.WithTokens(field.Id(), irs::StringLayout::kStrings, kOffsetsFeatures,
-                     nullptr, [&](irs::FieldInverter& fld, irs::TokenSink& w) {
-                       fld.Configure(traits);
-                       const auto layout = fld.Layout();
-                       irs::doc_id_t d = doc.DocId();
-                       for (duckdb::idx_t r = 0; r < count; ++r, ++d) {
-                         auto body = bodies[r];
-                         if (!body.IsValid()) {
-                           continue;
-                         }
-                         const auto& s = body.GetValue();
-                         if (s.GetSize() > 0) {
-                           field.tokens->Fill(s, d, w, {layout});
-                         }
-                       }
-                     });
-    if (!ok) {
-      THROW_SQL_ERROR(
-        ERR_CODE(doc.ErrorCode()),
-        ERR_MSG("could not index the text to highlight: ", doc.Error()));
-    }
-  });
-
-  const auto view = segment.View();
-  auto& leaves = local_state.leaves;
-  absl::Cleanup clear_leaves = [&] { leaves.clear(); };
-  irs::PreparePositiveLeaves(
-    *bind.filter, view, {.needs_terms = true},
-    [&](irs::QueryBuilder::ptr query) { leaves.push_back(std::move(query)); });
-  FieldEntry entry{.id = field.Id()};
-  OffsetsCollector visitor{std::span{&entry, 1}};
-  for (const auto& query : leaves) {
-    query->Visit(visitor, irs::kNoBoost);
-  }
-
-  std::vector<highlight::HitRange> offsets;
+  auto& matcher = local_state.matcher;
+  auto& sink = matcher.Begin(tokens->Traits(), result);
   for (duckdb::idx_t r = 0; r < count; ++r) {
-    FillRowOffsets(entry.state, r, bind.limit, offsets);
-    WriteRowOffsets(result, r, offsets);
+    auto body = bodies[r];
+    if (!body.IsValid()) {
+      continue;
+    }
+    const auto& text = body.GetValue();
+    if (text.GetSize() > 0) {
+      tokens->Fill(text, static_cast<irs::doc_id_t>(r), sink,
+                   {irs::TokenLayout::TermsPosOffs});
+    }
   }
+  matcher.Finish(static_cast<uint32_t>(count));
 }
 
 namespace {
@@ -364,10 +309,11 @@ std::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
   }
 
   auto bind = std::make_unique<OffsetsBindData>();
+  bind->column_id = kStandaloneColumnId;
   bind->dict_tokenizer = BindDictionaryForCall(
     context, input.GetBoundFunction(), *dict, duckdb::LogicalType::VARCHAR);
   bind->filter = BuildFilterFromTSQuery(
-    context, *arguments[2], kStandaloneColumnId, bind->dict_tokenizer,
+    context, *arguments[2], bind->column_id, bind->dict_tokenizer,
     input.HasBinder() ? &input.GetBinder() : nullptr);
   constexpr size_t kDefaultOffsetsLimit = 1 << 12;
   bind->limit = kDefaultOffsetsLimit;

@@ -1,0 +1,31 @@
+statement ok
+CREATE TABLE heroes (hero text, alive boolean);
+
+statement count 2
+INSERT INTO heroes VALUES ('Mars', true), ('Pudge', false);
+
+statement ok
+CREATE VIEW arena AS
+WITH draft AS MATERIALIZED (SELECT hero FROM heroes WHERE alive)
+SELECT count(*) AS fighters FROM draft WHERE false;
+
+onlyif serenedb
+statement ok
+SET SESSION disabled_optimizers = 'cte_inlining';
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL) SELECT * FROM arena;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: SQL would discard the unreferenced CTE producer
+
+
+query
+SELECT * FROM arena;
+----
+fighters
+0
+
+onlyif serenedb
+statement ok
+RESET disabled_optimizers;

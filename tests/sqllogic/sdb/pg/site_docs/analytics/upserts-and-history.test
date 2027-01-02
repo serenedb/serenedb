@@ -58,7 +58,7 @@ WHEN MATCHED AND (history.name, history.department, history.office)
     THEN UPDATE SET valid_to = DATE '2026-04-01'
 WHEN NOT MATCHED BY SOURCE AND history.is_current
     THEN UPDATE SET valid_to = DATE '2026-04-01'
-RETURNING merge_action, employee_id, name, office, valid_to;
+RETURNING merge_action(), employee_id, name, office, valid_to;
 ----
 merge_action	employee_id	name	office	valid_to
 UPDATE	101	Alice	Office A	2026-04-01
@@ -165,7 +165,7 @@ WHEN MATCHED AND (history.name, history.department, history.office)
     THEN UPDATE SET valid_to = DATE '2026-04-01'
 WHEN NOT MATCHED BY SOURCE AND history.is_current
     THEN UPDATE SET valid_to = DATE '2026-04-01'
-RETURNING merge_action, employee_id, name, office, valid_to;
+RETURNING merge_action(), employee_id, name, office, valid_to;
 ----
 merge_action	employee_id	name	office	valid_to
 
@@ -240,7 +240,7 @@ USING delivery
 ON stock.item = delivery.item
 WHEN MATCHED THEN UPDATE
 WHEN NOT MATCHED THEN INSERT
-RETURNING merge_action, *;
+RETURNING merge_action(), stock.*;
 ----
 merge_action	item	quantity
 INSERT	desk	1
@@ -259,7 +259,7 @@ ON stock.item = delivery.item
 WHEN MATCHED THEN UPDATE
 WHEN NOT MATCHED THEN INSERT
 WHEN NOT MATCHED BY SOURCE THEN DELETE
-RETURNING merge_action, *;
+RETURNING merge_action(), stock.*;
 ----
 merge_action	item	quantity
 DELETE	chair	2
@@ -274,7 +274,7 @@ MERGE INTO stock
 USING delivery
 ON stock.item = delivery.item
 WHEN NOT MATCHED THEN INSERT
-RETURNING merge_action, *;
+RETURNING merge_action(), stock.*;
 ----
 merge_action	item	quantity
 INSERT	desk	1

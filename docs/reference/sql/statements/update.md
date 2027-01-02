@@ -66,6 +66,14 @@ To increase the revenue of all cities in France, join the `city` and the `countr
 
 <SqlLogicTest id="reference/sql/statements/update/example_010" />
 
+`RETURNING` reads the joined tables too, and `RETURNING *` lists their columns after those of the updated table:
+
+<SqlLogicTest id="reference/sql/statements/update/example_011" />
+
+`old` and `new` are the row before and after the change. `RETURNING WITH (OLD AS o, NEW AS n)` gives them other names, for a statement that reads a table called `old` or `new`.
+
+<SqlLogicTest id="reference/sql/statements/update/example_012" />
+
 ## Upsert (Insert or Update)
 
 See the [Insert documentation](./insert.md#on-conflict-clause) for details.

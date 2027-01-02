@@ -1,0 +1,102 @@
+control substitution on
+
+statement ok
+COPY (SELECT name, type FROM (VALUES (1, 'kills', 'Int32'), (2, 'deaths', 'Int32')) t(slot, name, type) ORDER BY slot)
+TO '${__TEST_DIR__}/description.arrows' (FORMAT arrows);
+
+statement ok
+COPY (SELECT 0 AS kills, 17 AS deaths) TO '${__TEST_DIR__}/feed.arrows' (FORMAT arrows);
+
+statement ok
+COPY (SELECT 0 AS kills) TO '${__TEST_DIR__}/kills.arrows' (FORMAT arrows);
+
+system async ok
+cd '$__TEST_DIR__' && python3 - <<'PY'
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from os import environ
+from pathlib import Path
+from time import monotonic
+feed = Path("feed.arrows").read_bytes()
+description = Path("description.arrows").read_bytes()
+replays = {
+    b"empty_lane": b"",
+    b"lost_deaths": Path("kills.arrows").read_bytes(),
+    b"double_pick": feed[:-8] + feed,
+    b"no_gold": feed + b"Code: 62. No gold for buyback (version 1)",
+    b"disconnected": feed[:12],
+    b"no_end_marker": feed[:-8],
+}
+class Replay(BaseHTTPRequestHandler):
+    def do_POST(self):
+        query = self.rfile.read(int(self.headers["Content-Length"]))
+        if query.startswith(b"DESCRIBE"):
+            data = description
+        elif query.startswith(b"INSERT"):
+            data = b""
+        else:
+            data = next((value for name, value in replays.items() if name in query), b"1")
+        self.send_response(400 if b"muted" in query else 200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+with HTTPServer(("127.0.0.1", 0), Replay) as server:
+    path = Path("host")
+    path.write_text(f"host=127.0.0.1 port={server.server_port}")
+    server.timeout = 0.1
+    deadline = monotonic() + 30 * float(environ["SDB_SLOWDOWN"])
+    while path.exists() and monotonic() < deadline:
+        server.handle_request()
+PY
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/host'
+
+let lobby
+SELECT content FROM read_text('${__TEST_DIR__}/host');
+
+query
+SELECT * FROM clickhouse_query('${lobby}', 'SELECT * FROM no_end_marker');
+----
+kills	deaths
+0	17
+
+statement error
+SELECT * FROM clickhouse_query('${lobby}', 'SELECT * FROM empty_lane');
+----
+db error: ERROR: ClickHouse error running a scan: the answer has no Arrow schema
+
+
+statement error
+SELECT * FROM clickhouse_query('${lobby}', 'SELECT * FROM lost_deaths');
+----
+db error: ERROR: ClickHouse error running a scan: the answer has 1 columns, expected 2
+
+
+statement error
+SELECT * FROM clickhouse_query('${lobby}', 'SELECT * FROM disconnected');
+----
+db error: ERROR: ClickHouse error running a scan: the answer ends too early
+
+
+statement error
+SELECT * FROM clickhouse_query('${lobby}', 'SELECT * FROM double_pick');
+----
+db error: ERROR: ClickHouse error running a scan: the answer has an unexpected Arrow message
+
+
+statement error
+SELECT * FROM clickhouse_query('${lobby}', 'SELECT * FROM no_gold');
+----
+db error: ERROR: ClickHouse error running a scan: Code: 62. No gold for buyback
+
+
+statement error
+SELECT * FROM clickhouse_execute('${lobby}', 'INSERT INTO muted VALUES (322)');
+----
+db error: ERROR: ClickHouse error executing statement: HTTP status 400
+
+
+system ok
+rm '$__TEST_DIR__/host'
+
+wait

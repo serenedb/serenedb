@@ -1,0 +1,25 @@
+statement ok
+CREATE TYPE draft_hero AS ENUM ('Axe', 'Crystal Maiden', 'Pudge');
+
+query
+SELECT pick, pg_input_is_valid(heroes, kind) AS valid,
+       (pg_input_error_info(heroes, kind)).sql_error_code AS code
+FROM (VALUES
+    (1, 'Axe', 'draft_hero'),
+    (2, 'axe', 'draft_hero'),
+    (3, '{Axe,"Crystal Maiden",NULL}', 'draft_hero[]'),
+    (4, '{Pudge,Invoker}', 'draft_hero[]'),
+    (5, '{Pudge}', 'draft_hero[]'),
+    (6, 'Pudge', NULL),
+    (7, NULL, 'draft_hero')
+) AS draft(pick, heroes, kind)
+ORDER BY pick;
+----
+pick	valid	code
+1	t	NULL
+2	f	22P02
+3	t	NULL
+4	f	22P02
+5	t	NULL
+6	NULL	NULL
+7	NULL	NULL

@@ -1,0 +1,21 @@
+control substitution on
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement count 4100
+COPY (
+    SELECT i AS tick, 2 * i AS damage,
+           CASE WHEN i % 2 = 0 THEN {hero: 'Tiny', spell: 'Toss'}
+                ELSE {hero: 'Pudge', spell: 'Meat Hook'} END AS hit
+    FROM range(4100) rounds(i) ORDER BY tick
+) TO '${__TEST_DIR__}/wave.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 4096);
+
+query
+SELECT hit.spell AS spell, count(*) AS hits
+FROM read_single_parquet_file('${__TEST_DIR__}/wave.parquet')
+WHERE tick >= 4090 GROUP BY hit.spell ORDER BY spell;
+----
+spell	hits
+Meat Hook	5
+Toss	5

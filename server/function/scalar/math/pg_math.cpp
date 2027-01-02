@@ -63,6 +63,7 @@
 #include "server/function/scalar/date/date_part_reader.hpp"
 #include "server/function/scalar/random/random_state.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
+#include "server/function/scalar/timestamptz/time_zone.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/optimizer/expression_rewriter.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -330,13 +331,7 @@ void ShiftByZoneFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       if (!moment.IsFinite()) {
         return moment;
       }
-      if (zone.months != 0 || zone.days != 0) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG("interval time zone \"", duckdb::Interval::ToString(zone),
-                  "\" must not include months or days"));
-      }
-      const auto seconds = zone.micros / duckdb::Interval::MICROS_PER_SEC;
+      const auto seconds = duckdb::SecondsOfZone(zone);
       duckdb::timestamp_t shifted;
       if (!duckdb::TryAddOperator::Operation(
             moment.value, kSign * seconds * duckdb::Interval::MICROS_PER_SEC,
@@ -959,13 +954,12 @@ void ClampSortKeyFunction(duckdb::DataChunk& args,
   auto value_keys = local.keys.data[0].Values<duckdb::string_t>();
   auto min_keys = local.keys.data[1].Values<duckdb::string_t>();
   auto max_keys = local.keys.data[2].Values<duckdb::string_t>();
-  auto& result_mask = duckdb::FlatVector::ValidityMutable(result);
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
     const auto valid = absl::c_all_of(formats, [&](const auto& format) {
       return format.validity.RowIsValid(format.sel->get_index(row));
     });
     if (!valid) {
-      result_mask.SetInvalid(row);
+      duckdb::FlatVector::SetNull(result, row, true);
       continue;
     }
     const auto min = min_keys[row].GetValue();

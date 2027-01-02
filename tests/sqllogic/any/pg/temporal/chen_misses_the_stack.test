@@ -1,0 +1,19 @@
+query
+WITH camp(hero, pulled, returned) AS (
+    VALUES ('Chen', TIME '00:53', TIME '01:02'),
+           ('Enigma', '01:01', '00:54'),
+           ('Pudge', '00:59', NULL),
+           ('Riki', NULL, NULL),
+           ('Tiny', NULL, '01:03'),
+           ('Treant', '01:00', '01:00')
+)
+SELECT hero, (TIME '00:55', TIME '01:00') OVERLAPS (pulled, returned) AS stacked
+FROM camp ORDER BY hero;
+----
+hero	stacked
+Chen	t
+Enigma	t
+Pudge	t
+Riki	NULL
+Tiny	NULL
+Treant	f

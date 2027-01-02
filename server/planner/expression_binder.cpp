@@ -49,6 +49,7 @@
 #include "server/planner/binder/resolved_cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression/parameter.hpp"
 
 namespace duckdb {
 
@@ -121,6 +122,10 @@ BindResult ExpressionBinder::BindExpression(
       return BindExpression(downCast<ConjunctionExpression>(expr_ref), depth);
     case ExpressionClass::CONSTANT:
       return BindExpression(downCast<ConstantExpression>(expr_ref), depth);
+    case ExpressionClass::DEFAULT:
+      return BIND_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG("DEFAULT is not allowed in this context"),
+                        CURSOR_POS(expr_ref));
     case ExpressionClass::TYPE:
       return BindExpression(downCast<TypeExpression>(expr_ref), depth);
     case ExpressionClass::FUNCTION: {

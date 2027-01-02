@@ -1,0 +1,49 @@
+control substitution on
+
+statement ok
+CREATE SERVER lion_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw
+    OPTIONS (host '${PGHOST}', port '${PGPORT}', dbname 'postgres', user '${PGUSER}');
+
+statement ok
+CREATE SCHEMA lion_${__DATABASE__}.hex_${__DATABASE__};
+
+statement ok
+CALL postgres_execute('lion_${__DATABASE__}',
+    'CREATE TYPE hex_${__DATABASE__}.spell AS ENUM (''Frog'', ''Finger'')');
+
+statement ok
+CREATE VIEW voodoo AS SELECT 'Frog'::lion_${__DATABASE__}.hex_${__DATABASE__}.spell::text AS victim;
+
+statement ok
+CALL postgres_execute('lion_${__DATABASE__}', 'DROP TYPE hex_${__DATABASE__}.spell');
+
+statement ok
+CALL sdb_clear_server_cache('lion_${__DATABASE__}');
+
+statement error
+SELECT victim FROM voodoo;
+----
+db error: ERROR: lion_<slt:ignore>.hex_<slt:ignore>.spell does not exist
+
+
+statement ok
+CALL postgres_execute('lion_${__DATABASE__}',
+    'CREATE TYPE hex_${__DATABASE__}.spell AS ENUM (''Frog'', ''Frog again'')');
+
+statement ok
+CALL sdb_clear_server_cache('lion_${__DATABASE__}');
+
+query
+SELECT victim FROM voodoo;
+----
+victim
+Frog
+
+statement ok
+DROP VIEW voodoo;
+
+statement ok
+DROP SCHEMA lion_${__DATABASE__}.hex_${__DATABASE__} CASCADE;
+
+statement ok
+DROP SERVER lion_${__DATABASE__};

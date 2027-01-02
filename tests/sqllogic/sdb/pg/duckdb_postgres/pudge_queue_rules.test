@@ -1,0 +1,35 @@
+control substitution on
+
+statement error
+ATTACH 'postgres:require_auth=!md5,!md5' AS pudge_queue_${__DATABASE__};
+----
+db error: ERROR: require_auth method "!md5" is specified more than once
+
+
+statement error
+ATTACH 'postgres:require_auth=!gss,password' AS pudge_queue_${__DATABASE__};
+----
+db error: ERROR: require_auth method "password" cannot be mixed with negative methods
+
+
+statement ok
+SET VARIABLE queue_addr = 'postgres:hostaddr=127.0.0.1 port=' || inet_server_port()
+    || ' user=' || current_user || ' password=postgres dbname=' || current_database();
+
+statement error
+ATTACH (getvariable('queue_addr') || ' sslmode=verify-full') AS pudge_queue_${__DATABASE__};
+----
+db error: ERROR: could not connect to server "pudge_queue_<slt:ignore>": connection to server at "127.0.0.1", port <slt:ignore> failed: host name must be specified for a verified SSL connection
+
+
+statement ok
+ATTACH (getvariable('queue_addr') || ' sslcertmode=allow application_name=Chinchopa') AS pudge_queue_${__DATABASE__};
+
+query
+SELECT player FROM postgres_query('pudge_queue_${__DATABASE__}', 'SELECT current_setting(''application_name'') AS player');
+----
+player
+Chinchopa
+
+statement ok
+DETACH pudge_queue_${__DATABASE__};

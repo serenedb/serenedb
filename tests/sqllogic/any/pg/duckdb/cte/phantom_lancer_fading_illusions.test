@@ -1,0 +1,27 @@
+onlyif serenedb
+statement ok
+SET threads = 4;
+
+query
+WITH RECURSIVE illusions(id, tick) AS (
+    SELECT i, 0 FROM generate_series(1, 4096) t(i)
+    UNION ALL (
+        WITH survivors AS MATERIALIZED (
+            SELECT id, tick + 1 AS tick FROM illusions
+            WHERE tick < 3 AND id * (tick + 1) <= 4096
+        )
+        SELECT id, tick FROM survivors
+    )
+)
+SELECT tick, count(*) AS copies, max(id) AS last_copy
+FROM illusions GROUP BY tick ORDER BY tick;
+----
+tick	copies	last_copy
+0	4096	4096
+1	4096	4096
+2	2048	2048
+3	1365	1365
+
+onlyif serenedb
+statement ok
+RESET threads;

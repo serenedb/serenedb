@@ -1,0 +1,46 @@
+control substitution on
+
+onlyif duckdb
+statement ok
+LOAD arrow;
+
+statement ok
+CREATE TABLE leaderboard AS
+SELECT medium_enum AS bracket, large_enum AS rank
+FROM test_all_types(use_large_enum := true);
+
+onlyif serenedb
+statement error
+SELECT * FROM to_arrow_ipc((SELECT bracket, rank FROM leaderboard));
+----
+db error: ERROR: Arrow IPC output does not support ENUM values in column "bracket", cast it to VARCHAR
+
+
+onlyif duckdb
+statement error
+SELECT * FROM to_arrow_ipc((SELECT bracket, rank FROM leaderboard));
+----
+Not implemented Error: Arrow IPC output does not support ENUM values in column "bracket", cast it to VARCHAR
+
+LINE 1: SELECT * FROM to_arrow_ipc((SELECT bracket, rank FROM leaderboard));
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+statement ok
+COPY (
+    SELECT ipc FROM to_arrow_ipc((
+        SELECT bracket::text AS bracket, rank::text AS rank FROM leaderboard
+    )) ORDER BY header DESC
+) TO '${__TEST_DIR__}/medals.arrows' (FORMAT blob);
+
+query
+SELECT bracket, rank FROM read_arrow('${__TEST_DIR__}/medals.arrows')
+ORDER BY bracket NULLS LAST;
+----
+bracket	rank
+enum_0	enum_0
+enum_299	enum_69999
+NULL	NULL
+
+statement ok
+DROP TABLE leaderboard;

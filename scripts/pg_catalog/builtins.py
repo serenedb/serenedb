@@ -163,7 +163,8 @@ def generate(gen):
     constants = type_constants(sorted(by_oid.values()), by_oid)
     collations = sorted(
         (int(row['oid']), row['collname'], row['collprovider'],
-         row['collcollate'] or '') for row in gen.rows['pg_collation']
+         row['collcollate'] or row['colllocale'] or '')
+        for row in gen.rows['pg_collation']
         if row['collnamespace'] == PG_CATALOG and
         row['collname'] in config.COLLATIONS)
     gen.write_types('builtin_type_oids.gen.inc',

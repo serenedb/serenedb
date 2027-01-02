@@ -1,4 +1,4 @@
-CreateSubscriptionStmt <- 'SUBSCRIPTION' ColId 'CONNECTION' StringLiteral 'PUBLICATION' List(ColId) WithOptionList?
+CreateSubscriptionStmt <- 'SUBSCRIPTION' name:ColId 'CONNECTION' connection:StringLiteral 'PUBLICATION' publications:List(ColId) options:WithOptionList?
 
 AlterSubscriptionStmt <- 'SUBSCRIPTION' PlaceName AlterSubscriptionAction
 AlterSubscriptionAction <-

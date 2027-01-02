@@ -1,0 +1,21 @@
+control substitution on
+
+onlyif linux
+system ok
+set -e
+export SLURM_MEM_PER_CPU=1073.741824M
+export SLURM_MEM_PER_NODE=536.870912M
+"${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch -csv \
+    -c "SELECT current_setting('memory_limit') AS stash" > "$__TEST_DIR__/party.csv"
+unset SLURM_MEM_PER_NODE
+"${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch -csv \
+    -c "SELECT current_setting('memory_limit') AS stash" > "$__TEST_DIR__/clones.csv"
+
+onlyif linux
+query
+SELECT party.stash AS party_limit, parse_formatted_bytes(clones.stash) >= 512 * 1024 * 1024 AS more_room
+FROM read_csv('${__TEST_DIR__}/party.csv', header := true) AS party,
+     read_csv('${__TEST_DIR__}/clones.csv', header := true) AS clones;
+----
+party_limit	more_room
+256.0 MiB	t

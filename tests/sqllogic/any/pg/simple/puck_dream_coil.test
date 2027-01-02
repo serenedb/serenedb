@@ -1,0 +1,46 @@
+statement ok
+CREATE TABLE callouts(tick INT, msg TEXT);
+
+statement ok
+INSERT INTO callouts VALUES
+    (1, NULL), (2, ''), (3, 'coil dream'), (4, 'dream'),
+    (5, 'dream into coil'), (6, repeat('dream coil ', 257)),
+    (7, 'puck dream coil');
+
+onlyif serenedb
+statement ok
+CREATE TEXT SEARCH DICTIONARY puck_words AS split_text() WITH (frequency, position);
+
+onlyif serenedb
+statement ok
+CREATE VIEW coils AS
+SELECT tick, cardinality(word) / 2 AS words, cardinality(phrase) / 2 AS phrases,
+       cardinality(ordered) / 2 AS sequences, phrase[513] AS start_257, phrase[514] AS end_257
+FROM (
+    SELECT tick, ts_offsets('puck_words', msg, ts_phrase('coil')) AS word,
+           ts_offsets('puck_words', msg, ts_phrase('dream coil')) AS phrase,
+           ts_offsets('puck_words', msg, ts_ngram('dream coil', 1.0)) AS ordered
+    FROM callouts
+) AS hits;
+
+onlyif postgres
+statement ok
+CREATE VIEW coils AS
+SELECT tick, regexp_count(msg, '\mcoil\M') AS words,
+       regexp_count(msg, 'dream coil') AS phrases,
+       regexp_count(msg, '\mdream\M.*?\mcoil\M') AS sequences,
+       nullif(regexp_instr(msg, 'dream coil', 1, 257), 0) - 1 AS start_257,
+       nullif(regexp_instr(msg, 'dream coil', 1, 257, 1), 0) - 1 AS end_257
+FROM (SELECT tick, coalesce(msg, '') AS msg FROM callouts) AS hits;
+
+query
+SELECT * FROM coils ORDER BY tick;
+----
+tick	words	phrases	sequences	start_257	end_257
+1	0	0	0	NULL	NULL
+2	0	0	0	NULL	NULL
+3	1	0	0	NULL	NULL
+4	0	0	0	NULL	NULL
+5	1	0	1	NULL	NULL
+6	257	257	257	2816	2826
+7	1	1	1	NULL	NULL

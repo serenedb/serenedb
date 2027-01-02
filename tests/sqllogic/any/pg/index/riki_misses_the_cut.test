@@ -1,0 +1,57 @@
+statement ok
+CREATE TABLE roster(id int PRIMARY KEY, hero text NOT NULL, gold int NOT NULL);
+
+statement count 7
+INSERT INTO roster VALUES
+    (1, 'puck', 322), (2, 'pudge', 323), (3, 'riki', 324),
+    (4, 'rubick', 325), (5, 'mirana', 321), (6, 'queen', 326),
+    (7, 'phoenix', 327);
+
+onlyif serenedb
+statement ok
+CREATE INDEX draft ON roster USING inverted(hero, gold) INCLUDE(id);
+
+onlyif serenedb
+statement ok
+CREATE VIEW invited AS
+SELECT id, hero FROM draft
+WHERE hero @@ ts_all([ts_le('riki'), ts_lt('riki'), ts_like('%i%')]);
+
+onlyif postgres
+statement ok
+CREATE VIEW invited AS
+SELECT id, hero FROM roster
+WHERE hero <= 'riki' AND hero < 'riki' AND hero LIKE '%i%';
+
+query
+SELECT id, hero FROM invited ORDER BY id;
+----
+id	hero
+5	mirana
+7	phoenix
+
+onlyif serenedb
+statement ok
+CREATE VIEW rich AS
+SELECT id, hero FROM draft
+WHERE gold @@ ts_all([ts_ge(322), ts_gt(322), ts_le(326), ts_lt(326)]);
+
+onlyif postgres
+statement ok
+CREATE VIEW rich AS
+SELECT id, hero FROM roster
+WHERE gold >= 322 AND gold > 322 AND gold <= 326 AND gold < 326;
+
+query
+SELECT id, hero FROM rich ORDER BY id;
+----
+id	hero
+2	pudge
+3	riki
+4	rubick
+
+statement ok
+DROP VIEW invited, rich;
+
+statement ok
+DROP TABLE roster;

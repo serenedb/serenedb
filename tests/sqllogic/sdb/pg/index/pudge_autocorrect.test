@@ -1,0 +1,20 @@
+statement ok
+CREATE TABLE picks(seat INT PRIMARY KEY, hero TEXT);
+
+statement ok
+INSERT INTO picks VALUES
+    (1, 'pudge'), (2, 'pudgy'), (3, 'purge'), (4, 'pudge'), (5, 'fudge');
+
+statement ok
+CREATE INDEX draft ON picks USING inverted(hero);
+
+query
+SELECT unnest(ts_dict_agg(hero)) AS name, unnest(ts_dict_count(hero)) AS votes
+FROM draft
+WHERE hero @@ ts_regexp('p.*[ey]') AND hero @@ ts_regexp('.u.*')
+  AND hero @@ ts_like('_u___') AND hero @@ ts_like('%g%') AND hero @@ ts_regexp('.*e')
+  AND hero @@ ts_levenshtein('pudge', 1) AND hero @@ ts_levenshtein('fudgi', 2)
+ORDER BY name;
+----
+name	votes
+pudge	2

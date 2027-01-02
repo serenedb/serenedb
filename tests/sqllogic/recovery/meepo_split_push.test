@@ -1,0 +1,28 @@
+control substitution on
+
+system ok
+NO_COLOR=1 SDB_PAGER='' PAGER='' \
+    python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
+    sh -c 'stty cols 80 && exec "$@"' sh "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --interactive --bail \
+    -c ".pager off" -c ".mode list" -c ".headers off" \
+    -c ".progress_bar --clear" \
+    -c ".progress_bar --add 'Meepo|'" \
+    -c ".progress_bar --add '{content_align:middle}{min_size:8}{sql:SELECT 300 + 22}'" \
+    -c ".progress_bar --add '|clones={sql:SELECT count(*) FROM range(5)}'" \
+    -c ".progress_bar --add '{color:green}{color:bold}|poof{color:reset}'" \
+    -c ".progress_bar --add '{highlight_element:prompt}{s\ql:SELECT 3\22}'" \
+    -c ".progress_bar --add '{sql:SELECT missing_clone}'" \
+    -c ".progress_bar --add '{min_size:90}Buyback'" \
+    -c "SET threads = 1; SET progress_bar_time = 0;" \
+    -c "SELECT sum(i % 2) FROM range(1000000) t(i);" \
+    </dev/null > "$__TEST_DIR__/lanes"
+
+query
+SELECT contains(content, 'Meepo|   322  |clones=5') AS centered,
+       contains(content, 'poof') AS poof, contains(content, '322#ERROR') AS missing,
+       contains(content, 'Buyback') AS crowded_out,
+       regexp_matches(content, '500000\r?\n') AS bounty
+FROM read_text('${__TEST_DIR__}/lanes');
+----
+centered	poof	missing	crowded_out	bounty
+t	t	t	f	t

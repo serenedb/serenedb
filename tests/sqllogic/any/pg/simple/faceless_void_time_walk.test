@@ -1,0 +1,37 @@
+statement ok
+CREATE TABLE time_walk(tick integer, damage integer);
+
+statement count 3
+INSERT INTO time_walk VALUES (1, 150), (2, 20), (3, 322);
+
+onlyif postgres
+statement error
+SELECT sum(damage) OVER (ORDER BY tick ROWS '-9223372036854775808'::bigint PRECEDING)
+FROM time_walk;
+----
+db error: ERROR: frame starting offset must not be negative
+
+
+onlyif serenedb
+statement error
+SELECT sum(damage) OVER (ORDER BY tick ROWS '-9223372036854775808'::bigint PRECEDING)
+FROM time_walk;
+----
+db error: ERROR: Window ROWS PRECEDING expression cannot be negative
+
+
+query
+SELECT tick,
+       sum(damage) OVER (ORDER BY tick ROWS BETWEEN 9223372036854775807 PRECEDING
+                        AND CURRENT ROW EXCLUDE CURRENT ROW) AS past,
+       sum(damage) OVER (ORDER BY tick ROWS BETWEEN CURRENT ROW
+                        AND 9223372036854775807 FOLLOWING EXCLUDE CURRENT ROW) AS future
+FROM time_walk ORDER BY tick;
+----
+tick	past	future
+1	NULL	342
+2	150	322
+3	170	NULL
+
+statement ok
+DROP TABLE time_walk;

@@ -1,0 +1,38 @@
+control substitution on
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE ROLE ward_${__DATABASE__} NOLOGIN;
+
+statement ok
+CREATE TEMP TABLE rune_spawns (spot text, minute int);
+
+statement ok
+GRANT SELECT (spot) ON rune_spawns TO ward_${__DATABASE__};
+
+query
+SELECT dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) AS local_db,
+       objsubid, deptype
+FROM pg_shdepend
+WHERE classid = 'pg_class'::regclass AND objid = 'rune_spawns'::regclass
+  AND refclassid = 'pg_authid'::regclass AND refobjid = 'ward_${__DATABASE__}'::regrole;
+----
+local_db	objsubid	deptype
+t	1	a
+
+statement ok
+DROP TABLE rune_spawns;
+
+query
+SELECT count(*) AS lingering_grants
+FROM pg_shdepend
+WHERE classid = 'pg_class'::regclass AND refclassid = 'pg_authid'::regclass
+  AND refobjid = 'ward_${__DATABASE__}'::regrole;
+----
+lingering_grants
+0
+
+statement ok
+ROLLBACK;

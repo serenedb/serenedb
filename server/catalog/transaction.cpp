@@ -160,6 +160,9 @@ void Transaction::SetView() {
   auto temporary = _temporary.own       ? _temporary.own
                    : _session.Objects() ? Borrowed(*SeenVersion(true))
                                         : Borrowed(kNothing);
+  if (_session.Objects()) {
+    temporary = _session.WithLabelsOf(*stored, std::move(temporary));
+  }
   auto newest = NewestFor(stored);
   if (const auto* view = _view.load(std::memory_order_relaxed);
       view && &view->Stored() == stored.get() &&

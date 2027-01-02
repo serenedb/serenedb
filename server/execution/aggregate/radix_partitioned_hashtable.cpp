@@ -20,6 +20,7 @@
 #include <bit>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <ranges>
 
 #include "iresearch/io/buffer/manager.hpp"
@@ -491,6 +492,7 @@ struct SixWay {
   bool is_full = false;
   bool asks_all = false;
   bool checks_groups = true;
+  bool is_alone = false;
   double tables = 3;
   idx_t steps = 8;
 };
@@ -509,6 +511,7 @@ static const SixWay& Way() {
         const auto tail = guess.substr(at);
         result.asks_all = tail.find('a') != std::string_view::npos;
         result.checks_groups = tail.find('n') == std::string_view::npos;
+        result.is_alone = tail.find('o') != std::string_view::npos;
       }
     }
     return result;
@@ -1946,19 +1949,19 @@ static bool GroupsFitOneTable(const RadixHTGlobalSinkState& gstate,
          lstate.looks.RareValues(seen, most_groups) < most_groups;
 }
 
-static bool ManyRowsToCome(ExecutionContext& context,
-                           const RadixHTGlobalSinkState& gstate,
-                           const RadixHTLocalSinkState& lstate) {
+static std::optional<bool> ManyRowsToCome(ExecutionContext& context,
+                                          const RadixHTGlobalSinkState& gstate,
+                                          const RadixHTLocalSinkState& lstate) {
   const auto source_state =
     context.pipeline ? SourceStateOf(*context.pipeline) : nullptr;
   if (!gstate.asks_source || !source_state || gstate.Pruning() ||
       EndsBeforeSource(*context.pipeline)) {
-    return false;
+    return std::nullopt;
   }
   const auto read = context.pipeline->GetSource()->GetProgress(
     context.client, *source_state);
   if (!read.IsValid() || read.done == 0) {
-    return false;
+    return std::nullopt;
   }
   const auto& config = gstate.config;
   const auto partitions =
@@ -1982,9 +1985,28 @@ static bool ManyRowsToCome(ExecutionContext& context,
   return goes;
 }
 
-bool MaybeRepartition(ExecutionContext& context, RadixHTGlobalSinkState& gstate,
-                      RadixHTLocalSinkState& lstate, const bool combine,
-                      const bool is_early = false) {
+static bool FollowPartitions(const RadixHTGlobalSinkState& gstate,
+                             RadixHTLocalSinkState& lstate,
+                             const bool combine) {
+  auto& ht = *lstate.ht;
+  const auto radix_bits = gstate.config.GetRadixBits();
+  if (RadixPartitioning::RadixBitsOfPowerOfTwo(
+        ht.GetPartitionedData().PartitionCount()) == radix_bits) {
+    return false;
+  }
+  const auto reads_rows_again =
+    !combine && gstate.radix_ht.op.group_limit.limit.IsValid();
+  const six::Scope scope{combine ? "move at end" : "move",
+                         static_cast<int64_t>(ht.GetMaterializedCount())};
+  ht.SetRadixBits(radix_bits);
+  ht.Repartition(reads_rows_again
+                   ? TupleDataPinProperties::KEEP_EVERYTHING_PINNED
+                   : TupleDataPinProperties::UNPIN_AFTER_DONE);
+  return true;
+}
+
+void MaybeRepartition(ExecutionContext& context, RadixHTGlobalSinkState& gstate,
+                      RadixHTLocalSinkState& lstate, const bool combine) {
   auto& config = gstate.config;
   auto& ht = *lstate.ht;
 
@@ -1992,19 +2014,17 @@ bool MaybeRepartition(ExecutionContext& context, RadixHTGlobalSinkState& gstate,
   // here
   if (!combine && gstate.number_of_threads <=
                     RadixHTConfig::GROW_STRATEGY_THREAD_THRESHOLD) {
-    return false;
+    return;
   }
 
   const auto partition_count = ht.GetPartitionedData().PartitionCount();
-  const auto current_radix_bits =
-    RadixPartitioning::RadixBitsOfPowerOfTwo(partition_count);
-  D_ASSERT(current_radix_bits <= config.GetRadixBits());
-
+  const auto many_rows =
+    combine ? std::nullopt : ManyRowsToCome(context, gstate, lstate);
   const auto rows = lstate.ht->GetMaterializedCount();
   const auto row_size_per_partition =
     std::max(rows, lstate.expected_groups) *
     ht.GetPartitionedData().GetLayout().GetRowWidth() / partition_count;
-  if (rows != 0 &&
+  if (!(Way().is_alone && many_rows) && rows != 0 &&
       row_size_per_partition >
         LossyNumericCast<idx_t>(config.BLOCK_FILL_FACTOR *
                                 static_cast<double>(gstate.block_alloc_size))) {
@@ -2016,26 +2036,24 @@ bool MaybeRepartition(ExecutionContext& context, RadixHTGlobalSinkState& gstate,
       width = ht.GetPartitionedData().SizeInBytes() / rows;
     }
     config.RaiseRadixBits(width);
-  } else if ((!is_early && ExpectsManyRows(gstate, ht)) ||
-             (!combine && ManyRowsToCome(context, gstate, lstate))) {
+  } else if (ExpectsManyRows(gstate, ht) || many_rows.value_or(false)) {
     config.RaiseRadixBits(RadixHTConfig::ROW_WIDTH_THRESHOLD_TWO);
   }
+  FollowPartitions(gstate, lstate, combine);
+}
 
-  const auto global_radix_bits = config.GetRadixBits();
-  if (current_radix_bits == global_radix_bits) {
-    return false;  // We're already on the right number of radix bits
+static void AskSource(ExecutionContext& context, RadixHTGlobalSinkState& gstate,
+                      RadixHTLocalSinkState& lstate) {
+  if (gstate.number_of_threads <=
+      RadixHTConfig::GROW_STRATEGY_THREAD_THRESHOLD) {
+    return;
   }
-
-  // We're out-of-sync with the global radix bits, repartition
-  const auto reads_rows_again =
-    !combine && gstate.radix_ht.op.group_limit.limit.IsValid();
-  const six::Scope scope{combine ? "move at end" : "move",
-                         static_cast<int64_t>(ht.GetMaterializedCount())};
-  ht.SetRadixBits(global_radix_bits);
-  ht.Repartition(reads_rows_again
-                   ? TupleDataPinProperties::KEEP_EVERYTHING_PINNED
-                   : TupleDataPinProperties::UNPIN_AFTER_DONE);
-  return true;
+  if (ManyRowsToCome(context, gstate, lstate).value_or(false)) {
+    gstate.config.RaiseRadixBits(RadixHTConfig::ROW_WIDTH_THRESHOLD_TWO);
+  }
+  if (FollowPartitions(gstate, lstate, false)) {
+    lstate.AbandonTable();
+  }
 }
 
 static void AbandonRows(ClientContext& context, RadixHTGlobalSinkState& gstate,
@@ -2100,8 +2118,8 @@ static void FinishChunk(ExecutionContext& execution,
     MakeRoom(gstate, lstate);
   }
   if (!is_done && !MustLeaveMemory(context, gstate, lstate)) {
-    if (asks && MaybeRepartition(execution, gstate, lstate, false, true)) {
-      lstate.AbandonTable();
+    if (asks) {
+      AskSource(execution, gstate, lstate);
     }
     return;
   }

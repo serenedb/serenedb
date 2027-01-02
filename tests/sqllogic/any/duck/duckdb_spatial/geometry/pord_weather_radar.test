@@ -1,0 +1,39 @@
+onlyif duckdb
+statement ok
+LOAD spatial;
+
+onlyif duckdb
+query
+WITH radar AS (
+    SELECT 'POLYGON M ((0 0 0,8 0 8,8 8 16,0 8 24,0 0 32),(2 2 0,2 4 2,4 4 4,4 2 6,2 2 8))'::GEOMETRY AS front
+)
+SELECT ST_AsText(ST_LocateAlong(front, 4)) AS pudge,
+       ST_AsText(ST_LocateBetween(front, 2, 6)) AS hook
+FROM radar;
+----
+pudge	hook
+POINT M (4 0 4)	LINESTRING M (2 0 2, 6 0 6)
+
+skipif duckdb
+statement error
+SELECT ST_LocateAlong('POLYGON M ((0 0 0,8 0 8,8 8 16,0 8 24,0 0 32),(2 2 0,2 4 2,4 4 4,4 2 6,2 2 8))'::GEOMETRY, 4);
+----
+db error: ERROR: ST_LocateAlong takes only points and lines
+
+
+query
+WITH radar AS (
+    SELECT {'geom': ST_Point(1, 2), 'hero': 'Chinchopa', 'id': 42} AS marker
+)
+SELECT ST_AsMVT(marker, NULL, 4096, NULL, NULL) = ST_AsMVT(marker) AS defaults,
+       ST_AsMVT(marker, 'rain', 4096, 'geom', NULL) = ST_AsMVT(marker, 'rain') AS with_tag,
+       ST_AsMVT(marker, 'rain', 4096, 'geom', 'id') <> ST_AsMVT(marker, 'rain') AS with_id
+FROM radar;
+----
+defaults	with_tag	with_id
+t	t	t
+
+statement error
+SELECT ST_AsMVT({'geom': ST_Point(-2147483649, 0), 'hero': 'Pudge'});
+----
+<REGEX>:(Invalid Input Error: ST_AsMVT: coordinate out of range for int32_t|db error: ERROR: coordinate -2147483649 is out of range for a vector tile)\s*

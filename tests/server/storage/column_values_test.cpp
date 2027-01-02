@@ -2844,9 +2844,9 @@ TEST_F(ColumnValuesTest,
   duckdb::Connection con;
   irs::ReadContext ctx{r};
   const irs::ExtractPath path{.variant_keys = {"a"}};
-  irs::SharedVariants variants;
+  irs::SharedColumns shared;
   irs::ExtractBinding binding{
-    *col, ctx, path, duckdb::LogicalType::BIGINT, *con.context, variants};
+    *col, ctx, path, duckdb::LogicalType::BIGINT, *con.context, shared};
   const uint64_t rows[] = {10, 200, 255, 256, 300, 511, 512, 700};
   duckdb::SelectionVector sel{std::size(rows)};
   for (size_t k = 0; k < std::size(rows); ++k) {

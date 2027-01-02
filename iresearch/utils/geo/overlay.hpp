@@ -24,6 +24,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -181,7 +182,13 @@ class ShapeLayers {
   bool IsCollection() const noexcept { return _is_collection; }
   bool IsEmpty() const noexcept;
   bool HasZ() const noexcept;
-  void CheckCoordinates(std::string_view function) const;
+  double LargestUsable(double grid_size) const noexcept {
+    return _dimension == 0 && !(grid_size > 0)
+             ? std::numeric_limits<double>::max()
+             : kLargestCoordinate;
+  }
+  void CheckCoordinates(std::string_view function,
+                        double most = kLargestCoordinate) const;
 
  private:
   std::array<PlaneShape, 3> _layers;

@@ -1,0 +1,29 @@
+control substitution on
+
+onlyif duckdb
+statement ok
+LOAD spatial;
+
+statement ok
+COPY (SELECT encode('{"type":"Feature","id":1,"geometry":{"type":"Point","coordinates":[1,2]},"properties":{"Pudge":1,"Riki":0,"Lina":0,"Chen":1,"Zeus":1,"Rubick":1}}
+{"type":"Feature","id":2,"geometry":null,"properties":{"Riki":1,"Meepo":4,"Zeus":1}}'))
+TO '${__TEST_DIR__}/vision.geojsonl' (FORMAT blob);
+
+query
+SELECT id, ST_X(geometry) AS x, ST_Y(geometry) AS y, properties['Pudge'] AS hooks,
+       properties['Riki'] AS smoke, properties['Meepo'] AS clones
+FROM read_ndjson('${__TEST_DIR__}/vision.geojsonl', geojson = true, map_inference_threshold = 5)
+ORDER BY id;
+----
+id	x	y	hooks	smoke	clones
+1	1	2	1	0	NULL
+2	NULL	NULL	NULL	1	4
+
+query
+SELECT id, Pudge AS hooks, Riki AS smoke, Meepo AS clones
+FROM read_ndjson('${__TEST_DIR__}/vision.geojsonl', geojson = true, map_inference_threshold = -1)
+ORDER BY id;
+----
+id	hooks	smoke	clones
+1	1	0	NULL
+2	NULL	1	4

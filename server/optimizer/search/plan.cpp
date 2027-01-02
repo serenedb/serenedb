@@ -276,17 +276,16 @@ bool TryClaimIResearchConjunct(
 
 namespace {
 
-irs::field_id SingleColumnKey(const connector::ScanBindData& scan,
-                              connector::ColumnId col_id) {
+const search::ConstraintKey* SingleColumnKey(
+  const connector::ScanBindData& scan, connector::ColumnId col_id) {
   if (!scan.relation.OnTable()) {
-    return irs::field_limits::invalid();
+    return nullptr;
   }
-  for (const auto& key : scan.relation.config->constraint_keys) {
-    if (key.HoldsOneColumn() && key.columns.front() == col_id) {
-      return key.field;
-    }
-  }
-  return irs::field_limits::invalid();
+  return irs::FindIf(scan.relation.config->constraint_keys,
+                     [&](const search::ConstraintKey& key) {
+                       return key.HoldsOneColumn() &&
+                              key.columns.front() == col_id;
+                     });
 }
 
 std::optional<connector::SearchColumnInfo> TermColumnInfo(
@@ -300,16 +299,18 @@ std::optional<connector::SearchColumnInfo> TermColumnInfo(
   const auto term = config.TermField(col_id);
   const auto* info = config.LookupField(term).entry;
   const bool term_dict = info && info->IsTermDict();
-  const auto key = term_dict && connector::term_dict::IsIndexable(type)
-                     ? irs::field_limits::invalid()
-                     : SingleColumnKey(scan, col_id);
+  const auto* key = term_dict && connector::term_dict::IsIndexable(type)
+                      ? nullptr
+                      : SingleColumnKey(scan, col_id);
+  auto key_type = key ? key->TypeOfColumn(type) : duckdb::LogicalType{};
   if (!term_dict) {
-    if (!irs::field_limits::valid(key)) {
+    if (!key) {
       return std::nullopt;
     }
     return connector::SearchColumnInfo{
       .nullable = true,
-      .key_field = key,
+      .key_field = key->field,
+      .key_type = std::move(key_type),
       .logical_type = std::move(type),
       .tokenizer = {.analyzer = irs::analysis::TokenizerPool::Lease{
                       new irs::KeywordTokenizer(), {}}}};
@@ -319,7 +320,10 @@ std::optional<connector::SearchColumnInfo> TermColumnInfo(
   if (scan.relation.Stores(col_id)) {
     column_info.stored = col_id;
   }
-  column_info.key_field = key;
+  if (key) {
+    column_info.key_field = key->field;
+    column_info.key_type = std::move(key_type);
+  }
   return column_info;
 }
 

@@ -131,6 +131,7 @@ target_sources(
         system/builtin_functions.cpp
         system/columns.cpp
         system/comments.cpp
+        system/equality.cpp
         system/filter.cpp
         system/function_registry.cpp
         system/listing.cpp

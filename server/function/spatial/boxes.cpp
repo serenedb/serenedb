@@ -359,11 +359,11 @@ struct Extent {
   static void ClusterUpdate(Vector inputs[], AggregateInputData&, idx_t,
                             const ClusteredAggr& clustered, idx_t count) {
     const irs::geo::Argument<RangesSink<Axes>> rows{inputs[0]};
-    for (const auto& run : clustered.runs()) {
-      auto& state = *reinterpret_cast<State*>(run.state);
-      if (const auto columns =
-            run.sel ? std::nullopt : rows.Rows().AllVertices(count);
-          columns && run.count == count) {
+    clustered.VisitRuns([&](data_ptr_t target, const auto& run) {
+      auto& state = *reinterpret_cast<State*>(target);
+      if (const auto columns = run.count == count
+                                 ? rows.Rows().AllVertices(count)
+                                 : std::nullopt) {
         for (size_t axis = 0; axis != Axes; ++axis) {
           if (columns->axes[axis]) {
             state.ranges[axis].Add(columns->axes[axis], columns->size);
@@ -371,15 +371,14 @@ struct Extent {
             state.ranges[axis].Add(0);
           }
         }
-        continue;
+        return;
       }
       for (idx_t at = 0; at != run.count; ++at) {
-        const auto row = run.sel ? run.sel[at] : at;
-        if (rows.IsValid(row)) {
+        if (const auto row = run[at]; rows.IsValid(row)) {
           state.Add(rows[row]);
         }
       }
-    }
+    });
   }
 
   static void Combine(Vector& states, Vector& combined, AggregateInputData&,

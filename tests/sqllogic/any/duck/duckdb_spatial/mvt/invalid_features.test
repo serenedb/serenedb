@@ -276,7 +276,7 @@ skipif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_Point(2147483648, 0)});
 ----
-db error: ERROR: coordinate 2.14748e+09 is out of range for a vector tile
+db error: ERROR: coordinate 2147483648 is out of range for a vector tile
 
 
 onlyif duckdb

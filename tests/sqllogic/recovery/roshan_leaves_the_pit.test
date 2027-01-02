@@ -1,0 +1,53 @@
+statement ok
+CREATE DATABASE roshan_pit;
+
+connection scout
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+connection scout
+query
+SELECT datname FROM pg_database WHERE datname = 'roshan_pit';
+----
+datname
+roshan_pit
+
+statement ok
+SET GLOBAL sdb_faults = 'pause_commit_in_gate';
+
+connection roshan
+statement async ok
+DROP DATABASE roshan_pit;
+
+statement ok retry 40 backoff 250ms
+SET GLOBAL sdb_faults = '-pause_commit_in_gate:parked';
+
+statement error
+USE roshan_pit.public;
+----
+db error: ERROR: database "roshan_pit" is being dropped
+
+
+statement ok
+SET GLOBAL sdb_faults = 'pause_commit_in_gate:release';
+
+wait
+
+connection scout
+statement error
+USE roshan_pit.public;
+----
+db error: ERROR: database with OID <slt:ignore> does not exist
+DETAIL: It seems to have just been dropped.
+
+
+connection scout
+statement ok
+ROLLBACK;
+
+connection scout
+query
+SELECT count(*) AS pits FROM pg_database WHERE datname = 'roshan_pit';
+----
+pits
+0

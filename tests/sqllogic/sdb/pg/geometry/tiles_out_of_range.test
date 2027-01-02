@@ -9,13 +9,13 @@ bytes
 statement error
 SELECT ST_AsMVT(t) FROM (SELECT ST_MakePoint(2147483648, 0) AS geom) t;
 ----
-db error: ERROR: coordinate 2.14748e+09 is out of range for a vector tile
+db error: ERROR: coordinate 2147483648 is out of range for a vector tile
 
 
 statement error
 SELECT ST_AsMVT(t) FROM (SELECT ST_MakeLine(ST_MakePoint(0, 0), ST_MakePoint(0, -3e9)) AS geom) t;
 ----
-db error: ERROR: coordinate -3e+09 is out of range for a vector tile
+db error: ERROR: coordinate -3000000000 is out of range for a vector tile
 
 
 # Bounds so small that no number says how much larger the tile is: nothing can be placed in it.

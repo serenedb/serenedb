@@ -1,0 +1,61 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS mute_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CREATE SCHEMA mute_${__DATABASE__}.chat_${__DATABASE__};
+
+statement ok
+CALL postgres_execute('mute_${__DATABASE__}',
+    'CREATE TYPE chat_${__DATABASE__}.line AS (hero text, reports integer, words text[])');
+
+statement ok
+CALL postgres_execute('mute_${__DATABASE__}',
+    'CREATE TABLE chat_${__DATABASE__}.messages(id int PRIMARY KEY, message chat_${__DATABASE__}.line)');
+
+statement error
+INSERT INTO mute_${__DATABASE__}.chat_${__DATABASE__}.messages
+VALUES (1, {'hero':'Pudge', 'reports':322, 'words':['GG', 'W' || chr(0) || 'P']});
+----
+db error: ERROR: Postgres does not support NULL-bytes in VARCHAR values
+HINT: SET pg_null_byte_replacement = '' removes them, another text replaces them.
+
+
+statement ok
+SET pg_null_byte_replacement = '[muted]';
+
+statement count 3
+INSERT INTO mute_${__DATABASE__}.chat_${__DATABASE__}.messages VALUES
+    (1, {'hero':'Pu' || chr(0) || 'dge', 'reports':322, 'words':['GG', 'W' || chr(0) || 'P', NULL]}),
+    (2, {'hero':NULL, 'reports':0, 'words':[NULL, 'Chinchopa', chr(0) || chr(0)]}),
+    (3, NULL);
+
+statement ok
+SET pg_null_byte_replacement = '';
+
+statement count 1
+INSERT INTO mute_${__DATABASE__}.chat_${__DATABASE__}.messages
+VALUES (4, {'hero':'Riki', 'reports':NULL, 'words':[chr(0) || 'Smoke', 'Sc' || chr(0) || 'reen']});
+
+statement ok
+RESET pg_null_byte_replacement;
+
+query
+SELECT * FROM postgres_query('mute_${__DATABASE__}', $$
+    SELECT id, (message).hero, (message).reports, (message).words[1] AS first_word,
+           (message).words[2] AS second_word, (message).words[3] AS third_word
+    FROM chat_${__DATABASE__}.messages
+$$) ORDER BY id;
+----
+id	hero	reports	first_word	second_word	third_word
+1	Pu[muted]dge	322	GG	W[muted]P	NULL
+2	NULL	0	NULL	Chinchopa	[muted][muted]
+3	NULL	NULL	NULL	NULL	NULL
+4	Riki	NULL	Smoke	Screen	NULL
+
+statement ok
+DROP SCHEMA mute_${__DATABASE__}.chat_${__DATABASE__} CASCADE;
+
+statement ok
+DETACH mute_${__DATABASE__};

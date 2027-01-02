@@ -397,12 +397,14 @@ double PlaneShape::Area() const {
   return *_area;
 }
 
-void PlaneShape::CheckCoordinates(std::string_view function) const {
+void PlaneShape::CheckCoordinates(std::string_view function,
+                                  double most) const {
   if (_has_nan) {
     ThrowUnusable(std::numeric_limits<double>::quiet_NaN(), function);
   }
-  if (!IsEmpty()) {
-    CheckNumber(_bounds.Magnitude(), function);
+  if (const auto magnitude = _bounds.Magnitude();
+      !IsEmpty() && !(magnitude <= most)) {
+    ThrowUnusable(magnitude, function);
   }
 }
 

@@ -112,70 +112,7 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterDatabaseStmt(
   return info;
 }
 
-std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateServerStmt(
-  PEGTransformer& transformer, const std::optional<bool>& if_not_exists,
-  const QualifiedName& name, const std::optional<std::string>& type,
-  const std::optional<std::string>& version, const Identifier& wrapper,
-  const std::optional<std::vector<ServerOption>>& options) {
-  auto info = std::make_unique<CreateServerInfo>();
-  info->name = name;
-  if (if_not_exists) {
-    info->on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
-  }
-  info->wrapper = wrapper;
-  info->type = type.value_or("");
-  info->version = version.value_or("");
-  if (options) {
-    info->options = *options;
-  }
-  return info;
-}
-
-ServerOption PEGTransformerFactory::TransformServerOption(
-  PEGTransformer& transformer, std::string name, std::string value) {
-  return {.name = std::move(name), .value = std::move(value)};
-}
-
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterServerStmt(
-  PEGTransformer& transformer, const QualifiedName& name,
-  const std::vector<AlterServerInfo::Option>& options) {
-  auto info = std::make_unique<AlterServerInfo>();
-  info->target = TargetOf(ObjectType::Server, false, name);
-  info->options = options;
-  return info;
-}
-
-AlterServerInfo::Option PEGTransformerFactory::TransformAddServerOption(
-  PEGTransformer& transformer, std::string name, std::string value) {
-  return {.action = AlterServerInfo::Action::Add,
-          .name = std::move(name),
-          .value = std::move(value)};
-}
-
-AlterServerInfo::Option PEGTransformerFactory::TransformSetServerOption(
-  PEGTransformer& transformer, std::string name, std::string value) {
-  return {.action = AlterServerInfo::Action::Set,
-          .name = std::move(name),
-          .value = std::move(value)};
-}
-
-AlterServerInfo::Option PEGTransformerFactory::TransformDropServerOption(
-  PEGTransformer& transformer, std::string name) {
-  return {.action = AlterServerInfo::Action::Drop, .name = std::move(name)};
-}
-
-std::unique_ptr<CreateInfo>
-PEGTransformerFactory::TransformCreateTablespaceStmt(
-  PEGTransformer& transformer, const Identifier& name,
-  const std::optional<RoleSpec>& owner, std::string location) {
-  auto info = std::make_unique<CreateTablespaceInfo>();
-  info->name = name;
-  info->owner = owner.value_or(RoleSpec{});
-  info->location = std::move(location);
-  return info;
-}
-
-std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateSchemaStmt(
+std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateSchemaInfo(
   PEGTransformer& transformer, const std::optional<bool>& if_not_exists,
   const std::optional<QualifiedName>& name,
   const std::optional<RoleSpec>& owner, std::optional<ParsedOptions> options) {

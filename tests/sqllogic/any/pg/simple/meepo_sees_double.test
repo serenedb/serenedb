@@ -1,0 +1,39 @@
+statement ok
+CREATE TABLE scorecard(hero text, kills integer, assists integer);
+
+statement ok
+CREATE TABLE copies(id integer, stats scorecard, visible boolean);
+
+statement count 3
+INSERT INTO copies VALUES
+    (1, ROW('Meepo', 2, 3)::scorecard, true),
+    (2, ROW('Riki', 322, 1)::scorecard, false),
+    (3, ROW('Chinchopa', 0, 7)::scorecard, true);
+
+onlyif serenedb
+statement ok
+CREATE SECURE VIEW public_clones AS SELECT id, stats FROM copies WHERE visible;
+
+onlyif postgres
+statement ok
+CREATE VIEW public_clones WITH (security_barrier = true) AS SELECT id, stats FROM copies WHERE visible;
+
+query
+SELECT (stats).hero AS captain, (stats).kills + (stats).assists AS fights,
+       (stats).kills * 2 + (stats).assists AS points
+FROM public_clones
+WHERE (stats).assists > 1
+ORDER BY captain;
+----
+captain	fights	points
+Chinchopa	7	7
+Meepo	5	7
+
+statement ok
+DROP VIEW public_clones;
+
+statement ok
+DROP TABLE copies;
+
+statement ok
+DROP TABLE scorecard;

@@ -1,0 +1,42 @@
+control substitution on
+
+statement ok
+COPY (SELECT 'Pudge' AS hero, 322::SMALLINT AS damage, 'Rot' AS spell)
+TO '${__TEST_DIR__}/dire.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT 'Divine Rapier' AS item, 70000::BIGINT AS damage, 'Vengeful Spirit' AS hero)
+TO '${__TEST_DIR__}/radiant.parquet' (FORMAT parquet);
+
+query
+SELECT hero, strlen(replay_path) - strlen('${__TEST_DIR__}/') AS file_bytes
+FROM read_parquet('${__TEST_DIR__}/*.parquet', filename = 'replay_path')
+ORDER BY hero;
+----
+hero	file_bytes
+Pudge	12
+Vengeful Spirit	15
+
+query
+SELECT hero, damage, spell
+FROM read_parquet(['${__TEST_DIR__}/dire.parquet', '${__TEST_DIR__}/radiant.parquet'], filename = 'replay_path')
+WHERE replay_path = '${__TEST_DIR__}/dire.parquet';
+----
+hero	damage	spell
+Pudge	322	Rot
+
+query
+SELECT parse_filename(replay_path) AS replay, hero, damage, spell, item
+FROM read_parquet('${__TEST_DIR__}/*.parquet', filename = 'replay_path', union_by_name = true)
+WHERE spell IS NULL AND damage > 32767;
+----
+replay	hero	damage	spell	item
+radiant.parquet	Vengeful Spirit	70000	NULL	Divine Rapier
+
+query
+SELECT hero, damage, spell, item
+FROM read_parquet('${__TEST_DIR__}/*.parquet', union_by_name = true)
+WHERE damage = 322 OR (damage >= 300 AND NULL);
+----
+hero	damage	spell	item
+Pudge	322	Rot	NULL

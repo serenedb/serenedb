@@ -256,7 +256,7 @@ void Change::Follow(const Object& before, const Object& after) {
                                             : TypeChange::Fields);
 }
 
-std::vector<Oid> Change::FollowType(const Object& after, TypeChange change) {
+TypeUsers Change::FollowType(const Object& after, TypeChange change) {
   const bool of_labels =
     change == TypeChange::Labels || change == TypeChange::Positions;
   const auto row = duckdb::TypeOf(after);
@@ -265,7 +265,7 @@ std::vector<Oid> Change::FollowType(const Object& after, TypeChange change) {
                     ERR_MSG(_refusal, " because ", user, " uses its row type"));
   };
   irs::containers::FlatHashSet<Oid> retyped{after.header.oid};
-  std::vector<Oid> tables;
+  TypeUsers users;
   std::vector<Oid> types;
   AppendTypes(types, after);
   for (size_t next = 0; next != types.size(); ++next) {
@@ -275,13 +275,16 @@ std::vector<Oid> Change::FollowType(const Object& after, TypeChange change) {
       if (!user || key.object == after.header.oid) {
         return;
       }
+      if (change == TypeChange::Labels && key.kind == Kind::Index) {
+        users.indexes.push_back(key.object);
+      }
       const auto* table = user->If<TableDefinition>();
       if (table && of_labels &&
           absl::c_any_of(table->columns, [&](const Column& column) {
             return HoldsType(column.type, row.Oid());
           })) {
         if (retyped.insert(key.object).second) {
-          tables.push_back(key.object);
+          users.tables.push_back(key.object);
           AppendTypes(types, *user);
         }
       } else if (table && !of_labels) {
@@ -311,12 +314,19 @@ std::vector<Oid> Change::FollowType(const Object& after, TypeChange change) {
     });
   }
   if (change == TypeChange::Labels) {
-    for (const auto table : tables) {
+    for (const auto table : users.tables) {
       const auto& user = Get(table);
       Add({user.header, Retyped(user, row), user.running});
     }
+    for (const auto relation : retyped) {
+      View().VersionOf(relation).ForEachIndex(
+        relation, [&](const Object& index) {
+          users.indexes.push_back(index.header.oid);
+        });
+    }
+    irs::containers::SortUnique(users.indexes);
   }
-  return tables;
+  return users;
 }
 
 const Object& Change::Put(const Object& before, Header header) {
@@ -328,9 +338,9 @@ const Object& Change::Put(const Object& before,
   return Put({before.header, std::move(definition), before.running});
 }
 
-std::vector<Oid> Change::PutLabels(const Object& before,
-                                   std::shared_ptr<const Definition> definition,
-                                   TypeChange change) {
+TypeUsers Change::PutLabels(const Object& before,
+                            std::shared_ptr<const Definition> definition,
+                            TypeChange change) {
   _refusal = absl::StrCat("cannot alter type \"", before.header.name, "\"");
   return FollowType(Put(before, std::move(definition)), change);
 }

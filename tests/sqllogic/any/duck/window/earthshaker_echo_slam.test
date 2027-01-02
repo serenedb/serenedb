@@ -1,0 +1,24 @@
+onlyif serenedb
+statement ok
+SET SESSION threads = 1;
+
+query
+WITH echoes AS (
+    SELECT slam, hit % 17000 AS creep
+    FROM (VALUES (1, 20000), (2, 18500), (3, 5), (4, 3)) AS fights(slam, hits)
+    CROSS JOIN range(hits) AS damage(hit)
+)
+SELECT DISTINCT slam, count(*) OVER wave AS hits, count(DISTINCT creep) OVER wave AS targets
+FROM echoes
+WINDOW wave AS (ORDER BY slam GROUPS CURRENT ROW)
+ORDER BY slam;
+----
+slam	hits	targets
+1	20000	17000
+2	18500	17000
+3	5	5
+4	3	3
+
+onlyif serenedb
+statement ok
+RESET threads;

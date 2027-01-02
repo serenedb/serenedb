@@ -1,0 +1,83 @@
+control substitution on
+
+system async ok
+cd '$__TEST_DIR__' && python3 - <<'PY'
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from os import environ
+from pathlib import Path
+from time import monotonic
+pages = {
+    '/api/datasets/chinchopa/replays/tree/dire?limit=1': ('</older>; rel="prev", </more>; rel="next"', 'pudge'),
+    '/more': ('', 'riki'),
+    '/api/buckets/chinchopa/loot/tree?recursive=false&limit=1': ('', 'aegis'),
+    '/api/spaces/chinchopa/broken/tree/main?limit=1': ('</more>', ''),
+    '/api/spaces/chinchopa/invalid/tree/main?limit=1': ('more; rel="next"', ''),
+    '/api/spaces/chinchopa/backwards/tree/main?limit=1': ('</older>; rel="prev"', ''),
+}
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path not in pages:
+            self.send_error(404)
+            return
+        link, item = pages[self.path]
+        self.send_response(200)
+        if link:
+            self.send_header('Link', link)
+        self.end_headers()
+        self.wfile.write(('[{"type":"file","path":"' + item + '.csv"}]').encode())
+with HTTPServer(('127.0.0.1', 0), Handler) as server:
+    hub = Path('hub')
+    hub.write_text(f'http://127.0.0.1:{server.server_port}')
+    server.timeout = 0.1
+    deadline = monotonic() + 30 * float(environ['SDB_SLOWDOWN'])
+    while hub.exists() and monotonic() < deadline:
+        server.handle_request()
+PY
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/hub'
+
+let hub
+SELECT content FROM read_text('${__TEST_DIR__}/hub');
+
+statement ok
+SET SESSION hf_endpoint = '${hub}';
+
+statement ok
+SET SESSION hf_max_per_page = 1;
+
+query
+SELECT file FROM glob('hf://datasets/chinchopa/replays@dire/*.csv') ORDER BY file;
+----
+file
+hf://datasets/chinchopa/replays@dire/pudge.csv
+hf://datasets/chinchopa/replays@dire/riki.csv
+
+query
+SELECT file FROM glob('hf://buckets/chinchopa/loot/*.csv');
+----
+file
+hf://buckets/chinchopa/loot/aegis.csv
+
+query error
+SELECT file FROM glob('hf://spaces/chinchopa/broken/*.csv');
+----
+db error: ERROR: Unexpected link header for huggingface pagination: </more>
+
+
+query error
+SELECT file FROM glob('hf://spaces/chinchopa/invalid/*.csv');
+----
+db error: ERROR: Unexpected link header for huggingface pagination: more; rel="next"
+
+
+query error
+SELECT file FROM glob('hf://spaces/chinchopa/backwards/*.csv');
+----
+db error: ERROR: Failed to parse Link header for paginated response, pagination support
+
+
+system ok
+rm '$__TEST_DIR__/hub'
+
+wait

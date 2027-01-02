@@ -1,0 +1,45 @@
+control substitution on
+
+foreach missing client_id client_secret refresh_token
+
+statement count 1
+COPY (SELECT 'authorized_user' AS type,
+             nullif('client_id', '${missing}') AS client_id,
+             nullif('client_secret', '${missing}') AS client_secret,
+             nullif('refresh_token', '${missing}') AS refresh_token)
+TO '${__TEST_DIR__}/${missing}.json' (FORMAT json);
+
+statement error
+CREATE SECRET riki_missing (TYPE gcp, PROVIDER service_account,
+    SERVICE_ACCOUNT_KEY_PATH '${__TEST_DIR__}/${missing}.json');
+----
+db error: ERROR: Google authorized user credentials need client_id, client_secret and refresh_token
+
+
+endloop
+
+query
+SELECT count(*) AS created FROM sdb_secrets() WHERE name = 'riki_missing';
+----
+created
+0
+
+statement count 1
+COPY (SELECT 'authorized_user' AS type, 'Riki' AS client_id,
+             'smoke' AS client_secret, 'dust' AS refresh_token)
+TO '${__TEST_DIR__}/invisibility.json' (FORMAT json);
+
+statement ok
+CREATE SECRET riki_missing (TYPE gcp, PROVIDER service_account,
+    SERVICE_ACCOUNT_KEY_PATH '${__TEST_DIR__}/invisibility.json');
+
+query
+SELECT name, provider, contains(secret_string, 'service_account_key_path=redacted') AS redacted,
+       contains(secret_string, 'invisibility.json') AS shows_file
+FROM sdb_secrets() WHERE name = 'riki_missing';
+----
+name	provider	redacted	shows_file
+riki_missing	service_account	t	f
+
+statement ok
+DROP SECRET riki_missing;

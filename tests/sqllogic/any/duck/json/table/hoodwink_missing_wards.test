@@ -1,0 +1,35 @@
+control substitution on
+
+onlyif duckdb
+statement ok
+LOAD spatial;
+
+statement ok
+COPY (SELECT encode('{"type":"Feature","id":322,"geometry":{"type":"Point","coordinates":[10,20]}}'))
+TO '${__TEST_DIR__}/no_properties.geojsonl' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode('{"id":42,"geometry":{"type":"Point","coordinates":[40,80]},"properties":{"hero":"Hoodwink"}}'))
+TO '${__TEST_DIR__}/no_type.geojsonl' (FORMAT blob);
+
+query
+SELECT id, type, ST_X(geometry) AS x, ST_Y(geometry) AS y
+FROM read_ndjson('${__TEST_DIR__}/no_properties.geojsonl');
+----
+id	type	x	y
+322	Feature	10	20
+
+query
+SELECT id, properties.hero AS hero, ST_X(geometry) AS x, ST_Y(geometry) AS y
+FROM read_ndjson('${__TEST_DIR__}/no_type.geojsonl');
+----
+id	hero	x	y
+42	Hoodwink	40	80
+
+query
+SELECT id, properties.hero AS hero, properties.wards AS wards
+FROM read_ndjson('${__TEST_DIR__}/no_type.geojsonl',
+                 columns = {id: 'INTEGER', properties: 'STRUCT(hero VARCHAR, wards INTEGER)'});
+----
+id	hero	wards
+42	Hoodwink	NULL

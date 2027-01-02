@@ -1,0 +1,33 @@
+control substitution on
+
+system ok
+NO_COLOR=1 "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail \
+    > "$__TEST_DIR__/shop" <<'SHOP'
+.mode list
+.headers off
+.maxwidth 80
+CREATE MACRO pudge_and_chinchopa_try_to_buy_a_second_pair_of_boots(gold, price) AS gold - (2 * price);
+.manual pudge_and_chinchopa_try_to_buy_a_second_pair_of_boots
+SELECT pudge_and_chinchopa_try_to_buy_a_second_pair_of_boots(1322, 500);
+.manual to_hex
+.manual <->
+SHOP
+
+query
+SELECT regexp_matches(content, '\n +pudge_and_chinchopa_try_to_buy_a_second_pair_of_boots\n +macro function\n') AS stacked,
+       contains(content, 'pudge_and_chinchopa_try_to_buy_a_second_pair_of_boots(gold, price)') AS signature,
+       contains(content, chr(10) || '322' || chr(10)) AS change
+FROM read_text('${__TEST_DIR__}/shop');
+----
+stacked	signature	change
+t	t	t
+
+query
+SELECT regexp_matches(content, '\n +[0-9]+\. [0-9]+\. [0-9]+\.') AS shared,
+       regexp_matches(content, '[0-9]+-[0-9]+\.\n') AS consecutive,
+       regexp_matches(content, '\n +[0-9]+\. +to_hex\(255\)') AS individual,
+       regexp_matches(content, '\n +[0-9]+\. +''POINT\(0 0\)''::GEOMETRY <-> ''POINT\(3 4\)''::GEOMETRY\n') AS example
+FROM read_text('${__TEST_DIR__}/shop');
+----
+shared	consecutive	individual	example
+t	t	t	t

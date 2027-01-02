@@ -1,0 +1,30 @@
+statement ok
+PREPARE poof(bigint) AS
+SELECT camp, grouping(camp) AS all_camps, count(*) FILTER (WHERE cooldown = 0) AS ready
+FROM (VALUES ('ancients', 0), ('ancients', 4), ('hard', 2),
+             ('small', 0), ('small', 0)) AS meepos(camp, cooldown)
+GROUP BY GROUPING SETS ((camp), ())
+HAVING count(*) FILTER (WHERE cooldown = 0) >= $1
+ORDER BY all_camps, camp;
+
+query
+EXECUTE poof(0);
+----
+camp	all_camps	ready
+ancients	0	1
+hard	0	0
+small	0	2
+NULL	1	3
+
+statement error (aggregate functions are not allowed in EXECUTE|EXECUTE statement cannot contain aggregates!)
+EXECUTE poof(count(*));
+
+query
+EXECUTE poof(1 + 1);
+----
+camp	all_camps	ready
+small	0	2
+NULL	1	3
+
+statement ok
+DEALLOCATE poof;

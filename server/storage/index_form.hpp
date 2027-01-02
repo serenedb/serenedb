@@ -108,6 +108,11 @@ struct ConstraintKey {
     return absl::c_linear_search(columns, column) ||
            absl::c_linear_search(predicate_columns, column);
   }
+  const duckdb::LogicalType& TypeOfColumn(
+    const duckdb::LogicalType& own) const noexcept {
+    SDB_ASSERT(HoldsOneColumn());
+    return types.empty() ? own : types.front();
+  }
 
   irs::field_id field = irs::field_limits::invalid();
   std::vector<irs::field_id> columns;

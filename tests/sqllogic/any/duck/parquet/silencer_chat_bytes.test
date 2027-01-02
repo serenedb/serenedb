@@ -1,0 +1,51 @@
+control substitution on
+
+statement count 3
+COPY (SELECT * FROM (VALUES (1, 'Shhh!'), (2, '🤫'), (3, NULL)) AS t(id, ping))
+TO '${__TEST_DIR__}/chat.parquet' (FORMAT parquet, FIELD_IDS {id: 1, ping: 2});
+
+query
+SELECT id, strlen(ping) AS bytes
+FROM read_parquet('${__TEST_DIR__}/chat.parquet', union_by_name := true)
+ORDER BY id;
+----
+id	bytes
+1	5
+2	4
+3	NULL
+
+query
+SELECT slot, strlen(whisper) AS bytes, strlen(reply) AS response_bytes
+FROM read_parquet('${__TEST_DIR__}/chat.parquet', schema := MAP {
+    1: {name: 'slot', type: 'INTEGER', default_value: NULL},
+    2: {name: 'whisper', type: 'VARCHAR', default_value: NULL},
+    3: {name: 'reply', type: 'VARCHAR', default_value: '🔇'}
+})
+ORDER BY slot;
+----
+slot	bytes	response_bytes
+1	5	4
+2	4	4
+3	NULL	4
+
+query
+SELECT strlen("X1") AS bytes
+FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid.parquet', utf8_validation := 'replace');
+----
+bytes
+5
+
+query
+SELECT "X1" AS cleaned, strlen("X1") AS bytes
+FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid.parquet', utf8_validation := 'ignore');
+----
+cleaned	bytes
+TREL	4
+
+onlyif serenedb
+query
+SELECT strlen("X1") AS bytes
+FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid.parquet', utf8_validation := 'ignore');
+----
+bytes
+4

@@ -1,0 +1,42 @@
+onlyif duckdb
+statement ok
+CREATE MACRO sdb_format_sql(q, config) AS duckdb_format_sql(q, config);
+
+statement ok
+CREATE TEMP VIEW replays AS
+SELECT chat, sdb_format_sql(move, MAP{'indent_size': '2', 'inline_threshold': '64'}) AS draft
+FROM (VALUES
+    (1, 'select {hero: ''Riki'',--Fog' || chr(13) || 'invisible: true}'),
+    (2, 'select (select 322 --Pudge' || chr(10) || ') as mmr'),
+    (3, 'select {hero: ''Rubick'' --Theft' || chr(10) || '}'),
+    (4, 'select (/*Rune*/select 23) from mid'),
+    (5, 'create table(pudge int, riki int)'),
+    (6, 'select [1, --Stack' || chr(10) || '2]'),
+    (7, 'select 322; --Gold' || chr(13) || 'select 42;')
+) AS lobby(chat, move);
+
+onlyif serenedb
+query
+SELECT chat, draft FROM replays WHERE chat IN (1, 3) ORDER BY chat;
+----
+chat	draft
+1	SELECT\n  {\n      hero: 'Riki',\n      --Fog\ninvisible: TRUE\n  }
+3	SELECT\n  {\n      hero: 'Rubick' --Theft\n}
+
+onlyif duckdb
+query
+SELECT chat, draft FROM replays WHERE chat IN (1, 3) ORDER BY chat;
+----
+chat	draft
+1	SELECT { hero: 'Riki', --Fog invisible: TRUE }
+3	SELECT { hero: 'Rubick' --Theft }
+
+query
+SELECT chat, draft FROM replays WHERE chat NOT IN (1, 3) ORDER BY chat;
+----
+chat	draft
+2	SELECT (\n    SELECT 322 --Pudge\n) AS mmr
+4	SELECT (/*Rune*/\n    SELECT 23\n  )\nFROM mid
+5	CREATE TABLE (\n  pudge int,\n  riki int\n)
+6	SELECT [1, --Stack\n2]
+7	SELECT 322;\n--Gold\nSELECT 42;

@@ -1,0 +1,36 @@
+statement ok
+CREATE TYPE loot AS ENUM ('Cheese', 'Aegis', 'Refresher');
+
+statement ok
+CREATE TABLE clash(hero text, inventory loot[]);
+
+statement count 4
+INSERT INTO clash VALUES
+    ('Pudge', ARRAY['Aegis', NULL, 'Cheese']::loot[]),
+    ('Riki', NULL),
+    ('Rubick', ARRAY[]::loot[]),
+    ('Zeus', ARRAY['Cheese', 'Refresher', 'Aegis']::loot[]);
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL) SELECT hero, array_sort(inventory) AS loot FROM clash ORDER BY hero;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The function cannot reconstruct its bound invocation
+
+
+query
+SELECT hero, cardinality(inventory) AS slots, (array_sort(inventory))[1] AS stolen,
+       (array_sort(inventory, true, true))[2] AS saved
+FROM clash ORDER BY hero;
+----
+hero	slots	stolen	saved
+Pudge	3	Cheese	Aegis
+Riki	NULL	NULL	NULL
+Rubick	0	NULL	NULL
+Zeus	3	Cheese	Aegis
+
+statement ok
+DROP TABLE clash;
+
+statement ok
+DROP TYPE loot;

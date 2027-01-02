@@ -1,0 +1,45 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+query
+WITH targets(hero, ping) AS (
+    VALUES ('Chinchopa', '00000000017FF80000000000004074200000000000'),
+           ('Pudge', '000000000140080000000000004010000000000000'),
+           ('Riki', '00000000017FF80000000000007FF8000000000000')
+), haunt AS (
+    SELECT hero, ST_GeomFromWKB(decode(ping, 'hex')) AS pos FROM targets
+)
+SELECT hero, ST_IsEmpty(pos) AS vanished, ST_X(pos) AS x, ST_Y(pos) AS y
+FROM haunt ORDER BY hero;
+----
+hero	vanished	x	y
+Chinchopa	f	NaN	322
+Pudge	f	3	4
+Riki	t	NULL	NULL
+
+query
+WITH illusions AS (
+    SELECT 'MULTIPOINT (-1e308 0,3 4,1e308 0)'::geometry AS before_blink,
+           'MULTIPOINT (-1e308 0,6 8,1e308 0)'::geometry AS after_blink
+)
+SELECT ST_NPoints(ST_Union(before_blink, after_blink)) AS haunted,
+       ST_NPoints(ST_Intersection(before_blink, after_blink)) AS stayed,
+       ST_IsEmpty(ST_Buffer(ST_Difference(before_blink, after_blink), 0)) AS expired
+FROM illusions;
+----
+haunted	stayed	expired
+4	2	t
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromWKB(decode('0166000000', 'hex')) AS bad_ping;
+----
+db error: ERROR: Unknown WKB type (102)! Full WKB type number was (102).
+
+
+onlyif serenedb
+statement error
+SELECT ST_GeomFromWKB(decode('0166000000', 'hex')) AS bad_ping;
+----
+db error: ERROR: Invalid WKB: Type 'AFFINEPLACEMENT' is not supported (type id: 102, SRID: 0)

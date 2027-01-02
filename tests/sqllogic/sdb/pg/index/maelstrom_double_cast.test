@@ -1,0 +1,54 @@
+statement ok
+CREATE TABLE wards(lane TEXT PRIMARY KEY, area GEOGRAPHY);
+
+statement ok
+CREATE INDEX sight ON wards USING inverted(lane, area) INCLUDE (area);
+
+statement count 2
+INSERT INTO wards VALUES
+    ('Pudge', 'POLYGON((-1 -1,1 -1,1 1,-1 1,-1 -1))'),
+    ('Riki', 'POLYGON((4 -1,6 -1,6 1,4 1,4 -1))');
+
+statement ok
+VACUUM (FLUSH_TABLE) wards;
+
+query
+SELECT lane FROM sight
+WHERE ST_Intersects(area, ST_GeogFromText('POINT(0 0)'))
+   OR ST_Intersects(area, 'SRID=4326;POINT(0.0 0.0)'::GEOGRAPHY)
+   OR ST_Intersects(area, ST_GeomFromGeoJSON('{"type":"Point","coordinates":[5,0]}')::GEOGRAPHY)
+ORDER BY lane;
+----
+lane
+Pudge
+Riki
+
+query
+SELECT lane FROM sight
+WHERE ST_Intersects(area, 'LINESTRING(-2 0,2 0)'::GEOGRAPHY)
+  AND ST_Intersects('LINESTRING(-2 0,2 0)'::GEOGRAPHY, area)
+  AND NOT ST_Intersects(area, 'LINESTRING(3 0,7 0)'::GEOGRAPHY);
+----
+lane
+Pudge
+
+query
+SELECT lane FROM sight
+WHERE ST_Covers(area, 'POLYGON((4.5 0,5.5 0,5 0.5,4.5 0))'::GEOGRAPHY)
+   OR ST_CoveredBy('POLYGON((4.5 0,5.5 0,5 0.5,4.5 0))'::GEOGRAPHY, area);
+----
+lane
+Riki
+
+query
+SELECT lane FROM sight
+WHERE ST_Distance_Centroid(coalesce(area, 'POINT(0 0)'::GEOGRAPHY), 'POINT(5 0)'::GEOGRAPHY) < 100;
+----
+lane
+Riki
+
+query
+SELECT lane FROM sight WHERE ST_Distance_Centroid('POINT(5 0)'::GEOGRAPHY, area) < 100;
+----
+lane
+Riki

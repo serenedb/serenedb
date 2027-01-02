@@ -1,0 +1,47 @@
+onlyif duckdb
+statement ok
+LOAD spatial;
+
+statement ok
+CREATE TABLE arenas(hero TEXT PRIMARY KEY, area GEOMETRY('OGC:CRS84'));
+
+statement count 3
+INSERT INTO arenas VALUES
+    ('Mars', 'POLYGON((0 0,10 0,10 10,0 10,0 0),(2 2,2 6,2 4,2 2))'),
+    ('Disruptor', 'POLYGON((0 0,10 0,10 10,0 10,0 0),(2 2,2 6,6 2,2 2))'),
+    ('Faceless Void', 'POLYGON((0 0,10 0,10 10,0 10,0 0))');
+
+onlyif serenedb
+statement ok
+CREATE INDEX ON arenas USING gist(area);
+
+statement ok
+CREATE VIEW traps AS SELECT * FROM arenas WHERE ST_IsValid(area);
+
+query
+SELECT hero FROM traps WHERE ST_Intersects(area, 'POINT(8 8)'::GEOMETRY('OGC:CRS84'))
+ORDER BY hero;
+----
+hero
+Disruptor
+Faceless Void
+
+statement count 1
+UPDATE arenas SET area = 'POLYGON((0 0,10 0,10 10,0 10,0 0),(2 2,2 6,6 2,2 2))'
+WHERE hero = 'Mars';
+
+query
+SELECT hero FROM traps WHERE ST_Intersects(area, 'POINT(8 8)'::GEOMETRY('OGC:CRS84'))
+ORDER BY hero;
+----
+hero
+Disruptor
+Faceless Void
+Mars
+
+query
+SELECT hero FROM traps WHERE ST_Intersects(area, 'POINT(3 3)'::GEOMETRY('OGC:CRS84'))
+ORDER BY hero;
+----
+hero
+Faceless Void

@@ -37,15 +37,6 @@
 
 namespace duckdb {
 
-std::string DeclareCursorStatement::ToString() const {
-  return absl::StrCat(
-    "DECLARE ", SQLIdentifier::ToString(name), binary ? " BINARY" : "",
-    scroll == CursorScroll::Any       ? " SCROLL"
-    : scroll == CursorScroll::Forward ? " NO SCROLL"
-                                      : "",
-    " CURSOR", hold ? " WITH HOLD" : "", " FOR ", select->ToString(), ";");
-}
-
 std::string FetchStatement::ToString() const {
   const auto direction = [&] -> std::string_view {
     switch (target.direction) {
@@ -63,11 +54,6 @@ std::string FetchStatement::ToString() const {
     moves ? "MOVE " : "FETCH ", direction,
     target.count == FetchTarget::kAll ? "ALL" : absl::StrCat(target.count),
     " FROM ", SQLIdentifier::ToString(cursor), ";");
-}
-
-std::string CloseCursorStatement::ToString() const {
-  return absl::StrCat(
-    "CLOSE ", cursor.empty() ? "ALL" : SQLIdentifier::ToString(cursor), ";");
 }
 
 std::unique_ptr<SQLStatement>
@@ -180,14 +166,6 @@ int64_t PEGTransformerFactory::TransformFetchCount(
   }
   const auto count = static_cast<int64_t>(literal.magnitude);
   return sign == "-" ? -count : count;
-}
-
-std::unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformCloseCursorStatement(
-  PEGTransformer& transformer, const Identifier& cursor) {
-  auto statement = std::make_unique<CloseCursorStatement>();
-  statement->cursor = cursor;
-  return statement;
 }
 
 }  // namespace duckdb

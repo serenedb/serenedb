@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <array>
 #include <limits>
 #include <memory>
@@ -236,6 +238,7 @@ class ColFilterChain {
     const irs::ExtractPath* extract_path = nullptr;
     const duckdb::LogicalType* type = nullptr;
     std::unique_ptr<irs::ExtractBinding> extract;
+    std::unique_ptr<duckdb::BaseStatistics> field_stats;
     duckdb::SelectionVector gathered;
     duckdb::idx_t gathered_count = 0;
     const Filter* source = nullptr;
@@ -249,12 +252,12 @@ class ColFilterChain {
   };
 
   bool Empty() const noexcept { return _cols.empty() && _rows.empty(); }
-  irs::SharedVariants& Variants() noexcept { return _variants; }
+  irs::SharedColumns& Shared() noexcept { return _shared; }
   std::span<Col> Cols() noexcept { return {_cols.data(), _cols.size()}; }
   void Clear() noexcept {
     _cols.clear();
     _rows.clear();
-    _variants.Clear();
+    _shared.Clear();
   }
   // The column whose blocks bound a window; null when only row-gather
   // columns are bound, which hold no rows past their last value.
@@ -271,6 +274,7 @@ class ColFilterChain {
             duckdb::ClientContext& context, ColFilterStateCache& states);
   bool AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
                         const irs::ScanColumn& output);
+  bool AttachField(const ColumnstoreProjection& projection);
   // Allocates the private scratches of filter-only columns; call once after
   // every AttachOutputSlot.
   void FinishBind();
@@ -321,6 +325,10 @@ class ColFilterChain {
   uint64_t CertainRows() const noexcept { return _certain_rows; }
 
   bool PicksRows() const noexcept { return Empty() || _picks_rows; }
+  bool ReadsFields() const noexcept {
+    return absl::c_any_of(
+      _cols, [](const Col& c) { return static_cast<bool>(c.extract); });
+  }
   duckdb::idx_t PickRows(irs::doc_id_t* docs, irs::score_t* scores,
                          duckdb::idx_t n);
 
@@ -444,7 +452,8 @@ class ColFilterChain {
                            duckdb::idx_t survivors);
   detail::PointRead ClassifyPointReads() const noexcept;
 
-  SharedVariants _variants;
+  const ExtractPath _whole;
+  SharedColumns _shared;
   std::vector<Col> _cols;
   std::vector<Row> _rows;
   duckdb::FilterExecutor* _dense = nullptr;

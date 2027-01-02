@@ -1,0 +1,42 @@
+control substitution on
+
+onlyif duckdb
+statement ok
+LOAD spatial;
+
+statement ok
+SET threads = 1;
+
+statement count 1
+COPY (
+    WITH map AS (
+        SELECT hex(content) AS original
+        FROM read_blob('${TEST_RESOURCES}/duckdb_spatial/test/data/osm/small.osm.pbf')
+    ), clones AS (
+        SELECT original, substr(original, strpos(original, hex('OSMData')) - 12) AS data_block
+        FROM map
+    )
+    SELECT from_hex(original || data_block || data_block) FROM clones
+) TO '${__TEST_DIR__}/meepo.osm.pbf' (FORMAT blob);
+
+onlyif duckdb
+query
+SELECT kind::text AS feature, count(*) AS meepos, count(DISTINCT id) AS originals, sum(len(refs)) AS links
+FROM ST_ReadOSM('${__TEST_DIR__}/meepo.osm.pbf')
+GROUP BY kind ORDER BY feature;
+----
+feature	meepos	originals	links
+node	12	4	NULL
+relation	3	1	6
+way	3	1	9
+
+skipif duckdb
+query
+SELECT kind::text AS feature, count(*) AS meepos, count(DISTINCT id) AS originals, sum(len(refs)) AS links
+FROM read_osm('${__TEST_DIR__}/meepo.osm.pbf')
+GROUP BY kind ORDER BY feature;
+----
+feature	meepos	originals	links
+node	12	4	NULL
+relation	3	1	6
+way	3	1	9

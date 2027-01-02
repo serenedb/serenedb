@@ -1,0 +1,76 @@
+statement ok
+CREATE TABLE replay(hero TEXT PRIMARY KEY, cast_path GEOMETRY('OGC:CRS84'));
+
+statement ok
+CREATE INDEX double_hook ON replay USING inverted(hero, cast_path) INCLUDE (cast_path);
+
+statement count 3
+INSERT INTO replay VALUES
+    ('Chinchopa', 'MULTILINESTRING ((1 1,3 3),(5 5,7 7))'),
+    ('Pudge', 'POLYGON ((0 0,8 0,8 8,0 8,0 0))'),
+    ('Riki', 'POINT (1 1)');
+
+statement ok
+VACUUM (FLUSH_TABLE) replay;
+
+query
+SELECT hero FROM double_hook
+WHERE ST_Contains(cast_path, 'LINESTRING (5 5,7 7)'::GEOMETRY('OGC:CRS84'))
+ORDER BY hero;
+----
+hero
+Chinchopa
+Pudge
+
+query
+SELECT hero FROM double_hook
+WHERE ST_Contains(cast_path, 'POINT (1 1)'::GEOMETRY('OGC:CRS84'))
+ORDER BY hero;
+----
+hero
+Pudge
+Riki
+
+query
+SELECT hero FROM double_hook
+WHERE ST_Contains(cast_path, 'MULTIPOINT (1 1,5 5)'::GEOMETRY('OGC:CRS84'))
+ORDER BY hero;
+----
+hero
+Pudge
+
+query
+SELECT hero FROM double_hook
+WHERE ST_Contains('POINT (1 1)'::GEOMETRY('OGC:CRS84'), cast_path)
+ORDER BY hero;
+----
+hero
+Riki
+
+query
+SELECT hero FROM double_hook
+WHERE ST_Contains('MULTIPOINT (1 1,3 3,5 5,7 7)'::GEOMETRY('OGC:CRS84'), cast_path)
+ORDER BY hero;
+----
+hero
+Riki
+
+query
+SELECT hero FROM double_hook
+WHERE ST_Intersects(cast_path, 'POINT (1 1)'::GEOMETRY('OGC:CRS84'))
+ORDER BY hero;
+----
+hero
+Chinchopa
+Pudge
+Riki
+
+query
+SELECT hero FROM double_hook
+WHERE ST_Intersects('MULTIPOINT (1 1,5 5)'::GEOMETRY('OGC:CRS84'), cast_path)
+ORDER BY hero;
+----
+hero
+Chinchopa
+Pudge
+Riki

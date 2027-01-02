@@ -1,0 +1,48 @@
+control substitution on
+
+statement ok
+CREATE TABLE auction (hero text, bid int, prize text);
+
+statement count 3
+INSERT INTO auction VALUES ('Axe', 42, 'boots'), ('Pudge', 322, 'hook'), ('Riki', 1, 'dust');
+
+statement ok
+CREATE VIEW dark_auction AS
+SELECT hero, prize FROM (SELECT * FROM auction) AS bidders ORDER BY bid LIMIT 1;
+
+statement ok
+ALTER VIEW dark_auction RENAME COLUMN hero TO bid;
+
+let replay
+SELECT pg_get_viewdef('dark_auction'::regclass);
+
+statement ok
+CREATE VIEW second_chance AS ${replay}
+
+query
+SELECT bid, prize FROM second_chance;
+----
+bid	prize
+Riki	dust
+
+statement ok
+CREATE VIEW highest_bid (bid, item) AS
+SELECT hero AS winner, prize FROM (SELECT * FROM auction) AS bidders ORDER BY bid DESC LIMIT 1;
+
+let top_bid
+SELECT pg_get_viewdef('highest_bid'::regclass);
+
+statement ok
+CREATE VIEW double_down AS ${top_bid}
+
+query
+SELECT bid, item FROM double_down;
+----
+bid	item
+Pudge	hook
+
+statement ok
+DROP VIEW second_chance, dark_auction, double_down, highest_bid;
+
+statement ok
+DROP TABLE auction;

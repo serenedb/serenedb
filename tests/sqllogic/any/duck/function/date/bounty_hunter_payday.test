@@ -1,0 +1,37 @@
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+statement ok
+CREATE TABLE bounties(hero TEXT, claimed TIMESTAMP, gold INTEGER);
+
+statement count 4
+INSERT INTO bounties VALUES
+    ('Bounty Hunter', '2024-02-29 23:59:59.999999', 322),
+    ('Pudge', '2024-03-01 00:00:00', 125),
+    ('Chinchopa', '2024-03-31 23:59:59.999999', 75),
+    ('Riki', '2024-04-01 00:00:00', 50);
+
+query
+SELECT last_day(claimed)::TIMESTAMP_MS AS payday, sum(gold) AS total
+FROM bounties GROUP BY 1 ORDER BY 1;
+----
+payday	total
+2024-02-29 00:00:00	322
+2024-03-31 00:00:00	200
+2024-04-30 00:00:00	50
+
+query
+SELECT week_start AT TIME ZONE 'UTC' AS monday, total
+FROM (
+    SELECT time_bucket(INTERVAL '1 week', claimed::DATE)::TIMESTAMPTZ_NS AS week_start,
+           sum(gold) AS total
+    FROM bounties GROUP BY 1
+) payouts ORDER BY monday;
+----
+monday	total
+2024-02-26 00:00:00	447
+2024-03-25 00:00:00	75
+2024-04-01 00:00:00	50
+
+statement ok
+RESET TimeZone;

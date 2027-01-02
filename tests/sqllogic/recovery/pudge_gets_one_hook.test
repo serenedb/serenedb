@@ -1,0 +1,48 @@
+statement ok
+CREATE TABLE clips(id INT PRIMARY KEY, chant TEXT, captain TEXT);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY cheers AS split_text_csv(' ') WITH (frequency, position);
+
+statement ok
+CREATE INDEX reel ON clips USING inverted(id, chant cheers) INCLUDE (captain);
+
+statement ok
+INSERT INTO clips VALUES (1, 'hook hook hook', 'Pudge'), (2, 'hook miss miss', 'Chinchopa');
+
+statement ok
+CREATE TABLE highlights(winner TEXT);
+
+statement ok
+PREPARE pick_clip AS INSERT INTO highlights
+SELECT captain FROM reel WHERE chant @@ 'hook' ORDER BY bm25(reel.tableoid) DESC LIMIT 1;
+
+statement ok
+SET GLOBAL sdb_faults = 'TopKFetchBudget';
+
+statement ok
+EXECUTE pick_clip;
+
+statement error
+EXECUTE pick_clip;
+----
+db error: ERROR: top-k read columns for 2 rows against a limit of 1
+
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+query
+SELECT winner FROM highlights;
+----
+winner
+Pudge
+
+statement ok
+EXECUTE pick_clip;
+
+query
+SELECT winner, count(*) AS replays FROM highlights GROUP BY winner ORDER BY winner;
+----
+winner	replays
+Pudge	2

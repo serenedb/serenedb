@@ -65,9 +65,9 @@ void CloseLine(LineSet& line) {
 }
 
 [[noreturn]] IRS_NO_INLINE void ThrowBeyondTile(double value) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-    ERR_MSG("coordinate ", value, " is out of range for a vector tile"));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("coordinate ", absl::StrFormat("%.17g", value),
+                          " is out of range for a vector tile"));
 }
 
 }  // namespace

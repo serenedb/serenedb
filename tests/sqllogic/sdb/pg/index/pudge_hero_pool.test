@@ -1,0 +1,47 @@
+statement ok
+CREATE TABLE picks(slot INT PRIMARY KEY, hero TEXT NOT NULL);
+
+statement error
+CREATE TEXT SEARCH DICTIONARY smurfs AS
+    expand_wordnet_synonyms('s(100000322,1,''pudge'',n,1,0).
+s(100000322,2,''butcher'',n,1,0)).');
+----
+db error: ERROR: expand_wordnet_synonyms: failed to parse synonyms: Failed parse line 2
+
+
+statement error
+SELECT expand_wordnet_synonyms('pudge', 's(100000322,1,''pudge'',n,1,0)');
+----
+db error: ERROR: expand_wordnet_synonyms: failed to parse synonyms: Failed parse line 1
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY aliases AS
+    expand_wordnet_synonyms('s(100000322,1,''pudge'',n,1,0).
+s(100000322,2,''butcher'',n,1,0).
+s(100000322,3,''fresh_meat'',n,1,0).') | filter_tokens(min_length := 2)
+    WITH (frequency, position);
+
+statement ok
+CREATE INDEX draft ON picks USING inverted(hero aliases) INCLUDE (slot, hero);
+
+statement count 6
+INSERT INTO picks VALUES (1, 'pudge'), (2, 'puck'), (3, 'butcher'),
+    (4, 'pugna'), (5, 'riki'), (6, 'rubick');
+
+query
+SELECT slot, hero FROM draft WHERE hero @@ to_tsquery('fresh_meat') ORDER BY slot;
+----
+slot	hero
+1	pudge
+3	butcher
+
+query
+SELECT unnest(ts_dict_agg(hero)) AS name, unnest(ts_dict_count(hero)) AS picks
+FROM draft
+WHERE hero LIKE '1%' OR hero BETWEEN 'puc' AND 'puf'
+ORDER BY name;
+----
+name	picks
+100000322	2
+puck	1

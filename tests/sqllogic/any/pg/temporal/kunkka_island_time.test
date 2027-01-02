@@ -1,0 +1,18 @@
+statement ok
+SET SESSION TIME ZONE 'Pacific/Marquesas';
+
+query
+SELECT hero, (landed - INTERVAL '25567 days') AT TIME ZONE 'UTC' AS same_local_time,
+       (landed - INTERVAL '613608 hours') AT TIME ZONE 'UTC' AS same_utc_time
+FROM (VALUES ('Kunkka', TIMESTAMPTZ '1970-01-01 00:00:00+00'),
+             ('Tidehunter', TIMESTAMPTZ '1970-01-01 00:11:59.999999+00'),
+             ('Pudge', TIMESTAMPTZ '1970-01-01 00:12:00+00')) shipwreck(hero, landed)
+ORDER BY landed;
+----
+hero	same_local_time	same_utc_time
+Kunkka	1899-12-31 23:48:00	1900-01-01 00:00:00
+Tidehunter	1899-12-31 23:59:59.999999	1900-01-01 00:11:59.999999
+Pudge	1900-01-01 00:00:00	1900-01-01 00:12:00
+
+statement ok
+RESET TimeZone;

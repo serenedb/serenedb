@@ -25,6 +25,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <span>
+#include <tuple>
+#include <vector>
 
 #include "iresearch/search/explain/plan.hpp"
 #include "iresearch/search/filters/all.hpp"
@@ -33,6 +36,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/list.hpp"
 #include "server/catalog/column_id.hpp"
@@ -272,6 +276,7 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
       auto type = bind_data.columns.types[bind_index];
       if (proj_idx < state.projected_column_indexes.size()) {
         const auto& column_index = state.projected_column_indexes[proj_idx];
+        cf.column_index = &column_index;
         cf.extract_path = ExtractPathOf(column_index);
         if (!cf.extract_path.Empty()) {
           type = column_index.GetScanType();
@@ -374,6 +379,70 @@ void FillPlaces(const search::StoreVersion& version, uint32_t seg,
     places[i] =
       static_cast<duckdb::row_t>(place.Of(MakeRowPosition(seg, row_of(i))));
   }
+}
+
+struct FieldRead {
+  bool IsIn(const FieldRead& other) const noexcept {
+    return column == other.column && other.path->Holds(*path);
+  }
+
+  irs::field_id column;
+  bool is_returned;
+  irs::ExtractPath* path;
+  const duckdb::LogicalType* type;
+};
+
+void ShareFields(ScanGlobalState& state) {
+  std::vector<FieldRead> reads;
+  for (auto& filter : state.col_filters) {
+    if (!filter.extract_path.Empty()) {
+      reads.emplace_back(filter.field, false, &filter.extract_path,
+                         &filter.type);
+    }
+  }
+  if (reads.empty() &&
+      absl::c_none_of(state.cs_projections, [](const auto& projection) {
+        return projection.IsExtract();
+      })) {
+    return;
+  }
+  for (auto& projection : state.cs_projections) {
+    if (projection.IsExtract() || projection.type.IsNested()) {
+      reads.emplace_back(projection.column_id, true, &projection.extract_path,
+                         &projection.type);
+    }
+  }
+  irs::ordering::UnstableSort(
+    std::span{reads}, [](const FieldRead& lhs, const FieldRead& rhs) {
+      return std::tie(lhs.column, lhs.path->struct_fields,
+                      lhs.path->variant_keys, lhs.is_returned) <
+             std::tie(rhs.column, rhs.path->struct_fields,
+                      rhs.path->variant_keys, rhs.is_returned);
+    });
+  std::vector<const FieldRead*> around;
+  for (const auto& read : reads) {
+    while (!around.empty() && !read.IsIn(*around.back())) {
+      around.pop_back();
+    }
+    if (!around.empty()) {
+      const auto& holder = *around.back();
+      const bool same_place = holder.path->SamePlace(*read.path);
+      if (same_place && !holder.is_returned && *holder.type == *read.type) {
+        read.path->shared = holder.path->shared;
+        continue;
+      }
+      if (same_place) {
+        holder.path->shared = irs::SharedPart::Whole;
+      } else if (holder.path->shared == irs::SharedPart::None) {
+        holder.path->shared = irs::SharedPart::Fields;
+      }
+      read.path->shared = irs::SharedPart::Whole;
+    }
+    around.push_back(&read);
+  }
+  absl::c_stable_partition(state.cs_projections, [](const auto& projection) {
+    return projection.extract_path.shared != irs::SharedPart::Fields;
+  });
 }
 
 }  // namespace
@@ -658,71 +727,47 @@ void ClassifyColumnstoreProjections(ScanGlobalState& state,
                        .field_type = duckdb::LogicalType::UBIGINT},
       .type = duckdb::LogicalType::UBIGINT});
   }
-  if (bind_data.relation.OnTable()) {
-    for (duckdb::idx_t proj = 0; proj < state.projected_columns.size();
-         ++proj) {
-      const auto bind_col = state.projected_columns[proj];
-      if (bind_col == duckdb::DConstants::INVALID_INDEX) {
-        continue;
-      }
-      state.lookup_projected_columns[proj] = duckdb::DConstants::INVALID_INDEX;
-      if (!state.in_output[proj]) {
-        continue;
-      }
-      const auto col_id = bind_data.columns.ids[bind_col];
-      irs::ColumnstoreProjection cp{
-        .output_slot = proj,
-        .column_id = col_id,
-        .type = bind_data.columns.types[bind_col],
-        .output = bind_data.columns.Output(bind_col),
-        .skips_measured = bind_data.columns.SkipsMeasured(bind_col)};
-      if (proj < state.projected_column_indexes.size()) {
-        const auto& column_index = state.projected_column_indexes[proj];
-        cp.extract_path = ExtractPathOf(column_index);
-        if (cp.IsExtract()) {
-          cp.type = column_index.GetScanType();
-        }
-      }
-      state.cs_projections.emplace_back(std::move(cp));
-    }
-    return;
-  }
+  const auto* index =
+    bind_data.relation.OnTable() ? nullptr : bind_data.relation.config;
   for (duckdb::idx_t proj = 0; proj < state.projected_columns.size(); ++proj) {
     const auto bind_col = state.projected_columns[proj];
     if (bind_col == duckdb::DConstants::INVALID_INDEX) {
       continue;
     }
     const auto col_id = bind_data.columns.ids[bind_col];
-    const auto* info = bind_data.relation.config->FindColumnInfo(col_id);
-    if (info && info->IsStored()) {
-      state.lookup_projected_columns[proj] = duckdb::DConstants::INVALID_INDEX;
-      if (!state.in_output[proj]) {
-        continue;
+    const auto* info = index ? index->FindColumnInfo(col_id) : nullptr;
+    if (index && (!info || !info->IsStored())) {
+      if (state.in_output[proj] ||
+          (state.pushed_filters &&
+           state.pushed_filters->HasFilter(duckdb::ProjectionIndex{proj}))) {
+        state.needs_lookup = true;
+      } else {
+        state.lookup_projected_columns[proj] =
+          duckdb::DConstants::INVALID_INDEX;
       }
-      irs::ColumnstoreProjection cp{
-        .output_slot = proj,
-        .column_id = col_id,
-        .type = bind_data.columns.types[bind_col],
-        .output = bind_data.columns.Output(bind_col),
-        .skips_measured = bind_data.columns.SkipsMeasured(bind_col)};
-      if (info->store_values && proj < state.projected_column_indexes.size()) {
-        const auto& column_index = state.projected_column_indexes[proj];
-        cp.extract_path = ExtractPathOf(column_index);
-        if (cp.IsExtract()) {
-          cp.type = column_index.GetScanType();
-        }
-      }
-      state.cs_projections.emplace_back(std::move(cp));
       continue;
     }
-    if (state.in_output[proj] ||
-        (state.pushed_filters &&
-         state.pushed_filters->HasFilter(duckdb::ProjectionIndex{proj}))) {
-      state.needs_lookup = true;
-    } else {
-      state.lookup_projected_columns[proj] = duckdb::DConstants::INVALID_INDEX;
+    state.lookup_projected_columns[proj] = duckdb::DConstants::INVALID_INDEX;
+    if (!state.in_output[proj]) {
+      continue;
     }
+    irs::ColumnstoreProjection cp{
+      .output_slot = proj,
+      .column_id = col_id,
+      .type = bind_data.columns.types[bind_col],
+      .output = bind_data.columns.Output(bind_col),
+      .skips_measured = bind_data.columns.SkipsMeasured(bind_col)};
+    if ((!info || info->store_values) &&
+        proj < state.projected_column_indexes.size()) {
+      const auto& column_index = state.projected_column_indexes[proj];
+      cp.extract_path = ExtractPathOf(column_index);
+      if (cp.IsExtract()) {
+        cp.type = column_index.GetScanType();
+      }
+    }
+    state.cs_projections.emplace_back(std::move(cp));
   }
+  ShareFields(state);
 }
 
 bool IsLookupServed(const ScanBindData& bind,

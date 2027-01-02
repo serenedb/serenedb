@@ -1,0 +1,28 @@
+query
+WITH kinetic_field AS (
+    SELECT ST_Normalize(ST_GeomFromGeoJSON(
+        '{"type":"Polygon","coordinates":[[[8,4],[0,4],[0,0],[8,0],[8,4]],[]]}'
+    )) AS fence, ST_MakeEnvelope(0, 0, 8, 4) AS original
+)
+SELECT ST_IsSimple(fence) AS intact, ST_Area(fence) AS trapped,
+       ST_IsEmpty(ST_InteriorRingN(fence, 1)) AS escape_hatch,
+       ST_AsText(ST_PointOnSurface(fence)) AS static_storm,
+       ST_AsBinary(ST_Normalize(ST_Collect(ARRAY[fence, original]))) =
+       ST_AsBinary(ST_Normalize(ST_Collect(ARRAY[original, fence]))) AS same_replay
+FROM kinetic_field;
+----
+intact	trapped	escape_hatch	static_storm	same_replay
+t	32	NULL	POINT(4 2)	t
+
+query
+SELECT ST_AsText(ST_PointOnSurface('LINESTRING (0 0,inf 4)'::geometry)) AS glimpse;
+----
+glimpse
+POINT(0 0)
+
+
+query
+SELECT ST_AsText(ST_PointOnSurface('POLYGON ((0 0,0 NaN,8 4,8 0,0 0))'::geometry)) AS broken_fence;
+----
+broken_fence
+POINT(6 2)

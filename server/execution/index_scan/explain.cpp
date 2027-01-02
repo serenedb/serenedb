@@ -176,7 +176,7 @@ auto MakeFieldTypeResolver(const ScanBindData& bind_data) {
   return [&bind_data](ColumnId col_id,
                       irs::DictRef dict) -> duckdb::LogicalType {
     if (const auto* key = KeyOfField(bind_data, col_id)) {
-      return bind_data.ColumnTypeById(key->columns.front());
+      return key->TypeOfColumn(bind_data.ColumnTypeById(key->columns.front()));
     }
     const auto& config = *bind_data.relation.config;
     const auto lookup = config.LookupField(col_id);
@@ -686,8 +686,12 @@ ScanChecks ColumnChecks(const ScanGlobalState& g) {
           .expr->ToString());
       return node;
     }
-    return column(cf.is_dynamic ? "Dynamic Column" : "Column",
-                  bind.DisplayColumnName(cf.field), *cf.filter);
+    auto name = bind.DisplayColumnName(cf.field);
+    if (cf.column_index) {
+      name = cf.column_index->GetName(name);
+    }
+    return column(cf.is_dynamic ? "Dynamic Column" : "Column", std::move(name),
+                  *cf.filter);
   };
   ScanChecks checks;
   irs::containers::ReserveMore(checks.nodes, g.col_filters.size());

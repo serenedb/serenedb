@@ -1,0 +1,10 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+query
+SELECT ST_GeneratePoints(ST_MakeEnvelope(0, 0, 1, 1), 0, 322) IS NULL AS no_shots, ST_GeneratePoints(ST_MakeEnvelope(0, 0, 1, 1), -1, 322) IS NULL AS fewer,
+       ST_NPoints(ST_GeneratePoints(ST_MakeEnvelope(3, 2, 3.5, 2.5), 2049, 322)) AS shots, ST_Covers(ST_MakeEnvelope(3, 2, 3.5, 2.5), ST_GeneratePoints(ST_MakeEnvelope(3, 2, 3.5, 2.5), 2049, 322)) AS in_range;
+----
+no_shots	fewer	shots	in_range
+t	t	2049	t

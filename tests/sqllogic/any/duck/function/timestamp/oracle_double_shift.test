@@ -1,0 +1,30 @@
+statement ok
+SET TimeZone = 'UTC';
+
+onlyif duckdb
+statement ok
+CREATE MACRO shift_start(width, instant, zone_name, anchor) AS
+    timezone(zone_name, time_bucket(width, timezone(zone_name, instant), timezone(zone_name, anchor)));
+
+onlyif serenedb
+statement ok
+CREATE MACRO shift_start(width, instant, zone_name, anchor) AS
+    time_bucket(width, instant, zone_name, anchor);
+
+query
+SELECT hero,
+       shift_start(INTERVAL '2 months', arrived, 'America/New_York', TIMESTAMPTZ '1900-01-01 02:00:00+00') AS radiant,
+       shift_start(INTERVAL '2 months', arrived, 'Asia/Tokyo', TIMESTAMPTZ '1900-01-01 02:00:00+00') AS dire,
+       shift_start(INTERVAL '1 day', arrived, 'America/New_York', TIMESTAMPTZ '1899-12-31 05:00:00+00') AS midnight
+FROM (VALUES ('Oracle', TIMESTAMPTZ '2024-01-01 04:59:59+00'),
+             ('Pudge', TIMESTAMPTZ '2024-01-01 05:00:00+00'),
+             ('Rubick', TIMESTAMPTZ '2024-02-01 05:00:00+00')) roster(hero, arrived)
+ORDER BY hero;
+----
+hero	radiant	dire	midnight
+Oracle	2023-12-01 05:00:00+00	2023-12-31 15:00:00+00	2023-12-31 05:00:00+00
+Pudge	2023-12-01 05:00:00+00	2023-12-31 15:00:00+00	2024-01-01 05:00:00+00
+Rubick	2024-02-01 05:00:00+00	2023-12-31 15:00:00+00	2024-02-01 05:00:00+00
+
+statement ok
+DROP MACRO shift_start;

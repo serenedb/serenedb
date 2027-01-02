@@ -513,108 +513,204 @@
     "name": "geometry_left",
     "struct": "GeoLeftFun",
     "aliases": ["<<"],
-    "description": "Returns true if the box of the first geometry is to the left of the second one's",
-    "example": "'POINT(0 0)'::GEOMETRY << 'POINT(1 1)'::GEOMETRY",
-    "categories": ["geometry"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the first geometry is to the left of the second one's",
+        "example": "'POINT(0 0)'::GEOMETRY << 'POINT(1 1)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
     "type": "scalar_function_set"
   },
   {
     "name": "geometry_overleft",
     "struct": "GeoNotRightFun",
     "aliases": ["&<"],
-    "description": "Returns true if the box of the first geometry doesn't extend to the right of the second one's",
-    "example": "'POINT(0 0)'::GEOMETRY &< 'POINT(1 1)'::GEOMETRY",
-    "categories": ["geometry"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the first geometry doesn't extend to the right of the second one's",
+        "example": "'POINT(0 0)'::GEOMETRY &< 'POINT(1 1)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
     "type": "scalar_function_set"
   },
   {
     "name": "geometry_overright",
     "struct": "GeoNotLeftFun",
     "aliases": ["&>"],
-    "description": "Returns true if the box of the first geometry doesn't extend to the left of the second one's",
-    "example": "'POINT(1 1)'::GEOMETRY &> 'POINT(0 0)'::GEOMETRY",
-    "categories": ["geometry"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the first geometry doesn't extend to the left of the second one's",
+        "example": "'POINT(1 1)'::GEOMETRY &> 'POINT(0 0)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
     "type": "scalar_function_set"
   },
   {
     "name": "geometry_right",
     "struct": "GeoRightFun",
     "aliases": [">>"],
-    "description": "Returns true if the box of the first geometry is to the right of the second one's",
-    "example": "'POINT(1 1)'::GEOMETRY >> 'POINT(0 0)'::GEOMETRY",
-    "categories": ["geometry"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the first geometry is to the right of the second one's",
+        "example": "'POINT(1 1)'::GEOMETRY >> 'POINT(0 0)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
     "type": "scalar_function_set"
   },
   {
     "name": "geometry_below",
     "struct": "GeoBelowFun",
     "aliases": ["<<|"],
-    "description": "Returns true if the box of the first geometry is below the second one's",
-    "example": "'POINT(0 0)'::GEOMETRY <<| 'POINT(1 1)'::GEOMETRY",
-    "categories": ["geometry"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the first geometry is below the second one's",
+        "example": "'POINT(0 0)'::GEOMETRY <<| 'POINT(1 1)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
     "type": "scalar_function_set"
   },
   {
     "name": "geometry_overbelow",
     "struct": "GeoNotAboveFun",
     "aliases": ["&<|"],
-    "description": "Returns true if the box of the first geometry doesn't extend above the second one's",
-    "example": "'POINT(0 0)'::GEOMETRY &<| 'POINT(1 1)'::GEOMETRY",
-    "categories": ["geometry"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the first geometry doesn't extend above the second one's",
+        "example": "'POINT(0 0)'::GEOMETRY &<| 'POINT(1 1)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
     "type": "scalar_function_set"
   },
   {
     "name": "geometry_overabove",
     "struct": "GeoNotBelowFun",
     "aliases": ["|&>"],
-    "description": "Returns true if the box of the first geometry doesn't extend below the second one's",
-    "example": "'POINT(1 1)'::GEOMETRY |&> 'POINT(0 0)'::GEOMETRY",
-    "categories": ["geometry"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the first geometry doesn't extend below the second one's",
+        "example": "'POINT(1 1)'::GEOMETRY |&> 'POINT(0 0)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
     "type": "scalar_function_set"
   },
   {
     "name": "geometry_above",
     "struct": "GeoAboveFun",
     "aliases": ["|>>"],
-    "description": "Returns true if the box of the first geometry is above the second one's",
-    "example": "'POINT(1 1)'::GEOMETRY |>> 'POINT(0 0)'::GEOMETRY",
-    "categories": ["geometry"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the first geometry is above the second one's",
+        "example": "'POINT(1 1)'::GEOMETRY |>> 'POINT(0 0)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
     "type": "scalar_function_set"
   },
   {
     "name": "geometry_contains",
     "struct": "GeoBoxCoversFun",
     "aliases": ["regexp_matches"],
-    "description": "Returns true if the box of the first geometry covers the second one's",
-    "example": "'LINESTRING(0 0, 2 2)'::GEOMETRY ~ 'POINT(1 1)'::GEOMETRY",
-    "categories": ["geometry"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the first geometry covers the second one's",
+        "example": "'LINESTRING(0 0, 2 2)'::GEOMETRY ~ 'POINT(1 1)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
     "type": "scalar_function_set"
   },
   {
     "name": "geometry_within",
     "struct": "GeoBoxCoveredFun",
     "aliases": ["@"],
-    "description": "Returns true if the box of the second geometry covers the first one's",
-    "example": "'POINT(1 1)'::GEOMETRY @ 'LINESTRING(0 0, 2 2)'::GEOMETRY",
-    "categories": ["geometry"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the second geometry covers the first one's",
+        "example": "'POINT(1 1)'::GEOMETRY @ 'LINESTRING(0 0, 2 2)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
     "type": "scalar_function_set"
   },
   {
     "name": "geometry_same",
     "struct": "GeoBoxSameFun",
     "aliases": ["~="],
-    "description": "Returns true if two geometries have the same box",
-    "example": "'LINESTRING(0 0, 1 1)'::GEOMETRY ~= 'LINESTRING(0 1, 1 0)'::GEOMETRY",
-    "categories": ["geometry"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if two geometries have the same box",
+        "example": "'LINESTRING(0 0, 1 1)'::GEOMETRY ~= 'LINESTRING(0 1, 1 0)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
     "type": "scalar_function_set"
   },
   {
     "name": "geometry_distance_box",
     "struct": "GeoBoxDistanceFun",
     "aliases": ["<#>"],
-    "description": "Returns the shortest distance between the boxes of two geometries",
-    "example": "'POINT(0 0)'::GEOMETRY <#> 'LINESTRING(3 4, 5 5)'::GEOMETRY",
-    "categories": ["geometry"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns the shortest distance between the boxes of two geometries",
+        "example": "'POINT(0 0)'::GEOMETRY <#> 'LINESTRING(3 4, 5 5)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
     "type": "scalar_function_set"
   },
   {
@@ -630,18 +726,43 @@
     "name": "geometry_contains_nd",
     "struct": "GeoBoxCoversNdFun",
     "aliases": ["~~"],
-    "description": "Returns true if the box of the first geometry covers the second one's in all axes both have",
-    "example": "'LINESTRING Z (0 0 0, 2 2 2)'::GEOMETRY ~~ 'POINT Z (1 1 1)'::GEOMETRY",
-    "categories": ["geometry"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the first geometry covers the second one's in all axes both have",
+        "example": "'LINESTRING Z (0 0 0, 2 2 2)'::GEOMETRY ~~ 'POINT Z (1 1 1)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
     "type": "scalar_function_set"
   },
   {
     "name": "geometry_within_nd",
     "struct": "GeoBoxCoveredNdFun",
     "aliases": ["@@"],
-    "description": "Returns true if the box of the second geometry covers the first one's in all axes both have",
-    "example": "'POINT Z (1 1 1)'::GEOMETRY @@ 'LINESTRING Z (0 0 0, 2 2 2)'::GEOMETRY",
-    "categories": ["geometry"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the second geometry covers the first one's in all axes both have",
+        "example": "'POINT Z (1 1 1)'::GEOMETRY @@ 'LINESTRING Z (0 0 0, 2 2 2)'::GEOMETRY",
+        "categories": ["geometry"]
+      },
+      {
+        "parameters": [
+          {"name": "geog1", "type": "GEOGRAPHY"},
+          {"name": "geog2", "type": "GEOGRAPHY"}
+        ],
+        "description": "Returns true if the boxes around two geographies have a point in common, also across the antimeridian",
+        "example": "'POINT(5 5)'::GEOGRAPHY && 'LINESTRING(0 0, 10 20)'::GEOGRAPHY",
+        "categories": ["geography"]
+      }
+    ],
     "type": "scalar_function_set"
   },
   {
@@ -709,9 +830,17 @@
     "name": "geometry_overlaps",
     "struct": "ExtentsOverlapFun",
     "aliases": ["&&"],
-    "description": "Returns true if the geometries bounding boxes intersect, whatever their coordinate reference systems",
-    "example": "'POINT(5 5)'::GEOMETRY && 'LINESTRING(0 0, 10 20)'::GEOMETRY;",
-    "categories": ["geometry"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the geometries bounding boxes intersect, whatever their coordinate reference systems",
+        "example": "'POINT(5 5)'::GEOMETRY && 'LINESTRING(0 0, 10 20)'::GEOMETRY;",
+        "categories": ["geometry"]
+      }
+    ],
     "type": "scalar_function_set"
   },
   {
@@ -811,9 +940,26 @@
     "name": "geometry_distance_centroid",
     "struct": "GeoDistanceFun",
     "aliases": ["<->"],
-    "description": "Returns the shortest distance between two geometries, or between two geographies in meters on a sphere",
-    "example": "'POINT(0 0)'::GEOMETRY <-> 'POINT(3 4)'::GEOMETRY",
-    "categories": ["geometry", "geography"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns the shortest distance between two geometries, in the units of their coordinates",
+        "example": "'POINT(0 0)'::GEOMETRY <-> 'POINT(3 4)'::GEOMETRY",
+        "categories": ["geometry"]
+      },
+      {
+        "parameters": [
+          {"name": "geog1", "type": "GEOGRAPHY"},
+          {"name": "geog2", "type": "GEOGRAPHY"}
+        ],
+        "description": "Returns the shortest distance between two geographies, in meters on a sphere",
+        "example": "'POINT(0 0)'::GEOGRAPHY <-> 'POINT(1 0)'::GEOGRAPHY",
+        "categories": ["geography"]
+      }
+    ],
     "type": "scalar_function_set"
   },
   {

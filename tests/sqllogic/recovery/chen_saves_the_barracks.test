@@ -1,0 +1,76 @@
+statement ok
+CREATE TABLE barracks(id integer PRIMARY KEY);
+
+statement count 1
+INSERT INTO barracks VALUES (322);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
+
+statement ok
+SET GLOBAL sdb_faults = 'checkpoint_abort_before_header';
+
+statement ok
+ALTER TABLE barracks ADD COLUMN hero text DEFAULT 'Chen';
+
+statement error
+CHECKPOINT;
+----
+db error: ERROR: Checkpoint failed for database "<slt:ignore>": Checkpoint aborted before header write
+
+
+statement ok
+SET GLOBAL sdb_faults = '-checkpoint_abort_before_header';
+
+statement ok
+SET GLOBAL sdb_faults = 'pause_commit_in_gate';
+
+connection draft
+statement async ok
+ALTER TABLE barracks RENAME COLUMN hero TO savior;
+
+connection default
+statement ok retry 40 backoff 250ms
+SET GLOBAL sdb_faults = '-pause_commit_in_gate:parked';
+
+connection replay
+statement async ok
+SELECT pg_backup_start('last_stand');
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT phase FROM pg_stat_progress_basebackup;
+----
+phase
+waiting for in-flight commits
+
+connection default
+statement ok
+SET GLOBAL sdb_faults = 'pause_commit_in_gate:release';
+
+wait
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+connection replay
+query
+SELECT labelfile LIKE '%SERENEDB SNAPSHOT: pg_backup-%' AS pinned FROM pg_backup_stop();
+----
+pinned
+t
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT id, savior FROM barracks;
+----
+id	savior
+322	Chen
+
+statement ok
+DROP TABLE barracks;

@@ -1,0 +1,48 @@
+statement ok
+CREATE TABLE slark_swings(hero VARCHAR, mmr TINYINT, tick TIMESTAMP);
+
+statement count 7
+INSERT INTO slark_swings VALUES
+    ('Ancient Apparition', 0, '1969-12-31 23:59:59.999999'),
+    ('Slark', 124, '2013-07-08 23:59:59.999999'),
+    ('Pudge', -115, '2013-07-08 23:59:59.999999'),
+    ('Rubick', -114, '2013-07-09 00:00:00'),
+    ('Invoker', 115, '2013-07-09 00:00:00'),
+    ('Meepo', -124, '2013-07-09 00:00:00.000001'),
+    ('Chinchopa', NULL, NULL);
+
+query
+SELECT hero, mmr FROM slark_swings
+WHERE round(mmr, -1) IN (-120::TINYINT, 120::TINYINT)
+ORDER BY hero;
+----
+hero	mmr
+Invoker	115
+Meepo	-124
+Pudge	-115
+Slark	124
+
+query
+SELECT epoch_ns(tick) // 100 AS replay_tick, count(*) AS players, sum(mmr) AS total
+FROM slark_swings GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+replay_tick	players	total
+-10	1	0
+13733279999999990	2	9
+13733280000000000	2	1
+13733280000000010	1	-124
+NULL	1	NULL
+
+query
+SELECT floor(epoch(try_cast(tick AS DATE)) / 86400) AS match_day,
+       floor(epoch(tick::TIME)) AS second_of_day, sum(mmr) AS total
+FROM slark_swings GROUP BY 1, 2 ORDER BY 1 NULLS LAST, 2;
+----
+match_day	second_of_day	total
+-1	86399	0
+15894	86399	9
+15895	0	-123
+NULL	NULL	NULL
+
+statement ok
+DROP TABLE slark_swings;

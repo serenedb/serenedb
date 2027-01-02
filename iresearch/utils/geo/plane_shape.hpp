@@ -106,7 +106,8 @@ class PlaneShape {
   double Area() const;
   double AreaOf(std::span<const Run> runs) const noexcept;
 
-  void CheckCoordinates(std::string_view function) const;
+  void CheckCoordinates(std::string_view function,
+                        double most = kLargestCoordinate) const;
 
   const EdgeTree& Tree() const;
   bool HasTree() const noexcept { return _has_tree; }

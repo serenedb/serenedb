@@ -99,6 +99,12 @@ IRS_NO_INLINE void ListEveryRow(duckdb::SelectionVector& sel,
   std::iota(sel.data(), sel.data() + span, duckdb::sel_t{0});
 }
 
+duckdb::FilterPropagateResult Verdict(const ColFilterChain::Col& c) {
+  return c.checked.statistics
+           ? c.expr->CheckStatistics(*c.checked.statistics, *c.state)
+           : duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
+}
+
 void ConfigureScan(ColFilterChain::Col& c) {
   c.scan.st.dynamic_filter = c.is_dynamic;
   c.scan.st.filter_only = c.output_slots.empty();
@@ -316,11 +322,14 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
     }
     const auto* column = segment.Column(spec.field);
     SDB_ASSERT(column, "classification resolves filters on absent columns");
+    const auto& path = spec.extract_path ? *spec.extract_path : _whole;
     const auto* reader = FilteredColumn(*column, spec);
+    const bool reads_shared =
+      path.shared != SharedPart::None && spec.null_check == NullCheckKind::None;
     std::unique_ptr<ExtractBinding> extract;
-    if (!reader) {
-      extract = std::make_unique<ExtractBinding>(
-        *column, ctx, *spec.extract_path, *spec.type, context, _variants);
+    if (!reader || reads_shared || HasTypedFields(*column)) {
+      extract = std::make_unique<ExtractBinding>(*column, ctx, path, *spec.type,
+                                                 context, _shared);
       reader = column;
     }
     const auto& type = *spec.type;
@@ -390,6 +399,18 @@ bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
   return false;
 }
 
+bool ColFilterChain::AttachField(const ColumnstoreProjection& projection) {
+  for (auto& c : _cols) {
+    if (c.extract_path && c.field == projection.column_id &&
+        c.extract_path->SamePlace(projection.extract_path) &&
+        *c.type == projection.type) {
+      c.output_slots.push_back(projection.output_slot);
+      return true;
+    }
+  }
+  return false;
+}
+
 void ColFilterChain::FinishBind() {
   // Filter-only columns (not projected) decode into a cache-owned scratch just
   // to evaluate the predicate.
@@ -440,10 +461,19 @@ void ColFilterChain::FinishBind() {
 }
 
 void ColFilterChain::CheckZone(Col& f, uint64_t row) {
-  if (row >= f.checked.end || row < f.checked.begin) {
-    f.checked = f.reader->ZoneAt(row, f.checked);
-    f.verdict = f.expr->CheckStatistics(*f.checked.statistics, *f.state);
+  if (row < f.checked.end && row >= f.checked.begin) {
+    return;
   }
+  if (f.extract) {
+    auto bounds = f.extract->BoundsAt(row);
+    f.field_stats = std::move(bounds.stats);
+    f.checked = {.begin = bounds.window.begin,
+                 .end = bounds.window.end,
+                 .statistics = f.field_stats.get()};
+  } else {
+    f.checked = f.reader->ZoneAt(row, f.checked);
+  }
+  f.verdict = Verdict(f);
 }
 
 void ColFilterChain::OrderFilters() {
@@ -580,7 +610,7 @@ duckdb::idx_t ColFilterChain::Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
   // re-evaluates them per window on every scan path, and a dynamic bound
   // only tightens -- every dynamic filter is advisory (prune-only), so a
   // one-window-stale verdict merely under-prunes, never drops a live row.
-  if (!f.nested) {
+  if (f.extract || !f.nested) {
     CheckZone(f, anchor);
   }
   // A window crossing the zone boundary cannot use the zone's verdict.
@@ -908,7 +938,7 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
                                            duckdb::idx_t survivors,
                                            duckdb::DataChunk* output) {
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE);
-  _variants.NextWindow();
+  _shared.NextWindow();
   duckdb::AdaptiveFilterState timing;
   if (_adaptive) {
     timing = _adaptive->BeginFilter();
@@ -1527,7 +1557,7 @@ duckdb::idx_t ColFilterChain::FilterMask(irs::doc_id_t base, const uint64_t* in,
 }
 
 void ColFilterChain::Rewind(irs::ReadContext& ctx) {
-  _variants.Rewind(ctx);
+  _shared.Rewind(ctx);
   for (auto& f : _cols) {
     if (f.extract) {
       f.extract->Rewind();
@@ -1549,11 +1579,11 @@ void ColFilterChain::Rewind(irs::ReadContext& ctx) {
 uint64_t ColFilterChain::DeadUntil(uint64_t row) {
   uint64_t dead_end = 0;
   for (auto& f : _cols) {
-    if (f.nested || row >= f.reader->RowCount()) {
+    if ((f.nested && !f.extract) || row >= f.reader->RowCount()) {
       continue;
     }
     if (f.is_dynamic && row >= f.checked.begin && row < f.checked.end) {
-      f.verdict = f.expr->CheckStatistics(*f.checked.statistics, *f.state);
+      f.verdict = Verdict(f);
     }
     CheckZone(f, row);
     if (ZoneDead(f.verdict)) {
@@ -1576,7 +1606,16 @@ void ColFilterChain::FinishOutputs(uint64_t anchor, duckdb::idx_t span,
       continue;
     }
     auto& first = output.data[f.output_slots.front()];
-    if (!f.deferred && f.gathers) {
+    if (f.extract && f.deferred) {
+      f.extract->Read(
+        {.anchor = anchor,
+         .sel = survivors == span
+                  ? *duckdb::FlatVector::IncrementalSelectionVector()
+                  : sel,
+         .count = survivors,
+         .span = span},
+        first, 0, /*entire=*/true);
+    } else if (!f.deferred && f.gathers) {
       if (survivors != 0 && survivors != f.gathered_count) {
         first.Slice(PositionsIn(f.gathered, sel, survivors), survivors);
       }

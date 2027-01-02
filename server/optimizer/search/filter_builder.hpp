@@ -59,6 +59,7 @@ struct SearchColumnInfo {
   bool column_stored = false;
   irs::field_id stored = irs::field_limits::invalid();
   irs::field_id key_field = irs::field_limits::invalid();
+  duckdb::LogicalType key_type;
   duckdb::LogicalType logical_type;
   search::ColumnTokenizer tokenizer;
   std::optional<uint32_t> levenshtein_max_terms;

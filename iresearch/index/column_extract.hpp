@@ -23,12 +23,14 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
+#include "iresearch/index/column_tree.hpp"
 #include "iresearch/index/selected_rows.hpp"
-#include "iresearch/index/shared_variants.hpp"
+#include "iresearch/index/shared_columns.hpp"
 #include "iresearch/index/variant_field_reader.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/logical_type.hpp"
@@ -48,9 +50,15 @@ struct ExtractPath {
   std::vector<size_t> struct_fields;
   duckdb::LogicalType field_type = duckdb::LogicalType::INVALID;
   std::vector<std::string_view> variant_keys;
+  SharedPart shared = SharedPart::None;
 
   bool Empty() const noexcept {
     return struct_fields.empty() && variant_keys.empty();
+  }
+  bool Holds(const ExtractPath& field) const noexcept;
+  bool SamePlace(const ExtractPath& other) const noexcept {
+    return struct_fields == other.struct_fields &&
+           variant_keys == other.variant_keys;
   }
 };
 
@@ -65,17 +73,25 @@ struct ColumnstoreProjection {
   bool skips_measured = false;
 
   bool IsExtract() const noexcept { return !extract_path.Empty(); }
+  bool NeedsBinding(const ColumnReader& column) const {
+    return IsExtract() || extract_path.shared != SharedPart::None ||
+           HasTypedFields(column);
+  }
 };
 
 const irs::ColumnReader* DirectExtractLeaf(
   const irs::ColumnReader& column, const ExtractPath& path,
   const duckdb::LogicalType& scan_type);
 
+std::unique_ptr<duckdb::BaseStatistics> FieldStatistics(
+  const duckdb::BaseStatistics& column, const ExtractPath& path,
+  const duckdb::LogicalType& type);
+
 class ExtractBinding {
  public:
   ExtractBinding(const irs::ColumnReader& column, irs::ReadContext& ctx,
                  const ExtractPath& path, const duckdb::LogicalType& scan_type,
-                 duckdb::ClientContext& context, SharedVariants& shared);
+                 duckdb::ClientContext& context, SharedColumns& shared);
 
   ExtractBinding(const ExtractBinding&) = delete;
   ExtractBinding& operator=(const ExtractBinding&) = delete;
@@ -83,17 +99,16 @@ class ExtractBinding {
   void Read(const SelectedRows& rows, duckdb::Vector& out, duckdb::idx_t at,
             bool entire);
   void Rewind();
+  FieldBounds BoundsAt(uint64_t row) const;
 
  private:
   const irs::ColumnReader& _leaf;
-  irs::ReadContext& _ctx;
-  irs::ColumnReader::ScanState _state;
-  const duckdb::LogicalType _field_type;
+  const ExtractPath& _path;
   const duckdb::LogicalType _scan_type;
   duckdb::ClientContext& _context;
+  std::variant<ColumnTree, VariantFieldReader> _reader;
   std::unique_ptr<irs::ColumnReader::VectorScratch> _scratch;
   std::unique_ptr<irs::ColumnReader::VectorScratch> _casted;
-  std::unique_ptr<VariantFieldReader> _variant;
 };
 
 }  // namespace irs

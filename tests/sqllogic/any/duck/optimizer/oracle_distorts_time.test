@@ -1,0 +1,42 @@
+statement ok
+CREATE TABLE prophecies(hero VARCHAR, prophecy TIMESTAMP_NS);
+
+statement ok
+INSERT INTO prophecies VALUES
+    ('Riki', '-infinity'),
+    ('Oracle', make_timestamp_ns(-9223372036854775807 - 1)),
+    ('Invoker', '1699-12-31 23:59:59.999999999'),
+    ('Pudge', '1700-01-02 00:00:00.000000001'),
+    ('Doom', 'infinity'),
+    ('Void', NULL);
+
+statement ok
+PREPARE prediction AS
+SELECT string_agg(hero, ',' ORDER BY hero) AS heroes
+FROM prophecies
+WHERE (CASE WHEN $1::BOOLEAN THEN prophecy ELSE NULL END)::TIMESTAMP
+    BETWEEN TIMESTAMP '1600-01-01' AND TIMESTAMP '1700-01-01';
+
+query
+EXECUTE prediction(true);
+----
+heroes
+Invoker,Oracle
+
+query
+EXECUTE prediction(false);
+----
+heroes
+NULL
+
+query
+SELECT hero, prophecy::DATE BETWEEN DATE '1600-01-01' AND DATE '1700-01-01' AS predicted
+FROM prophecies ORDER BY hero;
+----
+hero	predicted
+Doom	f
+Invoker	t
+Oracle	t
+Pudge	f
+Riki	f
+Void	NULL

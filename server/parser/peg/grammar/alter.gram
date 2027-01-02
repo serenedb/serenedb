@@ -1,9 +1,9 @@
 AlterStatement <- 'ALTER' AlterOptions
 
 AlterOptions <-
-	AlterOwnerStmt /
-	AlterRenameStmt /
-	AlterSetSchemaStmt /
+	SetOwnerInfo /
+	RenameInfo /
+	SetSchemaInfo /
 	AlterTableStmt /
 	AlterViewStmt /
 	AlterIndexStmt /
@@ -11,37 +11,37 @@ AlterOptions <-
 	AlterFunctionStmt /
 	AlterDomainStmt /
 	AlterTypeStmt /
-	AlterJobStmt /
+	AlterJobInfo /
 	AlterSchemaStmt /
 	AlterDatabaseSettingsStmt /
 	AlterDatabaseStmt /
-	AlterServerStmt /
-	AlterSubscriptionStmt /
+	AlterServerInfo /
+	AlterSubscriptionInfo /
 	AlterRoleStmt /
 	AlterGroupStmt /
 	AlterDefaultPrivilegesStmt /
 	AlterPolicyStmt /
 	AlterRowSecurityStmt
 
-AlterOwnerStmt <- AlterOwnerTarget 'OWNER' 'TO' OwnerRoleSpec
-AlterOwnerTarget <- RoutineTarget / OwnedTarget / OwnedPlaceTarget
+SetOwnerInfo <- target:AlterOwnerTarget 'OWNER' 'TO' owner:OwnerRoleSpec
+AlterOwnerTarget <- AlterTarget / OwnedTarget / OwnedPlaceTarget
 OwnedTarget <- OwnedType IfExists? QualifiedName
 OwnedType <- ('TEXT' 'SEARCH' 'DICTIONARY') / 'TABLE' / 'VIEW' / 'SEQUENCE' / 'SCHEMA' / 'TYPE' / 'DOMAIN' / 'JOB'
 OwnedPlaceTarget <- OwnedPlaceType PlaceName
 OwnedPlaceType <- 'SERVER' / 'DATABASE' / 'TABLESPACE' / 'SUBSCRIPTION'
 
-AlterRenameStmt <- AlterRenameTarget 'RENAME' 'TO' ColIdOrString
-AlterRenameTarget <- RoutineTarget / RenamedTarget / RenamedPlaceTarget
+RenameInfo <- target:AlterRenameTarget 'RENAME' 'TO' new_name:ColIdOrString
+AlterRenameTarget <- AlterTarget / RenamedTarget / RenamedPlaceTarget
 RenamedTarget <- RenamedType IfExists? 'ONLY'? QualifiedName
 RenamedType <- ('TEXT' 'SEARCH' 'DICTIONARY') / 'TABLE' / 'VIEW' / 'INDEX' / 'SEQUENCE' / 'SCHEMA' / 'TYPE' / 'DOMAIN' / 'JOB'
 RenamedPlaceTarget <- OtherPlaceType PlaceName
 
-AlterSetSchemaStmt <- AlterSetSchemaTarget 'SET' 'SCHEMA' ColId
-AlterSetSchemaTarget <- RoutineTarget / MovedTarget
+SetSchemaInfo <- target:AlterSetSchemaTarget 'SET' 'SCHEMA' schema:ColId
+AlterSetSchemaTarget <- AlterTarget / MovedTarget
 MovedTarget <- MovedType IfExists? QualifiedName
 MovedType <- ('TEXT' 'SEARCH' 'DICTIONARY') / ('MACRO' 'TABLE') / 'MACRO' / 'TABLE' / 'VIEW' / 'SEQUENCE' / 'TYPE' / 'DOMAIN'
 
-RoutineTarget <- RoutineKind IfExists? RoutineSignature
+AlterTarget <- type:RoutineKind if_exists:IfExists? object:RoutineSignature
 RoutineKind <- 'FUNCTION' / 'ROUTINE' / 'PROCEDURE'
 RoutineSignature <- QualifiedName FuncArgSignature?
 FuncArgSignature <- Parens(List(FuncArg)?)
@@ -56,11 +56,12 @@ OutArgMode <- 'OUT'
 InoutArgMode <- 'INOUT'
 VariadicArgMode <- 'VARIADIC'
 
-AlterJobStmt <- 'JOB' IfExists? QualifiedName AlterJobAction
-AlterJobAction <- AlterJobSuspend / AlterJobResume / AlterJobSetSchedule
-AlterJobSuspend <- 'SUSPEND'
-AlterJobResume <- 'RESUME'
-AlterJobSetSchedule <- 'SET' 'SCHEDULE' JobSchedule
+AlterJobInfo <- target:AlteredJob AlterJobAction
+AlteredJob <- type=Job:'JOB' if_exists:IfExists? object:QualifiedName
+AlterJobAction <- AlterJobSetSchedule / AlterJobSuspend / AlterJobResume
+AlterJobSetSchedule <- 'SET' 'SCHEDULE' schedule:ParsedSchedule
+AlterJobSuspend <- suspended=true:'SUSPEND'
+AlterJobResume <- suspended=false:'RESUME'
 
 AlterIndexStmt <- 'INDEX' IfExists? BaseTableName AlterIndexAction
 AlterIndexAction <- SetTablespace / SetOptions / ResetOptions
@@ -148,12 +149,13 @@ SeqRestartValue <- 'WITH'? Expression
 AlterDatabaseSettingsStmt <- 'DATABASE' PlaceName SettingsClause
 AlterDatabaseStmt <- 'DATABASE' PlaceName 'WITH'? DatabaseOption+
 
-AlterServerStmt <- 'SERVER' PlaceName 'OPTIONS' Parens(List(AlterServerOption))
+AlterServerInfo <- target:AlteredServer 'OPTIONS' options:Parens(List(AlterServerOption))
+AlteredServer <- type=Server:'SERVER' object:PlaceName
 AlterServerOption <- AddServerOption / SetServerOption / DropServerOption / PlainServerOption
-AddServerOption <- 'ADD' ColLabel StringLiteral
-SetServerOption <- 'SET' ColLabel StringLiteral
-DropServerOption <- 'DROP' ColLabel
-PlainServerOption <- ColLabel StringLiteral
+AddServerOption <- action=Add:'ADD' name:ColLabel value:StringLiteral
+SetServerOption <- action=Set:'SET' name:ColLabel value:StringLiteral
+DropServerOption <- action=Drop:'DROP' name:ColLabel
+PlainServerOption <- name:ColLabel value:StringLiteral
 
 AlterTypeStmt <- 'TYPE' QualifiedName AlterTypeAction
 AlterTypeAction <- AddEnumValue / RenameEnumValue

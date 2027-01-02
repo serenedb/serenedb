@@ -1,0 +1,11 @@
+query
+SELECT count(*) > 0 AS visible,
+       count(*) FILTER (WHERE obj_description(c.oid, 'pg_collation')
+                              IS DISTINCT FROM d.description) AS mismatches
+FROM pg_collation c
+LEFT JOIN pg_description d ON d.classoid = 'pg_collation'::regclass
+                          AND d.objoid = c.oid AND d.objsubid = 0
+WHERE pg_collation_is_visible(c.oid);
+----
+visible	mismatches
+t	0

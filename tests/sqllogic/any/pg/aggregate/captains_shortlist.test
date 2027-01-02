@@ -1,0 +1,16 @@
+query
+WITH votes(team, captain, hero) AS (
+    VALUES ('Radiant', CURRENT_USER::text, 'Riki'), ('Radiant', CURRENT_USER::text, 'Pudge'),
+           ('Radiant', CURRENT_USER::text, 'Riki'), ('Dire', NULL, 'Lina')
+)
+SELECT team, (
+    SELECT string_agg(DISTINCT hero, ', ' ORDER BY hero)
+    FROM votes v WHERE v.team = lobby.team
+    HAVING min(captain) = USER::text
+) AS shortlist
+FROM (VALUES ('Radiant'), ('Dire')) AS lobby(team)
+ORDER BY team;
+----
+team	shortlist
+Dire	NULL
+Radiant	Pudge, Riki

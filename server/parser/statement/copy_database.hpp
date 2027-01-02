@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/strings/str_cat.h>
-
 #include <string>
 
 #include "server/parser/qualified_name.hpp"
@@ -33,14 +31,7 @@ class CopyDatabaseStatement final
   : public StatementOf<CopyDatabaseStatement,
                        StatementType::COPY_DATABASE_STATEMENT> {
  public:
-  std::string ToString() const final {
-    return absl::StrCat("COPY FROM DATABASE ", from.ToString(), " TO ",
-                        to.ToString(),
-                        objects && rows ? ""
-                        : objects       ? " (SCHEMA)"
-                                        : " (DATA)",
-                        ";");
-  }
+  std::string ToString() const final;
 
   QualifiedName from;
   QualifiedName to;

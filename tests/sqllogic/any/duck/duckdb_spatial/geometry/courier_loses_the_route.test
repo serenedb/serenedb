@@ -1,0 +1,52 @@
+onlyif duckdb
+statement ok
+LOAD spatial;
+
+query
+SELECT ST_Length(ST_LocateBetween('LINESTRING M (0 0 0,8 0 8)'::geometry, 2, 6)) AS travelled;
+----
+travelled
+4
+
+onlyif duckdb
+query
+WITH replay AS (
+    SELECT 'LINESTRING M (4 0 4)'::geometry AS riki,
+           'LINESTRING M (0 0 0,8 0 8)'::geometry AS pudge,
+           'NaN'::double precision AS missing
+)
+SELECT ST_IsEmpty(ST_LocateBetween(riki, 2, 6)) AS stranded,
+       ST_IsEmpty(ST_LineInterpolatePoints(pudge, missing, true)) AS no_checkpoints,
+       ST_IsEmpty(ST_LineSubstring(pudge, missing, 1)) AS no_start,
+       ST_IsEmpty(ST_LineSubstring(pudge, 0, missing)) AS no_end
+FROM replay;
+----
+stranded	no_checkpoints	no_start	no_end
+t	t	t	t
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_LocateBetween('LINESTRING M (4 0 4,4 0 4)'::geometry, 2, 6)) AS stands_still;
+----
+stands_still
+GEOMETRYCOLLECTION M (POINT M (4 0 4))
+
+skipif duckdb
+statement error
+SELECT ST_LineInterpolatePoints('LINESTRING M (0 0 0,8 0 8)'::geometry, 'NaN'::double precision, true);
+----
+db error: ERROR: ST_LineInterpolatePoints takes a fraction from 0 to 1, not nan
+
+
+skipif duckdb
+statement error
+SELECT ST_LineSubstring('LINESTRING M (0 0 0,8 0 8)'::geometry, 'NaN'::double precision, 1);
+----
+db error: ERROR: ST_LineSubstring takes a fraction from 0 to 1, not nan
+
+
+skipif duckdb
+statement error
+SELECT ST_LineSubstring('LINESTRING M (0 0 0,8 0 8)'::geometry, 0, 'NaN'::double precision);
+----
+db error: ERROR: ST_LineSubstring takes a fraction from 0 to 1, not nan

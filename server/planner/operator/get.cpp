@@ -241,6 +241,14 @@ column_t LogicalGet::GetAnyColumn() const {
   return 0;
 }
 
+FieldReads LogicalGet::GetFieldReads(const ColumnIndex& column) const {
+  return !column.IsPushdownExtract() && function.field_reads &&
+             !function.statistics
+           ? function.field_reads(*bind_data,
+                                  LogicalIndex(column.GetPrimaryIndex()))
+           : FieldReads::NEVER;
+}
+
 void LogicalGet::ResolveTypes() {
   if (column_ids.empty()) {
     // no projection - we need to push a column

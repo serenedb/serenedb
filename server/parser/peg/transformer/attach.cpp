@@ -84,7 +84,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAttachStatement(
   return std::make_unique<AttachStatement>(std::move(info));
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDetachStatement(
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDetachInfo(
   PEGTransformer& transformer, const bool& database_keyword,
   const std::optional<bool>& if_exists, const Identifier& name) {
   return std::make_unique<DetachStatement>(
@@ -146,11 +146,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExportStatement(
     result->database = *database;
   }
   return result;
-}
-
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformImportStatement(
-  PEGTransformer& transformer, std::string directory) {
-  return std::make_unique<ImportStatement>(std::move(directory));
 }
 
 }  // namespace duckdb

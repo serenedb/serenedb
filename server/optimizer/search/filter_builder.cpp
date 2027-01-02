@@ -974,18 +974,21 @@ absl::Status FromKeyLookup(BoolTarget filter, const FilterContext& ctx,
     return absl::UnimplementedError(
       "a negated key lookup would admit the column's NULL rows");
   }
-  if (!duckdb::StringType::GetCollation(info.logical_type).empty()) {
+  if (!HasKeyOfItsOwn(info.logical_type, info.key_type)) {
     return absl::UnimplementedError(
-      "a key lookup on a collated column compares the collation's form");
+      "values that differ in the column can have the same key");
   }
   std::vector<irs::bstring> terms;
   terms.reserve(values.size());
   for (const auto* value : values) {
     if (value->type() != info.logical_type) {
-      return absl::UnimplementedError("the value's type is not the key's");
+      return absl::UnimplementedError("the value's type is not the column's");
     }
-    const auto key = EncodeKeyValue(*value);
-    terms.emplace_back(irs::ViewCast<irs::byte_type>(std::string_view{key}));
+    const auto key = EncodeKeyValue(ctx.client_context, *value, info.key_type);
+    if (!key) {
+      return absl::UnimplementedError("no key equals the value");
+    }
+    terms.emplace_back(irs::ViewCast<irs::byte_type>(std::string_view{*key}));
   }
   auto& node = AddTermSet(negated ? NegateScoped(filter, info) : filter,
                           info.key_field, kConstraintKeyDict, terms,

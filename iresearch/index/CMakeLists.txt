@@ -2,6 +2,7 @@ target_sources(
     iresearch
     PRIVATE
         column_extract.cpp
+        column_tree.cpp
         variant_field_reader.cpp
         compaction_policy.cpp
         docs_mask/chunks.cpp

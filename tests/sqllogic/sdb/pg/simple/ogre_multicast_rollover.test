@@ -1,0 +1,24 @@
+statement ok
+CREATE TABLE multicast(cast_id int, stacks double precision);
+
+statement ok
+INSERT INTO multicast VALUES (1, 0.1), (2, 1.1), (3, 2.4), (4, 3.5), (5, 4.7), (6, 5.2);
+
+statement ok
+SET SESSION integer_overflow = 'wrap';
+
+query
+SELECT floor(stacks)::int * 1073741824 AS damage, count(*) AS hits, sum(cast_id) AS spells
+FROM multicast GROUP BY 1 ORDER BY 1;
+----
+damage	hits	spells
+-2147483648	1	3
+-1073741824	1	4
+0	2	6
+1073741824	2	8
+
+statement ok
+RESET integer_overflow;
+
+statement ok
+DROP TABLE multicast;

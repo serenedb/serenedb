@@ -1,0 +1,23 @@
+control substitution on
+
+statement ok
+COPY (SELECT 'Ogre Magi' AS hero, 2 AS heads)
+TO '${__TEST_DIR__}/draft' (FORMAT iceberg, "format-version" 2);
+
+statement ok
+SET VARIABLE draft = (SELECT content FROM read_text('${__TEST_DIR__}/draft/metadata/*.metadata.json'));
+
+foreach bytes 32767 32768 32769 65537
+
+statement ok
+COPY (
+    SELECT encode(repeat(' ', ${bytes} - octet_length(encode(getvariable('draft')))) || getvariable('draft'))
+) TO '${__TEST_DIR__}/patch_${bytes}.metadata.json' (FORMAT blob);
+
+query
+SELECT hero, heads FROM iceberg_scan('${__TEST_DIR__}/patch_${bytes}.metadata.json');
+----
+hero	heads
+Ogre Magi	2
+
+endloop

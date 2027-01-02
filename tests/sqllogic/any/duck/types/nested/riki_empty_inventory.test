@@ -1,0 +1,7 @@
+query
+SELECT can_cast_implicitly({}, row()) AS empty_backpack,
+       can_cast_implicitly(row(), {}) AS empty_stash,
+       can_cast_implicitly({'dust': 1}, row()) AS hidden_dust;
+----
+empty_backpack	empty_stash	hidden_dust
+t	t	f

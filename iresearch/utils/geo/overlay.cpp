@@ -822,9 +822,10 @@ bool ShapeLayers::HasZ() const noexcept {
                         [](const PlaneShape& layer) { return layer.HasZ(); });
 }
 
-void ShapeLayers::CheckCoordinates(std::string_view function) const {
+void ShapeLayers::CheckCoordinates(std::string_view function,
+                                   double most) const {
   for (const auto& layer : _layers) {
-    layer.CheckCoordinates(function);
+    layer.CheckCoordinates(function, most);
   }
 }
 
@@ -1064,7 +1065,7 @@ duckdb::string_t Overlay::Finish(const PlaneResult& result, uint8_t dimension,
 
 duckdb::string_t Overlay::Unite(const ShapeLayers& shapes, double grid_size,
                                 ShapeWriter& writer, Parallel parallel) {
-  shapes.CheckCoordinates(_function);
+  shapes.CheckCoordinates(_function, shapes.LargestUsable(grid_size));
   UniteLayers(shapes, grid_size, /*splits_areas=*/true, _result, parallel);
   const auto& [points, lines, areas] = shapes.All();
   FillHeights(std::array<const PlaneShape*, 3>{&points, &lines, &areas},
@@ -1167,8 +1168,10 @@ Overlay::Outcome Overlay::ComputeSides(OverlayKind kind, ShapeLayers& left,
   const absl::Cleanup forget = [&] { _window = nullptr; };
   const bool is_symmetric =
     kind == OverlayKind::Union || kind == OverlayKind::SymmetricDifference;
-  left.CheckCoordinates(_function);
-  right.CheckCoordinates(_function);
+  const auto most =
+    std::min(left.LargestUsable(grid_size), right.LargestUsable(grid_size));
+  left.CheckCoordinates(_function, most);
+  right.CheckCoordinates(_function, most);
   const auto& own = left.Highest();
   const auto& other = right.Highest();
   auto order = PartOrder::AreasLinesPoints;

@@ -24,6 +24,7 @@
 
 #include <limits>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <variant>
@@ -42,6 +43,7 @@
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression_binder/row.hpp"
+#include "server/planner/index/form.hpp"
 #include "server/planner/operator/projection.hpp"
 
 namespace duckdb {
@@ -280,6 +282,22 @@ void RequireNoStoredValues(ClientContext& context, const Change& change,
   });
 }
 
+void FollowLabels(ClientContext& context, const sdb::catalog::RunScope* scope,
+                  std::span<const Oid> indexes, Oid type) {
+  Change change{context, scope};
+  const auto now = TypeOf(change.Get(type));
+  for (const auto oid : indexes) {
+    const auto& index = change.Get(oid);
+    const auto& before = index.As<IndexDefinition>();
+    if (auto form = sdb::connector::WithLabelsOf(context, *before.form, now)) {
+      auto after = std::make_shared<IndexDefinition>(before);
+      after->form = std::move(form);
+      change.Put(index, std::move(after));
+    }
+  }
+  std::move(change).Apply();
+}
+
 class CreateEnum final : public LabelCommand {
  public:
   CreateEnum(sdb::catalog::NewObject created,
@@ -399,21 +417,23 @@ BoundStatement BindAlterEnum(Binder& binder, AlterEnumInfo& info) {
       if (type.definition != before) {
         sdb::catalog::ThrowConcurrentUpdate(type.header.name);
       }
-      const auto tables = change.PutLabels(
+      const auto users = change.PutLabels(
         type, after, converts ? TypeChange::Positions : TypeChange::Labels);
       const auto* rename = std::get_if<AlterEnumInfo::RenameValue>(&action);
       if (rename) {
         change.Relabel({oid, rename->value, rename->new_value});
       }
       if (converts || rename) {
-        for (const auto table : tables) {
+        for (const auto table : users.tables) {
           RequireNoStoredValues(context, change, type,
                                 *change.View().Find(table), converts);
         }
       }
       std::move(change).Apply();
       if (converts) {
-        ConvertRowsOfType(context, scope.get(), tables, oid);
+        ConvertRowsOfType(context, scope.get(), users.tables, oid);
+      } else {
+        FollowLabels(context, scope.get(), users.indexes, oid);
       }
     });
 }

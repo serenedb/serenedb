@@ -1,0 +1,36 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT * FROM (VALUES
+        ('a_team', 'PUT', '/dire', '{"mappings":{"properties":{"hero":{"type":"keyword"},"alive":{"type":"boolean"}}}}'),
+        ('c_slot', 'POST', '/dire/_search', '{"sort":["hero" "alive"]}'),
+        ('f_boolean', 'POST', '/dire/_count', '{"query":{"term":{"alive":tru}}}'),
+        ('h_party', 'POST', '/dire/_count', '{"query":{"bool":{"must":[{"match_all":{}} {"match_all":{}}]}}}'),
+        ('i_draft', 'POST', '/dire/_count', '{"qu\ery":{"match_all":{}}}'),
+        ('j_report', 'POST', '/dire/_search', '{"query":"Chinchopa"}'),
+        ('k_requeue', 'POST', '/dire/_count', '{"query":{"term":{"hero":"Pudge"}}}')
+    ) AS penalties(ticket, method, path, payload)
+    ORDER BY ticket
+) TO '${__TEST_DIR__}/es.requests' (FORMAT json);
+
+include http_replay.inc
+
+query
+SELECT ticket, status, body->'error'->>'type' AS issue, body->'error'->>'reason' AS reason
+FROM replies WHERE ticket BETWEEN 'b' AND 'k' ORDER BY ticket;
+----
+ticket	status	issue	reason
+c_slot	400	illegal_argument_exception	malformed [sort]
+f_boolean	400	illegal_argument_exception	malformed value for [alive]
+h_party	400	illegal_argument_exception	malformed [must]
+i_draft	400	illegal_argument_exception	malformed query
+j_report	400	illegal_argument_exception	malformed query
+
+query
+SELECT ticket, status, body->>'acknowledged' AS created, body->>'count' AS suspects
+FROM replies WHERE ticket IN ('a_team', 'k_requeue') ORDER BY ticket;
+----
+ticket	status	created	suspects
+a_team	200	true	NULL
+k_requeue	200	NULL	0

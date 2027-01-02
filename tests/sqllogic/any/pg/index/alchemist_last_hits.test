@@ -1,0 +1,60 @@
+statement ok
+CREATE TYPE last_hit AS (hero TEXT, gold INT);
+
+statement ok
+CREATE TABLE waves(tick INT, lane TEXT, bounty last_hit);
+
+onlyif serenedb
+statement ok
+CREATE INDEX farm ON waves USING inverted(lane) INCLUDE (tick, bounty);
+
+onlyif postgres
+statement ok
+CREATE VIEW farm AS SELECT * FROM waves;
+
+query
+SELECT min((bounty).gold) AS least_gold, max((bounty).gold) AS most_gold FROM farm;
+----
+least_gold	most_gold
+NULL	NULL
+
+statement count 2
+INSERT INTO waves VALUES
+    (1, 'mid', ROW('Alchemist', 99)::last_hit),
+    (2, 'top', ROW('Rubick', 47)::last_hit);
+
+onlyif serenedb
+query
+EXPLAIN (FORMAT compact)
+SELECT tick, (bounty).hero, (bounty).gold FROM farm WHERE lane = 'mid';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: farm; Lookup: search; Projections: tick, bounty.hero, bounty.gold
+  Index Filter:
+    Term {Field: lane(string); Value: mid}
+
+onlyif serenedb
+statement ok
+VACUUM (FLUSH_TABLE) waves;
+
+statement count 3
+INSERT INTO waves VALUES
+    (3, 'mid', NULL),
+    (4, 'mid', ROW('Pudge', NULL)::last_hit),
+    (5, 'bot', ROW('Bounty Hunter', 275)::last_hit);
+
+query
+SELECT tick, (bounty).hero AS hero, (bounty).gold AS gold
+FROM farm WHERE lane = 'mid' ORDER BY tick;
+----
+tick	hero	gold
+1	Alchemist	99
+3	NULL	NULL
+4	Pudge	NULL
+
+query
+SELECT min((bounty).gold) AS least_gold, max((bounty).gold) AS most_gold
+FROM farm WHERE tick < 3;
+----
+least_gold	most_gold
+47	99

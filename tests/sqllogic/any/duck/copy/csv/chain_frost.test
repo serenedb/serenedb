@@ -1,0 +1,23 @@
+control substitution on
+
+statement count 1
+COPY (SELECT encode(E'hero,foe,xp\nLina,Sven,3\nSven,Puck,4\nPuck,Lion,5\n'))
+TO '${__TEST_DIR__}/bounces.csv' (FORMAT blob);
+
+query
+WITH RECURSIVE bounces(hero, xp) AS (
+    SELECT 'Lina'::VARCHAR, 0::BIGINT
+    UNION ALL
+    SELECT hits.foe, bounces.xp + hits.xp
+    FROM bounces
+    JOIN read_csv('${__TEST_DIR__}/bounces.csv', header = true, encoding = 'latin-1',
+                  buffer_size = 24, parallel = false) AS hits
+      ON bounces.hero = hits.hero
+)
+SELECT hero, xp FROM bounces ORDER BY xp;
+----
+hero	xp
+Lina	0
+Sven	3
+Puck	7
+Lion	12

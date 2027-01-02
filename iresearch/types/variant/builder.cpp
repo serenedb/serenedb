@@ -36,9 +36,10 @@ T* RowsOf(Vector& column) {
 
 }  // namespace
 
-VariantBuilder::VariantBuilder(Vector& result,
+VariantBuilder::VariantBuilder(Vector& result, const idx_t rows,
                                optional_ptr<const VariantRowSizes> sizes)
   : result(result),
+    rows(rows),
     sizes(sizes),
     child_has_key(
       FlatVector::ValidityMutable(VariantVector::GetChildrenKeysIndex(result))),
@@ -53,9 +54,15 @@ VariantBuilder::VariantBuilder(Vector& result,
   row.bytes = HeapOf(result).Allocate(STRING_COPY_SLACK);
 }
 
+idx_t VariantBuilder::RoomFor(const idx_t needed) const {
+  constexpr idx_t MOST_EXPECTED_PER_ROW = 64;
+  const auto expected = needed * rows / (row_count + 1);
+  return std::max(needed, std::min(expected, MOST_EXPECTED_PER_ROW * rows));
+}
+
 void VariantBuilder::GrowValues(idx_t n) {
   auto& values = VariantVector::GetValues(result);
-  ListVector::Reserve(values, value_total + row.value_count + n);
+  ListVector::Reserve(values, RoomFor(value_total + row.value_count + n));
   value_room = ListVector::GetListCapacity(values) - value_total;
   row.type_ids =
     RowsOf<uint8_t>(VariantVector::GetValuesTypeId(result)) + value_total;
@@ -65,7 +72,7 @@ void VariantBuilder::GrowValues(idx_t n) {
 
 void VariantBuilder::GrowChildren(idx_t n) {
   auto& children = VariantVector::GetChildren(result);
-  ListVector::Reserve(children, child_total + row.child_count + n);
+  ListVector::Reserve(children, RoomFor(child_total + row.child_count + n));
   child_room = ListVector::GetListCapacity(children) - child_total;
   row.child_keys =
     RowsOf<uint32_t>(VariantVector::GetChildrenKeysIndex(result)) + child_total;
@@ -75,8 +82,8 @@ void VariantBuilder::GrowChildren(idx_t n) {
 }
 
 void VariantBuilder::GrowKeys(idx_t n) {
-  key_slots.resize(
-    std::max<idx_t>(2 * key_slots.size(), key_total + row.key_count + n));
+  key_slots.resize(std::max<idx_t>(2 * key_slots.size(),
+                                   RoomFor(key_total + row.key_count + n)));
   key_room = key_slots.size() - key_total;
   row.key_slots = key_slots.data() + key_total;
 }

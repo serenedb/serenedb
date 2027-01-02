@@ -1,0 +1,12 @@
+query
+SELECT hero, length(mask) AS bits, right(mask, 4) AS runes
+FROM (
+    SELECT hero, try(to_base(runes, 2, width)) AS mask
+    FROM (VALUES ('Tinker', 5, 65), ('Riki', 10, 64), ('Axe', 3, 4)) AS picks(hero, runes, width)
+) AS masks
+ORDER BY hero;
+----
+hero	bits	runes
+Axe	4	0011
+Riki	64	1010
+Tinker	NULL	NULL

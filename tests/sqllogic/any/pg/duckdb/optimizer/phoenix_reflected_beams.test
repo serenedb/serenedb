@@ -1,0 +1,53 @@
+statement ok
+CREATE TABLE casts(caster TEXT, target TEXT, spell TEXT);
+
+statement ok
+INSERT INTO casts VALUES
+    ('Phoenix', 'Riki', 'beam'), ('Phoenix', 'Riki', 'egg'),
+    ('Riki', 'Rubick', 'smoke'), ('Rubick', 'Axe', 'duel');
+
+statement ok
+CREATE TABLE echoes(caster TEXT, target TEXT, spell TEXT);
+
+statement ok
+INSERT INTO echoes VALUES
+    ('Phoenix', 'Riki', 'beam'), ('Riki', 'Chinchopa', 'dust'),
+    ('Rubick', 'Phoenix', 'rebirth');
+
+query
+WITH RECURSIVE chain(hero, step, spell) AS (
+    SELECT 'Phoenix'::TEXT, 0, 'spawn'::TEXT
+    UNION ALL
+    SELECT c.target, step + 1, c.spell
+    FROM chain JOIN (
+        SELECT * FROM casts
+        UNION ALL SELECT * FROM echoes
+        EXCEPT ALL SELECT * FROM casts WHERE spell = 'beam'
+    ) c ON hero = c.caster
+    WHERE step < 3
+)
+SELECT step, hero, count(*) AS visits FROM chain GROUP BY step, hero ORDER BY step, hero;
+----
+step	hero	visits
+0	Phoenix	1
+1	Riki	2
+2	Chinchopa	2
+2	Rubick	2
+3	Axe	2
+3	Phoenix	2
+
+query
+SELECT spell, count(*) AS hits FROM (
+    SELECT * FROM casts
+    UNION ALL SELECT * FROM echoes
+    EXCEPT ALL SELECT * FROM casts WHERE FALSE
+) unblocked
+GROUP BY spell ORDER BY spell;
+----
+spell	hits
+beam	2
+duel	1
+dust	1
+egg	1
+rebirth	1
+smoke	1

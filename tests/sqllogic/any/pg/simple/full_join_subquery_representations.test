@@ -1,0 +1,86 @@
+statement ok
+CREATE TABLE periods (id int, grp int, duration interval);
+
+statement ok
+INSERT INTO periods VALUES
+  (1, 1, interval '1 month'), (2, 1, interval '30 days'), (3, 1, interval '1 month'),
+  (4, 1, interval '1 day'), (5, 1, interval '24 hours'), (6, 1, NULL);
+
+statement ok
+CREATE TABLE parts (id int, grp int, n int);
+
+statement ok
+INSERT INTO parts VALUES (10, 1, 1), (20, 1, 0), (30, 1, 99);
+
+query
+SELECT p.id AS pid, m.id AS mid
+FROM periods p FULL JOIN parts m
+  ON p.grp = m.grp AND EXISTS (SELECT 1 WHERE EXTRACT(month FROM p.duration) = m.n)
+ORDER BY 1, 2;
+----
+pid	mid
+1	10
+2	20
+3	10
+4	20
+5	20
+6	NULL
+NULL	30
+
+query
+SELECT p.id AS pid, m.id AS mid
+FROM parts m FULL JOIN periods p
+  ON p.grp = m.grp AND (SELECT EXTRACT(day FROM p.duration) = m.n)
+ORDER BY 1, 2;
+----
+pid	mid
+1	20
+2	NULL
+3	20
+4	10
+5	20
+6	NULL
+NULL	30
+
+query
+SELECT p.id AS pid, m.id AS mid
+FROM periods p FULL JOIN parts m
+  ON p.grp = m.grp AND (SELECT p.duration = CASE m.n
+    WHEN 1 THEN interval '1 month'
+    WHEN 0 THEN interval '1 day'
+  END)
+ORDER BY 1, 2;
+----
+pid	mid
+1	10
+2	10
+3	10
+4	20
+5	20
+6	NULL
+NULL	30
+
+query
+SELECT p.id AS pid, m.id AS mid
+FROM (SELECT id, grp, ARRAY[duration] AS spans FROM periods) p
+FULL JOIN parts m ON p.grp = m.grp AND EXISTS (
+  WITH fields AS MATERIALIZED (
+    SELECT EXTRACT(month FROM p.spans[1]) AS n
+    UNION
+    SELECT EXTRACT(day FROM p.spans[1])
+  )
+  SELECT 1 FROM fields WHERE n = m.n
+)
+ORDER BY 1, 2;
+----
+pid	mid
+1	10
+1	20
+2	20
+3	10
+3	20
+4	10
+4	20
+5	20
+6	NULL
+NULL	30

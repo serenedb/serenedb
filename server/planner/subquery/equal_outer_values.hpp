@@ -22,21 +22,22 @@
 
 #include <absl/functional/function_ref.h>
 
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/planner/operator/projection.hpp"
 
 namespace duckdb {
 
-class Expression;
-class LogicalOperator;
-struct ColumnBinding;
-struct LogicalType;
-
 bool HasSeveralRepresentations(const LogicalType& type);
 bool EqualColumnsCanDiffer(const LogicalType& type);
+void AppendRepresentationKeys(ClientContext& context,
+                              LogicalProjection& projection,
+                              const LogicalType& type, ColumnBinding source);
 
 using IsOuterColumn = absl::FunctionRef<bool(const ColumnBinding&)>;
 
-bool TellsEqualValuesApart(IsOuterColumn is_outer, const LogicalOperator& plan,
+bool TellsEqualValuesApart(IsOuterColumn is_outer,
+                           optional_ptr<const LogicalOperator> plan,
                            optional_ptr<const Expression> condition);
 
 }  // namespace duckdb

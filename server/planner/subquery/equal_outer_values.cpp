@@ -26,7 +26,10 @@
 
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/function/builtin/lookup.hpp"
+#include "server/function/scalar/date/functions.hpp"
 #include "server/planner/column_binding.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/function.hpp"
@@ -107,9 +110,32 @@ bool EqualColumnsCanDiffer(const LogicalType& type) {
            type, [](const LogicalType& child) { return child.IsFloating(); });
 }
 
-bool TellsEqualValuesApart(IsOuterColumn is_outer, const LogicalOperator& plan,
+void AppendRepresentationKeys(ClientContext& context,
+                              LogicalProjection& projection,
+                              const LogicalType& type, ColumnBinding source) {
+  const auto call = [&](std::string_view function,
+                        std::unique_ptr<Expression> value) {
+    std::vector<std::unique_ptr<Expression>> arguments;
+    arguments.push_back(std::move(value));
+    projection.expressions.push_back(
+      BindBuiltinScalarFunction(context, function, std::move(arguments)));
+  };
+  auto value = std::make_unique<BoundColumnRefExpression>(type, source);
+  if (type.id() == LogicalTypeId::INTERVAL) {
+    call(IntervalPartsFun::Name, std::move(value));
+    return;
+  }
+  if (type.id() == LogicalTypeId::VARIANT) {
+    call("variant_typeof", value->Copy());
+  }
+  projection.expressions.push_back(BoundCastExpression::AddCastToType(
+    context, std::move(value), LogicalType::VARCHAR));
+}
+
+bool TellsEqualValuesApart(IsOuterColumn is_outer,
+                           optional_ptr<const LogicalOperator> plan,
                            optional_ptr<const Expression> condition) {
-  return TellsApart(plan, is_outer) ||
+  return (plan && TellsApart(*plan, is_outer)) ||
          (condition && TellsApart(*condition, is_outer));
 }
 

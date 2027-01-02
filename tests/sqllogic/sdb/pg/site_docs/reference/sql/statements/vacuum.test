@@ -105,7 +105,7 @@ CREATE TABLE my_table (id INTEGER, name VARCHAR);
 statement error
 VACUUM (COMPACT_TABLE, ANALYZE) my_table;
 ----
-db error: ERROR: VACUUM SereneDB option 'compact_table' cannot be combined with standard VACUUM options
+db error: ERROR: VACUUM SereneDB option 'compact_table' cannot be combined with ANALYZE
 
 
 # DOCS_TEST: example_011

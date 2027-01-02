@@ -1,0 +1,41 @@
+control substitution on
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement count 4100
+COPY (
+    SELECT i AS tick,
+           {hero: CASE WHEN i % 2 = 0 THEN 'Pudge' ELSE 'Chinchopa' END,
+            prize: {gold: i, charges: [i % 3, 2::BIGINT]},
+            replay: CASE WHEN i = 4096 THEN repeat('Roshan', 2048) ELSE '' END}::VARIANT AS kill,
+           CASE WHEN i < 2048 THEN NULL ELSE 'Roshan' END AS target
+    FROM range(4100) rounds(i) ORDER BY tick
+) TO '${__TEST_DIR__}/kills' (FORMAT parquet, ROW_GROUP_SIZE 2048, ROW_GROUPS_PER_FILE 1,
+    SHREDDING {kill: 'STRUCT(hero VARCHAR, prize STRUCT(gold BIGINT, charges BIGINT[]))'});
+
+query
+SELECT tick, kill.hero::VARCHAR AS hero, kill.prize.gold::BIGINT AS gold,
+       (kill.prize.charges::BIGINT[])[1] AS charges, target
+FROM read_parquet('${__TEST_DIR__}/kills/*.parquet')
+WHERE tick IN (322, 2047, 2048, 4095, 4096, 4099)
+ORDER BY tick;
+----
+tick	hero	gold	charges	target
+322	Pudge	322	1	NULL
+2047	Chinchopa	2047	1	NULL
+2048	Pudge	2048	2	Roshan
+4095	Chinchopa	4095	0	Roshan
+4096	Pudge	4096	1	Roshan
+4099	Chinchopa	4099	1	Roshan
+
+query
+SELECT kill.hero::VARCHAR AS hero, count(*) AS prizes, max(kill.prize.gold::BIGINT) AS biggest,
+       max(length(kill.replay::VARCHAR)) AS bytes
+FROM read_parquet('${__TEST_DIR__}/kills/*.parquet')
+WHERE kill.prize.gold::BIGINT >= 4094 AND target = 'Roshan'
+GROUP BY kill.hero::VARCHAR ORDER BY hero;
+----
+hero	prizes	biggest	bytes
+Chinchopa	3	4099	0
+Pudge	3	4098	12288

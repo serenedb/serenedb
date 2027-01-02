@@ -1,0 +1,64 @@
+control substitution on
+
+statement ok
+CREATE TABLE scoreboard(hero VARCHAR PRIMARY KEY, hooks INTEGER);
+
+statement ok
+INSERT INTO scoreboard VALUES ('Pudge', 0), ('Roshan', 9);
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_statement_serialize';
+
+query
+WITH replay AS (
+  MERGE INTO scoreboard AS t
+  USING (VALUES ('Pudge', 1), ('Roshan', 0), ('Chinchopa', 3)) AS s(hero, landed)
+  ON t.hero = s.hero
+  WHEN MATCHED AND s.landed = 0 THEN DELETE
+  WHEN MATCHED THEN UPDATE SET hooks = t.hooks + s.landed
+  WHEN NOT MATCHED THEN INSERT (hero, hooks) VALUES (s.hero, s.landed)
+  RETURNING merge_action, t.hero, t.hooks
+)
+SELECT hero, merge_action, hooks FROM replay ORDER BY hero;
+----
+hero	merge_action	hooks
+Chinchopa	INSERT	3
+Pudge	UPDATE	1
+Roshan	DELETE	9
+
+query
+WITH RECURSIVE practice(hero, hooks) USING KEY (hero) AS (
+  SELECT hero, hooks FROM scoreboard
+  UNION ALL
+  SELECT hero, hooks + 1 FROM practice WHERE hooks < 3
+)
+SELECT * RENAME (practice.hooks AS landed) FROM practice ORDER BY hero;
+----
+hero	landed
+Chinchopa	3
+Pudge	3
+
+statement error
+WITH leaked AS (COPY scoreboard TO '${__TEST_DIR__}/pord_weather.csv' (FORMAT csv))
+SELECT * FROM leaked;
+----
+db error: ERROR: COPY is not allowed in a stored definition
+
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+query
+SELECT hero, hooks FROM scoreboard ORDER BY hero;
+----
+hero	hooks
+Chinchopa	3
+Pudge	1
+
+query
+SELECT json_deserialize_sql(json_serialize_sql(
+  'WITH picked AS (INSERT INTO dota.picks DEFAULT VALUES RETURNING hero) SELECT DISTINCT hero FROM picked'
+)) AS restored;
+----
+restored
+WITH picked AS (INSERT INTO dota.picks DEFAULT VALUES RETURNING hero) SELECT DISTINCT hero FROM picked

@@ -14,10 +14,11 @@
 #include <span>
 
 #include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
-#include "server/execution/aggregate/clustered.hpp"
 #include "server/function/function.hpp"
 #include "server/planner/node_statistics.hpp"
 
@@ -82,7 +83,6 @@ struct AggregateInputData {
   ArenaAllocator& allocator;
   AggregateCombineType combine_type;
   bool borrow_strings = false;
-  optional_ptr<const ClusteredAggr> clustered;
   optional_ptr<const Vector> combine_multiplicities;
 };
 
@@ -167,13 +167,13 @@ class AggregateStates {
 struct AggregateUnaryInput {
   AggregateUnaryInput(AggregateInputData& input_p,
                       const ValidityMask& input_mask_p)
-    : input(input_p), input_mask(input_mask_p), input_idx(0) {}
+    : input(input_p), input_mask(input_mask_p) {}
 
   AggregateInputData& input;
   const ValidityMask& input_mask;
-  idx_t input_idx;
+  idx_t input_idx{0};
 
-  inline bool RowIsValid() { return input_mask.RowIsValid(input_idx); }
+  bool RowIsValid() { return input_mask.RowIsValid(input_idx); }
 };
 
 struct AggregateBinaryInput {
@@ -192,14 +192,11 @@ struct AggregateBinaryInput {
 struct AggregateFinalizeData {
   AggregateFinalizeData(Vector& result_p, AggregateFinalizeInputData& input_p,
                         idx_t result_count_p = 1)
-    : result(result_p),
-      input(input_p),
-      result_idx(0),
-      result_count(result_count_p) {}
+    : result(result_p), input(input_p), result_count(result_count_p) {}
 
   Vector& result;
   AggregateFinalizeInputData& input;
-  idx_t result_idx;
+  idx_t result_idx{0};
   idx_t result_count;
 
   inline void ReturnNull() {
@@ -211,11 +208,12 @@ struct AggregateFinalizeData {
         ConstantVector::SetNull(result, count_t(result_count));
         break;
       default:
-        throw InternalException("Invalid result vector type for aggregate");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Invalid result vector type for aggregate"));
     }
   }
 
-  inline string_t ReturnString(string_t value) {
+  string_t ReturnString(string_t value) {
     return StringVector::CopyBlob(result, value);
   }
 };

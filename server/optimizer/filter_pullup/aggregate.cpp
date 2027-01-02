@@ -31,9 +31,8 @@
 
 namespace duckdb {
 
-static bool ReadsOnlyGroups(
-  const Expression& filter,
-  const column_binding_map_t<ProjectionIndex>& groups) {
+static bool ReadsOnlyGroups(const Expression& filter,
+                            const column_binding_map_t<ColumnBinding>& groups) {
   bool reads_group = false;
   bool reads_other = false;
   ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
@@ -50,12 +49,12 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupAggregate(
       !aggregate.expressions.empty()) {
     return FinishPullup(std::move(op));
   }
-  column_binding_map_t<ProjectionIndex> groups;
+  column_binding_map_t<ColumnBinding> groups;
   for (auto group_idx : ProjectionIndex::GetIndexes(aggregate.groups.size())) {
     auto& group = *aggregate.groups[group_idx];
     if (group.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-      groups.emplace(downCast<BoundColumnRefExpression>(group).Binding(),
-                     group_idx);
+      groups.try_emplace(downCast<BoundColumnRefExpression>(group).Binding(),
+                         aggregate.group_index, group_idx);
     }
   }
   RewriteChild(*op, 0);
@@ -71,12 +70,7 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupAggregate(
       kept.push_back(std::move(filter));
       continue;
     }
-    ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-      filter,
-      [&](BoundColumnRefExpression& colref, std::unique_ptr<Expression>&) {
-        colref.BindingMutable() =
-          ColumnBinding(aggregate.group_index, groups.at(colref.Binding()));
-      });
+    RebindColumns(filter, groups);
     pulled.push_back(std::move(filter));
   }
   filters_expr_pullup = std::move(pulled);

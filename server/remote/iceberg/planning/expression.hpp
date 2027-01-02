@@ -32,7 +32,7 @@ class IcebergExpression {
   static std::unique_ptr<rest_api_objects::Expression> JoinExpressions(
     std::string_view type, std::unique_ptr<rest_api_objects::Expression> left,
     std::unique_ptr<rest_api_objects::Expression> right);
-  static std::string_view GetComparisonType(ExpressionType type, bool flip);
+  static std::string_view GetComparisonType(ExpressionType type);
   static std::unique_ptr<rest_api_objects::Expression> TryConvertFilter(
     const Expression& expr, std::string_view column_name);
 };

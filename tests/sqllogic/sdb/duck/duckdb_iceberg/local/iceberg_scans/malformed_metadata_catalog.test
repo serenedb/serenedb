@@ -3,10 +3,11 @@ control substitution on
 
 system async ok
 cd '$__TEST_DIR__' && python3 - <<'PY'
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler
 from json import dumps
 from os import environ
 from pathlib import Path
+from socketserver import TCPServer
 from time import monotonic
 good = {
     'format-version': 2, 'table-uuid': 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 'location': '$__TEST_DIR__/table',
@@ -29,9 +30,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(data)))
         self.end_headers()
         self.wfile.write(data)
-with HTTPServer(('127.0.0.1', 0), Handler) as server:
+with TCPServer(('127.0.0.1', 0), Handler) as server:
     url = Path('catalog.url')
-    url.write_text(f'http://127.0.0.1:{server.server_port}')
+    url.write_text(f'http://127.0.0.1:{server.server_address[1]}')
     server.timeout = 0.1
     deadline = monotonic() + 30 * float(environ.get('SDB_SLOWDOWN', '1'))
     while url.exists() and monotonic() < deadline:

@@ -34,55 +34,29 @@ namespace {
 
 using absl::little_endian::Load64;
 using fsst::detail::kCorruptSymbol;
-using fsst::detail::kMaxLength;
+using fsst::detail::KeptBits;
 using fsst::detail::kVersion;
+using fsst::detail::NextRandom;
 
 constexpr uint32_t kCodeMax = 4096;
 constexpr uint32_t kCodeMask = kCodeMax - 1;
-constexpr uint32_t kHashSize = 1 << 14;
-constexpr uint32_t kGclFree = (15U << 28) | (kCodeMask << 16);
+constexpr uint32_t kSlotBits = 14;
+constexpr uint32_t kSlots = 1 << kSlotBits;
 constexpr size_t kSampleTarget = size_t{1} << 17;
 constexpr int64_t kSampleMax = 2 * int64_t{kSampleTarget};
 
-constexpr uint64_t Hash(uint64_t w) noexcept {
-  return (w * 2971215073ULL) ^ ((w * 2971215073ULL) >> 13);
+IRS_FORCE_INLINE constexpr size_t SlotOf(uint64_t text) noexcept {
+  return fsst::detail::SlotOf<kSlotBits>(static_cast<uint32_t>(text));
 }
 
-struct Symbol {
-  uint64_t num = 0;
-  uint32_t gcl = 0;
-};
-
-constexpr uint32_t Gcl(uint32_t code, uint32_t length) noexcept {
-  return (length << 28) | (code << 16) | ((kMaxLength - length) * 8);
-}
-
-uint32_t Length(const Symbol& s) noexcept { return s.gcl >> 28; }
-
-uint32_t Code(const Symbol& s) noexcept { return (s.gcl >> 16) & kCodeMask; }
-
-uint64_t KeptBits(uint32_t gcl) noexcept {
-  return ~uint64_t{0} >> static_cast<uint8_t>(gcl);
-}
-
-uint64_t HashOf(const Symbol& s) noexcept { return Hash(s.num & 0xFFFFFFFF); }
-
-Symbol SymbolOf(const uint8_t* begin, const uint8_t* end) noexcept {
-  const auto length = std::min(kMaxLength, static_cast<uint32_t>(end - begin));
-  return {.num = LoadPartial64(begin, length), .gcl = Gcl(kCodeMask, length)};
-}
-
-Symbol Concat(const Symbol& a, const Symbol& b) noexcept {
-  return {.num = (b.num << (8 * Length(a))) | a.num,
-          .gcl = Gcl(kCodeMask, std::min(kMaxLength, Length(a) + Length(b)))};
-}
+using Symbol = fsst::detail::PackedSymbol<uint32_t, kCodeMask>;
 
 struct Map {
   Map() {
     for (uint32_t i = 0; i < 256; ++i) {
-      symbols[i] = {.num = i, .gcl = (1U << 28) | (i << 16) | 7};
+      symbols[i] = {.num = i, .word = Symbol::Pack(i, 1)};
     }
-    const Symbol unused{.num = 0, .gcl = (1U << 28) | (kCodeMask << 16) | 7};
+    const Symbol unused{.num = 0, .word = Symbol::Pack(kCodeMask, 1)};
     for (uint32_t i = 256; i < kCodeMax; ++i) {
       symbols[i] = unused;
     }
@@ -91,7 +65,7 @@ struct Map {
 
   void Clear() noexcept {
     for (auto& slot : hash) {
-      slot = {.num = 0, .gcl = kGclFree};
+      slot = {.num = 0, .word = Symbol::kFree};
     }
     for (uint32_t i = 0; i < 65536; ++i) {
       short_codes[i] = static_cast<uint16_t>(4096 | (i & 255));
@@ -101,22 +75,13 @@ struct Map {
     count = 256;
   }
 
-  bool HashInsert(const Symbol& s) noexcept {
-    Symbol& slot = hash[HashOf(s) & (kHashSize - 1)];
-    if (slot.gcl < kGclFree) {
-      return false;
-    }
-    slot = {.num = s.num & KeptBits(s.gcl), .gcl = s.gcl};
-    return true;
-  }
-
   bool Add(uint64_t num, uint32_t length) noexcept {
     SDB_ASSERT(count < kCodeMax);
     SDB_ASSERT(length > 1);
-    const Symbol s{.num = num, .gcl = Gcl(count, length)};
+    const Symbol s{.num = num, .word = Symbol::Pack(count, length)};
     if (length == 2) {
       short_codes[s.num & 0xFFFF] = static_cast<uint16_t>(8192 + count);
-    } else if (!HashInsert(s)) {
+    } else if (!hash[SlotOf(s.num)].Claim(s)) {
       return false;
     }
     symbols[count++] = s;
@@ -125,9 +90,9 @@ struct Map {
   }
 
   uint32_t HashFind(const Symbol& s) const noexcept {
-    const Symbol& slot = hash[HashOf(s) & (kHashSize - 1)];
-    if (slot.gcl <= s.gcl && slot.num == (s.num & KeptBits(slot.gcl))) {
-      return slot.gcl >> 16;
+    const Symbol& slot = hash[SlotOf(s.num)];
+    if (slot.word <= s.word && slot.num == (s.num & KeptBits(slot.word))) {
+      return slot.word >> 16;
     }
     return 0;
   }
@@ -142,7 +107,7 @@ struct Map {
 
   uint16_t short_codes[65536];
   Symbol symbols[kCodeMax];
-  Symbol hash[kHashSize];
+  Symbol hash[kSlots];
   uint32_t count = 256;
   uint16_t len_histo[8] = {};
 };
@@ -167,7 +132,7 @@ int64_t MakeSample(std::vector<size_t>& sample, size_t n,
   size_t i;
   do {
     for (i = 0; i < n; ++i) {
-      rnd = Hash(rnd);
+      rnd = NextRandom(rnd);
       if ((rnd & 255) < prob) {
         sample.push_back(i);
         size += lengths[i];
@@ -214,7 +179,7 @@ class Builder {
 
  private:
   uint64_t Random(size_t i) const noexcept {
-    return 1 + (Hash((i + 1) * _frac) & 127);
+    return 1 + (NextRandom((i + 1) * _frac) & 127);
   }
 
   int64_t CompressCount(const Map& map) noexcept {
@@ -231,7 +196,7 @@ class Builder {
       if (cur >= end) {
         continue;
       }
-      uint32_t pos1 = map.FindExpansion(SymbolOf(cur, end));
+      uint32_t pos1 = map.FindExpansion(Symbol::Of(cur, end));
       cur += pos1 >> 12;
       pos1 &= kCodeMask;
       while (true) {
@@ -240,11 +205,10 @@ class Builder {
         uint32_t pos2;
         if (cur < end - 7) {
           uint64_t word = Load64(cur);
-          const Symbol s =
-            map.hash[Hash(static_cast<uint32_t>(word)) & (kHashSize - 1)];
+          const Symbol s = map.hash[SlotOf(word)];
           pos2 = map.short_codes[word & 0xFFFF];
-          word &= KeptBits(s.gcl);
-          if (s.gcl < kGclFree && s.num == word) {
+          word &= KeptBits(s.word);
+          if (s.word < Symbol::kFree && s.num == word) {
             pos2 = Code(s);
             cur += Length(s);
           } else {
@@ -254,7 +218,7 @@ class Builder {
         } else if (cur == end) {
           break;
         } else {
-          pos2 = map.FindExpansion(SymbolOf(cur, end));
+          pos2 = map.FindExpansion(Symbol::Of(cur, end));
           cur += pos2 >> 12;
           pos2 &= kCodeMask;
         }
@@ -340,11 +304,10 @@ size_t Compress(const Encoder& encoder, size_t n, const size_t* lengths,
   const auto next = [&](const uint8_t*& cur) {
     uint64_t word = Load64(cur);
     uint32_t code = map.short_codes[word & 0xFFFF];
-    const Symbol s =
-      map.hash[Hash(static_cast<uint32_t>(word)) & (kHashSize - 1)];
-    word &= KeptBits(s.gcl);
-    if (s.gcl < kGclFree && s.num == word) {
-      code = s.gcl >> 16;
+    const Symbol s = map.hash[SlotOf(word)];
+    word &= KeptBits(s.word);
+    if (s.word < Symbol::kFree && s.num == word) {
+      code = s.word >> 16;
     }
     cur += code >> 12;
     return code & kCodeMask;
@@ -361,7 +324,7 @@ size_t Compress(const Encoder& encoder, size_t n, const size_t* lengths,
       out += 3;
     }
     while (cur < end) {
-      uint32_t code = map.FindExpansion(SymbolOf(cur, end));
+      uint32_t code = map.FindExpansion(Symbol::Of(cur, end));
       uint32_t res = code & kCodeMask;
       if (out + 8 > lim) {
         return line;
@@ -372,7 +335,7 @@ size_t Compress(const Encoder& encoder, size_t n, const size_t* lengths,
         out += 2;
         break;
       }
-      code = map.FindExpansion(SymbolOf(cur, end));
+      code = map.FindExpansion(Symbol::Of(cur, end));
       res |= (code & kCodeMask) << 12;
       cur += code >> 12;
       std::memcpy(out, &res, sizeof(res));
@@ -426,13 +389,6 @@ uint32_t Import(Decoder& decoder, const uint8_t* table, size_t size) noexcept {
     decoder.lengths[i] = 8;
   }
   return static_cast<uint32_t>(pos);
-}
-
-size_t detail::DecompressClipped(const Decoder& decoder, const uint8_t* in,
-                                 size_t in_size, uint8_t* out,
-                                 size_t capacity) noexcept {
-  return Decode<true>(decoder, in, in_size, out, capacity,
-                      [](size_t) { return true; });
 }
 
 }  // namespace irs::fsst12

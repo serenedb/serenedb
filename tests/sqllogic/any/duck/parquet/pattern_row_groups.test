@@ -1,0 +1,110 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT i // 2048 AS g,
+           CASE i // 2048
+               WHEN 1 THEN 'aa'
+               WHEN 2 THEN CASE WHEN i % 2 = 0 THEN 'ab' END
+               WHEN 3 THEN 'a_%'
+               WHEN 4 THEN CASE WHEN i % 2 = 0 THEN 'ab' ELSE 'b_' END
+               WHEN 5 THEN 'a' || repeat('x', 254) || 'é' || CASE WHEN i % 2 = 0 THEN 'ab' ELSE 'b_' END
+               WHEN 6 THEN ''
+               WHEN 7 THEN 'c'
+           END AS code
+    FROM range(16384) t(i) ORDER BY i
+) TO '${__TEST_DIR__}/patterns.parquet' (FORMAT parquet, ROW_GROUP_SIZE 2048)
+
+statement ok
+CREATE VIEW patterns AS SELECT * FROM read_parquet('${__TEST_DIR__}/patterns.parquet')
+
+query
+SELECT g, count(*) AS n FROM patterns WHERE suffix(code, 'b') GROUP BY g ORDER BY g
+----
+g	n
+2	1024
+4	1024
+5	1024
+
+query
+SELECT g, count(*) AS n FROM patterns WHERE NOT suffix(code, 'b') GROUP BY g ORDER BY g
+----
+g	n
+1	2048
+3	2048
+4	1024
+5	1024
+6	2048
+7	2048
+
+query
+SELECT g, count(*) AS n FROM patterns WHERE suffix(code, 'éab') GROUP BY g ORDER BY g
+----
+g	n
+5	1024
+
+query
+SELECT g, count(*) AS n FROM patterns WHERE suffix(code, left(code, 1)) GROUP BY g ORDER BY g
+----
+g	n
+1	2048
+6	2048
+7	2048
+
+query
+SELECT g, count(*) AS n FROM patterns WHERE prefix(code, 'a') GROUP BY g ORDER BY g
+----
+g	n
+1	2048
+2	1024
+3	2048
+4	1024
+5	2048
+
+query
+SELECT count(*) AS n FROM patterns WHERE prefix(code, '')
+----
+n
+13312
+
+query
+SELECT g, count(*) AS n FROM patterns WHERE prefix(code, 'a' || repeat('x', 254) || 'éa') GROUP BY g ORDER BY g
+----
+g	n
+5	1024
+
+query
+SELECT g, count(*) AS n FROM patterns WHERE contains(code, 'éb') GROUP BY g ORDER BY g
+----
+g	n
+5	1024
+
+query
+SELECT g, count(*) AS n FROM patterns WHERE code GLOB 'a[ab_%]*' GROUP BY g ORDER BY g
+----
+g	n
+1	2048
+2	1024
+3	2048
+4	1024
+
+query
+SELECT g, count(*) AS n FROM patterns WHERE code GLOB '*[!x]_' GROUP BY g ORDER BY g
+----
+g	n
+4	1024
+5	1024
+
+query
+SELECT g, count(*) AS n FROM patterns WHERE code LIKE 'a!_!%' ESCAPE '!' GROUP BY g ORDER BY g
+----
+g	n
+3	2048
+
+query
+SELECT g, count(*) AS n FROM patterns
+WHERE code LIKE 'a!_%' ESCAPE CASE WHEN length(code) > 2 THEN '!' ELSE '' END
+GROUP BY g ORDER BY g
+----
+g	n
+3	2048

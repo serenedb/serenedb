@@ -31,7 +31,7 @@ WITH RECURSIVE r(i, sampled) AS (
 	) build
 	WHERE r.i < 3
 )
-SELECT count(*) FROM r;
+SELECT count(sampled) FROM r;
 ----
 4
 
@@ -76,7 +76,7 @@ WITH RECURSIVE r(i, sampled) AS (
 	) build
 	WHERE r.i < 3
 )
-SELECT count(*) FROM r;
+SELECT count(sampled) FROM r;
 ----
 4
 
@@ -109,7 +109,7 @@ WITH RECURSIVE r(i, sampled) AS (
 	) build
 	WHERE r.i < 3
 )
-SELECT count(*) FROM r;
+SELECT count(sampled) FROM r;
 ----
 4
 

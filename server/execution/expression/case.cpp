@@ -11,10 +11,15 @@
 
 #include "server/planner/expression/case.hpp"
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
+#include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -51,6 +56,7 @@ void ExpressionExecutor::Execute(const BoundCaseExpression& expr,
                                  ExpressionState* state_p,
                                  const SelectionVector* sel, idx_t count,
                                  Vector& result) {
+  SDB_ASSERT(!sel || FlatVector::GetCapacity(result) >= STANDARD_VECTOR_SIZE);
   auto& state = downCast<CaseExpressionState>(*state_p);
 
   state.intermediate_chunk.Reset();
@@ -169,8 +175,9 @@ void ValidityFillLoop(const Vector& vector, Vector& result,
   }
 }
 
-static void ListFillLoop(const Vector& vector, Vector& result,
-                         const SelectionVector& sel, sel_t count) {
+IRS_NO_INLINE static void ListFillLoop(const Vector& vector, Vector& result,
+                                       const SelectionVector& sel,
+                                       sel_t count) {
   result.SetVectorType(VectorType::FLAT_VECTOR);
   const auto offset = ListVector::GetListSize(result);
   auto& list_child = ListVector::GetChild(vector);
@@ -192,100 +199,68 @@ static void ListFillLoop(const Vector& vector, Vector& result,
     return;
   }
 
-  auto entries = vector.Values<list_entry_t>();
-  idx_t selected = 0;
-  bool in_order = true;
-  for (idx_t i = 0; i < count; i++) {
-    auto entry = entries[i];
-    if (!entry.IsValid()) {
-      continue;
-    }
-    const auto& list_entry = entry.GetValue();
-    in_order =
-      in_order && (list_entry.length == 0 || list_entry.offset == selected);
-    selected += list_entry.length;
-  }
-  if (in_order && selected == ListVector::GetListSize(vector)) {
-    ListVector::Append(result, list_child, selected);
-  } else {
-    SelectionVector child_sel(selected);
-    idx_t child_idx = 0;
-    for (idx_t i = 0; i < count; i++) {
-      auto entry = entries[i];
-      if (!entry.IsValid()) {
-        continue;
-      }
-      const auto& list_entry = entry.GetValue();
-      for (idx_t k = 0; k < list_entry.length; k++) {
-        child_sel.set_index(child_idx++, list_entry.offset + k);
-      }
-    }
-    ListVector::Append(result, list_child, child_sel, selected);
-  }
+  UnifiedVectorFormat format;
+  vector.ToUnifiedFormat(format);
+  const VectorRows rows(format);
+  const auto* const lists = UnifiedVectorFormat::GetData<list_entry_t>(format);
+  const auto elements =
+    ListVector::ElementsOf(list_child, lists, rows, 0, count);
+  ListVector::Append(result, elements, elements.size());
 
   auto res = FlatVector::GetDataMutable<list_entry_t>(result);
   auto& result_mask = FlatVector::ValidityMutable(result);
   idx_t child_offset = offset;
   for (idx_t i = 0; i < count; i++) {
-    auto entry = entries[i];
+    const auto* const list = rows.Find(lists, i);
     const auto res_idx = sel.get_index(i);
-    if (!entry.IsValid()) {
+    if (!list) {
       result_mask.SetInvalid(res_idx);
       continue;
     }
-    const auto length = entry.GetValue().length;
-    res[res_idx] = list_entry_t(child_offset, length);
-    child_offset += length;
+    res[res_idx] = list_entry_t(child_offset, list->length);
+    child_offset += list->length;
   }
 }
 
-void ExpressionExecutor::FillSwitch(const Vector& vector, Vector& result,
+void ExpressionExecutor::FillArrays(const Vector& vector, Vector& result,
+                                    const SelectionVector& sel, sel_t count) {
+  if (vector.GetVectorType() == VectorType::CONSTANT_VECTOR &&
+      ConstantVector::IsNull(vector)) {
+    result.SetVectorType(VectorType::FLAT_VECTOR);
+    for (idx_t i = 0; i < count; i++) {
+      FlatVector::SetNull(result, sel.get_index(i), true);
+    }
+    return;
+  }
+  ValidityFillLoop(vector, result, sel, count);
+  UnifiedVectorFormat arrays;
+  vector.ToUnifiedFormat(arrays);
+  const auto array_size = ArrayType::GetSize(result.GetType());
+  const auto& elements = ArrayVector::GetChild(vector);
+  auto& target = ArrayVector::GetChildMutable(result);
+  if (ArrayVector::HasOnlyValues(elements.Buffer())) {
+    downCast<StandardVectorBuffer>(target.BufferMutable())
+      .ScatterArrays(FlatVector::GetData(elements), *arrays.sel, sel, count,
+                     array_size);
+    return;
+  }
+  const auto element_count = NumericCast<sel_t>(count * array_size);
+  const auto targets =
+    ArrayVector::SelectElements(sel, 0, count, array_size, array_size);
+  if (!arrays.sel->IsSet()) {
+    FillSwitch(elements, target, targets, element_count);
+    return;
+  }
+  const Vector selected(
+    elements,
+    ArrayVector::SelectElements(*arrays.sel, 0, count, array_size, array_size),
+    element_count);
+  FillSwitch(selected, target, targets, element_count);
+}
+
+void ExpressionExecutor::FillNested(const Vector& vector, Vector& result,
                                     const SelectionVector& sel, sel_t count) {
   switch (result.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      TemplatedFillLoop<int8_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::INT16:
-      TemplatedFillLoop<int16_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::INT32:
-      TemplatedFillLoop<int32_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::INT64:
-      TemplatedFillLoop<int64_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::UINT8:
-      TemplatedFillLoop<uint8_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::UINT16:
-      TemplatedFillLoop<uint16_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::UINT32:
-      TemplatedFillLoop<uint32_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::UINT64:
-      TemplatedFillLoop<uint64_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::INT128:
-      TemplatedFillLoop<hugeint_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::UINT128:
-      TemplatedFillLoop<uhugeint_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::FLOAT:
-      TemplatedFillLoop<float>(vector, result, sel, count);
-      break;
-    case PhysicalType::DOUBLE:
-      TemplatedFillLoop<double>(vector, result, sel, count);
-      break;
-    case PhysicalType::INTERVAL:
-      TemplatedFillLoop<interval_t>(vector, result, sel, count);
-      break;
-    case PhysicalType::VARCHAR:
-      TemplatedFillLoop<string_t>(vector, result, sel, count);
-      StringVector::AddHeapReference(result, vector);
-      break;
     case PhysicalType::STRUCT: {
       if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
           DictionaryVector::Child(vector).GetVectorType() ==
@@ -318,38 +293,27 @@ void ExpressionExecutor::FillSwitch(const Vector& vector, Vector& result,
     case PhysicalType::LIST:
       ListFillLoop(vector, result, sel, count);
       break;
-    case PhysicalType::ARRAY: {
-      const bool is_constant =
-        vector.GetVectorType() == VectorType::CONSTANT_VECTOR;
-      if (!is_constant) {
-        // below code needs constant or flat arrays
-        vector.Flatten();
-      }
-      ValidityFillLoop(vector, result, sel, count);
-      auto array_size = ArrayType::GetSize(result.GetType());
-      auto child_count = count * array_size;
-      SelectionVector source_sel(child_count);
-      SelectionVector result_sel(child_count);
-      for (idx_t i = 0; i < count; i++) {
-        auto source_idx = is_constant ? 0 : i;
-        auto result_idx = sel.get_index(i);
-        for (idx_t k = 0; k < array_size; k++) {
-          source_sel.set_index(i * array_size + k, source_idx * array_size + k);
-          result_sel.set_index(i * array_size + k, result_idx * array_size + k);
-        }
-      }
-      Vector source_child(ArrayVector::GetChild(vector), source_sel,
-                          child_count);
-      source_child.Flatten();
-      FillSwitch(source_child, ArrayVector::GetChildMutable(result), result_sel,
-                 NumericCast<sel_t>(child_count));
+    case PhysicalType::ARRAY:
+      FillArrays(vector, result, sel, count);
       break;
-    }
     default:
-      throw NotImplementedException(
-        "Unimplemented type for case expression: %s",
-        result.GetType().ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented type for case expression: ",
+                              result.GetType().ToString()));
   }
+}
+
+void ExpressionExecutor::FillSwitch(const Vector& vector, Vector& result,
+                                    const SelectionVector& sel, sel_t count) {
+  irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    result.GetType().InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      TemplatedFillLoop<T>(vector, result, sel, count);
+      if constexpr (std::is_same_v<T, string_t>) {
+        StringVector::AddHeapReference(result, vector);
+      }
+    },
+    [&] { FillNested(vector, result, sel, count); });
 }
 
 }  // namespace duckdb

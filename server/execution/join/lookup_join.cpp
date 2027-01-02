@@ -23,9 +23,12 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_join.h>
 
+#include <ranges>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/key_columns.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/pipeline/base_event.hpp"
 #include "server/execution/pipeline/executor_task.hpp"
 #include "server/execution/pipeline/meta_pipeline.hpp"
@@ -50,10 +53,6 @@ PhysicalLookupJoin::PhysicalLookupJoin(
   absl::c_iota(output_columns, 0);
   children.push_back(ids);
   children.push_back(source);
-}
-
-const PhysicalTableScan& PhysicalLookupJoin::Source() const {
-  return downCast<PhysicalTableScan>(children[1].get());
 }
 
 class LookupJoinGlobalSinkState : public GlobalSinkState {
@@ -114,9 +113,7 @@ SinkCombineResultType PhysicalLookupJoin::Combine(
   auto& local = downCast<LookupJoinLocalSinkState>(input.local_state);
   absl::MutexLock guard(sink.lock);
   sink.count += local.count;
-  sink.input.insert(sink.input.end(),
-                    std::make_move_iterator(local.input.begin()),
-                    std::make_move_iterator(local.input.end()));
+  sink.input.append_range(std::views::as_rvalue(local.input));
   return SinkCombineResultType::FINISHED;
 }
 
@@ -134,6 +131,7 @@ class LookupJoinFetchTask : public ExecutorTask {
     ExecutionContext execution(pipeline.GetClientContext(), *thread_context,
                                &pipeline);
     lookup_join.FetchBatches(execution, sink);
+    executor.Flush(*thread_context);
     event->FinishTask();
     return TaskExecutionResult::TASK_FINISHED;
   }
@@ -183,6 +181,8 @@ SinkFinalizeType PhysicalLookupJoin::Finalize(
   }
   std::vector<LogicalType> id_types;
   std::vector<OrderModifiers> modifiers;
+  id_types.reserve(row_id_columns.size());
+  modifiers.reserve(row_id_columns.size());
   for (auto column : row_id_columns) {
     id_types.push_back(children[0].get().GetTypes()[column]);
     modifiers.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
@@ -230,7 +230,7 @@ void PhysicalLookupJoin::FetchBatches(ExecutionContext& context,
     local_state = lookup.init_local(context, input, sink.lookup_state.get());
   }
   DataChunk ids;
-  ids.InitializeEmpty(sink.ids.GetTypes());
+  ids.InitializeEmpty(sink.ids);
   DataChunk fetched;
   fetched.Initialize(context.client, source.GetTypes());
   auto survivors =

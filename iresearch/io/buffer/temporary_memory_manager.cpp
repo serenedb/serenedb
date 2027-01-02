@@ -22,18 +22,10 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
-
-TemporaryMemoryState::TemporaryMemoryState(
-  TemporaryMemoryManager& temporary_memory_manager_p,
-  TemporaryMemoryLevel& session_p, idx_t minimum_reservation_p)
-  : temporary_memory_manager(temporary_memory_manager_p),
-    session(session_p),
-    remaining_size(0),
-    minimum_reservation(minimum_reservation_p),
-    reservation(0),
-    materialization_penalty(1) {}
 
 TemporaryMemoryState::~TemporaryMemoryState() {
   temporary_memory_manager.Unregister(*this);
@@ -63,27 +55,10 @@ bool TemporaryMemoryState::RaiseReservation(ClientContext& context,
   return reservation >= wanted;
 }
 
-void TemporaryMemoryState::AskFor(ClientContext& context, const idx_t wanted) {
-  D_ASSERT(wanted != 0);
-  const absl::MutexLock guard(temporary_memory_manager.lock);
-  temporary_memory_manager.AskFor(context, *this, wanted);
-}
-
 void TemporaryMemoryState::SetZero() {
   const absl::MutexLock guard(temporary_memory_manager.lock);
   temporary_memory_manager.SetRemainingSize(*this, 0);
   temporary_memory_manager.SetReservation(*this, 0);
-}
-
-idx_t TemporaryMemoryState::GetRemainingSize() const { return remaining_size; }
-
-void TemporaryMemoryState::SetMinimumReservation(
-  idx_t new_minimum_reservation) {
-  minimum_reservation = new_minimum_reservation;
-}
-
-idx_t TemporaryMemoryState::GetMinimumReservation() const {
-  return minimum_reservation;
 }
 
 void TemporaryMemoryState::UpdateReservation(ClientContext& context) {
@@ -91,20 +66,11 @@ void TemporaryMemoryState::UpdateReservation(ClientContext& context) {
   temporary_memory_manager.UpdateState(context, *this);
 }
 
-idx_t TemporaryMemoryState::GetReservation() const { return reservation; }
-
 void TemporaryMemoryState::SetMaterializationPenalty(
   idx_t new_materialization_penalty) {
   const absl::MutexLock guard(temporary_memory_manager.lock);
   materialization_penalty = new_materialization_penalty;
 }
-
-idx_t TemporaryMemoryState::GetMaterializationPenalty() const {
-  return materialization_penalty;
-}
-
-TemporaryMemoryManager::TemporaryMemoryManager(const SharedBudget& root)
-  : process(root) {}
 
 idx_t TemporaryMemoryManager::DefaultMinimumReservation(
   idx_t memory_limit) const {
@@ -203,32 +169,6 @@ void TemporaryMemoryManager::UpdateState(
   Verify(temporary_memory_state.session);
 }
 
-void TemporaryMemoryManager::AskFor(
-  ClientContext& context, TemporaryMemoryState& temporary_memory_state,
-  const idx_t wanted) {
-  UpdateConfiguration(context);
-  auto within_limit = wanted;
-  auto left_by_others = wanted;
-  if (has_temporary_directory) {
-    for (const auto* level : {&process, &temporary_memory_state.session}) {
-      const auto others =
-        level->remaining_size - temporary_memory_state.GetRemainingSize();
-      within_limit = std::min(within_limit, level->memory_limit);
-      left_by_others =
-        std::min(left_by_others,
-                 level->memory_limit - std::min(level->memory_limit, others));
-    }
-  }
-  SetRemainingSize(temporary_memory_state, within_limit);
-  UpdateState(context, temporary_memory_state);
-  if (left_by_others < within_limit &&
-      MAXIMUM_FREE_MEMORY_RATIO * static_cast<double>(left_by_others) >
-        static_cast<double>(temporary_memory_state.GetReservation())) {
-    SetRemainingSize(temporary_memory_state, left_by_others);
-    UpdateState(context, temporary_memory_state);
-  }
-}
-
 idx_t TemporaryMemoryManager::LevelReservation(
   const TemporaryMemoryLevel& level,
   const TemporaryMemoryState& temporary_memory_state, idx_t lower_bound) const {
@@ -250,18 +190,23 @@ idx_t TemporaryMemoryManager::LevelReservation(
                                            static_cast<double>(free_memory)));
     upper_bound = std::min(upper_bound, free_memory);
 
-    idx_t new_reservation;
     if (lower_bound >= upper_bound) {
-      new_reservation = lower_bound;
-    } else {
-      new_reservation =
-        level.remaining_size > level.memory_limit
-          ? std::min(query_max_memory,
-                     ComputeReservation(level, temporary_memory_state))
-          : upper_bound;
+      return lower_bound;
     }
-
-    return new_reservation;
+    if (level.remaining_size <= level.memory_limit) {
+      return upper_bound;
+    }
+    const auto fair_share = std::min(
+      query_max_memory, ComputeReservation(level, temporary_memory_state));
+    const auto& session = temporary_memory_state.session;
+    if (level.active_states.size() != session.active_states.size()) {
+      return fair_share;
+    }
+    const auto wanted_by_others =
+      level.remaining_size - temporary_memory_state.GetRemainingSize();
+    const auto left_by_others =
+      level.memory_limit - std::min(level.memory_limit, wanted_by_others);
+    return std::max(fair_share, std::min(upper_bound, left_by_others));
   }
 }
 
@@ -360,10 +305,9 @@ class ReservationCandidates {
       if (res[i] >= state.GetRemainingSize()) {
         continue;
       }
-      auto entry =
-        group_index.emplace(std::make_pair(state.GetRemainingSize(),
-                                           state.GetMaterializationPenalty()),
-                            groups.size());
+      auto entry = group_index.emplace(
+        std::pair(state.GetRemainingSize(), state.GetMaterializationPenalty()),
+        groups.size());
       if (entry.second) {
         groups.push_back({Size(i), Penalty(i), {}, {}});
       }
@@ -404,7 +348,7 @@ class ReservationCandidates {
 
   void Grow(idx_t i, idx_t delta) {
     auto& group = groups[state_group[i]];
-    group.by_reservation.erase(std::make_pair(res[i], i));
+    group.by_reservation.erase({res[i], i});
     AddToSums(i, -1);
     res[i] += delta;
     AddToSums(i, 1);
@@ -572,12 +516,13 @@ idx_t TemporaryMemoryManager::ComputeReservation(
 
   // We cannot have gotten through the loop above without finding the current
   // state
-  throw InternalException(
-    "Did not find state_index in ComputeOptimalReservation");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Did not find state_index in ComputeOptimalReservation"));
 }
 
 void TemporaryMemoryManager::Verify(const TemporaryMemoryLevel& level) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   idx_t total_reservation = 0;
   idx_t total_remaining_size = 0;

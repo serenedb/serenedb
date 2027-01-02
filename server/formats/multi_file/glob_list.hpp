@@ -32,7 +32,8 @@ class GlobMultiFileList : public LazyMultiFileList {
     optional_idx max_files = optional_idx()) const override;
 
  protected:
-  bool ExpandNextPath() const override;
+  bool ExpandNextPath(std::vector<OpenFileInfo>& files) const override;
+  double ListedShare() const override;
 
  protected:
   //! The ClientContext for globbing
@@ -43,8 +44,8 @@ class GlobMultiFileList : public LazyMultiFileList {
   const FileGlobInput glob_input;
   //! The current glob to expand
   mutable idx_t current_glob;
-  //! File lists for the underlying globs
-  mutable std::vector<std::unique_ptr<MultiFileList>> file_lists;
+  //! File list for the current glob
+  mutable std::unique_ptr<MultiFileList> file_list;
   //! Current scan state
   mutable MultiFileListScanData scan_state;
 };

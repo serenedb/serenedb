@@ -11,7 +11,10 @@
 
 #include "iresearch/vector/struct.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -81,8 +84,6 @@ void VectorStructBuffer::PrepareChildrenForSetConstant() {
   }
 }
 
-VectorStructBuffer::~VectorStructBuffer() = default;
-
 void VectorStructBuffer::SetVectorSize(idx_t new_size) {
   VectorBuffer::SetVectorSize(new_size);
   for (auto& child : children) {
@@ -121,17 +122,19 @@ void VectorStructBuffer::VerifyInternal(const LogicalType& type,
            vector_type == VectorType::CONSTANT_VECTOR);
   auto& child_types = StructType::GetChildTypes(type);
   if (child_types.size() != children.size()) {
-    throw InternalException(
-      "Struct child count mismatch - expected %d children but found %d",
-      child_types.size(), children.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Struct child count mismatch - expected ", child_types.size(),
+              " children but found ", children.size()));
   }
   for (idx_t child_idx = 0; child_idx < children.size(); child_idx++) {
     auto& child = children[child_idx];
     if (child.GetType() != child_types[child_idx].second) {
-      throw InternalException(
-        "Struct child type mismatch - expected child of type %s but found "
-        "child of type %s",
-        child_types[child_idx].second, child.GetType());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Struct child type mismatch - expected child of type ",
+                child_types[child_idx].second.ToString(),
+                " but found child of type ", child.GetType().ToString()));
     }
     if (!sel.IsSet() && count == Size()) {
       child.Verify();
@@ -139,24 +142,24 @@ void VectorStructBuffer::VerifyInternal(const LogicalType& type,
       child.Verify(sel, count);
     }
     if (child.size() != Size()) {
-      throw InternalException(
-        "Struct child size mismatch - parent struct had size %d but child has "
-        "size %d",
-        Size(), child.size());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Struct child size mismatch - parent struct had size ", Size(),
+                " but child has size ", child.size()));
     }
     // for any NULL entry in the struct, the child should be NULL as well
     // may produce structs where parent NULLs are not propagated to all children
     if (vector_type == VectorType::CONSTANT_VECTOR) {
       if (child.GetVectorType() != VectorType::CONSTANT_VECTOR) {
-        throw InternalException(
-          "Struct constant mismatch - expected a child of a constant struct to "
-          "also be constant");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Struct constant mismatch - expected a child "
+                                "of a constant struct to also be constant"));
       }
       if (!validity.RowIsValid(0)) {
         if (!ConstantVector::IsNull(child)) {
-          throw InternalException(
-            "Struct NULL mismatch - a child of a NULL struct must always be "
-            "NULL");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Struct NULL mismatch - a child of a NULL "
+                                  "struct must always be NULL"));
         }
       }
     } else {
@@ -166,13 +169,13 @@ void VectorStructBuffer::VerifyInternal(const LogicalType& type,
         for (idx_t r = 0; r < Size(); r++) {
           if (!validity.RowIsValid(r)) {
             if (child_validity.IsValid(r)) {
-              throw InternalException(
-                "Struct NULL mismatch - a child of a NULL struct must always "
-                "be "
-                "NULL\nStruct type: %s\nChild idx: %llu, Child type: %s\nRow: "
-                "%llu",
-                type.ToString(), (uint64_t)child_idx,
-                child_types[child_idx].second.ToString(), (uint64_t)r);
+              THROW_SQL_ERROR(
+                ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                ERR_MSG(
+                  "Struct NULL mismatch - a child of a NULL struct must always "
+                  "be NULL\nStruct type: ",
+                  type.ToString(), "\nChild idx: ", child_idx, ", Child type: ",
+                  child_types[child_idx].second.ToString(), "\nRow: ", r));
             }
           }
         }
@@ -184,8 +187,8 @@ void VectorStructBuffer::VerifyInternal(const LogicalType& type,
 std::shared_ptr<VectorBuffer> VectorStructBuffer::SliceInternal(
   const LogicalType& type, idx_t offset, idx_t end) {
   std::vector<Vector> result_children;
-  for (idx_t i = 0; i < children.size(); i++) {
-    result_children.emplace_back(children[i], offset, end);
+  for (auto& child : children) {
+    result_children.emplace_back(child, offset, end);
   }
   auto count = count_t(end - offset);
   auto result = std::make_shared<VectorStructBuffer>(std::move(result_children),
@@ -195,17 +198,12 @@ std::shared_ptr<VectorBuffer> VectorStructBuffer::SliceInternal(
   return result;
 }
 
-std::shared_ptr<VectorBuffer> VectorStructBuffer::SliceInternal(
-  const LogicalType& type, const SelectionVector& sel, idx_t count) {
-  return std::make_shared<VectorStructBuffer>(*this, sel, count_t(count));
-}
-
 std::shared_ptr<VectorBuffer> VectorStructBuffer::ConstantSliceInternal(
   const LogicalType& type, count_t count) {
   std::vector<Vector> result_children;
-  for (idx_t i = 0; i < children.size(); i++) {
-    result_children.emplace_back(children[i],
-                                 *ConstantVector::ZeroSelectionVector(), count);
+  for (auto& child : children) {
+    result_children.emplace_back(child, *ConstantVector::ZeroSelectionVector(),
+                                 count);
   }
   auto result = std::make_shared<VectorStructBuffer>(std::move(result_children),
                                                      capacity_t(1ULL));
@@ -216,21 +214,11 @@ std::shared_ptr<VectorBuffer> VectorStructBuffer::ConstantSliceInternal(
 }
 
 void VectorStructBuffer::ToUnifiedFormat(UnifiedVectorFormat& format) const {
-  if (vector_type == VectorType::CONSTANT_VECTOR) {
-    format.sel = ConstantVector::ZeroSelectionVector(Size(), format.owned_sel);
-  } else {
-    format.sel = FlatVector::IncrementalSelectionVector();
-  }
-  format.data = nullptr;
-  format.validity = validity;
+  FlatVector::ToUnifiedFormat(*this, nullptr, validity, format);
 }
 
-void VectorStructBuffer::SetValue(const LogicalType& type, idx_t index,
-                                  const Value& val) {
-  if (!val.IsNull() && val.type() != type) {
-    SetValue(type, index, val.DefaultCastAs(type));
-    return;
-  }
+void VectorStructBuffer::SetValueInternal(const LogicalType& type, idx_t index,
+                                          const Value& val) {
   validity.Set(index, !val.IsNull());
   if (val.IsNull()) {
     for (auto& child : children) {
@@ -276,8 +264,8 @@ Value VectorStructBuffer::GetValue(const LogicalType& type, idx_t index) const {
     }
     default: {
       std::vector<Value> child_values;
-      for (idx_t i = 0; i < children.size(); i++) {
-        child_values.push_back(children[i].GetValue(index));
+      for (const auto& child : children) {
+        child_values.push_back(child.GetValue(index));
       }
       return Value::STRUCT(type, std::move(child_values));
     }
@@ -336,13 +324,15 @@ std::shared_ptr<VectorBuffer> VectorStructBuffer::FlattenSliceInternal(
 }
 
 std::vector<Vector>& StructVector::GetEntries(Vector& vector) {
+  StackDepth::Check();
   D_ASSERT(vector.GetType().id() == LogicalTypeId::STRUCT ||
            vector.GetType().id() == LogicalTypeId::TUPLE ||
            vector.GetType().id() == LogicalTypeId::UNION ||
            vector.GetType().id() == LogicalTypeId::VARIANT);
 
   if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
-    throw InternalException("Struct vectors cannot be dictionary vectors");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Struct vectors cannot be dictionary vectors"));
   }
   if (vector.GetVectorType() != VectorType::FLAT_VECTOR &&
       vector.GetVectorType() != VectorType::CONSTANT_VECTOR) {
@@ -355,10 +345,6 @@ std::vector<Vector>& StructVector::GetEntries(Vector& vector) {
   D_ASSERT(vector.GetBufferRef());
   D_ASSERT(vector.Buffer().GetBufferType() == VectorBufferType::STRUCT_BUFFER);
   return downCast<VectorStructBuffer>(vector.BufferMutable()).GetChildren();
-}
-
-const std::vector<Vector>& StructVector::GetEntries(const Vector& vector) {
-  return GetEntries((Vector&)vector);
 }
 
 const std::vector<Vector>& VectorIteratorGetStructEntries(

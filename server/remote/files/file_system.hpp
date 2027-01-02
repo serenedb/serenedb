@@ -102,6 +102,7 @@ class QueryState final {
   http::Stats azure;
   std::atomic<bool> stats_used = false;
   std::atomic<bool> azure_used = false;
+  std::atomic<bool> aborts_unanswered = false;
   MetadataCache metadata{false};
 
  private:
@@ -231,7 +232,7 @@ class RemoteFileSystem : public duckdb::FileSystem {
     duckdb::NetworkThroughputEstimate& result) override;
   duckdb::FileExistence TryFileExists(
     const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener,
-    duckdb::optional_ptr<duckdb::ErrorData> error) override;
+    duckdb::optional_ptr<irs::pg::SqlErrorData> error) override;
 
   void Forget(std::string_view path);
   std::unique_ptr<RemoteHandle> OpenRemote(
@@ -247,15 +248,19 @@ class RemoteFileSystem : public duckdb::FileSystem {
   virtual std::unique_ptr<RemoteHandle> CreateHandle(
     const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
     duckdb::optional_ptr<duckdb::FileOpener> opener) = 0;
-  virtual bool ProbeWithRange(const Failure& failure) const;
+  virtual bool ProbeWithRange(const Failure& failure) const {
+    return failure.status != 404 && failure.status != 301;
+  }
   virtual http::Stats* StatsOf(QueryState& query,
                                duckdb::optional_ptr<duckdb::FileOpener> opener);
 
-  void Initialize(RemoteHandle& handle,
-                  duckdb::optional_ptr<duckdb::FileOpener> opener);
+  std::unique_ptr<RemoteHandle> OpenMetadata(
+    std::string path, duckdb::optional_ptr<duckdb::FileOpener> opener);
   std::shared_ptr<MetadataCache> GlobalCache();
 
  private:
+  void Initialize(RemoteHandle& handle,
+                  duckdb::optional_ptr<duckdb::FileOpener> opener);
   void Configure(RemoteHandle& handle,
                  duckdb::optional_ptr<duckdb::FileOpener> opener);
   void LoadMeta(RemoteHandle& handle);

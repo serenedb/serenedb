@@ -30,12 +30,12 @@
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/select.hpp"
-#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/function/aggregate/quantile_helpers.hpp"
 #include "server/function/scalar/operator/interpolate.hpp"
 #include "server/function/window/collection.hpp"
+#include "server/function/window/column_cursor.hpp"
 #include "server/function/window/counted_rows.hpp"
 #include "server/function/window/index_sort.hpp"
 #include "server/function/window/wavelet.hpp"
@@ -43,74 +43,13 @@
 
 namespace duckdb {
 
-// Paged access
-template<typename INPUT_TYPE>
-struct QuantileCursor {
-  explicit QuantileCursor(const WindowPartitionInput& partition)
-    : inputs(*partition.inputs) {
-    // the quantile parameter is folded into the bind data by the bind, but
-    // stays part of the expression tree - only the leading input column is
-    // paged in
-    D_ASSERT(!partition.column_ids.empty());
-    std::vector<column_t> input_ids{partition.column_ids[0]};
-    inputs.InitializeScan(scan, input_ids);
-    inputs.InitializeScanChunk(scan, page);
-
-    D_ASSERT(!partition.all_valid.empty());
-    cannot_have_null = partition.all_valid[0];
-  }
-
-  inline sel_t RowOffset(idx_t row_idx) const {
-    D_ASSERT(RowIsVisible(row_idx));
-    return UnsafeNumericCast<sel_t>(row_idx - scan.current_row_index);
-  }
-
-  inline bool RowIsVisible(idx_t row_idx) const {
-    return (row_idx < scan.next_row_index && scan.current_row_index <= row_idx);
-  }
-
-  inline idx_t Seek(idx_t row_idx) {
-    if (!RowIsVisible(row_idx)) {
-      inputs.Seek(row_idx, scan, page);
-      data = FlatVector::GetData<INPUT_TYPE>(page.data[0]);
-      validity = &FlatVector::ValidityMutable(page.data[0]);
-    }
-    return RowOffset(row_idx);
-  }
-
-  inline const INPUT_TYPE& operator[](idx_t row_idx) {
-    const auto offset = Seek(row_idx);
-    return data[offset];
-  }
-
-  inline bool RowIsValid(idx_t row_idx) {
-    const auto offset = Seek(row_idx);
-    return validity->RowIsValid(offset);
-  }
-
-  inline bool CannotHaveNull() { return cannot_have_null; }
-
-  //! Windowed paging
-  const ColumnDataCollection& inputs;
-  //! The state used for reading the collection on this thread
-  ColumnDataScanState scan;
-  //! The data chunk paged into into
-  DataChunk page;
-  //! The data pointer
-  const INPUT_TYPE* data = nullptr;
-  //! The validity mask
-  const ValidityMask* validity = nullptr;
-  //! Paged chunks do not track this but it is really necessary for performance
-  bool cannot_have_null;
-};
-
 // Direct access
 template<typename T>
 struct QuantileDirect {
   using INPUT_TYPE = T;
   using RESULT_TYPE = T;
 
-  inline const INPUT_TYPE& operator()(const INPUT_TYPE& x) const {
+  const INPUT_TYPE& operator()(const INPUT_TYPE& x) const {
     return x;  // NOLINT
   }
 };
@@ -118,7 +57,7 @@ struct QuantileDirect {
 // Accessed comparison
 template<typename ACCESSOR>
 struct QuantileCompare {
-  using INPUT_TYPE = typename ACCESSOR::INPUT_TYPE;
+  using INPUT_TYPE = ACCESSOR::INPUT_TYPE;
   const ACCESSOR& accessor;
   const bool desc;
 
@@ -180,7 +119,7 @@ struct QuantileInterpolator {
 template<>
 struct QuantileInterpolator<true> {
   static inline idx_t Index(const QuantileValue& q, const idx_t n) {
-    const auto floored = [&]() -> idx_t {
+    const auto floored = [&] -> idx_t {
       switch (q.val.type().id()) {
         case LogicalTypeId::DECIMAL: {
           // Integer arithmetic for accuracy
@@ -234,27 +173,6 @@ const INPUT_TYPE* SelectInPlace(INPUT_TYPE* values, const idx_t begin,
   return values + interp.FRN;
 }
 
-template<typename INPUT_TYPE>
-struct QuantileIncluded {
-  using CURSOR_TYPE = QuantileCursor<INPUT_TYPE>;
-
-  inline explicit QuantileIncluded(const ValidityMask& fmask_p,
-                                   CURSOR_TYPE& dmask_p)
-    : fmask(fmask_p), dmask(dmask_p) {}
-
-  inline bool operator()(const idx_t& idx) {
-    return fmask.RowIsValid(idx) && dmask.RowIsValid(idx);
-  }
-
-  inline bool CannotHaveNull() {
-    return fmask.CannotHaveNull() && dmask.CannotHaveNull();
-  }
-  inline bool AllValid() { return CannotHaveNull(); }
-
-  const ValidityMask& fmask;
-  CURSOR_TYPE& dmask;
-};
-
 template<typename T>
 class QuantileSortTree final : public WindowIndexSort {
  public:
@@ -294,8 +212,8 @@ class QuantileSortTree final : public WindowIndexSort {
   }
 
   template<size_t M>
-  std::array<T, M> SelectValues(QuantileCursor<T>& data, const Ranges& ranges,
-                                const idx_t count,
+  std::array<T, M> SelectValues(WindowColumnCursor<T>& data,
+                                const Ranges& ranges, const idx_t count,
                                 const std::array<idx_t, M>& order) const {
     const auto positions = wavelet.matrix.Select(ranges, count, order);
     std::array<T, M> selected;
@@ -307,22 +225,6 @@ class QuantileSortTree final : public WindowIndexSort {
       }
     }
     return selected;
-  }
-
-  template<typename RESULT_TYPE, bool DISCRETE>
-  RESULT_TYPE WindowScalar(QuantileCursor<T>& data, const Ranges& ranges,
-                           const idx_t count, const idx_t n, Vector& result,
-                           const QuantileValue& q) const {
-    D_ASSERT(n > 0);
-    QuantileInterpolator<DISCRETE> interp(q, n);
-    std::array<T, 2> dest;
-    if (interp.CRN == interp.FRN) {
-      dest[0] = SelectValues(data, ranges, count, std::array{interp.FRN})[0];
-    } else {
-      dest =
-        SelectValues(data, ranges, count, std::array{interp.FRN, interp.CRN});
-    }
-    return interp.template Extract<T, RESULT_TYPE>(dest.data(), result);
   }
 
  private:
@@ -361,7 +263,7 @@ class QuantileSortTree final : public WindowIndexSort {
   static std::vector<BoundOrderByNode> Orders(
     const AggregateInputData& aggr_input_data,
     const WindowPartitionInput& partition) {
-    // only the leading input column is sorted on - see QuantileCursor
+    // only the leading input column is sorted on - see WindowColumnCursor
     D_ASSERT(!partition.column_ids.empty());
     const auto& type = partition.inputs->Types()[partition.column_ids[0]];
     const auto& bind_data =
@@ -431,14 +333,10 @@ class QuantileSortTree final : public WindowIndexSort {
 
   template<typename E>
   void BuildWavelet(ClientContext& client, Ranks<E>& data) {
-    const auto count = wavelet.matrix.Size();
-    build_steps.Run(
-      SCATTER, irs::math::DivCeil64(count, WindowWavelet::kBuildChunk),
-      [&](const idx_t chunk) {
+    build_steps.RunRows(
+      SCATTER, wavelet.matrix.Size(), WindowWavelet::kBuildChunk,
+      [&](const idx_t begin, const idx_t end) {
         client.InterruptCheck();
-        const auto begin = chunk * WindowWavelet::kBuildChunk;
-        const auto end =
-          std::min<idx_t>(begin + WindowWavelet::kBuildChunk, count);
         const auto& included = wavelet.included;
         irs::Resolve(included.Size() != 0, [&]<bool INCLUDED> {
           const auto rows = data.rows.get();

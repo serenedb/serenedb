@@ -1,0 +1,87 @@
+control substitution on
+
+statement ok
+COPY (SELECT 322 AS mmr, {'hero': 'Pudge', 'weather': 'pord'} AS pick)
+TO '${__TEST_DIR__}/draft' (FORMAT iceberg, "format-version" 3);
+
+statement ok
+COPY (
+  SELECT encode(json_object('/v1/namespaces/db/tables/events', json_object(
+    'metadata', content::JSON, 'config', json('{"scan-planning-mode":"client"}')
+  ))::VARCHAR) FROM read_text('${__TEST_DIR__}/draft/metadata/*.metadata.json')
+) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+ATTACH '' AS radiant (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none');
+
+statement error
+ALTER TABLE radiant.db.events SET PARTITIONED BY (bucket(mmr));
+----
+db error: ERROR: bucket requires two arguments, e.g. bucket(16, col)
+
+
+statement error
+ALTER TABLE radiant.db.events SET PARTITIONED BY (truncate(mmr, pick.hero));
+----
+db error: ERROR: truncate first argument must be a constant integer
+
+
+statement error
+ALTER TABLE radiant.db.events SET SORTED BY (bucket('Chinchopa', mmr));
+----
+db error: ERROR: bucket first argument must be a constant integer
+
+
+statement error
+ALTER TABLE radiant.db.events SET PARTITIONED BY (bucket(2, truncate(5, mmr)));
+----
+db error: ERROR: Encountered a non-column source for the transform (truncate(5, mmr))
+
+
+statement error
+ALTER TABLE radiant.db.events SET SORTED BY (bucket(2, 322));
+----
+db error: ERROR: Unsupported partition key type: 322
+
+
+statement error
+ALTER TABLE radiant.db.events SET SORTED BY (bucket(2, mmr, pick.hero));
+----
+db error: ERROR: Multi-argument transforms are not supported yet!
+
+
+statement ok
+BEGIN;
+
+statement ok
+ALTER TABLE radiant.db.events SET PARTITIONED BY (truncate(3, (pick).hero));
+
+statement count 1
+INSERT INTO radiant.db.events VALUES (420, {'hero':'Chinchopa', 'weather':'sunny'});
+
+query
+SELECT mmr, pick.hero AS hero, pick.weather AS weather FROM radiant.db.events ORDER BY mmr;
+----
+mmr	hero	weather
+322	Pudge	pord
+420	Chinchopa	sunny
+
+statement ok
+ROLLBACK;
+
+statement ok
+DETACH radiant;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

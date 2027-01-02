@@ -127,8 +127,8 @@ class MaxSimTest : public ::testing::TestWithParam<MaxSimCase> {
       return col;
     };
     const tests::IndexOptions opts{
-      .fields = tests::FieldOptions(std::move(columns), DEFAULT_ROW_GROUP_SIZE,
-                                    std::move(anns)),
+      .fields = tests::FieldOptions(
+        std::move(columns), duckdb::DEFAULT_ROW_GROUP_SIZE, std::move(anns)),
     };
     uint32_t total = 0;
     for (uint32_t list = 0; list < GetParam().lists; ++list) {
@@ -342,7 +342,7 @@ TEST_P(MaxSimTest, RescoreReadsEveryVectorOfTheRow) {
   for (uint32_t row = 0; row < kRows; ++row) {
     const auto doc = static_cast<irs::doc_id_t>(row);
     if (Tokens(row).empty()) {
-      EXPECT_TRUE(std::isnan(reader.MaxSim(doc))) << row;
+      EXPECT_TRUE(irs::detail::IsMissingDistance(reader.MaxSim(doc))) << row;
       continue;
     }
     EXPECT_EQ(BruteForce(row, _queries), reader.MaxSim(doc)) << row;

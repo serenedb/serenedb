@@ -12,154 +12,51 @@
 #pragma once
 
 #include <span>
+#include <string_view>
 
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
-#include "iresearch/utils/serializer/encoding_util.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/vector/selection.hpp"
 
 namespace duckdb {
 
 class VariantIterator;
 
-struct VariantNestedDataCollectionResult {
- public:
-  VariantNestedDataCollectionResult() : success(true) {}
-  explicit VariantNestedDataCollectionResult(VariantLogicalType wrong_type)
-    : success(false), wrong_type(wrong_type) {}
-
- public:
-  bool success;
-  //! If success is false, the type that was encountered that caused the
-  //! collection failure
-  VariantLogicalType wrong_type;
-};
-
-struct VariantChildDataCollectionResult {
- public:
-  enum class Type : uint8_t {
-    SUCCESS,
-    INDEX_ZERO,
-    COMPONENT_NOT_FOUND,
-  };
-
- public:
-  VariantChildDataCollectionResult() : type(Type::SUCCESS) {}
-
- public:
-  static VariantChildDataCollectionResult IndexZero() {
-    return VariantChildDataCollectionResult(Type::INDEX_ZERO);
-  }
-  static VariantChildDataCollectionResult NotFound(idx_t nested_index) {
-    return VariantChildDataCollectionResult(Type::COMPONENT_NOT_FOUND,
-                                            nested_index);
-  }
-
- public:
-  bool Success() const { return type == Type::SUCCESS; }
-
- private:
-  explicit VariantChildDataCollectionResult(
-    Type type, idx_t index = DConstants::INVALID_INDEX)
-    : type(type), nested_data_index(index) {}
-
- public:
-  Type type;
-  idx_t nested_data_index;
-};
-
-struct VariantPathSelection {
-  explicit VariantPathSelection(const idx_t count) {
-    value_index_sel.Initialize(count);
-    new_value_index_sel.Initialize(count);
-
-    // We start at values[0] for every row.
-    for (idx_t i = 0; i < count; i++) {
-      value_index_sel[i] = 0;
-    }
-  }
-
-  SelectionVector& Input(const idx_t depth) {
-    return depth % 2 == 0 ? value_index_sel : new_value_index_sel;
-  }
-
-  SelectionVector& Output(const idx_t depth) {
-    return depth % 2 == 0 ? new_value_index_sel : value_index_sel;
-  }
-
-  //! Input and output buffers used during the object walk, switched per
-  //! iteration
-  SelectionVector value_index_sel, new_value_index_sel;
-};
-
 struct VariantUtils {
-  static bool IsNestedType(const UnifiedVariantVectorData& variant, idx_t row,
-                           uint32_t value_index) {
-    const auto type_id = variant.GetTypeId(row, value_index);
-    return type_id == VariantLogicalType::ARRAY ||
-           type_id == VariantLogicalType::OBJECT;
-  }
-  static const_data_ptr_t GetValueData(const UnifiedVariantVectorData& variant,
-                                       idx_t row, uint32_t value_index) {
-    return const_data_ptr_cast(variant.GetData(row).GetData()) +
-           variant.GetByteOffset(row, value_index);
-  }
-  static VariantDecimalData DecodeDecimalData(const_data_ptr_t value) {
-    uint32_t width;
-    value += EncodingUtil::DecodeUnsignedLEB128(value, width);
-    uint32_t scale;
-    value += EncodingUtil::DecodeUnsignedLEB128(value, scale);
-    return VariantDecimalData(width, scale, value);
-  }
-  static VariantNestedData DecodeNestedData(const_data_ptr_t value) {
-    VariantNestedData result;
-    value += EncodingUtil::DecodeUnsignedLEB128(value, result.child_count);
-    if (result.child_count) {
-      EncodingUtil::DecodeUnsignedLEB128(value, result.children_idx);
-    } else {
-      result.children_idx = 0;
-    }
-    return result;
-  }
-  static string_t DecodeStringData(const_data_ptr_t value) {
-    uint32_t length;
-    value += EncodingUtil::DecodeUnsignedLEB128(value, length);
-    return string_t(const_char_ptr_cast(value), length);
-  }
-  static VariantDecimalData DecodeDecimalData(
-    const UnifiedVariantVectorData& variant, idx_t row, uint32_t value_index) {
-    D_ASSERT(variant.GetTypeId(row, value_index) ==
-             VariantLogicalType::DECIMAL);
-    return DecodeDecimalData(GetValueData(variant, row, value_index));
-  }
-  static VariantNestedData DecodeNestedData(
-    const UnifiedVariantVectorData& variant, idx_t row, uint32_t value_index) {
-    D_ASSERT(IsNestedType(variant, row, value_index));
-    return DecodeNestedData(GetValueData(variant, row, value_index));
-  }
-  static string_t DecodeStringData(const UnifiedVariantVectorData& variant,
-                                   idx_t row, uint32_t value_index) {
-    return DecodeStringData(GetValueData(variant, row, value_index));
-  }
-  static std::vector<std::string> GetObjectKeys(
-    const UnifiedVariantVectorData& variant, idx_t row,
-    const VariantNestedData& nested_data);
+  [[noreturn]] static void ThrowRowTooLarge();
+  static optional_idx FindTypedField(const LogicalType& object,
+                                     std::string_view key);
   static void FindChildValues(const UnifiedVariantVectorData& variant,
                               const VariantPathComponent& component,
-                              optional_ptr<const SelectionVector> sel,
-                              SelectionVector& res, ValidityMask& res_validity,
+                              const SelectionVector& rows, idx_t count,
                               std::span<const VariantNestedData> nested_data,
-                              const ValidityMask& validity, idx_t count);
-  static VariantNestedDataCollectionResult CollectNestedData(
-    const UnifiedVariantVectorData& variant, VariantLogicalType expected_type,
-    const SelectionVector& value_index_sel, idx_t count, optional_idx row,
-    idx_t offset, std::span<VariantNestedData> child_data,
-    ValidityMask& validity);
-  static Value ConvertVariantToValue(const UnifiedVariantVectorData& variant,
-                                     idx_t row, uint32_t values_idx);
-  static void FinalizeVariantKeys(Vector& variant,
-                                  OrderedOwningStringMap<uint32_t>& dictionary,
-                                  SelectionVector& sel, idx_t sel_size);
+                              const ValidityMask& validity,
+                              SelectionVector& result, ValidityMask& found);
+  template<typename OTHER>
+  static void CollectNestedData(const UnifiedVariantVectorData& variant,
+                                VariantLogicalType expected_type,
+                                const SelectionVector& rows,
+                                const SelectionVector& values, idx_t count,
+                                std::span<VariantNestedData> nested_data,
+                                ValidityMask& validity, OTHER&& other) {
+    for (idx_t i = 0; i < count; i++) {
+      if (!validity.RowIsValid(i)) {
+        continue;
+      }
+      const PlainVariantNode node(variant, rows.get_index(i), values[i]);
+      const auto type_id = node.GetTypeId();
+      if (type_id == expected_type) {
+        nested_data[i] = node.GetNestedData();
+        continue;
+      }
+      validity.SetInvalid(i);
+      if (type_id != VariantLogicalType::VARIANT_NULL) {
+        other(i);
+      }
+    }
+  }
+  static Value ConvertVariantToValue(PlainVariantNode variant);
   static void VariantExtract(const Vector& input,
                              std::span<const VariantPathComponent> components,
                              Vector& result, idx_t count);

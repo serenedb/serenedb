@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/io/buffer/manager.hpp"
@@ -42,25 +43,17 @@ constexpr size_t kPagesPerThread = 256;
 constexpr size_t kPagesPerRun = 3;
 constexpr size_t kLeastRuns = kPagesPerThread / kPagesPerRun;
 
-size_t OutputBytes(const duckdb::LogicalType& type) {
-  switch (type.InternalType()) {
-    case duckdb::PhysicalType::STRUCT:
-      return absl::c_accumulate(duckdb::StructType::GetChildTypes(type),
-                                size_t{0}, [](size_t bytes, const auto& child) {
-                                  return bytes + OutputBytes(child.second);
-                                });
-    case duckdb::PhysicalType::ARRAY:
-      return duckdb::ArrayType::GetSize(type) *
-             OutputBytes(duckdb::ArrayType::GetChildType(type));
-    default:
-      return duckdb::GetTypeIdSize(type.InternalType());
-  }
+void AskFor(duckdb::ClientContext& context,
+            duckdb::TemporaryMemoryState& memory, size_t bytes) {
+  const size_t limit =
+    duckdb::TemporaryMemoryManager::Get(context).GetMemoryLimit(context);
+  memory.SetRemainingSizeAndUpdateReservation(context, std::min(bytes, limit));
 }
 
 size_t OutputBytes(const std::vector<duckdb::LogicalType>& types) {
   return absl::c_accumulate(types, size_t{0},
                             [](size_t bytes, const duckdb::LogicalType& type) {
-                              return bytes + OutputBytes(type);
+                              return bytes + duckdb::VectorRowBytes(type);
                             });
 }
 
@@ -242,7 +235,7 @@ void RowSorter::AskForMemory() {
   constexpr size_t kStepShare = 8;
   const size_t wanted = _used + _spilling + CollectingBytes();
   if (wanted > _memory->GetRemainingSize()) {
-    _memory->AskFor(_context, 2 * wanted);
+    AskFor(_context, *_memory, 2 * wanted);
   } else if (wanted >
              std::min<size_t>(_asked_until, _memory->GetReservation())) {
     _memory->UpdateReservation(_context);
@@ -252,16 +245,8 @@ void RowSorter::AskForMemory() {
   _asked_until = wanted + wanted / kStepShare;
 }
 
-std::optional<std::string> RowSorter::Bound() const {
-  return _known ? _known->Boundary().Key().Newest() : std::nullopt;
-}
-
 std::optional<std::string> RowSorter::BoundToCut() const {
   return _known && SortedRows() / 2 >= _known->Limit() ? Bound() : std::nullopt;
-}
-
-bool RowSorter::IsInside(uint64_t row, const std::string& bound) const {
-  return _format.SortKeyOf(row) <= bound;
 }
 
 template<typename RowOf>
@@ -276,6 +261,10 @@ size_t RowSorter::RowsInside(const std::optional<std::string>& bound,
 void RowSorter::Append(Local& local, duckdb::DataChunk& rows) {
   SDB_ASSERT(rows.size() != 0);
   if (local.unit->Size() == 0) {
+    const bool is_first = local.unit_size.bytes == 0;
+    if (is_first && _used.load(std::memory_order_relaxed) != 0) {
+      AddPieces(local);
+    }
     local.unit_size = NextUnit();
     _unit_rows.store(local.unit_size.rows, std::memory_order_relaxed);
   }
@@ -441,7 +430,7 @@ void RowSorter::AddPieces(Local& local) {
     const size_t not_freed = NotFreed(missing);
     const bool spills = _can_spill && (over != 0 || not_freed != 0);
     if (spills || !may_cut) {
-      absl::c_move(local.pieces, std::back_inserter(_pieces));
+      _pieces.append_range(std::views::as_rvalue(local.pieces));
       _piece_count = _pieces.size();
       local.pieces.clear();
       local.pieces_bytes = 0;
@@ -474,7 +463,7 @@ void RowSorter::AddPieces(Local& local) {
   while (may_wait) {
     Help(local);
     const absl::MutexLock lock{&_mutex};
-    _mutex.Await(absl::Condition(&may_go_on));
+    duckdb::TaskScheduler::Await(_mutex, may_go_on);
     may_wait = !has_room();
   }
 }
@@ -512,7 +501,7 @@ void RowSorter::JoinPieces(Local& local, SortedPieces pieces) {
     joined = RowMerge::Scan{merge, 0, local.buffers}.WritePiece();
     if (joined.addresses) {
       for (SortedPiece& piece : merge.TakePieces()) {
-        absl::c_move(piece.rows, std::back_inserter(joined.rows));
+        joined.rows.append_range(std::views::as_rvalue(piece.rows));
         joined.texts.Add(std::move(piece.texts));
       }
     }
@@ -797,7 +786,7 @@ RowSorter::Merging RowSorter::StartMerge(size_t batch_rows, RowRange range) {
   const size_t runs = _runs.size();
   const size_t merging_bytes =
     (runs == 0 ? 1 : kPeakOfReadingRuns) * MergingBytes(runs);
-  _memory->AskFor(_context, _used + _threads * merging_bytes);
+  AskFor(_context, *_memory, _used + _threads * merging_bytes);
   const size_t memory = _memory->GetReservation();
   const size_t free = memory - std::min<size_t>(memory, _used);
   const size_t threads =
@@ -863,9 +852,20 @@ size_t RowSorter::Merging::SplitForOneReader(duckdb::ClientContext& context) {
 
 size_t RowSorter::Merging::RoomFor(duckdb::ClientContext& context,
                                    size_t bytes) const {
-  memory->AskFor(context, needed_bytes + bytes);
+  AskFor(context, *memory, needed_bytes + bytes);
   const size_t reserved = memory->GetReservation();
   return std::min(bytes, reserved - std::min(reserved, needed_bytes));
+}
+
+size_t RowSorter::Merging::ThreadsThatCollect(
+  duckdb::ClientContext& context) const {
+  constexpr size_t kBlock = duckdb::DEFAULT_BLOCK_ALLOC_SIZE;
+  const size_t limit =
+    duckdb::BufferManager::GetBufferManager(context).GetMaxMemory();
+  const size_t left = limit - std::min<size_t>(limit, needed_bytes);
+  const size_t chunk_bytes = chunk_rows * std::max(row_bytes, output_row_bytes);
+  const size_t pinned = (math::DivCeil64(chunk_bytes, kBlock) + 1) * kBlock;
+  return std::max<size_t>(left / (2 * pinned), 1);
 }
 
 std::vector<KeyRange> RowSorter::Ranges() const {

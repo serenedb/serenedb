@@ -1,0 +1,75 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TEMP TABLE growing(a INTEGER);
+
+statement ok
+INSERT INTO growing VALUES (1), (2), (3), (NULL);
+
+loop i 0 16
+
+statement ok
+INSERT INTO growing SELECT * FROM growing;
+
+endloop
+
+statement ok
+SET memory_limit = '1GB';
+
+query
+SELECT count(*) AS rows_, count(a) AS present, sum(a) AS total FROM growing;
+----
+rows_	present	total
+262144	196608	393216
+
+statement ok
+DROP TABLE growing;
+
+statement ok
+SET memory_limit = '1MiB';
+
+query
+SELECT 42 AS answer;
+----
+answer
+42
+
+statement ok
+RESET memory_limit;
+
+statement ok
+CREATE TEMP TABLE growing(a VARCHAR, j BIGINT);
+
+statement ok
+INSERT INTO growing VALUES (repeat('a', 64), 1);
+
+loop i 2 8
+
+statement ok
+INSERT INTO growing SELECT a||a||a||a||a||a||a||a||a||a, ${i} FROM growing;
+
+statement ok
+DELETE FROM growing WHERE j < ${i};
+
+endloop
+
+query
+SELECT j, length(a) AS bytes FROM growing;
+----
+j	bytes
+7	64000000
+
+statement ok
+DROP TABLE growing;
+
+statement ok
+SET memory_limit = '1MiB';
+
+query
+SELECT length(repeat('a', 64)) AS bytes;
+----
+bytes
+64

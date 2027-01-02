@@ -119,7 +119,7 @@ i	strings	structs	lists
 
 
 query
-SELECT min(n) AS first, max(n) AS last, count(DISTINCT n) AS numbers FROM (SELECT row_number() OVER () AS n FROM input);
+SELECT min(n) AS first, max(n) AS last, count(DISTINCT -n) AS numbers FROM (SELECT row_number() OVER () AS n FROM input);
 ----
 first	last	numbers
 1	20000	20000

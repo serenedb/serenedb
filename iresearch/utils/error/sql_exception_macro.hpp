@@ -23,12 +23,15 @@
 #include "absl/strings/str_cat.h"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/query_location.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 
 // Postgres style error. The carrier variable has a collision-proof name so
 // expressions inside ERR_MSG(...) can safely reference a caller-side `error`.
 #define ERR_CODE(code) sdb_sql_error_data.errcode = (code)
-#define CURSOR_POS(pos) sdb_sql_error_data.cursorpos = (pos)
+#define CURSOR_POS(location) ::duckdb::SetLocation(sdb_sql_error_data, location)
+#define ERR_REMOTE() sdb_sql_error_data.remote = true
+#define ERR_HTTP_STATUS(status) sdb_sql_error_data.http_status = (status)
 
 #define ERR_MSG(...) sdb_sql_error_data.errmsg = absl::StrCat(__VA_ARGS__)
 #define ERR_HINT(...) sdb_sql_error_data.errhint = absl::StrCat(__VA_ARGS__)
@@ -43,27 +46,21 @@
 #define ERR_CONSTRAINT(name) \
   sdb_sql_error_data.constraint = std::string { name }
 
-#define SQL_ERROR_DATA(...)                   \
-  [&] {                                       \
-    irs::pg::SqlErrorData sdb_sql_error_data; \
-    ERR_CODE(ERRCODE_INTERNAL_ERROR);         \
-    __VA_ARGS__;                              \
-    return sdb_sql_error_data;                \
-  }()
+#define SQL_ERROR_DATA(...)    \
+  ::irs::pg::MakeSqlErrorData( \
+    [&](::irs::pg::SqlErrorData& sdb_sql_error_data) { __VA_ARGS__; })
 
 #define THROW_SQL_ERROR(...) \
-  THROW_SQL_ERROR_FROM_DATA(SQL_ERROR_DATA(__VA_ARGS__))
+  ::irs::ThrowSqlError(      \
+    [&](::irs::pg::SqlErrorData& sdb_sql_error_data) { __VA_ARGS__; })
 
-#define SDB_ENSURE(expr, ...)                                              \
-  if (!(expr)) [[unlikely]] {                                              \
-    SDB_ASSERT(false __VA_OPT__(, ) __VA_ARGS__);                          \
-    THROW_SQL_ERROR_FROM_DATA([&] {                                        \
-      irs::pg::SqlErrorData sdb_sql_error_data;                            \
-      sdb_sql_error_data.errcode = ERRCODE_INTERNAL_ERROR;                 \
-      sdb_sql_error_data.errmsg = absl::StrCat(__VA_ARGS__);               \
-      if (sdb_sql_error_data.errmsg.empty()) {                             \
-        sdb_sql_error_data.errmsg = "condition '" #expr "' not satisfied"; \
-      }                                                                    \
-      return sdb_sql_error_data;                                           \
-    }());                                                                  \
+#define SDB_ENSURE(expr, ...)                                               \
+  if (!(expr)) [[unlikely]] {                                               \
+    SDB_ASSERT(false __VA_OPT__(, ) __VA_ARGS__);                           \
+    ::irs::ThrowSqlError([&](::irs::pg::SqlErrorData& sdb_sql_error_data) { \
+      ERR_MSG(__VA_ARGS__);                                                 \
+      if (sdb_sql_error_data.errmsg.empty()) {                              \
+        sdb_sql_error_data.errmsg = "condition '" #expr "' not satisfied";  \
+      }                                                                     \
+    });                                                                     \
   }

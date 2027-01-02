@@ -15,6 +15,7 @@
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -37,133 +38,23 @@ std::unique_ptr<BoundCastData> MapBoundCastData::BindMapToMapCast(
 
 static bool MapToVarcharCast(Vector& source, Vector& result, idx_t count,
                              CastParameters& parameters) {
-  auto constant = source.GetVectorType() == VectorType::CONSTANT_VECTOR;
-  auto varchar_type =
-    LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
-  Vector varchar_map(varchar_type, count);
-  FlatVector::SetSize(varchar_map, count);
-
-  // since map's physical type is a list, the ListCast can be utilized
-  ListCast::ListToListCast(source, varchar_map, count, parameters);
-
-  varchar_map.Flatten();
-  auto& validity = FlatVector::ValidityMutable(varchar_map);
-  auto& key_str = MapVector::GetKeys(varchar_map);
-  auto& val_str = MapVector::GetValues(varchar_map);
-
-  key_str.Flatten();
-  val_str.Flatten();
-
-  auto list_data = FlatVector::GetData<list_entry_t>(varchar_map);
-  auto key_data = FlatVector::GetData<string_t>(key_str);
-  auto val_data = FlatVector::GetData<string_t>(val_str);
-  auto& key_validity = FlatVector::Validity(key_str);
-  auto& val_validity = FlatVector::Validity(val_str);
-  auto& struct_validity =
-    FlatVector::Validity(ListVector::GetChild(varchar_map));
-
-  //! {key=value[, ]}
-  static constexpr const idx_t SEP_LENGTH = 2;
-  static constexpr const idx_t KEY_VALUE_SEP_LENGTH = 1;
-  static constexpr const idx_t NULL_LENGTH = 4;
-  static constexpr const idx_t INVALID_LENGTH = 7;
-
   const auto& child_texts =
-    downCast<ListBoundCastData>(*parameters.cast_data).child_texts;
-  const auto& key_text = child_texts[0];
-  auto key_strlen_func = key_text.length;
-  auto key_write_func = key_text.write;
-
-  const auto& value_text = child_texts[1];
-  auto value_strlen_func = value_text.length;
-  auto value_write_func = value_text.write;
-
-  std::unique_ptr<bool[]> key_needs_quotes;
-  std::unique_ptr<bool[]> value_needs_quotes;
-  idx_t needs_quotes_length = DConstants::INVALID_INDEX;
-  auto result_data = FlatVector::Writer<string_t>(result, count);
-  for (idx_t i = 0; i < count; i++) {
-    if (!validity.RowIsValid(i)) {
-      result_data.WriteNull();
-      continue;
+    downCast<ChildCastData>(*parameters.cast_data).child_texts;
+  auto key = child_texts[0];
+  auto value = child_texts[1];
+  return NestedToVarcharCast::WriteRows(source, result, count, [&](idx_t rows) {
+    if (key.is_string && !value.NeedsCast()) {
+      NestedToVarcharCast::WriteMaps(source, key, value, result, rows);
+      return;
     }
-
-    idx_t string_length = 2;  // {}
-    auto list = list_data[i];
-
-    if (!key_needs_quotes || list.length > needs_quotes_length) {
-      key_needs_quotes = std::make_unique_for_overwrite<bool[]>(list.length);
-      value_needs_quotes = std::make_unique_for_overwrite<bool[]>(list.length);
-      needs_quotes_length = list.length;
-    }
-    for (idx_t list_idx = 0; list_idx < list.length; list_idx++) {
-      if (list_idx > 0) {
-        string_length += SEP_LENGTH;
-      }
-
-      auto idx = list.offset + list_idx;
-
-      if (!struct_validity.RowIsValid(idx)) {
-        string_length += NULL_LENGTH;
-        continue;
-      }
-      if (!key_validity.RowIsValid(idx)) {
-        // throw InternalException("Error in map: key validity invalid?!");
-        string_length += INVALID_LENGTH;
-        continue;
-      }
-      string_length +=
-        key_strlen_func(key_data[idx], key_needs_quotes[list_idx]);
-      string_length += KEY_VALUE_SEP_LENGTH;
-      if (val_validity.RowIsValid(idx)) {
-        string_length +=
-          value_strlen_func(val_data[idx], value_needs_quotes[list_idx]);
-      } else {
-        string_length += NULL_LENGTH;
-      }
-    }
-    auto& result_str = result_data.WriteEmptyString(string_length);
-    auto dataptr = result_str.GetDataWriteable();
-    idx_t offset = 0;
-
-    dataptr[offset++] = '{';
-    for (idx_t list_idx = 0; list_idx < list.length; list_idx++) {
-      if (list_idx > 0) {
-        memcpy(dataptr + offset, ", ", SEP_LENGTH);
-        offset += SEP_LENGTH;
-      }
-
-      auto idx = list.offset + list_idx;
-      if (!struct_validity.RowIsValid(idx)) {
-        memcpy(dataptr + offset, "NULL", NULL_LENGTH);
-        offset += NULL_LENGTH;
-        continue;
-      }
-      if (!key_validity.RowIsValid(idx)) {
-        // throw InternalException("Error in map: key validity invalid?!");
-        memcpy(dataptr + offset, "invalid", INVALID_LENGTH);
-        offset += INVALID_LENGTH;
-        continue;
-      }
-      offset += key_write_func(dataptr + offset, key_data[idx],
-                               key_needs_quotes[list_idx]);
-      dataptr[offset++] = '=';
-      if (val_validity.RowIsValid(idx)) {
-        offset += value_write_func(dataptr + offset, val_data[idx],
-                                   value_needs_quotes[list_idx]);
-      } else {
-        memcpy(dataptr + offset, "NULL", NULL_LENGTH);
-        offset += NULL_LENGTH;
-      }
-    }
-    dataptr[offset++] = '}';
-    result_str.Finalize();
-  }
-
-  if (constant) {
-    result.SetVectorType(VectorType::CONSTANT_VECTOR);
-  }
-  return true;
+    Vector strings(LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR),
+                   rows);
+    // since map's physical type is a list, the ListCast can be utilized
+    ListCast::ListToListCast(source, strings, rows, parameters);
+    key.is_string = true;
+    value.is_string = true;
+    NestedToVarcharCast::WriteMaps(strings, key, value, result, rows);
+  });
 }
 
 static bool MapToMapCast(Vector& source, Vector& result, idx_t count,
@@ -173,7 +64,8 @@ static bool MapToMapCast(Vector& source, Vector& result, idx_t count,
   // CAST: throw exception if error occurred.
   if (!parameters.error_message) {
     if (!all_valid) {
-      HandleCastError::AssignError("Failed to cast map entries", parameters);
+      HandleCastError::AssignError("Failed to cast map entries", parameters,
+                                   ERRCODE_INVALID_PARAMETER_VALUE);
       // throws exceptions
     }
     MapVector::MapConversionVerify(result, count);
@@ -186,11 +78,13 @@ static bool MapToMapCast(Vector& source, Vector& result, idx_t count,
     if (reason == MapInvalidReason::VALID) {
       return false;
     }
-    auto error_message = reason == MapInvalidReason::DUPLICATE_KEY
-                           ? "Map keys must be unique."
-                           : "Map keys can not be NULL.";
+    const bool duplicate = reason == MapInvalidReason::DUPLICATE_KEY;
     D_ASSERT(parameters.error_message);
-    HandleCastError::AssignError(error_message, parameters);
+    HandleCastError::AssignError(
+      duplicate ? "Map keys must be unique." : "Map keys can not be NULL.",
+      parameters,
+      duplicate ? ERRCODE_INVALID_PARAMETER_VALUE
+                : ERRCODE_NULL_VALUE_NOT_ALLOWED);
     all_valid = false;
     return true;
   };
@@ -221,26 +115,32 @@ BoundCastInfo DefaultCasts::MapCastSwitch(BindCastInput& input,
                                           const LogicalType& target) {
   switch (target.id()) {
     case LogicalTypeId::MAP:
-      return BoundCastInfo(
-        MapToMapCast,
-        ListBoundCastData::BindListToListCast(input, source, target),
-        ListBoundCastData::InitListLocalState);
+      return BoundCastInfo(MapToMapCast,
+                           ChildCastData::Bind(input, source, target),
+                           ChildCastData::InitLocalState);
     case LogicalTypeId::VARCHAR: {
       auto varchar_type =
         LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
-      auto data =
-        ListBoundCastData::BindListToListCast(input, source, varchar_type);
-      auto& map_data = downCast<ListBoundCastData>(*data);
-      map_data.child_texts = {
-        VectorCastHelpers::BindChildText(input, MapType::KeyType(source)),
-        VectorCastHelpers::BindChildText(input, MapType::ValueType(source))};
-      if (auto entry_data = map_data.child_cast_info.GetCastData()) {
+      auto data = ChildCastData::Bind(input, source, varchar_type);
+      const auto& key = MapType::KeyType(source);
+      const auto& value = MapType::ValueType(source);
+      if (auto entry_data = data->child_cast_info.GetCastData()) {
+        auto& entry = downCast<StructBoundCastData>(*entry_data);
+        data->child_texts = {NestedToVarcharCast::BindChildText(
+                               input, key, entry.child_cast_info[0]),
+                             NestedToVarcharCast::BindChildText(
+                               input, value, entry.child_cast_info[1])};
         NestedToVarcharCast::WrapChildCasts(
           input, StructType::GetChildTypes(ListType::GetChildType(source)),
-          downCast<StructBoundCastData>(*entry_data));
+          entry);
+      } else {
+        const auto& as_is = data->child_cast_info;
+        data->child_texts = {
+          NestedToVarcharCast::BindChildText(input, key, as_is),
+          NestedToVarcharCast::BindChildText(input, value, as_is)};
       }
       return BoundCastInfo(MapToVarcharCast, std::move(data),
-                           ListBoundCastData::InitListLocalState);
+                           ChildCastData::InitLocalState);
     }
     default:
       return TryVectorNullCast;

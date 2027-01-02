@@ -27,7 +27,6 @@ class prepared_geometry;
 namespace duckdb {
 
 class ArenaAllocator;
-class Value;
 
 // todo:
 struct Serde {

@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
-#include <re2/byte_set_finder.h>
 #include <re2/multi_literal_finder.h>
 
 #include <algorithm>
@@ -40,6 +39,7 @@
 
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/bits/byte_set.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
@@ -78,83 +78,84 @@ struct OneCharFinder {
   }
 };
 
-struct ManyCharsFinder {
-  static constexpr size_t kMaxBlockDelims = 8;
+struct FewBytes {
+  static constexpr size_t kMost = 8;
 
-  explicit ManyCharsFinder(const ByteSet& set) : bytes{set} {
+  explicit FewBytes(const ByteSet& set) {
     for (int b = 0; b < 256; ++b) {
       if (!set.Contains(static_cast<byte_type>(b))) {
         continue;
       }
-      if (ndelims < kMaxBlockDelims) {
-        delims[ndelims] = static_cast<byte_type>(b);
+      if (count < kMost) {
+        bytes[count] = static_cast<byte_type>(b);
       }
-      ++ndelims;
+      ++count;
     }
-    nibbled = !Compared() && nibbles.Build(set.words.data());
   }
 
-  bool Compared() const noexcept { return ndelims <= kMaxBlockDelims; }
-
-  bool Blockable() const noexcept { return Compared() || nibbled; }
+  bool Fit() const noexcept { return count <= kMost; }
 
   IRS_FORCE_INLINE uint32_t Classify(const byte_type* block) const noexcept {
-    if (Compared()) {
-      return classify::ClassifyAnyEqBlock(block, {delims.data(), ndelims});
-    }
-    return nibbles.Classify32(reinterpret_cast<const char*>(block));
+    return classify::ClassifyAnyEqBlock(block, {bytes.data(), count});
   }
 
-  template<typename OnDelim>
-  IRS_FORCE_INLINE void ForEachDelim(bytes_view data,
-                                     OnDelim&& on_delim) const {
-    classify::DrainClassified(
-      data.data(), data.size(), Blockable(),
-      [&](const byte_type* block) IRS_FORCE_INLINE { return Classify(block); },
-      [&](byte_type c) IRS_FORCE_INLINE { return bytes.Contains(c); },
-      [&](size_t pos) IRS_FORCE_INLINE { on_delim(pos, size_t{1}); });
-  }
-
-  ByteSet bytes;
-  re2::ByteSetFinder nibbles;
-  bool nibbled = false;
-  std::array<byte_type, kMaxBlockDelims> delims{};
-  size_t ndelims = 0;
+  std::array<byte_type, kMost> bytes{};
+  size_t count = 0;
 };
 
-struct ByteRangesFinder {
-  static constexpr size_t kMaxBlockRanges = 8;
+struct FewRanges {
+  static constexpr size_t kMost = 8;
 
-  explicit ByteRangesFinder(const ByteSet& set)
-    : bytes{set}, nibbled{nibbles.Build(set.words.data())} {
+  explicit FewRanges(const ByteSet& set) {
     int prev = -2;
     for (int b = 0; b < 256; ++b) {
       if (!set.Contains(static_cast<byte_type>(b))) {
         continue;
       }
       if (b == prev + 1) {
-        if (nranges <= kMaxBlockRanges) {
-          ++ranges[nranges - 1].span;
+        if (count <= kMost) {
+          ++ranges[count - 1].span;
         }
       } else {
-        if (nranges < kMaxBlockRanges) {
-          ranges[nranges] = {static_cast<byte_type>(b), 0};
+        if (count < kMost) {
+          ranges[count] = {static_cast<byte_type>(b), 0};
         }
-        ++nranges;
+        ++count;
       }
       prev = b;
     }
   }
 
-  bool Ranged() const noexcept { return nranges <= kMaxBlockRanges; }
-
-  bool Blockable() const noexcept { return Ranged() || nibbled; }
+  bool Fit() const noexcept { return count <= kMost; }
 
   IRS_FORCE_INLINE uint32_t Classify(const byte_type* block) const noexcept {
-    if (Ranged()) {
-      return classify::ClassifyAnyInRangeBlock(block, {ranges.data(), nranges});
+    return classify::ClassifyAnyInRangeBlock(block, {ranges.data(), count});
+  }
+
+  std::array<classify::ByteRange, kMost> ranges{};
+  size_t count = 0;
+};
+
+template<typename Few>
+struct AnyByteFinder {
+  explicit AnyByteFinder(const ByteSet& set) : bytes{set}, few{set} {
+    if (few.Fit()) {
+      return;
     }
-    return nibbles.Classify32(reinterpret_cast<const char*>(block));
+    if (const auto fitting = ByteClassifier::Of(set)) {
+      classifier = *fitting;
+      grouped = true;
+    }
+  }
+
+  bool Blockable() const noexcept { return few.Fit() || grouped; }
+
+  IRS_FORCE_INLINE uint32_t Classify(const byte_type* block) const noexcept {
+    if (few.Fit()) {
+      return few.Classify(block);
+    }
+    return simd::DenseMoveMask(classifier.Hits(classify::Load(block)) !=
+                               uint8_t{0});
   }
 
   template<typename OnDelim>
@@ -167,12 +168,25 @@ struct ByteRangesFinder {
       [&](size_t pos) IRS_FORCE_INLINE { on_delim(pos, size_t{1}); });
   }
 
+  template<typename OnPiece>
+  IRS_FORCE_INLINE void SplitAtRuns(bytes_view data, OnPiece&& on_piece) const
+    requires std::same_as<Few, FewRanges>
+  {
+    SDB_ASSERT(Blockable());
+    classify::SplitAtRuns(
+      data.data(), data.size(),
+      [&](const byte_type* block) IRS_FORCE_INLINE { return Classify(block); },
+      on_piece);
+  }
+
   ByteSet bytes;
-  re2::ByteSetFinder nibbles;
-  bool nibbled;
-  std::array<classify::ByteRange, kMaxBlockRanges> ranges{};
-  size_t nranges = 0;
+  ByteClassifier classifier;
+  Few few;
+  bool grouped = false;
 };
+
+using ManyCharsFinder = AnyByteFinder<FewBytes>;
+using ByteRangesFinder = AnyByteFinder<FewRanges>;
 
 IRS_FORCE_INLINE inline bool BytesEqual(const byte_type* a, const byte_type* b,
                                         size_t n) {
@@ -472,7 +486,7 @@ struct FingerprintedStringFinder {
   }
 
   MultiStringFinder strings;
-  mutable std::optional<re2::MultiLiteralFinder> finder{};
+  mutable std::optional<re2::MultiLiteralFinder> finder;
 };
 
 using DelimitersFinder =
@@ -498,13 +512,13 @@ Target FinderFor(bstring&& delimiter) {
 
 inline PatternFinder FinderFor(const ByteSet& set) {
   ManyCharsFinder chars{set};
-  if (chars.ndelims == 0) {
+  if (chars.few.count == 0) {
     return {};
   }
-  if (chars.ndelims == 1) {
-    return OneCharFinder{chars.delims.front()};
+  if (chars.few.count == 1) {
+    return OneCharFinder{chars.few.bytes.front()};
   }
-  if (!chars.Compared()) {
+  if (!chars.few.Fit()) {
     return ByteRangesFinder{set};
   }
   return chars;

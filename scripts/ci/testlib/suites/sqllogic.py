@@ -1,11 +1,13 @@
 import os
 import re
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
 import services
 
+from ..config import cpu_count
 from ..scheduler import CRASHED, FAILED, STUCK, Fixture, Outcome, Unit
 from ..servers import RestartingServer, Server, ServerPool, private_outcome
 from . import Skip, plan, skipped
@@ -13,6 +15,7 @@ from . import Skip, plan, skipped
 ENGINES = ("pg-wire-simple", "pg-wire-extended")
 DUCK_ENGINE = "duckdb"
 THREADS = {"SLURM_CPUS_ON_NODE": str(min(os.cpu_count() or 16, 16))}
+LEAST_SERVER_THREADS = 8
 PLANNED_EXITS = (0, 75)
 STATEFUL_SERVICES = ("minio", "azurite", "iceberg", "postgres", "clickhouse")
 INFERENCE_FIXTURES = ("svc:ollama", "svc:kev")
@@ -32,6 +35,10 @@ SERVER_SETTINGS = {"fsync_mode": "none"}
 DURATION_UNIT_SECONDS = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}
 _runner_lock = threading.Lock()
 _runner_path = None
+
+
+def server_threads():
+    return 0 if cpu_count() >= LEAST_SERVER_THREADS else LEAST_SERVER_THREADS
 
 
 def sqllogic_dir(ctx):
@@ -212,9 +219,13 @@ def _runner_failure(log):
     return (last if what is None else what)[:300]
 
 
+def runner_labels(label):
+    return ["--label", label, "--label", sys.platform]
+
+
 def _runner_args(ctx, args, rel, engine, server, env, part=None, label="serenedb"):
     argv = [runner_binary(ctx), rel, "--host", server.host, "--port", str(server.port),
-            "--engine", engine, "--jobs", "1", "--label", label, "--shutdown-timeout", "60",
+            "--engine", engine, "--jobs", "1", *runner_labels(label), "--shutdown-timeout", "60",
             "--retry-scale", f"{ctx.config.slowdown:g}"]
     if server.ssl_port:
         argv += ["--ssl-port", str(server.ssl_port)]
@@ -382,7 +393,7 @@ def duck_units(ctx, args, skips):
 
 def _duck_run(ctx, args, rel):
     def run(r):
-        argv = [runner_binary(ctx), rel, "--engine", DUCK_ENGINE, "--jobs", "1", "--label", "duckdb",
+        argv = [runner_binary(ctx), rel, "--engine", DUCK_ENGINE, "--jobs", "1", *runner_labels("duckdb"),
                 "--shutdown-timeout", "60", "--retry-scale", f"{ctx.config.slowdown:g}"]
         if args.override:
             argv += ["--override"]
@@ -396,8 +407,9 @@ def _duck_run(ctx, args, rel):
 
 def _private_run(ctx, args, rel, engine, part):
     def run(r):
-        server = Server(ctx, r.dir / "server", listen_ssl=True, profile_dir=r.profile_dir,
-                        extra_env={"POSTGRES_PASSWORD": "postgres"}, settings=SERVER_SETTINGS).start()
+        server = Server(ctx, r.dir / "server", threads=server_threads(), listen_ssl=True,
+                        profile_dir=r.profile_dir, extra_env={"POSTGRES_PASSWORD": "postgres"},
+                        settings=SERVER_SETTINGS).start()
         r.stack_pids = lambda: (server.pid(),)
         try:
             res = r.exec(_runner_args(ctx, args, rel, engine, server, r.env, part),
@@ -474,7 +486,8 @@ def recovery_units(ctx, args, skips):
 
 def _recovery_run(ctx, args, rel):
     def run(r):
-        server = RestartingServer(ctx, r.dir / "server", profile_dir=r.profile_dir).start()
+        server = RestartingServer(ctx, r.dir / "server", threads=server_threads(),
+                                  profile_dir=r.profile_dir).start()
         r.stack_pids = lambda: (server.pid(),)
         env = {"SDB_DATADIR": str(server.datadir), **RECOVERY_RETRY}
         try:
@@ -507,7 +520,7 @@ def fixture_factories(ctx, args):
         factories["pgref"] = lambda c: ExternalServer(args.server, args.server_ssl_port)
         return factories
     factories["servers"] = lambda c: ServerPool(c, count=args.servers or max(
-        1, c.jobs // c.config.units_per_server), threads=0,
+        1, c.jobs // c.config.units_per_server), threads=server_threads(),
         extra_env={"POSTGRES_PASSWORD": "postgres"}, settings=SERVER_SETTINGS)
     factories["pgref"] = PostgresReference
     return factories

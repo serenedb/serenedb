@@ -13,15 +13,24 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <utility>
+
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/plan_uses.hpp"
 #include "server/function/builtin/modules.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/optimizer/search/partial_index_scan.hpp"
+#include "server/parser/query_node/query_outputs.hpp"
+#include "server/parser/statement/delete.hpp"
+#include "server/parser/statement/insert.hpp"
+#include "server/parser/statement/merge_into.hpp"
+#include "server/parser/statement/update.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/client_types.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -39,7 +48,6 @@
 #include "server/session/connection_context.hpp"
 #include "server/session/prepared_statement_data.hpp"
 #include "server/session/profiler/query_profiler.hpp"
-#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -66,16 +74,11 @@ void Planner::Optimize() {
 #ifdef DEBUG
   plan->Verify(context);
 #endif
-  const bool optimize = Settings::Get<EnableOptimizerSetting>(context);
   if (plan->RequireOptimizer()) {
     {
       auto optimizer_timer = profiler.StartTimer<MetricOptimizerTotalTime>();
       Optimizer optimizer(*binder, context);
-      if (optimize) {
-        plan = optimizer.Optimize(std::move(plan));
-      } else {
-        plan = optimizer.LowerMandatoryAggregateRewrites(std::move(plan));
-      }
+      plan = optimizer.Optimize(std::move(plan));
       D_ASSERT(plan);
     }
 #ifdef DEBUG
@@ -94,12 +97,11 @@ static void PrepareDependentJoins(Binder& binder,
       PrepareDependentJoins(binder, child);
     }
   }
-  for (idx_t i = 0; i < op.children.size(); i++) {
-    if (!op.children[i] ||
-        op.children[i]->type != LogicalOperatorType::LOGICAL_TRIGGER) {
+  for (auto& child : op.children) {
+    if (!child || child->type != LogicalOperatorType::LOGICAL_TRIGGER) {
       continue;
     }
-    auto& trig = downCast<LogicalTrigger>(*op.children[i]);
+    auto& trig = downCast<LogicalTrigger>(*child);
     auto dep_join = std::make_unique<LogicalDependentJoin>(JoinType::INNER);
     dep_join->correlated_columns = std::move(trig.correlated_columns);
     // Trigger bodies have side effects and must fire once per row. Dedup on a
@@ -112,42 +114,28 @@ static void PrepareDependentJoins(Binder& binder,
     dep_join->deduplicate = false;
     dep_join->children.push_back(std::move(trig.children[0]));
     dep_join->children.push_back(std::move(trig.children[1]));
-    op.children[i] = std::move(dep_join);
+    child = std::move(dep_join);
   }
   if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
     PlanSearchJoin(binder.context, plan);
   }
 }
 
-#ifdef D_ASSERT_IS_ENABLED
-static bool ContainsDependentJoin(const LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
-    return true;
-  }
-  for (auto& child : op.children) {
-    if (ContainsDependentJoin(*child)) {
-      return true;
-    }
-  }
-  return false;
-}
+#ifdef DEBUG
 
-static bool VerifyCanonicalComparisonJoins(const LogicalOperator& plan) {
+static bool IsCanonicalComparisonJoin(const LogicalOperator& plan) {
   if (plan.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
       plan.type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
     auto& join = downCast<LogicalComparisonJoin>(plan);
-    irs::containers::FlatHashSet<TableIndex> left_bindings;
-    irs::containers::FlatHashSet<TableIndex> right_bindings;
-    LogicalJoin::GetTableReferences(*join.children[0], left_bindings);
-    LogicalJoin::GetTableReferences(*join.children[1], right_bindings);
+    const JoinTables tables{*join.children[0], *join.children[1]};
     for (auto& condition : join.conditions) {
       if (!condition.IsComparison()) {
         continue;
       }
-      auto left_side = JoinSide::GetCurrentJoinSide(
-        condition.GetLHS(), left_bindings, right_bindings);
-      auto right_side = JoinSide::GetCurrentJoinSide(
-        condition.GetRHS(), left_bindings, right_bindings);
+      auto left_side = JoinSide::GetCurrentJoinSide(condition.GetLHS(),
+                                                    tables.left, tables.right);
+      auto right_side = JoinSide::GetCurrentJoinSide(condition.GetRHS(),
+                                                     tables.left, tables.right);
       // A condition side can be independent of both children, for example a
       // constant or an outer reference. It is non-canonical only when it
       // requires the opposite child or both children.
@@ -157,35 +145,21 @@ static bool VerifyCanonicalComparisonJoins(const LogicalOperator& plan) {
       }
     }
   }
-  for (auto& child : plan.children) {
-    if (!VerifyCanonicalComparisonJoins(*child)) {
-      return false;
-    }
-  }
   return true;
 }
 
 static bool VerifyPlannedExpressions(const LogicalOperator& plan) {
-  bool valid = true;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    plan, [&](const std::unique_ptr<Expression>* expression) {
-      if ((*expression)->HasSubquery()) {
-        valid = false;
-      }
-      ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-        **expression, [&](const BoundColumnRefExpression& column_ref) {
-          valid &= column_ref.Depth() == 0;
+  return !LogicalOperatorVisitor::AnyOperator(
+    plan, [](const LogicalOperator& op) {
+      return LogicalOperatorVisitor::AnyExpression(
+        op, [](const Expression& expression) {
+          return expression.HasSubquery() ||
+                 ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
+                   expression, [](const BoundColumnRefExpression& column_ref) {
+                     return column_ref.Depth() != 0;
+                   });
         });
     });
-  if (!valid) {
-    return false;
-  }
-  for (auto& child : plan.children) {
-    if (!VerifyPlannedExpressions(*child)) {
-      return false;
-    }
-  }
-  return true;
 }
 #endif
 
@@ -202,8 +176,9 @@ static void CheckParameterGaps(const SQLStatement& statement) {
   while (parameters.contains(absl::StrCat(unused))) {
     unused++;
   }
-  throw ParameterNotAllowedException(
-    "could not determine data type of parameter $%d", unused);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE),
+    ERR_MSG("could not determine data type of parameter $", unused));
 }
 
 std::unique_ptr<LogicalOperator> Planner::Decorrelate(
@@ -213,20 +188,69 @@ std::unique_ptr<LogicalOperator> Planner::Decorrelate(
   bound =
     FlattenDependentJoins::DecorrelateIndependent(binder, std::move(bound));
   sdb::connector::FilterPartialIndexScans(binder.context, bound);
-  D_ASSERT_V(!ContainsDependentJoin(*bound));
+  D_ASSERT_V(!LogicalOperatorVisitor::Contains(
+    *bound, LogicalOperatorType::LOGICAL_DEPENDENT_JOIN));
   D_ASSERT_V(VerifyPlannedExpressions(*bound));
-  D_ASSERT_V(VerifyCanonicalComparisonJoins(*bound));
+  D_ASSERT_V(
+    LogicalOperatorVisitor::AllOperators(*bound, IsCanonicalComparisonJoin));
   LogicalPlanVerifier::Verify(*bound);
   return bound;
 }
 
-void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
+static bool IsMissingName(const irs::SqlError& error) {
+  switch (error.Code()) {
+    case ERRCODE_UNDEFINED_COLUMN:
+    case ERRCODE_UNDEFINED_FUNCTION:
+    case ERRCODE_UNDEFINED_OBJECT:
+    case ERRCODE_UNDEFINED_SCHEMA:
+    case ERRCODE_UNDEFINED_TABLE:
+      return true;
+    default:
+      return false;
+  }
+}
+
+static StatementReturnType ReturnsWithoutPlan(const SQLStatement& statement,
+                                              StatementReturnType known) {
+  const auto of_write = [](const QueryNode& write) {
+    return OutputsOf(write)->empty() ? StatementReturnType::CHANGED_ROWS
+                                     : StatementReturnType::QUERY_RESULT;
+  };
+  switch (statement.type) {
+    case StatementType::INSERT_STATEMENT:
+      return of_write(*downCast<InsertStatement>(statement).node);
+    case StatementType::UPDATE_STATEMENT:
+      return of_write(*downCast<UpdateStatement>(statement).node);
+    case StatementType::DELETE_STATEMENT:
+      return of_write(*downCast<DeleteStatement>(statement).node);
+    case StatementType::MERGE_INTO_STATEMENT:
+      return of_write(*downCast<MergeIntoStatement>(statement).node);
+    case StatementType::CREATE_STATEMENT:
+      return StatementReturnType::CHANGED_ROWS;
+    case StatementType::EXPLAIN_STATEMENT:
+      return StatementReturnType::QUERY_RESULT;
+    default:
+      return known;
+  }
+}
+
+void Planner::CreatePlan(
+  std::unique_ptr<SQLStatement> statement,
+  const identifier_map_t<BoundParameterData>& arguments) {
   for (auto& [name, type] : parameter_type_hints) {
     type = CurrentType(*binder, type);
   }
-  BoundParameterMap parameters{parameter_data, &parameter_type_hints};
+  BoundParameterMap parameters{.arguments = arguments,
+                               .hints = parameter_type_hints};
   binder->SetParameters(parameters);
   bool resolved = true;
+  const auto leave_unresolved = [&] {
+    names = {"unknown"};
+    types = {LogicalTypeId::UNKNOWN};
+    resolved = false;
+    auto& returned = binder->GetStatementProperties().return_type;
+    returned = ReturnsWithoutPlan(*statement, returned);
+  };
   try {
     auto timer =
       QueryProfiler::Get(context).StartTimer<MetricPlannerBindingTime>();
@@ -238,18 +262,18 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
       PlannerPassInput input{context, *binder};
       sdb::optimizer::WrapVariantOutputs(input, bound);
       plan = std::move(bound.plan);
+    } else {
+      binder->Reads().Keep(std::move(bound.plan));
     }
     names = std::move(bound.names);
     types = std::move(bound.types);
-  } catch (const std::exception& ex) {
-    const auto type = ErrorData{ex}.Type();
-    if (type != ExceptionType::PARAMETER_NOT_RESOLVED &&
-        (!parameters.assumes_result_types || Exception::IsSystemError(type))) {
+  } catch (const irs::ParameterNotResolved&) {
+    leave_unresolved();
+  } catch (const irs::SqlError& error) {
+    if (!parameters.assumes_result_types || IsMissingName(error)) {
       throw;
     }
-    names = {"unknown"};
-    types = {LogicalTypeId::UNKNOWN};
-    resolved = false;
+    leave_unresolved();
   }
   CheckParameterGaps(*statement);
   if (plan) {
@@ -258,18 +282,21 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
   properties = binder->GetStatementProperties();
   properties.parameter_count = statement->named_param_map.size();
   properties.bound_all_parameters = !parameters.rebind && resolved;
-  for (const auto& [name, parameter] : parameters.GetParameters()) {
+  value_map = std::move(parameters.bindings);
+  absl::erase_if(value_map, [&](const auto& entry) {
+    const auto& parameter = entry.second;
     if (!parameter->return_type.IsValid()) {
       properties.bound_all_parameters = false;
-      continue;
+      return true;
     }
     parameter->SetValue(Value{parameter->return_type});
-    value_map.emplace(name, parameter);
-  }
+    return false;
+  });
 }
 
 std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(
-  std::unique_ptr<SQLStatement> statement, bool keep) {
+  std::unique_ptr<SQLStatement> statement, bool keep,
+  const identifier_map_t<BoundParameterData>& arguments) {
   auto prepared = std::make_shared<PreparedStatementData>(statement->type);
   prepared->unbound_statement = statement->Copy();
   if (keep) {
@@ -277,9 +304,10 @@ std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(
   }
   sdb::ConnectionContext::Get(context).SwapUses(prepared->uses);
   binder->SetBindingMode(BindingMode::PREPARE);
-  CreatePlan(std::move(statement));
-  prepared->names = names;
-  prepared->types = types;
+  CreatePlan(std::move(statement), arguments);
+  properties.always_require_rebind |= prepared->uses && prepared->uses->files;
+  prepared->names = std::move(names);
+  prepared->types = std::move(types);
   prepared->value_map = std::move(value_map);
   prepared->parameter_type_hints = std::move(parameter_type_hints);
   prepared->properties = properties;

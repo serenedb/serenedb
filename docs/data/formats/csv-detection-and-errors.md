@@ -112,6 +112,8 @@ Detection chooses among a few types only. To read a column as any other type, se
 
 `types` accepts every type, including ones `auto_type_candidates` doesn't. To find how to write a type, use [`typeof`](../../reference/sql/functions/utility.md#typeofexpression) or the `column_type` column of [`DESCRIBE`](../../reference/sql/statements/describe.md). The `Columns` column of [`sniff_csv`](#sniff_csv-function) gives every column's detected name and type, a good start for your own list.
 
+A cast in the query works as well: `SELECT price::DECIMAL(10, 2) FROM read_csv('file.csv')`. Where the text reads the same for both types, such as an integer as a `DECIMAL`, the column is read as the type of the cast at once, so a later value that only fits that type is no error. A cast to `VARCHAR` gives the text as written in the file, and `TRY_CAST` gives `NULL` for a value that doesn't convert.
+
 ### Header detection
 
 The first line is taken as the header when its values don't fit the types detected for the rest of the file. In `flights.csv`, the first line holds text where the other lines hold a `DATE` in `FlightDate`, so it becomes the header and gives the column names.

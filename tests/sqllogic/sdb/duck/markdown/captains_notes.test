@@ -1,0 +1,50 @@
+control substitution on
+
+statement count 1
+COPY (SELECT '[[Pudge#Hooks|Meat Hook]]' AS skill, '#pord/weather' AS forecast)
+TO '${__TEST_DIR__}/draft.md' (FORMAT markdown);
+
+query
+SELECT wikilinks[1].target AS hero, wikilinks[1].alias AS skill, wikilinks[1].anchor AS section,
+       tags[1].tag AS forecast, wikilinks[1].line_number = tags[1].line_number AS same_row
+FROM read_markdown('${__TEST_DIR__}/draft.md', extract_extensions = 'obsidian');
+----
+hero	skill	section	forecast	same_row
+Pudge	Meat Hook	#Hooks	pord/weather	t
+
+statement count 4
+COPY (
+    SELECT * FROM (VALUES
+        (1, 1, 'Draft', 'Welcome, [[Pudge]].'),
+        (2, 2, 'Mid', 'Give me mid or I go jungle.'),
+        (3, 2, 'Offlane', 'Chinchopa needs a ward.'),
+        (4, 1, 'GG', 'Riki is missing.')
+    ) t(pos, level, title, content)
+    ORDER BY pos
+) TO '${__TEST_DIR__}/captain.md' (FORMAT markdown, MARKDOWN_MODE 'document');
+
+query
+SELECT section_path, trim(content, chr(10)) AS summary
+FROM read_markdown_sections('${__TEST_DIR__}/captain.md#draft', content_mode = 'smart', max_content_length = 32)
+WHERE level = 2 ORDER BY start_line;
+----
+section_path	summary
+draft/mid	Give me mid or I go jungle.
+draft/offlane	Chinchopa needs a ward.
+
+query
+SELECT content = E'Welcome, [[Pudge]].\n\n... (see #mid)\n\n... (see #offlane)\n' AS linked
+FROM read_markdown_sections('${__TEST_DIR__}/captain.md', content_mode = 'smart', max_content_length = 32)
+WHERE section_id = 'draft';
+----
+linked
+t
+
+query
+SELECT contains(content, '## Mid') AS kept_heading, contains(content, 'Chinchopa needs a ward.') AS kept_ward,
+       contains(content, 'Riki is missing.') AS crossed_boundary
+FROM read_markdown_sections('${__TEST_DIR__}/captain.md', content_mode = 'full')
+WHERE section_id = 'draft';
+----
+kept_heading	kept_ward	crossed_boundary
+t	t	f

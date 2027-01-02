@@ -34,13 +34,16 @@
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
-#include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
+#include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/date/bucket_batch.hpp"
 #include "server/function/scalar/date/date_bucket_rewrite.hpp"
+#include "server/function/scalar/date/date_part_reader.hpp"
 #include "server/function/scalar/date/functions.hpp"
 #include "server/function/scalar/timestamptz/constant_args.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
@@ -51,7 +54,7 @@
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
-#include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {
@@ -110,11 +113,11 @@ struct ICUBucket : public ICUDateFunc {
   static bool TryGetBucketSpec(DatePartSpecifier part, BucketSpec& spec) {
     spec = BucketSpec();
     spec.part = part;
-    DateTruncUnit unit;
-    if (!DateTrunc::TryGetUnit(part, unit)) {
+    const auto unit = DateTrunc::UnitOf(part);
+    if (!unit) {
       return false;
     }
-    switch (unit.unit) {
+    switch (unit->unit) {
       case DateTruncUnit::Unit::MICROS:
         spec.kind = BucketSpec::Kind::INSTANT;
         break;
@@ -125,17 +128,17 @@ struct ICUBucket : public ICUDateFunc {
         spec.kind = BucketSpec::Kind::LOCAL_MONTH;
         break;
     }
-    spec.width = unit.width;
-    spec.anchor = unit.anchor;
+    spec.width = unit->width;
+    spec.anchor = unit->anchor;
     return true;
   }
 
   [[noreturn]] static void ThrowBucketRange() {
-    throw InvalidInputException(
-      "Time zone bucket outside the supported range: the statistics of the "
-      "input may be "
-      "corrupt (PRAGMA disable_optimizer to disable optimizations that rely on "
-      "them)");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+      ERR_MSG("Time zone bucket outside the supported range: the statistics of "
+              "the input may be corrupt (PRAGMA disable_optimizer to disable "
+              "optimizations that rely on them)"));
   }
 
   [[gnu::always_inline]] static inline int64_t LocalMicros(const ZoneLUT& lut,
@@ -147,8 +150,8 @@ struct ICUBucket : public ICUDateFunc {
     return micros + offset;
   }
 
-  [[gnu::always_inline]] static inline int64_t LocalDay(const ZoneLUT& lut,
-                                                        int64_t micros) {
+  [[gnu::always_inline]] static int64_t LocalDay(const ZoneLUT& lut,
+                                                 int64_t micros) {
     return DateTrunc::FloorDiv(LocalMicros(lut, micros),
                                Interval::MICROS_PER_DAY);
   }
@@ -233,9 +236,9 @@ struct ICUBucket : public ICUDateFunc {
     int64_t value = 0;
     if (!TryMultiplyOperator::Operation(bucket, spec.width, value) ||
         !TryAddOperator::Operation(value, spec.anchor, value)) {
-      throw OutOfRangeException(
-        "Time zone bucket %lld of width %lld is out of range", bucket,
-        spec.width);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Time zone bucket ", bucket, " of width ",
+                              spec.width, " is out of range"));
     }
     int64_t day = 0;
     switch (spec.kind) {
@@ -284,8 +287,9 @@ struct ICUBucket : public ICUDateFunc {
   static int64_t ConstantArgument(Vector& arg, const char* what) {
     int64_t value = 0;
     if (!ICUConstantArgs::TryGet(arg, value)) {
-      throw InvalidInputException(
-        "Time zone bucket functions need a constant %s", what);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Time zone bucket functions need a constant ", what));
     }
     return value;
   }
@@ -293,19 +297,22 @@ struct ICUBucket : public ICUDateFunc {
   static BucketSpec GetBucketSpec(DataChunk& args) {
     std::string_view part_name;
     if (!ICUConstantArgs::TryGetView(args.data[0], part_name)) {
-      throw InvalidInputException(
-        "Time zone bucket functions need a constant part");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Time zone bucket functions need a constant part"));
     }
     BucketSpec spec;
     if (!TryParseBucketPart(part_name, spec)) {
-      throw InvalidInputException(
-        "Time zone bucket functions do not support this part");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Time zone bucket functions do not support this part"));
     }
     if (args.ColumnCount() == 4) {
       spec.width = ConstantArgument(args.data[2], "width");
       spec.anchor = ConstantArgument(args.data[3], "anchor");
       if (spec.width <= 0) {
-        throw InvalidInputException("Time zone bucket width must be positive");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Time zone bucket width must be positive"));
       }
     }
     return spec;
@@ -332,8 +339,9 @@ struct ICUBucket : public ICUDateFunc {
     auto& info = downCast<BindData>(
       *downCast<BoundFunctionExpression>(state.expr).BindInfo());
     if (!info.lut || !info.lut->IsValid()) {
-      throw InvalidInputException(
-        "Time zone bucket functions need a Gregorian calendar");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Time zone bucket functions need a Gregorian calendar"));
     }
     return info;
   }
@@ -363,7 +371,7 @@ struct ICUBucket : public ICUDateFunc {
   static ScalarFunctionSet BucketFunctions(const char* name,
                                            const LogicalType& input,
                                            const LogicalType& output,
-                                           scalar_function_t function) {
+                                           const scalar_function_t& function) {
     ScalarFunctionSet set(name);
     set.AddFunction(ScalarFunction(
       Identifier(name), {LogicalType::VARCHAR, input}, output, function, Bind));
@@ -453,11 +461,8 @@ struct ICUBucket : public ICUDateFunc {
     }
     std::unique_ptr<BucketRewrite> TryTimeOfDay(
       ClientContext& context, Expression& input) const override {
-      Value session_zone;
-      if (!sdb::ConnectionContext::Get(context).TryGetCurrentSetting(
-            "TimeZone", session_zone) ||
-          session_zone.IsNull() ||
-          session_zone.ToString() != info->tz_setting || !info->lut) {
+      if (Settings::Get<TimeZoneSetting>(context) != info->tz_setting ||
+          !info->lut) {
         return nullptr;
       }
       if (spec.kind != BucketSpec::Kind::INSTANT ||
@@ -485,9 +490,8 @@ struct ICUBucket : public ICUDateFunc {
       const timestamp_tz_t min(min_micros);
       const timestamp_tz_t max(max_micros);
       if (max_year_span &&
-          DateTrunc::ToYearDay(DateTrunc::ToDays(timestamp_t(max.value))).year -
-              DateTrunc::ToYearDay(DateTrunc::ToDays(timestamp_t(min.value)))
-                .year >=
+          AnyDayToCivil(DateTrunc::ToDays(timestamp_t(max.value))).year -
+              AnyDayToCivil(DateTrunc::ToDays(timestamp_t(min.value))).year >=
             max_year_span - 1) {
         return false;
       }
@@ -589,13 +593,14 @@ struct ICUBucket : public ICUDateFunc {
     GetBucketBindData(state);
     std::string_view part;
     if (!ICUConstantArgs::TryGetView(args.data[0], part)) {
-      throw InvalidInputException(
-        "Time zone cyclic buckets need a constant part");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Time zone cyclic buckets need a constant part"));
     }
     const bool month = part == "month";
     if (!month && part != "dow") {
-      throw InvalidInputException(
-        "Time zone cyclic buckets support month and dow");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Time zone cyclic buckets support month and dow"));
     }
     ZonedDatePart::Function(month
                               ? DatePartSpecifier::MONTH
@@ -607,7 +612,8 @@ struct ICUBucket : public ICUDateFunc {
     const auto& info = GetBucketBindData(state);
     const auto width = ConstantArgument(args.data[1], "width");
     if (width <= 0) {
-      throw InvalidInputException("Time of day bucket width must be positive");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Time of day bucket width must be positive"));
     }
     UnaryExecutor::Execute<timestamp_tz_t, int64_t>(
       args.data[0], result, args.size(),
@@ -693,34 +699,24 @@ struct ICUBucket : public ICUDateFunc {
     ClientContext& context, const BoundFunctionExpression& expr) {
     auto& children = expr.GetChildren();
     auto info = ZonedBindData(expr, 0, 2, 2);
-    if (!info ||
-        children[1]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+    const auto* format =
+      info ? BoundConstantExpression::TryGetText(*children[1]) : nullptr;
+    if (!format) {
       return nullptr;
     }
-    const auto& format_value =
-      downCast<BoundConstantExpression>(*children[1]).GetValue();
-    if (format_value.IsNull() ||
-        format_value.type().id() != LogicalTypeId::VARCHAR) {
-      return nullptr;
-    }
-    DatePartSpecifier part;
-    BucketSpec spec;
-    bool two_digit_year = false;
-    if (!TryGetStrfTimeGranularity(StringValue::Get(format_value), false, part,
-                                   two_digit_year) ||
-        !TryGetBucketSpec(part, spec)) {
-      int64_t width = 0;
-      if (!TryGetTimeOfDayWidth(StringValue::Get(format_value), width)) {
-        return nullptr;
-      }
-      return ZonedTimeOfDay(context, *info, width, format_value, nullptr);
-    }
-    TryCountLocally(*info->lut, spec);
-    auto inner = std::make_unique<Rewrite>(spec, *info, Value(PartName(spec)));
-    if (two_digit_year) {
-      inner->RequireYearSpanBelow(100);
-    }
-    return std::make_unique<FunctionBucketRewrite>(std::move(inner), expr, 0);
+    return RewriteFormat(
+      expr, 0, *format, false,
+      [&](DatePartSpecifier part) -> std::unique_ptr<Rewrite> {
+        BucketSpec spec;
+        if (!TryGetBucketSpec(part, spec)) {
+          return nullptr;
+        }
+        TryCountLocally(*info->lut, spec);
+        return std::make_unique<Rewrite>(spec, *info, Value(PartName(spec)));
+      },
+      [&](int64_t width) {
+        return ZonedTimeOfDay(context, *info, width, Value(*format), nullptr);
+      });
   }
 
   static std::unique_ptr<BucketRewrite> LastDayRewrite(
@@ -739,20 +735,14 @@ struct ICUBucket : public ICUDateFunc {
     ClientContext& context, const BoundFunctionExpression& expr) {
     auto& children = expr.GetChildren();
     auto info = ZonedBindData(expr, 1, 2, 2);
-    if (!info ||
-        children[0]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-      return nullptr;
-    }
-    const auto& part =
-      downCast<BoundConstantExpression>(*children[0]).GetValue();
-    DatePartSpecifier specifier;
+    DatePartSpecifier part;
     BucketSpec spec;
-    if (part.IsNull() ||
-        !TryGetDatePartSpecifier(StringValue::Get(part), specifier) ||
-        !TryGetBucketSpec(specifier, spec)) {
+    if (!info || !TryGetConstantPart(*children[0], part) ||
+        !TryGetBucketSpec(part, spec)) {
       return nullptr;
     }
-    return std::make_unique<Rewrite>(spec, *info, part);
+    return std::make_unique<Rewrite>(
+      spec, *info, *BoundConstantExpression::TryGet(*children[0]));
   }
 
   static std::unique_ptr<BucketRewrite> DateCastRewriteCallback(
@@ -766,7 +756,7 @@ struct ICUBucket : public ICUDateFunc {
     if (!cast_data) {
       return nullptr;
     }
-    auto& info = downCast<BindData>(*downCast<CastData>(*cast_data).info);
+    auto& info = GetInfo(*cast_data);
     if (!info.lut || !info.lut->IsValid()) {
       return nullptr;
     }
@@ -779,26 +769,26 @@ struct ICUBucket : public ICUDateFunc {
     ClientContext& context, const BoundFunctionExpression& expr) {
     auto& children = expr.GetChildren();
     if (children.size() < 2 || children.size() > 4 ||
-        children[0]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT ||
         children[1]->GetReturnType().id() != LogicalTypeId::TIMESTAMP_TZ) {
       return nullptr;
     }
-    const auto& width_value =
-      downCast<BoundConstantExpression>(*children[0]).GetValue();
-    if (width_value.IsNull() ||
-        width_value.type().id() != LogicalTypeId::INTERVAL) {
+    const auto* width_value = BoundConstantExpression::TryGetNotNull(
+      *children[0], LogicalTypeId::INTERVAL);
+    if (!width_value) {
       return nullptr;
     }
-    const auto width = width_value.GetValue<interval_t>();
+    const auto width = width_value->GetValue<interval_t>();
     DateBucketSpec spec;
     switch (ICUTimeBucketFast::Classify(width)) {
       case ICUTimeBucketFast::Kind::MICROS:
         spec.width = width.micros;
-        spec.anchor = ICUTimeBucketFast::DEFAULT_ORIGIN_MICROS_1;
+        spec.anchor = DateTrunc::BUCKET_ORIGIN_MICROS;
         break;
       case ICUTimeBucketFast::Kind::DAYS:
-        spec.width = int64_t(width.days) * Interval::MICROS_PER_DAY;
-        spec.anchor = ICUTimeBucketFast::DEFAULT_ORIGIN_MICROS_1;
+        if (!Interval::TryGetMicro(width, spec.width)) {
+          return nullptr;
+        }
+        spec.anchor = DateTrunc::BUCKET_ORIGIN_MICROS;
         break;
       case ICUTimeBucketFast::Kind::MONTHS:
         spec.calendar = true;
@@ -810,26 +800,25 @@ struct ICUBucket : public ICUDateFunc {
         return nullptr;
     }
     if (children.size() == 3) {
-      if (children[2]->GetExpressionClass() !=
-          ExpressionClass::BOUND_CONSTANT) {
+      const auto* third = BoundConstantExpression::TryGetNotNull(*children[2]);
+      if (!third) {
         return nullptr;
       }
-      const auto& third =
-        downCast<BoundConstantExpression>(*children[2]).GetValue();
-      if (third.IsNull()) {
-        return nullptr;
-      }
-      switch (third.type().id()) {
+      switch (third->type().id()) {
         case LogicalTypeId::INTERVAL: {
-          const auto offset = third.GetValue<interval_t>();
-          if (spec.calendar || offset.months != 0) {
+          const auto offset = third->GetValue<interval_t>();
+          int64_t shift = 0;
+          if (spec.calendar || offset.months != 0 ||
+              !Interval::TryGetMicro(offset, shift) ||
+              shift < -DateTrunc::MAX_BUCKET_SHIFT ||
+              shift > DateTrunc::MAX_BUCKET_SHIFT) {
             return nullptr;
           }
-          spec.anchor += Interval::GetMicro(offset);
+          spec.anchor += shift;
           break;
         }
         case LogicalTypeId::TIMESTAMP_TZ: {
-          const auto origin = third.GetValue<timestamp_tz_t>();
+          const auto origin = third->GetValue<timestamp_tz_t>();
           if (!origin.IsFinite() || !ICUTimeBucketFast::InRange(origin.value)) {
             return nullptr;
           }
@@ -840,34 +829,24 @@ struct ICUBucket : public ICUDateFunc {
         }
         case LogicalTypeId::VARCHAR:
           return ZonedTimeBucketRewrite(context, expr, width,
-                                        StringValue::Get(third),
+                                        StringValue::Get(*third),
                                         timestamp_tz_t(0), false);
         default:
           return nullptr;
       }
     }
     if (children.size() == 4) {
-      if (children[2]->GetExpressionClass() !=
-            ExpressionClass::BOUND_CONSTANT ||
-          children[3]->GetExpressionClass() !=
-            ExpressionClass::BOUND_CONSTANT) {
+      const auto* zone = BoundConstantExpression::TryGetText(*children[2]);
+      const auto* origin_value = BoundConstantExpression::TryGetNotNull(
+        *children[3], LogicalTypeId::TIMESTAMP_TZ);
+      if (!zone || !origin_value) {
         return nullptr;
       }
-      const auto& zone =
-        downCast<BoundConstantExpression>(*children[2]).GetValue();
-      const auto& origin_value =
-        downCast<BoundConstantExpression>(*children[3]).GetValue();
-      if (zone.IsNull() || origin_value.IsNull() ||
-          zone.type().id() != LogicalTypeId::VARCHAR ||
-          origin_value.type().id() != LogicalTypeId::TIMESTAMP_TZ) {
-        return nullptr;
-      }
-      const auto origin = origin_value.GetValue<timestamp_tz_t>();
+      const auto origin = origin_value->GetValue<timestamp_tz_t>();
       if (!origin.IsFinite() || !ICUTimeBucketFast::InRange(origin.value)) {
         return nullptr;
       }
-      return ZonedTimeBucketRewrite(context, expr, width,
-                                    StringValue::Get(zone), origin, true);
+      return ZonedTimeBucketRewrite(context, expr, width, *zone, origin, true);
     }
     return std::make_unique<DateBucketRewrite>(context, spec, 1,
                                                LogicalType::TIMESTAMP_TZ,
@@ -898,11 +877,9 @@ struct ICUBucket : public ICUDateFunc {
     switch (ICUTimeBucketFast::Classify(width)) {
       case ICUTimeBucketFast::Kind::MICROS: {
         const auto anchor =
-          has_origin
-            ? origin
-            : FromNaive(
-                zoned.calendar.get(),
-                timestamp_t(ICUTimeBucketFast::DEFAULT_ORIGIN_MICROS_1));
+          has_origin ? origin
+                     : FromNaive(zoned.calendar.get(),
+                                 timestamp_t(DateTrunc::BUCKET_ORIGIN_MICROS));
         DateBucketSpec fixed;
         fixed.width = width.micros;
         fixed.anchor = anchor.value;
@@ -917,7 +894,7 @@ struct ICUBucket : public ICUDateFunc {
         TryParseBucketPart(TIME_BUCKET_DAY, spec);
         spec.width = width.days;
         spec.anchor = has_origin ? origin_day
-                                 : ICUTimeBucketFast::DEFAULT_ORIGIN_MICROS_1 /
+                                 : DateTrunc::BUCKET_ORIGIN_MICROS /
                                      Interval::MICROS_PER_DAY;
         break;
       case ICUTimeBucketFast::Kind::MONTHS:

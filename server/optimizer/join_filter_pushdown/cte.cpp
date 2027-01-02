@@ -32,20 +32,9 @@
 
 namespace duckdb {
 
-static bool ContainsRecursiveCTE(const LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
-    return true;
-  }
-  for (auto& child : op.children) {
-    if (ContainsRecursiveCTE(*child)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 void JoinFilterPushdownOptimizer::Optimize(LogicalOperator& op) {
-  if (!ContainsRecursiveCTE(op)) {
+  if (!LogicalOperatorVisitor::Contains(
+        op, LogicalOperatorType::LOGICAL_RECURSIVE_CTE)) {
     CollectCTEFilters(op);
   }
   VisitOperator(op);
@@ -64,20 +53,19 @@ void JoinFilterPushdownOptimizer::CollectCTEFilters(LogicalOperator& op) {
 }
 
 static void CollectCTEConsumers(
-  LogicalOperator& op, TableIndex cte_index,
+  LogicalOperator& plan, TableIndex cte_index,
   std::vector<std::reference_wrapper<LogicalCTERef>>& references,
   std::vector<std::reference_wrapper<LogicalComparisonJoin>>& joins) {
-  if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto& ref = downCast<LogicalCTERef>(op);
-    if (ref.cte_index == cte_index) {
-      references.push_back(ref);
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
+      auto& ref = downCast<LogicalCTERef>(op);
+      if (ref.cte_index == cte_index) {
+        references.emplace_back(ref);
+      }
+    } else if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+      joins.emplace_back(downCast<LogicalComparisonJoin>(op));
     }
-  } else if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    joins.push_back(downCast<LogicalComparisonJoin>(op));
-  }
-  for (auto& child : op.children) {
-    CollectCTEConsumers(*child, cte_index, references, joins);
-  }
+  });
 }
 
 struct CTEFilterContribution {

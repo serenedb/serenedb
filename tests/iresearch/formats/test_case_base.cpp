@@ -581,7 +581,7 @@ TEST_P(FormatTestCase, format_utils_meta_rejects_an_unknown_field) {
           EXPECT_EQ(42, in.ReadProperty<uint32_t>(0, "value"));
         });
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED);
+      EXPECT_EQ(e.Code(), ERRCODE_FEATURE_NOT_SUPPORTED);
       message = e.what();
     }
     return message;
@@ -768,7 +768,7 @@ std::string Refusal(const IndexDir& dir, std::string_view bytes,
   try {
     ReadSeg(dir, SegFiles(kId, bytes.size()));
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, errcode);
+    EXPECT_EQ(e.Code(), errcode);
     return e.what();
   }
   ADD_FAILURE() << "read a damaged segment file";
@@ -804,7 +804,7 @@ TEST_P(FormatTestCase, segment_file_round_trip) {
       ReadSeg(dir(), SegFiles(kId, size));
       ADD_FAILURE() << "read a segment file of another size";
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED);
+      EXPECT_EQ(e.Code(), ERRCODE_INDEX_CORRUPTED);
       EXPECT_NE(
         std::string::npos,
         std::string_view{e.what()}.find(absl::StrCat(
@@ -854,6 +854,27 @@ TEST_P(FormatTestCase, segment_file_rejects_an_unknown_field) {
   EXPECT_NE(std::string::npos, message.find("written by a newer release"))
     << message;
 }
+
+#ifndef IRESEARCH_NO_VECTOR
+TEST_P(FormatTestCase, segment_file_rejects_an_unknown_vector_index) {
+  const auto rejects = [&](const irs::SegmentMeta& meta,
+                           std::string_view what) {
+    const auto message =
+      Refusal(dir(), Sealed([&](duckdb::BinarySerializer& out) {
+                irs::WriteSegmentIndex(out, meta);
+              }));
+    EXPECT_NE(std::string::npos, message.find(what)) << message;
+  };
+  constexpr auto kMetric = static_cast<irs::VectorMetric>(200);
+  constexpr auto kQuant = static_cast<irs::VectorQuantization>(201);
+  rejects({.hnsw = {{.id = 7, .meta = {.header = {.metric = kMetric}}}}},
+          "HNSW index of field 7 has metric 200");
+  rejects({.hnsw = {{.id = 7, .meta = {.header = {.quant = kQuant}}}}},
+          "HNSW index of field 7 has quant 201");
+  rejects({.ivf = {{.id = 8, .meta = {.metric = kMetric}}}},
+          "IVF index of field 8 has metric 200");
+}
+#endif
 
 TEST_P(FormatTestCase, segment_file_unreadable_still_frees_its_files) {
   constexpr uint64_t kId = 7;

@@ -14,6 +14,7 @@
 #include <absl/strings/ascii.h>
 
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace duckdb {

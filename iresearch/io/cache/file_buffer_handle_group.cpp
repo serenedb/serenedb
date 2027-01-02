@@ -11,17 +11,11 @@
 
 #include "iresearch/io/cache/file_buffer_handle_group.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
-
-FileBufferHandleGroup::FileBufferHandleGroup(std::vector<FilePin> handles_p)
-  : handles(std::move(handles_p)) {}
-
-const std::vector<FilePin>& FileBufferHandleGroup::GetHandles() const {
-  return handles;
-}
 
 FilePin FileBufferHandleGroup::Share(idx_t index, idx_t offset, idx_t size) {
   D_ASSERT(index < handles.size());
@@ -42,10 +36,10 @@ void FileBufferHandleGroup::CopyTo(data_ptr_t dest, idx_t nr_bytes) const {
     copied += to_copy;
   }
   if (copied != nr_bytes) {
-    throw InternalException(
-      "FileBufferHandleGroup::CopyTo: handles contain %llu bytes but %llu were "
-      "requested",
-      copied, nr_bytes);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("FileBufferHandleGroup::CopyTo: handles contain ", copied,
+              " bytes but ", nr_bytes, " were requested"));
   }
 }
 

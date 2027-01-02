@@ -23,6 +23,7 @@
 #include <algorithm>
 
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 
 namespace irs {
@@ -36,6 +37,19 @@ IRS_FORCE_INLINE uint32_t CountLess(const uint16_t* begin,
   static_assert(W == 16);
   return simd::CountTrue(simd::Load<simd::Vec<uint16_t, W>>(begin) <
                          static_cast<uint16_t>(value));
+}
+
+IRS_FORCE_INLINE uint32_t FindRun(const doc_id_t* run_last, uint32_t runs,
+                                  uint32_t r, doc_id_t target) noexcept {
+  for (; r + kWindow <= runs; r += kWindow) {
+    if (run_last[r + kWindow - 1] >= target) {
+      return r + irs::CountLess<kWindow>(run_last + r, target);
+    }
+  }
+  while (r != runs && run_last[r] < target) {
+    ++r;
+  }
+  return r;
 }
 
 }  // namespace
@@ -91,19 +105,9 @@ uint32_t BlockIndex::FindAfter(uint32_t from, doc_id_t target) const noexcept {
     return k;
   }
   const auto runs = Runs(n);
-  auto r = k / kRun;
-  while (r + kWindow <= runs && _run_last[r + kWindow - 1] < target) {
-    r += kWindow;
-  }
-  if (r + kWindow <= runs) {
-    r += CountLess<kWindow>(_run_last + r, target);
-  } else {
-    while (r != runs && _run_last[r] < target) {
-      ++r;
-    }
-    if (r == runs) {
-      return n;
-    }
+  const auto r = FindRun(_run_last, runs, k / kRun, target);
+  if (r == runs) {
+    return n;
   }
   auto b = std::max(k, r * kRun);
   const auto e = std::min(n, (r + 1) * kRun);
@@ -120,19 +124,9 @@ uint32_t BlockIndex::FindNarrow(uint32_t from, doc_id_t target) const noexcept {
   const auto runs = Runs(_blocks);
   auto r = from / kRun;
   if (_run_last[r] < target) {
-    ++r;
-    while (r + kWindow <= runs && _run_last[r + kWindow - 1] < target) {
-      r += kWindow;
-    }
-    if (r + kWindow <= runs) {
-      r += CountLess<kWindow>(_run_last + r, target);
-    } else {
-      while (r != runs && _run_last[r] < target) {
-        ++r;
-      }
-      if (r == runs) {
-        return _blocks;
-      }
+    r = FindRun(_run_last, runs, r + 1, target);
+    if (r == runs) {
+      return _blocks;
     }
   }
   const auto base = RunBase(r);

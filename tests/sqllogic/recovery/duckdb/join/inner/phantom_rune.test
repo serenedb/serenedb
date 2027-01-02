@@ -1,0 +1,87 @@
+control substitution on
+
+statement ok
+SET threads = 2;
+
+statement ok
+SET disabled_optimizers = 'join_order,build_side_probe_side,compressed_materialization,statistics_propagation';
+
+statement count 8192
+COPY (
+    SELECT i AS tick,
+           CASE WHEN i % 8 <> 0 THEN (i % 8)::SMALLINT END AS lane,
+           CASE WHEN i % 8 <> 0 THEN (i % 8) * 1000000007 END AS rune
+    FROM range(8192) t(i)
+) TO '${__TEST_DIR__}/draft.parquet' (FORMAT parquet, ROW_GROUP_SIZE 2048);
+
+statement ok
+CREATE TABLE captains(hero VARCHAR, lane BIGINT, rune BIGINT);
+
+statement count 6
+INSERT INTO captains VALUES ('Pudge', 2, 2000000014), ('Riki', NULL, NULL),
+    ('Chinchopa', 5, 5000000035), ('Rubick', -70000, 7000000049),
+    ('Invoker', 70000, 1000000007), ('Lion', 2, 5000000035);
+
+query
+SELECT p.hero, min(d.tick) AS first_tick, max(d.tick) AS last_tick
+FROM read_parquet('${__TEST_DIR__}/draft.parquet') d JOIN captains p
+ON d.lane::BIGINT = p.lane
+GROUP BY p.hero ORDER BY p.hero;
+----
+hero	first_tick	last_tick
+Chinchopa	5	8189
+Lion	2	8186
+Pudge	2	8186
+
+statement ok
+SET dynamic_or_filter_threshold = 0;
+
+query
+SELECT p.hero, count(*) AS ticks, min(d.tick) AS first_tick, max(d.tick) AS last_tick
+FROM read_parquet('${__TEST_DIR__}/draft.parquet') d JOIN captains p
+ON d.lane::BIGINT IS NOT DISTINCT FROM p.lane AND d.rune IS NOT DISTINCT FROM p.rune
+GROUP BY p.hero ORDER BY p.hero;
+----
+hero	ticks	first_tick	last_tick
+Chinchopa	1024	5	8189
+Pudge	1024	2	8186
+Riki	1024	0	8184
+
+query
+SELECT p.hero, count(*) AS ticks, min(d.tick) AS first_tick
+FROM read_parquet('${__TEST_DIR__}/draft.parquet') d JOIN captains p
+ON d.lane::BIGINT = p.lane AND d.rune <> p.rune
+WHERE d.tick % 3 = 0
+GROUP BY p.hero ORDER BY p.hero;
+----
+hero	ticks	first_tick
+Lion	341	18
+
+statement ok
+SET sdb_faults = 'force_external';
+
+query
+WITH bounties AS MATERIALIZED (
+    SELECT hero, rune FROM captains WHERE hero <> 'Lion'
+)
+SELECT b.hero, count(*) AS stolen, max(d.tick) AS last_tick
+FROM read_parquet('${__TEST_DIR__}/draft.parquet') d JOIN bounties b
+ON d.rune IS NOT DISTINCT FROM b.rune
+WHERE d.tick BETWEEN 2047 AND 4097
+GROUP BY b.hero ORDER BY b.hero;
+----
+hero	stolen	last_tick
+Chinchopa	256	4093
+Invoker	257	4097
+Pudge	256	4090
+Riki	257	4096
+Rubick	257	4095
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+RESET dynamic_or_filter_threshold;
+
+statement ok
+RESET disabled_optimizers;

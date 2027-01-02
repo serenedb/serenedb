@@ -95,6 +95,7 @@ class RowSorter {
 
     size_t RoomFor(duckdb::ClientContext& context, size_t bytes) const;
     size_t SplitForOneReader(duckdb::ClientContext& context);
+    size_t ThreadsThatCollect(duckdb::ClientContext& context) const;
   };
 
   Merging StartMerge(size_t batch_rows, RowRange range);
@@ -175,9 +176,13 @@ class RowSorter {
   void AddPieces(Local& local);
   void MakeRoomToMerge();
 
-  std::optional<std::string> Bound() const;
+  std::optional<std::string> Bound() const {
+    return _known ? _known->Boundary().Key().Newest() : std::nullopt;
+  }
   std::optional<std::string> BoundToCut() const;
-  bool IsInside(uint64_t row, const std::string& bound) const;
+  bool IsInside(uint64_t row, const std::string& bound) const {
+    return _format.SortKeyOf(row) <= bound;
+  }
   template<typename RowOf>
   size_t RowsInside(const std::optional<std::string>& bound, size_t rows,
                     const RowOf& row_of) const;

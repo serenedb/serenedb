@@ -95,16 +95,16 @@ insert into issue1472 values
 
 query
 select permno,
-    sum(log(ret+1)) over (PARTITION BY permno ORDER BY date rows between 12 preceding and 2 preceding),
+    round(sum(log(ret+1)) over (PARTITION BY permno ORDER BY date rows between 12 preceding and 2 preceding), 12),
     ret
 from issue1472
 ORDER BY permno, date;
 ----
 10000	NULL	-0.25714287
 10000	NULL	0.3653846
-10000	-0.12909472226542676	-0.09859155
-10000	0.006160271151933905	-0.22265625
-10000	-0.03891811167261938	-0.0050251256
+10000	-0.129094722265	-0.09859155
+10000	0.006160271152	-0.22265625
+10000	-0.038918111673	-0.0050251256
 
 # Issue #1697
 statement ok

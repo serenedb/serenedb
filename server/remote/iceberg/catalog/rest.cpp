@@ -44,11 +44,12 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/secret/secret.hpp"
 #include "server/network/http/client_settings.hpp"
-#include "server/network/http/status_code.hpp"
+#include "server/network/http/status.hpp"
 #include "server/remote/cloud/command.hpp"
 #include "server/remote/cloud/gcp/credentials.hpp"
 #include "server/remote/iceberg/logging.hpp"
@@ -132,31 +133,14 @@ constexpr uint32_t AssumedOf(IcebergEndpoint endpoint) noexcept {
   }
 }
 
-void AppendParameter(std::string& query, std::string_view name,
-                     std::string_view value) {
-  absl::StrAppend(&query, query.empty() ? "" : "&", name, "=");
-  irs::aws::AppendUriEncoded(query, value, true);
-}
-
 std::string DescribeStatus(uint16_t status) {
-  return absl::StrCat(
-    "HTTP ", status, " (",
-    duckdb::HTTPStatusMessage(duckdb::ToHTTPStatusCode(status)), ")");
+  return absl::StrCat("HTTP ", status, " (",
+                      sdb::network::http::ReasonPhrase(status), ")");
 }
 
 int SqlStateOf(uint16_t status) noexcept {
-  switch (status) {
-    case 401:
-      return ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION;
-    case 403:
-      return ERRCODE_INSUFFICIENT_PRIVILEGE;
-    case 404:
-      return ERRCODE_UNDEFINED_OBJECT;
-    case 409:
-      return ERRCODE_T_R_SERIALIZATION_FAILURE;
-    default:
-      return ERRCODE_FDW_ERROR;
-  }
+  return status == 404 ? ERRCODE_UNDEFINED_OBJECT
+                       : sdb::network::http::ErrcodeOf(status);
 }
 
 std::optional<api::ErrorModel> ErrorOf(const irs::http::Response& response) {
@@ -166,11 +150,10 @@ std::optional<api::ErrorModel> ErrorOf(const irs::http::Response& response) {
   if (!document) {
     return std::nullopt;
   }
-  const auto root = document->GetRoot();
-  const auto error = root.GetMember("error");
-  if (!error.IsValid() || !error.GetMember("message").IsValid() ||
-      !error.GetMember("type").IsValid() ||
-      !error.GetMember("code").IsValid()) {
+  const auto& root = document->GetRoot();
+  const auto* error = root.Get("error");
+  if (!error || !error->Get("message") || !error->Get("type") ||
+      !error->Get("code")) {
     return std::nullopt;
   }
   return std::move(api::IcebergErrorResponse::FromJSON(root)._error);
@@ -214,14 +197,10 @@ Signer SignerOf(const IcebergSettings& settings, std::string_view host) {
 }
 
 irs::aws::Credentials SigningKeysOf(const duckdb::KeyValueSecret& secret) {
-  const auto text = [&](const char* name) {
-    const auto value = secret.TryGetValue(name);
-    return value.IsNull() ? std::string{} : value.ToString();
-  };
   return {
-    .access_key_id = text("key_id"),
-    .secret_access_key = text("secret"),
-    .session_token = text("session_token"),
+    .access_key_id = secret.Text("key_id"),
+    .secret_access_key = secret.Text("secret"),
+    .session_token = secret.Text("session_token"),
   };
 }
 
@@ -259,7 +238,7 @@ class OAuthTokens final : public irs::cloud::TokenSource {
       if (!_credentials.refresh_token.empty()) {
         try {
           return FetchIcebergToken(_credentials, _options);
-        } catch (const std::exception&) {
+        } catch (const irs::SqlError&) {
           _credentials.refresh_token.clear();
         }
       }
@@ -315,34 +294,26 @@ IcebergToken FetchIcebergToken(const IcebergCredentials& credentials,
   std::string body;
   std::string basic;
   if (credentials.refresh_token.empty()) {
-    AppendParameter(body, "grant_type", "client_credentials");
-    AppendParameter(
+    irs::url::AppendParameter(body, "grant_type", "client_credentials");
+    irs::url::AppendParameter(
       body, "scope",
       credentials.scope.empty() ? "PRINCIPAL_ROLE:ALL" : credentials.scope);
-    basic = absl::StrCat(
-      "Basic ", absl::Base64Escape(absl::StrCat(credentials.client_id, ":",
-                                                credentials.client_secret)));
+    basic = irs::http::BasicCredentials(credentials.client_id,
+                                        credentials.client_secret);
     headers.push_back({"Authorization", basic});
   } else {
-    AppendParameter(body, "grant_type", "refresh_token");
-    AppendParameter(body, "refresh_token", credentials.refresh_token);
-    AppendParameter(body, "client_id", credentials.client_id);
-    AppendParameter(body, "client_secret", credentials.client_secret);
+    irs::url::AppendParameter(body, "grant_type", "refresh_token");
+    irs::url::AppendParameter(body, "refresh_token", credentials.refresh_token);
+    irs::url::AppendParameter(body, "client_id", credentials.client_id);
+    irs::url::AppendParameter(body, "client_secret", credentials.client_secret);
     if (!credentials.scope.empty()) {
-      AppendParameter(body, "scope", credentials.scope);
+      irs::url::AppendParameter(body, "scope", credentials.scope);
     }
   }
   AddConfigured(credentials.headers, headers);
   const auto uri = WithScheme(credentials.server_uri, "http://");
-  const std::span<const char> whole{body};
   const auto response = irs::http::Fetch(
-    {
-      .method = Method::Post,
-      .url = uri,
-      .headers = headers,
-      .body = {&whole, 1},
-    },
-    options);
+    {.method = Method::Post, .url = uri, .headers = headers}, body, options);
   const auto refuse = [&](std::string_view reason) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                     ERR_MSG("Could not get token from ", uri, ": ", reason));
@@ -455,7 +426,8 @@ void IcebergRest::Connect(RemoteCall& call) {
     _base = absl::StrCat(_settings.uri, "/v1");
     IcebergRequest request{.path = "/config"};
     if (!_settings.warehouse.empty() && _settings.warehouse != ":") {
-      AppendParameter(request.query, "warehouse", _settings.warehouse);
+      irs::url::AppendParameter(request.query, "warehouse",
+                                _settings.warehouse);
     }
     const auto response = Send(call, request);
     if (response.status != 200) {
@@ -473,14 +445,14 @@ void IcebergRest::Connect(RemoteCall& call) {
     };
     if (const auto it = config.overrides.find("uri");
         it != config.overrides.end()) {
-      _base =
-        absl::StrCat(WithScheme(WithoutSlashes(it->second), "http://"), "/v1");
+      _base = absl::StrCat(
+        WithScheme(irs::url::WithoutSlashes(it->second), "http://"), "/v1");
     }
     if (const auto* prefix = property("prefix")) {
       const auto decoded = duckdb::StringUtil::URLDecode(*prefix);
       const auto append = [&](std::string_view part) {
         _base += '/';
-        irs::aws::AppendUriEncoded(_base, part, true);
+        irs::url::AppendEncoded(_base, part);
       };
       if (_settings.encode_entire_prefix || decoded != *prefix) {
         append(decoded);
@@ -508,15 +480,15 @@ void IcebergRest::Connect(RemoteCall& call) {
 
 std::string IcebergRest::SchemaPath(std::string_view schema) const {
   std::string path = "/namespaces/";
-  irs::aws::AppendUriEncoded(
-    path, absl::StrReplaceAll(schema, {{".", _separator}}), true);
+  irs::url::AppendEncoded(path,
+                          absl::StrReplaceAll(schema, {{".", _separator}}));
   return path;
 }
 
 std::string IcebergRest::PathOf(const RemotePath& object,
                                 std::string_view kind) const {
   auto path = absl::StrCat(SchemaPath(object.front()), "/", kind, "/");
-  irs::aws::AppendUriEncoded(path, object.back(), true);
+  irs::url::AppendEncoded(path, object.back());
   return path;
 }
 
@@ -554,8 +526,9 @@ irs::http::Response IcebergRest::Attempt(RemoteCall& call,
     hash = irs::aws::PayloadHash(body);
     const std::string_view payload_hash{hash.data(), hash.size()};
     std::string path;
-    irs::aws::AppendUriEncoded(
-      path, rest.substr(host.size(), rest.find('?') - host.size()), false);
+    irs::url::AppendEncoded(
+      path, rest.substr(host.size(), rest.find('?') - host.size()),
+      irs::url::kPathBytes);
     signature =
       irs::aws::Sign(keys,
                      {
@@ -569,12 +542,10 @@ irs::http::Response IcebergRest::Attempt(RemoteCall& call,
                        .service = signer.service,
                      },
                      absl::Now(), &_signing_keys);
-    headers.push_back({"x-amz-date", signature.Datetime()});
-    headers.push_back({"x-amz-content-sha256", payload_hash});
-    if (!keys.session_token.empty()) {
-      headers.push_back({"x-amz-security-token", keys.session_token});
-    }
-    headers.push_back({"Authorization", signature.authorization});
+    signature.AddHeaders(keys, payload_hash,
+                         [&](std::string_view name, std::string_view value) {
+                           headers.push_back({name, value});
+                         });
   } else if (token) {
     authorization = absl::StrCat("Bearer ", token->value);
     headers.push_back({"Authorization", authorization});
@@ -642,7 +613,7 @@ std::unique_ptr<duckdb::JSONDocument> IcebergRest::Parse(
       ERR_DETAIL("The request was ", irs::http::MethodName(request.method), " ",
                  UrlOf(request), "."));
   }
-  if (document->GetRoot().GetMember("error").IsValid()) {
+  if (document->GetRoot().Get("error")) {
     ThrowRefused(call, request, response);
   }
   return document;
@@ -652,7 +623,7 @@ void IcebergRest::ThrowRefused(const RemoteCall& call,
                                const IcebergRequest& request,
                                const irs::http::Response& response) const {
   THROW_SQL_ERROR(
-    ERR_CODE(SqlStateOf(response.status)),
+    ERR_REMOTE(), ERR_CODE(SqlStateOf(response.status)),
     ERR_MSG("server \"", call.server.header.name, "\" answered with ",
             DescribeStatus(response.status), ": ", ReasonOf(response)),
     ERR_DETAIL("The request was ", irs::http::MethodName(request.method), " ",
@@ -667,7 +638,7 @@ bool IcebergRest::ForEachPage(RemoteCall& call, IcebergRequest request,
   do {
     request.query.clear();
     if (!token.empty()) {
-      AppendParameter(request.query, "pageToken", token);
+      irs::url::AppendParameter(request.query, "pageToken", token);
     }
     absl::StrAppend(&request.query,
                     request.query.empty() || fixed.empty() ? "" : "&", fixed);
@@ -698,8 +669,8 @@ bool IcebergRest::Schemas(RemoteCall& call, std::string_view parent,
   duckdb::StackDepth::Check();
   IcebergRequest request{.path = "/namespaces"};
   if (!parent.empty()) {
-    AppendParameter(request.query, "parent",
-                    absl::StrReplaceAll(parent, {{".", _separator}}));
+    irs::url::AppendParameter(request.query, "parent",
+                              absl::StrReplaceAll(parent, {{".", _separator}}));
   }
   std::vector<std::string> names;
   bool complete = ForEachPage<api::ListNamespacesResponse>(
@@ -801,7 +772,7 @@ bool IcebergRest::MaySendName(RemoteCall& call, const RemotePath& object,
   bool listed = false;
   const bool complete =
     Names(call, object.front(), kind,
-          [&](std::string name) { listed |= name == object.back(); });
+          [&](const std::string& name) { listed |= name == object.back(); });
   return listed || !complete;
 }
 
@@ -831,7 +802,7 @@ std::vector<api::StorageCredential> IcebergRest::Keys(RemoteCall& call,
     .path = absl::StrCat(PathOf(table, "tables"), "/credentials"),
   };
   if (!plan.empty()) {
-    AppendParameter(request.query, "planId", plan);
+    irs::url::AppendParameter(request.query, "planId", plan);
   }
   const auto response = Send(call, request);
   if (response.status != 200) {
@@ -885,7 +856,7 @@ IcebergOutcome IcebergRest::Change(RemoteCall& call, IcebergRequest request,
     return IcebergOutcome::Conflict;
   }
   THROW_SQL_ERROR(
-    ERR_CODE(SqlStateOf(response.status)),
+    ERR_REMOTE(), ERR_CODE(SqlStateOf(response.status)),
     ERR_MSG("Failed to commit Iceberg transaction: server \"",
             call.server.header.name, "\" answered with ", reason),
     ERR_DETAIL("The request was ", irs::http::MethodName(request.method), " ",

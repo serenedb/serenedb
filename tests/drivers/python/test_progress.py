@@ -19,6 +19,7 @@ import uuid
 import psycopg
 import psycopg2
 import pytest
+from fake_s3 import FakeS3
 from spec_loader import conn_kwargs
 
 RUN = uuid.uuid4().hex[:10]
@@ -183,11 +184,11 @@ def fault(obs, name: str, enabled: bool):
     if not enabled:
         yield
         return
-    obs.execute(f"SET sdb_faults = '{name}'")
+    obs.execute(f"SET GLOBAL sdb_faults = '{name}'")
     try:
         yield
     finally:
-        obs.execute(f"SET sdb_faults = '-{name}'")
+        obs.execute(f"SET GLOBAL sdb_faults = '-{name}'")
 
 
 def relid_of(obs, table: str) -> int:
@@ -594,3 +595,28 @@ def test_replanned_statement_starts_once(obs):
             assert c.execute(probe).fetchone() == ("active", True, True)
         finally:
             obs.execute(f"DROP TABLE replan_{RUN}")
+
+
+def test_expected_files_of_a_store():
+    """The rows of read_text are the files that are expected while folders and pages are still to be listed."""
+    keys = [f"even/{folder}/{i}.txt" for folder in "abc" for i in range(520)]
+    keys += [f"deep/{i}/x/f.txt" for i in range(660)]
+    keys += [f"flat/{i}.txt" for i in range(3300)]
+    keys += ["first/a/", *(f"first/a/{i}.txt" for i in range(600))]
+    keys += [f"first/b{i}/" for i in range(100, 1099)]
+    bucket = f"b{RUN}"
+    with FakeS3() as fake, psycopg.connect(**conn_kwargs(),
+                                           autocommit=True) as conn:
+        for key in keys:
+            fake.replace(bucket, key, b"1")
+        conn.execute(
+            f"CREATE TEMPORARY SECRET {bucket} (TYPE s3, KEY_ID 'k', SECRET 's', "
+            f"ENDPOINT '{fake.endpoint}', URL_STYLE 'path', USE_SSL false, "
+            f"SCOPE 's3://{bucket}')")
+        for pattern, files in (("even/*/*.txt", 1040), ("deep/*/x/*.txt", 660),
+                               ("deep/**/*.txt", 660), ("flat/*.txt", 2000),
+                               ("first/*/*.txt", 1200)):
+            plan = conn.execute(
+                "EXPLAIN (FORMAT compact) SELECT filename "
+                f"FROM read_text('s3://{bucket}/{pattern}')").fetchall()
+            assert f"READ_TEXT (est={files})" in plan[0][0], (pattern, plan)

@@ -27,7 +27,6 @@
 #include <variant>
 #include <vector>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -44,6 +43,7 @@
 #include "server/planner/routine.hpp"
 #include "server/remote/source.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -85,6 +85,12 @@ std::vector<ResultColumn> OutputsOf(const FunctionDefinition& function) {
 
 void TakeAttributes(Binder& binder, const FunctionAttributes& given,
                     FunctionDefinition& definition) {
+  if (definition.type == FunctionDefinition::Type::Procedure &&
+      (given.volatility || given.strict || given.cost || given.rows ||
+       given.parallel || given.leakproof)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+                    ERR_MSG("invalid attribute in procedure definition"));
+  }
   definition.volatility = given.volatility.value_or(definition.volatility);
   definition.strict = given.strict.value_or(definition.strict);
   definition.security_definer =
@@ -198,7 +204,7 @@ class FunctionMaker final {
       return;
     }
     if (_parsed.returns_table) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("OUT and INOUT arguments aren't allowed in "
                               "TABLE functions"));
     }
@@ -259,7 +265,7 @@ class FunctionMaker final {
     const bool checked = std::visit(
       absl::Overload{
         [&](std::string_view) {
-          return Settings::Get<"check_function_bodies", bool>(_binder.context);
+          return Settings::Get<CheckFunctionBodiesSetting>(_binder.context);
         },
         [&](const std::shared_ptr<const ParsedExpression>& body) {
           _definition->body = Stored(view, *body);
@@ -350,11 +356,6 @@ BoundStatement BindAlterFunction(Binder& binder, AlterFunctionInfo& info) {
   }
   auto definition = std::make_shared<FunctionDefinition>(
     found.object->As<FunctionDefinition>());
-  if (definition->type == FunctionDefinition::Type::Procedure &&
-      (info.attributes.volatility || info.attributes.strict)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
-                    ERR_MSG("invalid attribute in procedure definition"));
-  }
   TakeAttributes(binder, info.attributes, *definition);
   return BindRedefine(binder, kCommand, *found.object, std::move(definition));
 }

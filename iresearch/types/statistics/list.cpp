@@ -11,8 +11,12 @@
 
 #include "iresearch/types/statistics/list.hpp"
 
+#include <ranges>
+
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/vector/list.hpp"
@@ -54,13 +58,17 @@ template<typename TYPE>
 BaseStatistics ElementStats<TYPE>::FromConstant(const Value& input) {
   using ElementsValue =
     std::conditional_t<std::is_same_v<TYPE, ListType>, ListValue, ArrayValue>;
-  auto result = CreateEmpty(input.type());
-  if (!input.IsNull()) {
-    auto& child_stats = GetChildStats(result);
-    for (const auto& element : ElementsValue::GetChildren(input)) {
-      child_stats.Merge(BaseStatistics::FromConstant(element));
-    }
+  if (input.IsNull() || ElementsValue::GetChildren(input).empty()) {
+    return CreateEmpty(input.type());
   }
+  const auto& elements = ElementsValue::GetChildren(input);
+  auto child_stats = BaseStatistics::FromConstant(elements.front());
+  for (const auto& element : elements | std::views::drop(1)) {
+    child_stats.Merge(BaseStatistics::FromConstant(element));
+  }
+  child_stats.SetDistinctCount(0);
+  auto result = BaseStatistics::FromChildStats(input.type(), {&child_stats, 1});
+  result.InitializeEmpty();
   return result;
 }
 
@@ -76,9 +84,10 @@ template<typename TYPE>
 const BaseStatistics& ElementStats<TYPE>::GetChildStats(
   const BaseStatistics& stats) {
   if (stats.GetStatsType() != ELEMENT_STATS<TYPE>) {
-    throw InternalException(
-      "GetChildStats called on stats that is not %s",
-      std::is_same_v<TYPE, ListType> ? "a list" : "an array");
+    constexpr bool kIsList = std::is_same_v<TYPE, ListType>;
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("GetChildStats called on stats that is not ",
+                            kIsList ? "a list" : "an array"));
   }
   D_ASSERT(stats.child_stats);
   return stats.child_stats[0];
@@ -148,31 +157,16 @@ template struct ElementStats<ArrayType>;
 void ListStats::Verify(const BaseStatistics& stats, const Vector& vector,
                        const SelectionVector& sel, idx_t count) {
   auto& child_stats = ListStats::GetChildStats(stats);
-  const auto& child_entry = ListVector::GetChild(vector);
-  auto entries = vector.Values<list_entry_t>();
+  const Vector selected(vector, sel, count);
+  UnifiedVectorFormat lists;
+  selected.ToUnifiedFormat(lists);
 
-  idx_t total_list_count = 0;
-  for (idx_t i = 0; i < count; i++) {
-    auto idx = sel.get_index(i);
-    auto entry = entries[idx];
-    if (entry.IsValid()) {
-      total_list_count += entry.GetValue().length;
-    }
-  }
-  SelectionVector list_sel(total_list_count);
-  idx_t list_count = 0;
-  for (idx_t i = 0; i < count; i++) {
-    auto idx = sel.get_index(i);
-    auto entry = entries[idx];
-    if (entry.IsValid()) {
-      auto list = entry.GetValue();
-      for (idx_t list_idx = 0; list_idx < list.length; list_idx++) {
-        list_sel.set_index(list_count++, list.offset + list_idx);
-      }
-    }
-  }
-
-  child_stats.Verify(child_entry, list_sel, list_count);
+  const auto elements =
+    ListVector::ElementsOf(ListVector::GetChild(vector),
+                           UnifiedVectorFormat::GetData<list_entry_t>(lists),
+                           VectorRows(lists), 0, count);
+  child_stats.Verify(elements, *FlatVector::IncrementalSelectionVector(),
+                     elements.size());
 }
 
 }  // namespace duckdb

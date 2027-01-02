@@ -26,8 +26,7 @@
 #include "server/function/builtin/loader.hpp"
 #include "server/function/table_function.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 
 TableFunction ReadArrowStreamFunction() {
   return TableFunctionMultiFileWrapper::CreateFunction(
@@ -45,5 +44,4 @@ void RegisterReadArrowStream(BuiltinFunctions& loader) {
   loader.AddFunction(std::move(single_file_set));
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

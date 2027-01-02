@@ -30,7 +30,6 @@
 #include "iresearch/search/probe/make.hpp"
 #include "iresearch/search/probe/plan.hpp"
 #include "iresearch/search/probe/posting_scored.hpp"
-#include "iresearch/search/probe/single_posting.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 
 namespace irs::probe {
@@ -44,47 +43,24 @@ Node::ptr MakePostingDocs(const detail::PostingClause& posting,
     });
 }
 
-namespace {
-
-Node::ptr MakeSinglePostingScored(const detail::PostingClause& posting,
-                                  const SegmentView& segment,
-                                  const detail::ScoreRecipe& recipe) {
-  const auto& meta = posting.state.cookie;
-  SDB_ASSERT(meta.docs_count == 1);
-  SDB_ASSERT(posting.state.reader != nullptr);
-  const auto doc = meta.first;
-  const auto value =
-    posting.stats.stats != nullptr
-      ? detail::SingleDocScore(segment, *posting.state.reader, doc, meta.freq,
-                               recipe.Args(posting.stats, posting.boost))
-      : score_t{0};
-  using Node = ConstantScored<InlinePostingDocs>;
-  return std::make_unique<Impl<Node>>(value, meta);
-}
-
-}  // namespace
-
 Node::ptr MakePostingScored(const detail::PostingClause& posting,
                             const SegmentView& segment,
                             const detail::ScoreRecipe& recipe) {
   const auto& meta = posting.state.cookie;
   SDB_ASSERT(meta.docs_count != 0);
-  if (meta.docs_count == 1) {
-    return MakeSinglePostingScored(posting, segment, recipe);
-  }
-  SDB_ASSERT(posting.state.reader != nullptr);
-  const auto& own = *posting.state.reader;
-  const auto scores = posting.stats.stats != nullptr;
-  if (scores) {
-    if (const auto value = detail::ConstantOf(
-          segment, own, recipe.Args(posting.stats, posting.boost))) {
+  const auto args = recipe.Args(posting.stats, posting.boost);
+  const bool scores = args.stats;
+  if (scores || meta.docs_count == 1) {
+    if (const auto constant = detail::ConstantOf(segment, posting, args)) {
       return ResolvePostingDocs<Node::ptr>(
-        posting, [&]<typename Leaf>(auto&&... args) -> Node::ptr {
+        posting, [&]<typename Leaf>(auto&&... rest) -> Node::ptr {
           return std::make_unique<Impl<ConstantScored<Leaf>>>(
-            *value, std::forward<decltype(args)>(args)...);
+            *constant, std::forward<decltype(rest)>(rest)...);
         });
     }
   }
+  SDB_ASSERT(posting.state.reader);
+  const auto& own = *posting.state.reader;
   return Resolve(detail::DocOf(own), [&]<typename Input> -> Node::ptr {
     if (!scores) {
       using Leaf = detail::PlainProbeScored<Input>;
@@ -92,9 +68,8 @@ Node::ptr MakePostingScored(const detail::PostingClause& posting,
         meta, detail::DocOf(own), detail::LayoutOf(own), detail::BoundsOf(own));
     }
     using Leaf = detail::PostingProbeScored<Input>;
-    return std::make_unique<Impl<Leaf>>(
-      meta, detail::DocOf(own), segment, own,
-      recipe.Args(posting.stats, posting.boost));
+    return std::make_unique<Impl<Leaf>>(meta, detail::DocOf(own), segment, own,
+                                        args);
   });
 }
 

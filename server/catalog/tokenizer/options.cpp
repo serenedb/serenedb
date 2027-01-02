@@ -41,46 +41,43 @@ void CheckFileExists(std::string_view option, std::string_view path) {
 
 namespace {
 
-template<typename Enum>
-void CheckEnumValue(std::string_view option, std::string_view value,
-                    const OptionInfo& info) {
-  if (!magic_enum::enum_cast<Enum>(value, magic_enum::case_insensitive)) {
+void CheckAtLeast(int minimum, std::string_view option, int value,
+                  const OptionInfo& info) {
+  if (value < minimum) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("invalid value in \"", option, "\" parameter"),
+                    ERR_MSG("\"", option, "\" must be at least ", minimum),
                     ERR_HINT(info.description));
   }
 }
 
 }  // namespace
 
-void CheckCase(std::string_view option, std::string_view value) {
-  CheckEnumValue<irs::Case>(option, value, kCase);
+void CheckCase(std::string_view /*option*/, std::string_view value) {
+  CheckEnumValue<irs::Case>(value, kCase);
 }
 
-void CheckNormCase(std::string_view option, std::string_view value) {
+void CheckNormCase(std::string_view /*option*/, std::string_view value) {
   if (absl::EqualsIgnoreCase(value, kFoldCase)) {
     return;
   }
-  CheckEnumValue<irs::Case>(option, value, kNormCase);
+  CheckEnumValue<irs::Case>(value, kNormCase);
 }
 
-void CheckForm(std::string_view option, std::string_view value) {
-  CheckEnumValue<irs::analysis::NormForm>(option, value, kForm);
+void CheckForm(std::string_view /*option*/, std::string_view value) {
+  CheckEnumValue<irs::analysis::NormForm>(value, kForm);
 }
 
-void CheckInputType(std::string_view option, std::string_view value) {
-  CheckEnumValue<irs::analysis::NGramTokenizer::InputType>(option, value,
-                                                           kInputType);
+void CheckInputType(std::string_view /*option*/, std::string_view value) {
+  CheckEnumValue<irs::analysis::NGramTokenizer::InputType>(value, kInputType);
 }
 
-void CheckMode(std::string_view option, std::string_view value) {
-  CheckEnumValue<irs::analysis::NGramTokenizer::NGramMode>(option, value,
-                                                           kMode);
+void CheckMode(std::string_view /*option*/, std::string_view value) {
+  CheckEnumValue<irs::analysis::NGramTokenizer::NGramMode>(value, kMode);
 }
 
-void CheckNonAlphaBreak(std::string_view option, std::string_view value) {
+void CheckNonAlphaBreak(std::string_view /*option*/, std::string_view value) {
   CheckEnumValue<irs::analysis::SplitByNonAlphaTokenizer::Options::Chars>(
-    option, value, kNonAlphaBreak);
+    value, kNonAlphaBreak);
 }
 
 void CheckThreshold(std::string_view option, double value) {
@@ -103,19 +100,11 @@ void CheckTemplate(std::string_view /*option*/, std::string_view value) {
 }
 
 void CheckMaxNGramLength(std::string_view option, int value) {
-  if (value < 3) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("\"", option, "\" must be at least 3"),
-                    ERR_HINT(kMaxNGramLength.description));
-  }
+  CheckAtLeast(3, option, value, kMaxNGramLength);
 }
 
 void CheckMinNGramLength(std::string_view option, int value) {
-  if (value < 3) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("\"", option, "\" must be at least 3"),
-                    ERR_HINT(kMinNGramLength.description));
-  }
+  CheckAtLeast(3, option, value, kMinNGramLength);
 }
 
 void CheckLength(std::string_view option, int value) {
@@ -133,11 +122,7 @@ void CheckShingleSize(std::string_view option, int value) {
 }
 
 void CheckNGramSize(std::string_view option, int value) {
-  if (value < 2) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("\"", option, "\" must be at least 2"),
-                    ERR_HINT(kNGramSize.description));
-  }
+  CheckAtLeast(2, option, value, kNGramSize);
 }
 
 }  // namespace sdb::pg::tokenizer_options

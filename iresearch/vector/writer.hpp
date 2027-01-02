@@ -11,10 +11,12 @@
 
 #pragma once
 
+#include <exception>
 #include <tuple>
 #include <utility>
 
 #include "iresearch/types/string_heap.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/vector/flat.hpp"
 
 namespace duckdb {
@@ -47,7 +49,7 @@ struct VectorWriter {
   }
   ~VectorWriter() {
     // ensure that all values we said we were going to write have been written
-    D_ASSERT(Exception::UncaughtException() || current_idx == count);
+    D_ASSERT(std::uncaught_exceptions() > 0 || current_idx == count);
   }
 
   void WriteValue(const T& value) {
@@ -100,7 +102,7 @@ struct VectorWriter<string_t> {
     other.count = other.current_idx;
   }
   ~VectorWriter() {
-    D_ASSERT(Exception::UncaughtException() || current_idx == count);
+    D_ASSERT(std::uncaught_exceptions() > 0 || current_idx == count);
   }
 
   const string_t& WriteValue(string_t val) {
@@ -108,13 +110,13 @@ struct VectorWriter<string_t> {
     return data[current_idx - 1];
   }
 
-  inline void WriteStringRef(string_t val) {
+  void WriteStringRef(string_t val) {
     D_ASSERT(current_idx < count);
     data[current_idx] = val;
     current_idx++;
   }
 
-  inline void WriteNull() {
+  void WriteNull() {
     D_ASSERT(current_idx < count);
     validity.SetInvalid(current_idx);
     current_idx++;
@@ -170,7 +172,7 @@ struct VectorWriter<VectorStructType<Args...>> {
       children(MakeChildren(vector, count, offset,
                             std::index_sequence_for<Args...>{})) {}
   ~VectorWriter() {
-    D_ASSERT(Exception::UncaughtException() || current_idx == count);
+    D_ASSERT(std::uncaught_exceptions() > 0 || current_idx == count);
   }
 
   //! Write a NULL for this struct row. Also writes NULL to every child so all
@@ -310,7 +312,7 @@ struct VectorWriter<VectorListType<T>> {
     other.count = other.current_idx;
   }
   ~VectorWriter() {
-    D_ASSERT(Exception::UncaughtException() || current_idx == count);
+    D_ASSERT(std::uncaught_exceptions() > 0 || current_idx == count);
   }
 
   void WriteNull() {
@@ -372,11 +374,7 @@ class DynamicListWriter {
  public:
   DynamicListWriter(VectorWriter<VectorListType<T>>& parent, idx_t row_idx,
                     idx_t base_offset)
-    : parent(parent),
-      row_idx(row_idx),
-      base_offset(base_offset),
-      capacity(INITIAL_CAPACITY),
-      current_idx(0) {
+    : parent(parent), row_idx(row_idx), base_offset(base_offset) {
     VectorWriterReserveList(parent.list_vec, base_offset + capacity);
     VectorWriterSetListSize(parent.list_vec, base_offset + capacity);
     new (&child_writer)
@@ -421,8 +419,8 @@ class DynamicListWriter {
   VectorWriter<VectorListType<T>>& parent;
   idx_t row_idx;
   idx_t base_offset;
-  idx_t capacity;
-  idx_t current_idx;
+  idx_t capacity{INITIAL_CAPACITY};
+  idx_t current_idx{0};
   // stored via union so the writer's lifetime is managed manually -- it must
   // be destroyed and reconstructed when the underlying buffer is reallocated.
   union {
@@ -465,7 +463,7 @@ struct VectorWriter<list_entry_t> {
     other.count = other.current_idx;
   }
   ~VectorWriter() {
-    D_ASSERT(Exception::UncaughtException() || current_idx == count);
+    D_ASSERT(std::uncaught_exceptions() > 0 || current_idx == count);
   }
 
   void WriteValue(const list_entry_t& value) {
@@ -523,10 +521,7 @@ class DynamicListAppender {
  public:
   DynamicListAppender(VectorWriter<list_entry_t>& parent, idx_t row_idx,
                       idx_t base_offset)
-    : parent(parent),
-      row_idx(row_idx),
-      base_offset(base_offset),
-      current_length(0) {}
+    : parent(parent), row_idx(row_idx), base_offset(base_offset) {}
   DynamicListAppender(const DynamicListAppender&) = delete;
   DynamicListAppender(DynamicListAppender&&) = delete;
   ~DynamicListAppender() {  // NOLINT(bugprone-exception-escape): writer
@@ -550,25 +545,11 @@ class DynamicListAppender {
     current_length += copy_count;
   }
 
-  //! Append `count` NULL elements to the list under construction. Used to pad a
-  //! list to a target length when no source value is available. Goes through
-  //! FlatVector::SetNull so NULL propagates correctly to struct/array children.
-  void AppendNulls(idx_t count) {
-    const idx_t target_offset = base_offset + current_length;
-    VectorWriterReserveList(parent.list_vec, target_offset + count);
-    VectorWriterSetListSize(parent.list_vec, target_offset + count);
-    Vector& child_vec = VectorWriterGetListChild(parent.list_vec);
-    for (idx_t i = 0; i < count; i++) {
-      FlatVector::SetNull(child_vec, target_offset + i, true);
-    }
-    current_length += count;
-  }
-
  private:
   VectorWriter<list_entry_t>& parent;
   idx_t row_idx;
   idx_t base_offset;
-  idx_t current_length;
+  idx_t current_length{0};
 };
 
 inline DynamicListAppender VectorWriter<list_entry_t>::WriteDynamicList() {
@@ -615,9 +596,9 @@ struct VectorScatterWriter<string_t> {
     string_t& operator=(string_t val) {
       return data[idx] = val.IsInlined() ? val : writer.GetHeap().CopyBlob(val);
     }
-    inline char* GetDataWriteable() { return data[idx].GetDataWriteable(); }
-    inline void Finalize() { data[idx].Finalize(); }
-    inline std::string GetString() { return data[idx].GetString(); }
+    char* GetDataWriteable() { return data[idx].GetDataWriteable(); }
+    void Finalize() { data[idx].Finalize(); }
+    std::string GetString() { return data[idx].GetString(); }
 
     operator string_t() const {  // NOLINT: allow implicit conversion
       return data[idx];
@@ -631,9 +612,9 @@ struct VectorScatterWriter<string_t> {
 
   explicit VectorScatterWriter(Vector& vector);
 
-  inline void SetInvalid(idx_t idx) { validity.SetInvalid(idx); }
+  void SetInvalid(idx_t idx) { validity.SetInvalid(idx); }
 
-  inline StringElement operator[](idx_t idx) {
+  StringElement operator[](idx_t idx) {
     return StringElement(*this, data, idx);
   }
 

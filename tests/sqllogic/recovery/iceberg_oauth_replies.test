@@ -1,0 +1,202 @@
+control substitution on
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+PREPARE issue AS COPY (
+  SELECT encode(json_object('/v1/oauth/tokens', json_object(
+    'client_credentials', json_array($1::INTEGER, $2::JSON),
+    'refresh_token', json('[400,{"error":"invalid_grant","error_description":"hook missed"}]')
+  ))::VARCHAR)
+) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+statement ok
+EXECUTE issue(200, '{
+  "access_token":"fresh-meat","token_type":"BeArEr","expires_in":3600,
+  "issued_token_type":"urn:ietf:params:oauth:token-type:access_token",
+  "refresh_token":"another-hook","scope":"mid"
+}');
+
+statement ok
+CREATE SECRET pudge (TYPE ICEBERG, URI '${url}', CLIENT_ID 'Pudge', CLIENT_SECRET 'meat', OAUTH2_SCOPE 'mid');
+
+statement ok
+SET iceberg_test_force_token_expiry = true;
+
+statement ok
+ATTACH '' AS radiant (TYPE ICEBERG, SECRET pudge);
+
+query
+SELECT schema_name FROM sdb_schemas() WHERE database_name = 'radiant' ORDER BY schema_name;
+----
+schema_name
+db
+
+statement ok
+DETACH radiant;
+
+statement ok
+RESET iceberg_test_force_token_expiry;
+
+statement ok
+DROP SECRET pudge;
+
+statement error
+CREATE SECRET missed (TYPE ICEBERG, URI '${url}', CLIENT_ID 'Pudge', CLIENT_SECRET 'meat',
+                      OAUTH2_GRANT_TYPE 'refresh_token', REFRESH_TOKEN 'another-hook');
+----
+db error: ERROR: OAuth2 token request failed: invalid_grant - hook missed
+DETAIL: http://127.0.0.1:<slt:ignore>/v1/oauth/tokens answered with HTTP 400 (Bad Request)
+
+
+statement ok
+EXECUTE issue(400, '{"error":"invalid_scope","error_description":"pord weather","error_uri":"https://example.invalid/mid"}');
+
+statement error
+CREATE SECRET missed (TYPE ICEBERG, URI '${url}', CLIENT_ID 'Pudge', CLIENT_SECRET 'meat');
+----
+db error: ERROR: OAuth2 token request failed: invalid_scope - pord weather
+DETAIL: http://127.0.0.1:<slt:ignore>/v1/oauth/tokens answered with HTTP 400 (Bad Request), see https://example.invalid/mid
+
+
+statement ok
+EXECUTE issue(401, '{"error":"invalid_client"}');
+
+statement error
+CREATE SECRET missed (TYPE ICEBERG, URI '${url}', CLIENT_ID 'Pudge', CLIENT_SECRET 'meat');
+----
+db error: ERROR: OAuth2 token request failed: invalid_client
+DETAIL: http://127.0.0.1:<slt:ignore>/v1/oauth/tokens answered with HTTP 401 (Unauthorized)
+
+
+statement ok
+EXECUTE issue(400, '{"weather":"pord"}');
+
+statement error
+CREATE SECRET missed (TYPE ICEBERG, URI '${url}', CLIENT_ID 'Pudge', CLIENT_SECRET 'meat');
+----
+db error: ERROR: Could not get token from http://127.0.0.1:<slt:ignore>/v1/oauth/tokens: HTTP 400 (Bad Request) - {"weather": "pord"}
+
+
+statement ok
+EXECUTE issue(400, '{"error":false}');
+
+statement error
+CREATE SECRET missed (TYPE ICEBERG, URI '${url}', CLIENT_ID 'Pudge', CLIENT_SECRET 'meat');
+----
+db error: ERROR: Could not get token from http://127.0.0.1:<slt:ignore>/v1/oauth/tokens: HTTP 400 (Bad Request) - {"error": false}
+
+
+statement ok
+EXECUTE issue(400, '{"error":"invalid_grant","error_description":false}');
+
+statement error
+CREATE SECRET missed (TYPE ICEBERG, URI '${url}', CLIENT_ID 'Pudge', CLIENT_SECRET 'meat');
+----
+db error: ERROR: Could not get token from http://127.0.0.1:<slt:ignore>/v1/oauth/tokens: HTTP 400 (Bad Request) - {"error": "invalid_grant", "error_description": false}
+
+
+statement ok
+EXECUTE issue(400, '{"error":"invalid_grant","error_uri":false}');
+
+statement error
+CREATE SECRET missed (TYPE ICEBERG, URI '${url}', CLIENT_ID 'Pudge', CLIENT_SECRET 'meat');
+----
+db error: ERROR: Could not get token from http://127.0.0.1:<slt:ignore>/v1/oauth/tokens: HTTP 400 (Bad Request) - {"error": "invalid_grant", "error_uri": false}
+
+
+statement ok
+EXECUTE issue(200, '{"access_token":"Pudge","token_type":"Chinchopa"}');
+
+statement error
+CREATE SECRET missed (TYPE ICEBERG, URI '${url}', CLIENT_ID 'Pudge', CLIENT_SECRET 'meat');
+----
+db error: ERROR: Could not get token from http://127.0.0.1:<slt:ignore>/v1/oauth/tokens: tokens of type "Chinchopa" are not supported, only "bearer"
+
+
+statement ok
+EXECUTE issue(200, '{"token_type":"bearer"}');
+
+statement error
+CREATE SECRET missed (TYPE ICEBERG, URI '${url}', CLIENT_ID 'Pudge', CLIENT_SECRET 'meat');
+----
+db error: ERROR: OAuthTokenResponse required property 'access_token' is missing
+
+
+statement ok
+EXECUTE issue(200, '{"access_token":"Pudge"}');
+
+statement error
+CREATE SECRET missed (TYPE ICEBERG, URI '${url}', CLIENT_ID 'Pudge', CLIENT_SECRET 'meat');
+----
+db error: ERROR: OAuthTokenResponse required property 'token_type' is missing
+
+
+statement ok
+EXECUTE issue(200, '{"access_token":false,"token_type":"bearer"}');
+
+statement error
+CREATE SECRET missed (TYPE ICEBERG, URI '${url}', CLIENT_ID 'Pudge', CLIENT_SECRET 'meat');
+----
+db error: ERROR: OAuthTokenResponse property 'access_token' is not of type 'string', found JSON type 2 instead
+
+
+statement ok
+EXECUTE issue(200, '{"access_token":"Pudge","token_type":false}');
+
+statement error
+CREATE SECRET missed (TYPE ICEBERG, URI '${url}', CLIENT_ID 'Pudge', CLIENT_SECRET 'meat');
+----
+db error: ERROR: OAuthTokenResponse property 'token_type' is not of type 'string', found JSON type 2 instead
+
+
+statement ok
+EXECUTE issue(200, '{"access_token":"Pudge","token_type":"bearer","expires_in":"soon"}');
+
+statement error
+CREATE SECRET missed (TYPE ICEBERG, URI '${url}', CLIENT_ID 'Pudge', CLIENT_SECRET 'meat');
+----
+db error: ERROR: OAuthTokenResponse property 'expires_in_tmp' is not of type 'integer', found JSON type 6 instead
+
+
+statement ok
+EXECUTE issue(200, '{"access_token":"Pudge","token_type":"bearer","issued_token_type":false}');
+
+statement error
+CREATE SECRET missed (TYPE ICEBERG, URI '${url}', CLIENT_ID 'Pudge', CLIENT_SECRET 'meat');
+----
+db error: ERROR: TokenType property 'value' is not of type 'string', found JSON type 2 instead
+
+
+statement ok
+EXECUTE issue(200, '{"access_token":"Pudge","token_type":"bearer","refresh_token":false}');
+
+statement error
+CREATE SECRET missed (TYPE ICEBERG, URI '${url}', CLIENT_ID 'Pudge', CLIENT_SECRET 'meat');
+----
+db error: ERROR: OAuthTokenResponse property 'refresh_token_tmp' is not of type 'string', found JSON type 2 instead
+
+
+statement ok
+EXECUTE issue(200, '{"access_token":"Pudge","token_type":"bearer","scope":false}');
+
+statement error
+CREATE SECRET missed (TYPE ICEBERG, URI '${url}', CLIENT_ID 'Pudge', CLIENT_SECRET 'meat');
+----
+db error: ERROR: OAuthTokenResponse property 'scope_tmp' is not of type 'string', found JSON type 2 instead
+
+
+statement ok
+DEALLOCATE issue;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

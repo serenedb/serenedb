@@ -12,39 +12,26 @@
 #include "server/remote/iceberg/metadata/column_definition.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/match.h>
-#include <absl/strings/str_cat.h>
-#include <absl/strings/str_split.h>
-#include <fast_float/fast_float.h>
+#include <absl/strings/escaping.h>
 
 #include <utility>
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/types/decimal.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/value_operations.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/formats/field_ids.hpp"
 #include "server/formats/multi_file/data.hpp"
-#include "server/remote/iceberg/constants.hpp"
 #include "server/remote/iceberg/metadata/type.hpp"
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
 // https://iceberg.apache.org/spec/#schemas
-
-//! Hexadecimal values are given without the proper escape sequences, so we add
-//! them, for simplicity of conversion
-static std::string AddEscapesToBlob(std::string_view hexadecimal_string) {
-  std::string result;
-  D_ASSERT(hexadecimal_string.size() % 2 == 0);
-  for (idx_t i = 0; i < hexadecimal_string.size() / 2; i++) {
-    absl::StrAppend(&result, "\\x", hexadecimal_string.substr(i * 2, 2));
-  }
-  return result;
-}
 
 Value IcebergColumnDefinition::ParsePrimitiveValue(
   const LogicalType& type,
@@ -54,8 +41,9 @@ Value IcebergColumnDefinition::ParsePrimitiveValue(
     return Value(type);
   }
   if (type.IsNested() && type.id() != LogicalTypeId::STRUCT) {
-    throw InvalidConfigurationException(
-      "Can't parse default value for nested type (%s)", type.ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Can't parse default value for nested type (",
+                            type.ToString(), ")"));
   }
 
   switch (type.id()) {
@@ -106,145 +94,22 @@ Value IcebergColumnDefinition::ParsePrimitiveValue(
       return Value(default_value.string_type_value->value).DefaultCastAs(type);
     }
     case LogicalTypeId::BLOB: {
+      std::string bytes;
       if (!default_value.binary_type_value ||
-          default_value.binary_type_value->value.size() % 2 != 0) {
+          !absl::HexStringToBytes(default_value.binary_type_value->value,
+                                  &bytes)) {
         break;
       }
-      return Value::BLOB(
-        AddEscapesToBlob(default_value.binary_type_value->value));
+      return Value::BLOB_RAW(std::move(bytes));
     }
     default:
-      throw NotImplementedException(
-        "ParsePrimitiveValue not implemented for type: %s", type.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("ParsePrimitiveValue not implemented for type: ",
+                              type.ToString()));
   }
-  throw InvalidConfigurationException(
-    "Invalid JSON value for field '%s' of type %s", field_name,
-    type.ToString());
-}
-
-LogicalType IcebergColumnDefinition::ParsePrimitiveType(
-  const rest_api_objects::PrimitiveType& type) {
-  auto& type_str = type.value;
-  return ParsePrimitiveTypeString(type_str);
-}
-
-LogicalType IcebergColumnDefinition::ParseDecimalType(
-  std::string_view type_str) {
-  const auto start = type_str.find('(');
-  const auto end = type_str.rfind(')');
-  const std::pair<std::string_view, std::string_view> digits = absl::StrSplit(
-    type_str.substr(start + 1, end - start), absl::MaxSplits(',', 1));
-  constexpr fast_float::parse_options syntax{
-    fast_float::chars_format::allow_leading_plus |
-    fast_float::chars_format::skip_white_space};
-  int32_t width = 0;
-  int32_t scale = 0;
-  if (!absl::StartsWith(type_str, "decimal(") ||
-      !absl::EndsWith(type_str, ")") ||
-      fast_float::from_chars_advanced(digits.first.data(),
-                                      digits.first.data() + digits.first.size(),
-                                      width, syntax)
-          .ec != std::errc{} ||
-      fast_float::from_chars_advanced(
-        digits.second.data(), digits.second.data() + digits.second.size(),
-        scale, syntax)
-          .ec != std::errc{}) {
-    throw InvalidConfigurationException(
-      "Invalid decimal type \"%s\" - expected decimal(precision, scale)",
-      type_str);
-  }
-  if (width < 1 || width > Decimal::MAX_WIDTH_DECIMAL || scale < 0 ||
-      scale > width) {
-    throw InvalidConfigurationException(
-      "Invalid decimal type \"%s\" - precision must be between 1 and %d and "
-      "scale between 0 and the precision",
-      type_str, Decimal::MAX_WIDTH_DECIMAL);
-  }
-  return LogicalType::DECIMAL(width, scale);
-}
-
-LogicalType IcebergColumnDefinition::ParsePrimitiveTypeString(
-  const std::string& type_str) {
-  if (type_str == "boolean") {
-    return LogicalType::BOOLEAN;
-  }
-  if (type_str == "int") {
-    return LogicalType::INTEGER;
-  }
-  if (type_str == "long") {
-    return LogicalType::BIGINT;
-  }
-  if (type_str == "float") {
-    return LogicalType::FLOAT;
-  }
-  if (type_str == "double") {
-    return LogicalType::DOUBLE;
-  }
-  if (type_str == "date") {
-    return LogicalType::DATE;
-  }
-  if (type_str == "time") {
-    return LogicalType::TIME;
-  }
-  if (type_str == "timestamp") {
-    return LogicalType::TIMESTAMP;
-  }
-  if (type_str == "timestamptz") {
-    return LogicalType::TIMESTAMP_TZ;
-  }
-  if (type_str == "timestamp_ns") {
-    return LogicalType::TIMESTAMP_NS;
-  }
-  if (type_str == "timestamptz_ns") {
-    return LogicalType::TIMESTAMP_TZ_NS;
-  }
-  if (type_str == "string") {
-    return LogicalType::VARCHAR;
-  }
-  if (type_str == "uuid") {
-    return LogicalType::UUID;
-  }
-  if (absl::StartsWith(type_str, "fixed")) {
-    // FIXME: use fixed size type in DuckDB
-    return LogicalType::BLOB;
-  }
-  if (type_str == "binary") {
-    return LogicalType::BLOB;
-  }
-  if (absl::StartsWith(type_str, "decimal")) {
-    return ParseDecimalType(type_str);
-  }
-  if (type_str == "variant") {
-    return LogicalType::VARIANT();
-  }
-  if (type_str == "unknown") {
-    return LogicalType::SQLNULL;
-  }
-  if (absl::StartsWith(type_str, "geometry")) {
-    // Geometry is an Iceberg v3 type stored as WKB binary in parquet.
-    // The type string may include a CRS parameter: geometry(<crs>)
-    if (type_str == "geometry") {
-      // An omitted Iceberg CRS means OGC:CRS84, not DuckDB's unspecified CRS.
-      return LogicalType::GEOMETRY(IcebergConstants::DefaultGeometryCRS);
-    }
-    if (type_str.size() > 9 && type_str[8] == '(' && type_str.back() == ')') {
-      auto crs_str = type_str.substr(9, type_str.size() - 10);
-      // Catalogs can serialize the default CRS as either geometry or
-      // geometry(ogc:crs84).
-      if (absl::EqualsIgnoreCase(crs_str,
-                                 IcebergConstants::DefaultGeometryCRS)) {
-        return LogicalType::GEOMETRY(IcebergConstants::DefaultGeometryCRS);
-      }
-      return LogicalType::GEOMETRY(crs_str);
-    }
-    throw InvalidConfigurationException("Invalid geometry type format: %s",
-                                        type_str);
-  }
-  if (absl::StartsWith(type_str, "geography")) {
-    throw NotImplementedException("Geography support");
-  }
-  throw InvalidConfigurationException("Unrecognized primitive type: %s",
-                                      type_str);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                  ERR_MSG("Invalid JSON value for field '", field_name,
+                          "' of type ", type.ToString()));
 }
 
 static rest_api_objects::StructField CreateStructField(
@@ -283,7 +148,8 @@ IcebergColumnDefinition::ParseStructField(
 
   auto& type = *field.type;
   if (type.primitive_type) {
-    res->type = ParsePrimitiveType(*type.primitive_type);
+    res->type =
+      IcebergTypeHelper::IcebergTypeToLogicalType(type.primitive_type->value);
   } else if (type.struct_type) {
     auto& struct_type = *type.struct_type;
     child_list_t<LogicalType> struct_children;
@@ -316,8 +182,8 @@ IcebergColumnDefinition::ParseStructField(
     res->AddChild(std::move(key));
     res->AddChild(std::move(value));
   } else {
-    throw InvalidConfigurationException(
-      "Encountered an invalid type in JSON schema");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Encountered an invalid type in JSON schema"));
   }
 
   if (field.initial_default) {
@@ -332,33 +198,61 @@ IcebergColumnDefinition::ParseStructField(
   return res;
 }
 
-bool IcebergColumnDefinition::IsIcebergPrimitiveType() const {
+std::unique_ptr<IcebergColumnDefinition> IcebergColumnDefinition::Create(
+  std::string_view name, const LogicalType& type, bool required,
+  const Value& default_value, absl::FunctionRef<idx_t()> next_id,
+  idx_t iceberg_version) {
+  auto res = std::make_unique<IcebergColumnDefinition>();
+  res->id = static_cast<int32_t>(next_id());
+  res->required = required;
+  res->name = name;
+  const auto add_child = [&](std::string_view child_name,
+                             const LogicalType& child_type, bool child_required,
+                             const Value& child_default) {
+    res->AddChild(Create(child_name, child_type, child_required, child_default,
+                         next_id, iceberg_version));
+  };
   switch (type.id()) {
-    case LogicalTypeId::TINYINT:
-    case LogicalTypeId::SMALLINT:
-    case LogicalTypeId::INTEGER:
-    case LogicalTypeId::BOOLEAN:
-    case LogicalTypeId::VARCHAR:
-    case LogicalTypeId::DATE:
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::BIGINT:
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-    case LogicalTypeId::DECIMAL:
-    case LogicalTypeId::UUID:
-    case LogicalTypeId::BLOB:
-    case LogicalTypeId::TIME:
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_NS:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-    case LogicalTypeId::VARIANT:
-    case LogicalTypeId::GEOMETRY:
-    case LogicalTypeId::SQLNULL:
-      return true;
+    case LogicalTypeId::STRUCT: {
+      const auto& fields = StructType::GetChildTypes(type);
+      for (idx_t i = 0; i < fields.size(); i++) {
+        add_child(fields[i].first, fields[i].second, false,
+                  default_value.IsNull()
+                    ? Value()
+                    : StructValue::GetChildren(default_value)[i]);
+      }
+      break;
+    }
+    case LogicalTypeId::LIST:
+      add_child("element", ListType::GetChildType(type), false, Value());
+      break;
+    case LogicalTypeId::MAP:
+      add_child("key", MapType::KeyType(type), true, Value());
+      add_child("value", MapType::ValueType(type), false, Value());
+      break;
+    case LogicalTypeId::ARRAY:
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(
+          "Array type not supported in Iceberg type. Please cast to LIST"));
     default:
-      return false;
+      res->type = IcebergTypeHelper::IcebergTypeToLogicalType(
+        IcebergTypeHelper::LogicalTypeToIcebergType(type));
+      break;
   }
+  if (!res->children.empty()) {
+    res->type = type;
+    res->RewriteType();
+  }
+  if (!default_value.IsNull() && type.id() != LogicalTypeId::STRUCT) {
+    res->initial_default = std::make_unique<Value>(ParsePrimitiveValue(
+      res->type, IcebergTypeHelper::PrimitiveTypeFromValue(default_value),
+      name));
+    if (iceberg_version >= 3) {
+      res->write_default = std::make_unique<Value>(*res->initial_default);
+    }
+  }
+  return res;
 }
 
 std::unique_ptr<IcebergColumnDefinition> IcebergColumnDefinition::Copy() const {
@@ -366,7 +260,6 @@ std::unique_ptr<IcebergColumnDefinition> IcebergColumnDefinition::Copy() const {
   res->id = id;
   res->name = name;
   res->doc = doc;
-  res->type = type;
   // TODO: initial default and write default need more support here
   if (initial_default) {
     res->initial_default = std::make_unique<Value>(initial_default->Copy());
@@ -378,14 +271,14 @@ std::unique_ptr<IcebergColumnDefinition> IcebergColumnDefinition::Copy() const {
   for (auto& child : children) {
     res->AddChild(child->Copy());
   }
+  res->type = type;
   return res;
 }
 
 MultiFileColumnDefinition
 IcebergColumnDefinition::GetMultiFileColumnDefinition() const {
   MultiFileColumnDefinition column(name, type);
-  column.default_expression =
-    ConstantExpression::FromValue(GetInitialDefault());
+  column.default_expression = ConstantExpression::FromValue(GetDefault(false));
   column.identifier = Value::INTEGER(id);
   irs::containers::ReserveMore(column.children, children.size());
   for (auto& child : children) {
@@ -397,6 +290,21 @@ IcebergColumnDefinition::GetMultiFileColumnDefinition() const {
   return column;
 }
 
+Value IcebergColumnDefinition::GetFieldIds(bool with_nullability) const {
+  child_list_t<Value> ids;
+  ids.reserve(children.size() + 2);
+  ids.emplace_back(FieldID::DUCKDB_FIELD_ID, Value::INTEGER(id));
+  if (with_nullability) {
+    ids.emplace_back(FieldID::DUCKDB_NULLABLE, Value::BOOLEAN(!required));
+  }
+  for (const auto& child : children) {
+    if (child->type.id() != LogicalTypeId::SQLNULL) {
+      ids.emplace_back(child->name, child->GetFieldIds(with_nullability));
+    }
+  }
+  return Value::STRUCT(std::move(ids));
+}
+
 static bool ReadsNullStructAsEmpty() {
   return !Settings::Find(
             irs::Runtime::Get().Config(),
@@ -404,8 +312,10 @@ static bool ReadsNullStructAsEmpty() {
             .value.IsNull();
 }
 
-Value IcebergColumnDefinition::GetInitialDefault() const {
-  Value result = initial_default ? *initial_default : Value(type);
+Value IcebergColumnDefinition::GetDefault(bool for_write) const {
+  const auto& used =
+    for_write && write_default ? write_default : initial_default;
+  Value result = used ? *used : Value(type);
   if (type.id() != LogicalTypeId::STRUCT || !result.IsNull() ||
       !ReadsNullStructAsEmpty()) {
     return result;
@@ -413,29 +323,7 @@ Value IcebergColumnDefinition::GetInitialDefault() const {
   std::vector<Value> child_defaults;
   child_defaults.reserve(children.size());
   for (auto& child : children) {
-    child_defaults.push_back(child->GetInitialDefault());
-  }
-  return Value::STRUCT(type, std::move(child_defaults));
-}
-
-Value IcebergColumnDefinition::GetWriteDefault() const {
-  optional_ptr<Value> default_to_use;
-  if (write_default) {
-    //! Use write-default if it's set
-    default_to_use = write_default.get();
-  } else if (initial_default) {
-    //! If it's not set, use the initial-default (if that *is* set)
-    default_to_use = initial_default.get();
-  }
-  Value result = default_to_use ? *default_to_use : Value(type);
-  if (type.id() != LogicalTypeId::STRUCT || !result.IsNull() ||
-      !ReadsNullStructAsEmpty()) {
-    return result;
-  }
-  std::vector<Value> child_defaults;
-  child_defaults.reserve(children.size());
-  for (auto& child : children) {
-    child_defaults.push_back(child->GetWriteDefault());
+    child_defaults.push_back(child->GetDefault(for_write));
   }
   return Value::STRUCT(type, std::move(child_defaults));
 }
@@ -506,8 +394,9 @@ void IcebergColumnDefinition::SetWriteDefault(const Value& default_value,
                                               idx_t iceberg_version) {
   if (iceberg_version < 3) {
     if (!default_value.IsNull()) {
-      throw InvalidInputException(
-        "non-null DEFAULT values are not supported for <V3 tables");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("non-null DEFAULT values are not supported for <V3 tables"));
     }
     return;
   }
@@ -546,8 +435,9 @@ void IcebergColumnDefinition::RemoveChild(std::string_view name) {
       return child->name == name;
     });
   if (it == children.end()) {
-    throw InternalException(
-      "Can't delete child by name '%s', no child by that name exists", name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Can't delete child by name '", name,
+                            "', no child by that name exists"));
   }
   children.erase(it);
   RewriteType();
@@ -559,8 +449,6 @@ void IcebergColumnDefinition::AddChild(
   children.emplace_back(std::move(child));
   RewriteType();
 }
-
-idx_t IcebergColumnDefinition::GetChildCount() const { return children.size(); }
 
 void IcebergColumnDefinition::RewriteType() {
   switch (type.id()) {
@@ -616,11 +504,6 @@ optional_ptr<const IcebergColumnDefinition> IcebergColumnDefinition::GetChild(
     return nullptr;
   }
   return children[index].get();
-}
-
-const std::vector<std::unique_ptr<IcebergColumnDefinition>>&
-IcebergColumnDefinition::GetChildren() const {
-  return children;
 }
 
 bool IcebergColumnDefinition::Equals(

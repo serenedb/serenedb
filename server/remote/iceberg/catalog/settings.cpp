@@ -32,6 +32,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "server/catalog/secret/secret.hpp"
 #include "server/catalog/view.hpp"
 #include "server/network/http/client_settings.hpp"
@@ -52,11 +53,12 @@ class Reader {
  public:
   explicit Reader(const catalog::Options& options) : _options{options} {}
 
-  bool Has(std::string_view name) const { return _options.contains(name); }
+  bool Has(std::string_view name) const {
+    return duckdb::GivenOption(_options, name);
+  }
 
   std::string Text(std::string_view name) const {
-    const auto it = _options.find(name);
-    return it == _options.end() ? std::string{} : it->second.ToString();
+    return duckdb::OptionText(_options, name);
   }
 
   bool Flag(std::string_view name, bool otherwise) const {
@@ -135,8 +137,8 @@ IcebergCredentials::IcebergCredentials(const catalog::Options& options) {
   private_key_id = reader.Text("private_key_id");
   token_uri = reader.Text("token_uri");
   scope = reader.Text("oauth2_scope");
-  if (const auto it = options.find("expires_in"); it != options.end()) {
-    expires_in = duckdb::IntegerValue::Get(it->second);
+  if (const auto* seconds = duckdb::GivenOption(options, "expires_in")) {
+    expires_in = duckdb::IntegerValue::Get(*seconds);
   }
   const auto grant = absl::AsciiStrToLower(reader.Text("oauth2_grant_type"));
   if (!grant.empty() && grant != "client_credentials" &&
@@ -149,8 +151,8 @@ IcebergCredentials::IcebergCredentials(const catalog::Options& options) {
   }
   server_uri = reader.Text("oauth2_server_uri");
   if (server_uri.empty() && reader.Has("uri")) {
-    server_uri =
-      absl::StrCat(WithoutSlashes(reader.Text("uri")), "/v1/oauth/tokens");
+    server_uri = absl::StrCat(irs::url::WithoutSlashes(reader.Text("uri")),
+                              "/v1/oauth/tokens");
     guessed_server_uri = true;
   }
 }
@@ -189,7 +191,7 @@ IcebergSettings::IcebergSettings(const catalog::Options& options)
   default_region = reader.Text("default_region");
   signing_service = reader.Text("sigv4_service");
   signing_region = reader.Text("sigv4_region");
-  uri = WithoutSlashes(reader.Text("uri"));
+  uri = irs::url::WithoutSlashes(reader.Text("uri"));
   uri_secret = reader.Text(kUriSecret);
   endpoint = reader.Endpoint();
   const bool aws = endpoint != IcebergEndpoint::Rest;
@@ -496,10 +498,6 @@ std::string_view WithoutScheme(std::string_view uri) noexcept {
     }
   }
   return uri;
-}
-
-std::string_view WithoutSlashes(std::string_view uri) noexcept {
-  return uri.substr(0, uri.find_last_not_of('/') + 1);
 }
 
 }  // namespace sdb::remote

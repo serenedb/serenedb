@@ -14,7 +14,7 @@ The statistics of SereneDB tables and their indexes follow their rows as they ar
 
 ## Usage
 
-`ANALYZE`, with or without a table name, is accepted and does no work:
+`ANALYZE`, with or without a list of tables, is accepted and does no work:
 
 <SqlLogicTest id="reference/sql/statements/analyze/example_001" />
 

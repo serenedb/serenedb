@@ -45,10 +45,11 @@
 #include "server/catalog/session.hpp"
 #include "server/catalog/transaction.hpp"
 #include "server/execution/partition_info.hpp"
-#include "server/optimizer/column_lifetime_analyzer.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/parser/peg/compiled_grammar.hpp"
 #include "server/parser/peg/tokenizer/highlight.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/column_binding_map.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/node_statistics.hpp"
 #include "server/planner/operator/get.hpp"
@@ -222,8 +223,7 @@ double ProgressOf(duckdb::ClientContext&, const duckdb::FunctionData* bind_data,
   }
   const auto read = irs::utils::downCast<ScanState>(*global).rows.load(
     std::memory_order_relaxed);
-  return std::min(
-    100.0 * static_cast<double>(read) / static_cast<double>(*rows), 100.0);
+  return duckdb::Percent(read, *rows);
 }
 
 bool Renders(const RemoteScanData& data, duckdb::column_t column,
@@ -249,7 +249,7 @@ duckdb::TableFilterPushdown Pushes(duckdb::FunctionData& bind_data,
 bool PushesExpression(duckdb::ClientContext&, const duckdb::LogicalGet& get,
                       duckdb::Expression& filter) {
   std::vector<duckdb::ColumnBinding> bindings;
-  duckdb::ColumnLifetimeAnalyzer::ExtractColumnBindings(filter, bindings);
+  duckdb::CollectColumns(filter, bindings);
   return Renders(DataOf(*get.bind_data),
                  get.GetColumnIndex(bindings.front()).GetPrimaryIndex(),
                  filter);
@@ -319,7 +319,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> InitFetch(
     all ? input.column_ids.size() : input.projection_ids.size();
   state->columns.reserve(count);
   state->types.reserve(count + 1);
-  state->types.push_back(duckdb::LogicalType::BIGINT);
+  state->types.emplace_back(duckdb::LogicalType::BIGINT);
   for (duckdb::idx_t i = 0; i != count; ++i) {
     const auto column = input.column_ids[all ? i : input.projection_ids[i]];
     state->columns.push_back(static_cast<uint32_t>(column));
@@ -577,7 +577,7 @@ std::unique_ptr<duckdb::FunctionData> BindQuery(
   }
   if (object->columns.empty()) {
     query.plain = true;
-    types.push_back(duckdb::LogicalType::BIGINT);
+    types.emplace_back(duckdb::LogicalType::BIGINT);
     names.emplace_back("rowcount");
   } else {
     ColumnsOf(*object, types, names);
@@ -642,10 +642,6 @@ duckdb::TableFunction ScanFunction(const SourceKind& kind,
 
 }  // namespace
 
-std::unique_ptr<duckdb::FunctionData> RemoteScanData::Copy() const {
-  return std::make_unique<RemoteScanData>(*this);
-}
-
 bool RemoteScanData::Equals(const duckdb::FunctionData& other_data) const {
   const auto& other = DataOf(other_data);
   return !query && !other.query && object == other.object &&
@@ -693,6 +689,9 @@ connector::RelationScan ScanRemote(duckdb::ClientContext& context,
   }
   connector::RelationScan scan{.location = object.location};
   if (kind.reads_files) {
+    if (auto* reads = context.ReadsOfPlan()) {
+      reads->files = true;
+    }
     auto call = CallOf(context, *relation.server);
     scan.function = ConnectionContext::Get(context)
                       .Transaction()

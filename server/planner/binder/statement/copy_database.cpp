@@ -35,6 +35,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/definition/place_script.hpp"
 #include "server/catalog/definition/references.hpp"
 #include "server/catalog/instance_directory.hpp"
 #include "server/catalog/names.hpp"
@@ -114,6 +115,7 @@ void CopyRows(ClientContext& context, std::string_view from,
     }
     rows->from_table = std::make_unique<BaseTableRef>(name_in(from));
     InsertQueryNode insert;
+    insert.overriding = InsertOverriding::SYSTEM_VALUE;
     insert.qualified_name = name_in(to);
     insert.columns = std::move(columns);
     insert.select_statement =
@@ -229,10 +231,8 @@ class ObjectsCopy final {
       change.Put(CopyOf(change, *trigger));
     }
     std::move(change).Apply();
-    for (const auto index : _of_views) {
-      sdb::connector::FillIndex(
-        _context,
-        sdb::ConnectionContext::Get(_context).View().Get(NewOidOf(index)));
+    if (_fills_indexes) {
+      FillIndexesOfViews();
     }
   }
 
@@ -284,10 +284,8 @@ class ObjectsCopy final {
           });
         break;
       case Kind::Index:
-        if (_from.version.Find(object.header.parent)->header.kind ==
-            Kind::View) {
-          _of_views.push_back(oid);
-        }
+        _fills_indexes |=
+          _from.version.Find(object.header.parent)->header.kind == Kind::View;
         break;
       default:
         break;
@@ -349,6 +347,24 @@ class ObjectsCopy final {
     return copy;
   }
 
+  void FillIndexesOfViews() const {
+    auto& connection = sdb::ConnectionContext::Get(_context);
+    const auto& view = connection.View();
+    std::vector<const Object*> copies;
+    copies.reserve(_objects.size());
+    for (const auto* object : _objects) {
+      copies.push_back(&view.Get(NewOidOf(object->header.oid)));
+    }
+    for (const auto* copy :
+         sdb::catalog::InOrderOfUse(view, std::move(copies))) {
+      if (copy->header.kind == Kind::Index &&
+          view.Get(copy->header.parent).header.kind == Kind::View) {
+        connection.Transaction().EndStatement(_context);
+        sdb::connector::FillIndex(_context, *copy);
+      }
+    }
+  }
+
   ClientContext& _context;
   const RunScope* _scope;
   const CopiedPlace& _from;
@@ -356,9 +372,9 @@ class ObjectsCopy final {
   sdb::catalog::NewOids _numbers;
   std::vector<const Object*> _objects;
   std::vector<const Object*> _triggers;
-  std::vector<Oid> _of_views;
   std::vector<Complete> _complete;
   bool _temporary;
+  bool _fills_indexes = false;
 };
 
 class ServerCopy final {

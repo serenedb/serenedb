@@ -304,7 +304,7 @@ class IndexUnderTest {
   tests::IndexDir _dir{TestEnv::MemoryRoot()};
   tests::IndexOptions _options{
     .fields = tests::FieldOptions(
-      {}, DEFAULT_ROW_GROUP_SIZE, {},
+      {}, duckdb::DEFAULT_ROW_GROUP_SIZE, {},
       [](field_id id) -> field_id { return static_cast<field_id>(id + 1000); }),
   };
 };
@@ -715,10 +715,10 @@ std::vector<std::string> GenerateCorpus(const Spec& spec, uint64_t seed,
 
 }  // namespace
 
-TEST(TokenizerInversion, PostingsMatchEmittedTokens) {
+TEST_P(TokenizerVariants, PostingsMatchEmittedTokens) {
   const auto docs =
     static_cast<size_t>(EnvU64("TOKENIZER_INVERSION_DOCS", 192));
-  for (const auto* spec : SelectedSpecs()) {
+  for (const auto* spec : SelectedSpecs(GetParam())) {
     SCOPED_TRACE(testing::Message() << spec->name << " seed=" << Seed());
     const auto values = SpecCorpus(*spec, Seed(), ValueBudget(*spec, docs));
     ASSERT_NO_FATAL_FAILURE(
@@ -726,10 +726,10 @@ TEST(TokenizerInversion, PostingsMatchEmittedTokens) {
   }
 }
 
-TEST(TokenizerInversion, MultiValueDocuments) {
+TEST_P(TokenizerVariants, MultiValueDocuments) {
   const auto docs_wanted =
     static_cast<size_t>(EnvU64("TOKENIZER_INVERSION_DOCS", 192));
-  for (const auto* spec : SelectedSpecs()) {
+  for (const auto* spec : SelectedSpecs(GetParam())) {
     SCOPED_TRACE(testing::Message() << spec->name << " seed=" << Seed());
     const auto values =
       SpecCorpus(*spec, Seed() ^ 0x3117ull, ValueBudget(*spec, docs_wanted));
@@ -788,8 +788,8 @@ TEST(TokenizerInversion, MultiValueDocuments) {
   }
 }
 
-TEST(TokenizerInversion, StoredBlobsReachTheSink) {
-  for (const auto* spec : SelectedSpecs()) {
+TEST_P(TokenizerVariants, StoredBlobsReachTheSink) {
+  for (const auto* spec : SelectedSpecs(GetParam())) {
     auto conn = Connect();
     auto reference = Make(*spec, *conn.context);
     ASSERT_NE(nullptr, reference);

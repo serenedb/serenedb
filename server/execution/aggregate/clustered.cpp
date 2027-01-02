@@ -16,9 +16,12 @@
 #include <array>
 #include <cstring>
 #include <limits>
+#include <utility>
 #include <vector>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -81,13 +84,9 @@ static_assert((1 << SLOT_GRP_BITS) >= STANDARD_VECTOR_SIZE,
 struct Slot {  // really just a 64-bits integer
   union {
     struct {
-#if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-      uint64_t cursor : SLOT_CURSOR_BITS, idx : SLOT_GRP_BITS,
-                                                gid : SLOT_GID_BITS;
-#else  // reverse order
-      uint64_t gid : SLOT_GID_BITS, idx : SLOT_GRP_BITS,
-                                          cursor : SLOT_CURSOR_BITS;
-#endif
+      uint64_t cursor : SLOT_CURSOR_BITS;
+      uint64_t idx : SLOT_GRP_BITS;
+      uint64_t gid : SLOT_GID_BITS;
     } bitfields;
     uint64_t i64;  // allows to increment cursor without bit extraction logic
   } val;
@@ -108,10 +107,10 @@ const Slot Slot::UNINITIALIZED{};
 // non-restricted slice base for offset math, plus restricted pointers to the
 // two disjoint write regions.
 struct SlotTab {
-  Slot* const tab;                // [HASHTAB_SZ] hash table
-  sel_t* const slice;             // this cursor's full arena slice base
-  sel_t* __restrict const arena;  // hot region base inside this slice
-  sel_t* __restrict seq;  // bump pointer in the disjoint sequential region
+  Slot* const tab;                  // [HASHTAB_SZ] hash table
+  sel_t* const slice;               // this cursor's full arena slice base
+  sel_t* IRS_RESTRICT const arena;  // hot region base inside this slice
+  sel_t* IRS_RESTRICT seq;  // bump pointer in the disjoint sequential region
   const idx_t
     group_base;  // base index into group_runs[] for this cursor (0 or HALF_VEC)
   idx_t n_runs;  // total runs created so far in this cursor's slice
@@ -119,14 +118,14 @@ struct SlotTab {
 };
 
 static inline uint64_t slot_hash(uint64_t gid) {
-  return ((gid * 3217161767) ^ (gid >> ClusteredAggr::HASHTAB_LOG2)) &
-         (ClusteredAggr::HASHTAB_SZ - 1);
+  return irs::ScatteredSlot(gid, irs::ScatterShift(ClusteredAggr::HASHTAB_SZ));
 }
 
 bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
                                  sel_t* arena, uint64_t* slots,
                                  GroupRun* runs) {
   group_runs = runs;
+  consecutive = false;
 
   constexpr sel_t HALF_VEC = STANDARD_VECTOR_SIZE / 2;
   constexpr idx_t MAX_HOT_PER_CURSOR = MAX_HOTKEYS / 2;
@@ -191,7 +190,7 @@ bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
   };
 
   auto hash_store = [&](SlotTab& st, uint64_t gid, sel_t pos) -> Slot {
-    uint64_t hash = slot_hash(gid) & GID_MASK;
+    uint64_t hash = slot_hash(gid);
     Slot s = st.tab[hash];
     if (s.val.i64 == FREE_SLOT) [[unlikely]] {  // first insert
       s = new_run(st, gid, st.n_runs * HALF_VEC);
@@ -313,10 +312,9 @@ bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
 void ClusteredAggr::SetSingleRun(data_ptr_t state_ptr, idx_t count) {
   D_ASSERT(group_runs == &single_run);
   n_group_runs = 1;
-  group_runs[0].state = state_ptr;
-  group_runs[0].sel = nullptr;
-  group_runs[0].gid = 0;
-  group_runs[0].count = count;
+  single_run.state = state_ptr;
+  single_run.begin = 0;
+  single_run.count = count;
   cached_dict_sel = nullptr;
 }
 
@@ -326,20 +324,16 @@ void ClusteredAggr::AdvanceStates(idx_t payload_size) {
   }
 }
 
-const sel_t* ClusteredAggr::ClusterIter(const Vector& input) const {
-  if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+const sel_t* ClusteredAggr::SelectedRows(
+  const UnifiedVectorFormat& format) const {
+  if (!format.sel->IsSet()) {
     return nullptr;
   }
-  auto& child = DictionaryVector::Child(input);
-  if (child.GetVectorType() != VectorType::FLAT_VECTOR) {
-    return nullptr;
-  }
-  const sel_t* dict_data = DictionaryVector::SelVector(input).data();
-  if (dict_data == nullptr) {
-    return nullptr;
-  }
-  auto run_range = runs();
-  if (run_range.size() == 1 && run_range[0].sel == nullptr) {
+  const auto* const dict_data = format.sel->data();
+  idx_t covered = 0;
+  if (consecutive && absl::c_all_of(runs(), [&](const GroupRun& run) {
+        return run.begin == std::exchange(covered, covered + run.count);
+      })) {
     return dict_data;
   }
   D_ASSERT(state);
@@ -352,13 +346,12 @@ const sel_t* ClusteredAggr::ClusterIter(const Vector& input) const {
   }
   auto composed_sel_data = state->composed_sel_data.get();
   idx_t pos = 0;
-  for (auto& run : run_range) {
-    for (idx_t k = 0; k < run.count; k++) {
-      auto idx = run.sel ? run.sel[k] : k;
-      composed_sel_data[pos + k] = dict_data[idx];
+  VisitRuns([&](data_ptr_t, const auto& rows) {
+    for (idx_t k = 0; k < rows.count; k++) {
+      composed_sel_data[pos + k] = dict_data[rows[k]];
     }
-    pos += run.count;
-  }
+    pos += rows.count;
+  });
   cached_dict_sel = dict_data;
   return composed_sel_data;
 }
@@ -406,19 +399,20 @@ void ClusteredAggrState::BuildRuns(ClusteredAggr& clustered,
                                    const sel_t starts[], const idx_t runs,
                                    const data_ptr_t groups[],
                                    const idx_t state_offset) {
-  static const auto rows = [] {
-    std::array<sel_t, STANDARD_VECTOR_SIZE> result;
-    absl::c_iota(result, sel_t(0));
-    return result;
-  }();
   if (!group_runs) {
     group_runs = std::make_unique_for_overwrite<ClusteredAggr::GroupRun[]>(
       ClusteredAggr::MAX_RUNS);
   }
+  auto* IRS_RESTRICT const built = group_runs.get();
   for (idx_t run = 0; run < runs; run++) {
-    group_runs[run] = {groups[run] + state_offset, rows.data() + starts[run],
-                       run, idx_t(starts[run + 1] - starts[run])};
+    const idx_t begin = starts[run];
+    const idx_t end = starts[run + 1];
+    built[run].state = groups[run] + state_offset;
+    built[run].begin = begin;
+    built[run].count = end - begin;
+    built[run].gid = run;
   }
+  clustered.consecutive = true;
   clustered.group_runs = group_runs.get();
   clustered.n_group_runs = runs;
   clustered.state = this;
@@ -426,25 +420,18 @@ void ClusteredAggrState::BuildRuns(ClusteredAggr& clustered,
 
 optional_ptr<const DictProps> ClusteredAggrState::GetDictProps(
   const Vector& input) const {
-  if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+  const auto dictionary = DictionaryVector::View(input);
+  if (!dictionary.IsReusable()) {
     return nullptr;
   }
-  const auto& dict_id = DictionaryVector::DictionaryId(input);
-  if (dict_id.empty()) {
-    return nullptr;
-  }
-  auto it = dict_props.find(dict_id);
-  if (it != dict_props.end()) {
-    return &it->second;
-  }
-
-  auto& slot = dict_props[dict_id];
-  const auto dict_size_opt = DictionaryVector::DictionarySize(input);
-  if (!dict_size_opt.IsValid()) {
+  const auto [it, is_new] = dict_props.try_emplace(dictionary.id);
+  auto& slot = it->second;
+  if (!is_new) {
     return &slot;
   }
-  const idx_t dict_size = dict_size_opt.GetIndex();
-  auto& child = DictionaryVector::Child(input);
+
+  const auto dict_size = dictionary.size;
+  const auto& child = *dictionary.values;
   if (child.GetVectorType() != VectorType::FLAT_VECTOR) {
     return &slot;
   }

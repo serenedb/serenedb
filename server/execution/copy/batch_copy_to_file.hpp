@@ -14,6 +14,7 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "server/execution/copy/output_gate.hpp"
 #include "server/execution/operator.hpp"
+#include "server/formats/copy/temp_file.hpp"
 #include "server/formats/multi_file/filename_pattern.hpp"
 #include "server/function/copy_function.hpp"
 #include "server/parser/info/copy.hpp"
@@ -39,9 +40,9 @@ class PhysicalBatchCopyToFile : public PhysicalOperator {
   CopyFunction function;
   std::unique_ptr<FunctionData> bind_data;
   std::string file_path;
-  bool use_tmp_file;
   CopyFunctionReturnType return_type;
   bool write_empty_file;
+  CopyTempFile temp_file;
 
   //! Fine-grained control over writes
   optional_idx batch_size;

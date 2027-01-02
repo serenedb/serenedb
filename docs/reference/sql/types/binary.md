@@ -100,7 +100,7 @@ These functions convert between `BYTEA` and text:
 
 ## Bit strings
 
-A `BIT` value is a string of bits of any length, and each value keeps its own length. Write it as `B'...'`, as a string of `0` and `1` digits, or as `x` followed by hex digits, each of which gives four bits:
+A `BIT` value is a string of bits of any length, and each value keeps its own length. Write it as `B'...'`, as a string of `0` and `1` digits, which may follow a `b`, or as `x` followed by hex digits, each of which gives four bits. `B` and `X` in the string mean the same:
 
 <SqlLogicTest id="reference/sql/types/binary/bits" />
 

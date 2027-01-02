@@ -63,6 +63,7 @@ class TopNRows {
   }
 
   void Cut();
+  void PublishCut();
   void Tighten();
   void ShareKeys(TopNRows& other);
   bool IsBetterBaseThan(const TopNRows& other) const;
@@ -91,6 +92,10 @@ class TopNRows {
   void Share();
   void SpaceCuts(size_t added);
   void DropCutRows();
+  bool IsCutToLimit() const { return _is_cut && _best.size() == _limit; }
+  std::string LastKey() const {
+    return _columns.SortKeyOf(_rows, _best.back().row);
+  }
   bool IsBefore(const WordRow& row, const TopNRows& other,
                 const WordRow& other_row) const;
 

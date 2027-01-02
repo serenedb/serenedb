@@ -11,6 +11,7 @@
 
 #include "server/optimizer/topn.hpp"
 
+#include <algorithm>
 #include <limits>
 
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -28,6 +29,7 @@
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression/operator.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/filter.hpp"
@@ -38,8 +40,6 @@
 #include "server/planner/operator/top_n.hpp"
 
 namespace duckdb {
-
-TopN::TopN(ClientContext& context_p) : context(context_p) {}
 
 bool TopN::CanOptimize(LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_LIMIT) {
@@ -119,9 +119,8 @@ static optional_ptr<LogicalAggregate> GroupLimitAggregate(LogicalOperator& op) {
   }
   auto& aggregate = downCast<LogicalAggregate>(*child);
   D_ASSERT(!aggregate.group_limit.limit.IsValid());
-  if (!GroupedAggregateData::CanLimitGroups(
-        aggregate.groups, aggregate.expressions, aggregate.grouping_sets,
-        !aggregate.grouping_functions.empty())) {
+  if (!aggregate.GroupsOnce() || !GroupedAggregateData::CanLimitGroups(
+                                   aggregate.groups, aggregate.expressions)) {
     return nullptr;
   }
   return aggregate;
@@ -136,15 +135,9 @@ static optional_idx OrderColumn(LogicalOperator& op, const Expression& expr,
   for (auto child = op.children[0].get();
        child->type == LogicalOperatorType::LOGICAL_PROJECTION;
        child = child->children[0].get()) {
-    auto& projection = downCast<LogicalProjection>(*child);
-    if (binding.table_index != projection.table_index) {
+    if (!downCast<LogicalProjection>(*child).RebindToInput(binding)) {
       return optional_idx();
     }
-    auto& projected = *projection.expressions[binding.column_index];
-    if (projected.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-      return optional_idx();
-    }
-    binding = downCast<BoundColumnRefExpression>(projected).Binding();
   }
   if (binding.table_index == aggregate.group_index) {
     return optional_idx(binding.column_index.GetIndex());
@@ -371,13 +364,11 @@ std::shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(
     if (nulls_first) {
       // rows whose sort key evaluates to NULL must not be dropped by the
       // filter: with NULLS FIRST they can be part of the top-N
-      auto or_filter = std::make_unique<BoundConjunctionExpression>(
-        ExpressionType::CONJUNCTION_OR);
-      auto is_null = ExpressionFilter::CreateNullCheckExpression(
-        std::move(filter_input), ExpressionType::OPERATOR_IS_NULL);
-      or_filter->GetChildrenMutable().push_back(std::move(is_null));
-      or_filter->GetChildrenMutable().push_back(std::move(pushed_expr));
-      pushed_expr = std::move(or_filter);
+      pushed_expr = BoundConjunctionExpression::Combine(
+        ExpressionType::CONJUNCTION_OR,
+        std::make_unique<BoundOperatorExpression>(
+          ExpressionType::OPERATOR_IS_NULL, std::move(filter_input)),
+        std::move(pushed_expr));
     }
 
     // push the filter into the table scan
@@ -460,9 +451,7 @@ static bool LiftProjectionThroughTopN(
   if (!outputs.empty()) {
     idx_t keep = 0;
     for (auto& pi : outputs) {
-      if (pi.GetIndex() + 1 > keep) {
-        keep = pi.GetIndex() + 1;
-      }
+      keep = std::max(keep, pi.GetIndex() + 1);
     }
     while (proj.expressions.size() > keep) {
       proj.expressions.pop_back();
@@ -474,9 +463,7 @@ static bool LiftProjectionThroughTopN(
   auto child_bindings = proj.children[0]->GetColumnBindings();
   column_binding_set_t needed;
   for (auto& e : proj.expressions) {
-    ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-      *e,
-      [&](const BoundColumnRefExpression& r) { needed.insert(r.Binding()); });
+    CollectColumns(*e, needed);
   }
   std::vector<ProjectionIndex> projection_map;
   for (idx_t i = 0; i < child_bindings.size(); i++) {
@@ -546,7 +533,6 @@ std::unique_ptr<LogicalOperator> TopN::Optimize(
     }
     auto topn = std::make_unique<LogicalTopN>(std::move(order_by.orders),
                                               limit_val, offset_val);
-    topn->unpruned_offset = limit.unpruned_offset;
     topn->projection_map = std::move(order_by.projection_map);
     topn->AddChild(std::move(order_by.children[0]));
     topn->SetEstimatedCardinality(std::min<idx_t>(

@@ -1,0 +1,49 @@
+control substitution on
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY sso_path AS (lambda x: (x::json) #>> '{a,b}');
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY sso_match AS (lambda x: CASE WHEN x ~* '^A' THEN lower(x) WHEN x LIKE 'b!_%' ESCAPE '!' THEN 'b' WHEN x SIMILAR TO '(c|d)%' THEN 'cd' END);
+
+
+query
+SELECT ts_lexize('sso_path', '{"a":{"b":"Deep"}}') AS path, ts_lexize('sso_match', 'Ab') AS a, ts_lexize('sso_match', 'b_x') AS b, ts_lexize('sso_match', 'dx') AS d;
+----
+path	a	b	d
+{Deep}	{ab}	{b}	{cd}
+
+
+statement ok
+CREATE TABLE sso_rows (id int, j jsonb);
+
+
+statement count 3
+INSERT INTO sso_rows VALUES (1, '{"k":"c"}'), (2, '{"k":"a"}'), (3, '{"k":"b"}');
+
+
+statement ok
+COPY sso_rows TO '${__TEST_DIR__}/sso_rows.parquet' (FORMAT parquet, ORDER BY (j #>> '{k}'));
+
+
+query
+SELECT id FROM read_parquet('${__TEST_DIR__}/sso_rows.parquet', file_row_number := true) ORDER BY file_row_number;
+----
+id
+2
+3
+1
+
+
+statement ok
+DROP TABLE sso_rows;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY sso_path;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY sso_match;

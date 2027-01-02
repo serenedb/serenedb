@@ -1,0 +1,644 @@
+# Keys and references that are checked at the end of the transaction, and SET CONSTRAINTS.
+statement ok
+CREATE TABLE dfc_author (id INT PRIMARY KEY, name TEXT, seat INT CONSTRAINT dfc_seat UNIQUE DEFERRABLE, rank INT CONSTRAINT dfc_rank UNIQUE DEFERRABLE INITIALLY DEFERRED);
+
+statement ok
+CREATE TABLE dfc_book (
+  id INT PRIMARY KEY,
+  author INT CONSTRAINT dfc_late REFERENCES dfc_author (id) DEFERRABLE INITIALLY DEFERRED,
+  editor INT CONSTRAINT dfc_can REFERENCES dfc_author (id) DEFERRABLE,
+  reader INT CONSTRAINT dfc_never REFERENCES dfc_author (id) NOT DEFERRABLE,
+  sequel INT,
+  CONSTRAINT dfc_self FOREIGN KEY (sequel) REFERENCES dfc_book (id) INITIALLY DEFERRED
+);
+
+statement ok
+CREATE TABLE dfc_forms (
+  a INT UNIQUE INITIALLY IMMEDIATE,
+  b INT UNIQUE INITIALLY IMMEDIATE DEFERRABLE,
+  c INT UNIQUE NOT DEFERRABLE INITIALLY IMMEDIATE,
+  d INT,
+  PRIMARY KEY (d) INITIALLY DEFERRED DEFERRABLE
+);
+
+query
+SELECT conname, condeferrable::text AS can, condeferred::text AS late, pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid IN ('dfc_author'::regclass, 'dfc_book'::regclass, 'dfc_forms'::regclass) AND contype IN ('p', 'u', 'f') ORDER BY conname;
+----
+conname	can	late	definition
+dfc_author_pkey	false	false	PRIMARY KEY (id)
+dfc_book_pkey	false	false	PRIMARY KEY (id)
+dfc_can	true	false	FOREIGN KEY (editor) REFERENCES dfc_author(id) DEFERRABLE
+dfc_forms_a_key	false	false	UNIQUE (a)
+dfc_forms_b_key	true	false	UNIQUE (b) DEFERRABLE
+dfc_forms_c_key	false	false	UNIQUE (c)
+dfc_forms_pkey	true	true	PRIMARY KEY (d) DEFERRABLE INITIALLY DEFERRED
+dfc_late	true	true	FOREIGN KEY (author) REFERENCES dfc_author(id) DEFERRABLE INITIALLY DEFERRED
+dfc_never	false	false	FOREIGN KEY (reader) REFERENCES dfc_author(id)
+dfc_rank	true	true	UNIQUE (rank) DEFERRABLE INITIALLY DEFERRED
+dfc_seat	true	false	UNIQUE (seat) DEFERRABLE
+dfc_self	true	true	FOREIGN KEY (sequel) REFERENCES dfc_book(id) DEFERRABLE INITIALLY DEFERRED
+
+query
+SELECT constraint_name, is_deferrable, initially_deferred FROM information_schema.table_constraints WHERE constraint_name IN ('dfc_late', 'dfc_can', 'dfc_never', 'dfc_rank', 'dfc_seat') ORDER BY constraint_name;
+----
+constraint_name	is_deferrable	initially_deferred
+dfc_can	YES	NO
+dfc_late	YES	YES
+dfc_never	NO	NO
+dfc_rank	YES	YES
+dfc_seat	YES	NO
+
+query
+SELECT indexrelid::regclass::text AS index, indimmediate::text AS immediate FROM pg_index WHERE indrelid = 'dfc_author'::regclass ORDER BY 1;
+----
+index	immediate
+dfc_author_pkey	true
+dfc_rank	false
+dfc_seat	false
+
+# A child before its parent
+statement ok
+BEGIN;
+
+statement count 1
+INSERT INTO dfc_book (id, author, sequel) VALUES (1, 10, 2);
+
+statement count 1
+INSERT INTO dfc_book (id, author) VALUES (2, 11);
+
+statement count 2
+INSERT INTO dfc_author VALUES (10, 'a', 1, 1), (11, 'b', 2, 2);
+
+statement ok
+COMMIT;
+
+query
+SELECT id, author, sequel FROM dfc_book ORDER BY id;
+----
+id	author	sequel
+1	10	2
+2	11	NULL
+
+# The commit fails when a parent is still missing, and takes everything back
+statement ok
+BEGIN;
+
+statement count 1
+INSERT INTO dfc_book (id, author) VALUES (3, 12);
+
+statement error
+COMMIT;
+----
+<REGEX>:(?s).*insert or update on table "dfc_book" violates foreign key constraint "dfc_late".*Key \(author\)=\(12\) is not present in table "dfc_author".*
+
+
+query
+SELECT count(*) AS books FROM dfc_book;
+----
+books
+2
+
+# A statement of its own is a transaction
+statement error (23503)
+INSERT INTO dfc_book (id, author) VALUES (3, 12);
+
+statement error (23503)
+UPDATE dfc_book SET sequel = 9 WHERE id = 2;
+
+# A reference that can be deferred is checked by its statement until SET CONSTRAINTS
+statement error (23503)
+INSERT INTO dfc_book (id, editor) VALUES (3, 12);
+
+statement ok
+BEGIN;
+
+statement ok
+SET CONSTRAINTS dfc_can DEFERRED;
+
+statement count 1
+INSERT INTO dfc_book (id, editor) VALUES (3, 12);
+
+statement count 1
+INSERT INTO dfc_author VALUES (12, 'c', 3, 3);
+
+statement ok
+SET CONSTRAINTS dfc_can IMMEDIATE;
+
+statement ok
+COMMIT;
+
+# SET CONSTRAINTS lasts for one transaction
+statement ok
+BEGIN;
+
+statement error (23503)
+INSERT INTO dfc_book (id, editor) VALUES (4, 13);
+
+statement ok
+ROLLBACK;
+
+# IMMEDIATE checks at once what waited
+statement ok
+BEGIN;
+
+statement count 1
+INSERT INTO dfc_book (id, author) VALUES (4, 13);
+
+statement error
+SET CONSTRAINTS dfc_late IMMEDIATE;
+----
+<REGEX>:(?s).*insert or update on table "dfc_book" violates foreign key constraint "dfc_late".*
+
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN;
+
+statement count 1
+INSERT INTO dfc_book (id, author) VALUES (4, 13);
+
+statement ok
+SET CONSTRAINTS dfc_can, dfc_seat IMMEDIATE;
+
+statement error (23503)
+SET CONSTRAINTS ALL IMMEDIATE;
+
+statement ok
+ROLLBACK;
+
+# After IMMEDIATE each statement is checked, and what was fine before stays
+statement ok
+BEGIN;
+
+statement count 1
+INSERT INTO dfc_book (id, author) VALUES (4, 13);
+
+statement count 1
+INSERT INTO dfc_author VALUES (13, 'd', 4, 4);
+
+statement ok
+SET CONSTRAINTS ALL IMMEDIATE;
+
+statement count 1
+INSERT INTO dfc_book (id, author) VALUES (5, 13);
+
+statement error (23503)
+INSERT INTO dfc_book (id, author) VALUES (6, 14);
+
+statement ok
+ROLLBACK;
+
+# ALL covers what can be deferred and nothing else
+statement ok
+BEGIN;
+
+statement ok
+SET CONSTRAINTS ALL DEFERRED;
+
+statement count 1
+INSERT INTO dfc_book (id, author, editor, sequel) VALUES (4, 14, 14, 5);
+
+statement count 1
+INSERT INTO dfc_author VALUES (14, 'e', 1, 1);
+
+statement count 1
+INSERT INTO dfc_book (id) VALUES (5);
+
+statement count 1
+UPDATE dfc_author SET seat = 5, rank = 5 WHERE id = 14;
+
+statement ok
+COMMIT;
+
+statement ok
+BEGIN;
+
+statement ok
+SET CONSTRAINTS ALL DEFERRED;
+
+statement error (23503)
+INSERT INTO dfc_book (id, reader) VALUES (6, 15);
+
+statement ok
+ROLLBACK;
+
+# A name overrides ALL, and ALL what was set by name
+statement ok
+BEGIN;
+
+statement ok
+SET CONSTRAINTS ALL DEFERRED;
+
+statement ok
+SET CONSTRAINTS dfc_can IMMEDIATE;
+
+statement error (23503)
+INSERT INTO dfc_book (id, editor) VALUES (6, 15);
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN;
+
+statement ok
+SET CONSTRAINTS dfc_can IMMEDIATE;
+
+statement ok
+SET CONSTRAINTS ALL DEFERRED;
+
+statement count 1
+INSERT INTO dfc_book (id, editor) VALUES (6, 15);
+
+statement ok
+ROLLBACK;
+
+# A parent may go and come back, or change its key
+statement ok
+BEGIN;
+
+statement count 1
+DELETE FROM dfc_author WHERE id = 10;
+
+statement count 1
+INSERT INTO dfc_author VALUES (10, 'again', 1, 1);
+
+statement ok
+COMMIT;
+
+statement ok
+BEGIN;
+
+statement count 1
+UPDATE dfc_author SET id = 20 WHERE id = 10;
+
+statement count 1
+UPDATE dfc_book SET author = 20 WHERE author = 10;
+
+statement ok
+COMMIT;
+
+statement ok
+BEGIN;
+
+statement count 1
+DELETE FROM dfc_author WHERE id = 20;
+
+statement error
+COMMIT;
+----
+<REGEX>:(?s).*update or delete on table "dfc_author" violates foreign key constraint "dfc_late" on table "dfc_book".*Key \(id\)=\(20\) is still referenced from table "dfc_book".*
+
+
+statement ok
+BEGIN;
+
+statement count 1
+DELETE FROM dfc_author WHERE id = 20;
+
+statement error (23503)
+SET CONSTRAINTS dfc_late IMMEDIATE;
+
+statement ok
+ROLLBACK;
+
+# Of two references to one key, the one that isn't deferred holds the statement
+statement error
+DELETE FROM dfc_author WHERE id = 12;
+----
+<REGEX>:(?s).*violates foreign key constraint "dfc_can" on table "dfc_book".*
+
+
+statement ok
+BEGIN;
+
+statement count 1
+DELETE FROM dfc_author WHERE id = 20;
+
+statement error
+DELETE FROM dfc_author WHERE id = 12;
+----
+<REGEX>:(?s).*violates foreign key constraint "dfc_can" on table "dfc_book".*
+
+
+statement ok
+ROLLBACK;
+
+# Two rows change their unique values with each other
+statement count 2
+UPDATE dfc_author SET seat = CASE seat WHEN 1 THEN 2 ELSE 1 END WHERE seat IN (1, 2);
+
+statement ok
+BEGIN;
+
+statement count 1
+UPDATE dfc_author SET rank = 2 WHERE id = 20;
+
+query
+SELECT count(*) AS twice FROM dfc_author WHERE rank = 2;
+----
+twice
+2
+
+statement count 1
+UPDATE dfc_author SET rank = 1 WHERE id = 11;
+
+statement ok
+COMMIT;
+
+statement error (23505)
+UPDATE dfc_author SET seat = 2 WHERE id = 11;
+
+statement ok
+BEGIN;
+
+statement ok
+SET CONSTRAINTS dfc_seat DEFERRED;
+
+statement count 1
+UPDATE dfc_author SET seat = 2 WHERE id = 11;
+
+statement count 1
+UPDATE dfc_author SET seat = 1 WHERE id = 20;
+
+statement ok
+SET CONSTRAINTS dfc_seat IMMEDIATE;
+
+statement error
+UPDATE dfc_author SET seat = 1 WHERE id = 11;
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint "dfc_seat".*Key \(seat\)=\(1\) already exists.*
+
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN;
+
+statement ok
+SET CONSTRAINTS dfc_seat DEFERRED;
+
+statement count 1
+INSERT INTO dfc_author VALUES (30, 'f', 1, 30);
+
+statement error (23505)
+SET CONSTRAINTS dfc_seat IMMEDIATE;
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN;
+
+statement ok
+SET CONSTRAINTS dfc_seat DEFERRED;
+
+statement count 1
+INSERT INTO dfc_author VALUES (30, 'f', 1, 30);
+
+statement error
+COMMIT;
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint "dfc_seat".*
+
+
+query
+SELECT id, seat, rank FROM dfc_author ORDER BY id;
+----
+id	seat	rank
+11	1	1
+12	3	3
+14	5	5
+20	2	2
+
+# What can't be deferred, and names that aren't there
+statement ok
+BEGIN;
+
+statement error
+SET CONSTRAINTS dfc_never DEFERRED;
+----
+db error: ERROR: constraint "dfc_never" is not deferrable
+
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN;
+
+statement ok
+SET CONSTRAINTS dfc_never, dfc_book_pkey IMMEDIATE;
+
+statement error
+SET CONSTRAINTS dfc_can, dfc_nosuch DEFERRED;
+----
+db error: ERROR: constraint "dfc_nosuch" does not exist
+
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN;
+
+statement error (3F000)
+SET CONSTRAINTS dfc_nosuch.dfc_can DEFERRED;
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN;
+
+statement ok
+SET CONSTRAINTS public.dfc_can DEFERRED;
+
+statement count 1
+INSERT INTO dfc_book (id, editor) VALUES (6, 15);
+
+statement ok
+ROLLBACK;
+
+# Outside of a transaction block it does nothing
+statement ok
+SET CONSTRAINTS ALL DEFERRED;
+
+statement error (23503)
+INSERT INTO dfc_book (id, editor) VALUES (6, 15);
+
+# A key that can be deferred is no target of a reference or of ON CONFLICT
+statement error
+CREATE TABLE dfc_wrong (seat INT REFERENCES dfc_author (seat));
+----
+db error: ERROR: cannot use a deferrable unique constraint for referenced table "dfc_author"
+
+
+statement error (55000)
+INSERT INTO dfc_author VALUES (11, 'x', 9, 9) ON CONFLICT (seat) DO NOTHING;
+
+statement error (55000)
+INSERT INTO dfc_author VALUES (31, 'x', 9, 9) ON CONFLICT DO NOTHING;
+
+statement count 1
+INSERT INTO dfc_author VALUES (11, 'x', 9, 9) ON CONFLICT (id) DO UPDATE SET name = excluded.name;
+
+# ALTER TABLE
+statement ok
+ALTER TABLE dfc_book ALTER CONSTRAINT dfc_never DEFERRABLE INITIALLY DEFERRED;
+
+statement ok
+ALTER TABLE dfc_book ALTER CONSTRAINT dfc_late NOT DEFERRABLE;
+
+statement ok
+ALTER TABLE dfc_book ALTER CONSTRAINT dfc_can INITIALLY DEFERRED;
+
+query
+SELECT conname, pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid = 'dfc_book'::regclass AND contype = 'f' ORDER BY conname;
+----
+conname	definition
+dfc_can	FOREIGN KEY (editor) REFERENCES dfc_author(id) DEFERRABLE INITIALLY DEFERRED
+dfc_late	FOREIGN KEY (author) REFERENCES dfc_author(id)
+dfc_never	FOREIGN KEY (reader) REFERENCES dfc_author(id) DEFERRABLE INITIALLY DEFERRED
+dfc_self	FOREIGN KEY (sequel) REFERENCES dfc_book(id) DEFERRABLE INITIALLY DEFERRED
+
+statement ok
+BEGIN;
+
+statement count 1
+INSERT INTO dfc_book (id, reader) VALUES (6, 15);
+
+statement count 1
+INSERT INTO dfc_author VALUES (15, 'g', 15, 15);
+
+statement ok
+COMMIT;
+
+statement error (23503)
+INSERT INTO dfc_book (id, author) VALUES (7, 16);
+
+statement error
+ALTER TABLE dfc_author ALTER CONSTRAINT dfc_seat INITIALLY DEFERRED;
+----
+db error: ERROR: constraint "dfc_seat" of relation "dfc_author" is not a foreign key constraint
+
+
+statement error (42704)
+ALTER TABLE dfc_book ALTER CONSTRAINT dfc_nosuch DEFERRABLE;
+
+# Added to a table with rows, also without a check of them
+statement ok
+CREATE TABLE dfc_note (id INT, book INT);
+
+statement ok
+INSERT INTO dfc_note VALUES (1, 1), (2, 99);
+
+statement error (23503)
+ALTER TABLE dfc_note ADD CONSTRAINT dfc_of FOREIGN KEY (book) REFERENCES dfc_book DEFERRABLE INITIALLY DEFERRED;
+
+statement ok
+ALTER TABLE dfc_note ADD CONSTRAINT dfc_of FOREIGN KEY (book) REFERENCES dfc_book DEFERRABLE INITIALLY DEFERRED NOT VALID;
+
+query
+SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conname = 'dfc_of';
+----
+definition
+FOREIGN KEY (book) REFERENCES dfc_book(id) DEFERRABLE INITIALLY DEFERRED NOT VALID
+
+statement count 2
+UPDATE dfc_note SET id = id + 10;
+
+statement error (23503)
+INSERT INTO dfc_note VALUES (3, 98);
+
+# As many rows without a book stay as there were. The CHECK makes an UPDATE write whole rows
+statement ok
+ALTER TABLE dfc_note ADD CHECK (id > 0);
+
+statement ok
+BEGIN;
+
+statement ok
+UPDATE dfc_note SET id = id + 10 WHERE book = 99;
+
+statement ok
+INSERT INTO dfc_note VALUES (3, 99);
+
+statement error (23503)
+COMMIT;
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO dfc_note VALUES (3, 99);
+
+statement ok
+UPDATE dfc_note SET id = id + 10 WHERE id = 12;
+
+statement error (23503)
+SET CONSTRAINTS ALL IMMEDIATE;
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN;
+
+statement ok
+UPDATE dfc_note SET id = id + 10 WHERE book = 99;
+
+statement ok
+INSERT INTO dfc_note VALUES (3, 99), (4, 97);
+
+statement ok
+INSERT INTO dfc_book VALUES (97);
+
+statement ok
+DELETE FROM dfc_note WHERE id = 3;
+
+statement ok
+COMMIT;
+
+query
+SELECT * FROM dfc_note ORDER BY id;
+----
+id	book
+4	97
+11	1
+22	99
+
+statement ok
+DELETE FROM dfc_note WHERE book = 99;
+
+statement ok
+ALTER TABLE dfc_note VALIDATE CONSTRAINT dfc_of;
+
+# Words that contradict each other
+statement error
+CREATE TABLE dfc_wrong (a INT PRIMARY KEY NOT DEFERRABLE INITIALLY DEFERRED);
+----
+db error: ERROR: constraint declared INITIALLY DEFERRED must be DEFERRABLE
+
+
+statement error
+CREATE TABLE dfc_wrong (a INT, UNIQUE (a) NOT DEFERRABLE DEFERRABLE);
+----
+db error: ERROR: conflicting constraint properties
+
+
+statement error
+CREATE TABLE dfc_wrong (a INT, UNIQUE (a) INITIALLY DEFERRED INITIALLY IMMEDIATE);
+----
+db error: ERROR: conflicting constraint properties
+
+
+# A NOT NULL behind a key is still one
+statement ok
+CREATE TABLE dfc_plain (a INT UNIQUE NOT NULL, b INT UNIQUE DEFERRABLE NOT NULL);
+
+statement error (23502)
+INSERT INTO dfc_plain VALUES (1, NULL);

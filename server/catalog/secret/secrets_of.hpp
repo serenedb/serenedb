@@ -27,6 +27,7 @@ namespace sdb::catalog {
 enum class SecretsOf : uint8_t {
   Session,
   InstanceOnly,
+  Granted,
   Nobody,
 };
 

@@ -23,7 +23,7 @@
 
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/function/scalar/string/string_common.hpp"
 #include "tests/iresearch/guarded_memory.hpp"
@@ -46,7 +46,7 @@ TEST(Utf8VectorTest, AcceptsCompleteSequencesAndRejectsMalformedInput) {
         "\xf0\x90\x8c\x28", "\xf8\xa1\xa1\xa1\xa1",
         "\xfc\xa1\xa1\xa1\xa1\xa1"}) {
     EXPECT_THROW(vector.SetValue(0, duckdb::Value{bytes}),
-                 duckdb::InvalidInputException);
+                 irs::CharacterNotInRepertoire);
   }
 }
 

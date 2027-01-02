@@ -116,6 +116,10 @@ constexpr uint8_t ExactTag(Family family) noexcept {
   return family == Family::V6 ? kV6Exact : kV4Exact;
 }
 
+constexpr bool IsExact(irs::bytes_view term) noexcept {
+  return !term.empty() && (term[0] == kV4Exact || term[0] == kV6Exact);
+}
+
 constexpr uint8_t LevelTag(Family family, uint32_t level) noexcept {
   return static_cast<uint8_t>(ExactTag(family) + level);
 }

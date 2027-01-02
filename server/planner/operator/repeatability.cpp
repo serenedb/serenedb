@@ -11,12 +11,18 @@
 
 #include "server/planner/operator/repeatability.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <array>
+#include <string_view>
+
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/window_function.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/window.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/cte.hpp"
 #include "server/planner/operator/cteref.hpp"
 #include "server/planner/operator/get.hpp"
@@ -26,34 +32,33 @@
 
 namespace duckdb {
 
-static bool ExpressionIsRepeatable(std::unique_ptr<Expression>& expression) {
-  if (expression->IsVolatile()) {
+static bool ExpressionIsRepeatable(const Expression& expression) {
+  if (expression.IsVolatile()) {
     return false;
   }
-  bool repeatable = true;
-  ExpressionIterator::VisitExpression<BoundAggregateExpression>(
-    *expression, [&](const auto& aggregate) {
-      repeatable = repeatable && aggregate.Function().GetStability() !=
-                                   FunctionStability::VOLATILE;
-    });
-  ExpressionIterator::VisitExpression<BoundWindowExpression>(
-    *expression, [&](const auto& window) {
-      repeatable =
-        repeatable &&
-        (!window.AggregateFunction() ||
-         window.AggregateFunction()->GetStability() !=
-           FunctionStability::VOLATILE) &&
-        (!window.WindowFunction() || window.WindowFunction()->GetStability() !=
-                                       FunctionStability::VOLATILE);
-    });
-  return repeatable;
+  return ExpressionIterator::AllExpression<BoundAggregateExpression>(
+           expression,
+           [](const auto& aggregate) {
+             return aggregate.Function().GetStability() !=
+                    FunctionStability::VOLATILE;
+           }) &&
+         ExpressionIterator::AllExpression<BoundWindowExpression>(
+           expression, [](const auto& window) {
+             return (!window.AggregateFunction() ||
+                     window.AggregateFunction()->GetStability() !=
+                       FunctionStability::VOLATILE) &&
+                    (!window.WindowFunction() ||
+                     window.WindowFunction()->GetStability() !=
+                       FunctionStability::VOLATILE);
+           });
 }
 
 static bool SampleIsRepeatable(const optional_ptr<SampleOptions> sample) {
   return !sample || sample->repeatable;
 }
 
-static LogicalOperatorRepeatability ClassifyOperatorType(LogicalOperator& op) {
+static LogicalOperatorRepeatability ClassifyOperatorType(
+  const LogicalOperator& op) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_PROJECTION:
     case LogicalOperatorType::LOGICAL_FILTER:
@@ -107,52 +112,92 @@ static LogicalOperatorRepeatability ClassifyOperatorType(LogicalOperator& op) {
 }
 
 LogicalOperatorRepeatability ClassifyLogicalOperatorRepeatability(
-  LogicalOperator& op) {
+  const LogicalOperator& op) {
   auto classification = ClassifyOperatorType(op);
   if (classification != LogicalOperatorRepeatability::REPEATABLE) {
     return classification;
   }
-  bool expressions_repeatable = true;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](std::unique_ptr<Expression>* expression) {
-      expressions_repeatable =
-        expressions_repeatable && ExpressionIsRepeatable(*expression);
-    });
-  return expressions_repeatable ? LogicalOperatorRepeatability::REPEATABLE
-                                : LogicalOperatorRepeatability::NON_REPEATABLE;
+  return LogicalOperatorVisitor::AllExpressions(op, ExpressionIsRepeatable)
+           ? LogicalOperatorRepeatability::REPEATABLE
+           : LogicalOperatorRepeatability::NON_REPEATABLE;
 }
 
-bool LogicalSubtreeIsRepeatable(LogicalOperator& op) {
-  if (ClassifyLogicalOperatorRepeatability(op) !=
-      LogicalOperatorRepeatability::REPEATABLE) {
+bool LogicalSubtreeIsRepeatable(const LogicalOperator& op) {
+  return LogicalOperatorVisitor::AllOperators(
+    op, [](const LogicalOperator& op) {
+      return ClassifyLogicalOperatorRepeatability(op) ==
+             LogicalOperatorRepeatability::REPEATABLE;
+    });
+}
+
+static bool CanThrowByItself(const BoundAggregateExpression& aggregate) {
+  static constexpr std::array<std::string_view, 10> NEVER_THROW = {
+    "any_value", "bool_and", "bool_or", "count", "count_star",
+    "first",     "last",     "max",     "min",   "sum_no_overflow"};
+  const auto name = aggregate.Function().GetPrimaryName();
+  if (aggregate.GetChildren().size() < 2 &&
+      absl::c_linear_search(NEVER_THROW, name)) {
     return false;
   }
-  for (auto& child : op.children) {
-    if (!LogicalSubtreeIsRepeatable(*child)) {
-      return false;
+  if ((name != "sum" && name != "avg") || aggregate.GetChildren().size() != 1) {
+    return true;
+  }
+  const auto& type = aggregate.GetChildren()[0]->GetReturnType();
+  const bool is_decimal_average =
+    name == "avg" && type.id() == LogicalTypeId::DECIMAL;
+  return is_decimal_average || !TypeIsNumeric(type.InternalType()) ||
+         GetTypeIdSize(type.InternalType()) > sizeof(int64_t);
+}
+
+static bool ScanFilterCanThrow(const LogicalGet& get) {
+  const auto can_throw = [](const TableFilter& filter) {
+    return downCast<ExpressionFilter>(filter).expr->CanThrow();
+  };
+  for (const auto& entry : get.table_filters) {
+    if (can_throw(entry.Filter())) {
+      return true;
     }
   }
-  return true;
+  return absl::c_any_of(get.table_filters.GetMultiColumnFilters(),
+                        [&](const auto& filter) { return can_throw(*filter); });
+}
+
+bool HasOwnThrowingExpressions(const LogicalOperator& op) {
+  if (op.type == LogicalOperatorType::LOGICAL_GET &&
+      ScanFilterCanThrow(downCast<LogicalGet>(op))) {
+    return true;
+  }
+  return LogicalOperatorVisitor::AnyExpression(
+    op, [](const Expression& expression) {
+      return expression.CanThrow() ||
+             (expression.GetExpressionClass() ==
+                ExpressionClass::BOUND_AGGREGATE &&
+              CanThrowByItself(downCast<BoundAggregateExpression>(expression)));
+    });
+}
+
+bool HasThrowingExpressions(const LogicalOperator& op) {
+  return LogicalOperatorVisitor::AnyOperator(op, HasOwnThrowingExpressions);
 }
 
 static void GatherLocalCTEInfo(
-  const LogicalOperator& op,
+  const LogicalOperator& plan,
   irs::containers::FlatHashSet<TableIndex>& definitions,
   irs::containers::FlatHashSet<TableIndex>& references) {
-  switch (op.type) {
-    case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
-    case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
-      definitions.insert(downCast<LogicalCTE>(op).table_index);
-      break;
-    case LogicalOperatorType::LOGICAL_CTE_REF:
-      references.insert(downCast<LogicalCTERef>(op).cte_index);
-      break;
-    default:
-      break;
-  }
-  for (const auto& child : op.children) {
-    GatherLocalCTEInfo(*child, definitions, references);
-  }
+  LogicalOperatorVisitor::EnumerateOperators(
+    plan, [&](const LogicalOperator& op) {
+      switch (op.type) {
+        case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
+        case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
+          definitions.insert(downCast<LogicalCTE>(op).table_index);
+          break;
+        case LogicalOperatorType::LOGICAL_CTE_REF:
+          references.insert(downCast<LogicalCTERef>(op).cte_index);
+          break;
+        default:
+          break;
+      }
+    });
 }
 
 bool HasExternalCTEReferences(const LogicalOperator& op) {

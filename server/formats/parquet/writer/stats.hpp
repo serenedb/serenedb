@@ -11,6 +11,11 @@
 
 #pragma once
 
+#include <functional>
+#include <span>
+
+#include "iresearch/types/limits.hpp"
+#include "iresearch/utils/bits/min_max.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "server/formats/parquet/column_writer.hpp"
 #include "server/formats/parquet/geometry.hpp"
@@ -21,61 +26,68 @@ class ParquetWriter;
 
 class ColumnWriterStatistics {
  public:
-  virtual ~ColumnWriterStatistics();
+  virtual ~ColumnWriterStatistics() = default;
 
-  virtual bool HasStats();
-  virtual std::string GetMin();
-  virtual std::string GetMax();
-  virtual std::string GetMinValue();
-  virtual std::string GetMaxValue();
-  virtual bool CanHaveNaN();
-  virtual bool HasNaN();
-  virtual idx_t GetNaNCount();
-  virtual bool MinIsExact();
-  virtual bool MaxIsExact();
+  virtual bool HasStats() { return false; }
+  virtual std::string GetMinValue() { return {}; }
+  virtual std::string GetMaxValue() { return {}; }
+  virtual bool HasDeprecatedMinMax() { return true; }
+  virtual bool CanHaveNaN() { return false; }
+  virtual idx_t GetNaNCount() { return 0; }
+  virtual bool MinIsExact() { return true; }
+  virtual bool MaxIsExact() { return true; }
 
-  virtual bool HasGeoStats();
-  virtual optional_ptr<GeometryStatsData> GetGeoStats();
+  virtual bool HasGeoStats() { return false; }
+  virtual optional_ptr<GeometryStatsData> GetGeoStats() { return nullptr; }
   virtual void WriteGeoStats(ParquetWriter& writer,
                              duckdb_parquet::GeospatialStatistics& stats);
 };
 
-template<typename SRC, typename T, typename OP>
-class NumericStatisticsState : public ColumnWriterStatistics {
+template<typename T, auto ENCODE = std::identity{}>
+class MinMaxStatistics : public ColumnWriterStatistics {
  public:
-  NumericStatisticsState()
-    : min(NumericLimits<T>::Maximum()), max(NumericLimits<T>::Minimum()) {}
+  explicit MinMaxStatistics(const T& highest = NumericLimits<T>::Maximum(),
+                            const T& lowest = NumericLimits<T>::Minimum())
+    : min(highest), max(lowest) {}
 
   T min;
   T max;
 
  public:
-  bool HasStats() override { return min <= max; }
+  void Update(std::span<const T> values) {
+    irs::ExtendMinMax(min, max, values.size(),
+                      [&](size_t i) -> const T& { return values[i]; });
+  }
 
-  std::string GetMin() override {
-    return NumericLimits<SRC>::IsSigned() ? GetMinValue() : std::string();
-  }
-  std::string GetMax() override {
-    return NumericLimits<SRC>::IsSigned() ? GetMaxValue() : std::string();
-  }
+  bool HasStats() override { return !(max < min); }
+
   std::string GetMinValue() override {
-    return HasStats() ? std::string(char_ptr_cast(&min), sizeof(T))
-                      : std::string();
+    return HasStats() ? Encode(min) : std::string();
   }
   std::string GetMaxValue() override {
-    return HasStats() ? std::string(char_ptr_cast(&max), sizeof(T))
-                      : std::string();
+    return HasStats() ? Encode(max) : std::string();
+  }
+
+ private:
+  static std::string Encode(const T& value) {
+    const auto encoded = ENCODE(value);
+    return std::string(const_char_ptr_cast(&encoded), sizeof(encoded));
   }
 };
 
-template<typename SRC, typename T, typename OP>
-class FloatingPointStatisticsState : public NumericStatisticsState<SRC, T, OP> {
+template<typename SRC, typename T>
+class NumericStatisticsState : public MinMaxStatistics<T> {
+ public:
+  bool HasDeprecatedMinMax() override { return NumericLimits<SRC>::IsSigned(); }
+};
+
+template<typename SRC, typename T>
+class FloatingPointStatisticsState : public NumericStatisticsState<SRC, T> {
  public:
   idx_t nan_count = 0;
 
  public:
   bool CanHaveNaN() override { return true; }
-  bool HasNaN() override { return nan_count != 0; }
   idx_t GetNaNCount() override { return nan_count; }
 };
 
@@ -84,17 +96,12 @@ class StringStatisticsState : public ColumnWriterStatistics {
 
  public:
   explicit StringStatisticsState(LogicalTypeId type = LogicalTypeId::VARCHAR)
-    : type(type),
-      has_stats(false),
-      min_truncated(false),
-      max_truncated(false),
-      min(),
-      max() {}
+    : type(type) {}
 
   LogicalTypeId type;
-  bool has_stats;
-  bool min_truncated;
-  bool max_truncated;
+  bool has_stats{false};
+  bool min_truncated{false};
+  bool max_truncated{false};
   bool failed_truncate = false;
   std::string min;
   std::string max;
@@ -141,20 +148,11 @@ class StringStatisticsState : public ColumnWriterStatistics {
     // truncate a string for the min value
     // since 'AAA' < 'AAAA', we can just truncate the string
     D_ASSERT(str.GetSize() > max_size);
-    if (type == LogicalTypeId::BLOB) {
-      // for blobs - just truncate directly
-      return std::string(str.GetData(), max_size);
+    const auto text = str.AsView();
+    if (type == LogicalTypeId::VARCHAR) {
+      max_size = irs::utf8_utils::CharacterStart(text, max_size);
     }
-    D_ASSERT(type == LogicalTypeId::VARCHAR);
-    // for varchar we need to truncate to a valid UTF8 string - so we need to
-    // truncate to the last valid UTF8 byte
-    auto str_data = str.GetData();
-    for (; max_size > 0; max_size--) {
-      if (!irs::utf8_utils::IsContinuation(str_data[max_size])) {
-        break;
-      }
-    }
-    return std::string(str_data, max_size);
+    return std::string{text.substr(0, max_size)};
   }
 
   bool TryTruncateMax(string_t str, idx_t max_size, std::string& result,
@@ -202,8 +200,6 @@ class StringStatisticsState : public ColumnWriterStatistics {
     return TryTruncateMax(str, max_size, result, static_cast<data_t>(0x7F));
   }
 
-  std::string GetMin() override { return GetMinValue(); }
-  std::string GetMax() override { return GetMaxValue(); }
   std::string GetMinValue() override {
     return HasStats() ? min : std::string();
   }
@@ -216,39 +212,11 @@ class StringStatisticsState : public ColumnWriterStatistics {
   bool MaxIsExact() override { return !max_truncated; }
 };
 
-struct ParquetUUIDTargetType {
-  static constexpr const idx_t PARQUET_UUID_SIZE = 16;
-  data_t bytes[PARQUET_UUID_SIZE];
-};
-
-class UUIDStatisticsState : public ColumnWriterStatistics {
- public:
-  bool has_stats = false;
-  ParquetUUIDTargetType min;
-  ParquetUUIDTargetType max;
-
- public:
-  bool HasStats() override { return has_stats; }
-
-  std::string GetMin() override { return GetMinValue(); }
-  std::string GetMax() override { return GetMaxValue(); }
-  std::string GetMinValue() override {
-    return HasStats() ? std::string(char_ptr_cast(min.bytes),
-                                    ParquetUUIDTargetType::PARQUET_UUID_SIZE)
-                      : std::string();
-  }
-  std::string GetMaxValue() override {
-    return HasStats() ? std::string(char_ptr_cast(max.bytes),
-                                    ParquetUUIDTargetType::PARQUET_UUID_SIZE)
-                      : std::string();
-  }
-};
-
 class GeoStatisticsState final : public ColumnWriterStatistics {
  public:
-  explicit GeoStatisticsState() : has_stats(false) { geo_stats.SetEmpty(); }
+  explicit GeoStatisticsState() { geo_stats.SetEmpty(); }
 
-  bool has_stats;
+  bool has_stats{false};
   GeometryStatsData geo_stats;
 
  public:

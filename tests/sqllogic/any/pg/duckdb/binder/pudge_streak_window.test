@@ -1,0 +1,30 @@
+statement ok
+CREATE TABLE streaks(tick INT, gold INT);
+
+statement count 4
+INSERT INTO streaks VALUES (1, 120), (2, 200), (3, 50), (4, NULL);
+
+onlyif postgres
+statement error
+SELECT (SELECT max(gold) FROM streaks) AS combo, avg(combo) OVER () FROM streaks;
+----
+db error: ERROR: column "combo" does not exist
+
+
+onlyif serenedb
+statement error
+SELECT (SELECT max(gold) FROM streaks) AS combo, avg(combo) OVER () FROM streaks;
+----
+db error: ERROR: Alias "combo" referenced in a SELECT clause - but the expression has a subquery. This is not yet supported.
+
+
+query
+SELECT tick, combo, sum(combo) OVER (ORDER BY tick) AS running
+FROM (SELECT tick, (SELECT max(gold) FROM streaks) AS combo FROM streaks) s
+ORDER BY tick;
+----
+tick	combo	running
+1	200	200
+2	200	400
+3	200	600
+4	200	800

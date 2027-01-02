@@ -32,7 +32,15 @@ class PhysicalOrder : public PhysicalOperator {
                 std::vector<LogicalType> types,
                 std::vector<BoundOrderByNode> orders,
                 std::vector<idx_t> projections, std::optional<SortTop> top,
-                idx_t estimated_cardinality);
+                idx_t estimated_cardinality)
+    : PhysicalOperator(
+        physical_plan,
+        top ? PhysicalOperatorType::TOP_N : PhysicalOperatorType::ORDER_BY,
+        std::move(types), estimated_cardinality),
+      orders(std::move(orders)),
+      projections(std::move(projections)),
+      sort(context, this->orders, input_types, this->projections,
+           std::move(top)) {}
 
   std::vector<BoundOrderByNode> orders;
   std::vector<idx_t> projections;
@@ -45,20 +53,29 @@ class PhysicalOrder : public PhysicalOperator {
   std::unique_ptr<LocalSourceState> GetLocalSourceState(
     ExecutionContext& context, GlobalSourceState& gstate) const override;
   std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
-    ClientContext& context) const override;
+    ClientContext& context) const override {
+    return sort.GetGlobalSourceState(context, *sink_state);
+  }
   std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
     ClientContext& context,
     const OperatorPartitionInfo& partition_info) const override;
   SourceResultType GetDataInternal(ExecutionContext& context, DataChunk& chunk,
-                                   OperatorSourceInput& input) const override;
+                                   OperatorSourceInput& input) const override {
+    return sort.GetData(context, chunk, input);
+  }
   OperatorPartitionData GetPartitionData(
     ExecutionContext& context, DataChunk& chunk, GlobalSourceState& gstate,
     LocalSourceState& lstate,
     const OperatorPartitionInfo& partition_info) const override;
   ProgressData GetProgress(ClientContext& context,
-                           GlobalSourceState& gstate) const override;
-  ProgressData GetSinkProgress(ClientContext& context, GlobalSinkState& gstate,
-                               ProgressData source_progress) const override;
+                           GlobalSourceState& gstate) const override {
+    return sort.GetProgress(context, gstate);
+  }
+  ProgressData GetSinkProgress(
+    ClientContext&, GlobalSinkState& gstate,
+    const ProgressData source_progress) const override {
+    return sort.GetSinkProgress(gstate, source_progress);
+  }
 
   bool IsSource() const override { return true; }
 
@@ -81,16 +98,25 @@ class PhysicalOrder : public PhysicalOperator {
   // Sink Interface
   //===--------------------------------------------------------------------===//
   std::unique_ptr<LocalSinkState> GetLocalSinkState(
-    ExecutionContext& context) const override;
+    ExecutionContext& context) const override {
+    return sort.GetLocalSinkState(context);
+  }
   std::unique_ptr<GlobalSinkState> GetGlobalSinkState(
-    ClientContext& context) const override;
+    ClientContext& context) const override {
+    return sort.GetGlobalSinkState(context, estimated_cardinality);
+  }
   SinkResultType Sink(ExecutionContext& context, DataChunk& chunk,
-                      OperatorSinkInput& input) const override;
-  SinkCombineResultType Combine(ExecutionContext& context,
-                                OperatorSinkCombineInput& input) const override;
-  SinkFinalizeType Finalize(Pipeline& pipeline, Event& event,
-                            ClientContext& context,
-                            OperatorSinkFinalizeInput& input) const override;
+                      OperatorSinkInput& input) const override {
+    return sort.Sink(context, chunk, input);
+  }
+  SinkCombineResultType Combine(
+    ExecutionContext& context, OperatorSinkCombineInput& input) const override {
+    return sort.Combine(context, input);
+  }
+  SinkFinalizeType Finalize(Pipeline&, Event&, ClientContext& context,
+                            OperatorSinkFinalizeInput& input) const override {
+    return sort.Finalize(context, input);
+  }
 
   bool IsSink() const override { return true; }
   bool ParallelSink() const override { return true; }

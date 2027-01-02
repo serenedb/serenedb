@@ -28,7 +28,7 @@ class TableFunctionRef : public TableRef {
     TableReferenceType::TABLE_FUNCTION;
 
  public:
-  TableFunctionRef();
+  TableFunctionRef() : TableRef(TableReferenceType::TABLE_FUNCTION) {}
 
   SeenRelation seen;
 
@@ -48,7 +48,7 @@ class TableFunctionRef : public TableRef {
 
   bool Equals(const TableRef& other_p) const override;
 
-  std::unique_ptr<TableRef> Copy() override;
+  std::unique_ptr<TableRef> Copy() const override;
 
   //! Deserializes a blob back into a BaseTableRef
   const std::unique_ptr<ParsedExpression>& SerializableFunction() const;

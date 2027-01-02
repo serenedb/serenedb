@@ -14,11 +14,11 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-#include <string>
-#include <vector>
+#include <string_view>
 
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
@@ -38,22 +38,22 @@ struct VariantMetadataHeader {
   bool sorted_strings = false;
 };
 
-struct VariantMetadata {
+class VariantMetadata {
  public:
   explicit VariantMetadata(const string_t& metadata);
 
- public:
-  const string_t& metadata;
+  std::string_view Blob() const { return blob.AsView(); }
+  idx_t TotalSize() const { return keys + Offset(key_count); }
+  idx_t KeyCount() const { return key_count; }
+  std::string_view Key(idx_t id) const;
 
- public:
-  VariantMetadataHeader header;
+ private:
+  idx_t Offset(idx_t id) const;
 
-  //! Total byte length of the metadata region.
-  idx_t total_size = 0;
-
-  //! The json object keys have to be null-terminated
-  //! But we don't receive them null-terminated
-  std::vector<std::string> strings;
+  const string_t& blob;
+  uint32_t offset_size;
+  idx_t key_count = 0;
+  idx_t keys = 0;
 };
 
 //! ------------ Value ------------
@@ -99,16 +99,18 @@ struct VariantValueMetadata {
   static VariantValueMetadata FromHeaderByte(uint8_t byte);
   static VariantBasicType VariantBasicTypeFromByte(uint8_t byte) {
     if (byte >= static_cast<uint8_t>(VariantBasicType::INVALID)) {
-      throw NotImplementedException("Variant BasicType (%d) is not supported",
-                                    byte);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Variant BasicType (", static_cast<int>(byte),
+                              ") is not supported"));
     }
     return static_cast<VariantBasicType>(byte);
   }
 
   static VariantPrimitiveType VariantPrimitiveTypeFromByte(uint8_t byte) {
     if (byte >= static_cast<uint8_t>(VariantPrimitiveType::INVALID)) {
-      throw NotImplementedException(
-        "Variant PrimitiveType (%d) is not supported", byte);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Variant PrimitiveType (", static_cast<int>(byte),
+                              ") is not supported"));
     }
     return static_cast<VariantPrimitiveType>(byte);
   }
@@ -134,6 +136,27 @@ struct VariantValueMetadata {
   //! Whether the number of elements is encoded in 1 byte (false) or 4 bytes
   //! (true)
   bool is_large;
+};
+
+void CheckBinaryRead(const_data_ptr_t ptr, idx_t size, const_data_ptr_t end);
+
+class VariantChildren {
+ public:
+  VariantChildren(const_data_ptr_t value, const_data_ptr_t end);
+
+  const_data_ptr_t End() const { return end; }
+  idx_t Count() const { return count; }
+  idx_t KeyId(idx_t i) const;
+  const_data_ptr_t Child(idx_t i) const;
+
+ private:
+  const_data_ptr_t end;
+  const_data_ptr_t key_ids;
+  const_data_ptr_t offsets;
+  const_data_ptr_t values;
+  uint32_t key_id_size = 0;
+  uint32_t offset_size;
+  idx_t count;
 };
 
 }  // namespace duckdb

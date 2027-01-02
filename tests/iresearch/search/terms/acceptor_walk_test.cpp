@@ -40,6 +40,8 @@
 #include "iresearch/utils/automaton/levenshtein_acceptor.hpp"
 #include "iresearch/utils/automaton/levenshtein_description.hpp"
 #include "iresearch/utils/automaton/regexp_acceptor.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/icu/utf8_count.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "tests/iresearch/formats/empty_term_reader.hpp"
 #include "tests/iresearch/index/index_test.hpp"
@@ -215,6 +217,29 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
   }
 
   void AssertRe2Perl(size_t part, size_t parts);
+
+  static std::shared_ptr<const irs::RegexpAcceptor> CompilePattern(
+    const irs::RegexpAcceptor::Part& part) {
+    using Kind = irs::RegexpAcceptor::PartKind;
+    switch (part.kind) {
+      case Kind::Term:
+      case Kind::Prefix:
+        return nullptr;
+      case Kind::Wildcard:
+        return std::make_shared<const irs::RegexpAcceptor>(
+          irs::RegexpAcceptor::WildcardTag{}, part.pattern);
+      case Kind::Perl:
+        return std::make_shared<const irs::RegexpAcceptor>(part.pattern);
+      case Kind::PosixEre:
+        return std::make_shared<const irs::RegexpAcceptor>(
+          part.pattern, irs::RegexpSyntax::PosixEre);
+      case Kind::WildcardBytes:
+      case Kind::PerlBytes:
+      case Kind::PosixEreBytes:
+        return std::make_shared<const irs::RegexpAcceptor>(std::span{&part, 1});
+    }
+    SDB_UNREACHABLE();
+  }
 
   void AssertEditDistanceOracle(std::span<const irs::SegmentView> reader,
                                 const irs::ParametricDescription& description,
@@ -756,7 +781,7 @@ TEST_P(AcceptorWalkIndexTestCase, walk_selects_multibyte_terms) {
     SCOPED_TRACE(testing::Message("Term: '") << term << "'");
     const bool one_char_between =
       term.starts_with("b") && term.ends_with("rden") &&
-      irs::utf8_utils::Length(irs::ViewCast<irs::byte_type>(term)) == 6;
+      duckdb::Utf8CharacterCount(term.data(), term.size()) == 6;
     EXPECT_EQ(one_char_between,
               single.Matches(irs::ViewCast<irs::byte_type>(term)));
   }
@@ -1705,28 +1730,6 @@ TEST_P(AcceptorWalkIndexTestCase, union_walk_is_the_union_of_its_parts) {
   const auto part = [](Kind kind, std::string_view pattern) {
     return Part{kind, irs::ViewCast<irs::byte_type>(pattern)};
   };
-  const auto alone = [](const Part& part, irs::bytes_view term) {
-    switch (part.kind) {
-      case Kind::Term:
-        return term == part.pattern;
-      case Kind::Prefix:
-        return term.starts_with(part.pattern);
-      case Kind::Wildcard:
-        return irs::RegexpAcceptor{irs::RegexpAcceptor::WildcardTag{},
-                                   part.pattern}
-          .Matches(term);
-      case Kind::Perl:
-        return irs::RegexpAcceptor{part.pattern}.Matches(term);
-      case Kind::PosixEre:
-        return irs::RegexpAcceptor{part.pattern, irs::RegexpSyntax::PosixEre}
-          .Matches(term);
-      case Kind::WildcardBytes:
-      case Kind::PerlBytes:
-      case Kind::PosixEreBytes:
-        return irs::RegexpAcceptor{std::span{&part, 1}}.Matches(term);
-    }
-    return false;
-  };
 
   const std::vector<std::vector<Part>> unions{
     {part(Kind::Prefix, "b"), part(Kind::Wildcard, "%tion")},
@@ -1762,6 +1765,14 @@ TEST_P(AcceptorWalkIndexTestCase, union_walk_is_the_union_of_its_parts) {
     {part(Kind::PerlBytes, "atl.*"), part(Kind::WildcardBytes, "%den")},
   };
   for (const auto& parts : unions) {
+    std::vector<std::pair<Part, std::shared_ptr<const irs::RegexpAcceptor>>>
+      singles;
+    singles.reserve(parts.size());
+    for (const auto& p : parts) {
+      auto pattern = CompilePattern(p);
+      ASSERT_TRUE(!pattern || pattern->ok());
+      singles.emplace_back(p, std::move(pattern));
+    }
     const auto key = irs::UnionKey(parts);
     SCOPED_TRACE(testing::Message("Union: '")
                  << irs::DescribeUnion(key) << "'");
@@ -1771,8 +1782,16 @@ TEST_P(AcceptorWalkIndexTestCase, union_walk_is_the_union_of_its_parts) {
     AssertOracle(
       reader, acceptor, [](irs::bytes_view) { return true; },
       [&](std::string_view term) {
-        return std::any_of(parts.begin(), parts.end(), [&](const Part& p) {
-          return alone(p, irs::ViewCast<irs::byte_type>(term));
+        const auto bytes = irs::ViewCast<irs::byte_type>(term);
+        return std::ranges::any_of(singles, [&](const auto& single) {
+          const auto& [p, pattern] = single;
+          if (p.kind == Kind::Term) {
+            return bytes == p.pattern;
+          }
+          if (p.kind == Kind::Prefix) {
+            return bytes.starts_with(p.pattern);
+          }
+          return pattern->Matches(bytes);
         });
       });
     const auto source = irs::MakePatternSource(key, irs::PatternKind::Union);
@@ -1832,14 +1851,6 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_walk_is_the_intersection) {
   auto reader = open_reader();
 
   using Kind = irs::RegexpAcceptor::PartKind;
-  const auto make = [](Kind kind, std::string_view pattern) {
-    const auto bytes = irs::ViewCast<irs::byte_type>(pattern);
-    if (kind == Kind::Wildcard) {
-      return std::make_shared<const irs::RegexpAcceptor>(
-        irs::RegexpAcceptor::WildcardTag{}, bytes);
-    }
-    return std::make_shared<const irs::RegexpAcceptor>(bytes);
-  };
 
   struct Case {
     std::vector<std::pair<Kind, std::string_view>> patterns;
@@ -1883,11 +1894,13 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_walk_is_the_intersection) {
   const auto description = irs::MakeParametricDescription(1, false);
   for (const auto& [parts, target, prefix] : cases) {
     std::vector<std::shared_ptr<const irs::RegexpAcceptor>> patterns;
+    patterns.reserve(parts.size());
     testing::Message trace;
     for (const auto& [kind, text] : parts) {
       trace << "'" << text << "' & ";
-      patterns.emplace_back(make(kind, text));
-      ASSERT_TRUE(patterns.back()->ok());
+      patterns.emplace_back(
+        CompilePattern({kind, irs::ViewCast<irs::byte_type>(text)}));
+      ASSERT_TRUE(patterns.back() && patterns.back()->ok());
     }
     trace << "'" << prefix << "|" << target << "~'";
     SCOPED_TRACE(trace);

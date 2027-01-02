@@ -1,0 +1,404 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE dec_t (a INT PRIMARY KEY, b TEXT, g INT GENERATED ALWAYS AS (a * 2) STORED);
+
+
+statement ok
+CREATE TABLE dec_u (a INT NOT NULL REFERENCES dec_t (a), d DATE);
+
+
+statement ok
+CREATE VIEW dec_v AS SELECT a FROM dec_t;
+
+
+statement ok
+CREATE SEQUENCE dec_q;
+
+
+statement ok
+CREATE TYPE dec_mood AS ENUM ('sad', 'ok');
+
+
+statement ok
+INSERT INTO dec_t VALUES (1, 'x'), (2, 'y');
+
+
+statement error (42P07)
+CREATE TABLE dec_t (a INT);
+
+
+statement error (42P07)
+CREATE VIEW dec_v AS SELECT 1;
+
+
+statement error (42P07)
+CREATE SEQUENCE dec_q;
+
+
+statement error (42P07)
+CREATE INDEX dec_t_pkey ON dec_t (b);
+
+
+statement error (42710)
+CREATE TYPE dec_mood AS ENUM ('a');
+
+
+statement error (42P06)
+CREATE SCHEMA public;
+
+
+statement error (42P04)
+CREATE DATABASE "${__DATABASE__}";
+
+
+statement error (42939)
+CREATE SCHEMA pg_dec;
+
+
+statement error (42701)
+CREATE TABLE dec_x (a INT, a INT);
+
+
+statement error (42704)
+CREATE TABLE dec_x (a dec_nosuch);
+
+
+statement error (42P16)
+CREATE TABLE dec_x (a INT PRIMARY KEY, b INT PRIMARY KEY);
+
+
+statement error (42P01)
+CREATE TABLE dec_x (a INT REFERENCES dec_nosuch);
+
+
+statement error (42830)
+CREATE TABLE dec_x (a INT REFERENCES dec_t (b));
+
+
+statement error (0A000)
+CREATE TABLE dec_x (a INT DEFAULT nosuch);
+
+
+statement error (22P02)
+CREATE TABLE dec_x (a INT DEFAULT 'x');
+
+
+statement error (3F000)
+CREATE TABLE nosuch_schema.dec_x (a INT);
+
+
+statement error (22023)
+CREATE TABLE dec_x (a VARCHAR(0));
+
+
+statement error (22023)
+CREATE TABLE dec_x (a NUMERIC(2000, 1));
+
+
+statement error (22023)
+CREATE SEQUENCE dec_r INCREMENT 0;
+
+
+statement error (22023)
+CREATE SEQUENCE dec_r MINVALUE 5 MAXVALUE 1;
+
+
+statement error (42703)
+CREATE INDEX ON dec_t (nosuch);
+
+
+statement error (42703)
+CREATE FUNCTION dec_f(a INT) RETURNS INT LANGUAGE sql AS 'SELECT nosuch';
+
+
+statement error (42P13)
+CREATE FUNCTION dec_f(a INT, a INT) RETURNS INT LANGUAGE sql AS 'SELECT 1';
+
+
+statement error (42601)
+CREATE FUNCTION dec_f(a INT, OUT b INT) RETURNS TABLE (c INT) LANGUAGE sql AS 'SELECT 1';
+
+
+statement error (42704)
+CREATE FUNCTION dec_f(a INT) RETURNS INT LANGUAGE nosuch AS 'SELECT 1';
+
+
+statement error (42P01)
+ALTER TABLE dec_nosuch ADD COLUMN c INT;
+
+
+statement error (42701)
+ALTER TABLE dec_t ADD COLUMN b INT;
+
+
+statement error (42703)
+ALTER TABLE dec_t DROP COLUMN nosuch;
+
+
+statement error (42704)
+ALTER TABLE dec_t DROP CONSTRAINT nosuch;
+
+
+statement error (42703)
+ALTER TABLE dec_t RENAME COLUMN nosuch TO c;
+
+
+statement error (42701)
+ALTER TABLE dec_t RENAME COLUMN a TO b;
+
+
+statement error (42P07)
+ALTER TABLE dec_t RENAME TO dec_u;
+
+
+statement error (42601)
+ALTER TABLE dec_t ALTER COLUMN g SET DEFAULT 1;
+
+
+statement error (42601)
+ALTER TABLE dec_t ALTER COLUMN g DROP DEFAULT;
+
+
+statement error (22P02)
+ALTER TABLE dec_t ALTER COLUMN b TYPE INT USING b::int;
+
+
+statement error (23514)
+ALTER TABLE dec_t ADD CONSTRAINT dec_c CHECK (a > 5);
+
+
+statement error (42P16)
+ALTER TABLE dec_t ADD PRIMARY KEY (b);
+
+
+statement error (22023)
+ALTER DATABASE "${__DATABASE__}" WITH ALLOW_CONNECTIONS false;
+
+
+statement error (42P01)
+DROP TABLE dec_nosuch;
+
+
+statement error (42809)
+DROP TABLE dec_v;
+
+
+statement error (2BP01)
+DROP TABLE dec_t;
+
+
+statement error (42501)
+DROP TABLE pg_class;
+
+
+statement error (42704)
+DROP TYPE dec_nosuch;
+
+
+statement error (2BP01)
+DROP TYPE int4;
+
+
+statement error (42883)
+DROP FUNCTION dec_nosuch(INT);
+
+
+statement error (3F000)
+DROP SCHEMA dec_nosuch;
+
+
+statement error (42704)
+DROP ROLE dec_nosuch;
+
+
+statement error (3D000)
+DROP DATABASE dec_nosuch;
+
+
+statement error (55006)
+DROP DATABASE "${__DATABASE__}";
+
+
+statement error (0A000)
+TRUNCATE dec_t;
+
+
+statement error (42809)
+TRUNCATE dec_v;
+
+
+statement error (42P01)
+GRANT SELECT ON dec_nosuch TO CURRENT_USER;
+
+
+statement error (42704)
+GRANT SELECT ON dec_t TO dec_nosuch;
+
+
+statement error (42601)
+GRANT nosuch ON dec_t TO CURRENT_USER;
+
+
+statement error (42P01)
+COMMENT ON TABLE dec_nosuch IS 'x';
+
+
+statement error (42P01)
+VACUUM dec_nosuch;
+
+
+statement error (0A000)
+SELECT * FROM pg_extension_update_paths('dec_nosuch');
+
+
+statement error (42704)
+SET dec_nosuch = 1;
+
+
+statement error (42704)
+SHOW dec_nosuch;
+
+
+statement error (22023)
+SET statement_timeout = 'x';
+
+
+statement error (22023)
+SET TimeZone = 'Nope/Zone';
+
+
+statement error (0A000)
+RESET transaction_isolation;
+
+
+statement error (0A000)
+RESET transaction_read_only;
+
+
+statement error (0A000)
+RESET transaction_deferrable;
+
+
+statement error (42P01)
+COPY dec_nosuch TO '${__TEST_DIR__}/dec.csv';
+
+
+statement error (42703)
+COPY dec_t (nosuch) TO '${__TEST_DIR__}/dec.csv';
+
+
+statement error (42P10)
+COPY dec_t (a, g) FROM '${__TEST_DIR__}/dec.csv';
+
+
+statement error (58P01)
+COPY dec_u FROM '${__TEST_DIR__}/dec_nosuch.csv';
+
+
+statement error (42601)
+COPY dec_u TO '${__TEST_DIR__}/dec.csv' (FORMAT csv, HEADER 'maybe');
+
+
+statement error (0A000)
+COPY dec_u TO '${__TEST_DIR__}/dec.csv' (FORMAT csv, HEADER match);
+
+
+statement error (0A000)
+COPY dec_u TO '${__TEST_DIR__}/dec.csv' (FORMAT csv, DEFAULT '\D');
+
+
+statement error (22023)
+COPY dec_u TO '${__TEST_DIR__}/dec.csv' (FORMAT csv, FORCE_NULL (d));
+
+
+statement error (22023)
+COPY dec_u TO '${__TEST_DIR__}/dec.csv' (FORMAT csv, NULL 'a,b');
+
+
+statement error (22023)
+COPY dec_u TO '${__TEST_DIR__}/dec.csv' (FORMAT csv, QUOTE ',');
+
+
+statement error (0A000)
+COPY dec_u FROM '${__TEST_DIR__}/dec.csv' (FORMAT csv, DEFAULT 'a,b');
+
+
+statement error (0A000)
+COPY dec_u FROM '${__TEST_DIR__}/dec.csv' (FORMAT csv, DEFAULT 'a"b');
+
+
+statement error (0A000)
+COPY dec_u FROM '${__TEST_DIR__}/dec.csv' (FORMAT csv, NULL 'x', DEFAULT 'x');
+
+
+statement error (54000)
+SELECT pg_replication_origin_create(repeat('x', 600));
+
+
+statement error (42704)
+SELECT pg_replication_origin_drop('dec_nosuch');
+
+
+statement ok
+SELECT pg_replication_origin_create('dec_${__DATABASE__}');
+
+
+statement ok
+SELECT pg_replication_origin_session_setup('dec_${__DATABASE__}');
+
+
+statement error (55000)
+SELECT pg_replication_origin_session_setup('dec_${__DATABASE__}');
+
+
+statement ok
+SELECT pg_replication_origin_session_reset();
+
+
+statement ok
+SELECT pg_replication_origin_drop('dec_${__DATABASE__}');
+
+
+statement ok
+CREATE SUBSCRIPTION dec_s CONNECTION 'dbname=dec_nosuch' PUBLICATION dec_p WITH (connect = false, slot_name = NONE);
+
+
+statement error (42710)
+CREATE SUBSCRIPTION dec_s CONNECTION 'dbname=dec_nosuch' PUBLICATION dec_p WITH (connect = false, slot_name = NONE);
+
+
+statement error (42P17)
+ALTER SUBSCRIPTION dec_s DROP PUBLICATION dec_p WITH (refresh = false);
+
+
+statement error (55000)
+ALTER SUBSCRIPTION dec_s ENABLE;
+
+
+statement error (55000)
+ALTER SUBSCRIPTION dec_s REFRESH PUBLICATION;
+
+
+statement error (55000)
+ALTER SUBSCRIPTION dec_s SET PUBLICATION dec_q;
+
+
+statement ok
+DROP SUBSCRIPTION dec_s;
+
+
+statement ok
+CREATE DOMAIN dec_inverse AS FLOAT8 CHECK (1 / value < 10);
+
+
+query
+SELECT sql_error_code FROM pg_input_error_info('0.01', 'dec_inverse');
+----
+sql_error_code
+23514
+
+
+statement error (22012)
+SELECT sql_error_code FROM pg_input_error_info('0', 'dec_inverse');

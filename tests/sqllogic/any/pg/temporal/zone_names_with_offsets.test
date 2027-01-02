@@ -1,0 +1,94 @@
+# A zone name that ends in an offset counts west of Greenwich, as POSIX has it.
+query
+SELECT z AS zone, timestamptz '2026-10-10 09:55:01+00' AT TIME ZONE z AS local, timestamp '2026-10-10 09:55:01' AT TIME ZONE z = timestamptz '2026-10-10 09:55:01+00' - ((timestamptz '2026-10-10 09:55:01+00' AT TIME ZONE z) - timestamp '2026-10-10 09:55:01') AS back FROM unnest(ARRAY['UTC+3', 'UTC-3', 'GMT+3', 'GMT-3', 'GMT-03:00', 'gmt+3', 'utc-3', '+3', '-3', 'UTC+03', 'UTC+003', 'UTC+03:30', 'GMT-03:30', '-03:30', 'UTC+0', 'GMT-00:00', 'EST+5', '<+03>-03', '<-03:30>+03:30', 'Etc/GMT+3', 'Etc/GMT-3']) AS names(z) ORDER BY z COLLATE "C";
+----
+zone	local	back
++3	2026-10-10 06:55:01	t
+-03:30	2026-10-10 13:25:01	t
+-3	2026-10-10 12:55:01	t
+<+03>-03	2026-10-10 12:55:01	t
+<-03:30>+03:30	2026-10-10 06:25:01	t
+EST+5	2026-10-10 04:55:01	t
+Etc/GMT+3	2026-10-10 06:55:01	t
+Etc/GMT-3	2026-10-10 12:55:01	t
+GMT+3	2026-10-10 06:55:01	t
+GMT-00:00	2026-10-10 09:55:01	t
+GMT-03:00	2026-10-10 12:55:01	t
+GMT-03:30	2026-10-10 13:25:01	t
+GMT-3	2026-10-10 12:55:01	t
+UTC+0	2026-10-10 09:55:01	t
+UTC+003	2026-10-10 06:55:01	t
+UTC+03	2026-10-10 06:55:01	t
+UTC+03:30	2026-10-10 06:25:01	t
+UTC+3	2026-10-10 06:55:01	t
+UTC-3	2026-10-10 12:55:01	t
+gmt+3	2026-10-10 06:55:01	t
+utc-3	2026-10-10 12:55:01	t
+
+query
+SELECT timezone('UTC+3', timetz '09:55:01+00') AS timetz_utc, timezone('GMT-3', timetz '09:55:01+00') AS timetz_gmt, date_trunc('day', timestamptz '2026-10-10 22:55:01+00', 'UTC-3') = timestamptz '2026-10-10 21:00:00+00' AS truncated, make_timestamptz(2026, 10, 10, 12, 0, 0, 'UTC-3') = timestamptz '2026-10-10 09:00:00+00' AS made, timestamptz '2026-10-10 12:00:00 UTC-3' = timestamptz '2026-10-10 09:00:00+00' AS read;
+----
+timetz_utc	timetz_gmt	truncated	made	read
+06:55:01-03	12:55:01+03	t	t	t
+
+statement ok
+SET TimeZone = 'GMT-03:00';
+
+query
+SELECT current_setting('TimeZone') AS zone, timestamptz '2026-10-10 09:55:01+00' AS value, timestamp '2026-10-10 12:55:01'::timestamptz AS local, extract(timezone FROM timestamptz '2026-10-10 09:55:01+00') AS seconds;
+----
+zone	value	local	seconds
+GMT-03:00	2026-10-10 12:55:01+03	2026-10-10 12:55:01+03	10800
+
+statement ok
+SET TimeZone = 'UTC+3';
+
+query
+SELECT current_setting('TimeZone') AS zone, timestamptz '2026-10-10 09:55:01+00' AS value;
+----
+zone	value
+UTC+3	2026-10-10 06:55:01-03
+
+statement ok
+SET TIME ZONE 3;
+
+query
+SELECT current_setting('TimeZone') AS zone, timestamptz '2026-10-10 09:55:01+00' AS value, '09:55:01'::timetz AS time;
+----
+zone	value	time
+<+03>-03	2026-10-10 12:55:01+03	09:55:01+03
+
+statement ok
+SET TIME ZONE -3.5;
+
+query
+SELECT current_setting('TimeZone') AS zone, timestamptz '2026-10-10 09:55:01+00' AS value;
+----
+zone	value
+<-03:30>+03:30	2026-10-10 06:25:01-03:30
+
+statement ok
+SET TIME ZONE INTERVAL '-08:00' HOUR TO MINUTE;
+
+query
+SELECT current_setting('TimeZone') AS zone, timestamptz '2026-10-10 09:55:01+00' AS value;
+----
+zone	value
+<-08>+08	2026-10-10 01:55:01-08
+
+statement ok
+SET TIME ZONE 0;
+
+query
+SELECT current_setting('TimeZone') AS zone, timestamptz '2026-10-10 09:55:01+00' AS value;
+----
+zone	value
+<+00>-00	2026-10-10 09:55:01+00
+
+statement ok
+RESET TimeZone;
+
+statement error
+SELECT timestamptz '2026-10-10 09:55:01+00' AT TIME ZONE '<+03';
+----
+<REGEX>:(?s).*<\+03.*

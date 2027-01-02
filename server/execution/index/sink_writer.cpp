@@ -28,6 +28,7 @@
 #include "iresearch/analysis/token_type.hpp"
 #include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/analysis/tokenizers/wildcard.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -149,31 +150,20 @@ class InetTermWriter {
             "object or array"));
 }
 
-}  // namespace
-
-std::optional<SearchSinkInsertBaseImpl::DictionaryValues>
-SearchSinkInsertBaseImpl::DictionaryOf(const duckdb::Vector& vec) {
-  switch (vec.GetVectorType()) {
-    case duckdb::VectorType::CONSTANT_VECTOR:
-      return DictionaryValues{&vec, {}, 1};
-    case duckdb::VectorType::DICTIONARY_VECTOR: {
-      static constexpr duckdb::idx_t kMaxDictionarySize = 20000;
-      const auto size = duckdb::DictionaryVector::DictionarySize(vec);
-      const auto& id = duckdb::DictionaryVector::DictionaryId(vec);
-      if (!size.IsValid() || id.empty() ||
-          size.GetIndex() >= kMaxDictionarySize) {
-        return std::nullopt;
-      }
-      return DictionaryValues{&duckdb::DictionaryVector::Child(vec), id,
-                              static_cast<uint32_t>(size.GetIndex())};
-    }
-    default:
-      return std::nullopt;
+duckdb::DictionaryView DictionaryOf(const duckdb::Vector& vec) {
+  constexpr duckdb::idx_t kMaxDictionarySize = 20000;
+  if (vec.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR) {
+    return {.values = &vec, .size = 1};
   }
+  const auto dict = duckdb::DictionaryVector::View(vec);
+  return dict.IsReusable(kMaxDictionarySize) ? dict : duckdb::DictionaryView{};
 }
+
+}  // namespace
 
 void SearchSinkInsertBaseImpl::FieldFailed(irs::field_id id) const {
   THROW_SQL_ERROR(
+    ERR_CODE(_document->ErrorCode()),
     ERR_MSG("could not index field ", id, ": ", _document->Error()));
 }
 
@@ -212,30 +202,30 @@ void SearchSinkInsertBaseImpl::InvertEntryTokens(const Field& field,
 }
 
 bool SearchSinkInsertBaseImpl::InvertDictionary(
-  const Field& field, const DictionaryValues& dict,
+  const Field& field, const duckdb::DictionaryView& dict,
   const duckdb::UnifiedVectorFormat& fmt, uint32_t count,
   irs::doc_id_t first_doc) {
+  const auto size = static_cast<uint32_t>(dict.size);
   bool known = false;
   InvertField(field, [&](irs::FieldInverter& fld) {
-    known = fld.HasDictionary(dict.id, dict.size);
+    known = fld.HasDictionary(dict.id, size);
     return true;
   });
   if (!known) {
-    if (2 * count <
-        std::min<uint32_t>(dict.size, uint32_t{STANDARD_VECTOR_SIZE})) {
+    if (2 * count < std::min(size, uint32_t{STANDARD_VECTOR_SIZE})) {
       return false;
     }
     duckdb::UnifiedVectorFormat values;
     dict.values->ToUnifiedFormat(values);
     if (field.keyword) {
       InvertField(field, [&](irs::FieldInverter& fld) {
-        return fld.InvertKeywordDictionary(dict.id, values, dict.size);
+        return fld.InvertKeywordDictionary(dict.id, values, size);
       });
     } else {
       InvertEntryTokens(field, [&](irs::FieldInverter& fld, irs::TokenSink& w) {
         fld.Configure(field.GetTokens().Traits());
-        fld.BeginDictionary(dict.id, dict.size);
-        field.GetTokens().Fill(values, dict.size, irs::doc_limits::kMin, w,
+        fld.BeginDictionary(dict.id, size);
+        field.GetTokens().Fill(values, size, irs::doc_limits::kMin, w,
                                {fld.Layout()});
       });
     }
@@ -304,10 +294,10 @@ void SearchSinkInsertBaseImpl::WriteAnalyzedColumn(const Field& field,
     _store_appender.Bind(*this, *store_writer);
   }
   auto* store_sink = store_writer ? &_store_appender : nullptr;
-  const auto dict = store_writer ? std::nullopt : DictionaryOf(vec);
+  const auto dict = store_writer ? duckdb::DictionaryView{} : DictionaryOf(vec);
   WriteColumnBlock(count, [&](const duckdb::UnifiedVectorFormat& fmt,
                               uint32_t n, irs::doc_id_t first_doc) {
-    if (dict && InvertDictionary(field, *dict, fmt, n, first_doc)) {
+    if (dict.values && InvertDictionary(field, dict, fmt, n, first_doc)) {
       return;
     }
     InvertTokens(field, store_sink,
@@ -345,7 +335,7 @@ void SearchSinkInsertBaseImpl::WriteKeywordColumn(const Field& field,
         });
       }
     }
-    if (dict && InvertDictionary(field, *dict, fmt, n, first_doc)) {
+    if (dict.values && InvertDictionary(field, dict, fmt, n, first_doc)) {
       return;
     }
     InvertField(field, [&](irs::FieldInverter& fld) {
@@ -565,10 +555,9 @@ void SearchSinkInsertBaseImpl::WriteListBatch(const Field& field,
 bool SearchSinkInsertBaseImpl::DispatchListBatch(
   duckdb::LogicalTypeId child_kind, const Field& field, duckdb::idx_t count,
   duckdb::idx_t array_size) {
-  return term_dict::DispatchValueKind(
-    child_kind, [&]<duckdb::LogicalTypeId K>() {
-      WriteListBatch<K>(field, count, array_size);
-    });
+  return term_dict::DispatchValueKind(child_kind, [&]<duckdb::LogicalTypeId K> {
+    WriteListBatch<K>(field, count, array_size);
+  });
 }
 
 bool SearchSinkInsertBaseImpl::InvertJsonLeaf(
@@ -882,9 +871,8 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
       _field.PrepareForNumericValue(irs::NumericLayout::kNumbers);
       append_stored();
       [[maybe_unused]] const bool matched = term_dict::DispatchNumericKind(
-        term_dict::IndexedKind(type), [&]<duckdb::LogicalTypeId K>() {
-          WriteNumericColumn<K>(_field, count);
-        });
+        term_dict::IndexedKind(type),
+        [&]<duckdb::LogicalTypeId K> { WriteNumericColumn<K>(_field, count); });
       SDB_ASSERT(matched);
       return;
     }
@@ -978,14 +966,6 @@ void SearchSinkInsertBaseImpl::ForgetSlots() noexcept {
   for (auto& key : _constraint_keys) {
     key.ForgetSlots();
   }
-}
-
-void SearchSinkInsertBaseImpl::Field::PrepareForKeywordStringValue() {
-  string_analyzer = nullptr;
-  store_column = irs::field_limits::invalid();
-  index_features = irs::IndexFeatures::None;
-  dict = irs::StringLayout::kStrings;
-  keyword = true;
 }
 
 void SearchSinkInsertBaseImpl::Field::PrepareForStringValue(

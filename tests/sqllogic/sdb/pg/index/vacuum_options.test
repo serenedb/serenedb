@@ -270,6 +270,121 @@ id	v
 2	20
 
 
+# Several objects in one statement.
+statement ok
+CREATE TABLE s1.vg (id INTEGER, v INTEGER) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO s1.vg VALUES (1, 10);
+
+
+statement ok
+INSERT INTO public.vf VALUES (3, 30);
+
+
+query
+SELECT relation_id::regclass::text AS table, max(value) FILTER (WHERE metric = 'num_buffered_docs') AS buffered, max(value) FILTER (WHERE metric = 'num_segments') AS segments
+FROM sdb_metrics WHERE relation_id IN ('public.vf'::regclass, 's1.vg'::regclass) GROUP BY ALL ORDER BY 1;
+----
+table	buffered	segments
+s1.vg	1	0
+vf	1	1
+
+
+statement ok
+VACUUM (FLUSH_TABLE) public.vf, s1.vg;
+
+
+query
+SELECT relation_id::regclass::text AS table, max(value) FILTER (WHERE metric = 'num_buffered_docs') AS buffered, max(value) FILTER (WHERE metric = 'num_segments') AS segments
+FROM sdb_metrics WHERE relation_id IN ('public.vf'::regclass, 's1.vg'::regclass) GROUP BY ALL ORDER BY 1;
+----
+table	buffered	segments
+s1.vg	0	1
+vf	0	2
+
+
+statement ok
+INSERT INTO s1.vg VALUES (2, 20);
+
+
+statement ok
+VACUUM (FLUSH_SCHEMA) s1, s2;
+
+
+statement ok
+VACUUM (COMPACT_TABLE off) public.vf, s1.vg;
+
+
+query
+SELECT relation_id::regclass::text AS table, max(value) FILTER (WHERE metric = 'num_buffered_docs') AS buffered, max(value) FILTER (WHERE metric = 'num_segments') AS segments
+FROM sdb_metrics WHERE relation_id IN ('public.vf'::regclass, 's1.vg'::regclass) GROUP BY ALL ORDER BY 1;
+----
+table	buffered	segments
+s1.vg	0	2
+vf	0	2
+
+
+statement error
+VACUUM (COMPACT_TABLE) public.vf, nope_table, s1.vg;
+----
+db error: ERROR: relation "nope_table" does not exist<slt:ignore>
+
+
+statement error
+VACUUM (COMPACT_SCHEMA) s1, ${__DATABASE__}.public.vf;
+----
+db error: ERROR: VACUUM (COMPACT_SCHEMA) expects [<database>.]<schema>
+
+
+query
+SELECT relation_id::regclass::text AS table, max(value) FILTER (WHERE metric = 'num_buffered_docs') AS buffered, max(value) FILTER (WHERE metric = 'num_segments') AS segments
+FROM sdb_metrics WHERE relation_id IN ('public.vf'::regclass, 's1.vg'::regclass) GROUP BY ALL ORDER BY 1;
+----
+table	buffered	segments
+s1.vg	0	2
+vf	0	2
+
+
+statement ok
+VACUUM (COMPACT_TABLE, SKIP_LOCKED) public.vf, s1.vg;
+
+
+query
+SELECT relation_id::regclass::text AS table, max(value) FILTER (WHERE metric = 'num_buffered_docs') AS buffered, max(value) FILTER (WHERE metric = 'num_segments') AS segments
+FROM sdb_metrics WHERE relation_id IN ('public.vf'::regclass, 's1.vg'::regclass) GROUP BY ALL ORDER BY 1;
+----
+table	buffered	segments
+s1.vg	0	1
+vf	0	1
+
+
+query
+SELECT (SELECT count(*) FROM public.vf) AS vf, (SELECT count(*) FROM s1.vg) AS vg;
+----
+vf	vg
+3	2
+
+
+statement error
+VACUUM (FULL) public.vf;
+----
+db error: ERROR: FULL is not yet implemented
+
+
+statement ok
+VACUUM (VERBOSE on, FREEZE) public.vf;
+
+
+statement ok
+VACUUM FREEZE VERBOSE ANALYZE public.vf;
+
+
+statement ok
+ANALYZE VERBOSE public.vf;
+
+
 statement ok
 INSERT INTO public.docs VALUES (13, 'theta flush');
 
@@ -412,7 +527,7 @@ db error: ERROR: VACUUM accepts at most one SereneDB option (got both 'compact_s
 statement error
 VACUUM (COMPACT_TABLE, ANALYZE) public.docs;
 ----
-db error: ERROR: VACUUM SereneDB option 'compact_table' cannot be combined with standard VACUUM options
+db error: ERROR: VACUUM SereneDB option 'compact_table' cannot be combined with ANALYZE
 
 
 # Cleanup

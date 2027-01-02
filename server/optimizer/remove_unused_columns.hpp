@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <vector>
 
 #include "iresearch/types/column_index.hpp"
@@ -98,6 +100,7 @@ struct MaterializedCTEInfo {
   column_binding_map_t<ReferencedColumn> column_references;
   irs::containers::FlatHashSet<TableIndex> expected_readers;
   irs::containers::FlatHashSet<TableIndex> seen_readers;
+  optional_ptr<const LogicalOperator> definition;
   bool everything_referenced = true;
 };
 
@@ -121,7 +124,8 @@ class BaseColumnPruner : public LogicalOperatorVisitor {
   //! Add a reference to the column in its entirety
   void AddBinding(BoundColumnRefExpression& col);
   //! Add a reference to a sub-section of the column
-  void AddBinding(BoundColumnRefExpression& col, ColumnIndex child_column);
+  ReferencedColumn& AddBinding(BoundColumnRefExpression& col,
+                               ColumnIndex child_column);
   //! Add a reference to a sub-section of the column used in a struct extract,
   //! with the parent expression
   void AddBinding(BoundColumnRefExpression& col, ColumnIndex child_column,
@@ -136,16 +140,10 @@ class BaseColumnPruner : public LogicalOperatorVisitor {
     std::unique_ptr<Expression>* expression,
     optional_ptr<std::unique_ptr<Expression>> cast_expression = nullptr);
 
-  bool HandleStructExtract(
-    std::unique_ptr<Expression>& expr,
-    optional_ptr<BoundColumnRefExpression>& colref,
-    std::reference_wrapper<ColumnIndex>& path_ref,
-    std::vector<ReferencedExtractComponent>& expressions);
-  bool HandleVariantExtract(
-    std::unique_ptr<Expression>& expr,
-    optional_ptr<BoundColumnRefExpression>& colref,
-    std::reference_wrapper<ColumnIndex>& path_ref,
-    std::vector<ReferencedExtractComponent>& expressions);
+  bool HandleFieldExtract(std::unique_ptr<Expression>& expr, ColumnIndex field,
+                          optional_ptr<BoundColumnRefExpression>& colref,
+                          std::reference_wrapper<ColumnIndex>& path_ref,
+                          std::vector<ReferencedExtractComponent>& expressions);
   bool HandleExtractRecursive(
     std::unique_ptr<Expression>& expr,
     optional_ptr<BoundColumnRefExpression>& colref,
@@ -171,9 +169,20 @@ class BaseColumnPruner : public LogicalOperatorVisitor {
 class RemoveUnusedColumns : public BaseColumnPruner {
  public:
   explicit RemoveUnusedColumns(Optimizer& optimizer);
-  RemoveUnusedColumns(RemoveUnusedColumns& parent, bool is_root);
+  RemoveUnusedColumns(RemoveUnusedColumns& parent, bool is_root,
+                      bool repeats_matter = true)
+    : everything_referenced(is_root),
+      allow_missing_cte_references(parent.allow_missing_cte_references),
+      repeats_matter(repeats_matter),
+      mode(parent.mode),
+      optimizer(parent.optimizer),
+      binder(parent.binder),
+      context(parent.context),
+      root(parent.root) {}
 
   void VisitOperator(std::unique_ptr<LogicalOperator>& op) override;
+  bool RemovedCTEReaders() const { return removed_cte_readers; }
+  bool HasUnreadDistinctGroups() const { return has_unread_distinct_groups; }
 
  private:
   //! Whether or not all the columns are referenced. This happens in the case of
@@ -181,6 +190,9 @@ class RemoveUnusedColumns : public BaseColumnPruner {
   //! below it)
   bool everything_referenced;
   bool allow_missing_cte_references = false;
+  bool repeats_matter = true;
+  bool removed_cte_readers = false;
+  bool has_unread_distinct_groups = false;
   RemoveUnusedColumnsMode mode = RemoveUnusedColumnsMode::APPLY;
   Optimizer& optimizer;
   Binder& binder;
@@ -245,14 +257,20 @@ class RemoveUnusedColumns : public BaseColumnPruner {
     const irs::containers::FlatHashSet<ProjectionIndex>& required_columns);
   bool TryPruneRecursiveCTE(LogicalRecursiveCTE& rec);
   void VisitPrunableChildren(LogicalOperator& op);
+  bool RepeatsMatterBelow(const LogicalOperator& op, idx_t child) const;
+  bool HasEffects(const LogicalOperator& plan) const;
+  optional_idx UnreadSide(LogicalOperator& op) const;
+  void RemoveSide(std::unique_ptr<LogicalOperator>& op_ref, idx_t side);
   void WritePushdownExtractColumns(
     ReferencedColumn& col,
-    const std::function<ProjectionIndex(
-      const ColumnIndex& new_index, optional_ptr<const LogicalType> cast_type)>&
+    absl::FunctionRef<ProjectionIndex(
+      const ColumnIndex& new_index, optional_ptr<const LogicalType> cast_type)>
       callback);
   irs::containers::NodeHashMap<TableIndex, MaterializedCTEInfo>& GetCTEMap();
   optional_ptr<irs::containers::NodeHashMap<TableIndex, MaterializedCTEInfo>>
-  TryGetCTEMap();
+  TryGetCTEMap() const {
+    return root.root_cte_map.get();
+  }
 };
 
 class CTERefPruner : public LogicalOperatorVisitor {
@@ -261,7 +279,8 @@ class CTERefPruner : public LogicalOperatorVisitor {
                const irs::containers::FlatHashSet<ProjectionIndex>& columns);
   explicit CTERefPruner(
     const irs::containers::FlatHashMap<
-      TableIndex, irs::containers::FlatHashSet<ProjectionIndex>>& columns);
+      TableIndex, irs::containers::FlatHashSet<ProjectionIndex>>& columns)
+    : referenced_columns(columns) {}
 
   void VisitOperator(LogicalOperator& op) override;
 

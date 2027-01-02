@@ -28,8 +28,7 @@
 namespace irs::offsets {
 
 bool HandlesOf(const TermReader* field, Handles& out) {
-  return detail::ResolvePhrase(field, out) && out.HasOffsets() &&
-         out.pay != nullptr;
+  return detail::ResolvePhrase(field, out) && out.HasOffsets() && out.pay;
 }
 
 Root::ptr Make(const FixedPhraseQuery& query) {

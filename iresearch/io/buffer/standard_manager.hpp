@@ -16,6 +16,7 @@
 
 #include <array>
 #include <map>
+#include <string_view>
 
 #include "iresearch/io/buffer/block_handle.hpp"
 #include "iresearch/io/buffer/manager.hpp"
@@ -29,7 +30,6 @@ class BlockManager;
 class BufferPool;
 class TemporaryMemoryManager;
 class TemporaryDirectoryHandle;
-struct EvictionQueue;
 
 //! The BufferManager is in charge of handling memory management for a single
 //! database. It cooperatively shares a BufferPool with other BufferManagers,
@@ -55,7 +55,9 @@ class StandardBufferManager : public BufferManager {
 
   idx_t GetUsedMemory() const final;
   idx_t GetMaxMemory() const final;
-  idx_t GetUsedSwap() const final;
+  idx_t GetUsedSwap() const final {
+    return temporary_directory.size_on_disk.load(std::memory_order_relaxed);
+  }
   optional_idx GetMaxSwap() const final;
   //! Returns the block allocation size for buffer-managed blocks.
   idx_t GetBlockAllocSize() const final;
@@ -66,24 +68,25 @@ class StandardBufferManager : public BufferManager {
   //! Allocate an in-memory buffer with a single pin.
   //! The allocated memory is released when the buffer handle is destroyed.
   BufferHandle Allocate(MemoryTag tag, idx_t block_size,
-                        bool can_destroy = true) final;
+                        bool can_destroy = true) final {
+    return Allocate(QueryContext(), tag, block_size, can_destroy);
+  }
   BufferHandle Allocate(MemoryTag tag, BlockManager* block_manager,
-                        bool can_destroy = true) final;
+                        bool can_destroy = true) final {
+    return Allocate(QueryContext(), tag, block_manager, can_destroy);
+  }
   BufferHandle Allocate(QueryContext context, MemoryTag tag, idx_t block_size,
                         bool can_destroy = true) final;
   BufferHandle Allocate(QueryContext context, MemoryTag tag,
                         BlockManager* block_manager,
                         bool can_destroy = true) final;
 
-  BufferHandle Pin(std::shared_ptr<BlockHandle>& handle) final;
+  BufferHandle Pin(std::shared_ptr<BlockHandle>& handle) final {
+    return Pin(QueryContext(), handle);
+  }
   BufferHandle Pin(const QueryContext& context,
                    std::shared_ptr<BlockHandle>& handle) final;
 
-  void Prefetch(QueryContext context,
-                std::vector<std::shared_ptr<BlockHandle>>& handles) final;
-  std::vector<std::unique_ptr<AsyncTask>> CreatePrefetchTasks(
-    QueryContext context,
-    std::vector<std::shared_ptr<BlockHandle>>& handles) final;
   void Unpin(BlockMemory& memory) final;
   std::shared_ptr<BlockHandle> RegisterUnloadedMemory(
     MemoryTag tag, idx_t block_size, DestroyBufferUpon destroy_buffer_upon,
@@ -103,7 +106,7 @@ class StandardBufferManager : public BufferManager {
   //! Returns information about memory usage
   std::vector<MemoryInformation> GetMemoryUsageInfo() const override;
 
-  BlockManager& GetTemporaryBlockManager() final;
+  BlockManager& GetTemporaryBlockManager() final { return *temp_block_manager; }
 
   //! Returns a list of all temporary files
   std::vector<TemporaryFileInformation> GetTemporaryFiles() final;
@@ -132,7 +135,7 @@ class StandardBufferManager : public BufferManager {
                                            SharedBudget& budget, MemoryTag tag,
                                            idx_t memory_delta,
                                            std::unique_ptr<FileBuffer>* buffer,
-                                           const char* error_message);
+                                           std::string_view failed);
 
   //! Register an in-memory buffer of arbitrary size, as long as it is >=
   //! BLOCK_SIZE. can_destroy signifies whether or not the buffer can be
@@ -152,7 +155,7 @@ class StandardBufferManager : public BufferManager {
   //! Get allocated size for a block
   idx_t GetBlockAllocSize(idx_t block_size) const;
 
-  BufferPool& GetBufferPool() const final;
+  BufferPool& GetBufferPool() const final { return buffer_pool; }
   TemporaryMemoryManager& GetTemporaryMemoryManager() final;
 
   //! Write a temporary buffer to disk
@@ -188,20 +191,6 @@ class StandardBufferManager : public BufferManager {
   //! When the BlockHandle reaches 0 readers, this creates a new FileBuffer for
   //! this BlockHandle and overwrites the data within with garbage. Any readers
   //! that do not hold the pin will notice
-  void VerifyZeroReaders(BlockLock& l, BlockMemory& memory);
-
-  //! A run of handles with adjacent block ids starting at first_block
-  struct PrefetchRun {
-    block_id_t first_block;
-    std::vector<std::shared_ptr<BlockHandle>> handles;
-  };
-  //! Computes the contiguous runs of blocks that still need to be loaded,
-  //! without performing any I/O
-  static std::vector<PrefetchRun> RegisterPrefetch(
-    std::vector<std::shared_ptr<BlockHandle>>& handles);
-  //! Synchronously executes every run in the plan through BatchRead
-  void ExecutePrefetch(QueryContext context, std::vector<PrefetchRun>& plan);
-  void BatchRead(QueryContext context, PrefetchRun& run);
 
  protected:
   // These are stored here because temp_directory creation is lazy
@@ -218,7 +207,7 @@ class StandardBufferManager : public BufferManager {
     //! Handle for the temporary directory
     std::unique_ptr<TemporaryDirectoryHandle> handle;
     //! The maximum swap space that can be used
-    optional_idx maximum_swap_space = optional_idx();
+    optional_idx maximum_swap_space;
   };
 
  protected:

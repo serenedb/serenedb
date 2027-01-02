@@ -30,11 +30,13 @@
 
 namespace duckdb {
 
-std::optional<TextEncoding> CopyOutputEncoding(const std::string& name);
+std::optional<TextEncoding> CopyOutputEncoding(std::string_view name);
+
+[[noreturn]] void ThrowNotInLatin1(std::string_view utf8);
 
 class CopyEncoder {
  public:
-  explicit CopyEncoder(TextEncoding encoding);
+  explicit CopyEncoder(TextEncoding encoding_p) : encoding(encoding_p) {}
 
   void Encode(std::string_view input, std::string& out);
 

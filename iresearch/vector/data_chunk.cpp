@@ -15,12 +15,14 @@
 #include <absl/strings/str_join.h>
 
 #include <array>
+#include <ranges>
 #include <vector>
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/utils/debug/verification_mode.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
@@ -39,39 +41,30 @@ DataChunk::DataChunk() {}
 
 DataChunk::~DataChunk() = default;
 
-void DataChunk::InitializeEmpty(std::span<const LogicalType> types) {
+static void InitializeEmptyVectors(std::vector<Vector>& data,
+                                   const auto& types) {
   D_ASSERT(data.empty());
-  for (idx_t i = 0; i < types.size(); i++) {
-    data.emplace_back(types[i], nullptr);
+  data.reserve(types.size());
+  for (const auto& type : types) {
+    data.emplace_back(type, nullptr);
   }
 }
 
-void DataChunk::Initialize(ClientContext& context,
-                           std::span<const LogicalType> types,
-                           idx_t capacity_p) {
-  Initialize(Allocator::Get(context), types, capacity_p);
+void DataChunk::InitializeEmpty(std::span<const LogicalType> types) {
+  InitializeEmptyVectors(data, types);
 }
 
-void DataChunk::Initialize(Allocator& allocator,
-                           std::span<const LogicalType> types,
-                           idx_t capacity_p) {
-  auto initialize = std::vector<bool>(types.size(), true);
-  Initialize(allocator, types, initialize, capacity_p);
+void DataChunk::InitializeEmpty(const DataChunk& source) {
+  InitializeEmptyVectors(data, source.GetTypesView());
 }
 
-void DataChunk::Initialize(ClientContext& context,
-                           std::span<const LogicalType> types,
-                           const std::vector<bool>& initialize,
-                           idx_t capacity_p) {
-  Initialize(Allocator::Get(context), types, initialize, capacity_p);
-}
-
-void DataChunk::Initialize(Allocator& allocator,
-                           std::span<const LogicalType> types,
-                           const std::vector<bool>& initialize,
-                           idx_t capacity) {
-  D_ASSERT(types.size() == initialize.size());
+static void InitializeVectors(Allocator& allocator, std::vector<Vector>& data,
+                              std::vector<VectorCache>& caches,
+                              const auto& types, idx_t capacity,
+                              auto initialize) {
   D_ASSERT(data.empty());
+  data.reserve(types.size());
+  caches.reserve(types.size());
 
   for (idx_t i = 0; i < types.size(); i++) {
     // We copy the type here so we don't create another reference to the same
@@ -81,16 +74,41 @@ void DataChunk::Initialize(Allocator& allocator,
     // types, there will still be contention on the atomic(s) one level down,
     // because this is a shallow copy (only copies LogicalTypeInfo to depth=1)
     auto copied_type = types[i].Copy();
-    if (!initialize[i]) {
-      data.emplace_back(copied_type, nullptr);
-      vector_caches.emplace_back();
-      continue;
+    if (initialize(i)) {
+      data.emplace_back(caches.emplace_back(allocator, copied_type, capacity));
+    } else {
+      data.emplace_back(std::move(copied_type), nullptr);
+      caches.emplace_back();
     }
-
-    VectorCache cache(allocator, copied_type, capacity);
-    data.emplace_back(cache);
-    vector_caches.push_back(std::move(cache));
   }
+}
+
+void DataChunk::Initialize(Allocator& allocator,
+                           std::span<const LogicalType> types, idx_t capacity) {
+  InitializeVectors(allocator, data, vector_caches, types, capacity,
+                    [](idx_t) { return true; });
+}
+
+void DataChunk::Initialize(Allocator& allocator,
+                           std::span<const LogicalType> types,
+                           const std::vector<bool>& initialize,
+                           idx_t capacity) {
+  D_ASSERT(types.size() == initialize.size());
+  InitializeVectors(allocator, data, vector_caches, types, capacity,
+                    [&](idx_t i) { return initialize[i]; });
+}
+
+void DataChunk::InitializeProjected(Allocator& allocator,
+                                    std::span<const LogicalType> types,
+                                    std::span<const column_t> columns) {
+  const auto projected =
+    columns |
+    std::views::transform([types](column_t column) -> const LogicalType& {
+      D_ASSERT(column < types.size());
+      return types[column];
+    });
+  InitializeVectors(allocator, data, vector_caches, projected,
+                    STANDARD_VECTOR_SIZE, [](idx_t) { return true; });
 }
 
 idx_t DataChunk::DeriveSize() const {
@@ -104,9 +122,9 @@ idx_t DataChunk::DeriveSize() const {
     // is empty without an explicit count
     return 0;
   }
-  throw InternalException(
-    "DataChunk::size() called but neither count was set, nor any vectors with "
-    "valid counts were set");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("DataChunk::size() called but neither count was set, "
+                          "nor any vectors with valid counts were set"));
 }
 
 idx_t DataChunk::GetCapacity() const {
@@ -144,8 +162,9 @@ void DataChunk::Reset() {
     return;
   }
   if (vector_caches.size() != data.size()) {
-    throw InternalException(
-      "VectorCache and column count mismatch in DataChunk::Reset");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("VectorCache and column count mismatch in DataChunk::Reset"));
   }
   for (idx_t i = 0; i < ColumnCount(); i++) {
     data[i].ResetFromCache(vector_caches[i]);
@@ -180,9 +199,9 @@ bool DataChunk::AllConstant() const {
 void DataChunk::CheckCardinality(idx_t count_p) {
   for (auto& v : data) {
     if (v.size() != count_p) {
-      throw InternalException(
-        "DataChunk::CheckCardinality - vector has size %d but expected size %d",
-        v.size(), count_p);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("DataChunk::CheckCardinality - vector has size ",
+                              v.size(), " but expected size ", count_p));
     }
   }
   this->count = optional_idx();
@@ -200,11 +219,12 @@ void DataChunk::SetChildCardinality(idx_t count_p) {
         vtype == VectorType::CONSTANT_VECTOR) {
       FlatVector::SetSize(v, count_p);
     } else if (v.size() != count_p) {
-      throw InternalException(
-        "DataChunk::SetChildCardinality - vector has size %d but expected size "
-        "%d - and "
-        "cannot change vector size because it is not a flat or constant vector",
-        v.size(), count_p);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("DataChunk::SetChildCardinality - vector has size ", v.size(),
+                " but expected size ", count_p,
+                " - and cannot change vector size because it is not a flat or "
+                "constant vector"));
     }
   }
   this->count = count_p;
@@ -285,6 +305,7 @@ void DataChunk::ReferenceColumns(const DataChunk& other,
                                  const std::span<const column_t> column_ids) {
   D_ASSERT(ColumnCount() == column_ids.size());
   for (idx_t col_idx = 0; col_idx < ColumnCount(); col_idx++) {
+    D_ASSERT(column_ids[col_idx] < other.ColumnCount());
     const auto& other_col = other.data[column_ids[col_idx]];
     auto& this_col = data[col_idx];
     D_ASSERT(other_col.GetType() == this_col.GetType());
@@ -304,17 +325,18 @@ void DataChunk::Append(const DataChunk& other, const SelectionVector& sel,
     return;
   }
   if (ColumnCount() != other.ColumnCount()) {
-    throw InternalException("Column counts of appending chunk doesn't match!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Column counts of appending chunk doesn't match!"));
   }
   idx_t current_size = size();
   for (idx_t i = 0; i < ColumnCount(); i++) {
     // ensure data[i] has the chunk's current size so the append computes
     // new_size = current + append_size
     if (data[i].size() != current_size) {
-      throw InternalException(
-        "DataChunk::Append size mismatch - child has count %d but chunk has "
-        "size %d",
-        data[i].size(), current_size);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("DataChunk::Append size mismatch - child has count ",
+                data[i].size(), " but chunk has size ", current_size));
     }
     if (sel.IsSet()) {
       data[i].Append(other.data[i], sel, sel_count, append_mode);
@@ -339,12 +361,7 @@ void DataChunk::Flatten() {
 }
 
 std::vector<LogicalType> DataChunk::GetTypes() const {
-  std::vector<LogicalType> types;
-  types.reserve(ColumnCount());
-  for (idx_t i = 0; i < ColumnCount(); i++) {
-    types.push_back(data[i].GetType());
-  }
-  return types;
+  return {std::from_range, GetTypesView()};
 }
 
 std::string DataChunk::ToString() const {
@@ -417,7 +434,8 @@ void DataChunk::Slice(const SelectionVector& sel_vector, idx_t count_p) {
 
 void DataChunk::Slice(const DataChunk& other, idx_t offset, idx_t end) {
   if (end < offset) {
-    throw InternalException("end is smaller than offset");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("end is smaller than offset"));
   }
   for (idx_t c = 0; c < other.ColumnCount(); c++) {
     data[c].Slice(other.data[c], offset, end);
@@ -462,18 +480,13 @@ std::unique_ptr<UnifiedVectorFormat[]> DataChunk::ToUnifiedFormat() {
 }
 
 void DataChunk::Hash(Vector& result) {
-  D_ASSERT(result.GetType().id() == LogicalType::HASH);
-  auto hash_count = size();
-  VectorOperations::Hash(data[0], result, hash_count);
-  for (idx_t i = 1; i < ColumnCount(); i++) {
-    VectorOperations::CombineHash(result, data[i], hash_count);
-  }
+  VectorOperations::Hash(data, result, size());
 }
 
 void DataChunk::Verify() { VerifyInternal(DebugVerificationMode::DEFAULT); }
 
 void DataChunk::VerifyInternal(DebugVerificationMode mode) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   if (mode == DebugVerificationMode::DEFAULT) {
     mode = RuntimeOptions::global_verification_mode;
@@ -485,10 +498,11 @@ void DataChunk::VerifyInternal(DebugVerificationMode mode) {
     // verify all vectors have the same size as the chunk
     for (idx_t i = 0; i < ColumnCount(); i++) {
       if (data[i].size() != size()) {
-        throw InternalException(
-          "DataChunk::Verify - size mismatch: vector %d (%s) has size %d but "
-          "chunk has size %d",
-          i, data[i].GetType().ToString(), data[i].size(), size());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("DataChunk::Verify - size mismatch: vector ", i, " (",
+                  data[i].GetType().ToString(), ") has size ", data[i].size(),
+                  " but chunk has size ", size()));
       }
     }
     // verify internal consistency of the chunk
@@ -525,8 +539,9 @@ void DataChunk::VerifyInternal(DebugVerificationMode mode) {
     deserializer.End();
 
     if (size() != new_chunk.size()) {
-      throw InternalException(
-        "Data Chunk Verification: Serialization size mismatch");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Data Chunk Verification: Serialization size mismatch"));
     }
   }
 #endif

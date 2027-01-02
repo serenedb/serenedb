@@ -24,12 +24,12 @@
 #include <absl/strings/str_cat.h>
 
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <variant>
 #include <vector>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -44,6 +44,7 @@
 #include "server/remote/source.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/progress/registry.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/store.hpp"
 
 namespace duckdb {
@@ -90,11 +91,11 @@ bool MayMaintain(const Binder& binder, const Object& relation, Oid place) {
          (place != 0 && Check(view, role, view.Get(place), AclMode::Own));
 }
 
-void CheckArgument(const VacuumInfo& info) {
+void CheckArguments(const VacuumInfo& info) {
   const auto scope = info.options.scope;
   const auto option = VacuumMaintenanceOption(info.options.maintenance, scope);
   const bool everything = scope == VacuumScope::ALL;
-  if (info.target.empty() != everything) {
+  if (info.targets.empty() != everything) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("VACUUM (", option,
                             everything ? ") does not take an argument"
@@ -105,11 +106,13 @@ void CheckArgument(const VacuumInfo& info) {
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("VACUUM (", absl::AsciiStrToUpper(option), ") expects ", what));
   };
-  if (scope == VacuumScope::DATABASE && info.target.IsQualified()) {
-    expects("a single database name");
-  }
-  if (scope == VacuumScope::SCHEMA && !info.target.place.empty()) {
-    expects("[<database>.]<schema>");
+  for (const auto& [name, columns] : info.targets) {
+    if (scope == VacuumScope::DATABASE && name.IsQualified()) {
+      expects("a single database name");
+    }
+    if (scope == VacuumScope::SCHEMA && !name.place.empty()) {
+      expects("[<database>.]<schema>");
+    }
   }
 }
 
@@ -121,29 +124,11 @@ class StoresToMaintain final {
       _options{info.options},
       _observer{_view, binder.CheckAs()},
       _result{.action = info.options.maintenance} {
-    switch (_options.scope) {
-      case VacuumScope::TABLE: {
-        const auto& table = Target(ObjectType::Table, info.target);
-        _result.relation = table.header.oid;
-        AddRelation(table);
-        break;
-      }
-      case VacuumScope::INDEX:
-        AddIndex(Target(ObjectType::Index, info.target), info.target.name);
-        break;
-      case VacuumScope::SCHEMA:
-        AddSchema(Target(ObjectType::Schema,
-                         QualifiedName::SchemaFromParts(info.target.Parts()))
-                    .header.oid);
-        break;
-      case VacuumScope::DATABASE:
-        AddPlace(
-          binder.GetLookup().Get(NameSet::Places, Asked{.name = info.target}),
-          true);
-        break;
-      case VacuumScope::ALL:
-        AddEverything();
-        break;
+    if (_options.scope == VacuumScope::ALL) {
+      AddEverything();
+    }
+    for (const auto& target : info.targets) {
+      AddTarget(target.name);
     }
   }
 
@@ -165,6 +150,33 @@ class StoresToMaintain final {
       RefuseServer(*found.server);
     }
     return *found.object;
+  }
+
+  void AddTarget(const QualifiedName& name) {
+    switch (_options.scope) {
+      case VacuumScope::TABLE: {
+        const auto& table = Target(ObjectType::Table, name);
+        if (_result.relation == 0) {
+          _result.relation = table.header.oid;
+        }
+        AddRelation(table);
+        break;
+      }
+      case VacuumScope::INDEX:
+        AddIndex(Target(ObjectType::Index, name), name.name);
+        break;
+      case VacuumScope::SCHEMA:
+        AddSchema(Target(ObjectType::Schema,
+                         QualifiedName::SchemaFromParts(name.Parts()))
+                    .header.oid);
+        break;
+      case VacuumScope::DATABASE:
+        AddPlace(_binder.GetLookup().Get(NameSet::Places, Asked{.name = name}),
+                 true);
+        break;
+      case VacuumScope::ALL:
+        break;
+    }
   }
 
   bool TakesPart(const Object& object, std::string_view name) {
@@ -259,8 +271,7 @@ void Maintain(ClientContext& context, sdb::search::Store& store,
       break;
     case VacuumMaintenance::COMPACT:
       if (const auto status = store.VacuumCompact(
-            context,
-            Settings::Get<"sdb_compact_target_segments", uint32_t>(context));
+            context, Settings::Get<SdbCompactTargetSegmentsSetting>(context));
           !status.ok()) {
         context.InterruptCheck();
         THROW_SQL_ERROR(
@@ -273,15 +284,20 @@ void Maintain(ClientContext& context, sdb::search::Store& store,
   }
 }
 
+void AddWarnings(sdb::ConnectionContext& connection,
+                 std::span<const std::string> warnings) {
+  for (const auto& warning : warnings) {
+    connection.AddNotice(
+      SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING), ERR_MSG(warning)));
+  }
+}
+
 BoundStatement BindMaintenance(Binder& binder, Maintenance work) {
   return BindRun(
     binder, kVacuum, [work = std::move(work)](ClientContext& context) {
       auto& connection = sdb::ConnectionContext::Get(context);
       connection.PreventInTransactionBlock("VACUUM");
-      for (const auto& warning : work.warnings) {
-        connection.AddNotice(
-          SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING), ERR_MSG(warning)));
-      }
+      AddWarnings(connection, work.warnings);
       auto& progress = connection.Progress();
       progress.SetCommand(sdb::pg::ProgressCommand::Vacuum);
       progress.SetPhase(VacuumPhase::Initializing);
@@ -313,11 +329,9 @@ void CheckColumns(const Object& table, const std::vector<Identifier>& columns) {
   }
 }
 
-std::string CheckTarget(Binder& binder, const VacuumInfo& info) {
-  if (info.target.empty()) {
-    return {};
-  }
-  const auto found = binder.GetLookup().GetRelation(Asked{.name = info.target});
+std::string CheckTarget(Binder& binder, const VacuumOptions& options,
+                        const VacuumTarget& target) {
+  const auto found = binder.GetLookup().GetRelation(Asked{.name = target.name});
   if (std::holds_alternative<sdb::catalog::RemoteRelation>(found)) {
     return {};
   }
@@ -329,9 +343,9 @@ std::string CheckTarget(Binder& binder, const VacuumInfo& info) {
   const bool is_table =
     system ? sql && sql->relkind == 'r'
            : relation.header.kind == Kind::Table && local->part == 0;
-  const auto verb = VerbOf(info.options);
+  const auto verb = VerbOf(options);
   if (!is_table) {
-    return absl::StrCat("skipping \"", info.target.name, "\" --- cannot ", verb,
+    return absl::StrCat("skipping \"", target.name.name, "\" --- cannot ", verb,
                         " non-tables or special system tables");
   }
   const auto place = local         ? binder.View().PlaceOf(relation)
@@ -342,7 +356,7 @@ std::string CheckTarget(Binder& binder, const VacuumInfo& info) {
                         relation.header.name, "\", skipping it");
   }
   if (local) {
-    CheckColumns(relation, info.columns);
+    CheckColumns(relation, target.columns);
   }
   return {};
 }
@@ -352,20 +366,24 @@ std::string CheckTarget(Binder& binder, const VacuumInfo& info) {
 BoundStatement Binder::Bind(VacuumStatement& statement) {
   const auto& info = statement.info;
   if (info.options.maintenance != VacuumMaintenance::NONE) {
-    CheckArgument(info);
+    CheckArguments(info);
     return BindMaintenance(*this, StoresToMaintain{*this, info}.Take());
   }
+  std::vector<std::string> warnings;
+  for (const auto& target : info.targets) {
+    if (auto warning = CheckTarget(*this, info.options, target);
+        !warning.empty()) {
+      warnings.push_back(std::move(warning));
+    }
+  }
   return BindRun(*this, info.options.vacuum ? kVacuum : "ANALYZE",
-                 [warning = CheckTarget(*this, info),
+                 [warnings = std::move(warnings),
                   vacuum = info.options.vacuum](ClientContext& context) {
                    auto& connection = sdb::ConnectionContext::Get(context);
                    if (vacuum) {
-                     connection.PreventInTransactionBlock("VACUUM");
+                     connection.PreventInTransactionBlock(kVacuum);
                    }
-                   if (!warning.empty()) {
-                     connection.AddNotice(SQL_ERROR_DATA(
-                       ERR_CODE(ERRCODE_WARNING), ERR_MSG(warning)));
-                   }
+                   AddWarnings(connection, warnings);
                  });
 }
 

@@ -20,10 +20,7 @@
 
 namespace duckdb {
 
-ArenaAllocator::ArenaAllocator(Allocator& allocator, idx_t initial_capacity)
-  : allocator(allocator), initial_capacity(initial_capacity) {}
-
-ArenaAllocator::ArenaAllocator(ArenaAllocator&& other)
+ArenaAllocator::ArenaAllocator(ArenaAllocator&& other) noexcept
   : ArenaAllocator(other.allocator, other.initial_capacity) {
   other.Move(*this);
 }
@@ -43,7 +40,11 @@ bool ArenaAllocator::HasRoomBehindLargeBlock(idx_t size) {
   return size <= static_cast<idx_t>(end - position);
 }
 
-idx_t ArenaAllocator::NextBlockSize() const {
+void ArenaAllocator::AllocateNewBlock(idx_t min_size) {
+  Allocator::CheckAllocationSize(min_size);
+  if (HasRoomBehindLargeBlock(min_size)) {
+    return;
+  }
   // start off with either (1) initial capacity (if we have no block) or (2)
   // capacity of the previous block
   idx_t capacity = head
@@ -52,25 +53,14 @@ idx_t ArenaAllocator::NextBlockSize() const {
   // capacity of the previous block can be bigger than the max capacity if we
   // allocate len > max capacity for new blocks - try to set it back to the max
   // capacity
-  if (capacity > ARENA_ALLOCATOR_MAX_CAPACITY) {
-    capacity = ARENA_ALLOCATOR_MAX_CAPACITY;
-  }
+  capacity = std::min(capacity, ARENA_ALLOCATOR_MAX_CAPACITY);
   // if we are below the max capacity - double the size of the block
   if (capacity < ARENA_ALLOCATOR_MAX_CAPACITY) {
     capacity *= 2;
   }
-  return capacity;
-}
-
-void ArenaAllocator::AllocateNewBlock(idx_t min_size) {
-  Allocator::CheckAllocationSize(min_size);
-  if (HasRoomBehindLargeBlock(min_size)) {
-    return;
-  }
   const bool is_exact =
     initial_capacity == 0 || min_size > ARENA_ALLOCATOR_MAX_CAPACITY;
-  idx_t capacity =
-    is_exact ? min_size : std::max(NextBlockSize(), std::bit_ceil(min_size));
+  capacity = is_exact ? min_size : std::max(capacity, std::bit_ceil(min_size));
   if (capacity < min_size + sizeof(ArenaChunk)) {
     capacity += sizeof(ArenaChunk);
   }
@@ -120,11 +110,6 @@ data_ptr_t ArenaAllocator::Reallocate(data_ptr_t pointer, idx_t old_size,
   auto result = Allocate(size);
   memcpy(result, pointer, std::min(old_size, size));
   return result;
-}
-
-data_ptr_t ArenaAllocator::ReallocateAligned(data_ptr_t pointer, idx_t old_size,
-                                             idx_t size) {
-  return Reallocate(pointer, old_size, AlignAllocation(size));
 }
 
 void ArenaAllocator::FreeOlderChunks() {

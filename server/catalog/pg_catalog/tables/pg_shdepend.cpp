@@ -24,7 +24,6 @@
 #include "server/catalog/system/comments.hpp"
 #include "server/session/connection_context.hpp"
 
-using sdb::catalog::Kind;
 using sdb::catalog::Object;
 using sdb::catalog::Oid;
 

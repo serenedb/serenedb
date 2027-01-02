@@ -11,7 +11,8 @@
 
 #pragma once
 
-#include "iresearch/utils/memory/optional_ptr.hpp"
+#include <memory>
+
 #include "server/parser/parsed_expression.hpp"
 
 namespace duckdb {
@@ -19,19 +20,18 @@ namespace duckdb {
 //! The AT clause specifies which version of a table to read
 class AtClause {
  public:
-  AtClause(Identifier unit, std::unique_ptr<ParsedExpression> expr);
+  AtClause(Identifier unit_p, std::unique_ptr<ParsedExpression> expr_p)
+    : unit(std::move(unit_p)), expr(std::move(expr_p)) {}
 
  public:
   const Identifier& Unit() const { return unit; }
   auto& GetExpression(this auto& self) { return self.expr; }
 
   std::string ToString() const;
-  bool Equals(const AtClause& other_p) const;
+  bool Equals(const AtClause& other) const;
   std::unique_ptr<AtClause> Copy() const;
   void Serialize(Serializer& serializer) const;
   static std::unique_ptr<AtClause> Deserialize(Deserializer& source);
-
-  static bool Equals(optional_ptr<AtClause> lhs, optional_ptr<AtClause> rhs);
 
  private:
   //! The unit (e.g. TIMESTAMP or VERSION)

@@ -17,6 +17,14 @@ SELECT json_serialize_sql('SELECT * FROM (SELECT 1 + 2)', skip_null := true, ski
 statement ok
 SELECT json_serialize_sql('SELECT * FROM (SELECT 1 + 2)', skip_default := true, skip_empty := true, skip_null := true, format := true);
 
+# The options can be given by position too
+query
+SELECT json_serialize_sql('SELECT 1', true, true) = json_serialize_sql('SELECT 1', skip_null := true, skip_empty := true),
+       json_serialize_sql('SELECT 1', false, false, true) = json_serialize_sql('SELECT 1', skip_default := true),
+       json_serialize_sql('SELECT 1', true) = json_serialize_sql('SELECT 1');
+----
+true	true	false
+
 # Legacy serialized constants exercise all primitive numeric deserializers.
 # serened's json_serialize_sql writes no legacy format, and its format() is PostgreSQL's, which takes %s, so the edited text names the literal kind {}
 statement error
@@ -47,7 +55,7 @@ db error: ERROR: Enum value: unrecognized value "{}" for enum "LiteralKind"
 Candidates: "BIT"
 
 
-statement error Error parsing json: parser: syntax error at or near "AND"
+statement error Error parsing json: 42601: syntax error at or near "AND"
 SELECT json_deserialize_sql(json_serialize_sql('SELECT AND LAUNCH ROCKETS WHERE 1 = 1'));
 
 statement ok
@@ -80,6 +88,16 @@ query
 SELECT * FROM json_execute_serialized_sql(json_serialize_sql('SELECT * FROM ms PIVOT (SUM(amount) FOR month IN (''JAN'') GROUP BY "$id")'));
 ----
 1	10
+
+query
+SELECT * FROM json_execute_serialized_sql(json_serialize_sql('SELECT * FROM ms PIVOT (SUM(amount) FOR month IN ("JAN", "FEB" AS february) GROUP BY "$id")'));
+----
+1	10	NULL
+
+query
+SELECT * FROM json_execute_serialized_sql(json_serialize_sql('SELECT * FROM ms PIVOT (SUM(amount) FOR (month, month) IN (("JAN", "JAN"), ("JAN", "FEB")) GROUP BY "$id")'));
+----
+1	10	NULL
 
 statement error json_execute_serialized_sql cannot execute NULL plan
 PRAGMA json_execute_serialized_sql(NULL);
@@ -250,3 +268,9 @@ query
 SELECT count(*) FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT a.i FROM range(3) a(i) JOIN range(1, 5) b(i) ON a.i < b.i OR a.i = 2')::VARCHAR, '"using_columns":[]', '"using_columns":[],"duplicate_eliminated_columns":[{"class":"COLUMN_REF","type":"COLUMN_REF","column_names":["a","i"]}]'));
 ----
 11
+
+# only a SELECT has a JSON form
+query
+SELECT json_serialize_sql('CREATE TABLE t(i INTEGER)');
+----
+{"error":true,"error_type":"0A000","error_message":"Only SELECT statements can be serialized to json!"}

@@ -1,0 +1,33 @@
+statement ok
+SET threads = 1;
+
+statement ok
+SET debug_verification = true;
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_progress';
+
+query
+SELECT count(*) AS pings, count(pudge) AS hooks, count(chinchopa) AS replies, count(roshan) AS roars,
+       count(*) FILTER (WHERE pudge IS NULL AND chinchopa IS NOT NULL AND roshan IS NULL) AS solo_pings
+FROM range(4097) hooks(pudge)
+POSITIONAL JOIN (range(6145) chat(chinchopa) POSITIONAL JOIN range(2047) pit(roshan));
+----
+pings	hooks	replies	roars	solo_pings
+6145	4097	6145	2047	2048
+
+query
+SELECT 'Pudge' AS hero, sum(ping - ward) AS delay
+FROM range(8192) p(ping) POSITIONAL JOIN range(1, 8193) w(ward)
+UNION ALL
+SELECT 'Chinchopa', sum(ward - ping)
+FROM range(8192) p(ping) POSITIONAL JOIN range(1, 8193) w(ward)
+UNION ALL
+SELECT 'Roshan', sum(ward - ping)
+FROM range(8192) p(ping) POSITIONAL JOIN range(2, 4098) w(ward)
+ORDER BY hero;
+----
+hero	delay
+Chinchopa	8192
+Pudge	-8192
+Roshan	8192

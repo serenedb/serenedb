@@ -1,0 +1,68 @@
+statement error
+SELECT * FROM read_blob('abfss://courier/wards');
+----
+db error: ERROR: Cannot identify the storage account from path 'abfss://courier/wards'. To connect anonymously to a storage account easier a fully qualified path has to be provided or secret must be created.
+
+
+statement error
+SELECT * FROM read_blob('az://pudge.invalid/courier');
+----
+db error: ERROR: The URL az://pudge.invalid/courier does not match the expected formats: (azure|az)://<container>/[<path>] or the fully qualified one: (abfs[s]|azure|az)://<storage account>.<endpoint>/<container>/[<path>] or abfs[s]://<container>@<storage account>.<endpoint>/[<path>]
+
+
+statement ok
+CREATE SECRET bad_route (TYPE azure, CONNECTION_STRING 'AccountName=pudge;AccountKey=pord weather!');
+
+statement error
+SELECT * FROM read_blob('abfss://courier@chinchopa.invalid/wards');
+----
+db error: ERROR: The provided connection string does not match the storage account named chinchopa
+
+
+statement error
+SELECT * FROM read_blob('az://courier/wards');
+----
+db error: ERROR: The AccountKey of the Azure connection string is not base64
+
+
+statement ok
+DROP SECRET bad_route;
+
+statement ok
+CREATE SECRET lost_courier (TYPE azure, PROVIDER config);
+
+statement error
+SELECT * FROM read_blob('azure://courier/wards');
+----
+db error: ERROR: secret "lost_courier" has no account_name
+
+
+statement ok
+CREATE OR REPLACE SECRET lost_courier (TYPE azure, PROVIDER access_token, ACCOUNT_NAME 'pudge');
+
+statement error
+SELECT * FROM read_blob('azure://courier/wards');
+----
+db error: ERROR: secret "lost_courier" has no access_token
+
+
+statement ok
+CREATE OR REPLACE SECRET lost_courier (TYPE azure, PROVIDER managed_identity, CLIENT_ID 'pudge', OBJECT_ID 'chinchopa');
+
+statement error
+SELECT * FROM read_blob('azure://courier/wards');
+----
+db error: ERROR: Only 1 of client_id, object_id, or resource_id, may be specified with provider managed_identity
+
+
+statement ok
+CREATE OR REPLACE SECRET lost_courier (TYPE azure, PROVIDER service_principal, TENANT_ID 'radiant', CLIENT_ID 'pudge');
+
+statement error
+SELECT * FROM read_blob('azure://courier/wards');
+----
+db error: ERROR: secret "lost_courier" has no client_secret
+
+
+statement ok
+DROP SECRET lost_courier;

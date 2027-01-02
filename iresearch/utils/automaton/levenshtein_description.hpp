@@ -44,7 +44,7 @@ class ParametricDescription {
   /// @brief describes trasition among parametric states
   ///        first - desination parametric state id
   ///        second - offset
-  typedef std::pair<uint32_t, uint32_t> transition_t;
+  using transition_t = std::pair<uint32_t, uint32_t>;
 
   /// @brief theoretically max possible distance we can evaluate, not really
   ///        feasible due to exponential growth of parametric description size

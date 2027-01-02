@@ -155,7 +155,9 @@ class IndexConfig final : public irs::IndexFieldOptions {
   const irs::AnnInfo* FindAnn(irs::field_id column,
                               irs::VectorMetric metric) const noexcept;
 
-  const FormField* FindEntry(irs::field_id field) const noexcept;
+  const FormField* FindEntry(irs::field_id field) const noexcept {
+    return irs::FindIn(fields, field);
+  }
   irs::field_id TermField(irs::field_id column) const noexcept;
   irs::field_id ColumnOf(irs::field_id field) const noexcept;
   const FormField* FindColumnInfo(irs::field_id column) const noexcept {
@@ -194,6 +196,8 @@ class IndexConfig final : public irs::IndexFieldOptions {
   irs::containers::FlatHashSet<irs::field_id> table_columns;
   std::vector<ConstraintKey> constraint_keys;
   std::vector<std::string> expression_texts;
+  // Its expressions may cast to a domain, whose checks can change without it
+  bool uses_types = false;
   PkColumnKind pk = PkColumnKind::Has;
 
  private:

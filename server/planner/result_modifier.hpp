@@ -24,8 +24,8 @@ namespace duckdb {
 //! A ResultModifier
 class BoundResultModifier {
  public:
-  explicit BoundResultModifier(ResultModifierType type);
-  virtual ~BoundResultModifier();
+  explicit BoundResultModifier(ResultModifierType type) : type(type) {}
+  virtual ~BoundResultModifier() = default;
 
   ResultModifierType type;
 
@@ -43,10 +43,15 @@ struct BoundOrderByNode {
 
  public:
   BoundOrderByNode(OrderType type, OrderByNullType null_order,
-                   std::unique_ptr<Expression> expression);
+                   std::unique_ptr<Expression> expression)
+    : type(type), null_order(null_order), expression(std::move(expression)) {}
   BoundOrderByNode(OrderType type, OrderByNullType null_order,
                    std::unique_ptr<Expression> expression,
-                   std::unique_ptr<BaseStatistics> stats);
+                   std::unique_ptr<BaseStatistics> stats)
+    : type(type),
+      null_order(null_order),
+      expression(std::move(expression)),
+      stats(std::move(stats)) {}
 
   OrderType type;
   OrderByNullType null_order;
@@ -55,7 +60,9 @@ struct BoundOrderByNode {
 
  public:
   BoundOrderByNode Copy() const;
-  bool Equals(const BoundOrderByNode& other) const;
+  bool operator==(const BoundOrderByNode& other) const;
+  static void HashModifiers(absl::Hasher& hasher,
+                            const std::vector<BoundOrderByNode>& orders);
   std::string GetOrderModifier() const;
   std::string ToString() const;
 
@@ -73,17 +80,30 @@ enum class LimitNodeType : uint8_t {
 
 struct BoundLimitNode {
  public:
-  BoundLimitNode();
+  BoundLimitNode() {}
   BoundLimitNode(LimitNodeType type, idx_t constant_integer,
                  double constant_percentage,
-                 std::unique_ptr<Expression> expression);
+                 std::unique_ptr<Expression> expression_p)
+    : type(type),
+      constant_integer(constant_integer),
+      constant_percentage(constant_percentage),
+      expression(std::move(expression_p)) {}
 
  public:
-  static BoundLimitNode ConstantValue(int64_t value);
-  static BoundLimitNode ConstantPercentage(double percentage);
-  static BoundLimitNode ExpressionValue(std::unique_ptr<Expression> expression);
+  static BoundLimitNode ConstantValue(int64_t value) {
+    return BoundLimitNode(value);
+  }
+  static BoundLimitNode ConstantPercentage(double percentage) {
+    return BoundLimitNode(percentage);
+  }
+  static BoundLimitNode ExpressionValue(
+    std::unique_ptr<Expression> expression) {
+    return BoundLimitNode(std::move(expression), false);
+  }
   static BoundLimitNode ExpressionPercentage(
-    std::unique_ptr<Expression> expression);
+    std::unique_ptr<Expression> expression) {
+    return BoundLimitNode(std::move(expression), true);
+  }
 
   LimitNodeType Type() const { return type; }
 
@@ -124,9 +144,14 @@ struct BoundLimitNode {
 
  private:
   explicit BoundLimitNode(int64_t constant_value);
-  explicit BoundLimitNode(double percentage_value);
-  explicit BoundLimitNode(std::unique_ptr<Expression> expression,
-                          bool is_percentage);
+  explicit BoundLimitNode(double percentage_value)
+    : type(LimitNodeType::CONSTANT_PERCENTAGE),
+      constant_percentage(percentage_value) {}
+  explicit BoundLimitNode(std::unique_ptr<Expression> expression_p,
+                          bool is_percentage)
+    : type(is_percentage ? LimitNodeType::EXPRESSION_PERCENTAGE
+                         : LimitNodeType::EXPRESSION_VALUE),
+      expression(std::move(expression_p)) {}
 };
 
 class BoundLimitModifier : public BoundResultModifier {
@@ -135,7 +160,8 @@ class BoundLimitModifier : public BoundResultModifier {
     ResultModifierType::LIMIT_MODIFIER;
 
  public:
-  BoundLimitModifier();
+  BoundLimitModifier()
+    : BoundResultModifier(ResultModifierType::LIMIT_MODIFIER) {}
 
   //! LIMIT
   BoundLimitNode limit_val;
@@ -149,16 +175,14 @@ class BoundOrderModifier : public BoundResultModifier {
     ResultModifierType::ORDER_MODIFIER;
 
  public:
-  BoundOrderModifier();
+  BoundOrderModifier()
+    : BoundResultModifier(ResultModifierType::ORDER_MODIFIER) {}
 
   //! List of order nodes
   std::vector<BoundOrderByNode> orders;
 
+  bool Equals(const BoundOrderModifier& other) const;
   std::unique_ptr<BoundOrderModifier> Copy() const;
-  static bool Equals(const BoundOrderModifier& left,
-                     const BoundOrderModifier& right);
-  static bool Equals(const std::unique_ptr<BoundOrderModifier>& left,
-                     const std::unique_ptr<BoundOrderModifier>& right);
 
   void Serialize(Serializer& serializer) const;
   static std::unique_ptr<BoundOrderModifier> Deserialize(
@@ -170,7 +194,9 @@ class BoundOrderModifier : public BoundResultModifier {
                        std::span<const std::unique_ptr<Expression>> groups,
                        optional_ptr<std::vector<GroupingSet>> grouping_sets);
   bool Simplify(std::span<const std::unique_ptr<Expression>> groups,
-                optional_ptr<std::vector<GroupingSet>> grouping_sets);
+                optional_ptr<std::vector<GroupingSet>> grouping_sets) {
+    return Simplify(orders, groups, grouping_sets);
+  }
 };
 
 enum class DistinctType : uint8_t {
@@ -184,7 +210,8 @@ class BoundDistinctModifier : public BoundResultModifier {
     ResultModifierType::DISTINCT_MODIFIER;
 
  public:
-  BoundDistinctModifier();
+  BoundDistinctModifier()
+    : BoundResultModifier(ResultModifierType::DISTINCT_MODIFIER) {}
 
   //! Whether or not this is a DISTINCT or DISTINCT ON
   DistinctType distinct_type;

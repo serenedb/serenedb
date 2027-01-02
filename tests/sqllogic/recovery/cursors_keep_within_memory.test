@@ -1,0 +1,156 @@
+# A cursor runs its query only as far as rows are fetched, and what it has to keep stays within the memory limit of its session.
+statement ok
+SET memory_limit = '64MB';
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+DECLARE ckm_streamed CURSOR FOR SELECT i, repeat('x', 100) || i AS s FROM range(1000000) t(i);
+
+
+query
+FETCH 2 FROM ckm_streamed;
+----
+i	s
+0	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx0
+1	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx1
+
+
+connection watcher
+query
+SELECT sum(memory_usage_bytes) < 10_000_000 AS little, sum(temporary_storage_bytes) AS files FROM sdb_memory();
+----
+little	files
+t	0
+
+
+# Another statement of the session: the rows still to come are kept.
+connection default
+statement ok
+SELECT 1;
+
+
+connection watcher
+query
+SELECT sum(memory_usage_bytes) < 100_000_000 AS within, sum(temporary_storage_bytes) > 0 AS files FROM sdb_memory();
+----
+within	files
+t	t
+
+
+connection default
+statement ok
+MOVE 999997 FROM ckm_streamed;
+
+
+query
+FETCH ALL FROM ckm_streamed;
+----
+i	s
+999999	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx999999
+
+
+statement ok
+COMMIT;
+
+
+# A cursor that goes back, and one that outlives its transaction, keep all rows.
+statement ok
+BEGIN;
+
+
+statement ok
+DECLARE ckm_back SCROLL CURSOR FOR SELECT i, repeat('x', 100) || i AS s FROM range(1000000) t(i);
+
+
+query
+FETCH LAST FROM ckm_back;
+----
+i	s
+999999	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx999999
+
+
+connection watcher
+query
+SELECT sum(memory_usage_bytes) < 100_000_000 AS within, sum(temporary_storage_bytes) > 0 AS files FROM sdb_memory();
+----
+within	files
+t	t
+
+
+query
+FETCH FIRST FROM ckm_back;
+----
+i	s
+0	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx0
+
+
+statement ok
+DECLARE ckm_held CURSOR WITH HOLD FOR SELECT i, repeat('x', 100) || i AS s FROM range(1000000) t(i);
+
+
+statement ok
+COMMIT;
+
+
+connection watcher
+query
+SELECT sum(memory_usage_bytes) < 100_000_000 AS within, sum(temporary_storage_bytes) > 0 AS files FROM sdb_memory();
+----
+within	files
+t	t
+
+
+query
+FETCH ABSOLUTE 1000000 FROM ckm_held;
+----
+i	s
+999999	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx999999
+
+
+statement ok
+CLOSE ckm_held;
+
+
+connection watcher
+query
+SELECT sum(memory_usage_bytes) < 10_000_000 AS little, sum(temporary_storage_bytes) AS files FROM sdb_memory();
+----
+little	files
+t	0
+
+
+# Without room on the disk the statement in between still runs, and the cursor says what is missing.
+statement ok
+SET max_temp_directory_size = '1MB';
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+DECLARE ckm_no_room CURSOR FOR SELECT i, repeat('x', 100) || i AS s FROM range(1000000) t(i);
+
+
+statement ok
+FETCH 1 FROM ckm_no_room;
+
+
+statement ok
+SELECT 1;
+
+
+statement error (53400)
+MOVE LAST FROM ckm_no_room;
+
+
+statement ok
+ROLLBACK;
+
+
+statement ok
+RESET max_temp_directory_size;

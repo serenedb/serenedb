@@ -1,0 +1,27 @@
+statement ok
+SET SESSION Calendar = 'iso8601';
+
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+query
+WITH queue(hero, joined, popped) AS (
+    VALUES ('Chinchopa', TIMESTAMPTZ '2019-12-30 11:00:00+00', TIMESTAMPTZ '2021-01-04 11:00:00+00'),
+           ('Pudge', TIMESTAMPTZ '2021-01-01 11:00:00+00', TIMESTAMPTZ '2023-01-01 11:00:00+00'),
+           ('Rubick', TIMESTAMPTZ '2022-06-11 11:00:00+00', TIMESTAMPTZ '2024-06-11 11:00:00+00')
+)
+SELECT hero, date_part('isoyear', joined) AS first_year, date_part('isoyear', popped) AS last_year,
+       date_diff('isoyear', joined, popped) AS boundaries,
+       date_sub('isoyear', joined, popped) AS seasons, date_sub('isoyear', popped, joined) AS rewound
+FROM queue ORDER BY hero;
+----
+hero	first_year	last_year	boundaries	seasons	rewound
+Chinchopa	2020	2021	1	1	-1
+Pudge	2020	2022	2	1	-1
+Rubick	2022	2024	2	2	-2
+
+query
+SELECT age(TIMESTAMPTZ '2022-06-11 13:47:32.654111+00', TIMESTAMPTZ '2022-06-11 01:02:03.123999+00') AS short_queue;
+----
+short_queue
+12:45:29.530112

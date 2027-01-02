@@ -98,7 +98,11 @@ Every read of an index file asks for the version of the object the server wrote.
 
 A read from S3 fails when it takes longer than `http_timeout` plus one second for every MiB it asks for, and `http_retries` retries it, so a store that answers too slowly fails the query instead of holding it. A connection that is not established within `http_connect_timeout_ms`, two seconds by default, is given up and the request retried on a new one; a request that never reached the store is retried whatever its kind, uploads included.
 
-A query that is cancelled, exceeds its [`statement_timeout`](../reference/settings.md#session-and-postgresql-compatibility), or is ended by `pg_terminate_backend` or a server stop, stops waiting for the store at once: the request it waits on ends without a retry, however long its timeout, and so does a wait before a retry the store asked for with `SlowDown`. The cleanup still runs: a cancelled `COPY` aborts its multipart upload and removes the files it started, and a cancelled `CREATE INDEX` or `REINDEX` removes the index files it wrote.
+For each page of an S3 listing, HTTP failures and malformed responses count toward the same retry limit. If a reused connection closes after SereneDB has sent any part of a `POST` request, SereneDB does not resend that request just because the reply was lost.
+
+A query that is cancelled, exceeds its [`statement_timeout`](../reference/settings.md#session-and-postgresql-compatibility), or is ended by `pg_terminate_backend` or a server stop, stops waiting for the store at once: the request it waits on ends without a retry, however long its timeout, and so does a wait before a retry the store asked for with `SlowDown`. Only a request that writes a whole file, or begins or completes an upload in parts, gets up to three more seconds for its answer, so that no file appears after the cleanup. The cleanup still runs: a cancelled `COPY` aborts its multipart uploads and removes the files it started, and a cancelled `CREATE INDEX` or `REINDEX` removes the index files it wrote.
+
+A `COPY` that writes many files ends when one of them fails. Its cleanup gives up on a store that stops answering: once an abort or a removal has used up `http_retries`, the other incomplete uploads and files stay in the store. On S3, a lifecycle rule that aborts incomplete multipart uploads removes the former.
 
 ## Limits
 

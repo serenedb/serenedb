@@ -70,7 +70,7 @@ GrantAllInSchema <- 'ALL' GrantObjTypePlural 'IN' 'SCHEMA' List(QualifiedName)
 GrantObjTypePlural <- 'TABLES' / 'SEQUENCES' / 'FUNCTIONS' / 'ROUTINES' / 'PROCEDURES'
 GrantRoutines <- RoutineKind List(RoutineSignature)
 GrantPlaces <- GrantPlaceType List(PlaceName)
-GrantPlaceType <- ('FOREIGN' 'SERVER') / ('FOREIGN' 'DATA' 'WRAPPER') / 'DATABASE' / 'TABLESPACE'
+GrantPlaceType <- ('FOREIGN' 'SERVER') / ('FOREIGN' 'DATA' 'WRAPPER') / 'DATABASE' / 'TABLESPACE' / 'SECRET'
 GrantNamed <- GrantNamedType? List(QualifiedName)
 GrantNamedType <- 'TABLE' / 'SEQUENCE' / 'SCHEMA' / 'TYPE' / 'DOMAIN'
 
@@ -84,11 +84,10 @@ PublicGrantee <- 'PUBLIC'
 GroupGrantee <- 'GROUP' OwnerRoleSpec
 
 PrivilegeList <- AllPrivileges / SomePrivileges
-AllPrivileges <- 'ALL' 'PRIVILEGES'? PrivilegeColumns?
+AllPrivileges <- 'ALL' 'PRIVILEGES'? ColumnIdList?
 SomePrivileges <- List(Privilege)
-Privilege <- PrivilegeKeyword PrivilegeColumns?
+Privilege <- PrivilegeKeyword ColumnIdList?
 PrivilegeKeyword <- 'SELECT' / 'INSERT' / 'UPDATE' / 'DELETE' / 'TRUNCATE' / 'REFERENCES' / 'TRIGGER' / 'MAINTAIN' / 'USAGE' / 'EXECUTE' / 'CONNECT' / 'TEMPORARY' / 'TEMP' / 'CREATE'
-PrivilegeColumns <- Parens(List(ColId))
 
 CreatePolicyStmt <- 'POLICY' ColId 'ON' QualifiedName PolicyPermissive? PolicyForCmd? PolicyToRoles? PolicyUsing? PolicyCheck?
 AlterPolicyStmt <- 'POLICY' ColId 'ON' QualifiedName PolicyChange

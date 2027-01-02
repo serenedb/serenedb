@@ -22,57 +22,53 @@
 
 #include <absl/base/thread_annotations.h>
 #include <absl/functional/function_ref.h>
-#include <absl/hash/hash.h>
+#include <absl/hash/stable_hash.h>
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <string_view>
+#include <span>
 
 #include "iresearch/types/string_heap.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/kept_hash.hpp"
 
 namespace sdb::search {
 
 struct HashedKey {
-  mutable duckdb::string_t key;
-  size_t hash = 0;
-};
+  using absl_container_hash = irs::containers::KeptHash;
 
-inline HashedKey MakeHashedKey(std::string_view key) {
-  return {
-    .key = duckdb::string_t{key},
-    .hash = absl::HashOf(key),
-  };
-}
+  HashedKey() noexcept = default;
+  explicit HashedKey(const duckdb::string_t& key) noexcept
+    : HashedKey{key, absl::StableHash(key)} {}
+  HashedKey(const duckdb::string_t& key, uint64_t hash) noexcept
+    : key{key}, hash{hash} {}
 
-struct HashedKeyHash {
-  size_t operator()(const HashedKey& key) const noexcept { return key.hash; }
-};
-
-struct HashedKeyEq {
-  bool operator()(const HashedKey& lhs, const HashedKey& rhs) const noexcept {
-    return lhs.hash == rhs.hash && lhs.key == rhs.key;
+  bool operator==(const HashedKey& other) const noexcept {
+    return hash == other.hash && key == other.key;
   }
+
+  // A table finds out that a key is new before the key's bytes are copied
+  mutable duckdb::string_t key;
+  uint64_t hash = 0;
 };
 
 // The constraint keys of the rows a transaction still buffers, which have no
 // term dictionary yet, per key field.
 class HotKeys {
  public:
-  void Add(irs::field_id field, std::string_view key, irs::doc_id_t doc);
+  void Add(irs::field_id field, std::span<const duckdb::string_t> keys,
+           std::span<const irs::doc_id_t> docs);
   void Clear() noexcept;
 
   // Visits the rows holding `key`, newest first, until `visit` returns false.
-  void ForEach(irs::field_id field, std::string_view key,
+  void ForEach(irs::field_id field, const HashedKey& key,
                absl::FunctionRef<bool(irs::doc_id_t)> visit) const;
 
  private:
   struct Field {
-    irs::containers::FlatHashMap<HashedKey, irs::doc_id_t, HashedKeyHash,
-                                 HashedKeyEq>
-      newest;
+    irs::containers::FlatHashMap<HashedKey, irs::doc_id_t> newest;
     irs::containers::FlatHashMap<irs::doc_id_t, irs::doc_id_t> previous;
   };
 

@@ -6,6 +6,7 @@ broken before the OpenTelemetry listener first sees them.
 
 from __future__ import annotations
 
+import base64
 import http.client
 import json
 import os
@@ -74,13 +75,14 @@ class _Server:
         self.pg = psycopg.connect(self.serened.dsn(), autocommit=True)
 
     def post(self, path: str, body: bytes, content_type: str,
-             port: int | None = None) -> int:
+             port: int | None = None, login: str = "postgres:") -> int:
         conn = http.client.HTTPConnection("127.0.0.1", port or self.http_port,
                                           timeout=60)
         try:
             conn.request("POST", path, body=body, headers={
                 "Content-Type": content_type,
-                "Authorization": "Basic cG9zdGdyZXM6",
+                "Authorization":
+                    "Basic " + base64.b64encode(login.encode()).decode(),
             })
             response = conn.getresponse()
             response.read()
@@ -396,6 +398,30 @@ def test_single_worker_thread_does_not_deadlock(tmp_path: Path) -> None:
         assert server.post("/single/_bulk", bulk.encode(),
                            "application/x-ndjson", es_port) == 200
         assert server.count("es.single") == 1000
+    finally:
+        server.close()
+
+
+def test_refused_login(tmp_path: Path) -> None:
+    server = _Server(tmp_path, "api=otel")
+    try:
+        def answers() -> list[int]:
+            return [server.post(f"/v1/{signal}",
+                                (FIXTURES / f"{signal}/{name}.json").read_bytes(),
+                                "application/json", login="collector:pw")
+                    for signal, name in (("logs", "basic"),
+                                         ("metrics", "mixed_batch"))]
+
+        for change, expected in (
+            ("CREATE ROLE collector LOGIN PASSWORD 'pw'", 403),
+            ("GRANT INSERT ON ALL TABLES IN SCHEMA public TO collector", 200),
+            ("REVOKE CONNECT ON DATABASE postgres FROM PUBLIC", 403),
+            ("GRANT CONNECT ON DATABASE postgres TO PUBLIC", 200),
+            ("ALTER ROLE collector CONNECTION LIMIT 0", 503),
+            ("ALTER ROLE collector CONNECTION LIMIT -1", 200),
+        ):
+            server.pg.execute(change)
+            assert answers() == [expected] * 2, change
     finally:
         server.close()
 

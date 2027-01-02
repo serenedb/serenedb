@@ -1,0 +1,39 @@
+control substitution on
+
+statement ok
+CREATE TEMP TABLE blink_windows (cooldown INT4MULTIRANGE);
+
+statement count 1
+COPY (SELECT decode('0000000200000011020000000400000003000000040000000600000011020000000400000009000000040000000c', 'hex'))
+TO '${__TEST_DIR__}/blinks.bin' (FORMAT binary);
+
+statement count 1
+COPY blink_windows FROM '${__TEST_DIR__}/blinks.bin' (FORMAT binary);
+
+query
+SELECT cooldown, cooldown @> 4 AS hooked, cooldown @> 8 AS escaped FROM blink_windows;
+----
+cooldown	hooked	escaped
+{[3,6),[9,12)}	t	f
+
+foreach fault,tail missing,'' negative,'ffffffff' short,'0000001102' unbounded,'000000050200000004' trailing,'000000010100'
+
+statement count 1
+COPY (SELECT decode('00000002000000110200000004000000030000000400000006' || ${tail}, 'hex'))
+TO '${__TEST_DIR__}/${fault}.bin' (FORMAT binary);
+
+onlyif serenedb
+statement error
+SELECT * FROM read_binary('${__TEST_DIR__}/${fault}.bin', columns := {cooldown: 'INT4MULTIRANGE'});
+----
+db error: ERROR: incorrect binary data format
+
+
+onlyif postgres
+statement error
+COPY blink_windows FROM '${__TEST_DIR__}/${fault}.bin' (FORMAT binary);
+----
+<REGEX>:^db error: ERROR: (?:insufficient data left in message|no data left in message|invalid message format|incorrect binary data format).*
+
+
+endloop

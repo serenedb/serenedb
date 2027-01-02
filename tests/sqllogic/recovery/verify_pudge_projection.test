@@ -1,0 +1,75 @@
+statement ok
+CREATE TABLE throws (tick INT, lane TEXT, caster TEXT, damage INT);
+
+statement ok
+INSERT INTO throws VALUES
+    (7, 'mid', 'Pudge', 322),
+    (3, 'mid', 'Rubick', 100),
+    (9, 'bot', 'Chinchopa', 17),
+    (10, 'top', 'Riki', NULL);
+
+statement ok
+CREATE TABLE wards (placed INT, lane TEXT, weather TEXT);
+
+statement ok
+INSERT INTO wards VALUES
+    (2, 'mid', 'fog'), (5, 'mid', 'pord weather'), (8, 'bot', 'rain'), (11, NULL, 'clear');
+
+statement ok
+SET debug_verification = true;
+
+statement ok
+SET debug_verification_mode = 'verify_vectors';
+
+statement ok
+SET GLOBAL sdb_faults = 'verification_projection';
+
+statement ok
+SET asof_loop_join_threshold = 0;
+
+query
+SELECT t.caster, w.weather, t.damage
+FROM throws t ASOF LEFT JOIN wards w ON t.lane = w.lane AND t.tick >= w.placed
+ORDER BY t.tick;
+----
+caster	weather	damage
+Rubick	fog	100
+Pudge	pord weather	322
+Chinchopa	rain	17
+Riki	NULL	NULL
+
+query
+SELECT caster, lane IN (SELECT lane FROM wards) AS spotted
+FROM throws ORDER BY tick;
+----
+caster	spotted
+Rubick	t
+Pudge	t
+Chinchopa	t
+Riki	NULL
+
+statement ok
+SET disabled_optimizers = 'filter_pushdown';
+
+query
+SELECT t.caster, w.weather
+FROM throws t JOIN wards w ON t.lane = w.lane
+WHERE t.damage > 20 AND t.tick > w.placed
+ORDER BY t.tick, w.placed;
+----
+caster	weather
+Rubick	fog
+Pudge	fog
+Pudge	pord weather
+
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+statement ok
+RESET debug_verification_mode;
+
+statement ok
+RESET debug_verification;

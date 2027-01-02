@@ -27,8 +27,12 @@ enum class LogicalOperatorRepeatability : uint8_t {
 };
 
 LogicalOperatorRepeatability ClassifyLogicalOperatorRepeatability(
-  LogicalOperator& op);
-bool LogicalSubtreeIsRepeatable(LogicalOperator& op);
+  const LogicalOperator& op);
+bool LogicalSubtreeIsRepeatable(const LogicalOperator& op);
+//! Whether the operator computes something that can fail for some row
+bool HasOwnThrowingExpressions(const LogicalOperator& op);
+//! Whether the operator or any of its descendants does
+bool HasThrowingExpressions(const LogicalOperator& op);
 bool HasExternalCTEReferences(const LogicalOperator& op);
 
 }  // namespace duckdb

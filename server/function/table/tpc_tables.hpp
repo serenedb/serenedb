@@ -92,6 +92,9 @@ class TpcRows final {
   sdb::connector::SearchSinkRows _rows;
 };
 
+idx_t ThreadsForRowsOf(ClientContext& context,
+                       std::span<const std::optional<TpcTable>> tables);
+
 TpcOptions BindTpcOptions(ClientContext& context,
                           const TableFunctionBindInput& input);
 

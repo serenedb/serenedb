@@ -23,19 +23,13 @@
 #include <algorithm>
 #include <mutex>
 
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 
 namespace duckdb {
-
-SortKeyBoundary::SortKeyBoundary(
-  const LogicalType& first_type, OrderModifiers first_modifiers_p,
-  std::shared_ptr<DynamicFilterData> dynamic_filter_p)
-  : dynamic_filter(std::move(dynamic_filter_p)),
-    first_modifiers(first_modifiers_p),
-    first_value(first_type, 1) {}
 
 SortKeyBoundary::~SortKeyBoundary() {
   if (dynamic_filter) {
@@ -54,6 +48,7 @@ void SortKeyBoundary::Update(string_t new_key) {
 }
 
 void SortKeyBoundary::TryUpdate(string_t new_key) {
+  SDB_IF_FAILURE("sort_key_boundary_is_busy") { return; }
   {
     const std::unique_lock guard{lock, std::try_to_lock};
     if (!guard || !Tighten(new_key)) {
@@ -114,10 +109,20 @@ SortKeyBoundaryFilter::SortKeyBoundaryFilter(
   boundary_values.Initialize(allocator, types);
 }
 
-void SortKeyBoundaryFilter::Refresh(const SortKeyBoundary& boundary) {
-  if (!key.TryRefresh(boundary.Key())) {
-    return;
+void SortKeyBoundaryFilter::TakeNewest(const SortKeyBoundary& boundary) {
+  if (key.Refresh(boundary.Key())) {
+    DecodeKey();
   }
+}
+
+void SortKeyBoundaryFilter::TryTakeNewest(const SortKeyBoundary& boundary) {
+  SDB_IF_FAILURE("sort_key_boundary_is_busy") { return; }
+  if (key.TryRefresh(boundary.Key())) {
+    DecodeKey();
+  }
+}
+
+void SortKeyBoundaryFilter::DecodeKey() {
   dictionary_id.clear();
   if (key) {
     boundary_values.Reset();
@@ -145,33 +150,25 @@ void SortKeyBoundaryFilter::Compare(const Vector& input, idx_t col,
 const int8_t* SortKeyBoundaryFilter::DictionaryOrders(const Vector& input,
                                                       idx_t count) {
   static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 20000;
-  if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+  const auto dictionary = DictionaryVector::View(input);
+  if (!dictionary.IsReusable(MAX_DICTIONARY_SIZE_THRESHOLD)) {
     return nullptr;
   }
-  const auto size = DictionaryVector::DictionarySize(input);
-  const auto& id = DictionaryVector::DictionaryId(input);
-  if (!size.IsValid() || id.empty() ||
-      size.GetIndex() >= MAX_DICTIONARY_SIZE_THRESHOLD) {
-    return nullptr;
-  }
-  const auto dictionary_size = size.GetIndex();
-  if (id != dictionary_id) {
-    if (dictionary_size > STANDARD_VECTOR_SIZE &&
-        2 * count <= STANDARD_VECTOR_SIZE) {
+  if (dictionary_id != dictionary.id) {
+    if (dictionary.IsLargeFor(count)) {
       return nullptr;
     }
-    if (dictionary_size > dictionary_capacity) {
+    if (dictionary.size > dictionary_capacity) {
       dictionary_orders =
-        std::make_unique<Vector>(LogicalType::TINYINT, dictionary_size);
-      dictionary_capacity = dictionary_size;
+        std::make_unique<Vector>(LogicalType::TINYINT, dictionary.size);
+      dictionary_capacity = dictionary.size;
     }
     dictionary_id.clear();
-    boundary_values.SetChildCardinality(dictionary_size);
-    Compare(DictionaryVector::Child(input), 0, *dictionary_orders,
-            dictionary_size);
+    boundary_values.SetChildCardinality(dictionary.size);
+    Compare(*dictionary.values, 0, *dictionary_orders, dictionary.size);
     boundary_values.SetChildCardinality(count);
     dictionary_orders->Flatten();
-    dictionary_id = id;
+    dictionary_id = dictionary.id;
   }
   return FlatVector::GetData<int8_t>(*dictionary_orders);
 }
@@ -202,7 +199,7 @@ idx_t SortKeyBoundaryFilter::Select(const SortKeyBoundary& boundary,
                                     DataChunk& keys, const bool inclusive,
                                     SelectionVector& sel) {
   const auto count = keys.size();
-  Refresh(boundary);
+  TryTakeNewest(boundary);
   if (!key) {
     return count;
   }

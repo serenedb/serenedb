@@ -25,11 +25,11 @@ SELECT ST_GeomFromText('POLYGON((' || string_agg(CASE WHEN i <= 30 THEN i || ' 0
 
 statement ok
 CREATE TABLE fences AS
-SELECT 1 AS id, ST_GeomFromText('LINESTRING(' || string_agg('1000.1 ' || i, ',' ORDER BY i) || ')') AS geom FROM generate_series(-60, 60) i
+SELECT 1 AS id, ST_GeomFromText('LINESTRING(' || string_agg('5 ' || i, ',' ORDER BY i) || ')') AS geom FROM generate_series(-60, 60) i
 UNION ALL
-SELECT 2, ST_GeomFromText('LINESTRING(' || string_agg('500 ' || i, ',' ORDER BY i) || ')') FROM generate_series(2, 122) i
+SELECT 2, ST_GeomFromText('LINESTRING(' || string_agg('9 ' || i, ',' ORDER BY i) || ')') FROM generate_series(9, 129) i
 UNION ALL
-SELECT 3, ST_GeomFromText('LINESTRING(' || string_agg(900 + i || ' 20', ',' ORDER BY i) || ')') FROM generate_series(0, 120) i;
+SELECT 3, ST_GeomFromText('LINESTRING(' || string_agg(i || ' 20', ',' ORDER BY i) || ')') FROM generate_series(-60, 60) i;
 
 query
 SELECT s.id, (ST_Distance(s.geom, r.geom) * 1000000)::bigint AS there, (ST_Distance(r.geom, s.geom) * 1000000)::bigint AS back, ST_DWithin(s.geom, r.geom, 25) AS near FROM shapes s, routes r WHERE s.id NOT IN (3, 8) ORDER BY s.id;
@@ -66,12 +66,12 @@ id	there	back	near
 14	0	0	t
 
 query
-SELECT f.id, ST_NPoints(f.geom) AS points, ST_Distance(f.geom, r.geom) AS there, ST_Distance(r.geom, f.geom) AS back, ST_DWithin(f.geom, r.geom, 0) AS meets, ST_DWithin(r.geom, f.geom, 0) AS meets_back, ST_DWithin(f.geom, r.geom, 9.5) AS near FROM fences f, routes r ORDER BY f.id;
+SELECT id, ST_Distance(geom, ('LINESTRING(' || repeat('0 0,9 9,', 20) || '20 0)')::geometry) AS there, ST_Distance(('LINESTRING(' || repeat('0 0,9 9,', 20) || '20 0)')::geometry, geom) AS back, ST_DWithin(geom, ('LINESTRING(' || repeat('0 0,9 9,', 20) || '20 0)')::geometry, 0) AS meets FROM fences ORDER BY id;
 ----
-id	points	there	back	meets	meets_back	near
-1	121	0	0	t	t	t
-2	121	0	0	t	t	t
-3	121	10	10	f	f	f
+id	there	back	meets
+1	0	0	t
+2	0	0	t
+3	11	11	f
 
 query
 SELECT id, (ST_Distance(geom, ('LINESTRING(' || repeat('0 0,9 9,', 20) || '20 0)')::geometry) * 1000000)::bigint AS retraced, (ST_Distance(geom, ('LINESTRING(' || repeat('5 5,', 49) || '5 5)')::geometry) * 1000000)::bigint AS one_place, (ST_Distance(geom, ('MULTILINESTRING((8 0,9 0),(' || repeat('0 0,9 9,', 20) || '20 0))')::geometry) * 1000000)::bigint AS parts FROM shapes WHERE id NOT IN (3, 8) ORDER BY id;

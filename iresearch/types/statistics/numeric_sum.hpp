@@ -24,6 +24,7 @@
 #include <type_traits>
 
 #include "iresearch/types/hugeint.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
 #include "iresearch/vector/validity_range.hpp"
 
@@ -68,26 +69,50 @@ struct ValueSum<hugeint_t> {
   }
 };
 
+struct Int64Sum {
+  int64_t sum = 0;
+
+  template<typename T>
+  void Add(T value) {
+    sum += static_cast<int64_t>(value);
+  }
+  int64_t Total() const { return sum; }
+};
+
+template<typename Sum, typename T>
+Sum AddUpValues(const T* values, const ValidityMask& validity, idx_t from,
+                idx_t to) {
+  return irs::WithAvx512([&]() IRS_FORCE_INLINE -> Sum {
+    Sum sum;
+    const auto add_valid = [&](idx_t row, idx_t end) IRS_FORCE_INLINE {
+      for (; row < end; ++row) {
+        sum.Add(values[row]);
+      }
+    };
+    if (validity.CannotHaveNull()) {
+      add_valid(from, to);
+      return sum;
+    }
+    for (const auto [row, rows, valid] : ValidityWords(validity, from, to)) {
+      if (valid == ValidityMask::EntryWithValidBits(rows)) {
+        continue;
+      }
+      add_valid(from, row);
+      for (idx_t i = 0; i < rows; ++i) {
+        sum.Add(ValueOr(values[row + i], ((valid >> i) & 1) != 0, T(0)));
+      }
+      from = row + rows;
+    }
+    add_valid(from, to);
+    return sum;
+  });
+}
+
 template<typename T>
 std::optional<hugeint_t> SumOfValues(const T* values,
                                      const ValidityMask& validity, idx_t from,
                                      idx_t to) {
-  using Sum = std::optional<hugeint_t>;
-  return irs::WithAvx512([&]() IRS_FORCE_INLINE -> Sum {
-    ValueSum<T> sum;
-    if (validity.CannotHaveNull()) {
-      for (idx_t row = from; row < to; ++row) {
-        sum.Add(values[row]);
-      }
-      return sum.Total();
-    }
-    for (const auto [row, rows, valid] : ValidityWords(validity, from, to)) {
-      for (idx_t i = 0; i < rows; ++i) {
-        sum.Add((valid >> i) & 1 ? values[row + i] : T(0));
-      }
-    }
-    return sum.Total();
-  });
+  return AddUpValues<ValueSum<T>>(values, validity, from, to).Total();
 }
 
 }  // namespace duckdb

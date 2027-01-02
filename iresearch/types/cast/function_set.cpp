@@ -15,6 +15,7 @@
 
 #include <array>
 #include <bitset>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/types/cast/rules.hpp"
@@ -23,31 +24,25 @@
 #include "iresearch/types/type_map.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
-
-BindCastInput::BindCastInput(CastFunctionSet& function_set,
-                             optional_ptr<BindCastInfo> info,
-                             optional_ptr<ClientContext> context)
-  : function_set(function_set), info(info), context(context) {}
 
 BoundCastInfo BindCastInput::GetCastFunction(const LogicalType& source,
                                              const LogicalType& target) {
   GetCastFunctionInput input(context);
   input.scope = scope;
   input.query_location = query_location;
-  return function_set.GetCastFunction(source, target, input);
+  auto cast = function_set.GetCastFunction(source, target, input);
+  parallel_unsafe |= cast.IsParallelUnsafe();
+  return cast;
 }
 
 BindCastFunction::BindCastFunction(bind_cast_function_t function_p,
                                    std::unique_ptr<BindCastInfo> info_p)
   : function(function_p), info(std::move(info_p)) {}
-
-CastFunctionSet::CastFunctionSet()
-  : default_bind_function(DefaultCasts::GetDefaultCastFunction),
-    combine_rules(DefaultCombineTypesRules()),
-    map_info(nullptr) {}
 
 CastFunctionSet& CastFunctionSet::Get() {
   static absl::NoDestructor<CastFunctionSet> set;
@@ -79,14 +74,17 @@ BoundCastInfo CastFunctionSet::GetCastFunction(
     BindCastInput input(*this, bind_function.info.get(), get_input.context);
     input.scope = get_input.scope;
     input.query_location = get_input.query_location;
-    return bind_function.function(input, source, target);
+    auto cast = bind_function.function(input, source, target);
+    if (input.parallel_unsafe) {
+      cast.SetParallelUnsafe();
+    }
+    return cast;
   };
 
   // Registered casts can have different semantics, so only their own statistics
   // callbacks are valid.
-  for (auto bind_function = registered_bind_functions.rbegin();
-       bind_function != registered_bind_functions.rend(); bind_function++) {
-    auto result = bind_cast(*bind_function);
+  for (auto& bind_function : std::views::reverse(registered_bind_functions)) {
+    auto result = bind_cast(bind_function);
     if (result.HasFunction()) {
       return result;
     }
@@ -96,12 +94,13 @@ BoundCastInfo CastFunctionSet::GetCastFunction(
     return type.id() == LogicalTypeId::VARCHAR && type.IsNamed() &&
            !type.IsJSONType();
   };
-  const bool from_name =
-    names_text(source) && target.id() != LogicalTypeId::UNION;
-  if (from_name || names_text(target)) {
-    return DefaultCasts::Reinterpreting(GetCastFunction(
-      from_name ? source.WithoutName() : source,
-      names_text(target) ? target.WithoutName() : target, get_input));
+  if (names_text(source) && target.id() != LogicalTypeId::UNION) {
+    return DefaultCasts::Reinterpreting(
+      GetCastFunction(source.WithoutName(), target, get_input));
+  }
+  if (names_text(target)) {
+    return DefaultCasts::Reinterpreting(
+      GetCastFunction(source, target.WithoutName(), get_input));
   }
 
   // Built-in casts inherit generic propagation unless they provide a more
@@ -110,6 +109,9 @@ BoundCastInfo CastFunctionSet::GetCastFunction(
   if (result.HasFunction()) {
     if (!result.HasStatisticsCallback()) {
       result.SetStatisticsCallback(CastStatistics::Propagate);
+    }
+    if (target.id() == LogicalTypeId::VARCHAR) {
+      result.SetTextForm(CastTextForm::DUCKDB);
     }
     return result;
   }
@@ -276,8 +278,9 @@ struct MapCastInfo : public BindCastInfo {
     if (!casts[source.id()][source][target.id()]
            .emplace(target, std::move(node))
            .second) {
-      throw InternalException("A cast from %s to %s is already registered",
-                              source.ToString(), target.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("A cast from ", source.ToString(), " to ",
+                              target.ToString(), " is already registered"));
     }
     auto source_id = static_cast<uint8_t>(source.id());
     auto target_id = static_cast<uint8_t>(target.id());
@@ -426,10 +429,6 @@ void CastFunctionSet::RegisterCastFunction(const LogicalType& source,
                        MapCastNode(bind_function, implicit_cast_cost));
 }
 
-void CastFunctionSet::RegisterBindCastFunction(BindCastFunction function) {
-  registered_bind_functions.push_back(std::move(function));
-}
-
 void CastFunctionSet::RegisterCastFunction(const LogicalType& source,
                                            const LogicalType& target,
                                            MapCastNode node) {
@@ -447,26 +446,17 @@ void CastFunctionSet::RegisterCombineTypesRule(CombineTypesRule rule) {
                        rule);  // newest extension first, ahead of built-ins
 }
 
-bool CastFunctionSet::TryCombineTypes(std::span<const CombineTypesRule> rules,
-                                      LogicalTypeResolver& resolver,
-                                      const LogicalType& left,
-                                      const LogicalType& right,
-                                      LogicalType& result, bool& success) {
+std::optional<bool> CastFunctionSet::CombineTypes(LogicalTypeResolver& resolver,
+                                                  const LogicalType& left,
+                                                  const LogicalType& right,
+                                                  LogicalType& result) const {
   // first matching rule wins
-  for (auto& rule : rules) {
+  for (const auto& rule : combine_rules) {
     if (rule.matches(left, right)) {
-      success = rule.function(resolver, left, right, result);
-      return true;
+      return rule.function(resolver, left, right, result);
     }
   }
-  return false;
-}
-
-bool CastFunctionSet::TryCombineTypes(LogicalTypeResolver& resolver,
-                                      const LogicalType& left,
-                                      const LogicalType& right,
-                                      LogicalType& result, bool& success) {
-  return TryCombineTypes(combine_rules, resolver, left, right, result, success);
+  return CombineDefaultTypes(resolver, left, right, result);
 }
 
 }  // namespace duckdb

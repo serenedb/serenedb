@@ -11,8 +11,8 @@ row
 ["aa","bb","cc"]
 
 # table-sourced (not a literal) so that the row is actually materialized through query execution,
-# rather than DuckDBs constant-folding optimizer (which discards non-InternalException errors
-# raised while trial-evaluating a constant expression, and is unrelated to this fix)
+# rather than DuckDBs constant-folding optimizer (which discards the errors raised while
+# trial-evaluating a constant expression, and is unrelated to this fix)
 #
 # field lengths keep the encoded row within a 100000-byte margin of UINT32_MAX rather than pinning
 # the exact byte, since the exact overhead (varint length-prefixes, OBJECT header) is close enough
@@ -57,8 +57,8 @@ db error: ERROR: Cannot convert value to VARIANT: encoded row size exceeds the m
 mode skip https://github.com/serenedb/serenedb/issues/4180
 
 # table-sourced (not a literal) so that the row is actually materialized through query execution,
-# rather than DuckDBs constant-folding optimizer (which discards non-InternalException errors
-# raised while trial-evaluating a constant expression, and is unrelated to this fix)
+# rather than DuckDBs constant-folding optimizer (which discards the errors raised while
+# trial-evaluating a constant expression, and is unrelated to this fix)
 #
 # field lengths keep the encoded row within a 100000-byte margin of UINT32_MAX rather than pinning
 # the exact byte, since the exact overhead (varint length-prefixes, OBJECT header) is close enough

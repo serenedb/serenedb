@@ -22,10 +22,14 @@ class SetOperationNode : public QueryNode {
   static constexpr const QueryNodeType TYPE = QueryNodeType::SET_OPERATION_NODE;
 
  public:
-  SetOperationNode();
+  SetOperationNode() : QueryNode(QueryNodeType::SET_OPERATION_NODE) {}
   SetOperationNode(SetOperationType setop_type,
                    std::vector<std::unique_ptr<QueryNode>> children,
-                   bool setop_all);
+                   bool setop_all)
+    : QueryNode(QueryNodeType::SET_OPERATION_NODE),
+      setop_type(setop_type),
+      setop_all(setop_all),
+      children(std::move(children)) {}
 
   //! The type of set operation
   SetOperationType setop_type = SetOperationType::NONE;
@@ -38,7 +42,7 @@ class SetOperationNode : public QueryNode {
   //! Convert the query node to a string
   std::string ToString() const override;
 
-  bool Equals(const QueryNode* other) const override;
+  bool Equals(const QueryNode& other) const override;
   //! Create a copy of this SelectNode
   std::unique_ptr<QueryNode> Copy() const override;
 

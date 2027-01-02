@@ -28,6 +28,7 @@
 #include <array>
 #include <bit>
 #include <iterator>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/formats/column/hot_reader.hpp"
@@ -37,14 +38,19 @@
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/writer.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/size.hpp"
 #include "server/catalog/transactions.hpp"
+#include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/collection/column_data_scan_states.hpp"
 #include "server/storage/store.hpp"
+#include "server/storage/table_changes.hpp"
 #include "server/storage/version_chain_impl.hpp"
 
 namespace sdb::search {
@@ -92,9 +98,8 @@ class PieceRuns {
 };
 
 const StoreEntry* FindEntry(const StoreVersion& state, uint64_t id) noexcept {
-  const auto it = absl::c_find_if(
-    state.entries, [&](const auto& entry) { return entry->Id() == id; });
-  return it == state.entries.end() ? nullptr : it->get();
+  return irs::FindIf(state.entries,
+                     [&](const auto& entry) { return entry->Id() == id; });
 }
 
 using EntryIds = absl::InlinedVector<uint64_t, 4>;
@@ -138,8 +143,7 @@ const MovedSegment* FindMoved(const StoreVersion& state, uint64_t id) noexcept {
   if (!state.moved) {
     return nullptr;
   }
-  const auto it = state.moved->find(id);
-  return it == state.moved->end() ? nullptr : it->second.get();
+  return irs::FindIn(*state.moved, id);
 }
 
 void SetDeletes(StoreEntry& entry, irs::DocumentMask&& mask) {
@@ -193,18 +197,25 @@ std::shared_ptr<const irs::Segment> OwnRowsSegment(
   uint64_t id, const duckdb::ColumnDataCollection& rows,
   std::span<const irs::field_id> columns) {
   const auto& types = rows.Types();
+  const auto chunks = rows.ChunkCount();
   std::vector<irs::StagedColumn> staged;
   staged.reserve(columns.size());
   for (size_t i = 0; i < columns.size(); ++i) {
     staged.push_back(irs::StagedColumn{.id = columns[i], .type = types[i]});
+    staged.back().chunks.reserve(chunks);
   }
-  for (duckdb::idx_t c = 0; c < rows.ChunkCount(); ++c) {
+  duckdb::ColumnDataScanState scan;
+  rows.InitializeScan(scan,
+                      duckdb::ColumnDataScanProperties::DISALLOW_ZERO_COPY);
+  for (duckdb::idx_t c = 0; c < chunks; ++c) {
     duckdb::DataChunk chunk;
-    rows.InitializeScanChunk(duckdb::Allocator::DefaultAllocator(), chunk);
-    rows.FetchChunk(c, chunk);
+    chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types,
+                     std::min<duckdb::idx_t>(rows.Count() - scan.next_row_index,
+                                             STANDARD_VECTOR_SIZE));
+    rows.Scan(scan, chunk);
+    const auto count = chunk.size();
     for (size_t i = 0; i < staged.size(); ++i) {
-      staged[i].chunks.push_back(
-        irs::WriteChunk{duckdb::Vector::Ref(chunk.data[i]), chunk.size()});
+      staged[i].chunks.emplace_back(std::move(chunk.data[i]), count);
     }
   }
   std::vector<std::unique_ptr<irs::ColumnReader>> readers;
@@ -218,6 +229,14 @@ std::shared_ptr<const irs::Segment> OwnRowsSegment(
 }
 
 using Mapped = irs::containers::FlatHashMap<uint64_t, irs::DocumentMaskBuilder>;
+
+size_t MergeFrom(const auto& runs, const auto& count) noexcept {
+  auto first = runs.size();
+  for (size_t size = 1; first && count(runs[first - 1]) == size; size *= 2) {
+    --first;
+  }
+  return first;
+}
 
 void Follow(const StoreVersion& state, uint64_t id,
             const irs::DocumentMask& docs, Mapped& out) {
@@ -237,24 +256,24 @@ void Follow(const StoreVersion& state, uint64_t id,
   }
 }
 
+Mapped FollowRemovals(const StoreVersion& state,
+                      std::span<const RemovalRun> removals) {
+  Mapped removed;
+  for (const auto& run : removals) {
+    for (const auto& group : run.rows->groups) {
+      Follow(state, group.segment, group.docs, removed);
+    }
+  }
+  return removed;
+}
+
 bool PatchedAfter(const StoreEntry& entry, const irs::DocumentMask& docs,
                   Tick snapshot) {
   const auto first = docs.Min();
   const auto last = docs.Max();
-  return absl::c_any_of(entry.patched, [&](const PatchedRows& rows) {
-    return rows.tick > snapshot && rows.Intersects(docs, first, last);
+  return !entry.patched.VisitAfter(snapshot, [&](const PatchedRows& rows) {
+    return !rows.Intersects(docs, first, last);
   });
-}
-
-bool Settled(const StoreEntry& entry, Tick oldest) noexcept {
-  return absl::c_any_of(entry.patched, [&](const PatchedRows& rows) {
-    return rows.tick <= oldest;
-  });
-}
-
-void ForgetSettled(StoreEntry& entry, Tick oldest) {
-  std::erase_if(entry.patched,
-                [&](const PatchedRows& rows) { return rows.tick <= oldest; });
 }
 
 bool Conflicting(const StoreVersion& state, const StoreEntry* entry,
@@ -288,22 +307,30 @@ bool Conflicting(const StoreVersion& state, const StoreEntry* entry,
   return false;
 }
 
+auto FieldPosition(auto& patches, irs::field_id field) noexcept {
+  return absl::c_lower_bound(
+    patches, field, [](const irs::FieldPatch& entry, irs::field_id id) {
+      return entry.field < id;
+    });
+}
+
+template<typename Merge>
+void MergeFieldWith(std::vector<irs::FieldPatch>& patches, irs::field_id field,
+                    const Merge& merge) {
+  const auto it = FieldPosition(patches, field);
+  if (it != patches.end() && it->field == field) {
+    it->patch = merge(it->patch.get());
+  } else {
+    patches.insert(it, {.field = field, .patch = merge(nullptr)});
+  }
+}
+
 void MergeField(std::vector<irs::FieldPatch>& fields, irs::field_id field,
                 const duckdb::LogicalType& type, std::span<const uint64_t> rows,
                 const duckdb::Vector& values) {
-  const auto it = absl::c_lower_bound(
-    fields, field, [](const irs::FieldPatch& entry, irs::field_id id) {
-      return entry.field < id;
-    });
-  if (it != fields.end() && it->field == field) {
-    it->patch = irs::ColumnPatch::Merge(it->patch.get(), type, rows, values);
-  } else {
-    fields.insert(
-      it, {
-            .field = field,
-            .patch = irs::ColumnPatch::Merge(nullptr, type, rows, values),
-          });
-  }
+  MergeFieldWith(fields, field, [&](const irs::ColumnPatch* before) {
+    return irs::ColumnPatch::Merge(before, type, rows, values);
+  });
 }
 
 template<typename Emit>
@@ -416,10 +443,7 @@ std::shared_ptr<const irs::DocumentMask> RowsOf(const SegmentPatch& patch) {
 
 const irs::ColumnPatch* FoldedPatch(std::span<const irs::FieldPatch> folded,
                                     irs::field_id field) noexcept {
-  const auto it = absl::c_lower_bound(
-    folded, field, [](const irs::FieldPatch& entry, irs::field_id id) {
-      return entry.field < id;
-    });
+  const auto it = FieldPosition(folded, field);
   return it != folded.end() && it->field == field ? it->patch.get() : nullptr;
 }
 
@@ -601,23 +625,100 @@ irs::containers::FlatHashMap<uint64_t, RowRuns> JoinRuns(
 
 }  // namespace
 
+void PatchHistory::Add(Tick tick,
+                       std::shared_ptr<const irs::DocumentMask> rows) {
+  SDB_ASSERT(_runs.empty() || _runs.back()->back().tick < tick);
+  const auto first =
+    MergeFrom(_runs, [](const auto& run) { return run->size(); });
+  auto run = std::make_shared<Run>();
+  run->reserve(size_t{1} << (_runs.size() - first));
+  for (size_t i = first; i != _runs.size(); ++i) {
+    const auto& part = *_runs[i];
+    run->insert(run->end(), part.begin(), part.end());
+  }
+  run->emplace_back(tick, std::move(rows));
+  _runs.erase(_runs.begin() + first, _runs.end());
+  _runs.push_back(std::move(run));
+}
+
+void PatchHistory::ForgetSettled(Tick oldest) {
+  if (!Settled(oldest)) {
+    return;
+  }
+  const auto active = absl::c_find_if(
+    _runs, [&](const auto& run) { return run->back().tick > oldest; });
+  _runs.erase(_runs.begin(), active);
+  if (!Settled(oldest)) {
+    return;
+  }
+  auto partial = std::move(_runs.front());
+  _runs.erase(_runs.begin());
+  const auto first = absl::c_upper_bound(
+    *partial, oldest,
+    [](Tick tick, const PatchedRows& row) { return tick < row.tick; });
+  std::span kept{first, partial->end()};
+  while (!kept.empty()) {
+    const auto tail = kept.last(std::bit_floor(kept.size()));
+    _runs.insert(_runs.begin(),
+                 std::make_shared<const Run>(tail.begin(), tail.end()));
+    kept = kept.first(kept.size() - tail.size());
+  }
+}
+
+std::shared_ptr<const irs::DocRemoval> FinishRemoval(Mapped&& mapped) {
+  auto removal = std::make_shared<irs::DocRemoval>();
+  removal->groups.reserve(mapped.size());
+  for (auto& [id, docs] : mapped) {
+    SDB_ASSERT(!docs.Empty());
+    removal->groups.push_back({
+      .segment = id,
+      .docs = std::move(docs).Finish(irs::DocumentMaskBuilder::kCanonical),
+    });
+  }
+  return removal;
+}
+
+void AppendRemoval(std::vector<RemovalRun>& removals,
+                   std::shared_ptr<const irs::DocRemoval> rows) {
+  const auto first =
+    MergeFrom(removals, [](const auto& run) { return run.count; });
+  removals.emplace_back(std::move(rows));
+  UniteRemovals(removals, first);
+}
+
+void UniteRemovals(std::vector<RemovalRun>& removals, size_t first) {
+  if (removals.size() <= first + 1) {
+    return;
+  }
+  Mapped mapped;
+  size_t count = 0;
+  for (const auto& run : std::span{removals}.subspan(first)) {
+    count += run.count;
+    for (const auto& group : run.rows->groups) {
+      mapped[group.segment].Merge(group.docs);
+    }
+  }
+  removals[first] = {.rows = FinishRemoval(std::move(mapped)), .count = count};
+  removals.erase(removals.begin() + first + 1, removals.end());
+}
+
+const std::shared_ptr<const irs::Segment>& LocalTableChangesEntry::RowsSegment(
+  uint64_t id) {
+  SDB_ASSERT(HasBufferedRows());
+  if (!row_segment) {
+    row_segment = OwnRowsSegment(id, *collection, column_ids);
+  }
+  SDB_ASSERT(row_segment->Id() == id);
+  return row_segment;
+}
+
 void MergePatches(std::vector<irs::FieldPatch>& patches,
                   std::span<const irs::FieldPatch> added,
                   irs::Parallel parallel) {
   for (const auto& [field, patch] : added) {
-    const auto it = absl::c_lower_bound(
-      patches, field, [](const irs::FieldPatch& entry, irs::field_id id) {
-        return entry.field < id;
-      });
-    if (it != patches.end() && it->field == field) {
-      it->patch = irs::ColumnPatch::Merge(it->patch.get(), *patch, parallel);
-    } else {
-      patches.insert(
-        it, {
-              .field = field,
-              .patch = irs::ColumnPatch::Merge(nullptr, *patch, parallel),
-            });
-    }
+    MergeFieldWith(patches, field, [&](const irs::ColumnPatch* before) {
+      return irs::ColumnPatch::Merge(before, *patch, parallel);
+    });
   }
 }
 
@@ -760,7 +861,7 @@ void MergeSegmentPatches(std::vector<SegmentPatch>& into,
                                     return lhs.field == rhs.field;
                                   });
     if (it->same_rows && !it->rows.empty() && !patch.rows.empty()) {
-      absl::c_move(patch.rows, std::back_inserter(it->rows));
+      it->rows.append_range(std::views::as_rvalue(patch.rows));
     } else {
       it->rows.clear();
     }
@@ -804,16 +905,10 @@ size_t VersionBytes(const StoreVersion& state) noexcept {
          state.entries.size() * sizeof(std::shared_ptr<const StoreEntry>);
 }
 
-LiveSegments::LiveSegments(
-  std::shared_ptr<const StoreVersion> state,
-  std::span<const std::shared_ptr<const irs::DocRemoval>> removals)
+LiveSegments::LiveSegments(std::shared_ptr<const StoreVersion> state,
+                           std::span<const RemovalRun> removals)
   : _state{std::move(state)} {
-  Mapped removed;
-  for (const auto& removal : removals) {
-    for (const auto& group : removal->groups) {
-      Follow(*_state, group.segment, group.docs, removed);
-    }
-  }
+  auto removed = FollowRemovals(*_state, removals);
   _removed.reserve(removed.size());
   for (auto& [id, docs] : removed) {
     _removed.emplace(id, std::move(docs).Finish());
@@ -907,12 +1002,7 @@ StoreRead Store::Read(const OwnWrites& own) const {
 std::unique_ptr<const StoreVersion> Store::Build(const StoreVersion& state,
                                                  const OwnWrites& own,
                                                  Scope scope) const {
-  Mapped own_removed;
-  for (const auto& removal : own.removals) {
-    for (const auto& group : removal->groups) {
-      Follow(state, group.segment, group.docs, own_removed);
-    }
-  }
+  auto own_removed = FollowRemovals(state, own.removals);
   const auto with_own =
     [&](uint64_t id, const std::shared_ptr<const irs::DocumentMask>& deleted)
     -> std::shared_ptr<const irs::DocumentMask> {
@@ -975,9 +1065,8 @@ std::unique_ptr<const StoreVersion> Store::Build(const StoreVersion& state,
     changed->patches = std::move(patches);
     view->entries.push_back(std::move(changed));
   }
-  const bool own_rows = own.rows && own.rows->Count() != 0;
   if (own.insertion_order && !view->insertion_order &&
-      (own_rows || own.piece || !own.segments.empty())) {
+      (own.rows || own.piece || !own.segments.empty())) {
     KeepInsertionOrder(*view);
   }
   const auto add_own =
@@ -1002,9 +1091,8 @@ std::unique_ptr<const StoreVersion> Store::Build(const StoreVersion& state,
     add_own(own.piece->written.segment, own.piece->written.deleted,
             {&behind, 1});
   }
-  if (own_rows) {
-    add_own(OwnRowsSegment(own.rows_id, *own.rows, own.row_columns), nullptr,
-            {&behind, 1});
+  if (own.rows) {
+    add_own(*own.rows, nullptr, {&behind, 1});
   }
   if (scope == Scope::Cold) {
     view->SealView();
@@ -1119,17 +1207,7 @@ std::shared_ptr<const irs::DocRemoval> Store::Resolve(
   for (const auto& group : removal->groups) {
     Follow(*state, group.segment, group.docs, mapped);
   }
-  auto resolved = std::make_shared<irs::DocRemoval>();
-  resolved->groups.reserve(mapped.size());
-  for (auto& [id, docs] : mapped) {
-    if (!docs.Empty()) {
-      resolved->groups.push_back({
-        .segment = id,
-        .docs = std::move(docs).Finish(irs::DocumentMaskBuilder::kCanonical),
-      });
-    }
-  }
-  return resolved;
+  return FinishRemoval(std::move(mapped));
 }
 
 Tick Store::Conflict(const irs::DocRemoval& removal, Tick snapshot) const {
@@ -1153,11 +1231,6 @@ Tick Store::Conflict(const irs::DocRemoval& removal, Tick snapshot) const {
            : 0;
 }
 
-std::vector<SegmentPatch> Store::Resolve(
-  std::vector<SegmentPatch>&& patches) const {
-  return ResolvePatches(*State(), std::move(patches));
-}
-
 StoreDelta Store::CommitDelta(const StoreCommit& commit,
                               LoggedRows&& rows) const {
   absl::MutexLock lock{&_state_mutex};
@@ -1171,27 +1244,13 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
       }
     }
   }
-  irs::containers::FlatHashMap<uint64_t,
-                               std::shared_ptr<const irs::DocumentMask>>
-    deletes;
-  Mapped removed;
-  for (const auto& removal : commit.removals) {
-    for (const auto& group : removal->groups) {
-      const auto [it, first] = deletes.try_emplace(
-        group.segment,
-        std::shared_ptr<const irs::DocumentMask>{removal, &group.docs});
-      if (!first) {
-        auto& docs = removed[group.segment];
-        if (docs.Empty()) {
-          docs.Merge(*it->second);
-        }
-        docs.Merge(group.docs);
-      }
+  const auto removed = commit.Removed();
+  irs::containers::FlatHashMap<uint64_t, const irs::DocumentMask*> deletes;
+  if (!commit.segments.empty()) {
+    deletes.reserve(removed.size());
+    for (const auto& group : removed) {
+      deletes.emplace(group.segment, &group.docs);
     }
-  }
-  for (auto& [id, docs] : removed) {
-    deletes[id] = std::make_shared<const irs::DocumentMask>(
-      std::move(docs).Finish(irs::DocumentMaskBuilder::kCanonical));
   }
   const auto places = PlaceCommit(state, commit);
   if (places.insertion_order && !state.insertion_order) {
@@ -1202,6 +1261,7 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
   }
   delta.any_order = state.insertion_order && !places.insertion_order;
   irs::containers::FlatHashSet<uint64_t> own;
+  own.reserve(commit.segments.size());
   irs::containers::FlatHashSet<uint64_t> dead;
   for (const auto& [written, _, runs] : commit.segments) {
     const auto& segment = written.segment;
@@ -1225,7 +1285,8 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
     delta.rows.push_back(std::move(rows));
   }
   EntryIds ids;
-  for (const auto& [id, docs] : deletes) {
+  ids.reserve(removed.size() + commit.patches.size());
+  for (const auto& [id, docs] : removed) {
     if (!own.contains(id)) {
       ids.push_back(id);
     }
@@ -1252,38 +1313,39 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
   const auto piece = [&](uint64_t first) -> SegmentDelta& {
     return changed(piece_at, delta.pieces, first);
   };
-  for (auto& [id, docs] : deletes) {
+  const auto target_of = [&](uint64_t id,
+                             const irs::DocumentMask* docs) -> SegmentDelta* {
+    if (dead.contains(id)) {
+      return nullptr;
+    }
+    if (sealed && id == sealed->Id()) {
+      return &piece(places.piece);
+    }
     if (own.contains(id)) {
-      if (!dead.contains(id)) {
-        segment(id).deleted = std::move(docs);
-      }
-      continue;
+      return &segment(id);
     }
     const auto* entry = positions.Find(id);
     if (!entry) {
-      continue;
+      return nullptr;
     }
     if (entry->piece) {
-      piece(entry->first).deleted = std::move(docs);
-    } else if (DeletesAll(entry->deleted.get(), *docs, entry->Docs())) {
+      return &piece(entry->first);
+    }
+    if (docs && DeletesAll(entry->deleted.get(), *docs, entry->Docs())) {
       delta.drop.push_back(id);
       dead.insert(id);
-    } else {
-      segment(id).deleted = std::move(docs);
+      return nullptr;
+    }
+    return &segment(id);
+  };
+  for (const auto& [id, docs] : removed) {
+    if (auto* target = target_of(id, &docs)) {
+      target->deleted = {commit.removal, &docs};
     }
   }
   for (const auto& patch : commit.patches) {
-    if (dead.contains(patch.segment)) {
-      continue;
-    }
-    SegmentDelta* target = nullptr;
-    if (sealed && patch.segment == sealed->Id()) {
-      target = &piece(places.piece);
-    } else if (own.contains(patch.segment)) {
-      target = &segment(patch.segment);
-    } else if (const auto* entry = positions.Find(patch.segment)) {
-      target = entry->piece ? &piece(entry->first) : &segment(patch.segment);
-    } else {
+    auto* target = target_of(patch.segment, nullptr);
+    if (!target) {
       continue;
     }
     target->patched =
@@ -1293,9 +1355,9 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
     if (!patch.staged.empty()) {
       SDB_ASSERT(patch.staged.size() == patch.fields.size());
       target->staged.resize(target->patches.size());
-      absl::c_copy(patch.staged, std::back_inserter(target->staged));
+      target->staged.append_range(patch.staged);
     }
-    absl::c_copy(patch.fields, std::back_inserter(target->patches));
+    target->patches.append_range(patch.fields);
   }
   delta.manifest = commit.manifest;
   return delta;
@@ -1307,8 +1369,8 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
   auto next = std::make_shared<StoreVersion>(*Head().state);
   auto& entries = next->entries;
   if (commit.manifest || commit.piece.written.segment ||
-      !commit.segments.empty() || !commit.removals.empty() ||
-      !commit.patches.empty() || commit.replaces_rows) {
+      !commit.segments.empty() || commit.removal || !commit.patches.empty() ||
+      commit.replaces_rows) {
     next->written = tick;
     _last_write.store(tick, std::memory_order_release);
   }
@@ -1345,7 +1407,7 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
   next->memory_end = places.end;
   struct EntryChange {
     size_t index = 0;
-    std::vector<const irs::DocumentMask*> deletes;
+    const irs::DocumentMask* deletes = nullptr;
     const SegmentPatch* patch = nullptr;
     std::shared_ptr<StoreEntry> rewritten;
   };
@@ -1359,25 +1421,20 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
     return changes[change_of[i]];
   };
   EntryIds ids;
-  size_t id_count = commit.patches.size();
-  for (const auto& removal : commit.removals) {
-    id_count += removal->groups.size();
-  }
-  ids.reserve(id_count);
-  for (const auto& removal : commit.removals) {
-    for (const auto& group : removal->groups) {
-      ids.push_back(group.segment);
-    }
+  const auto removed = commit.Removed();
+  ids.reserve(commit.patches.size() + removed.size());
+  for (const auto& group : removed) {
+    ids.push_back(group.segment);
   }
   for (const auto& patch : commit.patches) {
     ids.push_back(patch.segment);
   }
   const EntryPositions positions{entries, std::move(ids)};
-  for (const auto& removal : commit.removals) {
-    for (const auto& group : removal->groups) {
-      if (const auto i = positions[group.segment]; i != entries.size()) {
-        change(i).deletes.push_back(&group.docs);
-      }
+  for (const auto& group : removed) {
+    if (const auto i = positions[group.segment]; i != entries.size()) {
+      auto& entry = change(i);
+      SDB_ASSERT(!entry.deletes);
+      entry.deletes = &group.docs;
     }
   }
   bool tracked = false;
@@ -1394,14 +1451,14 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
   parallel(changes.size(), [&](size_t c) {
     auto& change = changes[c];
     auto entry = std::make_shared<StoreEntry>(*entries[change.index]);
-    for (const auto* docs : change.deletes) {
-      AddDeletes(*entry, *docs, parallel);
+    if (change.deletes) {
+      AddDeletes(*entry, *change.deletes, parallel);
     }
-    ForgetSettled(*entry, oldest);
+    entry->patched.ForgetSettled(oldest);
     if (change.patch) {
       ApplyPatches(*entry, change.patch->fields, parallel);
       if (change.index < committed) {
-        entry->patched.emplace_back(tick, RowsOf(*change.patch));
+        entry->patched.Add(tick, RowsOf(*change.patch));
       }
     }
     change.rewritten = std::move(entry);
@@ -1498,8 +1555,8 @@ Store::Replacement Store::PrepareReplace(
   auto runs = JoinRuns(state, replaced, std::move(carried_runs));
   irs::containers::FlatHashMap<uint64_t, std::vector<irs::FieldPatch>>
     carried_patches;
-  irs::containers::FlatHashMap<
-    uint64_t, irs::containers::FlatHashMap<Tick, irs::DocumentMaskBuilder>>
+  irs::containers::FlatHashMap<uint64_t,
+                               absl::btree_map<Tick, irs::DocumentMaskBuilder>>
     carried_rows;
   const auto oldest = catalog::Transactions::Get().RefreshOldest();
   for (size_t r = 0; r < replaced.size(); ++r) {
@@ -1527,15 +1584,13 @@ Store::Replacement Store::PrepareReplace(
         field, patch->Type(), entries, source_maps,
         [&](uint64_t target) -> auto& { return carried_patches[target]; });
     }
-    for (const auto& entry : source->patched) {
-      if (entry.tick <= oldest) {
-        continue;
-      }
+    source->patched.VisitAfter(oldest, [&](const PatchedRows& entry) {
       irs::MapDocs(source_maps, *entry.Rows(),
                    [&](const irs::DocMap& map) -> irs::DocumentMaskBuilder& {
                      return carried_rows[map.target][entry.tick];
                    });
-    }
+      return true;
+    });
   }
   for (auto& entry : replacement.added) {
     if (state.insertion_order) {
@@ -1563,7 +1618,7 @@ Store::Replacement Store::PrepareReplace(
     if (auto it = carried_rows.find(entry->Id()); it != carried_rows.end()) {
       for (auto& [tick, rows] : it->second) {
         if (!rows.Empty()) {
-          entry->patched.emplace_back(
+          entry->patched.Add(
             tick,
             std::make_shared<const irs::DocumentMask>(
               std::move(rows).Finish(irs::DocumentMaskBuilder::kCanonical)));
@@ -1667,7 +1722,7 @@ bool Store::Collectable(Tick oldest) const {
                                            return entry.second->tick <= oldest;
                                          })) ||
          absl::c_any_of(state->entries, [&](const auto& entry) {
-           return Settled(*entry, oldest);
+           return entry->patched.Settled(oldest);
          });
 }
 
@@ -1678,8 +1733,9 @@ void Store::Collect(Tick tick, Tick oldest) {
     return entry.second->tick <= oldest;
   };
   const bool moved = state.moved && absl::c_any_of(*state.moved, settled);
-  const bool patched = absl::c_any_of(
-    state.entries, [&](const auto& entry) { return Settled(*entry, oldest); });
+  const bool patched = absl::c_any_of(state.entries, [&](const auto& entry) {
+    return entry->patched.Settled(oldest);
+  });
   if (!moved && !patched) {
     return;
   }
@@ -1694,9 +1750,9 @@ void Store::Collect(Tick tick, Tick oldest) {
     }
   }
   for (auto& entry : next->entries) {
-    if (Settled(*entry, oldest)) {
+    if (entry->patched.Settled(oldest)) {
       auto pruned = std::make_shared<StoreEntry>(*entry);
-      ForgetSettled(*pruned, oldest);
+      pruned->patched.ForgetSettled(oldest);
       entry = std::move(pruned);
     }
   }

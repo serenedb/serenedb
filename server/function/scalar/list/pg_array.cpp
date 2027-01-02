@@ -44,13 +44,14 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
-#include "server/formats/rows/writer.hpp"
+#include "iresearch/vector/rows.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/random/random_state.hpp"
@@ -210,8 +211,8 @@ constexpr int64_t kMaxArraySize = 134217727;
 constexpr size_t kMaxArrayDims = 6;
 
 size_t BoundDimensionCount(duckdb::BindScalarFunctionInput& input) {
-  const auto* dims = input.GetArguments()[1].get();
-  if (dims->IsFoldable() || dims->HasParameter()) {
+  const auto& argument = *input.GetArguments()[1];
+  if (argument.IsFoldable() || argument.HasParameter()) {
     const auto value = input.GetConstant(1);
     if (value.IsNull()) {
       return 1;
@@ -221,13 +222,10 @@ size_t BoundDimensionCount(duckdb::BindScalarFunctionInput& input) {
                    duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER));
     return std::max<size_t>(duckdb::ListValue::GetChildren(list).size(), 1);
   }
-  while (duckdb::BoundCastExpression::IsCast(*dims)) {
-    dims = &duckdb::BoundCastExpression::Child(
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(*dims));
-  }
-  if (dims->GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
+  const auto& dims = duckdb::BoundCastExpression::BelowCasts(argument);
+  if (dims.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
     const auto& function =
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(*dims);
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(dims);
     if (function.Function().GetName().GetIdentifierName() == "list_value") {
       return std::max<size_t>(function.GetChildren().size(), 1);
     }
@@ -669,9 +667,7 @@ void ForEachRun(duckdb::DataChunk& args, duckdb::Vector& result, Join&& join) {
     const auto end = begin + step;
     const auto delimiter_row = delimiters.sel->get_index(begin);
     if (!delimiters.validity.RowIsValid(delimiter_row)) {
-      for (auto row = begin; row < end; ++row) {
-        validity.SetInvalid(row);
-      }
+      validity.SetInvalidRange(begin, end);
       continue;
     }
     const duckdb::string_t* null_string = nullptr;
@@ -777,7 +773,7 @@ void TextArrayToString(duckdb::DataChunk& args, duckdb::ExpressionState&,
                        duckdb::Vector& result) {
   const ArrayToStringInput input{args};
   ForEachRun(args, result, [&](const Run& run) {
-    irs::Resolve(input.nullable, [&]<bool kNullable>() IRS_FORCE_INLINE {
+    irs::Resolve(input.nullable, [&]<bool kNullable> IRS_FORCE_INLINE {
       JoinTexts<kNullable>(input, run, result);
     });
   });
@@ -876,7 +872,7 @@ void IntegerArrayToString(duckdb::DataChunk& args, duckdb::ExpressionState&,
         if constexpr (Writer::NON_NEGATIVE) {
           JoinIntegers<T, Writer, false>(input, run, result);
         } else {
-          irs::Resolve(input.nullable, [&]<bool kNullable>() IRS_FORCE_INLINE {
+          irs::Resolve(input.nullable, [&]<bool kNullable> IRS_FORCE_INLINE {
             JoinIntegers<T, Writer, kNullable>(input, run, result);
           });
         }
@@ -888,9 +884,7 @@ std::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& array = input.GetArguments()[0];
   const auto* type = &array->GetReturnType();
-  if (type->id() == duckdb::LogicalTypeId::UNKNOWN) {
-    throw duckdb::ParameterNotResolvedException();
-  }
+  duckdb::RequireKnown(*type);
   size_t depth = 0;
   while (const auto* element = ElementOf(*type)) {
     type = element;

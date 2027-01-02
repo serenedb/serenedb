@@ -1,0 +1,38 @@
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+query
+SELECT hero,
+       try_strptime(clock, ['%Y-%m-%d %H:%M:%S.%n %z', '%Y-%m-%d %H:%M:%S.%n %Z'])::TEXT AS respawn
+FROM (VALUES ('Faceless Void', '2262-04-11 23:47:16.854775806 UTC'),
+             ('Chinchopa', '2262-04-11 23:47:16.854775808 UTC'),
+             ('Pudge', '2262-04-12 00:47:16.854775806 +01'),
+             ('Invoker', '2262-04-12 00:47:16.854775808 +01')) t(hero, clock)
+ORDER BY hero;
+----
+hero	respawn
+Chinchopa	NULL
+Faceless Void	2262-04-11 23:47:16.854775806+00
+Invoker	NULL
+Pudge	2262-04-11 23:47:16.854775806+00
+
+statement error
+SELECT strptime('2262-04-11 23:47:16.854775808 UTC', '%Y-%m-%d %H:%M:%S.%n %Z');
+----
+db error: ERROR: ICU date overflows timestamp_ns range
+
+
+statement error
+SELECT strptime('03:22 UTC', []::VARCHAR[]);
+----
+db error: ERROR: strptime format list must not be empty
+
+
+statement error
+SELECT strptime('03:22 UTC', ['%H:%M %Z', '%k']);
+----
+db error: ERROR: Failed to parse format specifier %k: Unrecognized format for strftime/strptime: %k
+
+
+statement ok
+RESET TimeZone;

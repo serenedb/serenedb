@@ -11,14 +11,12 @@
 
 #include "server/optimizer/aggregate_rewrite_helper.hpp"
 
-#include <absl/strings/str_cat.h>
-
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/optimizer.hpp"
+#include "server/parser/expression_map.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/columnref.hpp"
-#include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/cteref.hpp"
@@ -36,75 +34,57 @@ optional_idx AggregateRewriteHelper::GetDirectReferenceIndex(
   if (expression.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
     return optional_idx();
   }
-  auto binding = downCast<BoundColumnRefExpression>(expression).Binding();
-  for (idx_t index = 0; index < bindings.size(); index++) {
-    if (bindings[index] == binding) {
-      return optional_idx(index);
-    }
-  }
-  return optional_idx();
-}
-
-std::vector<Identifier> AggregateRewriteHelper::GenerateColumnNames(
-  std::string_view prefix, idx_t column_count) {
-  std::vector<Identifier> result;
-  result.reserve(column_count);
-  for (idx_t col_idx = 0; col_idx < column_count; col_idx++) {
-    result.emplace_back(absl::StrCat(prefix, "_", col_idx));
-  }
-  return result;
-}
-
-static void RebindExpression(
-  std::unique_ptr<Expression>& expr,
-  const column_binding_map_t<ColumnBinding>& replacement_map) {
-  if (!expr || replacement_map.empty()) {
-    return;
-  }
-  ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-    expr, [&](BoundColumnRefExpression& colref, std::unique_ptr<Expression>&) {
-      auto entry = replacement_map.find(colref.Binding());
-      if (entry != replacement_map.end()) {
-        colref.BindingMutable() = entry->second;
-      }
-    });
+  return ColumnBinding::IndexOf(
+    bindings, downCast<BoundColumnRefExpression>(expression).Binding());
 }
 
 std::unique_ptr<Expression> AggregateRewriteHelper::CopyAndRebind(
   const Expression& expr,
   const column_binding_map_t<ColumnBinding>& replacement_map) {
   auto result = expr.Copy();
-  RebindExpression(result, replacement_map);
+  RebindColumns(result, replacement_map);
   return result;
 }
 
-static void StageVolatileExpression(
-  std::unique_ptr<Expression>& expr, TableIndex projection_index,
-  std::vector<std::unique_ptr<Expression>>& projection_expressions) {
-  if (!expr || !expr->IsVolatile()) {
-    return;
-  }
-  auto return_type = expr->GetReturnType();
-  const auto column_index = projection_expressions.size();
-  projection_expressions.push_back(std::move(expr));
-  expr = std::make_unique<BoundColumnRefExpression>(
-    return_type,
-    ColumnBinding(projection_index, ProjectionIndex(column_index)));
+using Staged = AggregateRewriteHelper::Staged;
+
+static bool IsStaged(const std::unique_ptr<Expression>& expr,
+                     const Staged staged) {
+  return expr &&
+         (expr->IsVolatile() ||
+          (staged == Staged::COMPUTED && !expr->IsFoldable() &&
+           expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF));
 }
 
-void AggregateRewriteHelper::StageVolatileAggregateInputs(
-  Optimizer& optimizer, LogicalAggregate& aggr,
-  std::unique_ptr<LogicalOperator>& child) {
-  // Branching rewrites must not multiply the evaluation of volatile aggregate
-  // inputs.
-  bool has_volatile_input = false;
+static void ForEachInput(LogicalAggregate& aggr, const Staged staged,
+                         auto&& visit) {
   for (auto& group : aggr.groups) {
-    has_volatile_input |= group->IsVolatile();
+    visit(group, staged);
   }
   for (auto& expr : aggr.expressions) {
-    has_volatile_input |= expr->IsVolatile();
+    auto& aggregate = downCast<BoundAggregateExpression>(*expr);
+    const auto of_arguments = aggregate.GetFilter() ? Staged::VOLATILE : staged;
+    for (auto& child_expr : aggregate.GetChildrenMutable()) {
+      visit(child_expr, of_arguments);
+    }
+    if (aggregate.GetOrderBys()) {
+      for (auto& order : aggregate.GetOrderBysMutable()->orders) {
+        visit(order.expression, of_arguments);
+      }
+    }
+    visit(aggregate.GetFilterMutable(), staged);
   }
-  if (!has_volatile_input) {
+}
+
+void AggregateRewriteHelper::StageAggregateInputs(
+  Optimizer& optimizer, LogicalAggregate& aggr,
+  std::unique_ptr<LogicalOperator>& child, const Staged staged) {
+  // Branching rewrites must not multiply the evaluation of aggregate inputs.
+  bool stages_any = false;
+  ForEachInput(aggr, staged, [&](auto& expr, const Staged condition) {
+    stages_any |= IsStaged(expr, condition);
+  });
+  if (!stages_any) {
     return;
   }
 
@@ -119,31 +99,26 @@ void AggregateRewriteHelper::StageVolatileAggregateInputs(
       ColumnBinding(projection_index, ProjectionIndex(col_idx));
   }
 
-  for (auto& group : aggr.groups) {
-    StageVolatileExpression(group, projection_index, projection->expressions);
-  }
-  for (auto& expr : aggr.expressions) {
-    auto& aggregate = downCast<BoundAggregateExpression>(*expr);
-    for (auto& child_expr : aggregate.GetChildrenMutable()) {
-      StageVolatileExpression(child_expr, projection_index,
-                              projection->expressions);
+  expression_map_t<idx_t> columns;
+  ForEachInput(aggr, staged, [&](auto& expr, const Staged condition) {
+    if (!IsStaged(expr, condition)) {
+      return;
     }
-    if (aggregate.GetOrderBys()) {
-      for (auto& order : aggregate.GetOrderBysMutable()->orders) {
-        StageVolatileExpression(order.expression, projection_index,
-                                projection->expressions);
-      }
+    auto column_index = projection->expressions.size();
+    if (!expr->IsVolatile()) {
+      column_index =
+        columns.try_emplace(ExpressionKey(*expr), column_index).first->second;
     }
-    StageVolatileExpression(aggregate.GetFilterMutable(), projection_index,
-                            projection->expressions);
-  }
+    auto return_type = expr->GetReturnType();
+    if (column_index == projection->expressions.size()) {
+      projection->expressions.push_back(std::move(expr));
+    }
+    expr = std::make_unique<BoundColumnRefExpression>(
+      std::move(return_type),
+      ColumnBinding(projection_index, ProjectionIndex(column_index)));
+  });
 
-  for (auto& group : aggr.groups) {
-    RebindExpression(group, projection_replacements);
-  }
-  for (auto& expr : aggr.expressions) {
-    RebindExpression(expr, projection_replacements);
-  }
+  RebindColumns(aggr, projection_replacements);
 
   child = std::move(projection);
 }

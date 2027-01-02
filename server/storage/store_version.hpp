@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/container/inlined_vector.h>
+
 #include <memory>
 #include <span>
 #include <utility>
@@ -54,6 +56,33 @@ struct PatchedRows {
   std::shared_ptr<const irs::DocumentMask> rows;
 };
 
+class PatchHistory {
+ public:
+  void Add(Tick tick, std::shared_ptr<const irs::DocumentMask> rows);
+  bool Settled(Tick oldest) const noexcept {
+    return !_runs.empty() && _runs.front()->front().tick <= oldest;
+  }
+  void ForgetSettled(Tick oldest);
+
+  bool VisitAfter(Tick snapshot, const auto& visit) const {
+    for (auto run = _runs.rbegin(); run != _runs.rend(); ++run) {
+      for (auto it = (*run)->rbegin(); it != (*run)->rend(); ++it) {
+        if (it->tick <= snapshot) {
+          return true;
+        }
+        if (!visit(*it)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+ private:
+  using Run = absl::InlinedVector<PatchedRows, 1>;
+  absl::InlinedVector<std::shared_ptr<const Run>, 1> _runs;
+};
+
 struct RowRun {
   uint64_t row = 0;
   uint64_t place = 0;
@@ -83,7 +112,7 @@ struct StoreEntry {
   std::shared_ptr<const irs::DocumentMask> deleted;
   std::shared_ptr<const irs::SegmentPatches> patches;
   NumbersPtr holds;
-  std::vector<PatchedRows> patched;
+  PatchHistory patched;
   std::shared_ptr<const RowRuns> runs;
   uint64_t first = 0;
   uint64_t deleted_bytes = 0;
@@ -109,7 +138,17 @@ struct FieldTermRange {
 class StoreVersion {
  public:
   StoreVersion() = default;
-  StoreVersion(const StoreVersion& other);
+  StoreVersion(const StoreVersion& other)
+    : entries{other.entries},
+      moved{other.moved},
+      layout{other.layout},
+      manifest{other.manifest},
+      tick{other.tick},
+      written{other.written},
+      arranged{other.arranged},
+      memory_end{other.memory_end},
+      first_place{other.first_place},
+      insertion_order{other.insertion_order} {}
   StoreVersion& operator=(const StoreVersion&) = delete;
 
   void Seal(const StoreVersion* prev);

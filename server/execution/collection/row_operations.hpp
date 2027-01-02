@@ -30,8 +30,6 @@ struct AggregateFilterDataSet;
 class DataChunk;
 class TupleDataLayout;
 struct SelectionVector;
-class StringHeap;
-struct UnifiedVectorFormat;
 
 struct RowOperationsState {
   explicit RowOperationsState(ArenaAllocator& allocator)
@@ -66,14 +64,12 @@ struct RowOperations {
                                    AggregateFilterData& filter_data,
                                    AggregateObject& aggr, Vector& addresses,
                                    DataChunk& payload, idx_t arg_idx);
-  //! clustered update loop shared by grouped and perfect aggregate hash tables
-  static void UpdateStatesClustered(RowOperationsState& state,
-                                    std::span<AggregateObject> aggregates,
-                                    AggregateFilterDataSet* filter_set,
-                                    const std::vector<idx_t>* filter,
-                                    Vector& addresses, DataChunk& payload,
-                                    ClusteredAggr& clustered,
-                                    bool skip_addresses);
+  static void UpdateAggregates(RowOperationsState& state,
+                               std::span<AggregateObject> aggregates,
+                               AggregateFilterDataSet* filter_set,
+                               Vector& addresses, DataChunk& payload,
+                               optional_ptr<ClusteredAggr> clustered,
+                               bool skip_addresses);
   //! combine - unaligned addresses, updated
   static void CombineStates(RowOperationsState& state, TupleDataLayout& layout,
                             Vector& sources, Vector& targets,

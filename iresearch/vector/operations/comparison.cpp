@@ -14,10 +14,15 @@
 
 #include "iresearch/types/operator/comparison.hpp"
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/types/variant/variant.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/executor/binary.hpp"
+#include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
@@ -131,97 +136,46 @@ int8_t Comparator::Operation(const double& left, const double& right) {
   return ComparatorFloat<double>(left, right);
 }
 
-//===--------------------------------------------------------------------===//
-// Fast path: direct BinaryExecutor for primitive types (single pass, no
-// intermediate vector)
-//===--------------------------------------------------------------------===//
 template<typename OP>
-static bool TryPrimitiveComparisonExecute(const Vector& left,
-                                          const Vector& right, Vector& result) {
+static void ExecuteComparison(const Vector& left, const Vector& right,
+                              Vector& result) {
   D_ASSERT(left.GetType().InternalType() == right.GetType().InternalType());
-  switch (left.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      BinaryExecutor::Execute<int8_t, int8_t, bool, OP>(left, right, result);
-      return true;
-    case PhysicalType::INT16:
-      BinaryExecutor::Execute<int16_t, int16_t, bool, OP>(left, right, result);
-      return true;
-    case PhysicalType::INT32:
-      BinaryExecutor::Execute<int32_t, int32_t, bool, OP>(left, right, result);
-      return true;
-    case PhysicalType::INT64:
-      BinaryExecutor::Execute<int64_t, int64_t, bool, OP>(left, right, result);
-      return true;
-    case PhysicalType::UINT8:
-      BinaryExecutor::Execute<uint8_t, uint8_t, bool, OP>(left, right, result);
-      return true;
-    case PhysicalType::UINT16:
-      BinaryExecutor::Execute<uint16_t, uint16_t, bool, OP>(left, right,
-                                                            result);
-      return true;
-    case PhysicalType::UINT32:
-      BinaryExecutor::Execute<uint32_t, uint32_t, bool, OP>(left, right,
-                                                            result);
-      return true;
-    case PhysicalType::UINT64:
-      BinaryExecutor::Execute<uint64_t, uint64_t, bool, OP>(left, right,
-                                                            result);
-      return true;
-    case PhysicalType::INT128:
-      BinaryExecutor::Execute<hugeint_t, hugeint_t, bool, OP>(left, right,
-                                                              result);
-      return true;
-    case PhysicalType::UINT128:
-      BinaryExecutor::Execute<uhugeint_t, uhugeint_t, bool, OP>(left, right,
-                                                                result);
-      return true;
-    case PhysicalType::FLOAT:
-      BinaryExecutor::Execute<float, float, bool, OP>(left, right, result);
-      return true;
-    case PhysicalType::DOUBLE:
-      BinaryExecutor::Execute<double, double, bool, OP>(left, right, result);
-      return true;
-    case PhysicalType::INTERVAL:
-      BinaryExecutor::Execute<interval_t, interval_t, bool, OP>(left, right,
-                                                                result);
-      return true;
-    case PhysicalType::VARCHAR:
-      BinaryExecutor::Execute<string_t, string_t, bool, OP>(left, right,
-                                                            result);
-      return true;
-    default:
-      return false;
-  }
+  irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    left.GetType().InternalType(),
+    // Fast path: direct BinaryExecutor for primitive types (single pass, no
+    // intermediate vector)
+    [&]<typename T> IRS_FORCE_INLINE {
+      BinaryExecutor::Execute<T, T, bool, OP>(left, right, result);
+    },
+    [&] {
+      D_ASSERT(result.GetType() == LogicalType::BOOLEAN);
+      Vector orders(LogicalType::TINYINT);
+      VectorOperations::Comparator(left, right, orders);
+      if (left.GetVectorType() == VectorType::CONSTANT_VECTOR &&
+          right.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+        // the comparison of two constants is a constant
+        orders.SetVectorType(VectorType::CONSTANT_VECTOR);
+      }
+      UnaryExecutor::Execute<int8_t, bool>(
+        orders, result, [](int8_t order) IRS_FORCE_INLINE {
+          return OP::Operation(order, Comparator::VALUES_ARE_EQUAL);
+        });
+    });
 }
 
-template<typename PREDICATE>
-static void ComparatorToBoolean(const Vector& left, const Vector& right,
-                                Vector& result, const ExpressionType comp,
-                                PREDICATE predicate) {
+template<typename OP>
+static void ExecuteDistinct(const Vector& left, const Vector& right,
+                            Vector& result) {
   D_ASSERT(result.GetType() == LogicalType::BOOLEAN);
-  Vector comparator_result(LogicalType::TINYINT);
-  VectorOperations::Comparator(left, right, comparator_result, comp);
-  const auto count = comparator_result.size();
-  auto cmp_data = comparator_result.Values<int8_t>();
-  if (left.GetVectorType() == VectorType::CONSTANT_VECTOR &&
-      right.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    // the comparison of two constants is a constant
-    auto entry = cmp_data[0];
-    auto value = entry.IsValid() ? Value::BOOLEAN(predicate(entry.GetValue()))
-                                 : Value(LogicalType::BOOLEAN);
-    result.Reference(value, count_t(count));
-    return;
-  }
+  Vector orders(LogicalType::TINYINT);
+  VectorOperations::DistinctComparator(left, right, orders);
+  const auto count = orders.size();
+  const auto values = orders.Values<int8_t>();
   result.SetVectorType(VectorType::FLAT_VECTOR);
-  auto result_data = FlatVector::Writer<bool>(result, count);
+  auto writer = FlatVector::Writer<bool>(result, count);
   for (idx_t i = 0; i < count; i++) {
-    auto entry = cmp_data[i];
-    if (!entry.IsValid()) {
-      result_data.WriteNull();
-    } else {
-      result_data.WriteValue(predicate(entry.GetValue()));
-    }
+    writer.WriteValue(
+      OP::Operation(values.GetValueUnsafe(i), Comparator::VALUES_ARE_EQUAL));
   }
 }
 
@@ -232,127 +186,82 @@ static idx_t GetComparisonCount(const Vector& left, const Vector& right,
   const bool right_is_const =
     right.GetVectorType() == VectorType::CONSTANT_VECTOR;
   if (!left_is_const && !right_is_const && left.size() != right.size()) {
-    throw InternalException(
-      "Mismatch in input vector sizes for %s - left has %d rows but right has "
-      "%d",
-      fname, left.size(), right.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Mismatch in input vector sizes for ", fname, " - left has ",
+              left.size(), " rows but right has ", right.size()));
   }
   return left_is_const ? right.size() : left.size();
 }
 
 void VectorOperations::Equals(const Vector& left, const Vector& right,
                               Vector& result) {
-  if (!TryPrimitiveComparisonExecute<duckdb::Equals>(left, right, result)) {
-    ComparatorToBoolean(left, right, result, ExpressionType::COMPARE_EQUAL,
-                        [](int8_t v) { return v == 0; });
-  }
+  ExecuteComparison<duckdb::Equals>(left, right, result);
 }
 
 void VectorOperations::NotEquals(const Vector& left, const Vector& right,
                                  Vector& result) {
-  if (!TryPrimitiveComparisonExecute<duckdb::NotEquals>(left, right, result)) {
-    ComparatorToBoolean(left, right, result, ExpressionType::COMPARE_NOTEQUAL,
-                        [](int8_t v) { return v != 0; });
-  }
+  ExecuteComparison<duckdb::NotEquals>(left, right, result);
 }
 
 void VectorOperations::GreaterThan(const Vector& left, const Vector& right,
                                    Vector& result) {
-  if (!TryPrimitiveComparisonExecute<duckdb::GreaterThan>(left, right,
-                                                          result)) {
-    ComparatorToBoolean(left, right, result,
-                        ExpressionType::COMPARE_GREATERTHAN,
-                        [](int8_t v) { return v > 0; });
-  }
+  ExecuteComparison<duckdb::GreaterThan>(left, right, result);
 }
 
 void VectorOperations::GreaterThanEquals(const Vector& left,
                                          const Vector& right, Vector& result) {
-  if (!TryPrimitiveComparisonExecute<duckdb::GreaterThanEquals>(left, right,
-                                                                result)) {
-    ComparatorToBoolean(left, right, result,
-                        ExpressionType::COMPARE_GREATERTHANOREQUALTO,
-                        [](int8_t v) { return v >= 0; });
-  }
+  ExecuteComparison<duckdb::GreaterThanEquals>(left, right, result);
 }
 
 void VectorOperations::LessThan(const Vector& left, const Vector& right,
                                 Vector& result) {
   // NOLINTNEXTLINE: flip right / left (left < right is equal to right > left)
-  if (!TryPrimitiveComparisonExecute<duckdb::GreaterThan>(right, left,
-                                                          result)) {
-    ComparatorToBoolean(left, right, result, ExpressionType::COMPARE_LESSTHAN,
-                        [](int8_t v) { return v < 0; });
-  }
+  GreaterThan(right, left, result);
 }
 
 void VectorOperations::LessThanEquals(const Vector& left, const Vector& right,
                                       Vector& result) {
   // NOLINTNEXTLINE: flip right / left (left <= right is equal to right >= left)
-  if (!TryPrimitiveComparisonExecute<duckdb::GreaterThanEquals>(right, left,
-                                                                result)) {
-    ComparatorToBoolean(left, right, result,
-                        ExpressionType::COMPARE_LESSTHANOREQUALTO,
-                        [](int8_t v) { return v <= 0; });
-  }
+  GreaterThanEquals(right, left, result);
 }
 
-struct StandardComparatorExecute {
-  template<typename T>
-  static inline void Execute(const Vector& left, const Vector& right,
-                             int8_t* result_data,
-                             const SelectionVector& lhs_sel,
-                             const SelectionVector& rhs_sel, idx_t sel_count,
-                             ValidityMask& result_validity) {
-    UnifiedVectorFormat left_format, right_format;
-    left.ToUnifiedFormat(left_format);
-    right.ToUnifiedFormat(right_format);
-    auto ldata = UnifiedVectorFormat::GetData<T>(left_format);
-    auto rdata = UnifiedVectorFormat::GetData<T>(right_format);
-    for (idx_t i = 0; i < sel_count; i++) {
-      auto lidx = left_format.sel->get_index(lhs_sel.get_index(i));
-      auto ridx = right_format.sel->get_index(rhs_sel.get_index(i));
-      bool left_null = !left_format.validity.RowIsValid(lidx);
-      bool right_null = !right_format.validity.RowIsValid(ridx);
-      if (left_null || right_null) {
-        result_validity.SetInvalid(i);
-      } else {
-        result_data[i] =
-          duckdb::Comparator::Operation<T>(ldata[lidx], rdata[ridx]);
-      }
-    }
-  }
-};
+void VectorOperations::DistinctFrom(const Vector& left, const Vector& right,
+                                    Vector& result) {
+  ExecuteDistinct<duckdb::NotEquals>(left, right, result);
+}
 
-struct DistinctComparatorExecute {
-  template<typename T>
-  static void Execute(const Vector& left, const Vector& right,
-                      int8_t* result_data, const SelectionVector& lhs_sel,
-                      const SelectionVector& rhs_sel, idx_t sel_count) {
-    UnifiedVectorFormat left_format, right_format;
-    left.ToUnifiedFormat(left_format);
-    right.ToUnifiedFormat(right_format);
-    auto ldata = UnifiedVectorFormat::GetData<T>(left_format);
-    auto rdata = UnifiedVectorFormat::GetData<T>(right_format);
-    for (idx_t i = 0; i < sel_count; i++) {
-      auto lidx = left_format.sel->get_index(lhs_sel.get_index(i));
-      auto ridx = right_format.sel->get_index(rhs_sel.get_index(i));
-      bool left_null = !left_format.validity.RowIsValid(lidx);
-      bool right_null = !right_format.validity.RowIsValid(ridx);
+void VectorOperations::NotDistinctFrom(const Vector& left, const Vector& right,
+                                       Vector& result) {
+  ExecuteDistinct<duckdb::Equals>(left, right, result);
+}
+
+template<typename T, bool DISTINCT>
+static void OrderValues(const Vector& left, const Vector& right,
+                        int8_t* result_data, const SelectionVector& lhs_sel,
+                        const SelectionVector& rhs_sel, idx_t sel_count,
+                        optional_ptr<ValidityMask> result_validity) {
+  UnifiedVectorFormat left_format, right_format;
+  left.ToUnifiedFormat(left_format);
+  right.ToUnifiedFormat(right_format);
+  auto ldata = UnifiedVectorFormat::GetData<T>(left_format);
+  auto rdata = UnifiedVectorFormat::GetData<T>(right_format);
+  for (idx_t i = 0; i < sel_count; i++) {
+    auto lidx = left_format.sel->get_index(lhs_sel.get_index(i));
+    auto ridx = right_format.sel->get_index(rhs_sel.get_index(i));
+    bool left_null = !left_format.validity.RowIsValid(lidx);
+    bool right_null = !right_format.validity.RowIsValid(ridx);
+    if constexpr (DISTINCT) {
       result_data[i] = duckdb::DistinctComparator::Operation<T>(
         ldata[lidx], rdata[ridx], left_null, right_null);
+    } else if (left_null || right_null) {
+      result_validity->SetInvalid(i);
+    } else {
+      result_data[i] =
+        duckdb::Comparator::Operation<T>(ldata[lidx], rdata[ridx]);
     }
   }
-};
-
-// forward declaration - nested comparators call DistinctComparator recursively
-// for children
-static void DistinctComparatorTypeSwitch(const Vector& left,
-                                         const Vector& right,
-                                         int8_t* result_data,
-                                         const SelectionVector& lhs_sel,
-                                         const SelectionVector& rhs_sel,
-                                         idx_t sel_count);
+}
 
 static int8_t DistinctNullComparator(bool left_null, bool right_null) {
   if (left_null && right_null) {
@@ -365,37 +274,85 @@ static int8_t DistinctNullComparator(bool left_null, bool right_null) {
   return Comparator::RIGHT_IS_GREATER;
 }
 
-static void ComparatorTypeSwitch(const Vector& left, const Vector& right,
-                                 int8_t* result_data,
-                                 const SelectionVector& lhs_sel,
-                                 const SelectionVector& rhs_sel,
-                                 idx_t sel_count, const ExpressionType comp,
-                                 ValidityMask& validity);
+// remaining tracks which rows still need child comparison
+// along with their corresponding lhs/rhs selection indices
+struct RemainingRows {
+  explicit RemainingRows(idx_t capacity)
+    : lhs_sel(capacity), rhs_sel(capacity), result_sel(capacity) {}
 
-static idx_t NestedValidity(const VectorValidityIterator& left_validity,
-                            const VectorValidityIterator& right_validity,
-                            int8_t* result_data, const SelectionVector& lhs_sel,
-                            const SelectionVector& rhs_sel, idx_t sel_count,
-                            SelectionVector& remaining_lhs_sel,
-                            SelectionVector& remaining_rhs_sel,
-                            SelectionVector& remaining_result_sel,
-                            optional_ptr<ValidityMask> result_validity) {
-  idx_t remaining_count = 0;
+  IRS_FORCE_INLINE void Set(idx_t at, idx_t lhs_idx, idx_t rhs_idx,
+                            idx_t result_idx) {
+    lhs_sel.set_index(at, lhs_idx);
+    rhs_sel.set_index(at, rhs_idx);
+    result_sel.set_index(at, result_idx);
+  }
+
+  template<typename DONE>
+  void EraseIf(DONE done) {
+    const auto previous_count = count;
+    idx_t kept = 0;
+    for (idx_t i = 0; i < previous_count; i++) {
+      if (!done(i, kept)) {
+        Set(kept, lhs_sel.get_index(i), rhs_sel.get_index(i),
+            result_sel.get_index(i));
+        kept++;
+      }
+    }
+    count = kept;
+  }
+
+  IRS_FORCE_INLINE bool Resolve(idx_t i, int8_t order,
+                                int8_t* result_data) const {
+    if (order == Comparator::VALUES_ARE_EQUAL) {
+      // still equal at this position - need to check the next entry
+      return false;
+    }
+    // not equal at this position - we found the final result for this row
+    result_data[result_sel.get_index(i)] = order;
+    return true;
+  }
+
+  void Scatter(const int8_t* child_result, int8_t* result_data) {
+    EraseIf([&](idx_t i, idx_t) IRS_FORCE_INLINE {
+      return Resolve(i, child_result[i], result_data);
+    });
+  }
+
+  SelectionVector lhs_sel;
+  SelectionVector rhs_sel;
+  SelectionVector result_sel;
+  idx_t count = 0;
+};
+
+// forward declaration - nested comparators call OrderRows recursively for
+// children
+static void OrderRows(const Vector& left, const Vector& right,
+                      int8_t* result_data, const SelectionVector& lhs_sel,
+                      const SelectionVector& rhs_sel, idx_t sel_count,
+                      optional_ptr<ValidityMask> result_validity = nullptr);
+
+static RemainingRows NestedValidity(
+  const Vector& left, const Vector& right, int8_t* result_data,
+  const SelectionVector& lhs_sel, const SelectionVector& rhs_sel,
+  idx_t sel_count, optional_ptr<ValidityMask> result_validity) {
+  RemainingRows remaining(sel_count);
+  const auto left_validity = left.Validity();
+  const auto right_validity = right.Validity();
 
   bool has_nulls = left_validity.CanHaveNull() || right_validity.CanHaveNull();
   if (!has_nulls) {
-    remaining_count = sel_count;
     memset(result_data, 0, sel_count * sizeof(int8_t));
     for (idx_t i = 0; i < sel_count; i++) {
-      remaining_lhs_sel.set_index(i, lhs_sel.get_index(i));
-      remaining_rhs_sel.set_index(i, rhs_sel.get_index(i));
-      remaining_result_sel.set_index(i, i);
+      remaining.Set(i, lhs_sel.get_index(i), rhs_sel.get_index(i), i);
     }
+    remaining.count = sel_count;
   } else {
-    remaining_count = 0;
+    idx_t remaining_count = 0;
     for (idx_t i = 0; i < sel_count; i++) {
-      bool left_null = !left_validity.IsValid(lhs_sel.get_index(i));
-      bool right_null = !right_validity.IsValid(rhs_sel.get_index(i));
+      const auto lhs_idx = lhs_sel.get_index(i);
+      const auto rhs_idx = rhs_sel.get_index(i);
+      bool left_null = !left_validity.IsValid(lhs_idx);
+      bool right_null = !right_validity.IsValid(rhs_idx);
       if (left_null || right_null) {
         if (!result_validity) {
           // DISTINCT
@@ -406,242 +363,91 @@ static idx_t NestedValidity(const VectorValidityIterator& left_validity,
         }
       } else {
         result_data[i] = Comparator::VALUES_ARE_EQUAL;
-        remaining_lhs_sel.set_index(remaining_count, lhs_sel.get_index(i));
-        remaining_rhs_sel.set_index(remaining_count, rhs_sel.get_index(i));
-        remaining_result_sel.set_index(remaining_count, i);
+        remaining.Set(remaining_count, lhs_idx, rhs_idx, i);
         remaining_count++;
       }
     }
+    remaining.count = remaining_count;
   }
 
-  return remaining_count;
+  return remaining;
 }
 
-// PREDICATE(cmp, null) returns true if this row is done.
-template<typename PREDICATE>
-static idx_t NestedScatter(
-  const int8_t* child_result, int8_t* result_data, idx_t remaining_count,
-  SelectionVector& remaining_lhs_sel, SelectionVector& remaining_rhs_sel,
-  SelectionVector& remaining_result_sel, const ValidityMask& child_validity,
-  optional_ptr<ValidityMask> result_validity, PREDICATE predicate) {
-  idx_t new_remaining_count = 0;
-  for (idx_t i = 0; i < remaining_count; i++) {
-    const auto remaining_idx = remaining_result_sel.get_index(i);
-    const auto null = result_validity && !child_validity.RowIsValidUnsafe(i);
-    if (predicate(child_result[i], null)) {
-      if (null) {
-        result_validity->SetInvalid(remaining_idx);
-      } else {
-        result_data[remaining_idx] = child_result[i];
-      }
-    } else {
-      // still equal at this position - need to check the next entry
-      remaining_lhs_sel.set_index(new_remaining_count,
-                                  remaining_lhs_sel.get_index(i));
-      remaining_rhs_sel.set_index(new_remaining_count,
-                                  remaining_rhs_sel.get_index(i));
-      remaining_result_sel.set_index(new_remaining_count, remaining_idx);
-      new_remaining_count++;
-    }
-  }
-
-  return new_remaining_count;
-}
-
-static void StructComparator(
-  const Vector& left, const Vector& right, int8_t* result_data,
-  const SelectionVector& lhs_sel, const SelectionVector& rhs_sel,
-  idx_t sel_count, const ExpressionType comp,
-  optional_ptr<ValidityMask> result_validity = nullptr) {
-  // STRUCT comparisons use ordering semantics, so the result is never NULL
-  D_ASSERT(left.GetType().id() != LogicalTypeId::UNION);
-  if (sel_count == 0) {
-    return;
-  }
+static void StructComparator(const Vector& left, const Vector& right,
+                             int8_t* result_data, RemainingRows& remaining) {
   auto& lchildren = StructVector::GetEntries(left);
   auto& rchildren = StructVector::GetEntries(right);
   D_ASSERT(lchildren.size() == rchildren.size());
 
-  // step 1: handle struct-level validity and initialize results
-  auto left_validity = left.Validity();
-  auto right_validity = right.Validity();
-
-  // remaining tracks which rows still need child comparison
-  // along with their corresponding lhs/rhs selection indices
-  SelectionVector remaining_lhs_sel(sel_count);
-  SelectionVector remaining_rhs_sel(sel_count);
-  SelectionVector remaining_result_sel(sel_count);
-  idx_t remaining_count =
-    NestedValidity(left_validity, right_validity, result_data, lhs_sel, rhs_sel,
-                   sel_count, remaining_lhs_sel, remaining_rhs_sel,
-                   remaining_result_sel, result_validity);
-
-  // step 2: compare child vectors one by one
+  // compare child vectors one by one
   // child results are written densely, then scattered back to the correct
   // output positions
-  auto child_result = std::make_unique<int8_t[]>(remaining_count);
-  ValidityMask child_validity(remaining_count);
-  for (idx_t child_idx = 0; child_idx < lchildren.size() && remaining_count > 0;
+  auto child_result = std::make_unique_for_overwrite<int8_t[]>(remaining.count);
+  for (idx_t child_idx = 0; child_idx < lchildren.size() && remaining.count > 0;
        child_idx++) {
-    switch (comp) {
-      case ExpressionType::COMPARE_DISTINCT_FROM:
-      case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-      case ExpressionType::COMPARE_LESSTHAN:
-      case ExpressionType::COMPARE_GREATERTHAN:
-      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      case ExpressionType::COMPARE_EQUAL:
-      case ExpressionType::COMPARE_NOTEQUAL:
-        // children always compare with distinct semantics - a NULL child makes
-        // the structs distinct rather than the result NULL, matching the Value
-        // comparison path. only a NULL struct itself makes the result NULL,
-        // which the validity pass above handled
-        DistinctComparatorTypeSwitch(lchildren[child_idx], rchildren[child_idx],
-                                     child_result.get(), remaining_lhs_sel,
-                                     remaining_rhs_sel, remaining_count);
-        remaining_count = NestedScatter(
-          child_result.get(), result_data, remaining_count, remaining_lhs_sel,
-          remaining_rhs_sel, remaining_result_sel, child_validity, nullptr,
-          [](int8_t c, bool n) {
-            return c != Comparator::VALUES_ARE_EQUAL || n;
-          });
-        break;
-      default:
-        throw InternalException("Invalid STRUCT Comparison");
-    }
+    // children always compare with distinct semantics - a NULL child makes
+    // the structs distinct rather than the result NULL, matching the Value
+    // comparison path. only a NULL struct itself makes the result NULL,
+    // which the validity pass handled
+    OrderRows(lchildren[child_idx], rchildren[child_idx], child_result.get(),
+              remaining.lhs_sel, remaining.rhs_sel, remaining.count);
+    remaining.Scatter(child_result.get(), result_data);
   }
 }
 
-static idx_t UnionScatter(const Vector& key, const idx_t child_idx,
-                          const int8_t* child_result, int8_t* result_data,
-                          const idx_t remaining_count,
-                          SelectionVector& remaining_lhs_sel,
-                          SelectionVector& remaining_rhs_sel,
-                          SelectionVector& remaining_result_sel,
-                          const ValidityMask& child_validity,
-                          ValidityMask& result_validity) {
-  // For SQL-equality comparisons of UNION types,
-  // we don't know if the NULL means NULL or a different column
-  // So we have to further restrict the comparison by column index
-  idx_t new_remaining_count = 0;
-  UnifiedVectorFormat key_format;
-  key.ToUnifiedFormat(key_format);
-  const uint8_t* key_data = UnifiedVectorFormat::GetData<uint8_t>(key_format);
-  for (idx_t i = 0; i < remaining_count; i++) {
-    const auto remaining_idx = remaining_result_sel.get_index(i);
-    const idx_t key_idx =
-      key_format.sel->get_index(remaining_lhs_sel.get_index(i));
-    // Keep if not the current column
-    if (key_data[key_idx] != child_idx - 1) {
-      remaining_lhs_sel.set_index(new_remaining_count,
-                                  remaining_lhs_sel.get_index(i));
-      remaining_rhs_sel.set_index(new_remaining_count,
-                                  remaining_rhs_sel.get_index(i));
-      remaining_result_sel.set_index(new_remaining_count, remaining_idx);
-      new_remaining_count++;
-    } else if (!child_validity.RowIsValidUnsafe(i)) {
-      result_validity.SetInvalid(remaining_idx);
-    } else if (child_result[i] != Comparator::VALUES_ARE_EQUAL) {
-      // not equal at this position - we found the final result for this row
-      result_data[remaining_idx] = child_result[i];
-    } else {
-      // still equal at this position - need to check the next entry
-      remaining_lhs_sel.set_index(new_remaining_count,
-                                  remaining_lhs_sel.get_index(i));
-      remaining_rhs_sel.set_index(new_remaining_count,
-                                  remaining_rhs_sel.get_index(i));
-      remaining_result_sel.set_index(new_remaining_count, remaining_idx);
-      new_remaining_count++;
-    }
-  }
-
-  return new_remaining_count;
-}
-
-static void UnionComparator(
-  const Vector& left, const Vector& right, int8_t* result_data,
-  const SelectionVector& lhs_sel, const SelectionVector& rhs_sel,
-  idx_t sel_count, const ExpressionType comp,
-  optional_ptr<ValidityMask> result_validity = nullptr) {
+static void UnionComparator(const Vector& left, const Vector& right,
+                            int8_t* result_data, RemainingRows& remaining,
+                            ValidityMask& result_validity) {
   // UNION data columns are independent, so we can just treat them as disjoint
   // single columns
   D_ASSERT(left.GetType().id() == LogicalTypeId::UNION);
-  if (sel_count == 0) {
-    return;
-  }
   auto& lchildren = StructVector::GetEntries(left);
   auto& rchildren = StructVector::GetEntries(right);
   D_ASSERT(lchildren.size() == rchildren.size());
 
-  // step 1: handle struct-level validity and initialize results
-  auto left_validity = left.Validity();
-  auto right_validity = right.Validity();
-
-  // remaining tracks which rows still need child comparison
-  // along with their corresponding lhs/rhs selection indices
-  SelectionVector remaining_lhs_sel(sel_count);
-  SelectionVector remaining_rhs_sel(sel_count);
-  SelectionVector remaining_result_sel(sel_count);
-  idx_t remaining_count =
-    NestedValidity(left_validity, right_validity, result_data, lhs_sel, rhs_sel,
-                   sel_count, remaining_lhs_sel, remaining_rhs_sel,
-                   remaining_result_sel, result_validity);
-
-  // step 2: compare child vectors one by one
+  // compare child vectors one by one
   // child results are written densely, then scattered back to the correct
   // output positions
-  auto child_result = std::make_unique<int8_t[]>(remaining_count);
-  ValidityMask child_validity(remaining_count);
-  for (idx_t child_idx = 0; child_idx < lchildren.size() && remaining_count > 0;
-       child_idx++) {
-    switch (comp) {
-      case ExpressionType::COMPARE_DISTINCT_FROM:
-      case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-        D_ASSERT(!result_validity);
-        DistinctComparatorTypeSwitch(lchildren[child_idx], rchildren[child_idx],
-                                     child_result.get(), remaining_lhs_sel,
-                                     remaining_rhs_sel, remaining_count);
-        break;
-      case ExpressionType::COMPARE_EQUAL:
-      case ExpressionType::COMPARE_NOTEQUAL:
-      case ExpressionType::COMPARE_LESSTHAN:
-      case ExpressionType::COMPARE_GREATERTHAN:
-      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-        child_validity.SetAllValid(remaining_count);
-        ComparatorTypeSwitch(lchildren[child_idx], rchildren[child_idx],
-                             child_result.get(), remaining_lhs_sel,
-                             remaining_rhs_sel, remaining_count, comp,
-                             child_validity);
-        break;
-      default:
-        throw InternalException("Invalid UNION Comparison");
-    }
+  auto child_result = std::make_unique_for_overwrite<int8_t[]>(remaining.count);
+  ValidityMask child_validity(remaining.count);
+  const auto compare_child = [&](idx_t child_idx, auto is_current) {
+    child_validity.SetAllValid(remaining.count);
+    OrderRows(lchildren[child_idx], rchildren[child_idx], child_result.get(),
+              remaining.lhs_sel, remaining.rhs_sel, remaining.count,
+              child_validity);
+    remaining.EraseIf([&](idx_t i, idx_t) IRS_FORCE_INLINE {
+      // Keep if not the current column
+      if (!is_current(i)) {
+        return false;
+      }
+      if (!child_validity.RowIsValidUnsafe(i)) {
+        result_validity.SetInvalid(remaining.result_sel.get_index(i));
+        return true;
+      }
+      return remaining.Resolve(i, child_result[i], result_data);
+    });
+  };
+  compare_child(0, [](idx_t) IRS_FORCE_INLINE { return true; });
 
-    // Scatter back
-    if (child_idx && result_validity) {
-      remaining_count =
-        UnionScatter(lchildren[0], child_idx, child_result.get(), result_data,
-                     remaining_count, remaining_lhs_sel, remaining_rhs_sel,
-                     remaining_result_sel, child_validity, *result_validity);
-    } else {
-      remaining_count = NestedScatter(
-        child_result.get(), result_data, remaining_count, remaining_lhs_sel,
-        remaining_rhs_sel, remaining_result_sel, child_validity,
-        result_validity, [](int8_t c, bool n) {
-          return c != Comparator::VALUES_ARE_EQUAL || n;
-        });
-    }
+  // For SQL-equality comparisons of UNION types,
+  // we don't know if the NULL means NULL or a different column
+  // So we have to further restrict the comparison by column index
+  UnifiedVectorFormat key_format;
+  lchildren[0].ToUnifiedFormat(key_format);
+  const uint8_t* key_data = UnifiedVectorFormat::GetData<uint8_t>(key_format);
+  for (idx_t child_idx = 1; child_idx < lchildren.size() && remaining.count > 0;
+       child_idx++) {
+    compare_child(child_idx, [&](idx_t i) IRS_FORCE_INLINE {
+      const idx_t key_idx =
+        key_format.sel->get_index(remaining.lhs_sel.get_index(i));
+      return key_data[key_idx] == child_idx - 1;
+    });
   }
 }
 
 struct ListEntryAccessor {
   static const Vector& GetChild(const Vector& vector) {
     return ListVector::GetChild(vector);
-  }
-  static void FlattenChild(const Vector&) {
-    // no-op: ToUnifiedFormat handles all vector types without needing to
-    // flatten first
   }
   static idx_t GetOffset(UnifiedVectorFormat& format, idx_t sel_idx) {
     auto entries = UnifiedVectorFormat::GetData<list_entry_t>(format);
@@ -660,10 +466,6 @@ struct ArrayEntryAccessor {
   static const Vector& GetChild(const Vector& vector) {
     return ArrayVector::GetChild(vector);
   }
-  static void FlattenChild(const Vector&) {
-    // no-op: ToUnifiedFormat handles all vector types without needing to
-    // flatten first
-  }
   idx_t GetOffset(UnifiedVectorFormat& format, idx_t sel_idx) {
     return format.sel->get_index(sel_idx) * array_size;
   }
@@ -672,417 +474,134 @@ struct ArrayEntryAccessor {
 };
 
 template<typename ACCESSOR>
-static idx_t ListOrArrayExhausted(
-  UnifiedVectorFormat& left_format, UnifiedVectorFormat& right_format,
-  SelectionVector& left_child_sel, SelectionVector& right_child_sel,
-  const idx_t index_in_list, int8_t* result_data, idx_t remaining_count,
-  SelectionVector& remaining_lhs_sel, SelectionVector& remaining_rhs_sel,
-  SelectionVector& remaining_result_sel, ACCESSOR accessor) {
-  idx_t active_count = 0;
-  for (idx_t i = 0; i < remaining_count; i++) {
-    auto left_length =
-      accessor.GetLength(left_format, remaining_lhs_sel.get_index(i));
-    auto right_length =
-      accessor.GetLength(right_format, remaining_rhs_sel.get_index(i));
-    bool left_exhausted = index_in_list >= left_length;
-    bool right_exhausted = index_in_list >= right_length;
-    if (left_exhausted || right_exhausted) {
-      // either (or both) lists are exhausted at this position
-      if (!left_exhausted || !right_exhausted) {
-        // one of the lists is shorter than the other - the shorter list is the
-        // smallest
-        result_data[remaining_result_sel.get_index(i)] =
-          left_exhausted ? Comparator::RIGHT_IS_GREATER
-                         : Comparator::LEFT_IS_GREATER;
-      }
-      // else: same length, all elements matched - result stays 0
-    } else {
-      auto left_offset =
-        accessor.GetOffset(left_format, remaining_lhs_sel.get_index(i));
-      auto right_offset =
-        accessor.GetOffset(right_format, remaining_rhs_sel.get_index(i));
-      left_child_sel.set_index(active_count, left_offset + index_in_list);
-      right_child_sel.set_index(active_count, right_offset + index_in_list);
-      remaining_lhs_sel.set_index(active_count, remaining_lhs_sel.get_index(i));
-      remaining_rhs_sel.set_index(active_count, remaining_rhs_sel.get_index(i));
-      remaining_result_sel.set_index(active_count,
-                                     remaining_result_sel.get_index(i));
-      active_count++;
-    }
-  }
-
-  return active_count;
-}
-
-template<typename ACCESSOR>
-static void ListOrArrayComparator(
-  const Vector& left, const Vector& right, int8_t* result_data,
-  const SelectionVector& lhs_sel, const SelectionVector& rhs_sel,
-  idx_t sel_count, ACCESSOR accessor, const ExpressionType comp,
-  optional_ptr<ValidityMask> result_validity = nullptr) {
-  if (sel_count == 0) {
-    return;
-  }
-  // FlattenChild is a no-op; ToUnifiedFormat handles all vector types in the
-  // recursive comparators
-  accessor.FlattenChild(left);
-  accessor.FlattenChild(right);
-
-  // step 1: handle top-level validity
-  auto left_validity = left.Validity();
-  auto right_validity = right.Validity();
-
-  SelectionVector remaining_lhs_sel(sel_count);
-  SelectionVector remaining_rhs_sel(sel_count);
-  SelectionVector remaining_result_sel(sel_count);
-  idx_t remaining_count =
-    NestedValidity(left_validity, right_validity, result_data, lhs_sel, rhs_sel,
-                   sel_count, remaining_lhs_sel, remaining_rhs_sel,
-                   remaining_result_sel, result_validity);
-
-  if (remaining_count == 0) {
-    return;
-  }
-
-  // step 2: get entries and child vector
+static void ListOrArrayComparator(const Vector& left, const Vector& right,
+                                  int8_t* result_data, RemainingRows& remaining,
+                                  ACCESSOR accessor) {
   UnifiedVectorFormat left_format, right_format;
   left.ToUnifiedFormat(left_format);
   right.ToUnifiedFormat(right_format);
   auto& left_child = accessor.GetChild(left);
   auto& right_child = accessor.GetChild(right);
 
-  // step 3: iterate position-by-position through child elements of the list /
-  // array
-  SelectionVector left_child_sel(remaining_count);
-  SelectionVector right_child_sel(remaining_count);
-  ValidityMask child_validity(remaining_count);
-  auto child_result = std::make_unique<int8_t[]>(remaining_count);
+  // iterate position-by-position through child elements of the list / array
+  SelectionVector left_child_sel(remaining.count);
+  SelectionVector right_child_sel(remaining.count);
+  auto child_result = std::make_unique_for_overwrite<int8_t[]>(remaining.count);
 
-  for (idx_t index_in_list = 0; remaining_count > 0; index_in_list++) {
+  for (idx_t index_in_list = 0; remaining.count > 0; index_in_list++) {
     // resolve the rows whose list ran out of elements, and compact the
     // selections to the rest
-    remaining_count = ListOrArrayExhausted(
-      left_format, right_format, left_child_sel, right_child_sel, index_in_list,
-      result_data, remaining_count, remaining_lhs_sel, remaining_rhs_sel,
-      remaining_result_sel, accessor);
-    if (remaining_count == 0) {
+    remaining.EraseIf([&](idx_t i, idx_t kept) IRS_FORCE_INLINE {
+      const auto lhs_idx = remaining.lhs_sel.get_index(i);
+      const auto rhs_idx = remaining.rhs_sel.get_index(i);
+      bool left_exhausted =
+        index_in_list >= accessor.GetLength(left_format, lhs_idx);
+      bool right_exhausted =
+        index_in_list >= accessor.GetLength(right_format, rhs_idx);
+      if (!left_exhausted && !right_exhausted) {
+        auto left_offset = accessor.GetOffset(left_format, lhs_idx);
+        auto right_offset = accessor.GetOffset(right_format, rhs_idx);
+        left_child_sel.set_index(kept, left_offset + index_in_list);
+        right_child_sel.set_index(kept, right_offset + index_in_list);
+        return false;
+      }
+      // either (or both) lists are exhausted at this position
+      if (!left_exhausted || !right_exhausted) {
+        // one of the lists is shorter than the other - the shorter list is the
+        // smallest
+        result_data[remaining.result_sel.get_index(i)] =
+          left_exhausted ? Comparator::RIGHT_IS_GREATER
+                         : Comparator::LEFT_IS_GREATER;
+      }
+      // else: same length, all elements matched - result stays 0
+      return true;
+    });
+    if (remaining.count == 0) {
       break;
     }
 
     // compare child elements at this position
-    switch (comp) {
-      case ExpressionType::COMPARE_DISTINCT_FROM:
-      case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-      case ExpressionType::COMPARE_LESSTHAN:
-      case ExpressionType::COMPARE_GREATERTHAN:
-      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      case ExpressionType::COMPARE_EQUAL:
-      case ExpressionType::COMPARE_NOTEQUAL:
-        // child elements always compare with distinct semantics - a NULL
-        // element makes the lists distinct rather than the result NULL, which
-        // is what the Value comparison path does too. only a NULL list itself
-        // makes the result NULL, which the validity pass above handled
-        DistinctComparatorTypeSwitch(left_child, right_child,
-                                     child_result.get(), left_child_sel,
-                                     right_child_sel, remaining_count);
-        // partition into resolved vs still-remaining
-        remaining_count = NestedScatter(
-          child_result.get(), result_data, remaining_count, remaining_lhs_sel,
-          remaining_rhs_sel, remaining_result_sel, child_validity, nullptr,
-          [](int8_t c, bool n) {
-            return c != Comparator::VALUES_ARE_EQUAL || n;
-          });
-        break;
-      default:
-        throw InternalException("Invalid LIST Comparison");
-    }
+    // child elements always compare with distinct semantics - a NULL
+    // element makes the lists distinct rather than the result NULL, which
+    // is what the Value comparison path does too. only a NULL list itself
+    // makes the result NULL, which the validity pass handled
+    OrderRows(left_child, right_child, child_result.get(), left_child_sel,
+              right_child_sel, remaining.count);
+    // partition into resolved vs still-remaining
+    remaining.Scatter(child_result.get(), result_data);
   }
 }
 
-static void ListComparator(
-  const Vector& left, const Vector& right, int8_t* result_data,
-  const SelectionVector& lhs_sel, const SelectionVector& rhs_sel,
-  idx_t sel_count, const ExpressionType comp,
-  optional_ptr<ValidityMask> result_validity = nullptr) {
-  ListEntryAccessor accessor;
-  ListOrArrayComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
-                        accessor, comp, result_validity);
-}
-
-static void ArrayComparator(
-  const Vector& left, const Vector& right, int8_t* result_data,
-  const SelectionVector& lhs_sel, const SelectionVector& rhs_sel,
-  idx_t sel_count, const ExpressionType comp,
-  optional_ptr<ValidityMask> result_validity = nullptr) {
-  ArrayEntryAccessor accessor(ArrayType::GetSize(left.GetType()));
-  ListOrArrayComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
-                        accessor, comp, result_validity);
-}
-
-static void DistinctComparatorTypeSwitch(const Vector& left,
-                                         const Vector& right,
-                                         int8_t* result_data,
-                                         const SelectionVector& lhs_sel,
-                                         const SelectionVector& rhs_sel,
-                                         idx_t sel_count) {
+static void OrderRows(const Vector& left, const Vector& right,
+                      int8_t* result_data, const SelectionVector& lhs_sel,
+                      const SelectionVector& rhs_sel, idx_t sel_count,
+                      optional_ptr<ValidityMask> result_validity) {
   D_ASSERT(left.GetType().InternalType() == right.GetType().InternalType());
-  const auto comp = ExpressionType::COMPARE_NOT_DISTINCT_FROM;
-  switch (left.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      DistinctComparatorExecute::Execute<int8_t>(left, right, result_data,
-                                                 lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::INT16:
-      DistinctComparatorExecute::Execute<int16_t>(left, right, result_data,
-                                                  lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::INT32:
-      DistinctComparatorExecute::Execute<int32_t>(left, right, result_data,
-                                                  lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::INT64:
-      DistinctComparatorExecute::Execute<int64_t>(left, right, result_data,
-                                                  lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::UINT8:
-      DistinctComparatorExecute::Execute<uint8_t>(left, right, result_data,
-                                                  lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::UINT16:
-      DistinctComparatorExecute::Execute<uint16_t>(left, right, result_data,
-                                                   lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::UINT32:
-      DistinctComparatorExecute::Execute<uint32_t>(left, right, result_data,
-                                                   lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::UINT64:
-      DistinctComparatorExecute::Execute<uint64_t>(left, right, result_data,
-                                                   lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::INT128:
-      DistinctComparatorExecute::Execute<hugeint_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::UINT128:
-      DistinctComparatorExecute::Execute<uhugeint_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::FLOAT:
-      DistinctComparatorExecute::Execute<float>(left, right, result_data,
-                                                lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::DOUBLE:
-      DistinctComparatorExecute::Execute<double>(left, right, result_data,
-                                                 lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::INTERVAL:
-      DistinctComparatorExecute::Execute<interval_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::VARCHAR:
-      DistinctComparatorExecute::Execute<string_t>(left, right, result_data,
-                                                   lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::STRUCT:
-      if (left.GetType().id() == LogicalTypeId::UNION) {
-        UnionComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
-                        comp);
-      } else {
-        StructComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
-                         comp);
+  irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    left.GetType().InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      irs::Resolve(!result_validity, [&]<bool DISTINCT> IRS_FORCE_INLINE {
+        OrderValues<T, DISTINCT>(left, right, result_data, lhs_sel, rhs_sel,
+                                 sel_count, result_validity);
+      });
+    },
+    [&] {
+      if (sel_count == 0) {
+        return;
       }
-      break;
-    case PhysicalType::LIST:
-      ListComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
-                     comp);
-      break;
-    case PhysicalType::ARRAY:
-      ArrayComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
-                      comp);
-      break;
-    default:
-      throw InternalException("Invalid type for comparator");
-  }
-}
-
-static void ComparatorTypeSwitch(const Vector& left, const Vector& right,
-                                 int8_t* result_data,
-                                 const SelectionVector& lhs_sel,
-                                 const SelectionVector& rhs_sel,
-                                 idx_t sel_count, const ExpressionType comp,
-                                 ValidityMask& validity) {
-  D_ASSERT(left.GetType().InternalType() == right.GetType().InternalType());
-  switch (left.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      StandardComparatorExecute::Execute<int8_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::INT16:
-      StandardComparatorExecute::Execute<int16_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::INT32:
-      StandardComparatorExecute::Execute<int32_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::INT64:
-      StandardComparatorExecute::Execute<int64_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::UINT8:
-      StandardComparatorExecute::Execute<uint8_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::UINT16:
-      StandardComparatorExecute::Execute<uint16_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::UINT32:
-      StandardComparatorExecute::Execute<uint32_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::UINT64:
-      StandardComparatorExecute::Execute<uint64_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::INT128:
-      StandardComparatorExecute::Execute<hugeint_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::UINT128:
-      StandardComparatorExecute::Execute<uhugeint_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::FLOAT:
-      StandardComparatorExecute::Execute<float>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::DOUBLE:
-      StandardComparatorExecute::Execute<double>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::INTERVAL:
-      StandardComparatorExecute::Execute<interval_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::VARCHAR:
-      StandardComparatorExecute::Execute<string_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::STRUCT:
-      if (left.GetType().id() == LogicalTypeId::UNION) {
-        UnionComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
-                        comp, validity);
-      } else {
-        StructComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
-                         comp, validity);
+      auto remaining = NestedValidity(left, right, result_data, lhs_sel,
+                                      rhs_sel, sel_count, result_validity);
+      if (remaining.count == 0) {
+        return;
       }
-      break;
-    case PhysicalType::LIST:
-      ListComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
-                     comp, validity);
-      break;
-    case PhysicalType::ARRAY:
-      ArrayComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
-                      comp, validity);
-      break;
-    default:
-      throw InternalException("Invalid type for comparator");
-  }
-}
-
-template<typename T, typename OP>
-static void ComparatorExecute(const Vector& left, const Vector& right,
-                              Vector& result, idx_t count) {
-  BinaryExecutor::Execute<T, T, int8_t, OP>(left, right, result, count);
-}
-
-template<typename OP>
-static bool TryPrimitiveComparatorExecute(const Vector& left,
-                                          const Vector& right, Vector& result,
-                                          idx_t count) {
-  D_ASSERT(left.GetType().InternalType() == right.GetType().InternalType());
-  switch (left.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      ComparatorExecute<int8_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::INT16:
-      ComparatorExecute<int16_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::INT32:
-      ComparatorExecute<int32_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::INT64:
-      ComparatorExecute<int64_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::UINT8:
-      ComparatorExecute<uint8_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::UINT16:
-      ComparatorExecute<uint16_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::UINT32:
-      ComparatorExecute<uint32_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::UINT64:
-      ComparatorExecute<uint64_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::INT128:
-      ComparatorExecute<hugeint_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::UINT128:
-      ComparatorExecute<uhugeint_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::FLOAT:
-      ComparatorExecute<float, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::DOUBLE:
-      ComparatorExecute<double, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::INTERVAL:
-      ComparatorExecute<interval_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::VARCHAR:
-      ComparatorExecute<string_t, OP>(left, right, result, count);
-      return true;
-    default:
-      return false;
-  }
+      switch (left.GetType().InternalType()) {
+        case PhysicalType::STRUCT:
+          if (result_validity && left.GetType().id() == LogicalTypeId::UNION) {
+            UnionComparator(left, right, result_data, remaining,
+                            *result_validity);
+          } else {
+            StructComparator(left, right, result_data, remaining);
+          }
+          break;
+        case PhysicalType::LIST:
+          ListOrArrayComparator(left, right, result_data, remaining,
+                                ListEntryAccessor());
+          break;
+        case PhysicalType::ARRAY:
+          ListOrArrayComparator(
+            left, right, result_data, remaining,
+            ArrayEntryAccessor(ArrayType::GetSize(left.GetType())));
+          break;
+        default:
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Invalid type for comparator"));
+      }
+    });
 }
 
 void VectorOperations::ComparatorFill(const Vector& left, const Vector& right,
-                                      Vector& result, idx_t count,
-                                      const ExpressionType comp) {
+                                      Vector& result, idx_t count) {
   D_ASSERT(result.GetType() == LogicalType::TINYINT);
-  if (!TryPrimitiveComparatorExecute<duckdb::Comparator>(left, right, result,
-                                                         count)) {
-    result.SetVectorType(VectorType::FLAT_VECTOR);
-    auto result_data = FlatVector::GetDataMutable<int8_t>(result);
-    auto& sel = *FlatVector::IncrementalSelectionVector();
-    auto& validity = FlatVector::ValidityMutable(result);
-    ComparatorTypeSwitch(left, right, result_data, sel, sel, count, comp,
-                         validity);
-  }
+  result.SetVectorType(VectorType::FLAT_VECTOR);
+  auto result_data = FlatVector::GetDataMutable<int8_t>(result);
+  auto& sel = *FlatVector::IncrementalSelectionVector();
+  auto& validity = FlatVector::ValidityMutable(result);
+  OrderRows(left, right, result_data, sel, sel, count, validity);
   FlatVector::SetSize(result, count);
 }
 
 void VectorOperations::Comparator(const Vector& left, const Vector& right,
-                                  Vector& result, const ExpressionType comp) {
+                                  Vector& result) {
   const auto count = GetComparisonCount(left, right, "Comparator");
-  ComparatorFill(left, right, result, count, comp);
+  ComparatorFill(left, right, result, count);
 }
 
 template<typename T, typename OP>
-static void DistinctExecuteGenericLoop(const T* __restrict ldata,
-                                       const T* __restrict rdata,
-                                       int8_t* __restrict result_data,
-                                       const SelectionVector* __restrict lsel,
-                                       const SelectionVector* __restrict rsel,
+static void DistinctExecuteGenericLoop(const T* IRS_RESTRICT ldata,
+                                       const T* IRS_RESTRICT rdata,
+                                       int8_t* IRS_RESTRICT result_data,
+                                       const SelectionVector* IRS_RESTRICT lsel,
+                                       const SelectionVector* IRS_RESTRICT rsel,
                                        idx_t count, const ValidityMask& lmask,
                                        const ValidityMask& rmask) {
   for (idx_t i = 0; i < count; i++) {
@@ -1095,9 +614,12 @@ static void DistinctExecuteGenericLoop(const T* __restrict ldata,
 }
 
 template<typename T, typename OP, bool LEFT_FLAT, bool LEFT_NULLS>
-static void DistinctExecuteConstantRightLoop(
-  const T* __restrict ldata, const T& rvalue, int8_t* __restrict result_data,
-  const SelectionVector& lsel, idx_t count, const ValidityMask& lmask) {
+static void DistinctExecuteConstantRightLoop(const T* IRS_RESTRICT ldata,
+                                             const T& rvalue,
+                                             int8_t* IRS_RESTRICT result_data,
+                                             const SelectionVector& lsel,
+                                             idx_t count,
+                                             const ValidityMask& lmask) {
   for (idx_t i = 0; i < count; i++) {
     const auto lindex = LEFT_FLAT ? i : lsel.get_index(i);
     result_data[i] = OP::template Operation<T>(
@@ -1110,8 +632,8 @@ static constexpr bool COMPARES_FLAT =
   std::is_integral_v<T> && sizeof(T) >= sizeof(int32_t);
 
 template<typename T, typename RIGHT>
-static void CompareFlat(const T* __restrict ldata, const RIGHT right,
-                        int8_t* __restrict result_data, const idx_t count) {
+static void CompareFlat(const T* IRS_RESTRICT ldata, const RIGHT right,
+                        int8_t* IRS_RESTRICT result_data, const idx_t count) {
   for (idx_t i = 0; i < count; i++) {
     const T rvalue = right(i);
     result_data[i] =
@@ -1204,53 +726,13 @@ static bool TryPrimitiveDistinctComparatorExecute(const Vector& left,
                                                   const Vector& right,
                                                   Vector& result, idx_t count) {
   D_ASSERT(left.GetType().InternalType() == right.GetType().InternalType());
-  switch (left.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      DistinctExecute<int8_t, OP>(left, right, result, count);
+  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    left.GetType().InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      DistinctExecute<T, OP>(left, right, result, count);
       return true;
-    case PhysicalType::INT16:
-      DistinctExecute<int16_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::INT32:
-      DistinctExecute<int32_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::INT64:
-      DistinctExecute<int64_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::UINT8:
-      DistinctExecute<uint8_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::UINT16:
-      DistinctExecute<uint16_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::UINT32:
-      DistinctExecute<uint32_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::UINT64:
-      DistinctExecute<uint64_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::INT128:
-      DistinctExecute<hugeint_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::UINT128:
-      DistinctExecute<uhugeint_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::FLOAT:
-      DistinctExecute<float, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::DOUBLE:
-      DistinctExecute<double, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::INTERVAL:
-      DistinctExecute<interval_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::VARCHAR:
-      DistinctExecute<string_t, OP>(left, right, result, count);
-      return true;
-    default:
-      return false;
-  }
+    },
+    [] { return false; });
 }
 
 void VectorOperations::DistinctComparatorFill(const Vector& left,
@@ -1262,7 +744,7 @@ void VectorOperations::DistinctComparatorFill(const Vector& left,
     result.SetVectorType(VectorType::FLAT_VECTOR);
     auto result_data = FlatVector::GetDataMutable<int8_t>(result);
     auto& sel = *FlatVector::IncrementalSelectionVector();
-    DistinctComparatorTypeSwitch(left, right, result_data, sel, sel, count);
+    OrderRows(left, right, result_data, sel, sel, count);
   }
   FlatVector::SetSize(result, count);
 }

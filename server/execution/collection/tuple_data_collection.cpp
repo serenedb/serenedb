@@ -101,7 +101,9 @@ void TupleDataCollection::GetAllColumnIDs(std::vector<column_t>& column_ids) {
 }
 
 idx_t TupleDataCollection::TuplesPerBlock() const {
-  return allocator->GetBufferManager().GetBlockSize() / layout.GetRowWidth();
+  return (allocator->GetBufferManager().GetBlockSize() -
+          TupleDataAllocator::FIRST_ROW) /
+         layout.GetRowWidth();
 }
 
 idx_t TupleDataCollection::ChunkCount() const {

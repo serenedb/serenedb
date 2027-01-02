@@ -82,12 +82,13 @@ class WindowSegmentTreePart {
     RIGHT,
   };
 
-  WindowSegmentTreePart(ArenaAllocator& allocator, const AggregateObject& aggr,
+  WindowSegmentTreePart(ClientContext& client, ArenaAllocator& allocator,
+                        const AggregateObject& aggr,
                         std::unique_ptr<WindowCursor> cursor,
                         const ValidityArray& filter_mask);
 
   std::unique_ptr<WindowSegmentTreePart> Copy() const {
-    return std::make_unique<WindowSegmentTreePart>(allocator, aggr,
+    return std::make_unique<WindowSegmentTreePart>(client, allocator, aggr,
                                                    cursor->Copy(), filter_mask);
   }
 
@@ -127,6 +128,7 @@ class WindowSegmentTreePart {
   }
 
  public:
+  ClientContext& client;
   //! Allocator for aggregates
   ArenaAllocator& allocator;
   //! The aggregate function
@@ -190,9 +192,10 @@ void WindowSegmentTree::Finalize(ExecutionContext& context,
 }
 
 WindowSegmentTreePart::WindowSegmentTreePart(
-  ArenaAllocator& allocator, const AggregateObject& aggr,
+  ClientContext& client, ArenaAllocator& allocator, const AggregateObject& aggr,
   std::unique_ptr<WindowCursor> cursor_p, const ValidityArray& filter_mask)
-  : allocator(allocator),
+  : client(client),
+    allocator(allocator),
     aggr(aggr),
     order_insensitive(aggr.function.GetOrderDependent() ==
                       AggregateOrderDependent::NOT_ORDER_DEPENDENT),
@@ -229,6 +232,7 @@ void WindowSegmentTreePart::FlushStates(bool combining) {
   if (!flush_count) {
     return;
   }
+  client.InterruptCheck();
 
   AggregateInputData aggr_input_data(aggr, allocator);
   if (combining) {
@@ -385,8 +389,8 @@ void WindowSegmentTreeLocalState::Finalize(ExecutionContext& context,
     std::make_unique<WindowCursor>(*collection, gastate.aggregator.child_idx);
   const auto leaf_count = collection->size();
   auto& filter_mask = gstate.filter_mask;
-  WindowSegmentTreePart gtstate(allocator, gastate.aggr, std::move(cursor),
-                                filter_mask);
+  WindowSegmentTreePart gtstate(context.client, allocator, gastate.aggr,
+                                std::move(cursor), filter_mask);
 
   // Some aggregates (e.g., `MIN(x, n)`) allow "partition-constant" arguments
   // (e.g., `n`) and throw if you `Combine` across partitions. To avoid this, we
@@ -465,8 +469,9 @@ void WindowSegmentTreeLocalState::Evaluate(
   auto peer_end = FlatVector::GetData<const idx_t>(bounds.data[PEER_END]);
 
   if (!part) {
-    part = std::make_unique<WindowSegmentTreePart>(
-      result_arena, gtstate.aggr, cursor->Copy(), gtstate.filter_mask);
+    part = std::make_unique<WindowSegmentTreePart>(context.client, result_arena,
+                                                   gtstate.aggr, cursor->Copy(),
+                                                   gtstate.filter_mask);
   }
   result_arena.Reset();
 

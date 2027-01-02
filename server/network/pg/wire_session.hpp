@@ -272,7 +272,9 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   yaclib::Task<> KeepRest(Portal& portal);
   yaclib::Task<> SendKept(PortalExecution& exec);
 
+  Portal* FindCursor(const duckdb::Identifier& name);
   Portal& CursorPortal(const duckdb::Identifier& name);
+  void StartCursor(Portal& portal, const CursorDeclaration& declared);
   void OpenCursor(const StatementPtr& statement, PlanPtr plan,
                   std::vector<duckdb::Value> values);
   void CloseCursor(const duckdb::Identifier& name);

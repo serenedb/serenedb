@@ -2130,7 +2130,8 @@ yaclib::Task<> PgWireSession::HandleExecute(std::string_view payload) {
   if (IsCommit(statement) && !_connection_ctx->cursors.empty()) {
     not_held = co_await HoldCursors();
   }
-  if (kind == Statement::Kind::Cursor || portal.stmt->Declares()) {
+  if (kind == Statement::Kind::Cursor || portal.stmt->Declares() ||
+      portal.cursor) {
     portal.stmt->CountExecution(true);
     co_await ExecuteCursorStatement(portal, max_rows);
   } else if (kind == Statement::Kind::Copy) {
@@ -2225,9 +2226,10 @@ yaclib::Task<> PgWireSession::ExecutePrepared(Portal& portal,
                          co_await DriveQuery(*exec.pending, wire.get()));
       co_await FinishWireDrain(*wire);
       FinishDrive(exec.pending);
+      exec.wire = std::move(wire);
       exec.state = PortalState::Exhausted;
       WriteCommandComplete(this->_send, tag,
-                           wire->rows.load(std::memory_order_relaxed));
+                           exec.wire->rows.load(std::memory_order_relaxed));
       co_return {};
     }
     // Paged: the single Direct sink encodes into _send and suspends at the row
@@ -2388,13 +2390,53 @@ yaclib::Task<> PgWireSession::KeepRest(Portal& portal) {
   co_return {};
 }
 
+Portal* PgWireSession::FindCursor(const duckdb::Identifier& name) {
+  auto* portal = name.empty() ? nullptr : _proto.portals.Find(name);
+  if (!portal || portal->cursor) {
+    return portal;
+  }
+  const auto state = portal->exec.state;
+  if (state == PortalState::Done ||
+      portal->stmt->GetKind() != Statement::Kind::Prepared ||
+      portal->stmt->Declares()) {
+    return nullptr;
+  }
+  if (state == PortalState::Unstarted) {
+    PlanPortal(*portal);
+    if (!Statement::ReturnsRows(*portal->plan->Plan())) {
+      return nullptr;
+    }
+  }
+  StartCursor(*portal, {.name = std::string{name.GetIdentifierName()},
+                        .scroll = duckdb::CursorScroll::Forward});
+  return portal;
+}
+
 Portal& PgWireSession::CursorPortal(const duckdb::Identifier& name) {
-  auto* portal = _proto.portals.Find(name);
-  if (!portal || !portal->cursor) {
+  auto* portal = FindCursor(name);
+  if (!portal) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_CURSOR_NAME),
                     ERR_MSG("cursor \"", name, "\" does not exist"));
   }
   return *portal;
+}
+
+void PgWireSession::StartCursor(Portal& portal,
+                                const CursorDeclaration& declared) {
+  auto& exec = portal.exec;
+  if (exec.state == PortalState::Unstarted) {
+    exec.wire = MakeWireContext({});
+    exec.wire->paged = true;
+    exec.pending =
+      Submit(*portal.plan, portal.bind_info.param_values, exec.wire);
+    exec.pending->ThrowIfError();
+    exec.state = PortalState::Paging;
+  }
+  portal.cursor = std::make_unique<Cursor>(
+    *_connection_ctx, declared, portal.stmt->Text(),
+    *portal.plan->Describe(portal.bind_info.param_values));
+  portal.cursor->Passed(exec.wire->rows.load(std::memory_order_relaxed),
+                        exec.state == PortalState::Exhausted);
 }
 
 void PgWireSession::OpenCursor(const StatementPtr& statement, PlanPtr plan,
@@ -2417,15 +2459,7 @@ void PgWireSession::OpenCursor(const StatementPtr& statement, PlanPtr plan,
   if (declared.binary) {
     portal.bind_info.output_formats = {irs::pg::VarFormat::Binary};
   }
-  const auto shape = portal.plan->Describe(portal.bind_info.param_values);
-  portal.cursor = std::make_unique<Cursor>(*_connection_ctx, declared,
-                                           statement->Text(), *shape);
-  auto& exec = portal.exec;
-  exec.wire = MakeWireContext({});
-  exec.wire->paged = true;
-  exec.pending = Submit(*portal.plan, portal.bind_info.param_values, exec.wire);
-  exec.pending->ThrowIfError();
-  exec.state = PortalState::Paging;
+  StartCursor(portal, declared);
   std::move(drop).Cancel();
 }
 
@@ -2444,8 +2478,8 @@ void PgWireSession::DescribeFetch(const duckdb::SQLStatement& statement,
                                   std::span<const irs::pg::VarFormat> formats) {
   if (statement.type == duckdb::StatementType::FETCH_STATEMENT) {
     const auto& fetch = irs::utils::downCast<duckdb::FetchStatement>(statement);
-    const auto* portal = _proto.portals.Find(fetch.cursor);
-    if (!fetch.moves && portal && portal->cursor) {
+    const auto* portal = fetch.moves ? nullptr : FindCursor(fetch.cursor);
+    if (portal) {
       const auto& cursor = *portal->cursor;
       WriteRowDescription(this->_send, cursor.types, cursor.names,
                           cursor.origins, formats);
@@ -2469,9 +2503,10 @@ yaclib::Task<> PgWireSession::RunCursorStatement(
   } else if (statement->type == duckdb::StatementType::FETCH_STATEMENT) {
     const auto& fetch =
       irs::utils::downCast<duckdb::FetchStatement>(*statement);
-    const std::vector<irs::pg::VarFormat> formats =
-      CursorPortal(fetch.cursor).bind_info.output_formats;
-    rows = co_await Fetch(fetch, formats, true);
+    const auto format = CursorPortal(fetch.cursor).cursor->Declared().binary
+                          ? irs::pg::VarFormat::Binary
+                          : irs::pg::VarFormat::Text;
+    rows = co_await Fetch(fetch, {&format, 1}, true);
   } else {
     CloseCursor(
       irs::utils::downCast<duckdb::CloseCursorStatement>(*statement).cursor);
@@ -2493,7 +2528,9 @@ yaclib::Task<> PgWireSession::ExecuteCursorStatement(Portal& portal,
     if (rows == max_rows) {
       WriteEmptyFrame(this->_send, PQ_MSG_PORTAL_SUSPENDED);
     } else {
-      WriteCommandComplete(this->_send, kSelectTag, rows);
+      WriteCommandComplete(
+        this->_send, portal.stmt->Declares() ? kSelectTag : portal.stmt->Tag(),
+        rows);
     }
     co_return {};
   }

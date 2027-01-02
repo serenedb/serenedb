@@ -2791,6 +2791,47 @@ def test_a_declared_cursor_is_a_portal(conn):
     conn.run_ok("ROLLBACK")
 
 
+def test_a_portal_of_the_protocol_is_a_cursor(conn):
+    def bind(rows, result_format=None):
+        conn.parse("", "SELECT i::int4 AS i FROM generate_series(1, $1) AS t(i)", (23,))
+        conn.bind("p", "", (rows,), result_format)
+
+    def execute(max_rows):
+        conn.execute("p", max_rows)
+        conn.sync()
+        return conn.drain_to_ready()
+
+    conn.run_ok("BEGIN")
+    bind(b"9")
+    assert _numbers(execute(2)) == [1, 2]
+    assert tags(conn.run("MOVE 3 FROM p")) == [_cstr("MOVE 3")]
+    assert _numbers(conn.run("FETCH p")) == [6]
+    msgs = execute(2)
+    assert _numbers(msgs) == [7, 8] and types(msgs)[-2] == "s", msgs
+    msgs = execute(2)
+    assert _numbers(msgs) == [9] and tags(msgs) == [_cstr("SELECT 1")], msgs
+    assert tags(conn.run("MOVE 1 FROM p")) == [_cstr("MOVE 0")]
+    assert sqlstates(conn.run("FETCH PRIOR FROM p")) == ["55000"]
+    conn.run_ok("ROLLBACK")
+
+    conn.run_ok("BEGIN")
+    bind(b"5")
+    assert tags(conn.run("MOVE ABSOLUTE 2 FROM p")) == [_cstr("MOVE 1")]
+    assert _numbers(execute(0)) == [3, 4, 5]
+    assert tags(conn.run("MOVE ALL FROM p")) == [_cstr("MOVE 0")]
+    conn.run_ok("ROLLBACK")
+
+    conn.run_ok("BEGIN")
+    bind(b"5", result_format=1)
+    assert first_field(execute(1)) == struct.pack("!i", 1)
+    msgs = _simple(conn, "FETCH p")
+    assert types(msgs) == ["T", "D", "C", "Z"] and _numbers(msgs) == [2], msgs
+    assert first_field(execute(1)) == struct.pack("!i", 3)
+    assert tags(conn.run("CLOSE p")) == [_cstr("CLOSE CURSOR")]
+    assert sqlstates(execute(1)) == ["34000"]
+    conn.run_ok("ROLLBACK")
+
+
 def test_paged_portal_stops_at_chunk_boundary(conn):
     conn.run("drop sequence if exists smoke_page_seq")
     assert "E" not in types(conn.run("create sequence smoke_page_seq"))

@@ -379,28 +379,12 @@ void FilterTargetFinder::PushdownProjectionColumns(
   }
 }
 
-static optional_ptr<const Expression> FindBoundedInput(
-  const LogicalAggregate& aggr, const JoinFilterPushdownColumn& filter) {
-  if (filter.probe_column_index.table_index != aggr.aggregate_index ||
-      aggr.expressions.size() != 1 || aggr.grouping_sets.size() > 1 ||
-      !IsOrderingComparison(filter.comparison)) {
-    return nullptr;
-  }
-  const bool has_upper_bound =
-    filter.comparison == ExpressionType::COMPARE_LESSTHAN ||
-    filter.comparison == ExpressionType::COMPARE_LESSTHANOREQUALTO;
-  auto& value = downCast<BoundAggregateExpression>(*aggr.expressions[0]);
-  const auto matches = value.Function().GetName() ==
-                         (has_upper_bound ? MinFun::Name : MaxFun::Name) &&
-                       value.GetChildren().size() == 1 && !value.GetFilter();
-  return matches ? value.GetChildren()[0].get() : nullptr;
-}
-
 void FilterTargetFinder::PushdownAggregateColumns(
   LogicalAggregate& aggr, const std::vector<JoinFilterPushdownColumn>& columns,
   std::vector<JoinFilterPushdownColumn>& group_columns) {
   for (auto& filter : columns) {
-    if (auto input = FindBoundedInput(aggr, filter)) {
+    if (const auto input =
+          aggr.BoundedInput(filter.probe_column_index, filter.comparison)) {
       auto candidate = filter.Copy();
       if (JoinFilterPushdownUtil::PushdownJoinFilterExpression(*input,
                                                                candidate)) {

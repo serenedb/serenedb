@@ -368,6 +368,7 @@ struct AggregateFunctionProperties : FunctionProperties {
   bool single_value_identity = false;
   bool is_holistic = false;
   bool sorts_to_finalize = false;
+  bool has_exact_runs = true;
   bool keeps_null_rows = false;
   bool gathers_rows = true;
   AggregateConcatenation concatenation = AggregateConcatenation::NONE;
@@ -405,6 +406,10 @@ class BaseAggregateFunction
   bool SortsToFinalize() const noexcept { return properties.sorts_to_finalize; }
   void SetSortsToFinalize(bool value) noexcept {
     properties.sorts_to_finalize = value;
+  }
+  bool HasExactRuns() const noexcept { return properties.has_exact_runs; }
+  void SetHasExactRuns(bool value) noexcept {
+    properties.has_exact_runs = value;
   }
   bool KeepsNullRows() const noexcept { return properties.keeps_null_rows; }
   void SetKeepsNullRows(bool value) noexcept {
@@ -607,9 +612,11 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
     if (name) {
       result.GetSignature().GetParameter(0).SetName(name);
     }
-    if constexpr (AggregateExecutor::HasClusteredLocalState<Op, State> ||
-                  AggregateExecutor::HasClusteredOperation<Op, Input, State>) {
+    if constexpr (AggregateExecutor::HasClusteredOp<State, Input, Op>) {
       result.cluster_update = UnaryClusterUpdate<State, Input, Op>;
+      if constexpr (requires { requires !Op::EXACT_RUNS; }) {
+        result.SetHasExactRuns(false);
+      }
     }
     if constexpr (requires(State& state, AggregateInputData& data) {
                     Op::template Destroy<State>(state, data);
@@ -724,10 +731,10 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
   template<typename State, typename Input, typename Op>
   static void UnaryClusterUpdate(Vector inputs[], AggregateInputData& data,
                                  [[maybe_unused]] idx_t input_count,
-                                 const ClusteredAggr& clustered, idx_t count) {
+                                 const ClusteredAggr& clustered, idx_t) {
     SDB_ASSERT(input_count >= 1);
-    AggregateExecutor::ExecuteUnaryClustered<State, Input, Op>(
-      inputs[0], data, clustered, count);
+    AggregateExecutor::UnaryClustUpdate<State, Input, Op>(inputs[0], data,
+                                                          clustered);
   }
 
   template<typename State, typename A, typename B, typename Op>

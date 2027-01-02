@@ -482,7 +482,7 @@ bool InputFile::IsResidentSlow(idx_t offset, idx_t nr_bytes) const noexcept {
   if (!paged) {
     return true;
   }
-  if (!InPageCache(offset, nr_bytes)) {
+  if (!PageResidency::IsResident(data + offset, nr_bytes)) {
     return false;
   }
   MarkWarm(offset, nr_bytes);

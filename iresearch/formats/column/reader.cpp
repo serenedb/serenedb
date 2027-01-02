@@ -80,8 +80,14 @@ constexpr double kGuessMargin = 1.0 / 8;
 
 bool BytesInMemory(const duckdb::InputFile& file, uint64_t offset,
                    uint64_t size) noexcept {
-  return file.IsPaged() ? file.InPageCache(offset, size)
-                        : file.IsResident(offset, size);
+  return file.IsPaged()
+           ? duckdb::PageResidency::IsResident(file.Data() + offset, size)
+           : file.IsResident(offset, size);
+}
+
+bool StaysInMemory(const duckdb::InputFile& file, uint64_t offset) noexcept {
+  return file.IsPaged() ? file.InPageCache(offset, 1)
+                        : file.IsResident(offset, 1);
 }
 
 bool IsWarm(const duckdb::InputFile& file,
@@ -485,8 +491,8 @@ size_t ColumnReader::InMemoryUntil(size_t block, const duckdb::InputFile& file,
       }
     }
     const auto& tail = last.back().size != 0 ? last.back() : last.front();
-    if (BytesInMemory(file, first.front().offset, 1) &&
-        BytesInMemory(file, tail.offset + tail.size - 1, 1)) {
+    if (StaysInMemory(file, first.front().offset) &&
+        StaysInMemory(file, tail.offset + tail.size - 1)) {
       return end;
     }
     if (file.IsPaged()) {

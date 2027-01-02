@@ -22,37 +22,29 @@ std::unique_ptr<Expression> CaseSimplificationRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
   ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& root = downCast<BoundCaseExpression>(bindings[0].get());
-  for (idx_t i = 0; i < root.CaseChecksMutable().size(); i++) {
-    auto& case_check = root.CaseChecksMutable()[i];
-    if (case_check.when_expr->IsFoldable()) {
-      // the WHEN check is a foldable expression
-      // use an ExpressionExecutor to execute the expression
+  auto& checks = root.CaseChecksMutable();
+  auto kept = checks.begin();
+  for (auto it = checks.begin(); it != checks.end(); ++it) {
+    if (it->when_expr->IsFoldable()) {
       Value constant_value;
-      if (!ExpressionExecutor::TryEvaluateFoldable(
-            rewriter.context, *case_check.when_expr, constant_value)) {
+      if (ExpressionExecutor::TryEvaluateFoldable(
+            rewriter.context, *it->when_expr, constant_value)) {
+        const auto condition =
+          constant_value.DefaultCastAs(LogicalType::BOOLEAN);
+        if (!condition.IsNull() && BooleanValue::Get(condition)) {
+          root.ElseMutable() = std::move(it->then_expr);
+          break;
+        }
         continue;
       }
-
-      // fold based on the constant condition
-      auto condition = constant_value.DefaultCastAs(LogicalType::BOOLEAN);
-      if (condition.IsNull() || !BooleanValue::Get(condition)) {
-        // the condition is always false: remove this case check
-        root.CaseChecksMutable().erase(root.CaseChecksMutable().begin() + i);
-        i--;
-      } else {
-        // the condition is always true
-        // move the THEN clause to the ELSE of the case
-        root.ElseMutable() = std::move(case_check.then_expr);
-        // remove this case check and any case checks after this one
-        root.CaseChecksMutable().erase(
-          root.CaseChecksMutable().begin() + NumericCast<int64_t>(i),
-          root.CaseChecksMutable().end());
-        break;
-      }
     }
+    if (kept != it) {
+      *kept = std::move(*it);
+    }
+    ++kept;
   }
-  if (root.CaseChecksMutable().empty()) {
-    // no case checks left: return the ELSE expression
+  checks.erase(kept, checks.end());
+  if (checks.empty()) {
     return Expression::PreserveReturnType(root.GetReturnType(),
                                           std::move(root.ElseMutable()));
   }

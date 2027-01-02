@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
 
@@ -74,6 +75,8 @@ bool ReadsAs(ClientContext& context, const Value& constant,
 bool ReadsConstants(ClientContext& context, const FunctionSignature& signature,
                     std::span<const ArgumentType> arguments);
 
+bool TakesSameTypes(const FunctionSignature& signature,
+                    std::span<const ArgumentType> arguments);
 idx_t OverloadCost(const FunctionSignature& signature,
                    std::span<const ArgumentType> arguments);
 idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,
@@ -139,12 +142,22 @@ OverloadIndexes ChooseOverloads(const FunctionSet<T>& set,
                                 std::span<const ArgumentType> arguments,
                                 bool infer_parameters = false) {
   const bool has_named_type = HasNamedType(arguments);
+  const bool has_unknown = HasUnknownPosition(arguments);
+  const bool needs_no_cast =
+    !has_unknown && absl::c_any_of(set.functions, [&](const auto& function) {
+      const auto& signature = function->GetSignature();
+      return TakesSameTypes(signature, arguments) &&
+             OverloadCost(signature, arguments) == 0;
+    });
   OverloadIndexes cheapest;
   auto lowest = kNoMatch;
   for (uint32_t i = 0; i < set.functions.size(); ++i) {
     const auto& signature = set.functions[i]->GetSignature();
     if (signature.IsTypeScoped() && !has_named_type) {
       break;
+    }
+    if (needs_no_cast && !TakesSameTypes(signature, arguments)) {
+      continue;
     }
     const auto cost = OverloadCost(signature, arguments);
     if (cost == kNoMatch || cost > lowest) {
@@ -156,7 +169,7 @@ OverloadIndexes ChooseOverloads(const FunctionSet<T>& set,
     }
     cheapest.push_back(i);
   }
-  if (cheapest.size() < 2 || !HasUnknownPosition(arguments)) {
+  if (cheapest.size() < 2 || !has_unknown) {
     return cheapest;
   }
   absl::InlinedVector<const FunctionSignature*, 4> signatures;

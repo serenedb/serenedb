@@ -432,7 +432,7 @@ def test_copy_from_stdin_binary_in_a_piped_script(shell):
 def test_read_parquet_from_a_piped_stdin_fails(shell):
     result = ShellTest(shell).add_argument("-c", "SELECT * FROM read_parquet('/dev/stdin');").run_raw(b"PAR1")
     assert result.status_code == 1, result.stdout
-    result.check_stderr("Reading parquet files from a FIFO stream is not supported")
+    result.check_stderr("Reading Parquet requires a seekable file")
 
 
 def test_copy_parquet_to_stdout_follows_backslash_o(shell, tmp_path):

@@ -35,6 +35,7 @@
 #include <cstring>
 #include <magic_enum/magic_enum.hpp>
 
+#include "iresearch/io/files/compressed_file_system.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/runtime.hpp"
@@ -1267,7 +1268,7 @@ yaclib::Task<std::unique_ptr<duckdb::QueryResult>> PgWireSession::DriveToResult(
 // COPY FROM STDIN binds (sniffs the CSV dialect by reading /dev/stdin) at
 // PendingQuery time, so the batch queue + feeder must be live BEFORE binding,
 // and CopyInResponse must already be on its way out (the client streams
-// CopyData only after seeing it). While the COPY runs, the io-pinned feeder
+// CopyData only after seeing it). While the COPY runs, the feeder
 // takes over the recv-consumer role; the SessionTask itself is parked in
 // DriveQuery for the duration, so the single-consumer invariant holds.
 yaclib::Task<> PgWireSession::RunCopyFromStdin(
@@ -1299,16 +1300,12 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
   _connection_ctx->copy_stdin_open_count.store(0, std::memory_order_relaxed);
   // CopyInResponse's column count: the explicit COPY column list, else the
   // target table's column count (PG sends natts + one per-column format code).
-  const auto& copy_info =
-    *irs::utils::downCast<duckdb::CopyStatement>(*statement).info;
-  const auto bound_info =
-    sdb::connector::BindCopyOptions(*_connection_ctx, copy_info);
-  if (IsNativeCopyFormat(format)) {
-    duckdb::CheckCopyFormatOptions(
-      duckdb::ParseCopyFormatOptions(NativeCopyFormat(format), true,
-                                     bound_info->options),
-      true);
-  }
+  auto& copy = irs::utils::downCast<duckdb::CopyStatement>(*statement);
+  auto compression = sdb::connector::BindCopyFromStdin(
+    *_connection_ctx, copy,
+    IsNativeCopyFormat(format) ? std::optional{NativeCopyFormat(format)}
+                               : std::nullopt);
+  auto& copy_info = *copy.info;
   const auto copy_columns =
     copy_info.select_list.empty()
       ? FindCopiedTable(*_connection_ctx, copy_info).columns
@@ -1318,7 +1315,8 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
                       irs::pg::kCopyStreamBatchesPerThread;
   this->_recv_chunks.Resize(window);
   if (!_feeder_task) {
-    _feeder_task = std::make_shared<IoResumer>(this->Lowest().get_executor());
+    _feeder_task = std::make_shared<CpuResumer>(irs::Runtime::Get().Scheduler(),
+                                                this->_task->Account());
   }
   irs::pg::CopyInBatches batches{window};
   batches.OnWake([task = _feeder_task] { task->RequestRun(); });
@@ -1331,7 +1329,7 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
   co_await this->Flush();
   _feeder_done.store(false, std::memory_order_relaxed);
   this->SetReader(_feeder_task.get());
-  auto feeder = RunCopyInFeeder(batches, format);
+  auto feeder = RunCopyInFeeder(batches, format, std::move(compression));
   _feeder_task->Start();
 
   // The feeder join below is an async park (co_await), so the cleanup that must
@@ -1449,14 +1447,13 @@ yaclib::Task<> PgWireSession::RunCopyToStdoutViaFormat(
   co_return {};
 }
 
-yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
-                                                CopyFormat format) {
+yaclib::Future<> PgWireSession::RunCopyInFeeder(
+  irs::pg::CopyInBatches& batches, CopyFormat format,
+  duckdb::FileCompressionType compression) {
   const auto pin = this->Pin();
   co_await _feeder_task->Park();
   absl::Cleanup done_guard = [this] {
-    _feeder_done.store(true, std::memory_order_release);
-    _task->RequestRun();
-    _feeder_task->Finish();
+    _feeder_task->FinishAndWake(_task, _feeder_done);
   };
   // Only the PG text format has the "\." end-of-data marker to scan for; binary
   // and csv stream straight through.
@@ -1480,12 +1477,17 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
   bool eod = false;
   bool failed = false;
   message::Chain retained;
-  this->_recv.RetainConsumed(&retained);
+  if (compression.IsUncompressed()) {
+    this->_recv.RetainConsumed(&retained);
+  }
   absl::Cleanup release_guard = [&] {
     this->_recv.RetainConsumed(nullptr);
     batches.Release(std::move(retained));
   };
-  const auto feeding = [&] { return !eod && !failed && !batches.Aborted(); };
+  duckdb::FileStreamDecoder decoder("STDIN");
+  const auto feeding = [&] {
+    return (!eod || decoder.IsCompressed()) && !failed && !batches.Aborted();
+  };
   const auto guarded = [&](auto&& step) {
     try {
       step();
@@ -1495,6 +1497,10 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
       batches.Fail(std::current_exception());
     }
   };
+  guarded([&] {
+    decoder.Start(compression,
+                  duckdb::FileSystem::GetFileSystem(*_connection_ctx));
+  });
   const auto publish = [&] -> yaclib::Task<> {
     if (!feeding()) {
       batches.Release(std::exchange(retained, {}));
@@ -1507,6 +1513,37 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
       co_await _feeder_task->Park();
     }
     batches.Push(builder.Take(), std::exchange(retained, {}));
+    co_return {};
+  };
+  const auto emit = [&](std::string_view bytes, bool stable) {
+    if (eod) {
+      return;
+    }
+    if (is_text) {
+      const auto scanned = scanner.Scan(bytes);
+      builder.Feed(scanned.carry, false);
+      builder.Feed(scanned.data, stable);
+    } else {
+      builder.Feed(bytes, stable);
+    }
+  };
+  const auto decode = [&](std::string_view bytes) -> yaclib::Task<> {
+    while (decoder.HasInput(bytes) && feeding()) {
+      guarded([&] {
+        auto output = builder.Writable();
+        const auto count = decoder.Decode(bytes, output);
+        if (count && !eod) {
+          builder.Advance(count);
+          emit({output.data(), count}, true);
+        }
+      });
+      if (builder.Ready()) {
+        co_await publish();
+      }
+      if (duckdb::TaskScheduler::ShouldYield()) {
+        co_await _feeder_task->Yield();
+      }
+    }
     co_return {};
   };
   const auto wait_for = [&](auto ready) -> yaclib::Task<bool> {
@@ -1557,17 +1594,25 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
         const std::string_view chunk = this->_recv.Front();
         const auto take = std::min<uint64_t>(body, chunk.size());
         if (feeding()) {
+          auto piece = chunk.substr(0, take);
           guarded([&] {
-            const auto piece = chunk.substr(0, take);
-            if (is_text) {
-              const auto scanned = scanner.Scan(piece);
-              builder.Feed(scanned.carry, false);
-              builder.Feed(scanned.data, true);
-            } else {
-              builder.Feed(piece, true);
+            if (decoder.Detecting()) {
+              auto prefix = decoder.Probe(piece);
+              if (!decoder.Detecting() && !decoder.IsCompressed()) {
+                this->_recv.RetainConsumed(&retained);
+                if (!prefix.empty()) {
+                  emit(prefix, false);
+                }
+              }
+            }
+            if (!decoder.IsCompressed() && !piece.empty()) {
+              emit(piece, true);
             }
           });
-          if (is_text && scanner.Ended() && feeding()) {
+          if (decoder.IsCompressed()) {
+            co_await decode(piece);
+          }
+          if (is_text && scanner.Ended() && !eod && feeding()) {
             guarded([&] { builder.Finish(); });
             co_await publish();
             eod = true;
@@ -1582,10 +1627,15 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
     } else if (type == PQ_MSG_COPY_DONE) {
       if (feeding()) {
         guarded([&] {
-          if (is_text) {
+          if (auto tail = decoder.Finish(); !tail.empty()) {
+            emit(tail, false);
+          }
+          if (is_text && !eod) {
             builder.Feed(scanner.Finish(), false);
           }
-          builder.Finish();
+          if (!eod) {
+            builder.Finish();
+          }
         });
         co_await publish();
       }

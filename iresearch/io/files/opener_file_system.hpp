@@ -29,6 +29,10 @@ class MultiFileList;
 // FileOpener into the various API calls
 class OpenerFileSystem : public FileSystem {
  public:
+  std::string_view ObjectName(const std::string& path,
+                              optional_ptr<FileOpener>) override {
+    return GetFileSystem().ObjectName(path, GetOpener());
+  }
   virtual FileSystem& GetFileSystem() const = 0;
   virtual optional_ptr<FileOpener> GetOpener() const = 0;
   //! Whether a path must pass enable_external_access and the allowed paths and

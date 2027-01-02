@@ -90,7 +90,7 @@ class MemoryFileSystem : public FileSystem {
 
   void Seek(FileHandle& handle, idx_t location) override;
   idx_t SeekPosition(FileHandle& handle) override;
-  bool CanSeek() override { return true; }
+  bool CanSeek(FileHandle&) override { return true; }
   bool OnDiskFile(FileHandle& handle) override { return false; }
   bool CanHandleFile(const std::string& fpath) override {
     return absl::StartsWith(fpath, PREFIX);

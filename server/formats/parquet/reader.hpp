@@ -493,6 +493,8 @@ class ParquetReader : public BaseFileReader {
     ParquetColumnSchema& element);
   optional_ptr<const BaseStatistics> GetVariantStats(
     const ParquetColumnSchema& schema) const;
+  std::shared_ptr<CachingFileHandle> OpenSeekable(ClientContext& context,
+                                                  FileOpenFlags flags) const;
   std::shared_ptr<CachingFileHandle> OpenScanHandle(
     ClientContext& context) const;
 

@@ -20,6 +20,7 @@
 #include <magic_enum/magic_enum.hpp>
 #include <set>
 
+#include "iresearch/io/files/file_system.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/operator/multiply.hpp"
@@ -488,6 +489,9 @@ std::string CSVReaderOptions::GetUserDefinedParameters() const {
 void CSVReaderOptions::FromNamedParameters(const named_argument_map_t& in,
                                            ClientContext& context,
                                            MultiFileOptions& file_options) {
+  compression =
+    ParseReadCompression(in, true, FileSystem::GetFileSystem(context))
+      .value_or(FileCompressionType::AUTO_DETECT);
   for (auto& kv : in) {
     if (MultiFileReader().ParseOption(kv.first, kv.second, file_options,
                                       context)) {
@@ -502,6 +506,9 @@ void CSVReaderOptions::ParseOption(ClientContext& context,
   // skip variables that are specific to auto-detection
   if (StoreUserDefinedParameter(key)) {
     user_defined_parameters[key] = val.ToSQLString();
+  }
+  if (IsReadCompressionOption(key, true)) {
+    return;
   }
   if (key == "columns") {
     if (!name_list.empty()) {

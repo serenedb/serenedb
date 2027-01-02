@@ -17,7 +17,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/io/files/compression_type.hpp"
+#include "iresearch/io/files/file_name_extensions.hpp"
 #include "iresearch/io/files/local_file_system.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
@@ -102,6 +102,11 @@ Binder::GetFullCopyOptionsList(const CopyFunction& function,
     CopyOptionsInput input{options};
     function.copy_options(context, input);
   }
+  if (function.copy_from_bind) {
+    options["file_compression"] =
+      CopyOption(LogicalType::VARCHAR, CopyOptionMode::READ_ONLY);
+  }
+
   if (mode != CopyOptionMode::READ_WRITE) {
     absl::erase_if(options, [&](const auto& known) {
       return known.second.mode != CopyOptionMode::READ_WRITE &&
@@ -1002,25 +1007,24 @@ bool IsDataFileFormat(const std::string& format) {
   return false;
 }
 
-const CopyFunction& FormatOf(const sdb::catalog::Lookup& lookup,
-                             const CopyInfo& info) {
-  using sdb::catalog::CopyFormatDefinition;
+}  // namespace
+
+const sdb::catalog::Object& Binder::ResolveCopyFormat(const CopyInfo& info) {
+  const auto& lookup = GetLookup();
   using sdb::catalog::NameSet;
   const QualifiedName name{Identifier{info.format}};
   const sdb::catalog::Asked asked{.name = name};
   if (!info.is_format_auto_detected || IsDataFileFormat(info.format)) {
-    return lookup.Get(NameSet::CopyFormats, asked)
-      .As<CopyFormatDefinition>()
-      .function;
+    return lookup.Get(NameSet::CopyFormats, asked);
   }
-  const auto* format = lookup.Find(NameSet::CopyFormats, asked);
-  return format ? format->As<CopyFormatDefinition>().function
-                : sdb::catalog::Builtins::Get()
-                    .Get<CopyFormatDefinition>("text")
-                    .function;
+  if (const auto* format = lookup.Find(NameSet::CopyFormats, asked)) {
+    return *format;
+  }
+  const auto* text =
+    sdb::catalog::Builtins::Get().Find(sdb::catalog::Kind::CopyFormat, "text");
+  SDB_ASSERT(text);
+  return *text;
 }
-
-}  // namespace
 
 void Binder::BindCopyOptions(CopyInfo& info) {
   TableFunctionBinder option_binder(*this, context, "Copy", "Copy options",
@@ -1073,12 +1077,13 @@ void Binder::BindCopyOptions(CopyInfo& info) {
   // An expression source (e.g. getvariable()) only resolves to a path here, so
   // the parse-time format guess can be wrong (it defaults to "text" for an
   // unknown path). Re-derive from the resolved extension when the user didn't
-  // specify a format. Limit this to a just-resolved path expression: a concrete
-  // path is already resolved at parse, and a format plan re-binding its
-  // rewritten statement (e.g. JSON COPY routed through the CSV writer) relies
-  // on the format it set surviving this pass.
-  if (resolved_path_expression && info.is_format_auto_detected) {
-    auto derived = FormatOfPath(info.file_path);
+  // specify a format. Limit this to a just-resolved path expression or a URL
+  // whose query is stripped according to the S3 settings. Otherwise a rewritten
+  // COPY could lose its format on rebind.
+  const auto source_name = FileNameForRead(info.file_path, context);
+  if ((resolved_path_expression || source_name != info.file_path) &&
+      info.is_format_auto_detected) {
+    auto derived = ParseFileNameExtensions(source_name).format;
     if (!derived.empty()) {
       info.format = derived;
     }
@@ -1101,7 +1106,10 @@ void Binder::BindCopyOptions(CopyInfo& info) {
 
 BoundStatement Binder::Bind(CopyStatement& statement, CopyToType type) {
   auto& info = *statement.info;
-  BindCopyOptions(info);
+  auto stdin_format = std::move(statement.stdin_format);
+  if (!stdin_format) {
+    BindCopyOptions(info);
+  }
   const sdb::ConnectionContext::AccessScope scope{
     .role = &ActsAs(),
     .properties = &GetStatementProperties(),
@@ -1120,7 +1128,11 @@ BoundStatement Binder::Bind(CopyStatement& statement, CopyToType type) {
     info.select_statement = info.TakeSource();
   }
 
-  const auto& function = FormatOf(GetLookup(), info);
+  const auto& format =
+    stdin_format
+      ? *stdin_format
+      : ResolveCopyFormat(info).As<sdb::catalog::CopyFormatDefinition>();
+  const auto& function = format.function;
   NormalizeCopyErrorOptions(function.name, info.options);
   if (function.copy_options) {
     CheckCopyOptions(

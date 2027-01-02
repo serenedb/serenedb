@@ -20,6 +20,7 @@
 
 #include "absl/cleanup/cleanup.h"
 #include "iresearch/io/files/concurrent_read.hpp"
+#include "iresearch/io/files/file_name_extensions.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/map_for_reading.hpp"
 #include "iresearch/io/files/memory_mapped_file.hpp"
@@ -113,15 +114,12 @@ IPCFileStreamReader::IPCFileStreamReader(
     rows(std::move(rows)),
     host(std::move(host_p)),
     context(context_p) {
-  if (host) {
+  if (host || !file_reader.handle) {
     return;
   }
-  // Regular and remote files read at an offset, and asking a remote one its
-  // type opens it
   remote = FileSystem::IsRemoteFile(file_reader.handle->GetPath());
-  positional =
-    remote || file_reader.handle->GetType() == FileType::FILE_TYPE_REGULAR;
-  if (remote) {
+  positional = file_reader.handle->CanSeek();
+  if (remote && positional) {
     this->scheduler = scheduler;
   }
 }
@@ -307,7 +305,9 @@ bool IPCFileStreamReader::TryReadFooter() {
   // A remote file pays a round trip per read, so its name says whether it is a
   // stream
   if (remote) {
-    if (absl::EndsWith(file_reader.handle->GetPath(), ".arrows")) {
+    if (ParseFileNameExtensions(
+          FileNameForRead(file_reader.handle->GetPath(), context))
+          .format == "arrows") {
       return false;
     }
   } else {
@@ -1233,7 +1233,7 @@ ArrowIpcMessageType IPCFileStreamReader::ReadNextMessage() {
     // A stream may stop at a message boundary, but a pipe has no size to
     // compare against
     if (SequentialOffset() > message_start ||
-        message_start < file_reader.FileSize()) {
+        (positional && message_start < file_reader.FileSize())) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG(

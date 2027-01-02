@@ -115,11 +115,12 @@ std::optional<std::string_view> IcebergUtils::RelativeTo(
   return path.substr(std::min(path.find_first_not_of('/'), path.size()));
 }
 
-std::string IcebergUtils::GetFullPath(std::string_view iceberg_path,
+std::string IcebergUtils::GetFullPath(FileSystem& fs,
+                                      std::string_view iceberg_path,
                                       std::string_view recorded_location,
                                       std::string_view recorded_path) {
   if (const auto relative = RelativeTo(recorded_location, recorded_path)) {
-    return FileSystem::JoinPath(iceberg_path, *relative);
+    return fs.JoinPath(iceberg_path, *relative);
   }
 
   const auto lower = absl::AsciiStrToLower(recorded_path);
@@ -127,7 +128,7 @@ std::string IcebergUtils::GetFullPath(std::string_view iceberg_path,
     std::max(lower.rfind("/metadata/") + 1, lower.rfind("/data/") + 1);
   if (start != 0 || absl::StartsWith(lower, "data/") ||
       absl::StartsWith(lower, "metadata/")) {
-    return FileSystem::JoinPath(iceberg_path, recorded_path.substr(start));
+    return fs.JoinPath(iceberg_path, recorded_path.substr(start));
   }
 
   THROW_SQL_ERROR(

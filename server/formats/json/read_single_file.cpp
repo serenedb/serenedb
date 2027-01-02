@@ -9,9 +9,11 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 
 #include "iresearch/io/files/file_list.hpp"
+#include "iresearch/io/files/virtual_file_system.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -19,6 +21,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/formats/copy/options.hpp"
 #include "server/formats/json/engine.hpp"
 #include "server/formats/json/scan.hpp"
 #include "server/formats/multi_file/reader.hpp"
@@ -38,7 +41,16 @@ struct ReadSingleJSONFileData : public JSONScanData {
   std::vector<LogicalType> types;
   JSONReaderOptions parsed_options;
   idx_t file_size = 0;
+  bool seekable = false;
   OpenedAtBind<std::shared_ptr<JsonSource>> bind_source;
+  void SetBindSource(std::shared_ptr<JsonSource> source,
+                     bool schema_only = false) {
+    seekable = !source->Stream();
+    file_size = source->FileSize();
+    if (!schema_only || !source->CanReopen()) {
+      bind_source.Set(std::move(source));
+    }
+  }
 };
 
 static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
@@ -46,6 +58,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
   auto& file_input = TableFunctionFileBindInput::Get(input);
   auto result = std::make_unique<ReadSingleJSONFileData>();
+  result->file = TableFunctionFileBindInput::GetFile(context, input, true);
   auto& options = result->options;
   const bool scan_bound = file_input.expected_bind_data;
   D_ASSERT(!scan_bound || file_input.HasExpectedSchema());
@@ -66,6 +79,9 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
       }
     }
     for (auto& kv : input.named_parameters) {
+      if (IsReadCompressionOption(kv.first, true)) {
+        continue;
+      }
       if (JSONScan::ParseOption(context, kv.first, kv.second, options)) {
         continue;
       }
@@ -87,7 +103,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
     // same columns from the same JSON keys
     auto& source =
       downCast<ReadSingleJSONFileData>(*file_input.expected_bind_data);
-    result->file = TableFunctionFileBindInput::GetFile(context, input);
+
     result->options.record_type = source.options.record_type;
     result->options.geojson = source.options.geojson;
     result->options.auto_detect = false;
@@ -103,6 +119,14 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
     names = result->options.name_list;
     return_types = result->options.sql_type_list;
     result->types = return_types;
+    auto bound_source =
+      file_input.file_bind_data
+        ? downCast<ReadSingleJSONFileData>(*file_input.file_bind_data)
+            .bind_source.Take()
+        : nullptr;
+    result->SetBindSource(
+      bound_source ? std::move(bound_source)
+                   : std::make_shared<JsonSource>(context, result->file));
     return std::move(result);
   }
   if (file_input.HasExpectedSchema()) {
@@ -111,7 +135,6 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
     options.name_list = *file_input.expected_names;
     options.sql_type_list = *file_input.expected_types;
   }
-  result->file = TableFunctionFileBindInput::GetFile(context, input);
 
   // keep the detected structure around - it is used to combine the schema of
   // this file with that of other files when this function is wrapped into a
@@ -127,8 +150,14 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
   JSONScan::FinalizeBind(*result, names);
   result->types = return_types;
   if (!sampled_sources.empty() && sampled_sources[0]) {
-    result->file_size = sampled_sources[0]->FileSize();
-    result->bind_source.Set(std::move(sampled_sources[0]));
+    result->SetBindSource(std::move(sampled_sources[0]),
+                          file_input.schema_only);
+  } else {
+    const auto& file = result->file;
+    auto& fs = FileSystem::GetFileSystem(context);
+    result->seekable =
+      !CompressionCandidate(fs, file.path, file.ReadCompression(), context) &&
+      (FileSystem::IsRemoteFile(file.path) || !fs.IsPipe(file.path));
   }
   return std::move(result);
 }
@@ -181,8 +210,7 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleJSONFileInitGlobal(
   }
   auto source = json_data.bind_source.Take();
   if (!source) {
-    source = std::make_shared<JsonSource>(context, json_data.file,
-                                          json_data.options.compression);
+    source = std::make_shared<JsonSource>(context, json_data.file);
   }
   const bool parallel = TaskScheduler::QueryThreads(context) > 1;
   result->global = std::make_unique<JsonScanGlobal>(
@@ -198,10 +226,14 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
   ClientContext& context, TableFunctionCombineSchemaInput& input,
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
   auto& first = downCast<ReadSingleJSONFileData>(input.bind_data[0].get());
+  const bool seekable = absl::c_all_of(input.bind_data, [](const auto& entry) {
+    return downCast<ReadSingleJSONFileData>(entry.get()).seekable;
+  });
   if (!first.structure) {
     D_ASSERT(!first.parsed_options.name_list.empty());
     auto result = std::make_unique<ReadSingleJSONFileData>();
     result->options = first.options;
+    result->seekable = seekable;
     result->parsed_options = first.parsed_options;
     result->key_names = first.key_names;
     result->names_differ_only_in_case = first.names_differ_only_in_case;
@@ -235,6 +267,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
   // sampled files at once
   auto result = std::make_unique<ReadSingleJSONFileData>();
   result->options = first_file->options;
+  result->seekable = seekable;
   result->parsed_options = first_file->parsed_options;
   if (first_file->record_type_auto_detected) {
     // the record type is re-detected on the combined structure
@@ -286,13 +319,7 @@ bool ReadSingleJSONFileSupportsLookup(
     return false;
   }
   auto& json_data = downCast<ReadSingleJSONFileData>(*bind_data);
-  auto& compression = json_data.options.compression;
-  const auto path = absl::AsciiStrToLower(json_data.file.path);
-  const bool compressed = compression.IsCompressed() ||
-                          (compression.IsAutoDetect() &&
-                           (IsFileCompressed(path, FileCompressionType::GZIP) ||
-                            IsFileCompressed(path, FileCompressionType::ZSTD)));
-  return json_data.feature_columns.empty() && !compressed;
+  return json_data.feature_columns.empty() && json_data.seekable;
 }
 
 }  // namespace
@@ -320,8 +347,10 @@ TableFunction JSONFunctions::GetJSONTableFunction(
   auto single_file_function =
     GetReadSingleJSONFileTableFunction(std::move(function_info));
   TableFunctionMultiFileSettings settings;
-  settings.glob_input = FileGlobInput(FileGlobOptions::FALLBACK_GLOB, "json");
+  settings.glob_input =
+    FileGlobInput(FileGlobOptions::FALLBACK_GLOB, "json", true);
   settings.reader_type = "JSON";
+  settings.compression_is_file_compression = true;
   // the schema is determined by combining the schemas of up to 32 files - the
   // keys of the files are unified, so a file does not need to have every column
   // of the combined schema

@@ -26,7 +26,9 @@
 #include <vector>
 
 #include "iresearch/io/cache/object_cache.hpp"
+#include "iresearch/io/files/compressed_file_system.hpp"
 #include "iresearch/io/files/open_flags.hpp"
+#include "iresearch/io/files/virtual_file_system.hpp"
 #include "iresearch/parallel/async_task.hpp"
 #include "iresearch/parallel/operator_result_type.hpp"
 #include "iresearch/runtime/client_context.hpp"
@@ -1432,15 +1434,7 @@ ParquetReader::ParquetReader(
   if (!FileSystem::IsRemoteFile(file.path)) {
     flags |= FileFlags::FILE_FLAGS_PARALLEL_ACCESS;
   }
-  file_handle = fs.OpenFile(context_p, file, flags);
-  if (!file_handle->CanSeek()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG(
-        "Reading parquet files from a FIFO stream is not supported and cannot "
-        "be efficiently supported since metadata is located at the end of the "
-        "file. Write the stream to disk first and read from there instead."));
-  }
+  file_handle = OpenSeekable(context_p, flags);
   // read the extended file open info (if any)
   optional_idx footer_size;
   if (file.extended_info) {
@@ -1780,7 +1774,35 @@ std::shared_ptr<CachingFileHandle> ParquetReader::OpenScanHandle(
     flags |=
       FileFlags::FILE_FLAGS_PARALLEL_ACCESS | FileFlags::FILE_FLAGS_DIRECT_IO;
   }
-  return fs.OpenFile(context, file, flags);
+  return OpenSeekable(context, flags);
+}
+
+std::shared_ptr<CachingFileHandle> ParquetReader::OpenSeekable(
+  ClientContext& context, FileOpenFlags flags) const {
+  flags.SetCompression(FileCompressionType::UNCOMPRESSED);
+  auto handle = fs.OpenFile(context, file, flags);
+  auto mode = file.ReadCompression();
+  if (mode.IsAutoDetect() && handle->CanSeek()) {
+    if (auto codec = CompressionCandidate(FileSystem::GetFileSystem(context),
+                                          file.path, mode, context)) {
+      mode = codec->GetCompressionType();
+      if (mode == FileCompressionType::GZIP ||
+          mode == FileCompressionType::ZSTD) {
+        mode = FileStreamDecoder::Verify(
+          mode, handle->GetFileSize(), [&](char* prefix, idx_t size) {
+            handle->Read(size, 0).CopyTo(data_ptr_cast(prefix), size);
+          });
+      }
+    }
+  }
+  if (!handle->CanSeek() || mode.IsCompressed()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Reading Parquet requires a seekable file because "
+                            "metadata is located at "
+                            "the end of the file: ",
+                            file.path));
+  }
+  return handle;
 }
 
 void ParquetReader::PrepareReadAhead(ClientContext& context,

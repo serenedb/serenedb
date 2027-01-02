@@ -141,6 +141,8 @@ template<duckdb::CopyFormat Format>
 duckdb::CopyFunction MakeCopyFunction(const char* name) {
   duckdb::CopyFunction function{name};
   function.extension = name;
+  function.compression_is_file_compression =
+    duckdb::HasFileCompressionAlias(Format);
   function.copy_to_bind = BindCopyTo<Format>;
   function.written_type = duckdb::LostInExport<duckdb::LogicalTypeId::UNION,
                                                duckdb::LogicalTypeId::VARIANT>;

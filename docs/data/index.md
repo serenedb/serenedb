@@ -187,6 +187,8 @@ A local file can also be named with a `file:` URL. These forms work:
 
 <SqlLogicTest id="data/index/file_url" />
 
+SereneDB infers the format and compression from the full local path of a `file:` URL, including any text after `?` or `#`.
+
 These forms fail:
 
 - `file:some/relative/path` is read as a plain relative path named `file:some/relative/path`, so no file matches it.
@@ -196,6 +198,10 @@ These forms fail:
 ## Read whole files with `read_text` and `read_blob`
 
 The [`read_text`](#read_text) and [`read_blob`](#read_blob) table functions return each file as one row, with all of its content in one value. Each takes one file name, a list of names or a glob pattern. Next to the content, each row holds the file's name, its size and the time it was last changed.
+
+Both functions accept `file_compression`. With `auto`, decompress a `.gz` or `.zst` file if its signature matches the suffix. `gzip` and `zstd` force a codec. On standard input, `auto` recognizes gzip and zstd by their first bytes. `none` reads the original bytes. The `content` column holds the result, while `size` always gives the physical size of the file in bytes.
+
+<SqlLogicTest id="data/read_compression/raw_bytes" />
 
 ### `read_text`
 

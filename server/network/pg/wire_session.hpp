@@ -68,7 +68,6 @@
 #include "server/network/cpu_resumer.hpp"
 #include "server/network/io/asio_ns.hpp"
 #include "server/network/io/executor.hpp"
-#include "server/network/io_resumer.hpp"
 #include "server/network/pg/command_tag.hpp"
 #include "server/network/pg/frame_reader.hpp"
 #include "server/network/pg/protocol.hpp"
@@ -259,7 +258,8 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   yaclib::Task<> RunCopyToStdoutViaFormat(
     std::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format);
   yaclib::Future<> RunCopyInFeeder(irs::pg::CopyInBatches& batches,
-                                   CopyFormat format);
+                                   CopyFormat format,
+                                   duckdb::FileCompressionType compression);
   struct ParseRequest {
     std::string_view name;
     std::string_view query;
@@ -391,7 +391,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   ConnectionContext* _connection_ctx = nullptr;
   // Reused across queries (Reset per query); see MakeWireContext.
   std::shared_ptr<WireSinkContext> _wire_ctx;
-  std::shared_ptr<IoResumer> _feeder_task;
+  std::shared_ptr<CpuResumer> _feeder_task;
   std::atomic<bool> _feeder_done{true};
   uint32_t _max_conn = 0;
   // Prepared-statement + portal stores (named + anon slots) and the cross-store

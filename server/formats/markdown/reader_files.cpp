@@ -15,6 +15,7 @@
 
 #include <algorithm>
 
+#include "iresearch/io/files/file_name_extensions.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -131,7 +132,8 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext& context,
   for (auto& file : result) {
     file.file_index = optional_idx();
     // Check if the file names a markdown file (tolerating VFS decoration)
-    if (!HasExtension(file.path, kMarkdownExtensions) &&
+    if (!HasExtension(FileNameForRead(file.path, context),
+                      kMarkdownExtensions) &&
         file.path != "/dev/stdin") {
       if (!ignore_errors) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

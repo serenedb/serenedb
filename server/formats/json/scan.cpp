@@ -24,6 +24,7 @@
 #include <string_view>
 
 #include "iresearch/io/files/file_list.hpp"
+#include "iresearch/io/files/file_name_extensions.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/type_visitor.hpp"
@@ -88,6 +89,7 @@ std::span<const JsonOption> JsonOptions() {
     {"rendering", RENDERING, LogicalTypeId::VARCHAR, true},
     {"format", FORMAT, LogicalTypeId::VARCHAR, true},
     {"compression", COMPRESSION, LogicalTypeId::VARCHAR, true},
+    {"file_compression", COMPRESSION, LogicalTypeId::VARCHAR, true},
     {"columns", COLUMNS, LogicalTypeId::ANY},
     {"auto_detect", AUTO_DETECT, LogicalTypeId::BOOLEAN},
     {"geojson", GEOJSON, LogicalTypeId::BOOLEAN},
@@ -310,7 +312,6 @@ bool JSONScan::ParseOption(ClientContext& context, const Identifier& key,
       break;
     }
     case COMPRESSION:
-      options.compression = FileCompressionType(StringValue::Get(value));
       break;
     case COLUMNS:
       ParseColumnsParameter(context, value, "read_json", options.name_list,
@@ -439,10 +440,11 @@ void JSONScan::BindSchema(
 
   // Reading GeoJSON is opt-in, but a .geojson / .geojsonl file name is opt-in
   // enough
-  if (!options.geojson) {
-    const auto first_file = files.GetFirstFile().path;
-    options.geojson = absl::EndsWithIgnoreCase(first_file, ".geojson") ||
-                      absl::EndsWithIgnoreCase(first_file, ".geojsonl");
+  if (!options.geojson.has_value()) {
+    const auto format = ParseFileNameExtensions(
+                          FileNameForRead(files.GetFirstFile().path, context))
+                          .format;
+    options.geojson = format == "geojson" || format == "geojsonl";
   }
   // COPY ... FROM hardcodes RECORDS because it takes its columns from the
   // target table. For GeoJSON we still need to know whether those columns live

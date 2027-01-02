@@ -68,6 +68,19 @@ idx_t MemoryRowSource::Read(char* out, idx_t count, idx_t offset) const {
   return available;
 }
 
+idx_t ReadUpTo(FileHandle& handle, data_ptr_t target, idx_t size,
+               QueryContext context) {
+  idx_t done = 0;
+  while (done < size) {
+    const auto count = handle.Read(context, target + done, size - done);
+    if (!count) {
+      break;
+    }
+    done += NumericCast<idx_t>(count);
+  }
+  return done;
+}
+
 idx_t ReadFileToEnd(ClientContext& context, FileHandle& handle,
                     const std::string& path, Allocator& allocator,
                     AllocatedData& data, idx_t file_size, idx_t padding,
@@ -510,6 +523,11 @@ ScanFile::ScanFile(ClientContext& context, OpenFileInfo file_p,
   : file(std::move(file_p)), manager(std::move(manager_p)) {
   input =
     std::make_unique<RowInput>(context, *manager, file.path, true, &consumed);
+}
+
+bool ScanFile::CanReopen() const {
+  return !HostStream() && !manager->file_handle->IsPipe() &&
+         !manager->file_handle->Handle().IsAnonymousInput();
 }
 
 double ScanFile::Progress() const {

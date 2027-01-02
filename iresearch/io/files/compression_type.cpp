@@ -14,10 +14,12 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 
+#include "iresearch/io/files/file_name_extensions.hpp"
+#include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/path.hpp"
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
 
@@ -54,9 +56,62 @@ std::string CompressionExtensionFromType(const FileCompressionType& type) {
       "Compression Extension of file compression type is not implemented"));
 }
 
+std::string_view FileNameForRead(const std::string& path,
+                                 QueryContext context) {
+  if (context.Valid() && path.contains('?') && Path::IsRemote(path)) {
+    return FileSystem::GetFileSystem(*context.GetClientContext())
+      .ObjectName(path);
+  }
+  return Path::WithoutQuery(path);
+}
+
+namespace {
+
+struct FileNameParts {
+  std::string_view path;
+  std::string_view format;
+  FileCompressionType compression;
+};
+
+FileNameParts SplitFileName(std::string_view path) {
+  path = Path::WithoutQuery(path);
+  auto authority = path.find("://");
+  if (authority != std::string::npos &&
+      (Path::IsRemote(path) || path.starts_with("file://")) &&
+      path.find('/', authority + 3) == std::string::npos) {
+    return {path, {}, {}};
+  }
+  auto name = path.substr(path.find_last_of("/\\") + 1);
+  auto dot = name.rfind('.');
+  FileCompressionType compression;
+  if (dot != name.npos) {
+    const auto ext = name.substr(dot + 1);
+    const bool gzip = absl::EqualsIgnoreCase(ext, "gz");
+    if (gzip || absl::EqualsIgnoreCase(ext, "zst")) {
+      compression =
+        gzip ? FileCompressionType::GZIP : FileCompressionType::ZSTD;
+      path.remove_suffix(name.size() - dot);
+      name = name.substr(0, dot);
+      dot = name.rfind('.');
+    }
+  }
+  return {path, dot == name.npos ? std::string_view{} : name.substr(dot + 1),
+          std::move(compression)};
+}
+
+}  // namespace
+
+FileNameExtensions ParseFileNameExtensions(std::string_view path) {
+  auto parts = SplitFileName(path);
+  return {absl::AsciiStrToLower(parts.format), std::move(parts.compression)};
+}
+
+std::string_view FilePathWithoutCompression(std::string_view path) {
+  return SplitFileName(path).path;
+}
+
 bool IsFileCompressed(std::string_view path, const FileCompressionType& type) {
-  return absl::EndsWith(Path::WithoutQuery(path),
-                        CompressionExtensionFromType(type));
+  return type.IsCompressed() && SplitFileName(path).compression == type;
 }
 
 void AppendCompressionExtension(std::string& extension,

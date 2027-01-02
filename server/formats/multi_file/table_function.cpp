@@ -22,6 +22,7 @@
 #include "server/execution/async_result.hpp"
 #include "server/execution/context.hpp"
 #include "server/execution/thread_context.hpp"
+#include "server/formats/copy/options.hpp"
 #include "server/formats/multi_file/union_by_name.hpp"
 #include "server/parser/tableref/table_function.hpp"
 #include "server/planner/bind_helpers.hpp"
@@ -69,7 +70,8 @@ class TableFunctionMultiFileLocalState : public LocalTableFunctionState {
 };
 
 OpenFileInfo TableFunctionFileBindInput::GetFile(
-  ClientContext& context, const TableFunctionBindInput& input) {
+  ClientContext& context, const TableFunctionBindInput& input,
+  bool compression_alias) {
   auto& file_input = Get(input);
   if (file_input.file) {
     return *file_input.file;
@@ -80,6 +82,11 @@ OpenFileInfo TableFunctionFileBindInput::GetFile(
                             " requires a non-NULL file name"));
   }
   OpenFileInfo file(StringValue::Get(input.inputs[0]));
+  if (auto mode =
+        ParseReadCompression(input.named_parameters, compression_alias,
+                             FileSystem::GetFileSystem(context))) {
+    file.SetReadCompression(*mode);
+  }
   sdb::ConnectionContext::Get(context).CheckFileAccess(
     file.path, RoleCapability::ReadServerFiles);
   return file;
@@ -108,6 +115,7 @@ bool TableFunctionFileReader::UseCastMap() const {
 void TableFunctionFileReader::Reopen(ClientContext& context, OpenFileInfo next,
                                      idx_t file_idx) {
   D_ASSERT(global_state);
+  next.SetReadCompression(file.ReadCompression());
   file = std::move(next);
   file_list_idx = file_idx;
   file_input.file_index = file_idx;
@@ -137,6 +145,9 @@ void TableFunctionFileReader::BindFunction(
     inputs, parameters, input_table_types, input_table_names,
     function.function_info.get(), nullptr, info->bound, info->ref);
   TableFunctionFileBindInput file_input;
+  if (options.read_compression) {
+    file.SetReadCompression(*options.read_compression);
+  }
   file_input.file = file;
   file_input.multi_file_options = file_options;
   file_input.multi_file_scan = options.multi_file_scan;
@@ -633,8 +644,8 @@ TableFunctionMultiFileWrapper::GetDeclaredOption(const TableFunction& function,
   return std::pair{option->name, option->type};
 }
 
-bool TableFunctionMultiFileWrapper::ParseNamedParameter(
-  const Identifier& key, const Value& val,
+bool TableFunctionMultiFileWrapper::ParseOption(
+  const Identifier& key, const Value& val, MultiFileOptions& file_options,
   TableFunctionFileReaderOptions& options) const {
   auto declared_option = GetDeclaredOption(function, key);
   if (!declared_option) {
@@ -642,15 +653,6 @@ bool TableFunctionMultiFileWrapper::ParseNamedParameter(
   }
   // under the name of the option, whichever alias was used
   options.named_parameters[declared_option->first] = val;
-  return true;
-}
-
-bool TableFunctionMultiFileWrapper::ParseOption(
-  const Identifier& key, const Value& val, MultiFileOptions& file_options,
-  TableFunctionFileReaderOptions& options) const {
-  if (!ParseNamedParameter(key, val, options)) {
-    return false;
-  }
   if (!settings.sample_files_parameter.empty() &&
       key == settings.sample_files_parameter) {
     // this parameter of the wrapped function also sets how many files are
@@ -668,8 +670,9 @@ bool TableFunctionMultiFileWrapper::ParseCopyOption(
   if (!declared_option) {
     return false;
   }
-  return ParseNamedParameter(
-    key, CopyOptionValue(key, declared_option->second, values), options);
+  options.named_parameters[declared_option->first] =
+    CopyOptionValue(key, declared_option->second, values);
+  return true;
 }
 
 Value TableFunctionMultiFileWrapper::CopyOptionValue(
@@ -706,7 +709,7 @@ Value TableFunctionMultiFileWrapper::CopyOptionValue(
 }
 
 void TableFunctionMultiFileWrapper::FinalizeCopyBind(
-  TableFunctionFileReaderOptions& options,
+  ClientContext& context, TableFunctionFileReaderOptions& options,
   const std::vector<Identifier>& expected_names,
   const std::vector<LogicalType>& expected_types) const {
   // COPY takes its columns from the target table - read every file using those
@@ -714,6 +717,13 @@ void TableFunctionMultiFileWrapper::FinalizeCopyBind(
   options.expected_names = expected_names;
   options.expected_types = expected_types;
   options.copy_rules = copy_rules;
+  if (copy_rules) {
+    options.read_compression = copy_rules->options.compression;
+  } else {
+    options.read_compression = TakeReadCompression(
+      options.named_parameters, settings.compression_is_file_compression,
+      FileSystem::GetFileSystem(context));
+  }
 }
 
 std::unique_ptr<TableFunctionData>

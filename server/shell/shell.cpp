@@ -46,6 +46,7 @@
 #include "linenoise/highlighting.hpp"
 #include "server/app/build.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
+#include "server/formats/file_readers.hpp"
 #include "server/parser/parser.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/statement/alter.hpp"
@@ -1624,24 +1625,12 @@ bool ShellState::ImportData(std::span<const std::string> args) {
     return false;
   }
   if (function.empty()) {
-    // derive function to use from file extension
-    // FIXME: get this list from the system somehow
-    static constexpr std::pair<std::string_view, std::string_view> kReaders[] =
-      {
-        {".parquet", "read_parquet"}, {".json", "read_json"},
-        {".jsonl", "read_json"},      {".ndjson", "read_json"},
-        {".avro", "read_avro"},       {".xlsx", "read_xlsx"},
-    };
-    std::string_view name = file_name;
-    if (!absl::ConsumeSuffix(&name, ".gz")) {
-      absl::ConsumeSuffix(&name, ".zst");
+    function = duckdb::ReaderName(*conn->context, file_name);
+    if (function.empty()) {
+      function = "read_csv";
     }
-    const auto reader = absl::c_find_if(kReaders, [&](const auto& known) {
-      return absl::EndsWith(name, known.first);
-    });
-    function = reader == std::end(kReaders) ? "read_csv" : reader->second;
   }
-  if (function == "read_csv") {
+  if (function == "read_csv" || function == "read_csv_auto") {
     generic_parameters.try_emplace("ignore_errors", "true");
   }
   ClearInterrupt();

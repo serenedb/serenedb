@@ -337,7 +337,8 @@ void IcebergManifestList::LoadManifestFiles(
   AvroScan::ScanManifestList(
     snapshot_info, metadata, context,
     options.allow_moved_paths
-      ? IcebergUtils::GetFullPath(iceberg_path, metadata.location,
+      ? IcebergUtils::GetFullPath(FileSystem::GetFileSystem(context),
+                                  iceberg_path, metadata.location,
                                   snapshot.manifest_list)
       : snapshot.manifest_list,
     result)

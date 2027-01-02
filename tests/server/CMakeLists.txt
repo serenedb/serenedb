@@ -79,6 +79,7 @@ add_library(
     formats/arrow/format_test.cpp
     formats/arrow/scan_test.cpp
     formats/copy/async_file_writer_test.cpp
+    formats/copy/file_compression_test.cpp
     formats/copy/in_batches_test.cpp
     formats/copy/output_lifecycle_test.cpp
     formats/csv/copy_fields_test.cpp

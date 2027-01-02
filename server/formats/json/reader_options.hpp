@@ -18,7 +18,6 @@
 #include <optional>
 #include <tuple>
 
-#include "iresearch/io/files/compression_type.hpp"
 #include "iresearch/types/type_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"

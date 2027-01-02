@@ -26,6 +26,7 @@
 #include "iresearch/io/cache/external_file_cache_util.hpp"
 #include "iresearch/io/files/compressed_file_system.hpp"
 #include "iresearch/io/files/file_list.hpp"
+#include "iresearch/io/files/file_name_extensions.hpp"
 #include "iresearch/io/files/handle_file_writer.hpp"
 #include "iresearch/io/files/logger.hpp"
 #include "iresearch/io/files/opener.hpp"
@@ -301,7 +302,9 @@ std::string FileSystem::JoinPath(std::string_view a, std::string_view b) {
   // an SSE-C key, ...). Appending a path segment after it would bury the query
   // mid-path and corrupt both the query and the object path, so join onto the
   // path without the query and keep the query at the very end.
-  const auto directory = Path::WithoutQuery(a);
+  const auto directory = a.find_first_of("?#") == std::string_view::npos
+                           ? a
+                           : a.substr(0, ObjectName(std::string(a)).size());
   return absl::StrCat(
     Path::FromString(directory).Join(Path::FromString(b)).ToString(),
     a.substr(directory.size()));
@@ -980,10 +983,44 @@ std::vector<std::string> FileSystem::ListSubSystems() {
             ": Can't list sub systems on a non-virtual file system"));
 }
 
+std::string_view FileSystem::ObjectName(const std::string& path,
+                                        optional_ptr<FileOpener>) {
+  return Path::WithoutQuery(path);
+}
+
 bool FileSystem::CanHandleFile(const std::string& fpath) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG(GetName(), ": CanHandleFile is not implemented!"));
 }
+
+namespace {
+
+class FormatFileList final : public LazyMultiFileList {
+ public:
+  FormatFileList(std::unique_ptr<MultiFileList> source, std::string extension)
+    : LazyMultiFileList(nullptr),
+      source(std::move(source)),
+      extension(std::move(extension)) {
+    this->source->InitializeScan(scan);
+  }
+
+ private:
+  bool ExpandNextPath(std::vector<OpenFileInfo>& files) const override {
+    if (!source->TakeFiles(scan, files)) {
+      return false;
+    }
+    std::erase_if(files, [&](const OpenFileInfo& file) {
+      return ParseFileNameExtensions(file.path).format != extension;
+    });
+    return true;
+  }
+  double ListedShare() const override { return source->ListedShare(); }
+  std::unique_ptr<MultiFileList> source;
+  std::string extension;
+  mutable MultiFileListScanData scan;
+};
+
+}  // namespace
 
 std::unique_ptr<MultiFileList> FileSystem::GlobFileList(
   const std::string& pattern, const FileGlobInput& input) {
@@ -997,13 +1034,16 @@ std::unique_ptr<MultiFileList> FileSystem::GlobFileList(
           ERR_CODE(ERRCODE_INTERNAL_ERROR),
           ERR_MSG("FALLBACK_GLOB requires an extension to be specified"));
       }
-      std::string new_pattern =
-        JoinPath(JoinPath(pattern, "**"), absl::StrCat("*.", input.extension));
-      result = GlobFileList(new_pattern, FileGlobOptions::ALLOW_EMPTY);
-      if (!result->IsEmpty()) {
-        // we found files by globbing the target as if it was a directory -
-        // return them
-        return result;
+      auto glob = JoinPath(pattern, input.accepts_streams
+                                      ? "**/*"
+                                      : absl::StrCat("**/*.", input.extension));
+      auto files = GlobFilesExtended(glob, FileGlobOptions::ALLOW_EMPTY);
+      if (input.accepts_streams) {
+        files =
+          std::make_unique<FormatFileList>(std::move(files), input.extension);
+      }
+      if (!files->IsEmpty()) {
+        return files;
       }
     }
     if (!input.AllowsEmpty()) {
@@ -1033,10 +1073,7 @@ idx_t FileSystem::SeekPosition(FileHandle& handle) {
                   ERR_MSG(GetName(), ": SeekPosition is not implemented!"));
 }
 
-bool FileSystem::CanSeek() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG(GetName(), ": CanSeek is not implemented!"));
-}
+bool FileSystem::CanSeek(FileHandle&) { return false; }
 
 bool FileSystem::IsManuallySet() { return false; }
 
@@ -1148,7 +1185,7 @@ void FileHandle::Reset() { file_system.Reset(*this); }
 
 idx_t FileHandle::SeekPosition() { return file_system.SeekPosition(*this); }
 
-bool FileHandle::CanSeek() { return file_system.CanSeek(); }
+bool FileHandle::CanSeek() { return file_system.CanSeek(*this); }
 
 FileWriteMode FileHandle::GetWriteMode() {
   return file_system.GetWriteMode(*this);

@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/icu/utf8_validation.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/arrow/scanner/file_scan.hpp"
 #include "server/formats/multi_file/reader.hpp"
@@ -26,7 +27,8 @@ struct ReadArrowFileData final : public TableFunctionData {
   bool Equals(const FunctionData& other) const override {
     auto& data = downCast<ReadArrowFileData>(other);
     return path.path == data.path.path &&
-           utf8_validation == data.utf8_validation;
+           utf8_validation == data.utf8_validation &&
+           path.ReadCompression() == data.path.ReadCompression();
   }
 
   OpenFileInfo path;
@@ -154,7 +156,8 @@ TableFunction ReadArrowSingleFileFunction() {
     ReadArrowFileScan, ReadArrowFileBind, ReadArrowFileInitGlobal,
     ReadArrowFileInitLocal);
   function.GetSignature().WithTypedKwargs("options", [](TypedKwargs& options) {
-    options.Add("utf8_validation", LogicalType::VARCHAR);
+    options.Add("utf8_validation", LogicalType::VARCHAR)
+      .Add("file_compression", LogicalType::VARCHAR);
   });
   function.projection_pushdown = true;
   function.filter_pushdown = true;

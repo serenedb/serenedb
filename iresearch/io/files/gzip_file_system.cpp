@@ -81,10 +81,6 @@ std::string GZipFileSystem::UncompressGZIPString(const char* data, idx_t size) {
                      decompressed_size);
 }
 
-std::unique_ptr<StreamWrapper> GZipFileSystem::CreateStream() {
-  return CreateCodecStream(BlockCodec::GZIP, "GZIP", true);
-}
-
 std::unique_ptr<PiecedFile> GZipFileSystem::CreatePieces(
   std::optional<int64_t> level) {
   return std::make_unique<GZipPiecedFile>(

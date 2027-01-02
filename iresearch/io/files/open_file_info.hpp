@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "iresearch/io/files/compression_type.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -68,6 +69,7 @@ struct ExtendedOpenFileInfo {
   std::optional<timestamp_t> last_modified;
   std::optional<std::string> etag;
   std::optional<bool> directory;
+  std::optional<FileCompressionType> read_compression;
   std::string indexed_by;
   std::optional<uint32_t> indexed_tail;
 
@@ -97,6 +99,13 @@ struct OpenFileInfo {
   optional_idx file_index;
 
  public:
+  void SetReadCompression(const FileCompressionType& compression);
+  const FileCompressionType& ReadCompression() const {
+    return extended_info && extended_info->read_compression
+             ? *extended_info->read_compression
+             : FileCompressionType::AUTO_DETECT;
+  }
+
   const ExtendedOpenFileInfo* Indexed() const {
     return extended_info && !extended_info->indexed_by.empty()
              ? extended_info.get()

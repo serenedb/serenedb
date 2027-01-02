@@ -25,10 +25,12 @@ struct FileGlobInput {
   FileGlobInput(FileGlobOptions options)  // NOLINT: allow implicit conversion
                                           // from FileGlobOptions
     : behavior(options), allow_empty(options == FileGlobOptions::ALLOW_EMPTY) {}
-  FileGlobInput(FileGlobOptions options, std::string extension_p)
+  FileGlobInput(FileGlobOptions options, std::string extension_p,
+                bool streams = false)
     : behavior(options),
       allow_empty(options == FileGlobOptions::ALLOW_EMPTY),
-      extension(std::move(extension_p)) {}
+      extension(std::move(extension_p)),
+      accepts_streams(streams) {}
 
   bool AllowsEmpty() const {
     return allow_empty || behavior == FileGlobOptions::ALLOW_EMPTY;
@@ -37,6 +39,7 @@ struct FileGlobInput {
   FileGlobOptions behavior;
   bool allow_empty;
   std::string extension;
+  bool accepts_streams = false;
 };
 
 }  // namespace duckdb

@@ -101,7 +101,7 @@ bool Path::IsNormalized(std::string_view path) {
 #if defined(_WIN32)
   return false;
 #else
-  if (path.empty() || path.find_first_of("\\?") != std::string_view::npos ||
+  if (path.empty() || path.find_first_of("\\?#") != std::string_view::npos ||
       path.starts_with("file:")) {
     return false;
   }

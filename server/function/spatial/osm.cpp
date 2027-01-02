@@ -25,10 +25,11 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
+#include "server/formats/multi_file/table_function.hpp"
 #include "server/formats/protobuf.hpp"
+#include "server/formats/rows/input.hpp"
 #include "server/function/spatial/types.hpp"
 #include "server/function/spatial/util/function_builder.hpp"
-#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 namespace {
@@ -38,9 +39,9 @@ namespace {
 //------------------------------------------------------------------------------
 
 struct BindData final : TableFunctionData {
-  std::string file_name;
+  OpenFileInfo file_name;
 
-  explicit BindData(std::string file_name) : file_name(std::move(file_name)) {}
+  explicit BindData(OpenFileInfo file_name) : file_name(std::move(file_name)) {}
 };
 
 std::unique_ptr<FunctionData> Bind(ClientContext& context,
@@ -103,11 +104,8 @@ std::unique_ptr<FunctionData> Bind(ClientContext& context,
       ERR_MSG("ST_ReadOSM cannot take NULL as a file path parameter"));
   }
   // Create bind data
-  auto file_name = StringValue::Get(input.inputs[0]);
-  sdb::ConnectionContext::Get(context).CheckFileAccess(
-    file_name, RoleCapability::ReadServerFiles);
-  auto result = std::make_unique<BindData>(file_name);
-  return std::move(result);
+  return std::make_unique<BindData>(
+    TableFunctionFileBindInput::GetFile(context, input));
 }
 
 enum class FileBlockType {
@@ -152,11 +150,16 @@ std::unique_ptr<FileBlock> DecompressBlob(ClientContext& context, OsmBlob& blob,
   // TODO: For now we assume they are all zlib compressed
   reader.Next(2);
   auto blob_uncompressed_size = reader.ReadInt32();
+  if (blob_uncompressed_size <= 0 ||
+      blob_uncompressed_size >= 32 * 1024 * 1024) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Invalid uncompressed size ",
+                            blob_uncompressed_size, " in Blob"));
+  }
   reader.Next(3);
   auto view = reader.ReadView();
-  if (blob_uncompressed_size <= 0 ||
-      static_cast<idx_t>(blob_uncompressed_size) >
-        MaxUncompressedLength(BlockCodec::ZLIB, view.size())) {
+  if (static_cast<idx_t>(blob_uncompressed_size) >
+      MaxUncompressedLength(BlockCodec::ZLIB, view.size())) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Invalid uncompressed size ",
                             blob_uncompressed_size, " in Blob"));
@@ -180,11 +183,24 @@ class GlobalState final : public GlobalTableFunctionState {
   absl::Mutex lock;
   std::unique_ptr<FileHandle> handle;
   idx_t file_size;
-  idx_t offset{0};
   bool done{false};
   idx_t blob_index{0};
   std::atomic<idx_t> bytes_read;
   idx_t max_threads;
+
+  bool ReadPart(data_ptr_t target, idx_t size, const char* part,
+                bool allow_eof = false) {
+    const auto count = ReadUpTo(*handle, target, size);
+    if (count != size) {
+      if (allow_eof && !count) {
+        return false;
+      }
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Unexpected end of file when reading ", part));
+    }
+    bytes_read += size;
+    return true;
+  }
 
  public:
   GlobalState(std::unique_ptr<FileHandle> handle, idx_t file_size,
@@ -195,7 +211,7 @@ class GlobalState final : public GlobalTableFunctionState {
       max_threads(max_threads) {}
 
   double GetProgress() const {
-    return 100 * ((double)bytes_read / (double)file_size);
+    return file_size ? 100.0 * bytes_read.load() / file_size : -1.0;
   }
 
   idx_t MaxThreads() const override { return max_threads; }
@@ -206,10 +222,6 @@ class GlobalState final : public GlobalTableFunctionState {
     if (done) {
       return nullptr;
     }
-    if (offset >= file_size) {
-      done = true;
-      return nullptr;
-    }
 
     // The format is a repeating sequence of:
     //    int4: length of the BlobHeader message in network byte order
@@ -217,12 +229,18 @@ class GlobalState final : public GlobalTableFunctionState {
     //    serialized Blob message (size is given in the header)
 
     // Read the length of the BlobHeader
-    char header_length_be[4];
-    handle->Read(header_length_be, sizeof(int32_t), offset);
-    offset += sizeof(int32_t);
-
+    data_t header_length_be[4];
+    if (!ReadPart(header_length_be, sizeof(header_length_be),
+                  "BlobHeader length", true)) {
+      done = true;
+      return nullptr;
+    }
     const auto header_length =
       static_cast<int32_t>(absl::big_endian::Load32(header_length_be));
+    if (header_length <= 0 || header_length >= 64 * 1024) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Invalid OSM BlobHeader length"));
+    }
 
     // Read the BlobHeader
     auto header_buffer = ReadPart(context, header_length, "BlobHeader");
@@ -245,10 +263,15 @@ class GlobalState final : public GlobalTableFunctionState {
     reader.Next(3);
     auto blob_length = reader.ReadInt32();  // size of the next blob
 
+    // Sanity check
+    constexpr int32_t max_serialized_blob = 64 * 1024 * 1024;
+    if (blob_length <= 0 || blob_length > max_serialized_blob) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Invalid OSM Blob length"));
+    }
+
     // Read the Blob
     auto blob_buffer = ReadPart(context, blob_length, "Blob");
-
-    bytes_read = offset;
 
     return std::make_unique<OsmBlob>(type, std::move(blob_buffer), blob_length,
                                      blob_index++);
@@ -258,15 +281,14 @@ class GlobalState final : public GlobalTableFunctionState {
   AllocatedData ReadPart(ClientContext& context, int32_t length,
                          const char* part) {
     const auto size = static_cast<idx_t>(length);
-    if (length <= 0 || size > file_size - offset) {
+    if (file_size && size > file_size - bytes_read.load()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Unexpected end of file when reading ", part));
     }
     auto data =
       BufferManager::GetBufferManager(context).GetBufferAllocator().Allocate(
         size);
-    handle->Read(data.get(), size, offset);
-    offset += size;
+    ReadPart(data.get(), size, part);
     return data;
   }
 };
@@ -276,11 +298,12 @@ std::unique_ptr<GlobalTableFunctionState> InitGlobal(
   auto& bind_data = downCast<BindData>(*input.bind_data);
 
   auto& fs = FileSystem::GetFileSystem(context);
-  auto file_name = bind_data.file_name;
+  const auto& file_name = bind_data.file_name;
 
-  auto handle = fs.OpenFile(
-    file_name, FileFlags::FILE_FLAGS_READ | FileLockType::READ_LOCK);
-  auto file_size = handle->GetFileSize();
+  auto handle = fs.OpenFile(file_name, FileFlags::FILE_FLAGS_READ |
+                                         FileLockType::READ_LOCK |
+                                         FileCompressionType::AUTO_DETECT);
+  auto file_size = handle->CanSeek() ? handle->GetFileSize() : 0;
 
   auto max_threads = TaskScheduler::QueryThreads(context);
 
@@ -897,10 +920,13 @@ constexpr const char* DOC_EXAMPLE = R"(
 //  Register
 //------------------------------------------------------------------------------
 void RegisterOSMModule(BuiltinFunctions& loader) {
-  TableFunction read(
-    "ST_ReadOSM",
-    FunctionSignature().AddPositionalOnly("path", LogicalType::VARCHAR),
-    Execute, Bind, InitGlobal, InitLocal);
+  FunctionSignature signature;
+  signature.AddPositionalOnly("path", LogicalType::VARCHAR)
+    .WithTypedKwargs("options", [](TypedKwargs& options) {
+      options.Add("file_compression", LogicalType::VARCHAR);
+    });
+  TableFunction read("ST_ReadOSM", std::move(signature), Execute, Bind,
+                     InitGlobal, InitLocal);
 
   read.get_partition_data = GetPartitionData;
   read.table_scan_progress = Progress;

@@ -264,6 +264,10 @@ class MultiFileFunction : public TableFunction {
                       ERR_MSG("Unimplemented option ",
                               SQLQuotedIdentifier::ToString(kv.first)));
     }
+    options->read_compression =
+      TakeReadCompression(options->named_parameters,
+                          interface->settings.compression_is_file_compression,
+                          FileSystem::GetFileSystem(context));
     file_options.add_generated_columns = input.add_generated_columns;
     return MultiFileBindInternal(
       context, std::move(multi_file_reader), std::move(file_list), return_types,
@@ -300,7 +304,8 @@ class MultiFileFunction : public TableFunction {
                       ERR_MSG("Unsupported option for COPY FROM: ",
                               SQLQuotedIdentifier::ToString(option_name)));
     }
-    interface->FinalizeCopyBind(*options, expected_names, expected_types);
+    interface->FinalizeCopyBind(context, *options, expected_names,
+                                expected_types);
 
     return MultiFileBindInternal(
       context, std::move(multi_file_reader), std::move(file_list),

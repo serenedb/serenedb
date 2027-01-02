@@ -25,6 +25,8 @@ class GZipFileSystem : public CompressedFileSystem {
     return FileCompressionType::GZIP;
   }
 
+  BlockCodec GetStreamCodec() const override { return BlockCodec::GZIP; }
+
   bool CanHandleFile(const std::string& fpath) override {
     return IsFileCompressed(fpath, FileCompressionType::GZIP);
   }
@@ -35,7 +37,6 @@ class GZipFileSystem : public CompressedFileSystem {
   }
   static std::string UncompressGZIPString(const char* length, idx_t size);
 
-  std::unique_ptr<StreamWrapper> CreateStream() override;
   idx_t InBufferSize() override { return BUFFER_SIZE; }
   idx_t OutBufferSize() override { return BUFFER_SIZE; }
   std::unique_ptr<PiecedFile> CreatePieces(

@@ -23,6 +23,7 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/icu/utf8_validation.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/avro/reader.hpp"
 #include "server/formats/multi_file/reader.hpp"
@@ -93,7 +94,7 @@ std::unique_ptr<FunctionData> ReadSingleAvroFileBind(
   result->seekable = !source->Stream();
   result->file_size = source->FileSize();
   result->schema_columns = names.size();
-  if (!file_input.schema_only || source->Stream()) {
+  if (!file_input.schema_only || !source->CanReopen()) {
     result->source.Set(std::move(source));
   }
   return std::move(result);
@@ -150,7 +151,8 @@ TableFunction ReadAvro::GetSingleFileFunction() {
     AvroFileFunctions::Scan, ReadSingleAvroFileBind,
     ReadSingleAvroFileInitGlobal, AvroFileFunctions::InitLocal);
   function.GetSignature().WithTypedKwargs("options", [](TypedKwargs& options) {
-    options.Add("utf8_validation", LogicalType::VARCHAR);
+    options.Add("utf8_validation", LogicalType::VARCHAR)
+      .Add("file_compression", LogicalType::VARCHAR);
   });
   function.table_scan_progress = AvroFileFunctions::Progress;
   function.cardinality = [](ClientContext&, const FunctionData* bind_data) {

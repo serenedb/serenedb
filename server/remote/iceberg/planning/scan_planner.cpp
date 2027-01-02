@@ -239,7 +239,8 @@ std::string IcebergScanPlanner::GetOpenPath(std::string recorded_path) const {
   if (!GetOptions().allow_moved_paths) {
     return recorded_path;
   }
-  return IcebergUtils::GetFullPath(GetPath(), GetMetadata().location,
+  return IcebergUtils::GetFullPath(FileSystem::GetFileSystem(context),
+                                   GetPath(), GetMetadata().location,
                                    recorded_path);
 }
 

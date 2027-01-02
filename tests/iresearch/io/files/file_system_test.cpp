@@ -85,8 +85,8 @@ void CheckFileOperations(const std::string& directory,
   ASSERT_FALSE(fs->FileExists(directory));
   fs->CreateDirectory(directory);
 
-  const auto first = FileSystem::JoinPath(directory, "TEST_FILE");
-  const auto second = FileSystem::JoinPath(destination, "TEST_FILE_TWO");
+  const auto first = fs->JoinPath(directory, "TEST_FILE");
+  const auto second = fs->JoinPath(destination, "TEST_FILE_TWO");
   tests::CreateDummyFile(first);
   ASSERT_TRUE(fs->FileExists(first));
   ASSERT_FALSE(fs->DirectoryExists(first));
@@ -98,14 +98,14 @@ void CheckFileOperations(const std::string& directory,
   ASSERT_TRUE(fs->FileExists(first));
   ASSERT_FALSE(fs->FileExists(second));
   if (!no_host.empty()) {
-    ASSERT_NO_THROW(fs->Glob(FileSystem::JoinPath(directory, "*")));
+    ASSERT_NO_THROW(fs->Glob(fs->JoinPath(directory, "*")));
   }
   fs->MoveFile(first, second);
   ASSERT_FALSE(fs->FileExists(first));
   ASSERT_TRUE(fs->FileExists(second));
   if (!no_host.empty()) {
-    ASSERT_TRUE(fs->FileExists(FileSystem::JoinPath(no_host, "TEST_FILE_TWO")));
-    ASSERT_NO_THROW(fs->Glob(FileSystem::JoinPath(no_host, "*")));
+    ASSERT_TRUE(fs->FileExists(fs->JoinPath(no_host, "TEST_FILE_TWO")));
+    ASSERT_NO_THROW(fs->Glob(fs->JoinPath(no_host, "*")));
   }
   fs->RemoveDirectory(directory);
   ASSERT_FALSE(fs->DirectoryExists(directory));
@@ -137,13 +137,13 @@ TEST_F(FileSystemTest, RecursiveListFilesReturnsOnlyFiles) {
   if (fs.DirectoryExists(root)) {
     fs.RemoveDirectory(root);
   }
-  const auto deeper = FileSystem::JoinPath(root, "sub", "deeper");
-  const auto empty = FileSystem::JoinPath(root, "empty");
+  const auto deeper = fs.JoinPath(root, "sub", "deeper");
+  const auto empty = fs.JoinPath(root, "empty");
   fs.CreateDirectoriesRecursive(deeper);
   fs.CreateDirectory(empty);
-  tests::CreateDummyFile(FileSystem::JoinPath(root, "a"));
-  tests::CreateDummyFile(FileSystem::JoinPath(root, "sub", "b"));
-  tests::CreateDummyFile(FileSystem::JoinPath(deeper, "c"));
+  tests::CreateDummyFile(fs.JoinPath(root, "a"));
+  tests::CreateDummyFile(fs.JoinPath(root, "sub", "b"));
+  tests::CreateDummyFile(fs.JoinPath(deeper, "c"));
 
   const duckdb::ListFilesOptions recursive{.recursive = true};
   std::vector<std::string> listed;
@@ -156,8 +156,8 @@ TEST_F(FileSystemTest, RecursiveListFilesReturnsOnlyFiles) {
   absl::c_sort(listed);
   const std::vector<std::string> expected{
     "a",
-    FileSystem::JoinPath("sub", "b"),
-    FileSystem::JoinPath("sub", "deeper", "c"),
+    fs.JoinPath("sub", "b"),
+    fs.JoinPath("sub", "deeper", "c"),
   };
   EXPECT_EQ(listed, expected);
   listed.clear();
@@ -182,7 +182,7 @@ TEST_F(FileSystemTest, SingleRemovalKeepsDirectoryContents) {
     fs.RemoveDirectory(directory);
   }
   fs.CreateDirectory(directory);
-  const auto file = FileSystem::JoinPath(directory, "keep");
+  const auto file = fs.JoinPath(directory, "keep");
   tests::CreateDummyFile(file);
   const duckdb::RemoveDirectoryOptions single{.mode =
                                                 RemoveDirectoryMode::SINGLE};
@@ -256,7 +256,7 @@ TEST_F(FileSystemTest, DirectoryOperationsReportTargetOwnership) {
   if (fs->DirectoryExists(parent)) {
     fs->RemoveDirectory(parent);
   }
-  const auto leaf = FileSystem::JoinPath(parent, "nested", "leaf");
+  const auto leaf = fs->JoinPath(parent, "nested", "leaf");
   const duckdb::CreateDirectoryOptions recursive{
     .mode = CreateDirectoryMode::RECURSIVE,
   };
@@ -408,10 +408,10 @@ TEST_F(FileSystemTest, RemoveFilesLeavesOtherPathsAlone) {
     fs->RemoveDirectory(directory);
   }
   fs->CreateDirectory(directory);
-  const auto first = FileSystem::JoinPath(directory, "file1.txt");
-  const auto second = FileSystem::JoinPath(directory, "file2.txt");
-  const auto third = FileSystem::JoinPath(directory, "file3.txt");
-  const auto fourth = FileSystem::JoinPath(directory, "file4.txt");
+  const auto first = fs->JoinPath(directory, "file1.txt");
+  const auto second = fs->JoinPath(directory, "file2.txt");
+  const auto third = fs->JoinPath(directory, "file3.txt");
+  const auto fourth = fs->JoinPath(directory, "file4.txt");
   tests::CreateDummyFile(first);
   tests::CreateDummyFile(second);
   tests::CreateDummyFile(third);
@@ -628,7 +628,6 @@ class FakeCompressFileSystem final : public duckdb::CompressedFileSystem {
     return path.ends_with(".compress");
   }
 
-  std::unique_ptr<duckdb::StreamWrapper> CreateStream() final { return {}; }
   idx_t InBufferSize() final { return 0; }
   idx_t OutBufferSize() final { return 0; }
   std::string GetName() const final { return "FakeCompress"; }
@@ -646,6 +645,10 @@ TEST_F(FileSystemTest, CompressionRegistrationAndLookup) {
   }
   VirtualFileSystem vfs;
   vfs.RegisterCompressionFilesystem(std::make_unique<FakeCompressFileSystem>());
+  EXPECT_TRUE(vfs.GetCompressedFileSystem(FileCompressionType::AUTO_DETECT,
+                                          "https://host/file.COMPRESS?sig=x"));
+  EXPECT_FALSE(
+    vfs.GetCompressedFileSystem(FileCompressionType::UNCOMPRESSED, path));
   FileOpenFlags flags{FileFlags::FILE_FLAGS_READ};
   for (const auto& compression : {FileCompressionType::AUTO_DETECT,
                                   FileCompressionType{"fake_compress"}}) {

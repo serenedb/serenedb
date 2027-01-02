@@ -57,21 +57,6 @@
 namespace duckdb {
 namespace {
 
-class FailingInitializeStreamWrapper : public StreamWrapper {
- public:
-  void Initialize(QueryContext, CompressedFile&, bool) override {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
-      ERR_MSG("Injected compressed stream initialization failure"));
-  }
-
-  bool Read(StreamData&) override { return true; }
-
-  void Write(CompressedFile&, StreamData&, data_ptr_t, int64_t) override {}
-
-  void Close() override {}
-};
-
 class FailingInitializeCompressedFileSystem : public CompressedFileSystem {
  public:
   std::string GetName() const override {
@@ -81,8 +66,10 @@ class FailingInitializeCompressedFileSystem : public CompressedFileSystem {
     return FileCompressionType("failing_initialize");
   }
 
-  std::unique_ptr<StreamWrapper> CreateStream() override {
-    return std::make_unique<FailingInitializeStreamWrapper>();
+  std::unique_ptr<PiecedFile> CreatePieces(std::optional<int64_t>) override {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_MSG("Injected compressed stream initialization failure"));
   }
 
   idx_t InBufferSize() override { return 64; }
@@ -1913,9 +1900,8 @@ TEST_F(AsyncFileWriterTest, CompressedInitializationFailureAbortsChild) {
       child_fs.OpenFile(path, FileFlags::FILE_FLAGS_WRITE |
                                 FileFlags::FILE_FLAGS_FILE_CREATE_NEW |
                                 FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE);
-    auto file =
-      std::make_unique<CompressedFile>(compressed_fs, std::move(child), path);
-    EXPECT_THROW(file->Initialize(QueryContext(), true), irs::IoError);
+    CompressedFile file(compressed_fs, std::move(child));
+    EXPECT_THROW(file.Initialize(QueryContext(), true), irs::IoError);
   }
 
   EXPECT_EQ(child_fs.AbortCount(), 1);

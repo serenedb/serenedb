@@ -320,6 +320,7 @@ struct FileHandle {
   FileWriteMode GetWriteMode();
   bool WritesMayBlock();
   virtual bool IsPipe();
+  virtual bool IsAnonymousInput() const { return false; }
   bool OnDiskFile();
   //! Try to obtain a network throughput estimate (Local files return false).
   bool TryGetNetworkThroughput(NetworkThroughputEstimate& result);
@@ -560,11 +561,10 @@ class FileSystem {
   virtual bool IsPathAbsolute(const std::string& path);
   //! Join two paths together. A name joined onto a path that is normalized
   //! already is not parsed
-  static std::string JoinPath(std::string_view a, std::string_view path);
+  std::string JoinPath(std::string_view a, std::string_view path);
   // Join N paths together
   template<typename... ARGS>
-  static std::string JoinPath(std::string_view a, std::string_view b,
-                              ARGS... args) {
+  std::string JoinPath(std::string_view a, std::string_view b, ARGS... args) {
     return JoinPath(JoinPath(a, b), args...);
   }
   //! Convert separators in a path to the local separators (e.g. convert "/"
@@ -618,6 +618,8 @@ class FileSystem {
   virtual std::vector<std::string> ListSubSystems();
 
   //! Whether or not a sub-system can handle a specific file path
+  virtual std::string_view ObjectName(
+    const std::string& path, optional_ptr<FileOpener> opener = nullptr);
   virtual bool CanHandleFile(const std::string& fpath);
 
   //! Set the file pointer of a file handle to a specified location. Reads and
@@ -634,7 +636,7 @@ class FileSystem {
   virtual FileWriteMode GetWriteMode(FileHandle& handle);
   virtual bool WritesMayBlock(FileHandle& handle);
   //! Whether or not we can seek into the file
-  virtual bool CanSeek();
+  virtual bool CanSeek(FileHandle&);
   //! Whether or not the FS handles plain files on disk. This is relevant for
   //! certain optimizations, as random reads in a file on-disk are much cheaper
   //! than e.g. random reads in a file over the network

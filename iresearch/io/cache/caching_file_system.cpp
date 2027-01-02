@@ -22,6 +22,8 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -91,6 +93,7 @@ CachingFileHandle::CachingFileHandle(QueryContext context,
   if (!known) {
     const auto observed_at = Timestamp::GetCurrentTimestamp();
     auto handle = GetFileHandle();
+    anonymous_input = handle->IsAnonymousInput();
     // Snapshot the metadata with a single Stats call, avoiding repeated
     // metadata lookups (e.g., fstat)
     info.validation = ExternalFileCacheUtil::GetValidationInfo(handle->Stats());
@@ -131,7 +134,8 @@ bool CachingFileHandle::StripForceFullDownloadIfPresent() {
 }
 
 bool CachingFileHandle::CacheAllowed() const {
-  return CachingFileSystem::ShouldCacheFile(path.path) &&
+  return !anonymous_input && info.can_seek &&
+         CachingFileSystem::ShouldCacheFile(path.path) &&
          irs::Runtime::Get().FileCache().IsEnabled();
 }
 
@@ -145,6 +149,7 @@ std::shared_ptr<FileHandle> CachingFileHandle::GetFileHandle() {
   // access on it to avoid races in implementations that require explicit opt-in
   // for concurrent pread-style access (e.g., HTTPFS).
   auto internal_flags = flags | FileFlags::FILE_FLAGS_PARALLEL_ACCESS;
+  internal_flags.SetCompression(FileCompressionType::UNCOMPRESSED);
   internal_flags.SetCachingMode(CachingMode::NO_CACHING);
   file_handle = file_system.OpenFile(path, internal_flags, opener);
   return file_handle;
@@ -226,6 +231,12 @@ FileBufferHandleGroup CachingFileHandle::PinMapped(idx_t nr_bytes,
   return FileBufferHandleGroup(std::move(pins));
 }
 
+int64_t CachingFileHandle::ReadSequential(void* buffer, idx_t nr_bytes) {
+  auto count = GetFileHandle()->Read(context, buffer, nr_bytes);
+  position += NumericCast<idx_t>(count);
+  return count;
+}
+
 FileBufferHandleGroup CachingFileHandle::ReadMapped(idx_t nr_bytes,
                                                     idx_t location) {
   if (!mapping->IsCached(location, nr_bytes)) {
@@ -256,6 +267,11 @@ std::optional<FileBufferHandleGroup> CachingFileHandle::TryReadResident(
 
 FileBufferHandleGroup CachingFileHandle::Read(const idx_t nr_bytes,
                                               const idx_t location) {
+  if (!CanSeek()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Positional read requires a seekable file: ", path.path));
+  }
   if (nr_bytes == 0) {
     return FileBufferHandleGroup();
   }
@@ -390,6 +406,10 @@ void CachingFileHandle::RecordReadThroughput(double total_seconds,
 }
 
 void CachingFileHandle::Seek(idx_t location) {
+  if (!CanSeek()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cannot seek in file: ", path.path));
+  }
   position = location;
   std::shared_ptr<FileHandle> handle;
   {

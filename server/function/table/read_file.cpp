@@ -280,6 +280,9 @@ bool OpenHandle(ClientContext& context, const ReadFileGlobalState& state,
       flags |= FileFlags::FILE_FLAGS_DIRECT_IO;
       flags.SetCachingMode(CachingMode::CACHE_REMOTE_ONLY);
     }
+    if (state.reads_content) {
+      flags.SetCompression(FileCompressionType::AUTO_DETECT);
+    }
     opened.handle = fs.OpenFile(state.file, flags);
     return true;
   }
@@ -461,7 +464,8 @@ idx_t ReadFileHeldBytes(ClientContext& context, TableFunctionInput& input) {
 AsyncResult ReadFileScheduleIO(ClientContext& context,
                                TableFunctionInput& input) {
   auto& state = downCast<ReadFileGlobalState>(*input.global_state);
-  if (!state.remote || !OpenAhead(context, state) || !state.reads_content) {
+  if (!state.remote || !OpenAhead(context, state) || !state.reads_content ||
+      !state.opened.handle->CanSeek()) {
     return SourceResultType::HAVE_MORE_OUTPUT;
   }
   auto& opened = state.opened;
@@ -557,6 +561,9 @@ TableFunction SingleFileFunction(Identifier name) {
     std::move(name),
     FunctionSignature().AddPositionalOnly("path", LogicalType::VARCHAR),
     ReadFileScan, ReadFileBind<CONTENT>, ReadFileInitGlobal, ReadFileInitLocal);
+  function.GetSignature().WithTypedKwargs("options", [](TypedKwargs& options) {
+    options.Add("file_compression", LogicalType::VARCHAR);
+  });
   function.cardinality = ReadFileCardinality;
   function.table_scan_progress = ReadFileProgress;
   function.get_virtual_columns = MultiFileReader::FileRowNumberColumns;

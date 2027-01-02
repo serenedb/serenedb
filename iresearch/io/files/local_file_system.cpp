@@ -50,6 +50,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/glob.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 #include "iresearch/utils/system/posix.hpp"
 #include "iresearch/utils/system/process_util.hpp"
 #include "iresearch/utils/system/windows.hpp"
@@ -320,6 +321,7 @@ struct UnixFileHandle : public FileHandle {
   ~UnixFileHandle() override { CloseDescriptor(); }
 
   int fd;
+  irs::Lazy<bool> seekable;
 
   // Kept for logging purposes
   idx_t current_pos = 0;
@@ -331,6 +333,17 @@ struct UnixFileHandle : public FileHandle {
       ThrowErrno(error, "Could not close file \"%s\"", path);
     }
   }
+  bool IsAnonymousInput() const override {
+    struct stat source, input;
+    if (fstat(fd, &source) != 0 || fstat(STDIN_FILENO, &input) != 0 ||
+        source.st_dev != input.st_dev || source.st_ino != input.st_ino) {
+      return false;
+    }
+    struct stat entry;
+    return lstat(path.c_str(), &entry) == 0 &&
+           (entry.st_dev != source.st_dev || entry.st_ino != source.st_ino);
+  }
+
   bool IsPipe() override {
     const auto file_type = Type();
     return file_type == FileType::FILE_TYPE_FIFO ||
@@ -2680,8 +2693,13 @@ void LocalFileSystem::FillFileOptions(const FileMetadata& file_metadata,
   info.etag = VersionTagFromMetadata(file_metadata);
 }
 
+bool LocalFileSystem::CanSeek(FileHandle& handle) {
+  auto& file = downCast<UnixFileHandle>(handle);
+  return file.seekable.Get([&] { return lseek(file.fd, 0, SEEK_CUR) != -1; });
+}
+
 void LocalFileSystem::Seek(FileHandle& handle, idx_t location) {
-  if (!CanSeek()) {
+  if (!handle.CanSeek()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Cannot seek in files of this type"));
   }
@@ -2689,7 +2707,7 @@ void LocalFileSystem::Seek(FileHandle& handle, idx_t location) {
 }
 
 idx_t LocalFileSystem::SeekPosition(FileHandle& handle) {
-  if (!CanSeek()) {
+  if (!handle.CanSeek()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Cannot seek in files of this type"));
   }

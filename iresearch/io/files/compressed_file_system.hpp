@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <optional>
 #include <span>
 #include <vector>
@@ -18,14 +20,13 @@
 #include "iresearch/io/files/async_write_queue.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/query_context.hpp"
+#include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 
 namespace duckdb {
-
-class CompressedFile;
 
 class CompressedPiece : public AsyncWritePayload {
  public:
@@ -74,37 +75,10 @@ class PieceDecompressor {
   virtual void Continue(data_ptr_t out, idx_t count) = 0;
 };
 
-struct StreamData {
-  // various buffers & pointers
-  bool write = false;
-  std::unique_ptr<data_t[]> in_buff;
-  std::unique_ptr<data_t[]> out_buff;
-  data_ptr_t out_buff_start = nullptr;
-  data_ptr_t out_buff_end = nullptr;
-  data_ptr_t out_buff_limit = nullptr;
-  data_ptr_t in_buff_start = nullptr;
-  data_ptr_t in_buff_end = nullptr;
-
-  idx_t in_buf_size = 0;
-  idx_t out_buf_size = 0;
-};
-
-struct StreamWrapper {
-  virtual ~StreamWrapper() = default;
-
-  virtual void Initialize(QueryContext context, CompressedFile& file,
-                          bool write) = 0;
-  virtual bool Read(StreamData& stream_data) = 0;
-  virtual void FinalizeRead(StreamData&) {}
-  virtual void Write(CompressedFile& file, StreamData& stream_data,
-                     data_ptr_t buffer, int64_t nr_bytes);
-  virtual void Close() = 0;
-  void AbortWrite() { Close(); }
-  virtual void IgnoreChecksums() {}
-};
-
 class CompressedFileSystem : public FileSystem {
  public:
+  FileMetadata Stats(FileHandle& handle) override;
+  timestamp_t GetLastModifiedTime(FileHandle& handle) override;
   int64_t Read(FileHandle& handle, void* buffer, int64_t nr_bytes) override;
   int64_t Write(FileHandle& handle, void* buffer, int64_t nr_bytes) override;
 
@@ -113,7 +87,6 @@ class CompressedFileSystem : public FileSystem {
   int64_t GetFileSize(FileHandle& handle) override;
 
   bool OnDiskFile(FileHandle& handle) override;
-  bool CanSeek() override { return false; }
   void AbortFileWrite(FileHandle& handle) override;
 
   virtual std::unique_ptr<FileHandle> OpenCompressedFile(
@@ -121,12 +94,12 @@ class CompressedFileSystem : public FileSystem {
 
   //! The compression scheme provided by this filesystem, e.g. "gzip"
   virtual FileCompressionType GetCompressionType() = 0;
+  virtual BlockCodec GetStreamCodec() const;
   //! Whether this filesystem can decompress the given file - used to
   //! auto-detect compression from the file name. Filesystems that do not
   //! override this do not participate in compression auto-detection.
   bool CanHandleFile(const std::string& fpath) override { return false; }
 
-  virtual std::unique_ptr<StreamWrapper> CreateStream() = 0;
   virtual idx_t InBufferSize() = 0;
   virtual idx_t OutBufferSize() = 0;
   virtual std::unique_ptr<PiecedFile> CreatePieces(std::optional<int64_t>) {
@@ -140,11 +113,41 @@ class CompressedFileSystem : public FileSystem {
   }
 };
 
-enum class BlockCodec : uint8_t;
+class FileStreamDecoder {
+ public:
+  static constexpr size_t SIGNATURE_SIZE = 4;
+  static FileCompressionType Verify(const FileCompressionType& candidate,
+                                    idx_t size,
+                                    absl::FunctionRef<void(char*, idx_t)> read);
+  static FileCompressionType Detect(std::string_view prefix, bool at_eof,
+                                    const FileCompressionType& candidate);
+  explicit FileStreamDecoder(std::string_view path) : path(path) {}
+  void Start(CompressedFileSystem& fs);
+  void Start(const FileCompressionType& type, FileSystem& registry);
+  bool Detecting() const { return registry != nullptr; }
+  std::string_view Probe(
+    std::string_view& input,
+    const FileCompressionType& candidate = FileCompressionType::AUTO_DETECT);
+  size_t ProbeSize() const { return sizeof(prefix) - size; }
+  bool IsCompressed() const { return decoder.has_value(); }
+  bool HasInput(std::string_view input) const {
+    return !input.empty() || !buffered.empty() || drain;
+  }
+  idx_t Decode(std::string_view& input, std::span<char> output);
+  std::string_view Finish() const;
+  void IgnoreChecksums() { decoder->IgnoreChecksums(); }
 
-std::unique_ptr<StreamWrapper> CreateCodecStream(BlockCodec codec,
-                                                 std::string name,
-                                                 bool require_stream);
+ private:
+  std::optional<BlockStreamDecoder> decoder;
+  std::string name;
+  std::string_view path;
+  std::string_view buffered;
+  char prefix[SIGNATURE_SIZE];
+  uint8_t size = 0;
+  optional_ptr<FileSystem> registry;
+  bool drain = false;
+};
+
 std::unique_ptr<PieceCompressor> CreateCodecPieceCompressor(BlockCodec codec,
                                                             int level,
                                                             bool whole_frames,
@@ -154,11 +157,31 @@ std::unique_ptr<PiecedFile> CreatePiecedFile(
   FileSystem& fs, const FileCompressionType& compression,
   const std::string& path, std::optional<int64_t> level);
 
+class FileStreamReader {
+ public:
+  FileStreamReader(CompressedFileSystem& fs, std::string_view path);
+  FileStreamReader(FileSystem& codecs, std::string_view path,
+                   FileCompressionType candidate);
+  int64_t Read(QueryContext context, FileHandle& child, void* buffer,
+               int64_t remaining, std::atomic<idx_t>* progress = nullptr);
+  FileStreamDecoder decoder;
+
+ private:
+  FileCompressionType candidate;
+  idx_t input_size;
+  idx_t output_size;
+  std::unique_ptr<char[]> input;
+  std::unique_ptr<char[]> output;
+  std::string_view encoded;
+  std::string_view decoded;
+  idx_t bytes_read = 0;
+  bool eof = false;
+};
+
 class CompressedFile : public FileHandle {
  public:
   CompressedFile(CompressedFileSystem& fs,
-                 std::unique_ptr<FileHandle>&& child_handle_p,
-                 const std::string& path);
+                 std::unique_ptr<FileHandle>&& child_handle_p);
   ~CompressedFile() override;
 
   FileCompressionType GetFileCompressionType() final {
@@ -169,12 +192,14 @@ class CompressedFile : public FileHandle {
     return compressed_bytes_consumed.load(std::memory_order_relaxed);
   }
   bool IsPipe() override { return child_handle->IsPipe(); }
+  bool IsAnonymousInput() const override {
+    return child_handle->IsAnonymousInput();
+  }
 
   //! Whether the file is opened for reading or for writing
   bool write = false;
   CompressedFileSystem& compressed_fs;
   std::unique_ptr<FileHandle> child_handle;
-  StreamData stream_data;
   //! The query context, used to attribute the (compressed) on-disk I/O of the
   //! child handle to the query
   QueryContext context;
@@ -192,15 +217,12 @@ class CompressedFile : public FileHandle {
 
  private:
   void Clear();  // for Initialize re-use to support FS.Reset()
-  void ResetStreamData();
   void WritePiece(const_data_ptr_t data, idx_t size, bool last);
 
   bool initialized = false;
-  //! The number of compressed bytes read from the child handle
-  idx_t compressed_bytes_read = 0;
   //! The number of compressed bytes consumed by the decompressor (for progress)
   std::atomic<idx_t> compressed_bytes_consumed{0};
-  std::unique_ptr<StreamWrapper> stream_wrapper;
+  std::unique_ptr<FileStreamReader> reader;
   std::unique_ptr<PiecedFile> pieced;
   std::unique_ptr<PieceCompressor> compressor;
   std::unique_ptr<data_t[]> pending;

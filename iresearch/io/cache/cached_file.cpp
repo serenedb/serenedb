@@ -36,9 +36,14 @@ class CachedFiles final : public FileSystem {
   void Read(FileHandle& file, void* buffer, int64_t nr_bytes,
             idx_t location) override {
     auto& handle = HandleOf(file);
+    if (!handle.CanSeek()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Positional read requires a seekable file: ", file.path));
+    }
     if (!handle.CacheAllowed()) {
       const auto source = handle.GetFileHandle();
-      source->file_system.Read(*source, buffer, nr_bytes, location);
+      source->Read(buffer, NumericCast<idx_t>(nr_bytes), location);
       return;
     }
     const auto size = NumericCast<idx_t>(nr_bytes);
@@ -47,6 +52,9 @@ class CachedFiles final : public FileSystem {
 
   int64_t Read(FileHandle& file, void* buffer, int64_t nr_bytes) override {
     auto& handle = HandleOf(file);
+    if (!handle.CanSeek()) {
+      return handle.ReadSequential(buffer, NumericCast<idx_t>(nr_bytes));
+    }
     const auto position = handle.SeekPosition();
     const auto left = NumericCast<int64_t>(handle.GetFileSize() - position);
     nr_bytes = std::min(left, nr_bytes);

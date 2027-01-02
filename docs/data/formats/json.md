@@ -174,7 +174,7 @@ A `format` that does not match the file fails, and the error suggests another:
 
 A query can name the `filename` column, the path of the file each row came from, without asking for it. `SELECT *` includes it only with `filename = true`. The parameters `hive_partitioning` and `union_by_name` work as for [many Parquet files](parquet.md#tips-for-reading-parquet-files); see [Multiple Files](../many-files.md).
 
-A file whose name ends in `.gz` or `.zst` is decompressed while it is read. For other names, `compression` names the codec, `gzip` or `zstd`:
+For `.gz` and `.zst` files, automatic decompression requires a matching signature. To force a codec regardless of the name, set `file_compression` or its alias `compression`:
 
 <SqlLogicTest id="data/formats/json/compressed" />
 
@@ -259,6 +259,8 @@ In the local shell, `serenedb shell`, `read_json('/dev/stdin')` reads what a pip
 cat events.json | serenedb shell -c "SELECT * FROM read_json('/dev/stdin')"
 ```
 
+On standard input, `file_compression = 'auto'` recognizes gzip and zstd by their first bytes.
+
 `INSERT INTO ... SELECT` adds the rows of a query to a table, so it can filter or change them on the way:
 
 <SqlLogicTest id="data/formats/json/insert_select" />
@@ -336,6 +338,8 @@ See [`EXPORT DATABASE` and `IMPORT DATABASE`](../../reference/sql/statements/exp
 
 ## GeoJSON
 
+`read_json` recognizes features in `.geojson` and `.geojsonl` files even with an additional `.gz` or `.zst` suffix. Pass `geojson=false` to read the original JSON structure.
+
 `FORMAT geojson` writes a GeoJSON `FeatureCollection` with one feature per row, and `FORMAT geojsonl` writes one feature per line. The `GEOMETRY` column becomes the feature's geometry, a column named `id` its `id`, and the other columns its properties. Reading a `.geojson` or `.geojsonl` file gives a `geometry` column, the `id` and a column per property:
 
 <SqlLogicTest id="data/formats/json/geojson" />
@@ -405,7 +409,8 @@ Comparisons and sorting of `json` values use their text. Values that differ in s
 | Parameter | Type | Default | Description |
 | :-- | :-- | :-- | :-- |
 | `format` | `VARCHAR` | `auto` | The [layout](#format-settings) of the file: `auto`, `newline_delimited` (`nd`), `array` or `unstructured`. |
-| `compression` | `VARCHAR` | `auto` | `auto`, `gzip`, `zstd` or `none`. `auto` decides by the file name. `auto_detect` and `uncompressed` are other names for `auto` and `none`. |
+| `file_compression` | `VARCHAR` | `auto` | With `auto`, decompress a `.gz` or `.zst` file if its signature matches the suffix. `gzip` and `zstd` force a codec. `none` reads the original bytes. |
+| `compression` | `VARCHAR` | `auto` | Alias for `file_compression`. Both values must agree. `auto_detect` and `uncompressed` are other names for `auto` and `none`. |
 | `maximum_object_size` | `UINTEGER` | `16777216` | The size in bytes up to which a single JSON value always reads. A larger value can fail the query. A setting below the default keeps the default. |
 | `ignore_errors` | `BOOLEAN` | `false` | Turns values that do not convert, and lines that do not parse in newline-delimited files, into `NULL`. |
 | `strict` | `BOOLEAN` | `false` | Refuses `NaN`, `Infinity` and trailing commas. |

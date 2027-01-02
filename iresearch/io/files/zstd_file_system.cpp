@@ -103,10 +103,6 @@ constexpr idx_t ZSTD_PIECE_LIMIT = idx_t(1) << 26;
 
 }  // namespace
 
-std::unique_ptr<StreamWrapper> ZStdFileSystem::CreateStream() {
-  return CreateCodecStream(BlockCodec::ZSTD, "ZSTD", false);
-}
-
 std::unique_ptr<PiecedFile> ZStdFileSystem::CreatePieces(
   std::optional<int64_t> level) {
   return std::make_unique<ZstdPiecedFile>(

@@ -22,6 +22,7 @@
 
 #include <absl/strings/str_join.h>
 
+#include "iresearch/io/files/file_system.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "server/formats/csv/read_csv.hpp"
 #include "server/formats/multi_file/table_function.hpp"
@@ -57,7 +58,7 @@ std::unique_ptr<FunctionData> PostgresCopyFromBind(
   std::vector<LogicalType>& expected_types, CopyFormat format,
   bool end_marker_stripped) {
   auto options = ParseCopyFormatOptions(
-    format, true, input.info.options,
+    format, true, input.info.options, FileSystem::GetFileSystem(context),
     format == CopyFormat::CSV && input.info.is_format_auto_detected);
   CheckCopyFormatOptions(options, true);
   auto rules = std::make_shared<CopyFromRules>();

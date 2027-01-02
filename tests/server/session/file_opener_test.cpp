@@ -99,8 +99,8 @@ TEST_F(FileOpenerTest, DirectoryOperationsForwardFileOpener) {
   ASSERT_EQ(FileSystem::GetHomeDirectory(&opener), home);
   ASSERT_TRUE(fs->CreateDirectoryExtended(
     "~/parent/child", {.mode = CreateDirectoryMode::RECURSIVE}, &opener));
-  const auto parent = FileSystem::JoinPath(home, "parent");
-  tests::CreateDummyFile(FileSystem::JoinPath(parent, "child", "file"));
+  const auto parent = fs->JoinPath(home, "parent");
+  tests::CreateDummyFile(fs->JoinPath(parent, "child", "file"));
   ASSERT_TRUE(fs->RemoveDirectoryExtended(
     "~/parent", {.mode = RemoveDirectoryMode::RECURSIVE}, &opener));
   EXPECT_FALSE(fs->DirectoryExists(parent));
@@ -117,11 +117,11 @@ TEST_F(FileOpenerTest, RecursiveCreationChecksEveryAncestor) {
   if (fs->DirectoryExists(base)) {
     fs->RemoveDirectory(base);
   }
-  const auto allowed = FileSystem::JoinPath(base, "parent", "allowed");
+  const auto allowed = fs->JoinPath(base, "parent", "allowed");
   const tests::ScopedSetting directories{
     "allowed_directories", duckdb::Value::LIST({duckdb::Value{allowed}})};
   const WithoutExternalAccess closed;
-  const auto target = FileSystem::JoinPath(allowed, "child");
+  const auto target = fs->JoinPath(allowed, "child");
   EXPECT_THROW(guarded.CreateDirectoryExtended(
                  target, {.mode = CreateDirectoryMode::RECURSIVE}),
                irs::InsufficientPrivilege);

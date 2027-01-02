@@ -714,6 +714,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundStatement BindCopyTo(CopyStatement& stmt, const CopyFunction& function,
                             CopyToType copy_to_type);
   void BindCopyOptions(CopyInfo& info);
+  const sdb::catalog::Object& ResolveCopyFormat(const CopyInfo& info);
   static void AddGenericCopyOptions(
     irs::containers::FlatHashMap<std::string, CopyOption>& options);
   void CheckCopyOptions(

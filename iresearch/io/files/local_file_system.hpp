@@ -141,7 +141,7 @@ class LocalFileSystem : public FileSystem {
   idx_t SeekPosition(FileHandle& handle) override;
 
   //! Whether or not we can seek into the file
-  bool CanSeek() override { return true; }
+  bool CanSeek(FileHandle& handle) override;
   //! Whether or not the FS handles plain files on disk. This is relevant for
   //! certain optimizations, as random reads in a file on-disk are much cheaper
   //! than e.g. random reads in a file over the network

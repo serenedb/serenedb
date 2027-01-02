@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include "iresearch/io/files/compression_type.hpp"
 #include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "server/formats/rows/input.hpp"
@@ -29,8 +28,7 @@ namespace duckdb {
 
 class JsonSource : public ScanFile {
  public:
-  JsonSource(ClientContext& context, const OpenFileInfo& file,
-             FileCompressionType compression);
+  JsonSource(ClientContext& context, const OpenFileInfo& file);
 };
 
 }  // namespace duckdb

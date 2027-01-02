@@ -28,7 +28,7 @@ CSVFileHandle::CSVFileHandle(ClientContext& context_p,
                              std::unique_ptr<FileHandle> file_handle_p,
                              const OpenFileInfo& file_p,
                              const CSVReaderOptions& options)
-  : compression_type(options.compression),
+  : compression_type(file_handle_p->GetFileCompressionType()),
     context(context_p),
     file_handle(std::move(file_handle_p)),
     encoder(context_p, options.encoding, options.buffer_size_option.GetValue()),
@@ -38,7 +38,6 @@ CSVFileHandle::CSVFileHandle(ClientContext& context_p,
   on_disk_file = file_handle->OnDiskFile();
   file_size = file_handle->GetFileSize();
   is_pipe = file_handle->IsPipe();
-  compression_type = file_handle->GetFileCompressionType();
 }
 
 std::unique_ptr<FileHandle> CSVFileHandle::OpenFileHandle(

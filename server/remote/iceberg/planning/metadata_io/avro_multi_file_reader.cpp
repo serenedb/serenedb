@@ -437,9 +437,9 @@ std::shared_ptr<MultiFileList> IcebergAvroMultiFileReader::CreateFileList(
                         ERR_MSG("manifest_file.sequence_number is not set"));
       }
       add(options.allow_moved_paths
-            ? IcebergUtils::GetFullPath(iceberg_path,
-                                        manifest_files_scan.metadata.location,
-                                        manifest.manifest_path)
+            ? IcebergUtils::GetFullPath(
+                FileSystem::GetFileSystem(context), iceberg_path,
+                manifest_files_scan.metadata.location, manifest.manifest_path)
             : manifest.manifest_path,
           manifest.manifest_length > 0
             ? optional_idx{static_cast<idx_t>(manifest.manifest_length)}

@@ -71,7 +71,7 @@ class BoundaryFiles final : public LocalFileSystem {
   bool OnDiskFile(FileHandle& handle) final {
     return _mode != Mode::ParquetFailure && LocalFileSystem::OnDiskFile(handle);
   }
-  bool CanSeek() final { return _mode == Mode::ParquetFailure; }
+  bool CanSeek(FileHandle&) final { return _mode == Mode::ParquetFailure; }
 
   std::unique_ptr<FileHandle> OpenFile(const std::string& path,
                                        FileOpenFlags flags,

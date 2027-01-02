@@ -63,10 +63,12 @@ struct CachingFileHandle {
   //! Read [nr_bytes] bytes at the requested [location].
   //! Returns a buffer handle group that keeps the data pinned in memory.
   FileBufferHandleGroup Read(idx_t nr_bytes, idx_t location);
+  int64_t ReadSequential(void* buffer, idx_t nr_bytes);
   std::optional<FileBufferHandleGroup> TryReadResident(idx_t nr_bytes,
                                                        idx_t location);
   optional_idx ReadAhead(idx_t nr_bytes, idx_t location, idx_t needed);
   bool CacheAllowed() const;
+  bool IsAnonymousInput() const { return anonymous_input; }
   //! Get some properties of the file
   std::string GetPath() const { return path.path; }
   idx_t GetFileSize() { return info.validation.file_size.GetIndex(); }
@@ -106,6 +108,7 @@ struct CachingFileHandle {
   OpenFileInfo path;
   //! Flags used to open the file
   FileOpenFlags flags;
+  bool anonymous_input = false;
   //! File opener, which contains file open context.
   optional_ptr<FileOpener> opener;
   //! Cache validation mode for this file

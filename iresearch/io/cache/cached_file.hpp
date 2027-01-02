@@ -35,6 +35,7 @@ class CachedFile final : public FileHandle {
   static optional_ptr<CachingFileHandle> HandleOf(FileHandle& file);
 
   bool CanSeek() override { return _handle->CanSeek(); }
+  bool IsAnonymousInput() const override { return _handle->IsAnonymousInput(); }
   bool IsPipe() override { return _source.IsPipe(path); }
   void Close() override;
 

@@ -24,6 +24,10 @@
 
 namespace duckdb {
 
+optional_ptr<CompressedFileSystem> CompressionCandidate(
+  FileSystem& fs, const std::string& path, const FileCompressionType& mode,
+  QueryContext context);
+
 // bunch of wrappers to allow registering protocol handlers
 class VirtualFileSystem : public FileSystem {
  public:
@@ -158,6 +162,10 @@ class VirtualFileSystem : public FileSystem {
                    optional_ptr<FileOpener> opener) override;
 
   void RegisterSubSystem(std::unique_ptr<FileSystem> fs) override;
+  std::string_view ObjectName(const std::string& path,
+                              optional_ptr<FileOpener> opener) override {
+    return FindFileSystem(path).ObjectName(path, opener);
+  }
   void RegisterCompressionFilesystem(
     std::unique_ptr<CompressedFileSystem> fs) override;
   optional_ptr<CompressedFileSystem> GetCompressedFileSystem(

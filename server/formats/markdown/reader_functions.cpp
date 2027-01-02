@@ -44,7 +44,6 @@ enum class MarkdownReadKind : uint8_t {
 
 struct MarkdownFileBindData : public TableFunctionData {
   MarkdownReader::MarkdownReadOptions options;
-  std::string file;
   std::vector<std::string> names;
   OpenFileInfo file_info;
   idx_t bytes_per_row = 1;
@@ -195,7 +194,7 @@ static void ParseMarkdownOptions(const named_argument_map_t& named_parameters,
                                   "wikilinks+tags), 'wikilinks', 'tags'."));
         }
       }
-    } else {
+    } else if (key != "file_compression") {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                       ERR_MSG("Unknown parameter for read_markdown: ", key));
     }
@@ -327,9 +326,8 @@ static std::unique_ptr<FunctionData> MarkdownFileBind(
   ClientContext& context, TableFunctionBindInput& input,
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
   auto result = std::make_unique<MarkdownFileBindData>();
-  ParseMarkdownOptions(input.named_parameters, result->options);
   result->file_info = TableFunctionFileBindInput::GetFile(context, input);
-  result->file = result->file_info.path;
+  ParseMarkdownOptions(input.named_parameters, result->options);
   switch (KIND) {
     case MarkdownReadKind::DOCUMENTS:
       result->bytes_per_row = 0;
@@ -382,7 +380,7 @@ static void LoadMarkdownFile(ClientContext& context,
                              const MarkdownFileBindData& bind,
                              MarkdownFileGlobalState& state) {
   const auto& options = bind.options;
-  const auto& file_path = bind.file;
+  const auto& file_path = bind.file_info.path;
   try {
     state.content =
       MarkdownReader::ReadMarkdownFile(context, bind.file_info, options);
@@ -464,7 +462,7 @@ static void WriteTrailingColumns(const MarkdownFileBindData& bind,
   const auto& options = bind.options;
   if (options.include_filepath) {
     if (auto target = next()) {
-      WriteFilePath(*target, output_idx, bind.file);
+      WriteFilePath(*target, output_idx, bind.file_info.path);
     }
   }
   if (options.extract_wikilinks) {
@@ -719,6 +717,7 @@ static TableFunction MarkdownKindFunction(
     {"extract_metadata", LogicalType(LogicalTypeId::BOOLEAN)},
     {"normalize_content", LogicalType(LogicalTypeId::BOOLEAN)},
     {"ignore_errors", LogicalType(LogicalTypeId::BOOLEAN)},
+    {"file_compression", LogicalType(LogicalTypeId::VARCHAR)},
     {"extract_extensions", LogicalType(LogicalTypeId::VARCHAR)},
     {"include_filepath", LogicalType(LogicalTypeId::BOOLEAN)},
   };

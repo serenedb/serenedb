@@ -62,6 +62,7 @@ void FileIPCStreamFactory::GetSchema(ArrowSchema& schema) {
 std::unique_ptr<IPCFileStreamReader> FileIPCStreamFactory::OpenReader() const {
   FileOpenFlags flags = FileOpenFlags::FILE_FLAGS_READ;
   flags.SetCachingMode(CachingMode::CACHE_REMOTE_ONLY);
+  flags.SetCompression(FileCompressionType::AUTO_DETECT);
   std::unique_ptr<FileHandle> handle = fs.OpenFile(file, flags);
   return std::make_unique<IPCFileStreamReader>(fs, std::move(handle), allocator,
                                                &scheduler, rows, host, context);

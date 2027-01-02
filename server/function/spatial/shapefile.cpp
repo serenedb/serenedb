@@ -26,8 +26,10 @@
 #include <utility>
 
 #include "iresearch/index/files.hpp"
+#include "iresearch/io/files/file_name_extensions.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -701,13 +703,28 @@ struct Shapefile_Meta {
     auto result = std::make_unique<ShapeFileMetaBindData>();
 
     auto multi_file_reader = MultiFileReader::Create(input.table_function);
+    auto paths = multi_file_reader->ParseFileList(input.inputs[0]);
+    irs::containers::FlatHashSet<std::string_view> explicit_paths;
+    for (const auto& path : paths) {
+      explicit_paths.insert(path.path);
+    }
     auto file_list = multi_file_reader->CreateFileList(
-      context, input.inputs[0], FileGlobOptions::ALLOW_EMPTY);
-
+      context, paths, FileGlobOptions::ALLOW_EMPTY);
     for (auto& file : file_list->Files()) {
-      if (absl::EndsWithIgnoreCase(file.path, ".shp")) {
-        result->files.push_back(file);
+      const auto name =
+        ParseFileNameExtensions(FileNameForRead(file.path, context));
+      if (name.format != "shp") {
+        continue;
       }
+      if (name.compression.IsCompressed() &&
+          !explicit_paths.contains(file.path)) {
+        auto handle = FileSystem::GetFileSystem(context).OpenFile(
+          file, FileFlags::FILE_FLAGS_READ | FileCompressionType::AUTO_DETECT);
+        if (!handle->CanSeek()) {
+          continue;
+        }
+      }
+      result->files.push_back(file);
     }
 
     static const auto shape_type = [] {

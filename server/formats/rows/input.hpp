@@ -145,6 +145,8 @@ class MappedRowSource : public RowSource {
   mutable std::atomic<idx_t> reported_to{0};
 };
 
+idx_t ReadUpTo(FileHandle& handle, data_ptr_t target, idx_t size,
+               QueryContext context = {});
 idx_t ReadFileToEnd(ClientContext& context, FileHandle& handle,
                     const std::string& path, Allocator& allocator,
                     AllocatedData& data, idx_t file_size, idx_t padding,
@@ -239,6 +241,7 @@ class ScanFile {
   const std::string& Path() const { return file.path; }
   RowSource& Rows() const { return input->Rows(); }
   bool Stream() const { return input->stream; }
+  bool CanReopen() const;
   bool HostStream() const { return input->host_stream != nullptr; }
   idx_t Size() const { return input->size; }
   idx_t FileSize() const {

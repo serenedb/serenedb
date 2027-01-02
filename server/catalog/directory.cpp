@@ -273,21 +273,25 @@ std::string ResolvedPath(const std::string& path) {
 }
 
 std::string ServerDirectory::DefaultWal(std::string_view directory) {
-  return duckdb::FileSystem::JoinPath(directory, kWalDir);
+  return duckdb::Path::FromString(directory)
+    .Join(duckdb::Path::FromString(kWalDir))
+    .ToString();
 }
 
 std::string ServerDirectory::DefaultTemp(std::string_view directory) {
-  return duckdb::FileSystem::JoinPath(directory, kTempDir);
+  return duckdb::Path::FromString(directory)
+    .Join(duckdb::Path::FromString(kTempDir))
+    .ToString();
 }
 
 std::string ServerDirectory::SnapshotPath() const {
-  return duckdb::FileSystem::JoinPath(directory, kSnapshotFile);
+  return StorageFileSystem().JoinPath(directory, kSnapshotFile);
 }
 
 std::string ServerDirectory::StoreDir() const { return StoreDirOf(directory); }
 
 std::string ServerDirectory::BackupsDir() const {
-  return duckdb::FileSystem::JoinPath(directory, kBackupsDir);
+  return StorageFileSystem().JoinPath(directory, kBackupsDir);
 }
 
 std::string_view ServerDirectory::KindOf(std::string_view path) const {
@@ -358,7 +362,7 @@ uint64_t StorageBytes(const std::string& directory) {
 }
 
 std::string StoreDirOf(std::string_view tablespace_directory) {
-  return duckdb::FileSystem::JoinPath(tablespace_directory, kStoreDir);
+  return StorageFileSystem().JoinPath(tablespace_directory, kStoreDir);
 }
 
 void RequireStoreDir(const std::string& store) {

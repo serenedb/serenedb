@@ -41,6 +41,8 @@ class CopyStreamHandle : public duckdb::FileHandle {
 
   void Close() override {}
 
+  bool IsAnonymousInput() const override { return input; }
+
   bool input;
 };
 
@@ -148,8 +150,6 @@ class ShellCopyFileSystem : public duckdb::FileSystem {
   duckdb::FileType GetFileType(duckdb::FileHandle& handle) override {
     return duckdb::FileType::FILE_TYPE_FIFO;
   }
-
-  bool CanSeek() override { return false; }
 
   bool OnDiskFile(duckdb::FileHandle& handle) override { return false; }
 

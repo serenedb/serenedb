@@ -30,11 +30,12 @@ class ZStdFileSystem : public CompressedFileSystem {
     return FileCompressionType::ZSTD;
   }
 
+  BlockCodec GetStreamCodec() const override { return BlockCodec::ZSTD; }
+
   bool CanHandleFile(const std::string& fpath) override {
     return IsFileCompressed(fpath, FileCompressionType::ZSTD);
   }
 
-  std::unique_ptr<StreamWrapper> CreateStream() override;
   idx_t InBufferSize() override;
   idx_t OutBufferSize() override;
   std::unique_ptr<PiecedFile> CreatePieces(

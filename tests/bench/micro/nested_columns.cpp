@@ -245,9 +245,10 @@ void PrintHash(Shape shape, const Seg& seg) {
   if (!std::getenv("SDB_BENCH_HASH")) {
     return;
   }
+  auto& fs = irs::Runtime::Get().Files();
   const auto file = irs::ReadWhole<irs::bstring>(
-    duckdb::QueryContext{}, irs::Runtime::Get().Files(),
-    duckdb::FileSystem::JoinPath(seg.root, irs::FileName(kSeg, irs::kColFile)));
+    duckdb::QueryContext{}, fs,
+    fs.JoinPath(seg.root, irs::FileName(kSeg, irs::kColFile)));
   uint64_t hash = 0xcbf29ce484222325ULL;
   HashBlocks(*seg.col, file, hash);
   std::fprintf(stderr, "hash shape%d %016llx\n", static_cast<int>(shape),

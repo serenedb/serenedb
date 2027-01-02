@@ -74,8 +74,7 @@ class JSONSchemaTask : public BaseExecutorTask {
         ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Source for file ", file_idx, " was already created"));
     }
-    auto source = std::make_shared<JsonSource>(context, files[file_idx],
-                                               json_data.options.compression);
+    auto source = std::make_shared<JsonSource>(context, files[file_idx]);
     auto_detect_state.sampled_sources[file_idx] = source;
     idx_t total_tuple_count = 0;
     idx_t total_read_size = 0;

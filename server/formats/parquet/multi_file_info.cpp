@@ -31,6 +31,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/icu/utf8_validation.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -39,7 +40,6 @@
 #include "parquet_types.h"
 #include "server/execution/async_result.hpp"
 #include "server/execution/progress_data.hpp"
-#include "server/formats/copy/options.hpp"
 #include "server/formats/multi_file/data.hpp"
 #include "server/formats/multi_file/lookup_tasks.hpp"
 #include "server/formats/multi_file/options.hpp"
@@ -401,6 +401,7 @@ void ParquetScanFunction::AddNamedParameters(TableFunction& table_function) {
   auto add_options = [](TypedKwargs& options) {
     options.Add("binary_as_string", LogicalType::BOOLEAN)
       .Add("compression", LogicalType::VARCHAR)
+      .Add("file_compression", LogicalType::VARCHAR)
       .Add("explicit_cardinality", LogicalType::UBIGINT)
       .Add("encryption_config", LogicalTypeId::ANY)
       .Add("parquet_version", LogicalType::VARCHAR)

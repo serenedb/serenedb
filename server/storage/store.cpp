@@ -268,8 +268,9 @@ Store::Store(catalog::Oid id, std::string path, bool read_only,
     _remote{duckdb::FileSystem::IsRemoteFile(path)},
     _serial{NextStoreSerial()},
     _memory{absl::StrCat(duckdb::MemoryFileSystem::PREFIX, _serial)},
-    _root{_on_disk ? std::move(path)
-                   : duckdb::FileSystem::JoinPath(_memory, "segments")},
+    _root{_on_disk
+            ? std::move(path)
+            : catalog::StorageFileSystem().JoinPath(_memory, "segments")},
     _location{std::move(location)},
     _layout{layout},
     _id{id} {

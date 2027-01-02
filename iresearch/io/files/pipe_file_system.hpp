@@ -18,7 +18,9 @@ namespace duckdb {
 class PipeFileSystem : public FileSystem {
  public:
   static std::unique_ptr<FileHandle> OpenPipe(
-    QueryContext context, std::unique_ptr<FileHandle> handle);
+    QueryContext context, std::unique_ptr<FileHandle> handle,
+    optional_ptr<FileSystem> codecs = nullptr,
+    FileCompressionType candidate = FileCompressionType::UNCOMPRESSED);
 
   int64_t Read(FileHandle& handle, void* buffer, int64_t nr_bytes) override;
   int64_t Write(FileHandle& handle, void* buffer, int64_t nr_bytes) override;
@@ -28,7 +30,6 @@ class PipeFileSystem : public FileSystem {
 
   void Reset(FileHandle& handle) override;
   bool OnDiskFile(FileHandle& handle) override { return false; }
-  bool CanSeek() override { return false; }
   bool WritesMayBlock(FileHandle& handle) override;
   bool IsPipe(const std::string& filename,
               optional_ptr<FileOpener> opener) override {

@@ -30,6 +30,7 @@
 #include <string>
 #include <vector>
 
+#include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -57,10 +58,11 @@
 namespace sdb::connector {
 namespace {
 
-duckdb::CopyFormatOptions CheckBinaryOptions(const duckdb::CopyInfo& info,
-                                             bool from) {
+duckdb::CopyFormatOptions CheckBinaryOptions(
+  const duckdb::CopyInfo& info, bool from,
+  duckdb::optional_ptr<duckdb::FileSystem> codecs = nullptr) {
   auto options = duckdb::ParseCopyFormatOptions(duckdb::CopyFormat::BINARY,
-                                                from, info.options);
+                                                from, info.options, codecs);
   duckdb::CheckCopyFormatOptions(options, from);
   return options;
 }
@@ -130,7 +132,8 @@ struct ReadPgBinaryBindData final : public duckdb::TableFunctionData {
   bool Equals(const duckdb::FunctionData& other) const final {
     const auto& o = irs::utils::downCast<ReadPgBinaryBindData>(other);
     return info.path == o.info.path && source == o.source && types == o.types &&
-           names == o.names;
+           names == o.names &&
+           info.ReadCompression() == o.info.ReadCompression();
   }
 };
 
@@ -166,7 +169,7 @@ std::unique_ptr<duckdb::FunctionData> BindRead(
   auto file = OpenCopyFromFile(context, result->info);
   result->file_size = file->FileSize();
   result->seekable = !file->Stream();
-  if (!file_input.schema_only || file->Stream()) {
+  if (!file_input.schema_only || !file->CanReopen()) {
     result->file.Set(std::move(file));
   }
   return result;
@@ -196,7 +199,8 @@ duckdb::TableFunction ReadPgBinarySingleFunction() {
                                InitCopyFromLocal);
   single.GetSignature().WithTypedKwargs(
     "options", [](duckdb::TypedKwargs& options) {
-      options.Add("columns", duckdb::LogicalType::ANY);
+      options.Add("columns", duckdb::LogicalType::ANY)
+        .Add("file_compression", duckdb::LogicalType::VARCHAR);
     });
   single.projection_pushdown = true;
   single.filter_pushdown = true;
@@ -236,7 +240,8 @@ std::unique_ptr<duckdb::FunctionData> BindFrom(
   std::vector<duckdb::Identifier>& expected_names,
   std::vector<duckdb::LogicalType>& expected_types) {
   auto rules = std::make_shared<duckdb::CopyFromRules>();
-  rules->options = CheckBinaryOptions(input.info, true);
+  rules->options = CheckBinaryOptions(
+    input.info, true, duckdb::FileSystem::GetFileSystem(context));
   rules->table = input.info.table.name.GetIdentifierName();
   rules->names = CopyNames(expected_names);
   return duckdb::TableFunctionMultiFileWrapper::MultiFileBindCopyRules(

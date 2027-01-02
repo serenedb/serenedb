@@ -34,6 +34,7 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/io/files/path.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
@@ -44,6 +45,7 @@
 #include "iresearch/utils/string/util.hpp"
 #include "server/network/io/asio_ns.hpp"
 #include "server/remote/cloud/gcp/credentials.hpp"
+#include "server/remote/files/s3/file_system.hpp"
 #include "server/remote/files/settings.hpp"
 #include "server/session/settings/settings.hpp"
 
@@ -277,8 +279,6 @@ struct Raw {
   std::string endpoint;
   bool explicit_endpoint = false;
   bool use_ssl = true;
-  bool compatibility = false;
-  bool url_parameters = false;
   bool chain = false;
   std::string url_style;
   http::Proxy proxy;
@@ -361,8 +361,6 @@ void ApplyUrl(std::string_view path, Raw& raw) {
 
 Config Finish(Raw raw, std::string_view path) {
   auto& config = raw.config;
-  config.compatibility = raw.compatibility;
-  config.url_parameters = raw.url_parameters && !raw.compatibility;
   ApplyUrl(path, raw);
   auto& credentials = config.credentials;
   config.route = raw.route;
@@ -698,6 +696,27 @@ UploadPolicy Config::Policy() const {
           .checksum = profile == Kind::S3};
 }
 
+static void ReadUrlSettings(Reader& reader,
+                            duckdb::optional_ptr<duckdb::FileOpener> opener,
+                            Config& config) {
+  reader.Get("url_compatibility_mode", "s3_url_compatibility_mode",
+             config.compatibility);
+  config.url_parameters =
+    !config.compatibility && OpensAnyFile(opener) &&
+    Setting<duckdb::S3EnableDeprecatedUrlParametersSetting>(opener);
+}
+
+std::string_view S3FileSystem::ObjectName(
+  const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener) {
+  if (!opener || !path.contains('?')) {
+    return path;
+  }
+  Reader reader{*opener, path};
+  Config config;
+  ReadUrlSettings(reader, opener, config);
+  return duckdb::Path::WithoutQuery(path, config.url_parameters);
+}
+
 Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
                std::string_view path, const duckdb::KeyValueSecret* refused) {
   Raw raw;
@@ -732,10 +751,7 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
   if (reader.TryGetSecretKey("sse_c_key", sse)) {
     config.sse = SseKey::Create(sse);
   }
-  reader.Get("url_compatibility_mode", "s3_url_compatibility_mode",
-             raw.compatibility);
-  raw.url_parameters =
-    any_file && Setting<duckdb::S3EnableDeprecatedUrlParametersSetting>(opener);
+  ReadUrlSettings(reader, opener, config);
   reader.Get("requester_pays", "s3_requester_pays", config.requester_pays);
   std::string endpoint;
   auto endpoint_from = reader.Get("endpoint", "s3_endpoint", endpoint);
@@ -789,14 +805,11 @@ Object ParseObject(std::string_view url, const Config& config) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("URL needs to contain a bucket name"));
   }
-  auto key = url.substr(slash);
-  if (config.url_parameters) {
-    const auto question = url.find('?');
-    if (question != std::string_view::npos) {
-      result.query = url.substr(question + 1);
-      key = url.substr(slash, question - slash);
-    }
+  const auto name = duckdb::Path::WithoutQuery(url, config.url_parameters);
+  if (name.size() < url.size()) {
+    result.query = url.substr(name.size() + 1);
   }
+  const auto key = name.substr(slash);
   if (key.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("URL needs to contain key"));
@@ -833,10 +846,7 @@ Version ParseVersion(VersionKind kind, std::string_view value) {
 }
 
 std::string Display(std::string_view url, const Config& config) {
-  if (!config.url_parameters) {
-    return std::string{url};
-  }
-  return std::string{url.substr(0, url.find('?'))};
+  return std::string{duckdb::Path::WithoutQuery(url, config.url_parameters)};
 }
 
 std::string LegacyUrlHint(const Config& config, std::string_view url) {

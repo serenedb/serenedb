@@ -31,6 +31,8 @@
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_validation.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "server/formats/csv/reader/option.hpp"
@@ -39,11 +41,17 @@
 
 namespace duckdb {
 
+class FileSystem;
+
 enum class CopyFormat : uint8_t {
   TEXT,
   CSV,
   BINARY,
 };
+
+constexpr bool HasFileCompressionAlias(CopyFormat format) {
+  return format != CopyFormat::BINARY;
+}
 
 enum class CopyLogVerbosity : uint8_t {
   DEFAULT,
@@ -191,6 +199,52 @@ const Value& SingleCopyOption(std::span<const Value> values,
 bool CopyOptionBool(const Value& value, const Identifier& key);
 bool CopyOptionBool(std::span<const Value> values, const Identifier& key);
 std::string CopyOptionString(const Value& value, const Identifier& key);
+FileCompressionType ParseFileCompressionOption(const Value& value,
+                                               const Identifier& key,
+                                               FileSystem& codecs);
+FileCompressionType ParseFileCompressionOption(const std::vector<Value>& values,
+                                               const Identifier& key,
+                                               FileSystem& codecs);
+
+inline bool IsReadCompressionOption(const Identifier& key, bool alias) {
+  return key == "file_compression" || (alias && key == "compression");
+}
+
+template<bool consume = false, typename Options>
+std::optional<FileCompressionType> ParseReadCompression(Options& options,
+                                                        bool alias,
+                                                        FileSystem& codecs) {
+  std::optional<FileCompressionType> mode;
+  auto parse = [&](const Identifier& key) {
+    auto it = options.find(key);
+    if (it != options.end()) {
+      auto parsed = ParseFileCompressionOption(it->second, key, codecs);
+      if (mode && *mode != parsed) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG(
+            "compression and file_compression must specify the same codec"));
+      }
+      mode = std::move(parsed);
+      if constexpr (consume) {
+        options.erase(it);
+      }
+    }
+  };
+  parse("file_compression");
+  if (alias) {
+    parse("compression");
+  }
+  return mode;
+}
+
+template<typename Options>
+std::optional<FileCompressionType> TakeReadCompression(Options& options,
+                                                       bool alias,
+                                                       FileSystem& codecs) {
+  return ParseReadCompression<true>(options, alias, codecs);
+}
+
 struct CopyCompression {
   FileCompressionType file = FileCompressionType::AUTO_DETECT;
   std::optional<BlockCodec> block;
@@ -223,7 +277,8 @@ int64_t CopyOptionInteger(const Value& value, const Identifier& key);
 
 CopyFormatOptions ParseCopyFormatOptions(
   CopyFormat format, bool from,
-  const identifier_map_t<std::vector<Value>>& options, bool detect = false);
+  const identifier_map_t<std::vector<Value>>& options,
+  optional_ptr<FileSystem> codecs = nullptr, bool detect = false);
 
 void CheckCopyFormatOptions(const CopyFormatOptions& options, bool from);
 

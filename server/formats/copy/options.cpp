@@ -25,12 +25,14 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 
+#include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
@@ -76,6 +78,7 @@ constexpr CsvOption OPTIONS[] = {
   {"rejects_limit", REJECTS_LIMIT, LogicalTypeId::BIGINT, READ_CSV | FROM},
   {"reject_limit", REJECT_LIMIT, LogicalTypeId::BIGINT, READ_CSV | FROM | TO},
   {"compression", COMPRESSION, LogicalTypeId::VARCHAR, READ_CSV | FROM | TO},
+  {"file_compression", COMPRESSION, LogicalTypeId::VARCHAR, READ_CSV | FROM},
   {"quote", QUOTE, LogicalTypeId::VARCHAR, READ_CSV | CSV_FROM | CSV_TO | WIRE},
   {"escape", ESCAPE, LogicalTypeId::VARCHAR,
    READ_CSV | CSV_FROM | CSV_TO | WIRE},
@@ -910,6 +913,41 @@ bool CopyOptionBool(std::span<const Value> values, const Identifier& key) {
   return CopyOptionBool(values[0], key);
 }
 
+FileCompressionType ParseFileCompressionOption(const Value& value,
+                                               const Identifier& key,
+                                               FileSystem& codecs) {
+  if (value.IsNull()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(key.GetIdentifierName(), " requires a non-NULL codec"));
+  }
+  FileCompressionType type(CopyOptionString(value, key));
+  if (!type.IsCompressed() || type == FileCompressionType::GZIP ||
+      type == FileCompressionType::ZSTD) {
+    return type;
+  }
+  try {
+    if (codecs.GetCompressedFileSystem(type, {})) {
+      return type;
+    }
+  } catch (const irs::InvalidParameterValue&) {
+  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("Unknown ", key.GetIdentifierName(), " '", type.ToString(),
+            "'. Expected auto, none, gzip or zstd"));
+}
+
+FileCompressionType ParseFileCompressionOption(const std::vector<Value>& values,
+                                               const Identifier& key,
+                                               FileSystem& codecs) {
+  if (values.size() != 1) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(key.GetIdentifierName(), " requires one codec"));
+  }
+  return ParseFileCompressionOption(values[0], key, codecs);
+}
+
 std::string CopyOptionString(const Value& value, const Identifier& key) {
   if (value.IsNull()) {
     return {};
@@ -1084,7 +1122,8 @@ void ThrowCopyError(int errcode, std::string_view message,
 
 CopyFormatOptions ParseCopyFormatOptions(
   CopyFormat format, bool from,
-  const identifier_map_t<std::vector<Value>>& options, bool detect) {
+  const identifier_map_t<std::vector<Value>>& options,
+  optional_ptr<FileSystem> codecs, bool detect) {
   CopyFormatOptions result;
   result.format = format;
   result.detect = detect;
@@ -1103,7 +1142,11 @@ CopyFormatOptions ParseCopyFormatOptions(
   std::vector<Known> known;
   known.reserve(options.size());
   optional_ptr<const Identifier> unknown;
+  const bool alias = HasFileCompressionAlias(format);
   for (const auto& [name, values] : options) {
+    if (from && IsReadCompressionOption(name, alias)) {
+      continue;
+    }
     if (const auto option = FindCsvOption(name)) {
       known.emplace_back(option.get(), &name, &values);
     } else if (!unknown || name < *unknown) {
@@ -1132,6 +1175,10 @@ CopyFormatOptions ParseCopyFormatOptions(
   }
   if (unknown) {
     ThrowNotRecognized(unknown->GetIdentifierName());
+  }
+  if (from) {
+    result.compression = ParseReadCompression(options, alias, *codecs)
+                           .value_or(FileCompressionType::AUTO_DETECT);
   }
   if (!result.Given(ESCAPE)) {
     result.escape = result.quote;

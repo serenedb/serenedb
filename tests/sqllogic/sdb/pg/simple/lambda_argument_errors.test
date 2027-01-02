@@ -39,4 +39,4 @@ SELECT list_transform([1], lambda x: x, 1);
 ----
 db error: ERROR: No function matches the given name and argument types 'list_transform(INTEGER[], LAMBDA, INTEGER_LITERAL)'. You might need to add explicit type casts.
 	Candidate functions:
-	list_transform(list ANY[], "lambda" LAMBDA) -> ANY[]
+	list_transform(list ANY[], lambda LAMBDA) -> ANY[]

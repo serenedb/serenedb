@@ -618,13 +618,10 @@ struct ICUTimeZoneFunc : public ICUDateFunc {
   }
 };
 
-int64_t SecondsOfZone(interval_t zone) {
-  if (zone.months != 0 || zone.days != 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("interval time zone \"", Interval::ToString(zone),
-                            "\" must not include months or days"));
-  }
-  return zone.micros / Interval::MICROS_PER_SEC;
+void ThrowZoneOfDays(interval_t zone) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("interval time zone \"", Interval::ToString(zone),
+                          "\" must not include months or days"));
 }
 
 void RegisterICUTimeZoneFunctions(BuiltinFunctions& loader) {

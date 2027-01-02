@@ -28,7 +28,6 @@
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
 
-#include "iresearch/formats/ivf/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/filters/all.hpp"
 #include "iresearch/search/filters/boolean.hpp"
@@ -42,9 +41,7 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/sort/ordered_bytes.hpp"
 #include "server/catalog/plan_uses.hpp"
 #include "server/catalog/table_columns.hpp"
 #include "server/catalog/transaction.hpp"
@@ -767,28 +764,6 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
     out.index_only = std::move(rest_filter);
   }
   return out;
-}
-
-float VectorScorerOptions::EffectiveRadius() const {
-  constexpr auto kLargest = std::numeric_limits<float>::max();
-  if (radius == kLargest) {
-    return radius;
-  }
-  const auto outside = [&](uint32_t score) {
-    const auto distance =
-      ApplyScoreEmit(score_emit, duckdb::Radix::DecodeFloat(score));
-    return !(radius_inclusive ? distance <= radius : distance < radius);
-  };
-  const auto best = score_emit == ScoreEmit::SqrtNeg ? 0.0F : kLargest;
-  const auto first = duckdb::Radix::EncodeFloat(-kLargest);
-  const auto farthest =
-    irs::PartitionIndex(first, duckdb::Radix::EncodeFloat(best) + 1, outside);
-  if (farthest == first) {
-    return irs::RadiusThreshold(metric, -INFINITY);
-  }
-  const auto score = duckdb::Radix::DecodeFloat(farthest);
-  return irs::RadiusThreshold(
-    metric, radius_inclusive ? score : std::nextafter(score, -INFINITY));
 }
 
 irs::Filter::ptr MakeVectorFilter(const VectorScorerOptions& vs,

@@ -65,6 +65,31 @@ inline float ApplyScoreEmit(ScoreEmit emit, float score) {
   SDB_UNREACHABLE();
 }
 
+inline float KernelRadius(ScoreEmit emit, float radius, bool inclusive) {
+  constexpr auto kInfinity = std::numeric_limits<float>::infinity();
+  const bool is_squared = emit == ScoreEmit::SqrtNeg;
+  if (const auto square = radius * radius;
+      is_squared && (!(radius > 0.0F) || square == kInfinity)) {
+    return std::copysign(square, radius);
+  }
+  const auto outwards = is_squared ? kInfinity : -kInfinity;
+  const auto inside = [&](float kernel) {
+    const auto distance = ApplyScoreEmit(emit, is_squared ? -kernel : kernel);
+    return inclusive ? distance <= radius : distance < radius;
+  };
+  const auto next = std::nextafter(radius, inclusive ? kInfinity : -kInfinity);
+  const auto halfway = (double{radius} + next) / 2;
+  auto kernel =
+    static_cast<float>(is_squared ? halfway * halfway : 1.0 - halfway);
+  if (!inside(kernel)) {
+    kernel = std::nextafter(kernel, -outwards);
+  } else if (const auto farther = std::nextafter(kernel, outwards);
+             inside(farther)) {
+    kernel = farther;
+  }
+  return inclusive ? kernel : std::nextafter(kernel, outwards);
+}
+
 struct VectorScorerOptions {
   irs::field_id field_id;
   std::vector<float> query_vector;
@@ -104,7 +129,26 @@ struct VectorScorerOptions {
            radius == std::numeric_limits<float>::max();
   }
 
-  float EffectiveRadius() const;
+  float EffectiveRadius() const {
+    if (radius == std::numeric_limits<float>::max()) {
+      return radius;
+    }
+    // The radius filter runs on the natural (positive) distance kernel, so map
+    // the user radius into that space -- the collector-side score negation does
+    // not apply here.
+    switch (score_emit) {
+      case ScoreEmit::Identity:
+        return radius;
+      case ScoreEmit::SqrtNeg:
+      case ScoreEmit::OneMinus:
+        return KernelRadius(score_emit, radius, radius_inclusive);
+      case ScoreEmit::Negate:
+        return -radius;
+      case ScoreEmit::ZeroMinus:
+        return radius;
+    }
+    SDB_UNREACHABLE();
+  }
 };
 
 irs::Filter::ptr MakeVectorFilter(

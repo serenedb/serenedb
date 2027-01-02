@@ -102,12 +102,10 @@ bool BoundComparisonExpression::TryBindComparison(
     case LogicalTypeId::DECIMAL: {
       // result is a decimal: we need the maximum width and the maximum scale
       // over width
-      std::vector<LogicalType> argument_types = {left_type, right_type};
       uint8_t max_width = 0, max_scale = 0, max_width_over_scale = 0;
-      for (const auto& argument_type : argument_types) {
+      for (const auto* argument_type : {&left_type, &right_type}) {
         uint8_t width, scale;
-        auto can_convert = argument_type.GetDecimalProperties(width, scale);
-        if (!can_convert) {
+        if (!argument_type->GetDecimalProperties(width, scale)) {
           result_type = std::move(res);
           return true;
         }

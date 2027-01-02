@@ -1,6 +1,6 @@
 control substitution on
 
-# description: GROUP BY ... ORDER BY count(*) DESC LIMIT reads its table twice, first the keys: a failure, a cancel, other sessions' changes between the two reads and keys whose hashes are equal don't change its answer
+# description: GROUP BY ... ORDER BY count(*) DESC LIMIT reads its table twice, first the keys: a failure, a cancel, other sessions' changes between the two reads and keys whose hashes are equal don't change its answer, and its progress goes up to the end over both reads
 
 statement ok
 SET sdb_faults = 'group_keys_counted_first';
@@ -45,6 +45,21 @@ SELECT regexp_extract(content, '"Top Groups": *"([\w ]+)"', 1) AS top_groups FRO
 ----
 top_groups
 counted first
+
+
+statement ok
+SET sdb_faults = 'verify_progress';
+
+
+query
+SELECT count(*) AS rows FROM (SELECT visitor, count(*), max(url) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 500) q;
+----
+rows
+500
+
+
+statement ok
+SET sdb_faults = '-verify_progress';
 
 
 statement ok

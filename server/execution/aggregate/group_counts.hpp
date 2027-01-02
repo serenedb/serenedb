@@ -248,6 +248,7 @@ class GroupCounts {
   const GroupKeys& _keys;
   const size_t _limit;
   const size_t _threads;
+  const size_t _held;
   std::unique_ptr<duckdb::TemporaryMemoryState> _memory;
   std::vector<HashRunWindow> _windows;
 

@@ -56,25 +56,25 @@ RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
     UNION (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        HASH_GROUP_BY (est=20000, rows=300) Groups: #0; Unread Groups: #0
-          TABLE_SCAN (est=40000, rows=40000) Table: rep_wide_default; Projections: price
+        HASH_GROUP_BY (est=20000, rows=293) Groups: #0; Unread Groups: #0
+          TABLE_SCAN (est=40000, rows=23909) Table: rep_wide_default; Projections: price
             Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        PROJECTION (est=20000, rows=700) Projections: 42
-          PERFECT_HASH_GROUP_BY (est=20000, rows=700) Groups: #0
-            PROJECTION (est=40000, rows=40000) Projections: __internal_compress_integral_usmallint(high, 170141183460469231731687303715884105028)
-              TABLE_SCAN (est=40000, rows=40000) Table: rep_wide_compact; Projections: high
+        PROJECTION (est=20000, rows=701) Projections: 42
+          HASH_GROUP_BY (est=20000, rows=701) Groups: #0; Counted Groups: #0
+            PROJECTION (est=40000, rows=2103) Projections: __internal_compress_integral_uinteger(high, 170141183460469231731687303715883106725)
+              TABLE_SCAN (est=40000, rows=2103) Table: rep_wide_compact; Projections: high
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
         HASH_GROUP_BY (est=20000, rows=91) Groups: #0
           TABLE_SCAN (est=40000, rows=273) Table: rep_wide_compact; Projections: gaps
             Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        HASH_GROUP_BY (est=4000, rows=4) Groups: #0; Unread Groups: #0
-          TABLE_SCAN (est=8000, rows=534) Table: rep_wide_default; Projections: price
+        HASH_GROUP_BY (est=4000, rows=13) Groups: #0; Unread Groups: #0
+          TABLE_SCAN (est=8000, rows=1062) Table: rep_wide_default; Projections: price
             Index Filter Prepare: Segments: 1 of 1
             Column Filter:
-              Column {Field: price; Check: price < -9.0000000000}
+              Column {Field: price; Check: price < 10000.0000000000}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         HASH_GROUP_BY (est=20000, rows=3000) Groups: #0; Unread Groups: #0
           TABLE_SCAN (est=40000, rows=9000) Table: rep_wide_default; Projections: many
@@ -88,22 +88,22 @@ SELECT count(DISTINCT price) AS price, count(DISTINCT low) AS low, count(DISTINC
 FROM rep_wide_${kind}
 ----
 price	low	high	gaps	lead	u	many
-300	500	700	90	50	40	3000
+293	500	701	90	50	40	3000
 
 query
 SELECT min(price) AS price, max(low) AS low, min(high) AS high, min(gaps) AS gaps, max(lead) AS lead FROM rep_wide_${kind}
 ----
 price	low	high	gaps	lead
--10.0000000000	-99999999999999999999999999999500998502	170141183460469231731687303715884105028	-5.0000	49000.0000000000
+-10.0000000000	-99999999999999999999999999999500998502	170141183460469231731687303715883106725	-5.0000	49000.0000000000
 
 query
 SELECT DISTINCT price FROM rep_wide_${kind} WHERE price < 3000 ORDER BY price
 ----
 price
 -10.0000000000
--9.7500000000
--9.5000000000
--9.2500000000
+304.2500000000
+1183.0000000000
+2376.0000000000
 
 query
 SELECT count(*) AS n, count(gaps) AS gaps FROM (SELECT DISTINCT gaps FROM rep_wide_${kind} WHERE gaps IS NULL OR gaps > 6)
@@ -115,7 +115,7 @@ query
 SELECT count(*) AS n FROM generate_series(-20, 250000) t(i) WHERE i IN (SELECT price FROM rep_wide_${kind})
 ----
 n
-75
+76
 
 endloop
 
@@ -163,7 +163,7 @@ query
 SELECT count(*) AS n, count(*) FILTER (WHERE price = -10) AS deleted, max(price) AS highest FROM (SELECT DISTINCT price FROM rep_wide_${kind})
 ----
 n	deleted	highest
-300	0	1234567890123456789012345678.5000000000
+293	0	1234567890123456789012345678.5000000000
 
 endloop
 

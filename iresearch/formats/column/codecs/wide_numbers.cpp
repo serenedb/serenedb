@@ -51,6 +51,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/encoding/kept_entries.hpp"
+#include "iresearch/utils/encoding/number_estimate.hpp"
 #include "iresearch/utils/encoding/numbers.hpp"
 #include "iresearch/utils/encoding/row_set.hpp"
 #include "iresearch/utils/encoding/sampling.hpp"
@@ -310,7 +311,7 @@ class WideScan final : public SegmentScanState {
   void Filter(const ColumnSegment& segment, uint64_t first, idx_t count,
               duckdb::Vector& result, duckdb::SelectionVector& sel,
               idx_t& sel_count, duckdb::TableFilterState& state,
-              uint64_t candidates, bool filter_only) {
+              uint64_t candidates, bool bound_moves, bool filter_only) {
     result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
     const auto pick = [&] {
       const auto* const rows = sel.data();
@@ -319,7 +320,7 @@ class WideScan final : public SegmentScanState {
         [first, rows](idx_t i) IRS_FORCE_INLINE { return first + rows[i]; },
         [rows](idx_t i) IRS_FORCE_INLINE { return idx_t{rows[i]}; });
     };
-    if (!Judge(segment, *state.executor, candidates)) {
+    if (bound_moves || !Judge(segment, *state.executor, candidates)) {
       if (sel_count * 2 < count) {
         pick();
       } else {
@@ -479,7 +480,7 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state, idx_t count,
     .Filter(segment, state.GetPositionInSegment(), count, result, sel,
             sel_count, filter_state,
             RowsAtThisRate(segment, state, sel_count, count),
-            state.filter_only);
+            state.dynamic_filter, state.filter_only);
 }
 
 template<typename T>
@@ -685,7 +686,8 @@ WrittenPart WideCollector<T>::Write(const PartTarget& target) {
   }
   auto& bytes = target.encoder.bytes;
   auto& writer = target.encoder.numbers;
-  writer.Configure(NumberConfigFor(target.compression));
+  const auto config = NumberConfigFor(target.compression);
+  writer.Configure(config);
   constexpr size_t kFields = WideFields<T>::kFields;
   using Columns = std::array<std::vector<uint64_t>, kFields>;
   const auto fields = WideFields<T>::Of(_values);
@@ -699,10 +701,11 @@ WrittenPart WideCollector<T>::Write(const PartTarget& target) {
     }
     return columns;
   };
-  const auto bits_of = [&](const Columns& columns) {
+  const auto cost_of = [&](const Columns& columns, double nanos) {
     return absl::c_accumulate(
-      columns, 0.0, [&](double bits, const std::vector<uint64_t>& column) {
-        return bits + writer.Bits<uint64_t>(column, false);
+      columns, nanos * static_cast<double>(count) / config.bit_price,
+      [&](double cost, const std::vector<uint64_t>& column) {
+        return cost + writer.BitsAndReading<uint64_t>({.values = column});
       });
   };
   const double any_bits =
@@ -725,8 +728,10 @@ WrittenPart WideCollector<T>::Write(const PartTarget& target) {
   auto dictionary = FindDictionary<T>(_values);
   if (dictionary) {
     auto listed = columns_of(dictionary->entries);
-    if (writer.Bits<uint32_t>(dictionary->codes, false) + bits_of(listed) <=
-        bits_of(columns)) {
+    if (writer.BitsAndReading<uint32_t>(
+          {.values = dictionary->codes, .dense = true}) +
+          cost_of(listed, encoding::ReadNanos::kDictionary) <=
+        cost_of(columns, encoding::ReadNanos::kCut)) {
       columns = std::move(listed);
       head.dictionary = true;
     }

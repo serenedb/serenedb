@@ -80,6 +80,9 @@ class NumberWriter {
   double Bits(std::span<const U> values, bool floats);
 
   template<typename U>
+  double BitsAndReading(const NumberInput<U>& input);
+
+  template<typename U>
   void WriteGrouped(const GroupedValues<U>& grouped, const SharedIndex& index,
                     size_t rows, bool floats, Buffer& out);
 

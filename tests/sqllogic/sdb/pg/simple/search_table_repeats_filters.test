@@ -73,13 +73,13 @@ RESULT_COLLECTOR (rows=0)
                 Column Filter:
                   Column {Field: r; Check: r > 1000}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        PROJECTION (est=9830, rows=11) Projections: 42
-          PERFECT_HASH_GROUP_BY (est=9830, rows=11) Groups: #0
-            PROJECTION (est=19660, rows=1201) Projections: CAST(d AS UTINYINT)
-              TABLE_SCAN (est=19660, rows=1201) Table: rep_filter_runs; Projections: d
+        PROJECTION (est=9830, rows=54) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=9830, rows=54) Groups: #0
+            PROJECTION (est=19660, rows=324) Projections: CAST(d AS USMALLINT)
+              TABLE_SCAN (est=19660, rows=324) Table: rep_filter_runs; Projections: d
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
-                  Column {Field: d; Check: (d >= 100) AND (d <= 200)}
+                  Column {Field: d; Check: (d >= 1000) AND (d <= 40000)}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=9830, rows=112) Projections: 42
           HASH_GROUP_BY (est=9830, rows=112) Groups: #0; Counted Groups: #0
@@ -209,9 +209,9 @@ list	3	3	2082
 NULL passes	1967	1966	1933484
 NULL drops out	1266	1266	1688211
 only NULL	1	0	NULL
-entries	11	11	1650
-most entries	898	898	4036410
-guarded division	16	16	2160
+entries	54	54	850590
+most entries	699	699	1140884410
+guarded division	2	2	250
 sorted column	1500	1500	1124250
 column not read	1500	1500	1124250
 constant	1500	1500	1124250
@@ -313,7 +313,7 @@ query
 SELECT count(DISTINCT d) AS n FROM ${table}
 ----
 n
-900
+701
 
 statement ok
 SET profiling_output = '${__TEST_DIR__}/${table}_none.json'
@@ -331,7 +331,7 @@ query
 SELECT count(DISTINCT d) AS n FROM ${table} WHERE d < 1200000
 ----
 n
-450
+347
 
 statement ok
 SET profiling_output = '${__TEST_DIR__}/${table}_runs.json'
@@ -370,8 +370,8 @@ FROM '${__TEST_DIR__}/rep_filter_runs_columns.json' r, '${__TEST_DIR__}/rep_filt
 ----
 filter	runs	plain
 every	98304	98304
-none	0	0
-entries	49151	49151
+none	98304	98304
+entries	98304	98304
 runs	98304	98304
 columns	49160	49160
 

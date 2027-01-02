@@ -20,9 +20,12 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -122,6 +125,7 @@ struct Outlook {
   unsigned type_bits = 64;
   bool floats = false;
   bool dense = false;
+  std::optional<absl::FunctionRef<double()>> count_different;
 };
 
 double PlacesBits(double share) noexcept;

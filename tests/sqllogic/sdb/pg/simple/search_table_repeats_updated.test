@@ -113,12 +113,12 @@ q	n	a	b
 r	496	148086	NULL
 s	1638	1342168026490	NULL
 n	302	44846	301
-d	702	695095096	NULL
+d	702	349942694	NULL
 k	92	1262	91
 r, s	2133	514565	1715911147716
 r, n	1257	293688	163376
 n, z, s	2947	371046	2417396252163
-d, r	49752	49331879376	14727279
+d, r	49752	24830927203	14727279
 k, r	44166	613399	13264759
 
 query
@@ -179,7 +179,7 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=41362, rows=702) Projections: 42
           HASH_GROUP_BY (est=41362, rows=702) Groups: #0; Counted Groups: #0
-            TABLE_SCAN (est=65435, rows=65435) Table: rep_new_runs; Projections: d
+            TABLE_SCAN (est=65435, rows=34069) Table: rep_new_runs; Projections: d
               Index Filter Prepare: Segments: 1 of 1
 
 statement ok

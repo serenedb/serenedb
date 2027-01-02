@@ -54,6 +54,7 @@
 #include "iresearch/search/leaf/enc_buf.hpp"
 #include "iresearch/search/queries/posting_heads.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/encoding/part_bytes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/vector/array.hpp"
@@ -609,7 +610,8 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
     for (size_t block = 0; block != blocks.size(); ++block) {
       if (column.DataBlockFirstRow(block + 1) > first &&
           column.DataBlockFirstRow(block) <= last) {
-        add(blocks[block].file_offset, blocks[block].byte_size);
+        add(blocks[block].file_offset,
+            blocks[block].byte_size + irs::encoding::kReadSlack);
         add(blocks[block].source_offset, blocks[block].source_size);
         add(blocks[block].shared_offset, blocks[block].shared_size);
       }

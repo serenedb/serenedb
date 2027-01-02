@@ -114,6 +114,7 @@ struct Numbered {
   std::vector<uint32_t> places;
   std::vector<uint32_t> in_piece;
   size_t in_halves = 0;
+  std::vector<uint32_t> runs;
 
   Numbered(const Sample& sample, uint64_t least, uint64_t most)
     : places(sample.Size()) {
@@ -150,6 +151,7 @@ struct Numbered {
             table[slot] = static_cast<uint16_t>(values.size());
             values.push_back(value);
             counts.push_back(0);
+            runs.push_back(0);
             seen.push_back(0);
           }
           const uint32_t code = table[slot];
@@ -160,6 +162,7 @@ struct Numbered {
             places[row++] = code;
           } while (++i != some.size() && some[i] == value);
           counts[code] += static_cast<uint32_t>(i - from);
+          ++runs[code];
         }
       };
       const size_t half = (part.size() + 1) / 2;
@@ -190,6 +193,13 @@ struct Numbered {
     for (auto& place : places) {
       place = rank[place];
     }
+  }
+
+  double LeastDifferent() const noexcept {
+    const auto once = static_cast<double>(absl::c_count(runs, 1U));
+    const auto twice = static_cast<double>(absl::c_count(runs, 2U));
+    return static_cast<double>(values.size()) +
+           once * once / std::max(2 * twice, 1.0);
   }
 
   double Growth() const noexcept {
@@ -346,12 +356,7 @@ class Estimator {
       return;
     }
     Numbered numbered{sample, leaf.least, leaf.most};
-    const double distinct =
-      sample.share == 1
-        ? static_cast<double>(numbered.values.size())
-        : std::min(static_cast<double>(numbered.values.size()) *
-                     std::pow(1 / sample.share, numbered.Growth()),
-                   static_cast<double>(outlook.size));
+    const double distinct = Different(sample, leaf, numbered, outlook);
     const double changes =
       outlook.changes == Outlook::kUnknown ? sample.Changes() : outlook.changes;
     double best = leaf.Score(_price);
@@ -413,6 +418,42 @@ class Estimator {
     NumberKind kind;
   };
 
+  double Different(const Sample& sample, const Leaf& leaf,
+                   const Numbered& numbered, const Outlook& outlook) const {
+    constexpr double kClose = 1.3;
+    constexpr double kWorthCounting = 1.04;
+    const auto seen = static_cast<double>(numbered.values.size());
+    if (sample.share == 1) {
+      return seen;
+    }
+    const auto size = static_cast<double>(outlook.size);
+    const double growing =
+      std::min(seen * std::pow(1 / sample.share, numbered.Growth()), size);
+    if (!outlook.count_different ||
+        !_config.Allows(NumberKind::Dictionary)) {
+      return growing;
+    }
+    const double least = numbered.LeastDifferent();
+    if (growing <= kClose * least || least * 2 > size ||
+        DictionaryScore(leaf, least, size) * kWorthCounting >
+          leaf.Score(_price)) {
+      return growing;
+    }
+    return (*outlook.count_different)();
+  }
+
+  static double EntryBits(const Leaf& leaf, double distinct) noexcept {
+    const auto values = static_cast<double>(leaf.most - leaf.least) + 1;
+    return std::min(64.0, std::log2(values / distinct + 1) + 2);
+  }
+
+  double DictionaryScore(const Leaf& leaf, double distinct,
+                         double size) const noexcept {
+    return distinct * EntryBits(leaf, distinct) / size +
+           std::log2(distinct + 1) +
+           (ReadNanos::Packed(0) + ReadNanos::kDictionary) / _price;
+  }
+
   std::vector<Look> Looks(const Sample& sample, const Leaf& leaf,
                           const Numbered& numbered, double distinct,
                           double changes, const Outlook& outlook) const {
@@ -456,8 +497,7 @@ class Estimator {
              std::min(others * (among + unseen), leaf.bits + 0.3) +
              ReadNanos::Usual(others) / _price);
     }
-    const double entry =
-      std::min(64.0, std::log2(std::exp2(range) / distinct + 1) + 2);
+    const double entry = EntryBits(leaf, distinct);
     if (distinct <= size / 2) {
       double codes = std::min(std::log2(distinct + 1) + packed,
                               entropy + unseen + 0.1 + binned);

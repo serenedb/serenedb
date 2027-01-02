@@ -94,20 +94,20 @@ RESULT_COLLECTOR (rows=0)
               TABLE_SCAN (est=65536, rows=2192) Table: rep_null_runs; Projections: many
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        PROJECTION (est=41426, rows=701) Projections: 42
-          HASH_GROUP_BY (est=41426, rows=701) Groups: #0; Counted Groups: #0
-            TABLE_SCAN (est=65536, rows=65536) Table: rep_null_runs; Projections: d
+        PROJECTION (est=41426, rows=702) Projections: 42
+          HASH_GROUP_BY (est=41426, rows=702) Groups: #0; Counted Groups: #0
+            TABLE_SCAN (est=65536, rows=2808) Table: rep_null_runs; Projections: d
               Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        PROJECTION (est=41426, rows=41) Projections: 42
-          HASH_GROUP_BY (est=41426, rows=41) Groups: #0; Unread Groups: #0
+        PROJECTION (est=41426, rows=42) Projections: 42
+          HASH_GROUP_BY (est=41426, rows=42) Groups: #0; Unread Groups: #0
             TABLE_SCAN (est=65536, rows=65536) Table: rep_null_runs; Projections: wide
               Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=1, rows=2) Projections: 42
           PERFECT_HASH_GROUP_BY (est=1, rows=2) Groups: #0
-            PROJECTION (est=65536, rows=65536) Projections: CAST(same AS TINYINT)
-              TABLE_SCAN (est=65536, rows=65536) Table: rep_null_runs; Projections: same
+            PROJECTION (est=65536, rows=29911) Projections: CAST(same AS TINYINT)
+              TABLE_SCAN (est=65536, rows=29911) Table: rep_null_runs; Projections: same
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=656, rows=494) Projections: 42
@@ -136,8 +136,8 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=1557, rows=3278) Projections: 42
           PERFECT_HASH_GROUP_BY (est=1557, rows=3278) Groups: #0, #1
-            PROJECTION (est=65536, rows=65536) Projections: CAST(same AS TINYINT), CAST(r AS SMALLINT)
-              TABLE_SCAN (est=65536, rows=65536) Table: rep_null_runs; Projections: same, r
+            PROJECTION (est=65536, rows=30805) Projections: CAST(same AS TINYINT), CAST(r AS SMALLINT)
+              TABLE_SCAN (est=65536, rows=30805) Table: rep_null_runs; Projections: same, r
                 Index Filter Prepare: Segments: 1 of 1
 
 foreach columns one lead own many d wide k same none t one,r many,s lead,own,one none,t,s same,r k,own
@@ -161,7 +161,7 @@ SELECT count(DISTINCT one) AS one, count(DISTINCT lead) AS lead, count(DISTINCT 
 FROM ${table}
 ----
 one	lead	own	many	d	wide	k	same	none	t
-3277	1306	300	2185	700	40	700	1	493	1
+3277	1306	300	2185	701	41	700	1	493	1
 
 query
 SELECT (SELECT count(*) FROM generate_series(0, 4000) x(v) WHERE NOT EXISTS (SELECT 1 FROM ${table} WHERE one = v)) AS not_exists,
@@ -338,27 +338,21 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=32, rows=33) Projections: 42
           PERFECT_HASH_GROUP_BY (est=32, rows=33) Groups: #0
-            PROJECTION (est=26214, rows=64485) Projections: CAST(late AS TINYINT)
-              TABLE_SCAN (est=26214, rows=64485) Table: rep_null_parts; Projections: late
+            PROJECTION (est=131072, rows=38) Projections: CAST(late AS TINYINT)
+              TABLE_SCAN (est=131072, rows=38) Table: rep_null_parts; Projections: late
                 Index Filter Prepare: Segments: 1 of 1
-                Column Filter:
-                  Column {Field: cut; Check: cut IS NOT NULL}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=32, rows=33) Projections: 42
           PERFECT_HASH_GROUP_BY (est=32, rows=33) Groups: #0
-            PROJECTION (est=26214, rows=64485) Projections: CAST(early AS TINYINT)
-              TABLE_SCAN (est=26214, rows=64485) Table: rep_null_parts; Projections: early
+            PROJECTION (est=131072, rows=38) Projections: CAST(early AS TINYINT)
+              TABLE_SCAN (est=131072, rows=38) Table: rep_null_parts; Projections: early
                 Index Filter Prepare: Segments: 1 of 1
-                Column Filter:
-                  Column {Field: cut; Check: cut IS NOT NULL}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=32, rows=32) Projections: 42
           PERFECT_HASH_GROUP_BY (est=32, rows=32) Groups: #0
-            PROJECTION (est=26214, rows=64484) Projections: CAST(none AS TINYINT)
-              TABLE_SCAN (est=26214, rows=64484) Table: rep_null_parts; Projections: none
+            PROJECTION (est=131072, rows=36) Projections: CAST(none AS TINYINT)
+              TABLE_SCAN (est=131072, rows=36) Table: rep_null_parts; Projections: none
                 Index Filter Prepare: Segments: 1 of 1
-                Column Filter:
-                  Column {Field: cut; Check: cut IS NOT NULL}
 
 statement ok
 CREATE TABLE rep_null_blocks (id INTEGER, d DATE, r INTEGER, b BIGINT, t TEXT) WITH (compaction_interval = 0, row_group_size = 16384)

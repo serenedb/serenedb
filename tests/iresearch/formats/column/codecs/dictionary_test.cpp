@@ -307,9 +307,9 @@ TEST_F(DictionaryTest, RowsInAnyOrderComeOnceAndByEntry) {
         SCOPED_TRACE(absl::StrCat(name, ", ",
                                   magic_enum::enum_name(compression.kind), ", ",
                                   tested, ", each value once"));
+        irs::ReadContext context{opened.reader};
         irs::DistinctState distinct;
-        auto state =
-          column.InitScan(std::make_shared<irs::ReadContext>(opened.reader));
+        auto state = column.InitScan(context);
         state.distinct = &distinct;
         for (uint64_t first = 0; first < kRows; first += kRowGroup) {
           const uint64_t end = std::min<uint64_t>(first + kRowGroup, kRows);

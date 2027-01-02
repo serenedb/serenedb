@@ -45,6 +45,7 @@
 #include "iresearch/utils/encoding/number_estimate.hpp"
 #include "iresearch/utils/encoding/packed_block.hpp"
 #include "iresearch/utils/encoding/sampling.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
 
 namespace irs::encoding {
@@ -290,6 +291,22 @@ Drawn Draw(std::span<const U> values, const Facts<U>& facts, size_t pieces) {
   sample.share =
     static_cast<double>(sample.values.size()) / static_cast<double>(rows);
   return drawn;
+}
+
+template<typename U>
+double CountDifferent(std::span<const U> values) {
+  const size_t slots = std::bit_ceil(2 * values.size() + 64);
+  std::vector<uint64_t> taken(slots / 64);
+  for (const U value : values) {
+    const size_t slot = RandomPlace(value, slots);
+    taken[slot / 64] |= uint64_t{1} << slot % 64;
+  }
+  const auto free = static_cast<double>(
+    slots - absl::c_accumulate(taken, size_t{0}, [](size_t sum, uint64_t word) {
+      return sum + static_cast<size_t>(std::popcount(word));
+    }));
+  const auto all = static_cast<double>(slots);
+  return all * std::log(all / free);
 }
 
 using ClassCounts = std::array<uint16_t, kMostBins>;
@@ -650,9 +667,11 @@ struct NumberWriter::State {
     }
     auto inner = config;
     inner.off |= off;
+    const auto count = [&] { return CountDifferent(values); };
     auto drawn = Draw(values, facts, config.sampled_blocks);
     drawn.outlook.floats = input.floats;
     drawn.outlook.dense = input.dense;
+    drawn.outlook.count_different = count;
     const auto options = Estimate(drawn.sample, drawn.outlook, inner, depth);
     return config.looks_twice && depth == kDeepest
              ? WriteBest(input, facts, options, off, out)
@@ -1478,21 +1497,35 @@ struct NumberWriter::State {
   }
 
   template<typename U>
-  double Bits(std::span<const U> values, bool floats) {
-    const auto n = static_cast<double>(values.size());
-    if (values.size() < 2) {
-      return 8 * sizeof(U);
-    }
-    const auto facts = FactsOf(values);
+  Option Best(const NumberInput<U>& input) {
+    const auto values = input.values;
+    const auto facts = values.size() < 2 ? Facts<U>{} : FactsOf(values);
     if (facts.changes == 0) {
-      return 8 * sizeof(U);
+      return {
+        .kind = NumberKind::Line,
+        .bits = 8.0 * sizeof(U) /
+                static_cast<double>(std::max<size_t>(values.size(), 1)),
+        .nanos = ReadNanos::kLine,
+      };
     }
+    const auto count = [&] { return CountDifferent(values); };
     auto drawn = Draw(values, facts, config.sampled_blocks);
-    drawn.outlook.floats = floats;
-    return Estimate(drawn.sample, drawn.outlook, config, kDeepest - 1)
-             .front()
-             .bits *
-           n;
+    drawn.outlook.floats = input.floats;
+    drawn.outlook.dense = input.dense;
+    drawn.outlook.count_different = count;
+    return Estimate(drawn.sample, drawn.outlook, config, kDeepest - 1).front();
+  }
+
+  template<typename U>
+  double Bits(std::span<const U> values, bool floats) {
+    return Best<U>({.values = values, .floats = floats}).bits *
+           static_cast<double>(values.size());
+  }
+
+  template<typename U>
+  double BitsAndReading(const NumberInput<U>& input) {
+    return Best(input).Score(config.bit_price) *
+           static_cast<double>(input.values.size());
   }
 
   template<typename U>
@@ -1804,6 +1837,11 @@ double NumberWriter::Bits(std::span<const U> values, bool floats) {
 }
 
 template<typename U>
+double NumberWriter::BitsAndReading(const NumberInput<U>& input) {
+  return _state->BitsAndReading(input);
+}
+
+template<typename U>
 void NumberWriter::WriteGrouped(const GroupedValues<U>& grouped,
                                 const SharedIndex& index, size_t rows,
                                 bool floats, Buffer& out) {
@@ -1819,6 +1857,7 @@ void NumberWriter::WriteBeside(const SourceNumbers& source,
 #define IRS_NUMBER_WRITER_OF(U)                                            \
   template Written NumberWriter::Write<U>(const NumberInput<U>&, Buffer&); \
   template double NumberWriter::Bits<U>(std::span<const U>, bool);         \
+  template double NumberWriter::BitsAndReading<U>(const NumberInput<U>&);  \
   template void NumberWriter::WriteGrouped<U>(                             \
     const GroupedValues<U>&, const SharedIndex&, size_t, bool, Buffer&);   \
   template void NumberWriter::WriteBeside<U>(const SourceNumbers&,         \

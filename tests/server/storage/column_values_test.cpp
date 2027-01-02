@@ -70,6 +70,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/encoding/part_bytes.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
@@ -1859,13 +1860,15 @@ TEST_F(ColumnValuesTest, CollectedBlocksNameEachPoolOfPiecesOnce) {
     for (const auto b : read) {
       const auto& block = blocks[b];
       const auto data = absl::c_find_if(ranges, [&](const auto& range) {
-        return same(range, block.file_offset, block.byte_size);
+        return same(range, block.file_offset,
+                    block.byte_size + irs::encoding::kReadSlack);
       });
       ASSERT_NE(data, ranges.end()) << "block " << b;
       EXPECT_EQ(absl::c_count_if(ranges,
                                  [&](const auto& range) {
                                    return same(range, block.file_offset,
-                                               block.byte_size);
+                                               block.byte_size +
+                                                 irs::encoding::kReadSlack);
                                  }),
                 1)
         << "block " << b;

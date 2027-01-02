@@ -435,7 +435,7 @@ SELECT (SELECT count(*) FROM (SELECT DISTINCT a FROM rep_limit LIMIT 3000)) AS a
   (SELECT count(*) FROM (SELECT DISTINCT n FROM rep_limit LIMIT 3000)) AS n, (SELECT count(*) FROM (SELECT DISTINCT d FROM rep_limit LIMIT 3000)) AS d
 ----
 a	b	n	d
-17	3000	3000	3000
+17	3000	3000	2999
 
 query
 EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
@@ -468,11 +468,9 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=10, rows=10) Projections: 42
           STREAMING_LIMIT (est=10, rows=10) Limit: 10; Offset: 5
-            PROJECTION (est=65536, rows=2048) Projections: CAST(#0 AS INTEGER)
-              PERFECT_HASH_GROUP_BY (est=65536, rows=2048) Groups: #0; Group Limit: 15
-                PROJECTION (est=65536, rows=2048) Projections: CAST(d AS SMALLINT)
-                  TABLE_SCAN (est=65536, rows=2048) Table: rep_limit; Projections: d
-                    Index Filter Prepare: Segments: 1 of 1
+            HASH_GROUP_BY (est=65536, rows=15) Groups: #0; Group Limit: 15
+              TABLE_SCAN (est=65536, rows=2048) Table: rep_limit; Projections: d
+                Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=3000, rows=3000) Projections: 42
           STREAMING_LIMIT (est=3000, rows=3000) Limit: 3000

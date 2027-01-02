@@ -184,18 +184,35 @@ calls
 
 
 query
-SELECT nextval('raa_seq') < ANY (SELECT 12) AS one, (nextval('raa_seq'), 0) > ALL (SELECT 13, 0) AS pair, (nextval('raa_seq'), 0) <> ANY (SELECT 13, 0) AS other FROM generate_series(1, 2);
+SELECT nextval('raa_seq') < ANY (SELECT 12) AS one FROM generate_series(1, 3);
 ----
-one	pair	other
-t	f	f
-f	t	t
+one
+t
+f
+f
+
+
+query
+SELECT (nextval('raa_seq'), 0) > ALL (SELECT 14, 0) AS pair FROM generate_series(1, 2);
+----
+pair
+f
+t
+
+
+query
+SELECT (nextval('raa_seq'), 0) <> ANY (SELECT 16, 0) AS other FROM generate_series(1, 2);
+----
+other
+f
+t
 
 
 query
 SELECT currval('raa_seq') AS calls;
 ----
 calls
-16
+17
 
 
 query

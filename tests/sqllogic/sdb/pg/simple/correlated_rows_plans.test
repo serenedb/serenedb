@@ -17,9 +17,9 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM crpl_big o WHERE (a, b) IN (SELECT
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  HASH_JOIN (est=40000) Join Type: SEMI; Conditions: b = b, a = a, k = k
+  HASH_JOIN (est=40000) Join Type: SEMI; Conditions: k = k, a = #0, b = #1
     IRESEARCH_SCAN (est=200000) Table: crpl_big; Projections: k, a, b; Column Filter: (a <= 19999)
-    IRESEARCH_SCAN (est=20000) Table: crpl_small; Projections: b, a, k
+    IRESEARCH_SCAN (est=20000) Table: crpl_small; Projections: a, b, k
 
 
 query
@@ -27,7 +27,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM crpl_big WHERE (a, b) < ANY (SELEC
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  BLOCKWISE_NL_JOIN (est=2000) Join Type: INNER; Condition: "(\\"row\\"(true, a, true, b) < #2)"
+  BLOCKWISE_NL_JOIN (est=200000) Join Type: INNER; Condition: (ROW(a, b) < ROW(struct_extract(#2, 2), struct_extract(#2, 4)))
     IRESEARCH_SCAN (est=200000) Table: crpl_big; Projections: a, b
     UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0)
       PROJECTION (est=20000) Projections: "\\"row\\"(true, #0, true, #1)"
@@ -39,10 +39,10 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM crpl_big WHERE (a, b) >= ALL (SELE
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  BLOCKWISE_NL_JOIN (est=200000) Join Type: INNER; Condition: "((\\"row\\"(true, a, true, b) < \\"greatest\\"(#2, #3)) IS DISTINCT FROM true)"
+  BLOCKWISE_NL_JOIN (est=200000) Join Type: INNER; Condition: (((#2 > 0) IS DISTINCT FROM true) OR (NOT (NOT (ROW(a, b) >= ROW(struct_extract(#3, 1), struct_extract(#3, 2))))))
     IRESEARCH_SCAN (est=200000) Table: crpl_big; Projections: a, b
-    UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0), max(#0) FILTER (WHERE #1) Filter: #1
-      PROJECTION (est=20000) Projections: "\\"row\\"(true, #0, true, #1), ((#0 IS NULL) OR (#1 IS NULL))"
+    UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), max(#0)
+      PROJECTION (est=20000) Projections: "\\"row\\"(#0, #1)"
         IRESEARCH_SCAN (est=20000) Table: crpl_small; Projections: b, a
 
 
@@ -51,7 +51,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM crpl_big WHERE (a, b) <> ANY (SELE
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  BLOCKWISE_NL_JOIN (est=200000) Join Type: INNER; Condition: ((a != #2) OR (a != #3) OR (b != #4) OR (b != #5))
+  BLOCKWISE_NL_JOIN (est=200000) Join Type: INNER; Condition: ((NOT (a BETWEEN #2 AND #3)) OR (NOT (b BETWEEN #4 AND #5)))
     IRESEARCH_SCAN (est=200000) Table: crpl_big; Projections: a, b
     COLUMN_DATA_SCAN (est=1)
 

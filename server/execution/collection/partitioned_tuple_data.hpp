@@ -26,6 +26,7 @@ struct PartitionedTupleDataAppendState {
   std::vector<TupleDataCursor> cursors;
   std::vector<TupleDataPinState> partition_pin_states;
   std::vector<idx_t> advanced_partitions;
+  std::vector<TupleDataOpenBlocks> open_blocks;
   TupleDataChunkState chunk_state;
 
   //! Utility Vector for when repartitioning and copying rows straight from one

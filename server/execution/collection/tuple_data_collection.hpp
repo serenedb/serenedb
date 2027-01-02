@@ -23,6 +23,7 @@ namespace duckdb {
 class TaskScheduler;
 
 class TupleDataAllocator;
+struct TupleDataOpenBlocks;
 struct TupleDataScatterFunction;
 struct TupleDataGatherFunction;
 
@@ -176,7 +177,7 @@ class TupleDataCollection {
   void TakeRows(TupleDataAppendState& append_state, idx_t count);
   void CommitCursor(TupleDataCursor& cursor);
   void AdvanceCursor(TupleDataPinState& pin_state, TupleDataCursor& cursor,
-                     idx_t heap_size);
+                     idx_t heap_size, TupleDataOpenBlocks* open = nullptr);
   void ReleasePreviousBlocks(TupleDataPinState& pin_state);
   void FinishAppend(TupleDataPinState& pin_state, TupleDataCursor& cursor);
   void FinishAppend(TupleDataAppendState& append_state) {

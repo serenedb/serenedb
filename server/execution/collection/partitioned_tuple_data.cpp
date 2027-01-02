@@ -14,6 +14,7 @@
 #include <absl/cleanup/cleanup.h>
 
 #include <array>
+#include <cstdlib>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
@@ -65,6 +66,12 @@ void PartitionedTupleData::InitializeAppendState(
   }
   state.cursors.assign(num_partitions, TupleDataCursor());
   state.advanced_partitions.clear();
+  static const bool shares = std::getenv("SIX_SHARE");
+  state.open_blocks.clear();
+  if (shares && num_partitions == 64 &&
+      properties == TupleDataPinProperties::KEEP_EVERYTHING_PINNED) {
+    state.open_blocks.resize(num_partitions / TupleDataOpenBlocks::SHARED_BY);
+  }
 
   if (state.chunk_state.column_ids.empty()) {
     auto column_count = layout.ColumnCount();
@@ -253,6 +260,9 @@ void PartitionedTupleData::FlushAppendState(
     FinishAppend(state, partition_index);
   }
   state.advanced_partitions.clear();
+  const auto open_blocks = state.open_blocks.size();
+  state.open_blocks.clear();
+  state.open_blocks.resize(open_blocks);
 }
 
 void PartitionedTupleData::FinishAppend(PartitionedTupleDataAppendState& state,
@@ -267,7 +277,10 @@ void PartitionedTupleData::AdvanceCursor(PartitionedTupleDataAppendState& state,
                                          const idx_t heap_size) {
   auto& pin_state = state.partition_pin_states[partition_index];
   partitions[partition_index]->AdvanceCursor(
-    pin_state, state.cursors[partition_index], heap_size);
+    pin_state, state.cursors[partition_index], heap_size,
+    state.open_blocks.empty()
+      ? nullptr
+      : &state.open_blocks[partition_index / TupleDataOpenBlocks::SHARED_BY]);
   if (pin_state.properties == TupleDataPinProperties::UNPIN_AFTER_DONE) {
     state.advanced_partitions.push_back(partition_index);
   }

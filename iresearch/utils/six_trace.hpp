@@ -83,6 +83,8 @@ inline void Note(const char* name, uint32_t kind, int64_t arg = 0) {
   e.wall = Nanos(CLOCK_MONOTONIC);
 }
 
+inline thread_local int64_t blocks_made = 0;
+
 struct Scope {
   explicit Scope(const char* name, int64_t arg = 0) : name{name} {
     Note(name, 0, arg);

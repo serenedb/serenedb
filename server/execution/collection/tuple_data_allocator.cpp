@@ -11,7 +11,10 @@
 
 #include "server/execution/collection/tuple_data_allocator.hpp"
 
+#include "iresearch/utils/six_trace.hpp"
+
 #include <cstdlib>
+#include <string_view>
 
 #include <absl/cleanup/cleanup.h>
 
@@ -32,6 +35,14 @@ TupleDataBlock::TupleDataBlock(TupleDataBlock&& other) noexcept : size(0) {
   std::swap(handle, other.handle);
   std::swap(capacity, other.capacity);
   std::swap(size, other.size);
+  std::swap(begin, other.begin);
+  std::swap(shared, other.shared);
+}
+
+void TupleDataBlock::DestroyUponUnpin() {
+  if (handle && !shared) {
+    handle->GetMemory().SetDestroyBufferUpon(DestroyBufferUpon::UNPIN);
+  }
 }
 
 void TupleDataAllocator::SetDestroyBufferUponUnpin() {
@@ -57,10 +68,7 @@ void TupleDataAllocator::DestroyRowBlocks(const idx_t row_block_begin,
   }
   for (idx_t block_idx = row_block_begin; block_idx < row_block_end;
        block_idx++) {
-    auto& block = row_blocks[block_idx];
-    if (block.handle) {
-      block.handle->GetMemory().SetDestroyBufferUpon(DestroyBufferUpon::UNPIN);
-    }
+    row_blocks[block_idx].DestroyUponUnpin();
   }
 }
 
@@ -72,10 +80,7 @@ void TupleDataAllocator::DestroyHeapBlocks(const idx_t heap_block_begin,
   }
   for (idx_t block_idx = heap_block_begin; block_idx < heap_block_end;
        block_idx++) {
-    auto& block = heap_blocks[block_idx];
-    if (block.handle) {
-      block.handle->GetMemory().SetDestroyBufferUpon(DestroyBufferUpon::UNPIN);
-    }
+    heap_blocks[block_idx].DestroyUponUnpin();
   }
 }
 
@@ -88,10 +93,10 @@ Allocator& TupleDataAllocator::GetAllocator() {
 idx_t TupleDataAllocator::GetBlockAllocationSize() const {
   idx_t result = 0;
   for (const auto& block : row_blocks) {
-    result += block.capacity;
+    result += block.capacity - block.begin;
   }
   for (const auto& block : heap_blocks) {
-    result += block.capacity;
+    result += block.capacity - block.begin;
   }
   return result;
 }
@@ -162,12 +167,16 @@ idx_t TupleDataAllocator::CommitCursor(TupleDataSegment& segment,
     }
     part->total_heap_size += heap_size;
     heap_block.size += heap_size;
-    heap_block.handle->GetMemory().SetUsedSize(heap_block.size);
+    if (!heap_block.shared) {
+      heap_block.handle->GetMemory().SetUsedSize(heap_block.size);
+    }
   }
   part->count += NumericCast<uint32_t>(count);
   chunk.count += count;
   row_block.size += count * row_width;
-  row_block.handle->GetMemory().SetUsedSize(row_block.size);
+  if (!row_block.shared) {
+    row_block.handle->GetMemory().SetUsedSize(row_block.size);
+  }
   segment.count += count;
   segment.data_size += count * row_width + heap_size;
   cursor.rows.committed_end = cursor.rows.next;
@@ -191,7 +200,8 @@ static idx_t SixBlockSize(const idx_t full, const size_t blocks) {
 void TupleDataAllocator::AdvanceCursor(TupleDataSegment& segment,
                                        TupleDataPinState& pin_state,
                                        TupleDataCursor& cursor,
-                                       const idx_t heap_size) {
+                                       const idx_t heap_size,
+                                       TupleDataOpenBlocks* open) {
   D_ASSERT(this == segment.allocator.get());
   D_ASSERT(cursor.UncommittedBytes() == 0);
   if (cursor.rows.next == cursor.rows.limit) {
@@ -201,7 +211,8 @@ void TupleDataAllocator::AdvanceCursor(TupleDataSegment& segment,
       CreateBlock(row_blocks, segment.pinned_row_handles, pin_state.row_handles,
                   SixBlockSize(buffer_manager.GetBlockSize(),
                                partition_index.IsValid() ? row_blocks.size()
-                                                         : 99));
+                                                         : 99),
+                  row_width, open ? &open->rows : nullptr);
     }
     const auto& row_block = row_blocks.back();
     const auto& chunks = segment.chunks;
@@ -225,7 +236,8 @@ void TupleDataAllocator::AdvanceCursor(TupleDataSegment& segment,
                                         partition_index.IsValid()
                                           ? heap_blocks.size()
                                           : 99),
-                           heap_size));
+                           heap_size),
+                  heap_size, open ? &open->heap : nullptr);
     }
     const auto& heap_block = heap_blocks.back();
     const auto block =
@@ -660,8 +672,7 @@ void TupleDataAllocator::ReleaseOrStoreHandlesInternal(
           break;
         case TupleDataPinProperties::DESTROY_AFTER_DONE:
           // Prevent it from being added to the eviction queue
-          blocks[block_id].handle->GetMemory().SetDestroyBufferUpon(
-            DestroyBufferUpon::UNPIN);
+          blocks[block_id].DestroyUponUnpin();
           // Destroy
           blocks[block_id].handle.reset();
           break;
@@ -680,8 +691,40 @@ void TupleDataAllocator::ReleaseOrStoreHandlesInternal(
 
 void TupleDataAllocator::CreateBlock(arena_vector<TupleDataBlock>& blocks,
                                      arena_vector<BufferHandle>& pinned_handles,
-                                     buffer_handle_map_t& handles, idx_t size) {
+                                     buffer_handle_map_t& handles, idx_t size,
+                                     const idx_t needed,
+                                     TupleDataOpenBlock* open) {
+  static const bool quarters = [] {
+    const char* mode = std::getenv("SIX_SHARE");
+    return mode && std::string_view{mode} == "2";
+  }();
+  const auto full = buffer_manager.GetBlockSize();
+  const auto part =
+    AlignValueFloor<idx_t>(full / TupleDataOpenBlocks::SHARED_BY);
+  if (open && needed <= part) {
+    if (quarters) {
+      size = part;
+    } else {
+      if (!open->handle.IsValid() || open->used + part > full) {
+        open->handle = buffer_manager.Allocate(context, tag, full, false);
+        ++six::blocks_made;
+        open->handle.GetBlockHandle()->GetMemory().SetEvictionQueueIndex(
+          RadixPartitioning::RadixBits(partition_index.GetIndex()));
+        open->used = 0;
+      }
+      auto& block = blocks.emplace_back(open->handle.GetBlockHandle(),
+                                        open->used + part);
+      block.begin = block.size = open->used;
+      block.shared = true;
+      open->used += part;
+      pinned_handles.resize(blocks.size());
+      handles.emplace(NumericCast<uint32_t>(blocks.size() - 1),
+                      buffer_manager.Pin(context, block.handle));
+      return;
+    }
+  }
   auto buffer_handle = buffer_manager.Allocate(context, tag, size, false);
+  ++six::blocks_made;
   auto block_handle = buffer_handle.GetBlockHandle();
   if (partition_index.IsValid()) {
     block_handle->GetMemory().SetEvictionQueueIndex(

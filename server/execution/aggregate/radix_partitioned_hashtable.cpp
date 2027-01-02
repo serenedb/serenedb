@@ -2334,6 +2334,9 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
   }
   const six::Scope scope{
     "combine", static_cast<int64_t>(lstate.ht->GetMaterializedCount())};
+  absl::Cleanup note_blocks = [] {
+    six::Note("blocks", 2, std::exchange(six::blocks_made, 0));
+  };
   if (auto pruning = gstate.Pruning(); pruning && pruning->Samples()) {
     pruning->Sample(*lstate.ht);
   }

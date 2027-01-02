@@ -233,13 +233,13 @@ void OpenFinder(ScanGlobalState& g, ColScanLocalState& l, uint32_t seg) {
     return;
   }
   const auto& segment = g.reader[seg];
+  finder.scanner.reset();
   OpenSegment(g, seg, finder.segment);
   FindFields(g, seg, g.ahead_projections, finder.segment.projections);
   ClassifySegmentColFilters(segment, g, g.col_filters, finder.states,
                             finder.segment.filters);
   BuildRowGroupChecks(g, segment, finder.segment.filters.active,
                       *g.client_context, finder.states, finder.segment.checks);
-  finder.scanner.reset();
   finder.mask = irs::MakeGenericDocsMask(segment);
 }
 

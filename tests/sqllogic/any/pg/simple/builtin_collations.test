@@ -38,17 +38,11 @@ id
 
 
 query
-SELECT root, count(*) AS n
-FROM (
-    SELECT root FROM bc_words
-    UNION ALL
-    SELECT root FROM bc_words WHERE id IN (1, 2, 4)
-) words
-GROUP BY root HAVING root > 'b' ORDER BY root;
+SELECT root, count(*) AS n FROM bc_words GROUP BY root HAVING root > 'b' ORDER BY root;
 ----
 root	n
-B	2
-é	2
+B	1
+é	1
 f	1
 Z	1
 

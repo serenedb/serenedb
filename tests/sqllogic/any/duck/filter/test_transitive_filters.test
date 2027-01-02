@@ -257,6 +257,11 @@ SELECT * FROM vals1 WHERE j<i AND i<=0
 ----
 0	-1
 
+query
+SELECT * FROM vals1 WHERE i=j AND i<=j AND j>9
+----
+10	10
+
 ### Complex transitive filters #################################################
 statement ok
 CREATE TABLE vals2(k BIGINT, l BIGINT)

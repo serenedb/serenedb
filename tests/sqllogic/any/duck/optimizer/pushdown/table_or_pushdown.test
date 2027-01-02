@@ -56,6 +56,30 @@ c1
 statement ok
 SELECT * FROM t0 WHERE ((t0.c1 = NULL) OR (NOT NULL) OR (t0.c1 = 1));
 
+statement ok
+SET disabled_optimizers = 'expression_rewriter';
+
+statement ok
+PREPARE compared AS
+SELECT 'same' AS kind, c1 FROM t0 WHERE c1 IS NOT DISTINCT FROM $1 OR c1 < 0
+UNION ALL SELECT 'other', c1 FROM t0 WHERE c1 IS DISTINCT FROM $1 OR c1 > 2
+UNION ALL SELECT 'equal', c1 FROM t0 WHERE c1 = $1 OR c1 > 1;
+
+query rowsort
+EXECUTE compared(NULL);
+----
+kind	c1
+equal	2
+equal	2
+other	0
+other	1
+other	2
+other	2
+same	NULL
+
+statement ok
+RESET disabled_optimizers;
+
 query
 select * from t0 where (NULL OR cast(t0.c1 as bool)) order by all;
 ----

@@ -33,7 +33,7 @@ PartitionedTupleData::PartitionedTupleData(
   BufferManager& buffer_manager_p,
   std::shared_ptr<TupleDataLayout> layout_ptr_p, const MemoryTag tag_p,
   const idx_t radix_bits_p, const idx_t hash_col_idx_p, QueryContext context_p,
-  const idx_t skip_bits_p)
+  const idx_t skip_bits_p, const bool shares_blocks_p)
   : buffer_manager(buffer_manager_p),
     context(context_p),
     stl_allocator(
@@ -43,7 +43,8 @@ PartitionedTupleData::PartitionedTupleData(
     tag(tag_p),
     radix_bits(radix_bits_p),
     hash_col_idx(hash_col_idx_p),
-    skip_bits(skip_bits_p) {
+    skip_bits(skip_bits_p),
+    shares_blocks(shares_blocks_p) {
   D_ASSERT(radix_bits + skip_bits <= RadixPartitioning::MAX_RADIX_BITS);
   D_ASSERT(hash_col_idx < layout.GetTypes().size());
   const auto num_partitions = RadixPartitioning::NumberOfPartitions(radix_bits);
@@ -57,10 +58,19 @@ void PartitionedTupleData::InitializeAppendState(
   PartitionedTupleDataAppendState& state,
   const TupleDataPinProperties properties) const {
   const auto num_partitions = RadixPartitioning::NumberOfPartitions(radix_bits);
+  static constexpr idx_t MOST_OWN_BLOCKS = 16;
+  const auto shares = shares_blocks && num_partitions > MOST_OWN_BLOCKS;
+  state.open_blocks.clear();
+  state.open_blocks.resize(
+    shares ? num_partitions / TupleDataOpenBlocks::PARTITIONS : 0);
   state.partition_pin_states.resize(num_partitions);
-  for (auto& pin_state : state.partition_pin_states) {
+  for (idx_t i = 0; i < num_partitions; i++) {
+    auto& pin_state = state.partition_pin_states[i];
     pin_state.row_handles.clear();
     pin_state.heap_handles.clear();
+    pin_state.open_blocks =
+      shares ? &state.open_blocks[i / TupleDataOpenBlocks::PARTITIONS]
+             : nullptr;
     pin_state.properties = properties;
   }
   state.cursors.assign(num_partitions, TupleDataCursor());

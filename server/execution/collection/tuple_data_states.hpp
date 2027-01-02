@@ -76,9 +76,22 @@ class buffer_handle_map_t {
   std::vector<std::pair<uint32_t, BufferHandle>> handles;
 };
 
+struct TupleDataOpenBlock {
+  std::shared_ptr<BlockHandle> handle;
+  idx_t room = 0;
+};
+
+struct TupleDataOpenBlocks {
+  static constexpr idx_t PARTITIONS = 4;
+
+  TupleDataOpenBlock rows;
+  TupleDataOpenBlock heap;
+};
+
 struct TupleDataPinState {
   buffer_handle_map_t row_handles;
   buffer_handle_map_t heap_handles;
+  optional_ptr<TupleDataOpenBlocks> open_blocks;
   TupleDataPinProperties properties = TupleDataPinProperties::INVALID;
 
   void Reset() {

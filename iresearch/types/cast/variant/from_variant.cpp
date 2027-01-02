@@ -414,6 +414,9 @@ class FromVariantCast {
 
   void ConvertOthers(Vector& result, const VariantValues& source,
                      std::vector<uint32_t>& others, ValidityMask& converted) {
+    if (others.empty()) {
+      return;
+    }
     if (result.GetType().id() == LogicalTypeId::VARCHAR) {
       VariantTextWriter writer(client);
       for (const auto i : others) {

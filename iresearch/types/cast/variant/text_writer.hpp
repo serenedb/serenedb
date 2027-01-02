@@ -84,7 +84,8 @@ class VariantTextWriter {
     bool is_number = type.IsNumeric();
     idx_t count = 0;
     irs::ScratchVector<data_t> values;
-    std::optional<Vector> texts;
+    std::optional<Vector> cast;
+    const string_t* texts = nullptr;
   };
 
   struct Container {

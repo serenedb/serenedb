@@ -63,21 +63,21 @@ uint32_t VariantTextWriter::AddLeaves(LogicalType type) {
 void VariantTextWriter::CastLeaves() {
   for (auto& group : leaves) {
     Vector values(group.type, group.values.data(), group.count);
-    auto& texts = group.texts.emplace(LogicalType::VARCHAR, group.count);
+    auto& texts = group.cast.emplace(LogicalType::VARCHAR, group.count);
     if (client) {
       VectorOperations::Cast(*client, values, texts, group.count);
     } else {
       VectorOperations::DefaultCast(values, texts, group.count);
     }
     texts.Flatten();
+    group.texts = FlatVector::GetData<string_t>(texts);
   }
 }
 
 const string_t& VariantTextWriter::TextOf(Piece piece) const {
   return piece.kind == TEXT
            ? strings[piece.index]
-           : FlatVector::GetData<string_t>(
-               *leaves[piece.kind - FIRST_LEAVES].texts)[piece.index];
+           : leaves[piece.kind - FIRST_LEAVES].texts[piece.index];
 }
 
 idx_t VariantTextWriter::MaxLength(std::span<const Piece> row) const {

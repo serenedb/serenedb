@@ -117,6 +117,27 @@ id	found	below
 
 
 query
+SELECT list_transform([[1, 2], [3, NULL], [], NULL], lambda xs: 2 = ANY (xs)) AS found,
+       list_transform([[1, 2], [3, NULL], [], NULL], lambda xs: NULL <> ALL (xs)) AS absent;
+----
+found	absent
+{t,NULL,f,NULL}	{NULL,NULL,t,NULL}
+
+
+query
+SELECT i, try(i::int = ANY (nums)) AS found, try(i::int <> ALL (nums)) AS absent
+FROM (VALUES ('3', [1, 2, 3]), ('bad', [1, 2, 3]), ('2', [1, NULL]), ('1', []), (NULL, [1])) AS t(i, nums)
+ORDER BY i NULLS LAST;
+----
+i	found	absent
+1	f	t
+2	NULL	NULL
+3	t	f
+bad	NULL	NULL
+NULL	NULL	NULL
+
+
+query
 SELECT id, CASE WHEN id > 1 THEN 1 / (id - 1) = ANY (nums) END AS guarded FROM aop_items WHERE id < 4 ORDER BY id;
 ----
 id	guarded

@@ -1,0 +1,42 @@
+statement error
+SELECT list_extract([1, 2], lambda x: x);
+----
+db error: ERROR: This scalar function does not support lambdas!
+
+
+statement error
+SELECT list_transform(lambda x: x);
+----
+db error: ERROR: This scalar function requires a lambda expression!
+
+
+statement error
+SELECT list_transform(lambda x: x + 1, [1]);
+----
+db error: ERROR: This scalar function requires a lambda expression!
+
+
+statement error
+SELECT list_transform(missing, lambda x: x + 1);
+----
+db error: ERROR: Referenced column "missing" was not found because the FROM clause is missing
+
+
+statement error
+SELECT list_reduce([1, 2], lambda x, y: x + y, missing);
+----
+db error: ERROR: Referenced column "missing" was not found because the FROM clause is missing
+
+
+statement error
+SELECT list_transform([1], lambda x: x, lambda y: y);
+----
+db error: ERROR: No function matches the given name and argument types: 'list_transform(list_value(1), (lambda x: x), (lambda y: y))'. You might need to add explicit type casts.
+
+
+statement error
+SELECT list_transform([1], lambda x: x, 1);
+----
+db error: ERROR: No function matches the given name and argument types 'list_transform(INTEGER[], LAMBDA, INTEGER_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	list_transform(list ANY[], lambda LAMBDA) -> ANY[]

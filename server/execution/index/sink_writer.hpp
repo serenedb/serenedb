@@ -318,7 +318,7 @@ std::unique_ptr<SearchSinkInsertBaseImpl> MakeTableSink(
 void WriteChunkToSearchSink(SearchSinkInsertBaseImpl& sink,
                             duckdb::DataChunk& chunk,
                             std::span<const ColumnId> column_ids,
-                            std::span<const ColumnId> copied = {},
+                            std::span<const uint8_t> copied_slots = {},
                             bool index = true);
 
 }  // namespace sdb::connector

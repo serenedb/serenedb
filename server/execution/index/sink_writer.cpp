@@ -1037,13 +1037,14 @@ std::unique_ptr<SearchSinkInsertBaseImpl> MakeTableSink(
 void WriteChunkToSearchSink(SearchSinkInsertBaseImpl& sink,
                             duckdb::DataChunk& chunk,
                             std::span<const ColumnId> column_ids,
-                            std::span<const ColumnId> copied, bool index) {
+                            std::span<const uint8_t> copied_slots, bool index) {
+  SDB_ASSERT(copied_slots.empty() || copied_slots.size() == column_ids.size());
   const auto num_rows = chunk.size();
   sink.InitImpl(num_rows);
   for (size_t col = 0; col < column_ids.size(); ++col) {
     const auto& vec = chunk.data[col];
     const auto& type = vec.GetType();
-    if (!absl::c_linear_search(copied, column_ids[col])) {
+    if (copied_slots.empty() || !copied_slots[col]) {
       sink.AppendToColumn(column_ids[col], type, vec, num_rows);
     }
     if (!index) {

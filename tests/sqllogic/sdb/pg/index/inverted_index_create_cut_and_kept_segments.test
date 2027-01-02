@@ -114,3 +114,20 @@ SELECT (SELECT (stats(v)).approx_unique::BIGINT FROM ckd LIMIT 1) AS rebuilt,
 ----
 rebuilt	written
 12	12
+
+statement ok
+CREATE TABLE ckm WITH (compaction_interval = 0) AS
+SELECT i AS v, i + 1 AS a, i + 2 AS b, i + 3 AS c, i + 4 AS d, i + 6 AS f
+FROM range(5000) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ckm
+
+statement ok
+CREATE INDEX ckm_idx ON ckm USING inverted ((a + c + f)) INCLUDE (v included (distinct = 'exact'))
+
+query
+SELECT v, a, b, c, d, f FROM ckm WHERE a + c + f = 6154
+----
+v	a	b	c	d	f
+2048	2049	2050	2051	2052	2054

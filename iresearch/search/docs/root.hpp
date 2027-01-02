@@ -41,6 +41,7 @@ struct Root {
   virtual ~Root() = default;
 
   virtual uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* out) = 0;
+  virtual doc_id_t SkipTo(doc_id_t min, doc_id_t max) = 0;
 };
 
 }  // namespace irs::docs

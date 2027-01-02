@@ -27,6 +27,7 @@
 
 #include <functional>
 #include <limits>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -222,7 +223,9 @@ class Filter;
 
 struct DoubtfulDocs {
   const Filter* filter;
+  const QueryBuilder* found;
   QueryBuilder::ptr docs;
+  std::optional<uint64_t> certain;
   const QueryBuilder* marked_in;
   double cost_to_open;
   double cost_of_fetch;

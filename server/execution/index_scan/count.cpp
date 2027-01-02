@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <utility>
 
@@ -41,6 +43,40 @@ uint64_t ClaimCounted(ScanGlobalState& g) {
   return take;
 }
 
+const irs::DoubtfulDocs* OnlyDoubt(const ScanGlobalState& g,
+                                   const CountLocalState& l,
+                                   const irs::QueryBuilder& found) {
+  const auto& segment = g.segments[l.unit.seg];
+  const auto& active = l.seg_cls.active;
+  if (segment.skips || active.size() != 1 || !active.front().source) {
+    return nullptr;
+  }
+  const auto rows =
+    absl::c_find_if(segment.doubtful, [&](const irs::DoubtfulDocs& own) {
+      return own.filter == active.front().source && own.found == &found &&
+             own.docs && own.certain;
+    });
+  return rows != segment.doubtful.end() ? &*rows : nullptr;
+}
+
+void StartSegment(ScanGlobalState& g, CountLocalState& l) {
+  const auto seg = l.unit.seg;
+  l.root.reset();
+  l.certain = 0;
+  const auto& query = EnsureSegmentQuery(g, &l, seg);
+  const auto* const doubt = OnlyDoubt(g, l, query);
+  if (doubt) {
+    l.certain = *doubt->certain;
+    l.seg_cls.active.front().doubtful = nullptr;
+  }
+  auto* table = BeginVerify(l.col_verify, g.reader[seg], g, l);
+  l.root = irs::count::MakeRoot(
+    query, {.table = table, .span = g.UnitSpan(l.unit), .partial = true},
+    doubt ? doubt->docs.get() : nullptr);
+  EnsurePlanned(l.root != nullptr);
+  l.root_seg = seg;
+}
+
 uint64_t CountUnit(ScanGlobalState& g, CountLocalState& l) {
   const auto& unit = l.unit;
   const auto& sub = g.reader[unit.seg];
@@ -50,17 +86,30 @@ uint64_t CountUnit(ScanGlobalState& g, CountLocalState& l) {
   }
   const auto range = g.RangeOf(unit);
   if (!l.root || l.root_seg != unit.seg || range.begin < l.root_end) {
-    l.root.reset();
-    const auto& seg_query = EnsureSegmentQuery(g, &l, unit.seg);
-    auto* table = BeginVerify(l.col_verify, sub, g, l);
-    l.root = irs::count::MakeRoot(
-      seg_query, {.table = table, .span = g.UnitSpan(unit), .partial = true});
-    EnsurePlanned(l.root != nullptr);
-    l.root_seg = unit.seg;
+    StartSegment(g, l);
   }
   l.root_end = range.end;
-  const auto counted = l.root->Run(range.begin, range.end);
-  return counted + l.root->Finish();
+  auto& segment = g.segments[unit.seg];
+  const auto is_first = [&] {
+    return !segment.is_counted.exchange(true, std::memory_order_relaxed);
+  };
+  const auto count = [&](irs::doc_id_t begin, irs::doc_id_t end) {
+    const auto counted = l.root->Run(begin, end);
+    return counted + l.root->Finish();
+  };
+  if (l.root->KnowsWhole() && !segment.skips) {
+    const auto counted =
+      is_first() ? count(irs::doc_limits::kMin, irs::doc_limits::kEOF) : 0;
+    if (g.profile && l.finds_certain) {
+      g.profile->AddCertain(counted);
+    }
+    return counted;
+  }
+  const auto certain = l.certain != 0 && is_first() ? l.certain : 0;
+  if (g.profile) {
+    g.profile->AddCertain(certain);
+  }
+  return certain + count(range.begin, range.end);
 }
 
 }  // namespace

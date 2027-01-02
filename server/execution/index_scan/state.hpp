@@ -421,6 +421,7 @@ struct ScanSegment {
   std::optional<irs::detail::SegmentFolds> folds;
   std::vector<irs::DoubtfulDocs> doubtful;
   NearestDocs nearest;
+  std::atomic_bool is_counted = false;
   bool skips = false;
   bool split = false;
   bool planned = false;
@@ -734,6 +735,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   bool has_unit = false;
   bool units_exhausted = false;
   bool sample_seeded = false;
+  bool finds_certain = false;
   ScanUnit unit;
   uint64_t batch = 0;
   uint64_t rg_units = 0;
@@ -756,6 +758,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   std::vector<duckdb::FileRange> ahead_extents;
 
   void Classify(ScanGlobalState& g, uint32_t seg);
+  void LeaveOutCertain(const ScanGlobalState& g, uint32_t seg);
 
   virtual void ReleasePlans() {}
 };
@@ -782,6 +785,7 @@ struct CountLocalState final : public ScanLocalState {
   uint64_t to_emit = 0;
   ColFilterVerify col_verify;
   irs::count::Root::ptr root;
+  uint64_t certain = 0;
   uint32_t root_seg = std::numeric_limits<uint32_t>::max();
   irs::doc_id_t root_end = 0;
 };

@@ -81,6 +81,15 @@ class BooleanWindow : public Root,
     return Slow(begin, end, out);
   }
 
+  doc_id_t SkipTo(doc_id_t min, doc_id_t) final {
+    if constexpr (kBatches) {
+      if (_at != _size) {
+        return std::max(min, _found[_at]);
+      }
+    }
+    return std::max(min, Next());
+  }
+
  private:
   IRS_NO_INLINE uint32_t Drain(doc_id_t begin, doc_id_t end,
                                doc_id_t* IRS_RESTRICT out) {

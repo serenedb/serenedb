@@ -296,6 +296,9 @@ void JointFold::Join(doc_id_t docs_count, const FoldSplit& split,
     }
     docs.Flush(split.ranges);
   });
+  if (_parts.Failed()) {
+    return;
+  }
   _fills.Join(split.ranges, split.ranges, [&](auto&& next) {
     uint32_t count = 1;
     for (auto at = next(count); at < split.ranges; at = next(count)) {

@@ -91,7 +91,7 @@ void Wanted(benchmark::State& state, StoredCells::Space space,
     };
     auto cover = search->Cover(*region, {.points_only = false}, count_rows);
     cover.Refine(*region, count_rows);
-    ranges += std::move(cover).Take().size();
+    ranges += std::move(cover).Take(/*by_key=*/false).size();
   }
   benchmark::DoNotOptimize(ranges);
 }

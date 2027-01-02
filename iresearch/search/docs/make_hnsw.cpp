@@ -23,44 +23,20 @@
 #include <vector>
 
 #include "iresearch/search/docs/family.hpp"
+#include "iresearch/search/docs/listed.hpp"
 #include "iresearch/search/docs/make.hpp"
 #include "iresearch/search/queries/hnsw.hpp"
-#include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/containers/fixed.hpp"
 
 namespace irs::docs {
-namespace {
-
-class HnswHits : public Root {
- public:
-  explicit HnswHits(std::vector<ScoreDoc>&& hits)
-    : _hits{hits.size(),
-            [&](ScoreDoc& slot, size_t i) noexcept { slot = hits[i]; }} {}
-
-  uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* IRS_RESTRICT out) final {
-    uint32_t n = 0;
-    for (; _pos != _hits.size(); ++_pos) {
-      const auto doc = _hits[_pos].doc;
-      if (doc >= max) {
-        break;
-      }
-      if (doc < min) {
-        continue;
-      }
-      out[n++] = doc;
-    }
-    return n;
-  }
-
- private:
-  containers::Fixed<ScoreDoc> _hits;
-  size_t _pos = 0;
-};
-
-}  // namespace
 
 Root::ptr Family::Make(const HnswQuery& query, const Context&) {
-  return std::make_unique<HnswHits>(query.RunSearch());
+  const auto hits = query.RunSearch();
+  std::vector<doc_id_t> docs;
+  docs.reserve(hits.size());
+  for (const auto& hit : hits) {
+    docs.push_back(hit.doc);
+  }
+  return std::make_unique<Listed<std::vector<doc_id_t>>>(std::move(docs));
 }
 
 }  // namespace irs::docs

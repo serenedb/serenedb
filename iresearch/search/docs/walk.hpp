@@ -36,11 +36,32 @@ class Walk : public Root {
   explicit Walk(Args&&... args) : _node{std::forward<Args>(args)...} {}
 
   uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* IRS_RESTRICT out) final {
-    return lead::GatherAll(_node, min, max, out);
+    const auto found = _found;
+    if (found < min) {
+      return lead::GatherAll(_node, min, max, out);
+    }
+    if (found >= max) {
+      return 0;
+    }
+    _found = doc_limits::kInvalid;
+    *out = found;
+    return 1 + lead::GatherAll(_node, found + 1, max, out + 1);
+  }
+
+  doc_id_t SkipTo(doc_id_t min, doc_id_t max) final {
+    if (_found < min) {
+      const auto found = lead::SeekBelow(_node, min, max);
+      if (found >= max) {
+        return found;
+      }
+      _found = found;
+    }
+    return _found;
   }
 
  private:
   Node _node;
+  doc_id_t _found = doc_limits::kInvalid;
 };
 
 }  // namespace irs::docs

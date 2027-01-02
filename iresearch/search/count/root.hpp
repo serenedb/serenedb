@@ -46,6 +46,8 @@ struct Root {
   virtual uint64_t Run(doc_id_t min, doc_id_t max) = 0;
 
   virtual uint64_t Finish() { return 0; }
+
+  virtual bool KnowsWhole() const noexcept { return false; }
 };
 
 }  // namespace irs::count

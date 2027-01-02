@@ -65,6 +65,25 @@ class BooleanBitset : public Root {
     return end - out;
   }
 
+  doc_id_t SkipTo(doc_id_t min, doc_id_t max) final {
+    constexpr auto kBits = detail::BitsetStorage::kBits;
+    const auto* const words = _set->Words();
+    const auto count = _set->WordCount();
+    uint32_t at = min / kBits;
+    if (at >= count) {
+      return doc_limits::kEOF;
+    }
+    const auto end = std::min((max - 1) / kBits + 1, count);
+    auto word = words[at] & HeadMask(min);
+    while (word == 0) {
+      if (++at >= end) {
+        return max;
+      }
+      word = words[at];
+    }
+    return at * kBits + std::countr_zero(word);
+  }
+
  private:
   detail::FoldPtr _set;
 };

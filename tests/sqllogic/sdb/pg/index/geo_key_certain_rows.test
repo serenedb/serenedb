@@ -76,7 +76,7 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 1 of 1
           Geo {Field: place(geometry); Predicate: st_dwithin(place, 'POINT(11 51)'::GEOMETRY, 2.8); Verify: false; Estimated Matches: <slt:ignore>}
         Index Filter Execute: Rows: 22,216
-          count::BooleanBitset {Plans: 1; Calls: 2; Rows: 22,216}
+          count::WholeCount {Plans: 1; Calls: 2; Rows: 22,216}
         Column Filter: Rows: <slt:ignore>; Rows Removed: <slt:ignore>; Rows Certain: <slt:ignore>
           Geo {Field: place(geometry); Predicate: st_dwithin(place, 'POINT(11 51)'::GEOMETRY, 2.8); Verify: table filter}
 

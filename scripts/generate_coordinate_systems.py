@@ -188,6 +188,8 @@ def build_proj():
 def projinfo(*arguments):
     result = subprocess.run([os.path.join(PROJ, "projinfo"), *arguments, "-o", "PROJJSON"],
                             env={**os.environ, "PROJ_DATA": PROJ}, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise SystemExit(f"projinfo {' '.join(arguments)}: {result.stderr.strip()}")
     decoder = json.JSONDecoder()
     found, at = [], 0
     text = "\n" + result.stdout

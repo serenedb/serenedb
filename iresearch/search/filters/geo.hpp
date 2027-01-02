@@ -59,7 +59,10 @@ bool HoldsOnlyLonLat(const SegmentView& segment, field_id shapes);
 
 class CellLists {
  public:
-  using Wants = absl::FunctionRef<bool(S2CellId)>;
+  using Locate =
+    absl::FunctionRef<void(std::span<const S2CellId>, geo::CellPlace*)>;
+  using OnKeys = absl::FunctionRef<void(std::span<const S2CellId>,
+                                        std::span<const PostingMeta>)>;
   using Take = absl::FunctionRef<void(const PostingMeta&, bool are_inside)>;
 
   explicit CellLists(const TermReader& numbers)
@@ -71,11 +74,12 @@ class CellLists {
   uint64_t EstimateRows(const geo::NumberRange& range);
 
   void ReadMarked(geo::StoredCells::Mark mark, Take take) const;
-  bool Read(const geo::FoundCells& cells, const RangeEnds& ends, Wants wants,
-            Take take);
+  void ReadKeys(const geo::NumberRange& range, OnKeys on_keys);
+  bool Read(const geo::FoundCells& cells, const geo::NumberRange& reach,
+            const RangeEnds& ends, bool by_key, Locate locate, Take take);
 
  private:
-  using TakeTerm = absl::FunctionRef<void(bytes_view, const PostingMeta&)>;
+  static constexpr size_t kKeysAtOnce = 64;
 
   struct Known {
     uint64_t number = 0;
@@ -83,14 +87,17 @@ class CellLists {
   };
 
   TermEstimator::Place PlaceOf(uint64_t number);
-  void ReadOneByOne(bytes_view from, bytes_view to, TakeTerm take);
+  void ReadKeys(bytes_view from, bytes_view to, OnKeys on_keys);
 
   const TermReader& _numbers;
   TermEstimator::ptr _terms;
   uint64_t _rows_per_term;
   uint64_t _next = std::numeric_limits<uint64_t>::max();
-  PostingMeta _beyond;
+  uint64_t _joined_to = 0;
+  uint64_t _certain_to = 0;
   SeekTermIterator::ptr _one_by_one;
+  std::array<S2CellId, kKeysAtOnce> _keys;
+  std::array<PostingMeta, kKeysAtOnce> _postings;
   std::array<Known, 128> _known;
 };
 

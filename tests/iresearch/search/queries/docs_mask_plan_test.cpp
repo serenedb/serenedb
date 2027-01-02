@@ -618,7 +618,9 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
             continue;
           }
           const auto max = std::min(min + kWindow, end);
-          const auto n = docs->Run(min, max, buf.data());
+          const auto from = docs->SkipTo(min, max);
+          ASSERT_GE(from, min);
+          const auto n = from < max ? docs->Run(from, max, buf.data()) : 0;
           actual.insert(actual.end(), buf.begin(), buf.begin() + n);
           want.insert(want.end(), absl::c_lower_bound(expected, min),
                       absl::c_lower_bound(expected, max));

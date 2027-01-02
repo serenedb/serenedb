@@ -41,6 +41,8 @@ class JointWork {
       const absl::Cleanup count = [&] {
         if (!is_done) {
           _failed.store(true, std::memory_order_relaxed);
+          const auto rest = _taken.exchange(parts, std::memory_order_relaxed);
+          taken += parts - std::min(rest, parts);
         }
         if (taken != 0 &&
             _finished.fetch_add(taken, std::memory_order_acq_rel) + taken ==

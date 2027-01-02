@@ -219,10 +219,10 @@ RESULT_COLLECTOR (rows=0)
     UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
       TABLE_SCAN (est=1000, rows=1000) Index: filters_places_idx; Lookup: search; Output: row-count only
         Index Filter Prepare: Segments: 1 of 1
-          Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((36.995 54.995,37.495 54.995,37.495 55.195,36.995 55.195,36.995 54.995))'::GEOMETRY('OGC:CRS84')); Verify: false; Estimated Matches: 1,196}
+          Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((36.995 54.995,37.495 54.995,37.495 55.195,36.995 55.195,36.995 54.995))'::GEOMETRY('OGC:CRS84')); Verify: false; Estimated Matches: 1,000}
         Index Filter Execute: Rows: 1,000
-          count::BooleanBitset {Plans: 1; Calls: 2; Rows: 1,000}
-        Column Filter: Rows: 1,170; Rows Removed: 170; Rows Certain: 704
+          count::WholeCount {Plans: 1; Calls: 2; Rows: 1,000}
+        Column Filter: Rows: 1,000; Rows Removed: 0; Rows Certain: 1,000
           Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((36.995 54.995,37.495 54.995,37.495 55.195,36.995 55.195,36.995 54.995))'::GEOMETRY('OGC:CRS84')); Verify: table filter}
 
 
@@ -294,7 +294,7 @@ RESULT_COLLECTOR (rows=0)
           Automaton {Field: msg(string); Pattern: user-1[0-9]-abc; Posting Lists: 10; Estimated Matches: 666; Postings: 666}
           Starts With {Field: code(string); Prefix: code00; Posting Lists: 100; Estimated Matches: 2,000; Postings: 2,000}
       Index Filter Execute: Rows: 66
-        docs::BooleanWindow {Plans: 1; Calls: 18; Rows: 66}
+        docs::BooleanWindow {Plans: 1; Calls: 15; Rows: 66}
           fill::Impl<fill::BitsetDocs> {Filter: Automaton; Plans: 1; Calls: 5; Rows: 612}
           fill::Impl<fill::BitsetDocs> {Filter: Starts With; Plans: 1; Calls: 5; Rows: 2,000}
 

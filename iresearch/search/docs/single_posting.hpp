@@ -51,6 +51,10 @@ class InlinePosting : public Root {
     return n;
   }
 
+  doc_id_t SkipTo(doc_id_t min, doc_id_t) final {
+    return _span.Seek(std::max(min, _next));
+  }
+
  private:
   InlineSpan _span;
   doc_id_t _next;

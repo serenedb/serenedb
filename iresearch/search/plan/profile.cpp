@@ -62,6 +62,10 @@ class ProfiledDocs : public QueryProfile::Profiled<docs::Root> {
     _counter.Docs(count);
     return count;
   }
+
+  doc_id_t SkipTo(doc_id_t min, doc_id_t max) final {
+    return _inner->SkipTo(min, max);
+  }
 };
 
 class ProfiledLead : public QueryProfile::Profiled<lead::Node> {
@@ -188,6 +192,8 @@ class ProfiledCount : public QueryProfile::Profiled<count::Root> {
     _counter.Docs(count);
     return count;
   }
+
+  bool KnowsWhole() const noexcept final { return _inner->KnowsWhole(); }
 };
 
 class ProfiledTop : public QueryProfile::Profiled<top::Root> {

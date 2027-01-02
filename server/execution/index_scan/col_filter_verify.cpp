@@ -217,7 +217,6 @@ void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
   ClassifySegmentColFilters(segment, g, g.col_filters, filter_states, seg_cls);
   auto& own = g.segments[seg];
   for (auto& spec : seg_cls.active) {
-    spec.doubtful = &own.doubtful;
     spec.folds = own.folds ? &*own.folds : nullptr;
   }
   if (!seg_cls.segment_dead && UsesColumnForms(g, segment)) {
@@ -231,6 +230,23 @@ void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
     }
   }
   classified_seg = seg;
+  finds_certain = false;
+}
+
+void ScanLocalState::LeaveOutCertain(const ScanGlobalState& g, uint32_t seg) {
+  if (classified_seg != seg) {
+    return;
+  }
+  const auto& doubtful = g.segments[seg].doubtful;
+  const auto are_certain = [&](irs::ColFilterSpec& spec) {
+    spec.doubtful = &doubtful;
+    return spec.source &&
+           absl::c_any_of(doubtful, [&](const irs::DoubtfulDocs& rows) {
+             return rows.filter == spec.source && rows.docs &&
+                    irs::QueryBuilder::IsEmpty(*rows.docs);
+           });
+  };
+  finds_certain |= std::erase_if(seg_cls.active, are_certain) != 0;
 }
 
 irs::detail::TableFilter* BeginVerify(ColFilterVerify& verify,

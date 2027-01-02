@@ -61,6 +61,7 @@ void PartitionedTupleData::InitializeAppendState(
   state.open_blocks.clear();
   state.open_blocks.resize(
     shares_blocks ? num_partitions / TupleDataOpenBlocks::PARTITIONS : 0);
+  static const bool FAR_NEIGHBOURS = std::getenv("SIX_FAR") != nullptr;
   state.partition_pin_states.resize(num_partitions);
   for (idx_t i = 0; i < num_partitions; i++) {
     auto& pin_state = state.partition_pin_states[i];
@@ -69,7 +70,7 @@ void PartitionedTupleData::InitializeAppendState(
     pin_state.open_blocks =
       state.open_blocks.empty()
         ? nullptr
-        : &state.open_blocks[i / TupleDataOpenBlocks::PARTITIONS];
+        : &state.open_blocks[FAR_NEIGHBOURS ? i % state.open_blocks.size() : i / TupleDataOpenBlocks::PARTITIONS];
     pin_state.properties = properties;
   }
   state.cursors.assign(num_partitions, TupleDataCursor());

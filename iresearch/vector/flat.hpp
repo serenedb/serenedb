@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -18,7 +20,9 @@
 
 namespace duckdb {
 
-class StandardVectorBuffer : public VectorBuffer {
+class StandardVectorBuffer
+  : public VectorBuffer,
+    public std::enable_shared_from_this<StandardVectorBuffer> {
  public:
   StandardVectorBuffer(Allocator& allocator, capacity_t capacity,
                        idx_t type_size);
@@ -29,7 +33,6 @@ class StandardVectorBuffer : public VectorBuffer {
                                 idx_t type_size);
 
  public:
-  data_ptr_t GetData() override { return data_ptr; }
   idx_t Capacity() const override { return capacity; }
   void ResetCapacity(idx_t capacity) override;
   ValidityMask& GetValidityMask() override { return validity; }
@@ -84,7 +87,6 @@ class StandardVectorBuffer : public VectorBuffer {
 
  protected:
   ValidityMask validity;
-  data_ptr_t data_ptr;
   idx_t type_size;
   idx_t capacity;
   AllocatedData allocated_data;

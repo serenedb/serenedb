@@ -21,6 +21,7 @@
 #include "server/planner/index/expression.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 #include <optional>
 #include <utility>
@@ -62,20 +63,12 @@ std::optional<duckdb::LogicalType> TypeNumbered(duckdb::ClientContext& context,
   return object ? std::optional{duckdb::TypeOf(*object, oid)} : std::nullopt;
 }
 
-// A type that has an object is written by its number: a new name or a new
-// definition of it leaves the bytes as they are
-std::string SerializeBoundExpression(const duckdb::Expression& expr,
-                                     duckdb::ClientContext& context) {
-  const auto has_object = [&](const duckdb::LogicalType& type) {
-    if (catalog::IsBuiltin(type.Oid())) {
-      return false;
-    }
-    const auto known = TypeNumbered(context, type.Oid());
-    return known && known->EqualsIncludingCollation(type);
-  };
+std::string SerializeBoundExpression(
+  const duckdb::Expression& expr,
+  std::optional<duckdb::KnownType> known_type = {}) {
   duckdb::MemoryStream stream;
   duckdb::BinarySerializer serializer{stream};
-  serializer.known_type.emplace(has_object);
+  serializer.known_type = known_type;
   serializer.Begin();
   expr.Serialize(serializer);
   serializer.End();
@@ -105,6 +98,32 @@ void ClearSource(duckdb::Expression& expr) {
     call.IsOperatorMutable() = false;
     call.SetScope(nullptr);
   }
+}
+
+// Labels of an enum are compared by their positions, which a label added in the
+// middle moves: that is another layout of the same type
+std::string IdentityOf(const duckdb::Expression& normalized,
+                       duckdb::ClientContext& context) {
+  std::string layouts;
+  const auto has_object = [&](const duckdb::LogicalType& type) {
+    if (catalog::IsBuiltin(type.Oid())) {
+      return false;
+    }
+    const auto known = TypeNumbered(context, type.Oid());
+    if (!known || !known->EqualsIncludingCollation(type)) {
+      return false;
+    }
+    duckdb::TypeVisitor::Contains(
+      type.WithBases(), [&](const duckdb::LogicalType& part) {
+        if (part.id() == duckdb::LogicalTypeId::ENUM) {
+          absl::StrAppend(&layouts, duckdb::EnumType::GetLayout(part), ",");
+        }
+        return false;
+      });
+    return true;
+  };
+  return SerializeBoundExpression(normalized, duckdb::KnownType{has_object}) +
+         layouts;
 }
 
 const duckdb::TableIndex kRow{0};
@@ -156,17 +175,8 @@ std::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
   duckdb::MemoryStream stream(
     reinterpret_cast<duckdb::data_ptr_t>(const_cast<char*>(bytes.data())),
     bytes.size());
-  const auto find_type = [&](catalog::Oid oid) {
-    auto type = TypeNumbered(context, oid);
-    if (!type) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("cache lookup failed for type ", oid));
-    }
-    return *std::move(type);
-  };
   duckdb::BinaryDeserializer deserializer{stream};
   deserializer.Set<duckdb::ClientContext&>(context);
-  deserializer.Set(duckdb::FindType{find_type});
   return deserializer.Deserialize<duckdb::Expression>();
 }
 
@@ -212,7 +222,7 @@ void ExpandStoredExpressions(std::unique_ptr<duckdb::Expression>& expr,
     if (const auto* stored = stored_expressions.StoredExpression(
           static_cast<ColumnId>(column.GetIndex()))) {
       expr = DeserializeBoundExpression(
-        stored_expressions.ExpressionOf(context, *stored), context);
+        stored_expressions.Bound(context, *stored).expression, context);
     }
     return;
   }
@@ -232,22 +242,28 @@ std::string NormalizedExpression(
   if (stored_expressions && stored_expressions->StoresExpressions()) {
     ExpandStoredExpressions(normalized, *stored_expressions, context);
   }
-  return SerializeBoundExpression(*normalized, context);
+  return IdentityOf(*normalized, context);
 }
 
-std::vector<std::string> NormalizedConjuncts(
+search::BoundKey BindKey(const duckdb::Expression& expr,
+                         std::span<const ColumnId> col_index_to_id,
+                         duckdb::ClientContext& context) {
+  const auto normalized =
+    NormalizeBoundExpression(expr, col_index_to_id, context);
+  return {
+    .expression = SerializeBoundExpression(*normalized),
+    .identity = IdentityOf(*normalized, context),
+  };
+}
+
+std::vector<std::unique_ptr<duckdb::Expression>> Conjuncts(
   std::unique_ptr<duckdb::Expression> condition,
-  std::span<const ColumnId> col_index_to_id, duckdb::ClientContext& context) {
+  duckdb::ClientContext& context) {
   std::vector<std::unique_ptr<duckdb::Expression>> conjuncts;
   conjuncts.push_back(duckdb::BoundCastExpression::AddCastToType(
     context, std::move(condition), duckdb::LogicalType::BOOLEAN));
   duckdb::LogicalFilter::SplitPredicates(conjuncts);
-  std::vector<std::string> texts;
-  texts.reserve(conjuncts.size());
-  for (const auto& conjunct : conjuncts) {
-    texts.push_back(NormalizedExpression(*conjunct, col_index_to_id, context));
-  }
-  return texts;
+  return conjuncts;
 }
 
 std::unique_ptr<duckdb::Expression> OverColumns(
@@ -268,9 +284,10 @@ bool IsParallelUnsafe(duckdb::ClientContext& context,
   if (!config.uses_types) {
     return false;
   }
-  const auto unsafe = [&](const std::string& expression) {
-    return !expression.empty() &&
-           DeserializeBoundExpression(expression, context)->IsParallelUnsafe();
+  const auto unsafe = [&](const search::BoundKey& key) {
+    return !key.expression.empty() &&
+           DeserializeBoundExpression(key.expression, context)
+             ->IsParallelUnsafe();
   };
   return absl::c_any_of(config.sources, [&](const search::KeySource& source) {
     const auto& bound = source.expressions->Bound(context);

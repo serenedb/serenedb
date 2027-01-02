@@ -106,10 +106,18 @@ struct IndexForm {
   duckdb::LogicalType remote_key;
 };
 
+struct BoundKey {
+  // Computes the key from rows of the types that it was bound with
+  std::string expression;
+  // Tells it from others. It has the numbers of types instead of their names
+  // and definitions, so it stays the same when they change
+  std::string identity;
+};
+
 struct BoundKeys {
   // By the position of the key, empty for a column
-  std::vector<std::string> expressions;
-  std::vector<std::string> predicate;
+  std::vector<BoundKey> expressions;
+  std::vector<BoundKey> predicate;
 };
 
 // The expressions of an index, bound when they are first needed. Nothing that
@@ -207,11 +215,11 @@ class IndexConfig final : public irs::IndexFieldOptions {
   std::string_view ExpressionText(irs::field_id field) const noexcept;
 
   irs::field_id FindFieldIdByExpression(duckdb::ClientContext& context,
-                                        std::string_view normalized) const;
+                                        std::string_view identity) const;
   ExpressionKeys FindExpressionKeys(duckdb::ClientContext& context,
-                                    std::string_view normalized) const;
-  std::string_view ExpressionOf(duckdb::ClientContext& context,
-                                const FormKey& key) const;
+                                    std::string_view identity) const;
+  const BoundKey& Bound(duckdb::ClientContext& context,
+                        const FormKey& key) const;
   const FormKey* FindKey(irs::field_id field) const noexcept;
   bool WritesField(const FormKey& key) const noexcept {
     return FindKey(key.field) == &key;
@@ -251,7 +259,7 @@ class IndexConfig final : public irs::IndexFieldOptions {
     uint32_t stored = kNoKey;
   };
   struct Expressions {
-    std::vector<std::string_view> of_keys;
+    std::vector<const BoundKey*> of_keys;
     irs::containers::FlatHashMap<std::string_view, ExpressionSlots> slots;
   };
   struct FieldTokenizer {
@@ -268,7 +276,7 @@ class IndexConfig final : public irs::IndexFieldOptions {
   }
   const Expressions& BoundExpressions(duckdb::ClientContext& context) const;
   ExpressionSlots SlotsOf(duckdb::ClientContext& context,
-                          std::string_view normalized) const;
+                          std::string_view identity) const;
   const FieldTokenizer& TokenizerOf(irs::field_id field) const;
 
   bool _has_expression_keys = false;

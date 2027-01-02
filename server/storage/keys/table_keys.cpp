@@ -80,12 +80,19 @@ bool NamesColumns(const ConflictTarget& target,
 }
 
 bool NamesExpressions(const ConflictTarget& target, const BoundKeys& keys) {
-  return absl::c_all_of(target.expressions, kIn(keys.expressions)) &&
-         absl::c_all_of(keys.expressions,
-                        [&](const std::string& key) {
-                          return key.empty() || kIn(target.expressions)(key);
-                        }) &&
-         absl::c_all_of(keys.predicate, kIn(target.predicate));
+  const auto is_named = [&](const BoundKey& key) {
+    return key.identity.empty() || kIn(target.expressions)(key.identity);
+  };
+  const auto is_key = [&](const std::string& named) {
+    return absl::c_any_of(keys.expressions, [&](const BoundKey& key) {
+      return key.identity == named;
+    });
+  };
+  return absl::c_all_of(target.expressions, is_key) &&
+         absl::c_all_of(keys.expressions, is_named) &&
+         absl::c_all_of(keys.predicate, [&](const BoundKey& conjunct) {
+           return kIn(target.predicate)(conjunct.identity);
+         });
 }
 
 KeyExpressionsPtr ExpressionsOf(const catalog::Object& table,

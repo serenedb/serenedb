@@ -106,12 +106,13 @@ ConstraintKeyEncoder::ConstraintKeyEncoder(duckdb::ClientContext& context,
   for (size_t i = 0; i != key.columns.size(); ++i) {
     if (key.IsComputed(i)) {
       _expressions[i] =
-        DeserializeBoundExpression(bound.expressions[i], context);
+        DeserializeBoundExpression(bound.expressions[i].expression, context);
     }
   }
   _predicate.reserve(bound.predicate.size());
   for (const auto& conjunct : bound.predicate) {
-    _predicate.push_back(DeserializeBoundExpression(conjunct, context));
+    _predicate.push_back(
+      DeserializeBoundExpression(conjunct.expression, context));
   }
 }
 

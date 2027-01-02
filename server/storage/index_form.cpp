@@ -88,15 +88,17 @@ const IndexConfig::Expressions& IndexConfig::BoundExpressions(
     Expressions result;
     result.of_keys.resize(keys.size());
     for (const auto& source : sources) {
-      absl::c_copy(source.expressions->Bound(context).expressions,
-                   result.of_keys.begin() + source.first);
+      absl::c_transform(source.expressions->Bound(context).expressions,
+                        result.of_keys.begin() + source.first,
+                        [](const BoundKey& key) { return &key; });
     }
     for (uint32_t i = 0; i < keys.size(); ++i) {
       if (!keys[i].IsComputed()) {
         continue;
       }
       const auto& entry = *FindEntry(keys[i].field);
-      auto& slots = result.slots.try_emplace(result.of_keys[i]).first->second;
+      auto& slots =
+        result.slots.try_emplace(result.of_keys[i]->identity).first->second;
       if (slots.first == kNoKey) {
         slots.first = i;
       }
@@ -221,31 +223,31 @@ std::string_view IndexConfig::ExpressionText(
 }
 
 IndexConfig::ExpressionSlots IndexConfig::SlotsOf(
-  duckdb::ClientContext& context, std::string_view normalized) const {
+  duckdb::ClientContext& context, std::string_view identity) const {
   if (!_has_expression_keys) {
     return {};
   }
   const auto& slots = BoundExpressions(context).slots;
-  const auto it = slots.find(normalized);
+  const auto it = slots.find(identity);
   return it == slots.end() ? ExpressionSlots{} : it->second;
 }
 
 irs::field_id IndexConfig::FindFieldIdByExpression(
-  duckdb::ClientContext& context, std::string_view normalized) const {
-  const auto* key = KeyAt(SlotsOf(context, normalized).first);
+  duckdb::ClientContext& context, std::string_view identity) const {
+  const auto* key = KeyAt(SlotsOf(context, identity).first);
   return key ? key->field : irs::field_limits::invalid();
 }
 
 ExpressionKeys IndexConfig::FindExpressionKeys(
-  duckdb::ClientContext& context, std::string_view normalized) const {
-  const auto slots = SlotsOf(context, normalized);
+  duckdb::ClientContext& context, std::string_view identity) const {
+  const auto slots = SlotsOf(context, identity);
   return {.term = KeyAt(slots.term), .stored = KeyAt(slots.stored)};
 }
 
-std::string_view IndexConfig::ExpressionOf(duckdb::ClientContext& context,
-                                           const FormKey& key) const {
+const BoundKey& IndexConfig::Bound(duckdb::ClientContext& context,
+                                   const FormKey& key) const {
   SDB_ASSERT(key.IsComputed());
-  return BoundExpressions(context).of_keys[&key - keys.data()];
+  return *BoundExpressions(context).of_keys[&key - keys.data()];
 }
 
 bool IndexConfig::StoresExpressionOf(const duckdb::LogicalType& type) const {

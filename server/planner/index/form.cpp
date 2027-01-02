@@ -632,10 +632,9 @@ search::BoundKeys BindKeys(duckdb::ClientContext& context,
   const auto add = [&](Oid column,
                        const catalog::StoredExpression& expression) {
     const auto value = ValueOf(context, relation, column, expression);
-    keys.expressions.push_back(
-      value.expression
-        ? NormalizedExpression(*value.expression, columns, context)
-        : std::string{});
+    keys.expressions.push_back(value.expression
+                                 ? BindKey(*value.expression, columns, context)
+                                 : search::BoundKey{});
   };
   for (const auto& key : index.keys) {
     add(key.column, key.expression);
@@ -644,8 +643,10 @@ search::BoundKeys BindKeys(duckdb::ClientContext& context,
     add(included.column, included.expression);
   }
   if (index.unique && index.predicate) {
-    keys.predicate = NormalizedConjuncts(
-      BindOverColumns(context, relation, *index.predicate), columns, context);
+    for (const auto& conjunct : Conjuncts(
+           BindOverColumns(context, relation, *index.predicate), context)) {
+      keys.predicate.push_back(BindKey(*conjunct, columns, context));
+    }
   }
   return keys;
 }

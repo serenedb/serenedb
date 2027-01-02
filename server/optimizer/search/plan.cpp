@@ -325,8 +325,8 @@ std::optional<connector::SearchColumnInfo> ColumnInfoOf(
   return ExpressionColumnInfo(
     config, context,
     config
-      .FindExpressionKeys(context,
-                          config.ExpressionOf(context, *config.FindKey(col_id)))
+      .FindExpressionKeys(
+        context, config.Bound(context, *config.FindKey(col_id)).identity)
       .term,
     col_id);
 }

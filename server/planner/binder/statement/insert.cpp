@@ -965,8 +965,11 @@ BoundConflictTarget Binder::BindConflictTarget(const InsertQueryNode& node,
       sdb::connector::NormalizedExpression(*bound, numbers, context));
   }
   if (conflict.condition && !target.source) {
-    result.form.predicate = sdb::connector::NormalizedConjuncts(
-      over_columns(*conflict.condition), numbers, context);
+    for (const auto& conjunct : sdb::connector::Conjuncts(
+           over_columns(*conflict.condition), context)) {
+      result.form.predicate.push_back(
+        sdb::connector::NormalizedExpression(*conjunct, numbers, context));
+    }
   }
   auto used = result.columns;
   for (const auto& column : read) {

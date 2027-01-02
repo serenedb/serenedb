@@ -173,19 +173,18 @@ struct ScalarExecutor {
     }
 
     BatchRows<INPUT_TYPE, SOURCE> Rows() const { return rows; }
-    const INPUT_TYPE& Loaded(idx_t i) const { return loaded[i]; }
+    const INPUT_TYPE* Loaded() const { return loaded; }
 
-    const INPUT_TYPE* Load(const ValidityMask& validity, idx_t begin, idx_t end,
-                           optional_idx first_valid) {
+    void Load(const ValidityMask& validity, idx_t begin, idx_t end,
+              optional_idx first_valid) {
       if constexpr (SOURCE != BatchSource::CONSTANT) {
         if (!first_valid.IsValid() && !rows.selection) {
           loaded = rows.data + begin;
-          return loaded;
+          return;
         }
         Gather(validity, begin, end, first_valid);
       }
       loaded = values.data();
-      return loaded;
     }
 
     const INPUT_TYPE* Keep(const std::array<uint8_t, BATCH_SIZE>& uncovered,
@@ -269,16 +268,20 @@ struct ScalarExecutor {
   }
 
   template<typename RESULT_TYPE, typename ADAPTER, typename... INPUTS>
-  IRS_NO_INLINE static bool ExecuteCoveredRows(RESULT_TYPE* result_data,
-                                               idx_t begin, idx_t end,
-                                               ValidityMask& result_validity,
-                                               ADAPTER& adapter,
-                                               INPUTS&... inputs) {
+  IRS_NO_INLINE static bool ExecuteCoveredRows(
+    RESULT_TYPE* result_data, idx_t begin, idx_t end, bool was_refused,
+    ValidityMask& result_validity, ADAPTER& adapter, INPUTS&... inputs) {
     static constexpr idx_t WORD = ValidityMask::BITS_PER_VALUE;
     const auto size = end - begin;
     std::array<uint8_t, BATCH_SIZE> uncovered;
+    uint8_t any_uncovered = 0;
     for (idx_t i = 0; i < size; i++) {
-      uncovered[i] = !adapter.Covers(inputs.Loaded(i)...);
+      uncovered[i] = !adapter.Covers(inputs.Loaded()[i]...);
+      any_uncovered |= uncovered[i];
+    }
+    if (!any_uncovered) {
+      return !was_refused &&
+             adapter.Batch(inputs.Loaded()..., size, result_data + begin);
     }
     std::fill(uncovered.begin() + size, uncovered.end(), 0);
     std::array<validity_t, BATCH_SIZE / WORD> left{};
@@ -320,6 +323,7 @@ struct ScalarExecutor {
     static constexpr idx_t MAX_REFUSALS = 2;
     static constexpr idx_t FEW_VALUES = BATCH_SIZE / 16;
     idx_t refusals = 0;
+    bool looks_first = false;
     for (idx_t begin = 0; begin < count; begin += BATCH_SIZE) {
       const auto end = std::min<idx_t>(begin + BATCH_SIZE, count);
       const bool all_valid = result_validity.CheckAllValid(end, begin);
@@ -327,20 +331,21 @@ struct ScalarExecutor {
           (all_valid || result_validity.CountValid(begin, end) > FEW_VALUES)) {
         const auto first_valid =
           all_valid ? optional_idx() : FirstValidRow(result_validity, begin);
-        if (adapter.Batch(
-              inputs.Load(result_validity, begin, end, first_valid)...,
-              end - begin, result_data + begin)) {
+        (inputs.Load(result_validity, begin, end, first_valid), ...);
+        if (!looks_first && adapter.Batch(inputs.Loaded()..., end - begin,
+                                          result_data + begin)) {
           refusals = 0;
           continue;
         }
-        refusals++;
         if constexpr (HAS_UNCOVERED_VALUES<ADAPTER>) {
-          if (ExecuteCoveredRows(result_data, begin, end, result_validity,
-                                 adapter, inputs...)) {
-            refusals = 0;
+          if (ExecuteCoveredRows(result_data, begin, end, !looks_first,
+                                 result_validity, adapter, inputs...)) {
+            looks_first = true;
             continue;
           }
           refusals = MAX_REFUSALS;
+        } else {
+          refusals++;
         }
       }
       ExecuteRows(result_data, begin, end, result_validity, adapter,

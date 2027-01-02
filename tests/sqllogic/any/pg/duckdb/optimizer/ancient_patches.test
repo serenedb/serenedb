@@ -1,0 +1,40 @@
+statement ok
+CREATE TABLE ancient_patches(hero text, shipped timestamp);
+
+statement count 6
+INSERT INTO ancient_patches VALUES
+    ('Pudge', '1999-12-31 23:59:59.999999'),
+    ('Invoker', '2000-01-01'),
+    ('Meepo', '2000-12-31 23:59:59.999999'),
+    ('Oracle', '2001-01-01'),
+    ('Rubick', '2010-01-01'),
+    ('Chinchopa', NULL);
+
+query
+SELECT hero FROM ancient_patches
+WHERE date_part(CASE WHEN true THEN 'decade' ELSE hero END, shipped) = 200
+  AND date_part(CASE WHEN true THEN 'century' ELSE hero END, shipped) = 20
+ORDER BY hero;
+----
+hero
+Invoker
+Meepo
+
+query
+SELECT hero FROM ancient_patches
+WHERE date_part(CASE WHEN true THEN 'millennium' ELSE hero END, shipped) >= 3
+  AND date_part(CASE WHEN true THEN 'year' ELSE hero END, shipped) < 2010
+ORDER BY hero;
+----
+hero
+Oracle
+
+statement error
+SELECT hero FROM ancient_patches
+WHERE date_bin(INTERVAL '1 year', shipped, TIMESTAMP '2000-01-01') = TIMESTAMP '2000-01-01';
+----
+db error: ERROR: timestamps cannot be binned into intervals containing months or years
+
+
+statement ok
+DROP TABLE ancient_patches;

@@ -1,0 +1,46 @@
+control substitution on
+
+statement ok
+COPY (SELECT i::INTEGER AS gold FROM range(-3, 5) AS bounty(i))
+TO '${__TEST_DIR__}/gold1.parquet' (FORMAT PARQUET);
+
+statement ok
+COPY (SELECT i::BIGINT AS gold FROM range(5, 9) AS bounty(i))
+TO '${__TEST_DIR__}/gold2.parquet' (FORMAT PARQUET);
+
+query
+SELECT gold FROM read_parquet('${__TEST_DIR__}/gold*.parquet', union_by_name = true)
+WHERE gold > least(gold, 1) ORDER BY gold;
+----
+gold
+2
+3
+4
+5
+6
+7
+8
+
+query
+SELECT gold FROM read_parquet('${__TEST_DIR__}/gold*.parquet', union_by_name = true)
+WHERE gold IN (least(gold, 1), -2, 8) ORDER BY gold;
+----
+gold
+-3
+-2
+-1
+0
+1
+8
+
+query
+SELECT gold FROM read_parquet('${__TEST_DIR__}/gold*.parquet', union_by_name = true)
+WHERE CASE WHEN gold < 0 THEN 0 ELSE gold END IN (0, 3, 7) ORDER BY gold;
+----
+gold
+-3
+-2
+-1
+0
+3
+7

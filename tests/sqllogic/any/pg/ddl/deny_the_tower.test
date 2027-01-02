@@ -1,0 +1,50 @@
+statement ok
+CREATE TABLE towers (lane text, hp int, warded boolean);
+
+statement count 1
+INSERT INTO towers VALUES ('mid', 10, true);
+
+statement ok
+CREATE VIEW deny AS SELECT t AS tower, hp FROM towers AS t WHERE hp < 50;
+
+statement ok
+CREATE VIEW lookout AS SELECT to_json(t)::text AS report FROM towers AS t;
+
+statement ok
+BEGIN;
+
+statement ok
+ALTER TABLE towers DROP COLUMN hp CASCADE;
+
+query
+SELECT to_regclass('deny') IS NULL AS gone, report FROM lookout;
+----
+gone	report
+t	{"lane":"mid","warded":true}
+
+statement ok
+ROLLBACK;
+
+query
+SELECT (tower).lane AS lane, hp, (tower).warded AS warded FROM deny;
+----
+lane	hp	warded
+mid	10	t
+
+statement ok
+ALTER TABLE towers DROP COLUMN hp CASCADE;
+
+statement ok
+ALTER TABLE towers RENAME COLUMN lane TO high_ground;
+
+query
+SELECT to_regclass('deny') IS NULL AS gone, report FROM lookout;
+----
+gone	report
+t	{"high_ground":"mid","warded":true}
+
+statement ok
+DROP VIEW lookout;
+
+statement ok
+DROP TABLE towers;

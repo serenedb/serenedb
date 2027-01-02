@@ -1,0 +1,59 @@
+statement ok
+CREATE SCHEMA dire;
+
+statement ok
+CREATE SCHEMA radiant;
+
+statement ok
+CREATE TABLE dire.meepo (clone INTEGER);
+
+statement ok
+CREATE TABLE dire.pudge (hooks INTEGER);
+
+statement ok
+CREATE TABLE radiant.meepo (clone INTEGER);
+
+statement ok
+CREATE TABLE radiant.rubick (steals INTEGER);
+
+onlyif serenedb
+statement ok
+CREATE VIEW lineups AS
+SELECT schema_name AS team, table_name AS hero
+FROM sdb_tables()
+WHERE database_name = current_database() AND schema_name IN ('dire', 'radiant');
+
+onlyif postgres
+statement ok
+CREATE VIEW lineups AS
+SELECT schemaname AS team, tablename AS hero
+FROM pg_catalog.pg_tables
+WHERE schemaname IN ('dire', 'radiant');
+
+query
+WITH scouts AS NOT MATERIALIZED (SELECT team, hero FROM lineups)
+SELECT d.hero AS double_agent FROM scouts d JOIN scouts r ON d.hero = r.hero
+WHERE d.team = 'dire' AND r.team = 'radiant' ORDER BY d.hero;
+----
+double_agent
+meepo
+
+statement ok
+ALTER TABLE radiant.meepo RENAME TO pudge;
+
+query
+WITH scouts AS NOT MATERIALIZED (SELECT team, hero FROM lineups)
+SELECT d.hero AS double_agent FROM scouts d JOIN scouts r ON d.hero = r.hero
+WHERE d.team = 'dire' AND r.team = 'radiant' ORDER BY d.hero;
+----
+double_agent
+pudge
+
+statement ok
+DROP VIEW lineups;
+
+statement ok
+DROP SCHEMA dire CASCADE;
+
+statement ok
+DROP SCHEMA radiant CASCADE;

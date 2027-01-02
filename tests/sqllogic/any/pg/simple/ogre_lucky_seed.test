@@ -1,0 +1,22 @@
+statement ok
+CREATE TABLE multicast AS SELECT i AS cast_id FROM generate_series(1, 200) AS casts(i);
+
+onlyif serenedb
+statement ok
+SET SESSION threads = 1;
+
+query
+WITH first_roll AS (
+    SELECT cast_id FROM multicast TABLESAMPLE BERNOULLI (50) REPEATABLE (9223372036854775807)
+), replay AS (
+    SELECT cast_id FROM multicast TABLESAMPLE BERNOULLI (50) REPEATABLE (9223372036854775807)
+)
+SELECT count(*) AS mismatches
+FROM first_roll f FULL JOIN replay r USING (cast_id)
+WHERE f.cast_id IS NULL OR r.cast_id IS NULL;
+----
+mismatches
+0
+
+statement ok
+DROP TABLE multicast;

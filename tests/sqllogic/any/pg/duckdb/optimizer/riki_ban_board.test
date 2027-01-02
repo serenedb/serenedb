@@ -1,0 +1,24 @@
+statement ok
+CREATE TABLE pool(slot INT, hero TEXT);
+
+statement ok
+INSERT INTO pool VALUES (1, 'Riki'), (2, 'Pudge'), (3, 'Rubick'), (4, NULL);
+
+statement ok
+CREATE TABLE bans(hero TEXT);
+
+statement ok
+INSERT INTO bans VALUES ('Riki'), ('Rubick'), (NULL);
+
+query
+WITH board AS NOT MATERIALIZED (
+    SELECT slot, hero, hero IN (SELECT hero FROM bans) AS banned FROM pool
+)
+SELECT a.hero, a.banned, b.hero AS partner, b.banned AS partner_banned
+FROM board a JOIN board b ON b.slot = a.slot + 1
+ORDER BY a.slot;
+----
+hero	banned	partner	partner_banned
+Riki	t	Pudge	NULL
+Pudge	NULL	Rubick	t
+Rubick	t	NULL	NULL

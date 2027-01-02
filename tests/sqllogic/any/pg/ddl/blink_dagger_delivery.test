@@ -1,0 +1,56 @@
+statement ok
+CREATE SCHEMA dire;
+
+statement ok
+CREATE TABLE courier (item text, cost int);
+
+statement count 1
+INSERT INTO courier VALUES ('Blink Dagger', 2250);
+
+statement ok
+CREATE INDEX stash ON courier (item);
+
+statement ok
+BEGIN;
+
+statement ok
+ALTER TABLE courier SET SCHEMA dire;
+
+statement ok
+ALTER INDEX dire.stash RENAME TO backpack;
+
+statement ok
+COMMENT ON INDEX dire.backpack IS 'On my way';
+
+connection shopkeeper
+statement ok
+CREATE TABLE dire.shop AS SELECT 'Blink Dagger'::text AS item, 2250 AS price;
+
+statement ok
+COMMIT;
+
+query
+SELECT to_regclass('public.stash') IS NULL AS departed,
+       to_regclass('dire.stash') IS NULL AS renamed,
+       obj_description('dire.backpack'::regclass, 'pg_class') AS status;
+----
+departed	renamed	status
+t	t	On my way
+
+query
+SELECT schemaname, tablename, indexname FROM pg_indexes WHERE schemaname = 'dire';
+----
+schemaname	tablename	indexname
+dire	courier	backpack
+
+query
+SELECT item, cost = price AS paid FROM dire.courier JOIN dire.shop USING (item);
+----
+item	paid
+Blink Dagger	t
+
+statement ok
+DROP TABLE dire.courier, dire.shop;
+
+statement ok
+DROP SCHEMA dire;

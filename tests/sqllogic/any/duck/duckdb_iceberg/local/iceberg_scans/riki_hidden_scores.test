@@ -1,0 +1,27 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT CASE WHEN i % 4 <> 0 THEN i END AS score,
+           CASE WHEN i % 2 = 0 THEN 'Riki' ELSE 'Pudge' END AS hero
+    FROM range(16384) AS team(i)
+) TO '${__TEST_DIR__}/ladder' (FORMAT iceberg, "write.target-file-size-bytes" '4KB', "write.parquet.row-group-size" 2048);
+
+query
+SELECT hero, score FROM iceberg_scan('${__TEST_DIR__}/ladder')
+ORDER BY score DESC NULLS LAST LIMIT 4;
+----
+hero	score
+Pudge	16383
+Riki	16382
+Pudge	16381
+Pudge	16379
+
+query
+SELECT score FROM iceberg_scan('${__TEST_DIR__}/ladder')
+ORDER BY score NULLS FIRST LIMIT 3;
+----
+score
+NULL
+NULL
+NULL

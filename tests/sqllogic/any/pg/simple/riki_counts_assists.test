@@ -1,0 +1,22 @@
+query
+SELECT l.lane, (
+  SELECT count(a.*)
+  FROM (VALUES ('mid', 'Riki'), ('top', 'Axe')) p(lane, hero)
+  LEFT JOIN (VALUES ('Riki'), ('Riki')) a(hero) USING (hero)
+  WHERE p.lane = l.lane
+) AS assists
+FROM (VALUES ('mid'), ('top')) l(lane)
+ORDER BY l.lane;
+----
+lane	assists
+mid	2
+top	0
+
+statement error (missing FROM-clause entry for table "hero"|Referenced table "hero" not found)
+SELECT l.lane, (
+  SELECT count(hero.*)
+  FROM (VALUES ('mid', 'Riki')) p(lane, hero)
+  LEFT JOIN (VALUES ('Riki')) a(hero) USING (hero)
+  WHERE p.lane = l.lane
+)
+FROM (VALUES ('mid')) l(lane);

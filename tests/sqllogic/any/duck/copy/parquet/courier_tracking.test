@@ -1,0 +1,43 @@
+control substitution on
+
+statement count 2
+COPY (
+    SELECT * FROM (VALUES
+        ('Pudge', '00000000-0000-0000-0000-000000000142'::UUID, '🪝', unhex('0001')),
+        ('Riki', NULL, NULL, unhex('FF'))
+    ) t(hero, receipt, ping, packet)
+) TO '${__TEST_DIR__}/dire.parquet'
+(FORMAT PARQUET, FIELD_IDS {hero: 1, receipt: 2, ping: 3, packet: 4});
+
+statement count 2
+COPY (
+    SELECT * FROM (VALUES
+        (unhex('010203'), 'го', 'Chinchopa', '80000000-0000-0000-0000-000000000142'::UUID),
+        (NULL, 'missing courier', 'Chen', '00000000-0000-0000-0000-000000000010'::UUID)
+    ) t(packet, ping, buyer, tracking_id)
+) TO '${__TEST_DIR__}/radiant.parquet'
+(FORMAT PARQUET, FIELD_IDS {packet: 4, ping: 3, buyer: 1, tracking_id: 2});
+
+query
+SELECT strlen(ping) AS ping_bytes, octet_length(packet) AS packet_bytes
+FROM read_parquet(['${__TEST_DIR__}/dire.parquet', '${__TEST_DIR__}/radiant.parquet'])
+ORDER BY ping_bytes NULLS LAST, packet_bytes;
+----
+ping_bytes	packet_bytes
+4	2
+4	3
+15	NULL
+NULL	1
+
+query
+SELECT recipient, hex(token) AS tracking_id
+FROM read_parquet('${__TEST_DIR__}/*.parquet', schema = MAP {
+    1: {name: 'recipient', type: 'VARCHAR', default_value: NULL},
+    2: {name: 'token', type: 'BLOB', default_value: NULL}
+})
+WHERE token >= unhex('00000000000000000000000000000142')
+ORDER BY token;
+----
+recipient	tracking_id
+Pudge	00000000000000000000000000000142
+Chinchopa	80000000000000000000000000000142

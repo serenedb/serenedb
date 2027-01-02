@@ -1,0 +1,42 @@
+statement ok
+CREATE TABLE buybacks(hero VARCHAR, cost INTEGER);
+
+statement count 3
+INSERT INTO buybacks VALUES ('Pudge', 322), ('Chinchopa', 420), ('Riki', NULL);
+
+statement ok
+PREPARE reports AS
+SELECT stats(cost).min::INTEGER AS cheapest, stats(cost).max::INTEGER AS priciest,
+       count(cost) AS paid, count(*) AS players
+FROM buybacks GROUP BY stats(cost);
+
+query
+EXECUTE reports;
+----
+cheapest	priciest	paid	players
+322	420	2	3
+
+statement count 2
+INSERT INTO buybacks VALUES ('Alchemist', 999), ('Courier', 0);
+
+onlyif serenedb
+query
+EXECUTE reports;
+----
+cheapest	priciest	paid	players
+0	999	4	5
+
+statement ok
+ALTER TABLE buybacks ADD COLUMN respawn_at TIMESTAMP;
+
+statement count 1
+INSERT INTO buybacks(hero, cost) VALUES ('Skeleton King', 1600);
+
+query
+EXECUTE reports;
+----
+cheapest	priciest	paid	players
+0	1600	5	6
+
+statement ok
+DEALLOCATE reports;

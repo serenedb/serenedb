@@ -1,0 +1,16 @@
+query
+WITH wards(lane, placed) AS (
+    VALUES ('mid', TIME '12:00'), ('mid', TIME '12:10'), ('bot', TIME '12:05')
+)
+SELECT g.hero
+FROM (VALUES ('Riki', 'mid', TIME '12:16'), ('Lina', 'mid', TIME '12:15:59'),
+             ('Pudge', 'bot', TIME '12:18'), ('Axe', 'top', TIME '12:19'),
+             ('Nyx', 'mid', TIME '12:20')) AS g(hero, lane, arrived)
+WHERE (SELECT g.arrived - max(w.placed)
+       FROM wards w WHERE w.lane = g.lane
+       HAVING min(w.placed) <> max(w.placed)) >= INTERVAL '6 minutes'
+ORDER BY g.hero;
+----
+hero
+Nyx
+Riki

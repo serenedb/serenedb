@@ -1,0 +1,11 @@
+query
+SELECT hits[1] AS crit, hits[2] AS normal, hits[3] AS glancing, hits[4] AS repeat_crit,
+       chance[1] AS minimum, chance[2] AS quarter, chance[3] AS maximum
+FROM (
+    SELECT percentile_disc(ARRAY[0, 0.5, 1, 0]::double precision[]) WITHIN GROUP (ORDER BY damage DESC) AS hits,
+           percentile_cont(ARRAY[0, 0.25, 1]::double precision[]) WITHIN GROUP (ORDER BY damage) AS chance
+    FROM (VALUES (42), (NULL), (322), (9001)) AS attempts(damage)
+) AS multicast;
+----
+crit	normal	glancing	repeat_crit	minimum	quarter	maximum
+9001	322	42	9001	42	182	9001

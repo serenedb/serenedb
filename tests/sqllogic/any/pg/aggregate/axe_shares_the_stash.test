@@ -1,0 +1,28 @@
+onlyif postgres
+query
+SELECT p.hero, (
+  SELECT sum(gold)
+  FROM (VALUES ('Axe', 60), ('Axe', 40), ('Lina', 90)) stash(hero, gold)
+  WHERE stash.hero = p.hero
+  HAVING USER::text = CURRENT_USER::text
+) AS available
+FROM (VALUES ('Axe', CURRENT_USER::text), ('Lina', NULL)) p(hero, "user") ORDER BY hero;
+----
+hero	available
+Axe	100
+Lina	90
+
+
+skipif postgres
+query
+SELECT p.hero, (
+  SELECT sum(gold)
+  FROM (VALUES ('Axe', 60), ('Axe', 40), ('Lina', 90)) stash(hero, gold)
+  WHERE stash.hero = p.hero
+  HAVING USER::text = CURRENT_USER::text
+) AS available
+FROM (VALUES ('Axe', CURRENT_USER::text), ('Lina', NULL)) p(hero, "user") ORDER BY hero;
+----
+hero	available
+Axe	100
+Lina	NULL

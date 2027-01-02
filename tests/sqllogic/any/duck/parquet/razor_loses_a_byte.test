@@ -1,0 +1,35 @@
+control substitution on
+
+statement count 4096
+COPY (SELECT i::DOUBLE AS damage, i >= 2048 AS linked FROM range(4096) t(i) ORDER BY i)
+TO '${__TEST_DIR__}/razor.parquet'
+(FORMAT parquet, PARQUET_VERSION v2, DICTIONARY_SIZE_LIMIT 1, COMPRESSION uncompressed);
+
+query
+SELECT encodings, num_values FROM parquet_metadata('${__TEST_DIR__}/razor.parquet') WHERE path_in_schema = 'damage';
+----
+encodings	num_values
+BYTE_STREAM_SPLIT	4096
+
+statement count 1
+COPY (SELECT unhex(replace(hex(content), '1500158E8004158E8004', '1500158C8004158C8004'))
+      FROM read_blob('${__TEST_DIR__}/razor.parquet'))
+TO '${__TEST_DIR__}/drained.parquet' (FORMAT blob);
+
+statement error
+SELECT sum(damage) FROM read_parquet('${__TEST_DIR__}/drained.parquet');
+----
+<REGEX>:^(?:db error: ERROR|Invalid Error): Data buffer size for the BYTE_STREAM_SPLIT encoding \(32767\) should be a multiple of the type size \(8\)\n$
+
+
+statement error
+SELECT sum(damage) FROM read_parquet('${__TEST_DIR__}/drained.parquet') WHERE linked;
+----
+<REGEX>:^(?:db error: ERROR|Invalid Error): Data buffer size for the BYTE_STREAM_SPLIT encoding \(32767\) should be a multiple of the type size \(8\)\n$
+
+
+query
+SELECT sum(damage) AS damage FROM read_parquet('${__TEST_DIR__}/razor.parquet');
+----
+damage
+8386560

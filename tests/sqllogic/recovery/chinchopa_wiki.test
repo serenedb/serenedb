@@ -1,0 +1,44 @@
+control substitution on
+
+system ok
+status=0
+NO_COLOR=1 "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch \
+    > "$__TEST_DIR__/manual" 2> "$__TEST_DIR__/mistakes" <<'GUIDE' || status=$?
+.bail off
+.mode list
+.headers off
+.docs reference/limits
+.docs --all WITH
+.docs --all JSON functions
+.docs ChinchopaPudge322
+.docs ChinchopaPudge322 ChinchopaBuyback322
+SELECT 'Pudge found the manual';
+GUIDE
+test "$status" -eq 1
+
+query
+SELECT starts_with(content, 'path: reference/limits.md') AS page,
+       contains(content, 'WITH RECURSIVE') AS cte,
+       contains(content, '# JSON functions') AS functions,
+       ends_with(content, 'Pudge found the manual' || chr(10)) AS kept_playing
+FROM read_text('${__TEST_DIR__}/manual');
+----
+page	cte	functions	kept_playing
+t	t	t	t
+
+query
+SELECT message, count(*) AS times
+FROM read_text('${__TEST_DIR__}/mistakes'), unnest(string_split(content, chr(10))) errors(message)
+WHERE message <> '' GROUP BY message ORDER BY message;
+----
+message	times
+No documentation matches 'ChinchopaPudge322 ChinchopaBuyback322'.	1
+No documentation matches 'ChinchopaPudge322'.	1
+Use .docs with no argument to list the sections.	2
+
+query
+SELECT (SELECT count(*) FROM sdb_docs.object('')) AS blank,
+       (SELECT count(*) FROM sdb_docs.object('    ')) AS spaces;
+----
+blank	spaces
+0	0

@@ -670,8 +670,12 @@ ScanChecks ColumnChecks(const ScanGlobalState& g) {
           .expr->ToString());
       return node;
     }
-    return column(cf.is_dynamic ? "Dynamic Column" : "Column",
-                  bind.DisplayColumnName(cf.field), *cf.filter);
+    auto name = bind.DisplayColumnName(cf.field);
+    if (cf.column_index) {
+      name = cf.column_index->GetName(name);
+    }
+    return column(cf.is_dynamic ? "Dynamic Column" : "Column", std::move(name),
+                  *cf.filter);
   };
   ScanChecks checks;
   irs::containers::ReserveMore(checks.nodes, g.col_filters.size());

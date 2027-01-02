@@ -84,14 +84,16 @@ static bool ParquetScanPushdownExpression(ClientContext& context,
   return true;
 }
 
-static bool ParquetScanSupportPushdownExtract(const FunctionData& bind_data_p,
-                                              const LogicalIndex& col_idx) {
+static FieldReads ParquetFieldReads(const FunctionData& bind_data_p,
+                                    const LogicalIndex& col_idx) {
   auto& bind_data = downCast<MultiFileBindData>(bind_data_p);
 
   auto& column = bind_data.columns[col_idx.index];
   auto& column_type = column.type;
   return StructType::IsStruct(column_type) ||
-         column_type.id() == LogicalTypeId::VARIANT;
+             column_type.id() == LogicalTypeId::VARIANT
+           ? FieldReads::UNLESS_WHOLE_IS_READ
+           : FieldReads::NEVER;
 }
 
 static std::vector<column_t> ParquetGetRowIdColumns(
@@ -428,7 +430,7 @@ TableFunction ParquetScanFunction::GetMultiFileFunction(Identifier name) {
   // the callbacks below describe the scan rather than one of its files, so they
   // are set on the wrapper
   result.get_row_id_columns = ParquetGetRowIdColumns;
-  result.supports_pushdown_extract = ParquetScanSupportPushdownExtract;
+  result.field_reads = ParquetFieldReads;
   result.pushdown_expression = ParquetScanPushdownExpression;
   result.get_partition_stats = ParquetMultiFileGetPartitionStats;
   result.projection_expression_pushdown =

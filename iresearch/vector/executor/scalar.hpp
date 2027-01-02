@@ -236,40 +236,42 @@ struct ScalarExecutor {
                                         idx_t end,
                                         ValidityMask& result_validity,
                                         ADAPTER& adapter, const ROWS... rows) {
-    const auto execute_row = [&](idx_t row) IRS_FORCE_INLINE {
-      result_data[row] = adapter.Operation(result_validity, row, rows[row]...);
-    };
-    if (!result_validity.CheckAllValid(end, begin)) {
-      result_validity.ForEachValidRow(begin, end, execute_row);
-      return;
-    }
-    for (idx_t row = begin; row < end; row++) {
-      execute_row(row);
-    }
+    result_validity.ForEachValidRow(
+      begin, end, [&](idx_t row) IRS_FORCE_INLINE {
+        result_data[row] =
+          adapter.Operation(result_validity, row, rows[row]...);
+      });
   }
 
   static constexpr bool AreFew(idx_t uncovered, idx_t rows) {
     return uncovered * 4 <= rows;
   }
 
+  enum class Coverage : uint8_t {
+    ALL,
+    MOST,
+    FEW,
+  };
+
   template<typename ADAPTER, typename... ROWS>
-  IRS_NO_INLINE static bool CoversMost(const ValidityMask& validity,
-                                       idx_t count, ADAPTER& adapter,
-                                       const ROWS... rows) {
+  IRS_NO_INLINE static Coverage SampleCoverage(const ValidityMask& validity,
+                                               idx_t count, ADAPTER& adapter,
+                                               const ROWS... rows) {
+    idx_t uncovered = 0;
     if constexpr (HAS_UNCOVERED_VALUES<ADAPTER>) {
       static constexpr idx_t SAMPLED_ROWS = 32;
       idx_t sampled = 0;
-      idx_t uncovered = 0;
       for (idx_t row = 0; row < std::min(count, SAMPLED_ROWS); row++) {
         if (validity.RowIsValid(row)) {
           sampled++;
           uncovered += !adapter.Covers(rows[row]...);
         }
       }
-      return AreFew(uncovered, sampled);
-    } else {
-      return true;
+      if (!AreFew(uncovered, sampled)) {
+        return Coverage::FEW;
+      }
     }
+    return uncovered == 0 ? Coverage::ALL : Coverage::MOST;
   }
 
   template<typename RESULT_TYPE, typename ADAPTER, typename... INPUTS>
@@ -320,7 +322,7 @@ struct ScalarExecutor {
 
   template<typename RESULT_TYPE, typename ADAPTER, typename... INPUTS>
   IRS_NO_INLINE static void ExecuteBatches(RESULT_TYPE* result_data,
-                                           idx_t count,
+                                           idx_t count, Coverage sampled,
                                            ValidityMask& result_validity,
                                            ADAPTER& adapter,
                                            INPUTS&&... inputs) {
@@ -328,7 +330,7 @@ struct ScalarExecutor {
     static constexpr idx_t MAX_REFUSALS = 2;
     static constexpr idx_t FEW_VALUES = BATCH_SIZE / 16;
     idx_t refusals = 0;
-    bool looks_first = false;
+    bool looks_first = sampled == Coverage::MOST;
     for (idx_t begin = 0; begin < count; begin += BATCH_SIZE) {
       const auto end = std::min<idx_t>(begin + BATCH_SIZE, count);
       const bool all_valid = result_validity.CheckAllValid(end, begin);
@@ -419,18 +421,17 @@ struct ScalarExecutor {
       static constexpr std::array SOURCES{(CONSTANT_MASK & (uint64_t(1) << Is))
                                             ? BatchSource::CONSTANT
                                             : BatchSource::FLAT...};
-      const std::tuple rows{
-        BatchRows<ARGS, SOURCES[Is]>{std::get<Is>(input_data), nullptr}...};
-      if (!HAS_UNCOVERED_VALUES<ADAPTER> ||
-          CoversMost(result_validity, count, adapter, std::get<Is>(rows)...)) {
+      const auto sampled = SampleCoverage(
+        result_validity, count, adapter,
+        BatchRows<ARGS, SOURCES[Is]>{std::get<Is>(input_data), nullptr}...);
+      if (sampled != Coverage::FEW) {
         ExecuteBatches(
-          result_data, count, result_validity, adapter,
+          result_data, count, sampled, result_validity, adapter,
           BatchInput<ARGS, SOURCES[Is]>(std::get<Is>(input_data), nullptr)...);
-      } else {
-        ExecuteRows(result_data, 0, count, result_validity, adapter,
-                    std::get<Is>(rows)...);
+        return;
       }
-    } else {
+    }
+    if constexpr (!TAKES_BATCHES<ADAPTER> || HAS_UNCOVERED_VALUES<ADAPTER>) {
       const auto execute_row = [&](idx_t row) __attribute__((always_inline)) {
         result_data[row] = adapter.Operation(
           result_validity, row,
@@ -603,15 +604,17 @@ struct ScalarExecutor {
           }
         }
       }
-      const std::tuple rows{BatchRows<ARGS, BatchSource::SELECTED>{
-        std::get<Is>(input_data), formats[Is].sel->data()}...};
-      if (HAS_UNCOVERED_VALUES<ADAPTER> &&
-          !CoversMost(result_validity, count, adapter, std::get<Is>(rows)...)) {
+      const auto sampled =
+        SampleCoverage(result_validity, count, adapter,
+                       BatchRows<ARGS, BatchSource::SELECTED>{
+                         std::get<Is>(input_data), formats[Is].sel->data()}...);
+      if (sampled == Coverage::FEW) {
         ExecuteRows(result_data, 0, count, result_validity, adapter,
-                    std::get<Is>(rows)...);
+                    BatchRows<ARGS, BatchSource::SELECTED>{
+                      std::get<Is>(input_data), formats[Is].sel->data()}...);
         return;
       }
-      ExecuteBatches(result_data, count, result_validity, adapter,
+      ExecuteBatches(result_data, count, sampled, result_validity, adapter,
                      BatchInput<ARGS, BatchSource::SELECTED>(
                        std::get<Is>(input_data), formats[Is].sel->data())...);
     } else if constexpr (SPECIALIZE_GENERIC_SELECTIONS && N == 2) {

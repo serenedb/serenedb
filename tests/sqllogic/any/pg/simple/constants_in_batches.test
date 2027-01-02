@@ -122,3 +122,58 @@ n	s	rows	ids
 
 statement ok
 DROP TABLE filled;
+
+
+# A prepared statement gets other lists, in the same plan.
+statement ok
+CREATE TABLE cib_ids (id INT, name TEXT);
+
+
+statement ok
+INSERT INTO cib_ids SELECT g, 'n' || g FROM generate_series(1, 5000) g;
+
+
+statement ok
+PREPARE cib_any (INT[], TEXT[]) AS SELECT count(*) AS rows, sum(id) AS ids FROM cib_ids WHERE id = ANY ($1) OR name = ANY ($2);
+
+
+loop i 0 3
+
+
+query
+EXECUTE cib_any (ARRAY[1, 2, 4999], ARRAY['n7', 'n4000']);
+----
+rows	ids
+5	9009
+
+
+query
+EXECUTE cib_any (ARRAY[3], ARRAY['n8']);
+----
+rows	ids
+2	11
+
+
+query
+EXECUTE cib_any ('{}', ARRAY['n9', NULL]);
+----
+rows	ids
+1	9
+
+
+query
+EXECUTE cib_any (NULL, ARRAY['n5000']);
+----
+rows	ids
+1	5000
+
+
+endloop
+
+
+statement ok
+DEALLOCATE cib_any;
+
+
+statement ok
+DROP TABLE cib_ids;

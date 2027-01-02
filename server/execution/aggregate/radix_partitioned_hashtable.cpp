@@ -1790,8 +1790,8 @@ static double SizeAtEnd(const RadixHTGlobalSinkState& gstate,
                         const GroupedAggregateHashTable& ht,
                         const idx_t thread_size) {
   const auto rows_seen = static_cast<double>(ht.GetSinkCount());
-  const auto knows_rows = gstate.likely_rows == gstate.input_rows &&
-                          rows_seen <= gstate.input_rows;
+  const auto knows_rows =
+    gstate.likely_rows == gstate.input_rows && rows_seen <= gstate.input_rows;
   if (gstate.spill_plan || !knows_rows) {
     return std::numeric_limits<double>::infinity();
   }

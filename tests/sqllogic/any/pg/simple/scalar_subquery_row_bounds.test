@@ -59,6 +59,17 @@ SELECT currval('requests') AS calls;
 calls
 3
 
+query
+SELECT (SELECT nextval('requests')) AS ticket FROM bids WHERE false LIMIT 1;
+----
+ticket
+
+query
+SELECT currval('requests') AS calls;
+----
+calls
+3
+
 statement ok
 CREATE SEQUENCE pages;
 

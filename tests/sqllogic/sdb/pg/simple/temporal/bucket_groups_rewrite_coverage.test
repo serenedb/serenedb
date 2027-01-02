@@ -77,7 +77,7 @@ CREATE OR REPLACE TABLE shapes AS SELECT * FROM (VALUES
 	('distinct aggregate: declines', 'SELECT date_trunc(''hour'', ts) k, count(DISTINCT v) c FROM cov GROUP BY 1'),
 	('rollup', 'SELECT date_trunc(''hour'', ts) k, count(*) c FROM cov GROUP BY ROLLUP(date_trunc(''hour'', ts))'),
 	('grouping sets: declines', 'SELECT date_trunc(''hour'', ts) k, date_trunc(''day'', ts) d, count(*) c FROM cov GROUP BY GROUPING SETS ((1), (2))'),
-	('cube: declines', 'SELECT date_trunc(''hour'', ts) k, hash(v) % 3 m, count(*) c FROM cov GROUP BY CUBE (1, 2)'),
+	('cube with a key of any range', 'SELECT date_trunc(''hour'', ts) k, hash(v) % 3 m, count(*) c FROM cov GROUP BY CUBE (1, 2)'),
 	('cube with a ranged key', 'SELECT date_trunc(''hour'', ts) k, v % 3 m, count(*) c FROM cov GROUP BY CUBE (1, 2)'),
 	('distinct on', 'SELECT DISTINCT ON (date_trunc(''hour'', ts)) v FROM cov ORDER BY date_trunc(''hour'', ts), v'),
 	('having', 'SELECT date_trunc(''hour'', ts) k, count(*) c FROM cov GROUP BY 1 HAVING count(*) > 1'),
@@ -131,8 +131,8 @@ coordinates year month	t	t	t
 coordinates year week: ambiguous	t	f	t
 correlated subquery: declines	t	f	f
 create table as	t	t	t
+cube with a key of any range	t	t	t
 cube with a ranged key	t	t	t
-cube: declines	t	f	f
 date_bin	t	t	t
 date_trunc day on DATE: cheaper plain	t	f	f
 date_trunc day zoned	t	t	t

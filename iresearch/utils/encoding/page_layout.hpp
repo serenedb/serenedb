@@ -107,9 +107,8 @@ class PageCodes {
       return 0;
     }
     const size_t anchor = std::max<size_t>(AnchorsOf(parts), 1) - 1;
-    const size_t codes =
-      BitsAt(_in, _layout.anchors + anchor * _head.anchor_bits,
-             _head.anchor_bits);
+    const size_t codes = BitsAt(
+      _in, _layout.anchors + anchor * _head.anchor_bits, _head.anchor_bits);
     return parts == 0 ? 0 : codes;
   }
 
@@ -159,7 +158,8 @@ class RunEnds {
     SDB_ASSERT(text < kPageTexts);
     const uint64_t until = ~uint64_t{0} >> (63 - text % 64);
     const bool far = text >= 64;
-    return static_cast<size_t>(std::popcount(_words[0] & (far ? ~uint64_t{0} : until))) +
+    return static_cast<size_t>(
+             std::popcount(_words[0] & (far ? ~uint64_t{0} : until))) +
            static_cast<size_t>(std::popcount(_words[1] & (far ? until : 0)));
   }
 
@@ -168,7 +168,8 @@ class RunEnds {
     const unsigned shift = text % 64;
     const uint64_t near = text < 64 ? _words[0] : _words[1];
     const uint64_t far = text < 64 ? _words[1] : 0;
-    return static_cast<uint32_t>(near >> shift | far << 1 << (63 - shift)) & ~1U;
+    return static_cast<uint32_t>(near >> shift | far << 1 << (63 - shift)) &
+           ~1U;
   }
 
  private:
@@ -181,7 +182,6 @@ struct PageParts {
   void OpenNodes(const byte_type* page, size_t texts) noexcept;
 
   size_t ParentOf(size_t node) const noexcept { return ids[runs + node]; }
-
 
   size_t nodes = 0;
   size_t runs = 0;

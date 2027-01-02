@@ -480,8 +480,9 @@ PivotSides PivotTree::Sides() const noexcept {
   std::array<uint16_t, kMostSymbols> held{};
   for (size_t i = _size; i-- != 0;) {
     const auto holds = [&](uint8_t child) {
-      return child >= kPivotLeaf ? static_cast<uint16_t>(1U << (child - kPivotLeaf))
-                            : held[child];
+      return child >= kPivotLeaf
+               ? static_cast<uint16_t>(1U << (child - kPivotLeaf))
+               : held[child];
     };
     const auto [left, right] = _nodes[i].child;
     const uint16_t rights = holds(right);
@@ -521,8 +522,8 @@ size_t PivotTree::Pack(const PivotSides& sides,
     uint8_t* const lefts = next;
     alignas(64) uint8_t rights[kLevel];
     Split to{lefts, rights};
-    split(part, sides[i].data(), left_child < kPivotLeaf || right_child < kPivotLeaf,
-          sink, to);
+    split(part, sides[i].data(),
+          left_child < kPivotLeaf || right_child < kPivotLeaf, sink, to);
     if (left_child < kPivotLeaf) {
       parts[left_child] = {lefts, static_cast<size_t>(to.left - lefts)};
       next = to.left;
@@ -541,8 +542,8 @@ size_t PivotTree::Pack(const PivotSides& sides,
 size_t PivotTree::LevelEnd(size_t node) const noexcept {
   for (size_t i = node; i-- != 0;) {
     const auto [left, right] = _nodes[i].child;
-    const size_t end =
-      std::max(left < kPivotLeaf ? left + 1U : 0U, right < kPivotLeaf ? right + 1U : 0U);
+    const size_t end = std::max(left < kPivotLeaf ? left + 1U : 0U,
+                                right < kPivotLeaf ? right + 1U : 0U);
     if (end > node) {
       return end;
     }

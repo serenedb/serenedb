@@ -386,7 +386,7 @@ void Check(const std::vector<U>& values, const std::vector<uint8_t>& any,
   const auto check_some = [&](size_t block) {
     const size_t begin = block * kBlockRows;
     const size_t size = RowsOf(block, rows);
-    const size_t step = gen() % 2 == 0 ? 40 : 400;
+    const size_t step = std::array<size_t, 3>{1, 40, 400}[gen() % 3];
     std::vector<uint16_t> places;
     for (size_t at = gen() % 9; at < size && places.size() != kFewRows;
          at += 1 + gen() % step) {

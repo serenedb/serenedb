@@ -92,8 +92,7 @@ void CheckFew(std::mt19937_64& gen) {
         Buffer bytes((begin + count * bits + 7) / 8);
         std::fill(bytes.begin(), bytes.end(), irs::byte_type{0xFF});
         for (size_t i = 0; i != count; ++i) {
-          values[i] =
-            static_cast<T>(gen() & ((uint64_t{1} << bits) - 1));
+          values[i] = static_cast<T>(gen() & ((uint64_t{1} << bits) - 1));
           for (unsigned bit = 0; bit != bits; ++bit) {
             const size_t at = begin + i * bits + bit;
             const auto one = static_cast<irs::byte_type>(1U << at % 8);

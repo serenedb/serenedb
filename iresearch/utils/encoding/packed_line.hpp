@@ -144,9 +144,8 @@ class PackedLine {
   }
 
   IRS_FORCE_INLINE simd::U32x8 Eight(size_t first) const noexcept {
-    const auto line =
-      simd::Iota<simd::U32x8>() * static_cast<uint32_t>(_step) +
-      static_cast<uint32_t>(_base + first * _step);
+    const auto line = simd::Iota<simd::U32x8>() * static_cast<uint32_t>(_step) +
+                      static_cast<uint32_t>(_base + first * _step);
     return _bits == 0
              ? line
              : line + FewReader{_rest, static_cast<ptrdiff_t>(first * _bits),

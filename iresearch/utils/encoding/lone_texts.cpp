@@ -100,11 +100,11 @@ class PlainCodes {
 
   IRS_FORCE_INLINE auto From(ptrdiff_t at) const noexcept {
     const FewReader few{_in, at * static_cast<ptrdiff_t>(_bits), _bits};
-    return [few, last = simd::U32x8{} + _last](
-             ptrdiff_t eight) IRS_FORCE_INLINE {
-      return std::bit_cast<std::array<uint32_t, kTogether>>(
-        __builtin_elementwise_min(few[eight], last));
-    };
+    return [few, last = simd::U32x8{} + _last](ptrdiff_t eight)
+             IRS_FORCE_INLINE {
+               return std::bit_cast<std::array<uint32_t, kTogether>>(
+                 __builtin_elementwise_min(few[eight], last));
+             };
   }
 
  private:
@@ -316,10 +316,10 @@ void LoneTexts::Open(size_t i, const uint32_t* sizes, const CodeBook& book) {
     const size_t group = node / kAnchorParts * kAnchorParts;
     const size_t next = group + kAnchorParts;
     const uint32_t first = parts.ends[group];
-    const uint32_t of_group =
-      next <= parts.nodes  ? parts.ends[next] - first
-      : group == own_group ? of_nodes + of_texts
-                           : std::numeric_limits<uint32_t>::max();
+    const uint32_t of_group = next <= parts.nodes ? parts.ends[next] - first
+                              : group == own_group
+                                ? of_nodes + of_texts
+                                : std::numeric_limits<uint32_t>::max();
     add(group, parts.ends[node] - first, of_group,
         parts.ends[node + 1] - parts.ends[node]);
   }

@@ -192,12 +192,9 @@ IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE inline void StoreFrom(
 }
 
 template<typename Word, typename Value, typename To>
-IRS_TARGET_AVX512_VBMI2 void ReadWide(const byte_type* in, size_t bit,
-                                      const uint8_t* ids,
-                                      const uint8_t* width_of,
-                                      const Value* low_of, size_t rows,
-                                      size_t wanted, To base,
-                                      To* out) noexcept {
+IRS_TARGET_AVX512_VBMI2 void ReadWide(
+  const byte_type* in, size_t bit, const uint8_t* ids, const uint8_t* width_of,
+  const Value* low_of, size_t rows, size_t wanted, To base, To* out) noexcept {
   constexpr size_t kSize = 64 / sizeof(Value);
   constexpr size_t kTogether = kWordLanes<Word>;
   const WideTable<Word> widths{width_of};

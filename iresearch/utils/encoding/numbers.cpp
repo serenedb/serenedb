@@ -1616,7 +1616,7 @@ class PatchNumbers final : public Numbers<U> {
     const auto [members, before] =
       _rows->From(block, place, index % kBlockRows, 1);
     return members != 0 ? _values->At(place.before + before)
-                              : _inner->At(index);
+                        : _inner->At(index);
   }
 
   size_t AloneRows() const noexcept final {

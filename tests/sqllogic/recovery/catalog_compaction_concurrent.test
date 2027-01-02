@@ -117,7 +117,7 @@ SET GLOBAL sdb_faults = '-compact_inside_ddl';
 
 connection default
 query
-SELECT count(*) AS n, count(DISTINCT id) AS d FROM ccc_ids;
+SELECT count(*) AS n, count(DISTINCT -id) AS d FROM ccc_ids;
 ----
 n	d
 600000	600000
@@ -157,7 +157,7 @@ ccc_v	v
 
 connection after_crash
 query
-SELECT count(*) AS n, count(DISTINCT id) AS d, max(id) AS m FROM ccc_ids;
+SELECT count(*) AS n, count(DISTINCT -id) AS d, max(id) AS m FROM ccc_ids;
 ----
 n	d	m
 600000	600000	600000

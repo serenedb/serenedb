@@ -99,51 +99,6 @@ struct VariantDecimalData {
   const_data_ptr_t value_ptr = nullptr;
 };
 
-struct VariantVectorData {
- public:
-  explicit VariantVectorData(Vector& variant)
-    : variant(variant),
-      keys(VariantVector::GetKeys(variant)),
-      blob_data(
-        FlatVector::GetDataMutable<string_t>(VariantVector::GetData(variant))),
-      type_ids_data(FlatVector::GetDataMutable<uint8_t>(
-        VariantVector::GetValuesTypeId(variant))),
-      byte_offset_data(FlatVector::GetDataMutable<uint32_t>(
-        VariantVector::GetValuesByteOffset(variant))),
-      keys_index_data(FlatVector::GetDataMutable<uint32_t>(
-        VariantVector::GetChildrenKeysIndex(variant))),
-      values_index_data(FlatVector::GetDataMutable<uint32_t>(
-        VariantVector::GetChildrenValuesIndex(variant))),
-      keys_index_validity(FlatVector::ValidityMutable(
-        VariantVector::GetChildrenKeysIndex(variant))),
-      values_data(FlatVector::GetDataMutable<list_entry_t>(
-        VariantVector::GetValues(variant))),
-      children_data(FlatVector::GetDataMutable<list_entry_t>(
-        VariantVector::GetChildren(variant))),
-      keys_data(FlatVector::GetDataMutable<list_entry_t>(keys)) {}
-
- public:
-  Vector& variant;
-  Vector& keys;
-
-  //! value
-  string_t* blob_data;
-
-  //! values
-  uint8_t* type_ids_data;
-  uint32_t* byte_offset_data;
-
-  //! children
-  uint32_t* keys_index_data;
-  uint32_t* values_index_data;
-  ValidityMask& keys_index_validity;
-
-  //! values | children | keys
-  list_entry_t* values_data;
-  list_entry_t* children_data;
-  list_entry_t* keys_data;
-};
-
 enum class VariantLogicalType : uint8_t {
   VARIANT_NULL = 0,
   BOOL_TRUE = 1,
@@ -258,9 +213,13 @@ struct UnifiedVariantVectorData {
 };
 
 class PlainVariantObject;
+class PlainVariantArray;
 
 class PlainVariantNode {
  public:
+  using Object = PlainVariantObject;
+  using Array = PlainVariantArray;
+
   PlainVariantNode() = default;
   PlainVariantNode(const UnifiedVariantVectorData& variant, idx_t row,
                    uint32_t value_index)
@@ -273,8 +232,15 @@ class PlainVariantNode {
     return {*variant, row, index};
   }
 
+  static constexpr bool IsNull() { return false; }
+  static constexpr bool IsMissing() { return false; }
+
   VariantLogicalType GetTypeId() const {
     return variant->GetTypeId(row, value_index);
+  }
+  template<typename T>
+  T GetData() const {
+    return Load<T>(GetDataPointer());
   }
   const_data_ptr_t GetDataPointer() const {
     return const_data_ptr_cast(variant->GetData(row).GetData()) +
@@ -331,6 +297,9 @@ class PlainVariantNode {
   }
   PlainVariantObject GetObjectChildren() const;
   idx_t BlobSize() const { return variant->GetData(row).GetSize(); }
+  idx_t ChildrenOfRow() const {
+    return variant->GetChildrenListEntry(row).length;
+  }
 
  private:
   const UnifiedVariantVectorData* variant = nullptr;
@@ -358,6 +327,22 @@ class PlainVariantObject {
 
  private:
   PlainVariantNode object;
+  VariantNestedData children;
+};
+
+class PlainVariantArray {
+ public:
+  explicit PlainVariantArray(PlainVariantNode array)
+    : array(array), children(array.GetNestedData()) {}
+
+ public:
+  idx_t size() const { return children.child_count; }
+  PlainVariantNode operator[](idx_t i) const {
+    return array.GetChild(children.children_idx + i);
+  }
+
+ private:
+  PlainVariantNode array;
   VariantNestedData children;
 };
 

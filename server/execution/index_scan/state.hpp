@@ -210,8 +210,7 @@ class ScanUnits {
     return _slots && worker < _workers ? &_slots[worker].range : nullptr;
   }
 
-  bool Claim(Slot& own, Range& range, uint32_t& run,
-             uint32_t& finished) noexcept;
+  bool Claim(Slot& own, Range& range, uint32_t& run) noexcept;
   bool ClaimNext(Range& range, uint32_t& run) noexcept {
     const auto unit = _next.fetch_add(1, std::memory_order_relaxed);
     if (unit >= _size) {
@@ -287,13 +286,14 @@ class ScanUnits {
     return unit.whole ||
            _left[unit.seg].fetch_sub(1, std::memory_order_acq_rel) == 1;
   }
-  void Finished(uint32_t count) noexcept {
-    if (count != 0) {
-      _done.fetch_add(count, std::memory_order_acq_rel);
-    }
+  void PassHalf(const ScanUnit& unit) noexcept {
+    _half_groups += unit.rg_end - unit.rg_begin;
+  }
+  void Drop(const ScanUnit& unit) noexcept {
+    _dropped_groups += unit.rg_end - unit.rg_begin;
   }
   bool Done() const noexcept {
-    return _done.load(std::memory_order_acquire) == Size();
+    return _half_groups == 2 * (_run_groups.back() - _dropped_groups);
   }
   double Progress() const noexcept;
 
@@ -374,7 +374,8 @@ class ScanUnits {
   irs::TrackedArray<std::atomic_uint32_t> _left;
   uint32_t _workers = 1;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next{0};
-  ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _done{0};
+  ABSL_CACHELINE_ALIGNED std::atomic_uint64_t _half_groups{0};
+  std::atomic_uint64_t _dropped_groups{0};
 };
 
 struct ScanOrderBound {
@@ -715,7 +716,6 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   RowGroupChecks rg_checks;
   ScanUnits::Range claimed;
   uint32_t claimed_run = 0;
-  uint32_t finished = 0;
   ScanUnits::Slot* slot = nullptr;
   ScanUnits::Slot private_slot{0};
   duckdb::optional_ptr<duckdb::BoundKeeper> bound_keeper;

@@ -857,6 +857,17 @@ size_t RowSorter::Merging::RoomFor(duckdb::ClientContext& context,
   return std::min(bytes, reserved - std::min(reserved, needed_bytes));
 }
 
+size_t RowSorter::Merging::ThreadsThatCollect(
+  duckdb::ClientContext& context) const {
+  constexpr size_t kBlock = duckdb::DEFAULT_BLOCK_ALLOC_SIZE;
+  const size_t limit =
+    duckdb::BufferManager::GetBufferManager(context).GetMaxMemory();
+  const size_t left = limit - std::min<size_t>(limit, needed_bytes);
+  const size_t chunk_bytes = chunk_rows * std::max(row_bytes, output_row_bytes);
+  const size_t pinned = (math::DivCeil64(chunk_bytes, kBlock) + 1) * kBlock;
+  return std::max<size_t>(left / (2 * pinned), 1);
+}
+
 std::vector<KeyRange> RowSorter::Ranges() const {
   const absl::MutexLock lock{&_mutex};
   return RangesOf(_format.Columns().Keys().size(), _pieces, _runs);

@@ -330,6 +330,7 @@ class CopyFileLifecycleExecutor {
  private:
   bool WorkOnTask(bool throw_error = true);
   void WaitForTaskSlot(CopyFileLifecycleWaitMode mode);
+  void CheckStopped(CopyFileLifecycleWaitMode mode);
   void ThrowError();
 
  private:
@@ -1848,11 +1849,10 @@ static void FinalizeLifecycleFileState(ClientContext& context,
 }
 void CopyFileLifecycleExecutor::WaitForJob(CopyFileLifecycleJob& job,
                                            CopyFileLifecycleWaitMode mode) {
+  CheckStopped(mode);
   while (!job.IsFinished()) {
-    if (mode == CopyFileLifecycleWaitMode::INTERRUPTIBLE) {
-      context.InterruptCheck();
-    }
     WorkOnTaskOrYield();
+    CheckStopped(mode);
   }
   job.Rethrow();
 }
@@ -1910,15 +1910,21 @@ void CopyFileLifecycleExecutor::WorkOnTaskOrYield() {
 
 void CopyFileLifecycleExecutor::WaitForTaskSlot(
   CopyFileLifecycleWaitMode mode) {
+  CheckStopped(mode);
   while (pending_tasks >= max_pending_tasks) {
-    if (mode == CopyFileLifecycleWaitMode::INTERRUPTIBLE) {
-      context.InterruptCheck();
-    }
     if (async_threads == 0 || mode == CopyFileLifecycleWaitMode::DRAIN) {
       WorkOnTaskOrYield();
     } else {
       executor.WaitForProgress();
     }
+    CheckStopped(mode);
+  }
+}
+
+void CopyFileLifecycleExecutor::CheckStopped(CopyFileLifecycleWaitMode mode) {
+  if (mode == CopyFileLifecycleWaitMode::INTERRUPTIBLE) {
+    ThrowError();
+    context.InterruptCheck();
   }
 }
 
@@ -4250,6 +4256,7 @@ void CopyToFileGlobalState::TryFinalizeOwnedFileState() {
 
 void CopyToFileGlobalState::WaitForLifecycleTasks() {
   lifecycle_executor.WaitAll(CopyFileLifecycleWaitMode::DRAIN);
+  context.InterruptCheck();
 }
 
 void CopyToFileGlobalState::MarkSuccessful() noexcept {

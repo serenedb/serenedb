@@ -45,8 +45,8 @@ std::unique_ptr<AsyncFileWriter> OpenCopyFile(
       !fs.IsPipe(path)) {
     flags |= FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE;
   }
-  auto file = std::make_unique<AsyncFileWriter>(QueryContext(context), fs, path,
-                                                flags, !async_local_writes);
+  auto file = std::make_unique<AsyncFileWriter>(context, fs, path, flags,
+                                                !async_local_writes);
   SDB_PARK_ONCE_ON_FAILURE("copy_file_opened");
   return file;
 }
@@ -72,20 +72,10 @@ CopyFileWriter::Batch::Batch(CopyFileWriter& writer_p)
   : writer(writer_p), guard(writer_p.lock) {
   SDB_ASSERT(!writer.pieced);
   writer.AwaitIdle();
-  file_batch =
-    std::make_unique<AsyncFileWriter::BatchGuard>(writer.file->StartBatch());
-}
-
-CopyFileWriter::Batch::~Batch() {
-  if (file_batch) {
-    file_batch->Abandon();
-  }
 }
 
 void CopyFileWriter::Batch::Fail() {
   writer.error = std::current_exception();
-  file_batch->Abandon();
-  file_batch.reset();
   std::rethrow_exception(writer.error);
 }
 
@@ -112,11 +102,10 @@ void CopyFileWriter::Batch::WriteData(
 
 void CopyFileWriter::Batch::Finish() {
   try {
-    file_batch->Finish();
+    writer.file->ApplyBackpressure();
   } catch (...) {
     Fail();
   }
-  file_batch.reset();
 }
 
 CopyFileWriter::CopyFileWriter(ClientContext& context, const std::string& path,
@@ -249,7 +238,12 @@ idx_t CopyFileWriter::Close() {
   const auto tail = pieced ? pieced->Tail() : std::string();
   Enqueue({const_data_ptr_cast(tail.data()), tail.size()});
   Write(guard);
-  file->Close();
+  try {
+    file->Close();
+  } catch (...) {
+    error = std::current_exception();
+    throw;
+  }
   if (written_stats) {
     written_stats->file_size_bytes = written;
     written_stats->row_count = rows;

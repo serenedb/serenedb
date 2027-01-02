@@ -694,7 +694,7 @@ void IResearchSetScanOrder(
   }
   if (duckdb::Settings::Get<duckdb::SdbDisableTopKOptimizationSetting>(
         context) ||
-      order_col >= bd.columns.ids.size()) {
+      order_col >= bd.columns.ids.size() || options->column_idx.HasChildren()) {
     return;
   }
   const auto col_id = bd.columns.ids[order_col];

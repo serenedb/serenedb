@@ -11,270 +11,188 @@
 
 #pragma once
 
-#include "iresearch/types/operator/comparison.hpp"
-#include "iresearch/types/physical_type_axis.hpp"
-#include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/containers/tracked.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include <algorithm>
+#include <memory>
+#include <optional>
+#include <span>
+#include <type_traits>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
-#include "iresearch/vector/flat.hpp"
-#include "iresearch/vector/list.hpp"
-#include "iresearch/vector/operations/create_sort_key.hpp"
 #include "server/execution/expression/state.hpp"
 #include "server/function/function.hpp"
+#include "server/function/scalar/list/list_elements.hpp"
 #include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 
-static constexpr idx_t LIST_SEARCH_HASH_THRESHOLD = 64;
-static constexpr idx_t LIST_SEARCH_MAP_ROWS = 64;
+template<typename T>
+class ListSearch : public FunctionLocalState {
+ public:
+  explicit ListSearch(bool keeps_list) : _keeps_list{keeps_list} {}
 
-struct ListSearchState : public FunctionLocalState {
-  explicit ListSearchState(bool constant_list) : constant_list(constant_list) {}
-
-  static std::unique_ptr<FunctionLocalState> Init(
-    ExpressionState&, const BoundFunctionExpression& expr, FunctionData*) {
-    return std::make_unique<ListSearchState>(
-      expr.GetChildren()[0]->IsFoldable());
+  template<typename RETURN_TYPE, bool FIND_NULLS>
+  void Execute(const Vector& lists, ListPart part, const Vector& targets,
+               Vector& result, idx_t count) {
+    const ComparedValues<T> wanted{targets, count};
+    if (lists.GetVectorType() != VectorType::CONSTANT_VECTOR ||
+        ConstantVector::IsNull(lists)) {
+      Elements own{lists, part};
+      own.VisitSearch([&](const auto& find) {
+        Search<RETURN_TYPE, FIND_NULLS>(own, wanted, result, count, find);
+      });
+      return;
+    }
+    std::optional<ConstantList> own;
+    auto& constant = _keeps_list ? _constant : own;
+    if (!constant) {
+      constant.emplace(lists, part);
+    }
+    if (constant->HasTable(count)) {
+      Search<RETURN_TYPE, FIND_NULLS>(
+        constant->elements, wanted, result, count,
+        [&](const auto&, const T& value) { return constant->Find(value); });
+      return;
+    }
+    Search<RETURN_TYPE, FIND_NULLS>(
+      constant->elements, wanted, result, count,
+      [&](const auto& list, const T& value) {
+        const auto position = FindElement(constant->values, value);
+        return position == DConstants::INVALID_INDEX
+                 ? position
+                 : PositionOf(constant->elements, list, position);
+      });
   }
 
-  static ListSearchState& Get(ExpressionState& state) {
-    return downCast<ListSearchState>(
-      *ExecuteFunctionState::GetFunctionState(state));
-  }
+ private:
+  using Elements = ListElements<T, true>;
 
-  bool UseMap(const Vector& list_vec, const PhysicalType type,
-              const idx_t rows) {
-    if (list_vec.GetVectorType() != VectorType::CONSTANT_VECTOR) {
-      return false;
-    }
-    if (built || type == PhysicalType::STRUCT || type == PhysicalType::LIST ||
-        type == PhysicalType::ARRAY || ConstantVector::IsNull(list_vec)) {
-      return true;
-    }
-    if (ConstantVector::GetData<list_entry_t>(list_vec)[0].length <
-        LIST_SEARCH_HASH_THRESHOLD) {
-      return false;
-    }
-    const auto searched = constant_list ? scanned_rows + rows : rows;
-    if (searched >= LIST_SEARCH_MAP_ROWS) {
-      return true;
-    }
-    if (constant_list) {
-      scanned_rows = searched;
-    }
-    return false;
-  }
+  struct ConstantList {
+    static constexpr size_t kFewConstants =
+      std::is_integral_v<T> ? 192 / sizeof(T) : 8;
+    static constexpr idx_t kRowsPerTable = 64;
 
-  void Build(const Vector& list_vec, const Vector& source_vec) {
-    const auto list = ConstantVector::GetData<list_entry_t>(list_vec)[0];
-    Vector elements(source_vec, list.offset, list.offset + list.length);
-    const OrderModifiers order_modifiers;
-    positions.clear();
-    keys = std::make_unique<Vector>(LogicalType::BLOB, list.length);
-    CreateSortKeyHelpers::CreateSortKey(elements, list.length, order_modifiers,
-                                        *keys);
-    positions.reserve(list.length);
-    null_position = 0;
-    const auto element_validity = elements.Validity();
-    const auto element_data = keys->Values<string_t>();
-    for (idx_t i = 0; i < list.length; i++) {
-      const auto position = UnsafeNumericCast<int32_t>(i + 1);
-      if (element_validity.IsValid(i)) {
-        positions.try_emplace(element_data[i].GetValue(), position);
-      } else if (null_position == 0) {
-        null_position = position;
+    ConstantList(const Vector& lists, ListPart part)
+      : list{Vector::Ref(lists)},
+        elements{this->list, part},
+        entry{*ConstantVector::GetData<list_entry_t>(this->list)},
+        values{elements.Of(entry)} {}
+
+    static idx_t LengthOf(const T& value) {
+      if constexpr (std::is_same_v<T, string_t>) {
+        return value.GetSize();
+      } else {
+        return 0;
       }
     }
-    built = constant_list;
+
+    bool HasTable(idx_t rows) {
+      searched_rows += rows;
+      if (values.size() <= kFewConstants || searched_rows < kRowsPerTable) {
+        return false;
+      }
+      if (positions.empty()) {
+        positions.reserve(values.size());
+        for (idx_t i = 0; i < values.size(); ++i) {
+          positions.try_emplace(values[i], PositionOf(elements, entry, i));
+          longest = std::max(longest, LengthOf(values[i]));
+        }
+      }
+      return true;
+    }
+
+    idx_t Find(const T& value) const {
+      if (LengthOf(value) > longest) {
+        return DConstants::INVALID_INDEX;
+      }
+      const auto found = positions.find(value);
+      return found == positions.end() ? DConstants::INVALID_INDEX
+                                      : found->second;
+    }
+
+    Vector list;
+    Elements elements;
+    list_entry_t entry;
+    std::span<const T> values;
+    ElementPositions<T> positions;
+    idx_t longest = 0;
+    idx_t searched_rows = 0;
+  };
+
+  static idx_t PositionOf(const Elements& elements, const list_entry_t& list,
+                          idx_t position) {
+    return elements.RowOf(list, position) - list.offset;
   }
 
-  const bool constant_list;
-  bool built = false;
-  int32_t null_position = 0;
-  idx_t scanned_rows = 0;
-  std::unique_ptr<Vector> keys;
-  irs::TrackedFlatHashMap<string_t, int32_t> positions;
+  template<typename RETURN_TYPE, bool FIND_NULLS, typename FindValue>
+  static void Search(const Elements& elements, const ComparedValues<T>& wanted,
+                     Vector& result, idx_t count, FindValue&& find) {
+    UnifiedVectorFormat format;
+    elements.Lists().ToUnifiedFormat(format);
+    const auto* const lists =
+      UnifiedVectorFormat::GetData<list_entry_t>(format);
+    result.SetVectorType(VectorType::FLAT_VECTOR);
+    FlatVector::SetSize(result, count_t(count));
+    auto* const found = FlatVector::GetDataMutable<RETURN_TYPE>(result);
+    auto& validity = FlatVector::ValidityMutable(result);
+    const auto write = [&](idx_t row, idx_t position) {
+      const bool is_found = position != DConstants::INVALID_INDEX;
+      if constexpr (std::is_same_v<RETURN_TYPE, bool>) {
+        found[row] = is_found;
+      } else if (is_found) {
+        found[row] = UnsafeNumericCast<RETURN_TYPE>(position + 1);
+      } else {
+        validity.SetInvalid(row);
+      }
+    };
+    if (format.validity.CannotHaveNull() && wanted.AreValid()) {
+      for (idx_t row = 0; row < count; ++row) {
+        write(row, find(lists[format.sel->get_index(row)],
+                        wanted.Data()[wanted.IndexOf(row)]));
+      }
+      return;
+    }
+    for (idx_t row = 0; row < count; ++row) {
+      const auto list = format.sel->get_index(row);
+      const auto target = wanted.IndexOf(row);
+      const bool is_null = !wanted.IsValid(target);
+      if (!format.validity.RowIsValid(list) || (is_null && !FIND_NULLS)) {
+        validity.SetInvalid(row);
+      } else {
+        write(row, is_null ? elements.FirstNull(lists[list])
+                           : find(lists[list], wanted.Data()[target]));
+      }
+    }
+  }
+
+  const bool _keeps_list;
+  std::optional<ConstantList> _constant;
 };
 
-template<typename RETURN_TYPE>
-IRS_FORCE_INLINE void WriteSearchResult(VectorWriter<RETURN_TYPE>& writer,
-                                        const idx_t position) {
-  if constexpr (std::is_same_v<RETURN_TYPE, int32_t>) {
-    if (position == 0) {
-      writer.WriteNull();
-    } else {
-      writer.WriteValue(UnsafeNumericCast<int32_t>(position));
-    }
-  } else {
-    writer.WriteValue(RETURN_TYPE(position != 0));
-  }
-}
-
-template<typename Simple, typename Nested>
-auto ResolveSearchedType(const PhysicalType type, const Simple& simple,
-                         const Nested& nested) {
-  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(type, simple, [&] {
-    switch (type) {
-      case PhysicalType::STRUCT:
-      case PhysicalType::LIST:
-      case PhysicalType::ARRAY:
-        return nested();
-      default:
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INTERNAL_ERROR),
-          ERR_MSG("This function has not been implemented for logical type ",
-                  magic_enum::enum_name(type)));
-    }
-  });
-}
-
-template<typename RETURN_TYPE, bool FIND_NULLS>
-idx_t ListSearchMapOp(const Vector& list_vec, const Vector& source_vec,
-                      const Vector& target_vec, Vector& result_vec,
-                      const idx_t target_count, ListSearchState& state) {
-  result_vec.SetVectorType(VectorType::FLAT_VECTOR);
-  auto result_data = FlatVector::Writer<RETURN_TYPE>(result_vec, target_count);
-  if (ConstantVector::IsNull(list_vec)) {
-    for (idx_t row_idx = 0; row_idx < target_count; row_idx++) {
-      result_data.WriteNull();
-    }
-    return 0;
-  }
-  if (!state.built) {
-    state.Build(list_vec, source_vec);
-  }
-
-  const OrderModifiers order_modifiers;
-  Vector target_keys(LogicalType::BLOB, target_count);
-  CreateSortKeyHelpers::CreateSortKey(target_vec, target_count, order_modifiers,
-                                      target_keys);
-
-  idx_t total_matches = 0;
-  const auto target_validity = target_vec.Validity();
-  const auto target_data = target_keys.Values<string_t>();
-  for (idx_t row_idx = 0; row_idx < target_count; row_idx++) {
-    int32_t position = 0;
-    if (target_validity.IsValid(row_idx)) {
-      auto entry = state.positions.find(target_data[row_idx].GetValue());
-      if (entry != state.positions.end()) {
-        position = entry->second;
-      }
-    } else if constexpr (!FIND_NULLS) {
-      result_data.WriteNull();
-      continue;
-    } else {
-      position = state.null_position;
-    }
-    total_matches += position != 0;
-    WriteSearchResult(result_data, position);
-  }
-  return total_matches;
-}
-
-template<typename T, typename RETURN_TYPE, bool FIND_NULLS>
-idx_t ListSearchSimpleOp(const Vector& input_list, const Vector& list_child,
-                         const Vector& target, Vector& result,
-                         const idx_t count) {
-  const auto list_entries = input_list.Values<list_entry_t>();
-  const auto child_data = list_child.Values<T>();
-  const auto target_data = target.Values<T>();
-
-  result.SetVectorType(VectorType::FLAT_VECTOR);
-  auto result_data = FlatVector::Writer<RETURN_TYPE>(result, count);
-
-  idx_t total_matches = 0;
-
-  for (idx_t row_idx = 0; row_idx < count; ++row_idx) {
-    auto list_entry = list_entries[row_idx];
-
-    // The entire list is NULL, the result is also NULL.
-    if (!list_entry.IsValid()) {
-      result_data.WriteNull();
-      continue;
-    }
-    auto list = list_entry.GetValue();
-    auto target_entry = target_data[row_idx];
-
-    const bool target_valid = target_entry.IsValid();
-
-    // We are finished, if we are not looking for NULL, and the target is NULL.
-    if (!FIND_NULLS && !target_valid) {
-      result_data.WriteNull();
-      continue;
-    }
-
-    idx_t position = 0;
-    for (idx_t i = 0; i < list.length; ++i) {
-      auto child_entry = child_data[list.offset + i];
-      const bool child_valid = child_entry.IsValid();
-
-      if ((FIND_NULLS && !child_valid && !target_valid) ||
-          (child_valid && target_valid &&
-           Equals::Operation<T>(child_entry.GetValue(),
-                                target_entry.GetValue()))) {
-        position = i + 1;
-        total_matches++;
-        break;
-      }
-    }
-    WriteSearchResult(result_data, position);
-  }
-
-  return total_matches;
-}
-
-template<typename RETURN_TYPE, bool FIND_NULLS>
-idx_t ListSearchNestedOp(const Vector& list_vec, const Vector& source_vec,
-                         const Vector& target_vec, Vector& result_vec,
-                         const idx_t target_count) {
-  // Set up sort keys for nested types.
-  auto source_count = ListVector::GetListSize(list_vec);
-  Vector source_sort_key_vec(LogicalType::BLOB, source_count);
-  Vector target_sort_key_vec(LogicalType::BLOB, target_count);
-
-  const OrderModifiers order_modifiers;
-  // Pass explicit counts: source_vec and target_vec may have different sizes
-  // than source_count/target_count when called via dictionary expression
-  // optimization (TryExecuteDictionaryExpression uses the dictionary size as
-  // the chunk count, while the non-key arguments retain their original size).
-  CreateSortKeyHelpers::CreateSortKeyWithValidity(
-    source_vec, source_sort_key_vec, order_modifiers, source_count);
-  CreateSortKeyHelpers::CreateSortKeyWithValidity(
-    target_vec, target_sort_key_vec, order_modifiers, target_count);
-
-  return ListSearchSimpleOp<string_t, RETURN_TYPE, FIND_NULLS>(
-    list_vec, source_sort_key_vec, target_sort_key_vec, result_vec,
-    target_count);
+inline std::unique_ptr<FunctionLocalState> InitListSearch(
+  ExpressionState&, const BoundFunctionExpression& expr, FunctionData*) {
+  const auto& arguments = expr.GetChildren();
+  const auto list_class = arguments[0]->GetExpressionClass();
+  const bool keeps_list = list_class == ExpressionClass::BOUND_CONSTANT ||
+                          list_class == ExpressionClass::BOUND_PARAMETER;
+  return VisitElementType(
+    arguments[1]->GetReturnType(),
+    [&]<typename T> -> std::unique_ptr<FunctionLocalState> {
+      return std::make_unique<ListSearch<T>>(keeps_list);
+    });
 }
 
 //! "Search" each list in the list vector for the corresponding value in the
 //! target vector, returning either true/false or the position of the value in
 //! the list. The result vector is populated with the result of the search.
-//! usually the "source" vector is the list child vector, but it is passed
-//! separately to enable searching nested children, for example when searching
-//! the keys of a MAP vectors.
 template<typename RETURN_TYPE, bool FIND_NULLS = false>
-idx_t ListSearchOp(const Vector& list_v, const Vector& source_v,
-                   const Vector& target_v, Vector& result_v, idx_t target_count,
-                   ListSearchState& state) {
-  const auto type = target_v.GetType().InternalType();
-  if (state.UseMap(list_v, type, target_count)) {
-    return ListSearchMapOp<RETURN_TYPE, FIND_NULLS>(
-      list_v, source_v, target_v, result_v, target_count, state);
-  }
-  return ResolveSearchedType(
-    type,
-    [&]<typename T> IRS_FORCE_INLINE {
-      return ListSearchSimpleOp<T, RETURN_TYPE, FIND_NULLS>(
-        list_v, source_v, target_v, result_v, target_count);
-    },
-    [&] {
-      return ListSearchNestedOp<RETURN_TYPE, FIND_NULLS>(
-        list_v, source_v, target_v, result_v, target_count);
-    });
+void ListSearchOp(const Vector& lists, ListPart part, const Vector& targets,
+                  Vector& result, idx_t count, ExpressionState& state) {
+  VisitElementType(targets.GetType(), [&]<typename T> {
+    downCast<ListSearch<T>>(*ExecuteFunctionState::GetFunctionState(state))
+      .template Execute<RETURN_TYPE, FIND_NULLS>(lists, part, targets, result,
+                                                 count);
+  });
 }
 
 }  // namespace duckdb

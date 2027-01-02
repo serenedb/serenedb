@@ -20,6 +20,7 @@
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/synchronization/mutex.h>
+#include <absl/synchronization/notification.h>
 #include <absl/time/time.h>
 
 #include <algorithm>
@@ -44,9 +45,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
@@ -57,71 +56,6 @@
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace duckdb {
-
-class ManagedAsyncWriteQueueTest {
- public:
-  static bool TryAdopt(ManagedAsyncWriteQueue& queue,
-                       AsyncWriteRequest& request,
-                       irs::pg::SqlErrorData& error) {
-    return queue.TryAdoptAccountedWrite(request, error) ==
-           ManagedAsyncWriteQueue::AccountedWriteAdoption::ACCEPTED;
-  }
-
-  static void Submit(ManagedAsyncWriteQueue& queue, AsyncWriteRequest request) {
-    AddExternalPendingBytes(queue, request.Size());
-    irs::pg::SqlErrorData error;
-    if (!TryAdopt(queue, request, error)) {
-      DiscardExternalPendingBytes(queue, request.Size());
-      irs::ThrowSqlError(std::move(error));
-    }
-    queue.SchedulePendingWrites(ManagedAsyncWriteQueue::SchedulePolicy::FORCE);
-  }
-
-  static void AddExternalPendingBytes(ManagedAsyncWriteQueue& queue,
-                                      idx_t size) {
-    queue.AddExternalPendingBytes(size);
-  }
-
-  static void DiscardExternalPendingBytes(ManagedAsyncWriteQueue& queue,
-                                          idx_t size) {
-    queue.DiscardExternalPendingBytes(size);
-  }
-
-  static idx_t ExternalPendingBytes(ManagedAsyncWriteQueue& queue) {
-    absl::MutexLock guard(queue.lock);
-    return queue.external_pending_bytes;
-  }
-
-  static idx_t PendingBytes(ManagedAsyncWriteQueue& queue) {
-    absl::MutexLock guard(queue.lock);
-    return queue.pending_bytes;
-  }
-  static ManagedAsyncWriteQueue& UnderlyingQueue(
-    ManagedAsyncWriteStreamQueue& queue) {
-    return *queue.write_queue;
-  }
-
-  static bool WaitForClosed(ManagedAsyncWriteQueue& queue) {
-    absl::MutexLock guard(queue.lock);
-    return queue.lock.AwaitWithTimeout(absl::Condition(&queue.closed),
-                                       absl::Seconds(5));
-  }
-
-  static idx_t PendingBytes(ManagedAsyncWriteStreamQueue& queue) {
-    absl::MutexLock guard(queue.lock);
-    return queue.pending_bytes;
-  }
-
-  static bool TryCompletionRefill(ManagedAsyncWriteStreamQueue& queue) {
-    if (!queue.submission_lock.TryLock()) {
-      return false;
-    }
-    queue.submission_lock.Unlock();
-    queue.SchedulePendingWritesInternal();
-    return true;
-  }
-};
-
 namespace {
 
 class FailingInitializeStreamWrapper : public StreamWrapper {
@@ -240,6 +174,11 @@ class SizeMismatchWriteFileSystem : public TrackingWriteFileSystem {
     TrackingWriteFileSystem::Write(handle, buffer, nr_bytes, location);
     LocalFileSystem::Truncate(
       handle, NumericCast<int64_t>(location) + nr_bytes + size_difference);
+  }
+
+  int64_t Write(FileHandle& handle, void* buffer, int64_t nr_bytes) override {
+    Write(handle, buffer, nr_bytes, SeekPosition(handle));
+    return nr_bytes;
   }
 
  private:
@@ -479,6 +418,16 @@ class ConcurrentSequentialWriteFileSystem : public TrackingWriteFileSystem {
     return FileWriteMode::CONCURRENT_SEQUENTIAL;
   }
 
+  int64_t Write(FileHandle& handle, void* buffer, int64_t nr_bytes) override {
+    idx_t location;
+    {
+      absl::MutexLock guard(state_lock);
+      location = next_admission_offset;
+    }
+    Write(handle, buffer, nr_bytes, location);
+    return nr_bytes;
+  }
+
   void Write(FileHandle& handle, void* buffer, int64_t nr_bytes,
              idx_t location) override {
     if (nr_bytes == 0) {
@@ -664,6 +613,16 @@ class StringAsyncWriteBuffer : public AsyncWriteBuffer {
   std::string data;
 };
 
+class SignallingAsyncWriteBuffer : public StringAsyncWriteBuffer {
+ public:
+  SignallingAsyncWriteBuffer(std::string data_p, absl::Notification& dropped_p)
+    : StringAsyncWriteBuffer(std::move(data_p)), dropped(dropped_p) {}
+  ~SignallingAsyncWriteBuffer() override { dropped.Notify(); }
+
+ private:
+  absl::Notification& dropped;
+};
+
 class BlockingMaterializationState {
  public:
   void Materialize() {
@@ -710,97 +669,6 @@ class BlockingMaterializationAsyncWriteBuffer : public AsyncWriteBuffer {
  private:
   std::string data;
   std::shared_ptr<BlockingMaterializationState> state;
-};
-
-class TrackingAsyncWriteTarget : public AsyncWriteTarget {
- public:
-  void Write(data_ptr_t buffer, idx_t size, idx_t offset) override {
-    absl::MutexLock guard(lock);
-    writes.emplace_back(const_char_ptr_cast(buffer),
-                        UnsafeNumericCast<size_t>(size));
-    offsets.push_back(offset);
-  }
-
-  absl::Mutex lock;
-  std::vector<std::string> writes;
-  std::vector<idx_t> offsets;
-};
-
-class FailingAsyncWriteTarget : public AsyncWriteTarget {
- public:
-  void Write(data_ptr_t buffer, idx_t size, idx_t offset) override {
-    (void)buffer;
-    (void)size;
-    (void)offset;
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
-                    ERR_MSG("Injected managed queue failure"));
-  }
-};
-
-class BlockingAsyncWriteTarget : public AsyncWriteTarget {
- public:
-  void Write(data_ptr_t buffer, idx_t size, idx_t offset) override {
-    (void)buffer;
-    absl::MutexLock guard(lock);
-    active_writes++;
-    max_active_writes = std::max(max_active_writes, active_writes);
-    entered_writes++;
-    lock.Await(absl::Condition(&release_writes));
-    write_sizes.push_back(size);
-    offsets.push_back(offset);
-    active_writes--;
-  }
-
-  bool WaitForEnteredWrites(idx_t count) {
-    absl::MutexLock guard(lock);
-    auto reached = [&] { return entered_writes >= count; };
-    return lock.AwaitWithTimeout(absl::Condition(&reached), absl::Seconds(5));
-  }
-
-  void ReleaseWrites() {
-    absl::MutexLock guard(lock);
-    release_writes = true;
-  }
-
-  idx_t MaxActiveWrites() {
-    absl::MutexLock guard(lock);
-    return max_active_writes;
-  }
-
-  absl::Mutex lock;
-  std::vector<idx_t> write_sizes;
-  std::vector<idx_t> offsets;
-  idx_t entered_writes = 0;
-  idx_t active_writes = 0;
-  idx_t max_active_writes = 0;
-  bool release_writes = false;
-};
-
-class SequentialAsyncWriteStreamTarget : public ManagedAsyncWriteStreamTarget {
- public:
-  SequentialAsyncWriteStreamTarget(BlockingAsyncWriteTarget& target_p,
-                                   bool local_file_p)
-    : target(target_p), local_file(local_file_p) {}
-
-  FileWriteMode GetWriteMode() override { return FileWriteMode::SEQUENTIAL; }
-
-  bool IsLocalFile() override { return local_file; }
-
-  void Write(data_ptr_t, idx_t, idx_t) override {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("Unexpected positional write to sequential test target"));
-  }
-
-  void Write(data_ptr_t buffer, idx_t size) override {
-    target.Write(buffer, size, offset);
-    offset += size;
-  }
-
- private:
-  BlockingAsyncWriteTarget& target;
-  const bool local_file;
-  idx_t offset = 0;
 };
 
 class BlockingAsyncTaskState {
@@ -893,251 +761,21 @@ static std::string CaptureException(const std::function<void()>& action) {
   return std::string();
 }
 
+void WriteRow(CopyFileWriter& file, std::string row) {
+  irs::TrackedVector<std::unique_ptr<AsyncWritePayload>> rows;
+  rows.push_back(std::make_unique<StringAsyncWriteBuffer>(std::move(row)));
+  file.WriteRows(std::move(rows));
+}
+
 class AsyncFileWriterTest : public TestBase {
  protected:
   ClientContext context;
   const tests::WorkerThreads workers{5};
+  const FileOpenFlags create{FileOpenFlags::FILE_FLAGS_WRITE |
+                             FileOpenFlags::FILE_FLAGS_FILE_CREATE};
+  const FileOpenFlags create_exclusive =
+    create | FileOpenFlags{FileOpenFlags::FILE_FLAGS_EXCLUSIVE_CREATE};
 };
-
-TEST_F(AsyncFileWriterTest, SynchronousQueue) {
-  const tests::ScopedSetting async{"async_threads", Value::BIGINT(0)};
-  TrackingAsyncWriteTarget target;
-  AsyncWriteQueue queue(context, target);
-
-  absl::Mutex completion_lock;
-  std::vector<idx_t> completion_offsets;
-  std::vector<idx_t> completion_sizes;
-  bool saw_error = false;
-  auto completion = [&](idx_t offset, idx_t size,
-                        optional_ptr<const irs::pg::SqlErrorData> error) {
-    absl::MutexLock guard(completion_lock);
-    completion_offsets.push_back(offset);
-    completion_sizes.push_back(size);
-    saw_error = saw_error || error;
-  };
-
-  queue.Submit(AsyncWriteRequest(
-    std::make_unique<StringAsyncWriteBuffer>("abc"), 7, completion));
-  queue.Close();
-
-  EXPECT_FALSE(queue.IsAsync());
-  ASSERT_EQ(target.writes.size(), 1);
-  EXPECT_EQ(target.writes[0], "abc");
-  EXPECT_EQ(target.offsets[0], 7);
-  ASSERT_EQ(completion_offsets.size(), 1);
-  EXPECT_EQ(completion_offsets[0], 7);
-  EXPECT_EQ(completion_sizes[0], 3);
-  EXPECT_FALSE(saw_error);
-}
-
-TEST_F(AsyncFileWriterTest, ConcurrentPositionalQueue) {
-  const tests::ScopedSetting async{"async_threads", Value::BIGINT(2)};
-  BlockingAsyncWriteTarget target;
-  AsyncWriteQueue queue(context, target);
-
-  absl::Mutex completion_lock;
-  std::vector<idx_t> completion_offsets;
-  std::vector<idx_t> completion_sizes;
-  bool saw_error = false;
-  auto completion = [&](idx_t offset, idx_t size,
-                        optional_ptr<const irs::pg::SqlErrorData> error) {
-    absl::MutexLock guard(completion_lock);
-    completion_offsets.push_back(offset);
-    completion_sizes.push_back(size);
-    saw_error = saw_error || error;
-  };
-
-  auto write_size = AsyncWriteConfig::TASK_BYTE_BUDGET + 1;
-  queue.Submit(
-    AsyncWriteRequest(std::make_unique<StringAsyncWriteBuffer>(std::string(
-                        UnsafeNumericCast<size_t>(write_size), 'a')),
-                      0, completion));
-  queue.Submit(
-    AsyncWriteRequest(std::make_unique<StringAsyncWriteBuffer>(std::string(
-                        UnsafeNumericCast<size_t>(write_size), 'b')),
-                      write_size, completion));
-  EXPECT_TRUE(target.WaitForEnteredWrites(2));
-  EXPECT_GE(target.MaxActiveWrites(), 2);
-
-  target.ReleaseWrites();
-  queue.Close();
-
-  ASSERT_EQ(target.write_sizes.size(), 2);
-  ASSERT_EQ(completion_offsets.size(), 2);
-  ASSERT_EQ(completion_sizes.size(), 2);
-  EXPECT_FALSE(saw_error);
-  bool saw_first = false;
-  bool saw_second = false;
-  for (auto offset : completion_offsets) {
-    if (offset == 0) {
-      saw_first = true;
-    }
-    if (offset == write_size) {
-      saw_second = true;
-    }
-  }
-  EXPECT_TRUE(saw_first);
-  EXPECT_TRUE(saw_second);
-}
-
-TEST_F(AsyncFileWriterTest, NonContiguousPositionalQueue) {
-  const tests::ScopedSetting async{"async_threads", Value::BIGINT(2)};
-  TrackingAsyncWriteTarget target;
-  ManagedAsyncWriteQueue queue(context, target);
-
-  ManagedAsyncWriteQueueTest::Submit(
-    queue,
-    AsyncWriteRequest(std::make_unique<StringAsyncWriteBuffer>("abc"), 32));
-  ManagedAsyncWriteQueueTest::Submit(
-    queue,
-    AsyncWriteRequest(std::make_unique<StringAsyncWriteBuffer>("de"), 0));
-  queue.Close();
-
-  ASSERT_EQ(target.writes.size(), 2);
-  bool saw_first = false;
-  bool saw_second = false;
-  for (idx_t write_idx = 0; write_idx < target.writes.size(); write_idx++) {
-    if (target.offsets[write_idx] == 32 && target.writes[write_idx] == "abc") {
-      saw_first = true;
-    }
-    if (target.offsets[write_idx] == 0 && target.writes[write_idx] == "de") {
-      saw_second = true;
-    }
-  }
-  EXPECT_TRUE(saw_first);
-  EXPECT_TRUE(saw_second);
-}
-
-TEST_F(AsyncFileWriterTest, AbortAllowsInFlightRefill) {
-  const tests::ScopedSetting async{"async_threads", Value::BIGINT(1)};
-  BlockingAsyncWriteTarget target;
-  target.ReleaseWrites();
-  SequentialAsyncWriteStreamTarget stream_target(target, true);
-  ManagedAsyncWriteStreamQueue queue(context, stream_target);
-  auto& underlying_queue = ManagedAsyncWriteQueueTest::UnderlyingQueue(queue);
-  EXPECT_TRUE(underlying_queue.IsAsync());
-  absl::Mutex completion_lock;
-  bool completion_entered = false;
-  bool release_completion = false;
-  std::atomic<bool> completion_released{false};
-  std::atomic<bool> refill_finished{false};
-
-  auto completion = [&](idx_t, idx_t,
-                        optional_ptr<const irs::pg::SqlErrorData>) {
-    {
-      absl::MutexLock guard(completion_lock);
-      completion_entered = true;
-      completion_released = completion_lock.AwaitWithTimeout(
-        absl::Condition(&release_completion), absl::Seconds(5));
-    }
-    if (completion_released) {
-      refill_finished = ManagedAsyncWriteQueueTest::TryCompletionRefill(queue);
-    }
-  };
-  ManagedAsyncWriteQueueTest::Submit(
-    underlying_queue,
-    AsyncWriteRequest(std::make_unique<StringAsyncWriteBuffer>("abc"), 0,
-                      completion));
-  bool entered_completion;
-  {
-    absl::MutexLock guard(completion_lock);
-    entered_completion = completion_lock.AwaitWithTimeout(
-      absl::Condition(&completion_entered), absl::Seconds(5));
-  }
-
-  queue.RegisterWrite(std::make_unique<StringAsyncWriteBuffer>("pending"), 0,
-                      ManagedAsyncWriteStreamQueue::ScheduleMode::DEFER);
-  auto pending_bytes = ManagedAsyncWriteQueueTest::PendingBytes(queue);
-
-  std::string abort_error;
-  std::thread abort_thread(
-    [&] { abort_error = CaptureException([&] { queue.AbortWrites(); }); });
-
-  auto underlying_closed =
-    ManagedAsyncWriteQueueTest::WaitForClosed(underlying_queue);
-  {
-    absl::MutexLock guard(completion_lock);
-    release_completion = true;
-  }
-  abort_thread.join();
-
-  EXPECT_TRUE(entered_completion);
-  EXPECT_TRUE(underlying_closed);
-  EXPECT_TRUE(completion_released);
-  EXPECT_TRUE(refill_finished);
-  EXPECT_EQ(pending_bytes, 7);
-  EXPECT_TRUE(abort_error.empty());
-  EXPECT_EQ(ManagedAsyncWriteQueueTest::PendingBytes(queue), 0);
-  EXPECT_EQ(ManagedAsyncWriteQueueTest::ExternalPendingBytes(underlying_queue),
-            0);
-  EXPECT_EQ(target.write_sizes, (std::vector<idx_t>{3}));
-}
-
-TEST_F(AsyncFileWriterTest, AccountedRequestOwnership) {
-  const tests::ScopedSetting async{"async_threads", Value::BIGINT(1)};
-  {
-    TrackingAsyncWriteTarget target;
-    ManagedAsyncWriteQueue queue(context, target);
-    idx_t completion_count = 0;
-    bool completion_error = false;
-    auto completion = [&](idx_t, idx_t,
-                          optional_ptr<const irs::pg::SqlErrorData> error) {
-      completion_count++;
-      completion_error = completion_error || error;
-    };
-    AsyncWriteRequest request(std::make_unique<StringAsyncWriteBuffer>("abc"),
-                              7, completion);
-
-    ManagedAsyncWriteQueueTest::AddExternalPendingBytes(queue, 3);
-    irs::pg::SqlErrorData acceptance_error;
-    auto adopted =
-      ManagedAsyncWriteQueueTest::TryAdopt(queue, request, acceptance_error);
-    EXPECT_TRUE(adopted);
-    EXPECT_EQ(acceptance_error.errcode, 0);
-    EXPECT_EQ(request.payload, nullptr);
-    EXPECT_EQ(ManagedAsyncWriteQueueTest::ExternalPendingBytes(queue), 0);
-    EXPECT_EQ(ManagedAsyncWriteQueueTest::PendingBytes(queue), 3);
-
-    queue.SchedulePendingWrites(ManagedAsyncWriteQueue::SchedulePolicy::FORCE);
-    queue.Close();
-    EXPECT_EQ(target.writes, (std::vector<std::string>{"abc"}));
-    EXPECT_EQ(target.offsets, (std::vector<idx_t>{7}));
-    EXPECT_EQ(completion_count, 1);
-    EXPECT_FALSE(completion_error);
-  }
-
-  {
-    FailingAsyncWriteTarget target;
-    ManagedAsyncWriteQueue queue(context, target);
-    ManagedAsyncWriteQueueTest::Submit(
-      queue,
-      AsyncWriteRequest(std::make_unique<StringAsyncWriteBuffer>("failed"), 0));
-    auto wait_error = CaptureException([&] { queue.WaitAll(); });
-    EXPECT_NE(wait_error.find("Injected managed queue failure"),
-              std::string::npos);
-
-    idx_t completion_count = 0;
-    AsyncWriteRequest request(
-      std::make_unique<StringAsyncWriteBuffer>("abc"), 7,
-      [&](idx_t, idx_t, optional_ptr<const irs::pg::SqlErrorData>) {
-        completion_count++;
-      });
-    ManagedAsyncWriteQueueTest::AddExternalPendingBytes(queue, 3);
-    irs::pg::SqlErrorData rejection_error;
-    auto adopted =
-      ManagedAsyncWriteQueueTest::TryAdopt(queue, request, rejection_error);
-    EXPECT_FALSE(adopted);
-    EXPECT_NE(rejection_error.errcode, 0);
-    EXPECT_NE(request.payload, nullptr);
-    EXPECT_EQ(ManagedAsyncWriteQueueTest::ExternalPendingBytes(queue), 3);
-    EXPECT_EQ(ManagedAsyncWriteQueueTest::PendingBytes(queue), 0);
-    EXPECT_EQ(completion_count, 0);
-
-    ManagedAsyncWriteQueueTest::DiscardExternalPendingBytes(queue, 3);
-    auto close_error = CaptureException([&] { queue.Close(); });
-    EXPECT_EQ(close_error, wait_error);
-  }
-}
 
 TEST_F(AsyncFileWriterTest, QueuedDrainCoversNewTinyTail) {
   const tests::ScopedSetting async{"async_threads", Value::BIGINT(2)};
@@ -1149,12 +787,13 @@ TEST_F(AsyncFileWriterTest, QueuedDrainCoversNewTinyTail) {
   auto path = (test_dir() / "queued_tail.tmp").string();
   fs.TryRemoveFile(path);
 
-  std::string large(AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET * 2 + 1, 'x');
+  std::string large(AsyncWriteQueue::MAX_MERGED_BYTES * 2 + 1, 'x');
   std::string tail = "tail";
 
-  AsyncFileWriter writer(context, fs, path);
+  AsyncFileWriter writer(context, fs, path, create, false);
   writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(large));
   writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(tail));
+  writer.ApplyBackpressure();
   auto blocked_before_release = fs.BlockedWrites();
   EXPECT_TRUE(blocked_before_release <= 1);
 
@@ -1186,15 +825,6 @@ TEST_F(AsyncFileWriterTest, QueuedDrainCoversNewTinyTail) {
   fs.RemoveFile(path);
 }
 
-TEST_F(AsyncFileWriterTest, RequiresClientContext) {
-  TrackingWriteFileSystem fs;
-  auto path = (test_dir() / "async_file_writer_no_context.tmp").string();
-  fs.TryRemoveFile(path);
-
-  EXPECT_THROW(AsyncFileWriter(QueryContext(), fs, path), irs::InternalError);
-  EXPECT_FALSE(fs.FileExists(path));
-}
-
 TEST_F(AsyncFileWriterTest, CopyRowsApplyBackpressure) {
   const tests::ScopedSetting async{"async_threads", Value::BIGINT(1)};
   context.config.threads = 1;
@@ -1213,33 +843,34 @@ TEST_F(AsyncFileWriterTest, CopyRowsApplyBackpressure) {
   const auto max_pending_bytes =
     ManagedAsyncMemoryConfig::MAX_PENDING_BYTES_PER_THREAD * regular_threads;
   const auto write_count =
-    (max_pending_bytes + 2 * AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET) /
-      data.size() +
+    (max_pending_bytes + 2 * AsyncWriteQueue::MAX_MERGED_BYTES) / data.size() +
     1;
 
-  std::atomic<bool> write_finished{false};
+  std::atomic<idx_t> written_rows{0};
   std::exception_ptr write_error;
   std::thread write_thread([&] {
     try {
       for (idx_t write_idx = 0; write_idx < write_count; write_idx++) {
-        irs::TrackedVector<std::unique_ptr<AsyncWritePayload>> payload;
-        payload.push_back(std::make_unique<StringAsyncWriteBuffer>(data));
-        copy_file.WriteRows(std::move(payload));
+        WriteRow(copy_file, data);
+        written_rows++;
       }
     } catch (...) {
       write_error = std::current_exception();
     }
-    write_finished = true;
   });
 
   auto entered_backend = fs.WaitForBlockedWrites(1);
-  auto finished_before_release = write_finished.load();
+  idx_t rows_before_release;
+  do {
+    rows_before_release = written_rows;
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  } while (rows_before_release != written_rows);
   fs.ReleaseWrites();
   async_thread_blocker.Release();
   write_thread.join();
 
   EXPECT_TRUE(entered_backend);
-  EXPECT_FALSE(finished_before_release);
+  EXPECT_LT(rows_before_release, write_count);
   if (write_error) {
     std::rethrow_exception(write_error);
   }
@@ -1247,22 +878,16 @@ TEST_F(AsyncFileWriterTest, CopyRowsApplyBackpressure) {
   fs.RemoveFile(path);
 }
 
-TEST_F(AsyncFileWriterTest, BatchDefersScheduling) {
+TEST_F(AsyncFileWriterTest, WritesWaitForBackpressureOrClose) {
   const tests::ScopedSetting async{"async_threads", Value::BIGINT(1)};
   TrackingWriteFileSystem fs;
-  auto path = (test_dir() / "async_file_writer_batch.tmp").string();
+  auto path = (test_dir() / "async_file_writer_deferred.tmp").string();
   fs.TryRemoveFile(path);
 
-  AsyncFileWriter writer(context, fs, path);
-  {
-    auto batch_guard = writer.StartBatch();
-    writer.WriteData(std::make_unique<StringAsyncWriteBuffer>("abcd"));
-    writer.WriteData(std::make_unique<StringAsyncWriteBuffer>("efgh"));
-
-    writer.ApplyBackpressure();
-    EXPECT_TRUE(fs.write_sizes.empty());
-    batch_guard.Finish();
-  }
+  AsyncFileWriter writer(context, fs, path, create, false);
+  writer.WriteData(std::make_unique<StringAsyncWriteBuffer>("abcd"));
+  writer.WriteData(std::make_unique<StringAsyncWriteBuffer>("efgh"));
+  EXPECT_TRUE(fs.write_sizes.empty());
 
   writer.Close();
   EXPECT_EQ(ReadFile(path), "abcdefgh");
@@ -1276,7 +901,7 @@ TEST_F(AsyncFileWriterTest, SynchronousWrites) {
   auto path = (test_dir() / "async_file_writer_sync.tmp").string();
   fs.TryRemoveFile(path);
 
-  AsyncFileWriter writer(context, fs, path);
+  AsyncFileWriter writer(context, fs, path, create, false);
   writer.WriteData(const_data_ptr_cast("ab"), 2);
   writer.WriteData(std::make_unique<StringAsyncWriteBuffer>("cd"));
 
@@ -1290,24 +915,29 @@ TEST_F(AsyncFileWriterTest, SynchronousWrites) {
 }
 
 TEST_F(AsyncFileWriterTest, OrderAroundLargeCopiedWrites) {
-  const tests::ScopedSetting async{"async_threads", Value::BIGINT(1)};
-  TrackingWriteFileSystem fs;
-  auto path = (test_dir() / "async_file_writer_small_large_small.tmp").string();
-  fs.TryRemoveFile(path);
+  std::string large;
+  for (idx_t i = 0; i < 8192; i++) {
+    large += static_cast<char>('a' + i % 26);
+  }
+  for (auto async_threads : {0, 1}) {
+    SCOPED_TRACE(async_threads);
+    const tests::ScopedSetting async{"async_threads",
+                                     Value::BIGINT(async_threads)};
+    TrackingWriteFileSystem fs;
+    auto path =
+      (test_dir() / "async_file_writer_small_large_small.tmp").string();
+    fs.TryRemoveFile(path);
 
-  AsyncFileWriter writer(context, fs, path);
-  {
-    auto batch_guard = writer.StartBatch();
-    std::string large(8192, 'x');
+    AsyncFileWriter writer(context, fs, path, create, false);
     writer.WriteData(const_data_ptr_cast("PAR1"), 4);
     writer.WriteData(const_data_ptr_cast(large.data()), large.size());
     writer.WriteData(const_data_ptr_cast("PARE"), 4);
-    batch_guard.Finish();
-  }
-  writer.Close();
+    writer.ApplyBackpressure();
+    writer.Close();
 
-  EXPECT_EQ(ReadFile(path), "PAR1" + std::string(8192, 'x') + "PARE");
-  fs.RemoveFile(path);
+    EXPECT_EQ(ReadFile(path), "PAR1" + large + "PARE");
+    fs.RemoveFile(path);
+  }
 }
 
 TEST_F(AsyncFileWriterTest, CopiesTransientInput) {
@@ -1317,7 +947,7 @@ TEST_F(AsyncFileWriterTest, CopiesTransientInput) {
   fs.TryRemoveFile(path);
 
   std::string payload = "abcdef";
-  AsyncFileWriter writer(context, fs, path);
+  AsyncFileWriter writer(context, fs, path, create, false);
   writer.WriteData(const_data_ptr_cast(payload.data()), payload.size());
   payload = "XXXXXX";
   writer.Close();
@@ -1332,7 +962,7 @@ TEST_F(AsyncFileWriterTest, OverwriteStartsAtRequestedOffset) {
   auto path = (test_dir() / "async_file_writer_truncate_write.tmp").string();
   fs.TryRemoveFile(path);
 
-  AsyncFileWriter writer(context, fs, path);
+  AsyncFileWriter writer(context, fs, path, create, false);
   writer.WriteData(const_data_ptr_cast("abcdef"), 6);
   writer.Overwrite(const_data_ptr_cast("XYZ"), 3, 3);
   writer.Close();
@@ -1365,32 +995,42 @@ TEST_F(AsyncFileWriterTest, SequentialWriteAfterTruncation) {
   fs.RemoveFile(path);
 }
 
-TEST_F(AsyncFileWriterTest, WaitAllPreservesOpenBatch) {
+TEST_F(AsyncFileWriterTest, AskingForTheSizeWritesWhatIsPending) {
   const tests::ScopedSetting async{"async_threads", Value::BIGINT(1)};
   TrackingWriteFileSystem fs;
-  auto path =
-    (test_dir() / "async_file_writer_flush_preserves_batch.tmp").string();
+  auto path = (test_dir() / "async_file_writer_physical_size.tmp").string();
   fs.TryRemoveFile(path);
 
-  AsyncFileWriter writer(context, fs, path);
-  {
-    auto batch_guard = writer.StartBatch();
-    writer.WriteData(std::make_unique<StringAsyncWriteBuffer>("ab"));
+  AsyncFileWriter writer(context, fs, path, create, false);
+  writer.WriteData(std::make_unique<StringAsyncWriteBuffer>("ab"));
+  EXPECT_EQ(writer.GetPhysicalFileSize(), 2);
+  EXPECT_EQ(fs.write_sizes, (std::vector<idx_t>{2}));
+  EXPECT_EQ(fs.write_offsets, (std::vector<idx_t>{0}));
 
-    writer.WaitAll();
-    ASSERT_EQ(fs.write_sizes.size(), 1);
-    EXPECT_EQ(fs.write_sizes[0], 2);
-    EXPECT_EQ(fs.write_offsets[0], 0);
-
-    writer.WriteData(std::make_unique<StringAsyncWriteBuffer>("cd"));
-    ASSERT_EQ(fs.write_sizes.size(), 1);
-    batch_guard.Finish();
-  }
-
+  writer.WriteData(std::make_unique<StringAsyncWriteBuffer>("cd"));
   writer.Close();
   EXPECT_EQ(ReadFile(path), "abcd");
-  ASSERT_EQ(fs.write_sizes.size(), 2);
+  EXPECT_EQ(fs.write_sizes, (std::vector<idx_t>{2, 2}));
+  EXPECT_EQ(fs.write_offsets, (std::vector<idx_t>{0, 2}));
   fs.RemoveFile(path);
+}
+
+TEST_F(AsyncFileWriterTest, LocalInPlaceWritesStayOnTheCaller) {
+  const tests::ScopedSetting async{"async_threads", Value::BIGINT(1)};
+  const std::string data(8192, 'x');
+  for (auto local : {false, true}) {
+    SCOPED_TRACE(local);
+    TrackingWriteFileSystem fs(local);
+    auto path = (test_dir() / "async_file_writer_in_place.tmp").string();
+    fs.TryRemoveFile(path);
+
+    AsyncFileWriter writer(context, fs, path, create, true);
+    writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(data));
+    EXPECT_EQ(fs.write_sizes.size(), local ? 1 : 0);
+    writer.Close();
+    EXPECT_EQ(ReadFile(path), data);
+    fs.RemoveFile(path);
+  }
 }
 
 TEST_F(AsyncFileWriterTest, ParallelPositionalWrites) {
@@ -1400,16 +1040,13 @@ TEST_F(AsyncFileWriterTest, ParallelPositionalWrites) {
     (test_dir() / "async_file_writer_parallel_positional.tmp").string();
   fs.TryRemoveFile(path);
 
-  std::string first(AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET + 1, 'a');
-  std::string second(AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET + 1, 'b');
+  std::string first(AsyncWriteQueue::MAX_MERGED_BYTES + 1, 'a');
+  std::string second(AsyncWriteQueue::MAX_MERGED_BYTES + 1, 'b');
 
-  AsyncFileWriter writer(context, fs, path);
-  {
-    auto batch_guard = writer.StartBatch();
-    writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(first));
-    writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(second));
-    batch_guard.Finish();
-  }
+  AsyncFileWriter writer(context, fs, path, create, false);
+  writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(first));
+  writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(second));
+  writer.ApplyBackpressure();
 
   auto saw_two_blocked_writes = fs.WaitForBlockedWrites(2);
   auto max_active_writes = fs.MaxActiveWrites();
@@ -1442,16 +1079,13 @@ TEST_F(AsyncFileWriterTest, LocalPositionalWritesAreSerialized) {
   auto path = (test_dir() / "async_file_writer_local_positional.tmp").string();
   fs.TryRemoveFile(path);
 
-  std::string first(AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET + 1, 'a');
-  std::string second(AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET + 1, 'b');
+  std::string first(AsyncWriteQueue::MAX_MERGED_BYTES + 1, 'a');
+  std::string second(AsyncWriteQueue::MAX_MERGED_BYTES + 1, 'b');
 
-  AsyncFileWriter writer(context, fs, path);
-  {
-    auto batch_guard = writer.StartBatch();
-    writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(first));
-    writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(second));
-    batch_guard.Finish();
-  }
+  AsyncFileWriter writer(context, fs, path, create, false);
+  writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(first));
+  writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(second));
+  writer.ApplyBackpressure();
 
   EXPECT_TRUE(fs.WaitForBlockedWrites(1));
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -1474,16 +1108,13 @@ TEST_F(AsyncFileWriterTest, SequentialWritesAreSerialized) {
     (test_dir() / "async_file_writer_parallel_non_positional.tmp").string();
   fs.TryRemoveFile(path);
 
-  std::string first(AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET + 1, 'a');
-  std::string second(AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET + 1, 'b');
+  std::string first(AsyncWriteQueue::MAX_MERGED_BYTES + 1, 'a');
+  std::string second(AsyncWriteQueue::MAX_MERGED_BYTES + 1, 'b');
 
-  AsyncFileWriter writer(context, fs, path);
-  {
-    auto batch_guard = writer.StartBatch();
-    writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(first));
-    writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(second));
-    batch_guard.Finish();
-  }
+  AsyncFileWriter writer(context, fs, path, create, false);
+  writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(first));
+  writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(second));
+  writer.ApplyBackpressure();
 
   EXPECT_TRUE(fs.WaitForBlockedWrites(1));
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -1511,16 +1142,13 @@ TEST_F(AsyncFileWriterTest, ConcurrentSequentialAdmissionOrder) {
       .string();
   fs.TryRemoveFile(path);
 
-  std::string first(AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET + 1, 'a');
-  std::string second(AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET + 1, 'b');
+  std::string first(AsyncWriteQueue::MAX_MERGED_BYTES + 1, 'a');
+  std::string second(AsyncWriteQueue::MAX_MERGED_BYTES + 1, 'b');
 
-  AsyncFileWriter writer(context, fs, path);
-  {
-    auto batch_guard = writer.StartBatch();
-    writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(first));
-    writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(second));
-    batch_guard.Finish();
-  }
+  AsyncFileWriter writer(context, fs, path, create, false);
+  writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(first));
+  writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(second));
+  writer.ApplyBackpressure();
 
   auto saw_two_backend_writes = fs.WaitForBackendWrites(2);
   auto admitted_offsets = fs.AdmittedOffsets();
@@ -1552,17 +1180,14 @@ TEST_F(AsyncFileWriterTest, ConcurrentSequentialCapacity) {
       .string();
   fs.TryRemoveFile(path);
 
-  auto write_size = AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET + 1;
-  AsyncFileWriter writer(context, fs, path);
-  {
-    auto batch_guard = writer.StartBatch();
-    for (idx_t write_idx = 0; write_idx < 4; write_idx++) {
-      writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(
-        std::string(UnsafeNumericCast<size_t>(write_size),
-                    UnsafeNumericCast<char>('a' + write_idx))));
-    }
-    batch_guard.Finish();
+  auto write_size = AsyncWriteQueue::MAX_MERGED_BYTES + 1;
+  AsyncFileWriter writer(context, fs, path, create, false);
+  for (idx_t write_idx = 0; write_idx < 4; write_idx++) {
+    writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(
+      std::string(UnsafeNumericCast<size_t>(write_size),
+                  UnsafeNumericCast<char>('a' + write_idx))));
   }
+  writer.ApplyBackpressure();
 
   auto saw_three_backend_writes = fs.WaitForBackendWrites(3);
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -1586,7 +1211,7 @@ TEST_F(AsyncFileWriterTest, SynchronousConcurrentSequentialOffsets) {
     (test_dir() / "async_file_writer_sync_concurrent_sequential.tmp").string();
   fs.TryRemoveFile(path);
 
-  AsyncFileWriter writer(context, fs, path);
+  AsyncFileWriter writer(context, fs, path, create, false);
   writer.WriteData(const_data_ptr_cast("abcdef"), 6);
   writer.Close();
 
@@ -1605,12 +1230,13 @@ TEST_F(AsyncFileWriterTest, MaterializationFailureStopsPublication) {
       .string();
   fs.TryRemoveFile(path);
 
-  auto first_size = AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET + 1;
-  auto second_size = AsyncWriteConfig::REMOTE_COALESCE_THRESHOLD + 1;
+  auto first_size = AsyncWriteQueue::MAX_MERGED_BYTES + 1;
+  auto second_size = AsyncWriteQueue::REMOTE_WRITE_BYTES + 1;
   auto materialization = std::make_shared<BlockingMaterializationState>();
-  AsyncFileWriter writer(context, fs, path);
+  AsyncFileWriter writer(context, fs, path, create, false);
   writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(
     std::string(UnsafeNumericCast<size_t>(first_size), 'a')));
+  writer.ApplyBackpressure();
   auto first_entered = fs.WaitForBackendWrites(1);
   writer.WriteData(std::make_unique<BlockingMaterializationAsyncWriteBuffer>(
     std::string(UnsafeNumericCast<size_t>(second_size), 'b'), materialization));
@@ -1623,7 +1249,7 @@ TEST_F(AsyncFileWriterTest, MaterializationFailureStopsPublication) {
   std::string wait_error;
   std::thread wait_thread([&] {
     wait_started.store(true);
-    wait_error = CaptureException([&] { writer.WaitAll(); });
+    wait_error = CaptureException([&] { writer.GetPhysicalFileSize(); });
     wait_finished.store(true);
   });
   while (!wait_started.load()) {
@@ -1638,7 +1264,6 @@ TEST_F(AsyncFileWriterTest, MaterializationFailureStopsPublication) {
     writer.WriteData(std::make_unique<StringAsyncWriteBuffer>("later"));
   });
   auto close_error = CaptureException([&] { writer.Close(); });
-  auto repeated_close_error = CaptureException([&] { writer.Close(); });
 
   EXPECT_TRUE(first_entered);
   EXPECT_TRUE(materialization_entered);
@@ -1647,7 +1272,6 @@ TEST_F(AsyncFileWriterTest, MaterializationFailureStopsPublication) {
             std::string::npos);
   EXPECT_EQ(write_error, wait_error);
   EXPECT_EQ(close_error, wait_error);
-  EXPECT_EQ(repeated_close_error, wait_error);
   EXPECT_EQ(fs.EnteredBackendWrites(), 1);
   fs.TryRemoveFile(path);
 }
@@ -1660,24 +1284,23 @@ TEST_F(AsyncFileWriterTest, FailedTailPreservesAcceptedWrites) {
       .string();
   fs.TryRemoveFile(path);
 
-  auto write_size = AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET + 1;
-  AsyncFileWriter writer(context, fs, path);
+  auto write_size = AsyncWriteQueue::MAX_MERGED_BYTES + 1;
+  AsyncFileWriter writer(context, fs, path, create, false);
   writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(
     std::string(UnsafeNumericCast<size_t>(write_size), 'a')));
   writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(
     std::string(UnsafeNumericCast<size_t>(write_size), 'b')));
+  writer.ApplyBackpressure();
   auto accepted_writes_entered = fs.WaitForBackendWrites(2);
   writer.WriteData(std::make_unique<StringAsyncWriteBuffer>("tail"));
 
   fs.fail_writes = true;
   fs.ReleaseAllWrites();
   auto close_error = CaptureException([&] { writer.Close(); });
-  auto repeated_close_error = CaptureException([&] { writer.Close(); });
 
   EXPECT_TRUE(accepted_writes_entered);
   EXPECT_NE(close_error.find("Injected async write failure"),
             std::string::npos);
-  EXPECT_EQ(repeated_close_error, close_error);
   EXPECT_EQ(fs.EnteredBackendWrites(), 2);
   fs.TryRemoveFile(path);
 }
@@ -1689,22 +1312,24 @@ TEST_F(AsyncFileWriterTest, RemoteFirstDrainThreshold) {
     (test_dir() / "async_file_writer_remote_coalesce_start.tmp").string();
   fs.TryRemoveFile(path);
 
-  std::string first(AsyncWriteConfig::REMOTE_COALESCE_THRESHOLD / 2, 'a');
-  std::string second(AsyncWriteConfig::REMOTE_COALESCE_THRESHOLD / 2, 'b');
+  std::string first(AsyncWriteQueue::REMOTE_WRITE_BYTES / 2, 'a');
+  std::string second(AsyncWriteQueue::REMOTE_WRITE_BYTES / 2, 'b');
 
-  AsyncFileWriter writer(context, fs, path);
+  AsyncFileWriter writer(context, fs, path, create, false);
   writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(first));
+  writer.ApplyBackpressure();
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   EXPECT_EQ(fs.BlockedWrites(), 0);
 
   writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(second));
+  writer.ApplyBackpressure();
   EXPECT_TRUE(fs.WaitForBlockedWrites(1));
   fs.ReleaseWrites();
   writer.Close();
 
   EXPECT_EQ(ReadFile(path), first + second);
   ASSERT_EQ(fs.write_sizes.size(), 1);
-  EXPECT_EQ(fs.write_sizes[0], AsyncWriteConfig::REMOTE_COALESCE_THRESHOLD);
+  EXPECT_EQ(fs.write_sizes[0], AsyncWriteQueue::REMOTE_WRITE_BYTES);
   fs.RemoveFile(path);
 }
 
@@ -1716,22 +1341,24 @@ TEST_F(AsyncFileWriterTest, RemoteNonPositionalCoalescing) {
       .string();
   fs.TryRemoveFile(path);
 
-  std::string first(AsyncWriteConfig::REMOTE_COALESCE_THRESHOLD / 2, 'a');
-  std::string second(AsyncWriteConfig::REMOTE_COALESCE_THRESHOLD / 2, 'b');
+  std::string first(AsyncWriteQueue::REMOTE_WRITE_BYTES / 2, 'a');
+  std::string second(AsyncWriteQueue::REMOTE_WRITE_BYTES / 2, 'b');
 
-  AsyncFileWriter writer(context, fs, path);
+  AsyncFileWriter writer(context, fs, path, create, false);
   writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(first));
+  writer.ApplyBackpressure();
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   EXPECT_EQ(fs.BlockedWrites(), 0);
 
   writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(second));
+  writer.ApplyBackpressure();
   EXPECT_TRUE(fs.WaitForBlockedWrites(1));
   fs.ReleaseWrites();
   writer.Close();
 
   EXPECT_EQ(ReadFile(path), first + second);
   ASSERT_EQ(fs.write_sizes.size(), 1);
-  EXPECT_EQ(fs.write_sizes[0], AsyncWriteConfig::REMOTE_COALESCE_THRESHOLD);
+  EXPECT_EQ(fs.write_sizes[0], AsyncWriteQueue::REMOTE_WRITE_BYTES);
   EXPECT_EQ(fs.write_offsets[0], std::numeric_limits<idx_t>::max());
   fs.RemoveFile(path);
 }
@@ -1743,16 +1370,13 @@ TEST_F(AsyncFileWriterTest, SmallRemoteTailWaitsForDrain) {
     (test_dir() / "async_file_writer_remote_large_then_tiny.tmp").string();
   fs.TryRemoveFile(path);
 
-  std::string large(AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET * 2 + 1, 'x');
+  std::string large(AsyncWriteQueue::MAX_MERGED_BYTES * 2 + 1, 'x');
   std::string tail = "tail";
 
-  AsyncFileWriter writer(context, fs, path);
-  {
-    auto batch_guard = writer.StartBatch();
-    writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(large));
-    writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(tail));
-    batch_guard.Finish();
-  }
+  AsyncFileWriter writer(context, fs, path, create, false);
+  writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(large));
+  writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(tail));
+  writer.ApplyBackpressure();
 
   EXPECT_TRUE(fs.WaitForBlockedWrites(1));
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -1772,11 +1396,12 @@ TEST_F(AsyncFileWriterTest, CloseDrainsRemoteTail) {
       .string();
   fs.TryRemoveFile(path);
 
-  std::string large(AsyncWriteConfig::REMOTE_COALESCE_THRESHOLD + 17, 'x');
+  std::string large(AsyncWriteQueue::REMOTE_WRITE_BYTES + 17, 'x');
   std::string tail(1024, 't');
 
-  AsyncFileWriter writer(context, fs, path);
+  AsyncFileWriter writer(context, fs, path, create, false);
   writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(large));
+  writer.ApplyBackpressure();
   EXPECT_TRUE(fs.WaitForBlockedWrites(1));
   writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(tail));
 
@@ -1818,11 +1443,12 @@ TEST_F(AsyncFileWriterTest, CloseDrainsRemoteSequentialTail) {
       .string();
   fs.TryRemoveFile(path);
 
-  std::string large(AsyncWriteConfig::REMOTE_COALESCE_THRESHOLD + 17, 'x');
+  std::string large(AsyncWriteQueue::REMOTE_WRITE_BYTES + 17, 'x');
   std::string tail(1024, 't');
 
-  AsyncFileWriter writer(context, fs, path);
+  AsyncFileWriter writer(context, fs, path, create, false);
   writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(large));
+  writer.ApplyBackpressure();
   EXPECT_TRUE(fs.WaitForBlockedWrites(1));
   writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(tail));
 
@@ -1859,16 +1485,13 @@ TEST_F(AsyncFileWriterTest,
     (test_dir() / "async_file_writer_sequential_explicit_offset.tmp").string();
   fs.TryRemoveFile(path);
 
-  std::string first(AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET + 1, 'a');
-  std::string second(AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET + 1, 'b');
+  std::string first(AsyncWriteQueue::MAX_MERGED_BYTES + 1, 'a');
+  std::string second(AsyncWriteQueue::MAX_MERGED_BYTES + 1, 'b');
 
-  AsyncFileWriter writer(context, fs, path);
-  {
-    auto batch_guard = writer.StartBatch();
-    writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(first));
-    writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(second));
-    batch_guard.Finish();
-  }
+  AsyncFileWriter writer(context, fs, path, create, false);
+  writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(first));
+  writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(second));
+  writer.ApplyBackpressure();
 
   auto saw_first_blocked_write = fs.WaitForBlockedWrites(1);
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -1890,10 +1513,11 @@ TEST_F(AsyncFileWriterTest, CloseReportsNonPositionalErrors) {
   fs.TryRemoveFile(path);
   fs.fail_writes = true;
 
-  std::string first(AsyncWriteConfig::REMOTE_COALESCE_THRESHOLD + 17, 'x');
+  std::string first(AsyncWriteQueue::REMOTE_WRITE_BYTES + 17, 'x');
 
-  AsyncFileWriter writer(context, fs, path);
+  AsyncFileWriter writer(context, fs, path, create, false);
   writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(first));
+  writer.ApplyBackpressure();
   EXPECT_TRUE(fs.WaitForBlockedWrites(1));
   writer.WriteData(std::make_unique<StringAsyncWriteBuffer>("tail"));
 
@@ -1910,71 +1534,36 @@ TEST_F(AsyncFileWriterTest, CloseReportsNonPositionalErrors) {
   fs.TryRemoveFile(path);
 }
 
-#ifdef SDB_FAULT_INJECTION
-TEST_F(AsyncFileWriterTest, SequentialFailureStopsStreamBeforeTaskReturns) {
+TEST_F(AsyncFileWriterTest, AFailedSequentialWriteStopsTheStream) {
   const tests::ScopedSetting async{"async_threads", Value::BIGINT(1)};
   BlockingWriteFileSystem fs(FileWriteMode::SEQUENTIAL, false);
-  auto path = (test_dir() / "async_file_writer_failed_completion.tmp").string();
+  auto path = (test_dir() / "async_file_writer_failed_stream.tmp").string();
   fs.TryRemoveFile(path);
   fs.fail_writes = true;
 
-  std::string first(AsyncWriteConfig::REMOTE_COALESCE_THRESHOLD + 17, 'x');
-  std::string next(AsyncWriteConfig::REMOTE_COALESCE_THRESHOLD, 'y');
+  std::string first(AsyncWriteQueue::REMOTE_WRITE_BYTES + 17, 'x');
+  std::string next(AsyncWriteQueue::REMOTE_WRITE_BYTES, 'y');
 
-  FaultPoints::Arm("async_write_failure_completed");
-  AsyncFileWriter writer(context, fs, path);
+  AsyncFileWriter writer(context, fs, path, create, false);
   writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(first));
+  writer.ApplyBackpressure();
   EXPECT_TRUE(fs.WaitForBlockedWrites(1));
   writer.WriteData(std::make_unique<StringAsyncWriteBuffer>("tail"));
   fs.ReleaseWrites();
-  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-  while (!FaultPoints::Armed("async_write_failure_completed:parked") &&
-         std::chrono::steady_clock::now() < deadline) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-  }
-  auto parked = FaultPoints::Armed("async_write_failure_completed:parked");
 
   std::string write_error;
-  try {
-    writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(next));
-  } catch (const irs::SqlException& ex) {
-    write_error = ex.what();
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (write_error.empty() && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    write_error = CaptureException([&] {
+      writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(next));
+    });
   }
-  FaultPoints::Clear();
-  EXPECT_TRUE(parked);
-  SCOPED_TRACE(write_error);
   EXPECT_NE(write_error.find("Injected async write failure"),
             std::string::npos);
-
-  std::string close_error;
-  try {
-    writer.Close();
-  } catch (const irs::SqlException& ex) {
-    close_error = ex.what();
-  }
-  SCOPED_TRACE(close_error);
-  EXPECT_NE(close_error.find("Injected async write failure"),
-            std::string::npos);
+  EXPECT_EQ(CaptureException([&] { writer.Close(); }), write_error);
   EXPECT_EQ(fs.BlockedWrites(), 1);
-
   fs.TryRemoveFile(path);
-}
-#endif
-
-TEST_F(AsyncFileWriterTest, CloseDrainsOpenBatch) {
-  const tests::ScopedSetting async{"async_threads", Value::BIGINT(1)};
-  TrackingWriteFileSystem fs;
-  auto path = (test_dir() / "async_file_writer_close_batch.tmp").string();
-  fs.TryRemoveFile(path);
-
-  AsyncFileWriter writer(context, fs, path);
-  auto batch_guard = writer.StartBatch();
-  writer.WriteData(std::make_unique<StringAsyncWriteBuffer>("abcd"));
-  writer.Close();
-  batch_guard.Finish();
-
-  EXPECT_EQ(ReadFile(path), "abcd");
-  fs.RemoveFile(path);
 }
 
 TEST_F(AsyncFileWriterTest, CloseReportsAsynchronousErrors) {
@@ -1984,9 +1573,8 @@ TEST_F(AsyncFileWriterTest, CloseReportsAsynchronousErrors) {
   fs.TryRemoveFile(path);
   fs.fail_writes = true;
 
-  AsyncFileWriter writer(context, fs, path);
+  AsyncFileWriter writer(context, fs, path, create, false);
   try {
-    auto batch_guard = writer.StartBatch();
     writer.WriteData(std::make_unique<StringAsyncWriteBuffer>("abcd"));
     writer.Close();
     ADD_FAILURE() << "Expected async write failure";
@@ -2005,16 +1593,13 @@ TEST_F(AsyncFileWriterTest, CloseDrainsScheduledTasksAfterFailure) {
     (test_dir() / "async_file_writer_error_close_drains.tmp").string();
   fs.TryRemoveFile(path);
 
-  std::string first(AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET + 1, 'a');
-  std::string second(AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET + 1, 'b');
+  std::string first(AsyncWriteQueue::MAX_MERGED_BYTES + 1, 'a');
+  std::string second(AsyncWriteQueue::MAX_MERGED_BYTES + 1, 'b');
 
-  AsyncFileWriter writer(context, fs, path);
-  {
-    auto batch_guard = writer.StartBatch();
-    writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(first));
-    writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(second));
-    batch_guard.Finish();
-  }
+  AsyncFileWriter writer(context, fs, path, create, false);
+  writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(first));
+  writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(second));
+  writer.ApplyBackpressure();
   EXPECT_TRUE(fs.WaitForEnteredWrites(2));
 
   writer.WriteData(const_data_ptr_cast("x"), 1);
@@ -2055,10 +1640,11 @@ TEST_F(AsyncFileWriterTest, CloseDiscardsUnscheduledWritesAfterFailure) {
     (test_dir() / "async_file_writer_error_unscheduled_tail.tmp").string();
   fs.TryRemoveFile(path);
 
-  std::string first(AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET + 1, 'a');
+  std::string first(AsyncWriteQueue::MAX_MERGED_BYTES + 1, 'a');
 
-  AsyncFileWriter writer(context, fs, path);
+  AsyncFileWriter writer(context, fs, path, create, false);
   writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(first));
+  writer.ApplyBackpressure();
   EXPECT_TRUE(fs.WaitForEnteredWrites(1));
   writer.WriteData(std::make_unique<StringAsyncWriteBuffer>("tail"));
 
@@ -2070,6 +1656,7 @@ TEST_F(AsyncFileWriterTest, CloseDiscardsUnscheduledWritesAfterFailure) {
     std::string error = ex.what();
     EXPECT_NE(error.find("Injected async write failure"), std::string::npos);
   }
+  EXPECT_TRUE(fs.write_sizes.empty());
 
   fs.TryRemoveFile(path);
 }
@@ -2081,9 +1668,7 @@ TEST_F(AsyncFileWriterTest, PublicationRequiresSuccessfulExplicitClose) {
   fs.TryRemoveFile(path);
 
   {
-    auto flags = AsyncFileWriter::DEFAULT_OPEN_FLAGS |
-                 FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE;
-    AsyncFileWriter writer(context, fs, path, flags);
+    AsyncFileWriter writer(context, fs, path, create_exclusive, false);
     writer.WriteData(const_data_ptr_cast("published"), 9);
     writer.Close();
   }
@@ -2108,11 +1693,9 @@ TEST_F(AsyncFileWriterTest, RejectsIncorrectFinalSizes) {
           (test_dir() / "async_file_writer_size_mismatch.tmp").string();
         fs.TryRemoveFile(path);
 
-        auto flags = AsyncFileWriter::DEFAULT_OPEN_FLAGS;
-        if (exclusive_create) {
-          flags |= FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE;
-        }
-        AsyncFileWriter writer(context, fs, path, flags);
+        AsyncFileWriter writer(context, fs, path,
+                               exclusive_create ? create_exclusive : create,
+                               false);
         writer.WriteData(
           std::make_unique<StringAsyncWriteBuffer>(std::string(65536, 'x')));
         auto error = CaptureException([&] { writer.Close(); });
@@ -2122,7 +1705,6 @@ TEST_F(AsyncFileWriterTest, RejectsIncorrectFinalSizes) {
           error.find("found " + std::to_string(65536 + size_difference) +
                      " bytes"),
           std::string::npos);
-        EXPECT_EQ(CaptureException([&] { writer.Close(); }), error);
         EXPECT_EQ(fs.AbortCount(), 1);
         EXPECT_EQ(fs.FileExists(path), !exclusive_create);
         fs.TryRemoveFile(path);
@@ -2145,9 +1727,8 @@ TEST_F(AsyncFileWriterTest, ExclusiveCreationPreservesExistingFiles) {
     handle->Close();
   }
 
-  auto flags = AsyncFileWriter::DEFAULT_OPEN_FLAGS |
-               FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE;
-  EXPECT_THROW(AsyncFileWriter(context, fs, path, flags), irs::DuplicateFile);
+  EXPECT_THROW(AsyncFileWriter(context, fs, path, create_exclusive, false),
+               irs::DuplicateFile);
   EXPECT_EQ(ReadFile(path), "existing");
   fs.RemoveFile(path);
 }
@@ -2169,15 +1750,14 @@ TEST_F(AsyncFileWriterTest, DestructionRemovesOnlyExclusiveFiles) {
   }
 
   {
-    AsyncFileWriter writer(context, fs, existing_path);
+    AsyncFileWriter writer(context, fs, existing_path, create, false);
     writer.WriteData(const_data_ptr_cast("pending"), 7);
   }
   EXPECT_TRUE(fs.FileExists(existing_path));
 
   {
-    auto flags = AsyncFileWriter::DEFAULT_OPEN_FLAGS |
-                 FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE;
-    AsyncFileWriter writer(context, fs, exclusive_path, flags);
+    AsyncFileWriter writer(context, fs, exclusive_path, create_exclusive,
+                           false);
     writer.WriteData(const_data_ptr_cast("pending"), 7);
   }
   EXPECT_FALSE(fs.FileExists(exclusive_path));
@@ -2191,7 +1771,7 @@ TEST_F(AsyncFileWriterTest, AmbiguousPublication) {
   fs.fail_close_after_publish = true;
 
   {
-    AsyncFileWriter writer(context, fs, "ambiguous-publication");
+    AsyncFileWriter writer(context, fs, "ambiguous-publication", create, false);
     writer.WriteData(const_data_ptr_cast("published"), 9);
     auto error = CaptureException([&] { writer.Close(); });
     EXPECT_NE(error.find("Injected ambiguous publish failure"),
@@ -2210,37 +1790,69 @@ TEST_F(AsyncFileWriterTest, FirstWriteErrorSurvivesAbortFailure) {
   fs.fail_abort = true;
   auto path = (test_dir() / "async_file_writer_primary_error.tmp").string();
   fs.TryRemoveFile(path);
-  auto flags = AsyncFileWriter::DEFAULT_OPEN_FLAGS |
-               FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE;
-  AsyncFileWriter writer(context, fs, path, flags);
-  auto payload = std::string(2 * AsyncWriteConfig::COPIED_BUFFER_CAPACITY, 'x');
 
-  auto write_error = CaptureException([&] {
-    writer.WriteData(
-      std::make_unique<StringAsyncWriteBuffer>(std::move(payload)));
-  });
-  auto close_error = CaptureException([&] { writer.Close(); });
-  EXPECT_NE(write_error.find("Injected async write failure"),
-            std::string::npos);
-  EXPECT_NE(close_error.find("Injected async write failure"),
-            std::string::npos);
-  EXPECT_EQ(close_error.find("Injected abort failure"), std::string::npos);
+  {
+    AsyncFileWriter writer(context, fs, path, create_exclusive, false);
+    writer.WriteData(const_data_ptr_cast("pending"), 7);
+    auto close_error = CaptureException([&] { writer.Close(); });
+    EXPECT_NE(close_error.find("Injected async write failure"),
+              std::string::npos);
+    EXPECT_EQ(close_error.find("Injected abort failure"), std::string::npos);
+  }
   EXPECT_EQ(fs.AbortCount(), 1);
+  EXPECT_FALSE(fs.FileExists(path));
+
+  {
+    CopyFileWriter copy_file(context, fs, path,
+                             FileCompressionType::UNCOMPRESSED, "");
+    auto write_error =
+      CaptureException([&] { WriteRow(copy_file, std::string(8192, 'x')); });
+    EXPECT_NE(write_error.find("Injected async write failure"),
+              std::string::npos);
+    EXPECT_EQ(CaptureException([&] { copy_file.Close(); }), write_error);
+  }
+  EXPECT_EQ(fs.AbortCount(), 2);
   EXPECT_FALSE(fs.FileExists(path));
 }
 
+TEST_F(AsyncFileWriterTest, AFailedCloseIsReportedAgain) {
+  const tests::ScopedSetting async{"async_threads", Value::BIGINT(1)};
+  TrackingWriteFileSystem failing;
+  failing.fail_writes = true;
+  SizeMismatchWriteFileSystem resizing(1);
+  PublishingWriteFileSystem publishing;
+  publishing.fail_close_after_publish = true;
+  auto path = (test_dir() / "async_file_writer_failed_close.tmp").string();
+  failing.TryRemoveFile(path);
+
+  const std::vector<std::pair<FileSystem*, std::string>> cases{
+    {&failing, "Injected async write failure"},
+    {&resizing, "File size mismatch"},
+    {&publishing, "Injected ambiguous publish failure"}};
+  for (const auto& [fs, expected] : cases) {
+    SCOPED_TRACE(expected);
+    CopyFileWriter copy_file(context, *fs, path,
+                             FileCompressionType::UNCOMPRESSED, "");
+    CaptureException([&] { WriteRow(copy_file, "abcd"); });
+    auto error = CaptureException([&] { copy_file.Close(); });
+    EXPECT_NE(error.find(expected), std::string::npos) << error;
+    EXPECT_EQ(CaptureException([&] { copy_file.Close(); }), error);
+  }
+  EXPECT_EQ(publishing.publish_count, 1);
+  EXPECT_EQ(publishing.abort_count, 0);
+}
+
 TEST_F(AsyncFileWriterTest, ConstructorFailureAbortsAcquiredHandle) {
-  const tests::ScopedSetting async{"async_threads", Value::BIGINT(0)};
+  const tests::ScopedSetting async{"async_threads", Value::BIGINT(1)};
   TrackingWriteFileSystem fs;
   fs.fail_get_write_mode = true;
   fs.fail_abort = true;
   auto path = (test_dir() / "async_file_writer_constructor_abort.tmp").string();
   fs.TryRemoveFile(path);
-  auto flags = AsyncFileWriter::DEFAULT_OPEN_FLAGS |
-               FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE;
 
-  auto error =
-    CaptureException([&] { AsyncFileWriter writer(context, fs, path, flags); });
+  auto error = CaptureException([&] {
+    AsyncFileWriter writer(context, fs, path, create_exclusive, false);
+  });
   EXPECT_NE(error.find("Injected write mode failure"), std::string::npos);
   EXPECT_EQ(error.find("Injected abort failure"), std::string::npos);
   EXPECT_EQ(fs.AbortCount(), 1);
@@ -2248,40 +1860,47 @@ TEST_F(AsyncFileWriterTest, ConstructorFailureAbortsAcquiredHandle) {
 }
 
 TEST_F(AsyncFileWriterTest, PartialWritesTrackCompletedBytes) {
-  const tests::ScopedSetting async{"async_threads", Value::BIGINT(0)};
-  PartialSequentialWriteFileSystem fs;
-  auto path =
-    (test_dir() / "async_file_writer_partial_sequential.tmp").string();
-  fs.TryRemoveFile(path);
-  auto initial_bytes_written = context.counters.bytes_written.load();
+  for (auto async_threads : {0, 1}) {
+    SCOPED_TRACE(async_threads);
+    const tests::ScopedSetting async{"async_threads",
+                                     Value::BIGINT(async_threads)};
+    PartialSequentialWriteFileSystem fs;
+    auto path =
+      (test_dir() / "async_file_writer_partial_sequential.tmp").string();
+    fs.TryRemoveFile(path);
+    auto initial_bytes_written = context.counters.bytes_written.load();
 
-  AsyncFileWriter writer(context, fs, path);
-  writer.WriteData(const_data_ptr_cast("abcdef"), 6);
-  writer.Close();
+    AsyncFileWriter writer(context, fs, path, create, false);
+    writer.WriteData(const_data_ptr_cast("abcdef"), 6);
+    writer.Close();
 
-  EXPECT_EQ(fs.write_sizes, (std::vector<idx_t>{2, 2, 2}));
-  EXPECT_EQ(context.counters.bytes_written.load() - initial_bytes_written, 6);
-  EXPECT_EQ(ReadFile(path), "abcdef");
-  fs.RemoveFile(path);
+    EXPECT_EQ(fs.write_sizes, (std::vector<idx_t>{2, 2, 2}));
+    EXPECT_EQ(context.counters.bytes_written.load() - initial_bytes_written, 6);
+    EXPECT_EQ(ReadFile(path), "abcdef");
+    fs.RemoveFile(path);
+  }
 }
 
 TEST_F(AsyncFileWriterTest, NegativeWriteDoesNotCountBytes) {
-  const tests::ScopedSetting async{"async_threads", Value::BIGINT(0)};
-  PartialSequentialWriteFileSystem fs;
-  fs.return_negative = true;
-  auto path =
-    (test_dir() / "async_file_writer_negative_sequential.tmp").string();
-  fs.TryRemoveFile(path);
-  auto initial_bytes_written = context.counters.bytes_written.load();
+  for (auto async_threads : {0, 1}) {
+    SCOPED_TRACE(async_threads);
+    const tests::ScopedSetting async{"async_threads",
+                                     Value::BIGINT(async_threads)};
+    PartialSequentialWriteFileSystem fs;
+    fs.return_negative = true;
+    auto path =
+      (test_dir() / "async_file_writer_negative_sequential.tmp").string();
+    fs.TryRemoveFile(path);
+    auto initial_bytes_written = context.counters.bytes_written.load();
 
-  {
-    AsyncFileWriter writer(context, fs, path);
+    AsyncFileWriter writer(context, fs, path, create, false);
     writer.WriteData(const_data_ptr_cast("abcdef"), 6);
     auto error = CaptureException([&] { writer.Close(); });
-    EXPECT_NE(error.find("Failed to write to file"), std::string::npos);
+    EXPECT_NE(error.find("Failed to write to file"), std::string::npos)
+      << error;
     EXPECT_EQ(context.counters.bytes_written.load(), initial_bytes_written);
+    fs.TryRemoveFile(path);
   }
-  fs.TryRemoveFile(path);
 }
 
 TEST_F(AsyncFileWriterTest, CompressedInitializationFailureAbortsChild) {
@@ -2311,10 +1930,8 @@ TEST_F(AsyncFileWriterTest, CompressedAbortRemovesExclusiveOutput) {
   fs.TryRemoveFile(path);
 
   {
-    auto flags = AsyncFileWriter::DEFAULT_OPEN_FLAGS |
-                 FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE |
-                 FileCompressionType::GZIP;
-    AsyncFileWriter writer(context, fs, path, flags);
+    AsyncFileWriter writer(context, fs, path,
+                           create_exclusive | FileCompressionType::GZIP, false);
     writer.WriteData(const_data_ptr_cast("pending"), 7);
   }
 
@@ -2326,19 +1943,16 @@ TEST_F(AsyncFileWriterTest, AbortDrainsActiveWrite) {
   BlockingWriteFileSystem fs(FileWriteMode::POSITIONAL, false);
   auto path = (test_dir() / "async_file_writer_running_abort.tmp").string();
   fs.TryRemoveFile(path);
-  AsyncFileWriter writer(context, fs, path);
-  writer.WriteData(std::make_unique<StringAsyncWriteBuffer>(
-    std::string(AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET, 'a')));
+  auto writer =
+    std::make_unique<AsyncFileWriter>(context, fs, path, create, false);
+  writer->WriteData(std::make_unique<StringAsyncWriteBuffer>(
+    std::string(AsyncWriteQueue::MAX_MERGED_BYTES, 'a')));
+  writer->ApplyBackpressure();
   EXPECT_TRUE(fs.WaitForBlockedWrites(1));
 
   std::atomic<bool> abort_finished{false};
-  std::exception_ptr abort_error;
   std::thread abort_thread([&] {
-    try {
-      writer.AbortWrite();
-    } catch (...) {
-      abort_error = std::current_exception();
-    }
+    writer.reset();
     abort_finished = true;
   });
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -2346,10 +1960,32 @@ TEST_F(AsyncFileWriterTest, AbortDrainsActiveWrite) {
 
   fs.ReleaseWrites();
   abort_thread.join();
-  EXPECT_EQ(abort_error, nullptr);
-  EXPECT_TRUE(abort_finished.load());
   EXPECT_EQ(fs.AbortCount(), 1);
   ASSERT_EQ(fs.write_sizes.size(), 1);
+  fs.RemoveFile(path);
+}
+
+TEST_F(AsyncFileWriterTest, AbortDropsWhatTheRunningWriteWouldTakeNext) {
+  const tests::ScopedSetting async{"async_threads", Value::BIGINT(1)};
+  BlockingWriteFileSystem fs(FileWriteMode::SEQUENTIAL, true);
+  auto path = (test_dir() / "async_file_writer_abort_refill.tmp").string();
+  fs.TryRemoveFile(path);
+  absl::Notification dropped;
+  auto writer =
+    std::make_unique<AsyncFileWriter>(context, fs, path, create, false);
+  writer->WriteData(std::make_unique<StringAsyncWriteBuffer>("abc"));
+  writer->ApplyBackpressure();
+  EXPECT_TRUE(fs.WaitForBlockedWrites(1));
+  writer->WriteData(
+    std::make_unique<SignallingAsyncWriteBuffer>("pending", dropped));
+
+  std::thread abort_thread([&] { writer.reset(); });
+  EXPECT_TRUE(dropped.WaitForNotificationWithTimeout(absl::Seconds(5)));
+  fs.ReleaseWrites();
+  abort_thread.join();
+
+  EXPECT_EQ(fs.write_sizes, (std::vector<idx_t>{3}));
+  EXPECT_EQ(fs.AbortCount(), 1);
   fs.RemoveFile(path);
 }
 

@@ -174,8 +174,8 @@ std::unique_ptr<RemoteHandle> AzureFileSystem::CreateHandle(
     config.parts_in_flight = static_cast<uint32_t>(std::max<uint64_t>(
       Setting<duckdb::AzureWriteBlocksInFlightSetting>(opener), 1));
     config.exclusive = flags.ExclusiveCreate();
-    handle->upload =
-      std::make_unique<Upload>(store, handle->key, _buffers, config);
+    handle->upload = std::make_unique<Upload>(store, handle->key, _buffers,
+                                              config, QueryState::Get(opener));
   }
   return handle;
 }

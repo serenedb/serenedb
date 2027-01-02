@@ -143,6 +143,12 @@ std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(
   if (expression_type == ExpressionType::OPERATOR_COALESCE) {
     result = std::make_unique<CoalesceState>(expr, root);
   } else if (is_in) {
+    if (ConstantInList::Supports(expr)) {
+      result = std::make_unique<ExpressionState>(expr, root);
+      result->AddChild(*expr.GetChildren()[0]);
+      result->Finalize();
+      return result;
+    }
     result = std::make_unique<InState>(expr, root);
   } else {
     result = std::make_unique<ExpressionState>(expr, root);
@@ -175,10 +181,6 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("IN needs at least two children"));
     }
-    auto& in_state = downCast<InState>(*state);
-    if (!in_state.initialized) {
-      in_state.Initialize(expr);
-    }
     auto& chunk = state->intermediate_chunk;
     chunk.Reset();
     auto& left = chunk.data[0];
@@ -188,6 +190,10 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
       return;
     }
 
+    auto& in_state = downCast<InState>(*state);
+    if (!in_state.initialized) {
+      in_state.Initialize(expr);
+    }
     if (in_state.use_set &&
         left.GetVectorType() != VectorType::CONSTANT_VECTOR) {
       Vector left_keys(LogicalType::BLOB, count);

@@ -768,6 +768,7 @@ void RunTsDictScan(duckdb::ClientContext&, ScanGlobalState& g,
         exhausted = true;
         break;
       }
+      g.units.PassHalf(l.unit);
       l.StartUnit(g);
       if (l.counting) {
         l.CountUnit(g);

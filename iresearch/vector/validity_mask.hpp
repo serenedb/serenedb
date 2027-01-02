@@ -143,16 +143,18 @@ struct TemplatedValidityMask {
     }
     const auto first = from / BITS_PER_VALUE;
     const auto last = (to - 1) / BITS_PER_VALUE;
-    idx_t valid = 0;
-    for (auto entry = first; entry <= last; ++entry) {
+    const V head =
+      validity_mask[first] & ~EntryWithValidBits(from % BITS_PER_VALUE);
+    const V until = EntryWithValidBits((to - 1) % BITS_PER_VALUE + 1);
+    if (first == last) {
+      return static_cast<idx_t>(std::popcount(head & until));
+    }
+    auto valid = static_cast<idx_t>(std::popcount(head)) +
+                 static_cast<idx_t>(std::popcount(validity_mask[last] & until));
+    for (auto entry = first + 1; entry != last; ++entry) {
       valid += static_cast<idx_t>(std::popcount(validity_mask[entry]));
     }
-    const V before =
-      validity_mask[first] & EntryWithValidBits(from % BITS_PER_VALUE);
-    const V after =
-      validity_mask[last] & ~EntryWithValidBits((to - 1) % BITS_PER_VALUE + 1);
-    return valid - static_cast<idx_t>(std::popcount(before)) -
-           static_cast<idx_t>(std::popcount(after));
+    return valid;
   }
 
   V* GetData() const { return validity_mask; }

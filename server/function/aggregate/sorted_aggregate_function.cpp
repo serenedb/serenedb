@@ -412,12 +412,14 @@ struct SortedAggregateFunction {
         arguments.data[column].Slice(columns[column], rows, count);
       }
       arguments.SetChildCardinality(count);
-      for (idx_t row = 0; row < count;
-           row = std::min(group_end - begin, count)) {
+      for (idx_t row = 0; row < count;) {
         while (begin + row == group_end) {
           group_end += groups[++group]->total_capacity;
         }
-        runs.Add(row, states + group * finalize_state.state_size);
+        const auto run_end = std::min(group_end - begin, count);
+        runs.Add(row, run_end - row,
+                 states + group * finalize_state.state_size);
+        row = run_end;
       }
       runs.Update(finalize_state.order_bind.function, arguments, inner_input);
     }

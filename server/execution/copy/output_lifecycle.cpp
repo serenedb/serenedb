@@ -12,15 +12,19 @@
 #include "server/execution/copy/output_lifecycle.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <span>
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/sort_unique.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "server/network/http/client.hpp"
 
 namespace duckdb {
 
@@ -40,6 +44,21 @@ CopyOutputFile::CopyOutputFile(ClientContext& context,
 void CopyOutputFile::MoveToTarget() const {
   if (!_temporary.empty()) {
     FileSystem::GetFileSystem(_context).MoveFile(_temporary, _target);
+  }
+}
+
+static void RemoveWhileAnswered(
+  std::span<const std::string> paths,
+  absl::FunctionRef<void(const std::string&)> remove) {
+  for (const auto& path : paths) {
+    try {
+      remove(path);
+    } catch (const std::exception& ex) {
+      if (FileSystem::IsRemoteFile(path) &&
+          !irs::http::IsRefusal(irs::pg::ToSqlError(ex))) {
+        return;
+      }
+    }
   }
 }
 
@@ -84,12 +103,9 @@ void CopyOutputLifecycle::Cleanup() {
     try {
       fs.RemoveFiles(files_to_remove);
     } catch (...) {  // NOLINT
-      for (auto& file : files_to_remove) {
-        try {
-          fs.TryRemoveFile(file);
-        } catch (...) {  // NOLINT
-        }
-      }
+      RemoveWhileAnswered(files_to_remove, [&](const std::string& file) {
+        fs.TryRemoveFile(file);
+      });
     }
   }
 
@@ -101,12 +117,9 @@ void CopyOutputLifecycle::Cleanup() {
       }
       return left < right;
     });
-  for (auto& directory : directories_to_remove) {
-    try {
-      fs.RemoveDirectoryExtended(directory, {RemoveDirectoryMode::SINGLE});
-    } catch (...) {  // NOLINT
-    }
-  }
+  RemoveWhileAnswered(directories_to_remove, [&](const std::string& directory) {
+    fs.RemoveDirectoryExtended(directory, {RemoveDirectoryMode::SINGLE});
+  });
 }
 
 void CopyOutputLifecycle::RegisterFile(std::string path) {

@@ -34,6 +34,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <latch>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -707,14 +708,24 @@ class SortTest : public ::testing::Test {
                  const std::vector<duckdb::idx_t>& projection, size_t threads,
                  duckdb::optional_idx batch_size = {},
                  const std::optional<duckdb::SortTop>& top = {}) {
+    CheckCollected(
+      SortTable(table, orders, projection, threads, batch_size, top), table,
+      orders, projection, threads, top);
+  }
+
+  void CheckCollected(const Sorted& sorted, const Table& table,
+                      const std::vector<Order>& orders,
+                      const std::vector<duckdb::idx_t>& projection,
+                      size_t threads,
+                      const std::optional<duckdb::SortTop>& top = {}) {
     auto& context = *_connection.context;
-    const auto sorted =
-      SortTable(table, orders, projection, threads, batch_size, top);
     const auto& sort = *sorted.sort;
+    std::latch started{static_cast<std::ptrdiff_t>(threads)};
     OnThreads(threads, [&](size_t, duckdb::ExecutionContext& execution) {
       duckdb::InterruptState interrupt;
       auto local = sort.GetLocalSourceState(execution, *sorted.source);
       duckdb::OperatorSourceInput input{*sorted.source, *local, interrupt};
+      started.arrive_and_wait();
       sort.MaterializeColumnData(execution, input);
     });
     duckdb::InterruptState interrupt;
@@ -1093,6 +1104,21 @@ TEST_F(SortTest, ThreadsThatJoinLateFindRoom) {
       table,
       {{1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}},
       {0, 1, 2}, kThreads);
+  }
+}
+
+TEST_F(SortTest, ThreadsThatCollectLeaveRoomForEachOther) {
+  constexpr size_t kSinks = 2;
+  constexpr size_t kCollectors = 16;
+  Run("SET threads = 16");
+  Run("SET memory_limit = '16MB'");
+  const std::vector<Order> orders{
+    {1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}};
+  for (const size_t chunks : {16, 18, 20}) {
+    SCOPED_TRACE(chunks);
+    const auto table = LongTexts(chunks);
+    CheckCollected(SortTable(table, orders, {0, 1, 2}, kSinks), table, orders,
+                   {0, 1, 2}, kCollectors);
   }
 }
 

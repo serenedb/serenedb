@@ -166,6 +166,8 @@ Returns the `TIMESTAMPTZ` for the given date and time of day in the session time
 
 Returns the `TIMESTAMPTZ` for the given date and time of day in the time zone `timezone`, such as `'Asia/Tokyo'`.
 
+An offset, such as `'+02'` or `'-03:30'`, counts hours east of Greenwich, as in `'2024-01-01 12:00:00+02'`. In `AT TIME ZONE '+02'` and in the name of a zone, such as `'UTC+2'`, it counts them west, as in POSIX.
+
 The time zone can also be an abbreviation, such as `'CET'`. An abbreviation has the same offset all year, so in summer `'CET'` gives a moment one hour later than `'Europe/Paris'`:
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/make_timestamptz_abbreviation" />

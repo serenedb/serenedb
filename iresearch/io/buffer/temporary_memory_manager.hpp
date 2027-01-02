@@ -84,6 +84,9 @@ class TemporaryMemoryState {
   void SetMaterializationPenalty(idx_t new_materialization_penalty);
   //! Get the materialization penalty for this state
   idx_t GetMaterializationPenalty() const { return materialization_penalty; }
+  void SetRoomToSpill(idx_t new_room_to_spill) {
+    room_to_spill = new_room_to_spill;
+  }
 
  private:
   //! The TemporaryMemoryManager that owns this state
@@ -98,6 +101,7 @@ class TemporaryMemoryState {
   std::atomic<idx_t> reservation;
   //! The weight used for determining the reservation for this state
   std::atomic<idx_t> materialization_penalty;
+  optional_idx room_to_spill;
 };
 
 //! TemporaryMemoryManager is a one-of class owned by the buffer pool that tries

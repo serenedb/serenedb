@@ -190,16 +190,22 @@ idx_t TemporaryMemoryManager::LevelReservation(
                                            static_cast<double>(free_memory)));
     upper_bound = std::min(upper_bound, free_memory);
 
-    idx_t new_reservation;
     if (lower_bound >= upper_bound) {
-      new_reservation = lower_bound;
-    } else {
-      new_reservation = level.remaining_size > level.memory_limit
-                          ? ComputeReservation(level, temporary_memory_state)
-                          : upper_bound;
+      return lower_bound;
     }
-
-    return new_reservation;
+    if (level.remaining_size <= level.memory_limit) {
+      return upper_bound;
+    }
+    const auto fair_share = ComputeReservation(level, temporary_memory_state);
+    const auto& room_to_spill = temporary_memory_state.room_to_spill;
+    if (!room_to_spill.IsValid()) {
+      return fair_share;
+    }
+    const auto taken = level.remaining_size -
+                       temporary_memory_state.GetRemainingSize() +
+                       room_to_spill.GetIndex();
+    const auto left = level.memory_limit - std::min(level.memory_limit, taken);
+    return std::max(fair_share, std::min(upper_bound, left));
   }
 }
 

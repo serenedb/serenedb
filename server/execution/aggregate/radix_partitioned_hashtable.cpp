@@ -152,6 +152,7 @@ struct RadixHTConfig {
   idx_t GetRadixBits() const;
   idx_t LargestSinkCapacity() const;
   idx_t MaximumSinkRadixBits(idx_t width) const;
+  idx_t RoomToSpill() const;
   bool GrowsTables() const;
   idx_t FirstCapacity(idx_t first_rows) const;
 
@@ -401,6 +402,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
            (group_bound && group_bound->boundary.Key().HasValue());
   }
   idx_t MinimumReservation() const;
+  void ReserveFirst(ClientContext& context);
   void SizeForThreads(ClientContext& context_p, idx_t thread_count);
   std::unique_ptr<PartitionedTupleData> TakeSpareData(idx_t radix_bits);
   void RecycleData() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
@@ -522,11 +524,7 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(
   lookups_may_rest = !pruning && !radix_ht.op.group_limit.limit.IsValid() &&
                      StoresSmallRows(radix_ht);
   StartLimit();
-
-  minimum_reservation = MinimumReservation();
-  temporary_memory_state->SetMinimumReservation(minimum_reservation);
-  temporary_memory_state->SetRemainingSizeAndUpdateReservation(
-    context, minimum_reservation);
+  ReserveFirst(context);
 }
 
 void RadixHTGlobalSinkState::CreateFirstGroups() {
@@ -580,10 +578,17 @@ void RadixHTGlobalSinkState::SizeForThreads(ClientContext& context_p,
                                             idx_t thread_count) {
   number_of_threads = thread_count;
   config.Reset();
+  ReserveFirst(context_p);
+}
+
+void RadixHTGlobalSinkState::ReserveFirst(ClientContext& context) {
+  if (spill_plan) {
+    temporary_memory_state->SetRoomToSpill(config.RoomToSpill());
+  }
   minimum_reservation = MinimumReservation();
   temporary_memory_state->SetMinimumReservation(minimum_reservation);
   temporary_memory_state->SetRemainingSizeAndUpdateReservation(
-    context_p, minimum_reservation);
+    context, minimum_reservation);
 }
 
 idx_t RadixHTGlobalSinkState::MinimumReservation() const {
@@ -758,6 +763,13 @@ idx_t RadixHTConfig::ExternalRadixBits(const bool dynamic) const {
 
   // Capped by global maximum
   return std::min(bits, MAXIMUM_FINAL_SINK_RADIX_BITS);
+}
+
+idx_t RadixHTConfig::RoomToSpill() const {
+  static constexpr idx_t OPEN_BLOCKS_PER_PARTITION = 2;
+  return sink.number_of_threads *
+         RadixPartitioning::NumberOfPartitions(ExternalRadixBits(false)) *
+         OPEN_BLOCKS_PER_PARTITION * sink.block_alloc_size;
 }
 
 idx_t RadixHTConfig::MaximumSinkRadixBits(idx_t width) const {

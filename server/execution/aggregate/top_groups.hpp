@@ -45,11 +45,11 @@ namespace irs {
 class TopGroups {
  public:
   TopGroups(GroupKeys keys, size_t limit, size_t aggregates,
-            size_t most_rows_expected)
+            size_t rows_expected)
     : _keys{std::move(keys)},
       _limit{limit},
       _aggregates{aggregates},
-      _most_rows_expected{most_rows_expected} {}
+      _rows_expected{rows_expected} {}
 
   static std::shared_ptr<TopGroups> TryCreate(
     const duckdb::GroupedAggregateData& data, duckdb::PhysicalOperator& input);
@@ -66,7 +66,7 @@ class TopGroups {
 
   bool IsOpen() const { return _read == Read::Open; }
   size_t LeastRows(size_t threads) const;
-  size_t MostRowsExpected() const { return _most_rows_expected; }
+  size_t RowsExpected() const { return _rows_expected; }
   void StartLooks(duckdb::ClientContext& context, size_t looks, size_t rows,
                   size_t threads);
   bool PassesEnough(size_t look) const;
@@ -99,7 +99,7 @@ class TopGroups {
   const GroupKeys _keys;
   const size_t _limit;
   const size_t _aggregates;
-  const size_t _most_rows_expected;
+  const size_t _rows_expected;
   Read _read = Read::None;
   bool _counts_first = false;
   size_t _rows = 0;

@@ -38,7 +38,6 @@
 #include "server/execution/scan/table_scan.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/scalar/compressed_materialization/utils.hpp"
-#include "server/optimizer/relation_statistics/helper.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
@@ -162,11 +161,9 @@ std::shared_ptr<TopGroups> TopGroups::TryCreate(
   }
   keys.are_columns = keys.columns.size() == keys.expressions.size() &&
                      absl::c_all_of(keys.expressions, IsColumn);
-  const double expected = static_cast<double>(scan.estimated_cardinality) /
-                          duckdb::RelationStatisticsHelper::DEFAULT_SELECTIVITY;
   scan.top_groups = std::make_shared<TopGroups>(
     std::move(keys), data.group_limit.limit.GetIndex(),
-    data.aggregates.size() - 1, static_cast<size_t>(expected));
+    data.aggregates.size() - 1, scan.estimated_cardinality);
   return scan.top_groups;
 }
 

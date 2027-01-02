@@ -1,0 +1,125 @@
+# A value in the middle moves the positions of the others: a temporary table of another session keeps its values
+
+statement ok
+CREATE TYPE evb_state AS ENUM ('new', 'run', 'done');
+
+
+statement ok
+CREATE TABLE evb_kept (s evb_state);
+
+
+connection evb_other
+statement ok
+CREATE TEMP TABLE evb_mine (id INT, s evb_state, l evb_state[]);
+
+
+connection evb_other
+statement ok
+INSERT INTO evb_mine VALUES (1, 'new', ARRAY['run', 'done']::evb_state[]), (2, 'done', NULL);
+
+
+connection evb_other
+statement ok
+PREPARE evb_insert AS INSERT INTO evb_mine (id, s) VALUES ($1, $2);
+
+
+connection evb_other
+statement ok
+EXECUTE evb_insert(3, 'run');
+
+
+statement ok
+ALTER TYPE evb_state ADD VALUE 'wait' BEFORE 'run';
+
+
+statement ok
+INSERT INTO evb_kept VALUES ('new'), ('wait'), ('run'), ('done');
+
+
+connection evb_other
+query
+SELECT id, s, l FROM evb_mine ORDER BY s, id;
+----
+id	s	l
+1	new	{run,done}
+3	run	NULL
+2	done	NULL
+
+
+connection evb_other
+statement ok
+EXECUTE evb_insert(4, 'done');
+
+
+connection evb_other
+statement error
+EXECUTE evb_insert(5, 'wait');
+----
+<REGEX>:(?s).*evb_state.*
+
+
+connection evb_other
+query
+SELECT k.s, m.id FROM evb_kept k JOIN evb_mine m ON k.s = m.s ORDER BY k.s, m.id;
+----
+s	id
+new	1
+run	3
+done	2
+done	4
+
+
+connection evb_other
+statement ok
+INSERT INTO evb_mine SELECT 6, s FROM evb_kept WHERE s <> 'wait';
+
+
+connection evb_other
+statement error
+INSERT INTO evb_mine SELECT 7, s FROM evb_kept;
+----
+<REGEX>:(?s).*
+
+
+connection evb_other
+statement ok
+INSERT INTO evb_kept SELECT s FROM evb_mine WHERE id = 3;
+
+
+connection evb_other
+query
+SELECT s, count(*) AS n FROM evb_mine GROUP BY s ORDER BY s;
+----
+s	n
+new	2
+run	2
+done	3
+
+
+query
+SELECT s, count(*) AS n FROM evb_kept GROUP BY s ORDER BY s;
+----
+s	n
+new	1
+wait	1
+run	2
+done	1
+
+
+connection evb_other
+statement ok
+DROP TABLE evb_mine;
+
+
+connection evb_other
+statement ok
+CREATE TEMP TABLE evb_mine AS SELECT s FROM evb_kept;
+
+
+connection evb_other
+query
+SELECT s FROM evb_mine WHERE s < 'run' ORDER BY s;
+----
+s
+new
+wait

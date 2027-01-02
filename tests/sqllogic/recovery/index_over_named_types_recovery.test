@@ -57,6 +57,30 @@ INSERT INTO iont_t VALUES (3, 'grey fox', 30, 'ok', 'birch');
 
 
 statement ok
+CREATE TABLE iont_states (id INTEGER, s TEXT);
+
+
+statement ok
+CREATE UNIQUE INDEX iont_done ON iont_states (id) WHERE s = 'done';
+
+
+statement ok
+SET SESSION default_collation = 'nocase';
+
+
+statement ok
+CREATE UNIQUE INDEX iont_open ON iont_states ((id + 0)) WHERE s = 'open';
+
+
+statement ok
+RESET default_collation;
+
+
+statement count 3
+INSERT INTO iont_states VALUES (1, 'DONE'), (1, 'DONE'), (1, 'OPEN');
+
+
+statement ok
 SET sdb_faults = 'crash_on_packet';
 
 
@@ -67,6 +91,34 @@ SELECT 1;
 connection after_replay
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+
+connection after_replay
+statement ok
+SET SESSION default_collation = 'nocase';
+
+
+connection after_replay
+statement count 1
+INSERT INTO iont_states VALUES (1, 'DONE');
+
+
+connection after_replay
+statement error
+INSERT INTO iont_states VALUES (1, 'open');
+----
+db error: ERROR: duplicate key value violates unique constraint "iont_open"
+DETAIL: Key ((id + 0))=(1) already exists.
+
+
+connection after_replay
+statement ok
+RESET default_collation;
+
+
+connection after_replay
+statement ok
+DROP TABLE iont_states;
 
 
 connection after_replay

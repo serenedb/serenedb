@@ -104,6 +104,7 @@ struct IndexForm {
   std::optional<UniqueForm> unique;
   uint64_t query_number = 0;
   duckdb::LogicalType remote_key;
+  std::string default_collation;
 };
 
 struct BoundKey {

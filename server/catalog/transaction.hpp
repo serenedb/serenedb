@@ -103,6 +103,7 @@ class Transaction final {
 
   void BeginStatement();
   void EndStatement(duckdb::ClientContext& context);
+  void ReadAs(Transaction& other) ABSL_LOCKS_EXCLUDED(_remotes_mutex);
 
   void Apply(duckdb::ClientContext& context, Operations operations);
   search::LayoutPtr ClaimLayout(const Object& relation,

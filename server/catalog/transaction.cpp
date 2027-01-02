@@ -123,6 +123,17 @@ void Transaction::EndStatement(duckdb::ClientContext& context) {
   _writes.ResetPins(!KeepsSnapshot());
 }
 
+void Transaction::ReadAs(Transaction& other) {
+  _view.store(&other.View(), std::memory_order_release);
+  std::forward_list<HeldDirectory> directories;
+  {
+    absl::MutexLock lock{&other._remotes_mutex};
+    directories = other._directories;
+  }
+  absl::MutexLock lock{&_remotes_mutex};
+  _directories = std::move(directories);
+}
+
 const VersionPtr& Transaction::SeenVersion(bool session) const {
   return (session ? _session.Objects()->chain.At(Snapshot(), _slot.walks)
                   : Transactions::Get().CatalogAt(Snapshot(), _slot.walks))

@@ -91,6 +91,64 @@ statement ok
 INSERT INTO ikb_t VALUES (5002, 11, 'paused', 'x');
 
 statement ok
+CREATE TABLE ikb_bytes (id INTEGER, s TEXT);
+
+statement ok
+CREATE UNIQUE INDEX ikb_bytes_u ON ikb_bytes (id) WHERE s = 'done';
+
+statement ok
+CREATE TABLE ikb_nocase (id INTEGER, s TEXT);
+
+connection nocase
+statement ok
+SET SESSION default_collation = 'nocase';
+
+connection nocase
+statement ok
+CREATE UNIQUE INDEX ikb_nocase_u ON ikb_nocase (id) WHERE s = 'done';
+
+connection nocase
+statement count 2
+INSERT INTO ikb_bytes VALUES (1, 'DONE'), (1, 'DONE');
+
+connection nocase
+statement error
+INSERT INTO ikb_bytes VALUES (2, 'done'), (2, 'done');
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint "ikb_bytes_u".*
+
+
+statement error
+INSERT INTO ikb_nocase VALUES (1, 'DONE'), (1, 'done');
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint "ikb_nocase_u".*
+
+
+statement count 1
+INSERT INTO ikb_nocase VALUES (1, 'DONE');
+
+connection nocase
+statement count 0
+INSERT INTO ikb_nocase VALUES (1, 'Done') ON CONFLICT (id) WHERE s = 'done' DO NOTHING;
+
+statement count 1
+INSERT INTO ikb_bytes VALUES (1, 'done') ON CONFLICT (id) WHERE s = 'done' DO NOTHING;
+
+query
+SELECT id, s FROM ikb_bytes ORDER BY id, s;
+----
+id	s
+1	DONE
+1	DONE
+1	done
+
+statement ok
+DROP TABLE ikb_bytes;
+
+statement ok
+DROP TABLE ikb_nocase;
+
+statement ok
 DROP TABLE ikb_t;
 
 statement ok

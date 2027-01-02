@@ -31,6 +31,7 @@
 
 #include "iresearch/analysis/token_type.hpp"
 #include "iresearch/analysis/tokenizers/geo.hpp"
+#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -57,6 +58,8 @@
 #include "server/planner/index/expression.hpp"
 #include "server/planner/index/options.hpp"
 #include "server/planner/index/view_fast_path.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/index_terms.hpp"
 #include "server/storage/store_options.hpp"
 
@@ -369,6 +372,10 @@ class FormBuilder final {
       _form.query_number = view->query_number;
     }
     _form.pk = RowKeyOf(_index.options, KeyOfRows(), _table);
+    _form.default_collation =
+      _index.form
+        ? _index.form->default_collation
+        : duckdb::Settings::Get<duckdb::DefaultCollationSetting>(_context);
     if (const auto it = _index.options.find(search::kOptimizeTopKOption);
         it != _index.options.end() && !it->second.IsNull()) {
       _form.top_k_scorer =
@@ -663,8 +670,18 @@ namespace sdb::search {
 
 const BoundKeys& KeyExpressions::Bound(duckdb::ClientContext& context) const {
   return _bound.Get([&] {
-    return connector::BindKeys(context, _relation,
-                               _index.As<catalog::IndexDefinition>());
+    const auto& index = _index.As<catalog::IndexDefinition>();
+    auto& caller = ConnectionContext::Get(context);
+    const auto own = std::make_shared<ConnectionContext>(SessionIdentity{});
+    own->SetSetting(duckdb::DefaultCollationSetting::Name,
+                    duckdb::Value{index.form->default_collation});
+    own->replayed = caller.replayed;
+    BoundKeys keys;
+    own->RunFunctionInTransaction([&] {
+      own->Transaction().ReadAs(caller.Transaction());
+      keys = connector::BindKeys(*own, _relation, index);
+    });
+    return keys;
   });
 }
 

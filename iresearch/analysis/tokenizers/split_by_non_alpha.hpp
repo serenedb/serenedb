@@ -52,10 +52,10 @@ class SplitByNonAlphaTokenizer final
             .keeps_ascii = true};
   }
 
-  static ptr Make(const Options& options, const MakeContext& ctx);
+  static ptr Make(const Options& opts, const MakeContext& ctx);
 
   explicit SplitByNonAlphaTokenizer(Options opts,
-                                    bool reads_bytes = false) noexcept;
+                                    bool is_valid_utf8 = true) noexcept;
 
   BlockTraits WantedBlockTraits() const noexcept final {
     using enum Options::Chars;
@@ -76,11 +76,8 @@ class SplitByNonAlphaTokenizer final
   bool DoFill(duckdb::string_t value, TokenSink& sink, Progress progress = {});
 
  private:
-  const char* WithoutInvalidBytes(const duckdb::string_t& value);
-
   Options _options;
-  bool _reads_bytes;
-  std::string _valid;
+  bool _is_valid_utf8;
 };
 
 extern template class TypedTokenizer<SplitByNonAlphaTokenizer>;

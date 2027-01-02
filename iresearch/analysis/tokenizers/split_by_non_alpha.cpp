@@ -20,42 +20,22 @@
 
 #include "iresearch/analysis/tokenizers/split_by_non_alpha.hpp"
 
-#include <simdutf.h>
-
 #include "iresearch/analysis/segment/split_fill.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
 
 namespace irs::analysis {
 
-Tokenizer::ptr SplitByNonAlphaTokenizer::Make(const Options& options,
+Tokenizer::ptr SplitByNonAlphaTokenizer::Make(const Options& opts,
                                               const MakeContext& ctx) {
   return std::make_unique<SplitByNonAlphaTokenizer>(
-    options, ctx.input == duckdb::LogicalTypeId::BLOB);
+    opts, ctx.input != duckdb::LogicalTypeId::BLOB);
 }
 
 SplitByNonAlphaTokenizer::SplitByNonAlphaTokenizer(Options opts,
-                                                   bool reads_bytes) noexcept
+                                                   bool is_valid_utf8) noexcept
   : TypedTokenizer{ResolveTraits(opts)},
     _options{opts},
-    _reads_bytes{reads_bytes} {}
-
-const char* SplitByNonAlphaTokenizer::WithoutInvalidBytes(
-  const duckdb::string_t& value) {
-  const auto text = value.AsView();
-  if (simdutf::validate_utf8(text.data(), text.size())) {
-    return text.data();
-  }
-  _valid.assign(text);
-  for (size_t at = 0;;) {
-    const auto rest = simdutf::validate_utf8_with_errors(_valid.data() + at,
-                                                         _valid.size() - at);
-    if (rest.error == simdutf::error_code::SUCCESS) {
-      return _valid.data();
-    }
-    at += rest.count;
-    _valid[at++] = ' ';
-  }
-}
+    _is_valid_utf8{is_valid_utf8} {}
 
 bool SplitByNonAlphaTokenizer::Scan(const duckdb::string_t& value,
                                     ScanSink& sink, BlockTraits known) {
@@ -74,14 +54,11 @@ bool SplitByNonAlphaTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink,
   } else if constexpr (W == Chars::Whitespace) {
     words::SplitByNonSpaceFill<Layout, C, KnownAscii>(raw, sink, progress);
   } else {
-    const char* text = raw.GetData();
-    if constexpr (!KnownAscii) {
-      if (_reads_bytes) [[unlikely]] {
-        text = WithoutInvalidBytes(raw);
-      }
-    }
-    words::SplitByNonAlnumFill<Layout, C, W == Chars::Letters, KnownAscii>(
-      raw, text, sink, progress);
+    irs::Resolve(
+      KnownAscii || _is_valid_utf8, [&]<bool IsValid> IRS_FORCE_INLINE {
+        words::SplitByNonAlnumFill<Layout, C, W == Chars::Letters, KnownAscii,
+                                   KnownAscii || IsValid>(raw, sink, progress);
+      });
   }
   return true;
 }

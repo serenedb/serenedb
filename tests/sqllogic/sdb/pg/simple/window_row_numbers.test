@@ -38,7 +38,7 @@ CREATE VIEW by_window AS SELECT count(*) OVER (ROWS UNBOUNDED PRECEDING) AS id, 
 
 
 query
-SELECT count(*) AS rows, count(DISTINCT id) AS ids, min(id) AS low, max(id) AS high
+SELECT count(*) AS rows, count(DISTINCT -id) AS ids, min(id) AS low, max(id) AS high
 FROM (SELECT row_number() OVER () AS id FROM numbered);
 ----
 rows	ids	low	high
@@ -108,7 +108,7 @@ DELETE FROM numbered WHERE i % 11 = 5;
 
 
 query
-SELECT count(*) AS rows, count(DISTINCT n.id) AS ids, max(n.id) AS high, count(w.before) AS after_first,
+SELECT count(*) AS rows, count(DISTINCT -n.id) AS ids, max(n.id) AS high, count(w.before) AS after_first,
   count(*) FILTER (WHERE n.i <> w.i) AS mismatches
 FROM (SELECT row_number() OVER () AS id, i FROM numbered) n
 JOIN (SELECT row_number() OVER () AS id, lag(i) OVER () AS before, i FROM numbered) w USING (id);
@@ -133,7 +133,7 @@ DELETE FROM edge WHERE i < 5;
 
 
 query
-SELECT count(*) = ${rows} - 5 AND min(id) = 1 AND max(id) = ${rows} - 5 AND count(DISTINCT id) = ${rows} - 5 AS right_numbers
+SELECT count(*) = ${rows} - 5 AND min(id) = 1 AND max(id) = ${rows} - 5 AND count(DISTINCT -id) = ${rows} - 5 AS right_numbers
 FROM (SELECT row_number() OVER () AS id FROM edge);
 ----
 right_numbers
@@ -145,7 +145,7 @@ DELETE FROM edge WHERE i < 2048;
 
 
 query
-SELECT count(*) = greatest(${rows} - 2048, 0) AND count(*) = coalesce(max(id), 0) AND count(*) = count(DISTINCT id) AS right_numbers
+SELECT count(*) = greatest(${rows} - 2048, 0) AND count(*) = coalesce(max(id), 0) AND count(*) = count(DISTINCT -id) AS right_numbers
 FROM (SELECT row_number() OVER () AS id FROM edge);
 ----
 right_numbers
@@ -164,7 +164,7 @@ CREATE INDEX numbered_name ON numbered USING inverted (name);
 
 
 query
-SELECT count(*) AS rows, count(DISTINCT id) AS ids, max(id) AS high
+SELECT count(*) AS rows, count(DISTINCT -id) AS ids, max(id) AS high
 FROM (SELECT row_number() OVER () AS id FROM numbered WHERE v < 10);
 ----
 rows	ids	high
@@ -172,7 +172,7 @@ rows	ids	high
 
 
 query
-SELECT count(*) AS rows, count(DISTINCT id) AS ids, max(id) AS high
+SELECT count(*) AS rows, count(DISTINCT -id) AS ids, max(id) AS high
 FROM (SELECT row_number() OVER () AS id FROM numbered WHERE name @@ 'alpha');
 ----
 rows	ids	high
@@ -180,7 +180,7 @@ rows	ids	high
 
 
 query
-SELECT count(*) AS rows, count(DISTINCT id) AS ids, max(id) AS high
+SELECT count(*) AS rows, count(DISTINCT -id) AS ids, max(id) AS high
 FROM (
   SELECT row_number() OVER () AS id
   FROM (SELECT * FROM numbered WHERE name @@ 'alpha' ORDER BY BM25(numbered.tableoid) DESC LIMIT 100)
@@ -191,7 +191,7 @@ rows	ids	high
 
 
 query
-SELECT count(*) AS rows, count(DISTINCT id) AS ids, max(id) AS high
+SELECT count(*) AS rows, count(DISTINCT -id) AS ids, max(id) AS high
 FROM (SELECT row_number() OVER () AS id FROM (SELECT * FROM numbered LIMIT 1000));
 ----
 rows	ids	high
@@ -199,7 +199,7 @@ rows	ids	high
 
 
 query
-SELECT count(*) AS rows, count(DISTINCT id) AS ids, max(id) AS high
+SELECT count(*) AS rows, count(DISTINCT -id) AS ids, max(id) AS high
 FROM (SELECT row_number() OVER () AS id FROM numbered USING SAMPLE 400 ROWS (system, 7));
 ----
 rows	ids	high
@@ -207,7 +207,7 @@ rows	ids	high
 
 
 query
-SELECT count(*) < 381428 AS sampled, count(DISTINCT id) = count(*) AS distinct_ids, max(id) = count(*) AS dense
+SELECT count(*) < 381428 AS sampled, count(DISTINCT -id) = count(*) AS distinct_ids, max(id) = count(*) AS dense
 FROM (SELECT row_number() OVER () AS id FROM numbered USING SAMPLE 50% (system, 7));
 ----
 sampled	distinct_ids	dense

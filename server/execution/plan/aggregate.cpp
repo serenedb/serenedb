@@ -143,9 +143,6 @@ bool PhysicalPlanGenerator::HasSingleValuePartitions(
 static bool CanUsePerfectHashAggregate(ClientContext& context,
                                        LogicalAggregate& op,
                                        std::vector<idx_t>& bits_per_group) {
-  if (!op.HasOneGrouping()) {
-    return false;
-  }
   idx_t perfect_hash_bits = 0;
   const auto max_bits = PerfectHashBudget::MaxBits(context, op.expressions);
   for (idx_t group_idx = 0; group_idx < op.groups.size(); group_idx++) {
@@ -220,8 +217,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
   D_ASSERT(op.children.size() == 1);
 
   std::reference_wrapper<PhysicalOperator> plan = CreatePlan(*op.children[0]);
-  plan = ExtractAggregateExpressions(plan, op.expressions, op.groups,
-                                     op.grouping_sets);
+  plan = ExtractAggregateExpressions(plan, op.expressions, op.groups);
   if (auto& source = PhysicalProjection::InputOf(plan);
       op.groups.empty() && source.type == PhysicalOperatorType::HASH_GROUP_BY) {
     downCast<PhysicalHashAggregate>(source)
@@ -253,7 +249,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
     break;
   }
 
-  D_ASSERT(!op.groups.empty() || op.grouping_sets.size() <= 1);
+  SDB_ASSERT(op.GroupsOnce());
   if (op.groups.empty()) {
     // no groups: use the dedicated ungrouped aggregate path
     auto& group_by = Make<PhysicalUngroupedAggregate>(
@@ -286,7 +282,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
 
   auto& group_by = Make<PhysicalHashAggregate>(
     context, op.types, std::move(op.expressions), std::move(op.groups),
-    std::move(op.grouping_sets), std::move(op.grouping_functions),
     op.estimated_cardinality, group_validity, std::move(op.group_limit));
   auto& data = downCast<PhysicalHashAggregate>(group_by).grouped_aggregate_data;
   data.unread_groups = std::move(op.unread_groups);
@@ -297,8 +292,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
 
 PhysicalOperator& PhysicalPlanGenerator::ExtractAggregateExpressions(
   PhysicalOperator& child, std::span<std::unique_ptr<Expression>> aggregates,
-  std::span<std::unique_ptr<Expression>> groups,
-  optional_ptr<std::vector<GroupingSet>> grouping_sets) {
+  std::span<std::unique_ptr<Expression>> groups) {
   std::vector<std::unique_ptr<Expression>> expressions;
   std::vector<LogicalType> types;
 
@@ -307,8 +301,7 @@ PhysicalOperator& PhysicalPlanGenerator::ExtractAggregateExpressions(
     auto& bound_aggr = downCast<BoundAggregateExpression>(*aggr);
     if (bound_aggr.GetOrderBys()) {
       // sorted aggregate!
-      FunctionBinder::BindSortedAggregate(context, bound_aggr, groups,
-                                          grouping_sets);
+      FunctionBinder::BindSortedAggregate(context, bound_aggr, groups);
     }
   }
   expression_map_t<idx_t> dedupe_slots;

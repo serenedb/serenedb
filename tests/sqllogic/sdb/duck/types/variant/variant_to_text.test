@@ -1,0 +1,156 @@
+# description: A VARIANT is cast to text as its values are, whatever they are and wherever they are stored
+
+statement ok
+SET SESSION TimeZone = 'Asia/Tokyo';
+
+statement ok
+CREATE TABLE docs AS SELECT * FROM (VALUES
+	(1, {'i': 1::TINYINT, 'h': 170141183460469231731687303715884105727::HUGEINT, 'f': 1.1::FLOAT, 'd': 0.1::DOUBLE, 'n': -1.50::DECIMAL(5, 2), 'w': 12345678901234567890.123::DECIMAL(30, 3)}::VARIANT),
+	(2, {'d': DATE '2024-01-02', 't': TIME '01:02:03.5', 's': TIMESTAMP '2024-01-02 03:04:05', 'z': TIMESTAMPTZ '2024-01-02 03:04:05+00', 'v': INTERVAL '1 day 2 hours'}::VARIANT),
+	(3, {'u': '00000000-0000-0000-0000-00000000000a'::UUID, 'b': '\x00ff'::BYTEA, 'o': true, 'e': false, 'x': '101'::BIT, 'n': NULL}::VARIANT),
+	(4, '{"a''b\\c": "it''s", "k:": "null", "e": "", "s": " x", "n": "NULL", "plain": "a b"}'::JSON::VARIANT),
+	(5, '["a,b", "a", 1, true, null, 1.5, [], {}, [[]], {"x": [{}]}, "]"]'::JSON::VARIANT),
+	(6, '"it''s, a text"'::JSON::VARIANT),
+	(7, '12'::JSON::VARIANT),
+	(8, 'true'::JSON::VARIANT),
+	(9, NULL),
+	(10, '{}'::JSON::VARIANT),
+	(11, '[]'::JSON::VARIANT),
+	(12, MAP {'a': 1, 'b': NULL}::VARIANT),
+	(13, row(1, 'a', [1, 2])::VARIANT),
+	(14, DATE '2024-01-02'::VARIANT),
+	(15, '{"": 1}'::JSON::VARIANT),
+	(16, '{"": 1, "a": {"": "x y"}}'::JSON::VARIANT),
+	(17, '[{"": [1]}, "mixed"]'::JSON::VARIANT)) t(i, v);
+
+query
+SELECT i, v::VARCHAR AS text FROM docs ORDER BY i;
+----
+i	text
+1	{'d': 0.1, 'f': 1.1, 'h': 170141183460469231731687303715884105727, 'i': 1, 'n': -1.50, 'w': 12345678901234567890.123}
+2	{'d': 2024-01-02, 's': '2024-01-02 03:04:05', 't': '01:02:03.5', 'v': '1 day 02:00:00', 'z': '2024-01-02 12:04:05+09'}
+3	{'b': '\\\\x00ff', 'e': false, 'n': NULL, 'o': true, 'u': 00000000-0000-0000-0000-00000000000a, 'x': 101}
+4	{'a\\'b\\\\c': 'it\\'s', 'e': '', 'k:': 'null', 'n': 'NULL', 'plain': a b, 's': ' x'}
+5	['a,b', a, 1, true, NULL, 1.5, [], {}, [[]], {'x': [{}]}, ']']
+6	it's, a text
+7	12
+8	true
+9	NULL
+10	{}
+11	[]
+12	[{'key': a, 'value': 1}, {'key': b, 'value': NULL}]
+13	[1, a, [1, 2]]
+14	2024-01-02
+15	{''=1}
+16	{'': 1, 'a': {''=x y}}
+17	[{''=[1]}, mixed]
+
+query
+SELECT i, [v, NULL]::VARCHAR AS list, {'f': v}::VARCHAR AS struct FROM docs ORDER BY i;
+----
+i	list	struct
+1	[{'d': 0.1, 'f': 1.1, 'h': 170141183460469231731687303715884105727, 'i': 1, 'n': -1.50, 'w': 12345678901234567890.123}, NULL]	{'f': {'d': 0.1, 'f': 1.1, 'h': 170141183460469231731687303715884105727, 'i': 1, 'n': -1.50, 'w': 12345678901234567890.123}}
+2	[{'d': 2024-01-02, 's': '2024-01-02 03:04:05', 't': '01:02:03.5', 'v': '1 day 02:00:00', 'z': '2024-01-02 12:04:05+09'}, NULL]	{'f': {'d': 2024-01-02, 's': '2024-01-02 03:04:05', 't': '01:02:03.5', 'v': '1 day 02:00:00', 'z': '2024-01-02 12:04:05+09'}}
+3	[{'b': '\\\\x00ff', 'e': false, 'n': NULL, 'o': true, 'u': 00000000-0000-0000-0000-00000000000a, 'x': 101}, NULL]	{'f': {'b': '\\\\x00ff', 'e': false, 'n': NULL, 'o': true, 'u': 00000000-0000-0000-0000-00000000000a, 'x': 101}}
+4	[{'a\\'b\\\\c': 'it\\'s', 'e': '', 'k:': 'null', 'n': 'NULL', 'plain': a b, 's': ' x'}, NULL]	{'f': {'a\\'b\\\\c': 'it\\'s', 'e': '', 'k:': 'null', 'n': 'NULL', 'plain': a b, 's': ' x'}}
+5	[['a,b', a, 1, true, NULL, 1.5, [], {}, [[]], {'x': [{}]}, ']'], NULL]	{'f': ['a,b', a, 1, true, NULL, 1.5, [], {}, [[]], {'x': [{}]}, ']']}
+6	['it\\'s, a text', NULL]	{'f': 'it\\'s, a text'}
+7	[12, NULL]	{'f': 12}
+8	[true, NULL]	{'f': true}
+9	[NULL, NULL]	{'f': NULL}
+10	[{}, NULL]	{'f': {}}
+11	[[], NULL]	{'f': []}
+12	[[{'key': a, 'value': 1}, {'key': b, 'value': NULL}], NULL]	{'f': [{'key': a, 'value': 1}, {'key': b, 'value': NULL}]}
+13	[[1, a, [1, 2]], NULL]	{'f': [1, a, [1, 2]]}
+14	[2024-01-02, NULL]	{'f': 2024-01-02}
+15	[{''=1}, NULL]	{'f': {''=1}}
+16	[{'': 1, 'a': {''=x y}}, NULL]	{'f': {'': 1, 'a': {''=x y}}}
+17	[[{''=[1]}, mixed], NULL]	{'f': [{''=[1]}, mixed]}
+
+query
+SELECT i, v::VARCHAR[] AS texts FROM docs WHERE variant_typeof(v) LIKE 'ARRAY%' ORDER BY i;
+----
+i	texts
+5	{"a,b",a,1,true,NULL,1.5,[],"{}",[[]],"{'x': [{}]}",]}
+11	{}
+12	{"{'key': a, 'value': 1}","{'key': b, 'value': NULL}"}
+13	{1,a,"[1, 2]"}
+17	{"{''=[1]}",mixed}
+
+statement ok
+SET SESSION extra_float_digits = 0;
+
+query
+SELECT [0.30000000000000004::DOUBLE, 1.1::FLOAT]::VARIANT::VARCHAR AS list, 0.30000000000000004::DOUBLE::VARIANT::VARCHAR AS value;
+----
+list	value
+[0.3, 1.10000002384186]	0.3
+
+statement ok
+RESET SESSION extra_float_digits;
+
+# Many rows of changing shapes, read back from disk
+statement ok
+CREATE TABLE many AS SELECT i, CASE i % 4
+	WHEN 0 THEN {'id': i, 'name': 'n' || i, 'tags': [i % 3, i % 5]}::VARIANT
+	WHEN 1 THEN {'id': i::VARCHAR, 'name': {'first': 'a', 'last': i / 4}}::VARIANT
+	WHEN 2 THEN ('[' || i || ', "' || i || '", {"x": null}]')::JSON::VARIANT
+	ELSE ('t ' || i)::VARIANT END AS v
+FROM range(10000) r(i);
+
+query
+SELECT i, v::VARCHAR AS text FROM many WHERE i < 8 OR i > 9997 ORDER BY i;
+----
+i	text
+0	{'id': 0, 'name': n0, 'tags': [0, 0]}
+1	{'id': 1, 'name': {'first': a, 'last': 0}}
+2	[2, 2, {'x': NULL}]
+3	t 3
+4	{'id': 4, 'name': n4, 'tags': [1, 4]}
+5	{'id': 5, 'name': {'first': a, 'last': 1}}
+6	[6, 6, {'x': NULL}]
+7	t 7
+9998	[9998, 9998, {'x': NULL}]
+9999	t 9999
+
+statement ok
+VACUUM (FLUSH_TABLE) many;
+
+query
+SELECT i, v::VARCHAR AS text FROM many WHERE i < 8 OR i > 9997 ORDER BY i;
+----
+i	text
+0	{'id': 0, 'name': n0, 'tags': [0, 0]}
+1	{'id': 1, 'name': {'first': a, 'last': 0}}
+2	[2, 2, {'x': NULL}]
+3	t 3
+4	{'id': 4, 'name': n4, 'tags': [1, 4]}
+5	{'id': 5, 'name': {'first': a, 'last': 1}}
+6	[6, 6, {'x': NULL}]
+7	t 7
+9998	[9998, 9998, {'x': NULL}]
+9999	t 9999
+
+query
+SELECT count(*) AS wrong FROM many WHERE v::VARCHAR <> CASE i % 4
+	WHEN 0 THEN {'id': i, 'name': 'n' || i, 'tags': [i % 3, i % 5]}::VARCHAR
+	WHEN 1 THEN {'id': i::VARCHAR, 'name': {'first': 'a', 'last': i / 4}}::VARCHAR
+	WHEN 2 THEN format('[{}, {}, {{''x'': NULL}}]', i, i)
+	ELSE 't ' || i END;
+----
+wrong
+2500
+
+# Deeper than the 128 levels a typed value can have
+query
+SELECT n, (repeat('[', n) || '1' || repeat(']', n))::JSON::VARIANT::VARCHAR = repeat('[', n) || '1' || repeat(']', n) AS same
+FROM (VALUES (1), (128), (900)) t(n);
+----
+n	same
+1	t
+128	t
+900	t
+
+
+statement ok
+RESET SESSION TimeZone;

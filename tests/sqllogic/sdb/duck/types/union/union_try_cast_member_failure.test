@@ -63,3 +63,35 @@ FROM (SELECT try_cast(u AS UNION(a INT, b VARCHAR, c VARCHAR)) x FROM mixed, ran
 
 statement error Could not convert string 'q1' to INT32
 SELECT CAST(u AS UNION(a INT, b VARCHAR)) FROM mixed;
+
+# only an element inside the member fails: it is NULL, the union stays
+query
+SELECT try_cast(['a'::VARIANT, 1::VARIANT] AS UNION(t JSON, n INT[])) x, union_tag(x);
+----
+[NULL, 1]	n
+
+query
+SELECT i, try_cast(l AS UNION(t JSON, n INT[])) x, union_tag(x)
+FROM (VALUES (1, ['a'::VARIANT, 1::VARIANT]), (2, [2::VARIANT]), (3, NULL), (4, ['b'::VARIANT])) t(i, l)
+ORDER BY i;
+----
+1	[NULL, 1]	n
+2	[2]	n
+3	NULL	n
+4	[NULL]	n
+
+query
+SELECT try_cast({'a': 'a'::VARIANT, 'b': 2} AS UNION(s STRUCT(a INT, b INT), j BOOLEAN)) x, union_tag(x);
+----
+{'a': NULL, 'b': 2}	s
+
+statement error
+SELECT CAST(['a'::VARIANT, 1::VARIANT] AS UNION(t JSON, n INT[]));
+----
+db error: ERROR: Can't convert VARIANT(VARCHAR) value 'a' to 'INTEGER'
+
+
+statement error
+SELECT [['a'::VARIANT, 1::VARIANT]]::VARIANT::UNION(t JSON, n INT[])[];
+----
+db error: ERROR: Can't convert VARIANT(ARRAY) value '[a, 1]' to 'UNION(t JSON, n INTEGER[])[]'

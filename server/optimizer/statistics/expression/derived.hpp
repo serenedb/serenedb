@@ -48,6 +48,7 @@ class DerivedStatistics {
   enum class Kind : uint8_t {
     Unknown,
     Column,
+    EnumColumn,
     Constant,
     Barrier,
     Cast,
@@ -60,6 +61,8 @@ class DerivedStatistics {
 
   static Kind KindOf(const Expression& expr, idx_t column_count);
 
+  optional_ptr<const BaseStatistics> DeriveEnumColumn(
+    const BaseStatistics& column);
   optional_ptr<const BaseStatistics> DeriveCast(
     optional_ptr<ClientContext> context,
     std::span<const BaseStatistics> columns);

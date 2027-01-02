@@ -313,7 +313,8 @@ SinkFinalizeType PhysicalNestedLoopJoin::Finalize(
 
   gsink.payload_append_state = ColumnDataAppendState();
   gsink.condition_append_state = ColumnDataAppendState();
-  gsink.right_outer.Initialize(gsink.right_payload_data.Count());
+  gsink.right_outer.Initialize(gsink.right_payload_data.Count(),
+                               Allocator::Get(context));
   if (gsink.right_payload_data.Count() == 0 && EmptyResultIfRHSIsEmpty()) {
     return SinkFinalizeType::NO_OUTPUT_POSSIBLE;
   }
@@ -351,7 +352,7 @@ class PhysicalNestedLoopJoinState : public CachingOperatorState {
     left_condition.Initialize(allocator, condition_types);
     right_condition.Initialize(allocator, condition_types);
     right_payload.Initialize(allocator, op.children[1].get().GetTypes());
-    left_outer.Initialize(STANDARD_VECTOR_SIZE);
+    left_outer.Initialize(STANDARD_VECTOR_SIZE, allocator);
     if (op.join_type == JoinType::MARK) {
       auto payload_types = op.GetTypes();
       payload_types.pop_back();

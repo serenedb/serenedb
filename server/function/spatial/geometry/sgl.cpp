@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/function/spatial/geometry/vertices.hpp"
 
 //======================================================================================================================
@@ -880,7 +881,7 @@ point_in_polygon_result locate_in_ring(const vertex_xy& vertex,
 
 struct distance_result {
   double distance;
-  std::vector<prepared_geometry::index_pair>& pairs;
+  irs::TrackedVector<prepared_geometry::index_pair>& pairs;
 
   void set(const double& dist) { distance = std::min(distance, dist); }
 };
@@ -1109,7 +1110,7 @@ bool distance_dispatch(const geometry& lhs, const geometry& rhs,
 
 bool ops::get_euclidean_distance(
   const geometry& lhs_geom, const geometry& rhs_geom,
-  std::vector<prepared_geometry::index_pair>& pairs, double& result) {
+  irs::TrackedVector<prepared_geometry::index_pair>& pairs, double& result) {
   // Start out with infinite distance
   distance_result distance_result{
     .distance = std::numeric_limits<double>::infinity(),
@@ -1510,7 +1511,7 @@ namespace {
 
 bool try_get_prepared_distance_lines(
   const prepared_geometry& lhs, const prepared_geometry& rhs,
-  std::vector<prepared_geometry::index_pair>& pairs, double& distance) {
+  irs::TrackedVector<prepared_geometry::index_pair>& pairs, double& distance) {
   D_ASSERT(lhs.is_prepared() && rhs.is_prepared());
 
   if (lhs.is_empty() || rhs.is_empty()) {
@@ -1635,7 +1636,7 @@ bool try_get_prepared_distance_lines(
 }  // namespace
 
 bool prepared_geometry::try_get_distance(const prepared_geometry& other,
-                                         std::vector<index_pair>& pairs,
+                                         irs::TrackedVector<index_pair>& pairs,
                                          double& distance) const {
   return try_get_prepared_distance_lines(*this, other, pairs, distance);
 }

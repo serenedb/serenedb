@@ -23,14 +23,14 @@
 #pragma once
 
 #include <algorithm>
-#include <deque>
 #include <utility>
-#include <vector>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/noncopyable.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 
@@ -100,8 +100,8 @@ struct TopTermState : TopTerm<T> {
     }
   }
 
-  std::vector<SegmentState> segments;
-  std::vector<PostingMeta> terms;
+  TrackedVector<SegmentState> segments;
+  TrackedVector<PostingMeta> terms;
 };
 
 struct TermSelectorState {
@@ -161,7 +161,7 @@ class TopTermsSelector : private util::Noncopyable {
   }
 
   template<typename Visitor>
-  void Visit(const Visitor& visitor) noexcept {
+  void Visit(const Visitor& visitor) {
     for (auto& entry : _states) {
       visitor(entry);
     }
@@ -182,7 +182,7 @@ class TopTermsSelector : private util::Noncopyable {
 
   TermSelectorState _state;
   ordering::TopValues<Candidate, BetterCandidate> _best;
-  std::deque<state_type> _states;
+  TrackedDeque<state_type> _states;
 };
 
 template<typename State>
@@ -238,7 +238,7 @@ class TiedTermsSelector : private util::Noncopyable {
   TermSelectorState _state;
   size_t _size;
   ordering::TopValues<key_type> _keys;
-  std::vector<state_type> _states;
+  TrackedVector<state_type> _states;
   size_t _compact_at;
 };
 

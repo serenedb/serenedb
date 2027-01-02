@@ -124,6 +124,14 @@ FROM (SELECT id, k, payload FROM ljs WHERE url LIKE '%google%' ORDER BY k, id LI
 n	matching
 1000	1000
 
+query
+SELECT count(*) AS n, min(id) AS first_id, max(id) AS last_id,
+       count(*) FILTER (WHERE payload = 'payload-' || id || '-long-enough-to-not-inline' AND k = id % 3000) AS matching
+FROM (SELECT id, k, payload FROM ljs WHERE id % 101 = 0 ORDER BY id DESC LIMIT 70);
+----
+n	first_id	last_id	matching
+70	1919	8989	70
+
 statement ok
 DROP TABLE ljs;
 

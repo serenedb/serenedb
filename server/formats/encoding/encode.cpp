@@ -71,7 +71,7 @@ std::optional<TextEncoding> CopyOutputEncoding(std::string_view name) {
   return found->encoding;
 }
 
-void CopyEncoder::Encode(std::string_view input, std::string& out) {
+void CopyEncoder::Encode(std::string_view input, irs::TrackedString& out) {
   if (!carry.empty()) {
     const idx_t length =
       irs::utf8_utils::ClassifyLead(static_cast<uint8_t>(carry[0])).claimed;
@@ -93,7 +93,7 @@ void CopyEncoder::Encode(std::string_view input, std::string& out) {
 }
 
 void CopyEncoder::EncodeComplete(std::string_view data,
-                                 std::string& out) const {
+                                 irs::TrackedString& out) const {
   const idx_t old = out.size();
   switch (encoding) {
     case TextEncoding::LATIN1: {

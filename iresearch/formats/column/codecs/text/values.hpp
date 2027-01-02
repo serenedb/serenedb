@@ -40,8 +40,9 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace irs::codecs::text {
@@ -73,7 +74,7 @@ class Values final : public State {
 
   uint64_t null_count = 0;
   uint64_t raw = 0;
-  std::vector<duckdb::string_t> distinct;
+  TrackedVector<duckdb::string_t> distinct;
   ScratchVector<uint32_t> codes;
 
  private:
@@ -83,7 +84,7 @@ class Values final : public State {
   static constexpr size_t kRecent = 2048;
   static constexpr uint64_t kMostMissed = 1024;
 
-  using Distinct = std::vector<duckdb::string_t>;
+  using Distinct = TrackedVector<duckdb::string_t>;
   using Words = std::array<uint64_t, 2>;
 
   static constexpr Words kNoText{~uint64_t{0}, ~uint64_t{0}};
@@ -163,9 +164,9 @@ class Values final : public State {
     const Distinct* distinct;
   };
 
-  containers::FlatHashSet<uint32_t, Hash, Eq> _codes{0, Hash{&distinct},
-                                                     Eq{&distinct}};
-  std::vector<Recent> _recent;
+  TrackedFlatHashSet<uint32_t, Hash, Eq> _codes{0, Hash{&distinct},
+                                                Eq{&distinct}};
+  TrackedVector<Recent> _recent;
   uint64_t _found = 0;
   uint64_t _missed = 0;
   uint32_t _last_code = 0;

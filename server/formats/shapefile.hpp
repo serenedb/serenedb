@@ -35,6 +35,7 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::shapefile {
 
@@ -117,8 +118,8 @@ class ShpReader {
   std::unique_ptr<duckdb::FileHandle> _shx;
   ScratchVector<std::byte> _index;
   ScratchVector<std::byte> _buffer;
-  std::vector<Record> _records;
-  std::vector<Shape> _shapes;
+  TrackedVector<Record> _records;
+  TrackedVector<Shape> _shapes;
   std::array<double, 4> _min;
   std::array<double, 4> _max;
   uint64_t _shp_size;

@@ -318,9 +318,10 @@ class Deserializer {
     return true;
   }
 
-  template<typename T, typename FUNC>
+  template<typename T, typename A, typename FUNC>
   void ReadOptionalObjects(this auto& self, const field_id_t field_id,
-                           const char* tag, std::vector<T>& result, FUNC read) {
+                           const char* tag, std::vector<T, A>& result,
+                           FUNC read) {
     self.ReadOptionalList(field_id, tag, [&](auto& list, idx_t i) {
       if (i == 0) {
         result.reserve(list.Size());

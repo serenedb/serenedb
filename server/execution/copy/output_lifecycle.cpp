@@ -16,6 +16,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <span>
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -47,7 +48,7 @@ void CopyOutputFile::MoveToTarget() const {
 }
 
 static void RemoveWhileAnswered(
-  const std::vector<std::string>& paths,
+  std::span<const std::string> paths,
   absl::FunctionRef<void(const std::string&)> remove) {
   for (const auto& path : paths) {
     try {
@@ -81,8 +82,8 @@ CopyOutputOwnership CopyOutputLifecycle::GetOwnership(
 }
 
 void CopyOutputLifecycle::Cleanup() {
-  std::vector<std::string> files_to_remove;
-  std::vector<std::string> directories_to_remove;
+  irs::TrackedVector<std::string> files_to_remove;
+  irs::TrackedVector<std::string> directories_to_remove;
   {
     absl::MutexLock guard(lock);
     if (successful) {

@@ -36,7 +36,7 @@ struct RunResult : MatchResult {
 };
 
 template<size_t N = 0>
-RunResult Run(const std::vector<std::vector<PosAttr::value_t>>& slot_pos,
+RunResult Run(const TrackedVector<TrackedVector<PosAttr::value_t>>& slot_pos,
               PosAttr::value_t slop,
               const std::vector<PosAttr::value_t>& expected_steps,
               MatchScratch& scratch, bool early_exit,

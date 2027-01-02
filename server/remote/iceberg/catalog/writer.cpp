@@ -29,15 +29,18 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -68,7 +71,7 @@ using Files = duckdb::MultiFileReader;
 
 class DeletedRows final {
  public:
-  using ByFile = irs::containers::FlatHashMap<std::string, IcebergRowSet>;
+  using ByFile = irs::TrackedFlatHashMap<std::string, IcebergRowSet>;
 
   void Add(duckdb::DataChunk& row_ids) {
     const auto width = row_ids.ColumnCount();
@@ -395,7 +398,7 @@ uint64_t AddWrittenFiles(
   duckdb::ClientContext& context, const IcebergTableMetadata& metadata,
   std::string_view table,
   std::span<const std::unique_ptr<duckdb::CopyToFileInfo>> written,
-  std::vector<IcebergManifestEntry>& files) {
+  irs::TrackedVector<IcebergManifestEntry>& files) {
   struct Partition {
     uint64_t field_id;
     duckdb::LogicalType type;

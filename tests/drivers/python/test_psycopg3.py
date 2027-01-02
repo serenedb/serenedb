@@ -1922,6 +1922,23 @@ def test_statement_timeout_interrupts_a_vacuum_merge():
     assert elapsed < 5, elapsed
 
 
+@pytest.mark.faults
+@pytest.mark.usefixtures("own_server")
+def test_vacuum_reports_out_of_memory():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        c.execute("CREATE TABLE vacuum_oom (id BIGINT) WITH (compaction_interval = 0)")
+        for _ in range(2):
+            c.execute("INSERT INTO vacuum_oom SELECT i FROM range(1000) t(i)")
+            c.execute("VACUUM (FLUSH_TABLE) vacuum_oom")
+        c.execute("SET sdb_faults = 'irs::MergeUnitOutOfMemory'")
+        with pytest.raises(psycopg.errors.OutOfMemory, match="failed to compact"):
+            c.execute("VACUUM (COMPACT_TABLE) vacuum_oom")
+        c.execute("RESET sdb_faults")
+        c.execute("VACUUM (COMPACT_TABLE) vacuum_oom")
+        assert c.execute("SELECT count(*) FROM vacuum_oom").fetchone() == (2000,)
+        c.execute("DROP TABLE vacuum_oom")
+
+
 def test_binary_parameters_after_an_untyped_null():
     with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
         assert c.execute("SELECT %s, %b::INTEGER", (None, 7)).fetchone() == (None, 7)

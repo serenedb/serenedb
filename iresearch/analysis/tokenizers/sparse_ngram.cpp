@@ -98,7 +98,7 @@ uint64_t FillWindowHashes(const char* data, size_t count, size_t window,
 
 void FillWindowHashesCp(const byte_type* data, const byte_type* end,
                         const uint32_t* bounds, size_t count, size_t window,
-                        std::vector<uint32_t>& units, uint32_t* out) {
+                        TrackedVector<uint32_t>& units, uint32_t* out) {
   units.resize(count + window - 1);
   for (size_t k = 0; k < units.size(); ++k) {
     const auto* it = data + bounds[k];

@@ -57,6 +57,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
@@ -1105,12 +1106,12 @@ class RangeNode final : public TextNode {
   TextColumn _lower_column;
   TextColumn _upper_column;
   duckdb::idx_t _first = 0;
-  std::vector<uint8_t> _flags;
-  std::vector<uint32_t> _lower_sizes;
-  std::vector<uint32_t> _upper_sizes;
-  std::vector<char*> _lower_cursors;
-  std::vector<char*> _upper_cursors;
-  std::vector<char> _trash;
+  TrackedVector<uint8_t> _flags;
+  TrackedVector<uint32_t> _lower_sizes;
+  TrackedVector<uint32_t> _upper_sizes;
+  TrackedVector<char*> _lower_cursors;
+  TrackedVector<char*> _upper_cursors;
+  TrackedVector<char> _trash;
 };
 
 class NullNode final : public TextNode {
@@ -1268,14 +1269,14 @@ struct AppendArgs {
 
 struct TypeRender {
   static void Append(const AppendArgs& args, duckdb::idx_t idx,
-                     std::string& out) {
+                     irs::TrackedString& out) {
     out.append(TypeText(ValueAt<duckdb::string_t>(*args.data, idx)));
   }
 };
 
 struct BignumRender {
   static void Append(const AppendArgs& args, duckdb::idx_t idx,
-                     std::string& out) {
+                     irs::TrackedString& out) {
     const duckdb::bignum_t value{ValueAt<duckdb::string_t>(*args.data, idx)};
     const duckdb::BignumDigits number{value};
     const auto at = out.size();
@@ -1287,7 +1288,7 @@ struct BignumRender {
 
 struct XmlRender {
   static void Append(const AppendArgs& args, duckdb::idx_t idx,
-                     std::string& out) {
+                     irs::TrackedString& out) {
     const auto xml = XmlOut(StringAt(*args.data, idx));
     out.append(xml.declaration);
     out.append(xml.body);
@@ -1296,7 +1297,7 @@ struct XmlRender {
 
 struct RegRender {
   static void Append(const AppendArgs& args, duckdb::idx_t idx,
-                     std::string& out) {
+                     irs::TrackedString& out) {
     out.append(args.context->caches->reg_texts->Of(
       args.reg, static_cast<uint64_t>(ValueAt<int64_t>(*args.data, idx))));
   }
@@ -1304,7 +1305,7 @@ struct RegRender {
 
 struct TsqueryRender {
   static void Append(const AppendArgs& args, duckdb::idx_t idx,
-                     std::string& out) {
+                     irs::TrackedString& out) {
     sdb::connector::WriteTSQueryRowText(
       *args.data, idx, [&](std::string_view text) { out.append(text); });
   }
@@ -1312,7 +1313,7 @@ struct TsqueryRender {
 
 struct GeometricRender {
   static void Append(const AppendArgs& args, duckdb::idx_t idx,
-                     std::string& out) {
+                     irs::TrackedString& out) {
     args.geometric.Write(*args.data, idx,
                          [&](std::string_view text) { out.append(text); });
   }
@@ -1343,7 +1344,7 @@ struct BitBinaryRender : StringRender {
 
 struct BignumBinaryRender {
   static void Append(const AppendArgs& args, duckdb::idx_t idx,
-                     std::string& out) {
+                     irs::TrackedString& out) {
     static constexpr size_t kGroupDigits = 4;
     const auto text = duckdb::Bignum::BignumToVarchar(
       duckdb::bignum_t{ValueAt<duckdb::string_t>(*args.data, idx)});
@@ -1382,7 +1383,7 @@ struct BignumBinaryRender {
 template<Geometric kKind>
 struct GeometricBinaryRender {
   static void Append(const AppendArgs& args, duckdb::idx_t idx,
-                     std::string& out) {
+                     irs::TrackedString& out) {
     SendGeometric(kKind, *args.data, idx, [&](size_t size) {
       const auto at = out.size();
       out.resize(at + size);
@@ -1487,7 +1488,7 @@ class AppendedNode final : public TextNode {
 
  private:
   static void Rows(const void* state, duckdb::idx_t begin, duckdb::idx_t count,
-                   std::string& scratch, duckdb::idx_t* offsets) {
+                   irs::TrackedString& scratch, duckdb::idx_t* offsets) {
     // Not auto: clang misses uses through a dependent auto and calls
     // _null_text unused: https://github.com/llvm/llvm-project/issues/237370
     const AppendedNode& self = *static_cast<const AppendedNode*>(state);
@@ -1935,7 +1936,7 @@ class ArrayNode final : public TextNode {
   }
 
   static void Append(const void* state, duckdb::idx_t begin,
-                     duckdb::idx_t count, std::string& scratch,
+                     duckdb::idx_t count, irs::TrackedString& scratch,
                      duckdb::idx_t* offsets) {
     auto& self = *static_cast<ArrayNode*>(const_cast<void*>(state));
     const duckdb::VectorRows rows{self._data->unified};

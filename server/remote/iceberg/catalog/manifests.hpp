@@ -33,6 +33,8 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/remote/iceberg/metadata/file_identity.hpp"
 #include "server/remote/iceberg/metadata/manifest.hpp"
 #include "server/remote/iceberg/metadata/manifest_list.hpp"
@@ -44,7 +46,7 @@
 namespace sdb::remote {
 
 struct IcebergManifests {
-  std::vector<duckdb::IcebergManifestListEntry> entries;
+  irs::TrackedVector<duckdb::IcebergManifestListEntry> entries;
   int64_t next_row_id = 0;
 };
 
@@ -53,8 +55,8 @@ struct IcebergRows {
   bool replaces_data = false;
   bool replaces_vectors = false;
   int32_t schema_id;
-  std::vector<duckdb::IcebergPendingManifest> manifests;
-  irs::containers::FlatHashSet<duckdb::IcebergFileIdentity> replaced;
+  irs::TrackedVector<duckdb::IcebergPendingManifest> manifests;
+  irs::TrackedFlatHashSet<duckdb::IcebergFileIdentity> replaced;
 };
 
 struct IcebergPending {
@@ -75,7 +77,7 @@ struct IcebergPending {
 struct IcebergWriter {
   duckdb::ClientContext& context;
   const duckdb::IcebergTableMetadata& metadata;
-  std::vector<std::string>& written;
+  irs::TrackedVector<std::string>& written;
 };
 
 int64_t NumberOf(duckdb::ClientContext& context,
@@ -94,7 +96,8 @@ std::optional<duckdb::IcebergManifestListEntry> WithoutFiles(
   const IcebergWriter& writer, duckdb::IcebergManifestListEntry& manifest,
   absl::FunctionRef<bool(const duckdb::IcebergFileIdentity&)> replaced,
   duckdb::IcebergSnapshotMetrics& metrics);
-void MergeManifests(const IcebergWriter& writer,
-                    std::vector<duckdb::IcebergManifestListEntry>& manifests);
+void MergeManifests(
+  const IcebergWriter& writer,
+  irs::TrackedVector<duckdb::IcebergManifestListEntry>& manifests);
 
 }  // namespace sdb::remote

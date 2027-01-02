@@ -27,7 +27,7 @@ void ClientSideScanPlanProvider::StartDataManifestScan(
   store.StartDataManifestScan(matching_manifests, filter_count);
 }
 
-std::vector<IcebergDeleteFileReference>
+irs::TrackedVector<IcebergDeleteFileReference>
 ClientSideScanPlanProvider::GetDeleteFiles(
   std::span<const idx_t> manifest_indexes) {
   return store.GetDeleteFiles(manifest_indexes);
@@ -40,22 +40,22 @@ bool ClientSideScanPlanProvider::TryGetNextBatch(
 
 void ClientSideScanPlanProvider::FinishScanTasks() { store.FinishScanTasks(); }
 
-const std::vector<IcebergManifestListEntry>&
+const irs::TrackedVector<IcebergManifestListEntry>&
 ClientSideScanPlanProvider::DataManifests() {
   return store.DataManifests();
 }
 
-const std::vector<IcebergManifestListEntry>&
+const irs::TrackedVector<IcebergManifestListEntry>&
 ClientSideScanPlanProvider::DeleteManifests() {
   return store.DeleteManifests();
 }
 
-std::vector<std::reference_wrapper<const IcebergManifestListEntry>>
+irs::TrackedVector<std::reference_wrapper<const IcebergManifestListEntry>>
 ClientSideScanPlanProvider::TransactionDataManifests() {
   return store.TransactionDataManifests();
 }
 
-std::vector<std::reference_wrapper<const IcebergManifestListEntry>>
+irs::TrackedVector<std::reference_wrapper<const IcebergManifestListEntry>>
 ClientSideScanPlanProvider::TransactionDeleteManifests() {
   return store.TransactionDeleteManifests();
 }

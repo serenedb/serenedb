@@ -23,6 +23,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "server/execution/scan/state.hpp"
 #include "server/formats/multi_file/data.hpp"
@@ -174,7 +175,7 @@ class BaseFileReader : public std::enable_shared_from_this<BaseFileReader> {
   //! Read only these partitions of the file (indexes into ListPartitions), in
   //! this order - called before the reader is prepared, and only on readers
   //! whose GetPartitionStats lists the partitions
-  virtual void SetPartitionsToScan(std::vector<idx_t> partitions,
+  virtual void SetPartitionsToScan(irs::TrackedVector<idx_t> partitions,
                                    std::optional<ScanSamplingInfo> sampling);
 
   virtual std::string GetReaderType() const = 0;

@@ -26,13 +26,13 @@
 #include <cstdint>
 #include <functional>
 #include <span>
-#include <vector>
 
 #include "iresearch/formats/index_meta.hpp"
 #include "iresearch/formats/vector_distance.hpp"
 #include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/io/cache/input_file_reader.hpp"
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/utils/sort/select.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
@@ -52,14 +52,14 @@ struct CentroidsNodeView {
 };
 
 struct LayerBuffers {
-  std::vector<duckdb::FilePin> centroids;
-  std::vector<std::vector<size_t>> child_offsets;
+  TrackedVector<duckdb::FilePin> centroids;
+  TrackedVector<TrackedVector<size_t>> child_offsets;
 };
 
 struct CentroidsNode {
-  std::vector<float> centroids;
-  std::vector<float> norms;
-  std::vector<size_t> child_offsets;
+  TrackedVector<float> centroids;
+  TrackedVector<float> norms;
+  TrackedVector<size_t> child_offsets;
   size_t size;
   size_t level;
   size_t d;
@@ -72,13 +72,12 @@ struct CentroidsNode {
     std::span<const float> centroid;
   };
 
-  static std::vector<CentroidsNode> Deserialize(duckdb::InputFileReader& in,
-                                                size_t level, size_t d,
-                                                std::span<const size_t> starts,
-                                                std::span<const size_t> sizes);
+  static TrackedVector<CentroidsNode> Deserialize(
+    duckdb::InputFileReader& in, size_t level, size_t d,
+    std::span<const size_t> starts, std::span<const size_t> sizes);
   void Serialize(duckdb::WriteStream& out) const;
 
-  static std::vector<CentroidsNodeView> ReadLayer(
+  static TrackedVector<CentroidsNodeView> ReadLayer(
     duckdb::InputFileReader& in, size_t level, size_t d,
     std::span<const size_t> starts, std::span<const size_t> sizes,
     LayerBuffers& bufs, size_t& n_total);
@@ -94,8 +93,8 @@ struct CentroidProbe {
 };
 
 struct BatchRoutes {
-  std::vector<LayerBuffers> layers;
-  std::vector<CentroidProbe> probes;
+  TrackedVector<LayerBuffers> layers;
+  TrackedVector<CentroidProbe> probes;
 };
 
 class CentroidsTree {
@@ -109,8 +108,8 @@ class CentroidsTree {
   const CentroidsNode& Root() const;
 
   void Search(std::span<const float> query, duckdb::InputFileReader& in,
-              uint32_t nprobe, std::vector<uint32_t>& out_ids,
-              std::vector<float>* out_centroids, uint32_t beam = 0) const;
+              uint32_t nprobe, TrackedVector<uint32_t>& out_ids,
+              TrackedVector<float>* out_centroids, uint32_t beam = 0) const;
 
   void SearchBatch(std::span<const float> queries, duckdb::InputFileReader& in,
                    uint32_t nprobe, uint32_t beam, BatchRoutes& out) const;
@@ -129,8 +128,8 @@ class CentroidsTree {
 };
 
 struct AssignedCentroids {
-  std::vector<size_t> ids;
-  std::vector<size_t> perm;
+  TrackedVector<size_t> ids;
+  TrackedVector<size_t> perm;
 };
 
 struct CentroidsBuildParams {
@@ -143,8 +142,8 @@ struct CentroidsBuildParams {
 class CentroidsBuilder {
  public:
   struct Node {
-    std::vector<float> centroids;
-    std::vector<size_t> children;
+    TrackedVector<float> centroids;
+    TrackedVector<size_t> children;
     size_t leafs = 0;
 
     size_t Rows(size_t d) const noexcept { return centroids.size() / d; }
@@ -158,7 +157,7 @@ class CentroidsBuilder {
                                  const CentroidsBuildParams& params = {});
 
   static CentroidsBuilder CreateFromSample(
-    std::vector<float> sample, uint32_t d, VectorMetric metric,
+    TrackedVector<float> sample, uint32_t d, VectorMetric metric,
     const CentroidsBuildParams& params = {});
 
   IvfMeta Serialize(duckdb::WriteStream& out) const;
@@ -181,8 +180,8 @@ class CentroidsBuilder {
     std::span<size_t> perm,
     std::span<std::span<const float>> centroids_out) const;
 
-  std::vector<Node> _nodes;
-  std::vector<size_t> _row_bases;
+  TrackedVector<Node> _nodes;
+  TrackedVector<size_t> _row_bases;
   VectorMetric _metric = VectorMetric::L2Sqr;
   uint32_t _d = 0;
   size_t _n_rows = 0;

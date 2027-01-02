@@ -31,6 +31,8 @@
 #include <thread>
 #include <vector>
 
+#include "iresearch/io/buffer/memory_budget.hpp"
+#include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/io/files/page_residency.hpp"
 #include "iresearch/runtime/runtime.hpp"
@@ -47,6 +49,9 @@
 #include "iresearch/search/scorers/bm25.hpp"
 #include "iresearch/search/scorers/constant_score.hpp"
 #include "iresearch/search/scorers/raw_tf.hpp"
+#include "iresearch/search/scorers/stats_arena.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 #include "tests/iresearch/scripted_file_system.hpp"
 #include "tests/iresearch/search/match/phrase_families.hpp"
 #include "tests/iresearch/search/match/phrase_index.hpp"
@@ -232,6 +237,34 @@ TEST_P(WidePhraseTest, matches_the_phrase_over_word_kinds) {
     expect_same(constant, Collect::Single);
     expect_same(freq, Collect::NoCollector);
   }
+}
+
+TEST_P(WidePhraseTest, materialized_hits_respect_the_query_budget) {
+  const irs::RawTF scorer;
+  const auto index = Index(_docs, scorer);
+  const auto filter = PhraseOf<irs::ByPrefixOptions>({{{"a"}, {"b"}}});
+  duckdb::SharedBudget budget{duckdb::BufferPool::Get().Root(),
+                              duckdb::SharedBudget::kUnlimited};
+  duckdb::Allocator allocator{&budget};
+  irs::StatsArena stats{allocator};
+  irs::PreparedCollector collector{*filter, scorer, stats, 1};
+  ASSERT_EQ(1, index.Reader().size());
+  const auto prepared = filter->PrepareSegment(
+    index.Reader()[0], {.collector = collector.Get(), .memory = allocator});
+  collector.Finish();
+  const auto& query = irs::utils::downCast<irs::VariadicPhraseQuery>(*prepared);
+  const auto before = budget.Used();
+  auto hits = irs::detail::ReadPhrase(query);
+  ASSERT_GT(hits.docs.size(), 1);
+  const auto bytes = hits.docs.capacity() * sizeof(irs::doc_id_t) +
+                     hits.freqs.capacity() * sizeof(uint32_t) +
+                     hits.scales.capacity() * sizeof(irs::score_t);
+  EXPECT_EQ(before + bytes, budget.Used());
+  hits = {};
+  EXPECT_EQ(before, budget.Used());
+  budget.SetLimit(before);
+  EXPECT_THROW(irs::detail::ReadPhrase(query), irs::OutOfMemory);
+  EXPECT_EQ(before, budget.Used());
 }
 
 TEST_P(WidePhraseTest, words_keep_their_boosts) {

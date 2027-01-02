@@ -17,8 +17,9 @@
 #include <optional>
 
 #include "iresearch/utils/containers/empty_for.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/kept_hash.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/window/aggregate.hpp"
 #include "server/function/window/aggregation_mode.hpp"
@@ -83,8 +84,7 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
   };
 
   using RowSet =
-    irs::containers::FlatHashSet<HashedRow, irs::containers::KeptHash,
-                                 EqualRow>;
+    irs::TrackedFlatHashSet<HashedRow, irs::containers::KeptHash, EqualRow>;
 
   using OrderedRow = std::pair<idx_t, idx_t>;
 
@@ -134,7 +134,7 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
   //! The state used for comparing the collection across chunk boundaries
   std::unique_ptr<WindowCursor> comparer;
 
-  std::vector<OrderedRow> ordered_rows;
+  irs::TrackedVector<OrderedRow> ordered_rows;
   FrameBounds ordered_frame;
 };
 

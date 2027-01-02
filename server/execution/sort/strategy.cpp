@@ -120,7 +120,7 @@ std::unique_ptr<Sort> SortStrategy::CreateSort(
   return std::make_unique<Sort>(client, orders, payload_types, projection_map);
 }
 
-std::vector<idx_t> SortStrategy::GetPartitionBegins(
+irs::TrackedVector<idx_t> SortStrategy::GetPartitionBegins(
   idx_t hash_bin, OperatorSourceInput& source) const {
   return {};
 }

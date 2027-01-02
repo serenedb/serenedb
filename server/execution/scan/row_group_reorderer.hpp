@@ -25,6 +25,7 @@
 
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/utils/memory/optionally_owned_ptr.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "server/execution/scan/row_group_order_options.hpp"
 #include "server/function/partition_stats.hpp"
@@ -68,7 +69,7 @@ class RowGroupReorderer {
   //! without those OFFSET pruning skipped and those the row limit makes
   //! unnecessary. statistics[i] holds the statistics of the order column in
   //! partition i, nullptr when they are unknown
-  static std::vector<idx_t> OrderPartitions(
+  static irs::TrackedVector<idx_t> OrderPartitions(
     const RowGroupOrderOptions& options,
     std::span<const PartitionOrderStatistics> statistics,
     const PartitionRowCount& row_count);

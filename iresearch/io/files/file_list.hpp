@@ -21,6 +21,7 @@
 #include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 
 namespace duckdb {
@@ -131,11 +132,11 @@ class MultiFileList {
 
   //! Virtual functions for subclasses
  public:
-  virtual std::vector<OpenFileInfo> GetAllFiles() const {
+  virtual irs::TrackedVector<OpenFileInfo> GetAllFiles() const {
     return MultiFileList::GetDisplayFileList();
   }
-  virtual std::vector<OpenFileInfo> GetSchemaFiles(ClientContext& context,
-                                                   idx_t max_files) const;
+  virtual irs::TrackedVector<OpenFileInfo> GetSchemaFiles(
+    ClientContext& context, idx_t max_files) const;
   virtual FileExpandResult GetExpandResult() const = 0;
   //! Get the total file count - forces all files to be expanded / known so the
   //! exact count can be computed
@@ -146,7 +147,7 @@ class MultiFileList {
   virtual MultiFileCount GetFileCount(idx_t min_exact_count = 0) const {
     return MultiFileCount(GetTotalFileCount());
   }
-  virtual std::vector<OpenFileInfo> GetDisplayFileList(
+  virtual irs::TrackedVector<OpenFileInfo> GetDisplayFileList(
     optional_idx max_files = optional_idx()) const;
   //! Expands one more path if fewer than count files are known and no other
   //! thread expands one, returns whether it did
@@ -155,7 +156,7 @@ class MultiFileList {
   //! the last call, after expanding a path if there are none, and returns false
   //! when nothing is left
   virtual bool TakeFiles(MultiFileListScanData& taken,
-                         std::vector<OpenFileInfo>& files);
+                         irs::TrackedVector<OpenFileInfo>& files);
   virtual double ListedShare() const { return 1; }
 
  protected:
@@ -177,10 +178,12 @@ MultiFileListIterationHelper::begin() {
 class SimpleMultiFileList : public MultiFileList {
  public:
   //! Construct a SimpleMultiFileList from a list of already expanded files
-  explicit SimpleMultiFileList(std::vector<OpenFileInfo> paths);
+  explicit SimpleMultiFileList(irs::TrackedVector<OpenFileInfo> paths);
 
   //! Main MultiFileList API
-  std::vector<OpenFileInfo> GetAllFiles() const override { return paths; }
+  irs::TrackedVector<OpenFileInfo> GetAllFiles() const override {
+    return paths;
+  }
   FileExpandResult GetExpandResult() const override;
   idx_t GetTotalFileCount() const override { return paths.size(); }
 
@@ -190,7 +193,7 @@ class SimpleMultiFileList : public MultiFileList {
 
  protected:
   //! The list of input paths
-  const std::vector<OpenFileInfo> paths;
+  const irs::TrackedVector<OpenFileInfo> paths;
 };
 
 //! Lazily expanded MultiFileList
@@ -199,13 +202,13 @@ class LazyMultiFileList : public MultiFileList {
   explicit LazyMultiFileList(optional_ptr<ClientContext> context_p)
     : context(context_p) {}
 
-  std::vector<OpenFileInfo> GetAllFiles() const override;
+  irs::TrackedVector<OpenFileInfo> GetAllFiles() const override;
   FileExpandResult GetExpandResult() const override;
   idx_t GetTotalFileCount() const override;
   MultiFileCount GetFileCount(idx_t min_exact_count = 0) const override;
   bool ExpandAhead(idx_t count) const override;
   bool TakeFiles(MultiFileListScanData& taken,
-                 std::vector<OpenFileInfo>& files) override;
+                 irs::TrackedVector<OpenFileInfo>& files) override;
 
  protected:
   bool FileIsAvailable(idx_t i) const override;
@@ -213,7 +216,8 @@ class LazyMultiFileList : public MultiFileList {
 
   //! Grabs the next path and adds the files it expands to: returns false if no
   //! more files to expand
-  virtual bool ExpandNextPath(std::vector<OpenFileInfo>& files) const = 0;
+  virtual bool ExpandNextPath(
+    irs::TrackedVector<OpenFileInfo>& files) const = 0;
   double ListedShare() const override = 0;
 
   optional_ptr<ClientContext> context;
@@ -230,7 +234,7 @@ class LazyMultiFileList : public MultiFileList {
   mutable std::exception_ptr error;
   mutable absl::Mutex lock;
   //! The expanded files
-  mutable std::vector<OpenFileInfo> expanded_files;
+  mutable irs::TrackedVector<OpenFileInfo> expanded_files;
   mutable double expanded_share = 0;
   //! Whether or not all files have been expanded
   mutable bool all_files_expanded = false;

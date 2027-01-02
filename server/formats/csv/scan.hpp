@@ -25,6 +25,7 @@
 #include <optional>
 #include <span>
 
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/buffer.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -277,10 +278,10 @@ class CsvScan {
   CSVErrorType EventType(const RowEvent& event) const;
   CsvRowError EventError(const RowEvent& event) const;
   void LeanRowErrors(idx_t row, const RowAnomaly* anomaly,
-                     std::vector<RowEvent>::const_iterator& event,
+                     irs::TrackedVector<RowEvent>::const_iterator& event,
                      bool unfinished, bool long_row,
                      std::span<CsvRowError> values,
-                     std::vector<CsvRowError>& errors);
+                     irs::TrackedVector<CsvRowError>& errors);
   idx_t LeanLinesAt(idx_t position);
   void LeanReport(idx_t first, idx_t count);
   void ClearRowState(idx_t first, idx_t count);
@@ -316,7 +317,8 @@ class CsvScan {
   // Marks the row as failed. Returns whether it was not yet.
   bool Fail(idx_t row);
   void ReportRow(idx_t row_idx, const CsvRow& row,
-                 std::vector<CsvRowError>& errors, bool first_of_row = true);
+                 irs::TrackedVector<CsvRowError>& errors,
+                 bool first_of_row = true);
   void Report(idx_t row, CSVError& error, bool force);
   void FlushCasts(idx_t from, idx_t count, DataChunk& output, bool late,
                   bool filter_pass, idx_t only = DConstants::INVALID_INDEX);
@@ -354,18 +356,18 @@ class CsvScan {
   idx_t range = 0;
   std::span<const int64_t> lookup_offsets;
   std::unique_ptr<RowLookup> row_lookup;
-  std::vector<idx_t> lookup_rows;
-  std::vector<CsvLookupRun> lookup_runs;
-  std::vector<std::vector<CsvRowError>> value_errors;
+  irs::TrackedVector<idx_t> lookup_rows;
+  irs::TrackedVector<CsvLookupRun> lookup_runs;
+  irs::TrackedVector<irs::TrackedVector<CsvRowError>> value_errors;
   std::vector<bool> failed;
   std::vector<bool> selected;
-  std::vector<idx_t> retry;
+  irs::TrackedVector<idx_t> retry;
   PushedFilters pushed_filters;
   SelectionVector filter_selection;
   SelectionVector filter_candidates;
   SelectionVector keep;
   optional_ptr<const SelectionVector> survivors;
-  std::vector<CsvRowError> row_errors;
+  irs::TrackedVector<CsvRowError> row_errors;
   idx_t parse_rows = 0;
   DataChunk parse_chunk;
   DataChunk scratch_chunk;
@@ -374,7 +376,7 @@ class CsvScan {
   std::vector<idx_t> parse_slots;
   idx_t parse_slot_count = 0;
   idx_t shared_parse_slot = DConstants::INVALID_INDEX;
-  std::vector<std::vector<idx_t>> copy_defaulted;
+  std::vector<irs::TrackedVector<idx_t>> copy_defaulted;
   std::vector<std::unique_ptr<ExpressionExecutor>> copy_defaults;
   std::string copy_buffer;
   std::string number_buffer;
@@ -383,7 +385,7 @@ class CsvScan {
   std::optional<TimestampTzReader> zoned;
   std::vector<bool> sniff_checking;
   std::vector<std::unique_ptr<Vector>> sniff_scratch;
-  std::vector<std::pair<idx_t, std::shared_ptr<RowBytes>>> sniff_batches;
+  irs::TrackedVector<std::pair<idx_t, std::shared_ptr<RowBytes>>> sniff_batches;
 };
 
 }  // namespace duckdb

@@ -12,14 +12,14 @@
 #pragma once
 
 #include <bit>
-#include <memory>
 #include <span>
 #include <string>
 #include <type_traits>
 
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/size.hpp"
 #include "iresearch/vector/unified_format.hpp"
@@ -30,7 +30,7 @@ namespace duckdb {
 class Vector;
 struct ClusteredAggrState;
 
-using DictProps = std::unique_ptr<int64_t[]>;
+using DictProps = irs::TrackedArray<int64_t>;
 
 static_assert(std::has_single_bit(STANDARD_VECTOR_SIZE));
 
@@ -303,17 +303,17 @@ struct ClusteredAggrState {
   static constexpr idx_t MOST_COUNTED_IDS = 64;
   static constexpr idx_t ROWS_PER_COUNTED_ID = 4;
 
-  std::unique_ptr<sel_t[]> arena;
-  std::unique_ptr<uint64_t[]> slots;
-  std::unique_ptr<ClusteredAggr::GroupRun[]> group_runs;
-  mutable std::unique_ptr<sel_t[]> composed_sel_data;
+  irs::TrackedArray<sel_t> arena;
+  irs::TrackedArray<uint64_t> slots;
+  irs::TrackedArray<ClusteredAggr::GroupRun> group_runs;
+  mutable irs::TrackedArray<sel_t> composed_sel_data;
   bool all_clustered = false;
   bool only_counts_rows = false;
   idx_t n_clustered = 0;
   idx_t skipped_opportunities = 0;
   idx_t retry_backoff = 1;
 
-  mutable irs::containers::FlatHashMap<std::string, DictProps> dict_props;
+  mutable irs::TrackedFlatHashMap<std::string, DictProps> dict_props;
 
   void Initialize();
   ClusteredAggr::GroupRun* AttachRuns(ClusteredAggr& clustered);

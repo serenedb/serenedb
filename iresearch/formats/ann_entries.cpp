@@ -26,6 +26,7 @@
 #include "iresearch/formats/column/hot_reader.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/vector/array.hpp"
@@ -64,7 +65,7 @@ void ScanAll(const ColumnReader& column, ReadContext& ctx, auto scan,
 }
 
 void FindNulls(const ColumnReader& column, ReadContext& ctx, uint64_t width,
-               std::vector<uint32_t>& invalid) {
+               TrackedVector<uint32_t>& invalid) {
   const auto* validity = column.Validity();
   if (!validity) {
     return;
@@ -193,11 +194,11 @@ void AnnEntries::ReadStored(const ColumnReader& list, ReadContext& ctx) {
   if (_list_first.back() != Count()) [[unlikely]] {
     codecs::ThrowCorrupted("list", "list ends do not cover the vector column");
   }
-  std::vector<uint32_t> invalid;
+  TrackedVector<uint32_t> invalid;
   FindNulls(*_vectors, ctx, 1, invalid);
   FindNulls(*_vectors->Child(), ctx, _vectors->ArraySize(), invalid);
   _rows_first.assign(lists + 1, 0);
-  std::vector<uint32_t> codes;
+  TrackedVector<uint32_t> codes;
   codes.reserve(list.RowCount());
   ScanAll(
     list, ctx,

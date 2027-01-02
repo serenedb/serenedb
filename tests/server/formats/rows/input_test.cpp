@@ -53,6 +53,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/formats/csv/reader/buffer.hpp"
 #include "server/formats/csv/reader/buffer_manager.hpp"
 #include "server/formats/rows/input.hpp"
@@ -610,7 +611,7 @@ TEST_F(RowInputTest, ReadArbitrarySpansOfCompressedPieces) {
     }
   }
 
-  std::vector<duckdb::PieceSpan> pieces;
+  irs::TrackedVector<duckdb::PieceSpan> pieces;
   const auto find = [&](std::string_view data) {
     return compressed->FindPieces(duckdb::const_data_ptr_cast(data.data()),
                                   data.size(), pieces);
@@ -705,7 +706,7 @@ TEST_F(RowInputTest, BytesOfCompressedPiecesAreAskedForOnce) {
     file.append(duckdb::const_char_ptr_cast(bytes.data.get()), bytes.size);
     expected += input;
   }
-  std::vector<duckdb::PieceSpan> pieces;
+  irs::TrackedVector<duckdb::PieceSpan> pieces;
   ASSERT_TRUE(compressed->FindPieces(duckdb::const_data_ptr_cast(file.data()),
                                      file.size(), pieces));
   auto mapping = std::make_shared<RecordingMapping>(file);

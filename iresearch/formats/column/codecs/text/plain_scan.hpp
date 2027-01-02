@@ -135,7 +135,7 @@ struct PlainScan final : SegmentScanState {
       ReferenceFrame(link, bytes, result);
       const auto first_entry = entries.frames[frame].first_entry;
       const auto end = std::min(stop, entries.FrameEnd(frame));
-      const char* data = bytes->data.get();
+      const char* data = bytes->data.data();
       for (; e < end; ++e) {
         const auto k = e - first_entry;
         const uint32_t from = k == 0 ? 0 : ends[k - 1];
@@ -147,7 +147,7 @@ struct PlainScan final : SegmentScanState {
   void Open(uint32_t f) {
     ends.resize(entries.FrameEnd(f) - entries.frames[f].first_entry);
     auto out = std::make_shared<FrameBytes>(entries.frames[f].raw_len);
-    entries.leaf->Stream(entries, f, out->data.get(), ends.data());
+    entries.leaf->Stream(entries, f, out->data.data(), ends.data());
     bytes = std::move(out);
     frame = f;
   }

@@ -95,9 +95,14 @@ RowUnit::RowUnit(const RowFormat& format, duckdb::Allocator& allocator)
   : _format{format},
     _allocator{allocator},
     _bytes_beside_row{BytesBesideRow(format)},
+    _addresses(allocator),
+    _stage(allocator),
     _keys{format.Columns().KeyTypes(), format.Columns().KeyModifiers(), 0,
-          KeyColumns::TextOwner::Caller},
-    _copier{format} {
+          KeyColumns::TextOwner::Caller, allocator},
+    _copier{format},
+    _buffers{.entries = ordering::SortBuffer<uint64_t>{allocator},
+             .items = ordering::SortBuffer<ordering::WordRow>{allocator}},
+    _order(allocator) {
   TupleDataCollection::InitializeChunkState(_state, format.Columns().Types());
   for (const auto& key : format.Columns().Keys()) {
     if (key.is_text_word) {

@@ -22,8 +22,8 @@ struct DiffFrame {
 
 struct DiffState {
   JSONStringWriter& writer;
-  std::vector<DiffFrame> frames;
-  std::vector<std::string_view> pending;
+  irs::TrackedVector<DiffFrame> frames;
+  irs::TrackedVector<std::string_view> pending;
   idx_t opened = 0;
 
   void OpenPending() {

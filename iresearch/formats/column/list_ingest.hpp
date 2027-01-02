@@ -34,10 +34,11 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/kept_hash.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/unified_format.hpp"
@@ -47,7 +48,7 @@ namespace irs {
 
 WriteChunk RefChunk(const duckdb::Vector& vec, duckdb::idx_t count);
 
-void SliceChunks(std::vector<WriteChunk>& out, const duckdb::Vector& vec,
+void SliceChunks(TrackedVector<WriteChunk>& out, const duckdb::Vector& vec,
                  duckdb::idx_t base, duckdb::idx_t count);
 
 struct ListRep {
@@ -125,8 +126,8 @@ class ListKeys {
 
 struct ListParts {
   ScratchVector<uint64_t> codes;
-  std::vector<uint64_t> ends;
-  std::vector<WriteChunk> elems;
+  TrackedVector<uint64_t> ends;
+  TrackedVector<WriteChunk> elems;
   uint64_t elem_count = 0;
   uint64_t distinct = 0;
   uint64_t next_code = 0;
@@ -263,21 +264,21 @@ class ListIngest {
   uint64_t _window_rows = 0;
   uint64_t _window_lists = 0;
   uint64_t _off_rows = 0;
-  std::vector<uint64_t> _probe;
+  TrackedVector<uint64_t> _probe;
   ScratchVector<uint64_t> _codes;
-  std::vector<uint64_t> _ends;
-  std::vector<WriteChunk> _elems;
+  TrackedVector<uint64_t> _ends;
+  TrackedVector<WriteChunk> _elems;
   std::optional<duckdb::Vector> _tail;
   ListKeys _keys;
-  containers::FlatHashMap<containers::HashKey, uint32_t, containers::KeptHash>
+  TrackedFlatHashMap<containers::HashKey, uint32_t, containers::KeptHash>
     _heads;
-  std::vector<ListRep> _reps;
-  std::vector<Fresh> _fresh;
-  std::vector<duckdb::sel_t> _picked;
+  TrackedVector<ListRep> _reps;
+  TrackedVector<Fresh> _fresh;
+  TrackedVector<duckdb::sel_t> _picked;
   std::optional<duckdb::Vector> _hashes;
-  std::vector<duckdb::sel_t> _lookups;
+  TrackedVector<duckdb::sel_t> _lookups;
   std::string _source;
-  std::vector<SourceCode> _source_codes;
+  TrackedVector<SourceCode> _source_codes;
 };
 
 }  // namespace irs

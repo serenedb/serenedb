@@ -19,6 +19,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/execution/scan/row_group_reorderer.hpp"
 #include "server/remote/iceberg/metadata/partition_constants.hpp"
 #include "server/remote/iceberg/metadata/table_metadata.hpp"
@@ -218,14 +219,15 @@ void IcebergScanPlanner::EnsureScanOrderApplied(absl::MutexLock& guard) const {
                      data_manifest_entries);
   }
   if (sort_pending) {
-    auto order = irs::Indexes<idx_t>(data_manifest_entries.size());
+    auto order =
+      irs::Indexes<idx_t, irs::TrackedVector>(data_manifest_entries.size());
     auto& entries = data_manifest_entries;
     absl::c_sort(
       order, [&entries](idx_t lhs, idx_t rhs) ABSL_NO_THREAD_SAFETY_ANALYSIS {
         return entries[lhs].entry.data_file.file_path <
                entries[rhs].entry.data_file.file_path;
       });
-    std::vector<BoundIcebergManifestEntry> sorted;
+    irs::TrackedVector<BoundIcebergManifestEntry> sorted;
     sorted.reserve(order.size());
     for (auto idx : order) {
       sorted.push_back(data_manifest_entries[idx]);
@@ -387,13 +389,14 @@ IcebergPartition IcebergScanPlanner::GetPartitionForDataFile(
   return entry->second;
 }
 
-std::vector<IcebergDeleteFile> IcebergScanPlanner::ResolveApplicableDeleteFiles(
+irs::TrackedVector<IcebergDeleteFile>
+IcebergScanPlanner::ResolveApplicableDeleteFiles(
   const BoundIcebergManifestEntry& data_manifest_entry) const {
-  std::vector<IcebergDeleteFile> result;
+  irs::TrackedVector<IcebergDeleteFile> result;
   if (!has_matching_delete_manifests.load()) {
     return result;
   }
-  std::vector<idx_t> manifest_indexes;
+  irs::TrackedVector<idx_t> manifest_indexes;
   optional_ptr<IcebergScanPlanProvider> provider;
   {
     absl::MutexLock guard(shared_state->lock);

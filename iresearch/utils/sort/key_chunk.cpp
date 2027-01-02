@@ -56,7 +56,7 @@ KeyChunk::KeyChunk(std::span<const duckdb::LogicalType> types,
                    std::span<const duckdb::OrderModifiers> modifiers,
                    std::span<const KeyRange> ranges, size_t capacity)
   : _keys{types, modifiers, capacity, KeyColumns::TextOwner::Columns},
-    _first_words{std::make_unique_for_overwrite<uint64_t[]>(capacity)} {
+    _first_words(capacity) {
   SDB_ASSERT(capacity <= kRows);
   for (size_t i = 0; i < ranges.size(); ++i) {
     _keys.Expect(i, ranges[i]);

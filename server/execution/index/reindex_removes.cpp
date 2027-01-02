@@ -37,6 +37,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "iresearch/utils/sort/ordered_words.hpp"
@@ -296,7 +297,7 @@ class SegmentRemoves {
   irs::DocRemovalBuilder& _removal;
   irs::DocumentMaskBuilder* _docs = nullptr;
   const irs::ColumnReader* _rows = nullptr;
-  std::vector<FileRun> _file_runs;
+  irs::TrackedVector<FileRun> _file_runs;
   uint64_t _range_begin = 0;
   uint64_t _range_end = 0;
 };
@@ -304,8 +305,10 @@ class SegmentRemoves {
 }  // namespace
 
 irs::DocRemovalBuilder ResolveRemoves(
-  const search::StoreVersion& snapshot, std::vector<uint64_t> deleted_files,
-  std::vector<IcebergObserve::DeleteMask> masks, std::vector<FileRow> eq_rows) {
+  const search::StoreVersion& snapshot,
+  irs::TrackedVector<uint64_t> deleted_files,
+  irs::TrackedVector<IcebergObserve::DeleteMask> masks,
+  irs::TrackedVector<FileRow> eq_rows) {
   // Delete kind 1 -- deleted files: every row of the file.
   absl::c_sort(deleted_files);
   // Delete kind 2 -- changed bitmasks (iceberg): the dead rows of kept files.

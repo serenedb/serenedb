@@ -13,13 +13,17 @@
 
 #include <map>
 
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 
 namespace duckdb {
 
 class BufferManager;
 
-using batch_map_t = std::map<idx_t, std::unique_ptr<ColumnDataCollection>>;
+using batch_map_t =
+  std::map<idx_t, std::unique_ptr<ColumnDataCollection>, std::less<>,
+           irs::TrackedAllocator<
+             std::pair<const idx_t, std::unique_ptr<ColumnDataCollection>>>>;
 using batch_iterator_t = batch_map_t::iterator;
 
 struct BatchedChunkIteratorRange {
@@ -82,7 +86,7 @@ class BatchedDataCollection {
   optional_ptr<BufferManager> buffer_manager;
   //! The data of the batched chunk collection - a set of batch_index ->
   //! ColumnDataCollection pointers
-  std::map<idx_t, std::unique_ptr<ColumnDataCollection>> data;
+  batch_map_t data;
   //! The last batch collection that was inserted into
   CachedCollection last_collection;
 };

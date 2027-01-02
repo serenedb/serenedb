@@ -42,6 +42,7 @@
 #include "iresearch/formats/term_dict/ranges.hpp"
 #include "iresearch/formats/term_dict/records.hpp"
 #include "iresearch/index/field_meta.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::term_dict {
 
@@ -201,7 +202,7 @@ class FieldWriter final : public FieldSink {
     uint64_t copied = 0;
     size_t block = 0;
     size_t word = 0;
-    bstring copy;
+    TrackedBytes copy;
   };
 
   struct IndexesJob {
@@ -226,7 +227,7 @@ class FieldWriter final : public FieldSink {
   PostingsWriter _pw;
   BlockAssembler _assembler;
   RangeWriter _ranges;
-  std::vector<SpanningBlock> _spans;
+  TrackedVector<SpanningBlock> _spans;
   std::vector<FieldHead> _heads;
   DictIndexBuilder _index;
   bstring _key_prefix;

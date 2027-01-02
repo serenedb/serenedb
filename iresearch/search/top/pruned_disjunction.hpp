@@ -36,6 +36,7 @@
 #include "iresearch/search/top/score_filter.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
@@ -67,7 +68,7 @@ class PrunedDisjunction : public PrunedUnion {
         std::make_from_tuple<Excludes>(std::forward<ExcludesArgs>(excludes))},
       _admit{table} {
     if constexpr (kCoarse) {
-      std::vector<irs::detail::LeafBound> roots;
+      irs::TrackedVector<irs::detail::LeafBound> roots;
       roots.reserve(size);
       for (size_t i = 0; i != size; ++i) {
         roots.emplace_back(_entries[i].leaf.RootScore(),

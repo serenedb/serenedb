@@ -276,7 +276,12 @@ JSONStructureSample::JSONStructureSample(JSONStructureNode& root,
     checks_first(options.ignore_errors ||
                  options.utf8_validation != Utf8Validation::STRICT_UTF8),
     buffers(allocator),
-    copies(allocator) {
+    copies(allocator),
+    frames{allocator},
+    leaves{allocator},
+    touched{allocator},
+    full{allocator},
+    texts{allocator} {
   parser.set_allocator(&buffers.callbacks);
   candidate_types = {LogicalTypeId::UUID,      LogicalTypeId::BIGINT,
                      LogicalTypeId::TIMESTAMP, LogicalTypeId::TIMESTAMP_TZ,
@@ -356,7 +361,9 @@ bool JSONStructureSample::AddLeaf(JSONStructureDescription& description,
     return false;
   }
   description.leaf = leaves.size();
-  leaves.push_back({.candidates = candidate_types.size()});
+  leaves.push_back({.sampled{leaves.get_allocator()},
+                    .earlier{leaves.get_allocator()},
+                    .candidates = candidate_types.size()});
   return true;
 }
 

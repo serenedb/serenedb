@@ -37,7 +37,8 @@
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/utils/basic_types.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/string.hpp"
 
 namespace irs {
@@ -50,10 +51,9 @@ class IvfTermIterator;
 struct BuiltIvf {
   bool empty = true;
   uint32_t d = 0;
-  std::vector<doc_id_t> cluster_docs;
-  std::vector<uint64_t> cluster_offsets;
-  irs::containers::FlatHashMap<uint32_t, std::span<const float>>
-    cluster_centroids;
+  TrackedVector<doc_id_t> cluster_docs;
+  TrackedVector<uint64_t> cluster_offsets;
+  TrackedFlatHashMap<uint32_t, std::span<const float>> cluster_centroids;
   CentroidsBuilder centroids;
 };
 
@@ -72,13 +72,12 @@ class IvfBuilder {
 
 class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
  public:
-  IvfTermReader(
-    field_id postings_id, std::span<const doc_id_t> cluster_docs,
-    std::span<const uint64_t> cluster_offsets, QuantizerWriter* qw,
-    const ColumnReader* vectors, ReadContext* ctx, uint32_t d,
-    const irs::containers::FlatHashMap<uint32_t, std::span<const float>>*
-      cluster_centroids,
-    bool normalize);
+  IvfTermReader(field_id postings_id, std::span<const doc_id_t> cluster_docs,
+                std::span<const uint64_t> cluster_offsets, QuantizerWriter* qw,
+                const ColumnReader* vectors, ReadContext* ctx, uint32_t d,
+                const TrackedFlatHashMap<uint32_t, std::span<const float>>*
+                  cluster_centroids,
+                bool normalize);
   ~IvfTermReader() final;
 
   TermOnlyIterator& iterator() const final;
@@ -115,7 +114,7 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
   ReadContext* _ctx;
   uint32_t _d;
   bool _normalize;
-  const irs::containers::FlatHashMap<uint32_t, std::span<const float>>*
+  const TrackedFlatHashMap<uint32_t, std::span<const float>>*
     _cluster_centroids;
   size_t _count;
   size_t _term_idx = 0;

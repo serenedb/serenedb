@@ -57,7 +57,8 @@ struct FullSortRunOrder {
 };
 
 using FullSortRuns =
-  std::multiset<std::unique_ptr<FullSortRun>, FullSortRunOrder>;
+  std::multiset<std::unique_ptr<FullSortRun>, FullSortRunOrder,
+                irs::TrackedAllocator<std::unique_ptr<FullSortRun>>>;
 
 //===--------------------------------------------------------------------===//
 // FullSortGlobalSinkState
@@ -242,7 +243,7 @@ class FullSortRunCollector {
   struct OpenRun {
     std::optional<FullSortRuns::iterator> run;
     ColumnDataAppendState append;
-    std::vector<std::unique_ptr<ColumnDataCollection>> backward_pieces;
+    irs::TrackedVector<std::unique_ptr<ColumnDataCollection>> backward_pieces;
     std::string first;
     std::string last;
     idx_t unpublished_chunks = 0;
@@ -655,14 +656,14 @@ idx_t FullSort::GetCollectedSize(const LocalSinkState& lstate) const {
   return downCast<FullSortLocalSinkState>(lstate).collector->CollectedSize();
 }
 
-std::vector<FullSort::Run> FullSort::TakeRuns(
+irs::TrackedVector<FullSort::Run> FullSort::TakeRuns(
   GlobalSinkState& sink, optional_ptr<LocalSinkState> owner) const {
   auto& gstate = downCast<FullSortGlobalSinkState>(sink);
   if (owner) {
     downCast<FullSortLocalSinkState>(*owner).FinishRuns(gstate);
   }
 
-  std::vector<Run> taken;
+  irs::TrackedVector<Run> taken;
   {
     absl::MutexLock guard(gstate.lock);
     std::erase_if(gstate.runs, [&](const std::unique_ptr<FullSortRun>& run) {

@@ -239,8 +239,10 @@ static std::array<Allocator, sizeof...(Tags)> AllocatorPerTag(
 
 BufferPool::BufferPool()
   : root(RuntimeConfig::DefaultMaxMemory()),
+    spill(root, SharedBudget::kUnlimited),
     buffer_allocators(
       AllocatorPerTag(root, std::make_index_sequence<MEMORY_TAG_COUNT>())),
+    spill_allocator(&spill),
     allocator_bulk_deallocation_flush_threshold(
       RuntimeOptions::kBulkDeallocationFlushThreshold),
     external_file_cache_min_memory(DConstants::INVALID_INDEX),
@@ -311,7 +313,8 @@ SharedBudget::Failure BufferPool::TryCharge(SharedBudget& account,
                                             MemoryTag tag,
                                             idx_t bytes) noexcept {
   const auto slot = SharedCounter::SlotIndex();
-  if (const auto failure = account.TryCharge(bytes, slot)) {
+  const auto* reserve = &account == &spill ? &spilling : nullptr;
+  if (const auto failure = account.TryCharge(bytes, slot, reserve)) {
     return failure;
   }
   tag_usage[slot].bytes[static_cast<uint8_t>(tag)].fetch_add(
@@ -319,9 +322,21 @@ SharedBudget::Failure BufferPool::TryCharge(SharedBudget& account,
   return {};
 }
 
+[[noreturn]] static void ThrowAllocationFailure(SharedBudget::Failure failure,
+                                                idx_t bytes) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+    ERR_MSG("failed to allocate data of size ",
+            StringUtil::BytesToHumanReadableString(bytes), " (",
+            failure.full->Usage(), ")", irs::pg::kOutOfMemoryAdvice));
+}
+
 void BufferPool::Charge(SharedBudget& account, MemoryTag tag, idx_t bytes) {
   const auto charge = [&] { return TryCharge(account, tag, bytes); };
   if (const auto failure = charge()) [[unlikely]] {
+    if (&account == &spill) {
+      ThrowAllocationFailure(failure, bytes);
+    }
     ReclaimOrThrow(failure, bytes, charge);
   }
 }
@@ -332,11 +347,7 @@ void BufferPool::ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes,
     failure = Reclaim(charge);
   }
   if (failure) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-      ERR_MSG("failed to allocate data of size ",
-              StringUtil::BytesToHumanReadableString(bytes), " (",
-              failure.full->Usage(), ")", irs::pg::kOutOfMemoryAdvice));
+    ThrowAllocationFailure(failure, bytes);
   }
 }
 

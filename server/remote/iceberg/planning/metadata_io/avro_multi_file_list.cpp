@@ -21,10 +21,10 @@ namespace duckdb {
 IcebergManifestFileScanInfo::IcebergManifestFileScanInfo(
   const IcebergTableMetadata& metadata,
   const IcebergSnapshotScanInfo& snapshot_info,
-  std::vector<IcebergManifestListEntry>& manifest_files,
+  irs::TrackedVector<IcebergManifestListEntry>& manifest_files,
   const IcebergOptions& options, const std::string& iceberg_path,
   optional_ptr<ManifestEntryReadState> read_state,
-  std::vector<idx_t> manifest_indexes_p)
+  irs::TrackedVector<idx_t> manifest_indexes_p)
   : IcebergAvroScanInfo(TYPE, metadata, snapshot_info),
     manifest_files(manifest_files),
     options(options),

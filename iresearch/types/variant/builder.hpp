@@ -19,7 +19,6 @@
 #include <type_traits>
 #include <utility>
 #include <variant>
-#include <vector>
 
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/string_copy.hpp"
@@ -34,6 +33,7 @@
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -432,8 +432,8 @@ class VariantBuilder {
   //! maps a key string to its (unsorted) dictionary index, owned by the
   //! result's keys vector
   OwningStringMap<uint32_t> dictionary;
-  std::vector<Key> keys;
-  std::vector<Level> levels;
+  irs::TrackedVector<Key> keys;
+  irs::TrackedVector<Level> levels;
   uint32_t first_key = 0;
   uint32_t* next_key = &first_key;
 };
@@ -523,7 +523,7 @@ class VariantEmitter {
 
   struct Nothing {};
 
-  std::vector<Frame> stack;
+  irs::TrackedVector<Frame> stack;
   VariantKeySorter key_sorter;
   [[no_unique_address]] std::conditional_t<std::is_same_v<NODE, VariantNode>,
                                            VariantEmitter<PlainVariantNode>,

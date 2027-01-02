@@ -151,7 +151,7 @@ TEST_F(IndexInputTest, reads_wait_for_another_reader_loading_a_spilled_block) {
   auto file = cache.CreateUnbackedFile("memory://block_input_test/loading");
   const auto used = pool.GetUsedMemory();
   AppendBlocks(file, 2);
-  pool.SetLimit(used + kBlock, "");
+  pool.SetLimit(used + kBlock + kBlock / 2, "");
   cache.Pin(*file, 1);
   ASSERT_TRUE(cache.TryPinRange(*file, 0, kBlock).empty());
   absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };

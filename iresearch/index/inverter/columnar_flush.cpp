@@ -30,6 +30,7 @@
 
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/string/term_view.hpp"
 
@@ -279,7 +280,7 @@ uint64_t ScatteredField::PrefixSums() {
 }
 
 template<typename T>
-T** ScatteredField::AssignBlocks(std::vector<T*>& col, size_t nblocks,
+T** ScatteredField::AssignBlocks(TrackedVector<T*>& col, size_t nblocks,
                                  size_t& next) {
   static_assert(sizeof(T) == sizeof(uint32_t));
   auto& pool = _s->blocks;

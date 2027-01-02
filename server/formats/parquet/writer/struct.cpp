@@ -36,8 +36,9 @@ using namespace duckdb_parquet;  // NOLINT
 
 class StructColumnWriterState : public ColumnWriterState {
  public:
-  StructColumnWriterState(duckdb_parquet::RowGroup& row_group, idx_t col_idx)
-    : row_group(row_group), col_idx(col_idx) {}
+  StructColumnWriterState(const Allocator& allocator,
+                          duckdb_parquet::RowGroup& row_group, idx_t col_idx)
+    : ColumnWriterState(allocator), row_group(row_group), col_idx(col_idx) {}
   ~StructColumnWriterState() override = default;
 
   duckdb_parquet::RowGroup& row_group;
@@ -48,7 +49,7 @@ class StructColumnWriterState : public ColumnWriterState {
 std::unique_ptr<ColumnWriterState> StructColumnWriter::InitializeWriteState(
   duckdb_parquet::RowGroup& row_group) {
   auto result = std::make_unique<StructColumnWriterState>(
-    row_group, row_group.columns.size());
+    Allocator::Get(writer.GetContext()), row_group, row_group.columns.size());
 
   result->child_states.reserve(child_writers.size());
   for (auto& child_writer : child_writers) {

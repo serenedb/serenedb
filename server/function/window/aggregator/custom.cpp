@@ -13,6 +13,7 @@
 
 #include <optional>
 
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate_state.hpp"
 #include "server/function/window/aggregation_mode.hpp"
@@ -48,7 +49,7 @@ class WindowCustomAggregatorLocalState : public WindowAggregatorLocalState {
   std::optional<AggregateStates> live_state;
   //! The frame boundaries, used for the window functions
   SubFrames frames;
-  std::vector<SubFrames> batch_frames;
+  irs::TrackedVector<SubFrames> batch_frames;
 };
 
 class WindowCustomAggregatorGlobalState : public WindowAggregatorGlobalState {

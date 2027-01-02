@@ -36,7 +36,6 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/dictionary_cache.hpp"
@@ -60,6 +59,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/memory/prefetch.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -529,7 +529,7 @@ class FilterVerdicts {
 
   ScratchVector<uint8_t> _verdicts;
   ScratchVector<uint64_t> _mask;
-  std::vector<uint32_t> _pending;
+  TrackedVector<uint32_t> _pending;
   EntryRange _range{};
   idx_t _matches = 0;
   uint64_t _filtered = 0;
@@ -1005,7 +1005,7 @@ struct Outputs {
 
   bool FiltersAtOnce() const noexcept { return kFromSizes<Leaf, O> || Ready(); }
 
-  std::vector<uint8_t>& Marks() {
+  TrackedVector<uint8_t>& Marks() {
     if (marks.empty()) {
       marks.assign(strings.entries.header.entry_count, 0);
     }
@@ -1176,7 +1176,7 @@ struct Outputs {
   std::optional<duckdb::hugeint_t> segment_bytes;
   std::shared_ptr<duckdb::DictionaryEntry> derived;
   HeapReference heap_reference;
-  std::vector<uint8_t> marks;
+  TrackedVector<uint8_t> marks;
   ScratchVector<Value> lengths;
   uint64_t counted = 0;
   uint64_t distinct = 0;

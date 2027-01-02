@@ -31,6 +31,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/memory/memory.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
@@ -39,7 +40,7 @@ class DynamicBitset {
   // NOLINTBEGIN
   using index_t = size_t;
   using word_t = uint64_t;
-  using allocator_type = std::allocator<word_t>;
+  using allocator_type = TrackedAllocator<word_t>;
   using word_ptr_deleter_t = memory::AllocatorArrayDeallocator<allocator_type>;
   using word_ptr_t = std::unique_ptr<word_t[], word_ptr_deleter_t>;
   // NOLINTEND

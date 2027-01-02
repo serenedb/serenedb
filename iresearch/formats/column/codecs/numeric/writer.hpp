@@ -41,11 +41,12 @@
 #include "iresearch/formats/column/codecs/numeric/leaves.hpp"
 #include "iresearch/formats/column/codecs/numeric/values.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
 
 namespace irs::codecs::numeric {
@@ -55,8 +56,8 @@ inline constexpr size_t kLeastPrefetchedIndexBytes = size_t{1} << 20;
 
 template<typename K>
 IRS_FORCE_INLINE bool AddEntry(K key, uint32_t cap,
-                               containers::FlatHashMap<K, uint32_t>& index,
-                               std::vector<K>& keys, uint32_t& entry) {
+                               TrackedFlatHashMap<K, uint32_t>& index,
+                               TrackedVector<K>& keys, uint32_t& entry) {
   const auto [it, added] =
     index.try_emplace(key, static_cast<uint32_t>(keys.size()));
   if (added) {
@@ -71,14 +72,14 @@ IRS_FORCE_INLINE bool AddEntry(K key, uint32_t cap,
 
 template<typename K>
 IRS_FORCE_INLINE size_t
-IndexBytes(const containers::FlatHashMap<K, uint32_t>& index) noexcept {
+IndexBytes(const TrackedFlatHashMap<K, uint32_t>& index) noexcept {
   return index.capacity() *
-         sizeof(typename containers::FlatHashMap<K, uint32_t>::value_type);
+         sizeof(typename TrackedFlatHashMap<K, uint32_t>::value_type);
 }
 
 template<bool kSigned, typename K>
-void SortEntries(const containers::FlatHashMap<K, uint32_t>& index,
-                 std::vector<K>& keys, std::span<uint32_t> codes) {
+void SortEntries(const TrackedFlatHashMap<K, uint32_t>& index,
+                 TrackedVector<K>& keys, std::span<uint32_t> codes) {
   using Ordered = std::conditional_t<kSigned, std::make_signed<K>,
                                      std::type_identity<K>>::type;
   std::span sorted{reinterpret_cast<Ordered*>(keys.data()), keys.size()};
@@ -178,8 +179,8 @@ inline double ScoreOf(uint64_t bytes, size_t rows) noexcept {
 }
 
 struct LeafSamples {
-  std::vector<uint32_t> frames;
-  std::vector<std::string> bytes;
+  TrackedVector<uint32_t> frames;
+  TrackedVector<TrackedString> bytes;
 };
 
 struct Analysis {
@@ -197,7 +198,7 @@ struct NumericScratch final : State {
   LeafSamples samples;
   ScratchVector<uint8_t> frame;
   ScratchVector<uint8_t> shuffled;
-  std::string out;
+  TrackedString out;
 };
 
 struct FrameStore {
@@ -253,7 +254,7 @@ class SegmentWriter {
   using U = Bits<sizeof(T)>;
 
   SegmentWriter(Shape shape, const Geometry& geometry, uint64_t direct_bytes,
-                std::span<const uint8_t> dictionary, std::string& out)
+                std::span<const uint8_t> dictionary, TrackedString& out)
     : _shape{shape}, _geometry{geometry}, _out{out}, _metas(geometry.frames) {
     _out.clear();
     if (direct_bytes != 0) {
@@ -386,8 +387,8 @@ class SegmentWriter {
  private:
   Shape _shape;
   Geometry _geometry;
-  std::string& _out;
-  std::vector<NumericFrameMeta> _metas;
+  TrackedString& _out;
+  TrackedVector<NumericFrameMeta> _metas;
   size_t _sample = 0;
 };
 
@@ -619,7 +620,7 @@ uint64_t SteppedBytes(const BitpackingBlocks<Bits<sizeof(T)>>& blocks,
 template<typename T>
 void AppendStepped(BitpackingBlocks<Bits<sizeof(T)>>& blocks, Values<T>& values,
                    NumericFrameMeta& m, uint32_t begin, uint32_t count,
-                   std::string& out) {
+                   TrackedString& out) {
   const size_t first = begin / kBlockValues;
   m.base = blocks.FrameStep(first);
   if (!ArithmeticFrame<T>(blocks, values, begin, count)) {

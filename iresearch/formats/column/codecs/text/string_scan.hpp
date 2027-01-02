@@ -32,7 +32,6 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/dictionary_cache.hpp"
@@ -52,6 +51,7 @@
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -362,8 +362,8 @@ class ChainGroups {
   }
 
  private:
-  std::vector<uint32_t> _base;
-  std::vector<uint32_t> _known;
+  TrackedVector<uint32_t> _base;
+  TrackedVector<uint32_t> _known;
   ScratchVector<uint64_t> _offsets;
   uint32_t _last_entry = 0;
   uint64_t _last_offset = 0;
@@ -415,9 +415,9 @@ struct EntryScan {
   }
 
   ChainGroups groups;
-  std::vector<uint8_t> entry_decoded;
+  TrackedVector<uint8_t> entry_decoded;
   uint64_t entry_heap_bytes = 0;
-  std::string probe;
+  TrackedString probe;
   ScratchVector<char> heads;
 };
 
@@ -429,7 +429,8 @@ Header SegmentHeader(duckdb::const_data_ptr_t base,
                      ByteCodec codec);
 
 std::string_view SymbolTable(const ColumnSegment& segment, const Header& h,
-                             duckdb::const_data_ptr_t base, std::string& copy);
+                             duckdb::const_data_ptr_t base,
+                             TrackedString& copy);
 
 inline uint64_t HeadBytes(const Header& h, const ScanColumn& column) noexcept {
   return std::min(h.raw_bytes / h.entry_count, column.TextBytes());
@@ -582,11 +583,9 @@ void ReferenceOnce(HeapReference& reference, const duckdb::Vector& source,
 inline constexpr uint64_t kFrameSlack = 64;
 
 struct FrameBytes {
-  explicit FrameBytes(uint32_t size)
-    : data{std::make_unique_for_overwrite<char[]>(size + kFrameSlack)},
-      size{size} {}
+  explicit FrameBytes(uint32_t size) : data(size + kFrameSlack), size{size} {}
 
-  std::unique_ptr<char[]> data;
+  ScratchVector<char> data;
   uint32_t size;
 };
 

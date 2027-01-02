@@ -80,12 +80,13 @@ BoostPolygon ReadPolygon(BinaryReader& reader, const uint32_t vertex_size) {
   return poly;
 }
 
-void ReadSingle(BinaryReader& reader, std::vector<BoostSingle>& out);
+void ReadSingle(BinaryReader& reader, irs::TrackedVector<BoostSingle>& out);
 
 // A nested GEOMETRYCOLLECTION is flattened into the outer one: Boost.Geometry
 // has no recursive collection type, and for every operation we support the
 // nesting carries no meaning.
-void ReadCollectionParts(BinaryReader& reader, std::vector<BoostSingle>& out) {
+void ReadCollectionParts(BinaryReader& reader,
+                         irs::TrackedVector<BoostSingle>& out) {
   const auto part_count = reader.Read<uint32_t>();
   for (uint32_t i = 0; i < part_count; i++) {
     ReadSingle(reader, out);
@@ -93,7 +94,7 @@ void ReadCollectionParts(BinaryReader& reader, std::vector<BoostSingle>& out) {
   std::erase_if(out, IsEmpty);
 }
 
-void ReadSingle(BinaryReader& reader, std::vector<BoostSingle>& out) {
+void ReadSingle(BinaryReader& reader, irs::TrackedVector<BoostSingle>& out) {
   StackDepth::Check();
   const auto header = ReadHeader(reader);
 
@@ -242,7 +243,7 @@ BoostGeometry BoostSerde::Deserialize(const char* buffer,
     std::to_underlying(GeometryType::GEOMETRYCOLLECTION);
 
   BinaryReader reader(buffer, buffer_size);
-  std::vector<BoostSingle> parts;
+  irs::TrackedVector<BoostSingle> parts;
   ReadSingle(reader, parts);
 
   if (is_collection) {

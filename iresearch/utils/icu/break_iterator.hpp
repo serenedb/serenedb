@@ -22,11 +22,11 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
 #include "iresearch/utils/icu/data.hpp"
 #include "iresearch/utils/icu/dictionary.hpp"
 #include "iresearch/utils/icu/locale.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb::text {
 
@@ -87,12 +87,12 @@ class BreakIterator {
   Boundary peeked{0, 0};
   int64_t delegate_position = 0;
 
-  std::vector<int64_t> dictionary_breaks;
+  irs::TrackedVector<int64_t> dictionary_breaks;
   int64_t dictionary_start = 0;
   int64_t dictionary_limit = 0;
   int64_t dictionary_index = -1;
   EngineText engine_text;
-  std::vector<int32_t> engine_breaks;
+  irs::TrackedVector<int32_t> engine_breaks;
   DictionaryEngines engines;
 };
 

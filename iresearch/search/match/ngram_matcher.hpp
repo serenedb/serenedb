@@ -35,6 +35,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
@@ -217,7 +218,7 @@ class NGramMatcher final : public Base {
       StateRef state;
       [[no_unique_address]] utils::Need<CollectAll, bool> used;
     };
-    using iterator = std::vector<Entry>::iterator;
+    using iterator = typename TrackedVector<Entry>::iterator;
 
     void clear() noexcept { _entries.clear(); }
     bool empty() const noexcept { return _entries.empty(); }
@@ -255,11 +256,11 @@ class NGramMatcher final : public Base {
         [](uint32_t lhs, const Entry& rhs) noexcept { return lhs < rhs.pos; });
     }
 
-    std::vector<Entry> _entries;
+    TrackedVector<Entry> _entries;
   };
 
   using SearchStates = Candidates;
-  using PosTemp = std::vector<std::pair<uint32_t, StateRef>>;
+  using PosTemp = TrackedVector<std::pair<uint32_t, StateRef>>;
 
   IRS_FORCE_INLINE const SearchState& State(uint32_t idx) const noexcept {
     SDB_ASSERT(idx < _states.size());
@@ -296,11 +297,11 @@ class NGramMatcher final : public Base {
     }
   }
 
-  using States = utils::Need<CollectAll, std::vector<SearchState>>;
+  using States = utils::Need<CollectAll, TrackedVector<SearchState>>;
 
   irs::containers::Fixed<PositionType, N> _pos;
-  std::vector<const PosAttr*> _longest_sequence;
-  std::vector<uint32_t> _pos_sequence;
+  TrackedVector<const PosAttr*> _longest_sequence;
+  TrackedVector<uint32_t> _pos_sequence;
   size_t _min_match_count;
   SearchStates _search_buf;
   [[no_unique_address]] States _states;

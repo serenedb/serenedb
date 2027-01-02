@@ -76,8 +76,8 @@ QueryBuilder::ptr Complement(const SegmentView& segment,
   if (inside == docs) {
     return std::make_unique<AllQuery>(segment, ctx.boost);
   }
-  auto tails =
-    std::make_unique<MultiTermQuery>(segment, kNoBoost, ScoreMergeType::Sum);
+  auto tails = std::make_unique<MultiTermQuery>(
+    segment, kNoBoost, ScoreMergeType::Sum, ctx.memory);
   if (!from.empty()) {
     VisitInto(*tails, ctx, reader, {}, from);
   }
@@ -120,8 +120,8 @@ QueryBuilder::ptr ByGranularRange::PrepareSegment(const SegmentView& segment,
   const bool has_max = rng.max_type != BoundType::Unbounded && !rng.max.empty();
   const bstring from = has_min ? RangeLower(rng.min, rng.min_type) : bstring{};
   const bstring to = has_max ? RangeUpper(rng.max, rng.max_type) : bstring{};
-  auto query =
-    std::make_unique<MultiTermQuery>(segment, ctx.boost, ScoreMergeType::Max);
+  auto query = std::make_unique<MultiTermQuery>(
+    segment, ctx.boost, ScoreMergeType::Max, ctx.memory);
   const auto inside = VisitInto(*query, ctx, *reader, from, to);
   if (auto complement = Complement(segment, ctx, *reader, from, to, inside)) {
     return complement;

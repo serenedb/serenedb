@@ -211,12 +211,12 @@ class ElementGenerator {
       text(buffer.text),
       skipped(buffer.skipped) {}
 
-  void Generate(std::vector<collation_element_t>& result);
+  void Generate(irs::TrackedVector<collation_element_t>& result);
 
  private:
   //! Appends the elements at [offset, offset + count) of the table
   void AppendElements(uint32_t offset, uint32_t count,
-                      std::vector<collation_element_t>& result);
+                      irs::TrackedVector<collation_element_t>& result);
   //! Matches the contexts of an entry at the current position, returns true if
   //! one matched
   bool MatchContext(const CollationEntry& entry, idx_t position,
@@ -230,14 +230,15 @@ class ElementGenerator {
   const CollationRoot& root;
   //! the table the code point that is being processed comes from
   const CollationTable* table;
-  std::vector<uint32_t>& text;
+  irs::TrackedVector<uint32_t>& text;
   //! the positions a discontiguous contraction matched, reused across the
   //! characters
-  std::vector<idx_t>& skipped;
+  irs::TrackedVector<idx_t>& skipped;
 };
 
 void ElementGenerator::AppendElements(
-  uint32_t offset, uint32_t count, std::vector<collation_element_t>& result) {
+  uint32_t offset, uint32_t count,
+  irs::TrackedVector<collation_element_t>& result) {
   for (uint32_t i = 0; i < count; i++) {
     auto element = table->ces[offset + i];
     if (element != 0) {
@@ -331,7 +332,8 @@ bool ElementGenerator::MatchContext(const CollationEntry& entry, idx_t position,
   return false;
 }
 
-void ElementGenerator::Generate(std::vector<collation_element_t>& result) {
+void ElementGenerator::Generate(
+  irs::TrackedVector<collation_element_t>& result) {
   idx_t position = 0;
   while (position < text.size()) {
     auto codepoint = text[position];

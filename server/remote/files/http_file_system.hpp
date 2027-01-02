@@ -22,6 +22,7 @@
 
 #include <string>
 
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/remote/files/file_system.hpp"
 
 namespace irs::httpfs {
@@ -43,8 +44,8 @@ class HttpFileSystem final : public RemoteFileSystem {
  public:
   std::string GetName() const final { return "HTTPFileSystem"; }
   bool CanHandleFile(const std::string& path) final;
-  std::vector<duckdb::OpenFileInfo> Glob(const std::string& path,
-                                         duckdb::FileOpener* opener) final;
+  irs::TrackedVector<duckdb::OpenFileInfo> Glob(
+    const std::string& path, duckdb::FileOpener* opener) final;
 
  protected:
   std::unique_ptr<RemoteHandle> CreateHandle(
@@ -71,8 +72,8 @@ class HfFileSystem final : public RemoteFileSystem {
  public:
   std::string GetName() const final { return "HuggingFaceFileSystem"; }
   bool CanHandleFile(const std::string& path) final;
-  std::vector<duckdb::OpenFileInfo> Glob(const std::string& path,
-                                         duckdb::FileOpener* opener) final;
+  irs::TrackedVector<duckdb::OpenFileInfo> Glob(
+    const std::string& path, duckdb::FileOpener* opener) final;
 
   static void ParseListing(std::string_view body,
                            std::vector<std::string>& files,

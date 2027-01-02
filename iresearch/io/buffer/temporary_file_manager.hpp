@@ -14,15 +14,17 @@
 #include <absl/synchronization/mutex.h>
 
 #include <array>
+#include <map>
+#include <set>
 
 #include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/io/buffer/temporary_compression.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 
@@ -30,6 +32,11 @@ namespace duckdb {
 
 class BlockCopyStore;
 class TemporaryFileManager;
+
+template<typename Key, typename Value>
+using TemporaryIndex =
+  std::map<Key, Value, std::less<>,
+           irs::TrackedAllocator<std::pair<const Key, Value>>>;
 
 //===--------------------------------------------------------------------===//
 // TemporaryBufferSize
@@ -140,17 +147,17 @@ struct BlockIndexManager {
   bool HasFreeBlocks() const { return !free_indexes.empty(); }
 
  private:
-  //! Get/set max block index
-  idx_t GetNewBlockIndexInternal(TemporaryBufferSize size);
   void SetMaxIndex(idx_t new_index, TemporaryBufferSize size);
 
  private:
   //! The maximum block index
   idx_t max_index;
   //! Free indexes within the file
-  std::set<idx_t> free_indexes;
+  using Indexes =
+    std::set<idx_t, std::less<idx_t>, irs::TrackedAllocator<idx_t>>;
+  Indexes free_indexes{BufferPool::Get().GetSpillAllocator()};
   //! Used indexes within the file
-  std::set<idx_t> indexes_in_use;
+  Indexes indexes_in_use{BufferPool::Get().GetSpillAllocator()};
   //! The TemporaryFileManager that "owns" this BlockIndexManager
   optional_ptr<TemporaryFileManager> manager;
 };
@@ -229,8 +236,7 @@ class TemporaryFileMap {
   template<typename T>
   using temporary_buffer_size_map_t =
     irs::containers::FlatHashMap<TemporaryBufferSize, T>;
-  using temporary_file_map_t =
-    irs::containers::NodeHashMap<idx_t, TemporaryFileHandle>;
+  using temporary_file_map_t = TemporaryIndex<idx_t, TemporaryFileHandle>;
 
  public:
   explicit TemporaryFileMap(TemporaryFileManager& manager_p)
@@ -356,10 +362,13 @@ class TemporaryFileManager {
   absl::Mutex manager_lock;
   //! The set of active temporary file handles
   TemporaryFileMap files;
-  irs::containers::FlatHashSet<const TemporaryRunFile*> run_files;
+  std::set<const TemporaryRunFile*, std::less<>,
+           irs::TrackedAllocator<const TemporaryRunFile*>>
+    run_files{BufferPool::Get().GetSpillAllocator()};
   std::atomic<idx_t> next_run_file{0};
   //! Map of block_id -> temporary file position
-  irs::containers::FlatHashMap<block_id_t, TemporaryFileIndex> used_blocks;
+  TemporaryIndex<block_id_t, TemporaryFileIndex> used_blocks{
+    BufferPool::Get().GetSpillAllocator()};
   //! Map of TemporaryBufferSize -> manager of in-use temporary file indexes
   irs::containers::FlatHashMap<TemporaryBufferSize, BlockIndexManager>
     index_managers;

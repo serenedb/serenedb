@@ -23,7 +23,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -36,6 +35,7 @@
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::pg {
 
@@ -46,8 +46,8 @@ inline constexpr size_t kCopyBatchesInFlight = 64;
 struct CopyBatch {
   uint64_t seq = 0;
   uint64_t offset = 0;
-  std::vector<std::string_view> segments;
-  std::deque<std::string> owned;
+  TrackedVector<std::string_view> segments;
+  TrackedDeque<TrackedString> owned;
   std::shared_ptr<void> owner;
   size_t bytes = 0;
 
@@ -56,7 +56,7 @@ struct CopyBatch {
     bytes += rows.size();
   }
 
-  void AddOwned(std::string rows) {
+  void AddOwned(TrackedString rows) {
     rows.reserve(rows.size() + duckdb::message::kChunkPadding);
     AddView(owned.emplace_back(std::move(rows)));
   }
@@ -124,9 +124,9 @@ class CopyInBatches {
 
   duckdb::StateWithBlockableTasks _waiters;
   const uint64_t _capacity;
-  std::deque<std::unique_ptr<CopyBatch>> _window;
-  std::deque<uint8_t> _done;
-  std::deque<Released> _released;
+  TrackedDeque<std::unique_ptr<CopyBatch>> _window;
+  TrackedDeque<uint8_t> _done;
+  TrackedDeque<Released> _released;
   uint64_t _pushed = 0;
   uint64_t _taken = 0;
   uint64_t _watermark = 0;

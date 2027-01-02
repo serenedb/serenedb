@@ -28,6 +28,7 @@
 #include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/utils/string/csv_quoting.hpp"
 #include "server/formats/rows/writer.hpp"
@@ -117,7 +118,7 @@ class TextQuotedColumn {
   const UnifiedVectorFormat* row_data = nullptr;
   TextColumn raw;
   idx_t first = 0;
-  std::string scratch;
+  irs::TrackedString scratch;
   irs::ScratchVector<char*> boundaries;
   irs::ScratchVector<uint8_t> classes;
 };

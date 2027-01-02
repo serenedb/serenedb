@@ -29,7 +29,6 @@
 #include <memory>
 #include <optional>
 #include <type_traits>
-#include <vector>
 
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/filters/automaton.hpp"
@@ -47,6 +46,7 @@
 #include "iresearch/utils/distance/string/units.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/noncopyable.hpp"
@@ -251,7 +251,7 @@ void SelectTopTerms(const SegmentView& segment, const TermReader& reader,
 }
 
 template<typename Selector>
-std::vector<TopTerm<score_t>> SelectTerms(
+TrackedVector<TopTerm<score_t>> SelectTerms(
   const TermReader& reader, const LevenshteinAutomatonOptions& options,
   size_t limit) {
   Selector selector{limit};
@@ -259,7 +259,7 @@ std::vector<TopTerm<score_t>> SelectTerms(
     reader, options, limit,
     [&](TermIterator& terms) { selector.Prepare(reader, terms); },
     [&](score_t key) { selector.Visit(key); });
-  std::vector<TopTerm<score_t>> selected;
+  TrackedVector<TopTerm<score_t>> selected;
   selector.Visit([&](TopTerm<score_t>& term) {
     if (bytes_view{term.term}.starts_with(options.chosen_prefix)) {
       selected.push_back(std::move(term));
@@ -274,7 +274,7 @@ std::vector<TopTerm<score_t>> SelectTerms(
 class SelectedTermsIterator : public TermIterator {
  public:
   SelectedTermsIterator(SeekTermIterator::ptr&& impl,
-                        std::vector<TopTerm<score_t>>&& terms) noexcept
+                        TrackedVector<TopTerm<score_t>>&& terms) noexcept
     : _impl{std::move(impl)}, _terms{std::move(terms)} {}
 
   bytes_view value() const noexcept final { return _impl->value(); }
@@ -302,7 +302,7 @@ class SelectedTermsIterator : public TermIterator {
 
  private:
   SeekTermIterator::ptr _impl;
-  std::vector<TopTerm<score_t>> _terms;
+  TrackedVector<TopTerm<score_t>> _terms;
   size_t _next{0};
   TermBoost _boost;
 };
@@ -316,8 +316,8 @@ QueryBuilder::ptr PrepareLevenshteinSegment(
     return QueryBuilder::Empty();
   }
 
-  auto query =
-    std::make_unique<MultiTermQuery>(segment, ctx.boost * boost, options.merge);
+  auto query = std::make_unique<MultiTermQuery>(segment, ctx.boost * boost,
+                                                options.merge, ctx.memory);
   auto* collector =
     ctx.collector ? &irs::utils::downCast<BlendedTermsCollector>(*ctx.collector)
                   : nullptr;
@@ -474,7 +474,7 @@ TermPredicate::ptr LevenshteinAutomatonFilter::CompileTermPredicateOver(
   if (!terms) {
     return nullptr;
   }
-  std::vector<bstring> kept;
+  TrackedVector<TrackedBytes> kept;
   while (terms->next()) {
     kept.emplace_back(terms->value());
   }

@@ -21,10 +21,10 @@
 #pragma once
 
 #include <tuple>
-#include <vector>
 
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::analysis {
 
@@ -50,6 +50,8 @@ class SparseNGramTokenizer final : public TypedTokenizer<SparseNGramTokenizer>,
   std::tuple<bool, bool> PrepareBatch(BlockTraits traits) const noexcept {
     return {traits.ascii, _generic};
   }
+
+  size_t UnaccountedMemory() const noexcept final { return 0; }
 
   size_t MemoryUsage() const noexcept final {
     return _stack.capacity() * sizeof(HashAndPos) +
@@ -120,11 +122,11 @@ class SparseNGramTokenizer final : public TypedTokenizer<SparseNGramTokenizer>,
   bool _generic{false};
   Options _options;
   size_t _window{2};
-  std::vector<HashAndPos> _stack;
-  std::vector<EmitKSlot> _pending;
-  std::vector<uint32_t> _hashes;
-  std::vector<uint32_t> _bounds;
-  std::vector<uint32_t> _units;
+  TrackedVector<HashAndPos> _stack;
+  TrackedVector<EmitKSlot> _pending;
+  TrackedVector<uint32_t> _hashes;
+  TrackedVector<uint32_t> _bounds;
+  TrackedVector<uint32_t> _units;
 };
 
 extern template class TypedTokenizer<SparseNGramTokenizer>;

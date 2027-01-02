@@ -21,6 +21,7 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 
 namespace duckdb {
@@ -77,8 +78,8 @@ class PieceDecompressor {
 struct StreamData {
   // various buffers & pointers
   bool write = false;
-  std::unique_ptr<data_t[]> in_buff;
-  std::unique_ptr<data_t[]> out_buff;
+  irs::TrackedArray<data_t> in_buff;
+  irs::TrackedArray<data_t> out_buff;
   data_ptr_t out_buff_start = nullptr;
   data_ptr_t out_buff_end = nullptr;
   data_ptr_t out_buff_limit = nullptr;
@@ -132,7 +133,8 @@ class CompressedFileSystem : public FileSystem {
   virtual std::unique_ptr<PiecedFile> CreatePieces(std::optional<int64_t>) {
     return nullptr;
   }
-  virtual bool FindPieces(const_data_ptr_t, idx_t, std::vector<PieceSpan>&) {
+  virtual bool FindPieces(const_data_ptr_t, idx_t,
+                          irs::TrackedVector<PieceSpan>&) {
     return false;
   }
   virtual std::unique_ptr<PieceDecompressor> CreateDecompressor() {
@@ -203,7 +205,7 @@ class CompressedFile : public FileHandle {
   std::unique_ptr<StreamWrapper> stream_wrapper;
   std::unique_ptr<PiecedFile> pieced;
   std::unique_ptr<PieceCompressor> compressor;
-  std::unique_ptr<data_t[]> pending;
+  irs::TrackedArray<data_t> pending;
   idx_t pending_size = 0;
   CompressedPiece piece;
 };

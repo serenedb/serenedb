@@ -16,6 +16,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -50,7 +51,7 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
 
   // Handling output row for each input row
   idx_t result_size = 0;
-  std::vector<idx_t> lengths;
+  irs::TrackedVector<idx_t> lengths;
   for (idx_t row_idx = 0; row_idx < count; row_idx++) {
     bool truncate_to_shortest = false;
     if (truncate_flag) {

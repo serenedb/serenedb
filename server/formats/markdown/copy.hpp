@@ -90,7 +90,7 @@ struct WriteMarkdownLocalState {
   //! block's trailing newlines before it can see whether inlines follow.
   //! Accumulating across chunks also keeps a run intact when it spans two
   //! DataChunks.
-  std::vector<MdBlockView> blocks;
+  irs::TrackedVector<MdBlockView> blocks;
   ArenaAllocator block_arena{Allocator::DefaultAllocator()};
   LogicalType block_type;
   ByteSet cell_specials;

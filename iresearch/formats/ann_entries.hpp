@@ -25,10 +25,10 @@
 #include <cstdint>
 #include <memory>
 #include <span>
-#include <vector>
 
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
@@ -64,11 +64,11 @@ class AnnEntries {
 
   const ColumnReader* _vectors = nullptr;
   std::unique_ptr<ColumnReader> _hot;
-  std::vector<Range> _ranges;
-  std::vector<doc_id_t> _invalid;
-  std::vector<uint32_t> _list_first;
-  std::vector<uint32_t> _rows_first;
-  std::vector<uint32_t> _rows;
+  TrackedVector<Range> _ranges;
+  TrackedVector<doc_id_t> _invalid;
+  TrackedVector<uint32_t> _list_first;
+  TrackedVector<uint32_t> _rows_first;
+  TrackedVector<uint32_t> _rows;
 };
 
 }  // namespace irs

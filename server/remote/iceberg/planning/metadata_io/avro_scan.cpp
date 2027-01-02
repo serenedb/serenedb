@@ -36,11 +36,11 @@ AvroScan::AvroScan(std::string path, ClientContext& context_p,
 
 std::unique_ptr<AvroScan> AvroScan::ScanManifest(
   const IcebergSnapshotScanInfo& snapshot_info,
-  std::vector<IcebergManifestListEntry>& manifest_files,
+  irs::TrackedVector<IcebergManifestListEntry>& manifest_files,
   const IcebergOptions& options, const std::string& iceberg_path,
   const IcebergTableMetadata& metadata, ClientContext& context,
   optional_ptr<ManifestEntryReadState> read_state,
-  std::vector<idx_t> manifest_indexes) {
+  irs::TrackedVector<idx_t> manifest_indexes) {
   D_ASSERT(!manifest_files.empty());
   auto avro_scan_info = std::make_shared<IcebergManifestFileScanInfo>(
     metadata, snapshot_info, manifest_files, options, iceberg_path, read_state,
@@ -52,7 +52,7 @@ std::unique_ptr<AvroScan> AvroScan::ScanManifest(
 std::unique_ptr<AvroScan> AvroScan::ScanManifestList(
   const IcebergSnapshotScanInfo& snapshot_info,
   const IcebergTableMetadata& metadata, ClientContext& context,
-  std::string path, std::vector<IcebergManifestListEntry>& result) {
+  std::string path, irs::TrackedVector<IcebergManifestListEntry>& result) {
   auto avro_scan_info = std::make_shared<IcebergManifestListScanInfo>(
     metadata, snapshot_info, result);
   return std::make_unique<AvroScan>(std::move(path), context,

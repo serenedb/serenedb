@@ -20,6 +20,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/formats/csv/fields.hpp"
 #include "server/formats/csv/read_csv.hpp"
 #include "server/formats/csv/reader/file_scanner.hpp"
@@ -131,9 +132,9 @@ void CSVErrorHandler::ThrowEarliestFailure(bool any) {
   }
 }
 
-std::vector<std::string> CSVErrorHandler::Skipped() {
+irs::TrackedVector<std::string> CSVErrorHandler::Skipped() {
   absl::MutexLock parallel_lock(main_mutex);
-  std::vector<std::pair<idx_t, std::string>> rows;
+  irs::TrackedVector<std::pair<idx_t, std::string>> rows;
   rows.reserve(errors.size());
   for (const auto& error : errors) {
     if (!error.first_of_row) {
@@ -154,7 +155,7 @@ std::vector<std::string> CSVErrorHandler::Skipped() {
                                const std::pair<idx_t, std::string>& b) {
     return a.first < b.first;
   });
-  std::vector<std::string> result;
+  irs::TrackedVector<std::string> result;
   result.reserve(rows.size());
   for (auto& row : rows) {
     result.push_back(std::move(row.second));
@@ -203,7 +204,7 @@ void CSVErrorHandler::Throw(const CSVError& csv_error) {
 idx_t CSVErrorHandler::EarliestError() const { return EarliestOf(errors); }
 
 void CSVErrorHandler::Absorb(CSVErrorHandler& other) {
-  std::vector<CSVError> taken;
+  irs::TrackedVector<CSVError> taken;
   {
     absl::MutexLock other_lock(other.main_mutex);
     std::swap(taken, other.errors);
@@ -317,9 +318,9 @@ idx_t CSVErrorHandler::GetSize() {
   return errors.size();
 }
 
-std::vector<RejectedRow> CSVErrorHandler::Rejected(idx_t limit) {
+irs::TrackedVector<RejectedRow> CSVErrorHandler::Rejected(idx_t limit) {
   absl::MutexLock lock{&main_mutex};
-  std::vector<RejectedRow> rows;
+  irs::TrackedVector<RejectedRow> rows;
   for (const auto& error : errors) {
     const auto kind = RejectedErrorName(error.type);
     if (kind.empty()) {

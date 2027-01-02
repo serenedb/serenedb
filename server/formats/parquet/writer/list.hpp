@@ -19,8 +19,9 @@ namespace duckdb {
 
 class ListColumnWriterState : public ColumnWriterState {
  public:
-  ListColumnWriterState(duckdb_parquet::RowGroup& row_group, idx_t col_idx)
-    : row_group(row_group), col_idx(col_idx) {}
+  ListColumnWriterState(const Allocator& allocator,
+                        duckdb_parquet::RowGroup& row_group, idx_t col_idx)
+    : ColumnWriterState(allocator), row_group(row_group), col_idx(col_idx) {}
   ~ListColumnWriterState() override = default;
 
   duckdb_parquet::RowGroup& row_group;

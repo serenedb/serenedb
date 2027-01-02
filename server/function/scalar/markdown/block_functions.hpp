@@ -26,6 +26,7 @@
 #include <string_view>
 
 #include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/function/builtin/loader.hpp"
 
 namespace duckdb {
@@ -83,8 +84,8 @@ class MdBlockReader {
   }
 
  private:
-  std::vector<MdBlockView> views;
-  std::vector<std::pair<std::string_view, std::string_view>> attributes;
+  irs::TrackedVector<MdBlockView> views;
+  irs::TrackedVector<std::pair<std::string_view, std::string_view>> attributes;
 };
 
 class MdBlockLists {
@@ -181,28 +182,29 @@ class MdBlockFunctions {
     const MdBlockAttributes& attributes);
 
   // Helper to parse JSON list items
-  static std::vector<std::string> ParseJsonListItems(const JSONNode* root);
+  static irs::TrackedVector<std::string> ParseJsonListItems(
+    const JSONNode* root);
 
   // Helper to parse JSON table
-  static void ParseJsonTable(const JSONNode* root,
-                             std::vector<std::string>& headers,
-                             std::vector<std::vector<std::string>>& rows);
+  static void ParseJsonTable(
+    const JSONNode* root, std::vector<std::string>& headers,
+    irs::TrackedVector<std::vector<std::string>>& rows);
 
   // Check if content looks like Pandoc table format
   static bool IsPandocTableFormat(const JSONNode* root);
 
   // Parse Pandoc table format into headers and rows
-  static void ParsePandocTable(const JSONNode* root,
-                               std::vector<std::string>& headers,
-                               std::vector<std::vector<std::string>>& rows);
+  static void ParsePandocTable(
+    const JSONNode* root, std::vector<std::string>& headers,
+    irs::TrackedVector<std::vector<std::string>>& rows);
 };
 
 namespace markdown_utils {
 
 struct MarkdownBlock;
 
-std::string RenderInlinesToMarkdown(JSONTreeParser& parser,
-                                    const std::vector<MarkdownBlock>& inlines);
+std::string RenderInlinesToMarkdown(
+  JSONTreeParser& parser, const irs::TrackedVector<MarkdownBlock>& inlines);
 
 }  // namespace markdown_utils
 }  // namespace duckdb

@@ -13,6 +13,7 @@
 
 #include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/iterator.hpp"
@@ -125,12 +126,12 @@ struct TableCell {
 
 static void TableRowExtractionFunction(DataChunk& args, ExpressionState& state,
                                        Vector& result) {
-  std::vector<markdown_utils::MarkdownTable> tables;
+  irs::TrackedVector<markdown_utils::MarkdownTable> tables;
   markdown_writer::ExecuteListExtraction(
     args, result,
     [&](std::string_view markdown, idx_t) {
       tables = markdown_utils::ExtractTables(markdown);
-      std::vector<TableCell> cells;
+      irs::TrackedVector<TableCell> cells;
       for (idx_t table_idx = 0; table_idx < tables.size(); table_idx++) {
         const auto& table = tables[table_idx];
         irs::containers::ReserveMore(cells, table.headers.size());
@@ -186,7 +187,7 @@ static void SectionExtractionFunction(DataChunk& args, ExpressionState& state,
   markdown_writer::ExecuteListExtraction(
     args, result,
     [&](std::string_view markdown, idx_t row)
-      -> std::optional<std::vector<markdown_utils::MarkdownSection>> {
+      -> std::optional<irs::TrackedVector<markdown_utils::MarkdownSection>> {
       int32_t min_level = 1;
       int32_t max_level = 6;
       std::string_view content_mode = "minimal";
@@ -218,12 +219,13 @@ static void SectionExtractionFunction(DataChunk& args, ExpressionState& state,
 
 static void TableJSONExtractionFunction(DataChunk& args, ExpressionState& state,
                                         Vector& result) {
-  std::vector<markdown_utils::MarkdownTable> tables;
+  irs::TrackedVector<markdown_utils::MarkdownTable> tables;
   markdown_writer::ExecuteListExtraction(
     args, result,
     [&](std::string_view markdown, idx_t) {
       tables = markdown_utils::ExtractTables(markdown);
-      return std::optional(irs::Indexes<idx_t>(tables.size()));
+      return std::optional(
+        irs::Indexes<idx_t, irs::TrackedVector>(tables.size()));
     },
     [&](Vector& entry, idx_t row, idx_t table_idx) {
       const auto& table = tables[table_idx];

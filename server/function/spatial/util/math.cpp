@@ -95,14 +95,15 @@ class DecimalDigits {
 
 }  // namespace
 
-void MathUtil::format_coord(double x, double y, std::vector<char>& buffer,
+void MathUtil::format_coord(double x, double y,
+                            irs::TrackedVector<char>& buffer,
                             int32_t precision) {
   format_coord(x, buffer, precision);
   buffer.push_back(' ');
   format_coord(y, buffer, precision);
 }
 
-void MathUtil::format_coord(double d, std::vector<char>& buffer,
+void MathUtil::format_coord(double d, irs::TrackedVector<char>& buffer,
                             int32_t precision) {
   D_ASSERT(precision >= 0 && precision <= 15);
   constexpr double MAX_SMALL = 1e-8;

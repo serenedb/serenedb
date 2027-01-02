@@ -266,6 +266,10 @@ std::unique_ptr<FileBuffer> BlockMemory::UnloadAndTakeBlock(
     // temporary file, and one that keeps a copy gets one while the copies have
     // room.
     absl::Cleanup restore = [&] { SetState(BlockState::BLOCK_LOADED); };
+    auto& spilling = BufferPool::Get().spilling;
+    const auto bytes = memory_charge.Size();
+    spilling.fetch_add(bytes);
+    absl::Cleanup release = [&] { spilling.fetch_sub(bytes); };
     SDB_PARK_ONCE_ON_FAILURE("block_unload_before_temporary_write");
     if (must_write) {
       buffer_manager.WriteTemporaryBuffer(context, GetMemoryTag(), BlockId(),

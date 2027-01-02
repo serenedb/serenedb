@@ -32,6 +32,7 @@
 #include "iresearch/search/top/family.hpp"
 #include "iresearch/search/top/make.hpp"
 #include "iresearch/search/top/seeded.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::top {
 namespace {
@@ -47,9 +48,9 @@ inline constexpr uint64_t kSparedPostings = 8;
 
 Root::ptr MakePruned(const BooleanQuery& query, const Context& ctx);
 
-std::vector<irs::detail::PostingClause> OthersOf(
+irs::TrackedVector<irs::detail::PostingClause> OthersOf(
   std::span<const irs::detail::PostingClause> should, size_t rare) {
-  std::vector<irs::detail::PostingClause> others;
+  irs::TrackedVector<irs::detail::PostingClause> others;
   others.reserve(should.size() - 1);
   for (size_t i = 0; i != should.size(); ++i) {
     if (i != rare) {

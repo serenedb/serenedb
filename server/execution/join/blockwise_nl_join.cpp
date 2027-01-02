@@ -107,7 +107,8 @@ SinkFinalizeType PhysicalBlockwiseNLJoin::Finalize(
   OperatorSinkFinalizeInput& input) const {
   auto& gstate = downCast<BlockwiseNLJoinGlobalState>(input.global_state);
   gstate.append_state = ColumnDataAppendState();
-  gstate.right_outer.Initialize(gstate.right_chunks.Count());
+  gstate.right_outer.Initialize(gstate.right_chunks.Count(),
+                                Allocator::Get(context));
 
   if (gstate.right_chunks.Count() == 0 && EmptyResultIfRHSIsEmpty()) {
     return SinkFinalizeType::NO_OUTPUT_POSSIBLE;
@@ -128,7 +129,7 @@ class BlockwiseNLJoinState : public CachingOperatorState {
       left_outer(IsLeftOuterJoin(op.join_type)),
       match_sel(STANDARD_VECTOR_SIZE),
       executor(context.client, *op.condition) {
-    left_outer.Initialize(STANDARD_VECTOR_SIZE);
+    left_outer.Initialize(STANDARD_VECTOR_SIZE, Allocator::Get(context.client));
     ResetMatches();
   }
 
@@ -166,7 +167,7 @@ std::unique_ptr<OperatorState> PhysicalBlockwiseNLJoin::GetOperatorState(
   if (join_type == JoinType::SEMI || join_type == JoinType::ANTI) {
     auto intermediate_types = children[0].get().GetTypes();
     intermediate_types.append_range(children[1].get().GetTypes());
-    result->intermediate_chunk.Initialize(Allocator::DefaultAllocator(),
+    result->intermediate_chunk.Initialize(Allocator::Get(context.client),
                                           intermediate_types);
   }
   if (join_type == JoinType::RIGHT_ANTI || join_type == JoinType::RIGHT_SEMI) {

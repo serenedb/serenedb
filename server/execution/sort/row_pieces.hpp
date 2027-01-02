@@ -28,6 +28,7 @@
 
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/key_bits.hpp"
 #include "iresearch/utils/sort/key_columns.hpp"
 #include "iresearch/utils/sort/key_sorter.hpp"
@@ -49,7 +50,7 @@ class RowHeap {
   size_t Used() const { return _used; }
 
  private:
-  std::vector<duckdb::AllocatedData> _blocks;
+  TrackedVector<duckdb::AllocatedData> _blocks;
   size_t _block = 0;
   size_t _at = 0;
   size_t _bytes = 0;
@@ -77,7 +78,7 @@ class WordPerRow {
 struct SortedPiece {
   static constexpr uint32_t kOneBlock = 63;
 
-  std::vector<duckdb::AllocatedData> rows;
+  TrackedVector<duckdb::AllocatedData> rows;
   WordPerRow addresses;
   WordPerRow words;
   size_t size = 0;
@@ -186,8 +187,8 @@ class RowUnit {
   const RowFormat& _format;
   duckdb::Allocator& _allocator;
   const size_t _bytes_beside_row;
-  std::vector<duckdb::AllocatedData> _rows;
-  std::vector<uint64_t> _addresses;
+  TrackedVector<duckdb::AllocatedData> _rows;
+  TrackedVector<uint64_t> _addresses;
   ScratchVector<duckdb::data_t> _stage;
   size_t _size = 0;
   RowHeap _heap;

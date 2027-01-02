@@ -66,8 +66,8 @@ uint64_t AppendBytes(ReadContext& source, uint64_t offset, uint64_t size,
   const auto* file = source.File();
   SDB_ASSERT(file);
   const auto& blocks = file->Blocks();
-  std::vector<duckdb::FilePin> pins;
-  std::vector<std::string_view> parts;
+  TrackedVector<duckdb::FilePin> pins;
+  TrackedVector<std::string_view> parts;
   for (const auto end = offset + size; offset != end;) {
     const auto piece =
       std::min<uint64_t>(end, blocks.BlockStart(blocks.BlockOf(offset) + 1)) -
@@ -111,7 +111,7 @@ struct SharedBlock {
 void CaptureBlock(const codecs::Codec& codec, duckdb::BaseStatistics stats,
                   uint64_t tuple_count, std::string_view bytes,
                   SharedBlock shared, ColFileWriter& blocks,
-                  std::vector<ColumnBlockMeta>& sink) {
+                  TrackedVector<ColumnBlockMeta>& sink) {
   if (tuple_count == 0) {
     return;
   }
@@ -205,7 +205,7 @@ void RestartLists(ColumnWriteState& state) noexcept {
   }
 }
 
-void EmitEmptyValidity(uint64_t rows, std::vector<ColumnBlockMeta>& sink) {
+void EmitEmptyValidity(uint64_t rows, TrackedVector<ColumnBlockMeta>& sink) {
   const duckdb::LogicalType type{duckdb::LogicalTypeId::VALIDITY};
   ColumnBlockMeta m{duckdb::BaseStatistics::CreateEmpty(type)};
   m.statistics.AddCounts(0, rows);
@@ -231,7 +231,8 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
                             const WriteRows& rows,
                             duckdb::CompressionType method,
                             codecs::ColumnTuning& tuning,
-                            std::vector<ColumnBlockMeta>& sink, bool has_sum) {
+                            TrackedVector<ColumnBlockMeta>& sink,
+                            bool has_sum) {
   SDB_ASSERT(absl::c_accumulate(rows.chunks, uint64_t{0},
                                 [](uint64_t sum, const WriteChunk& chunk) {
                                   return sum + chunk.data.size();
@@ -239,7 +240,7 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
   auto& ctx = WriteCtx();
   bool flushed = false;
   bool needs_validity = false;
-  std::string shared;
+  TrackedString shared;
   SharedBlock staged;
   const auto flush = [&](const codecs::Codec& codec,
                          duckdb::BaseStatistics stats, uint64_t block_rows,
@@ -279,7 +280,7 @@ bool ColumnWriter::Enabled(duckdb::CompressionType method,
 }
 
 void ColumnWriter::SealValidity(const WriteRows& rows,
-                                std::vector<ColumnBlockMeta>& sink) {
+                                TrackedVector<ColumnBlockMeta>& sink) {
   if (rows.count == 0) {
     EmitEmptyValidity(rows.count, sink);
     return;
@@ -314,7 +315,7 @@ void ColumnWriter::SealStruct(
   const auto& child_types = duckdb::StructType::GetChildTypes(type);
   SealNestedValidity(rows, skip_validity, child_types.size(), meta, state);
   for (size_t i = 0; i < child_types.size(); ++i) {
-    std::vector<WriteChunk> field_chunks;
+    TrackedVector<WriteChunk> field_chunks;
     field_chunks.reserve(rows.chunks.size());
     for (auto& c : rows.chunks) {
       field_chunks.push_back(
@@ -333,7 +334,7 @@ void ColumnWriter::SealArray(const duckdb::LogicalType& type,
   SealNestedValidity(rows, skip_validity, 1, meta, state);
   const auto array_size =
     static_cast<uint64_t>(duckdb::ArrayType::GetSize(type));
-  std::vector<WriteChunk> elem_chunks;
+  TrackedVector<WriteChunk> elem_chunks;
   for (auto& c : rows.chunks) {
     SliceChunks(elem_chunks, duckdb::ArrayVector::GetChild(c.data), 0,
                 c.count * array_size);
@@ -388,7 +389,7 @@ void ColumnWriter::SealListParts(const duckdb::LogicalType& type,
 void ColumnWriter::CompressPlain(const duckdb::LogicalType& type,
                                  duckdb::CompressionType codec,
                                  const WriteRows& rows,
-                                 std::vector<ColumnBlockMeta>& sink) {
+                                 TrackedVector<ColumnBlockMeta>& sink) {
   codecs::ColumnTuning tuning;
   Compress(type, rows, Enabled(_global_method, type) ? _global_method : codec,
            tuning, sink);
@@ -441,10 +442,10 @@ void ColumnWriter::SealVariant(const duckdb::LogicalType& type,
     return;
   }
 
-  std::vector<duckdb::Vector> shredded_hold;
+  TrackedVector<duckdb::Vector> shredded_hold;
   shredded_hold.reserve(rows.chunks.size());
-  std::vector<WriteChunk> unshredded_chunks;
-  std::vector<WriteChunk> shredded_chunks;
+  TrackedVector<WriteChunk> unshredded_chunks;
+  TrackedVector<WriteChunk> shredded_chunks;
   unshredded_chunks.reserve(rows.chunks.size());
   shredded_chunks.reserve(rows.chunks.size());
   for (auto& c : rows.chunks) {
@@ -840,7 +841,7 @@ duckdb::Vector& ColumnSource::Batch() {
 }
 
 void ColumnWriter::CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
-                             std::vector<ColumnBlockMeta>& sink) {
+                             TrackedVector<ColumnBlockMeta>& sink) {
   ColumnBlockMeta m{
     .statistics = block.statistics.Copy(),
     .tuple_count = block.tuple_count,
@@ -869,7 +870,7 @@ void BlockReadAhead::At(size_t block) {
   if (!_file || block < _next || _end == _blocks.size()) {
     return;
   }
-  std::vector<duckdb::FileRange> ranges;
+  TrackedVector<duckdb::FileRange> ranges;
   uint64_t bytes = 0;
   auto shared = std::numeric_limits<uint64_t>::max();
   const auto from = std::max(block, _end);
@@ -1127,9 +1128,9 @@ void ColumnWriter::SealRowGroup() {
   OpenRowGroup();
 }
 
-std::vector<WriteChunk> ColumnWriter::Snapshot(uint64_t rows) const {
+TrackedVector<WriteChunk> ColumnWriter::Snapshot(uint64_t rows) const {
   SDB_ASSERT(_deferred && _row_start == 0);
-  std::vector<WriteChunk> chunks;
+  TrackedVector<WriteChunk> chunks;
   auto left = std::min(rows, _staged_rows);
   for (size_t i = 0; i < _staged_chunks && left != 0; ++i) {
     const auto& chunk = _staged[i];

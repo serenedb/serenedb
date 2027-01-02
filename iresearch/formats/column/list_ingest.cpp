@@ -45,7 +45,7 @@ WriteChunk RefChunk(const duckdb::Vector& vec, duckdb::idx_t count) {
   return {std::move(ref), count};
 }
 
-void SliceChunks(std::vector<WriteChunk>& out, const duckdb::Vector& vec,
+void SliceChunks(TrackedVector<WriteChunk>& out, const duckdb::Vector& vec,
                  duckdb::idx_t base, duckdb::idx_t count) {
   duckdb::idx_t off = 0;
   while (off < count) {

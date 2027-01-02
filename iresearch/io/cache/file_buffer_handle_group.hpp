@@ -11,9 +11,8 @@
 
 #pragma once
 
-#include <vector>
-
 #include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
@@ -25,11 +24,11 @@ namespace duckdb {
 class FileBufferHandleGroup {
  public:
   FileBufferHandleGroup() = default;
-  explicit FileBufferHandleGroup(std::vector<FilePin> handles_p)
+  explicit FileBufferHandleGroup(irs::TrackedVector<FilePin> handles_p)
     : handles(std::move(handles_p)) {}
 
   // Read-only access to the underlying handles.
-  const std::vector<FilePin>& GetHandles() const { return handles; }
+  const irs::TrackedVector<FilePin>& GetHandles() const { return handles; }
 
   //! Another pin of the [size] bytes at [offset] of pin [index]; empty where
   //! that pin does not own its bytes
@@ -40,7 +39,7 @@ class FileBufferHandleGroup {
   void CopyTo(data_ptr_t dest, idx_t nr_bytes) const;
 
  private:
-  std::vector<FilePin> handles;
+  irs::TrackedVector<FilePin> handles;
 };
 
 }  // namespace duckdb

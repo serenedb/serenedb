@@ -389,13 +389,14 @@ void PhysicalHashAggregate::LocalSourceFinished(
   if (!std::exchange(lstate.is_reading, false)) {
     return;
   }
-  const auto is_done = gstate.enough_rows.load() || gstate.is_done.load();
+  const bool stopped = gstate.enough_rows.load();
+  const auto is_done = stopped || gstate.is_done.load();
   if (gstate.reading_threads.fetch_sub(1) != 1 || !is_done) {
     return;
   }
-  if (const auto top_n = std::get_if<GroupTopNTable>(&table)) {
-    top_n->Release(
-      *downCast<HashAggregateGlobalSinkState>(*sink_state).table_state);
+  if (stopped || ReturnsTopGroups()) {
+    auto& sink = downCast<HashAggregateGlobalSinkState>(*sink_state);
+    Visit([&](const auto& table) { table.Release(*sink.table_state); });
   }
 }
 

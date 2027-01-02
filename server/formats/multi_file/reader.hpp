@@ -146,7 +146,7 @@ struct MultiFileReader {
   //! Parse a Value containing 1 or more files into a vector of files. A file is
   //! specified either as a path (VARCHAR) or as a STRUCT/VARIANT holding the
   //! path together with the options to open the file with
-  std::vector<OpenFileInfo> ParseFileList(const Value& input);
+  irs::TrackedVector<OpenFileInfo> ParseFileList(const Value& input);
   //! Parse a single entry of a file list - see ParseFileList
   OpenFileInfo ParseFileEntry(const Value& input);
   //! Create a MultiFileList from a vector of paths. Any globs will be expanded
@@ -158,7 +158,7 @@ struct MultiFileReader {
   //! open options are used as-is, any other paths are expanded using the
   //! default filesystem
   virtual std::shared_ptr<MultiFileList> CreateFileList(
-    ClientContext& context, std::vector<OpenFileInfo> files,
+    ClientContext& context, irs::TrackedVector<OpenFileInfo> files,
     const FileGlobInput& glob_input = FileGlobOptions::DISALLOW_EMPTY);
   //! Shorthand for ParseFileList + CreateFileList
   std::shared_ptr<MultiFileList> CreateFileList(

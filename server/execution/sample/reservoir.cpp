@@ -15,6 +15,7 @@
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/indexes.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -109,8 +110,7 @@ std::unique_ptr<DataChunk> ReservoirSample::GetChunk() {
 std::unique_ptr<DataChunk> ReservoirSample::CreateNewSampleChunk(
   std::span<const LogicalType> types) const {
   auto new_sample_chunk = std::make_unique<DataChunk>();
-  new_sample_chunk->Initialize(Allocator::DefaultAllocator(), types,
-                               GetReservoirChunkCapacity());
+  new_sample_chunk->Initialize(allocator, types, GetReservoirChunkCapacity());
   return new_sample_chunk;
 }
 
@@ -135,9 +135,9 @@ void ReservoirSample::ConvertToReservoirSample() {
   base_reservoir_sample->FillWeights(sel, sel_size);
 }
 
-std::vector<uint32_t> ReservoirSample::GetRandomizedVector(
+irs::ScratchVector<uint32_t> ReservoirSample::GetRandomizedVector(
   uint32_t range, uint32_t size) const {
-  auto ret = irs::Indexes<uint32_t>(range);
+  auto ret = irs::Indexes<uint32_t, irs::ScratchVector>(range);
   for (uint32_t i = 0; i < size; i++) {
     uint32_t random_shuffle =
       base_reservoir_sample->random.NextRandomInteger32(i, range);
@@ -335,7 +335,7 @@ void ReservoirSample::AddToReservoir(DataChunk& chunk) {
     for (idx_t i = 0; i < samples_remaining; i++) {
       input_sel.set_index(i, tuples_consumed + i);
     }
-    slice->Initialize(Allocator::DefaultAllocator(), types, samples_remaining);
+    slice->Initialize(allocator, types, samples_remaining);
     slice->Slice(chunk, input_sel, samples_remaining);
     AddToReservoir(*slice);
     return;

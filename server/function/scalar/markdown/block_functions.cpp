@@ -183,9 +183,9 @@ MdBlockReader::MdBlockReader(const Vector& blocks, idx_t count) : views(count) {
   }
 }
 
-std::vector<std::string> MdBlockFunctions::ParseJsonListItems(
+irs::TrackedVector<std::string> MdBlockFunctions::ParseJsonListItems(
   const JSONNode* root) {
-  std::vector<std::string> items;
+  irs::TrackedVector<std::string> items;
   if (!root) {
     return items;
   }
@@ -201,7 +201,7 @@ std::vector<std::string> MdBlockFunctions::ParseJsonListItems(
 
 void MdBlockFunctions::ParseJsonTable(
   const JSONNode* root, std::vector<std::string>& headers,
-  std::vector<std::vector<std::string>>& rows) {
+  irs::TrackedVector<std::vector<std::string>>& rows) {
   if (!root) {
     return;
   }
@@ -357,8 +357,8 @@ static std::string ExtractPandocTextFromVal(const JSONNode* val, int depth) {
 // and the items were dropped without a trace. Sets `start` only for the ordered
 // form, so an explicit start attribute keeps precedence for the legacy shape.
 static bool ParsePandocListItems(const JSONNode* root,
-                                 std::vector<std::string>& items, int& start,
-                                 bool start_from_attribute) {
+                                 irs::TrackedVector<std::string>& items,
+                                 int& start, bool start_from_attribute) {
   if (!root) {
     return false;
   }
@@ -419,7 +419,8 @@ static std::string ExtractPandocBlocksText(JSONTreeParser& parser,
 // lost.
 static bool ParseDefinitionList(
   JSONTreeParser& parser, std::string_view content,
-  std::vector<std::pair<std::string, std::vector<std::string>>>& entries) {
+  irs::TrackedVector<std::pair<std::string, irs::TrackedVector<std::string>>>&
+    entries) {
   if (content.empty()) {
     return false;
   }
@@ -433,7 +434,7 @@ static bool ParseDefinitionList(
         continue;
       }
       std::string term = ExtractPandocTextFromVal(entry.Get(0), 0);
-      std::vector<std::string> definitions;
+      irs::TrackedVector<std::string> definitions;
       auto def_list = entry.Get(1);
       if (def_list->type == JSONValueType::ARRAY) {
         for (auto& def : def_list->Elements()) {
@@ -505,7 +506,7 @@ static std::string ExtractPandocCellText(const JSONNode* cell_val) {
 
 void MdBlockFunctions::ParsePandocTable(
   const JSONNode* root, std::vector<std::string>& headers,
-  std::vector<std::vector<std::string>>& rows) {
+  irs::TrackedVector<std::vector<std::string>>& rows) {
   if (!root) {
     return;
   }
@@ -913,7 +914,7 @@ void MdBlockFunctions::RenderBlockElementToMarkdown(
   } else if (element_type == Vocab::TYPE_TABLE) {
     // Table - content is JSON encoded
     std::vector<std::string> headers;
-    std::vector<std::vector<std::string>> rows;
+    irs::TrackedVector<std::vector<std::string>> rows;
     bool parsed = false;
 
     if (encoding == "json") {
@@ -1040,7 +1041,8 @@ void MdBlockFunctions::RenderBlockElementToMarkdown(
     // lists, so TYPE_DEFLIST only ever arrives from an external producer --
     // verified, we have exactly one mention of it and it is this consuming
     // branch.
-    std::vector<std::pair<std::string, std::vector<std::string>>> entries;
+    irs::TrackedVector<std::pair<std::string, irs::TrackedVector<std::string>>>
+      entries;
     if (encoding == Vocab::ENCODING_JSON &&
         ParseDefinitionList(parser, content, entries)) {
       for (const auto& [term, definitions] : entries) {
@@ -1722,7 +1724,7 @@ static std::string RenderMdBlockRange(JSONTreeParser& parser,
 }
 
 std::string markdown_utils::RenderInlinesToMarkdown(
-  JSONTreeParser& parser, const std::vector<MarkdownBlock>& inlines) {
+  JSONTreeParser& parser, const irs::TrackedVector<MarkdownBlock>& inlines) {
   std::vector<std::pair<std::string_view, std::string_view>> attributes;
   for (const auto& element : inlines) {
     attributes.append_range(element.attributes);
@@ -1925,7 +1927,7 @@ std::string MdBlockFunctions::RenderMdBlocksToMarkdown(
   // as heading, paragraph, HR, heading. The fence at the bottom of a file is a
   // thematic break, not frontmatter, so the metadata came back as structural
   // noise and the round trip lost it entirely.
-  std::vector<MdBlockView> reordered;
+  irs::TrackedVector<MdBlockView> reordered;
   idx_t metadata_at = raw_children.size();
   for (idx_t i = 0; i < raw_children.size(); i++) {
     const auto type = raw_children[i].element_type;
@@ -2083,7 +2085,7 @@ void MdBlockFunctions::RegisterMdBlocksToSectionsFunction(
         std::string title;
         std::string content;
       };
-      std::vector<Section> sections;
+      irs::TrackedVector<Section> sections;
       markdown_utils::SectionIdCounts id_counts;
 
       for (idx_t row_idx = 0; row_idx < args.size(); row_idx++) {

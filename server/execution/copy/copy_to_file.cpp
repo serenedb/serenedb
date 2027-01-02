@@ -47,9 +47,11 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/sync/single_attempt.hpp"
@@ -123,7 +125,7 @@ class CopyDirectoryManager {
 
  private:
   absl::Mutex lock;
-  irs::containers::NodeHashMap<std::string, DirectoryEntry> directories;
+  irs::TrackedNodeHashMap<std::string, DirectoryEntry> directories;
 };
 
 class CopyOutputFileRegistry {
@@ -144,7 +146,8 @@ class CopyOutputFileRegistry {
     return *written_files[file_idx];
   }
 
-  const std::vector<std::unique_ptr<CopyToFileInfo>>& GetWrittenFiles() const {
+  const irs::TrackedVector<std::unique_ptr<CopyToFileInfo>>& GetWrittenFiles()
+    const {
     return written_files;
   }
 
@@ -153,7 +156,7 @@ class CopyOutputFileRegistry {
 
  private:
   const PhysicalCopyToFile& op;
-  std::vector<std::unique_ptr<CopyToFileInfo>> written_files;
+  irs::TrackedVector<std::unique_ptr<CopyToFileInfo>> written_files;
 };
 
 //===--------------------------------------------------------------------===//
@@ -277,7 +280,7 @@ struct FileStateHandle {
 
 struct PartitionFileRequest {
   PartitionFileRequest(PartitionFileOpenRequest open_request_p,
-                       std::vector<FileStateHandle> files_to_finalize_p)
+                       irs::TrackedVector<FileStateHandle> files_to_finalize_p)
     : open_request(std::move(open_request_p)),
       files_to_finalize(std::move(files_to_finalize_p)) {}
 
@@ -286,7 +289,7 @@ struct PartitionFileRequest {
   }
 
   PartitionFileOpenRequest open_request;
-  std::vector<FileStateHandle> files_to_finalize;
+  irs::TrackedVector<FileStateHandle> files_to_finalize;
 };
 
 template<typename FUNC>
@@ -623,7 +626,7 @@ struct PartitionWriteInfo {
 };
 
 struct PartitionFileStateReservation {
-  std::vector<FileStateHandle> files_to_finalize;
+  irs::TrackedVector<FileStateHandle> files_to_finalize;
   idx_t offset = 0;
 };
 
@@ -702,7 +705,8 @@ class PartitionWriteManager {
     const std::string& directory) ABSL_NO_THREAD_SAFETY_ANALYSIS;
   FileStateHandle TryTakeInactiveFileState(const std::vector<Value>& values)
     ABSL_LOCKS_EXCLUDED(lock);
-  std::vector<FileStateHandle> TakeOpenFileStates() ABSL_LOCKS_EXCLUDED(lock);
+  irs::TrackedVector<FileStateHandle> TakeOpenFileStates()
+    ABSL_LOCKS_EXCLUDED(lock);
 
  private:
   FileStateHandle TakeInactiveFileStateLocked(ActiveWriteIterator entry)
@@ -720,8 +724,8 @@ class PartitionWriteManager {
   //! directory
   vector_of_value_map_t<std::string> partition_directories
     ABSL_GUARDED_BY(lock);
-  irs::containers::FlatHashMap<std::string, std::vector<Value>>
-    directory_partitions ABSL_GUARDED_BY(lock);
+  irs::TrackedFlatHashMap<std::string, std::vector<Value>> directory_partitions
+    ABSL_GUARDED_BY(lock);
 
   friend class PartitionWriteLease;
 };
@@ -800,8 +804,8 @@ struct PartitionedCopyFlushAction {
   PartitionedCopyFlushActionType type =
     PartitionedCopyFlushActionType::DELAYED_COLLECTIONS;
   std::vector<Value> values;
-  std::vector<PartitionedCopyCollection> collections;
-  std::vector<std::unique_ptr<PartitionedCopyBatch>> batches;
+  irs::TrackedVector<PartitionedCopyCollection> collections;
+  irs::TrackedVector<std::unique_ptr<PartitionedCopyBatch>> batches;
   PartitionWriteLease write_lease;
 };
 
@@ -1047,12 +1051,13 @@ struct PartitionedCopyBatchState {
   }
 
  private:
-  std::vector<PartitionedCopyCollection> TakeDelayedCollections() {
+  irs::TrackedVector<PartitionedCopyCollection> TakeDelayedCollections() {
     D_ASSERT(mode == PartitionedCopyBatchMode::DELAYED);
     return std::move(collections);
   }
 
-  std::vector<std::unique_ptr<PartitionedCopyBatch>> TakePreparedBatches() {
+  irs::TrackedVector<std::unique_ptr<PartitionedCopyBatch>>
+  TakePreparedBatches() {
     D_ASSERT(mode == PartitionedCopyBatchMode::PREPARED);
     return std::move(batches);
   }
@@ -1060,8 +1065,8 @@ struct PartitionedCopyBatchState {
  private:
   std::optional<std::vector<Value>> values;
   PartitionWriteLease write_lease;
-  std::vector<PartitionedCopyCollection> collections;
-  std::vector<std::unique_ptr<PartitionedCopyBatch>> batches;
+  irs::TrackedVector<PartitionedCopyCollection> collections;
+  irs::TrackedVector<std::unique_ptr<PartitionedCopyBatch>> batches;
   idx_t count = 0;
   bool write_info_requested = false;
   PartitionedCopyBatchMode mode = PartitionedCopyBatchMode::BUFFERING;
@@ -1277,7 +1282,7 @@ class PartitionedCopyHashGroup {
   //! bin)
   ValidityMask partition_mask;
   //! Row sizes computed during MASK for byte-limited batches.
-  std::vector<idx_t> row_sizes;
+  irs::TrackedVector<idx_t> row_sizes;
 
   //! Lock for stage transitions and task assignment
   mutable absl::Mutex lock;
@@ -1306,7 +1311,7 @@ class PartitionedCopyHashGroup {
   ColumnDataScanState batch_scan_state ABSL_GUARDED_BY(lock);
   //! The batched data (set during BATCH stage), mapping from partition idx to
   //! batches (in order)
-  std::vector<std::unique_ptr<PartitionedCopyBatchState>> batch_states
+  irs::TrackedVector<std::unique_ptr<PartitionedCopyBatchState>> batch_states
     ABSL_GUARDED_BY(lock);
   //! Count of batched rows
   std::atomic<idx_t> batched;
@@ -1352,7 +1357,8 @@ class PartitionedCopyState {
   std::optional<PartitionedCopyTask> TryAssignTask();
   void ExecuteTask(ExecutionContext& execution_context,
                    const PartitionedCopyTask& task, InterruptState& interrupt);
-  std::vector<std::vector<Value>> FinishTask(const PartitionedCopyTask& task);
+  irs::TrackedVector<std::vector<Value>> FinishTask(
+    const PartitionedCopyTask& task);
 
  public:
   //! The PartitionedCopy that this state belongs to
@@ -1375,13 +1381,13 @@ class PartitionedCopyState {
   //! Sort management
   std::unique_ptr<GlobalSourceState> global_source_state;
   //! Per-hash-bin processing groups (populated by InitHashGroups)
-  std::vector<std::unique_ptr<PartitionedCopyHashGroup>> hash_groups;
+  irs::TrackedVector<std::unique_ptr<PartitionedCopyHashGroup>> hash_groups;
   //! The total number of blocks to process;
   idx_t total_blocks{0};
   //! The sorted list of (blocks, group_idx) pairs
-  std::vector<PartitionBlock> partition_blocks;
+  irs::TrackedVector<PartitionBlock> partition_blocks;
   //! The ordered set of active groups
-  std::vector<idx_t> active_groups ABSL_GUARDED_BY(lock);
+  irs::TrackedVector<idx_t> active_groups ABSL_GUARDED_BY(lock);
   //! The number of started tasks
   idx_t next_group ABSL_GUARDED_BY(lock) = 0;
   //! The number of local states
@@ -1453,7 +1459,7 @@ class PartitionedCopy : public StateWithBlockableTasks {
     PartitionedCopyCollection data);
   void FlushPreparedPartitionRun(
     const std::vector<Value>& values, PartitionWriteInfo& write_info,
-    std::vector<std::unique_ptr<PartitionedCopyBatch>> batches);
+    irs::TrackedVector<std::unique_ptr<PartitionedCopyBatch>> batches);
   void FlushPreparedPartitionBatch(const std::vector<Value>& values,
                                    PartitionWriteInfo& write_info,
                                    std::unique_ptr<PartitionedCopyBatch> batch);
@@ -1467,7 +1473,7 @@ class PartitionedCopy : public StateWithBlockableTasks {
   void TryFinalizePartitionWrite(const std::vector<Value>& values)
     ABSL_LOCKS_EXCLUDED(copy_gstate.lock);
   void FinalizeActiveWrites() ABSL_LOCKS_EXCLUDED(copy_gstate.lock);
-  void FinalizeFileStates(std::vector<FileStateHandle> files_to_finalize)
+  void FinalizeFileStates(irs::TrackedVector<FileStateHandle> files_to_finalize)
     ABSL_LOCKS_EXCLUDED(copy_gstate.lock);
 
  private:
@@ -1559,7 +1565,7 @@ class PartitionFileRequestBuilder {
 
  public:
   std::optional<PartitionFileRequest> Build();
-  std::vector<FileStateHandle> TakeFilesToFinalize();
+  irs::TrackedVector<FileStateHandle> TakeFilesToFinalize();
 
  private:
   PartitionDirectory BuildDirectory(std::string path) const;
@@ -1686,7 +1692,7 @@ void CheckDirectory(FileSystem& fs, const std::string& file_path,
     // instead of erasing them
     return;
   }
-  std::vector<std::string> file_list;
+  irs::TrackedVector<std::string> file_list;
   ListFilesOptions recursive;
   recursive.recursive = true;
   fs.ListFiles(
@@ -2112,8 +2118,9 @@ PartitionFileStateReservation PartitionWriteManager::ReserveFileState(
   return reservation;
 }
 
-std::vector<FileStateHandle> PartitionWriteManager::TakeOpenFileStates() {
-  std::vector<FileStateHandle> files_to_finalize;
+irs::TrackedVector<FileStateHandle>
+PartitionWriteManager::TakeOpenFileStates() {
+  irs::TrackedVector<FileStateHandle> files_to_finalize;
   {
     absl::MutexLock guard(lock);
     for (auto& entry : active_writes) {
@@ -2916,11 +2923,11 @@ void PartitionedCopyState::ExecuteTask(ExecutionContext& execution_context,
   }
 }
 
-std::vector<std::vector<Value>> PartitionedCopyState::FinishTask(
+irs::TrackedVector<std::vector<Value>> PartitionedCopyState::FinishTask(
   const PartitionedCopyTask& task) {
   const auto group_idx = task.group_idx;
   auto& finished_hash_group = hash_groups[group_idx];
-  std::vector<std::vector<Value>> partitions_to_finalize;
+  irs::TrackedVector<std::vector<Value>> partitions_to_finalize;
 
   bool hash_group_completed = false;
   if (task.stage == PartitionedCopyStage::FLUSH) {
@@ -3581,7 +3588,7 @@ std::optional<PartitionFileRequest> PartitionFileRequestBuilder::Build() {
                               std::move(reservation.files_to_finalize));
 }
 
-std::vector<FileStateHandle>
+irs::TrackedVector<FileStateHandle>
 PartitionFileRequestBuilder::TakeFilesToFinalize() {
   return std::move(reservation.files_to_finalize);
 }
@@ -3654,7 +3661,7 @@ std::unique_ptr<PartitionedCopyBatch> PartitionedCopy::PreparePartitionBatch(
 
 void PartitionedCopy::FlushPreparedPartitionRun(
   const std::vector<Value>& values, PartitionWriteInfo& write_info,
-  std::vector<std::unique_ptr<PartitionedCopyBatch>> batches) {
+  irs::TrackedVector<std::unique_ptr<PartitionedCopyBatch>> batches) {
   WithSerializedPartitionWriteRun(write_info, [&] {
     EnsureFreshPartitionFileForSortedRun(write_info, values);
     for (auto& batch : batches) {
@@ -3892,7 +3899,7 @@ void PartitionedCopy::FinalizeActiveWrites() {
 }
 
 void PartitionedCopy::FinalizeFileStates(
-  std::vector<FileStateHandle> files_to_finalize) {
+  irs::TrackedVector<FileStateHandle> files_to_finalize) {
   for (auto& file_state : files_to_finalize) {
     if (file_state) {
       copy_gstate.FinalizeFileState(std::move(file_state));

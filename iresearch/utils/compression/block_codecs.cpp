@@ -33,6 +33,7 @@
 #include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #define LZ4_STATIC_LINKING_ONLY
 #define LZ4F_STATIC_LINKING_ONLY
 #define LZ4_HC_STATIC_LINKING_ONLY
@@ -753,7 +754,7 @@ idx_t BlockCompressor::Lz4Block(std::span<const data_t> input, data_ptr_t dst,
   if (!lz4_state) {
     const idx_t size =
       high ? LZ4_STREAMHC_EXTSIZE : NumericCast<idx_t>(LZ4_sizeofState());
-    lz4_state = std::make_unique_for_overwrite<data_t[]>(size);
+    lz4_state = irs::MakeTrackedArrayForOverwrite<data_t>(size);
     const auto initialized =
       high ? static_cast<void*>(LZ4_initStreamHC(lz4_state.get(), size))
            : static_cast<void*>(LZ4_initStream(lz4_state.get(), size));
@@ -1306,7 +1307,7 @@ void BlockStreamEncoder::Lz4Stream(std::span<const data_t> input, bool finish,
       continue;
     }
     if (!lz4_pending) {
-      lz4_pending = std::make_unique_for_overwrite<data_t[]>(2 * LZ4_SLICE);
+      lz4_pending = irs::MakeTrackedArrayForOverwrite<data_t>(2 * LZ4_SLICE);
     }
     const auto pending = lz4_pending.get() + lz4_pending_half * LZ4_SLICE;
     const auto take =

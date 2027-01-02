@@ -26,15 +26,16 @@
 #include <array>
 #include <bit>
 #include <limits>
+#include <memory>
 #include <span>
 #include <utility>
-#include <vector>
 
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/compression/fsst_detail.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
 
@@ -215,9 +216,9 @@ struct Table {
 using Counters = detail::Counters<kCodeMax>;
 
 struct Sample {
-  std::vector<const uint8_t*> lines;
-  std::vector<size_t> lengths;
-  std::unique_ptr<uint8_t[]> buffer;
+  TrackedVector<const uint8_t*> lines;
+  TrackedVector<size_t> lengths;
+  TrackedArray<uint8_t> buffer;
 };
 
 Sample MakeSample(size_t n, const size_t* lengths,
@@ -232,7 +233,7 @@ Sample MakeSample(size_t n, const size_t* lengths,
     sample.lengths.assign(lengths, lengths + n);
     return sample;
   }
-  sample.buffer = std::make_unique_for_overwrite<uint8_t[]>(kSampleMax);
+  sample.buffer = MakeTrackedArrayForOverwrite<uint8_t>(kSampleMax);
   uint8_t* buf = sample.buffer.get();
   const uint8_t* const lim = buf + kSampleTarget;
   uint64_t rnd = NextRandom(4637947);
@@ -1028,7 +1029,7 @@ size_t Compress512(const Encoder& encoder, size_t n, const size_t* lengths,
   in_bytes = std::min<size_t>(in_bytes, kStageIn) + sizeof(uint64_t);
   out_bytes = std::min<size_t>(out_bytes, kStageOut);
   const auto stage =
-    std::make_unique_for_overwrite<uint8_t[]>(in_bytes + out_bytes);
+    MakeTrackedArrayForOverwrite<uint8_t>(in_bytes + out_bytes);
   const uint8_t* const begin = out;
   size_t done = 0;
   while (done < n) {

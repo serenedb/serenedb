@@ -72,6 +72,23 @@ TEST(memory_stream_test, reads_and_writes_share_position) {
   ASSERT_EQ(stream.Read<uint32_t>(), 7);
 }
 
+TEST(memory_stream_test, zero_length_reads_need_no_buffer) {
+  std::array<uint8_t, 1> bytes{42};
+  duckdb::MemoryStream stream{bytes.data(), bytes.size()};
+  duckdb::MemoryReader reader{bytes};
+  const auto check = [](auto& input) {
+    input.ReadData(nullptr, 0);
+    uint8_t value;
+    input.ReadData(&value, 1);
+    ASSERT_EQ(value, 42);
+    input.ReadData(nullptr, 0);
+  };
+  check(stream);
+  check(reader);
+  ASSERT_EQ(stream.GetPosition(), bytes.size());
+  ASSERT_EQ(reader.Position(), bytes.size());
+}
+
 TEST(memory_stream_test, borrowed_buffer_has_fixed_capacity) {
   std::array<uint8_t, 16> buffer;
   duckdb::MemoryStream stream{buffer.data(), buffer.size()};

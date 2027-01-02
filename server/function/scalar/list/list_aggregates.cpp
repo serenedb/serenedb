@@ -21,6 +21,7 @@
 #include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/list.hpp"
 #include "server/catalog/builtin.hpp"
@@ -334,11 +335,11 @@ void ListAggregateFunction(DataChunk& args, ExpressionState& state,
 
   // state_buffer holds the state for each list of this chunk
   const idx_t size = aggr.Function().GetStateSize(aggr.BindInfo().get());
-  auto state_buffer = std::make_unique_for_overwrite<data_t[]>(size * count);
+  irs::ScratchVector<data_t> state_buffer(size * count);
 
   // state vector for initialize and finalize
   Vector state_vector(LogicalType::POINTER, count);
-  SetStateAddresses(state_vector, state_buffer.get(), size, count);
+  SetStateAddresses(state_vector, state_buffer.data(), size, count);
   const AggregateStates owned_states(aggr.Function(), aggr.BindInfo().get(),
                                      state_vector, count, allocator);
   local_state.elements.Update(

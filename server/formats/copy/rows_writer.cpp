@@ -23,6 +23,7 @@
 #include <span>
 
 #include "iresearch/io/files/compressed_file_system.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/formats/copy/file_writer.hpp"
@@ -71,13 +72,13 @@ struct CopyRowsBatch final : public PreparedBatchData {
   std::unique_ptr<ColumnDataCollection> document;
   bool rows = false;
   idx_t row_count = 0;
-  std::vector<std::unique_ptr<AsyncWritePayload>> payloads;
+  irs::TrackedVector<std::unique_ptr<AsyncWritePayload>> payloads;
   std::unique_ptr<CompressedPiece> piece;
 };
 
-std::vector<std::span<const data_t>> Spans(const message::Chain& chain,
-                                           size_t skip) {
-  std::vector<std::span<const data_t>> spans;
+irs::TrackedVector<std::span<const data_t>> Spans(const message::Chain& chain,
+                                                  size_t skip) {
+  irs::TrackedVector<std::span<const data_t>> spans;
   for (auto* chunk = chain.head; chunk; chunk = chunk->Next()) {
     const auto data = chunk->Data(chunk->GetBegin(), chunk->GetEnd());
     const auto dropped = std::min(skip, data.size());
@@ -89,9 +90,9 @@ std::vector<std::span<const data_t>> Spans(const message::Chain& chain,
   return spans;
 }
 
-std::string Join(const std::optional<TextEncoding>& encoding,
-                 std::span<const std::span<const data_t>> spans) {
-  std::string joined;
+irs::TrackedString Join(const std::optional<TextEncoding>& encoding,
+                        std::span<const std::span<const data_t>> spans) {
+  irs::TrackedString joined;
   if (!encoding) {
     for (const auto& span : spans) {
       joined.append(const_char_ptr_cast(span.data()), span.size());

@@ -23,7 +23,7 @@
 #include <memory>
 #include <string>
 
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "server/catalog/oid.hpp"
 #include "server/function/table_function.hpp"
 #include "server/remote/iceberg/catalog/manifests.hpp"
@@ -58,7 +58,7 @@ struct IcebergScanInfo : public TableFunctionInfo {
   std::shared_ptr<const sdb::catalog::RemoteObject> table;
   sdb::catalog::Oid server = 0;
   const sdb::remote::IcebergPending* pending = nullptr;
-  irs::containers::FlatHashSet<std::string> only_files;
+  irs::TrackedFlatHashSet<std::string> only_files;
 };
 
 }  // namespace duckdb

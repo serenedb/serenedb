@@ -35,6 +35,7 @@
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/distance/vector_kernels.hpp"
 #include "iresearch/utils/math/blas.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs {
@@ -70,12 +71,12 @@ float& MatAt(float* a, int lda, int i, int j) noexcept {
 void MatrixQr(int m, int n, float* a) {
   SDB_ASSERT(m >= n);
   const int lda = m;
-  std::vector<float> tau(n, 0.0f);
-  std::vector<float> vp;
-  std::vector<float> g(static_cast<size_t>(kQrBlock) * kQrBlock);
-  std::vector<float> t(static_cast<size_t>(kQrBlock) * kQrBlock);
-  std::vector<float> w;
-  std::vector<float> tw;
+  TrackedVector<float> tau(n, 0.0f);
+  TrackedVector<float> vp;
+  TrackedVector<float> g(static_cast<size_t>(kQrBlock) * kQrBlock);
+  TrackedVector<float> t(static_cast<size_t>(kQrBlock) * kQrBlock);
+  TrackedVector<float> w;
+  TrackedVector<float> tw;
   const auto build_vt = [&](int kb, int ib) {
     const int rows = m - kb;
     vp.assign(static_cast<size_t>(rows) * ib, 0.0f);
@@ -150,7 +151,7 @@ void MatrixQr(int m, int n, float* a) {
            1.0f, c, lda);
     }
   }
-  std::vector<float> q(static_cast<size_t>(m) * n, 0.0f);
+  TrackedVector<float> q(static_cast<size_t>(m) * n, 0.0f);
   for (int j = 0; j < n; ++j) {
     q[j + static_cast<size_t>(j) * m] = 1.0f;
   }
@@ -207,18 +208,18 @@ bool UsesSuperKMeans(VectorMetric metric, size_t n, uint32_t k, uint32_t d,
   return SuperKMeansGate(d, k, kSuperKMeansMinK);
 }
 
-std::vector<float> MakeRotation(uint32_t d, uint32_t seed) {
-  std::vector<float> rotation(size_t{d} * d);
+TrackedVector<float> MakeRotation(uint32_t d, uint32_t seed) {
+  TrackedVector<float> rotation(size_t{d} * d);
   RandomNormal(rotation, static_cast<int32_t>(seed));
   MatrixQr(static_cast<int>(d), static_cast<int>(d), rotation.data());
   return rotation;
 }
 
-std::vector<float> TrainPcaRotation(const float* data, size_t n, uint32_t d) {
+TrackedVector<float> TrainPcaRotation(const float* data, size_t n, uint32_t d) {
   SDB_ASSERT(d);
   SDB_ASSERT(n != 0);
   const auto dim = static_cast<int>(d);
-  std::vector<double> mean(d);
+  TrackedVector<double> mean(d);
   for (size_t i = 0; i < n; ++i) {
     for (uint32_t j = 0; j < d; ++j) {
       mean[j] += data[i * d + j];
@@ -228,7 +229,7 @@ std::vector<float> TrainPcaRotation(const float* data, size_t n, uint32_t d) {
   for (auto& m : mean) {
     m *= inv_n;
   }
-  std::vector<float> cov(size_t{d} * d);
+  TrackedVector<float> cov(size_t{d} * d);
   const int rows = static_cast<int>(n);
   const auto alpha = static_cast<float>(inv_n);
   const float beta = 0.f;
@@ -238,16 +239,16 @@ std::vector<float> TrainPcaRotation(const float* data, size_t n, uint32_t d) {
       cov[size_t{c} * d + r] -= static_cast<float>(mean[r] * mean[c]);
     }
   }
-  std::vector<float> eigenvalues(d);
+  TrackedVector<float> eigenvalues(d);
   int info = 0;
   int lwork = 1 + 6 * dim + 2 * dim * dim;
   int liwork = 3 + 5 * dim;
-  std::vector<float> work(static_cast<size_t>(lwork));
-  std::vector<int> iwork(static_cast<size_t>(liwork));
+  TrackedVector<float> work(static_cast<size_t>(lwork));
+  TrackedVector<int> iwork(static_cast<size_t>(liwork));
   ssyevd_("V", "U", &dim, cov.data(), &dim, eigenvalues.data(), work.data(),
           &lwork, iwork.data(), &liwork, &info);
   SDB_ENSURE(info == 0, "ssyevd failed: ", info);
-  std::vector<float> rotation(size_t{d} * d);
+  TrackedVector<float> rotation(size_t{d} * d);
   for (uint32_t i = 0; i < d; ++i) {
     std::copy_n(cov.data() + size_t{d - 1 - i} * d, d,
                 rotation.data() + size_t{i} * d);
@@ -283,7 +284,7 @@ auto TrainablePredicate(size_t d) {
 }  // namespace
 
 std::span<const float> TrainableRows(std::span<const float> rows, size_t d,
-                                     std::vector<float>& kept) {
+                                     TrackedVector<float>& kept) {
   const auto trainable = TrainablePredicate(d);
   const size_t n = rows.size() / d;
   size_t i = 0;
@@ -325,10 +326,11 @@ void KeepTrainableRows(ScratchVector<float>& rows, size_t d) {
   }
 }
 
-std::vector<float> TrainCentroids(VectorMetric metric, const float* data,
-                                  size_t n, uint32_t k, uint32_t d,
-                                  uint32_t seed, uint32_t niter, uint32_t nredo,
-                                  ClusteringAlgo algo, const float* rotation) {
+TrackedVector<float> TrainCentroids(VectorMetric metric, const float* data,
+                                    size_t n, uint32_t k, uint32_t d,
+                                    uint32_t seed, uint32_t niter,
+                                    uint32_t nredo, ClusteringAlgo algo,
+                                    const float* rotation) {
   if (n == 0 || k == 0) {
     return {};
   }
@@ -368,7 +370,7 @@ uint32_t NearestCentroidT(const float* v, const float* centroids, uint32_t k,
 
 template<VectorMetric Metric>
 void AssignNearestT(const float* data, size_t n, const float* centroids,
-                    uint32_t k, uint32_t d, std::vector<uint32_t>& out) {
+                    uint32_t k, uint32_t d, TrackedVector<uint32_t>& out) {
   const size_t base = out.size();
   out.resize(base + n);
   if (n == 0) {
@@ -379,8 +381,8 @@ void AssignNearestT(const float* data, size_t n, const float* centroids,
       out[base + i] = NearestCentroidT<Metric>(data + i * d, centroids, k, d);
     }
   } else {
-    std::vector<int64_t> indexes(n);
-    std::vector<float> distances(n);
+    TrackedVector<int64_t> indexes(n);
+    TrackedVector<float> distances(n);
     if constexpr (Metric == VectorMetric::InnerProduct ||
                   Metric == VectorMetric::Cosine) {
       NearestIP(data, n, centroids, k, d, distances.data(), indexes.data());
@@ -395,7 +397,7 @@ void AssignNearestT(const float* data, size_t n, const float* centroids,
 
 void AssignNearest(VectorMetric metric, const float* data, size_t n,
                    const float* centroids, uint32_t k, uint32_t d,
-                   std::vector<uint32_t>& out) {
+                   TrackedVector<uint32_t>& out) {
   Resolve(metric, [&]<VectorMetric Metric> {
     AssignNearestT<Metric>(data, n, centroids, k, d, out);
   });
@@ -416,22 +418,22 @@ void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
     absl::c_fill(ids, 0);
     return;
   }
-  std::vector<uint32_t> assign;
+  TrackedVector<uint32_t> assign;
   AssignNearest(metric, data.data(), n, centroids.data(),
                 static_cast<uint32_t>(k), static_cast<uint32_t>(d), assign);
 
-  std::vector<size_t> cursor(k, 0);
+  TrackedVector<size_t> cursor(k, 0);
   for (const uint32_t a : assign) {
     ++cursor[a];
   }
   std::exclusive_scan(cursor.begin(), cursor.end(), cursor.begin(), size_t{0});
 
-  std::vector<size_t> pos(n);
+  TrackedVector<size_t> pos(n);
   for (size_t i = 0; i < n; ++i) {
     pos[i] = cursor[assign[i]]++;
   }
 
-  std::vector<size_t> old_perm;
+  TrackedVector<size_t> old_perm;
   if (!perm.empty()) {
     old_perm.assign(perm.begin(), perm.end());
   }
@@ -448,9 +450,9 @@ void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
   }
 
   const size_t row_bytes = d * sizeof(float);
-  std::vector<uint8_t> moved(n, 0);
-  std::vector<float> hold(d);
-  std::vector<float> spill(d);
+  TrackedVector<uint8_t> moved(n, 0);
+  TrackedVector<float> hold(d);
+  TrackedVector<float> spill(d);
   for (size_t i = 0; i < n; ++i) {
     if (moved[i] != 0) {
       continue;

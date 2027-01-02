@@ -46,6 +46,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/immutable_strings.hpp"
@@ -140,14 +141,14 @@ uint64_t DecodedEstimate(const SegmentView& segment, field_id column) {
   return FixedRows(reader->Type()) ? fixed : fixed + StoredBytes(*reader);
 }
 
-std::vector<uint64_t> SourceRowGroupStarts(const MergeSource& source,
-                                           uint64_t row_group_size) {
+TrackedVector<uint64_t> SourceRowGroupStarts(const MergeSource& source,
+                                             uint64_t row_group_size) {
   if (const auto recorded = source.col_reader->RowGroupStarts();
       !recorded.empty()) {
     return {recorded.begin(), recorded.end()};
   }
   const uint64_t docs = source.reader->Docs();
-  std::vector<uint64_t> starts;
+  TrackedVector<uint64_t> starts;
   starts.reserve(docs == 0 ? 0 : (docs - 1) / row_group_size + 1);
   for (uint64_t start = 0; start < docs; start += row_group_size) {
     starts.push_back(start);
@@ -163,7 +164,7 @@ std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(
   const auto ordered = OrderedColumns(sources, field_options);
   std::vector<std::unique_ptr<ColumnReader>> columns;
   columns.reserve(ordered.size());
-  std::vector<HotColumnPart> parts(sources.size());
+  TrackedVector<HotColumnPart> parts(sources.size());
   for (const auto& [id, first_col] : ordered) {
     for (size_t i = 0; i < sources.size(); ++i) {
       const auto& s = sources[i];
@@ -406,7 +407,7 @@ struct ColumnMerger::OrderedInput {
   uint32_t step;
   const duckdb::Vector* batch = nullptr;
   const duckdb::sel_t* rows = nullptr;
-  std::vector<duckdb::sel_t> kept;
+  TrackedVector<duckdb::sel_t> kept;
   duckdb::SelectionVector pending_sel;
   uint64_t valued = 0;
   uint64_t live = 0;
@@ -666,10 +667,10 @@ class ColumnMerger::OrderedCursor final : public Cursor {
   field_id _column;
   const duckdb::LogicalType& _type;
   MergeOrder::InputIds _inputs;
-  std::vector<uint64_t> _live;
-  std::vector<uint64_t> _last;
-  std::vector<std::unique_ptr<OrderedInput>> _cursors;
-  std::vector<uint32_t> _active;
+  TrackedVector<uint64_t> _live;
+  TrackedVector<uint64_t> _last;
+  TrackedVector<std::unique_ptr<OrderedInput>> _cursors;
+  TrackedVector<uint32_t> _active;
   ColumnReader::VectorScratch _staging;
   std::optional<duckdb::Vector> _owned;
   std::optional<duckdb::Vector> _result;
@@ -862,7 +863,7 @@ class ColumnMerger::Copier {
   ColumnWriter* _cw;
   ReadContext _ctx;
   ColumnSource _from;
-  std::vector<uint64_t> _starts;
+  TrackedVector<uint64_t> _starts;
   uint64_t _at;
   size_t _next = 0;
 };
@@ -971,7 +972,7 @@ ColumnMerger::ColumnMerger(std::span<const MergeSource> sources,
   if (_ids.empty()) {
     return;
   }
-  _kept_rows = std::make_unique<KeptRows[]>(sources.size());
+  _kept_rows = MakeTrackedArray<KeptRows>(sources.size());
 }
 
 uint64_t ColumnMerger::StoredBytes(field_id column) const {

@@ -28,6 +28,7 @@
 #include "iresearch/search/ann/batch.hpp"
 #include "iresearch/search/filters/vector_options.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 
 namespace irs::ann {
 
@@ -50,10 +51,10 @@ class MaxSimCandidates {
 
  private:
   BatchCollectors _tokens;
-  irs::containers::FlatHashMap<doc_id_t, score_t> _best;
-  irs::containers::FlatHashMap<doc_id_t, score_t> _excess;
-  std::vector<MaxSimBound> _bounds;
-  std::vector<size_t> _group_first;
+  TrackedFlatHashMap<doc_id_t, score_t> _best;
+  TrackedFlatHashMap<doc_id_t, score_t> _excess;
+  TrackedVector<MaxSimBound> _bounds;
+  TrackedVector<size_t> _group_first;
 };
 
 }  // namespace irs::ann

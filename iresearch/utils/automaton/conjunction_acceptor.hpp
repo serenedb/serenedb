@@ -28,14 +28,13 @@
 #include <span>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 #include "iresearch/utils/automaton/lazy_automaton.hpp"
 #include "iresearch/utils/automaton/levenshtein_acceptor.hpp"
 #include "iresearch/utils/automaton/ranged_automaton.hpp"
 #include "iresearch/utils/automaton/regexp_acceptor.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "iresearch/utils/string/text_unit.hpp"
@@ -101,7 +100,7 @@ class RegexpConjunction : public PatternConjunction,
  private:
   State InternLocked(const Parts& parts) const;
 
-  mutable containers::FlatHashMap<Parts, Row*> _rows;
+  mutable TrackedFlatHashMap<Parts, Row*> _rows;
 };
 
 struct FuzzyConjunctionRow : LazyRow {
@@ -226,7 +225,7 @@ class FuzzyConjunctionOf final : public FuzzyConjunction {
   State InternLocked(const Parts& parts, const AcceptorState& state) const;
 
   std::shared_ptr<const A> _fuzzy;
-  mutable containers::FlatHashMap<Key, Row*> _rows;
+  mutable TrackedFlatHashMap<Key, Row*> _rows;
 };
 
 template<typename F>

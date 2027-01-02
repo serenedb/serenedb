@@ -232,7 +232,7 @@ struct JSONTableInOutLocalState : LocalTableFunctionState {
   idx_t input_row = 0;
 
   idx_t total_count{0};
-  std::vector<JSONTableInOutRecursionNode> recursion_nodes;
+  irs::TrackedVector<JSONTableInOutRecursionNode> recursion_nodes;
 };
 
 static std::unique_ptr<LocalTableFunctionState> JSONTableInOutInitLocal(

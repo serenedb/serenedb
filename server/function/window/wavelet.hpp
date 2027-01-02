@@ -32,6 +32,8 @@
 #include "iresearch/utils/containers/wavelet_matrix.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/function/aggregate/executor.hpp"
 
 namespace duckdb {
@@ -74,8 +76,9 @@ class WindowWavelet {
     return count;
   }
 
-  void Allocate(const idx_t count, const idx_t max_value) {
-    matrix = irs::WaveletMatrix(count, std::bit_width(max_value));
+  void Allocate(const idx_t count, const idx_t max_value,
+                const Allocator& allocator) {
+    matrix = irs::WaveletMatrix(count, std::bit_width(max_value), allocator);
     chunk_zeros.resize(irs::math::DivCeil64(count, kBuildChunk));
   }
 
@@ -131,7 +134,7 @@ class WindowWavelet {
   static idx_t LevelStep(const idx_t level) { return 3 * level; }
 
   SharedSteps steps;
-  std::vector<idx_t> chunk_zeros;
+  irs::TrackedVector<idx_t> chunk_zeros;
 };
 
 }  // namespace duckdb

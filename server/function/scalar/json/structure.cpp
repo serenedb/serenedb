@@ -18,6 +18,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/formats/json/reader_options.hpp"
 #include "server/function/scalar/json/executors.hpp"
@@ -51,7 +52,7 @@ JSONStructureNode::JSONStructureNode(const std::string_view key)
   : key(std::make_unique<std::string>(key)) {}
 
 static void DetachChildren(JSONStructureNode& node,
-                           std::vector<JSONStructureNode>& pending) {
+                           irs::TrackedVector<JSONStructureNode>& pending) {
   for (auto& description : node.descriptions) {
     pending.append_range(std::views::as_rvalue(description.children));
     description.children.clear();
@@ -66,7 +67,7 @@ JSONStructureNode::~JSONStructureNode() {
   if (leaf) {
     return;
   }
-  std::vector<JSONStructureNode> pending;
+  irs::TrackedVector<JSONStructureNode> pending;
   DetachChildren(*this, pending);
   while (!pending.empty()) {
     auto node = std::move(pending.back());

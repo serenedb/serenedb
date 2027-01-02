@@ -25,8 +25,9 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <vector>
 
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/key_columns.hpp"
 #include "iresearch/utils/sort/key_plan.hpp"
 #include "iresearch/utils/sort/keys.hpp"
@@ -36,8 +37,7 @@ namespace irs {
 
 class SortedRuns {
  public:
-  SortedRuns(KeyColumns& keys, size_t rows)
-    : _keys{keys}, _order{std::make_unique_for_overwrite<uint32_t[]>(rows)} {}
+  SortedRuns(KeyColumns& keys, size_t rows) : _keys{keys}, _order(rows) {}
 
   SortedRuns(const SortedRuns&) = delete;
   SortedRuns& operator=(const SortedRuns&) = delete;
@@ -89,8 +89,8 @@ class SortedRuns {
   };
 
   KeyColumns& _keys;
-  std::unique_ptr<uint32_t[]> _order;
-  std::vector<size_t> _ends;
+  irs::ScratchVector<uint32_t> _order;
+  TrackedVector<size_t> _ends;
   std::optional<Merging> _merging;
 };
 

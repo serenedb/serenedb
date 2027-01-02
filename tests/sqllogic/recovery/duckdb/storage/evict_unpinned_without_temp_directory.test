@@ -18,13 +18,13 @@ statement ok
 CREATE TABLE t AS SELECT range::INT AS a, repeat('y', 80000) AS s FROM range(400);
 
 # Eviction fails because temp_directory is not set; unpinned overflow strings must not be dropped from the queue
-# serened's memory_limit caps the memory that queries reserve (docs/reference/settings.md), which the table's rows aren't, so the lower limit has nothing to evict
+# serened counts the rows of the table until they are written out, so the lower limit has to hold them
 statement ok
-SET GLOBAL memory_limit = '10MB';
+SET GLOBAL memory_limit = '40MB';
 
 # User configures temp_directory as advised
 statement ok
 SET temp_directory = '${__TEST_DIR__}/evict_unpinned_tmp.tmp';
 
 statement ok
-SET GLOBAL memory_limit = '10MB';
+SET GLOBAL memory_limit = '40MB';

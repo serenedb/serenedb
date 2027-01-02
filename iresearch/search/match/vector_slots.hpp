@@ -32,7 +32,6 @@
 #include <span>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/ann_entries.hpp"
@@ -58,6 +57,7 @@
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/attribute_provider.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
@@ -403,10 +403,10 @@ class RawVectorReader {
   irs::BlockWindow _win{};
   IvfVectorReader _vreader;
   const ColumnReader* _column;
-  std::vector<byte_type> _buf;
+  TrackedVector<byte_type> _buf;
   VectorDistanceFn _dist = nullptr;
-  std::vector<float> _query;
-  std::vector<float> _best;
+  TrackedVector<float> _query;
+  TrackedVector<float> _best;
   const AnnEntries* _entries = nullptr;
   uint64_t _d;
   bool _in_memory;
@@ -537,7 +537,7 @@ class ClusterScorer {
   }
 
   std::span<QuantizerReader* const> _readers;
-  std::vector<score_t> _cache;
+  TrackedVector<score_t> _cache;
   uint32_t _group = 0;
   uint32_t _lane = 0;
   uint32_t _end = 0;

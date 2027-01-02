@@ -41,6 +41,7 @@
 
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/border.hpp"
 #include "iresearch/utils/sort/key_plan.hpp"
 #include "iresearch/utils/sort/key_sorter.hpp"
@@ -2028,8 +2029,8 @@ TEST(OrderingTest, EqualRowsAreSharedOutBetweenTheRoundsOfAMerge) {
 using Border = irs::ordering::Border<WordRow>;
 using Sample = irs::ordering::Sample<WordRow>;
 
-std::vector<Border> BordersOf(const PagedRuns& runs, size_t parts,
-                              size_t step) {
+irs::TrackedVector<Border> BordersOf(const PagedRuns& runs, size_t parts,
+                                     size_t step) {
   std::vector<Sample> samples;
   for (size_t run = 0; run < runs.Inputs(); ++run) {
     for (size_t row = run % step; row < runs.Size(run); row += step) {

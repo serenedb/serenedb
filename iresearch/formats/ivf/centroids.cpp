@@ -26,7 +26,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <deque>
 #include <functional>
 #include <limits>
 #include <utility>
@@ -43,6 +42,7 @@
 #include "iresearch/utils/math/blas.hpp"
 #include "iresearch/utils/math/shuffle.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 
 namespace irs {
@@ -52,7 +52,7 @@ constexpr size_t kTileQueries = 4;
 constexpr size_t kTileWork = size_t{1} << 16;
 
 void SquaredNorms(std::span<const float> rows, size_t d,
-                  std::vector<float>& out) {
+                  TrackedVector<float>& out) {
   out.resize(rows.size() / d);
   NormsL2Sqr(rows.data(), out.size(), d, out.data());
 }
@@ -141,7 +141,7 @@ ScratchVector<float> GatherTrainingSample(const ColumnReader& vector_column,
   if (n_seg <= 1 || n_train * kSampleSegmentOversample >= rows) {
     batches.Read(0, rows, keep);
   } else {
-    std::vector<size_t> order(n_seg);
+    TrackedVector<size_t> order(n_seg);
     absl::c_iota(order, size_t{0});
     absl::random_internal::pcg32_oneseq_engine seg_rng{seed};
     Shuffle<size_t>(order, seg_rng);
@@ -176,7 +176,7 @@ struct BuildSettings {
   }
 };
 
-size_t RemoveEmptyCentroids(std::vector<float>& centroids,
+size_t RemoveEmptyCentroids(TrackedVector<float>& centroids,
                             std::span<size_t> ids, size_t d) {
   size_t kept = 0;
   size_t prev = std::numeric_limits<size_t>::max();
@@ -220,9 +220,9 @@ void ForEachGroup(std::span<const size_t> ids, size_t n_groups, Fn&& fn) {
   }
 }
 
-void Build(std::vector<CentroidsBuilder::Node>& nodes, std::span<float> data,
+void Build(TrackedVector<CentroidsBuilder::Node>& nodes, std::span<float> data,
            size_t d, std::span<size_t> ids, const BuildSettings& settings) {
-  std::vector<float> rotation;
+  TrackedVector<float> rotation;
   const auto rotation_for = [&](size_t n, size_t k) -> const float* {
     if (!UsesSuperKMeans(settings.metric, n, static_cast<uint32_t>(k),
                          static_cast<uint32_t>(d))) {
@@ -238,7 +238,7 @@ void Build(std::vector<CentroidsBuilder::Node>& nodes, std::span<float> data,
     std::span<float> sample;
     std::span<size_t> ids;
   };
-  std::deque<CentroidsEntry> centroids_build = {CentroidsEntry{
+  TrackedDeque<CentroidsEntry> centroids_build = {CentroidsEntry{
     .parent = std::numeric_limits<size_t>::max(),
     .sample = data,
     .ids = ids,
@@ -315,12 +315,12 @@ void Build(std::vector<CentroidsBuilder::Node>& nodes, std::span<float> data,
 
 }  // namespace
 
-std::vector<CentroidsNode> CentroidsNode::Deserialize(
+TrackedVector<CentroidsNode> CentroidsNode::Deserialize(
   duckdb::InputFileReader& in, size_t level, size_t d,
   std::span<const size_t> starts, std::span<const size_t> sizes) {
   SDB_ASSERT(starts.size() == sizes.size());
   const auto layout = LayerLayout::Read(in, d);
-  std::vector<CentroidsNode> nodes;
+  TrackedVector<CentroidsNode> nodes;
   nodes.reserve(starts.size());
   for (auto&& [start, size] : std::views::zip(starts, sizes)) {
     CentroidsNode node{level, d};
@@ -347,14 +347,14 @@ std::vector<CentroidsNode> CentroidsNode::Deserialize(
   return nodes;
 }
 
-std::vector<CentroidsNodeView> CentroidsNode::ReadLayer(
+TrackedVector<CentroidsNodeView> CentroidsNode::ReadLayer(
   duckdb::InputFileReader& in, size_t level, size_t d,
   std::span<const size_t> starts, std::span<const size_t> sizes,
   LayerBuffers& bufs, size_t& n_total) {
   SDB_ASSERT(starts.size() == sizes.size());
   const auto layout = LayerLayout::Read(in, d);
   n_total = layout.n_total;
-  std::vector<CentroidsNodeView> nodes;
+  TrackedVector<CentroidsNodeView> nodes;
   nodes.reserve(starts.size());
   const auto& file = *in.File();
   if (!file.IsMapped()) {
@@ -461,8 +461,8 @@ const CentroidsNode& CentroidsTree::Root() const {
 
 void CentroidsTree::Search(std::span<const float> query,
                            duckdb::InputFileReader& in, uint32_t nprobe,
-                           std::vector<uint32_t>& out_ids,
-                           std::vector<float>* out_centroids,
+                           TrackedVector<uint32_t>& out_ids,
+                           TrackedVector<float>* out_centroids,
                            uint32_t beam) const {
   BatchRoutes routes;
   SearchBatch(query, in, nprobe, beam, routes);
@@ -511,26 +511,26 @@ void CentroidsTree::SearchBatch(std::span<const float> queries,
     size_t count;
     uint32_t query;
   };
-  std::vector<CentroidsNodeView> nodes{CentroidsNodeView{
+  TrackedVector<CentroidsNodeView> nodes{CentroidsNodeView{
     .centroids = std::span<const float>{root.centroids},
     .child_offsets = std::span<const size_t>{root.child_offsets},
     .base = 0,
     .size = root.size}};
-  std::vector<std::vector<uint32_t>> node_queries(1);
+  TrackedVector<TrackedVector<uint32_t>> node_queries(1);
   node_queries[0].resize(count);
   absl::c_iota(node_queries[0], 0);
-  std::vector<std::vector<CentroidsNode::Candidate>> leaves(count);
-  std::vector<std::vector<Scored>> scored(count);
-  std::vector<Selected> selected;
+  TrackedVector<TrackedVector<CentroidsNode::Candidate>> leaves(count);
+  TrackedVector<TrackedVector<Scored>> scored(count);
+  TrackedVector<Selected> selected;
   size_t layer_base = 0;
   size_t layer_total = root.size;
   const auto by_dist_desc = [](const auto& l, const auto& r) {
     return l.dist > r.dist;
   };
-  std::vector<float> query_norms;
-  std::vector<float> gathered;
-  std::vector<float> centroid_norms;
-  std::vector<float> dots;
+  TrackedVector<float> query_norms;
+  TrackedVector<float> gathered;
+  TrackedVector<float> centroid_norms;
+  TrackedVector<float> dots;
   if (_meta.metric != VectorMetric::L1 && count >= kTileQueries) {
     SquaredNorms(queries, d, query_norms);
   }
@@ -607,8 +607,8 @@ void CentroidsTree::SearchBatch(std::span<const float> queries,
       absl::c_sort(selected, [](const Selected& l, const Selected& r) {
         return std::tie(l.start, l.query) < std::tie(r.start, r.query);
       });
-      std::vector<size_t> starts;
-      std::vector<size_t> sizes;
+      TrackedVector<size_t> starts;
+      TrackedVector<size_t> sizes;
       node_queries.clear();
       for (const auto& s : selected) {
         if (starts.empty() || starts.back() != s.start) {
@@ -649,7 +649,7 @@ void CentroidsBuilder::BuildTree(std::span<float> sample, size_t leaf_size,
     .niter = kClusterIters,
   };
   const size_t n = sample.size() / _d;
-  std::vector<size_t> ids(n);
+  TrackedVector<size_t> ids(n);
   if (_metric == VectorMetric::Cosine) {
     NormalizeRows(sample.data(), n, _d);
   }
@@ -699,7 +699,7 @@ CentroidsBuilder CentroidsBuilder::Create(const ColumnReader& vector_column,
 }
 
 CentroidsBuilder CentroidsBuilder::CreateFromSample(
-  std::vector<float> sample, uint32_t d, VectorMetric metric,
+  TrackedVector<float> sample, uint32_t d, VectorMetric metric,
   const CentroidsBuildParams& params) {
   SDB_ASSERT(params.posting_size > 0);
   return BuildFromSample(sample, d, metric, params.posting_size,
@@ -712,7 +712,7 @@ IvfMeta CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
     return meta;
   }
 
-  std::vector<size_t> depth(_nodes.size(), 0);
+  TrackedVector<size_t> depth(_nodes.size(), 0);
   for (size_t j = 0; j < _nodes.size(); ++j) {
     SDB_ASSERT(_nodes[j].children.size() == _nodes[j].Rows(_d));
     for (const size_t child : _nodes[j].children) {
@@ -728,7 +728,7 @@ IvfMeta CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
     size_t last;
     size_t rows;
   };
-  std::vector<Layer> layers;
+  TrackedVector<Layer> layers;
   for (size_t first = 0; first < _nodes.size();) {
     Layer layer{.first = first, .last = first, .rows = 0};
     while (layer.last < _nodes.size() && depth[layer.last] == depth[first]) {
@@ -740,7 +740,7 @@ IvfMeta CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
   }
 
   meta.level = static_cast<uint32_t>(layers.size() - 1);
-  std::vector<size_t> offsets;
+  TrackedVector<size_t> offsets;
   for (size_t p = 0; p < layers.size(); ++p) {
     if (p == 1) {
       meta.size = out.Position() - meta.offset;

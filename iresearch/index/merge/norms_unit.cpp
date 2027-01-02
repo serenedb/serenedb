@@ -29,7 +29,6 @@
 #include <span>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 #include "iresearch/formats/norm/column_reader.hpp"
 #include "iresearch/formats/norm/column_writer.hpp"
@@ -38,6 +37,7 @@
 #include "iresearch/index/merge/order.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
@@ -64,9 +64,9 @@ size_t KeepLive(GenericDocsMask& mask, uint32_t first,
   return kept;
 }
 
-std::vector<NormPiece> NormPieces(field_id id,
-                                  std::span<const MergeSource> sources) {
-  std::vector<NormPiece> pieces;
+TrackedVector<NormPiece> NormPieces(field_id id,
+                                    std::span<const MergeSource> sources) {
+  TrackedVector<NormPiece> pieces;
   for (const auto& src : sources) {
     const auto* reader = SourceNormColumn(src, id);
     if (!reader) {
@@ -92,7 +92,7 @@ struct LiveNorms {
 
   void Write(std::span<const uint32_t> chunk) { values.append_range(chunk); }
 
-  std::vector<uint32_t> values;
+  TrackedVector<uint32_t> values;
 };
 
 class PieceCursor {
@@ -121,7 +121,7 @@ class PieceCursor {
   }
 
   template<typename Out>
-  bool Step(Out& out, std::vector<uint32_t>& values) {
+  bool Step(Out& out, TrackedVector<uint32_t>& values) {
     if (!_decode) {
       const auto n = std::min<uint64_t>(_repeat, kMergeStepRows);
       out.WriteRepeated(n, _value);
@@ -194,7 +194,7 @@ class OrderedNormInput {
   GenericDocsMask _mask;
   bool _has_mask;
   doc_id_t _doc = doc_limits::kMin;
-  std::vector<uint32_t> _values;
+  TrackedVector<uint32_t> _values;
   size_t _at = 0;
   size_t _end = 0;
   size_t _region = 0;
@@ -246,9 +246,9 @@ class ConcatNormItem final : public MergeItem {
   }
 
   NormColumnWriter* _writer;
-  std::vector<NormPiece> _pieces;
+  TrackedVector<NormPiece> _pieces;
   std::optional<PieceCursor> _cursor;
-  std::vector<uint32_t> _values;
+  TrackedVector<uint32_t> _values;
   size_t _next = 0;
   size_t _region_end = 0;
   bool _open = false;
@@ -257,7 +257,8 @@ class ConcatNormItem final : public MergeItem {
 class InterleavedNorms {
  public:
   InterleavedNorms(field_id id, std::span<const MergeSource> sources,
-                   std::vector<NormPiece>&& /*pieces*/, const MergeOrder& order)
+                   TrackedVector<NormPiece>&& /*pieces*/,
+                   const MergeOrder& order)
     : _rows{order.Inputs()} {
     _inputs.reserve(sources.size());
     for (const auto& src : sources) {
@@ -265,24 +266,24 @@ class InterleavedNorms {
     }
   }
 
-  bool Load(std::vector<uint32_t>& /*values*/) noexcept { return false; }
+  bool Load(TrackedVector<uint32_t>& /*values*/) noexcept { return false; }
 
   uint32_t At(uint64_t row) { return _inputs[_rows[row]].Next(); }
 
  private:
   MergeOrder::InputIds _rows;
-  std::vector<OrderedNormInput> _inputs;
+  TrackedVector<OrderedNormInput> _inputs;
 };
 
 class PermutedNorms {
  public:
   PermutedNorms(field_id /*id*/, std::span<const MergeSource> /*sources*/,
-                std::vector<NormPiece>&& pieces, const MergeOrder& order)
+                TrackedVector<NormPiece>&& pieces, const MergeOrder& order)
     : _pieces{std::move(pieces)}, _permutation{order.Permutation()} {
     _live.values.reserve(_permutation.size());
   }
 
-  bool Load(std::vector<uint32_t>& values) {
+  bool Load(TrackedVector<uint32_t>& values) {
     if (_next == _pieces.size()) {
       SDB_ASSERT(_live.values.size() == _permutation.size());
       return false;
@@ -300,7 +301,7 @@ class PermutedNorms {
   uint32_t At(uint64_t row) const { return _live.values[_permutation[row]]; }
 
  private:
-  std::vector<NormPiece> _pieces;
+  TrackedVector<NormPiece> _pieces;
   std::span<const uint32_t> _permutation;
   LiveNorms _live;
   std::optional<PieceCursor> _cursor;
@@ -361,7 +362,7 @@ class OrderedNormItem final : public MergeItem {
   NormStats _planned;
   std::optional<std::conditional_t<Permuted, PermutedNorms, InterleavedNorms>>
     _norms;
-  std::vector<uint32_t> _values;
+  TrackedVector<uint32_t> _values;
   bool _open = false;
   bool _closed = false;
 };

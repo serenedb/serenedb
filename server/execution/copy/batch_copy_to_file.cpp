@@ -27,6 +27,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/copy/batch_memory_manager.hpp"
@@ -127,9 +128,15 @@ class FixedBatchCopyGlobalState : public GlobalSinkState {
   //! Global copy state
   std::unique_ptr<GlobalFunctionData> global_state;
   //! Unpartitioned batches
-  std::map<idx_t, std::unique_ptr<FixedRawBatchData>> raw_batches;
+  std::map<idx_t, std::unique_ptr<FixedRawBatchData>, std::less<>,
+           irs::TrackedAllocator<
+             std::pair<const idx_t, std::unique_ptr<FixedRawBatchData>>>>
+    raw_batches;
   //! The prepared batch data by batch index - ready to flush
-  std::map<idx_t, std::unique_ptr<FixedPreparedBatchData>> batch_data;
+  std::map<idx_t, std::unique_ptr<FixedPreparedBatchData>, std::less<>,
+           irs::TrackedAllocator<
+             std::pair<const idx_t, std::unique_ptr<FixedPreparedBatchData>>>>
+    batch_data;
   //! The index of the latest batch index that has been scheduled
   std::atomic<idx_t> scheduled_batch_index;
   //! The index of the latest batch index that has been flushed
@@ -577,7 +584,7 @@ void PhysicalBatchCopyToFile::RepartitionBatches(ClientContext& context,
   }
   // gather all collections we can repartition
   idx_t max_batch_index = 0;
-  std::vector<std::unique_ptr<FixedRawBatchData>> raw_batches;
+  irs::TrackedVector<std::unique_ptr<FixedRawBatchData>> raw_batches;
   for (auto entry = gstate.raw_batches.begin();
        entry != gstate.raw_batches.end();) {
     if (entry->first >= min_index) {

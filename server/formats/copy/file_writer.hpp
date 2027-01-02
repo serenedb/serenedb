@@ -29,6 +29,7 @@
 #include <string_view>
 
 #include "iresearch/io/files/compressed_file_system.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/formats/copy/async_file_writer.hpp"
@@ -65,12 +66,14 @@ class CopyFileWriter {
   };
 
   CopyFileWriter(ClientContext& context, const std::string& path,
-                 const FileCompressionType& compression, std::string separator,
+                 const FileCompressionType& compression,
+                 irs::TrackedString separator,
                  std::optional<int64_t> level = std::nullopt,
                  bool async_local_writes = false);
   CopyFileWriter(ClientContext& context, FileSystem& fs,
                  const std::string& path,
-                 const FileCompressionType& compression, std::string separator,
+                 const FileCompressionType& compression,
+                 irs::TrackedString separator,
                  std::optional<int64_t> level = std::nullopt,
                  bool async_local_writes = false);
 
@@ -80,7 +83,7 @@ class CopyFileWriter {
     std::span<const std::span<const data_t>> rows,
     std::unique_ptr<PieceCompressor>& compressor) const;
   void WriteRows(std::unique_ptr<CompressedPiece> rows);
-  void WriteRows(std::vector<std::unique_ptr<AsyncWritePayload>> rows);
+  void WriteRows(irs::TrackedVector<std::unique_ptr<AsyncWritePayload>> rows);
   Batch StartBatch() { return Batch(*this); }
   bool OverwritesInPlace();
   void Overwrite(const_data_ptr_t data, idx_t size, idx_t offset);
@@ -120,9 +123,9 @@ class CopyFileWriter {
   std::unique_ptr<AsyncFileWriter> file;
   std::unique_ptr<PieceCompressor> compressor;
   std::unique_ptr<CompressedPiece> separator_piece;
-  const std::string separator;
-  std::vector<QueuedWrite> queued;
-  std::vector<QueuedWrite> taken;
+  const irs::TrackedString separator;
+  irs::TrackedVector<QueuedWrite> queued;
+  irs::TrackedVector<QueuedWrite> taken;
   idx_t queued_bytes = 0;
   std::atomic<idx_t> written{0};
   std::atomic<idx_t> rows{0};

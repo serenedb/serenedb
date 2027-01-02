@@ -446,7 +446,7 @@ void RecursiveCTEFinalizedValues::MaybeCompact(
   auto key_types = target.GetLayout().GetTypes();
   key_types.pop_back();
   DataChunk keys;
-  keys.Initialize(Allocator::DefaultAllocator(), key_types);
+  keys.Initialize(allocator, key_types);
   target.InitializeScan(scan_state);
   while (target.ScanGroups(scan_state, keys)) {
     const auto row_count = keys.size();
@@ -580,12 +580,10 @@ RecursiveCTEKeyedState::RecursiveCTEKeyedState(ClientContext& context,
   if (op.keyed.can_preaggregate) {
     preaggregation_hashes.Initialize();
   }
-  distinct_rows.Initialize(Allocator::DefaultAllocator(), op.hash_key_types);
-  update_rows.Initialize(Allocator::DefaultAllocator(), op.internal_types);
-  source_distinct_rows.Initialize(Allocator::DefaultAllocator(),
-                                  op.hash_key_types);
-  source_aggregate_rows.Initialize(Allocator::DefaultAllocator(),
-                                   op.aggregate_types);
+  distinct_rows.Initialize(Allocator::Get(context), op.hash_key_types);
+  update_rows.Initialize(Allocator::Get(context), op.internal_types);
+  source_distinct_rows.Initialize(Allocator::Get(context), op.hash_key_types);
+  source_aggregate_rows.Initialize(Allocator::Get(context), op.aggregate_types);
   InitializeIntermediateAppend();
   op.working_table->InitializeAppend(working_append_state);
 }

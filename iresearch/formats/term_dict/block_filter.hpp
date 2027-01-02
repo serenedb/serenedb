@@ -35,6 +35,7 @@
 #include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/string/string.hpp"
 
@@ -346,7 +347,7 @@ class SuffixFilter {
 
   std::span<const bstring> _required;
   std::span<const RegexpAcceptor::ExemptKey> _exempt;
-  std::vector<uint64_t> _words;
+  TrackedVector<uint64_t> _words;
   std::array<uint8_t, kLabels + 1> _starts{};
   std::array<Match, kLabels> _last{};
   uint32_t _exempt_depth = kNoStatus;
@@ -874,11 +875,11 @@ class InfixFilter {
   bool _prefix_holds = false;
   uint64_t _hits_generation = 0;
   size_t _hit = 0;
-  std::vector<uint32_t> _hits;
-  std::vector<uint32_t> _prefix_hits;
-  std::vector<HitSpan> _spans;
+  TrackedVector<uint32_t> _hits;
+  TrackedVector<uint32_t> _prefix_hits;
+  TrackedVector<HitSpan> _spans;
   ByteSet _anchors;
-  bstring _decoded;
+  TrackedBytes _decoded;
   bytes_view _infix;
   re2::LiteralFinder _finder;
   std::array<uint64_t, kLabels> _literals{};

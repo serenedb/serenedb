@@ -31,6 +31,7 @@
 #include "iresearch/formats/term_dict/block_format.hpp"
 #include "iresearch/formats/term_dict/records.hpp"
 #include "iresearch/utils/compression/fsst.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/utils/string/string.hpp"
 
@@ -50,11 +51,11 @@ inline constexpr uint32_t kNoBase = std::numeric_limits<uint32_t>::max();
 using Misfits = std::array<uint32_t, kLenSplits>;
 
 struct VarColumns {
-  std::vector<uint32_t> lcps;
-  std::vector<uint32_t> lens;
-  bstring suffixes;
+  TrackedVector<uint32_t> lcps;
+  TrackedVector<uint32_t> lens;
+  TrackedBytes suffixes;
   uint64_t suffix_bytes = 0;
-  std::vector<uint32_t> restarts;
+  TrackedVector<uint32_t> restarts;
   Misfits misfits{};
   uint32_t base = kNoBase;
   uint32_t max_lcp = 0;
@@ -69,8 +70,8 @@ struct VarEntry {
 };
 
 struct BlockBuilder {
-  bstring keys;
-  std::vector<uint32_t> ends;
+  TrackedBytes keys;
+  TrackedVector<uint32_t> ends;
   VarColumns columns;
   uint64_t size = 0;
   uint64_t deferred = 0;
@@ -123,13 +124,13 @@ class BlockEncoder {
   };
 
   struct Scratch {
-    bstring coded;
+    TrackedBytes coded;
     VarColumns encoded;
-    std::vector<VarEntry> entries;
-    std::vector<size_t> lengths;
-    std::vector<const byte_type*> starts;
-    std::vector<size_t> coded_lengths;
-    std::vector<unsigned char*> coded_starts;
+    TrackedVector<VarEntry> entries;
+    TrackedVector<size_t> lengths;
+    TrackedVector<const byte_type*> starts;
+    TrackedVector<size_t> coded_lengths;
+    TrackedVector<unsigned char*> coded_starts;
   };
 
   const fsst::Encoder* Encoder();

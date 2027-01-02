@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/function/aggregate/list_aggregate.hpp"
 #include "server/function/aggregate/nested/functions.hpp"
 
@@ -25,7 +26,7 @@ void ListFinalize(Vector& states_vector,
   ListSegmentFunctions functions;
   GetSegmentDataFunctions(functions, ListType::GetChildType(result.GetType()));
 
-  std::vector<LinkedList> linked_lists;
+  irs::TrackedVector<LinkedList> linked_lists;
   linked_lists.reserve(count);
   for (idx_t i = 0; i < count; i++) {
     linked_lists.push_back(states[i].GetValue()->linked_list);

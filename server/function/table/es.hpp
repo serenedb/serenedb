@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/function/builtin/loader.hpp"
 
 namespace sdb::connector {
@@ -66,7 +67,7 @@ struct EsBulkItem {
 struct EsBulkInput {
   std::string_view body;
   size_t capacity = 0;
-  std::vector<std::vector<EsBulkItem>>* items = nullptr;
+  irs::TrackedVector<irs::TrackedVector<EsBulkItem>>* items = nullptr;
 };
 
 std::string_view GenerateEsDocId(std::array<char, kEsDocIdSize>& out);

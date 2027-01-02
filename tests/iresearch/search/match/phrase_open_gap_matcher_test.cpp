@@ -32,6 +32,7 @@
 #include "iresearch/search/filters/phrase.hpp"
 #include "iresearch/search/match/phrase_open_gap_matcher.hpp"
 #include "iresearch/search/match/phrase_slop_matcher.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "tests/iresearch/search/match/phrase_reference.hpp"
 
@@ -40,7 +41,7 @@ namespace {
 namespace ord = irs::detail::open_gap;
 namespace ref = tests::phrase_ref;
 using value_t = irs::PosAttr::value_t;
-using Slots = std::vector<std::vector<value_t>>;
+using Slots = irs::TrackedVector<irs::TrackedVector<value_t>>;
 using Gaps = std::vector<ref::Gap>;
 using Spans = std::vector<std::pair<value_t, value_t>>;
 
@@ -252,7 +253,7 @@ TEST(PhraseOpenGapMatcher, NestedCandidatesKeepInnermost) {
 }
 
 TEST(PhraseOpenGapMatcher, RepeatedWordNeedsDistinctPositions) {
-  const std::vector<value_t> a{2, 4, 9};
+  const irs::TrackedVector<value_t> a{2, 4, 9};
   ExpectSpans({a, a}, {{0, 0}, Open(1)}, {{2, 4}, {4, 9}});
   ExpectSpans({{3}, {3}}, {{0, 0}, Open(1)}, {});
 }
@@ -326,7 +327,7 @@ TEST(PhraseOpenGapMatcher, MaxWidthKeepsTheMatchesThatFit) {
 TEST(PhraseOpenGapMatcher, MaxWidthCountsTheNarrowestPlacement) {
   ExpectSpans({{1, 7}, {9}}, {{0, 0}, Open(1)}, {{7, 9}}, 3);
   ExpectSpans({{1, 7}, {9}}, {{0, 0}, Open(1)}, {}, 2);
-  const std::vector<value_t> a{2, 4, 5};
+  const irs::TrackedVector<value_t> a{2, 4, 5};
   ExpectSpans({a, a}, {{0, 0}, Open(1)}, {{4, 5}}, 2);
   ExpectSpans({a, a}, {{0, 0}, Open(1)}, {{2, 4}, {4, 5}}, 3);
   ExpectSpans({{1}, {2, 3}, {5}}, {{0, 0}, Open(1), Open(1)}, {}, 4);
@@ -465,7 +466,7 @@ TEST(PhraseOpenGapMatcher, RandomAgainstReference) {
 
 TEST(PhraseOpenGapMatcher, LongPhraseKeepsTheStackFlat) {
   constexpr size_t kSlots = 200'000;
-  const Slots slots(kSlots, std::vector<value_t>{1});
+  const Slots slots(kSlots, irs::TrackedVector<value_t>{1});
   Gaps gaps(kSlots, Open(0));
   gaps[0] = {0, 0};
   Spans spans;

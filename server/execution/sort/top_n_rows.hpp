@@ -27,10 +27,10 @@
 #include <memory>
 #include <span>
 #include <utility>
-#include <vector>
 
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "iresearch/utils/sort/pairwise_merge.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -68,7 +68,7 @@ class TopNRows {
   void ShareKeys(TopNRows& other);
   bool IsBetterBaseThan(const TopNRows& other) const;
   void Merge(const TopNRows& other);
-  std::vector<duckdb::sel_t> Sort();
+  TrackedVector<duckdb::sel_t> Sort();
   void Clear();
 
   duckdb::DataChunk& Rows() { return _rows; }
@@ -123,7 +123,7 @@ class TopNRows {
   size_t _rows_at_cut = 0;
 
   BatchKeys _batch_keys;
-  std::vector<KnownRows::Point> _points;
+  TrackedVector<KnownRows::Point> _points{_allocator};
   size_t _shared = 0;
   Published<std::string>::Reader _bound;
 };

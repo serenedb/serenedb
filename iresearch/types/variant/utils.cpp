@@ -109,10 +109,6 @@ bool VariantUtils::VariantSupportsType(const LogicalType& type) {
 //===--------------------------------------------------------------------===//
 // ToVariant sources
 //===--------------------------------------------------------------------===//
-// The single-pass build machinery (VariantBuilder / VariantEmitter /
-// BuildVariant) lives in builder.hpp so it can be shared with the
-// parquet reader. A "source" just implements 'bool Emit(idx_t row,
-// VariantBuilder &builder)' (returning whether the row is a SQL NULL).
 namespace {
 
 struct VariantIteratorSource : VariantRowSizes {

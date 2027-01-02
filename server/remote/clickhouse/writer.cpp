@@ -29,10 +29,14 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/io/buffer/memory_tag.hpp"
+#include "iresearch/io/buffer/pool_reservation.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/url.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/unified_format.hpp"
@@ -174,12 +178,18 @@ class Mutation final : public catalog::RemoteSink {
 
   void Write(duckdb::DataChunk& in) final {
     const auto count = in.size();
+    auto bytes = _literal_memory.Size();
     for (size_t i = 0; i != _given.size(); ++i) {
       irs::containers::ReserveMore(_values[i], count);
       for (duckdb::idx_t row = 0; row != count; ++row) {
-        _values[i].push_back(ClickHouseLiteral(in.data[i + 1].GetValue(row)));
+        const auto& literal = _values[i].emplace_back(
+          ClickHouseLiteral(in.data[i + 1].GetValue(row)));
+        if (literal.capacity() > std::string{}.capacity()) {
+          bytes += literal.capacity() + 1;
+        }
       }
     }
+    _literal_memory.Resize(bytes);
     duckdb::UnifiedVectorFormat format;
     in.data.front().ToUnifiedFormat(format);
     const auto* ids = duckdb::UnifiedVectorFormat::GetData<int64_t>(format);
@@ -248,10 +258,10 @@ class Mutation final : public catalog::RemoteSink {
       ERR_DETAIL(detail));
   }
 
-  std::vector<size_t> DistinctRows() const {
-    irs::containers::FlatHashMap<int64_t, size_t> first;
+  irs::TrackedVector<size_t> DistinctRows() const {
+    irs::TrackedFlatHashMap<int64_t, size_t> first;
     first.reserve(_ids.size());
-    std::vector<size_t> rows;
+    irs::TrackedVector<size_t> rows;
     rows.reserve(_ids.size());
     for (size_t row = 0; row != _ids.size(); ++row) {
       const auto [it, inserted] = first.try_emplace(_ids[row], row);
@@ -297,8 +307,11 @@ class Mutation final : public catalog::RemoteSink {
   const catalog::RemoteObject& _object;
   std::vector<uint32_t> _given;
   std::vector<uint32_t> _defaults;
-  std::vector<int64_t> _ids;
-  std::vector<std::vector<std::string>> _values;
+  irs::TrackedVector<int64_t> _ids;
+  duckdb::BufferPoolReservation _literal_memory{
+    duckdb::Allocator::DefaultAllocator().Budget(),
+    duckdb::MemoryTag::ALLOCATOR};
+  irs::TrackedVector<irs::TrackedVector<std::string>> _values;
   std::string_view _verb;
 };
 

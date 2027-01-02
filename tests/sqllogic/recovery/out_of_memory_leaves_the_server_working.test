@@ -1,0 +1,66 @@
+statement ok
+SET threads = 4
+
+statement ok
+CREATE TABLE docs (id BIGINT, body TEXT)
+
+statement ok
+CREATE INDEX docs_idx ON docs USING inverted (body)
+
+statement count 1000000
+INSERT INTO docs SELECT i, md5(i::TEXT) FROM range(1000000) r(i)
+
+statement ok
+VACUUM (COMPACT_TABLE) docs
+
+statement ok
+SET GLOBAL memory_limit = '128MB'
+
+statement error
+INSERT INTO docs SELECT i, repeat('x', 50000000) FROM range(1000000, 1000010) r(i)
+----
+db error: ERROR: <slt:ignore> of size 47.6 MiB (<slt:ignore>/122.0 MiB used)
+
+Possible solutions:
+* Reducing the number of threads (SET threads=X)
+* Disabling insertion-order preservation (SET preserve_insertion_order=false)
+* Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
+
+
+statement error
+UPDATE docs SET body = (SELECT string_agg(repeat(body, 10), ',') FROM docs) WHERE id = 7
+----
+db error: ERROR: <slt:ignore> of size <slt:ignore>/122.0 MiB used)
+
+Possible solutions:
+* Reducing the number of threads (SET threads=X)
+* Disabling insertion-order preservation (SET preserve_insertion_order=false)
+* Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
+
+
+query
+SELECT count(*) AS n, sum(id) AS ids, count(*) FILTER (WHERE body <> md5(id::TEXT)) AS wrong FROM docs
+----
+n	ids	wrong
+1000000	499999500000	0
+
+statement ok
+INSERT INTO docs VALUES (-1, 'afterwards')
+
+query
+SELECT id FROM docs_idx WHERE body = 'afterwards'
+----
+id
+-1
+
+statement ok
+RESET GLOBAL memory_limit
+
+statement count 10
+INSERT INTO docs SELECT i, repeat('x', 50000000) FROM range(1000000, 1000010) r(i)
+
+query
+SELECT count(*) AS n, sum(length(body)) FILTER (WHERE id >= 1000000) AS size FROM docs
+----
+n	size
+1000011	500000000

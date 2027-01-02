@@ -31,6 +31,7 @@
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/serde.hpp"
 #include "iresearch/utils/string/string.hpp"
 
@@ -79,6 +80,11 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
 
   void Bind(duckdb::ClientContext& ctx) final { _analyzer->Bind(ctx); }
   void Unbind() noexcept final { _analyzer->Unbind(); }
+  size_t UnaccountedMemory() const noexcept final {
+    return _analyzer->UnaccountedMemory() + _frequent.MemoryBytes() +
+           (_sub ? sizeof(Sub) : 0);
+  }
+
   size_t MemoryUsage() const noexcept final {
     return _analyzer->MemoryUsage() + _freq.capacity() * sizeof(uint8_t) +
            _shingle_sizes.capacity() * sizeof(uint32_t) +
@@ -128,9 +134,9 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
   };
 
   std::unique_ptr<Sub> _sub;
-  std::vector<uint8_t> _freq;
-  std::vector<uint32_t> _shingle_sizes;
-  std::vector<uint32_t> _tok_psum;
+  TrackedVector<uint8_t> _freq;
+  TrackedVector<uint32_t> _shingle_sizes;
+  TrackedVector<uint32_t> _tok_psum;
 };
 
 extern template class TypedTokenizer<ShingleTokenizer>;

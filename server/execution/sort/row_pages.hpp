@@ -25,10 +25,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "server/execution/sort/row_format.hpp"
 
@@ -41,7 +41,7 @@ struct RowPage {
 };
 
 template<typename Page>
-size_t PageOf(const std::vector<Page>& pages, size_t row) {
+size_t PageOf(const TrackedVector<Page>& pages, size_t row) {
   const auto after = absl::c_upper_bound(
     pages, row,
     [](size_t row, const RowPage& page) { return row < page.first; });

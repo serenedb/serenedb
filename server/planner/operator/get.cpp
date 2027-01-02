@@ -21,6 +21,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/copy_of.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -340,14 +341,15 @@ void LogicalGet::SetScanOrder(ClientContext& context,
   function.set_scan_order(context, std::move(options), bind_data.get());
 }
 
-void LogicalGet::SetPartitionsToScan(std::vector<idx_t> partition_indices) {
+void LogicalGet::SetPartitionsToScan(
+  irs::TrackedVector<idx_t> partition_indices) {
   if (!function.set_partitions_to_scan) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG(
         "LogicalGet::SetPartitionsToScan called but function is not defined"));
   }
-  scan_partition_indices = partition_indices;
+  scan_partition_indices.assign_range(partition_indices);
   function.set_partitions_to_scan(std::move(partition_indices),
                                   bind_data.get());
 }

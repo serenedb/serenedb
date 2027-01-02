@@ -103,14 +103,14 @@ bool ReadsBack(FileSystem& fs, const std::string& path, idx_t size) {
   if (handle->GetFileSize() != size) {
     return false;
   }
-  irs::ScratchVector<uint8_t> data(size);
+  std::vector<uint8_t> data(size);
   handle->Read(data.data(), size, 0);
   if (!HoldsBytes(data.data(), 0, size)) {
     return false;
   }
   const auto offset = size / 3;
   const auto length = std::min(3 * kBlock, size - offset);
-  irs::ScratchVector<uint8_t> middle(length);
+  std::vector<uint8_t> middle(length);
   handle->Read(middle.data(), length, offset);
   return HoldsBytes(middle.data(), offset, length);
 }

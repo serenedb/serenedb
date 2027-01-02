@@ -59,7 +59,9 @@ TopNRows::TopNRows(duckdb::Allocator& allocator, const KeyedRows& columns,
       std::clamp<size_t>(_limit / (2 * threads), 1, STANDARD_VECTOR_SIZE)},
     _input_keys{columns.KeyTypes(), columns.KeyModifiers(),
                 columns.KeyRanges()},
+    _added{allocator},
     _keys{columns.KeyTypes(), columns.KeyModifiers(), columns.KeyRanges()},
+    _best{allocator},
     _cut_after{RowsPerCut(_limit)},
     _batch_keys{columns, _limit} {
   SDB_ASSERT(_limit != 0);
@@ -283,7 +285,7 @@ void TopNRows::Merge(const TopNRows& other) {
   Cut();
 }
 
-std::vector<duckdb::sel_t> TopNRows::Sort() {
+TrackedVector<duckdb::sel_t> TopNRows::Sort() {
   Cut();
   ordering::RadixSortInPlace(std::span{_best}, _keys.SortKeys());
   size_t size = _best.size();
@@ -292,7 +294,7 @@ std::vector<duckdb::sel_t> TopNRows::Sort() {
       return _columns.SortKeyOf(_rows, _best[i].row) <= *last;
     });
   }
-  std::vector<duckdb::sel_t> order;
+  TrackedVector<duckdb::sel_t> order;
   order.reserve(size);
   for (size_t i = 0; i < size; ++i) {
     order.push_back(static_cast<duckdb::sel_t>(_best[i].row));

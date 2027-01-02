@@ -38,6 +38,7 @@
 #include "iresearch/search/top/pruned_leaf.hpp"
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
@@ -131,7 +132,7 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
     SDB_ASSERT(_walk.Armed());
     const auto& index = _walk.Index();
     const auto blocks = index.Size();
-    std::vector<Scored> runs;
+    TrackedVector<Scored> runs;
     runs.reserve(index.Runs());
     for (uint32_t r = 0, end = index.Runs(); r != end; ++r) {
       if (const auto score = BoundScore(index.RunBound(r)); score > bar) {
@@ -153,7 +154,7 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
       }
     }
     uint64_t docs = 0;
-    std::vector<uint32_t> chosen;
+    TrackedVector<uint32_t> chosen;
     chosen.reserve(best.Size());
     for (const auto& [score, b] : best.Values()) {
       chosen.push_back(b);
@@ -166,7 +167,7 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
     }
     ordering::UnstableSort(std::span{chosen});
     std::atomic<score_t> threshold{bar};
-    std::vector<ScoreDoc> hits(k);
+    TrackedVector<ScoreDoc> hits(k);
     LoserScoreCollector collector{threshold, hits};
     _threshold = bar;
     for (const auto b : chosen) {

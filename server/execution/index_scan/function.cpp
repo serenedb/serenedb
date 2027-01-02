@@ -35,6 +35,7 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 #include "server/catalog/column_id.hpp"
@@ -115,7 +116,8 @@ void ClassifySegments(ScanGlobalState& g) {
     }
   };
   if (g.col_filters.empty()) {
-    g.segment_order = irs::Indexes<uint32_t>(g.total_segments);
+    g.segment_order =
+      irs::Indexes<uint32_t, irs::TrackedVector>(g.total_segments);
     return;
   }
   g.segment_order.clear();
@@ -736,11 +738,10 @@ void IResearchSetScanOrder(
 }
 
 void IResearchSetPartitionsToScan(
-  std::vector<duckdb::idx_t> partition_indices,
+  irs::TrackedVector<duckdb::idx_t> partition_indices,
   duckdb::optional_ptr<duckdb::FunctionData> bind_data) {
   auto& bd = irs::utils::downCast<ScanBindData>(*bind_data);
-  bd.partitions_to_scan.emplace(partition_indices.begin(),
-                                partition_indices.end());
+  bd.partitions_to_scan.emplace(std::move(partition_indices));
 }
 
 bool IResearchFindsTopN(const duckdb::FunctionData& bind_data) {

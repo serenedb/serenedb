@@ -27,6 +27,7 @@
 #include "absl/synchronization/mutex.h"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb {
 
@@ -130,9 +131,9 @@ class RowChain {
   }
 
   mutable absl::Mutex lock;
-  std::vector<Transfers> transfers ABSL_GUARDED_BY(lock);
-  std::vector<uint32_t> computing ABSL_GUARDED_BY(lock);
-  std::vector<START> starts ABSL_GUARDED_BY(lock);
+  irs::TrackedVector<Transfers> transfers ABSL_GUARDED_BY(lock);
+  irs::TrackedVector<uint32_t> computing ABSL_GUARDED_BY(lock);
+  irs::TrackedVector<START> starts ABSL_GUARDED_BY(lock);
   idx_t resolved ABSL_GUARDED_BY(lock) = 0;
 };
 

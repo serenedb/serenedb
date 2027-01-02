@@ -28,7 +28,6 @@
 #include <cstring>
 #include <memory>
 #include <span>
-#include <vector>
 
 #if defined(__x86_64__)
 #include <immintrin.h>
@@ -40,6 +39,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
 
@@ -199,8 +199,8 @@ struct FastScanChunk {
   uint32_t lut_off;
 };
 
-inline std::vector<FastScanChunk> MakeFastScanChunks(uint32_t m) {
-  std::vector<FastScanChunk> out;
+inline TrackedVector<FastScanChunk> MakeFastScanChunks(uint32_t m) {
+  TrackedVector<FastScanChunk> out;
   out.reserve((m + kTurboQuantLutChunk - 1) / kTurboQuantLutChunk);
   uint32_t code_off = 0;
   uint32_t lut_off = 0;
@@ -241,8 +241,8 @@ class FastScanLut {
 
  private:
   ScratchVector<uint8_t> _packed;
-  std::vector<float> _step;
-  std::vector<float> _bias;
+  TrackedVector<float> _step;
+  TrackedVector<float> _bias;
 };
 
 void SetPackedNibble(uint8_t* data, uint8_t code, size_t vector_id,
@@ -285,7 +285,7 @@ class JointFastScan {
   }
 
  private:
-  std::vector<const uint8_t*> _luts;
+  TrackedVector<const uint8_t*> _luts;
 };
 
 inline constexpr size_t kGatherAhead = 4;
@@ -570,7 +570,7 @@ inline uint8_t GetNibble(const uint8_t* code, uint32_t sq) noexcept {
 
 inline void RotateBack(const float* signs, const float* in, float* out,
                        uint32_t d, uint32_t rotated_d,
-                       std::vector<float>& scratch) {
+                       TrackedVector<float>& scratch) {
   scratch.assign(in, in + rotated_d);
   Fwht(scratch.data(), rotated_d);
   const float scale = 1.f / std::sqrt(static_cast<float>(rotated_d));

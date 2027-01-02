@@ -49,6 +49,8 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/scan_type.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -130,7 +132,7 @@ struct ColumnScanState {
   uint64_t GetPositionInSegment() const noexcept { return offset_in_column; }
 
   std::unique_ptr<SegmentScanState> scan_state;
-  std::vector<std::unique_ptr<SegmentScanState>> previous_states;
+  irs::TrackedVector<std::unique_ptr<SegmentScanState>> previous_states;
   uint64_t offset_in_column = 0;
   uint64_t internal_index = 0;
   uint64_t last_offset = 0;
@@ -284,7 +286,7 @@ class CompressedSegment {
 
   void Reset();
 
-  duckdb::data_ptr_t Data() noexcept { return _buffer.get(); }
+  duckdb::data_ptr_t Data() noexcept { return _buffer.data(); }
 
   void Flush(ColumnDataCheckpointData& checkpoint_data, uint64_t size);
 
@@ -295,7 +297,7 @@ class CompressedSegment {
  private:
   const Codec& _codec;
   duckdb::LogicalType _type;
-  std::unique_ptr<duckdb::data_t[]> _buffer;
+  irs::ScratchVector<duckdb::data_t> _buffer;
 };
 
 struct CodesPlace {

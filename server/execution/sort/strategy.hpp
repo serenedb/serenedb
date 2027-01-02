@@ -13,6 +13,7 @@
 
 #include <span>
 
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/sort/sort.hpp"
 
@@ -106,7 +107,7 @@ class SortStrategy {
                                      OperatorSourceInput&) const {}
   virtual HashGroupPtr GetColumnData(idx_t hash_bin,
                                      OperatorSourceInput& source) const = 0;
-  virtual std::vector<idx_t> GetPartitionBegins(
+  virtual irs::TrackedVector<idx_t> GetPartitionBegins(
     idx_t hash_bin, OperatorSourceInput& source) const;
 
   struct SortedGroup {

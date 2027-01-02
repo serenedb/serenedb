@@ -27,7 +27,7 @@ namespace duckdb {
 namespace {
 
 FileBufferHandleGroup OnePin(FilePin pin) {
-  std::vector<FilePin> pins;
+  irs::TrackedVector<FilePin> pins;
   pins.push_back(std::move(pin));
   return FileBufferHandleGroup(std::move(pins));
 }
@@ -219,7 +219,7 @@ FileBufferHandleGroup CachingFileHandle::PinMapped(idx_t nr_bytes,
                                                    idx_t location) {
   const auto data = mapping->GetData(location, nr_bytes);
   GetFileHandle()->ReadInPlace(context, nr_bytes, location);
-  std::vector<FilePin> pins;
+  irs::TrackedVector<FilePin> pins;
   pins.emplace_back(
     std::make_shared<MappedRange>(mapping, location, location + nr_bytes), data,
     nr_bytes);
@@ -271,7 +271,7 @@ FileBufferHandleGroup CachingFileHandle::Read(const idx_t nr_bytes,
     return FileBufferHandleGroup();
   }
   auto& cache = irs::Runtime::Get().FileCache();
-  std::vector<FilePin> pins;
+  irs::TrackedVector<FilePin> pins;
   if (!file->HasSource()) {
     pins = cache.TryPinRange(*file, location, nr_bytes);
     if (pins.empty()) {

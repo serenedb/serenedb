@@ -21,6 +21,7 @@
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -70,7 +71,9 @@ class LimitGlobalState : public GlobalSinkState {
 
  private:
   absl::Mutex rows_lock;
-  absl::btree_map<idx_t, idx_t> batch_rows ABSL_GUARDED_BY(rows_lock);
+  absl::btree_map<idx_t, idx_t, std::less<>,
+                  irs::TrackedAllocator<std::pair<const idx_t, idx_t>>>
+    batch_rows ABSL_GUARDED_BY(rows_lock);
   idx_t known_rows ABSL_GUARDED_BY(rows_lock) = 0;
   std::atomic<idx_t> last_batch{std::numeric_limits<idx_t>::max()};
 };

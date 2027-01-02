@@ -31,6 +31,8 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/index_scan/source/view.hpp"
 #include "server/function/table_function.hpp"
@@ -126,14 +128,14 @@ class NativeIndexSource final : public ViewIndexSourceBase {
   std::vector<FileConstant> _file_constants;
   std::optional<RowNumber> _row_number;
   const search::IcebergTableColumns* _table = nullptr;
-  std::vector<const search::FileManifestEntry*> _files;
-  irs::containers::FlatHashMap<uint64_t, duckdb::idx_t> _file_positions;
-  irs::containers::FlatHashMap<duckdb::idx_t, FileConstants> _constants;
+  irs::TrackedVector<const search::FileManifestEntry*> _files;
+  irs::TrackedFlatHashMap<uint64_t, duckdb::idx_t> _file_positions;
+  irs::TrackedFlatHashMap<duckdb::idx_t, FileConstants> _constants;
   duckdb::DataChunk _keys;
   duckdb::DataChunk _lookup_target;
   std::vector<duckdb::idx_t> _selected;
   std::vector<duckdb::idx_t> _key_files;
-  std::vector<int64_t> _key_rows;
+  irs::TrackedVector<int64_t> _key_rows;
 };
 
 }  // namespace sdb::connector

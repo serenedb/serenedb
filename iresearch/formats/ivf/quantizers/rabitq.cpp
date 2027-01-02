@@ -26,12 +26,12 @@
 #include <functional>
 #include <limits>
 #include <span>
-#include <vector>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/vector_distance.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/distance/vector_kernels.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
 
 #pragma clang diagnostic push
@@ -135,7 +135,7 @@ float OptimalScaling(const float* o_abs, size_t d, size_t nb_bits) {
   const float max_o = *absl::c_max_element(std::span{o_abs, d});
   const float t_end = static_cast<float>(max_code + kNEnum) / max_o;
   const float t_start = t_end * kTightStart[ex_bits];
-  std::vector<int> cur_o_bar(d);
+  TrackedVector<int> cur_o_bar(d);
   float sqr_denominator = static_cast<float>(d) * 0.25f;
   float numerator = 0.0f;
   size_t most_steps = 0;
@@ -148,7 +148,7 @@ float OptimalScaling(const float* o_abs, size_t d, size_t nb_bits) {
     numerator += (cur + 0.5f) * o_abs[i];
   }
   float inv_sqrt_denom = 1.0f / std::sqrt(sqr_denominator);
-  std::vector<uint64_t> steps;
+  TrackedVector<uint64_t> steps;
   steps.reserve(most_steps);
   for (size_t i = 0; i < d; ++i) {
     const float inv_o_abs = 1.0f / o_abs[i];
@@ -194,13 +194,13 @@ void QuantizeExBits(const float* residual, size_t d, size_t nb_bits,
     ex_factors.f_rescale_ex = 0.0f;
     return;
   }
-  std::vector<float> o_abs(d);
+  TrackedVector<float> o_abs(d);
   for (size_t i = 0; i < d; i++) {
     const float normalized = residual[i] / norm;
     o_abs[i] = std::abs(normalized);
   }
   const float t = OptimalScaling(o_abs.data(), d, nb_bits);
-  std::vector<int> tmp_code(d);
+  TrackedVector<int> tmp_code(d);
   double ipnorm = 0;
   const int max_code = (1 << ex_bits) - 1;
   for (size_t i = 0; i < d; i++) {
@@ -284,7 +284,7 @@ size_t QuantizeQuery(const float* rq, size_t d, float v_min, float inv_delta,
 }
 
 QueryFactors ComputeQueryFactors(const float* rq, size_t d, bool l2,
-                                 std::vector<uint8_t>& qq) {
+                                 TrackedVector<uint8_t>& qq) {
   QueryFactors qf;
   qf.qr_to_c_l2sqr = NormL2Sqr(rq, d);
   qf.g_error = std::sqrt(qf.qr_to_c_l2sqr);
@@ -529,8 +529,9 @@ constexpr size_t SignBytes(uint32_t rotated_d) noexcept {
   return (static_cast<size_t>(rotated_d) + 7) / 8;
 }
 
-std::vector<byte_type> PackSigns(std::span<const float> signs) {
-  std::vector<byte_type> out(SignBytes(static_cast<uint32_t>(signs.size())), 0);
+TrackedVector<byte_type> PackSigns(std::span<const float> signs) {
+  TrackedVector<byte_type> out(SignBytes(static_cast<uint32_t>(signs.size())),
+                               0);
   for (size_t i = 0; i < signs.size(); ++i) {
     if (signs[i] > 0.f) {
       out[i / 8] = static_cast<byte_type>(out[i / 8] | (1U << (i % 8)));
@@ -540,7 +541,7 @@ std::vector<byte_type> PackSigns(std::span<const float> signs) {
 }
 
 void LoadSigns(std::span<const byte_type> stats, size_t offset, uint32_t rd,
-               std::vector<float>& signs) {
+               TrackedVector<float>& signs) {
   SDB_ASSERT(stats.size() >= offset + SignBytes(rd));
   const byte_type* p = stats.data() + offset;
   signs.resize(rd);
@@ -780,14 +781,14 @@ class RaBitQuantizerWriter final : public QuantizerWriter {
   float _inv_rd_sqrt;
   float _centroid_sum = 0.f;
   size_t _lane = 0;
-  std::vector<float> _signs;
-  std::vector<float> _centroid;
-  std::vector<float> _rotated;
-  std::vector<float> _residual;
-  std::vector<uint8_t> _packed;
-  std::vector<uint8_t> _aux;
+  TrackedVector<float> _signs;
+  TrackedVector<float> _centroid;
+  TrackedVector<float> _rotated;
+  TrackedVector<float> _residual;
+  TrackedVector<uint8_t> _packed;
+  TrackedVector<uint8_t> _aux;
   std::array<float, kFastScanBbs> _cs{};
-  std::vector<byte_type> _row;
+  TrackedVector<byte_type> _row;
 };
 
 template<VectorMetric M>
@@ -814,13 +815,13 @@ class RaBitQuantizerStats final : public QuantizerStats {
   std::shared_ptr<const QuantizerCodebook> MakeCodebook(
     std::span<const float> query) const final;
 
-  const std::vector<float>& Signs() const noexcept { return _signs; }
+  const TrackedVector<float>& Signs() const noexcept { return _signs; }
   uint32_t SrcDim() const noexcept { return _lay.d; }
   uint32_t RotDim() const noexcept { return _lay.rd; }
 
  private:
   RaBitQLayout _lay;
-  std::vector<float> _signs;
+  TrackedVector<float> _signs;
 };
 
 template<VectorMetric M>
@@ -839,12 +840,12 @@ class RaBitQuantizerCodebook final : public QuantizerCodebook {
     RotateInto(_stats->Signs().data(), _query.data(), _rotated_query.data(),
                _stats->SrcDim(), static_cast<uint32_t>(rd));
 
-    std::vector<uint8_t> qq;
+    TrackedVector<uint8_t> qq;
     _qf = ComputeQueryFactors(_rotated_query.data(), rd,
                               M == VectorMetric::L2Sqr, qq);
 
     const size_t m = rd / kFastScanBits;
-    std::vector<float> lut(m * kFastScanKsub);
+    TrackedVector<float> lut(m * kFastScanKsub);
     for (size_t mi = 0; mi < m; ++mi) {
       const size_t dim_start = mi * kFastScanBits;
       for (size_t code = 0; code < kFastScanKsub; ++code) {
@@ -869,8 +870,8 @@ class RaBitQuantizerCodebook final : public QuantizerCodebook {
     const noexcept {
     return _stats;
   }
-  const std::vector<float>& Signs() const noexcept { return _stats->Signs(); }
-  const std::vector<float>& RotatedQuery() const noexcept {
+  const TrackedVector<float>& Signs() const noexcept { return _stats->Signs(); }
+  const TrackedVector<float>& RotatedQuery() const noexcept {
     return _rotated_query;
   }
   std::span<const float> Query() const noexcept { return _query; }
@@ -883,8 +884,8 @@ class RaBitQuantizerCodebook final : public QuantizerCodebook {
 
  private:
   std::shared_ptr<const RaBitQuantizerStats<M>> _stats;
-  std::vector<float> _query;
-  std::vector<float> _rotated_query;
+  TrackedVector<float> _query;
+  TrackedVector<float> _rotated_query;
   QueryFactors _qf;
   FastScanLut _lut;
 };
@@ -957,7 +958,7 @@ class RaBitQuantizerReader final : public QuantizerReader {
     if (_lay.ex_bits == 0) {
       return;
     }
-    const std::vector<float>& rq = _cur->RotatedQuery();
+    const TrackedVector<float>& rq = _cur->RotatedQuery();
     _q_res.resize(_rd);
     for (size_t j = 0; j < _rd; ++j) {
       _q_res[j] = rq[j] - _rot_centroid[j];
@@ -1176,12 +1177,12 @@ class RaBitQuantizerReader final : public QuantizerReader {
   size_t _rd;
   const float* _cluster = nullptr;
   QueryFactors _qf;
-  std::vector<float> _rot_centroid;
-  std::vector<float> _q_res;
-  std::vector<uint8_t> _sign_bits;
-  std::vector<uint8_t> _packed;
-  mutable std::vector<float> _dec_scratch;
-  mutable std::vector<float> _fwht_scratch;
+  TrackedVector<float> _rot_centroid;
+  TrackedVector<float> _q_res;
+  TrackedVector<uint8_t> _sign_bits;
+  TrackedVector<uint8_t> _packed;
+  mutable TrackedVector<float> _dec_scratch;
+  mutable TrackedVector<float> _fwht_scratch;
   std::array<float, kFastScanBbs> _rm_cs{};
   std::array<uint16_t, kFastScanBbs> _accu;
   JointFastScan _joint;

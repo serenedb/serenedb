@@ -31,6 +31,7 @@
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
@@ -160,7 +161,8 @@ class ScaledPhraseMatcher {
   }
 
   Positions _pos;
-  [[no_unique_address]] utils::Need<Offs, std::vector<Occurrence>> _occurrences;
+  [[no_unique_address]] utils::Need<Offs, TrackedVector<Occurrence>>
+    _occurrences;
 
  private:
   [[no_unique_address]] utils::Need<Offs, size_t> _occurrence{};

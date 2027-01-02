@@ -19,6 +19,7 @@
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
 #include "iresearch/utils/containers/indexes.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/collection/column_data_collection_segment.hpp"
@@ -157,7 +158,7 @@ class PhysicalColumnDataLocalScanState : public LocalSourceState {
   }
 
   ColumnDataLocalScanState local_scan_state;
-  std::vector<ColumnDataScanEntry> entries;
+  irs::TrackedVector<ColumnDataScanEntry> entries;
   idx_t entry_index = 0;
   idx_t batch_index = DConstants::INVALID_INDEX;
 };

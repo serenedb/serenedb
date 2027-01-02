@@ -35,6 +35,8 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/distinct.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sync/lazy.hpp"
 #include "server/storage/file_manifest.hpp"
 #include "server/storage/index_form.hpp"
@@ -79,8 +81,10 @@ class PatchHistory {
   }
 
  private:
-  using Run = absl::InlinedVector<PatchedRows, 1>;
-  absl::InlinedVector<std::shared_ptr<const Run>, 1> _runs;
+  using Run =
+    absl::InlinedVector<PatchedRows, 1, irs::TrackedAllocator<PatchedRows>>;
+  using SharedRun = std::shared_ptr<const Run>;
+  absl::InlinedVector<SharedRun, 1, irs::TrackedAllocator<SharedRun>> _runs;
 };
 
 struct RowRun {
@@ -122,11 +126,11 @@ struct StoreEntry {
 
 struct MovedSegment {
   Tick tick = 0;
-  std::vector<irs::DocMap> maps;
+  irs::TrackedVector<irs::DocMap> maps;
 };
 
 using MovedSegments =
-  irs::containers::FlatHashMap<uint64_t, std::shared_ptr<const MovedSegment>>;
+  irs::TrackedFlatHashMap<uint64_t, std::shared_ptr<const MovedSegment>>;
 
 struct FieldTermRange {
   irs::bytes_view min;
@@ -166,7 +170,7 @@ class StoreVersion {
   const duckdb::BaseStatistics* ColumnStats(irs::field_id field) const;
   const FieldTermRange* TermRange(irs::field_id field, irs::DictRef dict) const;
 
-  std::vector<std::shared_ptr<const StoreEntry>> entries;
+  irs::TrackedVector<std::shared_ptr<const StoreEntry>> entries;
   std::shared_ptr<const MovedSegments> moved;
   LayoutPtr layout;
   std::shared_ptr<const FileManifest> manifest;
@@ -192,13 +196,12 @@ class StoreVersion {
     uint64_t docs = 0;
   };
   struct TermStats {
-    std::vector<SegmentTerms> segments;
+    irs::TrackedVector<SegmentTerms> segments;
     FieldTermRange range;
   };
   using Columns = irs::containers::FlatHashMap<irs::field_id, ColumnStatsEntry>;
   using Terms =
-    irs::containers::FlatHashMap<std::pair<irs::field_id, irs::DictRef>,
-                                 TermStats>;
+    irs::TrackedFlatHashMap<std::pair<irs::field_id, irs::DictRef>, TermStats>;
 
   void Count() noexcept;
   void UpdateStats(const StoreVersion& prev);
@@ -222,7 +225,7 @@ class StoreVersion {
                        bool keep_sorted);
   static void RemoveTerms(Terms& terms, const irs::SegmentView& segment);
 
-  std::vector<irs::SegmentView> _views;
+  irs::TrackedVector<irs::SegmentView> _views;
   uint64_t _docs = 0;
   uint64_t _live = 0;
   uint64_t _patched = 0;

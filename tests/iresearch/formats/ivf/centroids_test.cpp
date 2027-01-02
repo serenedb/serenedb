@@ -36,6 +36,9 @@
 #include "iresearch/formats/ivf/reader.hpp"
 #include "iresearch/formats/segment_file.hpp"
 #include "iresearch/index/segment/reader.hpp"
+#include "iresearch/io/buffer/memory_tag.hpp"
+#include "iresearch/io/buffer/pool.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/vector/array.hpp"
@@ -64,11 +67,11 @@ IvfMeta WriteTree(duckdb::WriteStream& out, VectorMetric metric, uint32_t d,
 
 // n_clusters well-separated blobs on a lattice, per_cluster points each with a
 // tiny deterministic jitter. Returns row-major [n_clusters*per_cluster, d].
-std::vector<float> MakeClusters(uint32_t d, size_t n_clusters,
-                                size_t per_cluster) {
+irs::TrackedVector<float> MakeClusters(uint32_t d, size_t n_clusters,
+                                       size_t per_cluster) {
   std::mt19937 rng{123};
   std::uniform_real_distribution<float> jitter{-0.05f, 0.05f};
-  std::vector<float> data;
+  irs::TrackedVector<float> data;
   data.reserve(n_clusters * per_cluster * d);
   for (size_t c = 0; c < n_clusters; ++c) {
     for (size_t p = 0; p < per_cluster; ++p) {
@@ -87,11 +90,11 @@ std::vector<float> MakeClusters(uint32_t d, size_t n_clusters,
 // origin and normalizes to a distinct, well-separated direction -- the cosine
 // analogue of MakeClusters (which places a blob at the origin, degenerate under
 // cosine).
-std::vector<float> MakeDirClusters(uint32_t d, size_t n_clusters,
-                                   size_t per_cluster) {
+irs::TrackedVector<float> MakeDirClusters(uint32_t d, size_t n_clusters,
+                                          size_t per_cluster) {
   std::mt19937 rng{123};
   std::uniform_real_distribution<float> noise{0.f, 0.5f};
-  std::vector<float> data;
+  irs::TrackedVector<float> data;
   data.reserve(n_clusters * per_cluster * d);
   for (size_t c = 0; c < n_clusters; ++c) {
     for (size_t p = 0; p < per_cluster; ++p) {
@@ -140,8 +143,8 @@ void WriteVectorColumn(const tests::IndexDir& dir, field_id id, uint32_t d,
   dir.Seal("seg", *w.TakeReader());
 }
 
-std::vector<float> MakeRowMajor(uint32_t d, uint64_t n) {
-  std::vector<float> data(n * d);
+irs::TrackedVector<float> MakeRowMajor(uint32_t d, uint64_t n) {
+  irs::TrackedVector<float> data(n * d);
   for (uint64_t g = 0; g < n; ++g) {
     for (uint32_t i = 0; i < d; ++i) {
       data[g * d + i] = static_cast<float>(g * d + i);
@@ -161,7 +164,7 @@ void ExpectQueriesRouteToTrueNn(const CentroidsBuilder& builder,
                                 std::span<const float> data, uint32_t d) {
   const size_t n = data.size() / d;
 
-  std::vector<float> reordered(data.begin(), data.end());
+  irs::TrackedVector<float> reordered(data.begin(), data.end());
   auto assigned =
     builder.AssignCentroids({reordered.data(), reordered.size()}, d);
   ASSERT_EQ(assigned.ids.size(), n);
@@ -194,7 +197,7 @@ void ExpectQueriesRouteToTrueNn(const CentroidsBuilder& builder,
       }
     }
 
-    std::vector<uint32_t> ids;
+    irs::TrackedVector<uint32_t> ids;
     tree.Search(query, in, /*nprobe=*/8, ids, nullptr);
     ASSERT_FALSE(ids.empty()) << "query " << q;
     const bool hit =
@@ -252,7 +255,7 @@ TEST(centroids_builder_test, multilevel_build_search_id_consistency) {
 
   for (size_t i = 0; i < n; ++i) {
     const std::span<const float> q{data.data() + i * d, d};
-    std::vector<uint32_t> ids;
+    irs::TrackedVector<uint32_t> ids;
     tree.Search(q, in, /*nprobe=*/1, ids, nullptr);
     ASSERT_EQ(ids.size(), 1u) << "row " << i;
     EXPECT_EQ(ids[0], build_id[i]) << "row " << i;
@@ -277,11 +280,17 @@ TEST(centroids_builder_test, root_is_read_from_the_index_file) {
   const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});
 
   const CentroidsTree tree{meta, 0, *input};
+  const auto& pool = duckdb::BufferPool::Get();
+  const auto before = pool.GetTagMemory(duckdb::MemoryTag::ALLOCATOR);
   const auto& root = tree.Root();
   EXPECT_EQ(meta.level, root.level);
   ASSERT_LT(0, root.size);
   EXPECT_EQ(root.size * d, root.centroids.size());
   EXPECT_EQ(root.size + 1, root.child_offsets.size());
+  const auto bytes = root.centroids.capacity() * sizeof(float) +
+                     root.norms.capacity() * sizeof(float) +
+                     root.child_offsets.capacity() * sizeof(size_t);
+  EXPECT_EQ(before + bytes, pool.GetTagMemory(duckdb::MemoryTag::ALLOCATOR));
   EXPECT_EQ(&root, &tree.Root());
 
   auto shorter = meta;
@@ -338,8 +347,8 @@ TEST(centroids_builder_test, gathered_centroid_matches_search) {
   for (size_t j = 0; j < n; ++j) {
     ASSERT_EQ(gathered[j].size(), d);
     const std::span<const float> q{data.data() + assigned.perm[j] * d, d};
-    std::vector<uint32_t> ids;
-    std::vector<float> cens;
+    irs::TrackedVector<uint32_t> ids;
+    irs::TrackedVector<float> cens;
     tree.Search(q, in, /*nprobe=*/1, ids, &cens);
     ASSERT_EQ(ids.size(), 1u);
     ASSERT_EQ(cens.size(), d);
@@ -376,31 +385,31 @@ TEST(centroids_node_test, zero_size_window_emits_early_leaf) {
 
   // Query near the early leaf (root row 0) -> its global id 0.
   {
-    const std::vector<float> q{0.2f};
-    std::vector<uint32_t> ids;
+    const irs::TrackedVector<float> q{0.2f};
+    irs::TrackedVector<uint32_t> ids;
     tree.Search(q, in, /*nprobe=*/1, ids, nullptr);
     ASSERT_EQ(ids.size(), 1u);
     EXPECT_EQ(ids[0], 0u);
   }
   // Query near the leaf-layer cells -> ids 2 / 3, never the early leaf.
   {
-    const std::vector<float> q{10.1f};
-    std::vector<uint32_t> ids;
+    const irs::TrackedVector<float> q{10.1f};
+    irs::TrackedVector<uint32_t> ids;
     tree.Search(q, in, /*nprobe=*/1, ids, nullptr);
     ASSERT_EQ(ids.size(), 1u);
     EXPECT_EQ(ids[0], 2u);
   }
   {
-    const std::vector<float> q{11.1f};
-    std::vector<uint32_t> ids;
+    const irs::TrackedVector<float> q{11.1f};
+    irs::TrackedVector<uint32_t> ids;
     tree.Search(q, in, /*nprobe=*/1, ids, nullptr);
     ASSERT_EQ(ids.size(), 1u);
     EXPECT_EQ(ids[0], 3u);
   }
   // Large nprobe surfaces every leaf (early leaf included).
   {
-    const std::vector<float> q{5.f};
-    std::vector<uint32_t> ids;
+    const irs::TrackedVector<float> q{5.f};
+    irs::TrackedVector<uint32_t> ids;
     tree.Search(q, in, /*nprobe=*/100, ids, nullptr);
     EXPECT_EQ(ids.size(), 3u);
   }
@@ -413,7 +422,7 @@ TEST(centroids_node_test, zero_size_window_emits_early_leaf) {
 TEST(centroids_builder_test, single_cluster_has_mean_centroid) {
   constexpr uint32_t d = 4;
   // 10 vectors << posting_size -> root is a leaf.
-  std::vector<float> data;
+  irs::TrackedVector<float> data;
   for (size_t i = 0; i < 10; ++i) {
     for (uint32_t j = 0; j < d; ++j) {
       data.push_back(static_cast<float>(i * d + j));
@@ -421,7 +430,7 @@ TEST(centroids_builder_test, single_cluster_has_mean_centroid) {
   }
   const size_t n = data.size() / d;
 
-  std::vector<float> mean(d, 0.f);
+  irs::TrackedVector<float> mean(d, 0.f);
   for (size_t i = 0; i < n; ++i) {
     for (uint32_t j = 0; j < d; ++j) {
       mean[j] += data[i * d + j];
@@ -453,7 +462,7 @@ TEST(centroids_builder_test, single_cluster_has_mean_centroid) {
   const CentroidsTree tree{meta, 0, *input};
   duckdb::InputFileReader in{*input};
   const std::span<const float> q{data.data(), d};
-  std::vector<uint32_t> ids;
+  irs::TrackedVector<uint32_t> ids;
   tree.Search(q, in, /*nprobe=*/1, ids, nullptr);
   ASSERT_EQ(ids.size(), 1u);
   EXPECT_EQ(ids[0], 0u);
@@ -542,7 +551,7 @@ TEST(centroids_builder_test, cosine_multilevel_build_search_id_consistency) {
 
   for (size_t i = 0; i < n; ++i) {
     const std::span<const float> q{data.data() + i * d, d};
-    std::vector<uint32_t> ids;
+    irs::TrackedVector<uint32_t> ids;
     tree.Search(q, in, /*nprobe=*/1, ids, nullptr);
     ASSERT_EQ(ids.size(), 1u) << "row " << i;
     EXPECT_EQ(ids[0], build_id[i]) << "row " << i;
@@ -559,7 +568,7 @@ TEST(clustering_test, cosine_centroids_are_unit_norm) {
   std::normal_distribution<float> g{0.f, 1.f};
 
   const auto train = [&](size_t n, uint32_t k) {
-    std::vector<float> data(n * d);
+    irs::TrackedVector<float> data(n * d);
     for (auto& x : data) {
       x = g(rng);
     }
@@ -618,7 +627,7 @@ TEST(centroids_builder_test, three_level_build_search_id_consistency) {
 
   for (size_t i = 0; i < n; ++i) {
     const std::span<const float> q{data.data() + i * d, d};
-    std::vector<uint32_t> ids;
+    irs::TrackedVector<uint32_t> ids;
     tree.Search(q, in, /*nprobe=*/1, ids, nullptr);
     ASSERT_EQ(ids.size(), 1u) << "row " << i;
     EXPECT_EQ(ids[0], build_id[i]) << "row " << i;
@@ -630,7 +639,7 @@ TEST(centroids_builder_test, open_reads_exactly_the_root_level) {
   const auto data = MakeClusters(d, /*n_clusters=*/256, /*per_cluster=*/1);
   size_t levels = 0;
   size_t root_size = 0;
-  const auto check = [&](const std::vector<float>& sample,
+  const auto check = [&](const irs::TrackedVector<float>& sample,
                          const CentroidsBuildParams& params) {
     const auto builder = CentroidsBuilder::CreateFromSample(
       sample, d, VectorMetric::L2Sqr, params);
@@ -674,8 +683,8 @@ TEST(centroids_builder_test, multilevel_search_recall_matches_bruteforce) {
   duckdb::InputFileReader in{*input};
 
   // Enumerate every leaf id + centroid via an all-covering probe.
-  std::vector<uint32_t> leaf_ids;
-  std::vector<float> leaf_cens;
+  irs::TrackedVector<uint32_t> leaf_ids;
+  irs::TrackedVector<float> leaf_cens;
   tree.Search(std::span<const float>{data.data(), d}, in,
               static_cast<uint32_t>(n), leaf_ids, &leaf_cens);
   const size_t n_leaves = leaf_ids.size();
@@ -705,7 +714,7 @@ TEST(centroids_builder_test, multilevel_search_recall_matches_bruteforce) {
     }
     std::partial_sort(scored.begin(), scored.begin() + k, scored.end());
 
-    std::vector<uint32_t> got;
+    irs::TrackedVector<uint32_t> got;
     tree.Search(std::span<const float>{q, d}, in, nprobe, got, nullptr);
     for (uint32_t t = 0; t < k; ++t) {
       if (std::find(got.begin(), got.end(), scored[t].second) != got.end()) {
@@ -721,12 +730,12 @@ TEST(centroids_builder_test, multilevel_search_recall_matches_bruteforce) {
 // Rows drawn with variance decaying along a random orthonormal basis, so the
 // energy is concentrated in a subspace that is not axis-aligned -- exactly the
 // case a PCA rotation has to discover.
-std::vector<float> MakeAnisotropic(uint32_t d, size_t n, uint32_t seed) {
+irs::TrackedVector<float> MakeAnisotropic(uint32_t d, size_t n, uint32_t seed) {
   auto basis = MakeRotation(d, seed);
   std::mt19937 rng{seed};
   std::normal_distribution<float> nd{0.f, 1.f};
-  std::vector<float> coef(d);
-  std::vector<float> out(n * d, 0.f);
+  irs::TrackedVector<float> coef(d);
+  irs::TrackedVector<float> out(n * d, 0.f);
   for (size_t i = 0; i < n; ++i) {
     for (uint32_t j = 0; j < d; ++j) {
       coef[j] = nd(rng) / static_cast<float>(j + 1);
@@ -777,7 +786,7 @@ TEST(pca_rotation_test, orthonormal_preserves_distances_and_concentrates) {
     }
   }
 
-  std::vector<float> rotated(data.size());
+  irs::TrackedVector<float> rotated(data.size());
   ApplyRotation(rotation.data(), d, n, data.data(), rotated.data());
 
   for (size_t i = 0; i + 1 < 32; ++i) {
@@ -796,7 +805,7 @@ TEST(pca_rotation_test, orthonormal_preserves_distances_and_concentrates) {
     ASSERT_NEAR(rip, ip, 1e-3 * (1.0 + std::fabs(ip))) << "row " << i;
   }
 
-  std::vector<float> one(d);
+  irs::TrackedVector<float> one(d);
   ApplyRotation(rotation.data(), d, 1, data.data(), one.data());
   for (uint32_t t = 0; t < d; ++t) {
     ASSERT_NEAR(one[t], rotated[t], 1e-4) << "dim " << t;
@@ -816,7 +825,7 @@ TEST(pca_rotation_test, eigenvalues_are_descending) {
   auto rotation = TrainPcaRotation(data.data(), n, d);
   ASSERT_EQ(rotation.size(), size_t{d} * d);
 
-  std::vector<float> rotated(data.size());
+  irs::TrackedVector<float> rotated(data.size());
   ApplyRotation(rotation.data(), d, n, data.data(), rotated.data());
 
   std::vector<double> energy(d, 0.0);
@@ -872,26 +881,26 @@ TEST(centroids_node_test, beam_escapes_greedy_trap) {
   duckdb::InputFileReader in{*input};
   ASSERT_EQ(tree.Levels(), 3u);
 
-  const std::vector<float> q{4.9f};
+  const irs::TrackedVector<float> q{4.9f};
   {
-    std::vector<uint32_t> ids;
+    irs::TrackedVector<uint32_t> ids;
     tree.Search(q, in, 1, ids, nullptr);
-    EXPECT_EQ(ids, (std::vector<uint32_t>{9}));
+    EXPECT_EQ(ids, (irs::TrackedVector<uint32_t>{9}));
   }
   {
-    std::vector<uint32_t> ids;
+    irs::TrackedVector<uint32_t> ids;
     tree.Search(q, in, 4, ids, nullptr);
-    EXPECT_EQ(ids, (std::vector<uint32_t>{10, 9, 8, 7}));
+    EXPECT_EQ(ids, (irs::TrackedVector<uint32_t>{10, 9, 8, 7}));
   }
   {
-    std::vector<uint32_t> ids;
+    irs::TrackedVector<uint32_t> ids;
     tree.Search(q, in, 1, ids, nullptr, 2);
-    EXPECT_EQ(ids, (std::vector<uint32_t>{9}));
+    EXPECT_EQ(ids, (irs::TrackedVector<uint32_t>{9}));
   }
   {
-    std::vector<uint32_t> ids;
+    irs::TrackedVector<uint32_t> ids;
     tree.Search(q, in, 1, ids, nullptr, 3);
-    EXPECT_EQ(ids, (std::vector<uint32_t>{10}));
+    EXPECT_EQ(ids, (irs::TrackedVector<uint32_t>{10}));
   }
 }
 
@@ -929,21 +938,22 @@ TEST(centroids_node_test, full_nprobe_reaches_every_leaf_under_wide_root) {
   duckdb::InputFileReader in{*input};
   ASSERT_EQ(tree.Levels(), 3u);
 
-  std::vector<uint32_t> all(2 * kRows);
+  irs::TrackedVector<uint32_t> all(2 * kRows);
   std::iota(all.begin(), all.end(), static_cast<uint32_t>(2 * kRows));
   for (const float x : {0.f, 155.f, 310.f}) {
-    const std::vector<float> q{x};
-    std::vector<uint32_t> ids;
+    const irs::TrackedVector<float> q{x};
+    irs::TrackedVector<uint32_t> ids;
     tree.Search(q, in, static_cast<uint32_t>(2 * kRows), ids, nullptr);
     std::ranges::sort(ids);
     EXPECT_EQ(ids, all) << "query " << x;
   }
 
-  const std::vector<float> q{155.f};
-  std::vector<uint32_t> ids;
+  const irs::TrackedVector<float> q{155.f};
+  irs::TrackedVector<uint32_t> ids;
   tree.Search(q, in, static_cast<uint32_t>(2 * kRows), ids, nullptr, 4);
   std::ranges::sort(ids);
-  EXPECT_EQ(ids, (std::vector<uint32_t>{92, 93, 94, 95, 96, 97, 98, 99}));
+  EXPECT_EQ(ids,
+            (irs::TrackedVector<uint32_t>{92, 93, 94, 95, 96, 97, 98, 99}));
 }
 
 TEST(centroids_builder_test, beam_recall_on_boundary_queries) {
@@ -962,8 +972,8 @@ TEST(centroids_builder_test, beam_recall_on_boundary_queries) {
   ASSERT_GE(tree.Levels(), 3u);
 
   const auto n = static_cast<uint32_t>(data.size() / d);
-  std::vector<uint32_t> leaf_ids;
-  std::vector<float> leaf_cens;
+  irs::TrackedVector<uint32_t> leaf_ids;
+  irs::TrackedVector<float> leaf_cens;
   tree.Search(std::span<const float>{data.data(), d}, in, n, leaf_ids,
               &leaf_cens);
   const size_t n_leaves = leaf_ids.size();
@@ -981,7 +991,7 @@ TEST(centroids_builder_test, beam_recall_on_boundary_queries) {
 
   std::mt19937 rng{7};
   std::uniform_real_distribution<float> pos{0.f, 15000.f};
-  std::vector<float> queries(200 * d);
+  irs::TrackedVector<float> queries(200 * d);
   for (auto& v : queries) {
     v = pos(rng);
   }
@@ -998,7 +1008,7 @@ TEST(centroids_builder_test, beam_recall_on_boundary_queries) {
         scored.emplace_back(l2(q, leaf_cens.data() + l * d), leaf_ids[l]);
       }
       std::partial_sort(scored.begin(), scored.begin() + k, scored.end());
-      std::vector<uint32_t> got;
+      irs::TrackedVector<uint32_t> got;
       tree.Search(std::span<const float>{q, d}, in, nprobe, got, nullptr, beam);
       for (size_t t = 0; t < k; ++t) {
         if (std::ranges::find(got, scored[t].second) != got.end()) {
@@ -1022,11 +1032,11 @@ TEST(matrix_qr_test, blocked_qr_orthonormal_and_spanning) {
   const std::vector<std::pair<int, int>> shapes = {
     {4, 4}, {9, 5}, {33, 17}, {64, 64}, {96, 64}, {256, 200}};
   for (const auto [m, n] : shapes) {
-    std::vector<float> a(static_cast<size_t>(m) * n);
+    irs::TrackedVector<float> a(static_cast<size_t>(m) * n);
     for (auto& x : a) {
       x = nd(rng);
     }
-    std::vector<float> q = a;
+    irs::TrackedVector<float> q = a;
     irs::MatrixQr(m, n, q.data());
 
     for (int i = 0; i < n; ++i) {
@@ -1071,20 +1081,20 @@ TEST(rotation_test, applied_rotation_matches_rows_and_transpose_inverts_it) {
     std::mt19937 rng{d};
     std::normal_distribution<float> nd{0.f, 1.f};
     for (const size_t n : {size_t{1}, size_t{2}, size_t{37}}) {
-      std::vector<float> x(n * d);
+      irs::TrackedVector<float> x(n * d);
       for (auto& v : x) {
         v = nd(rng);
       }
-      std::vector<float> y(n * d);
+      irs::TrackedVector<float> y(n * d);
       irs::ApplyRotation(r.data(), d, n, x.data(), y.data());
-      std::vector<float> row(d);
+      irs::TrackedVector<float> row(d);
       for (size_t i = 0; i < n; ++i) {
         irs::RotateVector(r.data(), x.data() + i * d, row.data(), d);
         for (uint32_t j = 0; j < d; ++j) {
           ASSERT_NEAR(y[i * d + j], row[j], 1e-4f) << d << " " << n;
         }
       }
-      std::vector<float> back(n * d);
+      irs::TrackedVector<float> back(n * d);
       irs::ApplyRotationTransposed(r.data(), d, n, y.data(), back.data());
       for (size_t i = 0; i < n * d; ++i) {
         ASSERT_NEAR(back[i], x[i], 1e-4f) << d << " " << n;
@@ -1209,7 +1219,7 @@ TEST(centroids_builder_test,
   size_t matches = 0;
   for (size_t i = 0; i < n; ++i) {
     const std::span<const float> q{data.data() + i * d, d};
-    std::vector<uint32_t> ids;
+    irs::TrackedVector<uint32_t> ids;
     tree.Search(q, in, /*nprobe=*/1, ids, nullptr);
     ASSERT_EQ(ids.size(), 1u) << "row " << i;
     ASSERT_LT(ids[0], n_clusters) << "row " << i;

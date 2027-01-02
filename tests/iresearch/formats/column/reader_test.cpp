@@ -76,6 +76,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
@@ -2097,6 +2098,40 @@ std::shared_ptr<const irs::ColumnPatch> MergePatch(
   }
   duckdb::FlatVector::SetSize(values, rows.size());
   return irs::ColumnPatch::Merge(base, type, rows, values);
+}
+
+TEST_F(ColumnReaderTest, PatchChangesShareOnlyTheChangedChunks) {
+  constexpr auto kChunk = irs::ColumnPatch::kChunkRows;
+  constexpr auto kChunks = irs::ColumnPatch::kGroupChunks;
+  constexpr auto kGroup = kChunk * kChunks;
+  const duckdb::LogicalType type = duckdb::LogicalType::BIGINT;
+  const auto before =
+    MergePatch(nullptr, type, {0, 1, kChunk, kGroup}, [](uint64_t row) {
+      return duckdb::Value::BIGINT(static_cast<int64_t>(row));
+    });
+  const auto after =
+    MergePatch(before.get(), type, {1, 2 * kGroup},
+               [](uint64_t) { return duckdb::Value::BIGINT(9); });
+  const auto changes = after->ChangesSince(*before);
+  ASSERT_EQ(changes->Count(), 3);
+  const auto* first = after->FindChunk(0);
+  const auto* last = after->FindChunk(2 * kChunks);
+  ASSERT_NE(first, nullptr);
+  ASSERT_NE(last, nullptr);
+  ASSERT_EQ(changes->FindChunk(0), first);
+  ASSERT_EQ(changes->FindChunk(1), nullptr);
+  ASSERT_EQ(changes->FindChunk(kChunks), nullptr);
+  ASSERT_EQ(changes->FindChunk(2 * kChunks), last);
+  ASSERT_EQ(changes->Bytes(), first->bytes + last->bytes);
+  const auto entries = changes->GetEntries();
+  ASSERT_EQ(entries.rows.size(), 3);
+  ASSERT_EQ(entries.rows[0], 0);
+  ASSERT_EQ(entries.rows[1], 1);
+  ASSERT_EQ(entries.rows[2], 2 * kGroup);
+  ASSERT_EQ(entries.values.GetValue(0).GetValue<int64_t>(), 0);
+  ASSERT_EQ(entries.values.GetValue(1).GetValue<int64_t>(), 9);
+  ASSERT_EQ(entries.values.GetValue(2).GetValue<int64_t>(), 9);
+  ASSERT_EQ(after->ChangesSince(*after)->Count(), 0);
 }
 
 void CheckPatchedFilter(const irs::ColumnReader& col, irs::ReadContext& ctx,
@@ -5918,7 +5953,7 @@ TEST_F(ColumnReaderTest, FooterNormsAndRowGroupStartsOutOfShapeAreCorrupted) {
     r.table_offset = 1024;
     return r;
   };
-  const auto norm = [&](std::vector<irs::NormRegionMeta> regions) {
+  const auto norm = [&](irs::TrackedVector<irs::NormRegionMeta> regions) {
     irs::NormColumnSpec spec{.id = kId};
     for (const auto& r : regions) {
       spec.meta.row_count += r.stats.rows;

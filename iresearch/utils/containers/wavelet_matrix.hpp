@@ -34,6 +34,7 @@
 
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs {
@@ -46,14 +47,15 @@ class RankBitVector {
 
   RankBitVector() = default;
 
-  explicit RankBitVector(size_t size)
-    : _size{size}, _lines{std::make_unique<Line[]>(LineCount(size))} {}
+  explicit RankBitVector(size_t size, const TrackedAllocator<char>& memory = {})
+    : _size{size}, _lines(LineCount(size), Line{}, memory) {}
 
-  static RankBitVector ForOverwrite(size_t size) {
+  static RankBitVector ForOverwrite(size_t size,
+                                    const TrackedAllocator<char>& memory) {
     const auto lines = LineCount(size);
     RankBitVector bits;
     bits._size = size;
-    bits._lines = std::make_unique_for_overwrite<Line[]>(lines);
+    bits._lines = ScratchVector<Line>(lines, memory);
     bits._lines[lines - 1] = {};
     return bits;
   }
@@ -121,7 +123,7 @@ class RankBitVector {
   static size_t LineCount(size_t size) noexcept { return size / kLineBits + 1; }
 
   size_t _size = 0;
-  std::unique_ptr<Line[]> _lines;
+  ScratchVector<Line> _lines;
 };
 
 class WaveletMatrix {
@@ -133,10 +135,11 @@ class WaveletMatrix {
 
   WaveletMatrix() = default;
 
-  WaveletMatrix(size_t size, size_t levels)
+  WaveletMatrix(size_t size, size_t levels,
+                const TrackedAllocator<char>& memory = {})
     : _size{size}, _levels(levels), _zeros(levels) {
     for (auto& level : _levels) {
-      level = RankBitVector::ForOverwrite(size);
+      level = RankBitVector::ForOverwrite(size, memory);
     }
   }
 

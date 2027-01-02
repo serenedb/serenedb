@@ -28,6 +28,7 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/string.hpp"
 #include "iresearch/types/storage_index.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "server/execution/index_scan/bind.hpp"
@@ -329,7 +330,7 @@ class RowGroupPartition final : public duckdb::PartitionRowGroup {
 };
 
 struct RowGroupPartitions {
-  std::vector<RowGroupPartition> parts;
+  irs::TrackedVector<RowGroupPartition> parts;
 };
 
 bool Listed(std::span<const duckdb::idx_t> list, size_t& at,
@@ -432,9 +433,10 @@ void SelectScannedRowGroups(const ScanBindData& bind,
     uint64_t rows;
   };
   const auto row_groups = RowGroupCount(bind, reader);
-  std::vector<Partition> partitions;
-  std::vector<duckdb::BaseStatistics> merged;
-  std::vector<duckdb::RowGroupReorderer::PartitionOrderStatistics> statistics;
+  irs::TrackedVector<Partition> partitions;
+  irs::TrackedVector<duckdb::BaseStatistics> merged;
+  irs::TrackedVector<duckdb::RowGroupReorderer::PartitionOrderStatistics>
+    statistics;
   partitions.reserve(row_groups);
   merged.reserve(row_groups);
   statistics.reserve(row_groups);

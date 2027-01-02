@@ -14,13 +14,13 @@
 #include <memory>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "iresearch/types/name/lookup.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/json/key_image.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb {
 
@@ -63,7 +63,7 @@ struct JSONStructureNode {
 
  public:
   std::unique_ptr<std::string> key;
-  std::vector<JSONStructureDescription> descriptions;
+  irs::TrackedVector<JSONStructureDescription> descriptions;
   idx_t count = 0;
   idx_t null_count = 0;
 };
@@ -104,9 +104,9 @@ struct JSONStructureDescription {
   uint32_t leaf = NO_LEAF;
 
   //! Map to children and children
-  irs::containers::FlatHashMap<std::string_view, idx_t> key_map;
-  std::vector<JSONKeyImage> key_images;
-  std::vector<JSONStructureNode> children;
+  irs::TrackedFlatHashMap<std::string_view, idx_t> key_map;
+  irs::TrackedVector<JSONKeyImage> key_images;
+  irs::TrackedVector<JSONStructureNode> children;
 };
 
 inline JSONStructureDescription& JSONStructureNode::GetOrCreateDescription(

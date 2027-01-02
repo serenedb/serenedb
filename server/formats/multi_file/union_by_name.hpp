@@ -18,6 +18,7 @@
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/formats/multi_file/base_file_reader.hpp"
 #include "server/formats/multi_file/options.hpp"
 
@@ -36,7 +37,7 @@ class UnionByName {
                                 NameIndex& union_names);
 
   //! Union all files(readers) by their col names
-  static std::vector<std::shared_ptr<BaseUnionData>> UnionCols(
+  static irs::TrackedVector<std::shared_ptr<BaseUnionData>> UnionCols(
     ClientContext& context, std::span<const OpenFileInfo> files,
     std::vector<LogicalType>& union_col_types,
     std::vector<Identifier>& union_col_names,

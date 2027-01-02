@@ -132,32 +132,40 @@ void SortTextsInPlace(std::span<duckdb::string_t> texts) {
 }
 
 KeyColumns::Column::Column(const duckdb::LogicalType& type,
-                           duckdb::OrderModifiers modifiers)
+                           duckdb::OrderModifiers modifiers,
+                           const duckdb::Allocator& allocator)
   : type{type.InternalType()},
     modifiers{modifiers},
     key_modifiers{IsEncodedKey(type) ? duckdb::OrderModifiers{} : modifiers},
     is_text{OrderedWordsOf(this->type) == 0},
     is_encoded{IsEncodedKey(type)},
     words_per_row{OrderedWordsOf(this->type)},
-    word_bytes{OrderedWordBytes(this->type)} {}
+    word_bytes{OrderedWordBytes(this->type)},
+    words{ScratchVector<uint8_t>(allocator), ScratchVector<uint8_t>(allocator)},
+    null_ranks(allocator),
+    texts(allocator),
+    nulls(allocator) {}
 
 KeyColumns::KeyColumns(std::span<const duckdb::LogicalType> types,
                        std::span<const duckdb::OrderModifiers> modifiers,
-                       size_t capacity, TextOwner owner)
-  : _heap{duckdb::Allocator::DefaultAllocator()}, _owner{owner} {
+                       size_t capacity, TextOwner owner,
+                       duckdb::Allocator& allocator)
+  : _buffers{.entries = ordering::SortBuffer<uint64_t>{allocator},
+             .items = ordering::SortBuffer<ordering::WordRow>{allocator}},
+    _heap{allocator},
+    _owner{owner} {
   SDB_ASSERT(types.size() == modifiers.size());
   _columns.reserve(types.size());
   std::vector<bool> is_encoded;
   is_encoded.reserve(types.size());
   for (size_t i = 0; i < types.size(); ++i) {
-    _columns.emplace_back(types[i], modifiers[i]);
+    _columns.emplace_back(types[i], modifiers[i], allocator);
     is_encoded.push_back(_columns.back().is_encoded);
   }
   if (absl::c_linear_search(is_encoded, true)) {
     const std::vector<duckdb::LogicalType> blobs(types.size(),
                                                  duckdb::LogicalType::BLOB);
-    _encoded.Initialize(duckdb::Allocator::DefaultAllocator(), blobs,
-                        is_encoded);
+    _encoded.Initialize(allocator, blobs, is_encoded);
   }
   Reserve(capacity);
 }

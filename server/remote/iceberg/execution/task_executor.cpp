@@ -65,7 +65,7 @@ struct IcebergTaskReader : public IcebergMultiFileReader {
                                                 const FileGlobInput&) override {
     auto& info = downCast<IcebergTaskScanInfo>(*function_info);
     return std::make_shared<SimpleMultiFileList>(
-      std::vector<OpenFileInfo>{info.file});
+      irs::TrackedVector<OpenFileInfo>{info.file});
   }
 
   bool Bind(MultiFileOptions&, MultiFileList&, std::vector<LogicalType>& types,

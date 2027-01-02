@@ -13,6 +13,7 @@
 
 #include <span>
 
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/remote/iceberg/planning/metadata_io/bound_manifest_list_entry.hpp"
 #include "server/remote/iceberg/planning/table_filter.hpp"
 
@@ -40,7 +41,7 @@ struct IcebergDeletePlanningContext {
 };
 
 struct IcebergDeletePlanner {
-  static std::vector<idx_t> GetDeleteManifestsForDataFile(
+  static irs::TrackedVector<idx_t> GetDeleteManifestsForDataFile(
     const IcebergDeletePlanningContext& context,
     const BoundIcebergManifestEntry& data_manifest_entry);
   static bool DeleteEntryMatchesFilters(

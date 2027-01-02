@@ -37,6 +37,7 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/border.hpp"
 #include "iresearch/utils/sort/key_columns.hpp"
 #include "iresearch/utils/sort/keys.hpp"
@@ -49,8 +50,8 @@
 
 namespace irs {
 
-using SortedPieces = std::vector<SortedPiece>;
-using SpilledRuns = std::vector<SpilledRun>;
+using SortedPieces = TrackedVector<SortedPiece>;
+using SpilledRuns = TrackedVector<SpilledRun>;
 
 inline size_t CachedBytes(size_t threads) {
   constexpr size_t kMost = 6 * kOwnCache;
@@ -114,7 +115,7 @@ class RowMerge {
     size_t reach = 0;
   };
 
-  using Slices = std::vector<Slice>;
+  using Slices = TrackedVector<Slice>;
 
   struct PageCount {
     size_t least;
@@ -123,19 +124,19 @@ class RowMerge {
 
   struct Edge {
     Border border;
-    std::vector<size_t> rows;
+    TrackedVector<size_t> rows;
     duckdb::AllocatedData kept;
   };
 
   struct RowCount {
-    std::vector<size_t> least;
-    std::vector<size_t> most;
+    TrackedVector<size_t> least;
+    TrackedVector<size_t> most;
   };
 
   struct SharedEdge {
     absl::Mutex mutex;
     std::shared_ptr<const Edge> edge;
-    std::vector<duckdb::AllocatedData> first_pages;
+    TrackedVector<duckdb::AllocatedData> first_pages;
   };
 
   struct Searches {
@@ -148,14 +149,19 @@ class RowMerge {
     size_t parts ABSL_GUARDED_BY(mutex) = 0;
     size_t freed_parts ABSL_GUARDED_BY(mutex) = 0;
     std::shared_ptr<const Edge> edge ABSL_GUARDED_BY(mutex);
-    std::map<size_t, std::shared_ptr<const Edge>> later ABSL_GUARDED_BY(mutex);
-    std::map<size_t, Searches> searches ABSL_GUARDED_BY(mutex);
-    std::vector<size_t> passed_pages ABSL_GUARDED_BY(mutex);
+    std::map<
+      size_t, std::shared_ptr<const Edge>, std::less<>,
+      TrackedAllocator<std::pair<const size_t, std::shared_ptr<const Edge>>>>
+      later ABSL_GUARDED_BY(mutex);
+    std::map<size_t, Searches, std::less<>,
+             TrackedAllocator<std::pair<const size_t, Searches>>>
+      searches ABSL_GUARDED_BY(mutex);
+    TrackedVector<size_t> passed_pages ABSL_GUARDED_BY(mutex);
   };
 
   struct Unneeded {
-    std::vector<duckdb::AllocatedData> blocks;
-    std::vector<std::shared_ptr<duckdb::TemporaryRunFile>> files;
+    TrackedVector<duckdb::AllocatedData> blocks;
+    TrackedVector<std::shared_ptr<duckdb::TemporaryRunFile>> files;
   };
 
   class PartSource {
@@ -185,7 +191,7 @@ class RowMerge {
     size_t RoundRows() const {
       return RoundRowsOf(_merge._row_bytes, _inputs.size(), _merge._threads);
     }
-    bool Borders(std::vector<Border>& borders) const;
+    bool Borders(TrackedVector<Border>& borders) const;
     Item Least(size_t input) const;
     void Prefetch(const Item* items, size_t count) const;
     void Forget();
@@ -233,7 +239,7 @@ class RowMerge {
     const size_t _part;
     const std::shared_ptr<const Edge> _from;
     const std::shared_ptr<const Edge> _until;
-    std::vector<Input> _inputs;
+    TrackedVector<Input> _inputs;
   };
 
   template<typename Row, typename ItemOf>
@@ -248,9 +254,9 @@ class RowMerge {
   Slices AllRows() const;
   static size_t CountRows(const Slices& slices);
   bool HasPagesThatStartAlike() const;
-  std::vector<Sample> SampleRows(const Slices& slices, size_t step) const;
+  TrackedVector<Sample> SampleRows(const Slices& slices, size_t step) const;
   std::shared_ptr<const Edge> EdgeBefore(size_t part, const Edge* from) const;
-  std::vector<duckdb::AllocatedData> TakeFirstPages(size_t part) const;
+  TrackedVector<duckdb::AllocatedData> TakeFirstPages(size_t part) const;
   Edge FindEdge(size_t part, HeldPages& pages) const;
   Edge FindEdge(size_t part, const Edge* from, HeldPages& pages) const;
   Edge ExactEdge(size_t rank, const Edge* from, HeldPages& pages) const;
@@ -258,13 +264,14 @@ class RowMerge {
                 HeldPages& pages) const;
   bool NarrowByPage(size_t rank, Slices& around) const;
   size_t RankError(const Slices& slices, size_t step) const;
-  std::vector<Border> RowsOf(const Slices& slices, HeldPages& pages) const;
-  std::vector<size_t> RowsBefore(const Border& border, const Edge* from) const;
-  std::vector<size_t> RowsBefore(const Border& border, const Slices& around,
-                                 HeldPages& pages) const;
+  TrackedVector<Border> RowsOf(const Slices& slices, HeldPages& pages) const;
+  TrackedVector<size_t> RowsBefore(const Border& border,
+                                   const Edge* from) const;
+  TrackedVector<size_t> RowsBefore(const Border& border, const Slices& around,
+                                   HeldPages& pages) const;
   RowCount RowsNear(const Border& border, const Slices& around) const;
   void SearchPieces(const Border& border, std::span<const Slice> pieces,
-                    std::vector<size_t>& rows) const;
+                    TrackedVector<size_t>& rows) const;
   size_t RowsBefore(const Slice& slice, const Border& border,
                     HeldPages& pages) const;
   size_t RowsBefore(size_t input, uint64_t rows, const SpilledPage& page,
@@ -303,9 +310,9 @@ class RowMerge {
   size_t _parts = 1;
   std::shared_ptr<const Edge> _first;
   std::shared_ptr<const Edge> _last;
-  std::vector<Border> _borders;
+  TrackedVector<Border> _borders;
   bool _holds_words;
-  std::unique_ptr<SharedEdge[]> _edges;
+  TrackedArray<SharedEdge> _edges;
   const std::unique_ptr<Finished> _finished;
   std::atomic<size_t> _freed_bytes{0};
 };

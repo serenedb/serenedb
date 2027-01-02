@@ -351,7 +351,7 @@ std::unique_ptr<HotColumnReader> HotColumnReader::Build(StagedColumn&& column,
     }
     children.push_back(Build(std::move(child), nullptr));
   }
-  std::vector<ColumnBlockMeta> blocks;
+  TrackedVector<ColumnBlockMeta> blocks;
   if (HasOwnBlocks(column.type)) {
     const auto* codec =
       codecs::GetCodec(duckdb::CompressionType::COMPRESSION_UNCOMPRESSED,
@@ -374,8 +374,8 @@ std::unique_ptr<HotColumnReader> HotColumnReader::Build(StagedColumn&& column,
 }
 
 HotColumnReader::HotColumnReader(
-  field_id id, duckdb::LogicalType type, std::vector<ColumnBlockMeta> blocks,
-  std::vector<WriteChunk> chunks,
+  field_id id, duckdb::LogicalType type, TrackedVector<ColumnBlockMeta> blocks,
+  TrackedVector<WriteChunk> chunks,
   std::vector<std::unique_ptr<ColumnReader>> children)
   : ColumnReader{id, std::move(type), blocks, nullptr, std::move(children)},
     _blocks{std::move(blocks)},

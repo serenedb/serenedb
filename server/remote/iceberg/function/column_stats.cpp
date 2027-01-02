@@ -39,7 +39,7 @@
 namespace duckdb {
 namespace {
 
-using Counts = irs::containers::FlatHashMap<int32_t, int64_t>;
+using Counts = irs::TrackedFlatHashMap<int32_t, int64_t>;
 using SourceColumns = irs::containers::FlatHashMap<uint64_t, ColumnIndex>;
 
 struct Bounds {
@@ -66,7 +66,7 @@ std::string PartitionText(const IcebergDataFile& file) {
   return Value::STRUCT(std::move(fields)).ToString();
 }
 
-const Value& BoundOf(const irs::containers::FlatHashMap<int32_t, Value>& bounds,
+const Value& BoundOf(const irs::TrackedFlatHashMap<int32_t, Value>& bounds,
                      int32_t id) {
   static const Value kUnknown;
   const auto it = bounds.find(id);

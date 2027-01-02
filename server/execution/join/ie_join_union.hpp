@@ -21,6 +21,7 @@
 #include "iresearch/utils/containers/bit_tree.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/execution/join/range_join.hpp"
 
 namespace duckdb {
@@ -88,7 +89,7 @@ class IEJoinColumn {
 
   idx_t rows_per_block = 0;
   absl::Mutex lock;
-  std::vector<std::shared_ptr<BlockHandle>> blocks;
+  irs::TrackedVector<std::shared_ptr<BlockHandle>> blocks;
 };
 
 struct IEJoinUnion {

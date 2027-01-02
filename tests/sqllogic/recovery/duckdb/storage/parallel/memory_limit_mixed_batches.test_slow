@@ -12,7 +12,7 @@ SET SESSION preserve_insertion_order = true;
 # in this test we load data of around 100M rows - uncompressed this will be 1.4GB~2GB (without/with NULLs)
 # we do these operations with a low memory limit to verify the data is streamed to and from disk correctly
 statement ok
-SET GLOBAL memory_limit='300MB'
+SET GLOBAL memory_limit='400MB'
 
 statement ok
 COPY (FROM range(20000000) tbl(i)) TO '${__TEST_DIR__}/mixed_batches_1.parquet' (ROW_GROUP_SIZE 5000)

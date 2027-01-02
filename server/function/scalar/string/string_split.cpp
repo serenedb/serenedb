@@ -18,6 +18,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
@@ -224,7 +225,7 @@ IRS_FORCE_INLINE string_t SplitPartByte(std::string_view rest, char byte,
   }
 }
 
-using SplitOffsets = std::vector<uint32_t>;
+using SplitOffsets = irs::TrackedVector<uint32_t>;
 
 string_t SplitPart(const string_t& input, const string_t& delimiter,
                    int64_t position, NeedleFinder& finders,

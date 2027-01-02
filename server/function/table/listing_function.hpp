@@ -206,10 +206,10 @@ inline const std::string* TextOf(const Value& value) {
 }
 const std::string* TextOf(Value&& value) = delete;
 
-template<typename Row>
+template<typename Row, typename Rows = std::vector<Row>>
 class ListedRows {
  public:
-  ListedRows(std::vector<Row> rows) : rows(std::move(rows)) {}
+  ListedRows(Rows rows) : rows(std::move(rows)) {}
 
   Row* Next(ClientContext&) {
     return next < rows.size() ? &rows[next++] : nullptr;
@@ -217,7 +217,7 @@ class ListedRows {
   double Progress() const { return Percent(next, rows.size()); }
 
  private:
-  std::vector<Row> rows;
+  Rows rows;
   idx_t next = 0;
 };
 

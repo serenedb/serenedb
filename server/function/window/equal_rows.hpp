@@ -29,7 +29,7 @@
 #include <vector>
 
 #include "iresearch/parallel/shared_steps.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/validity_mask.hpp"
@@ -49,14 +49,14 @@ class WindowEqualRows {
     LinkedRows rows;
   };
 
-  using KeyRowsMap = irs::containers::FlatHashMap<uint64_t, LinkedRows>;
+  using KeyRowsMap = irs::TrackedFlatHashMap<uint64_t, LinkedRows>;
 
   struct Run {
     idx_t begin;
     idx_t linked_from;
     KeyRowsMap linked;
     std::optional<LinkedRows> nulls;
-    std::vector<irs::ScratchVector<KeyRows>> parts;
+    irs::TrackedVector<irs::ScratchVector<KeyRows>> parts;
     bool continues_partition;
     bool values_differ = false;
   };
@@ -141,7 +141,7 @@ class WindowEqualRows {
   irs::ScratchVector<idx_t> _next;
   std::unique_ptr<WindowIndexSort> _sort;
   absl::Mutex _lock;
-  std::vector<std::unique_ptr<Run>> _runs;
+  irs::TrackedVector<std::unique_ptr<Run>> _runs;
   idx_t _parts;
   bool _is_linked = false;
   SharedSteps _steps{STEPS};

@@ -27,6 +27,7 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/io/buffer/temporary_file_manager.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/runtime.hpp"
@@ -69,7 +70,8 @@ BlockCopyStore::BlockCopyStore(const std::string& temp_directory_p,
     temp_directory(temp_directory_p),
     directory(
       irs::Runtime::Get().Files().JoinPath(temp_directory_p, DIRECTORY)),
-    staging_prefix(std::move(staging_prefix_p)) {}
+    staging_prefix(std::move(staging_prefix_p)),
+    entries(BufferPool::Get().GetSpillAllocator()) {}
 
 std::string BlockCopyStore::PathOf(const BlockCopyName& name) const {
   return irs::Runtime::Get().Files().JoinPath(directory, name.ToString());
@@ -90,8 +92,9 @@ void BlockCopyStore::Load(idx_t limit) {
     idx_t size;
     timestamp_t modified;
   };
-  std::vector<Found> found;
-  std::vector<std::string> strays;
+  auto& allocator = BufferPool::Get().GetSpillAllocator();
+  irs::TrackedVector<Found> found{allocator};
+  irs::TrackedVector<std::string> strays{allocator};
   fs.ListFiles(directory, [&](OpenFileInfo& info) {
     if (FileSystem::IsDirectory(info)) {
       return;
@@ -136,26 +139,59 @@ void BlockCopyStore::Load(idx_t limit) {
   files.IncreaseSizeOnDisk(total);
   absl::MutexLock guard(lock);
   has_directory = true;
+  absl::Cleanup rollback = [&] {
+    entries.clear();
+    oldest = newest = nullptr;
+    files.DecreaseSizeOnDisk(total);
+  };
   for (; kept < found.size(); kept++) {
     auto& copy = found[kept];
-    entries.emplace(copy.name, Entry{copy.size, 0, 0,
-                                     unheld.insert(unheld.end(), copy.name)});
+    const auto [it, inserted] =
+      entries.try_emplace(copy.name, Entry{copy.size, 0, 0});
+    if (inserted) {
+      AppendUnheld(*it);
+    }
   }
+  std::move(rollback).Cancel();
   BufferPool::Get()
     .evicted_data_per_tag[uint8_t(MemoryTag::EXTERNAL_FILE_CACHE)] += total;
   bytes = total;
 }
 
+void BlockCopyStore::AppendUnheld(Entry::Node& node) {
+  node.second.older = newest;
+  if (newest) {
+    newest->second.newer = &node;
+  } else {
+    oldest = &node;
+  }
+  newest = &node;
+}
+
+void BlockCopyStore::UnlinkUnheld(Entry& entry) {
+  if (entry.older) {
+    entry.older->second.newer = entry.newer;
+  } else {
+    oldest = entry.newer;
+  }
+  if (entry.newer) {
+    entry.newer->second.older = entry.older;
+  } else {
+    newest = entry.older;
+  }
+  entry.older = nullptr;
+  entry.newer = nullptr;
+}
+
 void BlockCopyStore::HoldLocked(Entries::iterator entry) {
-  if (entry->second.holds++ == 0 && entry->second.unheld != unheld.end()) {
-    unheld.erase(entry->second.unheld);
-    entry->second.unheld = unheld.end();
+  if (entry->second.holds++ == 0) {
+    UnlinkUnheld(entry->second);
   }
 }
 
 void BlockCopyStore::EraseLocked(Entries::iterator entry) {
-  if (entry->second.unheld != unheld.end()) {
-    unheld.erase(entry->second.unheld);
+  if (entry->second.holds == 0) {
+    UnlinkUnheld(entry->second);
   }
   bytes -= entry->second.size;
   BufferPool::Get()
@@ -168,10 +204,10 @@ void BlockCopyStore::EraseLocked(Entries::iterator entry) {
 template<typename RESERVES>
 bool BlockCopyStore::MakeRoomLocked(const RESERVES& reserves) {
   while (!reserves()) {
-    if (unheld.empty()) {
+    if (!oldest) {
       return false;
     }
-    const auto name = unheld.front();
+    const auto name = oldest->first;
     EraseLocked(entries.find(name));
     RemoveCopy(PathOf(name));
   }
@@ -224,7 +260,8 @@ void BlockCopyStore::Release(const BlockCopyName& name) {
   if (entry == entries.end() || entry->second.holds == 0) {
     return;
   }
-  if (--entry->second.holds != 0) {
+  if (entry->second.holds > 1) {
+    --entry->second.holds;
     return;
   }
   if (name.OfRun()) {
@@ -232,7 +269,8 @@ void BlockCopyStore::Release(const BlockCopyName& name) {
     RemoveCopy(PathOf(name));
     return;
   }
-  entry->second.unheld = unheld.insert(unheld.end(), name);
+  entry->second.holds = 0;
+  AppendUnheld(*entry);
 }
 
 bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName& name,
@@ -244,7 +282,7 @@ bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName& name,
     absl::MutexLock guard(lock);
     write = writes + 1;
     const auto [entry, is_new] =
-      entries.try_emplace(name, Entry{size, 1, write, unheld.end()});
+      entries.try_emplace(name, Entry{size, 1, write});
     if (!is_new) {
       // another block of the same bytes wrote them, or is writing them
       HoldLocked(entry);

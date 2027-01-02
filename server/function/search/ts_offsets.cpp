@@ -39,6 +39,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -113,7 +114,7 @@ class SortingOffsetTokenizer final
   irs::ValueAnalyzer _analyzer;
   irs::ValueTokens<irs::TokenLayout::TermsPosOffs> _tokens{
     irs::TokenTraits{.offsets = true}};
-  std::vector<uint32_t> _order;
+  irs::TrackedVector<uint32_t> _order;
 };
 
 irs::analysis::TokenizerPool::Lease EnsureOffsets(

@@ -25,12 +25,12 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -46,8 +46,8 @@ class DictionaryAddresses {
     }
     // new dictionary - initialize the per-id cache
     if (size > _capacity) {
-      _addresses = std::make_unique_for_overwrite<uint64_t[]>(size);
-      _is_new = std::make_unique_for_overwrite<bool[]>(size);
+      _addresses = irs::MakeTrackedArrayForOverwrite<uint64_t>(size);
+      _is_new = irs::MakeTrackedArrayForOverwrite<bool>(size);
       _capacity = size;
     }
     std::fill_n(_addresses.get(), size, uint64_t{0});
@@ -132,8 +132,8 @@ class DictionaryAddresses {
   //! The current dictionary vector id (if any)
   std::string _id;
   //! Row pointers; zero marks a miss or an entry that is not resolved yet
-  std::unique_ptr<uint64_t[]> _addresses;
-  std::unique_ptr<bool[]> _is_new;
+  irs::TrackedArray<uint64_t> _addresses;
+  irs::TrackedArray<bool> _is_new;
   idx_t _capacity = 0;
   idx_t _size = 0;
   idx_t _new_count = 0;

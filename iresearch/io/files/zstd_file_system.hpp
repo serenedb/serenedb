@@ -40,7 +40,7 @@ class ZStdFileSystem : public CompressedFileSystem {
   std::unique_ptr<PiecedFile> CreatePieces(
     std::optional<int64_t> level) override;
   bool FindPieces(const_data_ptr_t data, idx_t size,
-                  std::vector<PieceSpan>& pieces) override;
+                  irs::TrackedVector<PieceSpan>& pieces) override;
   std::unique_ptr<PieceDecompressor> CreateDecompressor() override;
 
   static int64_t DefaultCompressionLevel();

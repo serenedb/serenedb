@@ -58,6 +58,7 @@
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 #include "iresearch/utils/sync/blocking_once.hpp"
 #include "server/execution/index_scan/bind.hpp"
@@ -135,12 +136,12 @@ class ScanUnits {
   void Reserve(size_t runs) { _runs.reserve(runs); }
   bool Add(uint32_t seg, const SegmentRowGroups& groups, UnitRows rows,
            std::span<const uint32_t> live, bool whole, uint64_t rows_before);
-  void KeepLive(std::vector<uint32_t> live) noexcept {
+  void KeepLive(irs::TrackedVector<uint32_t> live) noexcept {
     _live = std::move(live);
   }
   void Seal(size_t segments, uint32_t workers);
   void Slice();
-  void Order(std::vector<duckdb::RowGroupOrderKey> keys);
+  void Order(irs::TrackedVector<duckdb::RowGroupOrderKey> keys);
   template<typename KeysOf>
   void OrderFewRuns(KeysOf&& keys_of) {
     constexpr uint32_t kFewUnits = 32;
@@ -228,7 +229,8 @@ class ScanUnits {
     auto operator<=>(const OrderEntry&) const = default;
   };
   struct OrderCursor {
-    std::priority_queue<OrderEntry, std::vector<OrderEntry>, std::greater<>>
+    std::priority_queue<OrderEntry, irs::TrackedVector<OrderEntry>,
+                        std::greater<>>
       runs;
     size_t next_run = 0;
   };
@@ -236,7 +238,7 @@ class ScanUnits {
   bool ClaimOrdered(OrderCursor& cursor, Range& range, uint32_t& run,
                     KeysOf&& keys_of, Pruned&& pruned) {
     auto& [runs, next_run] = cursor;
-    std::vector<OrderEntry> busy;
+    irs::TrackedVector<OrderEntry> busy;
     const auto return_busy = [&] {
       for (const auto& entry : busy) {
         runs.push(entry);
@@ -313,7 +315,7 @@ class ScanUnits {
   struct ABSL_CACHELINE_ALIGNED RunOrder {
     irs::BlockingOnce sorted;
     std::atomic_uint32_t next{0};
-    std::vector<OrderEntry> units;
+    irs::TrackedVector<OrderEntry> units;
   };
 
   static ScanUnit Unit(const Run& run, uint32_t offset) noexcept {
@@ -345,11 +347,11 @@ class ScanUnits {
   template<typename KeysOf>
   void SortRun(const OrderEntry& entry, KeysOf&& keys_of) {
     const auto& run = _runs[entry.index];
-    std::vector<ScanUnit> units(run.count);
+    irs::TrackedVector<ScanUnit> units(run.count);
     for (uint32_t i = 0; i != run.count; ++i) {
       units[i] = Unit(run, i);
     }
-    std::vector<duckdb::RowGroupOrderKey> keys(run.count);
+    irs::TrackedVector<duckdb::RowGroupOrderKey> keys(run.count);
     keys_of(entry.key, std::span<const ScanUnit>{units},
             std::span<duckdb::RowGroupOrderKey>{keys});
     auto& sorted = _orders[entry.index].units;
@@ -360,16 +362,16 @@ class ScanUnits {
     absl::c_sort(sorted);
   }
 
-  std::vector<Run> _runs;
-  std::vector<uint64_t> _run_groups;
-  std::vector<uint32_t> _live;
+  irs::TrackedVector<Run> _runs;
+  irs::TrackedVector<uint64_t> _run_groups;
+  irs::TrackedVector<uint32_t> _live;
   uint32_t _size = 0;
-  std::vector<uint32_t> _slices;
-  std::vector<uint32_t> _slice_runs;
-  std::unique_ptr<SlotCell[]> _slots;
-  std::vector<OrderEntry> _sorted_runs;
-  std::unique_ptr<RunOrder[]> _orders;
-  std::unique_ptr<std::atomic_uint32_t[]> _left;
+  irs::TrackedVector<uint32_t> _slices;
+  irs::TrackedVector<uint32_t> _slice_runs;
+  irs::TrackedArray<SlotCell> _slots;
+  irs::TrackedVector<OrderEntry> _sorted_runs;
+  irs::TrackedArray<RunOrder> _orders;
+  irs::TrackedArray<std::atomic_uint32_t> _left;
   uint32_t _workers = 1;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next{0};
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t _half_groups{0};
@@ -600,8 +602,8 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   uint32_t ahead_rgs = 0;
   std::atomic_uint32_t worker_count{0};
 
-  std::vector<uint32_t> segment_order;
-  std::unique_ptr<ScanSegment[]> segments;
+  irs::TrackedVector<uint32_t> segment_order;
+  irs::TrackedArray<ScanSegment> segments;
   ScanUnits units;
   bool ordered = false;
   bool in_order = false;
@@ -614,29 +616,27 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   bool Ordered() const noexcept { return ordered; }
 
   struct TsDictCounts {
-    std::unique_ptr<std::atomic_uint64_t[]> slots;
+    irs::TrackedVector<std::atomic_uint64_t> slots;
     uint32_t terms = 0;
 
-    void Reset(uint32_t n) {
-      slots = std::make_unique<std::atomic_uint64_t[]>(n + 1);
+    void Reset(uint32_t n, duckdb::Allocator& allocator) {
+      slots =
+        irs::TrackedVector<std::atomic_uint64_t>(size_t{n} + 1, allocator);
       terms = n;
-      for (uint32_t i = 0; i <= n; ++i) {
-        slots[i].store(0, std::memory_order_relaxed);
-      }
     }
 
-    std::atomic_uint64_t& Term(uint32_t i) const noexcept { return slots[i]; }
-    std::atomic_uint64_t& Nulls() const noexcept { return slots[terms]; }
+    std::atomic_uint64_t& Term(uint32_t i) noexcept { return slots[i]; }
+    std::atomic_uint64_t& Nulls() noexcept { return slots[terms]; }
   };
 
-  std::vector<std::vector<TsDictCounts>> ts_dict_counts;
+  irs::TrackedVector<irs::TrackedVector<TsDictCounts>> ts_dict_counts;
 
   struct TopKState {
     std::atomic<irs::score_t> global_kth_score{
       std::numeric_limits<irs::score_t>::lowest()};
     uint32_t pool = 0;
-    std::vector<irs::ScoreDoc> hits;
-    std::unique_ptr<std::atomic_uint32_t[]> accepted;
+    irs::TrackedVector<irs::ScoreDoc> hits;
+    irs::TrackedArray<std::atomic_uint32_t> accepted;
     std::atomic_uint32_t claimers{0};
     std::atomic_uint32_t published{0};
     std::atomic_bool merge_taken{false};
@@ -647,12 +647,12 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
       uint32_t first;
       uint32_t count;
     };
-    std::vector<irs::ScoreDoc> answer;
+    irs::TrackedVector<irs::ScoreDoc> answer;
     std::span<const irs::ScoreDoc> ranked;
-    std::vector<FetchUnit> fetch_units;
+    irs::TrackedVector<FetchUnit> fetch_units;
     std::atomic_uint32_t next_fetch_unit{0};
-    std::vector<std::unique_ptr<duckdb::DataChunk>> fetched;
-    std::vector<std::unique_ptr<duckdb::Vector>> fetched_pk;
+    irs::TrackedVector<std::unique_ptr<duckdb::DataChunk>> fetched;
+    irs::TrackedVector<std::unique_ptr<duckdb::Vector>> fetched_pk;
     duckdb::idx_t offset = 0;
     duckdb::idx_t limit = 0;
   };
@@ -666,7 +666,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     ABSL_CACHELINE_ALIGNED absl::Mutex best_mutex;
     std::optional<irs::ordering::TopValues<irs::ScoreDoc, BetterScore>> best
       ABSL_GUARDED_BY(best_mutex);
-    std::vector<irs::ScoreDoc> rescored ABSL_GUARDED_BY(best_mutex);
+    irs::TrackedVector<irs::ScoreDoc> rescored ABSL_GUARDED_BY(best_mutex);
   };
   AnnState ann;
 
@@ -743,8 +743,8 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   irs::ColFilterClassification ahead_cls;
   RowGroupChecks ahead_checks;
   RowGroupChecks declare_checks;
-  std::vector<uint32_t> ahead_live;
-  std::vector<duckdb::FileRange> ahead_extents;
+  irs::TrackedVector<uint32_t> ahead_live;
+  irs::TrackedVector<duckdb::FileRange> ahead_extents;
 
   void Classify(ScanGlobalState& g, uint32_t seg);
 
@@ -756,7 +756,7 @@ duckdb::RandomEngine& SampleRandom(const ScanGlobalState& g, ScanLocalState& l);
 struct FetchLocalState {
   std::unique_ptr<irs::HitBatcher> hit_batcher;
   std::vector<FieldEntry> offsets_entries;
-  std::vector<irs::offsets::Range> offsets_doc_scratch;
+  irs::TrackedVector<irs::offsets::Range> offsets_doc_scratch;
   uint32_t offsets_prepped_seg = std::numeric_limits<uint32_t>::max();
   uint32_t explain_seg = std::numeric_limits<uint32_t>::max();
   std::unique_ptr<irs::explain::Explainer> explainer;
@@ -789,7 +789,7 @@ struct ColScanLocalState final : public ScanLocalState {
   duckdb::idx_t next_chunk = 0;
   duckdb::idx_t handed_rows = 0;
   std::vector<irs::codecs::CodesPlace> unread_codes;
-  std::vector<std::unique_ptr<FullScanner>> full_scanners;
+  irs::TrackedVector<std::unique_ptr<FullScanner>> full_scanners;
   std::shared_ptr<duckdb::SelectionData> live_sel_data;
   duckdb::SelectionVector live_sel;
 };
@@ -818,7 +818,7 @@ struct RankedLocalState : public ScanLocalState, FetchLocalState {
   duckdb::idx_t emitted = 0;
   duckdb::DataChunk fetch_tmp;
   std::unique_ptr<duckdb::DataChunk> answer_chunk;
-  std::vector<uint32_t> answer_order;
+  irs::TrackedVector<uint32_t> answer_order;
   duckdb::SelectionVector emit_sel;
   std::shared_ptr<duckdb::SelectionData> emit_sel_data;
 };
@@ -834,7 +834,7 @@ struct TopKLocalState final : public RankedLocalState {
 };
 
 struct VectorScanLocalState : public RankedLocalState {
-  std::vector<std::unique_ptr<irs::detail::RawVectorReader>> rescorers;
+  irs::TrackedVector<std::unique_ptr<irs::detail::RawVectorReader>> rescorers;
   irs::ann::MaxSimCandidates maxsim;
 
   irs::detail::RawVectorReader* Rescorer(const ScanGlobalState& g,
@@ -846,10 +846,10 @@ struct AnnLocalState final : public VectorScanLocalState {
   std::optional<irs::ann::Collector> collector;
   irs::ann::Root::ptr root;
   uint32_t pool_seg = std::numeric_limits<uint32_t>::max();
-  std::vector<irs::ScoreDoc> pending;
-  std::vector<irs::ScoreDoc> rescored;
-  std::vector<irs::doc_id_t> rescore_docs;
-  std::vector<irs::score_t> rescore_scores;
+  irs::TrackedVector<irs::ScoreDoc> pending;
+  irs::TrackedVector<irs::ScoreDoc> rescored;
+  irs::TrackedVector<irs::doc_id_t> rescore_docs;
+  irs::TrackedVector<irs::score_t> rescore_scores;
   ColFilterVerify column_verify;
   irs::ColFilterClassification dual_cls;
   std::vector<irs::ColFilterSpec> column_specs;
@@ -948,7 +948,7 @@ struct FetchedHits {
 };
 
 void SortByAddress(std::span<irs::ScoreDoc> hits);
-std::vector<ScanGlobalState::TopKState::FetchUnit> FetchUnitsOf(
+irs::TrackedVector<ScanGlobalState::TopKState::FetchUnit> FetchUnitsOf(
   const ScanGlobalState& g, std::span<const irs::ScoreDoc> hits);
 void PrefetchColumns(
   const ScanGlobalState& g, FetchLocalState& l,
@@ -962,9 +962,10 @@ void MaterializeHits(duckdb::ClientContext& ctx, const ScanGlobalState& g,
                      RankedLocalState& l, const duckdb::DataChunk& fetched,
                      duckdb::Vector& pk, std::span<const irs::ScoreDoc> hits,
                      duckdb::DataChunk& batch,
-                     std::vector<irs::ScoreDoc>& row_hits);
+                     irs::TrackedVector<irs::ScoreDoc>& row_hits);
 void VerifyMore(duckdb::ClientContext& ctx, ScanGlobalState& g,
-                RankedLocalState& l, std::vector<irs::ScoreDoc>& row_hits);
+                RankedLocalState& l,
+                irs::TrackedVector<irs::ScoreDoc>& row_hits);
 void CollectRanked(ScanGlobalState& g, RankedLocalState& l,
                    absl::FunctionRef<void()> collect,
                    absl::FunctionRef<void()> publish);

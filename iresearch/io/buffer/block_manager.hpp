@@ -20,6 +20,7 @@
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 
@@ -82,7 +83,7 @@ class BlockManager {
   //! The lock for the set of blocks
   absl::Mutex blocks_lock;
   //! A mapping of block id -> BlockHandle
-  irs::containers::FlatHashMap<block_id_t, std::weak_ptr<BlockHandle>> blocks;
+  irs::TrackedFlatHashMap<block_id_t, std::weak_ptr<BlockHandle>> blocks;
   //! The allocation size of blocks managed by this block manager. Defaults to
   //! DEFAULT_BLOCK_ALLOC_SIZE for in-memory block managers. Default to
   //! default_block_alloc_size for file-backed block managers. This is NOT the

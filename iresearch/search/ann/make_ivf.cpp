@@ -31,6 +31,7 @@
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs::ann {
@@ -120,8 +121,8 @@ class IvfScanRoot : public Root {
  private:
   const VectorState& _state;
   IvfQueryScan _scan;
-  std::vector<IvfCluster> _clusters;
-  std::vector<IvfProbe> _probes;
+  TrackedVector<IvfCluster> _clusters;
+  TrackedVector<IvfProbe> _probes;
 };
 
 }  // namespace

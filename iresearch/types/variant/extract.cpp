@@ -15,7 +15,6 @@
 #include <memory>
 #include <numeric>
 #include <span>
-#include <vector>
 
 #include "iresearch/types/statistics/variant.hpp"
 #include "iresearch/types/variant/builder.hpp"
@@ -23,6 +22,8 @@
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -76,7 +77,7 @@ SelectionVector WithNestedValues(const UnifiedVariantVectorData& variant,
     out[entry.offset] = entry.offset + roots[i];
   }
 
-  std::vector<sel_t> copies;
+  irs::TrackedVector<sel_t> copies;
   for (const auto i : nested) {
     const auto entry = variant.GetValuesListEntry(i);
     const auto root = UnsafeNumericCast<sel_t>(entry.offset + roots[i]);
@@ -109,7 +110,7 @@ void SliceValues(const Vector& source,
   auto& values = VariantVector::GetValues(result);
   auto* out_values = FlatVector::GetDataMutable<list_entry_t>(values);
   SelectionVector selected(count);
-  std::vector<uint32_t> nested;
+  irs::TrackedVector<uint32_t> nested;
   idx_t size = 0;
   for (idx_t i = 0; i < count; i++) {
     if (!validity.RowIsValid(i)) {
@@ -242,7 +243,7 @@ void ExtractTyped(const Vector& variants, Path path, idx_t count,
   }
 
   const VariantIterator rows(unshredded, *node);
-  std::vector<VariantNode> found;
+  irs::TrackedVector<VariantNode> found;
   found.reserve(count);
   SelectionVector roots(count);
   ValidityMask validity(count);
@@ -280,7 +281,7 @@ void ExtractTyped(const Vector& variants, Path path, idx_t count,
       return false;
     }
 
-    const std::vector<VariantNode>& found;
+    const irs::TrackedVector<VariantNode>& found;
     const ValidityMask& validity;
     VariantEmitter<VariantNode> emitter;
   } source{found, validity};
@@ -335,9 +336,8 @@ void VariantUtils::VariantExtract(
     }
   }
 
-  const auto owned_nested_data =
-    std::make_unique_for_overwrite<VariantNestedData[]>(count);
-  std::span nested_data(owned_nested_data.get(), count);
+  irs::ScratchVector<VariantNestedData> owned_nested_data(count);
+  std::span nested_data(owned_nested_data.data(), count);
   const auto& rows = *FlatVector::IncrementalSelectionVector();
 
   //! Perform the extract

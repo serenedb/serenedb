@@ -27,6 +27,7 @@
 #include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
@@ -39,7 +40,7 @@ struct VectorState {
   const TermReader* reader = nullptr;
   const ColumnReader* vector_column = nullptr;
   const SegmentReader* col_reader = nullptr;
-  std::vector<PostingMeta> cookies;
+  TrackedVector<PostingMeta> cookies;
   const duckdb::InputFile* payload = nullptr;
   uint64_t estimation = 0;
 
@@ -47,12 +48,12 @@ struct VectorState {
   uint32_t d = 0;
   uint32_t top_k = 0;
   float rescore_width = 0.f;
-  std::vector<uint64_t> pay_starts;
-  std::vector<uint32_t> pay_lanes;
-  std::vector<uint32_t> cluster_counts;
+  TrackedVector<uint64_t> pay_starts;
+  TrackedVector<uint32_t> pay_lanes;
+  TrackedVector<uint32_t> cluster_counts;
 
   std::shared_ptr<const QuantizerCodebook> codebook;
-  std::vector<float> cluster_centroids;
+  TrackedVector<float> cluster_centroids;
 };
 
 }  // namespace irs

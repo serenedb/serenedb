@@ -138,8 +138,8 @@ WindowEqualRows::WindowEqualRows(
   : _count(count),
     _first_column(columns[0]),
     _partition_mask(partition_mask),
-    _previous(count),
-    _next(links_next ? count : 0),
+    _previous(count, Allocator::Get(client)),
+    _next(links_next ? count : 0, Allocator::Get(client)),
     _parts(std::bit_ceil(std::clamp<idx_t>(count / MOST_KEYS, 1, MOST_PARTS))) {
   if (types.size() != 1 || irs::OrderedWordsOf(types[0].InternalType()) != 1) {
     _sort = std::make_unique<Sort>(client, types, columns, *this);

@@ -25,19 +25,20 @@
 
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/kmeans.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 
-std::vector<float> Clustered(size_t clusters, size_t n, size_t d,
-                             uint32_t seed) {
+irs::TrackedVector<float> Clustered(size_t clusters, size_t n, size_t d,
+                                    uint32_t seed) {
   std::mt19937 rng{seed};
   std::normal_distribution<float> nd{0.f, 1.f};
-  std::vector<float> centers(clusters * d);
+  irs::TrackedVector<float> centers(clusters * d);
   for (auto& x : centers) {
     x = 5.f * nd(rng);
   }
-  std::vector<float> points(n * d);
+  irs::TrackedVector<float> points(n * d);
   for (size_t i = 0; i < n; ++i) {
     const size_t c = rng() % clusters;
     for (size_t j = 0; j < d; ++j) {
@@ -47,8 +48,8 @@ std::vector<float> Clustered(size_t clusters, size_t n, size_t d,
   return points;
 }
 
-double Objective(const std::vector<float>& x, const std::vector<float>& c,
-                 size_t d) {
+double Objective(const irs::TrackedVector<float>& x,
+                 const irs::TrackedVector<float>& c, size_t d) {
   double total = 0;
   for (size_t i = 0; i < x.size() / d; ++i) {
     double best = std::numeric_limits<double>::max();
@@ -65,7 +66,7 @@ double Objective(const std::vector<float>& x, const std::vector<float>& c,
   return total;
 }
 
-void ExpectFinite(const std::vector<float>& c, size_t k, size_t d) {
+void ExpectFinite(const irs::TrackedVector<float>& c, size_t k, size_t d) {
   ASSERT_EQ(c.size(), k * d);
   for (const float v : c) {
     ASSERT_TRUE(std::isfinite(v));
@@ -99,7 +100,7 @@ TEST(kmeans_test, lloyd_redo_returns_one_of_its_runs) {
   const auto best = irs::TrainLloyd(x.data(), 2000, d, k, many);
   ExpectFinite(best, k, d);
   size_t matches = 0;
-  std::vector<std::vector<float>> runs;
+  std::vector<irs::TrackedVector<float>> runs;
   for (uint32_t redo = 0; redo < many.nredo; ++redo) {
     irs::KMeansParams one = many;
     one.nredo = 1;
@@ -155,7 +156,7 @@ TEST(kmeans_test, lloyd_subsamples_large_inputs) {
 
 TEST(kmeans_test, lloyd_splits_empty_clusters) {
   const size_t d = 3;
-  std::vector<float> x;
+  irs::TrackedVector<float> x;
   for (size_t i = 0; i < 300; ++i) {
     const float v = float(i % 3) * 10.f;
     x.insert(x.end(), {v, -v, v * 0.5f});

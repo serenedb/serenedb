@@ -29,6 +29,7 @@
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/partition_stats.hpp"
@@ -443,7 +444,7 @@ void StatisticsPropagator::TryExecuteAggregates(
 
   std::vector<std::unique_ptr<Expression>> agg_results(aggr.expressions.size());
   bool need_to_scan = false;
-  std::vector<idx_t> scan_partition_indices;
+  irs::TrackedVector<idx_t> scan_partition_indices;
   // we can keep execute eager aggregate if all partitions could be either
   // filtered entirely or remained entirely
   if (get.table_filters.HasFilters()) {

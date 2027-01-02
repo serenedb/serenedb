@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/cte/recursive.hpp"
@@ -28,8 +29,8 @@ class RecursiveCTEGroupAddressSet {
  private:
   void Resize(idx_t capacity);
 
-  std::vector<data_ptr_t> entries;
-  std::vector<idx_t> occupied_slots;
+  irs::TrackedVector<data_ptr_t> entries;
+  irs::TrackedVector<idx_t> occupied_slots;
 };
 
 //! The previous rows a commit snapshots for its touched groups: the group
@@ -160,7 +161,7 @@ struct RecursiveCTEKeyDeltaState {
 
  private:
   //! Addresses of the groups this commit created
-  std::vector<data_ptr_t> new_group_addresses;
+  irs::TrackedVector<data_ptr_t> new_group_addresses;
   bool touches_new_groups = false;
 };
 

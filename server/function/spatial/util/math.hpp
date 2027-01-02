@@ -13,14 +13,15 @@
 
 #include <cmath>
 #include <limits>
-#include <vector>
+
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb {
 
 struct MathUtil {
-  static void format_coord(double d, std::vector<char>& buffer,
+  static void format_coord(double d, irs::TrackedVector<char>& buffer,
                            int32_t precision = 15);
-  static void format_coord(double x, double y, std::vector<char>& buffer,
+  static void format_coord(double x, double y, irs::TrackedVector<char>& buffer,
                            int32_t precision = 15);
 
   static inline float DoubleToFloatDown(double d) {

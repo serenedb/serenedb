@@ -22,10 +22,8 @@
 
 #include <algorithm>
 #include <array>
-#include <memory>
 #include <span>
 #include <tuple>
-#include <vector>
 
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
@@ -40,6 +38,7 @@
 #include "iresearch/search/top/score_filter.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs::ann {
@@ -133,12 +132,12 @@ void ScanIvfClusters(const duckdb::InputFile* doc_in,
   if (track) {
     scorer.TrackErrors();
   }
-  std::vector<QuantizerReader*> readers;
-  std::vector<score_t> floors;
+  TrackedVector<QuantizerReader*> readers;
+  TrackedVector<score_t> floors;
   const auto scores =
-    std::make_unique_for_overwrite<score_t[]>(scans.size() * kRun);
+    MakeTrackedArrayForOverwrite<score_t>(scans.size() * kRun);
   const auto errors =
-    std::make_unique_for_overwrite<score_t[]>(scans.size() * kRun);
+    MakeTrackedArrayForOverwrite<score_t>(scans.size() * kRun);
   Resolve(doc_in, [&]<typename InputType> {
     for (const auto& cluster : clusters) {
       const auto group = probes.subspan(cluster.first, cluster.count);
@@ -197,7 +196,7 @@ void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
   }
 
   auto queries = batch;
-  std::vector<float> normalized;
+  TrackedVector<float> normalized{ctx.memory};
   if (opts.metric == VectorMetric::Cosine) {
     normalized.resize(batch.vectors.size());
     for (uint32_t q = 0; q < batch.Size(); ++q) {
@@ -221,7 +220,7 @@ void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
   if (!stats) {
     return;
   }
-  std::vector<IvfQueryScan> scans;
+  TrackedVector<IvfQueryScan> scans{ctx.memory};
   scans.reserve(batch.Size());
   for (uint32_t q = 0; q < batch.Size(); ++q) {
     scans.emplace_back(
@@ -230,7 +229,7 @@ void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
   }
   const bool centroids = QuantizerNeedsCentroid(opts.quant);
 
-  BatchRoutes routes;
+  BatchRoutes routes{.layers{ctx.memory}, .probes{ctx.memory}};
   tree.SearchBatch(queries.vectors, idx_in, nprobe, beam, routes);
   auto& probes = routes.probes;
   absl::c_sort(probes, [](const CentroidProbe& l, const CentroidProbe& r) {
@@ -241,7 +240,7 @@ void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
     uint32_t count;
     float best;
   };
-  std::vector<Group> groups;
+  TrackedVector<Group> groups{ctx.memory};
   for (uint32_t i = 0; i < probes.size(); ++i) {
     if (groups.empty() ||
         probes[groups.back().first].cluster != probes[i].cluster) {
@@ -252,8 +251,8 @@ void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
   absl::c_stable_sort(
     groups, [](const Group& l, const Group& r) { return l.best > r.best; });
 
-  std::vector<IvfCluster> clusters;
-  std::vector<IvfProbe> refs;
+  TrackedVector<IvfCluster> clusters{ctx.memory};
+  TrackedVector<IvfProbe> refs{ctx.memory};
   clusters.reserve(groups.size());
   refs.reserve(probes.size());
   std::array<byte_type, kCentroidTermWidth> term_buf{};

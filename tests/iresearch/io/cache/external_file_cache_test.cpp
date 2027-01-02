@@ -20,6 +20,7 @@
 
 #include "iresearch/io/cache/input_file_reader.hpp"
 #include "iresearch/io/files/page_residency.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "tests/iresearch/io/cache/external_file_cache_test_utils.hpp"
 
 namespace duckdb::cache_test {
@@ -853,7 +854,7 @@ TEST_F(ExternalFileCacheTest, ParallelRangePins) {
   fs.TakeReads();
 
   fs.Hold(true);
-  std::vector<FilePin> pins;
+  irs::TrackedVector<FilePin> pins;
   TaskExecutor executor(irs::Runtime::Get().Scheduler());
   executor.ScheduleTask(
     [&] { pins = cache.PinRange(*cached, 0, FULL * BLOCK + 100); },

@@ -51,6 +51,7 @@
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 
@@ -144,9 +145,9 @@ double EstimateCompressionSize(uint8_t right_bit_width, uint8_t left_bit_width,
   return estimated_size;
 }
 
-std::vector<AlpRdLeftPartInfo> CountLeftParts(
+TrackedVector<AlpRdLeftPartInfo> CountLeftParts(
   std::span<const uint16_t> sorted_tops, idx_t left_bits) {
-  std::vector<AlpRdLeftPartInfo> left_parts;
+  TrackedVector<AlpRdLeftPartInfo> left_parts;
   for (const auto top : sorted_tops) {
     const uint64_t left_part = top >> (kCuttingLimit - left_bits);
     if (left_parts.empty() || left_parts.back().hash != left_part) {
@@ -157,7 +158,7 @@ std::vector<AlpRdLeftPartInfo> CountLeftParts(
   return left_parts;
 }
 
-void DropLowestBit(std::vector<AlpRdLeftPartInfo>& left_parts) {
+void DropLowestBit(TrackedVector<AlpRdLeftPartInfo>& left_parts) {
   size_t merged = 0;
   for (const auto part : left_parts) {
     const auto left_part = part.hash >> 1;
@@ -176,7 +177,7 @@ uint8_t LeftBitWidth(uint64_t dictionary_size) {
 }
 
 double EstimateLeftParts(std::span<const AlpRdLeftPartInfo> left_parts,
-                         std::vector<uint32_t>& counts, idx_t right_bit_width,
+                         TrackedVector<uint32_t>& counts, idx_t right_bit_width,
                          uint64_t sample_count) {
   uint32_t exceptions_count = 0;
   if (left_parts.size() > kMaxDictionarySize) {
@@ -201,14 +202,14 @@ template<typename T>
 double FindBestDictionary(std::span<const alp::ExactType<T>> values,
                           AlpRdDictionary& dictionary) {
   constexpr idx_t kExactTypeBitSize = sizeof(alp::ExactType<T>) * 8;
-  std::vector<uint16_t> sorted_tops(values.size());
+  TrackedVector<uint16_t> sorted_tops(values.size());
   absl::c_transform(values, sorted_tops.begin(), [](auto value) {
     return static_cast<uint16_t>(value >> (kExactTypeBitSize - kCuttingLimit));
   });
   absl::c_sort(sorted_tops);
 
   auto left_parts = CountLeftParts(sorted_tops, kCuttingLimit);
-  std::vector<uint32_t> counts;
+  TrackedVector<uint32_t> counts;
   idx_t left_bits = kCuttingLimit;
   double best_dict_size = EstimateLeftParts(
     left_parts, counts, kExactTypeBitSize - kCuttingLimit, values.size());
@@ -286,7 +287,7 @@ struct AlpRdAnalyzeState {
   idx_t vectors_count = 0;
   idx_t total_values_count = 0;
   idx_t vectors_sampled_count = 0;
-  std::vector<alp::ExactType<T>> rowgroup_sample;
+  TrackedVector<alp::ExactType<T>> rowgroup_sample;
   AlpRdDictionary dictionary;
 };
 

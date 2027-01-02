@@ -26,6 +26,7 @@
 #include <utility>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/size.hpp"
 #include "server/storage/store.hpp"
 
@@ -144,7 +145,7 @@ void StoreReplay::UpdateMemory(std::span<const irs::FieldPatch> patches) {
   MergePatches(_memory_patches, patches);
 }
 
-std::vector<StoreReplay::Piece>& StoreReplay::Cut() {
+irs::TrackedVector<StoreReplay::Piece>& StoreReplay::Cut() {
   _pieces.clear();
   const auto live = [](const Chunk& chunk) {
     return chunk.deleted.Count() < chunk.rows->size();
@@ -180,13 +181,13 @@ std::vector<StoreReplay::Piece>& StoreReplay::Cut() {
   return _pieces;
 }
 
-std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
+irs::TrackedVector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
   const Store& store, const Layout& layout) && {
-  std::vector<std::shared_ptr<StoreEntry>> entries;
+  irs::TrackedVector<std::shared_ptr<StoreEntry>> entries;
   entries.reserve(_segments.size() + _pieces.size());
   const auto finish = [&](std::shared_ptr<StoreEntry> entry,
                           irs::DocumentMaskBuilder& deleted,
-                          std::vector<irs::FieldPatch>& patches) {
+                          irs::TrackedVector<irs::FieldPatch>& patches) {
     if (!deleted.Empty()) {
       if (entry->deleted) {
         deleted.Merge(*entry->deleted);
@@ -230,7 +231,7 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
       deleted.AddShifted(chunk.deleted, offset);
       offset += chunk.rows->size();
     }
-    std::vector<irs::FieldPatch> patches;
+    irs::TrackedVector<irs::FieldPatch> patches;
     SlicePatches(_memory_patches, entry->first, entry->first + entry->Docs(),
                  patches);
     finish(std::move(entry), deleted, patches);

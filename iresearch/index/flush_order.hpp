@@ -23,19 +23,19 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
 #include "iresearch/formats/column/columns_writer.hpp"
 #include "iresearch/index/docs_mask/document_mask.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 
 struct DocOrder {
-  std::vector<uint32_t> new2old;
-  std::vector<doc_id_t> old2doc;
+  TrackedVector<uint32_t> new2old;
+  TrackedVector<doc_id_t> old2doc;
 
   bool Empty() const noexcept { return new2old.empty(); }
 
@@ -47,12 +47,12 @@ struct DocOrder {
   void MaskRows(DocumentMaskBuilder& mask, uint32_t from, uint32_t to) const;
 };
 
-std::vector<uint32_t> FlushOrder(std::span<const SortKey> spec,
-                                 ColWriter& columns, uint64_t rows);
+TrackedVector<uint32_t> FlushOrder(std::span<const SortKey> spec,
+                                   ColWriter& columns, uint64_t rows);
 
 uint64_t FlushOrderBytes(std::span<const SortKey> spec,
                          const ColWriter& columns, uint64_t rows) noexcept;
 
-DocOrder MakeDocOrder(std::vector<uint32_t> new2old);
+DocOrder MakeDocOrder(TrackedVector<uint32_t> new2old);
 
 }  // namespace irs

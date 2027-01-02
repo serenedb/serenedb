@@ -57,6 +57,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -222,8 +223,8 @@ struct ListDictionary {
   uint64_t ends_end = 0;
   std::shared_ptr<duckdb::DictionaryEntry> lists;
   bitset decoded;
-  std::vector<uint32_t> ranks;
-  std::vector<ListRun> runs;
+  TrackedVector<uint32_t> ranks;
+  TrackedVector<ListRun> runs;
   ScratchVector<uint64_t> ends;
 };
 
@@ -231,7 +232,7 @@ struct ListScanState {
   std::unique_ptr<ColumnReader::VectorScratch> codes;
   std::unique_ptr<ColumnReader::VectorScratch> ends;
   ListDictionary dictionary;
-  std::vector<duckdb::sel_t> picked;
+  TrackedVector<duckdb::sel_t> picked;
   duckdb::SelectionVector sel;
 };
 
@@ -264,7 +265,7 @@ ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
                   : 0},
     _id{id},
     _segments{segments} {
-  _touched = std::make_unique<std::atomic<bool>[]>(_segments.size());
+  _touched = MakeTrackedArray<std::atomic<bool>>(_segments.size());
   auto stats = duckdb::BaseStatistics::CreateEmpty(
     _segments.empty() ? _type : _segments.front().statistics.GetType());
   _offsets.reserve(_segments.size() + 1);
@@ -320,7 +321,7 @@ BlockWindow ColumnReader::Locate(uint64_t row,
 }
 
 uint64_t ColumnReader::CollectBlocks(
-  uint64_t first, uint64_t last, std::vector<duckdb::FileRange>& out) const {
+  uint64_t first, uint64_t last, TrackedVector<duckdb::FileRange>& out) const {
   auto end = std::numeric_limits<uint64_t>::max();
   if (!_segments.empty() && first < _row_count) {
     const auto from = Locate(first).block;
@@ -564,7 +565,7 @@ void ColumnReader::AskAhead(size_t last, const duckdb::InputFile& file,
 
 ColumnReader::BlockNote& ColumnReader::NoteOf(size_t block) const {
   return _notes.Get(
-    [&] { return std::make_unique<BlockNote[]>(_segments.size()); })[block];
+    [&] { return MakeTrackedArray<BlockNote>(_segments.size()); })[block];
 }
 
 std::optional<duckdb::FileRange> ColumnReader::KnownCodes(
@@ -2238,7 +2239,7 @@ class StructColumnReader final : public ColumnReader {
   }
 
   uint64_t CollectBlocks(uint64_t first, uint64_t last,
-                         std::vector<duckdb::FileRange>& out) const final {
+                         TrackedVector<duckdb::FileRange>& out) const final {
     auto end = ColumnReader::CollectBlocks(first, last, out);
     for (const auto& child : _children) {
       end = std::min(end, child->CollectBlocks(first, last, out));
@@ -2397,7 +2398,7 @@ class ArrayColumnReader final : public ColumnReader {
   }
 
   uint64_t CollectBlocks(uint64_t first, uint64_t last,
-                         std::vector<duckdb::FileRange>& out) const final {
+                         TrackedVector<duckdb::FileRange>& out) const final {
     const auto end = ColumnReader::CollectBlocks(first, last, out);
     const auto child_end = _children.front()->CollectBlocks(
       first * _array_size, (last + 1) * _array_size - 1, out);

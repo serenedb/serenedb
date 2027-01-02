@@ -46,8 +46,10 @@ class StemCache {
                                        const duckdb::string_t& word);
 
   size_t MemoryBytes() const noexcept {
-    return _stems.MemoryBytes() + _arena.AllocationSize();
+    return UnaccountedMemory() + _arena.AllocationSize();
   }
+
+  size_t UnaccountedMemory() const noexcept { return _stems.MemoryBytes(); }
 
  private:
   static constexpr size_t kMaxEntries = size_t{1} << 16;

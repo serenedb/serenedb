@@ -560,9 +560,10 @@ irs::doc_id_t ReversedBlocks(uint32_t rank, uint32_t run, uint32_t ranks) {
   return (blocks - 1 - block) * run + rank % run;
 }
 
-std::vector<irs::DocMap> RunsOf(std::span<const irs::doc_id_t> targets,
-                                std::shared_ptr<const irs::DocumentMask> mask) {
-  std::vector<irs::DocMap> maps;
+irs::TrackedVector<irs::DocMap> RunsOf(
+  std::span<const irs::doc_id_t> targets,
+  std::shared_ptr<const irs::DocumentMask> mask) {
+  irs::TrackedVector<irs::DocMap> maps;
   irs::AppendDocMaps({.source = 7,
                       .target = 9,
                       .mask = std::move(mask),
@@ -571,10 +572,10 @@ std::vector<irs::DocMap> RunsOf(std::span<const irs::doc_id_t> targets,
   return maps;
 }
 
-std::vector<irs::DocMap> RangesOf(
+irs::TrackedVector<irs::DocMap> RangesOf(
   std::span<const irs::doc_id_t> targets,
   const std::shared_ptr<const irs::DocumentMask>& mask) {
-  std::vector<irs::DocMap> maps;
+  irs::TrackedVector<irs::DocMap> maps;
   for (uint32_t rank = 0; rank != targets.size(); ++rank) {
     const uint32_t target = targets[rank];
     if (maps.empty() ||
@@ -699,11 +700,11 @@ TEST(AppendDocMapsTest, RangesKeepTheirRuns) {
   EXPECT_EQ(1, maps[1].base);
   const auto table = RunsOf(targets, nullptr);
   ASSERT_EQ(1, table.size());
-  EXPECT_EQ(targets, *table.front().targets);
+  EXPECT_TRUE(absl::c_equal(targets, *table.front().targets));
 }
 
 TEST(AppendDocMapsTest, AWindowWithoutDocsStaysWhole) {
-  std::vector<irs::DocMap> maps;
+  irs::TrackedVector<irs::DocMap> maps;
   irs::AppendDocMaps(
     {.source = 1, .target = 2, .rank_begin = 10, .rank_end = 20, .base = 31},
     {}, maps);
@@ -716,7 +717,7 @@ TEST(AppendDocMapsTest, AWindowWithoutDocsStaysWhole) {
 
 TEST(AppendDocMapsTest, AWindowFollowsItsDocs) {
   const auto mask = MaskOf({2});
-  std::vector<irs::DocMap> maps;
+  irs::TrackedVector<irs::DocMap> maps;
   constexpr uint32_t kRows = kParityRun;
   std::vector<irs::doc_id_t> in_order(kRows);
   absl::c_iota(in_order, 4);
@@ -769,7 +770,7 @@ TEST(AppendDocMapsTest, DeletedDocsAreNotRanks) {
       id_map.push_back(live.back());
     }
   }
-  std::vector<irs::DocMap> maps;
+  irs::TrackedVector<irs::DocMap> maps;
   irs::AppendDocMaps(
     {.source = 1, .target = 2, .rank_end = static_cast<uint32_t>(live.size())},
     id_map, maps);
@@ -789,7 +790,7 @@ TEST(AppendDocMapsTest, DeletedDocsAreNotRanks) {
                      maps);
   ASSERT_EQ(1, maps.size());
   ASSERT_NE(nullptr, maps[0].targets);
-  EXPECT_EQ((std::vector<irs::doc_id_t>{9, 2, 7, 4}), *maps[0].targets);
+  EXPECT_EQ((irs::TrackedVector<irs::doc_id_t>{9, 2, 7, 4}), *maps[0].targets);
   EXPECT_EQ(maps[0].targets->size(), maps[0].targets->capacity());
   EXPECT_EQ(3, maps[0].rank_begin);
   EXPECT_EQ(7, maps[0].rank_end);
@@ -797,7 +798,7 @@ TEST(AppendDocMapsTest, DeletedDocsAreNotRanks) {
 
 TEST(AppendDocMapsTest, AWindowOfOnlyDeletedDocsAddsNoMap) {
   constexpr auto kEof = irs::doc_limits::kEOF;
-  std::vector<irs::DocMap> maps{Window(0, 3, 31)};
+  irs::TrackedVector<irs::DocMap> maps{Window(0, 3, 31)};
   irs::AppendDocMaps({.source = 1, .target = 2, .rank_begin = 3, .rank_end = 3},
                      std::vector<irs::doc_id_t>{kEof, kEof, kEof}, maps);
   ASSERT_EQ(1, maps.size());
@@ -842,8 +843,8 @@ TEST(MapDocsTest, EachMapOfASourceReachesItsTarget) {
 }
 
 TEST(MapRowsTest, EachMapOfASourceGetsItsRowsInRowOrder) {
-  auto targets = std::make_shared<std::vector<irs::doc_id_t>>(
-    std::vector<irs::doc_id_t>{6, 2, 4, 0});
+  auto targets = std::make_shared<irs::TrackedVector<irs::doc_id_t>>(
+    irs::TrackedVector<irs::doc_id_t>{6, 2, 4, 0});
   const std::vector<irs::DocMap> maps{
     {.source = 3, .target = 10, .rank_begin = 0, .rank_end = 2, .base = 50},
     {.source = 3,

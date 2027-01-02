@@ -39,7 +39,7 @@ class IcebergScanPlanProvider {
     const std::vector<bool>& matching_manifests, idx_t filter_count) = 0;
   virtual void ReadDeleteManifests(std::span<const idx_t> manifest_indexes,
                                    idx_t filter_count) = 0;
-  virtual std::vector<IcebergDeleteFileReference> GetDeleteFiles(
+  virtual irs::TrackedVector<IcebergDeleteFileReference> GetDeleteFiles(
     std::span<const idx_t> manifest_indexes) = 0;
   virtual bool TryGetNextBatch(IcebergDataViewCursor& cursor) = 0;
   virtual void FinishScanTasks() = 0;
@@ -48,13 +48,17 @@ class IcebergScanPlanProvider {
   virtual bool DeleteFileAppliesToDataFile(
     const std::string& data_file_path,
     const IcebergFileIdentity& delete_file) const = 0;
-  virtual const std::vector<IcebergManifestListEntry>& DataManifests() = 0;
-  virtual const std::vector<IcebergManifestListEntry>& DeleteManifests() = 0;
-  virtual std::vector<std::reference_wrapper<const IcebergManifestListEntry>>
+  virtual const irs::TrackedVector<IcebergManifestListEntry>&
+  DataManifests() = 0;
+  virtual const irs::TrackedVector<IcebergManifestListEntry>&
+  DeleteManifests() = 0;
+  virtual irs::TrackedVector<
+    std::reference_wrapper<const IcebergManifestListEntry>>
   TransactionDataManifests() {
     return {};
   }
-  virtual std::vector<std::reference_wrapper<const IcebergManifestListEntry>>
+  virtual irs::TrackedVector<
+    std::reference_wrapper<const IcebergManifestListEntry>>
   TransactionDeleteManifests() {
     return {};
   }
@@ -73,7 +77,7 @@ class ClientSideScanPlanProvider final : public IcebergScanPlanProvider {
                            idx_t filter_count) override {
     store.ReadDeleteManifests(manifest_indexes, filter_count);
   }
-  std::vector<IcebergDeleteFileReference> GetDeleteFiles(
+  irs::TrackedVector<IcebergDeleteFileReference> GetDeleteFiles(
     std::span<const idx_t> manifest_indexes) override
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(store.lock);
   bool TryGetNextBatch(IcebergDataViewCursor& cursor) override
@@ -90,14 +94,14 @@ class ClientSideScanPlanProvider final : public IcebergScanPlanProvider {
     const IcebergFileIdentity& delete_file) const override {
     return true;
   }
-  const std::vector<IcebergManifestListEntry>& DataManifests() override
+  const irs::TrackedVector<IcebergManifestListEntry>& DataManifests() override
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(store.lock);
-  const std::vector<IcebergManifestListEntry>& DeleteManifests() override
+  const irs::TrackedVector<IcebergManifestListEntry>& DeleteManifests() override
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(store.lock);
 
-  std::vector<std::reference_wrapper<const IcebergManifestListEntry>>
+  irs::TrackedVector<std::reference_wrapper<const IcebergManifestListEntry>>
   TransactionDataManifests() override ABSL_EXCLUSIVE_LOCKS_REQUIRED(store.lock);
-  std::vector<std::reference_wrapper<const IcebergManifestListEntry>>
+  irs::TrackedVector<std::reference_wrapper<const IcebergManifestListEntry>>
   TransactionDeleteManifests() override
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(store.lock);
 
@@ -115,7 +119,7 @@ class ServerSideScanPlanProvider final : public IcebergScanPlanProvider {
                              idx_t filter_count) override;
   void ReadDeleteManifests(std::span<const idx_t> manifest_indexes,
                            idx_t filter_count) override {}
-  std::vector<IcebergDeleteFileReference> GetDeleteFiles(
+  irs::TrackedVector<IcebergDeleteFileReference> GetDeleteFiles(
     std::span<const idx_t> manifest_indexes) override;
   bool TryGetNextBatch(IcebergDataViewCursor& cursor) override {
     return cursor.has_current_batch || read_state.TryReadBatch(cursor);
@@ -124,10 +128,11 @@ class ServerSideScanPlanProvider final : public IcebergScanPlanProvider {
   bool DeleteFileAppliesToDataFile(
     const std::string& data_file_path,
     const IcebergFileIdentity& delete_file) const override;
-  const std::vector<IcebergManifestListEntry>& DataManifests() override {
+  const irs::TrackedVector<IcebergManifestListEntry>& DataManifests() override {
     return plan.data_manifests;
   }
-  const std::vector<IcebergManifestListEntry>& DeleteManifests() override {
+  const irs::TrackedVector<IcebergManifestListEntry>& DeleteManifests()
+    override {
     return plan.delete_manifests;
   }
 

@@ -35,8 +35,9 @@
 #include "iresearch/utils/bits/read_within_page.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
@@ -81,7 +82,7 @@ decltype(auto) VisitElementType(const LogicalType& type, Visit&& visit) {
 
 template<typename T>
 using ElementSet =
-  irs::containers::FlatHashSet<T, absl::Hash<T>, SQLValueEquality<T>>;
+  irs::TrackedFlatHashSet<T, absl::Hash<T>, SQLValueEquality<T>>;
 
 template<typename T>
 using ElementPositions = sql_value_map_t<T, idx_t>;
@@ -526,7 +527,7 @@ class ListWriter {
   idx_t _size;
   idx_t _room = 0;
   T* _values = nullptr;
-  std::vector<sel_t> _rows;
+  irs::TrackedVector<sel_t> _rows;
 };
 
 inline const LogicalType& CommonElementType(const Vector& lhs,

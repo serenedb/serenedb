@@ -1463,8 +1463,8 @@ class HashJoinRepartitionEvent : public BasePipelineEvent {
     // Minimum reservation is now the new smallest partition size
     const auto num_partitions =
       RadixPartitioning::NumberOfPartitions(sink.hash_table->GetRadixBits());
-    std::vector<idx_t> partition_sizes(num_partitions, 0);
-    std::vector<idx_t> partition_counts(num_partitions, 0);
+    irs::TrackedVector<idx_t> partition_sizes(num_partitions, 0);
+    irs::TrackedVector<idx_t> partition_counts(num_partitions, 0);
     sink.hash_table->GetSinkCollection().GetSizesAndCounts(partition_sizes,
                                                            partition_counts);
     sink.total_size = sink.hash_table->GetTotalSize(

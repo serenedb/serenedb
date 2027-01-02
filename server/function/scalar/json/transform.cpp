@@ -400,8 +400,8 @@ struct JSONTransformLocalState : public JSONFunctionLocalState {
   idx_t root = DConstants::INVALID_INDEX;
   JSONParserBuffers memory;
   simdjson::ondemand::parser document_parser;
-  std::vector<char> documents;
-  std::vector<AllocatedData> rewrites;
+  irs::TrackedVector<char> documents;
+  irs::TrackedVector<AllocatedData> rewrites;
   JSONTransformOptions options;
   std::unique_ptr<JsonDirectDecoder> decoder;
 };

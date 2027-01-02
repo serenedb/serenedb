@@ -313,7 +313,7 @@ void IcebergManifestList::LoadManifestFiles(
   std::string_view iceberg_path, const IcebergTableMetadata& metadata,
   const IcebergSnapshotScanInfo& snapshot_info, ClientContext& context,
   const IcebergOptions& options,
-  std::vector<IcebergManifestListEntry>& result) {
+  irs::TrackedVector<IcebergManifestListEntry>& result) {
   auto& snapshot = *snapshot_info.snapshot;
   if (!snapshot.manifests.empty()) {
     irs::containers::ReserveMore(result, snapshot.manifests.size());

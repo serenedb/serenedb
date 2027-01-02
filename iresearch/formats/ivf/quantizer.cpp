@@ -21,15 +21,15 @@
 #include "iresearch/formats/ivf/quantizer.hpp"
 
 #include <cstring>
-#include <vector>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/ivf/random.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
 void GenerateSigns(uint32_t rotated_d, int64_t seed,
-                   std::vector<float>& signs) {
+                   TrackedVector<float>& signs) {
   signs.resize(rotated_d);
   RandomSigns(signs, ~seed);
 }

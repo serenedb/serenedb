@@ -27,12 +27,12 @@
 #include <bit>
 #include <cstdint>
 #include <memory>
-#include <vector>
 
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
@@ -556,13 +556,13 @@ class BlockIndexWriter {
     return true;
   }
 
-  std::vector<doc_id_t> _last;
-  std::vector<uint64_t> _end;
-  std::vector<uint64_t> _pos_group;
-  std::vector<uint16_t> _pos_index;
-  std::vector<uint64_t> _pay_group;
-  std::vector<uint32_t> _bound;
-  std::vector<uint32_t> _run_bound;
+  TrackedVector<doc_id_t> _last;
+  TrackedVector<uint64_t> _end;
+  TrackedVector<uint64_t> _pos_group;
+  TrackedVector<uint16_t> _pos_index;
+  TrackedVector<uint64_t> _pay_group;
+  TrackedVector<uint32_t> _bound;
+  TrackedVector<uint32_t> _run_bound;
 };
 
 }  // namespace irs

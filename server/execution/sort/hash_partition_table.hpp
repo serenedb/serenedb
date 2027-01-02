@@ -21,11 +21,11 @@
 #pragma once
 
 #include <limits>
-#include <vector>
 
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/hash/probe.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb {
 
@@ -59,7 +59,7 @@ class HashPartitionTable {
   }
   void Clear();
 
-  std::vector<HashPartition> partitions;
+  irs::TrackedVector<HashPartition> partitions;
 
  private:
   static constexpr idx_t INITIAL_SLOTS = 256;
@@ -71,7 +71,7 @@ class HashPartitionTable {
   }
   uint32_t Add(hash_t hash);
 
-  std::vector<Slot> slots;
+  irs::TrackedVector<Slot> slots;
 };
 
 }  // namespace duckdb

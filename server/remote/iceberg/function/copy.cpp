@@ -163,7 +163,7 @@ class CopySink final : public RemoteSink {
 
   uint64_t Finish() final {
     auto& files = FileSystem::GetFileSystem(_context);
-    std::vector<std::string> written;
+    irs::TrackedVector<std::string> written;
     written.reserve(_files.size() + 3);
     for (const auto& file : _files) {
       written.push_back(file.data_file.file_path);
@@ -202,7 +202,7 @@ class CopySink final : public RemoteSink {
   ClientContext& _context;
   const CopyJob& _job;
   const std::shared_ptr<IcebergTableMetadata> _metadata;
-  std::vector<IcebergManifestEntry> _files;
+  irs::TrackedVector<IcebergManifestEntry> _files;
   uint64_t _rows = 0;
 };
 

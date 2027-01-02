@@ -26,12 +26,12 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb::text {
 
@@ -58,9 +58,9 @@ extern const std::array<irs::ByteClassifier, STRIP_MODE + 1>
 class Normalizer {
  public:
   static void Normalize(NormalizationForm form, const uint32_t* input,
-                        size_t size, std::vector<uint32_t>& output);
+                        size_t size, irs::TrackedVector<uint32_t>& output);
   static bool IsNormalized(NormalizationForm form, const uint32_t* input,
-                           size_t size, std::vector<uint32_t>& scratch);
+                           size_t size, irs::TrackedVector<uint32_t>& scratch);
   static bool IsInert(NormalizationForm form, uint32_t c);
 
   static constexpr size_t Utf8Bound(NormalizationForm form, size_t size) {
@@ -106,12 +106,12 @@ class Normalizer {
   }
   static bool IsCanonicallyOrdered(std::span<const uint32_t> text);
   static void DecomposeHangul(std::span<const uint32_t> text,
-                              std::vector<uint32_t>& output);
+                              irs::TrackedVector<uint32_t>& output);
 
   static constexpr size_t StripMarksBound(size_t size) { return 2 * size; }
   static size_t StripMarks(std::string_view input, char* output);
 
-  static void RemoveNonspacingMarks(std::vector<uint32_t>& text,
+  static void RemoveNonspacingMarks(irs::TrackedVector<uint32_t>& text,
                                     std::span<const uint32_t> keep = {});
   static bool IsNonspacingMark(uint32_t c);
 

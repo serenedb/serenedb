@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/object.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -84,7 +85,7 @@ void AggregateScalarFunc(DataChunk& args, ExpressionState& state,
   // Aggregate each row separately
   AggregateObject aggr(wexpr);
   const idx_t state_size = aggr.function.GetStateSize(bind_info);
-  std::vector<data_t> agg_state(state_size * count);
+  irs::TrackedVector<data_t> agg_state(state_size * count);
 
   // Initialise the states
   Vector statev(LogicalType::POINTER);

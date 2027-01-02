@@ -22,8 +22,10 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/generic.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -173,11 +175,11 @@ class MVTValueSet {
     return it->second;
   }
 
-  const std::vector<MVTValue>& GetOrderedValues() const { return vec; }
+  const irs::TrackedVector<MVTValue>& GetOrderedValues() const { return vec; }
 
  private:
-  irs::containers::FlatHashMap<MVTValue, uint32_t> map;
-  std::vector<MVTValue> vec;
+  irs::TrackedFlatHashMap<MVTValue, uint32_t> map;
+  irs::TrackedVector<MVTValue> vec;
 };
 
 struct MVTFeature {
@@ -236,11 +238,11 @@ struct MVTLayer {
 
   // Write the layer to the buffer
   void Finalize(const uint32_t extent, std::span<const std::string> tag_names,
-                const std::string& layer_name, std::vector<char>& buffer,
+                const std::string& layer_name, irs::TrackedVector<char>& buffer,
                 MVTValueSet& tag_dict) {
-    ProtobufWriter<std::vector<char>> tile_writer{buffer};
-    ProtobufWriter<std::vector<char>> layer_writer{tile_writer,
-                                                   3};  // layers = 3
+    ProtobufWriter<irs::TrackedVector<char>> tile_writer{buffer};
+    ProtobufWriter<irs::TrackedVector<char>> layer_writer{tile_writer,
+                                                          3};  // layers = 3
 
     // Add version
     layer_writer.AddUint32(15, 2);
@@ -250,8 +252,8 @@ struct MVTLayer {
 
     auto feature = features_head;
     while (feature) {
-      ProtobufWriter<std::vector<char>> feature_writer{layer_writer,
-                                                       2};  // features = 2
+      ProtobufWriter<irs::TrackedVector<char>> feature_writer{
+        layer_writer, 2};  // features = 2
 
       // Id = 1
       if (feature->id >= 0) {
@@ -261,7 +263,7 @@ struct MVTLayer {
 
       // Tags = 2
       {
-        ProtobufWriter<std::vector<char>> tags_writer(feature_writer, 2);
+        ProtobufWriter<irs::TrackedVector<char>> tags_writer(feature_writer, 2);
         for (uint32_t tag_idx = 0; tag_idx < feature->tags_array_size;
              tag_idx++) {
           const auto& key_idx = feature->tags_array_keys[tag_idx];
@@ -295,8 +297,8 @@ struct MVTLayer {
     }
 
     for (const auto& val : tag_dict.GetOrderedValues()) {
-      ProtobufWriter<std::vector<char>> val_writer{layer_writer,
-                                                   4};  // values = 4
+      ProtobufWriter<irs::TrackedVector<char>> val_writer{layer_writer,
+                                                          4};  // values = 4
       std::visit(absl::Overload(
                    [&](const string_t& value) {
                      val_writer.AddString(1, value.AsView());
@@ -698,8 +700,8 @@ class MVTFeatureBuilder {
 
   int64_t id = -1;
   uint32_t geometry_type = 0;
-  std::vector<uint32_t> geometry;
-  std::vector<std::pair<uint32_t, MVTValue>> tags;
+  irs::TrackedVector<uint32_t> geometry;
+  irs::TrackedVector<std::pair<uint32_t, MVTValue>> tags;
 };
 
 struct ST_AsMVT {
@@ -1073,7 +1075,7 @@ struct ST_AsMVT {
     state_vec.ToUnifiedFormat(state_format);
     const auto state_ptr = UnifiedVectorFormat::GetData<State*>(state_format);
 
-    std::vector<char> buffer;
+    irs::TrackedVector<char> buffer;
     MVTValueSet tag_dict;
 
     for (idx_t raw_idx = 0; raw_idx < count; raw_idx++) {

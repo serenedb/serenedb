@@ -23,6 +23,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "zstd.h"
 
 namespace duckdb {
@@ -43,7 +44,7 @@ class ZstdPiecedFile : public PiecedFile {
 class ZstdPieceDecompressor : public PieceDecompressor {
  public:
   ZstdPieceDecompressor()
-    : scratch(std::make_unique_for_overwrite<data_t[]>(ZstdStreamOutSize())) {}
+    : scratch(irs::MakeTrackedArrayForOverwrite<data_t>(ZstdStreamOutSize())) {}
 
   void DecompressAll(const_data_ptr_t piece, const PieceSpan& span,
                      data_ptr_t out) override {
@@ -90,7 +91,7 @@ class ZstdPieceDecompressor : public PieceDecompressor {
 
  private:
   std::unique_ptr<BlockStreamDecoder> decoder;
-  std::unique_ptr<data_t[]> scratch;
+  irs::TrackedArray<data_t> scratch;
   const_data_ptr_t input = nullptr;
   idx_t input_size = 0;
   BlockDecompressor decompressor;
@@ -114,7 +115,7 @@ std::unique_ptr<PiecedFile> ZStdFileSystem::CreatePieces(
 }
 
 bool ZStdFileSystem::FindPieces(const_data_ptr_t data, idx_t size,
-                                std::vector<PieceSpan>& pieces) {
+                                irs::TrackedVector<PieceSpan>& pieces) {
   pieces.clear();
   idx_t offset = 0;
   idx_t output = 0;

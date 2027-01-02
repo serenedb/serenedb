@@ -32,6 +32,7 @@
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/rearrange.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
 
@@ -46,6 +47,9 @@ class MultiTermState {
     score_t boost = kNoBoost;
     const byte_type* stats = nullptr;
   };
+
+  explicit MultiTermState(TrackedAllocator<char> memory) noexcept
+    : _terms(memory), _positions(memory) {}
 
   void Prepare(const TermReader* reader) {
     SDB_ASSERT(reader);
@@ -118,8 +122,8 @@ class MultiTermState {
 
   const TermReader* _reader = nullptr;
 
-  std::vector<Entry> _terms;
-  std::vector<PostingPositions> _positions;
+  TrackedVector<Entry> _terms;
+  TrackedVector<PostingPositions> _positions;
   bool _range_postings = false;
 };
 

@@ -102,7 +102,13 @@ QueryBuilder::ptr PrepareIvfKnn(const CentroidsTree& tree,
                                 const PrepareContext& ctx,
                                 const VectorFilterOptions& opts,
                                 uint32_t effort) {
-  VectorState state;
+  VectorState state{
+    .cookies{ctx.memory},
+    .pay_starts{ctx.memory},
+    .pay_lanes{ctx.memory},
+    .cluster_counts{ctx.memory},
+    .cluster_centroids{ctx.memory},
+  };
   QueryBuilder::ptr inner;
   const auto nprobe =
     effort != 0 ? effort
@@ -131,7 +137,13 @@ QueryBuilder::ptr PrepareIvfRange(const CentroidsTree& tree,
                                   const PrepareContext& ctx,
                                   const VectorFilterOptions& opts, float radius,
                                   bool inclusive) {
-  VectorState state;
+  VectorState state{
+    .cookies{ctx.memory},
+    .pay_starts{ctx.memory},
+    .pay_lanes{ctx.memory},
+    .cluster_counts{ctx.memory},
+    .cluster_centroids{ctx.memory},
+  };
   QueryBuilder::ptr inner;
   if (!PrepareVectorState(tree, segment, ctx, opts,
                           std::numeric_limits<uint32_t>::max(), state, inner,

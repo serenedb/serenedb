@@ -63,7 +63,7 @@ WindowOrderIndex::WindowOrderIndex(ClientContext& client,
     use(use),
     wavelet(count) {
   if (skips_nulls) {
-    wavelet.included = irs::RankBitVector(count);
+    wavelet.included = irs::RankBitVector(count, allocator);
   }
 }
 
@@ -76,8 +76,8 @@ void WindowOrderIndex::Build(ExecutionContext& context,
   ResolveIndex([&]<typename E> {
     auto& data = std::get<Places<E>>(places);
     wavelet.Build(context.client, data, [&] {
-      data.even.reset();
-      data.odd.reset();
+      irs::containers::FreeMemory(data.even);
+      irs::containers::FreeMemory(data.odd);
     });
   });
 }
@@ -90,17 +90,17 @@ void WindowOrderIndex::Allocate(const idx_t count) {
   ResolveIndex([&]<typename E> {
     auto& data = std::get<Places<E>>(places);
     if (KeepsRows()) {
-      data.rows = std::make_unique_for_overwrite<E[]>(row_count);
+      data.rows = irs::ScratchVector<E>(row_count, allocator);
     }
     if (KeepsPlaces()) {
-      data.by_row = std::make_unique_for_overwrite<E[]>(row_count);
+      data.by_row = irs::ScratchVector<E>(row_count, allocator);
     }
     if (!KeepsPlaces() || payload_count) {
-      data.counted = std::make_unique_for_overwrite<E[]>(counted_count);
+      data.counted = irs::ScratchVector<E>(counted_count, allocator);
     }
   });
   if (HasPeers()) {
-    deltas.resize(count);
+    deltas = irs::ScratchVector<uint8_t>(count, allocator);
     task_deltas.resize(Tasks());
   }
 }
@@ -147,15 +147,15 @@ template<typename E>
 void WindowOrderIndex::PlaceRows(const idx_t place,
                                  const std::span<const E> rows) {
   auto& data = std::get<Places<E>>(places);
-  if (data.rows) {
-    absl::c_copy(rows, data.rows.get() + place);
+  if (!data.rows.empty()) {
+    absl::c_copy(rows, data.rows.data() + place);
   }
-  if (data.by_row) {
+  if (!data.by_row.empty()) {
     for (idx_t i = 0; i < rows.size(); ++i) {
       data.by_row[rows[i]] = static_cast<E>(place + i);
     }
   }
-  if (data.counted) {
+  if (!data.counted.empty()) {
     const auto& included = wavelet.included;
     irs::Resolve(included.Size() != 0, [&]<bool INCLUDED> {
       for (idx_t i = 0; i < rows.size(); ++i) {
@@ -177,7 +177,7 @@ void WindowOrderIndex::FinishBlocks(const Blocks& blocks) {
     return;
   }
   ResolveIndex([&]<typename E> {
-    const auto by_row = std::get<Places<E>>(places).by_row.get();
+    const auto by_row = std::get<Places<E>>(places).by_row.data();
     auto place = static_cast<E>(std::accumulate(
       task_deltas.begin(), task_deltas.begin() + blocks.task, idx_t(0)));
     ScanColumn<E>(IndexColumn(), blocks,
@@ -198,11 +198,11 @@ void WindowOrderIndex::Finish() {
   }
   const auto last_place = HasPeers() ? absl::c_accumulate(task_deltas, idx_t(0))
                                      : row_count - (row_count != 0);
-  wavelet.Allocate(counted_count, last_place);
+  wavelet.Allocate(counted_count, last_place, allocator);
   ResolveIndex([&]<typename E> {
     auto& data = std::get<Places<E>>(places);
-    data.even = std::make_unique_for_overwrite<E[]>(counted_count);
-    data.odd = std::make_unique_for_overwrite<E[]>(counted_count);
+    data.even = irs::ScratchVector<E>(counted_count, allocator);
+    data.odd = irs::ScratchVector<E>(counted_count, allocator);
   });
 }
 
@@ -308,7 +308,7 @@ std::optional<idx_t> WindowOrderIndex::SelectNear(const idx_t place,
     std::min(kNearPlaces, is_behind ? row_count - 1 - place : place);
   const auto& included = wavelet.included;
   return ResolveIndex([&]<typename E> -> std::optional<idx_t> {
-    const auto* const rows = std::get<Places<E>>(places).rows.get();
+    const auto* const rows = std::get<Places<E>>(places).rows.data();
     for (idx_t i = 1; i <= last; ++i) {
       const idx_t row = rows[is_behind ? place + i : place - i];
       if (!included.Size() || included.Contains(row)) {

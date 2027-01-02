@@ -576,8 +576,8 @@ INSTANTIATE_TEST_SUITE_P(phrase_slop_matcher_test, PhraseSlopMatcherTestCase,
 
 TEST(SlopOverlapMatcher, n3_distinct_terms_share_position) {
   spm::MatchScratch scratch;
-  const std::vector<std::vector<irs::PosAttr::value_t>> slot_pos = {
-    {0}, {0}, {1}};
+  const irs::TrackedVector<irs::TrackedVector<irs::PosAttr::value_t>> slot_pos =
+    {{0}, {0}, {1}};
   const std::vector<irs::PosAttr::value_t> expected_steps = {1, 1};
   const std::vector<uint32_t> groups = {0, 1, 2};  // foo, bar, qux
 
@@ -599,8 +599,8 @@ TEST(SlopOverlapMatcher, n3_distinct_terms_share_position) {
 
 TEST(SlopOverlapMatcher, n3_repeated_term_never_matches) {
   spm::MatchScratch scratch;
-  const std::vector<std::vector<irs::PosAttr::value_t>> slot_pos = {
-    {0}, {0}, {1}};
+  const irs::TrackedVector<irs::TrackedVector<irs::PosAttr::value_t>> slot_pos =
+    {{0}, {0}, {1}};
   const std::vector<irs::PosAttr::value_t> expected_steps = {1, 1};
   const std::vector<uint32_t> groups = {0, 0, 2};  // foo, foo, qux
 
@@ -617,12 +617,12 @@ TEST(SlopOverlapMatcher, n3_repeated_term_never_matches) {
 
 TEST(SlopOverlapMatcher, n3_wide_slot_distinct_terms_share_position) {
   spm::MatchScratch scratch;
-  std::vector<irs::PosAttr::value_t> qux;
+  irs::TrackedVector<irs::PosAttr::value_t> qux;
   for (irs::PosAttr::value_t p = 1; p <= 130; ++p) {
     qux.push_back(p);
   }
-  const std::vector<std::vector<irs::PosAttr::value_t>> slot_pos = {
-    {0}, {0}, std::move(qux)};
+  const irs::TrackedVector<irs::TrackedVector<irs::PosAttr::value_t>> slot_pos =
+    {{0}, {0}, std::move(qux)};
   const std::vector<irs::PosAttr::value_t> expected_steps = {1, 1};
   const std::vector<uint32_t> groups = {0, 1, 2};  // foo, bar, qux
 
@@ -634,12 +634,12 @@ TEST(SlopOverlapMatcher, n3_wide_slot_distinct_terms_share_position) {
 
 TEST(SlopOverlapMatcher, n3_wide_slot_repeated_term_never_matches) {
   spm::MatchScratch scratch;
-  std::vector<irs::PosAttr::value_t> qux;
+  irs::TrackedVector<irs::PosAttr::value_t> qux;
   for (irs::PosAttr::value_t p = 1; p <= 130; ++p) {
     qux.push_back(p);
   }
-  const std::vector<std::vector<irs::PosAttr::value_t>> slot_pos = {
-    {0}, {0}, std::move(qux)};
+  const irs::TrackedVector<irs::TrackedVector<irs::PosAttr::value_t>> slot_pos =
+    {{0}, {0}, std::move(qux)};
   const std::vector<irs::PosAttr::value_t> expected_steps = {1, 1};
   const std::vector<uint32_t> groups = {0, 0, 2};  // foo, foo, qux
 
@@ -653,8 +653,8 @@ TEST(SlopOverlapMatcher, n3_wide_slot_repeated_term_never_matches) {
 
 TEST(SlopOverlapMatcher, n3_empty_groups_enforces_position_uniqueness) {
   spm::MatchScratch scratch;
-  const std::vector<std::vector<irs::PosAttr::value_t>> slot_pos = {
-    {0}, {0}, {1}};
+  const irs::TrackedVector<irs::TrackedVector<irs::PosAttr::value_t>> slot_pos =
+    {{0}, {0}, {1}};
   const std::vector<irs::PosAttr::value_t> expected_steps = {1, 1};
 
   // Default empty groups: the foo@0/bar@0 collision is dropped at any slop.

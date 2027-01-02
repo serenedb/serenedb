@@ -30,13 +30,13 @@
 #include <limits>
 #include <ranges>
 #include <span>
-#include <vector>
 
 #include "iresearch/formats/term_dict/key.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::term_dict {
 namespace {
@@ -278,9 +278,9 @@ void Clear(BlockBuilder& block) noexcept {
   block.kind = BlockKind::Var;
 }
 
-std::vector<const byte_type*> SampleStarts(const bstring& arena,
-                                           std::span<const size_t> lengths) {
-  std::vector<const byte_type*> starts;
+TrackedVector<const byte_type*> SampleStarts(const TrackedBytes& arena,
+                                             std::span<const size_t> lengths) {
+  TrackedVector<const byte_type*> starts;
   starts.reserve(lengths.size());
   const auto* start = arena.data();
   for (const size_t length : lengths) {
@@ -290,7 +290,7 @@ std::vector<const byte_type*> SampleStarts(const bstring& arena,
   return starts;
 }
 
-bool Compresses(const fsst::Encoder& encoder, const bstring& arena,
+bool Compresses(const fsst::Encoder& encoder, const TrackedBytes& arena,
                 std::span<const size_t> lengths, uint64_t table_size) {
   auto starts = SampleStarts(arena, lengths);
   const uint64_t raw = arena.size();
@@ -535,8 +535,8 @@ const fsst::Encoder* BlockEncoder::Encoder() {
 }
 
 DictFsst TrainDictFsst(const BasicTermReader& reader) {
-  bstring arena;
-  std::vector<size_t> lengths;
+  TrackedBytes arena;
+  TrackedVector<size_t> lengths;
   reader.SampleTerms(kFsstSampleBytes, [&](std::span<const bytes_view> run) {
     for (size_t i = 1; i < run.size(); ++i) {
       const auto suffix = run[i].substr(CommonPrefixLength(run[i - 1], run[i]));

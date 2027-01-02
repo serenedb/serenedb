@@ -32,6 +32,7 @@
 #include "iresearch/index/segment/session.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/catalog/column_id.hpp"
@@ -88,8 +89,8 @@ struct SearchSinkTable {
   bool parallel = false;
   absl::Mutex pool_mutex;
   BufferedRows pool ABSL_GUARDED_BY(pool_mutex);
-  std::vector<SearchSinkWriter> sealed ABSL_GUARDED_BY(pool_mutex);
-  std::vector<PlacedBatch> batches ABSL_GUARDED_BY(pool_mutex);
+  irs::TrackedVector<SearchSinkWriter> sealed ABSL_GUARDED_BY(pool_mutex);
+  irs::TrackedVector<PlacedBatch> batches ABSL_GUARDED_BY(pool_mutex);
 };
 
 class SearchSinkRows {

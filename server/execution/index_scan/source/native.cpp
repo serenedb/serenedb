@@ -31,6 +31,7 @@
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -63,13 +64,13 @@ class IndexedFiles final : public duckdb::MultiFileList {
 
   duckdb::idx_t GetTotalFileCount() const final { return _files.size(); }
 
-  std::vector<duckdb::OpenFileInfo> GetSchemaFiles(
+  irs::TrackedVector<duckdb::OpenFileInfo> GetSchemaFiles(
     duckdb::ClientContext& context, duckdb::idx_t max_files) const final {
     if (!_source.samples_files) {
       return {GetFile(_hit)};
     }
     auto& fs = duckdb::FileSystem::GetFileSystem(context);
-    std::vector<duckdb::OpenFileInfo> files(
+    irs::TrackedVector<duckdb::OpenFileInfo> files(
       std::min<size_t>(max_files, _files.size()));
     irs::ParallelFor(irs::QueryWorkers(context), files.size(), [&](size_t i) {
       auto file = GetFile(i);

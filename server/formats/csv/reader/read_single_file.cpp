@@ -206,7 +206,7 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileBind(
   if (file_input.multi_file_options) {
     file_options = *file_input.multi_file_options;
   }
-  SimpleMultiFileList file_list(std::vector<OpenFileInfo>{result->file});
+  SimpleMultiFileList file_list(irs::TrackedVector<OpenFileInfo>{result->file});
 
   //! Whether the options that name columns are verified against the columns of
   //! this file, which is the schema of the scan only when this file is the

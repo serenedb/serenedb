@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/formats/csv/reader/file_handle.hpp"
 #include "server/formats/csv/reader/options.hpp"
 
@@ -87,7 +88,7 @@ class CSVBufferManager {
   //! The file this Buffer Manager refers to
   const OpenFileInfo file;
   //! The cached buffers
-  std::vector<std::shared_ptr<CSVBuffer>> cached_buffers;
+  irs::TrackedVector<std::shared_ptr<CSVBuffer>> cached_buffers;
   //! The size of the buffer, if the csv file has a smaller size than this, we
   //! will use that instead to malloc less
   idx_t buffer_size;

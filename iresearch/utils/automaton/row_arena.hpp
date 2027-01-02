@@ -21,8 +21,9 @@
 #pragma once
 
 #include <cstddef>
-#include <memory>
-#include <vector>
+
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
@@ -38,7 +39,7 @@ class RowArena {
   static constexpr size_t kFirstChunkBytes = size_t{4} << 10;
   static constexpr size_t kChunkBytes = size_t{64} << 10;
 
-  std::vector<std::unique_ptr<std::byte[]>> _chunks;
+  TrackedVector<ScratchVector<std::byte>> _chunks;
   size_t _used{0};
   size_t _capacity{0};
   size_t _size{0};

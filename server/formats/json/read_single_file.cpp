@@ -120,8 +120,8 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
   result->has_unseen_files =
     file_input.multi_file_scan && !file_input.multi_file_options->union_by_name;
 
-  SimpleMultiFileList file_list(std::vector<OpenFileInfo>{result->file});
-  std::vector<std::shared_ptr<JsonSource>> sampled_sources;
+  SimpleMultiFileList file_list(irs::TrackedVector<OpenFileInfo>{result->file});
+  irs::TrackedVector<std::shared_ptr<JsonSource>> sampled_sources;
   JSONScan::BindSchema(context, *result, file_list, sampled_sources,
                        return_types, names);
   JSONScan::FinalizeBind(*result, names);

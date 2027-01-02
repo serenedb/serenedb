@@ -38,6 +38,7 @@
 #include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/probe/posting_scored.hpp"
 #include "iresearch/search/queries/token_phrase.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
@@ -209,7 +210,7 @@ class TokenPhraseSlots {
   PhraseRows _rows;
   std::unique_ptr<AnchorFreqs> _anchors;
   PhraseVerdict _verdict;
-  std::vector<doc_id_t> _hits;
+  TrackedVector<doc_id_t> _hits;
   size_t _pos = 0;
   size_t _gathered = 0;
   size_t _batch = 1;

@@ -43,6 +43,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/sort/key_columns.hpp"
 #include "iresearch/utils/sort/sorted_runs.hpp"
@@ -354,10 +355,10 @@ class SortedRunsItem final : public MergeItem {
   std::optional<KeyColumns> _sort;
   std::optional<SortedRuns> _runs;
   duckdb::DataChunk _chunk;
-  std::vector<duckdb::sel_t> _live;
+  TrackedVector<duckdb::sel_t> _live;
   std::optional<SegmentKeyReader> _reader;
-  std::vector<uint32_t> _permutation;
-  std::vector<uint32_t> _rank_rows;
+  TrackedVector<uint32_t> _permutation;
+  TrackedVector<uint32_t> _rank_rows;
   Phase _phase = Phase::Read;
   uint32_t _first = 0;
   size_t _input = 0;
@@ -457,8 +458,8 @@ uint64_t KeyOrder::CursorBytes(uint64_t rows) const noexcept {
 void KeyOrder::PlanParts() {
   const auto& merge = *_merge;
   const auto count = static_cast<size_t>(merge.PartitionCount());
-  std::vector<uint64_t> live_in(count);
-  std::vector<uint64_t> memory(count, PartitionBytes());
+  TrackedVector<uint64_t> live_in(count);
+  TrackedVector<uint64_t> memory(count, PartitionBytes());
   for (size_t i = 0; i != _doc_map.size(); ++i) {
     const auto mask = MakeGenericDocsMask(Reader(i));
     for (size_t p = 0; p != count; ++p) {
@@ -686,7 +687,7 @@ void KeyOrder::IsolateInputs() {
       ERR_MSG("the order of a sorted merge of ", _doc_map.size(),
               " segments does not hold every live document once"));
   }
-  std::vector<Span> spans(_doc_map.size());
+  TrackedVector<Span> spans(_doc_map.size());
   for (const auto& part : _parts) {
     SDB_ASSERT(part.next == part.end);
     for (size_t i = 0; i != spans.size(); ++i) {

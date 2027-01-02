@@ -84,8 +84,9 @@ class Doc {
     return true;
   }
 
-  std::vector<irs::PosAttr::value_t> Positions(std::string_view word) const {
-    std::vector<irs::PosAttr::value_t> out;
+  irs::TrackedVector<irs::PosAttr::value_t> Positions(
+    std::string_view word) const {
+    irs::TrackedVector<irs::PosAttr::value_t> out;
     for (size_t i = 0; i != _words.size(); ++i) {
       if (_words[i] == word) {
         out.push_back(_positions[i]);
@@ -757,7 +758,7 @@ TEST(PhrasePositionsTest, slop_agrees_with_engine_sweep) {
   const Doc doc{"a x b a b a"};
   const auto out = Verify(phrase, doc);
 
-  std::vector<std::vector<irs::PosAttr::value_t>> slots(3);
+  irs::TrackedVector<irs::TrackedVector<irs::PosAttr::value_t>> slots(3);
   for (const auto [word, slot] :
        {std::pair{"a", 0}, std::pair{"b", 1}, std::pair{"a", 2}}) {
     slots[slot] = doc.Positions(word);
@@ -851,7 +852,7 @@ TEST(PhrasePositionsTest, repeated_terms_agree_with_reference_across_docs) {
     irs::detail::slop::MatchScratch scratch;
     SCOPED_TRACE(absl::StrCat(text, " slop ", slop));
     check(phrase, [&](std::span<const std::string_view> doc) {
-      std::vector<std::vector<irs::PosAttr::value_t>> positions;
+      irs::TrackedVector<irs::TrackedVector<irs::PosAttr::value_t>> positions;
       for (const auto word : words) {
         auto& at = positions.emplace_back();
         for (uint32_t i = 0; i != doc.size(); ++i) {

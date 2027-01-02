@@ -28,7 +28,6 @@
 #include <span>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/dictionary_cache.hpp"
@@ -44,7 +43,9 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/cache.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/immutable_strings.hpp"
@@ -315,7 +316,7 @@ struct EntryFrames {
     }
     SDB_ASSERT(streams);
     auto frame = std::make_shared<FrameBytes>(frames[f].raw_len);
-    char* out = frame->data.get();
+    char* out = frame->data.data();
     duckdb::StringVector::AddAuxiliaryData(
       dictionary->data, std::make_unique<FrameReference>(std::move(frame)));
     return out;
@@ -478,9 +479,9 @@ struct EntryFrames {
   std::shared_ptr<duckdb::DictionaryEntry> dictionary;
   string_t* values = nullptr;
   char* heap = nullptr;
-  std::vector<FrameMeta> frames;
-  std::vector<uint64_t> frame_off;
-  std::vector<uint8_t> decoded;
+  TrackedVector<FrameMeta> frames;
+  TrackedVector<uint64_t> frame_off;
+  TrackedVector<uint8_t> decoded;
   size_t decoded_count = 0;
   uint32_t sparse_frame = kNoFrame;
   uint32_t run_frame = kNoFrame;

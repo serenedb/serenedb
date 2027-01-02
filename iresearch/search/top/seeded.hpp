@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "iresearch/search/top/root.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::top {
@@ -87,7 +88,7 @@ class Seeded : public Root {
   Root::ptr _exact;
   MakeRest _make_rest;
   SeedRest _rest;
-  std::vector<ScoreDoc> _hits;
+  TrackedVector<ScoreDoc> _hits;
   score_t _threshold = std::numeric_limits<score_t>::lowest();
   bool _seeded = false;
   bool _final = false;

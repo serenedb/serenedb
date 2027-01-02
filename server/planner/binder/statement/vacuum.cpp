@@ -275,7 +275,8 @@ void Maintain(ClientContext& context, sdb::search::Store& store,
           !status.ok()) {
         context.InterruptCheck();
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_CODE(absl::IsResourceExhausted(status) ? ERRCODE_OUT_OF_MEMORY
+                                                     : ERRCODE_INTERNAL_ERROR),
           ERR_MSG("failed to compact \"", name, "\": ", status.message()));
       }
       break;

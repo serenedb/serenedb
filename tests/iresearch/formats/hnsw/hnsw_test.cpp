@@ -49,6 +49,7 @@
 #include "iresearch/search/scorers/vector_similarity.hpp"
 #include "iresearch/search/top/doc_collector.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
 #include "iresearch/vector/array.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
@@ -92,14 +93,14 @@ tests::IndexOptions MakeWriterOptions(irs::VectorMetric metric,
   return opts;
 }
 
-std::vector<std::vector<float>> MakeVectors(size_t n, uint32_t seed,
-                                            uint32_t d = kDim) {
+std::vector<irs::TrackedVector<float>> MakeVectors(size_t n, uint32_t seed,
+                                                   uint32_t d = kDim) {
   std::mt19937 rng{seed};
   std::uniform_real_distribution<float> dist{-1.f, 1.f};
-  std::vector<std::vector<float>> out;
+  std::vector<irs::TrackedVector<float>> out;
   out.reserve(n);
   for (size_t i = 0; i < n; ++i) {
-    std::vector<float> v(d);
+    irs::TrackedVector<float> v(d);
     for (auto& x : v) {
       x = dist(rng);
     }
@@ -109,7 +110,7 @@ std::vector<std::vector<float>> MakeVectors(size_t n, uint32_t seed,
 }
 
 void WriteVectorAt(irs::ColWriter& cs, irs::doc_id_t doc,
-                   const std::vector<float>& vec) {
+                   const irs::TrackedVector<float>& vec) {
   const auto vtype =
     duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, vec.size());
   auto& cw = cs.OpenColumn(kVec, vtype);
@@ -139,7 +140,7 @@ void WriteNullAt(irs::ColWriter& cs, irs::doc_id_t doc, float payload) {
 }
 
 tests::Reader BuildIndex(const tests::IndexDir& dir,
-                         const std::vector<std::vector<float>>& vecs,
+                         const std::vector<irs::TrackedVector<float>>& vecs,
                          irs::VectorMetric metric,
                          irs::VectorQuantization quant, uint32_t nb_bits = 0) {
   dir.Clear();
@@ -153,14 +154,14 @@ tests::Reader BuildIndex(const tests::IndexDir& dir,
   return dir.Read();
 }
 
-irs::ByVectorSimilarity MakeKnnFilter(const std::vector<float>& query,
+irs::ByVectorSimilarity MakeKnnFilter(const irs::TrackedVector<float>& query,
                                       irs::VectorMetric metric,
                                       irs::VectorQuantization quant,
                                       uint32_t ef) {
   irs::ByVectorSimilarity filter;
   *filter.mutable_field_id() = kVec;
   auto& opts = *filter.mutable_options();
-  opts.query = query;
+  opts.query.assign(query.begin(), query.end());
   opts.column_id = kVec;
   opts.ann_id = kVec;
   opts.metric = metric;
@@ -171,8 +172,8 @@ irs::ByVectorSimilarity MakeKnnFilter(const std::vector<float>& query,
 }
 
 std::vector<irs::doc_id_t> BruteForceTopK(
-  const std::vector<std::vector<float>>& vecs, const std::vector<float>& query,
-  irs::VectorMetric metric, size_t k) {
+  const std::vector<irs::TrackedVector<float>>& vecs,
+  const irs::TrackedVector<float>& query, irs::VectorMetric metric, size_t k) {
   std::vector<std::pair<float, irs::doc_id_t>> scored;
   scored.reserve(vecs.size());
   for (size_t i = 0; i < vecs.size(); ++i) {
@@ -277,7 +278,8 @@ class HnswIndexTest : public ::testing::TestWithParam<HnswParam> {
 };
 
 TEST(HnswGraphFormatTest, OnlyCosineNormalizesTheStoredVectors) {
-  std::vector<std::vector<float>> vectors(2, std::vector<float>(kDim));
+  std::vector<irs::TrackedVector<float>> vectors(
+    2, irs::TrackedVector<float>(kDim));
   vectors.front()[0] = 3.f;
   vectors.front()[1] = -4.f;
   for (const auto metric :
@@ -456,7 +458,7 @@ TEST_P(HnswIndexTest, NullRowsStayOutOfTrainingAndResults) {
   const auto queries = MakeVectors(20, 43);
   const auto check = [&](const tests::Reader& reader, size_t count,
                          std::string_view stage) {
-    const std::span<const std::vector<float>> rows{vecs.data(), count};
+    const std::span<const irs::TrackedVector<float>> rows{vecs.data(), count};
     const std::span<const irs::doc_id_t> want_docs{docs.data(), count};
     size_t total = 0;
     size_t matched = 0;
@@ -468,7 +470,8 @@ TEST_P(HnswIndexTest, NullRowsStayOutOfTrainingAndResults) {
         ASSERT_NE(std::ranges::find(want_docs, doc), want_docs.end())
           << stage << ": doc " << doc << " has no vector";
       }
-      const std::vector<std::vector<float>> owned(rows.begin(), rows.end());
+      const std::vector<irs::TrackedVector<float>> owned(rows.begin(),
+                                                         rows.end());
       for (const auto ordinal : BruteForceTopK(owned, q, metric, kK)) {
         ++total;
         const auto doc = want_docs[ordinal];
@@ -659,7 +662,7 @@ irs::Workers TestWorkers() {
 }
 
 WideGraph BuildWideGraph(const tests::IndexDir& dir,
-                         const std::vector<std::vector<float>>& vecs,
+                         const std::vector<irs::TrackedVector<float>>& vecs,
                          const irs::Workers& workers) {
   tests::IndexOptions opts;
   SetAnn(opts, irs::AnnInfo{
@@ -910,7 +913,7 @@ INSTANTIATE_TEST_SUITE_P(
 namespace {
 
 struct SelectRefDist {
-  const std::vector<float>* pts;
+  const irs::TrackedVector<float>* pts;
   uint32_t d;
   // Selects which HnswSelectNeighbors form runs; both must agree with the
   // reference, since a quantizer without a symmetric estimator still takes the
@@ -940,10 +943,10 @@ struct SelectRefDist {
 
 // The shape HnswSelectNeighbors had before it was scored from the accepted
 // side; kept here so the transposed version is pinned against it.
-std::vector<uint32_t> SelectReference(const SelectRefDist& dist,
-                                      std::span<const irs::HnswCandidate> in,
-                                      uint32_t limit) {
-  std::vector<uint32_t> out;
+irs::TrackedVector<uint32_t> SelectReference(
+  const SelectRefDist& dist, std::span<const irs::HnswCandidate> in,
+  uint32_t limit) {
+  irs::TrackedVector<uint32_t> out;
   for (const auto& cand : in) {
     if (out.size() >= limit) {
       break;
@@ -965,18 +968,18 @@ std::vector<uint32_t> SelectReference(const SelectRefDist& dist,
 }  // namespace
 
 template<irs::VectorMetric M>
-void CheckPanoramaDist(const std::vector<float>& base,
-                       const std::vector<float>& norms,
-                       const std::vector<float>& query, uint32_t d) {
+void CheckPanoramaDist(const irs::TrackedVector<float>& base,
+                       const irs::TrackedVector<float>& norms,
+                       const irs::TrackedVector<float>& query, uint32_t d) {
   const size_t rows = norms.size();
-  std::vector<float> tails(irs::HnswPanoramaLevels(d) + 1);
+  irs::TrackedVector<float> tails(irs::HnswPanoramaLevels(d) + 1);
   irs::HnswPanoramaTails(query.data(), d, tails.data());
   const irs::HnswPanoramaDist<M> dist{.base = base.data(),
                                       .d = d,
                                       .q = query.data(),
                                       .tails = tails.data(),
                                       .norms = norms.data()};
-  std::vector<uint32_t> ids(rows);
+  irs::TrackedVector<uint32_t> ids(rows);
   std::iota(ids.begin(), ids.end(), 0U);
   std::vector<irs::score_t> exact(rows);
   irs::HnswComputeDistances<M>(query.data(), base.data(), d, ids, exact.data());
@@ -1016,8 +1019,8 @@ TEST(HnswPanoramaDistTest, PrunesOnlyRowsThatCannotBeatTheThreshold) {
       return absl::Uniform<float>(rng, -1.f, 1.f) /
              (1.f + static_cast<float>(j) / 8.f);
     };
-    std::vector<float> base(kRows * d);
-    std::vector<float> norms(kRows);
+    irs::TrackedVector<float> base(kRows * d);
+    irs::TrackedVector<float> norms(kRows);
     for (size_t i = 0; i < kRows; ++i) {
       for (uint32_t j = 0; j < d; ++j) {
         base[i * d + j] = draw(j);
@@ -1025,7 +1028,7 @@ TEST(HnswPanoramaDistTest, PrunesOnlyRowsThatCannotBeatTheThreshold) {
       norms[i] = irs::NormL2Sqr(base.data() + i * d, d);
     }
     for (size_t qi = 0; qi < 8; ++qi) {
-      std::vector<float> query(d);
+      irs::TrackedVector<float> query(d);
       for (uint32_t j = 0; j < d; ++j) {
         query[j] = draw(j);
       }
@@ -1037,8 +1040,9 @@ TEST(HnswPanoramaDistTest, PrunesOnlyRowsThatCannotBeatTheThreshold) {
 
 namespace {
 
-std::vector<std::vector<float>> MakeDecayingVectors(size_t n, uint32_t seed,
-                                                    uint32_t d) {
+std::vector<irs::TrackedVector<float>> MakeDecayingVectors(size_t n,
+                                                           uint32_t seed,
+                                                           uint32_t d) {
   auto out = MakeVectors(n, seed, d);
   for (auto& v : out) {
     for (uint32_t j = 0; j < d; ++j) {
@@ -1048,9 +1052,9 @@ std::vector<std::vector<float>> MakeDecayingVectors(size_t n, uint32_t seed,
   return out;
 }
 
-std::vector<std::shared_ptr<const std::vector<float>>> SegmentBases(
+std::vector<std::shared_ptr<const irs::TrackedVector<float>>> SegmentBases(
   const tests::Reader& reader) {
-  std::vector<std::shared_ptr<const std::vector<float>>> out;
+  std::vector<std::shared_ptr<const irs::TrackedVector<float>>> out;
   for (const auto& segment : reader) {
     out.push_back(segment.Hnsw(kVec)->Load(irs::Serial).rotation);
   }
@@ -1058,7 +1062,7 @@ std::vector<std::shared_ptr<const std::vector<float>>> SegmentBases(
 }
 
 void AppendBatch(const tests::IndexDir& dir, irs::SegmentSession& writer,
-                 std::span<const std::vector<float>> vecs) {
+                 std::span<const irs::TrackedVector<float>> vecs) {
   for (const auto& vec : vecs) {
     auto doc = writer.Insert();
     WriteVectorAt(*doc.Columns(), doc.DocId(), vec);
@@ -1153,16 +1157,16 @@ TEST(AnnQueryCacheTest, ThreadsShareOneRotationPerBasis) {
   constexpr uint32_t kD = 4 * irs::kHnswPanoramaLevel + 17;
   absl::random_internal::pcg32_oneseq_engine rng{kD};
   const auto random = [&](size_t n) {
-    std::vector<float> out(n);
+    irs::TrackedVector<float> out(n);
     for (auto& v : out) {
       v = absl::Uniform<float>(rng, -1.f, 1.f);
     }
     return out;
   };
   const auto first =
-    std::make_shared<const std::vector<float>>(random(size_t{kD} * kD));
+    std::make_shared<const irs::TrackedVector<float>>(random(size_t{kD} * kD));
   const auto second =
-    std::make_shared<const std::vector<float>>(random(size_t{kD} * kD));
+    std::make_shared<const irs::TrackedVector<float>>(random(size_t{kD} * kD));
   const auto query = random(kD);
 
   irs::AnnQueryCache cache;
@@ -1179,7 +1183,7 @@ TEST(AnnQueryCacheTest, ThreadsShareOneRotationPerBasis) {
   }
   for (const auto* basis : {first.get(), second.get()}) {
     const size_t parity = basis == first.get() ? 0 : 1;
-    std::vector<float> rotated(kD);
+    irs::TrackedVector<float> rotated(kD);
     for (uint32_t row = 0; row < kD; ++row) {
       double sum = 0;
       for (uint32_t col = 0; col < kD; ++col) {
@@ -1187,7 +1191,7 @@ TEST(AnnQueryCacheTest, ThreadsShareOneRotationPerBasis) {
       }
       rotated[row] = static_cast<float>(sum);
     }
-    std::vector<float> tails(irs::HnswPanoramaLevels(kD) + 1);
+    irs::TrackedVector<float> tails(irs::HnswPanoramaLevels(kD) + 1);
     irs::HnswPanoramaTails(rotated.data(), kD, tails.data());
     const auto& shared = got[parity];
     for (size_t t = parity; t < got.size(); t += 2) {
@@ -1213,14 +1217,14 @@ TEST(AnnQueryCacheTest, ByteBasisRotatesWithinItsPrecision) {
   constexpr uint32_t kD = 4 * irs::kHnswPanoramaLevel + 17;
   absl::random_internal::pcg32_oneseq_engine rng{kD + 1};
   const auto random = [&](size_t n) {
-    std::vector<float> out(n);
+    irs::TrackedVector<float> out(n);
     for (auto& v : out) {
       v = absl::Uniform<float>(rng, -1.f, 1.f);
     }
     return out;
   };
   const auto basis =
-    std::make_shared<const std::vector<float>>(random(size_t{kD} * kD));
+    std::make_shared<const irs::TrackedVector<float>>(random(size_t{kD} * kD));
   const auto query = random(kD);
   irs::HnswBases bases;
   const auto bytes = bases.Bytes(basis);
@@ -1250,16 +1254,16 @@ TEST(AnnQueryCacheTest, ByteBasisRotatesWithinItsPrecision) {
 TEST(AnnQueryCacheTest, ByteBasisRotatesANonFiniteQueryAsTheFloatBasis) {
   constexpr uint32_t kD = 4 * irs::kHnswPanoramaLevel;
   absl::random_internal::pcg32_oneseq_engine rng{kD};
-  std::vector<float> values(size_t{kD} * kD);
+  irs::TrackedVector<float> values(size_t{kD} * kD);
   for (auto& v : values) {
     v = absl::Uniform<float>(rng, -1.f, 1.f);
   }
   const auto basis =
-    std::make_shared<const std::vector<float>>(std::move(values));
+    std::make_shared<const irs::TrackedVector<float>>(std::move(values));
   irs::HnswBases bases;
   for (const float bad : {std::numeric_limits<float>::quiet_NaN(),
                           std::numeric_limits<float>::infinity()}) {
-    std::vector<float> query(kD, 0.5f);
+    irs::TrackedVector<float> query(kD, 0.5f);
     query[7] = bad;
     irs::AnnQueryCache narrow;
     irs::AnnQueryCache wide;
@@ -1278,8 +1282,8 @@ TEST(AnnQueryCacheTest, ByteBasisRotatesANonFiniteQueryAsTheFloatBasis) {
 TEST(AnnQueryCacheTest, ByteBasisRotatesAnAlignedQueryAtTheWidestBasis) {
   constexpr uint32_t kD = irs::kHnswPanoramaMaxDim;
   const auto basis =
-    std::make_shared<const std::vector<float>>(size_t{kD} * kD, -1.f);
-  const std::vector<float> query(kD, 1.f);
+    std::make_shared<const irs::TrackedVector<float>>(size_t{kD} * kD, -1.f);
+  const irs::TrackedVector<float> query(kD, 1.f);
   irs::HnswBases bases;
   irs::AnnQueryCache cache;
   const auto got = cache.Get(basis, bases.Bytes(basis), query);
@@ -1501,7 +1505,7 @@ TEST(HnswVisitedTest, MembershipSurvivesGrowthAndTheSwitchToTheBitset) {
         for (const size_t count : {size_t{0}, size_t{10}, size_t{5000},
                                    size_t{300000}, size_t{10}}) {
           visited.Next();
-          std::vector<uint32_t> ids;
+          irs::TrackedVector<uint32_t> ids;
           for (size_t i = 0; i < count; ++i) {
             const auto id = absl::Uniform<uint32_t>(rng, 0, nodes);
             ASSERT_EQ(visited.TestAndSet(id), marked[id])
@@ -1550,7 +1554,7 @@ TEST(HnswSelectNeighborsTest, TransposedMatchesReference) {
   constexpr size_t kNodes = 400;
   std::mt19937 rng{20260901};
   std::normal_distribution<float> nd{0.f, 1.f};
-  std::vector<float> pts(kNodes * kD);
+  irs::TrackedVector<float> pts(kNodes * kD);
   for (float& v : pts) {
     v = nd(rng);
   }
@@ -1599,7 +1603,7 @@ TEST(HnswSelectNeighborsTest, TransposedMatchesReference) {
 namespace {
 
 struct WalkDist {
-  const std::vector<float>* pts;
+  const irs::TrackedVector<float>* pts;
   uint32_t d;
   const float* q = nullptr;
 
@@ -1674,7 +1678,7 @@ void CheckWalkAsksPerHop() {
   constexpr size_t kQueries = 50;
   absl::random_internal::pcg32_oneseq_engine rng{20261013};
   std::normal_distribution<float> nd{0.f, 1.f};
-  std::vector<float> pts(size_t{kNodes} * kD);
+  irs::TrackedVector<float> pts(size_t{kNodes} * kD);
   for (float& v : pts) {
     v = nd(rng);
   }
@@ -1707,7 +1711,7 @@ void CheckWalkAsksPerHop() {
   }
   const auto& graph = writer.Graph();
 
-  std::vector<float> query(kD);
+  irs::TrackedVector<float> query(kD);
   WalkDist dist{.pts = &pts, .d = kD, .q = query.data()};
   irs::HnswSearchScratch s;
   size_t found_plain = 0;
@@ -1725,7 +1729,7 @@ void CheckWalkAsksPerHop() {
     std::partial_sort(truth.begin(), truth.begin() + kK, truth.end(),
                       std::greater<>{});
     truth.resize(kK);
-    const auto hits = [&](std::vector<irs::HnswCandidate> nearest) {
+    const auto hits = [&](irs::TrackedVector<irs::HnswCandidate> nearest) {
       std::ranges::sort(nearest, [](const auto& l, const auto& r) {
         return l.score > r.score;
       });
@@ -1780,7 +1784,7 @@ TEST(HnswWalkTest, AdaptiveCrossesOverWhereThePredicateAdmitsNothingNearby) {
   constexpr size_t kQueries = 30;
   absl::random_internal::pcg32_oneseq_engine rng{20261015};
   std::normal_distribution<float> nd{0.f, 1.f};
-  std::vector<float> pts(size_t{kNodes} * kD);
+  irs::TrackedVector<float> pts(size_t{kNodes} * kD);
   for (float& v : pts) {
     v = nd(rng);
   }
@@ -1808,7 +1812,7 @@ TEST(HnswWalkTest, AdaptiveCrossesOverWhereThePredicateAdmitsNothingNearby) {
   }
   const auto& graph = writer.Graph();
 
-  std::vector<float> query(kD);
+  irs::TrackedVector<float> query(kD);
   WalkDist dist{.pts = &pts, .d = kD, .q = query.data()};
   irs::HnswSearchScratch s;
   s.admit_share = 0.5;
@@ -1840,7 +1844,7 @@ TEST(HnswWalkTest, AdaptiveCrossesOverWhereThePredicateAdmitsNothingNearby) {
     for (size_t i = 0; i < kNodes / 2; ++i) {
       far[by_score[i].second] = 1;
     }
-    std::vector<uint32_t> truth;
+    irs::TrackedVector<uint32_t> truth;
     for (size_t i = kNodes / 2; i-- > kNodes / 2 - kK;) {
       truth.push_back(by_score[i].second);
     }
@@ -1874,7 +1878,7 @@ TEST(HnswInsertTest, NodesInsertedTowardsTheGraphStayReachable) {
   constexpr uint32_t kNodes = 2 * kHalf;
   constexpr uint32_t kM = irs::kHnswDefaultM;
   constexpr size_t kK = 60;
-  std::vector<float> pts(size_t{kNodes} * kD, 0.f);
+  irs::TrackedVector<float> pts(size_t{kNodes} * kD, 0.f);
   for (uint32_t i = 0; i < kNodes; ++i) {
     pts[size_t{i} * kD] = static_cast<float>(i < kHalf ? kHalf + i : i - kHalf);
   }
@@ -1904,13 +1908,13 @@ TEST(HnswInsertTest, NodesInsertedTowardsTheGraphStayReachable) {
   }
   const auto& graph = writer.Graph();
 
-  std::vector<float> query(kD, 0.f);
+  irs::TrackedVector<float> query(kD, 0.f);
   WalkDist dist{.pts = &pts, .d = kD, .q = query.data()};
   irs::HnswSearchScratch s;
   for (const float at : {1500.4f, 1499.6f, 1200.4f, 2200.4f, 10.4f}) {
     query[0] = at;
     irs::HnswSearchTopK(graph, dist, irs::kHnswDefaultEfSearch, s);
-    std::vector<irs::HnswCandidate> nearest = s.nearest;
+    irs::TrackedVector<irs::HnswCandidate> nearest = s.nearest;
     std::ranges::sort(
       nearest, [](const auto& l, const auto& r) { return l.score > r.score; });
     nearest.resize(std::min(nearest.size(), kK));
@@ -1997,7 +2001,7 @@ TEST(HnswPqGraphTest, ParallelCosineEncodingKeepsASingleRowTail) {
   options.workers = &workers;
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto writer = dir.Session(std::move(options));
-  std::vector<float> query(kDim);
+  irs::TrackedVector<float> query(kDim);
   query[0] = 3.f;
   auto longer = query;
   longer[0] = 4.f;

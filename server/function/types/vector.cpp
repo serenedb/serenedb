@@ -30,13 +30,13 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/list.hpp"
 #include "server/catalog/types/logical.hpp"
@@ -86,8 +86,8 @@ std::optional<irs::pg::SqlErrorData> TryParseOidAt(std::string_view text,
 }
 
 template<typename T, auto ParseAt>
-std::optional<irs::pg::SqlErrorData> ParseVector(std::string_view text,
-                                                 std::vector<T>& values) {
+std::optional<irs::pg::SqlErrorData> ParseVector(
+  std::string_view text, irs::TrackedVector<T>& values) {
   values.clear();
   for (size_t pos = 0;;) {
     while (pos != text.size() &&
@@ -108,7 +108,7 @@ std::optional<irs::pg::SqlErrorData> ParseVector(std::string_view text,
 template<typename T, auto Parse>
 bool TextToVector(duckdb::Vector& source, duckdb::Vector& result,
                   duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  std::vector<T> values;
+  irs::TrackedVector<T> values;
   bool converted = true;
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::list_entry_t>(
     source, result, count,
@@ -159,12 +159,12 @@ bool VectorToText(duckdb::Vector& source, duckdb::Vector& result,
 }  // namespace
 
 std::optional<irs::pg::SqlErrorData> ParseInt2Vector(
-  std::string_view text, std::vector<int16_t>& values) {
+  std::string_view text, irs::TrackedVector<int16_t>& values) {
   return ParseVector<int16_t, TryParseInt2At>(text, values);
 }
 
 std::optional<irs::pg::SqlErrorData> ParseOidVector(
-  std::string_view text, std::vector<int64_t>& values) {
+  std::string_view text, irs::TrackedVector<int64_t>& values) {
   return ParseVector<int64_t, TryParseOidAt>(text, values);
 }
 

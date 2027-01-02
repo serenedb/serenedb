@@ -36,6 +36,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/glob.hpp"
 #include "iresearch/utils/string/url.hpp"
 #include "server/function/scalar/string/string_common.hpp"
@@ -131,7 +132,7 @@ ListingGlob::ListingGlob(ListTarget target, std::string pattern,
 }
 
 bool ListingGlob::ExpandNextPath(
-  std::vector<duckdb::OpenFileInfo>& files) const {
+  irs::TrackedVector<duckdb::OpenFileInfo>& files) const {
   if (_finished) {
     return false;
   }

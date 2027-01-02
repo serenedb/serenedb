@@ -184,8 +184,9 @@ struct ColumnType<std::optional<T>> : ColumnType<T> {
   }
 };
 
-template<typename T>
-struct ColumnType<std::vector<T>> {
+template<typename T, typename Allocator>
+struct ColumnType<std::vector<T, Allocator>> {
+  using List = std::vector<T, Allocator>;
   using Stored = duckdb::VectorListType<typename ColumnType<T>::Stored>;
 
   static void Describe(duckdb::IcebergColumnDefinition& column, int32_t version,
@@ -193,8 +194,7 @@ struct ColumnType<std::vector<T>> {
     column.type = duckdb::LogicalTypeId::LIST;
     column.AddChild(DescribeAs<T>("list", ids[0], {.required = true}, version));
   }
-  static void Read(const char* name, const auto& entry,
-                   std::vector<T>& member) {
+  static void Read(const char* name, const auto& entry, List& member) {
     member.reserve(entry.GetListLength());
     for (const auto element : entry.GetChildValues()) {
       if (!element.IsValid()) {
@@ -203,7 +203,7 @@ struct ColumnType<std::vector<T>> {
       ColumnType<T>::Read(name, element, member.emplace_back());
     }
   }
-  static void Write(auto& writer, const std::vector<T>& member) {
+  static void Write(auto& writer, const List& member) {
     if (member.empty()) {
       writer.WriteNull();
       return;
@@ -215,9 +215,10 @@ struct ColumnType<std::vector<T>> {
   }
 };
 
-template<typename T>
-struct ColumnType<irs::containers::FlatHashMap<int32_t, T>> {
-  using Map = irs::containers::FlatHashMap<int32_t, T>;
+template<typename T, typename Hash, typename Eq, typename Allocator>
+struct ColumnType<
+  irs::containers::FlatHashMap<int32_t, T, Hash, Eq, Allocator>> {
+  using Map = irs::containers::FlatHashMap<int32_t, T, Hash, Eq, Allocator>;
   using Stored = duckdb::VectorListType<
     duckdb::VectorStructType<int32_t, typename ColumnType<T>::Stored>>;
 

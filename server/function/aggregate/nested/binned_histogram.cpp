@@ -19,6 +19,7 @@
 
 #include "iresearch/types/cast/rules.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
@@ -39,8 +40,8 @@ template<typename T>
 struct HistogramBinState {
   using TYPE = T;
 
-  std::vector<T>* bin_boundaries;
-  std::vector<idx_t>* counts;
+  irs::TrackedVector<T>* bin_boundaries;
+  irs::TrackedVector<idx_t>* counts;
 
   void Destroy() {
     if (bin_boundaries) {
@@ -58,8 +59,9 @@ struct HistogramBinState {
   template<typename VALUE>
   void InitializeBins(Vector& bin_vector, idx_t pos,
                       AggregateInputData& aggr_input) {
-    bin_boundaries = new std::vector<T>();
-    counts = new std::vector<idx_t>();
+    const auto& allocator = aggr_input.allocator.GetAllocator();
+    bin_boundaries = new irs::TrackedVector<T>(allocator);
+    counts = new irs::TrackedVector<idx_t>(allocator);
     auto bin_counts = bin_vector.Values<list_entry_t>();
     auto bin_entry = bin_counts[pos];
     if (!bin_entry.IsValid()) {
@@ -115,10 +117,10 @@ struct HistogramBinFunction {
     }
     if (!target.bin_boundaries) {
       // target does not have bin boundaries - copy everything over
-      target.bin_boundaries = new std::vector<typename STATE::TYPE>();
-      target.counts = new std::vector<idx_t>();
-      *target.bin_boundaries = *source.bin_boundaries;
-      *target.counts = *source.counts;
+      const auto& allocator = input_data.allocator.GetAllocator();
+      target.bin_boundaries = new irs::TrackedVector<typename STATE::TYPE>(
+        *source.bin_boundaries, allocator);
+      target.counts = new irs::TrackedVector<idx_t>(*source.counts, allocator);
     } else {
       // both source and target have bin boundaries
       if (!absl::c_equal(*target.bin_boundaries, *source.bin_boundaries,
@@ -143,7 +145,8 @@ struct HistogramBinFunction {
 };
 
 template<typename T>
-auto FirstNotBelow(const T& value, const std::vector<T>& bin_boundaries) {
+auto FirstNotBelow(const T& value,
+                   const irs::TrackedVector<T>& bin_boundaries) {
   if constexpr (std::floating_point<T>) {
     if (!std::isnan(value)) [[likely]] {
       return absl::c_lower_bound(bin_boundaries, value);
@@ -156,7 +159,7 @@ struct HistogramRange {
   static constexpr bool EXACT = false;
 
   template<typename T>
-  static idx_t GetBin(T value, const std::vector<T>& bin_boundaries) {
+  static idx_t GetBin(T value, const irs::TrackedVector<T>& bin_boundaries) {
     return UnsafeNumericCast<idx_t>(FirstNotBelow(value, bin_boundaries) -
                                     bin_boundaries.begin());
   }
@@ -166,7 +169,7 @@ struct HistogramExact {
   static constexpr bool EXACT = true;
 
   template<typename T>
-  static idx_t GetBin(T value, const std::vector<T>& bin_boundaries) {
+  static idx_t GetBin(T value, const irs::TrackedVector<T>& bin_boundaries) {
     auto entry = FirstNotBelow(value, bin_boundaries);
     if (entry == bin_boundaries.end() ||
         !SQLValueEquality<T>()(*entry, value)) {

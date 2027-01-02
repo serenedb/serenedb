@@ -33,15 +33,16 @@
 #include "iresearch/search/queries/hnsw.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 namespace {
 
-std::vector<float> NormalizedQuery(std::span<const float> query,
-                                   VectorMetric metric, uint32_t d) {
-  std::vector<float> q{query.begin(), query.end()};
+TrackedVector<float> NormalizedQuery(std::span<const float> query,
+                                     VectorMetric metric, uint32_t d) {
+  TrackedVector<float> q{query.begin(), query.end()};
   if (metric == VectorMetric::Cosine) {
-    std::vector<float> normalized(q.size());
+    TrackedVector<float> normalized(q.size());
     duckdb::L2NormalizeOp::Operation(q.data(), normalized.data(), d);
     q = std::move(normalized);
   }
@@ -81,7 +82,7 @@ HnswData HnswIndex::Decode(duckdb::InputFileReader& in,
     }
   };
   const auto read_rotation = [&] {
-    std::vector<float> rotation;
+    TrackedVector<float> rotation;
     read_floats(rotation, size_t{_meta.header.d} * _meta.header.d);
     data.rotation = _bases.Share(_field, std::move(rotation));
   };

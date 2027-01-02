@@ -2216,7 +2216,7 @@ bool DecodeMultirange(duckdb::Vector& vec, duckdb::idx_t row,
 
 bool DeserializeTextMultirange(DeserializeContext& ctx, std::string_view data,
                                duckdb::Vector& vec, duckdb::idx_t row) {
-  std::vector<std::string_view> ranges;
+  auto& ranges = ctx.ranges;
   if (SplitMultirange(data, ranges)) {
     return false;
   }
@@ -2375,9 +2375,15 @@ bool DeserializeBinaryGeometric(DeserializeContext&, std::string_view data,
 }
 
 template<typename T, auto Parse>
-bool DeserializeTextVector(DeserializeContext&, std::string_view data,
+bool DeserializeTextVector(DeserializeContext& ctx, std::string_view data,
                            duckdb::Vector& vec, duckdb::idx_t row) {
-  std::vector<T> values;
+  auto& values = [&]() -> auto& {
+    if constexpr (std::is_same_v<T, int16_t>) {
+      return ctx.int2_values;
+    } else {
+      return ctx.oid_values;
+    }
+  }();
   if (Parse(data, values)) {
     return false;
   }

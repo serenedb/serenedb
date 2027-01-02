@@ -20,6 +20,8 @@
 
 #include "iresearch/search/bitset/of.hpp"
 
+#include "iresearch/utils/memory/tracked.hpp"
+
 namespace irs::detail {
 namespace {
 
@@ -140,8 +142,8 @@ ClauseCost ChildClauseCost(const QueryBuilder& child,
 }
 
 uint64_t FoldConjunctionCost(
-  std::span<const std::vector<PostingClause>> clauses, size_t lead, size_t seed,
-  doc_id_t docs_count) noexcept {
+  std::span<const TrackedVector<PostingClause>> clauses, size_t lead,
+  size_t seed, doc_id_t docs_count) noexcept {
   const auto words = SegmentWords(docs_count);
   uint64_t cost = words;
   for (size_t i = 0; i != clauses.size(); ++i) {
@@ -157,7 +159,7 @@ uint64_t FoldConjunctionCost(
 }
 
 uint64_t WalkConjunctionCost(
-  std::span<const std::vector<PostingClause>> clauses, size_t lead,
+  std::span<const TrackedVector<PostingClause>> clauses, size_t lead,
   uint64_t candidates) noexcept {
   uint64_t terms = 0;
   for (size_t i = 0; i != clauses.size(); ++i) {

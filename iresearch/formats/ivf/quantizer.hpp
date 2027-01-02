@@ -26,12 +26,12 @@
 #include <limits>
 #include <memory>
 #include <span>
-#include <vector>
 
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/io/cache/input_file_reader.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 
 namespace irs {
@@ -144,7 +144,7 @@ class QuantizerReader {
 
   virtual bool PreparePairTerms(const byte_type* /*base*/,
                                 uint32_t /*record_size*/, uint64_t /*rows*/,
-                                std::vector<float>& /*terms*/) {
+                                TrackedVector<float>& /*terms*/) {
     return false;
   }
 
@@ -156,7 +156,7 @@ class QuantizerReader {
                               score_t* /*out*/) {}
 
  private:
-  std::vector<byte_type> _gather;
+  TrackedVector<byte_type> _gather;
 };
 
 class QuantizerCodebook
@@ -228,6 +228,7 @@ std::shared_ptr<const QuantizerStats> ReadQuantizerStats(
 std::unique_ptr<QuantizerReader> MakeQuantizerReader(
   const std::shared_ptr<const QuantizerCodebook>& codebook);
 
-void GenerateSigns(uint32_t rotated_d, int64_t seed, std::vector<float>& signs);
+void GenerateSigns(uint32_t rotated_d, int64_t seed,
+                   TrackedVector<float>& signs);
 
 }  // namespace irs

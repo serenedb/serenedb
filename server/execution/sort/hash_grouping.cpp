@@ -102,7 +102,7 @@ static idx_t RowsPerUnit(const idx_t count, const idx_t thread_rows,
 
 HashGrouping::HashGrouping(ClientContext& client, const HashedSort& hashed_sort,
                            TupleDataCollection& rows,
-                           std::vector<Batch> batches_p,
+                           irs::TrackedVector<Batch> batches_p,
                            const idx_t max_sort_rows,
                            const idx_t thread_rows_left,
                            const bool has_single_hash)
@@ -176,7 +176,7 @@ void HashGrouping::AllocateGroups() {
   groups = reinterpret_cast<uint32_t*>(group_data.get());
   ordered = reinterpret_cast<data_ptr_t*>(ordered_data.get());
   tables.resize(units);
-  positions.resize(units);
+  positions.resize(units, irs::ScratchVector<idx_t>(allocator));
   collected.resize(units);
 }
 
@@ -244,7 +244,7 @@ void HashGrouping::OrderBatches() {
     return lhs.index < rhs.index;
   });
   if (HasOrder()) {
-    std::vector<data_ptr_t> ends;
+    irs::TrackedVector<data_ptr_t> ends;
     ends.reserve(batches.size() * 2);
     for (const auto& batch : batches) {
       ends.push_back(locations[batch.begin]);
@@ -257,7 +257,7 @@ void HashGrouping::OrderBatches() {
       Batch batch;
     };
     const auto may_read_backwards = batches.size() > 1 || units > 1;
-    std::vector<KeyedBatch> keyed;
+    irs::TrackedVector<KeyedBatch> keyed;
     keyed.reserve(batches.size());
     for (idx_t i = 0; i < batches.size(); ++i) {
       const auto& first = sort_keys.keys[2 * i];
@@ -303,7 +303,7 @@ void HashGrouping::Sample() {
   const auto sort_keys = CreateSortKeys(sample, sample_rows);
 
   HashPartitionTable table;
-  std::vector<idx_t> last_rows;
+  irs::TrackedVector<idx_t> last_rows;
   idx_t most = 0;
   Breaks between_rows;
   Breaks between_peers;
@@ -608,9 +608,9 @@ void HashGrouping::Sort(const idx_t unit) {
 
   const auto orders =
     std::span(hashed_sort.orders).subspan(hashed_sort.partition_key_count);
-  irs::KeyColumns keys(HashedSort::KeyTypes(orders),
-                       HashedSort::KeyModifiers(orders), end - begin,
-                       irs::KeyColumns::TextOwner::Caller);
+  irs::KeyColumns keys(
+    HashedSort::KeyTypes(orders), HashedSort::KeyModifiers(orders), end - begin,
+    irs::KeyColumns::TextOwner::Caller, Allocator::Get(client));
   const auto check_stop = [&] { client.InterruptCheck(); };
   GatherSortColumns(ordered + begin, end - begin, [&](const DataChunk& chunk) {
     check_stop();
@@ -618,7 +618,7 @@ void HashGrouping::Sort(const idx_t unit) {
   });
   irs::KeyColumns::Sorter sorter(keys, check_stop);
 
-  irs::ScratchVector<uint32_t> scratch;
+  irs::ScratchVector<uint32_t> scratch(Allocator::Get(client));
   for (auto partition = first; partition != last; ++partition) {
     const auto from = partition->begin - begin;
     const auto partition_rows = ordered + partition->begin;

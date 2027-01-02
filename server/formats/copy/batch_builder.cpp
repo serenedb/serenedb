@@ -94,7 +94,7 @@ bool CopyBatchBuilder::AddRows(std::string_view rows, bool stable) {
   if (stable) {
     Current().AddView(rows);
   } else {
-    Current().AddOwned(std::string{rows});
+    Current().AddOwned(TrackedString{rows});
   }
   return stable;
 }

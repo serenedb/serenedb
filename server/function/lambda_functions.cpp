@@ -14,6 +14,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -60,7 +61,7 @@ struct LambdaExecuteInfo final : public FunctionLocalState {
     // initialize the data chunks
     input_chunk.InitializeEmpty(input_types);
     placeholders.InitializeEmpty(input_types);
-    lambda_chunk.Initialize(Allocator::DefaultAllocator(),
+    lambda_chunk.Initialize(expr_executor->GetAllocator(),
                             {lambda_expr.GetReturnType()});
     slice_sels.reserve(input_types.size());
     for (idx_t i = 0; i < input_types.size(); i++) {
@@ -81,7 +82,7 @@ struct LambdaExecuteInfo final : public FunctionLocalState {
   SelectionVector row_sel;
   std::vector<SelectionVector> slice_sels;
   SelectionVector filter_sel;
-  std::vector<idx_t> entry_lengths;
+  irs::TrackedVector<idx_t> entry_lengths;
   LambdaCaptures captures;
   DataChunk placeholders;
 };
@@ -114,13 +115,13 @@ struct LambdaBatch {
 //! A helper struct with information that is specific to the list_filter
 //! function
 struct ListFilterInfo {
-  explicit ListFilterInfo(std::vector<idx_t>& entry_lengths)
+  explicit ListFilterInfo(irs::TrackedVector<idx_t>& entry_lengths)
     : entry_lengths(entry_lengths) {
     entry_lengths.clear();
   }
 
   //! The new list lengths after filtering out elements
-  std::vector<idx_t>& entry_lengths;
+  irs::TrackedVector<idx_t>& entry_lengths;
   //! The length of the current list
   idx_t length = 0;
   //! The offset of the current list
@@ -162,16 +163,16 @@ static void AppendToListChild(Vector& result, const Vector& source,
 struct ListTransformFunctor {
   using ResultEntry = list_entry_t;
 
-  static void ReserveNewLengths(std::vector<idx_t>&, const idx_t) {
+  static void ReserveNewLengths(irs::TrackedVector<idx_t>&, const idx_t) {
     // NOP
   }
-  static void PushEmptyList(std::vector<idx_t>&) {
+  static void PushEmptyList(irs::TrackedVector<idx_t>&) {
     // NOP
   }
   //! Sets the list entries of the result vector
   static void SetResultEntry(list_entry_t* result_entries, idx_t& offset,
                              const list_entry_t& entry, const idx_t row_idx,
-                             std::vector<idx_t>&) {
+                             irs::TrackedVector<idx_t>&) {
     result_entries[row_idx].offset = offset;
     result_entries[row_idx].length = entry.length;
     offset += entry.length;
@@ -189,17 +190,18 @@ struct ListFilterFunctor {
   using ResultEntry = list_entry_t;
 
   //! Initializes the entry_lengths vector
-  static void ReserveNewLengths(std::vector<idx_t>& entry_lengths,
+  static void ReserveNewLengths(irs::TrackedVector<idx_t>& entry_lengths,
                                 const idx_t row_count) {
     entry_lengths.reserve(row_count);
   }
   //! Pushes an empty list to the entry_lengths vector
-  static void PushEmptyList(std::vector<idx_t>& entry_lengths) {
+  static void PushEmptyList(irs::TrackedVector<idx_t>& entry_lengths) {
     entry_lengths.emplace_back(0);
   }
   //! Pushes the length of the original list to the entry_lengths vector
   static void SetResultEntry(list_entry_t*, idx_t&, const list_entry_t& entry,
-                             const idx_t, std::vector<idx_t>& entry_lengths) {
+                             const idx_t,
+                             irs::TrackedVector<idx_t>& entry_lengths) {
     entry_lengths.push_back(entry.length);
   }
   //! Uses the lambda vector to filter the incoming list and to append the
@@ -264,10 +266,10 @@ template<bool IsAny>
 struct ListQuantifierFunctor {
   using ResultEntry = bool;
 
-  static void ReserveNewLengths(std::vector<idx_t>&, const idx_t) {}
-  static void PushEmptyList(std::vector<idx_t>&) {}
+  static void ReserveNewLengths(irs::TrackedVector<idx_t>&, const idx_t) {}
+  static void PushEmptyList(irs::TrackedVector<idx_t>&) {}
   static void SetResultEntry(bool* result_entries, idx_t&, const list_entry_t&,
-                             const idx_t row_idx, std::vector<idx_t>&) {
+                             const idx_t row_idx, irs::TrackedVector<idx_t>&) {
     result_entries[row_idx] = !IsAny;
   }
   static void AppendResult(Vector& result, const Vector& lambda_vector,

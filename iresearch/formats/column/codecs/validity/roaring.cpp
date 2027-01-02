@@ -31,7 +31,6 @@
 #include <optional>
 #include <span>
 #include <variant>
-#include <vector>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/types/statistics/writer.hpp"
@@ -42,6 +41,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -183,9 +183,9 @@ idx_t DataSizeInBytes(const ContainerMetadata& metadata, idx_t container_size) {
 }
 
 struct ContainerMetadataCollection {
-  std::vector<uint8_t> container_type;
-  std::vector<uint8_t> number_of_runs;
-  std::vector<uint8_t> cardinality;
+  TrackedVector<uint8_t> container_type;
+  TrackedVector<uint8_t> number_of_runs;
+  TrackedVector<uint8_t> cardinality;
   idx_t count_in_segment = 0;
   idx_t runs_in_segment = 0;
   idx_t arrays_in_segment = 0;
@@ -411,7 +411,7 @@ struct RoaringAnalyzeState {
   idx_t total_count = 0;
   idx_t total_size = 0;
   ContainerMetadataCollection metadata_collection;
-  std::vector<ContainerMetadata> container_metadata;
+  TrackedVector<ContainerMetadata> container_metadata;
 };
 
 bool HasEnoughSpaceInSegment(const RoaringAnalyzeState& state,
@@ -1311,8 +1311,8 @@ struct RoaringScanState final : SegmentScanState {
   uint64_t count;
   const_data_ptr_t data_ptr = nullptr;
   std::optional<ContainerScan> current_container;
-  std::vector<ContainerMetadata> container_metadata;
-  std::vector<idx_t> data_start_position;
+  TrackedVector<ContainerMetadata> container_metadata;
+  TrackedVector<idx_t> data_start_position;
   idx_t lookup_container = duckdb::DConstants::INVALID_INDEX;
   std::array<idx_t, kCompressedSegmentCount + 1> lookup_starts = {};
   validity_t window_words[STANDARD_VECTOR_SIZE / ValidityMask::BITS_PER_VALUE];

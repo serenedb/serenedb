@@ -28,12 +28,12 @@
 #include <numeric>
 #include <span>
 #include <utility>
-#include <vector>
 
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/border.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "iresearch/utils/sort/loser_tree.hpp"
@@ -548,7 +548,7 @@ class SortedMerge {
 
   void SampleBorders() {
     const size_t step = _round_rows / kSamplesPerRound;
-    std::vector<Sample<Item>> samples;
+    TrackedVector<Sample<Item>> samples;
     size_t rows = 0;
     for (const Cursor& cursor : _cursors) {
       const size_t size = SizeOf(cursor.input);
@@ -651,8 +651,8 @@ class SortedMerge {
   }
 
   Source& _source;
-  std::vector<Cursor>& _cursors;
-  std::vector<Border<Item>>& _borders;
+  TrackedVector<Cursor>& _cursors;
+  TrackedVector<Border<Item>>& _borders;
   ScratchVector<uint32_t>& _round;
   std::array<Stage, 2>& _stages;
   ScratchVector<Item>& _taken;
@@ -679,8 +679,8 @@ class SortedMerge {
 
 template<typename Source>
 struct SortedMerge<Source>::Buffers {
-  std::vector<Cursor> cursors;
-  std::vector<Border<Item>> borders;
+  TrackedVector<Cursor> cursors;
+  TrackedVector<Border<Item>> borders;
   ScratchVector<uint32_t> round;
   std::array<Stage, 2> stages;
   ScratchVector<Item> taken;

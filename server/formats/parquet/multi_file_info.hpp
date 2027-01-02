@@ -23,6 +23,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "server/catalog/table_column.hpp"
@@ -48,7 +49,7 @@ struct ParquetReadGlobalState : public GlobalTableFunctionState {
   //! row_group_order when the file has one
   idx_t row_group_index{0};
   //! (Optional) The only row groups of the file that are read, in this order
-  std::unique_ptr<std::vector<idx_t>> row_group_order;
+  std::unique_ptr<irs::TrackedVector<idx_t>> row_group_order;
   //! (Optional) pointer to physical operator performing the scan
   optional_ptr<const PhysicalOperator> op;
   //! Row groups read but not yet reported to the profiler
@@ -71,7 +72,7 @@ struct ParquetLookupCursor : LookupTaskOutput {
   std::vector<idx_t> output_to_scan_col;
   DataChunk scan_chunk;
   SelectionVector scatter_sel;
-  std::vector<sel_t> selection;
+  irs::TrackedVector<sel_t> selection;
   ParquetReadLocalState reader_lstate;
   idx_t cur_group = DConstants::INVALID_INDEX;
   bool can_prefetch = false;

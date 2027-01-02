@@ -13,7 +13,8 @@
 
 #include <span>
 
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/execution/collection/column_data_allocator.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 
@@ -62,7 +63,7 @@ struct VectorMetaData {
   //! The number of entries present in this vector
   uint16_t count;
   //! Meta data about string pointers
-  std::vector<SwizzleMetaData> swizzle_data;
+  irs::TrackedVector<SwizzleMetaData> swizzle_data;
 
   //! Child data of this vector (used only for lists and structs)
   //! Note: child indices are stored with one layer of indirection
@@ -81,9 +82,9 @@ struct VectorMetaData {
 
 struct ChunkMetaData {
   //! The set of vectors of the chunk
-  std::vector<VectorDataIndex> vector_data;
+  irs::TrackedVector<VectorDataIndex> vector_data;
   //! The block ids referenced by the chunk
-  irs::containers::FlatHashSet<uint32_t> block_ids;
+  irs::TrackedFlatHashSet<uint32_t> block_ids;
   //! The number of entries in the chunk
   uint16_t count;
   //! Total allocation size for this chunk
@@ -106,11 +107,11 @@ class ColumnDataCollectionSegment {
   //! The number of entries in the internal column data
   idx_t count{0};
   //! Set of chunk meta data
-  std::vector<ChunkMetaData> chunk_data;
+  irs::TrackedVector<ChunkMetaData> chunk_data;
   //! Set of vector meta data
-  std::vector<VectorMetaData> vector_data;
+  irs::TrackedVector<VectorMetaData> vector_data;
   //! The set of child indices
-  std::vector<VectorDataIndex> child_indices;
+  irs::TrackedVector<VectorDataIndex> child_indices;
   //! The string heap for the column data collection (only used for
   //! IN_MEMORY_ALLOCATOR)
   std::shared_ptr<StringHeap> heap;
@@ -184,7 +185,7 @@ class ColumnDataCollectionSegment {
   idx_t ReadVectorInternal(ChunkManagementState& state,
                            VectorDataIndex vector_index, Vector& result);
   void CollectBlocks(const LogicalType& type, VectorDataIndex vector_index,
-                     std::vector<uint32_t>& blocks);
+                     irs::TrackedVector<uint32_t>& blocks);
   VectorDataIndex AllocateVectorInternal(const LogicalType& type,
                                          ChunkMetaData& chunk_meta,
                                          ChunkManagementState* chunk_state);

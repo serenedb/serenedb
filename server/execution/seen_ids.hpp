@@ -25,12 +25,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <memory>
 #include <span>
 
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/selection.hpp"
 
 namespace irs {
@@ -39,16 +39,14 @@ class SeenIds {
  public:
   static constexpr size_t kWordIds = 64;
 
+  explicit SeenIds(const duckdb::Allocator& allocator) : _flags(allocator) {}
+
   void Reset(size_t ids) { Reset(ids, ids); }
 
   void Reset(size_t ids, size_t possible_ids) {
     const auto flags =
       duckdb::AlignValue<size_t, kWordIds>(std::max<size_t>(ids, 1));
-    if (flags > _capacity) {
-      _flags = std::make_unique_for_overwrite<bool[]>(flags);
-      _capacity = flags;
-    }
-    std::fill_n(_flags.get(), flags, false);
+    _flags.assign(flags, 0);
     _missing = possible_ids;
     _fits_word = ids <= kWordIds;
     _finds_few = false;
@@ -107,8 +105,7 @@ class SeenIds {
 
   uint64_t WordAt(size_t first) const {
     using Flags = simd::Vec<uint8_t, kWordIds>;
-    const auto* flags = reinterpret_cast<const uint8_t*>(_flags.get());
-    return simd::MoveMask(simd::Load<Flags>(flags + first) != 0);
+    return simd::MoveMask(simd::Load<Flags>(_flags.data() + first) != 0);
   }
 
   template<typename IdAt>
@@ -123,7 +120,7 @@ class SeenIds {
   template<typename IdAt>
   size_t AddRows(size_t begin, size_t end, const IdAt& id_at,
                  duckdb::SelectionVector& found) {
-    auto* const flags = _flags.get();
+    auto* const flags = _flags.data();
     size_t found_count = 0;
     for (; begin < end && found_count != _missing; begin += kStep) {
       const auto step_end = std::min(begin + kStep, end);
@@ -152,8 +149,7 @@ class SeenIds {
     return found_count;
   }
 
-  std::unique_ptr<bool[]> _flags;
-  size_t _capacity = 0;
+  TrackedVector<uint8_t> _flags;
   size_t _missing = 0;
   bool _fits_word = false;
   bool _finds_few = false;

@@ -303,7 +303,8 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
     const auto& quantile = bind_data.quantiles[0];
 
     auto rdata = FlatVector::GetDataMutable<RESULT_TYPE>(result);
-    std::vector<RESULT_TYPE> deviations;
+    irs::TrackedVector<RESULT_TYPE> deviations(
+      aggr_input_data.allocator.GetAllocator());
     int64_t hint = 0;
 
     ForEachQuantileFrame<STATE>(

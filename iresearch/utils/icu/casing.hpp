@@ -23,9 +23,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/utils/icu/locale.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb::text {
 
@@ -46,15 +46,16 @@ enum class CaseMapping : uint8_t {
 class CaseMap {
  public:
   static void ToLower(CaseLocale locale, const uint32_t* input, size_t size,
-                      std::vector<uint32_t>& output) {
+                      irs::TrackedVector<uint32_t>& output) {
     ToLower(locale, input, size, 0, size, output);
   }
   static void ToLower(CaseLocale locale, const uint32_t* text, size_t size,
-                      size_t begin, size_t end, std::vector<uint32_t>& output);
+                      size_t begin, size_t end,
+                      irs::TrackedVector<uint32_t>& output);
   static void ToUpper(CaseLocale locale, const uint32_t* input, size_t size,
-                      std::vector<uint32_t>& output);
+                      irs::TrackedVector<uint32_t>& output);
   static void Fold(CaseFolding folding, const uint32_t* input, size_t size,
-                   std::vector<uint32_t>& output);
+                   irs::TrackedVector<uint32_t>& output);
 
   static constexpr size_t FOLD_BLOCK = 32;
   static constexpr size_t FoldBound(size_t size) {

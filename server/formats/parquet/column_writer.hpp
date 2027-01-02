@@ -23,8 +23,10 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "parquet_types.h"
@@ -53,11 +55,15 @@ struct ValidityMask;
 
 class ColumnWriterState {
  public:
+  explicit ColumnWriterState(const Allocator& allocator)
+    : definition_levels(allocator),
+      repetition_levels(allocator),
+      is_empty(allocator) {}
   virtual ~ColumnWriterState() = default;
 
   irs::ScratchVector<uint16_t> definition_levels;
-  std::vector<uint16_t> repetition_levels;
-  std::vector<uint8_t> is_empty;
+  irs::TrackedVector<uint16_t> repetition_levels;
+  irs::TrackedVector<uint8_t> is_empty;
   idx_t parent_null_count = 0;
   idx_t null_count = 0;
 };

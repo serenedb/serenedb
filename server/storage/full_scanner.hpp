@@ -35,6 +35,7 @@
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "server/execution/index_scan/table_filter_iterator.hpp"
@@ -120,7 +121,7 @@ class FullScanner {
   struct MultiFilter {
     const duckdb::MultiColumnChecker* checker;
     std::vector<const irs::ColumnReader*> readers;
-    std::vector<irs::BlockWindow> windows;
+    irs::TrackedVector<irs::BlockWindow> windows;
     std::vector<size_t> loaded;
     std::vector<duckdb::BaseStatistics> stats;
     uint64_t live_begin = 0;

@@ -13,6 +13,7 @@
 
 #include <absl/base/optimization.h>
 
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/execution/cte/recursive_state.hpp"
 
 namespace duckdb {
@@ -43,7 +44,7 @@ class RecursiveCTEUnionGlobalSourceState
 
   const idx_t max_threads;
   ColumnDataParallelScanState scan;
-  std::vector<OutputChunk> chunks;
+  irs::TrackedVector<OutputChunk> chunks;
   ABSL_CACHELINE_ALIGNED std::atomic<idx_t> next_chunk{0};
   RecursiveCTEUnionSourcePhase phase ABSL_GUARDED_BY(lock) =
     RecursiveCTEUnionSourcePhase::INITIAL;

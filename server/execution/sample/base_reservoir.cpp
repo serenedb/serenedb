@@ -14,6 +14,7 @@
 
 #include <limits>
 
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "server/execution/sample/reservoir.hpp"
 
 namespace duckdb {
@@ -109,9 +110,9 @@ void BaseReservoirSampling::UpdateMinWeightThreshold() {
 // So we can use a recursive approach to generate the top k order statistics
 // (See:
 // https://www.math.ntu.edu.tw/~hchen/teaching/LargeSample/notes/noteorder.pdf)
-static std::vector<double> GenerateTopKFromUniform(ReservoirRNG& random,
-                                                   idx_t n, idx_t k) {
-  std::vector<double> top_k_values(k);
+static irs::ScratchVector<double> GenerateTopKFromUniform(ReservoirRNG& random,
+                                                          idx_t n, idx_t k) {
+  irs::ScratchVector<double> top_k_values(k);
   double current_bound = 1.0;
   for (idx_t i = 0; i < k; i++) {
     // generate a sample from Beta(n - i, 1)

@@ -45,6 +45,7 @@
 #include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -435,9 +436,9 @@ struct RecordPosition {
 };
 
 template<typename Source>
-std::vector<RecordPosition> SplitIntoBatches(
+irs::TrackedVector<RecordPosition> SplitIntoBatches(
   const typename Source::Request& request) {
-  std::vector<RecordPosition> bounds{RecordPosition{}};
+  irs::TrackedVector<RecordPosition> bounds{RecordPosition{}};
   size_t rows = 0;
   for (size_t r = 0; r < request.resources.size(); ++r) {
     const auto& scopes = request.resources[r].scopes;
@@ -838,7 +839,7 @@ struct SummarySource {
 template<typename Source>
 struct SourceState final : duckdb::GlobalTableFunctionState {
   const Source::Request* request = nullptr;
-  std::vector<RecordPosition> bounds;
+  irs::TrackedVector<RecordPosition> bounds;
   std::atomic<size_t> next{0};
 
   duckdb::idx_t MaxThreads() const final {

@@ -28,6 +28,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -229,14 +230,16 @@ struct ListSortLocalState : public FunctionLocalState {
   ListSortLocalState(ClientContext& context, const ListSortBindData& info)
     : element_keys(context, info),
       keys(ListSortKeyTypes(info), ListSortKeyModifiers(info), 0,
-           irs::KeyColumns::TextOwner::Caller) {
+           irs::KeyColumns::TextOwner::Caller, Allocator::Get(context)),
+      positions(Allocator::Get(context)),
+      order(Allocator::Get(context)) {
     key_chunk.Initialize(context, ListSortKeyTypes(info), {false, true});
   }
 
-  std::vector<ListToSort> lists;
+  irs::TrackedVector<ListToSort> lists;
   ListSortKeys element_keys;
   DataChunk key_chunk;
-  std::vector<Vector> key_vectors;
+  irs::TrackedVector<Vector> key_vectors;
   irs::KeyColumns keys;
   irs::ScratchVector<sel_t> positions;
   irs::ScratchVector<sel_t> order;

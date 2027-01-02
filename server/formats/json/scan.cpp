@@ -402,7 +402,7 @@ bool JSONScan::ParseOption(ClientContext& context, const Identifier& key,
 
 void JSONScan::BindSchema(
   ClientContext& context, JSONScanData& json_data, MultiFileList& files,
-  std::vector<std::shared_ptr<JsonSource>>& sampled_sources,
+  irs::TrackedVector<std::shared_ptr<JsonSource>>& sampled_sources,
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
   auto& options = json_data.options;
   names = options.name_list;

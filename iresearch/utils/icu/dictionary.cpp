@@ -429,11 +429,9 @@ class PossibleWord {
 
 }  // namespace
 
-int32_t DictionaryEngines::DivideSoutheastAsian(BreakDictionaryId id,
-                                                EngineText& text,
-                                                int32_t range_start,
-                                                int32_t range_end,
-                                                std::vector<int32_t>& breaks) {
+int32_t DictionaryEngines::DivideSoutheastAsian(
+  BreakDictionaryId id, EngineText& text, int32_t range_start,
+  int32_t range_end, irs::TrackedVector<int32_t>& breaks) {
   auto& engine = GetEngine(id);
   BlockDictionary dictionary(id);
   if (engine.thai) {
@@ -603,7 +601,7 @@ bool IsKatakana(uint32_t c) {
 
 int32_t DictionaryEngines::DivideCj(EngineText& text, int32_t range_start,
                                     int32_t range_end,
-                                    std::vector<int32_t>& breaks) {
+                                    irs::TrackedVector<int32_t>& breaks) {
   if (range_start >= range_end) {
     return 0;
   }
@@ -749,7 +747,7 @@ int32_t DictionaryEngines::DivideCj(EngineText& text, int32_t range_start,
 int32_t DictionaryEngines::FindBreaks(EngineText& text,
                                       const BreakCategoryTrie& categories,
                                       uint32_t dictionary_categories_start,
-                                      std::vector<int32_t>& breaks) {
+                                      irs::TrackedVector<int32_t>& breaks) {
   static const CodePointSet cj{break_engine_cj_word,
                                break_engine_cj_word_count};
   static const BreakDictionaryId southeast_asian[] = {

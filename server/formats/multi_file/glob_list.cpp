@@ -16,11 +16,13 @@
 #include <ranges>
 
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
-static std::vector<OpenFileInfo> PathsToFiles(std::vector<std::string> paths) {
+static irs::TrackedVector<OpenFileInfo> PathsToFiles(
+  std::vector<std::string> paths) {
   return {std::from_range, std::views::as_rvalue(paths)};
 }
 
@@ -31,7 +33,7 @@ GlobMultiFileList::GlobMultiFileList(ClientContext& context_p,
                       std::move(glob_input_p)) {}
 
 GlobMultiFileList::GlobMultiFileList(ClientContext& context_p,
-                                     std::vector<OpenFileInfo> globs_p,
+                                     irs::TrackedVector<OpenFileInfo> globs_p,
                                      FileGlobInput glob_input_p)
   : LazyMultiFileList(&context_p),
     context(context_p),
@@ -44,11 +46,11 @@ GlobMultiFileList::GlobMultiFileList(ClientContext& context_p,
   }
 }
 
-std::vector<OpenFileInfo> GlobMultiFileList::GetDisplayFileList(
+irs::TrackedVector<OpenFileInfo> GlobMultiFileList::GetDisplayFileList(
   optional_idx max_files) const {
   // for globs we display the actual globs in the ToString() - instead of
   // expanding to the files read
-  std::vector<OpenFileInfo> result;
+  irs::TrackedVector<OpenFileInfo> result;
   for (auto& glob : globs) {
     if (max_files.IsValid() && result.size() >= max_files.GetIndex()) {
       break;
@@ -66,7 +68,8 @@ double GlobMultiFileList::ListedShare() const {
   return listed / static_cast<double>(globs.size());
 }
 
-bool GlobMultiFileList::ExpandNextPath(std::vector<OpenFileInfo>& files) const {
+bool GlobMultiFileList::ExpandNextPath(
+  irs::TrackedVector<OpenFileInfo>& files) const {
   if (current_glob >= globs.size()) {
     return false;
   }

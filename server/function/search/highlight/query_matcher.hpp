@@ -24,12 +24,12 @@
 
 #include <cstdint>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/analysis/dict/string_table.hpp"
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/offsets/root.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/function/search/highlight/positional_match.hpp"
@@ -58,9 +58,9 @@ class QueryMatcher final : private irs::TokenConsumer {
   void WriteRow();
 
   irs::analysis::dict::StringMap<std::string_view, Parts> _words;
-  std::vector<TokenPattern> _patterns;
-  std::vector<PositionalMatch::ptr> _positional;
-  std::vector<irs::offsets::Range> _hits;
+  irs::TrackedVector<TokenPattern> _patterns;
+  irs::TrackedVector<PositionalMatch::ptr> _positional;
+  irs::TrackedVector<irs::offsets::Range> _hits;
   irs::TokenSink _sink;
   duckdb::Vector* _result = nullptr;
   duckdb::list_entry_t* _rows = nullptr;

@@ -21,18 +21,18 @@
 #pragma once
 
 #include <cstddef>
-#include <memory>
 #include <new>
 #include <type_traits>
 #include <vector>
 
 #include "iresearch/utils/containers/free_memory.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
 template<typename T>
-struct DefaultInitAllocator : std::allocator<T> {
-  using std::allocator<T>::allocator;
+struct DefaultInitAllocator : TrackedAllocator<T> {
+  using TrackedAllocator<T>::TrackedAllocator;
 
   template<typename U>
   // NOLINTNEXTLINE(readability-identifier-naming)

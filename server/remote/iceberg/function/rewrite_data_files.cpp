@@ -32,7 +32,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/oid.hpp"
@@ -151,20 +151,20 @@ struct Options {
 };
 
 struct Group {
-  std::vector<const IcebergDataFile*> files;
+  irs::TrackedVector<const IcebergDataFile*> files;
   int64_t count = 0;
   int64_t bytes = 0;
 };
 
 struct Selection {
-  std::vector<IcebergFileIdentity> files;
+  irs::TrackedVector<IcebergFileIdentity> files;
   int64_t bytes = 0;
 };
 
 Selection Select(const IcebergManifestList& manifests, int32_t spec,
                  const Options& options) {
-  std::vector<Group> groups;
-  irs::containers::FlatHashMap<absl::Span<const IcebergPartitionInfo>, size_t>
+  irs::TrackedVector<Group> groups;
+  irs::TrackedFlatHashMap<absl::Span<const IcebergPartitionInfo>, size_t>
     places;
   for (const auto& manifest : manifests.GetManifestFilesConst()) {
     if (manifest.file.content != IcebergManifestContentType::DATA) {

@@ -21,7 +21,7 @@
 #include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/memory_mapped_file.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 
 namespace duckdb {
 
@@ -128,7 +128,7 @@ class MemoryFileSystem : public FileSystem {
 
   const MemoryFileBacking backing;
   absl::Mutex lock;
-  irs::containers::FlatHashMap<std::string, std::shared_ptr<MemoryFile>> files
+  irs::TrackedFlatHashMap<std::string, std::shared_ptr<MemoryFile>> files
     ABSL_GUARDED_BY(lock);
 };
 

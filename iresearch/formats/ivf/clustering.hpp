@@ -23,17 +23,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
 void NormalizeRows(float* data, size_t n, uint32_t d);
 
 std::span<const float> TrainableRows(std::span<const float> rows, size_t d,
-                                     std::vector<float>& kept);
+                                     TrackedVector<float>& kept);
 
 void KeepTrainableRows(ScratchVector<float>& rows, size_t d);
 
@@ -45,12 +45,12 @@ enum class ClusteringAlgo {
 
 void MatrixQr(int m, int n, float* a);
 
-std::vector<float> MakeRotation(uint32_t d, uint32_t seed);
+TrackedVector<float> MakeRotation(uint32_t d, uint32_t seed);
 
 bool UsesSuperKMeans(VectorMetric metric, size_t n, uint32_t k, uint32_t d,
                      ClusteringAlgo algo = ClusteringAlgo::Auto);
 
-std::vector<float> TrainPcaRotation(const float* data, size_t n, uint32_t d);
+TrackedVector<float> TrainPcaRotation(const float* data, size_t n, uint32_t d);
 
 void ApplyRotation(const float* rotation, size_t d, size_t n, const float* in,
                    float* out);
@@ -61,12 +61,12 @@ void ApplyRotationTransposed(const float* rotation, size_t d, size_t n,
 void RotateVector(const float* rotation, const float* in, float* out,
                   uint32_t d);
 
-std::vector<float> TrainCentroids(VectorMetric metric, const float* data,
-                                  size_t n, uint32_t k, uint32_t d,
-                                  uint32_t seed, uint32_t niter = 8,
-                                  uint32_t nredo = 1,
-                                  ClusteringAlgo algo = ClusteringAlgo::Auto,
-                                  const float* rotation = nullptr);
+TrackedVector<float> TrainCentroids(VectorMetric metric, const float* data,
+                                    size_t n, uint32_t k, uint32_t d,
+                                    uint32_t seed, uint32_t niter = 8,
+                                    uint32_t nredo = 1,
+                                    ClusteringAlgo algo = ClusteringAlgo::Auto,
+                                    const float* rotation = nullptr);
 
 void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
                           size_t d, std::span<float> data,

@@ -30,6 +30,7 @@
 
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/size.hpp"
 #include "server/function/aggregate/executor.hpp"
@@ -98,17 +99,17 @@ class WindowOrderIndex final : public WindowIndexSort {
       if (level) {
         return AfterLevel(level - 1);
       }
-      return counted ? counted.get() : by_row.get();
+      return (counted.empty() ? by_row : counted).data();
     }
-    E* AfterLevel(const idx_t level) const {
-      return level % 2 == 0 ? even.get() : odd.get();
+    auto* AfterLevel(this auto& self, const idx_t level) {
+      return (level % 2 == 0 ? self.even : self.odd).data();
     }
 
-    std::unique_ptr<E[]> rows;
-    std::unique_ptr<E[]> by_row;
-    std::unique_ptr<E[]> counted;
-    std::unique_ptr<E[]> even;
-    std::unique_ptr<E[]> odd;
+    irs::ScratchVector<E> rows;
+    irs::ScratchVector<E> by_row;
+    irs::ScratchVector<E> counted;
+    irs::ScratchVector<E> even;
+    irs::ScratchVector<E> odd;
   };
 
   template<typename E>
@@ -154,7 +155,7 @@ class WindowOrderIndex final : public WindowIndexSort {
   WindowWavelet wavelet;
   std::tuple<Places<uint32_t>, Places<uint64_t>> places;
   irs::ScratchVector<uint8_t> deltas;
-  std::vector<idx_t> task_deltas;
+  irs::TrackedVector<idx_t> task_deltas;
 };
 
 }  // namespace duckdb

@@ -37,6 +37,7 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/noncopyable.hpp"
 
 namespace irs {
@@ -50,13 +51,13 @@ class ReleasedSegments {
  public:
   using Released = absl::AnyInvocable<void() const noexcept>;
   using Dropped =
-    absl::AnyInvocable<void(std::vector<ReleasedSegment>) noexcept>;
+    absl::AnyInvocable<void(TrackedVector<ReleasedSegment>) noexcept>;
 
   void Acquire() noexcept { _held.fetch_add(1, std::memory_order_relaxed); }
   void Release(std::string name, uint8_t kinds);
 
-  std::vector<ReleasedSegment> Take();
-  void Return(std::vector<ReleasedSegment> segments);
+  TrackedVector<ReleasedSegment> Take();
+  void Return(TrackedVector<ReleasedSegment> segments);
   bool Empty() const;
   void Close();
   void Drop(Dropped dropped);
@@ -65,7 +66,7 @@ class ReleasedSegments {
  private:
   std::atomic<uint64_t> _held{0};
   mutable absl::Mutex _mutex;
-  std::vector<ReleasedSegment> _segments ABSL_GUARDED_BY(_mutex);
+  TrackedVector<ReleasedSegment> _segments ABSL_GUARDED_BY(_mutex);
   std::shared_ptr<const Released> _released ABSL_GUARDED_BY(_mutex);
   bool _closed ABSL_GUARDED_BY(_mutex) = false;
   Dropped _dropped ABSL_GUARDED_BY(_mutex);

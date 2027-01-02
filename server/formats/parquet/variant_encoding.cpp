@@ -40,6 +40,7 @@
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -215,7 +216,7 @@ static decltype(auto) ResolveDecimalStorage(const VariantDecimalData& decimal,
 }
 
 static idx_t AnalyzeValueData(
-  PlainVariantNode value, std::vector<NestedEntry>& entries,
+  PlainVariantNode value, irs::TrackedVector<NestedEntry>& entries,
   optional_ptr<VariantShreddingState> shredding_state) {
   StackDepth::Check();
   idx_t total_size = 0;
@@ -475,7 +476,7 @@ static void CreateValues(UnifiedVariantVectorData& variant, Vector& value,
   auto& validity = FlatVector::ValidityMutable(value);
   auto value_data = FlatVector::GetDataMutable<string_t>(value);
 
-  std::vector<NestedEntry> entries;
+  irs::TrackedVector<NestedEntry> entries;
   for (idx_t i = 0; i < count; i++) {
     const idx_t value_index =
       value_index_sel ? value_index_sel->get_index(i) : 0;

@@ -24,6 +24,7 @@
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -455,10 +456,10 @@ class OsqQuantizerWriter final : public QuantizerWriter {
   }
 
   OsqLayout _lay;
-  std::vector<float> _centroid;
-  std::vector<float> _res;
-  std::vector<uint8_t> _codes;
-  std::vector<byte_type> _row;
+  TrackedVector<float> _centroid;
+  TrackedVector<float> _res;
+  TrackedVector<uint8_t> _codes;
+  TrackedVector<byte_type> _row;
 };
 
 template<VectorMetric M>
@@ -506,7 +507,7 @@ class OsqQuantizerCodebook final : public QuantizerCodebook {
 
  private:
   std::shared_ptr<const OsqQuantizerStats<M>> _stats;
-  std::vector<float> _query;
+  TrackedVector<float> _query;
 };
 
 template<VectorMetric M>
@@ -596,7 +597,7 @@ class OsqQuantizerReader final : public QuantizerReader {
   bool SupportsPairScores() const noexcept final { return _cluster; }
 
   bool PreparePairTerms(const byte_type* /*base*/, uint32_t /*record_size*/,
-                        uint64_t rows, std::vector<float>& terms) final {
+                        uint64_t rows, TrackedVector<float>& terms) final {
     if (!SupportsPairScores()) {
       return false;
     }
@@ -723,9 +724,9 @@ class OsqQuantizerReader final : public QuantizerReader {
   float _centroid_dot = 0.f;
   double _query_norm2 = 0.0;
   OsqTerms _query;
-  std::vector<int8_t> _q;
-  std::vector<float> _res;
-  std::vector<uint8_t> _codes;
+  TrackedVector<int8_t> _q;
+  TrackedVector<float> _res;
+  TrackedVector<uint8_t> _codes;
 };
 
 template<VectorMetric M>

@@ -13,19 +13,18 @@
 
 #include <absl/algorithm/container.h>
 
-#include <deque>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/variant/variant.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -54,8 +53,8 @@ struct VariantColumnStatsData {
   bool decimal_consistent = false;
 
   std::string name;
-  std::vector<VariantColumnStatsData*> fields;
-  irs::containers::FlatHashMap<std::string, size_t> field_positions;
+  irs::TrackedVector<VariantColumnStatsData*> fields;
+  irs::TrackedFlatHashMap<std::string, size_t> field_positions;
   VariantColumnStatsData* element = nullptr;
 };
 
@@ -155,7 +154,7 @@ struct VariantShreddingStats {
  private:
   idx_t max_depth;
   //! Nested type analysis
-  std::deque<VariantColumnStatsData> columns;
+  irs::TrackedDeque<VariantColumnStatsData> columns;
 };
 
 }  // namespace duckdb

@@ -20,20 +20,20 @@
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb {
 
 //! The owning string map is equivalent to string_map_t, except that it owns its
 //! keys. Without an allocator of its own it takes the memory of every key from
 //! the arena of the caller, since threads can take turns in filling a map.
-template<typename VALUE_TYPE,
-         typename STRING_MAP_TYPE =
-           irs::containers::FlatHashMap<string_t, VALUE_TYPE>>
+template<typename VALUE_TYPE, typename STRING_MAP_TYPE =
+                                irs::TrackedFlatHashMap<string_t, VALUE_TYPE>>
 class OwningStringMap {
  public:
   using size_type = STRING_MAP_TYPE::size_type;
@@ -152,6 +152,8 @@ class OwningStringMap {
 };
 
 template<typename T>
-using OrderedOwningStringMap = OwningStringMap<T, std::map<string_t, T>>;
+using OrderedOwningStringMap = OwningStringMap<
+  T, std::map<string_t, T, std::less<>,
+              irs::TrackedAllocator<std::pair<const string_t, T>>>>;
 
 }  // namespace duckdb

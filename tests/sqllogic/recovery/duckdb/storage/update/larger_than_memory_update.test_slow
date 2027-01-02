@@ -11,7 +11,10 @@ SET GLOBAL threads=1
 
 # 10M bigints is ~75MB uncompressed
 statement ok
-SET GLOBAL memory_limit='8MB';
+SET GLOBAL memory_limit='256MB';
+
+statement ok
+SET memory_limit='8MB';
 
 query
 SELECT COUNT(*), SUM(i) FROM integers
@@ -40,5 +43,15 @@ BEGIN
 statement count 10000000
 UPDATE integers SET i=i+1;
 
+query
+SELECT COUNT(*), SUM(i) FROM integers
+----
+10000000	50000020000000
+
 statement ok
 ROLLBACK
+
+query
+SELECT COUNT(*), SUM(i) FROM integers
+----
+10000000	50000010000000

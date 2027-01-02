@@ -19,6 +19,7 @@
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
 
@@ -36,6 +37,8 @@ struct VariantShreddingState {
            (type_id != VariantLogicalType::DECIMAL ||
             DecimalIsShredded(value.GetDecimal()));
   }
+  void AppendUnshreddedChildren(const PlainVariantObject& object,
+                                irs::TrackedVector<uint32_t>& children) const;
   void SetShredded(uint32_t row, uint32_t values_index, uint32_t result_idx);
 
  public:

@@ -24,7 +24,6 @@
 #include <absl/strings/str_cat.h>
 
 #include <array>
-#include <deque>
 #include <span>
 #include <string>
 
@@ -43,6 +42,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/noncopyable.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
@@ -761,8 +761,8 @@ struct TermMember {
   uint32_t last_terms = 0;
 };
 
-using TermMembers = std::deque<TermMember>;
-using DocMembers = std::deque<std::vector<doc_id_t>>;
+using TermMembers = TrackedDeque<TermMember>;
+using DocMembers = TrackedDeque<TrackedVector<doc_id_t>>;
 
 inline constexpr size_t kTermMembers = 2;
 inline constexpr size_t kDocMembers = kDictMembers - kTermMembers;
@@ -821,14 +821,14 @@ class MemberDocs {
   }
 
  private:
-  static void PushTo(std::vector<doc_id_t>& docs, doc_id_t doc) {
+  static void PushTo(TrackedVector<doc_id_t>& docs, doc_id_t doc) {
     SDB_ASSERT(docs.empty() || docs.back() <= doc);
     if (docs.empty() || docs.back() != doc) {
       docs.push_back(doc);
     }
   }
 
-  std::vector<doc_id_t>& Docs(DictMember member) const noexcept {
+  TrackedVector<doc_id_t>& Docs(DictMember member) const noexcept {
     SDB_ASSERT(Contains({.layout = _layout, .member = member}));
     return (*_docs)[_first + DocIndex(member)];
   }
@@ -898,7 +898,7 @@ class FieldsInverter : util::Noncopyable {
       }
     }
     for (auto& docs : _docs) {
-      docs = std::vector<doc_id_t>{};
+      docs = TrackedVector<doc_id_t>{};
     }
     _fields.clear();
     _arena.Reset();
@@ -942,7 +942,7 @@ class FieldsInverter : util::Noncopyable {
   duckdb::Allocator& _allocator;
   duckdb::ArenaAllocator _arena;
   std::array<uint32_t, TokenBatch::kCapacity> _term_ids;
-  std::deque<FieldInverter> _fields;
+  TrackedDeque<FieldInverter> _fields;
   TermMembers _terms;
   DocMembers _docs;
   FieldsMap _fields_map;

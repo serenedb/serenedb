@@ -25,15 +25,15 @@
 
 #include <functional>
 #include <span>
-#include <vector>
 
 #include "iresearch/index/segment/view.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
-using Compaction = std::vector<const SegmentView*>;
-using CompactingSegments = containers::FlatHashSet<uint64_t>;
+using Compaction = TrackedVector<const SegmentView*>;
+using CompactingSegments = TrackedFlatHashSet<uint64_t>;
 using CompactionPolicy =
   std::function<void(Compaction& candidates, std::span<const SegmentView> index,
                      const CompactingSegments& compacting)>;

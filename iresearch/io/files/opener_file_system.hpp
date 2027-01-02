@@ -20,6 +20,7 @@
 #include "iresearch/io/files/opener.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb {
 
@@ -267,8 +268,8 @@ class OpenerFileSystem : public FileSystem {
     return GetFileSystem().PathSeparator(path);
   }
 
-  std::vector<OpenFileInfo> Glob(const std::string& path,
-                                 FileOpener* opener = nullptr) override {
+  irs::TrackedVector<OpenFileInfo> Glob(const std::string& path,
+                                        FileOpener* opener = nullptr) override {
     VerifyNoOpener(opener);
     VerifyCanAccessFile(path, FileUse::Read);
     return GetFileSystem().Glob(path, GetOpener().get());

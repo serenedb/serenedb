@@ -37,7 +37,7 @@
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/search/scorers/stats_arena.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
 namespace irs {
@@ -59,8 +59,8 @@ struct FieldCollector {
 
 template<typename T>
 using TermMap =
-  containers::FlatHashMap<bstring, T,
-                          absl::TransparentHash<bstring, bytes_view>>;
+  TrackedFlatHashMap<TrackedBytes, T,
+                     absl::TransparentHash<TrackedBytes, bytes_view>>;
 
 //! The only table of `count` that isn't empty, or nullptr
 template<typename TableOf>

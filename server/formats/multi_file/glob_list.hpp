@@ -13,6 +13,7 @@
 
 #include "iresearch/io/files/file_list.hpp"
 #include "iresearch/io/files/glob_options.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb {
 
@@ -25,21 +26,22 @@ class GlobMultiFileList : public LazyMultiFileList {
   //! Entries that carry explicit open options (i.e. an ExtendedOpenFileInfo)
   //! are emitted as-is instead of being glob-expanded - they refer to a file
   //! the caller already knows the exact identity of
-  GlobMultiFileList(ClientContext& context, std::vector<OpenFileInfo> globs,
+  GlobMultiFileList(ClientContext& context,
+                    irs::TrackedVector<OpenFileInfo> globs,
                     FileGlobInput input);
 
-  std::vector<OpenFileInfo> GetDisplayFileList(
+  irs::TrackedVector<OpenFileInfo> GetDisplayFileList(
     optional_idx max_files = optional_idx()) const override;
 
  protected:
-  bool ExpandNextPath(std::vector<OpenFileInfo>& files) const override;
+  bool ExpandNextPath(irs::TrackedVector<OpenFileInfo>& files) const override;
   double ListedShare() const override;
 
  protected:
   //! The ClientContext for globbing
   ClientContext& context;
   //! The list of globs to expand
-  const std::vector<OpenFileInfo> globs;
+  const irs::TrackedVector<OpenFileInfo> globs;
   //! Glob input
   const FileGlobInput glob_input;
   //! The current glob to expand

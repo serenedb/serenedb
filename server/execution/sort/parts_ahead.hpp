@@ -33,6 +33,7 @@
 #include "iresearch/parallel/operator_result_type.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/sort/row_format.hpp"
 #include "server/execution/sort/row_merge.hpp"
@@ -60,7 +61,7 @@ class PartsAhead {
   size_t Part() const { return _part; }
 
  private:
-  using Chunks = std::vector<std::unique_ptr<duckdb::DataChunk>>;
+  using Chunks = TrackedVector<std::unique_ptr<duckdb::DataChunk>>;
 
   struct Merger {
     explicit Merger(const RowFormat& format) : gatherer{format} {}

@@ -31,7 +31,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "iresearch/formats/column/codecs/bytes/codec.hpp"
 #include "iresearch/formats/column/codecs/codecs.hpp"
@@ -53,6 +52,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/writer.hpp"
@@ -66,7 +66,7 @@ struct Fsst12 {
   static constexpr bool kBatches = false;
 
   using EncoderPtr = irs::fsst12::EncoderPtr;
-  using Exported = std::vector<unsigned char>;
+  using Exported = TrackedVector<unsigned char>;
 
   static EncoderPtr Create(size_t n, const size_t* lengths,
                            const unsigned char* const* strings) {
@@ -177,7 +177,7 @@ uint64_t ChainCapacity(PackedReader& lengths, PackedReader& lcps,
 
 template<typename Impl>
 uint64_t DecodeSuffix(const fsst::Decoder<Impl>& fsst, const char* in,
-                      uint64_t enc, uint64_t lcp, std::string& buf) {
+                      uint64_t enc, uint64_t lcp, TrackedString& buf) {
   const auto room = enc * fsst::kMaxExpansion;
   auto* at = Reserve(buf, lcp + room) + lcp;
   const auto dec = enc == 0 ? 0 : fsst.Decode(in, enc, at, room);
@@ -294,7 +294,7 @@ template<typename Impl, typename Visit>
 uint32_t WalkInPlace(const fsst::Decoder<Impl>& fsst, const char* in,
                      PackedReader& lengths, PackedReader& lcps, uint32_t first,
                      uint32_t end, uint64_t enc_off, uint64_t enc_end,
-                     std::string& buf, Visit&& visit) {
+                     TrackedString& buf, Visit&& visit) {
   uint64_t len = 0;
   for (auto e = first; e < end; ++e) {
     const uint64_t lcp = e == first ? 0 : lcps.At(e);
@@ -396,7 +396,7 @@ template<typename Impl>
 ChainTail DecodeChainHeads(const fsst::Decoder<Impl>& fsst, const char* in,
                            PackedReader& lengths, PackedReader& lcps,
                            uint32_t restart, uint32_t entry, uint64_t enc_off,
-                           uint64_t enc_end, std::string& buf,
+                           uint64_t enc_end, TrackedString& buf,
                            uint64_t& walked) {
   const uint32_t n = entry - restart + 1;
   SDB_ASSERT(n <= kChainRestart);
@@ -444,7 +444,7 @@ ChainTail DecodeChainHeads(const fsst::Decoder<Impl>& fsst, const char* in,
 template<typename Impl>
 void ImportSymbols(fsst::Decoder<Impl>& decoder, const ColumnSegment& segment,
                    const Header& h, duckdb::const_data_ptr_t base,
-                   std::string& copy) {
+                   TrackedString& copy) {
   const auto table = SymbolTable(segment, h, base, copy);
   if (table.empty()) {
     return;
@@ -927,13 +927,13 @@ struct Scan {
 
   fsst::Decoder<Impl> decoder;
   ChainGroups groups;
-  std::vector<uint8_t> group_decoded;
-  std::vector<uint16_t> group_rows;
+  TrackedVector<uint8_t> group_decoded;
+  TrackedVector<uint16_t> group_rows;
   static_assert(kChainRestart <= 8 * sizeof(uint16_t));
   ScratchVector<duckdb::string_t> window;
   uint64_t group_heap_bytes = 0;
   uint32_t group_frame = kNoFrame;
-  std::string probe;
+  TrackedString probe;
   ScratchVector<char> chain;
 };
 
@@ -1007,7 +1007,7 @@ struct Fetch {
   PackedReader lcps{nullptr, 0};
   PackedReader offsets{nullptr, 0};
   ChainGroups groups;
-  std::string chain;
+  TrackedString chain;
   uint64_t walked = 0;
 };
 
@@ -1032,7 +1032,7 @@ class CompressionState final : public SortedCompressionState<Rows> {
   using Base::_target;
 
   fsst::Encoder<Impl>& _codec;
-  std::vector<uint32_t> _lcp_stream;
+  TrackedVector<uint32_t> _lcp_stream;
 };
 
 template<typename Impl, typename Rows>

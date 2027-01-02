@@ -278,23 +278,27 @@ TEST_F(BufferManagerPinsTest, LowerSwapLimitRemovesCopiesButNoData) {
 TEST_F(BufferManagerPinsTest, DiscardDropsBufferAndCopyAndAllowsReload) {
   StandardBufferManager buffers{
     (test_dir() / "buffer_manager_discard_tmp").string()};
+  const auto cached = [] {
+    return duckdb::BufferPool::Get().GetTagMemory(
+      MemoryTag::EXTERNAL_FILE_CACHE);
+  };
   auto block = MakeCopyBlock(buffers, 5);
   auto& memory = block->GetMemory();
   Unload(memory);
   ASSERT_TRUE(memory.HasTemporaryFile());
   ASSERT_EQ(buffers.Pin(block).Ptr()[kBlockSize - 1], BlockByte(5));
-  const auto used = buffers.GetUsedMemory();
+  const auto used = cached();
   buffers.Discard(memory);
   ASSERT_EQ(memory.GetState(), BlockState::BLOCK_UNLOADED);
   ASSERT_FALSE(memory.HasTemporaryFile());
   ASSERT_EQ(buffers.GetUsedSwap(), 0);
-  ASSERT_LT(buffers.GetUsedMemory(), used);
+  ASSERT_LT(cached(), used);
   ASSERT_FALSE(buffers.Pin(block).IsValid());
   ASSERT_FALSE(memory.IsLoading());
 
   LoadBlock(buffers, memory, BlockByte(6));
   ASSERT_EQ(memory.GetState(), BlockState::BLOCK_LOADED);
-  ASSERT_EQ(buffers.GetUsedMemory(), used);
+  ASSERT_EQ(cached(), used);
   {
     auto again = buffers.Pin(block);
     ASSERT_EQ(again.Ptr()[kBlockSize - 1], BlockByte(6));
@@ -302,7 +306,7 @@ TEST_F(BufferManagerPinsTest, DiscardDropsBufferAndCopyAndAllowsReload) {
     ASSERT_EQ(memory.GetState(), BlockState::BLOCK_LOADED);
   }
   ASSERT_EQ(memory.GetState(), BlockState::BLOCK_UNLOADED);
-  ASSERT_LT(buffers.GetUsedMemory(), used);
+  ASSERT_LT(cached(), used);
 }
 
 TEST_F(BufferManagerPinsTest,

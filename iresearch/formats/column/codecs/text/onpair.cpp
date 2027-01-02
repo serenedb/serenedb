@@ -52,6 +52,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
 
@@ -83,8 +84,8 @@ class CompressionState final : public SortedCompressionState<Rows> {
             uint64_t region);
 
   Codec _codec;
-  std::string _side;
-  std::vector<uint16_t> _codes;
+  TrackedString _side;
+  TrackedVector<uint16_t> _codes;
 };
 
 std::string_view SymbolTable(const Header& h,
@@ -291,7 +292,7 @@ struct Fetch {
 
   Table table;
   ChainGroups groups;
-  std::string buf;
+  TrackedString buf;
   uint64_t walked = 0;
 };
 
@@ -525,7 +526,7 @@ void Codec::Finalize() {
   absl::c_iota(_order, 0);
   absl::c_stable_sort(
     _order, [&](uint32_t a, uint32_t b) { return _tokens[a] < _tokens[b]; });
-  std::vector<std::string> sorted;
+  TrackedVector<std::string> sorted;
   sorted.reserve(_tokens.size());
   for (const auto t : _order) {
     sorted.emplace_back(std::move(_tokens[t]));
@@ -664,7 +665,7 @@ void Codec::Encode(std::span<const duckdb::string_t> entries,
   }
 }
 
-void Codec::Export(std::string& table) const {
+void Codec::Export(TrackedString& table) const {
   table.assign(kSymbolTableHeader, '\0');
   table[0] = static_cast<char>(_bits);
   duckdb::Store<uint32_t>(

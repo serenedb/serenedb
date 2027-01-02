@@ -38,8 +38,10 @@
 #include "iresearch/search/filters/vector_similarity.hpp"
 #include "iresearch/search/scorers/vector_similarity.hpp"
 #include "iresearch/utils/containers/empty_for.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/sort_unique.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -62,8 +64,8 @@ struct AnnJoinGlobalState final : duckdb::GlobalTableFunctionState {
   uint32_t batch_rows = 0;
   bool rescore = false;
   bool left_join = false;
-  std::vector<uint32_t> indexed_segments;
-  std::vector<uint32_t> exact_segments;
+  irs::TrackedVector<uint32_t> indexed_segments;
+  irs::TrackedVector<uint32_t> exact_segments;
   std::vector<std::unique_ptr<duckdb::Expression>> outputs;
 
   duckdb::idx_t MaxThreads() const final { return scan.workers; }
@@ -88,27 +90,32 @@ constexpr uint32_t kRescoreRound = 8;
 
 struct AnnJoinLocalState final : VectorScanLocalState {
   duckdb::idx_t next_row = 0;
-  std::vector<float> vectors;
-  std::vector<uint32_t> ends;
-  std::vector<uint32_t> rows;
+  irs::TrackedVector<float> vectors;
+  irs::TrackedVector<uint32_t> ends;
+  irs::TrackedVector<uint32_t> rows;
   irs::ann::BatchCollectors top;
-  std::vector<std::vector<irs::ScoreDoc>> pools;
-  std::vector<Candidate> candidates;
-  std::vector<irs::doc_id_t> hinted;
-  std::vector<size_t> cursors;
-  std::vector<irs::ordering::TopValues<irs::score_t>> best;
-  std::vector<irs::ScoreDoc> unique;
-  std::vector<irs::ScoreDoc> row_hits;
-  irs::containers::FlatHashMap<uint64_t, uint32_t> answer_row;
-  std::vector<Emit> answer;
-  std::vector<bool> answered;
+  irs::TrackedVector<irs::TrackedVector<irs::ScoreDoc>> pools;
+  irs::TrackedVector<Candidate> candidates;
+  irs::TrackedVector<irs::doc_id_t> hinted;
+  irs::TrackedVector<size_t> cursors;
+  irs::TrackedVector<irs::ordering::TopValues<irs::score_t>> best;
+  irs::TrackedVector<irs::ScoreDoc> unique;
+  irs::TrackedVector<irs::ScoreDoc> row_hits;
+  irs::TrackedFlatHashMap<uint64_t, uint32_t> answer_row;
+  irs::TrackedVector<Emit> answer;
+  irs::TrackedVector<bool> answered;
   duckdb::DataChunk batch;
   duckdb::DataChunk rows_chunk;
   duckdb::Vector scores{duckdb::LogicalType::FLOAT};
   duckdb::ExpressionExecutor executor;
 
   explicit AnnJoinLocalState(duckdb::ClientContext& context)
-    : executor{context} {}
+    : vectors{duckdb::Allocator::Get(context)},
+      ends{vectors.get_allocator()},
+      rows{vectors.get_allocator()},
+      candidates{vectors.get_allocator()},
+      answered{vectors.get_allocator()},
+      executor{context} {}
 };
 
 std::unique_ptr<duckdb::GlobalTableFunctionState> AnnJoinInitGlobal(
@@ -116,8 +123,8 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> AnnJoinInitGlobal(
   const auto& join = irs::utils::downCast<AnnJoinBindData>(*input.bind_data);
   const auto& bind = *join.scan;
   auto state = std::make_unique<AnnJoinGlobalState>();
-  std::vector<duckdb::idx_t> kept(join.columns.size(),
-                                  duckdb::DConstants::INVALID_INDEX);
+  irs::TrackedVector<duckdb::idx_t> kept(join.columns.size(),
+                                         duckdb::DConstants::INVALID_INDEX);
   kept.back() = 0;
   std::vector<duckdb::ColumnIndex> columns{join.columns.back()};
   const auto count = input.projection_ids.empty() ? input.column_ids.size()
@@ -379,7 +386,8 @@ void Rescore(const AnnJoinGlobalState& g, AnnJoinLocalState& l) {
   }
 }
 
-void KeepTop(std::vector<irs::ScoreDoc>& pool, uint32_t k, irs::score_t floor) {
+void KeepTop(irs::TrackedVector<irs::ScoreDoc>& pool, uint32_t k,
+             irs::score_t floor) {
   std::erase_if(pool,
                 [&](const irs::ScoreDoc& hit) { return !(hit.score > floor); });
   if (pool.size() > k) {

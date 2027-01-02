@@ -29,6 +29,7 @@
 #include "iresearch/search/ann/shared_floor.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::ann {
 
@@ -105,8 +106,8 @@ class Collector {
   SharedFloor* _floor;
   uint32_t _k;
   size_t _prune_at = kPruneAt;
-  std::vector<score_t> _lower;
-  std::vector<ScoreDoc> _hits;
+  TrackedVector<score_t> _lower;
+  TrackedVector<ScoreDoc> _hits;
 };
 
 }  // namespace irs::ann

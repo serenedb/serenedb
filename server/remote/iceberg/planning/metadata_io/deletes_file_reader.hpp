@@ -18,12 +18,12 @@ namespace duckdb {
 // Pass the already resolved open-file information to the delete scan.
 struct IcebergDeleteScanInfo : public TableFunctionInfo {
  public:
-  IcebergDeleteScanInfo(std::vector<OpenFileInfo> file_infos,
+  IcebergDeleteScanInfo(irs::TrackedVector<OpenFileInfo> file_infos,
                         std::vector<MultiFileColumnDefinition> schema)
     : file_infos(std::move(file_infos)), schema(std::move(schema)) {}
 
  public:
-  std::vector<OpenFileInfo> file_infos;
+  irs::TrackedVector<OpenFileInfo> file_infos;
   //! Global schema shared by every Parquet file in this positional or equality
   //! delete batch.
   std::vector<MultiFileColumnDefinition> schema;

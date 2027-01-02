@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/collection/column_data_scan_states.hpp"
 #include "server/session/result/batched_data_collection.hpp"
@@ -89,7 +90,7 @@ namespace result_format_detail {
 //! Defaults to vector<unique_ptr<T>> unless the format declares its own C
 template<typename FORMAT, typename = void>
 struct PayloadsOf {
-  using type = std::vector<std::unique_ptr<typename FORMAT::T>>;
+  using type = irs::TrackedVector<std::unique_ptr<typename FORMAT::T>>;
 };
 template<typename FORMAT>
 struct PayloadsOf<FORMAT, std::void_t<typename FORMAT::C>> {
@@ -210,7 +211,7 @@ class DefaultRetainedCollection : public RetainedResultCollection {
   idx_t current_batch = 0;
   bool has_current_batch = false;
   bool finalized = false;
-  std::vector<Entry> entries;
+  irs::TrackedVector<Entry> entries;
   PayloadCollection payloads;
   idx_t total_rows = 0;
   idx_t fetch_index = 0;

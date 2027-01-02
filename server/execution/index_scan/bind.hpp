@@ -39,6 +39,7 @@
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/catalog/column_id.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/object.hpp"
@@ -302,7 +303,7 @@ struct ScanBindData final : duckdb::FunctionData {
   ScoreSpec score;
   std::optional<ScanOrderSpec> scan_order;
   std::optional<DistinctHint> distinct_hint;
-  std::optional<std::vector<duckdb::idx_t>> partitions_to_scan;
+  std::optional<irs::TrackedVector<duckdb::idx_t>> partitions_to_scan;
   OffsetsSpec offsets;
   TsDictSpec ts_dict;
   PlanCacheSpec plan_cache;

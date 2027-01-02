@@ -38,6 +38,7 @@
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
@@ -51,7 +52,7 @@ inline uint64_t ExecuteTopK(
   auto& allocator = duckdb::Allocator::DefaultAllocator();
   StatsArena stats_arena{allocator};
   PreparedCollector collector_tree{filter, scorer, stats_arena, 1};
-  std::vector<QueryBuilder::ptr> queries;
+  TrackedVector<QueryBuilder::ptr> queries;
   queries.reserve(reader.size());
   for (auto& segment : reader) {
     queries.emplace_back(

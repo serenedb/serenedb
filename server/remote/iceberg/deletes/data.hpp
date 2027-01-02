@@ -16,6 +16,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/formats/multi_file/data.hpp"
 #include "server/remote/iceberg/metadata/file_identity.hpp"
 
@@ -81,7 +82,7 @@ struct IcebergDeleteData
   IcebergDeleteType type;
   //! Original file identities retained for invalidation when replacing a
   //! deletion vector.
-  std::vector<IcebergFileIdentity> source_files;
+  irs::TrackedVector<IcebergFileIdentity> source_files;
   //! Compressed positions retaining all 64 bits of each row ID.
   IcebergRowSet invalid_rows;
 

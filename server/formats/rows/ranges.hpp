@@ -28,6 +28,7 @@
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/buffer.hpp"
@@ -278,7 +279,7 @@ class RowRanges {
   mutable absl::Mutex lock;
   std::atomic<idx_t> size;
   std::atomic<idx_t> range_count;
-  std::vector<idx_t> bounds;
+  irs::TrackedVector<idx_t> bounds;
   void WakeParked(std::vector<InterruptState>& wake)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   void WakeAllParked(std::vector<InterruptState>& wake)
@@ -469,7 +470,7 @@ class RowLookup {
     });
     return begin;
   }
-  void Pin(std::vector<std::shared_ptr<RowBytes>>& held) const {
+  void Pin(irs::TrackedVector<std::shared_ptr<RowBytes>>& held) const {
     if (held.empty() || held.back() != bytes) {
       held.push_back(bytes);
     }

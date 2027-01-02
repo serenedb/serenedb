@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/object.hpp"
@@ -185,7 +186,7 @@ class ClickHouseArrowWriter final {
   duckdb::ext_arrow::ArrowIpcBytes _schema;
   std::string _end;
   std::unique_ptr<duckdb::ArrowAppender> _appender;
-  std::vector<duckdb::ext_arrow::ArrowIpcBytes> _batches;
+  irs::TrackedVector<duckdb::ext_arrow::ArrowIpcBytes> _batches;
   uint64_t _size = 0;
 };
 

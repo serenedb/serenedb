@@ -35,6 +35,7 @@
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/scattered_texts.hpp"
 #include "iresearch/vector/rows.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -154,7 +155,7 @@ class TextRenderedColumn {
   using Render = void (*)(const void* state, idx_t begin, idx_t count,
                           char** cursors);
   using Append = void (*)(const void* state, idx_t begin, idx_t count,
-                          std::string& scratch, idx_t* offsets);
+                          irs::TrackedString& scratch, idx_t* offsets);
 
   TextColumn Bind(Render render, idx_t fixed_bound, const void* state);
   TextColumn BindAppend(Append append, const void* state);
@@ -174,7 +175,7 @@ class TextRenderedColumn {
   idx_t fixed_bound = 0;
   const void* state = nullptr;
   idx_t first = 0;
-  std::string scratch;
+  irs::TrackedString scratch;
   irs::ScratchVector<idx_t> offsets;
   irs::ScratchVector<char*> ends;
 };
@@ -255,9 +256,9 @@ class TextRows {
                  idx_t first, idx_t rows, char** row_cursors);
 
   irs::ScratchVector<uint32_t> field_sizes;
-  std::vector<idx_t> row_sizes;
+  irs::ScratchVector<idx_t> row_sizes;
   std::vector<bool> null_rows;
-  std::string null_scratch;
+  irs::TrackedString null_scratch;
   irs::ScratchVector<char*> cursors;
   idx_t begin = 0;
   idx_t count = 0;

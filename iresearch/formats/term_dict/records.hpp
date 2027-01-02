@@ -37,6 +37,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::term_dict {
 
@@ -476,8 +477,8 @@ class RecordRun {
       }
     }
 
-    std::vector<uint64_t> keys;
-    std::array<std::vector<uint64_t>, 3> values;
+    TrackedVector<uint64_t> keys;
+    std::array<TrackedVector<uint64_t>, 3> values;
   };
 
   template<typename Visitor>
@@ -486,21 +487,21 @@ class RecordRun {
   IndexFeatures _features = IndexFeatures::None;
   bool _bounds = false;
   Stats _stats;
-  std::vector<uint8_t> _multi_bits;
-  std::vector<uint8_t> _stream_bits;
-  std::vector<uint64_t> _firsts;
-  std::vector<uint64_t> _single_excess;
-  std::vector<uint64_t> _best_freqs;
-  std::vector<uint64_t> _best_norms;
-  std::vector<uint64_t> _stream_docs;
-  std::vector<uint64_t> _stream_holes;
-  std::vector<uint64_t> _stream_excess;
-  std::vector<uint64_t> _starts;
-  std::vector<uint64_t> _inline_spans;
-  std::vector<uint64_t> _inline_excess;
-  std::vector<uint64_t> _freq_anchors;
-  std::vector<uint64_t> _vec_starts;
-  std::vector<uint64_t> _lanes;
+  TrackedVector<uint8_t> _multi_bits;
+  TrackedVector<uint8_t> _stream_bits;
+  TrackedVector<uint64_t> _firsts;
+  TrackedVector<uint64_t> _single_excess;
+  TrackedVector<uint64_t> _best_freqs;
+  TrackedVector<uint64_t> _best_norms;
+  TrackedVector<uint64_t> _stream_docs;
+  TrackedVector<uint64_t> _stream_holes;
+  TrackedVector<uint64_t> _stream_excess;
+  TrackedVector<uint64_t> _starts;
+  TrackedVector<uint64_t> _inline_spans;
+  TrackedVector<uint64_t> _inline_excess;
+  TrackedVector<uint64_t> _freq_anchors;
+  TrackedVector<uint64_t> _vec_starts;
+  TrackedVector<uint64_t> _lanes;
   SparseColumn _big;
   SparseColumn _pair_freqs;
   SparseColumn _crossings;
@@ -554,7 +555,7 @@ class BlockRecords {
   uint64_t Bytes() const noexcept { return _bytes; }
 
  private:
-  std::vector<RecordRun> _runs;
+  TrackedVector<RecordRun> _runs;
   size_t _closed = 0;
   uint64_t _bytes = 0;
   IndexFeatures _features = IndexFeatures::None;

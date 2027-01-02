@@ -20,11 +20,11 @@ namespace duckdb {
 class IcebergPendingManifest {
  public:
   IcebergPendingManifest(IcebergManifestMetadata metadata,
-                         std::vector<IcebergManifestEntry> entries)
+                         irs::TrackedVector<IcebergManifestEntry> entries)
     : metadata(metadata), entries(std::move(entries)) {}
 
   const IcebergManifestMetadata& GetMetadata() const { return metadata; }
-  const std::vector<IcebergManifestEntry>& GetEntries() const {
+  const irs::TrackedVector<IcebergManifestEntry>& GetEntries() const {
     return entries;
   }
 
@@ -37,7 +37,7 @@ class IcebergPendingManifest {
 
  private:
   IcebergManifestMetadata metadata;
-  std::vector<IcebergManifestEntry> entries;
+  irs::TrackedVector<IcebergManifestEntry> entries;
 };
 
 }  // namespace duckdb

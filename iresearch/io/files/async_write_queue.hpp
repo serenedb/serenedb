@@ -24,16 +24,15 @@
 #include <absl/container/inlined_vector.h>
 #include <absl/synchronization/mutex.h>
 
-#include <deque>
 #include <memory>
 #include <mutex>
-#include <string>
 #include <utility>
 
 #include "iresearch/io/files/async_memory_governor.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb {
 
@@ -52,13 +51,14 @@ using AsyncWriteBuffer = AsyncWritePayload;
 
 class StringPayload final : public AsyncWritePayload {
  public:
-  explicit StringPayload(std::string bytes_p) : bytes(std::move(bytes_p)) {}
+  explicit StringPayload(irs::TrackedString bytes_p)
+    : bytes(std::move(bytes_p)) {}
 
   data_ptr_t Ptr() final { return data_ptr_cast(bytes.data()); }
   idx_t Size() const final { return bytes.size(); }
 
  private:
-  std::string bytes;
+  irs::TrackedString bytes;
 };
 
 template<typename OWNER>
@@ -99,7 +99,10 @@ class AsyncWriteQueue {
   };
 
   struct Request {
-    absl::InlinedVector<std::unique_ptr<AsyncWritePayload>, 1> payloads;
+    absl::InlinedVector<
+      std::unique_ptr<AsyncWritePayload>, 1,
+      irs::TrackedAllocator<std::unique_ptr<AsyncWritePayload>>>
+      payloads;
     idx_t offset = 0;
     idx_t size = 0;
   };
@@ -123,7 +126,7 @@ class AsyncWriteQueue {
 
   absl::Mutex order ABSL_ACQUIRED_BEFORE(lock);
   absl::Mutex lock;
-  std::deque<Pending> pending ABSL_GUARDED_BY(lock);
+  irs::TrackedDeque<Pending> pending ABSL_GUARDED_BY(lock);
   idx_t pending_bytes ABSL_GUARDED_BY(lock) = 0;
   idx_t unwritten_bytes ABSL_GUARDED_BY(lock) = 0;
   idx_t next_offset ABSL_GUARDED_BY(lock) = 0;

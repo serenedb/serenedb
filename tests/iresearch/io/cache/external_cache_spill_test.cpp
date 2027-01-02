@@ -220,7 +220,9 @@ TEST_F(ExternalCacheSpillTest, RemoteMemoryFloorUnderOperatorPressure) {
   auto local = local_file.Open(cache, fs, "v1", true);
   auto& buffer_manager = irs::Runtime::Get().Buffers();
 
-  buffer_manager.SetMemoryLimit(pool.GetUsedMemory() + 8 * BLOCK);
+  constexpr auto kMetadataBudget = BLOCK / 2;
+  buffer_manager.SetMemoryLimit(pool.GetUsedMemory() + 8 * BLOCK +
+                                kMetadataBudget);
   const auto loaded = [&](const std::shared_ptr<InputFile>& file,
                           idx_t blocks) {
     idx_t result = 0;

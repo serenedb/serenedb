@@ -72,7 +72,7 @@ VariantColumnReader::VariantColumnReader(field_id id, duckdb::LogicalType type,
 }
 
 uint64_t VariantColumnReader::CollectBlocks(
-  uint64_t first, uint64_t last, std::vector<duckdb::FileRange>& out) const {
+  uint64_t first, uint64_t last, TrackedVector<duckdb::FileRange>& out) const {
   const auto end = ColumnReader::CollectBlocks(first, last, out);
   if (first >= _row_count) {
     return end;

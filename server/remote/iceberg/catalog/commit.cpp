@@ -161,7 +161,7 @@ void CheckDeletes(const IcebergChange& change) {
 class Stage final {
  public:
   Stage(duckdb::ClientContext& context, const IcebergChange& change,
-        std::vector<std::string>& written)
+        irs::TrackedVector<std::string>& written)
     : _change{change},
       _metadata{change.Metadata()},
       _files{duckdb::FileSystem::GetFileSystem(context)},
@@ -209,7 +209,7 @@ class Stage final {
 
  private:
   int64_t BytesOfFiles() {
-    std::vector<IcebergManifestListEntry*> manifests;
+    irs::TrackedVector<IcebergManifestListEntry*> manifests;
     manifests.reserve(_manifests.size());
     for (auto& manifest : _manifests) {
       manifests.push_back(&manifest);
@@ -234,7 +234,7 @@ class Stage final {
              (rows.replaces_vectors &&
               manifest.file.content == IcebergManifestContentType::DELETE);
     };
-    std::vector<IcebergManifestListEntry*> read;
+    irs::TrackedVector<IcebergManifestListEntry*> read;
     for (auto& manifest : _manifests) {
       if (changes(manifest)) {
         read.push_back(&manifest);
@@ -320,7 +320,7 @@ class Stage final {
   const IcebergWriter _writer;
   const duckdb::IcebergSnapshot* _parent;
   std::optional<duckdb::IcebergSnapshot> _latest;
-  std::vector<IcebergManifestListEntry> _manifests;
+  irs::TrackedVector<IcebergManifestListEntry> _manifests;
   api::CommitTableRequest _request;
   int64_t _next_sequence_number;
   int64_t _next_row_id = 0;
@@ -330,9 +330,9 @@ class Stage final {
 
 void RemoveFiles(
   duckdb::ClientContext& context, std::string_view what,
-  absl::FunctionRef<void(std::vector<std::string>&)> collect) noexcept {
+  absl::FunctionRef<void(irs::TrackedVector<std::string>&)> collect) noexcept {
   const duckdb::TaskScheduler::InterruptScope held;
-  std::vector<std::string> files;
+  irs::TrackedVector<std::string> files;
   try {
     collect(files);
     if (files.empty()) {
@@ -359,8 +359,8 @@ void RemoveFiles(
 void WriteFirstSnapshot(
   duckdb::ClientContext& context,
   const std::shared_ptr<duckdb::IcebergTableMetadata>& metadata,
-  std::vector<duckdb::IcebergManifestEntry> files,
-  std::vector<std::string>& written) {
+  irs::TrackedVector<duckdb::IcebergManifestEntry> files,
+  irs::TrackedVector<std::string>& written) {
   auto table = std::make_unique<IcebergTable>();
   table->metadata = metadata;
   IcebergChange change{{metadata->location}, std::move(table)};
@@ -391,7 +391,7 @@ IcebergOutcome CommitTables(
   }
   Backoff backoff{context, retry};
   for (;;) {
-    std::vector<std::string> written;
+    irs::TrackedVector<std::string> written;
     absl::Cleanup remove = [&] {
       if (rest.Settings().remove_files_on_delete) {
         RemoveFiles(context, "metadata file",
@@ -436,19 +436,20 @@ IcebergOutcome CommitTables(
 
 void RemoveFilesOf(duckdb::ClientContext& context,
                    const IcebergChange& change) noexcept {
-  RemoveFiles(context, "data_file", [&](std::vector<std::string>& files) {
-    const auto* pending = change.Pending();
-    if (!pending) {
-      return;
-    }
-    for (const auto& rows : pending->rows) {
-      for (const auto& manifest : rows->manifests) {
-        for (const auto& entry : manifest.GetEntries()) {
-          files.push_back(entry.data_file.file_path);
-        }
-      }
-    }
-  });
+  RemoveFiles(context, "data_file",
+              [&](irs::TrackedVector<std::string>& files) {
+                const auto* pending = change.Pending();
+                if (!pending) {
+                  return;
+                }
+                for (const auto& rows : pending->rows) {
+                  for (const auto& manifest : rows->manifests) {
+                    for (const auto& entry : manifest.GetEntries()) {
+                      files.push_back(entry.data_file.file_path);
+                    }
+                  }
+                }
+              });
 }
 
 }  // namespace sdb::remote

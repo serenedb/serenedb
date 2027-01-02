@@ -34,9 +34,10 @@
 
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs::codecs::text::onpair {
@@ -165,7 +166,7 @@ class Table {
 
   [[noreturn]] static void Corrupted();
 
-  std::string _bytes;
+  TrackedString _bytes;
   ScratchVector<uint32_t> _tokens;
   ScratchVector<uint8_t> _token_chars;
   uint32_t _count = 0;
@@ -182,7 +183,7 @@ class Codec {
   void Encode(std::span<const duckdb::string_t> entries,
               std::span<uint16_t> codes, std::span<uint32_t> counts) const;
 
-  void Export(std::string& table) const;
+  void Export(TrackedString& table) const;
 
   uint8_t Bits() const noexcept { return _bits; }
 
@@ -206,15 +207,15 @@ class Codec {
   Match Longest(const char* rest, size_t left) const;
   void Finalize();
 
-  containers::FlatHashMap<std::string, uint32_t> _ids;
+  TrackedFlatHashMap<std::string, uint32_t> _ids;
   std::unique_ptr<std::array<uint16_t, 65536>> _lengths;
-  std::vector<std::string> _tokens;
-  std::vector<uint32_t> _order;
-  containers::FlatHashMap<uint32_t, uint8_t> _pairs;
-  std::vector<Key> _keys;
-  std::vector<uint32_t> _firsts;
-  std::vector<Chain> _chains;
-  std::vector<uint32_t> _stack;
+  TrackedVector<std::string> _tokens;
+  TrackedVector<uint32_t> _order;
+  TrackedFlatHashMap<uint32_t, uint8_t> _pairs;
+  TrackedVector<Key> _keys;
+  TrackedVector<uint32_t> _firsts;
+  TrackedVector<Chain> _chains;
+  TrackedVector<uint32_t> _stack;
   uint8_t _bits = 8;
 };
 

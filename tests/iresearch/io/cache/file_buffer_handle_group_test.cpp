@@ -23,7 +23,6 @@
 #include <cstdint>
 #include <cstring>
 #include <utility>
-#include <vector>
 
 #include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/io/cache/file_buffer_handle_group.hpp"
@@ -50,7 +49,7 @@ class FileBufferHandleGroupTest : public ::testing::Test {
     if (offset) {
       pin.Narrow(offset, kBufferSize - offset);
     }
-    std::vector<duckdb::FilePin> pins;
+    irs::TrackedVector<duckdb::FilePin> pins;
     pins.push_back(std::move(pin));
     const duckdb::FileBufferHandleGroup group{std::move(pins)};
 
@@ -81,7 +80,7 @@ TEST_F(FileBufferHandleGroupTest, CopiesPartialRangesAcrossPins) {
   auto second = AllocateAndFill(kBufferSize, 0x22);
   first.Narrow(kFirstOffset, kFirstLength);
   second.Narrow(0, kSecondLength);
-  std::vector<duckdb::FilePin> pins;
+  irs::TrackedVector<duckdb::FilePin> pins;
   pins.reserve(2);
   pins.push_back(std::move(first));
   pins.push_back(std::move(second));

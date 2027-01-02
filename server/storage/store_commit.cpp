@@ -27,6 +27,8 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cstdint>
+#include <functional>
 #include <iterator>
 #include <ranges>
 #include <utility>
@@ -42,8 +44,10 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/size.hpp"
 #include "server/catalog/transactions.hpp"
@@ -56,7 +60,7 @@
 namespace sdb::search {
 namespace {
 
-using Entries = std::vector<std::shared_ptr<const StoreEntry>>;
+using Entries = irs::TrackedVector<std::shared_ptr<const StoreEntry>>;
 
 size_t PieceTier(uint32_t docs) noexcept {
   SDB_ASSERT(docs != 0);
@@ -228,7 +232,7 @@ std::shared_ptr<const irs::Segment> OwnRowsSegment(
     std::make_shared<const irs::SegmentReader>(std::move(readers)));
 }
 
-using Mapped = irs::containers::FlatHashMap<uint64_t, irs::DocumentMaskBuilder>;
+using Mapped = irs::TrackedFlatHashMap<uint64_t, irs::DocumentMaskBuilder>;
 
 size_t MergeFrom(const auto& runs, const auto& count) noexcept {
   auto first = runs.size();
@@ -315,8 +319,8 @@ auto FieldPosition(auto& patches, irs::field_id field) noexcept {
 }
 
 template<typename Merge>
-void MergeFieldWith(std::vector<irs::FieldPatch>& patches, irs::field_id field,
-                    const Merge& merge) {
+void MergeFieldWith(irs::TrackedVector<irs::FieldPatch>& patches,
+                    irs::field_id field, const Merge& merge) {
   const auto it = FieldPosition(patches, field);
   if (it != patches.end() && it->field == field) {
     it->patch = merge(it->patch.get());
@@ -325,9 +329,9 @@ void MergeFieldWith(std::vector<irs::FieldPatch>& patches, irs::field_id field,
   }
 }
 
-void MergeField(std::vector<irs::FieldPatch>& fields, irs::field_id field,
-                const duckdb::LogicalType& type, std::span<const uint64_t> rows,
-                const duckdb::Vector& values) {
+void MergeField(irs::TrackedVector<irs::FieldPatch>& fields,
+                irs::field_id field, const duckdb::LogicalType& type,
+                std::span<const uint64_t> rows, const duckdb::Vector& values) {
   MergeFieldWith(fields, field, [&](const irs::ColumnPatch* before) {
     return irs::ColumnPatch::Merge(before, type, rows, values);
   });
@@ -340,7 +344,7 @@ void MapEntries(std::span<const irs::DocMap> maps,
   irs::MapRows(
     maps, rows,
     [&](const irs::DocMap& map, std::span<const irs::MappedRow> mapped) {
-      std::vector<uint64_t> target_rows;
+      irs::TrackedVector<uint64_t> target_rows;
       target_rows.reserve(mapped.size());
       duckdb::SelectionVector sel{mapped.size()};
       for (size_t k = 0; k < mapped.size(); ++k) {
@@ -355,7 +359,7 @@ void MapEntries(std::span<const irs::DocMap> maps,
 void FollowPatch(const StoreVersion& state, uint64_t id, irs::field_id field,
                  const duckdb::LogicalType& type,
                  std::span<const uint64_t> rows, const duckdb::Vector& values,
-                 std::vector<SegmentPatch>& out) {
+                 irs::TrackedVector<SegmentPatch>& out) {
   const auto* moved = FindMoved(state, id);
   SDB_ASSERT(!moved || !FindEntry(state, id));
   if (!moved) {
@@ -380,17 +384,17 @@ bool PatchesCurrent(const StoreVersion& state,
     patches, [&](const SegmentPatch& patch) { return Current(state, patch); });
 }
 
-std::vector<SegmentPatch> FollowPatches(const StoreVersion& state,
-                                        std::vector<SegmentPatch> patches) {
-  std::vector<SegmentPatch> result;
-  std::vector<SegmentPatch> next;
+irs::TrackedVector<SegmentPatch> FollowPatches(
+  const StoreVersion& state, irs::TrackedVector<SegmentPatch> patches) {
+  irs::TrackedVector<SegmentPatch> result;
+  irs::TrackedVector<SegmentPatch> next;
   for (auto& patch : patches) {
     next.clear();
     if (Current(state, patch)) {
       next.push_back(std::move(patch));
     } else {
       for (const auto& [field, column] : patch.fields) {
-        const auto entries = column->EntriesSince(nullptr);
+        const auto entries = column->GetEntries();
         FollowPatch(state, patch.segment, field, column->Type(), entries.rows,
                     entries.values, next);
       }
@@ -401,21 +405,32 @@ std::vector<SegmentPatch> FollowPatches(const StoreVersion& state,
 }
 
 using CarriedPatches =
-  absl::FunctionRef<std::vector<irs::FieldPatch>&(uint64_t target)>;
+  absl::FunctionRef<irs::TrackedVector<irs::FieldPatch>&(uint64_t target)>;
 
-void CarryEntries(irs::field_id field, const duckdb::LogicalType& type,
-                  const irs::ColumnPatch::Entries& entries,
-                  std::span<const irs::DocMap> maps, CarriedPatches out) {
+void CarryPatch(const irs::FieldPatch& update,
+                std::span<const irs::DocMap> maps, CarriedPatches out) {
+  if (maps.empty() || update.patch->Count() == 0) {
+    return;
+  }
+  const auto& first = maps.front();
+  if (maps.size() == 1 && !first.mask && !first.targets &&
+      first.rank_begin == 0 && first.base == 0 &&
+      update.patch->NextRow(first.rank_end, UINT64_MAX) == UINT64_MAX) {
+    MergePatches(out(first.target), {&update, 1});
+    return;
+  }
+  const auto entries = update.patch->GetEntries();
   MapEntries(maps, entries.rows, entries.values,
              [&](const irs::DocMap& map, std::span<const uint64_t> target_rows,
                  const duckdb::Vector& picked) {
-               MergeField(out(map.target), field, type, target_rows, picked);
+               MergeField(out(map.target), update.field, update.patch->Type(),
+                          target_rows, picked);
              });
 }
 
 void ApplyPatches(StoreEntry& entry, std::span<const irs::FieldPatch> added,
                   irs::Parallel parallel) {
-  std::vector<irs::FieldPatch> fields;
+  irs::TrackedVector<irs::FieldPatch> fields;
   if (entry.patches) {
     fields.assign(entry.patches->Fields().begin(),
                   entry.patches->Fields().end());
@@ -552,7 +567,7 @@ struct CarriedRun {
 };
 
 void CarryRuns(const StoreEntry& source, std::span<const irs::DocMap> maps,
-               std::vector<CarriedRun>& carried) {
+               irs::TrackedVector<CarriedRun>& carried) {
   const auto* mask = maps.front().mask.get();
   auto map = maps.begin();
   uint64_t first = 0;
@@ -579,9 +594,9 @@ void CarryRuns(const StoreEntry& source, std::span<const irs::DocMap> maps,
              });
 }
 
-irs::containers::FlatHashMap<uint64_t, RowRuns> JoinRuns(
+irs::TrackedFlatHashMap<uint64_t, RowRuns> JoinRuns(
   const StoreVersion& state, std::span<const uint64_t> replaced,
-  std::vector<CarriedRun> carried) {
+  irs::TrackedVector<CarriedRun> carried) {
   const auto by_place = [](const CarriedRun& lhs, const CarriedRun& rhs) {
     return lhs.place < rhs.place;
   };
@@ -595,8 +610,8 @@ irs::containers::FlatHashMap<uint64_t, RowRuns> JoinRuns(
       return follows(before, run) && before.place + before.rows != run.place;
     });
   if (gap != carried.end()) {
-    const irs::containers::FlatHashSet<uint64_t> gone{replaced.begin(),
-                                                      replaced.end()};
+    const irs::TrackedFlatHashSet<uint64_t> gone{replaced.begin(),
+                                                 replaced.end()};
     for (const auto& entry : state.entries) {
       if (gone.contains(entry->Id())) {
         continue;
@@ -608,7 +623,7 @@ irs::containers::FlatHashMap<uint64_t, RowRuns> JoinRuns(
     }
     absl::c_sort(carried, by_place);
   }
-  irs::containers::FlatHashMap<uint64_t, RowRuns> joined;
+  irs::TrackedFlatHashMap<uint64_t, RowRuns> joined;
   for (size_t i = 0; i != carried.size(); ++i) {
     const auto& run = carried[i];
     if (run.rows != 0 && (i == 0 || !follows(carried[i - 1], run))) {
@@ -678,7 +693,7 @@ std::shared_ptr<const irs::DocRemoval> FinishRemoval(Mapped&& mapped) {
   return removal;
 }
 
-void AppendRemoval(std::vector<RemovalRun>& removals,
+void AppendRemoval(irs::TrackedVector<RemovalRun>& removals,
                    std::shared_ptr<const irs::DocRemoval> rows) {
   const auto first =
     MergeFrom(removals, [](const auto& run) { return run.count; });
@@ -686,7 +701,7 @@ void AppendRemoval(std::vector<RemovalRun>& removals,
   UniteRemovals(removals, first);
 }
 
-void UniteRemovals(std::vector<RemovalRun>& removals, size_t first) {
+void UniteRemovals(irs::TrackedVector<RemovalRun>& removals, size_t first) {
   if (removals.size() <= first + 1) {
     return;
   }
@@ -712,30 +727,33 @@ const std::shared_ptr<const irs::Segment>& LocalTableChangesEntry::RowsSegment(
   return row_segment;
 }
 
-void MergePatches(std::vector<irs::FieldPatch>& patches,
+void MergePatches(irs::TrackedVector<irs::FieldPatch>& patches,
                   std::span<const irs::FieldPatch> added,
                   irs::Parallel parallel) {
   for (const auto& [field, patch] : added) {
     MergeFieldWith(patches, field, [&](const irs::ColumnPatch* before) {
+      if (!before || before->SameRows(*patch)) {
+        return patch;
+      }
       return irs::ColumnPatch::Merge(before, *patch, parallel);
     });
   }
 }
 
 void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
-                  uint64_t end, std::vector<irs::FieldPatch>& out) {
+                  uint64_t end, irs::TrackedVector<irs::FieldPatch>& out) {
   for (const auto& [field, patch] : patches) {
     if (!patch->Overlaps(first, end)) {
       continue;
     }
-    const auto entries = patch->EntriesSince(nullptr);
+    const auto entries = patch->GetEntries();
     const auto& rows = entries.rows;
     const auto begin = absl::c_lower_bound(rows, first) - rows.begin();
     const auto stop = absl::c_lower_bound(rows, end) - rows.begin();
     if (begin == stop) {
       continue;
     }
-    std::vector<uint64_t> sliced_rows;
+    irs::TrackedVector<uint64_t> sliced_rows;
     duckdb::SelectionVector sel{static_cast<duckdb::idx_t>(stop - begin)};
     sliced_rows.reserve(stop - begin);
     for (auto i = begin; i < stop; ++i) {
@@ -753,8 +771,9 @@ bool Empty(const StoreDelta& delta) noexcept {
          !delta.manifest && !delta.insertion_order && !delta.any_order;
 }
 
-void AddSegmentPatch(std::vector<SegmentPatch>& patches, uint64_t segment,
-                     irs::field_id field, const duckdb::LogicalType& type,
+void AddSegmentPatch(irs::TrackedVector<SegmentPatch>& patches,
+                     uint64_t segment, irs::field_id field,
+                     const duckdb::LogicalType& type,
                      std::span<const uint64_t> rows,
                      const duckdb::Vector& values) {
   auto it = absl::c_find_if(patches, [&](const SegmentPatch& patch) {
@@ -789,8 +808,8 @@ void SegmentPatchBuilder::Add(
   }
 }
 
-std::vector<SegmentPatch> SegmentPatchBuilder::Finish() && {
-  std::vector<SegmentPatch> patches;
+irs::TrackedVector<SegmentPatch> SegmentPatchBuilder::Finish() && {
+  irs::TrackedVector<SegmentPatch> patches;
   patches.reserve(_segments.size());
   for (auto& [segment, columns] : _segments) {
     auto& patch =
@@ -837,16 +856,16 @@ irs::DocumentMask PatchedDocs(const SegmentPatch& patch) {
   return std::move(docs).Finish(irs::DocumentMaskBuilder::kCanonical);
 }
 
-std::vector<SegmentPatch> ResolvePatches(const StoreVersion& state,
-                                         std::vector<SegmentPatch>&& patches) {
+irs::TrackedVector<SegmentPatch> ResolvePatches(
+  const StoreVersion& state, irs::TrackedVector<SegmentPatch>&& patches) {
   if (PatchesCurrent(state, patches)) {
     return std::move(patches);
   }
   return FollowPatches(state, std::move(patches));
 }
 
-void MergeSegmentPatches(std::vector<SegmentPatch>& into,
-                         std::vector<SegmentPatch>&& added) {
+void MergeSegmentPatches(irs::TrackedVector<SegmentPatch>& into,
+                         irs::TrackedVector<SegmentPatch>&& added) {
   for (auto& patch : added) {
     const auto it = absl::c_find_if(into, [&](const SegmentPatch& entry) {
       return entry.segment == patch.segment;
@@ -870,8 +889,8 @@ void MergeSegmentPatches(std::vector<SegmentPatch>& into,
   }
 }
 
-void CarrySegmentPatches(std::vector<SegmentPatch>& patches, uint64_t source,
-                         std::span<const irs::DocMap> maps) {
+void CarrySegmentPatches(irs::TrackedVector<SegmentPatch>& patches,
+                         uint64_t source, std::span<const irs::DocMap> maps) {
   const auto it = absl::c_find_if(patches, [&](const SegmentPatch& entry) {
     return entry.segment == source;
   });
@@ -880,19 +899,13 @@ void CarrySegmentPatches(std::vector<SegmentPatch>& patches, uint64_t source,
   }
   const auto fields = std::move(it->fields);
   patches.erase(it);
-  std::vector<irs::ColumnPatch::Entries> entries;
-  entries.reserve(fields.size());
-  for (const auto& [field, patch] : fields) {
-    entries.push_back(patch->EntriesSince(nullptr));
-  }
   const auto source_maps = irs::MapsOf(maps, source);
-  absl::btree_map<uint64_t, std::vector<irs::FieldPatch>> by_target;
-  for (size_t f = 0; f != fields.size(); ++f) {
-    CarryEntries(fields[f].field, fields[f].patch->Type(), entries[f],
-                 source_maps,
-                 [&](uint64_t target) -> auto& { return by_target[target]; });
+  absl::btree_map<uint64_t, irs::TrackedVector<irs::FieldPatch>> by_target;
+  for (const auto& field : fields) {
+    CarryPatch(field, source_maps,
+               [&](uint64_t target) -> auto& { return by_target[target]; });
   }
-  std::vector<SegmentPatch> carried;
+  irs::TrackedVector<SegmentPatch> carried;
   for (auto& [target, fields_of] : by_target) {
     SDB_ASSERT(!fields_of.empty());
     carried.push_back({.segment = target, .fields = std::move(fields_of)});
@@ -1016,7 +1029,7 @@ std::unique_ptr<const StoreVersion> Store::Build(const StoreVersion& state,
     }
     return Masked(std::move(own_it->second));
   };
-  std::vector<SegmentPatch> followed;
+  irs::TrackedVector<SegmentPatch> followed;
   auto own_patches = own.patches;
   if (!PatchesCurrent(state, own_patches)) {
     followed = FollowPatches(state, {own_patches.begin(), own_patches.end()});
@@ -1032,7 +1045,7 @@ std::unique_ptr<const StoreVersion> Store::Build(const StoreVersion& state,
     if (it == own_patches.end()) {
       return committed;
     }
-    std::vector<irs::FieldPatch> fields;
+    irs::TrackedVector<irs::FieldPatch> fields;
     if (committed) {
       fields.assign(committed->Fields().begin(), committed->Fields().end());
     }
@@ -1131,10 +1144,10 @@ uint64_t Store::ByteSize() const {
   return bytes;
 }
 
-std::vector<irs::SegmentView> Store::PieceView(
+irs::TrackedVector<irs::SegmentView> Store::PieceView(
   std::span<const std::shared_ptr<const StoreEntry>> pieces,
   bool keep_deleted) {
-  std::vector<irs::SegmentView> views;
+  irs::TrackedVector<irs::SegmentView> views;
   views.reserve(pieces.size());
   for (const auto& piece : pieces) {
     views.emplace_back(*piece->segment,
@@ -1155,7 +1168,7 @@ Store::Memory Store::InMemory() const {
   return memory;
 }
 
-std::vector<std::shared_ptr<const StoreEntry>> Store::MergeRun() const {
+irs::TrackedVector<std::shared_ptr<const StoreEntry>> Store::MergeRun() const {
   auto pieces = InMemory().pieces;
   const auto docs_max = PieceDocsMax();
   PieceRuns runs{docs_max};
@@ -1245,7 +1258,7 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
     }
   }
   const auto removed = commit.Removed();
-  irs::containers::FlatHashMap<uint64_t, const irs::DocumentMask*> deletes;
+  irs::TrackedFlatHashMap<uint64_t, const irs::DocumentMask*> deletes;
   if (!commit.segments.empty()) {
     deletes.reserve(removed.size());
     for (const auto& group : removed) {
@@ -1260,9 +1273,9 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
     delta.first_place = places.first;
   }
   delta.any_order = state.insertion_order && !places.insertion_order;
-  irs::containers::FlatHashSet<uint64_t> own;
+  irs::TrackedFlatHashSet<uint64_t> own;
   own.reserve(commit.segments.size());
-  irs::containers::FlatHashSet<uint64_t> dead;
+  irs::TrackedFlatHashSet<uint64_t> dead;
   for (const auto& [written, _, runs] : commit.segments) {
     const auto& segment = written.segment;
     const auto id = segment->Id();
@@ -1297,9 +1310,9 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
     }
   }
   const EntryPositions positions{state.entries, std::move(ids)};
-  irs::containers::FlatHashMap<uint64_t, size_t> segment_at;
-  irs::containers::FlatHashMap<uint64_t, size_t> piece_at;
-  const auto changed = [](auto& at, std::vector<SegmentDelta>& deltas,
+  irs::TrackedFlatHashMap<uint64_t, size_t> segment_at;
+  irs::TrackedFlatHashMap<uint64_t, size_t> piece_at;
+  const auto changed = [](auto& at, irs::TrackedVector<SegmentDelta>& deltas,
                           uint64_t id) -> SegmentDelta& {
     const auto [it, added] = at.try_emplace(id, deltas.size());
     if (added) {
@@ -1411,8 +1424,8 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
     const SegmentPatch* patch = nullptr;
     std::shared_ptr<StoreEntry> rewritten;
   };
-  std::vector<EntryChange> changes;
-  std::vector<size_t> change_of(entries.size(), changes.max_size());
+  irs::TrackedVector<EntryChange> changes;
+  irs::TrackedVector<size_t> change_of(entries.size(), changes.max_size());
   const auto change = [&](size_t i) -> EntryChange& {
     if (change_of[i] == changes.max_size()) {
       change_of[i] = changes.size();
@@ -1502,8 +1515,8 @@ std::shared_ptr<StoreEntry> Store::SegmentEntry(HeldSegment&& segment) const {
 Store::Replacement Store::PrepareReplace(
   std::span<const uint64_t> replaced,
   std::span<const std::span<const irs::FieldPatch>> folded,
-  std::vector<std::shared_ptr<StoreEntry>>&& added,
-  std::vector<irs::DocMap>&& maps, uint64_t memory_below) const {
+  irs::TrackedVector<std::shared_ptr<StoreEntry>>&& added,
+  irs::TrackedVector<irs::DocMap>&& maps, uint64_t memory_below) const {
   SDB_ASSERT(folded.size() == replaced.size());
   SDB_ASSERT(absl::c_is_sorted(maps, irs::kBySourceRank));
   SDB_ASSERT(absl::c_none_of(maps, [](const irs::DocMap& map) {
@@ -1515,7 +1528,7 @@ Store::Replacement Store::PrepareReplace(
   auto& delta = replacement.delta;
   delta.drop_memory = memory_below;
   EntryIds ids{replaced.begin(), replaced.end()};
-  std::vector<std::span<const irs::DocMap>> by_source;
+  irs::TrackedVector<std::span<const irs::DocMap>> by_source;
   irs::ForEachSourceMaps(replacement.maps,
                          [&](std::span<const irs::DocMap> source_maps) {
                            ids.push_back(source_maps.front().source);
@@ -1532,7 +1545,7 @@ Store::Replacement Store::PrepareReplace(
   };
   const EntryPositions positions{state.entries, std::move(ids)};
   Mapped carried;
-  std::vector<CarriedRun> carried_runs;
+  irs::TrackedVector<CarriedRun> carried_runs;
   const auto to_carried =
     [&](const irs::DocMap& map) -> irs::DocumentMaskBuilder& {
     return carried[map.target];
@@ -1553,11 +1566,12 @@ Store::Replacement Store::PrepareReplace(
     }
   }
   auto runs = JoinRuns(state, replaced, std::move(carried_runs));
-  irs::containers::FlatHashMap<uint64_t, std::vector<irs::FieldPatch>>
+  irs::TrackedFlatHashMap<uint64_t, irs::TrackedVector<irs::FieldPatch>>
     carried_patches;
-  irs::containers::FlatHashMap<uint64_t,
-                               absl::btree_map<Tick, irs::DocumentMaskBuilder>>
-    carried_rows;
+  using RowsByTick = absl::btree_map<
+    Tick, irs::DocumentMaskBuilder, std::less<Tick>,
+    irs::TrackedAllocator<std::pair<const Tick, irs::DocumentMaskBuilder>>>;
+  irs::TrackedFlatHashMap<uint64_t, RowsByTick> carried_rows;
   const auto oldest = catalog::Transactions::Get().RefreshOldest();
   for (size_t r = 0; r < replaced.size(); ++r) {
     const auto* source = positions.Find(replaced[r]);
@@ -1576,12 +1590,9 @@ Store::Replacement Store::PrepareReplace(
       if (since == patch.get()) {
         continue;
       }
-      const auto entries = patch->EntriesSince(since);
-      if (entries.rows.empty()) {
-        continue;
-      }
-      CarryEntries(
-        field, patch->Type(), entries, source_maps,
+      CarryPatch(
+        {.field = field, .patch = since ? patch->ChangesSince(*since) : patch},
+        source_maps,
         [&](uint64_t target) -> auto& { return carried_patches[target]; });
     }
     source->patched.VisitAfter(oldest, [&](const PatchedRows& entry) {
@@ -1656,7 +1667,7 @@ std::shared_ptr<const StoreVersion> Store::Replace(Tick tick,
                            : std::make_shared<MovedSegments>();
   const EntryPositions positions{
     entries, {replacement.replaced.begin(), replacement.replaced.end()}};
-  irs::containers::FlatHashMap<uint64_t, MovedSegment> sources;
+  irs::TrackedFlatHashMap<uint64_t, MovedSegment> sources;
   auto at = entries.size();
   for (const auto id : replacement.replaced) {
     if (const auto i = positions[id]; i != entries.size()) {

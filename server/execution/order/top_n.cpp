@@ -19,6 +19,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/sort/key_boundary.hpp"
@@ -42,7 +43,7 @@ class TopNGlobalSinkState : public GlobalSinkState {
   irs::KnownRows known;
   irs::TopNMerge merge;
   std::unique_ptr<irs::TopNRows> top;
-  std::vector<sel_t> order;
+  irs::TrackedVector<sel_t> order;
 };
 
 class TopNLocalSinkState : public LocalSinkState, public BoundKeeper {

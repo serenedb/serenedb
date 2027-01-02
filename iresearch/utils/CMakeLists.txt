@@ -63,6 +63,7 @@ target_sources(
         log/flags.cpp
         log/log.cpp
         memory/huge_page_allocator.cpp
+        memory/tracked.cpp
         meta/down_cast.cpp
         meta/registry.cpp
         system/user.cpp

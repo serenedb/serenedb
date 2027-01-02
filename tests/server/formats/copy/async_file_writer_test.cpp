@@ -48,6 +48,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/copy/async_file_writer.hpp"
 #include "server/formats/copy/file_writer.hpp"
@@ -761,7 +762,7 @@ static std::string CaptureException(const std::function<void()>& action) {
 }
 
 void WriteRow(CopyFileWriter& file, std::string row) {
-  std::vector<std::unique_ptr<AsyncWritePayload>> rows;
+  irs::TrackedVector<std::unique_ptr<AsyncWritePayload>> rows;
   rows.push_back(std::make_unique<StringAsyncWriteBuffer>(std::move(row)));
   file.WriteRows(std::move(rows));
 }

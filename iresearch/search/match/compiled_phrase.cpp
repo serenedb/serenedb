@@ -29,7 +29,7 @@
 #include <utility>
 
 #include "iresearch/search/match/phrase_open_gap_matcher.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
@@ -66,7 +66,7 @@ void AddWordStats(const ByPhraseOptions& phrase, const TermReader& reader,
 }
 
 void ApplyTermGroups(const ByPhraseOptions& phrase,
-                     std::span<const std::vector<bstring>> expanded,
+                     std::span<const TrackedVector<TrackedBytes>> expanded,
                      std::span<TermInterval> positions) {
   const auto n = positions.size();
   for (size_t i = 0; i != n; ++i) {
@@ -77,7 +77,7 @@ void ApplyTermGroups(const ByPhraseOptions& phrase,
       [&](uint32_t i) -> uint32_t& { return positions[i].term_group; }, x);
   };
 
-  containers::FlatHashMap<bytes_view, uint32_t> first_owner;
+  TrackedFlatHashMap<bytes_view, uint32_t> first_owner;
   const auto add_term = [&](bytes_view term, uint32_t slot) {
     const auto [it, inserted] = first_owner.emplace(term, slot);
     if (!inserted) {
@@ -269,7 +269,7 @@ TermPredicate::ptr PatternOf(const ByPhraseOptions::PhrasePart& part,
 
 containers::Fixed<TermInterval> PositionsOf(
   const ByPhraseOptions& phrase,
-  std::span<const std::vector<bstring>> expanded) {
+  std::span<const TrackedVector<TrackedBytes>> expanded) {
   containers::Fixed<TermInterval> positions(phrase.size());
   auto position = positions.begin();
   uint64_t look_back = 0;
@@ -344,9 +344,10 @@ bool HasPatternParts(const ByPhraseOptions& phrase) noexcept {
   });
 }
 
-CompiledPhrase::CompiledPhrase(const ByPhraseOptions& phrase,
-                               std::vector<std::vector<bstring>> expanded,
-                               std::span<const PhraseWordStat> words)
+CompiledPhrase::CompiledPhrase(
+  const ByPhraseOptions& phrase,
+  TrackedVector<TrackedVector<TrackedBytes>> expanded,
+  std::span<const PhraseWordStat> words)
   : slop{.max = phrase.slop()},
     max_span{MaxSpanOf(phrase)},
     open{phrase.max_width() != 0 ||

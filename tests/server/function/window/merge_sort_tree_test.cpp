@@ -30,6 +30,7 @@
 #include <tuple>
 #include <vector>
 
+#include "iresearch/utils/memory/allocator.hpp"
 #include "server/function/window/merge_sort_tree.hpp"
 
 namespace {
@@ -42,7 +43,9 @@ class Tree : public duckdb::MergeSortTree<T, uint32_t> {
   using Base = duckdb::MergeSortTree<T, uint32_t>;
 
   Tree(std::span<const T> values, size_t threads) {
-    absl::c_copy(values, this->Allocate(values.size(), threads).begin());
+    auto& target = this->Allocate(values.size(), threads,
+                                  duckdb::Allocator::DefaultAllocator());
+    absl::c_copy(values, target.begin());
     const auto build = [this](idx_t level, idx_t begin, idx_t end,
                               idx_t run_length) {
       if (level != 0) {

@@ -251,7 +251,7 @@ SinkFinalizeType PhysicalPiecewiseMergeJoin::Finalize(
   if (PropagatesBuildSide(join_type)) {
     // for FULL/RIGHT OUTER JOIN, initialize found_match to false for every
     // tuple
-    gstate.table->InitializeMatches();
+    gstate.table->InitializeMatches(Allocator::Get(client));
   }
 
   if (gstate.table->Count() == 0 && EmptyResultIfRHSIsEmpty()) {
@@ -289,7 +289,7 @@ class PiecewiseMergeJoinState : public CachingOperatorState {
       strict(MergeJoinStrictComparison(op.conditions[0].GetComparisonType())),
       rhs_executor(client),
       pred_executor(client) {
-    left_outer.Initialize(STANDARD_VECTOR_SIZE);
+    left_outer.Initialize(STANDARD_VECTOR_SIZE, Allocator::Get(client));
     lhs_payload.InitializeEmpty(op.children[0].get().GetTypes());
     lhs_primary.Initialize(client,
                            std::array{lhs_keys.keys.data[0].GetType(),
@@ -714,7 +714,7 @@ SourceResultType PhysicalPiecewiseMergeJoin::GetDataInternal(
 
   // if the LHS is exhausted in a FULL/RIGHT OUTER JOIN, we scan the found_match
   // for any chunks we still need to output
-  const auto found_match = gsink.table->found_match.get();
+  const auto found_match = gsink.table->found_match;
 
   auto& lsource = downCast<PiecewiseJoinLocalScanState>(source.local_state);
   auto& table = *gsink.table;

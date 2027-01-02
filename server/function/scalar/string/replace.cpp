@@ -12,6 +12,7 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/scalar/string/functions.hpp"
@@ -24,7 +25,7 @@ static constexpr idx_t REPLACE_CHECK_BYTES = 1 << 20;
 static bool FindNeedles(ExpressionState& state, const string_t& haystack,
                         const string_t& needle,
                         const re2::LiteralFinder& finder,
-                        std::vector<idx_t>& positions) {
+                        irs::TrackedVector<idx_t>& positions) {
   auto input_haystack = const_uchar_ptr_cast(haystack.GetData());
   auto size_haystack = haystack.GetSize();
   auto input_needle = const_uchar_ptr_cast(needle.GetData());
@@ -83,7 +84,7 @@ static void ReplaceFunction(DataChunk& args, ExpressionState& state,
   const auto& thread_vector = args.data[2];
 
   NeedleFinder finders{needle_vector};
-  std::vector<idx_t> positions;
+  irs::TrackedVector<idx_t> positions;
   TernaryExecutor::Execute<string_t, string_t, string_t, string_t>(
     haystack_vector, needle_vector, thread_vector, result,
     [&](const string_t& input_string, const string_t& needle_string,

@@ -22,8 +22,8 @@
 
 #include <cstddef>
 #include <span>
-#include <vector>
 
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::ordering {
@@ -71,10 +71,10 @@ size_t RankSamples(std::span<Sample<Item>> samples, Less less) {
 }
 
 template<typename Item, typename Less>
-std::vector<Border<Item>> ChooseBorders(std::span<Sample<Item>> samples,
-                                        size_t parts, Less less) {
+TrackedVector<Border<Item>> ChooseBorders(std::span<Sample<Item>> samples,
+                                          size_t parts, Less less) {
   const size_t total = RankSamples(samples, less);
-  std::vector<Border<Item>> borders;
+  TrackedVector<Border<Item>> borders;
   borders.reserve(parts);
   for (const Sample<Item>& sample : samples) {
     const size_t part = sample.before * parts / total;

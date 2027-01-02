@@ -57,8 +57,8 @@ struct Result {
   double weight = 0;
 };
 
-inline Result Enumerate(const std::vector<std::vector<uint32_t>>& slots,
-                        const std::vector<Gap>& gaps, uint32_t max_width = 0) {
+inline Result Enumerate(const auto& slots, const std::vector<Gap>& gaps,
+                        uint32_t max_width = 0) {
   Result res;
   const size_t n = slots.size();
   absl::btree_set<Span> all;

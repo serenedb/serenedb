@@ -73,7 +73,7 @@ struct PlannedFile {
 
 struct PlannedTask {
   PlannedFile data;
-  std::vector<size_t> deletes;
+  irs::TrackedVector<size_t> deletes;
 };
 
 template<typename... Parts>
@@ -85,7 +85,7 @@ template<typename... Parts>
 std::string NewKey() { return UUID::ToString(UUID::GenerateRandomUUID()); }
 
 void Take(const std::optional<CountMap>& counts,
-          irs::containers::FlatHashMap<int32_t, int64_t>& into) {
+          irs::TrackedFlatHashMap<int32_t, int64_t>& into) {
   if (!counts || !counts->keys || !counts->values) {
     return;
   }
@@ -101,7 +101,7 @@ void Take(const std::optional<CountMap>& counts,
 
 void Take(const std::optional<ValueMap>& bounds,
           const IcebergTableMetadata& metadata,
-          irs::containers::FlatHashMap<int32_t, Value>& into) {
+          irs::TrackedFlatHashMap<int32_t, Value>& into) {
   if (!bounds || !bounds->keys || !bounds->values) {
     return;
   }
@@ -153,7 +153,8 @@ PlannedFile FileOf(const ContentFile& planned,
   file.file_size_in_bytes = planned.file_size_in_bytes;
   file.sort_order_id = planned.sort_order_id;
   if (planned.split_offsets) {
-    file.split_offsets = *planned.split_offsets;
+    file.split_offsets.assign(planned.split_offsets->begin(),
+                              planned.split_offsets->end());
   }
   const auto spec = metadata.partition_specs.find(planned.spec_id);
   if (spec == metadata.partition_specs.end()) {
@@ -349,10 +350,10 @@ class Planning final {
     }
   }
 
-  std::vector<IcebergManifestListEntry> Manifests(
-    std::vector<PlannedFile> files, IcebergManifestContentType content,
+  irs::TrackedVector<IcebergManifestListEntry> Manifests(
+    irs::TrackedVector<PlannedFile> files, IcebergManifestContentType content,
     sequence_number_t sequence_number) const {
-    absl::btree_map<int32_t, std::vector<IcebergManifestEntry>> by_spec;
+    absl::btree_map<int32_t, irs::TrackedVector<IcebergManifestEntry>> by_spec;
     for (auto& planned : files) {
       auto& entry = by_spec[planned.spec].emplace_back();
       entry.status = IcebergManifestEntryStatusType::EXISTING;
@@ -361,7 +362,7 @@ class Planning final {
       entry.data_file = std::move(planned.file);
     }
     auto& file_system = FileSystem::GetFileSystem(_call.session);
-    std::vector<IcebergManifestListEntry> manifests;
+    irs::TrackedVector<IcebergManifestListEntry> manifests;
     manifests.reserve(by_spec.size());
     int64_t next_row_id = 0;
     for (auto& [spec, entries] : by_spec) {
@@ -376,7 +377,7 @@ class Planning final {
   }
 
   IcebergServerSideScanPlan Finish() {
-    std::vector<PlannedFile> data;
+    irs::TrackedVector<PlannedFile> data;
     data.reserve(_tasks.size());
     for (auto& task : _tasks) {
       const auto& path = task.data.file.file_path;
@@ -428,10 +429,10 @@ class Planning final {
   const std::string _path;
   std::string _plan;
   std::optional<absl::Duration> _poll_after;
-  std::vector<PlannedTask> _tasks;
-  std::vector<PlannedFile> _deletes;
-  irs::containers::FlatHashSet<std::string> _known;
-  std::vector<std::string> _more;
+  irs::TrackedVector<PlannedTask> _tasks;
+  irs::TrackedVector<PlannedFile> _deletes;
+  irs::TrackedFlatHashSet<std::string> _known;
+  irs::TrackedVector<std::string> _more;
   IcebergServerSideScanPlan _result;
 };
 

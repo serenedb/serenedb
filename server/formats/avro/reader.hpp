@@ -24,6 +24,7 @@
 
 #include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/utils/icu/utf8_validation.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -170,8 +171,8 @@ class AvroReaderGlobal {
 
  private:
   absl::Mutex chain_lock;
-  std::vector<idx_t> chain_first;
-  std::vector<idx_t> chain_end;
+  irs::TrackedVector<idx_t> chain_first;
+  irs::TrackedVector<idx_t> chain_end;
   idx_t chain_finished = 0;
 };
 
@@ -246,10 +247,10 @@ class AvroReader {
   const char* block_end = nullptr;
   std::shared_ptr<RowBytes> block_bytes;
   std::unique_ptr<RowLookup> row_lookup;
-  std::vector<std::shared_ptr<RowBytes>> pins;
-  std::vector<std::shared_ptr<RowBytes>> pool;
+  irs::TrackedVector<std::shared_ptr<RowBytes>> pins;
+  irs::TrackedVector<std::shared_ptr<RowBytes>> pool;
   std::vector<AvroTarget> targets;
-  std::vector<const char*> positions;
+  irs::TrackedVector<const char*> positions;
   const char* row_ends[STANDARD_VECTOR_SIZE];
   int64_t identities[STANDARD_VECTOR_SIZE];
 };

@@ -26,6 +26,7 @@
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "server/remote/iceberg/catalog/rest.hpp"
 #include "server/remote/iceberg/metadata/file_identity.hpp"
 #include "server/remote/iceberg/metadata/manifest_list.hpp"
@@ -37,10 +38,10 @@
 namespace duckdb {
 
 struct IcebergServerSideScanPlan {
-  std::vector<IcebergManifestListEntry> data_manifests;
-  std::vector<IcebergManifestListEntry> delete_manifests;
-  irs::containers::FlatHashMap<
-    std::string, irs::containers::FlatHashSet<IcebergFileIdentity>>
+  irs::TrackedVector<IcebergManifestListEntry> data_manifests;
+  irs::TrackedVector<IcebergManifestListEntry> delete_manifests;
+  irs::TrackedFlatHashMap<std::string,
+                          irs::TrackedFlatHashSet<IcebergFileIdentity>>
     delete_files_by_data_file;
   std::vector<rest_api_objects::StorageCredential> storage_credentials;
 };

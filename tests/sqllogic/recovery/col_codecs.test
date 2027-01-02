@@ -253,7 +253,7 @@ SET threads = 1;
 
 
 statement ok
-CREATE TEMP TABLE cc_cache AS SELECT memory_usage_bytes AS bytes FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+CREATE TEMP TABLE cc_cache AS SELECT sum(memory_usage_bytes) AS bytes FROM sdb_memory() WHERE tag IN ('OBJECT_CACHE', 'ALLOCATOR');
 
 
 query
@@ -264,7 +264,7 @@ slices
 
 
 query
-SELECT memory_usage_bytes - (SELECT bytes FROM cc_cache) > 1000000 AS cached FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+SELECT sum(memory_usage_bytes) - (SELECT bytes FROM cc_cache) > 1000000 AS cached FROM sdb_memory() WHERE tag IN ('OBJECT_CACHE', 'ALLOCATOR');
 ----
 cached
 f
@@ -278,7 +278,7 @@ slices
 
 
 query
-SELECT memory_usage_bytes - (SELECT bytes FROM cc_cache) > 1000000 AS cached FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+SELECT sum(memory_usage_bytes) - (SELECT bytes FROM cc_cache) > 1000000 AS cached FROM sdb_memory() WHERE tag IN ('OBJECT_CACHE', 'ALLOCATOR');
 ----
 cached
 t

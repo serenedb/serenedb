@@ -55,3 +55,20 @@ SELECT k, count(*), string_agg(s, ',') FROM t WHERE k IS NULL OR k = 199998 GROU
 ----
 NULL	1	null_row_with_a_long_payload
 199998	1	199998_long_string_payload
+
+statement ok
+CREATE TABLE hits AS
+SELECT CASE WHEN i % 8192 = 0 THEN 109999 ELSE i % 8192 END AS region,
+       (i // 8192) % 17 AS visitor
+FROM range(8192 * 128) t(i)
+
+query
+EXPLAIN SELECT region, count(DISTINCT visitor) FROM hits GROUP BY region
+----
+physical_plan	<REGEX>:.*PERFECT_HASH_GROUP_BY.*
+
+query
+SELECT count(*), min(visitors), max(visitors)
+FROM (SELECT region, count(DISTINCT visitor) AS visitors FROM hits GROUP BY region) counts
+----
+8192	17	17

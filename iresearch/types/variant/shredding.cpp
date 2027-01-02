@@ -16,6 +16,8 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
@@ -89,9 +91,8 @@ void VariantShredding::WriteTypedObjectValues(
   [[maybe_unused]] auto& validity = FlatVector::ValidityMutable(result);
 
   //! Collect the nested data for the objects
-  const auto owned_nested_data =
-    std::make_unique_for_overwrite<VariantNestedData[]>(count);
-  std::span nested_data(owned_nested_data.get(), count);
+  irs::ScratchVector<VariantNestedData> owned_nested_data(count);
+  std::span nested_data(owned_nested_data.data(), count);
 
   for (idx_t i = 0; i < count; i++) {
     //! When we're shredding an object, the top-level struct of it should always
@@ -181,7 +182,7 @@ void VariantShredding::WriteTypedArrayValues(
   UnifiedVariantVectorData& variant, Vector& result, const SelectionVector& sel,
   const SelectionVector& value_index_sel, const SelectionVector& result_sel,
   idx_t count) {
-  auto nested_data = std::make_unique_for_overwrite<VariantNestedData[]>(count);
+  irs::ScratchVector<VariantNestedData> nested_data(count);
 
   auto list_data = FlatVector::ScatterWriter<list_entry_t>(result);
   idx_t total_offset = 0;
@@ -303,6 +304,16 @@ bool VariantShreddingState::DecimalIsShredded(
   return type.InternalType() == decimal.GetPhysicalType() &&
          decimal.scale == DecimalType::GetScale(type) &&
          decimal.width <= DecimalType::GetWidth(type);
+}
+
+void VariantShreddingState::AppendUnshreddedChildren(
+  const PlainVariantObject& object,
+  irs::TrackedVector<uint32_t>& children) const {
+  for (uint32_t i = 0; i < object.size(); ++i) {
+    if (!shredded_fields.contains(object.Key(i).AsView())) {
+      children.push_back(i);
+    }
+  }
 }
 
 void VariantShreddingState::SetShredded(uint32_t row, uint32_t values_index,

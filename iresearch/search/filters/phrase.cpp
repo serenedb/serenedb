@@ -59,6 +59,7 @@
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
@@ -100,7 +101,7 @@ struct TopTermsVisitor final : FilterVisitor {
   }
 
   field_visitor ToVisitor() {
-    std::vector<TopTerm<score_t>> terms;
+    TrackedVector<TopTerm<score_t>> terms;
     _impl.Visit(
       [&](TopTerm<score_t>& term) { terms.push_back(std::move(term)); });
     absl::c_sort(terms,
@@ -321,7 +322,7 @@ class PhraseTermVisitor final : public FilterVisitor,
   }
 
   void Reset(ExpandedSlotsCollector::Terms* expanded,
-             std::vector<bstring>* visited_terms) noexcept {
+             TrackedVector<TrackedBytes>* visited_terms) noexcept {
     _terms = nullptr;
     _expanded = expanded;
     _visited_terms = visited_terms;
@@ -332,7 +333,7 @@ class PhraseTermVisitor final : public FilterVisitor,
  private:
   PhraseState& _state;
   ExpandedSlotsCollector::Terms* _expanded = nullptr;
-  std::vector<bstring>* _visited_terms = nullptr;
+  TrackedVector<TrackedBytes>* _visited_terms = nullptr;
   TermIterator* _terms = nullptr;
   bool _boosted;
   bool _has_boosts = false;
@@ -372,7 +373,7 @@ QueryBuilder::ptr MakeTokenPhraseQuery(
   const SegmentView& segment, const PrepareContext& ctx,
   const TermReader& reader, const PhraseState& state,
   const ByPhraseOptions& options, const ColumnReader& column,
-  std::vector<std::vector<bstring>> part_terms) {
+  TrackedVector<TrackedVector<TrackedBytes>> part_terms) {
   SDB_ASSERT(state.Slots() == options.size());
   const bool covered = absl::c_any_of(options, [](const auto& info) {
     return std::holds_alternative<ShingleOptions>(info.part);
@@ -398,8 +399,8 @@ QueryBuilder::ptr MakeTokenPhraseQuery(
         builder.AddTerm(&reader, state.metas[begin], kNoBoost, Occur::Must, {});
       }
     } else {
-      auto terms = std::make_unique<MultiTermQuery>(segment, kNoBoost,
-                                                    ScoreMergeType::Noop);
+      auto terms = std::make_unique<MultiTermQuery>(
+        segment, kNoBoost, ScoreMergeType::Noop, ctx.memory);
       terms->State().Prepare(&reader);
       for (auto i = begin; i != end; ++i) {
         terms->State().Push(state.metas[i], kNoBoost);
@@ -427,7 +428,11 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
                       : nullptr;
   const auto is_ord_empty = !collector || !collector->GetScorer();
 
-  PhraseState state;
+  PhraseState state{
+    {.metas{ctx.memory}, .positions{ctx.memory}},
+    TrackedVector<score_t>(ctx.memory),
+    TrackedVector<uint32_t>(ctx.memory),
+  };
   const auto* reader = segment.Field(field, dict);
   state.reader = reader;
   const ColumnReader* column = nullptr;
@@ -449,7 +454,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
   std::vector<field_visitor> expand_visitors;
   std::vector<field_visitor*> all_terms_visitors;
   std::vector<TopTermsVisitor> top_terms_visitors;
-  std::vector<std::vector<bstring>> part_terms;
+  TrackedVector<TrackedVector<TrackedBytes>> part_terms;
   if (counts.expanded != 0) {
     expand_visitors.reserve(counts.expanded);
     const GetVisitor get{options.word_separator()};

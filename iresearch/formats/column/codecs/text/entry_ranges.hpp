@@ -23,7 +23,8 @@
 #include <compare>
 #include <cstdint>
 #include <span>
-#include <vector>
+
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::codecs::text {
 
@@ -34,7 +35,7 @@ struct EntryRange {
   auto operator<=>(const EntryRange&) const noexcept = default;
 };
 
-using EntryRanges = std::vector<EntryRange>;
+using EntryRanges = TrackedVector<EntryRange>;
 
 EntryRanges Normalize(EntryRanges ranges);
 

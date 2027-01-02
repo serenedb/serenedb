@@ -14,6 +14,7 @@
 #include <span>
 
 #include "iresearch/types/statistics/hyperloglog.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
@@ -55,8 +56,8 @@ class RecursiveCTEPartialKeyIndex {
   DataChunk partial_keys;
   DataChunk selected_keys;
   Vector hashes;
-  std::vector<idx_t> heads;
-  std::vector<Entry> entries;
+  irs::TrackedVector<idx_t> heads;
+  irs::TrackedVector<Entry> entries;
 };
 
 //! The source state of a recursive CTE - tracks the rows emitted to estimate

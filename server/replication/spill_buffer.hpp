@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace sdb::replication {
 
@@ -66,7 +67,7 @@ class SpillBuffer {
   };
 
   duckdb::BufferManager& _buffers;
-  std::vector<Block> _blocks;
+  irs::TrackedVector<Block> _blocks;
   duckdb::BufferHandle _tail;
   size_t _size = 0;
 };

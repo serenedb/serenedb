@@ -36,6 +36,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
@@ -68,7 +69,7 @@ struct Range {
 };
 
 template<typename T>
-using Multirange = std::vector<Range<T>>;
+using Multirange = irs::TrackedVector<Range<T>>;
 
 struct Int4Range {
   using Element = int32_t;

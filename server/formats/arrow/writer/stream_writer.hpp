@@ -16,6 +16,7 @@
 #include <span>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/formats/arrow/writer/column_data_collection_serializer.hpp"
 #include "server/function/copy_function.hpp"
 
@@ -73,7 +74,7 @@ struct ArrowStreamWriter {
   bool size_metadata;
   absl::Mutex lock;
   std::unique_ptr<CopyFileWriter> file;
-  std::vector<ArrowIpcBlock> blocks;
+  irs::TrackedVector<ArrowIpcBlock> blocks;
   idx_t schema_message_size = 0;
   //! The record batch totals SIZE_METADATA writes and RETURN_STATS reports
   ArrowBatchStats batch_stats{};

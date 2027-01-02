@@ -30,7 +30,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/formats/column/codecs/bytes/codec.hpp"
 #include "iresearch/formats/column/codecs/frame_meta.hpp"
@@ -46,6 +45,7 @@
 #include "iresearch/utils/compression/bitpacking.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/key_columns.hpp"
 
 namespace irs::codecs::text {
@@ -67,8 +67,8 @@ struct SegmentEntries {
 struct SortScratch {
   ordering::SortBuffer<ordering::WordRow> rows;
   std::span<const ordering::WordRow> order;
-  std::vector<uint32_t> remap;
-  std::vector<duckdb::string_t> sorted;
+  TrackedVector<uint32_t> remap;
+  TrackedVector<duckdb::string_t> sorted;
 };
 
 inline size_t EntryCount(const SegmentEntries& rows) noexcept {
@@ -189,14 +189,14 @@ class SegmentRows {
   bool _ordered = false;
   uint64_t _next = 0;
 
-  std::vector<duckdb::string_t> _entries;
+  TrackedVector<duckdb::string_t> _entries;
   uint64_t _rows = 0;
   uint64_t _raw = 0;
   uint64_t _estimated_raw = 0;
   uint32_t _max_len = 0;
   uint64_t _nulls = 0;
   uint64_t _input = 0;
-  std::vector<uint32_t> _lengths;
+  TrackedVector<uint32_t> _lengths;
 };
 
 class PlainRows final : public SegmentRows {
@@ -353,7 +353,7 @@ class SortedCompressionState {
   RatioHistory* _history;
   uint32_t _target;
   Segment* _out = nullptr;
-  std::vector<FrameMeta> _frames;
+  TrackedVector<FrameMeta> _frames;
 };
 
 }  // namespace irs::codecs::text

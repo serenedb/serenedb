@@ -81,7 +81,7 @@ class ArrowFile {
   void LoadIndex(IPCFileStreamReader& reader);
   void StartScan(ClientContext& context, ArrowFileLocalState& lstate);
   static void FinishClaim(ArrowFileLocalState& lstate);
-  const std::vector<idx_t>& BatchStarts();
+  const irs::TrackedVector<idx_t>& BatchStarts();
   void PrepareLookup(ClientContext& context, ArrowFileLocalState& lstate,
                      const DataChunk& chunk);
   idx_t LookupBatch(ArrowFileLocalState& lstate,
@@ -102,18 +102,18 @@ class ArrowFile {
   std::shared_ptr<ArrowIpcDictionaries> dictionaries;
   absl::Mutex dictionary_lock;
   absl::Mutex reader_lock;
-  std::vector<ArrowIpcBlock> blocks;
-  std::vector<ArrowIpcBlock> dictionary_blocks;
-  std::vector<idx_t> block_lengths;
+  irs::TrackedVector<ArrowIpcBlock> blocks;
+  irs::TrackedVector<ArrowIpcBlock> dictionary_blocks;
+  irs::TrackedVector<idx_t> block_lengths;
   AllocatedData footer_window;
   bool indexed_stream = false;
   bool stream_claims = false;
   bool stream_done = false;
   std::atomic<bool> taken{false};
   idx_t stream_threads = 1;
-  std::vector<BlockRange> claims;
+  irs::TrackedVector<BlockRange> claims;
   bool count_without_bodies = false;
-  std::vector<idx_t> batch_starts;
+  irs::TrackedVector<idx_t> batch_starts;
   absl::Mutex batch_starts_lock;
   idx_t file_size = 0;
   std::shared_ptr<std::atomic<idx_t>> progress_offset =
@@ -141,8 +141,8 @@ struct ArrowFileLocalState : public LocalTableFunctionState {
   std::unique_ptr<LocalTableFunctionState> local_arrow_local_state;
   std::unique_ptr<TableFunctionInput> table_function_input;
   DataChunk scanned;
-  std::vector<ArrowIpcBlock> lookup_blocks;
-  std::vector<idx_t> lookup_ends;
+  irs::TrackedVector<ArrowIpcBlock> lookup_blocks;
+  irs::TrackedVector<idx_t> lookup_ends;
   SelectionVector lookup_rows;
   DataChunk lookup_chunk;
   std::unique_ptr<IPCFileStreamReader> lookup_reader;

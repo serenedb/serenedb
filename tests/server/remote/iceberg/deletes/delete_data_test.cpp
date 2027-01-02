@@ -25,6 +25,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <fstream>
 #include <memory>
 #include <set>
 #include <string>
@@ -33,9 +34,15 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/io/buffer/session_memory.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "server/remote/iceberg/deletes/data.hpp"
 #include "server/remote/iceberg/deletes/deletion_vector.hpp"
+#include "server/remote/iceberg/deletes/file.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
+#include "server/remote/iceberg/planning/delete_file_scanner.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
@@ -84,6 +91,43 @@ std::vector<idx_t> Kept(const std::set<uint64_t>& deleted, uint64_t start,
     }
   }
   return rows;
+}
+
+class IcebergDeleteLoadTest : public TestBase {};
+
+TEST_F(IcebergDeleteLoadTest, RetriesAfterASessionRefusesTheVector) {
+  const auto data = DeleteDataOf(IcebergDeleteType::DELETION_VECTOR, {1, 3});
+  const auto file = duckdb::IcebergDeletionVector::ToPuffinFile(
+    *data->invalid_rows, "data.parquet");
+  duckdb::IcebergDeleteFile descriptor;
+  descriptor.file_path = (test_dir() / "vector.puffin").string();
+  descriptor.file_format = "puffin";
+  descriptor.referenced_data_file = "data.parquet";
+  descriptor.content_offset = file.blob_offset;
+  descriptor.content_size_in_bytes = file.blob_size;
+  {
+    std::ofstream out{descriptor.file_path, std::ios::binary};
+    ASSERT_TRUE(out.write(file.bytes.data(), file.bytes.size()));
+  }
+
+  duckdb::ClientContext client;
+  duckdb::IcebergTableMetadata metadata{duckdb::IcebergTableMetadataSchemas{}};
+  metadata.iceberg_version = 3;
+  const duckdb::IcebergDeleteExecutionContext context{
+    client, irs::Runtime::Get().Files(), metadata};
+  duckdb::IcebergDeleteExecutionState state;
+  const auto scan = [&] {
+    return state.ProcessDeletes(context, "data.parquet", {&descriptor, 1});
+  };
+  auto& budget = client.memory->budget;
+  const auto limit = budget.Limit();
+  budget.SetLimit(1);
+  EXPECT_THROW(scan(), irs::OutOfMemory);
+  budget.SetLimit(limit);
+  const auto plan = scan();
+  ASSERT_NE(nullptr, plan.positional_deletes);
+  EXPECT_EQ(Filtered(*plan.positional_deletes, 0, 4),
+            (std::vector<idx_t>{0, 2}));
 }
 
 TEST(IcebergDeleteDataTest, FilterKeepsTheRowsThatAreNotDeleted) {
@@ -151,7 +195,8 @@ std::string WrittenVector(const std::set<uint64_t>& rows) {
   const auto data = DeleteDataOf(IcebergDeleteType::DELETION_VECTOR, rows);
   const auto file = duckdb::IcebergDeletionVector::ToPuffinFile(
     *data->invalid_rows, "data.parquet");
-  return file.bytes.substr(file.blob_offset, file.blob_size);
+  return std::string{
+    std::string_view{file.bytes}.substr(file.blob_offset, file.blob_size)};
 }
 
 std::string BigEndian(uint32_t value) {

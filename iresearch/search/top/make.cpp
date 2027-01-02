@@ -43,6 +43,7 @@
 #include "iresearch/search/top/constant_union_member.hpp"
 #include "iresearch/search/top/empty.hpp"
 #include "iresearch/search/top/family.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::top {
 namespace {
@@ -295,7 +296,7 @@ Root::ptr Family::Make(const MultiTermQuery& query, const Context& ctx) {
     const auto* const field = state.Reader();
     if (const auto uniformity = irs::detail::UniformityOf(*field, scorer);
         uniformity == irs::detail::Terms::Bounded) {
-      std::vector<irs::detail::PostingClause> clauses;
+      irs::TrackedVector<irs::detail::PostingClause> clauses;
       clauses.reserve(terms.size());
       for (const auto& term : terms) {
         clauses.push_back(

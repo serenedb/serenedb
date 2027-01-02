@@ -21,6 +21,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/formats/arrow/ipc/file_format.hpp"
 #include "server/formats/arrow/schema_util.hpp"
 
@@ -188,7 +189,7 @@ void ArrowStreamWriter::InitOutputFile(FileSystem& fs,
                                        const std::string& file_path) {
   file = std::make_unique<CopyFileWriter>(
     *options.client_context, fs, file_path, FileCompressionType::UNCOMPRESSED,
-    std::string(), std::nullopt, true);
+    "", std::nullopt, true);
   if (size_metadata && !file->OverwritesInPlace()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -231,7 +232,7 @@ void ArrowStreamWriter::Flush(ColumnDataCollectionSerializer& serializer) {
 
 void ArrowStreamWriter::Finalize() {
   absl::MutexLock guard(lock);
-  file->WriteFrame(ArrowIpcEncoder::EndOfStream());
+  file->WriteFrame(irs::TrackedString{ArrowIpcEncoder::EndOfStream()});
   if (file_format) {
     WriteFooter();
   }

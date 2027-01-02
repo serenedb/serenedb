@@ -29,6 +29,7 @@
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/lru_cache.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
@@ -103,8 +104,8 @@ class PersistentObjects {
 
  private:
   absl::Mutex mutex;
-  irs::containers::FlatHashMap<object_cache::Key, std::shared_ptr<Entry>,
-                               object_cache::KeyHash>
+  irs::TrackedFlatHashMap<object_cache::Key, std::shared_ptr<Entry>,
+                          object_cache::KeyHash>
     entries ABSL_GUARDED_BY(mutex);
 };
 

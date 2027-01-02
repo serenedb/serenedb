@@ -33,6 +33,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb {
 
@@ -228,7 +229,7 @@ AllocatedData AsyncWriteQueue::Merge(Request& request) {
 }
 
 void AsyncWriteQueue::Fail() noexcept {
-  std::deque<Pending> dropped;
+  irs::TrackedDeque<Pending> dropped;
   const absl::MutexLock guard(lock);
   failed = true;
   pending_bytes = 0;

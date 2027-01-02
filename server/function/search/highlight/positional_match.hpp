@@ -21,12 +21,12 @@
 #pragma once
 
 #include <memory>
-#include <vector>
 
 #include "iresearch/search/filters/ngram_similarity.hpp"
 #include "iresearch/search/filters/phrase.hpp"
 #include "iresearch/search/offsets/root.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/function/search/highlight/token_positions.hpp"
 
 namespace sdb::connector::highlight {
@@ -48,7 +48,8 @@ class PositionalMatch {
     }
   }
 
-  virtual void Append(size_t limit, std::vector<irs::offsets::Range>& hits) = 0;
+  virtual void Append(size_t limit,
+                      irs::TrackedVector<irs::offsets::Range>& hits) = 0;
 
  protected:
   explicit PositionalMatch(size_t parts) : _parts{parts} {}

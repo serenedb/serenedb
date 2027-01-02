@@ -274,7 +274,7 @@ class TermSplitTest : public ::testing::Test {
     absl::c_sort(terms);
     const auto inputs = Snapshot();
     irs::DocRemap remap;
-    std::vector<irs::SplitInput> split_inputs;
+    irs::TrackedVector<irs::SplitInput> split_inputs;
     for (const auto* input : inputs) {
       split_inputs.push_back({
         .terms = input->Field(kIdField),

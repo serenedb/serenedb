@@ -46,6 +46,9 @@ class ReadStream {
       Underflow(context, buffer, read_size);
       return;
     }
+    if (read_size == 0) {
+      return;
+    }
     memcpy(buffer, read_pos, read_size);
     read_pos += read_size;
   }

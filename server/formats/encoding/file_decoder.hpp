@@ -13,6 +13,7 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "server/formats/encoding/decode.hpp"
 
@@ -39,7 +40,7 @@ class CSVEncoder {
   bool last_buffer = false;
   uint8_t rest_size = 0;
   char rest[3];
-  std::unique_ptr<char[]> input;
+  irs::TrackedArray<char> input;
   idx_t input_capacity = 0;
   idx_t input_size = 0;
   idx_t input_pos = 0;

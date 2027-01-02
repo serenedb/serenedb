@@ -608,8 +608,8 @@ void ExternalFileCacheAppender::Abandon() {
 
 struct ExternalFileCache::PendingFetch {
   PendingFetch(std::shared_ptr<InputFile> file_p, idx_t first_block_p,
-               std::vector<optional_ptr<BlockMemory>> claimed_p, idx_t bytes_p,
-               bool awaited_p)
+               irs::TrackedVector<optional_ptr<BlockMemory>> claimed_p,
+               idx_t bytes_p, bool awaited_p)
     : file(std::move(file_p)),
       first_block(first_block_p),
       claimed(std::move(claimed_p)),
@@ -642,7 +642,7 @@ struct ExternalFileCache::PendingFetch {
 
   std::shared_ptr<InputFile> file;
   idx_t first_block;
-  std::vector<optional_ptr<BlockMemory>> claimed;
+  irs::TrackedVector<optional_ptr<BlockMemory>> claimed;
   idx_t bytes;
   bool awaited;
   bool taken = false;
@@ -693,13 +693,13 @@ FilePin ExternalFileCache::AllocateUncached(idx_t size) {
 }
 
 void ExternalFileCache::DropBlocks(ExternalFileCacheBlocks& blocks) {
-  std::vector<std::reference_wrapper<BlockMemory>> dropped;
+  irs::TrackedVector<std::reference_wrapper<BlockMemory>> dropped;
   blocks.ForEach([&](idx_t, ExternalFileCacheSlot& slot) {
     if (auto memory = slot.exchange(nullptr, std::memory_order_seq_cst)) {
       dropped.emplace_back(*memory);
     }
   });
-  std::vector<std::shared_ptr<BlockHandle>> copies;
+  irs::TrackedVector<std::shared_ptr<BlockHandle>> copies;
   {
     absl::MutexLock guard(blocks.lock);
     copies.reserve(blocks.copies.size());
@@ -785,7 +785,7 @@ void ExternalFileCache::SweepFiles() {
     });
     return result;
   };
-  std::vector<FileRecord> forgotten;
+  irs::TrackedVector<FileRecord> forgotten;
   absl::MutexLock guard(file_lock);
   for (auto entry = files.begin(); entry != files.end();) {
     if (entry->second.blocks.use_count() == 1 &&
@@ -860,7 +860,8 @@ void ExternalFileCache::PublishWrittenFile(InputFile& file,
   // the blocks the writer created take the name of the version it published,
   // which their copies keep for later processes; a block that keeps a copy
   // already keeps it without a name
-  std::vector<std::pair<idx_t, std::reference_wrapper<BlockMemory>>> created;
+  irs::TrackedVector<std::pair<idx_t, std::reference_wrapper<BlockMemory>>>
+    created;
   file.blocks->ForEach([&](idx_t block, ExternalFileCacheSlot& slot) {
     if (const auto memory = slot.load(std::memory_order_acquire)) {
       created.emplace_back(block, *memory);
@@ -893,7 +894,7 @@ void ExternalFileCache::ForgetFile(const std::string& path) {
 
 void ExternalFileCache::ForgetDirectory(const std::string& directory) {
   const auto prefix = directory.ends_with('/') ? directory : directory + '/';
-  std::vector<FileRecord> forgotten;
+  irs::TrackedVector<FileRecord> forgotten;
   {
     absl::MutexLock guard(file_lock);
     for (auto entry = files.begin(); entry != files.end();) {
@@ -1153,7 +1154,7 @@ void ExternalFileCache::Fetch(InputFile& file, idx_t first_block,
   }
   TaskScheduler::BlockingScope blocking;
   const auto& blocks = *file.blocks;
-  std::vector<std::optional<BlockLoad>> loads(claimed.size());
+  irs::TrackedVector<std::optional<BlockLoad>> loads(claimed.size());
   for (idx_t i = first; i <= last; i++) {
     if (claimed[i]) {
       loads[i].emplace(
@@ -1164,7 +1165,7 @@ void ExternalFileCache::Fetch(InputFile& file, idx_t first_block,
   const auto end =
     std::min(file.GetSize(), blocks.BlockStart(first_block + last + 1));
   auto source = file.Source();
-  std::vector<FileReadTarget> targets;
+  irs::TrackedVector<FileReadTarget> targets;
   targets.reserve(last - first + 1);
   for (idx_t i = first; i <= last; i++) {
     const auto block_bytes = file.BlockBytes(first_block + i);
@@ -1367,9 +1368,10 @@ ExternalFileCache::RunPlan ExternalFileCache::PlanRun(InputFile& file,
   return plan;
 }
 
-std::vector<FilePin> ExternalFileCache::PinRange(InputFile& file, idx_t offset,
-                                                 idx_t size) {
-  std::vector<FilePin> result;
+irs::TrackedVector<FilePin> ExternalFileCache::PinRange(InputFile& file,
+                                                        idx_t offset,
+                                                        idx_t size) {
+  irs::TrackedVector<FilePin> result;
   const auto range = BlocksOf(*file.blocks, file.GetSize(), offset, size);
   if (range.first == range.end) {
     return result;
@@ -1383,7 +1385,7 @@ std::vector<FilePin> ExternalFileCache::PinRange(InputFile& file, idx_t offset,
       complete;
   }
   if (!complete && !file.IsUnbacked()) {
-    std::vector<RunPlan> plans;
+    irs::TrackedVector<RunPlan> plans;
     absl::Cleanup abandon = [&] {
       for (auto& plan : plans) {
         ReleaseClaims(plan.claimed);
@@ -1413,9 +1415,9 @@ std::vector<FilePin> ExternalFileCache::PinRange(InputFile& file, idx_t offset,
   return result;
 }
 
-std::vector<FilePin> ExternalFileCache::PinRangeOfWhole(InputFile& file,
-                                                        idx_t offset,
-                                                        idx_t size) {
+irs::TrackedVector<FilePin> ExternalFileCache::PinRangeOfWhole(InputFile& file,
+                                                               idx_t offset,
+                                                               idx_t size) {
   auto pins = TryPinRange(file, offset, size);
   if (!pins.empty()) {
     return pins;
@@ -1475,8 +1477,8 @@ struct ConcurrentFetch {
   }
 
   std::shared_ptr<InputFile> file;
-  std::vector<std::vector<optional_ptr<BlockMemory>>> claimed;
-  std::vector<FilePin> pins;
+  irs::TrackedVector<irs::TrackedVector<optional_ptr<BlockMemory>>> claimed;
+  irs::TrackedVector<FilePin> pins;
   TaskExecutor executor;
 };
 
@@ -1554,9 +1556,10 @@ void ExternalFileCache::FetchConcurrently(InputFile& file,
   }
 }
 
-std::vector<FilePin> ExternalFileCache::TryPinRange(InputFile& file,
-                                                    idx_t offset, idx_t size) {
-  std::vector<FilePin> result;
+irs::TrackedVector<FilePin> ExternalFileCache::TryPinRange(InputFile& file,
+                                                           idx_t offset,
+                                                           idx_t size) {
+  irs::TrackedVector<FilePin> result;
   const auto range = BlocksOf(*file.blocks, file.GetSize(), offset, size);
   result.reserve(range.end - range.first);
   for (auto block = range.first; block < range.end; block++) {
@@ -1765,7 +1768,7 @@ void ExternalFileCache::ReadInto(InputFile& file, idx_t offset,
 
 void ExternalFileCache::ScheduleFetch(
   InputFile& file, idx_t first_block,
-  std::vector<optional_ptr<BlockMemory>> claimed, bool awaited) {
+  irs::TrackedVector<optional_ptr<BlockMemory>> claimed, bool awaited) {
   idx_t handed = 0;
   absl::Cleanup abandon = [&] {
     ReleaseClaims(std::span(claimed).subspan(handed));
@@ -1780,12 +1783,12 @@ void ExternalFileCache::ScheduleFetch(
   }
   // the tasks keep the file open
   const auto held = file.shared_from_this();
-  std::vector<std::shared_ptr<PendingFetch>> fetches;
+  irs::TrackedVector<std::shared_ptr<PendingFetch>> fetches;
   ForEachPiece(claimed.size(), PieceBlocks(file),
                [&](idx_t offset, idx_t count) {
                  const auto piece_first = first_block + offset;
                  const auto range = std::span(claimed).subspan(offset, count);
-                 std::vector<optional_ptr<BlockMemory>> piece_claimed(
+                 irs::TrackedVector<optional_ptr<BlockMemory>> piece_claimed(
                    range.begin(), range.end());
                  idx_t bytes = 0;
                  for (idx_t i = 0; i < count; i++) {
@@ -1848,7 +1851,7 @@ void ExternalFileCache::SetEnabled(bool enabled_p) {
   if (!enabled.exchange(enabled_p) || enabled_p) {
     return;
   }
-  std::vector<std::shared_ptr<ExternalFileCacheBlocks>> versions;
+  irs::TrackedVector<std::shared_ptr<ExternalFileCacheBlocks>> versions;
   {
     absl::MutexLock guard(file_lock);
     for (auto& file : files) {
@@ -1883,7 +1886,7 @@ std::vector<CachedFileInformation> ExternalFileCache::GetCachedFileInformation()
     idx_t size;
     std::shared_ptr<ExternalFileCacheBlocks> blocks;
   };
-  std::vector<Named> named;
+  irs::TrackedVector<Named> named;
   {
     absl::MutexLock guard(file_lock);
     for (auto& file : files) {

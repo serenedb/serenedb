@@ -26,14 +26,15 @@
 #include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
 struct TermReader;
 
 struct PostingsState {
-  std::vector<PostingMeta> metas;
-  std::vector<PostingPositions> positions;
+  TrackedVector<PostingMeta> metas;
+  TrackedVector<PostingPositions> positions;
   const TermReader* reader{};
   detail::PhraseHandles handles;
 };
@@ -50,8 +51,8 @@ struct PhraseState : PostingsState {
     return metas.size() == Slots() && boosts.empty();
   }
 
-  std::vector<score_t> boosts;
-  std::vector<uint32_t> offsets;
+  TrackedVector<score_t> boosts;
+  TrackedVector<uint32_t> offsets;
 };
 
 static_assert(std::is_nothrow_move_constructible_v<NGramState>);

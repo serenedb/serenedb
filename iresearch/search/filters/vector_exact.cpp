@@ -26,6 +26,7 @@
 #include "iresearch/search/filters/vector_options.hpp"
 #include "iresearch/search/queries/vector_exact.hpp"
 #include "iresearch/search/scorers/collectors.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
@@ -71,7 +72,8 @@ QueryBuilder::ptr PrepareExactVectors(
   }
   auto built = std::make_unique<ExactVectorQuery>(
     segment, column, segment.Base().Reader(),
-    std::vector<float>{query.begin(), query.end()}, metric, ctx.boost * boost,
+    TrackedVector<float>{query.begin(), query.end(), ctx.memory}, metric,
+    ctx.boost * boost,
     PrefilterOf(std::move(inner), index_part, has_column_part, segment, ctx),
     std::move(codes), threshold, inclusive, entries);
   built->SetStats(ctx.Record());

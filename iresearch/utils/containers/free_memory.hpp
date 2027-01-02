@@ -24,7 +24,7 @@ namespace irs::containers {
 
 template<typename Container>
 void FreeMemory(Container& container) {
-  container = Container{};
+  container = Container(container.get_allocator());
 }
 
 }  // namespace irs::containers

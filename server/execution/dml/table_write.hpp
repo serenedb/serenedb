@@ -30,6 +30,7 @@
 #include "iresearch/index/docs_mask/doc_removal.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/catalog/definition.hpp"
@@ -83,7 +84,7 @@ class RemovedRows final {
  private:
   std::optional<RowPositionDeduplicator> _once;
   duckdb::optional_ptr<RowPositionDeduplicator> _of_statement;
-  std::vector<irs::DocRemovalBuilder> _positions;
+  irs::TrackedVector<irs::DocRemovalBuilder> _positions;
 };
 
 struct TableWriteState : duckdb::GlobalSinkState {

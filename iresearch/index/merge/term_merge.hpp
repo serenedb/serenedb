@@ -27,9 +27,9 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
-#include <vector>
 
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/loser_tree.hpp"
 #include "iresearch/utils/string/string.hpp"
 
@@ -77,7 +77,7 @@ class TermMerge {
     return _leaves[LeafOf(_tree.Winner())].term;
   }
 
-  void InputsOfLeast(std::vector<size_t>& inputs) const {
+  void InputsOfLeast(TrackedVector<size_t>& inputs) const {
     const Head least = _tree.Winner();
     inputs.clear();
     _tree.VisitTies(
@@ -123,7 +123,7 @@ class TermMerge {
   }
 
   struct Before {
-    const std::vector<Leaf>* leaves;
+    const TrackedVector<Leaf>* leaves;
 
     bool operator()(Head lhs, Head rhs) const noexcept {
       bool before = lhs < rhs;
@@ -144,7 +144,7 @@ class TermMerge {
     });
   }
 
-  std::vector<Leaf> _leaves;
+  TrackedVector<Leaf> _leaves;
   size_t _live = 0;
   ordering::LoserTree<Head, Before> _tree{Before{&_leaves}};
 };

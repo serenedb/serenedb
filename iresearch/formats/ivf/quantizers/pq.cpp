@@ -31,6 +31,7 @@
 #include "iresearch/formats/vector_distance.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/sort/keys.hpp"
@@ -69,19 +70,19 @@ struct PqStatsHeader {
   uint32_t ksub;
 };
 
-std::vector<float> SubspaceErrors(const PqCodebook& pq, const float* vecs,
-                                  size_t n) {
-  std::vector<float> out(pq.m, 0.f);
+TrackedVector<float> SubspaceErrors(const PqCodebook& pq, const float* vecs,
+                                    size_t n) {
+  TrackedVector<float> out(pq.m, 0.f);
   if (n == 0) {
     return out;
   }
-  std::vector<uint8_t> codes(n * pq.code_size);
+  TrackedVector<uint8_t> codes(n * pq.code_size);
   ComputePqCodes(pq, vecs, codes.data(), n);
-  std::vector<float> decoded(n * pq.d);
+  TrackedVector<float> decoded(n * pq.d);
   for (size_t i = 0; i < n; ++i) {
     DecodePq(pq, codes.data() + i * pq.code_size, decoded.data() + i * pq.d);
   }
-  std::vector<double> sum(pq.m, 0.0);
+  TrackedVector<double> sum(pq.m, 0.0);
   for (size_t i = 0; i < n; ++i) {
     for (size_t m = 0; m < pq.m; ++m) {
       for (size_t j = 0; j < pq.dsub; ++j) {
@@ -124,20 +125,20 @@ PqCodebook ReadPqCodebook(uint32_t d, uint32_t nbits,
   return pq;
 }
 
-std::vector<float> ReadSubspaceErrors(const PqCodebook& pq,
-                                      std::span<const byte_type> stats) {
+TrackedVector<float> ReadSubspaceErrors(const PqCodebook& pq,
+                                        std::span<const byte_type> stats) {
   const size_t offset =
     sizeof(PqStatsHeader) + pq.centroids.size() * sizeof(float);
   if (stats.size() < offset + pq.m * sizeof(float)) {
     return {};
   }
-  std::vector<float> out(pq.m);
+  TrackedVector<float> out(pq.m);
   std::memcpy(out.data(), stats.data() + offset, pq.m * sizeof(float));
   return out;
 }
 
 std::span<const float> PadPqRows(std::span<const float> rows, size_t d,
-                                 size_t ksub, std::vector<float>& padded) {
+                                 size_t ksub, TrackedVector<float>& padded) {
   const size_t n = rows.size() / d;
   if (n >= ksub) {
     return rows;
@@ -208,8 +209,8 @@ class ProductQuantizerWriter final : public QuantizerWriter {
     if (n == 0) {
       return;
     }
-    std::vector<float> kept;
-    std::vector<float> padded;
+    TrackedVector<float> kept;
+    TrackedVector<float> padded;
     const auto rows = TrainableRows({vecs, n * _d}, _d, kept);
     const auto enough = PadPqRows(rows, _d, _pq.ksub, padded);
     TrainPq(_pq, enough.data(), enough.size() / _d, _niter);
@@ -308,15 +309,15 @@ class ProductQuantizerWriter final : public QuantizerWriter {
   bool _trained = false;
   size_t _lane = 0;
   size_t _coded = 0;
-  std::vector<float> _centroid;
-  std::vector<float> _res_tile;
-  std::vector<uint8_t> _codes_tile;
+  TrackedVector<float> _centroid;
+  TrackedVector<float> _res_tile;
+  TrackedVector<uint8_t> _codes_tile;
   [[no_unique_address]] utils::Need<M == VectorMetric::L2Sqr,
                                     std::array<float, kFastScanBbs>> _norms;
   [[no_unique_address]] utils::Need<M == VectorMetric::L2Sqr,
-                                    std::vector<float>> _dec;
-  std::vector<uint8_t> _packed;
-  std::vector<float> _errors;
+                                    TrackedVector<float>> _dec;
+  TrackedVector<uint8_t> _packed;
+  TrackedVector<float> _errors;
 };
 
 template<VectorMetric M>
@@ -341,7 +342,7 @@ class ProductQuantizerStats final : public QuantizerStats {
 
  private:
   PqCodebook _pq;
-  std::vector<float> _errors;
+  TrackedVector<float> _errors;
 };
 
 template<VectorMetric M>
@@ -355,7 +356,7 @@ class ProductQuantizerCodebook final : public QuantizerCodebook {
     // query-only and precomputed once per query here.
     const PqCodebook& pq = _stats->Pq();
     const size_t ksub = pq.ksub;
-    std::vector<float> ip_table(static_cast<size_t>(pq.m) * ksub);
+    TrackedVector<float> ip_table(static_cast<size_t>(pq.m) * ksub);
     PqInnerProducts(pq, _query.data(), ip_table.data());
     _lut.Build(ip_table.data(), pq.m, ksub);
     _error_terms = MakePqErrorTerms(_stats->Errors(), _query);
@@ -379,7 +380,7 @@ class ProductQuantizerCodebook final : public QuantizerCodebook {
 
  private:
   std::shared_ptr<const ProductQuantizerStats<M>> _stats;
-  std::vector<float> _query;
+  TrackedVector<float> _query;
   PqErrorTerms _error_terms;
   FastScanLut _lut;
   [[no_unique_address]] utils::Need<M == VectorMetric::L2Sqr, float>
@@ -569,7 +570,7 @@ void InitLine(std::span<const float> sorted, uint32_t k, float* cent) {
   }
   const size_t bins = size_t{4} * k;
   const double width = (hi - lo) / static_cast<double>(bins);
-  std::vector<double> mass(bins + 1, 0.0);
+  TrackedVector<double> mass(bins + 1, 0.0);
   size_t i = 0;
   for (size_t b = 0; b < bins; ++b) {
     const double edge = lo + width * static_cast<double>(b + 1);
@@ -594,20 +595,20 @@ void InitLine(std::span<const float> sorted, uint32_t k, float* cent) {
 
 void TrainLine(const float* x, size_t n, uint32_t k, uint32_t niter,
                float* cent) {
-  std::vector<float> sorted(x, x + n);
+  TrackedVector<float> sorted(x, x + n);
   ordering::RadixSortInPlace(std::span{sorted},
                              ordering::OneWord{[](float value) {
                                return duckdb::Radix::EncodeFloat(value);
                              }});
   InitLine(sorted, k, cent);
-  std::vector<double> prefix(n + 1);
+  TrackedVector<double> prefix(n + 1);
   for (size_t i = 0; i < n; ++i) {
     prefix[i + 1] = prefix[i] + sorted[i];
   }
-  std::vector<uint32_t> by_value(k);
-  std::vector<size_t> lo(k, 0);
-  std::vector<size_t> hi(k, 0);
-  std::vector<size_t> count(k);
+  TrackedVector<uint32_t> by_value(k);
+  TrackedVector<size_t> lo(k, 0);
+  TrackedVector<size_t> hi(k, 0);
+  TrackedVector<size_t> count(k);
   for (uint32_t it = 0; it < niter; ++it) {
     absl::c_iota(by_value, 0U);
     absl::c_stable_sort(
@@ -662,15 +663,15 @@ void InitSpread(const float* x, size_t n, uint32_t dsub, uint32_t k,
                 absl::random_internal::pcg32_oneseq_engine& rng, float* cent) {
   constexpr size_t kBlock = 256;
   const size_t blocks = (n + kBlock - 1) / kBlock;
-  std::vector<float> xt(n * dsub);
+  TrackedVector<float> xt(n * dsub);
   for (size_t r = 0; r < n; ++r) {
     for (uint32_t j = 0; j < dsub; ++j) {
       xt[j * n + r] = x[r * dsub + j];
     }
   }
-  std::vector<float> near(n, std::numeric_limits<float>::max());
-  std::vector<float> dist(n);
-  std::vector<double> mass(blocks);
+  TrackedVector<float> near(n, std::numeric_limits<float>::max());
+  TrackedVector<float> dist(n);
+  TrackedVector<double> mass(blocks);
   const auto pick = [&](uint32_t c, size_t i) {
     const float* p = x + i * dsub;
     std::copy_n(p, dsub, cent + size_t{c} * dsub);
@@ -728,12 +729,12 @@ void TrainSubspace(const float* x, size_t n, uint32_t dsub, uint32_t k,
   absl::random_internal::pcg32_oneseq_engine rng{seed};
   InitSpread(x, n, dsub, k, rng, cent);
   SDB_ASSERT(k == kPq8Ksub);
-  std::vector<float> cent_t(size_t{k} * dsub);
-  std::vector<float> cnorm(k);
-  std::vector<float> dist(k);
-  std::vector<uint32_t> assign(n, k);
-  std::vector<double> sum(size_t{k} * dsub);
-  std::vector<size_t> count(k);
+  TrackedVector<float> cent_t(size_t{k} * dsub);
+  TrackedVector<float> cnorm(k);
+  TrackedVector<float> dist(k);
+  TrackedVector<uint32_t> assign(n, k);
+  TrackedVector<double> sum(size_t{k} * dsub);
+  TrackedVector<size_t> count(k);
   for (uint32_t it = 0; it < niter; ++it) {
     TransposeWithNorms(cent, dsub, cent_t.data(), cnorm.data());
     size_t moved = 0;
@@ -770,10 +771,10 @@ void TrainSubspace(const float* x, size_t n, uint32_t dsub, uint32_t k,
 }
 
 float SubspaceMse(const float* x, size_t n, uint32_t dsub, const float* cent) {
-  std::vector<float> cent_t(kPq8Ksub * dsub);
-  std::vector<float> cnorm(kPq8Ksub);
+  TrackedVector<float> cent_t(kPq8Ksub * dsub);
+  TrackedVector<float> cnorm(kPq8Ksub);
   TransposeWithNorms(cent, dsub, cent_t.data(), cnorm.data());
-  std::vector<float> dist(kPq8Ksub);
+  TrackedVector<float> dist(kPq8Ksub);
   double sum = 0.0;
   for (size_t i = 0; i < n; ++i) {
     const float* xi = x + i * dsub;
@@ -810,8 +811,8 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
       return;
     }
     const size_t ksub = _pq.ksub;
-    std::vector<float> kept;
-    std::vector<float> padded;
+    TrackedVector<float> kept;
+    TrackedVector<float> padded;
     const auto rows =
       PadPqRows(TrainableRows({vecs, n * _d}, _d, kept), _d, ksub, padded);
     vecs = rows.data();
@@ -819,7 +820,7 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
     const size_t dsub = _pq.dsub;
     _errors.assign(_pq.m, 0.f);
     parallel(_pq.m, [&](size_t m) {
-      std::vector<float> sub(n * dsub);
+      TrackedVector<float> sub(n * dsub);
       for (size_t i = 0; i < n; ++i) {
         std::copy_n(vecs + i * _d + m * dsub, dsub, sub.data() + i * dsub);
       }
@@ -956,13 +957,13 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
   uint32_t _niter;
   PqCodebook _pq;
   bool _trained = false;
-  std::vector<float> _cent_t;
-  std::vector<float> _cnorm;
-  std::vector<float> _mid;
-  std::vector<uint8_t> _order;
-  std::vector<float> _dist;
-  std::vector<uint8_t> _codes;
-  std::vector<float> _errors;
+  TrackedVector<float> _cent_t;
+  TrackedVector<float> _cnorm;
+  TrackedVector<float> _mid;
+  TrackedVector<uint8_t> _order;
+  TrackedVector<float> _dist;
+  TrackedVector<uint8_t> _codes;
+  TrackedVector<float> _errors;
 };
 
 template<VectorMetric M>
@@ -1003,10 +1004,10 @@ class ProductQuantizer8Stats final : public QuantizerStats {
 
  private:
   PqCodebook _pq;
-  std::vector<float> _errors;
-  std::vector<float> _norms;
-  std::vector<float> _cent_t;
-  std::vector<uint16_t> _cent_h;
+  TrackedVector<float> _errors;
+  TrackedVector<float> _norms;
+  TrackedVector<float> _cent_t;
+  TrackedVector<uint16_t> _cent_h;
 };
 
 template<VectorMetric M>
@@ -1077,8 +1078,8 @@ class ProductQuantizer8Codebook final : public QuantizerCodebook {
 
  private:
   std::shared_ptr<const ProductQuantizer8Stats<M>> _stats;
-  std::vector<float> _lut;
-  std::vector<float> _query;
+  TrackedVector<float> _lut;
+  TrackedVector<float> _query;
   PqErrorTerms _error_terms;
 };
 
@@ -1147,7 +1148,7 @@ class ProductQuantizer8Reader final : public QuantizerReader {
   bool SupportsPairScores() const noexcept final { return true; }
 
   bool PreparePairTerms(const byte_type* base, uint32_t record_size,
-                        uint64_t rows, std::vector<float>& terms) final {
+                        uint64_t rows, TrackedVector<float>& terms) final {
     const float* norms = _cb->StatsPtr()->CentroidNorms();
     terms.assign(rows, 0.f);
     for (uint64_t row = 0; row < rows; ++row) {
@@ -1436,7 +1437,7 @@ class ProductQuantizer8Reader final : public QuantizerReader {
   size_t _m;
   size_t _dsub;
   size_t _kernel;
-  std::vector<float> _pair_a;
+  TrackedVector<float> _pair_a;
   const uint8_t* _pair_code = nullptr;
 };
 

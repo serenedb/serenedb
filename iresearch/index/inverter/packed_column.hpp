@@ -29,6 +29,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/noncopyable.hpp"
 
 namespace irs {
@@ -227,7 +228,7 @@ class PackedU32Column : util::Noncopyable {
   }
 
   duckdb::ArenaAllocator* _arena;
-  std::vector<PackedBlock> _packed;
+  TrackedVector<PackedBlock> _packed;
   uint32_t* _staging = nullptr;
   uint32_t* _tail = nullptr;
   uint32_t* _tail_end = nullptr;

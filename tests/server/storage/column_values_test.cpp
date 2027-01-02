@@ -72,6 +72,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/vector/array.hpp"
@@ -1827,7 +1828,7 @@ TEST_F(ColumnValuesTest, CollectedBlocksNameEachSharedSymbolTableOnce) {
         std::pair<uint64_t, uint64_t>{kRgSize + 5, 2 * kRgSize + 5},
         std::pair<uint64_t, uint64_t>{kRows - 1, kRows - 1}}) {
     SCOPED_TRACE(absl::StrCat("rows ", first, "..", last));
-    std::vector<duckdb::FileRange> ranges;
+    irs::TrackedVector<duckdb::FileRange> ranges;
     const auto end = col.CollectBlocks(first, last, ranges);
     std::vector<size_t> read;
     for (size_t b = 0; b != blocks.size(); ++b) {
@@ -2164,7 +2165,7 @@ TEST_F(ColumnValuesTest, PermutedMergesGatherEveryRowThroughThePermutation) {
                        .col_reader = nullptr,
                        .alive_count = kThirdDocs},
     };
-    std::vector<uint32_t> permutation;
+    irs::TrackedVector<uint32_t> permutation;
     permutation.resize(kRows);
     std::iota(permutation.begin(), permutation.end(), uint32_t{0});
     std::shuffle(permutation.begin(), permutation.end(), std::mt19937{7});
@@ -2266,7 +2267,7 @@ TEST_F(ColumnValuesTest, MergeItemsAdvanceTheirColumnBoundedPerStep) {
   for (uint64_t row = 0; row != kRows; ++row) {
     permuted_order.Set(row, input_of(permuted_ranks[row]));
   }
-  std::vector<uint32_t> permutation;
+  irs::TrackedVector<uint32_t> permutation;
   permutation.assign(permuted_ranks.begin(), permuted_ranks.end());
   permuted_order.SetPermutation(std::move(permutation));
   while (permuted_order.FinishStep()) {

@@ -29,6 +29,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
 #include "iresearch/utils/sort/select.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
@@ -299,7 +300,7 @@ void MaterializeHits(duckdb::ClientContext& ctx, const ScanGlobalState& g,
                      RankedLocalState& l, const duckdb::DataChunk& fetched,
                      duckdb::Vector& pk, std::span<const irs::ScoreDoc> hits,
                      duckdb::DataChunk& batch,
-                     std::vector<irs::ScoreDoc>& row_hits) {
+                     irs::TrackedVector<irs::ScoreDoc>& row_hits) {
   batch.Reset();
   CopyFetched(g, fetched, batch, hits.size(), 0);
   const auto rows = l.index_source->Materialize(ctx, pk, hits.size(), batch);
@@ -321,7 +322,7 @@ void BuildAnswer(duckdb::ClientContext& ctx, ScanGlobalState& g,
   l.answer_chunk = std::make_unique<duckdb::DataChunk>();
   l.answer_chunk->Initialize(ctx, g.projected_types,
                              std::max<size_t>(1, total));
-  std::vector<irs::ScoreDoc> row_hits;
+  irs::TrackedVector<irs::ScoreDoc> row_hits;
   if (!g.needs_lookup) {
     for (uint32_t u = 0; u < t.fetch_units.size(); ++u) {
       l.answer_chunk->Append(*t.fetched[u],
@@ -387,9 +388,9 @@ void SortByAddress(std::span<irs::ScoreDoc> hits) {
     }});
 }
 
-std::vector<ScanGlobalState::TopKState::FetchUnit> FetchUnitsOf(
+irs::TrackedVector<ScanGlobalState::TopKState::FetchUnit> FetchUnitsOf(
   const ScanGlobalState& g, std::span<const irs::ScoreDoc> hits) {
-  std::vector<ScanGlobalState::TopKState::FetchUnit> units;
+  irs::TrackedVector<ScanGlobalState::TopKState::FetchUnit> units;
   for (uint32_t i = 0; i < hits.size();) {
     const auto seg = hits[i].segment_idx;
     const SegmentRowGroups groups{g.reader[seg], g.rg_size};
@@ -415,7 +416,7 @@ void PrefetchColumns(
   }
   l.EnsureHitBatcher(g);
   const auto& batcher = *l.hit_batcher;
-  std::vector<duckdb::FileRange> extents;
+  irs::TrackedVector<duckdb::FileRange> extents;
   for (size_t u = 0; u < units.size();) {
     const auto seg = units[u].seg;
     const auto& columns = g.reader[seg].Base().Reader();
@@ -482,14 +483,16 @@ void RunAnswerStages(duckdb::ClientContext& ctx, ScanGlobalState& g,
   EmitNext(l, output);
 }
 
-void InitTopKGlobal(ScanGlobalState& g, duckdb::ClientContext& /*context*/) {
+void InitTopKGlobal(ScanGlobalState& g, duckdb::ClientContext& context) {
   auto& t = g.topk;
   t.limit = *g.top_k;
   t.offset = g.top_offset;
   const auto k = static_cast<double>(*g.top_k);
   t.pool = ClampCandidates(k, k, g.view.version->LiveDocs());
-  t.hits.resize(size_t{g.workers} * t.pool);
-  t.accepted = std::make_unique<std::atomic_uint32_t[]>(g.workers);
+  t.hits = irs::TrackedVector<irs::ScoreDoc>(size_t{g.workers} * t.pool,
+                                             duckdb::Allocator::Get(context));
+  t.accepted = irs::MakeTrackedArray<std::atomic_uint32_t>(
+    g.workers, duckdb::Allocator::Get(context));
   for (uint32_t w = 0; w < g.workers; ++w) {
     t.accepted[w].store(0, std::memory_order_relaxed);
   }

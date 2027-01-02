@@ -24,6 +24,7 @@
 #include <limits>
 
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "server/storage/row_position.hpp"
 
@@ -40,13 +41,13 @@ static_assert(kPageShift <= kRowPositionDocBits);
 RowPositionDeduplicator::RowPositionDeduplicator(
   std::span<const irs::SegmentView> view)
   : _segments{static_cast<uint32_t>(view.size())},
-    _first_page{std::make_unique<uint32_t[]>(_segments + 1)} {
+    _first_page{irs::MakeTrackedArray<uint32_t>(_segments + 1)} {
   for (uint32_t segment = 0; segment != _segments; ++segment) {
     const uint32_t docs = view[segment].Docs();
     _first_page[segment + 1] =
       _first_page[segment] + ((docs + kPageLow) >> kPageShift);
   }
-  _pages = std::make_unique<std::atomic<Bitset*>[]>(_first_page[_segments]);
+  _pages = irs::MakeTrackedArray<std::atomic<Bitset*>>(_first_page[_segments]);
 }
 
 RowPositionDeduplicator::~RowPositionDeduplicator() {

@@ -26,6 +26,7 @@
 #include "iresearch/formats/vector_distance.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs::quantizers {
@@ -359,12 +360,12 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
 
   uint32_t _d;
   VectorMetric _metric;
-  std::vector<float> _rotation;
+  TrackedVector<float> _rotation;
   std::optional<PanoramaLayout> _pano;
   size_t _pending = 0;
-  std::vector<float> _stage;
-  std::vector<float> _cums;
-  std::vector<float> _codes;
+  TrackedVector<float> _stage;
+  TrackedVector<float> _cums;
+  TrackedVector<float> _codes;
 };
 
 template<VectorMetric M>
@@ -441,8 +442,8 @@ class PanoramaQuantizerCodebook final : public QuantizerCodebook {
  private:
   std::shared_ptr<const PanoramaQuantizerStats<M>> _stats;
   uint32_t _levels;
-  std::vector<float> _query;
-  std::vector<float> _cums;
+  TrackedVector<float> _query;
+  TrackedVector<float> _cums;
   std::optional<PanoramaLayout> _pano;
 };
 
@@ -539,10 +540,10 @@ class PanoramaQuantizerReader final : public QuantizerReader {
   uint32_t _levels;
   uint32_t _record_size;
   uint32_t _group_size = 1;
-  std::vector<uint32_t> _active;
-  std::vector<uint8_t> _byteset;
-  std::vector<float> _exact;
-  std::vector<float> _dots;
+  TrackedVector<uint32_t> _active;
+  TrackedVector<uint8_t> _byteset;
+  TrackedVector<float> _exact;
+  TrackedVector<float> _dots;
 };
 
 template<VectorMetric M>

@@ -126,7 +126,7 @@ struct TableFunctionFileInitInput {
   //! into what its get_partition_stats lists
   //! - in the order it reads them in. Only set for functions whose settings
   //! declare "scans_partitions"
-  optional_ptr<const std::vector<idx_t>> partitions;
+  optional_ptr<const irs::TrackedVector<idx_t>> partitions;
   optional_ptr<const ScanSamplingInfo> sampling;
 
   //! The multi-file input of an initialization - an empty one when the function
@@ -447,7 +447,7 @@ class TableFunctionFileReader : public BaseFileReader {
   }
   bool ListPartitions(ClientContext& context,
                       std::vector<PartitionStatistics>& result) override;
-  void SetPartitionsToScan(std::vector<idx_t> partitions,
+  void SetPartitionsToScan(irs::TrackedVector<idx_t> partitions,
                            std::optional<ScanSamplingInfo> sampling) override;
 
   //! Release the resources the given local state holds for the batch it scanned
@@ -534,7 +534,7 @@ class TableFunctionFileReader : public BaseFileReader {
   std::unique_ptr<TableFunctionInitInput> init_input;
   //! (Optional) The only partitions of the file that are read, in this order -
   //! see SetPartitionsToScan
-  std::unique_ptr<std::vector<idx_t>> partitions;
+  std::unique_ptr<irs::TrackedVector<idx_t>> partitions;
   std::optional<ScanSamplingInfo> sampling;
   //! The number of row groups to scan of this file that has been collected into
   //! the state of the scan

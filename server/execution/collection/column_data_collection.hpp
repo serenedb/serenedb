@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/execution/collection/column_data_collection_iterators.hpp"
 
 namespace duckdb {
@@ -189,8 +190,8 @@ class ColumnDataCollection {
   ColumnDataAllocatorType GetAllocatorType() const;
 
   //! Get a vector of the segments in this ColumnDataCollection
-  const std::vector<std::unique_ptr<ColumnDataCollectionSegment>>& GetSegments()
-    const {
+  const irs::TrackedVector<std::unique_ptr<ColumnDataCollectionSegment>>&
+  GetSegments() const {
     return segments;
   }
 
@@ -212,7 +213,7 @@ class ColumnDataCollection {
   //! The number of entries stored in the column data collection
   idx_t count;
   //! The data segments of the column data collection
-  std::vector<std::unique_ptr<ColumnDataCollectionSegment>> segments;
+  irs::TrackedVector<std::unique_ptr<ColumnDataCollectionSegment>> segments;
   //! The set of copy functions
   std::vector<ColumnDataCopyFunction> copy_functions;
   //! When the column data collection is marked as finished - new tuples can no
@@ -245,32 +246,33 @@ class ColumnDataRowCollection {
     return rows.size();
   }
 
-  std::vector<ColumnDataRow>::iterator begin() {  // NOLINT: match stl API
+  irs::TrackedVector<ColumnDataRow>::iterator
+  begin() {  // NOLINT: match stl API
     return rows.begin();
   }
-  std::vector<ColumnDataRow>::iterator end() {  // NOLINT: match stl API
+  irs::TrackedVector<ColumnDataRow>::iterator end() {  // NOLINT: match stl API
     return rows.end();
   }
-  std::vector<ColumnDataRow>::const_iterator cbegin()
+  irs::TrackedVector<ColumnDataRow>::const_iterator cbegin()
     const {  // NOLINT: match stl API
     return rows.cbegin();
   }
-  std::vector<ColumnDataRow>::const_iterator cend()
+  irs::TrackedVector<ColumnDataRow>::const_iterator cend()
     const {  // NOLINT: match stl API
     return rows.cend();
   }
-  std::vector<ColumnDataRow>::const_iterator begin()
+  irs::TrackedVector<ColumnDataRow>::const_iterator begin()
     const {  // NOLINT: match stl API
     return rows.begin();
   }
-  std::vector<ColumnDataRow>::const_iterator end()
+  irs::TrackedVector<ColumnDataRow>::const_iterator end()
     const {  // NOLINT: match stl API
     return rows.end();
   }
 
  private:
-  std::vector<ColumnDataRow> rows;
-  std::vector<std::unique_ptr<DataChunk>> chunks;
+  irs::TrackedVector<ColumnDataRow> rows;
+  irs::TrackedVector<std::unique_ptr<DataChunk>> chunks;
   ColumnDataScanState scan_state;
 };
 

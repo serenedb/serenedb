@@ -327,13 +327,7 @@ void LikeMatchPatterns(LikeLocalState& lstate, const Vector& strings,
 }
 
 struct ILikeBuffer {
-  char* Reserve(idx_t size) {
-    if (size > capacity) {
-      data = std::make_unique_for_overwrite<char[]>(size);
-      capacity = size;
-    }
-    return data.get();
-  }
+  char* Reserve(idx_t size) { return irs::RoomFor(data, size); }
 
   string_t Lower(const string_t& input) {
     auto result =
@@ -343,8 +337,7 @@ struct ILikeBuffer {
     return string_t(result, UnsafeNumericCast<uint32_t>(lower_size));
   }
 
-  std::unique_ptr<char[]> data;
-  idx_t capacity = 0;
+  irs::ScratchVector<char> data;
 };
 
 bool HasNonAsciiLoweringToAscii(const char* data, idx_t size) {

@@ -23,6 +23,7 @@
 #include <bit>
 #include <limits>
 
+#include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/gather.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -165,7 +166,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
 
 void HitBatcher::CollectBlocks(const irs::SegmentReader& columns,
                                uint64_t first, uint64_t last,
-                               std::vector<duckdb::FileRange>& out) const {
+                               TrackedVector<duckdb::FileRange>& out) const {
   const auto collect = [&](irs::field_id id) {
     if (const auto* column = columns.Column(id)) {
       column->CollectBlocks(first, last, out);
@@ -395,10 +396,13 @@ void HitBatcher::MaterializeColumn(Column& c, uint64_t anchor,
     return;
   }
   SDB_ASSERT(!dense || (at == 0 && span <= STANDARD_VECTOR_SIZE));
-  if (!dense && column_internal::FetchSparse(
-                  c.point, *_col_reader, *c.reader,
-                  std::span<const irs::doc_id_t>{&_docs[first], hits}, span,
-                  out, at, c.state->column)) {
+  const bool use_scan = !c.point && at + hits < codecs::kSparseRows &&
+                        anchor + span <= c.reader->RowCount();
+  if (!dense && !use_scan &&
+      column_internal::FetchSparse(
+        c.point, *_col_reader, *c.reader,
+        std::span<const irs::doc_id_t>{&_docs[first], hits}, span, out, at,
+        c.state->column)) {
     return;
   }
   column_internal::GatherSelected(*c.reader, *c.state, anchor, _sel, hits, span,

@@ -22,7 +22,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <vector>
+
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::codecs::text {
 
@@ -55,7 +56,7 @@ class DedupScratch {
     uint32_t local = 0;
   };
 
-  std::vector<Slot> _slots;
+  TrackedVector<Slot> _slots;
   uint32_t _epoch = 0;
 };
 

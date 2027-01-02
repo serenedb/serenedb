@@ -27,6 +27,7 @@
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/index/inverter/columnar_flush.hpp"
 #include "iresearch/index/inverter/columnar_readers.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
 
@@ -39,7 +40,7 @@ bool HasTerms(const FieldInverter* field) noexcept {
 
 std::span<const doc_id_t> SlotDocs(std::span<const doc_id_t> docs,
                                    const DocOrder& order,
-                                   std::vector<doc_id_t>& remapped) {
+                                   TrackedVector<doc_id_t>& remapped) {
   if (order.Empty()) {
     return docs;
   }
@@ -101,7 +102,7 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
   ScatterScratch scratch;
   ScatteredField scattered{_allocator, scratch};
   ColumnarTermReader terms;
-  std::vector<doc_id_t> slot_docs;
+  TrackedVector<doc_id_t> slot_docs;
 
   fw.prepare(state, keyed_dicts);
   for (const auto* item : sorted) {

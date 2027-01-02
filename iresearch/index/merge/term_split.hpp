@@ -29,7 +29,6 @@
 #include <optional>
 #include <span>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/norm/segment_reader.hpp"
@@ -46,6 +45,7 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/string.hpp"
 
 namespace irs {
@@ -82,8 +82,9 @@ class SplitDict {
 
   static constexpr uint64_t kSamplesPerPart = 64;
 
-  SplitDict(DictKey key, FieldProperties props, std::vector<SplitInput> inputs,
-            size_t parts, const Target& target, const MergeProgress& progress);
+  SplitDict(DictKey key, FieldProperties props,
+            TrackedVector<SplitInput> inputs, size_t parts,
+            const Target& target, const MergeProgress& progress);
   ~SplitDict();
 
   SplitDict(const SplitDict&) = delete;
@@ -126,7 +127,7 @@ class SplitDict {
 
  private:
   struct KeySample {
-    bstring key;
+    TrackedBytes key;
     uint64_t terms = 0;
   };
 
@@ -144,15 +145,15 @@ class SplitDict {
   DictKey _key;
   FieldMeta _meta;
   FieldProperties _props;
-  std::vector<SplitInput> _inputs;
+  TrackedVector<SplitInput> _inputs;
   size_t _wanted;
-  std::vector<std::vector<KeySample>> _samples;
-  std::vector<bstring> _cuts;
+  TrackedVector<TrackedVector<KeySample>> _samples;
+  TrackedVector<TrackedBytes> _cuts;
   Target _target;
   const MergeProgress& _progress;
   term_dict::DictFsst _fsst;
   term_dict::SplitDocs _docs;
-  std::vector<PartState> _parts;
+  TrackedVector<PartState> _parts;
   uint64_t _terms = 0;
   uint64_t _volume = 0;
   uint32_t _key_width = 0;

@@ -30,6 +30,7 @@
 #include "iresearch/io/cache/object_cache.hpp"
 #include "iresearch/io/cache/shared_object_cache.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 
 namespace irs::fast_text {
@@ -133,8 +134,8 @@ class Model final : public duckdb::ObjectCacheEntry {
 
  public:
   struct Scratch {
-    std::vector<int32_t> ids;
-    std::vector<int32_t> hashes;
+    TrackedVector<int32_t> ids;
+    TrackedVector<int32_t> hashes;
     std::string word;
     std::vector<float> hidden;
     std::vector<float> output;
@@ -187,8 +188,10 @@ class Model final : public duckdb::ObjectCacheEntry {
   int32_t Find(std::string_view word, uint32_t hash) const noexcept;
   int32_t EntryId(std::string_view token, uint32_t hash) const noexcept;
   bool IsLabel(std::string_view token, int32_t id) const noexcept;
-  void PushHash(std::vector<int32_t>& ids, int32_t id) const;
-  void AddSubwords(std::string_view word, std::vector<int32_t>& ids) const;
+  template<typename Ids>
+  void PushHash(Ids& ids, int32_t id) const;
+  template<typename Ids>
+  void AddSubwords(std::string_view word, Ids& ids) const;
   void AddUnknownSubwords(std::string_view token, Scratch& scratch) const;
   void AddToken(std::string_view token, Scratch& scratch) const;
   void AddWordNgrams(Scratch& scratch) const;

@@ -42,7 +42,7 @@ namespace manifest_file {
 void ReadChunk(DataChunk& chunk,
                const std::map<idx_t, LogicalType>& partition_field_id_to_type,
                IcebergManifestReaderInput& reader_input,
-               std::vector<IcebergManifestEntry>& result);
+               irs::TrackedVector<IcebergManifestEntry>& result);
 
 }  // namespace manifest_file
 }  // namespace duckdb

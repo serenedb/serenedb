@@ -26,7 +26,6 @@
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <vector>
 
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/term_reader.hpp"
@@ -39,6 +38,7 @@
 #include "iresearch/index/merge/term_split.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/string.hpp"
 
 namespace irs {
@@ -111,8 +111,8 @@ class CompoundTermIterator : public TermOnlyIterator {
 
   bytes_view _current_term;
   const FieldMeta* _meta{};
-  std::vector<size_t> _term_iterator_mask;
-  std::vector<TermIteratorImpl> _term_iterators;
+  TrackedVector<size_t> _term_iterator_mask;
+  TrackedVector<TermIteratorImpl> _term_iterators;
   TermMerge _merge;
   bytes_view _begin;
   bytes_view _end;
@@ -184,8 +184,8 @@ class CompoundFieldIterator final : public BasicTermReader {
 
   FieldProperties _props;
   FieldMeta _synthesized_meta;
-  std::vector<TermIteratorImpl> _field_iterator_mask;
-  std::vector<FieldIteratorImpl> _field_iterators;
+  TrackedVector<TermIteratorImpl> _field_iterator_mask;
+  TrackedVector<FieldIteratorImpl> _field_iterators;
   mutable CompoundTermIterator<Postings> _term_itr;
   ProgressTracker _progress;
   const IndexFieldOptions* _field_options;

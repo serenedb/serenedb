@@ -23,7 +23,8 @@
 #include <absl/algorithm/container.h>
 
 #include <concepts>
-#include <vector>
+
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::containers {
 
@@ -31,7 +32,7 @@ namespace irs::containers {
 //! on where the table keeps them
 template<typename Table>
 auto EntriesByKey(Table& table) {
-  std::vector<decltype(&*table.begin())> entries;
+  TrackedVector<decltype(&*table.begin())> entries;
   entries.reserve(table.size());
   for (auto& entry : table) {
     entries.push_back(&entry);

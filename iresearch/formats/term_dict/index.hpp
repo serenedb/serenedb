@@ -33,6 +33,7 @@
 #include "iresearch/io/cache/input_file_reader.hpp"
 #include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/utils/string/string.hpp"
 
@@ -155,7 +156,7 @@ class DictIndexBuilder {
   void FinishMasks(DictSections& sections) const;
 
   PrefixTrieBuilder _trie;
-  std::vector<ByteSet> _seen;
+  TrackedVector<ByteSet> _seen;
   uint64_t _terms = 0;
   bool _gated = false;
 };

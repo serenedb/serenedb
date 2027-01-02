@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/base/optimization.h>
 #include <absl/synchronization/notification.h>
 #include <absl/time/clock.h>
 
@@ -32,6 +33,8 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "iresearch/io/buffer/memory_tag.hpp"
+#include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/sort/order_type.hpp"
 #include "server/execution/index_scan/state.hpp"
@@ -140,6 +143,30 @@ SegmentRowGroups Groups(uint64_t count) {
   groups.row_group_size = 100;
   groups.docs = groups.row_group_size * count;
   return groups;
+}
+
+TEST(ScanUnits, WorkerSlotsAreChargedUntilTheScanEnds) {
+  const auto groups = Groups(kThreads);
+  const auto& pool = duckdb::BufferPool::Get();
+  constexpr auto kTag = duckdb::MemoryTag::ALLOCATOR;
+  const auto before = pool.GetTagMemory(kTag);
+  {
+    ScanUnits units;
+    units.Add(0, groups, {.begin = 0, .end = groups.docs}, {}, false, 0);
+    units.Seal(1, kThreads);
+    const ScanUnits& scan = units;
+    EXPECT_EQ(nullptr, scan.SlotOf(0));
+    const auto sealed = pool.GetTagMemory(kTag);
+    units.Slice();
+    EXPECT_GE(pool.GetTagMemory(kTag), sealed + kThreads * ABSL_CACHELINE_SIZE);
+    for (uint32_t worker = 0; worker != kThreads; ++worker) {
+      auto* slot = scan.SlotOf(worker);
+      ASSERT_NE(nullptr, slot);
+      EXPECT_EQ(0, slot->exchange(1));
+    }
+    EXPECT_EQ(nullptr, scan.SlotOf(kThreads));
+  }
+  EXPECT_EQ(before, pool.GetTagMemory(kTag));
 }
 
 TEST(ScanUnits, RunsAreCutAtRowGroupsAndClaimedInTheirOrder) {

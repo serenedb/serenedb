@@ -201,10 +201,10 @@ Value HivePartitioning::GetValue(ClientContext& context, std::string_view key,
 //    currently, only expressions that cannot be evaluated during pushdown are
 //    removed.
 void HivePartitioning::ApplyFiltersToFileList(
-  ClientContext& context, std::vector<OpenFileInfo>& files,
+  ClientContext& context, irs::TrackedVector<OpenFileInfo>& files,
   std::vector<std::unique_ptr<Expression>>& filters,
   const HivePartitioningFilterInfo& filter_info, MultiFilePushdownInfo& info) {
-  std::vector<OpenFileInfo> pruned_files;
+  irs::TrackedVector<OpenFileInfo> pruned_files;
   std::vector<bool> have_preserved_filter(filters.size(), false);
   std::vector<std::unique_ptr<Expression>> pruned_filters;
   std::vector<bool> have_applied_filter(filters.size(), false);

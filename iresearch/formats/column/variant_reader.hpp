@@ -26,6 +26,7 @@
 
 #include "iresearch/formats/column/gather.hpp"
 #include "iresearch/formats/column/reader.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
@@ -39,7 +40,7 @@ struct VariantRgScan {
 };
 
 struct VariantScanState {
-  std::vector<VariantRgScan> rgs;
+  TrackedVector<VariantRgScan> rgs;
   uint64_t cursor = 0;
   std::unique_ptr<ColumnReader::VectorScratch> scratch;
   int8_t leaf_resolved = -1;
@@ -95,7 +96,7 @@ class VariantColumnReader final : public ColumnReader {
   }
 
   uint64_t CollectBlocks(uint64_t first, uint64_t last,
-                         std::vector<duckdb::FileRange>& out) const final;
+                         TrackedVector<duckdb::FileRange>& out) const final;
 
   BlockWindow VariantRgSpan(uint64_t row) const {
     const auto it = absl::c_upper_bound(_variant_offsets, row);
@@ -144,8 +145,8 @@ class VariantColumnReader final : public ColumnReader {
                          bool fresh) const;
   static const ColumnReader* FindShreddedLeaf(
     const ColumnReader& node, std::span<const std::string_view> path);
-  std::vector<VariantRg> _variant_rgs;
-  std::vector<uint64_t> _variant_offsets;
+  TrackedVector<VariantRg> _variant_rgs;
+  TrackedVector<uint64_t> _variant_offsets;
 };
 
 }  // namespace irs

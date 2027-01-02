@@ -1,0 +1,78 @@
+statement ok
+SET threads = 4
+
+statement ok
+SET GLOBAL memory_limit = '100MB'
+
+statement error
+SELECT len(range_agg(int8range(i * 2, i * 2 + 1))) AS n FROM range(3000000) r(i)
+----
+db error: ERROR: <slt:ignore> of size <slt:ignore>/95.3 MiB used)
+
+Possible solutions:
+* Reducing the number of threads (SET threads=X)
+* Disabling insertion-order preservation (SET preserve_insertion_order=false)
+* Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
+
+
+statement error
+SELECT count(*) AS n FROM (SELECT i % 1000 AS k, range_agg(int8range(i * 2, i * 2 + 1)) AS ranges FROM range(3000000) r(i) GROUP BY k)
+WHERE len(ranges) = 3000
+----
+db error: ERROR: <slt:ignore> of size <slt:ignore>/95.3 MiB used)
+
+Possible solutions:
+* Reducing the number of threads (SET threads=X)
+* Disabling insertion-order preservation (SET preserve_insertion_order=false)
+* Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
+
+
+statement error
+SELECT otel_increase(i::DOUBLE, to_timestamp(i)) AS increase FROM range(3000000) r(i)
+----
+db error: ERROR: <slt:ignore> of size <slt:ignore>/95.3 MiB used)
+
+Possible solutions:
+* Reducing the number of threads (SET threads=X)
+* Disabling insertion-order preservation (SET preserve_insertion_order=false)
+* Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
+
+
+statement error
+SELECT quantile_disc(md5(i::TEXT), 0.5) AS median FROM range(3000000) r(i)
+----
+db error: ERROR: <slt:ignore> of size <slt:ignore>/95.3 MiB used)
+
+Possible solutions:
+* Reducing the number of threads (SET threads=X)
+* Disabling insertion-order preservation (SET preserve_insertion_order=false)
+* Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
+
+
+query
+SELECT sum(memory_usage_bytes) < 30000000 AS given_back FROM sdb_memory()
+----
+given_back
+t
+
+query
+SELECT count(*) AS n, min(len(ranges)) AS shortest, max(len(ranges)) AS longest
+FROM (SELECT i % 1000 AS k, range_agg(int8range(i * 2, i * 2 + 1)) AS ranges FROM range(300000) r(i) GROUP BY k)
+----
+n	shortest	longest
+1000	300	300
+
+statement ok
+RESET GLOBAL memory_limit
+
+query
+SELECT len(range_agg(int8range(i * 2, i * 2 + 1))) AS ranges, otel_increase(i::DOUBLE, to_timestamp(i)) AS increase FROM range(3000000) r(i)
+----
+ranges	increase
+3000000	2999999
+
+query
+SELECT quantile_disc(md5(i::TEXT), 0.5) = (SELECT md5(i::TEXT) FROM range(3000000) r(i) ORDER BY 1 LIMIT 1 OFFSET 1499999) AS same FROM range(3000000) r(i)
+----
+same
+t

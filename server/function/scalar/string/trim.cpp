@@ -13,10 +13,10 @@
 
 #include <algorithm>
 #include <bit>
-#include <vector>
 
 #include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/icu/utf8_character_utils.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/function/scalar/string/functions.hpp"
@@ -75,7 +75,7 @@ class TrimmedCharacters {
  private:
   string_t _characters{uint32_t{0}};
   irs::ByteSet _ascii;
-  std::vector<int32_t> _others;
+  irs::TrackedVector<int32_t> _others;
 };
 
 template<bool LTRIM, bool RTRIM, typename Trimmed>

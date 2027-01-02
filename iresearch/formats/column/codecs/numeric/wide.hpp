@@ -35,7 +35,6 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
-#include <vector>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/numeric/kernels.hpp"
@@ -47,15 +46,15 @@
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/statistics/writer.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/vector.hpp"
 
@@ -207,8 +206,7 @@ struct WideValues final : State {
   bool FewInSample(double cap, const ColumnDataCheckpointData& data) {
     if (sample_distinct == 0) {
       sample_distinct =
-        containers::FlatHashSet<absl::uint128>(sample.begin(), sample.end())
-          .size();
+        TrackedFlatHashSet<absl::uint128>(sample.begin(), sample.end()).size();
     }
     const auto most = std::min(static_cast<double>(data.rows.count) / 2, cap);
     return static_cast<double>(sample_distinct) <=
@@ -256,7 +254,7 @@ struct WideValues final : State {
   ScratchVector<uint64_t> highs;
   std::optional<WidePart> low;
   std::optional<WidePart> high;
-  std::string out;
+  TrackedString out;
 
   bool WithoutRuns(ColumnDataCheckpointData& data) {
     if (!runs_checked) {
@@ -599,8 +597,8 @@ struct WideEntries final : State {
   }
 
   duckdb::StatsWriter<W> counted;
-  std::vector<W> values;
-  std::string out;
+  TrackedVector<W> values;
+  TrackedString out;
 
  private:
   static uint32_t Cap(const ColumnDataCheckpointData& data) noexcept {
@@ -618,8 +616,8 @@ struct WideEntries final : State {
   bool Collect(const ColumnDataCheckpointData& data,
                ScratchVector<uint32_t>& codes) {
     const auto cap = Cap(data);
-    containers::FlatHashMap<absl::uint128, uint32_t> index;
-    std::vector<absl::uint128> keys;
+    TrackedFlatHashMap<absl::uint128, uint32_t> index;
+    TrackedVector<absl::uint128> keys;
     codes.resize(data.rows.count);
     uint64_t at = 0;
     absl::uint128 last = 0;

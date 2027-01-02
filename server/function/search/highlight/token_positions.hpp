@@ -21,9 +21,9 @@
 #pragma once
 
 #include <cstdint>
-#include <vector>
 
 #include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace sdb::connector::highlight {
@@ -78,7 +78,7 @@ class TokenPositions final : public irs::PosAttr {
     uint32_t end;
   };
 
-  std::vector<Token> _tokens;
+  irs::TrackedVector<Token> _tokens;
   irs::OffsAttr _offsets;
   size_t _next = 0;
 };

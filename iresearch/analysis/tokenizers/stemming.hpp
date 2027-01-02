@@ -54,6 +54,10 @@ class StemmingTokenizer final : public TypedTokenizer<StemmingTokenizer>,
   template<TokenLayout Layout, typename Sink>
   IRS_FORCE_INLINE bool DoFill(const duckdb::string_t& value, Sink& sink);
 
+  size_t UnaccountedMemory() const noexcept final {
+    return _cache.UnaccountedMemory();
+  }
+
   size_t MemoryUsage() const noexcept final { return _cache.MemoryBytes(); }
 
  private:

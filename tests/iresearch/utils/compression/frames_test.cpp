@@ -77,7 +77,7 @@ void Threads(size_t count, absl::FunctionRef<void(size_t)> body) {
 
 irs::bstring Stored(const compression::Compressed& compressed) {
   irs::bstring stored;
-  compression::ForEachStored(compressed.frames, compressed.slots.get(),
+  compression::ForEachStored(compressed.frames, compressed.slots.data(),
                              [&](irs::bytes_view frame) { stored += frame; });
   return stored;
 }
@@ -124,7 +124,7 @@ Bytes RoundTrip(compression::Method method, const Bytes& raw) {
   EXPECT_TRUE(packed.frames.raw_sizes.empty());
   EXPECT_TRUE(packed.stored == Stored(compressed));
   const auto decoded = compression::Decompress(packed);
-  return Bytes(decoded.get(), decoded.get() + raw.size());
+  return Bytes(decoded.begin(), decoded.end());
 }
 
 TEST(Compression, RoundTripsEveryCodecAcrossFrameBoundaries) {
@@ -273,7 +273,7 @@ Bytes PackedRoundTrip(const compression::Compressed& compressed) {
   EXPECT_EQ(packed.frames.sizes, compressed.frames.sizes);
   EXPECT_EQ(packed.frames.raw_sizes, compressed.frames.raw_sizes);
   const auto decoded = compression::Decompress(packed, Threads);
-  return Bytes(decoded.get(), decoded.get() + packed.frames.raw_bytes);
+  return Bytes(decoded.begin(), decoded.end());
 }
 
 TEST(Compression, FrameListsRoundTrip) {
@@ -315,7 +315,8 @@ TEST(Compression, KeepPlainTurnsTheSlotsBackIntoTheStream) {
       EXPECT_TRUE(compressed.frames.raw_sizes.empty());
       ASSERT_EQ(compressed.frames.raw_bytes, raw.size());
       EXPECT_EQ(
-        Bytes(compressed.slots.get(), compressed.slots.get() + raw.size()), raw)
+        Bytes(compressed.slots.data(), compressed.slots.data() + raw.size()),
+        raw)
         << magic_enum::enum_name(method.codec) << " " << raw.size();
     }
   }

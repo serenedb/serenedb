@@ -29,7 +29,8 @@
 #include <cmath>
 #include <limits>
 #include <type_traits>
-#include <vector>
+
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb {
 
@@ -90,7 +91,7 @@ class BoostGeometry {
   explicit BoostGeometry(BoostSingle part) : collection_(false) {
     parts_.push_back(std::move(part));
   }
-  explicit BoostGeometry(std::vector<BoostSingle> parts)
+  explicit BoostGeometry(irs::TrackedVector<BoostSingle> parts)
     : parts_(std::move(parts)), collection_(true) {}
 
   bool IsCollection() const { return collection_; }
@@ -99,10 +100,10 @@ class BoostGeometry {
 
   const BoostSingle& Single() const { return parts_.front(); }
 
-  const std::vector<BoostSingle>& Parts() const { return parts_; }
+  const irs::TrackedVector<BoostSingle>& Parts() const { return parts_; }
 
  private:
-  std::vector<BoostSingle> parts_;
+  irs::TrackedVector<BoostSingle> parts_;
   bool collection_;
 };
 

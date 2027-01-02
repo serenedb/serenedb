@@ -31,6 +31,7 @@
 #include "iresearch/utils/containers/ranked_multiset.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/sort/rank_selection.hpp"
@@ -70,8 +71,8 @@ struct FlattenedQuantileValues : FunctionLocalState {
       // (re-)allocate the cached chunk
       values.capacity = std::bit_ceil(required_capacity);
       values.chunk.Destroy();
-      values.chunk.Initialize(Allocator::DefaultAllocator(), {type},
-                              values.capacity);
+      values.chunk.Initialize(finalize_data.input.allocator.GetAllocator(),
+                              {type}, values.capacity);
     } else {
       // re-use the allocated chunk - resetting clears the string heap of the
       // previously flattened state
@@ -138,7 +139,7 @@ class QuantileLongList {
   void ReadStrings(const LinkedList& list) {
     ListSegmentFunctions functions;
     GetSegmentDataFunctions(functions, LogicalType::BLOB);
-    std::vector<const ListSegment*> segments;
+    irs::TrackedVector<const ListSegment*> segments;
     for (const ListSegment* segment = list.first_segment; segment;
          segment = segment->next) {
       segments.push_back(segment);
@@ -157,7 +158,7 @@ class QuantileLongList {
 
   ClientContext& context;
   const idx_t count;
-  std::vector<Vector> strings;
+  irs::TrackedVector<Vector> strings;
   absl::InlinedVector<std::span<const INPUT_TYPE>, 16> values;
 };
 
@@ -366,6 +367,8 @@ struct QuantileWindowLess<interval_t> {
 template<typename T, typename Bits>
 class QuantileWindowFloats {
  public:
+  explicit QuantileWindowFloats(Allocator& allocator) : _keys(allocator) {}
+
   idx_t Size() const { return _keys.Size(); }
 
   void Clear() { _keys.Clear(); }
@@ -404,6 +407,9 @@ class QuantileWindowFloats {
 
 class QuantileWindowStrings {
  public:
+  explicit QuantileWindowStrings(Allocator& allocator)
+    : _memory(allocator), _values(allocator) {}
+
   idx_t Size() const { return _values.Size(); }
 
   void Clear() {
@@ -411,7 +417,7 @@ class QuantileWindowStrings {
     _free.fill(nullptr);
     _large.clear();
     _chunks.resize(std::min<idx_t>(_chunks.size(), 1));
-    _next = _chunks.empty() ? nullptr : _chunks[0].get();
+    _next = _chunks.empty() ? nullptr : _chunks[0].data();
     _left = _chunks.empty() ? 0 : kChunkSize;
   }
 
@@ -475,12 +481,10 @@ class QuantileWindowStrings {
     }
     const auto bytes = std::bit_ceil(size);
     if (bytes > kChunkSize) {
-      _large.push_back(std::make_unique_for_overwrite<char[]>(bytes));
-      return _large.back().get();
+      return _large.emplace_back(bytes, _memory).data();
     }
     if (_left < bytes) {
-      _chunks.push_back(std::make_unique_for_overwrite<char[]>(kChunkSize));
-      _next = _chunks.back().get();
+      _next = _chunks.emplace_back(kChunkSize, _memory).data();
       _left = kChunkSize;
     }
     auto data = _next;
@@ -489,10 +493,11 @@ class QuantileWindowStrings {
     return data;
   }
 
+  const irs::DefaultInitAllocator<char> _memory;
   irs::RankedMultiset<Entry, EntryLess> _values;
   std::array<char*, 65> _free{};
-  std::vector<std::unique_ptr<char[]>> _chunks;
-  std::vector<std::unique_ptr<char[]>> _large;
+  irs::TrackedVector<irs::ScratchVector<char>> _chunks;
+  irs::TrackedVector<irs::ScratchVector<char>> _large;
   char* _next = nullptr;
   idx_t _left = 0;
 };
@@ -527,6 +532,8 @@ template<typename INPUT_TYPE>
 struct WindowQuantileState {
   using IncludedType = WindowIncludedRows<INPUT_TYPE>;
   using CursorType = WindowColumnCursor<INPUT_TYPE>;
+
+  explicit WindowQuantileState(Allocator& allocator) : values(allocator) {}
 
   SubFrames prevs;
   QuantileWindowValues<INPUT_TYPE> values;
@@ -639,9 +646,11 @@ struct QuantileState : ListAggState {
   std::unique_ptr<WindowQuantileState<INPUT_TYPE>> window_state;
   std::unique_ptr<CursorType> window_cursor;
 
-  WindowQuantileState<INPUT_TYPE>& GetOrCreateWindowState() {
+  WindowQuantileState<INPUT_TYPE>& GetOrCreateWindowState(
+    const AggregateInputData& aggr_input_data) {
     if (!window_state) {
-      window_state = std::make_unique<WindowQuantileState<INPUT_TYPE>>();
+      window_state = std::make_unique<WindowQuantileState<INPUT_TYPE>>(
+        aggr_input_data.allocator.GetAllocator());
     }
     return *window_state;
   }
@@ -668,7 +677,7 @@ void ForEachQuantileFrame(AggregateInputData& aggr_input_data,
                                                          data};
 
   D_ASSERT(aggr_input_data.bind_data);
-  auto& window_state = state.GetOrCreateWindowState();
+  auto& window_state = state.GetOrCreateWindowState(aggr_input_data);
   D_ASSERT(gstate && gstate->window_tree);
   typename QuantileSortTree<typename STATE::InputType>::Ranges ranges;
   QuantileWindowFrame<typename STATE::InputType> frame{

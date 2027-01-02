@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "iresearch/utils/containers/wavelet_matrix.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 #include "server/function/aggregate/quantile_state.hpp"
 
 namespace {
@@ -91,7 +92,7 @@ struct FrameValues {
     return {values.Select(rank), values.Select(rank + 1)};
   }
 
-  duckdb::QuantileWindowValues<T> values;
+  duckdb::QuantileWindowValues<T> values{duckdb::Allocator::DefaultAllocator()};
 };
 
 template<typename T>

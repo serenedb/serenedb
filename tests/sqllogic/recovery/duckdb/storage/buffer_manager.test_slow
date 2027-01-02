@@ -38,9 +38,9 @@ SELECT i // 2 AS g, MIN(i), MAX(i) FROM range(18000) tbl(i) GROUP BY g
 
 endloop
 
-# set the memory limit back to 2MB again, no more GROUP BY's in this test
+# lower the memory limit to 4MB, no more GROUP BY's in this test
 statement ok
-SET GLOBAL memory_limit='2MB'
+SET GLOBAL memory_limit='4MB'
 
 # we can create a single table with 10K integers
 statement ok

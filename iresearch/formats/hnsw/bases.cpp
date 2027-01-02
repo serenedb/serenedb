@@ -30,13 +30,14 @@
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 namespace {
 
 inline constexpr float kNarrowQueryPeak = 16383.f;
 
-float NarrowQuery(std::span<const float> query, std::vector<int16_t>& out) {
+float NarrowQuery(std::span<const float> query, TrackedVector<int16_t>& out) {
   float peak = 0.f;
   for (const float v : query) {
     if (!std::isfinite(v)) {
@@ -139,7 +140,7 @@ HnswBases::Basis HnswBases::Publish(field_id field, Basis basis) {
   return slot;
 }
 
-HnswBases::Basis HnswBases::Share(field_id field, std::vector<float> basis) {
+HnswBases::Basis HnswBases::Share(field_id field, TrackedVector<float> basis) {
   absl::MutexLock lock{&_mutex};
   auto& published = _published[field];
   if (published && *published == basis) {
@@ -151,7 +152,7 @@ HnswBases::Basis HnswBases::Share(field_id field, std::vector<float> basis) {
     }
   }
   std::erase_if(_loaded, [](const auto& loaded) { return loaded.expired(); });
-  auto shared = std::make_shared<const std::vector<float>>(std::move(basis));
+  auto shared = std::make_shared<const TrackedVector<float>>(std::move(basis));
   if (published) {
     _loaded.push_back(shared);
   } else {

@@ -22,9 +22,9 @@
 
 #include <magic_enum/magic_enum.hpp>
 #include <tuple>
-#include <vector>
 
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::analysis {
 
@@ -93,6 +93,8 @@ class NGramTokenizer final : public TypedTokenizer<NGramTokenizer>,
 
   std::tuple<bool, Kernel, bool> PrepareBatch(BlockTraits traits) const;
 
+  size_t UnaccountedMemory() const noexcept final { return 0; }
+
   size_t MemoryUsage() const noexcept final {
     return _fill_bounds.capacity() * sizeof(uint32_t);
   }
@@ -114,7 +116,7 @@ class NGramTokenizer final : public TypedTokenizer<NGramTokenizer>,
 
   Kernel _kernel;
   Options _options;
-  std::vector<uint32_t> _fill_bounds;
+  TrackedVector<uint32_t> _fill_bounds;
 };
 
 extern template class TypedTokenizer<NGramTokenizer>;

@@ -301,7 +301,7 @@ class BulkHandler final : public HttpHandler {
       WriteSqlError(writer, prepared.error, index);
       co_return {};
     }
-    std::vector<std::vector<connector::EsBulkItem>> items;
+    irs::TrackedVector<irs::TrackedVector<connector::EsBulkItem>> items;
     const connector::EsBulkInput input{
       .body = body, .capacity = padded.size(), .items = &items};
     auto& connection = ConnectionContext::Get(*ctx.Connection().context);

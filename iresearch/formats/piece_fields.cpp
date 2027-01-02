@@ -38,6 +38,7 @@
 #include "iresearch/utils/automaton/regexp_acceptor.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/string.hpp"
 
 namespace irs {
@@ -78,8 +79,9 @@ class PieceTermIterator
   explicit PieceTermIterator(const PieceTermReader& field) noexcept
     : _field{&field}, _count{field.size()} {}
 
-  PieceTermIterator(const PieceTermReader& field, std::vector<uint32_t> matches,
-                    std::vector<byte_type> payloads) noexcept
+  PieceTermIterator(const PieceTermReader& field,
+                    TrackedVector<uint32_t> matches,
+                    TrackedVector<byte_type> payloads) noexcept
     : _field{&field},
       _matches{std::move(matches)},
       _payloads{std::move(payloads)},
@@ -143,16 +145,16 @@ class PieceTermIterator
   }
 
   const PieceTermReader* _field;
-  std::vector<uint32_t> _matches;
-  std::vector<byte_type> _payloads;
+  TrackedVector<uint32_t> _matches;
+  TrackedVector<byte_type> _payloads;
   size_t _count;
   size_t _at = 0;
 };
 
 template<bool kHasPayload>
 SeekTermIterator::ptr Only(const PieceTermReader& field,
-                           std::vector<uint32_t> matches,
-                           std::vector<byte_type> payloads) {
+                           TrackedVector<uint32_t> matches,
+                           TrackedVector<byte_type> payloads) {
   if (matches.empty()) {
     return SeekTermIterator::empty();
   }
@@ -162,8 +164,8 @@ SeekTermIterator::ptr Only(const PieceTermReader& field,
 
 template<typename A>
 SeekTermIterator::ptr Filtered(const PieceTermReader& field, const A& a) {
-  std::vector<uint32_t> matches;
-  std::vector<byte_type> payloads;
+  TrackedVector<uint32_t> matches;
+  TrackedVector<byte_type> payloads;
   for (size_t i = 0; i != field.size(); ++i) {
     if constexpr (A::kHasPayload) {
       typename A::PayloadType payload{};
@@ -180,9 +182,9 @@ SeekTermIterator::ptr Filtered(const PieceTermReader& field, const A& a) {
 
 template<typename A>
 SeekTermIterator::ptr Walk(const PieceTermReader& field, const A& a) {
-  std::vector<uint32_t> matches;
-  std::vector<byte_type> payloads;
-  std::vector<typename A::State> states{a.Start()};
+  TrackedVector<uint32_t> matches;
+  TrackedVector<byte_type> payloads;
+  TrackedVector<typename A::State> states{a.Start()};
   const bytes_view prefix = a.LowerBound();
   bytes_view walked;
   for (size_t i = field.LowerBound(prefix); i != field.size();) {

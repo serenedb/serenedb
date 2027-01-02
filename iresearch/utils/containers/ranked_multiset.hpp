@@ -54,7 +54,12 @@ class RankedMultiset {
   static constexpr size_t kBlockCapacity =
     std::max<size_t>(64, BlockBytes / sizeof(T));
 
-  explicit RankedMultiset(Less less = {}) : _less{less} {}
+  explicit RankedMultiset(const TrackedAllocator<char>& memory = {})
+    : _blocks(memory),
+      _maxes(memory),
+      _tree(memory),
+      _spare(memory),
+      _staged(memory) {}
 
   size_t Size() const noexcept { return _size; }
 
@@ -177,6 +182,14 @@ class RankedMultiset {
     T values[kBlockCapacity];
   };
 
+  struct FreeBlock {
+    void operator()(Block* block) noexcept { memory.deallocate(block, 1); }
+
+    TrackedAllocator<Block> memory;
+  };
+
+  using BlockPtr = std::unique_ptr<Block, FreeBlock>;
+
   size_t LowerBound(const T* values, size_t size, const T& value) const {
     const auto less = [&](const T& item) { return _less(item, value); };
     if constexpr (sizeof(T) <= sizeof(uint64_t)) {
@@ -194,9 +207,10 @@ class RankedMultiset {
     return LowerBound(block.values, block.size, value);
   }
 
-  std::unique_ptr<Block> TakeBlock() {
+  BlockPtr TakeBlock() {
     if (_spare.empty()) {
-      return std::make_unique_for_overwrite<Block>();
+      TrackedAllocator<Block> memory{_blocks.get_allocator()};
+      return {new (memory.allocate(1)) Block, FreeBlock{memory}};
     }
     auto block = std::move(_spare.back());
     _spare.pop_back();
@@ -276,11 +290,11 @@ class RankedMultiset {
     }
   }
 
-  std::vector<std::unique_ptr<Block>> _blocks;
-  std::vector<T> _maxes;
+  TrackedVector<BlockPtr> _blocks;
+  TrackedVector<T> _maxes;
   ScratchVector<size_t> _tree;
-  std::vector<std::unique_ptr<Block>> _spare;
-  std::vector<T> _staged;
+  TrackedVector<BlockPtr> _spare;
+  TrackedVector<T> _staged;
   size_t _top = 0;
   size_t _size = 0;
   [[no_unique_address]] Less _less;

@@ -147,12 +147,14 @@ void PhysicalRangeJoin::GlobalSortedTable::ResetForReuse(
   has_null = 0;
   count = 0;
   sorted.reset();
-  found_match.reset();
+  found_match = nullptr;
+  owned_matches = {};
 }
 
-void PhysicalRangeJoin::GlobalSortedTable::InitializeMatches() {
-  found_match = std::make_unique_for_overwrite<bool[]>(Count());
-  memset(found_match.get(), 0, sizeof(bool) * Count());
+void PhysicalRangeJoin::GlobalSortedTable::InitializeMatches(
+  Allocator& allocator) {
+  owned_matches = irs::TrackedVector<uint8_t>(Count(), 0, allocator);
+  found_match = reinterpret_cast<bool*>(owned_matches.data());
 }
 
 PhysicalRangeJoin::SortedTableReader::SortedTableReader(

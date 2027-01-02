@@ -32,9 +32,9 @@
 #include "iresearch/io/files/memory_mapped_file.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/basic_types.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/vector/cache.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -120,7 +120,7 @@ class ReadContext final : public BlockManager {
 
   duckdb::InputFileReader _in;
   duckdb::MemoryMappedFile* _mapping = nullptr;
-  containers::FlatHashMap<uint64_t, uint64_t> _sizes;
+  TrackedFlatHashMap<uint64_t, uint64_t> _sizes;
   containers::NodeHashMap<field_id, FirstTouches> _pairs;
   bool _random_access = false;
   bool _read_ahead = true;

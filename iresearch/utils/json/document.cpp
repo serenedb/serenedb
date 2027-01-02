@@ -45,6 +45,7 @@
 #include "iresearch/utils/json/raw_reader.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -290,6 +291,9 @@ using JSONNodes = std::vector<JSONNode, JSONStateAllocator<JSONNode>>;
 struct JSONTreeParserState {
   explicit JSONTreeParserState(Allocator& allocator)
     : buffers(allocator),
+      cleaned(allocator),
+      uncommaed(allocator),
+      checked(allocator),
       nodes(JSONStateAllocator<JSONNode>(allocator)),
       strings(allocator) {
     parser.set_allocator(&buffers.callbacks);
@@ -299,21 +303,21 @@ struct JSONTreeParserState {
   ondemand::parser parser;
   AllocatedData input;
   std::string_view utf8_replacement = "\xEF\xBF\xBD";
-  std::string cleaned;
-  std::string uncommaed;
-  std::string checked;
-  std::vector<idx_t> commas;
-  std::vector<idx_t> words;
+  irs::TrackedString cleaned;
+  irs::TrackedString uncommaed;
+  irs::TrackedString checked;
+  irs::TrackedVector<idx_t> commas;
+  irs::TrackedVector<idx_t> words;
   bool lenient = false;
   JSONNodes nodes;
-  std::vector<JSONBuildFrame> frames;
-  std::vector<idx_t> open;
+  irs::TrackedVector<JSONBuildFrame> frames;
+  irs::TrackedVector<idx_t> open;
   ArenaAllocator strings;
   std::vector<uint32_t> active;
   std::vector<uint64_t> stamps;
   uint64_t stamp = 0;
-  std::vector<JSONWalkFrame> walk;
-  std::vector<idx_t> trailing;
+  irs::TrackedVector<JSONWalkFrame> walk;
+  irs::TrackedVector<idx_t> trailing;
 };
 
 bool ParseJSONInfOrNan(std::string_view token, double& result) {
@@ -359,7 +363,7 @@ struct JSONBuildContext {
   JSONReadFlags flags;
   bool borrowed = false;
   JSONNodes& nodes;
-  std::vector<JSONBuildFrame>& frames;
+  irs::TrackedVector<JSONBuildFrame>& frames;
   optional_ptr<ArenaAllocator> keep;
   const char* input;
   const char* input_end;
@@ -387,7 +391,7 @@ struct JSONBuildContext {
 
 class JSONNodeWriter {
  public:
-  JSONNodeWriter(JSONBuildContext& context_p, std::vector<idx_t>& open_p,
+  JSONNodeWriter(JSONBuildContext& context_p, irs::TrackedVector<idx_t>& open_p,
                  idx_t reserve)
     : context(context_p), open(open_p) {
     open.clear();
@@ -463,7 +467,7 @@ class JSONNodeWriter {
   }
 
   JSONBuildContext& context;
-  std::vector<idx_t>& open;
+  irs::TrackedVector<idx_t>& open;
   JSONNode* first{nullptr};
   JSONNode* out{nullptr};
   JSONNode* end{nullptr};
@@ -472,7 +476,7 @@ class JSONNodeWriter {
 template<bool RAW_NUMBERS>
 class JSONNodeVisitor {
  public:
-  JSONNodeVisitor(JSONBuildContext& context, std::vector<idx_t>& open,
+  JSONNodeVisitor(JSONBuildContext& context, irs::TrackedVector<idx_t>& open,
                   idx_t len)
     : writer(context, open, len / 8 + 16) {}
 
@@ -544,8 +548,8 @@ class JSONNodeVisitor {
 
 template<typename VISIT>
 static simdjson::error_code VisitJSONNodes(JSONBuildContext& context,
-                                           std::vector<idx_t>& open, idx_t len,
-                                           VISIT&& visit) {
+                                           irs::TrackedVector<idx_t>& open,
+                                           idx_t len, VISIT&& visit) {
   const auto build = [&](auto visitor) {
     const auto code = visit(visitor);
     if (!code) {
@@ -1086,8 +1090,8 @@ static optional_idx RootContainerEnd(const char* data, idx_t len) {
 }
 
 static void FindJSONLenientTokens(const char* data, idx_t len,
-                                  std::vector<idx_t>& commas,
-                                  std::vector<idx_t>* words,
+                                  irs::TrackedVector<idx_t>& commas,
+                                  irs::TrackedVector<idx_t>* words,
                                   char* copy = nullptr) {
   commas.clear();
   if (words) {
@@ -1164,7 +1168,7 @@ static void FindJSONLenientTokens(const char* data, idx_t len,
 }
 
 bool CopyWithoutJSONTrailingCommas(const char* data, idx_t len, char* out,
-                                   std::vector<idx_t>& commas) {
+                                   irs::TrackedVector<idx_t>& commas) {
   FindJSONLenientTokens(data, len, commas, nullptr, out);
   for (const auto comma : commas) {
     out[comma] = ' ';
@@ -1173,8 +1177,8 @@ bool CopyWithoutJSONTrailingCommas(const char* data, idx_t len, char* out,
 }
 
 static bool PadWithoutJSONTrailingCommas(std::string_view input,
-                                         std::string& buffer,
-                                         std::vector<idx_t>& commas) {
+                                         irs::TrackedString& buffer,
+                                         irs::TrackedVector<idx_t>& commas) {
   bool found = false;
   buffer.resize_and_overwrite(
     input.size() + JSONTreeParser::PADDING, [&](char* out, size_t size) {
@@ -2128,7 +2132,7 @@ struct JSONPathCapture {
   ArenaAllocator& arena;
   const JSONSource& source;
   JSONPathMatches<T>& matches;
-  optional_ptr<std::vector<idx_t>> trailing;
+  optional_ptr<irs::TrackedVector<idx_t>> trailing;
   bool replace;
   bool nan;
   optional_ptr<JSONTreeParserState> validate;
@@ -3106,7 +3110,7 @@ class JSONPathWalker {
   std::vector<uint32_t>& active;
   std::vector<uint64_t>& stamps;
   uint64_t& stamp;
-  std::vector<JSONWalkFrame>& frames;
+  irs::TrackedVector<JSONWalkFrame>& frames;
   std::string_view member;
   idx_t remaining = 0;
 };
@@ -3573,7 +3577,7 @@ struct JSONBuildTree {
 
 template<typename TREE, typename T>
 void JSONStringWriter::WriteTree(const T& root,
-                                 std::vector<TreeFrame<T>>& frames) {
+                                 irs::TrackedVector<TreeFrame<T>>& frames) {
   BeforeValue();
   const auto base = frames.size();
   auto value = &root;

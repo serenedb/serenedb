@@ -143,14 +143,14 @@ void GroupPruning::Sample(const GroupedAggregateHashTable& table) {
   if (sampled == 0 || sampled < limit) {
     return;
   }
-  auto group_rows = std::make_unique_for_overwrite<data_ptr_t[]>(sampled);
-  const auto found = table.GroupRows(group_rows.get(), sampled);
+  irs::ScratchVector<data_ptr_t> group_rows(sampled);
+  const auto found = table.GroupRows(group_rows.data(), sampled);
   if (found == 0 || found < limit) {
     return;
   }
   static constexpr auto UNKNOWN = std::numeric_limits<int64_t>::min();
-  auto amounts = std::make_unique_for_overwrite<int64_t[]>(found);
-  ReadAmounts(group_rows.get(), found, amounts.get(), UNKNOWN);
+  irs::ScratchVector<int64_t> amounts(found);
+  ReadAmounts(group_rows.data(), found, amounts.data(), UNKNOWN);
   if (value.amount != PrunedAmount::COUNT) {
     double total = 0;
     idx_t known = 0;
@@ -163,7 +163,7 @@ void GroupPruning::Sample(const GroupedAggregateHashTable& table) {
     sampled_rows.fetch_add(known, std::memory_order_relaxed);
   }
   if (limit != 0) {
-    const auto nth = NthLargest(amounts.get(), found);
+    const auto nth = NthLargest(amounts.data(), found);
     if (nth != UNKNOWN) {
       RaiseFloor(nth - int64_t(strict));
     }
@@ -245,8 +245,8 @@ void TopCandidates::Reset(const idx_t partition_rows) {
     std::min<idx_t>(2 * maximum, partition_rows) + STANDARD_VECTOR_SIZE;
   if (needed > capacity) {
     capacity = needed;
-    rows = std::make_unique_for_overwrite<data_ptr_t[]>(capacity);
-    amounts = std::make_unique_for_overwrite<int64_t[]>(capacity);
+    rows = irs::ScratchVector<data_ptr_t>(capacity);
+    amounts = irs::ScratchVector<int64_t>(capacity);
   }
   row_count = 0;
   known_count = 0;
@@ -262,7 +262,7 @@ void TopCandidates::Offer(const data_ptr_t group_rows[],
     return;
   }
   D_ASSERT(row_count + count <= capacity);
-  const auto out = rows.get() + row_count;
+  const auto out = rows.data() + row_count;
   idx_t offered = 0;
   if (filtering) {
     const auto floor = pruning.Floor();
@@ -300,7 +300,7 @@ void TopCandidates::Shrink() {
 }
 
 void TopCandidates::Compact() {
-  const auto begin = rows.get();
+  const auto begin = rows.data();
   auto count = row_count;
   if (!distinct) {
     irs::ordering::UnstableSort(std::span(begin, count));
@@ -309,7 +309,7 @@ void TopCandidates::Compact() {
     distinct = true;
   }
   static constexpr auto UNKNOWN = std::numeric_limits<int64_t>::min();
-  pruning.ReadAmounts(begin, count, amounts.get(), UNKNOWN);
+  pruning.ReadAmounts(begin, count, amounts.data(), UNKNOWN);
   if (count >= pruning.limit) {
     best.Restart(pruning.limit);
     for (idx_t i = 0; i < count; i++) {
@@ -487,7 +487,7 @@ bool RowBins::Prepare(const idx_t row_count, const double mean_amount,
   positional = positions != 0;
   if (positions > row_bins_capacity) {
     row_bins_capacity = positions;
-    row_bins = std::make_unique_for_overwrite<uint32_t[]>(row_bins_capacity);
+    row_bins = irs::ScratchVector<uint32_t>(row_bins_capacity);
   }
   const auto bin_count = idx_t(1) << bits;
   round = Round::ALL;
@@ -593,7 +593,7 @@ void RowBins::AddRows(BINS::Word words[], const optional_idx position,
   const auto at_position = positional && position.IsValid();
   D_ASSERT(!at_position || position.GetIndex() + count <= row_bins_capacity);
   const auto bins_of_rows =
-    at_position ? row_bins.get() + position.GetIndex() : nullptr;
+    at_position ? row_bins.data() + position.GetIndex() : nullptr;
   static constexpr auto HIGHEST = std::numeric_limits<int64_t>::max();
   irs::Resolve(at_position, [&]<bool POSITIONAL> IRS_FORCE_INLINE {
     if constexpr (BINS::ADDS) {
@@ -711,7 +711,7 @@ idx_t RowBins::KeepRows(const BINS::Word words[], const optional_idx position,
   const auto loads = MergedLoads(BINS::MAXIMUM);
   if (positional && position.IsValid()) {
     D_ASSERT(position.GetIndex() + count <= row_bins_capacity);
-    const auto bins_of_rows = row_bins.get() + position.GetIndex();
+    const auto bins_of_rows = row_bins.data() + position.GetIndex();
     if constexpr (std::is_same_v<BINS, WideBins>) {
       return MarkRows(loads, words, bins_of_rows, count, kept, dropped);
     } else {

@@ -38,6 +38,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 #include "iresearch/utils/system/windows.hpp"
@@ -914,8 +915,8 @@ bool FileSystem::HasGlob(std::string_view path) {
   return path.find_first_of("*?[") != std::string_view::npos;
 }
 
-std::vector<OpenFileInfo> FileSystem::Glob(const std::string& path,
-                                           FileOpener* opener) {
+irs::TrackedVector<OpenFileInfo> FileSystem::Glob(const std::string& path,
+                                                  FileOpener* opener) {
   if (SupportsGlobExtended()) {
     auto result = GlobFilesExtended(path, FileGlobOptions::ALLOW_EMPTY, opener);
     return result->GetAllFiles();
@@ -928,8 +929,7 @@ std::unique_ptr<MultiFileList> FileSystem::Glob(
   const std::string& path, const FileGlobInput& input,
   optional_ptr<FileOpener> opener) {
   if (!SupportsGlobExtended()) {
-    auto result = Glob(path, opener.get());
-    return std::make_unique<SimpleMultiFileList>(std::move(result));
+    return std::make_unique<SimpleMultiFileList>(Glob(path, opener.get()));
   } else {
     return GlobFilesExtended(path, input, opener);
   }
@@ -1015,8 +1015,8 @@ std::unique_ptr<MultiFileList> FileSystem::GlobFileList(
   return result;
 }
 
-std::vector<OpenFileInfo> FileSystem::GlobFiles(const std::string& pattern,
-                                                const FileGlobInput& input) {
+irs::TrackedVector<OpenFileInfo> FileSystem::GlobFiles(
+  const std::string& pattern, const FileGlobInput& input) {
   auto file_list = GlobFileList(pattern, input);
   return file_list->GetAllFiles();
 }

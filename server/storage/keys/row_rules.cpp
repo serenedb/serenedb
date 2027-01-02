@@ -32,11 +32,12 @@
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -123,9 +124,9 @@ class Unseen {
   }
 
   const StoreVersion& _now;
-  irs::containers::FlatHashSet<uint64_t> _seen;
-  irs::containers::FlatHashMap<uint64_t, std::vector<uint64_t>> _sources;
-  irs::containers::NodeHashMap<uint64_t, Rows> _rows;
+  irs::TrackedFlatHashSet<uint64_t> _seen;
+  irs::TrackedFlatHashMap<uint64_t, irs::TrackedVector<uint64_t>> _sources;
+  irs::TrackedNodeHashMap<uint64_t, Rows> _rows;
 };
 
 std::vector<irs::ColumnstoreProjection> ProjectionsOf(
@@ -290,9 +291,9 @@ std::string_view SchemaNameOf(duckdb::ClientContext& context,
   return schema ? std::string_view{schema->header.name} : std::string_view{};
 }
 
-std::vector<RowsToCheck> RowsSince(const StoreVersion& now,
-                                   const StoreVersion& seen) {
-  std::vector<RowsToCheck> changed;
+irs::TrackedVector<RowsToCheck> RowsSince(const StoreVersion& now,
+                                          const StoreVersion& seen) {
+  irs::TrackedVector<RowsToCheck> changed;
   Unseen unseen{now, seen};
   const auto segments = now.Segments();
   for (size_t i = 0; i != now.entries.size(); ++i) {

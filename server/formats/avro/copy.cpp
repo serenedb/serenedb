@@ -39,6 +39,7 @@
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -644,7 +645,7 @@ struct AvroRecord {
 
 struct AvroItems {
   idx_t count = 0;
-  std::vector<idx_t> offsets;
+  irs::TrackedVector<idx_t> offsets;
   irs::ScratchVector<char*> cursors;
 };
 

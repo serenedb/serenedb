@@ -28,15 +28,15 @@
 #include <cstdint>
 #include <memory>
 #include <span>
-#include <vector>
 
 #include "iresearch/io/buffer/handle.hpp"
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/buffer/temporary_file_manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/key_columns.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "server/execution/sort/row_format.hpp"
@@ -110,9 +110,9 @@ class SortedRows {
   size_t _room = 0;
   size_t _most_held = 0;
   std::atomic<size_t> _held_bytes{0};
-  std::vector<std::vector<Page>> _part_pages;
-  std::vector<Page> _pages;
-  std::unique_ptr<absl::Mutex[]> _page_locks;
+  TrackedVector<TrackedVector<Page>> _part_pages;
+  TrackedVector<Page> _pages;
+  TrackedArray<absl::Mutex> _page_locks;
 };
 
 class SortedRows::Reader {
@@ -174,7 +174,7 @@ class SortedRows::Reader {
   size_t _begin = 0;
   size_t _size = 0;
   size_t _page = 0;
-  containers::FlatHashMap<size_t, duckdb::BufferHandle> _held;
+  TrackedFlatHashMap<size_t, duckdb::BufferHandle> _held;
   duckdb::AllocatedData _compressed;
 };
 

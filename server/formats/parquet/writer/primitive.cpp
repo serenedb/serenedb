@@ -28,6 +28,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
@@ -45,6 +46,15 @@ namespace duckdb {
 
 using duckdb_parquet::Encoding;
 using duckdb_parquet::PageType;
+
+PrimitiveColumnWriterState::PrimitiveColumnWriterState(
+  ParquetWriter& writer_p, duckdb_parquet::RowGroup& row_group, idx_t col_idx)
+  : ColumnWriterState(Allocator::Get(writer_p.GetContext())),
+    writer(writer_p),
+    row_group(row_group),
+    col_idx(col_idx) {
+  page_info.emplace_back();
+}
 
 static PageWriteInformation CreateDictionaryPageWriteInformation(
   idx_t uncompressed_size, idx_t row_count) {

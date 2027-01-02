@@ -59,7 +59,7 @@ class CopyInStream final : public duckdb::RowSource {
   struct UnitBytes final : duckdb::RowBuffer {
     CopyBatchLease lease;
     duckdb::AllocatedData owned;
-    std::vector<std::string_view> segments;
+    TrackedVector<std::string_view> segments;
   };
 
   struct Unit {

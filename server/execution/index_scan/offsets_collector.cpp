@@ -32,6 +32,7 @@
 #include "iresearch/search/queries/phrase.hpp"
 #include "iresearch/search/queries/phrase_state.hpp"
 #include "iresearch/search/queries/term_state.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace sdb::connector {
@@ -63,7 +64,7 @@ void PrepareFilterEntry(FilterEntry& entry, const irs::TermReader* reader) {
 }
 
 void AppendRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
-                      std::vector<irs::offsets::Range>& hits) {
+                      irs::TrackedVector<irs::offsets::Range>& hits) {
   if (max_pairs == 0) {
     return;
   }
@@ -93,8 +94,8 @@ void AppendRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
   }
 }
 
-void FinishRowOffsets(std::vector<irs::offsets::Range>& hits, size_t row_begin,
-                      size_t max_pairs) {
+void FinishRowOffsets(irs::TrackedVector<irs::offsets::Range>& hits,
+                      size_t row_begin, size_t max_pairs) {
   auto row = std::span{hits}.subspan(row_begin);
   if (absl::c_adjacent_find(row, std::greater_equal<>{}) != row.end()) {
     irs::ordering::UnstableSort(row);

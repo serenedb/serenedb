@@ -11,10 +11,13 @@
 
 #include "server/remote/iceberg/planning/delete_file_scanner.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
+#include <span>
 #include <variant>
+#include <vector>
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/open_file_info.hpp"
@@ -24,9 +27,11 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/context.hpp"
 #include "server/execution/thread_context.hpp"
@@ -114,7 +119,7 @@ void ScanPuffinFile(const IcebergDeleteExecutionContext& context,
               data_file.file_path, "' is corrupt: its ", length,
               " bytes are not within the ", file_size, " bytes of the file"));
   }
-  auto local_buffer = Allocator::DefaultAllocator().Allocate(length);
+  auto local_buffer = Allocator::Get(context.context).Allocate(length);
   context.fs.Read(*file_handle, local_buffer.get(), length, offset);
 
   if (!Settings::Get<IcebergUnsafeSkipPuffinVerificationSetting>(
@@ -336,7 +341,7 @@ void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext& context,
     return;
   }
   std::vector<Value> delete_file_paths;
-  std::vector<OpenFileInfo> delete_file_infos;
+  irs::TrackedVector<OpenFileInfo> delete_file_infos;
   delete_file_paths.reserve(loads.size());
   delete_file_infos.reserve(loads.size());
   for (const IcebergDeleteFileLoad& load : loads) {
@@ -417,8 +422,8 @@ void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext& context,
 
 void ScanDeleteFiles(const IcebergDeleteExecutionContext& context,
                      DeleteFileLoads loads) {
-  std::vector<std::reference_wrapper<IcebergDeleteFileLoad>> positional;
-  std::vector<std::reference_wrapper<IcebergDeleteFileLoad>> equality;
+  irs::TrackedVector<std::reference_wrapper<IcebergDeleteFileLoad>> positional;
+  irs::TrackedVector<std::reference_wrapper<IcebergDeleteFileLoad>> equality;
   for (IcebergDeleteFileLoad& load : loads) {
     const auto& data_file = load.file;
     if (absl::EqualsIgnoreCase(data_file.file_format, "parquet")) {
@@ -465,11 +470,12 @@ IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(
   const std::string& data_file_path,
   std::span<const IcebergDeleteFile> descriptors) {
   IcebergDeletePlan result;
-  std::vector<std::reference_wrapper<IcebergDeleteFileLoad>> required_loads;
+  irs::TrackedVector<std::reference_wrapper<IcebergDeleteFileLoad>>
+    required_loads;
   IcebergDeleteFileBatch* claimed = nullptr;
   {
     absl::MutexLock guard(lock);
-    irs::containers::FlatHashSet<const IcebergDeleteFileLoad*> seen;
+    irs::TrackedFlatHashSet<const IcebergDeleteFileLoad*> seen;
     for (auto& descriptor : descriptors) {
       auto& bucket =
         descriptor_loads[{descriptor.file_path, descriptor.content_offset}];
@@ -481,6 +487,7 @@ IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(
             batches.emplace_back(std::make_unique<IcebergDeleteFileBatch>())
               .get();
         }
+        irs::containers::ReserveMore(claimed->files, 1);
         entry = bucket.insert(
           entry, std::make_unique<IcebergDeleteFileLoad>(descriptor, *claimed));
         claimed->files.emplace_back(**entry);
@@ -491,14 +498,23 @@ IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(
     }
   }
   const auto read = [&](IcebergDeleteFileBatch& batch) {
-    batch.attempt.Call([&] { ScanDeleteFiles(context, batch.files); });
+    batch.attempt.Call([&] {
+      absl::Cleanup rollback = [&] {
+        for (IcebergDeleteFileLoad& load : batch.files) {
+          load.equality_delete.reset();
+          load.positional_deletes.clear();
+        }
+      };
+      ScanDeleteFiles(context, batch.files);
+      std::move(rollback).Cancel();
+    });
   };
   // Read every file claimed by this worker before waiting for other builders.
   // Keep the existing batched Parquet scan for newly selected delete files.
   if (claimed) {
     read(*claimed);
   }
-  std::vector<std::shared_ptr<IcebergDeleteData>> positions;
+  irs::TrackedVector<std::shared_ptr<IcebergDeleteData>> positions;
   for (IcebergDeleteFileLoad& load : required_loads) {
     read(load.batch);
     if (load.equality_delete) {

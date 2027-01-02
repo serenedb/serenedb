@@ -48,6 +48,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -95,7 +96,7 @@ struct OtherValues {
   }
 
   VariantLeaves leaves;
-  std::vector<Run> runs;
+  irs::TrackedVector<Run> runs;
   std::optional<VariantTextWriter> texts;
 };
 
@@ -409,7 +410,7 @@ class FromVariantCast {
       names.emplace_back(name.GetIdentifierName());
     }
     irs::ScratchVector<Item> values(rows.size());
-    std::vector<size_t> missing;
+    irs::TrackedVector<size_t> missing;
     for (size_t field = 0; field < names.size(); ++field) {
       const auto name = names[field];
       auto* end = values.data();
@@ -459,8 +460,8 @@ class FromVariantCast {
     if (other == size) {
       return kNone;
     }
-    std::vector<string_t> keys;
-    std::vector<idx_t> positions;
+    irs::TrackedVector<string_t> keys;
+    irs::TrackedVector<idx_t> positions;
     keys.reserve(size);
     positions.reserve(size);
     for (idx_t position = 0; position < size; ++position) {
@@ -470,7 +471,7 @@ class FromVariantCast {
       }
     }
     const auto views = [](std::span<const string_t> texts) {
-      std::vector<std::string_view> views;
+      irs::TrackedVector<std::string_view> views;
       views.reserve(texts.size());
       for (const auto& text : texts) {
         views.push_back(text.AsView());
@@ -487,8 +488,8 @@ class FromVariantCast {
     auto& children = StructVector::GetEntries(result);
     const auto size = children.size();
     OtherValues others;
-    std::vector<Node> values;
-    std::vector<uint32_t> positions;
+    irs::TrackedVector<Node> values;
+    irs::TrackedVector<uint32_t> positions;
     values.reserve(items.size() * size);
     positions.reserve(items.size());
     for (const auto& item : items) {
@@ -541,7 +542,7 @@ class FromVariantCast {
     OtherValues others;
     irs::ScratchVector<ArrayRow> rows(items.size());
     auto* last_row = rows.data();
-    std::vector<Item> objects;
+    irs::TrackedVector<Item> objects;
     idx_t element_count = 0;
     for (const auto& item : items) {
       const auto type_id = item.node.GetTypeId();
@@ -646,8 +647,8 @@ class FromVariantCast {
   void ConvertObjects(Vector& result, idx_t count, Items objects,
                       ValidityMask& converted) {
     auto* const lists = FlatVector::GetDataMutable<list_entry_t>(result);
-    std::vector<string_t> names;
-    std::vector<Item> values;
+    irs::TrackedVector<string_t> names;
+    irs::TrackedVector<Item> values;
     for (const auto& [node, position] : objects) {
       const typename Node::Object object{node};
       const auto fields = _key_sorter.Sort(object, 0);
@@ -686,7 +687,7 @@ class FromVariantCast {
 
   void ConvertObjectsApart(Vector& result, std::span<Item> objects,
                            ValidityMask& converted) {
-    std::vector<uint32_t> positions;
+    irs::TrackedVector<uint32_t> positions;
     positions.reserve(objects.size());
     for (auto& object : objects) {
       positions.push_back(object.position);
@@ -877,7 +878,7 @@ class FromVariantCast {
 
   static std::string DescribeMissing(const typename Node::Object& object,
                                      const string_t& name) {
-    std::vector<std::string> keys;
+    irs::TrackedVector<irs::TrackedString> keys;
     keys.reserve(object.size());
     for (idx_t position = 0; position < object.size(); ++position) {
       if (!object.IsMissing(position)) {
@@ -981,7 +982,7 @@ bool CastTypedValues(const Vector& variants, Vector& values, Vector& result,
   VectorOperations::Copy(column, result, count, 0, 0);
   const VariantIterator rows{variants};
   auto& validity = FlatVector::ValidityMutable(result);
-  std::vector<Cast::Item> others;
+  irs::TrackedVector<Cast::Item> others;
   for (uint32_t row = 0; row < count; ++row) {
     const auto root = rows.Root(row);
     if (const auto* other = root.GetUnshredded()) {

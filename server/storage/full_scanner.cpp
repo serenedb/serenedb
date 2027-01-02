@@ -32,6 +32,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -341,7 +342,7 @@ FullScanner::FullScanner(
     auto& filter = _multi.emplace_back(MultiFilter{
       .checker = check.checker,
       .readers = check.readers,
-      .windows = std::vector<irs::BlockWindow>(check.readers.size()),
+      .windows = irs::TrackedVector<irs::BlockWindow>(check.readers.size()),
       .loaded = std::vector<size_t>(check.readers.size(), kNotLoaded),
     });
     filter.stats.reserve(check.readers.size());

@@ -31,6 +31,7 @@
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -216,8 +217,8 @@ class ParquetWriter {
     absl::MutexLock guard(arena_lock);
     list.push_back(*arena, value);
   }
-  template<typename T>
-  ArenaSpan<T> KeepList(const std::vector<T>& values) {
+  template<typename T, typename A>
+  ArenaSpan<T> KeepList(const std::vector<T, A>& values) {
     absl::MutexLock guard(arena_lock);
     auto result = ArenaSpan<T>::Allocate(*arena, values.size());
     absl::c_copy(values, result.begin());
@@ -306,18 +307,18 @@ class ParquetWriter {
   std::optional<CryptoMetaData> crypto;
   duckdb_parquet::FileMetaData file_meta_data;
   std::vector<duckdb_parquet::SchemaElement> schema;
-  std::vector<duckdb_parquet::RowGroup> row_groups;
+  irs::TrackedVector<duckdb_parquet::RowGroup> row_groups;
   std::vector<duckdb_parquet::KeyValue> key_values;
   absl::Mutex lock;
   absl::Mutex arena_lock;
   std::shared_ptr<ArenaAllocator> arena;
-  std::vector<std::shared_ptr<ArenaAllocator>> flushed_arenas;
+  irs::TrackedVector<std::shared_ptr<ArenaAllocator>> flushed_arenas;
   std::unique_ptr<BlockCompressorPool> compressors;
 
   std::vector<std::unique_ptr<ColumnWriter>> column_writers;
 
   std::unique_ptr<GeoParquetFileMetadata> geoparquet_data;
-  std::vector<ParquetBloomFilterEntry> bloom_filters;
+  irs::TrackedVector<ParquetBloomFilterEntry> bloom_filters;
 
   std::vector<ColumnStatsUnifier> stats_unifiers;
 };

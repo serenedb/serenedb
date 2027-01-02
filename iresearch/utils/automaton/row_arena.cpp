@@ -29,12 +29,11 @@ std::byte* RowArena::Allocate(size_t bytes) {
     _capacity = std::max(
       _chunks.empty() ? kFirstChunkBytes : std::min(_capacity * 2, kChunkBytes),
       bytes);
-    _chunks.emplace_back(
-      std::make_unique_for_overwrite<std::byte[]>(_capacity));
+    _chunks.emplace_back(_capacity);
     _used = 0;
     _memory += _capacity;
   }
-  auto* memory = _chunks.back().get() + _used;
+  auto* memory = _chunks.back().data() + _used;
   _used += bytes;
   _size += bytes;
   return memory;

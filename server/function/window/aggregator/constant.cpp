@@ -22,6 +22,7 @@
 #include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/function/aggregate/aggregate_runs.hpp"
@@ -114,12 +115,12 @@ class WindowConstantAggregatorGlobalState : public WindowAggregatorGlobalState {
   const ValidityMask& partition_mask;
   const idx_t row_count;
   SharedSteps steps{STEPS};
-  std::vector<idx_t> starts_before;
+  irs::TrackedVector<idx_t> starts_before;
   idx_t partition_count = 0;
-  std::vector<std::unique_ptr<Head>> heads ABSL_GUARDED_BY(lock);
+  irs::TrackedVector<std::unique_ptr<Head>> heads ABSL_GUARDED_BY(lock);
   WindowTreeStates states;
   idx_t results_shift = 0;
-  std::vector<std::unique_ptr<Results>> results;
+  irs::TrackedVector<std::unique_ptr<Results>> results;
 };
 
 WindowConstantAggregatorGlobalState::WindowConstantAggregatorGlobalState(

@@ -114,8 +114,8 @@ std::unique_ptr<MultiFileList> IcebergMultiFileList::ComplexFilterPushdown(
   return PushdownInternal(filter_set, info.column_indexes);
 }
 
-std::vector<OpenFileInfo> IcebergMultiFileList::GetAllFiles() const {
-  std::vector<OpenFileInfo> result;
+irs::TrackedVector<OpenFileInfo> IcebergMultiFileList::GetAllFiles() const {
+  irs::TrackedVector<OpenFileInfo> result;
   for (idx_t i = 0;; i++) {
     auto file = GetFile(i);
     if (file.path.empty()) {

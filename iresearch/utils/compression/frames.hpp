@@ -32,6 +32,7 @@
 #include "iresearch/io/cache/input_file_reader.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
@@ -73,7 +74,7 @@ struct Frames {
 
 struct Compressed {
   Frames frames;
-  std::unique_ptr<byte_type[]> slots;
+  ScratchVector<byte_type> slots;
 };
 
 struct Packed {
@@ -115,8 +116,8 @@ void Decompress(const Frames& frames, size_t first, size_t last,
                 bytes_view stored, std::span<byte_type> raw,
                 Parallel parallel = Serial);
 
-std::unique_ptr<byte_type[]> Decompress(const Packed& packed,
-                                        Parallel parallel = Serial);
+ScratchVector<byte_type> Decompress(const Packed& packed,
+                                    Parallel parallel = Serial);
 
 void WriteFrames(duckdb::BinarySerializer& serializer, const Frames& frames);
 

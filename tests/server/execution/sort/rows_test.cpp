@@ -1313,7 +1313,7 @@ TEST_F(SortTest, AFileGoesWithItsLastPage) {
   std::mt19937_64 rng{22};
   duckdb::AllocatedData compressed;
   std::vector<std::vector<uint64_t>> written(kPages);
-  std::vector<irs::SpilledPage> pages(kPages);
+  irs::TrackedVector<irs::SpilledPage> pages(kPages);
   const auto write = [&](size_t i) {
     auto file = files.FileOf(i, kPages);
     pages[i].range = file->Append(
@@ -1518,22 +1518,23 @@ TEST_F(SortTest, SortedRowsGiveTheirMemoryToOthers) {
   ASSERT_NO_FATAL_FAILURE(CheckPlaces(*rows, table, 4));
 }
 
+static size_t SortingBytes() {
+  return duckdb::BufferPool::Get().GetTagMemory(duckdb::MemoryTag::ORDER_BY);
+}
+
 TEST_F(SortTest, MemoryOfASortIsCountedAsSuch) {
   const auto table = RowsAndTheirPlaces();
-  const auto sorting = [] {
-    return duckdb::BufferPool::Get().GetTagMemory(duckdb::MemoryTag::ORDER_BY);
-  };
-  const auto before = sorting();
+  const auto before = SortingBytes();
   {
     Run("SET memory_limit = '8GB'");
     const auto sorted = SinkTable(table, kByPlace, {0, 1, 2, 3}, 4);
-    const auto collected = sorting() - before;
+    const auto collected = SortingBytes() - before;
     EXPECT_GE(collected, table.rows * 200);
     const auto rows = MergeRows(sorted, 4);
-    EXPECT_GE(sorting() - before,
+    EXPECT_GE(SortingBytes() - before,
               collected + table.rows * sizeof(irs::ordering::WordRow));
   }
-  EXPECT_EQ(before, sorting());
+  EXPECT_EQ(before, SortingBytes());
 }
 
 TEST_F(SortTest, SortedRowsThatTakeMuchMemoryGiveItToOthers) {
@@ -1591,8 +1592,8 @@ class RunsOfRows {
     use(piece, sorted);
   }
 
-  std::vector<irs::SpilledPage> Write(std::span<const WordRow> rows,
-                                      size_t page_bytes) const {
+  irs::TrackedVector<irs::SpilledPage> Write(std::span<const WordRow> rows,
+                                             size_t page_bytes) const {
     const std::shared_ptr<duckdb::TemporaryRunFile> file =
       duckdb::BufferManager::GetBufferManager(_context).CreateTemporaryRunFile(
         duckdb::MemoryTag::ORDER_BY);
@@ -2018,8 +2019,7 @@ TEST_F(SortTest, PiecesInBlocksGiveTheirMemoryBack) {
     CheckOnce(table, orders, {0, 1, 2}, 4);
     CheckOnce(table, orders, {0, 1, 2}, 4, STANDARD_VECTOR_SIZE);
     const auto sorted = SortTable(table, orders, {0, 1, 2}, 4);
-    const auto used = [&] { return duckdb::BufferPool::Get().GetUsedMemory(); };
-    const auto held = used();
+    const auto held = SortingBytes();
     size_t read = 0;
     size_t in_the_middle = held;
     OnThreads(1, [&](size_t, duckdb::ExecutionContext& execution) {
@@ -2033,7 +2033,7 @@ TEST_F(SortTest, PiecesInBlocksGiveTheirMemoryBack) {
              duckdb::SourceResultType::FINISHED) {
         read += chunk.size();
         if (read < table.rows / 4 * 3) {
-          in_the_middle = used();
+          in_the_middle = SortingBytes();
         }
         chunk.Reset();
       }

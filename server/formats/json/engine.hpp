@@ -285,7 +285,7 @@ class JsonScan {
   idx_t direct_offset = 0;
   idx_t direct_size = 0;
   std::shared_ptr<RowBytes> direct_clean;
-  std::vector<idx_t> direct_commas;
+  irs::TrackedVector<idx_t> direct_commas;
   idx_t cursor = 0;
   idx_t line_start = 0;
   idx_t limit = 0;
@@ -313,7 +313,7 @@ class JsonScan {
   idx_t wrapped_starts[STANDARD_VECTOR_SIZE];
   const char* lookup_records[STANDARD_VECTOR_SIZE];
   std::unique_ptr<RowLookup> row_lookup;
-  std::vector<std::shared_ptr<RowBytes>> lookup_segments;
+  irs::TrackedVector<std::shared_ptr<RowBytes>> lookup_segments;
   idx_t sizes[STANDARD_VECTOR_SIZE];
   idx_t lengths[STANDARD_VECTOR_SIZE];
   idx_t roots[STANDARD_VECTOR_SIZE];
@@ -325,8 +325,8 @@ class JsonScan {
   std::vector<JSONPathLeaf> walk_leaves;
   SelectionVector candidates;
   JsonFlags direct_found;
-  std::vector<JsonKeyHint> key_hints;
-  std::vector<JsonKeyHint> property_hints;
+  irs::TrackedVector<JsonKeyHint> key_hints;
+  irs::TrackedVector<JsonKeyHint> property_hints;
   std::vector<Vector*> string_targets;
   JsonDirectDecoder decoder;
   bool direct_unknown_error = false;

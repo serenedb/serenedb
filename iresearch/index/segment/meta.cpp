@@ -26,13 +26,13 @@
 #include <absl/strings/str_cat.h>
 
 #include <magic_enum/magic_enum.hpp>
-#include <memory>
 #include <string>
 
 #include "iresearch/formats/norm/segment_writer.hpp"
 #include "iresearch/formats/segment_file.hpp"
 #include "iresearch/io/cache/input_file_reader.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 
 namespace irs {
@@ -389,7 +389,7 @@ SegmentMeta ReadSegment(duckdb::FileSystem& fs, std::string_view root,
   }
   const auto handle = fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ);
   CheckSegSize(files, handle->GetFileSize());
-  const auto bytes = std::make_unique_for_overwrite<char[]>(size);
+  const auto bytes = MakeTrackedArrayForOverwrite<char>(size);
   handle->Read(duckdb::QueryContext{}, bytes.get(), size, 0);
   return ParseSegmentMeta(files, {bytes.get(), size}, renumber);
 }

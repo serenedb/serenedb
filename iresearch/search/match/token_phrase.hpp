@@ -35,6 +35,7 @@
 #include "iresearch/search/match/row_values.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace irs {
@@ -129,10 +130,10 @@ class PhraseCheck final : public TokenConsumer {
     size_t _batch_base = 0;
     size_t _end = 0;
     size_t _carry_base = 0;
-    std::vector<Token> _carry;
+    TrackedVector<Token> _carry;
     duckdb::ArenaAllocator _arena{duckdb::Allocator::DefaultAllocator()};
-    std::vector<size_t> _pending;
-    std::vector<Walk> _forks;
+    TrackedVector<size_t> _pending;
+    TrackedVector<Walk> _forks;
     uint32_t _last = 0;
     uint32_t _anchors = 0;
     uint64_t _steps = 0;
@@ -184,10 +185,10 @@ class PhraseCheck final : public TokenConsumer {
                                   bool early_exit);
     void Probe(State& state);
 
-    std::vector<std::vector<PosAttr::value_t>> _slots;
-    std::vector<size_t> _first;
-    std::vector<Way> _valid;
-    std::vector<Way> _next;
+    TrackedVector<TrackedVector<PosAttr::value_t>> _slots;
+    TrackedVector<size_t> _first;
+    TrackedVector<Way> _valid;
+    TrackedVector<Way> _next;
     std::vector<detail::open_gap::Slot<false>> _chains;
     detail::slop::MatchScratch _scratch;
     uint64_t _stop = 0;

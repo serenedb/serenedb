@@ -27,6 +27,7 @@
 #include "iresearch/io/files/compressed_file_system.hpp"
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/formats/csv/reader/buffer_manager.hpp"
 #include "server/formats/rows/ranges.hpp"
@@ -84,7 +85,7 @@ class FileRowSource : public RowSource {
   const bool stream;
   TaskScheduler& scheduler;
   mutable absl::Mutex ahead_lock;
-  mutable std::vector<StreamChunk> chunks ABSL_GUARDED_BY(ahead_lock);
+  mutable irs::TrackedVector<StreamChunk> chunks ABSL_GUARDED_BY(ahead_lock);
   mutable idx_t produced_to ABSL_GUARDED_BY(ahead_lock) = 0;
   mutable idx_t wanted_to ABSL_GUARDED_BY(ahead_lock) = 0;
   mutable bool started ABSL_GUARDED_BY(ahead_lock) = false;
@@ -160,7 +161,7 @@ class PiecedRowSource : public RowSource {
     const FileCompressionType& compression, bool on_disk, idx_t size);
   PiecedRowSource(std::shared_ptr<MemoryMappedFile> mapping,
                   CompressedFileSystem& compressed,
-                  std::vector<PieceSpan> pieces);
+                  irs::TrackedVector<PieceSpan> pieces);
 
   idx_t Read(char* data, idx_t count, idx_t offset) const override;
   std::unique_ptr<RowSourceCursor> Cursor() override;
@@ -176,7 +177,7 @@ class PiecedRowSource : public RowSource {
 
   std::shared_ptr<MemoryMappedFile> mapping;
   CompressedFileSystem& compressed;
-  std::vector<PieceSpan> pieces;
+  irs::TrackedVector<PieceSpan> pieces;
   const_data_ptr_t data;
   idx_t size;
   mutable BlockCodecPool<PieceDecompressor> decompressors;

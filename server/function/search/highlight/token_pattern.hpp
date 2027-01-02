@@ -28,7 +28,7 @@
 #include "iresearch/search/terms/predicate.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "server/function/search/highlight/token_positions.hpp"
 
 namespace sdb::connector::highlight {
@@ -65,7 +65,7 @@ class TokenPattern {
 
   irs::TermPredicate::ptr _predicate;
   TokenPositions* _part;
-  irs::containers::FlatHashMap<Words, bool> _known;
+  irs::TrackedFlatHashMap<Words, bool> _known;
   bool _is_slow;
 };
 

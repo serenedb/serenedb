@@ -23,7 +23,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <limits>
-#include <memory>
 #include <span>
 
 #include "iresearch/utils/memory/default_init_allocator.hpp"
@@ -52,6 +51,9 @@ T* RadixSort(T* items, std::span<T> spare, size_t n, Keys keys,
 template<typename T, size_t MostSpare = kMostSpareItems>
 class SortBuffer {
  public:
+  SortBuffer() = default;
+  explicit SortBuffer(const duckdb::Allocator& allocator) : _items(allocator) {}
+
   static constexpr size_t SpareBytes(size_t most) {
     return SpareItems(most) * sizeof(T);
   }
@@ -85,9 +87,8 @@ void RadixSortInPlace(std::span<T> items, Keys keys) {
     return;
   }
   const size_t spare_size = std::min(n, kMostSpareItems);
-  const auto spare = std::make_unique_for_overwrite<T[]>(spare_size);
-  const T* const sorted =
-    RadixSort(items.data(), std::span{spare.get(), spare_size}, n, keys);
+  ScratchVector<T> spare(spare_size);
+  const T* const sorted = RadixSort(items.data(), std::span{spare}, n, keys);
   if (sorted != items.data()) {
     std::copy_n(sorted, n, items.data());
   }

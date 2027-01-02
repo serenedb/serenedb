@@ -26,6 +26,7 @@
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/analysis/tokenizers/ngram.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/serde.hpp"
 
 namespace irs::analysis {
@@ -71,6 +72,10 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
 
   bool KeepsWholeValues() const noexcept;
 
+  size_t UnaccountedMemory() const noexcept final {
+    return _analyzer->UnaccountedMemory() + (_sub_sink ? sizeof(TokenSink) : 0);
+  }
+
   size_t MemoryUsage() const noexcept final {
     return _analyzer->MemoryUsage() + _terms.capacity() +
            _fill_bounds.capacity() * sizeof(uint32_t) + _ngram.MemoryUsage() +
@@ -95,8 +100,8 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
 
   Tokenizer::ptr _analyzer;
   NGram _ngram;
-  bstring _terms;
-  std::vector<uint32_t> _fill_bounds;
+  TrackedBytes _terms;
+  TrackedVector<uint32_t> _fill_bounds;
   std::unique_ptr<SubSink> _sub_sink;
   bool _base_keeps_ascii = false;
   bool _binary_terms = false;

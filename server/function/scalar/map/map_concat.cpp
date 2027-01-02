@@ -18,6 +18,7 @@
 #include "iresearch/utils/containers/row_keys.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
@@ -121,10 +122,10 @@ void MapConcatFunction(DataChunk& args, ExpressionState& state,
       inputs.emplace_back(map);
     }
   }
-  std::vector<MapConcatSource> key_sources;
-  std::vector<MapConcatSource> value_sources;
+  irs::TrackedVector<MapConcatSource> key_sources;
+  irs::TrackedVector<MapConcatSource> value_sources;
   irs::containers::RowKeys<string_t> row_keys;
-  std::vector<MapConcatKey> known;
+  irs::TrackedVector<MapConcatKey> known;
   const auto number_of = [&](const string_t& key) {
     return row_keys.NumberOf(
       key, known.size(),

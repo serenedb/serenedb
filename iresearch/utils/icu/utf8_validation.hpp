@@ -50,8 +50,14 @@ void ForEachNonAscii(std::string_view data, VISIT&& visit) {
 
 std::string_view Utf8Replacement(Utf8Validation mode);
 
+template<typename Out>
 void RepairUtf8(const char* data, idx_t size, std::string_view replacement,
-                std::string& out);
+                Out& out) {
+  out.reserve(out.size() + size);
+  irs::utf8_utils::ForEachValidRun(
+    data, size, [&](const char* run, idx_t length) { out.append(run, length); },
+    [&] { out.append(replacement.data(), replacement.size()); });
+}
 
 string_t RepairUtf8(Utf8Validation mode, Vector& result, const char* data,
                     idx_t size);

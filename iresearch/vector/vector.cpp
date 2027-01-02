@@ -17,6 +17,7 @@
 #include <magic_enum/magic_enum.hpp>
 #include <span>
 
+#include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/null_value.hpp"
@@ -25,6 +26,7 @@
 #include "iresearch/utils/debug/verification_mode.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -485,9 +487,9 @@ void FillPart(PUT& put, ALLOC& alloc, idx_t size, FILL fill) {
     fill(target);
     return;
   }
-  const auto temp = std::make_unique_for_overwrite<data_t[]>(size);
-  fill(temp.get());
-  put(temp.get(), size);
+  irs::ScratchVector<data_t> temp(size);
+  fill(temp.data());
+  put(temp.data(), size);
 }
 
 void WriteValidity(Serializer& serializer,
@@ -704,7 +706,7 @@ void Vector::Serialize(Serializer& serializer, bool compressed_serialization) {
         auto list_size = ListVector::GetListSize(*this);
 
         // serialize the list entries in a flat array
-        auto entries = std::make_unique_for_overwrite<list_entry_t[]>(count);
+        irs::ScratchVector<list_entry_t> entries(count);
         auto source_array = UnifiedVectorFormat::GetData<list_entry_t>(vdata);
         for (idx_t i = 0; i < count; i++) {
           auto idx = vdata.sel->get_index(i);
@@ -752,10 +754,9 @@ void Vector::Serialize(Serializer& serializer, bool compressed_serialization) {
 
 class StringDeserializeHolder : public AuxiliaryDataHolder {
  public:
-  explicit StringDeserializeHolder(idx_t size) {
-    data = std::make_unique_for_overwrite<data_t[]>(size);
-  }
-  std::unique_ptr<data_t[]> data;
+  explicit StringDeserializeHolder(idx_t size) : data(size) {}
+
+  irs::ScratchVector<data_t> data;
 };
 
 void Vector::Deserialize(Deserializer& deserializer, idx_t count) {
@@ -818,19 +819,18 @@ void Vector::Deserialize(Deserializer& deserializer, idx_t count) {
           deserializer.ReadProperty<optional_idx>(107, "byte_data_length")
             .GetIndex();
         auto length_data_length = count * sizeof(uint32_t);
-        auto length_data =
-          std::make_unique_for_overwrite<data_t[]>(length_data_length);
-        deserializer.ReadProperty(108, "length_data", length_data.get(),
+        irs::ScratchVector<data_t> length_data(length_data_length);
+        deserializer.ReadProperty(108, "length_data", length_data.data(),
                                   length_data_length);
 
         auto byte_data_buffer =
           std::make_unique<StringDeserializeHolder>(byte_data_length);
         // directly read into a string buffer we can glue to the vector
         deserializer.ReadProperty(
-          109, "byte_data", byte_data_buffer->data.get(), byte_data_length);
-        auto lengths_read_ptr = reinterpret_cast<uint32_t*>(length_data.get());
+          109, "byte_data", byte_data_buffer->data.data(), byte_data_length);
+        auto lengths_read_ptr = reinterpret_cast<uint32_t*>(length_data.data());
         auto byte_read_ptr =
-          reinterpret_cast<const char*>(byte_data_buffer->data.get());
+          reinterpret_cast<const char*>(byte_data_buffer->data.data());
         StringVector::AddAuxiliaryData(*this, std::move(byte_data_buffer));
 
         for (idx_t i = 0; i < count; ++i) {

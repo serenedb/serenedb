@@ -49,6 +49,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/log/topic.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
@@ -162,8 +163,8 @@ MergeDonor PickMergeDonor(std::span<const MergeSource> sources, field_id column,
 }
 
 struct HealScratch {
-  std::vector<HnswCandidate> pool;
-  std::vector<uint32_t> stack;
+  TrackedVector<HnswCandidate> pool;
+  TrackedVector<uint32_t> stack;
   HnswVisited seen;
   HnswVisited walked;
 };
@@ -236,7 +237,7 @@ void HealNode(HnswGraphWriter& graph, const HnswGraph& src_graph,
   }
 }
 
-void AppendVectors(std::vector<float>& vectors, const float* src, size_t n,
+void AppendVectors(TrackedVector<float>& vectors, const float* src, size_t n,
                    uint32_t d, bool normalize) {
   const auto offset = vectors.size();
   vectors.insert(vectors.end(), src, src + n * d);
@@ -248,7 +249,7 @@ void AppendVectors(std::vector<float>& vectors, const float* src, size_t n,
 template<typename Fn>
 uint64_t ScanValidVectors(const ColumnReader& col, ReadContext& ctx,
                           uint64_t rows, uint64_t limit, uint32_t d,
-                          bool normalize, std::vector<float>& buf, Fn&& fn) {
+                          bool normalize, TrackedVector<float>& buf, Fn&& fn) {
   uint64_t delivered = 0;
   if (limit == 0) {
     return delivered;
@@ -285,10 +286,10 @@ uint64_t ScanValidVectors(const ColumnReader& col, ReadContext& ctx,
   return delivered;
 }
 
-std::vector<float> LoadVectors(const ColumnReader& col, ReadContext& ctx,
-                               uint64_t rows, uint32_t d, bool normalize,
-                               std::span<uint8_t> valid) {
-  std::vector<float> vectors;
+TrackedVector<float> LoadVectors(const ColumnReader& col, ReadContext& ctx,
+                                 uint64_t rows, uint32_t d, bool normalize,
+                                 std::span<uint8_t> valid) {
+  TrackedVector<float> vectors;
   vectors.reserve(static_cast<size_t>(rows) * d);
   VectorBatches{col, ctx}.Read(
     0, rows,
@@ -326,7 +327,7 @@ bool EncodeColumn(const ColumnReader& col, ReadContext& ctx, uint64_t rows,
   }
   const size_t parts = spare.size() + 1;
 
-  std::vector<float> owned;
+  TrackedVector<float> owned;
   std::atomic<bool> ok{true};
   VectorBatches{col, ctx}.Read(
     0, rows,
@@ -385,12 +386,12 @@ struct HnswCodeBuildDist {
   std::span<const float> pair_terms;
   std::shared_ptr<const QuantizerCodebook> query_book;
   std::unique_ptr<QuantizerReader> query_reader;
-  std::vector<float> decoded_query;
+  TrackedVector<float> decoded_query;
   bool symmetric = false;
   uint32_t pair_key = kHnswInvalidNode;
   std::shared_ptr<const QuantizerCodebook> pair_book;
   std::unique_ptr<QuantizerReader> pair_reader;
-  std::vector<float> decoded_pair;
+  TrackedVector<float> decoded_pair;
   const float* window = nullptr;
   uint32_t window_first = 0;
   uint32_t window_count = 0;
@@ -472,7 +473,7 @@ struct HnswCodeDistFactory {
     return dec && dist.query_reader->SetQuery(dist.decoded_query);
   }
 
-  bool PreparePairTerms(uint64_t rows, std::vector<float>& terms) const {
+  bool PreparePairTerms(uint64_t rows, TrackedVector<float>& terms) const {
     auto reader = MakeReader();
     if (!reader->SupportsPairScores()) {
       return false;
@@ -503,7 +504,7 @@ struct HnswCodeDistFactory {
 
  private:
   std::unique_ptr<QuantizerReader> MakeReader() const {
-    std::vector<float> scratch(d, 0.f);
+    TrackedVector<float> scratch(d, 0.f);
     auto book = stats->MakeBuildCodebook(scratch);
     auto reader = MakeQuantizerReader(book);
     reader->StartCluster(centroid);
@@ -511,11 +512,12 @@ struct HnswCodeDistFactory {
   }
 };
 
-HnswCodeDistFactory MakeCodeFactory(const bstring& codes, uint32_t record_size,
+HnswCodeDistFactory MakeCodeFactory(std::span<const byte_type> codes,
+                                    uint32_t record_size,
                                     const QuantizerStats& stats,
                                     std::span<const float> centroid, uint32_t d,
                                     const float* resident, uint64_t rows,
-                                    std::vector<float>& pair_terms) {
+                                    TrackedVector<float>& pair_terms) {
   HnswCodeDistFactory factory{
     .codes = codes.data(),
     .record_size = record_size,
@@ -618,9 +620,9 @@ struct HnswInsertJob {
   std::vector<std::unique_ptr<WorkerSlot>> _slots;
 };
 
-std::vector<uint32_t> SeedGraph(HnswGraphWriter& graph,
-                                std::span<const uint8_t> valid, uint32_t m,
-                                uint64_t seed) {
+TrackedVector<uint32_t> SeedGraph(HnswGraphWriter& graph,
+                                  std::span<const uint8_t> valid, uint32_t m,
+                                  uint64_t seed) {
   const auto rows = valid.size();
   graph.Reset(rows, m);
 
@@ -649,7 +651,7 @@ std::vector<uint32_t> SeedGraph(HnswGraphWriter& graph,
   }
   graph.SetEntryPoint(entry);
 
-  std::vector<uint32_t> nodes;
+  TrackedVector<uint32_t> nodes;
   nodes.reserve(rows);
   for (size_t i = 0; i < rows; ++i) {
     if (valid[i] == 0 || static_cast<uint32_t>(i) == entry) {
@@ -695,7 +697,7 @@ bool BuildGraphFromMerge(HnswGraphWriter& graph, const Factory& factory,
   const auto src_rows = src_graph.Size();
   const auto rows = valid.size();
 
-  std::vector<uint32_t> remap(src_rows, kHnswInvalidNode);
+  TrackedVector<uint32_t> remap(src_rows, kHnswInvalidNode);
   uint64_t rank = 0;
   auto mask = MakeGenericDocsMask(donor.reader->Deleted());
   VisitLive(mask, doc_limits::kMin, src_rows,
@@ -732,7 +734,7 @@ bool BuildGraphFromMerge(HnswGraphWriter& graph, const Factory& factory,
   }
   graph.AllocateLinks();
 
-  std::vector<std::array<uint32_t, 3>> to_heal;
+  TrackedVector<std::array<uint32_t, 3>> to_heal;
   uint32_t entry = kHnswInvalidNode;
   uint32_t entry_level = 0;
   for (size_t r = 0; r < src_rows; ++r) {
@@ -813,7 +815,7 @@ bool BuildGraphFromMerge(HnswGraphWriter& graph, const Factory& factory,
     graph.SetEntryPoint(delta_entry);
   }
 
-  std::vector<uint32_t> nodes;
+  TrackedVector<uint32_t> nodes;
   nodes.reserve(rows);
   for (size_t i = 0; i < rows; ++i) {
     if ((i >= donor.out_base && i < donor_end) || valid[i] == 0 ||
@@ -877,7 +879,7 @@ void BuildGraph(HnswGraphWriter& graph, const Factory& factory,
     ParallelFor(workers, want, [&job](size_t w) { job.RunWorker(w); });
   };
 
-  std::vector<float> window;
+  TrackedVector<float> window;
   window.reserve(std::min<size_t>(rows, kHnswOriginalsWindow) * d);
   size_t next = 0;
   uint64_t warmed = 0;
@@ -944,14 +946,14 @@ bool PanoramaEnough(std::span<const uint8_t> valid, uint32_t d) {
   return static_cast<size_t>(absl::c_count(valid, uint8_t{1})) >= floor;
 }
 
-std::vector<float> TrainPanoramaBasis(std::span<const float> vectors,
-                                      std::span<const uint8_t> valid,
-                                      uint32_t d) {
+TrackedVector<float> TrainPanoramaBasis(std::span<const float> vectors,
+                                        std::span<const uint8_t> valid,
+                                        uint32_t d) {
   const size_t rows = valid.size();
   const size_t want = std::max(kPanoramaTrainRows, size_t{8} * d);
   const size_t live = static_cast<size_t>(absl::c_count(valid, uint8_t{1}));
   const size_t step = std::max<size_t>(1, live / want);
-  std::vector<float> sample;
+  TrackedVector<float> sample;
   sample.reserve(std::min(live, want) * d);
   for (size_t row = 0, seen = 0; row < rows && sample.size() < want * d;
        ++row) {
@@ -968,23 +970,23 @@ std::vector<float> TrainPanoramaBasis(std::span<const float> vectors,
 
 void RotateForPanorama(std::span<float> vectors, size_t rows, uint32_t d,
                        std::span<const float> basis, const Workers& workers,
-                       std::vector<float>& rotation) {
+                       TrackedVector<float>& rotation) {
   SDB_ASSERT(basis.size() == size_t{d} * d);
   rotation.assign(basis.begin(), basis.end());
   ParallelFor(workers, (rows + kPanoramaApplyRows - 1) / kPanoramaApplyRows,
               [&](size_t part) {
                 const size_t first = part * kPanoramaApplyRows;
                 const size_t n = std::min(kPanoramaApplyRows, rows - first);
-                std::vector<float> chunk(n * d);
+                TrackedVector<float> chunk(n * d);
                 ApplyRotation(rotation.data(), d, n, vectors.data() + first * d,
                               chunk.data());
                 std::copy_n(chunk.data(), n * d, vectors.data() + first * d);
               });
 }
 
-std::vector<float> RowNorms(std::span<const float> vectors, size_t rows,
-                            uint32_t d) {
-  std::vector<float> norms(rows);
+TrackedVector<float> RowNorms(std::span<const float> vectors, size_t rows,
+                              uint32_t d) {
+  TrackedVector<float> norms(rows);
   NormsL2Sqr(vectors.data(), rows, d, norms.data());
   return norms;
 }
@@ -1026,7 +1028,7 @@ HnswBases::Basis AcquireBasis(HnswBases& bases, field_id field,
     basis = donor.index->Load(On(workers)).rotation;
   }
   if (!basis && enough) {
-    basis = std::make_shared<const std::vector<float>>(
+    basis = std::make_shared<const TrackedVector<float>>(
       TrainPanoramaBasis(vectors, valid, d));
   }
   if (basis) {
@@ -1038,14 +1040,14 @@ HnswBases::Basis AcquireBasis(HnswBases& bases, field_id field,
 
 void ComputeCodeTails(const QuantizerStats& stats, const byte_type* codes,
                       uint32_t record_size, size_t rows, uint32_t d,
-                      const Workers& workers, std::vector<float>& tails) {
+                      const Workers& workers, TrackedVector<float>& tails) {
   const uint32_t stride = HnswCodeTails(d);
   tails.assign(rows * stride, 0.f);
   ParallelFor(workers, (rows + kPanoramaApplyRows - 1) / kPanoramaApplyRows,
               [&](size_t part) {
-                const std::vector<float> zero(d, 0.f);
+                const TrackedVector<float> zero(d, 0.f);
                 auto reader = MakeQuantizerReader(stats.MakeCodebook(zero));
-                std::vector<float> row(d);
+                TrackedVector<float> row(d);
                 const size_t first = part * kPanoramaApplyRows;
                 const size_t last = std::min(rows, first + kPanoramaApplyRows);
                 for (size_t r = first; r < last; ++r) {
@@ -1088,7 +1090,7 @@ std::shared_ptr<const QuantizerStats> HnswWriter::EncodeRotated(
 
 bool HnswWriter::TrainQuantizer(const ColumnReader& col, ReadContext& ctx,
                                 bool normalize, const Workers& workers) {
-  std::vector<float> batch_buf;
+  TrackedVector<float> batch_buf;
   const size_t samples = _qw->TrainSamples(_rows);
   const bool train = samples == QuantizerWriter::kTrainStreaming;
   const size_t train_rows = train ? 0 : samples;
@@ -1097,7 +1099,7 @@ bool HnswWriter::TrainQuantizer(const ColumnReader& col, ReadContext& ctx,
     if (needs_centroid) {
       _centroid.assign(_d, 0.f);
     }
-    std::vector<float> train_buf;
+    TrackedVector<float> train_buf;
     const uint64_t sample =
       train ? _rows : std::min<uint64_t>(_rows, kHnswTrainSample);
     const uint64_t trained_rows = ScanValidVectors(
@@ -1156,7 +1158,7 @@ void HnswWriter::Compute(const ColumnReader& column, ReadContext& ctx,
     return;
   }
 
-  std::vector<uint8_t> valid(_rows, 1);
+  TrackedVector<uint8_t> valid(_rows, 1);
   const bool normalize = _info.metric == VectorMetric::Cosine;
 
   if (_info.quant.kind != VectorQuantization::None) {
@@ -1182,7 +1184,7 @@ void HnswWriter::Compute(const ColumnReader& column, ReadContext& ctx,
     if (basis && enough) {
       RotateForPanorama(vectors, valid.size(), _d, *basis, workers, _rotation);
       const auto stats = EncodeRotated(vectors, valid, workers);
-      std::vector<float> pair_terms;
+      TrackedVector<float> pair_terms;
       const auto factory = MakeCodeFactory(_codes, _record_size, *stats, {}, _d,
                                            vectors.data(), _rows, pair_terms);
       BuildDispatch(_graph, factory, valid, m, ef, kHnswBuildSeed, donor,
@@ -1222,7 +1224,7 @@ void HnswWriter::Compute(const ColumnReader& column, ReadContext& ctx,
   }
 
   if (stats && !raw_build) {
-    std::vector<float> pair_terms;
+    TrackedVector<float> pair_terms;
     const auto factory = MakeCodeFactory(
       _codes, _record_size, *stats, _centroid, _d, nullptr, _rows, pair_terms);
     const HnswOriginals originals{
@@ -1241,7 +1243,7 @@ void HnswWriter::Compute(const ColumnReader& column, ReadContext& ctx,
     "raw-float build of ",
     _rows, " x ", _d, " vectors");
 
-  std::vector<float> build_vectors;
+  TrackedVector<float> build_vectors;
   if (raw_build) {
     build_vectors = LoadVectors(col, ctx, _rows, _d, normalize, valid);
   }

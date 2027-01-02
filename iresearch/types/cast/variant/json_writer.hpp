@@ -33,6 +33,7 @@
 #include "iresearch/utils/icu/datetime/timestamp_tz_zone.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb {
 
@@ -69,7 +70,7 @@ class VariantJSONWriter {
   optional_ptr<ClientContext> context;
   std::shared_ptr<const TimestampTzZone> zone;
   bool has_zone = false;
-  std::vector<char> scalar_buffer;
+  irs::TrackedVector<char> scalar_buffer;
   VariantKeySorter key_sorter;
 };
 

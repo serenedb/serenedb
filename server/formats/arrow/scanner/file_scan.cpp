@@ -193,7 +193,7 @@ void ArrowFile::PlanClaims(IPCFileStreamReader& reader, idx_t min_claim_bytes,
     return;
   }
   const auto parts_per_claim = threads / claims.size();
-  std::vector<BlockRange> split;
+  irs::TrackedVector<BlockRange> split;
   for (auto& claim : claims) {
     const auto parts = std::min<idx_t>(
       parts_per_claim,
@@ -551,14 +551,14 @@ void ArrowFile::FinishClaim(ArrowFileLocalState& lstate) {
   lstate.count_owned_reader.reset();
 }
 
-const std::vector<idx_t>& ArrowFile::BatchStarts() {
+const irs::TrackedVector<idx_t>& ArrowFile::BatchStarts() {
   absl::MutexLock guard(batch_starts_lock);
   if (!batch_starts.empty()) {
     return batch_starts;
   }
   auto reader = factory->OpenReader();
   LoadIndex(*reader);
-  std::vector<idx_t> starts{0};
+  irs::TrackedVector<idx_t> starts{0};
   if (count_without_bodies) {
     reader->SetBlocks(blocks.data(), blocks.data() + blocks.size(),
                       block_lengths.empty() ? nullptr : block_lengths.data());

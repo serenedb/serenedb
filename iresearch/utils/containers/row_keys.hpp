@@ -24,7 +24,7 @@
 
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/empty_for.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::containers {
@@ -91,7 +91,7 @@ class RowKeys {
   }
 
   bool _compares = true;
-  FlatHashMap<Key, size_t> _numbers;
+  TrackedFlatHashMap<Key, size_t> _numbers;
 };
 
 }  // namespace irs::containers

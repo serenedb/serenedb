@@ -39,9 +39,11 @@ PerfectAggregateHashTable::PerfectAggregateHashTable(
     new_state_addresses(LogicalType::POINTER),
     keys(keys),
     total_groups(idx_t(1) << PerfectHashBudget::Bits(keys)),
+    seen_groups(allocator),
     first_group(total_groups),
     new_groups(STANDARD_VECTOR_SIZE),
-    aggregate_allocator(std::make_unique<ArenaAllocator>(allocator)) {
+    aggregate_allocator(std::make_unique<ArenaAllocator>(allocator)),
+    dictionary_entries(allocator) {
   clustered_state.all_clustered = AllAggregatesClustered(aggregate_objects_p);
   clustered_state.only_counts_rows = OnlyCountsRows(aggregate_objects_p);
   clustered_state.n_clustered = CountAggregatesClustered(aggregate_objects_p);
@@ -53,9 +55,8 @@ PerfectAggregateHashTable::PerfectAggregateHashTable(
     clustered_state.Initialize();
   }
 
-  owned_data =
-    std::make_unique_for_overwrite<data_t[]>(tuple_size * total_groups);
-  data = owned_data.get();
+  owned_data = irs::ScratchVector<data_t>(tuple_size * total_groups, allocator);
+  data = owned_data.data();
 
   seen_groups.Reset(
     total_groups,
@@ -457,7 +458,7 @@ void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
 
 void PerfectAggregateHashTable::CombineGroups(
   const PerfectAggregateHashTable& other, const idx_t begin, const idx_t end,
-  ArenaAllocator& arena) {
+  ArenaAllocator& arena, CombineVectors& vectors) {
   D_ASSERT(total_groups == other.total_groups);
   D_ASSERT(tuple_size == other.tuple_size);
   if (layout_ptr->GetAggregates().empty()) {
@@ -465,9 +466,7 @@ void PerfectAggregateHashTable::CombineGroups(
     return;
   }
 
-  Vector source_addresses(LogicalType::POINTER);
-  Vector target_addresses(LogicalType::POINTER);
-  Vector created_addresses(LogicalType::POINTER);
+  auto& [source_addresses, target_addresses, created_addresses] = vectors;
   const auto sources = FlatVector::GetDataMutable<data_ptr_t>(source_addresses);
   const auto targets = FlatVector::GetDataMutable<data_ptr_t>(target_addresses);
   const auto created =
@@ -526,8 +525,9 @@ bool PerfectAggregateHashTable::CombinesQuickly() const {
 
 void PerfectAggregateHashTable::Combine(PerfectAggregateHashTable& other) {
   AddRange(other);
-  CombineGroups(other, other.first_group, other.end_group,
-                *aggregate_allocator);
+  CombineVectors vectors;
+  CombineGroups(other, other.first_group, other.end_group, *aggregate_allocator,
+                vectors);
   TakeAllocator(other);
 }
 
@@ -555,8 +555,10 @@ void PerfectAggregateHashTable::Combine(
   irs::ParallelFor(workers, parts, [&](const idx_t part) {
     const auto begin = first_group + part * groups / parts;
     const auto end = first_group + (part + 1) * groups / parts;
+    CombineVectors vectors;
     for (const auto& other : others) {
-      CombineGroups(*other, begin, end, *stored_allocators[first + part]);
+      CombineGroups(*other, begin, end, *stored_allocators[first + part],
+                    vectors);
     }
   });
   for (const auto& other : others) {

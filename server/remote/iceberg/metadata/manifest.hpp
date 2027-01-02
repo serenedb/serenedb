@@ -24,6 +24,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "server/execution/context.hpp"
 #include "server/execution/thread_context.hpp"
 #include "server/function/builtin/loader.hpp"
@@ -174,15 +175,15 @@ struct IcebergDataFile {
   int64_t record_count;
 
   int64_t file_size_in_bytes;
-  irs::containers::FlatHashMap<int32_t, int64_t> column_sizes;
-  irs::containers::FlatHashMap<int32_t, int64_t> value_counts;
-  irs::containers::FlatHashMap<int32_t, int64_t> null_value_counts;
-  irs::containers::FlatHashMap<int32_t, int64_t> nan_value_counts;
+  irs::TrackedFlatHashMap<int32_t, int64_t> column_sizes;
+  irs::TrackedFlatHashMap<int32_t, int64_t> value_counts;
+  irs::TrackedFlatHashMap<int32_t, int64_t> null_value_counts;
+  irs::TrackedFlatHashMap<int32_t, int64_t> nan_value_counts;
   //! source_id -> blob
-  irs::containers::FlatHashMap<int32_t, Value> lower_bounds;
-  irs::containers::FlatHashMap<int32_t, Value> upper_bounds;
+  irs::TrackedFlatHashMap<int32_t, Value> lower_bounds;
+  irs::TrackedFlatHashMap<int32_t, Value> upper_bounds;
   std::vector<int32_t> equality_ids;
-  std::vector<int64_t> split_offsets;
+  irs::TrackedVector<int64_t> split_offsets;
 
   std::optional<int32_t> sort_order_id;
 
@@ -240,7 +241,7 @@ struct IcebergManifestEntry {
 //! Manifest entries grouped by partition spec id, so each group can be written
 //! into a manifest declaring that spec.
 using partitioned_manifest_entry_map_t =
-  std::map<int32_t, std::vector<IcebergManifestEntry>>;
+  std::map<int32_t, irs::TrackedVector<IcebergManifestEntry>>;
 
 struct IcebergManifestListEntry;
 

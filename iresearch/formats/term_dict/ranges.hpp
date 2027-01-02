@@ -27,6 +27,7 @@
 
 #include "iresearch/formats/posting/writer.hpp"
 #include "iresearch/formats/term_dict/format.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::term_dict {
 
@@ -54,15 +55,15 @@ class RangeWriter final {
  private:
   struct RangePosting {
     bstring key;
-    std::vector<doc_id_t> docs;
+    TrackedVector<doc_id_t> docs;
     PostingMeta meta;
     uint64_t docs_count = 0;
     bool join = false;
   };
 
   struct Level {
-    bstring starts;
-    std::vector<PostingMeta> metas;
+    TrackedBytes starts;
+    TrackedVector<PostingMeta> metas;
     RangePosting group;
     RangePosting held;
     uint32_t count = 0;

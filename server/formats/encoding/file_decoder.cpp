@@ -17,6 +17,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb {
 namespace {
@@ -42,7 +43,7 @@ CSVEncoder::CSVEncoder(ClientContext& context_p, std::string_view name,
   encoding = found->encoding;
   if (encoding) {
     input_capacity = std::max(buffer_size - buffer_size % 2, LONGEST_SEQUENCE);
-    input = std::make_unique_for_overwrite<char[]>(input_capacity);
+    input = irs::MakeTrackedArrayForOverwrite<char>(input_capacity);
   }
 }
 

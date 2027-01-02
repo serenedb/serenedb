@@ -14,6 +14,7 @@
 #include <span>
 
 #include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/execution/join/comparison_join.hpp"
 #include "server/execution/sort/sort.hpp"
 #include "server/execution/sort/sorted_rows.hpp"
@@ -91,7 +92,7 @@ class PhysicalRangeJoin : public PhysicalComparisonJoin {
                : 0;
     }
 
-    void InitializeMatches();
+    void InitializeMatches(Allocator& allocator);
 
     //! Combine local states
     void Combine(ExecutionContext& context, LocalSortedTable& ltable);
@@ -120,7 +121,8 @@ class PhysicalRangeJoin : public PhysicalComparisonJoin {
     std::unique_ptr<irs::SortedRows> sorted;
     //! A bool indicating for each tuple in the RHS if they found a match (only
     //! used in FULL OUTER JOIN)
-    std::unique_ptr<bool[]> found_match;
+    bool* found_match = nullptr;
+    irs::TrackedVector<uint8_t> owned_matches;
   };
 
   class SortedTableReader {

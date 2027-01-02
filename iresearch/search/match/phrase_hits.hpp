@@ -21,10 +21,10 @@
 #pragma once
 
 #include <cstdint>
-#include <vector>
 
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
@@ -34,9 +34,9 @@ class PhraseQuery;
 namespace irs::detail {
 
 struct PhraseHits {
-  std::vector<doc_id_t> docs;
-  std::vector<uint32_t> freqs;
-  std::vector<score_t> scales;
+  TrackedVector<doc_id_t> docs;
+  TrackedVector<uint32_t> freqs;
+  TrackedVector<score_t> scales;
 };
 
 bool ReadsOnce(const PhraseQuery& query, uint64_t interrogations) noexcept;

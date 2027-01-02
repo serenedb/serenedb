@@ -82,7 +82,7 @@ void IEJoinUnion::AppendKey(ExecutionContext& context,
   }
   PhysicalRangeJoin::SortedTableReader reader(table);
   DataChunk scanned;
-  scanned.Initialize(Allocator::DefaultAllocator(), table.payload_types);
+  scanned.Initialize(Allocator::Get(context.client), table.payload_types);
 
   // Writing
   auto& sort = *marked.sort;
@@ -97,7 +97,7 @@ void IEJoinUnion::AppendKey(ExecutionContext& context,
 
   DataChunk keys;
   DataChunk payload;
-  keys.Initialize(Allocator::DefaultAllocator(), types);
+  keys.Initialize(Allocator::Get(context.client), types);
 
   OperatorSinkInput sink{*marked.global_sink, *local_sort_state, interrupt};
   const auto inserted = row_end - row;

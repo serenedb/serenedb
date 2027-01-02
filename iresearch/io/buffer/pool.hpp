@@ -94,6 +94,7 @@ class BufferPool {
   Allocator& GetBufferAllocator(MemoryTag tag = MemoryTag::ALLOCATOR) {
     return buffer_allocators[static_cast<uint8_t>(tag)];
   }
+  Allocator& GetSpillAllocator() { return spill_allocator; }
 
   class ABSL_CACHELINE_ALIGNED EvictionProgress {
    public:
@@ -214,7 +215,10 @@ class BufferPool {
   };
   std::array<TagUsage, SharedCounter::kSlots> tag_usage;
   SharedBudget root;
+  SharedBudget spill;
+  std::atomic<idx_t> spilling{0};
   std::array<Allocator, MEMORY_TAG_COUNT> buffer_allocators;
+  Allocator spill_allocator;
   //! If bulk deallocation larger than this occurs, flush outstanding
   //! allocations
   std::atomic<idx_t> allocator_bulk_deallocation_flush_threshold;

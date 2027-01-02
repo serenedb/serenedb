@@ -58,7 +58,8 @@ struct SharedObjectCacheTest : ::testing::Test {
 
   duckdb::SharedObjectCache cache;
   duckdb::BufferPool& pool{duckdb::BufferPool::Get()};
-  const duckdb::idx_t initial_memory{pool.GetUsedMemory()};
+  const duckdb::idx_t initial_memory{
+    pool.GetTagMemory(duckdb::MemoryTag::OBJECT_CACHE)};
 
   void SetUp() final {
     SharedTestObject::alive = 0;
@@ -80,17 +81,19 @@ TEST_F(SharedObjectCacheTest, same_key_yields_same_object_while_referenced) {
   EXPECT_EQ(2, SharedTestObject::alive.load());
   EXPECT_EQ(2u, cache.GetEntryCount());
   EXPECT_EQ(2 * kObjectSize, cache.GetMemoryUsage());
-  EXPECT_EQ(initial_memory + 2 * kObjectSize, pool.GetUsedMemory());
+  EXPECT_EQ(initial_memory + 2 * kObjectSize,
+            pool.GetTagMemory(duckdb::MemoryTag::OBJECT_CACHE));
 
   b.reset();
   c.reset();
   EXPECT_EQ(1, SharedTestObject::alive.load());
-  EXPECT_EQ(initial_memory + kObjectSize, pool.GetUsedMemory());
+  EXPECT_EQ(initial_memory + kObjectSize,
+            pool.GetTagMemory(duckdb::MemoryTag::OBJECT_CACHE));
   a.reset();
   EXPECT_EQ(0, SharedTestObject::alive.load());
   EXPECT_EQ(0u, cache.GetEntryCount());
   EXPECT_EQ(0u, cache.GetMemoryUsage());
-  EXPECT_EQ(initial_memory, pool.GetUsedMemory());
+  EXPECT_EQ(initial_memory, pool.GetTagMemory(duckdb::MemoryTag::OBJECT_CACHE));
 
   auto again = cache.GetOrBuild<SharedTestObject>("shared", Build);
   EXPECT_EQ(3, SharedTestObject::builds.load());
@@ -166,7 +169,8 @@ TEST_F(SharedObjectCacheTest, builds_are_single_flight) {
   EXPECT_EQ(1, SharedTestObject::builds.load());
   EXPECT_EQ(1, started.load());
   EXPECT_EQ(1, SharedTestObject::alive.load());
-  EXPECT_EQ(initial_memory + kObjectSize, pool.GetUsedMemory());
+  EXPECT_EQ(initial_memory + kObjectSize,
+            pool.GetTagMemory(duckdb::MemoryTag::OBJECT_CACHE));
 }
 
 TEST_F(SharedObjectCacheTest, failed_build_hands_key_to_next_waiter) {

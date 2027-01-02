@@ -44,6 +44,7 @@
 #include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
@@ -162,11 +163,11 @@ void WithHnswDist(const HnswData& data, std::span<const float> query,
   });
 }
 
-std::vector<ScoreDoc> CollectHits(std::span<const HnswCandidate> found,
-                                  const SegmentView& segment) {
+TrackedVector<ScoreDoc> CollectHits(std::span<const HnswCandidate> found,
+                                    const SegmentView& segment) {
   const auto* mask = segment.Deleted();
   const doc_id_t end = segment.Docs();
-  std::vector<ScoreDoc> hits;
+  TrackedVector<ScoreDoc> hits;
   hits.reserve(found.size());
   for (const auto& c : found) {
     const doc_id_t doc = c.node;
@@ -182,18 +183,18 @@ std::vector<ScoreDoc> CollectHits(std::span<const HnswCandidate> found,
   return hits;
 }
 
-std::vector<ScoreDoc> CollectHits(std::span<const HnswCandidate> found,
-                                  const SegmentView& segment,
-                                  std::span<const score_t> spreads,
-                                  std::vector<score_t>& spread_out) {
+TrackedVector<ScoreDoc> CollectHits(std::span<const HnswCandidate> found,
+                                    const SegmentView& segment,
+                                    std::span<const score_t> spreads,
+                                    TrackedVector<score_t>& spread_out) {
   SDB_ASSERT(spreads.size() == found.size());
-  auto order = Indexes<uint32_t>(found.size());
+  auto order = Indexes<uint32_t, TrackedVector>(found.size());
   absl::c_sort(order, [&](uint32_t l, uint32_t r) {
     return found[l].node < found[r].node;
   });
   const auto* mask = segment.Deleted();
   const doc_id_t end = segment.Docs();
-  std::vector<ScoreDoc> hits;
+  TrackedVector<ScoreDoc> hits;
   hits.reserve(found.size());
   spread_out.clear();
   spread_out.reserve(found.size());
@@ -213,8 +214,8 @@ std::vector<ScoreDoc> CollectHits(std::span<const HnswCandidate> found,
 struct WalkFilterScratch {
   HnswVisited known;
   HnswVisited pass;
-  std::vector<doc_id_t> ask;
-  std::vector<uint32_t> keep;
+  TrackedVector<doc_id_t> ask;
+  TrackedVector<uint32_t> keep;
   uint64_t asked = 0;
   uint64_t admitted = 0;
 };
@@ -501,9 +502,9 @@ void HnswAdmit(Dist& dist, uint32_t ef, HnswSearchScratch& s) {
   s.batch.clear();
 }
 
-std::vector<uint32_t> AdmittedSeeds(detail::LazyBitset& set,
-                                    const HnswGraph& graph, uint32_t want) {
-  std::vector<uint32_t> seeds;
+TrackedVector<uint32_t> AdmittedSeeds(detail::LazyBitset& set,
+                                      const HnswGraph& graph, uint32_t want) {
+  TrackedVector<uint32_t> seeds;
   const auto size = static_cast<uint64_t>(graph.Size());
   for (uint32_t k = 0; k < want; ++k) {
     const doc_id_t from = size * k / want;
@@ -810,7 +811,7 @@ void HnswQuery::ScanColumn(HnswSearchScratch& s) const {
 }
 
 void HnswQuery::Widen(QuantizerReader& reader, HnswSearchScratch& scratch,
-                      std::vector<score_t>& spreads) const {
+                      TrackedVector<score_t>& spreads) const {
   auto& nearest = scratch.nearest;
   const size_t n = nearest.size();
   if (n == 0) {
@@ -851,7 +852,7 @@ void HnswQuery::Widen(QuantizerReader& reader, HnswSearchScratch& scratch,
 }
 
 void HnswQuery::Search(HnswSearchScratch& scratch,
-                       std::vector<score_t>* spreads,
+                       TrackedVector<score_t>* spreads,
                        detail::TableFilter* table,
                        detail::TableFilter* columns) const {
   if (table && !table->Foldable()) {
@@ -882,11 +883,11 @@ void HnswQuery::Search(HnswSearchScratch& scratch,
                });
 }
 
-std::vector<ScoreDoc> HnswQuery::RunSearch(
+TrackedVector<ScoreDoc> HnswQuery::RunSearch(
   detail::TableFilter* table, detail::TableFilter* columns,
-  std::vector<score_t>* spreads) const {
+  TrackedVector<score_t>* spreads) const {
   HnswSearchScratch scratch;
-  std::vector<score_t> widened;
+  TrackedVector<score_t> widened;
   Search(scratch, spreads ? &widened : nullptr, table, columns);
   auto hits = widened.empty()
                 ? CollectHits(scratch.nearest, _segment)

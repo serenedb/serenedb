@@ -257,7 +257,8 @@ TEST(SegmentFoldsTest, a_list_is_found_among_those_that_check_it) {
   };
   const auto terms = [&](const irs::TermReader& reader) {
     auto query = std::make_unique<irs::MultiTermQuery>(
-      segment, irs::kNoBoost, irs::ScoreMergeType::Sum);
+      segment, irs::kNoBoost, irs::ScoreMergeType::Sum,
+      irs::TrackedAllocator<char>{});
     query->State().Prepare(&reader);
     query->State().Terms().push_back({.cookie = rest});
     query->State().Terms().push_back({.cookie = lead});

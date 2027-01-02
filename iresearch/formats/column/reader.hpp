@@ -37,6 +37,7 @@
 #include "iresearch/types/statistics/distinct.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
@@ -113,11 +114,11 @@ struct VariantRgMeta {
 struct ColumnMeta {
   field_id id = 0;
   duckdb::LogicalType type;
-  std::vector<ColumnBlockMeta> data;
-  std::vector<ColumnBlockMeta> validity;
+  TrackedVector<ColumnBlockMeta> data;
+  TrackedVector<ColumnBlockMeta> validity;
   std::vector<ColumnMeta> children;
-  std::vector<VariantRgMeta> variant_rgs;
-  std::vector<ListPart> list_parts;
+  TrackedVector<VariantRgMeta> variant_rgs;
+  TrackedVector<ListPart> list_parts;
   std::shared_ptr<duckdb::DistinctStatistics> distinct;
   uint8_t compression_level = 0;
 };
@@ -158,7 +159,7 @@ class ColumnReader {
     codecs::ColumnScanState st;
     BlockWindow window{};
     std::unique_ptr<codecs::SharedScanState> shared_state;
-    std::vector<std::unique_ptr<codecs::ColumnSegment>> segments;
+    TrackedVector<std::unique_ptr<codecs::ColumnSegment>> segments;
     std::vector<ScanState> child_states;
     std::unique_ptr<VariantScanState> variant;
     size_t opened_block = std::numeric_limits<size_t>::max();
@@ -181,8 +182,8 @@ class ColumnReader {
     };
     Fetch fetch;
     BlockWindow fetch_window{};
-    std::vector<Fetch> retired_fetches;
-    std::vector<ScanState> retired_states;
+    TrackedVector<Fetch> retired_fetches;
+    TrackedVector<ScanState> retired_states;
   };
 
   struct SubColumn {
@@ -256,7 +257,7 @@ class ColumnReader {
   BlockWindow Locate(uint64_t row, BlockWindow hint = {}) const noexcept;
 
   virtual uint64_t CollectBlocks(uint64_t first, uint64_t last,
-                                 std::vector<duckdb::FileRange>& out) const;
+                                 TrackedVector<duckdb::FileRange>& out) const;
 
   virtual uint64_t RowGroupEnd(uint64_t row) const noexcept;
 
@@ -393,7 +394,7 @@ class ColumnReader {
 
       const ColumnReader* reader;
       ScanColumn column;
-      std::vector<OpenBlock> open;
+      TrackedVector<OpenBlock> open;
       BlockWindow window{};
     };
 
@@ -416,11 +417,11 @@ class ColumnReader {
     bool _stored;
     Blocks _data;
     Blocks _validity;
-    std::vector<OpenBlock*> _open;
+    TrackedVector<OpenBlock*> _open;
     uint64_t _open_bytes = 0;
     uint64_t _uses = 0;
-    std::vector<duckdb::idx_t> _local;
-    std::vector<duckdb::idx_t> _fetched;
+    TrackedVector<duckdb::idx_t> _local;
+    TrackedVector<duckdb::idx_t> _fetched;
     duckdb::SelectionVector _sel;
   };
 
@@ -492,7 +493,7 @@ class ColumnReader {
   std::unique_ptr<ColumnReader> _validity;
   const ColumnReader* _validity_view = nullptr;
   std::vector<std::unique_ptr<ColumnReader>> _children;
-  std::vector<SubColumn> _row_group_columns;
+  TrackedVector<SubColumn> _row_group_columns;
   uint64_t _array_size = 0;
   const duckdb::DistinctStatistics* _distinct = nullptr;
   std::unique_ptr<duckdb::BaseStatistics> _stats;
@@ -590,10 +591,10 @@ class ColumnReader {
                                            duckdb::Vector& result) const;
 
   field_id _id;
-  std::unique_ptr<std::atomic<bool>[]> _touched;
-  Lazy<std::unique_ptr<BlockNote[]>> _notes;
+  TrackedArray<std::atomic<bool>> _touched;
+  Lazy<TrackedArray<BlockNote>> _notes;
   std::span<const ColumnBlockMeta> _segments;
-  std::vector<uint64_t> _offsets;
+  TrackedVector<uint64_t> _offsets;
   uint8_t _compression_level = 0;
   bool _frame_point_reads = false;
 };

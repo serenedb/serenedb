@@ -33,6 +33,7 @@
 #include "iresearch/io/buffer/temporary_file_manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/key_columns.hpp"
 #include "server/execution/sort/row_format.hpp"
 #include "server/execution/sort/row_pages.hpp"
@@ -50,13 +51,13 @@ struct PageRange {
 };
 
 struct SpilledRun {
-  std::vector<SpilledPage> pages;
+  TrackedVector<SpilledPage> pages;
   std::vector<KeyRange> ranges;
   size_t size = 0;
   size_t bytes = 0;
 
-  void Add(std::vector<SpilledPage> more);
-  void CutPages(size_t count, std::vector<SpilledPage>& cut);
+  void Add(TrackedVector<SpilledPage> more);
+  void CutPages(size_t count, TrackedVector<SpilledPage>& cut);
   size_t PageOf(size_t row) const { return irs::PageOf(pages, row); }
   PageRange PagesOf(size_t begin, size_t end) const {
     return begin == end ? PageRange{}
@@ -92,7 +93,7 @@ class RunWriter final : public PageWriter {
       _context{context},
       _file{std::move(file)} {}
 
-  std::vector<SpilledPage> TakePages() { return std::move(_pages); }
+  TrackedVector<SpilledPage> TakePages() { return std::move(_pages); }
 
  private:
   void Store(RowPage page, std::span<duckdb::data_t> bytes) final;
@@ -100,7 +101,7 @@ class RunWriter final : public PageWriter {
   duckdb::ClientContext& _context;
   const std::shared_ptr<duckdb::TemporaryRunFile> _file;
   duckdb::AllocatedData _compressed;
-  std::vector<SpilledPage> _pages;
+  TrackedVector<SpilledPage> _pages;
 };
 
 class PageReader {
@@ -134,10 +135,10 @@ class HeldPages {
     duckdb::AllocatedData memory;
   };
 
-  std::vector<Page>::iterator Find(const SpilledRun& run, size_t page);
+  TrackedVector<Page>::iterator Find(const SpilledRun& run, size_t page);
 
   PageReader _reader;
-  std::vector<Page> _pages;
+  TrackedVector<Page> _pages;
 };
 
 class RunReader {
@@ -195,9 +196,9 @@ class RunReader {
   size_t _end;
   duckdb::AllocatedData _first;
   size_t _known = 0;
-  std::vector<Page> _pages;
-  std::vector<Page> _retired;
-  std::vector<Page> _free;
+  TrackedVector<Page> _pages;
+  TrackedVector<Page> _retired;
+  TrackedVector<Page> _free;
 };
 
 }  // namespace irs

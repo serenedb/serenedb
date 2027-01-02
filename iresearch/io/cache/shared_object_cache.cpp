@@ -25,7 +25,7 @@
 
 #include "iresearch/io/buffer/pool_reservation.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
@@ -45,8 +45,7 @@ struct SharedObjectCache::Slot {
 
 struct SharedObjectCache::Registry {
   absl::Mutex lock;
-  irs::containers::NodeHashMap<object_cache::Key, Slot, object_cache::KeyHash>
-    slots;
+  irs::TrackedNodeHashMap<object_cache::Key, Slot, object_cache::KeyHash> slots;
 };
 
 //! Deleter of an interned entry: destroys the payload, releases its buffer pool

@@ -19,6 +19,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/multi_file/data.hpp"
@@ -94,7 +95,7 @@ struct IcebergMultiFileReaderGlobalState : public MultiFileReaderGlobalState {
   mutable absl::Mutex equality_delete_read_state_lock;
   //! References to the values remain stable while other files are initialized
   //! in parallel.
-  irs::containers::NodeHashMap<idx_t, IcebergEqualityDeleteReadState>
+  irs::TrackedNodeHashMap<idx_t, IcebergEqualityDeleteReadState>
     equality_delete_read_states;
   IcebergEqualityDeleteFastFilterCache equality_delete_fast_filter_cache;
 };

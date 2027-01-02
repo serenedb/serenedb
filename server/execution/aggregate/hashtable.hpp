@@ -19,6 +19,7 @@
 
 #include "iresearch/types/statistics/hyperloglog.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/execution/aggregate/base_hashtable.hpp"
 #include "server/execution/aggregate/clustered.hpp"
@@ -339,7 +340,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! Resize the HT to the specified size. Must be larger than the current size.
   void Resize(idx_t size);
   void GrowsTo(const idx_t capacity) { next_capacity = capacity; }
-  std::vector<data_ptr_t> AllRows();
+  irs::TrackedVector<data_ptr_t> AllRows();
   void KeepRows(const data_ptr_t* rows, idx_t row_count, idx_t new_capacity);
   std::span<const data_t> OldestRows();
   void AppendRows(TupleDataChunkState& input, data_ptr_t* rows,
@@ -373,9 +374,9 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
                optional_ptr<std::atomic<idx_t>> combined_chunks = nullptr);
   void AdoptAllocators(GroupedAggregateHashTable& other);
   void MergeRows(const TupleDataCollection& source,
-                 std::vector<data_ptr_t>& rows);
+                 irs::TrackedVector<data_ptr_t>& rows);
   void MergeRows(const TupleDataCollection& source, std::span<data_ptr_t> added,
-                 idx_t count, std::vector<data_ptr_t>& groups);
+                 idx_t count, irs::TrackedVector<data_ptr_t>& groups);
   void CombineRows(TupleDataCollection& source, Vector& row_locations,
                    const SelectionVector& sel, idx_t count, ValidityMask& alive,
                    idx_t offset);
@@ -461,7 +462,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   bool enable_hll;
   //! The associated HLL
   HyperLogLog hll;
-  std::vector<data_ptr_t> new_rows;
+  irs::TrackedVector<data_ptr_t> new_rows;
 
   //! The active arena allocator used by the aggregates for their internal state
   std::shared_ptr<ArenaAllocator> aggregate_allocator;

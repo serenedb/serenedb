@@ -44,6 +44,8 @@
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 #include "server/catalog/directory.hpp"
 #include "server/catalog/log/log.hpp"
@@ -72,7 +74,7 @@ struct ReadView {
 
 struct SegmentReplacement {
   irs::WrittenSegment written;
-  std::vector<irs::DocMap> absorbed;
+  irs::TrackedVector<irs::DocMap> absorbed;
 };
 
 struct LayoutClaim {
@@ -160,7 +162,7 @@ class Store final : public catalog::Running,
   std::unique_ptr<const StoreVersion> ColdView() const {
     return Build(*State(), {}, Scope::Cold);
   }
-  static std::vector<irs::SegmentView> PieceView(
+  static irs::TrackedVector<irs::SegmentView> PieceView(
     std::span<const std::shared_ptr<const StoreEntry>> pieces,
     bool keep_deleted);
   uint64_t LiveDocs() const;
@@ -168,18 +170,19 @@ class Store final : public catalog::Running,
   irs::WrittenSegment OpenSegment(const irs::SegmentEntry& segment) const;
 
   struct Memory {
-    std::vector<std::shared_ptr<const StoreEntry>> pieces;
+    irs::TrackedVector<std::shared_ptr<const StoreEntry>> pieces;
     uint64_t end = 0;
   };
   Memory InMemory() const;
-  std::vector<std::shared_ptr<const StoreEntry>> MergeRun() const;
+  irs::TrackedVector<std::shared_ptr<const StoreEntry>> MergeRun() const;
   bool HasMergeRun() const noexcept {
     return _merge_run.load(std::memory_order_relaxed);
   }
 
   std::shared_ptr<const irs::DocRemoval> Resolve(
     const std::shared_ptr<const irs::DocRemoval>& removal) const;
-  std::vector<SegmentPatch> Resolve(std::vector<SegmentPatch>&& patches) const {
+  irs::TrackedVector<SegmentPatch> Resolve(
+    irs::TrackedVector<SegmentPatch>&& patches) const {
     return ResolvePatches(*State(), std::move(patches));
   }
   Tick Conflict(const irs::DocRemoval& removal, Tick snapshot) const;
@@ -192,16 +195,16 @@ class Store final : public catalog::Running,
                            StoreCommit&& commit);
 
   struct Replacement {
-    std::vector<uint64_t> replaced;
-    std::vector<std::shared_ptr<StoreEntry>> added;
-    std::vector<irs::DocMap> maps;
+    irs::TrackedVector<uint64_t> replaced;
+    irs::TrackedVector<std::shared_ptr<StoreEntry>> added;
+    irs::TrackedVector<irs::DocMap> maps;
     StoreDelta delta;
   };
   Replacement PrepareReplace(
     std::span<const uint64_t> replaced,
     std::span<const std::span<const irs::FieldPatch>> folded,
-    std::vector<std::shared_ptr<StoreEntry>>&& added,
-    std::vector<irs::DocMap>&& maps, uint64_t memory_below) const;
+    irs::TrackedVector<std::shared_ptr<StoreEntry>>&& added,
+    irs::TrackedVector<irs::DocMap>&& maps, uint64_t memory_below) const;
   std::shared_ptr<const StoreVersion> Replace(Tick tick,
                                               Replacement&& replacement);
   std::shared_ptr<StoreEntry> SegmentEntry(HeldSegment&& segment) const;
@@ -293,10 +296,10 @@ class Store final : public catalog::Running,
   void AwaitMerges(duckdb::ClientContext& context);
   std::shared_ptr<const StoreVersion> ReplaceSegments(
     std::span<const irs::SegmentView* const> replaced, const Layout& layout,
-    std::vector<SegmentReplacement> replacements);
+    irs::TrackedVector<SegmentReplacement> replacements);
 
   StoreReplay& Replay() noexcept { return _replay; }
-  void CollectFiles(irs::containers::FlatHashSet<std::string>& files) const;
+  void CollectFiles(irs::TrackedFlatHashSet<std::string>& files) const;
   void ScheduleRecovery(duckdb::ClientContext& context,
                         duckdb::TaskExecutor& replays);
   bool FinishReplay();
@@ -347,8 +350,8 @@ class Store final : public catalog::Running,
   std::shared_ptr<const StoreVersion> CommitReplace(
     std::span<const uint64_t> replaced,
     std::span<const std::span<const irs::FieldPatch>> folded,
-    std::vector<std::shared_ptr<StoreEntry>> added,
-    std::vector<irs::DocMap> maps, uint64_t memory_below, bool logged);
+    irs::TrackedVector<std::shared_ptr<StoreEntry>> added,
+    irs::TrackedVector<irs::DocMap> maps, uint64_t memory_below, bool logged);
   void CommitUnlogged(absl::FunctionRef<void(Tick)> apply);
   irs::WrittenSegment ReplayPiece(duckdb::ClientContext& context,
                                   const Layout& layout,
@@ -462,8 +465,8 @@ class Store::Merge final {
   std::shared_ptr<const StoreVersion> _cold;
   CompactionClaims::Claim _claim;
   LayoutPtr _layout;
-  std::vector<std::shared_ptr<const StoreEntry>> _entries;
-  std::vector<irs::SegmentView> _views;
+  irs::TrackedVector<std::shared_ptr<const StoreEntry>> _entries;
+  irs::TrackedVector<irs::SegmentView> _views;
   std::optional<irs::MergeWriter> _merger;
   uint64_t _id = 0;
   MergeOrigin _origin;

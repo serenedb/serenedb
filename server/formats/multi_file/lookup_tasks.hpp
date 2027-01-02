@@ -22,6 +22,8 @@
 
 #include <span>
 
+#include "iresearch/parallel/task_scheduler_type.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 
 namespace duckdb {
@@ -30,7 +32,7 @@ namespace duckdb {
 //! every task finished
 struct LookupTaskOutput {
   DataChunk found;
-  std::vector<idx_t> found_rows;
+  irs::ScratchVector<idx_t> found_rows;
 
   //! Empties `found`, making room for `count` rows of `types`
   void ResetFound(ClientContext& context, std::span<const LogicalType> types,

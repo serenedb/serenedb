@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 
@@ -49,7 +50,7 @@ class RowBatches {
     return _parts.empty() ? 0 : _parts.back().end;
   }
 
-  std::vector<BatchPart> _parts;
+  irs::TrackedVector<BatchPart> _parts;
 };
 
 void SortByBatch(duckdb::ClientContext& context, const RowBatches& batches,

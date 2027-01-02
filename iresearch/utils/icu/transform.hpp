@@ -31,6 +31,7 @@
 #include "iresearch/io/cache/shared_object_cache.hpp"
 #include "iresearch/utils/icu/casing.hpp"
 #include "iresearch/utils/icu/normalizer.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 
 namespace duckdb::text {
@@ -58,8 +59,8 @@ class TransformOutput {
 };
 
 struct TransformBuffer {
-  std::vector<uint32_t> text;
-  std::vector<uint32_t> scratch;
+  irs::TrackedVector<uint32_t> text;
+  irs::TrackedVector<uint32_t> scratch;
 };
 
 class Transform {

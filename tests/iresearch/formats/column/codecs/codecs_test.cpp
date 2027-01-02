@@ -4857,7 +4857,7 @@ TEST_F(ColCodecsTest, OnPairTrainingStopsOnceItsTokenTableIsFull) {
   }
   onpair::Codec codec;
   codec.Train(entries, raw);
-  std::string exported;
+  irs::TrackedString exported;
   codec.Export(exported);
   ASSERT_GE(exported.size(), onpair::kSymbolTableHeader);
   EXPECT_EQ(duckdb::Load<uint32_t>(

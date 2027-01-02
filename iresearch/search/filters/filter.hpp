@@ -52,6 +52,7 @@
 #include "iresearch/search/terms/predicate.hpp"
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/string.hpp"
 
@@ -74,6 +75,7 @@ struct PrepareContext {
   bool counts_only = false;
   QueryProfile* profile = nullptr;
   duckdb::ClientContext* client = nullptr;
+  TrackedAllocator<char> memory;
 
   void Boost(score_t b) noexcept { boost *= b; }
 

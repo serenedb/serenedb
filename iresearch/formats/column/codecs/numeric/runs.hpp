@@ -292,7 +292,7 @@ class RleBitpacking {
   }
 
   void Append(NumericFrameMeta& m, uint32_t begin, uint32_t count,
-              std::string& out) {
+              TrackedString& out) {
     const size_t first = begin / kBlockValues;
     const size_t blocks = (size_t{count} + kBlockValues - 1) / kBlockValues;
     m.frame.first_entry = _runs.rows[begin];

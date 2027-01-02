@@ -29,14 +29,17 @@
 #include "iresearch/search/queries/estimate.hpp"
 #include "iresearch/search/queries/multiterm_state.hpp"
 #include "iresearch/search/terms/multiterm_collector.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
 class MultiTermQuery : public QueryBuilderImpl<MultiTermQuery> {
  public:
   explicit MultiTermQuery(const SegmentView& segment, score_t boost,
-                          ScoreMergeType merge_type)
+                          ScoreMergeType merge_type,
+                          TrackedAllocator<char> memory)
     : QueryBuilderImpl{segment, 0, QueryKind::Terms},
+      _state{memory},
       _boost{boost},
       _merge_type{merge_type} {}
 
@@ -71,7 +74,8 @@ QueryBuilder::ptr PrepareTermsOf(const SegmentView& segment,
   if (!reader) {
     return QueryBuilder::Empty();
   }
-  auto query = std::make_unique<MultiTermQuery>(segment, ctx.boost, merge);
+  auto query =
+    std::make_unique<MultiTermQuery>(segment, ctx.boost, merge, ctx.memory);
   MultiTermVisitor visitor{ctx, query->State(), *reader};
   Terms terms{*reader, args...};
   if (!terms.next()) {

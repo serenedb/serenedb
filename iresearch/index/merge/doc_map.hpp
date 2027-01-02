@@ -22,10 +22,10 @@
 
 #include <cstdint>
 #include <iterator>
-#include <vector>
 
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
@@ -38,7 +38,7 @@ enum class MergedDocOrder : uint8_t {
 
 struct DocRemap {
   doc_id_t base_id = doc_limits::kInvalid;
-  std::vector<doc_id_t> id_map;
+  TrackedVector<doc_id_t> id_map;
 
   bool IsMasked(uint32_t src) const noexcept {
     return doc_limits::eof(Remap(src));
@@ -66,7 +66,7 @@ struct MergeInput {
   DocRemap remap;
 };
 
-using MergeDocMap = std::vector<MergeInput>;
+using MergeDocMap = TrackedVector<MergeInput>;
 
 template<typename Readers>
 MergeDocMap MakeMergeDocMap(const Readers& readers) {

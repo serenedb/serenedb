@@ -225,7 +225,7 @@ struct IcebergManifestMetrics {
 
 struct IcebergManifestListEntry {
  public:
-  using Entries = std::vector<IcebergManifestEntry>;
+  using Entries = irs::TrackedVector<IcebergManifestEntry>;
   using EntryStorage = std::variant<std::monostate, Entries,
                                     std::reference_wrapper<const Entries>>;
 
@@ -276,7 +276,8 @@ struct IcebergManifestList {
     : path(path), snapshot_id(snapshot_id), sequence_number(sequence_number) {}
 
  public:
-  const std::vector<IcebergManifestListEntry>& GetManifestFilesConst() const {
+  const irs::TrackedVector<IcebergManifestListEntry>& GetManifestFilesConst()
+    const {
     return manifest_entries;
   }
   const std::string& GetPath() const { return path; }
@@ -297,17 +298,16 @@ struct IcebergManifestList {
     manifest_entries.push_back(std::move(manifest_file));
   }
 
-  std::vector<IcebergManifestListEntry> GetManifestListEntries() {
+  irs::TrackedVector<IcebergManifestListEntry> GetManifestListEntries() {
     return std::move(manifest_entries);
   }
 
  public:
-  static void LoadManifestFiles(std::string_view iceberg_path,
-                                const IcebergTableMetadata& metadata,
-                                const IcebergSnapshotScanInfo& snapshot_info,
-                                ClientContext& context,
-                                const IcebergOptions& options,
-                                std::vector<IcebergManifestListEntry>& result);
+  static void LoadManifestFiles(
+    std::string_view iceberg_path, const IcebergTableMetadata& metadata,
+    const IcebergSnapshotScanInfo& snapshot_info, ClientContext& context,
+    const IcebergOptions& options,
+    irs::TrackedVector<IcebergManifestListEntry>& result);
   static std::unique_ptr<IcebergManifestList> Load(
     const std::string& iceberg_path, const IcebergTableMetadata& metadata,
     const IcebergSnapshotScanInfo& snapshot_info, ClientContext& context,
@@ -317,7 +317,7 @@ struct IcebergManifestList {
   std::string path;
   int64_t snapshot_id;
   sequence_number_t sequence_number;
-  std::vector<IcebergManifestListEntry> manifest_entries;
+  irs::TrackedVector<IcebergManifestListEntry> manifest_entries;
 };
 
 namespace manifest_list {

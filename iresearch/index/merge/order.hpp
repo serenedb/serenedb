@@ -24,9 +24,9 @@
 #include <cstdint>
 #include <span>
 #include <utility>
-#include <vector>
 
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
@@ -71,7 +71,7 @@ class MergeOrder {
 
   InputIds Inputs() const noexcept { return {_narrow, _wide}; }
 
-  void SetPermutation(std::vector<uint32_t>&& permutation) noexcept {
+  void SetPermutation(TrackedVector<uint32_t>&& permutation) noexcept {
     SDB_ASSERT(permutation.size() == Rows());
     _permutation = std::move(permutation);
   }
@@ -88,11 +88,11 @@ class MergeOrder {
   static constexpr uint64_t kCheckpointRows = uint64_t{1} << 16;
   static constexpr size_t kNarrowInputs = size_t{1} << 8;
 
-  std::vector<uint8_t> _narrow;
-  std::vector<uint16_t> _wide;
-  std::vector<uint32_t> _permutation;
-  std::vector<uint64_t> _checkpoints;
-  std::vector<uint64_t> _live;
+  TrackedVector<uint8_t> _narrow;
+  TrackedVector<uint16_t> _wide;
+  TrackedVector<uint32_t> _permutation;
+  TrackedVector<uint64_t> _checkpoints;
+  TrackedVector<uint64_t> _live;
   uint64_t _counted = 0;
   size_t _inputs = 0;
 };

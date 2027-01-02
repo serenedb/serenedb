@@ -108,6 +108,7 @@ class WindowIndexSort {
                   });
   }
 
+  Allocator& allocator;
   const idx_t threads;
   std::vector<column_t> columns;
   std::vector<column_t> key_columns;

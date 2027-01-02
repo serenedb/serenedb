@@ -27,8 +27,9 @@
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
@@ -55,7 +56,7 @@ class ColumnArgsFetcher {
       return nullptr;
     }
     auto& entry = _columns.emplace_back(std::move(reader), nullptr);
-    auto* norms = std::allocator<uint32_t>{}.allocate(PostingNorms::extent);
+    auto* norms = TrackedAllocator<uint32_t>{}.allocate(PostingNorms::extent);
     entry.norms = norms;
     it->second = norms;
     return norms;
@@ -107,7 +108,8 @@ class ColumnArgsFetcher {
  private:
   void Free() noexcept {
     for (auto& entry : _columns) {
-      std::allocator<uint32_t>{}.deallocate(entry.norms, PostingNorms::extent);
+      TrackedAllocator<uint32_t>{}.deallocate(entry.norms,
+                                              PostingNorms::extent);
     }
   }
 
@@ -116,8 +118,8 @@ class ColumnArgsFetcher {
     uint32_t* norms = nullptr;
   };
 
-  std::vector<Entry> _columns;
-  irs::containers::FlatHashMap<field_id, uint32_t*> _index;
+  TrackedVector<Entry> _columns;
+  TrackedFlatHashMap<field_id, uint32_t*> _index;
 };
 
 inline IRS_FORCE_INLINE void FetchAndScore(ColumnArgsFetcher& fetcher,

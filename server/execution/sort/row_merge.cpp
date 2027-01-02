@@ -41,6 +41,7 @@
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/select.hpp"
 
 namespace irs {
@@ -123,7 +124,7 @@ RowMerge::RowMerge(duckdb::ClientContext& context, const RowFormat& format,
   }
   if (_exact_rows != 0) {
     _parts = math::DivCeil64(Rows(), _exact_rows);
-    _edges = std::make_unique<SharedEdge[]>(_parts - 1);
+    _edges = MakeTrackedArray<SharedEdge>(_parts - 1, _allocator);
   } else {
     SplitInto(parts.count);
   }
@@ -161,7 +162,7 @@ void RowMerge::SplitInto(size_t parts) {
                                        _plan.SortKeys().LessFrom(0));
   }
   _parts = _borders.size() + 1;
-  _edges = std::make_unique<SharedEdge[]>(_parts - 1);
+  _edges = MakeTrackedArray<SharedEdge>(_parts - 1, _allocator);
 }
 
 template<typename Row, typename ItemOf>
@@ -246,9 +247,9 @@ bool RowMerge::HasPagesThatStartAlike() const {
   return read_at_once > _runs.size();
 }
 
-std::vector<RowMerge::Sample> RowMerge::SampleRows(const Slices& slices,
-                                                   size_t step) const {
-  std::vector<Sample> samples;
+TrackedVector<RowMerge::Sample> RowMerge::SampleRows(const Slices& slices,
+                                                     size_t step) const {
+  TrackedVector<Sample> samples;
   for (const auto& [input, begin, end, reach] : slices) {
     if (input < _pieces.size()) {
       const SortedPiece& piece = _pieces[input];
@@ -308,8 +309,9 @@ std::shared_ptr<const RowMerge::Edge> RowMerge::EdgeBefore(
   return shared.edge;
 }
 
-std::vector<duckdb::AllocatedData> RowMerge::TakeFirstPages(size_t part) const {
-  std::vector<duckdb::AllocatedData> pages;
+TrackedVector<duckdb::AllocatedData> RowMerge::TakeFirstPages(
+  size_t part) const {
+  TrackedVector<duckdb::AllocatedData> pages;
   if (part != 0) {
     SharedEdge& shared = _edges[part - 1];
     const absl::MutexLock lock{&shared.mutex};
@@ -387,7 +389,7 @@ RowMerge::Edge RowMerge::ExactEdge(size_t rank, const Edge* from,
   while (NarrowByPage(rank, around)) {
   }
 
-  std::vector<Border> rows = RowsOf(around, pages);
+  TrackedVector<Border> rows = RowsOf(around, pages);
   Edge edge;
   edge.rows.reserve(around.size());
   size_t nth = rank;
@@ -517,10 +519,10 @@ size_t RowMerge::RankError(const Slices& slices, size_t step) const {
   return static_cast<size_t>(std::sqrt(squares)) + 1;
 }
 
-std::vector<RowMerge::Border> RowMerge::RowsOf(const Slices& slices,
-                                               HeldPages& pages) const {
+TrackedVector<RowMerge::Border> RowMerge::RowsOf(const Slices& slices,
+                                                 HeldPages& pages) const {
   const size_t width = _format.Width();
-  std::vector<Border> rows;
+  TrackedVector<Border> rows;
   for (const auto& [input, begin, end, reach] : slices) {
     if (input < _pieces.size()) {
       for (size_t row = begin; row < end; ++row) {
@@ -544,8 +546,8 @@ std::vector<RowMerge::Border> RowMerge::RowsOf(const Slices& slices,
   return rows;
 }
 
-std::vector<size_t> RowMerge::RowsBefore(const Border& border,
-                                         const Edge* from) const {
+TrackedVector<size_t> RowMerge::RowsBefore(const Border& border,
+                                           const Edge* from) const {
   Slices pieces = AllRows();
   pieces.resize(_pieces.size());
   if (from) {
@@ -554,15 +556,15 @@ std::vector<size_t> RowMerge::RowsBefore(const Border& border,
       slice.reach = 2 * (Rows() / (_parts * pieces.size()) + 1);
     }
   }
-  std::vector<size_t> rows(pieces.size());
+  TrackedVector<size_t> rows(pieces.size());
   SearchPieces(border, pieces, rows);
   return rows;
 }
 
-std::vector<size_t> RowMerge::RowsBefore(const Border& border,
-                                         const Slices& around,
-                                         HeldPages& pages) const {
-  std::vector<size_t> rows(around.size());
+TrackedVector<size_t> RowMerge::RowsBefore(const Border& border,
+                                           const Slices& around,
+                                           HeldPages& pages) const {
+  TrackedVector<size_t> rows(around.size());
   SearchPieces(border, std::span{around}.first(_pieces.size()), rows);
   for (const Slice& slice : std::span{around}.subspan(_pieces.size())) {
     rows[slice.input] = RowsBefore(slice, border, pages);
@@ -606,7 +608,7 @@ RowMerge::RowCount RowMerge::RowsNear(const Border& border,
 }
 
 void RowMerge::SearchPieces(const Border& border, std::span<const Slice> pieces,
-                            std::vector<size_t>& rows) const {
+                            TrackedVector<size_t>& rows) const {
   const auto next_row = [](const Slice& slice) {
     const size_t size = slice.end - slice.begin;
     const bool gallops = slice.reach != 0 && slice.reach < size;
@@ -846,7 +848,7 @@ size_t RowMerge::PartSource::First() const {
   return absl::c_accumulate(_from->rows, size_t{0});
 }
 
-bool RowMerge::PartSource::Borders(std::vector<Border>& borders) const {
+bool RowMerge::PartSource::Borders(TrackedVector<Border>& borders) const {
   constexpr size_t kSamplesPerRound = 4;
   if (_merge._pages_start_alike) {
     return false;

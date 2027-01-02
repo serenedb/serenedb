@@ -23,14 +23,15 @@
 #include <algorithm>
 #include <bit>
 #include <cstdlib>
-#include <memory>
 #include <span>
 #include <utility>
 
 #include "iresearch/search/bitset/window.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/memory/memory.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/sync/lazy.hpp"
 
@@ -52,18 +53,18 @@ class BitsetStorage {
     : _end{docs_count},
       _words{static_cast<uint32_t>((docs_count + (kBits - 1)) / kBits)},
       _alloc{_words + kWindowDocs / kBits + 1},
-      _bits{std::make_unique<uint64_t[]>(_alloc + 1)} {}
+      _bits(_alloc + 1, 0) {}
 
   BitsetStorage(doc_id_t docs_count, memory::AllocateOnlyTag)
     : _end{docs_count},
       _words{static_cast<uint32_t>((docs_count + (kBits - 1)) / kBits)},
       _alloc{_words + kWindowDocs / kBits + 1},
-      _bits{std::make_unique_for_overwrite<uint64_t[]>(_alloc + 1)} {
+      _bits(_alloc + 1) {
     _bits[0] = 0;
   }
 
-  uint64_t* Words() noexcept { return _bits.get() + 1; }
-  const uint64_t* Words() const noexcept { return _bits.get() + 1; }
+  uint64_t* Words() noexcept { return _bits.data() + 1; }
+  const uint64_t* Words() const noexcept { return _bits.data() + 1; }
 
   uint32_t WordCount() const noexcept { return _words; }
   uint32_t Alloc() const noexcept { return _alloc; }
@@ -73,7 +74,7 @@ class BitsetStorage {
   struct Windows {
     uint32_t used = 0;
     uint32_t count = 0;
-    std::unique_ptr<uint64_t[]> filled;
+    TrackedArray<uint64_t> filled;
   };
 
   const Windows* FilledWindows() const {
@@ -107,7 +108,7 @@ class BitsetStorage {
     Windows found{
       .used = used,
       .count = static_cast<uint32_t>(used / kWindowWords / kBits + 1)};
-    found.filled = std::make_unique<uint64_t[]>(found.count);
+    found.filled = MakeTrackedArray<uint64_t>(found.count);
     for (uint32_t w = 0, i = 0; w < used; w += kWindowWords, ++i) {
       uint64_t any = 0;
       for (const auto word :
@@ -124,7 +125,7 @@ class BitsetStorage {
   doc_id_t _end = 0;
   uint32_t _words = 0;
   uint32_t _alloc = 0;
-  std::unique_ptr<uint64_t[]> _bits;
+  ScratchVector<uint64_t> _bits;
   std::unique_ptr<Lazy<Windows>> _windows;
 };
 

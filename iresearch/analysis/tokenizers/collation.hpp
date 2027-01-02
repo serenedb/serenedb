@@ -47,6 +47,8 @@ class CollationTokenizer final : public TypedTokenizer<CollationTokenizer>,
 
   explicit CollationTokenizer(const Options& options);
 
+  size_t UnaccountedMemory() const noexcept final { return 0; }
+
   size_t MemoryUsage() const noexcept final { return _buffer.MemoryUsage(); }
 
   template<TokenLayout Layout, typename Sink>

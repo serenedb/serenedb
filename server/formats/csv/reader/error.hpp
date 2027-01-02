@@ -20,6 +20,7 @@
 
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "server/formats/csv/reader/options.hpp"
 #include "server/formats/csv/reader/set_columns.hpp"
@@ -188,8 +189,8 @@ class CSVErrorHandler {
   void SetIgnoreErrors(bool ignore_errors);
   idx_t GetSize();
 
-  std::vector<RejectedRow> Rejected(idx_t limit);
-  std::vector<std::string> Skipped();
+  irs::TrackedVector<RejectedRow> Rejected(idx_t limit);
+  irs::TrackedVector<std::string> Skipped();
   std::string_view SkipReason() const {
     return skipped_malformed ? "errors" : "data type incompatibility";
   }
@@ -221,8 +222,8 @@ class CSVErrorHandler {
   idx_t reject_tolerance = 0;
   idx_t skipped_rows = 0;
   //! Set of errors
-  std::vector<CSVError> errors;
-  std::vector<CSVError> failures;
+  irs::TrackedVector<CSVError> errors;
+  irs::TrackedVector<CSVError> failures;
 };
 
 }  // namespace duckdb

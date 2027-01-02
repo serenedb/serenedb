@@ -22,6 +22,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/unified_format.hpp"
@@ -478,7 +479,7 @@ class VariantKeySorter {
   }
 
  private:
-  std::vector<irs::ScratchVector<VariantObjectKey>> buffers;
+  irs::TrackedVector<irs::ScratchVector<VariantObjectKey>> buffers;
 };
 
 //! Specialization of VectorIterator for VectorVariantType.

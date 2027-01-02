@@ -126,7 +126,7 @@ struct RowGroupOffsetEntry {
 
 //! The partitions ordered by the statistics of the order column - the key of
 //! each, its index and those statistics, sorted by key and then by index
-using PartitionMap = std::vector<std::pair<
+using PartitionMap = irs::TrackedVector<std::pair<
   RowGroupOrderKey,
   std::pair<idx_t, std::reference_wrapper<
                      const RowGroupReorderer::PartitionOrderStatistics>>>>;
@@ -203,8 +203,8 @@ idx_t GetMinimumQualifyingTupleCount(
 }
 
 bool AddRowGroups(PartitionMap::iterator it, const PartitionMap::iterator end,
-                  std::vector<idx_t>& ordered_row_groups, const idx_t row_limit,
-                  const OrderByColumnType column_type,
+                  irs::TrackedVector<idx_t>& ordered_row_groups,
+                  const idx_t row_limit, const OrderByColumnType column_type,
                   const OrderByStatistics order_by, const OrderType order_type,
                   const RowGroupReorderer::PartitionRowCount& row_count) {
   const auto opposite_stat_type = Opposite(order_by);
@@ -270,7 +270,7 @@ bool SetRowGroupVector(PartitionMap& row_group_map,
                        const OrderByStatistics order_by,
                        const OrderType order_type,
                        const OrderByColumnType column_type,
-                       std::vector<idx_t>& ordered_row_groups,
+                       irs::TrackedVector<idx_t>& ordered_row_groups,
                        const RowGroupReorderer::PartitionRowCount& row_count) {
   const auto end = row_group_map.end();
   auto it = std::next(row_group_map.begin(),
@@ -290,7 +290,7 @@ bool SetRowGroupVector(PartitionMap& row_group_map,
 }
 
 void AppendRowGroups(std::span<const idx_t> source, idx_t offset,
-                     std::vector<idx_t>& target) {
+                     irs::TrackedVector<idx_t>& target) {
   for (idx_t i = offset; i < source.size(); i++) {
     target.push_back(source[i]);
   }
@@ -535,12 +535,12 @@ OffsetPruningResult RowGroupReorderer::GetOffsetAfterPruning(
   return result;
 }
 
-std::vector<idx_t> RowGroupReorderer::OrderPartitions(
+irs::TrackedVector<idx_t> RowGroupReorderer::OrderPartitions(
   const RowGroupOrderOptions& options,
   std::span<const PartitionOrderStatistics> statistics,
   const PartitionRowCount& row_count) {
-  std::vector<idx_t> null_only_groups;
-  std::vector<idx_t> ambiguous_groups;
+  irs::TrackedVector<idx_t> null_only_groups;
+  irs::TrackedVector<idx_t> ambiguous_groups;
   PartitionMap row_group_map;
   row_group_map.reserve(statistics.size());
   for (idx_t i = 0; i < statistics.size(); i++) {
@@ -564,7 +564,7 @@ std::vector<idx_t> RowGroupReorderer::OrderPartitions(
            std::tie(rhs.first, rhs.second.first);
   });
 
-  std::vector<idx_t> ordered_row_groups;
+  irs::TrackedVector<idx_t> ordered_row_groups;
   if (options.null_order == OrderByNullType::NULLS_FIRST) {
     AppendRowGroups(null_only_groups, options.leading_null_group_offset,
                     ordered_row_groups);

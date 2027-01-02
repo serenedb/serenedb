@@ -29,6 +29,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/copy/in_batches.hpp"
 #include "server/formats/copy/in_stream.hpp"
@@ -183,7 +184,7 @@ duckdb::FileExistence SereneDBCopyFileSystem::TryFileExists(
            : duckdb::FileExistence::MISSING;
 }
 
-std::vector<duckdb::OpenFileInfo> SereneDBCopyFileSystem::Glob(
+irs::TrackedVector<duckdb::OpenFileInfo> SereneDBCopyFileSystem::Glob(
   const std::string& path, duckdb::FileOpener* opener) {
   if (path == kDevStdin) {
     return {{std::string{kDevStdin}}};

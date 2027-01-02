@@ -27,6 +27,7 @@
 #include <array>
 #include <bit>
 #include <iterator>
+#include <span>
 #include <utility>
 
 #include "iresearch/formats/term_dict/format.hpp"
@@ -70,7 +71,7 @@ IRS_FORCE_INLINE size_t Mismatch(bytes_view lhs, bytes_view rhs) noexcept {
   return at;
 }
 
-void SetBit(std::span<uint64_t> bits, uint32_t at) noexcept {
+void SetTrieBit(std::span<uint64_t> bits, uint32_t at) noexcept {
   bits[at / 64] |= uint64_t{1} << (at % 64);
 }
 
@@ -119,7 +120,7 @@ void MergeSeparators(TrieDraft& draft, uint32_t count,
 void CountSeparators(TrieDraft& draft, [[maybe_unused]] uint32_t count) {
   auto& nodes = draft.nodes;
   uint32_t seps = 0;
-  std::vector<uint32_t> stack{0};
+  TrackedVector<uint32_t> stack{0};
   std::vector<uint32_t> children;
   while (!stack.empty()) {
     const auto node = stack.back();
@@ -140,7 +141,7 @@ void CountSeparators(TrieDraft& draft, [[maybe_unused]] uint32_t count) {
 
 void CompressEdges(TrieDraft& draft) {
   auto& nodes = draft.nodes;
-  std::vector<uint32_t> stack{0};
+  TrackedVector<uint32_t> stack{0};
   while (!stack.empty()) {
     const auto node = stack.back();
     stack.pop_back();
@@ -182,9 +183,9 @@ PrefixTrie::PrefixTrie(TrieDraft draft, uint32_t separators,
   _separators = separators;
 
   const auto& nodes = draft.nodes;
-  std::vector<uint32_t> order{0};
-  std::vector<uint32_t> levels{0};
-  std::vector<uint32_t> first;
+  TrackedVector<uint32_t> order{0};
+  TrackedVector<uint32_t> levels{0};
+  TrackedVector<uint32_t> first;
   order.reserve(nodes.size());
   levels.reserve(nodes.size());
   first.reserve(nodes.size() + 1);
@@ -233,7 +234,7 @@ PrefixTrie::PrefixTrie(TrieDraft draft, uint32_t separators,
     const uint32_t node = dense + at;
     _labels[at] = nodes[order[node]].label;
     if (first[node + 1] != first[node]) {
-      SetBit(bits.inner, at);
+      SetTrieBit(bits.inner, at);
       _first.push_back(first[node]);
     }
   }
@@ -243,7 +244,7 @@ PrefixTrie::PrefixTrie(TrieDraft draft, uint32_t separators,
   bits.terminal.assign(words, 0);
   bits.open.assign(words, 0);
   bits.routes.assign(words, 0);
-  std::vector<uint32_t> below(count, 0);
+  TrackedVector<uint32_t> below(count, 0);
   uint32_t routes = 0;
   for (uint32_t node = count; node-- != 0;) {
     const auto& n = nodes[order[node]];
@@ -254,12 +255,12 @@ PrefixTrie::PrefixTrie(TrieDraft draft, uint32_t separators,
     below[node] = sum;
     SDB_ASSERT(sum != 0 || n.edge_size == 0);
     if (sum != 0) {
-      SetBit(bits.routes, node);
+      SetTrieBit(bits.routes, node);
       ++routes;
     }
   }
   SDB_ASSERT(count == 0 || below[0] == separators);
-  std::vector<uint32_t> ends(count, 0);
+  TrackedVector<uint32_t> ends(count, 0);
   for (uint32_t node = 0; node != count; ++node) {
     uint32_t end = 0;
     for (auto child = first[node]; child != first[node + 1]; ++child) {
@@ -277,10 +278,10 @@ PrefixTrie::PrefixTrie(TrieDraft draft, uint32_t separators,
   for (uint32_t node = 0; node != count; ++node) {
     const auto& n = nodes[order[node]];
     if ((n.flags & kTrieTerminal) != 0) {
-      SetBit(bits.terminal, node);
+      SetTrieBit(bits.terminal, node);
     }
     if ((n.flags & kTrieOpen) != 0) {
-      SetBit(bits.open, node);
+      SetTrieBit(bits.open, node);
     }
     if (below[node] == 0) {
       continue;
@@ -290,14 +291,14 @@ PrefixTrie::PrefixTrie(TrieDraft draft, uint32_t separators,
       _ends.push_back(static_cast<byte_type>(ends[node]));
     } else {
       _ends.push_back(kWide);
-      SetBit(bits.wide, route);
+      SetTrieBit(bits.wide, route);
       _wide_ends.push_back(ends[node]);
     }
     if ((n.flags & kTrieSeparator) != 0) {
-      SetBit(bits.separator, route);
+      SetTrieBit(bits.separator, route);
     }
     if (n.edge_size != 0) {
-      SetBit(bits.edged, route);
+      SetTrieBit(bits.edged, route);
       _edge_bytes.append(bytes_view{draft.edges}.substr(n.edge, n.edge_size));
       _edge_offsets.push_back(static_cast<uint32_t>(_edge_bytes.size()));
     }
@@ -313,7 +314,7 @@ PrefixTrie::PrefixTrie(TrieDraft draft, uint32_t separators,
 }
 
 void PrefixTrie::Pack(const Bitmaps& bits) {
-  std::vector<uint64_t> inner(bits.routes.size(), 0);
+  TrackedVector<uint64_t> inner(bits.routes.size(), 0);
   for (uint32_t sparse = 0; sparse != _nodes - _dense; ++sparse) {
     if (Bit(bits.inner[sparse / 64], sparse)) {
       const uint32_t node = sparse + _dense;
@@ -407,8 +408,8 @@ bool PrefixTrie::Valid(const Bitmaps& bits) const noexcept {
       return false;
     }
   }
-  std::vector<uint32_t> begins(_nodes);
-  std::vector<uint32_t> counts(_nodes);
+  TrackedVector<uint32_t> begins(_nodes);
+  TrackedVector<uint32_t> counts(_nodes);
   uint32_t next = 1;
   size_t inner = 0;
   for (uint32_t node = 0; node != _nodes; ++node) {
@@ -444,8 +445,8 @@ bool PrefixTrie::Valid(const Bitmaps& bits) const noexcept {
   if (next != _nodes) {
     return false;
   }
-  std::vector<uint32_t> below(_nodes, 0);
-  std::vector<uint32_t> route_of(_nodes, 0);
+  TrackedVector<uint32_t> below(_nodes, 0);
+  TrackedVector<uint32_t> route_of(_nodes, 0);
   for (uint32_t node = 0, route = 0; node != _nodes; ++node) {
     route_of[node] = route;
     route += bit(bits.routes, node) ? 1 : 0;
@@ -507,8 +508,8 @@ void PrefixTrie::BuildAnchors() {
     hash_chunk(level, AnchorChunk(path.data(), level));
   }
   _anchor_prefix = prefixes[_anchor_first];
-  std::vector<Anchor> found;
-  std::vector<uint64_t> found_hashes;
+  TrackedVector<Anchor> found;
+  TrackedVector<uint64_t> found_hashes;
   const auto visit = [&](this const auto& self, uint32_t node, size_t start,
                          uint32_t seps, uint32_t end) -> void {
     SDB_ASSERT(end - seps >= kAnchorMinSeparators && start <= kAnchorReach);
@@ -564,7 +565,7 @@ void PrefixTrie::BuildAnchors() {
   _anchors.assign(
     found.size() + found.size() / 2 + 1,
     Anchor{.chunk = 0, .parent = 0, .link = kNoNode, .seps = 0, .end = 0});
-  std::vector<uint32_t> slots(found.size());
+  TrackedVector<uint32_t> slots(found.size());
   for (size_t i = 0; i != found.size(); ++i) {
     auto anchor = found[i];
     if (anchor.parent != kRootAnchor) {
@@ -767,7 +768,7 @@ PrefixTrie::PrefixTrie(duckdb::ReadStream& in) {
   ReadArray(in, bits.terminal);
   ReadArray(in, bits.open);
   ReadArray(in, bits.routes);
-  bstring ends;
+  TrackedBytes ends;
   ReadArray(in, ends);
   _ends.reserve(ends.size() + 2);
   _ends.push_back(0);
@@ -790,9 +791,9 @@ PrefixTrie::PrefixTrie(duckdb::ReadStream& in) {
 namespace {
 
 template<typename Word>
-std::vector<uint64_t> Unpack(const std::vector<Word>& words,
-                             uint64_t Word::* field) {
-  std::vector<uint64_t> bits;
+TrackedVector<uint64_t> Unpack(const std::vector<Word>& words,
+                               uint64_t Word::* field) {
+  TrackedVector<uint64_t> bits;
   bits.reserve(words.size());
   for (const auto& word : words) {
     bits.push_back(word.*field);
@@ -810,7 +811,7 @@ void PrefixTrie::Write(duckdb::WriteStream& out) const {
   WriteArray(out, _dense_first);
   WriteArray(out, _chain);
   WriteArray(out, bytes_view{_labels}.substr(0, _labels.size() - kLabelPad));
-  std::vector<uint64_t> inner((size_t{_nodes - _dense} + 63) / 64, 0);
+  TrackedVector<uint64_t> inner((size_t{_nodes - _dense} + 63) / 64, 0);
   for (uint32_t sparse = 0; sparse != _nodes - _dense; ++sparse) {
     if (Inner(sparse)) {
       inner[sparse / 64] |= uint64_t{1} << (sparse % 64);
@@ -955,7 +956,7 @@ TrieDraft PrefixTrieBuilder::Finish() {
     uint32_t from;
     uint32_t to;
   };
-  std::vector<Pending> stack{{.from = root, .to = 0}};
+  TrackedVector<Pending> stack{{.from = root, .to = 0}};
   while (!stack.empty()) {
     const auto [from, to] = stack.back();
     stack.pop_back();

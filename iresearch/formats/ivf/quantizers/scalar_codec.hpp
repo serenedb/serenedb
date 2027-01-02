@@ -23,9 +23,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
 #include "iresearch/index/column_info.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::quantizers {
 
@@ -35,7 +35,7 @@ struct ScalarCodec {
   uint32_t d;
   VectorQuantization quant;
   uint32_t code_size;
-  std::vector<float> trained;
+  TrackedVector<float> trained;
 };
 
 void EncodeScalar(const ScalarCodec& sq, const float* x, uint8_t* codes,
@@ -50,9 +50,9 @@ struct ScalarRows {
 };
 
 struct ScalarWeights {
-  std::vector<float> a;
-  std::vector<float> b;
-  std::vector<int8_t> uq;
+  TrackedVector<float> a;
+  TrackedVector<float> b;
+  TrackedVector<int8_t> uq;
   size_t d = 0;
   float bias = 0;
   float uniform_sq = 0;

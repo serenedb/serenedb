@@ -32,6 +32,7 @@
 
 #include "iresearch/io/buffer/temporary_memory_manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/execution/sort/known_rows.hpp"
 #include "server/execution/sort/row_format.hpp"
 #include "server/execution/sort/row_merge.hpp"
@@ -60,13 +61,14 @@ class RowSorter {
 
   struct Local {
     explicit Local(RowSorter& sorter)
-      : unit{std::in_place, sorter._format, sorter._allocator} {
+      : unit{std::in_place, sorter._format, sorter._allocator},
+        points{sorter._allocator} {
       sorter._collecting.fetch_add(1, std::memory_order_relaxed);
     }
 
     std::optional<RowUnit> unit;
     UnitSize unit_size;
-    std::vector<KnownRows::Point> points;
+    TrackedVector<KnownRows::Point> points;
     SortedPieces pieces;
     size_t pieces_bytes = 0;
     RowMerge::Scan::Buffers buffers;
@@ -113,7 +115,7 @@ class RowSorter {
     size_t bytes;
     size_t held_bytes;
     size_t freed_bytes = 0;
-    std::vector<std::vector<SpilledPage>> pages;
+    TrackedVector<TrackedVector<SpilledPage>> pages;
     size_t next;
     size_t left;
   };
@@ -206,7 +208,7 @@ class RowSorter {
   void Help(Local& local);
   void WritePart(Local& local, const SpillPart& part);
   void FinishJob(const std::shared_ptr<SpillJob>& job);
-  void CutRuns(std::vector<SpilledPage>& cut)
+  void CutRuns(TrackedVector<SpilledPage>& cut)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
   duckdb::ClientContext& _context;
@@ -231,7 +233,9 @@ class RowSorter {
   std::atomic<size_t> _piece_count{0};
   size_t _joined ABSL_GUARDED_BY(_mutex) = 0;
   SpilledRuns _runs ABSL_GUARDED_BY(_mutex);
-  std::list<std::shared_ptr<SpillJob>> _jobs ABSL_GUARDED_BY(_mutex);
+  std::list<std::shared_ptr<SpillJob>,
+            TrackedAllocator<std::shared_ptr<SpillJob>>>
+    _jobs ABSL_GUARDED_BY(_mutex){_allocator};
   std::shared_ptr<RunFiles> _files ABSL_GUARDED_BY(_mutex);
   size_t _in_files ABSL_GUARDED_BY(_mutex) = 0;
   std::atomic<size_t> _used{0};

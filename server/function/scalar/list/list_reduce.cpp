@@ -12,6 +12,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/lambda_functions.hpp"
 #include "server/function/scalar/list/functions.hpp"
@@ -162,7 +163,7 @@ struct ReduceExecuteInfo {
   SelectionVector finished_source;
   SelectionVector finished_rows;
   SelectionVector initial_rows;
-  std::vector<idx_t> null_rows;
+  irs::TrackedVector<idx_t> null_rows;
 };
 
 void ReferenceAccumulator(ReduceExecuteInfo& execute_info, Vector& target,

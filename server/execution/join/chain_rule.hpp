@@ -31,6 +31,7 @@
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "server/execution/collection/tuple_data_layout.hpp"
 
@@ -156,7 +157,7 @@ class LongJoinChains {
   void FindDeciding(const std::span<const data_ptr_t> reached,
                     const std::span<JoinChainRule::Rows> deciding,
                     FIND&& find) {
-    irs::containers::FlatHashMap<data_ptr_t, JoinChainRule::Rows> added;
+    irs::TrackedFlatHashMap<data_ptr_t, JoinChainRule::Rows> added;
     {
       const absl::ReaderMutexLock guard{lock};
       for (idx_t i = 0; i < reached.size(); i++) {
@@ -185,7 +186,7 @@ class LongJoinChains {
 
  private:
   absl::Mutex lock;
-  irs::containers::FlatHashMap<data_ptr_t, JoinChainRule::Rows> chains
+  irs::TrackedFlatHashMap<data_ptr_t, JoinChainRule::Rows> chains
     ABSL_GUARDED_BY(lock);
 };
 

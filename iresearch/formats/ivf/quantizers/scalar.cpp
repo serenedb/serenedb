@@ -27,6 +27,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/distance/score_by_levels.hpp"
 #include "iresearch/utils/memory/prefetch.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -189,9 +190,9 @@ class ScalarQuantizerWriter final : public QuantizerWriter {
   uint32_t _d;
   VectorQuantization _quant;
   ScalarCodec _sq;
-  std::vector<float> _vmin;
-  std::vector<float> _vmax;
-  std::vector<uint8_t> _codes;
+  TrackedVector<float> _vmin;
+  TrackedVector<float> _vmax;
+  TrackedVector<uint8_t> _codes;
 };
 
 class ScalarQuantizerCodeBound final : public QuantizerCodeBound {
@@ -344,7 +345,7 @@ class ScalarQuantizerCodebook final : public QuantizerCodebook {
 
  private:
   std::shared_ptr<const ScalarQuantizerStats<M>> _stats;
-  std::vector<float> _query;
+  TrackedVector<float> _query;
 };
 
 template<VectorMetric M>
@@ -573,11 +574,11 @@ class ScalarQuantizerReader final : public QuantizerReader {
 
   std::shared_ptr<const ScalarQuantizerCodebook<M>> _cb;
   ScalarWeights _weights;
-  std::vector<const ScalarWeights*> _peers;
-  std::vector<float> _own_query;
+  TrackedVector<const ScalarWeights*> _peers;
+  TrackedVector<float> _own_query;
   std::span<const float> _query;
-  std::vector<float> _level_bias;
-  std::vector<float> _decoded;
+  TrackedVector<float> _level_bias;
+  TrackedVector<float> _decoded;
   float _error_unit = 0.f;
 };
 

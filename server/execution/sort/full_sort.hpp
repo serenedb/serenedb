@@ -13,6 +13,7 @@
 
 #include <span>
 
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/execution/sort/strategy.hpp"
 
 namespace duckdb {
@@ -59,8 +60,8 @@ class FullSort : public SortStrategy {
   bool TryCollect(OperatorSinkInput& input) const;
   bool IsOrdered(const GlobalSinkState& gstate) const;
   idx_t GetCollectedSize(const LocalSinkState& lstate) const;
-  std::vector<Run> TakeRuns(GlobalSinkState& gstate,
-                            optional_ptr<LocalSinkState> owner) const;
+  irs::TrackedVector<Run> TakeRuns(GlobalSinkState& gstate,
+                                   optional_ptr<LocalSinkState> owner) const;
   bool HasOrder() const { return orders.size() > partition_key_count; }
 
  public:

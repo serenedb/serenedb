@@ -29,6 +29,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
@@ -284,7 +285,7 @@ class FlatBufferBuilder {
     }
     const idx_t capacity =
       std::max<idx_t>(std::max<idx_t>(buffer.size() * 2, 256), used + bytes);
-    std::vector<data_t> grown(capacity);
+    irs::TrackedVector<data_t> grown(capacity);
     if (used != 0) {
       memcpy(grown.data() + capacity - used,
              buffer.data() + buffer.size() - used, used);
@@ -325,7 +326,7 @@ class FlatBufferBuilder {
     Prepend(nullptr, padding);
   }
 
-  std::vector<data_t> buffer;
+  irs::TrackedVector<data_t> buffer;
   idx_t used = 0;
   std::vector<Field> fields;
   Ref table_start = 0;

@@ -22,7 +22,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <vector>
+
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
@@ -35,11 +36,11 @@ struct KMeansParams {
   bool inner_product = false;
 };
 
-std::vector<float> TrainLloyd(const float* x, size_t n, size_t d, size_t k,
-                              const KMeansParams& params);
+TrackedVector<float> TrainLloyd(const float* x, size_t n, size_t d, size_t k,
+                                const KMeansParams& params);
 
-std::vector<float> TrainSuperKMeans(const float* x, size_t n, size_t d,
-                                    size_t k, const KMeansParams& params,
-                                    const float* rotation);
+TrackedVector<float> TrainSuperKMeans(const float* x, size_t n, size_t d,
+                                      size_t k, const KMeansParams& params,
+                                      const float* rotation);
 
 }  // namespace irs

@@ -24,6 +24,7 @@
 #include <array>
 
 #include "iresearch/parallel/shared_steps.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate_frame_kernels.hpp"
 #include "server/function/window/collection.hpp"
@@ -60,14 +61,15 @@ class WindowSlidingGlobalState : public WindowAggregatorGlobalState {
     return partition_mask.RowIsValid(row);
   }
   data_ptr_t Node(const idx_t level, const idx_t node) const {
-    return levels[level].get() + node * aggregator.state_size;
+    return const_cast<data_ptr_t>(levels[level].data()) +
+           node * aggregator.state_size;
   }
 
   void Build(WindowCursor& cursor, ArenaAllocator& arena, idx_t width);
 
   const AggregateFrameKernels& kernels;
   const idx_t short_frame_rows;
-  std::vector<std::unique_ptr<data_t[]>> levels;
+  std::vector<irs::ScratchVector<data_t>> levels;
 
  private:
   void Allocate(idx_t width);
@@ -110,8 +112,8 @@ void WindowSlidingGlobalState::Allocate(const idx_t width) {
   idx_t node_rows = FANOUT;
   do {
     nodes = (nodes + FANOUT - 1) / FANOUT;
-    levels.emplace_back(
-      std::make_unique_for_overwrite<data_t[]>(nodes * aggregator.state_size));
+    levels.emplace_back(nodes * aggregator.state_size,
+                        BufferAllocator::Get(client));
     node_rows *= FANOUT;
   } while (nodes > FANOUT && node_rows <= width);
 }
@@ -223,7 +225,7 @@ class WindowFrameSlider {
   AggregateInputData borrower;
   std::unique_ptr<WindowCursor> suffix_cursor;
   std::unique_ptr<WindowCursor> rest_cursor;
-  std::unique_ptr<data_t[]> states;
+  irs::ScratchVector<data_t> states;
   data_ptr_t spare;
   AggregateFrameSlide slide;
   idx_t suffix_count = FANOUT;
@@ -238,10 +240,9 @@ WindowFrameSlider::WindowFrameSlider(const WindowSlidingGlobalState& gstate,
     borrower(gstate.aggr, arena),
     suffix_cursor(cursor.Copy()),
     rest_cursor(cursor.Copy()),
-    states(std::make_unique_for_overwrite<data_t[]>(
-      (MAX_SUFFIXES + 2) * gstate.aggregator.state_size)) {
+    states((MAX_SUFFIXES + 2) * gstate.aggregator.state_size) {
   borrower.borrow_strings = true;
-  slide.suffixes = states.get();
+  slide.suffixes = states.data();
   slide.rest = slide.suffixes + MAX_SUFFIXES * gstate.aggregator.state_size;
   spare = slide.rest + gstate.aggregator.state_size;
   kernels.initialize(slide.rest, 1);
@@ -395,7 +396,7 @@ class WindowSlidingLocalState : public WindowAggregatorLocalState {
   ArenaAllocator arena;
   std::array<idx_t, STANDARD_VECTOR_SIZE> part_begins;
   std::array<idx_t, STANDARD_VECTOR_SIZE> part_ends;
-  std::unique_ptr<data_t[]> targets;
+  irs::ScratchVector<data_t> targets;
   std::unique_ptr<Vector> target_pointers;
 };
 
@@ -429,15 +430,14 @@ void WindowSlidingLocalState::EvaluateParts(
   Vector& result, const idx_t count, const idx_t row_idx) {
   if (!target_pointers) {
     const auto state_size = gstate.aggregator.state_size;
-    targets = std::make_unique_for_overwrite<data_t[]>(STANDARD_VECTOR_SIZE *
-                                                       state_size);
+    targets.resize(STANDARD_VECTOR_SIZE * state_size);
     target_pointers = std::make_unique<Vector>(LogicalType::POINTER);
     auto pointers = FlatVector::GetDataMutable<data_ptr_t>(*target_pointers);
     for (idx_t i = 0; i < STANDARD_VECTOR_SIZE; ++i) {
-      pointers[i] = targets.get() + i * state_size;
+      pointers[i] = targets.data() + i * state_size;
     }
   }
-  gstate.kernels.initialize(targets.get(), count);
+  gstate.kernels.initialize(targets.data(), count);
 
   const auto begins =
     FlatVector::GetData<const idx_t>(bounds.data[FRAME_BEGIN]);
@@ -451,7 +451,7 @@ void WindowSlidingLocalState::EvaluateParts(
   AggregateInputData target_input(gstate.aggr, arena);
   const auto evaluate = [&](const idx_t part) {
     Slider(gstate, part)
-      .Evaluate(part_begins.data(), part_ends.data(), count, targets.get(),
+      .Evaluate(part_begins.data(), part_ends.data(), count, targets.data(),
                 target_input);
   };
   for (idx_t i = 0; i < count; ++i) {

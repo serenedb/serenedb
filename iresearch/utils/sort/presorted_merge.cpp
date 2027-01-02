@@ -30,6 +30,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 namespace {
@@ -245,8 +246,8 @@ PresortedPartitionState PresortedMerge::BeginPartition(
     .max_partitions = max_partitions,
     .sampling = max_partitions > 1 && has_rows,
     .readers =
-      std::vector<std::unique_ptr<PresortedMergeReader>>(_inputs.size()),
-    .samples = std::vector<PresortedSamples>(_inputs.size()),
+      TrackedVector<std::unique_ptr<PresortedMergeReader>>(_inputs.size()),
+    .samples = TrackedVector<PresortedSamples>(_inputs.size()),
     .splits = {},
     .located = {},
   };
@@ -285,7 +286,7 @@ void PresortedMerge::Split(PresortedPartitionState& state) const {
   for (const auto& samples : state.samples) {
     taken += samples.rows.size();
   }
-  std::vector<ordering::Sample<ordering::WordRow>> all;
+  TrackedVector<ordering::Sample<ordering::WordRow>> all;
   all.reserve(taken);
   for (size_t input = 0; input < _inputs.size(); ++input) {
     const auto& samples = state.samples[input];
@@ -297,7 +298,7 @@ void PresortedMerge::Split(PresortedPartitionState& state) const {
   state.splits = ordering::ChooseBorders<ordering::WordRow>(
     all, state.max_partitions, _layout.SortKeys().LessFrom(0));
   state.located.assign(state.splits.size(),
-                       std::vector<uint64_t>(_inputs.size(), 0));
+                       TrackedVector<uint64_t>(_inputs.size(), 0));
 }
 
 void PresortedMerge::Locate(PresortedPartitionState& state,

@@ -5211,12 +5211,13 @@ TEST(DirectoryTest, released_segments_notify_until_closed) {
 
 TEST(DirectoryTest, dropped_segments_go_with_their_last_hold) {
   auto& fs = irs::Runtime::Get().Files();
-  std::vector<irs::ReleasedSegment> dropped;
+  irs::TrackedVector<irs::ReleasedSegment> dropped;
   size_t drops = 0;
-  const auto drop = [&](std::vector<irs::ReleasedSegment> segments) noexcept {
-    ++drops;
-    dropped = std::move(segments);
-  };
+  const auto drop =
+    [&](irs::TrackedVector<irs::ReleasedSegment> segments) noexcept {
+      ++drops;
+      dropped = std::move(segments);
+    };
 
   const auto released = std::make_shared<irs::ReleasedSegments>();
   {

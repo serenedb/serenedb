@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/index_scan/source/view.hpp"
 #include "server/planner/index/view_fast_path.hpp"
@@ -44,8 +45,8 @@ class ExternalLookupIndexSource final : public ViewIndexSourceBase {
  private:
   void BorrowKeyColumns(duckdb::Vector& pk, duckdb::idx_t count);
 
-  std::vector<uint32_t> _key;
-  std::vector<uint32_t> _columns;
+  irs::TrackedVector<uint32_t> _key;
+  irs::TrackedVector<uint32_t> _columns;
   //! Key columns referencing the current batch's pk; refilled per batch.
   duckdb::DataChunk _key_chunk;
   duckdb::DataChunk _fetched;

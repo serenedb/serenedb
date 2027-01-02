@@ -37,6 +37,8 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
 #include "server/execution/index_scan/function.hpp"
@@ -125,7 +127,7 @@ bool ScanUnits::Add(uint32_t seg, const SegmentRowGroups& groups, UnitRows rows,
 
 void ScanUnits::Seal(size_t segments, uint32_t workers) {
   _workers = std::max(workers, 1U);
-  _left = std::make_unique<std::atomic_uint32_t[]>(segments);
+  _left = irs::MakeTrackedArray<std::atomic_uint32_t>(segments);
   _run_groups.reserve(_runs.size() + 1);
   _run_groups.push_back(0);
   for (const auto& run : _runs) {
@@ -135,14 +137,14 @@ void ScanUnits::Seal(size_t segments, uint32_t workers) {
   }
 }
 
-void ScanUnits::Order(std::vector<duckdb::RowGroupOrderKey> keys) {
+void ScanUnits::Order(irs::TrackedVector<duckdb::RowGroupOrderKey> keys) {
   SDB_ASSERT(keys.size() == _runs.size());
   _sorted_runs.reserve(keys.size());
   for (uint32_t run = 0; run != keys.size(); ++run) {
     _sorted_runs.push_back({keys[run], run});
   }
   absl::c_sort(_sorted_runs);
-  _orders = std::make_unique<RunOrder[]>(keys.size());
+  _orders = irs::MakeTrackedArray<RunOrder>(keys.size(), keys.get_allocator());
 }
 
 bool ScanUnits::TakeUnit(const OrderEntry& expected, OrderCursor& cursor,
@@ -177,7 +179,7 @@ void ScanUnits::Slice() {
     total += weight(run);
   }
   total = std::max<uint64_t>(total, 1);
-  std::vector<uint64_t> parts(_runs.size());
+  irs::TrackedVector<uint64_t> parts(_runs.size());
   uint64_t sum = 0;
   for (size_t r = 0; r != _runs.size(); ++r) {
     parts[r] = std::clamp<uint64_t>(weight(_runs[r]) * _workers / total, 1,
@@ -209,7 +211,7 @@ void ScanUnits::Slice() {
     }
   }
   _slices.push_back(_size);
-  _slots = std::make_unique<SlotCell[]>(_workers);
+  _slots = irs::MakeTrackedArray<SlotCell>(_workers);
 }
 
 bool ScanUnits::Claim(Slot& own, Range& range, uint32_t& run) noexcept {
@@ -482,7 +484,7 @@ auto KeysOfRuns(ScanGlobalState& g) {
 }
 
 void OrderUnits(ScanGlobalState& g,
-                std::vector<duckdb::RowGroupOrderKey> keys) {
+                irs::TrackedVector<duckdb::RowGroupOrderKey> keys) {
   if (g.order_dynamic_filter) {
     const auto cmp = g.order_dynamic_filter->comparison_type;
     g.order_strict =
@@ -684,8 +686,8 @@ struct PlacedRun {
   uint64_t place = 0;
 };
 
-std::vector<PlacedRun> RunsByPlace(const ScanGlobalState& g) {
-  std::vector<PlacedRun> placed;
+irs::TrackedVector<PlacedRun> RunsByPlace(const ScanGlobalState& g) {
+  irs::TrackedVector<PlacedRun> placed;
   for (uint32_t seg = 0; seg != g.total_segments; ++seg) {
     if (!g.segments[seg].planned && !g.NumbersRows()) {
       continue;
@@ -727,7 +729,8 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
       std::min(threads, static_cast<uint64_t>(irs::CountCoresOfAffinity()));
   }
 
-  g.segments = std::make_unique<ScanSegment[]>(g.total_segments);
+  g.segments = irs::MakeTrackedArray<ScanSegment>(
+    g.total_segments, duckdb::Allocator::Get(context));
   size_t row_groups = 0;
   for (uint32_t seg = 0; seg != g.total_segments; ++seg) {
     auto& segment = g.segments[seg];
@@ -738,8 +741,8 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     ordered && bind.scan_order->row_limit.IsValid() && EveryRowQualifies(g);
   const bool order_prunes =
     ordered && (bind.scan_order->Skips() || limit_prunes);
-  std::vector<uint32_t> live;
-  std::vector<std::span<const uint32_t>> live_rgs;
+  irs::TrackedVector<uint32_t> live;
+  irs::TrackedVector<std::span<const uint32_t>> live_rgs;
   if (order_prunes || bind.partitions_to_scan) {
     live.reserve(row_groups);
     live_rgs.resize(g.total_segments);
@@ -805,7 +808,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   }
   irs::ColFilterStateCache states;
   irs::ColFilterClassification cls;
-  std::vector<duckdb::RowGroupOrderKey> keys;
+  irs::TrackedVector<duckdb::RowGroupOrderKey> keys;
   if (ordered) {
     keys.reserve(g.segment_order.size());
   }

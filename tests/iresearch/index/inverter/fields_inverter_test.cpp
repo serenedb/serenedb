@@ -40,6 +40,7 @@
 #include "iresearch/index/segment/session.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/index_dir.hpp"
 #include "tests/iresearch/insert_field.hpp"
@@ -922,7 +923,7 @@ size_t ReorderBytes(const ScatterScratch& scratch) {
 
 TEST(InverterScatterTest, RemapScratchStaysWithinItsBound) {
   constexpr uint32_t kDocs = 70000;
-  std::vector<uint32_t> new2old(kDocs);
+  TrackedVector<uint32_t> new2old(kDocs);
   for (uint32_t row = 0; row != kDocs; ++row) {
     new2old[row] = kDocs - 1 - row;
   }

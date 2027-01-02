@@ -19,7 +19,7 @@
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 
 namespace duckdb {
@@ -42,8 +42,7 @@ struct SQLValueLessThan {
 
 template<typename KEY, typename VALUE>
 using sql_value_map_t =
-  irs::containers::FlatHashMap<KEY, VALUE, absl::Hash<KEY>,
-                               SQLValueEquality<KEY>>;
+  irs::TrackedFlatHashMap<KEY, VALUE, absl::Hash<KEY>, SQLValueEquality<KEY>>;
 
 template<typename KEY, typename VALUE>
 using sql_value_ordered_map_t = std::map<KEY, VALUE, SQLValueLessThan<KEY>>;

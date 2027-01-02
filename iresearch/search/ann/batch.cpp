@@ -23,7 +23,6 @@
 #include <algorithm>
 #include <optional>
 #include <utility>
-#include <vector>
 
 #include "iresearch/formats/hnsw/reader.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
@@ -31,6 +30,7 @@
 #include "iresearch/search/bitset/lazy.hpp"
 #include "iresearch/search/queries/hnsw.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::ann {
 namespace {
@@ -58,10 +58,10 @@ void HnswSearchEach(const HnswIndex& hnsw, const SegmentView& segment,
   const auto limit =
     batch.tokens ? batch.tokens->entries.Count() : segment.Docs();
   HnswSearchScratch scratch;
-  std::vector<score_t> widened;
-  std::vector<doc_id_t> docs;
-  std::vector<score_t> scores;
-  std::vector<score_t> spreads;
+  TrackedVector<score_t> widened{ctx.memory};
+  TrackedVector<doc_id_t> docs{ctx.memory};
+  TrackedVector<score_t> scores{ctx.memory};
+  TrackedVector<score_t> spreads{ctx.memory};
   for (uint32_t i = 0; i < batch.Size(); ++i) {
     if (i != 0) {
       search.SetQuery(batch.Query(i));

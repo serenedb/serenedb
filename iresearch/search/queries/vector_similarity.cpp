@@ -21,10 +21,10 @@
 #include "iresearch/search/queries/vector_similarity.hpp"
 
 #include <span>
-#include <vector>
 
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/match/vector_of.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
@@ -34,8 +34,8 @@ void RerankExactDistances(const SegmentView& segment,
                           std::span<ScoreDoc> hits) {
   detail::RawVectorReader reader{vector_column, segment.Base().Reader(), d};
   reader.SetQuery(query, metric);
-  std::vector<doc_id_t> docs(hits.size());
-  std::vector<score_t> scores(hits.size());
+  TrackedVector<doc_id_t> docs(hits.size());
+  TrackedVector<score_t> scores(hits.size());
   for (size_t i = 0; i < hits.size(); ++i) {
     docs[i] = hits[i].doc;
   }

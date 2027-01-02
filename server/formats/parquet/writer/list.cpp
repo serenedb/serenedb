@@ -45,7 +45,7 @@ using duckdb_parquet::FieldRepetitionType;
 std::unique_ptr<ColumnWriterState> ListColumnWriter::InitializeWriteState(
   duckdb_parquet::RowGroup& row_group) {
   auto result = std::make_unique<ListColumnWriterState>(
-    row_group, row_group.columns.size());
+    Allocator::Get(writer.GetContext()), row_group, row_group.columns.size());
   result->child_state = GetChildWriter().InitializeWriteState(row_group);
   return std::move(result);
 }

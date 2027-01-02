@@ -52,8 +52,8 @@ struct MarkdownFileBindData : public TableFunctionData {
 
 struct MarkdownFileGlobalState : public GlobalTableFunctionState {
   MarkdownReader::MarkdownText content;
-  std::vector<markdown_utils::MarkdownSection> sections;
-  std::vector<markdown_utils::MarkdownBlock> blocks;
+  irs::TrackedVector<markdown_utils::MarkdownSection> sections;
+  irs::TrackedVector<markdown_utils::MarkdownBlock> blocks;
   std::atomic<idx_t> rows{0};
   std::vector<optional_idx> outputs;
   optional_idx file_row_number;

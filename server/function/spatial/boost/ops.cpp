@@ -40,6 +40,7 @@
 #include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb {
 namespace {
@@ -408,7 +409,7 @@ BoostPoint LineCentroid(std::span<const BoostLinestring> lines) {
   double total_length = 0;
   double sum_x = 0;
   double sum_y = 0;
-  std::vector<BoostPoint> fallback;
+  irs::TrackedVector<BoostPoint> fallback;
   for (const auto& line : lines) {
     double line_length = 0;
     for (size_t i = 0; i + 1 < line.size(); i++) {
@@ -493,7 +494,7 @@ double ScanLineY(const BoostPolygon& polygon) {
 
 template<typename POINTS>
 void AddScanLineCrossings(const POINTS& ring, const double y,
-                          std::vector<double>& crossings) {
+                          irs::TrackedVector<double>& crossings) {
   for (size_t i = 1; i < ring.size(); i++) {
     const auto& p0 = ring[i - 1];
     const auto& p1 = ring[i];
@@ -524,7 +525,7 @@ struct InteriorSection {
 InteriorSection WidestInteriorSection(const BoostPolygon& polygon) {
   const auto y = ScanLineY(polygon);
   InteriorSection section{polygon.outer().front(), 0};
-  std::vector<double> crossings;
+  irs::TrackedVector<double> crossings;
   AddScanLineCrossings(polygon.outer(), y, crossings);
   for (const auto& hole : polygon.inners()) {
     AddScanLineCrossings(hole, y, crossings);
@@ -709,10 +710,10 @@ bool ForEachPointIn(const CommonArea& area, const BoostSingle& geom,
   return found;
 }
 
-std::vector<BoostPoint> NeighborPoints(const BoostSingle& lhs,
-                                       const BoostSingle& rhs,
-                                       const CommonArea& area) {
-  std::vector<BoostPoint> neighbors;
+irs::TrackedVector<BoostPoint> NeighborPoints(const BoostSingle& lhs,
+                                              const BoostSingle& rhs,
+                                              const CommonArea& area) {
+  irs::TrackedVector<BoostPoint> neighbors;
   if (area.IsEmpty() ||
       !std::isfinite(area.max_x - area.min_x + area.max_y - area.min_y)) {
     return neighbors;
@@ -739,14 +740,14 @@ std::vector<BoostPoint> NeighborPoints(const BoostSingle& lhs,
   return neighbors;
 }
 
-std::vector<RoundedPoint> RoundedPoints(const BoostSingle& lhs,
-                                        const BoostSingle& rhs,
-                                        const CommonArea& area) {
+irs::TrackedVector<RoundedPoint> RoundedPoints(const BoostSingle& lhs,
+                                               const BoostSingle& rhs,
+                                               const CommonArea& area) {
   auto points = NeighborPoints(lhs, rhs, area);
   absl::c_sort(points, [](const BoostPoint& left, const BoostPoint& right) {
     return left.x() < right.x();
   });
-  std::vector<RoundedPoint> rounded;
+  irs::TrackedVector<RoundedPoint> rounded;
   ForEachCluster<0>(points, area.tolerance, [&](std::span<BoostPoint> column) {
     absl::c_sort(column, [](const BoostPoint& left, const BoostPoint& right) {
       return left.y() < right.y();
@@ -953,7 +954,7 @@ struct Island {
   BoostBox box;
 };
 
-using Islands = std::vector<Island>;
+using Islands = irs::TrackedVector<Island>;
 
 BoostBox BoxOf(const Islands& islands) {
   auto box = bg::make_inverse<BoostBox>();
@@ -1005,9 +1006,9 @@ Islands UnionOf(Islands lhs, Islands rhs) {
   return out;
 }
 
-std::vector<BoostPoint> CircleOffsets(const double radius,
-                                      const size_t quad_segments) {
-  std::vector<BoostPoint> offsets(4 * quad_segments);
+irs::TrackedVector<BoostPoint> CircleOffsets(const double radius,
+                                             const size_t quad_segments) {
+  irs::TrackedVector<BoostPoint> offsets(4 * quad_segments);
   for (size_t i = 0; i < quad_segments; ++i) {
     const auto angle = std::numbers::pi / 2 * static_cast<double>(i) /
                        static_cast<double>(quad_segments);
@@ -1211,12 +1212,12 @@ BoostGeometry PointOnSurface(const BoostGeometry& geom) {
 namespace {
 
 BoostMultiPoint PointsOfOddCount(const BoostMultiPoint& points) {
-  auto order =
-    std::views::iota(size_t{0}, points.size()) | std::ranges::to<std::vector>();
+  auto order = std::views::iota(size_t{0}, points.size()) |
+               std::ranges::to<irs::TrackedVector<size_t>>();
   absl::c_stable_sort(order, [&](const size_t left, const size_t right) {
     return ComparePoints(points[left], points[right]) < 0;
   });
-  std::vector<size_t> odd;
+  irs::TrackedVector<size_t> odd;
   for (const auto same :
        order | std::views::chunk_by([&](const size_t left, const size_t right) {
          return ComparePoints(points[left], points[right]) == 0;

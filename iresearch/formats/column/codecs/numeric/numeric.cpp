@@ -38,7 +38,6 @@
 #include <string>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
@@ -56,10 +55,11 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/io/buffer/handle.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/enum_name.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -203,7 +203,7 @@ class DeltaBitpacking {
   uint64_t Bytes() { return SteppedBytes<T>(_blocks, _values); }
 
   void Append(NumericFrameMeta& m, uint32_t begin, uint32_t count,
-              std::string& out) {
+              TrackedString& out) {
     AppendStepped<T>(_blocks, _values, m, begin, count, out);
   }
 
@@ -455,8 +455,8 @@ struct Entries final : State {
     expected = static_cast<uint32_t>(index.size());
   }
 
-  std::vector<Bits<sizeof(T)>> values;
-  containers::FlatHashMap<Bits<sizeof(T)>, uint32_t> index;
+  TrackedVector<Bits<sizeof(T)>> values;
+  TrackedFlatHashMap<Bits<sizeof(T)>, uint32_t> index;
   ScratchVector<uint32_t> codes;
   bool fits = false;
 };
@@ -559,7 +559,7 @@ class DictBitpacking {
   }
 
   void Append(NumericFrameMeta&, uint32_t begin, uint32_t count,
-              std::string& out) {
+              TrackedString& out) {
     _blocks.Append(Codes(), begin / kBlockValues,
                    (size_t{count} + kBlockValues - 1) / kBlockValues, Stored(),
                    out);
@@ -1890,7 +1890,7 @@ class WideDictionaryReader {
   FrameHeader _frames;
   std::optional<PlainReader<uint32_t>> _plain;
   std::optional<RunsReader<uint32_t>> _runs;
-  std::vector<uint8_t> _verdicts;
+  TrackedVector<uint8_t> _verdicts;
   uint32_t _accepted = 0;
   std::shared_ptr<duckdb::SelectionVector> _sel;
   std::shared_ptr<duckdb::DictionaryEntry> _dictionary;

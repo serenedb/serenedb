@@ -41,6 +41,7 @@
 #include "iresearch/io/cache/input_file_reader.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
@@ -1986,7 +1987,7 @@ TEST_P(code_rekey_test, pair_scores_track_the_keyed_reader) {
       GTEST_SKIP() << "quantizer has no symmetric estimator";
     }
 
-    std::vector<float> terms;
+    irs::TrackedVector<float> terms;
     ASSERT_TRUE(
       reader->PreparePairTerms(f.codes.data(), f.record_size, n, terms));
     ASSERT_FALSE(terms.empty());
@@ -2564,7 +2565,7 @@ TEST(code_bound_test, only_byte_scalar_codes_are_bounded) {
 TEST(tq_quantizer_test, zero_residuals_choose_the_upper_cell) {
   constexpr uint32_t kDim = 16;
   const std::vector<float> zero(kDim, 0.f);
-  std::vector<float> signs;
+  irs::TrackedVector<float> signs;
   GenerateSigns(kDim, quantizers::kIvfRotationSeed, signs);
   for (const auto bits : {1U, 2U, 3U, 4U, 5U}) {
     const auto codes = BuildCodes(VectorQuantization::TQ, kDim, bits,
@@ -2804,7 +2805,7 @@ TEST(hnsw_pq_quantizer_test, pair_scores_are_decoded_distances) {
       const std::vector<float> scratch(d, 0.f);
       auto reader = MakeKeyedReader(f, scratch, centroid.data());
       ASSERT_TRUE(reader->SupportsPairScores());
-      std::vector<float> terms;
+      irs::TrackedVector<float> terms;
       ASSERT_TRUE(
         reader->PreparePairTerms(f.codes.data(), f.record_size, n, terms));
 
@@ -3316,7 +3317,7 @@ TEST(bq_quantizer_test, binary_pair_scores_match_the_keyed_reader) {
     const std::vector<float> scratch(d, 0.f);
     auto reader = MakeKeyedReader(f, scratch, nullptr);
     ASSERT_TRUE(reader->SupportsPairScores());
-    std::vector<float> terms;
+    irs::TrackedVector<float> terms;
     ASSERT_TRUE(
       reader->PreparePairTerms(f.codes.data(), f.record_size, n, terms));
     std::vector<float> decoded(d);
@@ -3371,7 +3372,7 @@ TEST(bq_quantizer_test, build_codebook_is_binary_for_every_query_width) {
       std::vector<score_t> keyed(n);
       build->ComputeGathered(f.codes.data(), f.record_size, ids, kNoPrune,
                              keyed.data());
-      std::vector<float> terms;
+      irs::TrackedVector<float> terms;
       ASSERT_TRUE(
         build->PreparePairTerms(f.codes.data(), f.record_size, n, terms));
       std::vector<score_t> pair(n);
@@ -3530,7 +3531,7 @@ TEST(osq_quantizer_test, pair_scores_match_a_reader_keyed_on_the_row) {
       BuildOsqCodes(d, mode, VectorMetric::InnerProduct, points, n, zero);
     auto reader = MakeKeyedReader(f, zero, zero.data());
     ASSERT_TRUE(reader->SupportsPairScores());
-    std::vector<float> terms;
+    irs::TrackedVector<float> terms;
     ASSERT_TRUE(
       reader->PreparePairTerms(f.codes.data(), f.record_size, n, terms));
     std::vector<float> decoded(d);

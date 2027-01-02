@@ -29,9 +29,11 @@
 #include <cstring>
 #include <limits>
 #include <random>
+#include <span>
 #include <vector>
 
 #include "iresearch/utils/distance/array_kernels.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 // Compares the clustering primitive (produce k centroids from n sample vectors)
 // across four strategies:
@@ -74,8 +76,8 @@ std::vector<float> MakeMixture(size_t n, uint32_t d, uint32_t seed) {
   return data;
 }
 
-double MeanObjective(const std::vector<float>& data, size_t n, uint32_t d,
-                     const std::vector<float>& c, uint32_t k, size_t sample) {
+double MeanObjective(std::span<const float> data, size_t n, uint32_t d,
+                     std::span<const float> c, uint32_t k, size_t sample) {
   if (c.empty() || k == 0) {
     return 0.0;
   }
@@ -194,7 +196,7 @@ class ClusteringFixture : public benchmark::Fixture {
 void RunVariant(benchmark::State& state, irs::ClusteringAlgo algo,
                 const std::vector<float>& data) {
   const uint32_t k = static_cast<uint32_t>(state.range(0));
-  std::vector<float> c;
+  irs::TrackedVector<float> c;
   for (auto _ : state) {
     c = irs::TrainCentroids(irs::VectorMetric::L2Sqr, data.data(), kN, k, kDim,
                             kSeed, /*niter=*/8, /*nredo=*/1, algo);

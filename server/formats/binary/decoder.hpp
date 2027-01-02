@@ -95,19 +95,19 @@ class BinaryCopyDecoder {
 
   std::vector<pg::DeserializationFunction<pg::ColumnSink>> _decoders;
   pg::DeserializeContext _dctx;
-  std::vector<std::string_view> _fields;
+  TrackedVector<std::string_view> _fields;
   std::vector<uint64_t> _failed;
   std::vector<size_t> _outputs;
   std::vector<size_t> _sources;
   size_t _row_number;
   size_t _max_field_rows;
   size_t _field_rows = 0;
-  std::vector<int64_t> _starts;
+  TrackedVector<int64_t> _starts;
   uint64_t _segment_base = 0;
   std::span<const int64_t> _row_starts;
   size_t _next_start = 0;
   duckdb::PushedFilters* _filters = nullptr;
-  std::vector<std::string_view> _gathered;
+  TrackedVector<std::string_view> _gathered;
   CopyRowError _error;
   uint64_t _lines = 0;
   std::exception_ptr _walk_error;

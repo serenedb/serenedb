@@ -43,7 +43,8 @@ InsertionOrderPreservingMap<Value> BaseFileReader::GetMetadata() const {
 }
 
 void BaseFileReader::SetPartitionsToScan(
-  std::vector<idx_t> partitions, std::optional<ScanSamplingInfo> sampling) {
+  irs::TrackedVector<idx_t> partitions,
+  std::optional<ScanSamplingInfo> sampling) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                   ERR_MSG("Reader ", GetReaderType(),
                           " does not support SetPartitionsToScan"));

@@ -30,6 +30,8 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/order_type.hpp"
 #include "iresearch/utils/sort/ordered_bytes.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
@@ -211,7 +213,7 @@ class TopCandidates {
     }
   }
   idx_t Finish();
-  data_ptr_t* Rows() { return rows.get(); }
+  data_ptr_t* Rows() { return rows.data(); }
 
  private:
   idx_t FirstCompaction() const {
@@ -223,8 +225,8 @@ class TopCandidates {
   GroupPruning& pruning;
   idx_t maximum = 0;
   idx_t capacity = 0;
-  std::unique_ptr<data_ptr_t[]> rows;
-  std::unique_ptr<int64_t[]> amounts;
+  irs::ScratchVector<data_ptr_t> rows;
+  irs::ScratchVector<int64_t> amounts;
   irs::ordering::BestValues<int64_t> best;
   idx_t row_count = 0;
   idx_t known_count = 0;
@@ -332,13 +334,13 @@ class RowBins {
   idx_t amount_shift = 0;
   int64_t lowest_key = 0;
   double mean_load = 0;
-  std::vector<uint32_t> wide_words;
-  std::vector<uint64_t> packed_words;
-  std::vector<uint32_t> sorted_loads;
-  std::unique_ptr<uint32_t[]> row_bins;
+  irs::TrackedVector<uint32_t> wide_words;
+  irs::TrackedVector<uint64_t> packed_words;
+  irs::TrackedVector<uint32_t> sorted_loads;
+  irs::ScratchVector<uint32_t> row_bins;
   idx_t row_bins_capacity = 0;
   uint64_t chunk_amounts[STANDARD_VECTOR_SIZE];
-  std::vector<hash_t> sampled_hashes;
+  irs::TrackedVector<hash_t> sampled_hashes;
   RandomEngine random;
 };
 

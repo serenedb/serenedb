@@ -470,7 +470,8 @@ bool Model::IsLabel(std::string_view token, int32_t id) const noexcept {
   return id < 0 ? token.starts_with(kLabelPrefix) : id >= _nwords;
 }
 
-void Model::PushHash(std::vector<int32_t>& ids, int32_t id) const {
+template<typename Ids>
+void Model::PushHash(Ids& ids, int32_t id) const {
   if (_pruned == 0 || id < 0) {
     return;
   }
@@ -484,8 +485,8 @@ void Model::PushHash(std::vector<int32_t>& ids, int32_t id) const {
   ids.push_back(_nwords + id);
 }
 
-void Model::AddSubwords(std::string_view word,
-                        std::vector<int32_t>& ids) const {
+template<typename Ids>
+void Model::AddSubwords(std::string_view word, Ids& ids) const {
   const auto bucket = static_cast<uint32_t>(_bucket);
   for (size_t i = 0; i < word.size(); ++i) {
     if (utf8_utils::IsContinuation(word[i])) {

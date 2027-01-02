@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "iresearch/utils/hash/crypto.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -31,9 +32,9 @@ namespace duckdb::crypto_hash_scalar {
 
 template<typename Hash>
 struct LocalState : public FunctionLocalState {
-  std::vector<std::string_view> messages;
-  std::vector<idx_t> rows;
-  std::vector<irs::Digest<Hash::kDigestSize>> digests;
+  irs::TrackedVector<std::string_view> messages;
+  irs::TrackedVector<idx_t> rows;
+  irs::TrackedVector<irs::Digest<Hash::kDigestSize>> digests;
 };
 
 template<typename Hash>

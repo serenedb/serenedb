@@ -28,6 +28,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/instance_directory.hpp"
 #include "server/catalog/relation.hpp"
@@ -52,10 +53,11 @@ struct ListedSegment {
   const std::string* column = nullptr;
 };
 
-class ListedSegments : public ListedRows<ListedSegment> {
+class ListedSegments
+  : public ListedRows<ListedSegment, irs::TrackedVector<ListedSegment>> {
  public:
   ListedSegments(std::vector<std::string> names,
-                 std::vector<ListedSegment> rows)
+                 irs::TrackedVector<ListedSegment> rows)
     : ListedRows{std::move(rows)}, _names{std::move(names)} {}
 
  private:
@@ -144,7 +146,7 @@ ListedSegments ListSegments(ClientContext& context,
     }
   }
   auto segments = sdb::connector::SegmentsOf(context, relation, data.details);
-  std::vector<ListedSegment> rows;
+  irs::TrackedVector<ListedSegment> rows;
   rows.reserve(segments.size());
   for (auto& segment : segments) {
     const auto* name =

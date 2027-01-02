@@ -33,6 +33,7 @@
 #include "iresearch/index/storage_versions.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/serialization_traits.hpp"
 #include "iresearch/utils/serializer/storage_version.hpp"
 
@@ -115,7 +116,7 @@ SegmentEntry ReadSegmentEntry(auto& in, duckdb::StorageVersion version,
 
 std::string WriteSegmentList(std::span<const Segment* const> segments);
 
-std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
+TrackedVector<std::shared_ptr<const Segment>> OpenSegmentList(
   const std::shared_ptr<const SegmentDirectory>& directory,
   std::string_view json);
 

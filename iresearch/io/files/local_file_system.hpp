@@ -155,7 +155,7 @@ class LocalFileSystem : public FileSystem {
   //! there is no error, or on non-Windows systems.
   static std::string GetLastErrorAsString();
 
-  std::vector<OpenFileInfo> FetchFileWithoutGlob(
+  irs::TrackedVector<OpenFileInfo> FetchFileWithoutGlob(
     const std::string& path, optional_ptr<FileOpener> opener,
     bool absolute_path);
   std::optional<FileType> DescribeFile(OpenFileInfo& file,

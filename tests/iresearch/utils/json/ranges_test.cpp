@@ -34,6 +34,7 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/ranges.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 #include "tests/iresearch/utils/json/documents.hpp"
 
@@ -134,7 +135,7 @@ TEST(JsonRangesTest, UnstructuredValuesStartAtTopLevelFromEverySplit) {
   CheckSplits(2112, JsonRangeOrigin::OUTSIDE);
 }
 
-void ReferenceCommas(std::string_view text, std::vector<idx_t>& found) {
+void ReferenceCommas(std::string_view text, irs::TrackedVector<idx_t>& found) {
   found.clear();
   char previous = '[';
   const auto space = [](char c) {
@@ -168,8 +169,8 @@ TEST(JsonRangesTest, TrailingCommasOutsideStringsAcrossBlockBoundaries) {
   constexpr char kStructure[] = {'[', ']', '{', '}',  ',',
                                  ',', ':', ' ', '\n', '1'};
   constexpr char kInside[] = {'a', ',', ']', '}', ' ', '"', '\\'};
-  std::vector<idx_t> commas;
-  std::vector<idx_t> expected;
+  irs::TrackedVector<idx_t> commas;
+  irs::TrackedVector<idx_t> expected;
   std::string text;
   std::string copy;
   for (idx_t round = 0; round < 20000; ++round) {

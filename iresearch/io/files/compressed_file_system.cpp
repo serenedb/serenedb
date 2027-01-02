@@ -23,6 +23,7 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
@@ -239,11 +240,11 @@ void CompressedFile::Initialize(QueryContext context, bool write) {
   stream_data.in_buf_size = compressed_fs.InBufferSize();
   stream_data.out_buf_size = compressed_fs.OutBufferSize();
   stream_data.in_buff =
-    std::make_unique_for_overwrite<data_t[]>(stream_data.in_buf_size);
+    irs::MakeTrackedArrayForOverwrite<data_t>(stream_data.in_buf_size);
   stream_data.in_buff_start = stream_data.in_buff.get();
   stream_data.in_buff_end = stream_data.in_buff.get();
   stream_data.out_buff =
-    std::make_unique_for_overwrite<data_t[]>(stream_data.out_buf_size);
+    irs::MakeTrackedArrayForOverwrite<data_t>(stream_data.out_buf_size);
   stream_data.out_buff_start = stream_data.out_buff.get();
   stream_data.out_buff_end = stream_data.out_buff.get();
   stream_data.out_buff_limit =
@@ -367,7 +368,7 @@ int64_t CompressedFile::WriteData(data_ptr_t buffer, int64_t nr_bytes) {
       continue;
     }
     if (!pending) {
-      pending = std::make_unique_for_overwrite<data_t[]>(PIECE_BYTES);
+      pending = irs::MakeTrackedArrayForOverwrite<data_t>(PIECE_BYTES);
     }
     const auto count = std::min(PIECE_BYTES - pending_size, total - offset);
     memcpy(pending.get() + pending_size, buffer + offset, count);

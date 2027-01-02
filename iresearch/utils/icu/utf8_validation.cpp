@@ -51,14 +51,6 @@ std::string_view Utf8Replacement(Utf8Validation mode) {
   return mode == Utf8Validation::REPLACE_UTF8 ? "?" : "";
 }
 
-void RepairUtf8(const char* data, idx_t size, std::string_view replacement,
-                std::string& out) {
-  out.reserve(out.size() + size);
-  irs::utf8_utils::ForEachValidRun(
-    data, size, [&](const char* run, idx_t length) { out.append(run, length); },
-    [&] { out.append(replacement.data(), replacement.size()); });
-}
-
 Utf8Checked RepairInvalidUtf8(Utf8Validation mode, Vector* result,
                               const char* data, idx_t size,
                               string_t& repaired) {

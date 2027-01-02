@@ -35,6 +35,7 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 struct z_stream_s;
 struct ZSTD_DCtx_s;
@@ -171,7 +172,7 @@ class BlockCompressor {
   std::unique_ptr<z_stream_s> zlib;
   ZSTD_CCtx_s* zstd = nullptr;
   LZ4F_cctx_s* lz4f = nullptr;
-  std::unique_ptr<data_t[]> lz4_state;
+  irs::TrackedArray<data_t> lz4_state;
 };
 
 template<typename T>
@@ -308,10 +309,10 @@ class BlockStreamEncoder {
   BlockCompressor compressor;
   BrotliEncoderStateStruct* brotli = nullptr;
   idx_t lz4_out_size = 0;
-  std::unique_ptr<data_t[]> lz4_pending;
+  irs::TrackedArray<data_t> lz4_pending;
   idx_t lz4_pending_half = 0;
   idx_t lz4_pending_size = 0;
-  std::vector<data_t> snappy_pending;
+  irs::TrackedVector<data_t> snappy_pending;
 };
 
 }  // namespace duckdb

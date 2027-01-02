@@ -28,6 +28,7 @@
 #include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -102,17 +103,15 @@ struct CombineState : public FunctionLocalState {
   //! linked list
   AggregateStateLayout layout;
 
-  std::unique_ptr<data_t[]> state_buffer0, state_buffer1;
+  irs::ScratchVector<data_t> state_buffer0, state_buffer1;
   Vector addresses0, addresses1;
 
   ArenaAllocator allocator;
 
   explicit CombineState(const ExportAggregateBindData& bind_data)
     : layout(GetLayout(bind_data.aggr, bind_data.bind_data.get())),
-      state_buffer0(std::make_unique_for_overwrite<data_t[]>(
-        STANDARD_VECTOR_SIZE * layout.total_state_size)),
-      state_buffer1(std::make_unique_for_overwrite<data_t[]>(
-        STANDARD_VECTOR_SIZE * layout.total_state_size)),
+      state_buffer0(STANDARD_VECTOR_SIZE * layout.total_state_size),
+      state_buffer1(STANDARD_VECTOR_SIZE * layout.total_state_size),
       addresses0(LogicalType::POINTER),
       addresses1(LogicalType::POINTER),
       allocator(Allocator::DefaultAllocator()) {}
@@ -130,15 +129,14 @@ struct FinalizeState : public FunctionLocalState {
   //! linked list
   AggregateStateLayout layout;
 
-  std::unique_ptr<data_t[]> state_buffer;
+  irs::ScratchVector<data_t> state_buffer;
   Vector addresses;
 
   ArenaAllocator allocator;
 
   explicit FinalizeState(const ExportAggregateBindData& bind_data)
     : layout(GetLayout(bind_data.aggr, bind_data.bind_data.get())),
-      state_buffer(std::make_unique_for_overwrite<data_t[]>(
-        STANDARD_VECTOR_SIZE * layout.total_state_size)),
+      state_buffer(STANDARD_VECTOR_SIZE * layout.total_state_size),
       addresses(LogicalType::POINTER),
       allocator(Allocator::DefaultAllocator()) {}
 };
@@ -164,7 +162,7 @@ void AggregateStateFinalize(DataChunk& input, ExpressionState& state_p,
   auto& layout = local_state.layout;
 
   auto count = input.size();
-  SetStateAddresses(local_state.addresses, local_state.state_buffer.get(),
+  SetStateAddresses(local_state.addresses, local_state.state_buffer.data(),
                     layout.total_state_size, count);
   const AggregateStates states(bind_data.aggr, bind_data.bind_data.get(),
                                local_state.addresses, count,
@@ -172,7 +170,7 @@ void AggregateStateFinalize(DataChunk& input, ExpressionState& state_p,
 
   AggregateStateSerialization::DeserializeStates(
     bind_data.aggr, layout, input.data[0], count,
-    local_state.state_buffer.get(), local_state.allocator,
+    local_state.state_buffer.data(), local_state.allocator,
     StateMemoryOwnership::BORROWED);
 
   AggregateFinalizeInputData aggr_input_data(
@@ -214,12 +212,12 @@ void AggregateStateCombine(DataChunk& input, ExpressionState& state_p,
   auto validity1 = input.data[1].Validity();
 
   // Initialize both state buffers and build address vectors for all rows
-  SetStateAddresses(local_state.addresses0, local_state.state_buffer0.get(),
+  SetStateAddresses(local_state.addresses0, local_state.state_buffer0.data(),
                     layout.total_state_size, count);
   const AggregateStates states0(bind_data.aggr, bind_data.bind_data.get(),
                                 local_state.addresses0, count,
                                 local_state.allocator);
-  SetStateAddresses(local_state.addresses1, local_state.state_buffer1.get(),
+  SetStateAddresses(local_state.addresses1, local_state.state_buffer1.data(),
                     layout.total_state_size, count);
   const AggregateStates states1(bind_data.aggr, bind_data.bind_data.get(),
                                 local_state.addresses1, count,
@@ -229,11 +227,11 @@ void AggregateStateCombine(DataChunk& input, ExpressionState& state_p,
   // initialized empty state
   AggregateStateSerialization::DeserializeStates(
     bind_data.aggr, layout, input.data[0], count,
-    local_state.state_buffer0.get(), local_state.allocator,
+    local_state.state_buffer0.data(), local_state.allocator,
     StateMemoryOwnership::BORROWED);
   AggregateStateSerialization::DeserializeStates(
     bind_data.aggr, layout, input.data[1], count,
-    local_state.state_buffer1.get(), local_state.allocator,
+    local_state.state_buffer1.data(), local_state.allocator,
     StateMemoryOwnership::BORROWED);
 
   AggregateInputData aggr_input_data(bind_data.aggr, bind_data.bind_data.get(),
@@ -614,15 +612,14 @@ void CombineAggrUpdate(Vector inputs[], AggregateInputData& aggr_input_data,
   auto layout = GetLayout(underlying_aggr, bind_data.bind_data.get());
 
   auto aligned_size = layout.total_state_size;
-  std::unique_ptr<data_t[]> temp_state_buf =
-    std::make_unique_for_overwrite<data_t[]>(count * aligned_size);
+  irs::ScratchVector<data_t> temp_state_buf(count * aligned_size);
 
   auto state_values = states.Values<data_ptr_t>();
 
   // source_vec holds pointers to the binary states buffer (temp_state_buf)
   // deserialized from the input states
   Vector source_vec(LogicalType::POINTER);
-  SetStateAddresses(source_vec, temp_state_buf.get(), aligned_size, count);
+  SetStateAddresses(source_vec, temp_state_buf.data(), aligned_size, count);
   const AggregateStates sources(underlying_aggr, bind_data.bind_data.get(),
                                 source_vec, count, aggr_input_data.allocator);
 
@@ -638,7 +635,7 @@ void CombineAggrUpdate(Vector inputs[], AggregateInputData& aggr_input_data,
   }
 
   AggregateStateSerialization::DeserializeStates(
-    underlying_aggr, layout, inputs[0], count, temp_state_buf.get(),
+    underlying_aggr, layout, inputs[0], count, temp_state_buf.data(),
     aggr_input_data.allocator, StateMemoryOwnership::BORROWED);
   AggregateInputData combine_input(bind_data.aggr, bind_data.bind_data.get(),
                                    aggr_input_data.allocator,

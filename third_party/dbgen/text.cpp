@@ -297,7 +297,7 @@ static void gen_text_pool_chunk(char* text_pool, idx_t chunk) {
 
 static void ensure_text_pool_chunk(DBGenTextPool& pool, idx_t chunk) {
   pool.chunk_once[chunk].Call(
-    [&] { gen_text_pool_chunk(pool.text.get(), chunk); });
+    [&] { gen_text_pool_chunk(pool.text.data(), chunk); });
 }
 
 /*
@@ -342,7 +342,7 @@ int dbg_text_source(int min, int max, seed_t* seed, const char** source,
   if (last_chunk != first_chunk) {
     ensure_text_pool_chunk(pool, last_chunk);
   }
-  *source = pool.text.get() + hgOffset;
+  *source = pool.text.data() + hgOffset;
 #ifndef _MSC_VER
   // the bytes are copied out later, when the chunk is appended; warm the cache
   // lines now

@@ -35,6 +35,7 @@
 #include "iresearch/types/projection_index.hpp"
 #include "iresearch/types/table_index.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/catalog/object.hpp"
 #include "server/catalog/scope.hpp"
 #include "server/catalog/table_column.hpp"
@@ -320,8 +321,9 @@ using table_function_consume_top_n_t = bool (*)(ClientContext& context,
                                                 FunctionData& bind_data,
                                                 const BoundLimitNode& limit,
                                                 const BoundLimitNode& offset);
-using table_function_set_partitions_to_scan_t = void (*)(
-  std::vector<idx_t> partition_indices, optional_ptr<FunctionData> bind_data);
+using table_function_set_partitions_to_scan_t =
+  void (*)(irs::TrackedVector<idx_t> partition_indices,
+           optional_ptr<FunctionData> bind_data);
 using table_function_supports_lookup_t = bool (*)(
   ClientContext& context, const LogicalGet& get, TableFunctionLookupInfo& info);
 using table_function_get_lookup_function_t =

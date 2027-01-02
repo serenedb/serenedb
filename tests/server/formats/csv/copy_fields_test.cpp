@@ -40,6 +40,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "server/formats/copy/options.hpp"
 #include "server/formats/csv/fields.hpp"
@@ -524,10 +525,10 @@ TEST(CopyFieldsTest, ReadsNullAndDefaultMarkersLikePostgres) {
   ASSERT_EQ(value, "\\N");
 }
 
-std::string EncodeInChunks(TextEncoding encoding, std::string_view utf8,
-                           size_t chunk) {
+irs::TrackedString EncodeInChunks(TextEncoding encoding, std::string_view utf8,
+                                  size_t chunk) {
   duckdb::CopyEncoder encoder{encoding};
-  std::string out;
+  irs::TrackedString out;
   for (size_t at = 0; at < utf8.size(); at += chunk) {
     encoder.Encode(utf8.substr(at, chunk), out);
   }
@@ -666,7 +667,7 @@ TEST(CopyFieldsTest, TruncatesLongValuesAtCharacterBoundaries) {
 
 TEST(CopyFieldsTest, ReportsInvalidTrailingContinuationBytes) {
   duckdb::CopyEncoder encoder{TextEncoding::LATIN1};
-  std::string out;
+  irs::TrackedString out;
   encoder.Encode("", out);
   ASSERT_TRUE(out.empty());
   ASSERT_EQ(ErrorOf([] { EncodeInChunks(TextEncoding::LATIN1, "\x80", 1); }),

@@ -28,7 +28,8 @@
 #include "iresearch/search/offsets/root.hpp"
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
@@ -58,8 +59,8 @@ struct FilterEntry {
 struct FieldState {
   const irs::TermReader* reader = nullptr;
   std::vector<FilterEntry> entries;
-  irs::containers::FlatHashSet<const irs::PostingMeta*> seen_cookies;
-  std::vector<irs::offsets::Range> scratch;
+  irs::TrackedFlatHashSet<const irs::PostingMeta*> seen_cookies;
+  irs::TrackedVector<irs::offsets::Range> scratch;
 
   void Clear() noexcept {
     reader = nullptr;
@@ -78,10 +79,10 @@ struct FieldEntry {
 void PrepareFilterEntry(FilterEntry& entry, const irs::TermReader* reader);
 
 void AppendRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
-                      std::vector<irs::offsets::Range>& hits);
+                      irs::TrackedVector<irs::offsets::Range>& hits);
 
-void FinishRowOffsets(std::vector<irs::offsets::Range>& hits, size_t row_begin,
-                      size_t max_pairs);
+void FinishRowOffsets(irs::TrackedVector<irs::offsets::Range>& hits,
+                      size_t row_begin, size_t max_pairs);
 
 class OffsetsCollector final : public irs::PreparedStateVisitor {
  public:

@@ -26,7 +26,6 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <vector>
 
 #include "iresearch/io/buffer/handle.hpp"
 #include "iresearch/io/buffer/manager.hpp"
@@ -41,6 +40,7 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -221,13 +221,15 @@ class ExternalFileCacheBlocks {
   std::atomic<Directory*> current;
   absl::Mutex lock;
   //! Every directory the slots had: readers may still look at an earlier one
-  std::vector<std::unique_ptr<Directory>> directories ABSL_GUARDED_BY(lock);
-  std::vector<std::unique_ptr<Chunk>> chunks ABSL_GUARDED_BY(lock);
+  irs::TrackedVector<std::unique_ptr<Directory>> directories
+    ABSL_GUARDED_BY(lock);
+  irs::TrackedVector<std::unique_ptr<Chunk>> chunks ABSL_GUARDED_BY(lock);
   //! The blocks slots named, including the ones a slot let go: a reader may
   //! still pin those
-  std::vector<std::shared_ptr<BlockHandle>> handles ABSL_GUARDED_BY(lock);
+  irs::TrackedVector<std::shared_ptr<BlockHandle>> handles
+    ABSL_GUARDED_BY(lock);
   //! The copies the file's readers share, by the offset of their bytes
-  irs::containers::FlatHashMap<idx_t, Copy> copies ABSL_GUARDED_BY(lock);
+  irs::TrackedFlatHashMap<idx_t, Copy> copies ABSL_GUARDED_BY(lock);
   //! How many copies there are: a reader of a file without any looks for none
   std::atomic<idx_t> copy_count{0};
   //! The earliest freshness deadline the responses to fetches of the blocks
@@ -556,12 +558,13 @@ class ExternalFileCache {
   FilePin Pin(InputFile& file, idx_t block);
   //! Pins the bytes of [offset, offset + size) of [file] that lie inside it, a
   //! pin per block they span, fetching the missing blocks together
-  std::vector<FilePin> PinRange(InputFile& file, idx_t offset, idx_t size);
+  irs::TrackedVector<FilePin> PinRange(InputFile& file, idx_t offset,
+                                       idx_t size);
   //! PinRange for a reader that comes back for other bytes of [file] and cannot
   //! tell which: a miss in a file that fits in one request fetches all of it,
   //! and its later reads find it in memory
-  std::vector<FilePin> PinRangeOfWhole(InputFile& file, idx_t offset,
-                                       idx_t size);
+  irs::TrackedVector<FilePin> PinRangeOfWhole(InputFile& file, idx_t offset,
+                                              idx_t size);
   //! Pins the [size] bytes at [offset] of [file] in one piece: in their block
   //! when they lie in one, otherwise in a copy the pin owns; Ptr() and Size()
   //! are the bytes either way
@@ -572,7 +575,8 @@ class ExternalFileCache {
   FilePin PinCopy(InputFile& file, idx_t offset, idx_t size);
   //! Pins the bytes of [offset, offset + size) of [file] like PinRange when all
   //! of their blocks are in memory; empty otherwise
-  std::vector<FilePin> TryPinRange(InputFile& file, idx_t offset, idx_t size);
+  irs::TrackedVector<FilePin> TryPinRange(InputFile& file, idx_t offset,
+                                          idx_t size);
   //! Whether every block of [offset, offset + size) is in memory, in a
   //! temporary file, loading or part of a run that a reader is claiming
   bool IsCached(const InputFile& file, idx_t offset, idx_t size) const;
@@ -632,7 +636,7 @@ class ExternalFileCache {
     idx_t first_block;
     //! The block claimed for the fetch per block of the run; null for the
     //! blocks between them it does not fetch
-    std::vector<optional_ptr<BlockMemory>> claimed;
+    irs::TrackedVector<optional_ptr<BlockMemory>> claimed;
     //! The first block the run did not take
     idx_t next;
     //! Whether the budget ran out
@@ -737,7 +741,7 @@ class ExternalFileCache {
   //! the background, a task per piece of at most PieceBlocks; the piece of its
   //! first block is read like a caller's when a reader [awaited] that block
   void ScheduleFetch(InputFile& file, idx_t first_block,
-                     std::vector<optional_ptr<BlockMemory>> claimed,
+                     irs::TrackedVector<optional_ptr<BlockMemory>> claimed,
                      bool awaited);
   idx_t PieceBlocks(const InputFile& file) const;
   idx_t NewBlockSize() const;
@@ -755,7 +759,7 @@ class ExternalFileCache {
   BufferManager& buffer_manager;
 
   mutable absl::Mutex file_lock;
-  irs::containers::FlatHashMap<std::string, FileRecord> files
+  irs::TrackedFlatHashMap<std::string, FileRecord> files
     ABSL_GUARDED_BY(file_lock);
   static constexpr idx_t MIN_SWEEP_RECORDS = 1024;
   //! The record count at which the next open sweeps the records
@@ -766,8 +770,7 @@ class ExternalFileCache {
   //! when fetching stops, since the cache outlives the scheduler
   absl::Mutex fetch_lock;
   std::unique_ptr<TaskExecutor> fetch_tasks ABSL_GUARDED_BY(fetch_lock);
-  irs::containers::FlatHashMap<const BlockMemory*,
-                               std::shared_ptr<PendingFetch>>
+  irs::TrackedFlatHashMap<const BlockMemory*, std::shared_ptr<PendingFetch>>
     pending_fetches ABSL_GUARDED_BY(fetch_lock);
   bool stopped ABSL_GUARDED_BY(fetch_lock) = false;
   std::atomic<idx_t> in_flight{0};

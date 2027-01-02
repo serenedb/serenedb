@@ -21,7 +21,6 @@
 #pragma once
 
 #include <cstdint>
-#include <deque>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -48,6 +47,7 @@
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sync/lazy.hpp"
 
 namespace irs {
@@ -124,7 +124,7 @@ class SegmentReader final {
 
   std::shared_ptr<duckdb::InputFile> _file;
   ReadContext _ctx;
-  std::vector<uint64_t> _row_group_starts;
+  TrackedVector<uint64_t> _row_group_starts;
   std::vector<ColumnMeta> _column_metas;
   std::vector<const ColumnReader*> _columns;
   containers::FlatHashMap<field_id, std::unique_ptr<const ColumnReader>> _by_id;
@@ -133,8 +133,8 @@ class SegmentReader final {
   PostingsReader _postings;
   SegmentNorms _norms;
   std::vector<term_dict::TermReaderImpl> _keyed;
-  std::deque<term_dict::SingleTermReader> _singles;
-  std::deque<PieceTermReader> _pieces;
+  TrackedDeque<term_dict::SingleTermReader> _singles;
+  TrackedDeque<PieceTermReader> _pieces;
   std::vector<const TermReader*> _dicts;
   containers::FlatHashMap<field_id, FieldDicts> _by_field;
   std::vector<field_id> _ids;

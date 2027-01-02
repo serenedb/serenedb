@@ -180,9 +180,9 @@ void ColumnDataCollectionSegment::InitializeChunkState(
   allocator->InitializeChunkState(state, chunk);
 }
 
-void ColumnDataCollectionSegment::CollectBlocks(const LogicalType& type,
-                                                VectorDataIndex vector_index,
-                                                std::vector<uint32_t>& blocks) {
+void ColumnDataCollectionSegment::CollectBlocks(
+  const LogicalType& type, VectorDataIndex vector_index,
+  irs::TrackedVector<uint32_t>& blocks) {
   auto& head = GetVectorData(vector_index);
   for (auto index = vector_index; index.IsValid();
        index = GetVectorData(index).next_data) {

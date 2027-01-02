@@ -13,6 +13,7 @@
 
 #include <optional>
 
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/oid.hpp"
 #include "server/catalog/relation.hpp"
@@ -158,7 +159,7 @@ class LogicalGet : public LogicalOperator {
                           StorageIndex& out_index) const;
   void SetScanOrder(ClientContext& context,
                     std::unique_ptr<RowGroupOrderOptions> options);
-  void SetPartitionsToScan(std::vector<idx_t> partition_indices);
+  void SetPartitionsToScan(irs::TrackedVector<idx_t> partition_indices);
   bool FiltersBeforeLimit();
   bool EmitsRowsAsRead() const;
 

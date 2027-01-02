@@ -15,6 +15,8 @@
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 
 namespace duckdb {
@@ -44,9 +46,9 @@ enum class ColumnDataScanProperties : uint8_t {
 };
 
 struct ChunkManagementState {
-  irs::containers::FlatHashMap<idx_t, BufferHandle> handles;
+  irs::TrackedFlatHashMap<idx_t, BufferHandle> handles;
   ColumnDataScanProperties properties = ColumnDataScanProperties::INVALID;
-  std::vector<uint32_t> needed;
+  irs::TrackedVector<uint32_t> needed;
 };
 
 struct ColumnDataAppendState {

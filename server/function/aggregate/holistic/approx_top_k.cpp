@@ -19,10 +19,11 @@
 #include <type_traits>
 
 #include "iresearch/types/type_visitor.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/kept_hash.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
@@ -88,12 +89,12 @@ struct InternalApproxTopKState {
   // the top-k data structure has two components
   // a list of k values sorted on "count" (i.e. values[0] has the lowest count)
   // a lookup map: string_t -> idx in "values" array
-  std::unique_ptr<ApproxTopKValue[]> stored_values;
-  std::vector<std::reference_wrapper<ApproxTopKValue>> values;
-  irs::containers::FlatHashMap<ApproxTopKString,
-                               std::reference_wrapper<ApproxTopKValue>>
+  irs::ScratchVector<ApproxTopKValue> stored_values;
+  irs::TrackedVector<std::reference_wrapper<ApproxTopKValue>> values;
+  irs::TrackedFlatHashMap<ApproxTopKString,
+                          std::reference_wrapper<ApproxTopKValue>>
     lookup_map;
-  std::vector<idx_t> filter;
+  irs::TrackedVector<idx_t> filter;
   idx_t k = 0;
   idx_t capacity = 0;
   idx_t filter_mask;
@@ -103,7 +104,7 @@ struct InternalApproxTopKState {
     return self.filter[hash & self.filter_mask];
   }
 
-  void Initialize(idx_t kval) {
+  void Initialize(idx_t kval, const Allocator& allocator) {
     static constexpr idx_t MONITORED_VALUES_RATIO = 3;
     static constexpr idx_t FILTER_RATIO = 8;
 
@@ -117,13 +118,16 @@ struct InternalApproxTopKState {
                 MAX_APPROX_K, ")"));
     }
     capacity = kval * MONITORED_VALUES_RATIO;
-    stored_values = std::make_unique_for_overwrite<ApproxTopKValue[]>(capacity);
+    stored_values = irs::ScratchVector<ApproxTopKValue>(capacity, allocator);
+    values = decltype(values)(allocator);
     values.reserve(capacity);
+    lookup_map =
+      decltype(lookup_map){decltype(lookup_map)::allocator_type{allocator}};
 
     // we scale the filter based on the amount of values we are monitoring
     idx_t filter_size = std::bit_ceil(capacity * FILTER_RATIO);
     filter_mask = filter_size - 1;
-    filter.resize(filter_size);
+    filter = irs::TrackedVector<idx_t>(filter_size, 0, allocator);
   }
 
   void InsertOrReplaceEntry(const ApproxTopKString& key,
@@ -262,7 +266,8 @@ struct ApproxTopKOperation {
           ERR_MSG("Invalid input for approx_top_k: k value must be < ",
                   MAX_APPROX_K));
       }
-      state.Initialize(UnsafeNumericCast<idx_t>(kval));
+      state.Initialize(UnsafeNumericCast<idx_t>(kval),
+                       aggr_input.allocator.GetAllocator());
     }
     auto entry = state.lookup_map.find(key);
     if (entry != state.lookup_map.end()) {
@@ -290,7 +295,7 @@ struct ApproxTopKOperation {
     }
     source.Verify();
     if (target.values.empty()) {
-      target.Initialize(source.k);
+      target.Initialize(source.k, aggr_input.allocator.GetAllocator());
     } else if (source.k != target.k) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -620,7 +625,7 @@ void ApproxTopKImportState(AggregateImportInputData& input) {
     }
     auto internal_state = std::make_unique<InternalApproxTopKState>();
     auto& target = *internal_state;
-    target.Initialize(k_data[i]);
+    target.Initialize(k_data[i], allocator.GetAllocator());
     if (value_entries[i].length > target.capacity ||
         filter_entries[i].length != target.filter.size()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

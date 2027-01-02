@@ -24,7 +24,6 @@
 #include <cstdint>
 #include <memory>
 #include <span>
-#include <vector>
 
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
@@ -36,6 +35,7 @@
 #include "iresearch/search/filters/vector_options.hpp"
 #include "iresearch/search/queries/vector_state.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/string.hpp"
 
 namespace irs {
@@ -84,7 +84,7 @@ inline bool PrepareVectorState(const CentroidsTree& ivf,
 
   const auto d = static_cast<uint32_t>(ivf.Dim());
 
-  std::vector<float> normalized_query;
+  TrackedVector<float> normalized_query;
   std::span<const float> query = opts.query;
   if (opts.metric == VectorMetric::Cosine) {
     normalized_query.resize(query.size());
@@ -99,8 +99,8 @@ inline bool PrepareVectorState(const CentroidsTree& ivf,
   }
   const bool needs_centroids = QuantizerNeedsCentroid(opts.quant);
 
-  std::vector<uint32_t> fine_ids;
-  std::vector<float> probed_centroids;
+  TrackedVector<uint32_t> fine_ids;
+  TrackedVector<float> probed_centroids;
   ivf.Search(query, idx_in, nprobe, fine_ids,
              needs_centroids ? &probed_centroids : nullptr, beam);
   if (fine_ids.empty()) {

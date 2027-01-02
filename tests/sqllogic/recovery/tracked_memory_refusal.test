@@ -1,0 +1,110 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE fuzzy_words (word VARCHAR);
+
+statement ok
+CREATE INDEX fuzzy_idx ON fuzzy_words USING inverted(word);
+
+statement ok
+INSERT INTO fuzzy_words
+SELECT 'word' || chr(97 + (i // 676)::int) || chr(97 + (i // 26 % 26)::int) || chr(97 + (i % 26)::int)
+FROM range(17576) t(i);
+
+statement ok
+SET sdb_levenshtein_max_terms = 20000;
+
+statement ok
+SET memory_limit = '512KiB';
+
+statement error
+SELECT count(*) FROM fuzzy_idx WHERE word @@ ts_levenshtein('wordaaa', 3, false);
+----
+db error: ERROR: failed to allocate data of size <slt:ignore>/512.0 KiB used by this session)
+
+Possible solutions:
+* Reducing the number of threads (SET threads=X)
+* Disabling insertion-order preservation (SET preserve_insertion_order=false)
+* Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
+
+
+statement ok
+RESET memory_limit;
+
+query
+SELECT count(*) FROM fuzzy_idx WHERE word @@ ts_levenshtein('wordaaa', 3, false);
+----
+count
+17576
+
+statement ok
+COPY (SELECT repeat('a', 1500000)) TO '${__TEST_DIR__}/large.md' (FORMAT csv);
+
+statement ok
+SET memory_limit = '1MB';
+
+statement error
+SELECT count(*) FROM read_markdown('${__TEST_DIR__}/large.md', ignore_errors = true);
+----
+db error: ERROR: failed to allocate data of size 1.4 MiB (<slt:ignore>/976.5 KiB used by this session)
+
+Possible solutions:
+* Reducing the number of threads (SET threads=X)
+* Disabling insertion-order preservation (SET preserve_insertion_order=false)
+* Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
+
+
+statement ok
+RESET memory_limit;
+
+query
+SELECT count(*) FROM read_markdown('${__TEST_DIR__}/large.md', ignore_errors = true);
+----
+count
+1
+
+statement ok
+SET memory_limit = '5MiB';
+
+statement error
+SELECT len(approx_top_k(i, 10000)) FROM range(30000) t(i);
+----
+db error: ERROR: failed to allocate data of size <slt:ignore>/5.0 MiB used by this session)
+
+Possible solutions:
+* Reducing the number of threads (SET threads=X)
+* Disabling insertion-order preservation (SET preserve_insertion_order=false)
+* Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
+
+
+statement ok
+RESET memory_limit;
+
+query
+SELECT len(approx_top_k(i, 10000)) AS n FROM range(30000) t(i);
+----
+n
+10000
+
+statement ok
+SET GLOBAL memory_limit = '256MB';
+
+statement error
+CALL dbgen(sf = 0.01);
+----
+db error: ERROR: failed to allocate data of size 300.0 MiB (<slt:ignore>/244.1 MiB used)
+
+Possible solutions:
+* Reducing the number of threads (SET threads=X)
+* Disabling insertion-order preservation (SET preserve_insertion_order=false)
+* Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
+
+
+query
+SELECT 1 AS alive;
+----
+alive
+1

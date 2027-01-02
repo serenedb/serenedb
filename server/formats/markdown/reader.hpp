@@ -15,6 +15,7 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/formats/markdown/document.hpp"
 #include "server/formats/rows/ranges.hpp"
 #include "server/function/builtin/loader.hpp"
@@ -87,9 +88,9 @@ class MarkdownReader {
    * @return vector<OpenFileInfo> The resolved files, with what a listing knew
    * of each
    */
-  static std::vector<OpenFileInfo> GetFiles(ClientContext& context,
-                                            const Value& path_value,
-                                            bool ignore_errors);
+  static irs::TrackedVector<OpenFileInfo> GetFiles(ClientContext& context,
+                                                   const Value& path_value,
+                                                   bool ignore_errors);
 
   /**
    * @brief Get files from glob pattern with cross-filesystem support
@@ -98,8 +99,8 @@ class MarkdownReader {
    * @param pattern Glob pattern to match
    * @return vector<OpenFileInfo> The files matching the pattern
    */
-  static std::vector<OpenFileInfo> GetGlobFiles(ClientContext& context,
-                                                const std::string& pattern);
+  static irs::TrackedVector<OpenFileInfo> GetGlobFiles(
+    ClientContext& context, const std::string& pattern);
 
   struct MarkdownText {
     std::shared_ptr<RowBuffer> owner;
@@ -126,7 +127,7 @@ class MarkdownReader {
    * @param include_content Whether to render the content of each section
    * @return vector<markdown_utils::MarkdownSection> Parsed sections
    */
-  static std::vector<markdown_utils::MarkdownSection> ProcessSections(
+  static irs::TrackedVector<markdown_utils::MarkdownSection> ProcessSections(
     std::string_view content, const MarkdownReadOptions& options,
     bool include_content);
 };

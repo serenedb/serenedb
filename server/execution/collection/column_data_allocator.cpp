@@ -342,7 +342,8 @@ void ColumnDataAllocator::InitializeChunkState(ChunkManagementState& state,
 }
 
 void ColumnDataAllocator::InitializeChunkState(
-  ChunkManagementState& state, const std::vector<uint32_t>& sorted_block_ids) {
+  ChunkManagementState& state,
+  const irs::TrackedVector<uint32_t>& sorted_block_ids) {
   PinOnly(state, sorted_block_ids, [&](uint32_t block_id) {
     return absl::c_binary_search(sorted_block_ids, block_id);
   });

@@ -70,7 +70,7 @@ class SegmentSession {
   std::atomic_uint64_t* _ids = nullptr;
   SegmentLimits _limits;
   std::unique_ptr<SegmentWriter> _writer;
-  std::vector<WrittenSegment> _flushed;
+  TrackedVector<WrittenSegment> _flushed;
   std::shared_ptr<const IndexFieldOptions> _field_options;
   uint64_t _hot_id = 0;
   bool _hot = false;

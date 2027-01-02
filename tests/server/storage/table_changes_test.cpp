@@ -33,6 +33,7 @@
 #include "iresearch/index/docs_mask/doc_removal.hpp"
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -201,7 +202,7 @@ TEST_F(SearchTableChangesRows, TruncateRemovesWhatItsSnapshotSees) {
 class SearchTableChanges : public sdb::test::OneRowSegmentsTest {};
 
 TEST_F(SearchTableChanges, RemovesAcrossStatementsAndSegments) {
-  std::vector<sdb::search::RemovalRun> removals;
+  irs::TrackedVector<sdb::search::RemovalRun> removals;
   for (uint32_t i = 1; i <= 31; ++i) {
     const std::array docs{MakeRowPosition(2, i), MakeRowPosition(4, i * 2)};
     sdb::search::AppendRemoval(removals, Removal(docs));

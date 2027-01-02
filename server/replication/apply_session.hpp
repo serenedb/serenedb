@@ -38,6 +38,7 @@
 #include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/replication/change_batch.hpp"
 #include "server/replication/change_stream.hpp"
 #include "server/replication/pgoutput.hpp"
@@ -167,7 +168,7 @@ class PgReplicationClient final : public SyncSession {
   int64_t _reported_at = 0;
   uint64_t _commit_lsn = 0;
   struct Outbox {
-    std::vector<PgOutputMessage> messages;
+    irs::TrackedVector<PgOutputMessage> messages;
     message::Buffer copies{4 << 10, 1 << 20};
     message::Chain received;
     size_t bytes = 0;
@@ -183,12 +184,12 @@ class PgReplicationClient final : public SyncSession {
                                size_t>
     _relation_index;
 
-  irs::containers::FlatHashMap<uint32_t, SpillBuffer> _spools;
+  irs::TrackedFlatHashMap<uint32_t, SpillBuffer> _spools;
   struct Subxacts {
-    std::vector<uint32_t> xids;
-    irs::containers::FlatHashMap<uint32_t, size_t> offsets;
+    irs::TrackedVector<uint32_t> xids;
+    irs::TrackedFlatHashMap<uint32_t, size_t> offsets;
   };
-  irs::containers::FlatHashMap<uint32_t, Subxacts> _subxacts;
+  irs::TrackedFlatHashMap<uint32_t, Subxacts> _subxacts;
   std::optional<uint32_t> _streamed_xid;
   std::optional<uint32_t> _eager_candidate;
   std::optional<uint32_t> _eager_xid;
@@ -201,9 +202,9 @@ class PgReplicationClient final : public SyncSession {
   irs::containers::NodeHashMap<uint32_t, RelInfo> _relations;
   uint64_t _final_lsn = 0;
   size_t _hold_commits = 0;
-  std::vector<PgOutputMessage> _reordered;
-  irs::containers::FlatHashMap<uint32_t, size_t> _reorder_groups;
-  std::vector<std::vector<size_t>> _reorder_order;
+  irs::TrackedVector<PgOutputMessage> _reordered;
+  irs::TrackedFlatHashMap<uint32_t, size_t> _reorder_groups;
+  irs::TrackedVector<irs::TrackedVector<size_t>> _reorder_order;
   uint64_t _pending_lsn = 0;
   int64_t _pending_since = 0;
   size_t _pending_txns = 0;

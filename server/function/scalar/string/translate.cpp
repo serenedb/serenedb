@@ -11,8 +11,9 @@
 
 #include <array>
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
@@ -80,7 +81,7 @@ struct TranslateMap {
   }
 
   std::array<int32_t, 128> ascii;
-  irs::containers::FlatHashMap<int32_t, int32_t> other;
+  irs::TrackedFlatHashMap<int32_t, int32_t> other;
   bool maps_ascii = true;
 };
 
@@ -120,7 +121,7 @@ static void TranslateBytes(const Vector& input, const TranslateMap& map,
 
 static string_t TranslateScalarFunction(const string_t& haystack,
                                         const TranslateMap& map,
-                                        std::vector<char>& result,
+                                        irs::TrackedVector<char>& result,
                                         ExpressionState& state) {
   auto input_haystack = haystack.GetData();
   auto size_haystack = haystack.GetSize();
@@ -165,7 +166,7 @@ static void TranslateFunction(DataChunk& args, ExpressionState& state,
   const auto& haystack = args.data[0];
   const auto& needle = args.data[1];
   const auto& thread = args.data[2];
-  std::vector<char> buffer;
+  irs::TrackedVector<char> buffer;
   auto& heap = StringVector::GetStringHeap(result);
   const auto translate = [&](const string_t& text, const TranslateMap& map) {
     return heap.CopyString(TranslateScalarFunction(text, map, buffer, state));

@@ -54,7 +54,7 @@ using value_t = irs::PosAttr::value_t;
 
 struct Case {
   // per-slot sorted positions, may repeat (delta-0 tokens)
-  std::vector<std::vector<value_t>> slots;
+  irs::TrackedVector<irs::TrackedVector<value_t>> slots;
   // size == slots.size() - 1
   std::vector<value_t> expected_steps;
   // empty, or size == slots.size()
@@ -363,7 +363,7 @@ bool Check(const Case& c) {
 // whether the two slots' query term sets intersect: one component
 // (enforced pair uniqueness) or two (a shared position is legal).
 struct MergedCase {
-  std::array<std::vector<std::vector<value_t>>, 2> subs;
+  std::array<irs::TrackedVector<irs::TrackedVector<value_t>>, 2> subs;
   value_t expected{1};
   value_t slop{0};
   bool same_group{true};
@@ -393,9 +393,9 @@ std::string Show(const MergedCase& c) {
 
 // Sorted duplicate-free union of one slot's sub lists - what one variadic
 // slot's positions come to once its terms are merged.
-std::vector<value_t> MergedUnion(
-  const std::vector<std::vector<value_t>>& subs) {
-  std::vector<value_t> all;
+irs::TrackedVector<value_t> MergedUnion(
+  const irs::TrackedVector<irs::TrackedVector<value_t>>& subs) {
+  irs::TrackedVector<value_t> all;
   for (const auto& s : subs) {
     all.insert(all.end(), s.begin(), s.end());
   }
@@ -419,10 +419,10 @@ bool CheckMerged(const MergedCase& c) {
   return Check(merged);
 }
 
-std::vector<value_t> RandomSlot(std::mt19937_64& rng, value_t universe,
-                                bool allow_empty) {
+irs::TrackedVector<value_t> RandomSlot(std::mt19937_64& rng, value_t universe,
+                                       bool allow_empty) {
   // random sorted-unique subset of [1, universe], usually non-empty
-  std::vector<value_t> all;
+  irs::TrackedVector<value_t> all;
   all.reserve(universe);
   for (value_t v = 1; v <= universe; ++v) {
     all.push_back(v);

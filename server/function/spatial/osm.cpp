@@ -22,6 +22,7 @@
 #include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
@@ -301,7 +302,7 @@ struct LocalState final : LocalTableFunctionState {
   BlockDecompressor decompressor;
   int32_t granularity;
   std::unique_ptr<FileBlock> block;
-  std::vector<std::string> string_table;
+  irs::TrackedVector<irs::TrackedString> string_table;
   int64_t lat_offset;
   int64_t lon_offset;
 
@@ -321,7 +322,7 @@ struct LocalState final : LocalTableFunctionState {
     block_reader.Next(1);  // String table
     auto string_table_reader = block_reader.ReadMessage();
     while (string_table_reader.Next(1)) {
-      string_table.push_back(string_table_reader.ReadString());
+      string_table.emplace_back(string_table_reader.ReadView());
     }
 
     // Need to read ahead without advancing block_reader
@@ -351,11 +352,11 @@ struct LocalState final : LocalTableFunctionState {
   ProtobufReader group_reader;
 
   idx_t dense_node_index;
-  std::vector<int64_t> dense_node_ids;
-  std::vector<uint32_t> dense_node_tags;
-  std::vector<list_entry_t> dense_node_tag_entries;
-  std::vector<int64_t> dense_node_lats;
-  std::vector<int64_t> dense_node_lons;
+  irs::TrackedVector<int64_t> dense_node_ids;
+  irs::TrackedVector<uint32_t> dense_node_tags;
+  irs::TrackedVector<list_entry_t> dense_node_tag_entries;
+  irs::TrackedVector<int64_t> dense_node_lats;
+  irs::TrackedVector<int64_t> dense_node_lons;
 
   enum class ParseState {
     Block,
@@ -427,7 +428,7 @@ struct LocalState final : LocalTableFunctionState {
     return false;
   }
 
-  const std::string& String(uint32_t index) const {
+  std::string_view String(uint32_t index) const {
     if (index >= string_table.size()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("An OSM block uses string ", index,
@@ -451,7 +452,8 @@ struct LocalState final : LocalTableFunctionState {
     }
   }
 
-  static void ReadDeltas(ProtobufReader& reader, std::vector<int64_t>& values) {
+  static void ReadDeltas(ProtobufReader& reader,
+                         irs::TrackedVector<int64_t>& values) {
     const auto deltas = reader.ReadPackedSint64();
     values.resize(deltas.size());
     DecodeDeltas(deltas, values.data());
@@ -712,7 +714,7 @@ struct LocalState final : LocalTableFunctionState {
       auto position = AppendList(output.data[6], index, role_iter.size());
       auto& role_vector = ListVector::GetChildMutable(output.data[6]);
       for (const auto role : role_iter) {
-        auto& role_str = String(static_cast<uint32_t>(role));
+        const auto role_str = String(static_cast<uint32_t>(role));
         if (role_str.empty()) {
           FlatVector::SetNull(role_vector, position, true);
         } else {

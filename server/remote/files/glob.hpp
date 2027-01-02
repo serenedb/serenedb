@@ -33,6 +33,7 @@
 #include "iresearch/io/files/file_list.hpp"
 #include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/io/files/opener.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/remote/files/store.hpp"
 
 namespace irs::httpfs {
@@ -59,7 +60,8 @@ class ListingGlob final : public duckdb::LazyMultiFileList {
               duckdb::optional_ptr<duckdb::FileOpener> opener);
 
  protected:
-  bool ExpandNextPath(std::vector<duckdb::OpenFileInfo>& files) const final;
+  bool ExpandNextPath(
+    irs::TrackedVector<duckdb::OpenFileInfo>& files) const final;
   double ListedShare() const final;
 
  private:

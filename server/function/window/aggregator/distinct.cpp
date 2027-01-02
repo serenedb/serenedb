@@ -108,7 +108,7 @@ WindowDistinctAggregatorGlobalState::WindowDistinctAggregatorGlobalState(
     merge_sort_tree(*this),
     levels_flat_native(client, aggr) {
   const auto threads = TaskScheduler::QueryThreads(client);
-  zipped_tree.Allocate(group_count, threads);
+  zipped_tree.Allocate(group_count, threads, Allocator::Get(client));
   merge_sort_tree.AllocateLike(zipped_tree, threads);
 }
 
@@ -229,7 +229,8 @@ void WindowDistinctSortTree::AllocateLike(const ZippedTree& zipped_tree,
   const auto rows = zipped_tree.LowestLevel().size();
   tree.resize(zipped_tree.tree.size());
   for (idx_t level_nr = 1; level_nr < tree.size(); ++level_nr) {
-    tree[level_nr].first.resize(rows);
+    tree[level_nr].first =
+      Elements(rows, zipped_tree.tree[level_nr].first.get_allocator());
   }
   PrepareBuild(rows, tree.size() + 3, threads);
 }

@@ -27,8 +27,8 @@
 namespace irs {
 
 //! The numbers from 0 to count - 1, such as the indexes of all columns
-template<typename Index>
-std::vector<Index> Indexes(size_t count) {
+template<typename Index, template<typename...> typename Container = std::vector>
+Container<Index> Indexes(size_t count) {
   return {
     std::from_range,
     std::views::iota(size_t{0}, count) |

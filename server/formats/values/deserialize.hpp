@@ -44,6 +44,7 @@
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
 #include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/formats/values/serialize.hpp"
@@ -84,6 +85,9 @@ struct DeserializeContext {
   InputFailure failure;
   InputFailure column_failure;
   std::optional<duckdb::JSONTreeParser> json;
+  irs::TrackedVector<std::string_view> ranges;
+  irs::TrackedVector<int16_t> int2_values;
+  irs::TrackedVector<int64_t> oid_values;
 
   const SessionZone& GetSessionZone() {
     if (!session_zone) {

@@ -35,14 +35,14 @@ class AvroScan {
   static std::unique_ptr<AvroScan> ScanManifestList(
     const IcebergSnapshotScanInfo& snapshot_info,
     const IcebergTableMetadata& metadata, ClientContext& context,
-    std::string path, std::vector<IcebergManifestListEntry>& result);
+    std::string path, irs::TrackedVector<IcebergManifestListEntry>& result);
   static std::unique_ptr<AvroScan> ScanManifest(
     const IcebergSnapshotScanInfo& snapshot_info,
-    std::vector<IcebergManifestListEntry>& manifest_files,
+    irs::TrackedVector<IcebergManifestListEntry>& manifest_files,
     const IcebergOptions& options, const std::string& iceberg_path,
     const IcebergTableMetadata& metadata, ClientContext& context,
     optional_ptr<ManifestEntryReadState> read_state = nullptr,
-    std::vector<idx_t> manifest_indexes = {});
+    irs::TrackedVector<idx_t> manifest_indexes = {});
 
  public:
   void ReadAll() const;

@@ -31,6 +31,7 @@
 #include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/ordered_words.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -935,7 +936,7 @@ class MultiFileFunction : public TableFunction {
     bool listed = false;
     bool opened = false;
     std::vector<PartitionStatistics> partitions;
-    std::vector<RowGroupReorderer::PartitionOrderStatistics> statistics;
+    irs::TrackedVector<RowGroupReorderer::PartitionOrderStatistics> statistics;
   };
 
   static bool CreatePlannedReader(ClientContext& context,
@@ -1086,14 +1087,14 @@ class MultiFileFunction : public TableFunction {
     }
     // the files are opened and their partitions listed in parallel, as a scan
     // opens the files it reads
-    std::vector<FilePartitions> listed(gstate.readers.size());
+    irs::TrackedVector<FilePartitions> listed(gstate.readers.size());
     irs::ParallelFor(context, listed.size(), [&](size_t file_idx) {
       ListFilePartitions(context, bind_data, gstate, file_idx,
                          listed[file_idx]);
     });
-    std::vector<PartitionStatistics> partitions;
-    std::vector<RowGroupReorderer::PartitionOrderStatistics> statistics;
-    std::vector<idx_t> file_starts;
+    irs::TrackedVector<PartitionStatistics> partitions;
+    irs::TrackedVector<RowGroupReorderer::PartitionOrderStatistics> statistics;
+    irs::TrackedVector<idx_t> file_starts;
     for (idx_t file_idx = 0; file_idx < listed.size(); file_idx++) {
       auto& file = listed[file_idx];
       gstate.files_opened += file.opened;
@@ -1127,7 +1128,7 @@ class MultiFileFunction : public TableFunction {
     }
     file_starts.push_back(partitions.size());
 
-    std::vector<idx_t> order;
+    irs::TrackedVector<idx_t> order;
     if (bind_data.scan_order) {
       order = RowGroupReorderer::OrderPartitions(
         *bind_data.scan_order, statistics, [&](idx_t partition) {
@@ -1151,7 +1152,7 @@ class MultiFileFunction : public TableFunction {
       }
       irs::containers::FlatHashSet<idx_t> wanted(to_scan.begin(),
                                                  to_scan.end());
-      std::vector<idx_t> kept;
+      irs::TrackedVector<idx_t> kept;
       for (auto partition : order) {
         if (wanted.count(partition)) {
           kept.push_back(partition);
@@ -1160,7 +1161,7 @@ class MultiFileFunction : public TableFunction {
       order = std::move(kept);
     }
     std::optional<ScanSamplingInfo> sampling;
-    std::vector<idx_t> partition_rows;
+    irs::TrackedVector<idx_t> partition_rows;
     if (PlansSample(gstate)) {
       idx_t rows = 0;
       for (auto& partition : partitions) {
@@ -1169,7 +1170,7 @@ class MultiFileFunction : public TableFunction {
       }
       sampling = ScanSamplingInfo::FromOptions(*gstate.sample_options, rows);
       sampling->SetRowCount(rows);
-      std::vector<idx_t> sampled;
+      irs::TrackedVector<idx_t> sampled;
       for (auto partition : order) {
         if (sampling->KeepsAnyRow(partition_rows[partition],
                                   partitions[partition].count)) {
@@ -1179,7 +1180,8 @@ class MultiFileFunction : public TableFunction {
       order = std::move(sampled);
     }
 
-    std::vector<std::vector<idx_t>> file_partitions(gstate.readers.size());
+    irs::TrackedVector<irs::TrackedVector<idx_t>> file_partitions(
+      gstate.readers.size());
     for (auto partition : order) {
       const auto file_idx =
         NumericCast<idx_t>(absl::c_upper_bound(file_starts, partition) -
@@ -1219,7 +1221,7 @@ class MultiFileFunction : public TableFunction {
     MultiFileGlobalState& gstate,
     ScanReadAheadJobWrapper<MultiFileScanJobState>& job,
     std::unique_lock<absl::Mutex>& parallel_lock,
-    std::vector<std::shared_ptr<BaseFileReader>>& retired) {
+    irs::TrackedVector<std::shared_ptr<BaseFileReader>>& retired) {
     while (gstate.planned_claim < gstate.planned_files.size()) {
       if (gstate.error_opening_file) {
         return MultiFileClaimResult::EXHAUSTED;
@@ -1315,9 +1317,10 @@ class MultiFileFunction : public TableFunction {
     }
   }
 
-  static void CloseFile(ClientContext& context, MultiFileGlobalState& gstate,
-                        MultiFileReaderData& reader_data,
-                        std::vector<std::shared_ptr<BaseFileReader>>& retired) {
+  static void CloseFile(
+    ClientContext& context, MultiFileGlobalState& gstate,
+    MultiFileReaderData& reader_data,
+    irs::TrackedVector<std::shared_ptr<BaseFileReader>>& retired) {
     reader_data.file_state = MultiFileFileState::CLOSED;
     reader_data.reader->FinishFile(context, *gstate.global_state);
     reader_data.closed_reader = reader_data.reader;
@@ -2408,7 +2411,7 @@ class MultiFileFunction : public TableFunction {
     // getting column statistics
     const bool multiple_files = bind_data.file_list->GetExpandResult() ==
                                 FileExpandResult::MULTIPLE_FILES;
-    std::vector<std::shared_ptr<BaseUnionData>> locked_union_readers;
+    irs::TrackedVector<std::shared_ptr<BaseUnionData>> locked_union_readers;
     for (auto& union_reader : bind_data.statistics_union_readers) {
       locked_union_readers.push_back(union_reader.lock());
       if (!locked_union_readers.back()) {
@@ -2785,9 +2788,10 @@ static void TableFunctionMultiFileSetScanOrder(
 }
 
 static void TableFunctionMultiFileSetPartitionsToScan(
-  std::vector<idx_t> partition_indices, optional_ptr<FunctionData> bind_data) {
+  irs::TrackedVector<idx_t> partition_indices,
+  optional_ptr<FunctionData> bind_data) {
   downCast<MultiFileBindData>(*bind_data).partitions_to_scan =
-    std::make_shared<std::vector<idx_t>>(std::move(partition_indices));
+    std::make_shared<irs::TrackedVector<idx_t>>(std::move(partition_indices));
 }
 
 TableFunction TableFunctionMultiFileWrapper::CreateFunction(

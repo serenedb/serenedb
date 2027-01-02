@@ -144,11 +144,11 @@ void TupleDataCollection::SetPartitionIndex(const idx_t index) {
   allocator->SetPartitionIndex(index);
 }
 
-std::vector<std::pair<idx_t, idx_t>>
+irs::TrackedVector<std::pair<idx_t, idx_t>>
 TupleDataCollection::GetChunkRangesForPartition(
   const idx_t partition_idx) const {
   idx_t chunk_idx_start = 0;
-  std::vector<std::pair<idx_t, idx_t>> chunk_ranges;
+  irs::TrackedVector<std::pair<idx_t, idx_t>> chunk_ranges;
   for (const auto& segment : segments) {
     const idx_t segment_partition_idx = segment->allocator->GetPartitionIndex();
     if (partition_idx == segment_partition_idx) {
@@ -373,13 +373,13 @@ static inline void ToUnifiedFormatInternal(TupleDataVectorFormat& format,
 
       // Create list entries!
       format.array_list_entries =
-        std::make_unique_for_overwrite<list_entry_t[]>(list_entry_t_count);
+        irs::ScratchVector<list_entry_t>(list_entry_t_count);
       for (idx_t i = 0; i < list_entry_t_count; i++) {
         format.array_list_entries[i].length = array_size;
         format.array_list_entries[i].offset = i * array_size;
       }
       format.unified.data =
-        reinterpret_cast<data_ptr_t>(format.array_list_entries.get());
+        reinterpret_cast<data_ptr_t>(format.array_list_entries.data());
 
       ToUnifiedFormatInternal(format.children[0],
                               ArrayVector::GetChild(vector));

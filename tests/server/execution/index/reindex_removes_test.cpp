@@ -130,9 +130,9 @@ class ReindexRemovesTest : public ::testing::Test {
   }
 
   std::vector<Doc> Resolve(
-    const std::vector<uint64_t>& deleted_files,
-    const std::vector<IcebergObserve::DeleteMask>& masks = {},
-    std::vector<Row> eq_rows = {}) const {
+    const irs::TrackedVector<uint64_t>& deleted_files,
+    const irs::TrackedVector<IcebergObserve::DeleteMask>& masks = {},
+    irs::TrackedVector<Row> eq_rows = {}) const {
     const auto snapshot = test::VersionOf(_dir.Read());
     return test::RemovedDocs(
       *ResolveRemoves(*snapshot, deleted_files, masks, std::move(eq_rows))
@@ -182,7 +182,7 @@ class ReindexRemovesTest : public ::testing::Test {
 TEST_F(ReindexRemovesTest, ARemovalNamesItsSegments) {
   const auto segment = AddFile(1, Rows(0, 4));
   const auto snapshot = test::VersionOf(_dir.Read());
-  const std::vector<uint64_t> files{1};
+  const irs::TrackedVector<uint64_t> files{1};
   const auto removal =
     ResolveRemoves(*snapshot, files, {}, {}).Finish(snapshot->Segments());
   ASSERT_EQ(1, removal->groups.size());
@@ -311,7 +311,7 @@ TEST_F(ReindexRemovesTest, RowGroupsMixingFilesRemoveEachFilesOwnRows) {
 
 TEST_F(ReindexRemovesTest, EveryKindOfRemoveOfOneFileUnites) {
   const auto segment = AddFile(1, Rows(0, 10));
-  const std::vector<IcebergObserve::DeleteMask> masks{
+  const irs::TrackedVector<IcebergObserve::DeleteMask> masks{
     {.file_id = 1, .rows = DeadRowsOf({7})}};
   EXPECT_EQ(DocsOf(segment, {2, 3, 7}), Resolve({}, masks, {{1, 3}, {1, 2}}));
   EXPECT_EQ(DocsOf(segment, {8}), Resolve({}, {}, {{1, 8}}));
@@ -322,7 +322,7 @@ TEST_F(ReindexRemovesTest, DeadRowsOfMergedFilesAllFindTheirDocs) {
   constexpr uint64_t kFiles = 60;
   constexpr int64_t kRows = 175;
   const auto gone = AddMergedFiles(kFiles, kRows);
-  std::vector<IcebergObserve::DeleteMask> masks;
+  irs::TrackedVector<IcebergObserve::DeleteMask> masks;
   size_t expected = 0;
   for (uint64_t file = kFiles + 1; file >= 1; --file) {
     std::vector<uint64_t> dead;

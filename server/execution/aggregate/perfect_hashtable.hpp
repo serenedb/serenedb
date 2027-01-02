@@ -18,6 +18,7 @@
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/aggregate/base_hashtable.hpp"
 #include "server/execution/aggregate/clustered.hpp"
@@ -71,7 +72,7 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
   // The actual pointer to the data
   data_ptr_t data;
   //! The owned data of the HT
-  std::unique_ptr<data_t[]> owned_data;
+  irs::ScratchVector<data_t> owned_data;
   //! The groups that have any entries
   irs::SeenIds seen_groups;
   //! The first group that has any entries, and the one behind the last
@@ -91,7 +92,7 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
 
   std::string dictionary_id;
   irs::ScratchVector<uintptr_t> dictionary_groups;
-  std::vector<uintptr_t> dictionary_addresses;
+  irs::TrackedVector<uintptr_t> dictionary_addresses;
   irs::SeenIds dictionary_entries;
 
  private:
@@ -128,8 +129,13 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
     first_group = std::min(first_group, other.first_group);
     end_group = std::max(end_group, other.end_group);
   }
+  struct CombineVectors {
+    Vector source_addresses{LogicalType::POINTER};
+    Vector target_addresses{LogicalType::POINTER};
+    Vector created_addresses{LogicalType::POINTER};
+  };
   void CombineGroups(const PerfectAggregateHashTable& other, idx_t begin,
-                     idx_t end, ArenaAllocator& arena);
+                     idx_t end, ArenaAllocator& arena, CombineVectors& vectors);
   void TakeAllocator(PerfectAggregateHashTable& other);
   //! Destroy the perfect aggregate HT (called automatically by the destructor)
   void Destroy();

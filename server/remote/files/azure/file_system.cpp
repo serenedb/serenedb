@@ -325,7 +325,7 @@ std::unique_ptr<duckdb::MultiFileList> AzureFileSystem::GlobFilesExtended(
   }
   auto url = Url::Parse(path);
   if (!IsGlob(url.path)) {
-    std::vector<duckdb::OpenFileInfo> files;
+    TrackedVector<duckdb::OpenFileInfo> files;
     if (FileExists(path, opener)) {
       files.emplace_back(path);
     }

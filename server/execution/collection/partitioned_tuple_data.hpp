@@ -15,6 +15,7 @@
 
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/execution/collection/tuple_data_allocator.hpp"
 #include "server/execution/collection/tuple_data_collection.hpp"
 
@@ -117,7 +118,7 @@ class PartitionedTupleData {
     return partitions[partition]->Count() +
            state.cursors[partition].rows.Uncommitted() / layout.GetRowWidth();
   }
-  std::vector<idx_t> GetRowCounts(
+  irs::TrackedVector<idx_t> GetRowCounts(
     const PartitionedTupleDataAppendState& state) const;
 
  private:

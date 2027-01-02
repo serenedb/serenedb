@@ -30,6 +30,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/formats/arrow/arrow.hpp"
 #include "server/formats/arrow/flatbuffer.hpp"
 #include "server/formats/arrow/format.hpp"
@@ -159,8 +160,8 @@ ArrowIpcSchema ArrowIpcDecodeSchema(FlatBufferTable schema);
 struct ArrowIpcFooter {
   ArrowIpcSchema schema;
   int16_t version = 0;
-  std::vector<ArrowIpcBlock> dictionaries;
-  std::vector<ArrowIpcBlock> record_batches;
+  irs::TrackedVector<ArrowIpcBlock> dictionaries;
+  irs::TrackedVector<ArrowIpcBlock> record_batches;
 };
 
 //! Decodes a file's footer FlatBuffer

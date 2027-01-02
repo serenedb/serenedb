@@ -34,7 +34,7 @@ struct JSONMergeFrame {
 template<bool DEEP>
 void StartJSONMerge(JSONStringWriter& writer, const JSONNode* orig,
                     const JSONNode& patch,
-                    std::vector<JSONMergeFrame>& frames) {
+                    irs::TrackedVector<JSONMergeFrame>& frames) {
   if (orig && orig->type != JSONValueType::OBJECT) {
     orig = nullptr;
   }
@@ -54,7 +54,7 @@ void StartJSONMerge(JSONStringWriter& writer, const JSONNode* orig,
 template<bool DEEP>
 void WriteJSONMerge(JSONStringWriter& writer, const JSONNode& orig,
                     const JSONNode& patch,
-                    std::vector<JSONMergeFrame>& frames) {
+                    irs::TrackedVector<JSONMergeFrame>& frames) {
   StartJSONMerge<DEEP>(writer, &orig, patch, frames);
   while (!frames.empty()) {
     auto& frame = frames.back();
@@ -116,7 +116,7 @@ void JSONMergeFunction(DataChunk& args, ExpressionState& state,
   }
 
   auto& writer = lstate.writer;
-  std::vector<JSONMergeFrame> frames;
+  irs::TrackedVector<JSONMergeFrame> frames;
   auto result_data = FlatVector::Writer<string_t>(result, count);
   for (idx_t i = 0; i < count; i++) {
     idx_t first = 0;

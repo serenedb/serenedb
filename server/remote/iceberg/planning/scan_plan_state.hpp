@@ -19,6 +19,7 @@
 
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "server/remote/iceberg/planning/scan_info.hpp"
 
 namespace duckdb {
@@ -61,7 +62,7 @@ struct IcebergScanPlanState {
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 
   mutable absl::Mutex lock;
-  irs::containers::FlatHashMap<std::string_view, IcebergPartition>
+  irs::TrackedFlatHashMap<std::string_view, IcebergPartition>
     data_file_partitions ABSL_GUARDED_BY(lock);
 
  private:

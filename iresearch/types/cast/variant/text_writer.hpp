@@ -22,7 +22,6 @@
 
 #include <cstdint>
 #include <span>
-#include <vector>
 
 #include "iresearch/types/cast/variant/leaves.hpp"
 #include "iresearch/types/string_type.hpp"
@@ -32,6 +31,7 @@
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
@@ -126,10 +126,10 @@ class VariantTextWriter {
   VariantLeaves& _leaves;
   std::span<const string_t* const> _leaf_texts;
   VariantEmitter<VariantNode> _emitter;
-  std::vector<Row> _rows;
-  std::vector<Piece> _pieces;
-  std::vector<string_t> _strings;
-  std::vector<Container> _containers;
+  irs::TrackedVector<Row> _rows;
+  irs::TrackedVector<Piece> _pieces;
+  irs::TrackedVector<string_t> _strings;
+  irs::TrackedVector<Container> _containers;
   irs::ScratchVector<char> _long_text;
 };
 

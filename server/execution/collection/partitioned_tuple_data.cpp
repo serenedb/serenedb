@@ -442,9 +442,9 @@ void PartitionedTupleData::GetSizesAndCounts(
   }
 }
 
-std::vector<idx_t> PartitionedTupleData::GetRowCounts(
+irs::TrackedVector<idx_t> PartitionedTupleData::GetRowCounts(
   const PartitionedTupleDataAppendState& state) const {
-  std::vector<idx_t> counts;
+  irs::TrackedVector<idx_t> counts;
   counts.reserve(partitions.size());
   for (idx_t i = 0; i < partitions.size(); ++i) {
     counts.push_back(GetRowCount(state, i));

@@ -23,6 +23,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -184,7 +185,8 @@ OpenFileInfo MultiFileReader::ParseFileEntry(const Value& input) {
   return result;
 }
 
-std::vector<OpenFileInfo> MultiFileReader::ParseFileList(const Value& input) {
+irs::TrackedVector<OpenFileInfo> MultiFileReader::ParseFileList(
+  const Value& input) {
   if (input.IsNull()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                     ERR_MSG(SQLQuotedIdentifier::ToString(function_name),
@@ -193,7 +195,7 @@ std::vector<OpenFileInfo> MultiFileReader::ParseFileList(const Value& input) {
   if (input.type().id() != LogicalTypeId::LIST) {
     return {ParseFileEntry(input)};
   }
-  std::vector<OpenFileInfo> files;
+  irs::TrackedVector<OpenFileInfo> files;
   for (auto& val : ListValue::GetChildren(input)) {
     files.push_back(ParseFileEntry(val));
   }
@@ -214,7 +216,7 @@ std::shared_ptr<MultiFileList> MultiFileReader::CreateFileList(
 }
 
 std::shared_ptr<MultiFileList> MultiFileReader::CreateFileList(
-  ClientContext& context, std::vector<OpenFileInfo> files,
+  ClientContext& context, irs::TrackedVector<OpenFileInfo> files,
   const FileGlobInput& glob_input) {
   bool has_open_options = false;
   for (auto& file : files) {
@@ -1103,7 +1105,7 @@ bool MultiFileReader::CanSkipFileFromFilters(
 void MultiFileReader::PruneReaders(MultiFileBindData& data,
                                    MultiFileList& file_list) {
   // The files of the readers that are not in the list
-  irs::containers::FlatHashSet<std::string> unlisted;
+  irs::TrackedFlatHashSet<std::string> unlisted;
   if (data.initial_reader) {
     unlisted.insert(data.initial_reader->GetFileName());
   }

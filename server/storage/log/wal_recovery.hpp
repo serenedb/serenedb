@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/catalog/log/log.hpp"
 #include "server/catalog/transactions.hpp"
 #include "server/catalog/version.hpp"
@@ -39,7 +40,8 @@ bool RecoverSearchStorages(duckdb::ClientContext& context,
                            std::span<const std::shared_ptr<Store>> tables);
 void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores);
 std::vector<TableSnapshot> CaptureSnapshot(const catalog::CommittedView& view);
-std::vector<uint64_t> SnapshotFileIds(std::span<const TableSnapshot> tables);
+irs::TrackedVector<uint64_t> SnapshotFileIds(
+  std::span<const TableSnapshot> tables);
 std::vector<catalog::RecordBuffer> SnapshotRecords(
   std::span<const TableSnapshot> tables, duckdb::ClientContext* context);
 

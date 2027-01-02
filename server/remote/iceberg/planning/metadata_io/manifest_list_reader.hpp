@@ -21,6 +21,6 @@ namespace duckdb::manifest_list {
 
 //! Produces IcebergManifests read, from the 'manifest_list'
 void ReadChunk(DataChunk& chunk, int32_t table_format_version,
-               std::vector<IcebergManifestListEntry>& result);
+               irs::TrackedVector<IcebergManifestListEntry>& result);
 
 }  // namespace duckdb::manifest_list

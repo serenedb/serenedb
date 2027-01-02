@@ -26,6 +26,7 @@
 
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -248,7 +249,7 @@ inline void TokenizeListRows(irs::analysis::Tokenizer& tokenizer,
   duckdb::UnifiedVectorFormat elements;
   child.ToUnifiedFormat(elements);
 
-  std::vector<uint32_t> ends(rows);
+  irs::TrackedVector<uint32_t> ends(rows);
   bool contiguous = true;
   duckdb::idx_t first = 0;
   duckdb::idx_t total = 0;

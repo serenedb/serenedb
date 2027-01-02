@@ -29,6 +29,7 @@
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "iresearch/utils/sort/loser_tree.hpp"
@@ -152,7 +153,7 @@ struct MergeSortTree {
 
   const Elements& LowestLevel() const { return tree[0].first; }
 
-  Elements& Allocate(idx_t count, idx_t threads);
+  Elements& Allocate(idx_t count, idx_t threads, const Allocator& allocator);
 
   template<typename L>
   void Build(ClientContext& context, L&& fill_lowest);
@@ -295,22 +296,21 @@ struct MergeSortTree {
 };
 
 template<typename E, typename O, typename CMP, uint64_t F, uint64_t C>
-irs::ScratchVector<E>& MergeSortTree<E, O, CMP, F, C>::Allocate(idx_t count,
-                                                                idx_t threads) {
+irs::ScratchVector<E>& MergeSortTree<E, O, CMP, F, C>::Allocate(
+  idx_t count, idx_t threads, const Allocator& allocator) {
   const auto fanout = F;
   const auto cascading = C;
-  Elements lowest_level(count);
+  Elements lowest_level(count, allocator);
   tree.emplace_back(Level(std::move(lowest_level), Offsets()));
 
   for (idx_t child_run_length = 1; child_run_length < count;) {
     const auto run_length = child_run_length * fanout;
     const auto num_runs = irs::math::DivCeil64(count, run_length);
 
-    Elements elements;
-    elements.resize(count);
+    Elements elements(count, allocator);
 
     // Allocate cascading pointers only if there is room
-    Offsets cascades;
+    Offsets cascades(allocator);
     if (cascading > 0 && run_length > cascading) {
       const auto num_cascades =
         fanout * num_runs * (run_length / cascading + 2);

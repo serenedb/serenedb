@@ -30,6 +30,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 
 namespace irs {
@@ -109,8 +110,7 @@ void ReadPacked(duckdb::InputFileReader& in, const compression::Frames& frames,
   const auto count = frames.sizes.size();
   auto batch_bytes = kPackBatchBytes;
   SDB_IF_FAILURE("irs::HnswGraphReadsFrameByFrame") { batch_bytes = 0; }
-  std::unique_ptr<byte_type[]> stored;
-  uint64_t capacity = 0;
+  ScratchVector<byte_type> stored;
   for (size_t first = 0, last = 0; first != count; first = last) {
     last = first + 1;
     while (last != count &&
@@ -118,13 +118,10 @@ void ReadPacked(duckdb::InputFileReader& in, const compression::Frames& frames,
       ++last;
     }
     const auto size = starts[last].stored - starts[first].stored;
-    if (size > capacity) {
-      stored = std::make_unique_for_overwrite<byte_type[]>(size);
-      capacity = size;
-    }
-    in.ReadOnce(stored.get(), size);
+    auto* const data = RoomFor(stored, size);
+    in.ReadOnce(data, size);
     compression::Decompress(
-      frames, first, last, {stored.get(), size},
+      frames, first, last, {data, size},
       raw.subspan(starts[first].raw, starts[last].raw - starts[first].raw),
       parallel);
   }
@@ -196,8 +193,8 @@ HnswGraphFrames HnswGraph::SerializePacked(duckdb::WriteStream& out,
     PackBatchBytes(base, base_frame),
     PackBatchBytes(upper, upper_frame),
   });
-  const auto buffer = std::make_unique_for_overwrite<byte_type[]>(size);
-  const std::span slots{buffer.get(), size};
+  ScratchVector<byte_type> buffer(size);
+  const std::span<byte_type> slots{buffer};
   HnswGraphFrames frames;
   frames.levels = WritePacked(out, compression::kLz4Hc9, levels,
                               compression::kFrameBytes, slots, parallel);

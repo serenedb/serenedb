@@ -18,12 +18,13 @@
 
 namespace duckdb {
 
-void OuterJoinMarker::Initialize(idx_t count_p) {
+void OuterJoinMarker::Initialize(idx_t count_p, Allocator& allocator) {
   if (!enabled) {
     return;
   }
   this->count = count_p;
-  found_match = std::make_unique_for_overwrite<bool[]>(count);
+  owned_matches = irs::ScratchVector<uint8_t>(count, allocator);
+  found_match = reinterpret_cast<bool*>(owned_matches.data());
   Reset();
 }
 
@@ -34,7 +35,7 @@ void OuterJoinMarker::Reset() {
   if (count == 0) {
     return;
   }
-  memset(found_match.get(), 0, sizeof(bool) * count);
+  memset(found_match, 0, sizeof(bool) * count);
 }
 
 void OuterJoinMarker::SetMatch(idx_t position) {
@@ -66,7 +67,7 @@ void OuterJoinMarker::ConstructLeftJoinResult(DataChunk& left,
   D_ASSERT(count == STANDARD_VECTOR_SIZE);
   SelectionVector remaining_sel(STANDARD_VECTOR_SIZE);
   auto true_count = SelectionVector::SelectFromBoolean(
-    found_match.get(), nullptr, left.size(), {},
+    found_match, nullptr, left.size(), {},
     {remaining_sel.data(), remaining_sel.Capacity()});
   auto remaining_count = left.size() - true_count;
   if (remaining_count > 0) {

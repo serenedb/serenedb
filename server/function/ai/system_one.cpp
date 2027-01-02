@@ -42,6 +42,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/parser.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/function/ai/common.hpp"
@@ -564,7 +565,7 @@ duckdb::Value ParseAnswer(const Question& question,
       kFn, absl::StrCat("answer \"", key, "\" has no \"probabilities\""), body);
   }
   const bool choose = question.type == SystemOneType::Choice;
-  std::vector<double> p(question.labels.size());
+  irs::TrackedVector<double> p(question.labels.size());
   for (size_t i = 0; i != p.size(); ++i) {
     std::ignore = probabilities[choose ? question.labels[i] : absl::StrCat(i)]
                     .get_double()

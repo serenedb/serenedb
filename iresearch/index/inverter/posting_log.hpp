@@ -31,6 +31,7 @@
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/noncopyable.hpp"
 
 namespace irs {
@@ -94,7 +95,7 @@ class RunLog {
  private:
   static constexpr doc_id_t kMaxBridgedGap = 7;
 
-  std::vector<Run> _runs;
+  TrackedVector<Run> _runs;
   LogColumn _doc_tokens;
 };
 
@@ -120,7 +121,7 @@ class LogBits {
  private:
   static constexpr size_t kBits = BitsRequired<uint64_t>();
 
-  std::vector<uint64_t> _words;
+  TrackedVector<uint64_t> _words;
 };
 
 struct LogEntry {
@@ -188,8 +189,8 @@ class PostingLogBase : util::Noncopyable {
   RunLog _runlog;
   LogColumn _refs;
   LogBits _ref_docs;
-  std::vector<LogEntry> _entries;
-  std::vector<uint32_t> _entry_ids;
+  TrackedVector<LogEntry> _entries;
+  TrackedVector<uint32_t> _entry_ids;
   uint64_t _ref_tokens = 0;
 };
 
@@ -299,7 +300,7 @@ class PostingLogPosBase : public PostingLogBase {
 
   LogColumn _pos;
   LogBits _explicit_docs;
-  std::vector<uint32_t> _entry_pos;
+  TrackedVector<uint32_t> _entry_pos;
   uint32_t _pos_prev = 0;
   bool _entry_pos_dense = true;
 };
@@ -412,8 +413,8 @@ class PostingLog<TokenLayout::TermsPosOffs> final : public PostingLogPosBase {
 
   LogColumn _offs_delta;
   LogColumn _offs_len;
-  std::vector<uint32_t> _entry_offs_start;
-  std::vector<uint32_t> _entry_offs_end;
+  TrackedVector<uint32_t> _entry_offs_start;
+  TrackedVector<uint32_t> _entry_offs_end;
   doc_id_t _offs_doc{doc_limits::kInvalid};
   uint32_t _offs_prev = 0;
 };

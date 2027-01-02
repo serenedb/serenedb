@@ -54,7 +54,7 @@ std::unique_ptr<RowGroupOrderOptions> IcebergScanOrder::CopyOptions() const {
 void IcebergScanOrder::Apply(
   ClientContext& context, const IcebergTableSchema& schema,
   bool has_matching_delete_manifests,
-  std::vector<BoundIcebergManifestEntry>& manifest_entries) {
+  irs::TrackedVector<BoundIcebergManifestEntry>& manifest_entries) {
   if (!options || applied) {
     return;
   }
@@ -78,7 +78,7 @@ void IcebergScanOrder::Apply(
   auto field_id = order_column.id;
 
   bool can_prune = opts.row_limit.IsValid();
-  std::vector<IcebergOrderEntry> order_entries;
+  irs::TrackedVector<IcebergOrderEntry> order_entries;
   order_entries.reserve(manifest_entries.size());
   for (idx_t i = 0; i < manifest_entries.size(); i++) {
     auto& data_file = manifest_entries[i].entry.data_file;
@@ -152,7 +152,7 @@ void IcebergScanOrder::Apply(
                keep, order_entries.size(), opts.row_limit.GetIndex());
   }
 
-  std::vector<BoundIcebergManifestEntry> reordered;
+  irs::TrackedVector<BoundIcebergManifestEntry> reordered;
   reordered.reserve(keep);
   for (idx_t i = 0; i < keep; i++) {
     reordered.push_back(manifest_entries[order_entries[i].entry_idx]);

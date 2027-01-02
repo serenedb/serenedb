@@ -17,6 +17,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/execution/expression/state.hpp"
 #include "server/function/function.hpp"
@@ -61,14 +62,14 @@ class GeometryLocalState final : public FunctionLocalState {
 
   ArenaAllocator& GetArena() { return arena; }
   GeometryAllocator& GetAllocator() { return allocator; }
-  std::vector<sgl::prepared_geometry::index_pair>& GetIndexPairs() {
+  irs::TrackedVector<sgl::prepared_geometry::index_pair>& GetIndexPairs() {
     return index_pairs;
   }
 
  private:
   ArenaAllocator arena;
   GeometryAllocator allocator;
-  std::vector<sgl::prepared_geometry::index_pair> index_pairs;
+  irs::TrackedVector<sgl::prepared_geometry::index_pair> index_pairs;
 };
 
 }  // namespace duckdb

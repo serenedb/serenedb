@@ -35,6 +35,7 @@
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -489,7 +490,7 @@ static void BignumAdd(DataChunk& args, ExpressionState& state, Vector& result) {
 static void BignumSubtract(DataChunk& args, ExpressionState& state,
                            Vector& result) {
   auto& heap = StringVector::GetStringHeap(result);
-  std::vector<data_t> negated;
+  irs::TrackedVector<data_t> negated;
   BinaryExecutor::Execute<bignum_t, bignum_t, string_t>(
     args.data[0], args.data[1], result, [&](bignum_t a, bignum_t b) {
       const BignumIntermediate lhs(a);

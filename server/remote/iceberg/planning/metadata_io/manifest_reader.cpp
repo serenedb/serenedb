@@ -59,7 +59,7 @@ void ReadPartitions(
 void ReadChunk(DataChunk& chunk,
                const std::map<idx_t, LogicalType>& partition_field_id_to_type,
                IcebergManifestReaderInput& input,
-               std::vector<IcebergManifestEntry>& result) {
+               irs::TrackedVector<IcebergManifestEntry>& result) {
   const auto manifest_format_version = input.metadata.format_version;
   const auto table_format_version = input.table_format_version;
   if (manifest_format_version > table_format_version) {

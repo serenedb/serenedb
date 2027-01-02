@@ -1,0 +1,99 @@
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE numbers WITH (compaction_interval = 0) AS FROM range(2000000) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) numbers
+
+statement ok
+SET GLOBAL memory_limit = '52MB'
+
+statement ok
+SET memory_limit = '8MB'
+
+statement count 2000000
+UPDATE numbers SET i = i + 1
+
+statement ok
+SET GLOBAL sdb_faults = 'pause_search_compact_before_publish'
+
+statement ok
+ALTER TABLE numbers SET (compaction_interval = 10)
+
+statement ok retry 40 backoff 250ms
+SET GLOBAL sdb_faults = '-pause_search_compact_before_publish:parked'
+
+statement ok
+ALTER TABLE numbers SET (compaction_interval = 0)
+
+connection first
+statement ok
+BEGIN
+
+connection first
+query
+SELECT sum(i) AS total FROM numbers
+----
+total
+2000001000000
+
+statement count 1000000
+UPDATE numbers SET i = i + 1 WHERE i % 2 = 0
+
+connection second
+statement ok
+BEGIN
+
+connection second
+query
+SELECT sum(i) AS total FROM numbers
+----
+total
+2000002000000
+
+statement ok
+BEGIN
+
+statement count 2000000
+UPDATE numbers SET i = i + 1
+
+query
+SELECT sum(i) AS total FROM numbers
+----
+total
+2000004000000
+
+statement ok
+ROLLBACK
+
+statement ok
+SET GLOBAL sdb_faults = 'pause_search_compact_before_publish:release'
+
+query ok retry 40 backoff 250ms
+SELECT outcome FROM sdb_merges_history WHERE relation_id = 'numbers'::regclass AND origin = 'background'
+----
+outcome
+merged
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM numbers
+----
+n	total
+2000000	2000002000000
+
+connection first
+query
+SELECT sum(i) AS total FROM numbers
+----
+total
+2000001000000
+
+connection first
+statement ok
+ROLLBACK
+
+connection second
+statement ok
+ROLLBACK

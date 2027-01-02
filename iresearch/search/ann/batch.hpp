@@ -21,7 +21,6 @@
 #pragma once
 
 #include <cstdint>
-#include <deque>
 #include <span>
 #include <vector>
 
@@ -30,6 +29,7 @@
 #include "iresearch/search/ann/collector.hpp"
 #include "iresearch/search/bitset/storage.hpp"
 #include "iresearch/search/filters/vector_options.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::ann {
 
@@ -58,8 +58,8 @@ struct QueryBatch {
 };
 
 struct BatchCollectors {
-  std::deque<SharedFloor> floors;
-  std::vector<Collector> collectors;
+  TrackedDeque<SharedFloor> floors;
+  TrackedVector<Collector> collectors;
 
   std::span<Collector> Reset(uint32_t count, uint32_t k, score_t seed);
 };

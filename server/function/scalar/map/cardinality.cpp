@@ -15,6 +15,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/function/scalar/map/functions.hpp"
@@ -58,7 +59,7 @@ class ElementCounter {
  private:
   VectorIterator<list_entry_t> entries;
   bool has_lists = false;
-  std::vector<int64_t> inner_counts;
+  irs::TrackedVector<int64_t> inner_counts;
 };
 
 }  // namespace

@@ -72,6 +72,7 @@ class RadixPartitionedHashTable final : public GroupTable {
   SourceResultType GetData(ExecutionContext& context, DataChunk& chunk,
                            GlobalSinkState& sink,
                            OperatorSourceInput& input) const;
+  void Release(GlobalSinkState& sink) const;
 
   ProgressData GetProgress(ClientContext& context, GlobalSinkState& sink_p,
                            GlobalSourceState& gstate) const;

@@ -31,6 +31,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/json/object.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/url.hpp"
 #include "server/catalog/secret/key_value_secret.hpp"
 #include "server/network/http/status.hpp"
@@ -127,7 +128,7 @@ bool HttpFileSystem::CanHandleFile(const std::string& path) {
          absl::StartsWith(path, "http://");
 }
 
-std::vector<duckdb::OpenFileInfo> HttpFileSystem::Glob(
+irs::TrackedVector<duckdb::OpenFileInfo> HttpFileSystem::Glob(
   const std::string& path, duckdb::FileOpener* opener) {
   if (path.contains('*') && opener &&
       !Setting<duckdb::AllowAsterisksInHttpPathsSetting>(opener)) {
@@ -264,7 +265,7 @@ void HfFileSystem::ParseListing(std::string_view body,
   }
 }
 
-std::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
+irs::TrackedVector<duckdb::OpenFileInfo> HfFileSystem::Glob(
   const std::string& path, duckdb::FileOpener* opener) {
   auto url = ParseHf(path, opener);
   if (!IsGlob(url.path)) {
@@ -315,7 +316,7 @@ std::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
         }),
       directories.end());
   }
-  std::vector<duckdb::OpenFileInfo> result;
+  irs::TrackedVector<duckdb::OpenFileInfo> result;
   for (auto& file : files) {
     const auto parts = SplitPath(file);
     if (MatchGlob(parts, pattern_parts, false)) {

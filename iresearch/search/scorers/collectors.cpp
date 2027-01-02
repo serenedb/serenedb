@@ -80,7 +80,7 @@ void ExpandedSlotsCollector::WalkExpanded(Visitor&& visitor) const {
   };
   const auto threads = _counters.Threads();
   Terms merged;
-  std::vector<OrderedTerm> ordered;
+  TrackedVector<OrderedTerm> ordered;
   for (size_t i = 0; i != _expanded_size; ++i) {
     const auto* terms = OnlyFilled(
       threads, [&](size_t t) -> const Terms& { return Expanded(t, i); });

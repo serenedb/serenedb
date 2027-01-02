@@ -27,8 +27,10 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "iresearch/vector/list.hpp"
@@ -81,15 +83,15 @@ irs::analysis::TokenizerPool::Lease AcquireForRows(
 }
 
 struct DictionaryGroups {
-  std::vector<std::string_view> names;
-  std::vector<std::vector<uint32_t>> rows;
+  irs::TrackedVector<std::string_view> names;
+  irs::TrackedVector<irs::TrackedVector<uint32_t>> rows;
 };
 
 DictionaryGroups GroupByDictionary(const duckdb::UnifiedVectorFormat& dicts,
                                    const duckdb::UnifiedVectorFormat& values,
                                    uint32_t count, ListTokenSink& sink) {
   DictionaryGroups groups;
-  irs::containers::FlatHashMap<std::string_view, uint32_t> index;
+  irs::TrackedFlatHashMap<std::string_view, uint32_t> index;
   const auto* names =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(dicts);
   for (uint32_t r = 0; r < count; ++r) {
@@ -151,7 +153,7 @@ void TsLexizeArrayFunctionDynamic(duckdb::DataChunk& args,
   const auto& child = duckdb::ListVector::GetChild(args.data[1]);
   duckdb::UnifiedVectorFormat elements;
   child.ToUnifiedFormat(elements);
-  std::vector<uint32_t> owners;
+  irs::TrackedVector<uint32_t> owners;
   LexizeByDictionary(
     args, result,
     [&](ListTokenSink& sink, const duckdb::UnifiedVectorFormat& lists,

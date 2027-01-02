@@ -28,9 +28,9 @@
 #include <exception>
 #include <memory>
 #include <span>
-#include <string>
 #include <string_view>
 
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/formats/binary/header.hpp"
 #include "server/formats/copy/in_batches.hpp"
 
@@ -143,7 +143,7 @@ class CopyBatchBuilder {
   bool _ended = false;
   const size_t _target;
   std::unique_ptr<CopyBatch> _batch;
-  std::string _partial;
+  TrackedString _partial;
   size_t _expected_fields = 0;
 };
 

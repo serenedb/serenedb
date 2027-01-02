@@ -24,6 +24,8 @@
 
 #include <sys/mman.h>
 
+#include "iresearch/utils/memory/tracked.hpp"
+
 namespace irs {
 namespace {
 
@@ -33,19 +35,19 @@ constexpr size_t kHugePage = size_t{2} << 20;
 
 void* AllocateHugePages(size_t bytes) {
   if (bytes < kHugePage) {
-    return ::operator new(bytes);
+    return AllocateTracked(nullptr, bytes);
   }
-  auto* p = ::operator new(bytes, std::align_val_t{kHugePage});
+  auto* p = AllocateTracked(nullptr, bytes, kHugePage);
   ::madvise(p, bytes, MADV_HUGEPAGE);
   return p;
 }
 
 void FreeHugePages(void* p, size_t bytes) noexcept {
   if (bytes < kHugePage) {
-    ::operator delete(p, bytes);
+    FreeTracked(nullptr, p, bytes);
     return;
   }
-  ::operator delete(p, bytes, std::align_val_t{kHugePage});
+  FreeTracked(nullptr, p, bytes, kHugePage);
 }
 
 }  // namespace irs

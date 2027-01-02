@@ -315,8 +315,8 @@ RowDialect RowDialect::Postgres(const CsvGrammar& grammar, bool text,
 }
 
 bool RowFields::Fits(idx_t rows_used, idx_t ends_used, idx_t more) const {
-  const idx_t row_head = NumericCast<idx_t>(rows - row_store.get());
-  const idx_t end_head = NumericCast<idx_t>(ends - end_store.get());
+  const idx_t row_head = NumericCast<idx_t>(rows - row_store.data());
+  const idx_t end_head = NumericCast<idx_t>(ends - end_store.data());
   return std::max(row_head + rows_used, end_head + ends_used) + more +
            FIELD_SLACK <=
          capacity;
@@ -328,25 +328,25 @@ void RowFields::Reserve(idx_t more) {
   }
   const idx_t needed = std::max(row_count, end_count) + more + FIELD_SLACK;
   if (needed <= capacity) {
-    memmove(row_store.get(), rows, row_count * sizeof(uint32_t));
-    memmove(end_store.get(), ends, end_count * sizeof(uint32_t));
-    rows = row_store.get();
-    ends = end_store.get();
+    memmove(row_store.data(), rows, row_count * sizeof(uint32_t));
+    memmove(end_store.data(), ends, end_count * sizeof(uint32_t));
+    rows = row_store.data();
+    ends = end_store.data();
     return;
   }
   const idx_t grown = std::max(needed, capacity * 2);
-  auto new_rows = std::make_unique_for_overwrite<uint32_t[]>(grown);
-  auto new_ends = std::make_unique_for_overwrite<uint32_t[]>(grown);
+  irs::ScratchVector<uint32_t> new_rows(grown);
+  irs::ScratchVector<uint32_t> new_ends(grown);
   if (row_count) {
-    memcpy(new_rows.get(), rows, row_count * sizeof(uint32_t));
+    memcpy(new_rows.data(), rows, row_count * sizeof(uint32_t));
   }
   if (end_count) {
-    memcpy(new_ends.get(), ends, end_count * sizeof(uint32_t));
+    memcpy(new_ends.data(), ends, end_count * sizeof(uint32_t));
   }
   row_store = std::move(new_rows);
   end_store = std::move(new_ends);
-  rows = row_store.get();
-  ends = end_store.get();
+  rows = row_store.data();
+  ends = end_store.data();
   capacity = grown;
 }
 

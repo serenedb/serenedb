@@ -79,8 +79,8 @@ std::vector<int64_t> Positions(BreakIterator& it, std::string_view text) {
 
 template<typename Map>
 std::string MapCodePoints(std::string_view text, Map map) {
-  std::vector<uint32_t> chars;
-  std::vector<uint32_t> mapped;
+  irs::TrackedVector<uint32_t> chars;
+  irs::TrackedVector<uint32_t> mapped;
   irs::utf8_utils::DecodeReplacing(text, chars);
   map(chars, mapped);
   std::string out;
@@ -481,8 +481,8 @@ TEST(UnicodeNormalizerTest, normalization_test_conformance) {
   const auto cases = LoadNormalizationTestCases(part1);
   ASSERT_EQ(20034u, cases.size());
   size_t failures = 0;
-  std::vector<uint32_t> chars;
-  std::vector<uint32_t> scratch;
+  irs::TrackedVector<uint32_t> chars;
+  irs::TrackedVector<uint32_t> scratch;
   const auto check = [&](const std::string& expected, const std::string& input,
                          NormalizationForm form,
                          const NormalizationTestCase& c) {
@@ -543,10 +543,10 @@ TEST(UnicodeNormalizerTest, part1_unlisted_code_points_are_inert) {
 TEST(UnicodeNormalizerTest, nfkc_casefold_is_canonically_closed) {
   const std::vector<std::vector<uint32_t>> tails{
     {}, {0x301}, {0x323, 0x301}, {0x308, 0x301}, {0x1161}, {0x11A8}, {0x3099}};
-  std::vector<uint32_t> text;
-  std::vector<uint32_t> decomposed;
-  std::vector<uint32_t> expected;
-  std::vector<uint32_t> actual;
+  irs::TrackedVector<uint32_t> text;
+  irs::TrackedVector<uint32_t> decomposed;
+  irs::TrackedVector<uint32_t> expected;
+  irs::TrackedVector<uint32_t> actual;
   size_t failures = 0;
   for (uint32_t c = 0; c < 0x110000 && failures <= 20; ++c) {
     if (c >= 0xD800 && c <= 0xDFFF) {
@@ -579,9 +579,9 @@ TEST(UnicodeNormalizerTest, utf8_matches_code_points) {
     NormalizationForm::NFC, NormalizationForm::NFD, NormalizationForm::NFKC,
     NormalizationForm::NFKD, NormalizationForm::NFKC_CF};
   const std::vector<std::vector<uint32_t>> tails{{}, {0x301}, {0x11A8}};
-  std::vector<uint32_t> text;
-  std::vector<uint32_t> chars;
-  std::vector<uint32_t> normalized;
+  irs::TrackedVector<uint32_t> text;
+  irs::TrackedVector<uint32_t> chars;
+  irs::TrackedVector<uint32_t> normalized;
   std::string input;
   std::string expected;
   size_t failures = 0;
@@ -628,8 +628,8 @@ TEST(UnicodeNormalizerTest, utf8_matches_code_points) {
   EXPECT_EQ(0u, failures);
 }
 
-std::vector<uint32_t> ReferenceTransform(const TransformOptions& options,
-                                         const std::vector<uint32_t>& chars) {
+irs::TrackedVector<uint32_t> ReferenceTransform(
+  const TransformOptions& options, const irs::TrackedVector<uint32_t>& chars) {
   using duckdb::text::CaseMapping;
   const auto renormalize = options.form == NormalizationForm::NFKC_CF
                              ? NormalizationForm::NFKC
@@ -638,8 +638,8 @@ std::vector<uint32_t> ReferenceTransform(const TransformOptions& options,
                          options.form == NormalizationForm::NFD;
   const bool composes = options.form != NormalizationForm::NFD &&
                         options.form != NormalizationForm::NFKD;
-  std::vector<uint32_t> text = chars;
-  std::vector<uint32_t> scratch;
+  irs::TrackedVector<uint32_t> text = chars;
+  irs::TrackedVector<uint32_t> scratch;
   const auto normalize = [&](NormalizationForm form) {
     Normalizer::Normalize(form, text.data(), text.size(), scratch);
     text.swap(scratch);
@@ -771,9 +771,9 @@ TEST(UnicodeTransformTest, matches_reference_pipeline) {
                            0xFF21u, 0xFF29u, 0x1D6BAu, 0xAC00u, 0x11A8u}) {
     code_points.push_back(c);
   }
-  const std::vector<std::vector<uint32_t>> contexts{
+  const std::vector<irs::TrackedVector<uint32_t>> contexts{
     {}, {'A', 0, 0x301, 'b'}, {0x3A3, 0, '.', 0x3A3}, {'I', 0, 0x307}};
-  std::vector<uint32_t> text;
+  irs::TrackedVector<uint32_t> text;
   std::string input;
   std::string expected;
   duckdb::text::TransformBuffer buffer;
@@ -782,7 +782,7 @@ TEST(UnicodeTransformTest, matches_reference_pipeline) {
     const Transform transform{options, tests::Cache()};
     for (const auto c : code_points) {
       for (const auto& context : contexts) {
-        text = context.empty() ? std::vector<uint32_t>{c} : context;
+        text = context.empty() ? irs::TrackedVector<uint32_t>{c} : context;
         std::replace(text.begin(), text.end(), 0u, c);
         input.clear();
         irs::utf8_utils::FromUTF32(text, input);
@@ -897,7 +897,7 @@ TEST(UnicodeTransformTest, keep_marks_tables_live_while_used) {
 }
 
 TEST(UnicodeTransformTest, invalid_utf8_becomes_replacement) {
-  std::vector<uint32_t> chars;
+  irs::TrackedVector<uint32_t> chars;
   duckdb::text::TransformBuffer buffer;
   size_t failures = 0;
   for (const auto& options : AllTransformOptions()) {
@@ -929,10 +929,10 @@ TEST(UnicodeNormalizerTest, nfkc_boundaries_split_normalization) {
   const auto cases = LoadNormalizationTestCases(part1);
   ASSERT_FALSE(cases.empty());
   size_t failures = 0;
-  std::vector<uint32_t> chars;
-  std::vector<uint32_t> whole;
-  std::vector<uint32_t> head;
-  std::vector<uint32_t> tail;
+  irs::TrackedVector<uint32_t> chars;
+  irs::TrackedVector<uint32_t> whole;
+  irs::TrackedVector<uint32_t> head;
+  irs::TrackedVector<uint32_t> tail;
   for (const auto& c : cases) {
     for (const auto& column : c.columns) {
       irs::utf8_utils::DecodeReplacing(column, chars);

@@ -28,6 +28,7 @@
 #include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
@@ -104,7 +105,7 @@ class SortedRows::Writer final : public PageWriter {
       _sorted{sorted},
       _file{file} {}
 
-  std::vector<Page> TakePages() {
+  TrackedVector<Page> TakePages() {
     _sorted._context.counters.bytes_spilled += _stored;
     return std::move(_pages);
   }
@@ -148,7 +149,7 @@ class SortedRows::Writer final : public PageWriter {
   SortedRows& _sorted;
   std::shared_ptr<duckdb::TemporaryRunFile>& _file;
   duckdb::AllocatedData _compressed;
-  std::vector<Page> _pages;
+  TrackedVector<Page> _pages;
   size_t _stored = 0;
 };
 
@@ -234,7 +235,8 @@ void SortedRows::JoinPages() {
       _pages.push_back(std::move(page));
     }
   }
-  _page_locks = std::make_unique<absl::Mutex[]>(_pages.size());
+  _page_locks = MakeTrackedArray<absl::Mutex>(_pages.size(),
+                                              _context.memory->sort_allocator);
   _merging = {};
 }
 

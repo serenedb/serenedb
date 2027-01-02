@@ -16,6 +16,7 @@
 
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb {
 
@@ -52,9 +53,9 @@ void MultiFileListIterationHelper::MultiFileListIterator::Next() {
 //===--------------------------------------------------------------------===//
 // MultiFileList
 //===--------------------------------------------------------------------===//
-std::vector<OpenFileInfo> MultiFileList::GetDisplayFileList(
+irs::TrackedVector<OpenFileInfo> MultiFileList::GetDisplayFileList(
   optional_idx max_files) const {
-  std::vector<OpenFileInfo> files;
+  irs::TrackedVector<OpenFileInfo> files;
   for (idx_t i = 0;; i++) {
     if (max_files.IsValid() && files.size() >= max_files.GetIndex()) {
       break;
@@ -68,9 +69,9 @@ std::vector<OpenFileInfo> MultiFileList::GetDisplayFileList(
   return files;
 }
 
-std::vector<OpenFileInfo> MultiFileList::GetSchemaFiles(ClientContext&,
-                                                        idx_t max_files) const {
-  std::vector<OpenFileInfo> files;
+irs::TrackedVector<OpenFileInfo> MultiFileList::GetSchemaFiles(
+  ClientContext&, idx_t max_files) const {
+  irs::TrackedVector<OpenFileInfo> files;
   MultiFileListScanData scan;
   InitializeScan(scan);
   OpenFileInfo file;
@@ -100,7 +101,7 @@ bool MultiFileList::Scan(MultiFileListScanData& iterator,
 }
 
 bool MultiFileList::TakeFiles(MultiFileListScanData& taken,
-                              std::vector<OpenFileInfo>& files) {
+                              irs::TrackedVector<OpenFileInfo>& files) {
   OpenFileInfo file;
   while (Scan(taken, file)) {
     files.push_back(std::move(file));
@@ -111,8 +112,8 @@ bool MultiFileList::TakeFiles(MultiFileListScanData& taken,
 //===--------------------------------------------------------------------===//
 // SimpleMultiFileList
 //===--------------------------------------------------------------------===//
-static std::vector<OpenFileInfo> NumberedFiles(
-  std::vector<OpenFileInfo> files) {
+static irs::TrackedVector<OpenFileInfo> NumberedFiles(
+  irs::TrackedVector<OpenFileInfo> files) {
   for (idx_t i = 0; i < files.size(); i++) {
     if (!files[i].file_index.IsValid()) {
       files[i].file_index = i;
@@ -121,7 +122,8 @@ static std::vector<OpenFileInfo> NumberedFiles(
   return files;
 }
 
-SimpleMultiFileList::SimpleMultiFileList(std::vector<OpenFileInfo> paths_p)
+SimpleMultiFileList::SimpleMultiFileList(
+  irs::TrackedVector<OpenFileInfo> paths_p)
   : paths(NumberedFiles(std::move(paths_p))) {}
 
 FileExpandResult SimpleMultiFileList::GetExpandResult() const {
@@ -145,7 +147,7 @@ OpenFileInfo SimpleMultiFileList::GetFile(idx_t i) const {
 //===--------------------------------------------------------------------===//
 // LazyFileList
 //===--------------------------------------------------------------------===//
-std::vector<OpenFileInfo> LazyMultiFileList::GetAllFiles() const {
+irs::TrackedVector<OpenFileInfo> LazyMultiFileList::GetAllFiles() const {
   ExpandUntil(DConstants::INVALID_INDEX);
   absl::MutexLock lck(lock);
   return expanded_files;
@@ -219,7 +221,7 @@ bool LazyMultiFileList::ExpandAhead(idx_t count) const {
 }
 
 bool LazyMultiFileList::TakeFiles(MultiFileListScanData&,
-                                  std::vector<OpenFileInfo>& files) {
+                                  irs::TrackedVector<OpenFileInfo>& files) {
   if (!expanded_files.empty()) {
     files = std::exchange(expanded_files, {});
     return true;
@@ -253,7 +255,7 @@ void LazyMultiFileList::ExpandPath() const {
   if (context) {
     context->InterruptCheck();
   }
-  std::vector<OpenFileInfo> files;
+  irs::TrackedVector<OpenFileInfo> files;
   const bool expanded = ExpandNextPath(files);
   const auto share = expanded ? ListedShare() : 1;
 

@@ -14,6 +14,7 @@
 #include <optional>
 
 #include "iresearch/parallel/shared_steps.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate_state.hpp"
 #include "server/function/window/aggregator/tree_states.hpp"
@@ -141,7 +142,7 @@ class WindowSegmentTreePart {
   const idx_t state_size;
   //! Data pointer that contains a vector of states, used for intermediate
   //! window segment aggregation
-  std::vector<data_t> state;
+  irs::TrackedVector<data_t> state;
   //! Scanned data state
   std::unique_ptr<WindowCursor> cursor;
   //! Input data chunk, used for leaf segment aggregation
@@ -208,7 +209,7 @@ WindowSegmentTreePart::WindowSegmentTreePart(
     statef(LogicalType::POINTER) {
   auto& inputs = cursor->chunk;
   if (inputs.ColumnCount() > 0) {
-    leaves.Initialize(Allocator::DefaultAllocator(), inputs.GetTypes());
+    leaves.Initialize(allocator.GetAllocator(), inputs.GetTypes());
     filter_sel.Initialize();
   }
 

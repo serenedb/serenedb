@@ -357,8 +357,8 @@ void DecodeField(FlatBufferTable field, ArrowSchema& out,
   }
 }
 
-std::vector<ArrowIpcBlock> DecodeBlocks(FlatBufferVector blocks) {
-  std::vector<ArrowIpcBlock> result(blocks.Size());
+irs::TrackedVector<ArrowIpcBlock> DecodeBlocks(FlatBufferVector blocks) {
+  irs::TrackedVector<ArrowIpcBlock> result(blocks.Size());
   if (!result.empty()) {
     memcpy(result.data(), blocks.Element(0),
            result.size() * sizeof(ArrowIpcBlock));

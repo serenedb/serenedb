@@ -37,7 +37,7 @@ struct LayoutGroup {
   std::vector<idx_t> column_indices;
   std::vector<int32_t> field_ids;
   std::vector<LogicalType> types;
-  std::vector<FileLayout> files;
+  irs::TrackedVector<FileLayout> files;
 };
 
 struct EqualityDeleteField {

@@ -33,6 +33,7 @@
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
@@ -190,11 +191,11 @@ class NormColumnReader final {
 
   const duckdb::InputFile* _file;
   field_id _id;
-  std::vector<NormRegion> _regions;
-  std::vector<NormStats> _stats;
-  std::vector<std::span<const byte_type>> _windows;
+  TrackedVector<NormRegion> _regions;
+  TrackedVector<NormStats> _stats;
+  TrackedVector<std::span<const byte_type>> _windows;
   duckdb::PageResidencyMap _residency;
-  std::vector<duckdb::FilePin> _pins;
+  TrackedVector<duckdb::FilePin> _pins;
   uint64_t _row_count = 0;
   uint64_t _sum = 0;
   uint64_t _non_zero = 0;

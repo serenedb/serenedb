@@ -69,9 +69,10 @@ ColumnBlockMeta DeserializeColumnBlockMeta(duckdb::BinaryDeserializer& d,
                          shared_size};
 }
 
-template<typename T, typename Write>
+template<typename T, typename A, typename Write>
 void WriteObjects(duckdb::BinarySerializer& s, duckdb::field_id_t id,
-                  const char* tag, const std::vector<T>& items, Write&& write) {
+                  const char* tag, const std::vector<T, A>& items,
+                  Write&& write) {
   s.WriteOptionalList(
     id, tag, items.size(),
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
@@ -82,7 +83,7 @@ void WriteObjects(duckdb::BinarySerializer& s, duckdb::field_id_t id,
 
 void ReadBlockMetas(duckdb::BinaryDeserializer& d, duckdb::field_id_t id,
                     const char* tag, const duckdb::LogicalType& type,
-                    std::vector<ColumnBlockMeta>& out) {
+                    TrackedVector<ColumnBlockMeta>& out) {
   d.Set<const duckdb::LogicalType&>(type);
   d.ReadOptionalObjects(id, tag, out, [&](duckdb::BinaryDeserializer& obj) {
     return DeserializeColumnBlockMeta(obj, type.InternalType());

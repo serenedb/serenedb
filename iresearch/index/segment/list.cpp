@@ -84,7 +84,7 @@ std::string WriteSegmentList(std::span<const Segment* const> segments) {
   return writer.ToString();
 }
 
-std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
+TrackedVector<std::shared_ptr<const Segment>> OpenSegmentList(
   const std::shared_ptr<const SegmentDirectory>& directory,
   std::string_view json) {
   duckdb::JSONTreeParser parser;
@@ -95,7 +95,7 @@ std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
   in.ReadProperty(kListVersion, "version", version);
   const auto list_version = static_cast<duckdb::StorageVersion>(version);
   CheckStorageVersion([] { return std::string{kSegmentList}; }, list_version);
-  std::vector<std::shared_ptr<const Segment>> segments;
+  TrackedVector<std::shared_ptr<const Segment>> segments;
   in.ReadList(kListSegments, "segments", [&](auto& list, duckdb::idx_t) {
     list.ReadObject([&](auto& entry) {
       const auto segment = ReadSegmentEntry(entry, list_version, kSegmentList);

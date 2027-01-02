@@ -21,6 +21,7 @@
 
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb::collation {
 
@@ -99,15 +100,15 @@ struct CollationBuffer {
   }
 
   //! the code points of the string
-  std::vector<uint32_t> text;
+  irs::TrackedVector<uint32_t> text;
   //! the collation elements of the string
-  std::vector<uint64_t> elements;
+  irs::TrackedVector<uint64_t> elements;
   //! the sort key
   irs::ScratchVector<uint8_t> key;
   //! the levels of the sort key that are written after the primary level
   irs::ScratchVector<uint8_t> levels[4];
-  std::vector<uint32_t> scratch;
-  std::vector<idx_t> skipped;
+  irs::TrackedVector<uint32_t> scratch;
+  irs::TrackedVector<idx_t> skipped;
 };
 
 //! A collator is immutable once it is created, so that it can be shared between

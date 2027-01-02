@@ -24,11 +24,11 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/catalog/types/builtin.hpp"
 #include "server/function/types/function.hpp"
@@ -106,7 +106,7 @@ std::optional<irs::pg::SqlErrorData> ParseRange(std::string_view text,
 bool FinishRange(duckdb::Vector& range, duckdb::idx_t row, uint8_t flags);
 
 std::optional<irs::pg::SqlErrorData> SplitMultirange(
-  std::string_view text, std::vector<std::string_view>& ranges);
+  std::string_view text, irs::TrackedVector<std::string_view>& ranges);
 
 void FinishMultirange(duckdb::Vector& multirange, duckdb::idx_t row);
 

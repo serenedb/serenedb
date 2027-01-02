@@ -53,6 +53,7 @@
 #include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/writer.hpp"
@@ -131,7 +132,7 @@ class FrameSpans {
 
   const Span& operator[](size_t i) const noexcept { return _spans[i]; }
 
-  void Sizes(std::vector<size_t>& sizes) const {
+  void Sizes(TrackedVector<size_t>& sizes) const {
     sizes.clear();
     irs::containers::ReserveMore(sizes, _spans.size());
     for (const auto& span : _spans) {
@@ -161,7 +162,7 @@ class FrameSpans {
  private:
   FrameShape _shape{kFrameRawBytes, 0};
   Span _open;
-  std::vector<Span> _spans;
+  TrackedVector<Span> _spans;
 };
 
 inline constexpr size_t kLocalMinFrames = 8;
@@ -188,7 +189,7 @@ void ResetCompressor(std::optional<Compressor>& codec, uint8_t& held,
 }
 
 template<typename Codec>
-size_t CompressedSize(std::string_view raw, std::string& scratch,
+size_t CompressedSize(std::string_view raw, TrackedString& scratch,
                       typename Codec::Compressor& codec) {
   const auto bound = Codec::Bound(raw.size());
   size_t n = 0;
@@ -482,12 +483,12 @@ class CompressionState {
   uint64_t _first_row = 0;
   size_t _counted = 0;
   uint64_t _packed = 0;
-  std::string _frame;
+  TrackedString _frame;
   Segment* _out = nullptr;
-  std::string _scratch;
+  TrackedString _scratch;
   FrameSpans _spans;
-  std::vector<size_t> _sizes;
-  std::vector<FrameMeta> _frames;
+  TrackedVector<size_t> _sizes;
+  TrackedVector<FrameMeta> _frames;
 };
 
 inline constexpr size_t kSampleFrames = 8;
@@ -496,7 +497,7 @@ inline constexpr double kEstimateSlack = 0.02;
 inline constexpr double kSortedGain = 0.06;
 
 inline void ConcatEntries(const Profile& p, size_t first, size_t end,
-                          std::string& out) {
+                          TrackedString& out) {
   for (auto k = first; k < end; ++k) {
     const auto entry = EntryOf(p, k);
     out.append(entry.GetData(), entry.GetSize());
@@ -569,9 +570,9 @@ class SizeEstimator {
 
   std::optional<typename Codec::Compressor> _codec;
   uint8_t _level = 0;
-  std::string _frame;
-  std::string _scratch;
-  std::vector<size_t> _sizes;
+  TrackedString _frame;
+  TrackedString _scratch;
+  TrackedVector<size_t> _sizes;
 };
 
 consteval StateId SizesState(ByteCodec codec) noexcept {
@@ -653,12 +654,12 @@ class TrialSizes final : public State {
     bool assembled = false;
     bool coded = false;
     Profile profile;
-    std::vector<uint32_t> codes;
+    TrackedVector<uint32_t> codes;
     ScratchVector<uint32_t> locals;
     uint64_t codes_bytes = 0;
-    std::string bytes;
-    std::vector<Spans> spans;
-    std::vector<FramesBytes> frames;
+    TrackedString bytes;
+    TrackedVector<Spans> spans;
+    TrackedVector<FramesBytes> frames;
   };
 
   ShapeRows& TrialRows(Shape shape) {
@@ -715,7 +716,7 @@ class TrialSizes final : public State {
     }
     rows.done = true;
     const auto& arrival = TrialRows(Shape::Dictionary);
-    std::vector<duckdb::string_t> entries;
+    TrackedVector<duckdb::string_t> entries;
     entries.reserve(arrival.codes.size());
     for (const auto code : arrival.codes) {
       entries.emplace_back(_values.distinct[code - 1]);
@@ -1041,8 +1042,8 @@ struct Fetch {
   uint32_t hits = 0;
   bool dense = false;
   size_t decoded = 0;
-  std::string raw;
-  std::vector<uint32_t> offsets;
+  TrackedString raw;
+  TrackedVector<uint32_t> offsets;
   const char* frame_data = nullptr;
   uint64_t decoded_total = 0;
   FrameInflater<Codec> inflater;
@@ -1301,8 +1302,8 @@ struct Scan {
   uint64_t HeapBytes() const noexcept { return 0; }
 
   FrameInflater<Codec> inflater;
-  std::string raw;
-  std::vector<uint32_t> ends;
+  TrackedString raw;
+  TrackedVector<uint32_t> ends;
 };
 
 }  // namespace irs::codecs::text::blob

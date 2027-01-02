@@ -17,6 +17,8 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/formats/json/engine.hpp"
 #include "server/formats/json/scan.hpp"
 #include "server/formats/multi_file/reader.hpp"
@@ -224,7 +226,7 @@ static void BindGeoJSONFeatureColumns(
 std::unique_ptr<JSONStructureNode> JSONScan::DetectStructure(
   ClientContext& context, JSONScanData& json_data,
   std::span<const OpenFileInfo> files,
-  std::vector<std::shared_ptr<JsonSource>>& sampled_sources) {
+  irs::TrackedVector<std::shared_ptr<JsonSource>>& sampled_sources) {
   auto& options = json_data.options;
   auto file_count = std::min<idx_t>(options.maximum_sample_files, files.size());
   sampled_sources.resize(files.empty() ? 0 : files.size());
@@ -233,7 +235,8 @@ std::unique_ptr<JSONStructureNode> JSONScan::DetectStructure(
   const auto num_threads = TaskScheduler::QueryThreads(context);
   const auto files_per_task = (file_count + num_threads - 1) / num_threads;
   const auto num_tasks = (file_count + files_per_task - 1) / files_per_task;
-  std::vector<JSONStructureNode> task_nodes(num_tasks);
+  irs::TrackedVector<JSONStructureNode> task_nodes(num_tasks,
+                                                   Allocator::Get(context));
 
   // Same idea as in union_by_name.hpp
   TaskExecutor executor(context);
@@ -342,7 +345,7 @@ void JSONScan::StructureToColumns(
 void JSONScan::AutoDetect(
   ClientContext& context, JSONScanData& json_data,
   std::span<const OpenFileInfo> files,
-  std::vector<std::shared_ptr<JsonSource>>& sampled_sources,
+  irs::TrackedVector<std::shared_ptr<JsonSource>>& sampled_sources,
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
   json_data.record_type_auto_detected =
     json_data.options.record_type == JSONRecordType::AUTO_DETECT;

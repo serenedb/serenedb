@@ -16,6 +16,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
@@ -122,7 +123,7 @@ void SerializeField(const LogicalType& type, const AggregateStateField& field,
       // linked list
       D_ASSERT(type.id() == LogicalTypeId::LIST);
       D_ASSERT(field.children.size() == 1);
-      std::vector<LinkedList> linked_lists;
+      irs::TrackedVector<LinkedList> linked_lists;
       linked_lists.reserve(count);
       for (idx_t i = 0; i < count; i++) {
         linked_lists.push_back(

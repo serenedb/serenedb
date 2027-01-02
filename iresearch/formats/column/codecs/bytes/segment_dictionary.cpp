@@ -44,7 +44,7 @@ constexpr ZDICT_fastCover_params_t kTrainParams{
 }  // namespace
 
 void TrainDictionary(std::string_view frames, std::span<const size_t> sizes,
-                     size_t cap, std::string& dictionary) {
+                     size_t cap, TrackedString& dictionary) {
   SDB_ASSERT(std::in_range<unsigned>(sizes.size()));
   dictionary.resize_and_overwrite(
     SegmentDictionaryBytes(frames.size(), cap), [&](char* buf, size_t size) {

@@ -22,12 +22,12 @@
 
 #include <atomic>
 #include <cstdint>
-#include <memory>
 
 #include "iresearch/index/docs_mask/doc_removal.hpp"
 #include "iresearch/index/docs_mask/document_mask.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/dml/row_id_deduplicator.hpp"
 
@@ -52,8 +52,8 @@ class RowPositionDeduplicator {
   uint64_t* WordsOf(uint32_t segment, irs::doc_id_t doc);
 
   uint32_t _segments;
-  std::unique_ptr<uint32_t[]> _first_page;
-  std::unique_ptr<std::atomic<Bitset*>[]> _pages;
+  irs::TrackedArray<uint32_t> _first_page;
+  irs::TrackedArray<std::atomic<Bitset*>> _pages;
 };
 
 class RowPositionSet final : public duckdb::RowIdSet {

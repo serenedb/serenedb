@@ -31,6 +31,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -87,7 +88,7 @@ const std::shared_ptr<DictionaryEntry>& DictionaryOwnershipCache::GetEntry(
   D_ASSERT(column < column_count);
   if (!entries) {
     entries =
-      std::make_unique<std::shared_ptr<DictionaryEntry>[]>(column_count);
+      irs::MakeTrackedArray<std::shared_ptr<DictionaryEntry>>(column_count);
   }
   auto& local_entry = entries[column];
   if (local_entry.get() != entry.get()) {
@@ -114,9 +115,9 @@ JoinHashTable::ProbeState::ProbeState()
     rows_to_probe_sel(STANDARD_VECTOR_SIZE),
     rows_found_sel(STANDARD_VECTOR_SIZE),
     dense_entries(
-      std::make_unique_for_overwrite<ht_entry_t[]>(STANDARD_VECTOR_SIZE)),
-    is_match(std::make_unique_for_overwrite<bool[]>(STANDARD_VECTOR_SIZE)),
-    needs_next(std::make_unique_for_overwrite<bool[]>(STANDARD_VECTOR_SIZE)) {}
+      irs::MakeTrackedArrayForOverwrite<ht_entry_t>(STANDARD_VECTOR_SIZE)),
+    is_match(irs::MakeTrackedArrayForOverwrite<bool>(STANDARD_VECTOR_SIZE)),
+    needs_next(irs::MakeTrackedArrayForOverwrite<bool>(STANDARD_VECTOR_SIZE)) {}
 
 void JoinHashTable::ProbeState::Reset() {
   probe_filter_stats.reset();
@@ -2219,7 +2220,7 @@ ScanStructure::ScanStructure(JoinHashTable& ht_p,
     chain_no_match_sel_vector.Initialize();
   }
   if (scan_keys || type == JoinType::OUTER) {
-    found_match = std::make_unique_for_overwrite<bool[]>(STANDARD_VECTOR_SIZE);
+    found_match = irs::MakeTrackedArrayForOverwrite<bool>(STANDARD_VECTOR_SIZE);
   }
   if (ht.residual_predicate) {
     residual_executor = std::make_unique<ExpressionExecutor>(ht.context);
@@ -2803,13 +2804,13 @@ idx_t ScanStructure::MarkMatches(DataChunk& keys, DataChunk& probe_data) {
 
 void ScanStructure::MatchDecidingRows(DataChunk& keys, DataChunk& probe_data) {
   const auto rows = FlatVector::GetDataMutable<data_ptr_t>(pointers);
-  std::vector<sel_t> probes(this->count);
-  std::vector<data_ptr_t> reached(this->count);
+  irs::TrackedVector<sel_t> probes(this->count);
+  irs::TrackedVector<data_ptr_t> reached(this->count);
   for (idx_t i = 0; i < this->count; i++) {
     probes[i] = sel_vector.get_index(i);
     reached[i] = rows[probes[i]];
   }
-  std::vector<JoinChainRule::Rows> deciding(this->count);
+  irs::TrackedVector<JoinChainRule::Rows> deciding(this->count);
   ht.FindDecidingRows(reached, deciding);
   for (const auto row :
        {&JoinChainRule::Rows::first, &JoinChainRule::Rows::second}) {
@@ -3308,8 +3309,8 @@ idx_t JoinHashTable::GetTotalSize(
   idx_t& max_partition_size, idx_t& max_partition_count,
   LookupSizing lookup_sizing) const {
   const auto num_partitions = RadixPartitioning::NumberOfPartitions(radix_bits);
-  std::vector<idx_t> partition_sizes(num_partitions, 0);
-  std::vector<idx_t> partition_counts(num_partitions, 0);
+  irs::TrackedVector<idx_t> partition_sizes(num_partitions, 0);
+  irs::TrackedVector<idx_t> partition_counts(num_partitions, 0);
   idx_t allocated_size = 0;
   for (auto& ht : local_hts) {
     ht.get().GetSinkCollection().GetSizesAndCounts(partition_sizes,
@@ -3522,7 +3523,7 @@ bool JoinHashTable::PrepareExternalFinalize(const idx_t max_ht_size) {
   // Create vector with unfinished partition indices
   auto& partitions = sink_collection->GetPartitions();
   auto min_partition_size = std::numeric_limits<idx_t>::max();
-  std::vector<idx_t> partition_indices;
+  irs::TrackedVector<idx_t> partition_indices;
   partition_indices.reserve(num_partitions);
   for (idx_t partition_idx = 0; partition_idx < num_partitions;
        partition_idx++) {

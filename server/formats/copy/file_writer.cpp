@@ -21,6 +21,7 @@
 #include "server/formats/copy/file_writer.hpp"
 
 #include <mutex>
+#include <string_view>
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -29,6 +30,7 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
@@ -108,7 +110,7 @@ void CopyFileWriter::Batch::Finish() {
 
 CopyFileWriter::CopyFileWriter(ClientContext& context, const std::string& path,
                                const FileCompressionType& compression,
-                               std::string separator_p,
+                               irs::TrackedString separator_p,
                                std::optional<int64_t> level,
                                bool async_local_writes)
   : CopyFileWriter(context, FileSystem::GetFileSystem(context), path,
@@ -118,7 +120,7 @@ CopyFileWriter::CopyFileWriter(ClientContext& context, const std::string& path,
 CopyFileWriter::CopyFileWriter(ClientContext& context, FileSystem& fs,
                                const std::string& path,
                                const FileCompressionType& compression,
-                               std::string separator_p,
+                               irs::TrackedString separator_p,
                                std::optional<int64_t> level,
                                bool async_local_writes)
   : pieced(CreatePiecedFile(fs, compression, path, level)),
@@ -182,7 +184,7 @@ void CopyFileWriter::WriteRows(std::unique_ptr<CompressedPiece> rows) {
 }
 
 void CopyFileWriter::WriteRows(
-  std::vector<std::unique_ptr<AsyncWritePayload>> rows) {
+  irs::TrackedVector<std::unique_ptr<AsyncWritePayload>> rows) {
   std::unique_lock<absl::Mutex> guard(lock);
   Separate();
   for (auto& row : rows) {

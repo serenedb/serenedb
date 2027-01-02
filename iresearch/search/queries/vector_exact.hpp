@@ -22,7 +22,6 @@
 
 #include <optional>
 #include <span>
-#include <vector>
 
 #include "iresearch/formats/ann_entries.hpp"
 #include "iresearch/formats/column/reader.hpp"
@@ -30,13 +29,14 @@
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/filters/vector_options.hpp"
 #include "iresearch/search/queries/builder_impl.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
 class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
  public:
   ExactVectorQuery(const SegmentView& segment, const ColumnReader* column,
-                   const SegmentReader& columns, std::vector<float> query,
+                   const SegmentReader& columns, TrackedVector<float> query,
                    VectorMetric metric, score_t boost,
                    VectorPrefilter&& prefilter, AnnExactCodes codes = {},
                    std::optional<score_t> threshold = {},
@@ -80,7 +80,7 @@ class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
   const SegmentReader* _columns;
   VectorPrefilter _prefilter;
   AnnExactCodes _codes;
-  std::vector<float> _query;
+  TrackedVector<float> _query;
   VectorMetric _metric;
   bool _inclusive;
   score_t _boost;

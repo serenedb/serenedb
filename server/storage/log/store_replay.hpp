@@ -32,6 +32,7 @@
 #include "iresearch/index/docs_mask/document_mask.hpp"
 #include "iresearch/index/segment/segment.hpp"
 #include "iresearch/index/segment/view.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/catalog/column_id.hpp"
 #include "server/storage/store_commit.hpp"
@@ -46,7 +47,7 @@ class StoreReplay {
     irs::SegmentEntry logged;
     RowRuns runs;
     irs::DocumentMaskBuilder deleted;
-    std::vector<irs::FieldPatch> patches;
+    irs::TrackedVector<irs::FieldPatch> patches;
     irs::WrittenSegment opened;
   };
 
@@ -96,20 +97,20 @@ class StoreReplay {
     return _manifest;
   }
   auto& Segments(this auto& self) noexcept { return self._segments; }
-  std::vector<Piece>& Cut();
+  irs::TrackedVector<Piece>& Cut();
   std::span<Chunk> Chunks(const Piece& piece) noexcept {
     return std::span{_chunks}.subspan(piece.begin, piece.end - piece.begin);
   }
-  std::vector<std::shared_ptr<StoreEntry>> Entries(const Store& store,
-                                                   const Layout& layout) &&;
+  irs::TrackedVector<std::shared_ptr<StoreEntry>> Entries(
+    const Store& store, const Layout& layout) &&;
 
  private:
   Segment& Find(uint64_t id);
 
   absl::btree_map<uint64_t, Segment> _segments;
-  std::vector<Chunk> _chunks;
-  std::vector<irs::FieldPatch> _memory_patches;
-  std::vector<Piece> _pieces;
+  irs::TrackedVector<Chunk> _chunks;
+  irs::TrackedVector<irs::FieldPatch> _memory_patches;
+  irs::TrackedVector<Piece> _pieces;
   std::shared_ptr<const FileManifest> _manifest;
   uint64_t _memory_end = 0;
   uint64_t _first_place = 0;

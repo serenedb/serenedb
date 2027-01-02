@@ -19,6 +19,7 @@
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/collection/row_operations.hpp"
@@ -386,9 +387,9 @@ class AsOfHashGroup {
     return ((n + (val - 1)) / val);
   }
 
-  AsOfHashGroup(const PhysicalAsOfJoin& op, const ChunkRow& left_stats,
-                const ChunkRow& right_stats, const idx_t group_idx,
-                const idx_t bin_idx);
+  AsOfHashGroup(ClientContext& client, const PhysicalAsOfJoin& op,
+                const ChunkRow& left_stats, const ChunkRow& right_stats,
+                const idx_t group_idx, const idx_t bin_idx);
 
   //! Is this a right join (do we have a RIGHT stage?)
   bool IsRightOuter() const { return right_outer.Enabled(); }
@@ -462,7 +463,7 @@ class AsOfHashGroup {
   std::atomic<idx_t> right_completed;
 };
 
-AsOfHashGroup::AsOfHashGroup(const PhysicalAsOfJoin& op,
+AsOfHashGroup::AsOfHashGroup(ClientContext& client, const PhysicalAsOfJoin& op,
                              const ChunkRow& left_stats,
                              const ChunkRow& right_stats, const idx_t group_idx,
                              const idx_t bin_idx)
@@ -476,7 +477,7 @@ AsOfHashGroup::AsOfHashGroup(const PhysicalAsOfJoin& op,
     materialized(0),
     left_completed(0),
     right_completed(0) {
-  right_outer.Initialize(right_stats.count);
+  right_outer.Initialize(right_stats.count, Allocator::Get(client));
 }
 
 idx_t AsOfHashGroup::InitTasks(idx_t per_thread_p) {
@@ -651,7 +652,7 @@ class AsOfLocalSourceState;
 class AsOfGlobalSourceState : public GlobalSourceState {
  public:
   using AsOfHashGroupPtr = std::unique_ptr<AsOfHashGroup>;
-  using AsOfHashGroups = std::vector<AsOfHashGroupPtr>;
+  using AsOfHashGroups = irs::TrackedVector<AsOfHashGroupPtr>;
   using HashedSourceStatePtr = std::unique_ptr<GlobalSourceState>;
   using Task = AsOfSourceTask;
   using TaskPtr = optional_ptr<Task>;
@@ -680,9 +681,9 @@ class AsOfGlobalSourceState : public GlobalSourceState {
   //! The hash groups
   AsOfHashGroups asof_groups;
   //! The sorted list of (blocks, group_idx) pairs
-  std::vector<PartitionBlock> partition_blocks;
+  irs::TrackedVector<PartitionBlock> partition_blocks;
   //! The ordered set of active groups
-  std::vector<idx_t> active_groups;
+  irs::TrackedVector<idx_t> active_groups;
   //! The next group to start
   std::atomic<idx_t> next_group;
   //! The total number of tasks
@@ -740,8 +741,8 @@ AsOfGlobalSourceState::AsOfGlobalSourceState(ClientContext& client,
       rhs_stats = rhs_groups[bin_idx];
     }
     const idx_t group_idx = asof_groups.size();
-    auto asof_group = std::make_unique<AsOfHashGroup>(op, lhs_stats, rhs_stats,
-                                                      group_idx, bin_idx);
+    auto asof_group = std::make_unique<AsOfHashGroup>(
+      client, op, lhs_stats, rhs_stats, group_idx, bin_idx);
     asof_groups.emplace_back(std::move(asof_group));
   }
 
@@ -896,7 +897,7 @@ AsOfProbeBuffer::AsOfProbeBuffer(ClientContext& client,
   rhs_input.Initialize(client, op.children[1].get().GetTypes());
 
   lhs_match_sel.Initialize();
-  left_outer.Initialize(STANDARD_VECTOR_SIZE);
+  left_outer.Initialize(STANDARD_VECTOR_SIZE, Allocator::Get(client));
 }
 
 void AsOfProbeBuffer::BeginLeftScan(TaskPtr task_p) {

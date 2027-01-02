@@ -39,6 +39,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/json/ranges.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -130,7 +131,8 @@ void NullMapsWithNullKeys(const list_entry_t* entries, const ValidityMask& keys,
   }
 }
 
-idx_t WrapScalarInto(std::vector<char>& buffer, const char* json, idx_t len) {
+idx_t WrapScalarInto(irs::TrackedVector<char>& buffer, const char* json,
+                     idx_t len) {
   if (buffer.size() < len + 2 + JSONTreeParser::PADDING) {
     buffer.resize(len + 2 + JSONTreeParser::PADDING);
   }
@@ -232,7 +234,7 @@ void JsonKeyMap::Classify(std::string_view key, JsonKeyHint& hint) const {
 }
 
 optional_ptr<const JsonKeyHint> JsonKeyMap::Learn(
-  std::vector<JsonKeyHint>& hints, idx_t position, std::string_view key,
+  irs::TrackedVector<JsonKeyHint>& hints, idx_t position, std::string_view key,
   const JSONKeyImage& image) const {
   if (position == hints.size()) {
     hints.emplace_back();

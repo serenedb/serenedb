@@ -36,6 +36,7 @@
 #include "iresearch/search/terms/predicate.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "iresearch/utils/string/term_view.hpp"
@@ -59,7 +60,7 @@ TermPredicate::ptr PatternOf(const ByPhraseOptions::PhrasePart& part,
                              bytes_view separator);
 containers::Fixed<TermInterval> PositionsOf(
   const ByPhraseOptions& phrase,
-  std::span<const std::vector<bstring>> expanded = {});
+  std::span<const TrackedVector<TrackedBytes>> expanded = {});
 
 struct CompiledPhrase {
   static constexpr uint32_t kMaxBits = 64;
@@ -102,14 +103,14 @@ struct CompiledPhrase {
   };
 
   CompiledPhrase(const ByPhraseOptions& phrase,
-                 std::vector<std::vector<bstring>> expanded,
+                 TrackedVector<TrackedVector<TrackedBytes>> expanded,
                  std::span<const PhraseWordStat> words);
 
   CompiledPhrase(CompiledPhrase&&) = delete;
   CompiledPhrase& operator=(CompiledPhrase&&) = delete;
 
   std::vector<Slot> slots;
-  std::vector<bstring> terms;
+  TrackedVector<TrackedBytes> terms;
   Slop slop;
   PosAttr::value_t max_span = pos_limits::eof();
   bool open = false;

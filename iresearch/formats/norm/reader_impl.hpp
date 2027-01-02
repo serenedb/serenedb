@@ -39,6 +39,7 @@
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
@@ -592,7 +593,7 @@ class NormReaderBase : public NormReader {
   size_t _seen_at = 0;
   uint64_t _fresh = 0;
   std::array<std::pair<uint64_t, uint64_t>, kCalls> _recent{};
-  std::vector<uint64_t> _seen;
+  TrackedVector<uint64_t> _seen;
   score_t _avg;
 };
 

@@ -479,7 +479,8 @@ void MarkdownCopyFunction::RenderChunk(const WriteMarkdownBindData& bind_data,
       }
       return std::string_view(absent);
     };
-    std::vector<std::pair<std::string_view, std::string_view>> row_attributes;
+    irs::TrackedVector<std::pair<std::string_view, std::string_view>>
+      row_attributes;
     irs::containers::ReserveMore(lstate.blocks, count);
     for (idx_t row_idx = 0; row_idx < count; row_idx++) {
       MdBlockView block;

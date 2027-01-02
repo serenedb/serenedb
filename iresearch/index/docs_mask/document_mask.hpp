@@ -29,11 +29,11 @@
 #include <memory>
 #include <roaring/roaring.hh>
 #include <span>
-#include <vector>
 
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/serializer/read_stream.hpp"
 #include "iresearch/utils/string/string.hpp"
@@ -194,7 +194,7 @@ class DocumentMask final {
   std::shared_ptr<const byte_type> _frozen;
   std::unique_ptr<const roaring::api::roaring_bitmap_t, ViewFree> _view;
   roaring::api::roaring_bitmap_t _set;
-  std::vector<std::shared_ptr<const void>> _owners;
+  TrackedVector<std::shared_ptr<const void>> _owners;
   size_t _count = 0;
   MaskKind _kind = MaskKind::Runs;
 };
@@ -243,8 +243,8 @@ class DocumentMaskBuilder final {
   void Merge(const DocumentMask& published) {
     roaring::api::roaring_bitmap_or_inplace(&_set, &published._set);
   }
-  static std::vector<DocumentMaskBuilder> Union(
-    std::span<std::vector<DocumentMaskBuilder>> groups,
+  static TrackedVector<DocumentMaskBuilder> Union(
+    std::span<TrackedVector<DocumentMaskBuilder>> groups,
     Parallel parallel = Serial);
   void Subtract(const DocumentMask& mask) {
     roaring::api::roaring_bitmap_andnot_inplace(&_set, &mask._set);

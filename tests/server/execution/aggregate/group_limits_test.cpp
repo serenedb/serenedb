@@ -49,6 +49,7 @@
 #include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sync/published.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -594,7 +595,7 @@ TEST(FoundGroupsTest, ThreadsStopWhenTheyHaveTheLimitTogether) {
 }
 
 std::vector<int64_t> ValuesOf(const duckdb::TupleDataCollection& groups,
-                              std::vector<duckdb::data_ptr_t> rows,
+                              irs::TrackedVector<duckdb::data_ptr_t> rows,
                               size_t column) {
   const auto& all = *FlatVector::IncrementalSelectionVector();
   std::vector<int64_t> values;
@@ -869,7 +870,8 @@ TEST(AggregateHashTableTest, RowsGivenAwayAreFreedAndDestroyedOnce) {
         const auto* const locations =
           FlatVector::GetData<duckdb::data_ptr_t>(rows);
         const auto numbers = ValuesOf(
-          groups, std::vector<duckdb::data_ptr_t>(locations, locations + count),
+          groups,
+          irs::TrackedVector<duckdb::data_ptr_t>(locations, locations + count),
           0);
         given.insert(given.end(), numbers.begin(), numbers.end());
         if (2 * given.size() == kRows) {
@@ -1267,7 +1269,7 @@ TEST(KnownGroupsTest, ARoundCountsEachGroupOnce) {
       std::vector<std::vector<duckdb::hash_t>> counted(kThreads);
       OnThreads(kThreads, [&](size_t worker) {
         round->Prepare();
-        std::vector<size_t> refused;
+        irs::TrackedVector<size_t> refused;
         VisitChunks(rows, worker, kThreads, [&](auto chunk) {
           std::vector<uint8_t> is_new(chunk.size(), 2);
           round->MarkNew(chunk, is_new, refused);
@@ -1301,7 +1303,7 @@ TEST(KnownGroupsTest, AFailedAllocationFailsEveryThreadThatNeedsIt) {
   OnThreads(kThreads, [&](size_t worker) {
     round->Prepare();
     Rng rng{worker};
-    std::vector<size_t> refused;
+    irs::TrackedVector<size_t> refused;
     std::vector<uint8_t> is_new(STANDARD_VECTOR_SIZE);
     const auto count_until_full = [&] {
       while (true) {
@@ -1322,7 +1324,7 @@ TEST(KnownGroupsTest, AFullRoundIsForgottenOnceTheNextOneStarts) {
   EXPECT_EQ(first, known.RoundAfter(nullptr));
   first->Prepare();
   Rng rng{12};
-  std::vector<size_t> refused;
+  irs::TrackedVector<size_t> refused;
   std::vector<uint8_t> is_new(STANDARD_VECTOR_SIZE);
   while (!first->IsFull()) {
     first->MarkNew(RandomRows(is_new.size(), is_new.size(), rng), is_new,
@@ -2623,7 +2625,7 @@ TEST(BoundedGroupsTest, FirstRowsOfGroupsWithTiesInTheFirstKey) {
       bounded.Finish(table);
 
       const auto& collection = *table.GetPartitionedData().GetPartitions()[0];
-      std::vector<duckdb::data_ptr_t> rows(table.Count());
+      irs::TrackedVector<duckdb::data_ptr_t> rows(table.Count());
       rows.resize(table.GroupRows(rows.data(), rows.size()));
       irs::GroupBoundFilter{allocator, bound}.Keep(collection, rows);
       EXPECT_LT(rows.size(), table.Count());

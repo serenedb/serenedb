@@ -34,6 +34,7 @@
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
@@ -74,7 +75,7 @@ class StrongestChains {
   }
 
  private:
-  std::vector<Chain> _chains;
+  TrackedVector<Chain> _chains;
   size_t _head = 0;
   PosAttr::value_t _start = pos_limits::invalid();
 };

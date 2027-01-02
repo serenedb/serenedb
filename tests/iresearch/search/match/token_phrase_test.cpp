@@ -278,7 +278,7 @@ bool CheckText(irs::PhraseCheck& check, std::string_view text,
 template<typename Words>
 Outcome Check(const irs::ByPhraseOptions& phrase, std::string_view text,
               bool count, std::optional<PhraseMatch> match,
-              std::span<const std::vector<irs::bstring>> expanded) {
+              std::span<const irs::TrackedVector<irs::TrackedBytes>> expanded) {
   irs::CompiledPhrase compiled{phrase, {expanded.begin(), expanded.end()}, {}};
   Force(compiled, match);
   irs::PhraseCheck check{compiled, TextOf<Words>(), count};
@@ -291,8 +291,9 @@ Outcome Check(const irs::ByPhraseOptions& phrase, std::string_view text,
 }
 
 template<typename Words = DenseWords>
-Outcome Verify(const irs::ByPhraseOptions& phrase, std::string_view text,
-               std::span<const std::vector<irs::bstring>> expanded = {}) {
+Outcome Verify(
+  const irs::ByPhraseOptions& phrase, std::string_view text,
+  std::span<const irs::TrackedVector<irs::TrackedBytes>> expanded = {}) {
   std::optional<Outcome> expected;
   for (const auto match : kMatches) {
     SCOPED_TRACE(MatchName(match));
@@ -438,8 +439,8 @@ TEST(PhraseCheckTest, expansion_slot_accepts_expanded_terms) {
   irs::ByPhraseOptions phrase;
   PushTerm(phrase, "quick", 0, 0);
   phrase.push_back<irs::ByPrefixOptions>().term = Bytes("br");
-  const std::vector<std::vector<irs::bstring>> expanded{
-    {}, {irs::bstring{Bytes("brown")}, irs::bstring{Bytes("brick")}}};
+  const irs::TrackedVector<irs::TrackedVector<irs::TrackedBytes>> expanded{
+    {}, {irs::TrackedBytes{Bytes("brown")}, irs::TrackedBytes{Bytes("brick")}}};
   EXPECT_TRUE(Verify(phrase, "the quick brown fox", expanded).matched);
   EXPECT_TRUE(Verify(phrase, "the quick brick wall", expanded).matched);
   EXPECT_FALSE(Verify(phrase, "the quick bread", expanded).matched);
@@ -451,8 +452,8 @@ TEST(PhraseCheckTest, no_words_runs_without_anchor) {
   first.terms.emplace(Bytes("quick"));
   first.terms.emplace(Bytes("fast"));
   phrase.push_back<irs::ByPrefixOptions>(1, 2).term = Bytes("br");
-  const std::vector<std::vector<irs::bstring>> expanded{
-    {}, {irs::bstring{Bytes("brown")}}};
+  const irs::TrackedVector<irs::TrackedVector<irs::TrackedBytes>> expanded{
+    {}, {irs::TrackedBytes{Bytes("brown")}}};
   EXPECT_EQ(2U, Verify(phrase, "quick brown fast x brown", expanded).freq);
   EXPECT_FALSE(Verify(phrase, "quick x x brown", expanded).matched);
 }
@@ -824,7 +825,7 @@ TEST(PhraseCheckTest, slop_agrees_with_engine_sweep) {
   phrase.set_slop(2);
   const auto out = Verify(phrase, "a x b a b a");
 
-  const std::vector<std::vector<irs::PosAttr::value_t>> slots{
+  const irs::TrackedVector<irs::TrackedVector<irs::PosAttr::value_t>> slots{
     {1, 4, 6}, {3, 5}, {1, 4, 6}};
   irs::detail::slop::MatchScratch scratch;
   const auto expected =
@@ -1034,7 +1035,8 @@ TEST(PhraseCheckTest, standalone_fuzzy_part_needs_a_source) {
 TEST(PhraseCheckTest, expansion_slot_without_expanded_terms_matches_nothing) {
   auto phrase = Phrase("quick");
   phrase.push_back<irs::ByPrefixOptions>().term = Bytes("br");
-  const std::vector<std::vector<irs::bstring>> expanded{{}, {}};
+  const irs::TrackedVector<irs::TrackedVector<irs::TrackedBytes>> expanded{{},
+                                                                           {}};
   EXPECT_FALSE(Verify(phrase, "the quick brown fox", expanded).matched);
 }
 
@@ -1048,8 +1050,8 @@ TEST(PhraseCheckTest, pattern_without_expansion_checks_its_predicate) {
 TEST(PhraseCheckTest, duplicate_expanded_terms_list_their_slot_once) {
   auto phrase = Phrase("quick");
   phrase.push_back<irs::ByPrefixOptions>().term = Bytes("br");
-  const std::vector<std::vector<irs::bstring>> expanded{
-    {}, {irs::bstring{Bytes("brown")}, irs::bstring{Bytes("brown")}}};
+  const irs::TrackedVector<irs::TrackedVector<irs::TrackedBytes>> expanded{
+    {}, {irs::TrackedBytes{Bytes("brown")}, irs::TrackedBytes{Bytes("brown")}}};
   const irs::CompiledPhrase compiled{phrase, expanded, {}};
   ASSERT_EQ(2U, compiled.accept.Size());
   compiled.accept.ForEachMapped(

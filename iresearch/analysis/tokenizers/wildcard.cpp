@@ -38,7 +38,7 @@ namespace {
 
 constexpr byte_type kBoundary = WildcardTokenizer::kBoundary;
 
-void AppendEncodedTerm(bstring& terms, duckdb::string_t term) {
+void AppendEncodedTerm(TrackedBytes& terms, duckdb::string_t term) {
   const size_t size = term.GetSize();
   if (size > std::numeric_limits<int32_t>::max()) [[unlikely]] {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
@@ -63,7 +63,7 @@ void AppendEncodedTerm(bstring& terms, duckdb::string_t term) {
 struct EncodeConsumer final : TokenConsumer {
   static constexpr TokenLayout kLayout = TokenLayout::Terms;
 
-  explicit EncodeConsumer(bstring& terms) noexcept : terms{&terms} {}
+  explicit EncodeConsumer(TrackedBytes& terms) noexcept : terms{&terms} {}
 
   void Prepare(duckdb::string_t) noexcept {
     from = terms->size();
@@ -81,7 +81,7 @@ struct EncodeConsumer final : TokenConsumer {
     }
   }
 
-  bstring* terms;
+  TrackedBytes* terms;
   size_t from = 0;
   bool track_ascii = true;
   bool ascii = true;
@@ -90,7 +90,7 @@ struct EncodeConsumer final : TokenConsumer {
 }  // namespace
 
 struct WildcardTokenizer::SubSink {
-  explicit SubSink(bstring& terms) : consumer{terms} {}
+  explicit SubSink(TrackedBytes& terms) : consumer{terms} {}
 
   EncodeConsumer consumer;
   ValueAnalyzer analyzer;

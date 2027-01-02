@@ -35,8 +35,10 @@
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/string.hpp"
 #include "iresearch/types/type_util.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/storage/row_position.hpp"
 
 namespace sdb::search {
@@ -233,7 +235,7 @@ void StoreVersion::Count() noexcept {
 
 void StoreVersion::UpdateStats(const StoreVersion& prev) {
   SDB_ASSERT(prev._views.size() == prev.entries.size());
-  irs::containers::FlatHashMap<uint64_t, size_t> before;
+  irs::TrackedFlatHashMap<uint64_t, size_t> before;
   before.reserve(prev.entries.size());
   for (size_t i = 0; i != prev.entries.size(); ++i) {
     before.emplace(prev.entries[i]->Id(), i);
@@ -242,8 +244,8 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
     irs::SegmentView old_view;
     irs::SegmentView new_view;
   };
-  std::vector<irs::SegmentView> added;
-  std::vector<Patched> patched;
+  irs::TrackedVector<irs::SegmentView> added;
+  irs::TrackedVector<Patched> patched;
   for (size_t i = 0; i != entries.size(); ++i) {
     const auto it = before.find(entries[i]->Id());
     if (it == before.end()) {
@@ -261,7 +263,7 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
         patched, [](const Patched& view) { return Opened(view.new_view); })) {
     return;
   }
-  std::vector<irs::SegmentView> removed;
+  irs::TrackedVector<irs::SegmentView> removed;
   removed.reserve(before.size());
   for (const auto& [id, i] : before) {
     removed.push_back(prev._views[i]);
@@ -338,7 +340,7 @@ void StoreVersion::RecomputeLost(
     std::unique_ptr<duckdb::DistinctStatistics> distinct;
     uint64_t count = 0;
   };
-  std::vector<Lost> lost;
+  irs::TrackedVector<Lost> lost;
   irs::containers::FlatHashMap<irs::field_id, size_t> lost_at;
   const auto lose = [&](const irs::ColumnReader& column,
                         ColumnStatsEntry& stats,

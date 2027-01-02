@@ -107,6 +107,34 @@ TEST_F(BlockCopyStoreTest, DiskSpaceOfCopiesServesAllThreads) {
   }
 }
 
+TEST_F(BlockCopyStoreTest, LastReleaseMovesTheCopyToTheBack) {
+  constexpr size_t kSpace = 64 * kBytes;
+  Copies copies{test_dir(), kSpace};
+  for (uint64_t id = 1; id <= 16; ++id) {
+    ASSERT_TRUE(copies.Write({1, id}, kSpace));
+  }
+  const auto limit = copies.store.Bytes();
+  ASSERT_TRUE(copies.store.Hold({1, 1}));
+  ASSERT_TRUE(copies.store.Hold({1, 2}));
+  ASSERT_TRUE(copies.store.Hold({1, 2}));
+  ASSERT_TRUE(copies.store.Hold({1, 8}));
+  ASSERT_TRUE(copies.store.Hold({1, 16}));
+  copies.store.Release({1, 2});
+  copies.store.Release({1, 1});
+  ASSERT_TRUE(copies.Write({1, 17}, limit));
+  EXPECT_FALSE(copies.store.Contains({1, 3}));
+  EXPECT_TRUE(copies.store.Contains({1, 1}));
+  EXPECT_TRUE(copies.store.Contains({1, 2}));
+  copies.store.Remove({1, 17});
+  copies.store.Remove({1, 4});
+  copies.store.Release({1, 8});
+  copies.store.Release({1, 16});
+  copies.store.Release({1, 2});
+  ASSERT_TRUE(copies.Write({1, 18}, copies.store.Bytes()));
+  EXPECT_FALSE(copies.store.Contains({1, 5}));
+  EXPECT_TRUE(copies.store.Contains({1, 16}));
+}
+
 TEST_F(BlockCopyStoreTest, CopiesGoOnlyWhereThatMakesEnoughRoom) {
   constexpr size_t kSpace = 8 * kBytes;
   Copies copies{test_dir(), kSpace};

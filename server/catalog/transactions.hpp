@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/catalog/directory.hpp"
 #include "server/catalog/drain_gate.hpp"
 #include "server/catalog/log/log.hpp"
@@ -181,7 +182,7 @@ class Transactions final {
   struct Checkpoint {
     Lsn covered = 0;
     uint64_t oids = 0;
-    std::vector<uint64_t> file_ids;
+    irs::TrackedVector<uint64_t> file_ids;
     std::vector<RecordBuffer> records;
     bool unchanged = false;
   };

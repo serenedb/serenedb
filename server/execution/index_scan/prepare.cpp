@@ -52,7 +52,8 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
       .thread = collector ? l->thread_slot : 0,
       .needs_terms = g.needs_terms,
       .profile = g.profile ? &g.profile->Query() : nullptr,
-      .client = g.client_context};
+      .client = g.client_context,
+      .memory = duckdb::Allocator::Get(*g.client_context)};
     const auto index_only = g.ClaimedIndexOnly();
     const auto& filter = !UsesColumnForms(g, segment) ? *g.filter
                          : index_only                 ? *index_only

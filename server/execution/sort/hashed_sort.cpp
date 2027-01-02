@@ -48,7 +48,7 @@ class HashedSortGroup {
   // Sink
   Sort& sort;
   idx_t count = 0;
-  std::vector<HashGrouping::Batch> batches;
+  irs::TrackedVector<HashGrouping::Batch> batches;
 
   // Source
   std::unique_ptr<HashGrouping> grouping;
@@ -89,12 +89,12 @@ GlobalSourceState& HashedSortGroup::GetSortSource(ClientContext& client,
 
 struct HashedSortBatchEnd {
   idx_t batch;
-  std::vector<idx_t> rows;
+  irs::TrackedVector<idx_t> rows;
 };
 
 class BatchEndSplitter : public PartitionedTupleDataRepartitionKeyTracker {
  public:
-  BatchEndSplitter(std::vector<HashedSortBatchEnd>& ends_p,
+  BatchEndSplitter(irs::TrackedVector<HashedSortBatchEnd>& ends_p,
                    const idx_t from_bits_p,
                    const PartitionedTupleData& target_p,
                    std::unique_ptr<RepartitionKeyTracker> key_tracker_p)
@@ -105,8 +105,9 @@ class BatchEndSplitter : public PartitionedTupleDataRepartitionKeyTracker {
     split.reserve(ends.size());
     for (const auto& end : ends) {
       split.emplace_back(
-        end.batch, std::vector<idx_t>(RadixPartitioning::NumberOfPartitions(
-                     target.GetRadixBits())));
+        end.batch,
+        irs::TrackedVector<idx_t>(
+          RadixPartitioning::NumberOfPartitions(target.GetRadixBits())));
     }
   }
 
@@ -161,11 +162,11 @@ class BatchEndSplitter : public PartitionedTupleDataRepartitionKeyTracker {
   void Finish() { ends = std::move(split); }
 
  private:
-  std::vector<HashedSortBatchEnd>& ends;
+  irs::TrackedVector<HashedSortBatchEnd>& ends;
   const idx_t from_bits;
   const PartitionedTupleData& target;
   const std::unique_ptr<RepartitionKeyTracker> key_tracker;
-  std::vector<HashedSortBatchEnd> split;
+  irs::TrackedVector<HashedSortBatchEnd> split;
   idx_t partition = DConstants::INVALID_INDEX;
   idx_t partition_rows = 0;
   idx_t split_count = 0;
@@ -192,12 +193,12 @@ class HashedSortGlobalSinkState : public GlobalSinkState {
   void UpdateLocalPartition(GroupingPartition& local_partition,
                             GroupingAppend& partition_append,
                             optional_ptr<PartitionKeyTracker> local_tracker,
-                            std::vector<HashedSortBatchEnd>& batch_ends);
+                            irs::TrackedVector<HashedSortBatchEnd>& batch_ends);
   void CombineLocalPartition(GroupingPartition& local_partition,
                              GroupingAppend& local_append,
                              optional_ptr<PartitionKeyTracker> local_tracker,
                              const HashBinTracker& local_bins,
-                             std::vector<HashedSortBatchEnd>& batch_ends,
+                             irs::TrackedVector<HashedSortBatchEnd>& batch_ends,
                              idx_t last_batch);
   bool CanBypassSort(idx_t hash_bin) const;
   void ReleasePartition(idx_t hash_bin);
@@ -231,7 +232,8 @@ class HashedSortGlobalSinkState : public GlobalSinkState {
   void Repartition(GroupingPartition& local_partition,
                    GroupingAppend& local_append,
                    optional_ptr<PartitionKeyTracker> local_tracker,
-                   std::vector<HashedSortBatchEnd>& batch_ends, idx_t new_bits);
+                   irs::TrackedVector<HashedSortBatchEnd>& batch_ends,
+                   idx_t new_bits);
   void AddBatches(idx_t group_idx, idx_t rows,
                   std::span<const HashedSortBatchEnd> batch_ends,
                   idx_t last_batch);
@@ -313,7 +315,7 @@ void HashedSortGlobalSinkState::Rehash(const idx_t cardinality) {
 void HashedSortGlobalSinkState::Repartition(
   GroupingPartition& local_partition, GroupingAppend& local_append,
   optional_ptr<PartitionKeyTracker> local_tracker,
-  std::vector<HashedSortBatchEnd>& batch_ends, const idx_t new_bits) {
+  irs::TrackedVector<HashedSortBatchEnd>& batch_ends, const idx_t new_bits) {
   auto new_partition = CreatePartition(new_bits);
   local_partition->FlushAppendState(*local_append);
   std::unique_ptr<RepartitionKeyTracker> key_tracker;
@@ -338,7 +340,7 @@ void HashedSortGlobalSinkState::Repartition(
 void HashedSortGlobalSinkState::UpdateLocalPartition(
   GroupingPartition& local_partition, GroupingAppend& partition_append,
   optional_ptr<PartitionKeyTracker> local_tracker,
-  std::vector<HashedSortBatchEnd>& batch_ends) {
+  irs::TrackedVector<HashedSortBatchEnd>& batch_ends) {
   if (count >= rehash_count) {
     absl::MutexLock guard(lock);
     if (count >= rehash_count) {
@@ -393,8 +395,8 @@ void HashedSortGlobalSinkState::AddBatches(
 void HashedSortGlobalSinkState::CombineLocalPartition(
   GroupingPartition& local_partition, GroupingAppend& local_append,
   optional_ptr<PartitionKeyTracker> local_tracker,
-  const HashBinTracker& local_bins, std::vector<HashedSortBatchEnd>& batch_ends,
-  const idx_t last_batch) {
+  const HashBinTracker& local_bins,
+  irs::TrackedVector<HashedSortBatchEnd>& batch_ends, const idx_t last_batch) {
   if (!local_partition) {
     return;
   }
@@ -522,7 +524,7 @@ class HashedSortLocalSinkState : public LocalSinkState {
   //! OVER(PARTITION BY...) (hash grouping)
   GroupingPartition local_grouping;
   GroupingAppend grouping_append;
-  std::vector<HashedSortBatchEnd> batch_ends;
+  irs::TrackedVector<HashedSortBatchEnd> batch_ends;
   idx_t batch = 0;
   HashBinTracker hash_bins;
   std::unique_ptr<PartitionKeyTracker> single_key_tracker;
@@ -905,12 +907,12 @@ HashedSort::HashGroupPtr HashedSort::GetColumnData(
   return result;
 }
 
-std::vector<idx_t> HashedSort::GetPartitionBegins(
+irs::TrackedVector<idx_t> HashedSort::GetPartitionBegins(
   idx_t hash_bin, OperatorSourceInput& source) const {
   auto& gsource = downCast<HashedSortGlobalSourceState>(source.global_state);
   auto& hash_group = *gsource.gsink.hash_groups[hash_bin];
   return hash_group.grouping ? std::move(hash_group.grouping->partition_begins)
-                             : std::vector<idx_t>();
+                             : irs::TrackedVector<idx_t>();
 }
 
 SortStrategy::SortedGroup HashedSort::GetSortedGroup(

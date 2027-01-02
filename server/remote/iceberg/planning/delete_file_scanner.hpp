@@ -14,7 +14,8 @@
 #include <span>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/sync/single_attempt.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/sync/blocking_once.hpp"
 #include "server/remote/iceberg/deletes/data.hpp"
 #include "server/remote/iceberg/deletes/equality.hpp"
 #include "server/remote/iceberg/deletes/file.hpp"
@@ -22,12 +23,12 @@
 namespace duckdb {
 
 using position_delete_map_t =
-  irs::containers::FlatHashMap<std::string, std::shared_ptr<IcebergDeleteData>>;
+  irs::TrackedFlatHashMap<std::string, std::shared_ptr<IcebergDeleteData>>;
 
 struct IcebergDeletePlan {
   //! Equality-delete values are materialized separately from positional
   //! deletes, which become a DeleteFilter.
-  std::vector<std::reference_wrapper<const IcebergEqualityDeleteFile>>
+  irs::TrackedVector<std::reference_wrapper<const IcebergEqualityDeleteFile>>
     equality_deletes;
   std::unique_ptr<DeleteFilter> positional_deletes;
 };
@@ -54,8 +55,8 @@ struct IcebergDeleteFileLoad {
 
 //! Delete files that one thread reads together
 struct IcebergDeleteFileBatch {
-  irs::SingleAttempt attempt;
-  std::vector<std::reference_wrapper<IcebergDeleteFileLoad>> files;
+  irs::BlockingOnce attempt;
+  irs::TrackedVector<std::reference_wrapper<IcebergDeleteFileLoad>> files;
 };
 
 //! Materialized delete contents and synchronization for executing planned
@@ -77,8 +78,9 @@ class IcebergDeleteExecutionState {
   position_delete_map_t positional_delete_data;
   //! File identities select buckets; complete descriptors retain scan
   //! semantics.
-  irs::containers::FlatHashMap<
-    IcebergFileIdentity, std::vector<std::unique_ptr<IcebergDeleteFileLoad>>>
+  irs::TrackedFlatHashMap<
+    IcebergFileIdentity,
+    irs::TrackedVector<std::unique_ptr<IcebergDeleteFileLoad>>>
     descriptor_loads;
   std::vector<std::unique_ptr<IcebergDeleteFileBatch>> batches;
 };

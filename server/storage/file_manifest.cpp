@@ -123,11 +123,11 @@ void FillFileTail(duckdb::ClientContext& context, const ViewFastPath& source,
   entry.tail = duckdb::ExternalFileCacheUtil::TailChecksum(*file, *entry.size);
 }
 
-std::vector<duckdb::OpenFileInfo> ListSourceFiles(
+irs::TrackedVector<duckdb::OpenFileInfo> ListSourceFiles(
   const duckdb::MultiFileList& list) {
   // Files() drives the lazy expansion; GetAllFiles returns only the
   // already-expanded prefix (a fresh iceberg bind stops at two files).
-  std::vector<duckdb::OpenFileInfo> files;
+  irs::TrackedVector<duckdb::OpenFileInfo> files;
   for (const auto& file : list.Files()) {
     files.push_back(file);
   }

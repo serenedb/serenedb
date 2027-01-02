@@ -456,8 +456,8 @@ bool IPCFileStreamReader::TryIndexStream() {
   }
   auto schema = allocator.Allocate(schema_size);
   std::memcpy(schema.get(), header, schema_size);
-  std::vector<ArrowIpcBlock> blocks;
-  std::vector<idx_t> lengths;
+  irs::TrackedVector<ArrowIpcBlock> blocks;
+  irs::TrackedVector<idx_t> lengths;
   bool counted = CanCountWithoutBodies() && !NeedsEndianSwap() && decoder;
   idx_t offset = schema_size;
   while (offset < file_size) {
@@ -860,13 +860,13 @@ bool IPCFileStreamReader::FetchBlocks(bool whole, bool without_waiting) {
   // none
   fetched_blocks.clear();
   fetched_index = 0;
-  std::vector<FetchedBlock> fetched(count);
+  irs::TrackedVector<FetchedBlock> fetched(count);
   // Every column needs the whole body, which one read per run of blocks covers
   const bool projected =
     !whole && !skip_bodies && HasProjection() && !NeedsEndianSwap() &&
     projected_columns.size() < static_cast<idx_t>(GetBaseSchema()->n_children);
-  std::vector<idx_t> whole_blocks;
-  std::vector<idx_t> ranged_blocks;
+  irs::TrackedVector<idx_t> whole_blocks;
+  irs::TrackedVector<idx_t> ranged_blocks;
   const auto min_ranged_body =
     remote ? kRemoteMinBodyBytesForRanges : kMinBodyBytesForRanges;
   for (idx_t i = 0; i < count; i++) {
@@ -878,7 +878,7 @@ bool IPCFileStreamReader::FetchBlocks(bool whole, bool without_waiting) {
       whole_blocks.push_back(i);
     }
   }
-  std::vector<FileRead> reads;
+  irs::TrackedVector<FileRead> reads;
   PlanRuns(whole_blocks, skip_bodies, fetched, reads);
   // The header says where the projected buffers are, so it comes first
   if (rows) {
@@ -907,7 +907,7 @@ bool IPCFileStreamReader::FetchBlocks(bool whole, bool without_waiting) {
 void IPCFileStreamReader::PlanRuns(std::span<const idx_t> indexes,
                                    bool headers_only,
                                    std::span<FetchedBlock> fetched,
-                                   std::vector<FileRead>& reads) {
+                                   irs::TrackedVector<FileRead>& reads) {
   const auto gap = CoalesceGap();
   auto end_of = [&](const ArrowIpcBlock& block) {
     auto end = static_cast<idx_t>(block.offset) +
@@ -949,9 +949,9 @@ void IPCFileStreamReader::PlanRuns(std::span<const idx_t> indexes,
   }
 }
 
-void IPCFileStreamReader::PlanProjectedBlock(const ArrowIpcBlock& block,
-                                             FetchedBlock& fetched,
-                                             std::vector<FileRead>& reads) {
+void IPCFileStreamReader::PlanProjectedBlock(
+  const ArrowIpcBlock& block, FetchedBlock& fetched,
+  irs::TrackedVector<FileRead>& reads) {
   const auto metadata_size = static_cast<idx_t>(block.metadata_length);
   const auto body_size = static_cast<idx_t>(block.body_length);
   const auto block_start = static_cast<idx_t>(block.offset);

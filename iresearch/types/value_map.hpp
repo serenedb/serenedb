@@ -18,6 +18,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 
 namespace duckdb {
 
@@ -40,7 +41,7 @@ using value_set_t =
 
 template<typename T>
 using vector_of_value_map_t =
-  irs::containers::FlatHashMap<std::vector<Value>, T,
-                               absl::Hash<std::vector<Value>>, ValueEquality>;
+  irs::TrackedFlatHashMap<std::vector<Value>, T, absl::Hash<std::vector<Value>>,
+                          ValueEquality>;
 
 }  // namespace duckdb

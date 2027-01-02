@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 //======================================================================================================================
 // Allocator
@@ -513,7 +514,8 @@ class prepared_geometry : public geometry {
   // Get the distance between the nearest segments of this prepared geometry and
   // another prepared geometry
   bool try_get_distance(const prepared_geometry& other,
-                        std::vector<index_pair>& pairs, double& distance) const;
+                        irs::TrackedVector<index_pair>& pairs,
+                        double& distance) const;
 
   // Construct from existing geometry
   static void make(allocator& allocator, const geometry& geom,
@@ -581,9 +583,9 @@ int32_t get_max_surface_dimension(const geometry& geom, bool ignore_empty);
 
 bool get_centroid(const geometry& geom, vertex_xy& centroid);
 
-bool get_euclidean_distance(const geometry& lhs_geom, const geometry& rhs_geom,
-                            std::vector<prepared_geometry::index_pair>& pairs,
-                            double& result);
+bool get_euclidean_distance(
+  const geometry& lhs_geom, const geometry& rhs_geom,
+  irs::TrackedVector<prepared_geometry::index_pair>& pairs, double& result);
 
 // Flips vertices, by replacing the vertex arrays in each geometry with a newly
 // allocated array where the x and y coordinates are swapped.

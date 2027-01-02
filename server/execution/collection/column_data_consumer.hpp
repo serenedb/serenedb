@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/collection/column_data_collection_segment.hpp"
 #include "server/execution/collection/column_data_scan_states.hpp"
@@ -80,7 +81,7 @@ class ColumnDataConsumer {
   //! The number of chunk references
   idx_t chunk_count;
   //! The chunks (in order) to be scanned
-  std::vector<ChunkReference> chunk_references;
+  irs::TrackedVector<ChunkReference> chunk_references;
   //! Current index into "chunks"
   idx_t current_chunk_index;
   //! Chunks currently in progress

@@ -28,14 +28,15 @@
 #include "iresearch/formats/column/columns_writer.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/key_columns.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 
 namespace irs {
 
-std::vector<uint32_t> FlushOrder(std::span<const SortKey> spec,
-                                 ColWriter& columns, uint64_t rows) {
+TrackedVector<uint32_t> FlushOrder(std::span<const SortKey> spec,
+                                   ColWriter& columns, uint64_t rows) {
   std::vector<const ColumnWriter*> keys;
   std::vector<duckdb::LogicalType> types;
   std::vector<duckdb::OrderModifiers> modifiers;
@@ -70,7 +71,7 @@ std::vector<uint32_t> FlushOrder(std::span<const SortKey> spec,
     sort.Append(chunk);
     first += n;
   }
-  std::vector<uint32_t> new2old(rows);
+  TrackedVector<uint32_t> new2old(rows);
   KeyColumns::Sorter{sort}.Sort(0, rows, new2old.data());
   return new2old;
 }
@@ -101,7 +102,7 @@ void DocOrder::MaskRows(DocumentMaskBuilder& mask, uint32_t from,
   }
 }
 
-DocOrder MakeDocOrder(std::vector<uint32_t> new2old) {
+DocOrder MakeDocOrder(TrackedVector<uint32_t> new2old) {
   DocOrder order;
   if (absl::c_is_sorted(new2old)) {
     return order;

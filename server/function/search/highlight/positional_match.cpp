@@ -46,7 +46,8 @@ class PhraseMatch final : public PositionalMatch {
     _matcher.Finish();
   }
 
-  void Append(size_t limit, std::vector<irs::offsets::Range>& hits) final {
+  void Append(size_t limit,
+              irs::TrackedVector<irs::offsets::Range>& hits) final {
     if (absl::c_any_of(_parts,
                        [](const auto& part) { return part.DocFreq() == 0; })) {
       return;
@@ -77,7 +78,7 @@ class NGramMatch final : public PositionalMatch {
     }
   }
 
-  void Append(size_t, std::vector<irs::offsets::Range>& hits) final {
+  void Append(size_t, irs::TrackedVector<irs::offsets::Range>& hits) final {
     size_t found = 0;
     for (size_t i = 0; i != _parts.size(); ++i) {
       _parts[i].reset();

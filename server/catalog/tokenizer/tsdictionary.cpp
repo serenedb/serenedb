@@ -104,7 +104,7 @@ uint32_t ParseKeepMark(std::string_view item) {
   if (item.size() > 2 && (item[0] == 'U' || item[0] == 'u') && item[1] == '+') {
     mark = irs::ParseNumber<uint32_t>(item.substr(2), 16).value_or(0);
   } else {
-    std::vector<uint32_t> chars;
+    irs::TrackedVector<uint32_t> chars;
     irs::utf8_utils::DecodeReplacing(item, chars);
     if (chars.size() == 1) {
       mark = chars[0];

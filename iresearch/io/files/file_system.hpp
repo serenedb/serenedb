@@ -32,6 +32,7 @@
 #include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 
 #undef CreateDirectory
@@ -587,15 +588,15 @@ class FileSystem {
   //! Whether there is a glob in the string
   static bool HasGlob(std::string_view path);
   //! Runs a glob on the file system, returning a list of matching files
-  virtual std::vector<OpenFileInfo> Glob(const std::string& path,
-                                         FileOpener* opener = nullptr);
+  virtual irs::TrackedVector<OpenFileInfo> Glob(const std::string& path,
+                                                FileOpener* opener = nullptr);
   std::unique_ptr<MultiFileList> Glob(const std::string& path,
                                       const FileGlobInput& input,
                                       optional_ptr<FileOpener> opener);
   std::unique_ptr<MultiFileList> GlobFileList(
     const std::string& path,
     const FileGlobInput& input = FileGlobOptions::DISALLOW_EMPTY);
-  std::vector<OpenFileInfo> GlobFiles(
+  irs::TrackedVector<OpenFileInfo> GlobFiles(
     const std::string& pattern,
     const FileGlobInput& input = FileGlobOptions::DISALLOW_EMPTY);
 

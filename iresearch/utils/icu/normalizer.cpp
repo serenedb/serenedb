@@ -38,6 +38,7 @@
 #include "iresearch/utils/icu/text_tables.hpp"
 #include "iresearch/utils/icu/utf8_character_utils.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb::text {
 
@@ -545,7 +546,7 @@ IRS_NO_INLINE Normality CheckSegments(NormalizationForm form,
 }  // namespace
 
 void Normalizer::Normalize(NormalizationForm form, const uint32_t* input,
-                           size_t size, std::vector<uint32_t>& output) {
+                           size_t size, irs::TrackedVector<uint32_t>& output) {
   auto& data = GetData();
   const auto mode = static_cast<size_t>(form);
   output.clear();
@@ -574,7 +575,8 @@ void Normalizer::Normalize(NormalizationForm form, const uint32_t* input,
 }
 
 bool Normalizer::IsNormalized(NormalizationForm form, const uint32_t* input,
-                              size_t size, std::vector<uint32_t>& scratch) {
+                              size_t size,
+                              irs::TrackedVector<uint32_t>& scratch) {
   bool ascii = form != NormalizationForm::NFKC_CF;
   for (size_t i = 0; ascii && i < size; i++) {
     ascii = input[i] < 0x80;
@@ -632,7 +634,7 @@ bool Normalizer::IsCanonicallyOrdered(std::span<const uint32_t> text) {
 }
 
 void Normalizer::DecomposeHangul(std::span<const uint32_t> text,
-                                 std::vector<uint32_t>& output) {
+                                 irs::TrackedVector<uint32_t>& output) {
   output.clear();
   output.reserve(text.size() + 2);
   for (const auto c : text) {
@@ -659,7 +661,7 @@ bool Normalizer::IsNonspacingMark(uint32_t c) {
   return RangesContain(nonspacing_marks, nonspacing_marks_count, c);
 }
 
-void Normalizer::RemoveNonspacingMarks(std::vector<uint32_t>& text,
+void Normalizer::RemoveNonspacingMarks(irs::TrackedVector<uint32_t>& text,
                                        std::span<const uint32_t> keep) {
   std::erase_if(text, [&](uint32_t c) {
     return IsNonspacingMark(c) && !absl::c_binary_search(keep, c);

@@ -34,6 +34,7 @@
 #include "iresearch/index/files.hpp"
 #include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 
@@ -43,7 +44,7 @@ inline constexpr std::string_view kSegExt = "seg";
 
 struct SegmentMeta {
   std::vector<ColumnMeta> columns;
-  std::vector<uint64_t> row_group_starts;
+  TrackedVector<uint64_t> row_group_starts;
   term_dict::TermsMeta terms;
   std::vector<NormColumnSpec> norms;
   std::vector<HnswEntry> hnsw;

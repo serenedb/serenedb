@@ -20,8 +20,9 @@
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 
 struct cmark_syntax_extension;
@@ -140,12 +141,12 @@ MarkdownStats CalculateStats(std::string_view markdown_str, bool exact = false);
 void CheckContentMode(std::string_view content_mode);
 
 // Parse document into sections
-std::vector<MarkdownSection> ParseSections(
+irs::TrackedVector<MarkdownSection> ParseSections(
   std::string_view markdown_str, int32_t min_level = 1, int32_t max_level = 6,
   bool include_content = true, std::string_view content_mode = "minimal",
   idx_t max_content_length = 0);
 
-using SectionIdCounts = irs::containers::FlatHashMap<std::string, int32_t>;
+using SectionIdCounts = irs::TrackedFlatHashMap<std::string, int32_t>;
 
 // The GitHub anchor of a heading: its slug, suffixed -1, -2, ... when an
 // earlier heading of the same document already took it
@@ -185,8 +186,8 @@ struct MarkdownBlock {
 // (bold/italic/code/link/text at level+1); a block whose inline content is a
 // single plain-text run keeps that text in `content` (per the md_blocks spec's
 // content rules).
-std::vector<MarkdownBlock> ParseBlocks(std::string_view markdown_str,
-                                       bool with_frontmatter = true);
+irs::TrackedVector<MarkdownBlock> ParseBlocks(std::string_view markdown_str,
+                                              bool with_frontmatter = true);
 
 //===--------------------------------------------------------------------===//
 // Content Extraction
@@ -235,41 +236,42 @@ struct MarkdownTable {
   std::vector<std::string> headers;  // Table headers
   std::vector<std::string>
     alignments;  // Column alignments (none, left, right, center)
-  std::vector<std::vector<std::string>> rows;  // Table data rows
+  irs::TrackedVector<std::vector<std::string>> rows;  // Table data rows
   idx_t line_number;
   idx_t num_columns;
   idx_t num_rows;
 };
 
 // Extract code blocks
-std::vector<CodeBlock> ExtractCodeBlocks(
+irs::TrackedVector<CodeBlock> ExtractCodeBlocks(
   std::string_view markdown_str, const std::string& language_filter = "");
 
 // Extract sections using cmark-gfm AST (replacement for regex-based
 // ParseSections)
-std::vector<MarkdownSection> ExtractSections(
+irs::TrackedVector<MarkdownSection> ExtractSections(
   std::string_view markdown_str, int32_t min_level = 1, int32_t max_level = 6,
   bool include_content = true, std::string_view content_mode = "minimal",
   idx_t max_content_length = 0);
 
 // Extract links
-std::vector<MarkdownLink> ExtractLinks(std::string_view markdown_str);
+irs::TrackedVector<MarkdownLink> ExtractLinks(std::string_view markdown_str);
 
 // Extract images
-std::vector<MarkdownImage> ExtractImages(std::string_view markdown_str);
+irs::TrackedVector<MarkdownImage> ExtractImages(std::string_view markdown_str);
 
 // Extract Obsidian/wiki-style links: [[target]], [[target|alias]],
 // [[target#heading]],
 // [[target^block]], and embeds ![[...]]. Linear scan, line-by-line (no
 // std::regex).
-std::vector<MarkdownWikilink> ExtractWikilinks(std::string_view markdown_str);
+irs::TrackedVector<MarkdownWikilink> ExtractWikilinks(
+  std::string_view markdown_str);
 
 // Extract inline #tags (including #nested/tags), skipping fenced code blocks
 // and inline code.
-std::vector<MarkdownTag> ExtractTags(std::string_view markdown_str);
+irs::TrackedVector<MarkdownTag> ExtractTags(std::string_view markdown_str);
 
 // Extract tables
-std::vector<MarkdownTable> ExtractTables(std::string_view markdown_str);
+irs::TrackedVector<MarkdownTable> ExtractTables(std::string_view markdown_str);
 
 //===--------------------------------------------------------------------===//
 // Utility Functions
@@ -318,16 +320,17 @@ void AppendTableRow(std::string& out, std::span<const std::string> cells,
                     const ByteSet& specials);
 void AppendTableSeparator(std::string& out, idx_t columns,
                           std::span<const std::string> alignments);
-std::string TableToMarkdown(const std::vector<std::string>& headers,
-                            const std::vector<std::vector<std::string>>& rows,
-                            const std::vector<std::string>& alignments);
+std::string TableToMarkdown(
+  const std::vector<std::string>& headers,
+  const irs::TrackedVector<std::vector<std::string>>& rows,
+  const std::vector<std::string>& alignments);
 
 constexpr std::string_view kTableMarkdown = "markdown";
 constexpr std::string_view kTableAlignment = "alignment";
 
 void RestoreTableFormatting(std::string_view markdown,
                             std::vector<std::string>& headers,
-                            std::vector<std::vector<std::string>>& rows,
+                            irs::TrackedVector<std::vector<std::string>>& rows,
                             std::vector<std::string>& alignments);
 
 struct CmarkExtensions {

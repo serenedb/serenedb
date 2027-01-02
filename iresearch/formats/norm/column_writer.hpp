@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 
 namespace irs {
@@ -78,7 +79,7 @@ struct NormRegionMeta {
 
 struct NormColumnMeta {
   uint64_t row_count = 0;
-  std::vector<NormRegionMeta> regions;
+  TrackedVector<NormRegionMeta> regions;
 };
 
 struct NormColumnSpec {
@@ -156,13 +157,13 @@ class NormColumnWriter final {
   uint32_t _row_group_size;
   bool _open_region = false;
   NormColumnMeta _meta;
-  std::vector<uint32_t> _values;
+  TrackedVector<uint32_t> _values;
   NormRegionMeta _region;
-  std::vector<uint32_t> _bases;
-  std::vector<uint32_t> _direct;
-  std::vector<uint32_t> _overflow_rows;
-  std::vector<uint32_t> _overflow_values;
-  std::vector<byte_type> _staging;
+  TrackedVector<uint32_t> _bases;
+  TrackedVector<uint32_t> _direct;
+  TrackedVector<uint32_t> _overflow_rows;
+  TrackedVector<uint32_t> _overflow_values;
+  TrackedVector<byte_type> _staging;
 };
 
 }  // namespace irs

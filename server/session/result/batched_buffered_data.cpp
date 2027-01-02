@@ -16,6 +16,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "server/execution/pipeline/executor.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/result/query_result.hpp"
@@ -144,7 +145,7 @@ void BatchedBufferedData::UnblockSinks() {
 }
 
 void BatchedBufferedData::MoveCompletedBatches(absl::MutexLock& lock) {
-  std::stack<idx_t> to_remove;
+  std::stack<idx_t, irs::TrackedDeque<idx_t>> to_remove;
   for (auto& it : buffer) {
     auto batch_index = it.first;
     auto& in_progress_batch = it.second;

@@ -28,7 +28,6 @@
 #include <cstring>
 #include <span>
 #include <type_traits>
-#include <vector>
 
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/basic_types.hpp"
@@ -39,6 +38,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
 
 namespace irs::analysis::classify {
@@ -492,6 +492,6 @@ IRS_FORCE_INLINE void ForEachRun(const byte_type* data, size_t size,
 }
 
 size_t BuildUtf8CpBounds(const byte_type* data, size_t size, bool valid_utf8,
-                         std::vector<uint32_t>& out);
+                         TrackedVector<uint32_t>& out);
 
 }  // namespace irs::analysis::classify

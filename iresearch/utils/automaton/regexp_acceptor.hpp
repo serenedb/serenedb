@@ -34,8 +34,8 @@
 #include "iresearch/utils/automaton/ranged_automaton.hpp"
 #include "iresearch/utils/automaton/regexp_pattern.hpp"
 #include "iresearch/utils/bits/byte_set.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "re2/prog.h"
 
@@ -169,7 +169,7 @@ class RegexpAcceptor : public RangedAutomaton<RegexpRow> {
   KeyBytes _bytes;
   std::string _error;
 
-  mutable containers::FlatHashMap<std::string_view, Row*> _rows;
+  mutable TrackedFlatHashMap<std::string_view, Row*> _rows;
   mutable std::vector<Known> _known;
   mutable std::vector<Steps> _steps;
   mutable std::pair<const Row*, uint32_t> _collected;

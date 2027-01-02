@@ -26,6 +26,7 @@
 
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 
 namespace sdb::connector {
@@ -58,7 +59,8 @@ void SortByBatch(duckdb::ClientContext& context, const RowBatches& batches,
   if (absl::c_is_sorted(batches.Parts(), by_batch)) {
     return;
   }
-  std::vector<BatchPart> parts{batches.Parts().begin(), batches.Parts().end()};
+  irs::TrackedVector<BatchPart> parts{batches.Parts().begin(),
+                                      batches.Parts().end()};
   absl::c_sort(parts, by_batch);
   duckdb::ColumnDataCollection sorted{context, rows.Types()};
   duckdb::ColumnDataScanState scan;

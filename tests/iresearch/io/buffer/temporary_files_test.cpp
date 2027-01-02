@@ -33,10 +33,12 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/io/buffer/block_allocator.hpp"
 #include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/io/buffer/standard_manager.hpp"
 #include "iresearch/io/buffer/temporary_compression.hpp"
 #include "iresearch/io/buffer/temporary_file_information.hpp"
+#include "iresearch/io/buffer/temporary_file_manager.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/memory_file_system.hpp"
 #include "iresearch/runtime/client_context.hpp"
@@ -122,6 +124,35 @@ TEST_F(TemporaryFilesTest, CompressedBlockWritesOnlyItsCompressedBytes) {
     }
   }
   EXPECT_GT(compressed_blocks, 0U);
+}
+
+TEST_F(TemporaryFilesTest, ASpillCanRetryWithoutCompression) {
+  constexpr auto size = duckdb::DEFAULT_BLOCK_ALLOC_SIZE;
+  std::atomic<duckdb::idx_t> used = 0;
+  duckdb::TemporaryFileManager files{test_dir().string(), used, "retry_"};
+  files.SetMaxSwapSpace(size);
+  duckdb::FileBuffer buffer{duckdb::BlockAllocator::Get(),
+                            duckdb::FileBufferType::MANAGED_BUFFER, size, 0};
+  std::memset(buffer.InternalBuffer(), 42, size);
+  const auto write = [&] {
+    return files.WriteTemporaryBuffer({}, duckdb::MemoryTag::IN_MEMORY_TABLE, 1,
+                                      buffer, size);
+  };
+  {
+    const tests::MemoryLimit limit{0};
+    EXPECT_THROW(write(), irs::OutOfMemory);
+    EXPECT_FALSE(files.HasTemporaryBuffer(1));
+    EXPECT_EQ(0, used.load());
+  }
+  {
+    const tests::MemoryLimit limit{duckdb::TEMPORARY_BUFFER_SIZE_GRANULARITY};
+    ASSERT_EQ(size, write());
+    EXPECT_EQ(size, used.load());
+  }
+  const auto read = files.ReadTemporaryBuffer({}, 1, nullptr, nullptr, false);
+  EXPECT_EQ(0,
+            std::memcmp(buffer.InternalBuffer(), read->InternalBuffer(), size));
+  EXPECT_EQ(0, used.load());
 }
 
 TEST_F(TemporaryFilesTest, CompactedMemoryFileSpillsOnlyItsBytes) {

@@ -37,6 +37,7 @@
 #include "iresearch/utils/distance/vector_kernels.hpp"
 #include "iresearch/utils/math/blas.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
 
 namespace irs {
@@ -44,11 +45,11 @@ namespace {
 
 constexpr float kSplitEps = 1.f / 1024.f;
 
-std::vector<float> Subsample(const float* x, size_t n, size_t d, size_t keep,
-                             int32_t seed) {
-  std::vector<int32_t> perm(n);
+TrackedVector<float> Subsample(const float* x, size_t n, size_t d, size_t keep,
+                               int32_t seed) {
+  TrackedVector<int32_t> perm(n);
   RandomPermutation(perm, seed);
-  std::vector<float> out(keep * d);
+  TrackedVector<float> out(keep * d);
   for (size_t i = 0; i < keep; ++i) {
     std::memcpy(out.data() + i * d, x + static_cast<size_t>(perm[i]) * d,
                 d * sizeof(float));
@@ -173,8 +174,8 @@ double Chi2Quantile(int p, double alpha) {
   return p * t * t * t;
 }
 
-std::vector<float> AdThresholds(int d, double epsilon) {
-  std::vector<float> coeff(d + 1);
+TrackedVector<float> AdThresholds(int d, double epsilon) {
+  TrackedVector<float> coeff(d + 1);
   for (int p = 1; p <= d; p++) {
     coeff[p] = static_cast<float>(Chi2Quantile(p, 1.0 - epsilon) / d);
   }
@@ -237,8 +238,8 @@ IRS_FORCE_INLINE float BlockL2(const float* x, const float* y, int n) noexcept {
 }
 
 struct BlockLayout {
-  std::vector<int> dims;
-  std::vector<int> ends;
+  TrackedVector<int> dims;
+  TrackedVector<int> ends;
 };
 
 BlockLayout MakeBlockLayout(int d, int d_prime, int block) {
@@ -270,11 +271,11 @@ constexpr int kXBatch = 4096;
 constexpr int kYBatch = 1024;
 
 struct AssignScratch {
-  std::vector<float> y_trail;
-  std::vector<float> y_pdx;
-  std::vector<float> x_norms;
-  std::vector<float> y_norms;
-  std::vector<float> partial_ip;
+  TrackedVector<float> y_trail;
+  TrackedVector<float> y_pdx;
+  TrackedVector<float> x_norms;
+  TrackedVector<float> y_norms;
+  TrackedVector<float> partial_ip;
 };
 
 struct PairCounts {
@@ -400,10 +401,10 @@ int AdaptDPrime(int d, int d_prime, PairCounts counts) {
 
 }  // namespace
 
-std::vector<float> TrainLloyd(const float* x, size_t n, size_t d, size_t k,
-                              const KMeansParams& params) {
+TrackedVector<float> TrainLloyd(const float* x, size_t n, size_t d, size_t k,
+                                const KMeansParams& params) {
   SDB_ASSERT(n >= k);
-  std::vector<float> sampled;
+  TrackedVector<float> sampled;
   if (n > k * params.max_points_per_centroid) {
     const size_t keep = k * params.max_points_per_centroid;
     sampled = Subsample(x, n, d, keep, params.seed);
@@ -413,15 +414,15 @@ std::vector<float> TrainLloyd(const float* x, size_t n, size_t d, size_t k,
   if (n == k) {
     return {x, x + d * k};
   }
-  std::vector<int64_t> assign(n);
-  std::vector<float> dis(n);
-  std::vector<float> hassign(k);
+  TrackedVector<int64_t> assign(n);
+  TrackedVector<float> dis(n);
+  TrackedVector<float> hassign(k);
   const bool lower_is_better = !params.inner_product;
   float best_obj = lower_is_better ? HUGE_VALF : -HUGE_VALF;
-  std::vector<float> best_centroids;
-  std::vector<float> centroids(d * k);
+  TrackedVector<float> best_centroids;
+  TrackedVector<float> centroids(d * k);
   const auto seed = static_cast<uint64_t>(params.seed);
-  std::vector<int32_t> perm(n);
+  TrackedVector<int32_t> perm(n);
   for (uint32_t redo = 0; redo < params.nredo; redo++) {
     RandomPermutation(
       perm,
@@ -475,13 +476,13 @@ std::vector<float> TrainLloyd(const float* x, size_t n, size_t d, size_t k,
   return centroids;
 }
 
-std::vector<float> TrainSuperKMeans(const float* x, size_t n_in, size_t d_in,
-                                    size_t k_in, const KMeansParams& params,
-                                    const float* rotation) {
+TrackedVector<float> TrainSuperKMeans(const float* x, size_t n_in, size_t d_in,
+                                      size_t k_in, const KMeansParams& params,
+                                      const float* rotation) {
   SDB_ASSERT(n_in >= k_in);
   const auto d = static_cast<int>(d_in);
   const auto k = static_cast<int>(k_in);
-  std::vector<float> sampled;
+  TrackedVector<float> sampled;
   if (n_in > k_in * params.max_points_per_centroid) {
     const size_t keep = k_in * params.max_points_per_centroid;
     sampled = Subsample(x, n_in, d_in, keep, params.seed);
@@ -489,16 +490,16 @@ std::vector<float> TrainSuperKMeans(const float* x, size_t n_in, size_t d_in,
     n_in = keep;
   }
   const auto n = static_cast<int>(n_in);
-  const std::vector<float> made =
-    rotation ? std::vector<float>{}
+  const TrackedVector<float> made =
+    rotation ? TrackedVector<float>{}
              : MakeRotation(d_in, static_cast<uint32_t>(params.seed));
   const float* r = rotation ? rotation : made.data();
-  std::vector<float> xt(n_in * d_in);
+  TrackedVector<float> xt(n_in * d_in);
   ApplyRotation(r, d_in, n_in, x, xt.data());
   containers::FreeMemory(sampled);
-  std::vector<float> yt(k_in * d_in);
+  TrackedVector<float> yt(k_in * d_in);
   {
-    std::vector<int32_t> perm(n_in);
+    TrackedVector<int32_t> perm(n_in);
     RandomPermutation(perm, static_cast<int64_t>(params.seed) + 1);
     for (int j = 0; j < k; ++j) {
       std::memcpy(yt.data() + static_cast<size_t>(j) * d,
@@ -514,11 +515,11 @@ std::vector<float> TrainSuperKMeans(const float* x, size_t n_in, size_t d_in,
   d_prime = std::min(d_prime, d / 2);
   const auto ad_coeff =
     AdThresholds(d, static_cast<double>(kAdEpsilonFactor) / d);
-  std::vector<int32_t> assignments(n_in, 0);
-  std::vector<float> best(n_in, std::numeric_limits<float>::max());
-  std::vector<float> hassign(k_in);
-  std::vector<int64_t> labels(n_in);
-  std::vector<float> distances(n_in);
+  TrackedVector<int32_t> assignments(n_in, 0);
+  TrackedVector<float> best(n_in, std::numeric_limits<float>::max());
+  TrackedVector<float> hassign(k_in);
+  TrackedVector<int64_t> labels(n_in);
+  TrackedVector<float> distances(n_in);
   AssignScratch scratch;
   for (uint32_t iter = 0; iter < params.niter; ++iter) {
     PairCounts counts;
@@ -560,7 +561,7 @@ std::vector<float> TrainSuperKMeans(const float* x, size_t n_in, size_t d_in,
       d_prime = AdaptDPrime(d, d_prime, counts);
     }
   }
-  std::vector<float> centroids(k_in * d_in);
+  TrackedVector<float> centroids(k_in * d_in);
   ApplyRotationTransposed(r, d_in, k_in, yt.data(), centroids.data());
   return centroids;
 }

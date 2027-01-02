@@ -56,7 +56,7 @@ void SortedRuns::SortRun() {
   if (begin == end) {
     return;
   }
-  uint32_t* const order = _order.get() + begin;
+  uint32_t* const order = _order.data() + begin;
   if (!KeyColumns::Sorter{_keys}.Sort(begin, end, order)) {
     _keys.Reorder(begin, {order, end - begin});
   }
@@ -87,7 +87,7 @@ size_t SortedRuns::Merge(std::span<uint32_t> to) {
     if (next.count != 0) {
       const size_t count = std::min(next.count, room);
       std::copy_n(
-        _order.get() + _merging->source.Begin(next.input) + next.begin, count,
+        _order.data() + _merging->source.Begin(next.input) + next.begin, count,
         to.data() + size);
       next.begin += count;
       next.count -= count;

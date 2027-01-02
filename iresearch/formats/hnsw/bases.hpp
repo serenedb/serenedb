@@ -30,44 +30,45 @@
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
 struct HnswByteBasis {
-  std::vector<int8_t> codes;
-  std::vector<float> scales;
+  TrackedVector<int8_t> codes;
+  TrackedVector<float> scales;
 };
 
 class HnswBases {
  public:
-  using Basis = std::shared_ptr<const std::vector<float>>;
+  using Basis = std::shared_ptr<const TrackedVector<float>>;
   using ByteBasis = std::shared_ptr<const HnswByteBasis>;
 
   Basis Find(field_id field) const;
 
   Basis Publish(field_id field, Basis basis);
 
-  Basis Share(field_id field, std::vector<float> basis);
+  Basis Share(field_id field, TrackedVector<float> basis);
 
   ByteBasis Bytes(const Basis& basis);
 
  private:
   struct Narrowed {
-    std::weak_ptr<const std::vector<float>> basis;
+    std::weak_ptr<const TrackedVector<float>> basis;
     std::weak_ptr<const HnswByteBasis> bytes;
   };
 
   mutable absl::Mutex _mutex;
   containers::FlatHashMap<field_id, Basis> _published;
-  std::vector<std::weak_ptr<const std::vector<float>>> _loaded;
-  std::vector<Narrowed> _narrowed;
+  TrackedVector<std::weak_ptr<const TrackedVector<float>>> _loaded;
+  TrackedVector<Narrowed> _narrowed;
 };
 
 HnswBases::ByteBasis MakeByteBasis(std::span<const float> basis);
 
 struct PanoramaQuery {
-  std::vector<float> rotated;
-  std::vector<float> tails;
+  TrackedVector<float> rotated;
+  TrackedVector<float> tails;
 };
 
 class AnnQueryCache {
@@ -90,7 +91,7 @@ class AnnQueryCache {
   struct Entry {
     Basis basis;
     std::shared_ptr<PanoramaQuery> query;
-    std::vector<int16_t> narrow;
+    TrackedVector<int16_t> narrow;
     float unit = 0.f;
     std::atomic_uint32_t next{0};
     std::atomic_uint32_t done{0};
@@ -98,13 +99,13 @@ class AnnQueryCache {
   };
 
   struct SharedCodebook {
-    std::vector<byte_type> key;
+    TrackedVector<byte_type> key;
     std::shared_ptr<const QuantizerCodebook> codebook;
   };
 
   absl::Mutex _mutex;
-  std::vector<std::unique_ptr<Entry>> _entries;
-  std::vector<SharedCodebook> _codebooks;
+  TrackedVector<std::unique_ptr<Entry>> _entries;
+  TrackedVector<SharedCodebook> _codebooks;
 };
 
 std::shared_ptr<const PanoramaQuery> RotateQuery(

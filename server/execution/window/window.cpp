@@ -23,6 +23,7 @@
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/collection/tuple_data_collection.hpp"
@@ -188,7 +189,7 @@ class WindowHashGroup {
   const idx_t planned_blocks;
   //! The number of blocks in the group
   idx_t blocks = 0;
-  std::vector<idx_t> partition_begins;
+  irs::TrackedVector<idx_t> partition_begins;
   //! The partition boundary mask
   ValidityMask partition_mask;
   //! The order boundary mask (maps sort column END to mask)
@@ -469,12 +470,12 @@ class WindowGlobalSourceState : public GlobalSourceState {
   //! The hashed sort global source states for delayed sorting
   GlobalStatePtr hashed_source;
   //! The sorted hash groups
-  std::vector<WindowHashGroupPtr> window_hash_groups;
+  irs::TrackedVector<WindowHashGroupPtr> window_hash_groups;
   //! The total number of blocks to process;
   idx_t total_blocks = 0;
   idx_t total_rows = 0;
   //! The sorted list of (blocks, group_idx) pairs
-  std::vector<PartitionBlock> partition_blocks;
+  irs::TrackedVector<PartitionBlock> partition_blocks;
   std::vector<idx_t> open_groups;
   //! The number of started tasks
   std::atomic<idx_t> next_group;

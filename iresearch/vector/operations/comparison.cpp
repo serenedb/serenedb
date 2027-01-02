@@ -20,6 +20,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
@@ -382,7 +383,8 @@ static void StructComparator(const Vector& left, const Vector& right,
   // compare child vectors one by one
   // child results are written densely, then scattered back to the correct
   // output positions
-  auto child_result = std::make_unique_for_overwrite<int8_t[]>(remaining.count);
+  auto child_result =
+    irs::MakeTrackedArrayForOverwrite<int8_t>(remaining.count);
   for (idx_t child_idx = 0; child_idx < lchildren.size() && remaining.count > 0;
        child_idx++) {
     // children always compare with distinct semantics - a NULL child makes
@@ -408,7 +410,8 @@ static void UnionComparator(const Vector& left, const Vector& right,
   // compare child vectors one by one
   // child results are written densely, then scattered back to the correct
   // output positions
-  auto child_result = std::make_unique_for_overwrite<int8_t[]>(remaining.count);
+  auto child_result =
+    irs::MakeTrackedArrayForOverwrite<int8_t>(remaining.count);
   ValidityMask child_validity(remaining.count);
   const auto compare_child = [&](idx_t child_idx, auto is_current) {
     child_validity.SetAllValid(remaining.count);
@@ -486,7 +489,8 @@ static void ListOrArrayComparator(const Vector& left, const Vector& right,
   // iterate position-by-position through child elements of the list / array
   SelectionVector left_child_sel(remaining.count);
   SelectionVector right_child_sel(remaining.count);
-  auto child_result = std::make_unique_for_overwrite<int8_t[]>(remaining.count);
+  auto child_result =
+    irs::MakeTrackedArrayForOverwrite<int8_t>(remaining.count);
 
   for (idx_t index_in_list = 0; remaining.count > 0; index_in_list++) {
     // resolve the rows whose list ran out of elements, and compact the

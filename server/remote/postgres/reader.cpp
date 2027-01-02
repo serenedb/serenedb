@@ -37,6 +37,7 @@
 #include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -580,7 +581,7 @@ class KeyRows final : public catalog::RemoteRows {
 
   ResultDecoder _decoder;
   irs::pg::Result _result;
-  std::vector<Found> _found;
+  irs::TrackedVector<Found> _found;
   size_t _at = 0;
 };
 

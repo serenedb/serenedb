@@ -36,6 +36,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs::compression {
 namespace {
@@ -434,7 +435,7 @@ void EncodePlans(Method method, std::span<Plan> plans, Parallel parallel) {
              [&](size_t frame) { encode_frame(plan, frame); });
     return;
   }
-  std::vector<FrameRef> refs;
+  TrackedVector<FrameRef> refs;
   for (size_t p = 0; p != plans.size(); ++p) {
     irs::containers::ReserveMore(refs, plans[p].raws.size());
     for (size_t frame = 0; frame != plans[p].raws.size(); ++frame) {
@@ -490,8 +491,8 @@ Compressed Compress(Method method, bytes_view raw, uint32_t frame_bytes,
                            SplitFrames(raw, frame_bytes, visit);
                          });
   Compressed out;
-  out.slots = std::make_unique_for_overwrite<byte_type[]>(raw.size());
-  plan.slots = out.slots.get();
+  out.slots.resize(raw.size());
+  plan.slots = out.slots.data();
   EncodePlans(method, {&plan, 1}, parallel);
   out.frames = std::move(plan.frames);
   return out;
@@ -507,9 +508,8 @@ std::vector<Compressed> Compress(
   for (size_t i = 0; i != blobs; ++i) {
     auto& plan = plans.emplace_back(PlanFrames(
       method, frame_bytes, [&](FrameVisitor visit) { frames(i, visit); }));
-    out[i].slots =
-      std::make_unique_for_overwrite<byte_type[]>(plan.frames.raw_bytes);
-    plan.slots = out[i].slots.get();
+    out[i].slots.resize(plan.frames.raw_bytes);
+    plan.slots = out[i].slots.data();
   }
   EncodePlans(method, plans, parallel);
   for (size_t i = 0; i != blobs; ++i) {
@@ -583,11 +583,10 @@ void Decompress(const Frames& frames, bytes_view stored,
   Decompress(frames, 0, frames.sizes.size(), stored, raw, parallel);
 }
 
-std::unique_ptr<byte_type[]> Decompress(const Packed& packed,
-                                        Parallel parallel) {
+ScratchVector<byte_type> Decompress(const Packed& packed, Parallel parallel) {
   const auto size = packed.frames.raw_bytes;
-  auto raw = std::make_unique_for_overwrite<byte_type[]>(size);
-  Decompress(packed.frames, packed.stored, {raw.get(), size}, parallel);
+  ScratchVector<byte_type> raw(size);
+  Decompress(packed.frames, packed.stored, {raw.data(), size}, parallel);
   return raw;
 }
 
@@ -600,7 +599,7 @@ void WritePacked(duckdb::BinarySerializer& object, const Compressed& packed) {
   object.WritePropertyInParts(
     kPackedBytes.id, kPackedBytes.tag, StoredBytes(packed.frames),
     [&](auto put, auto) {
-      ForEachStored(packed.frames, packed.slots.get(),
+      ForEachStored(packed.frames, packed.slots.data(),
                     [&](bytes_view frame) { put(frame.data(), frame.size()); });
     });
 }
@@ -619,7 +618,7 @@ bool Pays(const Compressed& packed) {
 }
 
 void KeepPlain(Compressed& packed, FrameSource frames) {
-  auto* slot = packed.slots.get();
+  auto* slot = packed.slots.data();
   size_t frame = 0;
   frames([&](bytes_view in) {
     SDB_ASSERT(frame < packed.frames.sizes.size());
@@ -630,7 +629,7 @@ void KeepPlain(Compressed& packed, FrameSource frames) {
     ++frame;
   });
   SDB_ASSERT(frame == packed.frames.sizes.size());
-  SDB_ASSERT(slot == packed.slots.get() + packed.frames.raw_bytes);
+  SDB_ASSERT(slot == packed.slots.data() + packed.frames.raw_bytes);
   packed.frames.sizes.clear();
   packed.frames.raw_sizes.clear();
 }

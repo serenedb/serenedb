@@ -19,7 +19,7 @@
 namespace duckdb::manifest_list {
 
 void ReadChunk(DataChunk& chunk, int32_t table_format_version,
-               std::vector<IcebergManifestListEntry>& result) {
+               irs::TrackedVector<IcebergManifestListEntry>& result) {
   const auto start = result.size();
   result.resize(start + chunk.size());
   const auto manifests = std::span{result}.subspan(start);

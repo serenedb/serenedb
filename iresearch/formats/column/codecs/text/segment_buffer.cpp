@@ -20,8 +20,6 @@
 
 #include "iresearch/formats/column/codecs/text/segment_buffer.hpp"
 
-#include <absl/cleanup/cleanup.h>
-
 #include <algorithm>
 #include <cstring>
 #include <new>
@@ -36,17 +34,13 @@ constexpr size_t kMinCapacity = 64 * 1024;
 }  // namespace
 
 void SegmentBuffer::Grow(size_t need) {
-  const size_t previous = _reservation.Size();
-  const size_t capacity = std::max({need, 2 * previous, kMinCapacity});
-  _reservation.Resize(capacity);
-  absl::Cleanup rollback = [&] { _reservation.Resize(previous); };
+  const size_t capacity = std::max({need, 2 * _data.GetSize(), kMinCapacity});
+  auto data = _allocator.Allocate(capacity);
   SDB_IF_FAILURE("irs::SegmentBufferCannotAllocate") { throw std::bad_alloc{}; }
-  auto data = std::make_unique_for_overwrite<char[]>(capacity);
   if (_size != 0) {
     std::memcpy(data.get(), _data.get(), _size);
   }
   _data = std::move(data);
-  std::move(rollback).Cancel();
 }
 
 }  // namespace irs::codecs::text

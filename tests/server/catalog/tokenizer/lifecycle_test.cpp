@@ -107,7 +107,7 @@ TEST(TokenizerLifecycle, PooledInstancesStayEquivalent) {
     const auto before = idle_memory();
     first.reset();
     ASSERT_EQ(1u, pool->IdleCount());
-    EXPECT_EQ(before + raw->MemoryUsage(), idle_memory());
+    EXPECT_EQ(before + raw->UnaccountedMemory(), idle_memory());
 
     for (size_t round = 0; round < 3; ++round) {
       const auto borrowed = TokenizerPool::Acquire(pool, *conn.context);
@@ -146,7 +146,7 @@ TEST(TokenizerLifecycle, AnInstanceThePoolCannotChargeIsDropped) {
                    *conn.context),
       1);
     auto lease = TokenizerPool::Acquire(pool, *conn.context);
-    if (!lease->MemoryUsage()) {
+    if (!lease->UnaccountedMemory()) {
       continue;
     }
     const auto excess = root.Limit() - root.Used() + 1;
@@ -156,7 +156,7 @@ TEST(TokenizerLifecycle, AnInstanceThePoolCannotChargeIsDropped) {
     EXPECT_EQ(0u, pool->IdleCount());
     return;
   }
-  FAIL() << "no tokenizer reports its memory";
+  FAIL() << "no tokenizer needs an idle memory reservation";
 }
 
 TEST(TokenizerLifecycle, OnePoolPerDictionaryAcrossThreads) {

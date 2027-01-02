@@ -192,7 +192,7 @@ inline void WriteTag(Vector& entry, idx_t row,
 
 template<typename T, typename WRITE>
 inline void WriteStructList(Vector& list, idx_t row,
-                            const std::vector<T>& items, WRITE&& write) {
+                            const irs::TrackedVector<T>& items, WRITE&& write) {
   const auto offset = ListVector::AppendList(list, row, items.size());
   auto& entry = ListVector::GetChildMutable(list);
   for (idx_t i = 0; i < items.size(); i++) {

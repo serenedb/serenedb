@@ -118,7 +118,7 @@ struct JSONSource {
 
   const char* input = nullptr;
   const char* original = nullptr;
-  const std::vector<idx_t>* commas = nullptr;
+  const irs::TrackedVector<idx_t>* commas = nullptr;
   bool checked = false;
 };
 

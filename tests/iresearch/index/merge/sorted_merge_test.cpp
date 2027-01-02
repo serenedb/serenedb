@@ -650,7 +650,7 @@ TEST_F(SortedMergeTest, PartitionsBeyondTheRowsStartNoExpand) {
   for (size_t i = 0; i != map.size(); ++i) {
     SCOPED_TRACE(i);
     const auto first = static_cast<irs::doc_id_t>(i);
-    EXPECT_EQ((std::vector<irs::doc_id_t>{first, first + 2}),
+    EXPECT_EQ((irs::TrackedVector<irs::doc_id_t>{first, first + 2}),
               map[i].remap.id_map);
     EXPECT_EQ(irs::KeyOrder::kNotIsolated, order.IsolatedBegin(i));
   }

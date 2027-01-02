@@ -30,6 +30,8 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/vector/constant.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/table_columns.hpp"
 #include "server/catalog/transaction.hpp"
@@ -39,6 +41,24 @@
 
 namespace sdb::connector {
 namespace {
+
+uint64_t InlineBytes(const duckdb::DataChunk& rows) {
+  uint64_t bytes = 0;
+  for (const auto& column : rows.data) {
+    auto size = column.GetDataSize();
+    if (column.GetType().InternalType() == duckdb::PhysicalType::VARCHAR &&
+        column.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR &&
+        !duckdb::ConstantVector::IsNull(column)) {
+      const auto& text =
+        duckdb::ConstantVector::GetData<duckdb::string_t>(column)[0];
+      if (!text.IsInlined()) {
+        size = std::max(size, rows.size() * (sizeof(text) + text.GetSize()));
+      }
+    }
+    bytes += size;
+  }
+  return bytes;
+}
 
 SearchSinkWriter OpenWriter(duckdb::ClientContext& context,
                             const SearchSinkTable& table) {
@@ -82,7 +102,7 @@ void AddSegments(duckdb::ClientContext& context, const SearchSinkTable& table,
 }
 
 void NoteBatches(const SearchSinkWriter& writer,
-                 std::vector<PlacedBatch>& batches) {
+                 irs::TrackedVector<PlacedBatch>& batches) {
   if (writer.batches.Empty()) {
     return;
   }
@@ -130,14 +150,14 @@ void WriteOut(duckdb::ClientContext& context, SearchSinkTable& table,
 }
 
 void PlaceBatches(duckdb::ClientContext& context, const SearchSinkTable& table,
-                  std::vector<PlacedBatch> batches) {
+                  irs::TrackedVector<PlacedBatch> batches) {
   if (batches.empty()) {
     return;
   }
   absl::c_sort(batches, [](const PlacedBatch& lhs, const PlacedBatch& rhs) {
     return std::tie(lhs.batch, lhs.offset) < std::tie(rhs.batch, rhs.offset);
   });
-  std::vector<search::PlacedRows> rows;
+  irs::TrackedVector<search::PlacedRows> rows;
   rows.reserve(batches.size());
   for (const auto& batch : batches) {
     rows.push_back(batch.rows);
@@ -183,7 +203,7 @@ void SearchSinkRows::Append(duckdb::ClientContext& context,
   if (!_writer.sink) {
     auto& [buffered, batches, bytes] = _buffered;
     const auto count = rows.size() + (buffered ? buffered->Count() : 0);
-    const auto size = bytes + rows.GetDataSize();
+    const auto size = bytes + InlineBytes(rows);
     if (count <= STANDARD_VECTOR_SIZE && size <= table.buffer_bytes) {
       if (!buffered) {
         buffered = std::make_unique<duckdb::ColumnDataCollection>(
@@ -242,8 +262,8 @@ void FinishSearchSink(duckdb::ClientContext& context, SearchSinkTable& table) {
   if (pool.rows && beside_segments) {
     WriteOut(context, table, std::exchange(pool, {}));
   }
-  std::vector<SearchSinkWriter> sealed;
-  std::vector<PlacedBatch> batches;
+  irs::TrackedVector<SearchSinkWriter> sealed;
+  irs::TrackedVector<PlacedBatch> batches;
   {
     absl::MutexLock lock{&table.pool_mutex};
     sealed = std::exchange(table.sealed, {});

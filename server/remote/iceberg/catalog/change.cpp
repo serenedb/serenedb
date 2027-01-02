@@ -348,7 +348,7 @@ std::shared_ptr<IcebergPending> IcebergChange::NextPending(
 void IcebergChange::Truncate(duckdb::ClientContext& context) {
   auto pending = NextPending(context);
   auto base = pending->base->entries;
-  std::vector<duckdb::IcebergManifestListEntry*> manifests;
+  irs::TrackedVector<duckdb::IcebergManifestListEntry*> manifests;
   manifests.reserve(base.size());
   for (auto& manifest : base) {
     manifests.push_back(&manifest);

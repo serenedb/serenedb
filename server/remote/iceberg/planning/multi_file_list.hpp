@@ -32,7 +32,7 @@ struct IcebergMultiFileList : public MultiFileList {
   std::unique_ptr<MultiFileList> ComplexFilterPushdown(
     ClientContext& context, MultiFilePushdownInfo& info,
     std::span<const std::unique_ptr<Expression>> filters) const;
-  std::vector<OpenFileInfo> GetAllFiles() const override;
+  irs::TrackedVector<OpenFileInfo> GetAllFiles() const override;
   FileExpandResult GetExpandResult() const override {
     return FileExpandResult::MULTIPLE_FILES;
   }

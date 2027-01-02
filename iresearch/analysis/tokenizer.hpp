@@ -163,6 +163,8 @@ class Tokenizer {
 
   virtual size_t MemoryUsage() const noexcept { return 0; }
 
+  virtual size_t UnaccountedMemory() const noexcept { return MemoryUsage(); }
+
   virtual BlockTraits WantedBlockTraits() const noexcept { return {}; }
 
   virtual bool Fill(const duckdb::string_t& value, TokenSink& sink,

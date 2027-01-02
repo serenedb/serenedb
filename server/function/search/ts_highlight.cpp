@@ -35,6 +35,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/break_iterator.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/list.hpp"
@@ -76,8 +77,8 @@ struct TsHighlightBindData final : public duckdb::FunctionData {
 struct HighlightState {
   BreakIterator sentence_iter{BreakKind::SENTENCE, Locale{}, BreakUnits::UTF8};
   BreakIterator word_iter{BreakKind::WORD, Locale{}, BreakUnits::UTF8};
-  std::vector<highlight::DocToken> tokens;
-  std::vector<highlight::Passage> passages;
+  irs::TrackedVector<highlight::DocToken> tokens;
+  irs::TrackedVector<highlight::Passage> passages;
 };
 
 struct TsHighlightLocalState final : public duckdb::FunctionLocalState {
@@ -239,7 +240,7 @@ std::string_view DiscoverPrefix(std::string_view doc, BreakIterator& bi,
   return doc.substr(first_start, last_end - first_start);
 }
 
-void TokenizeSentence(std::vector<highlight::DocToken>& out,
+void TokenizeSentence(irs::TrackedVector<highlight::DocToken>& out,
                       BreakIterator& word_iter, std::string_view doc,
                       highlight::SentenceRange sentence, HitsView hits,
                       size_t hit_lo, size_t hit_hi) {
@@ -325,7 +326,7 @@ irs::offsets::Range WholeCharacters(std::string_view doc,
 
 std::span<const highlight::Passage> GetPassages(
   BreakIterator& sentence_iter, std::string_view doc, HitsView view,
-  size_t max_fragments, std::vector<highlight::Passage>& passages) {
+  size_t max_fragments, irs::TrackedVector<highlight::Passage>& passages) {
   passages.clear();
   if (view.empty()) {
     return {};

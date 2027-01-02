@@ -34,6 +34,7 @@
 #include "iresearch/utils/icu/normalizer.hpp"
 #include "iresearch/utils/icu/utf8_character_utils.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
@@ -54,8 +55,8 @@ std::string Normalize(std::string_view text, NormalizationForm form) {
 }
 
 std::string NormalizeCodePoints(std::string_view text, NormalizationForm form) {
-  std::vector<uint32_t> chars;
-  std::vector<uint32_t> normalized;
+  irs::TrackedVector<uint32_t> chars;
+  irs::TrackedVector<uint32_t> normalized;
   irs::utf8_utils::DecodeReplacing(text, chars);
   Normalizer::Normalize(form, chars.data(), chars.size(), normalized);
   std::string out;
@@ -355,8 +356,8 @@ TEST(normalize_utf8_test, canonical_order_of_marks) {
 }
 
 TEST(normalize_utf8_test, decomposes_only_hangul) {
-  std::vector<uint32_t> hangul;
-  std::vector<uint32_t> decomposed;
+  irs::TrackedVector<uint32_t> hangul;
+  irs::TrackedVector<uint32_t> decomposed;
   for (auto c = Normalizer::FIRST_HANGUL_SYLLABLE;
        c <= Normalizer::LAST_HANGUL_SYLLABLE; ++c) {
     Normalizer::DecomposeHangul({&c, 1}, hangul);
@@ -364,13 +365,14 @@ TEST(normalize_utf8_test, decomposes_only_hangul) {
     ASSERT_EQ(decomposed, hangul);
   }
   Normalizer::DecomposeHangul(std::vector<uint32_t>{0xE9, 0xAC01, 'a'}, hangul);
-  ASSERT_EQ((std::vector<uint32_t>{0xE9, 0x1100, 0x1161, 0x11A8, 'a'}), hangul);
+  ASSERT_EQ((irs::TrackedVector<uint32_t>{0xE9, 0x1100, 0x1161, 0x11A8, 'a'}),
+            hangul);
 }
 
 TEST(fold_utf8_test, matches_code_points_and_bound) {
   const auto reference = [](std::string_view text) {
-    std::vector<uint32_t> chars;
-    std::vector<uint32_t> folded;
+    irs::TrackedVector<uint32_t> chars;
+    irs::TrackedVector<uint32_t> folded;
     irs::utf8_utils::DecodeReplacing(text, chars);
     CaseMap::Fold(CaseFolding::DEFAULT, chars.data(), chars.size(), folded);
     std::string out;
@@ -461,7 +463,7 @@ TEST(normalize_utf8_test, clean_exactly_when_every_code_point_passes) {
 
 TEST(normalize_utf8_test, one_to_one_case_maps_keep_code_points_passing) {
   size_t failures = 0;
-  std::vector<uint32_t> folded;
+  irs::TrackedVector<uint32_t> folded;
   for (const auto form : {NormalizationForm::NFC, NormalizationForm::NFKC}) {
     for (uint32_t cp = 0; cp < 0x110000 && failures <= 20; ++cp) {
       if ((cp >= 0xD800 && cp <= 0xDFFF) || !Normalizer::IsInert(form, cp)) {
@@ -488,8 +490,8 @@ TEST(fold_utf8_test, random_mixes_match_code_points) {
     for (size_t i = 0; i < text.size();) {
       const auto run =
         irs::utf8_utils::ValidPrefixLength(text.data() + i, text.size() - i);
-      std::vector<uint32_t> chars;
-      std::vector<uint32_t> folded;
+      irs::TrackedVector<uint32_t> chars;
+      irs::TrackedVector<uint32_t> folded;
       irs::utf8_utils::DecodeReplacing(text.substr(i, run), chars);
       CaseMap::Fold(CaseFolding::DEFAULT, chars.data(), chars.size(), folded);
       irs::utf8_utils::FromUTF32(folded, out);

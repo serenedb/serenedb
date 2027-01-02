@@ -28,10 +28,10 @@ void ServerSideScanPlanProvider::StartDataManifestScan(
   }
 }
 
-std::vector<IcebergDeleteFileReference>
+irs::TrackedVector<IcebergDeleteFileReference>
 ServerSideScanPlanProvider::GetDeleteFiles(
   std::span<const idx_t> manifest_indexes) {
-  std::vector<IcebergDeleteFileReference> result;
+  irs::TrackedVector<IcebergDeleteFileReference> result;
   for (auto manifest_idx : manifest_indexes) {
     if (manifest_idx >= plan.delete_manifests.size()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),

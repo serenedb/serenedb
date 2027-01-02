@@ -54,11 +54,10 @@ std::optional<bool> ExistsIfSupported(FileSystem& fs, const std::string& path) {
 
 }  // namespace
 
-std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext& context,
-                                                   const Value& path_value,
-                                                   bool ignore_errors) {
+irs::TrackedVector<OpenFileInfo> MarkdownReader::GetFiles(
+  ClientContext& context, const Value& path_value, bool ignore_errors) {
   auto& fs = FileSystem::GetFileSystem(context);
-  std::vector<OpenFileInfo> result;
+  irs::TrackedVector<OpenFileInfo> result;
 
   // Helper lambda to handle individual file paths
   auto addDirectory = [&](const std::string& directory) {
@@ -126,7 +125,7 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext& context,
     }
   }
 
-  std::vector<OpenFileInfo> markdown_files;
+  irs::TrackedVector<OpenFileInfo> markdown_files;
 
   for (auto& file : result) {
     file.file_index = optional_idx();
@@ -160,10 +159,10 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext& context,
 // Glob File Handling
 //===--------------------------------------------------------------------===//
 
-std::vector<OpenFileInfo> MarkdownReader::GetGlobFiles(
+irs::TrackedVector<OpenFileInfo> MarkdownReader::GetGlobFiles(
   ClientContext& context, const std::string& pattern) {
   auto& fs = FileSystem::GetFileSystem(context);
-  std::vector<OpenFileInfo> result;
+  irs::TrackedVector<OpenFileInfo> result;
 
   // Don't bother if we can't identify a glob pattern
   if (!FileSystem::HasGlob(pattern)) {
@@ -225,9 +224,10 @@ MarkdownReader::MarkdownText MarkdownReader::ReadMarkdownFile(
 // Section Processing
 //===--------------------------------------------------------------------===//
 
-std::vector<markdown_utils::MarkdownSection> MarkdownReader::ProcessSections(
-  std::string_view content, const MarkdownReadOptions& options,
-  bool include_content) {
+irs::TrackedVector<markdown_utils::MarkdownSection>
+MarkdownReader::ProcessSections(std::string_view content,
+                                const MarkdownReadOptions& options,
+                                bool include_content) {
   // Calculate effective max_level based on max_depth
   // max_depth is relative to min_level (depth 1 = only min_level headings)
   int32_t effective_max_level =

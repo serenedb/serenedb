@@ -72,11 +72,14 @@ class NormalizingTokenizer final : public TypedTokenizer<NormalizingTokenizer>,
 
   std::tuple<Case, bool, bool> PrepareBatch(BlockTraits traits);
 
+  size_t UnaccountedMemory() const noexcept final {
+    return _norm_buf.capacity() + _decompose_buf.capacity();
+  }
+
   size_t MemoryUsage() const noexcept final {
-    return _norm_buf.capacity() + _decompose_buf.capacity() +
-           (_transform_buf.text.capacity() +
-            _transform_buf.scratch.capacity()) *
-             sizeof(uint32_t);
+    return UnaccountedMemory() + (_transform_buf.text.capacity() +
+                                  _transform_buf.scratch.capacity()) *
+                                   sizeof(uint32_t);
   }
 
   template<TokenLayout Layout, Case C, bool Accent, bool KnownAscii,

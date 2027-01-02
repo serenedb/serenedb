@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "iresearch/parallel/interrupt.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/size.hpp"
 #include "server/session/result/buffered_data.hpp"
@@ -66,7 +67,9 @@ class SimpleBufferedData : public BufferedData {
   std::queue<BlockedSink> blocked_sinks ABSL_GUARDED_BY(glock);
   //! The unread units, in arrival order. The buffer owns each unit until its
   //! pop
-  std::queue<std::unique_ptr<ResultUnit>> unread_units ABSL_GUARDED_BY(glock);
+  std::queue<std::unique_ptr<ResultUnit>,
+             irs::TrackedDeque<std::unique_ptr<ResultUnit>>>
+    unread_units ABSL_GUARDED_BY(glock);
   //! The bytes currently buffered
   std::atomic<idx_t> buffered_count;
 };

@@ -23,6 +23,8 @@
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -42,20 +44,21 @@ namespace {
 struct UnshreddedValue {
  public:
   UnshreddedValue(uint32_t value_index, uint32_t& target_value_index,
-                  std::vector<uint32_t>&& children = {})
+                  list_entry_t children)
     : source_value_index(value_index),
       target_value_index(target_value_index),
-      unshredded_children(std::move(children)) {}
+      unshredded_children(children) {}
 
  public:
   uint32_t source_value_index;
   uint32_t& target_value_index;
-  std::vector<uint32_t> unshredded_children;
+  list_entry_t unshredded_children;
+  optional_idx next;
 };
 
 struct DuckDBVariantShredding : public VariantShredding {
  public:
-  explicit DuckDBVariantShredding(idx_t count) : unshredded_values(count) {}
+  explicit DuckDBVariantShredding(idx_t count) : rows(count) {}
   ~DuckDBVariantShredding() override = default;
 
  public:
@@ -77,7 +80,27 @@ struct DuckDBVariantShredding : public VariantShredding {
  public:
   //! For each row of the variant, the value_index(es) of the values to write to
   //! the 'unshredded' Vector
-  std::vector<std::vector<UnshreddedValue>> unshredded_values;
+  struct Row {
+    optional_idx first;
+    optional_idx last;
+  };
+
+  void Append(idx_t row, uint32_t source, uint32_t& target,
+              list_entry_t children = {}) {
+    auto& chain = rows[row];
+    const auto index = unshredded_values.size();
+    unshredded_values.emplace_back(source, target, children);
+    if (chain.last.IsValid()) {
+      unshredded_values[chain.last.GetIndex()].next = index;
+    } else {
+      chain.first = index;
+    }
+    chain.last = index;
+  }
+
+  irs::TrackedVector<Row> rows;
+  irs::TrackedVector<UnshreddedValue> unshredded_values;
+  irs::TrackedVector<uint32_t> child_indices;
 };
 
 struct ChosenFields {
@@ -96,19 +119,25 @@ struct ChosenFields {
 
 struct UnshreddedSource {
   const UnifiedVariantVectorData& variant;
-  std::span<std::vector<UnshreddedValue>> rows;
+  const DuckDBVariantShredding& shredding;
   VariantEmitter<PlainVariantNode> emitter;
   VariantKeySorter key_sorter;
 
   bool Emit(idx_t row, VariantBuilder& builder) {
-    for (auto& value : rows[row]) {
+    const auto first = shredding.rows[row].first;
+    auto next = first;
+    while (next.IsValid()) {
+      const auto& value = shredding.unshredded_values[next.GetIndex()];
+      next = value.next;
       value.target_value_index = builder.LocalValue() + 1;
       const PlainVariantNode source(variant, row, value.source_value_index);
-      if (value.unshredded_children.empty()) {
+      const auto selected = value.unshredded_children;
+      if (selected.length == 0) {
         emitter.Emit(source, builder);
       } else {
         const ChosenFields fields{source.GetObjectChildren(),
-                                  value.unshredded_children};
+                                  std::span{shredding.child_indices}.subspan(
+                                    selected.offset, selected.length)};
         const auto keys = key_sorter.Sort(fields, 0);
         builder.EmitObject(
           keys.size(), [&](idx_t i) { return keys[i].key; },
@@ -117,27 +146,11 @@ struct UnshreddedSource {
           });
       }
     }
-    return rows[row].empty();
+    return !first.IsValid();
   }
 };
 
 }  // namespace
-
-static std::vector<uint32_t> UnshreddedObjectChildren(
-  PlainVariantNode object, const VariantShreddingState& shredding_state) {
-  const auto nested_data = object.GetNestedData();
-
-  std::vector<uint32_t> unshredded_children;
-  unshredded_children.reserve(nested_data.child_count);
-  for (uint32_t i = 0; i < nested_data.child_count; i++) {
-    const auto& key = object.GetChildKey(nested_data.children_idx + i);
-    if (shredding_state.shredded_fields.contains(key.AsView())) {
-      continue;
-    }
-    unshredded_children.emplace_back(i);
-  }
-  return unshredded_children;
-}
 
 //! ~~Write the unshredded values~~, also receiving the 'untyped_value_index'
 //! Vector to populate Marking the rows that are shredded in the shredding state
@@ -153,15 +166,14 @@ void DuckDBVariantShredding::AnalyzeVariantValues(
   }
 
   const auto keep = [&](uint32_t row, uint32_t value_index,
-                        uint32_t result_index, auto&&... children) {
+                        uint32_t result_index, list_entry_t children = {}) {
     if (!untyped_data) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Failed to shred variant value - untyped_value was not set but "
                 "inconsistent values were found"));
     }
-    unshredded_values[row].emplace_back(value_index, untyped_data[result_index],
-                                        std::move(children)...);
+    Append(row, value_index, untyped_data[result_index], children);
   };
   const bool is_object = shredding_state.type.id() == LogicalTypeId::STRUCT;
   for (idx_t i = 0; i < count; i++) {
@@ -179,9 +191,12 @@ void DuckDBVariantShredding::AnalyzeVariantValues(
         if (is_object) {
           //! When the type is OBJECT, all excess fields would still need to be
           //! written to the 'value'
-          auto children = UnshreddedObjectChildren(value, shredding_state);
-          if (!children.empty()) {
-            keep(row, value_index, result_index, std::move(children));
+          const auto offset = child_indices.size();
+          shredding_state.AppendUnshreddedChildren(value.GetObjectChildren(),
+                                                   child_indices);
+          if (child_indices.size() != offset) {
+            keep(row, value_index, result_index,
+                 list_entry_t{offset, child_indices.size() - offset});
             continue;
           }
         }
@@ -289,7 +304,7 @@ void VariantShredding::ShredVariantData(const Vector& input, Vector& output,
 
   //! Now we can write the unshredded values
   auto& unshredded = child_vectors[0];
-  UnshreddedSource source{variant, shredding.unshredded_values};
+  UnshreddedSource source{variant, shredding};
   BuildVariant(source, count, unshredded);
 
   if (input.GetVectorType() == VectorType::CONSTANT_VECTOR) {

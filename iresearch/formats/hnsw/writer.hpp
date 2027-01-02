@@ -33,6 +33,7 @@
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace irs {
 
@@ -62,13 +63,13 @@ class HnswWriter final {
   AnnInfo _info;
   HnswBases& _bases;
   HnswGraphWriter _graph;
-  std::vector<float> _vectors;
-  std::vector<float> _rotation;
-  std::vector<float> _norms;
-  std::vector<float> _tails;
-  bstring _codes;
+  TrackedVector<float> _vectors;
+  TrackedVector<float> _rotation;
+  TrackedVector<float> _norms;
+  TrackedVector<float> _tails;
+  TrackedVector<byte_type> _codes;
   std::unique_ptr<QuantizerWriter> _qw;
-  std::vector<float> _centroid;
+  TrackedVector<float> _centroid;
   uint32_t _d = 0;
   uint32_t _record_size = 0;
   uint64_t _rows = 0;

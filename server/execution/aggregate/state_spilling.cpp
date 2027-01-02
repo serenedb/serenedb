@@ -16,6 +16,7 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/aggregate/object.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
@@ -222,8 +223,8 @@ void AggregateStateSpilling::ImportStates(
   for (auto& state_layout : state_layouts) {
     max_state_size = std::max(max_state_size, state_layout.total_state_size);
   }
-  auto state_buffer = std::make_unique_for_overwrite<data_t[]>(
-    max_state_size * STANDARD_VECTOR_SIZE);
+  auto state_buffer = irs::MakeTrackedArrayForOverwrite<data_t>(
+    max_state_size * STANDARD_VECTOR_SIZE, Allocator::Get(context));
   Vector state_addresses(LogicalType::POINTER);
   auto state_address_data =
     FlatVector::GetDataMutable<data_ptr_t>(state_addresses);

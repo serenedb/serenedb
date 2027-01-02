@@ -18,7 +18,8 @@ WindowAggregateStates::WindowAggregateStates(ClientContext& client,
   : client(client),
     aggr(aggr),
     state_size(aggr.function.GetStateSize(aggr.GetFunctionData())),
-    allocator(BufferAllocator::Get(client)) {}
+    allocator(Allocator::Get(client)),
+    states(Allocator::Get(client)) {}
 
 void WindowAggregateStates::Initialize(idx_t count) {
   // Don't leak - every Initialize must be matched with a Destroy

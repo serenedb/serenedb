@@ -111,7 +111,7 @@ uint64_t LowerMask(uint64_t word) {
 }
 
 void Decode(const uint8_t* bytes, size_t begin, size_t end,
-            std::vector<uint32_t>& output) {
+            irs::TrackedVector<uint32_t>& output) {
   output.clear();
   while (begin < end) {
     output.push_back(irs::utf8_utils::DecodeReplacing(bytes, end, begin));

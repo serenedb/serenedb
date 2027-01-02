@@ -27,6 +27,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/order_type.hpp"
@@ -644,7 +645,7 @@ bool CreateSortKeyInternal(std::span<SortKeyVectorData> sort_key_data,
   // a) get the length of the final sorted key
   // b) allocate the sorted key and construct
   // we do all of this in a vectorized manner
-  absl::InlinedVector<idx_t, 1> lengths;
+  absl::InlinedVector<idx_t, 1, irs::TrackedAllocator<idx_t>> lengths;
   SortKeyLengthInfo key_lengths;
   for (auto& vector_data : sort_key_data) {
     if (const auto width =
@@ -660,7 +661,9 @@ bool CreateSortKeyInternal(std::span<SortKeyVectorData> sort_key_data,
                               key_lengths);
   }
   // allocate the empty sort keys
-  absl::FixedArray<data_ptr_t> cursors(row_count);
+  absl::FixedArray<data_ptr_t, absl::kFixedArrayUseDefault,
+                   irs::TrackedAllocator<data_ptr_t>>
+    cursors(row_count);
   PrepareSortData(result, key_lengths, cursors);
   // now construct the sort keys
   bool decodes_exactly = true;

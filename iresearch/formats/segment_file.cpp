@@ -121,7 +121,7 @@ void UnpackMeta(MetaName what, std::string_view meta, MetaReader read) {
       }
       const auto raw = compression::Decompress(packed);
       duckdb::InputFileReader unpacked{
-        std::span{reinterpret_cast<const duckdb::data_t*>(raw.get()),
+        std::span{reinterpret_cast<const duckdb::data_t*>(raw.data()),
                   static_cast<size_t>(packed.frames.raw_bytes)}};
       ReadMeta(unpacked, read, refuse);
     },

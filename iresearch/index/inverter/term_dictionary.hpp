@@ -28,9 +28,10 @@
 
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/noncopyable.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "iresearch/utils/string/term_view.hpp"
@@ -118,7 +119,7 @@ class TermDictionary : util::Noncopyable {
       return operator()(rhs, lhs);
     }
 
-    const std::vector<duckdb::string_t>* entries;
+    const TrackedVector<duckdb::string_t>* entries;
   };
 
   static size_t TableHash(uint32_t hash) noexcept {
@@ -163,8 +164,8 @@ class TermDictionary : util::Noncopyable {
                             static_cast<uint32_t>(size)};
   }
 
-  irs::containers::FlatHashSet<Ref, RefHashEq, RefHashEq> _map;
-  std::vector<duckdb::string_t> _entries;
+  TrackedFlatHashSet<Ref, RefHashEq, RefHashEq> _map;
+  TrackedVector<duckdb::string_t> _entries;
   duckdb::ArenaAllocator* _arena;
 };
 

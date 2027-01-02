@@ -74,7 +74,7 @@ class Raw {
             size_t{count} * sizeof(T)};
   }
 
-  void Append(uint32_t begin, uint32_t count, std::string& out) {
+  void Append(uint32_t begin, uint32_t count, TrackedString& out) {
     _values.Rows().ForEachPart(
       begin, size_t{begin} + count, [&](const auto* part, size_t take) {
         out.append(reinterpret_cast<const char*>(part), take * sizeof(T));
@@ -177,7 +177,7 @@ class Bitpacking {
   uint64_t Bytes() { return SteppedBytes<T>(_blocks, _values); }
 
   void Append(NumericFrameMeta& m, uint32_t begin, uint32_t count,
-              std::string& out) {
+              TrackedString& out) {
     AppendStepped<T>(_blocks, _values, m, begin, count, out);
   }
 

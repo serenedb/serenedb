@@ -35,6 +35,7 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/sort/key_bits.hpp"
@@ -184,9 +185,11 @@ class KeyColumns {
     Columns,
   };
 
-  KeyColumns(std::span<const duckdb::LogicalType> types,
-             std::span<const duckdb::OrderModifiers> modifiers, size_t capacity,
-             TextOwner owner);
+  KeyColumns(
+    std::span<const duckdb::LogicalType> types,
+    std::span<const duckdb::OrderModifiers> modifiers, size_t capacity,
+    TextOwner owner,
+    duckdb::Allocator& allocator = duckdb::Allocator::DefaultAllocator());
 
   KeyColumns(const KeyColumns&) = delete;
   KeyColumns& operator=(const KeyColumns&) = delete;
@@ -259,7 +262,8 @@ class KeyColumns {
 
  private:
   struct Column {
-    Column(const duckdb::LogicalType& type, duckdb::OrderModifiers modifiers);
+    Column(const duckdb::LogicalType& type, duckdb::OrderModifiers modifiers,
+           const duckdb::Allocator& allocator);
 
     KeyArrays::Source SourceOf(uint32_t part) const {
       if (is_text) {

@@ -324,6 +324,7 @@ add_library(
     utils/memory/default_allocator_test.cpp
     utils/memory/huge_page_allocator_test.cpp
     utils/memory/pointer_union_test.cpp
+    utils/memory/tracked_test.cpp
     utils/meta/down_cast_test.cpp
     utils/meta/registry_test.cpp
     utils/serializer/binary_serialization_test.cpp

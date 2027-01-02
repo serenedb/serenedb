@@ -25,6 +25,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -226,7 +227,7 @@ SinkFinalizeType PhysicalIEJoin::Finalize(
       (gstate.child == 0 && IsLeftOuterJoin(join_type))) {
     // for FULL/LEFT/RIGHT OUTER JOIN, initialize found_match to false for every
     // tuple
-    table.InitializeMatches();
+    table.InitializeMatches(Allocator::Get(client));
   }
 
   SinkFinalizeType res;
@@ -371,7 +372,7 @@ class IEJoinGlobalSourceState : public GlobalSourceState {
   //! P
   IEJoinColumn p;
   //! B at the start of every INNER task
-  std::vector<irs::DynamicBitset> b;
+  irs::TrackedVector<irs::DynamicBitset> b;
 
   // Join queue state
   idx_t l2_blocks = 0;
@@ -712,13 +713,13 @@ void IEJoinLocalSourceState::InitializeTask() {
       if (task->thread_idx < gsource.left_outers) {
         left_base = left_table.BlockStart(task->range.first);
 
-        left_matches = left_table.found_match.get() + left_base;
+        left_matches = left_table.found_match + left_base;
         outer_idx = 0;
         outer_count = left_table.BlockSize(task->range.first);
       } else {
         right_base = right_table.BlockStart(task->range.first);
 
-        right_matches = right_table.found_match.get() + right_base;
+        right_matches = right_table.found_match + right_base;
         outer_idx = 0;
         outer_count = right_table.BlockSize(task->range.first);
       }

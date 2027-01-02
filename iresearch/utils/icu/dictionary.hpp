@@ -22,9 +22,9 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
 #include "iresearch/utils/icu/data.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb::text {
 
@@ -76,9 +76,9 @@ class EngineText {
  private:
   size_t Find(int32_t position) const;
 
-  std::vector<uint32_t> chars;
-  std::vector<int32_t> native;
-  std::vector<size_t> bytes;
+  irs::TrackedVector<uint32_t> chars;
+  irs::TrackedVector<int32_t> native;
+  irs::TrackedVector<size_t> bytes;
   size_t count = 0;
   size_t limit = 0;
   size_t index = 0;
@@ -88,26 +88,26 @@ class DictionaryEngines {
  public:
   int32_t FindBreaks(EngineText& text, const BreakCategoryTrie& categories,
                      uint32_t dictionary_categories_start,
-                     std::vector<int32_t>& breaks);
+                     irs::TrackedVector<int32_t>& breaks);
 
  private:
   int32_t DivideSoutheastAsian(BreakDictionaryId id, EngineText& text,
                                int32_t range_start, int32_t range_end,
-                               std::vector<int32_t>& breaks);
+                               irs::TrackedVector<int32_t>& breaks);
   int32_t DivideCj(EngineText& text, int32_t range_start, int32_t range_end,
-                   std::vector<int32_t>& breaks);
+                   irs::TrackedVector<int32_t>& breaks);
 
-  std::vector<uint32_t> cj_chars;
-  std::vector<int32_t> cj_map;
-  std::vector<uint32_t> cj_normalized;
-  std::vector<int32_t> cj_normalized_map;
-  std::vector<uint32_t> cj_fragment;
-  std::vector<uint32_t> cj_fragment_normalized;
-  std::vector<uint32_t> cj_best;
-  std::vector<int32_t> cj_previous;
-  std::vector<int32_t> cj_values;
-  std::vector<int32_t> cj_lengths;
-  std::vector<int32_t> cj_boundaries;
+  irs::TrackedVector<uint32_t> cj_chars;
+  irs::TrackedVector<int32_t> cj_map;
+  irs::TrackedVector<uint32_t> cj_normalized;
+  irs::TrackedVector<int32_t> cj_normalized_map;
+  irs::TrackedVector<uint32_t> cj_fragment;
+  irs::TrackedVector<uint32_t> cj_fragment_normalized;
+  irs::TrackedVector<uint32_t> cj_best;
+  irs::TrackedVector<int32_t> cj_previous;
+  irs::TrackedVector<int32_t> cj_values;
+  irs::TrackedVector<int32_t> cj_lengths;
+  irs::TrackedVector<int32_t> cj_boundaries;
 };
 
 }  // namespace duckdb::text

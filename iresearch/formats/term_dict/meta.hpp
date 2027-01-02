@@ -33,6 +33,7 @@
 #include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
@@ -87,7 +88,7 @@ struct TermsMeta {
   uint32_t blocks = 0;
   uint32_t ordinal_bytes = 1;
   uint64_t first_page = 0;
-  std::vector<SpanningBlock> spans;
+  TrackedVector<SpanningBlock> spans;
   uint64_t blocks_end = 0;
   std::vector<FieldHead> fields;
 };

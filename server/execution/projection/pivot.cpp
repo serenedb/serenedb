@@ -15,6 +15,7 @@
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -100,7 +101,7 @@ OperatorResultType PhysicalPivot::Execute(ExecutionContext& context,
       }
     }
   };
-  std::vector<idx_t> offsets(pivot_count + 1, 0);
+  irs::TrackedVector<idx_t> offsets(pivot_count + 1, 0);
   visit([&](idx_t, idx_t pivot, idx_t) { ++offsets[pivot + 1]; });
   for (idx_t p = 0; p < pivot_count; ++p) {
     offsets[p + 1] += offsets[p];

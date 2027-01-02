@@ -23,6 +23,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/shell/state.hpp"
 
@@ -130,9 +131,9 @@ class ShellCopyFileSystem : public duckdb::FileSystem {
     return false;
   }
 
-  std::vector<duckdb::OpenFileInfo> Glob(const std::string& path,
-                                         duckdb::FileOpener* opener) override {
-    std::vector<duckdb::OpenFileInfo> result;
+  irs::TrackedVector<duckdb::OpenFileInfo> Glob(
+    const std::string& path, duckdb::FileOpener* opener) override {
+    irs::TrackedVector<duckdb::OpenFileInfo> result;
     if (CanHandleFile(path)) {
       result.emplace_back(path);
     }

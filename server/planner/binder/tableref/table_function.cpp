@@ -502,7 +502,8 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
       : std::vector<column_t>{};
   GetStatementProperties().parallel_unsafe |=
     absl::c_any_of(result.types, [&](const LogicalType& type) {
-      return BoundCastExpression::IsParallelUnsafe(context, this, type);
+      const auto cast = BoundCastExpression::CastToDomains(context, this, type);
+      return cast && cast->IsParallelUnsafe();
     });
   const bool is_value = RowIsValue(function, ref, result);
   auto shown =

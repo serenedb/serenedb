@@ -152,21 +152,6 @@ void ExternalThreadsSetting::OnSet(SettingCallbackInfo& info, Value& input) {
                            UBigIntValue::Get(input));
 }
 
-void ForceCompressionSetting::OnSet(SettingCallbackInfo&, Value& input) {
-  const auto& text = StringValue::Get(input);
-  if (absl::EqualsIgnoreCase(text, "none") ||
-      absl::EqualsIgnoreCase(text, "auto")) {
-    input = Value{"auto"};
-    return;
-  }
-  const auto type = SettingEnum<CompressionType>(Name, text);
-  if (type == CompressionType::COMPRESSION_CONSTANT ||
-      type == CompressionType::COMPRESSION_EMPTY) {
-    Settings::ThrowInvalid(
-      "auto / constant cannot be used for force_compression");
-  }
-}
-
 void WarningsAsErrorsSetting::OnSet(SettingCallbackInfo&, Value& input) {
   if (BooleanValue::Get(input) &&
       !irs::Runtime::Get().Logs().GetConfig().enabled) {

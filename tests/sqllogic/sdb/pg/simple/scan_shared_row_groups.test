@@ -1,0 +1,41 @@
+# A thread that is done takes over row groups of another one, also such that come
+# before those it has read.
+
+control substitution on
+
+statement ok
+CREATE TABLE shared_groups (d INTEGER, v INTEGER) WITH (compaction_interval = 0, row_group_size = 8192);
+
+statement ok
+SET threads = 1;
+
+statement ok
+INSERT INTO shared_groups
+SELECT CASE WHEN i < 400000 AND i // 1024 % 8 = 3 THEN 35 ELSE i // 1024 % 8 * 10 END, i % 1000
+FROM range(2000000) r(i);
+
+query
+SELECT count(*) AS rows, sum(v) AS total FROM shared_groups WHERE d = 35;
+----
+rows	total
+50176	25048704
+
+foreach threads 2 4 8
+
+statement ok
+SET threads = ${threads};
+
+loop i 0 40
+
+query
+SELECT count(*) AS rows, sum(v) AS total FROM shared_groups WHERE d = 35;
+----
+rows	total
+50176	25048704
+
+endloop
+
+endloop
+
+statement ok
+DROP TABLE shared_groups;

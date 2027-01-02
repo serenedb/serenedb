@@ -1,10 +1,11 @@
+control substitution on
+
+
+foreach compression default compact
+
 statement ok
-CREATE TABLE sparse_hits (id INT PRIMARY KEY, tag TEXT,
-                          body TEXT USING COMPRESSION uncompressed,
-                          note TEXT,
-                          kind TEXT USING COMPRESSION dict_lz4,
-                          n BIGINT)
-  WITH (compaction_interval = 0, row_group_size = 2048)
+CREATE TABLE sparse_hits (id INT PRIMARY KEY, tag TEXT, body TEXT, note TEXT, kind TEXT, n BIGINT)
+  WITH (compaction_interval = 0, row_group_size = 2048, compression = '${compression}')
 
 
 statement ok
@@ -93,3 +94,10 @@ id	body	note	kind	n
 20952	uncompressed body of row 20952 xxxxxxxxx	patched note 20952	kind number 2 of the sparse hits table	146664
 20855	uncompressed body of row 20855 xxx	note of row 20855 yy	kind number 0 of the sparse hits table	145985
 20758	uncompressed body of row 20758 xxxxxxxxxx	patched note 20758	kind number 3 of the sparse hits table	145306
+
+
+statement ok
+DROP TABLE sparse_hits
+
+
+endloop

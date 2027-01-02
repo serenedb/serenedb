@@ -91,7 +91,7 @@ CREATE TABLE sdb_docs_build.docs (
   path TEXT PRIMARY KEY,
   title TEXT NOT NULL,
   breadcrumb TEXT NOT NULL,
-  content TEXT NOT NULL USING COMPRESSION zstd
+  content TEXT NOT NULL USING COMPRESSION compact
 ) WITH (compaction_interval = 0);
 
 CREATE INDEX docs_fts ON sdb_docs_build.docs USING inverted (

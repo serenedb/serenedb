@@ -19,12 +19,11 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/filter_reorder.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/formats/raw_predicates.hpp"
 #include "server/planner/expression/expression.hpp"
 #include "server/planner/filter/table_filter.hpp"
 
 namespace duckdb {
-
-class RawContains;
 
 std::unique_ptr<FilterExecutor> TryCreateFilterExecutor(
   const Expression& expression, FilterReorder reorder);
@@ -37,13 +36,16 @@ class ExpressionFilterExecutor final : public FilterExecutor {
 
   idx_t FilterSelection(SelectionVector& sel, Vector& vector, idx_t scan_count,
                         idx_t& approved_tuple_count) final;
-  std::optional<TextNeedle> Needle() final;
+  bool FindEntries(TextLookup& lookup, irs::EntryRanges& out) final;
+  bool FindNeedles(TextNeedles& out) final;
 
   ExpressionExecutor expression;
 
  private:
-  std::optional<std::shared_ptr<RawContains>> contains;
-  bool contains_negated = false;
+  const PatternNeedles& Pattern();
+
+  bool needles_known = false;
+  PatternNeedles needles;
   //! Scratch selections reused across FilterSelection calls: the result is
   //! repointed into the caller's selection, which is always consumed before
   //! this filter runs again.

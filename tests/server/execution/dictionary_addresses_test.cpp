@@ -22,6 +22,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -129,17 +130,63 @@ TEST(DictionaryAddressesTest, AnotherIdOrSizeStartsAnew) {
   DictionaryAddresses addresses;
   addresses.Start("heroes", 4);
   CollectNew(addresses, {0, 1, 2, 3});
-  addresses.Data()[2] = 7;
+  addresses.Set(2, 7);
   EXPECT_FALSE(addresses.Start("heroes", 4));
-  EXPECT_EQ(7, addresses.Data()[2]);
+  EXPECT_EQ(7, addresses.Get(2));
   for (const auto& [id, size] : {Next{"items", 4}, Next{"items", 6},
                                  Next{"items", 3}, Next{"heroes", 3}}) {
     SCOPED_TRACE(absl::StrCat(size, " ", id));
     EXPECT_TRUE(addresses.Start(id, size));
-    EXPECT_EQ(0, addresses.Data()[2]);
     EXPECT_EQ((Entries{2, 0}), CollectNew(addresses, {2, 0, 2}));
-    addresses.Data()[2] = 7;
+    EXPECT_EQ(0, addresses.Get(2));
+    addresses.Set(2, 7);
   }
+}
+
+TEST(DictionaryAddressesTest, AddressesAreCopiedUpToTheFirstNewEntry) {
+  DictionaryAddresses addresses;
+  addresses.Start("heroes", 4);
+  CollectNew(addresses, {0, 2, 3});
+  addresses.Set(0, 70);
+  addresses.Set(3, 73);
+  const Entries entries{3, 2, 0, 1, 3};
+  duckdb::SelectionVector rows{entries.size()};
+  for (size_t row = 0; row != entries.size(); ++row) {
+    rows.set_index(row, entries[row]);
+  }
+  std::array<uint64_t, 5> copied{};
+  EXPECT_EQ(3, addresses.Copy(rows, 0, 5, copied.data()));
+  EXPECT_EQ((std::array<uint64_t, 5>{73, 0, 70}), copied);
+  EXPECT_EQ(Entries{1}, CollectNew(addresses, entries, 3));
+  addresses.Set(1, 71);
+  EXPECT_EQ(5, addresses.Copy(rows, 3, 5, copied.data()));
+  EXPECT_EQ((std::array<uint64_t, 5>{73, 0, 70, 71, 73}), copied);
+}
+
+TEST(DictionaryAddressesTest, NoAddressOutlivesItsDictionary) {
+  DictionaryAddresses addresses;
+  for (size_t dictionary = 0; dictionary != 70000; ++dictionary) {
+    ASSERT_TRUE(addresses.Start(absl::StrCat(dictionary), 3));
+    if (dictionary % 4096 < 2 || dictionary > 65530) {
+      ASSERT_EQ((Entries{2, 0}), CollectNew(addresses, {2, 0, 2}))
+        << dictionary;
+      ASSERT_EQ(0, addresses.Get(2));
+      addresses.Set(2, 7);
+    }
+  }
+}
+
+TEST(DictionaryAddressesTest, ALargeDictionaryWaitsForItsRows) {
+  DictionaryAddresses addresses;
+  EXPECT_TRUE(addresses.Affords("few", 100, 10));
+  addresses.Start("few", 100);
+  EXPECT_FALSE(addresses.Affords("many", 64000, 2000));
+  EXPECT_TRUE(addresses.Affords("few", 100, 1));
+  EXPECT_TRUE(addresses.Affords("many", 64000, 2000));
+  addresses.Start("many", 64000);
+  EXPECT_TRUE(addresses.Affords("many", 64000, 1));
+  EXPECT_TRUE(addresses.Affords("as many", 64000, 1));
+  EXPECT_FALSE(addresses.Affords("more", 128000, 1));
 }
 
 TEST(DictionaryAddressesTest, NothingIsKeptWithoutAnIdOrAfterForget) {
@@ -182,8 +229,9 @@ TEST(DictionaryAddressesTest, GroupsOfDictionariesOfEverySizeAreCounted) {
   for (const auto& [id, entries, first_key] :
        {Batch{"few", 3, 0}, Batch{"many", 5000, 1}, Batch{"few", 3, 0},
         Batch{"few", 10, 0}, Batch{{}, 100, 7}, Batch{{}, 100, 9},
-        Batch{{}, 1500, 4000}, Batch{"most", 19999, 0},
-        Batch{"too many", 20000, 0}, Batch{"few", 2, 100000}}) {
+        Batch{{}, 1500, 4000}, Batch{"more", 19999, 0},
+        Batch{"most", 199999, 0}, Batch{"too many", 200000, 0},
+        Batch{"few", 2, 1000000}}) {
     const auto dictionary = duckdb::DictionaryVector::CreateReusableDictionary(
       LogicalType::BIGINT, entries);
     dictionary->id = id;

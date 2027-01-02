@@ -227,17 +227,12 @@ ColumnOptions ColumnMerger::Options(field_id column) const {
                         : ColumnOptions{};
 }
 
-ColCodecParams ColumnMerger::CodecParams(const ColumnOptions& opts) const {
-  return _field_options ? _field_options->CodecParams(opts) : ColCodecParams{};
-}
-
 ColumnWriterOptions ColumnMerger::WriterOptions(field_id column) const {
   const auto opts = Options(column);
   return {
     .skip_validity = opts.skip_validity,
     .row_group_size = _row_group_size,
     .compression = opts.compression,
-    .codec_params = CodecParams(opts),
   };
 }
 
@@ -302,8 +297,7 @@ class ColumnMerger::RowsCursor final : public Cursor {
       _source_begin = source_begin;
       _hi = hi;
       _total = col->RowCount();
-      _state = col->InitScan(MergeReadContext(*s.col_reader, _merger->_cache,
-                                              StreamsFrames(col->Type())));
+      _state = col->InitScan(MergeReadContext(*s.col_reader, _merger->_cache));
       const uint64_t skip = lo - source_begin;
       _masked = s.reader->HasDeletes();
       if (_masked) {
@@ -427,8 +421,7 @@ void ColumnMerger::OpenOrdered(OrderedInput& in, size_t si, field_id column,
   if (!in.col) {
     return;
   }
-  auto ctx =
-    MergeReadContext(*s.col_reader, _cache, StreamsFrames(in.col->Type()));
+  auto ctx = MergeReadContext(*s.col_reader, _cache);
   ctx->SetReadAhead(false);
   in.state = in.col->InitScan(std::move(ctx));
   const uint64_t total = in.col->RowCount();
@@ -829,7 +822,8 @@ class ColumnMerger::Copier {
       _end{range.end},
       _cw{&cw},
       _ctx{*merger._sources[range.input].col_reader},
-      _from{*ColumnOf(merger._sources[range.input], column), _ctx},
+      _from{*ColumnOf(merger._sources[range.input], column), _ctx,
+            range.first + (range.end - range.begin)},
       _starts{SourceRowGroupStarts(merger._sources[range.input],
                                    merger._row_group_size)},
       _at{range.first} {
@@ -1020,10 +1014,7 @@ uint64_t ColumnMerger::LargestBlock(field_id column, size_t input) const {
 }
 
 bool ColumnMerger::Splittable(field_id column) const {
-  const auto opts = Options(column);
-  return opts.distinct == DistinctStats::None &&
-         !duckdb::TypeVisitor::Contains(First(column).Type(),
-                                        duckdb::LogicalTypeId::VARIANT);
+  return Options(column).distinct == DistinctStats::None;
 }
 
 bool ColumnMerger::ReusesDistinct(field_id column, size_t input) const {
@@ -1038,8 +1029,14 @@ bool ColumnMerger::Copyable(field_id column, size_t input) const {
   return _field_options && col &&
          (Options(column).distinct == DistinctStats::None ||
           ReusesDistinct(column, input)) &&
-         ColumnWriter::CopiesBlocks(*col, First(column).Type(),
-                                    WriterOptions(column));
+         ColumnWriter::Copies(*col, First(column).Type(),
+                              WriterOptions(column));
+}
+
+bool ColumnMerger::CopiesCheaply(field_id column, size_t input, uint64_t first,
+                                 uint64_t rows) const {
+  return ColumnWriter::CopiesCheaply(*ColumnOf(_sources[input], column), first,
+                                     rows);
 }
 
 std::unique_ptr<ColumnMerger::Cursor> ColumnMerger::RangeCursor(field_id column,

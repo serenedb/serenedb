@@ -158,30 +158,6 @@ std::optional<BoundStatement> BindIfTyped(Binder& binder,
   }
 }
 
-const Expression& InconsistentPart(const Expression& expression) {
-  const Expression* part = nullptr;
-  ExpressionIterator::EnumerateChildren(expression,
-                                        [&](const Expression& child) {
-                                          if (!part && !child.IsConsistent()) {
-                                            part = &InconsistentPart(child);
-                                          }
-                                        });
-  if (part) {
-    return *part;
-  }
-  if (expression.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-    const auto& call = downCast<BoundFunctionExpression>(expression);
-    if (call.Function().HasBindLambdaCallback()) {
-      const auto lambda =
-        downCast<LambdaFunctionData>(*call.BindInfo()).GetLambdaExpression();
-      if (lambda && !lambda->IsConsistent()) {
-        return InconsistentPart(*lambda);
-      }
-    }
-  }
-  return expression;
-}
-
 enum class Gives : uint8_t {
   Value,
   Rows,
@@ -609,7 +585,7 @@ class Creation final {
   }
 
   void RequireComputedByReaders(const Expression& bound) const {
-    if (!bound.IsConsistent() || DependsOnSession()) {
+    if (BoundFunctionExpression::MutablePart(bound) || DependsOnSession()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
                       ERR_MSG("generation expression is not immutable"));
     }
@@ -628,12 +604,10 @@ class Creation final {
   void RequireImmutableKey(const Expression& bound) const {
     constexpr std::string_view kRefusal =
       "Index keys cannot contain expressions with side effects.";
-    if (!bound.IsConsistent()) {
-      const auto& part =
-        downCast<BoundFunctionExpression>(InconsistentPart(bound));
+    if (const auto* const part = BoundFunctionExpression::MutablePart(bound)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
-        ERR_MSG(kRefusal, " Function \"", part.Function().GetName(),
+        ERR_MSG(kRefusal, " Function \"", part->Function().GetName(),
                 "\" is not immutable."));
     }
     if (DependsOnSession()) {

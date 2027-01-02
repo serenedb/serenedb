@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include "iresearch/formats/column/codecs/numeric/kernels.hpp"
+#include "iresearch/utils/bits/shuffle.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "parquet_types.h"
@@ -43,9 +43,8 @@ class BssDecoder {
 
     buffer_.available((value_offset_ + batch_size) * sizeof(T));
 
-    irs::codecs::numeric::Unshuffle(buffer_.ptr + value_offset_,
-                                    num_buffer_values, batch_size, sizeof(T),
-                                    values_target_ptr);
+    irs::UnshuffleBytes(buffer_.ptr + value_offset_, num_buffer_values,
+                        batch_size, sizeof(T), values_target_ptr);
     value_offset_ += batch_size;
   }
 

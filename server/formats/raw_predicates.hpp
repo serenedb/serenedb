@@ -54,6 +54,16 @@ bool CollectRawPattern(const Expression& expr, bool negated,
                        std::vector<RawPredicate>& out);
 bool CollectRawPredicates(const Expression& expr, bool string_column,
                           std::vector<RawPredicate>& out);
+struct PatternNeedles {
+  std::vector<std::shared_ptr<const LikeMatcher>> likes;
+  std::vector<const LikeSegment*> segments;
+  bool prefix = false;
+  bool negated = false;
+  bool decides = false;
+};
+
+PatternNeedles FindNeedles(const Expression& expr);
+
 bool RawPasses(std::span<const RawPredicate> predicates, const char* value,
                idx_t size, bool null);
 

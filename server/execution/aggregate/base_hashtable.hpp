@@ -34,8 +34,6 @@ class BaseAggregateHashTable {
   virtual ~BaseAggregateHashTable() = default;
 
  protected:
-  static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 20000;
-
   static bool AllAggregatesClustered(
     std::span<const AggregateObject> aggregates);
   static bool OnlyCountsRows(std::span<const AggregateObject> aggregates);

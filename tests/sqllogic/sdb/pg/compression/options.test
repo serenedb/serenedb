@@ -1,0 +1,511 @@
+# How a table and its columns name what their storage is for, default or compact: every way to say it, how the catalog
+# shows it, what later changes keep, and the errors for everything else.
+control substitution on
+
+# --- 1. A table's option --------------------------------------------------
+
+query
+SHOW default_table_compression;
+----
+default_table_compression
+default
+
+statement ok
+CREATE TABLE opt_none (a INT);
+
+statement ok
+CREATE TABLE opt_default (a INT) WITH (compression = 'default');
+
+statement ok
+CREATE TABLE opt_compact (a INT) WITH (compression = 'compact');
+
+statement ok
+CREATE TABLE opt_unquoted (a INT) WITH (compression = compact);
+
+statement ok
+CREATE TABLE opt_upper (a INT) WITH (COMPRESSION = 'COMPACT');
+
+statement ok
+CREATE TABLE opt_both (a INT) WITH (compression = 'compact', compaction_interval = 0);
+
+statement ok
+CREATE TABLE opt_as WITH (compression = 'compact') AS SELECT 1 AS a;
+
+statement ok
+CREATE TEMP TABLE opt_temp (a INT) WITH (compression = 'compact');
+
+query
+SELECT relname, reloptions FROM pg_class WHERE relname LIKE 'opt\_%' ORDER BY relname;
+----
+relname	reloptions
+opt_as	{compression=compact}
+opt_both	{compaction_interval=0,compression=compact}
+opt_compact	{compression=compact}
+opt_default	{compression=default}
+opt_none	NULL
+opt_temp	{compression=compact}
+opt_unquoted	{compression=compact}
+opt_upper	{compression=compact}
+
+query
+SELECT table_name, sql FROM sdb_tables() WHERE table_name IN ('opt_none', 'opt_default', 'opt_compact', 'opt_both') ORDER BY table_name;
+----
+table_name	sql
+opt_both	CREATE TABLE public.opt_both(a INTEGER) WITH (compaction_interval = 0, compression = 'compact');
+opt_compact	CREATE TABLE public.opt_compact(a INTEGER) WITH (compression = 'compact');
+opt_default	CREATE TABLE public.opt_default(a INTEGER) WITH (compression = 'default');
+opt_none	CREATE TABLE public.opt_none(a INTEGER);
+
+# --- 2. The default of new tables -----------------------------------------
+
+statement ok
+SET default_table_compression = compact;
+
+query
+SHOW default_table_compression;
+----
+default_table_compression
+compact
+
+statement ok
+CREATE TABLE def_compact (a INT);
+
+statement ok
+CREATE TABLE def_named (a INT) WITH (compression = 'default');
+
+statement ok
+CREATE TABLE def_as AS SELECT 1 AS a;
+
+statement ok
+CREATE TEMP TABLE def_temp (a INT);
+
+statement ok
+SET default_table_compression = 'DEFAULT';
+
+query
+SELECT name, setting, boot_val, vartype, context FROM pg_settings WHERE name = 'default_table_compression';
+----
+name	setting	boot_val	vartype	context
+default_table_compression	default	default	string	user
+
+statement ok
+RESET default_table_compression;
+
+statement ok
+BEGIN;
+
+statement ok
+SET LOCAL default_table_compression = 'compact';
+
+statement ok
+CREATE TABLE def_local (a INT);
+
+statement ok
+COMMIT;
+
+query
+SHOW default_table_compression;
+----
+default_table_compression
+default
+
+statement ok
+CREATE TABLE def_after (a INT);
+
+query
+SELECT relname, reloptions FROM pg_class WHERE relname LIKE 'def\_%' ORDER BY relname;
+----
+relname	reloptions
+def_after	NULL
+def_as	{compression=compact}
+def_compact	{compression=compact}
+def_local	{compression=compact}
+def_named	{compression=default}
+def_temp	{compression=compact}
+
+# --- 3. A change of a table's option --------------------------------------
+
+statement ok
+CREATE TABLE chg (a INT, b TEXT);
+
+statement ok
+ALTER TABLE chg SET (compression = 'compact');
+
+query
+SELECT reloptions FROM pg_class WHERE relname = 'chg';
+----
+reloptions
+{compression=compact}
+
+statement ok
+ALTER TABLE chg SET (compression = 'default', compaction_interval = 0);
+
+query
+SELECT reloptions FROM pg_class WHERE relname = 'chg';
+----
+reloptions
+{compaction_interval=0,compression=default}
+
+statement ok
+BEGIN;
+
+statement ok
+ALTER TABLE chg SET (compression = 'compact');
+
+query
+SELECT reloptions FROM pg_class WHERE relname = 'chg';
+----
+reloptions
+{compaction_interval=0,compression=compact}
+
+statement ok
+ROLLBACK;
+
+query
+SELECT reloptions FROM pg_class WHERE relname = 'chg';
+----
+reloptions
+{compaction_interval=0,compression=default}
+
+statement ok
+ALTER TABLE chg RESET (compression, compaction_interval);
+
+query
+SELECT reloptions FROM pg_class WHERE relname = 'chg';
+----
+reloptions
+NULL
+
+statement ok
+SET default_table_compression = 'compact';
+
+statement ok
+ALTER TABLE chg RESET (compression);
+
+query
+SELECT reloptions FROM pg_class WHERE relname = 'chg';
+----
+reloptions
+{compression=compact}
+
+statement ok
+RESET default_table_compression;
+
+statement ok
+ALTER TABLE chg RESET (compression);
+
+# --- 4. A column's choice -------------------------------------------------
+
+statement ok
+CREATE TABLE col (
+    id INT PRIMARY KEY,
+    silent TEXT,
+    compact TEXT USING COMPRESSION compact,
+    quoted TEXT USING COMPRESSION 'compact',
+    upper TEXT USING COMPRESSION COMPACT NOT NULL,
+    "default" TEXT USING COMPRESSION DEFAULT,
+    stored INT GENERATED ALWAYS AS (id + 1) STORED USING COMPRESSION compact
+);
+
+query
+SELECT sql FROM sdb_tables() WHERE table_name = 'col';
+----
+sql
+CREATE TABLE public.col(id INTEGER PRIMARY KEY, silent VARCHAR, compact VARCHAR USING COMPRESSION compact, quoted VARCHAR USING COMPRESSION compact, upper VARCHAR USING COMPRESSION compact NOT NULL, "default" VARCHAR, stored INTEGER GENERATED ALWAYS AS((id + 1)) STORED USING COMPRESSION compact);
+
+statement ok
+ALTER TABLE col ADD COLUMN added TEXT USING COMPRESSION compact;
+
+statement ok
+ALTER TABLE col ALTER COLUMN silent SET COMPRESSION compact, ALTER COLUMN quoted SET COMPRESSION DEFAULT, ALTER upper SET COMPRESSION 'default';
+
+statement ok
+ALTER TABLE col RENAME COLUMN silent TO renamed;
+
+statement ok
+ALTER TABLE col ALTER COLUMN compact TYPE BIGINT USING length(compact);
+
+statement ok
+ALTER TABLE col DROP COLUMN quoted;
+
+query
+SELECT sql FROM sdb_tables() WHERE table_name = 'col';
+----
+sql
+CREATE TABLE public.col(id INTEGER PRIMARY KEY, renamed VARCHAR USING COMPRESSION compact, compact BIGINT USING COMPRESSION compact, upper VARCHAR NOT NULL, "default" VARCHAR, stored INTEGER GENERATED ALWAYS AS((id + 1)) STORED USING COMPRESSION compact, added VARCHAR USING COMPRESSION compact);
+
+statement ok
+BEGIN;
+
+statement ok
+ALTER TABLE col ALTER COLUMN renamed SET COMPRESSION DEFAULT;
+
+statement ok
+ROLLBACK;
+
+statement ok
+ALTER TABLE col SET (compression = 'compact');
+
+statement ok
+ALTER TABLE col RESET (compression);
+
+query
+SELECT sql LIKE '%renamed VARCHAR USING COMPRESSION compact,%' AS still_compact FROM sdb_tables() WHERE table_name = 'col';
+----
+still_compact
+t
+
+query
+SELECT count(*) AS columns, count(*) FILTER (WHERE attcompression <> '') AS with_a_postgresql_method
+FROM pg_attribute WHERE attrelid = 'col'::regclass AND attnum > 0;
+----
+columns	with_a_postgresql_method
+7	0
+
+# --- 5. A schema written down and read back -------------------------------
+
+statement ok
+CREATE SCHEMA back;
+
+statement ok
+CREATE TABLE back.kept (a INT, b TEXT USING COMPRESSION compact) WITH (compression = 'default');
+
+statement ok
+CREATE TABLE back.small (a INT, b TEXT) WITH (compression = 'compact');
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/compression_options';
+
+statement ok
+DROP SCHEMA back CASCADE;
+
+query
+SELECT content LIKE '%CREATE TABLE back.kept(a INTEGER, b VARCHAR USING COMPRESSION compact) WITH (compression = ''default'');%' AS kept,
+       content LIKE '%CREATE TABLE back.small(a INTEGER, b VARCHAR) WITH (compression = ''compact'');%' AS small
+FROM read_text('${__TEST_DIR__}/compression_options/schema.sql');
+----
+kept	small
+t	t
+
+# --- 6. Errors ------------------------------------------------------------
+
+statement error
+CREATE TABLE bad (a INT) WITH (compression = 'zstd');
+----
+db error: ERROR: invalid compression method "zstd"
+HINT: Use default or compact.
+
+
+statement error
+CREATE TABLE bad (a INT) WITH (compression = '');
+----
+db error: ERROR: invalid compression method ""
+HINT: Use default or compact.
+
+
+statement error
+CREATE TABLE bad (a INT) WITH (compression = 'auto');
+----
+db error: ERROR: invalid compression method "auto"
+HINT: Use default or compact.
+
+
+statement error
+CREATE TABLE bad (a INT) WITH (compression = 1);
+----
+db error: ERROR: invalid compression method "1"
+HINT: Use default or compact.
+
+
+statement error
+CREATE TABLE bad (a INT) WITH (compression);
+----
+db error: ERROR: invalid compression method "true"
+HINT: Use default or compact.
+
+
+statement error
+CREATE TABLE bad (a INT) WITH (compression = NULL);
+----
+db error: ERROR: compression setting cannot be NULL
+
+
+statement error
+CREATE TABLE bad (a INT) WITH (compression = 'compact', compression = 'default');
+----
+db error: ERROR: parameter "compression" specified more than once
+
+
+statement error DEFAULT is not allowed in this context
+CREATE TABLE bad (a INT) WITH (compression = default);
+
+statement error
+CREATE TABLE bad (a INT) WITH (compression_level = 3);
+----
+db error: ERROR: unrecognized parameter "compression_level"
+
+
+statement error
+CREATE TABLE bad (a INT) WITH (block_size = 16384);
+----
+db error: ERROR: unrecognized parameter "block_size"
+
+
+statement error
+ALTER TABLE chg SET (compression = 'fsst');
+----
+db error: ERROR: invalid compression method "fsst"
+HINT: Use default or compact.
+
+
+statement error
+ALTER TABLE chg SET (compression = NULL);
+----
+db error: ERROR: compression setting cannot be NULL
+
+
+statement error
+ALTER TABLE chg SET (compression = 'compact', no_such_option = 1);
+----
+db error: ERROR: unrecognized parameter "no_such_option"
+
+
+statement error
+ALTER TABLE chg RESET (compression = 'compact');
+----
+db error: ERROR: Reset option "compression" cannot set any value. Did you mean to use SET?
+
+
+statement error
+ALTER TABLE chg SET (block_size = 16384);
+----
+db error: ERROR: unrecognized parameter "block_size"
+
+
+query
+SELECT reloptions FROM pg_class WHERE relname = 'chg';
+----
+reloptions
+NULL
+
+foreach codec zstd lz4 dict_fsst bitpacking rle alp uncompressed auto constant
+
+statement error invalid compression method
+CREATE TABLE bad (a TEXT USING COMPRESSION ${codec});
+
+statement error invalid compression method
+ALTER TABLE chg ALTER COLUMN b SET COMPRESSION ${codec};
+
+statement error invalid compression method
+ALTER TABLE chg ADD COLUMN c TEXT USING COMPRESSION ${codec};
+
+statement error invalid compression method
+SET default_table_compression = '${codec}';
+
+endloop
+
+statement error
+CREATE TABLE bad (a TEXT USING COMPRESSION Dict_FSST);
+----
+db error: ERROR: invalid compression method "dict_fsst"
+HINT: Use default or compact.
+
+
+statement error
+ALTER TABLE chg ALTER COLUMN b SET COMPRESSION 'ZSTD';
+----
+db error: ERROR: invalid compression method "ZSTD"
+HINT: Use default or compact.
+
+
+statement error
+SET default_table_compression = 'lz4';
+----
+db error: ERROR: invalid compression method "lz4"
+HINT: Use default or compact.
+
+
+
+statement error invalid options of a compression method: "compact\(compression_level = 3\)"
+CREATE TABLE bad (a TEXT USING COMPRESSION compact(compression_level = 3));
+
+statement error syntax error at or near "\)"
+CREATE TABLE bad (a TEXT USING COMPRESSION);
+
+statement error syntax error at or near "NULL"
+CREATE TABLE bad (a TEXT USING COMPRESSION NULL);
+
+statement error invalid options of a compression method: "compact\(compression_level = 3\)"
+ALTER TABLE chg ALTER COLUMN b SET COMPRESSION compact(compression_level = 3);
+
+statement error
+ALTER TABLE chg ALTER COLUMN no_such_column SET COMPRESSION compact;
+----
+db error: ERROR: column "no_such_column" of relation "chg" does not exist
+
+
+statement error relation "no_such_table" does not exist
+ALTER TABLE no_such_table SET (compression = 'compact');
+
+statement ok
+ALTER TABLE IF EXISTS no_such_table SET (compression = 'compact');
+
+statement ok
+CREATE TABLE nested (s STRUCT(a INT, b TEXT));
+
+statement error
+ALTER TABLE nested ALTER COLUMN s.b SET COMPRESSION compact;
+----
+db error: ERROR: SET COMPRESSION is not supported on a struct field
+
+
+statement error Adding compression to nested fields is not supported
+ALTER TABLE nested ADD COLUMN s.c TEXT USING COMPRESSION compact;
+
+statement ok
+ALTER TABLE nested ALTER COLUMN s SET COMPRESSION compact;
+
+statement ok
+CREATE TABLE virtual (a INT, b INT GENERATED ALWAYS AS (a + 1) VIRTUAL);
+
+statement error
+ALTER TABLE virtual ALTER COLUMN b SET COMPRESSION compact;
+----
+db error: ERROR: cannot SET COMPRESSION for generated column "b"
+
+
+statement ok
+CREATE VIEW view_of_chg AS SELECT * FROM chg;
+
+statement error
+ALTER VIEW view_of_chg SET (compression = 'compact');
+----
+db error: ERROR: unrecognized parameter "compression"
+
+
+statement error
+SET default_table_compression = NULL;
+----
+db error: ERROR: default_table_compression setting cannot be NULL
+
+
+statement error unrecognized configuration parameter "force_compression"
+SET force_compression = 'auto';
+
+statement error unrecognized configuration parameter "disabled_compression_methods"
+SET disabled_compression_methods = '';
+
+statement error unrecognized configuration parameter "default_block_size"
+SHOW default_block_size;
+
+statement error
+CREATE DATABASE compression_options_${__DATABASE__} WITH (BLOCK_SIZE = 16384);
+----
+db error: ERROR: unrecognized parameter "block_size"
+
+
+query
+SELECT count(*) AS bad_tables FROM pg_class WHERE relname = 'bad';
+----
+bad_tables
+0

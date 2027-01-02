@@ -934,7 +934,7 @@ INSERT INTO jp_inc3 VALUES
 statement ok
 CREATE INDEX jp_inc3_idx ON jp_inc3
   USING inverted(id, (doc->>'host') verbatim_dict)
-  INCLUDE (big included (compression = 'uncompressed'));
+  INCLUDE (big included (compression = 'compact'));
 
 query
 SELECT id, big FROM jp_inc3_idx WHERE doc->>'host' = 'x' ORDER BY id;

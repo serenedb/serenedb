@@ -935,7 +935,8 @@ TABLE_SETTINGS = frozenset((
     "auto_checkpoint_skip_wal_threshold", "checkpoint_threshold", "debug_checkpoint_scan_sleep_ms",
     "debug_checkpoint_sleep_ms", "debug_force_bitpacking_mode", "debug_force_commit_revert_failure",
     "debug_force_fetch_row", "debug_force_wal_fsync_failure", "debug_skip_checkpoint_on_commit", "debug_verify_blocks",
-    "debug_wal_fsync_sleep_ms", "enable_fsst_vectors", "enable_optimistic_write", "force_column_metadata_reuse",
+    "debug_wal_fsync_sleep_ms", "default_block_size", "disabled_compression_methods", "enable_fsst_vectors",
+    "enable_optimistic_write", "force_column_metadata_reuse",
     "force_dict_fsst_mode", "geometry_minimum_shredding_size", "index_scan_max_count", "index_scan_percentage",
     "initial_column_segment_size", "max_vacuum_tasks", "vacuum_rebuild_indexes", "write_buffer_row_group_count",
     "write_buffer_row_group_memory_limit", "zstd_min_string_length"))
@@ -969,7 +970,8 @@ USE_SCHEMA = re.compile(rf"^(\s*)USE\s+({NAME})(\s*;?\s*)$", re.I)
 SYSTEM_SCHEMAS = frozenset(("information_schema", "main", "pg_catalog", "pg_temp", "public"))
 SET_VARIABLE = re.compile(r"^\s*SET\s+VARIABLE\s+(\w+)\s*=\s*('(?:[^']|'')*')\s*;?\s*$", re.I)
 GET_VARIABLE = re.compile(r"\bgetvariable\(\s*'(\w+)'\s*\)", re.I)
-DATABASE_OPTIONS = {"block_size": "BLOCK_SIZE", "row_group_size": "ROW_GROUP_SIZE"}
+DATABASE_OPTIONS = {"row_group_size": "ROW_GROUP_SIZE"}
+FILE_OPTIONS = ("block_size", "storage_version")
 CREATE_INDEX = re.compile(r"\bCREATE\s+(?:UNIQUE\s+)?INDEX\b", re.I)
 ART_INDEX = re.compile(r"(\bCREATE\s+(?:UNIQUE\s+)?INDEX\b[^;]*?)\s+USING\s+ART\b", re.I | re.S)
 SYSTEM_FUNCTIONS = re.compile(
@@ -1097,6 +1099,8 @@ FOREACH_GROUPS = {
     "<compression>": ["none", "uncompressed", "rle", "bitpacking", "dictionary", "fsst", "dict_fsst",
                       "alp", "alprd"],
 }
+COLUMN_CODEC = re.compile(
+    rf"(\bUSING\s+COMPRESSION\s+)('?)(?:{'|'.join((*FOREACH_GROUPS['<compression>'], 'roaring', 'zstd'))})\b\2", re.I)
 FOREACH_GROUPS["<integral>"] = FOREACH_GROUPS["<signed>"] + FOREACH_GROUPS["<unsigned>"]
 FOREACH_GROUPS["<numeric>"] = FOREACH_GROUPS["<integral>"] + ["float", "double"]
 FOREACH_GROUPS["<alltypes>"] = FOREACH_GROUPS["<numeric>"] + ["bool", "interval", "varchar"]
@@ -1371,8 +1375,8 @@ def attach_target(sql):
                 return None
         elif name in DATABASE_OPTIONS:
             options.append((name, value))
-        elif name == "storage_version":
-            ignored.append("DuckDB's STORAGE_VERSION")
+        elif name in FILE_OPTIONS:
+            ignored.append(f"DuckDB's {name.upper()}")
         elif name != "read_write" and not (name in ("read_only", "readonly") and flag in ("false", "0")):
             foreign.append(name.upper())
     memory = path == "" or path.startswith(":memory:")
@@ -2338,8 +2342,11 @@ class Converter:
         renamed = DELIMINATOR.sub(r"\1domain_elimination", named)
         if renamed != named:
             self.change(line, "DuckDB's deliminator rule is serened's domain_elimination")
-        own = ART_INDEX.sub(r"\1", renamed)
-        if own != renamed:
+        stored = COLUMN_CODEC.sub(r"\1compact", renamed)
+        if stored != renamed:
+            self.change(line, "a column of a named codec is stored as compact: serened chooses the encodings itself")
+        own = ART_INDEX.sub(r"\1", stored)
+        if own != stored:
             self.change(line, "an ART index is created as serened's own index")
         if CREATE_INDEX.search(own) and "index" not in self.out.features:
             self.out.features.add("index")

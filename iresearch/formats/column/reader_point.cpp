@@ -23,9 +23,7 @@
 #include <functional>
 #include <span>
 
-#include "iresearch/formats/column/gather.hpp"
 #include "iresearch/formats/column/reader.hpp"
-#include "iresearch/formats/column/reader_scan.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/compiler.hpp"
@@ -35,8 +33,10 @@
 namespace irs {
 namespace {
 
-using column_internal::BorrowsBlockStrings;
-using column_internal::FetchSegmentRows;
+const ColumnReader* StoredIn(const ColumnReader& column) {
+  const auto& stored = column.Patched() ? *column.PatchBase() : column;
+  return stored.Type().IsNested() ? stored.Validity() : &stored;
+}
 
 }  // namespace
 
@@ -47,22 +47,23 @@ ColumnReader::PointReader::PointReader(const SegmentReader& col_reader,
   : _ctx{col_reader, random_access},
     _reader{&col},
     _column{column},
-    _stored{!col.InMemory() && !col.Patched()},
-    _data{col.Patched() ? col.PatchBase() : &col, column},
-    _validity{col.Validity()} {}
+    _stored{col.OnlyStored()},
+    _data{StoredIn(col), column},
+    _shared{std::make_unique<codecs::SharedScanState>()} {}
 
 ColumnReader::PointReader::OpenBlock& ColumnReader::PointReader::Block(
-  Blocks& blocks, uint64_t row) {
-  auto& window = blocks.window;
+  uint64_t row) {
+  auto& window = _data.window;
   if (row < window.begin || row >= window.end) {
-    window = blocks.reader->Locate(row, window);
+    window = _data.reader->Locate(row, window);
   }
-  auto& block = blocks.open[window.block];
+  auto& block = _data.open[window.block];
   block.last_use = ++_uses;
   if (!block.segment) {
-    const auto bytes = blocks.reader->_segments[window.block].byte_size;
+    const auto bytes = _data.reader->_segments[window.block].byte_size;
     Evict(bytes);
-    block.segment = blocks.reader->Open(window.block, _ctx, blocks.column);
+    block.segment = _data.reader->Open(window.block, _ctx, _data.column);
+    block.segment->shared_state = _shared.get();
     block.bytes = bytes;
     _open_bytes += bytes;
     _open.push_back(&block);
@@ -87,13 +88,14 @@ void ColumnReader::PointReader::Evict(uint64_t incoming) {
   }
 }
 
-IRS_FORCE_INLINE void ColumnReader::PointReader::FetchOne(
-  Blocks& blocks, uint64_t row, duckdb::Vector& out, duckdb::idx_t out_offset) {
-  auto& block = Block(blocks, row);
-  const duckdb::idx_t local = row - blocks.window.begin;
-  FetchSegmentRows(*block.segment, block.state, &local, 1, out,
-                   *duckdb::FlatVector::IncrementalSelectionVector(),
-                   out_offset);
+void ColumnReader::PointReader::Fetch(OpenBlock& block,
+                                      std::span<const duckdb::idx_t> rows,
+                                      duckdb::Vector& out,
+                                      duckdb::idx_t out_offset) {
+  const auto& segment = *block.segment;
+  segment.function.fetch_rows(
+    segment, block.state, rows.data(), rows.size(), out,
+    *duckdb::FlatVector::IncrementalSelectionVector(), out_offset);
 }
 
 bool ColumnReader::PointReader::FetchStored(uint64_t row, duckdb::Vector& out,
@@ -104,13 +106,9 @@ bool ColumnReader::PointReader::FetchStored(uint64_t row, duckdb::Vector& out,
     return false;
   }
   valid.SetValid(out_offset);
-  if (_validity.reader) {
-    FetchOne(_validity, row, out, out_offset);
-    if (!valid.RowIsValid(out_offset)) {
-      return false;
-    }
-  }
-  FetchOne(_data, row, out, out_offset);
+  auto& block = Block(row);
+  const duckdb::idx_t local = row - _data.window.begin;
+  Fetch(block, {&local, 1}, out, out_offset);
   return valid.RowIsValid(out_offset);
 }
 
@@ -134,48 +132,6 @@ void ColumnReader::PointReader::FetchPoints(std::span<const doc_id_t> docs,
   }
 }
 
-void ColumnReader::PointReader::FetchBlock(OpenBlock& block,
-                                           duckdb::Vector& out,
-                                           const duckdb::SelectionVector& sel,
-                                           duckdb::idx_t offset) {
-  FetchSegmentRows(*block.segment, block.state, _local.data(), _local.size(),
-                   out, sel, offset);
-  if (!BorrowsBlockStrings(*block.segment)) {
-    return;
-  }
-  auto* data = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(out);
-  for (size_t k = 0; k < _local.size(); ++k) {
-    auto& value = data[offset + sel.get_index(k)];
-    if (!value.IsInlined()) {
-      value = duckdb::StringVector::CopyBlob(out, value);
-    }
-  }
-}
-
-void ColumnReader::PointReader::FetchBlocks(Blocks& blocks,
-                                            std::span<const doc_id_t> docs,
-                                            duckdb::Vector& out,
-                                            duckdb::idx_t out_offset) {
-  for (size_t i = 0; i < docs.size();) {
-    const uint32_t first = docs[i];
-    auto& block = Block(blocks, first);
-    const uint64_t begin = blocks.window.begin;
-    const uint64_t end = blocks.window.end;
-    _local.clear();
-    auto j = i;
-    for (; j < docs.size(); ++j) {
-      const uint32_t row = docs[j];
-      if (row >= end) {
-        break;
-      }
-      _local.push_back(row - begin);
-    }
-    FetchBlock(block, out, *duckdb::FlatVector::IncrementalSelectionVector(),
-               out_offset + i);
-    i = j;
-  }
-}
-
 void ColumnReader::PointReader::FetchStoredRows(std::span<const doc_id_t> docs,
                                                 duckdb::Vector& out,
                                                 duckdb::idx_t out_offset) {
@@ -191,55 +147,18 @@ void ColumnReader::PointReader::FetchStoredRows(std::span<const doc_id_t> docs,
   while (count != 0 && static_cast<uint32_t>(docs[count - 1]) >= stored) {
     mask.SetInvalid(out_offset + --count);
   }
-  docs = docs.first(count);
-  if (!_validity.reader) {
-    FetchBlocks(_data, docs, out, out_offset);
-    return;
-  }
-  FetchBlocks(_validity, docs, out, out_offset);
-  _fetched.clear();
-  for (size_t i = 0; i < count; ++i) {
-    if (mask.RowIsValid(out_offset + i)) {
-      _fetched.push_back(i);
-    }
-  }
-  if (_fetched.size() == count) {
-    FetchBlocks(_data, docs, out, out_offset);
-    return;
-  }
-  auto& sel = column_internal::Allocated(_sel);
-  for (size_t i = 0; i < _fetched.size();) {
-    const uint32_t first = docs[_fetched[i]];
-    auto& block = Block(_data, first);
-    const uint64_t begin = _data.window.begin;
-    const uint64_t end = _data.window.end;
+  for (size_t i = 0; i < count;) {
+    const uint32_t first = docs[i];
+    auto& block = Block(first);
+    const auto [index, begin, end] = _data.window;
     _local.clear();
-    auto j = i;
-    for (; j < _fetched.size(); ++j) {
-      const uint32_t row = docs[_fetched[j]];
-      if (row >= end) {
-        break;
-      }
-      sel.set_index(_local.size(), out_offset + _fetched[j]);
-      _local.push_back(row - begin);
+    auto next = i;
+    for (; next < count && static_cast<uint32_t>(docs[next]) < end; ++next) {
+      _local.push_back(static_cast<uint32_t>(docs[next]) - begin);
     }
-    FetchBlock(block, out, sel, 0);
-    i = j;
+    Fetch(block, _local, out, out_offset + i);
+    i = next;
   }
-}
-
-bool ColumnReader::PointReader::ValidStored(uint64_t row,
-                                            duckdb::Vector& scratch) {
-  if (row >= _reader->RowCount()) {
-    return false;
-  }
-  if (!_validity.reader) {
-    return true;
-  }
-  auto& valid = duckdb::FlatVector::ValidityMutable(scratch);
-  valid.SetValid(0);
-  FetchOne(_validity, row, scratch, 0);
-  return valid.RowIsValid(0);
 }
 
 }  // namespace irs

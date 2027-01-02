@@ -31,6 +31,7 @@
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/types/value_operations.hpp"
+#include "iresearch/utils/meta/enum_name.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
@@ -44,7 +45,7 @@
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/filter/state.hpp"
 #include "server/session/connection.hpp"
-#include "tests/iresearch/formats/column/codecs/codec_cases.hpp"
+#include "tests/iresearch/formats/column/codecs/column_cases.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/index_dir.hpp"
 #include "tests/iresearch/test_resources.hpp"
@@ -190,8 +191,65 @@ class CodecFilterTest : public TestBase {
     return out;
   }
 
-  void CheckFilterForms(const Case& c, const std::vector<Value>& rows,
-                        irs::SegmentReader& r, const irs::ColumnReader& col) {
+  static void CheckForm(const Case& c, const Form& form,
+                        duckdb::TableFilterState& filter_state,
+                        const std::vector<Value>& rows,
+                        const std::vector<bool>& expected,
+                        irs::SegmentReader& r) {
+    const auto& col = *r.Column(kField);
+    bool agrees = true;
+    for (const duckdb::idx_t strides :
+         {duckdb::idx_t{1}, duckdb::idx_t{5}, duckdb::idx_t{0}}) {
+      auto state = col.InitScan(r.Ctx());
+      for (uint64_t anchor = 0; agrees && anchor < c.rows;
+           anchor += STANDARD_VECTOR_SIZE) {
+        const duckdb::idx_t stride = strides != 0 ? strides
+                                     : anchor / STANDARD_VECTOR_SIZE % 4 != 3
+                                       ? 5
+                                       : 1;
+        const auto span =
+          std::min<uint64_t>(c.rows - anchor, STANDARD_VECTOR_SIZE);
+        duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+        duckdb::idx_t count = 0;
+        for (duckdb::idx_t i = 0; i < span; i += stride) {
+          sel.set_index(count++, i);
+        }
+        duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
+        const auto kept = col.GatherFilter(state, anchor, span, sel, count,
+                                           filter_state, form.null_check, out);
+        duckdb::idx_t next = 0;
+        for (duckdb::idx_t i = 0; agrees && i < span; i += stride) {
+          const bool got = next < kept && sel.get_index(next) == i;
+          next += got ? 1 : 0;
+          agrees = got == expected[anchor + i];
+          EXPECT_TRUE(agrees)
+            << "row " << anchor + i << " value " << rows[anchor + i].ToString()
+            << " stride " << stride << " kept " << got;
+          if (agrees && got && form.null_check == irs::NullCheckKind::None) {
+            agrees = Value::NotDistinctFrom(out.GetValue(i), rows[anchor + i]);
+            EXPECT_TRUE(agrees)
+              << "row " << anchor + i << " holds " << out.GetValue(i).ToString()
+              << " for " << rows[anchor + i].ToString() << " stride " << stride;
+          }
+        }
+        if (agrees) {
+          agrees = next == kept;
+          EXPECT_TRUE(agrees) << "kept " << kept << " rows";
+        }
+      }
+    }
+  }
+
+  static void Check(const Case& c) {
+    SCOPED_TRACE(c.name);
+    const auto rows = ExpectedRows(c);
+    std::vector<tests::IndexDir> dirs;
+    std::vector<std::unique_ptr<irs::SegmentReader>> readers;
+    for (const auto compression : kCompressions) {
+      const auto& dir = dirs.emplace_back(TestEnv::MemoryRoot());
+      ASSERT_NO_FATAL_FAILURE(WriteCase(dir, c, rows, compression));
+      readers.push_back(tests::MakeCsReader(dir, kSeg));
+    }
     duckdb::Connection con;
     auto lo = c.value(0);
     auto hi = lo;
@@ -217,117 +275,44 @@ class CodecFilterTest : public TestBase {
       SCOPED_TRACE(form.name);
       const auto expected = Evaluate(*con.context, c, *form.expr, rows);
       const duckdb::ExpressionFilter filter{form.expr->Copy()};
-      auto filter_state =
+      const auto filter_state =
         duckdb::ExpressionFilterState::Initialize(*con.context, filter);
-      bool agrees = true;
-      for (const duckdb::idx_t strides :
-           {duckdb::idx_t{1}, duckdb::idx_t{5}, duckdb::idx_t{0}}) {
-        auto state = col.InitScan(r.Ctx());
-        for (uint64_t anchor = 0; agrees && anchor < c.rows;
-             anchor += STANDARD_VECTOR_SIZE) {
-          const duckdb::idx_t stride = strides != 0 ? strides
-                                       : anchor / STANDARD_VECTOR_SIZE % 4 != 3
-                                         ? 5
-                                         : 1;
-          const auto span =
-            std::min<uint64_t>(c.rows - anchor, STANDARD_VECTOR_SIZE);
-          duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
-          duckdb::idx_t count = 0;
-          for (duckdb::idx_t i = 0; i < span; i += stride) {
-            sel.set_index(count++, i);
-          }
-          duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
-          const auto kept =
-            col.GatherFilter(state, anchor, span, sel, count, *filter_state,
-                             form.null_check, out);
-          duckdb::idx_t next = 0;
-          for (duckdb::idx_t i = 0; agrees && i < span; i += stride) {
-            const bool got = next < kept && sel.get_index(next) == i;
-            next += got ? 1 : 0;
-            agrees = got == expected[anchor + i];
-            EXPECT_TRUE(agrees) << c.name << " row " << anchor + i << " value "
-                                << rows[anchor + i].ToString() << " stride "
-                                << stride << " kept " << got;
-            if (agrees && got && form.null_check == irs::NullCheckKind::None) {
-              agrees =
-                Value::NotDistinctFrom(out.GetValue(i), rows[anchor + i]);
-              EXPECT_TRUE(agrees)
-                << c.name << " row " << anchor + i << " holds "
-                << out.GetValue(i).ToString() << " for "
-                << rows[anchor + i].ToString() << " stride " << stride;
-            }
-          }
-          if (agrees) {
-            agrees = next == kept;
-            EXPECT_TRUE(agrees) << c.name << " kept " << kept << " rows";
-          }
-        }
+      for (size_t i = 0; i != readers.size(); ++i) {
+        SCOPED_TRACE(magic_enum::enum_name(kCompressions[i].kind));
+        CheckForm(c, form, *filter_state, rows, expected, *readers[i]);
       }
     }
   }
-
-  void Check(const Case& c) {
-    SCOPED_TRACE(c.name);
-    const auto rows = ExpectedRows(c);
-    tests::IndexDir dir{TestEnv::MemoryRoot()};
-    ASSERT_NO_FATAL_FAILURE(WriteCase(dir, c, rows));
-    irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
-    const auto* col = r.Column(kField);
-    ASSERT_NE(col, nullptr);
-    ASSERT_NO_FATAL_FAILURE(CheckFilterForms(c, rows, r, *col));
-  }
 };
 
-TEST_F(CodecFilterTest, BitpackingAnswersEveryForm) {
-  BitpackingCases([&](const Case& c) { Check(c); });
+TEST_F(CodecFilterTest, IntegersAnswerEveryForm) { IntegerCases(Check); }
+
+TEST_F(CodecFilterTest, EdgesOfTheIntegerTypesAnswerEveryForm) {
+  EdgeCases(Check);
 }
 
-TEST_F(CodecFilterTest, RleAnswersEveryForm) {
-  RleCases([&](const Case& c) { Check(c); });
+TEST_F(CodecFilterTest, FloatsAnswerEveryForm) { FloatCases(Check); }
+
+TEST_F(CodecFilterTest, BooleansAnswerEveryForm) { BooleanCases(Check); }
+
+TEST_F(CodecFilterTest, ConstantsAnswerEveryForm) { ConstantCases(Check); }
+
+TEST_F(CodecFilterTest, DatesTimesDecimalsAndIdsAnswerEveryForm) {
+  OtherTypeCases(Check);
 }
 
-TEST_F(CodecFilterTest, WideIntegersAnswerEveryForm) {
-  WideIntegerCases([&](const Case& c) { Check(c); });
+TEST_F(CodecFilterTest, TextsAnswerEveryForm) { TextCases(Check); }
+
+TEST_F(CodecFilterTest, TextsOfNumbersInAFrameAnswerEveryForm) {
+  ShapedTextCases(Check);
 }
 
-TEST_F(CodecFilterTest, NumericCodecsAnswerEveryForm) {
-  NumericCases([&](const Case& c) { Check(c); });
+TEST_F(CodecFilterTest, RowGroupsThatEndInsideAVectorAnswerEveryForm) {
+  OddBlockCases(Check);
 }
 
-TEST_F(CodecFilterTest, LongRunsAnswerEveryForm) {
-  LongRunCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(CodecFilterTest, UncompressedAndConstantBlocksAnswerEveryForm) {
-  UncompressedAndConstantCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(CodecFilterTest, AlpCodecsAnswerEveryForm) {
-  AlpCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(CodecFilterTest, RoaringAnswersEveryForm) {
-  RoaringCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(CodecFilterTest, AutoAnswersEveryForm) {
-  AutoCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(CodecFilterTest, AutoAnswersEveryFormOnWideIntegers) {
-  AutoWideIntegerCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(CodecFilterTest, TextCodecsAnswerEveryForm) {
-  TextCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(CodecFilterTest, AllNullBlocksAnswerEveryForm) {
-  AllNullBlockCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(CodecFilterTest, UnalignedBlocksAnswerEveryForm) {
-  UnalignedBlockCases([&](const Case& c) { Check(c); });
+TEST_F(CodecFilterTest, LargeRowGroupsAnswerEveryForm) {
+  LargeGroupCases(Check);
 }
 
 }  // namespace

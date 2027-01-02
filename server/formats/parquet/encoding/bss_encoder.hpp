@@ -22,7 +22,7 @@
 
 #include <span>
 
-#include "iresearch/formats/column/codecs/numeric/kernels.hpp"
+#include "iresearch/utils/bits/shuffle.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 
@@ -36,9 +36,8 @@ class BssEncoder {
 
   template<typename T>
   void Write(WriteStream&, std::span<const T> values) {
-    irs::codecs::numeric::Shuffle(const_data_ptr_cast(values.data()),
-                                  _total_count, values.size(), sizeof(T),
-                                  _buffer.get() + _count);
+    irs::ShuffleBytes(const_data_ptr_cast(values.data()), _total_count,
+                      values.size(), sizeof(T), _buffer.get() + _count);
     _count += values.size();
   }
 

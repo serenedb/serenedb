@@ -32,6 +32,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/compression.hpp"
 #include "server/catalog/names.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/comparison.hpp"
@@ -100,55 +101,6 @@ ParsedConstraint KeyOf(ConstraintType type, std::vector<Identifier> columns,
   };
 }
 
-uint8_t CompressionLevelOf(
-  std::span<const std::unique_ptr<ParsedExpression>> options) {
-  uint8_t level = 0;
-  for (const auto& option : options) {
-    const auto* comparison =
-      option->GetExpressionType() == ExpressionType::COMPARE_EQUAL
-        ? &downCast<ComparisonExpression>(*option)
-        : nullptr;
-    if (!comparison ||
-        comparison->Left().GetExpressionClass() !=
-          ExpressionClass::COLUMN_REF ||
-        comparison->Right().GetExpressionClass() != ExpressionClass::CONSTANT) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
-        ERR_MSG("Compression option must be written as name = value, got '",
-                option->ToString(), "'"));
-    }
-    const auto& name = downCast<ColumnRefExpression>(comparison->Left())
-                         .GetColumnName()
-                         .GetIdentifierName();
-    if (name != "compression_level") {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                      ERR_MSG("Unknown compression option '", name,
-                              "', expected compression_level"));
-    }
-    if (level != 0) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
-        ERR_MSG("Compression option compression_level is specified more than "
-                "once"));
-    }
-    const auto value =
-      downCast<ConstantExpression>(comparison->Right()).GetLiteral().ToValue();
-    if (!value.type().IsIntegral()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("compression_level must be an integer, got '",
-                              value.ToString(), "'"));
-    }
-    const auto given = value.GetValue<int64_t>();
-    if (given < 1 || given > 255) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("compression_level must be between 1 and 255, got ", given));
-    }
-    level = static_cast<uint8_t>(given);
-  }
-  return level;
-}
-
 std::optional<LogicalType> TypeOfSerial(const ParsedExpression& type) {
   if (type.GetExpressionClass() != ExpressionClass::TYPE) {
     return std::nullopt;
@@ -208,17 +160,7 @@ void Take(ColumnWithClauses& result, ColumnClause clause, bool& explicit_null,
         column.type =
           PEGTransformerFactory::WithCollation(column.type, collation.name);
       },
-      [&](const CompressionClause& compression) {
-        if (compression.type == CompressionType::COMPRESSION_AUTO) {
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_SYNTAX_ERROR),
-            ERR_MSG("Unrecognized option for column compression, expected "
-                    "none, uncompressed, rle, dictionary, pfor, bitpacking, "
-                    "fsst, zstd, alp, alprd or roaring"));
-        }
-        column.compression = compression.type;
-        column.compression_level = compression.level;
-      },
+      [&](irs::Compression compression) { column.compression = compression; },
       [&](ParsedConstraint& constraint) {
         constraint.columns = {column.name};
         result.constraints.push_back(std::move(constraint));
@@ -660,20 +602,33 @@ ParsedIdentity PEGTransformerFactory::TransformIdentitySequenceOption(
 }
 
 ColumnClause PEGTransformerFactory::TransformColumnCompression(
-  PEGTransformer&, const CompressionClause& compression) {
+  PEGTransformer&, const irs::Compression& compression) {
   return compression;
 }
 
-CompressionClause PEGTransformerFactory::TransformCompressionCodec(
+irs::Compression PEGTransformerFactory::TransformCompressionName(
+  PEGTransformer&, const irs::Compression& compression) {
+  return compression;
+}
+
+irs::Compression PEGTransformerFactory::TransformDefaultCompression(
+  PEGTransformer&) {
+  return irs::Compression::Default;
+}
+
+irs::Compression PEGTransformerFactory::TransformNamedCompression(
   PEGTransformer&, const Identifier& name,
-  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> options) {
-  CompressionClause clause;
-  clause.type = EnumFromString<CompressionType>(
-    absl::AsciiStrToLower(name.GetIdentifierName()));
+  const std::optional<ParsedOptions>& options) {
+  std::string text{name.GetIdentifierName()};
   if (options) {
-    clause.level = CompressionLevelOf(*options);
+    text += '(';
+    for (const auto& [option, value] : *options) {
+      absl::StrAppend(&text, text.back() == '(' ? "" : ", ", option, " = ",
+                      value ? value->ToString() : "");
+    }
+    text += ')';
   }
-  return clause;
+  return sdb::catalog::CompressionOf(text);
 }
 
 bool PEGTransformerFactory::TransformUpdateFirstKeyActions(

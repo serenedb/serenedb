@@ -30,13 +30,16 @@ statement ok
 DROP DATABASE IF EXISTS app_archive;
 
 statement ok
-CREATE DATABASE app_archive WITH (BLOCK_SIZE = 16384, ROW_GROUP_SIZE = 1048576);
+CREATE DATABASE app_archive WITH (ROW_GROUP_SIZE = 1048576);
+
+statement ok
+CREATE TABLE app_archive.public.events (id BIGINT);
 
 query
-SELECT block_size FROM pragma_database_size() WHERE database_name = 'app_archive';
+SELECT reloptions FROM app_archive.pg_catalog.pg_class WHERE relname = 'events';
 ----
-block_size
-16384
+reloptions
+{row_group_size=1048576}
 
 # DOCS_TEST: example_005
 

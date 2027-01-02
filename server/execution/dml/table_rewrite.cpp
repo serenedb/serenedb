@@ -484,8 +484,7 @@ class KeepPlan {
       const auto options = config.GetColumnOptions(column);
       if (before.HasColumn(column)) {
         const auto known = before.Config()->GetColumnOptions(column);
-        _changes_codec |= options.compression != known.compression ||
-                          options.compression_level != known.compression_level;
+        _changes_compression |= options.compression != known.compression;
       }
       if (options.distinct != irs::DistinctStats::None) {
         _distinct.push_back(column);
@@ -506,7 +505,7 @@ class KeepPlan {
     if (_part == irs::SegmentPart::Index) {
       return (kinds & irs::kIndexFiles) != 0 && HoldsTerms(*entry.holds);
     }
-    if (_changes_codec) {
+    if (_changes_compression) {
       return false;
     }
     if ((kinds & irs::kColumnFiles) == 0 || !HoldsColumns(*entry.holds)) {
@@ -551,7 +550,7 @@ class KeepPlan {
 
   const search::Layout& _layout;
   irs::SegmentPart _part;
-  bool _changes_codec = false;
+  bool _changes_compression = false;
   std::vector<irs::field_id> _stored;
   std::vector<irs::field_id> _distinct;
 };

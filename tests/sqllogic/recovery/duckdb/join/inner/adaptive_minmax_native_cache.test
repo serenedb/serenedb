@@ -16,7 +16,7 @@ statement ok
 SET dynamic_or_filter_threshold=0;
 
 statement ok
-CREATE DATABASE native_cache WITH (BLOCK_SIZE = 16384);
+CREATE DATABASE native_cache;
 
 statement ok
 USE native_cache;
@@ -96,12 +96,12 @@ analyzed_plan	<REGEX>:(?s).*rle_frequency[^}]*},\s*"intermediate_rows": 122820,.
 query
 EXPLAIN (ANALYZE,FORMAT JSON) SELECT count(*),sum(p.n) FROM rle_recovery p JOIN numeric_build b ON p.w=b.w AND p.d=b.d AND p.k=b.k WHERE b.keep;
 ----
-analyzed_plan	<REGEX>:(?s).*rle_recovery[^}]*},\s*"intermediate_rows": 20480,.*
+analyzed_plan	<REGEX>:(?s).*rle_recovery[^}]*},\s*"intermediate_rows": 12288,.*
 
 query
 EXPLAIN (ANALYZE,FORMAT JSON) SELECT count(*),sum(p.n) FROM rle_segments p JOIN numeric_build b ON p.w=b.w AND p.d=b.d AND p.k=b.k WHERE b.keep;
 ----
-analyzed_plan	<REGEX>:(?s).*rle_segments[^}]*},\s*"intermediate_rows": 122820,.*
+analyzed_plan	<REGEX>:(?s).*rle_segments[^}]*},\s*"intermediate_rows": 122880,.*
 
 query
 SELECT count(*),sum(p.n) FROM rle_segments p JOIN numeric_build b ON p.w=b.w AND p.d=b.d AND p.k=b.k WHERE b.keep AND p.k<>2900;

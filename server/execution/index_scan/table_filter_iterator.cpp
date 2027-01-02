@@ -31,7 +31,6 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/filter/window_rows.hpp"
 #include "iresearch/formats/column/gather.hpp"
 #include "iresearch/index/segment/view.hpp"
@@ -382,7 +381,7 @@ void ColFilterChain::FinishBind() {
       _dense = executor;
     }
   }
-  _point_reads = ClassifyPointReads();
+  _reads_points = EveryColumnReadsPoints();
 }
 
 void ColFilterChain::OrderFilters() {
@@ -701,6 +700,55 @@ bool ColFilterChain::AdmitRows(uint64_t row) {
   return true;
 }
 
+bool ColFilterChain::CountsAtOnce() const noexcept {
+  if (!_rows.empty() || _cols.size() != 1) {
+    return false;
+  }
+  const auto& f = _cols.front();
+  return !f.nested && !f.state->can_throw && f.output_slots.empty() &&
+         f.null_check == NullCheckKind::None && f.reader->OnlyStored();
+}
+
+bool ColFilterChain::CountAtOnce(uint64_t first, uint64_t rows,
+                                 duckdb::idx_t& total) {
+  auto& f = _cols.front();
+  if (f.verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE) {
+    total += rows;
+    return true;
+  }
+  return f.reader->CountFilter(f.scan, first, rows, *f.column_state, total);
+}
+
+duckdb::idx_t ColFilterChain::CountRows(uint64_t first, duckdb::idx_t count) {
+  if (Empty()) {
+    return count;
+  }
+  const auto* const window_col = WindowColumn();
+  const bool at_once = CountsAtOnce();
+  duckdb::idx_t total = 0;
+  for (const uint64_t end = first + count; first != end;) {
+    if (const auto dead = DeadUntil(first); dead > first) {
+      first = std::min<uint64_t>(dead, end);
+      continue;
+    }
+    const uint64_t rg_end = window_col ? window_col->RowGroupEnd(first) : end;
+    if (const auto rows = std::min<uint64_t>(end, rg_end) - first;
+        at_once && CountAtOnce(first, rows, total)) {
+      first += rows;
+      continue;
+    }
+    const auto span =
+      std::min<uint64_t>({end, rg_end, first + STANDARD_VECTOR_SIZE}) - first;
+    _sel.Initialize(_sel_data);
+    if (!_rows.empty()) {
+      std::iota(_sel.data(), _sel.data() + span, duckdb::sel_t{0});
+    }
+    total += FilterWindow(first, span, _sel, span, nullptr);
+    first += span;
+  }
+  return total;
+}
+
 duckdb::idx_t ColFilterChain::FilterDocs(irs::doc_id_t* docs,
                                          irs::score_t* scores,
                                          duckdb::idx_t n) {
@@ -736,30 +784,14 @@ duckdb::idx_t ColFilterChain::FilterDocs(irs::doc_id_t* docs,
   return w;
 }
 
-detail::PointRead ColFilterChain::ClassifyPointReads() const noexcept {
-  auto read = detail::PointRead::Row;
-  for (const auto& c : _cols) {
-    if (c.nested) {
-      return detail::PointRead::None;
-    }
-    if (c.reader->PointReadsDecodeFrames()) {
-      read = detail::PointRead::Vector;
-    }
-  }
-  for (const auto& r : _rows) {
-    for (const auto* reader : r.readers) {
-      if (!reader) {
-        continue;
-      }
-      if (reader->Type().IsNested()) {
-        return detail::PointRead::None;
-      }
-      if (reader->PointReadsDecodeFrames()) {
-        read = detail::PointRead::Vector;
-      }
-    }
-  }
-  return read;
+bool ColFilterChain::EveryColumnReadsPoints() const noexcept {
+  const auto nested = [](const irs::ColumnReader* reader) {
+    return reader && reader->Type().IsNested();
+  };
+  return absl::c_none_of(_cols, [](const auto& c) { return c.nested; }) &&
+         absl::c_none_of(_rows, [&](const auto& r) {
+           return absl::c_any_of(r.readers, nested);
+         });
 }
 
 bool ColFilterChain::AdmitRow(uint64_t row) {
@@ -988,6 +1020,29 @@ uint64_t ColFilterChain::DeadUntil(uint64_t row) {
     }
   }
   return dead_end;
+}
+
+uint64_t ColFilterChain::NextLive(uint64_t row) {
+  constexpr uint32_t kMostInVain = 8;
+  if (_movable == 0) {
+    return row;
+  }
+  auto& f = _cols[_order[_adaptive ? _adaptive->GetPermutation()[0] : 0]];
+  if (f.nested || f.state->can_throw || f.null_check != NullCheckKind::None ||
+      row >= f.reader->RowCount() || !f.reader->OnlyStored() ||
+      f.verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE) {
+    return row;
+  }
+  if (f.asked_end != f.checked.end) {
+    f.asked_end = f.checked.end;
+    f.asked_in_vain = 0;
+  }
+  if (f.asked_in_vain == kMostInVain) {
+    return row;
+  }
+  const auto live = f.reader->NextLive(f.scan, row, *f.column_state);
+  f.asked_in_vain = live == row ? f.asked_in_vain + 1 : 0;
+  return live;
 }
 
 void ColFilterChain::FinishOutputs(uint64_t anchor, duckdb::idx_t span,

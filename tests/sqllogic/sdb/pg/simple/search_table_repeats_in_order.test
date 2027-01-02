@@ -8,7 +8,7 @@ SET threads = 1
 
 statement ok
 CREATE TABLE rep_placed (
-  id BIGINT, run BIGINT USING COMPRESSION rle, code INTEGER USING COMPRESSION dict
+  id BIGINT, run BIGINT, code INTEGER
 ) WITH (compaction_interval = 0)
 
 foreach first,last 0,3000 3000,303000 303000,306000
@@ -57,8 +57,8 @@ RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
     PROJECTION (est=306000, rows=7) Projections: CAST(#0 AS INTEGER)
       PERFECT_HASH_GROUP_BY (est=306000, rows=7) Groups: #0
-        PROJECTION (est=306000, rows=28) Projections: CAST(code AS TINYINT)
-          TABLE_SCAN (est=306000, rows=28) Table: rep_placed; Projections: code
+        PROJECTION (est=306000, rows=224) Projections: CAST(code AS TINYINT)
+          TABLE_SCAN (est=306000, rows=224) Table: rep_placed; Projections: code
             Index Filter Prepare: Segments: 2 of 2
 
 query

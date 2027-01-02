@@ -59,6 +59,23 @@ ExpressionType BoundFunctionExpression::GetFunctionExpressionType(
   return bound_function.GetExpressionType(input);
 }
 
+const BoundFunctionExpression* BoundFunctionExpression::MutablePart(
+  const Expression& expression) {
+  const BoundFunctionExpression* part = nullptr;
+  ExpressionIterator::EnumerateChildren(
+    expression,
+    [&](const Expression& child) { part = part ? part : MutablePart(child); });
+  if (part || expression.GetExpressionClass() != TYPE) {
+    return part;
+  }
+  const auto& call = downCast<BoundFunctionExpression>(expression);
+  if (const auto lambda = GetLambdaExpression(call)) {
+    part = MutablePart(*lambda);
+  }
+  const auto stability = call.Function().GetStabilityWithoutChecks();
+  return part || stability == FunctionStability::CONSISTENT ? part : &call;
+}
+
 bool BoundFunctionExpression::IsNodeVolatile() const {
   auto lambda_expr = GetLambdaExpression(*this);
   return function.GetStability() == FunctionStability::VOLATILE ||

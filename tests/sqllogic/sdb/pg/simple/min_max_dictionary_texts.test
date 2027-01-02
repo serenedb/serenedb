@@ -3,27 +3,24 @@ control substitution on
 statement ok
 DROP TABLE IF EXISTS min_max_texts CASCADE;
 
+foreach compression default compact
+
 statement ok
-CREATE TABLE min_max_texts (id INT,
-                            sorted TEXT USING COMPRESSION dict_fsst,
-                            unsorted TEXT USING COMPRESSION dict_lz4,
-                            partly TEXT,
-                            bytes BYTEA USING COMPRESSION dict_fsst,
-                            short TEXT USING COMPRESSION dict_fsst)
-  WITH (compaction_interval = 0, row_group_size = 16384);
+CREATE TABLE min_max_texts (id INT, sorted TEXT, digest TEXT, partly TEXT, bytes BYTEA, short TEXT)
+  WITH (compaction_interval = 0, row_group_size = 16384, compression = '${compression}');
 
 foreach part 0 1 2
 
 statement ok
 INSERT INTO min_max_texts
-SELECT id, text, CASE WHEN id % 11 > 0 THEN md5(code::TEXT) END,
-  CASE WHEN ${part} = 1 THEN 'https://host' || md5(id::TEXT) || md5(code::TEXT) ELSE text END, text::BYTEA,
+SELECT id, text, CASE WHEN id % 11 > 0 THEN md5((code % 500)::TEXT) END,
+  CASE WHEN ${part} = 1 THEN md5(id::TEXT) || md5((id + 1)::TEXT) ELSE text END, text::BYTEA,
   CASE WHEN id % 13 > 0 THEN 'k' || code % 300 END
 FROM (SELECT id, code,
         CASE WHEN id % 13 = 0 THEN NULL
              WHEN id % 17 = 0 THEN 'V' || (id % 100)
              ELSE 'https://host' || (code % 97) || '.example/' || repeat('path/', (code % 7)::INT) || code END AS text
-      FROM (SELECT id, id::BIGINT * 104729 % 5003 AS code FROM range(${part} * 50000, ${part} * 50000 + 50000) r(id)));
+      FROM (SELECT id, id::BIGINT * 104729 % 1009 AS code FROM range(${part} * 50000, ${part} * 50000 + 50000) r(id)));
 
 statement ok
 VACUUM (FLUSH_TABLE) min_max_texts;
@@ -31,24 +28,23 @@ VACUUM (FLUSH_TABLE) min_max_texts;
 endloop
 
 query
-SELECT column_name, bool_or(compression LIKE 'DICT%') AS dictionary, bool_or(compression NOT LIKE 'DICT%') AS without_one, count(*) > 3 AS several,
-  bool_or(segment_info LIKE '%sorted: true%') AS in_order, bool_or(segment_info LIKE '%sorted: false%') AS in_another_order
+SELECT column_name, bool_or(segment_info LIKE '%dict%') AS dictionary, CASE WHEN column_name = 'partly' THEN bool_or(segment_info NOT LIKE '%dict%') END AS without_one, count(*) > 3 AS several
 FROM pragma_storage_info('min_max_texts', include_segment_info = true)
-WHERE column_name <> 'id' AND segment_type <> 'VALIDITY'
+WHERE column_name <> 'id'
 GROUP BY column_name ORDER BY column_name;
 ----
-column_name	dictionary	without_one	several	in_order	in_another_order
-bytes	t	f	t	t	f
-partly	t	t	t	t	f
-short	t	f	t	t	f
-sorted	t	f	t	t	f
-unsorted	t	f	t	f	t
+column_name	dictionary	without_one	several
+bytes	t	NULL	t
+digest	t	NULL	t
+partly	t	t	t
+short	t	NULL	t
+sorted	t	NULL	t
 
 statement ok
 CREATE VIEW min_max_keys AS
 SELECT *, id % 10 AS few, id::BIGINT * 7919 % 60013 AS many, id / 3000 AS neighbours, split_part(sorted, '/', 3) AS host,
   CASE WHEN sorted IS NOT NULL THEN concat(sorted, nullif(id, id)) END AS plain,
-  CASE WHEN unsorted IS NOT NULL THEN concat(unsorted, nullif(id, id)) END AS plain_unsorted,
+  CASE WHEN digest IS NOT NULL THEN concat(digest, nullif(id, id)) END AS plain_digest,
   CASE WHEN partly IS NOT NULL THEN concat(partly, nullif(id, id)) END AS plain_partly,
   CASE WHEN short IS NOT NULL THEN concat(short, nullif(id, id)) END AS plain_short
 FROM min_max_texts;
@@ -72,26 +68,26 @@ QUERY PLAN
 │ ~150,000 rows         │
 ╰───────────────────────╯
 
-foreach key few many neighbours host sorted unsorted ()
+foreach key few many neighbours host sorted digest ()
 
 query
 SELECT count(*) FILTER (lowest IS DISTINCT FROM a OR lowest IS DISTINCT FROM convert_from(c, 'UTF8')
                         OR highest IS DISTINCT FROM b OR highest IS DISTINCT FROM convert_from(d, 'UTF8')) AS sorted,
   count(*) FILTER (lowest_third IS DISTINCT FROM e OR highest_third IS DISTINCT FROM f) AS filtered,
-  count(*) FILTER (lowest_unsorted IS DISTINCT FROM g OR highest_unsorted IS DISTINCT FROM h) AS unsorted,
+  count(*) FILTER (lowest_digest IS DISTINCT FROM g OR highest_digest IS DISTINCT FROM h) AS digest,
   count(*) FILTER (lowest_partly IS DISTINCT FROM i OR highest_partly IS DISTINCT FROM j) AS partly,
   count(*) FILTER (lowest_short IS DISTINCT FROM k OR highest_short IS DISTINCT FROM l) AS short
 FROM (SELECT min(sorted) AS a, max(sorted) AS b, min(bytes) AS c, max(bytes) AS d,
-        min(sorted) FILTER (id % 3 = 1) AS e, max(sorted) FILTER (id % 3 = 1) AS f, min(unsorted) AS g, max(unsorted) AS h,
+        min(sorted) FILTER (id % 3 = 1) AS e, max(sorted) FILTER (id % 3 = 1) AS f, min(digest) AS g, max(digest) AS h,
         min(partly) AS i, max(partly) AS j, min(short) AS k, max(short) AS l,
         min(plain) AS lowest, max(plain) AS highest,
         min(plain) FILTER (id % 3 = 1) AS lowest_third, max(plain) FILTER (id % 3 = 1) AS highest_third,
-        min(plain_unsorted) AS lowest_unsorted, max(plain_unsorted) AS highest_unsorted,
+        min(plain_digest) AS lowest_digest, max(plain_digest) AS highest_digest,
         min(plain_partly) AS lowest_partly, max(plain_partly) AS highest_partly,
         min(plain_short) AS lowest_short, max(plain_short) AS highest_short
       FROM min_max_keys GROUP BY ${key});
 ----
-sorted	filtered	unsorted	partly	short
+sorted	filtered	digest	partly	short
 0	0	0	0	0
 
 endloop
@@ -146,3 +142,5 @@ endloop
 
 statement ok
 DROP TABLE min_max_texts CASCADE;
+
+endloop

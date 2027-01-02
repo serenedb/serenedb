@@ -63,21 +63,20 @@ class ColFilterVerify : public irs::detail::TableFilter {
   uint64_t CountAndClear(irs::doc_id_t base, uint64_t* mask,
                          uint32_t words) final;
 
+  uint32_t CountRun(irs::doc_id_t first, uint32_t count) final;
+
   void Rewind() final {
     if (_ctx) {
       _chain.Rewind(*_ctx);
     }
   }
 
-  irs::detail::PointRead PointReads() const noexcept final {
-    if (_score_state || _chain.Empty()) {
-      return irs::detail::PointRead::None;
-    }
-    return _chain.PointReads();
+  bool ReadsPoints() const noexcept final {
+    return !_score_state && !_chain.Empty() && _chain.ReadsPoints();
   }
 
   bool Admits(irs::doc_id_t doc) final {
-    if (PointReads() == irs::detail::PointRead::None) {
+    if (!ReadsPoints()) {
       return TableFilter::Admits(doc);
     }
     return _chain.AdmitRow(static_cast<uint32_t>(doc));

@@ -43,7 +43,10 @@ namespace irs {
 
 class SegmentReader;
 
-bool StreamsFrames(const duckdb::LogicalType& type);
+enum class PartUse : uint8_t {
+  Source = 1,
+  Front = 2,
+};
 
 class ReadContext final : public BlockManager {
  public:
@@ -70,14 +73,6 @@ class ReadContext final : public BlockManager {
   void SetCache(duckdb::GlobalObjectCache::Handle cache) noexcept {
     _cache = std::move(cache);
   }
-  bool Streams() const noexcept { return _merge_read && _streams; }
-  void SetStreams(bool streams) noexcept { _streams = streams; }
-
-  duckdb::Vector Strings();
-
-  uint32_t StringSize(duckdb::block_id_t block);
-  duckdb::string_t ReadString(duckdb::Vector& result, duckdb::block_id_t block,
-                              int32_t offset);
 
   duckdb::const_data_ptr_t TryReadStable(duckdb::idx_t position,
                                          duckdb::idx_t size) {
@@ -100,11 +95,14 @@ class ReadContext final : public BlockManager {
     std::atomic<bool>* touched = nullptr;
     FirstTouches* paired_touches = nullptr;
     duckdb::GlobalObjectCache::Handle cache;
-    bool streams = false;
   };
 
   std::shared_ptr<duckdb::BlockHandle> RegisterColBlock(uint64_t offset,
-                                                        uint64_t size);
+                                                        uint64_t size,
+                                                        uint64_t slack = 0);
+  std::shared_ptr<duckdb::BlockHandle> RegisterPart(PartUse use,
+                                                    uint64_t offset,
+                                                    uint64_t size);
 
   std::unique_ptr<duckdb::Block> CreateBlock(
     duckdb::block_id_t block_id, duckdb::FileBuffer* source_buffer) final;
@@ -112,27 +110,27 @@ class ReadContext final : public BlockManager {
   void Read(duckdb::QueryContext context, duckdb::Block& block) final;
 
  private:
+  struct BlockBytes {
+    uint64_t size;
+    uint64_t readable;
+  };
+
   void ResetFile(const duckdb::InputFile* file);
-  bool Maps(uint64_t offset, uint64_t size) const noexcept {
-    return _mapping && offset % 8 == 0 && offset + size <= _mapping->Size();
-  }
   bool Wraps(uint64_t offset, uint64_t size) const noexcept;
+  std::shared_ptr<duckdb::BlockHandle> Register(uint64_t id, BlockBytes bytes);
 
   duckdb::InputFileReader _in;
   duckdb::MemoryMappedFile* _mapping = nullptr;
-  containers::FlatHashMap<uint64_t, uint64_t> _sizes;
+  containers::FlatHashMap<uint64_t, BlockBytes> _sizes;
   containers::NodeHashMap<field_id, FirstTouches> _pairs;
   bool _random_access = false;
   bool _read_ahead = true;
   bool _merge_read = false;
-  bool _streams = false;
   duckdb::GlobalObjectCache::Handle _cache;
-  std::optional<duckdb::VectorCache> _strings;
 };
 
 std::shared_ptr<ReadContext> MergeReadContext(
-  const SegmentReader& reader, const duckdb::GlobalObjectCache::Scope* cache,
-  bool streams = false);
+  const SegmentReader& reader, const duckdb::GlobalObjectCache::Scope* cache);
 
 inline bool Touched(const ReadContext::CacheSlot& slot) noexcept {
   return slot.touched->load(std::memory_order_relaxed) &&

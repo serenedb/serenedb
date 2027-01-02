@@ -65,18 +65,17 @@ createrole_self_grant	(empty)	Sets whether a CREATEROLE user automatically grant
 csv_sniff_rows_per_file	2048	How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and detect its header, from 1 to 2048.
 data_directory	<slt:ignore>	Shows the server directory.
 DateStyle	ISO, MDY	Sets the display format for date and time values.
-default_block_size	262144	The block size of new tables in databases created without BLOCK_SIZE.
 default_collation	(empty)	The collation setting used when none is specified.
 default_null_order	NULLS_LAST	The NULL ordering used when none is specified (NULLS_FIRST or NULLS_LAST).
 default_order	ASCENDING	The order type used when none is specified (ASC or DESC).
 default_table_access_method	heap	Not used. Added for PostgreSQL compatibility only.
+default_table_compression	default	How newly created tables and inverted indexes over views store their columns: default, or compact, which takes less space and more time to write and read. Their WITH (compression = ...) overrides it. Default: default.
 default_tablespace	(empty)	The tablespace tables and inverted indexes on views are created in when CREATE names none. Default: '' (the database's own tablespace).
 default_transaction_deferrable	off	Sets the default deferrable status of new transactions.
 default_transaction_isolation	repeatable read	Sets the transaction isolation level of each new transaction.
 default_transaction_read_only	off	Sets the default read-only status of new transactions.
 disable_parquet_prefetching	off	Disable the prefetching mechanism in Parquet
 disable_timestamptz_casts	off	Disable casting from timestamp to timestamptz.
-disabled_compression_methods	(empty)	Disable a specific, comma-separated set of compression methods.
 disabled_log_types	(empty)	Sets the list of disabled log types.
 disabled_optimizers	(empty)	Disable a specific, comma-separated set of optimizers.
 dynamic_or_filter_threshold	50	The maximum amount of OR filters that are generated dynamically from a hash join.
@@ -106,7 +105,6 @@ extra_float_digits	1	Sets the number of digits displayed for floating-point valu
 extra_http_headers	{}	Extra HTTP headers added to every request
 file_search_path	(empty)	A comma separated list of directories to search for input files.
 filter_reorder	fast	How far filter reordering may move conjuncts that can throw: 'never' does not reorder filters at all; 'safe' reorders only between them; 'fast' may move other conjuncts ahead of them, which can skip an error; 'always' orders by cost alone
-force_compression	auto	Forces the usage of a specific compression method.
 force_download	off	Forces upfront download of file
 force_download_threshold	0	Forces upfront download of files smaller than the given size in bytes
 fsync_mode	STANDARD	How to synchronize database file changes to stable storage (STANDARD, NONE or FULL). NONE may cause database corruption after an operating system or hardware crash. FULL uses fullfsync on macOS.
@@ -354,18 +352,17 @@ createrole_self_grant	(empty)	Sets whether a CREATEROLE user automatically grant
 csv_sniff_rows_per_file	2048	How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and detect its header, from 1 to 2048.
 data_directory	<slt:ignore>	Shows the server directory.
 DateStyle	ISO, MDY	Sets the display format for date and time values.
-default_block_size	262144	The block size of new tables in databases created without BLOCK_SIZE.
 default_collation	(empty)	The collation setting used when none is specified.
 default_null_order	NULLS_LAST	The NULL ordering used when none is specified (NULLS_FIRST or NULLS_LAST).
 default_order	ASCENDING	The order type used when none is specified (ASC or DESC).
 default_table_access_method	heap	Not used. Added for PostgreSQL compatibility only.
+default_table_compression	default	How newly created tables and inverted indexes over views store their columns: default, or compact, which takes less space and more time to write and read. Their WITH (compression = ...) overrides it. Default: default.
 default_tablespace	(empty)	The tablespace tables and inverted indexes on views are created in when CREATE names none. Default: '' (the database's own tablespace).
 default_transaction_deferrable	off	Sets the default deferrable status of new transactions.
 default_transaction_isolation	read committed	Sets the transaction isolation level of each new transaction.
 default_transaction_read_only	off	Sets the default read-only status of new transactions.
 disable_parquet_prefetching	off	Disable the prefetching mechanism in Parquet
 disable_timestamptz_casts	off	Disable casting from timestamp to timestamptz.
-disabled_compression_methods	(empty)	Disable a specific, comma-separated set of compression methods.
 disabled_log_types	(empty)	Sets the list of disabled log types.
 disabled_optimizers	(empty)	Disable a specific, comma-separated set of optimizers.
 dynamic_or_filter_threshold	50	The maximum amount of OR filters that are generated dynamically from a hash join.
@@ -395,7 +392,6 @@ extra_float_digits	1	Sets the number of digits displayed for floating-point valu
 extra_http_headers	{}	Extra HTTP headers added to every request
 file_search_path	(empty)	A comma separated list of directories to search for input files.
 filter_reorder	fast	How far filter reordering may move conjuncts that can throw: 'never' does not reorder filters at all; 'safe' reorders only between them; 'fast' may move other conjuncts ahead of them, which can skip an error; 'always' orders by cost alone
-force_compression	auto	Forces the usage of a specific compression method.
 force_download	off	Forces upfront download of file
 force_download_threshold	0	Forces upfront download of files smaller than the given size in bytes
 fsync_mode	STANDARD	How to synchronize database file changes to stable storage (STANDARD, NONE or FULL). NONE may cause database corruption after an operating system or hardware crash. FULL uses fullfsync on macOS.

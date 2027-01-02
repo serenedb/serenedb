@@ -26,13 +26,10 @@
 #include <optional>
 #include <utility>
 
-#include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/runtime/config.hpp"
-#include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/base.hpp"
-#include "iresearch/types/statistics/string.hpp"
 #include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/types/statistics/writer.hpp"
 #include "iresearch/types/type_visitor.hpp"
@@ -85,31 +82,6 @@ void CollectNumeric(duckdb::BaseStatistics& stats, const ChunkView& chunk) {
   writer.Merge(stats);
 }
 
-void SetExactBounds(duckdb::BaseStatistics& stats, const ChunkView& chunk) {
-  const auto values = chunk.data.Values<duckdb::string_t>();
-  std::optional<duckdb::string_t> min;
-  std::optional<duckdb::string_t> max;
-  for (duckdb::idx_t i = 0; i < chunk.count; ++i) {
-    const auto entry = values[i];
-    if (!entry.IsValid()) {
-      continue;
-    }
-    const auto value = entry.GetValue();
-    if (!min || duckdb::LessThan::Operation(value, *min)) {
-      min = value;
-    }
-    if (!max || duckdb::GreaterThan::Operation(value, *max)) {
-      max = value;
-    }
-  }
-  if (min) {
-    duckdb::StringStats::SetMin(stats, *min,
-                                duckdb::StringStatsType::EXACT_STATS);
-    duckdb::StringStats::SetMax(stats, *max,
-                                duckdb::StringStatsType::EXACT_STATS);
-  }
-}
-
 duckdb::BaseStatistics FlatChunkStatistics(const duckdb::LogicalType& type,
                                            const WriteChunk& chunk) {
   auto stats = ChunkStatistics(type, chunk.data, chunk.count);
@@ -152,9 +124,6 @@ duckdb::BaseStatistics ChunkStatistics(const duckdb::LogicalType& type,
     duckdb::StatsWriter<duckdb::string_t> writer{type};
     Collect<duckdb::string_t>(writer, chunk);
     writer.Merge(stats);
-    if (stats.GetStatsType() == duckdb::StatisticsType::STRING_STATS) {
-      SetExactBounds(stats, chunk);
-    }
     return stats;
   }
   return duckdb::BaseStatistics::CreateUnknown(type);
@@ -353,10 +322,6 @@ std::unique_ptr<HotColumnReader> HotColumnReader::Build(StagedColumn&& column,
   }
   std::vector<ColumnBlockMeta> blocks;
   if (HasOwnBlocks(column.type)) {
-    const auto* codec =
-      codecs::GetCodec(duckdb::CompressionType::COMPRESSION_UNCOMPRESSED,
-                       column.type.InternalType());
-    SDB_ASSERT(codec);
     blocks.reserve(column.chunks.size());
     for (const auto& chunk : column.chunks) {
       blocks.push_back(ColumnBlockMeta{
@@ -364,7 +329,6 @@ std::unique_ptr<HotColumnReader> HotColumnReader::Build(StagedColumn&& column,
                         ? stats->Get(column.type, chunk)
                         : duckdb::BaseStatistics::CreateUnknown(column.type),
         .tuple_count = chunk.count,
-        .codec = codec,
       });
     }
   }

@@ -286,7 +286,7 @@ TableActionClause PEGTransformerFactory::TransformAddColumn(
     if (column.column.serial || column.column.identity) {
       refuse("a sequence");
     }
-    if (column.column.compression != CompressionType::COMPRESSION_AUTO) {
+    if (column.column.compression != irs::Compression::Default) {
       refuse("compression");
     }
   }
@@ -422,10 +422,9 @@ TableActionClause PEGTransformerFactory::TransformAlterType(
   return change;
 }
 
-TableActionClause PEGTransformerFactory::TransformSetCompressionCodec(
-  PEGTransformer& transformer, const CompressionClause& codec) {
-  return AlterTableInfo::SetCompression{.compression = codec.type,
-                                        .level = codec.level};
+TableActionClause PEGTransformerFactory::TransformSetCompression(
+  PEGTransformer& transformer, const irs::Compression& compression) {
+  return AlterTableInfo::SetCompression{.compression = compression};
 }
 
 TableActionClause PEGTransformerFactory::TransformAddConstraint(

@@ -1,0 +1,56 @@
+# Two hundred texts of 12 to 20 KB each, in both choices, before a crash and after it.
+control substitution on
+
+foreach compression default compact
+
+statement ok
+CREATE TABLE lta_${compression} (a INTEGER PRIMARY KEY, v TEXT)
+  WITH (compression = '${compression}', compaction_interval = 0);
+
+statement ok
+INSERT INTO lta_${compression} SELECT a, repeat('x' || a || '-', 4000) FROM range(200) t(a);
+
+statement ok
+VACUUM (FLUSH_TABLE) lta_${compression};
+
+query
+SELECT string_agg(DISTINCT compression, ',') AS compression, sum(count) AS rows
+FROM pragma_storage_info('lta_${compression}') WHERE column_name = 'v' AND segment_type <> 'VALIDITY';
+----
+compression	rows
+Texts	200
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE v IS DISTINCT FROM repeat('x' || a || '-', 4000)) AS mismatches, max(length(v)) AS longest FROM lta_${compression};
+----
+rows	mismatches	longest
+200	0	20000
+
+query
+SELECT a FROM lta_${compression} WHERE v = repeat('x150-', 4000);
+----
+a
+150
+
+endloop
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+foreach compression default compact
+
+connection after_crash
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE v IS DISTINCT FROM repeat('x' || a || '-', 4000)) AS mismatches FROM lta_${compression};
+----
+rows	mismatches
+200	0
+
+endloop

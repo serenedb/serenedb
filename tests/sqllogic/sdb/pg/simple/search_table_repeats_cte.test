@@ -7,14 +7,14 @@ SET threads = 1
 
 statement ok
 CREATE TABLE rep_cte_runs (
-  day DATE USING COMPRESSION rle, k INTEGER USING COMPRESSION rle, v INTEGER USING COMPRESSION rle, tags TEXT USING COMPRESSION dict_fsst
+  day DATE, k INTEGER, v INTEGER, tags TEXT
 ) WITH (compaction_interval = 0, row_group_size = 16384)
 
 statement ok
 CREATE TABLE rep_cte_rows (
-  day DATE USING COMPRESSION uncompressed, k INTEGER USING COMPRESSION uncompressed, v INTEGER USING COMPRESSION uncompressed,
-  tags TEXT USING COMPRESSION uncompressed
-) WITH (compaction_interval = 0, row_group_size = 16384)
+  day DATE, k INTEGER, v INTEGER,
+  tags TEXT
+) WITH (compression = 'compact', compaction_interval = 0, row_group_size = 16384)
 
 foreach table rep_cte_runs rep_cte_rows
 

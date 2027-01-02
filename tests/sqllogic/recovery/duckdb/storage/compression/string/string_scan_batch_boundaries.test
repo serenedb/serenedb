@@ -10,7 +10,7 @@ statement ok
 USE strings;
 
 statement ok
-CREATE TABLE t (i INTEGER, s VARCHAR USING COMPRESSION UNCOMPRESSED);
+CREATE TABLE t (i INTEGER, s VARCHAR);
 
 statement ok
 INSERT INTO t

@@ -205,6 +205,8 @@ class ColFilterChain {
     // Per-block zonemap verdict, computed once per block: windows ascend, so
     // the cache is re-filled exactly when the anchor leaves `checked`.
     irs::BlockWindow checked{};
+    uint64_t asked_end = 0;
+    uint32_t asked_in_vain = 0;
     // Owned by the worker's ColFilterStateCache, reused across segments.
     duckdb::TableFilterState* state = nullptr;
     irs::ColumnReader::ScanState scan;
@@ -225,6 +227,7 @@ class ColFilterChain {
   };
 
   bool Empty() const noexcept { return _cols.empty() && _rows.empty(); }
+  bool TestsColumnsOnly() const noexcept { return _rows.empty(); }
   irs::SharedVariants& Variants() noexcept { return _variants; }
   std::span<Col> Cols() noexcept { return {_cols.data(), _cols.size()}; }
   void Clear() noexcept {
@@ -284,6 +287,8 @@ class ColFilterChain {
   // 0 = no skip. Shares the per-filter verdict cache with FilterWindow.
   uint64_t DeadUntil(uint64_t row);
 
+  uint64_t NextLive(uint64_t row);
+
   // Compacts docs[0..n) (and scores[0..n) when non-null, ascending) in place
   // to the rows passing every bound filter, block by block: groups the docs
   // that fall in one columnstore block (zonemap and the codec filter both work
@@ -292,7 +297,9 @@ class ColFilterChain {
   duckdb::idx_t FilterDocs(irs::doc_id_t* docs, irs::score_t* scores,
                            duckdb::idx_t n);
 
-  detail::PointRead PointReads() const noexcept { return _point_reads; }
+  duckdb::idx_t CountRows(uint64_t first, duckdb::idx_t count);
+
+  bool ReadsPoints() const noexcept { return _reads_points; }
 
   bool AdmitRow(uint64_t row);
 
@@ -335,6 +342,9 @@ class ColFilterChain {
                                irs::score_t* scores_out);
 
  private:
+  bool CountsAtOnce() const noexcept;
+  bool CountAtOnce(uint64_t first, uint64_t rows, duckdb::idx_t& total);
+
   duckdb::ClientContext* _context = nullptr;
   ColFilterStateCache* _states = nullptr;
   const irs::SegmentReader* _col_reader = nullptr;
@@ -372,13 +382,13 @@ class ColFilterChain {
                            duckdb::SelectionVector& sel,
                            duckdb::idx_t survivors);
   bool AdmitRows(uint64_t row);
-  detail::PointRead ClassifyPointReads() const noexcept;
+  bool EveryColumnReadsPoints() const noexcept;
 
   SharedVariants _variants;
   std::vector<Col> _cols;
   std::vector<Row> _rows;
   duckdb::FilterExecutor* _dense = nullptr;
-  detail::PointRead _point_reads = detail::PointRead::None;
+  bool _reads_points = false;
   duckdb::SelectionVector _row_sel{STANDARD_VECTOR_SIZE};
   // FilterDocs' block-run selection. FilterSelection repoints `_sel` to a
   // buffer sized to the entering survivor count, so every block rebinds it to

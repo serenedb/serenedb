@@ -704,8 +704,8 @@ void ExternalFileCache::DropBlocks(ExternalFileCacheBlocks& blocks) {
     absl::MutexLock guard(blocks.lock);
     copies.reserve(blocks.copies.size());
     for (auto& copy : blocks.copies) {
-      dropped.emplace_back(copy.second.handle->GetMemory());
-      copies.push_back(std::move(copy.second.handle));
+      dropped.emplace_back(copy.second->GetMemory());
+      copies.push_back(std::move(copy.second));
     }
     blocks.copies.clear();
     blocks.copy_count.store(0, std::memory_order_relaxed);
@@ -1041,10 +1041,9 @@ bool ExternalFileCache::HoldsCopy(const InputFile& file, idx_t offset,
     return false;
   }
   const absl::ReaderMutexLock guard(&blocks.lock);
-  const auto entry = blocks.copies.find(offset);
-  return entry != blocks.copies.end() && entry->second.size == size &&
-         entry->second.handle->GetMemory().GetState() ==
-           BlockState::BLOCK_LOADED;
+  const auto entry = blocks.copies.find(std::pair{offset, size});
+  return entry != blocks.copies.end() &&
+         entry->second->GetMemory().GetState() == BlockState::BLOCK_LOADED;
 }
 
 void ExternalFileCache::TightenDeadline(const InputFile& file,
@@ -1084,27 +1083,20 @@ FilePin ExternalFileCache::PinCopy(InputFile& file, idx_t offset, idx_t size) {
     // every reader of the bytes after the first finds the copy: they look it up
     // together
     const absl::ReaderMutexLock guard(&blocks.lock);
-    const auto entry = blocks.copies.find(offset);
+    const auto entry = blocks.copies.find(std::pair{offset, size});
     if (entry != blocks.copies.end()) {
-      D_ASSERT(entry->second.size == size);
-      handle = entry->second.handle;
+      handle = entry->second;
     }
   }
   if (!handle) {
     absl::MutexLock guard(blocks.lock);
-    auto entry = blocks.copies.find(offset);
-    if (entry == blocks.copies.end()) {
-      auto created = buffer_manager.RegisterUnloadedMemory(
+    auto& copy = blocks.copies[std::pair{offset, size}];
+    if (!copy) {
+      copy = buffer_manager.RegisterUnloadedMemory(
         MemoryTag::EXTERNAL_FILE_CACHE, size, DestroyBufferUpon::EVICTION);
-      entry =
-        blocks.copies
-          .emplace(offset,
-                   ExternalFileCacheBlocks::Copy{size, std::move(created)})
-          .first;
       blocks.copy_count.fetch_add(1, std::memory_order_relaxed);
     }
-    D_ASSERT(entry->second.size == size);
-    handle = entry->second.handle;
+    handle = copy;
   }
   auto& memory = handle->GetMemory();
   while (true) {
@@ -1664,10 +1656,10 @@ void ExternalFileCache::Prefetch(InputFile& file, std::span<FileRange> ranges,
     const absl::ReaderMutexLock guard(&blocks.lock);
     idx_t kept = 0;
     for (auto& range : ranges) {
-      const auto entry = blocks.copies.find(range.offset);
-      if (entry == blocks.copies.end() || entry->second.size != range.size ||
-          entry->second.handle->GetMemory().GetState() !=
-            BlockState::BLOCK_LOADED) {
+      const auto entry =
+        blocks.copies.find(std::pair{range.offset, range.size});
+      if (entry == blocks.copies.end() ||
+          entry->second->GetMemory().GetState() != BlockState::BLOCK_LOADED) {
         ranges[kept++] = range;
       }
     }

@@ -28,12 +28,17 @@
 
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
-#include "iresearch/utils/compression/type.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "server/catalog/column_id.hpp"
 
 namespace sdb::connector {
 namespace {
+
+std::string_view NameOf(const irs::codecs::Codec* codec) noexcept {
+  return codec && codec->kind != irs::codecs::Kind::Plain
+           ? magic_enum::enum_name(codec->kind)
+           : "Uncompressed";
+}
 
 struct ColumnWalk {
   std::vector<duckdb::ColumnSegmentInfo>& out;
@@ -48,7 +53,6 @@ struct ColumnWalk {
     const auto path_name = absl::StrCat("[", absl::StrJoin(path, ", "), "]");
     for (size_t block = 0; block != blocks.size(); ++block) {
       const auto& meta = blocks[block];
-      SDB_ASSERT(meta.codec);
       auto& info = out.emplace_back();
       info.row_group_index = segment;
       info.column_id = column;
@@ -57,7 +61,7 @@ struct ColumnWalk {
       info.segment_type = type_name;
       info.segment_start = first_row + node.DataBlockFirstRow(block);
       info.segment_count = meta.tuple_count;
-      info.compression_type = duckdb::CompressionTypeToString(meta.codec->type);
+      info.compression_type = NameOf(meta.codec);
       info.segment_stats = meta.statistics.ToStruct();
       info.has_updates = false;
       info.persistent = true;
@@ -68,13 +72,13 @@ struct ColumnWalk {
                         ", shared_offset: ", meta.shared_offset,
                         ", shared_size: ", meta.shared_size);
       }
-      if (read && meta.byte_size != 0 &&
-          meta.codec->decompression.get_segment_info) {
-        const auto opened = node.OpenSegment(block, *read);
-        for (const auto& [mode, count] :
-             meta.codec->decompression.get_segment_info(*opened)) {
-          absl::StrAppend(&info.segment_info, ", ", mode, ": ", count);
-        }
+      if (!read || meta.byte_size == 0) {
+        continue;
+      }
+      const auto opened = node.OpenSegment(block, *read);
+      if (opened->function.describe) {
+        absl::StrAppend(&info.segment_info, ", encoding: ");
+        opened->function.describe(*opened, info.segment_info);
       }
     }
   }

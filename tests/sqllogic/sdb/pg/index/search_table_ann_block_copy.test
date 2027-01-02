@@ -1,13 +1,14 @@
-# An index that names a codec and an ALTER that adds or converts a column write
-# all rows anew: the blocks of the array columns are copied as they are.
+# An index that names another compression and an ALTER that adds or converts a
+# column write all rows anew. The other columns keep their stored blocks, unless
+# their own compression has changed since.
 
 statement ok
 CREATE TABLE ivf_copy (
   id INTEGER PRIMARY KEY,
-  emb FLOAT[8] USING COMPRESSION uncompressed,
-  vec FLOAT[8] USING COMPRESSION uncompressed,
-  dbl DOUBLE[4] USING COMPRESSION uncompressed,
-  big BIGINT[4] USING COMPRESSION uncompressed,
+  emb FLOAT[8] USING COMPRESSION compact,
+  vec FLOAT[8] USING COMPRESSION compact,
+  dbl DOUBLE[4] USING COMPRESSION compact,
+  big BIGINT[4] USING COMPRESSION compact,
   txt VARCHAR[2],
   tag INTEGER)
   WITH (compaction_interval = 0);
@@ -28,71 +29,72 @@ statement ok
 VACUUM (FLUSH_TABLE) ivf_copy;
 
 statement ok
-ALTER TABLE ivf_copy ALTER COLUMN emb SET COMPRESSION auto;
-
-statement ok
-ALTER TABLE ivf_copy ALTER COLUMN vec SET COMPRESSION auto;
-
-statement ok
-ALTER TABLE ivf_copy ALTER COLUMN dbl SET COMPRESSION auto;
-
-statement ok
-ALTER TABLE ivf_copy ALTER COLUMN big SET COMPRESSION auto;
-
-statement ok
 CREATE INDEX ivf_copy_idx ON ivf_copy
   USING inverted (emb ivf (metric = 'l2', quant = 'none'),
     vec hnsw (metric = 'l2', quant = 'none'))
-  INCLUDE (tag included (compression = 'uncompressed'));
+  INCLUDE (tag included (compression = 'compact'));
+
+statement ok
+CREATE TABLE ivf_copy_blocks AS
+SELECT column_name, segment_type, compression, start, count, segment_info
+FROM pragma_storage_info('ivf_copy', include_segment_info = true)
+WHERE column_name IN ('emb', 'vec', 'dbl', 'big') AND segment_type IN ('FLOAT', 'DOUBLE', 'BIGINT');
 
 query
-SELECT column_name,
-  string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression
-FROM pragma_storage_info('ivf_copy')
-WHERE column_name IN ('emb', 'vec', 'dbl', 'big', 'tag')
-  AND segment_type IN ('FLOAT', 'DOUBLE', 'BIGINT', 'INTEGER')
+SELECT column_name, string_agg(DISTINCT compression, ',') AS compression FROM ivf_copy_blocks
 GROUP BY column_name ORDER BY column_name;
 ----
 column_name	compression
-big	Uncompressed
-dbl	Uncompressed
-emb	Uncompressed
-tag	Uncompressed
-vec	Uncompressed
+big	Numbers
+dbl	Numbers
+emb	Numbers
+vec	Numbers
 
 statement ok
 ALTER TABLE ivf_copy ADD COLUMN z INTEGER DEFAULT 7;
 
 query
-SELECT column_name,
-  string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression
-FROM pragma_storage_info('ivf_copy')
-WHERE column_name IN ('emb', 'vec', 'dbl', 'big')
-  AND segment_type IN ('FLOAT', 'DOUBLE', 'BIGINT')
-GROUP BY column_name ORDER BY column_name;
+SELECT count(*) AS other_blocks FROM (
+  SELECT column_name, segment_type, compression, start, count, segment_info
+  FROM pragma_storage_info('ivf_copy', include_segment_info = true)
+  WHERE column_name IN ('emb', 'vec', 'dbl', 'big') AND segment_type IN ('FLOAT', 'DOUBLE', 'BIGINT')
+  EXCEPT ALL SELECT * FROM ivf_copy_blocks);
 ----
-column_name	compression
-big	Uncompressed
-dbl	Uncompressed
-emb	Uncompressed
-vec	Uncompressed
+other_blocks
+0
 
 statement ok
 ALTER TABLE ivf_copy ALTER COLUMN tag TYPE BIGINT;
 
 query
-SELECT column_name,
-  string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression
-FROM pragma_storage_info('ivf_copy')
-WHERE column_name IN ('emb', 'vec', 'dbl', 'big')
-  AND segment_type IN ('FLOAT', 'DOUBLE', 'BIGINT')
-GROUP BY column_name ORDER BY column_name;
+SELECT count(*) AS other_blocks FROM (
+  SELECT column_name, segment_type, compression, start, count, segment_info
+  FROM pragma_storage_info('ivf_copy', include_segment_info = true)
+  WHERE column_name IN ('emb', 'vec', 'dbl', 'big') AND segment_type IN ('FLOAT', 'DOUBLE', 'BIGINT')
+  EXCEPT ALL SELECT * FROM ivf_copy_blocks);
 ----
-column_name	compression
-big	Uncompressed
-dbl	Uncompressed
-emb	Uncompressed
-vec	Uncompressed
+other_blocks
+0
+
+statement ok
+ALTER TABLE ivf_copy ALTER COLUMN emb SET COMPRESSION DEFAULT;
+
+statement ok
+ALTER TABLE ivf_copy ALTER COLUMN vec SET COMPRESSION DEFAULT;
+
+statement ok
+ALTER TABLE ivf_copy ALTER COLUMN tag TYPE SMALLINT;
+
+query
+SELECT DISTINCT column_name FROM (
+  SELECT column_name, segment_type, compression, start, count, segment_info
+  FROM pragma_storage_info('ivf_copy', include_segment_info = true)
+  WHERE column_name IN ('emb', 'vec', 'dbl', 'big') AND segment_type IN ('FLOAT', 'DOUBLE', 'BIGINT')
+  EXCEPT ALL SELECT * FROM ivf_copy_blocks) ORDER BY column_name;
+----
+column_name
+emb
+vec
 
 query
 SELECT count(*) FROM ivf_copy

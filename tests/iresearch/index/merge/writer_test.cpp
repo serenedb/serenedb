@@ -28,6 +28,7 @@
 
 #include <atomic>
 #include <limits>
+#include <map>
 #include <optional>
 #include <random>
 #include <unordered_map>
@@ -2110,9 +2111,12 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
   }
 }
 
-TEST_P(MergeWriterTestCase, MergeKeepsTheColumnCompressionLevel) {
-  constexpr irs::field_id kLevelId = kDocStringId;
-  constexpr size_t kDocsPerSegment = 100;
+TEST_P(MergeWriterTestCase, MergesWriteAColumnInItsDeclaredCompression) {
+  constexpr irs::field_id kTextId = kDocStringId;
+  constexpr size_t kDocsPerSegment = 2000;
+  const auto value = [](size_t row) {
+    return absl::StrCat("https://example.org/", row % 300, "/item/", row);
+  };
   const auto dir = MemoryDir();
   for (size_t s = 0; s < 2; ++s) {
     auto batch = dir.Session();
@@ -2121,14 +2125,11 @@ TEST_P(MergeWriterTestCase, MergeKeepsTheColumnCompressionLevel) {
       tests::StringField foo{"foo", "bar"};
       foo.id = kFooId;
       tests::InsertField(doc, foo);
-      auto& cw = doc.Columns()->OpenColumn(
-        kLevelId, duckdb::LogicalType::VARCHAR,
-        {.compression = duckdb::CompressionType::COMPRESSION_DICT_ZSTD,
-         .codec_params = irs::ColCodecParams{.compression_level = 1}});
+      auto& cw =
+        doc.Columns()->OpenColumn(kTextId, duckdb::LogicalType::VARCHAR);
       duckdb::Vector v{duckdb::LogicalType::VARCHAR, 1};
       duckdb::FlatVector::GetDataMutable<duckdb::string_t>(v)[0] =
-        duckdb::StringVector::AddString(
-          v, "value-" + std::to_string(s * kDocsPerSegment + i));
+        duckdb::StringVector::AddString(v, value(s * kDocsPerSegment + i));
       cw.Append(static_cast<uint32_t>(doc.DocId()), v, 1);
     }
     dir.Commit(batch);
@@ -2136,49 +2137,48 @@ TEST_P(MergeWriterTestCase, MergeKeepsTheColumnCompressionLevel) {
   const auto reader = dir.Read();
   ASSERT_EQ(2, reader.size());
 
-  for (const uint8_t column_level : {uint8_t{0}, uint8_t{9}}) {
-    SCOPED_TRACE(testing::Message("column level ")
-                 << static_cast<int>(column_level));
-    irs::FunctionFieldOptions field_options{
-      [column_level](irs::field_id id) {
-        if (id != kLevelId) {
-          return irs::ColumnOptions{};
-        }
-        return irs::ColumnOptions{
-          .compression = duckdb::CompressionType::COMPRESSION_DICT_ZSTD,
-          .compression_level = column_level};
+  uint64_t raw = 0;
+  for (size_t row = 0; row < 2 * kDocsPerSegment; ++row) {
+    raw += value(row).size();
+  }
+  std::map<irs::Compression, uint64_t> bytes;
+  for (const auto compression : tests::kCompressions) {
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
+    const irs::FunctionFieldOptions field_options{
+      [compression](irs::field_id id) {
+        return irs::ColumnOptions{.compression = id == kTextId
+                                                   ? compression
+                                                   : irs::Compression::Default};
       },
       tests::MakeNormColumnIdProvider(),
       duckdb::DEFAULT_ROW_GROUP_SIZE,
       {}};
-    field_options.codec_params = irs::ColCodecParams{.compression_level = 2};
     const auto merged_dir = MemoryDir();
     const auto merged =
       MergeAll(merged_dir, reader, {.field_options = &field_options});
     ASSERT_NE(nullptr, merged.segment);
     ASSERT_EQ(2 * kDocsPerSegment, merged.segment->Docs());
     const auto& cs = merged.segment->Reader();
-    const auto* col = cs.Column(kLevelId);
+    const auto* col = cs.Column(kTextId);
     ASSERT_NE(nullptr, col);
-    ASSERT_FALSE(col->DataBlocks().empty());
-    irs::ReadContext ctx{cs};
-    irs::BlockWindow window{};
-    uint64_t row = 0;
-    for (const auto& block : col->DataBlocks()) {
-      EXPECT_EQ(block.codec->type,
-                duckdb::CompressionType::COMPRESSION_DICT_ZSTD);
-      window = col->Locate(row, window);
-      auto seg = col->OpenSegment(window.block, ctx);
-      auto info = seg->function.get_segment_info(*seg);
-      EXPECT_EQ(info["level"], column_level == 0 ? "2" : "9");
-      row += block.tuple_count;
+    ASSERT_NE(nullptr, col->Meta());
+    EXPECT_EQ(compression, col->Meta()->compression);
+    bytes[compression] = irs::StoredBytes(*col);
+    irs::ColumnReader::PointReader rows{cs, *col};
+    duckdb::Vector out{duckdb::LogicalType::VARCHAR, 1};
+    for (size_t row = 0; row < 2 * kDocsPerSegment; row += 37) {
+      ASSERT_TRUE(rows.FetchRow(row, out, 0));
+      ASSERT_EQ(value(row), out.GetValue(0).GetValue<std::string>());
     }
   }
+  EXPECT_LT(bytes[irs::Compression::Default], raw / 4);
+  EXPECT_LE(bytes[irs::Compression::Compact], bytes[irs::Compression::Default]);
 }
 
-TEST_P(MergeWriterTestCase, MergeTrainsTextDictionaryFromTheWholeColumn) {
+TEST_P(MergeWriterTestCase, MergedTextsShareThePiecesOfTheWholeColumn) {
   constexpr irs::field_id kTextId = kDocStringId;
   constexpr size_t kDocsPerSegment = 30000;
+  constexpr uint32_t kRowGroup = 8192;
   const auto value = [](size_t g) {
     static constexpr std::string_view kVerbs[] = {
       "handled request", "rejected payment", "retried connection",
@@ -2208,8 +2208,7 @@ TEST_P(MergeWriterTestCase, MergeTrainsTextDictionaryFromTheWholeColumn) {
       foo.id = kFooId;
       tests::InsertField(doc, foo);
       auto& cw = doc.Columns()->OpenColumn(
-        kTextId, duckdb::LogicalType::VARCHAR,
-        {.codec_params = irs::ColCodecParams{.tier = irs::WriteTier::Flush}});
+        kTextId, duckdb::LogicalType::VARCHAR, {.row_group_size = kRowGroup});
       duckdb::Vector v{duckdb::LogicalType::VARCHAR, 1};
       duckdb::FlatVector::GetDataMutable<duckdb::string_t>(v)[0] =
         duckdb::StringVector::AddString(v, value(s * kDocsPerSegment + i));
@@ -2220,13 +2219,12 @@ TEST_P(MergeWriterTestCase, MergeTrainsTextDictionaryFromTheWholeColumn) {
   const auto reader = dir.Read();
   ASSERT_EQ(2, reader.size());
 
-  irs::FunctionFieldOptions field_options{
+  const irs::FunctionFieldOptions field_options{
     [](irs::field_id) {
-      return irs::ColumnOptions{.compression =
-                                  duckdb::CompressionType::COMPRESSION_LZ4};
+      return irs::ColumnOptions{.compression = irs::Compression::Compact};
     },
     tests::MakeNormColumnIdProvider(),
-    duckdb::DEFAULT_ROW_GROUP_SIZE,
+    kRowGroup,
     {}};
   const auto merged_dir = MemoryDir();
   const auto merged =
@@ -2236,16 +2234,17 @@ TEST_P(MergeWriterTestCase, MergeTrainsTextDictionaryFromTheWholeColumn) {
   const auto& cs = merged.segment->Reader();
   const auto* col = cs.Column(kTextId);
   ASSERT_NE(nullptr, col);
-  ASSERT_FALSE(col->DataBlocks().empty());
-  irs::ReadContext ctx{cs};
-  bool trained = false;
-  for (size_t b = 0; b < col->DataBlocks().size() && !trained; ++b) {
-    auto seg = col->OpenSegment(b, ctx);
-    auto info = seg->function.get_segment_info(*seg);
-    trained = info["dictionary"] == "local";
-  }
-  EXPECT_TRUE(trained);
+  const auto blocks = col->DataBlocks();
+  ASSERT_EQ((2 * kDocsPerSegment + kRowGroup - 1) / kRowGroup, blocks.size());
+  EXPECT_TRUE(absl::c_all_of(blocks, [&](const auto& block) {
+    return block.shared_size != 0 &&
+           block.shared_offset == blocks.front().shared_offset;
+  }));
+  EXPECT_LT(irs::StoredBytes(*col),
+            irs::StoredBytes(*reader[0].Column(kTextId)) +
+              irs::StoredBytes(*reader[1].Column(kTextId)));
 
+  irs::ReadContext ctx{cs};
   auto state = col->InitScan(ctx);
   uint64_t row = 0;
   while (row < col->RowCount()) {

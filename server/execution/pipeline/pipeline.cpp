@@ -270,6 +270,12 @@ OperatorPartitionInfo Pipeline::SourcePartitionInfo() const {
                      : OperatorPartitionInfo::NoPartitionInfo();
   result.order_dependent =
     !(sink && SupportsParallelism()) && IsOrderDependent();
+  if (sink && !IsOrderDependent() && !result.AnyRequired() &&
+      absl::c_none_of(operators, [](const PhysicalOperator& op) {
+        return op.OperatorOrder() == OrderPreservationType::FIXED_ORDER;
+      })) {
+    result.any_row_order = sink->TakesAnyRowOrder();
+  }
   return result;
 }
 

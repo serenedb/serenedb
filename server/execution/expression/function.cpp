@@ -13,6 +13,10 @@
 
 #include <absl/algorithm/container.h>
 
+#include <optional>
+#include <utility>
+#include <vector>
+
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/compiler.hpp"
@@ -20,6 +24,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/speculate.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -82,10 +87,58 @@ static void SetRowCount(DataChunk& arguments, idx_t count) {
   arguments.SetChildCardinality(count);
 }
 
+namespace {
+
+class EqualRuns {
+ public:
+  EqualRuns(DictionaryEntry& output, idx_t size) : output(output) {
+    entries.reserve(size);
+  }
+
+  void Add(Vector& results, idx_t count) {
+    results.Flatten();
+    const auto* const texts = FlatVector::GetData<string_t>(results);
+    const auto& validity = FlatVector::Validity(results);
+    idx_t found = 0;
+    for (idx_t i = 0; i < count; i++) {
+      const bool valid = validity.RowIsValid(i);
+      heads.set_index(found, i);
+      found +=
+        any && valid == last_valid && (!valid || texts[i] == last) ? 0 : 1;
+      any = true;
+      last = texts[i];
+      last_valid = valid;
+      entries.push_back(UnsafeNumericCast<sel_t>(size + found - 1));
+    }
+    VectorOperations::Copy(results, output.data, heads, found, 0, size);
+    size += found;
+    if (count != 0 && last_valid) {
+      last = FlatVector::GetData<string_t>(output.data)[size - 1];
+    }
+  }
+
+  bool Pays() const { return size * 4 <= entries.size() * 3; }
+
+  std::vector<sel_t> Finish() {
+    FlatVector::SetSize(output.data, size);
+    return std::move(entries);
+  }
+
+ private:
+  DictionaryEntry& output;
+  SelectionVector heads{STANDARD_VECTOR_SIZE};
+  std::vector<sel_t> entries;
+  idx_t size = 0;
+  string_t last;
+  bool last_valid = false;
+  bool any = false;
+};
+
+}  // namespace
+
 bool ExecuteFunctionState::TryExecuteDictionaryExpression(
   const BoundFunctionExpression& expr, DataChunk& args, ExpressionState& state,
   Vector& result) {
-  static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 200000;
   static constexpr idx_t MIN_ROWS_PER_ENTRY = 2;
 
   D_ASSERT(dictionary_input_resolved && input_col_idx.IsValid());
@@ -94,7 +147,7 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
   D_ASSERT(unary_input.GetVectorType() == VectorType::DICTIONARY_VECTOR);
 
   const auto input_dictionary = DictionaryVector::View(unary_input);
-  if (!input_dictionary.IsReusable(MAX_DICTIONARY_SIZE_THRESHOLD)) {
+  if (!input_dictionary.IsReusable(DictionaryVector::MOST_REUSED_ENTRIES)) {
     return false;  // Not a dictionary that comes from storage, or too large
   }
 
@@ -138,6 +191,13 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
       }
     }
 
+    std::optional<EqualRuns> runs;
+    if (result.GetType().InternalType() == PhysicalType::VARCHAR &&
+        DictionaryVector::IsSorted(unary_input) &&
+        input_dictionary.size > STANDARD_VECTOR_SIZE) {
+      runs.emplace(*new_dictionary, input_dictionary.size);
+    }
+
     // Loop over the dictionary, executing at most STANDARD_VECTOR_SIZE at a
     // time
     const bool executed = Speculate([&] {
@@ -155,6 +215,13 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
         // to the output dictionary
         Vector output_intermediate(result.GetType());
         expr.Function().Execute(input_chunk, state, output_intermediate);
+        if (runs) {
+          runs->Add(output_intermediate, count);
+          if (offset != 0 || runs->Pays()) {
+            continue;
+          }
+          runs.reset();
+        }
         VectorOperations::Copy(output_intermediate, new_dictionary->data, count,
                                0, offset);
       }
@@ -164,13 +231,26 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
       return false;
     }
 
+    output_entries = runs ? runs->Finish() : std::vector<sel_t>{};
     output_dictionary = std::move(new_dictionary);
   }
 
   // Result references the dictionary
-  result.Dictionary(output_dictionary, DictionaryVector::SelVector(unary_input),
-                    args.size());
-
+  const auto& rows = DictionaryVector::SelVector(unary_input);
+  if (output_entries.empty()) {
+    result.Dictionary(output_dictionary, rows, args.size());
+    return true;
+  }
+  SelectionVector entries(args.size());
+  irs::Resolve(rows.IsSet(), [&]<bool kSet> IRS_FORCE_INLINE {
+    const auto* const places = output_entries.data();
+    const auto* const from = rows.data();
+    auto* const to = entries.data();
+    for (idx_t i = 0; i < args.size(); i++) {
+      to[i] = places[kSet ? from[i] : i];
+    }
+  });
+  result.Dictionary(output_dictionary, entries, args.size());
   return true;
 }
 

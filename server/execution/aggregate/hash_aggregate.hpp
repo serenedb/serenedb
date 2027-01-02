@@ -124,6 +124,9 @@ class PhysicalHashAggregate : public PhysicalOperator {
     return AggregateObject::AnyDependsOnOrder(
       grouped_aggregate_data.aggregates);
   }
+  bool TakesAnyRowOrder() const override {
+    return !ResultDependsOnOrder() && !grouped_aggregate_data.StopsAtLimit();
+  }
 
  public:
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;

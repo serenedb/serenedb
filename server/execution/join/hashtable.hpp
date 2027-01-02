@@ -688,12 +688,11 @@ class JoinHashTable {
                            ProbeState& probe_state,
                            const DictionaryView& dictionary);
   void ResolveProbeKeys(ScanStructure& scan, DataChunk& keys, ProbeState& state,
-                        std::span<uint64_t> results,
-                        const SelectionVector& result_sel);
+                        DictionaryAddresses& results);
   void ExpandProbeResults(ScanStructure& scan, DataChunk& keys,
                           TupleDataChunkState& key_state,
-                          std::span<const uint64_t> results,
-                          const SelectionVector& result_sel);
+                          const DictionaryAddresses& results,
+                          const SelectionVector& entries);
 
   //! Resolve keys to equality-group heads and return their probe positions in
   //! match_sel.

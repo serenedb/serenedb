@@ -86,8 +86,7 @@ class InFilterExecutor final : public FilterExecutor {
     MaskFlat(vector, count, mask);
   }
 
-  bool FindEntries(TextLookup& lookup,
-                   irs::codecs::text::EntryRanges& out) final {
+  bool FindEntries(TextLookup& lookup, irs::EntryRanges& out) final {
     if constexpr (!std::is_same_v<T, string_t>) {
       return false;
     } else {
@@ -96,7 +95,7 @@ class InFilterExecutor final : public FilterExecutor {
           literals.size() * PROBE_COST * std::bit_width(size) > size) {
         return false;
       }
-      irs::codecs::text::EntryRanges ranges;
+      irs::EntryRanges ranges;
       ranges.reserve(literals.size());
       for (const auto& literal : literals) {
         const auto key = lookup.KeyOf(literal);
@@ -183,7 +182,7 @@ class InFilterExecutor final : public FilterExecutor {
       return true;
     }
     const auto count = entries.GetIndex();
-    if (count > MAX_VERDICT_ENTRIES ||
+    if (count >= DictionaryVector::MOST_REUSED_ENTRIES ||
         (count > STANDARD_VECTOR_SIZE &&
          approved_tuple_count * 2 <= STANDARD_VECTOR_SIZE)) {
       return false;
@@ -223,7 +222,6 @@ class InFilterExecutor final : public FilterExecutor {
     result_sel.Initialize(current_capacity);
   }
 
-  static constexpr idx_t MAX_VERDICT_ENTRIES = 200000;
   static constexpr uint64_t PROBE_COST = 8;
 
   std::vector<Value> literals;

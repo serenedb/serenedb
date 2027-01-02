@@ -20,28 +20,29 @@
 
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
+#include <numeric>
 #include <type_traits>
 
 #include "iresearch/search/bitset/window.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
 
-enum class PointRead : uint8_t {
-  None,
-  Row,
-  Vector,
-};
-
 inline constexpr double kUnknownShare = 1.0;
 
 struct TableFilter {
+  static constexpr uint32_t kRun = 2048;
+  static constexpr uint32_t kCounted = 1 << 17;
+
   virtual ~TableFilter() = default;
 
   virtual doc_id_t Live(doc_id_t doc) = 0;
@@ -56,9 +57,22 @@ struct TableFilter {
   virtual uint32_t Narrow(doc_id_t base, const uint64_t* in, uint64_t* out,
                           score_t* scores, uint32_t words) = 0;
 
+  virtual uint32_t CountRun(doc_id_t first, uint32_t count) {
+    std::array<doc_id_t, kRun> docs;
+    uint32_t total = 0;
+    for (uint32_t done = 0; done != count;) {
+      const auto rows = std::min(kRun, count - done);
+      std::iota(docs.data(), docs.data() + rows, first);
+      total += Narrow(docs.data(), nullptr, rows);
+      first += static_cast<doc_id_t>(rows);
+      done += rows;
+    }
+    return total;
+  }
+
   virtual void Rewind() {}
 
-  virtual PointRead PointReads() const noexcept { return PointRead::None; }
+  virtual bool ReadsPoints() const noexcept { return false; }
 
   virtual double Share() const = 0;
 
@@ -119,6 +133,14 @@ class Narrowing {
       return _table->Narrow(docs, scores, n);
     } else {
       return n;
+    }
+  }
+
+  IRS_FORCE_INLINE uint32_t CountRun(doc_id_t first, uint32_t count) const {
+    if constexpr (kTable) {
+      return _table->CountRun(first, count);
+    } else {
+      return count;
     }
   }
 

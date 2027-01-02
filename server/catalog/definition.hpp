@@ -39,7 +39,6 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/compression/type.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/meta/derived.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -221,9 +220,7 @@ struct Column {
   StoredExpression value;
   Content content = Content::Plain;
   Identity identity = Identity::None;
-  uint8_t compression_level = 0;
-  duckdb::CompressionType compression =
-    duckdb::CompressionType::COMPRESSION_AUTO;
+  irs::Compression compression;
 };
 
 struct Constraint {
@@ -333,9 +330,7 @@ struct IndexKey {
 
 struct IncludedColumn {
   Oid column = 0;
-  duckdb::CompressionType compression =
-    duckdb::CompressionType::COMPRESSION_AUTO;
-  uint8_t compression_level = 0;
+  irs::Compression compression;
   irs::DistinctStats distinct = irs::DistinctStats::None;
   StoredExpression expression;
 };

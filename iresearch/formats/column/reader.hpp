@@ -30,8 +30,9 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/compression_function.hpp"
+#include "iresearch/formats/column/codecs/codec.hpp"
 #include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/column/run_window.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/distinct.hpp"
@@ -41,7 +42,6 @@
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/string/string.hpp"
-#include "iresearch/utils/sync/lazy.hpp"
 #include "iresearch/vector/cache.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/scan_type.hpp"
@@ -54,9 +54,6 @@ struct BlockWindow {
   duckdb::idx_t begin = 0;
   duckdb::idx_t end = 0;
 };
-
-class RunWindow;
-struct DistinctState;
 
 enum class NullCheckKind : uint8_t {
   None,
@@ -91,15 +88,18 @@ struct ColumnBlockMeta {
   uint64_t tuple_count = 0;
   uint64_t file_offset = 0;
   uint64_t byte_size = 0;
+  uint64_t front_size = 0;
+  encoding::ValueList list;
   const codecs::Codec* codec = nullptr;
   uint64_t shared_offset = 0;
   uint64_t shared_size = 0;
-};
+  uint64_t source_offset = 0;
+  uint64_t source_size = 0;
+  uint64_t runs = 0;
 
-struct ListPart {
-  uint64_t row = 0;
-  uint64_t code = 0;
-  uint64_t elem = 0;
+  bool ListsSource() const noexcept { return list.end > byte_size; }
+
+  ColumnBlockMeta Copy() const;
 };
 
 struct ColumnMeta;
@@ -117,9 +117,8 @@ struct ColumnMeta {
   std::vector<ColumnBlockMeta> validity;
   std::vector<ColumnMeta> children;
   std::vector<VariantRgMeta> variant_rgs;
-  std::vector<ListPart> list_parts;
   std::shared_ptr<duckdb::DistinctStatistics> distinct;
-  uint8_t compression_level = 0;
+  Compression compression;
 };
 
 void SerializeColumnMeta(duckdb::BinarySerializer& s, const ColumnMeta& meta);
@@ -162,26 +161,16 @@ class ColumnReader {
     std::vector<ScanState> child_states;
     std::unique_ptr<VariantScanState> variant;
     size_t opened_block = std::numeric_limits<size_t>::max();
+    size_t last_block = std::numeric_limits<size_t>::max();
     double read_share = 0;
-    codecs::CodesPlace codes_place;
     size_t advised_end = 0;
-    size_t ask_at = 0;
-    size_t unseen_block = 0;
     DistinctState* distinct = nullptr;
     std::optional<ScanColumn> projected;
     duckdb::SelectionVector sel;
     duckdb::SelectionVector piece;
     duckdb::SelectionVector window_sel;
-    duckdb::ValidityMask validity_spare;
     std::unique_ptr<VectorScratch> scanned;
     std::unique_ptr<ListScanState> list;
-    struct Fetch {
-      std::unique_ptr<codecs::ColumnSegment> segment;
-      codecs::ColumnFetchState state;
-    };
-    Fetch fetch;
-    BlockWindow fetch_window{};
-    std::vector<Fetch> retired_fetches;
     std::vector<ScanState> retired_states;
   };
 
@@ -200,6 +189,7 @@ class ColumnReader {
   const duckdb::LogicalType& Type() const noexcept { return _type; }
   uint64_t RowCount() const noexcept { return _row_count; }
   bool InMemory() const noexcept { return _in_memory; }
+  bool OnlyStored() const noexcept { return !InMemory() && !Patched(); }
   const ColumnReader* PatchBase() const noexcept { return _patch_base; }
   bool Patched() const noexcept { return _patch_base != nullptr; }
   bool HasValidity() const noexcept { return _validity_view != nullptr; }
@@ -214,8 +204,7 @@ class ColumnReader {
   const duckdb::DistinctStatistics* Distinct() const noexcept {
     return _distinct;
   }
-  uint8_t CompressionLevel() const noexcept { return _compression_level; }
-  bool PointReadsDecodeFrames() const noexcept { return _frame_point_reads; }
+  const ColumnMeta* Meta() const noexcept { return _meta; }
   uint64_t CacheId() const noexcept { return _cache_id; }
 
   const duckdb::BaseStatistics& MergedStatistics() const noexcept {
@@ -256,6 +245,7 @@ class ColumnReader {
   BlockWindow Locate(uint64_t row, BlockWindow hint = {}) const noexcept;
 
   virtual uint64_t CollectBlocks(uint64_t first, uint64_t last,
+                                 const ScanColumn& column,
                                  std::vector<duckdb::FileRange>& out) const;
 
   virtual uint64_t RowGroupEnd(uint64_t row) const noexcept;
@@ -277,6 +267,13 @@ class ColumnReader {
   }
   virtual ScanState InitScan(std::shared_ptr<ReadContext> ctx) const;
 
+  bool CountFilter(ScanState& s, uint64_t first, uint64_t count,
+                   duckdb::TableFilterState& filter_state,
+                   uint64_t& passing) const;
+
+  uint64_t NextLive(ScanState& s, uint64_t row,
+                    duckdb::TableFilterState& filter_state) const;
+
   virtual uint64_t GatherCursor(const ScanState& s) const noexcept {
     return s.window.begin + s.st.offset_in_column;
   }
@@ -290,12 +287,18 @@ class ColumnReader {
 
   virtual void Skip(ScanState& s, duckdb::idx_t count) const;
 
-  bool HoldsOneValue(size_t block) const noexcept;
-  bool ListsValues(size_t block, const ScanColumn& column) const noexcept {
-    return Functions(block, column).distinct_values != nullptr;
+  bool HoldsOneValue(size_t block) const noexcept {
+    return _segments[block].codec->kind == codecs::Kind::Constant;
+  }
+  bool ListsValues(size_t block) const noexcept {
+    return _segments[block].list.size != 0;
   }
   bool RepeatsRuns(size_t block, const ScanColumn& column) const noexcept {
-    return Functions(block, column).repeat_runs != nullptr;
+    const auto& m = _segments[block];
+    const auto& function = Functions(block, column);
+    return m.runs != 0 && m.runs * 8 <= m.tuple_count * 5 &&
+           function.repeat_runs &&
+           (ListsValues(block) || !function.repeats_entries);
   }
 
   std::optional<codecs::DistinctScan> DistinctValues(
@@ -375,7 +378,10 @@ class ColumnReader {
     bool FetchStored(uint64_t row, duckdb::Vector& out,
                      duckdb::idx_t out_offset);
 
-    bool ValidStored(uint64_t row, duckdb::Vector& scratch);
+    bool ValidStored(uint64_t row, duckdb::Vector& scratch) {
+      return _data.reader ? FetchStored(row, scratch, 0)
+                          : row < _reader->RowCount();
+    }
 
    protected:
     struct OpenBlock {
@@ -386,7 +392,7 @@ class ColumnReader {
     };
 
     struct Blocks {
-      explicit Blocks(const ColumnReader* reader, const ScanColumn& column = {})
+      Blocks(const ColumnReader* reader, const ScanColumn& column)
         : reader{reader},
           column{column},
           open(reader ? reader->DataBlocks().size() : 0) {}
@@ -397,13 +403,9 @@ class ColumnReader {
       BlockWindow window{};
     };
 
-    OpenBlock& Block(Blocks& blocks, uint64_t row);
-    void FetchOne(Blocks& blocks, uint64_t row, duckdb::Vector& out,
-                  duckdb::idx_t out_offset);
-    void FetchBlock(OpenBlock& block, duckdb::Vector& out,
-                    const duckdb::SelectionVector& sel, duckdb::idx_t offset);
-    void FetchBlocks(Blocks& blocks, std::span<const doc_id_t> docs,
-                     duckdb::Vector& out, duckdb::idx_t out_offset);
+    OpenBlock& Block(uint64_t row);
+    void Fetch(OpenBlock& block, std::span<const duckdb::idx_t> rows,
+               duckdb::Vector& out, duckdb::idx_t out_offset);
     void FetchStoredRows(std::span<const doc_id_t> docs, duckdb::Vector& out,
                          duckdb::idx_t out_offset);
     void FetchPoints(std::span<const doc_id_t> docs, duckdb::Vector& out,
@@ -415,13 +417,11 @@ class ColumnReader {
     ScanColumn _column;
     bool _stored;
     Blocks _data;
-    Blocks _validity;
+    std::unique_ptr<codecs::SharedScanState> _shared;
     std::vector<OpenBlock*> _open;
     uint64_t _open_bytes = 0;
     uint64_t _uses = 0;
     std::vector<duckdb::idx_t> _local;
-    std::vector<duckdb::idx_t> _fetched;
-    duckdb::SelectionVector _sel;
   };
 
   class BlobPointReader final : public PointReader {
@@ -501,59 +501,29 @@ class ColumnReader {
 
  private:
   void SkipRows(ScanState& s, duckdb::idx_t count) const;
-  duckdb::idx_t ScanValues(ScanState& s, duckdb::Vector& result,
-                           duckdb::idx_t count,
-                           duckdb::ScanVectorType scan_type,
-                           duckdb::idx_t result_offset) const;
-  const codecs::DecompressionFunction& Functions(
+  const codecs::ReadFunctions& Functions(
     size_t block, const ScanColumn& column) const noexcept {
     const auto& m = _segments[block];
     return m.codec->Functions(column.ForBlock(m.statistics).Output());
   }
+  using PartRanges = std::array<duckdb::FileRange, 2>;
+  PartRanges RangesOf(size_t block, const ScanColumn& column,
+                      const ScanState* s, bool lists) const noexcept;
   void Readahead(size_t block, ReadContext& ctx, const ScanColumn& column,
-                 ScanState* s) const noexcept;
-  using BlockRanges = std::array<duckdb::FileRange, 2>;
-  BlockRanges RangesOf(size_t block, const ScanState& s,
-                       bool leaves_out) const noexcept;
-  size_t InMemoryUntil(size_t block, const duckdb::InputFile& file,
-                       const ScanState& s, bool leaves_out) const noexcept;
+                 ScanState* s, bool sequential, bool lists) const noexcept;
+  size_t InMemoryUntil(size_t block, size_t last, const duckdb::InputFile& file,
+                       const ScanState& s, bool lists) const noexcept;
   void AskAhead(size_t last, const duckdb::InputFile& file, ScanState& s,
-                bool leaves_out) const noexcept;
-  struct BlockReads {
-    bool codes = true;
-    bool texts = true;
-  };
-
-  struct BlockNote {
-    std::atomic<uint32_t> different_rows{0};
-    std::atomic<uint64_t> codes{0};
-  };
-
-  BlockNote& NoteOf(size_t block) const;
-  std::optional<duckdb::FileRange> KnownCodes(size_t block) const noexcept;
-  BlockReads ReadsOf(size_t block, const ScanColumn& column,
-                     const ScanState* s) const noexcept;
-  duckdb::FileRange Unread(size_t block, BlockReads reads,
-                           const duckdb::FileRange& codes) const noexcept;
-  duckdb::FileRange GuessUnread(size_t block, BlockReads reads,
-                                const ScanState& s) const noexcept;
-  void PrefetchParts(size_t block, const ReadContext& ctx,
-                     const ScanColumn& column, ScanState* s) const;
+                bool lists) const noexcept;
+  bool ReadsFront(size_t block, const ScanColumn& column,
+                  const ScanState* s) const noexcept;
+  uint64_t SlackBehind(size_t block) const noexcept;
   std::unique_ptr<codecs::ColumnSegment> Open(size_t block, ReadContext& ctx,
                                               const ScanColumn& column = {},
-                                              ScanState* s = nullptr) const;
+                                              ScanState* s = nullptr,
+                                              bool lists = false) const;
   bool NextSegment(BlockWindow& w) const noexcept;
-  bool FetchSparse(ScanState& s, uint64_t anchor,
-                   const duckdb::SelectionVector& sel, duckdb::idx_t hits,
-                   duckdb::Vector& out, duckdb::idx_t at) const;
-  void FetchInto(ScanState& s, std::span<const uint64_t> rows,
-                 duckdb::sel_t* positions, duckdb::Vector& out,
-                 duckdb::idx_t at) const;
-  bool ValiditySpanAllValid(ScanState& s, uint64_t anchor,
-                            duckdb::idx_t span) const;
-  bool FiltersByBlock(const ScanState& s, uint64_t anchor, duckdb::idx_t span,
-                      NullCheckKind null_check) const noexcept;
-  duckdb::idx_t FilterBlock(ScanState& s, uint64_t anchor, duckdb::idx_t span,
+  duckdb::idx_t FilterBlock(ScanState& s, duckdb::idx_t span,
                             duckdb::SelectionVector& sel,
                             duckdb::idx_t sel_count,
                             duckdb::TableFilterState& filter_state,
@@ -567,35 +537,20 @@ class ColumnReader {
                              duckdb::Vector& result) const;
 
   void BeginScanVector(ScanState& s) const;
-  void GatherWindow(ScanState& s, uint64_t anchor,
-                    const duckdb::SelectionVector& sel, duckdb::idx_t hits,
-                    duckdb::idx_t span, duckdb::Vector& out,
-                    duckdb::idx_t at) const;
-  bool SelectNative(ScanState& s, const duckdb::SelectionVector& sel,
-                    duckdb::idx_t hits, duckdb::idx_t span, duckdb::Vector& out,
-                    duckdb::idx_t at, duckdb::ScanVectorType scan_type) const;
-  bool SelectsAcross(const ScanState& s, duckdb::idx_t span) const noexcept;
-  void SelectAcross(ScanState& s, const duckdb::SelectionVector& sel,
-                    duckdb::idx_t hits, duckdb::idx_t span, duckdb::Vector& out,
-                    duckdb::idx_t at) const;
-  void SelectScanned(ScanState& s, const duckdb::SelectionVector& sel,
-                     duckdb::idx_t hits, duckdb::idx_t span,
-                     duckdb::Vector& out, duckdb::idx_t at) const;
+  void SelectRows(ScanState& s, const duckdb::SelectionVector& sel,
+                  duckdb::idx_t hits, duckdb::idx_t span, duckdb::Vector& out,
+                  duckdb::idx_t at, duckdb::ScanVectorType scan_type) const;
   void OpenScanSegment(ScanState& s) const;
   void OpenAt(ScanState& s, uint64_t row) const;
-  void NoteDifferentRows(size_t block, uint64_t rows) const;
   void SkipTo(ScanState& s, uint64_t row) const;
-  void SkipValidity(ScanState& s, duckdb::idx_t count) const;
   duckdb::ScanVectorType GetVectorScanType(ScanState& s, duckdb::idx_t count,
                                            duckdb::Vector& result) const;
 
   field_id _id;
   std::unique_ptr<std::atomic<bool>[]> _touched;
-  Lazy<std::unique_ptr<BlockNote[]>> _notes;
   std::span<const ColumnBlockMeta> _segments;
   std::vector<uint64_t> _offsets;
-  uint8_t _compression_level = 0;
-  bool _frame_point_reads = false;
+  const ColumnMeta* _meta = nullptr;
 };
 
 const ColumnReader& ListEndsColumn(const ColumnReader& list);

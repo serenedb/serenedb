@@ -49,15 +49,16 @@ class NullFilterExecutor final : public FilterExecutor {
     return approved_tuple_count;
   }
 
-  bool FindEntries(TextLookup& lookup,
-                   irs::codecs::text::EntryRanges& out) final {
+  bool FindEntries(TextLookup& lookup, irs::EntryRanges& out) final {
     if constexpr (IS_NULL) {
-      out = irs::codecs::text::EntryRanges{{0, 1}};
+      out = irs::EntryRanges{{0, 1}};
     } else {
-      out = irs::codecs::text::Normalize({{1, lookup.lookup_size}});
+      out = irs::Normalize({{1, lookup.lookup_size}});
     }
     return true;
   }
+
+  bool FindComparisons(TakeComparison take) final { return !IS_NULL; }
 
   bool FiltersValues() const final { return true; }
 

@@ -4,7 +4,7 @@ statement ok
 SET threads = 1
 
 statement ok
-CREATE TABLE rep_prep (k INTEGER USING COMPRESSION rle, v INTEGER USING COMPRESSION rle, f INTEGER USING COMPRESSION rle, x BIGINT USING COMPRESSION uncompressed)
+CREATE TABLE rep_prep (k INTEGER, v INTEGER, f INTEGER, x BIGINT)
 WITH (compaction_interval = 0, row_group_size = 16384)
 
 statement count 40000

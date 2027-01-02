@@ -7,6 +7,13 @@ control substitution on
 statement ok
 CREATE TABLE t1 (i INTEGER, j INTEGER);
 
+# DOCS_TEST: column_compression
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE pages (url VARCHAR, html VARCHAR USING COMPRESSION compact);
+
 # DOCS_TEST: example_002
 
 statement ok

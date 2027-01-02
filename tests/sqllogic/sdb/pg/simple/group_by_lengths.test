@@ -3,15 +3,17 @@ control substitution on
 
 # Groups of a column whose rows come as entries of a dictionary, as one value or in runs, against the same groups
 # computed row by row: repeat('', n) makes the lengths depend on another column.
+foreach compression default compact
+
 statement ok
 CREATE TABLE gbl (
   id BIGINT PRIMARY KEY,
   n INTEGER,
-  d TEXT USING COMPRESSION dict_fsst,
+  d TEXT,
   c TEXT,
-  r TEXT USING COMPRESSION dict_fsst,
-  k TEXT USING COMPRESSION dict_fsst NOT NULL
-) WITH (compaction_interval = 0);
+  r TEXT,
+  k TEXT NOT NULL
+) WITH (compaction_interval = 0, compression = '${compression}');
 
 
 statement ok
@@ -250,6 +252,8 @@ groups	mismatches
 statement ok
 DROP TABLE gbl;
 
+
+endloop
 
 # statistics keep the first 12 bytes of a string: nothing is known about a slice behind them
 statement ok

@@ -257,15 +257,15 @@ EXPLAIN (FORMAT compact) SELECT count(*) AS rows, sum(x.v + o.id) AS total FROM 
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0)
-  PROJECTION (est=10000) Projections: (v + id)
-    CTE (est=10000) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
+  PROJECTION (est=50000) Projections: (v + id)
+    CTE (est=50000) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
       IRESEARCH_SCAN (est=20000) Table: fpp_outer; Projections: k, name, id
-      HASH_JOIN (est=10000) Join Type: INNER; Conditions: k = CAST(id_text AS INTEGER)
-        HASH_JOIN (est=2000) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k, name IS NOT DISTINCT FROM name
+      HASH_JOIN (est=50000) Join Type: INNER; Conditions: k = CAST(id_text AS INTEGER)
+        HASH_JOIN (est=10000) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k, name IS NOT DISTINCT FROM name
           CTE_SCAN (est=20000) CTE Index: 17
-          FILTER (est=2000) Expression: regexp_matches(name, '(m|n)[a-z ]+(1|7)[0-9]*$')
-            HASH_GROUP_BY (est=10000) Groups: #0, #1
-              PROJECTION (est=20000) Projections: #[0.0], #[0.1]
+          HASH_GROUP_BY (est=10000) Groups: #0, #1
+            PROJECTION (est=20000) Projections: #0, #1
+              FILTER (est=20000) Expression: regexp_matches(#[0.1], '(m|n)[a-z ]+(1|7)[0-9]*$')
                 CTE_SCAN (est=20000) CTE Index: 17
         IRESEARCH_SCAN (est=100) Table: fpp_inner; Projections: id_text, v
 

@@ -270,12 +270,12 @@ statement ok
 VACUUM (FLUSH_TABLE) uuid_lists;
 
 query
-SELECT column_name, bool_or(segment_info LIKE '%wide: entries%') AS entries
+SELECT column_name, sum(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT) < sum(count) * 4 AS a_quarter_of_its_values
 FROM pragma_storage_info('uuid_lists', include_segment_info = true)
 WHERE segment_type = 'UUID'
 GROUP BY column_name ORDER BY column_name;
 ----
-column_name	entries
+column_name	a_quarter_of_its_values
 l	t
 p	t
 

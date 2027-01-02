@@ -1,6 +1,6 @@
 # LIKE ... INCLUDING INDEXES builds inverted indexes with their keys, included columns, conditions and options; COMPRESSION is an option too.
 statement ok
-CREATE TABLE lix_source (id INT, body TEXT USING COMPRESSION zstd, tags TEXT[], place INT, up INT GENERATED ALWAYS AS (id + 1)) SORTED BY (id);
+CREATE TABLE lix_source (id INT, body TEXT USING COMPRESSION compact, tags TEXT[], place INT, up INT GENERATED ALWAYS AS (id + 1)) SORTED BY (id);
 
 
 statement ok
@@ -33,9 +33,9 @@ query
 SELECT table_name, replace(sql, table_name, 'TABLE') AS definition FROM sdb_tables() WHERE table_name LIKE 'lix%' ORDER BY 1;
 ----
 table_name	definition
-lix_all	CREATE TABLE public.TABLE(id INTEGER, body VARCHAR USING COMPRESSION ZSTD, tags VARCHAR[], place INTEGER, up INTEGER GENERATED ALWAYS AS((id + 1)));
+lix_all	CREATE TABLE public.TABLE(id INTEGER, body VARCHAR USING COMPRESSION compact, tags VARCHAR[], place INTEGER, up INTEGER GENERATED ALWAYS AS((id + 1)));
 lix_plain	CREATE TABLE public.TABLE(id INTEGER, body VARCHAR, tags VARCHAR[], place INTEGER, up INTEGER);
-lix_source	CREATE TABLE public.TABLE(id INTEGER, body VARCHAR USING COMPRESSION ZSTD, tags VARCHAR[], place INTEGER, up INTEGER GENERATED ALWAYS AS((id + 1))) SORTED BY (id ASC NULLS LAST);
+lix_source	CREATE TABLE public.TABLE(id INTEGER, body VARCHAR USING COMPRESSION compact, tags VARCHAR[], place INTEGER, up INTEGER GENERATED ALWAYS AS((id + 1))) SORTED BY (id ASC NULLS LAST);
 
 
 statement count 3

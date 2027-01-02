@@ -7,7 +7,7 @@ CREATE TABLE bsc (
   body TEXT,
   n INTEGER,
   s VARCHAR,
-  z VARCHAR USING COMPRESSION zstd,
+  z VARCHAR USING COMPRESSION compact,
   st STRUCT(a INTEGER, b VARCHAR),
   l INTEGER[]
 ) WITH (compaction_interval = 0, row_group_size = 10240);
@@ -19,7 +19,7 @@ SELECT
   'word' || (i % 100),
   CASE WHEN i % 7 = 0 THEN NULL ELSE i * 3 END,
   CASE WHEN i % 5 = 0 THEN NULL ELSE 'stored_value_' || (i % 37) END,
-  'zstd_value_' || i,
+  'compact_value_' || i,
   struct_pack(a := i::INTEGER, b := 'nested_' || (i % 11)),
   ARRAY[i::INTEGER, (i + 1)::INTEGER]
 FROM range(0, 60000) r(i);

@@ -5,22 +5,22 @@ SET threads = 1
 
 statement ok
 CREATE TABLE rep_new_runs (
-  id INTEGER, r INTEGER USING COMPRESSION rle, s BIGINT USING COMPRESSION rle, n INTEGER USING COMPRESSION rle,
-  z INTEGER USING COMPRESSION rle, d INTEGER USING COMPRESSION dict, k TEXT USING COMPRESSION dict_fsst
+  id INTEGER, r INTEGER, s BIGINT, n INTEGER,
+  z INTEGER, d INTEGER, k TEXT
 ) WITH (compaction_interval = 0, row_group_size = 16384)
 
 statement ok
 CREATE TABLE rep_new_rows (
-  id INTEGER, r INTEGER USING COMPRESSION uncompressed, s BIGINT USING COMPRESSION uncompressed, n INTEGER USING COMPRESSION uncompressed,
-  z INTEGER USING COMPRESSION uncompressed, d INTEGER USING COMPRESSION uncompressed, k TEXT USING COMPRESSION uncompressed
-) WITH (compaction_interval = 0, row_group_size = 16384)
+  id INTEGER, r INTEGER, s BIGINT, n INTEGER,
+  z INTEGER, d INTEGER, k TEXT
+) WITH (compression = 'compact', compaction_interval = 0, row_group_size = 16384)
 
 foreach table rep_new_runs rep_new_rows
 
 statement count 65536
 INSERT INTO ${table}
 SELECT i, i // 100, (i::BIGINT + 7) // 40 * 1000003, CASE WHEN i // 50 % 9 <> 4 THEN i // 50 % 300 END,
-  CASE WHEN i // 100 <> 77 THEN i // 100 % 50 + 1 ELSE 0 END, i % 700 * 1000, 'text number ' || i % 90
+  CASE WHEN i // 100 <> 77 THEN i // 100 % 50 + 1 ELSE 0 END, (i::BIGINT * i * i % 701 * 618033 % 1000003)::INTEGER, 'text number ' || i % 90
 FROM generate_series(0, 65535) t(i)
 
 statement ok
@@ -113,12 +113,12 @@ q	n	a	b
 r	496	148086	NULL
 s	1638	1342168026490	NULL
 n	302	44846	301
-d	701	244649996	NULL
+d	702	349942694	NULL
 k	92	1262	91
 r, s	2133	514565	1715911147716
 r, n	1257	293688	163376
 n, z, s	2947	371046	2417396252163
-d, r	49751	17354331996	14727284
+d, r	49752	24830927203	14727279
 k, r	44166	613399	13264759
 
 query
@@ -177,9 +177,9 @@ RESULT_COLLECTOR (rows=0)
               Column Filter:
                 Column {Field: n; Check: (n >= 9) AND (n <= 23)}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        PROJECTION (est=41362, rows=701) Projections: 42
-          HASH_GROUP_BY (est=41362, rows=701) Groups: #0; Counted Groups: #0
-            TABLE_SCAN (est=65435, rows=34067) Table: rep_new_runs; Projections: d
+        PROJECTION (est=41362, rows=702) Projections: 42
+          HASH_GROUP_BY (est=41362, rows=702) Groups: #0; Counted Groups: #0
+            TABLE_SCAN (est=65435, rows=34069) Table: rep_new_runs; Projections: d
               Index Filter Prepare: Segments: 1 of 1
 
 statement ok
@@ -241,7 +241,7 @@ DEALLOCATE renewed
 endloop
 
 statement ok
-CREATE TABLE rep_new_blocks (id INTEGER, p BIGINT USING COMPRESSION uncompressed) WITH (compaction_interval = 0)
+CREATE TABLE rep_new_blocks (id INTEGER, p BIGINT) WITH (compression = 'compact', compaction_interval = 0)
 
 statement count 130000
 INSERT INTO rep_new_blocks SELECT i, CASE WHEN i = 100011 THEN 29 ELSE 0 END FROM range(130000) x(i)
@@ -261,7 +261,7 @@ n	p
 2	29
 
 statement ok
-CREATE TABLE rep_new_far (id INTEGER, p INTEGER USING COMPRESSION rle, q INTEGER USING COMPRESSION rle) WITH (compaction_interval = 0)
+CREATE TABLE rep_new_far (id INTEGER, p INTEGER, q INTEGER) WITH (compaction_interval = 0)
 
 statement count 120000
 INSERT INTO rep_new_far SELECT i, i // 40000, i // 300 FROM range(120000) x(i)

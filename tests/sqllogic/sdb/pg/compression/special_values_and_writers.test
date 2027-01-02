@@ -1,0 +1,212 @@
+# Values at the edges of their types in every choice, compared by their text where SQL calls different values equal;
+# then the ways rows reach a table: a transaction that rolls back, one that commits, several writers, no checkpoint;
+# and single rows and ranges read from compressed columns.
+control substitution on
+
+statement ok
+SET threads = 1;
+
+foreach compression default compact
+
+statement ok
+CREATE TABLE specials WITH (compression = '${compression}', row_group_size = 1048576, compaction_interval = 0) AS
+  SELECT ord,
+         CASE WHEN ord % 50000 = 100 THEN 'nan'::DOUBLE
+              WHEN ord % 50000 = 200 THEN 'inf'::DOUBLE
+              WHEN ord % 50000 = 300 THEN '-inf'::DOUBLE
+              WHEN ord % 50000 = 400 THEN '-0'::DOUBLE
+              WHEN ord % 50000 = 500 THEN '5e-324'::DOUBLE
+              WHEN ord % 50000 = 600 THEN '-1.7976931348623157e308'::DOUBLE
+              ELSE round(ord * 0.01, 2) END AS dbl,
+         CASE WHEN ord = 150000 THEN -9223372036854775807 - 1
+              WHEN ord = 250000 THEN 9223372036854775807
+              ELSE (ord - 200000)::BIGINT END AS big,
+         CASE WHEN ord = 150000 THEN '-170141183460469231731687303715884105728'::HUGEINT
+              WHEN ord = 250000 THEN '170141183460469231731687303715884105727'::HUGEINT
+              ELSE (ord - 200000)::HUGEINT END AS huge,
+         (ord::HUGEINT - 200000)::DECIMAL(38,10) / 7 AS dec38,
+         CASE WHEN ord % 2 = 0 THEN 'i' || lpad((ord % 90000)::VARCHAR, 11, '0')
+              ELSE 'i' || lpad((ord % 90000)::VARCHAR, 12, '0') END AS s1213,
+         ord % 3 = 0 AS flag,
+         CASE WHEN ord % 50000 = 500 THEN 'nan'::REAL WHEN ord % 50000 = 600 THEN '-0'::REAL ELSE ((ord % 1000) * 0.25)::REAL END AS flt
+  FROM range(400000) t(ord);
+
+statement ok
+VACUUM (FLUSH_TABLE) specials;
+
+query
+SELECT count(*) AS n,
+       count(*) FILTER (WHERE dbl::TEXT IS DISTINCT FROM (CASE WHEN ord % 50000 = 100 THEN 'nan'::DOUBLE WHEN ord % 50000 = 200 THEN 'inf'::DOUBLE WHEN ord % 50000 = 300 THEN '-inf'::DOUBLE
+                              WHEN ord % 50000 = 400 THEN '-0'::DOUBLE WHEN ord % 50000 = 500 THEN '5e-324'::DOUBLE WHEN ord % 50000 = 600 THEN '-1.7976931348623157e308'::DOUBLE
+                              ELSE round(ord * 0.01, 2) END)::TEXT) AS dbl,
+       count(*) FILTER (WHERE big IS DISTINCT FROM CASE WHEN ord = 150000 THEN -9223372036854775807 - 1 WHEN ord = 250000 THEN 9223372036854775807 ELSE (ord - 200000)::BIGINT END) AS big,
+       count(*) FILTER (WHERE huge IS DISTINCT FROM CASE WHEN ord = 150000 THEN '-170141183460469231731687303715884105728'::HUGEINT
+                              WHEN ord = 250000 THEN '170141183460469231731687303715884105727'::HUGEINT ELSE (ord - 200000)::HUGEINT END) AS huge,
+       count(*) FILTER (WHERE dec38 IS DISTINCT FROM (ord::HUGEINT - 200000)::DECIMAL(38,10) / 7) AS dec38,
+       count(*) FILTER (WHERE s1213 IS DISTINCT FROM CASE WHEN ord % 2 = 0 THEN 'i' || lpad((ord % 90000)::VARCHAR, 11, '0') ELSE 'i' || lpad((ord % 90000)::VARCHAR, 12, '0') END) AS s1213,
+       count(*) FILTER (WHERE flag IS DISTINCT FROM (ord % 3 = 0)) AS flag,
+       count(*) FILTER (WHERE flt::TEXT IS DISTINCT FROM (CASE WHEN ord % 50000 = 500 THEN 'nan'::REAL WHEN ord % 50000 = 600 THEN '-0'::REAL ELSE ((ord % 1000) * 0.25)::REAL END)::TEXT) AS flt
+  FROM specials;
+----
+n	dbl	big	huge	dec38	s1213	flag	flt
+400000	0	0	0	0	0	0	0
+
+query
+SELECT ord, dbl, flt FROM specials WHERE ord IN (100, 200, 300, 400, 500, 600) ORDER BY ord;
+----
+ord	dbl	flt
+100	NaN	25
+200	Infinity	50
+300	-Infinity	75
+400	-0	100
+500	5e-324	NaN
+600	-1.7976931348623157e+308	-0
+
+query
+SELECT count(*) FILTER (WHERE isnan(dbl)) AS nans, count(*) FILTER (WHERE isnan(flt)) AS nans_of_real,
+       count(*) FILTER (WHERE dbl = 'inf'::DOUBLE) AS infinite, min(big) AS least, max(big) AS most, min(huge) AS least_huge, max(huge) AS most_huge
+FROM specials;
+----
+nans	nans_of_real	infinite	least	most	least_huge	most_huge
+8	8	8	-9223372036854775808	9223372036854775807	-170141183460469231731687303715884105728	170141183460469231731687303715884105727
+
+query
+SELECT string_agg(DISTINCT compression, ',') AS compression, max(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT) < 400000 AS a_few_extremes_cost_little
+FROM pragma_storage_info('specials', include_segment_info = true) WHERE column_name IN ('big', 'huge');
+----
+compression	a_few_extremes_cost_little
+Numbers	t
+
+# --- A large transaction, rolled back and committed -------------------------
+
+statement ok
+CREATE TABLE opti (ord BIGINT, v VARCHAR) WITH (compression = '${compression}', compaction_interval = 0);
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO opti SELECT ord, 'o/' || lpad((ord // 8)::VARCHAR, 7, '0') || '/' || md5(ord::VARCHAR) FROM range(500000) t(ord);
+
+statement ok
+ROLLBACK;
+
+query
+SELECT count(*) AS n FROM opti;
+----
+n
+0
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO opti SELECT ord, 'o/' || lpad((ord // 8)::VARCHAR, 7, '0') || '/' || md5(ord::VARCHAR) FROM range(500000) t(ord);
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE v IS DISTINCT FROM 'o/' || lpad((ord // 8)::VARCHAR, 7, '0') || '/' || md5(ord::VARCHAR)) AS wrong FROM opti;
+----
+n	wrong
+500000	0
+
+statement ok
+COMMIT;
+
+statement ok
+VACUUM (FLUSH_TABLE) opti;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE v IS DISTINCT FROM 'o/' || lpad((ord // 8)::VARCHAR, 7, '0') || '/' || md5(ord::VARCHAR)) AS wrong,
+       (SELECT string_agg(DISTINCT compression, ',') FROM pragma_storage_info('opti') WHERE column_name = 'v') AS compression
+FROM opti;
+----
+n	wrong	compression
+500000	0	Texts
+
+# --- Two writers beside each other ------------------------------------------
+
+statement ok
+CREATE TABLE conc (ord BIGINT, v VARCHAR) WITH (compression = '${compression}', compaction_interval = 0);
+
+connection writer1
+statement async ok
+INSERT INTO conc SELECT ord, 'w1/' || md5(ord::VARCHAR) FROM range(0, 60000) t(ord);
+
+connection writer2
+statement async ok
+INSERT INTO conc SELECT ord, 'w2/' || md5(ord::VARCHAR) FROM range(60000, 120000) t(ord);
+
+connection writer1
+statement async ok
+INSERT INTO conc SELECT ord, 'w1/' || md5(ord::VARCHAR) FROM range(120000, 180000) t(ord);
+
+connection writer2
+statement async ok
+INSERT INTO conc SELECT ord, 'w2/' || md5(ord::VARCHAR) FROM range(180000, 240000) t(ord);
+
+wait
+
+statement ok
+VACUUM (COMPACT_TABLE) conc;
+
+query
+SELECT count(*) AS n, count(DISTINCT ord) AS dn,
+       count(*) FILTER (WHERE v IS DISTINCT FROM CASE WHEN (ord // 60000) % 2 = 0 THEN 'w1/' || md5(ord::VARCHAR) ELSE 'w2/' || md5(ord::VARCHAR) END) AS wrong
+FROM conc;
+----
+n	dn	wrong
+240000	240000	0
+
+# --- Rows a large insert compressed at once, without a flush -----------------
+
+statement ok
+CREATE TABLE at_once (ord BIGINT, v VARCHAR) WITH (compression = '${compression}', compaction_interval = 0);
+
+foreach part 0 1 2
+
+statement ok
+INSERT INTO at_once SELECT ord, 'a/' || lpad((ord // 8)::VARCHAR, 7, '0') || '/' || md5(ord::VARCHAR) FROM range(${part} * 60000, ${part} * 60000 + 60000) t(ord);
+
+endloop
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE v IS DISTINCT FROM 'a/' || lpad((ord // 8)::VARCHAR, 7, '0') || '/' || md5(ord::VARCHAR)) AS wrong,
+       (SELECT string_agg(DISTINCT compression, ',') FROM pragma_storage_info('at_once') WHERE column_name = 'v') AS compression
+FROM at_once;
+----
+n	wrong	compression
+180000	0	Texts
+
+# --- Single rows, a range over sorted texts, one column ----------------------
+
+statement ok
+CREATE TABLE readside WITH (compression = '${compression}', compaction_interval = 0) AS
+  SELECT ord, 'c' || lpad((ord // 8)::VARCHAR, 7, '0') || chr(31) || substr(md5(ord::VARCHAR), 1, 12) AS v
+  FROM range(34600) t(ord);
+
+statement ok
+VACUUM (FLUSH_TABLE) readside;
+
+query
+SELECT rowid, v = 'c' || lpad((ord // 8)::VARCHAR, 7, '0') || chr(31) || substr(md5(ord::VARCHAR), 1, 12) AS m
+  FROM readside WHERE rowid IN (0, 4999, 17300, 33999, 34599) ORDER BY rowid;
+----
+rowid	m
+0	t
+4999	t
+17300	t
+33999	t
+34599	t
+
+query
+SELECT count(*) AS n, min(v) LIKE 'c0002000%' AS lo_ok, max(v) LIKE 'c0002499%' AS hi_ok
+  FROM readside
+ WHERE v >= 'c0002000' AND v < 'c0002500';
+----
+n	lo_ok	hi_ok
+4000	t	t
+
+statement ok
+DROP TABLE specials, opti, conc, at_once, readside;
+
+endloop

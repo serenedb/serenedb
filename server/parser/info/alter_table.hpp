@@ -29,7 +29,6 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/name/identifier.hpp"
-#include "iresearch/utils/compression/type.hpp"
 #include "server/catalog/trigger_type.hpp"
 #include "server/parser/info/alter.hpp"
 #include "server/parser/info/create_table.hpp"
@@ -83,8 +82,7 @@ struct AlterTableInfo final : AlterInfoOf<AlterTableInfo, AlterType::Table> {
   };
   struct SetCompression {
     Identifier column;
-    CompressionType compression = CompressionType::COMPRESSION_AUTO;
-    uint8_t level = 0;
+    irs::Compression compression;
   };
   struct AddConstraint {
     ParsedConstraint constraint;

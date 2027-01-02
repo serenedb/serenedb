@@ -34,7 +34,6 @@
 #include "iresearch/formats/column/writer.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/segment/session.hpp"
-#include "iresearch/utils/compression/type.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
@@ -208,8 +207,6 @@ class SearchSinkInsertBaseImpl {
     return EnsureColumnWriter(field_id, duckdb::LogicalType::BLOB);
   }
   void AppendPkColumn(const duckdb::Vector& pk, duckdb::idx_t count);
-  void AppendBlobAt(irs::ColumnWriter& writer, irs::doc_id_t doc,
-                    duckdb::string_t bytes);
 
   template<typename Insert>
   void WriteColumnBlock(duckdb::idx_t count, Insert&& insert);
@@ -239,21 +236,15 @@ class SearchSinkInsertBaseImpl {
 
   class StoreAppender final : public irs::StoreSink {
    public:
-    void Bind(SearchSinkInsertBaseImpl& impl,
-              irs::ColumnWriter& writer) noexcept {
-      _impl = &impl;
-      _writer = &writer;
-    }
+    void Bind(irs::ColumnWriter& writer) noexcept { _writer = &writer; }
 
     void OnStore(irs::doc_id_t doc, irs::bytes_view store) final {
-      _impl->AppendBlobAt(
-        *_writer, doc,
-        duckdb::string_t{reinterpret_cast<const char*>(store.data()),
-                         static_cast<uint32_t>(store.size())});
+      _writer->AppendText(
+        doc, duckdb::string_t{reinterpret_cast<const char*>(store.data()),
+                              static_cast<uint32_t>(store.size())});
     }
 
    private:
-    SearchSinkInsertBaseImpl* _impl = nullptr;
     irs::ColumnWriter* _writer = nullptr;
   };
 

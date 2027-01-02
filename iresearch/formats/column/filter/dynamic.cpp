@@ -36,15 +36,14 @@ class DynamicFilterExecutor final : public FilterExecutor {
     return !constant.IsNewest(filter_data->Constant());
   }
 
-  bool FindEntries(TextLookup& lookup,
-                   irs::codecs::text::EntryRanges& out) final {
+  bool FindEntries(TextLookup& lookup, irs::EntryRanges& out) final {
     if (!lookup.sorted) {
       return false;
     }
     irs::Published<Value>::Reader newest;
     newest.TryRefresh(filter_data->Constant());
     if (!newest) {
-      out = irs::codecs::text::Normalize({{0, lookup.lookup_size}});
+      out = irs::Normalize({{0, lookup.lookup_size}});
     } else if (!FindComparedEntries(lookup, filter_data->comparison_type,
                                     *newest, out)) {
       return false;
@@ -53,6 +52,13 @@ class DynamicFilterExecutor final : public FilterExecutor {
     lookup.bound_constant = std::move(newest);
     return true;
   }
+
+  bool FindComparisons(TakeComparison take) final {
+    Refresh();
+    return !comparison || comparison->FindComparisons(take);
+  }
+
+  bool ComparisonsStay() const final { return false; }
 
   bool FiltersValues() const final { return true; }
 

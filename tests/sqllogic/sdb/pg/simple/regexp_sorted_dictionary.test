@@ -15,8 +15,8 @@ FROM range(60000) t(a);
 
 statement ok
 CREATE TABLE rsd_s (a INTEGER PRIMARY KEY,
-                    f TEXT USING COMPRESSION dict_fsst,
-                    z TEXT USING COMPRESSION dict_lz4)
+                    f TEXT USING COMPRESSION DEFAULT,
+                    z TEXT USING COMPRESSION compact)
   WITH (compaction_interval = 0, row_group_size = 16384);
 
 statement ok
@@ -33,14 +33,14 @@ VACUUM (FLUSH_TABLE) rsd_s;
 
 query
 SELECT column_name, string_agg(DISTINCT compression, ',') AS compression,
-       bool_and(segment_info LIKE '%sorted: true%') AS every_sorted
+       bool_and(segment_info LIKE '%dict%') AS every_dictionary
 FROM pragma_storage_info('rsd_s', include_segment_info = true)
-WHERE column_name IN ('f', 'z') AND segment_type <> 'VALIDITY'
+WHERE column_name IN ('f', 'z')
 GROUP BY column_name ORDER BY column_name;
 ----
-column_name	compression	every_sorted
-f	DICT_FSST	t
-z	DICT_LZ4	t
+column_name	compression	every_dictionary
+f	Texts	t
+z	Texts	t
 
 statement ok
 CREATE TABLE rsd_p (host TEXT, hex TEXT);

@@ -1,19 +1,21 @@
-statement ok
-CREATE TABLE df_s (a INTEGER PRIMARY KEY,
-                   k TEXT USING COMPRESSION dict_fsst,
-                   l TEXT USING COMPRESSION dict_lz4,
-                   p TEXT USING COMPRESSION fsst)
-  WITH (compaction_interval = 0, row_group_size = 16384);
+control substitution on
 
+# The view computes every value anew, so each check compares what the table stores with what it was given.
 statement ok
-CREATE TABLE df_d (a INTEGER PRIMARY KEY, k TEXT, l TEXT, p TEXT);
-
-statement ok
-INSERT INTO df_d SELECT a,
-  CASE WHEN a % 11 = 0 THEN NULL WHEN a % 13 = 0 THEN '' ELSE 'k-' || (a % 3000) END,
-  CASE WHEN a % 7 = 0 THEN NULL ELSE 'l-' || (a % 500) END,
-  CASE WHEN a % 17 = 0 THEN NULL ELSE 'row ' || a || ' of the plain column' END
+CREATE VIEW df_d AS SELECT a::INTEGER AS a,
+  CASE WHEN a % 11 = 0 THEN NULL WHEN a % 13 = 0 THEN '' ELSE 'k-' || (a % 3000) END AS k,
+  CASE WHEN a % 7 = 0 THEN NULL ELSE 'l-' || (a % 500) END AS l,
+  CASE WHEN a % 17 = 0 THEN NULL ELSE 'row ' || a || ' of the plain column' END AS p
   FROM range(60000) t(a);
+
+statement ok
+CREATE VIEW df_v AS SELECT a::INTEGER AS a, CASE WHEN a % 11 = 0 THEN NULL WHEN a % 13 = 0 THEN '' ELSE repeat(md5(((hash(a) % 4000) - (hash(a) % 4000) % 4)::TEXT), 6) || '/' || ((hash(a) % 4000) % 4) END AS v FROM range(60000) t(a);
+
+foreach compression default compact
+
+statement ok
+CREATE TABLE df_s (a INTEGER PRIMARY KEY, k TEXT, l TEXT, p TEXT)
+  WITH (compaction_interval = 0, row_group_size = 16384, compression = '${compression}');
 
 statement ok
 INSERT INTO df_s SELECT * FROM df_d;
@@ -24,13 +26,13 @@ VACUUM (FLUSH_TABLE) df_s;
 query
 SELECT column_name, string_agg(DISTINCT compression, ',') AS compression, count(*) > 1 AS several
 FROM pragma_storage_info('df_s')
-WHERE column_name IN ('k', 'l', 'p') AND segment_type <> 'VALIDITY'
+WHERE column_name IN ('k', 'l', 'p')
 GROUP BY column_name ORDER BY column_name;
 ----
 column_name	compression	several
-k	DICT_FSST	t
-l	DICT_LZ4	t
-p	FSST	t
+k	Texts	t
+l	Texts	t
+p	Texts	t
 
 query
 SELECT (SELECT count(*) FROM df_s WHERE k = 'k-42') = (SELECT count(*) FROM df_d WHERE k = 'k-42') AS ok;
@@ -331,23 +333,17 @@ a	k	l	p
 59999	k-2999	l-499	row 59999 of the plain column
 
 query
-SELECT column_name, bool_and(segment_info LIKE '%sorted: true%') AS every_sorted, bool_or(segment_info LIKE '%sorted: true%') AS any_sorted
+SELECT bool_and(segment_info LIKE '%dict%') AS every_dictionary
 FROM pragma_storage_info('df_s', include_segment_info = true)
-WHERE column_name IN ('k', 'l') AND segment_type <> 'VALIDITY'
-GROUP BY column_name ORDER BY column_name;
+WHERE column_name = 'l';
 ----
-column_name	every_sorted	any_sorted
-k	t	t
-l	f	f
+every_dictionary
+t
 
+# z is stored as the table says, s always compact
 statement ok
-CREATE VIEW df_v AS SELECT a::INTEGER AS a, CASE WHEN a % 11 = 0 THEN NULL WHEN a % 13 = 0 THEN '' ELSE repeat(md5(((hash(a) % 4000) - (hash(a) % 4000) % 4)::TEXT), 6) || '/' || ((hash(a) % 4000) % 4) END AS v FROM range(60000) t(a);
-
-statement ok
-CREATE TABLE df_f (a INTEGER PRIMARY KEY,
-                   z TEXT USING COMPRESSION dict_lz4,
-                   s TEXT USING COMPRESSION dict_zstd)
-  WITH (compaction_interval = 0, row_group_size = 16384);
+CREATE TABLE df_f (a INTEGER PRIMARY KEY, z TEXT, s TEXT USING COMPRESSION compact)
+  WITH (compaction_interval = 0, row_group_size = 16384, compression = '${compression}');
 
 statement ok
 SET threads = 1;
@@ -363,14 +359,14 @@ VACUUM (FLUSH_TABLE) df_f;
 
 query
 SELECT column_name, string_agg(DISTINCT compression, ',') AS compression, count(*) > 1 AS several,
-       bool_and(segment_info LIKE '%sorted: true%') AS every_sorted
+       bool_and(segment_info LIKE '%dict%') AS every_dictionary
 FROM pragma_storage_info('df_f', include_segment_info = true)
-WHERE column_name IN ('z', 's') AND segment_type <> 'VALIDITY'
+WHERE column_name IN ('z', 's')
 GROUP BY column_name ORDER BY column_name;
 ----
-column_name	compression	several	every_sorted
-s	DICT_ZSTD	t	t
-z	DICT_LZ4	t	t
+column_name	compression	several	every_dictionary
+s	Texts	t	t
+z	Texts	t	t
 
 query
 SELECT (SELECT count(*) FROM df_f WHERE z = 'd645920e395fedad7bbbed0eca3fe2e0d645920e395fedad7bbbed0eca3fe2e0d645920e395fedad7bbbed0eca3fe2e0d645920e395fedad7bbbed0eca3fe2e0d645920e395fedad7bbbed0eca3fe2e0d645920e395fedad7bbbed0eca3fe2e0/2') = (SELECT count(*) FROM df_v WHERE v = 'd645920e395fedad7bbbed0eca3fe2e0d645920e395fedad7bbbed0eca3fe2e0d645920e395fedad7bbbed0eca3fe2e0d645920e395fedad7bbbed0eca3fe2e0d645920e395fedad7bbbed0eca3fe2e0d645920e395fedad7bbbed0eca3fe2e0/2') AS z,
@@ -625,13 +621,8 @@ statement ok
 DROP TABLE df_f;
 
 statement ok
-DROP VIEW df_v;
-
-statement ok
-CREATE TABLE df_n (a INTEGER PRIMARY KEY,
-                   k TEXT USING COMPRESSION dict_fsst,
-                   z TEXT USING COMPRESSION dict_lz4)
-  WITH (compaction_interval = 0, row_group_size = 16384);
+CREATE TABLE df_n (a INTEGER PRIMARY KEY, k TEXT, z TEXT USING COMPRESSION compact)
+  WITH (compaction_interval = 0, row_group_size = 16384, compression = '${compression}');
 
 statement ok
 INSERT INTO df_n SELECT a, (100 + a * 7919 % 300)::TEXT, (100 + a * 7919 % 300)::TEXT FROM range(60000) t(a);
@@ -702,24 +693,17 @@ DROP TABLE df_n;
 statement ok
 DROP TABLE df_s;
 
-statement ok
-DROP TABLE df_d;
-
+# One value of 1.3 million characters, then only NULLs up to the last row group: its short values are read right after
+# parts without any.
 statement ok
 SET threads = 1;
 
 statement ok
-CREATE TABLE df_u (a INTEGER,
-                   f TEXT USING COMPRESSION dict_fsst,
-                   t TEXT USING COMPRESSION dict_fsst12,
-                   p TEXT USING COMPRESSION dict_fsst_plus,
-                   o TEXT USING COMPRESSION dict_onpair,
-                   l TEXT USING COMPRESSION dict_lz4,
-                   z TEXT USING COMPRESSION dict_zstd)
-  WITH (compaction_interval = 0, row_group_size = 4096);
+CREATE TABLE df_u (a INTEGER, f TEXT, z TEXT USING COMPRESSION compact)
+  WITH (compaction_interval = 0, row_group_size = 4096, compression = '${compression}');
 
 statement ok
-INSERT INTO df_u SELECT a, v, v, v, v, v, v
+INSERT INTO df_u SELECT a, v, v
 FROM (SELECT a, CASE WHEN a = 0 THEN (SELECT string_agg(md5(j::TEXT), '' ORDER BY j) FROM range(40000) t(j))
                      WHEN a >= 9000 THEN chr(97 + (a % 26)::INT) || a END AS v
       FROM range(10000) t(a)) s;
@@ -728,48 +712,55 @@ statement ok
 VACUUM (FLUSH_TABLE) df_u;
 
 query
-SELECT column_name, compression, start, count FROM pragma_storage_info('df_u')
-WHERE stats::TEXT LIKE '%''value_count'': 0}' AND start = 1 ORDER BY column_name;
+SELECT start, count, bool_and(stats::TEXT LIKE '%''value_count'': 0}') AS only_nulls FROM pragma_storage_info('df_u')
+WHERE column_name IN ('f', 'z') GROUP BY ALL ORDER BY start;
 ----
-column_name	compression	start	count
-f	DICT_FSST	1	4095
-l	DICT_LZ4	1	4095
-o	DICT_ONPAIR	1	4095
-p	DICT_FSST_PLUS	1	4095
-t	DICT_FSST12	1	4095
-z	DICT_ZSTD	1	4095
+start	count	only_nulls
+0	4096	f
+4096	4096	t
+8192	1808	f
 
 query
-SELECT (SELECT sum(a) FROM df_u WHERE f > 'b') AS f, (SELECT sum(a) FROM df_u WHERE t > 'b') AS t,
-       (SELECT sum(a) FROM df_u WHERE p > 'b') AS p, (SELECT sum(a) FROM df_u WHERE o > 'b') AS o,
-       (SELECT sum(a) FROM df_u WHERE l > 'b') AS l, (SELECT sum(a) FROM df_u WHERE z > 'b') AS z,
-       (SELECT sum(a) FROM df_u WHERE replace(f, '~none~', '') > 'b') AS expected;
+SELECT (SELECT sum(a) FROM df_u WHERE f > 'b') AS f, (SELECT sum(a) FROM df_u WHERE z > 'b') AS z,
+       (SELECT sum(a) FROM range(9000, 10000) t(a) WHERE a % 26 > 0) AS expected;
 ----
-f	t	p	o	l	z	expected
-9138386	9138386	9138386	9138386	9138386	9138386	9138386
+f	z	expected
+9138386	9138386	9138386
+
+foreach column f z
 
 query
-SELECT (SELECT sum(a) FROM df_u WHERE f <> 'c9180') = (SELECT sum(a) FROM df_u WHERE replace(f, '~none~', '') <> 'c9180') AS other,
-       (SELECT sum(a) FROM df_u WHERE t < 'd') = (SELECT sum(a) FROM df_u WHERE replace(t, '~none~', '') < 'd') AS below,
-       (SELECT sum(a) FROM df_u WHERE p LIKE 'c%') = (SELECT sum(a) FROM df_u WHERE replace(p, '~none~', '') LIKE 'c%') AS prefix,
-       (SELECT sum(a) FROM df_u WHERE o BETWEEN 'b' AND 'd') = (SELECT sum(a) FROM df_u WHERE replace(o, '~none~', '') BETWEEN 'b' AND 'd') AS between_two,
-       (SELECT sum(a) FROM df_u WHERE f IN ('c9180', 'x')) = (SELECT sum(a) FROM df_u WHERE replace(f, '~none~', '') IN ('c9180', 'x')) AS listed,
-       (SELECT sum(a) FROM df_u WHERE f <> '') = (SELECT sum(a) FROM df_u WHERE replace(f, '~none~', '') <> '') AS filled,
-       (SELECT sum(a) FROM df_u WHERE length(o) > 4) = (SELECT sum(a) FROM df_u WHERE length(replace(o, '~none~', '')) > 4) AS long,
-       (SELECT sum(a) FROM df_u WHERE f LIKE '%90%') = (SELECT sum(a) FROM df_u WHERE replace(f, '~none~', '') LIKE '%90%') AS contained;
+SELECT (SELECT sum(a) FROM df_u WHERE ${column} <> 'c9180') = (SELECT sum(a) FROM df_u WHERE replace(${column}, '~none~', '') <> 'c9180') AS other,
+       (SELECT sum(a) FROM df_u WHERE ${column} < 'd') = (SELECT sum(a) FROM df_u WHERE replace(${column}, '~none~', '') < 'd') AS below,
+       (SELECT sum(a) FROM df_u WHERE ${column} LIKE 'c%') = (SELECT sum(a) FROM df_u WHERE replace(${column}, '~none~', '') LIKE 'c%') AS prefix,
+       (SELECT sum(a) FROM df_u WHERE ${column} BETWEEN 'b' AND 'd') = (SELECT sum(a) FROM df_u WHERE replace(${column}, '~none~', '') BETWEEN 'b' AND 'd') AS between_two,
+       (SELECT sum(a) FROM df_u WHERE ${column} IN ('c9180', 'x')) = (SELECT sum(a) FROM df_u WHERE replace(${column}, '~none~', '') IN ('c9180', 'x')) AS listed,
+       (SELECT sum(a) FROM df_u WHERE ${column} <> '') = (SELECT sum(a) FROM df_u WHERE replace(${column}, '~none~', '') <> '') AS filled,
+       (SELECT sum(a) FROM df_u WHERE length(${column}) > 4) = (SELECT sum(a) FROM df_u WHERE length(replace(${column}, '~none~', '')) > 4) AS long,
+       (SELECT sum(a) FROM df_u WHERE ${column} LIKE '%90%') = (SELECT sum(a) FROM df_u WHERE replace(${column}, '~none~', '') LIKE '%90%') AS contained;
 ----
 other	below	prefix	between_two	listed	filled	long	contained
 t	t	t	t	t	t	t	t
 
 query
-SELECT sum(a) AS rows, sum(length(f)) AS chars, sum(octet_length(o)) AS bytes, max(left(t, 5)) AS slice, count(p) AS n
+SELECT sum(a) AS rows, sum(length(${column})) AS chars, sum(octet_length(${column})) AS bytes, max(left(${column}, 5)) AS slice, count(${column}) AS n
 FROM df_u WHERE a < 9100 AND a % 3 = 0;
 ----
 rows	chars	bytes	slice	n
 13803183	1280170	1280170	z9099	35
 
+endloop
+
 statement ok
 DROP TABLE df_u;
+
+statement ok
+RESET threads;
+
+endloop
+
+statement ok
+DROP VIEW df_d, df_v;
 
 statement ok
 RESET threads;

@@ -33,7 +33,6 @@
 #include "iresearch/parallel/thread_pin_mode.hpp"
 #include "iresearch/runtime/setting_info.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/compression/type.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"

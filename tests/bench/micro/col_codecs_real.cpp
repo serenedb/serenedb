@@ -39,13 +39,14 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/registry.hpp"
+#include "column_parts.hpp"
 #include "iresearch/formats/column/columns_writer.hpp"
 #include "iresearch/formats/column/gather.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/column/writer.hpp"
 #include "iresearch/formats/segment_file.hpp"
+#include "iresearch/index/column_info.hpp"
 #include "iresearch/index/files.hpp"
 #include "iresearch/index/segment/meta.hpp"
 #include "iresearch/index/segment/reader.hpp"
@@ -77,8 +78,6 @@
 #include "server/session/result/query_result_stream.hpp"
 
 namespace {
-
-using enum duckdb::CompressionType;
 
 uint64_t RequestedRows() {
   static const uint64_t rows = [] {
@@ -197,76 +196,14 @@ struct Rows2 {
 
 struct ColArm {
   const char* name;
-  duckdb::CompressionType codec;
-  uint8_t level;
+  irs::Compression compression;
 };
 
-constexpr ColArm kNumArms[] = {
-  {"auto", COMPRESSION_AUTO, 0},
-  {"bitpacking", COMPRESSION_BITPACKING, 0},
-  {"rle", COMPRESSION_RLE, 0},
-  {"alp", COMPRESSION_ALP, 0},
-  {"alprd", COMPRESSION_ALPRD, 0},
-  {"lz4", COMPRESSION_LZ4, 0},
-  {"zstd", COMPRESSION_ZSTD, 0},
-  {"delta", COMPRESSION_COL_DELTA, 0},
-  {"delta_lz4", COMPRESSION_COL_DELTA_LZ4, 0},
-  {"delta_zstd", COMPRESSION_COL_DELTA_ZSTD, 0},
-  {"rle_lz4", COMPRESSION_COL_RLE_LZ4, 0},
-  {"rle_zstd", COMPRESSION_COL_RLE_ZSTD, 0},
-  {"dict", COMPRESSION_COL_DICT, 0},
-  {"dict_lz4", COMPRESSION_DICT_LZ4, 0},
-  {"dict_zstd", COMPRESSION_DICT_ZSTD, 0},
-  {"uncompressed", COMPRESSION_UNCOMPRESSED, 0},
+constexpr ColArm kArms[] = {
+  {"default", irs::Compression::Default},
+  {"compact", irs::Compression::Compact},
+  {"none", irs::Compression::None},
 };
-
-constexpr ColArm kColArms[] = {
-  {"auto", COMPRESSION_AUTO, 0},
-  {"dict_fsst", COMPRESSION_DICT_FSST, 0},
-  {"fsst", COMPRESSION_FSST, 0},
-  {"dict_fsst_plus", COMPRESSION_COL_DICT_FSST_PLUS, 0},
-  {"fsst_plus", COMPRESSION_COL_FSST_PLUS, 0},
-  {"dict_onpair", COMPRESSION_COL_DICT_ONPAIR, 0},
-  {"onpair", COMPRESSION_COL_ONPAIR, 0},
-  {"dict_fsst12", COMPRESSION_COL_DICT_FSST12, 0},
-  {"fsst12", COMPRESSION_COL_FSST12, 0},
-  {"dict_lz4", COMPRESSION_DICT_LZ4, 0},
-  {"dict_lz4_hc2", COMPRESSION_DICT_LZ4, 2},
-  {"dict_lz4_hc4", COMPRESSION_DICT_LZ4, 4},
-  {"dict_lz4_hc6", COMPRESSION_DICT_LZ4, 6},
-  {"dict_lz4_hc9", COMPRESSION_DICT_LZ4, 9},
-  {"dict_lz4_hc12", COMPRESSION_DICT_LZ4, 12},
-  {"lz4", COMPRESSION_LZ4, 0},
-  {"lz4_hc4", COMPRESSION_LZ4, 4},
-  {"lz4_hc6", COMPRESSION_LZ4, 6},
-  {"lz4_hc9", COMPRESSION_LZ4, 9},
-  {"lz4_hc12", COMPRESSION_LZ4, 12},
-  {"dict_zstd1", COMPRESSION_DICT_ZSTD, 1},
-  {"dict_zstd2", COMPRESSION_DICT_ZSTD, 2},
-  {"dict_zstd3", COMPRESSION_DICT_ZSTD, 3},
-  {"dict_zstd6", COMPRESSION_DICT_ZSTD, 6},
-  {"dict_zstd9", COMPRESSION_DICT_ZSTD, 9},
-  {"dict_zstd12", COMPRESSION_DICT_ZSTD, 12},
-  {"dict_zstd15", COMPRESSION_DICT_ZSTD, 15},
-  {"dict_zstd19", COMPRESSION_DICT_ZSTD, 19},
-  {"zstd1", COMPRESSION_ZSTD, 1},
-  {"zstd3", COMPRESSION_ZSTD, 3},
-  {"zstd6", COMPRESSION_ZSTD, 6},
-  {"zstd9", COMPRESSION_ZSTD, 9},
-  {"zstd12", COMPRESSION_ZSTD, 12},
-  {"zstd19", COMPRESSION_ZSTD, 19},
-  {"uncompressed", COMPRESSION_UNCOMPRESSED, 0},
-};
-
-uint32_t SegmentTarget() {
-  static const uint32_t target = [] {
-    if (const char* e = std::getenv("SDB_BENCH_SEGMENT_TARGET")) {
-      return static_cast<uint32_t>(std::strtoul(e, nullptr, 10));
-    }
-    return irs::kDefaultColSegmentTarget;
-  }();
-  return target;
-}
 
 uint32_t RowGroupSize() {
   static const uint32_t size = [] {
@@ -276,11 +213,6 @@ uint32_t RowGroupSize() {
     return static_cast<uint32_t>(duckdb::DEFAULT_ROW_GROUP_SIZE);
   }();
   return size;
-}
-
-irs::WriteTier Tier() {
-  return std::getenv("SDB_BENCH_REFRESH") ? irs::WriteTier::Flush
-                                          : irs::WriteTier::Merge;
 }
 
 bool Cold() { return std::getenv("SDB_BENCH_COLD") != nullptr; }
@@ -293,7 +225,6 @@ struct ColSeg {
   std::unique_ptr<irs::SegmentReader> reader;
   const irs::ColumnReader* col = nullptr;
   uint64_t bytes = 0;
-  uint64_t ours = 0;
 };
 
 const std::filesystem::path& SegRoot() {
@@ -308,9 +239,7 @@ const std::filesystem::path& SegRoot() {
 }
 
 void MakeSegDirectory(ColSeg& seg, const ColArm& arm) {
-  const bool numeric =
-    &arm >= std::begin(kNumArms) && &arm < std::end(kNumArms);
-  seg.path = SegRoot() / (std::string{numeric ? "num_" : "col_"} + arm.name);
+  seg.path = SegRoot() / arm.name;
   std::filesystem::remove_all(seg.path);
   std::filesystem::create_directories(seg.path);
 }
@@ -416,21 +345,13 @@ void Evict(ColSeg& seg) {
   OpenReader(seg);
 }
 
-struct Built {
-  uint64_t bytes = 0;
-  uint64_t ours = 0;
-};
-
 std::shared_ptr<const irs::SegmentReader> ColWrite(irs::FileTracker& tracker,
                                                    const ColArm& arm) {
   const auto& data = Data();
-  irs::ColWriter w{tracker, Tier()};
+  irs::ColWriter w{tracker};
   auto& cw = w.OpenColumn(
     kField, data.type,
-    {.row_group_size = RowGroupSize(),
-     .compression = arm.codec,
-     .codec_params = irs::ColCodecParams{.compression_level = arm.level,
-                                         .segment_target = SegmentTarget()}});
+    {.row_group_size = RowGroupSize(), .compression = arm.compression});
   uint64_t pos = 0;
   for (size_t i = 0; i < data.vectors.size(); ++i) {
     cw.Append(pos, *data.vectors[i], data.counts[i]);
@@ -447,9 +368,8 @@ duckdb::MemoryStream ColBuild(irs::FileTracker& tracker, const ColArm& arm) {
   });
 }
 
-Built Measure(duckdb::FileSystem& fs, std::string_view root,
-              std::string_view seg, const ColArm& arm) {
-  const auto& data = Data();
+uint64_t Measure(duckdb::FileSystem& fs, std::string_view root,
+                 std::string_view seg, const ColArm& arm) {
   const auto files = ColFiles(fs, root);
   auto meta = irs::ParseSegmentBody(files, seg);
   irs::SegmentReader reader{
@@ -466,40 +386,6 @@ Built Measure(duckdb::FileSystem& fs, std::string_view root,
   const auto validity_blocks = col->Validity()
                                  ? col->Validity()->DataBlocks()
                                  : std::span<const irs::ColumnBlockMeta>{};
-  if (std::getenv("SDB_BENCH_BREAKDOWN") &&
-      data.type.InternalType() == duckdb::PhysicalType::VARCHAR) {
-    const auto file = irs::ReadWhole<irs::bstring>(
-      duckdb::QueryContext{}, fs,
-      duckdb::FileSystem::JoinPath(root, irs::FileName(kSeg, irs::kColFile)));
-    uint64_t parts[7]{};
-    for (const auto& block : data_blocks) {
-      if (!block.codec || block.byte_size == 0 ||
-          !irs::codecs::IsText(block.codec->type)) {
-        continue;
-      }
-      const auto* p = file.data() + block.file_offset;
-      const auto at = [&](size_t off) {
-        return duckdb::Load<uint32_t>(p + off);
-      };
-      parts[0] += at(24);
-      parts[1] += at(28) - at(24);
-      parts[2] += at(32) - at(28);
-      parts[3] += at(36) - at(32);
-      parts[4] += at(44) - at(36);
-      parts[5] += at(52) - at(44);
-      parts[6] += at(56);
-    }
-    std::fprintf(stderr,
-                 "breakdown %s header %llu frames %llu lengths %llu lcps %llu "
-                 "codes %llu symtab %llu data %llu\n",
-                 arm.name, static_cast<unsigned long long>(parts[0]),
-                 static_cast<unsigned long long>(parts[1]),
-                 static_cast<unsigned long long>(parts[2]),
-                 static_cast<unsigned long long>(parts[3]),
-                 static_cast<unsigned long long>(parts[4]),
-                 static_cast<unsigned long long>(parts[5]),
-                 static_cast<unsigned long long>(parts[6]));
-  }
   if (std::getenv("SDB_BENCH_HASH")) {
     const auto file = irs::ReadWhole<irs::bstring>(
       duckdb::QueryContext{}, fs,
@@ -524,22 +410,19 @@ Built Measure(duckdb::FileSystem& fs, std::string_view root,
     std::fprintf(stderr, "hash %s %016llx\n", arm.name,
                  static_cast<unsigned long long>(hash));
   }
-  Built built;
+  uint64_t bytes = 0;
   auto shared = std::numeric_limits<uint64_t>::max();
   for (const auto& block : data_blocks) {
-    built.bytes += block.byte_size;
+    bytes += block.byte_size;
     if (block.shared_size != 0 && block.shared_offset != shared) {
       shared = block.shared_offset;
-      built.bytes += block.shared_size;
-    }
-    if (block.codec && irs::codecs::IsNumeric(block.codec->type)) {
-      built.ours += block.tuple_count;
+      bytes += block.shared_size;
     }
   }
   for (const auto& block : validity_blocks) {
-    built.bytes += block.byte_size;
+    bytes += block.byte_size;
   }
-  return built;
+  return bytes;
 }
 
 duckdb::Value ValueAt(uint64_t row);
@@ -726,24 +609,9 @@ void PrintSegmentInfo(const ColArm& arm, const ColSeg& seg) {
   }
   std::map<std::string, uint64_t> rows;
   irs::ReadContext ctx{*seg.reader};
-  irs::BlockWindow window{};
-  uint64_t row = 0;
-  for (const auto& block : seg.col->DataBlocks()) {
-    std::string key{duckdb::CompressionTypeToString(block.codec->type)};
-    if (block.codec->decompression.get_segment_info && block.byte_size != 0) {
-      window = seg.col->Locate(row, window);
-      auto segment = seg.col->OpenSegment(window.block, ctx);
-      auto info = block.codec->decompression.get_segment_info(*segment);
-      for (const auto* name :
-           {"transform", "leaf", "stored", "shuffled", "codec", "shape",
-            "dictionary", "codes_transform"}) {
-        if (info.contains(name)) {
-          key += std::string{" "} + name + "=" + info[name];
-        }
-      }
-    }
-    rows[key] += block.tuple_count;
-    row += block.tuple_count;
+  const auto blocks = seg.col->DataBlocks();
+  for (size_t i = 0; i != blocks.size(); ++i) {
+    rows[sdb::bench::PartName(*seg.col, i, ctx)] += blocks[i].tuple_count;
   }
   for (const auto& [key, count] : rows) {
     std::fprintf(stderr, "seginfo %s %s rows %llu\n", arm.name, key.c_str(),
@@ -756,25 +624,15 @@ void PrintBlocks(const ColArm& arm, const ColSeg& seg) {
     return;
   }
   irs::ReadContext ctx{*seg.reader};
-  irs::BlockWindow window{};
+  const auto blocks = seg.col->DataBlocks();
   uint64_t row = 0;
-  for (const auto& block : seg.col->DataBlocks()) {
-    std::string info;
-    if (block.codec->decompression.get_segment_info && block.byte_size != 0) {
-      window = seg.col->Locate(row, window);
-      const auto segment = seg.col->OpenSegment(window.block, ctx);
-      for (const auto& [name, value] :
-           block.codec->decompression.get_segment_info(*segment)) {
-        info += " " + name + "=" + value;
-      }
-    }
-    std::fprintf(stderr, "block %s %llu %llu %llu %s%s\n", arm.name,
+  for (size_t i = 0; i != blocks.size(); ++i) {
+    std::fprintf(stderr, "block %s %llu %llu %llu %s\n", arm.name,
                  static_cast<unsigned long long>(row),
-                 static_cast<unsigned long long>(block.tuple_count),
-                 static_cast<unsigned long long>(block.byte_size),
-                 duckdb::CompressionTypeToString(block.codec->type).data(),
-                 info.c_str());
-    row += block.tuple_count;
+                 static_cast<unsigned long long>(blocks[i].tuple_count),
+                 static_cast<unsigned long long>(blocks[i].byte_size),
+                 sdb::bench::PartName(*seg.col, i, ctx).c_str());
+    row += blocks[i].tuple_count;
   }
 }
 
@@ -788,10 +646,7 @@ ColSeg& GetColSeg(const ColArm* arm) {
     const auto root = slot->path.string();
     irs::FileTracker tracker{fs, root, kSeg};
     slot->meta = ColBuild(tracker, *arm);
-    const auto built =
-      Measure(fs, root, irs::format_utils::View(slot->meta), *arm);
-    slot->bytes = built.bytes;
-    slot->ours = built.ours;
+    slot->bytes = Measure(fs, root, irs::format_utils::View(slot->meta), *arm);
     OpenReader(*slot);
     Verify(*arm, *slot);
     PrintSegmentInfo(*arm, *slot);
@@ -800,15 +655,14 @@ ColSeg& GetColSeg(const ColArm* arm) {
   return *slot;
 }
 
-void Counters(benchmark::State& state, uint64_t bytes, uint64_t ours = 0) {
+void Counters(benchmark::State& state, uint64_t bytes) {
   state.counters["bytes"] = static_cast<double>(bytes);
   state.counters["raw"] = static_cast<double>(Data().raw_bytes);
   state.counters["rows"] = static_cast<double>(Data().rows);
-  state.counters["ours"] = static_cast<double>(ours);
 }
 
 void Counters(benchmark::State& state, const ColSeg& seg) {
-  Counters(state, seg.bytes, seg.ours);
+  Counters(state, seg.bytes);
 }
 
 void ColSeal(benchmark::State& state, const ColArm* arm) {
@@ -821,8 +675,7 @@ void ColSeal(benchmark::State& state, const ColArm* arm) {
   duckdb::MemoryFileSystem fs;
   irs::FileTracker tracker{fs, kRoot, kSeg};
   const auto meta = ColBuild(tracker, *arm);
-  const auto built = Measure(fs, kRoot, irs::format_utils::View(meta), *arm);
-  Counters(state, built.bytes, built.ours);
+  Counters(state, Measure(fs, kRoot, irs::format_utils::View(meta), *arm));
 }
 
 void ScanRange(const irs::ColumnReader& col, irs::ReadContext& ctx,
@@ -1062,8 +915,7 @@ void ColFetch(benchmark::State& state, const ColArm* arm) {
   state.counters["lookups"] = static_cast<double>(rows.size());
 }
 
-void RegisterColArm(const std::string& suffix, const ColArm* arm,
-                    bool strings) {
+void RegisterColArm(const std::string& suffix, const ColArm* arm) {
   benchmark::RegisterBenchmark(("Seal" + suffix).c_str(), ColSeal, arm)
     ->Unit(benchmark::kMillisecond);
   benchmark::RegisterBenchmark(("Scan" + suffix).c_str(), ColScan, arm, false)
@@ -1080,11 +932,9 @@ void RegisterColArm(const std::string& suffix, const ColArm* arm,
   benchmark::RegisterBenchmark(("FilterEq" + suffix).c_str(), ColFilter, arm,
                                false)
     ->Unit(benchmark::kMillisecond);
-  if (strings) {
-    benchmark::RegisterBenchmark(("FilterLike" + suffix).c_str(), ColFilter,
-                                 arm, true)
-      ->Unit(benchmark::kMillisecond);
-  }
+  benchmark::RegisterBenchmark(("FilterLike" + suffix).c_str(), ColFilter, arm,
+                               true)
+    ->Unit(benchmark::kMillisecond);
   benchmark::RegisterBenchmark(("ScanPar16" + suffix).c_str(), ColScanParallel,
                                arm, size_t{16})
     ->Unit(benchmark::kMillisecond)
@@ -1092,11 +942,8 @@ void RegisterColArm(const std::string& suffix, const ColArm* arm,
 }
 
 void Register() {
-  for (const auto& arm : kColArms) {
-    RegisterColArm(std::string{"/col/"} + arm.name, &arm, true);
-  }
-  for (const auto& arm : kNumArms) {
-    RegisterColArm(std::string{"/num/"} + arm.name, &arm, false);
+  for (const auto& arm : kArms) {
+    RegisterColArm(std::string{"/"} + arm.name, &arm);
   }
 }
 

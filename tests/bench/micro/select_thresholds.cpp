@@ -18,20 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-// Measures the columnstore codecs DIRECTLY on a single segment of the desired
-// size -- no reader abstractions in the timed path. Per (codec/logical type,
+// Measures the read functions of the columnstore DIRECTLY on a single part of
+// the desired size -- no reader abstractions in the timed path. Per (shape,
 // block size W, hits k) the arms are:
-//   fetch      -- per-hit codec fetch_rows
-//   select     -- one native codec select over the block window; skipped
-//                 where the codec's select can't take a block-sized window
+//   fetch      -- per-hit fetch_rows
+//   select     -- one select over the block window; skipped where the select
+//                 can't take a block-sized window
 //   entire     -- decode the whole block + dictionary Slice of the hits;
 //                 no slice at full density (W <= 2048 scans straight into
 //                 the output, wider blocks scan flat into a big scratch)
-//   partial1   -- per-hit skip + a flat scan of one row
-//   partialrun -- run-coalesced skip + a flat scan of the run
+//   partial1   -- a flat scan of one row per hit
+//   partialrun -- a flat scan per run of hits
 // Hits are 1 and 1..99..100% of the block, capped at one output chunk (2048).
-// Validity tracks are benched as segments of their own; a null column's arm
-// cost composes as data-segment cost + validity-segment cost.
+// The validity of a nested column is benched as a part of its own.
 //
 // Build in build_perf with SDB_BENCH_MICRO: ninja serenedb
 // Run: ./bin/serenedb bench-micro select_thresholds [--benchmark_filter=...]
@@ -47,8 +46,8 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/compression_function.hpp"
-#include "iresearch/formats/column/codecs/registry.hpp"
+#include "column_parts.hpp"
+#include "iresearch/formats/column/codecs/codec.hpp"
 #include "iresearch/formats/column/columns_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
@@ -79,7 +78,7 @@ struct Shape {
   bool validity = false;
 };
 
-// Data patterns steer the writer's codec analysis; the codec each (shape, W)
+// Data patterns steer the writer's choice of encodings; the one each (shape, W)
 // actually got is printed at build time and labels the result.
 constexpr Shape kShapes[] = {
   {"i64_seq", "i::BIGINT"},
@@ -90,8 +89,10 @@ constexpr Shape kShapes[] = {
   {"str_high", "'s' || i::VARCHAR || '_' || (i * 7919)::VARCHAR"},
   {"i64_const", "42::BIGINT"},
   {"str_const", "'serene'::VARCHAR"},
-  {"validity10", "CASE WHEN i % 10 = 0 THEN NULL ELSE i END::BIGINT", true},
-  {"validity50", "CASE WHEN i % 2 = 0 THEN NULL ELSE i END::BIGINT", true},
+  {"nulls10", "CASE WHEN i % 10 = 0 THEN NULL ELSE i END::BIGINT"},
+  {"nulls50", "CASE WHEN i % 2 = 0 THEN NULL ELSE i END::BIGINT"},
+  {"validity10", "CASE WHEN i % 10 = 0 THEN NULL ELSE {'v': i} END", true},
+  {"validity50", "CASE WHEN i % 2 = 0 THEN NULL ELSE {'v': i} END", true},
 };
 
 // One opened block of ~W rows plus everything keeping it alive.
@@ -101,7 +102,7 @@ struct Blk {
   std::unique_ptr<irs::ReadContext> ctx;
   std::unique_ptr<irs::codecs::ColumnSegment> block;
   duckdb::LogicalType type;
-  uint64_t rows = 0;  // rows in block 0 (== W unless the codec split it)
+  uint64_t rows = 0;  // rows in block 0 (== W unless W is past a row group)
 };
 
 std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
@@ -120,7 +121,7 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
   uint64_t col_size = 0;
   {
     irs::FileTracker tracker{blk->fs, kRoot, kSegName};
-    irs::ColWriter writer{tracker, irs::WriteTier::Merge};
+    irs::ColWriter writer{tracker};
     auto& cw = writer.OpenColumn(kField, col_type);
     uint64_t pos = 0;
     while (auto chunk = qr->Fetch()) {
@@ -162,15 +163,13 @@ std::unique_ptr<Blk> BuildBlk(const Shape& shape, uint64_t w) {
   blk->ctx = std::make_unique<irs::ReadContext>(*blk->reader);
   blk->block = col->OpenSegment(0, *blk->ctx);
   blk->rows = blk->block->count;
-  const auto& fn = blk->block->function;
   std::fprintf(stderr,
                "shape %-12s W=%-6llu type=%-10s blocks=%zu block0=%llu "
-               "codec=%s select=%d fetch=%d\n",
+               "part=%s\n",
                shape.name, static_cast<unsigned long long>(w),
                blk->type.ToString().c_str(), col->DataBlocks().size(),
                static_cast<unsigned long long>(blk->rows),
-               duckdb::CompressionTypeToString(blk->block->codec).data(),
-               fn.select != nullptr, fn.fetch_rows != nullptr);
+               sdb::bench::PartName(*blk->block).c_str());
   return blk;
 }
 
@@ -219,21 +218,11 @@ void BenchArm(benchmark::State& state, size_t shape_idx, Arm arm) {
   const auto k = static_cast<uint64_t>(state.range(1));
   const auto& blk = GetBlk(shape_idx, w);
   if (blk.rows < w) {
-    state.SkipWithError("codec split the block");
+    state.SkipWithError("more rows than a row group");
     return;
   }
   const auto& segment = *blk.block;
   const auto& fn = segment.function;
-  const auto skip = [&](irs::codecs::ColumnScanState& st) {
-    if (fn.skip) {
-      fn.skip(segment, st, st.offset_in_column - st.internal_index);
-    }
-    st.internal_index = st.offset_in_column;
-  };
-  if (arm == Arm::Select && fn.select == nullptr) {
-    state.SkipWithError("no select");
-    return;
-  }
 
   // k hit offsets uniformly spaced in [0, w), plus the coalesced runs.
   duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
@@ -248,22 +237,9 @@ void BenchArm(benchmark::State& state, size_t shape_idx, Arm arm) {
     }
   }
   constexpr uint64_t kVec = STANDARD_VECTOR_SIZE;
-  if (arm == Arm::Select) {
-    // Select takes the whole block window in one call. RLE / FSST /
-    // string_uncompressed selects are position/skip based and accept any
-    // window; dict_fsst's DICT-mode fallback scans the window into the
-    // 2048-capacity result and throws above it. Probe once: where the codec
-    // can't take a block-sized window the arm is simply unavailable.
-    try {
-      irs::codecs::ColumnScanState probe_st;
-      duckdb::Vector probe{blk.type};
-      probe_st.scan_state = fn.init_scan(segment);
-      fn.select(segment, probe_st, w, probe, 0, sel, k,
-                duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR);
-    } catch (const std::exception&) {
-      state.SkipWithError("select can't take a block-sized window");
-      return;
-    }
+  if (arm == Arm::Select && w > kVec) {
+    state.SkipWithError("a select takes one vector at most");
+    return;
   }
 
   duckdb::VectorCache out_cache{duckdb::Allocator::DefaultAllocator(),
@@ -301,15 +277,13 @@ void BenchArm(benchmark::State& state, size_t shape_idx, Arm arm) {
         }
         // duckdb's own scan loop granularity: <=2048-row flat scans into one
         // big scratch, then a single dictionary slice of the hits. A flat scan
-        // reads its start from the state, so advance it like
-        // ColumnScanState::Next does.
-        duckdb::FlatVector::ValidityMutable(scratch).Reset();
+        // reads its start from the state.
+        duckdb::FlatVector::ValidityMutable(scratch).Reset(w);
         for (uint64_t off = 0; off < w; off += kVec) {
           const auto n = std::min(kVec, w - off);
           fn.scan(segment, st, n, scratch, off,
                   duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
           st.offset_in_column += n;
-          st.internal_index = st.offset_in_column;
         }
         out.Slice(scratch, sel, k);
         break;
@@ -318,11 +292,8 @@ void BenchArm(benchmark::State& state, size_t shape_idx, Arm arm) {
         st.scan_state = fn.init_scan(segment);
         for (uint64_t j = 0; j < k; ++j) {
           st.offset_in_column = sel.get_index(j);
-          skip(st);
           fn.scan(segment, st, 1, out, j,
                   duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
-          st.offset_in_column += 1;
-          st.internal_index = st.offset_in_column;
         }
         break;
       }
@@ -331,11 +302,8 @@ void BenchArm(benchmark::State& state, size_t shape_idx, Arm arm) {
         duckdb::idx_t out_off = 0;
         for (const auto& [start, len] : runs) {
           st.offset_in_column = start;
-          skip(st);
           fn.scan(segment, st, len, out, out_off,
                   duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
-          st.offset_in_column += len;
-          st.internal_index = st.offset_in_column;
           out_off += len;
         }
         break;

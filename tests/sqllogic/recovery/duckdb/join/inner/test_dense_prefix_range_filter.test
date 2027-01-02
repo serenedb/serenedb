@@ -151,7 +151,7 @@ endloop
 
 # Persisted nullable RLE requires row filtering; a preceding predicate leaves a partial selection.
 statement ok
-CREATE TABLE rle_probe(k BIGINT USING COMPRESSION RLE, g INTEGER);
+CREATE TABLE rle_probe(k BIGINT, g INTEGER);
 
 statement ok
 INSERT INTO rle_probe

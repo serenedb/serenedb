@@ -291,7 +291,7 @@ void SearchSinkInsertBaseImpl::WriteAnalyzedColumn(const Field& field,
                          : nullptr;
 
   if (store_writer) {
-    _store_appender.Bind(*this, *store_writer);
+    _store_appender.Bind(*store_writer);
   }
   auto* store_sink = store_writer ? &_store_appender : nullptr;
   const auto dict = store_writer ? duckdb::DictionaryView{} : DictionaryOf(vec);
@@ -330,7 +330,7 @@ void SearchSinkInsertBaseImpl::WriteKeywordColumn(const Field& field,
         store_writer->Append(static_cast<uint32_t>(first_doc), blob_view, n);
       } else {
         irs::analysis::ForEachValidRow(fmt, n, [&](uint32_t i, uint32_t idx) {
-          AppendBlobAt(*store_writer, first_doc + i, data[idx]);
+          store_writer->AppendText(first_doc + i, data[idx]);
           return true;
         });
       }
@@ -513,7 +513,7 @@ void SearchSinkInsertBaseImpl::WriteListBatch(const Field& field,
                                ? EnsureBlobColumnWriter(field.store_column)
                                : nullptr;
         if (store_writer) {
-          _store_appender.Bind(*this, *store_writer);
+          _store_appender.Bind(*store_writer);
         }
         InvertTokens(
           field, store_writer ? &_store_appender : nullptr,
@@ -574,8 +574,7 @@ bool SearchSinkInsertBaseImpl::InvertJsonLeaf(
         sink.Emit<irs::TokenLayout::Terms>(value.data(), size);
         sink.EndValue();
         if (store_writer) {
-          AppendBlobAt(*store_writer, doc,
-                       duckdb::string_t{value.data(), size});
+          store_writer->AppendText(doc, duckdb::string_t{value.data(), size});
           return true;
         }
         return false;
@@ -640,7 +639,7 @@ void SearchSinkInsertBaseImpl::WriteJsonBatch(const duckdb::Vector& vec,
 
   irs::StoreSink* leaf_store = nullptr;
   if (store_writer && !strings.keyword) {
-    _store_appender.Bind(*this, *store_writer);
+    _store_appender.Bind(*store_writer);
     leaf_store = &_store_appender;
   }
 
@@ -657,14 +656,14 @@ void SearchSinkInsertBaseImpl::WriteJsonBatch(const duckdb::Vector& vec,
             if (!InvertJsonLeaf(members, w, layout, doc, data[idx].AsView(),
                                 store_writer) &&
                 store_writer) {
-              AppendBlobAt(*store_writer, doc, duckdb::string_t{});
+              store_writer->AppendText(doc, duckdb::string_t{});
             }
             return true;
           },
           [&](uint32_t i) {
             members.Push(irs::DictMember::Nulls, first_doc + i);
             if (store_writer) {
-              AppendBlobAt(*store_writer, first_doc + i, duckdb::string_t{});
+              store_writer->AppendText(first_doc + i, duckdb::string_t{});
             }
             return true;
           });
@@ -944,19 +943,6 @@ void SearchSinkInsertBaseImpl::AppendPkColumn(const duckdb::Vector& pk,
   _document->NextFieldBatch();
   const uint64_t start_row = _document->DocId();
   _pk_column_writer->Append(start_row, pk, count);
-}
-
-void SearchSinkInsertBaseImpl::AppendBlobAt(irs::ColumnWriter& writer,
-                                            irs::doc_id_t doc,
-                                            duckdb::string_t bytes) {
-  writer.PushInStaging(
-    static_cast<uint32_t>(doc),
-    [bytes](duckdb::Vector& staging, duckdb::idx_t slot) {
-      auto* slots =
-        duckdb::FlatVector::GetDataMutable<duckdb::string_t>(staging);
-      slots[slot] = duckdb::StringVector::AddStringOrBlob(
-        staging, bytes.GetData(), bytes.GetSize());
-    });
 }
 
 void SearchSinkInsertBaseImpl::ForgetSlots() noexcept {

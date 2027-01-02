@@ -52,6 +52,9 @@ class BoundFunctionExpression : public Expression {
     scope = std::move(scope_p);
   }
 
+  static const BoundFunctionExpression* MutablePart(
+    const Expression& expression);
+
   bool IsNodeVolatile() const override;
   bool IsConsistent() const override;
   bool CanThrow() const override;

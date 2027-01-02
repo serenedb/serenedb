@@ -1,16 +1,24 @@
+control substitution on
+
+
 statement ok
-CREATE TABLE slk (
-  i INT,
-  d TEXT USING COMPRESSION dict_fsst,
-  l TEXT USING COMPRESSION dict_lz4,
-  p TEXT USING COMPRESSION fsst,
-  a TEXT USING COMPRESSION dict_lz4
-) WITH (compaction_interval = 0);
+CREATE TEXT SEARCH DICTIONARY slk_words AS split_text(case := 'lower') WITH (frequency)
+
+
+# d, l and a hold few values, p one of its own in nearly every row
+foreach compression default compact
+
+statement ok
+SET default_table_compression = '${compression}'
+
+
+statement ok
+CREATE TABLE slk (i INT, d TEXT, l TEXT, p TEXT, a TEXT) WITH (compaction_interval = 0);
 
 
 statement ok
 INSERT INTO slk
-SELECT i, v, v, v, 'ascii-' || (i % 30)
+SELECT i, v, v, left(repeat(md5(i::TEXT), 2), octet_length(v)::INT), 'ascii-' || (i % 30)
 FROM (
   SELECT i,
          CASE WHEN i % 11 = 0 THEN NULL
@@ -122,10 +130,6 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
 
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY slk_words AS split_text(case := 'lower') WITH (frequency)
-
-
-statement ok
 CREATE INDEX slk_idx ON slk USING inverted (i, a slk_words) INCLUDE (d, l)
 
 
@@ -158,16 +162,12 @@ i	length	octet_length
 
 
 statement ok
-CREATE TABLE slk_live (
-  i INT,
-  d TEXT USING COMPRESSION dict_fsst,
-  p TEXT USING COMPRESSION fsst
-) WITH (compaction_interval = 0);
+CREATE TABLE slk_live (i INT, d TEXT, p TEXT) WITH (compaction_interval = 0);
 
 
 statement ok
 INSERT INTO slk_live
-SELECT i, v, v
+SELECT i, v, left(repeat(md5(i::TEXT), 2), octet_length(v)::INT)
 FROM (
   SELECT i,
          CASE WHEN i % 11 = 0 THEN NULL
@@ -290,10 +290,10 @@ i	d	d_ref	p	p_ref	n	n_ref
 5994	11	11	19	19	2	2
 
 
-# An uncompressed segment keeps strings of 4096 bytes and more in overflow blocks: lengths, emptiness and slices,
-# of every row and of selections dense and sparse, read them from there.
+# Strings of 4096 bytes and more beside short and empty ones: lengths, emptiness and slices, of every row and of
+# selections dense and sparse.
 statement ok
-CREATE TABLE slk_long (i INT, un TEXT USING COMPRESSION uncompressed) WITH (compaction_interval = 0);
+CREATE TABLE slk_long (i INT, un TEXT) WITH (compaction_interval = 0);
 
 statement ok
 INSERT INTO slk_long SELECT i, CASE WHEN i % 3 = 0 THEN repeat('ж', 2048 + i % 7) WHEN i % 3 = 1 THEN '' ELSE 'короткая ' || i::TEXT END FROM range(3000) r(i);
@@ -398,3 +398,13 @@ EXPLAIN (SQL) SELECT max(length(b)) AS longest FROM slk_bytea;
 ----
 QUERY PLAN
 SELECT CAST(max(length(r0.column1)) AS bigint) AS longest FROM <slt:ignore>.public.slk_bytea AS r0(column0, column1)
+
+
+statement ok
+DROP TABLE slk, slk_live, slk_long, slk_bytea;
+
+
+endloop
+
+statement ok
+DROP TEXT SEARCH DICTIONARY slk_words;

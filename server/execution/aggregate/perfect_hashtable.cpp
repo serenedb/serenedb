@@ -288,7 +288,7 @@ bool PerfectAggregateHashTable::FindDictionaryGroups(const DataChunk& groups) {
     return false;
   }
   const auto dictionary = DictionaryVector::View(groups.data[0]);
-  if (!dictionary.IsReusable(MAX_DICTIONARY_SIZE_THRESHOLD)) {
+  if (!dictionary.IsReusable(DictionaryVector::MOST_REUSED_ENTRIES)) {
     return false;
   }
   const auto entries = dictionary.size;

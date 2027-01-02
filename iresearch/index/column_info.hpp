@@ -30,7 +30,6 @@
 #include <span>
 #include <string_view>
 
-#include "iresearch/formats/column/codecs/type.hpp"
 #include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
@@ -194,28 +193,48 @@ enum class DistinctStats : uint8_t {
   Exact,
 };
 
+enum class CompressionKind : uint8_t {
+  Default,
+  Compact,
+  None,
+};
+
+struct Compression {
+  static constexpr float kOfStorage = -1;
+  static constexpr float kLeastNs = 0.2F;
+
+  static const Compression Default;
+  static const Compression Compact;
+  static const Compression None;
+
+  auto operator<=>(const Compression&) const = default;
+
+  Compression For(bool remote) const noexcept {
+    constexpr float kOfLocal = 0.6F;
+    constexpr float kOfRemote = 2;
+    if (kind != CompressionKind::Compact) {
+      return {.kind = kind, .ns_per_bit = kLeastNs};
+    }
+    return {.kind = kind,
+            .ns_per_bit = ns_per_bit != kOfStorage ? ns_per_bit
+                          : remote                 ? kOfRemote
+                                                   : kOfLocal};
+  }
+
+  CompressionKind kind = CompressionKind::Default;
+  float ns_per_bit = kOfStorage;
+};
+
+inline constexpr Compression Compression::Default{};
+inline constexpr Compression Compression::Compact{.kind =
+                                                    CompressionKind::Compact};
+inline constexpr Compression Compression::None{.kind = CompressionKind::None};
+
 struct ColumnOptions {
   bool skip_validity = false;
-  duckdb::CompressionType compression =
-    duckdb::CompressionType::COMPRESSION_AUTO;
+  Compression compression;
   DistinctStats distinct = DistinctStats::None;
-  uint8_t compression_level = 0;
   std::optional<AnnInfo> ann_info;
-};
-
-inline constexpr uint32_t kDefaultColSegmentTarget = 512 * 1024;
-
-enum class WriteTier : uint8_t {
-  Flush,
-  Merge,
-};
-
-struct ColCodecParams {
-  uint8_t compression_level = 0;
-  uint32_t segment_target = kDefaultColSegmentTarget;
-  WriteTier tier = WriteTier::Merge;
-
-  bool operator==(const ColCodecParams&) const = default;
 };
 
 using ColumnOptionsProvider = std::function<ColumnOptions(field_id)>;
@@ -231,7 +250,6 @@ using AnnFieldsByColumn =
 class IndexFieldOptions {
  public:
   uint32_t row_group_size = duckdb::DEFAULT_ROW_GROUP_SIZE;
-  ColCodecParams codec_params;
   AnnFieldsByColumn anns;
 
   std::span<const field_id> AnnFields(field_id column) const noexcept {
@@ -243,14 +261,6 @@ class IndexFieldOptions {
   virtual ColumnOptions GetColumnOptions(field_id id) const = 0;
   virtual field_id GetNormColumnId(field_id id) const = 0;
   virtual FieldKind GetFieldKind(field_id) const { return FieldKind::Index; }
-
-  ColCodecParams CodecParams(const ColumnOptions& options) const noexcept {
-    auto params = codec_params;
-    if (options.compression_level != 0) {
-      params.compression_level = options.compression_level;
-    }
-    return params;
-  }
 
   // Segment reuse gate: two writes share a segment only if their options are
   // equal (a segment must not mix encodings). Default is pointer identity --

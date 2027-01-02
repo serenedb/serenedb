@@ -653,40 +653,40 @@ statement ok
 DROP TABLE pwp_nulls
 
 statement ok
-CREATE TABLE pwp_zstd (id INTEGER PRIMARY KEY, body VARCHAR)
+CREATE TABLE pwp_compact (id INTEGER PRIMARY KEY, body VARCHAR)
 
 statement ok
-INSERT INTO pwp_zstd SELECT i, CASE
+INSERT INTO pwp_compact SELECT i, CASE
     WHEN i % 97 = 0 THEN 'start quick brown fox end ' || i
     WHEN i % 13 = 0 THEN 'start brown quick fox end ' || i
     ELSE 'filler words only ' || i END
 FROM range(1, 6001) t(i)
 
 statement ok
-CREATE INDEX pwp_zstd_idx ON pwp_zstd USING inverted (id, body pwp_words)
-    INCLUDE (body included (compression = 'zstd'))
+CREATE INDEX pwp_compact_idx ON pwp_compact USING inverted (id, body pwp_words)
+    INCLUDE (body included (compression = 'compact'))
 
 query
-SELECT DISTINCT compression FROM pragma_storage_info('pwp_zstd_idx') WHERE column_name = 'body'
+SELECT DISTINCT compression FROM pragma_storage_info('pwp_compact_idx') WHERE column_name = 'body'
 ----
 compression
-ZSTD
+Texts
 
 query
-SELECT count(*) FROM pwp_zstd_idx WHERE body @@ ts_phrase('quick brown fox')
+SELECT count(*) FROM pwp_compact_idx WHERE body @@ ts_phrase('quick brown fox')
 ----
 count
 61
 
 query
-SELECT count(*) FROM pwp_zstd_idx WHERE NOT body @@ ts_phrase('quick brown fox')
+SELECT count(*) FROM pwp_compact_idx WHERE NOT body @@ ts_phrase('quick brown fox')
 ----
 count
 5939
 
 query
-SELECT id FROM pwp_zstd_idx WHERE body @@ ts_phrase('quick brown fox')
-ORDER BY BM25(pwp_zstd_idx.tableoid) DESC, id LIMIT 3
+SELECT id FROM pwp_compact_idx WHERE body @@ ts_phrase('quick brown fox')
+ORDER BY BM25(pwp_compact_idx.tableoid) DESC, id LIMIT 3
 ----
 id
 97
@@ -694,8 +694,8 @@ id
 291
 
 query
-SELECT id FROM pwp_zstd_idx WHERE body @@ ts_phrase('quick brown fox') AND body @@ 'start'
-ORDER BY BM25(pwp_zstd_idx.tableoid) DESC, id LIMIT 3
+SELECT id FROM pwp_compact_idx WHERE body @@ ts_phrase('quick brown fox') AND body @@ 'start'
+ORDER BY BM25(pwp_compact_idx.tableoid) DESC, id LIMIT 3
 ----
 id
 97
@@ -703,7 +703,7 @@ id
 291
 
 statement ok
-DROP TABLE pwp_zstd
+DROP TABLE pwp_compact
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY pwp_raw AS split_text() WITH (frequency)

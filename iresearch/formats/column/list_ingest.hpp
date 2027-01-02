@@ -129,14 +129,11 @@ struct ListParts {
   std::vector<WriteChunk> elems;
   uint64_t elem_count = 0;
   uint64_t distinct = 0;
-  uint64_t next_code = 0;
-  uint64_t running = 0;
 };
 
 class ListIngest {
  public:
-  ListIngest(const duckdb::LogicalType& type, bool borrow,
-             uint64_t code_base = 0, uint64_t running = 0);
+  ListIngest(const duckdb::LogicalType& type, bool borrow);
 
   void AddNulls(duckdb::idx_t count);
 
@@ -185,7 +182,7 @@ class ListIngest {
     const duckdb::list_entry_t* last_list = nullptr;
   };
 
-  void Reset(uint64_t code_base, uint64_t running);
+  void Reset();
 
   duckdb::Vector& Tail();
 
@@ -197,7 +194,7 @@ class ListIngest {
   }
 
   uint64_t KnownCode(duckdb::idx_t idx) const noexcept {
-    return _code_base + _source_codes[idx].code;
+    return _source_codes[idx].code;
   }
 
   void AddTrackedRows(const duckdb::Vector& vec,
@@ -255,11 +252,9 @@ class ListIngest {
   bool _borrow;
   bool _dedup = true;
   bool _sequence = true;
-  uint64_t _code_base = 0;
   uint64_t _next_code = 0;
   uint64_t _last_code = 0;
   uint64_t _running = 0;
-  uint64_t _elem_base = 0;
   uint64_t _window_rows = 0;
   uint64_t _window_lists = 0;
   uint64_t _off_rows = 0;

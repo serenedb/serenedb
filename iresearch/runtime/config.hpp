@@ -35,7 +35,6 @@
 #include "iresearch/runtime/user_settings.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/compression/type.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -101,9 +100,6 @@ struct RuntimeConfig {
   static idx_t DefaultMaxMemory(idx_t available, idx_t machine);
   std::string UserAgent() const;
 
-  std::vector<CompressionType> GetDisabledCompressionMethods() const;
-  void SetDisabledCompressionMethods(std::vector<CompressionType> methods);
-
   bool CanAccessFile(const std::string& path, FileType type) const;
   std::string SanitizeAllowedPath(const std::string& path) const {
     return file_system->CanonicalizePath(path);
@@ -126,7 +122,6 @@ struct RuntimeConfig {
   irs::containers::FlatHashMap<uint32_t, Value> _start_values
     ABSL_GUARDED_BY(_set_mutex);
   mutable absl::Mutex _mutex;
-  std::vector<CompressionType> _disabled_compression ABSL_GUARDED_BY(_mutex);
   irs::containers::FlatHashSet<std::string> _allowed_paths
     ABSL_GUARDED_BY(_mutex);
   std::vector<std::string> _allowed_directories ABSL_GUARDED_BY(_mutex);

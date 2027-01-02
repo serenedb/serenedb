@@ -28,14 +28,13 @@
 
 namespace sdb::search {
 
-inline constexpr std::string_view kBlockSizeOption = "block_size";
 inline constexpr std::string_view kOptimizeTopKOption = "optimize_top_k";
 
 struct StoreOptions {
   bool operator==(const StoreOptions&) const = default;
 
   uint32_t row_group_size = 122'880;
-  uint32_t block_size = 262'144;
+  irs::Compression compression;
   uint32_t compaction_interval_ms = 1'000;
   uint32_t compaction_max_segments = 10;
   uint64_t compaction_max_segments_bytes = uint64_t{5} << 30;

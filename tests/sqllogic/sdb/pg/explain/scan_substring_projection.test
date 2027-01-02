@@ -1,20 +1,33 @@
+control substitution on
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ssp_words AS split_text(case := 'lower') WITH (frequency)
+
+
+# d, l and z hold the same texts, o repeats them as a compact column, p has a text of its own in every row
+foreach compression default compact
+
+statement ok
+SET default_table_compression = '${compression}'
+
+
 statement ok
 CREATE TABLE ssp (
   i INT,
-  d TEXT USING COMPRESSION dict_fsst,
-  o TEXT USING COMPRESSION dict_onpair,
-  l TEXT USING COMPRESSION dict_lz4,
-  z TEXT USING COMPRESSION dict_zstd,
-  p TEXT USING COMPRESSION fsst,
-  un TEXT USING COMPRESSION uncompressed,
-  a TEXT USING COMPRESSION dict_fsst,
+  d TEXT,
+  o TEXT USING COMPRESSION compact,
+  l TEXT,
+  z TEXT,
+  p TEXT,
+  a TEXT,
   c TEXT
 ) WITH (compaction_interval = 0);
 
 
 statement ok
 INSERT INTO ssp
-SELECT i, v, v, v, v, v, v, w, 'константа-🦆'
+SELECT i, v, v, v, v, left('https://' || repeat(md5(i::TEXT), 3), length(v)::INT), w, 'константа-🦆'
 FROM (
   SELECT i,
          CASE WHEN i % 17 = 0 OR i BETWEEN 4096 AND 6143 THEN NULL
@@ -182,17 +195,13 @@ LOOKUP_JOIN (est=3) Key: rowid
 
 
 query
-SELECT i, left(d, 7), substring(p, 2, 3), left(un, 9), left(c, 2) FROM ssp ORDER BY i DESC LIMIT 4;
+SELECT i, left(d, 7), substring(p, 2, 3), left(o, 9), left(c, 2) FROM ssp ORDER BY i DESC LIMIT 4;
 ----
 i	left	substring	left	left
 29999	https:/	ttp	https://e	ко
 29998	https:/	ttp	https://e	ко
 29997	https:/	ttp	https://п	ко
 29996	https:/	ttp	https://e	ко
-
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY ssp_words AS split_text(case := 'lower') WITH (frequency)
 
 
 statement ok
@@ -219,16 +228,12 @@ t	t
 
 
 statement ok
-CREATE TABLE ssp_live (
-  i INT,
-  d TEXT USING COMPRESSION dict_fsst,
-  p TEXT USING COMPRESSION fsst
-) WITH (compaction_interval = 0);
+CREATE TABLE ssp_live (i INT, d TEXT, p TEXT) WITH (compaction_interval = 0);
 
 
 statement ok
 INSERT INTO ssp_live
-SELECT i, v, v
+SELECT i, v, left(repeat(md5(i::TEXT), 2), length(v)::INT)
 FROM (
   SELECT i,
          CASE WHEN i % 11 = 0 THEN NULL
@@ -310,11 +315,7 @@ t	t	t	t
 
 
 statement ok
-CREATE TABLE ssp_short (
-  i INT,
-  p TEXT USING COMPRESSION fsst,
-  d TEXT USING COMPRESSION dict_fsst
-) WITH (compaction_interval = 0);
+CREATE TABLE ssp_short (i INT, p TEXT, d TEXT USING COMPRESSION compact) WITH (compaction_interval = 0);
 
 
 statement ok
@@ -349,11 +350,7 @@ vvvvvvvvvvvv	vvvvvvvvvvvv	35000
 
 
 statement ok
-CREATE TABLE ssp_tail (
-  i INT,
-  p TEXT USING COMPRESSION fsst,
-  d TEXT USING COMPRESSION dict_fsst
-) WITH (compaction_interval = 0);
+CREATE TABLE ssp_tail (i INT, p TEXT, d TEXT USING COMPRESSION compact) WITH (compaction_interval = 0);
 
 
 statement ok
@@ -400,11 +397,7 @@ SET threads = 1;
 
 
 statement ok
-CREATE TABLE ssp_deferred (
-  i INT,
-  p TEXT USING COMPRESSION fsst,
-  d TEXT USING COMPRESSION dict_fsst
-) WITH (compaction_interval = 0);
+CREATE TABLE ssp_deferred (i INT, p TEXT, d TEXT USING COMPRESSION compact) WITH (compaction_interval = 0);
 
 
 statement ok
@@ -443,3 +436,13 @@ SELECT (SELECT sum(octet_length(p)) FROM ssp_deferred WHERE p <> 'abc') AS plain
 ----
 plain_bytes	dict_chars	plain_chars_by_bytes
 3971400	3971400	3971400
+
+
+statement ok
+DROP TABLE ssp, ssp_live, ssp_short, ssp_tail, ssp_deferred;
+
+
+endloop
+
+statement ok
+DROP TEXT SEARCH DICTIONARY ssp_words;

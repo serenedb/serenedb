@@ -335,20 +335,17 @@ The server looks for the suggestion in at most `catalog_error_max_schemas` schem
 <a id="force-compression"></a>
 <a id="disabled-compression-methods"></a>
 <a id="block-sizes"></a>
+<a id="compression-and-block-size"></a>
 
-## Compression and block size
+## Compression
 
-`force_compression` makes data written afterwards use one compression method where it can, and `disabled_compression_methods` rules methods out:
+`default_table_compression` is the [compression](../data/compression.md) of tables, and of inverted indexes on views, whose `CREATE` names none: `default`, or `compact`, which takes less disk space and more CPU time to write and read:
 
 <SqlLogicTest id="reference/settings/compression" />
 
+`WITH (compression = ...)` overrides it, and existing tables keep theirs.
+
 Data is compressed when it is written to disk, and `pragma_storage_info` shows rows that are still in memory as `Uncompressed`. A table writes its rows once its committed changes reach `segment_memory_max`, or at once with `VACUUM (FLUSH_TABLE)`. A large insert can write part of its rows right away.
-
-`default_block_size` sets the block size of tables created afterwards in a database without `BLOCK_SIZE`. It is a power of two from 16384 to 262144, the default. A database can take its own with [`CREATE DATABASE`](./sql/statements/create-database.md), and so can a table with [`CREATE TABLE`](./sql/statements/create-table.md#table-options):
-
-<SqlLogicTest id="reference/settings/block_size" />
-
-A table compresses its text columns in segments of about twice its block size.
 
 <a id="metadata"></a>
 <a id="query-verification-for-development"></a>
@@ -441,12 +438,12 @@ The same holds for `PRAGMA add_parquet_key`. `PRAGMA version` and the statements
 | `segment_type` | `VARCHAR` | The type of the values in the segment, or `VALIDITY` for `NULL` flags. |
 | `start` | `BIGINT` | The first row of the segment. |
 | `count` | `BIGINT` | How many rows the segment holds. |
-| `compression` | `VARCHAR` | The compression method. Rows that are still in memory show `Uncompressed`. |
+| `compression` | `VARCHAR` | How the values are stored: `Constant`, `Numbers`, `Texts`, `Nulls` or `Uncompressed`; see [Inspecting storage](../data/compression.md#inspecting-storage). Rows that are still in memory show `Uncompressed`. |
 | `stats` | `VARIANT` | The statistics of the segment, such as its minimum, its maximum and whether it holds `NULL` values. |
 | `has_updates` | `BOOLEAN` | Whether rows of the segment were updated after it was written. |
 | `persistent` | `BOOLEAN` | Always true. |
 | `block_offset` | `BIGINT` | Where the segment starts in its file. |
-| `segment_info` | `VARCHAR` | Details of the compressed segment, only with `include_segment_info := true`. |
+| `segment_info` | `VARCHAR` | The size of the segment in bytes (`byte_size`), and with `include_segment_info := true` also the encodings of its values (`encoding`). |
 
 ### Database size
 
@@ -458,7 +455,7 @@ The same holds for `PRAGMA add_parquet_key`. `PRAGMA version` and the statements
 | --- | --- | --- |
 | `database_name` | `VARCHAR` | The name of the database. |
 | `database_size` | `VARCHAR` | The size on disk of the database's tables and inverted indexes. |
-| `block_size` | `BIGINT` | The block size of tables created in the database without one of their own: its `BLOCK_SIZE`, or else `default_block_size`. |
+| `block_size` | `BIGINT` | Always `262144`. |
 | `memory_usage` | `VARCHAR` | The memory the server uses of its `memory_limit`, the same in every row. |
 | `memory_limit` | `VARCHAR` | The `memory_limit` of the server, the same in every row. |
 
@@ -567,8 +564,7 @@ The write-ahead log, snapshots and the layout of data on disk.
 
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
-| `default_block_size` | The block size in bytes of tables created afterwards in a database without `BLOCK_SIZE`: a power of two from 16384 to 262144. A table's `WITH (block_size = ...)` overrides it. | `UBIGINT` | `GLOBAL` | `superuser` | `262144` |
-| `disabled_compression_methods` | Compression methods that data written afterwards must not use, separated by commas, such as `'fsst,rle'`. | `VARCHAR` | `GLOBAL` | `superuser` |  |
+| `default_table_compression` | The [compression](../data/compression.md) of tables and inverted indexes on views created afterwards: `default`, or `compact`, which takes less disk space and more CPU time to write and read. `WITH (compression = ...)` overrides it, and existing ones keep theirs. | `VARCHAR` | `SESSION` | `user` | `default` |
 | `fsync_mode` | How changes to database files are synced to storage: `STANDARD`, `FULL` or `NONE`. With `NONE`, a crash of the operating system or the machine can corrupt the database. | `VARCHAR` | `GLOBAL` | `superuser` | `STANDARD` |
 | `max_wal_size` | The size of the write-ahead log written since the last snapshot at which the server writes a snapshot and removes the log files it covers, such as `1GB` or `64MB`. It bounds the log on disk and the part of it a restart replays. A snapshot larger than this value raises the threshold to its own size. | `VARCHAR` | `GLOBAL` | `superuser` | `1GB` |
 | `row_group_size` | Rows per row group in tables and inverted indexes on views created afterwards. `WITH (row_group_size = ...)` overrides it, and existing ones keep their size. | `UINTEGER` | `SESSION` | `user` | `122880` |
@@ -831,7 +827,6 @@ For tests and diagnosis only. Several of them can corrupt data.
 | `__iceberg_unsafe_struct_null_default_interp` | For testing: reads a `NULL` default of an Iceberg `STRUCT` field as an empty struct whose fields take their own defaults. The only value accepted other than `NULL` is `'{}'`. | `VARCHAR` | `GLOBAL` | `superuser` | `NULL` |
 | `disable_parquet_prefetching` | Turns off read-ahead in the Parquet reader. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `disable_timestamptz_casts` | Turns off casts from `TIMESTAMP` to `TIMESTAMPTZ`. | `BOOLEAN` | `SESSION` | `user` | `off` |
-| `force_compression` | The compression method data written afterwards must use where it can, such as `bitpacking`. `auto` lets the server choose. | `VARCHAR` | `GLOBAL` | `superuser` | `auto` |
 | `force_download_threshold` | Downloads files smaller than this many bytes in full before reading them. | `UBIGINT` | `SESSION` | `superuser` | `0` |
 | `iceberg_test_force_token_expiry` | For testing: makes the OAuth2 tokens of Iceberg catalogs expire, to exercise their automatic refresh. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 | `iceberg_unsafe_skip_puffin_verification` | Skips the structure check of Puffin deletion vector files, to read the invalid files some other Iceberg writers produce. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |

@@ -8,7 +8,7 @@ CREATE TABLE gsft_small AS SELECT -1 - i AS i, -1 - i AS k, repeat('y', 100) || 
 
 
 statement ok
-CREATE TABLE gsft_big (i BIGINT, k BIGINT, t TEXT USING COMPRESSION dict_fsst);
+CREATE TABLE gsft_big (i BIGINT, k BIGINT, t TEXT);
 
 
 statement ok

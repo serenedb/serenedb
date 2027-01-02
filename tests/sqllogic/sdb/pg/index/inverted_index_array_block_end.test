@@ -1,6 +1,5 @@
-# An array column whose storage block ends inside a row is read in full
-# through the index, and a filter on it finishes: FLOAT[768] stored
-# uncompressed puts the end of its first block inside row 85.
+# An array column of 768 values a row is read in full through the index, and a
+# filter on it finishes: emb is stored without compression, inc compact.
 
 statement ok
 CREATE TABLE abe (id INTEGER, tag TEXT, emb FLOAT[768], inc FLOAT[768]);
@@ -8,7 +7,7 @@ CREATE TABLE abe (id INTEGER, tag TEXT, emb FLOAT[768], inc FLOAT[768]);
 statement ok
 CREATE INDEX abe_idx ON abe
   USING inverted(tag, emb hnsw (metric = 'l2', compression = false))
-  INCLUDE (inc included(compression = 'uncompressed'));
+  INCLUDE (inc included(compression = 'compact'));
 
 statement ok
 INSERT INTO abe
@@ -23,6 +22,14 @@ statement ok
 VACUUM (FLUSH_TABLE) abe;
 
 query
+SELECT column_name, string_agg(DISTINCT compression, ',') AS compression FROM pragma_storage_info('abe')
+WHERE column_name IN ('emb', 'inc') AND segment_type = 'FLOAT' GROUP BY column_name ORDER BY column_name;
+----
+column_name	compression
+emb	Uncompressed
+inc	Numbers
+
+query
 SELECT count(emb[1]) AS n, max(emb[1])::INTEGER AS last, sum(emb[768])::BIGINT AS s FROM abe_idx WHERE tag = 'x';
 ----
 n	last	s
@@ -33,6 +40,14 @@ SELECT count(inc[1]) AS n, max(inc[1])::INTEGER AS last, sum(inc[768])::BIGINT A
 ----
 n	last	s
 300	299	-185250
+
+query
+SELECT count(*) AS mismatches FROM abe_idx
+WHERE id < 300 AND (emb IS DISTINCT FROM list_transform(range(768), lambda j: (id + j)::FLOAT)::FLOAT[768]
+                    OR inc IS DISTINCT FROM list_transform(range(768), lambda j: (id - j)::FLOAT)::FLOAT[768]);
+----
+mismatches
+0
 
 query
 SELECT count(*) AS n FROM abe_idx WHERE tag = 'x' AND emb IS NOT NULL;

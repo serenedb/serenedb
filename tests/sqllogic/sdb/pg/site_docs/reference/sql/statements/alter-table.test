@@ -485,10 +485,16 @@ CREATE TABLE events (id INTEGER PRIMARY KEY, msg VARCHAR);
 # DOCS_TEST_BODY
 
 statement ok
-ALTER TABLE events SET (compaction_interval = 0);
+ALTER TABLE events SET (compaction_interval = 0, compression = 'compact');
 
 statement ok
 ALTER TABLE events RESET (compaction_interval);
+
+query
+SELECT reloptions FROM pg_class WHERE relname = 'events';
+----
+reloptions
+{compression=compact}
 
 # DOCS_TEST: example_037
 
@@ -532,10 +538,7 @@ CREATE TABLE events (id INTEGER PRIMARY KEY, msg VARCHAR, level INTEGER);
 # DOCS_TEST_BODY
 
 statement ok
-ALTER TABLE events ALTER COLUMN msg SET COMPRESSION dict_zstd(compression_level = 9);
-
-statement ok
-ALTER TABLE events ALTER COLUMN level SET COMPRESSION rle;
+ALTER TABLE events ALTER COLUMN msg SET COMPRESSION compact;
 
 statement ok
 ALTER TABLE events ALTER COLUMN msg SET COMPRESSION DEFAULT;

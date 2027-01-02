@@ -38,8 +38,7 @@ std::optional<std::string_view> TextLookup::KeyOf(const Value& constant) const {
 }
 
 bool FindComparedEntries(TextLookup& lookup, ExpressionType comparison,
-                         const Value& constant,
-                         irs::codecs::text::EntryRanges& out) {
+                         const Value& constant, irs::EntryRanges& out) {
   if (constant.IsNull()) {
     out.clear();
     return true;
@@ -58,24 +57,24 @@ bool FindComparedEntries(TextLookup& lookup, ExpressionType comparison,
   const auto size = lookup.lookup_size;
   switch (comparison) {
     case ExpressionType::COMPARE_EQUAL:
-      out = irs::codecs::text::Normalize({lookup.Equal(*key)});
+      out = irs::Normalize({lookup.Equal(*key)});
       return true;
     case ExpressionType::COMPARE_NOTEQUAL: {
       const auto [lo, hi] = lookup.Equal(*key);
-      out = irs::codecs::text::Normalize({{1, lo}, {hi, size}});
+      out = irs::Normalize({{1, lo}, {hi, size}});
       return true;
     }
     case ExpressionType::COMPARE_LESSTHAN:
-      out = irs::codecs::text::Normalize({{1, lookup.Lower(*key)}});
+      out = irs::Normalize({{1, lookup.Lower(*key)}});
       return true;
     case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      out = irs::codecs::text::Normalize({{1, lookup.Upper(*key)}});
+      out = irs::Normalize({{1, lookup.Upper(*key)}});
       return true;
     case ExpressionType::COMPARE_GREATERTHAN:
-      out = irs::codecs::text::Normalize({{lookup.Upper(*key), size}});
+      out = irs::Normalize({{lookup.Upper(*key), size}});
       return true;
     case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      out = irs::codecs::text::Normalize({{lookup.Lower(*key), size}});
+      out = irs::Normalize({{lookup.Lower(*key), size}});
       return true;
     default:
       return false;

@@ -1,8 +1,7 @@
-# Force-compression option on INCLUDE columns. The user-supplied
-# `compression` option bypasses the analyze tournament and pins the column
-# to one specific DuckDB codec; an unsupported codec for the column's
-# physical type must throw at flush time. The IVF opclass no longer accepts
-# `compression` (or `row_group_size`) -- vectors always use the auto codec.
+# The `compression` option of an included column takes the two goals of a table,
+# default and compact, for every type. For the vector opclasses it is a boolean:
+# false stores the vectors as they are.
+control substitution on
 
 hash-threshold 100
 
@@ -11,25 +10,27 @@ CREATE TEXT SEARCH DICTIONARY compr_english AS
     split_text() | normalize_tokens('en_US.UTF-8', accent := false)
     WITH (frequency, position);
 
-# --- 1. INCLUDE column with forced UNCOMPRESSED ---------------------------
+foreach compression default compact
+
+# --- 1. A BIGINT column --------------------------------------------------
 statement ok
-CREATE TABLE compr_unc (
+CREATE TABLE compr_big (
   pk INTEGER PRIMARY KEY,
   big_int BIGINT,
   txt VARCHAR
 );
 
 statement ok
-INSERT INTO compr_unc VALUES
+INSERT INTO compr_big VALUES
   (1, 1000, 'one'), (2, 2000, 'two'), (3, 3000, 'three'),
   (4, 4000, 'four'), (5, 5000, 'five');
 
 statement ok
-CREATE INDEX compr_unc_idx ON compr_unc USING inverted(txt compr_english)
-  INCLUDE (pk, big_int included (compression = 'uncompressed'));
+CREATE INDEX compr_big_idx ON compr_big USING inverted(txt compr_english)
+  INCLUDE (pk, big_int included (compression = '${compression}'));
 
 query
-SELECT pk, big_int FROM compr_unc_idx ORDER BY pk;
+SELECT pk, big_int FROM compr_big_idx ORDER BY pk;
 ----
 pk	big_int
 1	1000
@@ -39,30 +40,30 @@ pk	big_int
 5	5000
 
 query
-SELECT pk, big_int FROM compr_unc_idx WHERE txt @@ ts_phrase('three');
+SELECT pk, big_int FROM compr_big_idx WHERE txt @@ ts_phrase('three');
 ----
 pk	big_int
 3	3000
 
-# --- 2. INCLUDE column with forced BITPACKING ----------------------------
+# --- 2. A rising INTEGER column ------------------------------------------
 statement ok
-CREATE TABLE compr_bp (
+CREATE TABLE compr_seq (
   pk INTEGER PRIMARY KEY,
   small_seq INTEGER,
   txt VARCHAR
 );
 
 statement ok
-INSERT INTO compr_bp VALUES
+INSERT INTO compr_seq VALUES
   (1, 10, 'a'), (2, 11, 'b'), (3, 12, 'c'), (4, 13, 'd'),
   (5, 14, 'e'), (6, 15, 'f'), (7, 16, 'g'), (8, 17, 'h');
 
 statement ok
-CREATE INDEX compr_bp_idx ON compr_bp USING inverted(txt compr_english)
-  INCLUDE (pk, small_seq included (compression = 'bitpacking'));
+CREATE INDEX compr_seq_idx ON compr_seq USING inverted(txt compr_english)
+  INCLUDE (pk, small_seq included (compression = '${compression}'));
 
 query
-SELECT pk, small_seq FROM compr_bp_idx ORDER BY pk;
+SELECT pk, small_seq FROM compr_seq_idx ORDER BY pk;
 ----
 pk	small_seq
 1	10
@@ -74,25 +75,25 @@ pk	small_seq
 7	16
 8	17
 
-# --- 3. INCLUDE column with forced ALP for doubles -----------------------
+# --- 3. A DOUBLE column --------------------------------------------------
 statement ok
-CREATE TABLE compr_alp (
+CREATE TABLE compr_double (
   pk INTEGER PRIMARY KEY,
   sensor DOUBLE,
   txt VARCHAR
 );
 
 statement ok
-INSERT INTO compr_alp VALUES
+INSERT INTO compr_double VALUES
   (1, 1.25, 'r1'), (2, 2.50, 'r2'), (3, 3.75, 'r3'),
   (4, 4.50, 'r4'), (5, 5.25, 'r5');
 
 statement ok
-CREATE INDEX compr_alp_idx ON compr_alp USING inverted(txt compr_english)
-  INCLUDE (pk, sensor included (compression = 'alp'));
+CREATE INDEX compr_double_idx ON compr_double USING inverted(txt compr_english)
+  INCLUDE (pk, sensor included (compression = '${compression}'));
 
 query
-SELECT pk, sensor FROM compr_alp_idx ORDER BY pk;
+SELECT pk, sensor FROM compr_double_idx ORDER BY pk;
 ----
 pk	sensor
 1	1.25
@@ -101,25 +102,25 @@ pk	sensor
 4	4.5
 5	5.25
 
-# --- 4. INCLUDE column with forced RLE on constant data ------------------
+# --- 4. A column of one value --------------------------------------------
 statement ok
-CREATE TABLE compr_rle (
+CREATE TABLE compr_same (
   pk INTEGER PRIMARY KEY,
   flag INTEGER,
   txt VARCHAR
 );
 
 statement ok
-INSERT INTO compr_rle VALUES
+INSERT INTO compr_same VALUES
   (1, 7, 'k1'), (2, 7, 'k2'), (3, 7, 'k3'),
   (4, 7, 'k4'), (5, 7, 'k5'), (6, 7, 'k6');
 
 statement ok
-CREATE INDEX compr_rle_idx ON compr_rle USING inverted(txt compr_english)
-  INCLUDE (pk, flag included (compression = 'rle'));
+CREATE INDEX compr_same_idx ON compr_same USING inverted(txt compr_english)
+  INCLUDE (pk, flag included (compression = '${compression}'));
 
 query
-SELECT pk, flag FROM compr_rle_idx ORDER BY pk;
+SELECT pk, flag FROM compr_same_idx ORDER BY pk;
 ----
 pk	flag
 1	7
@@ -129,9 +130,29 @@ pk	flag
 5	7
 6	7
 
-# --- 5. Default behaviour (no `compression` option) preserved ------------
-# Explicitly use INCLUDE without the compression option to confirm the
-# analyze tournament still picks a codec automatically.
+# --- 5. A nested column --------------------------------------------------
+statement ok
+CREATE TABLE compr_nested (pk INTEGER PRIMARY KEY, payload STRUCT(a INTEGER, b VARCHAR), txt VARCHAR);
+
+statement ok
+INSERT INTO compr_nested VALUES (1, ROW(10, 'x'), 'one'), (2, ROW(20, 'y'), 'two');
+
+statement ok
+CREATE INDEX compr_nested_idx ON compr_nested USING inverted(txt compr_english)
+  INCLUDE (pk, payload included (compression = '${compression}'));
+
+query
+SELECT pk, payload FROM compr_nested_idx WHERE txt @@ ts_phrase('two');
+----
+pk	payload
+2	(20,y)
+
+statement ok
+DROP TABLE compr_big, compr_seq, compr_double, compr_same, compr_nested;
+
+endloop
+
+# --- 6. No `compression` option ------------------------------------------
 statement ok
 CREATE TABLE compr_auto (
   pk INTEGER PRIMARY KEY,
@@ -154,7 +175,7 @@ pk	v
 2	7
 3	7
 
-# --- 6. Unknown compression name rejected at parse time ------------------
+# --- 7. Unknown compression name rejected --------------------------------
 statement ok
 CREATE TABLE compr_bad (
   pk INTEGER PRIMARY KEY,
@@ -164,49 +185,18 @@ CREATE TABLE compr_bad (
 
 statement error
 CREATE INDEX compr_unknown ON compr_bad USING inverted(txt compr_english)
-  INCLUDE (pk, s included (compression = 'no_such_codec'));
+  INCLUDE (pk, s included (compression = 'no_such_name'));
+----
+db error: ERROR: invalid compression method "no_such_name"
+HINT: Use default or compact.
 
-# --- 7. Unknown included option rejected --------------------------------
+
+# --- 8. Unknown included option rejected --------------------------------
 statement error
 CREATE INDEX compr_unknown_opt ON compr_bad USING inverted(txt compr_english)
   INCLUDE (pk, s included (sparse = true));
-
-# --- 8. Codec/type mismatch rejected synchronously at CREATE INDEX -------
-# ALP is FLOAT/DOUBLE only -- forcing it on VARCHAR must error here, not
-# later during the asynchronous segment commit.
-statement error
-CREATE INDEX compr_mismatch ON compr_bad USING inverted(txt compr_english)
-  INCLUDE (pk, s included (compression = 'alp'));
-
-# FSST is VARCHAR-only; rejecting it on a numeric column.
-statement ok
-CREATE TABLE compr_bad_num (pk INTEGER PRIMARY KEY, n BIGINT, txt VARCHAR);
-
-statement error
-CREATE INDEX compr_mismatch_num ON compr_bad_num USING inverted(txt compr_english)
-  INCLUDE (pk, n included (compression = 'fsst'));
-
-statement ok
-CREATE TABLE compr_nested (pk INTEGER PRIMARY KEY, payload STRUCT(a INTEGER, b VARCHAR), txt VARCHAR);
-
-statement ok
-INSERT INTO compr_nested VALUES (1, ROW(10, 'x'), 'one'), (2, ROW(20, 'y'), 'two');
-
-statement ok
-CREATE INDEX compr_nested_idx ON compr_nested USING inverted(txt compr_english)
-  INCLUDE (pk, payload included (compression = 'uncompressed'));
-
-query
-SELECT pk, payload FROM compr_nested_idx WHERE txt @@ ts_phrase('two');
 ----
-pk	payload
-2	(20,y)
-
-statement error
-CREATE INDEX compr_nested_zstd ON compr_nested USING inverted(txt compr_english)
-  INCLUDE (pk, payload included (compression = 'fsst'));
-----
-db error: ERROR: Can't compress column "payload" with type 'STRUCT(a INTEGER, b VARCHAR)' (physical: STRUCT) using compression type 'FSST'
+db error: ERROR: Column 's': unknown included option 'sparse'. Accepted options: compression (string: 'default' or 'compact', default 'default'), distinct (string: 'none', 'sampled' or 'exact', default 'none')
 
 
 # --- 9. IVF accepts the compression boolean option ---------------------
@@ -217,7 +207,7 @@ CREATE TABLE ivf_comp (id INT PRIMARY KEY, emb FLOAT[3]);
 
 statement error ivf option 'compression' must be a boolean
 CREATE INDEX ivf_comp_bad ON ivf_comp
-  USING inverted(emb ivf (metric = 'l2', compression = 'uncompressed'));
+  USING inverted(emb ivf (metric = 'l2', compression = 'compact'));
 
 statement ok
 CREATE INDEX ivf_comp_unc ON ivf_comp
@@ -231,7 +221,7 @@ VACUUM (FLUSH_TABLE) ivf_comp;
 
 query
 SELECT DISTINCT compression FROM pragma_storage_info('ivf_comp_unc')
-WHERE column_name = 'emb' AND segment_type <> 'VALIDITY';
+WHERE column_name = 'emb' AND segment_type = 'FLOAT';
 ----
 compression
 Uncompressed
@@ -258,8 +248,6 @@ id	emb
 2	{4,5,6}
 
 # --- 11. IVF rejects the row_group_size option -------------------------
-# Like `compression`, `row_group_size` was dropped from the IVF opclass; it
-# stays valid on the `included` opclass.
 statement ok
 CREATE TABLE ivf_bad (id INT PRIMARY KEY, emb FLOAT[3]);
 
@@ -268,9 +256,8 @@ CREATE INDEX ivf_bad_idx ON ivf_bad
   USING inverted(emb ivf (metric = 'l2', row_group_size = 8));
 
 # --- 12. IVF queries are correct on COMPRESSED vectors -----------------
-# compression = true (default) stores the raw vectors under COMPRESSION_AUTO
-# (DuckDB picks a float codec, ALP/ALPRD). Exact retrieval, kNN, and a
-# distance range filter must all return the right rows.
+# compression = true (default) compresses the raw vectors without loss. Exact
+# retrieval, kNN, and a distance range filter must all return the right rows.
 statement ok
 CREATE TABLE ivf_qc (id INT PRIMARY KEY, emb FLOAT[3]);
 
@@ -283,7 +270,7 @@ INSERT INTO ivf_qc VALUES
   (1, [1, 1, 1]), (2, [2, 2, 2]), (3, [3, 3, 3]),
   (4, [10, 10, 10]), (5, [0.5, 0.5, 0.5]);
 
-# Exact stored-vector round-trip (the codec is lossless).
+# Exact stored-vector round-trip.
 query
 SELECT id, emb FROM ivf_qc_idx ORDER BY id;
 ----
@@ -368,7 +355,7 @@ id
 2
 5
 
-# --- 14. INCLUDE of the primary key with forced UNCOMPRESSED ------------
+# --- 14. INCLUDE of the primary key with a compression of its own -------
 statement ok
 CREATE TABLE compr_pk (pk INTEGER PRIMARY KEY, txt VARCHAR);
 
@@ -380,14 +367,14 @@ VACUUM (FLUSH_TABLE) compr_pk;
 
 statement ok
 CREATE INDEX compr_pk_idx ON compr_pk USING inverted(txt compr_english)
-  INCLUDE (pk included (compression = 'uncompressed'));
+  INCLUDE (pk included (compression = 'compact'));
 
 query
 SELECT DISTINCT compression FROM pragma_storage_info('compr_pk')
 WHERE column_name = 'pk' AND segment_type <> 'VALIDITY';
 ----
 compression
-Uncompressed
+Numbers
 
 query
 SELECT pk FROM compr_pk_idx WHERE txt @@ ts_phrase('2999');

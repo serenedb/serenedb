@@ -1,19 +1,20 @@
-# A Top-N tightens its bound while the scan runs. A scan must not keep what it decided for a frame or a dictionary under an
-# earlier bound: one row group, three frames of 16,384 rows, one thread, so the bound moves at known rows. The statistics of one
-# row group give the bound of one row before the scan starts, so the queries whose bound moves return two.
-# v rises through the first frame, then falls from 40,000 in the second (all of it above the first frame) and from 50,000 in the
-# third: after the second frame's first vector nothing else of that frame can enter the Top-N. d holds 1,000 values per frame,
-# except that the first frame's later vectors reach 1,999: its second vector lies across the bound the first one left.
+# A Top-N tightens its bound while the scan runs. A scan must not keep what it decided for a block or a dictionary under an
+# earlier bound: one row group, three stretches of 16,384 rows, one thread, so the bound moves at known rows. The statistics of
+# one row group give the bound of one row before the scan starts, so the queries whose bound moves return two.
+# v rises through the first stretch, then falls from 40,000 in the second (all of it above the first) and from 50,000 in the
+# third: after the second stretch's first vector nothing else of it can enter the Top-N. d holds 1,000 values per stretch,
+# except that the first one's later vectors reach 1,999: its second vector lies across the bound the first one left.
+control substitution on
 
 statement ok
 SET threads = 1
 
 
+foreach compression default compact
+
 statement ok
-CREATE TABLE topn_bound (id INTEGER PRIMARY KEY,
-                         v BIGINT USING COMPRESSION bitpacking,
-                         d BIGINT USING COMPRESSION dict)
-  WITH (compaction_interval = 0);
+CREATE TABLE topn_bound (id INTEGER PRIMARY KEY, v BIGINT, d BIGINT)
+  WITH (compaction_interval = 0, compression = '${compression}');
 
 
 statement ok
@@ -32,12 +33,12 @@ VACUUM (FLUSH_TABLE) topn_bound;
 query
 SELECT column_name, compression, count(*) AS segments, sum(count) AS rows
 FROM pragma_storage_info('topn_bound')
-WHERE column_name IN ('v', 'd') AND segment_type <> 'VALIDITY'
+WHERE column_name IN ('v', 'd')
 GROUP BY ALL ORDER BY column_name;
 ----
 column_name	compression	segments	rows
-d	DICT	1	49152
-v	BitPacking	1	49152
+d	Numbers	1	49152
+v	Numbers	1	49152
 
 
 query
@@ -56,7 +57,7 @@ d
 9999
 
 
-# 16,384 rows of the first frame, then one vector of 2,048 from each of the other two
+# 16,384 rows of the first stretch, then one vector of 2,048 from each of the other two
 query
 EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT v FROM topn_bound ORDER BY v DESC LIMIT 2;
 ----
@@ -83,7 +84,9 @@ RESULT_COLLECTOR (rows=0)
           Dynamic Column {Field: v; Check: optional: Dynamic Filter (v > ?)}
 
 
-# one vector of 2,048 rows from each frame, and the 1,000 rows of the first frame's second vector that are above 999
+# 2,048 rows of the first vector, the 1,000 rows of the second one that are above 999, and one row behind them. The scan leaves
+# out blocks of 1,024 rows that hold nothing above the bound, so the vector that reaches each of the other two stretches begins
+# 1,024 rows before it: 1,024 rows of the stretch come with it, and two more of the next vector are above the bound they leave.
 query
 EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT d FROM topn_bound ORDER BY d DESC LIMIT 2;
 ----
@@ -91,22 +94,21 @@ QUERY PLAN
 RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
     TOP_N (est=2, rows=2) Top: 2; Order By: d DESC
-      TABLE_SCAN (est=49152, rows=7145) Table: topn_bound; Projections: d
+      TABLE_SCAN (est=49152, rows=5101) Table: topn_bound; Projections: d
         Index Filter Prepare: Segments: 1 of 1
         Column Filter:
           Dynamic Column {Field: d; Check: optional: Dynamic Filter (d > ?)}
 
 
-# The same bound over a sorted text dictionary: t is v as text of five digits, so it sorts like v. Each vector resolves the
-# bound of its moment on the dictionary: the first frame's 16,384 rows, then one vector from each of the other two.
+# The same bound over a dictionary of texts: t is every sixteenth of v as text of five digits, so it sorts like v. Each vector
+# resolves the bound of its moment on the dictionary: the first stretch's 16,384 rows, then one vector from each of the other two.
 statement ok
-CREATE TABLE topn_text (id INTEGER PRIMARY KEY,
-                        t TEXT USING COMPRESSION dict_fsst)
-  WITH (compaction_interval = 0);
+CREATE TABLE topn_text (id INTEGER PRIMARY KEY, t TEXT)
+  WITH (compaction_interval = 0, compression = '${compression}');
 
 
 statement ok
-INSERT INTO topn_text SELECT id, lpad(v::TEXT, 5, '0') FROM topn_bound;
+INSERT INTO topn_text SELECT id, lpad((v // 16)::TEXT, 5, '0') FROM topn_bound;
 
 
 statement ok
@@ -114,20 +116,20 @@ VACUUM (FLUSH_TABLE) topn_text;
 
 
 query
-SELECT compression, count(*) AS segments, sum(count) AS rows
-FROM pragma_storage_info('topn_text')
-WHERE column_name = 't' AND segment_type <> 'VALIDITY'
+SELECT compression, count(*) AS segments, sum(count) AS rows, bool_and(segment_info LIKE '%dict%') AS dictionary
+FROM pragma_storage_info('topn_text', include_segment_info = true)
+WHERE column_name = 't'
 GROUP BY ALL;
 ----
-compression	segments	rows
-DICT_FSST	1	49152
+compression	segments	rows	dictionary
+Texts	1	49152	t
 
 
 query
 SELECT t FROM topn_text ORDER BY t DESC LIMIT 1;
 ----
 t
-50000
+03125
 
 
 query
@@ -144,13 +146,23 @@ RESULT_COLLECTOR (rows=0)
 
 
 query
-SELECT t FROM topn_text WHERE t <> '50000' ORDER BY t LIMIT 3;
+SELECT DISTINCT t FROM topn_text WHERE t <> '00001' ORDER BY t LIMIT 3;
 ----
 t
 00000
-00001
 00002
+00003
 
+
+statement ok
+DROP TABLE topn_text;
+
+
+statement ok
+DROP TABLE topn_bound;
+
+
+endloop
 
 # The filter by the bound rests while every row passes it, and works again once the bound moves: 36,000 groups lie in the first
 # 18 vectors of 2,048 rows, 110,000 in the first 54, and no row behind these leaves the scan.

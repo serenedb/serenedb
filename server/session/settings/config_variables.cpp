@@ -39,7 +39,6 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/io/cache/object_cache.hpp"
 #include "iresearch/runtime/client_context.hpp"
@@ -58,6 +57,7 @@
 #include "iresearch/utils/meta/enum_util.hpp"
 #include "server/app/run_history.hpp"
 #include "server/app/version.hpp"
+#include "server/catalog/compression.hpp"
 #include "server/catalog/kind.hpp"
 #include "server/catalog/lookup.hpp"
 #include "server/catalog/object.hpp"
@@ -355,6 +355,11 @@ void CompactionThreadsSetting::OnSet(SettingCallbackInfo&, Value& input) {
                            " is outside the valid range for parameter \"", Name,
                            "\" (0 .. ", kMost, ")");
   }
+}
+
+void DefaultTableCompressionSetting::OnSet(SettingCallbackInfo&, Value& input) {
+  input = Value{sdb::catalog::CompressionText(
+    sdb::catalog::CompressionOf(StringValue::Get(input)))};
 }
 
 void DefaultTablespaceSetting::OnSet(SettingCallbackInfo& info, Value& input) {
@@ -716,21 +721,6 @@ duckdb::Value ValidateSetting(duckdb::ClientContext& context,
   if (value.IsNull()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(name, " setting cannot be NULL"));
-  }
-  if (name == search::kBlockSizeOption) {
-    auto result = sdb::SessionSettings::ValueOf(
-      context, name, duckdb::LogicalType::UINTEGER, value);
-    const auto n = result.GetValue<uint32_t>();
-    if (!std::has_single_bit(n) || n < duckdb::Storage::MIN_BLOCK_ALLOC_SIZE ||
-        n > duckdb::Storage::MAX_BLOCK_ALLOC_SIZE) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("invalid value for parameter \"block_size\": \"",
-                result.ToString(), "\" (must be a power of two from ",
-                duckdb::Storage::MIN_BLOCK_ALLOC_SIZE, " to ",
-                duckdb::Storage::MAX_BLOCK_ALLOC_SIZE, ")"));
-    }
-    return result;
   }
   const auto* option = duckdb::RuntimeConfig::GetOptionByName(name);
   SDB_ASSERT(option);

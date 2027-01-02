@@ -119,7 +119,7 @@ SetTablespace <- 'SET' 'TABLESPACE' ColId
 SetOptions <- 'SET' RelOptionList
 ResetOptions <- 'RESET' RelOptionList
 
-AlterColumnAction <- SetDefault / DropDefault / SetNotNull / DropNotNull / AlterType / SetCompressionDefault / SetCompressionCodec / AddIdentity / SetIdentity / DropIdentity
+AlterColumnAction <- SetDefault / DropDefault / SetNotNull / DropNotNull / AlterType / SetCompression / AddIdentity / SetIdentity / DropIdentity
 SetDefault <- 'SET' 'DEFAULT' Expression
 DropDefault <- 'DROP' 'DEFAULT'
 SetNotNull <- 'SET' 'NOT' 'NULL'
@@ -131,8 +131,7 @@ SetIdentityKind <- 'SET' 'GENERATED' IdentityKind
 SetIdentityOption <- 'SET' SequenceOption
 IdentityRestart <- SeqRestart
 DropIdentity <- 'DROP' 'IDENTITY' IfExists?
-SetCompressionDefault <- 'SET' 'COMPRESSION' 'DEFAULT'
-SetCompressionCodec <- 'SET' 'COMPRESSION' CompressionCodec
+SetCompression <- 'SET' 'COMPRESSION' CompressionName
 
 AlterType <- SetData? 'TYPE' Type? ColumnCollation? UsingExpression?
 SetData <- 'SET' 'DATA'?

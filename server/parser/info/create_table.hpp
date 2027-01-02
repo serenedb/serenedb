@@ -31,7 +31,6 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/name/identifier.hpp"
-#include "iresearch/utils/compression/type.hpp"
 #include "iresearch/utils/sort/order_type.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/parser/constraint_check_mode.hpp"
@@ -69,8 +68,7 @@ struct ParsedColumn {
   std::optional<ParsedIdentity> identity;
   sdb::catalog::Column::Content content = sdb::catalog::Column::Content::Plain;
   bool serial = false;
-  uint8_t compression_level = 0;
-  CompressionType compression = CompressionType::COMPRESSION_AUTO;
+  irs::Compression compression;
 };
 
 struct ParsedConstraint {

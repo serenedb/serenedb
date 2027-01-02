@@ -1,0 +1,88 @@
+# A filter for one value skips the parts of a column that cannot hold it and never one that does: texts and numbers, in
+# a table and among the included columns of an index, in both choices.
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY bounds_words AS
+    split_text(case := 'lower') | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+foreach compression default compact
+
+statement ok
+CREATE TABLE bounds_tbl (pk INT, body TEXT, v TEXT, n BIGINT, d DOUBLE, u UUID)
+WITH (compression = '${compression}', row_group_size = 2048, compaction_interval = 0);
+
+statement ok
+CREATE INDEX bounds_idx ON bounds_tbl USING inverted (body bounds_words) INCLUDE (pk, v, n, d, u);
+
+statement ok
+INSERT INTO bounds_tbl SELECT i, 'fox', CASE WHEN i % 10 = 5 THEN NULL ELSE md5(i::TEXT) END, (hash(i) >> 1)::BIGINT, (hash(i) % 100000) / 100.0, md5(i::TEXT)::UUID
+FROM generate_series(1, 9000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) bounds_tbl;
+
+foreach relation bounds_tbl bounds_idx
+
+foreach row 1 42 2048 2049 8999 9000
+
+query
+SELECT (SELECT count(*) FROM ${relation} WHERE v = md5('${row}')) AS text, (SELECT count(*) FROM ${relation} WHERE n = (hash(${row}::BIGINT) >> 1)::BIGINT) AS number,
+       (SELECT count(*) FROM ${relation} WHERE u = md5('${row}')::UUID) AS uuid, (SELECT count(*) > 0 FROM ${relation} WHERE d = (hash(${row}::BIGINT) % 100000) / 100.0) AS double;
+----
+text	number	uuid	double
+1	1	1	t
+
+endloop
+
+query
+SELECT (SELECT count(*) FROM ${relation} WHERE v = md5('5')) AS missing_text, (SELECT count(*) FROM ${relation} WHERE v = md5('9001')) AS no_such_text,
+       (SELECT count(*) FROM ${relation} WHERE v IS NULL) AS nulls, (SELECT count(*) FROM ${relation} WHERE n < 0) AS below, (SELECT count(*) FROM ${relation} WHERE d >= 1000) AS above;
+----
+missing_text	no_such_text	nulls	below	above
+0	0	900	0	0
+
+endloop
+
+query
+SELECT count(*) AS n FROM bounds_idx WHERE body @@ 'fox' AND v = md5('42');
+----
+n
+1
+
+statement ok
+DROP TABLE bounds_tbl;
+
+endloop
+
+# Rows on disk and rows still in memory bring bounds of their own, and a filter goes by both.
+foreach compression default compact
+
+statement ok
+CREATE TABLE bounds_mixed (iv INTERVAL, h HUGEINT, u UUID, d DATE, t TEXT, n NUMERIC(38, 4))
+WITH (compression = '${compression}', row_group_size = 2048, compaction_interval = 0);
+
+statement ok
+INSERT INTO bounds_mixed SELECT i * INTERVAL '1 day', i::HUGEINT * 1000000000000000000000, lpad(i::TEXT, 32, '0')::UUID, DATE '2000-01-01' + i, lpad(i::TEXT, 6, '0'), i::NUMERIC(38, 4) * 1000000000000000000
+FROM generate_series(1, 6000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) bounds_mixed;
+
+statement ok
+INSERT INTO bounds_mixed SELECT i * INTERVAL '1 day', i::HUGEINT * 1000000000000000000000, lpad(i::TEXT, 32, '0')::UUID, DATE '2000-01-01' + i, lpad(i::TEXT, 6, '0'), i::NUMERIC(38, 4) * 1000000000000000000
+FROM generate_series(1, 3) t(i);
+
+query
+SELECT (SELECT count(*) FROM bounds_mixed WHERE iv > INTERVAL '5000 days') AS intervals, (SELECT count(*) FROM bounds_mixed WHERE h > 5000::HUGEINT * 1000000000000000000000) AS hugeints,
+       (SELECT count(*) FROM bounds_mixed WHERE u > lpad('5000', 32, '0')::UUID) AS uuids, (SELECT count(*) FROM bounds_mixed WHERE d > DATE '2000-01-01' + 5000) AS dates,
+       (SELECT count(*) FROM bounds_mixed WHERE t > '005000') AS texts, (SELECT count(*) FROM bounds_mixed WHERE n > 5000::NUMERIC(38, 4) * 1000000000000000000) AS numerics;
+----
+intervals	hugeints	uuids	dates	texts	numerics
+1000	1000	1000	1000	1000	1000
+
+statement ok
+DROP TABLE bounds_mixed;
+
+endloop

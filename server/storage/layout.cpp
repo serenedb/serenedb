@@ -27,13 +27,13 @@
 #include <string>
 #include <utility>
 
-#include "iresearch/formats/column/codecs/type.hpp"
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/compression.hpp"
 #include "server/catalog/definition/tree.hpp"
 #include "server/catalog/table_columns.hpp"
 #include "server/optimizer/search/scorer_options.hpp"
@@ -54,15 +54,10 @@ std::vector<irs::field_id> StoredColumns(
 }
 
 LayoutColumn MakeColumn(const catalog::Column& column) {
-  SDB_ASSERT(irs::codecs::IsCodec(column.compression));
   return {
     .id = column.storage,
     .type = column.type,
-    .codec =
-      {
-        .type = column.compression,
-        .compression_level = column.compression_level,
-      },
+    .compression = column.compression,
   };
 }
 
@@ -200,6 +195,7 @@ LayoutIndex MakeIndex(const catalog::CatalogVersion& version,
   config->pk = form.pk;
   config->top_k_scorer = form.top_k_scorer;
   config->row_group_size = options.row_group_size;
+  config->compression = options.compression;
   config->expression_texts = std::move(texts);
   config->uses_types = absl::c_any_of(definition.used, [&](catalog::Oid used) {
     const auto& object = version.Find(used);
@@ -221,7 +217,7 @@ std::shared_ptr<const IndexConfig> TableConfig(
   std::vector<std::string> texts;
   IndexConfig::Fields fields;
   std::vector<ConstraintKey> constraint_keys;
-  CompressionByColumn compression;
+  IndexConfig::ColumnCompression column_compression;
   irs::containers::FlatHashSet<irs::field_id> columns;
   bool uses_types = false;
   for (const auto* parts : all) {
@@ -245,8 +241,8 @@ std::shared_ptr<const IndexConfig> TableConfig(
     }
     for (const auto& column : parts->columns) {
       columns.insert(column.id);
-      if (column.codec.type != duckdb::CompressionType::COMPRESSION_AUTO) {
-        compression.emplace(column.id, column.codec);
+      if (column.compression != irs::Compression::Default) {
+        column_compression.emplace(column.id, column.compression);
       }
     }
   }
@@ -260,8 +256,8 @@ std::shared_ptr<const IndexConfig> TableConfig(
       ParseScorerExpression(nullptr, options.optimize_top_k);
   }
   config->row_group_size = options.row_group_size;
-  config->codec_params.segment_target = 2 * options.block_size;
-  config->declared_compression = std::move(compression);
+  config->compression = options.compression;
+  config->column_compression = std::move(column_compression);
   config->table_columns = std::move(columns);
   config->constraint_keys = std::move(constraint_keys);
   config->expression_texts = std::move(texts);
@@ -413,7 +409,6 @@ StoreOptions OptionsOf(const catalog::Options& options) {
     }
   };
   read(duckdb::RowGroupSizeSetting::Name, result.row_group_size);
-  read(kBlockSizeOption, result.block_size);
   read(duckdb::CompactionIntervalSetting::Name, result.compaction_interval_ms);
   read(duckdb::CompactionMaxSegmentsSetting::Name,
        result.compaction_max_segments);
@@ -424,6 +419,11 @@ StoreOptions OptionsOf(const catalog::Options& options) {
   read(duckdb::SegmentMemoryMaxSetting::Name, result.segment_memory_max);
   read(duckdb::SegmentDocsMaxSetting::Name, result.segment_docs_max);
   read(kOptimizeTopKOption, result.optimize_top_k);
+  std::string compression;
+  read(catalog::kCompressionOption, compression);
+  if (!compression.empty()) {
+    result.compression = catalog::CompressionOf(compression);
+  }
   return result;
 }
 

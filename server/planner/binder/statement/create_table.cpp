@@ -165,7 +165,6 @@ struct TableLike {
       }
       if (like.compression) {
         copy.compression = column.compression;
-        copy.compression_level = column.compression_level;
       }
       comment(column.oid, column.name, true);
     }

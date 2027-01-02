@@ -1,0 +1,61 @@
+# A query that reads a single text column may get its rows in another order, and filters on it see the same order. NULL
+# checks and reads of single rows give what is stored, also where only some row groups hold NULLs.
+control substitution on
+
+foreach compression default compact
+
+statement ok
+CREATE TABLE one_text (pk INT PRIMARY KEY, s TEXT, l INT[])
+WITH (compression = '${compression}', row_group_size = 2048, compaction_interval = 0);
+
+statement ok
+INSERT INTO one_text SELECT i, CASE WHEN i % 7 = 0 THEN NULL ELSE repeat(chr(97 + i % 5), i % 3) || (i % 400) END,
+  CASE WHEN i > 2048 AND i % 5 = 0 THEN NULL ELSE ARRAY[i, i + 1] END
+FROM generate_series(1, 6144) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) one_text;
+
+query
+SELECT count(*) AS texts, sum(n) AS rows, min(s) AS least, max(s) AS most
+FROM (SELECT s, count(*) AS n FROM one_text WHERE octet_length(s) = 4 AND s LIKE '%7' GROUP BY s) x;
+----
+texts	rows	least	most
+39	173	c107	cc97
+
+query
+SELECT count(*) AS texts, sum(n) AS rows FROM (SELECT s, count(*) AS n FROM one_text WHERE s IS NOT NULL GROUP BY s) x;
+----
+texts	rows
+1200	5267
+
+query
+SELECT (SELECT count(*) FROM one_text WHERE s IS NULL) AS missing, (SELECT count(*) FROM one_text WHERE s IS NOT NULL) AS there,
+       (SELECT count(*) FROM one_text WHERE s IS NULL AND pk % 2 = 1) AS missing_odd,
+       (SELECT count(*) FROM one_text WHERE s IS NOT NULL AND pk % 2 = 1) AS there_odd;
+----
+missing	there	missing_odd	there_odd
+877	5267	439	2633
+
+query
+SELECT l, s IS NULL AS no_text FROM one_text WHERE pk = 5;
+----
+l	no_text
+{5,6}	f
+
+query
+SELECT l, s IS NULL AS no_text FROM one_text WHERE pk = 2450;
+----
+l	no_text
+NULL	t
+
+query
+SELECT l, s IS NULL AS no_text FROM one_text WHERE pk = 2451;
+----
+l	no_text
+{2451,2452}	f
+
+statement ok
+DROP TABLE one_text;
+
+endloop

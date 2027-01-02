@@ -5,17 +5,17 @@ SET threads = 1
 
 statement ok
 CREATE TABLE rep_days (
-  id INTEGER, day DATE, country TEXT USING COMPRESSION dict_fsst, status SMALLINT USING COMPRESSION dict_lz4,
-  note TEXT USING COMPRESSION dict_lz4, version TEXT, hour INTEGER USING COMPRESSION rle, load INTEGER
+  id INTEGER, day DATE, country TEXT, status SMALLINT,
+  note TEXT, version TEXT, hour INTEGER, load INTEGER
 ) WITH (compaction_interval = 0, row_group_size = 8192)
 
 statement ok
 CREATE TABLE rep_days_rows (
-  id INTEGER, day DATE USING COMPRESSION uncompressed, country TEXT USING COMPRESSION uncompressed,
-  status SMALLINT USING COMPRESSION uncompressed, note TEXT USING COMPRESSION uncompressed,
-  version TEXT USING COMPRESSION uncompressed, hour INTEGER USING COMPRESSION uncompressed,
-  load INTEGER USING COMPRESSION uncompressed
-) WITH (compaction_interval = 0, row_group_size = 8192)
+  id INTEGER, day DATE, country TEXT,
+  status SMALLINT, note TEXT,
+  version TEXT, hour INTEGER,
+  load INTEGER
+) WITH (compression = 'compact', compaction_interval = 0, row_group_size = 8192)
 
 foreach table rep_days rep_days_rows
 
@@ -59,7 +59,7 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=4, rows=4) Projections: 42
           PERFECT_HASH_GROUP_BY (est=4, rows=4) Groups: #0
-            TABLE_SCAN (est=65536, rows=11) Table: rep_days; Projections: day
+            TABLE_SCAN (est=65536, rows=12) Table: rep_days; Projections: day
               Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=13106, rows=114) Projections: 42
@@ -82,7 +82,7 @@ foreach rows TRUE country>'country_5' country='country_7' (country)LIKE'%7%' (no
 
 query
 WITH scanned AS (SELECT DISTINCT ${columns} FROM rep_days WHERE ${rows}),
-  reference AS (SELECT DISTINCT ${columns} FROM rep_days_rows WHERE ${rows})
+  reference AS (SELECT DISTINCT ${columns} FROM rep_days_rows TABLESAMPLE SYSTEM (100) WHERE ${rows})
 SELECT count(*) AS different
 FROM ((FROM scanned EXCEPT ALL FROM reference) UNION ALL (FROM reference EXCEPT ALL FROM scanned))
 ----
@@ -123,13 +123,13 @@ endloop
 
 statement ok
 CREATE TABLE rep_turns (
-  id INTEGER, t TEXT USING COMPRESSION dict_fsst, n INTEGER USING COMPRESSION dict_lz4, r INTEGER USING COMPRESSION rle
-) WITH (compaction_interval = 0, row_group_size = 16384, block_size = 16384)
+  id INTEGER, t TEXT, n INTEGER, r INTEGER
+) WITH (compaction_interval = 0, row_group_size = 16384)
 
 statement ok
 CREATE TABLE rep_turns_rows (
-  id INTEGER, t TEXT USING COMPRESSION uncompressed, n INTEGER USING COMPRESSION uncompressed, r INTEGER USING COMPRESSION uncompressed
-) WITH (compaction_interval = 0, row_group_size = 16384)
+  id INTEGER, t TEXT, n INTEGER, r INTEGER
+) WITH (compression = 'compact', compaction_interval = 0, row_group_size = 16384)
 
 foreach table rep_turns rep_turns_rows
 
@@ -149,7 +149,7 @@ SELECT count(*) FILTER (start < 16384) AS first_row_group, count(*) FILTER (star
 FROM pragma_storage_info('rep_turns') WHERE column_name = 't' AND segment_type <> 'VALIDITY'
 ----
 first_row_group	second	compression
-2	1	Constant,DICT_FSST
+1	1	Constant,Texts
 
 query
 EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
@@ -164,20 +164,20 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=64850, rows=1515) Projections: 42
           HASH_GROUP_BY (est=64850, rows=1515) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=65536, rows=17838) Projections: t, CAST(n AS TINYINT)
-              TABLE_SCAN (est=65536, rows=17838) Table: rep_turns; Projections: t, n
+            PROJECTION (est=65536, rows=34170) Projections: t, CAST(n AS TINYINT)
+              TABLE_SCAN (est=65536, rows=34170) Table: rep_turns; Projections: t, n
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=65465, rows=6971) Projections: 42
           HASH_GROUP_BY (est=65465, rows=6971) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=65536, rows=17952) Projections: CAST(r AS SMALLINT), t
-              TABLE_SCAN (est=65536, rows=17952) Table: rep_turns; Projections: r, t
+            PROJECTION (est=65536, rows=7815) Projections: CAST(r AS SMALLINT), t
+              TABLE_SCAN (est=65536, rows=7815) Table: rep_turns; Projections: r, t
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=12969, rows=51) Projections: 42
           HASH_GROUP_BY (est=12969, rows=51) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=13107, rows=10438) Projections: t, CAST(n AS TINYINT)
-              TABLE_SCAN (est=13107, rows=10438) Table: rep_turns; Projections: t, n
+            PROJECTION (est=13107, rows=26770) Projections: t, CAST(n AS TINYINT)
+              TABLE_SCAN (est=13107, rows=26770) Table: rep_turns; Projections: t, n
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: t; Check: contains(t, 'long')}
@@ -188,7 +188,7 @@ foreach rows TRUE t<>'x' (t)LIKE'%long%' t<'5' n=1 (n)ISNULL n>40 r=5 r>200 id<>
 
 query
 WITH scanned AS (SELECT DISTINCT ${columns} FROM rep_turns WHERE ${rows}),
-  reference AS (SELECT DISTINCT ${columns} FROM rep_turns_rows WHERE ${rows})
+  reference AS (SELECT DISTINCT ${columns} FROM rep_turns_rows TABLESAMPLE SYSTEM (100) WHERE ${rows})
 SELECT count(*) AS different
 FROM ((FROM scanned EXCEPT ALL FROM reference) UNION ALL (FROM reference EXCEPT ALL FROM scanned))
 ----

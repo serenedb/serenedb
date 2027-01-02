@@ -37,6 +37,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "server/catalog/compression.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/parser/info/create_database.hpp"
@@ -176,12 +177,9 @@ std::string ParsedColumn::ToString() const {
   if (identity) {
     absl::StrAppend(&sql, " ", identity->ToString());
   }
-  if (compression != CompressionType::COMPRESSION_AUTO) {
+  if (compression != irs::Compression::Default) {
     absl::StrAppend(&sql, " USING COMPRESSION ",
-                    CompressionTypeToString(compression));
-    if (compression_level != 0) {
-      absl::StrAppend(&sql, "(compression_level = ", compression_level, ")");
-    }
+                    sdb::catalog::CompressionText(compression));
   }
   return sql;
 }

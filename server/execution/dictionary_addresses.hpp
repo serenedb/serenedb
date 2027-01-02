@@ -40,18 +40,32 @@ namespace duckdb {
 
 class DictionaryAddresses {
  public:
-  bool Start(std::string_view id, idx_t size) {
-    if (!id.empty() && id == _id && size == _size) {
+  bool Affords(std::string_view id, idx_t size, idx_t rows) {
+    _rows += rows;
+    if (size <= _capacity || IsSame(id, size)) {
+      return true;
+    }
+    const auto price = size / kEntriesPerRow;
+    if (_rows < price) {
       return false;
     }
-    // new dictionary - initialize the per-id cache
-    if (size > _capacity) {
-      _addresses = std::make_unique_for_overwrite<uint64_t[]>(size);
-      _is_new = std::make_unique_for_overwrite<bool[]>(size);
-      _capacity = size;
+    _rows -= price;
+    return true;
+  }
+
+  bool Start(std::string_view id, idx_t size) {
+    if (IsSame(id, size)) {
+      return false;
     }
-    std::fill_n(_addresses.get(), size, uint64_t{0});
-    std::fill_n(_is_new.get(), size, true);
+    _tag += kFirstTag;
+    if (size > _capacity) {
+      _addresses = std::make_unique<uint64_t[]>(size);
+      _capacity = size;
+      _tag = kFirstTag;
+    } else if (_tag == 0) {
+      std::fill_n(_addresses.get(), _capacity, uint64_t{0});
+      _tag = kFirstTag;
+    }
     _id = id;
     _size = size;
     _new_count = size;
@@ -62,8 +76,8 @@ class DictionaryAddresses {
   void Forget() { _id.clear(); }
 
   void LeaveOut(idx_t entry) {
-    SDB_ASSERT(entry < _size && _is_new[entry] && _last_new.empty());
-    _is_new[entry] = false;
+    SDB_ASSERT(entry < _size && IsNew(entry) && _last_new.empty());
+    _addresses[entry] = _tag;
     --_new_count;
   }
 
@@ -76,14 +90,17 @@ class DictionaryAddresses {
     if (rows.IsSet() && _new_count * kRowsPerSearch <= end - begin) {
       return SearchNew({rows.data() + begin, end - begin});
     }
-    auto* const is_new = _is_new.get();
+    auto* const addresses = _addresses.get();
+    const auto tag = _tag;
     idx_t collected = 0;
     for (idx_t row = begin; row < end; ++row) {
       const auto entry = rows.get_index(row);
       SDB_ASSERT(entry < _size);
+      const auto address = addresses[entry];
+      const bool is_new = (address ^ tag) >= kFirstTag;
       _new_entries.set_index(collected, entry);
-      collected += is_new[entry];
-      is_new[entry] = false;
+      collected += is_new;
+      addresses[entry] = is_new ? tag : address;
     }
     if (collected != 0) {
       _new_count -= collected;
@@ -94,20 +111,52 @@ class DictionaryAddresses {
 
   const SelectionVector& NewEntries() const { return _new_entries; }
 
-  uint64_t* Data() { return _addresses.get(); }
+  uint64_t Get(idx_t entry) const {
+    SDB_ASSERT(entry < _size && !IsNew(entry));
+    return _addresses[entry] ^ _tag;
+  }
+
+  void Set(idx_t entry, uint64_t address) {
+    SDB_ASSERT(entry < _size && !IsNew(entry) && address < kFirstTag);
+    _addresses[entry] = address | _tag;
+  }
+
+  idx_t Copy(const SelectionVector& rows, idx_t row, idx_t count,
+             uint64_t out[]) const {
+    const auto* const addresses = _addresses.get();
+    const auto tag = _tag;
+#pragma clang loop unroll_count(4)
+    for (; row < count; ++row) {
+      const auto address = addresses[rows.get_index(row)] ^ tag;
+      if (address >= kFirstTag) [[unlikely]] {
+        break;
+      }
+      out[row] = address;
+    }
+    return row;
+  }
 
  private:
+  static constexpr uint64_t kFirstTag = uint64_t{1} << 48;
+  static constexpr idx_t kEntriesPerRow = 16;
   static constexpr idx_t kRowsPerSearch = 256;
   using LastNew =
     absl::InlinedVector<sel_t, STANDARD_VECTOR_SIZE / kRowsPerSearch>;
 
+  bool IsSame(std::string_view id, idx_t size) const {
+    return !id.empty() && id == _id && size == _size;
+  }
+
+  bool IsNew(idx_t entry) const {
+    return (_addresses[entry] ^ _tag) >= kFirstTag;
+  }
+
   idx_t SearchNew(std::span<const sel_t> rows) {
-    auto* const is_new = _is_new.get();
     if (_last_new.empty()) {
-      auto* const end = is_new + _size;
-      for (auto* entry = std::find(is_new, end, true); entry != end;
-           entry = std::find(entry + 1, end, true)) {
-        _last_new.push_back(static_cast<sel_t>(entry - is_new));
+      for (idx_t entry = 0; entry != _size; ++entry) {
+        if (IsNew(entry)) {
+          _last_new.push_back(static_cast<sel_t>(entry));
+        }
       }
     }
     LastNew found_rows;
@@ -117,7 +166,7 @@ class DictionaryAddresses {
         return false;
       }
       found_rows.push_back(static_cast<sel_t>(row - rows.begin()));
-      is_new[entry] = false;
+      _addresses[entry] = _tag;
       return true;
     });
     irs::ordering::UnstableSort(std::span{found_rows});
@@ -131,9 +180,9 @@ class DictionaryAddresses {
 
   //! The current dictionary vector id (if any)
   std::string _id;
-  //! Row pointers; zero marks a miss or an entry that is not resolved yet
   std::unique_ptr<uint64_t[]> _addresses;
-  std::unique_ptr<bool[]> _is_new;
+  uint64_t _tag = 0;
+  idx_t _rows = 0;
   idx_t _capacity = 0;
   idx_t _size = 0;
   idx_t _new_count = 0;

@@ -1,7 +1,7 @@
 control substitution on
 
 # CREATE INDEX keeps every whole segment's column file and writes only its
-# index files, unless it changes a column's codec; ALTER keeps the index files
+# index files, unless it changes a column's compression; ALTER keeps the index files
 # and writes only the column file.
 # Deletes and patches made before and after stay, through a log replay and a
 # snapshot.
@@ -159,13 +159,11 @@ metric	value
 num_files	6
 num_segments	2
 
-# A codec or a level that a column doesn't have yet reaches the rows on disk, so
-# the build writes them anew. Naming the ones that the column has keeps its files.
+# A compression that a column doesn't have yet reaches the rows on disk, so the
+# build writes them anew. Naming the one that the column has keeps its files, and
+# `default` leaves the column as it is.
 
-statement ok
-CREATE TABLE prc_sizes (codec TEXT, level INT, new_columns INT, bytes BIGINT) WITH (compaction_interval = 0);
-
-foreach declared,codec,level,new_columns zstd(compression_level=2),zstd,2,0 zstd(compression_level=2),zstd,19,1 zstd(compression_level=2),dict_zstd,2,1 lz4,zstd,2,1
+foreach declared,named,new_columns default,default,0 default,compact,1 compact,compact,0 compact,default,0
 
 statement ok
 CREATE TABLE prc (id INT PRIMARY KEY, body TEXT USING COMPRESSION ${declared}, n INT) WITH (compaction_interval = 0);
@@ -186,7 +184,7 @@ statement ok
 CREATE TEMP TABLE prc_columns AS SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col');
 
 statement ok
-CREATE INDEX prc_n ON prc USING inverted(n) INCLUDE (body included (compression = '${codec}', compression_level = ${level}));
+CREATE INDEX prc_n ON prc USING inverted(n) INCLUDE (body included (compression = '${named}'));
 
 query
 SELECT count(*) = ${new_columns} AS writes_only_what_changes FROM (
@@ -198,15 +196,11 @@ writes_only_what_changes
 t
 
 query
-SELECT lower(compression) = '${codec}' AS in_codec, sum(count) AS rows FROM pragma_storage_info('prc')
-WHERE column_name = 'body' AND segment_type <> 'VALIDITY' GROUP BY in_codec;
+SELECT compression, sum(count) AS rows FROM pragma_storage_info('prc')
+WHERE column_name = 'body' AND segment_type <> 'VALIDITY' GROUP BY compression;
 ----
-in_codec	rows
-t	2000
-
-statement ok
-INSERT INTO prc_sizes SELECT '${codec}', ${level}, ${new_columns}, sum(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT)
-FROM pragma_storage_info('prc', include_segment_info = true) WHERE column_name = 'body' AND segment_type <> 'VALIDITY';
+compression	rows
+Texts	2000
 
 query
 SELECT count(*) AS rows FROM prc WHERE n BETWEEN 990 AND 1009 AND body = 'row ' || id || ' of ' || repeat(md5((id % 97)::TEXT), 3);
@@ -222,15 +216,9 @@ DROP TABLE prc_columns;
 
 endloop
 
-query
-SELECT (SELECT bytes FROM prc_sizes WHERE codec = 'zstd' AND level = 19) <
-       (SELECT bytes FROM prc_sizes WHERE codec = 'zstd' AND level = 2 AND new_columns = 1) AS level_19_is_smaller;
-----
-level_19_is_smaller
-t
-
-# The second build of a transaction finds the codec that the first one named. A
-# column that comes with a codec in the same statement as a key has no rows yet.
+# The second build of a transaction finds the compression that the first one
+# named. A column that comes with one in the same statement as a key has no rows
+# yet.
 
 statement ok
 CREATE TABLE prt (id INT PRIMARY KEY, body TEXT, n INT) WITH (compaction_interval = 0);
@@ -245,7 +233,7 @@ statement ok
 BEGIN;
 
 statement ok
-CREATE INDEX prt_body ON prt USING inverted(n) INCLUDE (body included (compression = 'zstd'));
+CREATE INDEX prt_body ON prt USING inverted(n) INCLUDE (body included (compression = 'compact'));
 
 statement ok
 CREATE TEMP TABLE prt_columns AS SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col');
@@ -266,7 +254,7 @@ statement ok
 COMMIT;
 
 statement ok
-ALTER TABLE prt ADD COLUMN note TEXT USING COMPRESSION zstd, ADD UNIQUE (n);
+ALTER TABLE prt ADD COLUMN note TEXT USING COMPRESSION compact, ADD UNIQUE (n);
 
 query
 SELECT count(*) AS new_columns FROM (
@@ -282,7 +270,7 @@ SELECT compression, sum(count) AS rows FROM pragma_storage_info('prt')
 WHERE column_name = 'body' AND segment_type <> 'VALIDITY' GROUP BY compression;
 ----
 compression	rows
-ZSTD	1000
+Texts	1000
 
 statement ok
 CREATE TABLE prx (id INT PRIMARY KEY, emb FLOAT[3]) WITH (compaction_interval = 0);

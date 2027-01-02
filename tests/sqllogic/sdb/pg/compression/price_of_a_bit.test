@@ -1,0 +1,96 @@
+# compact(ns_per_bit = ...): how the number is written, kept and shown, what it refuses, and that a higher one never
+# takes more space.
+control substitution on
+
+statement ok
+CREATE TABLE price_table (a INT) WITH (compression = 'compact(ns_per_bit = 2)');
+
+statement ok
+CREATE TABLE price_spaced (a INT) WITH (compression = ' COMPACT ( NS_PER_BIT=1.5 ) ');
+
+statement ok
+CREATE TABLE price_of_storage (a INT) WITH (compression = 'compact(ns_per_bit = -1)');
+
+statement ok
+SET default_table_compression = 'compact(ns_per_bit=0.3)';
+
+query
+SHOW default_table_compression;
+----
+default_table_compression
+compact(ns_per_bit = 0.3)
+
+statement ok
+CREATE TABLE price_of_setting (a INT);
+
+statement ok
+RESET default_table_compression;
+
+query
+SELECT relname, reloptions FROM pg_class WHERE relname LIKE 'price\_%' ORDER BY relname;
+----
+relname	reloptions
+price_of_setting	{"compression=compact(ns_per_bit = 0.3)"}
+price_of_storage	{compression=compact}
+price_spaced	{"compression=compact(ns_per_bit = 1.5)"}
+price_table	{"compression=compact(ns_per_bit = 2)"}
+
+statement ok
+CREATE TABLE price_columns (a INT USING COMPRESSION compact(ns_per_bit = 2), b TEXT USING COMPRESSION compact, c INT USING COMPRESSION "compact(ns_per_bit = 0.5)", d INT);
+
+statement ok
+ALTER TABLE price_columns ALTER COLUMN d SET COMPRESSION compact(ns_per_bit = 4);
+
+query
+SELECT sql FROM sdb_tables() WHERE table_name = 'price_columns';
+----
+sql
+CREATE TABLE public.price_columns(a INTEGER USING COMPRESSION compact(ns_per_bit = 2), b VARCHAR USING COMPRESSION compact, c INTEGER USING COMPRESSION compact(ns_per_bit = 0.5), d INTEGER USING COMPRESSION compact(ns_per_bit = 4));
+
+foreach option compact(ns_per_bit=0.19) compact(ns_per_bit=0) compact(ns_per_bit=-2) compact(ns_per_bit=fast) compact(ns_per_bit=) compact(ns_per_bit=nan) compact(ns_per_bit)
+
+statement error invalid value for ns_per_bit
+CREATE TABLE price_refused (a INT) WITH (compression = '${option}');
+
+endloop
+
+foreach option default(ns_per_bit=2) compact(disk=s3) compact() compact(ns_per_bit=2
+
+statement error invalid options of a compression method
+CREATE TABLE price_refused (a INT) WITH (compression = '${option}');
+
+endloop
+
+statement error invalid compression method "best"
+CREATE TABLE price_refused (a INT) WITH (compression = 'best(ns_per_bit = 2)');
+
+statement ok
+CREATE VIEW price_rows AS
+SELECT i AS id, (i * 7919 % 100003) / 7 AS scattered, i / 50 + i * 31 % 17 AS rising, 'https://example.com/' || i % 97 || '/articles/' || i * 31 % 5003 AS link,
+  'the order of ' || i * 7919 % 997 || ' was sent on day ' || i / 300 AS note, i % 9 * 100 + i * 131 % 7 AS few
+FROM range(0, 60000) r(i);
+
+foreach price 0.3 0.6 1.2 2.5 100
+
+statement ok
+CREATE TABLE "price_${price}" WITH (compression = 'compact(ns_per_bit = ${price})', row_group_size = 20480, compaction_interval = 0) AS SELECT * FROM price_rows ORDER BY id;
+
+statement ok
+VACUUM (COMPACT_TABLE) "price_${price}";
+
+query
+SELECT count(*) AS n, count(*) FILTER (t IS DISTINCT FROM r) AS wrong FROM "price_${price}" t FULL JOIN price_rows r USING (id);
+----
+n	wrong
+60000	0
+
+endloop
+
+query
+SELECT bool_and(bytes <= before * 1.001) AS never_larger, min(bytes) < 0.995 * max(bytes) AS smaller_at_last
+FROM (SELECT bytes, lag(bytes, 1, bytes) OVER (ORDER BY place) AS before
+      FROM (SELECT 1 AS place, pg_table_size('"price_0.3"') AS bytes UNION ALL SELECT 2, pg_table_size('"price_0.6"') UNION ALL SELECT 3, pg_table_size('"price_1.2"')
+            UNION ALL SELECT 4, pg_table_size('"price_2.5"') UNION ALL SELECT 5, pg_table_size('"price_100"')) x) y;
+----
+never_larger	smaller_at_last
+t	t

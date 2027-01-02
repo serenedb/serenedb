@@ -53,6 +53,7 @@ struct OperatorPartitionInfo {
   bool batch_index = false;
   bool any_batch_order = false;
   bool order_dependent = false;
+  bool any_row_order = false;
   optional_idx preferred_batch_size;
   std::vector<column_t> partition_columns;
 

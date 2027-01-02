@@ -24,7 +24,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -34,13 +33,13 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/text/fsst.hpp"
 #include "iresearch/formats/column/columns_writer.hpp"
 #include "iresearch/formats/column/gather.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/column/writer.hpp"
 #include "iresearch/formats/segment_file.hpp"
+#include "iresearch/index/column_info.hpp"
 #include "iresearch/index/files.hpp"
 #include "iresearch/index/segment/meta.hpp"
 #include "iresearch/index/segment/reader.hpp"
@@ -49,14 +48,9 @@
 #include "iresearch/io/files/memory_mapped_file.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/vector/cache.hpp"
-#include "server/function/builtin/loader.hpp"
-#include "server/session/connection.hpp"
-#include "server/session/result/query_result.hpp"
-#include "server/session/result/query_result_stream.hpp"
+#include "iresearch/vector/flat.hpp"
 
 namespace {
-
-using enum duckdb::CompressionType;
 
 enum class Corpus {
   Dict,
@@ -74,37 +68,18 @@ uint64_t Rows() {
   return rows;
 }
 
-uint32_t SegmentTarget() {
-  static const uint32_t target = [] {
-    if (const char* e = std::getenv("SDB_BENCH_SEGMENT_TARGET")) {
-      return static_cast<uint32_t>(std::strtoul(e, nullptr, 10));
-    }
-    return irs::ColCodecParams{}.segment_target;
-  }();
-  return target;
-}
-
 constexpr irs::field_id kField = 0;
 constexpr std::string_view kSeg = "bench_seg";
 constexpr std::string_view kRoot = "memory://bench";
 
 struct Arm {
   const char* name;
-  duckdb::CompressionType codec;
-  uint8_t level;
+  irs::Compression compression;
 };
 
 constexpr Arm kArms[] = {
-  {"dict_fsst", COMPRESSION_DICT_FSST, 0},
-  {"dict_lz4", COMPRESSION_DICT_LZ4, 0},
-  {"dict_zstd1", COMPRESSION_DICT_ZSTD, 1},
-  {"dict_zstd3", COMPRESSION_DICT_ZSTD, 3},
-  {"lz4", COMPRESSION_LZ4, 0},
-  {"fsst", COMPRESSION_FSST, 0},
-  {"auto", COMPRESSION_AUTO, 0},
-  {"zstd1", COMPRESSION_ZSTD, 1},
-  {"zstd3", COMPRESSION_ZSTD, 3},
-  {"uncompressed", COMPRESSION_UNCOMPRESSED, 0},
+  {"default", irs::Compression::Default},
+  {"compact", irs::Compression::Compact},
 };
 
 std::string Value(Corpus corpus, uint64_t g) {
@@ -169,12 +144,9 @@ struct Seg {
 
 uint64_t Build(irs::FileTracker& tracker, Corpus corpus, const Arm& arm,
                uint64_t rows, irs::SegmentMeta* meta = nullptr) {
-  irs::ColWriter w{tracker, irs::WriteTier::Merge};
-  auto& cw = w.OpenColumn(
-    kField, duckdb::LogicalType::VARCHAR,
-    {.compression = arm.codec,
-     .codec_params = irs::ColCodecParams{.compression_level = arm.level,
-                                         .segment_target = SegmentTarget()}});
+  irs::ColWriter w{tracker};
+  auto& cw = w.OpenColumn(kField, duckdb::LogicalType::VARCHAR,
+                          {.compression = arm.compression});
   uint64_t pos = 0;
   while (pos < rows) {
     const auto take = std::min<uint64_t>(rows - pos, STANDARD_VECTOR_SIZE);
@@ -187,8 +159,13 @@ uint64_t Build(irs::FileTracker& tracker, Corpus corpus, const Arm& arm,
   w.Commit(rows);
   const auto reader = w.TakeReader();
   uint64_t bytes = 0;
+  std::map<uint64_t, uint64_t> pools;
   for (const auto& block : reader->Column(kField)->DataBlocks()) {
     bytes += block.byte_size;
+    pools[block.shared_offset] = block.shared_size;
+  }
+  for (const auto& [offset, size] : pools) {
+    bytes += size;
   }
   if (meta) {
     *meta = irs::ParseSegmentBody(
@@ -329,114 +306,7 @@ void PointLookup(benchmark::State& state, Corpus corpus, size_t arm) {
                           static_cast<int64_t>(rows.size()));
 }
 
-struct FsstFrames {
-  std::vector<std::string> strings;
-  std::vector<duckdb::string_t> views;
-  std::string encoded;
-  std::vector<uint32_t> lengths;
-  irs::codecs::text::fsst::Encoder<irs::codecs::text::fsst::Fsst8> encoder;
-  irs::codecs::text::fsst::Decoder<irs::codecs::text::fsst::Fsst8> decoder;
-  size_t raw = 0;
-  static constexpr size_t kPerFrame = 400;
-  static constexpr size_t kFrames = 64;
-
-  FsstFrames() {
-    for (size_t i = 0; i < kPerFrame * kFrames; ++i) {
-      strings.push_back(Value(Corpus::Dict, i));
-      raw += strings.back().size();
-    }
-    for (const auto& s : strings) {
-      views.emplace_back(s.data(), static_cast<uint32_t>(s.size()));
-    }
-    const std::vector<uint32_t> skip(views.size(), 0);
-    encoded.resize(2 * raw + 8);
-    lengths.resize(views.size());
-    encoded.resize(
-      encoder.Encode(views, skip, encoded.data(), encoded.size(), lengths)
-        .bytes);
-    decoder.Import(encoder.SymbolTable());
-  }
-};
-
-const FsstFrames& Frames() {
-  static const FsstFrames frames;
-  return frames;
-}
-
-void FsstDecodePerEntry(benchmark::State& state) {
-  const auto& f = Frames();
-  std::string out(f.raw + 64, '\0');
-  for (auto _ : state) {
-    size_t in = 0;
-    size_t off = 0;
-    for (size_t i = 0; i < f.lengths.size(); ++i) {
-      off += f.decoder.Decode(f.encoded.data() + in, f.lengths[i],
-                              out.data() + off, out.size() - off);
-      in += f.lengths[i];
-    }
-    benchmark::DoNotOptimize(out.data());
-  }
-  state.SetBytesProcessed(static_cast<int64_t>(state.iterations() * f.raw));
-}
-
-void FsstDecodeBulk(benchmark::State& state) {
-  const auto& f = Frames();
-  std::string out(f.raw + 64, '\0');
-  for (auto _ : state) {
-    size_t in = 0;
-    size_t off = 0;
-    for (size_t fr = 0; fr < FsstFrames::kFrames; ++fr) {
-      size_t comp = 0;
-      for (size_t i = fr * FsstFrames::kPerFrame;
-           i < (fr + 1) * FsstFrames::kPerFrame; ++i) {
-        comp += f.lengths[i];
-      }
-      off += f.decoder.Decode(f.encoded.data() + in, comp, out.data() + off,
-                              out.size() - off);
-      in += comp;
-    }
-    benchmark::DoNotOptimize(out.data());
-  }
-  state.SetBytesProcessed(static_cast<int64_t>(state.iterations() * f.raw));
-}
-
-void FsstDecodeBulkCopy(benchmark::State& state) {
-  const auto& f = Frames();
-  std::string out(f.raw + 64, '\0');
-  std::string scratch(f.raw + 64, '\0');
-  for (auto _ : state) {
-    size_t in = 0;
-    size_t off = 0;
-    for (size_t fr = 0; fr < FsstFrames::kFrames; ++fr) {
-      size_t comp = 0;
-      for (size_t i = fr * FsstFrames::kPerFrame;
-           i < (fr + 1) * FsstFrames::kPerFrame; ++i) {
-        comp += f.lengths[i];
-      }
-      f.decoder.Decode(f.encoded.data() + in, comp, scratch.data(),
-                       scratch.size());
-      in += comp;
-      size_t soff = 0;
-      for (size_t i = fr * FsstFrames::kPerFrame;
-           i < (fr + 1) * FsstFrames::kPerFrame; ++i) {
-        const auto len = f.strings[i].size();
-        std::memcpy(out.data() + off, scratch.data() + soff, len);
-        soff += len;
-        off += len;
-      }
-    }
-    benchmark::DoNotOptimize(out.data());
-  }
-  state.SetBytesProcessed(static_cast<int64_t>(state.iterations() * f.raw));
-}
-
 void Register() {
-  benchmark::RegisterBenchmark("FsstDecode/per-entry", FsstDecodePerEntry)
-    ->Unit(benchmark::kMicrosecond);
-  benchmark::RegisterBenchmark("FsstDecode/bulk", FsstDecodeBulk)
-    ->Unit(benchmark::kMicrosecond);
-  benchmark::RegisterBenchmark("FsstDecode/bulk-copy", FsstDecodeBulkCopy)
-    ->Unit(benchmark::kMicrosecond);
   for (const auto corpus : {Corpus::Dict, Corpus::Text, Corpus::Random}) {
     const std::string c = corpus == Corpus::Dict   ? "dict"
                           : corpus == Corpus::Text ? "text"

@@ -89,6 +89,7 @@ using I8x32 = Vec<int8_t, 32>;
 using I8x64 = Vec<int8_t, 64>;
 using I16x8 = Vec<int16_t, 8>;
 using I16x16 = Vec<int16_t, 16>;
+using U16x16 = Vec<uint16_t, 16>;
 using U32x4 = Vec<uint32_t, 4>;
 using U32x8 = Vec<uint32_t, 8>;
 using U32x16 = Vec<uint32_t, 16>;
@@ -455,6 +456,38 @@ IRS_FORCE_INLINE V ShiftEachUp(const V& v, const V& by) noexcept {
   return v << by;
 }
 
+template<typename V>
+IRS_FORCE_INLINE V LowBits(const V& count) noexcept {
+  static_assert(sizeof(V) == sizeof(U8x32) && sizeof(Element<V>) >= 4);
+  const V ones = ~V{};
+  const V gone = Element<V>{8 * sizeof(Element<V>)} - count;
+#if defined(__AVX2__)
+  if constexpr (sizeof(Element<V>) == 4) {
+    return std::bit_cast<V>(_mm256_srlv_epi32(std::bit_cast<__m256i>(ones),
+                                              std::bit_cast<__m256i>(gone)));
+  } else {
+    return std::bit_cast<V>(_mm256_srlv_epi64(std::bit_cast<__m256i>(ones),
+                                              std::bit_cast<__m256i>(gone)));
+  }
+#else
+  const auto all = Halves(ones);
+  const auto down = Halves(V{} - gone);
+  if constexpr (sizeof(Element<V>) == 4) {
+    return Join(
+      std::bit_cast<HalfOf<V>>(vshlq_u32(std::bit_cast<uint32x4_t>(all[0]),
+                                         std::bit_cast<int32x4_t>(down[0]))),
+      std::bit_cast<HalfOf<V>>(vshlq_u32(std::bit_cast<uint32x4_t>(all[1]),
+                                         std::bit_cast<int32x4_t>(down[1]))));
+  } else {
+    return Join(
+      std::bit_cast<HalfOf<V>>(vshlq_u64(std::bit_cast<uint64x2_t>(all[0]),
+                                         std::bit_cast<int64x2_t>(down[0]))),
+      std::bit_cast<HalfOf<V>>(vshlq_u64(std::bit_cast<uint64x2_t>(all[1]),
+                                         std::bit_cast<int64x2_t>(down[1]))));
+  }
+#endif
+}
+
 template<typename L>
 using DoubleLane =
   std::conditional_t<sizeof(L) == 1, uint16_t,
@@ -781,6 +814,20 @@ IRS_FORCE_INLINE void InclusiveScan(V& v) noexcept {
   }
 }
 
+IRS_FORCE_INLINE inline void InclusiveScan(Vec<uint16_t, 32>& v) noexcept {
+  using V = Vec<uint16_t, 32>;
+  constexpr size_t kQuarter = 8;
+  v += ShiftLanesUp<1>(v);
+  v += ShiftLanesUp<2>(v);
+  v += ShiftLanesUp<4>(v);
+  [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+    v += __builtin_shufflevector(
+      V{}, v, (I < kQuarter ? size_t{0} : 31 + I / kQuarter * kQuarter)...);
+    v += __builtin_shufflevector(
+      V{}, v, (I < 2 * kQuarter ? size_t{0} : 23 + I / kQuarter * kQuarter)...);
+  }(std::make_index_sequence<32>{});
+}
+
 IRS_FORCE_INLINE inline void InclusiveScan(U32x16& v) noexcept {
   const U32x16 zero{};
   v += __builtin_shufflevector(zero, v, 0, 16, 17, 18, 19, 20, 21, 22, 23, 24,
@@ -844,6 +891,13 @@ IRS_TARGET_AVX512 IRS_FORCE_INLINE inline void Scatter64(void* base,
     ABSL_ANNOTATE_MEMORY_IS_INITIALIZED(static_cast<uint8_t*>(base) + index[i],
                                         sizeof(uint64_t));
   }
+}
+
+IRS_TARGET_AVX512 IRS_FORCE_INLINE inline __m512i LoadApart(
+  const void* from) noexcept {
+  auto lanes = _mm512_loadu_si512(from);
+  asm("" : "+v"(lanes));
+  return lanes;
 }
 
 IRS_TARGET_AVX512 IRS_FORCE_INLINE inline U64x8 ExpandLoad64(

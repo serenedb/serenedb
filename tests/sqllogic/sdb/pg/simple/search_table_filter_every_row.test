@@ -1,17 +1,22 @@
+control substitution on
+
+
+foreach compression default compact
+
 statement ok
 CREATE TABLE fer (
   id BIGINT,
   key BIGINT,
-  k TEXT USING COMPRESSION dict_fsst,
-  b TEXT USING COMPRESSION dict_fsst,
-  w HUGEINT USING COMPRESSION dict,
-  n TEXT USING COMPRESSION fsst,
-  pad TEXT USING COMPRESSION uncompressed,
+  k TEXT,
+  b TEXT,
+  w HUGEINT,
+  n TEXT,
+  pad TEXT,
   x INTEGER,
   y INTEGER,
   tags TEXT[],
   st STRUCT(a INTEGER, b TEXT))
-WITH (compaction_interval = 0, row_group_size = 2048);
+WITH (compaction_interval = 0, row_group_size = 2048, compression = '${compression}');
 
 
 statement ok
@@ -36,7 +41,7 @@ SET threads = 1
 
 
 statement ok
-CREATE TABLE fed (id BIGINT, a BIGINT) WITH (compaction_interval = 0, row_group_size = 2048);
+CREATE TABLE fed (id BIGINT, a BIGINT) WITH (compaction_interval = 0, row_group_size = 2048, compression = '${compression}');
 
 
 statement ok
@@ -74,18 +79,17 @@ VACUUM (FLUSH_TABLE) fed;
 
 
 query
-SELECT column_name, string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression,
-  max(count) < 2048 AS split_row_groups
+SELECT column_name, string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression
 FROM pragma_storage_info('fer')
-WHERE column_name IN ('k', 'b', 'w', 'n', 'pad') AND segment_type <> 'VALIDITY'
+WHERE column_name IN ('k', 'b', 'w', 'n', 'pad')
 GROUP BY column_name ORDER BY column_name;
 ----
-column_name	compression	split_row_groups
-b	DICT_FSST	f
-k	DICT_FSST	f
-n	FSST	f
-pad	Uncompressed	t
-w	DICT,Uncompressed	f
+column_name	compression
+b	Texts
+k	Texts
+n	Texts
+pad	Texts
+w	Numbers
 
 
 query
@@ -124,7 +128,7 @@ t	t
 
 
 statement ok
-CREATE TABLE fen (id BIGINT, v TEXT USING COMPRESSION fsst) WITH (compaction_interval = 0);
+CREATE TABLE fen (id BIGINT, v TEXT) WITH (compaction_interval = 0, compression = '${compression}');
 
 
 statement ok
@@ -221,3 +225,10 @@ t	t	t
 
 statement ok
 RESET threads
+
+
+statement ok
+DROP TABLE fer, fed, fen;
+
+
+endloop

@@ -150,6 +150,7 @@ void PushHits(ScanGlobalState& g, StreamLocalState<Scored>& l) {
       return;
     }
     if (row >= l.ahead_check) [[unlikely]] {
+      l.held_rows = batcher.Held();
       MoveReadAhead(g, l, row);
     }
     const auto span = batcher.OpenWindow(row);
@@ -258,6 +259,7 @@ void RunStreamScan(duckdb::ClientContext& ctx,
       }
       FinishUnit(g, l);
     }
+    l.held_rows = l.hit_batcher->Held();
     if (!NextLiveUnit(g, l)) {
       if (const auto added = EmitChunk(ctx, g, l, output, true); added != 0) {
         if (Deliver(ctx, g, l, output, added)) {

@@ -189,13 +189,6 @@ class ExternalFileCacheBlocks {
     const std::unique_ptr<std::atomic<Chunk*>[]> chunks;
   };
 
-  //! A copy of bytes of the file that a reader cannot read in place, made once
-  //! for every reader of them
-  struct Copy {
-    idx_t size = 0;
-    std::shared_ptr<BlockHandle> handle;
-  };
-
   //! The slot of block [block], or null when it has none yet
   ExternalFileCacheSlot* Find(idx_t block) const {
     const auto directory = current.load(std::memory_order_acquire);
@@ -226,8 +219,9 @@ class ExternalFileCacheBlocks {
   //! The blocks slots named, including the ones a slot let go: a reader may
   //! still pin those
   std::vector<std::shared_ptr<BlockHandle>> handles ABSL_GUARDED_BY(lock);
-  //! The copies the file's readers share, by the offset of their bytes
-  irs::containers::FlatHashMap<idx_t, Copy> copies ABSL_GUARDED_BY(lock);
+  irs::containers::FlatHashMap<std::pair<idx_t, idx_t>,
+                               std::shared_ptr<BlockHandle>>
+    copies ABSL_GUARDED_BY(lock);
   //! How many copies there are: a reader of a file without any looks for none
   std::atomic<idx_t> copy_count{0};
   //! The earliest freshness deadline the responses to fetches of the blocks

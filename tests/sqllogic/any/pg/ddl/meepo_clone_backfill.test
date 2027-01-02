@@ -5,8 +5,7 @@ SET threads = 1;
 
 onlyif serenedb
 statement ok
-CREATE TABLE meepo_camps (camp TEXT USING COMPRESSION uncompressed, creep TEXT USING COMPRESSION uncompressed)
-WITH (compaction_interval = 0, row_group_size = 10240);
+CREATE TABLE meepo_camps (camp TEXT, creep TEXT) WITH (compaction_interval = 0, row_group_size = 10240);
 
 
 skipif serenedb

@@ -1,0 +1,148 @@
+# What pragma_storage_info tells of each kind of column, in both choices, and that a query reads the same values from
+# all of them.
+control substitution on
+
+statement ok
+SET threads = 1;
+
+foreach compression default compact
+
+statement ok
+CREATE TABLE kinds (
+    i INT PRIMARY KEY,
+    same INT,
+    same_text TEXT,
+    nothing DOUBLE,
+    nothing_text TEXT,
+    rising BIGINT,
+    few INT,
+    some_missing INT,
+    price DOUBLE,
+    whole_range BIGINT,
+    word TEXT,
+    name TEXT,
+    trace TEXT,
+    raw BYTEA,
+    tags TEXT[],
+    rec STRUCT(a INT, b TEXT)
+) WITH (compression = '${compression}', row_group_size = 20480, compaction_interval = 0);
+
+statement ok
+INSERT INTO kinds
+SELECT i, 7, 'the same', NULL, NULL, 1000 + i * 10, (hash(i) % 5)::INT, CASE WHEN i % 3 <> 0 THEN i END, (hash(i) % 100000) / 100.0, (hash(i) >> 1)::BIGINT,
+       'word ' || hash(i) % 10, 'name ' || i, md5(i::TEXT), ('\x' || md5(i::TEXT))::BYTEA, ['a', 'b' || i % 7], CASE WHEN i % 5 <> 0 THEN {'a': i, 'b': 'x' || i % 9} END
+FROM range(50000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) kinds;
+
+query
+SELECT column_name, segment_type, string_agg(DISTINCT compression, ',') AS compression, count(*) AS parts, sum(count) AS values
+FROM pragma_storage_info('kinds') WHERE column_name NOT IN ('tags', 'rec') GROUP BY column_name, column_id, segment_type ORDER BY column_id;
+----
+column_name	segment_type	compression	parts	values
+i	INTEGER	Numbers	3	50000
+same	INTEGER	Constant	3	50000
+same_text	VARCHAR	Constant	3	50000
+nothing	DOUBLE	Constant	3	50000
+nothing_text	VARCHAR	Constant	3	50000
+rising	BIGINT	Numbers	3	50000
+few	INTEGER	Numbers	3	50000
+some_missing	INTEGER	Numbers	3	50000
+price	DOUBLE	Numbers	3	50000
+whole_range	BIGINT	Uncompressed	3	50000
+word	VARCHAR	Texts	3	50000
+name	VARCHAR	Texts	3	50000
+trace	VARCHAR	Texts	3	50000
+raw	BLOB	Texts	3	50000
+
+# Seven different lists in each of three parts: a list that repeats is stored once
+query
+SELECT column_name, column_path, segment_type, string_agg(DISTINCT compression, ',') AS compression, sum(count) AS values
+FROM pragma_storage_info('kinds') WHERE column_name IN ('tags', 'rec') GROUP BY ALL ORDER BY column_path;
+----
+column_name	column_path	segment_type	compression	values
+tags	[14, 1]	VARCHAR	Texts	42
+tags	[14, 2]	UBIGINT	Numbers	21
+tags	[14]	VARCHAR[]	Numbers	50000
+rec	[15, 0]	VALIDITY	Nulls	50000
+rec	[15, 1]	INTEGER	Numbers	50000
+rec	[15, 2]	VARCHAR	Texts	50000
+
+query
+SELECT start, count, persistent, has_updates FROM pragma_storage_info('kinds') WHERE column_name = 'word' ORDER BY start;
+----
+start	count	persistent	has_updates
+0	20480	t	f
+20480	20480	t	f
+40960	9040	t	f
+
+# The size alone, and with include_segment_info also how the values are stored
+query
+SELECT bool_and(regexp_full_match(segment_info, 'byte_size: \d+(, shared_offset: \d+, shared_size: \d+)?')) AS sizes_only FROM pragma_storage_info('kinds');
+----
+sizes_only
+t
+
+query
+SELECT compression, bool_and(regexp_matches(segment_info, '^byte_size: \d+(, shared_offset: \d+, shared_size: \d+)?, encoding: [a-z].+')) AS names_an_encoding
+FROM pragma_storage_info('kinds', include_segment_info = true) GROUP BY compression ORDER BY compression;
+----
+compression	names_an_encoding
+Constant	f
+Nulls	f
+Numbers	t
+Texts	t
+Uncompressed	f
+
+query
+SELECT column_name, segment_info FROM pragma_storage_info('kinds', include_segment_info = true)
+WHERE column_name IN ('same', 'nothing_text', 'whole_range') AND start = 0 ORDER BY column_name;
+----
+column_name	segment_info
+nothing_text	byte_size: 0
+same	byte_size: 0
+whole_range	byte_size: 163840
+
+query
+SELECT max(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT) < 100 AS next_to_nothing FROM pragma_storage_info('kinds', include_segment_info = true)
+WHERE column_name IN ('i', 'same', 'same_text', 'nothing', 'nothing_text', 'rising');
+----
+next_to_nothing
+t
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE same <> 7 OR same_text <> 'the same' OR nothing IS NOT NULL OR nothing_text IS NOT NULL
+           OR rising <> 1000 + i * 10 OR few <> hash(i::BIGINT) % 5 OR some_missing IS DISTINCT FROM CASE WHEN i % 3 <> 0 THEN i END
+           OR price <> (hash(i::BIGINT) % 100000) / 100.0 OR whole_range <> hash(i::BIGINT) >> 1 OR word <> 'word ' || hash(i::BIGINT) % 10
+           OR name <> 'name ' || i OR trace <> md5(i::TEXT) OR raw <> ('\x' || md5(i::TEXT))::BYTEA OR tags <> ['a', 'b' || i % 7]
+           OR rec IS DISTINCT FROM CASE WHEN i % 5 <> 0 THEN {'a': i, 'b': 'x' || i % 9} END) AS wrong
+FROM kinds;
+----
+rows	wrong
+50000	0
+
+statement ok
+DROP TABLE kinds;
+
+endloop
+
+# Rows a table still holds in memory
+statement ok
+CREATE TABLE fresh (i INT, t TEXT) WITH (compression = 'compact', compaction_interval = 0);
+
+statement ok
+INSERT INTO fresh VALUES (1, 'one'), (2, 'two');
+
+query
+SELECT column_name, compression, count, segment_info FROM pragma_storage_info('fresh', include_segment_info = true) ORDER BY column_name;
+----
+column_name	compression	count	segment_info
+i	Uncompressed	2	byte_size: 0
+t	Uncompressed	2	byte_size: 0
+
+query
+SELECT DISTINCT block_size FROM pragma_database_size();
+----
+block_size
+262144

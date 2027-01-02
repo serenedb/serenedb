@@ -29,7 +29,7 @@
 #include <random>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/codecs/codec.hpp"
 #include "iresearch/formats/column/columns_writer.hpp"
 #include "iresearch/formats/index_meta.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
@@ -59,7 +59,7 @@
 
 namespace {
 
-using enum duckdb::CompressionType;
+using irs::codecs::Kind;
 
 inline constexpr irs::field_id kVec = 1;
 inline constexpr irs::field_id kName = 2;
@@ -78,7 +78,7 @@ inline constexpr uint32_t kDim = 4;
 // both execution paths expose distances to the vector scorer.
 
 tests::IndexOptions MakeWriterOptions(
-  duckdb::CompressionType compression = COMPRESSION_AUTO,
+  irs::Compression compression = irs::Compression::Default,
   uint32_t row_group_size = duckdb::DEFAULT_ROW_GROUP_SIZE) {
   irs::AnnFieldsByColumn anns;
   anns[kVec].push_back(kVec);
@@ -520,7 +520,7 @@ TEST(SharedFloorTest, TheFloorStaysCloseToTheWorstOfTheBest) {
 }
 
 class RerankExactDistancesTest
-  : public ::testing::TestWithParam<duckdb::CompressionType> {
+  : public ::testing::TestWithParam<irs::Compression> {
  protected:
   static constexpr uint32_t kRowGroup = 64;
 
@@ -533,8 +533,9 @@ class RerankExactDistancesTest
     ASSERT_NE(nullptr, child);
     ASSERT_LT(1U, child->DataBlocks().size());
     for (const auto& block : child->DataBlocks()) {
-      ASSERT_EQ(duckdb::CompressionTypeToString(GetParam()),
-                duckdb::CompressionTypeToString(block.codec->type));
+      ASSERT_EQ(
+        GetParam() == irs::Compression::None ? Kind::Plain : Kind::Numbers,
+        block.codec->kind);
     }
   }
 
@@ -558,9 +559,12 @@ TEST_P(RerankExactDistancesTest, Rerank) {
   }
 }
 
-INSTANTIATE_TEST_SUITE_P(Codec, RerankExactDistancesTest,
-                         ::testing::Values(COMPRESSION_UNCOMPRESSED,
-                                           COMPRESSION_ALP));
+INSTANTIATE_TEST_SUITE_P(Compression, RerankExactDistancesTest,
+                         ::testing::ValuesIn(tests::kCompressions),
+                         [](const auto& info) {
+                           return std::string{
+                             magic_enum::enum_name(info.param.kind)};
+                         });
 
 TEST(RawVectorReaderTest, RowsAcrossBlocksThatDoNotContinueTheirBytesScore) {
   constexpr irs::field_id kId = 1;
@@ -579,7 +583,7 @@ TEST(RawVectorReaderTest, RowsAcrossBlocksThatDoNotContinueTheirBytesScore) {
     irs::ColWriter w{dir.Tracker("seg")};
     auto& cw = w.OpenColumn(
       kId, vtype,
-      {.row_group_size = kRowGroup, .compression = COMPRESSION_UNCOMPRESSED});
+      {.row_group_size = kRowGroup, .compression = irs::Compression::None});
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
       const auto take = std::min<uint64_t>(kRows - pos, STANDARD_VECTOR_SIZE);
       duckdb::Vector v{vtype, STANDARD_VECTOR_SIZE};
@@ -602,10 +606,10 @@ TEST(RawVectorReaderTest, RowsAcrossBlocksThatDoNotContinueTheirBytesScore) {
   ASSERT_NE(nullptr, col->Child());
   const auto blocks = col->Child()->DataBlocks();
   ASSERT_EQ(3U, blocks.size());
-  ASSERT_EQ(COMPRESSION_UNCOMPRESSED, blocks[0].codec->type);
-  ASSERT_EQ(COMPRESSION_UNCOMPRESSED, blocks[1].codec->type);
+  ASSERT_EQ(Kind::Plain, blocks[0].codec->kind);
+  ASSERT_EQ(Kind::Plain, blocks[1].codec->kind);
   ASSERT_NE(blocks[0].file_offset + blocks[0].byte_size, blocks[1].file_offset);
-  ASSERT_EQ(COMPRESSION_CONSTANT, blocks[2].codec->type);
+  ASSERT_EQ(Kind::Constant, blocks[2].codec->kind);
   const std::vector<float> query{1.f, 2.f, 3.f};
   irs::detail::RawVectorReader reader{*col, r, kDims};
   reader.SetQuery(query, irs::VectorMetric::L2Sqr);

@@ -19,499 +19,192 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/strings/str_cat.h>
+#include <gtest/gtest.h>
 
-#include <algorithm>
 #include <cstdint>
-#include <random>
+#include <filesystem>
+#include <magic_enum/magic_enum.hpp>
 #include <string>
-#include <utility>
+#include <string_view>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/registry.hpp"
-#include "iresearch/formats/column/gather.hpp"
+#include "iresearch/formats/column/codecs/codec.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/segment/reader.hpp"
-#include "iresearch/types/value_operations.hpp"
-#include "iresearch/vector/flat.hpp"
-#include "tests/iresearch/formats/column/codecs/codec_cases.hpp"
-#include "tests/iresearch/formats/column/column_filter.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "tests/iresearch/formats/column/codecs/column_cases.hpp"
+#include "tests/iresearch/formats/column/codecs/column_checks.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/index_dir.hpp"
-#include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 
 using namespace tests::codecs;
 
-struct Rows {
-  const uint64_t* p;
-  size_t n;
-  size_t size() const noexcept { return n; }
-  uint64_t operator[](size_t i) const noexcept { return p[i]; }
-};
-
-class ColCodecPathsTest : public TestBase {
+class ColumnPathsTest : public TestBase {
  protected:
-  static void ExpectRow(const Case& c, const std::vector<Value>& rows,
-                        duckdb::Vector& out, duckdb::idx_t k, uint64_t g) {
-    const auto got = out.GetValue(k);
-    ASSERT_TRUE(Value::NotDistinctFrom(got, rows[g]))
-      << c.name << " row " << g << ": " << got.ToString()
-      << " != " << rows[g].ToString();
-  }
-
-  static void CheckScans(const Case& c, const std::vector<Value>& rows,
-                         irs::SegmentReader& r, const irs::ColumnReader& col) {
-    {
-      auto state = col.InitScan(r.Ctx());
-      for (uint64_t pos = 0; pos < c.rows;) {
-        const auto take =
-          std::min<duckdb::idx_t>(c.rows - pos, STANDARD_VECTOR_SIZE);
-        duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
-        col.Scan(state, out, take);
-        for (duckdb::idx_t k = 0; k < take; ++k) {
-          ASSERT_NO_FATAL_FAILURE(ExpectRow(c, rows, out, k, pos + k));
-        }
-        pos += take;
-      }
-    }
-    {
-      auto state = col.InitScan(r.Ctx());
-      std::vector<duckdb::Vector> kept;
-      kept.reserve((c.rows + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE);
-      for (uint64_t pos = 0; pos < c.rows; pos += STANDARD_VECTOR_SIZE) {
-        const auto take =
-          std::min<duckdb::idx_t>(c.rows - pos, STANDARD_VECTOR_SIZE);
-        auto& out = kept.emplace_back(c.type, STANDARD_VECTOR_SIZE);
-        col.Scan(state, out, take);
-        out.Flatten();
-      }
-      for (size_t v = 0; v < kept.size(); ++v) {
-        const uint64_t pos = v * STANDARD_VECTOR_SIZE;
-        const auto take =
-          std::min<duckdb::idx_t>(c.rows - pos, STANDARD_VECTOR_SIZE);
-        for (duckdb::idx_t k = 0; k < take; ++k) {
-          ASSERT_NO_FATAL_FAILURE(ExpectRow(c, rows, kept[v], k, pos + k));
-        }
-      }
-    }
-    for (const uint64_t skip : {uint64_t{5}, uint64_t{STANDARD_VECTOR_SIZE},
-                                uint64_t{c.rg_size + 100}}) {
-      auto state = col.InitScan(r.Ctx());
-      col.Skip(state, skip);
-      for (uint64_t pos = skip; pos < c.rows;) {
-        const auto take = std::min<duckdb::idx_t>(c.rows - pos, 700);
-        duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
-        duckdb::FlatVector::ValidityMutable(out).Reset(STANDARD_VECTOR_SIZE);
-        col.ScanCount(state, out, take, 3);
-        for (duckdb::idx_t k = 0; k < take; ++k) {
-          ASSERT_NO_FATAL_FAILURE(ExpectRow(c, rows, out, 3 + k, pos + k));
-        }
-        pos += take;
-        if (pos + 900 < c.rows) {
-          col.Skip(state, 900);
-          pos += 900;
-        }
-      }
-    }
-    auto state = col.InitScan(r.Ctx());
-    col.Skip(state, 5);
-    for (uint64_t pos = 5; pos < c.rows;) {
-      const auto take = std::min<duckdb::idx_t>(c.rows - pos, 64);
-      duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
-      col.ScanCount(state, out, take, 0);
-      for (duckdb::idx_t k = 0; k < take; ++k) {
-        ASSERT_NO_FATAL_FAILURE(ExpectRow(c, rows, out, k, pos + k));
-      }
-      pos += take;
-    }
-  }
-
-  static void CheckGathers(const Case& c, const std::vector<Value>& rows,
-                           irs::SegmentReader& r,
-                           const irs::ColumnReader& col) {
-    for (const uint64_t step :
-         {uint64_t{1}, uint64_t{3}, uint64_t{41}, uint64_t{700}}) {
-      std::vector<uint64_t> picked;
-      for (uint64_t g = step / 2; g < c.rows; g += step) {
-        picked.push_back(g);
-      }
-      auto state = col.InitScan(r.Ctx());
-      for (size_t i = 0; i < picked.size();) {
-        const auto take =
-          std::min<size_t>(picked.size() - i, STANDARD_VECTOR_SIZE);
-        duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
-        duckdb::FlatVector::ValidityMutable(out).Reset(STANDARD_VECTOR_SIZE);
-        const Rows sub{&picked[i], take};
-        irs::column_internal::GatherRows(col, state, sub, out, 0,
-                                         /*whole_output=*/true);
-        for (size_t k = 0; k < take; ++k) {
-          ASSERT_NO_FATAL_FAILURE(ExpectRow(c, rows, out, k, picked[i + k]));
-        }
-        i += take;
-      }
-    }
-  }
-
-  static void CheckSelections(const Case& c, const std::vector<Value>& rows,
-                              irs::SegmentReader& r,
-                              const irs::ColumnReader& col) {
-    for (const bool dense : {true, false}) {
-      for (const duckdb::idx_t stride :
-           {duckdb::idx_t{2}, duckdb::idx_t{9}, duckdb::idx_t{20},
-            duckdb::idx_t{41}, duckdb::idx_t{300}, duckdb::idx_t{1500}}) {
-        auto state = col.InitScan(r.Ctx());
-        for (uint64_t anchor = 0; anchor < c.rows;
-             anchor += STANDARD_VECTOR_SIZE) {
-          const auto span =
-            std::min<uint64_t>(c.rows - anchor, STANDARD_VECTOR_SIZE);
-          duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
-          duckdb::idx_t hits = 0;
-          for (duckdb::idx_t i = stride / 2; i < span; i += stride) {
-            sel.set_index(hits++, i);
-          }
-          if (hits == 0) {
-            continue;
-          }
-          duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
-          if (dense) {
-            col.GatherDense(state, anchor, sel, hits, span, out);
-          } else {
-            col.GatherScatter(state, anchor, sel, hits, out, 0);
-          }
-          for (duckdb::idx_t k = 0; k < hits; ++k) {
-            ASSERT_NO_FATAL_FAILURE(
-              ExpectRow(c, rows, out, k, anchor + sel.get_index(k)));
-          }
-        }
-      }
-    }
-  }
-
-  static void CheckPoints(const Case& c, const std::vector<Value>& rows,
-                          irs::SegmentReader& r, const irs::ColumnReader& col) {
-    std::vector<uint64_t> order;
-    for (uint64_t g = 0; g < c.rows; g += 3) {
-      order.push_back(g);
-    }
-    std::shuffle(order.begin(), order.end(), std::mt19937_64{42});
-    for (uint64_t g = c.rows; g-- > 0;) {
-      order.push_back(g);
-    }
-    for (uint64_t g = 0; g < c.rows; g += 2) {
-      order.push_back(g);
-    }
-    {
-      irs::ColumnReader::PointReader reader{r, col};
-      duckdb::Vector out{c.type, 1};
-      for (const auto g : order) {
-        duckdb::FlatVector::ValidityMutable(out).Reset();
-        const bool valid = reader.FetchRow(g, out, 0);
-        ASSERT_EQ(valid, !rows[g].IsNull()) << c.name << " row " << g;
-        if (valid) {
-          ASSERT_NO_FATAL_FAILURE(ExpectRow(c, rows, out, 0, g));
-        }
-      }
-    }
-    irs::ColumnReader::PointReader cursor{r, col};
-    constexpr duckdb::idx_t kOffset = 5;
-    for (const uint64_t step :
-         {uint64_t{1}, uint64_t{7}, uint64_t{97}, uint64_t{300}}) {
-      std::vector<irs::doc_id_t> batch;
-      for (uint64_t g = step / 2; g < c.rows; g += step) {
-        batch.push_back(g);
-        if (batch.size() + kOffset < STANDARD_VECTOR_SIZE &&
-            g + step < c.rows) {
-          continue;
-        }
-        duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
-        cursor.FetchRows(batch, out, kOffset);
-        for (size_t k = 0; k < batch.size(); ++k) {
-          ASSERT_NO_FATAL_FAILURE(
-            ExpectRow(c, rows, out, kOffset + k, batch[k]));
-        }
-        batch.clear();
-      }
-    }
-  }
-
-  using Passes = tests::RowwiseFilter::Passes;
-
-  struct Form {
-    std::string name;
-    tests::ColumnFilter filter;
-    Passes passes;
-    irs::NullCheckKind null_check = irs::NullCheckKind::None;
-  };
-
-  static bool Holds(duckdb::ExpressionType cmp, const Value& v,
-                    const Value& key) {
-    using enum duckdb::ExpressionType;
-    if (v.IsNull() || key.IsNull()) {
-      return false;
-    }
-    switch (cmp) {
-      case COMPARE_EQUAL:
-        return duckdb::ValueOperations::Equals(v, key);
-      case COMPARE_NOTEQUAL:
-        return !duckdb::ValueOperations::Equals(v, key);
-      case COMPARE_LESSTHAN:
-        return duckdb::ValueOperations::LessThan(v, key);
-      case COMPARE_LESSTHANOREQUALTO:
-        return duckdb::ValueOperations::LessThanEquals(v, key);
-      case COMPARE_GREATERTHAN:
-        return duckdb::ValueOperations::GreaterThan(v, key);
-      default:
-        return duckdb::ValueOperations::GreaterThanEquals(v, key);
-    }
-  }
-
-  static std::vector<Form> Forms(const Case& c, const Value& lo,
-                                 const Value& hi, const Value& mid) {
-    using enum duckdb::ExpressionType;
-    const auto compare = [&](duckdb::ExpressionType cmp, const Value& key) {
-      return Form{"", tests::Compared(cmp, key),
-                  [cmp, key](const Value& v) { return Holds(cmp, v, key); }};
-    };
-    const auto rowwise = [&](Passes passes) {
-      return Form{"", tests::Rowwise(passes), passes};
-    };
-    const auto null = [&](bool is_null) {
-      return Form{"", tests::NullChecked(is_null),
-                  [=](const Value& v) { return v.IsNull() == is_null; }};
-    };
-    const auto outside = [&] {
-      return rowwise([lo, hi](const Value& v) {
-        return Holds(COMPARE_NOTEQUAL, v, lo) && Holds(COMPARE_NOTEQUAL, v, hi);
-      });
-    };
-    const auto both = [](Form a, Form b) {
-      return Form{"", tests::Both(std::move(a.filter), std::move(b.filter)),
-                  [a = std::move(a.passes), b = std::move(b.passes)](
-                    const Value& v) { return a(v) && b(v); }};
-    };
-    const auto either = [](Form a, Form b) {
-      return Form{"", tests::Either(std::move(a.filter), std::move(b.filter)),
-                  [a = std::move(a.passes), b = std::move(b.passes)](
-                    const Value& v) { return a(v) || b(v); }};
-    };
-    std::vector<Form> forms;
-    const auto add = [&](std::string name, Form form,
-                         irs::NullCheckKind check = irs::NullCheckKind::None) {
-      form.name = std::move(name);
-      form.null_check = check;
-      forms.push_back(std::move(form));
-    };
-    for (const auto cmp : {COMPARE_EQUAL, COMPARE_NOTEQUAL, COMPARE_LESSTHAN,
-                           COMPARE_LESSTHANOREQUALTO, COMPARE_GREATERTHAN,
-                           COMPARE_GREATERTHANOREQUALTO}) {
-      add(absl::StrCat(duckdb::ExpressionTypeToString(cmp), " a value"),
-          compare(cmp, mid));
-    }
-    add("equals null", compare(COMPARE_EQUAL, Value{c.type}));
-    add("distinct from a value", rowwise([lo](const Value& v) {
-          return !Value::NotDistinctFrom(v, lo);
-        }));
-    add("is null", null(true));
-    add("is null, checked on validity alone", null(true),
-        irs::NullCheckKind::IsNull);
-    add("is not null", null(false));
-    add("is not null, checked on validity alone", null(false),
-        irs::NullCheckKind::IsNotNull);
-    add("inside a list", Form{"", tests::AnyOf(c.type, {lo, hi, mid}),
-                              [lo, hi, mid](const Value& v) {
-                                return Holds(COMPARE_EQUAL, v, lo) ||
-                                       Holds(COMPARE_EQUAL, v, hi) ||
-                                       Holds(COMPARE_EQUAL, v, mid);
-                              }});
-    add("outside a list", outside());
-    add("no value", rowwise([](const Value&) { return false; }));
-    add("a range", both(compare(COMPARE_GREATERTHANOREQUALTO, lo),
-                        compare(COMPARE_LESSTHAN, hi)));
-    add("either value",
-        either(compare(COMPARE_EQUAL, lo), compare(COMPARE_EQUAL, hi)));
-    add("a value or outside a list",
-        either(compare(COMPARE_EQUAL, lo), outside()));
-    add("outside a list and not a value",
-        both(outside(), compare(COMPARE_NOTEQUAL, lo)));
-    add("null or a value", either(null(true), compare(COMPARE_EQUAL, lo)));
-    add("not null and not a value",
-        both(null(false), compare(COMPARE_NOTEQUAL, lo)));
-    return forms;
-  }
-
-  void CheckFilterForms(const Case& c, const std::vector<Value>& rows,
-                        irs::SegmentReader& r, const irs::ColumnReader& col) {
-    auto lo = c.value(0);
-    auto hi = lo;
-    auto mid = lo;
-    bool any = false;
-    for (uint64_t g = 0; g < c.rows; g += 7) {
-      const auto& v = rows[g];
-      if (v.IsNull()) {
-        continue;
-      }
-      if (!any || duckdb::ValueOperations::LessThan(v, lo)) {
-        lo = v;
-      }
-      if (!any || duckdb::ValueOperations::GreaterThan(v, hi)) {
-        hi = v;
-      }
-      if (!any || g <= c.rows / 2) {
-        mid = v;
-      }
-      any = true;
-    }
-    for (const auto& form : Forms(c, lo, hi, mid)) {
-      SCOPED_TRACE(form.name);
-      std::vector<bool> expected(rows.size());
-      for (size_t g = 0; g < rows.size(); ++g) {
-        expected[g] = form.passes(rows[g]);
-      }
-      const auto filter_state = form.filter.State();
-      bool agrees = true;
-      for (const duckdb::idx_t strides :
-           {duckdb::idx_t{1}, duckdb::idx_t{5}, duckdb::idx_t{0}}) {
-        auto state = col.InitScan(r.Ctx());
-        for (uint64_t anchor = 0; agrees && anchor < c.rows;
-             anchor += STANDARD_VECTOR_SIZE) {
-          const duckdb::idx_t stride = strides != 0 ? strides
-                                       : anchor / STANDARD_VECTOR_SIZE % 4 != 3
-                                         ? 5
-                                         : 1;
-          const auto span =
-            std::min<uint64_t>(c.rows - anchor, STANDARD_VECTOR_SIZE);
-          duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
-          duckdb::idx_t count = 0;
-          for (duckdb::idx_t i = 0; i < span; i += stride) {
-            sel.set_index(count++, i);
-          }
-          duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
-          const auto kept =
-            col.GatherFilter(state, anchor, span, sel, count, *filter_state,
-                             form.null_check, out);
-          duckdb::idx_t next = 0;
-          for (duckdb::idx_t i = 0; agrees && i < span; i += stride) {
-            const bool got = next < kept && sel.get_index(next) == i;
-            next += got ? 1 : 0;
-            agrees = got == expected[anchor + i];
-            EXPECT_TRUE(agrees) << c.name << " row " << anchor + i << " value "
-                                << rows[anchor + i].ToString() << " stride "
-                                << stride << " kept " << got;
-            if (agrees && got && form.null_check == irs::NullCheckKind::None) {
-              agrees =
-                Value::NotDistinctFrom(out.GetValue(i), rows[anchor + i]);
-              EXPECT_TRUE(agrees)
-                << c.name << " row " << anchor + i << " holds "
-                << out.GetValue(i).ToString() << " for "
-                << rows[anchor + i].ToString() << " stride " << stride;
-            }
-          }
-          if (agrees) {
-            agrees = next == kept;
-            EXPECT_TRUE(agrees) << c.name << " kept " << kept << " rows";
-          }
-        }
-      }
-    }
-  }
-
-  void DescribeBlocks(irs::SegmentReader& r, const irs::ColumnReader& col) {
+  static void DescribeBlocks(irs::SegmentReader& r,
+                             const irs::ColumnReader& col) {
     irs::ReadContext ctx{r};
     irs::BlockWindow window{};
     uint64_t row = 0;
     for (const auto& block : col.DataBlocks()) {
       window = col.Locate(row, window);
       const auto segment = col.OpenSegment(window.block, ctx);
-      if (segment->function.get_segment_info) {
-        EXPECT_FALSE(segment->function.get_segment_info(*segment).empty())
-          << duckdb::CompressionTypeToString(block.codec->type)
-          << " block at row " << row;
+      if (segment->function.describe) {
+        std::string described;
+        segment->function.describe(*segment, described);
+        EXPECT_FALSE(described.empty()) << "block at row " << row;
       }
       row += block.tuple_count;
     }
   }
 
-  void Check(const Case& c) {
+  static void Check(const Case& c) {
     SCOPED_TRACE(c.name);
     const auto rows = ExpectedRows(c);
-    tests::IndexDir dir{TestEnv::MemoryRoot()};
-    ASSERT_NO_FATAL_FAILURE(WriteCase(dir, c, rows));
-    irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
-    const auto* col = r.Column(kField);
-    ASSERT_NE(col, nullptr);
-    ASSERT_EQ(col->RowCount(), c.rows);
-    if (c.stored && c.codec != COMPRESSION_AUTO) {
-      std::string codecs;
-      bool found = false;
-      for (const auto& block : col->DataBlocks()) {
-        absl::StrAppend(
-          &codecs, duckdb::CompressionTypeToString(block.codec->type), " ");
-        found = found || block.codec->type == c.codec;
-      }
-      ASSERT_TRUE(found) << codecs;
+    for (const auto compression : kCompressions) {
+      SCOPED_TRACE(magic_enum::enum_name(compression.kind));
+      tests::IndexDir dir{TestEnv::MemoryRoot()};
+      ASSERT_NO_FATAL_FAILURE(WriteCase(dir, c, rows, compression));
+      irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
+      const auto* col = r.Column(kField);
+      ASSERT_NE(col, nullptr);
+      ASSERT_NO_FATAL_FAILURE(
+        CheckEveryRead({r, r.Ctx(), *col, rows, c.rg_size}));
+      DescribeBlocks(r, *col);
     }
-    ASSERT_NO_FATAL_FAILURE(CheckScans(c, rows, r, *col));
-    ASSERT_NO_FATAL_FAILURE(CheckGathers(c, rows, r, *col));
-    ASSERT_NO_FATAL_FAILURE(CheckSelections(c, rows, r, *col));
-    ASSERT_NO_FATAL_FAILURE(CheckPoints(c, rows, r, *col));
-    ASSERT_NO_FATAL_FAILURE(CheckFilterForms(c, rows, r, *col));
-    DescribeBlocks(r, *col);
   }
 };
 
-TEST_F(ColCodecPathsTest, BitpackingReadsEveryIntegerTypeInEveryMode) {
-  BitpackingCases([&](const Case& c) { Check(c); });
+TEST_F(ColumnPathsTest, Integers) { IntegerCases(Check); }
+
+TEST_F(ColumnPathsTest, EdgesOfTheIntegerTypes) { EdgeCases(Check); }
+
+TEST_F(ColumnPathsTest, Floats) { FloatCases(Check); }
+
+TEST_F(ColumnPathsTest, Booleans) { BooleanCases(Check); }
+
+TEST_F(ColumnPathsTest, Constants) { ConstantCases(Check); }
+
+TEST_F(ColumnPathsTest, DatesTimesDecimalsAndIds) { OtherTypeCases(Check); }
+
+TEST_F(ColumnPathsTest, Texts) { TextCases(Check); }
+
+TEST_F(ColumnPathsTest, TextsOfNumbersInAFrame) { ShapedTextCases(Check); }
+
+TEST_F(ColumnPathsTest, RowGroupsThatEndInsideAVector) { OddBlockCases(Check); }
+
+TEST_F(ColumnPathsTest, LargeRowGroups) { LargeGroupCases(Check); }
+
+void ExpectReadInPlace(const irs::SegmentReader& reader,
+                       const irs::ColumnReader& column) {
+  irs::ReadContext context{reader};
+  const auto& file = *reader.File();
+  const auto expect = [&](std::string_view what, uint64_t offset,
+                          uint64_t size) {
+    if (size == 0) {
+      return;
+    }
+    auto block = context.RegisterColBlock(offset, size);
+    const auto pin = irs::Runtime::Get().Buffers().Pin(block);
+    EXPECT_EQ(file.Data() + offset, pin.Ptr())
+      << what << " of " << size << " bytes at " << offset << " in a file of "
+      << file.GetSize();
+    EXPECT_EQ(0, offset % (size < 4096 ? 8 : 64));
+  };
+  for (const auto& block : column.DataBlocks()) {
+    expect("a part", block.file_offset, block.byte_size);
+    expect("a pool", block.shared_offset, block.shared_size);
+  }
+  column.VisitSubColumns([&](const irs::ColumnReader::SubColumn& sub) {
+    ExpectReadInPlace(reader, sub.column);
+  });
 }
 
-TEST_F(ColCodecPathsTest, RleReadsRunsOfEveryType) {
-  RleCases([&](const Case& c) { Check(c); });
+TEST_F(ColumnPathsTest, EveryPartOfAMappedFileIsReadInPlace) {
+  const auto pair = LogicalType::STRUCT(
+    {{"number", LogicalType::INTEGER}, {"text", LogicalType::VARCHAR}});
+  const std::vector<Case> cases{
+    {"small numbers", LogicalType::BIGINT, Periodic,
+     [](uint64_t g) {
+       return Value::BIGINT(static_cast<int64_t>(Mix(g) % 1000));
+     }},
+    {"numbers of every bit", LogicalType::BIGINT, All,
+     [](uint64_t g) { return Value::BIGINT(static_cast<int64_t>(Mix(g))); }},
+    {"wide numbers", LogicalType::HUGEINT, Periodic,
+     [](uint64_t g) { return Wide(LogicalType::HUGEINT, g); }},
+    {"categories", LogicalType::VARCHAR, Periodic,
+     [](uint64_t g) { return Value{absl::StrCat("category ", Mix(g) % 50)}; }},
+    {"sentences", LogicalType::VARCHAR, Periodic,
+     [](uint64_t g) {
+       return Value{absl::StrCat("the row number ", g, " of all the rows, ",
+                                 Mix(g) % 1000, " words")};
+     }},
+    {"bytes of every bit", LogicalType::BLOB, All,
+     [](uint64_t g) {
+       std::string bytes(24, '\0');
+       for (size_t i = 0; i != bytes.size(); ++i) {
+         bytes[i] = static_cast<char>(Mix(g * bytes.size() + i));
+       }
+       return Value::BLOB_RAW(bytes);
+     }},
+    {"structs", pair, Periodic,
+     [=](uint64_t g) {
+       return Value::STRUCT(pair, {Value::INTEGER(static_cast<int32_t>(g % 9)),
+                                   Value{absl::StrCat("text ", g)}});
+     }},
+  };
+  for (const auto& c : cases) {
+    const auto rows = ExpectedRows(c);
+    for (const auto compression : kCompressions) {
+      SCOPED_TRACE(
+        absl::StrCat(c.name, ", ", magic_enum::enum_name(compression.kind)));
+      const auto path =
+        test_dir() / absl::StrCat("mapped ", c.name, " ",
+                                  static_cast<int>(compression.kind));
+      std::filesystem::create_directories(path);
+      tests::IndexDir dir{path.string()};
+      ASSERT_NO_FATAL_FAILURE(WriteCase(dir, c, rows, compression));
+      irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
+      ASSERT_TRUE(r.File()->IsMapped());
+      const auto* col = r.Column(kField);
+      ASSERT_NE(nullptr, col);
+      ExpectReadInPlace(r, *col);
+      ASSERT_NO_FATAL_FAILURE(
+        CheckEveryRead({r, r.Ctx(), *col, rows, c.rg_size}));
+    }
+  }
 }
 
-TEST_F(ColCodecPathsTest, WideIntegersReadThroughEveryPath) {
-  WideIntegerCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(ColCodecPathsTest, NumericCodecsReadEveryTypeThroughEveryPath) {
-  NumericCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(ColCodecPathsTest, RleReadsARunLongerThanARunCounter) {
-  LongRunCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(ColCodecPathsTest, UncompressedAndConstantBlocksOfEveryType) {
-  UncompressedAndConstantCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(ColCodecPathsTest, AlpCodecsReadFloatsAndDoubles) {
-  AlpCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(ColCodecPathsTest, RoaringReadsEveryContainerKind) {
-  RoaringCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(ColCodecPathsTest, AutoReadsEveryNumericTypeAndShape) {
-  AutoCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(ColCodecPathsTest, AutoReadsWideIntegers) {
-  AutoWideIntegerCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(ColCodecPathsTest, TextCodecsReadEveryShape) {
-  TextCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(ColCodecPathsTest, AllNullBlocksFillTheirPartOfAVector) {
-  AllNullBlockCases([&](const Case& c) { Check(c); });
-}
-
-TEST_F(ColCodecPathsTest, FiltersSplitAVectorAtBlockBoundaries) {
-  UnalignedBlockCases([&](const Case& c) { Check(c); });
+TEST_F(ColumnPathsTest, APartThatFillsTheLastPageOfAMappedFileReadsBack) {
+  for (const uint64_t rows : {504, 1016, 4088, 4600}) {
+    for (const LogicalType type : {LogicalType::BIGINT, LogicalType::INTEGER}) {
+      const auto width = duckdb::GetTypeIdSize(type.InternalType());
+      const Case c{absl::StrCat(rows, " of ", type.ToString()),
+                   type,
+                   All,
+                   [&](uint64_t g) { return Wide(type, g); },
+                   rows * sizeof(int64_t) / width,
+                   1 << 14};
+      SCOPED_TRACE(c.name);
+      const auto values = ExpectedRows(c);
+      const auto path = test_dir() / absl::StrCat("page ", c.name);
+      std::filesystem::create_directories(path);
+      tests::IndexDir dir{path.string()};
+      ASSERT_NO_FATAL_FAILURE(
+        WriteCase(dir, c, values, irs::Compression::None));
+      irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
+      ASSERT_TRUE(r.File()->IsMapped());
+      ASSERT_EQ(0, r.File()->GetSize() % 4096);
+      const auto* col = r.Column(kField);
+      ASSERT_NE(nullptr, col);
+      ASSERT_NO_FATAL_FAILURE(
+        CheckEveryRead({r, r.Ctx(), *col, values, c.rg_size}));
+    }
+  }
 }
 
 }  // namespace

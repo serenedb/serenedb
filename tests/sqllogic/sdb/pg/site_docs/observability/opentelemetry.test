@@ -21,7 +21,7 @@ CREATE TABLE otel_logs (
     severity_number     SMALLINT,
     service_name        VARCHAR,
     event_name          VARCHAR,
-    body                VARCHAR USING COMPRESSION zstd,
+    body                VARCHAR USING COMPRESSION compact,
     resource_schema_url VARCHAR,
     scope_schema_url    VARCHAR,
     scope_name          VARCHAR,
@@ -189,14 +189,28 @@ statement ok
 VACUUM (FLUSH_TABLE) otel_logs;
 
 query
-SELECT DISTINCT compression
+SELECT
+    column_name,
+    sum(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT) AS bytes
+FROM pragma_storage_info('otel_logs')
+GROUP BY column_name
+ORDER BY bytes DESC
+LIMIT 3;
+----
+column_name	bytes
+<slt:ignore>	<slt:ignore>
+<slt:ignore>	<slt:ignore>
+<slt:ignore>	<slt:ignore>
+
+# DOCS_TEST_END
+
+query
+SELECT count(*) AS segments, bool_and(compression = 'Texts') AS texts, (SELECT sql LIKE '%body VARCHAR USING COMPRESSION compact,%' FROM sdb_tables() WHERE table_name = 'otel_logs') AS compact
 FROM pragma_storage_info('otel_logs')
 WHERE column_name = 'body';
 ----
-compression
-ZSTD
-
-# DOCS_TEST_END
+segments	texts	compact
+1	t	t
 
 query
 SELECT "timestamp"

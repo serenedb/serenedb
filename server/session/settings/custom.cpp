@@ -269,10 +269,6 @@ void DebugVerificationModeSetting::SetGlobal(RuntimeConfig& config,
     SettingEnum<DebugVerificationMode>(Name, StringValue::Get(input));
 }
 
-void DefaultBlockSizeSetting::OnSet(SettingCallbackInfo&, Value& input) {
-  Storage::VerifyBlockAllocSize(UBigIntValue::Get(input));
-}
-
 void DefaultCollationSetting::OnSet(SettingCallbackInfo& info, Value& input) {
   if (info.context) {
     ExpressionBinder::TestCollation(*info.context, StringValue::Get(input));
@@ -326,40 +322,6 @@ void DefaultTransactionIsolationSetting::OnSet(SettingCallbackInfo&,
                                                Value& input) {
   sdb::ConnectionContext::SupportedIsolation(
     SettingEnum<TransactionIsolationLevel>(Name, StringValue::Get(input)));
-}
-
-Value DisabledCompressionMethodsSetting::GetGlobal(
-  const RuntimeConfig& config) {
-  return Value{absl::StrJoin(config.GetDisabledCompressionMethods(), ",",
-                             [](std::string* out, CompressionType type) {
-                               absl::StrAppend(out,
-                                               CompressionTypeToString(type));
-                             })};
-}
-
-void DisabledCompressionMethodsSetting::SetGlobal(RuntimeConfig& config,
-                                                  const Value& input) {
-  std::vector<CompressionType> disabled;
-  for (const auto& name : SplitList(input)) {
-    if (absl::EqualsIgnoreCase(name, "none")) {
-      disabled.clear();
-      break;
-    }
-    const auto type = SettingEnum<CompressionType>(Name, name);
-    switch (type) {
-      case CompressionType::COMPRESSION_AUTO:
-      case CompressionType::COMPRESSION_CONSTANT:
-      case CompressionType::COMPRESSION_EMPTY:
-      case CompressionType::COMPRESSION_UNCOMPRESSED:
-      case CompressionType::ENUM_SIZE:
-        Settings::ThrowInvalid("Compression method ",
-                               absl::AsciiStrToLower(name),
-                               " cannot be disabled");
-      default:
-        disabled.push_back(type);
-    }
-  }
-  config.SetDisabledCompressionMethods(std::move(disabled));
 }
 
 Value DisabledLogTypes::GetGlobal(const RuntimeConfig&) {

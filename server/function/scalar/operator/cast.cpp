@@ -84,6 +84,9 @@ static void SetCastProperties(FUNC& function, const BoundCastInfo& bound_cast,
   }
   SetCastNullHandling(function, target_type);
   function.SetParallelUnsafe(bound_cast.IsParallelUnsafe());
+  if (bound_cast.IsVolatile()) {
+    function.SetVolatileChecks();
+  }
 }
 
 struct CastFunctionData : public FunctionData {

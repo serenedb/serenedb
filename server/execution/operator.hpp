@@ -322,6 +322,8 @@ class PhysicalOperator {
 
   virtual bool ResultDependsOnOrder() const { return SinkOrderDependent(); }
 
+  virtual bool TakesAnyRowOrder() const { return false; }
+
   bool SinksInOrder() const {
     return RequiredPartitionInfo().RequiresBatchIndex() ||
            (SinkOrderDependent() && !ParallelSink());

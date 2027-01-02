@@ -14,16 +14,25 @@ SET GLOBAL sdb_faults = 'Segment::CompactOutOfMemory';
 
 
 statement ok
-CREATE TEMPORARY TABLE packed (id INT PRIMARY KEY, v INT, note TEXT USING COMPRESSION uncompressed)
+CREATE TEMPORARY TABLE packed (id INT PRIMARY KEY, v INT, note TEXT, digests TEXT)
 WITH (compaction_interval = 0);
 
 
 statement ok
-INSERT INTO packed SELECT i, 0, repeat(chr((65 + i % 26)::INT), (5000 + i)::INT) FROM range(1000) t(i);
+INSERT INTO packed SELECT i, 0, repeat(chr((65 + i % 26)::INT), (5000 + i)::INT),
+  (SELECT string_agg(md5((i * 150 + j)::TEXT), '' ORDER BY j) FROM range(150) g(j)) FROM range(1000) t(i);
 
 
 statement ok
 VACUUM (FLUSH_TABLE) packed;
+
+
+query
+SELECT sum(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT) > 1000000 AS several_blocks
+FROM pragma_storage_info('packed') WHERE column_name = 'digests';
+----
+several_blocks
+t
 
 
 statement count 10
@@ -70,6 +79,14 @@ SELECT id, v, length(note) AS chars, left(note, 3) AS head FROM packed WHERE id 
 id	v	chars	head
 101	1	5101	XXX
 777	0	5777	XXX
+
+
+query
+SELECT count(*) AS damaged FROM packed
+WHERE digests IS DISTINCT FROM (SELECT string_agg(md5((packed.id * 150 + j)::TEXT), '' ORDER BY j) FROM range(150) g(j));
+----
+damaged
+0
 
 
 statement ok

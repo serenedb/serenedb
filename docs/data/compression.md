@@ -2,90 +2,138 @@
 redirect_from:
     - /docs/sql/indexes/inverted/columnstore
 title: Columnstore Storage & Compression
-description: "Choose how table columns are compressed: let auto pick a codec or name one such as zstd with USING COMPRESSION. Check codecs with pragma_storage_info."
+description: "Choose what a table's compression is for: default for tables that are written and queried all the time, compact for less disk space. Set it per table or per column, and check the result with pragma_storage_info."
 sidebar_position: 3
 split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-Tables, and the `INCLUDE`d columns of an inverted index, store their columns compressed. This page covers which codecs are available, how to choose one, and how to see what a table uses.
+Tables, and the `INCLUDE`d columns of an inverted index, store their columns compressed. The server chooses how to store every part of a column from the values in it. You choose what the compression is for, `default` or `compact`, for a table or for a single column. This page covers when to choose which, how to set it, what takes little space, and how to see what a table uses.
 
-## Segments and row groups
+<a id="codecs"></a>
+<a id="how-auto-chooses"></a>
 
-A column is compressed in **row groups** of `row_group_size` rows (122,880 by default) and stored in **segments**, which [`pragma_storage_info`](#inspecting-storage) lists. A table's [`block_size`](../search/visibility-and-maintenance.md#performance) sets how large its text segments get: a smaller value reads less around a single row and compresses a little worse.
+## `default` or `compact`
+
+| | `default` | `compact` |
+| :--- | :--- | :--- |
+| **Suits** | tables that are written and queried all the time | tables on an object store, tables that are written once and queried seldom, such as archives and audit logs, and large columns that queries seldom read |
+| **Disk space** | little | less for most data |
+| **CPU time of inserts and compaction** | little | more |
+| **CPU time of queries** | little | more |
+| **Time to read what is not in memory** | little | less, the slower the storage the more so |
+
+Both store the same values, down to the last digit of a `DOUBLE`, and every query works on both. How much space `compact` saves depends on the data, so [compare the two](#inspecting-storage) on a sample of your own rows.
+
+<a id="choosing-a-codec"></a>
+
+## Setting the compression
+
+### For a table
+
+`compression` is a [table option](../reference/sql/statements/create-table.md#table-options):
+
+<SqlLogicTest id="data/compression/table" />
+
+A table created without the option takes the value of the `default_table_compression` setting, which is `default` unless you change it. An inverted index on a [view](../search/views.md) stores columns of its own: it takes the same `WITH (compression = ...)` in `CREATE INDEX`, and the same setting without it.
+
+<SqlLogicTest id="data/compression/setting" />
+
+### For a column
+
+`USING COMPRESSION compact` stores one column compactly and leaves the others to the table, for example a long text that queries seldom return:
+
+<SqlLogicTest id="data/compression/column" />
+
+A column is stored compactly when the column or its table asks for it. `USING COMPRESSION DEFAULT`, the same as no clause at all, leaves the column to its table, so it doesn't exclude a column of a `compact` table. To keep some columns of a table `default`, leave the table `default` and name the others.
+
+The choice for a list, map, struct, tuple, union, `JSON` or `VARIANT` column applies to everything inside it.
+
+### How far `compact` goes
+
+`compact` spends CPU time to store less, as long as reading less pays for it. On an object store, where every byte takes longer to arrive, it goes further than on a local disk. `ns_per_bit` says how far: the CPU time in nanoseconds that one saved bit may cost whenever it is read.
+
+<SqlLogicTest id="data/compression/price" />
+
+A good number is the CPU cores of the server divided by the Gbit/s that its storage delivers, such as `2` for 16 cores and 8 Gbit/s. A higher one stores less and takes more CPU time. `-1`, the default, takes `0.6` for a table on a local disk and `2` for one whose [tablespace](../reference/sql/statements/create-tablespace.md) is on an object store. The lowest is `0.2`, which is what `default` works with. `default` takes no options.
+
+The option can be given wherever `compact` can: for a table, a column, the columns of an index and in `default_table_compression`.
+
+`default` and `compact` are the only names, and any other fails:
+
+<SqlLogicTest id="data/compression/names" />
+
+### Changing it
+
+<SqlLogicTest id="data/compression/change" />
+
+`RESET (compression)` returns a table to the value of `default_table_compression`, and `SET COMPRESSION DEFAULT` returns a column to the choice of its table.
+
+A change applies to the rows written afterwards. The rows a table already has stay as they are until a compaction stores their segment anew. [Background compaction](../search/visibility-and-maintenance.md#background-compaction) does that as it goes, for the segments it merges, and [`VACUUM (COMPACT_TABLE)`](../reference/sql/statements/vacuum.md) for all segments of a table at once, even if there is only one.
+
+### For the columns of an index
+
+An `INCLUDE`d column takes the same names through `included (compression = '...')`:
+
+<SqlLogicTest id="data/compression/included" />
+
+An index on a table stores no copy of its `INCLUDE`d columns: `compact` named there applies to the table's column, for the rows written while the index exists. When this changes the choice for the column, `CREATE INDEX` also writes the existing rows anew, which takes longer. Dropping the index hands the column back to its own declaration and its table's. `default` changes nothing, so it doesn't override a table or a column that asks for `compact`.
+
+The columns of a [vector index](../search/vector-search.md) are compressed too. `compression = false` in the options of `hnsw` and `ivf` stores the vectors as plain arrays, whatever the table asks for, which searches faster and takes more disk space.
+
+## What takes little space
+
+A column takes much less space than its values when they
+
+- are all equal, or all `NULL`,
+- repeat, one after another or anywhere in the column,
+- rise or fall steadily, as ids, sequences, and timestamps in the order of arrival do,
+- lie in a narrow range, or have few digits after the decimal point, as prices and measurements in a `DOUBLE` column do,
+- are texts with parts in common, such as URLs, log lines and JSON,
+- are texts of one shape, such as UUIDs, trace ids and phone numbers, which take about as much as the numbers in them,
+- equal those of another column of the table, which take next to nothing.
+
+In a `compact` table, two more kinds of columns take little space: one that follows from another column with few distinct values, such as the name of a city beside its number, takes next to nothing, and one whose integers, decimals, dates or timestamps lie close to those of another column, such as the day of arrival beside the day of dispatch, takes only the space of the difference. A query that reads such a column reads the other one too.
+
+Values without any of that, such as random 64-bit numbers, are stored as they are.
 
 A list or map column whose values repeat, such as attribute maps shared by every record of the same resource, takes little more space than its distinct values, and expressions over it get cheaper the more its values repeat.
 
-## Codecs
+Rows with similar values next to each other compress best. A [sort key](../reference/sql/statements/create-table.md#sort-keys) keeps a table that way.
 
-A column's codec is either picked automatically (`auto`, the default) or named explicitly:
-
-| Codec | Types | Suits |
-| :--- | :--- | :--- |
-| `uncompressed` | any | values that do not compress; the fastest to write and read, the largest |
-| `alp` | floating point | decimal-like values, such as prices and measurements |
-| `alprd` | floating point | values with many significant digits |
-| `roaring` | boolean / `NULL` flags | flags that are mostly one value, or clustered |
-| `bitpacking` | numeric / boolean | values in a narrow range, and values written in order, such as timestamps, row ids and sequences |
-| `delta` | numeric | sorted or clustered values; smaller than `bitpacking` on them, slower to scan |
-| `rle` | numeric / boolean | long runs of repeated values |
-| `dict` | numeric | few distinct wide values, such as repeated hashes |
-| `lz4`, `delta_lz4`, `rle_lz4`, `dict_lz4` | numeric | the same, smaller, slower to decode |
-| `zstd`, `delta_zstd`, `rle_zstd`, `dict_zstd` | numeric | the same, smaller still, several times slower to decode |
-| `dict_fsst` | text | values that repeat; fast filters and single-row reads |
-| `fsst` | text | values that seldom repeat; reading a few rows costs little |
-| `dict_lz4` | text | values that repeat; scans faster than `dict_fsst`, stores more |
-| `dict_zstd` | text | values that repeat and are seldom read; the smallest, the slowest to decode |
-| `lz4` | text | long text with few repeats that queries read whole; reads single rows slowly |
-| `zstd` | text | long text that is seldom read; smaller than `lz4`, slower to decode |
-
-A row group whose values are all equal is stored as `constant` whatever the codec, and so is a text row group of only `NULL`s.
-
-Filters and expressions on a text column stored with a dictionary codec (`dict_fsst`, `dict_lz4`, `dict_zstd`) get cheaper the more its values repeat, and so do filters on a `UUID` column stored with `dict`. `MIN` and `MAX` do too where the values are stored in order: `dict_fsst` always stores them so, `dict_lz4` and `dict_zstd` where that takes less space.
-
-Queries that need each value of a column only once, such as `SELECT DISTINCT country` or `count(DISTINCT country)`, take the values from the dictionary of a row group and don't look at its rows ([what counts as such a query](../analytics/performance/query-plans.md#explain-analyze)). On a local disk they then also leave out most of what tells which row has which value: nearly the whole column if it has few different values.
-
-Queries that use only the lengths of a text column's values (`length`, `char_length`, `character_length`, `len`, `octet_length`, `strlen`, comparisons with `''`) or their first characters (`left`, `substring` from constant positions) take less time than reading the values. On a local disk, comparisons with `''` and the length tests that mean the same (any of these length functions compared as `= 0`, `<= 0`, `< 1`, `<> 0`, `> 0` or `>= 1`) read only the sizes of the values with every text codec, and `octet_length`, `strlen` and the character lengths of ASCII-only values do so over `uncompressed`, `lz4`, `zstd`, `dict_lz4` and `dict_zstd` columns.
-
-Decompressed data stays in memory while there is room, so repeated scans and lookups can reuse it. All databases share the limit set by `SET GLOBAL sdb_object_cache_size = <bytes>`. A smaller value saves memory and makes repeated reads slower. Setting `0` restores the default of an eighth of `memory_limit`, at least 256 MB.
-
-Once this memory is full, data read afterwards is not kept. Data that is kept leaves, least recently used first, when memory runs short, when `sdb_object_cache_size` is lowered, or when a compaction needs the room. Data a query still reads stays in memory and counts toward `memory_limit` until the query releases it.
-
-## How `auto` chooses
-
-`auto` picks a codec for every row group: the candidate that stores it smallest, a codec that reads slower counting as somewhat larger. A row group that compression would make larger is stored `uncompressed`.
-
-- **Text:** a column whose values repeat takes `dict_fsst` or `dict_lz4`, one whose values seldom repeat `fsst` or `dict_fsst`. `auto` never picks `zstd` for text: it is 10-25% smaller than the `lz4` codecs but decodes about three times slower, so [name `dict_zstd`](#choosing-a-codec) on text columns that queries seldom read.
-- **Numbers:** integers, decimals, dates and timestamps (128-bit integers and `UUID` included) choose among `bitpacking`, `rle` and `dict` and their `lz4` and `zstd` forms; floating point among `alp`, `alprd`, `bitpacking`, `rle` and `dict`; booleans among `bitpacking`, `rle` and `roaring`. `delta` and its forms are never picked: name one where size matters more than scan speed.
-- **When rows are written:** a statement that writes its rows straight to disk (see [Write memory](../search/visibility-and-maintenance.md#write-memory)) compresses for speed; the background write of the rows a table holds in memory, and compaction, spend more time to store them smaller.
+## What is cheap to read
 
 A filter on an integer of up to 64 bits, a decimal of up to 18 digits, a date or a timestamp is cheap on a sorted or clustered column: rows that cannot match are skipped without being read.
 
-## Choosing a codec
+Filters and expressions on a text column, and its `MIN` and `MAX`, get cheaper the more its values repeat.
 
-Name the codec on the column with `USING COMPRESSION`, optionally with a level in parentheses, as in `USING COMPRESSION zstd(compression_level = 9)`. A named codec is used as named, without comparing it to others, at its default level unless a level is given: 3 for `zstd` and `dict_zstd` on text columns, 1 for every other codec that takes one. `lz4`, `dict_lz4`, `delta_lz4` and `rle_lz4` take levels 1 to 12, `zstd`, `dict_zstd`, `delta_zstd` and `rle_zstd` 1 to 22; the other codecs take none. `lz4`, `zstd`, `dict_lz4` and `dict_zstd` name a text codec on a text column and a numeric one on a numeric column. A row group that a named numeric codec cannot store, such as one without repeated neighbours under `rle` or with too many distinct values under `dict`, is stored `uncompressed`.
+Queries that need each value of a column only once, such as `SELECT DISTINCT country` or `count(DISTINCT country)`, take the different values of a row group where values repeat and don't look at its rows ([what counts as such a query](../analytics/performance/query-plans.md#explain-analyze)). On a local disk they then also leave out most of what tells which row has which value: nearly the whole column if it has few different values.
 
-<SqlLogicTest id="data/compression/example_001" />
+Queries that need only the sizes of a text column's values take less time than reading the values, the more so the longer the values are: `octet_length` and `strlen`, the character lengths (`length`, `char_length`, `character_length`, `len`) of ASCII-only values, comparisons with `''` and the length tests that mean the same (any of these length functions compared as `= 0`, `<= 0`, `< 1`, `<> 0`, `> 0` or `>= 1`).
 
-`zstd` decodes several times slower than `fsst` or `lz4`, which shows on point lookups and cold scans. `lz4` on a text column reads single rows several times slower than `fsst` but scans faster: name it on long text that queries read whole.
+Texts that repeat stay in memory decompressed while there is room, so repeated scans can reuse them. All databases share the limit set by `SET GLOBAL sdb_object_cache_size = <bytes>`. A smaller value saves memory and makes repeated reads slower. Setting `0` restores the default of an eighth of `memory_limit`, at least 256 MB.
 
-A codec named on a list, map, struct, tuple or union column applies to the values inside it, a union's tag among them. A column whose values are all text takes the text codecs, and the codec then compresses every string inside it, the keys and the values of a map alike; a column whose values are all numbers takes the numeric codecs, such as `alp` on a `DOUBLE[]` column; a column that holds both, such as a `MAP(TEXT, INTEGER)`, takes the codecs both have: `uncompressed`, `lz4`, `zstd`, `dict_lz4` and `dict_zstd`. Naming `dict_zstd` on attribute maps that queries return but seldom filter on stores them smaller; leave the columns that queries search or filter on to `auto`.
+Once this memory is full, data read afterwards is not kept. Data that is kept leaves, least recently used first, when memory runs short, when `sdb_object_cache_size` is lowered, or when a compaction needs the room. Data a query still reads stays in memory and counts toward `memory_limit` until the query releases it.
 
-On an inverted index, an `INCLUDE`d column takes the same names through `included (compression = '...')`, and a level through `compression_level`, as in `included (compression = 'dict_zstd', compression_level = 9)`:
-
-<SqlLogicTest id="data/compression/example_002" />
-
-An index stores no copy of its `INCLUDE`d columns: a codec named there applies to the table's column, overriding the column's own `USING COMPRESSION` for the rows written while the index exists. When this changes the column's codec or level, `CREATE INDEX` also writes the existing rows anew, which takes longer. Dropping the index hands the column back to its own declaration.
-
-A codec named with `ALTER TABLE ... SET COMPRESSION` applies to the rows written afterwards; the existing rows keep their codecs until [background compaction](../search/visibility-and-maintenance.md#background-compaction) writes them anew with the column's codec. Rows that a statement wrote straight to disk likewise keep their faster codecs until then.
-
-The global `force_compression` setting wins over `auto` and loses to a codec named on the column. A forced codec applies only to the columns it can store and leaves the others to `auto`: `rle` stores no text and `dictionary` is not a columnstore codec, so both leave text columns to `auto`, while `uncompressed` stores them as-is, and a codec for text only, such as `fsst`, leaves numeric columns to `auto`. A codec that cannot encode the column's values is rejected at `CREATE TABLE`, `ALTER TABLE` and `CREATE INDEX`.
-
-The global `disabled_compression_methods` setting removes the compressions it lists from what `auto` considers, and a forced compression it disables falls back to `auto`. A text row group whose every candidate is disabled is stored `uncompressed`.
+<a id="segments-and-row-groups"></a>
 
 ## Inspecting storage
 
-[`pragma_storage_info`](../reference/settings.md#storage-information) lists every segment of a table or index with its codec (`compression`), its row range (`start`, `count`) and its position (`block_offset`); with `include_segment_info = true` it adds `segment_info`, which starts with the segment's size (`byte_size: N`) and goes on with details of the codec. The rows a table still holds in memory appear as `Uncompressed` segments without a size, and a column's NULL flags as rows with `segment_type = 'VALIDITY'`.
+A column is compressed in **row groups** of `row_group_size` rows (122,880 by default) and stored in **segments**, one for every row group, or several where the column is nested. [`pragma_storage_info`](../reference/settings.md#storage-information) lists the segments of a table or an index: the rows each one holds (`start`, `count`), its position (`block_offset`), and how it is stored (`compression`). The rows a table still holds in memory appear as `Uncompressed` until the table writes them to disk, which `VACUUM (FLUSH_TABLE)` does at once:
 
-<SqlLogicTest id="data/compression/example_004" />
+<SqlLogicTest id="data/compression/segments" />
+
+| `compression` | Meaning |
+| :--- | :--- |
+| `Constant` | one value for all rows, or only `NULL`s |
+| `Numbers` | compressed numbers, booleans, dates, times, UUIDs and enums, and the lengths of lists |
+| `Texts` | compressed texts, `JSON` and `BYTEA` values |
+| `Nulls` | which rows are `NULL`, with `VALIDITY` as `segment_type`, for a column that stores them apart from its values |
+| `Uncompressed` | plain values: numbers that compression would not make smaller, vectors with `compression = false`, and rows in memory |
+
+With `include_segment_info := true`, `segment_info` starts with the size of the segment in bytes (`byte_size: N`), and for `Numbers` and `Texts` it ends with the encodings that the server chose for this segment (`encoding: ...`). They are not names that an option takes.
+
+To find out what `compact` saves, load the same sample into a `default` and a `compact` table, and compare the bytes per column:
+
+<SqlLogicTest id="data/compression/sizes" hideResult />

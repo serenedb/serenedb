@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/stable_hash.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -33,7 +34,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/text/string_layout.hpp"
+#include "iresearch/formats/column/codecs/codec.hpp"
 #include "iresearch/formats/column/columns_writer.hpp"
 #include "iresearch/formats/column/gather.hpp"
 #include "iresearch/formats/column/read_context.hpp"
@@ -72,10 +73,12 @@ constexpr irs::field_id kStructColumn = kFirstColumn + 6;
 
 irs::ColumnOptions PlainColumns(irs::field_id) { return {}; }
 
-irs::ColumnOptions UncompressedText(irs::field_id id) {
-  return {.compression = id == kTextColumn
-                           ? duckdb::CompressionType::COMPRESSION_UNCOMPRESSED
-                           : duckdb::CompressionType::COMPRESSION_AUTO};
+irs::ColumnOptionsProvider Compressed(irs::field_id column,
+                                      irs::Compression compression) {
+  return [=](irs::field_id id) {
+    return irs::ColumnOptions{
+      .compression = id == column ? compression : irs::Compression::Default};
+  };
 }
 
 std::vector<size_t> UnitsOf(std::span<const irs::MergeUnit> units,
@@ -152,8 +155,6 @@ class MergePlanTest : public ::testing::Test {
                                            {}};
   irs::FunctionFieldOptions _small_row_groups{
     PlainColumns, tests::MakeNormColumnIdProvider(), kSmallRowGroup, {}};
-  irs::FunctionFieldOptions _uncompressed_text{
-    UncompressedText, tests::MakeNormColumnIdProvider(), kSmallRowGroup, {}};
   irs::MergeDocMap _doc_map;
   PlannedMerge _planned;
 };
@@ -447,15 +448,24 @@ TEST_F(MergePlanTest, SplitUnitsMergeInAnyOrder) {
   }
 }
 
-TEST_F(MergePlanTest, SplitTextWithoutATrainedCodecMerges) {
-  const auto out = MemoryDir();
-  auto plan = MakePlan(out, &_uncompressed_text);
-  ASSERT_TRUE(PreparePlan(plan, 64));
-  const auto units = plan.Units();
-  ASSERT_LT(1, UnitsOf(units, MergeUnitKind::Column, kTextColumn).size());
-  const ShuffledUnits shuffle;
-  ASSERT_TRUE(ExecutePlan(plan));
-  EXPECT_EQ("", MergedDifference(out, plan));
+TEST_F(MergePlanTest, SplitTextMergesInEveryConfig) {
+  for (const auto compression : tests::kCompressions) {
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
+    ResetMerge();
+    const irs::FunctionFieldOptions options{
+      Compressed(kTextColumn, compression),
+      tests::MakeNormColumnIdProvider(),
+      kSmallRowGroup,
+      {}};
+    const auto out = MemoryDir();
+    auto plan = MakePlan(out, &options);
+    ASSERT_TRUE(PreparePlan(plan, 64));
+    const auto units = plan.Units();
+    ASSERT_LT(1, UnitsOf(units, MergeUnitKind::Column, kTextColumn).size());
+    const ShuffledUnits shuffle;
+    ASSERT_TRUE(ExecutePlan(plan));
+    EXPECT_EQ("", MergedDifference(out, plan));
+  }
 }
 
 TEST_F(MergePlanTest, CancelledSplitUnitsStopTheMerge) {
@@ -486,9 +496,6 @@ std::string RandomId(std::mt19937_64& rng, size_t size) {
   return id;
 }
 
-// One of 200 long templates, the row and a random tail: a trained dictionary
-// beats the first frame on these once a segment holds about a megabyte of
-// them, which 8192 rows reach; short repeated words never need one.
 std::string TemplatedLine(size_t row) {
   static const auto kTemplates = [] {
     std::vector<std::string> out;
@@ -504,34 +511,25 @@ std::string TemplatedLine(size_t row) {
     "-", RandomId(rng, 24));
 }
 
-irs::ColumnOptionsProvider Lz4Column(irs::field_id column) {
-  return [column](irs::field_id id) {
-    return irs::ColumnOptions{
-      .compression = id == column ? duckdb::CompressionType::COMPRESSION_LZ4
-                                  : duckdb::CompressionType::COMPRESSION_AUTO};
-  };
+std::vector<std::pair<uint64_t, uint64_t>> PoolsOf(
+  const irs::ColumnReader& column) {
+  std::vector<std::pair<uint64_t, uint64_t>> pools;
+  for (const auto& block : column.DataBlocks()) {
+    if (block.shared_size != 0) {
+      pools.emplace_back(block.shared_offset, block.shared_size);
+    }
+  }
+  absl::c_sort(pools);
+  pools.erase(std::unique(pools.begin(), pools.end()), pools.end());
+  return pools;
 }
 
-std::vector<std::string> DictionariesByBlock(const irs::SegmentReader& cs,
-                                             const irs::ColumnReader& col) {
-  std::vector<std::string> out;
-  irs::ReadContext ctx{cs};
-  for (size_t block = 0; block != col.DataBlocks().size(); ++block) {
-    auto seg = col.OpenSegment(block, ctx);
-    auto info = seg->function.get_segment_info(*seg);
-    out.push_back(info["dictionary"]);
+std::vector<bool> UsesAPool(const irs::ColumnReader& column) {
+  std::vector<bool> out;
+  for (const auto& block : column.DataBlocks()) {
+    out.push_back(block.shared_size != 0);
   }
   return out;
-}
-
-std::vector<std::string> DictionariesByBlock(const irs::SegmentView& segment,
-                                             irs::field_id id) {
-  const auto& cs = segment.Base().Reader();
-  const auto* col = cs.Column(id);
-  if (col == nullptr) {
-    return {};
-  }
-  return DictionariesByBlock(cs, *col);
 }
 
 class ColumnSplitTest : public ::testing::Test {
@@ -606,44 +604,15 @@ class ColumnSplitTest : public ::testing::Test {
     return OpenMerged(out, _planned, *_plan);
   }
 
-  void ExpectEveryPartTrains(size_t docs_per_segment, bool deletes,
-                             uint64_t row_group) {
-    constexpr irs::field_id kText = kFirstColumn;
-    for (size_t s = 0; s != 2; ++s) {
-      AddSegment(docs_per_segment, [&](auto& doc, size_t row) {
-        WriteValue(doc, kText, duckdb::LogicalType::VARCHAR,
-                   duckdb::Value{TemplatedLine(row)});
-      });
+  static uint64_t CompressedBytes(const irs::ColumnReader& column) {
+    uint64_t bytes = 0;
+    for (const auto& block : column.DataBlocks()) {
+      bytes += block.byte_size;
     }
-    std::vector<std::string> removed;
-    for (size_t row = 0; deletes && row < 2 * docs_per_segment; row += 10) {
-      removed.emplace_back(absl::StrCat("doc-", row));
+    for (const auto& [offset, size] : PoolsOf(column)) {
+      bytes += size;
     }
-    RemoveTerms(*_writer, kIdField, removed);
-    _merge_columns = Lz4Column(kText);
-    const auto out = MemoryDir();
-    std::span<const irs::MergeUnit> units;
-    const auto merged = Merge(out, static_cast<uint32_t>(row_group), 4, &units);
-    ASSERT_NE(nullptr, merged);
-    EXPECT_TRUE(UnitsOf(units, MergeUnitKind::ColumnCopy, kText).empty());
-    const auto parts = UnitsOf(units, MergeUnitKind::Column, kText).size();
-    ASSERT_LT(1, parts);
-    EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
-    const auto* col = merged->Column(kText);
-    ASSERT_NE(nullptr, col);
-    const auto dictionaries = DictionariesByBlock(*merged, kText);
-    ASSERT_EQ(col->DataBlocks().size(), dictionaries.size());
-    const auto row_groups = (col->RowCount() + row_group - 1) / row_group;
-    const auto last_part = (parts - 1) * row_groups / parts * row_group;
-    bool first = false;
-    bool last = false;
-    for (size_t block = 0; block != dictionaries.size(); ++block) {
-      const bool trained = dictionaries[block] == "local";
-      first |= trained && col->DataBlockFirstRow(block) < row_group;
-      last |= trained && col->DataBlockFirstRow(block) >= last_part;
-    }
-    EXPECT_TRUE(first) << ::testing::PrintToString(dictionaries);
-    EXPECT_TRUE(last) << ::testing::PrintToString(dictionaries);
+    return bytes;
   }
 
   tests::IndexDir _dir = MemoryDir();
@@ -662,14 +631,41 @@ class ColumnSplitTest : public ::testing::Test {
   bool _serial = false;
 };
 
-TEST_F(ColumnSplitTest, SplitTextPartsTrainTheirOwnSegments) {
-  ExpectEveryPartTrains(30000, true, 8192);
-}
-
-TEST_F(ColumnSplitTest, SplitTextUnderAForcedNumericCodecStillTrains) {
-  const tests::ScopedSetting forced{"force_compression",
-                                    duckdb::Value{"bitpacking"}};
-  ExpectEveryPartTrains(30000, true, 8192);
+TEST_F(ColumnSplitTest, SplitTextPartsCompressWithPoolsOfTheirOwn) {
+  constexpr irs::field_id kText = kFirstColumn;
+  constexpr size_t kDocs = 30000;
+  constexpr uint32_t kRowGroup = 8192;
+  uint64_t raw = 0;
+  for (size_t s = 0; s != 2; ++s) {
+    AddSegment(kDocs, [&](auto& doc, size_t row) {
+      const auto line = TemplatedLine(row);
+      raw += line.size();
+      WriteValue(doc, kText, duckdb::LogicalType::VARCHAR, duckdb::Value{line});
+    });
+  }
+  std::vector<std::string> removed;
+  for (size_t row = 0; row < 2 * kDocs; row += 10) {
+    removed.emplace_back(absl::StrCat("doc-", row));
+  }
+  RemoveTerms(*_writer, kIdField, removed);
+  for (const auto compression :
+       {irs::Compression::Default, irs::Compression::Compact}) {
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
+    _merge_columns = Compressed(kText, compression);
+    const auto out = MemoryDir();
+    std::span<const irs::MergeUnit> units;
+    const auto merged = Merge(out, kRowGroup, 4, &units);
+    ASSERT_NE(nullptr, merged);
+    EXPECT_TRUE(UnitsOf(units, MergeUnitKind::ColumnCopy, kText).empty());
+    const auto parts = UnitsOf(units, MergeUnitKind::Column, kText).size();
+    ASSERT_LT(1, parts);
+    EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
+    const auto* col = merged->Column(kText);
+    ASSERT_NE(nullptr, col);
+    EXPECT_FALSE(absl::c_linear_search(UsesAPool(*col), false));
+    EXPECT_EQ(parts, PoolsOf(*col).size());
+    EXPECT_LT(CompressedBytes(*col), raw / 2);
+  }
 }
 
 TEST_F(ColumnSplitTest, RangesPadInputsWithoutTheColumn) {
@@ -834,52 +830,41 @@ void ExpectGathersMatchScans(const irs::SegmentView& segment,
   }
 }
 
-class NestedTextSplitTest : public ColumnSplitTest {
- protected:
-  static constexpr irs::field_id kMap = kFirstColumn;
-
-  void ExpectEveryLeafPartTrains(size_t docs_per_segment, bool deletes,
-                                 uint32_t row_group) {
-    const auto text = duckdb::LogicalType::VARCHAR;
-    const auto map_type = duckdb::LogicalType::MAP(text, text);
-    for (size_t s = 0; s != 2; ++s) {
-      AddSegment(docs_per_segment, [&](auto& doc, size_t row) {
-        WriteValue(doc, kMap, map_type,
-                   duckdb::Value::MAP(text, text, {duckdb::Value{"message"}},
-                                      {duckdb::Value{TemplatedLine(row)}}));
-      });
-    }
-    std::vector<std::string> removed;
-    for (size_t row = 0; deletes && row < 2 * docs_per_segment; row += 10) {
-      removed.emplace_back(absl::StrCat("doc-", row));
-    }
-    RemoveTerms(*_writer, kIdField, removed);
-    _merge_columns = Lz4Column(kMap);
-    const auto out = MemoryDir();
-    std::span<const irs::MergeUnit> units;
-    const auto merged = Merge(out, row_group, 4, &units);
-    ASSERT_NE(nullptr, merged);
-    ASSERT_LT(1, UnitsOf(units, MergeUnitKind::Column, kMap).size());
-    EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
-    const auto* col = merged->Column(kMap);
-    ASSERT_NE(nullptr, col);
-    ASSERT_NE(nullptr, col->Child());
-    const auto& values = col->Child()->StructField(1);
-    const auto blocks = DictionariesByBlock(merged->Base().Reader(), values);
-    ASSERT_LT(3, blocks.size());
-    const auto quarter = blocks.size() / 4;
-    EXPECT_TRUE(std::any_of(blocks.begin(), blocks.begin() + quarter,
-                            [](const auto& d) { return d == "local"; }))
-      << ::testing::PrintToString(blocks);
-    EXPECT_TRUE(std::any_of(blocks.end() - quarter, blocks.end(),
-                            [](const auto& d) { return d == "local"; }))
-      << ::testing::PrintToString(blocks);
-    ExpectGathersMatchScans(*merged, kMap);
+TEST_F(ColumnSplitTest, TextsInsideMapsCompressWithAPoolInEveryPart) {
+  constexpr irs::field_id kMap = kFirstColumn;
+  constexpr size_t kDocs = 30000;
+  const auto text = duckdb::LogicalType::VARCHAR;
+  const auto map_type = duckdb::LogicalType::MAP(text, text);
+  uint64_t raw = 0;
+  for (size_t s = 0; s != 2; ++s) {
+    AddSegment(kDocs, [&](auto& doc, size_t row) {
+      const auto line = TemplatedLine(row);
+      raw += line.size();
+      WriteValue(doc, kMap, map_type,
+                 duckdb::Value::MAP(text, text, {duckdb::Value{"message"}},
+                                    {duckdb::Value{line}}));
+    });
   }
-};
-
-TEST_F(NestedTextSplitTest, LeavesTrainInEveryPart) {
-  ExpectEveryLeafPartTrains(30000, true, 8192);
+  std::vector<std::string> removed;
+  for (size_t row = 0; row < 2 * kDocs; row += 10) {
+    removed.emplace_back(absl::StrCat("doc-", row));
+  }
+  RemoveTerms(*_writer, kIdField, removed);
+  const auto out = MemoryDir();
+  std::span<const irs::MergeUnit> units;
+  const auto merged = Merge(out, 8192, 4, &units);
+  ASSERT_NE(nullptr, merged);
+  const auto parts = UnitsOf(units, MergeUnitKind::Column, kMap).size();
+  ASSERT_LT(1, parts);
+  EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
+  const auto* col = merged->Column(kMap);
+  ASSERT_NE(nullptr, col);
+  ASSERT_NE(nullptr, col->Child());
+  const auto& values = col->Child()->StructField(1);
+  EXPECT_FALSE(absl::c_linear_search(UsesAPool(values), false));
+  EXPECT_EQ(parts, PoolsOf(values).size());
+  EXPECT_LT(CompressedBytes(values), raw / 2);
+  ExpectGathersMatchScans(*merged, kMap);
 }
 
 TEST_F(ColumnSplitTest, NestedColumnsSplitIntoRowRanges) {
@@ -982,7 +967,7 @@ TEST_F(ColumnSplitTest, NestedColumnsSplitIntoRowRanges) {
   }
 }
 
-TEST_F(ColumnSplitTest, ColumnsHoldingVariantsStayWhole) {
+TEST_F(ColumnSplitTest, ColumnsHoldingVariantsSplitIntoRowRanges) {
   constexpr irs::field_id kText = kFirstColumn;
   constexpr irs::field_id kVariant = kFirstColumn + 1;
   constexpr irs::field_id kVariants = kFirstColumn + 2;
@@ -1038,7 +1023,7 @@ TEST_F(ColumnSplitTest, ColumnsHoldingVariantsStayWhole) {
     EXPECT_LT(1, UnitsOf(units, MergeUnitKind::Column, kText).size());
     for (const auto id : {kVariant, kVariants, kBoxed}) {
       SCOPED_TRACE(id);
-      EXPECT_EQ(1, UnitsOf(units, MergeUnitKind::Column, id).size());
+      EXPECT_LT(1, UnitsOf(units, MergeUnitKind::Column, id).size());
       EXPECT_TRUE(UnitsOf(units, MergeUnitKind::ColumnCopy, id).empty());
     }
     EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
@@ -1049,12 +1034,12 @@ TEST_F(ColumnSplitTest, ColumnsHoldingVariantsStayWhole) {
   }
 }
 
-using Block = std::tuple<uint64_t, uint64_t, duckdb::CompressionType>;
+using Block = std::tuple<uint64_t, uint64_t, irs::codecs::Kind>;
 
 std::vector<Block> BlocksOf(const irs::SegmentView& segment, irs::field_id id) {
   std::vector<Block> out;
   for (const auto& block : segment.Column(id)->DataBlocks()) {
-    out.emplace_back(block.tuple_count, block.byte_size, block.codec->type);
+    out.emplace_back(block.tuple_count, block.byte_size, block.codec->kind);
   }
   return out;
 }
@@ -1077,6 +1062,11 @@ class ColumnCopyTest : public ColumnSplitTest {
   static constexpr irs::field_id kList = kFirstColumn + 4;
   static constexpr irs::field_id kConstant = kFirstColumn + 5;
 
+  static std::string Id(size_t row) {
+    return absl::StrCat("value-",
+                        absl::Hex(absl::StableHash(row), absl::kZeroPad16));
+  }
+
   static double RandomReal(size_t row) {
     std::mt19937_64 rng{row};
     return static_cast<double>(rng() % 1000000007) / 977.0;
@@ -1088,7 +1078,7 @@ class ColumnCopyTest : public ColumnSplitTest {
     WriteValue(doc, kReal, duckdb::LogicalType::DOUBLE,
                duckdb::Value::DOUBLE(RandomReal(row)));
     WriteValue(doc, kText, duckdb::LogicalType::VARCHAR,
-               duckdb::Value{absl::StrCat("value-", row % 700)});
+               duckdb::Value{Id(row)});
     WriteValue(doc, kFlag, duckdb::LogicalType::BOOLEAN,
                duckdb::Value::BOOLEAN(row % 3 == 0));
     WriteValue(doc, kConstant, duckdb::LogicalType::INTEGER,
@@ -1103,7 +1093,7 @@ class ColumnCopyTest : public ColumnSplitTest {
     WriteValue(doc, kReal, duckdb::LogicalType::DOUBLE,
                duckdb::Value::DOUBLE(RandomReal(row)));
     WriteValue(doc, kText, duckdb::LogicalType::VARCHAR,
-               duckdb::Value{absl::StrCat("value-", row % 700)});
+               duckdb::Value{Id(row)});
     WriteValue(doc, kFlag, duckdb::LogicalType::BOOLEAN,
                duckdb::Value::BOOLEAN(row % 3 == 0));
     WriteValue(doc, kList,
@@ -1131,19 +1121,17 @@ class ColumnCopyTest : public ColumnSplitTest {
     return {_inputs.end() - static_cast<ptrdiff_t>(count), _inputs.end()};
   }
 
-  static constexpr uint32_t kTrainedRowGroup = 16384;
-  static constexpr uint32_t kTrainingRowGroup = 8192;
+  static constexpr uint32_t kPooledRowGroup = 16384;
 
-  SegmentPtr TrainedSegment(const tests::IndexDir& dir, size_t rows = 60000) {
+  SegmentPtr PooledSegment(const tests::IndexDir& dir, size_t rows = 60000) {
     AddSegment(rows, [](auto& doc, size_t row) {
       WriteValue(doc, kText, duckdb::LogicalType::VARCHAR,
                  duckdb::Value{TemplatedLine(row)});
     });
-    _merge_columns = Lz4Column(kText);
-    auto merged = MergeSegments(dir, Fresh(1), kTrainedRowGroup);
-    const auto dictionaries = DictionariesByBlock(*merged, kText);
-    EXPECT_TRUE(absl::c_linear_search(dictionaries, "local"))
-      << ::testing::PrintToString(dictionaries);
+    auto merged = MergeSegments(dir, Fresh(1), kPooledRowGroup);
+    EXPECT_FALSE(
+      absl::c_linear_search(UsesAPool(*merged->Column(kText)), false));
+    EXPECT_EQ(1, PoolsOf(*merged->Column(kText)).size());
     return merged;
   }
 };
@@ -1175,7 +1163,7 @@ TEST_F(ColumnCopyTest, CopiedColumnsKeepTheirNulls) {
   const auto out = MemoryDir();
   const auto a = MergeWritten(dir_a);
   const auto b = MergeWritten(dir_b, FillRowWithNulls);
-  ASSERT_TRUE(b->Column(kNumber)->HasValidity());
+  ASSERT_TRUE(tests::NullsInData(*b->Column(kNumber)));
   std::span<const irs::MergeUnit> units;
   const auto merged =
     MergeSegments(out, {a.get(), b.get()}, kRowGroup, 1, &units);
@@ -1184,7 +1172,8 @@ TEST_F(ColumnCopyTest, CopiedColumnsKeepTheirNulls) {
     EXPECT_EQ(1, UnitsOf(units, MergeUnitKind::ColumnCopy, id).size()) << id;
   }
   EXPECT_TRUE(UnitsOf(units, MergeUnitKind::ColumnCopy, kList).empty());
-  EXPECT_TRUE(merged->Column(kNumber)->HasValidity());
+  EXPECT_TRUE(HoldsBlocksOf(*merged, *b, kList));
+  EXPECT_TRUE(tests::NullsInData(*merged->Column(kNumber)));
   EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
 }
 
@@ -1415,24 +1404,30 @@ TEST_F(ColumnCopyTest, CheapNeighbouringRangesShareAPart) {
   EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
 }
 
-TEST_F(ColumnCopyTest, ReencodedTextCopiesTrainTheirSegments) {
-  FlushRowGroups(kTrainingRowGroup);
-  for (size_t s = 0; s != 2; ++s) {
-    AddSegment(70000, [](auto& doc, size_t row) {
-      WriteValue(doc, kText, duckdb::LogicalType::VARCHAR,
-                 duckdb::Value{TemplatedLine(row)});
-    });
+TEST_F(ColumnCopyTest, InputsOfAnotherCompressionAreEncodedAnew) {
+  for (const auto from : tests::kCompressions) {
+    _dir = MemoryDir();
+    _writer =
+      OpenWriter(_dir, WriterOptions(kRowGroup, Compressed(kReal, from)));
+    AddSegment(kEligibleRows, FillRow);
+    AddSegment(kEligibleRows, FillRowWithNulls);
+    for (const auto to : tests::kCompressions) {
+      SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(from.kind), " to ",
+                                magic_enum::enum_name(to.kind)));
+      _merge_columns = Compressed(kReal, to);
+      const auto out = MemoryDir();
+      std::span<const irs::MergeUnit> units;
+      const auto merged = Merge(out, kRowGroup, 1, &units);
+      ASSERT_NE(nullptr, merged);
+      EXPECT_EQ(from == to ? 1 : 0,
+                UnitsOf(units, MergeUnitKind::ColumnCopy, kReal).size());
+      EXPECT_EQ(from == to ? 0 : 1,
+                UnitsOf(units, MergeUnitKind::Column, kReal).size());
+      ASSERT_NE(nullptr, merged->Column(kReal)->Meta());
+      EXPECT_EQ(to, merged->Column(kReal)->Meta()->compression);
+      EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
+    }
   }
-  _merge_columns = Lz4Column(kText);
-  const auto out = MemoryDir();
-  std::span<const irs::MergeUnit> units;
-  const auto merged = Merge(out, kTrainingRowGroup, 1, &units);
-  ASSERT_NE(nullptr, merged);
-  EXPECT_EQ(1, UnitsOf(units, MergeUnitKind::ColumnCopy, kText).size());
-  EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
-  const auto dictionaries = DictionariesByBlock(*merged, kText);
-  EXPECT_TRUE(absl::c_linear_search(dictionaries, "local"))
-    << ::testing::PrintToString(dictionaries);
 }
 
 TEST_F(ColumnCopyTest, InputsThatCannotBeCopiedAreReencoded) {
@@ -1477,7 +1472,7 @@ TEST_F(ColumnCopyTest, InputsThatCannotBeCopiedAreReencoded) {
   EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
 }
 
-TEST_F(ColumnCopyTest, NestedSketchedAndOptionlessColumnsAreNotCopied) {
+TEST_F(ColumnCopyTest, SketchedAndOptionlessColumnsAreNotCopied) {
   const auto dir_a = MemoryDir();
   const auto a = MergeWritten(dir_a, FillRowWithNulls);
   _merge_columns = [](irs::field_id id) {
@@ -1490,8 +1485,10 @@ TEST_F(ColumnCopyTest, NestedSketchedAndOptionlessColumnsAreNotCopied) {
   const auto merged = MergeSegments(out, {a.get()}, kRowGroup, 1, &units);
   ASSERT_NE(nullptr, merged);
   EXPECT_TRUE(UnitsOf(units, MergeUnitKind::ColumnCopy, kNumber).empty());
-  EXPECT_TRUE(UnitsOf(units, MergeUnitKind::ColumnCopy, kList).empty());
-  EXPECT_EQ(1, UnitsOf(units, MergeUnitKind::ColumnCopy, kReal).size());
+  for (const auto id : {kList, kReal}) {
+    EXPECT_EQ(1, UnitsOf(units, MergeUnitKind::ColumnCopy, id).size()) << id;
+    EXPECT_EQ(BlocksOf(*a, id), BlocksOf(*merged, id)) << id;
+  }
   EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
   _with_options = false;
   const auto bare = MemoryDir();
@@ -1502,25 +1499,24 @@ TEST_F(ColumnCopyTest, NestedSketchedAndOptionlessColumnsAreNotCopied) {
 
 class SketchedCopyTest : public ColumnCopyTest {
  protected:
-  static irs::ColumnOptionsProvider NumberOptions(
-    duckdb::CompressionType compression, irs::DistinctStats distinct) {
+  static irs::ColumnOptionsProvider NumberOptions(irs::DistinctStats distinct) {
     return [=](irs::field_id id) {
-      return id == kNumber ? irs::ColumnOptions{.compression = compression,
-                                                .distinct = distinct}
+      return id == kNumber ? irs::ColumnOptions{.distinct = distinct}
                            : irs::ColumnOptions{};
     };
   }
 
+  static uint64_t StoredNumbers(const irs::SegmentView& segment) {
+    return irs::StoredBytes(*segment.Column(kNumber));
+  }
+
   void ExpectCleanInputsCopied(irs::DistinctStats mode) {
-    constexpr auto kAuto = duckdb::CompressionType::COMPRESSION_AUTO;
-    constexpr auto kRaw = duckdb::CompressionType::COMPRESSION_UNCOMPRESSED;
-    _writer =
-      OpenWriter(_dir, WriterOptions(kRowGroup, NumberOptions(kAuto, mode)));
+    _writer = OpenWriter(_dir, WriterOptions(kRowGroup, NumberOptions(mode)));
     const auto clean_dir = MemoryDir();
-    _merge_columns = NumberOptions(kRaw, mode);
+    _merge_columns = NumberOptions(mode);
     const auto clean = MergeWritten(clean_dir);
     const auto bare_dir = MemoryDir();
-    _merge_columns = NumberOptions(kRaw, irs::DistinctStats::None);
+    _merge_columns = NumberOptions(irs::DistinctStats::None);
     const auto bare = MergeWritten(bare_dir);
     ASSERT_NE(nullptr, clean->Column(kNumber)->Distinct());
     ASSERT_EQ(nullptr, bare->Column(kNumber)->Distinct());
@@ -1532,7 +1528,13 @@ class SketchedCopyTest : public ColumnCopyTest {
     ASSERT_TRUE(fresh[0]->HasDeletes());
     ASSERT_NE(nullptr, fresh[0]->Column(kNumber)->Distinct());
     ASSERT_NE(nullptr, fresh[1]->Column(kNumber)->Distinct());
-    _merge_columns = NumberOptions(kAuto, mode);
+    _merge_columns = NumberOptions(mode);
+    const uint64_t cost =
+      StoredNumbers(*clean) / kCopyCostDivisor +
+      EncodeCost(
+        StoredNumbers(*fresh[0]) + StoredNumbers(*bare) +
+          StoredNumbers(*fresh[1]),
+        fresh[0]->LiveDocs() + bare->LiveDocs() + fresh[1]->LiveDocs());
     for (const size_t threads : {1, 8}) {
       SCOPED_TRACE(threads);
       const auto out = MemoryDir();
@@ -1541,14 +1543,11 @@ class SketchedCopyTest : public ColumnCopyTest {
         MergeSegments(out, {clean.get(), fresh[0], bare.get(), fresh[1]},
                       kRowGroup, threads, &units);
       ASSERT_NE(nullptr, merged);
-      EXPECT_EQ(1, UnitsOf(units, MergeUnitKind::Column, kNumber).size());
+      const auto encoded = UnitsOf(units, MergeUnitKind::Column, kNumber);
+      ASSERT_EQ(1, encoded.size());
+      EXPECT_EQ(cost, units[encoded.front()].cost);
       EXPECT_TRUE(UnitsOf(units, MergeUnitKind::ColumnCopy, kNumber).empty());
       EXPECT_TRUE(HoldsBlocksOf(*merged, *clean, kNumber));
-      uint64_t raw_rows = 0;
-      for (const auto& [rows, bytes, codec] : BlocksOf(*merged, kNumber)) {
-        raw_rows += codec == kRaw ? rows : 0;
-      }
-      EXPECT_EQ(clean->Docs(), raw_rows);
       const auto* distinct = merged->Column(kNumber)->Distinct();
       ASSERT_NE(nullptr, distinct);
       EXPECT_EQ(merged->Docs(), distinct->total_count.load());
@@ -1583,45 +1582,119 @@ TEST_F(SketchedCopyTest, SampledCountsCopyTheInputsTheyReuse) {
   ExpectCleanInputsCopied(irs::DistinctStats::Sampled);
 }
 
-TEST_F(ColumnCopyTest, SkippedValidityCopiesOnlyColumnsWithoutNulls) {
+TEST_F(ColumnCopyTest, SkippedValidityCopiesOnlyListsWithoutNulls) {
+  const auto ints = duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER);
+  const auto fill = [&](bool nulls) {
+    return [&, nulls](irs::SegmentWriter::Batch& doc, size_t row) {
+      FillRow(doc, row);
+      if (!nulls || row % 7 != 3) {
+        WriteValue(doc, kList, ints,
+                   duckdb::Value::LIST(
+                     duckdb::LogicalType::INTEGER,
+                     {duckdb::Value::INTEGER(static_cast<int32_t>(row % 5))}));
+      }
+    };
+  };
   const auto dir_a = MemoryDir();
   const auto dir_b = MemoryDir();
-  const auto a = MergeWritten(dir_a);
-  const auto b = MergeWritten(dir_b, FillRowWithNulls);
+  const auto a = MergeWritten(dir_a, fill(false));
+  const auto b = MergeWritten(dir_b, fill(true));
+  ASSERT_FALSE(a->Column(kList)->HasValidity());
+  ASSERT_TRUE(b->Column(kList)->HasValidity());
   _merge_columns = [](irs::field_id id) {
-    return irs::ColumnOptions{.skip_validity = id == kNumber};
+    return irs::ColumnOptions{.skip_validity = id == kList};
   };
   const auto out = MemoryDir();
   std::span<const irs::MergeUnit> units;
   const auto merged = MergeSegments(out, {a.get()}, kRowGroup, 1, &units);
   ASSERT_NE(nullptr, merged);
-  EXPECT_EQ(1, UnitsOf(units, MergeUnitKind::ColumnCopy, kNumber).size());
-  EXPECT_FALSE(merged->Column(kNumber)->HasValidity());
+  EXPECT_EQ(1, UnitsOf(units, MergeUnitKind::ColumnCopy, kList).size());
+  EXPECT_FALSE(merged->Column(kList)->HasValidity());
   EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
   const auto nulls = MemoryDir();
-  ASSERT_NE(nullptr, MergeSegments(nulls, {b.get()}, kRowGroup, 1, &units));
-  EXPECT_TRUE(UnitsOf(units, MergeUnitKind::ColumnCopy, kNumber).empty());
+  const auto encoded = MergeSegments(nulls, {b.get()}, kRowGroup, 1, &units);
+  ASSERT_NE(nullptr, encoded);
+  EXPECT_TRUE(UnitsOf(units, MergeUnitKind::ColumnCopy, kList).empty());
   EXPECT_EQ(1, UnitsOf(units, MergeUnitKind::ColumnCopy, kReal).size());
+  EXPECT_FALSE(encoded->Column(kList)->HasValidity());
+  const auto before = LiveValues(*b, kList);
+  const auto after = LiveValues(*encoded, kList);
+  ASSERT_EQ(before.size(), after.size());
+  for (size_t row = 0; row != before.size(); ++row) {
+    ASSERT_FALSE(after[row].IsNull()) << row;
+    ASSERT_TRUE(before[row].IsNull() || before[row] == after[row]) << row;
+  }
 }
 
-TEST_F(ColumnCopyTest, BlocksThatPointOutsideThemselvesAreReencoded) {
-  for (size_t s = 0; s != 2; ++s) {
-    AddSegment(kEligibleRows, [](auto& doc, size_t row) {
-      auto& cw = doc.Columns()->OpenColumn(
-        kText, duckdb::LogicalType::VARCHAR,
-        {.compression = duckdb::CompressionType::COMPRESSION_UNCOMPRESSED,
-         .codec_params = irs::ColCodecParams{.tier = irs::WriteTier::Flush}});
-      duckdb::Vector v{duckdb::LogicalType::VARCHAR, 1};
-      v.SetValue(0, duckdb::Value{std::string(row % 5 == 0 ? 5000 : 10, 'q')});
-      cw.Append(static_cast<uint32_t>(doc.DocId()), v, 1);
-    });
-  }
+TEST_F(ColumnCopyTest, ColumnsHoldingVariantsAreCopied) {
+  constexpr irs::field_id kVariant = kFirstColumn + 6;
+  constexpr irs::field_id kVariants = kFirstColumn + 7;
+  constexpr irs::field_id kBoxed = kFirstColumn + 8;
+  const auto variant = duckdb::LogicalType::VARIANT();
+  const auto variants_type = duckdb::LogicalType::LIST(variant);
+  const auto boxed_type = duckdb::LogicalType::STRUCT(
+    {{"n", duckdb::LogicalType::INTEGER}, {"any", variant}});
+  const auto any = [&](size_t row) {
+    const auto value = row % 3 == 0
+                         ? duckdb::Value::INTEGER(static_cast<int32_t>(row))
+                         : duckdb::Value::DOUBLE(RandomReal(row));
+    return value.DefaultCastAs(variant);
+  };
+  const auto fill = [&](irs::SegmentWriter::Batch& doc, size_t row) {
+    if (row % 7 != 2) {
+      WriteValue(doc, kVariant, variant, any(row));
+    }
+    std::vector<duckdb::Value> values;
+    for (size_t i = 0; i != row % 4; ++i) {
+      values.push_back(any(row + i));
+    }
+    WriteValue(doc, kVariants, variants_type,
+               duckdb::Value::LIST(variant, std::move(values)));
+    WriteValue(doc, kBoxed, boxed_type,
+               duckdb::Value::STRUCT(
+                 {{"n", duckdb::Value::INTEGER(static_cast<int32_t>(row % 9))},
+                  {"any", any(row + 1)}}));
+  };
+  const auto dir_a = MemoryDir();
+  const auto dir_b = MemoryDir();
+  const auto a = MergeWritten(dir_a, fill);
+  const auto b = MergeWritten(dir_b, fill);
   const auto out = MemoryDir();
   std::span<const irs::MergeUnit> units;
-  const auto merged = Merge(out, kRowGroup, 1, &units);
+  const auto merged =
+    MergeSegments(out, {a.get(), b.get()}, kRowGroup, 1, &units);
   ASSERT_NE(nullptr, merged);
-  EXPECT_TRUE(UnitsOf(units, MergeUnitKind::ColumnCopy, kText).empty());
   EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
+  for (const auto id : {kVariant, kVariants, kBoxed}) {
+    SCOPED_TRACE(id);
+    EXPECT_EQ(1, UnitsOf(units, MergeUnitKind::ColumnCopy, id).size());
+    ExpectGathersMatchScans(*merged, id);
+  }
+}
+
+TEST_F(ColumnCopyTest, LongTextsAreCopiedInEveryConfig) {
+  for (const auto compression : tests::kCompressions) {
+    SCOPED_TRACE(magic_enum::enum_name(compression.kind));
+    _dir = MemoryDir();
+    _merge_columns = Compressed(kText, compression);
+    _writer = OpenWriter(_dir, WriterOptions(kRowGroup, _merge_columns));
+    for (size_t s = 0; s != 2; ++s) {
+      AddSegment(kEligibleRows, [](auto& doc, size_t row) {
+        std::mt19937_64 rng{row};
+        WriteValue(doc, kText, duckdb::LogicalType::VARCHAR,
+                   duckdb::Value{RandomId(rng, row % 5 == 0 ? 5000 : 10)});
+      });
+    }
+    const auto out = MemoryDir();
+    std::span<const irs::MergeUnit> units;
+    const auto merged = Merge(out, kRowGroup, 1, &units);
+    ASSERT_NE(nullptr, merged);
+    EXPECT_EQ(1, UnitsOf(units, MergeUnitKind::ColumnCopy, kText).size());
+    auto expected = BlocksOf(*_inputs[0], kText);
+    absl::c_copy(BlocksOf(*_inputs[1], kText), std::back_inserter(expected));
+    EXPECT_EQ(expected, BlocksOf(*merged, kText));
+    EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
+  }
 }
 
 TEST_F(ColumnCopyTest, ABlockCopyStopsWithTheMerge) {
@@ -1657,54 +1730,87 @@ TEST_F(ColumnCopyTest, AnAbortedPlanStopsItsUnits) {
   }
 }
 
-TEST_F(ColumnCopyTest, CopiedTextKeepsItsTrainedDictionaries) {
+TEST_F(ColumnCopyTest, CopiedTextsBringTheirPoolsOnceEach) {
   const auto dir_a = MemoryDir();
   const auto dir_b = MemoryDir();
-  const auto a = TrainedSegment(dir_a);
-  const auto b = TrainedSegment(dir_b);
+  const auto a = PooledSegment(dir_a);
+  const auto b = PooledSegment(dir_b);
   const auto out = MemoryDir();
   std::span<const irs::MergeUnit> units;
   const auto merged =
-    MergeSegments(out, {a.get(), b.get()}, kTrainedRowGroup, 1, &units);
+    MergeSegments(out, {a.get(), b.get()}, kPooledRowGroup, 1, &units);
   ASSERT_NE(nullptr, merged);
   EXPECT_EQ(1, UnitsOf(units, MergeUnitKind::ColumnCopy, kText).size());
   EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
   auto expected = BlocksOf(*a, kText);
   std::ranges::copy(BlocksOf(*b, kText), std::back_inserter(expected));
   EXPECT_EQ(expected, BlocksOf(*merged, kText));
-  EXPECT_TRUE(
-    absl::c_linear_search(DictionariesByBlock(*merged, kText), "local"));
+  const auto pools = PoolsOf(*merged->Column(kText));
+  ASSERT_EQ(2, pools.size());
+  EXPECT_EQ(PoolsOf(*a->Column(kText)).front().second, pools.front().second);
+  EXPECT_EQ(PoolsOf(*b->Column(kText)).front().second, pools.back().second);
 }
 
-TEST_F(ColumnCopyTest, CopiedBlocksWithAndWithoutADictionaryStayAsTheyAre) {
+TEST_F(ColumnCopyTest, CopiedBlocksWithAndWithoutAPoolStayAsTheyAre) {
   const auto dir_a = MemoryDir();
   const auto dir_b = MemoryDir();
-  const auto a = TrainedSegment(dir_a, 70000);
-  AddSegment(35000, [](auto& doc, size_t row) {
+  const auto a = PooledSegment(dir_a, 70000);
+  AddSegment(65536, [](auto& doc, size_t row) {
     WriteValue(doc, kText, duckdb::LogicalType::VARCHAR,
                duckdb::Value{TemplatedLine(row)});
   });
   AddSegment(35000, [](auto& doc, size_t row) {
     WriteValue(doc, kText, duckdb::LogicalType::VARCHAR,
-               duckdb::Value{absl::StrCat("value-", row % 700)});
+               duckdb::Value{absl::StrCat("value-", row % 20)});
   });
-  const auto b = MergeSegments(dir_b, Fresh(2), kTrainedRowGroup);
-  const auto mixed = DictionariesByBlock(*b, kText);
-  ASSERT_TRUE(absl::c_linear_search(mixed, "local"))
-    << ::testing::PrintToString(mixed);
-  ASSERT_TRUE(absl::c_any_of(
-    mixed, [](const std::string& dictionary) { return dictionary != "local"; }))
-    << ::testing::PrintToString(mixed);
+  const auto b = MergeSegments(dir_b, Fresh(2), kPooledRowGroup);
+  const auto mixed = UsesAPool(*b->Column(kText));
+  ASSERT_TRUE(absl::c_linear_search(mixed, true));
+  ASSERT_TRUE(absl::c_linear_search(mixed, false));
   const auto out = MemoryDir();
   std::span<const irs::MergeUnit> units;
   const auto merged =
-    MergeSegments(out, {a.get(), b.get()}, kTrainedRowGroup, 1, &units);
+    MergeSegments(out, {a.get(), b.get()}, kPooledRowGroup, 1, &units);
   ASSERT_NE(nullptr, merged);
   EXPECT_EQ(1, UnitsOf(units, MergeUnitKind::ColumnCopy, kText).size());
   EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
-  auto expected = DictionariesByBlock(*a, kText);
+  auto expected = UsesAPool(*a->Column(kText));
   absl::c_copy(mixed, std::back_inserter(expected));
-  EXPECT_EQ(expected, DictionariesByBlock(*merged, kText));
+  EXPECT_EQ(expected, UsesAPool(*merged->Column(kText)));
+}
+
+TEST_F(ColumnCopyTest, SmallInputsWithPoolsOfTheirOwnShareOneAfterTheMerge) {
+  constexpr size_t kInputs = 6;
+  constexpr uint64_t kPhrases = 100;
+  const auto phrase = [](uint64_t i) {
+    std::mt19937_64 rng{i};
+    return RandomId(rng, 40);
+  };
+  FlushRowGroups(kRowGroup);
+  for (size_t s = 0; s != kInputs; ++s) {
+    AddSegment(8 * kRowGroup, [&](auto& doc, size_t row) {
+      std::mt19937_64 rng{row};
+      std::string text;
+      for (size_t i = 0; i != 3; ++i) {
+        text += phrase(rng() % kPhrases);
+      }
+      WriteValue(doc, kText, duckdb::LogicalType::VARCHAR, duckdb::Value{text});
+    });
+  }
+  const auto out = MemoryDir();
+  std::span<const irs::MergeUnit> units;
+  const auto merged = Merge(out, kRowGroup, 1, &units);
+  ASSERT_NE(nullptr, merged);
+  ASSERT_EQ(kInputs, _inputs.size());
+  uint64_t before = 0;
+  for (const auto* input : _inputs) {
+    ASSERT_EQ(1, PoolsOf(*input->Column(kText)).size());
+    before += CompressedBytes(*input->Column(kText));
+  }
+  EXPECT_TRUE(UnitsOf(units, MergeUnitKind::ColumnCopy, kText).empty());
+  EXPECT_EQ(1, PoolsOf(*merged->Column(kText)).size());
+  EXPECT_LT(CompressedBytes(*merged->Column(kText)), before);
+  EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
 }
 
 }  // namespace

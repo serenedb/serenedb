@@ -1,27 +1,15 @@
-# Regression: a full-segment columnstore scan that crosses an index-segment
-# boundary mid-vector must not crash.
-#
-# RunStreamingScan fills one STANDARD_VECTOR_SIZE (2048) output chunk. A bulk
-# (match-all) segment materializes its rows via a zero-copy SCAN_ENTIRE_VECTOR,
-# which rebases the output vector to an external buffer sized to what was
-# scanned. When a segment's live-doc count is not a multiple of 2048, the chunk
-# covering its tail zero-copies that tail, then -- before the fix -- packed the
-# next segment into the same chunk via Gather, writing past the external
-# buffer's capacity. SetChildCardinality then grew it to 2048 ->
-# "Vector::SetSize out of range". The fix emits a partial chunk at the segment
-# boundary for bulk scans instead of straddling.
-#
-# Two unmerged segments of 3000 docs each (3000 % 2048 = 952, not aligned) are
-# built with `compaction_interval = 0` so they are never consolidated into one.
-# `v` is forced UNCOMPRESSED so it takes the zero-copy FixedSizeScan path.
+# A full scan that crosses the end of a segment in the middle of a vector:
+# two segments of 3000 rows each (3000 % 2048 = 952, not aligned), which
+# `compaction_interval = 0` keeps apart. `r` is random over all of its type, so
+# it is stored without compression.
 
 hash-threshold 100
 
 statement ok
-CREATE TABLE t (pk INTEGER PRIMARY KEY, v BIGINT, txt VARCHAR) WITH (compaction_interval = 0);
+CREATE TABLE t (pk INTEGER PRIMARY KEY, v BIGINT, r BIGINT, txt VARCHAR) WITH (compaction_interval = 0);
 
 statement ok
-INSERT INTO t SELECT i, i, 'doc' || i::text FROM generate_series(1, 3000) i;
+INSERT INTO t SELECT i, i, (hash(i::BIGINT) >> 1)::BIGINT, 'doc' || i::text FROM generate_series(1, 3000) i;
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY straddle_dict AS
@@ -30,22 +18,37 @@ CREATE TEXT SEARCH DICTIONARY straddle_dict AS
 
 statement ok
 CREATE INDEX t_idx ON t USING inverted(txt straddle_dict)
-  INCLUDE (pk, v included (compression = 'uncompressed'));
+  INCLUDE (pk, v included (compression = 'compact'), r);
 
 statement ok
-INSERT INTO t SELECT i, i, 'doc' || i::text FROM generate_series(3001, 6000) i;
+INSERT INTO t SELECT i, i, (hash(i::BIGINT) >> 1)::BIGINT, 'doc' || i::text FROM generate_series(3001, 6000) i;
+
+statement ok
+VACUUM (FLUSH_TABLE) t;
+
+query
+SELECT DISTINCT compression FROM pragma_storage_info('t_idx') WHERE column_name = 'r';
+----
+compression
+Uncompressed
 
 statement ok
 SET disabled_optimizers = 'statistics_propagation';
 
 
-# Full-segment scan: materializes `v` across the first segment's 2048->3000 tail
-# and into the second segment.
+# Full scan across the first segment's 2048->3000 tail and into the second
+# segment.
 query
 SELECT count(*) AS n, sum(v) AS s, min(v) AS mn, max(v) AS mx FROM t_idx;
 ----
 n	s	mn	mx
 6000	18003000	1	6000
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE r = hash(pk::BIGINT) >> 1) AS stored FROM t_idx;
+----
+n	stored
+6000	6000
 
 # Per-row values straddling the boundary (rows 2999..3002) materialize intact.
 query
@@ -58,9 +61,9 @@ pk	v
 3002	3002
 
 
-# An index that names a codec writes all rows anew, so two segments merge into one
-# with a block for each: the rows of one vector come from blocks of different
-# compressions, some of which size the vector they fill.
+# An index that names another compression writes all rows anew, so two segments
+# merge into one with a block for each: the rows of one vector come from blocks
+# that are stored in different ways, some of which size the vector they fill.
 
 statement ok
 CREATE TABLE blocks (id INTEGER, dict TEXT, few TEXT, same TEXT, nothing TEXT, number BIGINT) WITH (compaction_interval = 0);
@@ -76,22 +79,22 @@ INSERT INTO blocks SELECT i, 'w' || (i % 5), 'w', 'w', NULL, 7 FROM generate_ser
 
 statement ok
 CREATE INDEX blocks_idx ON blocks USING inverted (id)
-  INCLUDE (id included (compression = 'bitpacking'), dict, few, same, nothing, number);
+  INCLUDE (id included (compression = 'compact'), dict, few, same, nothing, number);
 
 query
 SELECT row_group_id, column_name, start, count, compression FROM pragma_storage_info('blocks_idx')
-WHERE column_name <> 'id' AND segment_type <> 'VALIDITY' ORDER BY ALL;
+WHERE column_name <> 'id' ORDER BY ALL;
 ----
 row_group_id	column_name	start	count	compression
-0	dict	0	60	FSST
-0	dict	60	360	DICT_LZ4
-0	few	0	60	DICT_LZ4
+0	dict	0	60	Texts
+0	dict	60	360	Texts
+0	few	0	60	Texts
 0	few	60	360	Constant
-0	nothing	0	60	FSST
+0	nothing	0	60	Texts
 0	nothing	60	360	Constant
-0	number	0	60	BitPacking
+0	number	0	60	Numbers
 0	number	60	360	Constant
-0	same	0	60	FSST
+0	same	0	60	Texts
 0	same	60	360	Constant
 
 query

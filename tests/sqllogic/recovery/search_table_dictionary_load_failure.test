@@ -5,7 +5,7 @@ RESET GLOBAL sdb_faults;
 
 
 statement ok
-CREATE TABLE dlf (id INT PRIMARY KEY, body TEXT USING COMPRESSION dict_zstd)
+CREATE TABLE dlf (id INT PRIMARY KEY, body TEXT USING COMPRESSION compact)
   WITH (compaction_interval = 0,
         row_group_size = 8192);
 

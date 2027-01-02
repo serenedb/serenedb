@@ -62,8 +62,7 @@ class FullScanner {
               std::span<const irs::ColFilterSpec> filters,
               std::span<const MultiColumnCheck> multi,
               duckdb::ClientContext* context, irs::ColFilterStateCache& states,
-              bool share_payloads, double read_share = 0,
-              std::vector<irs::codecs::CodesPlace>* unread_codes = nullptr,
+              bool share_payloads, double read_share = 0, bool distinct = false,
               WindowPause pause = {});
   ~FullScanner();
 
@@ -77,14 +76,26 @@ class FullScanner {
   // segment out of row order).
   uint64_t ScannedEnd() const noexcept { return _scanned_end; }
 
+  void TakeAnyOrder() noexcept;
+
   double ReadShare() const noexcept { return irs::LargestReadShare(_bound); }
 
   // Zonemap skip for the bulk loop: no row before the returned end can pass
   // the pushed filters (0 = no skip), so the caller jumps the scan cursor.
   uint64_t DeadUntil(uint64_t row) {
-    const auto dead_end = _filters.Empty() ? 0 : _filters.DeadUntil(row);
-    return _multi.empty() ? dead_end : std::max(dead_end, MultiDeadUntil(row));
+    if (row >= _live_end) {
+      _live_end = std::numeric_limits<uint64_t>::max();
+    }
+    auto dead_end = _filters.Empty() ? 0 : _filters.DeadUntil(row);
+    if (!_multi.empty()) {
+      dead_end = std::max(dead_end, MultiDeadUntil(row));
+    }
+    return dead_end > row || _filters.Empty() || DistinctIsDue(row)
+             ? dead_end
+             : NextLive(row);
   }
+
+  uint64_t LiveEnd() const noexcept { return _live_end; }
 
   duckdb::idx_t Filter(uint64_t start_row, duckdb::idx_t count,
                        duckdb::DataChunk& output,
@@ -97,6 +108,8 @@ class FullScanner {
                      duckdb::DataChunk& output,
                      const duckdb::SelectionVector* live = nullptr,
                      duckdb::idx_t live_count = 0);
+
+  bool RowsInPlace() const noexcept { return _in_place; }
 
   const duckdb::SelectionVector* Selection() const noexcept {
     return _selection;
@@ -116,6 +129,7 @@ class FullScanner {
 
   void FillAbsent(duckdb::DataChunk& output) const;
   uint64_t MultiDeadUntil(uint64_t row);
+  uint64_t NextLive(uint64_t row);
 
   struct MultiFilter {
     const duckdb::MultiColumnChecker* checker;
@@ -145,6 +159,8 @@ class FullScanner {
   duckdb::SelectionVector _sel;
   const duckdb::SelectionVector* _selection = nullptr;
   uint64_t _scanned_end = 0;
+  uint64_t _live_end = std::numeric_limits<uint64_t>::max();
+  bool _in_place = true;
   std::unique_ptr<Distinct> _distinct;
   uint64_t _distinct_from = std::numeric_limits<uint64_t>::max();
 };

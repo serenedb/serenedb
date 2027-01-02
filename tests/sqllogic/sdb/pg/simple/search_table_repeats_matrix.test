@@ -1,4 +1,4 @@
-# description: every codec for numbers and texts gives a scan for different values what the same rows without compression give: 18 lists of columns by 16 filters, their ends, and the first 40 of some, without changes, with updated rows, and with updated and deleted ones
+# description: a scan for different values gives what a scan of every row gives, for both choices of compression: 18 lists of columns by 16 filters, their ends, and the first 40 of some, without changes, with updated rows, and with updated and deleted ones
 
 control substitution on
 
@@ -6,18 +6,18 @@ statement ok
 SET threads = 1
 
 statement ok
-CREATE TABLE rep_matrix_seen (stored TEXT, codec TEXT, change TEXT, filter TEXT, part TEXT, n BIGINT, h UBIGINT)
+CREATE TABLE rep_matrix_seen (stored TEXT, kind TEXT, change TEXT, filter TEXT, part TEXT, n BIGINT, h UBIGINT)
 
 foreach change none updated both
 
 statement ok
 CREATE TABLE rep_matrix_plain (
-  id INTEGER, x INTEGER USING COMPRESSION uncompressed, n BIGINT USING COMPRESSION uncompressed,
-  o INTEGER USING COMPRESSION uncompressed, t TEXT USING COMPRESSION uncompressed, s TEXT USING COMPRESSION uncompressed,
-  q INTEGER USING COMPRESSION uncompressed
-) WITH (compaction_interval = 0, row_group_size = 8192)
+  id INTEGER, x INTEGER, n BIGINT,
+  o INTEGER, t TEXT, s TEXT,
+  q INTEGER
+) WITH (compression = 'compact', compaction_interval = 0, row_group_size = 8192)
 
-foreach table,int rep_matrix_plain,none
+foreach table,kind,sample rep_matrix_plain,none,TABLESAMPLE/**/SYSTEM(100)
 
 statement count 24576
 INSERT INTO ${table}
@@ -44,42 +44,42 @@ UPDATE ${table} SET x = 5, n = -7, o = 77, s = NULL WHERE '${change}' <> 'none' 
 foreach filter,rows all,TRUE x,x%7<>3 few_x,x>690 null_n,(n)ISNULL n,n>200000000 t,t<>'' s,(s)LIKE'%7%' length_t,octet_length(t)>12 o,o%5=2 few_o,o=31 id,id%3=1 one_id,id=9001 fails,1000//q>30 three,((x%5)<>1)AND(o<40)AND(t<>'') null_and_id,((n)ISNULL)AND(id%5<>1) fails_too,(o<40)AND(1000//q>30)
 
 statement ok
-INSERT INTO rep_matrix_seen SELECT '${table}', '${int}', '${change}', '${filter}', * FROM (
-SELECT 'x' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT x AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'n' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT n AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 't' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT t AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 's' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT s AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'octet_length(t)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT octet_length(t) AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'length(t)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT length(t) AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'left(t, 3)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT left(t, 3) AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 't <> ''''' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT t <> '' AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'octet_length(s)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT octet_length(s) AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'length(s)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT length(s) AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'left(s, 3)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT left(s, 3) AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 's <> ''''' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT s <> '' AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'x, o', count(*), bit_xor(hash(a, b)) FROM (SELECT DISTINCT x AS a, o AS b FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'n, o', count(*), bit_xor(hash(a, b)) FROM (SELECT DISTINCT n AS a, o AS b FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'x, n, q', count(*), bit_xor(hash(a, b, c)) FROM (SELECT DISTINCT x AS a, n AS b, q AS c FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 's, o', count(*), bit_xor(hash(a, b)) FROM (SELECT DISTINCT s AS a, o AS b FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'octet_length(s), o', count(*), bit_xor(hash(a, b)) FROM (SELECT DISTINCT octet_length(s) AS a, o AS b FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'left(t, 3), x', count(*), bit_xor(hash(a, b)) FROM (SELECT DISTINCT left(t, 3) AS a, x AS b FROM ${table} WHERE ${rows}) q
+INSERT INTO rep_matrix_seen SELECT '${table}', '${kind}', '${change}', '${filter}', * FROM (
+SELECT 'x' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT x AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'n' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT n AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 't' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT t AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 's' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT s AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'octet_length(t)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT octet_length(t) AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'length(t)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT length(t) AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'left(t, 3)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT left(t, 3) AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 't <> ''''' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT t <> '' AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'octet_length(s)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT octet_length(s) AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'length(s)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT length(s) AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'left(s, 3)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT left(s, 3) AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 's <> ''''' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT s <> '' AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'x, o', count(*), bit_xor(hash(a, b)) FROM (SELECT DISTINCT x AS a, o AS b FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'n, o', count(*), bit_xor(hash(a, b)) FROM (SELECT DISTINCT n AS a, o AS b FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'x, n, q', count(*), bit_xor(hash(a, b, c)) FROM (SELECT DISTINCT x AS a, n AS b, q AS c FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 's, o', count(*), bit_xor(hash(a, b)) FROM (SELECT DISTINCT s AS a, o AS b FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'octet_length(s), o', count(*), bit_xor(hash(a, b)) FROM (SELECT DISTINCT octet_length(s) AS a, o AS b FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'left(t, 3), x', count(*), bit_xor(hash(a, b)) FROM (SELECT DISTINCT left(t, 3) AS a, x AS b FROM ${table} ${sample} WHERE ${rows}) q
 ) q
 
 statement ok
-INSERT INTO rep_matrix_seen SELECT '${table}', '${int}', '${change}', '${filter}', * FROM (
-SELECT 'ends of x' AS part, NULL AS n, hash(min(x), max(x)) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of n' AS part, NULL AS n, hash(min(n), max(n)) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of t' AS part, NULL AS n, hash(min(t), max(t)) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of s' AS part, NULL AS n, hash(min(s), max(s)) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of octet_length(t)' AS part, NULL AS n, hash(min(octet_length(t)), max(octet_length(t))) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of length(t)' AS part, NULL AS n, hash(min(length(t)), max(length(t))) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of left(t, 3)' AS part, NULL AS n, hash(min(left(t, 3)), max(left(t, 3))) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of t <> ''''' AS part, NULL AS n, hash(min(t <> ''), max(t <> '')) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of octet_length(s)' AS part, NULL AS n, hash(min(octet_length(s)), max(octet_length(s))) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of length(s)' AS part, NULL AS n, hash(min(length(s)), max(length(s))) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of left(s, 3)' AS part, NULL AS n, hash(min(left(s, 3)), max(left(s, 3))) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of s <> ''''' AS part, NULL AS n, hash(min(s <> ''), max(s <> '')) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of x and o', NULL, hash(min(x), max(o)) FROM ${table} WHERE ${rows}
+INSERT INTO rep_matrix_seen SELECT '${table}', '${kind}', '${change}', '${filter}', * FROM (
+SELECT 'ends of x' AS part, NULL AS n, hash(min(x), max(x)) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of n' AS part, NULL AS n, hash(min(n), max(n)) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of t' AS part, NULL AS n, hash(min(t), max(t)) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of s' AS part, NULL AS n, hash(min(s), max(s)) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of octet_length(t)' AS part, NULL AS n, hash(min(octet_length(t)), max(octet_length(t))) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of length(t)' AS part, NULL AS n, hash(min(length(t)), max(length(t))) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of left(t, 3)' AS part, NULL AS n, hash(min(left(t, 3)), max(left(t, 3))) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of t <> ''''' AS part, NULL AS n, hash(min(t <> ''), max(t <> '')) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of octet_length(s)' AS part, NULL AS n, hash(min(octet_length(s)), max(octet_length(s))) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of length(s)' AS part, NULL AS n, hash(min(length(s)), max(length(s))) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of left(s, 3)' AS part, NULL AS n, hash(min(left(s, 3)), max(left(s, 3))) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of s <> ''''' AS part, NULL AS n, hash(min(s <> ''), max(s <> '')) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of x and o', NULL, hash(min(x), max(o)) FROM ${table} ${sample} WHERE ${rows}
 ) q
 
 endloop
@@ -87,34 +87,34 @@ endloop
 foreach filter,rows all,TRUE x,x%7<>3 s,(s)LIKE'%7%' fails,1000//q>30
 
 statement ok
-INSERT INTO rep_matrix_seen SELECT '${table}', '${int}', '${change}', '${filter}', * FROM (
-SELECT 'first of x' AS part, (SELECT count(*) FROM (SELECT DISTINCT x FROM ${table} WHERE ${rows} LIMIT 40) q) AS n,
-  (SELECT count(*) FROM ((SELECT DISTINCT x FROM ${table} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT x FROM rep_matrix_plain WHERE ${rows}) q) AS h
-UNION ALL SELECT 'first of n' AS part, (SELECT count(*) FROM (SELECT DISTINCT n FROM ${table} WHERE ${rows} LIMIT 40) q) AS n,
-  (SELECT count(*) FROM ((SELECT DISTINCT n FROM ${table} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT n FROM rep_matrix_plain WHERE ${rows}) q) AS h
-UNION ALL SELECT 'first of t' AS part, (SELECT count(*) FROM (SELECT DISTINCT t FROM ${table} WHERE ${rows} LIMIT 40) q) AS n,
-  (SELECT count(*) FROM ((SELECT DISTINCT t FROM ${table} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT t FROM rep_matrix_plain WHERE ${rows}) q) AS h
-UNION ALL SELECT 'first of s' AS part, (SELECT count(*) FROM (SELECT DISTINCT s FROM ${table} WHERE ${rows} LIMIT 40) q) AS n,
-  (SELECT count(*) FROM ((SELECT DISTINCT s FROM ${table} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT s FROM rep_matrix_plain WHERE ${rows}) q) AS h
-UNION ALL SELECT 'first of octet_length(s)' AS part, (SELECT count(*) FROM (SELECT DISTINCT octet_length(s) FROM ${table} WHERE ${rows} LIMIT 40) q) AS n,
-  (SELECT count(*) FROM ((SELECT DISTINCT octet_length(s) FROM ${table} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT octet_length(s) FROM rep_matrix_plain WHERE ${rows}) q) AS h
-UNION ALL SELECT 'first of left(t, 3)' AS part, (SELECT count(*) FROM (SELECT DISTINCT left(t, 3) FROM ${table} WHERE ${rows} LIMIT 40) q) AS n,
-  (SELECT count(*) FROM ((SELECT DISTINCT left(t, 3) FROM ${table} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT left(t, 3) FROM rep_matrix_plain WHERE ${rows}) q) AS h
-UNION ALL SELECT 'first of x and o', (SELECT count(*) FROM (SELECT DISTINCT x, o FROM ${table} WHERE ${rows} LIMIT 40) q),
-  (SELECT count(*) FROM ((SELECT DISTINCT x, o FROM ${table} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT x, o FROM rep_matrix_plain WHERE ${rows}) q)
+INSERT INTO rep_matrix_seen SELECT '${table}', '${kind}', '${change}', '${filter}', * FROM (
+SELECT 'first of x' AS part, (SELECT count(*) FROM (SELECT DISTINCT x FROM ${table} ${sample} WHERE ${rows} LIMIT 40) q) AS n,
+  (SELECT count(*) FROM ((SELECT DISTINCT x FROM ${table} ${sample} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT x FROM rep_matrix_plain TABLESAMPLE SYSTEM (100) WHERE ${rows}) q) AS h
+UNION ALL SELECT 'first of n' AS part, (SELECT count(*) FROM (SELECT DISTINCT n FROM ${table} ${sample} WHERE ${rows} LIMIT 40) q) AS n,
+  (SELECT count(*) FROM ((SELECT DISTINCT n FROM ${table} ${sample} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT n FROM rep_matrix_plain TABLESAMPLE SYSTEM (100) WHERE ${rows}) q) AS h
+UNION ALL SELECT 'first of t' AS part, (SELECT count(*) FROM (SELECT DISTINCT t FROM ${table} ${sample} WHERE ${rows} LIMIT 40) q) AS n,
+  (SELECT count(*) FROM ((SELECT DISTINCT t FROM ${table} ${sample} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT t FROM rep_matrix_plain TABLESAMPLE SYSTEM (100) WHERE ${rows}) q) AS h
+UNION ALL SELECT 'first of s' AS part, (SELECT count(*) FROM (SELECT DISTINCT s FROM ${table} ${sample} WHERE ${rows} LIMIT 40) q) AS n,
+  (SELECT count(*) FROM ((SELECT DISTINCT s FROM ${table} ${sample} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT s FROM rep_matrix_plain TABLESAMPLE SYSTEM (100) WHERE ${rows}) q) AS h
+UNION ALL SELECT 'first of octet_length(s)' AS part, (SELECT count(*) FROM (SELECT DISTINCT octet_length(s) FROM ${table} ${sample} WHERE ${rows} LIMIT 40) q) AS n,
+  (SELECT count(*) FROM ((SELECT DISTINCT octet_length(s) FROM ${table} ${sample} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT octet_length(s) FROM rep_matrix_plain TABLESAMPLE SYSTEM (100) WHERE ${rows}) q) AS h
+UNION ALL SELECT 'first of left(t, 3)' AS part, (SELECT count(*) FROM (SELECT DISTINCT left(t, 3) FROM ${table} ${sample} WHERE ${rows} LIMIT 40) q) AS n,
+  (SELECT count(*) FROM ((SELECT DISTINCT left(t, 3) FROM ${table} ${sample} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT left(t, 3) FROM rep_matrix_plain TABLESAMPLE SYSTEM (100) WHERE ${rows}) q) AS h
+UNION ALL SELECT 'first of x and o', (SELECT count(*) FROM (SELECT DISTINCT x, o FROM ${table} ${sample} WHERE ${rows} LIMIT 40) q),
+  (SELECT count(*) FROM ((SELECT DISTINCT x, o FROM ${table} ${sample} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT x, o FROM rep_matrix_plain TABLESAMPLE SYSTEM (100) WHERE ${rows}) q)
 ) q
 
 endloop
 
 endloop
 
-foreach table,int,big,key,text,short rep_matrix,rle,rle_lz4,rle_zstd,dict_fsst,dict_fsst12 rep_matrix,dict,dict_lz4,dict_zstd,dict_onpair,dict_lz4 rep_matrix,rle_zstd,rle,dict,dict_fsst_plus,dict_zstd
+foreach table,kind,sample rep_matrix,default,/**/ rep_matrix,compact,/**/
 
 statement ok
 CREATE TABLE rep_matrix (
-  id INTEGER, x INTEGER USING COMPRESSION ${int}, n BIGINT USING COMPRESSION ${big}, o INTEGER USING COMPRESSION rle,
-  t TEXT USING COMPRESSION ${text}, s TEXT USING COMPRESSION ${short}, q INTEGER USING COMPRESSION ${key}
-) WITH (compaction_interval = 0, row_group_size = 8192)
+  id INTEGER, x INTEGER, n BIGINT, o INTEGER,
+  t TEXT, s TEXT, q INTEGER
+) WITH (compression = '${kind}', compaction_interval = 0, row_group_size = 8192)
 
 statement count 24576
 INSERT INTO ${table}
@@ -138,57 +138,45 @@ UPDATE ${table} SET x = -1, n = NULL, t = 'another text', s = '' WHERE '${change
 statement ok
 UPDATE ${table} SET x = 5, n = -7, o = 77, s = NULL WHERE '${change}' <> 'none' AND id BETWEEN 9000 AND 9040
 
-query
-SELECT column_name AS c, string_agg(DISTINCT lower(compression), ',') = CASE column_name
-  WHEN 'x' THEN '${int}' WHEN 'n' THEN '${big}' WHEN 'q' THEN '${key}' WHEN 't' THEN '${text}' ELSE '${short}' END AS as_asked
-FROM pragma_storage_info('rep_matrix') WHERE segment_type <> 'VALIDITY' AND column_name IN ('x', 'n', 'q', 't', 's') GROUP BY 1 ORDER BY 1
-----
-c	as_asked
-n	t
-q	t
-s	t
-t	t
-x	t
-
 foreach filter,rows all,TRUE x,x%7<>3 few_x,x>690 null_n,(n)ISNULL n,n>200000000 t,t<>'' s,(s)LIKE'%7%' length_t,octet_length(t)>12 o,o%5=2 few_o,o=31 id,id%3=1 one_id,id=9001 fails,1000//q>30 three,((x%5)<>1)AND(o<40)AND(t<>'') null_and_id,((n)ISNULL)AND(id%5<>1) fails_too,(o<40)AND(1000//q>30)
 
 statement ok
-INSERT INTO rep_matrix_seen SELECT '${table}', '${int}', '${change}', '${filter}', * FROM (
-SELECT 'x' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT x AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'n' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT n AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 't' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT t AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 's' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT s AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'octet_length(t)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT octet_length(t) AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'length(t)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT length(t) AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'left(t, 3)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT left(t, 3) AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 't <> ''''' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT t <> '' AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'octet_length(s)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT octet_length(s) AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'length(s)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT length(s) AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'left(s, 3)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT left(s, 3) AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 's <> ''''' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT s <> '' AS v FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'x, o', count(*), bit_xor(hash(a, b)) FROM (SELECT DISTINCT x AS a, o AS b FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'n, o', count(*), bit_xor(hash(a, b)) FROM (SELECT DISTINCT n AS a, o AS b FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'x, n, q', count(*), bit_xor(hash(a, b, c)) FROM (SELECT DISTINCT x AS a, n AS b, q AS c FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 's, o', count(*), bit_xor(hash(a, b)) FROM (SELECT DISTINCT s AS a, o AS b FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'octet_length(s), o', count(*), bit_xor(hash(a, b)) FROM (SELECT DISTINCT octet_length(s) AS a, o AS b FROM ${table} WHERE ${rows}) q
-UNION ALL SELECT 'left(t, 3), x', count(*), bit_xor(hash(a, b)) FROM (SELECT DISTINCT left(t, 3) AS a, x AS b FROM ${table} WHERE ${rows}) q
+INSERT INTO rep_matrix_seen SELECT '${table}', '${kind}', '${change}', '${filter}', * FROM (
+SELECT 'x' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT x AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'n' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT n AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 't' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT t AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 's' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT s AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'octet_length(t)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT octet_length(t) AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'length(t)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT length(t) AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'left(t, 3)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT left(t, 3) AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 't <> ''''' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT t <> '' AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'octet_length(s)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT octet_length(s) AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'length(s)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT length(s) AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'left(s, 3)' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT left(s, 3) AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 's <> ''''' AS part, count(*) AS n, bit_xor(hash(v)) AS h FROM (SELECT DISTINCT s <> '' AS v FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'x, o', count(*), bit_xor(hash(a, b)) FROM (SELECT DISTINCT x AS a, o AS b FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'n, o', count(*), bit_xor(hash(a, b)) FROM (SELECT DISTINCT n AS a, o AS b FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'x, n, q', count(*), bit_xor(hash(a, b, c)) FROM (SELECT DISTINCT x AS a, n AS b, q AS c FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 's, o', count(*), bit_xor(hash(a, b)) FROM (SELECT DISTINCT s AS a, o AS b FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'octet_length(s), o', count(*), bit_xor(hash(a, b)) FROM (SELECT DISTINCT octet_length(s) AS a, o AS b FROM ${table} ${sample} WHERE ${rows}) q
+UNION ALL SELECT 'left(t, 3), x', count(*), bit_xor(hash(a, b)) FROM (SELECT DISTINCT left(t, 3) AS a, x AS b FROM ${table} ${sample} WHERE ${rows}) q
 ) q
 
 statement ok
-INSERT INTO rep_matrix_seen SELECT '${table}', '${int}', '${change}', '${filter}', * FROM (
-SELECT 'ends of x' AS part, NULL AS n, hash(min(x), max(x)) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of n' AS part, NULL AS n, hash(min(n), max(n)) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of t' AS part, NULL AS n, hash(min(t), max(t)) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of s' AS part, NULL AS n, hash(min(s), max(s)) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of octet_length(t)' AS part, NULL AS n, hash(min(octet_length(t)), max(octet_length(t))) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of length(t)' AS part, NULL AS n, hash(min(length(t)), max(length(t))) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of left(t, 3)' AS part, NULL AS n, hash(min(left(t, 3)), max(left(t, 3))) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of t <> ''''' AS part, NULL AS n, hash(min(t <> ''), max(t <> '')) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of octet_length(s)' AS part, NULL AS n, hash(min(octet_length(s)), max(octet_length(s))) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of length(s)' AS part, NULL AS n, hash(min(length(s)), max(length(s))) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of left(s, 3)' AS part, NULL AS n, hash(min(left(s, 3)), max(left(s, 3))) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of s <> ''''' AS part, NULL AS n, hash(min(s <> ''), max(s <> '')) AS h FROM ${table} WHERE ${rows}
-UNION ALL SELECT 'ends of x and o', NULL, hash(min(x), max(o)) FROM ${table} WHERE ${rows}
+INSERT INTO rep_matrix_seen SELECT '${table}', '${kind}', '${change}', '${filter}', * FROM (
+SELECT 'ends of x' AS part, NULL AS n, hash(min(x), max(x)) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of n' AS part, NULL AS n, hash(min(n), max(n)) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of t' AS part, NULL AS n, hash(min(t), max(t)) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of s' AS part, NULL AS n, hash(min(s), max(s)) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of octet_length(t)' AS part, NULL AS n, hash(min(octet_length(t)), max(octet_length(t))) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of length(t)' AS part, NULL AS n, hash(min(length(t)), max(length(t))) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of left(t, 3)' AS part, NULL AS n, hash(min(left(t, 3)), max(left(t, 3))) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of t <> ''''' AS part, NULL AS n, hash(min(t <> ''), max(t <> '')) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of octet_length(s)' AS part, NULL AS n, hash(min(octet_length(s)), max(octet_length(s))) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of length(s)' AS part, NULL AS n, hash(min(length(s)), max(length(s))) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of left(s, 3)' AS part, NULL AS n, hash(min(left(s, 3)), max(left(s, 3))) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of s <> ''''' AS part, NULL AS n, hash(min(s <> ''), max(s <> '')) AS h FROM ${table} ${sample} WHERE ${rows}
+UNION ALL SELECT 'ends of x and o', NULL, hash(min(x), max(o)) FROM ${table} ${sample} WHERE ${rows}
 ) q
 
 endloop
@@ -196,21 +184,21 @@ endloop
 foreach filter,rows all,TRUE x,x%7<>3 s,(s)LIKE'%7%' fails,1000//q>30
 
 statement ok
-INSERT INTO rep_matrix_seen SELECT '${table}', '${int}', '${change}', '${filter}', * FROM (
-SELECT 'first of x' AS part, (SELECT count(*) FROM (SELECT DISTINCT x FROM ${table} WHERE ${rows} LIMIT 40) q) AS n,
-  (SELECT count(*) FROM ((SELECT DISTINCT x FROM ${table} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT x FROM rep_matrix_plain WHERE ${rows}) q) AS h
-UNION ALL SELECT 'first of n' AS part, (SELECT count(*) FROM (SELECT DISTINCT n FROM ${table} WHERE ${rows} LIMIT 40) q) AS n,
-  (SELECT count(*) FROM ((SELECT DISTINCT n FROM ${table} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT n FROM rep_matrix_plain WHERE ${rows}) q) AS h
-UNION ALL SELECT 'first of t' AS part, (SELECT count(*) FROM (SELECT DISTINCT t FROM ${table} WHERE ${rows} LIMIT 40) q) AS n,
-  (SELECT count(*) FROM ((SELECT DISTINCT t FROM ${table} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT t FROM rep_matrix_plain WHERE ${rows}) q) AS h
-UNION ALL SELECT 'first of s' AS part, (SELECT count(*) FROM (SELECT DISTINCT s FROM ${table} WHERE ${rows} LIMIT 40) q) AS n,
-  (SELECT count(*) FROM ((SELECT DISTINCT s FROM ${table} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT s FROM rep_matrix_plain WHERE ${rows}) q) AS h
-UNION ALL SELECT 'first of octet_length(s)' AS part, (SELECT count(*) FROM (SELECT DISTINCT octet_length(s) FROM ${table} WHERE ${rows} LIMIT 40) q) AS n,
-  (SELECT count(*) FROM ((SELECT DISTINCT octet_length(s) FROM ${table} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT octet_length(s) FROM rep_matrix_plain WHERE ${rows}) q) AS h
-UNION ALL SELECT 'first of left(t, 3)' AS part, (SELECT count(*) FROM (SELECT DISTINCT left(t, 3) FROM ${table} WHERE ${rows} LIMIT 40) q) AS n,
-  (SELECT count(*) FROM ((SELECT DISTINCT left(t, 3) FROM ${table} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT left(t, 3) FROM rep_matrix_plain WHERE ${rows}) q) AS h
-UNION ALL SELECT 'first of x and o', (SELECT count(*) FROM (SELECT DISTINCT x, o FROM ${table} WHERE ${rows} LIMIT 40) q),
-  (SELECT count(*) FROM ((SELECT DISTINCT x, o FROM ${table} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT x, o FROM rep_matrix_plain WHERE ${rows}) q)
+INSERT INTO rep_matrix_seen SELECT '${table}', '${kind}', '${change}', '${filter}', * FROM (
+SELECT 'first of x' AS part, (SELECT count(*) FROM (SELECT DISTINCT x FROM ${table} ${sample} WHERE ${rows} LIMIT 40) q) AS n,
+  (SELECT count(*) FROM ((SELECT DISTINCT x FROM ${table} ${sample} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT x FROM rep_matrix_plain TABLESAMPLE SYSTEM (100) WHERE ${rows}) q) AS h
+UNION ALL SELECT 'first of n' AS part, (SELECT count(*) FROM (SELECT DISTINCT n FROM ${table} ${sample} WHERE ${rows} LIMIT 40) q) AS n,
+  (SELECT count(*) FROM ((SELECT DISTINCT n FROM ${table} ${sample} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT n FROM rep_matrix_plain TABLESAMPLE SYSTEM (100) WHERE ${rows}) q) AS h
+UNION ALL SELECT 'first of t' AS part, (SELECT count(*) FROM (SELECT DISTINCT t FROM ${table} ${sample} WHERE ${rows} LIMIT 40) q) AS n,
+  (SELECT count(*) FROM ((SELECT DISTINCT t FROM ${table} ${sample} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT t FROM rep_matrix_plain TABLESAMPLE SYSTEM (100) WHERE ${rows}) q) AS h
+UNION ALL SELECT 'first of s' AS part, (SELECT count(*) FROM (SELECT DISTINCT s FROM ${table} ${sample} WHERE ${rows} LIMIT 40) q) AS n,
+  (SELECT count(*) FROM ((SELECT DISTINCT s FROM ${table} ${sample} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT s FROM rep_matrix_plain TABLESAMPLE SYSTEM (100) WHERE ${rows}) q) AS h
+UNION ALL SELECT 'first of octet_length(s)' AS part, (SELECT count(*) FROM (SELECT DISTINCT octet_length(s) FROM ${table} ${sample} WHERE ${rows} LIMIT 40) q) AS n,
+  (SELECT count(*) FROM ((SELECT DISTINCT octet_length(s) FROM ${table} ${sample} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT octet_length(s) FROM rep_matrix_plain TABLESAMPLE SYSTEM (100) WHERE ${rows}) q) AS h
+UNION ALL SELECT 'first of left(t, 3)' AS part, (SELECT count(*) FROM (SELECT DISTINCT left(t, 3) FROM ${table} ${sample} WHERE ${rows} LIMIT 40) q) AS n,
+  (SELECT count(*) FROM ((SELECT DISTINCT left(t, 3) FROM ${table} ${sample} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT left(t, 3) FROM rep_matrix_plain TABLESAMPLE SYSTEM (100) WHERE ${rows}) q) AS h
+UNION ALL SELECT 'first of x and o', (SELECT count(*) FROM (SELECT DISTINCT x, o FROM ${table} ${sample} WHERE ${rows} LIMIT 40) q),
+  (SELECT count(*) FROM ((SELECT DISTINCT x, o FROM ${table} ${sample} WHERE ${rows} LIMIT 40) EXCEPT ALL SELECT DISTINCT x, o FROM rep_matrix_plain TABLESAMPLE SYSTEM (100) WHERE ${rows}) q)
 ) q
 
 endloop
@@ -226,14 +214,14 @@ DROP TABLE rep_matrix_plain
 endloop
 
 query
-SELECT count(*) AS compared, count(*) FILTER (WHERE differs) AS different, min(concat_ws(' ', codec, change, filter, part)) FILTER (WHERE differs) AS one_of_them
+SELECT count(*) AS compared, count(*) FILTER (WHERE differs) AS different, min(concat_ws(' ', kind, change, filter, part)) FILTER (WHERE differs) AS one_of_them
 FROM (
   SELECT c.*, (c.n, c.h) IS DISTINCT FROM (p.n, p.h) AS differs
   FROM rep_matrix_seen c JOIN rep_matrix_seen p USING (change, filter, part) WHERE c.stored = 'rep_matrix' AND p.stored = 'rep_matrix_plain'
 ) q
 ----
 compared	different	one_of_them
-4716	0	NULL
+3144	0	NULL
 
 statement ok
 DROP TABLE rep_matrix_seen

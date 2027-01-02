@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 
 #include <magic_enum/magic_enum.hpp>
+#include <type_traits>
 
 #include "iresearch/types/comparison_axis.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
@@ -25,6 +26,7 @@
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/execution/collection/tuple_data_collection.hpp"
+#include "server/execution/prefetch_text.hpp"
 
 namespace duckdb {
 
@@ -59,6 +61,17 @@ static idx_t TemplatedMatchLoop(const TupleDataVectorFormat& lhs_format,
 
     const auto lhs_idx = lhs_sel.get_index(idx);
     const auto& rhs_location = rhs_locations[idx];
+
+    if constexpr (std::is_same_v<T, string_t>) {
+      if (i + kTextsAhead < count) {
+        const auto next = sel.get_index(i + kTextsAhead);
+        const auto lhs_next = lhs_sel.get_index(next);
+        if (LHS_ALL_VALID || lhs_validity.RowIsValidUnsafe(lhs_next)) {
+          PrefetchText(lhs_data[lhs_next]);
+          PrefetchText(Load<string_t>(rhs_locations[next] + rhs_offset_in_row));
+        }
+      }
+    }
 
     if (COMPARISON_OP::template Operation<T>(
           lhs_data[lhs_idx], Load<T>(rhs_location + rhs_offset_in_row),

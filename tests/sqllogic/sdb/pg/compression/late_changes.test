@@ -1,0 +1,142 @@
+# Columns whose values change their nature late in a large part: numbers that get wider in steps, runs that end, one more
+# distinct text, texts that stop repeating, one huge text, prices that stop being prices, NULLs of every density. In
+# both choices every value comes back.
+control substitution on
+
+statement ok
+SET threads = 1;
+
+foreach compression default compact
+
+statement ok
+CREATE TABLE late_stairs WITH (compression = '${compression}', row_group_size = 1048576, compaction_interval = 0) AS
+  SELECT ord, CASE WHEN ord = 390000 THEN 4611686018427387904
+              ELSE (ord % 200) * (1::BIGINT << LEAST(54, (ord // 100000) * 18)::INT) END::BIGINT AS v
+  FROM range(400000) t(ord);
+
+statement ok
+CREATE TABLE late_runs WITH (compression = '${compression}', row_group_size = 1048576, compaction_interval = 0) AS
+  SELECT ord, CASE WHEN ord % 13 = 7 THEN NULL
+              WHEN ord < 300000 THEN (ord // 1000)::BIGINT
+              ELSE ord::BIGINT END AS v
+  FROM range(400000) t(ord);
+
+statement ok
+CREATE TABLE late_text WITH (compression = '${compression}', row_group_size = 1048576, compaction_interval = 0) AS
+  SELECT ord, CASE WHEN ord < 292000 THEN 'w' || lpad((ord % 127)::VARCHAR, 3, '0')
+                   ELSE 'w' || lpad((ord % 128)::VARCHAR, 3, '0') END AS v
+  FROM range(300000) t(ord);
+
+statement ok
+CREATE TABLE late_spikes WITH (compression = '${compression}', row_group_size = 1048576, compaction_interval = 0) AS
+  SELECT ord, CASE WHEN ord % 40000 = 39999 THEN repeat('L', 400 + (ord // 40000)::INT * 400) || ord::VARCHAR
+              ELSE 'shared/prefix/' || md5(ord::VARCHAR) END AS v
+  FROM range(200000) t(ord);
+
+statement ok
+CREATE TABLE late_noise WITH (compression = '${compression}', row_group_size = 1048576, compaction_interval = 0) AS
+  SELECT ord, CASE WHEN ord % 50000 > 48000
+              THEN md5(ord::VARCHAR) || md5((ord * 3)::VARCHAR) || md5((ord * 7)::VARCHAR)
+              ELSE repeat('the quick brown fox jumps over the lazy dog ', 3) || (ord % 500)::VARCHAR END AS v
+  FROM range(150000) t(ord);
+
+statement ok
+CREATE TABLE late_giant WITH (compression = '${compression}', row_group_size = 1048576, compaction_interval = 0) AS
+  SELECT ord, CASE WHEN ord = 100000 THEN repeat('H', 60000)
+              ELSE 'plain-' || md5(ord::VARCHAR) END AS v
+  FROM range(200000) t(ord);
+
+statement ok
+CREATE TABLE late_roots WITH (compression = '${compression}', row_group_size = 1048576, compaction_interval = 0) AS
+  SELECT ord, CASE WHEN ord % 60000 > 57000 THEN sqrt(ord::DOUBLE) * pi()
+              ELSE round(ord * 0.01, 2) END AS v
+  FROM range(400000) t(ord);
+
+statement ok
+CREATE TABLE all_roots WITH (compression = '${compression}', row_group_size = 1048576, compaction_interval = 0) AS
+  SELECT ord, sqrt(ord::DOUBLE + 0.1) * exp(1) AS v
+  FROM range(400000) t(ord);
+
+statement ok
+CREATE TABLE late_nulls WITH (compression = '${compression}', row_group_size = 1048576, compaction_interval = 0) AS
+  SELECT ord, CASE WHEN ord < 300000 AND (ord // 5000) % 2 = 0 THEN NULL
+                   WHEN ord >= 300000 AND ord < 600000 AND ord % 97 = 0 THEN NULL
+                   WHEN ord >= 600000 AND ord % 2 = 0 THEN NULL
+                   ELSE ord END::BIGINT AS v
+  FROM range(1000000) t(ord);
+
+foreach table late_stairs late_runs late_text late_spikes late_noise late_giant late_roots all_roots late_nulls
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table};
+
+query
+SELECT count(*) AS parts, bool_and(compression IN ('Numbers', 'Texts')) AS compressed FROM pragma_storage_info('${table}') WHERE column_name = 'v' AND segment_type <> 'VALIDITY';
+----
+parts	compressed
+1	t
+
+endloop
+
+query
+SELECT 'stairs' AS shape, count(*) AS n,
+       count(*) FILTER (WHERE v IS DISTINCT FROM CASE WHEN ord = 390000 THEN 4611686018427387904 ELSE (ord % 200) * (1::BIGINT << LEAST(54, (ord // 100000) * 18)::INT) END::BIGINT) AS wrong
+  FROM late_stairs
+UNION ALL SELECT 'runs', count(*),
+       count(*) FILTER (WHERE v IS DISTINCT FROM CASE WHEN ord % 13 = 7 THEN NULL WHEN ord < 300000 THEN (ord // 1000)::BIGINT ELSE ord::BIGINT END)
+  FROM late_runs
+UNION ALL SELECT 'text', count(*),
+       count(*) FILTER (WHERE v IS DISTINCT FROM CASE WHEN ord < 292000 THEN 'w' || lpad((ord % 127)::VARCHAR, 3, '0') ELSE 'w' || lpad((ord % 128)::VARCHAR, 3, '0') END)
+  FROM late_text
+UNION ALL SELECT 'spikes', count(*),
+       count(*) FILTER (WHERE v IS DISTINCT FROM CASE WHEN ord % 40000 = 39999 THEN repeat('L', 400 + (ord // 40000)::INT * 400) || ord::VARCHAR ELSE 'shared/prefix/' || md5(ord::VARCHAR) END)
+  FROM late_spikes
+UNION ALL SELECT 'noise', count(*),
+       count(*) FILTER (WHERE v IS DISTINCT FROM CASE WHEN ord % 50000 > 48000 THEN md5(ord::VARCHAR) || md5((ord * 3)::VARCHAR) || md5((ord * 7)::VARCHAR) ELSE repeat('the quick brown fox jumps over the lazy dog ', 3) || (ord % 500)::VARCHAR END)
+  FROM late_noise
+UNION ALL SELECT 'giant', count(*),
+       count(*) FILTER (WHERE v IS DISTINCT FROM CASE WHEN ord = 100000 THEN repeat('H', 60000) ELSE 'plain-' || md5(ord::VARCHAR) END)
+  FROM late_giant
+UNION ALL SELECT 'late roots', count(*),
+       count(*) FILTER (WHERE v IS DISTINCT FROM CASE WHEN ord % 60000 > 57000 THEN sqrt(ord::DOUBLE) * pi() ELSE round(ord * 0.01, 2) END)
+  FROM late_roots
+UNION ALL SELECT 'all roots', count(*),
+       count(*) FILTER (WHERE v IS DISTINCT FROM sqrt(ord::DOUBLE + 0.1) * exp(1))
+  FROM all_roots
+UNION ALL SELECT 'nulls', count(*),
+       count(*) FILTER (WHERE v IS DISTINCT FROM CASE WHEN ord < 300000 AND (ord // 5000) % 2 = 0 THEN NULL WHEN ord >= 300000 AND ord < 600000 AND ord % 97 = 0 THEN NULL WHEN ord >= 600000 AND ord % 2 = 0 THEN NULL ELSE ord END::BIGINT)
+  FROM late_nulls
+ORDER BY shape;
+----
+shape	n	wrong
+all roots	400000	0
+giant	200000	0
+late roots	400000	0
+noise	150000	0
+nulls	1000000	0
+runs	400000	0
+spikes	200000	0
+stairs	400000	0
+text	300000	0
+
+query
+SELECT (SELECT count(*) FROM late_runs WHERE v IS NULL) AS runs_nulls,
+       (SELECT count(*) FROM late_nulls WHERE v IS NULL) AS nulls,
+       (SELECT count(DISTINCT v) FROM late_text) AS distinct_texts,
+       (SELECT max(length(v)) FROM late_giant) AS giant,
+       (SELECT max(length(v)) FROM late_spikes) AS spike;
+----
+runs_nulls	nulls	distinct_texts	giant	spike
+30769	353093	128	60000	2006
+
+query
+SELECT (SELECT v FROM late_stairs WHERE ord = 390000) AS spike, (SELECT v FROM late_runs WHERE ord = 399999) AS after_runs, (SELECT v FROM late_text WHERE ord = 292095) AS new_text,
+       (SELECT v = sqrt(59999::DOUBLE) * pi() FROM late_roots WHERE ord = 59999) AS root, (SELECT v FROM late_nulls WHERE ord = 999999) AS last;
+----
+spike	after_runs	new_text	root	last
+4611686018427387904	399999	w127	t	999999
+
+statement ok
+DROP TABLE late_stairs, late_runs, late_text, late_spikes, late_noise, late_giant, late_roots, all_roots, late_nulls;
+
+endloop

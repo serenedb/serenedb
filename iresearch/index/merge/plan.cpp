@@ -296,6 +296,9 @@ std::vector<ColumnRange> MergePlan::RangesOf(field_id id) const {
     const auto bytes = _columns->StoredBytes(id, input);
     const auto rows = std::max<uint64_t>(_sources[input].alive_count, 1);
     for (const auto& kept : _kept[input]) {
+      if (!_columns->CopiesCheaply(id, input, kept.first, kept.rows)) {
+        continue;
+      }
       copies.push_back({
         .begin = kept.begin,
         .end = kept.begin + kept.rows,
@@ -879,7 +882,7 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartPrepUnit(size_t unit) {
 
 bool MergePlan::Plan() {
   SDB_ASSERT(!_key_order || _key_order->Order().Rows() == _docs);
-  _col_writer = std::make_unique<ColWriter>(_tracker, WriteTier::Merge);
+  _col_writer = std::make_unique<ColWriter>(_tracker, PartOrder::ByColumn);
   _col_writer->SetFieldOptions(_field_options);
   _columns =
     std::make_unique<ColumnMerger>(_sources, _field_options, Order(), _cache);

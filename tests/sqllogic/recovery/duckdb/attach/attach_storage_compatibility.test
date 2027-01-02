@@ -18,16 +18,19 @@ CREATE DATABASE storage_version64;
 statement ok
 DROP DATABASE storage_version64;
 
-# Native databases expose the storage type and block size instead of
-# DuckDB's version tags. Explicit layout options must survive reopening.
+# Native databases expose the storage type instead of DuckDB's version tags.
+# Explicit layout options must survive reopening.
 statement ok
-CREATE DATABASE regular_file WITH (BLOCK_SIZE = 16384);
+CREATE DATABASE regular_file WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+CREATE TABLE regular_file.public.before_restart(i VARCHAR);
 
 statement ok
 CREATE DATABASE default_version;
 
 statement ok
-CREATE TABLE default_version.public.tbl(i VARCHAR);
+CREATE TABLE default_version.public.tbl(i VARCHAR) WITH (compression = 'compact');
 
 query
 SELECT d.database_name, d.type, p.block_size
@@ -36,7 +39,7 @@ WHERE d.database_name IN ('regular_file', 'default_version') ORDER BY 1;
 ----
 database_name	type	block_size
 default_version	serenedb	262144
-regular_file	serenedb	16384
+regular_file	serenedb	262144
 
 statement ok
 SET GLOBAL sdb_faults = 'shutdown_on_packet';
@@ -47,20 +50,19 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-query
-SELECT d.database_name, d.type, p.block_size
-FROM sdb_databases() d JOIN pragma_database_size() p USING (database_name)
-WHERE d.database_name IN ('regular_file', 'default_version') ORDER BY 1;
-----
-database_name	type	block_size
-default_version	serenedb	262144
-regular_file	serenedb	16384
-
-# ZSTD does not need a format upgrade. Check the original strings through
-# both a checkpoint and a second reopen without setting compression again.
 statement ok
-SET force_compression = 'zstd';
+CREATE TABLE regular_file.public.after_restart(i VARCHAR);
 
+query
+SELECT relname, reloptions FROM regular_file.pg_catalog.pg_class
+WHERE relname IN ('before_restart', 'after_restart') ORDER BY relname;
+----
+relname	reloptions
+after_restart	{row_group_size=2048}
+before_restart	{row_group_size=2048}
+
+# No choice of compression needs a format upgrade. Check the original strings
+# through both a checkpoint and a second reopen.
 statement ok
 INSERT INTO default_version.public.tbl VALUES ('abcd'), ('efgh'), ('hello'), ('world'), (NULL);
 
@@ -81,7 +83,6 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-# The validity mask is stored separately from the compressed VARCHAR values.
 query
 SELECT compression, sum(count) AS rows_stored
 FROM pragma_storage_info('default_version.public.tbl')
@@ -89,7 +90,7 @@ WHERE column_name = 'i' AND segment_type = 'VARCHAR'
 GROUP BY compression;
 ----
 compression	rows_stored
-ZSTD	5
+Texts	5
 
 query
 SELECT i FROM default_version.public.tbl ORDER BY i NULLS LAST;

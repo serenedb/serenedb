@@ -68,12 +68,16 @@ add_library(
     analysis/tokenizers/wildcard_test.cpp
     analysis/tokenizers/wordnet_synonyms_test.cpp
     formats/array_tokenizer_test.cpp
-    formats/column/codecs/byte_codecs_test.cpp
-    formats/column/codecs/codecs_test.cpp
-    formats/column/codecs/compression_function_test.cpp
-    formats/column/codecs/corruption_test.cpp
-    formats/column/codecs/numeric_codec_test.cpp
+    formats/column/codecs/damaged_parts_test.cpp
+    formats/column/codecs/dictionary_test.cpp
+    formats/column/codecs/filters_test.cpp
     formats/column/codecs/paths_test.cpp
+    formats/column/codecs/related_columns_test.cpp
+    formats/column/codecs/rewritten_columns_test.cpp
+    formats/column/codecs/row_collector_test.cpp
+    formats/column/codecs/row_groups_test.cpp
+    formats/column/codecs/statistics_test.cpp
+    formats/column/codecs/text_outputs_test.cpp
     formats/column/columnstore_test.cpp
     formats/column/file_writer_test.cpp
     formats/column/filter/adaptive_filter_test.cpp
@@ -253,6 +257,7 @@ add_library(
     types/operator/temporal_cast_test.cpp
     types/physical_type_axis_test.cpp
     types/statistics/hyperloglog_test.cpp
+    types/statistics/string_test.cpp
     types/string_type_test.cpp
     types/string_view_test.cpp
     types/text/civil_date_test.cpp
@@ -298,6 +303,20 @@ add_library(
     utils/debug/assert_test.cpp
     utils/distance/string_distance_test.cpp
     utils/distance/vector_kernels_test.cpp
+    utils/encoding/best_width_test.cpp
+    utils/encoding/block_bounds_test.cpp
+    utils/encoding/code_book_test.cpp
+    utils/encoding/kept_entries_test.cpp
+    utils/encoding/lane_bits_test.cpp
+    utils/encoding/numbers_test.cpp
+    utils/encoding/packed_block_test.cpp
+    utils/encoding/packed_line_test.cpp
+    utils/encoding/piece_search_test.cpp
+    utils/encoding/pivot_tree_test.cpp
+    utils/encoding/plain_search_test.cpp
+    utils/encoding/row_set_test.cpp
+    utils/encoding/shared_index_test.cpp
+    utils/encoding/texts_test.cpp
     utils/error/errcodes_test.cpp
     utils/geo/s2_headers_test.cpp
     utils/geo/wkb_test.cpp
@@ -339,6 +358,7 @@ add_library(
     utils/sort/ordered_bytes_test.cpp
     utils/sort/ordering_test.cpp
     utils/sort/pairwise_merge_test.cpp
+    utils/sort/text_runs_test.cpp
     utils/standard_library_test.cpp
     utils/string/byte_escaper_test.cpp
     utils/string/parse_number_test.cpp

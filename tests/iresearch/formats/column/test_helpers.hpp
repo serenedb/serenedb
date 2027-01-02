@@ -27,6 +27,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <array>
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -36,6 +37,7 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/column/writer.hpp"
+#include "iresearch/index/column_info.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/runtime/runtime.hpp"
@@ -47,6 +49,12 @@
 #include "tests/iresearch/utils/write_helpers.hpp"
 
 namespace tests {
+
+inline constexpr std::array kCompressions{
+  irs::Compression::Default,
+  irs::Compression::Compact,
+  irs::Compression::None,
+};
 
 inline irs::NormColumnIdProvider MakeNormColumnIdProvider() {
   return
@@ -70,10 +78,10 @@ irs::SegmentReader OpenColReader(const IndexDir& dir,
 uint64_t ColCacheId(irs::SegmentReader& reader, const irs::ColumnReader& col);
 
 inline bool NullsInData(const irs::ColumnReader& column) {
-  return absl::c_any_of(column.DataBlocks(), [](const irs::ColumnBlockMeta& m) {
-    return m.codec->decompression.validity ==
-           irs::codecs::CompressionValidity::NoValidityRequired;
-  });
+  return !column.HasValidity() &&
+         absl::c_any_of(column.DataBlocks(), [](const irs::ColumnBlockMeta& m) {
+           return m.statistics.CanHaveNull();
+         });
 }
 
 // Open a BLOB column on the given writer; convenience wrapper around

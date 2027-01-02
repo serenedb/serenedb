@@ -274,7 +274,7 @@ OWN_LOGS_SCHEMA = (
         severity_number     SMALLINT,
         service_name        VARCHAR,
         event_name          VARCHAR,
-        body                VARCHAR USING COMPRESSION zstd,
+        body                VARCHAR USING COMPRESSION compact,
         resource_schema_url VARCHAR,
         scope_schema_url    VARCHAR,
         scope_name          VARCHAR,
@@ -364,10 +364,9 @@ def test_own_schema_with_its_own_tokenizer_and_expression_index(
             "GROUP BY ALL ORDER BY 2 DESC, 1").fetchall() == [
             ("timeout", 2), ("downstream_remote_disconnect", 1),
             ("remote", 1)]
-        server.pg.execute("VACUUM (FLUSH_TABLE) otel_logs")
-        assert server.pg.execute(
-            "SELECT DISTINCT compression FROM pragma_storage_info('otel_logs') "
-            "WHERE column_name = 'body'").fetchall() == [("ZSTD",)]
+        assert "body VARCHAR USING COMPRESSION compact" in server.pg.execute(
+            "SELECT sql FROM sdb_tables() "
+            "WHERE table_name = 'otel_logs'").fetchone()[0]
     finally:
         server.close()
 

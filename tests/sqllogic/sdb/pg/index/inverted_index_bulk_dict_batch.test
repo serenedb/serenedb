@@ -1,18 +1,13 @@
 # A batch handed to an external index outlives the loop that scanned it: workers
 # tokenize it after the producer has moved on to the next batch. So the batch may
-# not borrow anything that loop reuses. A dict-compressed VARCHAR segment scans
-# into a DICTIONARY_VECTOR sharing the scan state's selection vector, which the
-# next scan unpacks over in place -- and dictionary slot 0 is the reserved NULL
-# entry, so a clobbered index reads as NULL and the row is indexed with no terms
-# at all. It stays in the table, keeps its other fields' terms, and silently
-# stops matching any text query.
+# not borrow anything that loop reuses: a row whose text was overwritten is
+# indexed with no terms at all. It stays in the table, keeps its other fields'
+# terms, and silently stops matching any text query.
 #
-# 250k rows in ONE transaction: enough that later segments dict-compress (the
-# encoding only kicks in deep into a load) and enough batches that a retained one
-# is still being read when the next is scanned. Pre-fix this lost 32 rows in two
-# runs of 16; 200k lost 3. The assertion is the invariant -- every row the table
-# has, the index finds -- so it stays meaningful if the compression heuristics
-# move and this stops reproducing the exact encoding.
+# 250k rows in ONE transaction: enough batches that a retained one is still
+# being read when the next is scanned. Pre-fix this lost 32 rows in two runs of
+# 16; 200k lost 3. The assertion is the invariant: every row the table has, the
+# index finds.
 
 hash-threshold 100
 
@@ -30,8 +25,8 @@ statement ok
 CREATE INDEX bdb_i ON bdb USING inverted(id, body bdb_en);
 
 
-# Unique-but-shared-prefix strings: dict/FSST friendly, and every row carries the
-# same 'bravo' term so one query covers the whole table.
+# Different texts with a common beginning, and every row carries the same 'bravo'
+# term so one query covers the whole table.
 statement ok
 INSERT INTO bdb SELECT g, 'row ' || g || ' bravo' FROM generate_series(1, 250000) g;
 

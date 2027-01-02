@@ -5,7 +5,7 @@ CREATE TABLE ct_s (a INTEGER PRIMARY KEY,
                    m TEXT,
                    n TEXT,
                    z TEXT,
-                   d TEXT USING COMPRESSION dict_fsst)
+                   d TEXT USING COMPRESSION compact)
   WITH (compaction_interval = 0, row_group_size = 16384);
 
 statement ok

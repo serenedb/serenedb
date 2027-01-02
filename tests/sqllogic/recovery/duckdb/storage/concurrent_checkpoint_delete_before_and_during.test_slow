@@ -6,7 +6,7 @@ control substitution on
 # description: A checkpoint writes a delete that committed before it started even when another delete commits while it runs
 
 statement ok
-CREATE DATABASE db WITH (BLOCK_SIZE = 16384, ROW_GROUP_SIZE = 1048576);
+CREATE DATABASE db WITH (ROW_GROUP_SIZE = 1048576);
 
 statement ok
 CREATE TABLE db.public.test AS SELECT i, 'str' || i AS s FROM range(400000) t(i)

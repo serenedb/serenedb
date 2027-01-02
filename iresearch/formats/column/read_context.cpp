@@ -20,11 +20,8 @@
 
 #include "iresearch/formats/column/read_context.hpp"
 
-#include <absl/base/internal/endian.h>
-
 #include <cstring>
 
-#include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/io/buffer/block.hpp"
 #include "iresearch/io/buffer/block_handle.hpp"
@@ -32,8 +29,8 @@
 #include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/encoding/part_bytes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/string.hpp"
@@ -55,6 +52,8 @@ class ColMapping final : public duckdb::MemoryMappedFile {
   void Close() final {}
 };
 
+constexpr uint64_t kPartUses = 7;
+
 class PinnedColBlock final : public duckdb::Block {
  public:
   PinnedColBlock(duckdb::BlockAllocator& allocator, duckdb::block_id_t id,
@@ -68,10 +67,6 @@ class PinnedColBlock final : public duckdb::Block {
 };
 
 }  // namespace
-
-bool StreamsFrames(const duckdb::LogicalType& type) {
-  return !duckdb::TypeVisitor::HoldsLists(type);
-}
 
 ReadContext::ReadContext()
   : BlockManager{duckdb::DEFAULT_BLOCK_ALLOC_SIZE, 0},
@@ -98,53 +93,6 @@ void ReadContext::ResetFile(const duckdb::InputFile* file) {
   _pairs.clear();
 }
 
-duckdb::Vector ReadContext::Strings() {
-  if (!_strings) {
-    _strings.emplace(duckdb::Allocator::DefaultAllocator(),
-                     duckdb::LogicalType::BLOB);
-  }
-  return duckdb::Vector{*_strings};
-}
-
-uint32_t ReadContext::StringSize(duckdb::block_id_t block) {
-  const auto pos = static_cast<uint64_t>(block);
-  const uint64_t file_size = File()->GetSize();
-  if (file_size < sizeof(uint32_t) || pos > file_size - sizeof(uint32_t)) {
-    codecs::ThrowCorrupted("uncompressed string",
-                           "overflow string is outside the file");
-  }
-  uint32_t size = 0;
-  if (_mapping) {
-    size =
-      absl::little_endian::Load32(_mapping->GetData(pos, sizeof(uint32_t)));
-  } else {
-    _in.Seek(pos);
-    size = absl::little_endian::ToHost32(_in.Read<uint32_t>());
-  }
-  if (size > file_size - pos - sizeof(uint32_t)) {
-    codecs::ThrowCorrupted("uncompressed string",
-                           "overflow string runs past the end of the file");
-  }
-  return size;
-}
-
-duckdb::string_t ReadContext::ReadString(duckdb::Vector& result,
-                                         duckdb::block_id_t block,
-                                         int32_t offset) {
-  SDB_ASSERT(offset == 0);
-  uint32_t size = 0;
-  [[clang::always_inline]] size = StringSize(block);
-  if (_mapping) {
-    const auto pos = static_cast<uint64_t>(block) + sizeof(uint32_t);
-    return duckdb::string_t{
-      reinterpret_cast<const char*>(_mapping->GetData(pos, size)), size};
-  }
-  auto out = duckdb::StringVector::EmptyString(result, size);
-  _in.ReadData(reinterpret_cast<byte_type*>(out.GetDataWriteable()), size);
-  out.Finalize();
-  return out;
-}
-
 void ReadContext::Read(duckdb::idx_t position, duckdb::data_ptr_t target,
                        duckdb::idx_t size) {
   _in.Seek(position);
@@ -152,16 +100,29 @@ void ReadContext::Read(duckdb::idx_t position, duckdb::data_ptr_t target,
 }
 
 std::shared_ptr<duckdb::BlockHandle> ReadContext::RegisterColBlock(
-  uint64_t offset, uint64_t size) {
-  const auto range = _sizes.try_emplace(offset, size).first;
-  SDB_ASSERT(range->second == size);
-  return RegisterBlock(static_cast<duckdb::block_id_t>(offset),
+  uint64_t offset, uint64_t size, uint64_t slack) {
+  return Register(offset, {size, size + slack});
+}
+
+std::shared_ptr<duckdb::BlockHandle> ReadContext::RegisterPart(PartUse use,
+                                                               uint64_t offset,
+                                                               uint64_t size) {
+  SDB_ASSERT((offset & kPartUses) == 0);
+  return Register(offset | std::to_underlying(use),
+                  {size, size + encoding::kReadSlack});
+}
+
+std::shared_ptr<duckdb::BlockHandle> ReadContext::Register(uint64_t id,
+                                                           BlockBytes bytes) {
+  const auto range = _sizes.try_emplace(id, bytes).first;
+  SDB_ASSERT(range->second.size == bytes.size);
+  return RegisterBlock(static_cast<duckdb::block_id_t>(id),
                        /*block_alloc_size=*/0);
 }
 
 bool ReadContext::Wraps(uint64_t offset, uint64_t size) const noexcept {
   const auto* const file = File();
-  if (!file || file->IsMapped() || offset % 8 != 0) {
+  if (!file || file->IsMapped()) {
     return false;
   }
   const auto block = file->BlockSize();
@@ -174,21 +135,18 @@ std::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
   if (range == _sizes.end()) {
     return BlockManager::CreateBlock(block_id, source_buffer);
   }
-  const auto [offset, size] = *range;
-  if (Maps(offset, size)) {
+  const auto offset = range->first & ~kPartUses;
+  const auto [size, readable] = range->second;
+  if (offset % 8 != 0 || offset + readable > File()->GetSize()) [[unlikely]] {
+    encoding::PartErrors::Throw("its place doesn't fit its file");
+  }
+  if (_mapping) {
     return std::make_unique<duckdb::Block>(duckdb::BlockAllocator::Get(),
                                            block_id, *_mapping, offset, size,
                                            /*block_header_size=*/0);
   }
-  duckdb::FilePin pinned;
-  if (Wraps(offset, size)) {
-    pinned = File()->Pin(offset, size);
-  } else if (_mapping) {
-    pinned = duckdb::ExternalFileCache::AllocateUncached(size);
-    std::memcpy(pinned.GetDataMutable(), File()->Data() + offset, size);
-  } else {
-    pinned = File()->PinCopy(offset, size);
-  }
+  auto pinned = Wraps(offset, readable) ? File()->Pin(offset, readable)
+                                        : File()->PinCopy(offset, readable);
   ColMapping bytes{pinned.Ptr(), size};
   return std::make_unique<PinnedColBlock>(
     duckdb::BlockAllocator::Get(), block_id, bytes, size, std::move(pinned));
@@ -199,14 +157,12 @@ void ReadContext::Read(duckdb::QueryContext /*context*/, duckdb::Block& block) {
 }
 
 std::shared_ptr<ReadContext> MergeReadContext(
-  const SegmentReader& reader, const duckdb::GlobalObjectCache::Scope* cache,
-  bool streams) {
+  const SegmentReader& reader, const duckdb::GlobalObjectCache::Scope* cache) {
   auto ctx = std::make_shared<ReadContext>(reader);
   ctx->SetMergeRead(true);
   if (cache) {
     ctx->SetCache(duckdb::GlobalObjectCache::Handle{*cache});
   }
-  ctx->SetStreams(streams);
   return ctx;
 }
 

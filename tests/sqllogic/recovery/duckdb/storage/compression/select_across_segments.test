@@ -5,13 +5,15 @@ control substitution on
 
 # description: Rows selected from vectors whose rows span several segments
 
-foreach block_size 262144 16384
+foreach compression default compact
+
+foreach row_group_size 122880 2048
 
 statement ok
-CREATE DATABASE db WITH (BLOCK_SIZE = ${block_size});
+CREATE DATABASE db WITH (ROW_GROUP_SIZE = ${row_group_size});
 
 statement ok
-CREATE TABLE db.public.wide AS
+CREATE TABLE db.public.wide WITH (compression = '${compression}') AS
 SELECT i AS id,
        i % 97 AS k,
        (i * 7919) % 1000003 AS n,
@@ -82,5 +84,7 @@ SELECT count(*), count(*) FILTER (WHERE body = 'updated-' || id), count(*) FILTE
 
 statement ok
 DROP DATABASE db;
+
+endloop
 
 endloop

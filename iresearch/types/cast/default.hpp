@@ -199,6 +199,8 @@ struct BoundCastInfo {
   }
   bool IsParallelUnsafe() const noexcept { return parallel_unsafe; }
   void SetParallelUnsafe() noexcept { parallel_unsafe = true; }
+  bool IsVolatile() const noexcept { return is_volatile; }
+  void SetVolatile() noexcept { is_volatile = true; }
   CastTextForm GetTextForm() const { return text_form; }
   int8_t GetExtraFloatDigits() const { return extra_float_digits; }
   void SetTextForm(CastTextForm form, int8_t new_extra_float_digits = 1) {
@@ -212,6 +214,7 @@ struct BoundCastInfo {
   std::unique_ptr<BoundCastData> cast_data;
   cast_statistics_t statistics = nullptr;
   bool parallel_unsafe = false;
+  bool is_volatile = false;
   CastTextForm text_form = CastTextForm::OTHER;
   int8_t extra_float_digits = 1;
 };
@@ -227,6 +230,7 @@ struct BindCastInput {
   const CastScope* scope = nullptr;
   QueryLocation query_location;
   bool parallel_unsafe = false;
+  bool is_volatile = false;
 
  public:
   BoundCastInfo GetCastFunction(const LogicalType& source,

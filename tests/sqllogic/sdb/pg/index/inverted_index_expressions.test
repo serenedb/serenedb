@@ -1274,27 +1274,28 @@ id	s
 
 
 statement ok
-CREATE TABLE inc_e_zstd(id INT PRIMARY KEY, a VARCHAR, b VARCHAR);
+CREATE TABLE inc_e_compact(id INT PRIMARY KEY, a VARCHAR, b VARCHAR);
 
 statement ok
-CREATE INDEX inc_e_zstd_idx ON inc_e_zstd USING inverted(
-    id, (a || b) included (compression='zstd'));
+CREATE INDEX inc_e_compact_idx ON inc_e_compact USING inverted(
+    id, (a || b) included (compression='compact'));
 
 statement ok
-INSERT INTO inc_e_zstd VALUES (1, 'foo', 'bar'), (2, 'baz', 'qux');
+INSERT INTO inc_e_compact VALUES (1, 'foo', 'bar'), (2, 'baz', 'qux');
 
 query
-SELECT id, a || b AS s FROM inc_e_zstd_idx ORDER BY id;
+SELECT id, a || b AS s FROM inc_e_compact_idx ORDER BY id;
 ----
 id	s
 1	foobar
 2	bazqux
 
 statement error
-CREATE INDEX inc_e_zstd_bad ON inc_e_num USING inverted(
+CREATE INDEX inc_e_compact_bad ON inc_e_num USING inverted(
     id, (a + b) included (compression='fsst'));
 ----
-db error: ERROR: Can't compress column "(a + b)" with type 'INTEGER' (physical: INT32) using compression type 'FSST'
+db error: ERROR: invalid compression method "fsst"
+HINT: Use default or compact.
 
 
 statement ok
@@ -1302,7 +1303,7 @@ CREATE TABLE inc_e_rgs(id INT PRIMARY KEY, a INT) WITH (row_group_size = 2048);
 
 statement ok
 CREATE INDEX inc_e_rgs_idx ON inc_e_rgs USING inverted(
-    id, (a * 2) included (compression='bitpacking'));
+    id, (a * 2) included (compression='compact'));
 
 statement ok
 INSERT INTO inc_e_rgs VALUES (1, 1), (2, 5), (3, 12);
@@ -1320,12 +1321,12 @@ statement error
 CREATE INDEX inc_e_bad ON inc_e_num USING inverted(
     id, (a + b) included (bogus='value'));
 ----
-db error: ERROR: Column '(a + b)': unknown included option 'bogus'. Accepted options: compression (string, default 'auto'), compression_level (integer, default the codec's), distinct (string: 'none', 'sampled' or 'exact', default 'none')
+db error: ERROR: Column '(a + b)': unknown included option 'bogus'. Accepted options: compression (string: 'default' or 'compact', default 'default'), distinct (string: 'none', 'sampled' or 'exact', default 'none')
 
 
 statement error
 CREATE INDEX inc_e_dict_with_opts ON inc_e_num USING inverted(
-    id, (a + b) verbatim_dict (compression='zstd'));
+    id, (a + b) verbatim_dict (compression='compact'));
 ----
 db error: ERROR: Unknown built-in opclass 'verbatim_dict' on '(a + b)' (known: included, ivf, hnsw)
 
@@ -2273,7 +2274,7 @@ INSERT INTO inc_expr2 VALUES (1, 1, 2, 1000), (2, 2, 2, 2000), (3, 5, 5, 3000);
 statement ok
 CREATE INDEX inc_expr2_idx ON inc_expr2
   USING inverted(id, (a + b))
-  INCLUDE (big included (compression = 'uncompressed'));
+  INCLUDE (big included (compression = 'compact'));
 
 query
 SELECT id, big FROM inc_expr2_idx WHERE a + b = 4 ORDER BY id;

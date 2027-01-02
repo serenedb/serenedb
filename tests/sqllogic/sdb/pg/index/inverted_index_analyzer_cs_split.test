@@ -15,10 +15,10 @@
 #   s2point geo + INCLUDE: SELECT geo → cs[user_id] = raw GeoJSON
 #   s2point geo no INCLUDE: SELECT geo → RocksDB lookup = raw GeoJSON
 #   source geo no INCLUDE: SELECT geo → cs[user_id] = raw GeoJSON (force-included)
-#   source geo + compression: the force-included geo column is compressed via
-#     the `included` opclass (geo listed again as `geo included
-#     (compression = 'zstd')`); plan still annotates `geo (i)` / `pk (l)` and
-#     SELECT geo round-trips. An invalid compression name is rejected.
+#   source geo + compression: the force-included geo column is stored compact
+#     via the `included` opclass (geo listed again as `geo included
+#     (compression = 'compact')`); plan still annotates `geo (i)` / `pk (l)`
+#     and SELECT geo round-trips. An invalid compression name is rejected.
 #   wildcard + INCLUDE: SELECT b → cs[user_id] = raw VARCHAR
 #   wildcard no INCLUDE: SELECT b → RocksDB lookup = raw VARCHAR
 # In all cases, the filter still works (s2point reads cs[aux_id]; source
@@ -129,46 +129,51 @@ pk	geo
 1	{"type":"Point","coordinates":[37.615895,55.703900]}
 
 # -------- Case 2d: source geo + compression --------
-# The force-included geo column can be compressed through the existing
-# `included` opclass: list `geo` again as `geo included (compression = 'zstd')`.
+# The force-included geo column can be stored compact through the existing
+# `included` opclass: list `geo` again as `geo included (compression = 'compact')`.
 # Source coding force-includes geo into cs regardless, so the plan still
-# annotates `geo (i)` / `pk (l)` and SELECT geo re-reads the (now compressed)
+# annotates `geo (i)` / `pk (l)` and SELECT geo re-reads the (now compact)
 # cs column. A bare INCLUDE (geo) carries no option and is meaningless here.
 
 statement ok
-CREATE TABLE t_geo_src_zstd(pk INTEGER PRIMARY KEY, geo JSON);
+CREATE TABLE t_geo_src_compact(pk INTEGER PRIMARY KEY, geo JSON);
 
 statement ok
-INSERT INTO t_geo_src_zstd VALUES (1, '{"type":"Point","coordinates":[37.615895,55.703900]}');
+INSERT INTO t_geo_src_compact VALUES (1, '{"type":"Point","coordinates":[37.615895,55.703900]}');
 
 statement ok
-CREATE INDEX t_geo_src_zstd_idx ON t_geo_src_zstd
-  USING inverted(geo g_src_dict, geo included (compression = 'zstd'));
+CREATE INDEX t_geo_src_compact_idx ON t_geo_src_compact
+  USING inverted(geo g_src_dict, geo included (compression = 'compact'));
 
 query
-EXPLAIN (FORMAT compact) SELECT pk, geo FROM t_geo_src_zstd_idx
+EXPLAIN (FORMAT compact) SELECT pk, geo FROM t_geo_src_compact_idx
 WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: t_geo_src_zstd_idx; Lookup: search; Projections: pk, geo
+IRESEARCH_SCAN (est=1) Index: t_geo_src_compact_idx; Lookup: search; Projections: pk, geo
   Index Filter:
     Geo Distance {Field: geo(string); Range: *, <1000; Verify: false}
   Table Filter:
     Geo Distance {Field: geo(string); Range: *, <1000; Verify: table filter}
 
 query
-SELECT pk, geo FROM t_geo_src_zstd_idx
+SELECT pk, geo FROM t_geo_src_compact_idx
 WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
 ----
 pk	geo
 1	{"type":"Point","coordinates":[37.615895,55.703900]}
 
 # An invalid compression name on the force-included geo column is rejected at
-# CREATE INDEX time (mirrors cs_compression_methods.test's 'constant' case).
+# CREATE INDEX time.
 
 statement error
-CREATE INDEX t_geo_src_bad_idx ON t_geo_src_zstd
+CREATE INDEX t_geo_src_bad_idx ON t_geo_src_compact
   USING inverted(geo g_src_dict, geo included (compression = 'constant'));
+----
+db error: ERROR: invalid compression method "constant"
+HINT: Use default or compact.
+
+
 
 # -------- Case 3: wildcard + INCLUDE --------
 

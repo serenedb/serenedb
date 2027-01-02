@@ -20,6 +20,7 @@
 #include "iresearch/formats/column/filter/filters.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/expression/filter_order.hpp"
 #include "server/formats/raw_predicates.hpp"
@@ -108,8 +109,7 @@ class OptionalFilterExecutor final : public FilterExecutor {
     return approved_tuple_count;
   }
 
-  bool FindEntries(TextLookup& lookup,
-                   irs::codecs::text::EntryRanges& out) final {
+  bool FindEntries(TextLookup& lookup, irs::EntryRanges& out) final {
     if (child) {
       finder = TryCreateFastExecutor(*child, false, FilterReorder::NEVER);
       child = nullptr;
@@ -180,9 +180,25 @@ class SelectivityOptionalFilterExecutor final : public FilterExecutor {
     return approved_tuple_count;
   }
 
-  bool FindEntries(TextLookup& lookup,
-                   irs::codecs::text::EntryRanges& out) final {
+  bool FindEntries(TextLookup& lookup, irs::EntryRanges& out) final {
     return child && child->FindEntries(lookup, out);
+  }
+
+  bool FindComparisons(TakeComparison take) final {
+    if (!child) {
+      return true;
+    }
+    if (!stats.IsActive() && child->HasChanged()) {
+      stats.FilterChanged();
+    }
+    return stats.SkipIfPaused() || child->FindComparisons(take);
+  }
+
+  bool ComparisonsStay() const final { return false; }
+
+  bool TakesResult(idx_t kept, idx_t judged) final {
+    stats.Update(kept, judged);
+    return KeepOptionalSelection(stats, kept, judged);
   }
 
   bool FiltersValues() const final { return !child || child->FiltersValues(); }
@@ -526,23 +542,39 @@ idx_t ExpressionFilterExecutor::FilterSelection(SelectionVector& sel,
   return approved_tuple_count;
 }
 
-std::optional<TextNeedle> ExpressionFilterExecutor::Needle() {
-  if (!contains) {
-    contains.emplace();
-    std::vector<RawPredicate> predicates;
-    if (CollectRawPredicates(*expression.expressions[0], true, predicates) &&
-        predicates.size() == 1) {
-      auto& kind = predicates.front().kind;
-      contains_negated = kind == RawPredicateKind::NOT_LIKE;
-      kind = RawPredicateKind::LIKE;
-      contains = RawContains::TryCreate(predicates);
-    }
+const PatternNeedles& ExpressionFilterExecutor::Pattern() {
+  if (!needles_known) {
+    needles = duckdb::FindNeedles(*expression.expressions[0]);
+    needles_known = true;
   }
-  if (!*contains) {
-    return std::nullopt;
+  return needles;
+}
+
+bool ExpressionFilterExecutor::FindEntries(TextLookup& lookup,
+                                           irs::EntryRanges& out) {
+  const auto& pattern = Pattern();
+  if (!pattern.prefix || !lookup.sorted) {
+    return false;
   }
-  const auto& [text, finder] = (*contains)->Needle();
-  return TextNeedle{text, finder, contains_negated};
+  std::string next = pattern.segments.front()->pattern;
+  const auto first = lookup.Lower(next);
+  const auto last =
+    StringUtil::FindNextPrefix(next) ? lookup.Lower(next) : lookup.lookup_size;
+  out = pattern.negated
+          ? irs::Normalize({{1, first}, {last, lookup.lookup_size}})
+          : irs::Normalize({{first, last}});
+  return true;
+}
+
+bool ExpressionFilterExecutor::FindNeedles(TextNeedles& out) {
+  const auto& pattern = Pattern();
+  out = {.prefix = pattern.prefix,
+         .negated = pattern.negated,
+         .decides = pattern.decides};
+  for (const auto* const segment : pattern.segments) {
+    out.texts.push_back(segment->pattern);
+  }
+  return !out.texts.empty();
 }
 
 ExpressionFilterState::ExpressionFilterState(ClientContext& context_p,

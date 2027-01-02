@@ -92,8 +92,6 @@ class BaseStatistics {
 
   void SetDistinctCount(idx_t count) { this->distinct_count = count; }
 
-  bool IsConstant() const;
-
   const LogicalType& GetType() const { return type; }
 
   void Set(StatsInfo info);

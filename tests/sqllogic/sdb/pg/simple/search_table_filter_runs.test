@@ -1,18 +1,18 @@
 statement ok
 CREATE TABLE fr (
   id BIGINT,
-  one BIGINT USING COMPRESSION rle,
-  two SMALLINT USING COMPRESSION rle,
-  six INTEGER USING COMPRESSION rle,
-  far BIGINT USING COMPRESSION rle,
-  grow INTEGER USING COMPRESSION rle,
-  rare SMALLINT USING COMPRESSION rle,
-  dbl DOUBLE USING COMPRESSION rle,
-  big BIGINT USING COMPRESSION rle,
-  wide HUGEINT USING COMPRESSION rle,
-  edge SMALLINT USING COMPRESSION rle,
-  nn INTEGER USING COMPRESSION rle,
-  near HUGEINT USING COMPRESSION rle)
+  one BIGINT,
+  two SMALLINT,
+  six INTEGER,
+  far BIGINT,
+  grow INTEGER,
+  rare SMALLINT,
+  dbl DOUBLE,
+  big BIGINT,
+  wide HUGEINT,
+  edge SMALLINT,
+  nn INTEGER,
+  near HUGEINT)
 WITH (compaction_interval = 0);
 
 
@@ -43,23 +43,15 @@ VACUUM (FLUSH_TABLE) fr;
 
 
 query
-SELECT column_name, string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression
-FROM pragma_storage_info('fr')
-WHERE column_name NOT IN ('id', 'one') AND segment_type <> 'VALIDITY'
+SELECT column_name, string_agg(DISTINCT compression, ',') AS compression,
+  bool_and(segment_info LIKE '%runs(%') AS in_runs
+FROM pragma_storage_info('fr', include_segment_info := true)
+WHERE column_name IN ('far', 'grow') AND segment_type <> 'VALIDITY'
 GROUP BY column_name ORDER BY column_name;
 ----
-column_name	compression
-big	RLE
-dbl	RLE
-edge	RLE
-far	RLE
-grow	RLE
-near	RLE
-nn	RLE
-rare	RLE
-six	RLE
-two	RLE
-wide	RLE
+column_name	compression	in_runs
+far	Numbers	t
+grow	Numbers	t
 
 
 query

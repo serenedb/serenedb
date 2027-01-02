@@ -1,13 +1,10 @@
-# Pushed `.col` filters against per-block column structure. Codecs are picked
-# PER BLOCK, so one column can mix a dictionary block (codec filter path, nulls
-# in-band, empty validity) with a high-cardinality block that has real null
-# bits (decode path). The codec path must keep the validity child's cursor in
-# step with the data cursor, or block B's NULL mask is read from block A's
-# rows: NULL rows (stored as empty strings) would pass `tag <= 'azz'`.
-# WITH (row_group_size = 4096) keeps the blocks small enough to mix at 12k
-# rows. `row_group_size` is a columnstore-wide setting: the per-column
-# `included(row_group_size)` form is rejected (windows assume uniform block
-# boundaries across filter columns).
+# A pushed filter over a column whose row groups are stored in different ways:
+# the first has two values and no NULL, the others a value of their own in
+# nearly every row and NULLs. A NULL of a later row group must not pass
+# `tag <= 'azz'`, and neither may the empty string that a reader could take it
+# for. WITH (row_group_size = 4096) mixes the ways at 12k rows.
+# `row_group_size` is a setting of the whole table: the per-column
+# `included(row_group_size)` form is rejected.
 
 hash-threshold 100
 
@@ -21,10 +18,9 @@ statement ok
 CREATE TABLE mxb (id INT PRIMARY KEY, body VARCHAR, g INT, tag VARCHAR) WITH (row_group_size = 4096);
 
 
-# Rows 1..4096 (block A): alternating 'aaa'/'nnn', no NULLs -> dictionary
-# codec, empty validity. Rows 4097..12288 (blocks B): every 3rd row NULL,
-# every 10th row 'aaa', the rest unique 'u<i>...' strings -> non-dict codec,
-# real validity bits. (NULL wins where both apply.)
+# Rows 1..4096 (block A): alternating 'aaa'/'nnn', no NULLs. Rows 4097..12288
+# (blocks B): every 3rd row NULL, every 10th row 'aaa', the rest unique
+# 'u<i>...' strings. (NULL wins where both apply.)
 statement ok
 SET threads = 1;
 
@@ -78,7 +74,7 @@ n
 2731
 
 
-# Bulk match-all arm over the same mixed-codec column.
+# Bulk match-all arm over the same column.
 query
 SELECT count(*) AS n FROM (
   SELECT g FROM mxb_idx WHERE tag <= 'azz'
@@ -88,14 +84,13 @@ n
 2594
 
 
-# Per-column row_group_size is not a thing: block boundaries must be uniform
-# across the columnstore, norm columns included.
+# Per-column row_group_size is not a thing.
 statement error
 CREATE INDEX mxb_bad_idx ON mxb
     USING inverted(id, body mxb_en)
     INCLUDE (g included (row_group_size = 1000), tag);
 ----
-db error: ERROR: Column 'g': unknown included option 'row_group_size'. Accepted options: compression (string, default 'auto'), compression_level (integer, default the codec's), distinct (string: 'none', 'sampled' or 'exact', default 'none')
+db error: ERROR: Column 'g': unknown included option 'row_group_size'. Accepted options: compression (string: 'default' or 'compact', default 'default'), distinct (string: 'none', 'sampled' or 'exact', default 'none')
 
 
 statement ok

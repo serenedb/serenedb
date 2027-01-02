@@ -31,7 +31,6 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/name/identifier.hpp"
-#include "iresearch/utils/compression/type.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/rights/role_option.hpp"
 #include "server/catalog/trigger_type.hpp"
@@ -76,13 +75,8 @@ struct CollationClause {
   std::string name;
 };
 
-struct CompressionClause {
-  CompressionType type = CompressionType::COMPRESSION_AUTO;
-  uint8_t level = 0;
-};
-
 using ColumnClause =
-  std::variant<NullClause, DefaultClause, CollationClause, CompressionClause,
+  std::variant<NullClause, DefaultClause, CollationClause, irs::Compression,
                ParsedConstraint, ParsedIdentity>;
 
 struct GeneratedClause {

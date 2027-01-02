@@ -6,26 +6,33 @@ control substitution on
 # (CREATE TABLE and ALTER TABLE ADD COLUMN), and COLLATE (inline and
 # ALTER-added). Everything is created and verified, then serened crashes and
 # every attribute must read back identically from the recovered catalog --
-# including that post-restart inserts still compress with the persisted
-# per-column codec and still compare with the persisted collation.
+# including that post-restart inserts are still stored as the persisted
+# compression of their column says and still compare with the persisted
+# collation.
 
 statement ok
 CREATE TABLE rda_t (
-  a INTEGER,
-  b VARCHAR USING COMPRESSION zstd,
+  a BIGINT,
+  b BIGINT USING COMPRESSION compact,
   c VARCHAR COLLATE NOCASE
-);
+) WITH (compaction_interval = 0);
 
 statement ok
-ALTER TABLE rda_t ADD COLUMN d VARCHAR USING COMPRESSION zstd DEFAULT 'x';
+ALTER TABLE rda_t ADD COLUMN d BIGINT USING COMPRESSION compact DEFAULT 7;
 
 statement ok
 ALTER TABLE rda_t ADD COLUMN e VARCHAR COLLATE NOCASE;
 
 statement ok
+ALTER TABLE rda_t ADD COLUMN f BIGINT;
+
+statement ok
+SET threads = 1;
+
+statement ok
 INSERT INTO rda_t
-  SELECT i, md5(i::VARCHAR), 'ABC', md5((i * 7)::VARCHAR), 'DeF'
-  FROM generate_series(1, 5000) t(i);
+  SELECT hash(i) % 500, hash(i) % 500 * 7919 % 100000, 'ABC', hash(i) % 500 * 104729 % 1000003, 'DeF', hash(i) % 500 * 1299709 % 1000003
+  FROM range(50000) t(i);
 
 statement ok
 VACUUM (FLUSH_ALL);
@@ -34,19 +41,20 @@ statement ok
 CHECKPOINT;
 
 query
-SELECT DISTINCT column_name, compression FROM pragma_storage_info('rda_t')
-WHERE column_name IN ('b', 'd') AND segment_type = 'VARCHAR' ORDER BY 1;
+SELECT column_name, regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT < 2000 AS compact FROM pragma_storage_info('rda_t', include_segment_info = true)
+WHERE column_name IN ('b', 'd', 'f') ORDER BY 1;
 ----
-column_name	compression
-b	ZSTD
-d	ZSTD
+column_name	compact
+b	t
+d	t
+f	f
 
 
 query
 SELECT count(*) FILTER (WHERE c = 'abc') AS ci, count(*) FILTER (WHERE e = 'def') AS ce FROM rda_t;
 ----
 ci	ce
-5000	5000
+50000	50000
 
 
 statement ok
@@ -254,18 +262,22 @@ t
 # The reconstructed CREATE TABLE still carries the per-column compression.
 connection after_crash
 query
-SELECT sql LIKE '%USING COMPRESSION ZSTD%' FROM sdb_tables() WHERE table_name = 'rda_t';
+SELECT sql FROM sdb_tables() WHERE table_name = 'rda_t';
 ----
-?column?
-t
+sql
+CREATE TABLE public.rda_t(a BIGINT, b BIGINT USING COMPRESSION compact, c VARCHAR COLLATE nocase, d BIGINT DEFAULT(7) USING COMPRESSION compact, e VARCHAR COLLATE nocase, f BIGINT) WITH (compaction_interval = 0);
 
 
-# New rows written after recovery still compress with the persisted codec.
+# New rows written after recovery are still stored as their column says.
+connection after_crash
+statement ok
+SET threads = 1;
+
 connection after_crash
 statement ok
 INSERT INTO rda_t
-  SELECT i, md5(i::VARCHAR), 'aBc', md5((i * 13)::VARCHAR), 'dEf'
-  FROM generate_series(5001, 10000) t(i);
+  SELECT hash(i) % 500, hash(i) % 500 * 7919 % 100000, 'aBc', hash(i) % 500 * 104729 % 1000003, 'dEf', hash(i) % 500 * 1299709 % 1000003
+  FROM range(50000, 100000) t(i);
 
 connection after_crash
 statement ok
@@ -277,12 +289,21 @@ CHECKPOINT;
 
 connection after_crash
 query
-SELECT DISTINCT column_name, compression FROM pragma_storage_info('rda_t')
-WHERE column_name IN ('b', 'd') AND segment_type = 'VARCHAR' ORDER BY 1;
+SELECT column_name, count(*) AS parts, max(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT) < 2000 AS compact
+FROM pragma_storage_info('rda_t', include_segment_info = true) WHERE column_name IN ('b', 'd', 'f') GROUP BY column_name ORDER BY 1;
 ----
-column_name	compression
-b	ZSTD
-d	ZSTD
+column_name	parts	compact
+b	2	t
+d	2	t
+f	2	f
+
+
+connection after_crash
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE b <> a * 7919 % 100000 OR d <> a * 104729 % 1000003 OR f <> a * 1299709 % 1000003) AS wrong FROM rda_t;
+----
+rows	wrong
+100000	0
 
 
 # Both collated columns (inline and ALTER-added) still compare
@@ -292,4 +313,4 @@ query
 SELECT count(*) FILTER (WHERE c = 'abc') AS ci, count(*) FILTER (WHERE e = 'def') AS ce FROM rda_t;
 ----
 ci	ce
-10000	10000
+100000	100000

@@ -50,13 +50,10 @@ class FullScanner::Distinct {
   static std::unique_ptr<Distinct> TryCreate(
     const irs::SegmentView& segment,
     std::span<const irs::ColumnstoreProjection> projections,
-    std::vector<irs::codecs::CodesPlace>& unread_codes,
     irs::ColFilterChain& filters, irs::ReadContext& ctx, WindowPause pause) {
-    unread_codes.resize(projections.size());
     std::vector<Returned> returned;
     returned.reserve(projections.size());
-    for (size_t i = 0; i != projections.size(); ++i) {
-      const auto& projection = projections[i];
+    for (const auto& projection : projections) {
       const auto* reader =
         segment.Column(static_cast<irs::field_id>(projection.column_id));
       if (!reader) {
@@ -69,7 +66,8 @@ class FullScanner::Distinct {
         reader = reader->PatchBase();
       }
       const auto type = reader->Type().InternalType();
-      if (projection.IsExtract() || reader->DataBlocks().empty() ||
+      if (projection.IsExtract() || reader->InMemory() ||
+          reader->DataBlocks().empty() ||
           !(duckdb::TypeIsConstantSize(type) ||
             type == duckdb::PhysicalType::VARCHAR)) {
         return nullptr;
@@ -79,7 +77,6 @@ class FullScanner::Distinct {
         .patch = patch,
         .slot = projection.output_slot,
         .output = projection.output,
-        .distinct = {.unread_codes = &unread_codes[i]},
       });
     }
     std::unique_ptr<Distinct> distinct{new Distinct{filters, ctx}};
@@ -142,7 +139,7 @@ class FullScanner::Distinct {
     const irs::ColumnPatch* patch;
     duckdb::idx_t slot;
     irs::ScanColumn output;
-    irs::DistinctState distinct;
+    irs::DistinctState distinct{};
     irs::BlockWindow window{};
     std::optional<irs::ColumnReader::ScanState> state;
     bool constant = false;
@@ -203,7 +200,7 @@ class FullScanner::Distinct {
     }
     const auto& column = *_changing.front();
     return _changing.size() == 1 && !_has_deleted &&
-           column.reader->ListsValues(column.window.block, column.output) &&
+           column.reader->ListsValues(column.window.block) &&
            (_active == 0 || FiltersValues(column));
   }
 
@@ -331,7 +328,7 @@ FullScanner::FullScanner(
   std::span<const irs::ColFilterSpec> filters,
   std::span<const MultiColumnCheck> multi, duckdb::ClientContext* context,
   irs::ColFilterStateCache& states, bool share_payloads, double read_share,
-  std::vector<irs::codecs::CodesPlace>* unread_codes, WindowPause pause)
+  bool distinct, WindowPause pause)
   : _ctx{std::make_shared<irs::ReadContext>(segment.Base().Reader())},
     _context{context} {
   _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
@@ -391,13 +388,55 @@ FullScanner::FullScanner(
   }
 
   _filters.FinishBind();
-  if (unread_codes) {
-    _distinct = Distinct::TryCreate(segment, projections, *unread_codes,
-                                    _filters, *_ctx, pause);
+  if (distinct) {
+    _distinct =
+      Distinct::TryCreate(segment, projections, _filters, *_ctx, pause);
     if (_distinct) {
       _distinct_from = 0;
     }
   }
+}
+
+void FullScanner::TakeAnyOrder() noexcept {
+  const auto filters = _filters.Cols();
+  const auto* const only = !_bound.empty()    ? _bound.front().reader
+                           : !filters.empty() ? filters.front().reader
+                                              : nullptr;
+  if (!only || !only->OnlyStored() || !_multi.empty() ||
+      !_filters.TestsColumnsOnly() ||
+      absl::c_any_of(_bound,
+                     [&](const Binding& bound) {
+                       return bound.extract || bound.reader != only;
+                     }) ||
+      absl::c_any_of(filters, [&](const irs::ColFilterChain::Col& filter) {
+        return filter.nested || filter.reader != only ||
+               (filter.output_slots.empty() &&
+                filter.null_check != irs::NullCheckKind::None);
+      })) {
+    return;
+  }
+  if (absl::c_all_of(_bound, [](const Binding& bound) {
+        return bound.state->column.Derived();
+      })) {
+    return;
+  }
+  _in_place = false;
+  for (auto& bound : _bound) {
+    bound.state->st.any_order = true;
+  }
+  for (auto& filter : filters) {
+    filter.scan.st.any_order = true;
+  }
+}
+
+uint64_t FullScanner::NextLive(uint64_t row) {
+  _scanned_end = std::max(_scanned_end, row);
+  const auto live = _filters.NextLive(row);
+  const auto* const column = _filters.WindowColumn();
+  if (live != row && live < column->RowCount()) {
+    _live_end = column->RowGroupEnd(live);
+  }
+  return live;
 }
 
 duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,

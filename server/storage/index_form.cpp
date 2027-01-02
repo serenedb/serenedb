@@ -96,21 +96,15 @@ IndexConfig::IndexConfig(std::vector<FormKey> index_keys, Fields index_fields)
 }
 
 irs::ColumnOptions IndexConfig::GetColumnOptions(irs::field_id id) const {
-  DeclaredCodec declared;
-  if (const auto it = declared_compression.find(id);
-      it != declared_compression.end()) {
-    declared = it->second;
-  }
+  const auto own = column_compression.find(id);
+  auto declared = own == column_compression.end() ? compression : own->second;
   if (const auto* entry = FindEntry(id); entry && entry->IsStored()) {
     auto options = entry->column_options;
-    if (options.compression == duckdb::CompressionType::COMPRESSION_AUTO) {
-      options.compression = declared.type;
-      options.compression_level = declared.compression_level;
-    }
+    options.compression = std::max(options.compression, declared);
     return options;
   }
   if (id > connector::kMaxRealColumnIdValue) {
-    return {.skip_validity = true};
+    return {.skip_validity = true, .compression = declared};
   }
   auto distinct = irs::DistinctStats::None;
   for (const auto& key : keys) {
@@ -120,16 +114,9 @@ irs::ColumnOptions IndexConfig::GetColumnOptions(irs::field_id id) const {
     }
     const auto& options = included->column_options;
     distinct = std::max(distinct, options.distinct);
-    if (options.compression != duckdb::CompressionType::COMPRESSION_AUTO) {
-      declared.type = options.compression;
-      declared.compression_level = options.compression_level;
-    }
+    declared = std::max(declared, options.compression);
   }
-  return {
-    .compression = declared.type,
-    .distinct = distinct,
-    .compression_level = declared.compression_level,
-  };
+  return {.compression = declared, .distinct = distinct};
 }
 
 irs::field_id IndexConfig::GetNormColumnId(irs::field_id id) const {

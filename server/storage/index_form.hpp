@@ -35,7 +35,6 @@
 #include "iresearch/search/scorers/options.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/basic_types.hpp"
-#include "iresearch/utils/compression/type.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
@@ -119,14 +118,6 @@ struct ConstraintKey {
   std::vector<irs::field_id> predicate_columns;
 };
 
-struct DeclaredCodec {
-  duckdb::CompressionType type = duckdb::CompressionType::COMPRESSION_AUTO;
-  uint8_t compression_level = 0;
-};
-
-using CompressionByColumn =
-  irs::containers::FlatHashMap<irs::field_id, DeclaredCodec>;
-
 struct FieldLookup {
   irs::field_id entry_field_id = irs::field_limits::invalid();
   const FormField* entry = nullptr;
@@ -145,6 +136,8 @@ struct ColumnTokenizer {
 
 class IndexConfig final : public irs::IndexFieldOptions {
  public:
+  using ColumnCompression =
+    irs::containers::FlatHashMap<irs::field_id, irs::Compression>;
   using Fields = irs::containers::NodeHashMap<irs::field_id, FormField>;
 
   IndexConfig(std::vector<FormKey> index_keys, Fields index_fields);
@@ -192,7 +185,8 @@ class IndexConfig final : public irs::IndexFieldOptions {
   const std::vector<FormKey> keys;
   const Fields fields;
   std::optional<irs::ScorerOptions> top_k_scorer;
-  CompressionByColumn declared_compression;
+  irs::Compression compression;
+  ColumnCompression column_compression;
   irs::containers::FlatHashSet<irs::field_id> table_columns;
   std::vector<ConstraintKey> constraint_keys;
   std::vector<std::string> expression_texts;

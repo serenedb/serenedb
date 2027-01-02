@@ -592,7 +592,7 @@ def sql_of(conv, out, duck=False):
     ("ATTACH '{TEST_DIR}/f.db' AS db1 (STORAGE_VERSION 'v1.2.0', TYPE DUCKDB)", "CREATE DATABASE db1;"),
     ("ATTACH IF NOT EXISTS '__TEST_DIR__/f.db' AS db1", "CREATE DATABASE IF NOT EXISTS db1;"),
     ("ATTACH '__TEST_DIR__/f.db' AS db1 (BLOCK_SIZE 16384, ROW_GROUP_SIZE 2048)",
-     "CREATE DATABASE db1 WITH (BLOCK_SIZE = 16384, ROW_GROUP_SIZE = 2048);"),
+     "CREATE DATABASE db1 WITH (ROW_GROUP_SIZE = 2048);"),
     ("ATTACH ':memory:' AS \"my\"\"db1\"", "CREATE DATABASE \"my\"\"db1\";"),
 ])
 def test_an_attached_duckdb_database_becomes_ours(conv, tmp_path, attach, ours):

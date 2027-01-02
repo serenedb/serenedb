@@ -83,10 +83,10 @@ VACUUM (FLUSH_TABLE) strings
 
 # serened's plans name a scan of a table IRESEARCH_SCAN, as the first plan above shows
 query
-EXPLAIN SELECT * FROM strings WHERE s>'AAAAAAAAAAAAAAA1'
+EXPLAIN SELECT * FROM strings WHERE s>'AAAAAAAAAAAAAAA2'
 ----
 explain_key	explain_value
-physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Column Filter.*s > 'AAAAAAAAAAAAAAA1'.*
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Column Filter.*s > 'AAAAAAAAAAAAAAA2'.*
 
 query rowsort
 SELECT * FROM strings WHERE s>'AAAAAAAAAAAAAAA1'

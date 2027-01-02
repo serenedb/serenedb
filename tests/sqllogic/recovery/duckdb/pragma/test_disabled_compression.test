@@ -5,35 +5,24 @@ control substitution on
 
 # description: Test PRAGMA force_compression
 
+# serened chooses how to store a column itself: there are no methods to disable or to force, only default and compact
+
 foreach compression rle dictionary bitpacking fsst
 
-statement ok
+statement error unrecognized configuration parameter "disabled_compression_methods"
 SET disabled_compression_methods='${compression}'
+
+statement error unrecognized configuration parameter "force_compression"
+SET force_compression='${compression}'
+
+statement error invalid compression method
+SET default_table_compression='${compression}'
 
 endloop
 
-statement error cannot be disabled
-SET disabled_compression_methods='uncompressed,rle'
+foreach compression default compact
 
 statement ok
-SET disabled_compression_methods='dictionary,rle'
+SET default_table_compression='${compression}'
 
-statement error
-SET disabled_compression_methods='xzx'
-----
-db error: ERROR: invalid value for parameter "disabled_compression_methods": "xzx"
-HINT: Available values: <slt:ignore>
-
-
-statement error
-SET disabled_compression_methods='ENUM_SIZE'
-----
-db error: ERROR: invalid value for parameter "disabled_compression_methods": "ENUM_SIZE"
-HINT: Available values: <slt:ignore>
-
-
-statement error
-SET disabled_compression_methods='COMPRESSION_COUNT'
-----
-db error: ERROR: invalid value for parameter "disabled_compression_methods": "COMPRESSION_COUNT"
-HINT: Available values: <slt:ignore>
+endloop

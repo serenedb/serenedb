@@ -31,20 +31,19 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/registry.hpp"
+#include "column_parts.hpp"
 #include "iresearch/formats/column/columns_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/segment_file.hpp"
+#include "iresearch/index/column_info.hpp"
 #include "iresearch/index/segment/meta.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/io/files/memory_file_system.hpp"
-#include "iresearch/utils/meta/enum_util.hpp"
+#include "iresearch/utils/meta/enum_name.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/selection.hpp"
-#include "server/function/builtin/loader.hpp"
-#include "server/session/connection.hpp"
-#include "server/session/result/query_result.hpp"
-#include "server/session/result/query_result_stream.hpp"
+#include "iresearch/vector/string.hpp"
 
 namespace {
 
@@ -57,36 +56,21 @@ constexpr uint64_t kTargetBytes = 48ULL << 20;
 struct Shape {
   const char* name;
   size_t length;
-  const char* codec;
+  irs::Compression compression;
   uint64_t distinct = 0;
 };
 
 constexpr Shape kShapes[] = {
-  {"key25", 0, "auto"},
-  {"key25", 0, "zstd"},
-  {"text64", 64, "auto"},
-  {"text64", 64, "zstd"},
-  {"text512", 512, "auto"},
-  {"text512", 512, "zstd"},
-  {"text4096", 4096, "auto"},
-  {"text4096", 4096, "zstd"},
-  {"text512", 512, "uncompressed"},
-  {"text4096", 4096, "uncompressed"},
-  {"enum25", 0, "auto", 1000},
-  {"enum25", 0, "dict_fsst", 1000},
-  {"enum25", 0, "dict_lz4", 1000},
-  {"text64", 64, "fsst"},
-  {"text512", 512, "fsst"},
-  {"key25", 0, "fsst12"},
-  {"text512", 512, "fsst12"},
-  {"key25", 0, "fsst_plus"},
-  {"text512", 512, "fsst_plus"},
-  {"key25", 0, "onpair"},
-  {"text512", 512, "onpair"},
-  {"text64", 64, "onpair"},
-  {"text64", 64, "fsst_plus"},
-  {"text4096", 4096, "onpair"},
-  {"text4096", 4096, "fsst_plus"},
+  {"key25", 0, irs::Compression::Default},
+  {"key25", 0, irs::Compression::Compact},
+  {"text64", 64, irs::Compression::Default},
+  {"text64", 64, irs::Compression::Compact},
+  {"text512", 512, irs::Compression::Default},
+  {"text512", 512, irs::Compression::Compact},
+  {"text4096", 4096, irs::Compression::Default},
+  {"text4096", 4096, irs::Compression::Compact},
+  {"enum25", 0, irs::Compression::Default, 1000},
+  {"enum25", 0, irs::Compression::Compact, 1000},
 };
 
 constexpr uint32_t kPercents[] = {1,  2,  5,  10, 20, 30, 40,
@@ -143,11 +127,8 @@ struct Column {
   uint64_t windows = 0;
 };
 
-uint32_t SegmentTarget() {
-  if (const char* e = std::getenv("SDB_BENCH_SEGMENT_TARGET")) {
-    return static_cast<uint32_t>(std::strtoul(e, nullptr, 10));
-  }
-  return irs::kDefaultColSegmentTarget;
+std::string NameOf(irs::Compression compression) {
+  return std::string{magic_enum::enum_name(compression.kind)};
 }
 
 std::unique_ptr<Column> Build(const Shape& shape) {
@@ -156,18 +137,15 @@ std::unique_ptr<Column> Build(const Shape& shape) {
   const auto rows = std::min<uint64_t>(
     64 * kWindow, std::max<uint64_t>(8 * kWindow, kTargetBytes / avg));
   c->windows = rows / kWindow;
-  duckdb::Connection con;
-  con.Query(std::string{"SET force_compression = '"} + shape.codec + "'");
   Words words;
   std::mt19937_64 rng{11};
   irs::SegmentMeta meta;
   uint64_t col_size = 0;
   {
     irs::FileTracker tracker{c->fs, kRoot, kSegName};
-    irs::ColWriter writer{tracker, irs::WriteTier::Merge};
-    irs::ColumnWriterOptions options;
-    options.codec_params.segment_target = SegmentTarget();
-    auto& cw = writer.OpenColumn(kField, duckdb::LogicalType::VARCHAR, options);
+    irs::ColWriter writer{tracker};
+    auto& cw = writer.OpenColumn(kField, duckdb::LogicalType::VARCHAR,
+                                 {.compression = shape.compression});
     for (uint64_t pos = 0; pos < c->windows * kWindow; pos += kWindow) {
       duckdb::Vector v{duckdb::LogicalType::VARCHAR, kWindow};
       auto* d = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(v);
@@ -189,7 +167,6 @@ std::unique_ptr<Column> Build(const Shape& shape) {
                                    })));
     col_size = tracker.Written(0).Size(irs::kColFile);
   }
-  con.Query("SET force_compression = 'auto'");
   c->reader = std::make_unique<irs::SegmentReader>(
     irs::format_utils::OpenInput(
       c->fs, kRoot, irs::FileName(kSegName, irs::kColFile), col_size, {},
@@ -201,12 +178,11 @@ std::unique_ptr<Column> Build(const Shape& shape) {
     std::abort();
   }
   c->ctx = std::make_unique<irs::ReadContext>(*c->reader);
-  const auto blocks = c->col->DataBlocks();
-  std::fprintf(stderr, "shape %-9s %-4s rows=%llu blocks=%zu codec=%s\n",
-               shape.name, shape.codec,
+  std::fprintf(stderr, "shape %-9s %s rows=%llu blocks=%zu part=%s\n",
+               shape.name, NameOf(shape.compression).c_str(),
                static_cast<unsigned long long>(c->windows * kWindow),
-               blocks.size(),
-               duckdb::CompressionTypeToString(blocks[0].codec->type).data());
+               c->col->DataBlocks().size(),
+               sdb::bench::PartName(*c->col, 0, *c->ctx).c_str());
   return c;
 }
 
@@ -279,8 +255,9 @@ void Bench(benchmark::State& state, size_t shape, bool dense) {
 void RegisterAll() {
   for (size_t s = 0; s < std::size(kShapes); ++s) {
     for (const bool dense : {true, false}) {
-      const auto name = std::string{kShapes[s].name} + "/" + kShapes[s].codec +
-                        "/" + (dense ? "dense" : "scatter");
+      const auto name = std::string{kShapes[s].name} + "/" +
+                        NameOf(kShapes[s].compression) + "/" +
+                        (dense ? "dense" : "scatter");
       auto* b = benchmark::RegisterBenchmark(
         name.c_str(),
         [s, dense](benchmark::State& st) { Bench(st, s, dense); });

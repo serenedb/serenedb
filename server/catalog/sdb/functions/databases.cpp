@@ -146,7 +146,6 @@ struct ListedSize {
   std::string memory_usage;
   std::string memory_limit;
   uint64_t bytes = 0;
-  uint32_t block_size = 0;
 };
 
 constexpr std::tuple kSizeColumns{
@@ -155,7 +154,8 @@ constexpr std::tuple kSizeColumns{
       [](const auto& row) {
         return StringUtil::BytesToHumanReadableString(row.bytes);
       }},
-  Col{"block_size", &ListedSize::block_size},
+  Col{"block_size",
+      [](const auto&) { return uint32_t{DEFAULT_BLOCK_ALLOC_SIZE}; }},
   Col{"memory_usage", &ListedSize::memory_usage},
   Col{"memory_limit", &ListedSize::memory_limit},
 };
@@ -171,20 +171,17 @@ ListedRows<ListedSize> ListSizes(ClientContext& context,
                        : StringUtil::BytesToHumanReadableString(max_memory);
   const auto& view = sdb::ConnectionContext::Get(context).View();
   std::vector<ListedSize> rows;
-  ForEachPlace(view, [&](std::string_view name,
-                         const catalog::ObjectPtr& place) {
-    if (const auto* database = place->If<catalog::DatabaseDefinition>()) {
-      rows.push_back({
-        .name = std::string{name},
-        .memory_usage = usage,
-        .memory_limit = limit,
-        .bytes = sdb::pg::DatabaseBytes(view, place->header.oid),
-        .block_size = sdb::search::OptionsOf(catalog::NewTableOptions(
-                                               context, database->options, {}))
-                        .block_size,
-      });
-    }
-  });
+  ForEachPlace(view,
+               [&](std::string_view name, const catalog::ObjectPtr& place) {
+                 if (place->If<catalog::DatabaseDefinition>()) {
+                   rows.push_back({
+                     .name = std::string{name},
+                     .memory_usage = usage,
+                     .memory_limit = limit,
+                     .bytes = sdb::pg::DatabaseBytes(view, place->header.oid),
+                   });
+                 }
+               });
   return rows;
 }
 

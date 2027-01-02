@@ -27,7 +27,7 @@
 #include <limits>
 #include <memory>
 
-#include "iresearch/formats/column/codecs/compression_function.hpp"
+#include "iresearch/formats/column/codecs/codec.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/vector/size.hpp"
@@ -44,9 +44,14 @@ struct ColumnChanges {
   bool has_nulls = false;
 };
 
+struct ListedBlock {
+  size_t block = 0;
+  std::unique_ptr<codecs::ColumnSegment> segment;
+  std::unique_ptr<codecs::SegmentScanState> values;
+};
+
 struct DistinctState {
-  codecs::CodesPlace* unread_codes = nullptr;
-  uint64_t listed_until = 0;
+  ListedBlock listed;
   std::unique_ptr<ColumnChanges> changes;
 };
 
@@ -73,7 +78,6 @@ class RunWindow {
   uint32_t Rows() const noexcept { return static_cast<uint32_t>(_end - _row); }
   size_t Words() const noexcept { return math::DivCeil64(Rows(), kBits); }
 
-  void CutAt(uint64_t row) noexcept { _end = std::min(_end, row); }
   void StopAt(uint64_t row) noexcept { _next = std::min(_next, row); }
 
   void AddChanges(const uint64_t* changes) noexcept {

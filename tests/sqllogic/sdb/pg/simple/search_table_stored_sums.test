@@ -234,8 +234,7 @@ query
 EXPLAIN (FORMAT compact) SELECT count(t), max(t) FROM sto_null
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), max(#0)
-  IRESEARCH_SCAN (est=7000) Table: sto_null; Projections: t
+COLUMN_DATA_SCAN (est=1)
 
 query
 SELECT count(t), max(t) FROM sto_null

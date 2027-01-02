@@ -230,9 +230,11 @@ The statement fails if the table already has a primary key (`multiple primary ke
 
 ## `SET` / `RESET` (Table Options)
 
-`SET (option = value, …)` changes the background maintenance options of a table, and `RESET (option, …)` returns them to their defaults. These options can be changed: `compaction_interval`, `compaction_max_segments`, `compaction_max_segments_bytes` and `compaction_floor_segment_bytes` (see [Background compaction](../../../search/visibility-and-maintenance.md#background-compaction)). A change reaches the table's background tasks at once and is undone if its transaction rolls back. `row_group_size`, `block_size`, `segment_memory_max` and `optimize_top_k` are fixed at [`CREATE TABLE`](./create-table.md#table-options): setting or resetting one fails with `option "⟨name⟩" cannot be changed with ALTER TABLE`. `pg_class.reloptions` lists the options that the table was given.
+`SET (option = value, …)` changes the compression and the background maintenance options of a table, and `RESET (option, …)` returns them to their defaults. These options can be changed: `compression`, `compaction_interval`, `compaction_max_segments`, `compaction_max_segments_bytes` and `compaction_floor_segment_bytes` (see [Background compaction](../../../search/visibility-and-maintenance.md#background-compaction)). A change is undone if its transaction rolls back. `row_group_size`, `segment_memory_max` and `optimize_top_k` are fixed at [`CREATE TABLE`](./create-table.md#table-options): setting or resetting one fails with `option "⟨name⟩" cannot be changed with ALTER TABLE`. `pg_class.reloptions` lists the options that the table was given.
 
 <SqlLogicTest id="reference/sql/statements/alter-table/example_036" />
+
+A change of a `compaction_*` option reaches the table's background tasks at once. A change of `compression` applies to the rows written afterwards, and to the others once a background compaction merges their segment with another one or `VACUUM (COMPACT_TABLE)` stores it anew; see [Changing it](../../../data/compression.md#changing-it).
 
 An option that doesn't exist is an error:
 
@@ -276,11 +278,11 @@ It takes `DEFERRABLE`, `NOT DEFERRABLE`, `INITIALLY DEFERRED` and `INITIALLY IMM
 
 ## `ALTER COLUMN ... SET COMPRESSION`
 
-`SET COMPRESSION codec`, optionally with `(compression_level = N)`, changes the codec a column is written with, as `USING COMPRESSION` sets it in `CREATE TABLE`; `SET COMPRESSION DEFAULT` returns the column to automatic selection. The same codecs and levels are accepted as at creation (see [Columnstore Storage & Compression](../../../data/compression.md#choosing-a-codec)): the codec has to store the column's type, and only a codec that has levels takes one. A generated column takes a codec only when it is `STORED`.
+`SET COMPRESSION compact` stores a column in less disk space, for more CPU time to write and read it, as `USING COMPRESSION compact` does in `CREATE TABLE`. `SET COMPRESSION DEFAULT` returns the column to the `compression` of its table. Any other name fails with `invalid compression method "⟨name⟩"`. The column can have any type; a generated column has to be `STORED`, and a field of a struct can't be changed apart from its column.
 
 <SqlLogicTest id="reference/sql/statements/alter-table/example_039" />
 
-The change applies to the segments written after it and is undone if its transaction rolls back; an older segment keeps its codec until a compaction includes it, which rewrites the column with the named codec and level. A codec that an inverted index names for the column through `INCLUDE` keeps precedence while that index exists.
+The change applies to the segments written after it and is undone if its transaction rolls back; an older segment stays as it is until a background compaction merges it with another one or `VACUUM (COMPACT_TABLE)` stores it anew. A column that an inverted index `INCLUDE`s with `compression = 'compact'` is stored compactly while that index exists, whatever the column says. See [Columnstore Storage & Compression](../../../data/compression.md) for when `compact` pays.
 
 ## `ENABLE` / `DISABLE TRIGGER`
 

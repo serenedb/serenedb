@@ -1,0 +1,327 @@
+# The choice of an included column, of an indexed expression and of an index over a view: which one wins, how the
+# catalog shows it and what is refused.
+control substitution on
+
+statement ok
+SET threads = 1;
+
+# --- 1. An included column ------------------------------------------------
+
+statement ok
+CREATE TABLE inc (id INT PRIMARY KEY, body TEXT, a BIGINT, b BIGINT) WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX inc_idx ON inc USING inverted (body) INCLUDE (id, a, b included (compression = 'compact'));
+
+statement ok
+INSERT INTO inc SELECT i, 'text ' || i, (hash(i) % 500)::BIGINT, (hash(i) % 500)::BIGINT * 7919 % 100000 FROM range(50000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) inc;
+
+foreach relation inc inc_idx
+
+query
+SELECT regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT < 2000 AS compact
+FROM pragma_storage_info('${relation}', include_segment_info = true) WHERE column_name = 'b';
+----
+compact
+t
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE a <> hash(id::BIGINT) % 500 OR b <> a * 7919 % 100000) AS wrong FROM ${relation};
+----
+rows	wrong
+50000	0
+
+endloop
+
+query
+SELECT id, b = a * 7919 % 100000 AS b FROM inc_idx WHERE body @@ ts_phrase('text 31337');
+----
+id	b
+31337	t
+
+# The table keeps what it was told itself: without the index its rows are stored by its own choice again
+statement ok
+DROP INDEX inc_idx;
+
+statement ok
+INSERT INTO inc SELECT i, 'text ' || i, (hash(i) % 500)::BIGINT, (hash(i) % 500)::BIGINT * 7919 % 100000 FROM range(50000, 100000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) inc;
+
+query
+SELECT row_group_id, regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT < 2000 AS compact
+FROM pragma_storage_info('inc', include_segment_info = true) WHERE column_name = 'b' ORDER BY row_group_id;
+----
+row_group_id	compact
+0	t
+1	f
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE a <> hash(id::BIGINT) % 500 OR b <> a * 7919 % 100000) AS wrong FROM inc;
+----
+rows	wrong
+100000	0
+
+# --- 2. Whoever asks for compact gets it -----------------------------------
+
+statement ok
+CREATE TABLE both_ways (id INT, a BIGINT, b BIGINT USING COMPRESSION compact, c BIGINT) WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX both_ways_1 ON both_ways USING inverted (id) INCLUDE (a, b included (compression = 'default'), c included (compression = 'default'));
+
+statement ok
+CREATE INDEX both_ways_2 ON both_ways USING inverted (id) INCLUDE (c included (compression = 'compact'));
+
+statement ok
+CREATE TABLE compact_table (id INT, a BIGINT, b BIGINT, c BIGINT) WITH (compression = 'compact', compaction_interval = 0);
+
+statement ok
+CREATE INDEX compact_table_idx ON compact_table USING inverted (id) INCLUDE (b included (compression = 'default'), c);
+
+foreach table both_ways compact_table
+
+statement ok
+INSERT INTO ${table} SELECT i, (hash(i) % 500)::BIGINT, (hash(i) % 500)::BIGINT * 7919 % 100000, (hash(i) % 500)::BIGINT * 104729 % 1000003 FROM range(50000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table};
+
+query
+SELECT column_name, regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT < 2000 AS compact
+FROM pragma_storage_info('${table}', include_segment_info = true) WHERE column_name IN ('b', 'c') ORDER BY column_name;
+----
+column_name	compact
+b	t
+c	t
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE a <> hash(id::BIGINT) % 500 OR b <> a * 7919 % 100000 OR c <> a * 104729 % 1000003) AS wrong FROM ${table};
+----
+rows	wrong
+50000	0
+
+endloop
+
+# --- 3. An indexed expression ----------------------------------------------
+
+statement ok
+CREATE TABLE expr (id INT, body TEXT) WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX expr_idx ON expr USING inverted (id, (upper(body)) included (compression = 'compact'));
+
+statement ok
+INSERT INTO expr SELECT i, 'word ' || i % 1000 FROM range(20000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) expr;
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE upper(body) <> 'WORD ' || id % 1000) AS wrong FROM expr_idx;
+----
+rows	wrong
+20000	0
+
+# --- 4. How the catalog shows it -------------------------------------------
+
+query
+SELECT indexname, indexdef FROM pg_indexes WHERE tablename IN ('both_ways', 'compact_table', 'expr') ORDER BY indexname;
+----
+indexname	indexdef
+both_ways_1	CREATE INDEX both_ways_1 ON public.both_ways USING inverted (id) INCLUDE (a, b, c)
+both_ways_2	CREATE INDEX both_ways_2 ON public.both_ways USING inverted (id) INCLUDE (c included (compression = 'compact'))
+compact_table_idx	CREATE INDEX compact_table_idx ON public.compact_table USING inverted (id) INCLUDE (b, c)
+expr_idx	CREATE INDEX expr_idx ON public.expr USING inverted (id, upper(body) included (compression = 'compact'))
+
+# --- 5. An index over a view stores its own columns -------------------------
+
+statement ok
+COPY (SELECT i::INT AS id, 'text ' || i AS body, (hash(i) % 500)::BIGINT AS a, (hash(i) % 500)::BIGINT * 7919 % 100000 AS b FROM range(50000) t(i))
+TO '${__TEST_DIR__}/compression_view.parquet' (FORMAT parquet);
+
+statement ok
+CREATE VIEW over_file AS SELECT * FROM read_parquet('${__TEST_DIR__}/compression_view.parquet');
+
+statement ok
+CREATE INDEX file_none ON over_file USING inverted (body) INCLUDE (id, a, b);
+
+statement ok
+CREATE INDEX file_default ON over_file USING inverted (body) INCLUDE (id, a, b) WITH (compression = 'default');
+
+statement ok
+CREATE INDEX file_compact ON over_file USING inverted (body) INCLUDE (id, a, b) WITH (compression = 'compact');
+
+statement ok
+CREATE INDEX file_column ON over_file USING inverted (body) INCLUDE (id, a, b included (compression = 'compact'));
+
+statement ok
+SET default_table_compression = 'compact';
+
+statement ok
+CREATE INDEX file_setting ON over_file USING inverted (body) INCLUDE (id, a, b);
+
+statement ok
+RESET default_table_compression;
+
+foreach index file_none file_default
+
+query
+SELECT regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT < 2000 AS compact
+FROM pragma_storage_info('${index}', include_segment_info = true) WHERE column_name = 'b';
+----
+compact
+f
+
+endloop
+
+foreach index file_compact file_column file_setting
+
+query
+SELECT regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT < 2000 AS compact
+FROM pragma_storage_info('${index}', include_segment_info = true) WHERE column_name = 'b';
+----
+compact
+t
+
+endloop
+
+foreach index file_none file_default file_compact file_column file_setting
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE a <> hash(id::BIGINT) % 500 OR b <> a * 7919 % 100000) AS wrong FROM ${index};
+----
+rows	wrong
+50000	0
+
+query
+SELECT id, b = a * 7919 % 100000 AS b FROM ${index} WHERE body @@ ts_phrase('text 4242');
+----
+id	b
+4242	t
+
+endloop
+
+query
+SELECT relname, reloptions FROM pg_class WHERE relname LIKE 'file\_%' ORDER BY relname;
+----
+relname	reloptions
+file_column	NULL
+file_compact	{compression=compact}
+file_default	{compression=default}
+file_none	NULL
+file_setting	{compression=compact}
+
+statement ok
+ALTER INDEX file_none SET (compression = 'compact');
+
+statement ok
+ALTER INDEX file_compact RESET (compression);
+
+statement ok
+ALTER INDEX file_setting SET (compression = 'default');
+
+query
+SELECT relname, reloptions, pg_get_indexdef(oid) AS definition FROM pg_class WHERE relname IN ('file_compact', 'file_none', 'file_setting') ORDER BY relname;
+----
+relname	reloptions	definition
+file_compact	NULL	CREATE INDEX file_compact ON public.over_file USING inverted (body) INCLUDE (id, a, b) WITH (reindex_interval = 0)
+file_none	{compression=compact}	CREATE INDEX file_none ON public.over_file USING inverted (body) INCLUDE (id, a, b) WITH (compression = 'compact', reindex_interval = 0)
+file_setting	{compression=default}	CREATE INDEX file_setting ON public.over_file USING inverted (body) INCLUDE (id, a, b) WITH (compression = 'default', reindex_interval = 0)
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE a <> hash(id::BIGINT) % 500 OR b <> a * 7919 % 100000) AS wrong FROM file_none;
+----
+rows	wrong
+50000	0
+
+# --- 6. Errors ------------------------------------------------------------
+
+statement error
+CREATE INDEX bad ON over_file USING inverted (body) WITH (compression = 'zstd');
+----
+db error: ERROR: invalid compression method "zstd"
+HINT: Use default or compact.
+
+
+statement error
+CREATE INDEX bad ON over_file USING inverted (body) WITH (compression = NULL);
+----
+db error: ERROR: compression setting cannot be NULL
+
+
+statement error
+ALTER INDEX file_none SET (compression = 'lz4');
+----
+db error: ERROR: invalid compression method "lz4"
+HINT: Use default or compact.
+
+
+statement error
+ALTER INDEX file_none SET (compression = NULL);
+----
+db error: ERROR: compression setting cannot be NULL
+
+
+statement error
+CREATE INDEX bad ON over_file USING inverted (body) INCLUDE (id included (compression = 'rle'));
+----
+db error: ERROR: invalid compression method "rle"
+HINT: Use default or compact.
+
+
+statement error
+CREATE INDEX bad ON expr USING inverted (id) WITH (compression = 'compact');
+----
+db error: ERROR: compression is a table option
+HINT: Change it with ALTER TABLE ... SET (compression = ...).
+
+
+statement error
+ALTER INDEX expr_idx SET (compression = 'compact');
+----
+db error: ERROR: compression is a table option
+HINT: Change it with ALTER TABLE ... SET (compression = ...).
+
+
+statement error
+ALTER INDEX expr_idx RESET (compression);
+----
+db error: ERROR: compression is a table option
+HINT: Change it with ALTER TABLE ... SET (compression = ...).
+
+
+statement error
+CREATE INDEX bad ON expr USING inverted (id) INCLUDE (body included (compression = 'dict_zstd'));
+----
+db error: ERROR: invalid compression method "dict_zstd"
+HINT: Use default or compact.
+
+
+statement error
+CREATE INDEX bad ON expr USING inverted (id) INCLUDE (body included (compression = NULL));
+----
+db error: ERROR: Column 'body': included option 'compression' must be a string, got 'NULL'
+
+
+statement error
+CREATE INDEX bad ON expr USING inverted (id) INCLUDE (body included (compression = 'compact', compression = 'default'));
+----
+db error: ERROR: parameter "compression" specified more than once
+
+
+statement error
+CREATE INDEX bad ON expr USING inverted (id) INCLUDE (body included (compression = 'compact', compression_level = 3));
+----
+db error: ERROR: Column 'body': unknown included option 'compression_level'. Accepted options: compression (string: 'default' or 'compact', default 'default'), distinct (string: 'none', 'sampled' or 'exact', default 'none')
+
+
+query
+SELECT count(*) AS bad_indexes FROM pg_class WHERE relname = 'bad';
+----
+bad_indexes
+0

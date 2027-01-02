@@ -116,7 +116,7 @@ Each table gets one inverted index covering what dashboards filter, group and fa
 
 ## Your own schema
 
-The shipped tables and their indexes are defined in [`resources/otel/otel_schema.sql`](https://github.com/serenedb/serenedb/blob/main/resources/otel/otel_schema.sql). To run your own, for example with another codec for a column or an index of your own, start the listener with `create_schema=false` and create the seven tables from your own copy of that file:
+The shipped tables and their indexes are defined in [`resources/otel/otel_schema.sql`](https://github.com/serenedb/serenedb/blob/main/resources/otel/otel_schema.sql). To run your own, for example with a column stored [compactly](../data/compression.md) or an index of your own, start the listener with `create_schema=false` and create the seven tables from your own copy of that file:
 
 ```bash
 serened ./data --listen 'postgres://0.0.0.0:7890,http://0.0.0.0:4318?api=otel&create_schema=false'
@@ -125,7 +125,7 @@ psql -h 127.0.0.1 -p 7890 -U postgres -d postgres -f my_otel_schema.sql
 
 With `create_schema=false`, startup creates nothing — no database, schema, table or index — so the listener's database must exist, or the server does not start. A missing or mismatched table is logged as a warning at startup instead of stopping the server. Create each table where it does not exist yet: the example below uses plain `CREATE`, which fails on a table that is already there instead of skipping it, so a table of another shape is noticed rather than left in place.
 
-Each table must keep every shipped column in its shipped type, in any order; column options that keep the type, such as `USING COMPRESSION`, and the index are yours to choose. An extra column is left `NULL` by ingest, even with a `DEFAULT`.
+Each table must keep every shipped column in its shipped type, in any order; table and column options that keep the types, such as `compression`, and the index are yours to choose. An extra column is left `NULL` by ingest, even with a `DEFAULT`.
 
 Until the tables an export writes to exist and match, the export answers `503`, which OTLP clients retry with backoff: what they send while you set the tables up arrives once the tables are in place, as long as the client is still retrying. A JSON export to a missing table gets:
 
@@ -133,7 +133,7 @@ Until the tables an export writes to exist and match, the export answers `503`, 
 {"code":14,"message":"the OpenTelemetry schema is missing: relation \"otel_logs\" does not exist","details":[]}
 ```
 
-For example, this `otel_logs` stores `body` compressed with zstd and indexes it with `otel_words`, which splits identifiers such as `downstream_remote_disconnect` into their parts, and its index adds the `error.type` log attribute, kept whole by `otel_keyword`, a `keyword` dictionary; the other six tables are as shipped:
+For example, this `otel_logs` stores `body` compactly and indexes it with `otel_words`, which splits identifiers such as `downstream_remote_disconnect` into their parts, and its index adds the `error.type` log attribute, kept whole by `otel_keyword`, a `keyword` dictionary; the other six tables are as shipped:
 
 <SqlLogicTest id="observability/opentelemetry/own_schema" hideResult />
 
@@ -157,9 +157,9 @@ Facet the attribute with `GROUP BY` on the indexed expression, which the index a
 
 <SqlLogicTest id="observability/opentelemetry/attribute_counts" />
 
-`pragma_storage_info` shows the codec each column is stored with. The rows a table still holds in memory are not compressed until it writes them to its segments, so write them out first:
+[`pragma_storage_info`](../data/compression.md#inspecting-storage) shows how much space each column takes. The rows a table still holds in memory are not compressed until it writes them to its segments, so write them out first:
 
-<SqlLogicTest id="observability/opentelemetry/body_compression" />
+<SqlLogicTest id="observability/opentelemetry/body_compression" hideResult />
 
 ## Timestamps
 

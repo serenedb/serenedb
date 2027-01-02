@@ -26,6 +26,7 @@
 #include "iresearch/vector/struct.hpp"
 #include "iresearch/vector/writer.hpp"
 #include "server/execution/collection/tuple_data_collection.hpp"
+#include "server/execution/prefetch_text.hpp"
 
 namespace duckdb {
 namespace {
@@ -170,6 +171,9 @@ void ComputeStringHeapSizesInternal(
       ALL_VALID || source_validity.RowIsValidUnsafe(source_idx);
     heap_sizes[i] += valid * StringHeapSize(source_data[source_idx]) +
                      !valid * null_string_size;
+    if (HAS_SOURCE_SEL && valid) {
+      PrefetchText(source_data[source_idx]);
+    }
   }
 }
 

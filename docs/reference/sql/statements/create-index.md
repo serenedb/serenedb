@@ -65,7 +65,7 @@ A `column_spec` is an indexed column with an optional analyzer ([dictionary](cre
 
 <RailroadDiagram source={InvertedRailroadSource} production="rrdiagram2" />
 
-An `include_spec` is a stored-only column with an optional compression codec:
+An `include_spec` is a stored-only column with optional storage options:
 
 <RailroadDiagram source={InvertedRailroadSource} production="rrdiagram3" />
 
@@ -114,7 +114,7 @@ They are set in the dictionary's `WITH` clause; see the [feature flags](create-t
 
 ## `INCLUDE` columns
 
-Columns in `INCLUDE (...)` are **stored but not indexed**: they cannot be searched, but a query that selects from the index can return them without a separate base-table lookup. A column listed both in `USING inverted (...)` and in `INCLUDE (...)` is searchable and stored, which lets [phrase queries](../../../search/full-text-search.md#phrases-without-positions) on it work without `position`; an indexed expression gets the same when it is listed a second time with `included()` to store its value, as in `USING inverted (id, (lower(body)) words, (lower(body)) included())`. Each may set a storage `compression` codec: `auto`, the default, or one of `uncompressed`, `rle`, `bitpacking`, `zstd`, `alp`, `alprd`, `roaring`, `delta`, `dict`, `delta_lz4`, `delta_zstd`, `rle_lz4`, `rle_zstd`, `dict_fsst`, `fsst`, `dict_lz4`, `dict_zstd` or `lz4`, and a `compression_level` for a codec that takes one, for example `INCLUDE (payload included (compression = 'alp'), body included (compression = 'dict_zstd', compression_level = 9))`. The codecs and the columnstore they write to are described in [Columnstore Storage & Compression](../../../data/compression.md).
+Columns in `INCLUDE (...)` are **stored but not indexed**: they cannot be searched, but a query that selects from the index can return them without a separate base-table lookup. A column listed both in `USING inverted (...)` and in `INCLUDE (...)` is searchable and stored, which lets [phrase queries](../../../search/full-text-search.md#phrases-without-positions) on it work without `position`; an indexed expression gets the same when it is listed a second time with `included()` to store its value, as in `USING inverted (id, (lower(body)) words, (lower(body)) included())`. Each may set its `compression`: `'default'`, or `'compact'`, which takes less disk space and more CPU time to write and read, for example `INCLUDE (payload, body included (compression = 'compact'))`. A column stays compact where its table or its own `USING COMPRESSION` asks for it; see [Columnstore Storage & Compression](../../../data/compression.md#for-the-columns-of-an-index).
 
 Each may also set `distinct` to keep a count of the column's distinct values, which the query planner uses to estimate joins and equality filters on it: `'exact'` counts every value, `'sampled'` counts a sample of the values and extrapolates, at a fraction of the cost, and `'none'`, the default, keeps no count. A count on a `BOOLEAN` or `BIT` column does not improve plans, so setting one there raises a warning. A table's own columns get a distinct count without the option where their keys and indexes give one: a single-column primary key or unique constraint has as many values as rows, and a foreign key or an index without a tokenizing dictionary counts the distinct values it holds.
 
@@ -125,6 +125,7 @@ The trailing `WITH (...)` clause sets index-level options.
 | Option | Default | Description |
 | :--- | :--- | :--- |
 | `reindex_interval` | `0` | Interval in milliseconds of the background [refresh](../../../search/views.md#automatic-refresh); `0` disables it |
+| `compression` | `'default'` | What the [compression](../../../data/compression.md) of the index's columns is for: `'default'`, or `'compact'`, which takes less disk space and more CPU time to write and read; [`'compact(ns_per_bit = ...)'`](../../../data/compression.md#how-far-compact-goes) says how much more. The default comes from the `default_table_compression` setting |
 | `compaction_interval` | `1000` | Background compaction interval in milliseconds; `0` disables it |
 | `compaction_max_segments` | `10` | Segments merged by one background compaction |
 | `compaction_max_segments_bytes` | `5368709120` (5 GiB) | Size budget of one background compaction |

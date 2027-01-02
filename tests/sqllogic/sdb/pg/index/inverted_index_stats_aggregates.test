@@ -266,14 +266,14 @@ CREATE TABLE sag_st (id BIGINT PRIMARY KEY, n BIGINT, cat VARCHAR, body TEXT)
     WITH (compaction_interval = 0)
 
 statement ok
-INSERT INTO sag_st SELECT i, i * 2, 'category-shared-prefix-' || (i % 5), 'w' || i
+INSERT INTO sag_st SELECT i, i * 2, 'category-with-a-very-long-shared-prefix-' || (i % 5), 'w' || i
   FROM generate_series(1, 60) g(i)
 
 statement ok
 VACUUM (FLUSH_TABLE) sag_st
 
 statement ok
-INSERT INTO sag_st SELECT i, i * 2, 'category-shared-prefix-' || (i % 5), 'w' || i
+INSERT INTO sag_st SELECT i, i * 2, 'category-with-a-very-long-shared-prefix-' || (i % 5), 'w' || i
   FROM generate_series(61, 100) g(i)
 
 query
@@ -305,7 +305,7 @@ query
 SELECT count(*), min(cat) FROM sag_st
 ----
 count	min
-100	category-shared-prefix-0
+100	category-with-a-very-long-shared-prefix-0
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM sag_st WHERE n BETWEEN 0 AND 1000

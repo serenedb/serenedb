@@ -13,8 +13,13 @@
 
 #include <absl/base/internal/endian.h>
 
+#include <algorithm>
+#include <bit>
+#include <cstdint>
+#include <limits>
 #include <optional>
 #include <tuple>
+#include <type_traits>
 
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
@@ -87,6 +92,30 @@ struct StatsWriter : public BaseStatsWriter {
     }
   }
 
+  void AddSum(std::optional<hugeint_t> part) {
+    if (sum && (!part || !Hugeint::TryAddInPlace(*sum, *part))) {
+      sum.reset();
+    }
+  }
+
+  template<typename ValueAt>
+  void UpdateMinMax(idx_t count, ValueAt value_at) {
+    if constexpr (std::is_floating_point_v<T>) {
+      if (UpdateMinMaxByBits(count, value_at)) {
+        return;
+      }
+    }
+    T least = min;
+    T most = max;
+    for (idx_t i = 0; i < count; ++i) {
+      NumericStats::UpdateValue(value_at(i), least, most);
+    }
+    min = least;
+    max = most;
+  }
+
+  bool HasSum() const { return sum.has_value(); }
+
   void AddRows(const Vector& rows) {
     AddRows(FlatVector::GetData<T>(rows), FlatVector::Validity(rows), 0,
             rows.size());
@@ -107,6 +136,32 @@ struct StatsWriter : public BaseStatsWriter {
   }
 
  private:
+  template<typename ValueAt>
+  bool UpdateMinMaxByBits(idx_t count, ValueAt value_at) {
+    using Bits = std::conditional_t<sizeof(T) == 8, int64_t, int32_t>;
+    using Limits = std::numeric_limits<Bits>;
+    const auto ordered = [](Bits bits) IRS_FORCE_INLINE {
+      return bits ^ ((bits >> Limits::digits) & Limits::max());
+    };
+    const Bits infinity =
+      std::bit_cast<Bits>(std::numeric_limits<T>::infinity());
+    Bits least = Limits::max();
+    Bits most = Limits::min();
+    for (idx_t i = 0; i < count; ++i) {
+      const Bits value = ordered(std::bit_cast<Bits>(value_at(i)));
+      least = std::min(least, value);
+      most = std::max(most, value);
+    }
+    const bool any_nan =
+      most > infinity || least < ordered(Limits::min() | infinity);
+    if (any_nan || count == 0) {
+      return count == 0;
+    }
+    UpdateMinMax(std::bit_cast<T>(ordered(least)));
+    UpdateMinMax(std::bit_cast<T>(ordered(most)));
+    return true;
+  }
+
   std::optional<hugeint_t> sum;
   T min;
   T max;
@@ -144,6 +199,42 @@ static inline int CompareInlineBytes(const_data_ptr_t a, const_data_ptr_t b) {
   return 0;
 }
 
+class StringBound {
+ public:
+  static constexpr idx_t MOST = StringStatsData::MAX_BOUND_SIZE;
+  static constexpr idx_t INLINED = string_t::INLINE_LENGTH;
+
+  int Compare(const_data_ptr_t data, idx_t size) const noexcept {
+    if (const int order = CompareInlineBytes(data, bytes); order != 0) {
+      return order;
+    }
+    if (size > INLINED && length > INLINED) {
+      const int order = memcmp(data + INLINED, bytes + INLINED,
+                               std::min({size, length, MOST}) - INLINED);
+      if (order != 0) {
+        return order;
+      }
+    }
+    return size < length ? -1 : size > length ? 1 : 0;
+  }
+
+  void Set(const_data_ptr_t data, idx_t size) noexcept {
+    memcpy(bytes, data, std::clamp(size, INLINED, MOST));
+    length = size;
+  }
+
+  string_t Get(StringStatsType& type) const noexcept {
+    type = length <= MOST ? StringStatsType::EXACT_STATS
+                          : StringStatsType::TRUNCATED_STATS;
+    return string_t{const_char_ptr_cast(bytes),
+                    static_cast<uint32_t>(std::min(length, MOST))};
+  }
+
+ private:
+  data_t bytes[MOST];
+  idx_t length = 0;
+};
+
 template<>
 struct StatsWriter<string_t> : public BaseStatsWriter {
   friend struct StringStats;
@@ -161,8 +252,6 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
       geometry_stats.SetEmpty();
     } else {
       is_set = false;
-      min_size = 0;
-      max_size = 0;
       has_unicode = false;
       max_string_length = 0;
       min_string_length = StringStatsData::MAXIMUM_MIN_STRING_LENGTH;
@@ -177,33 +266,13 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
     }
     auto data = const_data_ptr_cast(value.GetData());
     auto size = value.GetSize();
-    // a string_t always has CURRENT_MAX_STRING_MINMAX_SIZE readable bytes at
-    // its data pointer, zero-padded past the length when inlined, so min and
-    // max are kept as zero-padded prefixes and compared as integers
-    static_assert(
-      StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE ==
-        string_t::INLINE_LENGTH,
-      "the string statistics prefix is the inline area of a string_t");
-    if (is_set) {
-      // the prefix compare covers the first min(size, min_size) bytes exactly
-      // because the shorter side is zero-padded, and the length breaks a tie
-      auto min_cmp = CompareInlineBytes(data, min);
-      if (min_cmp < 0 || (min_cmp == 0 && size < min_size)) {
-        memcpy(min, data, StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE);
-        min_size = size;
-      }
-      auto max_cmp = CompareInlineBytes(data, max);
-      if (max_cmp > 0 || (max_cmp == 0 && size > max_size)) {
-        memcpy(max, data, StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE);
-        max_size = size;
-      }
-    } else {
-      memcpy(min, data, StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE);
-      memcpy(max, data, StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE);
-      min_size = size;
-      max_size = size;
-      is_set = true;
+    if (!is_set || min.Compare(data, size) < 0) {
+      min.Set(data, size);
     }
+    if (!is_set || max.Compare(data, size) > 0) {
+      max.Set(data, size);
+    }
+    is_set = true;
     if (size > max_string_length) {
       max_string_length = UnsafeNumericCast<uint32_t>(size);
     }
@@ -234,6 +303,13 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
     total_string_length += value.GetSize();
   }
 
+  void AddRepeated(idx_t rows, idx_t bytes) {
+    AddValues(rows);
+    total_string_length += bytes;
+  }
+
+  bool IsAscii() const noexcept { return is_varchar && !has_unicode; }
+
   void Merge(BaseStatistics& other) const {
     MergeBase(other, Hugeint::Convert(total_string_length));
     if (is_geometry) {
@@ -244,10 +320,8 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
   }
 
  private:
-  data_t min[StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE];
-  data_t max[StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE];
-  idx_t min_size;
-  idx_t max_size;
+  StringBound min;
+  StringBound max;
   bool is_set;
   bool has_unicode;
   uint32_t max_string_length;

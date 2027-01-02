@@ -37,11 +37,11 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/type.hpp"
 #include "iresearch/formats/hnsw/graph.hpp"
-#include "iresearch/utils/compression/type.hpp"
+#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/compression.hpp"
 #include "server/catalog/statement/table.hpp"
 #include "server/function/scalar/list/vector_function_names.hpp"
 #include "server/session/connection_context.hpp"
@@ -61,8 +61,6 @@ constexpr std::string_view kNbBits = "nb_bits";
 constexpr std::string_view kQueryBits = "query_bits";
 constexpr std::string_view kM = "m";
 constexpr std::string_view kEfConstruction = "ef_construction";
-constexpr std::string_view kCompression = "compression";
-constexpr std::string_view kCompressionLevel = "compression_level";
 constexpr std::string_view kDistinct = "distinct";
 
 constexpr int kIvfPqDims = 2;
@@ -290,7 +288,7 @@ class VectorReader final {
       _info.quant.pq_m = _key.ReadPositive(option, value);
     } else if (option == kQueryBits) {
       _info.quant.query_bits = _key.ReadPositive(option, value);
-    } else if (option == kCompression) {
+    } else if (option == catalog::kCompressionOption) {
       _compressed = _key.Read<bool>(
         option, value, duckdb::LogicalTypeId::BOOLEAN, "a boolean");
     } else {
@@ -344,9 +342,8 @@ class VectorReader final {
     FinishBits();
     FinishQueryBits();
     return {
-      .compression = _compressed
-                       ? duckdb::CompressionType::COMPRESSION_AUTO
-                       : duckdb::CompressionType::COMPRESSION_UNCOMPRESSED,
+      .compression =
+        _compressed ? irs::Compression::Default : irs::Compression::None,
       .ann_info = _info,
     };
   }
@@ -519,35 +516,20 @@ void ReadIncludedOptions(duckdb::ClientContext& context, std::string_view name,
                          const catalog::Options& options,
                          catalog::IncludedColumn& included) {
   const Key key{.method = catalog::kIncludedKeyMethod, .column = name};
-  uint32_t level = 0;
   for (const auto& [option, value] : options) {
-    if (option == kCompression) {
-      const auto codec = key.ReadText(option, value);
-      const auto* const known = absl::c_find_if(
-        irs::codecs::kCodecTypes, [&](duckdb::CompressionType type) {
-          return absl::EqualsIgnoreCase(duckdb::CompressionTypeToString(type),
-                                        codec);
-        });
-      if (known == std::end(irs::codecs::kCodecTypes)) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG("Column \"", name, "\": unknown compression '", codec, "'"));
-      }
-      included.compression = *known;
-    } else if (option == kCompressionLevel) {
-      level = key.ReadPositive(option, value);
+    if (option == catalog::kCompressionOption) {
+      included.compression =
+        catalog::CompressionOf(key.ReadText(option, value));
     } else if (option == kDistinct) {
       included.distinct = ReadDistinct(context, key, value, type);
     } else {
       key.RefuseValue(
         "unknown included option '", option,
-        "'. Accepted options: compression (string, default 'auto'), "
-        "compression_level (integer, default the codec's), distinct (string: "
-        "'none', 'sampled' or 'exact', default 'none')");
+        "'. Accepted options: compression (string: 'default' or 'compact', "
+        "default 'default'), distinct (string: 'none', 'sampled' or 'exact', "
+        "default 'none')");
     }
   }
-  catalog::CheckCodec(name, type, included.compression, level);
-  included.compression_level = static_cast<uint8_t>(level);
 }
 
 }  // namespace sdb::connector

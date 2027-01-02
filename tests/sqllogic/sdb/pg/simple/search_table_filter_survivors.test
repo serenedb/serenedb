@@ -1,15 +1,20 @@
+control substitution on
+
+
+foreach compression default compact
+
 statement ok
 CREATE TABLE fsv (
   id BIGINT,
   k BIGINT,
-  plain BIGINT USING COMPRESSION uncompressed,
-  packed BIGINT USING COMPRESSION bitpacking,
-  runs BIGINT USING COMPRESSION rle,
-  dict BIGINT USING COMPRESSION dict,
-  frac DOUBLE USING COMPRESSION alp,
+  plain BIGINT,
+  packed BIGINT,
+  runs BIGINT,
+  dict BIGINT,
+  frac DOUBLE,
   holes BIGINT,
   body TEXT)
-WITH (compaction_interval = 0, row_group_size = 2048);
+WITH (compaction_interval = 0, row_group_size = 2048, compression = '${compression}');
 
 
 statement ok
@@ -21,7 +26,7 @@ SET threads = 1
 
 
 statement ok
-INSERT INTO fsv SELECT i, i % 10, i % 100, i % 100, i / 50 % 10, (i % 7) * 1000003,
+INSERT INTO fsv SELECT i, i % 10, (hash(i) >> 1)::BIGINT, i % 100, i / 50 % 10, (i % 7) * 1000003,
   (i % 100) / 4.0, CASE WHEN i % 3 = 0 THEN NULL ELSE i % 100 END,
   CASE WHEN i % 5 = 0 THEN 'alpha' ELSE 'gamma' END
 FROM range(0, 10000) t(i);
@@ -33,7 +38,8 @@ RESET threads
 
 query
 SELECT 'hot' AS phase,
-  (SELECT count(*) FROM fsv WHERE k = 3 AND plain > 40) AS plain,
+  (SELECT count(*) FROM fsv WHERE k = 3 AND plain > 4611686018427387904) =
+    (SELECT count(*) FROM range(10000) t(i) WHERE i % 10 = 3 AND hash(i) >> 1 > 4611686018427387904) AS plain,
   (SELECT count(*) FROM fsv WHERE k = 3 AND packed > 40) AS packed,
   (SELECT count(*) FROM fsv WHERE k = 3 AND runs > 4) AS runs,
   (SELECT count(*) FROM fsv WHERE k = 3 AND dict > 3000000) AS dict,
@@ -41,12 +47,13 @@ SELECT 'hot' AS phase,
   (SELECT count(*) FROM fsv WHERE k = 3 AND holes > 40) AS holes;
 ----
 phase	plain	packed	runs	dict	frac	holes
-hot	600	600	500	572	600	400
+hot	t	600	500	572	600	400
 
 
 query
 SELECT 'hot hits' AS phase,
-  (SELECT count(*) FROM fsv WHERE body @@ 'alpha' AND plain > 40) AS plain,
+  (SELECT count(*) FROM fsv WHERE body @@ 'alpha' AND plain > 4611686018427387904) =
+    (SELECT count(*) FROM range(10000) t(i) WHERE i % 5 = 0 AND hash(i) >> 1 > 4611686018427387904) AS plain,
   (SELECT count(*) FROM fsv WHERE body @@ 'alpha' AND packed > 40) AS packed,
   (SELECT count(*) FROM fsv WHERE body @@ 'alpha' AND runs > 4) AS runs,
   (SELECT count(*) FROM fsv WHERE body @@ 'alpha' AND dict > 3000000) AS dict,
@@ -54,7 +61,7 @@ SELECT 'hot hits' AS phase,
   (SELECT count(*) FROM fsv WHERE body @@ 'alpha' AND holes > 40) AS holes;
 ----
 phase	plain	packed	runs	dict	frac	holes
-hot hits	1100	1100	1000	1143	1100	733
+hot hits	t	1100	1000	1143	1100	733
 
 
 statement ok
@@ -62,8 +69,24 @@ VACUUM (FLUSH_TABLE) fsv;
 
 
 query
+SELECT column_name, string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression
+FROM pragma_storage_info('fsv')
+WHERE column_name IN ('plain', 'packed', 'runs', 'dict', 'frac', 'holes')
+GROUP BY column_name ORDER BY column_name;
+----
+column_name	compression
+dict	Numbers
+frac	Numbers
+holes	Numbers
+packed	Numbers
+plain	Uncompressed
+runs	Numbers
+
+
+query
 SELECT 'flushed' AS phase,
-  (SELECT count(*) FROM fsv WHERE k = 3 AND plain > 40) AS plain,
+  (SELECT count(*) FROM fsv WHERE k = 3 AND plain > 4611686018427387904) =
+    (SELECT count(*) FROM range(10000) t(i) WHERE i % 10 = 3 AND hash(i) >> 1 > 4611686018427387904) AS plain,
   (SELECT count(*) FROM fsv WHERE k = 3 AND packed > 40) AS packed,
   (SELECT count(*) FROM fsv WHERE k = 3 AND runs > 4) AS runs,
   (SELECT count(*) FROM fsv WHERE k = 3 AND dict > 3000000) AS dict,
@@ -71,12 +94,13 @@ SELECT 'flushed' AS phase,
   (SELECT count(*) FROM fsv WHERE k = 3 AND holes > 40) AS holes;
 ----
 phase	plain	packed	runs	dict	frac	holes
-flushed	600	600	500	572	600	400
+flushed	t	600	500	572	600	400
 
 
 query
 SELECT 'flushed hits' AS phase,
-  (SELECT count(*) FROM fsv WHERE body @@ 'alpha' AND plain > 40) AS plain,
+  (SELECT count(*) FROM fsv WHERE body @@ 'alpha' AND plain > 4611686018427387904) =
+    (SELECT count(*) FROM range(10000) t(i) WHERE i % 5 = 0 AND hash(i) >> 1 > 4611686018427387904) AS plain,
   (SELECT count(*) FROM fsv WHERE body @@ 'alpha' AND packed > 40) AS packed,
   (SELECT count(*) FROM fsv WHERE body @@ 'alpha' AND runs > 4) AS runs,
   (SELECT count(*) FROM fsv WHERE body @@ 'alpha' AND dict > 3000000) AS dict,
@@ -84,11 +108,11 @@ SELECT 'flushed hits' AS phase,
   (SELECT count(*) FROM fsv WHERE body @@ 'alpha' AND holes > 40) AS holes;
 ----
 phase	plain	packed	runs	dict	frac	holes
-flushed hits	1100	1100	1000	1143	1100	733
+flushed hits	t	1100	1000	1143	1100	733
 
 
 statement ok
-UPDATE fsv SET plain = plain + 1000 WHERE id % 1000 < 30
+UPDATE fsv SET packed = packed + 1000 WHERE id % 1000 < 30
 
 
 statement ok
@@ -101,9 +125,16 @@ UPDATE fsv SET extra = id WHERE id >= 9000
 
 query
 SELECT 'patched' AS phase,
-  (SELECT count(*) FROM fsv WHERE k = 3 AND plain > 40) AS plain,
+  (SELECT count(*) FROM fsv WHERE k = 3 AND packed > 40) AS packed,
   (SELECT count(*) FROM fsv WHERE k = 3 AND extra > 9500) AS extra,
   (SELECT count(*) FROM fsv WHERE k = 3 AND extra IS NULL) AS extra_null;
 ----
-phase	plain	extra	extra_null
+phase	packed	extra	extra_null
 patched	630	50	900
+
+
+statement ok
+DROP TABLE fsv;
+
+
+endloop

@@ -7,11 +7,7 @@ The files outside the directories are what the parts agree on: who receives the 
 | Directory | What is in it |
 |---|---|
 | `column` | the column store |
-| `column/codecs` | how the values of a column are compressed, and the choice between the ways |
-| `column/codecs/bytes` | any bytes: LZ4, Zstandard |
-| `column/codecs/numeric` | numbers: bit packing, runs, ALP for floating point |
-| `column/codecs/text` | strings: dictionaries, FSST, OnPair |
-| `column/codecs/validity` | which rows are NULL |
+| `column/codecs` | how the parts of a column are written and read: numbers, texts, NULLs, one value for all rows, plain values, and parts that follow from another column. The encodings themselves are in `utils/encoding` |
 | `column/filter` | which rows a filter on a column keeps, asked of whole blocks and dictionaries where they can answer |
 | `hnsw` | the HNSW graph for vector search |
 | `ivf` | clusters of vectors for vector search |

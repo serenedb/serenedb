@@ -414,6 +414,11 @@ enum class FetchedCopy : uint8_t {
   Copy,
 };
 
+struct AheadColumn {
+  irs::field_id field;
+  irs::ScanColumn output;
+};
+
 struct ScanSegment {
   SegmentRowGroups groups;
   irs::BlockingOnce prepare;
@@ -535,6 +540,14 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     return numbering_output_idx != duckdb::DConstants::INVALID_INDEX;
   }
 
+  bool OutputsPlaces() const noexcept {
+    return NumbersRows() ||
+           doc_address_output_idx != duckdb::DConstants::INVALID_INDEX ||
+           row_id_output_idx != duckdb::DConstants::INVALID_INDEX ||
+           row_number_output_idx != duckdb::DConstants::INVALID_INDEX ||
+           generated_pk_output_idx != duckdb::DConstants::INVALID_INDEX;
+  }
+
   std::vector<irs::ColumnstoreProjection> cs_projections;
   std::vector<duckdb::idx_t> lookup_projected_columns;
   bool needs_lookup = false;
@@ -593,8 +606,8 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   uint32_t workers = 1;
   uint64_t rg_size = 0;
   uint64_t fold_rgs = 0;
-  std::vector<irs::field_id> ahead_fields;
-  std::vector<irs::field_id> ahead_projections;
+  std::vector<AheadColumn> ahead_fields;
+  std::vector<AheadColumn> ahead_projections;
   bool ahead_projected = false;
   uint64_t ahead_bytes = 0;
   uint32_t ahead_rgs = 0;
@@ -605,7 +618,9 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   ScanUnits units;
   bool ordered = false;
   bool in_order = false;
+  bool any_order = false;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t ahead_unit{0};
+  ABSL_CACHELINE_ALIGNED std::atomic_uint32_t gathered_vectors{1};
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t counted{0};
   duckdb::LogicalType order_type;
   bool order_strict = false;
@@ -729,6 +744,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   uint64_t batch = 0;
   uint64_t rg_units = 0;
   uint64_t produced_rows = 0;
+  uint64_t held_rows = 0;
   duckdb::RandomEngine sample_random{-1};
   uint64_t ahead_check = std::numeric_limits<uint64_t>::max();
   uint32_t ahead_seg = std::numeric_limits<uint32_t>::max();
@@ -736,7 +752,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   uint32_t ahead_rg = 0;
   uint32_t projected_rg = 0;
   uint64_t ahead_rgs = 0;
-  uint64_t ahead_produced = 0;
+  uint64_t ahead_found = 0;
   uint64_t projected_until = std::numeric_limits<uint64_t>::max();
   uint64_t projected_rgs = 0;
   uint64_t projected_run = 0;
@@ -777,6 +793,39 @@ struct CountLocalState final : public ScanLocalState {
   irs::doc_id_t root_end = 0;
 };
 
+class RowGatherer {
+ public:
+  void Begin(const ScanGlobalState& g,
+             std::span<const irs::ColFilterSpec> filters, bool rows_in_place);
+
+  bool On() const noexcept { return _on; }
+
+  duckdb::idx_t Held() const noexcept {
+    return _batcher && !_batcher->Ready() ? _batcher->Held() : 0;
+  }
+
+  void Saw(duckdb::idx_t kept, duckdb::idx_t rows) noexcept;
+
+  void Take(const ScanGlobalState& g, uint32_t seg, uint64_t first,
+            const duckdb::SelectionVector* kept, duckdb::idx_t count);
+
+  duckdb::idx_t Emit(ScanGlobalState& g, duckdb::DataChunk& output, bool all);
+
+ private:
+  bool Push();
+
+  std::unique_ptr<irs::HitBatcher> _batcher;
+  const duckdb::SelectionVector* _kept = nullptr;
+  uint64_t _first = 0;
+  duckdb::idx_t _count = 0;
+  duckdb::idx_t _pushed = 0;
+  uint64_t _next_row = 0;
+  uint32_t _sparse = 0;
+  uint32_t _waited = 0;
+  bool _allowed = false;
+  bool _on = false;
+};
+
 struct ColScanLocalState final : public ScanLocalState {
   uint64_t doc_cursor = 0;
   uint64_t doc_end = 0;
@@ -788,10 +837,10 @@ struct ColScanLocalState final : public ScanLocalState {
   bool has_mask = false;
   duckdb::idx_t next_chunk = 0;
   duckdb::idx_t handed_rows = 0;
-  std::vector<irs::codecs::CodesPlace> unread_codes;
   std::vector<std::unique_ptr<FullScanner>> full_scanners;
   std::shared_ptr<duckdb::SelectionData> live_sel_data;
   duckdb::SelectionVector live_sel;
+  RowGatherer gatherer;
 };
 
 template<bool Scored>

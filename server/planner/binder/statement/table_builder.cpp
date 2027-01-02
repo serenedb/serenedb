@@ -215,7 +215,6 @@ void TableBuilder::AddColumn(const ParsedColumn& parsed, Oid oid) {
               ? parsed.type
               : BindType(parsed.type, parsed.name),
     .content = parsed.content,
-    .compression_level = parsed.compression_level,
     .compression = parsed.compression,
   });
   if (parsed.serial) {
@@ -341,8 +340,6 @@ void TableBuilder::AddValues(std::span<const ParsedColumn> columns) {
                       ERR_MSG("virtual generated column \"", column.name,
                               "\" cannot have a domain type"));
     }
-    sdb::catalog::CheckCodec(column.name, column.type, column.compression,
-                             column.compression_level);
   }
 }
 

@@ -1,0 +1,232 @@
+# Which rows the choice of a table or a column reaches: those written while it holds, and the older ones once a
+# compaction merges them. In a compact table a column that follows from another one takes next to no room, which
+# tells the two choices apart.
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE by_nothing (a BIGINT, b BIGINT) WITH (compaction_interval = 0);
+
+statement ok
+CREATE TABLE by_default (a BIGINT, b BIGINT USING COMPRESSION DEFAULT) WITH (compression = 'default', compaction_interval = 0);
+
+statement ok
+CREATE TABLE by_table (a BIGINT, b BIGINT) WITH (compression = 'compact', compaction_interval = 0);
+
+statement ok
+CREATE TABLE by_table_over_column (a BIGINT, b BIGINT USING COMPRESSION DEFAULT) WITH (compression = 'compact', compaction_interval = 0);
+
+statement ok
+CREATE TABLE by_column (a BIGINT, b BIGINT USING COMPRESSION compact) WITH (compaction_interval = 0);
+
+statement ok
+CREATE TABLE by_column_over_table (a BIGINT, b BIGINT USING COMPRESSION compact) WITH (compression = 'default', compaction_interval = 0);
+
+statement ok
+SET default_table_compression = 'compact';
+
+statement ok
+CREATE TABLE by_setting (a BIGINT, b BIGINT) WITH (compaction_interval = 0);
+
+statement ok
+RESET default_table_compression;
+
+statement ok
+CREATE TEMP TABLE by_temp (a BIGINT, b BIGINT) WITH (compression = 'compact', compaction_interval = 0);
+
+foreach table by_nothing by_default by_table by_table_over_column by_column by_column_over_table by_setting by_temp
+
+statement ok
+INSERT INTO ${table} SELECT (hash(i) % 500)::BIGINT, (hash(i) % 500)::BIGINT * 7919 % 100000 FROM range(50000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table};
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE b <> a * 7919 % 100000) AS wrong FROM ${table};
+----
+rows	wrong
+50000	0
+
+endloop
+
+foreach table by_nothing by_default
+
+query
+SELECT regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT < 2000 AS compact
+FROM pragma_storage_info('${table}', include_segment_info = true) WHERE column_name = 'b';
+----
+compact
+f
+
+endloop
+
+foreach table by_table by_table_over_column by_column by_column_over_table by_setting by_temp
+
+query
+SELECT regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT < 2000 AS compact
+FROM pragma_storage_info('${table}', include_segment_info = true) WHERE column_name = 'b';
+----
+compact
+t
+
+endloop
+
+# A changed choice holds for the rows written after it, and a compaction carries it to the others
+statement ok
+CREATE TABLE changing (i INT, a BIGINT, b BIGINT) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO changing SELECT i, (hash(i) % 500)::BIGINT, (hash(i) % 500)::BIGINT * 7919 % 100000 FROM range(50000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) changing;
+
+statement ok
+ALTER TABLE changing SET (compression = 'compact');
+
+statement ok
+INSERT INTO changing SELECT i, (hash(i) % 500)::BIGINT, (hash(i) % 500)::BIGINT * 7919 % 100000 FROM range(50000, 100000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) changing;
+
+query
+SELECT row_group_id, regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT < 2000 AS compact
+FROM pragma_storage_info('changing', include_segment_info = true) WHERE column_name = 'b' ORDER BY row_group_id;
+----
+row_group_id	compact
+0	f
+1	t
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE a <> hash(i::BIGINT) % 500 OR b <> a * 7919 % 100000) AS wrong FROM changing;
+----
+rows	wrong
+100000	0
+
+statement ok
+VACUUM (COMPACT_TABLE) changing;
+
+query
+SELECT count(*) AS parts, bool_and(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT < 2000) AS compact
+FROM pragma_storage_info('changing', include_segment_info = true) WHERE column_name = 'b';
+----
+parts	compact
+1	t
+
+statement ok
+ALTER TABLE changing RESET (compression);
+
+statement ok
+INSERT INTO changing SELECT i, (hash(i) % 500)::BIGINT, (hash(i) % 500)::BIGINT * 7919 % 100000 FROM range(100000, 110000) t(i);
+
+statement ok
+VACUUM (COMPACT_TABLE) changing;
+
+query
+SELECT count(*) AS parts, bool_or(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT < 2000) AS compact
+FROM pragma_storage_info('changing', include_segment_info = true) WHERE column_name = 'b';
+----
+parts	compact
+1	f
+
+statement ok
+ALTER TABLE changing ALTER COLUMN b SET COMPRESSION compact;
+
+statement ok
+INSERT INTO changing SELECT i, (hash(i) % 500)::BIGINT, (hash(i) % 500)::BIGINT * 7919 % 100000 FROM range(110000, 120000) t(i);
+
+statement ok
+VACUUM (COMPACT_TABLE) changing;
+
+query
+SELECT count(*) AS parts, bool_and(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT < 2000) AS compact
+FROM pragma_storage_info('changing', include_segment_info = true) WHERE column_name = 'b';
+----
+parts	compact
+1	t
+
+query
+SELECT count(*) AS rows, sum(i) = 119999 * 60000::BIGINT AS every_row, count(*) FILTER (WHERE a <> hash(i::BIGINT) % 500 OR b <> a * 7919 % 100000) AS wrong FROM changing;
+----
+rows	every_row	wrong
+120000	t	0
+
+# One segment is enough: it is stored anew when the choice has changed, and left alone when it hasn't
+statement ok
+ALTER TABLE changing ALTER COLUMN b SET COMPRESSION default;
+
+foreach compact f t
+
+statement ok
+VACUUM (COMPACT_TABLE) changing;
+
+query
+SELECT count(*) AS parts, bool_and((regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT < 2000) = '${compact}'::BOOLEAN) AS as_chosen
+FROM pragma_storage_info('changing', include_segment_info = true) WHERE column_name = 'b';
+----
+parts	as_chosen
+1	t
+
+statement ok
+CREATE OR REPLACE TABLE stored AS SELECT DISTINCT ctid::TEXT AS first FROM changing WHERE i = 0;
+
+statement ok
+VACUUM (COMPACT_TABLE) changing;
+
+query
+SELECT count(*) AS rows, sum(i) = 119999 * 60000::BIGINT AS every_row, count(*) FILTER (WHERE a <> hash(i::BIGINT) % 500 OR b <> a * 7919 % 100000) AS wrong FROM changing;
+----
+rows	every_row	wrong
+120000	t	0
+
+query
+SELECT count(*) AS kept FROM stored, changing WHERE i = 0 AND changing.ctid::TEXT = first;
+----
+kept
+1
+
+statement ok
+ALTER TABLE changing SET (compression = 'compact');
+
+endloop
+
+# Background compaction carries a new choice to the parts it merges
+statement ok
+CREATE TABLE background (i INT, a BIGINT, b BIGINT) WITH (compaction_interval = 0);
+
+foreach part 0 1 2 3 4 5
+
+statement ok
+INSERT INTO background SELECT i, (hash(i) % 500)::BIGINT, (hash(i) % 500)::BIGINT * 7919 % 100000 FROM range(${part} * 20000, ${part} * 20000 + 20000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) background;
+
+endloop
+
+query
+SELECT count(*) AS parts, bool_or(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT < 2000) AS compact
+FROM pragma_storage_info('background', include_segment_info = true) WHERE column_name = 'b';
+----
+parts	compact
+6	f
+
+statement ok
+ALTER TABLE background SET (compression = 'compact', compaction_interval = 50);
+
+query retry 40 backoff 250ms
+SELECT bool_or(count > 20000 AND regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT < 2000) AS merged_compactly
+FROM pragma_storage_info('background', include_segment_info = true) WHERE column_name = 'b';
+----
+merged_compactly
+t
+
+query
+SELECT count(*) AS rows, sum(i) = 119999 * 60000::BIGINT AS every_row, count(*) FILTER (WHERE a <> hash(i::BIGINT) % 500 OR b <> a * 7919 % 100000) AS wrong FROM background;
+----
+rows	every_row	wrong
+120000	t	0

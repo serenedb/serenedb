@@ -32,6 +32,7 @@
 #include <string_view>
 #include <thread>
 #include <tuple>
+#include <utility>
 #include <vector>
 #include <yaclib/algo/wait_group.hpp>
 
@@ -53,6 +54,7 @@
 #include "iresearch/search/leaf/enc_buf.hpp"
 #include "iresearch/search/queries/posting_heads.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/encoding/part_bytes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/vector/array.hpp"
@@ -546,8 +548,7 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
     irs::ColWriter writer{dir.Tracker("seg")};
     auto& plain = writer.OpenColumn(
       kPlain, duckdb::LogicalType::BIGINT,
-      {.row_group_size = kRgSize,
-       .compression = duckdb::CompressionType::COMPRESSION_UNCOMPRESSED});
+      {.row_group_size = kRgSize, .compression = irs::Compression::None});
     auto& structs =
       writer.OpenColumn(kStruct, stype, {.row_group_size = kRgSize});
     auto& arrays =
@@ -595,39 +596,61 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
     dir.Seal("seg", *writer.TakeReader());
   }
   const irs::SegmentReader reader = tests::OpenColReader(dir, "seg");
-  const auto* plain = reader.Column(kPlain);
-  ASSERT_NE(nullptr, plain);
-  ASSERT_TRUE(plain->HasValidity());
-
   const std::vector<uint64_t> rows{kRgSize + 10, kRgSize + 30000,
                                    2 * kRgSize + 5};
-  std::vector<duckdb::FileRange> extents;
-  plain->CollectBlocks(rows.front(), rows.back(), extents);
-  std::vector<duckdb::FileRange> expected;
-  for (const auto* column : {plain, plain->Validity()}) {
-    const auto blocks = column->DataBlocks();
+  using Ranges = std::vector<std::pair<uint64_t, uint64_t>>;
+  const auto expect = [](const irs::ColumnReader& column, uint64_t first,
+                         uint64_t last, Ranges& out) {
+    const auto add = [&](uint64_t offset, uint64_t size) {
+      if (size != 0) {
+        out.emplace_back(offset, size);
+      }
+    };
+    const auto blocks = column.DataBlocks();
     for (size_t block = 0; block != blocks.size(); ++block) {
-      if (column->DataBlockFirstRow(block + 1) > rows.front() &&
-          column->DataBlockFirstRow(block) <= rows.back() &&
-          blocks[block].byte_size != 0) {
-        expected.push_back({.offset = blocks[block].file_offset,
-                            .size = blocks[block].byte_size});
+      if (column.DataBlockFirstRow(block + 1) > first &&
+          column.DataBlockFirstRow(block) <= last) {
+        add(blocks[block].file_offset,
+            blocks[block].byte_size + irs::encoding::kReadSlack);
+        add(blocks[block].source_offset, blocks[block].source_size);
+        add(blocks[block].shared_offset, blocks[block].shared_size);
       }
     }
-  }
-  ASSERT_LT(4, expected.size());
-  const auto key = [](const duckdb::FileRange& e) {
-    return std::pair{e.offset, e.size};
   };
-  ASSERT_EQ(expected.size(), extents.size());
-  for (size_t i = 0; i != extents.size(); ++i) {
-    EXPECT_EQ(key(expected[i]), key(extents[i])) << i;
-  }
-
-  for (const auto id : {kStruct, kArray}) {
+  const auto sorted = [](Ranges ranges) {
+    absl::c_sort(ranges);
+    ranges.erase(std::unique(ranges.begin(), ranges.end()), ranges.end());
+    return ranges;
+  };
+  std::vector<duckdb::FileRange> extents;
+  for (const auto id : {kPlain, kStruct, kArray}) {
+    SCOPED_TRACE(id);
     const auto* column = reader.Column(id);
     ASSERT_NE(nullptr, column);
-    column->CollectBlocks(rows.front(), rows.back(), extents);
+    EXPECT_EQ(id != kPlain, column->HasValidity());
+    std::vector<duckdb::FileRange> collected;
+    column->CollectBlocks(rows.front(), rows.back(), {}, collected);
+    Ranges found;
+    for (const auto& range : collected) {
+      found.emplace_back(range.offset, range.size);
+      extents.push_back(range);
+    }
+    Ranges expected;
+    if (id == kPlain) {
+      expect(*column, rows.front(), rows.back(), expected);
+      EXPECT_EQ(2, expected.size());
+    } else {
+      expect(*column->Validity(), rows.front(), rows.back(), expected);
+    }
+    if (id == kStruct) {
+      for (const size_t field : {0, 1}) {
+        expect(column->StructField(field), rows.front(), rows.back(), expected);
+      }
+    } else if (id == kArray) {
+      expect(*column->Child(), rows.front() * kDim, rows.back() * kDim + 2,
+             expected);
+    }
+    EXPECT_EQ(sorted(expected), sorted(found));
   }
   auto& cache = irs::Runtime::Get().FileCache();
   DropCachedBlocks(cache);
@@ -719,6 +742,68 @@ TEST(ObjectStoreIndexTest, a_column_scan_fetches_ahead_in_one_request) {
   EXPECT_EQ(3, store.Requests().get);
 }
 
+TEST(ObjectStoreIndexTest,
+     a_scan_of_a_dependent_column_fetches_its_source_ahead) {
+  constexpr uint32_t kRgSize = 16 * 1024;
+  constexpr uint64_t kRows = 32 * kRgSize;
+  constexpr irs::field_id kOne = 1;
+  constexpr irs::field_id kOther = 2;
+  const auto value = [](irs::field_id id, uint64_t row) {
+    return Mixed(static_cast<uint64_t>(Mixed(row)) % 700 * 10 + id);
+  };
+  auto& store = tests::ObjectStore();
+  const tests::IndexDir dir{Root()};
+  {
+    irs::ColWriter writer{dir.Tracker("seg")};
+    const irs::ColumnWriterOptions options{
+      .row_group_size = kRgSize, .compression = irs::Compression::Compact};
+    irs::ColumnWriter* const columns[] = {
+      &writer.OpenColumn(kOne, duckdb::LogicalType::BIGINT, options),
+      &writer.OpenColumn(kOther, duckdb::LogicalType::BIGINT, options),
+    };
+    for (auto* const column : columns) {
+      for (uint64_t pos = 0; pos != kRows; pos += STANDARD_VECTOR_SIZE) {
+        duckdb::Vector rows{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
+        auto* data = duckdb::FlatVector::GetDataMutable<int64_t>(rows);
+        for (duckdb::idx_t k = 0; k != STANDARD_VECTOR_SIZE; ++k) {
+          data[k] = value(column->Id(), pos + k);
+        }
+        duckdb::FlatVector::SetSize(rows, STANDARD_VECTOR_SIZE);
+        column->Append(rows, STANDARD_VECTOR_SIZE);
+      }
+    }
+    writer.Commit(kRows);
+    dir.Seal("seg", *writer.TakeReader());
+  }
+  const irs::SegmentReader reader = tests::OpenColReader(dir, "seg");
+  int64_t dependent = 0;
+  for (const auto id : {kOne, kOther}) {
+    ASSERT_NE(nullptr, reader.Column(id));
+    dependent += absl::c_count_if(
+      reader.Column(id)->DataBlocks(),
+      [](const irs::ColumnBlockMeta& block) { return block.source_size != 0; });
+  }
+  ASSERT_EQ(kRows / kRgSize, dependent);
+  for (const auto id : {kOne, kOther}) {
+    SCOPED_TRACE(id);
+    const auto* column = reader.Column(id);
+    DropCachedBlocks(irs::Runtime::Get().FileCache());
+    store.ResetRequests();
+    irs::ReadContext ctx{reader};
+    auto state = column->InitScan(ctx);
+    for (uint64_t pos = 0; pos != kRows; pos += STANDARD_VECTOR_SIZE) {
+      duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
+      column->Scan(state, out, STANDARD_VECTOR_SIZE);
+      out.Flatten();
+      const auto* data = duckdb::FlatVector::GetData<int64_t>(out);
+      for (duckdb::idx_t k = 0; k != STANDARD_VECTOR_SIZE; ++k) {
+        ASSERT_EQ(value(id, pos + k), data[k]) << pos + k;
+      }
+    }
+    EXPECT_GE(3, store.Requests().get);
+  }
+}
+
 TEST(ObjectStoreIndexTest, a_centroid_layer_is_fetched_in_one_request) {
   constexpr uint32_t kDim = 128;
   constexpr size_t kNodes = 8;
@@ -781,7 +866,7 @@ TEST(ObjectStoreIndexTest, gathers_read_column_blocks_across_cache_blocks) {
       rows.push_back(column->DataBlockFirstRow(block) + 5);
     }
   }
-  ASSERT_LT(4, rows.size());
+  ASSERT_EQ(kRows / kRgSize, rows.size());
 
   auto& cache = irs::Runtime::Get().FileCache();
   const auto gather = [&] {
@@ -842,7 +927,7 @@ TEST(ObjectStoreIndexTest, collected_variant_blocks_serve_gathers) {
   const std::vector<uint64_t> rows{kRgSize + 10, kRgSize + 30000,
                                    2 * kRgSize + 5};
   std::vector<duckdb::FileRange> extents;
-  column->CollectBlocks(rows.front(), rows.back(), extents);
+  column->CollectBlocks(rows.front(), rows.back(), {}, extents);
   ASSERT_FALSE(extents.empty());
   auto& cache = irs::Runtime::Get().FileCache();
   DropCachedBlocks(cache);

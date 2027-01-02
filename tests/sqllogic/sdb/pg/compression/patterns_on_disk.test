@@ -1,0 +1,71 @@
+# LIKE and NOT LIKE give the same rows whether they run on the stored column or on a text computed from it: texts that
+# repeat, texts that are all different, short and empty ones and NULLs, on disk and in memory, in both choices.
+control substitution on
+
+foreach compression default compact
+
+statement ok
+CREATE TABLE patterns_tbl (i INT, repeated TEXT, different TEXT, short TEXT)
+WITH (compression = '${compression}', compaction_interval = 0);
+
+statement ok
+INSERT INTO patterns_tbl SELECT i,
+  CASE WHEN i % 11 = 0 THEN NULL
+       ELSE 'https://www.example-' || (i * 7919::BIGINT % 3000) || '.org/search?q=' ||
+            (CASE i % 5 WHEN 0 THEN 'google maps' WHEN 1 THEN 'maps of googleplex' WHEN 2 THEN 'goo gle' ELSE 'weather' END) ||
+            '&page=' || (i % 7) END,
+  CASE WHEN i % 13 = 0 THEN NULL
+       ELSE md5(i::TEXT) || ' said the ' || (CASE WHEN i % 17 = 0 THEN 'special customer with requests' ELSE 'regular one' END) ||
+            ' ' || md5((i * 31)::TEXT) END,
+  CASE i % 4 WHEN 0 THEN '' WHEN 1 THEN 'ж' || (i % 1000) || 'жук google' WHEN 2 THEN repeat('ab', i % 90) ELSE NULL END
+FROM generate_series(1, 200000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) patterns_tbl;
+
+statement ok
+INSERT INTO patterns_tbl SELECT i + 200000, repeated, different, short FROM patterns_tbl WHERE i <= 3000;
+
+query
+SELECT count(*) FILTER (WHERE repeated LIKE '%google%') AS repeated, count(*) FILTER (WHERE different LIKE '%special%requests%') AS different,
+       count(*) FILTER (WHERE short LIKE 'ж%жук%') AS short
+FROM patterns_tbl;
+----
+repeated	different	short
+73818	11023	50750
+
+query
+SELECT (SELECT min(i) FROM patterns_tbl WHERE different = md5('4242') || ' said the regular one ' || md5('131502')) AS equal,
+       (SELECT min(i) FROM patterns_tbl WHERE different LIKE md5('4242') || '%') AS prefix,
+       (SELECT sum(i) FROM patterns_tbl WHERE different LIKE 'a7%') = (SELECT sum(i) FROM patterns_tbl WHERE left(different || '|', 2) = 'a7') AS short_prefix,
+       (SELECT sum(i) FROM patterns_tbl WHERE different >= 'a7' AND different < 'a8') = (SELECT sum(i) FROM patterns_tbl WHERE left(different || '|', 2) = 'a7') AS range,
+       (SELECT count(*) FROM patterns_tbl WHERE different LIKE 'special%') AS not_at_the_start;
+----
+equal	prefix	short_prefix	range	not_at_the_start
+4242	4242	t	t	0
+
+foreach column repeated different short
+
+foreach pattern %google% %google%page=3 https% %example-29%.org/search% %said%special%requests% %special% %zzyzx% %zzyzx%google% %e% %a %ab% abab% %жук% ж%7%жук% %goo%gle% %www.example-2999.org/search?q=% % ab
+
+query
+SELECT (SELECT sum(i) FROM patterns_tbl WHERE ${column} LIKE '${pattern}') IS NOT DISTINCT FROM
+         (SELECT sum(i) FROM patterns_tbl WHERE ${column} || '|' LIKE '${pattern}|') AS "like",
+       (SELECT sum(i) FROM patterns_tbl WHERE ${column} NOT LIKE '${pattern}') IS NOT DISTINCT FROM
+         (SELECT sum(i) FROM patterns_tbl WHERE ${column} || '|' NOT LIKE '${pattern}|') AS "not like",
+       (SELECT sum(i) FROM patterns_tbl WHERE ${column} LIKE '${pattern}' AND ${column} LIKE '%ma%' AND i % 3 = 1) IS NOT DISTINCT FROM
+         (SELECT sum(i) FROM patterns_tbl WHERE ${column} || '|' LIKE '${pattern}|' AND ${column} || '|' LIKE '%ma%|' AND i % 3 = 1) AS "and",
+       (SELECT min(${column}) FROM patterns_tbl WHERE ${column} LIKE '${pattern}' AND i BETWEEN 1000 AND 1100) IS NOT DISTINCT FROM
+         (SELECT min(${column}) FROM patterns_tbl WHERE ${column} || '|' LIKE '${pattern}|' AND i BETWEEN 1000 AND 1100) AS "few rows";
+----
+like	not like	and	few rows
+t	t	t	t
+
+endloop
+
+endloop
+
+statement ok
+DROP TABLE patterns_tbl;
+
+endloop

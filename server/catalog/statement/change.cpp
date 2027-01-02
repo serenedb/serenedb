@@ -63,8 +63,7 @@ bool SameLayout(const TableDefinition& before, const TableDefinition& after) {
          absl::c_equal(before.columns, after.columns,
                        [](const Column& a, const Column& b) {
                          return a.storage == b.storage && a.type == b.type &&
-                                a.compression == b.compression &&
-                                a.compression_level == b.compression_level;
+                                a.compression == b.compression;
                        });
 }
 

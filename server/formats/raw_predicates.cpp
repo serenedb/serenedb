@@ -20,6 +20,8 @@
 
 #include "server/formats/raw_predicates.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 
 #include "iresearch/types/comparison_axis.hpp"
@@ -176,6 +178,49 @@ bool CollectRawPredicates(const Expression& expr, bool string_column,
     default:
       return false;
   }
+}
+
+namespace {
+
+void AddNeedles(const Expression& expr, bool alone, PatternNeedles& out) {
+  if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
+    for (auto& child :
+         downCast<BoundConjunctionExpression>(expr).GetChildren()) {
+      AddNeedles(*child, false, out);
+    }
+    return;
+  }
+  const bool inverted =
+    expr.GetExpressionType() == ExpressionType::OPERATOR_NOT;
+  auto& pattern =
+    inverted ? *downCast<BoundOperatorExpression>(expr).GetChildren()[0] : expr;
+  std::vector<RawPredicate> predicates;
+  if (!CollectRawPattern(pattern, inverted, predicates)) {
+    return;
+  }
+  auto& predicate = predicates.front();
+  const bool negated = predicate.kind == RawPredicateKind::NOT_LIKE;
+  if (negated && !alone) {
+    return;
+  }
+  for (const auto& segment : predicate.like->Segments()) {
+    if (!segment.pattern.empty()) {
+      out.segments.push_back(&segment);
+    }
+  }
+  const bool one = alone && out.segments.size() == 1 && !predicate.anchored_end;
+  out.likes.push_back(std::move(predicate.like));
+  out.negated = negated;
+  out.prefix = one && predicate.anchored_start;
+  out.decides = one;
+}
+
+}  // namespace
+
+PatternNeedles FindNeedles(const Expression& expr) {
+  PatternNeedles needles;
+  AddNeedles(expr, true, needles);
+  return needles;
 }
 
 bool RawPasses(std::span<const RawPredicate> predicates, const char* value,

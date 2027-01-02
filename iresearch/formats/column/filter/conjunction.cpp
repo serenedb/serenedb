@@ -12,12 +12,14 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <string>
 #include <vector>
 
 #include "iresearch/formats/column/filter/adaptive_filter.hpp"
 #include "iresearch/formats/column/filter/filters.hpp"
 #include "iresearch/formats/column/filter/masks.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/flat.hpp"
 
 namespace duckdb {
@@ -82,9 +84,8 @@ class ConjunctionAndFilterExecutor final : public FilterExecutor {
     return approved_tuple_count;
   }
 
-  bool FindEntries(TextLookup& lookup,
-                   irs::codecs::text::EntryRanges& out) final {
-    irs::codecs::text::EntryRanges ranges;
+  bool FindEntries(TextLookup& lookup, irs::EntryRanges& out) final {
+    irs::EntryRanges ranges;
     for (idx_t i = 0; i < children.size(); i++) {
       if (!children[i]->FindEntries(lookup, i == 0 ? out : ranges)) {
         return false;
@@ -94,6 +95,38 @@ class ConjunctionAndFilterExecutor final : public FilterExecutor {
       }
     }
     return true;
+  }
+
+  bool FindNeedles(TextNeedles& out) final {
+    if (const auto* const prefix = PrefixOf(children)) {
+      out = {
+        .texts = {StringValue::Get(*prefix)}, .prefix = true, .decides = true};
+      return true;
+    }
+    for (auto& child : children) {
+      TextNeedles found;
+      if (!child->FindNeedles(found) || found.negated) {
+        continue;
+      }
+      if (found.prefix) {
+        out = std::move(found);
+        out.decides = false;
+        return true;
+      }
+      out.texts.append_range(found.texts);
+    }
+    return !out.texts.empty();
+  }
+
+  bool FindComparisons(TakeComparison take) final {
+    return absl::c_all_of(children, [&](const auto& child) {
+      return child->FindComparisons(take);
+    });
+  }
+
+  bool ComparisonsStay() const final {
+    return absl::c_all_of(
+      children, [](const auto& child) { return child->ComparisonsStay(); });
   }
 
   bool FiltersMasks() const final { return filters_masks; }
@@ -117,6 +150,35 @@ class ConjunctionAndFilterExecutor final : public FilterExecutor {
 
  private:
   static constexpr idx_t MASKED_SHARE = 4;
+
+  static const Value* PrefixOf(
+    const std::vector<std::unique_ptr<FilterExecutor>>& children) {
+    const Value* from = nullptr;
+    const Value* below = nullptr;
+    bool others = false;
+    const auto take = [&](ExpressionType type, const Value& constant) {
+      const bool text = !constant.IsNull() &&
+                        constant.type().InternalType() == PhysicalType::VARCHAR;
+      if (text && type == ExpressionType::COMPARE_GREATERTHANOREQUALTO &&
+          !from) {
+        from = &constant;
+      } else if (text && type == ExpressionType::COMPARE_LESSTHAN && !below) {
+        below = &constant;
+      } else {
+        others = true;
+      }
+    };
+    const bool compares = absl::c_all_of(children, [&](const auto& child) {
+      return child->FindComparisons(take);
+    });
+    if (!compares || others || !from || !below) {
+      return nullptr;
+    }
+    std::string next = StringValue::Get(*from);
+    return StringUtil::FindNextPrefix(next) && next == StringValue::Get(*below)
+             ? from
+             : nullptr;
+  }
 
   static bool AllChildrenFilterValues(
     const std::vector<std::unique_ptr<FilterExecutor>>& children) {
@@ -199,9 +261,8 @@ class ConjunctionOrFilterExecutor final : public FilterExecutor {
     return result_count;
   }
 
-  bool FindEntries(TextLookup& lookup,
-                   irs::codecs::text::EntryRanges& out) final {
-    irs::codecs::text::EntryRanges ranges;
+  bool FindEntries(TextLookup& lookup, irs::EntryRanges& out) final {
+    irs::EntryRanges ranges;
     for (idx_t i = 0; i < children.size(); i++) {
       if (!children[i]->FindEntries(lookup, i == 0 ? out : ranges)) {
         return false;

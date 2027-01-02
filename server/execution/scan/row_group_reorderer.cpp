@@ -29,8 +29,7 @@
 namespace duckdb {
 namespace {
 
-constexpr idx_t STRING_PREFIX_SIZE =
-  StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE;
+constexpr idx_t STRING_PREFIX_SIZE = 12;
 static_assert(1 + STRING_PREFIX_SIZE + 1 <= sizeof(RowGroupOrderKey));
 
 template<typename T>

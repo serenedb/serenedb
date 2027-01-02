@@ -12,12 +12,13 @@ SET GLOBAL sdb_faults = 'Segment::CompactOutOfMemory';
 
 
 statement ok
-CREATE TEMPORARY TABLE packed (id INT, v INT, note TEXT USING COMPRESSION uncompressed)
+CREATE TEMPORARY TABLE packed (id INT, v INT, note TEXT, digests TEXT)
 WITH (compaction_interval = 0);
 
 
 statement ok
-INSERT INTO packed SELECT i, i, repeat(chr((65 + i % 26)::INT), (5000 + i)::INT) FROM range(1000) t(i);
+INSERT INTO packed SELECT i, i, repeat(chr((65 + i % 26)::INT), (5000 + i)::INT),
+  (SELECT string_agg(md5((i * 150 + j)::TEXT), '' ORDER BY j) FROM range(150) g(j)) FROM range(1000) t(i);
 
 
 statement ok
@@ -76,3 +77,11 @@ SELECT id, v, length(note) AS chars FROM packed WHERE id IN (101, 102) ORDER BY 
 id	v	chars
 101	-1	5101
 102	102	5102
+
+
+query
+SELECT count(*) AS damaged FROM packed
+WHERE digests IS DISTINCT FROM (SELECT string_agg(md5((packed.id * 150 + j)::TEXT), '' ORDER BY j) FROM range(150) g(j));
+----
+damaged
+0

@@ -169,7 +169,7 @@ CREATE TABLE ibl_hnsw (pk INTEGER PRIMARY KEY, emb FLOAT[8], url VARCHAR, note V
 statement ok
 CREATE INDEX ibl_hnsw_idx ON ibl_hnsw
   USING inverted(pk, emb hnsw (metric = 'l2', quant = 'none'))
-  INCLUDE (url included (compression = 'dict_fsst'), note, word)
+  INCLUDE (url included (compression = 'compact'), note, word)
 
 
 statement ok
@@ -356,18 +356,18 @@ RESULT_COLLECTOR (rows=0)
           Column {Field: s; Check: octet_length(s) > 4}
 
 
-# hits read lengths entry by entry, from a dictionary they decode whole, and from the cached one
+# few hits and many read the lengths of texts that repeat
 statement ok
-CREATE TABLE ibl_dicts (id INTEGER PRIMARY KEY, body TEXT, f TEXT, w TEXT, p TEXT, o TEXT, z TEXT) WITH (compaction_interval = 0)
+CREATE TABLE ibl_dicts (id INTEGER PRIMARY KEY, body TEXT, d TEXT, c TEXT) WITH (compaction_interval = 0)
 
 
 statement ok
-CREATE INDEX ibl_dicts_idx ON ibl_dicts USING inverted (id, body ibl_words) INCLUDE (f included (compression = 'dict_fsst'), w included (compression = 'dict_fsst12'), p included (compression = 'dict_fsst_plus'), o included (compression = 'dict_onpair'), z included (compression = 'dict_zstd'))
+CREATE INDEX ibl_dicts_idx ON ibl_dicts USING inverted (id, body ibl_words) INCLUDE (d included (compression = 'default'), c included (compression = 'compact'))
 
 
 statement ok
 INSERT INTO ibl_dicts
-SELECT i, 'all' || CASE WHEN i % 5 = 0 THEN ' some' ELSE '' END || CASE WHEN i % 5000 = 7 THEN ' few' ELSE '' END, v, v, v, v, v
+SELECT i, 'all' || CASE WHEN i % 5 = 0 THEN ' some' ELSE '' END || CASE WHEN i % 5000 = 7 THEN ' few' ELSE '' END, v, v
 FROM (SELECT i, CASE WHEN i % 11 <> 0 THEN repeat('valuе ' || i % 700, i % 4) END AS v FROM range(30000) t(i))
 
 
@@ -376,45 +376,45 @@ VACUUM (FLUSH_TABLE) ibl_dicts
 
 
 query
-SELECT count(*) AS hits, sum(octet_length(f)) AS f, sum(octet_length(w)) AS w, sum(octet_length(p)) AS p, sum(octet_length(o)) AS o, sum(octet_length(z)) AS z, sum(octet_length(replace(z, '~none~', ''))) AS plain FROM ibl_dicts_idx WHERE body @@ 'few'
+SELECT count(*) AS hits, sum(octet_length(d)) AS d, sum(octet_length(c)) AS c, sum(octet_length(replace(c, '~none~', ''))) AS plain FROM ibl_dicts_idx WHERE body @@ 'few'
 ----
-hits	f	w	p	o	z	plain
-6	174	174	174	174	174	174
+hits	d	c	plain
+6	174	174	174
 
 
 query
-SELECT count(*) AS hits, sum(length(f)) AS f, sum(length(w)) AS w, sum(length(p)) AS p, sum(length(o)) AS o, sum(length(z)) AS z, sum(length(replace(z, '~none~', ''))) AS plain FROM ibl_dicts_idx WHERE body @@ 'few'
+SELECT count(*) AS hits, sum(length(d)) AS d, sum(length(c)) AS c, sum(length(replace(c, '~none~', ''))) AS plain FROM ibl_dicts_idx WHERE body @@ 'few'
 ----
-hits	f	w	p	o	z	plain
-6	156	156	156	156	156	156
+hits	d	c	plain
+6	156	156	156
 
 
 query
-SELECT count(*) AS hits, sum(octet_length(f)) AS f, sum(octet_length(w)) AS w, sum(octet_length(p)) AS p, sum(octet_length(o)) AS o, sum(octet_length(z)) AS z, sum(octet_length(replace(z, '~none~', ''))) AS plain FROM ibl_dicts_idx WHERE body @@ 'some'
+SELECT count(*) AS hits, sum(octet_length(d)) AS d, sum(octet_length(c)) AS c, sum(octet_length(replace(c, '~none~', ''))) AS plain FROM ibl_dicts_idx WHERE body @@ 'some'
 ----
-hits	f	w	p	o	z	plain
-6000	80598	80598	80598	80598	80598	80598
+hits	d	c	plain
+6000	80598	80598	80598
 
 
 query
-SELECT count(*) AS hits, sum(length(f)) AS f, sum(length(w)) AS w, sum(length(p)) AS p, sum(length(o)) AS o, sum(length(z)) AS z, sum(length(replace(z, '~none~', ''))) AS plain FROM ibl_dicts_idx WHERE body @@ 'some'
+SELECT count(*) AS hits, sum(length(d)) AS d, sum(length(c)) AS c, sum(length(replace(c, '~none~', ''))) AS plain FROM ibl_dicts_idx WHERE body @@ 'some'
 ----
-hits	f	w	p	o	z	plain
-6000	72417	72417	72417	72417	72417	72417
+hits	d	c	plain
+6000	72417	72417	72417
 
 
 query
-SELECT count(*) AS hits, sum(octet_length(f)) AS f, sum(octet_length(w)) AS w, sum(octet_length(p)) AS p, sum(octet_length(o)) AS o, sum(octet_length(z)) AS z, sum(octet_length(replace(z, '~none~', ''))) AS plain FROM ibl_dicts_idx WHERE body @@ 'few'
+SELECT count(*) AS hits, sum(octet_length(d)) AS d, sum(octet_length(c)) AS c, sum(octet_length(replace(c, '~none~', ''))) AS plain FROM ibl_dicts_idx WHERE body @@ 'few'
 ----
-hits	f	w	p	o	z	plain
-6	174	174	174	174	174	174
+hits	d	c	plain
+6	174	174	174
 
 
 query
-SELECT count(*) FILTER (WHERE f <> '') AS f, count(*) FILTER (WHERE w <> '') AS w, count(*) FILTER (WHERE p <> '') AS p, count(*) FILTER (WHERE o <> '') AS o, count(*) FILTER (WHERE z <> '') AS z, count(*) FILTER (WHERE replace(z, '~none~', '') <> '') AS plain FROM ibl_dicts_idx WHERE body @@ 'some'
+SELECT count(*) FILTER (WHERE d <> '') AS d, count(*) FILTER (WHERE c <> '') AS c, count(*) FILTER (WHERE replace(c, '~none~', '') <> '') AS plain FROM ibl_dicts_idx WHERE body @@ 'some'
 ----
-f	w	p	o	z	plain
-4091	4091	4091	4091	4091	4091
+d	c	plain
+4091	4091	4091
 
 
 statement ok

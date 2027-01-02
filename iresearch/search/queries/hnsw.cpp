@@ -229,7 +229,7 @@ class WalkFilter {
       _s{s},
       _stall_share{stall_share},
       _docs_count{docs_count},
-      _points{table.PointReads() != detail::PointRead::None} {
+      _points{table.ReadsPoints()} {
     _s.known.Reset(docs_count, visits, HnswWalks::One);
     _s.pass.Reset(docs_count, visits, HnswWalks::One);
   }
@@ -345,8 +345,6 @@ inline constexpr double kProbeFoldRatio = 4096;
 
 inline constexpr double kPointReadFoldRatio = 32;
 
-inline constexpr double kVectorPointReadFoldRatio = 456;
-
 inline constexpr uint64_t kHnswColumnScanShare = 16;
 
 inline constexpr double kWalkCandidateOverhead = 192;
@@ -442,12 +440,9 @@ HnswFilterPlan PlanHnswFilter(HnswFilterMode forced,
              ? HnswFilterMode::Scan
              : HnswFilterMode::Walk;
   }
-  const auto point_read =
-    !table || plan.two_hop ? detail::PointRead::None : table->PointReads();
-  const auto probe_ratio =
-    point_read == detail::PointRead::Row      ? kPointReadFoldRatio
-    : point_read == detail::PointRead::Vector ? kVectorPointReadFoldRatio
-                                              : kProbeFoldRatio;
+  const auto probe_ratio = table && !plan.two_hop && table->ReadsPoints()
+                             ? kPointReadFoldRatio
+                             : kProbeFoldRatio;
   plan.read_cost =
     HnswWalkNodes(matches, ef, graph.M0(), graph.Size()) * probe_ratio;
   plan.ask_per_hop = table && mode == HnswFilterMode::Walk &&

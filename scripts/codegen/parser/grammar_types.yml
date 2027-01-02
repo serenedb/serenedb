@@ -344,8 +344,7 @@ TableActionClause:
     - AlterType
     - DropDefault: "AlterTableInfo::SetDefault{}"
     - DropNotNull: "AlterTableInfo::SetNotNull{.not_null = false}"
-    - SetCompressionCodec
-    - SetCompressionDefault: "AlterTableInfo::SetCompression{}"
+    - SetCompression
     - SetDefault
     - SetNotNull: "AlterTableInfo::SetNotNull{.not_null = true}"
     - ValidateTableConstraint
@@ -2060,7 +2059,9 @@ overrides:
   ServerOption: "ServerOption"
   IndexOpclass: "OpclassClause"
   MacroDefinition: "FunctionWithType"
-  CompressionCodec: "CompressionClause"
+  CompressionName: "irs::Compression"
+  DefaultCompression: "irs::Compression"
+  NamedCompression: "irs::Compression"
   GeneratedColumn: "GeneratedClause"
   MemberOption: "MemberOptionClause"
   Privilege: "PrivilegeClause"

@@ -1,15 +1,103 @@
-# DOCS_TEST: example_001
+# DOCS_TEST: table
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE audit_log (
+    id BIGINT,
+    actor TEXT,
+    message TEXT
+) WITH (compression = 'compact');
+
+# DOCS_TEST: column
 
 # DOCS_TEST_BODY
 
 statement ok
 CREATE TABLE events (
     id BIGINT PRIMARY KEY,
-    host TEXT USING COMPRESSION dict_lz4,
-    body TEXT USING COMPRESSION lz4
-) WITH (compaction_interval = 0);
+    host TEXT,
+    body TEXT USING COMPRESSION compact
+);
 
-# DOCS_TEST: example_002
+# DOCS_TEST: setting
+
+# DOCS_TEST_BODY
+
+statement ok
+SET default_table_compression = 'compact';
+
+# DOCS_TEST_END
+
+statement ok
+CREATE TABLE by_setting (id BIGINT);
+
+query
+SELECT reloptions FROM pg_class WHERE relname = 'by_setting';
+----
+reloptions
+{compression=compact}
+
+statement ok
+RESET default_table_compression;
+
+# DOCS_TEST: change
+
+# DOCS_TEST_BODY
+
+statement ok
+ALTER TABLE events SET (compression = 'compact');
+
+statement ok
+ALTER TABLE events RESET (compression);
+
+statement ok
+ALTER TABLE events ALTER COLUMN body SET COMPRESSION DEFAULT;
+
+statement ok
+ALTER TABLE events ALTER COLUMN body SET COMPRESSION compact;
+
+# DOCS_TEST: price
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE page_views (
+    viewed_at TIMESTAMP,
+    url TEXT
+) WITH (compression = 'compact(ns_per_bit = 4)');
+
+statement ok
+ALTER TABLE page_views ALTER COLUMN url
+    SET COMPRESSION compact(ns_per_bit = 8);
+
+# DOCS_TEST_END
+
+query
+SELECT reloptions FROM pg_class WHERE relname = 'page_views';
+----
+reloptions
+{"compression=compact(ns_per_bit = 4)"}
+
+statement error
+CREATE TABLE cheaper (id BIGINT) WITH (compression = 'compact(ns_per_bit = 0.1)');
+----
+db error: ERROR: invalid value for ns_per_bit: "0.1"
+HINT: Use -1 to take it from where the files are, or a number from 0.2.
+
+
+# DOCS_TEST: names
+
+# DOCS_TEST_BODY
+
+statement error
+CREATE TABLE notes (id BIGINT, body TEXT USING COMPRESSION zstd);
+----
+db error: ERROR: invalid compression method "zstd"
+HINT: Use default or compact.
+
+
+# DOCS_TEST: included
 
 # DOCS_TEST_BODY
 
@@ -22,10 +110,10 @@ statement ok
 CREATE TABLE messages (id BIGINT PRIMARY KEY, body VARCHAR, sender VARCHAR);
 
 statement ok
-CREATE INDEX messages_idx ON messages USING inverted(body events_eng)
-    INCLUDE (sender included (compression = 'dict_lz4'));
+CREATE INDEX messages_idx ON messages USING inverted (body events_eng)
+    INCLUDE (sender included (compression = 'compact'));
 
-# DOCS_TEST: example_004
+# DOCS_TEST: segments
 
 statement ok
 SET threads = 1;
@@ -36,17 +124,44 @@ INSERT INTO events SELECT i, 'host-' || (i % 8), 'event ' || i || ' completed' F
 statement ok
 RESET threads;
 
+# DOCS_TEST_BODY
+
 statement ok
 VACUUM (FLUSH_TABLE) events;
+
+query
+SELECT column_name, segment_type, compression, start, count
+FROM pragma_storage_info('events')
+ORDER BY column_name;
+----
+column_name	segment_type	compression	start	count
+body	VARCHAR	Texts	0	5000
+host	VARCHAR	Texts	0	5000
+id	BIGINT	Numbers	0	5000
+
+# DOCS_TEST: sizes
 
 # DOCS_TEST_BODY
 
 query
-SELECT column_name, compression, count(*) AS segments
-FROM pragma_storage_info('events')
-WHERE segment_type <> 'VALIDITY' AND column_name IN ('host', 'body')
-GROUP BY ALL ORDER BY column_name;
+SELECT
+    column_name,
+    sum(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT) AS bytes,
+    max(regexp_extract(segment_info, 'encoding: (.*)', 1)) AS encoding
+FROM pragma_storage_info('events', include_segment_info := true)
+GROUP BY column_name
+ORDER BY column_name;
 ----
-column_name	compression	segments
-body	LZ4	1
-host	DICT_LZ4	1
+column_name	bytes	encoding
+body	<slt:ignore>	<slt:ignore>
+host	<slt:ignore>	<slt:ignore>
+id	<slt:ignore>	<slt:ignore>
+
+# DOCS_TEST_END
+
+query
+SELECT count(*) AS segments, sum(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT) < 30000 AS small, bool_and(segment_info LIKE '%encoding: %') AS encoded
+FROM pragma_storage_info('events', include_segment_info := true);
+----
+segments	small	encoded
+3	t	t

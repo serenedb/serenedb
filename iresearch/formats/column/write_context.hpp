@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include "iresearch/formats/column/codecs/encoder_pool.hpp"
 #include "iresearch/formats/column/file_writer.hpp"
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
@@ -36,10 +37,12 @@ class WriteContext final {
 
   duckdb::BufferManager& BufferManager() noexcept { return *_buffers; }
   ColFileWriter& Blocks() noexcept { return *_blocks; }
+  codecs::EncoderPool& Encoders() noexcept { return _encoders; }
 
  private:
   duckdb::BufferManager* _buffers;
   ColFileWriter* _blocks;
+  codecs::EncoderPool _encoders;
 };
 
 }  // namespace irs

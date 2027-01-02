@@ -118,7 +118,7 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateDomainStmt(
             }
             info->type = WithCollation(info->type, collation.name);
           },
-          [](const CompressionClause&) {},
+          [](irs::Compression) {},
           [](const ParsedIdentity&) {
             THROW_SQL_ERROR(
               ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),

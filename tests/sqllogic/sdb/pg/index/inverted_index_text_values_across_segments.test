@@ -1,0 +1,89 @@
+# A scan hands out texts of several segments in one chunk: the ones from an
+# earlier segment stay intact when it goes on to the next. Each body is unique
+# (its "r<i>" beginning) and made of few words, with NULLs between them, and
+# there are enough rows for several row groups and segments.
+
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY uaf_words AS
+    split_text(case := 'lower') | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+statement ok
+CREATE VIEW uaf_src AS
+SELECT CAST(i AS VARCHAR) AS id,
+       CASE WHEN i % 6 = 0 THEN NULL
+            ELSE 'r' || i || ' ' || (
+              SELECT string_agg(
+                (['function','return','value','const','static','template','typename',
+                  'struct','public','private','vector','string','buffer','pointer',
+                  'reference','iterator','segment','column','dictionary','compression',
+                  'decode','encode','scan','cursor','index','offset','length','count',
+                  'result','context','allocate','release','memory','arena','block',
+                  'handle','validity','nullable','default','override'])[1 + ((i*31 + j*17) % 40)],
+                ' ' ORDER BY j)
+              FROM generate_series(1, 110) g(j))
+       END AS body
+FROM generate_series(1, 5000) t(i);
+
+foreach compression default compact
+
+statement ok
+CREATE TABLE uaf (id VARCHAR, body VARCHAR) WITH (row_group_size = 2048, compaction_interval = 0);
+
+statement ok
+CREATE INDEX uaf_idx ON uaf USING inverted(id, body uaf_words)
+  INCLUDE (id, body included (compression = '${compression}'));
+
+statement ok
+INSERT INTO uaf SELECT * FROM uaf_src WHERE id::INTEGER <= 3000;
+
+statement ok
+VACUUM (FLUSH_TABLE) uaf;
+
+statement ok
+INSERT INTO uaf SELECT * FROM uaf_src WHERE id::INTEGER > 3000;
+
+statement ok
+VACUUM (FLUSH_TABLE) uaf;
+
+query
+SELECT count(DISTINCT row_group_id) > 1 AS several_segments
+FROM pragma_storage_info('uaf_idx') WHERE column_name = 'body';
+----
+several_segments
+t
+
+# Whole corpus is indexed.
+query
+SELECT count(*) AS n FROM uaf_idx;
+----
+n
+5000
+
+query
+SELECT count(*) AS mismatches
+FROM uaf_idx i
+JOIN uaf_src s ON i.id = s.id
+WHERE i.body IS DISTINCT FROM s.body;
+----
+mismatches
+0
+
+query
+SELECT count(*) AS nulls FROM uaf_idx WHERE body IS NULL;
+----
+nulls
+833
+
+statement ok
+DROP TABLE uaf;
+
+endloop
+
+statement ok
+DROP VIEW uaf_src;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY uaf_words;

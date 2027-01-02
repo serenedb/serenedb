@@ -32,7 +32,8 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/registry.hpp"
+#include "column_parts.hpp"
+#include "iresearch/formats/column/codecs/codec.hpp"
 #include "iresearch/formats/column/columns_writer.hpp"
 #include "iresearch/formats/column/gather.hpp"
 #include "iresearch/formats/column/read_context.hpp"
@@ -176,7 +177,7 @@ const Data& GetData(Shape shape) {
 
 void Write(irs::FileTracker& tracker, const Data& data, uint64_t gap = 0,
            irs::SegmentMeta* meta = nullptr) {
-  irs::ColWriter w{tracker, irs::WriteTier::Merge};
+  irs::ColWriter w{tracker};
   auto& cw = w.OpenColumn(kField, data.type);
   uint64_t row = 0;
   for (size_t i = 0; i < data.chunks.size(); ++i) {
@@ -230,7 +231,7 @@ void HashBlocks(const irs::ColumnReader& col, irs::bytes_view file,
     hash = (hash ^ byte) * 0x100000001b3ULL;
   };
   for (const auto& block : col.DataBlocks()) {
-    mix(static_cast<uint64_t>(block.codec->type));
+    mix(static_cast<uint64_t>(block.codec->kind));
     mix(block.tuple_count);
     for (uint64_t i = 0; i < block.byte_size; ++i) {
       mix(file[block.file_offset + i]);
@@ -259,25 +260,11 @@ void PrintSegmentInfo(const Seg& seg, const irs::ColumnReader& col,
   std::map<std::string, uint64_t> rows;
   std::map<std::string, uint64_t> bytes;
   irs::ReadContext ctx{*seg.reader};
-  irs::BlockWindow window{};
-  uint64_t row = 0;
-  for (const auto& block : col.DataBlocks()) {
-    std::string key{duckdb::CompressionTypeToString(block.codec->type)};
-    if (block.codec->decompression.get_segment_info && block.byte_size != 0) {
-      window = col.Locate(row, window);
-      auto segment = col.OpenSegment(window.block, ctx);
-      auto info = block.codec->decompression.get_segment_info(*segment);
-      for (const auto* name :
-           {"transform", "leaf", "stored", "shuffled", "codec", "shape",
-            "dictionary", "codes_transform"}) {
-        if (info.contains(name)) {
-          key += std::string{" "} + name + "=" + info[name];
-        }
-      }
-    }
-    rows[key] += block.tuple_count;
-    bytes[key] += block.byte_size;
-    row += block.tuple_count;
+  const auto blocks = col.DataBlocks();
+  for (size_t i = 0; i != blocks.size(); ++i) {
+    const auto key = sdb::bench::PartName(col, i, ctx);
+    rows[key] += blocks[i].tuple_count;
+    bytes[key] += blocks[i].byte_size;
   }
   for (const auto& [key, count] : rows) {
     std::fprintf(stderr, "seginfo %s %s %s rows %llu bytes %llu\n",
@@ -388,7 +375,7 @@ void Rewrite(benchmark::State& state, Shape shape) {
   for (auto _ : state) {
     duckdb::MemoryFileSystem fs;
     irs::FileTracker tracker{fs, kRoot, kSeg};
-    irs::ColWriter w{tracker, irs::WriteTier::Merge};
+    irs::ColWriter w{tracker};
     auto& cw = w.OpenColumn(kField, seg.col->Type());
     auto st = seg.col->InitScan(ctx);
     uint64_t pos = 0;

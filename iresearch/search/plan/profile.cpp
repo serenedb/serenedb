@@ -251,6 +251,13 @@ class ProfiledChecks final : public detail::TableFilter {
     return kept;
   }
 
+  uint32_t CountRun(doc_id_t first, uint32_t count) final {
+    const auto kept =
+      _batches.Time([&] { return _inner.CountRun(first, count); });
+    Add(count, kept);
+    return kept;
+  }
+
   uint32_t Narrow(doc_id_t base, const uint64_t* in, uint64_t* out,
                   score_t* scores, uint32_t words) final {
     const auto checked = CountWords(in, words);
@@ -262,9 +269,7 @@ class ProfiledChecks final : public detail::TableFilter {
 
   void Rewind() final { _inner.Rewind(); }
 
-  detail::PointRead PointReads() const noexcept final {
-    return _inner.PointReads();
-  }
+  bool ReadsPoints() const noexcept final { return _inner.ReadsPoints(); }
 
   double Share() const final { return _inner.Share(); }
 

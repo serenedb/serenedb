@@ -31,7 +31,6 @@ namespace {
 
 constexpr uint32_t kBits = 64;
 constexpr uint64_t kRow = 5 * kBits + 7;
-constexpr uint64_t kFarEnd = 100000;
 
 bool IsSet(std::span<const uint64_t> bits, uint32_t row) {
   return bits[row / kBits] >> row % kBits & 1;
@@ -78,13 +77,12 @@ TEST(RunWindowTest, KeepsTheLastRowOfEachRunLikeAWalkByRow) {
                             : std::max<uint32_t>(STANDARD_VECTOR_SIZE, end);
       const auto known = RandomBits(rng, ended, opened);
       const auto cut = RandomBits(rng, rng() % 2 == 0 ? 0 : 0.001, end);
-      window.Open(kRow, kFarEnd, opened);
+      window.Open(kRow, kRow + end, opened);
       window.AddChanges(known.data());
-      window.CutAt(kRow + end);
       window.AddChanges(cut.data());
       window.Close();
       const auto ends = [&](uint32_t row) {
-        return IsSet(known, row) || (row < end && IsSet(cut, row));
+        return IsSet(known, row) || IsSet(cut, row);
       };
       std::vector<uint32_t> kept;
       for (uint32_t row = 0; row != end; ++row) {
@@ -92,11 +90,7 @@ TEST(RunWindowTest, KeepsTheLastRowOfEachRunLikeAWalkByRow) {
           kept.push_back(row);
         }
       }
-      auto next = end - 1;
-      while (next != opened && !ends(next)) {
-        ++next;
-      }
-      ASSERT_EQ(window.Next(), next == opened ? kFarEnd : kRow + next + 1);
+      ASSERT_EQ(window.Next(), kRow + end);
       ASSERT_EQ(window.RunsPay(), 8 * kept.size() <= 5 * end + 8);
       ASSERT_NO_FATAL_FAILURE(
         CheckKept(window, kept, RandomBits(rng, 0.3, opened),

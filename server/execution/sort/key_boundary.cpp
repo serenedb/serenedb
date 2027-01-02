@@ -149,9 +149,8 @@ void SortKeyBoundaryFilter::Compare(const Vector& input, idx_t col,
 
 const int8_t* SortKeyBoundaryFilter::DictionaryOrders(const Vector& input,
                                                       idx_t count) {
-  static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 20000;
   const auto dictionary = DictionaryVector::View(input);
-  if (!dictionary.IsReusable(MAX_DICTIONARY_SIZE_THRESHOLD)) {
+  if (!dictionary.IsReusable(DictionaryVector::MOST_REUSED_ENTRIES)) {
     return nullptr;
   }
   if (dictionary_id != dictionary.id) {

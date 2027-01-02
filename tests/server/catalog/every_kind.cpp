@@ -149,8 +149,7 @@ TableDefinition Table() {
                     return name;
                   }()));
   auto body = MakeColumn(kBody, "body", Mood());
-  body.compression = duckdb::CompressionType::COMPRESSION_ZSTD;
-  body.compression_level = 3;
+  body.compression = irs::Compression::Compact;
   auto twice = MakeColumn(Stored(103), "twice");
   twice.content = Column::Content::Stored;
   twice.value = Call("double", kFunction, Listed(ColumnRef({"id"}, kId)));
@@ -315,8 +314,7 @@ IndexDefinition Index() {
   };
   index.included = {{
     .column = kId,
-    .compression = duckdb::CompressionType::COMPRESSION_ZSTD,
-    .compression_level = 4,
+    .compression = irs::Compression::Compact,
     .distinct = irs::DistinctStats::Exact,
   }};
   index.predicate =

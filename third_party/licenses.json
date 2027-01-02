@@ -15,12 +15,6 @@
       "paths": ["third_party/ada"]
     },
     {
-      "name": "ALP",
-      "url": "https://github.com/cwida/ALP",
-      "license": "MIT",
-      "files": ["resources/licenses/alp/LICENSE"]
-    },
-    {
       "name": "Apache Parquet",
       "url": "https://parquet.apache.org",
       "license": "Apache-2.0",

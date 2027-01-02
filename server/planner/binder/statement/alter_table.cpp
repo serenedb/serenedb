@@ -643,8 +643,6 @@ class TableAlteration final {
     }
     column.type = std::move(type);
     column.storage = _table.NewOid();
-    sdb::catalog::CheckCodec(column.name, column.type, column.compression,
-                             column.compression_level);
   }
 
   void ConvertField(const Identifier& name, std::span<const Identifier> path,
@@ -960,9 +958,6 @@ class TableAlteration final {
                               column.name, "\""));
     }
     column.compression = set.compression;
-    column.compression_level = set.level;
-    sdb::catalog::CheckCodec(column.name, column.type, column.compression,
-                             column.compression_level);
   }
 
   void Take(const Info::SetOptions& set) {

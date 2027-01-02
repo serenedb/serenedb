@@ -2,7 +2,7 @@ control substitution on
 
 
 statement ok
-CREATE DATABASE opt_db WITH (BLOCK_SIZE = 16384, ROW_GROUP_SIZE = 1048576);
+CREATE DATABASE opt_db WITH (ROW_GROUP_SIZE = 1048576);
 
 
 statement ok
@@ -15,6 +15,10 @@ SET threads = 1;
 
 statement ok
 CREATE TABLE opt_db.public.t AS SELECT i, 'row ' || i AS s FROM range(300000) r(i);
+
+
+statement ok
+CREATE TABLE opt_db.public.own (i BIGINT) WITH (row_group_size = 20480);
 
 
 statement ok
@@ -34,34 +38,41 @@ SELECT database_name, block_size FROM pragma_database_size()
   WHERE database_name IN ('opt_db', 'plain_db') ORDER BY 1;
 ----
 database_name	block_size
-opt_db	16384
+opt_db	262144
 plain_db	262144
 
 
 query
 SELECT (SELECT reloptions FROM opt_db.pg_catalog.pg_class WHERE relname = 't') AS opt_options,
+       (SELECT reloptions FROM opt_db.pg_catalog.pg_class WHERE relname = 'own') AS own_options,
        (SELECT reloptions FROM plain_db.pg_catalog.pg_class WHERE relname = 't') AS plain_options;
 ----
-opt_options	plain_options
-{block_size=16384,row_group_size=1048576}	NULL
+opt_options	own_options	plain_options
+{row_group_size=1048576}	{row_group_size=20480}	NULL
 
 
 query
 SELECT (SELECT max(count) FROM pragma_storage_info('opt_db.public.t') WHERE column_name = 'i') AS opt_rows,
-       (SELECT max(count) FROM pragma_storage_info('plain_db.public.t') WHERE column_name = 'i') AS plain_rows,
-       (SELECT count(*) FROM pragma_storage_info('opt_db.public.t') WHERE column_name = 's' AND segment_type = 'VARCHAR')
-         > 4 * (SELECT count(*) FROM pragma_storage_info('plain_db.public.t') WHERE column_name = 's' AND segment_type = 'VARCHAR') AS opt_cuts_text_finer;
+       (SELECT max(count) FROM pragma_storage_info('plain_db.public.t') WHERE column_name = 'i') AS plain_rows;
 ----
-opt_rows	plain_rows	opt_cuts_text_finer
-300000	122880	t
+opt_rows	plain_rows
+300000	122880
 
 
 statement error unrecognized parameter "storage_version"
 CREATE DATABASE bad_db WITH (STORAGE_VERSION = 'sdb_v1');
 
 
+statement error unrecognized parameter "block_size"
+CREATE DATABASE bad_db WITH (BLOCK_SIZE = 16384);
+
+
 statement error option "segment_memory_max" belongs to a table
 CREATE DATABASE bad_db WITH (SEGMENT_MEMORY_MAX = 1000000);
+
+
+statement error option "compression" belongs to a table
+CREATE DATABASE bad_db WITH (COMPRESSION = 'compact');
 
 
 statement error
@@ -73,10 +84,6 @@ HINT: The parameter has the type UINTEGER.
 
 statement error invalid value for parameter "row_group_size": "1" \(must be a positive multiple of the vector size 2048\)
 CREATE DATABASE bad_db WITH (ROW_GROUP_SIZE);
-
-
-statement error invalid value for parameter "block_size": "1000" \(must be a power of two from 16384 to 262144\)
-CREATE DATABASE bad_db WITH (BLOCK_SIZE = 1000);
 
 
 statement error invalid value for parameter "row_group_size": "3000" \(must be a positive multiple of the vector size 2048\)
@@ -101,16 +108,6 @@ SELECT 1;
 connection after_restart
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
-
-
-connection after_restart
-query
-SELECT database_name, block_size FROM pragma_database_size()
-  WHERE database_name IN ('opt_db', 'plain_db') ORDER BY 1;
-----
-database_name	block_size
-opt_db	16384
-plain_db	262144
 
 
 connection after_restart
@@ -140,4 +137,4 @@ SELECT (SELECT reloptions FROM opt_db.pg_catalog.pg_class WHERE relname = 'after
        (SELECT count(*) FROM opt_db.public.t) AS opt_rows;
 ----
 opt_options	plain_options	opt_rows
-{block_size=16384,row_group_size=1048576}	NULL	300000
+{row_group_size=1048576}	NULL	300000

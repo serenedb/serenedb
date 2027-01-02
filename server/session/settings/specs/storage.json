@@ -52,6 +52,17 @@
     ]
   },
   {
+    "name": "default_table_compression",
+    "description": "How newly created tables and inverted indexes over views store their columns: default, or compact, which takes less space and more time to write and read. Their WITH (compression = ...) overrides it. Default: default.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "default",
+    "on_callbacks": [
+      "set"
+    ],
+    "context": "user"
+  },
+  {
     "name": "default_tablespace",
     "description": "The tablespace tables and inverted indexes on views are created in when CREATE names none. Default: '' (the database's own tablespace).",
     "type": "VARCHAR",

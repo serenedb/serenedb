@@ -363,6 +363,7 @@ struct FunctionProperties {
   bool requires_expression_names = false;
   bool requires_ordered_execution = false;
   bool parallel_unsafe = false;
+  bool volatile_checks = false;
   bool lazy_arguments = false;
   bool planner_only = false;
 };
@@ -377,12 +378,17 @@ class WithProperties {
   void SetProperties(const Properties& value) noexcept { properties = value; }
 
   FunctionStability GetStability() const noexcept {
+    return properties.volatile_checks ? FunctionStability::VOLATILE
+                                      : properties.stability;
+  }
+  FunctionStability GetStabilityWithoutChecks() const noexcept {
     return properties.stability;
   }
   void SetStability(FunctionStability value) noexcept {
     properties.stability = value;
   }
   void SetVolatile() noexcept { SetStability(FunctionStability::VOLATILE); }
+  void SetVolatileChecks() noexcept { properties.volatile_checks = true; }
 
   FunctionNullHandling GetNullHandling() const noexcept {
     return properties.null_handling;

@@ -72,7 +72,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 
 ### MIT
 
-* [ALP](https://github.com/cwida/ALP): `resources/licenses/alp/LICENSE`
 * [Brotli](https://github.com/google/brotli): `third_party/brotli/LICENSE`
 * [database-connector](https://github.com/duckdb/database-connector): `resources/licenses/database-connector/LICENSE`
 * [DuckDB](https://duckdb.org): `resources/licenses/duckdb/LICENSE`

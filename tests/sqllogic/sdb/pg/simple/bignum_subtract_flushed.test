@@ -1,5 +1,10 @@
+control substitution on
+
+
+foreach compression default compact
+
 statement ok
-CREATE TABLE flushed (x BIGNUM USING COMPRESSION uncompressed);
+CREATE TABLE flushed (x BIGNUM) WITH (compression = '${compression}');
 
 
 statement ok
@@ -19,3 +24,10 @@ negated	one_minus	x
 -1000000000000000000000000	-999999999999999999999999	1000000000000000000000000
 -2000000000000000000000000	-1999999999999999999999999	2000000000000000000000000
 NULL	NULL	NULL
+
+
+statement ok
+DROP TABLE flushed;
+
+
+endloop

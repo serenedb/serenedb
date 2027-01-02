@@ -2,5 +2,14 @@ show-column-names false
 
 # description: Test internal issue 5288 - zstd compression cannot be configured for JSON fields
 
+onlyif duckdb
 statement ok
 create table foo2 (bar JSON using compression 'zstd');
+
+# serened's compression names a goal, not a codec: sdb/pg/compression/columns.test sets it for a JSON column
+skipif duckdb
+statement error
+create table foo2 (bar JSON using compression 'zstd');
+----
+db error: ERROR: invalid compression method "zstd"
+HINT: Use default or compact.

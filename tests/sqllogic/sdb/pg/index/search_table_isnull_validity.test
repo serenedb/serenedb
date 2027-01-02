@@ -1,16 +1,17 @@
-# Bare IS [NOT] NULL pushed filters evaluate on the validity child alone where
-# the block codec keeps validity separate (bitpacked ints, plain strings); on
-# self-describing blocks (dict_fsst) the codec filter path stays authoritative.
-# Mixed-null blocks across three segments, filtered columns both filter-only
-# and projected (the projected null-check column defers to a dense gather).
+# IS [NOT] NULL as a pushed filter over numbers, texts that are all different
+# and texts that repeat, in parts with some NULLs, only NULLs and none, with
+# the column in the result and without it, in both choices of compression.
+control substitution on
+
+foreach compression default compact
 
 statement ok
 CREATE TABLE nv (pk BIGINT PRIMARY KEY, x BIGINT, s TEXT, d TEXT)
-  WITH (compaction_interval=0);
+  WITH (compression='${compression}', compaction_interval=0);
 
 
-# Segment 1: x NULL on every 3rd row, s NULL on every 5th, d low-cardinality
-# (dictionary codec) NULL on every 7th.
+# Segment 1: x NULL on every 3rd row, s NULL on every 5th, d, which holds four
+# different texts, NULL on every 7th.
 statement ok
 INSERT INTO nv
   SELECT i,
@@ -57,8 +58,7 @@ c
 13333
 
 
-# Projected null-check column: survivors gather densely after the
-# validity-only filter pass.
+# The checked column in the result.
 query
 SELECT sum(x) AS s, count(x) AS c FROM nv WHERE x IS NOT NULL;
 ----
@@ -73,7 +73,7 @@ s
 18
 
 
-# s (strings, mixed codecs): 1600 NULLs in seg1, all 8000 in seg2.
+# s: 1600 NULLs in seg1, all 8000 in seg2.
 query
 SELECT count(*) AS c FROM nv WHERE s IS NULL;
 ----
@@ -95,8 +95,7 @@ c
 10133
 
 
-# d (low-cardinality strings -> dictionary codec, nulls self-described):
-# 1143 NULLs in seg1 (0,7,...,7994), all 8000 in seg3.
+# d: 1143 NULLs in seg1 (0,7,...,7994), all 8000 in seg3.
 query
 SELECT count(*) AS c FROM nv WHERE d IS NULL;
 ----
@@ -153,3 +152,5 @@ c
 
 statement ok
 DROP TABLE nv;
+
+endloop

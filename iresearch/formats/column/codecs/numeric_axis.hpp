@@ -58,7 +58,7 @@ struct NumericAxis : duckdb::NumericTypes {
       case DOUBLE:
         return f.template operator()<DOUBLE>();
       default:
-        return {};
+        return decltype(f.template operator()<INT8>())();
     }
   }
 };

@@ -756,15 +756,22 @@ n	s
 
 
 statement ok
-CREATE TABLE up_plain (id INT PRIMARY KEY, a INT USING COMPRESSION uncompressed) WITH (compaction_interval = 0);
+CREATE TABLE up_plain (id BIGINT PRIMARY KEY, a BIGINT) WITH (compaction_interval = 0);
 
 
 statement ok
-INSERT INTO up_plain SELECT i, i % 10 FROM range(5000) t(i);
+INSERT INTO up_plain SELECT i, (hash(i) >> 1)::BIGINT FROM range(5000) t(i);
 
 
 statement ok
 VACUUM (FLUSH_TABLE) up_plain;
+
+
+query
+SELECT DISTINCT compression FROM pragma_storage_info('up_plain') WHERE column_name = 'a';
+----
+compression
+Uncompressed
 
 
 statement ok
@@ -776,19 +783,19 @@ UPDATE up_plain SET a = -1 WHERE id = 1;
 
 
 query
-SELECT count(*) AS n, sum(a) AS s FROM up_plain WHERE a < 5;
+SELECT count(*) AS n, sum(a) AS s FROM up_plain WHERE a < 0;
 ----
 n	s
-2500	4998
+1	-1
 
 
 query
-SELECT a FROM up_plain ORDER BY id LIMIT 3;
+SELECT id, a = hash(id) >> 1 AS stored FROM up_plain ORDER BY id LIMIT 3;
 ----
-a
-0
--1
-2
+id	stored
+0	t
+1	f
+2	t
 
 
 statement ok
@@ -796,19 +803,19 @@ ROLLBACK;
 
 
 query
-SELECT a FROM up_plain ORDER BY id LIMIT 3;
+SELECT id, a = hash(id) >> 1 AS stored FROM up_plain ORDER BY id LIMIT 3;
 ----
-a
-0
-1
-2
+id	stored
+0	t
+1	t
+2	t
 
 
 query
-SELECT count(*) AS n, sum(a) AS s FROM up_plain WHERE a < 5;
+SELECT count(*) AS n, count(*) FILTER (WHERE a = hash(id) >> 1) AS stored FROM up_plain WHERE a >= 0;
 ----
-n	s
-2500	5000
+n	stored
+5000	5000
 
 
 statement ok

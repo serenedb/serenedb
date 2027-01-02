@@ -18,57 +18,58 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
 #include <benchmark/benchmark.h>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <random>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/registry.hpp"
+#include "column_parts.hpp"
 #include "iresearch/formats/column/columns_writer.hpp"
+#include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/column/writer.hpp"
 #include "iresearch/formats/segment_file.hpp"
+#include "iresearch/index/column_info.hpp"
 #include "iresearch/index/segment/meta.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "server/function/builtin/loader.hpp"
-#include "server/session/connection.hpp"
-#include "server/session/result/query_result.hpp"
-#include "server/session/result/query_result_stream.hpp"
+#include "iresearch/utils/meta/enum_name.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
 
 namespace {
 
-using enum duckdb::CompressionType;
-
-enum class Codec {
-  BitpackingFor,
-  BitpackingDeltaFor,
-  BitpackingConstantDelta,
-  Rle,
-  Alp,
-  AlpRd,
-  DictFsst,
-  Zstd,
-  Uncompressed,
+enum class Shape {
+  Numbers,
+  Steps,
+  EvenSteps,
+  Runs,
+  Decimals,
+  Doubles,
+  Categories,
+  Titles,
   NullsSparse,
   NullsDense,
-  Lz4,
-  Fsst,
-  DictLz4,
-  DictZstd,
-  AutoText,
-  kCount,
+};
+
+constexpr std::pair<Shape, const char*> kShapes[] = {
+  {Shape::Numbers, "numbers"},        {Shape::Steps, "steps"},
+  {Shape::EvenSteps, "even_steps"},   {Shape::Runs, "runs"},
+  {Shape::Decimals, "decimals"},      {Shape::Doubles, "doubles"},
+  {Shape::Categories, "categories"},  {Shape::Titles, "titles"},
+  {Shape::NullsSparse, "nulls_1pct"}, {Shape::NullsDense, "nulls_30pct"},
 };
 
 uint64_t Rows() {
@@ -86,57 +87,17 @@ constexpr std::string_view kSeg = "point_seg";
 constexpr size_t kSample = 1 << 17;
 constexpr size_t kColdRows = 2048;
 
-duckdb::LogicalType TypeOf(Codec c) {
-  switch (c) {
-    case Codec::Alp:
-    case Codec::AlpRd:
+duckdb::LogicalType TypeOf(Shape shape) {
+  switch (shape) {
+    case Shape::Decimals:
+    case Shape::Doubles:
       return duckdb::LogicalType::DOUBLE;
-    case Codec::DictFsst:
-    case Codec::Zstd:
-    case Codec::Lz4:
-    case Codec::Fsst:
-    case Codec::DictLz4:
-    case Codec::DictZstd:
-    case Codec::AutoText:
+    case Shape::Categories:
+    case Shape::Titles:
       return duckdb::LogicalType::VARCHAR;
     default:
       return duckdb::LogicalType::BIGINT;
   }
-}
-
-duckdb::CompressionType CompressionOf(Codec c) {
-  switch (c) {
-    case Codec::BitpackingFor:
-    case Codec::BitpackingDeltaFor:
-    case Codec::BitpackingConstantDelta:
-    case Codec::NullsSparse:
-    case Codec::NullsDense:
-      return COMPRESSION_BITPACKING;
-    case Codec::Rle:
-      return COMPRESSION_RLE;
-    case Codec::Alp:
-      return COMPRESSION_ALP;
-    case Codec::AlpRd:
-      return COMPRESSION_ALPRD;
-    case Codec::DictFsst:
-      return COMPRESSION_DICT_FSST;
-    case Codec::Zstd:
-      return COMPRESSION_ZSTD;
-    case Codec::Lz4:
-      return COMPRESSION_LZ4;
-    case Codec::Fsst:
-      return COMPRESSION_FSST;
-    case Codec::DictLz4:
-      return COMPRESSION_DICT_LZ4;
-    case Codec::DictZstd:
-      return COMPRESSION_DICT_ZSTD;
-    case Codec::AutoText:
-      return COMPRESSION_AUTO;
-    case Codec::Uncompressed:
-    case Codec::kCount:
-      return COMPRESSION_UNCOMPRESSED;
-  }
-  return COMPRESSION_AUTO;
 }
 
 uint64_t Mix(uint64_t x) {
@@ -149,16 +110,16 @@ uint64_t Mix(uint64_t x) {
 }
 
 struct Generator {
-  Codec codec;
+  Shape shape;
   int64_t running = 0;
   int64_t run_value = 0;
   uint64_t run_left = 0;
 
   bool IsNull(uint64_t g) const {
-    if (codec == Codec::NullsSparse) {
+    if (shape == Shape::NullsSparse) {
       return Mix(g) % 100 == 0;
     }
-    if (codec == Codec::NullsDense) {
+    if (shape == Shape::NullsDense) {
       return Mix(g) % 100 < 30;
     }
     return false;
@@ -167,13 +128,13 @@ struct Generator {
   void Fill(duckdb::Vector& vec, uint64_t base, uint64_t take) {
     auto& validity = duckdb::FlatVector::ValidityMutable(vec);
     validity.Reset(STANDARD_VECTOR_SIZE);
-    switch (codec) {
-      case Codec::Alp:
-      case Codec::AlpRd: {
+    switch (shape) {
+      case Shape::Decimals:
+      case Shape::Doubles: {
         auto* d = duckdb::FlatVector::GetDataMutable<double>(vec);
         for (uint64_t k = 0; k < take; ++k) {
           const auto g = base + k;
-          if (codec == Codec::Alp) {
+          if (shape == Shape::Decimals) {
             d[k] = g % 97 == 0 ? M_PI * static_cast<double>(g)
                                : static_cast<double>(Mix(g) % 100000) / 8.0;
           } else {
@@ -182,27 +143,17 @@ struct Generator {
         }
         return;
       }
-      case Codec::DictFsst:
-      case Codec::Zstd:
-      case Codec::Lz4:
-      case Codec::Fsst:
-      case Codec::DictLz4:
-      case Codec::DictZstd:
-      case Codec::AutoText: {
+      case Shape::Categories:
+      case Shape::Titles: {
         auto* d = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec);
         for (uint64_t k = 0; k < take; ++k) {
-          const auto g = base + k;
-          std::string str;
-          if (codec == Codec::DictFsst || codec == Codec::DictLz4 ||
-              codec == Codec::DictZstd) {
-            str = "language_" + std::to_string(Mix(g) % 30);
-          } else {
-            const auto h = Mix(g);
-            str = "document title " + std::to_string(h % 1000) +
-                  " about topic " + std::to_string((h >> 20) % 5000) +
-                  " in section " + std::to_string((h >> 40) % 300);
-          }
-          d[k] = duckdb::StringVector::AddString(vec, str);
+          const auto h = Mix(base + k);
+          d[k] = duckdb::StringVector::AddString(
+            vec, shape == Shape::Categories
+                   ? absl::StrCat("language_", h % 30)
+                   : absl::StrCat("document title ", h % 1000, " about topic ",
+                                  (h >> 20) % 5000, " in section ",
+                                  (h >> 40) % 300));
         }
         return;
       }
@@ -214,15 +165,15 @@ struct Generator {
             validity.SetInvalid(k);
             continue;
           }
-          switch (codec) {
-            case Codec::BitpackingDeltaFor:
+          switch (shape) {
+            case Shape::Steps:
               running += static_cast<int64_t>(Mix(g) % 1000);
               d[k] = running;
               break;
-            case Codec::BitpackingConstantDelta:
+            case Shape::EvenSteps:
               d[k] = static_cast<int64_t>(g) * 3;
               break;
-            case Codec::Rle:
+            case Shape::Runs:
               if (run_left == 0) {
                 run_left = 1 + Mix(g) % 50;
                 run_value = static_cast<int64_t>(Mix(g + 1) % 1000);
@@ -241,13 +192,13 @@ struct Generator {
   }
 };
 
-std::filesystem::path BenchDir(Codec codec) {
+std::filesystem::path BenchDir(Shape shape, irs::Compression compression) {
   std::filesystem::path root = std::filesystem::temp_directory_path();
   if (const char* e = std::getenv("SDB_BENCH_DIR")) {
     root = e;
   }
-  auto dir =
-    root / ("column_point_read_" + std::to_string(static_cast<int>(codec)));
+  auto dir = root / absl::StrCat("column_point_read_", static_cast<int>(shape),
+                                 "_", magic_enum::enum_name(compression.kind));
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);
   return dir;
@@ -258,29 +209,19 @@ struct Seg {
   const irs::ColumnReader* col = nullptr;
 };
 
-uint32_t SegmentTarget() {
-  if (const char* e = std::getenv("SDB_BENCH_SEGMENT_TARGET")) {
-    return static_cast<uint32_t>(std::strtoul(e, nullptr, 10));
-  }
-  return irs::kDefaultColSegmentTarget;
-}
-
-std::unique_ptr<Seg> BuildSeg(Codec codec) {
+std::unique_ptr<Seg> BuildSeg(Shape shape, irs::Compression compression) {
   auto seg = std::make_unique<Seg>();
   auto& fs = irs::Runtime::Get().Files();
-  const auto root = BenchDir(codec).string();
+  const auto root = BenchDir(shape, compression).string();
   const auto rows = Rows();
-  const auto type = TypeOf(codec);
+  const auto type = TypeOf(shape);
   irs::SegmentMeta meta;
   uint64_t col_size = 0;
   {
     irs::FileTracker tracker{fs, root, kSeg};
-    irs::ColWriter w{tracker, irs::WriteTier::Merge};
-    auto& cw =
-      w.OpenColumn(kField, type,
-                   {.compression = CompressionOf(codec),
-                    .codec_params = {.segment_target = SegmentTarget()}});
-    Generator gen{codec};
+    irs::ColWriter w{tracker};
+    auto& cw = w.OpenColumn(kField, type, {.compression = compression});
+    Generator gen{shape};
     uint64_t pos = 0;
     while (pos < rows) {
       const auto take = std::min<uint64_t>(rows - pos, STANDARD_VECTOR_SIZE);
@@ -309,30 +250,19 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
     std::fprintf(stderr, "BuildSeg: column missing\n");
     std::abort();
   }
-  std::string codecs;
-  for (const auto& block : seg->col->DataBlocks()) {
-    absl::StrAppend(&codecs, duckdb::CompressionTypeToString(block.codec->type),
-                    " ");
-  }
-  if (const auto* validity = seg->col->Validity()) {
-    codecs += "| validity ";
-    for (const auto& block : validity->DataBlocks()) {
-      absl::StrAppend(&codecs,
-                      duckdb::CompressionTypeToString(block.codec->type), " ");
-    }
-  }
-  std::fprintf(stderr, "codec %d: %s\n", static_cast<int>(codec),
-               codecs.c_str());
+  irs::ReadContext ctx{*seg->reader};
+  std::fprintf(stderr, "shape %d %s: %s\n", static_cast<int>(shape),
+               std::string{magic_enum::enum_name(compression.kind)}.c_str(),
+               sdb::bench::PartName(*seg->col, 0, ctx).c_str());
   return seg;
 }
 
-constinit std::array<std::unique_ptr<Seg>, static_cast<size_t>(Codec::kCount)>
-  gSegs{};
+std::map<std::pair<Shape, irs::Compression>, std::unique_ptr<Seg>> gSegs;
 
-const Seg& GetSeg(Codec codec) {
-  auto& seg = gSegs[static_cast<size_t>(codec)];
+const Seg& GetSeg(Shape shape, irs::Compression compression) {
+  auto& seg = gSegs[{shape, compression}];
   if (!seg) {
-    seg = BuildSeg(codec);
+    seg = BuildSeg(shape, compression);
   }
   return *seg;
 }
@@ -384,12 +314,12 @@ void FetchAll(irs::ColumnReader::PointReader& reader,
   }
 }
 
-void Warm(benchmark::State& state, Codec codec,
+void Warm(benchmark::State& state, Shape shape, irs::Compression compression,
           const std::vector<uint64_t>& (*rows_of)()) {
-  const auto& seg = GetSeg(codec);
+  const auto& seg = GetSeg(shape, compression);
   const auto& rows = rows_of();
   irs::ColumnReader::PointReader reader{*seg.reader, *seg.col};
-  duckdb::Vector out{TypeOf(codec), 1};
+  duckdb::Vector out{TypeOf(shape), 1};
   FetchAll(reader, rows, 0, rows.size(), out);
   for (auto _ : state) {
     FetchAll(reader, rows, 0, rows.size(), out);
@@ -398,10 +328,10 @@ void Warm(benchmark::State& state, Codec codec,
                           static_cast<int64_t>(rows.size()));
 }
 
-void Cold(benchmark::State& state, Codec codec) {
-  const auto& seg = GetSeg(codec);
+void Cold(benchmark::State& state, Shape shape, irs::Compression compression) {
+  const auto& seg = GetSeg(shape, compression);
   const auto& rows = RandomRows();
-  duckdb::Vector out{TypeOf(codec), 1};
+  duckdb::Vector out{TypeOf(shape), 1};
   size_t begin = 0;
   for (auto _ : state) {
     irs::ColumnReader::PointReader reader{*seg.reader, *seg.col};
@@ -412,49 +342,34 @@ void Cold(benchmark::State& state, Codec codec) {
                           static_cast<int64_t>(kColdRows));
 }
 
-void RandomWarm(benchmark::State& state, Codec codec) {
-  Warm(state, codec, &RandomRows);
-}
-
-void StrideWarm(benchmark::State& state, Codec codec) {
-  Warm(state, codec, &StrideRows);
-}
-
-void DenseWarm(benchmark::State& state, Codec codec) {
-  Warm(state, codec, &DenseRows);
+void Register() {
+  for (const auto compression :
+       {irs::Compression::Default, irs::Compression::Compact,
+        irs::Compression::None}) {
+    for (const auto& [shape, name] : kShapes) {
+      const auto suffix =
+        absl::StrCat("/", name, "/", magic_enum::enum_name(compression.kind));
+      benchmark::RegisterBenchmark(absl::StrCat("RandomWarm", suffix), Warm,
+                                   shape, compression, &RandomRows);
+      benchmark::RegisterBenchmark(absl::StrCat("Cold", suffix), Cold, shape,
+                                   compression);
+      benchmark::RegisterBenchmark(absl::StrCat("StrideWarm", suffix), Warm,
+                                   shape, compression, &StrideRows);
+      benchmark::RegisterBenchmark(absl::StrCat("DenseWarm", suffix), Warm,
+                                   shape, compression, &DenseRows);
+    }
+  }
 }
 
 }  // namespace
 
-#define POINT_CASES(fn)                                                  \
-  BENCHMARK_CAPTURE(fn, for, Codec::BitpackingFor);                      \
-  BENCHMARK_CAPTURE(fn, delta_for, Codec::BitpackingDeltaFor);           \
-  BENCHMARK_CAPTURE(fn, constant_delta, Codec::BitpackingConstantDelta); \
-  BENCHMARK_CAPTURE(fn, rle, Codec::Rle);                                \
-  BENCHMARK_CAPTURE(fn, alp, Codec::Alp);                                \
-  BENCHMARK_CAPTURE(fn, alprd, Codec::AlpRd);                            \
-  BENCHMARK_CAPTURE(fn, dict_fsst, Codec::DictFsst);                     \
-  BENCHMARK_CAPTURE(fn, zstd, Codec::Zstd);                              \
-  BENCHMARK_CAPTURE(fn, lz4, Codec::Lz4);                                \
-  BENCHMARK_CAPTURE(fn, fsst, Codec::Fsst);                              \
-  BENCHMARK_CAPTURE(fn, dict_lz4, Codec::DictLz4);                       \
-  BENCHMARK_CAPTURE(fn, dict_zstd, Codec::DictZstd);                     \
-  BENCHMARK_CAPTURE(fn, auto_text, Codec::AutoText);                     \
-  BENCHMARK_CAPTURE(fn, uncompressed, Codec::Uncompressed);              \
-  BENCHMARK_CAPTURE(fn, nulls_1pct, Codec::NullsSparse);                 \
-  BENCHMARK_CAPTURE(fn, nulls_30pct, Codec::NullsDense)
-
-POINT_CASES(RandomWarm);
-POINT_CASES(Cold);
-POINT_CASES(StrideWarm);
-POINT_CASES(DenseWarm);
-
 static int Main(int argc, char** argv) {
   sdb::bench::InitEngine();
+  Register();
   benchmark::Initialize(&argc, argv);
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
-  gSegs = {};
+  gSegs.clear();
   sdb::bench::StopEngine();
   return 0;
 }

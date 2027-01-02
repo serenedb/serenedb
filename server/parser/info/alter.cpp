@@ -29,6 +29,7 @@
 
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "server/catalog/compression.hpp"
 #include "server/catalog/search_path.hpp"
 #include "server/parser/info/alter_object.hpp"
 #include "server/parser/info/alter_role.hpp"
@@ -169,14 +170,9 @@ std::string AlterTableInfo::ToString(const Action& action) {
                             drop.if_exists ? " IF EXISTS" : "");
       },
       [&](const SetCompression& set) {
-        const bool given = set.compression != CompressionType::COMPRESSION_AUTO;
         return absl::StrCat(
           "ALTER COLUMN ", SQLIdentifier::ToString(set.column),
-          " SET COMPRESSION ",
-          given ? CompressionTypeToString(set.compression) : "DEFAULT",
-          given && set.level != 0
-            ? absl::StrCat("(compression_level = ", set.level, ")")
-            : std::string{});
+          " SET COMPRESSION ", sdb::catalog::CompressionText(set.compression));
       },
       [&](const AddConstraint& add) {
         return absl::StrCat(

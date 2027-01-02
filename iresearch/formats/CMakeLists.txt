@@ -2,29 +2,17 @@ target_sources(
     iresearch
     PRIVATE
         ann_entries.cpp
-        column/codecs/auto.cpp
-        column/codecs/bytes/lz4.cpp
-        column/codecs/bytes/segment_dictionary.cpp
-        column/codecs/bytes/zstd.cpp
-        column/codecs/compression_function.cpp
+        column/codecs/codec.cpp
         column/codecs/constant.cpp
-        column/codecs/numeric/alp.cpp
-        column/codecs/numeric/alprd.cpp
-        column/codecs/numeric/numeric.cpp
-        column/codecs/registry.cpp
-        column/codecs/text/entry_ranges.cpp
-        column/codecs/text/fsst_front.cpp
-        column/codecs/text/fsst_plus.cpp
-        column/codecs/text/lz4.cpp
-        column/codecs/text/onpair.cpp
-        column/codecs/text/segment_buffer.cpp
-        column/codecs/text/segment_rows.cpp
-        column/codecs/text/string_scan.cpp
-        column/codecs/text/values.cpp
-        column/codecs/text/zstd.cpp
-        column/codecs/uncompressed.cpp
-        column/codecs/validity/empty.cpp
-        column/codecs/validity/roaring.cpp
+        column/codecs/distinct_texts.cpp
+        column/codecs/nulls.cpp
+        column/codecs/numbers.cpp
+        column/codecs/plain.cpp
+        column/codecs/related_parts.cpp
+        column/codecs/row_collector.cpp
+        column/codecs/texts.cpp
+        column/codecs/texts_writer.cpp
+        column/codecs/wide_numbers.cpp
         column/columns_writer.cpp
         column/file_writer.cpp
         column/filter/adaptive_filter.cpp
@@ -32,6 +20,7 @@ target_sources(
         column/filter/conjunction.cpp
         column/filter/dynamic.cpp
         column/filter/dynamic_filter_data.cpp
+        column/filter/entry_ranges.cpp
         column/filter/executor.cpp
         column/filter/in_list.cpp
         column/filter/null_check.cpp
@@ -47,6 +36,7 @@ target_sources(
         column/read_context.cpp
         column/reader.cpp
         column/reader_point.cpp
+        column/row_group_parts.cpp
         column/variant_reader.cpp
         column/writer.cpp
         field_writer.cpp
@@ -72,26 +62,6 @@ target_sources(
         term_dict/single.cpp
         term_dict/store.cpp
         term_dict/walk.cpp
-)
-
-sdb_instantiation_axis(
-    IRS_NUMERIC_BITS
-    "b8 U=uint8_t"
-    "b16 U=uint16_t"
-    "b32 U=uint32_t"
-    "b64 U=uint64_t"
-)
-
-sdb_instantiate(
-    iresearch
-    DIR column/codecs/numeric
-    PREFIX block_kernels
-    NAMESPACE irs::codecs::numeric
-    INCLUDE iresearch/formats/column/codecs/numeric/block_kernels.hpp
-    CALL
-        "template const PackBlockKernel<@BITS.U@>* const kPackBlocks<@BITS.U@>;
-template const UnpackBlockKernel<@BITS.U@>* const kUnpackBlocks<@BITS.U@>;"
-    AXES BITS=IRS_NUMERIC_BITS
 )
 
 sdb_instantiate(

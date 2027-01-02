@@ -18,7 +18,7 @@ create table test as select repeat('a', 2097149) s;
 query
 select s.min, s.max, s.min_string_length, s.max_string_length, s.total_string_length from (select stats(s) s from test limit 1)
 ----
-"aaaaaaaaaaaa"	"aaaaaaaaaaaa"	2097149	2097149	2097149
+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"	"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"	2097149	2097149	2097149
 
 statement ok
 SET GLOBAL sdb_faults = 'shutdown_on_packet';
@@ -37,7 +37,7 @@ SET SESSION preserve_insertion_order = true;
 query
 select s.min, s.max, s.min_string_length, s.max_string_length, s.total_string_length from (select stats(s) s from test limit 1)
 ----
-"aaaaaaaaaaaa"	"aaaaaaaaaaaa"	2097149	2097149	2097149
+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"	"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"	2097149	2097149	2097149
 
 statement ok
 drop table test
@@ -64,7 +64,7 @@ SET SESSION preserve_insertion_order = true;
 query
 select s.min, s.max, s.min_string_length, s.max_string_length, s.total_string_length from (select stats(s) s from test limit 1)
 ----
-"aaaaaaaaaaaa"	"aaaaaaaaaaaa"	NULL	2097150	2097150
+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"	"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"	NULL	2097150	2097150
 
 query
 select s.min_string_length from (select stats(s) s from test limit 1)

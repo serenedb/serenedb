@@ -1,0 +1,75 @@
+# compression = false on a vector column stores the arrays as they are, whatever the table or its other columns ask for
+# and also where some vectors are missing.
+control substitution on
+
+statement ok
+SET threads = 1;
+
+foreach compression default compact
+
+foreach method hnsw ivf
+
+statement ok
+CREATE TABLE plain_vectors (id INT PRIMARY KEY, emb FLOAT[8], half FLOAT[8], packed FLOAT[8]) WITH (compression = '${compression}', compaction_interval = 0);
+
+statement ok
+CREATE INDEX plain_vectors_idx ON plain_vectors USING inverted (emb ${method} (metric = 'l2', compression = false), half ${method} (metric = 'l2', compression = false),
+    packed ${method} (metric = 'l2'));
+
+statement ok
+INSERT INTO plain_vectors
+SELECT i, [i, i + 1, i + 2, 0, 0, 0, 0, 1]::FLOAT[8], CASE WHEN i % 10 <> 7 THEN [i, 0, 0, 0, 0, 0, 0, i % 5]::FLOAT[8] END, [i, i + 1, i + 2, 0, 0, 0, 0, 1]::FLOAT[8]
+FROM range(3000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) plain_vectors;
+
+query
+SELECT column_name, compression, count FROM pragma_storage_info('plain_vectors') WHERE segment_type = 'FLOAT' ORDER BY column_name;
+----
+column_name	compression	count
+emb	Uncompressed	24000
+half	Uncompressed	24000
+packed	Numbers	24000
+
+statement ok
+UPDATE plain_vectors SET emb = NULL WHERE id = 1500;
+
+statement ok
+INSERT INTO plain_vectors
+SELECT i, [i, i + 1, i + 2, 0, 0, 0, 0, 1]::FLOAT[8], NULL, [i, i + 1, i + 2, 0, 0, 0, 0, 1]::FLOAT[8] FROM range(3000, 6000) t(i);
+
+statement ok
+VACUUM (COMPACT_TABLE) plain_vectors;
+
+query
+SELECT column_name, string_agg(DISTINCT compression, ',') AS compression FROM pragma_storage_info('plain_vectors') WHERE segment_type = 'FLOAT' GROUP BY column_name ORDER BY column_name;
+----
+column_name	compression
+emb	Uncompressed
+half	Uncompressed
+packed	Numbers
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE emb IS DISTINCT FROM CASE WHEN id <> 1500 THEN [id, id + 1, id + 2, 0, 0, 0, 0, 1]::FLOAT[8] END) AS wrong_emb,
+       count(*) FILTER (WHERE half IS DISTINCT FROM CASE WHEN id < 3000 AND id % 10 <> 7 THEN [id, 0, 0, 0, 0, 0, 0, id % 5]::FLOAT[8] END) AS wrong_half,
+       count(*) FILTER (WHERE packed IS DISTINCT FROM [id, id + 1, id + 2, 0, 0, 0, 0, 1]::FLOAT[8]) AS wrong_packed
+FROM plain_vectors;
+----
+rows	wrong_emb	wrong_half	wrong_packed
+6000	0	0	0
+
+query
+SELECT id FROM plain_vectors_idx ORDER BY emb <-> [1500.4, 1501.4, 1502.4, 0, 0, 0, 0, 1]::FLOAT[8] LIMIT 3;
+----
+id
+1501
+1499
+1502
+
+statement ok
+DROP TABLE plain_vectors;
+
+endloop
+
+endloop

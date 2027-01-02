@@ -1,0 +1,237 @@
+# Text columns of every kind in both choices: values that repeat, values that don't, long ones, sorted ones, NULLs, read
+# by filters and by key, as an included column of an index, before and after a crash. Then the memory that keeps values
+# which repeat between queries, its setting and who may change it.
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ctc_eng AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+foreach compression default compact
+
+statement ok
+CREATE TABLE ctc_texts_${compression} (a INTEGER PRIMARY KEY, url TEXT, host TEXT, body TEXT, n TEXT, bn TEXT, k TEXT, s TEXT, u TEXT)
+  WITH (compression = '${compression}', compaction_interval = 0);
+
+statement ok
+INSERT INTO ctc_texts_${compression} SELECT a,
+  'https://example.org/p/' || (a % 5000),
+  'host-' || (a % 17),
+  repeat('event ' || a || ' status ok; ', 8),
+  CASE WHEN a % 7 = 0 THEN NULL ELSE 'n' || (a % 13) END,
+  CASE WHEN a % 5 = 0 THEN NULL ELSE repeat('b' || a, 3) END,
+  'https://example.org/users/' || lpad((a // 100)::VARCHAR, 6, '0') || '/profile',
+  CASE WHEN a % 11 = 0 THEN NULL ELSE 'key-' || lpad(a::VARCHAR, 8, '0') END,
+  md5(a::VARCHAR) || md5((a * 31)::VARCHAR)
+  FROM range(20000) t(a);
+
+statement ok
+VACUUM (FLUSH_TABLE) ctc_texts_${compression};
+
+query
+SELECT string_agg(DISTINCT compression, ',') AS compression, count(DISTINCT column_name) AS columns
+FROM pragma_storage_info('ctc_texts_${compression}') WHERE segment_type = 'VARCHAR';
+----
+compression	columns
+Texts	8
+
+query
+SELECT count(*) AS mismatches FROM ctc_texts_${compression}
+WHERE url IS DISTINCT FROM 'https://example.org/p/' || (a % 5000)
+   OR host IS DISTINCT FROM 'host-' || (a % 17)
+   OR body IS DISTINCT FROM repeat('event ' || a || ' status ok; ', 8)
+   OR n IS DISTINCT FROM (CASE WHEN a % 7 = 0 THEN NULL ELSE 'n' || (a % 13) END)
+   OR bn IS DISTINCT FROM (CASE WHEN a % 5 = 0 THEN NULL ELSE repeat('b' || a, 3) END)
+   OR k IS DISTINCT FROM 'https://example.org/users/' || lpad((a // 100)::VARCHAR, 6, '0') || '/profile'
+   OR s IS DISTINCT FROM (CASE WHEN a % 11 = 0 THEN NULL ELSE 'key-' || lpad(a::VARCHAR, 8, '0') END)
+   OR u IS DISTINCT FROM md5(a::VARCHAR) || md5((a * 31)::VARCHAR);
+----
+mismatches
+0
+
+query
+SELECT (SELECT count(*) FROM ctc_texts_${compression} WHERE host = 'host-3') AS host3,
+       (SELECT count(*) FROM ctc_texts_${compression} WHERE n IS NULL) AS n_nulls,
+       (SELECT count(*) FROM ctc_texts_${compression} WHERE n = 'n4') AS n4,
+       (SELECT count(*) FROM ctc_texts_${compression} WHERE bn IS NULL) AS bn_nulls,
+       (SELECT count(*) FROM ctc_texts_${compression} WHERE body = repeat('event 777 status ok; ', 8)) AS body777,
+       (SELECT count(*) FROM ctc_texts_${compression} WHERE url LIKE 'https://example.org/p/49%') AS url49,
+       (SELECT count(*) FROM ctc_texts_${compression} WHERE k = 'https://example.org/users/000042/profile') AS k42,
+       (SELECT count(*) FROM ctc_texts_${compression} WHERE s = 'key-00000123') AS s123,
+       (SELECT count(*) FROM ctc_texts_${compression} WHERE s IS NULL) AS s_nulls;
+----
+host3	n_nulls	n4	bn_nulls	body777	url49	k42	s123	s_nulls
+1177	2858	1319	4000	1	444	100	1	1819
+
+query
+SELECT url, host, body IS NOT NULL AS has_body, n, bn IS NULL AS bn_null FROM ctc_texts_${compression} WHERE a IN (0, 7, 19999) ORDER BY a;
+----
+url	host	has_body	n	bn_null
+https://example.org/p/0	host-0	t	NULL	t
+https://example.org/p/7	host-7	t	NULL	f
+https://example.org/p/4999	host-7	t	NULL	f
+
+statement ok
+CREATE TABLE ctc_idx_${compression} (pk INTEGER PRIMARY KEY, txt VARCHAR, payload VARCHAR);
+
+statement ok
+INSERT INTO ctc_idx_${compression} SELECT i, 'word' || i, 'payload-' || (i % 100) FROM range(5000) t(i);
+
+statement ok
+CREATE INDEX ctc_idx_${compression}_i ON ctc_idx_${compression} USING inverted(txt ctc_eng)
+  INCLUDE (pk, payload included (compression = '${compression}'));
+
+query
+SELECT string_agg(DISTINCT compression, ',') AS compression FROM pragma_storage_info('ctc_idx_${compression}_i') WHERE column_name = 'payload' AND segment_type <> 'VALIDITY';
+----
+compression
+Texts
+
+query
+SELECT count(*) AS n, min(pk) AS first FROM ctc_idx_${compression}_i WHERE payload = 'payload-7';
+----
+n	first
+50	7
+
+endloop
+
+query
+SELECT current_setting('sdb_object_cache_size') AS bytes;
+----
+bytes
+0
+
+statement ok
+SET GLOBAL sdb_object_cache_size = 1073741824;
+
+query
+SELECT current_setting('sdb_object_cache_size') AS bytes;
+----
+bytes
+1073741824
+
+statement ok
+RESET GLOBAL sdb_object_cache_size;
+
+statement ok
+CREATE ROLE ctc_cache_role LOGIN PASSWORD 'ctc_pw';
+
+connection c_cache user=ctc_cache_role password=ctc_pw
+statement error
+SET sdb_object_cache_size = 1048576;
+----
+db error: ERROR: permission denied to set parameter "sdb_object_cache_size"<slt:ignore>
+
+
+connection c_cache user=ctc_cache_role password=ctc_pw
+statement error
+RESET sdb_object_cache_size;
+----
+db error: ERROR: permission denied to set parameter "sdb_object_cache_size"<slt:ignore>
+
+
+connection default
+statement error
+SET SESSION sdb_object_cache_size = 1048576;
+----
+db error: ERROR: parameter "sdb_object_cache_size" cannot be set locally
+
+
+connection default
+query
+SELECT current_setting('sdb_object_cache_size') AS bytes;
+----
+bytes
+0
+
+connection default
+statement ok
+DROP ROLE ctc_cache_role;
+
+statement ok
+CREATE TABLE ctc_repeat (a INTEGER PRIMARY KEY, k TEXT)
+  WITH (compaction_interval = 0);
+
+statement ok
+SET threads = 1;
+
+statement ok
+INSERT INTO ctc_repeat SELECT a, 'key-' || ((a::BIGINT * 7919) % 30011) || repeat('z', (a % 30011 % 17)::INT) FROM range(120000) t(a);
+
+statement ok
+VACUUM (FLUSH_TABLE) ctc_repeat;
+
+statement ok
+CREATE TEMP TABLE ctc_cache AS SELECT memory_usage_bytes AS bytes FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+
+query
+SELECT count(DISTINCT k) AS texts FROM ctc_repeat;
+----
+texts
+30011
+
+query
+SELECT memory_usage_bytes - (SELECT bytes FROM ctc_cache) > 500000 AS cached FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+cached
+f
+
+query
+SELECT count(DISTINCT k) AS texts FROM ctc_repeat;
+----
+texts
+30011
+
+query
+SELECT memory_usage_bytes - (SELECT bytes FROM ctc_cache) > 500000 AS cached FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+cached
+t
+
+statement ok
+RESET threads;
+
+statement ok
+DROP TABLE ctc_repeat;
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+foreach compression default compact
+
+connection after_crash
+query
+SELECT (SELECT count(*) FROM ctc_texts_${compression} WHERE url IS DISTINCT FROM 'https://example.org/p/' || (a % 5000)
+                                       OR host IS DISTINCT FROM 'host-' || (a % 17)
+                                       OR body IS DISTINCT FROM repeat('event ' || a || ' status ok; ', 8)
+                                       OR n IS DISTINCT FROM (CASE WHEN a % 7 = 0 THEN NULL ELSE 'n' || (a % 13) END)
+                                       OR bn IS DISTINCT FROM (CASE WHEN a % 5 = 0 THEN NULL ELSE repeat('b' || a, 3) END)
+                                       OR k IS DISTINCT FROM 'https://example.org/users/' || lpad((a // 100)::VARCHAR, 6, '0') || '/profile'
+                                       OR s IS DISTINCT FROM (CASE WHEN a % 11 = 0 THEN NULL ELSE 'key-' || lpad(a::VARCHAR, 8, '0') END)
+                                       OR u IS DISTINCT FROM md5(a::VARCHAR) || md5((a * 31)::VARCHAR)) AS mismatches,
+       (SELECT count(*) FROM ctc_texts_${compression}) AS rows,
+       (SELECT count(*) FROM ctc_idx_${compression}_i WHERE payload = 'payload-7') AS idx_hits;
+----
+mismatches	rows	idx_hits
+0	20000	50
+
+endloop
+
+connection after_crash
+statement ok
+RESET GLOBAL sdb_object_cache_size;
+
+connection after_crash
+query
+SELECT current_setting('sdb_object_cache_size') AS bytes;
+----
+bytes
+0

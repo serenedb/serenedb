@@ -26,7 +26,6 @@
 #include <optional>
 #include <vector>
 
-#include "iresearch/formats/column/codecs/type.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/docs_mask/document_mask.hpp"
 #include "iresearch/index/segment/reader.hpp"
@@ -606,10 +605,7 @@ bool RunsOneThreadPerCore(const ScanGlobalState& g, uint64_t threads) {
     const auto blocks = column->DataBlocks();
     const auto& block =
       blocks[(2 * i + 1) * blocks.size() / (2 * kBlocksAsked)];
-    const auto codec = block.codec->type;
-    if ((irs::codecs::IsForm(codec) &&
-         irs::codecs::LeafOf(codec) != irs::codecs::ByteCodec::None) ||
-        (block.byte_size != 0 && !file->IsResident(block.file_offset, 1))) {
+    if (block.byte_size != 0 && !file->IsResident(block.file_offset, 1)) {
       return false;
     }
     rows += block.tuple_count;

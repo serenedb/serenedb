@@ -44,6 +44,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/catalog/builtin.hpp"
+#include "server/catalog/compression.hpp"
 #include "server/catalog/definition/current_names.hpp"
 #include "server/catalog/definition/references.hpp"
 #include "server/catalog/names.hpp"
@@ -395,7 +396,6 @@ std::string TableText(const Printer& printer, const Object& object,
     info.columns.push_back({
       .name = column.name,
       .type = WithNames(printer, column.type),
-      .compression_level = column.compression_level,
       .compression = column.compression,
     });
     auto& parsed = info.columns.back();
@@ -662,14 +662,8 @@ duckdb::ParsedIndexKey Parsed(const Printer&, const IncludedColumn& column,
                               StoredExpression attribute) {
   duckdb::ParsedIndexKey parsed{.expression = std::move(attribute)};
   Options options;
-  if (column.compression != duckdb::CompressionType::COMPRESSION_AUTO) {
-    options.emplace("compression",
-                    absl::AsciiStrToLower(
-                      duckdb::CompressionTypeToString(column.compression)));
-  }
-  if (column.compression_level != 0) {
-    options.emplace("compression_level",
-                    duckdb::Value::UTINYINT(column.compression_level));
+  if (column.compression != irs::Compression::Default) {
+    options.emplace(kCompressionOption, CompressionText(column.compression));
   }
   if (column.distinct != irs::DistinctStats::None) {
     options.emplace("distinct", absl::AsciiStrToLower(

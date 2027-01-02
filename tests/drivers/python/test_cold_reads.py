@@ -193,8 +193,8 @@ def test_a_cold_column_scan_keeps_reading_ahead_of_its_workers(tmp_path: Path) -
 
 
 def test_copied_texts_outlive_the_blocks_they_came_from(tmp_path: Path) -> None:
-    """One vector of hits holds texts of a dictionary block and of a short uncompressed one, and another session makes
-    both blocks leave memory before the new table is written."""
+    """One vector of hits holds texts of a dictionary block and of a short one without a dictionary, and another session
+    makes both blocks leave memory before the new table is written."""
     location = f"s3://bucket/outlive-{tmp_path.name}"
     group, rows, segments = 40960, 40965, 4
     text = "CASE WHEN i % {rows} < {group} THEN 'string number ' || i % 500 || ' of many' ELSE md5(i::TEXT) END"
@@ -230,8 +230,9 @@ def test_copied_texts_outlive_the_blocks_they_came_from(tmp_path: Path) -> None:
                         f"AS body FROM range({first}, {first + rows}) t(i)) r")
                     conn.execute("VACUUM (FLUSH_TABLE) docs")
                 blocks = conn.execute(
-                    "SELECT DISTINCT column_name, compression = 'Uncompressed', count "
-                    "FROM pragma_storage_info('docs') WHERE column_name IN ('s', 'cut', 'b') "
+                    "SELECT DISTINCT column_name, segment_info NOT LIKE '%dict%', count "
+                    "FROM pragma_storage_info('docs', include_segment_info := true) "
+                    "WHERE column_name IN ('s', 'cut', 'b') "
                     "AND segment_type <> 'VALIDITY' ORDER BY ALL").fetchall()
                 evictor.start()
                 wrong = []
@@ -354,6 +355,40 @@ def test_a_cold_scan_of_runs_leaves_the_other_columns_when_its_filter_passes_no_
         fetched, stored = _fetched_and_stored(fake, log)
     assert rows == []
     assert 0 < fetched * 3 < stored, (fetched, stored)
+
+
+def test_cold_lengths_of_texts_leave_the_texts(tmp_path: Path) -> None:
+    location = f"s3://bucket/lengths-{tmp_path.name}"
+    with FakeS3() as fake:
+        server = _Server(tmp_path / "data")
+        try:
+            assert server.wait_ready(), server.output()
+            _create_secret(server, _Store(fake.endpoint, "key", "secret",
+                                          "bucket"), location)
+            with server.connect() as conn:
+                conn.execute("SET threads = 1")
+                conn.execute(
+                    "CREATE TABLE notes WITH (compaction_interval = 0) "
+                    "TABLESPACE idx AS SELECT i, CASE WHEN i % 7 = 0 THEN '' "
+                    "ELSE md5(i::TEXT) || md5((-i)::TEXT) || repeat('.', (i % 5)::INTEGER) "
+                    "END AS note FROM range(400000) t(i)")
+                conn.execute("VACUUM (FLUSH_TABLE) notes")
+                for query in ("SELECT count(DISTINCT octet_length(note)) FROM notes",
+                              "SELECT avg(strlen(note)) FROM notes WHERE note <> ''",
+                              "SELECT count(*) FROM notes WHERE note = ''"):
+                    expected = conn.execute(
+                        query.replace("octet_length(note)", "length(note || '')")
+                        .replace("strlen(note)", "length(note || '')")).fetchall()
+                    conn.execute("SET GLOBAL enable_external_file_cache = false")
+                    conn.execute("SET GLOBAL enable_external_file_cache = true")
+                    fake.log = []
+                    rows = conn.execute(query).fetchall()
+                    log, fake.log = fake.log, None
+                    fetched, stored = _fetched_and_stored(fake, log)
+                    assert rows == expected, query
+                    assert 0 < fetched * 5 < stored, (query, fetched, stored)
+        finally:
+            server.stop()
 
 
 def _describe_reads(reads: list[dict], others: list[dict]) -> str:

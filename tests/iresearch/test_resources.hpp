@@ -105,20 +105,6 @@ class [[nodiscard]] ScopedSetting {
   const duckdb::ConfigurationOption& _option;
 };
 
-class [[nodiscard]] DisabledCodecs {
- public:
-  explicit DisabledCodecs(std::vector<duckdb::CompressionType> codecs) {
-    irs::Runtime::Get().Config().SetDisabledCompressionMethods(
-      std::move(codecs));
-  }
-  ~DisabledCodecs() {
-    irs::Runtime::Get().Config().SetDisabledCompressionMethods({});
-  }
-
-  DisabledCodecs(const DisabledCodecs&) = delete;
-  DisabledCodecs& operator=(const DisabledCodecs&) = delete;
-};
-
 class [[nodiscard]] WorkerThreads {
  public:
   explicit WorkerThreads(duckdb::idx_t total) { Set(total); }

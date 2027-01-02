@@ -41,6 +41,7 @@
 #include "server/execution/collection/row_operations.hpp"
 #include "server/execution/collection/tuple_data_iterator.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/execution/prefetch_text.hpp"
 #include "server/planner/expression/aggregate.hpp"
 
 namespace duckdb {
@@ -595,24 +596,6 @@ idx_t GroupedAggregateHashTable::AddChunkAndGetNewGroups(
     });
 }
 
-namespace {
-
-idx_t SetDictionaryAddresses(const uint64_t entries[],
-                             const SelectionVector& offsets, idx_t row,
-                             idx_t count, uint64_t addresses[]) {
-#pragma clang loop unroll_count(4)
-  for (; row < count; row++) {
-    const auto address = entries[offsets.get_index(row)];
-    if (!address) [[unlikely]] {
-      break;
-    }
-    addresses[row] = address;
-  }
-  return row;
-}
-
-}  // namespace
-
 template<typename SLICE>
 idx_t GroupedAggregateHashTable::AddDictionaryGroups(
   DataChunk& groups, DataChunk& payload, idx_t dict_size,
@@ -630,7 +613,6 @@ idx_t GroupedAggregateHashTable::AddDictionaryGroups(
   // pointers
   auto& aggregates = layout_ptr->GetAggregates();
   const auto count = groups.size();
-  auto* const dict_addresses = dictionary_addresses.Data();
   ClusteredAggr counted;
   const bool counts_entries =
     !aggregates.empty() && offsets.IsSet() &&
@@ -638,8 +620,8 @@ idx_t GroupedAggregateHashTable::AddDictionaryGroups(
                                    dict_size);
   idx_t addressed = 0;
   const auto set_addresses = [&] {
-    addressed = SetDictionaryAddresses(
-      dict_addresses, offsets, addressed, count,
+    addressed = dictionary_addresses.Copy(
+      offsets, addressed, count,
       FlatVector::GetDataMutable<uint64_t>(state.addresses));
   };
   if (!counts_entries && !aggregates.empty() && count != 0) {
@@ -692,11 +674,11 @@ idx_t GroupedAggregateHashTable::AddDictionaryGroups(
         dict_state.address_high_bits_uniform = false;
       }
     }
-    dict_addresses[dict_idx] = addr;
+    dictionary_addresses.Set(dict_idx, addr);
   }
   if (counts_entries) {
     counted.InitializeStates([&](uint64_t entry) {
-      return cast_uint64_to_pointer(dict_addresses[entry]);
+      return cast_uint64_to_pointer(dictionary_addresses.Get(entry));
     });
     RowOperations::UpdateAggregates(state.row_state, aggregates, &filter_set,
                                     state.addresses, payload, counted, true);
@@ -721,7 +703,10 @@ optional_idx GroupedAggregateHashTable::TryAddDictionaryGroups(
   // the storage
   const auto& dict_col = groups.data[0];
   const auto dictionary = DictionaryVector::View(dict_col);
-  if (!dictionary.SavesWork(groups.size(), MAX_DICTIONARY_SIZE_THRESHOLD)) {
+  if (!dictionary.SavesWork(groups.size(),
+                            DictionaryVector::MOST_REUSED_ENTRIES) ||
+      !state.dict_state.dictionary_addresses.Affords(
+        dictionary.id, dictionary.size, groups.size())) {
     // dictionary is too large - use regular aggregation
     return optional_idx();
   }
@@ -749,15 +734,19 @@ optional_idx GroupedAggregateHashTable::TryAddDictionaryCombinationGroups(
   idx_t dict_size = 1;
   for (idx_t col_idx = 0; col_idx < column_count; col_idx++) {
     const auto dictionary = DictionaryVector::View(groups.data[col_idx]);
-    if (!dictionary.IsReusable(MAX_DICTIONARY_SIZE_THRESHOLD)) {
+    if (!dictionary.IsReusable(DictionaryVector::MOST_REUSED_ENTRIES)) {
       return optional_idx();
     }
     strides[col_idx] = dict_size;
     dict_size *= dictionary.size;
-    if (dict_size >= MAX_DICTIONARY_SIZE_THRESHOLD) {
+    if (dict_size >= DictionaryVector::MOST_REUSED_ENTRIES) {
       return optional_idx();
     }
     absl::StrAppend(&combined_id, dictionary.id, "\x1f");
+  }
+  if (!dict_state.dictionary_addresses.Affords(combined_id, dict_size,
+                                               groups.size())) {
+    return optional_idx();
   }
   strides[column_count] = dict_size;
   auto& combined_entries = dict_state.combined_entries;
@@ -1043,6 +1032,7 @@ static FoundEntries FindSlots(ht_entry_t* const entries, const hash_t bitmask,
                         const ht_entry_t entry) IRS_FORCE_INLINE {
     ht_offsets[row] = slot;
     if (entry.IsOccupied()) {
+      __builtin_prefetch(entry.GetPointer());
       compare_vector.set_index(found.to_compare++, row);
       return;
     }

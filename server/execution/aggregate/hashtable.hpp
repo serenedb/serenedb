@@ -20,6 +20,7 @@
 #include "iresearch/types/statistics/hyperloglog.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/vector/dictionary.hpp"
 #include "server/execution/aggregate/base_hashtable.hpp"
 #include "server/execution/aggregate/clustered.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"

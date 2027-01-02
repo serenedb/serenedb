@@ -76,7 +76,7 @@ class DictionaryBuffer : public VectorBuffer {
 
   DictionaryEntry& GetEntry() { return *entry; }
   const DictionaryEntry& GetEntry() const { return *entry; }
-  std::shared_ptr<DictionaryEntry> GetEntryPtr() { return entry; }
+  const std::shared_ptr<DictionaryEntry>& GetEntryPtr() const { return entry; }
   void SetEntry(std::shared_ptr<DictionaryEntry> entry_p) {
     entry = std::move(entry_p);
   }
@@ -145,6 +145,8 @@ struct DictionaryView {
 };
 
 struct DictionaryVector {
+  static constexpr idx_t MOST_REUSED_ENTRIES = 200000;
+
   static void VerifyDictionary(const Vector& vector) {
     if (vector.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -167,6 +169,10 @@ struct DictionaryVector {
   static Vector& Child(Vector& vector) {
     VerifyDictionary(vector);
     return downCast<DictionaryBuffer>(vector.BufferMutable()).GetEntry().data;
+  }
+  static const std::shared_ptr<DictionaryEntry>& Entry(const Vector& vector) {
+    VerifyDictionary(vector);
+    return downCast<DictionaryBuffer>(vector.Buffer()).GetEntryPtr();
   }
   static optional_idx DictionarySize(const Vector& vector) {
     VerifyDictionary(vector);

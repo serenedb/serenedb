@@ -2083,11 +2083,13 @@ void JoinHashTable::Probe(ScanStructure& scan_structure, DataChunk& keys,
   // full chunk.
   bool constant = false;
   if (probe_state.dict_state && !precomputed_hashes) {
-    static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 20000;
     const auto& lhs_key = keys.data[0];
     constant = lhs_key.GetVectorType() == VectorType::CONSTANT_VECTOR;
     const auto dictionary = DictionaryVector::View(lhs_key);
-    if (dictionary.SavesWork(keys.size(), MAX_DICTIONARY_SIZE_THRESHOLD)) {
+    if (dictionary.SavesWork(keys.size(),
+                             DictionaryVector::MOST_REUSED_ENTRIES) &&
+        probe_state.dict_state->dictionary_results.Affords(
+          dictionary.id, dictionary.size, keys.size())) {
       ProbeDictionaryKeys(scan_structure, keys, key_state, probe_state,
                           dictionary);
       return;
@@ -2149,7 +2151,6 @@ void JoinHashTable::ProbeDictionaryKeys(ScanStructure& scan_structure,
     }
   }
 
-  const std::span results{dictionary_results.Data(), dictionary.size};
   const auto unique_count =
     dictionary_results.CollectNew(offsets, 0, keys.size());
   if (unique_count > 0) {
@@ -2162,40 +2163,41 @@ void JoinHashTable::ProbeDictionaryKeys(ScanStructure& scan_structure,
                                 unique_count);
     unique_values.CheckCardinality(unique_count);
 
-    ResolveProbeKeys(scan_structure, unique_values, probe_state, results,
-                     unique_entries);
+    ResolveProbeKeys(scan_structure, unique_values, probe_state,
+                     dictionary_results);
     unique_values.data[0].SetBuffer(nullptr);
   }
 
-  ExpandProbeResults(scan_structure, keys, key_state, results, offsets);
+  ExpandProbeResults(scan_structure, keys, key_state, dictionary_results,
+                     offsets);
 }
 
 void JoinHashTable::ResolveProbeKeys(ScanStructure& scan, DataChunk& keys,
                                      ProbeState& state,
-                                     std::span<uint64_t> results,
-                                     const SelectionVector& result_sel) {
+                                     DictionaryAddresses& results) {
   auto count = keys.size();
   TupleDataCollection::ToUnifiedFormat(scan.key_state, keys);
   GetRowPointers(keys, scan.key_state, state, nullptr, nullptr, count,
                  scan.pointers, scan.sel_vector, false);
   const auto pointers = FlatVector::GetData<data_ptr_t>(scan.pointers);
+  const auto& entries = results.NewEntries();
   for (idx_t i = 0; i < count; i++) {
     const auto row = scan.sel_vector.get_index(i);
-    results[result_sel.get_index(row)] = cast_pointer_to_uint64(pointers[row]);
+    results.Set(entries.get_index(row), cast_pointer_to_uint64(pointers[row]));
   }
 }
 
 void JoinHashTable::ExpandProbeResults(ScanStructure& scan, DataChunk& keys,
                                        TupleDataChunkState& key_state,
-                                       std::span<const uint64_t> results,
-                                       const SelectionVector& result_sel) {
+                                       const DictionaryAddresses& results,
+                                       const SelectionVector& entries) {
   optional_ptr<const SelectionVector> current_sel;
   InitializeScanStructure(scan, keys, key_state, current_sel);
   auto pointers = FlatVector::GetDataMutable<data_ptr_t>(scan.pointers);
   idx_t count = 0;
   for (idx_t i = 0; i < scan.count; i++) {
     const auto row = current_sel->get_index(i);
-    const auto pointer = results[result_sel.get_index(row)];
+    const auto pointer = results.Get(entries.get_index(row));
     pointers[row] = cast_uint64_to_pointer(pointer);
     scan.sel_vector.set_index(count, row);
     count += pointer != 0;

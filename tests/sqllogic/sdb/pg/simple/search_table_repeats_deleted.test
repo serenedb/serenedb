@@ -5,22 +5,22 @@ SET threads = 1
 
 statement ok
 CREATE TABLE rep_gone_runs (
-  id INTEGER, r INTEGER USING COMPRESSION rle, s BIGINT USING COMPRESSION rle, n INTEGER USING COMPRESSION rle,
-  z INTEGER USING COMPRESSION rle, d INTEGER USING COMPRESSION dict, k TEXT USING COMPRESSION dict_fsst
+  id INTEGER, r INTEGER, s BIGINT, n INTEGER,
+  z INTEGER, d INTEGER, k TEXT
 ) WITH (compaction_interval = 0, row_group_size = 16384)
 
 statement ok
 CREATE TABLE rep_gone_rows (
-  id INTEGER, r INTEGER USING COMPRESSION uncompressed, s BIGINT USING COMPRESSION uncompressed, n INTEGER USING COMPRESSION uncompressed,
-  z INTEGER USING COMPRESSION uncompressed, d INTEGER USING COMPRESSION uncompressed, k TEXT USING COMPRESSION uncompressed
-) WITH (compaction_interval = 0, row_group_size = 16384)
+  id INTEGER, r INTEGER, s BIGINT, n INTEGER,
+  z INTEGER, d INTEGER, k TEXT
+) WITH (compression = 'compact', compaction_interval = 0, row_group_size = 16384)
 
 foreach table rep_gone_runs rep_gone_rows
 
 statement count 65536
 INSERT INTO ${table}
 SELECT i, i // 100, (i::BIGINT + 7) // 40 * 1000003, CASE WHEN i // 50 % 9 <> 4 THEN i // 50 % 300 END,
-  CASE WHEN i // 100 <> 77 THEN i // 100 % 50 + 1 ELSE 0 END, i % 700 * 1000, 'text number ' || i % 90
+  CASE WHEN i // 100 <> 77 THEN i // 100 % 50 + 1 ELSE 0 END, (i::BIGINT * i * i % 701 * 618033 % 1000003)::INTEGER, 'text number ' || i % 90
 FROM generate_series(0, 65535) t(i)
 
 statement ok
@@ -92,12 +92,12 @@ q	n	a	b
 r	491	148086	NULL
 s	1220	922586767752	NULL
 n	301	44850	300
-d	700	244650000	NULL
+d	701	349942698	NULL
 k	90	1250	NULL
 r, s	1702	515601	1290706872109
 r, n	975	294860	122725
 n, z, s	2186	275949	1658005974003
-d, r	48452	16941187000	14712941
+d, r	48452	24167169969	14712941
 k, r	43624	605889	13248471
 
 query
@@ -158,9 +158,9 @@ RESULT_COLLECTOR (rows=0)
               Column Filter:
                 Column {Field: r; Check: (r >= 9) AND (r <= 93)}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        PROJECTION (est=30627, rows=700) Projections: 42
-          HASH_GROUP_BY (est=30627, rows=700) Groups: #0; Counted Groups: #0
-            TABLE_SCAN (est=48452, rows=32768) Table: rep_gone_runs; Projections: d
+        PROJECTION (est=30627, rows=701) Projections: 42
+          HASH_GROUP_BY (est=30627, rows=701) Groups: #0; Counted Groups: #0
+            TABLE_SCAN (est=48452, rows=32769) Table: rep_gone_runs; Projections: d
               Index Filter Prepare: Segments: 1 of 1
 
 statement ok
@@ -228,7 +228,7 @@ DEALLOCATE gone
 endloop
 
 statement ok
-CREATE TABLE rep_gone_filter (id INTEGER, s SMALLINT USING COMPRESSION rle, p INTEGER USING COMPRESSION rle) WITH (compaction_interval = 0)
+CREATE TABLE rep_gone_filter (id INTEGER, s SMALLINT, p INTEGER) WITH (compaction_interval = 0)
 
 statement ok
 INSERT INTO rep_gone_filter SELECT i, i // 3000, i // 5 % 2 FROM range(10000) x(i)
@@ -246,7 +246,7 @@ n	s	p
 6	6	1
 
 statement ok
-CREATE TABLE rep_gone_null (id INTEGER, s SMALLINT USING COMPRESSION rle) WITH (compaction_interval = 0, row_group_size = 16384)
+CREATE TABLE rep_gone_null (id INTEGER, s SMALLINT) WITH (compaction_interval = 0, row_group_size = 16384)
 
 statement count 24280
 INSERT INTO rep_gone_null

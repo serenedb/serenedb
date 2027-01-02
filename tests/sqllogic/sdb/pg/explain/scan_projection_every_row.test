@@ -4,8 +4,8 @@
 statement ok
 CREATE TABLE ser (
   i INT,
-  d TEXT USING COMPRESSION dict_fsst,
-  p TEXT USING COMPRESSION fsst
+  d TEXT,
+  p TEXT USING COMPRESSION compact
 ) WITH (compaction_interval = 0);
 
 

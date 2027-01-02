@@ -14,7 +14,7 @@
 #include <algorithm>
 
 #include "iresearch/types/hugeint.hpp"
-#include "iresearch/types/value_operations.hpp"
+#include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -79,50 +79,6 @@ struct ConstantOrSequenceInfo {
   bool is_constant = true;
 };
 
-static const std::vector<Value>& GetNestedValueChildren(const Value& value) {
-  switch (value.type().InternalType()) {
-    case PhysicalType::STRUCT:
-      return StructValue::GetChildren(value);
-    case PhysicalType::LIST:
-      return ListValue::GetChildren(value);
-    case PhysicalType::ARRAY:
-      return ArrayValue::GetChildren(value);
-    default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Expected a nested value"));
-  }
-}
-
-static bool CanShareConstantValue(const Value& left, const Value& right) {
-  if (left.type() != right.type()) {
-    return false;
-  }
-  if (left.IsNull() || right.IsNull()) {
-    return left.IsNull() == right.IsNull();
-  }
-  switch (left.type().InternalType()) {
-    case PhysicalType::STRUCT:
-    case PhysicalType::LIST:
-    case PhysicalType::ARRAY: {
-      // Compare VARIANT storage children directly to preserve payload types and
-      // object fields.
-      auto& left_children = GetNestedValueChildren(left);
-      auto& right_children = GetNestedValueChildren(right);
-      if (left_children.size() != right_children.size()) {
-        return false;
-      }
-      for (idx_t i = 0; i < left_children.size(); i++) {
-        if (!CanShareConstantValue(left_children[i], right_children[i])) {
-          return false;
-        }
-      }
-      return true;
-    }
-    default:
-      return ValueOperations::NotDistinctFrom(left, right);
-  }
-}
-
 OperatorResultType VerifyEmitSequenceVector(const DataChunk& input_p,
                                             DataChunk& chunk,
                                             OperatorState& state_p) {
@@ -151,14 +107,6 @@ OperatorResultType VerifyEmitSequenceVector(const DataChunk& input_p,
         break;
       }
     }
-    bool can_be_constant = true;
-    switch (chunk.data[c].GetType().id()) {
-      case LogicalTypeId::INTERVAL:
-        can_be_constant = false;
-        break;
-      default:
-        break;
-    }
     ConstantOrSequenceInfo info;
     info.is_constant = true;
     for (idx_t k = state.const_idx; k < input.size(); k++) {
@@ -166,7 +114,7 @@ OperatorResultType VerifyEmitSequenceVector(const DataChunk& input_p,
       if (info.values.empty()) {
         info.values.push_back(std::move(val));
       } else if (info.is_constant) {
-        if (can_be_constant && CanShareConstantValue(val, info.values[0])) {
+        if (val.IsSame(info.values[0])) {
           // found the same value! continue
           info.values.push_back(std::move(val));
           continue;

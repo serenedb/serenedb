@@ -48,7 +48,6 @@ namespace duckdb {
 Reference ReferenceTo(const sdb::catalog::Object& object);
 Reference ReferenceTo(const sdb::catalog::NamedType& type);
 
-//! A text in the tree that a cast reads as a value of the type
 struct CastText {
   uint32_t start;
   std::string text;
@@ -74,7 +73,6 @@ class DefinitionRecorder final {
             sdb::catalog::Oid oid);
   void Label(uint32_t node, const sdb::catalog::Object& type);
   void Text(uint32_t node, std::string text);
-  //! The binder calls this for what it folds or hides in a function
   void NoteCastTexts(const Expression& bound);
   std::vector<CastText> TakeCastTexts() { return std::move(_cast_texts); }
   void Uses(const sdb::catalog::Object& object);

@@ -100,8 +100,6 @@ void ClearSource(duckdb::Expression& expr) {
   }
 }
 
-// Labels of an enum are compared by their positions, which a label added in the
-// middle moves: that is another layout of the same type
 std::string IdentityOf(const duckdb::Expression& normalized,
                        duckdb::ClientContext& context) {
   std::string layouts;

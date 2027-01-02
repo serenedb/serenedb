@@ -45,7 +45,6 @@ class Optimizer {
   static void OptimizeExpressions(
     ClientContext& context,
     std::vector<std::unique_ptr<Expression>>& expressions);
-  //! The same, whatever disabled_optimizers says
   static void RewriteExpressions(
     ClientContext& context,
     std::vector<std::unique_ptr<Expression>>& expressions);

@@ -107,21 +107,15 @@ struct IndexForm {
 };
 
 struct BoundKey {
-  // Computes the key from rows of the types that it was bound with
   std::string expression;
-  // Tells it from others. It has the numbers of types instead of their names
-  // and definitions, so it stays the same when they change
   std::string identity;
 };
 
 struct BoundKeys {
-  // By the position of the key, empty for a column
   std::vector<BoundKey> expressions;
   std::vector<BoundKey> predicate;
 };
 
-// The expressions of an index, bound when they are first needed. Nothing that
-// renames, copies or attaches the objects in them has to know about it
 class KeyExpressions final {
  public:
   KeyExpressions(const catalog::Object& relation, const catalog::Object& index)
@@ -182,7 +176,6 @@ struct ColumnTokenizer {
   irs::field_id tokenizer_column = irs::field_limits::invalid();
 };
 
-// The expressions of the keys from `first` on
 struct KeySource {
   KeyExpressionsPtr expressions;
   size_t first = 0;

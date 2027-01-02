@@ -498,7 +498,6 @@ class Creation final {
     }
   }
 
-  // Without an offset, each session would read the text in its own time zone
   void FixTimeZone(const CastText& read, uint32_t node) {
     if (in.place == StoredPlace::FunctionBody) {
       return;

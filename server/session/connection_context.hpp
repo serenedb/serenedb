@@ -216,8 +216,6 @@ class ConnectionContext final
   catalog::Session& Session() const noexcept { return *_session; }
   catalog::Transaction& Transaction() const;
   const catalog::CatalogView& View() const { return Transaction().View(); }
-  // Of an attached directory, or the one whose rows are replayed; none if this
-  // server's own catalog holds the object
   catalog::VersionPtr OtherCatalogHolding(catalog::Oid oid) const;
   const catalog::RoleAccess& Role(catalog::Oid bound = 0,
                                   catalog::Oid database = 0) const;
@@ -481,7 +479,6 @@ class ConnectionContext final
   irs::Lazy<std::shared_ptr<connector::ai::AIQuery>> ai_query;
 
   bool plans_ahead = false;
-  // The catalog whose rows are replayed from its log
   catalog::VersionPtr replayed;
   uint32_t job_depth = 0;
 

@@ -17,19 +17,13 @@ COPY (
     UNION ALL SELECT 'invalid', 'POST', '/mcp', '{"jsonrpc":"2.0","id":true,"method":"ping"}'
     UNION ALL SELECT 'empty', 'POST', '/mcp', '{"jsonrpc":"2.0","id":null,"method":"ping"}'
     ORDER BY ticket
-) TO '${__TEST_DIR__}/requests.jsonl' (FORMAT json);
+) TO '${__TEST_DIR__}/mcp.requests' (FORMAT json);
 
-system ok
-PYTHONPATH=../drivers/harness python3 fixtures/http_replay.py '$__TEST_DIR__' mcp
-
-statement ok
-CREATE TABLE reports AS
-SELECT json->>'ticket' AS ticket, (json->>'status')::int AS status, json->'body' AS body
-FROM read_json_objects('${__TEST_DIR__}/responses.jsonl');
+include http_replay.inc
 
 query
 SELECT ticket, status, body->'id' AS id, body->'error'->>'code' AS code, body->'error'->>'message' AS error
-FROM reports WHERE ticket IN ('empty','invalid') ORDER BY ticket;
+FROM replies WHERE ticket IN ('empty','invalid') ORDER BY ticket;
 ----
 ticket	status	id	code	error
 empty	200	null	NULL	NULL
@@ -40,7 +34,7 @@ CREATE VIEW spells AS
 SELECT body->>'id' AS spell,
        coalesce((body->'result'->>'isError')::bool, false) AS rejected,
        body->'result'->'content'->0->>'text' AS message
-FROM reports WHERE status = 200 AND (body->>'id') = ticket;
+FROM replies WHERE status = 200 AND (body->>'id') = ticket;
 
 query
 SELECT spell, rejected, split_part(message, chr(10), 1) AS diagnosis

@@ -65,15 +65,9 @@ COPY (
     UNION ALL
     SELECT 7, ticket, 'POST', '/hooks/_search', payload FROM penalties
     ORDER BY step, ticket
-) TO '${__TEST_DIR__}/requests.jsonl' (FORMAT json);
+) TO '${__TEST_DIR__}/es.requests' (FORMAT json);
 
-system ok
-PYTHONPATH=../drivers/harness python3 fixtures/http_replay.py '$__TEST_DIR__' es
-
-statement ok
-CREATE TABLE replies AS
-SELECT json->>'ticket' AS ticket, (json->>'status')::int AS status, json->'body' AS body
-FROM read_json_objects('${__TEST_DIR__}/responses.jsonl');
+include http_replay.inc
 
 query
 SELECT ticket, status, body->>'acknowledged' AS created, body->>'errors' AS errors

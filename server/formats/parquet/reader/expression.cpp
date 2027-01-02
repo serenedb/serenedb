@@ -118,7 +118,7 @@ void ExpressionColumnReader::Select(ColumnReaderInput& input, Vector& result,
     child_reader->Select(input, intermediate_chunk.data[i], sel,
                          approved_tuple_count);
   }
-  intermediate_chunk.SetCardinalityUnsafe(input.num_values);
+  intermediate_chunk.SetChildCardinality(input.num_values);
   //! This executes the expression *and* applies the selection vector in the
   //! process
   executor.ExecuteExpression(intermediate_chunk, result, sel,

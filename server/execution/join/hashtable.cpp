@@ -21,7 +21,6 @@
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <numeric>
-#include <span>
 #include <utility>
 
 #include "iresearch/io/buffer/manager.hpp"
@@ -2672,30 +2671,14 @@ void JoinHashTable::SliceProbeColumns(const DataChunk& probe_data,
   }
 }
 
-// Functions above run once for each repeated row, if its vector knows how many
-// rows it has
-static void CollectRows(DataChunk& probe_data,
-                        std::span<const idx_t> repeated_columns) {
-  for (const auto i : repeated_columns) {
-    auto& column = probe_data.data[i];
-    if (column.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
-        !DictionaryVector::DictionarySize(column).IsValid()) {
-      column.Flatten();
-    }
-  }
-}
-
 void ScanStructure::ProjectProbeColumns(DataChunk& probe_data,
                                         const SelectionVector& sel, idx_t count,
                                         DataChunk& result, bool full_identity) {
   if (full_identity) {
     ht.ReferenceProbeColumns(probe_data, result);
-    return;
+  } else {
+    ht.SliceProbeColumns(probe_data, sel, count, result);
   }
-  if (count >= 2 * probe_data.size()) {
-    CollectRows(probe_data, ht.lhs_output_in_probe);
-  }
-  ht.SliceProbeColumns(probe_data, sel, count, result);
 }
 
 void ScanStructure::NextDictionaryJoin(DataChunk& probe_data,

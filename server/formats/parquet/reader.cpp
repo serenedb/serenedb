@@ -2420,6 +2420,21 @@ std::vector<std::unique_ptr<AsyncTask>> ParquetReader::ScheduleRemainingColumns(
   return io_tasks;
 }
 
+static void KeepSelected(ParquetReaderScanState& state, DataChunk& result) {
+  const auto count = state.filter_count;
+  SelCache cache;
+  for (idx_t i = 0; i < result.ColumnCount(); i++) {
+    auto& column = result.data[i];
+    if (count != 0 && column.GetVectorType() == VectorType::FLAT_VECTOR &&
+        state.GetColumnReader(MultiFileLocalIndex(i)).SupportsDirectSelect()) {
+      column.Flatten(state.sel, count);
+    } else {
+      column.Slice(state.sel, count, cache);
+    }
+  }
+  result.SetCardinalityUnsafe(count);
+}
+
 AsyncResult ParquetReader::ProcessFilters(ParquetReaderScanState& state,
                                           DataChunk& result, idx_t scan_count,
                                           uint8_t* define_ptr,
@@ -2436,7 +2451,7 @@ AsyncResult ParquetReader::ProcessFilters(ParquetReaderScanState& state,
   DecodeRemainingColumns(state, result, state.filter_count, define_ptr,
                          repeat_ptr);
   if (scan_count != state.filter_count) {
-    result.Slice(state.sel, state.filter_count);
+    KeepSelected(state, result);
   }
   return SourceResultType::HAVE_MORE_OUTPUT;
 }
@@ -2494,7 +2509,7 @@ AsyncResult ParquetReader::Process(ClientContext& context,
   auto scan_count = std::min<idx_t>(STANDARD_VECTOR_SIZE,
                                     group_num_rows - state.offset_in_group);
   if (!state.resuming_payload) {
-    result.SetCardinalityUnsafe(scan_count);
+    result.SetChildCardinality(scan_count);
   }
 
   if (scan_count == 0) {
@@ -2530,7 +2545,6 @@ AsyncResult ParquetReader::Process(ClientContext& context,
           ERR_MSG("Mismatch in parquet read for column ", file_col_idx.GetId(),
                   ", expected ", scan_count, " rows, got ", rows_read));
       }
-      ColumnReader::SetDecoded(result_vector, rows_read);
     }
     if (sample_selection) {
       result.Slice(state.sample_sel, sample_count);

@@ -108,10 +108,8 @@ class ColumnReader {
   static void ApplyFilter(Vector& v, const TableFilter& filter,
                           TableFilterState& filter_state, idx_t scan_count,
                           SelectionVector& sel, idx_t& approved_tuple_count);
-  // Only a vector whose rows were all written has a size: with one, its entries
-  // can be read without a selection
-  static void SetDecoded(Vector& vector, idx_t rows);
   virtual void Skip(idx_t num_values) { pending_skips += num_values; }
+  virtual bool SupportsDirectSelect() const { return false; }
 
   const ParquetReader& Reader() { return reader; }
   const LogicalType& Type() const { return column_schema.type; }
@@ -225,7 +223,6 @@ class ColumnReader {
 
  protected:
   virtual bool SupportsDirectFilter() const { return false; }
-  virtual bool SupportsDirectSelect() const { return false; }
   virtual bool PlainFilters(const TableFilter& filter) { return false; }
   virtual void PlainFilter(std::shared_ptr<ResizeableBuffer>& plain_data,
                            uint8_t* defines, idx_t num_values, Vector& result,
@@ -319,16 +316,6 @@ class ColumnReader {
     }
   }
 
-  //! The caller wraps the result in a dictionary that still spans the rows we
-  //! skipped over, so those rows must hold a defined value instead of
-  //! uninitialized memory - zero is an empty string for string_t, and 0
-  //! otherwise
-  template<typename VALUE_TYPE>
-  static void ZeroSkippedRows(VALUE_TYPE* result_ptr, idx_t row_offset,
-                              idx_t skip_count) {
-    memset(result_ptr + row_offset, 0, sizeof(VALUE_TYPE) * skip_count);
-  }
-
   template<typename VALUE_TYPE, typename CONVERSION, bool HAS_DEFINES,
            bool CHECKED>
   void PlainSelectTemplatedInternal(ByteBuffer& plain_data,
@@ -347,8 +334,6 @@ class ColumnReader {
       // perform any skips forward if required
       PlainSkipTemplatedInternal<CONVERSION, HAS_DEFINES, CHECKED>(
         plain_data, defines, next_entry - current_entry, current_entry);
-      ZeroSkippedRows<VALUE_TYPE>(result_ptr, current_entry,
-                                  next_entry - current_entry);
       // read this row
       if (HAS_DEFINES && defines[next_entry] != MaxDefine()) {
         result_mask.SetInvalid(result_offset + next_entry);
@@ -362,8 +347,6 @@ class ColumnReader {
       // skip forward to the end of where we are selecting
       PlainSkipTemplatedInternal<CONVERSION, HAS_DEFINES, CHECKED>(
         plain_data, defines, num_values - current_entry, current_entry);
-      ZeroSkippedRows<VALUE_TYPE>(result_ptr, current_entry,
-                                  num_values - current_entry);
     }
   }
 

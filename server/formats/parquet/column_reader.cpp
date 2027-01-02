@@ -858,7 +858,6 @@ void ColumnReader::Select(ColumnReaderInput& input, Vector& result,
                             "\": column \"", Schema().name, "\" has ",
                             rows_read, " rows instead of ", num_values));
   }
-  SetDecoded(result, rows_read);
 }
 
 void ColumnReader::DirectSelect(ColumnReaderInput& input, Vector& result,
@@ -875,7 +874,6 @@ void ColumnReader::DirectSelect(ColumnReaderInput& input, Vector& result,
   SelectionVector page_sel(STANDARD_VECTOR_SIZE);
   idx_t result_offset = 0;
   idx_t selected = 0;
-  bool every_row = true;
   while (result_offset < to_read) {
     const auto read_now = ReadPageHeaders(to_read - result_offset);
     const auto first = selected;
@@ -900,14 +898,13 @@ void ColumnReader::DirectSelect(ColumnReaderInput& input, Vector& result,
         all_valid ? nullptr : static_cast<uint8_t*>(define_out) + result_offset;
       PlainSelect(block, define_ptr, read_now, result, page_sel,
                   selected - first, result_offset);
-      every_row &= selected - first == read_now;
       page_rows_available -= read_now;
     }
     result_offset += read_now;
   }
   FinishRead(to_read);
-  if (every_row) {
-    SetDecoded(result, to_read);
+  if (result.GetVectorType() == VectorType::FLAT_VECTOR) {
+    FlatVector::SetSize(result, to_read);
   }
 }
 
@@ -980,21 +977,13 @@ void ColumnReader::DirectFilter(ColumnReaderInput& input, Vector& result,
               approved_tuple_count);
 }
 
-void ColumnReader::SetDecoded(Vector& vector, idx_t rows) {
-  if (vector.GetVectorType() == VectorType::FLAT_VECTOR) {
-    FlatVector::SetSize(vector, count_t(rows));
-  }
-}
-
 void ColumnReader::ApplyFilter(Vector& v, const TableFilter& filter,
                                TableFilterState& filter_state, idx_t scan_count,
                                SelectionVector& sel,
                                idx_t& approved_tuple_count) {
-  const auto decoded = v.size();
   FlatVector::SetSize(v, count_t(scan_count));
   filter_state.executor->FilterSelection(sel, v, scan_count,
                                          approved_tuple_count);
-  FlatVector::SetSize(v, count_t(decoded));
 }
 
 void ColumnReader::ApplyPendingSkips(data_ptr_t define_out,

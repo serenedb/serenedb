@@ -229,7 +229,7 @@ std::optional<string_t> VariantJSONWriter::Into(StringHeap& target,
   return result;
 }
 
-std::optional<string_t> VariantJSONWriter::Write(PlainVariantNode variant,
+std::optional<string_t> VariantJSONWriter::Write(const VariantNode& variant,
                                                  StringHeap& target,
                                                  std::string& error) {
   return Into(target, variant.BlobSize(), error, [&] {

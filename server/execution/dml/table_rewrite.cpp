@@ -144,7 +144,7 @@ struct RowSource {
 
 struct ColumnPlan {
   irs::containers::FlatHashSet<ColumnId> scanned;
-  irs::containers::FlatHashSet<ColumnId> copied;
+  std::vector<uint8_t> copied;
   std::vector<ColumnId> carried;
 };
 
@@ -169,19 +169,13 @@ ColumnPlan PlanColumns(const Rewrite& rewrite,
                        std::optional<irs::SegmentPart> kept) {
   ColumnPlan plan;
   const bool index = kept != irs::SegmentPart::Index;
+  const bool write = kept != irs::SegmentPart::Columns;
+  plan.copied.reserve(rewrite.column_ids.size());
   for (const auto column : rewrite.column_ids) {
-    if (kept == irs::SegmentPart::Columns) {
-      if (!sink.TermFieldsForColumn(column).empty()) {
-        plan.scanned.insert(column);
-      }
-      continue;
-    }
-    if (config.GetColumnOptions(column).distinct != irs::DistinctStats::None) {
-      plan.scanned.insert(column);
-      continue;
-    }
-    plan.copied.insert(column);
-    if (index && !sink.TermFieldsForColumn(column).empty()) {
+    const bool distinct = write && config.GetColumnOptions(column).distinct !=
+                                     irs::DistinctStats::None;
+    plan.copied.push_back(write && !distinct);
+    if (distinct || (index && !sink.TermFieldsForColumn(column).empty())) {
       plan.scanned.insert(column);
     }
   }
@@ -255,13 +249,12 @@ void Prepare(const Rewrite& rewrite, RowSource& source,
   std::vector<duckdb::LogicalType> types;
   std::vector<duckdb::idx_t> slots(rewrite.column_ids.size(), kNoSlot);
   if (plan) {
-    source.copied_slots.reserve(rewrite.column_ids.size() +
-                                rewrite.added.size());
+    source.copied_slots.reserve(plan->scanned.size() + rewrite.added.size());
   }
   for (size_t i = 0; i != rewrite.column_ids.size(); ++i) {
     const auto column = rewrite.column_ids[i];
     if (plan) {
-      const bool copied = plan->copied.contains(column);
+      const auto copied = plan->copied[i];
       if (copied) {
         source.copied.push_back(column);
       }

@@ -163,8 +163,7 @@ void ResetOption(duckdb::ClientContext& context,
   const auto kept = session.session_defaults.find(option.index);
   const bool has_default = kept != session.session_defaults.end();
   const bool is_default =
-    has_default &&
-    duckdb::Value::NotDistinctFrom(OwnValue(context, option), kept->second);
+    has_default && OwnValue(context, option).HasSameData(kept->second);
   if (!is_set || (is_default && !option.set_callback)) {
     if (ConnectionContext::Get(context).Session().InTransactionBlock()) {
       NoteChange(context, option, scope);

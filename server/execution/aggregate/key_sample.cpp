@@ -29,7 +29,6 @@
 
 #include "iresearch/utils/hash/probe.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
-#include "iresearch/vector/dictionary.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
 
 namespace irs {
@@ -80,15 +79,10 @@ void KeySampler::Add(size_t look, duckdb::DataChunk& rows, size_t read_rows) {
   if (count < keys.size()) {
     keys.Slice(keys, 0, count);
   }
-  for (auto& column : keys.data) {
-    if (duckdb::DictionaryVector::View(column).size > count) {
-      column.Flatten();
-    }
-  }
   seen.rows += count;
   KeyRuns runs;
   const size_t known = seen.key_runs.size();
-  seen.key_runs.resize(known + runs.Find(keys));
+  seen.key_runs.resize(known + runs.Find(keys, count));
   seen.key_runs.resize(known + runs.Write(seen.key_runs.data() + known));
 }
 

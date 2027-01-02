@@ -27,6 +27,7 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/io/buffer/temporary_file_manager.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/runtime.hpp"
@@ -69,7 +70,8 @@ BlockCopyStore::BlockCopyStore(const std::string& temp_directory_p,
     temp_directory(temp_directory_p),
     directory(
       irs::Runtime::Get().Files().JoinPath(temp_directory_p, DIRECTORY)),
-    staging_prefix(std::move(staging_prefix_p)) {}
+    staging_prefix(std::move(staging_prefix_p)),
+    entries(BufferPool::Get().GetSpillAllocator()) {}
 
 std::string BlockCopyStore::PathOf(const BlockCopyName& name) const {
   return irs::Runtime::Get().Files().JoinPath(directory, name.ToString());
@@ -90,8 +92,9 @@ void BlockCopyStore::Load(idx_t limit) {
     idx_t size;
     timestamp_t modified;
   };
-  irs::TrackedVector<Found> found;
-  irs::TrackedVector<std::string> strays;
+  auto& allocator = BufferPool::Get().GetSpillAllocator();
+  irs::TrackedVector<Found> found{allocator};
+  irs::TrackedVector<std::string> strays{allocator};
   fs.ListFiles(directory, [&](OpenFileInfo& info) {
     if (FileSystem::IsDirectory(info)) {
       return;
@@ -136,7 +139,11 @@ void BlockCopyStore::Load(idx_t limit) {
   files.IncreaseSizeOnDisk(total);
   absl::MutexLock guard(lock);
   has_directory = true;
-  entries.reserve(found.size() - kept);
+  absl::Cleanup rollback = [&] {
+    entries.clear();
+    oldest = newest = nullptr;
+    files.DecreaseSizeOnDisk(total);
+  };
   for (; kept < found.size(); kept++) {
     auto& copy = found[kept];
     const auto [it, inserted] =
@@ -145,6 +152,7 @@ void BlockCopyStore::Load(idx_t limit) {
       AppendUnheld(*it);
     }
   }
+  std::move(rollback).Cancel();
   BufferPool::Get()
     .evicted_data_per_tag[uint8_t(MemoryTag::EXTERNAL_FILE_CACHE)] += total;
   bytes = total;

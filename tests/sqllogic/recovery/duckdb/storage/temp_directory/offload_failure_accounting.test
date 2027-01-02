@@ -1,5 +1,6 @@
 show-column-names false
 control comparemode duckdb
+control substitution on
 
 # description: A failed temp-buffer write must not leave phantom evicted bytes in the memory accounting
 
@@ -12,3 +13,17 @@ SET max_temp_directory_size='0B';
 # serened writes the rows of a table to its files, so the CREATE TABLE AS needs no room in the temp directory
 statement ok
 CREATE TABLE t AS SELECT repeat('x', 300000)::VARCHAR s, i FROM range(200) tbl(i);
+
+statement ok
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(*), sum(i) FROM t WHERE s = repeat('x', 300000);
+----
+200	19900

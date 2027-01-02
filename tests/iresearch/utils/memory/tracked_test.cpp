@@ -203,6 +203,9 @@ TEST_F(TrackedTest, WithoutABudgetTheServerIsCharged) {
               bytes.size() + lines.size() * sizeof(Line));
     EXPECT_EQ(0, account.Used());
     EXPECT_THROW(allocator.Allocate(2 * kMiB), irs::OutOfMemory);
+    EXPECT_THROW((void)irs::TrackedVector<uint8_t>(2 * kMiB), irs::OutOfMemory);
+    EXPECT_THROW((void)irs::TrackedVector<Line>(2 * kMiB / sizeof(Line)),
+                 irs::OutOfMemory);
   }
   EXPECT_EQ(4 * kMiB, allocator.Allocate(4 * kMiB).GetSize());
 }

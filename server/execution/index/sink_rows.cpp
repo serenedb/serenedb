@@ -31,6 +31,7 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
+#include "iresearch/vector/constant.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/table_columns.hpp"
 #include "server/catalog/transaction.hpp"
@@ -40,6 +41,24 @@
 
 namespace sdb::connector {
 namespace {
+
+uint64_t InlineBytes(const duckdb::DataChunk& rows) {
+  uint64_t bytes = 0;
+  for (const auto& column : rows.data) {
+    auto size = column.GetDataSize();
+    if (column.GetType().InternalType() == duckdb::PhysicalType::VARCHAR &&
+        column.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR &&
+        !duckdb::ConstantVector::IsNull(column)) {
+      const auto& text =
+        duckdb::ConstantVector::GetData<duckdb::string_t>(column)[0];
+      if (!text.IsInlined()) {
+        size = std::max(size, rows.size() * (sizeof(text) + text.GetSize()));
+      }
+    }
+    bytes += size;
+  }
+  return bytes;
+}
 
 SearchSinkWriter OpenWriter(duckdb::ClientContext& context,
                             const SearchSinkTable& table) {
@@ -184,7 +203,7 @@ void SearchSinkRows::Append(duckdb::ClientContext& context,
   if (!_writer.sink) {
     auto& [buffered, batches, bytes] = _buffered;
     const auto count = rows.size() + (buffered ? buffered->Count() : 0);
-    const auto size = bytes + rows.GetDataSize();
+    const auto size = bytes + InlineBytes(rows);
     if (count <= STANDARD_VECTOR_SIZE && size <= table.buffer_bytes) {
       if (!buffered) {
         buffered = std::make_unique<duckdb::ColumnDataCollection>(

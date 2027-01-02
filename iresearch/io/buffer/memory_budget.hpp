@@ -67,8 +67,10 @@ class SharedBudget {
     : _parent(&parent), _limit(limit) {}
 
   [[nodiscard]] Failure TryCharge(
-    idx_t bytes, idx_t slot = SharedCounter::SlotIndex()) noexcept;
-  void Overdraw(idx_t bytes, idx_t slot = SharedCounter::SlotIndex()) noexcept;
+    idx_t bytes, idx_t slot = SharedCounter::SlotIndex()) noexcept {
+    return TryCharge(bytes, slot, nullptr);
+  }
+  void Overdraw(idx_t bytes) noexcept;
   void Free(idx_t bytes, idx_t slot = SharedCounter::SlotIndex()) noexcept {
     Release(bytes, slot, nullptr);
   }
@@ -81,7 +83,11 @@ class SharedBudget {
   std::string Usage() const;
 
  private:
-  idx_t Take(idx_t bytes, idx_t slot) noexcept;
+  friend class BufferPool;
+  [[nodiscard]] Failure TryCharge(
+    idx_t bytes, idx_t slot, const std::atomic<idx_t>* reclaiming) noexcept;
+  idx_t Take(idx_t bytes, idx_t slot,
+             const std::atomic<idx_t>* reclaiming) noexcept;
   void Release(idx_t bytes, idx_t slot, const SharedBudget* stop) noexcept;
 
   SharedBudget* _parent = nullptr;

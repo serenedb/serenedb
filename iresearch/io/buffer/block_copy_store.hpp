@@ -22,13 +22,15 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <map>
+#include <tuple>
 #include <utility>
 
 #include "iresearch/io/buffer/block_handle.hpp"
 #include "iresearch/io/buffer/file_buffer.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 
 namespace duckdb {
 
@@ -92,7 +94,13 @@ class BlockCopyStore {
     Node* older = nullptr;
     Node* newer = nullptr;
   };
-  using Entries = irs::TrackedNodeHashMap<BlockCopyName, Entry>;
+  struct Less {
+    bool operator()(const BlockCopyName& a, const BlockCopyName& b) const {
+      return std::tie(a.high, a.low) < std::tie(b.high, b.low);
+    }
+  };
+  using Entries =
+    std::map<BlockCopyName, Entry, Less, irs::TrackedAllocator<Entry::Node>>;
 
   std::string PathOf(const BlockCopyName& name) const;
   void AppendUnheld(Entry::Node& node);

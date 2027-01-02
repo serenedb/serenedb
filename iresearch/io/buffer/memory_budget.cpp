@@ -81,7 +81,8 @@ std::string SharedBudget::Usage() const {
                       _parent ? " by this session" : "");
 }
 
-idx_t SharedBudget::Take(idx_t bytes, idx_t slot) noexcept {
+idx_t SharedBudget::Take(idx_t bytes, idx_t slot,
+                         const std::atomic<idx_t>* reclaiming) noexcept {
   if (bytes && bytes < SharedCounter::kBatch) {
     SDB_PARK_ONCE_ON_FAILURE("budget_before_small_charge");
     const auto delta = static_cast<int64_t>(bytes);
@@ -93,11 +94,18 @@ idx_t SharedBudget::Take(idx_t bytes, idx_t slot) noexcept {
     _reserved.Add(-delta, slot);
   }
 
-  auto current = _reserved.total.load(std::memory_order_relaxed);
   bool flushed = false;
+  const auto ceiling = [&] {
+    constexpr idx_t max = std::numeric_limits<int64_t>::max();
+    const auto limit = std::min(Limit(), max);
+    if (reclaiming && flushed) {
+      return limit + std::min(reclaiming->load(), max - limit);
+    }
+    return limit;
+  };
+  auto current = _reserved.total.load(std::memory_order_relaxed);
   while (true) {
-    const auto maximum =
-      std::min<idx_t>(Limit(), std::numeric_limits<int64_t>::max());
+    const auto maximum = ceiling();
     const auto used = current > 0 ? static_cast<idx_t>(current) : 0;
     if (used > maximum || bytes > maximum - used) {
       if (!flushed) {
@@ -114,7 +122,7 @@ idx_t SharedBudget::Take(idx_t bytes, idx_t slot) noexcept {
     }
     const auto delta = static_cast<int64_t>(bytes);
     if (_reserved.total.compare_exchange_weak(current, current + delta)) {
-      const auto latest = Limit();
+      const auto latest = ceiling();
       if (used + bytes <= latest) {
         return 0;
       }
@@ -124,10 +132,11 @@ idx_t SharedBudget::Take(idx_t bytes, idx_t slot) noexcept {
   }
 }
 
-SharedBudget::Failure SharedBudget::TryCharge(idx_t bytes,
-                                              idx_t slot) noexcept {
+SharedBudget::Failure SharedBudget::TryCharge(
+  idx_t bytes, idx_t slot, const std::atomic<idx_t>* reclaiming) noexcept {
   for (auto* budget = this; budget; budget = budget->_parent) {
-    if (const auto missing = budget->Take(bytes, slot)) [[unlikely]] {
+    const auto* reserve = budget->_parent ? nullptr : reclaiming;
+    if (const auto missing = budget->Take(bytes, slot, reserve)) [[unlikely]] {
       Release(bytes, slot, budget);
       return {budget, missing};
     }
@@ -135,7 +144,8 @@ SharedBudget::Failure SharedBudget::TryCharge(idx_t bytes,
   return {};
 }
 
-void SharedBudget::Overdraw(idx_t bytes, idx_t slot) noexcept {
+void SharedBudget::Overdraw(idx_t bytes) noexcept {
+  const auto slot = SharedCounter::SlotIndex();
   for (auto* budget = this; budget; budget = budget->_parent) {
     budget->_reserved.Add(static_cast<int64_t>(bytes), slot);
   }

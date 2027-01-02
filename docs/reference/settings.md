@@ -149,9 +149,9 @@ Any role can set a session limit with `SET` or a transaction limit with `SET LOC
 - The smallest limit a session can have is 64 KiB. `-1` or `none` sets no limit for the session, and the limit of the server still applies.
 - [Defaults for roles and databases](../operate/configure.md#defaults-for-roles-and-databases) shows how to give every new session of a role or a database its limit.
 
-Some work, such as background merges and writing table data to disk, counts toward the server limit but can continue to allocate memory beyond it. The next request from any session may then have to free memory or fail.
+The server limit also applies to work outside a session, including background merges and table writes. To free memory by spilling data to disk, the server can temporarily exceed the limit by up to the size of the blocks it is spilling. Other work must wait for space to become available or fail.
 
-For allocations subject to refusal, small requests can take the server or a session about 2 MiB over its limit. Concurrent requests can briefly exceed that allowance. If the server cannot free enough memory for a request, the query fails. The error tells how much memory was in use, and says `by this session` when the limit of the session was reached.
+Small requests can take the server or a session about 2 MiB over its limit. Concurrent requests can briefly exceed that allowance. If the server cannot free enough memory for a request, the query fails. The error tells how much memory was in use, and says `by this session` when the limit of the session was reached.
 
 <SqlLogicTest id="reference/settings/memory_limit_exceeded" />
 

@@ -11,6 +11,7 @@
 
 #include "iresearch/io/buffer/temporary_file_manager.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
@@ -26,6 +27,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/utils/system/process_util.hpp"
@@ -118,8 +120,16 @@ static idx_t PhysicalBlockSize(const TemporaryBufferSize size) {
 }
 
 idx_t BlockIndexManager::GetNewBlockIndex(const TemporaryBufferSize size) {
-  auto index = GetNewBlockIndexInternal(size);
-  indexes_in_use.insert(index);
+  if (HasFreeBlocks()) {
+    const auto index = *free_indexes.begin();
+    indexes_in_use.insert(free_indexes.extract(free_indexes.begin()));
+    return index;
+  }
+  const auto index = max_index;
+  const auto entry = indexes_in_use.insert(index).first;
+  absl::Cleanup rollback = [&] { indexes_in_use.erase(entry); };
+  SetMaxIndex(index + 1, size);
+  std::move(rollback).Cancel();
   return index;
 }
 
@@ -132,8 +142,7 @@ bool BlockIndexManager::RemoveIndex(idx_t index,
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("RemoveIndex - index ", index, " not found in indexes_in_use"));
   }
-  indexes_in_use.erase(entry);
-  free_indexes.insert(index);
+  free_indexes.insert(indexes_in_use.extract(entry));
   // check if we can truncate the file
 
   // get the max_index in use right now
@@ -154,19 +163,6 @@ bool BlockIndexManager::RemoveIndex(idx_t index,
     return true;
   }
   return false;
-}
-
-idx_t BlockIndexManager::GetNewBlockIndexInternal(
-  const TemporaryBufferSize size) {
-  if (!HasFreeBlocks()) {
-    auto new_index = max_index;
-    SetMaxIndex(max_index + 1, size);
-    return new_index;
-  }
-  auto entry = free_indexes.begin();
-  auto index = *entry;
-  free_indexes.erase(entry);
-  return index;
 }
 
 void BlockIndexManager::SetMaxIndex(const idx_t new_index,
@@ -315,7 +311,8 @@ void TemporaryFileHandle::RemoveTempBlockIndex(TemporaryFileLock&,
 TemporaryFileMap::temporary_file_map_t& TemporaryFileMap::GetMapForSize(
   const TemporaryBufferSize size) {
   D_ASSERT(TemporaryBufferSizeIsValid(size));
-  return files[size];
+  return files.try_emplace(size, BufferPool::Get().GetSpillAllocator())
+    .first->second;
 }
 
 optional_ptr<TemporaryFileHandle> TemporaryFileMap::GetFile(
@@ -379,6 +376,9 @@ idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context,
   optional_ptr<TemporaryFileHandle> handle;
   {
     TemporaryFileManagerLock lock(manager_lock);
+    const auto [slot, inserted] = used_blocks.try_emplace(block_id);
+    D_ASSERT(inserted);
+    absl::Cleanup rollback = [&] { used_blocks.erase(slot); };
     // first check if we can write to an open existing file
     for (auto& entry : files.GetMapForSize(compression_result.size)) {
       auto& temp_file = entry.second;
@@ -392,9 +392,11 @@ idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context,
     if (!handle) {
       // no existing handle to write to; we need to create & open a new file
       auto& size = compression_result.size;
-      const TemporaryFileIdentifier identifier(
-        size, index_managers[size].GetNewBlockIndex(size));
-      auto& new_file = files.CreateFile(identifier);
+      auto& ids = index_managers[size];
+      const auto id = ids.GetNewBlockIndex(size);
+      absl::Cleanup release_id = [&] { ids.RemoveIndex(id, size); };
+      auto& new_file = files.CreateFile({size, id});
+      std::move(release_id).Cancel();
       index =
         new_file.TryGetBlockIndex(header_size, buffer_type, buffer.AllocSize());
       handle = &new_file;
@@ -402,8 +404,8 @@ idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context,
     index.stored_size = stored_size;
     index.written_size = compression_result.written_size;
     index.codec = compression_result.codec;
-    D_ASSERT(used_blocks.find(block_id) == used_blocks.end());
-    used_blocks[block_id] = index;
+    slot->second = index;
+    std::move(rollback).Cancel();
   }
   D_ASSERT(handle);
   D_ASSERT(index.IsValid());
@@ -434,13 +436,18 @@ TemporaryFileManager::CompressionResult TemporaryFileManager::CompressBuffer(
   if (codec != TemporaryCompression::Codec::NONE) {
     const auto room = TemporaryBufferSizeToSize(uncompressed) -
                       TEMPORARY_BUFFER_SIZE_GRANULARITY;
-    compressed_buffer = Allocator::DefaultAllocator().Allocate(room);
+    try {
+      compressed_buffer = BufferPool::Get().GetSpillAllocator().Allocate(room);
+    } catch (const irs::OutOfMemory&) {
+      return {uncompressed, size, TemporaryCompression::Codec::NONE};
+    }
     if (const auto compressed_size =
           TemporaryCompression::Compress(codec, buffer.InternalBuffer(), size,
                                          compressed_buffer.get(), room)) {
       return {RoundUpSizeToTemporaryBufferSize(compressed_size),
               compressed_size, codec};
     }
+    compressed_buffer.Reset();
   }
   return {uncompressed, size, TemporaryCompression::Codec::NONE};
 }

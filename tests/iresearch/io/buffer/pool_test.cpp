@@ -111,15 +111,18 @@ TEST(SharedBudgetTest, ChildChargesItsParent) {
   EXPECT_EQ(0, parent.Used());
 }
 
-TEST_F(BufferPoolTest, TheServersOwnMemoryIsCountedAndNeverRefused) {
+TEST_F(BufferPoolTest, ServerAllocationsRespectTheGlobalLimit) {
   const MemoryLimit limit{8 * kMiB};
-  auto own = duckdb::Allocator::DefaultAllocator().Allocate(16 * kMiB);
-  EXPECT_GE(BufferPool::Get().GetUsedMemory(), 16 * kMiB);
-  EXPECT_THROW(duckdb::BufferAllocator::Get().Allocate(4 * kMiB),
-               irs::OutOfMemory);
-  own.Reset();
-  EXPECT_EQ(4 * kMiB,
-            duckdb::BufferAllocator::Get().Allocate(4 * kMiB).GetSize());
+  auto& server = duckdb::Allocator::DefaultAllocator();
+  const auto before = BufferPool::Get().GetUsedMemory();
+  EXPECT_THROW(server.Allocate(16 * kMiB), irs::OutOfMemory);
+  EXPECT_EQ(before, BufferPool::Get().GetUsedMemory());
+  auto data = duckdb::BufferAllocator::Get().Allocate(5 * kMiB);
+  EXPECT_THROW(server.Allocate(4 * kMiB), irs::OutOfMemory);
+  data.Reset();
+  const auto block = MakeBlock(4 * kMiB, true);
+  EXPECT_EQ(5 * kMiB, server.Allocate(5 * kMiB).GetSize());
+  EXPECT_TRUE(block->GetMemory().IsUnloaded());
 }
 
 TEST_F(BufferPoolTest, TagsSpanBudgetsWithoutChangingTheirLimits) {
@@ -527,7 +530,7 @@ TEST_F(BufferPoolTest, EveryAllocatorIsCounted) {
   auto& pool = BufferPool::Get();
   auto& server = duckdb::Allocator::DefaultAllocator();
   auto& counted = duckdb::BufferAllocator::Get();
-  EXPECT_EQ(&pool.GetServerAllocator(), &server);
+  EXPECT_EQ(&pool.Root(), server.Budget());
   EXPECT_EQ(&pool.Root(), counted.Budget());
 
   auto own = server.Allocate(kMiB);
@@ -972,7 +975,7 @@ TEST_F(BufferPoolTest, ATemporaryFileErrorFailsTheReclaim) {
   const auto file = test_dir() / "file";
   std::ofstream{file} << "not a directory";
   StandardBufferManager buffers{(file / "tmp").string()};
-  EvictEverything();
+  const MemoryLimit limit{4 * kMiB};
   auto block = MakeBlock(kMiB, false, buffers);
   try {
     EvictFor(kMiB);
@@ -981,6 +984,9 @@ TEST_F(BufferPoolTest, ATemporaryFileErrorFailsTheReclaim) {
     EXPECT_TRUE(absl::StrContains(e.what(), "failed to free")) << e.what();
   }
   EXPECT_FALSE(block->GetMemory().IsUnloaded());
+  auto& pool = BufferPool::Get();
+  const auto room = pool.GetMaxMemory() - pool.GetUsedMemory();
+  EXPECT_THROW(pool.GetSpillAllocator().Allocate(room + 1), irs::OutOfMemory);
 }
 
 TEST_F(BufferPoolTest, ABufferLargerThanTheLimitIsRefusedAndASmallOneEvicts) {
@@ -1716,13 +1722,38 @@ TEST_F(BufferPoolTest, EvictionSkipsBusyCachesAndRetriesThemIfNeeded) {
   EXPECT_FALSE(cache.Get<CachedObject>(busy, "busy"));
 }
 
+TEST_F(BufferPoolTest, OnlySpillsCanBorrowTheBytesBeingWritten) {
+  const MemoryLimit limit{6 * kMiB};
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  auto& pool = BufferPool::Get();
+  auto& spill = pool.GetSpillAllocator();
+  auto block = MakeBlock(4 * kMiB, false);
+  const auto bytes = block->GetMemory().GetMemoryCharge().Size();
+  ASSERT_TRUE(duckdb::FaultPoints::Arm(kBeforeWrite));
+  auto evictor = std::async(std::launch::async, [] {
+    return duckdb::Allocator::DefaultAllocator().Allocate(3 * kMiB);
+  });
+  AwaitParked();
+  {
+    absl::Cleanup resume = [] { ReleaseParked(); };
+    const auto room = pool.GetMaxMemory() - pool.GetUsedMemory();
+    const auto scratch = spill.Allocate(room + bytes);
+    EXPECT_EQ(pool.GetMaxMemory() + bytes, pool.GetUsedMemory());
+    EXPECT_THROW(spill.Allocate(1), irs::OutOfMemory);
+  }
+  const auto data = evictor.get();
+  EXPECT_TRUE(block->GetMemory().IsUnloaded());
+  const auto room = pool.GetMaxMemory() - pool.GetUsedMemory();
+  EXPECT_THROW(spill.Allocate(room + 1), irs::OutOfMemory);
+}
+
 TEST_F(BufferPoolTest, AnAllocationWaitsForTheEvictionThatRuns) {
   const MemoryLimit limit{6 * kMiB};
   absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
   auto block = MakeBlock(4 * kMiB, false);
   const auto allocate = [](uint64_t bytes) {
     return std::async(std::launch::async, [bytes] {
-      return duckdb::BufferAllocator::Get().Allocate(bytes);
+      return duckdb::Allocator::DefaultAllocator().Allocate(bytes);
     });
   };
   ASSERT_TRUE(duckdb::FaultPoints::Arm(kBeforeWrite));

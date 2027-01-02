@@ -89,13 +89,12 @@ class BufferPool {
   void ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes,
                       TryChargeFunction charge);
   idx_t MissingFor(QueryContext context, idx_t bytes);
-  void Overdraw(SharedBudget& account, MemoryTag tag, idx_t bytes) noexcept;
   void Free(SharedBudget& account, MemoryTag tag, idx_t bytes) noexcept;
   idx_t GetTagMemory(MemoryTag tag) const noexcept;
   Allocator& GetBufferAllocator(MemoryTag tag = MemoryTag::ALLOCATOR) {
     return buffer_allocators[static_cast<uint8_t>(tag)];
   }
-  Allocator& GetServerAllocator() { return server_allocator; }
+  Allocator& GetSpillAllocator() { return spill_allocator; }
 
   class ABSL_CACHELINE_ALIGNED EvictionProgress {
    public:
@@ -216,9 +215,10 @@ class BufferPool {
   };
   std::array<TagUsage, SharedCounter::kSlots> tag_usage;
   SharedBudget root;
-  SharedBudget server;
+  SharedBudget spill;
+  std::atomic<idx_t> spilling{0};
   std::array<Allocator, MEMORY_TAG_COUNT> buffer_allocators;
-  Allocator server_allocator;
+  Allocator spill_allocator;
   //! If bulk deallocation larger than this occurs, flush outstanding
   //! allocations
   std::atomic<idx_t> allocator_bulk_deallocation_flush_threshold;

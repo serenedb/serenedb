@@ -194,9 +194,16 @@ class BindContext {
                                      std::span<const Identifier> path);
   optional_ptr<Binding> FindInScopes(
     absl::FunctionRef<optional_ptr<Binding>(BindContext&)> find);
+  struct FoundTable {
+    Binding* table = nullptr;
+    bool is_only = true;
+  };
+
   template<typename Matches>
-  optional_ptr<Binding> FindTable(const QualifiedNameView& table,
-                                  const Matches& matches);
+  FoundTable FindTable(const Matches& matches) const;
+  template<typename Matches>
+  optional_ptr<Binding> GetOnlyTable(const QualifiedNameView& table,
+                                     const Matches& matches) const;
   [[noreturn]] void ThrowAmbiguous(const QualifiedNameView& table) const;
   [[noreturn]] void ThrowAmbiguous(
     const Identifier& column,

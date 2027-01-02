@@ -719,38 +719,49 @@ void BindContext::ThrowAmbiguous(const QualifiedNameView& table) const {
 }
 
 template<typename Matches>
-optional_ptr<Binding> BindContext::FindTable(const QualifiedNameView& table,
-                                             const Matches& matches) {
-  SDB_ASSERT(!table.name.empty());
+BindContext::FoundTable BindContext::FindTable(const Matches& matches) const {
   if (written && matches(*written)) {
-    return written;
+    return {.table = written};
   }
-  Binding* result = nullptr;
+  FoundTable found;
   for (const auto& binding : bindings_list) {
     if (!matches(*binding)) {
       continue;
     }
-    if (result) {
-      ThrowAmbiguous(table);
+    if (found.table) {
+      found.is_only = false;
+      return found;
     }
-    result = binding.get();
+    found.table = binding.get();
   }
-  if (result) {
-    return result;
+  if (!found.table) {
+    found.table = irs::FindIf(
+      row_versions, [&](const auto& version) { return matches(*version); });
   }
-  return irs::FindIf(row_versions,
-                     [&](const auto& version) { return matches(*version); });
+  return found;
+}
+
+template<typename Matches>
+optional_ptr<Binding> BindContext::GetOnlyTable(const QualifiedNameView& table,
+                                                const Matches& matches) const {
+  SDB_ASSERT(!table.name.empty());
+  const auto found = FindTable(matches);
+  if (!found.is_only) {
+    ThrowAmbiguous(table);
+  }
+  return found.table;
 }
 
 optional_ptr<Binding> BindContext::GetBinding(const QualifiedNameView& table,
                                               const SoughtColumn& column) {
-  return FindTable(table, [&, is_meant = Meant(table)](const Binding& binding) {
+  const auto is_meant = Meant(table);
+  return GetOnlyTable(table, [&](const Binding& binding) {
     return is_meant(binding) && binding.NameOf(column);
   });
 }
 
 optional_ptr<Binding> BindContext::GetBinding(const QualifiedNameView& table) {
-  return FindTable(table, Meant(table));
+  return GetOnlyTable(table, Meant(table));
 }
 
 optional_ptr<Binding> BindContext::GetBinding(TableIndex index) {
@@ -780,15 +791,11 @@ optional_ptr<Binding> BindContext::FindInScopes(
 NearestTable BindContext::FindNearest(const QualifiedNameView& table) {
   NearestTable nearest;
   FindInScopes([&](BindContext& scope) {
-    optional_ptr<Binding> found;
-    const auto is_meant = scope.Meant(table);
-    for (const auto& binding : scope.bindings_list) {
-      if (is_meant(*binding)) {
-        nearest = {&scope.binder, found ? nullptr : binding.get()};
-        found = binding.get();
-      }
+    const auto found = scope.FindTable(scope.Meant(table));
+    if (found.table) {
+      nearest = {&scope.binder, found.is_only ? found.table : nullptr};
     }
-    return found;
+    return found.table;
   });
   return nearest;
 }

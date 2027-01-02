@@ -1,0 +1,736 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+query
+SELECT ST_AsEWKT(ST_GeomFromGML('<gml:Point srsName="EPSG:4326"><gml:coordinates>1,2</gml:coordinates></gml:Point>')) AS gml_2, ST_AsEWKT(ST_GeomFromGML('<gml:Point xmlns:gml="http://www.opengis.net/gml"><gml:pos srsDimension="3">1 2 3</gml:pos></gml:Point>')) AS gml_3, ST_AsEWKT(ST_GMLToSQL('<Point><coord><X>1</X><Y>2</Y></coord></Point>')) AS no_prefix, ST_AsEWKT(ST_GeomFromGML('<?xml version="1.0" encoding="UTF-8"?><!-- a point --><gml:Point xmlns:gml="http://www.opengis.net/gml/3.2"><gml:name>x</gml:name><gml:pos>1.5e2 -2</gml:pos></gml:Point>')) AS document;
+----
+gml_2	gml_3	no_prefix	document
+SRID=4326;POINT(1 2)	POINT(1 2 3)	POINT(1 2)	POINT(150 -2)
+
+
+query
+SELECT ST_AsText(ST_GeomFromGML('<gml:LineString><gml:posList srsDimension="2">1 2 3 4</gml:posList></gml:LineString>')) AS list, ST_AsText(ST_GeomFromGML('<gml:LineString><gml:pos>1 2</gml:pos><gml:pos>3 4</gml:pos></gml:LineString>')) AS positions, ST_AsText(ST_GeomFromGML('<gml:LineString><gml:pointProperty><gml:Point><gml:pos>1 2</gml:pos></gml:Point></gml:pointProperty><gml:pos>3 4</gml:pos></gml:LineString>')) AS points, ST_AsText(ST_GeomFromGML('<gml:LineString><gml:coordinates decimal="," cs=" " ts=";">1,5 2;3 4,25</gml:coordinates></gml:LineString>')) AS separators, ST_AsText(ST_GeomFromGML('<gml:Curve><gml:segments><gml:LineStringSegment><gml:posList>1 2 3 4</gml:posList></gml:LineStringSegment><gml:LineStringSegment><gml:posList>3 4 5 6</gml:posList></gml:LineStringSegment></gml:segments></gml:Curve>')) AS curve;
+----
+list	positions	points	separators	curve
+LINESTRING(1 2,3 4)	LINESTRING(1 2,3 4)	LINESTRING(1 2,3 4)	LINESTRING(1.5 2,3 4.25)	LINESTRING(1 2,3 4,5 6)
+
+
+query
+SELECT ST_AsText(ST_GeomFromGML('<gml:Polygon><gml:outerBoundaryIs><gml:LinearRing><gml:coordinates>0,0 4,0 4,4 0,0</gml:coordinates></gml:LinearRing></gml:outerBoundaryIs><gml:innerBoundaryIs><gml:LinearRing><gml:coordinates>3,1 3.5,1 3.5,2 3,1</gml:coordinates></gml:LinearRing></gml:innerBoundaryIs></gml:Polygon>')) AS gml_2, ST_AsText(ST_GeomFromGML('<gml:Polygon><gml:exterior><gml:LinearRing><gml:posList>0 0 4 0 4 4 0 0</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon>')) AS gml_3, ST_AsText(ST_GeomFromGML('<gml:Surface><gml:patches><gml:PolygonPatch><gml:exterior><gml:LinearRing><gml:posList>0 0 4 0 4 4 0 0</gml:posList></gml:LinearRing></gml:exterior></gml:PolygonPatch></gml:patches></gml:Surface>')) AS surface, ST_AsText(ST_GeomFromGML('<gml:LinearRing><gml:posList>0 0 4 0 4 4 0 0</gml:posList></gml:LinearRing>')) AS ring;
+----
+gml_2	gml_3	surface	ring
+POLYGON((0 0,4 0,4 4,0 0),(3 1,3.5 1,3.5 2,3 1))	POLYGON((0 0,4 0,4 4,0 0))	POLYGON((0 0,4 0,4 4,0 0))	POLYGON((0 0,4 0,4 4,0 0))
+
+
+query
+SELECT ST_AsText(ST_GeomFromGML('<gml:MultiPoint><gml:pointMember><gml:Point><gml:pos>1 2</gml:pos></gml:Point></gml:pointMember><gml:pointMembers><gml:Point><gml:pos>3 4</gml:pos></gml:Point><gml:Point><gml:pos>5 6</gml:pos></gml:Point></gml:pointMembers></gml:MultiPoint>')) AS points, ST_AsText(ST_GeomFromGML('<gml:MultiCurve><gml:curveMember><gml:LineString><gml:posList>1 2 3 4</gml:posList></gml:LineString></gml:curveMember></gml:MultiCurve>')) AS curves, ST_AsText(ST_GeomFromGML('<gml:MultiLineString><gml:lineStringMember><gml:LineString><gml:coordinates>1,2 3,4</gml:coordinates></gml:LineString></gml:lineStringMember></gml:MultiLineString>')) AS lines, ST_AsText(ST_GeomFromGML('<gml:MultiSurface><gml:surfaceMembers><gml:Polygon><gml:exterior><gml:LinearRing><gml:posList>0 0 4 0 4 4 0 0</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon></gml:surfaceMembers></gml:MultiSurface>')) AS surfaces, ST_AsText(ST_GeomFromGML('<gml:MultiGeometry><gml:geometryMember><gml:Point><gml:pos>1 2</gml:pos></gml:Point></gml:geometryMember><gml:geometryMember><gml:MultiPoint><gml:pointMember><gml:Point><gml:pos>1 2</gml:pos></gml:Point></gml:pointMember></gml:MultiPoint></gml:geometryMember></gml:MultiGeometry>')) AS collection;
+----
+points	curves	lines	surfaces	collection
+MULTIPOINT((1 2),(3 4),(5 6))	MULTILINESTRING((1 2,3 4))	MULTILINESTRING((1 2,3 4))	MULTIPOLYGON(((0 0,4 0,4 4,0 0)))	GEOMETRYCOLLECTION(POINT(1 2),MULTIPOINT((1 2)))
+
+
+# One flat position makes the whole geometry flat.
+query
+SELECT ST_AsText(ST_GeomFromGML('<gml:MultiGeometry><gml:geometryMember><gml:Point><gml:pos srsDimension="3">1 2 3</gml:pos></gml:Point></gml:geometryMember><gml:geometryMember><gml:Point><gml:pos>1 2</gml:pos></gml:Point></gml:geometryMember></gml:MultiGeometry>')) AS mixed, ST_AsText(ST_GeomFromGML('<gml:Point/>')) AS point, ST_AsText(ST_GeomFromGML('<gml:LineString/>')) AS line, ST_AsEWKT(ST_GeomFromGML('<gml:MultiPoint><gml:pointMember/></gml:MultiPoint>')) AS points, ST_GeomFromGML(NULL) AS of_null;
+----
+mixed	point	line	points	of_null
+GEOMETRYCOLLECTION(POINT(1 2),POINT(1 2))	POINT EMPTY	LINESTRING EMPTY	MULTIPOINT EMPTY	NULL
+
+
+# URNs name the axes in the order of the system, which is latitude first for degrees.
+query
+SELECT ST_AsEWKT(ST_GeomFromGML('<gml:Point srsName="urn:ogc:def:crs:EPSG::4326"><gml:pos>1 2</gml:pos></gml:Point>')) AS urn, ST_AsEWKT(ST_GeomFromGML('<gml:Point srsName="urn:x-ogc:def:crs:EPSG:6.9:4258"><gml:pos>1 2</gml:pos></gml:Point>')) AS old_urn, ST_AsEWKT(ST_GeomFromGML('<gml:Point srsName="urn:ogc:def:crs:EPSG::3857"><gml:pos>1 2</gml:pos></gml:Point>')) AS mercator, ST_AsEWKT(ST_GeomFromGML('<gml:Point srsName="http://www.opengis.net/gml/srs/epsg.xml#4326"><gml:pos>1 2</gml:pos></gml:Point>')) AS url;
+----
+urn	old_urn	mercator	url
+SRID=4326;POINT(2 1)	SRID=4258;POINT(2 1)	SRID=3857;POINT(1 2)	SRID=4326;POINT(1 2)
+
+
+query
+SELECT ST_AsEWKT(ST_GeomFromGML('<gml:Point><gml:pos>1 2</gml:pos></gml:Point>', 3857)) AS given, ST_AsEWKT(ST_GeomFromGML('<gml:Point srsName="EPSG:4326"><gml:pos>1 2</gml:pos></gml:Point>', 3857)) AS wins, ST_AsEWKT(ST_GeomFromGML('<gml:Point srsName="EPSG:4326"><gml:pos>1 2</gml:pos></gml:Point>', 0)) AS zero, ST_AsEWKT(ST_GeomFromGML('<gml:MultiPoint><gml:pointMember><gml:Point srsName="EPSG:4326"><gml:pos>1 2</gml:pos></gml:Point></gml:pointMember></gml:MultiPoint>')) AS of_a_member, ST_AsEWKT(ST_GeomFromGML('<gml:MultiPolygon srsName="EPSG:4326"><gml:polygonMember><gml:Polygon srsName="EPSG:3857"><gml:exterior><gml:LinearRing><gml:posList>0 0 100000 0 100000 100000 0 0</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon></gml:polygonMember></gml:MultiPolygon>'), 6) AS transformed;
+----
+given	wins	zero	of_a_member	transformed
+SRID=3857;POINT(1 2)	SRID=3857;POINT(1 2)	SRID=4326;POINT(1 2)	SRID=4326;MULTIPOINT(1 2)	SRID=4326;MULTIPOLYGON(((0 0,0.898315 0,0.898315 0.898278,0 0)))
+
+
+# PostGIS doesn't read these.
+onlyif postgres
+query error
+SELECT ST_AsEWKT(ST_GeomFromGML('<gml:Point srsName="http://www.opengis.net/def/crs/EPSG/0/4326"><gml:pos>1 2</gml:pos></gml:Point>')) AS uri, ST_AsEWKT(ST_GeomFromGML('<gml:Point srsName="urn:ogc:def:crs:OGC:1.3:CRS84"><gml:pos>1 2 3</gml:pos></gml:Point>')) AS crs84, ST_AsText(ST_GeomFromGML('<gml:Polygon/>')) AS polygon, ST_AsText(ST_GeomFromGML('<gml:MultiGeometry><gml:geometryMembers><gml:Point><gml:pos>+1 .5</gml:pos></gml:Point></gml:geometryMembers></gml:MultiGeometry>')) AS members, ST_AsText(ST_GeomFromGML('<gml:LineString><gml:coordinates>  1, 2   3,4  </gml:coordinates></gml:LineString>')) AS spaces;
+----
+db error: ERROR: unknown spatial reference system
+
+
+
+skipif postgres
+query
+SELECT ST_AsEWKT(ST_GeomFromGML('<gml:Point srsName="http://www.opengis.net/def/crs/EPSG/0/4326"><gml:pos>1 2</gml:pos></gml:Point>')) AS uri, ST_AsEWKT(ST_GeomFromGML('<gml:Point srsName="urn:ogc:def:crs:OGC:1.3:CRS84"><gml:pos>1 2 3</gml:pos></gml:Point>')) AS crs84, ST_AsText(ST_GeomFromGML('<gml:Polygon/>')) AS polygon, ST_AsText(ST_GeomFromGML('<gml:MultiGeometry><gml:geometryMembers><gml:Point><gml:pos>+1 .5</gml:pos></gml:Point></gml:geometryMembers></gml:MultiGeometry>')) AS members, ST_AsText(ST_GeomFromGML('<gml:LineString><gml:coordinates>  1, 2   3,4  </gml:coordinates></gml:LineString>')) AS spaces;
+----
+uri	crs84	polygon	members	spaces
+SRID=4326;POINT(2 1)	SRID=4326;POINT(1 2 3)	POLYGON EMPTY	GEOMETRYCOLLECTION(POINT(1 0.5))	LINESTRING(1 2,3 4)
+
+
+onlyif postgres
+query error
+SELECT ST_AsText(ST_GeomFromGML('<gml:Polygon><gml:exterior><gml:Ring><gml:curveMember><gml:LineString><gml:posList>0 0 4 0 4 4</gml:posList></gml:LineString></gml:curveMember><gml:curveMember><gml:LineString><gml:posList>4 4 0 0</gml:posList></gml:LineString></gml:curveMember></gml:Ring></gml:exterior></gml:Polygon>')) AS ring_of_curves;
+----
+db error: ERROR: invalid GML representation
+
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_GeomFromGML('<gml:Polygon><gml:exterior><gml:Ring><gml:curveMember><gml:LineString><gml:posList>0 0 4 0 4 4</gml:posList></gml:LineString></gml:curveMember><gml:curveMember><gml:LineString><gml:posList>4 4 0 0</gml:posList></gml:LineString></gml:curveMember></gml:Ring></gml:exterior></gml:Polygon>')) AS ring_of_curves;
+----
+ring_of_curves
+POLYGON((0 0,4 0,4 4,0 0))
+
+
+# Links within a document. PostGIS doesn't turn the axes of linked points.
+onlyif postgres
+query
+SELECT ST_AsEWKT(ST_GeomFromGML('<gml:LineString xmlns:gml="http://www.opengis.net/gml" xmlns:xlink="http://www.w3.org/1999/xlink" srsName="urn:ogc:def:crs:EPSG::4269"><gml:pointProperty><gml:Point gml:id="p1"><gml:pos>42.25 -71.16</gml:pos></gml:Point></gml:pointProperty><gml:pos>42.5 -71.5</gml:pos><gml:pointProperty><gml:Point xlink:type="simple" xlink:href="#p1"/></gml:pointProperty></gml:LineString>')) AS linked;
+----
+linked
+SRID=4269;LINESTRING(42.25 -71.16,-71.5 42.5,42.25 -71.16)
+
+
+skipif postgres
+query
+SELECT ST_AsEWKT(ST_GeomFromGML('<gml:LineString xmlns:gml="http://www.opengis.net/gml" xmlns:xlink="http://www.w3.org/1999/xlink" srsName="urn:ogc:def:crs:EPSG::4269"><gml:pointProperty><gml:Point gml:id="p1"><gml:pos>42.25 -71.16</gml:pos></gml:Point></gml:pointProperty><gml:pos>42.5 -71.5</gml:pos><gml:pointProperty><gml:Point xlink:type="simple" xlink:href="#p1"/></gml:pointProperty></gml:LineString>')) AS linked;
+----
+linked
+SRID=4269;LINESTRING(-71.16 42.25,-71.5 42.5,-71.16 42.25)
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Foo/>');
+----
+db error: ERROR: invalid GML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Foo/>');
+----
+db error: ERROR: invalid GML: <Foo> is not a geometry it can read
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('not xml');
+----
+db error: ERROR: invalid GML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('not xml');
+----
+db error: ERROR: invalid GML: not an XML document
+DETAIL: line 1: Start tag expected, '<' not found
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('');
+----
+db error: ERROR: invalid GML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('');
+----
+db error: ERROR: invalid GML: not an XML document
+DETAIL: line 1: Document is empty
+
+
+
+onlyif postgres
+statement ok
+SELECT ST_GeomFromGML('<!DOCTYPE x [<!ENTITY a "1 2">]><gml:Point><gml:pos>&a;</gml:pos></gml:Point>');
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<!DOCTYPE x [<!ENTITY a "1 2">]><gml:Point><gml:pos>&a;</gml:pos></gml:Point>');
+----
+db error: ERROR: invalid GML: a document type declaration is not supported
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Point xmlns:gml="http://example.org"><gml:pos>1 2</gml:pos></gml:Point>');
+----
+db error: ERROR: invalid GML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Point xmlns:gml="http://example.org"><gml:pos>1 2</gml:pos></gml:Point>');
+----
+db error: ERROR: invalid GML: <Point> is in the namespace http://example.org
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Point><gml:pos>1 x</gml:pos></gml:Point>');
+----
+db error: ERROR: invalid GML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Point><gml:pos>1 x</gml:pos></gml:Point>');
+----
+db error: ERROR: invalid GML: "x" is not a number
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Point><gml:pos>1 2</gml:pos><gml:pos>3 4</gml:pos></gml:Point>');
+----
+db error: ERROR: invalid GML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Point><gml:pos>1 2</gml:pos><gml:pos>3 4</gml:pos></gml:Point>');
+----
+db error: ERROR: invalid GML: a point has 2 positions
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Point><gml:pos>NaN 2</gml:pos></gml:Point>');
+----
+db error: ERROR: invalid GML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Point><gml:pos>NaN 2</gml:pos></gml:Point>');
+----
+db error: ERROR: invalid GML: "NaN" is not a number
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:LineString><gml:posList>1 2</gml:posList></gml:LineString>');
+----
+db error: ERROR: invalid GML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:LineString><gml:posList>1 2</gml:posList></gml:LineString>');
+----
+db error: ERROR: invalid GML: a line has only one position
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:LineString><gml:posList>1 2 3</gml:posList></gml:LineString>');
+----
+db error: ERROR: invalid GML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:LineString><gml:posList>1 2 3</gml:posList></gml:LineString>');
+----
+db error: ERROR: invalid GML: the last position of a list has only 1 of 2 numbers
+HINT: srsDimension says how many numbers a position has.
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Curve><gml:segments><gml:LineStringSegment><gml:posList>1 2 3 4</gml:posList></gml:LineStringSegment><gml:LineStringSegment><gml:posList>5 6 7 8</gml:posList></gml:LineStringSegment></gml:segments></gml:Curve>');
+----
+db error: ERROR: invalid GML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Curve><gml:segments><gml:LineStringSegment><gml:posList>1 2 3 4</gml:posList></gml:LineStringSegment><gml:LineStringSegment><gml:posList>5 6 7 8</gml:posList></gml:LineStringSegment></gml:segments></gml:Curve>');
+----
+db error: ERROR: invalid GML: the parts of a curve don't meet
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Polygon><gml:exterior><gml:LinearRing><gml:posList>0 0 4 0 4 4</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon>');
+----
+db error: ERROR: invalid GML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Polygon><gml:exterior><gml:LinearRing><gml:posList>0 0 4 0 4 4</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon>');
+----
+db error: ERROR: invalid GML: a ring has 3 positions and needs at least 4
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Polygon><gml:interior><gml:LinearRing><gml:posList>0 0 4 0 4 4 0 0</gml:posList></gml:LinearRing></gml:interior></gml:Polygon>');
+----
+db error: ERROR: invalid GML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Polygon><gml:interior><gml:LinearRing><gml:posList>0 0 4 0 4 4 0 0</gml:posList></gml:LinearRing></gml:interior></gml:Polygon>');
+----
+db error: ERROR: invalid GML: a polygon has an interior and no exterior
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:MultiPoint><gml:pointMember><gml:LineString><gml:posList>1 2 3 4</gml:posList></gml:LineString></gml:pointMember></gml:MultiPoint>');
+----
+db error: ERROR: MultiPoint cannot contain LineString element
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:MultiPoint><gml:pointMember><gml:LineString><gml:posList>1 2 3 4</gml:posList></gml:LineString></gml:pointMember></gml:MultiPoint>');
+----
+db error: ERROR: invalid GML: <LineString> is among the points
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Point srsName="foo"><gml:pos>1 2</gml:pos></gml:Point>');
+----
+db error: ERROR: unknown spatial reference system
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Point srsName="foo"><gml:pos>1 2</gml:pos></gml:Point>');
+----
+db error: ERROR: invalid GML: "foo" is not a coordinate system it knows
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Point xmlns:gml="http://www.opengis.net/gml" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="simple" xlink:href="#nowhere"/>');
+----
+db error: ERROR: invalid GML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Point xmlns:gml="http://www.opengis.net/gml" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="simple" xlink:href="#nowhere"/>');
+----
+db error: ERROR: invalid GML: "#nowhere" is not in the document
+
+
+
+query
+SELECT ST_AsEWKT(ST_GeomFromKML('<Point><coordinates>1,2</coordinates></Point>')) AS point, ST_AsEWKT(ST_GeomFromKML('<kml:LineString xmlns:kml="http://www.opengis.net/kml/2.2"><kml:altitudeMode>absolute</kml:altitudeMode><kml:coordinates> 1,2,3 4,5,6 </kml:coordinates></kml:LineString>')) AS line, ST_AsEWKT(ST_GeomFromKML('<Polygon><outerBoundaryIs><LinearRing><coordinates>0,0 4,0 4,4 0,0</coordinates></LinearRing></outerBoundaryIs><innerBoundaryIs><LinearRing><coordinates>3,1 3.5,1 3.5,2 3,1</coordinates></LinearRing></innerBoundaryIs></Polygon>')) AS polygon, ST_GeomFromKML(NULL) AS of_null;
+----
+point	line	polygon	of_null
+SRID=4326;POINT(1 2)	SRID=4326;LINESTRING(1 2 3,4 5 6)	SRID=4326;POLYGON((0 0,4 0,4 4,0 0),(3 1,3.5 1,3.5 2,3 1))	NULL
+
+
+query
+SELECT ST_AsEWKT(ST_GeomFromKML('<MultiGeometry><Point><coordinates>1,2</coordinates></Point><Point><coordinates>4,5</coordinates></Point></MultiGeometry>')) AS points, ST_AsEWKT(ST_GeomFromKML('<MultiGeometry><Point><coordinates>1,2</coordinates></Point></MultiGeometry>')) AS one, ST_AsEWKT(ST_GeomFromKML('<MultiGeometry><Point><coordinates>1,2</coordinates></Point><LineString><coordinates>1,2 4,5</coordinates></LineString><MultiGeometry><Point><coordinates>7,8</coordinates></Point></MultiGeometry></MultiGeometry>')) AS several, ST_AsEWKT(ST_GeomFromKML('<MultiGeometry/>')) AS none;
+----
+points	one	several	none
+SRID=4326;MULTIPOINT(1 2,4 5)	SRID=4326;POINT(1 2)	SRID=4326;GEOMETRYCOLLECTION(MULTIPOINT(1 2,7 8),LINESTRING(1 2,4 5))	SRID=4326;GEOMETRYCOLLECTION EMPTY
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromKML('<Placemark><Point><coordinates>1,2</coordinates></Point></Placemark>');
+----
+db error: ERROR: invalid KML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromKML('<Placemark><Point><coordinates>1,2</coordinates></Point></Placemark>');
+----
+db error: ERROR: invalid KML: <Placemark> is not a geometry it can read
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromKML('<Point/>');
+----
+db error: ERROR: invalid KML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromKML('<Point/>');
+----
+db error: ERROR: invalid KML: a point has 0 positions
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromKML('<Point><coordinates>1,2 3,4</coordinates></Point>');
+----
+db error: ERROR: invalid KML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromKML('<Point><coordinates>1,2 3,4</coordinates></Point>');
+----
+db error: ERROR: invalid KML: a point has 2 positions
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromKML('<LineString><coordinates>1,2</coordinates></LineString>');
+----
+db error: ERROR: invalid KML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromKML('<LineString><coordinates>1,2</coordinates></LineString>');
+----
+db error: ERROR: invalid KML: a line has only one position
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromKML('<Point><coordinates>a,2</coordinates></Point>');
+----
+db error: ERROR: invalid KML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromKML('<Point><coordinates>a,2</coordinates></Point>');
+----
+db error: ERROR: invalid KML: "a,2" is not a number
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromKML('<Polygon/>');
+----
+db error: ERROR: invalid KML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromKML('<Polygon/>');
+----
+db error: ERROR: invalid KML: a polygon has 0 outer boundaries
+
+
+
+query
+SELECT shape, round, ST_AsText(ST_GeomFromGML(ST_AsGML(2, geom)), round) = ST_AsText(geom, round) AS gml_2, ST_AsText(ST_GeomFromGML(ST_AsGML(3, geom, 15, 4)), round) = ST_AsText(geom, round) AS gml_3, ST_AsText(ST_GeomFromKML(ST_AsKML(ST_SetSRID(geom, 4326))), round) = ST_AsText(geom, round) AS kml FROM (SELECT shape, 12 AS round, ST_Buffer(ST_MakePoint(shape / 3.0, 2), shape) AS geom FROM generate_series(1, 3) AS shape) s ORDER BY 1;
+----
+shape	round	gml_2	gml_3	kml
+1	12	t	t	t
+2	12	t	t	t
+3	12	t	t	t
+
+
+query
+SELECT ST_AsText(ST_GeomFromMARC21('<record xmlns="http://www.loc.gov/MARC21/slim"><leader>00000nz a2200000nc 4500</leader><controlfield tag="001">040277569</controlfield><datafield tag="034" ind1=" " ind2=" "><subfield code="d">W004.504289</subfield><subfield code="e">W004.504289</subfield><subfield code="f">N054.253312</subfield><subfield code="g">N054.253312</subfield></datafield></record>')) AS point, ST_AsText(ST_GeomFromMARC21('<record xmlns="http://www.loc.gov/MARC21/slim"><datafield tag="034" ind1="1" ind2=" "><subfield code="a">a</subfield><subfield code="b">50000</subfield><subfield code="d">E0130600</subfield><subfield code="e">+0133100</subfield><subfield code="f">N05239.5</subfield><subfield code="g">-052,25</subfield></datafield></record>')) AS box, ST_GeomFromMARC21('<record xmlns="http://www.loc.gov/MARC21/slim"></record>') AS none, ST_GeomFromMARC21(NULL) AS of_null;
+----
+point	box	none	of_null
+POINT(-4.504289 54.253312)	POLYGON((13.1 52.65833333333333,13.516666666666667 52.65833333333333,13.516666666666667 -52.25,13.1 -52.25,13.1 52.65833333333333))	NULL	NULL
+
+
+query
+SELECT ST_AsText(ST_GeomFromMARC21(ST_AsMARC21('SRID=4326;MULTIPOINT(1 2, 3.5 4)'::geometry))) AS points, ST_AsText(ST_GeomFromMARC21(ST_AsMARC21('SRID=4326;GEOMETRYCOLLECTION(POINT(1 2), LINESTRING(3 4, 5 6))'::geometry))) AS several, ST_AsText(ST_GeomFromMARC21(ST_AsMARC21('SRID=4326;MULTILINESTRING((1 2, 2 3), (3 4, 5 6))'::geometry))) AS boxes;
+----
+points	several	boxes
+MULTIPOINT((1 2),(3.5 4))	GEOMETRYCOLLECTION(POINT(1 2),POLYGON((3 6,5 6,5 4,3 4,3 6)))	MULTIPOLYGON(((1 3,2 3,2 2,1 2,1 3)),((3 6,5 6,5 4,3 4,3 6)))
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromMARC21('<r/>');
+----
+db error: ERROR: invalid MARC21/XML document. Root element <record> expected but <r> found.
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromMARC21('<r/>');
+----
+db error: ERROR: invalid MARC21/XML: the root is <r>, not <record>
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromMARC21('nonsense');
+----
+db error: ERROR: invalid MARC21/XML document.
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromMARC21('nonsense');
+----
+db error: ERROR: invalid MARC21/XML: not an XML document
+DETAIL: line 1: Start tag expected, '<' not found
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromMARC21('<record><datafield tag="034"><subfield code="d">W4.5</subfield><subfield code="e">W004.5</subfield><subfield code="f">N054</subfield><subfield code="g">N054</subfield></datafield></record>');
+----
+db error: ERROR: parse error - invalid literal at 034$d: "W4.5"
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromMARC21('<record><datafield tag="034"><subfield code="d">W4.5</subfield><subfield code="e">W004.5</subfield><subfield code="f">N054</subfield><subfield code="g">N054</subfield></datafield></record>');
+----
+db error: ERROR: invalid MARC21/XML: "W4.5" is not a coordinate of the field 034
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromMARC21('<record><datafield tag="034"><subfield code="d">W004.5</subfield><subfield code="e">W004.5</subfield><subfield code="f">N054</subfield></datafield></record>');
+----
+db error: ERROR: parse error - the Coded Cartographic Mathematical Data (datafield:034) in the given MARC21/XML is incomplete. Coordinates for subfields "$d","$e","$f" and "$g" are expected.
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromMARC21('<record><datafield tag="034"><subfield code="d">W004.5</subfield><subfield code="e">W004.5</subfield><subfield code="f">N054</subfield></datafield></record>');
+----
+db error: ERROR: invalid MARC21/XML: the field 034 needs all of its subfields d, e, f and g
+
+
+
+# A ring of KML that isn't closed is closed.
+query
+SELECT ST_AsText(ST_GeomFromKML('<Polygon><outerBoundaryIs><LinearRing><coordinates>0,0 9,0 9,9 0,9</coordinates></LinearRing></outerBoundaryIs><innerBoundaryIs><LinearRing><coordinates>1,1 2,1 2,2 1,2</coordinates></LinearRing></innerBoundaryIs></Polygon>')) AS flat, ST_AsText(ST_GeomFromKML('<Polygon><outerBoundaryIs><LinearRing><coordinates>0,0,1 9,0,1 9,9,1 0,0,5</coordinates></LinearRing></outerBoundaryIs></Polygon>')) AS with_heights;
+----
+flat	with_heights
+POLYGON((0 0,9 0,9 9,0 9,0 0),(1 1,2 1,2 2,1 2,1 1))	POLYGON Z ((0 0 1,9 0 1,9 9 1,0 0 5,0 0 1))
+
+
+query
+SELECT ST_AsText(ST_GeomFromGML('<gml:Point><gml:coord><gml:X>1</gml:X><gml:Y>2</gml:Y><gml:Z>3</gml:Z></gml:coord></gml:Point>')) AS coord, ST_AsText(ST_GeomFromGML('<gml:Point><gml:coordinates cs=";" ts="|" decimal=",">1,5;2,5</gml:coordinates></gml:Point>')) AS other_separators, ST_AsText(ST_GeomFromGML('<gml:Point><gml:pos><![CDATA[1 2]]></gml:pos></gml:Point>')) AS cdata, ST_AsText(ST_GeomFromGML('<gml:Point><gml:pos>1<!-- one --> 2</gml:pos></gml:Point>')) AS comment, ST_AsText(ST_GeomFromGML('<gml:LineString></gml:LineString>')) AS nothing;
+----
+coord	other_separators	cdata	comment	nothing
+POINT Z (1 2 3)	POINT(1.5 2.5)	POINT(1 2)	POINT(1 2)	LINESTRING EMPTY
+
+
+# ST_AsKML writes empty members, and they can be read again. PostGIS loses the whole shape or refuses it.
+onlyif postgres
+query
+SELECT ST_AsText(ST_GeomFromKML(ST_AsKML('SRID=4326;MULTIPOLYGON(EMPTY, ((0 0, 1 0, 1 1, 0 0)))'::geometry))) AS polygons;
+----
+polygons
+GEOMETRYCOLLECTION Z EMPTY
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_GeomFromKML(ST_AsKML('SRID=4326;MULTIPOLYGON(EMPTY, ((0 0, 1 0, 1 1, 0 0)))'::geometry))) AS polygons;
+----
+polygons
+MULTIPOLYGON(EMPTY,((0 0,1 0,1 1,0 0)))
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_GeomFromKML(ST_AsKML('SRID=4326;MULTILINESTRING(EMPTY, (0 0, 1 0))'::geometry))) AS lines, ST_AsText(ST_GeomFromKML(ST_AsKML('SRID=4326;MULTIPOINT(EMPTY, 1 1)'::geometry))) AS points;
+----
+lines	points
+MULTILINESTRING(EMPTY,(0 0,1 0))	MULTIPOINT(EMPTY,(1 1))
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromKML('<MultiGeometry><Polygon><innerBoundaryIs><LinearRing><coordinates>0,0 1,0 1,1 0,0</coordinates></LinearRing></innerBoundaryIs></Polygon></MultiGeometry>');
+----
+db error: ERROR: invalid KML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromKML('<MultiGeometry><Polygon><innerBoundaryIs><LinearRing><coordinates>0,0 1,0 1,1 0,0</coordinates></LinearRing></innerBoundaryIs></Polygon></MultiGeometry>');
+----
+db error: ERROR: invalid KML: a polygon has 0 outer boundaries
+
+
+
+# A member may be a link to a shape of the document. PostGIS takes only links that stand in place of the shape itself.
+query
+SELECT ST_AsText(ST_GeomFromGML('<gml:MultiPoint xmlns:gml="http://www.opengis.net/gml" xmlns:xlink="http://www.w3.org/1999/xlink"><gml:pointMember><gml:Point gml:id="p1"><gml:pos>1 2</gml:pos></gml:Point></gml:pointMember><gml:pointMember><gml:Point xlink:type="simple" xlink:href="#p1"/></gml:pointMember></gml:MultiPoint>')) AS shape;
+----
+shape
+MULTIPOINT((1 2),(1 2))
+
+
+onlyif postgres
+query
+SELECT ST_AsText(ST_GeomFromGML('<gml:MultiCurve xmlns:gml="http://www.opengis.net/gml" xmlns:xlink="http://www.w3.org/1999/xlink"><gml:curveMember><gml:LineString gml:id="l1"><gml:posList>1 2 3 4</gml:posList></gml:LineString></gml:curveMember><gml:curveMember xlink:type="simple" xlink:href="#l1"/></gml:MultiCurve>')) AS member;
+----
+member
+MULTILINESTRING((1 2,3 4))
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_GeomFromGML('<gml:MultiCurve xmlns:gml="http://www.opengis.net/gml" xmlns:xlink="http://www.w3.org/1999/xlink"><gml:curveMember><gml:LineString gml:id="l1"><gml:posList>1 2 3 4</gml:posList></gml:LineString></gml:curveMember><gml:curveMember xlink:type="simple" xlink:href="#l1"/></gml:MultiCurve>')) AS member;
+----
+member
+MULTILINESTRING((1 2,3 4),(1 2,3 4))
+
+
+# Numbers that are no coordinates.
+query
+SELECT ST_AsText(ST_GeomFromGML('<gml:Point xmlns:gml="http://www.opengis.net/gml"><gml:coord><gml:X>1</gml:X><gml:Y>2</gml:Y></gml:coord></gml:Point>')) AS coord;
+----
+coord
+POINT(1 2)
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:LineString><gml:posList srsDimension="4">1 2 3 4 5 6 7 8</gml:posList></gml:LineString>');
+----
+db error: ERROR: invalid GML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:LineString><gml:posList srsDimension="4">1 2 3 4 5 6 7 8</gml:posList></gml:LineString>');
+----
+db error: ERROR: invalid GML: a position of 4 numbers
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:LineString><gml:posList>1,2 3,4</gml:posList></gml:LineString>');
+----
+db error: ERROR: invalid GML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:LineString><gml:posList>1,2 3,4</gml:posList></gml:LineString>');
+----
+db error: ERROR: invalid GML: "," follows a number
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Point><gml:coord><gml:X>1x</gml:X><gml:Y>2</gml:Y></gml:coord></gml:Point>');
+----
+db error: ERROR: invalid GML representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Point><gml:coord><gml:X>1x</gml:X><gml:Y>2</gml:Y></gml:coord></gml:Point>');
+----
+db error: ERROR: invalid GML: "1x" is not a number
+
+
+
+# A field 034 without coordinates gives no shape, and one with other letters is an error.
+query
+SELECT ST_AsText(ST_GeomFromMARC21('<record xmlns="http://www.loc.gov/MARC21/slim"><leader>00000cz a2200000nz 4500</leader><datafield tag="034" ind1="0" ind2=" "><subfield code="a">a</subfield></datafield></record>')) AS no_coordinates, ST_AsText(ST_GeomFromMARC21('<record xmlns="http://www.loc.gov/MARC21/slim"><leader>00000cz a2200000nz 4500</leader><datafield tag="034" ind1="0" ind2=" "><subfield code="a">a</subfield></datafield><datafield tag="034" ind1="0" ind2=" "><subfield code="d">W0163000</subfield><subfield code="e">W0163000</subfield><subfield code="f">N0484500</subfield><subfield code="g">N0484500</subfield></datafield></record>')) AS in_the_second;
+----
+no_coordinates	in_the_second
+NULL	POINT(-16.5 48.75)
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromMARC21('<record xmlns="http://www.loc.gov/MARC21/slim"><leader>00000cz a2200000nz 4500</leader><datafield tag="034" ind1="0" ind2=" "><subfield code="d">X0163000</subfield><subfield code="e">W0163000</subfield><subfield code="f">N0484500</subfield><subfield code="g">N0484500</subfield></datafield></record>');
+----
+db error: ERROR: parse error - invalid literal at 034$d: "X0163000"
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromMARC21('<record xmlns="http://www.loc.gov/MARC21/slim"><leader>00000cz a2200000nz 4500</leader><datafield tag="034" ind1="0" ind2=" "><subfield code="d">X0163000</subfield><subfield code="e">W0163000</subfield><subfield code="f">N0484500</subfield><subfield code="g">N0484500</subfield></datafield></record>');
+----
+db error: ERROR: invalid MARC21/XML: "X0163000" is not a coordinate of the field 034
+
+
+
+# A name of a system that leaves out its number.
+onlyif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Point srsName="urn:ogc:def:crs:EPSG"><gml:pos>1 2</gml:pos></gml:Point>');
+----
+db error: ERROR: unknown spatial reference system
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGML('<gml:Point srsName="urn:ogc:def:crs:EPSG"><gml:pos>1 2</gml:pos></gml:Point>');
+----
+db error: ERROR: invalid GML: "urn:ogc:def:crs:EPSG" is not a coordinate system it knows

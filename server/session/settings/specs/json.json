@@ -1,10 +1,10 @@
 [
   {
     "name": "json_geometry_format",
-    "description": "How GEOMETRY values are written to JSON: 'wkt' for Well-Known Text, or 'geojson' for GeoJSON geometry objects. COPY ... TO ... (FORMAT GEOJSON) always writes GeoJSON regardless of this setting.",
+    "description": "How GEOMETRY and GEOGRAPHY values are written to JSON: 'geojson' as GeoJSON geometry objects, or 'wkt' as strings with their Well-Known Text. COPY ... TO ... (FORMAT GEOJSON) always writes GeoJSON.",
     "type": "VARCHAR",
     "default_scope": "local",
-    "default_value": "wkt",
+    "default_value": "geojson",
     "on_callbacks": [
       "set"
     ],

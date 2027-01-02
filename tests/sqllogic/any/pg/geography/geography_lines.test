@@ -1,0 +1,84 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE TABLE gl_lines (id INTEGER, line GEOGRAPHY);
+
+
+statement ok
+INSERT INTO gl_lines VALUES (1, 'LINESTRING(0 0, 10 45)'), (2, 'LINESTRING(0 0, 10 45, 20 0)'), (3, 'LINESTRING(170 10, -170 10)'), (4, 'LINESTRING EMPTY'), (5, NULL);
+
+
+query
+SELECT id, ST_AsText(ST_LineInterpolatePoint(line, 0.3), 7) AS on_ellipsoid, ST_AsText(ST_LineInterpolatePoint(line, 0.3, false), 7) AS on_sphere, ST_AsText(ST_LineInterpolatePoints(line, 0.4), 7) AS several FROM gl_lines WHERE id <> 4 ORDER BY id;
+----
+id	on_ellipsoid	on_sphere	several
+1	POINT(2.4014646 13.5750417)	POINT(2.398948 13.5524216)	MULTIPOINT((3.2503218 18.0932402),(7.2689769 36.0862413))
+2	POINT(5.0976957 27.1097276)	POINT(5.0934552 27.079145)	MULTIPOINT((7.2689769 36.0862413),(16.7496782 18.0932402))
+3	POINT(175.998947 10.1276925)	POINT(175.9989472 10.1268538)	MULTIPOINT((177.9993978 10.1459818),(-173.9987982 10.0972368))
+5	NULL	NULL	NULL
+
+
+onlyif postgres
+query
+SELECT ST_AsText(ST_LineInterpolatePoint(line, 0.3)) AS of_empty FROM gl_lines WHERE id = 4;
+----
+of_empty
+NULL
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_LineInterpolatePoint(line, 0.3)) AS of_empty FROM gl_lines WHERE id = 4;
+----
+of_empty
+POINT EMPTY
+
+
+query
+SELECT id, ST_AsText(ST_LineSubstring(line, 0.2, 0.7), 7) AS middle FROM gl_lines WHERE id < 4 ORDER BY id;
+----
+id	middle
+1	LINESTRING(1.5842112 9.0524318,6.1311602 31.6041622)
+2	LINESTRING(3.2503218 18.0932402,10 45,14.9023043 27.1097276)
+3	LINESTRING(173.9987982 10.0972368,-175.998947 10.1276925)
+
+
+query
+SELECT round(ST_LineLocatePoint('LINESTRING(0 0, 10 45, 20 0)'::geography, 'POINT(15 10)'::geography)::numeric, 7)::float8 AS part;
+----
+part
+0.8833062
+
+
+query
+SELECT ST_AsText(ST_Segmentize('LINESTRING(0 0, 1 0)'::geography, 40000), 7) AS equator, ST_AsText(ST_Segmentize('LINESTRING(0 0, 90 45)'::geography, 4000000), 7) AS great_circle, ST_AsText(ST_Segmentize('LINESTRING(0 0, 1 0)'::geography, 400000), 7) AS short_enough;
+----
+equator	great_circle	short_enough
+LINESTRING(0 0,0.25 0,0.5 0,0.75 0,1 0)	LINESTRING(0 0,16.3249499 15.6998574,35.2643897 30,59.6388066 40.7894709,90 45)	LINESTRING(0 0,1 0)
+
+
+onlyif postgres
+statement error
+SELECT ST_LineInterpolatePoint('LINESTRING(0 0, 1 1)'::geography, 1.5);
+----
+db error: ERROR: geography_line_interpolate_point: second arg is not within [0,1]
+
+
+
+skipif postgres
+statement error
+SELECT ST_LineInterpolatePoint('LINESTRING(0 0, 1 1)'::geography, 1.5);
+----
+db error: ERROR: ST_LineInterpolatePoint takes a fraction from 0 to 1, not 1.5
+
+
+
+# At its ends and at a vertex, a place on a line is the vertex itself.
+query
+SELECT ST_AsText(ST_LineInterpolatePoint('LINESTRING(0 0, 10 0, 10 10)'::geography, 0)) AS first, ST_AsText(ST_LineInterpolatePoint('LINESTRING(0 0, 10 0, 10 10)'::geography, 1)) AS last, ST_AsText(ST_LineInterpolatePoint('LINESTRING(0 0, 10 0, 10 0, 20 0)'::geography, 0.5), 9) AS middle, ST_AsText(ST_LineSubstring('LINESTRING(0 0, 10 0, 20 0)'::geography, 0.5, 1), 9) AS rest;
+----
+first	last	middle	rest
+POINT(0 0)	POINT(10 10)	POINT(10 0)	LINESTRING(10 0,20 0)

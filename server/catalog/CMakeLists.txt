@@ -105,7 +105,10 @@ target_sources(
         sdb/tables/merges_history.cpp
         sdb/tables/metrics.cpp
         sdb/tables/progress.cpp
+        sdb/views/geography_columns.cpp
+        sdb/views/geometry_columns.cpp
         sdb/views/pg_stat_progress_create_table_as.cpp
+        sdb/views/spatial_ref_sys.cpp
         search_path.cpp
         secret/secret.cpp
         sequence.cpp
@@ -143,7 +146,6 @@ target_sources(
         tokenizer/config.cpp
         tokenizer/features.cpp
         tokenizer/filter_tokens_tokenizer.cpp
-        tokenizer/geo_options.cpp
         tokenizer/option_help.cpp
         tokenizer/options.cpp
         tokenizer/pool.cpp
@@ -168,6 +170,7 @@ sdb_unity_sources(
     sereneserver
     catalog_sdb_functions
     sdb/functions/columns.cpp
+    sdb/functions/coordinate_systems.cpp
     sdb/functions/databases.cpp
     sdb/functions/instance.cpp
     sdb/functions/logs.cpp

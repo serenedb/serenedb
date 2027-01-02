@@ -1,0 +1,251 @@
+# Distances of very small and very large coordinates, of shapes that touch, and of
+# shapes with unknown corners: the same number whichever way they are asked for.
+
+statement ok
+SET threads = 1;
+
+# --- A distance close to zero ---
+
+query
+SELECT ST_DWithin('POINT(5 5)', 'LINESTRING(0 0, 1 0)', 1e-170) AS beside, ST_DWithin('POINT(5 5)', 'POINT(0 0)', 1e-170) AS points,
+       ST_DWithin('LINESTRING(0 0, 1 0)', 'LINESTRING(1 0, 2 0)', 1e-170) AS touching, ST_DWithin('POINT(1 0)', 'LINESTRING(1 0, 2 0)', 1e-170) AS at_the_end,
+       ST_DWithin('LINESTRING(0 0, 1 0)', 'LINESTRING(0 5, 1 5)', 1e-170) AS lines;
+----
+beside	points	touching	at_the_end	lines
+f	f	t	t	f
+
+# --- Coordinates whose squares are no numbers anymore ---
+
+query
+SELECT ST_Distance('POINT(0 0)', 'POINT(1e200 0)') AS points, ST_Distance('POINT(5e99 1e99)', 'LINESTRING(0 0, 1e100 0)') AS point_and_line,
+       ST_Distance('LINESTRING(0 1e200, 1e200 1e200)', 'LINESTRING(0 0, 1e200 0)') AS lines, ST_Distance('LINESTRING(0 0, 1e-200 0)', 'LINESTRING(0 3e-200, 1e-200 3e-200)') AS small_lines,
+       ST_Distance('POINT(0 0)', 'POINT(1e-200 0)') AS small_points;
+----
+points	point_and_line	lines	small_lines	small_points
+1e+200	1e+99	1e+200	3e-200	1e-200
+
+query
+SELECT ST_DWithin('POINT(0 0)', 'POINT(1e200 0)', 1e201) AS within, ST_DWithin('POINT(0 0)', 'POINT(1e200 0)', 9e199) AS not_within,
+       ST_DWithin('LINESTRING(0 1e200, 1e200 1e200)', 'LINESTRING(0 0, 1e200 0)', 1e200) AS lines, ST_DWithin('LINESTRING(0 1e200, 1e200 1e200)', 'LINESTRING(0 0, 1e200 0)', 9e199) AS lines_not,
+       ST_MaxDistance('POINT(0 0)', 'MULTIPOINT(1e200 0, 3e200 0, 2e200 0)') AS farthest, ST_LineLocatePoint('LINESTRING(0 0, 1e200 0)', 'POINT(25e198 1)') AS part;
+----
+within	not_within	lines	lines_not	farthest	part
+t	f	t	f	3e+200	0.25
+
+# --- Huge corners beside ordinary ones ---
+
+query
+SELECT ST_Distance(line, 'POINT(5 3)') AS from_line, ST_Distance('POINT(5 3)', ST_Reverse(line)) AS reversed, ST_Distance(line, 'LINESTRING(5 3, 9 4)') AS lines, ST_DWithin(line, 'POINT(5 3)', 2) AS not_within, ST_DWithin(line, 'POINT(5 3)', 3) AS within,
+       ST_AsText(ST_ClosestPoint(line, 'POINT(5 3)')) AS nearest, ST_MaxDistance(line, 'POINT(5 3)') AS farthest
+FROM (SELECT 'LINESTRING(0 0, 1e200 0)'::GEOMETRY AS line);
+----
+from_line	reversed	lines	not_within	within	nearest	farthest
+3	3	3	f	t	POINT(5 0)	1e+200
+
+query
+SELECT ST_Distance(area, 'POINT(-36 83)') AS beside, ST_Distance(area, 'LINESTRING(-36 83, -40 83)') AS line_beside, ST_Distance(area, 'POINT(5 5)') AS inside, ST_Distance(area, 'LINESTRING(-36 83, 5 83)') AS crossing
+FROM (SELECT 'POLYGON((-1 -9, 1e200 -9, 1e200 1e200, -1 1e200, -1 -9))'::GEOMETRY AS area);
+----
+beside	line_beside	inside	crossing
+35	35	0	0
+
+query
+SELECT ST_Distance('POINT(1e200 1e200)', line) AS far_point, ST_Distance(line, 'POINT(1e200 1e200)') AS swapped, ST_MaxDistance('LINESTRING(1e200 0, 1e200 3)', 'POINT(1e200 -1)') AS farthest, ST_Distance('LINESTRING(1e200 0, 1e200 3)', 'POINT(1e200 -1)') AS nearest,
+       ST_Distance('LINESTRING(1 3e-200, 2 3e-200)', 'POINT(1 1e-200)') AS tiny_gap
+FROM (SELECT 'LINESTRING(-49 -281, 951 719)'::GEOMETRY AS line);
+----
+far_point	swapped	farthest	nearest	tiny_gap
+1.414213562373095e+200	1.414213562373095e+200	4	1	2e-200
+
+query
+SELECT ST_Distance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))') AS distance, shape <#> 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))'::GEOMETRY AS of_boxes, ST_HausdorffDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))') AS hausdorff, ST_FrechetDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))') AS frechet
+FROM (VALUES (1, 'LINESTRING(0 0, 1e200 0)'::GEOMETRY), (2, 'POINT(3e200 4e200)')) shapes(id, shape) ORDER BY id;
+----
+distance	of_boxes	hausdorff	frechet
+93.03762679690406	93.03762679690406	1e+200	1e+200
+4.9999999999999995e+200	4.9999999999999995e+200	4.9999999999999995e+200	4.9999999999999995e+200
+
+# --- What statistics promise about a distance, the function keeps ---
+
+statement ok
+CREATE TABLE far_shapes AS SELECT * FROM (VALUES (1, 'POINT(1e200 1e200)'::GEOMETRY), (2, 'LINESTRING(0 0, 1e200 1e200)'), (3, 'POINT Z (1e200 1e200 5)'), (4, 'POINT(1.7e308 -1.7e308)'), (5, 'POINT(3 3)'), (6, ST_Point('infinity', 1)), (7, 'POINT EMPTY'), (8, NULL)) shapes(id, shape);
+
+control substitution on
+
+foreach one 1 2 3 4 5 6 7 8
+
+statement ok
+CREATE TABLE far_shape_${one} AS SELECT shape FROM far_shapes, range(3) WHERE id = ${one};
+
+statement ok
+CREATE TABLE its_distances_${one} AS SELECT ST_Distance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))') AS near, shape <#> 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))'::GEOMETRY AS of_boxes, ST_MaxDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))') AS farthest, ST_HausdorffDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))') AS hausdorff, ST_FrechetDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))') AS frechet, ST_3DDistance(shape, 'POINT Z (-124 40 7)') AS in_space FROM far_shape_${one};
+
+query
+SELECT ROW(count(*) FILTER (WHERE near > 5), count(*) FILTER (WHERE near <= 1e250)) = (SELECT ROW((SELECT count(*) FROM far_shape_${one} WHERE (ST_Distance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))')) > 5), (SELECT count(*) FROM far_shape_${one} WHERE (ST_Distance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))')) <= 1e250))) AS near,
+       ROW(count(*) FILTER (WHERE of_boxes > 5), count(*) FILTER (WHERE of_boxes <= 1e250)) = (SELECT ROW((SELECT count(*) FROM far_shape_${one} WHERE (shape <#> 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))'::GEOMETRY) > 5), (SELECT count(*) FROM far_shape_${one} WHERE (shape <#> 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))'::GEOMETRY) <= 1e250))) AS of_boxes,
+       ROW(count(*) FILTER (WHERE farthest > 5), count(*) FILTER (WHERE farthest <= 1e250)) = (SELECT ROW((SELECT count(*) FROM far_shape_${one} WHERE (ST_MaxDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))')) > 5), (SELECT count(*) FROM far_shape_${one} WHERE (ST_MaxDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))')) <= 1e250))) AS farthest,
+       ROW(count(*) FILTER (WHERE hausdorff > 5), count(*) FILTER (WHERE hausdorff <= 1e250)) = (SELECT ROW((SELECT count(*) FROM far_shape_${one} WHERE (ST_HausdorffDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))')) > 5), (SELECT count(*) FROM far_shape_${one} WHERE (ST_HausdorffDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))')) <= 1e250))) AS hausdorff,
+       ROW(count(*) FILTER (WHERE frechet > 5), count(*) FILTER (WHERE frechet <= 1e250)) = (SELECT ROW((SELECT count(*) FROM far_shape_${one} WHERE (ST_FrechetDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))')) > 5), (SELECT count(*) FROM far_shape_${one} WHERE (ST_FrechetDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))')) <= 1e250))) AS frechet,
+       ROW(count(*) FILTER (WHERE in_space > 5), count(*) FILTER (WHERE in_space <= 1e250)) = (SELECT ROW((SELECT count(*) FROM far_shape_${one} WHERE (ST_3DDistance(shape, 'POINT Z (-124 40 7)')) > 5), (SELECT count(*) FROM far_shape_${one} WHERE (ST_3DDistance(shape, 'POINT Z (-124 40 7)')) <= 1e250))) AS in_space
+FROM its_distances_${one};
+----
+near	of_boxes	farthest	hausdorff	frechet	in_space
+t	t	t	t	t	t
+
+statement ok
+DROP TABLE its_distances_${one};
+
+statement ok
+DROP TABLE far_shape_${one};
+
+endloop
+
+control substitution off
+
+# --- The order of two shapes makes no difference ---
+
+query
+SELECT ST_Distance(a, b) = ST_Distance(b, a) AS same, ST_DWithin(b, a, ST_Distance(a, b)) AS within
+FROM (SELECT 'LINESTRING(-1.45958961899062 49.15366805736926,-1.51324085143631 42.31516960172011)'::GEOMETRY AS a, 'LINESTRING(0.498110430512397 49.2313128680828,0.445805679958012 42.564439814395655)'::GEOMETRY AS b);
+----
+same	within
+t	t
+
+statement ok
+SELECT setseed(0.25);
+
+statement ok
+CREATE TABLE parallel_edges AS
+SELECT ST_MakeLine(ST_Point(x, y), ST_Point(x + dx, y + dy)) AS a, ST_MakeLine(ST_Point(x + gap, y + up), ST_Point(x + gap + part * dx, y + up + part * dy)) AS b
+FROM (SELECT random() * 10 AS x, random() * 50 AS y, random() - 0.5 AS dx, random() * 9 AS dy, 1 + random() AS gap, random() AS up, random() AS part FROM range(20000));
+
+query
+SELECT count(*) FILTER (WHERE ST_Distance(a, b) <> ST_Distance(b, a)) AS differ, count(*) FILTER (WHERE NOT ST_DWithin(b, a, ST_Distance(a, b))) AS not_within FROM parallel_edges;
+----
+differ	not_within
+0	0
+
+# --- Corners without a number are left out ---
+
+query
+SELECT ST_Distance(area, 'LINESTRING(nan nan, 5 5, 6 6)') AS first_unknown, ST_DWithin(area, 'LINESTRING(nan nan, 5 5, 6 6)', 1) AS within, ST_Intersects(area, 'LINESTRING(nan nan, 5 5, 6 6)') AS meet,
+       ST_Contains(area, 'LINESTRING(5 5, 6 6, nan nan)') AS holds, ST_Contains(area, 'MULTIPOINT(5 5, nan 2)') AS holds_points
+FROM (SELECT 'POLYGON((0 0,10 0,10 10,0 10,0 0))'::GEOMETRY AS area);
+----
+first_unknown	within	meet	holds	holds_points
+0	t	t	t	t
+
+query
+SELECT ring, ST_Distance(area, 'POINT(5 5)') AS distance, ST_Intersects(area, 'POINT(5 5)') AS meet, ST_Intersects(area, 'LINESTRING(5 5, 6 6)') AS meets_line, ST_Distance(area, 'POINT(13 5)') AS beside, ST_Relate(area, 'POLYGON((0 0,10 0,10 10,0 10,0 0))') AS relation
+FROM (VALUES (1, 'POLYGON((nan nan, 0 0, 10 0, 10 10, 0 10, nan nan))'::GEOMETRY), (2, 'POLYGON((0 0, nan nan, 10 0, 10 10, 0 10, 0 0))'), (3, 'POLYGON((0 0, 10 0, nan 3, 10 10, 0 10, 0 0))'), (4, 'POLYGON((0 0, 10 0, 10 10, 0 10, 3 nan, 0 0))')) rings(ring, area)
+ORDER BY ring;
+----
+ring	distance	meet	meets_line	beside	relation
+1	0	t	t	3	2FFF1FFF2
+2	0	t	t	3	2FFF1FFF2
+3	0	t	t	3	2FFF1FFF2
+4	0	t	t	3	2FFF1FFF2
+
+query
+SELECT ST_Distance(a, b) AS distance, ST_DWithin(a, b, 0) AS within, ST_Intersects(a, b) AS meet, ST_Disjoint(a, b) AS apart, ST_Relate(a, b) AS relation
+FROM (SELECT 'LINESTRING(0 0, 1 1, 5 5, nan nan)'::GEOMETRY AS a, 'LINESTRING(0 1, 1 0)'::GEOMETRY AS b);
+----
+distance	within	meet	apart	relation
+0	t	t	f	0F1FF0102
+
+query
+SELECT ST_Distance('LINESTRING(0 0, nan nan, 10 0)', 'POINT(5 0)') AS in_the_gap, ST_Intersects('LINESTRING(0 0, nan nan, 10 0)', 'POINT(5 0)') AS meets_gap, ST_IsValidReason('LINESTRING(0 0, nan 3, 10 0)') AS reason;
+----
+in_the_gap	meets_gap	reason
+5	f	Invalid Coordinate[nan 3]
+
+# --- Lines in space that end in the same place ---
+
+statement ok
+CREATE TABLE in_space AS
+SELECT ST_MakeLine(ST_MakePoint(random(), random(), random()), shared) AS a, ST_MakeLine(ST_MakePoint(random(), random(), random()), shared) AS b
+FROM (SELECT ST_MakePoint(random(), random(), random()) AS shared FROM range(5000));
+
+query
+SELECT count(*) FILTER (WHERE ST_3DDistance(a, b) <> 0) AS apart, count(*) FILTER (WHERE NOT ST_3DIntersects(a, b)) AS not_met, count(*) FILTER (WHERE ST_3DDistance(a, ST_Reverse(b)) <> 0) AS reversed FROM in_space;
+----
+apart	not_met	reversed
+0	0	0
+
+query
+SELECT ST_3DDistance('LINESTRING Z(0 0 0, 10 0 0)', 'LINESTRING Z(5 -5 3, 5 5 3)') AS across, ST_3DDistance('LINESTRING Z(0 0 0, 10 0 0)', 'LINESTRING Z(0 0 2, 10 0 2)') AS beside, ST_3DDistance('LINESTRING Z(0 0 0, 10 0 0)', 'LINESTRING Z(12 0 0, 20 0 0)') AS behind,
+       ST_3DDistance('POINT Z(1 2 3)', 'LINESTRING Z(nan 0 0, 1 2 5, 1 2 9)') AS unknown_corner, 'LINESTRING ZM(0 0 0 0, 10 0 0 0)'::GEOMETRY <<->> 'LINESTRING ZM(5 -5 3 4, 5 5 3 4)'::GEOMETRY AS with_m;
+----
+across	beside	behind	unknown_corner	with_m
+3	2	2	2	5
+
+# --- Long shapes, through a tree, and the same corner by corner ---
+
+statement ok
+CREATE TABLE coils AS
+SELECT ST_MakeLine(list(ST_MakePoint(cos(i * 0.01) * (1 + i * 0.001), sin(i * 0.01) * (1 + i * 0.001), i * 0.002) ORDER BY i)) AS a,
+       ST_MakeLine(list(ST_MakePoint(9 + cos(i * 0.02) * (1 + i * 0.0005), 1 + sin(i * 0.02) * 2, 3 - i * 0.001) ORDER BY i)) AS b
+FROM range(3000) t(i);
+
+statement ok
+CREATE TABLE corners AS
+SELECT 'a' AS line, (ST_DumpPoints(a)).geom AS geom FROM coils UNION ALL SELECT 'b', (ST_DumpPoints(b)).geom FROM coils;
+
+statement ok
+CREATE TABLE edges AS
+SELECT 'a' AS line, (ST_DumpSegments(a)).geom AS geom FROM coils UNION ALL SELECT 'b', (ST_DumpSegments(b)).geom FROM coils;
+
+query
+SELECT ST_MaxDistance(a, b) = farthest AS farthest, ST_3DMaxDistance(a, b) = farthest_in_space AS farthest_in_space, abs(ST_Length(ST_LongestLine(a, b)) - farthest) < 1e-12 AS longest_line
+FROM coils, (SELECT max(ST_Distance(l.geom, r.geom)) AS farthest, max(ST_3DDistance(l.geom, r.geom)) AS farthest_in_space FROM corners l, corners r WHERE l.line = 'a' AND r.line = 'b');
+----
+farthest	farthest_in_space	longest_line
+t	t	t
+
+query
+SELECT ST_MaxDistance(a, a) = (SELECT max(ST_Distance(l.geom, r.geom)) FROM corners l, corners r WHERE l.line = 'a' AND r.line = 'a') AS own_width FROM coils;
+----
+own_width
+t
+
+query
+SELECT ST_3DDistance(a, b) = nearest AS nearest_in_space, ST_3DDWithin(a, b, nearest) AS within, ST_3DDWithin(a, b, nearest * 0.999) AS nearer
+FROM coils, (SELECT min(ST_3DDistance(l.geom, r.geom)) AS nearest FROM edges l, edges r WHERE l.line = 'a' AND r.line = 'b' AND ST_DWithin(l.geom, r.geom, 7));
+----
+nearest_in_space	within	nearer
+t	t	f
+
+# --- Clusters join what is exactly the distance apart, and nothing farther ---
+
+query
+SELECT ST_DWithin(a, b, ST_Distance(a, b)) AS within, len(ST_ClusterWithin([a, b], ST_Distance(a, b))) AS clusters, len(ST_ClusterWithin([a, b], ST_Distance(a, b) * 0.999)) AS nearer
+FROM (VALUES ('POINT(0 0)'::GEOMETRY, 'POINT(2 3)'::GEOMETRY)) pairs(a, b);
+----
+within	clusters	nearer
+t	1	2
+
+query
+SELECT kind, count(DISTINCT cluster) AS clusters, count(DISTINCT dense) AS dense
+FROM (SELECT kind, ST_ClusterWithinWin(geom, 3.605551275463989) OVER (PARTITION BY kind) AS cluster, ST_ClusterDBSCAN(geom, 3.605551275463989, 2) OVER (PARTITION BY kind) AS dense
+      FROM (VALUES ('points', 'POINT(0 0)'::GEOMETRY), ('points', 'POINT(2 3)'), ('lines', 'LINESTRING(0 0, -1 0)'), ('lines', 'LINESTRING(2 3, 9 9)')) shapes(kind, geom))
+GROUP BY kind ORDER BY kind;
+----
+kind	clusters	dense
+lines	1	1
+points	1	1
+
+query
+SELECT count(DISTINCT cluster) AS clusters, bool_and(NOT ST_DWithin('POINT(0.528999240079429 0.528999240079429)', 'POINT(0.5289999473025091 0.5289999473025091)', 1.00008e-06)) AS apart
+FROM (SELECT ST_ClusterWithinWin(geom, 1.00008e-06) OVER () AS cluster FROM (VALUES ('POINT(-1000000 -1000000)'::GEOMETRY), ('POINT(0.528999240079429 0.528999240079429)'), ('POINT(0.5289999473025091 0.5289999473025091)')) points(geom));
+----
+clusters	apart
+3	t
+
+# --- A distance on the globe whose two ends are almost equally near ---
+
+query
+SELECT ST_Distance('LINESTRING(-131.12810000000002 -77.059,-130.24824662085538 -76.61907331042768)'::GEOGRAPHY, 'POINT(174.155323 -39.380264)'::GEOGRAPHY)
+     = ST_Distance('POINT(174.155323 -39.380264)'::GEOGRAPHY, 'LINESTRING(-131.12810000000002 -77.059,-130.24824662085538 -76.61907331042768)'::GEOGRAPHY) AS both_ways;
+----
+both_ways
+t

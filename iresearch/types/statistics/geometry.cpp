@@ -14,6 +14,7 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -26,26 +27,9 @@ std::vector<std::string> GeometryTypeSet::ToString(bool snake_case) const {
   for (auto d = 0; d < VERT_TYPES; d++) {
     for (auto i = 0; i < PART_TYPES; i++) {
       if (sets[d] & (1 << i)) {
-        const auto part_name = [&] -> std::string_view {
-          switch (i) {
-            case 1:
-              return snake_case ? "point" : "Point";
-            case 2:
-              return snake_case ? "linestring" : "LineString";
-            case 3:
-              return snake_case ? "polygon" : "Polygon";
-            case 4:
-              return snake_case ? "multipoint" : "MultiPoint";
-            case 5:
-              return snake_case ? "multilinestring" : "MultiLineString";
-            case 6:
-              return snake_case ? "multipolygon" : "MultiPolygon";
-            case 7:
-              return snake_case ? "geometrycollection" : "GeometryCollection";
-            default:
-              return snake_case ? "unknown" : "Unknown";
-          }
-        }();
+        const auto type = static_cast<GeometryType>(i);
+        const auto name =
+          type == GeometryType::INVALID ? "Unknown" : CamelNameOf(type);
         const auto vertex_suffix = [&] -> std::string_view {
           switch (d) {
             case 1:
@@ -58,7 +42,8 @@ std::vector<std::string> GeometryTypeSet::ToString(bool snake_case) const {
               return {};
           }
         }();
-        result.push_back(absl::StrCat(part_name, vertex_suffix));
+        result.push_back(absl::StrCat(
+          snake_case ? absl::AsciiStrToLower(name) : name, vertex_suffix));
       }
     }
   }
@@ -166,9 +151,28 @@ child_list_t<Value> GeometryStats::ToStruct(const BaseStatistics& stats) {
   return result;
 }
 
+void GeometryStatsData::Update(const string_t& geom_blob, GeometryModel model) {
+  const auto [type, vertex] = Geometry::GetType(geom_blob);
+  types.Add(type, vertex);
+  bool has_any_empty = false;
+  const auto vertices =
+    model == GeometryModel::SPHERE
+      ? irs::geo::ExtendOnSphere(geom_blob, extent, has_any_empty)
+      : Geometry::GetExtent(geom_blob, extent, has_any_empty);
+  if (has_any_empty) {
+    flags.SetHasEmptyPart();
+  } else {
+    flags.SetHasNonEmptyPart();
+  }
+  if (vertices == 0) {
+    flags.SetHasEmptyGeometry();
+  } else {
+    flags.SetHasNonEmptyGeometry();
+  }
+}
+
 void GeometryStats::Update(BaseStatistics& stats, const string_t& value) {
-  auto& data = GetDataUnsafe(stats);
-  data.Update(value);
+  GetDataUnsafe(stats).Update(value, ModelOf(stats.GetType()));
 }
 
 void GeometryStats::Merge(BaseStatistics& stats, const BaseStatistics& other) {
@@ -181,7 +185,7 @@ void GeometryStats::Merge(BaseStatistics& stats, const BaseStatistics& other) {
 
   auto& target = GetDataUnsafe(stats);
   auto& source = GetDataUnsafe(other);
-  target.Merge(source);
+  target.Merge(source, ModelOf(stats.GetType()));
 }
 
 const GeometryStatsData& GeometryStats::GetDataUnsafe(

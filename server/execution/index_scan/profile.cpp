@@ -370,20 +370,25 @@ duckdb::ExplainNode ScanProfile::Checked(
   std::vector<duckdb::ExplainNode> nodes) const {
   duckdb::ExplainNode checked;
   uint64_t calls = 0;
-  uint64_t rows = 0;
+  uint64_t rows = Read(_certain_rows);
   uint64_t dropped = 0;
+  uint64_t certain = rows;
   uint64_t ticks = 0;
   for (const auto* counts :
        {&_query.Checks().table, &_query.Checks().columns}) {
     calls += Read(counts->batches.calls) + Read(counts->rows.calls);
     rows += Read(counts->checked);
     dropped += Read(counts->dropped);
+    certain += Read(counts->certain);
     ticks += EstimatedTicks(counts->batches, _query.TimerTicks()) +
              EstimatedTicks(counts->rows, _query.TimerTicks());
   }
-  if (calls != 0) {
+  if (calls != 0 || certain != 0) {
     checked.attributes["Rows"] = Count(rows);
     checked.attributes["Rows Removed"] = Count(dropped);
+    if (certain != 0) {
+      checked.attributes["Rows Certain"] = Count(certain);
+    }
     checked.attributes["Time"] = Timing(ticks);
   }
   if (nodes.size() == 1) {

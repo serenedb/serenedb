@@ -1,0 +1,104 @@
+control substitution on
+
+# The 10 nearest vectors inside a box, whether the walk reads the shapes one by
+# one, checks the whole column first, or starts with one and turns to the other
+# because few of the rows it reaches lie in the box.
+statement ok
+CREATE TABLE near_places (pk INTEGER PRIMARY KEY, emb FLOAT[8], g GEOMETRY('OGC:CRS84'))
+  WITH (compaction_interval = 0, row_group_size = 40960);
+
+statement ok
+CREATE INDEX near_places_idx ON near_places
+  USING inverted(pk, emb hnsw (metric = 'l2', quant = 'none', m = 8)) INCLUDE (g);
+
+statement ok
+INSERT INTO near_places
+SELECT i, list_transform(range(8), lambda j: (hash(i * 8 + j) % 1000003) / 1000003.0)::FLOAT[8],
+       CASE WHEN i % 13 > 0 THEN ST_Point(i % 100, i // 100) END::GEOMETRY('OGC:CRS84')
+FROM range(40000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) near_places;
+
+statement ok
+VACUUM (COMPACT_TABLE) near_places;
+
+query
+SELECT count(*) > 0 AS shredded FROM pragma_storage_info('near_places')
+WHERE column_name = 'g' AND segment_type = 'DOUBLE';
+----
+shredded
+t
+
+statement ok
+SET sdb_hnsw_ef_search = 40;
+
+foreach mode auto read fold
+
+statement ok
+SET sdb_hnsw_column_filter = '${mode}';
+
+foreach side 99 9 0
+
+query
+WITH walked AS (SELECT pk FROM near_places_idx
+                WHERE g && ST_MakeEnvelope(0, 0, ${side}, 400)::GEOMETRY('OGC:CRS84')
+                ORDER BY emb <-> [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]::FLOAT[8] LIMIT 10),
+     exact AS (SELECT pk FROM near_places
+               WHERE pk % 100 <= ${side} AND pk % 13 > 0
+               ORDER BY list_distance(emb, [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]::FLOAT[8]), pk LIMIT 10)
+SELECT (SELECT count(*) FROM walked) AS rows,
+       (SELECT count(*) FROM walked WHERE pk % 100 > ${side} OR pk % 13 = 0) AS outside,
+       (SELECT count(*) FROM walked JOIN exact USING (pk)) >= 8 AS nearest;
+----
+rows	outside	nearest
+10	0	t
+
+endloop
+
+endloop
+
+statement ok
+RESET sdb_hnsw_column_filter;
+
+statement ok
+RESET sdb_hnsw_ef_search;
+
+
+# A walk that gives up, because it has read more rows than all matches have,
+# starts again at the first row of the columns its filter reads.
+statement ok
+SET sdb_hnsw_column_filter = 'auto';
+
+statement ok
+CREATE TABLE far_matches (pk INTEGER PRIMARY KEY, emb FLOAT[4], g GEOMETRY, tags INT[]) WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX far_matches_idx ON far_matches USING inverted(pk, emb hnsw (metric = 'l2', quant = 'none', m = 2, ef_construction = 20)) INCLUDE (g, tags);
+
+statement ok
+INSERT INTO far_matches
+SELECT i, [x / 1000.0, y / 1000.0, 0, 0]::FLOAT[4], ST_Point(x / 1000.0, y / 1000.0), [x::INT]
+FROM (SELECT i, hash(i) % 1000 AS x, hash(i * 7 + 1) % 1000 AS y FROM range(60000) t(i));
+
+statement ok
+VACUUM (FLUSH_TABLE) far_matches;
+
+statement ok
+VACUUM (COMPACT_TABLE) far_matches;
+
+statement ok
+SET sdb_hnsw_ef_search = 1;
+
+query
+SELECT tags[1] > 950 AS by_tag, ST_X(g) > 0.95 AS by_shape FROM far_matches_idx WHERE tags[1] > 950 ORDER BY emb <-> [0, 0, 0, 0]::FLOAT[4] LIMIT 1;
+----
+by_tag	by_shape
+t	t
+
+
+query
+SELECT tags[1] > 950 AS by_tag, ST_X(g) > 0.95 AS by_shape FROM far_matches_idx WHERE g && ST_MakeEnvelope(0.9505, 0, 2, 2) ORDER BY emb <-> [0, 0, 0, 0]::FLOAT[4] LIMIT 1;
+----
+by_tag	by_shape
+t	t

@@ -61,7 +61,15 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may read s
 
 connection c_ved user=efa_vedernikoff password=efa_pw
 statement error
-SELECT count(*) FROM ST_ReadSHP('/etc/efa.shp');
+SELECT count(*) FROM read_flatgeobuf('/etc/efa.fgb');
+----
+db error: ERROR: permission denied to access "/etc/efa.fgb"
+DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
+
+
+connection c_ved user=efa_vedernikoff password=efa_pw
+statement error
+SELECT count(*) FROM read_shapefile('/etc/efa.shp');
 ----
 db error: ERROR: permission denied to access "/etc/efa.shp"
 DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
@@ -109,7 +117,7 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may read s
 
 connection c_ved user=efa_vedernikoff password=efa_pw
 statement error
-SELECT count(*) FROM ST_ReadOSM('${__TEST_DIR__}/efa_numbers.csv'), efa_sink;
+SELECT count(*) FROM read_osm('${__TEST_DIR__}/efa_numbers.csv'), efa_sink;
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/efa_numbers.csv"
 DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.

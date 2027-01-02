@@ -1,0 +1,528 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE fgb_all (id int, small smallint, big bigint, single float4, amount float8, yes boolean, name text, extra json, day date, at timestamp, at_tz timestamptz, bytes bytea, price numeric(10, 2), list int[], geom geometry('EPSG:4326'));
+
+
+statement ok
+INSERT INTO fgb_all VALUES
+  (1, -2, 12345678901234, 1.5, -2.25, true, 'Zürich', '{"a": 1}', '2020-01-02', '2020-01-02 03:04:05.678', '2020-01-02 03:04:05+02', '\x0102', 12.34, ARRAY[1, 2], 'POINT(1 2)'),
+  (2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'POLYGON((0 0, 4 0, 4 4, 0 0), (3 1, 3.5 1, 3.5 2, 3 1))'),
+  (3, 1, 1, 1, 1, false, '', '[]', 'infinity', NULL, NULL, '\x', -1, ARRAY[]::int[], 'MULTIPOLYGON(((0 0, 4 0, 4 4, 0 0)), ((5 5, 9 5, 9 9, 5 5), (6 5.5, 7 5.5, 7 6, 6 5.5)))'),
+  (4, 1, 1, 1, 1, false, 'x', NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'GEOMETRYCOLLECTION(POINT(1 1), LINESTRING(1 1, 2 2), MULTIPOINT(3 3, 4 4), MULTILINESTRING((1 1, 2 2), (3 3, 4 4, 5 5)))'),
+  (5, 1, 1, 1, 1, false, 'x', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+  (6, 1, 1, 1, 1, false, 'x', NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'MULTILINESTRING((7 7, 8 8))');
+
+
+statement ok
+COPY fgb_all TO '${__TEST_DIR__}/fgb_all.fgb';
+
+
+statement ok
+COPY fgb_all TO '${__TEST_DIR__}/fgb_plain' (FORMAT flatgeobuf, INDEX false, NAME 'in order');
+
+
+query
+SELECT replace(file_name, '${__TEST_DIR__}/', '') AS file, * EXCLUDE (file_name) REPLACE (bounds::text AS bounds) FROM flatgeobuf_metadata(['${__TEST_DIR__}/fgb_all.fgb', '${__TEST_DIR__}/fgb_plain']);
+----
+file	name	geometry_type	feature_count	bounds	srid	has_index
+fgb_all.fgb	(empty)	GEOMETRY	6	BOX(0 0,9 9)	4326	t
+fgb_plain	in order	GEOMETRY	6	BOX(0 0,9 9)	4326	f
+
+
+# Dates and times are read as timestamps, numerics as doubles and lists as text.
+query
+SELECT * REPLACE (ST_AsText(geom) AS geom) FROM '${__TEST_DIR__}/fgb_all.fgb' ORDER BY id;
+----
+id	small	big	single	amount	yes	name	extra	day	at	at_tz	bytes	price	list	geom
+1	-2	12345678901234	1.5	-2.25	t	Zürich	{"a": 1}	2020-01-02 00:00:00	2020-01-02 03:04:05.678	2020-01-02 01:04:05	\\x0102	12.34	[1, 2]	POINT(1 2)
+2	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	POLYGON((0 0,4 0,4 4,0 0),(3 1,3.5 1,3.5 2,3 1))
+3	1	1	1	1	f	(empty)	[]	NULL	NULL	NULL	\\x	-1	[]	MULTIPOLYGON(((0 0,4 0,4 4,0 0)),((5 5,9 5,9 9,5 5),(6 5.5,7 5.5,7 6,6 5.5)))
+4	1	1	1	1	f	x	NULL	NULL	NULL	NULL	NULL	NULL	NULL	GEOMETRYCOLLECTION(POINT(1 1),LINESTRING(1 1,2 2),MULTIPOINT((3 3),(4 4)),MULTILINESTRING((1 1,2 2),(3 3,4 4,5 5)))
+5	1	1	1	1	f	x	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+6	1	1	1	1	f	x	NULL	NULL	NULL	NULL	NULL	NULL	NULL	MULTILINESTRING((7 7,8 8))
+
+
+query
+SELECT column_name, column_type FROM (DESCRIBE FROM '${__TEST_DIR__}/fgb_all.fgb');
+----
+column_name	column_type
+id	INTEGER
+small	SMALLINT
+big	BIGINT
+single	FLOAT
+amount	DOUBLE
+yes	BOOLEAN
+name	VARCHAR
+extra	JSON
+day	TIMESTAMP
+at	TIMESTAMP
+at_tz	TIMESTAMP
+bytes	BLOB
+price	DOUBLE
+list	VARCHAR
+geom	GEOMETRY('EPSG:4326')
+
+
+# Without an index the features stay in the order of the rows.
+query
+SELECT file_row_number, id, ST_AsText(geom) AS geom FROM read_flatgeobuf('${__TEST_DIR__}/fgb_plain') ORDER BY 1;
+----
+file_row_number	id	geom
+0	1	POINT(1 2)
+1	2	POLYGON((0 0,4 0,4 4,0 0),(3 1,3.5 1,3.5 2,3 1))
+2	3	MULTIPOLYGON(((0 0,4 0,4 4,0 0)),((5 5,9 5,9 9,5 5),(6 5.5,7 5.5,7 6,6 5.5)))
+3	4	GEOMETRYCOLLECTION(POINT(1 1),LINESTRING(1 1,2 2),MULTIPOINT((3 3),(4 4)),MULTILINESTRING((1 1,2 2),(3 3,4 4,5 5)))
+4	5	NULL
+5	6	MULTILINESTRING((7 7,8 8))
+
+
+# Shapes with Z and M.
+statement ok
+COPY (SELECT id, ST_Force4D(geom, id, -id) AS geom FROM fgb_all WHERE geom IS NOT NULL) TO '${__TEST_DIR__}/fgb_zm.fgb';
+
+
+query
+SELECT id, ST_AsText(geom) AS geom FROM '${__TEST_DIR__}/fgb_zm.fgb' ORDER BY id;
+----
+id	geom
+1	POINT ZM (1 2 1 -1)
+2	POLYGON ZM ((0 0 2 -2,4 0 2 -2,4 4 2 -2,0 0 2 -2),(3 1 2 -2,3.5 1 2 -2,3.5 2 2 -2,3 1 2 -2))
+3	MULTIPOLYGON ZM (((0 0 3 -3,4 0 3 -3,4 4 3 -3,0 0 3 -3)),((5 5 3 -3,9 5 3 -3,9 9 3 -3,5 5 3 -3),(6 5.5 3 -3,7 5.5 3 -3,7 6 3 -3,6 5.5 3 -3)))
+4	GEOMETRYCOLLECTION ZM (POINT ZM (1 1 4 -4),LINESTRING ZM (1 1 4 -4,2 2 4 -4),MULTIPOINT ZM ((3 3 4 -4),(4 4 4 -4)),MULTILINESTRING ZM ((1 1 4 -4,2 2 4 -4),(3 3 4 -4,4 4 4 -4,5 5 4 -4)))
+6	MULTILINESTRING ZM ((7 7 6 -6,8 8 6 -6))
+
+
+statement ok
+COPY (SELECT id, ST_Force3DM(geom, id) AS geom FROM fgb_all WHERE id IN (1, 6)) TO '${__TEST_DIR__}/fgb_m.fgb';
+
+
+query
+SELECT id, ST_AsText(geom) AS geom FROM '${__TEST_DIR__}/fgb_m.fgb' ORDER BY id;
+----
+id	geom
+1	POINT M (1 2 1)
+6	MULTILINESTRING M ((7 7 6,8 8 6))
+
+
+# Empty shapes, and points that are empty in a collection are left out.
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'POINT EMPTY'::geometry), (2, 'LINESTRING EMPTY'), (3, 'POLYGON EMPTY'), (4, 'MULTIPOINT(EMPTY, 1 1)'), (5, 'MULTILINESTRING(EMPTY, (1 1, 2 2))'), (6, 'MULTIPOLYGON(EMPTY, ((0 0, 4 0, 4 4, 0 0)))'), (7, 'GEOMETRYCOLLECTION EMPTY')) t(id, geom)) TO '${__TEST_DIR__}/fgb_empty.fgb';
+
+
+query
+SELECT id, ST_AsText(geom) AS geom FROM '${__TEST_DIR__}/fgb_empty.fgb' ORDER BY id;
+----
+id	geom
+1	POINT EMPTY
+2	LINESTRING EMPTY
+3	POLYGON EMPTY
+4	MULTIPOINT((1 1))
+5	MULTILINESTRING(EMPTY,(1 1,2 2))
+6	MULTIPOLYGON(EMPTY,((0 0,4 0,4 4,0 0)))
+7	GEOMETRYCOLLECTION EMPTY
+
+
+statement ok
+COPY (SELECT * FROM fgb_all WHERE false) TO '${__TEST_DIR__}/fgb_none.fgb';
+
+
+query
+SELECT count(*) AS rows FROM '${__TEST_DIR__}/fgb_none.fgb';
+----
+rows
+0
+
+
+# The index finds the features whose boxes may pass a filter.
+statement ok
+CREATE TABLE fgb_grid AS SELECT x * 100 + y AS id, 'cell ' || x || ' ' || y AS name, ST_SetSRID(ST_Expand(ST_MakePoint(x, y), 0.4), 3857) AS geom FROM generate_series(0, 99) x, generate_series(0, 99) y;
+
+
+statement ok
+COPY fgb_grid TO '${__TEST_DIR__}/fgb_grid.fgb';
+
+
+statement ok
+COPY fgb_grid TO '${__TEST_DIR__}/fgb_grid_plain.fgb' (INDEX false);
+
+
+query
+SELECT count(*) AS features, sum(id) AS ids, count(DISTINCT name) AS names, sum(ST_Area(geom))::int AS area FROM '${__TEST_DIR__}/fgb_grid.fgb';
+----
+features	ids	names	area
+10000	49995000	10000	6400
+
+
+query
+SELECT id, name FROM '${__TEST_DIR__}/fgb_grid.fgb' WHERE geom && ST_MakeEnvelope(10, 20, 11, 21, 3857) ORDER BY id;
+----
+id	name
+1020	cell 10 20
+1021	cell 10 21
+1120	cell 11 20
+1121	cell 11 21
+
+
+query
+SELECT count(*) AS features, min(id) AS first FROM '${__TEST_DIR__}/fgb_grid.fgb' WHERE ST_DWithin(geom, ST_SetSRID(ST_MakePoint(50, 50), 3857), 5) AND name LIKE '%5';
+----
+features	first
+10	4845
+
+
+query
+SELECT count(*) AS features FROM '${__TEST_DIR__}/fgb_grid.fgb' WHERE ST_Intersects(geom, ST_MakeEnvelope(200, 200, 300, 300, 3857));
+----
+features
+0
+
+
+query
+SELECT count(*) AS features, sum(id) AS ids, count(DISTINCT name) AS names, sum(ST_Area(geom))::int AS area FROM '${__TEST_DIR__}/fgb_grid_plain.fgb';
+----
+features	ids	names	area
+10000	49995000	10000	6400
+
+
+query
+SELECT id, name FROM '${__TEST_DIR__}/fgb_grid_plain.fgb' WHERE geom && ST_MakeEnvelope(10, 20, 11, 21, 3857) ORDER BY id;
+----
+id	name
+1020	cell 10 20
+1021	cell 10 21
+1120	cell 11 20
+1121	cell 11 21
+
+
+query
+SELECT count(*) AS features, min(id) AS first FROM '${__TEST_DIR__}/fgb_grid_plain.fgb' WHERE ST_DWithin(geom, ST_SetSRID(ST_MakePoint(50, 50), 3857), 5) AND name LIKE '%5';
+----
+features	first
+10	4845
+
+
+query
+SELECT count(*) AS features FROM '${__TEST_DIR__}/fgb_grid_plain.fgb' WHERE ST_Intersects(geom, ST_MakeEnvelope(200, 200, 300, 300, 3857));
+----
+features
+0
+
+
+query
+EXPLAIN SELECT id FROM '${__TEST_DIR__}/fgb_grid.fgb' WHERE geom && ST_MakeEnvelope(10, 20, 11, 21, 3857);
+----
+QUERY PLAN
+╭─ READ_FLATGEOBUF ─────────────────────────────────────────────────────────╮
+│ Function: READ_FLATGEOBUF                                                 │
+│ Projections: id                                                           │
+│ Column Filter:                                                            │
+│ geom && 'POLYGON((10 20,10 21,11 21,11 20,10 20))'::GEOMETRY('EPSG:3857') │
+│ ~2,000 rows                                                               │
+╰───────────────────────────────────────────────────────────────────────────╯
+
+
+# Many files, COPY FROM and an index over a view.
+query
+SELECT count(*) AS features, count(DISTINCT filename) AS files, min(file_row_number) AS first, max(file_row_number) AS last FROM read_flatgeobuf('${__TEST_DIR__}/fgb_grid*.fgb', filename := true, file_row_number := true);
+----
+features	files	first	last
+20000	2	0	9999
+
+
+statement ok
+CREATE TABLE fgb_copy (name text, geom geometry, id int);
+
+
+statement ok
+COPY fgb_copy (id, name, geom) FROM '${__TEST_DIR__}/fgb_grid.fgb';
+
+
+query
+SELECT count(*) AS rows, sum(id) AS ids, max(ST_SRID(geom)) AS srid FROM fgb_copy;
+----
+rows	ids	srid
+10000	49995000	0
+
+
+statement ok
+CREATE VIEW fgb_grid_view AS SELECT * FROM read_flatgeobuf('${__TEST_DIR__}/fgb_grid.fgb');
+
+
+statement ok
+CREATE INDEX fgb_grid_index ON fgb_grid_view USING inverted (id);
+
+
+query
+SELECT id, name, ST_AsText(ST_Centroid(geom), 6) AS center FROM fgb_grid_index WHERE id IN (703, 9999, 0) ORDER BY id;
+----
+id	name	center
+0	cell 0 0	POINT(0 0)
+703	cell 7 3	POINT(7 3)
+9999	cell 99 99	POINT(99 99)
+
+
+statement ok
+CREATE VIEW fgb_grid_plain_view AS SELECT * FROM read_flatgeobuf('${__TEST_DIR__}/fgb_grid_plain.fgb');
+
+
+statement ok
+CREATE INDEX fgb_grid_plain_index ON fgb_grid_plain_view USING inverted (id);
+
+
+query
+SELECT id, name, ST_AsText(ST_Centroid(geom), 6) AS center FROM fgb_grid_plain_index WHERE id IN (703, 9999, 0) ORDER BY id;
+----
+id	name	center
+0	cell 0 0	POINT(0 0)
+703	cell 7 3	POINT(7 3)
+9999	cell 99 99	POINT(99 99)
+
+
+# Files of others: one with all the types, one with several kinds of shapes and two of PostGIS.
+statement ok
+COPY (SELECT '\x66676203666762001c0200001c000000000016001c0004000800000000000000000000000c001000160000008000000054000000100000000100000000000000000000000f000000c8010000a4010000880100006c01000050010000380100001c01000000010000e4000000c8000000ac0000009000000074000000540000003800000004000000000000000000000000000000000000000000000000000000000000000000000000000000040000007465737400000000b0feffff0000000e040000000600000062696e6172790000c8feffff0000000d04000000080000006461746574696d6500000000e4feffff0000000c04000000040000006a736f6e00000000fcfeffff0000000b0400000006000000737472696e67000014ffffff0000000a0400000006000000646f75626c6500002cffffff000000090400000005000000666c6f617400000044ffffff000000080400000005000000756c6f6e670000005cffffff0000000704000000040000006c6f6e670000000074ffffff00000006040000000400000075696e74000000008cffffff000000050400000003000000696e7400a0ffffff0000000404000000060000007573686f72740000b8ffffff00000003040000000500000073686f7274000000d0ffffff000000020400000004000000626f6f6c00000000e8ffffff000000010400000005000000756279746500000008000c00080007000800000000000000040000000400000062797465000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f40000000c00000008000c000400080008000000c400000004000000710000000000ff0100ff0200010300ffff0400ffff0500ffffffff0600ffffffff0700ffffffffffffffff0800ffffffffffffffff0900000000000a0000000000000000000b0001000000580c0001000000580d0014000000323032302d30322d32395431323a33343a35365a0e00010000005800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000012000c0000000800000000000000000007001200000000000001040000000200000000000000000000000000000000000000'::bytea) TO '${__TEST_DIR__}/fgb_types' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT '\x66676203666762003c000000200000000000000018001400080000000000000000000000000000000c00060018000000000000000c0000000300000000000000020000004c3100004c0000001000000000000000000006000a0004000600000018000000000012000c00000008000000000000000000070012000000000000010400000002000000333333333333f33fcdcccccccccc00c05c0000001000000000000000000006000a0004000600000018000000000012000c00000008000000000000000000070012000000000000020400000004000000333333333333f33fcdcccccccccc00c0333333333333034033333333333313c0ac0000000c000000000006000800040006000000180000001400100000000800000000000000000007000c001400000000000006080000000c00000000000000000000000100000018000000000012000c000000080000000000000000000700120000000000000304000000080000000000000000003e40000000000000344000000000008046400000000000004440000000000000244000000000000044400000000000003e400000000000003440'::bytea) TO '${__TEST_DIR__}/fgb_kinds' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT '\x66676203666762017c0000002000000000001a00100000000000050000000000000000000800000006000c001a000000000100000800000018000000020000003400000014000000080008000000040008000000e6100000ecffffff0000000b04000000010000006200000008000c0008000700080000000000000504000000010000006100000054000000100000000000000008000c00080004000800000008000000200000000d000000000007000000010001000000780000000800080000000400080000000400000002000000000000000000f03f0000000000000040'::bytea) TO '${__TEST_DIR__}/fgb_postgis' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT '\x6667620366676201840000001c000000000016001c0000000800070000000000000000000c00100016000000000000011c00000010000000030000000000000000000000010000003400000004000000000000000000f03f000000000000f03f000000000000084000000000000008400000000008000c00080007000800000000000005040000000100000061000000000000000000f03f000000000000f03f0000000000000840000000000000084001000000000000000000000000000840000000000000084000000000000008400000000000000840000000000000000000000000000000400000000000000040000000000000004000000000000000405000000000000000000000000000f03f000000000000f03f000000000000f03f000000000000f03fa0000000000000004c000000100000000000000008000c00080004000800000008000000180000000600000000000300000000000800080000000400080000000400000002000000000000000000084000000000000008404c000000100000000000000008000c00080004000800000008000000180000000600000000000200000000000800080000000400080000000400000002000000000000000000004000000000000000404c000000100000000000000008000c00080004000800000008000000180000000600000000000100000000000800080000000400080000000400000002000000000000000000f03f000000000000f03f'::bytea) TO '${__TEST_DIR__}/fgb_postgis_index' (FORMAT blob);
+
+
+query
+SELECT * REPLACE (ST_AsText(geom) AS geom) FROM read_flatgeobuf('${__TEST_DIR__}/fgb_types');
+----
+byte	ubyte	bool	short	ushort	int	uint	long	ulong	float	double	string	json	datetime	binary	geom
+-1	255	t	-1	65535	-1	4294967295	-1	18446744073709551615	0	0	X	X	2020-02-29 12:34:56	\\x58	POINT(0 0)
+
+
+query
+SELECT ST_AsText(geom) AS geom FROM read_flatgeobuf('${__TEST_DIR__}/fgb_kinds') ORDER BY 1;
+----
+geom
+LINESTRING(1.2 -2.1,2.4 -4.8)
+MULTIPOLYGON(((30 20,45 40,10 40,30 20)))
+POINT(1.2 -2.1)
+
+
+query
+SELECT a, b, ST_AsEWKT(geom) AS geom FROM read_flatgeobuf('${__TEST_DIR__}/fgb_postgis');
+----
+a	b	geom
+7	x	SRID=4326;POINT(1 2)
+
+
+query
+SELECT a, ST_AsText(geom) AS geom, file_row_number FROM read_flatgeobuf('${__TEST_DIR__}/fgb_postgis_index', file_row_number := true) ORDER BY a;
+----
+a	geom	file_row_number
+1	POINT(1 1)	2
+2	POINT(2 2)	1
+3	POINT(3 3)	0
+
+
+query
+SELECT a FROM read_flatgeobuf('${__TEST_DIR__}/fgb_postgis_index') WHERE geom && 'BOX(1.5 1.5,2.5 2.5)'::box2d;
+----
+a
+2
+
+
+# ST_AsFlatGeobuf writes the same format.
+statement ok
+COPY (SELECT ST_AsFlatGeobuf(g, true) FROM fgb_grid g) TO '${__TEST_DIR__}/fgb_function' (FORMAT blob);
+
+
+query
+SELECT feature_count, has_index, srid, geometry_type FROM flatgeobuf_metadata('${__TEST_DIR__}/fgb_function');
+----
+feature_count	has_index	srid	geometry_type
+10000	t	3857	POLYGON
+
+
+query
+SELECT count(*) AS same FROM read_flatgeobuf('${__TEST_DIR__}/fgb_function') f JOIN fgb_grid g ON f.id = g.id AND f.name = g.name AND ST_Equals(f.geom, g.geom);
+----
+same
+10000
+
+
+query
+SELECT id FROM read_flatgeobuf('${__TEST_DIR__}/fgb_function') WHERE geom && ST_MakeEnvelope(10, 20, 11, 21, 3857) ORDER BY id;
+----
+id
+1020
+1021
+1120
+1121
+
+
+query
+SELECT ST_AsFlatGeobuf(g) IS NULL AS no_rows FROM (SELECT * FROM fgb_grid WHERE false) g;
+----
+no_rows
+t
+
+
+query
+SELECT id % 2 AS odd, length(ST_AsFlatGeobuf(g)) AS bytes FROM (SELECT * FROM fgb_grid WHERE id < 5) g GROUP BY 1 ORDER BY 1;
+----
+odd	bytes
+0	784
+1	600
+
+
+query error
+SELECT ST_AsFlatGeobuf(g, false, 'nope') FROM fgb_grid g;
+----
+db error: ERROR: the rows of ST_AsFlatGeobuf have no geometry column "nope"
+
+
+query error
+SELECT ST_AsFlatGeobuf(g) FROM (SELECT 1 AS a) g;
+----
+db error: ERROR: the rows of ST_AsFlatGeobuf have no geometry column
+
+
+# What can't be written or read.
+query error
+COPY (SELECT 1 AS id) TO '${__TEST_DIR__}/fgb_bad.fgb';
+----
+db error: ERROR: a FlatGeobuf file has one geometry column, not 0
+
+
+query error
+COPY (SELECT ST_MakePoint(1, 2) AS a, ST_MakePoint(1, 2) AS b) TO '${__TEST_DIR__}/fgb_bad.fgb';
+----
+db error: ERROR: a FlatGeobuf file has one geometry column, not 2
+
+
+query error
+COPY (SELECT * FROM (VALUES ('POINT(1 2)'::geometry), ('POINT Z (1 2 3)')) t(geom)) TO '${__TEST_DIR__}/fgb_bad.fgb';
+----
+db error: ERROR: a FlatGeobuf file holds shapes with the same axes, not both with and without Z or M
+HINT: ST_Force2D or ST_Force3D gives all of them the same.
+
+
+statement ok
+COPY (SELECT 'fgb'::bytea) TO '${__TEST_DIR__}/fgb_short' (FORMAT blob);
+
+
+query error
+FROM read_flatgeobuf('${__TEST_DIR__}/fgb_short');
+----
+db error: ERROR: corrupt FlatGeobuf file "<slt:ignore>/fgb_short": it is only 3 bytes long
+
+
+statement ok
+COPY (SELECT repeat('x', 100)::bytea) TO '${__TEST_DIR__}/fgb_other' (FORMAT blob);
+
+
+query error
+FROM read_flatgeobuf('${__TEST_DIR__}/fgb_other');
+----
+db error: ERROR: corrupt FlatGeobuf file "<slt:ignore>/fgb_other": it doesn't start like one of version 3
+
+
+statement ok
+COPY (SELECT substring('\x66676203666762017c0000002000000000001a00100000000000050000000000000000000800000006000c001a000000000100000800000018000000020000003400000014000000080008000000040008000000e6100000ecffffff0000000b04000000010000006200000008000c0008000700080000000000000504000000010000006100000054000000100000000000000008000c00080004000800000008000000200000000d000000000007000000010001000000780000000800080000000400080000000400000002000000000000000000f03f0000000000000040'::bytea FROM 1 FOR 180)) TO '${__TEST_DIR__}/fgb_cut' (FORMAT blob);
+
+
+query error
+FROM read_flatgeobuf('${__TEST_DIR__}/fgb_cut');
+----
+db error: ERROR: corrupt FlatGeobuf file "<slt:ignore>/fgb_cut": feature 0 ends after the file
+
+
+statement ok
+DROP VIEW fgb_grid_view CASCADE;
+
+
+statement ok
+DROP VIEW fgb_grid_plain_view CASCADE;
+
+
+statement ok
+DROP TABLE fgb_all, fgb_grid, fgb_copy;
+
+
+# What COPY tells about the file it wrote.
+query
+COPY (SELECT i AS id, ST_Point(i, i) AS geom FROM generate_series(1, 5) AS s(i)) TO '${__TEST_DIR__}/fgb_stats.fgb' (RETURN_STATS);
+----
+filename	count	file_size_bytes	footer_size_bytes	column_statistics	partition_keys	extra_info
+<slt:ignore>/fgb_stats.fgb	5	960	NULL	{}	NULL	{}
+
+
+query
+SELECT octet_length(content) AS bytes, (SELECT count(*) FROM '${__TEST_DIR__}/fgb_stats.fgb') AS features FROM read_blob('${__TEST_DIR__}/fgb_stats.fgb');
+----
+bytes	features
+960	5
+
+
+# As an aggregate over the rows around each row, and over the parts of a union, each of which has other groups, or no rows: the
+# features are those of the same rows alone.
+statement ok
+CREATE TABLE fgb_stops AS SELECT i AS id, (i // 25)::TINYINT AS zone, 'stop ' || i % 5 AS name, CASE WHEN i % 11 <> 0 THEN ST_Point(i, i) END AS geom FROM generate_series(0, 99) AS s(i);
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE features <> (SELECT ST_AsFlatGeobuf(p) FROM (SELECT id, name, geom FROM fgb_stops WHERE id BETWEEN w.id - 20 AND w.id + 20 ORDER BY id) AS p)) AS others
+FROM (SELECT id, ST_AsFlatGeobuf(q) OVER (ORDER BY id ROWS BETWEEN 20 PRECEDING AND 20 FOLLOWING) AS features FROM (SELECT id, name, geom FROM fgb_stops) AS q) AS w;
+----
+rows	others
+100	0
+
+
+query
+SELECT zone, ST_AsFlatGeobuf(q) = (SELECT ST_AsFlatGeobuf(p) FROM (SELECT * FROM fgb_stops WHERE fgb_stops.zone = q.zone ORDER BY id) AS p) AS same FROM (SELECT * FROM fgb_stops WHERE id < 50 UNION ALL SELECT * FROM fgb_stops WHERE id >= 50) AS q GROUP BY zone ORDER BY zone;
+----
+zone	same
+0	t
+1	t
+2	t
+3	t
+
+
+query
+SELECT ST_AsFlatGeobuf(q) = (SELECT ST_AsFlatGeobuf(p) FROM (SELECT * FROM fgb_stops WHERE id < 40 ORDER BY id) AS p) AS same FROM (SELECT * FROM fgb_stops WHERE id + zone < 0 UNION ALL SELECT * FROM fgb_stops WHERE id < 40 UNION ALL SELECT * FROM fgb_stops WHERE id + zone > 1000) AS q;
+----
+same
+t
+
+
+query
+SELECT ST_AsFlatGeobuf(q) = ST_AsFlatGeobuf(q, false) AS without_index, ST_AsFlatGeobuf(q) = ST_AsFlatGeobuf(q, true) AS with_index, ST_AsFlatGeobuf(q) = ST_AsFlatGeobuf(q, false, 'geom') AS named FROM (SELECT id, name, geom FROM fgb_stops) AS q;
+----
+without_index	with_index	named
+t	f	t
+
+
+# A row that is missing is no feature.
+query
+SELECT ST_AsFlatGeobuf(stop) = (SELECT ST_AsFlatGeobuf(s) FROM fgb_stops AS s WHERE id = 1) AS same FROM (VALUES (1), (-1)) AS wanted (id) LEFT JOIN fgb_stops AS stop USING (id);
+----
+same
+t
+
+
+# Numbers of 8 bits as a property and as an id, also in Geobuf and tiles.
+query
+SELECT encode(ST_AsGeobuf(q), 'hex') = encode(ST_AsGeobuf(r), 'hex') AS geobuf, ST_AsMVT(q, 'stops', 4096, 'geom', 'id') = ST_AsMVT(r, 'stops', 4096, 'geom', 'id') AS tile
+FROM (SELECT 7::TINYINT AS n, 3::TINYINT AS id, 'POINT(1 2)'::geometry AS geom) AS q, (SELECT 7 AS n, 3 AS id, 'POINT(1 2)'::geometry AS geom) AS r;
+----
+geobuf	tile
+t	t
+
+
+statement ok
+DROP TABLE fgb_stops;

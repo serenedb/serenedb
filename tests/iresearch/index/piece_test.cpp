@@ -843,6 +843,14 @@ TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
   EXPECT_EQ(std::vector<std::string>(terms.begin() + 2, terms.begin() + 4),
             stopped);
 
+  const auto estimator = field.Estimator();
+  const auto start = estimator->Find(from);
+  const auto stop = estimator->Find(to);
+  EXPECT_EQ(4, estimator->TermsBetween(start, stop));
+  EXPECT_EQ(17, estimator->TermsBetween(estimator->Find({}), estimator->End()));
+  EXPECT_EQ(11, estimator->TermsBetween(stop, estimator->End()));
+  EXPECT_EQ(0, estimator->TermsBetween(stop, start));
+
   std::vector<size_t> found;
   const std::vector<std::string> probes{terms[1], terms[1] + "-", terms[3]};
   field.LookupBatch(

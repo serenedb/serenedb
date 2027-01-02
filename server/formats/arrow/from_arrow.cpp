@@ -16,10 +16,10 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <limits>
 #include <span>
 
 #include "iresearch/types/blob.hpp"
-#include "iresearch/types/geometry.hpp"
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/logical_type_axis.hpp"
 #include "iresearch/types/operator/cast.hpp"
@@ -35,6 +35,7 @@
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/vector/array.hpp"
+#include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
@@ -43,6 +44,7 @@
 #include "iresearch/vector/struct.hpp"
 #include "iresearch/vector/union.hpp"
 #include "server/formats/arrow/aux_data.hpp"
+#include "server/formats/arrow/geoarrow_storage.hpp"
 #include "server/formats/arrow/scan.hpp"
 #include "server/formats/arrow/string_view_type.hpp"
 #include "server/formats/arrow/variant.hpp"
@@ -868,25 +870,6 @@ static void ConvertDecimals(Vector& vector, ArrowArray& array, idx_t offset,
     });
 }
 
-//! Points to the bytes in Arrow's buffer where they already are in our form
-static void NormalizeGeometries(Vector& vector, idx_t size) {
-  auto* geometries = FlatVector::GetDataMutable<string_t>(vector);
-  const auto& validity = FlatVector::Validity(vector);
-  auto& heap = StringVector::GetStringHeap(vector);
-  std::string error;
-  for (idx_t row = 0; row < size; row++) {
-    if (!validity.RowIsValid(row)) {
-      continue;
-    }
-    const auto wkb = geometries[row];
-    if (!Geometry::TryNormalizeBinary(wkb, geometries[row], heap,
-                                      MixedDimensions::REJECT, error)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
-                      ERR_MSG(error));
-    }
-  }
-}
-
 template<typename ROWS>
 static bool ColumnArrowToDuckDBFlat(Vector& vector, ArrowArray& array,
                                     idx_t chunk_offset, idx_t size,
@@ -950,7 +933,6 @@ static bool ColumnArrowToDuckDBFlat(Vector& vector, ArrowArray& array,
     case LogicalTypeId::BLOB:
     case LogicalTypeId::BIT:
     case LogicalTypeId::BIGNUM:
-    case LogicalTypeId::GEOMETRY:
     case LogicalTypeId::VARCHAR: {
       const auto& string_info = arrow_type.GetTypeInfo<ArrowStringInfo>();
       const auto utf8 = vector.GetType().id() == LogicalTypeId::VARCHAR;
@@ -983,9 +965,6 @@ static bool ColumnArrowToDuckDBFlat(Vector& vector, ArrowArray& array,
           }
           break;
         }
-      }
-      if (vector.GetType().id() == LogicalTypeId::GEOMETRY) {
-        NormalizeGeometries(vector, size);
       }
       break;
     }
@@ -1053,22 +1032,26 @@ static void ArrowChildToDuckDB(Vector& child, ArrowArray& array,
                                idx_t child_idx, idx_t chunk_offset,
                                ArrowArrayScanState& array_state, idx_t size,
                                const ArrowType& child_type,
-                               int64_t nested_offset,
+                               int64_t nested_offset, uint64_t array_offset,
                                ValidityMask& parent_mask) {
   auto& child_array = *array.children[child_idx];
   const auto layout = child_type.GetPhysicalType();
+  const auto parent_offset = NumericCast<uint64_t>(array.offset) + array_offset;
+  if (nested_offset != -1) {
+    nested_offset += array.offset;
+  }
   const auto set_nulls_of_parent = [&] {
     FlatVector::ValidityMutable(child).IntersectWith(parent_mask, size);
   };
-  ArrowToDuckDBConversion::SetValidityMask(child, child_array, chunk_offset,
-                                           size, array.offset, nested_offset);
+  ArrowToDuckDBConversion::SetValidityMask(
+    child, child_array, chunk_offset, size, NumericCast<int64_t>(parent_offset),
+    nested_offset);
   if (layout == ArrowArrayPhysicalType::DEFAULT) {
     set_nulls_of_parent();
   }
   ArrowToDuckDBConversion::ColumnArrowToDuckDBEncoded(
     child, child_array, chunk_offset, array_state.GetChild(child_idx), size,
-    child_type, nested_offset, &parent_mask,
-    NumericCast<uint64_t>(array.offset));
+    child_type, nested_offset, &parent_mask, parent_offset);
   if (layout == ArrowArrayPhysicalType::RUN_END_ENCODED) {
     set_nulls_of_parent();
   }
@@ -1078,21 +1061,136 @@ static void ArrowToDuckDBStruct(Vector& vector, ArrowArray& array,
                                 idx_t chunk_offset,
                                 ArrowArrayScanState& array_state, idx_t size,
                                 const ArrowType& arrow_type,
-                                int64_t nested_offset) {
+                                int64_t nested_offset, uint64_t parent_offset) {
   auto& struct_info = arrow_type.GetTypeInfo<ArrowStructInfo>();
   auto& children = StructVector::GetEntries(vector);
   auto& validity = FlatVector::ValidityMutable(vector);
   for (idx_t i = 0; i < NumericCast<idx_t>(array.n_children); i++) {
     ArrowChildToDuckDB(children[i], array, i, chunk_offset, array_state, size,
-                       struct_info.GetChild(i), nested_offset, validity);
+                       struct_info.GetChild(i), nested_offset, parent_offset,
+                       validity);
   }
 }
+
+namespace {
+
+void DenseMemberToDuckDB(Vector& member, ArrowArray& array,
+                         ArrowArrayScanState& array_state,
+                         const ArrowType& type, const int32_t* offsets,
+                         const ValidityMask& member_rows, idx_t size) {
+  auto first = std::numeric_limits<int32_t>::max();
+  int32_t last = -1;
+  for (idx_t row = 0; row < size; ++row) {
+    if (member_rows.RowIsValid(row)) {
+      first = std::min(first, offsets[row]);
+      last = std::max(last, offsets[row]);
+    }
+  }
+  if (last < 0) {
+    ConstantVector::SetNull(member, count_t(size));
+    return;
+  }
+  if (first < 0 || last >= array.length) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Arrow union offset out of range: ", first < 0 ? first : last));
+  }
+  const auto count = static_cast<idx_t>(last - first) + 1;
+  Vector values(member.GetType(), std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
+  ArrowToDuckDBConversion::SetValidityMask(values, array, 0, count, 0, first);
+  ArrowToDuckDBConversion::ColumnArrowToDuckDBEncoded(
+    values, array, 0, array_state, count, type, first);
+  FlatVector::SetSize(values, count);
+  SelectionVector chosen(size);
+  for (idx_t row = 0; row < size; ++row) {
+    chosen.set_index(row, member_rows.RowIsValid(row)
+                            ? static_cast<idx_t>(offsets[row] - first)
+                            : 0);
+  }
+  member.Slice(values, chosen, size);
+}
+
+void ArrowToDuckDBUnion(Vector& vector, ArrowArray& array, idx_t chunk_offset,
+                        ArrowArrayScanState& array_state, idx_t size,
+                        const ArrowType& arrow_type, int64_t nested_offset,
+                        uint64_t parent_offset) {
+  const auto& info = arrow_type.GetTypeInfo<ArrowUnionInfo>();
+  const bool is_dense = info.IsDense();
+  const auto offset = GetEffectiveOffset(
+    array, NumericCast<int64_t>(parent_offset), chunk_offset, nested_offset);
+  const idx_t first_buffer = array.n_buffers == (is_dense ? 2 : 1) ? 0 : 1;
+  const auto* const type_ids =
+    ArrowBufferData<int8_t>(array, first_buffer) + offset;
+  const auto* const offsets =
+    is_dense ? ArrowBufferData<int32_t>(array, first_buffer + 1) + offset
+             : nullptr;
+  auto& tags = UnionVector::GetTags(vector);
+  auto* const tag = FlatVector::GetDataMutable<union_tag_t>(tags);
+  for (idx_t row = 0; row < size; ++row) {
+    tag[row] = info.MemberOf(type_ids[row]);
+    if (tag[row] == ArrowUnionInfo::NO_MEMBER) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Arrow union tag out of range: ",
+                              static_cast<int>(type_ids[row])));
+    }
+  }
+  auto& tag_validity = FlatVector::ValidityMutable(tags);
+  auto& union_validity = FlatVector::ValidityMutable(vector);
+  ValidityMask member_rows(size);
+  member_rows.EnsureWritable();
+  auto* const member_words = member_rows.GetData();
+  for (idx_t i = 0; i < info.ChildCount(); ++i) {
+    std::fill_n(member_words, ValidityMask::EntryCount(size), validity_t{0});
+    for (idx_t row = 0; row < size; ++row) {
+      const bool of_member = tag[row] == i && union_validity.RowIsValid(row);
+      member_words[row / ValidityMask::BITS_PER_VALUE] |=
+        validity_t{of_member} << (row % ValidityMask::BITS_PER_VALUE);
+    }
+    auto& member = UnionVector::GetMember(vector, i);
+    if (is_dense) {
+      DenseMemberToDuckDB(member, *array.children[i], array_state.GetChild(i),
+                          info.GetChild(i), offsets, member_rows, size);
+      if (!arrow_type.GetShapes()) {
+        member.Flatten();
+        FlatVector::ValidityMutable(member).Combine(
+          ValidityMask{member_rows, size}, size);
+      }
+    } else {
+      ArrowChildToDuckDB(member, array, i, chunk_offset, array_state, size,
+                         info.GetChild(i), nested_offset, parent_offset,
+                         member_rows);
+    }
+    const auto member_validity = member.Validity();
+    for (idx_t row = 0; row < size; ++row) {
+      if (tag[row] == i && !member_validity.IsValid(row)) {
+        union_validity.SetInvalid(row);
+        tag_validity.SetInvalid(row);
+      }
+    }
+  }
+}
+
+const GeoArrowStorage* StoredShapes(const Vector& vector,
+                                    const ArrowType& arrow_type) {
+  return GeoType::IsGeo(vector.GetType()) ? arrow_type.GetShapes() : nullptr;
+}
+
+}  // namespace
 
 void ArrowToDuckDBConversion::ColumnArrowToDuckDB(
   Vector& vector, ArrowArray& array, idx_t chunk_offset,
   ArrowArrayScanState& array_state, idx_t size, const ArrowType& arrow_type,
   int64_t nested_offset, ValidityMask* parent_mask, uint64_t parent_offset) {
   D_ASSERT(!array.dictionary);
+  if (const auto* const shapes = StoredShapes(vector, arrow_type)) {
+    Vector storage(shapes->type, std::max<idx_t>(size, STANDARD_VECTOR_SIZE));
+    FlatVector::CopyValidity(storage, vector, size);
+    ColumnArrowToDuckDB(storage, array, chunk_offset, array_state, size,
+                        arrow_type, nested_offset, parent_mask, parent_offset);
+    FlatVector::SetSize(storage, size);
+    shapes->ToShapes(storage, size, vector);
+    return;
+  }
   switch (vector.GetType().id()) {
     case LogicalTypeId::LIST: {
       ArrowToDuckDBList(vector, array, chunk_offset, array_state, size,
@@ -1116,7 +1214,7 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDB(
     case LogicalTypeId::STRUCT:
     case LogicalTypeId::TUPLE: {
       ArrowToDuckDBStruct(vector, array, chunk_offset, array_state, size,
-                          arrow_type, nested_offset);
+                          arrow_type, nested_offset, parent_offset);
       break;
     }
     case LogicalTypeId::VARIANT: {
@@ -1125,54 +1223,14 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDB(
                      std::max<idx_t>(size, STANDARD_VECTOR_SIZE));
       FlatVector::CopyValidity(storage, vector, size);
       ArrowToDuckDBStruct(storage, array, chunk_offset, array_state, size,
-                          arrow_type, nested_offset);
+                          arrow_type, nested_offset, parent_offset);
       ArrowVariant::FromStorage(storage, arrow_type.GetStorage(), size, vector);
       return;
     }
-    case LogicalTypeId::UNION: {
-      const auto* const type_ids =
-        ArrowBufferData<union_tag_t>(array, array.n_buffers == 1 ? 0 : 1) +
-        GetEffectiveOffset(array, NumericCast<int64_t>(parent_offset),
-                           chunk_offset, nested_offset);
-      const auto member_count = NumericCast<idx_t>(array.n_children);
-      const auto* const unknown =
-        std::find_if(type_ids, type_ids + size,
-                     [&](union_tag_t tag) { return tag >= member_count; });
-      if (unknown != type_ids + size) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
-                        ERR_MSG("Arrow union tag out of range: ", *unknown));
-      }
-      auto& union_info = arrow_type.GetTypeInfo<ArrowStructInfo>();
-      auto& tags = UnionVector::GetTags(vector);
-      std::copy_n(type_ids, size,
-                  FlatVector::GetDataMutable<union_tag_t>(tags));
-      auto& tag_validity = FlatVector::ValidityMutable(tags);
-      auto& union_validity = FlatVector::ValidityMutable(vector);
-      ValidityMask member_rows(size);
-      member_rows.EnsureWritable();
-      auto* const member_words = member_rows.GetData();
-      for (idx_t i = 0; i < member_count; ++i) {
-        std::fill_n(member_words, ValidityMask::EntryCount(size),
-                    validity_t{0});
-        for (idx_t row = 0; row < size; ++row) {
-          const bool of_member =
-            type_ids[row] == i && union_validity.RowIsValid(row);
-          member_words[row / ValidityMask::BITS_PER_VALUE] |=
-            validity_t{of_member} << (row % ValidityMask::BITS_PER_VALUE);
-        }
-        auto& member = UnionVector::GetMember(vector, i);
-        ArrowChildToDuckDB(member, array, i, chunk_offset, array_state, size,
-                           union_info.GetChild(i), nested_offset, member_rows);
-        const auto member_validity = member.Validity();
-        for (idx_t row = 0; row < size; ++row) {
-          if (type_ids[row] == i && !member_validity.IsValid(row)) {
-            union_validity.SetInvalid(row);
-            tag_validity.SetInvalid(row);
-          }
-        }
-      }
+    case LogicalTypeId::UNION:
+      ArrowToDuckDBUnion(vector, array, chunk_offset, array_state, size,
+                         arrow_type, nested_offset, parent_offset);
       break;
-    }
     default:
       if (!ColumnArrowToDuckDBFlat(
             vector, array, chunk_offset, size, arrow_type, nested_offset,
@@ -1308,6 +1366,44 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDBDictionary(
   vector.Verify();
 }
 
+namespace {
+
+bool IsStoredNested(const Vector& vector, const ArrowType& arrow_type) {
+  const auto* const shapes = StoredShapes(vector, arrow_type);
+  return (shapes ? shapes->type : vector.GetType()).IsNested();
+}
+
+bool GatherRows(Vector& vector, ArrowArray& array, idx_t chunk_offset,
+                int64_t parent_offset, const ArrowArrayScanState& array_state,
+                const SelectionVector& rows, idx_t count,
+                const ArrowType& arrow_type) {
+  if (const auto* const shapes = StoredShapes(vector, arrow_type)) {
+    Vector storage(shapes->type, std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
+    if (!GatherRows(storage, array, chunk_offset, parent_offset, array_state,
+                    rows, count, arrow_type)) {
+      return false;
+    }
+    FlatVector::SetSize(storage, count);
+    shapes->ToShapes(storage, count, vector);
+    return true;
+  }
+  const ArrowSelectedRows selected{rows};
+  SetValidityRows(vector, array, chunk_offset, count, parent_offset, -1,
+                  selected);
+  if (!ColumnArrowToDuckDBFlat(vector, array, chunk_offset, count, arrow_type,
+                               -1, NumericCast<uint64_t>(parent_offset),
+                               selected, array_state.utf8_validation)) {
+    return false;
+  }
+  if (vector.GetBufferRef()) {
+    vector.BufferMutable().AddAuxiliaryData(
+      std::make_unique<ArrowAuxiliaryData>(array_state.owned_data));
+  }
+  return true;
+}
+
+}  // namespace
+
 template<typename T>
 static void GatherDictionaryIndices(const_data_ptr_t indices_p,
                                     const SelectionVector& rows, idx_t count,
@@ -1335,7 +1431,7 @@ static void GatherDictionaryIndices(const_data_ptr_t indices_p,
 }
 
 static bool GatherDictionaryRows(Vector& vector, ArrowArray& array,
-                                 idx_t chunk_offset,
+                                 idx_t chunk_offset, int64_t parent_offset,
                                  ArrowArrayScanState& array_state,
                                  const SelectionVector& rows, idx_t count,
                                  const ArrowType& arrow_type) {
@@ -1343,8 +1439,8 @@ static bool GatherDictionaryRows(Vector& vector, ArrowArray& array,
   auto& dictionary = *array.dictionary;
   const auto dictionary_length = NumericCast<idx_t>(dictionary.length);
   if (!array_state.CacheOutdated(array.dictionary) || dictionary_length == 0 ||
-      vector.GetType().IsNested() ||
-      dictionary_type.GetPhysicalType() != ArrowArrayPhysicalType::DEFAULT) {
+      dictionary_type.GetPhysicalType() != ArrowArrayPhysicalType::DEFAULT ||
+      IsStoredNested(vector, dictionary_type)) {
     return false;
   }
   if (array_state.gathered_dictionary.get() != array.dictionary) {
@@ -1356,11 +1452,11 @@ static bool GatherDictionaryRows(Vector& vector, ArrowArray& array,
     return false;
   }
   ValidityMask index_validity(count);
+  const auto offset = GetEffectiveOffset(array, parent_offset, chunk_offset);
   if (HasValidityBitmap(array)) {
-    const auto bit_offset = GetEffectiveOffset(array, 0, chunk_offset);
     const auto bits = ArrowBufferData<uint8_t>(array, 0);
     for (idx_t i = 0; i < count; i++) {
-      const auto bit = bit_offset + rows.get_index(i);
+      const auto bit = offset + rows.get_index(i);
       if (!(bits[bit / 8] & (1 << (bit % 8)))) {
         index_validity.SetInvalid(i);
       }
@@ -1368,8 +1464,7 @@ static bool GatherDictionaryRows(Vector& vector, ArrowArray& array,
   }
   const auto offset_type = arrow_type.GetDuckType();
   const auto indices = ArrowBufferData<data_t>(array, 1) +
-                       GetTypeIdSize(offset_type.InternalType()) *
-                         GetEffectiveOffset(array, 0, chunk_offset);
+                       GetTypeIdSize(offset_type.InternalType()) * offset;
   SelectionVector positions(count);
   const bool gathered = irs::ResolveOr<DictionaryIndexTypes>(
     offset_type.id(),
@@ -1382,17 +1477,11 @@ static bool GatherDictionaryRows(Vector& vector, ArrowArray& array,
   if (!gathered) {
     return false;
   }
-  ArrowSelectedRows selected{positions};
-  SetValidityRows(vector, dictionary, 0, count, 0, -1, selected);
-  if (!ColumnArrowToDuckDBFlat(vector, dictionary, 0, count, dictionary_type,
-                               -1, 0, selected, array_state.utf8_validation)) {
+  if (!GatherRows(vector, dictionary, 0, 0, array_state, positions, count,
+                  dictionary_type)) {
     return false;
   }
   FlatVector::ValidityMutable(vector).IntersectWith(index_validity, count);
-  if (vector.GetBufferRef()) {
-    vector.BufferMutable().AddAuxiliaryData(
-      std::make_unique<ArrowAuxiliaryData>(array_state.owned_data));
-  }
   return true;
 }
 
@@ -1421,7 +1510,7 @@ static void ArrowColumnToDuckDB(ArrowScanLocalState& scan_state,
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("arrow_scan: released array passed"));
   }
-  if (array.length != parent_array.length) {
+  if (array.length < parent_array.offset + parent_array.length) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("arrow_scan: array length mismatch"));
   }
@@ -1437,29 +1526,18 @@ static void ArrowColumnToDuckDB(ArrowScanLocalState& scan_state,
   }
   auto array_physical_type = arrow_type.GetPhysicalType();
   if (rows && array_physical_type == ArrowArrayPhysicalType::DEFAULT &&
-      !vector.GetType().IsNested()) {
-    ArrowSelectedRows selected{*rows};
-    SetValidityRows(vector, array, scan_state.chunk_offset, count,
-                    parent_array.offset, -1, selected);
-    if (!ColumnArrowToDuckDBFlat(vector, array, scan_state.chunk_offset, count,
-                                 arrow_type, -1, 0, selected,
-                                 array_state.utf8_validation)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                      ERR_MSG("Unsupported type for arrow conversion: ",
-                              vector.GetType().ToString()));
-    }
-    if (vector.GetBufferRef()) {
-      vector.BufferMutable().AddAuxiliaryData(
-        std::make_unique<ArrowAuxiliaryData>(array_state.owned_data));
-    }
+      !IsStoredNested(vector, arrow_type) &&
+      GatherRows(vector, array, scan_state.chunk_offset, parent_array.offset,
+                 array_state, *rows, count, arrow_type)) {
     FlatVector::SetSize(vector, count);
     return;
   }
 
   if (rows &&
       array_physical_type == ArrowArrayPhysicalType::DICTIONARY_ENCODED &&
-      GatherDictionaryRows(vector, array, scan_state.chunk_offset, array_state,
-                           *rows, count, arrow_type)) {
+      GatherDictionaryRows(vector, array, scan_state.chunk_offset,
+                           parent_array.offset, array_state, *rows, count,
+                           arrow_type)) {
     FlatVector::SetSize(vector, count);
     return;
   }
@@ -1468,7 +1546,8 @@ static void ArrowColumnToDuckDB(ArrowScanLocalState& scan_state,
       vector, array, scan_state.chunk_offset, size, parent_array.offset, -1);
   }
   ArrowToDuckDBConversion::ColumnArrowToDuckDBEncoded(
-    vector, array, scan_state.chunk_offset, array_state, size, arrow_type);
+    vector, array, scan_state.chunk_offset, array_state, size, arrow_type, -1,
+    nullptr, NumericCast<uint64_t>(parent_array.offset));
   FlatVector::SetSize(vector, size);
   if (rows) {
     vector.Slice(*rows, count);

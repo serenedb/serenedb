@@ -18,67 +18,105 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <memory>
-#include <utility>
-#include <variant>
+#include "server/execution/index_scan/geo_check.hpp"
 
-#include "iresearch/search/filters/geo.hpp"
-#include "iresearch/search/match/geo_parsers.hpp"
+#include <absl/strings/str_cat.h>
+
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <utility>
+
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/string/term_view.hpp"
-#include "iresearch/vector/executor/unary.hpp"
-#include "server/execution/expression/state.hpp"
+#include "server/execution/index_scan/col_filter_verify.hpp"
 #include "server/execution/index_scan/deferred_check.hpp"
-#include "server/planner/expression/function.hpp"
+#include "server/optimizer/read_axes.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/operator.hpp"
 
 namespace sdb::connector {
 namespace {
 
-struct GeoCheckData {
-  irs::GeoParser parser;
-  irs::GeoAcceptor acceptor;
-};
-
-using GeoCheckBind = SharedCheckBind<GeoCheckData>;
-
-struct GeoCheckState final : duckdb::FunctionLocalState {
-  explicit GeoCheckState(const GeoCheckData& data)
-    : data{data}, parser{data.parser} {
-    std::visit([&](const auto& p) { irs::SeedShape(p, shape); }, parser);
+class FilteredShapes final : public irs::GeoCheck::Worker {
+ public:
+  FilteredShapes(duckdb::ClientContext& context,
+                 const irs::SegmentView& segment,
+                 const irs::ColFilterSpec& spec)
+    : _spec{spec} {
+    _filter.Begin(segment, {&_spec, 1}, context, _states);
   }
 
-  const GeoCheckData& data;
-  irs::GeoParser parser;
-  irs::geo::ShapeContainer shape;
-};
+  size_t Keep(std::span<irs::doc_id_t> docs) final {
+    return _filter.Narrow(docs.data(), nullptr,
+                          static_cast<uint32_t>(docs.size()));
+  }
 
-void CheckGeo(duckdb::DataChunk& args, duckdb::ExpressionState& state,
-              duckdb::Vector& result) {
-  auto& local = irs::utils::downCast<GeoCheckState>(
-    *duckdb::ExecuteFunctionState::GetFunctionState(state));
-  std::visit(
-    [&](const auto& parser, const auto& acceptor) {
-      duckdb::UnaryExecutor::Execute<duckdb::string_t, bool>(
-        args.data[0], result, args.size(), [&](duckdb::string_t value) {
-          return irs::MatchShape(parser, value.AsBytesView(), local.shape,
-                                 acceptor);
-        });
-    },
-    local.parser, local.data.acceptor);
-}
+ private:
+  irs::ColFilterSpec _spec;
+  irs::ColFilterStateCache _states;
+  ColFilterVerify _filter;
+};
 
 }  // namespace
 
-DeferredCheck MakeGeoCheck(const irs::Filter& source,
-                           const irs::GeoFilterOptionsBase& options,
-                           irs::field_id column,
+std::string DescribeGeoCheck(const duckdb::Expression& matches) {
+  switch (matches.GetExpressionType()) {
+    case duckdb::ExpressionType::COMPARE_DISTINCT_FROM:
+      return absl::StrCat(
+        "(",
+        DescribeGeoCheck(duckdb::BoundComparisonExpression::Left(
+          irs::utils::downCast<duckdb::BoundFunctionExpression>(matches))),
+        ") IS NOT TRUE");
+    case duckdb::ExpressionType::OPERATOR_NOT:
+      return absl::StrCat(
+        "NOT (",
+        DescribeGeoCheck(
+          *irs::utils::downCast<duckdb::BoundOperatorExpression>(matches)
+             .GetChildren()[0]),
+        ")");
+    default:
+      return matches.ToString();
+  }
+}
+
+GeoPredicateCheck::GeoPredicateCheck(
+  duckdb::ClientContext& context, std::unique_ptr<duckdb::Expression> matches,
+  bool matches_null)
+  : _context{context},
+    _filter{
+      std::make_shared<const duckdb::ExpressionFilter>(std::move(matches))},
+    _matches_null{matches_null} {}
+
+std::unique_ptr<irs::GeoCheck::Worker> GeoPredicateCheck::Start(
+  const Source& source) const {
+  return std::make_unique<FilteredShapes>(
+    _context, source.segment,
+    irs::ColFilterSpec{
+      .field = source.shapes.Id(),
+      .filter = _filter.get(),
+      .axes = sdb::optimizer::AxesReadBy(Matches()),
+      .row_gather = true,
+      .type = &source.shapes.Type(),
+      .source = source.doubtful.filter,
+      .doubtful = {&source.doubtful, 1},
+      .folds = source.folds,
+    });
+}
+
+bool GeoPredicateCheck::Equals(const irs::GeoCheck& other) const {
+  return Matches().Equals(
+    irs::utils::downCast<GeoPredicateCheck>(other).Matches());
+}
+
+DeferredCheck MakeGeoCheck(const irs::GeoFilter& source, irs::field_id column,
                            const duckdb::LogicalType& type) {
-  SDB_ASSERT(options.plan);
-  auto bind =
-    std::make_unique<GeoCheckBind>(std::make_shared<const GeoCheckData>(
-      GeoCheckData{irs::ParserOf(options), options.plan->acceptor}));
-  return Split(source, column, type, "sdb_geo_check", CheckGeo, std::move(bind),
-               InitCheck<GeoCheckState, GeoCheckData>);
+  return {
+    .source = &source,
+    .column = column,
+    .type = type,
+    .check =
+      irs::utils::downCast<GeoPredicateCheck>(*source.options().check).Filter(),
+  };
 }
 
 }  // namespace sdb::connector

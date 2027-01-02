@@ -1,0 +1,165 @@
+control substitution on
+
+
+# Years before Christ come back.
+statement ok
+CREATE TABLE fgb_times AS SELECT * FROM (VALUES (1, '0044-03-15 BC'::DATE, '0044-03-15 BC 12:30:00'::TIMESTAMP, '0001-01-01 BC'::TIMESTAMPTZ), (2, '2024-02-29', '2024-02-29 01:02:03.456789', '2024-02-29 00:00:00+00'), (3, '12345-06-07', '12345-06-07 08:09:10', 'infinity'), (4, '0999-12-31', '0009-01-01', NULL)) v(id, day, at, at_tz), (VALUES ('POINT(1 2)'::GEOMETRY)) g(geom);
+
+
+statement ok
+COPY fgb_times TO '${__TEST_DIR__}/times.fgb';
+
+
+query
+SELECT id, day, at, at_tz FROM '${__TEST_DIR__}/times.fgb' ORDER BY id;
+----
+id	day	at	at_tz
+1	0044-03-15 00:00:00 BC	0044-03-15 12:30:00 BC	0001-01-01 00:00:00 BC
+2	2024-02-29 00:00:00	2024-02-29 01:02:03.456789	2024-02-29 00:00:00
+3	12345-06-07 00:00:00	12345-06-07 08:09:10	NULL
+4	0999-12-31 00:00:00	0009-01-01 00:00:00	NULL
+
+
+query
+SELECT count(*) AS same FROM '${__TEST_DIR__}/times.fgb' f JOIN fgb_times t USING (id) WHERE f.day = t.day::TIMESTAMP AND f.at = t.at AND (f.at_tz = t.at_tz AT TIME ZONE 'UTC' OR NOT isfinite(t.at_tz) OR t.at_tz IS NULL);
+----
+same
+4
+
+
+# A coordinate that is not a number leaves the axis of a box unbounded, in a file with an index too.
+statement ok
+CREATE TABLE fgb_unknown AS SELECT * FROM (VALUES (1, 'POINT(nan 5)'::GEOMETRY), (2, 'POINT(1 2)'), (3, 'LINESTRING(0 0, nan nan, 3 3)'), (4, 'POINT EMPTY'), (5, NULL), (6, 'LINESTRING(7 nan, 8 8)')) v(id, geom);
+
+
+statement ok
+INSERT INTO fgb_unknown SELECT i, ST_Point(i, i) FROM range(100, 400) t(i);
+
+
+statement ok
+COPY fgb_unknown TO '${__TEST_DIR__}/unknown.fgb';
+
+
+statement ok
+COPY fgb_unknown TO '${__TEST_DIR__}/unknown_plain.fgb' (INDEX false);
+
+
+foreach area ST_Point(100,5) ST_Point(2,2) ST_Point(50,50) ST_Point(7.5,-90) ST_MakeEnvelope(100,100,102,102)
+
+query
+SELECT (SELECT list(id ORDER BY id) FROM fgb_unknown WHERE geom && ${area}) IS NOT DISTINCT FROM (SELECT list(id ORDER BY id) FROM '${__TEST_DIR__}/unknown.fgb' WHERE geom && ${area}) AS with_index,
+       (SELECT list(id ORDER BY id) FROM fgb_unknown WHERE geom && ${area}) IS NOT DISTINCT FROM (SELECT list(id ORDER BY id) FROM '${__TEST_DIR__}/unknown_plain.fgb' WHERE geom && ${area}) AS without;
+----
+with_index	without
+t	t
+
+
+endloop
+
+
+query
+SELECT bounds::TEXT AS bounds FROM flatgeobuf_metadata('${__TEST_DIR__}/unknown.fgb');
+----
+bounds
+BOX(0 0,399 399)
+
+
+# A file is never compressed, whatever its name says.
+statement ok
+COPY fgb_unknown TO '${__TEST_DIR__}/unknown.fgb.gz' (FORMAT flatgeobuf);
+
+
+query
+SELECT count(*) AS n FROM read_flatgeobuf('${__TEST_DIR__}/unknown.fgb.gz');
+----
+n
+306
+
+
+# A coordinate system goes along as an SRID or in WKT 2. Any other definition is left out with a warning.
+statement ok
+CREATE TABLE fgb_local AS SELECT 1 AS id, ST_SetCRS('POINT(1 2)'::GEOMETRY, '{"type": "ProjectedCRS", "name": "my local", "base_crs": {"name": "WGS 84", "datum": {"type": "GeodeticReferenceFrame", "name": "World Geodetic System 1984", "ellipsoid": {"name": "WGS 84", "semi_major_axis": 6378137, "inverse_flattening": 298.257223563}}}, "conversion": {"name": "own", "method": {"name": "Transverse Mercator"}, "parameters": [{"name": "Longitude of natural origin", "value": 13.5, "unit": "degree"}]}, "coordinate_system": {"subtype": "Cartesian", "axis": [{"name": "Easting", "abbreviation": "E", "direction": "east", "unit": "metre"}, {"name": "Northing", "abbreviation": "N", "direction": "north", "unit": "metre"}]}}') AS geom;
+
+
+statement ok
+SET warnings_as_errors = true;
+
+
+statement error the coordinate system is left out of the file: FlatGeobuf takes an SRID or a definition in WKT 2
+COPY fgb_local TO '${__TEST_DIR__}/local.fgb';
+
+
+statement error the coordinate system is left out of the file
+SELECT ST_AsFlatGeobuf(t) FROM fgb_local t;
+
+
+statement ok
+RESET warnings_as_errors;
+
+
+statement ok
+COPY fgb_local TO '${__TEST_DIR__}/local.fgb';
+
+
+query
+SELECT ST_CRS(geom) AS crs, ST_AsText(geom) AS geom FROM '${__TEST_DIR__}/local.fgb';
+----
+crs	geom
+NULL	POINT(1 2)
+
+
+# Rows that an index finds are read together when they lie close to each other, in a file with and without an index.
+statement ok
+CREATE TABLE fgb_many AS SELECT i AS id, 'name ' || i AS name, CASE WHEN i % 97 = 0 THEN NULL WHEN i % 50 = 0 THEN ST_Buffer(ST_Point(i % 200, i // 200), 0.4, 200) ELSE ST_Point(i % 200, i // 200) END AS geom FROM range(20000) t(i);
+
+
+statement ok
+COPY fgb_many TO '${__TEST_DIR__}/many_tree.fgb';
+
+
+statement ok
+COPY fgb_many TO '${__TEST_DIR__}/many_plain.fgb' (INDEX false);
+
+
+foreach file many_tree many_plain
+
+statement ok
+CREATE VIEW ${file} AS SELECT * FROM read_flatgeobuf('${__TEST_DIR__}/${file}.fgb');
+
+
+statement ok
+CREATE INDEX ${file}_idx ON ${file} USING inverted(id);
+
+
+query
+SELECT count(*) AS n, count(f.geom) AS shapes, bool_and(f.name = m.name AND f.geom IS NOT DISTINCT FROM m.geom) AS same FROM ${file}_idx f JOIN fgb_many m USING (id) WHERE f.id >= 0 AND f.id % 7 = 3;
+----
+n	shapes	same
+2857	2828	t
+
+
+query
+SELECT count(*) AS n, sum(f.id) AS ids, bool_and(f.name = m.name AND f.geom IS NOT DISTINCT FROM m.geom) AS same FROM ${file}_idx f JOIN fgb_many m USING (id) WHERE f.id IN (0, 1, 50, 97, 5000, 5001, 12345, 19999);
+----
+n	ids	same
+8	42493	t
+
+
+statement ok
+DROP VIEW ${file} CASCADE;
+
+
+endloop
+
+
+statement ok
+DROP TABLE fgb_times;
+
+statement ok
+DROP TABLE fgb_unknown;
+
+statement ok
+DROP TABLE fgb_local;
+
+statement ok
+DROP TABLE fgb_many;

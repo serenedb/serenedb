@@ -1,0 +1,215 @@
+# The box of a geography covers the arcs between its vertices and the smaller
+# side of its rings, whatever their direction.
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# An arc bulges towards the pole: from 45 N to 45 N over 90 degrees it reaches 54.7 N.
+query
+SELECT 'LINESTRING(0 45, 90 45)'::geography && 'POINT(45 54)'::geography AS under,
+       'LINESTRING(0 45, 90 45)'::geography && 'POINT(45 55)'::geography AS over,
+       'LINESTRING(0 -45, 90 -45)'::geography && 'POINT(45 -54)'::geography AS under_south,
+       'LINESTRING(0 -45, 90 -45)'::geography && 'POINT(45 -55)'::geography AS over_south,
+       'LINESTRING(0 45, 90 45)'::geometry && 'POINT(45 54)'::geometry AS flat;
+----
+under	over	under_south	over_south	flat
+t	f	t	f	f
+
+
+# Meridians and the equator don't.
+query
+SELECT 'LINESTRING(10 10, 10 50)'::geography && 'POINT(10 60)'::geography AS meridian,
+       'LINESTRING(-89 0, 89 0)'::geography && 'POINT(0 45)'::geography AS equator;
+----
+meridian	equator
+f	f
+
+
+query
+SELECT 'LINESTRING(170 0, -170 0)'::geography && 'POINT(179 0)'::geography AS across,
+       'LINESTRING(170 0, -170 0)'::geography && 'POINT(0 0)'::geography AS far_side,
+       'LINESTRING(160 0, -160 0)'::geography && 'LINESTRING(175 0, -175 0)'::geography AS both_across,
+       'LINESTRING(170 0, -170 0)'::geometry && 'POINT(179 0)'::geometry AS flat;
+----
+across	far_side	both_across	flat
+t	f	t	f
+
+
+# The last edge covers longitudes that no vertex has.
+query
+SELECT 'LINESTRING(0 10, 170 10, -170 10, 0 10)'::geography && 'POINT(-85 63.69)'::geography AS on_the_arc,
+       'LINESTRING(0 10, 170 10, -170 10, 0 10)'::geography && 'POINT(-85 64)'::geography AS above_it;
+----
+on_the_arc	above_it
+t	f
+
+
+query
+SELECT 'POLYGON((0 80, 90 80, 180 80, -90 80, 0 80))'::geography && 'POINT(12 90)'::geography AS pole_east,
+       'POLYGON((0 80, 90 80, 180 80, -90 80, 0 80))'::geography && 'POINT(12 0)'::geography AS equator_east,
+       'POLYGON((0 80, -90 80, 180 80, 90 80, 0 80))'::geography && 'POINT(12 90)'::geography AS pole_west,
+       'POLYGON((0 80, -90 80, 180 80, 90 80, 0 80))'::geography && 'POINT(12 0)'::geography AS equator_west;
+----
+pole_east	equator_east	pole_west	equator_west
+t	f	t	f
+
+
+query
+SELECT 'POLYGON((0 -80, -90 -80, 180 -80, 90 -80, 0 -80))'::geography && 'POINT(5 -90)'::geography AS south_pole,
+       'POLYGON((0 -80, -90 -80, 180 -80, 90 -80, 0 -80))'::geography && 'POINT(5 90)'::geography AS north_pole;
+----
+south_pole	north_pole
+t	f
+
+
+query
+SELECT 'POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::geography && 'POINT(5 5)'::geography AS inside,
+       'POLYGON((0 0, 0 10, 10 10, 10 0, 0 0))'::geography && 'POINT(5 5)'::geography AS inside_clockwise,
+       'POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::geography && 'POINT(50 50)'::geography AS outside,
+       'POLYGON((0 0, 0 10, 10 10, 10 0, 0 0))'::geography && 'POINT(50 50)'::geography AS outside_clockwise;
+----
+inside	inside_clockwise	outside	outside_clockwise
+t	t	f	f
+
+
+# This ring splits the globe in half, so neither side is the smaller one.
+query
+SELECT 'POLYGON((0 10, 90 -10, 180 10, -90 -10, 0 10))'::geography && 'POINT(5 90)'::geography AS north_pole,
+       'POLYGON((0 10, 90 -10, 180 10, -90 -10, 0 10))'::geography && 'POINT(5 -90)'::geography AS south_pole;
+----
+north_pole	south_pole
+t	t
+
+
+# The third vertex is north of the other two and south of the arc between them.
+query
+SELECT 'POLYGON((0 45, 90 45, 45 46, 0 45))'::geography && 'POINT(0 0)'::geography AS outside,
+       'POLYGON((0 45, 45 46, 90 45, 0 45))'::geography && 'POINT(0 0)'::geography AS outside_clockwise,
+       'POLYGON((0 45, 90 45, 45 46, 0 45))'::geography && 'POINT(45 54)'::geography AS under_the_arc,
+       'POLYGON((0 45, 45 46, 90 45, 0 45))'::geography && 'POINT(45 54)'::geography AS under_the_arc_clockwise;
+----
+outside	outside_clockwise	under_the_arc	under_the_arc_clockwise
+f	f	t	t
+
+
+# The vertex at longitude 45 lies on the arc between its neighbours.
+query
+SELECT 'POLYGON((0 45, 45 54.7356103172453, 90 45, 45 40, 0 45))'::geography && 'POINT(0 0)'::geography AS outside,
+       'POLYGON((0 45, 45 40, 90 45, 45 54.7356103172453, 0 45))'::geography && 'POINT(0 0)'::geography AS outside_clockwise;
+----
+outside	outside_clockwise
+f	f
+
+
+query
+SELECT 'POLYGON((0 10, 20 0, 100 0, 170 10, 0 10))'::geography && 'POINT(85 60)'::geography AS under_the_last_arc,
+       'POLYGON((0 10, 20 0, 100 0, 170 10, 0 10))'::geography && 'POINT(85 65)'::geography AS above_it,
+       'POLYGON((0 10, 20 0, 100 0, 170 10, 0 10))'::geography && 'POINT(-100 30)'::geography AS far_side;
+----
+under_the_last_arc	above_it	far_side
+t	f	f
+
+
+query
+SELECT 'LINESTRING(0 89.99, 179.999999997 89.99)'::geography && 'POINT(90 90)'::geography AS over_the_pole,
+       'LINESTRING(0 89.99, 179.999999997 89.99)'::geography && 'POINT(90 0)'::geography AS equator;
+----
+over_the_pole	equator
+t	f
+
+
+# Every great circle joins two opposite points, so the box is the whole globe.
+onlyif postgres
+statement error Antipodal
+SELECT 'LINESTRING(-90 0, 90 0)'::geography && 'POINT(0 90)'::geography;
+
+
+skipif postgres
+query
+SELECT 'LINESTRING(-90 0, 90 0)'::geography && 'POINT(0 90)'::geography AS pole,
+       'LINESTRING(0 45, 180 -45)'::geography && 'POINT(90 0)'::geography AS equator;
+----
+pole	equator
+t	t
+
+
+query
+SELECT 'POLYGON((0 0, 20 0, 20 20, 0 20, 0 0), (5 5, 5 15, 15 15, 15 5, 5 5))'::geography && 'POINT(50 50)'::geography AS outside,
+       'POLYGON((170 0, -170 0, -170 10, 170 10, 170 0))'::geography && 'POINT(180 5)'::geography AS across,
+       'POLYGON((170 0, -170 0, -170 10, 170 10, 170 0))'::geography && 'POINT(0 5)'::geography AS far_side;
+----
+outside	across	far_side
+f	t	f
+
+
+query
+SELECT 'POINT EMPTY'::geography && 'POINT(0 0)'::geography AS empty_point,
+       'POLYGON EMPTY'::geography && 'POLYGON EMPTY'::geography AS empty_polygons,
+       'GEOMETRYCOLLECTION(POINT EMPTY, POINT(1 1))'::geography && 'POINT(1 1)'::geography AS partly_empty,
+       NULL::geography && 'POINT(0 0)'::geography AS missing;
+----
+empty_point	empty_polygons	partly_empty	missing
+f	f	t	NULL
+
+
+# The antimeridian has two longitudes and a pole has all of them. PostGIS's
+# boxes lose both to rounding.
+onlyif postgres
+query
+SELECT 'POINT(180 0)'::geography && 'POINT(-180 0)'::geography AS antimeridian,
+       'POINT(0 90)'::geography && 'POINT(90 90)'::geography AS pole;
+----
+antimeridian	pole
+f	f
+
+
+skipif postgres
+query
+SELECT 'POINT(180 0)'::geography && 'POINT(-180 0)'::geography AS antimeridian,
+       'POINT(0 90)'::geography && 'POINT(90 90)'::geography AS pole;
+----
+antimeridian	pole
+t	t
+
+
+statement ok
+CREATE TABLE geog_boxes (id INTEGER, g geography);
+
+
+statement ok
+INSERT INTO geog_boxes VALUES
+  (1, 'LINESTRING(0 45, 90 45)'), (2, 'POINT(0 -45)'), (3, 'LINESTRING(170 10, -170 20)'), (4, 'POLYGON((0 80, 90 80, 180 80, -90 80, 0 80))'),
+  (5, NULL), (6, 'POINT EMPTY');
+
+
+query
+SELECT id FROM geog_boxes WHERE g && 'POINT(45 54)' ORDER BY id;
+----
+id
+1
+
+
+query
+SELECT id FROM geog_boxes WHERE g && 'LINESTRING(-179 0, -179 89)' ORDER BY id;
+----
+id
+3
+4
+
+
+query
+SELECT a.id AS a, b.id AS b FROM geog_boxes a JOIN geog_boxes b ON a.g && b.g AND a.id < b.id ORDER BY 1, 2;
+----
+a	b
+
+
+query
+SELECT count(*) FROM geog_boxes WHERE g && 'POINT(0 0)';
+----
+count
+0
+
+
+statement ok
+DROP TABLE geog_boxes;

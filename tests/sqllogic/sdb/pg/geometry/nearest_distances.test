@@ -1,0 +1,152 @@
+# The distances that a search for the nearest rows has measured are the ones the
+# query gets, whether the index finds a row, a scan does, or both.
+
+statement ok
+CREATE TABLE plain (id INTEGER, kind TEXT, g GEOMETRY);
+
+statement ok
+INSERT INTO plain SELECT i, CASE i % 3 WHEN 0 THEN 'point' WHEN 1 THEN 'line' ELSE 'area' END,
+       CASE i % 3 WHEN 0 THEN ST_Point(i % 211, i % 197) WHEN 1 THEN ST_MakeLine(ST_Point(i % 211, i % 197), ST_Point(i % 211 + 0.5, i % 197 + 0.25)) ELSE ST_MakeEnvelope(i % 211, i % 197, i % 211 + 0.5, i % 197 + 0.5) END
+FROM range(30000) t(i);
+
+statement ok
+INSERT INTO plain VALUES (30000, 'nothing', NULL), (30001, 'nothing', 'POINT EMPTY'), (30002, 'nothing', 'POLYGON EMPTY');
+
+statement ok
+CREATE TABLE indexed (id INTEGER, kind TEXT, g GEOMETRY) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO indexed SELECT * FROM plain WHERE id < 25000;
+
+statement ok
+VACUUM (FLUSH_TABLE) indexed;
+
+statement ok
+INSERT INTO indexed SELECT * FROM plain WHERE id >= 25000 AND id < 29900;
+
+statement ok
+VACUUM (FLUSH_TABLE) indexed;
+
+statement ok
+INSERT INTO indexed SELECT * FROM plain WHERE id >= 29900;
+
+statement ok
+CREATE INDEX ON indexed USING gist (g);
+
+query
+EXPLAIN (FORMAT compact) SELECT id, g <-> 'POINT(100.2 90.1)'::GEOMETRY AS d FROM indexed ORDER BY d LIMIT 10;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=10) Key: rowid
+  TOP_N (est=10) Top: 10; Order By: d ASC
+    PROJECTION (est=30003) Projections: d, rowid
+      IRESEARCH_SCAN (est=30003) Table: indexed; Nearest: 10 by (g <-> 'POINT(100.2 90.1)'::GEOMETRY); Projections: g (x, y), sdb_inverted_index_distance, rowid
+  IRESEARCH_SCAN (est=10) Index: indexed; Projections: id
+
+query
+EXPLAIN (FORMAT compact) SELECT id, kind, ST_Area(g), round((g <-> 'POINT(100.2 90.1)'::GEOMETRY)::NUMERIC, 2) AS rounded FROM indexed WHERE kind <> 'line' ORDER BY g <-> 'POINT(100.2 90.1)'::GEOMETRY, id LIMIT 10;
+----
+QUERY PLAN
+PROJECTION (est=6000) Projections: id, kind, st_area(g), rounded
+  TOP_N (est=10) Top: 10; Order By: #3 ASC, id ASC
+    PROJECTION (est=6000) Projections: id, kind, g, COALESCE(sdb_inverted_index_distance, (g <-> 'POINT(100.2 90.1)'::GEOMETRY))
+      IRESEARCH_SCAN (est=6000) Table: indexed; Nearest: 10 by (g <-> 'POINT(100.2 90.1)'::GEOMETRY); Projections: kind, id, g (x, y), sdb_inverted_index_distance; Column Filter: (kind != 'line')
+
+control substitution on
+
+foreach rows 1 7 100 1500 31000
+
+query
+SELECT count(*) = least(${rows}, 30003) AS complete, count(*) FILTER (WHERE i IS DISTINCT FROM p) AS differ
+FROM (SELECT row_number() OVER (ORDER BY d, id) AS n, ROW(id, d) AS i FROM (SELECT id, g <-> 'POINT(100.2 90.1)'::GEOMETRY AS d FROM indexed ORDER BY d, id LIMIT ${rows}) a) a
+FULL JOIN (SELECT row_number() OVER (ORDER BY d, id) AS n, ROW(id, d) AS p FROM (SELECT id, ST_Distance(g, 'POINT(100.2 90.1)') AS d FROM plain ORDER BY d, id LIMIT ${rows}) b) b USING (n);
+----
+complete	differ
+t	0
+
+query
+SELECT count(*) = least(${rows}, 10000) AS complete, count(*) FILTER (WHERE i IS DISTINCT FROM p) AS differ
+FROM (SELECT row_number() OVER (ORDER BY d, id) AS n, ROW(id, d, shape) AS i FROM (SELECT id, g::GEOGRAPHY <-> 'POINT(-170 80)'::GEOGRAPHY AS d, ST_AsText(g) AS shape FROM indexed WHERE kind = 'point' ORDER BY d, id LIMIT ${rows}) a) a
+FULL JOIN (SELECT row_number() OVER (ORDER BY d, id) AS n, ROW(id, d, shape) AS p FROM (SELECT id, g::GEOGRAPHY <-> 'POINT(-170 80)'::GEOGRAPHY AS d, ST_AsText(g) AS shape FROM plain WHERE kind = 'point' ORDER BY d, id LIMIT ${rows}) b) b USING (n);
+----
+complete	differ
+t	0
+
+endloop
+
+control substitution off
+
+# --- The distance beside the shape, in other expressions, behind an offset ---
+
+query
+SELECT id, kind, ST_AsText(g) AS shape, round((g <-> 'POINT(100.2 90.1)'::GEOMETRY)::NUMERIC, 3) AS d, (g <-> 'POINT(100.2 90.1)'::GEOMETRY) = ST_Distance('POINT(100.2 90.1)', g) AS same
+FROM indexed ORDER BY g <-> 'POINT(100.2 90.1)'::GEOMETRY, id LIMIT 4 OFFSET 2;
+----
+id	kind	shape	d	same
+26686	line	LINESTRING(100 91,100.5 91.25)	0.922	t
+26685	point	POINT(99 90)	1.204	t
+29641	line	LINESTRING(101 91,101.5 91.25)	1.204	t
+23731	line	LINESTRING(99 91,99.5 91.25)	1.346	t
+
+query
+SELECT count(*) AS rows, bool_and(d = ST_Distance(p.g, 'POINT(100.2 90.1)')) AS same FROM (SELECT id, g <-> 'POINT(100.2 90.1)'::GEOMETRY AS d FROM indexed ORDER BY d LIMIT 50) n JOIN plain p USING (id);
+----
+rows	same
+50	t
+
+# --- Rows of this transaction that no index has seen ---
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO indexed VALUES (40000, 'new', 'POINT(100.2 90.2)'), (40001, 'new', 'POINT(100.2 90)');
+
+statement ok
+DELETE FROM indexed WHERE id % 1000 = 3;
+
+query
+SELECT id, round((g <-> 'POINT(100.2 90.1)'::GEOMETRY)::NUMERIC, 6) AS d FROM indexed ORDER BY g <-> 'POINT(100.2 90.1)'::GEOMETRY, id LIMIT 3;
+----
+id	d
+40001	0.100000
+40000	0.100000
+29640	0.223607
+
+statement ok
+ROLLBACK;
+
+# --- A place that is a parameter ---
+
+statement ok
+PREPARE near(GEOMETRY) AS SELECT id, round((g <-> $1)::NUMERIC, 6) AS d FROM indexed ORDER BY g <-> $1, id LIMIT 2;
+
+query
+EXECUTE near('POINT(3 3)');
+----
+id	d
+3	0.000000
+2957	0.500000
+
+query
+EXECUTE near('POINT(200 1)');
+----
+id	d
+6108	0.000000
+9062	0.500000
+
+# --- Nothing found at all ---
+
+query
+SELECT id, g <-> 'POINT EMPTY'::GEOMETRY AS d FROM indexed ORDER BY d, id LIMIT 2;
+----
+id	d
+0	NULL
+1	NULL
+
+query
+SELECT id, g <-> 'POINT(1 1)'::GEOMETRY AS d FROM indexed WHERE kind = 'nothing' ORDER BY d, id LIMIT 2;
+----
+id	d
+30000	NULL
+30001	NULL

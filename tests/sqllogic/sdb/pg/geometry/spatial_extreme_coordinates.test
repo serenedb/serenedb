@@ -1,10 +1,15 @@
-# Points along a line without a finite length, and joins by a distance below the spacing of floats.
+# Points along a line whose squared length is no float, and joins by a distance below the spacing of floats.
 query
-SELECT ST_AsText(ST_LineInterpolatePoints('LINESTRING(0 0, 1e200 0)'::GEOMETRY, 0.25, true)) AS long_line,
-       ST_AsText(ST_LineInterpolatePoints('LINESTRING(0 0, inf 0)'::GEOMETRY, 0.5, true)) AS endless_line;
+SELECT ST_AsText(ST_LineInterpolatePoints('LINESTRING(0 0, 1e200 0)'::GEOMETRY, 0.25, true)) AS quarters, ST_AsText(ST_LineSubstring('LINESTRING(0 0, 1e200 0)'::GEOMETRY, 0.25, 0.5)) AS part;
 ----
-long_line	endless_line
-MULTIPOINT (1e+200 0, 1e+200 0, 1e+200 0, 1e+200 0)	MULTIPOINT (inf 0, inf 0)
+quarters	part
+MULTIPOINT((2.5e+199 0),(5e+199 0),(7.5e+199 0),(1e+200 0))	LINESTRING(2.5e+199 0,5e+199 0)
+
+
+statement error
+SELECT ST_LineInterpolatePoints('LINESTRING(0 0, inf 0)'::GEOMETRY, 0.5, true);
+----
+db error: ERROR: ST_LineInterpolatePoints takes only shapes with finite coordinates
 
 
 query
@@ -62,3 +67,86 @@ FROM sec_readings r JOIN sec_markers m ON ST_DWithin(r.geom, m.geom, 1e39);
 ----
 on_the_same_side
 3006
+
+
+# PostGIS leaves out shapes that can't be cut.
+query
+SELECT ST_AsText(ST_Subdivide('LINESTRING(1 1, 1 1, 1 1, 1 1, 1 1, 1 1, 1 1)'::geometry, 5)) AS of_a_line, (SELECT count(*) FROM (SELECT ST_Subdivide('MULTIPOINT(1 1, 1 1, 1 1, 1 1, 1 1, 1 1, 1 1)'::geometry, 5)) s) AS of_points;
+----
+of_a_line	of_points
+LINESTRING(1 1,1 1)	1
+
+
+# Functions that build shapes compute with numbers up to 1e75, the others with all of them.
+statement error ST_Buffer takes only numbers up to 1e\+75, not 1e\+200
+SELECT ST_Buffer('POINT(1e200 0)'::geometry, 1);
+
+
+statement error ST_Buffer takes only numbers up to 1e\+75, not 1e\+200
+SELECT ST_Buffer('POINT(1 0)'::geometry, 1e200);
+
+
+statement error ST_Union takes only numbers up to 1e\+75, not 1e\+308
+SELECT ST_Union('LINESTRING(0 0, 1e308 0)'::geometry, 'POINT(1 1)'::geometry);
+
+
+statement error ST_OffsetCurve takes only numbers up to 1e\+75, not 1e\+200
+SELECT ST_OffsetCurve('LINESTRING(0 0, 0 1e200)'::geometry, 1);
+
+
+statement error ST_MaximumInscribedCircle takes only numbers up to 1e\+75, not 1e\+200
+SELECT ST_MaximumInscribedCircle('POLYGON((0 0, 1e200 0, 0 1e200, 0 0))'::geometry);
+
+
+statement error ST_LargestEmptyCircle takes only numbers up to 1e\+75, not 1e\+200
+SELECT ST_LargestEmptyCircle('POINT(0 0)'::geometry, 0, 'POLYGON((0 0, 1e200 0, 0 1e200, 0 0))'::geometry);
+
+
+statement error ST_ConvexHull takes only numbers up to 1e\+75, not 1e\+200
+SELECT ST_ConvexHull('MULTIPOINT(0 0, 1e200 0)'::geometry);
+
+
+statement error ST_LargestEmptyCircle takes only shapes with finite coordinates
+SELECT ST_LargestEmptyCircle('MULTIPOINT(0 0, NaN 1)'::geometry);
+
+
+statement error ST_Segmentize: the maximum length is too small
+SELECT ST_Segmentize('LINESTRING(0 0, 6e7 0, 0 0)'::geometry, 1);
+
+
+# Relations of huge and of vanishing shapes. PostGIS mixes up some of them.
+query
+SELECT i, ST_Contains(a, b) AS contains, ST_Intersects(a, b) AS intersects, ST_Relate(a, b) AS relate FROM (VALUES (1, 'POLYGON((-1e200 -1e200, 1e200 -1e200, 1e200 1e200, -1e200 1e200, -1e200 -1e200))'::geometry, 'POINT(0 0)'::geometry), (2, 'POLYGON((-1e200 -1e200, 1e200 -1e200, 1e200 1e200, -1e200 1e200, -1e200 -1e200))', 'LINESTRING(0 0, 3e200 1e200)'), (3, 'LINESTRING(-1e308 -1e308, 1e308 1e308)', 'LINESTRING(-1e308 1e308, 1e308 -1e308)'), (4, 'LINESTRING(-1e308 -1e308, 1e308 1e308)', 'POINT(5e307 5e307)'), (5, 'LINESTRING(-1e308 -1e308, 1e308 1e308)', 'POINT(0 5e-324)'), (6, 'POLYGON((0 0, 1e-200 0, 0 1e-200, 0 0))', 'POINT(1e-201 1e-201)'), (7, 'POLYGON((0 0, 1e-200 0, 0 1e-200, 0 0))', 'LINESTRING(-1e-200 1e-201, 1e-200 1e-201)')) t(i, a, b) ORDER BY i;
+----
+i	contains	intersects	relate
+1	t	t	0F2FF1FF2
+2	f	t	1020F1102
+3	f	t	0F1FF0102
+4	t	t	0F1FF0FF2
+5	f	f	FF1FF00F2
+6	t	t	0F2FF1FF2
+7	f	t	1F20F1102
+
+
+query
+SELECT ST_DFullyWithin('LINESTRING(0 0, 1e200 0)'::geometry, 'LINESTRING(0 0, 1e200 1e199)'::geometry, 2e199) AS near, ST_DFullyWithin('LINESTRING(0 0, 1e200 0)'::geometry, 'LINESTRING(0 0, 1e200 1e199)'::geometry, 5e198) AS far, ST_DFullyWithin('POLYGON((0 0, 4e200 0, 4e200 4e200, 0 4e200, 0 0), (1e200 1e200, 3e200 1e200, 3e200 3e200, 1e200 3e200, 1e200 1e200))'::geometry, 'POLYGON((1e200 1e200, 3e200 1e200, 3e200 3e200, 1e200 3e200, 1e200 1e200))'::geometry, 9e199) AS hole_too_wide, ST_DFullyWithin('POLYGON((0 0, 4e200 0, 4e200 4e200, 0 4e200, 0 0), (1e200 1e200, 3e200 1e200, 3e200 3e200, 1e200 3e200, 1e200 1e200))'::geometry, 'GEOMETRYCOLLECTION(POLYGON((1e200 1e200, 3e200 1e200, 3e200 3e200, 1e200 3e200, 1e200 1e200)), POINT(2e200 2e200))'::geometry, 1.1e200) AS hole_covered;
+----
+near	far	hole_too_wide	hole_covered
+t	f	f	t
+
+
+# Edges of no length worth mentioning.
+query
+SELECT round(ST_Area(ST_Buffer(g, 1))::numeric, 3) AS area, ST_NumInteriorRings(ST_Buffer(g, 1)) AS holes FROM (VALUES (1, 'LINESTRING(0 0, 0 5e-324, 1e-308 0, 3 0)'::geometry), (2, 'POLYGON((0 0, 1 0, 1 1e-200, 0 5e-324, 0 0))'), (3, 'LINESTRING(-1e-155 1e-17, -5e-324 1e-308, 5e-324 5e-324, -1 0, 5e-324 -1)')) t(i, g) ORDER BY i;
+----
+area	holes
+9.121	0
+5.121	0
+6.989	0
+
+
+query
+SELECT ST_AsText(ST_VoronoiLines('MULTIPOINT(0 0, 1e-300 0)'::geometry)) AS between_two, ST_AsText(ST_OffsetCurve('LINESTRING(0 0, 5e-324 0, 3 0)'::geometry, 1)) AS beside;
+----
+between_two	beside
+MULTILINESTRING((5e-301 -1e-300,5e-301 1e-300))	LINESTRING(0 1,3 1)

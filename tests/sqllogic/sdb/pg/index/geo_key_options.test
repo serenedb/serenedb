@@ -1,0 +1,167 @@
+# The option of a geo key says how closely shapes are indexed. It changes the
+# size of the index and how many rows a search checks, never an answer.
+
+statement ok
+CREATE TABLE plots (id INTEGER PRIMARY KEY, plane GEOMETRY, globe GEOGRAPHY);
+
+statement ok
+INSERT INTO plots SELECT i, shape, shape::GEOGRAPHY FROM (
+  SELECT i, CASE i % 4
+    WHEN 0 THEN ST_Point(i % 60 / 10.0, i % 37 / 10.0)
+    WHEN 1 THEN ST_MakeLine(ST_Point(i % 60 / 10.0, i % 37 / 10.0), ST_Point(i % 60 / 10.0 + 0.7, i % 37 / 10.0 + 0.2))
+    WHEN 2 THEN ST_MakeEnvelope(i % 60 / 10.0, i % 37 / 10.0, i % 60 / 10.0 + 0.3, i % 37 / 10.0 + 0.8)
+    ELSE ST_Collect(ST_Point(i % 60 / 10.0, i % 37 / 10.0), ST_Point(i % 37 / 10.0, i % 60 / 10.0)) END AS shape
+  FROM generate_series(1, 2000) s(i)) t;
+
+statement ok
+CREATE INDEX plots_chosen ON plots USING inverted (id, plane geo, globe geo);
+
+statement ok
+CREATE INDEX plots_asked_to_choose ON plots USING inverted (id, plane geo (max_cells = -1), globe geo (max_cells = -1));
+
+statement ok
+CREATE INDEX plots_one ON plots USING inverted (id, plane geo (max_cells = 1), globe geo (max_cells = 1));
+
+statement ok
+CREATE INDEX plots_five ON plots USING inverted (id, plane geo (max_cells = 5), globe geo (max_cells = 5));
+
+statement ok
+CREATE INDEX plots_most ON plots USING inverted (id, plane geo (max_cells = 1024), globe geo (max_cells = 1024));
+
+query
+SELECT index, count(*) AS found, count(*) - (SELECT count(*) FROM plots WHERE ST_Intersects(plane, ST_GeomFromText('POLYGON((1 1, 3 1.5, 2 3, 1 1))'))) AS difference
+FROM (
+  SELECT 'chosen' AS index FROM plots_chosen WHERE ST_Intersects(plane, ST_GeomFromText('POLYGON((1 1, 3 1.5, 2 3, 1 1))'))
+  UNION ALL SELECT 'asked to choose' FROM plots_asked_to_choose WHERE ST_Intersects(plane, ST_GeomFromText('POLYGON((1 1, 3 1.5, 2 3, 1 1))'))
+  UNION ALL SELECT 'one' FROM plots_one WHERE ST_Intersects(plane, ST_GeomFromText('POLYGON((1 1, 3 1.5, 2 3, 1 1))'))
+  UNION ALL SELECT 'five' FROM plots_five WHERE ST_Intersects(plane, ST_GeomFromText('POLYGON((1 1, 3 1.5, 2 3, 1 1))'))
+  UNION ALL SELECT 'most' FROM plots_most WHERE ST_Intersects(plane, ST_GeomFromText('POLYGON((1 1, 3 1.5, 2 3, 1 1))'))) t
+GROUP BY index ORDER BY index;
+----
+index	found	difference
+asked to choose	268	0
+chosen	268	0
+five	268	0
+most	268	0
+one	268	0
+
+query
+SELECT index, count(*) AS found, count(*) - (SELECT count(*) FROM plots WHERE ST_DWithin(globe, 'POINT(2 2)', 60000)) AS difference
+FROM (
+  SELECT 'chosen' AS index FROM plots_chosen WHERE ST_DWithin(globe, 'POINT(2 2)', 60000)
+  UNION ALL SELECT 'asked to choose' FROM plots_asked_to_choose WHERE ST_DWithin(globe, 'POINT(2 2)', 60000)
+  UNION ALL SELECT 'one' FROM plots_one WHERE ST_DWithin(globe, 'POINT(2 2)', 60000)
+  UNION ALL SELECT 'five' FROM plots_five WHERE ST_DWithin(globe, 'POINT(2 2)', 60000)
+  UNION ALL SELECT 'most' FROM plots_most WHERE ST_DWithin(globe, 'POINT(2 2)', 60000)) t
+GROUP BY index ORDER BY index;
+----
+index	found	difference
+asked to choose	140	0
+chosen	140	0
+five	140	0
+most	140	0
+one	140	0
+
+# The definition of the index says what was asked.
+
+query
+SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'plots' AND indexname LIKE 'plots\_%' ORDER BY indexname;
+----
+indexname	indexdef
+plots_asked_to_choose	CREATE INDEX plots_asked_to_choose ON public.plots USING inverted (id, plane geo (max_cells = -1), globe geo (max_cells = -1))
+plots_chosen	CREATE INDEX plots_chosen ON public.plots USING inverted (id, plane geo, globe geo)
+plots_five	CREATE INDEX plots_five ON public.plots USING inverted (id, plane geo (max_cells = 5), globe geo (max_cells = 5))
+plots_most	CREATE INDEX plots_most ON public.plots USING inverted (id, plane geo (max_cells = 1024), globe geo (max_cells = 1024))
+plots_one	CREATE INDEX plots_one ON public.plots USING inverted (id, plane geo (max_cells = 1), globe geo (max_cells = 1))
+plots_pkey	CREATE UNIQUE INDEX plots_pkey ON public.plots USING inverted (id)
+
+query
+SELECT opcname FROM pg_opclass WHERE opcname = 'geo';
+----
+opcname
+geo
+
+# --- What is refused ---
+
+statement error
+CREATE INDEX ON plots USING inverted (id, plane geo (max_cells = 0));
+----
+db error: ERROR: Column 'plane': geo option 'max_cells' must be between 1 and 1024, or -1 to let the server choose, got 0
+
+
+statement error
+CREATE INDEX ON plots USING inverted (id, plane geo (max_cells = 1025));
+----
+db error: ERROR: Column 'plane': geo option 'max_cells' must be between 1 and 1024, or -1 to let the server choose, got 1025
+
+
+statement error
+CREATE INDEX ON plots USING inverted (id, plane geo (max_cells = -2));
+----
+db error: ERROR: Column 'plane': geo option 'max_cells' must be between 1 and 1024, or -1 to let the server choose, got -2
+
+
+statement error
+CREATE INDEX ON plots USING inverted (id, plane geo (max_cells = 'many'));
+----
+db error: ERROR: Column 'plane': geo option 'max_cells' must be an integer, got 'many'
+
+
+statement error
+CREATE INDEX ON plots USING inverted (id, plane geo (min_level = 4));
+----
+db error: ERROR: Column 'plane': unknown geo option 'min_level'. Accepted options: max_cells (int 1-1024 or -1, default -1: the server chooses)
+
+
+statement error
+CREATE INDEX ON plots USING inverted (id, plane geo, plane geo (max_cells = 5));
+----
+db error: ERROR: Column 'plane' is listed more than once with a geo opclass per indexed column. Remove the duplicate.
+
+
+statement error
+CREATE INDEX ON plots USING inverted (id, id geo);
+----
+db error: ERROR: Column 'id' must be GEOMETRY or GEOGRAPHY to use the 'geo' opclass, not INTEGER
+HINT: Say which shapes the values hold with a cast, such as (TRY_CAST(id AS geography)) geo.
+
+
+statement error
+CREATE INDEX ON plots USING inverted (id, id geo (max_cells = 5));
+----
+db error: ERROR: Column 'id' must be GEOMETRY or GEOGRAPHY to use the 'geo' opclass, not INTEGER
+HINT: Say which shapes the values hold with a cast, such as (TRY_CAST(id AS geography)) geo.
+
+
+# --- A text search dictionary may have the same name: it is for words ---
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY geo AS split_text(case := 'lower') WITH (frequency, position);
+
+statement ok
+CREATE TABLE signs (id INTEGER PRIMARY KEY, words TEXT, place GEOMETRY);
+
+statement ok
+CREATE INDEX signs_idx ON signs USING inverted (id, words geo, place geo);
+
+statement ok
+INSERT INTO signs VALUES (1, 'Mind the gap', 'POINT(1 1)'), (2, 'Mind your head', 'POINT(5 5)');
+
+query
+SELECT id FROM signs_idx WHERE words @@ 'mind' AND ST_DWithin(place, 'POINT(0 0)', 2);
+----
+id
+1
+
+statement error
+CREATE INDEX ON signs USING inverted (id, words geo (max_cells = 5));
+----
+db error: ERROR: Column 'words' must be GEOMETRY or GEOGRAPHY to use the 'geo' opclass, not VARCHAR
+HINT: Say which shapes the values hold with a cast, such as (TRY_CAST(words AS geography)) geo.
+
+
+statement ok
+DROP TABLE signs, plots;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY geo;

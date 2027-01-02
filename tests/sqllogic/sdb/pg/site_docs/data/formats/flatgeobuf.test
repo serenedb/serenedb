@@ -1,0 +1,115 @@
+control substitution on
+
+statement ok
+CREATE TABLE cities (name TEXT, population INTEGER, geom GEOMETRY('EPSG:4326'));
+
+statement ok
+INSERT INTO cities VALUES ('Berlin', 3755251, 'POINT(13.405 52.52)'), ('Lisbon', 545796, 'POINT(-9.139 38.722)'), ('Oslo', 709037, 'POINT(10.752 59.913)');
+
+# DOCS_TEST: write
+
+# DOCS_TEST_RAW
+#| COPY cities TO 'cities.fgb';
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY cities TO '${__TEST_DIR__}/cities.fgb';
+
+# DOCS_TEST: by_name
+
+# DOCS_TEST_RAW
+#| SELECT name, population, ST_AsText(geom) AS geom
+#| FROM 'cities.fgb'
+#| ORDER BY name;
+
+# DOCS_TEST_BODY
+
+query
+SELECT name, population, ST_AsText(geom) AS geom
+FROM '${__TEST_DIR__}/cities.fgb'
+ORDER BY name;
+----
+name	population	geom
+Berlin	3755251	POINT(13.405 52.52)
+Lisbon	545796	POINT(-9.139 38.722)
+Oslo	709037	POINT(10.752 59.913)
+
+# DOCS_TEST: in_area
+
+# DOCS_TEST_RAW
+#| SELECT name
+#| FROM read_flatgeobuf('cities.fgb')
+#| WHERE geom && ST_MakeEnvelope(5, 50, 15, 60, 4326)
+#| ORDER BY name;
+
+# DOCS_TEST_BODY
+
+query
+SELECT name
+FROM read_flatgeobuf('${__TEST_DIR__}/cities.fgb')
+WHERE geom && ST_MakeEnvelope(5, 50, 15, 60, 4326)
+ORDER BY name;
+----
+name
+Berlin
+Oslo
+
+# DOCS_TEST: create_table
+
+# DOCS_TEST_RAW
+#| CREATE TABLE places AS
+#| SELECT *
+#| FROM 'cities.fgb';
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE places AS
+SELECT *
+FROM '${__TEST_DIR__}/cities.fgb';
+
+# DOCS_TEST: copy
+
+# DOCS_TEST_RAW
+#| COPY places FROM 'cities.fgb';
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY places FROM '${__TEST_DIR__}/cities.fgb';
+
+# DOCS_TEST: function
+
+# DOCS_TEST_RAW
+#| SELECT length(ST_AsFlatGeobuf(q, true)) AS bytes
+#| FROM (SELECT name, geom FROM cities) AS q;
+
+# DOCS_TEST_BODY
+
+query
+SELECT length(ST_AsFlatGeobuf(q, true)) AS bytes
+FROM (SELECT name, geom FROM cities) AS q;
+----
+bytes
+696
+
+# DOCS_TEST: metadata
+
+# DOCS_TEST_RAW
+#| SELECT file_name, geometry_type, feature_count, bounds, srid, has_index
+#| FROM flatgeobuf_metadata('*.fgb');
+
+# DOCS_TEST_BODY
+
+query
+SELECT replace(file_name, '${__TEST_DIR__}/', '') AS file_name, geometry_type, feature_count, bounds::TEXT AS bounds, srid, has_index
+FROM flatgeobuf_metadata('${__TEST_DIR__}/*.fgb');
+----
+file_name	geometry_type	feature_count	bounds	srid	has_index
+cities.fgb	POINT	3	BOX(-9.139 38.722,13.405 59.913)	4326	t
+
+# DOCS_TEST_END
+
+statement ok
+DROP TABLE cities, places;

@@ -1,333 +1,496 @@
-show-column-names false
-
-# group [mvt]
-
 onlyif duckdb
 statement ok
 LOAD spatial
 
+
 query
-SELECT ST_NumPoints( ST_ExteriorRing( ST_TileEnvelope(2, 3, 1) ) );
+SELECT ST_NumPoints( ST_ExteriorRing( ST_TileEnvelope(2, 3, 1) ) ) AS st_numpoints;
 ----
+st_numpoints
 5
 
-control comparemode duckdb
 
 query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(2, 3, 1) ), 1) );
+SELECT round(ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(2, 3, 1) ), 1) ), 6) AS st_x;
 ----
-10018754.171394622
+st_x
+10018754.171395
 
-control comparemode exact
 
 query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(2, 3, 1) ), 1) );
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(2, 3, 1) ), 1) ) AS st_y;
 ----
+st_y
 0
 
-#
-# Checks for input validity
-#
 
+# Checks for input validity
+onlyif duckdb
 statement error
 SELECT ST_TileEnvelope(-1, 0, 0);
 ----
 <slt:ignore>ST_TileEnvelope: tile_zoom must be in the range [0,30]<slt:ignore>
 
 
+skipif duckdb
+statement error
+SELECT ST_TileEnvelope(-1, 0, 0);
+----
+db error: ERROR: ST_TileEnvelope: there is no zoom level -1
+
+
+onlyif duckdb
 statement error
 SELECT ST_TileEnvelope(31, 0, 0);
 ----
 <slt:ignore>ST_TileEnvelope: tile_zoom must be in the range [0,30]<slt:ignore>
 
 
+skipif duckdb
+statement error
+SELECT ST_TileEnvelope(32, 0, 0);
+----
+db error: ERROR: ST_TileEnvelope: there is no zoom level 32
+
+
+# SereneDB has a zoom level 31, as PostGIS does
+skipif duckdb
+query
+SELECT ST_AsText(ST_TileEnvelope(31, 0, 0)) AS st_astext;
+----
+st_astext
+POLYGON((-20037508.342789244 20037508.32412786,-20037508.342789244 20037508.342789244,-20037508.32412786 20037508.342789244,-20037508.32412786 20037508.32412786,-20037508.342789244 20037508.32412786))
+
+
+onlyif duckdb
 statement error ST_TileEnvelope: tile_x is out of range for specified tile_zoom
 SELECT ST_TileEnvelope(2, 4, 0);
 
+
+skipif duckdb
+statement error
+SELECT ST_TileEnvelope(2, 4, 0);
+----
+db error: ERROR: ST_TileEnvelope: there is no tile (4, 0) on zoom level 2
+
+
+onlyif duckdb
 statement error ST_TileEnvelope: tile_x is out of range for specified tile_zoom
 SELECT ST_TileEnvelope(2, -1, 0);
 
+
+skipif duckdb
+statement error
+SELECT ST_TileEnvelope(2, -1, 0);
+----
+db error: ERROR: ST_TileEnvelope: there is no tile (-1, 0) on zoom level 2
+
+
+onlyif duckdb
 statement error ST_TileEnvelope: tile_y is out of range for specified tile_zoom
 SELECT ST_TileEnvelope(3, 0, 8);
 
+
+skipif duckdb
+statement error
+SELECT ST_TileEnvelope(3, 0, 8);
+----
+db error: ERROR: ST_TileEnvelope: there is no tile (0, 8) on zoom level 3
+
+
+onlyif duckdb
 statement error ST_TileEnvelope: tile_y is out of range for specified tile_zoom
 SELECT ST_TileEnvelope(3, 0, -1);
 
-#
+
+skipif duckdb
+statement error
+SELECT ST_TileEnvelope(3, 0, -1);
+----
+db error: ERROR: ST_TileEnvelope: there is no tile (0, -1) on zoom level 3
+
+
 # Accuracy checks
-#
-
 query
-SELECT ST_NumPoints( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ) );
+SELECT ST_NumPoints( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ) ) AS st_numpoints;
 ----
+st_numpoints
 5
 
-query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ), 1) );
-----
--20037508.342789244
 
 query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ), 1) );
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ), 1) ) AS st_x;
 ----
+st_x
 -20037508.342789244
 
-query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ), 2) );
-----
--20037508.342789244
 
 query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ), 2) );
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ), 1) ) AS st_y;
 ----
+st_y
+-20037508.342789244
+
+
+query
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ), 2) ) AS st_x;
+----
+st_x
+-20037508.342789244
+
+
+query
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ), 2) ) AS st_y;
+----
+st_y
 20037508.342789244
 
+
 query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ), 3) );
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ), 3) ) AS st_x;
 ----
+st_x
 20037508.342789244
 
+
 query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ), 3) );
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ), 3) ) AS st_y;
 ----
+st_y
 20037508.342789244
 
+
 query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ), 4) );
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ), 4) ) AS st_x;
 ----
+st_x
 20037508.342789244
 
-query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ), 4) );
-----
--20037508.342789244
 
 query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ), 5) );
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ), 4) ) AS st_y;
 ----
+st_y
 -20037508.342789244
 
-query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ), 5) );
-----
--20037508.342789244
 
 query
-SELECT ST_NumPoints( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ) );
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ), 5) ) AS st_x;
 ----
+st_x
+-20037508.342789244
+
+
+query
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(0, 0, 0) ), 5) ) AS st_y;
+----
+st_y
+-20037508.342789244
+
+
+query
+SELECT ST_NumPoints( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ) ) AS st_numpoints;
+----
+st_numpoints
 5
 
-query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ), 1) );
-----
--20037508.342789244
 
 query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ), 1) );
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ), 1) ) AS st_x;
 ----
+st_x
+-20037508.342789244
+
+
+query
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ), 1) ) AS st_y;
+----
+st_y
 20037508.305466477
 
-query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ), 2) );
-----
--20037508.342789244
 
 query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ), 2) );
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ), 2) ) AS st_x;
 ----
+st_x
+-20037508.342789244
+
+
+query
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ), 2) ) AS st_y;
+----
+st_y
 20037508.342789244
 
-query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ), 3) );
-----
--20037508.305466477
 
 query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ), 3) );
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ), 3) ) AS st_x;
 ----
+st_x
+-20037508.305466477
+
+
+query
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ), 3) ) AS st_y;
+----
+st_y
 20037508.342789244
 
+
 query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ), 4) );
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ), 4) ) AS st_x;
 ----
+st_x
 -20037508.305466477
 
-query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ), 4) );
-----
-20037508.305466477
 
 query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ), 5) );
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ), 4) ) AS st_y;
 ----
+st_y
+20037508.305466477
+
+
+query
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ), 5) ) AS st_x;
+----
+st_x
 -20037508.342789244
 
-query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ), 5) );
-----
-20037508.305466477
 
 query
-SELECT ST_NumPoints( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ) );
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 0) ), 5) ) AS st_y;
 ----
+st_y
+20037508.305466477
+
+
+query
+SELECT ST_NumPoints( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ) ) AS st_numpoints;
+----
+st_numpoints
 5
 
-query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ), 1) );
-----
--20037508.342789244
 
 query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ), 1) );
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ), 1) ) AS st_x;
 ----
+st_x
 -20037508.342789244
 
-query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ), 2) );
-----
--20037508.342789244
 
 query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ), 2) );
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ), 1) ) AS st_y;
 ----
+st_y
+-20037508.342789244
+
+
+query
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ), 2) ) AS st_x;
+----
+st_x
+-20037508.342789244
+
+
+query
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ), 2) ) AS st_y;
+----
+st_y
 -20037508.305466477
 
+
 query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ), 3) );
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ), 3) ) AS st_x;
 ----
+st_x
 -20037508.305466477
 
+
 query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ), 3) );
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ), 3) ) AS st_y;
 ----
+st_y
 -20037508.305466477
 
+
 query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ), 4) );
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ), 4) ) AS st_x;
 ----
+st_x
 -20037508.305466477
 
-query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ), 4) );
-----
--20037508.342789244
 
 query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ), 5) );
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ), 4) ) AS st_y;
 ----
+st_y
 -20037508.342789244
 
-query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ), 5) );
-----
--20037508.342789244
 
 query
-SELECT ST_NumPoints( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ) );
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ), 5) ) AS st_x;
 ----
+st_x
+-20037508.342789244
+
+
+query
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 0, 1073741823) ), 5) ) AS st_y;
+----
+st_y
+-20037508.342789244
+
+
+query
+SELECT ST_NumPoints( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ) ) AS st_numpoints;
+----
+st_numpoints
 5
 
-query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ), 1) );
-----
-20037508.305466477
 
 query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ), 1) );
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ), 1) ) AS st_x;
 ----
+st_x
 20037508.305466477
 
-query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ), 2) );
-----
-20037508.305466477
 
 query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ), 2) );
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ), 1) ) AS st_y;
 ----
+st_y
+20037508.305466477
+
+
+query
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ), 2) ) AS st_x;
+----
+st_x
+20037508.305466477
+
+
+query
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ), 2) ) AS st_y;
+----
+st_y
 20037508.342789244
 
+
 query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ), 3) );
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ), 3) ) AS st_x;
 ----
+st_x
 20037508.342789244
 
+
 query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ), 3) );
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ), 3) ) AS st_y;
 ----
+st_y
 20037508.342789244
 
+
 query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ), 4) );
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ), 4) ) AS st_x;
 ----
+st_x
 20037508.342789244
 
-query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ), 4) );
-----
-20037508.305466477
 
 query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ), 5) );
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ), 4) ) AS st_y;
 ----
+st_y
 20037508.305466477
 
-query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ), 5) );
-----
-20037508.305466477
 
 query
-SELECT ST_NumPoints( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ) );
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ), 5) ) AS st_x;
 ----
+st_x
+20037508.305466477
+
+
+query
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 0) ), 5) ) AS st_y;
+----
+st_y
+20037508.305466477
+
+
+query
+SELECT ST_NumPoints( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ) ) AS st_numpoints;
+----
+st_numpoints
 5
 
-query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ), 1) );
-----
-20037508.305466477
 
 query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ), 1) );
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ), 1) ) AS st_x;
 ----
+st_x
+20037508.305466477
+
+
+query
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ), 1) ) AS st_y;
+----
+st_y
 -20037508.342789244
 
+
 query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ), 2) );
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ), 2) ) AS st_x;
 ----
+st_x
 20037508.305466477
 
+
 query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ), 2) );
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ), 2) ) AS st_y;
 ----
+st_y
 -20037508.305466477
 
-query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ), 3) );
-----
-20037508.342789244
 
 query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ), 3) );
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ), 3) ) AS st_x;
 ----
+st_x
+20037508.342789244
+
+
+query
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ), 3) ) AS st_y;
+----
+st_y
 -20037508.305466477
 
-query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ), 4) );
-----
-20037508.342789244
 
 query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ), 4) );
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ), 4) ) AS st_x;
 ----
+st_x
+20037508.342789244
+
+
+query
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ), 4) ) AS st_y;
+----
+st_y
 -20037508.342789244
 
-query
-SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ), 5) );
-----
-20037508.305466477
 
 query
-SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ), 5) );
+SELECT ST_X( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ), 5) ) AS st_x;
 ----
+st_x
+20037508.305466477
+
+
+query
+SELECT ST_Y( ST_PointN( ST_ExteriorRing( ST_TileEnvelope(30, 1073741823, 1073741823) ), 5) ) AS st_y;
+----
+st_y
 -20037508.342789244

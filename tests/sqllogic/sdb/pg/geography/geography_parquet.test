@@ -1,0 +1,281 @@
+control substitution on
+
+statement ok
+CREATE TABLE geog_shapes (id INTEGER, g geography, nad geography('OGC:CRS83'));
+
+
+statement ok
+INSERT INTO geog_shapes VALUES
+  (1, 'POINT(1 2)', 'POINT(1 2)'), (2, 'LINESTRING(0 0, 1 1, 2 2)', NULL), (3, 'POLYGON Z ((0 0 1, 4 0 1, 4 4 1, 0 4 1, 0 0 1))', 'POINT(3 4)'),
+  (4, NULL, NULL), (5, 'POINT EMPTY', 'POINT EMPTY');
+
+
+foreach version V1 V2 BOTH NONE
+
+
+statement ok
+COPY geog_shapes TO '${__TEST_DIR__}/geog_shapes_${version}.parquet' (GEOPARQUET_VERSION '${version}');
+
+
+query
+SELECT id, typeof(g) AS type, ST_AsText(g) AS text, typeof(nad) AS nad_type, ST_AsText(nad) AS nad FROM '${__TEST_DIR__}/geog_shapes_${version}.parquet' ORDER BY id;
+----
+id	type	text	nad_type	nad
+1	GEOGRAPHY	POINT(1 2)	GEOGRAPHY('OGC:CRS83')	POINT(1 2)
+2	GEOGRAPHY	LINESTRING(0 0,1 1,2 2)	GEOGRAPHY('OGC:CRS83')	NULL
+3	GEOGRAPHY	POLYGON Z ((0 0 1,4 0 1,4 4 1,0 4 1,0 0 1))	GEOGRAPHY('OGC:CRS83')	POINT(3 4)
+4	GEOGRAPHY	NULL	GEOGRAPHY('OGC:CRS83')	NULL
+5	GEOGRAPHY	POINT EMPTY	GEOGRAPHY('OGC:CRS83')	POINT EMPTY
+
+
+endloop
+
+
+query
+SELECT logical_type FROM parquet_schema('${__TEST_DIR__}/geog_shapes_NONE.parquet') WHERE name = 'g';
+----
+logical_type
+GeographyType(crs=<null>, algorithm=SPHERICAL)
+
+
+# The box of a file or a row group covers the arcs, and wraps around the
+# antimeridian.
+statement ok
+COPY (SELECT 'LINESTRING(170 0, -170 0)'::geography AS g) TO '${__TEST_DIR__}/geog_across_v1.parquet';
+
+
+query
+SELECT decode(value) AS geo FROM parquet_kv_metadata('${__TEST_DIR__}/geog_across_v1.parquet') WHERE key = 'geo'::bytea;
+----
+geo
+{"version":"1.0.0","primary_column":"g","columns":{"g":{"encoding":"WKB","geometry_types":["LineString"],"edges":"spherical","bbox":[170.0,0.0,-170.0,0.0]}}}
+
+
+statement ok
+COPY (SELECT 'LINESTRING(170 0, -170 0)'::geography AS g) TO '${__TEST_DIR__}/geog_across.parquet' (GEOPARQUET_VERSION 'NONE');
+
+
+query
+SELECT (geo_bbox).xmin, (geo_bbox).xmax, (geo_bbox).ymin, (geo_bbox).ymax FROM parquet_metadata('${__TEST_DIR__}/geog_across.parquet');
+----
+xmin	xmax	ymin	ymax
+170	-170	0	0
+
+
+query
+SELECT count(*) AS inside FROM '${__TEST_DIR__}/geog_across.parquet' WHERE g && 'POINT(179 0)';
+----
+inside
+1
+
+
+query
+SELECT count(*) AS far_side FROM '${__TEST_DIR__}/geog_across.parquet' WHERE g && 'POINT(0 0)';
+----
+far_side
+0
+
+
+statement ok
+COPY (
+  SELECT 'LINESTRING(0 45, 90 45)'::geography AS g
+  UNION ALL
+  SELECT ST_Point(-170 + i * 0.01, -45)::geography FROM generate_series(0, 1999) i
+) TO '${__TEST_DIR__}/geog_bulge.parquet' (GEOPARQUET_VERSION 'NONE', ROW_GROUP_SIZE 500);
+
+
+query
+SELECT count(*) AS under FROM '${__TEST_DIR__}/geog_bulge.parquet' WHERE g && 'POINT(45 54)';
+----
+under
+1
+
+
+query
+SELECT count(*) AS over FROM '${__TEST_DIR__}/geog_bulge.parquet' WHERE g && 'POINT(45 55)';
+----
+over
+0
+
+
+query
+SELECT count(*) AS itself FROM '${__TEST_DIR__}/geog_bulge.parquet' WHERE g && 'POINT(-165 -45)';
+----
+itself
+1
+
+
+# Every coordinate of a grid across the antimeridian finds its own row group.
+statement ok
+COPY (
+  SELECT i, ST_Point(178 + (i % 64) * 0.0625, -80 + (i / 64) * 2.5)::geography AS g
+  FROM generate_series(0, 4095) i
+) TO '${__TEST_DIR__}/geog_grid.parquet' (GEOPARQUET_VERSION 'NONE', ROW_GROUP_SIZE 1000);
+
+
+query
+SELECT count(*) AS first FROM '${__TEST_DIR__}/geog_grid.parquet' WHERE g && 'POINT(178 -80)';
+----
+first
+1
+
+
+query
+SELECT count(*) AS last FROM '${__TEST_DIR__}/geog_grid.parquet' WHERE g && 'POINT(-178.0625 77.5)';
+----
+last
+1
+
+
+query
+SELECT count(*) AS seam FROM '${__TEST_DIR__}/geog_grid.parquet' WHERE g && 'POINT(-180 -80)';
+----
+seam
+1
+
+
+query
+SELECT count(*) AS far_side FROM '${__TEST_DIR__}/geog_grid.parquet' WHERE g && 'POINT(0 0)';
+----
+far_side
+0
+
+
+query
+SELECT count(*) AS across FROM '${__TEST_DIR__}/geog_grid.parquet' WHERE g && 'MULTIPOINT(179 -80, -179 77.5)';
+----
+across
+2112
+
+
+# Our own boxes cover the arcs, so row groups that span the globe still differ by
+# their latitudes: one of five is read.
+statement ok
+COPY (
+  SELECT i, printf('LINESTRING(%f %d, %f %d)', x, y, x + 0.1, y + 1)::geography AS g
+  FROM (SELECT i, (i % 1000) * 0.359 - 180 AS x, i / 1000 * 20 - 40 AS y FROM generate_series(0, 4999) i) s
+) TO '${__TEST_DIR__}/geog_belts.parquet' (GEOPARQUET_VERSION 'NONE', ROW_GROUP_SIZE 1000);
+
+
+query
+SELECT count(*) AS near FROM '${__TEST_DIR__}/geog_belts.parquet' WHERE g && 'LINESTRING(9 20.5, 11 20.5)';
+----
+near
+6
+
+
+statement ok
+SET enable_profiling = 'json';
+
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/geog_belts.json';
+
+
+statement ok
+SET tracked_metrics = ['operator.type', 'operator.row_groups_scanned'];
+
+
+statement ok
+SELECT i FROM '${__TEST_DIR__}/geog_belts.parquet' WHERE g && 'LINESTRING(9 20.5, 11 20.5)';
+
+
+statement ok
+PRAGMA disable_profiling;
+
+
+query
+SELECT t.row_groups_scanned
+FROM '${__TEST_DIR__}/geog_belts.json' prof, LATERAL unnest(prof.operator) t0(op0), LATERAL unnest(op0.children) t1(t)
+WHERE t.type = 'TABLE_SCAN';
+----
+row_groups_scanned
+1
+
+
+# Longitudes of another writer that leave the globe wrap around it, in its
+# boxes too: 17.25 becomes 517.25 in this copy of the file.
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'POINT(1 2)'::geography), (2, 'POINT(17.25 2)'), (3, NULL)) v(id, g))
+TO '${__TEST_DIR__}/geog_plain.parquet' (GEOPARQUET_VERSION 'NONE', COMPRESSION uncompressed);
+
+
+statement ok
+COPY (
+  SELECT decode(replace(encode(content, 'hex'), '0000000000403140', '00000000002a8040'), 'hex') FROM read_blob('${__TEST_DIR__}/geog_plain.parquet')
+) TO '${__TEST_DIR__}/geog_beyond.parquet' (FORMAT blob);
+
+
+query
+SELECT (geo_bbox).xmin, (geo_bbox).xmax FROM parquet_metadata('${__TEST_DIR__}/geog_beyond.parquet') WHERE path_in_schema = 'g';
+----
+xmin	xmax
+1	517.25
+
+
+query
+SELECT id, ST_AsText(g) AS text FROM '${__TEST_DIR__}/geog_beyond.parquet' ORDER BY id;
+----
+id	text
+1	POINT(1 2)
+2	POINT(157.25 2)
+3	NULL
+
+
+query
+SELECT id FROM '${__TEST_DIR__}/geog_beyond.parquet' WHERE g && 'POINT(157.25 2)';
+----
+id
+2
+
+
+statement ok
+DROP TABLE geog_shapes;
+
+
+# The box that another writer gives a line holds only its vertices, and the line is found under its arc all the same.
+# The file is one of plane shapes that gets another writer's name and the type of a geography.
+statement ok
+COPY (
+  SELECT 'LINESTRING(0 45, 90 45)'::geometry AS g
+  UNION ALL
+  SELECT ST_Point(-170 + i * 0.01, -45) FROM generate_series(0, 1999) i
+) TO '${__TEST_DIR__}/geog_plane.parquet' (GEOPARQUET_VERSION 'NONE', ROW_GROUP_SIZE 500);
+
+
+statement ok
+COPY (
+  SELECT decode(replace(replace(encode(content, 'hex'), encode('SereneDB', 'hex'), encode('Somebody', 'hex')), '0c221806' || encode('srid:0', 'hex'), '0c241806' || encode('srid:0', 'hex')), 'hex')
+  FROM read_blob('${__TEST_DIR__}/geog_plane.parquet')
+) TO '${__TEST_DIR__}/geog_somebody.parquet' (FORMAT blob);
+
+
+query
+SELECT left(created_by, 8) AS writer, logical_type FROM parquet_file_metadata('${__TEST_DIR__}/geog_somebody.parquet'), parquet_schema('${__TEST_DIR__}/geog_somebody.parquet') WHERE name = 'g';
+----
+writer	logical_type
+Somebody	GeographyType(crs=srid:0, algorithm=<null>)
+
+
+query
+SELECT (geo_bbox).xmin, (geo_bbox).xmax, (geo_bbox).ymin, (geo_bbox).ymax FROM parquet_metadata('${__TEST_DIR__}/geog_somebody.parquet') WHERE geo_types = ARRAY['linestring'];
+----
+xmin	xmax	ymin	ymax
+0	90	45	45
+
+
+query
+SELECT (SELECT count(*) FROM '${__TEST_DIR__}/geog_somebody.parquet' WHERE g && 'POINT(45 54)') AS under, (SELECT count(*) FROM '${__TEST_DIR__}/geog_somebody.parquet' WHERE g && 'POINT(45 55)') AS over, (SELECT count(*) FROM '${__TEST_DIR__}/geog_somebody.parquet' WHERE g && 'POINT(-165 -45)') AS itself;
+----
+under	over	itself
+1	0	1
+
+
+statement ok
+COPY (SELECT 'POINT(1 2)'::geometry AS g) TO '${__TEST_DIR__}/geog_edges.parquet' (GEOPARQUET_VERSION 'NONE', KV_METADATA {'geo': '{"version":"1.1.0","primary_column":"g","columns":{"g":{"encoding":"WKB","geometry_types":[],"edges":5}}}'});
+
+
+statement error
+SELECT * FROM '${__TEST_DIR__}/geog_edges.parquet';
+----
+db error: ERROR: Geoparquet column 'g' has invalid edges

@@ -66,7 +66,7 @@ RESULT_COLLECTOR (rows=0)
             Terms {Field: country(numeric); Values: 1}
             Automaton {Field: body(string); Pattern: word.; Posting Lists: 10; Estimated Matches: 1,000; Postings: 1,000}
         Index Filter Execute: Rows: 1,000
-          count::BooleanBitset {Plans: 1; Calls: 3; Rows: 1,000}
+          count::BooleanBitset {Plans: 1; Calls: 2; Rows: 1,000}
 
 
 query
@@ -85,8 +85,8 @@ RESULT_COLLECTOR (rows=0)
             Terms {Field: country(numeric); Values: 2}
             Automaton {Field: body(string); Pattern: word.; Posting Lists: 20; Estimated Matches: 2,000; Postings: 2,000}
         Index Filter Execute: Rows: 1,500
-          count::BooleanBitset {Plans: 1; Calls: 3; Rows: 1,000}
-          count::BooleanWindow {Plans: 1; Calls: 3; Rows: 500}
+          count::BooleanBitset {Plans: 1; Calls: 2; Rows: 1,000}
+          count::BooleanWindow {Plans: 1; Calls: 2; Rows: 500}
 
 
 query
@@ -124,7 +124,7 @@ RESULT_COLLECTOR (rows=0)
               Terms {Field: tag(string); Values: 'b'}
               Automaton {Field: body(string); Pattern: word[0-4]; Posting Lists: 5; Estimated Matches: 500; Postings: 500}
         Index Filter Execute: Rows: 500
-          count::BooleanBitset {Plans: 1; Calls: 3; Rows: 500}
+          count::BooleanBitset {Plans: 1; Calls: 2; Rows: 500}
 
 
 query
@@ -147,7 +147,7 @@ RESULT_COLLECTOR (rows=0)
               Terms {Field: body(null)}
               Automaton {Field: body(string); Pattern: word[0-4]; Posting Lists: 5; Estimated Matches: 500; Postings: 500}
         Index Filter Execute: Rows: 500
-          count::Subtract {Plans: 1; Calls: 3; Rows: 500}
+          count::Subtract {Plans: 1; Calls: 2; Rows: 500}
 
 
 query
@@ -168,7 +168,7 @@ RESULT_COLLECTOR (rows=0)
             Terms {Field: body(null)}
             Automaton {Field: body(string); Pattern: word[0-4]; Posting Lists: 10; Estimated Matches: 1,000; Postings: 1,000}
         Index Filter Execute: Rows: 1,000
-          count::Subtract {Plans: 2; Calls: 6; Rows: 1,000}
+          count::Subtract {Plans: 2; Calls: 4; Rows: 1,000}
 
 
 query

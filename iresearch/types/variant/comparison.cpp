@@ -371,6 +371,8 @@ VariantComparisonType GetVariantComparisonType(VariantLogicalType type) {
       return VariantComparisonType::BITSTRING;
     case VariantLogicalType::GEOMETRY:
       return VariantComparisonType::GEOMETRY;
+    case VariantLogicalType::GEOGRAPHY:
+      return VariantComparisonType::GEOGRAPHY;
     case VariantLogicalType::ARRAY:
       return VariantComparisonType::ARRAY;
     case VariantLogicalType::OBJECT:
@@ -502,6 +504,7 @@ bool VariantKeyEncoder::AppendNode(const VariantNode& node) {
       break;
     case VariantComparisonType::BLOB:
     case VariantComparisonType::GEOMETRY:
+    case VariantComparisonType::GEOGRAPHY:
       AppendText<SortKeyBlobOperator>(rank, node.GetString(), key);
       break;
     case VariantComparisonType::BITSTRING: {

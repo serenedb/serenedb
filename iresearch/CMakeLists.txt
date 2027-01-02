@@ -6,6 +6,7 @@ target_include_directories(
         ${CMAKE_BINARY_DIR}
         ${CMAKE_SOURCE_DIR}/third_party/icu-cmake
         ${CMAKE_SOURCE_DIR}/third_party/postgres-cmake
+        ${CMAKE_SOURCE_DIR}/third_party/proj-cmake
 )
 target_include_directories(
     iresearch
@@ -85,12 +86,14 @@ sdb_unity_sources(
     types/expression_type.cpp
     types/geometry.cpp
     types/geometry_crs.cpp
+    types/geometry_shapes.cpp
     types/hugeint.cpp
     types/interval.cpp
     types/logical_type.cpp
     types/logical_type_info.cpp
     types/name/quoting.cpp
     types/storage_index.cpp
+    types/shape_input.cpp
     types/string_type.cpp
     types/text/number.cpp
     types/text/timestamp.cpp

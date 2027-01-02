@@ -515,9 +515,24 @@ FoundFunctions Binder::FindFunctions(
   bool any_case) {
   FoundFunctions result;
   const auto add = [&](const auto& function) {
+    const auto beside = [&](Kind kind) {
+      return result.function && result.function->header.kind == kind &&
+             result.function->header.parent == function->header.parent;
+    };
     switch (function->header.kind) {
       case Kind::ScalarFunction:
+        SDB_ASSERT(!beside(Kind::Aggregate));
+        if (!result.function) {
+          result.function = &*function;
+        }
+        break;
       case Kind::Aggregate:
+        if (beside(Kind::ScalarFunction)) {
+          result.aggregate_beside = &*function;
+        } else if (!result.function) {
+          result.function = &*function;
+        }
+        break;
       case Kind::WindowFunction:
         if (!result.function) {
           result.function = &*function;
@@ -558,6 +573,14 @@ FoundFunctions Binder::FindFunctions(
       scope->lookup.FindFunctions(
         {.name = name, .location = location, .any_case = any_case}, arguments),
       add);
+  }
+  if (result.aggregate_beside) {
+    const bool takes = sdb::catalog::Takes(*result.function, arguments);
+    if (!sdb::catalog::Takes(*result.aggregate_beside, arguments)) {
+      result.aggregate_beside = nullptr;
+    } else if (!takes) {
+      result.function = std::exchange(result.aggregate_beside, nullptr);
+    }
   }
   return result;
 }

@@ -5,7 +5,7 @@ statement ok
 LOAD spatial;
 
 statement ok
-COPY (SELECT ST_GeomFromHEXWKB('01030000000100000000000000') AS pit)
+COPY (SELECT ST_GeomFromWKB(unhex('01030000000100000000000000')) AS pit)
 TO '${__TEST_DIR__}/pit.parquet' (FORMAT parquet, GEOPARQUET_VERSION 'V1');
 
 query

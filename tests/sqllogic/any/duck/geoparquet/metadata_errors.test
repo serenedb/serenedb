@@ -9,6 +9,9 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
+CREATE MACRO wkt(shape) AS regexp_replace(regexp_replace(ST_AsText(shape), '(\w)\(', '\1 (', 'g'), ',(\S)', ', \1', 'g');
+
+statement ok
 COPY (SELECT ST_AsWKB('POINT (1 2)'::GEOMETRY) AS g) TO '${__TEST_DIR__}/geo_not_json.parquet' (FORMAT parquet, KV_METADATA {geo: 'not json'});
 
 query
@@ -101,7 +104,7 @@ statement ok
 COPY (SELECT ST_AsWKB('POINT (1 2)'::GEOMETRY) AS g) TO '${__TEST_DIR__}/geo_null_crs.parquet' (FORMAT parquet, KV_METADATA {geo: '{"version": "1.1.0", "primary_column": "g", "columns": {"g": {"encoding": "WKB", "geometry_types": ["Point"], "crs": null}}}'});
 
 query
-SELECT typeof(g), ST_AsText(g) FROM '${__TEST_DIR__}/geo_null_crs.parquet';
+SELECT typeof(g), wkt(g) FROM '${__TEST_DIR__}/geo_null_crs.parquet';
 ----
 GEOMETRY	POINT (1 2)
 
@@ -109,6 +112,6 @@ statement ok
 COPY (SELECT ST_AsWKB('POINT (1 2)'::GEOMETRY) AS g) TO '${__TEST_DIR__}/geo_default_crs.parquet' (FORMAT parquet, KV_METADATA {geo: '{"version": "1.1.0", "primary_column": "g", "columns": {"g": {"encoding": "WKB", "geometry_types": ["Point"]}}}'});
 
 query
-SELECT typeof(g), ST_AsText(g) FROM '${__TEST_DIR__}/geo_default_crs.parquet';
+SELECT typeof(g), wkt(g) FROM '${__TEST_DIR__}/geo_default_crs.parquet';
 ----
 GEOMETRY('OGC:CRS84')	POINT (1 2)

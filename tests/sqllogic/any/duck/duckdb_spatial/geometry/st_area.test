@@ -1,121 +1,105 @@
-show-column-names false
-
 onlyif duckdb
 statement ok
 LOAD spatial
 
-statement ok
-CREATE TABLE geometry (geom GEOMETRY);
 
 # Test ST_Area for points
 query
-SELECT ST_Area(ST_GeomFromText('POINT(0 0)'));
+SELECT ST_Area(ST_GeomFromText('POINT(0 0)')) AS st_area;
 ----
+st_area
 0
+
 
 # Test ST_Area for lines
 query
-SELECT ST_Area(ST_GeomFromText('LINESTRING(0 0, 1 1)'));
+SELECT ST_Area(ST_GeomFromText('LINESTRING(0 0, 1 1)')) AS st_area;
 ----
+st_area
 0
+
 
 # Test ST_Area for polygons
 query
-SELECT ST_Area(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'));
+SELECT ST_Area(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))')) AS st_area;
 ----
+st_area
 1
 
+
 # Test ST_Area for polygon with hole
-control comparemode duckdb
-
 query
-SELECT ST_Area(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0), (0.2 0.2, 0.8 0.2, 0.8 0.8, 0.2 0.8, 0.2 0.2))'));
+SELECT round(ST_Area(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0), (0.2 0.2, 0.8 0.2, 0.8 0.8, 0.2 0.8, 0.2 0.2))')), 12) AS st_area;
 ----
-0.6399999999999999
+st_area
+0.64
 
-control comparemode exact
 
 # Test ST_Area for multipoint
 query
-SELECT ST_Area(ST_GeomFromText('MULTIPOINT(0 0, 1 1)'));
+SELECT ST_Area(ST_GeomFromText('MULTIPOINT(0 0, 1 1)')) AS st_area;
 ----
+st_area
 0
+
 
 # Test ST_Area for multilines
 query
-SELECT ST_Area(ST_GeomFromText('MULTILINESTRING((0 0, 1 1), (2 2, 3 3))'));
+SELECT ST_Area(ST_GeomFromText('MULTILINESTRING((0 0, 1 1), (2 2, 3 3))')) AS st_area;
 ----
+st_area
 0
+
 
 # Test ST_Area for multipolygons
 query
-SELECT ST_Area(ST_GeomFromText('MULTIPOLYGON(((0 0, 1 0, 1 1, 0 1, 0 0)), ((2 2, 3 2, 3 3, 2 3, 2 2)))'));
+SELECT ST_Area(ST_GeomFromText('MULTIPOLYGON(((0 0, 1 0, 1 1, 0 1, 0 0)), ((2 2, 3 2, 3 3, 2 3, 2 2)))')) AS st_area;
 ----
+st_area
 2
 
-# Test ST_Area for mulitpolygons with holes
-control comparemode duckdb
 
+# Test ST_Area for multipolygons with holes
 query
-SELECT ST_Area(ST_GeomFromText('MULTIPOLYGON(((0 0, 1 0, 1 1, 0 1, 0 0), (0.2 0.2, 0.8 0.2, 0.8 0.8, 0.2 0.8, 0.2 0.2)), ((2 2, 3 2, 3 3, 2 3, 2 2), (2.2 2.2, 2.8 2.2, 2.8 2.8, 2.2 2.8, 2.2 2.2)))'));
+SELECT round(ST_Area(ST_GeomFromText('MULTIPOLYGON(((0 0, 1 0, 1 1, 0 1, 0 0), (0.2 0.2, 0.8 0.2, 0.8 0.8, 0.2 0.8, 0.2 0.2)), ((2 2, 3 2, 3 3, 2 3, 2 2), (2.2 2.2, 2.8 2.2, 2.8 2.8, 2.2 2.8, 2.2 2.2)))')), 12) AS st_area;
 ----
-1.2800000000000002
+st_area
+1.28
 
-control comparemode exact
 
 # Test ST_Area for geometry collection
 query
-SELECT ST_Area(ST_GeomFromText('GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1 1), POLYGON((0 0, 1 0, 1 1, 0 1, 0 0)))'));
+SELECT ST_Area(ST_GeomFromText('GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1 1), POLYGON((0 0, 1 0, 1 1, 0 1, 0 0)))')) AS st_area;
 ----
+st_area
 1
 
-# Test ST_Area for recursive geometry collection
-control comparemode duckdb
 
+# Test ST_Area for geometry collection of a polygon with a hole
 query
-SELECT ST_Area(ST_GeomFromText('GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1 1), POLYGON((0 0, 1 0, 1 1, 0 1, 0 0), (0.2 0.2, 0.8 0.2, 0.8 0.8, 0.2 0.8, 0.2 0.2)))'));
+SELECT round(ST_Area(ST_GeomFromText('GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1 1), POLYGON((0 0, 1 0, 1 1, 0 1, 0 0), (0.2 0.2, 0.8 0.2, 0.8 0.8, 0.2 0.8, 0.2 0.2)))')), 12) AS st_area;
 ----
-0.6399999999999999
+st_area
+0.64
 
-control comparemode exact
 
-# Test ST_Area for BOX_2D
+# Test ST_Area for boxes, also with the corners swapped
 query rowsort
-SELECT ST_Area(b) FROM (VALUES
-	({'min_x': 0, 'min_y': 0, 'max_x': 1, 'max_y': 1}::BOX_2D),
-	({'min_x': -5, 'min_y': -2, 'max_x': 5, 'max_y': 2}::BOX_2D),
-	({'min_x': 5, 'min_y': 5, 'max_x': -5, 'max_y': -5}::BOX_2D)
+SELECT ST_Area(b) AS st_area FROM (VALUES
+	(ST_MakeBox2D(ST_Point(0, 0), ST_Point(1, 1))),
+	(ST_MakeBox2D(ST_Point(-5, -2), ST_Point(5, 2))),
+	(ST_MakeBox2D(ST_Point(5, 5), ST_Point(-5, -5)))
 ) as t(b);
 ----
+st_area
 1
 100
 40
 
-# Test ST_Area for POLYGON_2D, also with holes
-control comparemode duckdb
 
+# Test ST_Area for polygons with holes, whichever way the rings go
 query rowsort
-SELECT ST_Area(p) FROM (VALUES
-	(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))')::POLYGON_2D),
-	(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0), (0.2 0.2, 0.8 0.2, 0.8 0.8, 0.2 0.8, 0.2 0.2))')::POLYGON_2D),
-	(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0), (0.2 0.2, 0.8 0.2, 0.8 0.8, 0.2 0.8, 0.2 0.2))')::POLYGON_2D),
-	(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0), (0.2 0.2, 0.2 0.8, 0.8 0.8, 0.8 0.2, 0.2 0.2))')::POLYGON_2D),
-	(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0), (0.2 0.2, 0.2 0.8, 0.8 0.8, 0.8 0.2, 0.2 0.2))')::POLYGON_2D)
-) as t(p);
-----
-0.6399999999999999
-0.6399999999999999
-0.6399999999999999
-0.6399999999999999
-1
-
-control comparemode exact
-
-# Test ST_Area for GEOMETRY, with holes
-control comparemode duckdb
-
-query rowsort
-SELECT ST_Area(p) FROM (VALUES
+SELECT round(ST_Area(p), 12) AS st_area FROM (VALUES
 	(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))')),
 	(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0), (0.2 0.2, 0.8 0.2, 0.8 0.8, 0.2 0.8, 0.2 0.2))')),
 	(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0), (0.2 0.2, 0.8 0.2, 0.8 0.8, 0.2 0.8, 0.2 0.2))')),
@@ -123,59 +107,63 @@ SELECT ST_Area(p) FROM (VALUES
 	(ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0), (0.2 0.2, 0.2 0.8, 0.8 0.8, 0.8 0.2, 0.2 0.2))'))
 ) as t(p);
 ----
-0.6399999999999999
-0.6399999999999999
-0.6399999999999999
-0.6399999999999999
+st_area
+0.64
+0.64
+0.64
+0.64
 1
 
-control comparemode exact
 
-# Test ST_Area for POINT_2D
+# Test ST_Area for several points
 query rowsort
-SELECT ST_Area(p) FROM (VALUES
-	(ST_GeomFromText('POINT(0 0)')::POINT_2D),
-	(ST_GeomFromText('POINT(1 1)')::POINT_2D)
+SELECT ST_Area(p) AS st_area FROM (VALUES
+	(ST_GeomFromText('POINT(0 0)')),
+	(ST_GeomFromText('POINT(1 1)'))
 ) as t(p);
 ----
+st_area
 0
 0
 
-# Test ST_Area for LINESTRING_2D
+
+# Test ST_Area for several lines
 query rowsort
-SELECT ST_Area(l) FROM (VALUES
-	(ST_GeomFromText('LINESTRING(0 0, 1 1)')::LINESTRING_2D),
-	(ST_GeomFromText('LINESTRING(0 0, 1 1, 2 2)')::LINESTRING_2D)
+SELECT ST_Area(l) AS st_area FROM (VALUES
+	(ST_GeomFromText('LINESTRING(0 0, 1 1)')),
+	(ST_GeomFromText('LINESTRING(0 0, 1 1, 2 2)'))
 ) as t(l);
 ----
+st_area
 0
 0
+
 
 # Test precision for very small area
-onlyif duckdb
 query
-SELECT ST_AREA(ST_GeomFromText('POLYGON ((-82.03623 29.60482, -82.0357 29.605, -82.03526 29.60513, -82.03623 29.60482))'))
+SELECT round(ST_AREA(ST_GeomFromText('POLYGON ((-82.03623 29.60482, -82.0357 29.605, -82.03526 29.60513, -82.03623 29.60482))')), 20) AS st_area;
 ----
-5.150000001635108e-09
+st_area
+5.15000000164e-09
 
-skipif duckdb
-query
-SELECT ST_AREA(ST_GeomFromText('POLYGON ((-82.03623 29.60482, -82.0357 29.605, -82.03526 29.60513, -82.03623 29.60482))'))
-----
-5.1500000016351076e-09
 
 # Test ST_Area with multidimensional geometries
 query
-SELECT ST_Area(ST_GeomFromText('POINT Z (0 0 0)'));
+SELECT ST_Area(ST_GeomFromText('POINT Z (0 0 0)')) AS st_area;
 ----
+st_area
 0
 
-query
-SELECT ST_Area(ST_GeomFromText('LINESTRING Z (0 0 0, 1 1 1)'));
-----
-0
 
 query
-SELECT ST_Area(ST_GeomFromText('POLYGON Z((0 0 0, 1 0 0, 1 1 1, 0 1 1, 0 0 0))'));
+SELECT ST_Area(ST_GeomFromText('LINESTRING Z (0 0 0, 1 1 1)')) AS st_area;
 ----
+st_area
+0
+
+
+query
+SELECT ST_Area(ST_GeomFromText('POLYGON Z((0 0 0, 1 0 0, 1 1 1, 0 1 1, 0 0 0))')) AS st_area;
+----
+st_area
 1

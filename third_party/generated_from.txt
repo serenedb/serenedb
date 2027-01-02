@@ -1,7 +1,11 @@
+scripts/generate_coordinate_systems.py
+  scripts  29621c98e6eccc06
+  files    5cbd90c344d85b3f
+
 scripts/generate_pg_catalog.py
   upstream 724edf9bde9d356724ad384a2e196edc3c9f80f7
-  scripts  f1619837173b7061
-  files    ad2dae03b9fae050
+  scripts  4d6308432dec441c
+  files    0cd5ba377d42adf6
 
 scripts/generate_tpch_text_checkpoints.py
   upstream 5fbd681b59717598

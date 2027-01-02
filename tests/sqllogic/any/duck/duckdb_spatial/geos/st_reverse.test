@@ -1,11 +1,11 @@
-show-column-names false
-
 onlyif duckdb
 statement ok
 LOAD spatial
 
+
 statement ok
 CREATE TABLE types (geom GEOMETRY);
+
 
 statement ok
 INSERT INTO types VALUES
@@ -24,9 +24,12 @@ INSERT INTO types VALUES
     (ST_GeomFromText('GEOMETRYCOLLECTION EMPTY')),
     (ST_GeomFromText('GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1 1))'));
 
+
+onlyif duckdb
 query rowsort
-SELECT st_astext(st_reverse(geom)) FROM types;
+SELECT st_astext(st_reverse(geom)) AS st_astext FROM types;
 ----
+st_astext
 GEOMETRYCOLLECTION (POINT (0 0), LINESTRING (1 1, 0 0))
 GEOMETRYCOLLECTION EMPTY
 LINESTRING (1 1, 0 0)
@@ -41,3 +44,24 @@ POINT (0 1)
 POINT EMPTY
 POLYGON ((0 0, 0 1, 1 1, 1 0, 0 0))
 POLYGON EMPTY
+
+
+skipif duckdb
+query rowsort
+SELECT st_astext(st_reverse(geom)) AS st_astext FROM types;
+----
+st_astext
+GEOMETRYCOLLECTION EMPTY
+GEOMETRYCOLLECTION(POINT(0 0),LINESTRING(1 1,0 0))
+LINESTRING EMPTY
+LINESTRING(1 1,0 0)
+MULTILINESTRING EMPTY
+MULTILINESTRING((1 1,0 0),(3 3,2 2))
+MULTIPOINT EMPTY
+MULTIPOINT((0 0),(1 1))
+MULTIPOLYGON EMPTY
+MULTIPOLYGON(((0 0,0 1,1 1,1 0,0 0)),((2 2,2 3,3 3,3 2,2 2)))
+POINT EMPTY
+POINT(0 1)
+POLYGON EMPTY
+POLYGON((0 0,0 1,1 1,1 0,0 0))

@@ -1,0 +1,43 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# The hull of a hundred points on one line is a line, that of one place a point.
+query
+SELECT ST_AsText(ST_ConvexHull(ST_Collect(ST_MakePoint(i, 0, i) ORDER BY i))) AS level, ST_AsText(ST_ConvexHull(ST_Collect(ST_MakePoint(i, 2 * i) ORDER BY i))) AS slope, ST_AsText(ST_ConvexHull(ST_Collect(ST_MakePoint(1, 2)))) AS one_place FROM generate_series(0, 99) i;
+----
+level	slope	one_place
+LINESTRING Z (0 0 0,99 0 99)	LINESTRING(0 0,99 198)	POINT(1 2)
+
+
+# A flat polygon adds nothing to a union.
+query
+SELECT ST_Area(u) AS area, ST_NPoints(u) AS points FROM (SELECT ST_Union(ARRAY['POLYGON((0 0, 1 1, 0 0, 0 0))'::geometry, 'POLYGON((10 10, 11 10, 11 11, 10 10))'::geometry]) AS u) q;
+----
+area	points
+0.5	4
+
+
+# The shell goes to its start, one step aside and back again.
+query
+SELECT ST_AsText(ST_SimplifyPreserveTopology('MULTIPOLYGON(((0 0, 10 0, 10 10, 0 0, 1 1, 0 0)), ((0 0, -10 0, -10 -10, 0 0)))'::geometry, 2)) AS simplified;
+----
+simplified
+MULTIPOLYGON(((0 0,10 0,10 10,0 0)),((0 0,-10 0,-10 -10,0 0)))
+
+
+# A polygon without a single number is nowhere.
+query
+SELECT ST_AsText(nowhere) AS shape, ST_3DDistance(nowhere, 'POINT Z (1 2 3)'::geometry) AS distance FROM (SELECT '01030000800100000004000000000000000000f87f000000000000f87f000000000000f87f000000000000f87f000000000000f87f000000000000f87f000000000000f87f000000000000f87f000000000000f87f000000000000f87f000000000000f87f000000000000f87f'::geometry AS nowhere) n;
+----
+shape	distance
+POLYGON Z ((NaN NaN NaN,NaN NaN NaN,NaN NaN NaN,NaN NaN NaN))	NULL
+
+
+# A polygon with a ring of no points is empty.
+query
+SELECT ST_AsText(empty_ring) AS shape, ST_3DDistance(empty_ring, 'POINT Z (1 2 3)'::geometry) AS distance, ST_3DDistance(ST_Collect(empty_ring, 'POLYGON Z ((0 0 0, 1 0 0, 1 1 0, 0 0 0))'::geometry), 'POINT Z (1 0 3)'::geometry) AS beside_a_triangle FROM (SELECT '01030000800100000000000000'::geometry AS empty_ring) e;
+----
+shape	distance	beside_a_triangle
+POLYGON Z EMPTY	NULL	3

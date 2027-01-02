@@ -47,6 +47,9 @@ The same applies to data that lives in another **database** rather than in files
 | Attached ClickHouse | `ATTACH` / [`CREATE SERVER`](../reference/sql/statements/create-server.md) | Keyed on the engine's primary key; see [External databases](#external-databases) |
 | Text / blobs | `read_text` / `read_blob` | One document per file (or per glob entry) |
 | Markdown | `read_markdown` / `read_markdown_sections` / `read_markdown_blocks` | A document, section or block per row; `file_row_number` PK |
+| FlatGeobuf | [`read_flatgeobuf`](../data/formats/flatgeobuf.md) | Single file or glob; `file_row_number` PK |
+| Shapefile | [`read_shapefile`](../data/formats/shapefile.md) | Single file or glob; `file_row_number` PK |
+| OpenStreetMap | [`read_osm`](../data/formats/osm.md) | Single file or glob; `file_row_number` PK |
 
 Local paths and `s3://` URLs (via httpfs) both work, as do **globs** (`'…/*.parquet'`) spanning thousands of files across a partitioned dataset. Pass a single path or glob: a list of files makes the view [generic](./views.md#keeping-a-view-on-the-fast-path).
 
@@ -117,7 +120,7 @@ Matched rows are re-read from the remote **by value**: the index yields the key 
 
 <DocCallout type="attention">
 
-A ClickHouse table with **no primary-key metadata** is not a fast-path source: there is no key to re-fetch by. The index still builds and `COUNT(*)`, `@@` filters and [BM25](./relevance.md) scores still come off it, but selecting a column the index doesn't store, an indexed text, numeric or temporal column too, raises the [materialization error](./views.md#generic-views). The index stores only `INCLUDE`d columns, `included()` expressions, vector columns, and geo columns indexed with `encode_geopoint` or with the default `source` coding of `encode_geojson`. The same applies to a view over a connector *query function* (`clickhouse_query(…)`, `postgres_query(…)`) — a query result carries no table metadata. Use [`INCLUDE`](./views.md#include-columns) columns in that case.
+A ClickHouse table with **no primary-key metadata** is not a fast-path source: there is no key to re-fetch by. The index still builds and `COUNT(*)`, `@@` filters and [BM25](./relevance.md) scores still come off it, but selecting a column the index doesn't store, an indexed text, numeric or temporal column too, raises the [materialization error](./views.md#generic-views). The index stores only `INCLUDE`d columns, `included()` expressions and vector columns. The same applies to a view over a connector *query function* (`clickhouse_query(…)`, `postgres_query(…)`) — a query result carries no table metadata. Use [`INCLUDE`](./views.md#include-columns) columns in that case.
 
 </DocCallout>
 

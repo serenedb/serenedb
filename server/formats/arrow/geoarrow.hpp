@@ -1,26 +1,38 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2018-2026 Stichting DuckDB Foundation
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
-/// Licensed under the MIT License, the text of which is in
-/// resources/licenses/duckdb/LICENSE
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
 ///
-/// Copyright holder is Stichting DuckDB Foundation
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <memory>
 #include <string>
 #include <string_view>
 
 #include "iresearch/types/logical_type.hpp"
+#include "server/formats/arrow/arrow.hpp"
+#include "server/formats/arrow/table_schema.hpp"
 
 namespace duckdb {
 
-//! The type of a `geoarrow.wkb` field with this metadata, which can name a
-//! coordinate system
-LogicalType GeoArrowType(std::string_view metadata);
+std::unique_ptr<ArrowType> GeoArrowType(std::string_view name,
+                                        const ArrowSchema& schema,
+                                        std::string_view metadata);
 std::string GeoArrowMetadata(const LogicalType& type);
 
 }  // namespace duckdb

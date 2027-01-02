@@ -1,0 +1,93 @@
+# Clusters of points that lie close together: many in one cell of the grid, all
+# on one line, on the same place, and with a distance far below the size of the
+# coordinates.
+
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+query
+SELECT count(DISTINCT c) AS clusters, count(*) FILTER (WHERE c IS NULL) AS noise FROM (SELECT ST_ClusterDBSCAN(g, 0.5, 3) OVER () AS c FROM (SELECT ST_Point(i * 0.0001 + CASE WHEN i >= 10000 THEN 0.4 ELSE 0 END + CASE WHEN i >= 15000 THEN 0.7 ELSE 0 END, 0) AS g FROM generate_series(1, 20000) AS s(i)) AS p) AS t;
+----
+clusters	noise
+2	0
+
+
+# Two crowds of 10,000 points, 0.404 apart
+query
+SELECT count(DISTINCT c) AS clusters, count(*) FILTER (WHERE c IS NULL) AS noise FROM (SELECT ST_ClusterDBSCAN(g, 0.5, 3) OVER () AS c FROM (SELECT ST_Point(i % 100 * 0.004 + CASE WHEN i >= 10000 THEN 0.8 ELSE 0 END, i / 100 % 100 * 0.004) AS g FROM generate_series(0, 19999) AS s(i)) AS p) AS t;
+----
+clusters	noise
+1	0
+
+
+# The same two crowds with a distance just below the gap between them
+query
+SELECT count(DISTINCT c) AS clusters, count(*) FILTER (WHERE c IS NULL) AS noise FROM (SELECT ST_ClusterDBSCAN(g, 0.4, 3) OVER () AS c FROM (SELECT ST_Point(i % 100 * 0.004 + CASE WHEN i >= 10000 THEN 0.8 ELSE 0 END, i / 100 % 100 * 0.004) AS g FROM generate_series(0, 19999) AS s(i)) AS p) AS t;
+----
+clusters	noise
+2	0
+
+
+query
+SELECT id, ST_ClusterDBSCAN(g, 1e-9, 2) OVER (ORDER BY id) AS cluster FROM (VALUES (1, 'POINT(0 0)'::geometry), (2, 'POINT(1e8 1e8)'), (3, 'POINT EMPTY'), (4, 'POINT(0 0)'), (5, NULL), (6, 'POINT(1e8 1e8)'), (7, 'POINT(5 5)'), (8, 'POINT EMPTY')) AS t (id, g) ORDER BY id;
+----
+id	cluster
+1	0
+2	1
+3	NULL
+4	0
+5	NULL
+6	1
+7	NULL
+8	NULL
+
+
+# Three clusters are asked for and made, although the points between the two
+# groups first pull a center away from all of them.
+query
+SELECT count(DISTINCT c) AS clusters FROM (SELECT ST_ClusterKMeans(ST_MakePoint(x, 0, 0, w), 3) OVER (ORDER BY x) AS c FROM (VALUES (-120, 1), (-61, 6), (0, 1), (90, 4), (101, 20), (200, 1)) t(x, w)) AS s;
+----
+clusters
+3
+
+
+# Two sets of scattered points, compared with the smallest of all distances
+query
+WITH points AS (SELECT i, ST_Point((i * 7919 % 1000) / 10.0, (i * 104729 % 997) / 10.0) AS p FROM generate_series(1, 800) AS s(i)), split AS (SELECT ST_Collect(p) FILTER (WHERE i % 2 = 0) AS a, ST_Collect(ST_Translate(p, 0.37, 0.11)) FILTER (WHERE i % 2 = 1) AS b FROM points)
+SELECT round(ST_Distance(a, b)::numeric, 9) AS distance, round((SELECT min(ST_Distance(x.geom, y.geom)) FROM ST_Dump(a) AS x, ST_Dump(b) AS y)::numeric, 9) AS by_pairs, ST_DWithin(a, b, 0.001) AS near FROM split;
+----
+distance	by_pairs	near
+3.323401872	3.323401872	f
+
+
+# With a distance of 0 only equal places are together, and empty points are in no cluster.
+query
+SELECT id, ST_AsText(g) AS place, ST_ClusterDBSCAN(g, 0, 2) OVER () IS NOT NULL AS has_cluster FROM (SELECT i AS id, CASE WHEN i % 3 = 0 THEN 'POINT EMPTY'::geometry ELSE ST_Point(i % 4, 0) END AS g FROM generate_series(1, 9) AS t(i)) AS places ORDER BY id;
+----
+id	place	has_cluster
+1	POINT(1 0)	t
+2	POINT(2 0)	f
+3	POINT EMPTY	f
+4	POINT(0 0)	t
+5	POINT(1 0)	t
+6	POINT EMPTY	f
+7	POINT(3 0)	f
+8	POINT(0 0)	t
+9	POINT EMPTY	f
+
+
+# Two crowds too far from each other, and the same with a point beside each that are near
+query
+SELECT count(DISTINCT cluster) FILTER (WHERE id <= 600) AS crowds, count(cluster) AS rows FROM (SELECT id, ST_ClusterDBSCAN(g, 1, 3) OVER () AS cluster FROM (SELECT i AS id, CASE WHEN i <= 300 THEN ST_Point(0.0001 * (i % 17), 0.04 * (i % 16)) ELSE ST_Point(1.41 - 0.0001 * (i % 13), 0.2 + 0.03 * (i % 16)) END AS g FROM generate_series(1, 600) AS t(i)) AS places) AS found;
+----
+crowds	rows
+2	600
+
+
+query
+SELECT count(DISTINCT cluster) FILTER (WHERE id <= 600) AS crowds, count(cluster) AS rows FROM (SELECT id, ST_ClusterDBSCAN(g, 1, 3) OVER () AS cluster FROM (SELECT i AS id, CASE WHEN i <= 300 THEN ST_Point(0.0001 * (i % 17), 0.04 * (i % 16)) WHEN i = 601 THEN ST_Point(0.42, 0) WHEN i = 602 THEN ST_Point(1.41, 0) ELSE ST_Point(1.41 - 0.0001 * (i % 13), 0.2 + 0.03 * (i % 16)) END AS g FROM generate_series(1, 602) AS t(i)) AS places) AS found;
+----
+crowds	rows
+1	602

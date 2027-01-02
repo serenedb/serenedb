@@ -51,6 +51,7 @@ struct FilterOrder {
 
   std::vector<idx_t> permutation;
   std::vector<bool> can_throw;
+  std::vector<idx_t> costs;
   std::vector<idx_t> positions;
   FilterReorder reorder = FilterReorder::ALWAYS;
   bool fixed = false;

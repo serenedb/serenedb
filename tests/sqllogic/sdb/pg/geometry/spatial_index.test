@@ -1,0 +1,966 @@
+control substitution on
+
+# An index of a column of shapes: the ways to create one, what it is asked, and
+# what happens to it when the table changes.
+
+statement ok
+CREATE TABLE places (id INTEGER PRIMARY KEY, geom GEOMETRY(Point, 4326), geog GEOGRAPHY, n INTEGER)
+
+
+statement ok
+CREATE INDEX ON places USING gist (geom)
+
+
+statement ok
+CREATE INDEX ON places USING gist (geom gist_geometry_ops_nd)
+
+
+statement ok
+CREATE INDEX ON places USING spgist (geom public.spgist_geometry_ops_2d)
+
+
+statement ok
+CREATE INDEX ON places USING gist (geog gist_geography_ops)
+
+
+statement ok
+CREATE INDEX ON places USING btree (geom btree_geometry_ops)
+
+
+statement ok
+CREATE INDEX ON places (geog)
+
+
+statement error
+CREATE INDEX ON places USING gist (n)
+----
+db error: ERROR: data type integer has no default operator class for access method "gist"
+HINT: GiST and SP-GiST indexes take columns of type geometry or geography.
+
+
+statement error
+CREATE INDEX ON places USING spgist (n)
+----
+db error: ERROR: data type integer has no default operator class for access method "spgist"
+HINT: GiST and SP-GiST indexes take columns of type geometry or geography.
+
+
+statement error
+CREATE INDEX ON places USING gist (geom, n)
+----
+db error: ERROR: data type integer has no default operator class for access method "gist"
+HINT: GiST and SP-GiST indexes take columns of type geometry or geography.
+
+
+statement error
+CREATE INDEX ON places USING brin (geom)
+----
+db error: ERROR: access method "brin" does not exist
+
+
+statement error
+CREATE INDEX ON places USING gist (geom gist_int4_ops)
+----
+db error: ERROR: Unknown opclass 'gist_int4_ops' on column 'geom': no text dictionary by that name in schema 'public'
+
+
+statement error
+CREATE INDEX ON places (n gist_geometry_ops_2d)
+----
+db error: ERROR: Unknown opclass 'gist_geometry_ops_2d' on column 'n': no text dictionary by that name in schema 'public'
+
+
+query
+SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'places' ORDER BY indexname
+----
+indexname	indexdef
+places_geog_idx	CREATE INDEX places_geog_idx ON public.places USING inverted (geog)
+places_geog_idx1	CREATE INDEX places_geog_idx1 ON public.places USING inverted (geog)
+places_geom_idx	CREATE INDEX places_geom_idx ON public.places USING inverted (geom)
+places_geom_idx1	CREATE INDEX places_geom_idx1 ON public.places USING inverted (geom)
+places_geom_idx2	CREATE INDEX places_geom_idx2 ON public.places USING inverted (geom)
+places_geom_idx3	CREATE INDEX places_geom_idx3 ON public.places USING inverted (geom)
+places_pkey	CREATE UNIQUE INDEX places_pkey ON public.places USING inverted (id)
+
+
+statement ok
+INSERT INTO places VALUES
+  (1, 'SRID=4326;POINT(13.4 52.5)', 'POINT(13.4 52.5)', 1),
+  (2, 'SRID=4326;POINT(13.5 52.5)', 'POINT(13.5 52.5)', 2),
+  (3, 'SRID=4326;POINT EMPTY', 'POINT EMPTY', 3),
+  (4, NULL, NULL, 4),
+  (5, 'SRID=4326;POINT(-70 -33)', 'LINESTRING(-70 -33, 13.4 52.5)', 5)
+
+
+query
+SELECT id FROM places WHERE ST_DWithin(geom, 'SRID=4326;POINT(13.45 52.5)', 0.06) ORDER BY id
+----
+id
+1
+2
+
+
+query
+SELECT id FROM places WHERE ST_DWithin(geog, 'POINT(13.41 52.5)', 1000) ORDER BY id
+----
+id
+1
+5
+
+
+query
+SELECT id FROM places WHERE ST_DWithin(geom::GEOGRAPHY, 'POINT(13.41 52.5)', 1000) ORDER BY id
+----
+id
+1
+
+
+query
+SELECT id FROM places WHERE geom = 'SRID=4326;POINT(-70 -33)' OR geom IS NULL ORDER BY id
+----
+id
+4
+5
+
+
+query
+SELECT id FROM places WHERE NOT ST_Intersects(geom, ST_MakeEnvelope(13, 52, 14, 53, 4326)) ORDER BY id
+----
+id
+3
+5
+
+
+# --- another coordinate system is the same error with the index as without it ---
+
+statement error
+SELECT id FROM places WHERE ST_Intersects(geom, 'SRID=3857;POINT(0 0)')
+----
+db error: ERROR: Cannot call function "st_intersects" with geometries of different coordinate reference systems (CRS).
+First geometry type is in 'EPSG:4326' which is not compatible with 'EPSG:3857'.
+ * Use 'ST_SetCRS' to explicitly override the CRS of a geometry expression, without performing a transformation.
+
+
+# --- prepared statements ---
+
+statement ok
+PREPARE near (GEOGRAPHY, DOUBLE PRECISION) AS SELECT id FROM places WHERE ST_DWithin(geog, $1, $2) ORDER BY id
+
+
+query
+EXECUTE near('POINT(13.5 52.5)', 10)
+----
+id
+2
+
+
+query
+EXECUTE near('POINT(-70 -33)', 10)
+----
+id
+5
+
+
+query
+EXECUTE near('POINT(-70 -33)', 2e7)
+----
+id
+1
+2
+5
+
+
+statement ok
+DEALLOCATE near
+
+
+# --- changes of the rows ---
+
+statement ok
+UPDATE places SET geom = 'SRID=4326;POINT(20 20)', geog = 'POINT(20 20)' WHERE id = 1
+
+
+statement ok
+DELETE FROM places WHERE id = 2
+
+
+statement ok
+INSERT INTO places VALUES (6, 'SRID=4326;POINT(20.001 20)', 'POINT(20.001 20)', 6)
+
+
+query
+SELECT id FROM places WHERE ST_DWithin(geom, 'SRID=4326;POINT(20 20)', 0.01) ORDER BY id
+----
+id
+1
+6
+
+
+query
+SELECT id FROM places WHERE ST_DWithin(geog, 'POINT(20 20)', 100.5) ORDER BY id
+----
+id
+1
+
+
+query
+SELECT id FROM places WHERE ST_DWithin(geog, 'POINT(13.5 52.5)', 10) ORDER BY id
+----
+id
+
+
+# --- a changed type ---
+
+statement ok
+CREATE TABLE changing (id INTEGER, shape GEOMETRY(Point))
+
+
+statement ok
+CREATE INDEX ON changing (shape)
+
+
+statement ok
+INSERT INTO changing VALUES (1, 'POINT(1 1)'), (2, 'POINT(9 9)')
+
+
+statement ok
+ALTER TABLE changing ALTER COLUMN shape TYPE GEOMETRY USING shape::GEOMETRY
+
+
+statement ok
+INSERT INTO changing VALUES (3, 'LINESTRING(0 0, 9 9)')
+
+
+query
+SELECT id FROM changing WHERE ST_Intersects(shape, 'POINT(9 9)') ORDER BY id
+----
+id
+2
+3
+
+
+statement ok
+ALTER TABLE changing ALTER COLUMN shape TYPE GEOGRAPHY USING shape::GEOGRAPHY
+
+
+query
+SELECT id FROM changing WHERE ST_DWithin(shape, 'POINT(9 9)', 10) ORDER BY id
+----
+id
+2
+3
+
+
+statement ok
+ALTER TABLE changing DROP COLUMN shape
+
+
+statement ok
+DROP TABLE changing
+
+
+# --- an expression, some of the rows, a unique key, words beside shapes ---
+
+statement ok
+CREATE TABLE towns (id INTEGER, lon DOUBLE PRECISION, lat DOUBLE PRECISION, name TEXT, area GEOMETRY)
+
+
+statement error
+CREATE INDEX towns_place ON towns ((ST_Point(lon, lat)::GEOGRAPHY))
+----
+db error: ERROR: a geo index checks the rows it finds against stored shapes, and the shapes of 'CAST(st_point(lon, lat) AS geography)' are not stored
+HINT: Add (CAST(st_point(lon, lat) AS geography)) included() beside it, which stores them in the index, or index a column of a table that stores them.
+
+
+statement error
+CREATE INDEX towns_place ON towns USING gist ((ST_Point(lon, lat)::GEOGRAPHY) included())
+----
+db error: ERROR: access method "gist" has nothing to index
+HINT: An element with included() is only stored: list the shape once more without it.
+
+
+statement ok
+CREATE INDEX towns_place ON towns USING gist ((ST_Point(lon, lat)::GEOGRAPHY), (ST_Point(lon, lat)::GEOGRAPHY) included())
+
+
+statement ok
+CREATE INDEX towns_area ON towns (area) WHERE name IS NOT NULL
+
+
+statement ok
+INSERT INTO towns VALUES
+  (1, 13.4, 52.5, 'Berlin', 'POLYGON((13 52, 14 52, 14 53, 13 53, 13 52))'),
+  (2, 13.06, 52.4, 'Potsdam', 'POLYGON((13 52.3, 13.2 52.3, 13.2 52.5, 13 52.3))'),
+  (3, 11.6, 48.1, NULL, 'POLYGON((11 48, 12 48, 12 49, 11 48))'),
+  (4, NULL, 1, 'Nowhere', NULL)
+
+
+query
+SELECT id FROM towns WHERE ST_DWithin(ST_Point(lon, lat)::GEOGRAPHY, 'POINT(13.1 52.4)', 5000)
+----
+id
+2
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM towns WHERE ST_DWithin(ST_Point(lon, lat)::GEOGRAPHY, 'POINT(13.1 52.4)', 5000)
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: towns; Projections: id
+  Index Filter:
+    Geo {Field: CAST(st_point(lon, lat) AS geography)(geography); Predicate: st_dwithin(CAST(st_point(lon, lat) AS geography), 'POINT(13.1 52.4)'::GEOGRAPHY, 5000, true); Verify: false}
+  Table Filter:
+    Geo {Field: CAST(st_point(lon, lat) AS geography)(geography); Predicate: st_dwithin(CAST(st_point(lon, lat) AS geography), 'POINT(13.1 52.4)'::GEOGRAPHY, 5000, true); Verify: table filter}
+
+
+query
+SELECT id FROM towns WHERE ST_Contains(area, 'POINT(13.15 52.42)') AND name IS NOT NULL ORDER BY id
+----
+id
+1
+2
+
+
+query
+SELECT id FROM towns WHERE ST_Contains(area, 'POINT(11.9 48.1)')
+----
+id
+3
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY spatial_index_words AS split_text(case := 'lower')
+
+
+statement ok
+CREATE INDEX towns_all ON towns USING inverted (id, name spatial_index_words, area)
+
+
+query
+SELECT id FROM towns_all WHERE name @@ 'potsdam' OR ST_Contains(area, 'POINT(13.9 52.1)') ORDER BY id
+----
+id
+1
+2
+
+
+query
+SELECT id FROM towns_all WHERE name @@ 'berlin' AND area && 'POINT(13.5 52.5)'
+----
+id
+1
+
+
+statement ok
+CREATE TABLE marks (geom GEOMETRY)
+
+
+statement ok
+CREATE UNIQUE INDEX marks_key ON marks (geom)
+
+
+statement ok
+INSERT INTO marks VALUES ('POINT(1 1)'), ('POINT(1 2)'), (NULL), (NULL)
+
+
+statement error
+INSERT INTO marks VALUES ('POINT(1 2)')
+----
+db error: ERROR: duplicate key value violates unique constraint "marks_key"
+DETAIL: Key (geom)=(POINT(1 2)) already exists.
+
+
+query
+SELECT count(*) FROM marks WHERE geom = 'POINT(1 2)'
+----
+count
+1
+
+
+# --- arrays of shapes are not indexed ---
+
+statement ok
+CREATE TABLE lists (shapes GEOMETRY[], places GEOGRAPHY[])
+
+
+statement error
+CREATE INDEX ON lists USING inverted (shapes)
+----
+db error: ERROR: Column 'shapes' has unsupported type GEOMETRY[] and can not be indexed
+
+
+statement error
+CREATE INDEX ON lists USING inverted (places)
+----
+db error: ERROR: Column 'places' has unsupported type GEOGRAPHY[] and can not be indexed
+
+
+# --- a view over a file ---
+
+statement ok
+COPY (SELECT i AS id, ST_Point(i, i) AS geom, ST_Point(i / 10, 0)::GEOGRAPHY AS geog FROM range(100) r(i)) TO '${__TEST_DIR__}/spatial_index.parquet' (FORMAT parquet)
+
+
+statement ok
+CREATE VIEW points_of_file AS SELECT id, geom, geog FROM read_parquet('${__TEST_DIR__}/spatial_index.parquet')
+
+
+statement error
+CREATE INDEX points_of_file_idx ON points_of_file USING inverted (id, geom, geog)
+----
+db error: ERROR: a geo index checks the rows it finds against stored shapes, and the shapes of 'geom' are not stored
+HINT: Add (geom) included() beside it, which stores them in the index, or index a column of a table that stores them.
+
+
+statement ok
+CREATE INDEX points_of_file_idx ON points_of_file USING inverted (id, geom, geog geo, geog included()) INCLUDE (geom)
+
+
+query
+SELECT id FROM points_of_file_idx WHERE geom @ ST_MakeEnvelope(10, 10, 12, 12) ORDER BY id
+----
+id
+10
+11
+12
+
+
+query
+SELECT id FROM points_of_file_idx WHERE ST_DWithin(geog, 'POINT(5 0)', 11200) ORDER BY id
+----
+id
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+
+
+statement ok
+DROP TABLE places, towns, marks, lists CASCADE
+
+
+statement ok
+DROP VIEW points_of_file CASCADE
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY spatial_index_words
+
+
+# The nearest rows: ordered by a distance to a constant, with a limit.
+
+statement ok
+CREATE TABLE stops (id INTEGER PRIMARY KEY, geom GEOMETRY, geog GEOGRAPHY, line TEXT)
+
+
+statement ok
+INSERT INTO stops SELECT i, ST_Point(i % 100, i // 100), ST_Point(i % 100, i // 100 - 40)::GEOGRAPHY, CASE WHEN i % 3 = 0 THEN 'red' ELSE 'blue' END FROM generate_series(0, 7999) s(i)
+
+
+statement ok
+INSERT INTO stops VALUES (8000, NULL, NULL, 'red'), (8001, 'POINT EMPTY', 'POINT EMPTY', 'red'), (8002, 'LINESTRING(0 0, inf 1)', NULL, 'red'), (8003, 'LINESTRING(0 -9, 90 -9)', 'LINESTRING(0 -50, 90 -50)', 'red')
+
+
+statement ok
+CREATE INDEX ON stops USING gist (geom, geog)
+
+
+query
+EXPLAIN SELECT id FROM stops ORDER BY geom <-> 'POINT(42.1 17.2)' LIMIT 3
+----
+QUERY PLAN
+╭─ LOOKUP_JOIN ───────────────────────────────────────────────────────────────────╮
+│ Key: rowid                                                                      │
+│ ~3 rows                                                                         │
+╰────────────────────────────────────────┬────────────────────────────────────────╯
+                                         ├─────────────────────────────────────────────────────╮
+╭─ TOP_N ────────────────────────────────┴────────────────────────────────────────╮  ╭─ IRESEARCH_SCAN ─╮
+│ Top: 3                                                                          │  │ Index: stops     │
+│ Order By: #0 ASC                                                                │  │ Projections: id  │
+│ ~3 rows                                                                         │  │ ~3 rows          │
+╰────────────────────────────────────────┬────────────────────────────────────────╯  ╰──────────────────╯
+╭─ PROJECTION ───────────────────────────┴────────────────────────────────────────╮
+│ Projections:                                                                    │
+│ COALESCE(sdb_inverted_index_distance, (geom <-> 'POINT(42.1 17.2)'::GEOMETRY)), │
+│ rowid                                                                           │
+│ ~8,004 rows                                                                     │
+╰────────────────────────────────────────┬────────────────────────────────────────╯
+╭─ IRESEARCH_SCAN ───────────────────────┴────────────────────────────────────────╮
+│ Table: stops                                                                    │
+│ Nearest:                                                                        │
+│ 3 by (geom <-> 'POINT(42.1 17.2)'::GEOMETRY)                                    │
+│ Projections: geom (x, y), sdb_inverted_index_distance, rowid                    │
+│ ~8,004 rows                                                                     │
+╰─────────────────────────────────────────────────────────────────────────────────╯
+
+
+query
+EXPLAIN SELECT id FROM stops WHERE line = 'red' ORDER BY ST_Distance(geog, 'POINT(42.1 17.2)'), id LIMIT 3 OFFSET 2
+----
+QUERY PLAN
+╭─ TOP_N ────────────────────────────────────────────────────────────────────────────────────────╮
+│ Top: 3                                                                                         │
+│ Offset: 2                                                                                      │
+│ Order By: #1 ASC, id ASC                                                                       │
+│ ~3 rows                                                                                        │
+╰────────────────────────────────────────────────┬───────────────────────────────────────────────╯
+╭─ PROJECTION ───────────────────────────────────┴───────────────────────────────────────────────╮
+│ Projections:                                                                                   │
+│ id,                                                                                            │
+│ COALESCE(sdb_inverted_index_distance, st_distance(geog, 'POINT(42.1 17.2)'::GEOGRAPHY, true))  │
+│ ~1,600 rows                                                                                    │
+╰────────────────────────────────────────────────┬───────────────────────────────────────────────╯
+╭─ IRESEARCH_SCAN ───────────────────────────────┴───────────────────────────────────────────────╮
+│ Table: stops                                                                                   │
+│ Nearest:                                                                                       │
+│ 5 by st_distance(geog, 'POINT(42.1 17.2)'::GEOGRAPHY, true)                                    │
+│ Projections: id, geog (x, y), sdb_inverted_index_distance                                      │
+│ Column Filter: line = 'red'                                                                    │
+│ ~1,600 rows                                                                                    │
+╰────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+query
+SELECT id, ST_AsText(geom) FROM stops ORDER BY geom <-> 'POINT(42.1 17.2)' LIMIT 3
+----
+id	st_astext
+1742	POINT(42 17)
+1842	POINT(42 18)
+1743	POINT(43 17)
+
+
+query
+SELECT id, round(geom <-> 'POINT(42.1 17.2)'::GEOMETRY, 3) FROM stops WHERE line = 'red' ORDER BY geom <-> 'POINT(42.1 17.2)', id LIMIT 3 OFFSET 2
+----
+id	round
+1641	1.628
+1941	2.11
+1740	2.11
+
+
+query
+SELECT id, round(geog <-> 'POINT(42.1 17.2)'::GEOGRAPHY) FROM stops ORDER BY 2, id LIMIT 3
+----
+id	round
+5742	24648
+5842	89585
+5743	98203
+
+
+query
+SELECT id, round(ST_Distance(geom::GEOGRAPHY, 'POINT(42.1 17.2)')) FROM stops WHERE id < 8000 ORDER BY ST_Distance(geom::GEOGRAPHY, 'POINT(42.1 17.2)') LIMIT 3
+----
+id	round
+1742	24560
+1842	89175
+1743	98310
+
+
+# Rows as far away as the last one are found too when more keys decide.
+
+query
+SELECT id FROM stops ORDER BY geom <-> 'POINT(10.5 10.5)', id DESC LIMIT 2
+----
+id
+1111
+1110
+
+
+query
+SELECT id FROM stops ORDER BY geom <#> 'LINESTRING(3 3, 5 5)', id LIMIT 4
+----
+id
+303
+304
+305
+403
+
+
+query
+SELECT id, geom <<->> 'POINT(10.5 10.5)'::GEOMETRY FROM stops ORDER BY 2, line, id LIMIT 5
+----
+id	?column?
+1010	0.7071067811865476
+1111	0.7071067811865476
+1011	0.7071067811865476
+1110	0.7071067811865476
+910	1.5811388300841898
+
+
+# The line far below the points is the nearest of what is there.
+
+query
+SELECT id FROM stops ORDER BY geom <-> 'POINT(50 -20)' LIMIT 1
+----
+id
+8003
+
+
+# Shapes without a distance come last, and are still found.
+
+query
+SELECT id FROM stops WHERE id >= 7999 ORDER BY geom <-> 'POINT(0 0)', id LIMIT 10
+----
+id
+8002
+8003
+7999
+8000
+8001
+
+
+query
+SELECT count(*) FROM (SELECT * FROM stops ORDER BY geom <-> 'POINT(0 0)' LIMIT 100000)
+----
+count
+8004
+
+
+# Few rows pass the filter, or none.
+
+query
+SELECT id FROM stops WHERE id % 4000 = 7 ORDER BY geom <-> 'POINT(50 50)' LIMIT 2
+----
+id
+4007
+7
+
+
+query
+SELECT id FROM stops WHERE line = 'green' ORDER BY geom <-> 'POINT(50 50)' LIMIT 2
+----
+id
+
+
+query
+SELECT id FROM stops WHERE ST_Intersects(geom, 'POLYGON((0 0, 9 0, 9 9, 0 0))') ORDER BY geom <-> 'POINT(50 50)' LIMIT 2
+----
+id
+909
+809
+
+
+# Orders that other rows than the nearest answer.
+
+query
+SELECT id FROM stops ORDER BY geom <-> 'POINT(0 0)' DESC, id LIMIT 2
+----
+id
+7999
+7899
+
+
+query
+SELECT id FROM stops ORDER BY geom <-> 'POINT(0 0)' DESC NULLS LAST, id LIMIT 2
+----
+id
+7999
+7899
+
+
+query
+SELECT id FROM stops ORDER BY geom <-> 'POINT(0 0)' NULLS FIRST, id LIMIT 2
+----
+id
+8000
+8001
+
+
+query
+SELECT id FROM stops ORDER BY geom <-> 'POINT(0 0)', id LIMIT 0
+----
+id
+
+
+query
+SELECT id FROM stops ORDER BY geom <-> 'POINT EMPTY', id LIMIT 2
+----
+id
+0
+1
+
+
+# A prepared statement, a point from a table and a nearest row per row.
+
+statement ok
+PREPARE near(GEOMETRY, INTEGER) AS SELECT id FROM stops ORDER BY geom <-> $1, id LIMIT 2
+
+
+query
+EXECUTE near('POINT(1.2 1.1)', 0)
+----
+id
+101
+102
+
+
+query
+EXECUTE near('POINT(70 70)', 0)
+----
+id
+7070
+6970
+
+
+query
+SELECT id FROM stops ORDER BY geom <-> (SELECT geom FROM stops WHERE id = 1234), id LIMIT 2
+----
+id
+1234
+1134
+
+
+query
+SELECT a.id, b.id FROM (VALUES (1, 'POINT(5.2 5.1)'::GEOMETRY), (2, 'POINT(60.2 70.1)')) a(id, geom), LATERAL (SELECT id FROM stops ORDER BY stops.geom <-> a.geom LIMIT 1) b ORDER BY 1
+----
+id	id
+1	505
+2	7060
+
+
+# Rows that changed.
+
+statement ok
+DELETE FROM stops WHERE geom = 'POINT(42 17)'
+
+
+statement ok
+UPDATE stops SET geom = 'POINT(42.1 17.2)' WHERE id = 5
+
+
+statement ok
+INSERT INTO stops VALUES (9000, 'POINT(42.1 17.3)', 'POINT(0 0)', 'red')
+
+
+query
+SELECT id FROM stops ORDER BY geom <-> 'POINT(42.1 17.2)' LIMIT 4
+----
+id
+5
+9000
+1842
+1743
+
+
+statement ok
+DROP TABLE stops
+
+
+# Fewer rows have a shape than are asked for: the others come after them, without a distance.
+
+statement ok
+CREATE TABLE few_shapes (id INTEGER PRIMARY KEY, geom GEOMETRY, other GEOMETRY)
+
+
+statement ok
+CREATE INDEX ON few_shapes USING gist (geom)
+
+
+statement ok
+INSERT INTO few_shapes SELECT i, CASE WHEN i % 5000 = 77 THEN ST_Point(i % 100, i // 100) END, ST_Point(0, i) FROM generate_series(0, 39999) s(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) few_shapes
+
+
+query
+SELECT count(*) AS rows, count(distance) AS distances, min(distance) AS nearest, max(distance) AS farthest FROM (SELECT geom <-> 'POINT(77 50)' AS distance FROM few_shapes ORDER BY geom <-> 'POINT(77 50)' LIMIT 10) n
+----
+rows	distances	nearest	farthest
+10	8	0	300
+
+
+query
+SELECT id, geom <-> 'POINT(77 50)' AS distance FROM few_shapes ORDER BY geom <-> 'POINT(77 50)', id LIMIT 3
+----
+id	distance
+5077	0
+77	50
+10077	50
+
+
+# The distance to another column is no question to the index.
+
+query
+SELECT id, round(geom <-> other, 3) AS distance FROM few_shapes ORDER BY geom <-> other, id LIMIT 3
+----
+id	distance
+77	108.894
+5077	5027.59
+10077	9977.297
+
+
+query
+SELECT id, round(geom <-> other, 3) AS distance FROM few_shapes WHERE geom IS NOT NULL ORDER BY 2, id LIMIT 3
+----
+id	distance
+77	108.894
+5077	5027.59
+10077	9977.297
+
+
+# A part of the table that has no shapes, between two that have some.
+
+statement ok
+CREATE TABLE parts (id INTEGER PRIMARY KEY, geom GEOMETRY) WITH (compaction_interval = 0)
+
+
+statement ok
+CREATE INDEX ON parts USING gist (geom)
+
+
+statement ok
+INSERT INTO parts SELECT i, ST_Point(i % 200, i // 200) FROM generate_series(0, 19999) s(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) parts
+
+
+statement ok
+INSERT INTO parts SELECT i, NULL FROM generate_series(20000, 39999) s(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) parts
+
+
+statement ok
+INSERT INTO parts SELECT i, ST_Point(i % 200 + 0.5, (i - 40000) // 200) FROM generate_series(40000, 59999) s(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) parts
+
+
+query
+SELECT id, geom <-> 'POINT(10 10)' AS distance FROM parts ORDER BY geom <-> 'POINT(10 10)', id LIMIT 4
+----
+id	distance
+2010	0
+42009	0.5
+42010	0.5
+1810	1
+
+
+query
+SELECT id, (geom <-> 'POINT(10 10)') + 0 AS distance FROM parts ORDER BY 2, id LIMIT 4
+----
+id	distance
+2010	0
+42009	0.5
+42010	0.5
+1810	1
+
+
+# More rows than a row group holds, with and without a filter.
+
+statement ok
+CREATE TABLE grouped_rows (id INTEGER PRIMARY KEY, geom GEOMETRY, n INTEGER) WITH (row_group_size = 2048)
+
+
+statement ok
+CREATE INDEX ON grouped_rows USING gist (geom)
+
+
+statement ok
+INSERT INTO grouped_rows SELECT i, ST_Point(i % 200, i // 200), i % 7 FROM generate_series(0, 39999) s(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) grouped_rows
+
+
+query
+SELECT id, geom <-> 'POINT(10 10)' AS distance FROM grouped_rows ORDER BY geom <-> 'POINT(10 10)', id LIMIT 4
+----
+id	distance
+2010	0
+1810	1
+2009	1
+2011	1
+
+
+query
+SELECT id, round(geom <-> 'POINT(10 10)', 6) AS distance FROM grouped_rows WHERE n = 3 ORDER BY geom <-> 'POINT(10 10)', id LIMIT 4
+----
+id	distance
+1809	1.414214
+2012	2
+2208	2.236068
+2411	2.236068
+
+
+query
+SELECT id, round((geom <-> 'POINT(10 10)') + 0, 6) AS distance FROM grouped_rows WHERE n = 3 ORDER BY (geom <-> 'POINT(10 10)') + 0, id LIMIT 4
+----
+id	distance
+1809	1.414214
+2012	2
+2208	2.236068
+2411	2.236068
+
+
+# The boxes of geographies are no question to the index, and a constant that nothing has computed before is.
+
+statement ok
+CREATE TABLE on_globe (id INTEGER PRIMARY KEY, geog GEOGRAPHY, geom GEOMETRY)
+
+
+statement ok
+CREATE INDEX ON on_globe USING gist (geog, geom)
+
+
+statement ok
+INSERT INTO on_globe SELECT i, ST_Point(i % 180, i % 80)::GEOGRAPHY, ST_Point(i % 180, i % 80) FROM generate_series(1, 5000) s(i)
+
+
+query
+SELECT count(*) AS boxes, (SELECT count(*) FROM on_globe WHERE (geog && 'LINESTRING(1 1, 5 5)'::GEOGRAPHY) IS TRUE) AS right_number FROM on_globe WHERE geog && 'LINESTRING(1 1, 5 5)'::GEOGRAPHY
+----
+boxes	right_number
+35	35
+
+
+statement ok
+SET disabled_optimizers = 'expression_rewriter'
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM on_globe WHERE ST_DWithin(geom, ST_Point(5, 5), 1 + 1)
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1000) Table: on_globe; Projections: id
+  Index Filter:
+    Geo {Field: geom(geometry); Predicate: st_dwithin(geom, 'POINT(5 5)'::GEOMETRY, CAST((1 + 1) AS DOUBLE)); Verify: false}
+  Table Filter:
+    Geo {Field: geom(geometry); Predicate: st_dwithin(geom, 'POINT(5 5)'::GEOMETRY, CAST((1 + 1) AS DOUBLE)); Verify: table filter}
+
+
+query
+SELECT count(*) AS near FROM on_globe WHERE ST_DWithin(geom, ST_Point(5, 5), 1 + 1)
+----
+near
+21
+
+
+statement ok
+RESET disabled_optimizers
+
+
+query
+SELECT count(*) AS near FROM on_globe WHERE ST_Distance(geom, ST_Point(5, 5)) + 0 <= 2
+----
+near
+21
+
+
+statement ok
+DROP TABLE few_shapes, parts, grouped_rows, on_globe

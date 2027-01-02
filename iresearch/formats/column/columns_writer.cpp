@@ -40,21 +40,19 @@
 namespace irs {
 namespace {
 
-uint64_t BlockRows(std::span<const ColumnBlockMeta> blocks) {
+uint64_t MetaRows(const ColumnMeta& meta) {
+  if (meta.row_groups.empty()) {
+    return BlockRows(meta.data.empty() ? meta.validity : meta.data);
+  }
   uint64_t rows = 0;
-  for (const auto& block : blocks) {
-    rows += block.tuple_count;
+  for (const auto& rg : meta.row_groups) {
+    rows += rg.row_count;
   }
   return rows;
 }
 
-uint64_t MetaRows(const ColumnMeta& meta) {
-  return BlockRows(meta.data.empty() ? meta.validity : meta.data);
-}
-
 void AppendPart(ColumnMeta& meta, ColumnMeta& part) {
-  SDB_ASSERT(part.list_parts.empty() && part.variant_rgs.empty() &&
-             !part.distinct);
+  SDB_ASSERT(part.list_parts.empty() && !part.distinct);
   if (meta.type.id() == duckdb::LogicalTypeId::INVALID) {
     meta.id = part.id;
     meta.type = std::move(part.type);
@@ -71,6 +69,11 @@ void AppendPart(ColumnMeta& meta, ColumnMeta& part) {
       .code = MetaRows(meta.children[1]),
       .elem = MetaRows(meta.children[0]),
     });
+  }
+  if (!meta.row_groups.empty() || !part.row_groups.empty()) {
+    MoveBlocksToRowGroup(meta);
+    MoveBlocksToRowGroup(part);
+    meta.row_groups.append_range(std::views::as_rvalue(part.row_groups));
   }
   meta.data.append_range(std::views::as_rvalue(part.data));
   meta.validity.append_range(std::views::as_rvalue(part.validity));

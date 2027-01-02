@@ -23,10 +23,10 @@ WHERE key = 'geo'
 query rowsort
 SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-encoding_wkb.parquet'
 ----
-0	01010000000000000000003E400000000000002440
-1	0101000000000000000000F87F000000000000F87F
+0	0101000020E61000000000000000003E400000000000002440
+1	0101000020E6100000000000000000F87F000000000000F87F
 2	NULL
-3	010100000000000000000044400000000000004440
+3	0101000020E610000000000000000044400000000000004440
 
 statement ok
 SET enable_geoparquet_conversion = false;
@@ -48,7 +48,7 @@ SET enable_geoparquet_conversion = true;
 
 # Create a table containing geometries
 statement ok
-CREATE TABLE t1 AS SELECT col, geometry::GEOMETRY as geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-wkt.csv';
+CREATE TABLE t1 AS SELECT col, geometry::GEOMETRY('OGC:CRS84') as geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-wkt.csv';
 
 # Restart
 statement ok

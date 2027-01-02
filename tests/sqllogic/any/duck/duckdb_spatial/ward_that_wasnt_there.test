@@ -24,6 +24,7 @@ COPY (SELECT unhex('037D010102000000A0001100' || repeat('00', 20) ||
                    hex(' Pudge     322e0Y') || hex('           420E0y') || '1A'))
 TO '${__TEST_DIR__}/vision.dbf' (FORMAT blob);
 
+onlyif duckdb
 query
 SELECT hero, pings, ST_AsText(geom) AS ward
 FROM ST_ReadSHP('${__TEST_DIR__}/vision.shp', encoding := 'utf-8')
@@ -33,9 +34,19 @@ hero	pings	ward
 Pudge	322	POINT (1 2)
 NULL	420	POINT (3 4)
 
+skipif duckdb
+query
+SELECT hero, pings, ST_AsText(geom) AS ward
+FROM read_shapefile('${__TEST_DIR__}/vision.shp', encoding := 'utf-8')
+ORDER BY pings;
+----
+hero	pings	ward
+Pudge	322	POINT(1 2)
+NULL	420	POINT(3 4)
+
 onlyif serenedb
 query
-SELECT pings, seen FROM ST_ReadSHP('${__TEST_DIR__}/vision.shp') ORDER BY pings;
+SELECT pings, seen FROM read_shapefile('${__TEST_DIR__}/vision.shp') ORDER BY pings;
 ----
 pings	seen
 322	t
@@ -49,8 +60,16 @@ pings	seen
 322	f
 420	f
 
+onlyif duckdb
 query
 SELECT count AS wards FROM shapefile_meta('${__TEST_DIR__}/vision.*');
+----
+wards
+2
+
+skipif duckdb
+query
+SELECT shape_count AS wards FROM shapefile_metadata('${__TEST_DIR__}/vision.*');
 ----
 wards
 2

@@ -12,15 +12,15 @@ COPY (
 ) TO '${__TEST_DIR__}/river_pings.ndjson' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '', ESCAPE '');
 
 query
-SELECT tick, call[1] AS hero, call[2] AS bounty, ST_AsText(spot) AS marker
+SELECT tick, call[1] AS hero, call[2] AS bounty, replace(ST_AsText(spot), ' (', '(') AS marker
 FROM read_ndjson('${__TEST_DIR__}/river_pings.ndjson',
                  columns = {tick: 'INTEGER', call: 'TUPLE(VARCHAR, INTEGER)', spot: 'GEOMETRY'},
                  ignore_errors = true)
 ORDER BY tick NULLS LAST;
 ----
 tick	hero	bounty	marker
-1	Pudge	322	POINT (322 1)
-5	Chinchopa	9	POINT (3 4)
+1	Pudge	322	POINT(322 1)
+5	Chinchopa	9	POINT(3 4)
 NULL	NULL	NULL	NULL
 NULL	NULL	NULL	NULL
 NULL	NULL	NULL	NULL

@@ -34,6 +34,7 @@ target_sources(
         csv/copy.cpp
         encoding/decode.cpp
         encoding/names.cpp
+        file_metadata.cpp
         file_readers.cpp
         json/copy.cpp
         json/direct.cpp
@@ -91,6 +92,7 @@ sdb_unity_sources(
     encoding/encode.cpp
     field_ids.cpp
     pushed_filters.cpp
+    row_reader.cpp
     raw_predicates.cpp
     rows/input.cpp
     rows/lexer.cpp
@@ -98,11 +100,40 @@ sdb_unity_sources(
     rows/ranges.cpp
     rows/remote.cpp
     rows/writer.cpp
-    shapefile.cpp
     values/codecs.cpp
     values/nested_text.cpp
     values/parsers.cpp
     values/text.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    formats_osm
+    osm/block.cpp
+    osm/file.cpp
+    osm/read_osm.cpp
+    osm/register.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    formats_flatgeobuf
+    flatgeobuf/feature.cpp
+    flatgeobuf/file.cpp
+    flatgeobuf/layout.cpp
+    flatgeobuf/output.cpp
+    flatgeobuf/read_flatgeobuf.cpp
+    flatgeobuf/register.cpp
+    flatgeobuf/write_flatgeobuf.cpp
+)
+
+sdb_unity_sources(
+    sereneserver
+    formats_shapefile
+    shapefile/converter.cpp
+    shapefile/files.cpp
+    shapefile/read_shapefile.cpp
+    shapefile/register.cpp
 )
 
 sdb_unity_sources(

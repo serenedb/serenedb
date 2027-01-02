@@ -28,6 +28,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
+#include "server/execution/index_scan/col_filter_share.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 
@@ -39,19 +40,23 @@ bool IsListLike(const duckdb::LogicalType& type) noexcept {
          type.id() == duckdb::LogicalTypeId::MAP;
 }
 
-constexpr duckdb::idx_t kDenseDensity = 32;
-constexpr duckdb::idx_t kMinDenseBatch = 64;
+bool IsDense(duckdb::idx_t hits, duckdb::idx_t span) noexcept {
+  constexpr duckdb::idx_t kDensity = 32;
+  constexpr duckdb::idx_t kLeastHits = 64;
+  return hits * kDensity >= span && hits >= kLeastHits;
+}
 
 }  // namespace
 
 HitBatcher::HitBatcher(std::span<const ColumnstoreProjection> projections,
                        irs::field_id pk_field_id, bool track_scores,
-                       bool missing_scores, bool prefetch)
+                       bool missing_scores, bool prefetch, bool collects)
   : _projections{projections},
     _pk_field_id{pk_field_id},
     _track_scores{track_scores},
     _missing_scores{missing_scores},
-    _prefetch{prefetch} {
+    _prefetch{prefetch},
+    _collects{collects && !prefetch} {
   _columns.reserve(projections.size() + irs::field_limits::valid(pk_field_id));
   _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
   _sel.Initialize(_sel_data);
@@ -60,20 +65,25 @@ HitBatcher::HitBatcher(std::span<const ColumnstoreProjection> projections,
 void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
                               duckdb::ClientContext* context,
                               ColFilterStateCache* states,
-                              std::span<const ColFilterSpec> filters) {
+                              std::span<const ColFilterSpec> filters,
+                              bool is_measured) {
   SDB_ASSERT(Empty(), "drain the batcher before switching segments");
   SDB_ASSERT(filters.empty() || states,
              "bound filters need the worker's state cache");
   _seg_idx = seg_idx;
   _bound = true;
   _len = 0;
+  _window = 0;
+  _windows = 0;
   _group = 0;
   _batch = 0;
   _compact = false;
   _compact_dense = false;
   const auto read_share = LargestReadShare(_columns);
   _columns.clear();
+  _filter_columns.clear();
   _absent.clear();
+  _before.Clear();
   _filters.Clear();
   _score_state = nullptr;
   _rg_col = nullptr;
@@ -96,6 +106,13 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     }
   }
   if (!filters.empty()) {
+    constexpr double kFewRows = 1.0 / 16;
+    if (_split.Of(filters, *context, *states) &&
+        sdb::connector::EstimateShare(_split.cheap) <= kFewRows) {
+      _before.Bind(segment, *_ctx, _split.cheap, *context, *states);
+      _before.FinishBind();
+      filters = _split.checks;
+    }
     _filters.Bind(segment, *_ctx, filters, *context, *states);
   }
   _rg_col = _filters.WindowColumn();
@@ -107,7 +124,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     c.out_type = output.Type(type);
     c.list_like = IsListLike(type);
     c.state = std::make_unique<irs::ColumnReader::ScanState>(r.InitScan(*_ctx));
-    c.state->column = output;
+    c.state->column = irs::TakingShredded(output);
     c.state->read_share = read_share;
     if (!_rg_col) {
       _rg_col = &r;
@@ -126,7 +143,9 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   }
   for (size_t i = 0; i < _projections.size(); ++i) {
     const auto& p = _projections[i];
-    const auto* r = segment.Column(static_cast<irs::field_id>(p.column_id));
+    const auto* r = is_measured && p.skips_measured
+                      ? nullptr
+                      : segment.Column(static_cast<irs::field_id>(p.column_id));
     if (!r) {
       _absent.push_back(p.output_slot);
       continue;
@@ -134,16 +153,18 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     // A projected column that is also a `.col` filter column materializes as
     // part of its filter step (decode once into this slot, then Slice) --
     // record the slot on the filter and don't scan it again below.
-    if (p.IsExtract()
-          ? _filters.AttachField(p)
-          : _filters.AttachOutputSlot(static_cast<irs::field_id>(p.column_id),
-                                      p.output_slot, p.output)) {
+    const bool is_filtered =
+      p.IsExtract()
+        ? _filters.AttachField(p)
+        : _filters.AttachOutputSlot(static_cast<irs::field_id>(p.column_id),
+                                    p.output_slot, p.output);
+    if (is_filtered && _filters.ReadsFields()) {
       if (!_rg_col) {
         _rg_col = r;
       }
       continue;
     }
-    auto& c = _columns.emplace_back();
+    auto& c = (is_filtered ? _filter_columns : _columns).emplace_back();
     c.slot = p.output_slot;
     c.projection = i;
     c.extract = p.NeedsBinding(*r);
@@ -231,14 +252,14 @@ duckdb::idx_t HitBatcher::OpenWindow(uint64_t row) {
   if (DrainCompact()) {
     return 0;
   }
-  if (_len != _group &&
+  if (_len != _window &&
       (row >= _group_rg_end || _len == STANDARD_VECTOR_SIZE)) {
-    CloseGroup();
+    CloseWindow();
     if (Ready()) {
       return 0;
     }
   }
-  if (_len == _group) {
+  if (_len == _window) {
     _group_rg_end = RgEndFor(row);
   }
   return std::min<duckdb::idx_t>(
@@ -251,8 +272,11 @@ void HitBatcher::Finalize() {
   if (DrainCompact()) {
     return;
   }
-  CloseGroup();
-  if (_ready == Pending::None && _len != 0) {
+  CloseWindow();
+  if (!Ready() && HasFilters()) {
+    FilterSparse();
+  }
+  if (!Ready() && _len != 0) {
     _ready = Pending::Scratch;
     _group = _len;
     _batch = _len;
@@ -290,6 +314,7 @@ void HitBatcher::Compact() {
     }
   }
   _len = tail;
+  _window = 0;
   _group = 0;
   _batch = 0;
   _compact = false;
@@ -302,32 +327,104 @@ void HitBatcher::Compact() {
   }
 }
 
+duckdb::idx_t HitBatcher::FilterHits(duckdb::idx_t hits) {
+  auto* docs = _docs.data();
+  auto* scores = _track_scores ? ScoreData() : nullptr;
+  auto kept = hits;
+  if (_score_state && scores) {
+    kept = ColFilterChain::FilterDocsScores(*_score_state, docs, scores, kept,
+                                            _missing_scores);
+  }
+  kept = _filters.PickRows(docs, scores, kept);
+  if (const auto rest = _len - hits; rest != 0 && kept != hits) {
+    std::copy_n(docs + hits, rest, docs + kept);
+    if (scores) {
+      std::copy_n(scores + hits, rest, scores + kept);
+    }
+  }
+  return kept;
+}
+
+void HitBatcher::FilterSparse() {
+  constexpr uint32_t kMostTogether = 64;
+  const auto hits = std::exchange(_window, 0);
+  if (hits == 0) {
+    return;
+  }
+  _windows = 0;
+  if (_collects) {
+    _together = std::min(2 * _together, kMostTogether);
+  }
+  const auto kept = FilterHits(hits);
+  const auto rest = _len - hits;
+  if (kept != 0) {
+    _len = kept;
+    const uint64_t anchor = Row(0);
+    ScatterGroup(anchor,
+                 static_cast<duckdb::idx_t>(Row(kept - 1) - anchor + 1));
+    _ready = Pending::Scratch;
+    _batch = kept;
+    _compact = true;
+  }
+  _len = kept + rest;
+}
+
+void HitBatcher::CloseWindow() {
+  if (!HasFilters()) {
+    CloseGroup();
+    _window = _len;
+    return;
+  }
+  if (!_before.Empty()) {
+    _len = _window +
+           _before.FilterDocs(_docs.data() + _window,
+                              _track_scores ? ScoreData() + _window : nullptr,
+                              _len - _window);
+  }
+  const auto hits = _len - _window;
+  if (hits == 0) {
+    return;
+  }
+  const auto span =
+    static_cast<duckdb::idx_t>(Row(_len - 1) - Row(_window) + 1);
+  if (!_filters.PicksRows() || IsDense(hits, span)) {
+    FilterSparse();
+    if (Ready()) {
+      _compact_dense = true;
+    } else {
+      _ready = Pending::Dense;
+      _batch = _len;
+    }
+    return;
+  }
+  constexpr duckdb::idx_t kFilteredTogether = 256;
+  _window = _len;
+  if (++_windows >= _together || _len >= kFilteredTogether) {
+    FilterSparse();
+  }
+}
+
+void HitBatcher::CloseDense() {
+  if (_group == 0) {
+    _ready = Pending::Dense;
+    _batch = _len;
+    return;
+  }
+  _ready = Pending::Scratch;
+  _batch = _group;
+  _compact = true;
+  _compact_dense = true;
+}
+
 void HitBatcher::CloseGroup() {
   const auto hits = _len - _group;
   if (hits == 0) {
     return;
   }
-  if (HasFilters()) {
-    // Filtered scans fuse filter+materialize per window in EmitFiltered
-    // (RowGroup::Scan-style), so a window is never accumulated into the scratch
-    // path -- it closes as its own dense batch straight from offset 0.
-    SDB_ASSERT(_group == 0);
-    _ready = Pending::Dense;
-    _batch = _len;
-    return;
-  }
   const uint64_t anchor = Row(_group);
   const auto span = static_cast<duckdb::idx_t>(Row(_len - 1) - anchor + 1);
-  if (hits * kDenseDensity >= span && hits >= kMinDenseBatch) {
-    if (_group == 0) {
-      _ready = Pending::Dense;
-      _batch = _len;
-    } else {
-      _ready = Pending::Scratch;
-      _batch = _group;
-      _compact = true;
-      _compact_dense = true;
-    }
+  if (IsDense(hits, span)) {
+    CloseDense();
     return;
   }
   ScatterGroup(anchor, span);
@@ -373,12 +470,14 @@ void HitBatcher::ScatterGroup(uint64_t anchor, duckdb::idx_t span) {
     }
   }
   _filters.Shared().NextWindow();
-  for (auto& c : _columns) {
-    auto& scratch = c.is_pk ? _pk_out : _scratch[c.projection][_scratch_idx];
-    auto& out =
-      _group == 0 ? ResetScratch(scratch, c.out_type) : scratch->vector;
-    MaterializeColumn(c, anchor, span, hits, _group, out, _group,
-                      /*dense=*/false);
+  for (auto* columns : {&_columns, &_filter_columns}) {
+    for (auto& c : *columns) {
+      auto& scratch = c.is_pk ? _pk_out : _scratch[c.projection][_scratch_idx];
+      auto& out =
+        _group == 0 ? ResetScratch(scratch, c.out_type) : scratch->vector;
+      MaterializeColumn(c, anchor, span, hits, _group, out, _group,
+                        /*dense=*/false);
+    }
   }
 }
 
@@ -396,10 +495,13 @@ void HitBatcher::MaterializeColumn(Column& c, uint64_t anchor,
     return;
   }
   SDB_ASSERT(!dense || (at == 0 && span <= STANDARD_VECTOR_SIZE));
-  if (!dense && column_internal::FetchSparse(
-                  c.point, *_col_reader, *c.reader,
-                  std::span<const irs::doc_id_t>{&_docs[first], hits}, span,
-                  out, at, c.state->column)) {
+  const auto* stored = c.reader->PatchBase();
+  const bool shredded = (stored ? stored : c.reader)->ShreddedGeometry();
+  if (!dense && (!shredded || span > STANDARD_VECTOR_SIZE) &&
+      column_internal::FetchSparse(
+        c.point, *_col_reader, *c.reader,
+        std::span<const irs::doc_id_t>{&_docs[first], hits}, span, out, at,
+        c.state->column)) {
     return;
   }
   column_internal::GatherSelected(*c.reader, *c.state, anchor, _sel, hits, span,
@@ -466,7 +568,7 @@ HitBatcher::Batch HitBatcher::EmitFiltered(duckdb::DataChunk& output) {
 
 HitBatcher::Batch HitBatcher::Emit(duckdb::DataChunk& output) {
   SDB_ASSERT(Ready());
-  if (HasFilters()) {
+  if (HasFilters() && _ready == Pending::Dense) {
     return EmitFiltered(output);
   }
   Batch batch;
@@ -483,12 +585,14 @@ HitBatcher::Batch HitBatcher::Emit(duckdb::DataChunk& output) {
       }
     }
   } else {
-    for (auto& c : _columns) {
-      if (c.is_pk) {
-        batch.pk = &_pk_out->vector;
-      } else {
-        output.data[c.slot].Reference(
-          _scratch[c.projection][_scratch_idx]->vector);
+    for (auto* columns : {&_columns, &_filter_columns}) {
+      for (auto& c : *columns) {
+        if (c.is_pk) {
+          batch.pk = &_pk_out->vector;
+        } else {
+          output.data[c.slot].Reference(
+            _scratch[c.projection][_scratch_idx]->vector);
+        }
       }
     }
   }

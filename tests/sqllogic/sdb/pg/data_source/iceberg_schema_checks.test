@@ -1,0 +1,127 @@
+# A table with no snapshot still has the types of its schema, and a schema that
+# breaks Iceberg's rules is refused.
+control substitution on
+
+statement ok
+CREATE FUNCTION isc_metadata(fields TEXT, identifiers TEXT) RETURNS BLOB LANGUAGE sql RETURN
+  ('{"format-version": 3, "table-uuid": "6b7e1a1c-9d0e-4b7a-8f43-0c6f0c8e0001", "location": "' || '${__TEST_DIR__}' || '/isc", "last-sequence-number": 0,
+     "last-updated-ms": 0, "last-column-id": 30, "current-schema-id": 0, "next-row-id": 0,
+     "schemas": [{"type": "struct", "schema-id": 0, "identifier-field-ids": [' || identifiers || '], "fields": [' || fields || ']}],
+     "default-spec-id": 0, "partition-specs": [{"spec-id": 0, "fields": []}], "last-partition-id": 999,
+     "default-sort-order-id": 0, "sort-orders": [{"order-id": 0, "fields": []}], "properties": {}, "snapshots": []}')::BLOB;
+
+
+# A coordinate system is the same one in any letter case and in quotes, as
+# pyiceberg writes it, and every edge algorithm reads as a geography.
+statement ok
+COPY (
+  SELECT isc_metadata('{"id": 1, "name": "plain", "required": false, "type": "geometry"},
+                       {"id": 2, "name": "lower", "required": false, "type": "geometry(ogc:crs84)"},
+                       {"id": 3, "name": "nad", "required": false, "type": "geometry(Ogc:Crs83)"},
+                       {"id": 4, "name": "sphere", "required": false, "type": "geography"},
+                       {"id": 5, "name": "named", "required": false, "type": "geography( ogc:crs84 , spherical )"},
+                       {"id": 6, "name": "ellipsoid", "required": false, "type": "geography(srid:4326, KaRnEy)"},
+                       {"id": 7, "name": "crs_only", "required": false, "type": "geography(OGC:CRS83)"},
+                       {"id": 8, "name": "unknown", "required": false, "type": "geometry(SRID:0)"},
+                       {"id": 9, "name": "quoted", "required": false, "type": "geometry(''EPSG:3857'')"},
+                       {"id": 10, "name": "quoted_both", "required": false, "type": "geography(''OGC:CRS83'', ''karney'')"},
+                       {"id": 11, "name": "quoted_default", "required": false, "type": "geography(''OGC:CRS84'', ''spherical'')"}', '')
+) TO '${__TEST_DIR__}/isc_types.metadata.json' (FORMAT blob);
+
+
+query
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM iceberg_scan('${__TEST_DIR__}/isc_types.metadata.json'));
+----
+column_name	column_type
+plain	GEOMETRY('OGC:CRS84')
+lower	GEOMETRY('OGC:CRS84')
+nad	GEOMETRY('OGC:CRS83')
+sphere	GEOGRAPHY
+named	GEOGRAPHY
+ellipsoid	GEOGRAPHY
+crs_only	GEOGRAPHY('OGC:CRS83')
+unknown	GEOMETRY
+quoted	GEOMETRY('EPSG:3857')
+quoted_both	GEOGRAPHY('OGC:CRS83')
+quoted_default	GEOGRAPHY
+
+
+statement ok
+COPY (SELECT isc_metadata('{"id": 1, "name": "g", "required": false, "type": "geography(OGC:CRS84, bogus)"}', '')) TO '${__TEST_DIR__}/isc_algorithm.metadata.json' (FORMAT blob);
+
+
+statement error Unknown edge algorithm 'bogus' in geography\(OGC:CRS84, bogus\)
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/isc_algorithm.metadata.json');
+
+
+statement ok
+COPY (SELECT isc_metadata('{"id": 1, "name": "g", "required": false, "type": "geography(''OGC:CRS84'', ''planar'')"}', '')) TO '${__TEST_DIR__}/isc_planar.metadata.json' (FORMAT blob);
+
+
+statement error
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/isc_planar.metadata.json');
+----
+db error: ERROR: Unknown edge algorithm 'planar' in geography('OGC:CRS84', 'planar')
+
+
+statement ok
+COPY (SELECT isc_metadata('{"id": 1, "name": "g", "required": false, "type": "geography()"}', '')) TO '${__TEST_DIR__}/isc_empty.metadata.json' (FORMAT blob);
+
+
+statement error Invalid GEOGRAPHY type format: geography\(\)
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/isc_empty.metadata.json');
+
+
+statement ok
+COPY (SELECT isc_metadata('{"id": 1, "name": "u", "required": true, "type": "unknown"}', '')) TO '${__TEST_DIR__}/isc_unknown.metadata.json' (FORMAT blob);
+
+
+statement error Iceberg field 'u' of type unknown must be optional
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/isc_unknown.metadata.json');
+
+
+# Identifier fields are required, of a type with exact equality, and only inside
+# required structs.
+statement ok
+CREATE FUNCTION isc_identified(identifiers TEXT) RETURNS BLOB LANGUAGE sql RETURN isc_metadata('
+  {"id": 1, "name": "tenant", "type": "string", "required": true},
+  {"id": 2, "name": "optional", "type": "int", "required": false},
+  {"id": 3, "name": "ratio", "type": "double", "required": true},
+  {"id": 4, "name": "outer_key", "required": true, "type": {"type": "struct", "fields": [
+    {"id": 5, "name": "note", "type": "string", "required": false}, {"id": 6, "name": "part", "type": "int", "required": true}]}},
+  {"id": 7, "name": "items", "required": true, "type": {"type": "list", "element-id": 8, "element-required": true, "element": "int"}},
+  {"id": 9, "name": "optional_struct", "required": false, "type": {"type": "struct", "fields": [{"id": 10, "name": "part", "type": "int", "required": true}]}}',
+  identifiers);
+
+
+statement ok
+COPY (SELECT isc_identified('1, 6')) TO '${__TEST_DIR__}/isc_valid.metadata.json' (FORMAT blob);
+
+
+query
+SELECT count(*) AS rows FROM iceberg_scan('${__TEST_DIR__}/isc_valid.metadata.json');
+----
+rows
+0
+
+
+foreach id 2 3 4 5 7 8 10 99
+
+
+statement ok
+COPY (SELECT isc_identified('1, ${id}')) TO '${__TEST_DIR__}/isc_id_${id}.metadata.json' (FORMAT blob);
+
+
+statement error Iceberg identifier field \d+ .*(must be|cannot have|does not exist)
+SELECT count(*) FROM iceberg_scan('${__TEST_DIR__}/isc_id_${id}.metadata.json');
+
+
+endloop
+
+
+statement ok
+DROP FUNCTION isc_identified;
+
+
+statement ok
+DROP FUNCTION isc_metadata;

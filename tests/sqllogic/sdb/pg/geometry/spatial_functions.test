@@ -1,304 +1,119 @@
-# duckdb-spatial functions that are NOT portable to PostGIS, so they cannot live
-# in any/pg/geometry/. Three reasons appear here:
-#
-#   * DuckDB-only names or semantics -- ST_Hilbert, ST_QuadKey, ST_Extent_Approx,
-#     ST_NGeometries/ST_NInteriorRings (aliases PostGIS lacks), the *_GEOS
-#     suffixed variants, and the POINT_2D/LINESTRING_2D/POLYGON_2D/BOX_2D
-#     struct types with their casts.
-#   * Text output whose formatting diverges -- ST_AsText spacing, and
-#     ST_GeometryType returning POINT where PostGIS returns ST_Point.
-#   * Encodings with no PostGIS equivalent in this build -- GeoJSON, HEXWKB,
-#     SVG and MVT.
-#
-# The module-shape checks -- which optional spatial modules exist at all -- are
-# covered by spatial_modules.test instead.
-
-# --- scalar functions ---
+# Functions PostGIS doesn't have, and those whose results are SereneDB's own.
 
 query
-SELECT ST_GeometryType('POINT(1 1)'::GEOMETRY)::TEXT AS v;
+SELECT ST_NGeometries('MULTIPOINT(1 1, 2 2)'::GEOMETRY) AS parts, ST_NInteriorRings('POLYGON((0 0,10 0,10 10,0 10,0 0),(2 2,4 2,4 4,2 4,2 2))'::GEOMETRY) AS holes,
+       ST_MMin('LINESTRING M (0 0 3, 1 1 7)'::GEOMETRY) AS m_min, ST_MMax('LINESTRING M (0 0 3, 1 1 7)'::GEOMETRY) AS m_max, ST_MMin('POINT(1 2)'::GEOMETRY) AS no_m;
 ----
-v
-POINT
+parts	holes	m_min	m_max	no_m
+2	1	3	7	NULL
+
 
 query
-SELECT ST_AsGeoJSON('POINT(1 1)'::GEOMETRY) AS v;
+SELECT ST_WithinProperly('POINT(1 1)'::GEOMETRY, square) AS inside, ST_WithinProperly('POINT(0 1)'::GEOMETRY, square) AS on_the_edge
+FROM (SELECT 'POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY AS square) s;
 ----
-v
-{"type":"Point","coordinates":[1.0,1.0]}
+inside	on_the_edge
+t	f
+
 
 query
-SELECT ST_AsHEXWKB('POINT(1 1)'::GEOMETRY) AS v;
+SELECT ST_CRS('POINT(1 2)'::GEOMETRY('OGC:CRS84')) AS named, ST_CRS(ST_SetCRS('POINT(1 2)'::GEOMETRY, 'EPSG:3857')) AS given, ST_CRS('SRID=3035;POINT(1 2)'::GEOMETRY) AS of_the_srid, ST_CRS('POINT(1 2)'::GEOMETRY) AS none;
 ----
-v
-0101000000000000000000F03F000000000000F03F
+named	given	of_the_srid	none
+OGC:CRS84	EPSG:3857	EPSG:3035	NULL
+
 
 query
-SELECT ST_AsSVG('POINT(1 1)'::GEOMETRY, false, 15) AS v;
+SELECT ST_QuadKey(1.0, 2.0, 10) AS ordinates, ST_QuadKey('POINT(1 2)'::GEOMETRY, 10) AS point, ST_QuadKey('POINT EMPTY'::GEOMETRY, 10) AS nowhere, ST_QuadKey(-200, 90, 3) AS north_west, ST_QuadKey(200, -90, 3) AS south_east, ST_QuadKey(1, 2, 23) AS deepest;
 ----
-v
-cx="1" cy="-1"
+ordinates	point	nowhere	north_west	south_east	deepest
+1222222030	1222222030	NULL	000	333	12222220301301322202123
+
+
+statement error
+SELECT ST_QuadKey(1, 2, 24);
+----
+db error: ERROR: ST_QuadKey: the level is between 1 and 23
+
+
+statement error
+SELECT ST_QuadKey('LINESTRING(0 0,1 1)'::GEOMETRY, 10);
+----
+db error: ERROR: ST_QuadKey takes a Point, not a LineString
+
+
+# Neighbours on the curve are neighbours in the plane.
+query
+SELECT ST_Hilbert('POINT(1 1)'::GEOMETRY, 'BOX(0 0,4 4)'::BOX2D) AS point, ST_Hilbert('POLYGON((0 0,2 0,2 2,0 2,0 0))'::GEOMETRY, 'BOX(0 0,4 4)'::BOX2D) AS centre, ST_Hilbert(1, 1, 'BOX(0 0,4 4)'::BOX2D) AS ordinates, ST_Hilbert('POINT EMPTY'::GEOMETRY, 'BOX(0 0,4 4)'::BOX2D) AS nowhere;
+----
+point	centre	ordinates	nowhere
+178956970	178956970	178956970	NULL
+
 
 query
-SELECT ST_AsText(ST_GeomFromHEXWKB(ST_AsHEXWKB('POINT(1 1)'::GEOMETRY))) AS v;
+SELECT string_agg(name, ' ' ORDER BY ST_Hilbert(ST_Point(x, y), 'BOX(0 0,1 1)'::BOX2D)) AS along_the_curve
+FROM (VALUES ('south west', 0, 0), ('south east', 1, 0), ('north west', 0, 1), ('north east', 1, 1)) corners(name, x, y);
 ----
-v
-POINT (1 1)
+along_the_curve
+south west north west north east south east
+
 
 query
-SELECT ST_AsText(ST_GeomFromHEXEWKB(ST_AsHEXWKB('POINT(1 1)'::GEOMETRY))) AS v;
+SELECT ST_AsText(ST_Intersection(g)) AS shared, ST_AsText(ST_Intersection(g) FILTER (WHERE g IS NULL)) AS of_nothing
+FROM (VALUES ('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY), ('POLYGON((2 0,6 0,6 4,2 4,2 0))'::GEOMETRY)) t(g);
 ----
-v
-POINT (1 1)
+shared	of_nothing
+POLYGON((4 0,2 0,2 4,4 4,4 0))	NULL
+
+
+# A polygon that crosses itself is its own intersection, and has none with others.
+query
+SELECT ST_AsText(ST_Intersection(g)) AS alone FROM (VALUES ('POLYGON((0 0,10 10,10 0,0 10,0 0))'::GEOMETRY)) t(g);
+----
+alone
+POLYGON((0 0,10 10,10 0,0 10,0 0))
+
+
+statement error
+SELECT ST_Intersection(g) FROM (VALUES ('POLYGON((0 0,10 10,10 0,0 10,0 0))'::GEOMETRY), ('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY)) t(g);
+----
+db error: ERROR: ST_Intersection: the boundary of a shape crosses itself near (5 5)
+HINT: Such a shape is not valid. ST_MakeValid repairs it.
+
 
 query
-SELECT ST_NGeometries('MULTIPOLYGON(((0 0,2 0,2 2,0 2,0 0)),((3 3,5 3,5 5,3 5,3 3)))'::GEOMETRY) AS v;
+SELECT octet_length(ST_AsMVT({'geom': g})) > 0 AS written FROM (VALUES ('POINT(1 1)'::GEOMETRY)) t(g);
 ----
-v
-2
-
-query
-SELECT ST_NInteriorRings('POLYGON((0 0,10 0,10 10,0 10,0 0),(2 2,4 2,4 4,2 4,2 2))'::GEOMETRY) AS v;
-----
-v
-1
-
-query
-SELECT ST_ZMFlag('POINT ZM(1 2 3 4)'::GEOMETRY) AS v;
-----
-v
-3
-
-query
-SELECT ST_MMin('POINT ZM(1 2 3 4)'::GEOMETRY) AS v;
-----
-v
-4
-
-query
-SELECT ST_MMax('POINT ZM(1 2 3 4)'::GEOMETRY) AS v;
-----
-v
-4
-
-query
-SELECT ST_Hilbert('POINT(1 1)'::GEOMETRY, {'min_x': 0.0, 'min_y': 0.0, 'max_x': 4.0, 'max_y': 4.0}::BOX_2D) > 0 AS v;
-----
-v
+written
 t
 
-query
-SELECT ST_QuadKey(1.0, 2.0, 10) AS v;
+
+# There is no such distance for areas in four axes, and no version of a library that isn't there.
+statement error
+SELECT 'POLYGON ZM ((0 0 0 0, 4 0 0 0, 4 4 0 0, 0 0 0 0))'::GEOMETRY <<->> 'POINT ZM (2 1 5 12)'::GEOMETRY;
 ----
-v
-1222222030
+db error: ERROR: <<->> takes a polygon with Z or with M, but not with both
+HINT: ST_Force3DZ and ST_Force3DM leave only one of them.
+
 
 query
-SELECT ST_AsText(ST_TileEnvelope(0, 0, 0)) AS v;
+SELECT postgis_libjson_version() AS json, postgis_libprotobuf_version() AS protobuf, postgis_libxml_version() AS xml, postgis_wagyu_version() AS wagyu, postgis_proj_version() AS proj;
 ----
-v
-POLYGON ((-20037508.342789244 -20037508.342789244, -20037508.342789244 20037508.342789244, 20037508.342789244 20037508.342789244, 20037508.342789244 -20037508.342789244, -20037508.342789244 -20037508.342789244))
+json	protobuf	xml	wagyu	proj
+NULL	NULL	NULL	NULL	9.9.0
 
+
+# A box has the place of its centre.
 query
-SELECT ST_Extent('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY)::TEXT AS v;
+SELECT ST_Hilbert('BOX(0 0,2 2)'::BOX2D, 'BOX(0 0,4 4)'::BOX2D) AS at_1_1, ST_Hilbert('BOX(2 0,4 1)'::BOX2D, 'BOX(0 0,4 4)'::BOX2D) = ST_Hilbert('POINT(3 0.5)'::GEOMETRY, 'BOX(0 0,4 4)'::BOX2D) AS at_its_centre, ST_Hilbert(NULL::BOX2D, 'BOX(0 0,4 4)'::BOX2D) AS missing;
 ----
-v
-BOX(0 0, 4 4)
+at_1_1	at_its_centre	missing
+178956970	t	NULL
 
+
+# Unions and intersections of many rows, also in windows.
 query
-SELECT ST_Extent_Approx('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY) IS NOT NULL AS v;
-----
-v
-t
-
-query
-SELECT ST_AsText(ST_Expand('POINT(1 1)'::GEOMETRY, 1)) AS v;
-----
-v
-POLYGON ((0 0, 0 2, 2 2, 2 0, 0 0))
-
-query
-SELECT ST_MakeBox2D('POINT(0 0)'::GEOMETRY, 'POINT(1 1)'::GEOMETRY)::TEXT AS v;
-----
-v
-BOX(0 0, 1 1)
-
-query
-SELECT ST_AsText(ST_Force3DZ('POINT(1 1)'::GEOMETRY, 7)) AS v;
-----
-v
-POINT Z (1 1 7)
-
-query
-SELECT ST_AsText(ST_Force3DM('POINT(1 1)'::GEOMETRY, 8)) AS v;
-----
-v
-POINT M (1 1 8)
-
-query
-SELECT ST_AsText(ST_Force4D('POINT(1 1)'::GEOMETRY, 7, 8)) AS v;
-----
-v
-POINT ZM (1 1 7 8)
-
-query
-SELECT ST_AsText(ST_LocateAlong('LINESTRING M(0 0 0,4 0 10)'::GEOMETRY, 5)) AS v;
-----
-v
-POINT M (2 0 5)
-
-query
-SELECT ST_AsText(ST_LocateBetween('LINESTRING M(0 0 0,4 0 10)'::GEOMETRY, 0, 5)) AS v;
-----
-v
-LINESTRING M (0 0 0, 2 0 5)
-
-query
-SELECT ST_AsText(ST_LocateAlong('LINESTRING M(0 0 10,10 0 0)'::GEOMETRY, 5)) AS descending, ST_AsText(ST_LocateAlong('LINESTRING M(0 0 0,10 0 10,20 0 0)'::GEOMETRY, 5)) AS both_ways,
-       ST_AsText(ST_LocateAlong('LINESTRING M(0 0 0,10 0 10,20 0 0)'::GEOMETRY, 10)) AS at_the_turn, ST_AsText(ST_LocateAlong('LINESTRING ZM(0 0 1 10,10 0 3 0)'::GEOMETRY, 5, 2)) AS shifted,
-       ST_AsText(ST_LocateAlong('LINESTRING M(0 0 0,4 0 10)'::GEOMETRY, 11)) AS out_of_range;
-----
-descending	both_ways	at_the_turn	shifted	out_of_range
-POINT M (5 0 5)	MULTIPOINT M (5 0 5, 15 0 5)	POINT M (10 0 10)	POINT ZM (5 2 2 5)	MULTIPOINT M EMPTY
-
-query
-SELECT ST_AsText(ST_LocateBetween('LINESTRING M(0 0 10,10 0 0)'::GEOMETRY, 2, 4)) AS descending, ST_AsText(ST_LocateBetween('LINESTRING M(0 0 0,10 0 10,20 0 0)'::GEOMETRY, 2, 4)) AS both_ways,
-       ST_AsText(ST_LocateBetween('LINESTRING M(0 0 0,10 0 10,20 0 0)'::GEOMETRY, 8, 20)) AS around_the_turn;
-----
-descending	both_ways	around_the_turn
-LINESTRING M (6 0 4, 8 0 2)	MULTILINESTRING M ((2 0 2, 4 0 4), (16 0 4, 18 0 2))	LINESTRING M (8 0 8, 10 0 10, 12 0 8)
-
-query
-SELECT ST_AsText(ST_LocateBetween('LINESTRING M(0 0 0,10 0 5,20 0 10,30 0 0)'::GEOMETRY, 0, 5)) AS leaves_at_a_vertex, ST_AsText(ST_LocateBetween('LINESTRING M(0 0 0,10 0 5,10 0 5)'::GEOMETRY, 2, 9)) AS repeated_last_vertex,
-       ST_AsText(ST_LocateBetween('LINESTRING M(0 0 0,4 0 10)'::GEOMETRY, 11, 12)) AS out_of_range;
-----
-leaves_at_a_vertex	repeated_last_vertex	out_of_range
-MULTILINESTRING M ((0 0 0, 10 0 5), (25 0 5, 30 0 0))	LINESTRING M (4 0 2, 10 0 5)	MULTILINESTRING M EMPTY
-
-query
-SELECT ST_AsText(ST_LocateBetween('LINESTRING M(0 0 0,10 0 10,20 0 0,30 0 5)'::GEOMETRY, 5, 7)) AS lines_and_point, ST_AsText(ST_LocateBetween('MULTIPOINT M(1 1 3,2 2 4,3 3 9)'::GEOMETRY, 2, 5)) AS points;
-----
-lines_and_point	points
-GEOMETRYCOLLECTION M (LINESTRING M (5 0 5, 7 0 7), LINESTRING M (13 0 7, 15 0 5), POINT M (30 0 5))	MULTIPOINT M (1 1 3, 2 2 4)
-
-query
-SELECT ST_InterpolatePoint('LINESTRING M(0 0 0,4 0 10)'::GEOMETRY, 'POINT(0 0)'::GEOMETRY) AS v;
-----
-v
-0
-
-query
-SELECT ST_AsText(ST_LineInterpolatePoints('LINESTRING(0 0,4 0)'::GEOMETRY, 0.5, true)) AS v;
-----
-v
-MULTIPOINT (2 0, 4 0)
-
-query
-SELECT ST_AsText(ST_Affine('POINT(1 1)'::GEOMETRY, 1, 0, 0, 1, 1, 1)) AS v;
-----
-v
-POINT (2 2)
-
-query
-SELECT ST_AsText(ST_RotateX('POINT Z(1 2 3)'::GEOMETRY, 0)) AS v;
-----
-v
-POINT Z (1 2 3)
-
-query
-SELECT ST_AsText(ST_RotateY('POINT Z(1 2 3)'::GEOMETRY, 0)) AS v;
-----
-v
-POINT Z (1 2 3)
-
-query
-SELECT ST_AsText(ST_RotateZ('POINT(1 1)'::GEOMETRY, 0)) AS v;
-----
-v
-POINT (1 1)
-
-query
-SELECT ST_Distance_Sphere('POINT(0 0)'::GEOMETRY, 'POINT(1 1)'::GEOMETRY) > 150000 AS v;
-----
-v
-t
-
-query
-SELECT ST_WithinProperly('POINT(1 1)'::GEOMETRY, 'POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY) AS v;
-----
-v
-t
-
-query
-SELECT ST_AsText(ST_Points('LINESTRING(0 0,2 2,4 4)'::GEOMETRY)) AS v;
-----
-v
-MULTIPOINT (0 0, 2 2, 4 4)
-
-query
-SELECT len(ST_Dump('MULTIPOLYGON(((0 0,2 0,2 2,0 2,0 0)),((3 3,5 3,5 5,3 5,3 3)))'::GEOMETRY)) AS v;
-----
-v
-2
-
-query
-SELECT ST_Point2D(1, 2)::TEXT AS v;
-----
-v
-POINT (1 2)
-
-query
-SELECT ST_Point3D(1, 2, 3)::TEXT AS v;
-----
-v
-POINT Z (1 2 3)
-
-query
-SELECT ST_Point4D(1, 2, 3, 4)::TEXT AS v;
-----
-v
-POINT ZM (1 2 3 4)
-
-query
-SELECT ST_Point2DFromWKB(ST_AsWKB('POINT(1 1)'::GEOMETRY))::TEXT AS v;
-----
-v
-POINT (1 1)
-
-query
-SELECT ST_LineString2DFromWKB(ST_AsWKB('LINESTRING(0 0,2 2,4 4)'::GEOMETRY))::TEXT AS v;
-----
-v
-LINESTRING (0 0, 2 2, 4 4)
-
-query
-SELECT ST_Polygon2DFromWKB(ST_AsWKB('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY))::TEXT AS v;
-----
-v
-POLYGON ((0 0, 4 0, 4 4, 0 4, 0 0))
-
-# --- aggregates ---
-
-query
-SELECT ST_Extent_Agg(g)::TEXT AS v FROM (VALUES ('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY), ('POINT(1 1)'::GEOMETRY)) t(g);
-----
-v
-POLYGON ((0 0, 0 4, 4 4, 4 0, 0 0))
-
-query
-SELECT ST_AsText(ST_Envelope_Agg(g)) AS v FROM (VALUES ('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY), ('POINT(1 1)'::GEOMETRY)) t(g);
-----
-v
-POLYGON ((0 0, 0 4, 4 4, 4 0, 0 0))
-
-query
-SELECT ST_Area(ST_Union_Agg(g)) AS v FROM (VALUES ('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY), ('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY)) t(g);
-----
-v
-16
-
-query
-SELECT n, ST_Area(ST_Union_Agg(g)) AS area, ST_Area(ST_MemUnion_Agg(g)) AS mem_area
+SELECT n, ST_Area(ST_Union(g)) AS area, ST_Area(ST_MemUnion(g)) AS mem_area
 FROM (
     SELECT n, CASE WHEN i < n THEN ST_MakeEnvelope(i, 0, i + 2, 1) END AS g
     FROM (VALUES (0), (1), (8), (9), (13)) sizes(n) CROSS JOIN range(14) r(i)
@@ -315,24 +130,24 @@ n	area	mem_area
 query
 SELECT count(*) AS n
 FROM (
-    SELECT ST_Union_Agg('POINT(2 3)'::GEOMETRY) OVER () AS g
+    SELECT ST_Union('POINT(2 3)'::GEOMETRY) OVER () AS g
     FROM range(4097)
 ) t
-WHERE ST_AsText(g) = 'POINT (2 3)';
+WHERE ST_AsText(g) = 'POINT(2 3)';
 ----
 n
 4097
 
 query
-SELECT ST_AsText(ST_Union_Agg('POINT(2 3)'::GEOMETRY)) AS same_point,
-       ST_NumGeometries(ST_MemUnion_Agg(ST_Point(i % 4, 0))) AS unique_points
+SELECT ST_AsText(ST_Union('POINT(2 3)'::GEOMETRY)) AS same_point,
+       ST_NumGeometries(ST_MemUnion(ST_Point(i % 4, 0))) AS unique_points
 FROM range(4097) r(i);
 ----
 same_point	unique_points
-POINT (2 3)	4
+POINT(2 3)	4
 
 query
-SELECT k, ST_NumGeometries(ST_Union_Agg(g)) AS points, ST_NumGeometries(ST_MemUnion_Agg(g)) AS mem_points, ST_IsEmpty(ST_Intersection_Agg(g)) AS nothing_common
+SELECT k, ST_NumGeometries(ST_Union(g)) AS points, ST_NumGeometries(ST_MemUnion(g)) AS mem_points, ST_IsEmpty(ST_Intersection(g)) AS nothing_common
 FROM (VALUES (1, 'POINT(1 1)'::GEOMETRY), (1, NULL), (2, 'POINT(2 2)'::GEOMETRY), (1, 'POINT(3 3)'::GEOMETRY)) p(k, g) CROSS JOIN range(3000)
 GROUP BY k
 ORDER BY k;
@@ -347,8 +162,8 @@ SELECT count(*) AS n,
        count(*) FILTER (WHERE ST_NumGeometries(mem_points) IS DISTINCT FROM least(i + 1, 37)) AS wrong_mem_points,
        count(*) FILTER (WHERE ST_Area(common) IS DISTINCT FROM 40 - least(i, 36)) AS wrong_common
 FROM (
-    SELECT i, ST_Union_Agg(ST_Point(i, 0)) OVER w AS points, ST_MemUnion_Agg(ST_Point(i, 0)) OVER w AS mem_points,
-           ST_Intersection_Agg(ST_MakeEnvelope(i, 0, i + 40, 1)) OVER w AS common
+    SELECT i, ST_Union(ST_Point(i, 0)) OVER w AS points, ST_MemUnion(ST_Point(i, 0)) OVER w AS mem_points,
+           ST_Intersection(ST_MakeEnvelope(i, 0, i + 40, 1)) OVER w AS common
     FROM range(96) r(i)
     WINDOW w AS (ORDER BY i ROWS 36 PRECEDING)
 ) t;
@@ -359,32 +174,15 @@ n	wrong_points	wrong_mem_points	wrong_common
 query
 SELECT count(*) AS n, count(*) FILTER (WHERE ST_NumGeometries(g) IS DISTINCT FROM i + 1) AS wrong
 FROM (
-    SELECT i, ST_Union_Agg(ST_Point(i, 0)) OVER (ROWS UNBOUNDED PRECEDING) AS g
+    SELECT i, ST_Union(ST_Point(i, 0)) OVER (ROWS UNBOUNDED PRECEDING) AS g
     FROM range(40) r(i)
 ) t;
 ----
 n	wrong
 40	0
 
-query
-SELECT ST_Area(ST_MemUnion_Agg(g)) AS v FROM (VALUES ('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY), ('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY)) t(g);
-----
-v
-16
 
-query
-SELECT ST_Area(ST_Intersection_Agg(g)) AS v FROM (VALUES ('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY), ('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY)) t(g);
-----
-v
-16
-
-query
-SELECT octet_length(ST_AsMVT({'geom': g})) > 0 AS v FROM (VALUES ('POINT(1 1)'::GEOMETRY)) t(g);
-----
-v
-t
-
-# a value that many features have is in the tile once, NaN too
+# A value that many features have is in the tile once, NaN too.
 query
 SELECT octet_length(ST_AsMVT({'geom': ST_Point(i, i), 'half': 'nan'::DOUBLE}::STRUCT(geom GEOMETRY, half DOUBLE), 'layer')) - octet_length(ST_AsMVT({'geom': ST_Point(i, i), 'half': 1.5::DOUBLE}::STRUCT(geom GEOMETRY, half DOUBLE), 'layer')) AS doubles,
        octet_length(ST_AsMVT({'geom': ST_Point(i, i), 'half': 'nan'::FLOAT}::STRUCT(geom GEOMETRY, half FLOAT), 'layer')) - octet_length(ST_AsMVT({'geom': ST_Point(i, i), 'half': 1.5::FLOAT}::STRUCT(geom GEOMETRY, half FLOAT), 'layer')) AS floats
@@ -392,85 +190,3 @@ FROM range(1000) r(i);
 ----
 doubles	floats
 0	0
-
-# --- table functions ---
-
-query
-SELECT count(*) AS v FROM ST_GeneratePoints({'min_x': 0.0, 'min_y': 0.0, 'max_x': 10.0, 'max_y': 10.0}::BOX_2D, 5, 42);
-----
-v
-5
-
-query
-SELECT count(*) AS v FROM ST_GeneratePoints(NULL, 5);
-----
-v
-0
-
-query
-SELECT count(*) AS v FROM ST_GeneratePoints({'min_x': 0.0, 'min_y': 0.0, 'max_x': 10.0, 'max_y': 10.0}::BOX_2D, NULL);
-----
-v
-0
-
-query
-SELECT count(*) AS v FROM ST_GeneratePoints({'min_x': 0.0, 'min_y': 0.0, 'max_x': 10.0, 'max_y': 10.0}::BOX_2D, 5, NULL);
-----
-v
-0
-
-query
-SELECT count(*) AS v FROM ST_GeneratePoints({'min_x': NULL, 'min_y': 0.0, 'max_x': 10.0, 'max_y': 10.0}::BOX_2D, 5);
-----
-v
-0
-
-# --- spheroid measures (vendored GeographicLib geodesic solver) ---
-
-query
-SELECT round(ST_Area_Spheroid('POLYGON((0 0,1 0,1 1,0 1,0 0))'::GEOMETRY))::BIGINT AS v;
-----
-v
-12308778361
-
-query
-SELECT round(ST_Perimeter_Spheroid('POLYGON((0 0,1 0,1 1,0 1,0 0))'::GEOMETRY))::BIGINT AS v;
-----
-v
-443771
-
-query
-SELECT round(ST_Length_Spheroid('LINESTRING(0 0,1 1)'::GEOMETRY))::BIGINT AS v;
-----
-v
-156900
-
-query
-SELECT round(ST_Distance_Spheroid('POINT(0 0)'::GEOMETRY,'POINT(1 1)'::GEOMETRY))::BIGINT AS v;
-----
-v
-156900
-
-query
-SELECT ST_DWithin_Spheroid('POINT(0 0)'::GEOMETRY,'POINT(1 1)'::GEOMETRY,200000) AS v;
-----
-v
-t
-
-query
-SELECT ST_Point2D(1, 2) AS p, ST_MakeBox2D(ST_Point(0, 0), ST_Point(1, 1)) AS b,
-       'LINESTRING (0 0, 1 1)'::GEOMETRY::LINESTRING_2D AS l;
-----
-p	b	l
-(1,2)	(0,0,1,1)	{"(0,0)","(1,1)"}
-
-statement ok
-CREATE TABLE spatial_struct_columns (l LINESTRING_2D, b BOX_2D);
-
-query
-SELECT attname, atttypid::regtype AS type, attndims FROM pg_attribute
-WHERE attrelid = 'spatial_struct_columns'::regclass AND attnum > 0 ORDER BY attnum;
-----
-attname	type	attndims
-l	record[]	1
-b	record	0

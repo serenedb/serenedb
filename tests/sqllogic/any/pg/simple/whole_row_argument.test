@@ -1,0 +1,91 @@
+# A row passed as t.* is one value for a function.
+statement ok
+CREATE TEMP TABLE r (a int, b text);
+
+
+statement ok
+INSERT INTO r VALUES (1, 'x'), (null, null);
+
+
+query
+SELECT to_json(r.*) FROM r ORDER BY a;
+----
+to_json
+{"a":1,"b":"x"}
+{"a":null,"b":null}
+
+
+query
+SELECT count(r.*), count(distinct r.*) FROM r;
+----
+count	count
+2	2
+
+
+query
+SELECT to_json(o.*), (SELECT to_json(o.*)) FROM r o ORDER BY a;
+----
+to_json	to_json
+{"a":1,"b":"x"}	{"a":1,"b":"x"}
+{"a":null,"b":null}	{"a":null,"b":null}
+
+
+query
+SELECT array_agg(r.* ORDER BY a) FROM r;
+----
+array_agg
+{"(1,x)","(,)"}
+
+
+query
+SELECT (SELECT string_agg(to_json(i.*)::text, ',' ORDER BY a) FROM r i WHERE i.a = o.a) FROM r o ORDER BY a;
+----
+string_agg
+{"a":1,"b":"x"}
+NULL
+
+
+statement ok
+CREATE TEMP TABLE c AS SELECT 5 AS c, 6 AS d;
+
+
+query
+SELECT to_json(c.*), to_json(c) FROM c;
+----
+to_json	to_json
+{"c":5,"d":6}	5
+
+
+statement ok
+CREATE TEMP VIEW v AS SELECT to_json(r.*) AS j FROM r;
+
+
+query
+SELECT j FROM v ORDER BY j::text;
+----
+j
+{"a":1,"b":"x"}
+{"a":null,"b":null}
+
+
+query
+SELECT r.* FROM r ORDER BY a;
+----
+a	b
+1	x
+NULL	NULL
+
+
+query
+SELECT coalesce(r.*, r.*) FROM r WHERE a = 1;
+----
+coalesce
+(1,x)
+
+
+query
+SELECT max(a) OVER (PARTITION BY to_json(r.*)::text) FROM r ORDER BY 1;
+----
+max
+1
+NULL

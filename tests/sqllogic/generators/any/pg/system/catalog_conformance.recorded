@@ -1,4 +1,4 @@
-69f59c7e92e83691
+10dd07f4d5394e6a
 	rel	col	coltype	not_null
 	pg_aggregate	aggfnoid	regproc	t
 	pg_aggregate	aggkind	"char"	t
@@ -1418,21 +1418,21 @@
 	pg_wait_events	type	text	f
 	pg_wait_events	name	text	f
 	pg_wait_events	description	text	f
-ce79b6aacc37100d
+1b423b3b31a756a6
 	rel	col	coltype	not_null
 	pg_stat_io	read_bytes	numeric	f
 	pg_stat_io	write_bytes	numeric	f
 	pg_stat_io	extend_bytes	numeric	f
 	pg_stat_ssl	client_serial	numeric	f
 	pg_stat_wal	wal_bytes	numeric	f
-51e847730a6e571b
+8671a712ab68a1ac
 	rel	col	coltype	not_null
 	pg_stat_io	read_bytes	numeric(38,10)	f
 	pg_stat_io	write_bytes	numeric(38,10)	f
 	pg_stat_io	extend_bytes	numeric(38,10)	f
 	pg_stat_ssl	client_serial	text	f
 	pg_stat_wal	wal_bytes	numeric(38,10)	f
-9f00ff0f81214331
+826325650ffbd6cc
 	rel	col	coltype	not_null
 	_pg_foreign_data_wrappers	oid	oid	f
 	_pg_foreign_data_wrappers	fdwowner	oid	f
@@ -2130,7 +2130,7 @@ ce79b6aacc37100d
 	views	is_trigger_updatable	information_schema.yes_or_no	f
 	views	is_trigger_deletable	information_schema.yes_or_no	f
 	views	is_trigger_insertable_into	information_schema.yes_or_no	f
-67468ac6d02012fd
+059c7c13f525e993
 	nsp	rel	oid	relkind	relnatts	relisshared	relpersistence	rowtype	typtype	linked	array_type
 	information_schema	_pg_foreign_data_wrappers	NULL	v	7	f	p	_pg_foreign_data_wrappers	c	t	__pg_foreign_data_wrappers
 	information_schema	_pg_foreign_servers	NULL	v	9	f	p	_pg_foreign_servers	c	t	__pg_foreign_servers
@@ -2345,7 +2345,7 @@ ce79b6aacc37100d
 	pg_catalog	pg_user_mappings	NULL	v	6	f	p	pg_user_mappings	c	t	_pg_user_mappings
 	pg_catalog	pg_views	NULL	v	4	f	p	pg_views	c	t	_pg_views
 	pg_catalog	pg_wait_events	NULL	v	3	f	p	pg_wait_events	c	t	_pg_wait_events
-9b57c9c3ffbb0e2a
+a1ec19408169f33b
 	nsp	rel	some_columns
 	information_schema	_pg_foreign_data_wrappers	f
 	information_schema	_pg_foreign_servers	f
@@ -2370,12 +2370,12 @@ ce79b6aacc37100d
 	pg_catalog	pg_statistic_ext_data	f
 	pg_catalog	pg_subscription	t
 	pg_catalog	pg_user_mapping	f
-a2f7f85aad163a58
+9ad15f079ecfd89c
 	nsp	rel	some_columns
-bba71dc20ee3b4da
+8e259708ee8b5f0d
 	nsp	rel	some_columns
 	pg_catalog	pg_foreign_server	f
-e4294445ae572fc7
+60176795532ef879
 	nsp	rel	col
 	pg_catalog	pg_subscription	subconninfo
 77d080627c6aa1a6
@@ -4841,7 +4841,7 @@ e52849618e931607
 	app.mood	happy
 	app.mood	ok
 	app.mood	sad
-f7be97593104cc95
+59ef45ed5a614d95
 	nspname	oid	typname	typtype	typnotnull	elemtypoid
 	pg_catalog	aclitem[]	_aclitem	a	f	aclitem
 	app	app.address[]	_address	a	f	app.address
@@ -5019,14 +5019,22 @@ f7be97593104cc95
 	pg_catalog	xid8	xid8	b	f	NULL
 	pg_catalog	xml	xml	b	f	NULL
 	information_schema	information_schema.yes_or_no	yes_or_no	d	f	character varying
-0d7a330b8f4657d7
+4628b9a90793cdec
 	nspname	oid	typname	typtype	typnotnull	elemtypoid
-f3ced4ecb51949e7
+15e79fd77636bf48
 	nspname	oid	typname	typtype	typnotnull	elemtypoid
+	pg_catalog	box2d[]	_box2d	a	f	box2d
+	pg_catalog	box3d[]	_box3d	a	f	box3d
+	pg_catalog	geography[]	_geography	a	f	geography
 	pg_catalog	geometry[]	_geometry	a	f	geometry
+	pg_catalog	spheroid[]	_spheroid	a	f	spheroid
 	pg_catalog	"union"[]	_union	a	f	"union"
 	pg_catalog	variant[]	_variant	a	f	variant
+	pg_catalog	box2d	box2d	b	f	NULL
+	pg_catalog	box3d	box3d	b	f	NULL
+	pg_catalog	geography	geography	b	f	NULL
 	pg_catalog	geometry	geometry	b	f	NULL
+	pg_catalog	spheroid	spheroid	b	f	NULL
 	pg_catalog	"union"	union	b	f	NULL
 	pg_catalog	variant	variant	b	f	NULL
 61b44de75aea3b4f
@@ -5227,7 +5235,7 @@ f496de4efddb4179
 451564e9bfedc907
 	oid	?column?	nspname	typname
 	23	t	pg_catalog	int4
-96986d14756544c2
+d56f4003fb4ae7f5
 	oid	typarray
 	"char"	"char"[]
 	aclitem	aclitem[]
@@ -5535,12 +5543,16 @@ f496de4efddb4179
 	xid	xid[]
 	xid8	xid8[]
 	xml	xml[]
-8081756eb3ae908f
+9dbebdb8ab437dd0
 	oid	typarray
-3075da58e5108ec5
+bbd1c0625cdeff53
 	oid	typarray
 	"union"	"union"[]
+	box2d	box2d[]
+	box3d	box3d[]
+	geography	geography[]
 	geometry	geometry[]
+	spheroid	spheroid[]
 	variant	variant[]
 1dc50c034fcab322
 	name	oid	array_oid	regtype	field_names
@@ -5619,7 +5631,7 @@ b7773b9ad18addec
 	relname	indisunique	indkey	oid	comment	indisvalid	pg_get_indexdef
 	orders_amount_desc_idx	f	3	orders	NULL	t	CREATE INDEX orders_amount_desc_idx ON public.orders USING btree (amount DESC)
 	orders_customer_idx	f	2	orders	Orders by customer	t	CREATE INDEX orders_customer_idx ON public.orders USING btree (customer_id)
-a608a6b2b89d36f6
+6c9fb5cf2860ede0
 	oid	typname	typelem	typdelim	typinput	rngsubtype	typtype	typbasetype
 	information_schema._pg_foreign_data_wrappers[]	__pg_foreign_data_wrappers	information_schema._pg_foreign_data_wrappers	,	array_in	NULL	b	0
 	information_schema._pg_foreign_servers[]	__pg_foreign_servers	information_schema._pg_foreign_servers	,	array_in	NULL	b	0
@@ -5957,11 +5969,15 @@ a608a6b2b89d36f6
 	tsrange	tsrange	-	,	range_in	1114	r	0
 	tstzrange	tstzrange	-	,	range_in	1184	r	0
 	information_schema.yes_or_no	yes_or_no	-	,	domain_in	NULL	d	1043
-eca716972e6eafad
+be9057e138e64bfb
 	oid	typname	typelem	typdelim	typinput	rngsubtype	typtype	typbasetype
-223ce678f0773c72
+681527512638b84b
 	oid	typname	typelem	typdelim	typinput	rngsubtype	typtype	typbasetype
+	box2d[]	_box2d	box2d	,	array_in	NULL	b	0
+	box3d[]	_box3d	box3d	,	array_in	NULL	b	0
+	geography[]	_geography	geography	:	array_in	NULL	b	0
 	geometry[]	_geometry	geometry	:	array_in	NULL	b	0
+	spheroid[]	_spheroid	spheroid	,	array_in	NULL	b	0
 	"union"[]	_union	"union"	,	array_in	NULL	b	0
 	variant[]	_variant	variant	,	array_in	NULL	b	0
 4b9eb2c1c2baa4c5

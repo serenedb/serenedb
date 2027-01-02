@@ -38,6 +38,7 @@
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/numeric/alp_primitives.hpp"
 #include "iresearch/formats/column/codecs/numeric/alp_scan.hpp"
+#include "iresearch/formats/column/codecs/numeric/kernels.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/formats/column/filter/state.hpp"
 #include "iresearch/formats/column/filter/zonemap_checker.hpp"
@@ -768,9 +769,7 @@ class AlpCompressionState {
     _stats_writer.AddNulls(_nulls_idx);
     _stats_writer.AddValues(_vector_idx - _nulls_idx);
     if (_vector_idx != _nulls_idx) {
-      for (idx_t i = 0; i < _vector_idx; ++i) {
-        _stats_writer.UpdateMinMax(_input_vector[i]);
-      }
+      numeric::UpdateStats(_stats_writer, _input_vector, _vector_idx);
     }
     _segment.count += _vector_idx;
 
@@ -897,20 +896,20 @@ uint64_t AlpCompressChunks(const Codec& codec,
 
 template<typename T>
 struct AlpVectorState {
-  idx_t index = 0;
+  idx_t decoded_vector = duckdb::DConstants::INVALID_INDEX;
   T decoded_values[kVectorSize];
 };
 
 struct AlpVector {
-  duckdb::const_data_ptr_t values = nullptr;
-  duckdb::const_data_ptr_t packed = nullptr;
-  duckdb::const_data_ptr_t exceptions = nullptr;
-  duckdb::const_data_ptr_t positions = nullptr;
-  uint64_t frame_of_reference = 0;
-  uint16_t exceptions_count = 0;
-  uint8_t exponent = 0;
-  uint8_t factor = 0;
-  uint8_t bit_width = 0;
+  duckdb::const_data_ptr_t values;
+  duckdb::const_data_ptr_t packed;
+  duckdb::const_data_ptr_t exceptions;
+  duckdb::const_data_ptr_t positions;
+  uint64_t frame_of_reference;
+  uint16_t exceptions_count;
+  uint8_t exponent;
+  uint8_t factor;
+  uint8_t bit_width;
 };
 
 template<typename T>
@@ -999,13 +998,11 @@ T* ResultValues(const AlpScanState<T>&, duckdb::Vector& result) {
 }
 
 template<typename T>
-void LoadVector(AlpScanState<T>& state, T* value_buffer) {
-  state.vector_state->index = 0;
-
+void LoadVector(const AlpScanState<T>& state, idx_t vector_index,
+                T* value_buffer) {
   const idx_t vector_size =
-    std::min<idx_t>(kVectorSize, state.count - state.total_value_count);
-  const auto vector = OpenVector<T>(
-    state.layout, state.total_value_count / kVectorSize, vector_size);
+    std::min<idx_t>(kVectorSize, state.count - vector_index * kVectorSize);
+  const auto vector = OpenVector<T>(state.layout, vector_index, vector_size);
   if (vector.exponent == kUncompressedModeSentinel) {
     std::memcpy(value_buffer, vector.values, sizeof(T) * vector_size);
     return;
@@ -1142,6 +1139,19 @@ IRS_FORCE_INLINE T ValueAt(const AlpScanState<T>&, const AlpVector& vector,
   return DecodeValue<T>(
     static_cast<int64_t>(encoded + vector.frame_of_reference),
     {.exponent = vector.exponent, .factor = vector.factor});
+}
+
+template<typename T>
+IRS_FORCE_INLINE void PrefetchValue(const AlpScanState<T>&,
+                                    const AlpVector& vector, idx_t index) {
+  if (vector.exponent == kUncompressedModeSentinel) {
+    __builtin_prefetch(vector.values + index * sizeof(T));
+    return;
+  }
+  __builtin_prefetch(vector.packed + index * vector.bit_width / 8);
+  if (vector.exceptions_count) {
+    __builtin_prefetch(vector.positions + vector.exceptions_count);
+  }
 }
 
 template<typename T>

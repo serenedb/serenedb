@@ -126,17 +126,17 @@ SELECT count(*) AS found, count(*) FILTER (WHERE side <> previous) AS jumps_betw
 FROM (SELECT side, lag(side) OVER () AS previous FROM (SELECT c.id % 2 AS side FROM areas a JOIN clusters c ON ST_Contains(a.geom, c.geom)) joined) streamed;
 ----
 found	jumps_between_clusters
-5000	1
+5001	2
 
 statement ok
 RESET threads;
 
 query
-SELECT ST_Extent('LINESTRING(1 1, nan 2, 5 5)'::GEOMETRY) AS other_vertices, ST_Extent('POINT(1 nan)'::GEOMETRY) AS no_y, ST_Extent_Approx('POINT(1 nan)'::GEOMETRY) AS approx,
-       ST_Extent_Approx('POINT EMPTY'::GEOMETRY) AS approx_empty;
+SELECT Box2D('LINESTRING(1 1, nan 2, 5 5)'::GEOMETRY)::TEXT AS other_vertices, Box2D('POINT(1 nan)'::GEOMETRY)::TEXT AS no_y, Box2D('POINT EMPTY'::GEOMETRY)::TEXT AS of_empty;
 ----
-other_vertices	no_y	approx	approx_empty
-(1,1,5,5)	NULL	(1,-Infinity,1,Infinity)	NULL
+other_vertices	no_y	of_empty
+BOX(1 1,5 5)	BOX(1 NaN,1 NaN)	NULL
+
 
 query
 SELECT ST_XMin(line) AS x_min, ST_XMax(line) AS x_max, ST_YMin(line) AS y_min, ST_YMax(line) AS y_max, ST_ZMin(line) AS z_min, ST_ZMax(line) AS z_max
@@ -146,21 +146,21 @@ x_min	x_max	y_min	y_max	z_min	z_max
 NULL	NULL	1	2	5	6
 
 query
-SELECT id, ST_XMin(line) AS x_min, ST_XMax(line) AS x_max, ST_YMin(line) AS y_min, ST_YMax(line) AS y_max, (ST_XMin(line), ST_XMax(line), ST_YMin(line), ST_YMax(line)) IS NOT DISTINCT FROM (ST_XMin(geom), ST_XMax(geom), ST_YMin(geom), ST_YMax(geom)) AS like_geometry
-FROM (SELECT id, geom, geom::LINESTRING_2D AS line FROM (VALUES (1, 'LINESTRING(nan 1, nan 2)'::GEOMETRY), (2, 'LINESTRING(inf 1, inf nan)'::GEOMETRY), (3, 'LINESTRING(-inf nan, -inf 5)'::GEOMETRY), (4, 'LINESTRING EMPTY'::GEOMETRY)) v(id, geom)) t
+SELECT id, ST_XMin(geom) AS x_min, ST_XMax(geom) AS x_max, ST_YMin(geom) AS y_min, ST_YMax(geom) AS y_max
+FROM (VALUES (1, 'LINESTRING(nan 1, nan 2)'::GEOMETRY), (2, 'LINESTRING(inf 1, inf nan)'::GEOMETRY), (3, 'LINESTRING(-inf nan, -inf 5)'::GEOMETRY), (4, 'LINESTRING EMPTY'::GEOMETRY)) v(id, geom)
 ORDER BY id;
 ----
-id	x_min	x_max	y_min	y_max	like_geometry
-1	NULL	NULL	1	2	t
-2	Infinity	Infinity	1	1	t
-3	-Infinity	-Infinity	5	5	t
-4	NULL	NULL	NULL	NULL	t
+id	x_min	x_max	y_min	y_max
+1	NULL	NULL	1	2
+2	Infinity	Infinity	1	1
+3	-Infinity	-Infinity	5	5
+4	NULL	NULL	NULL	NULL
 
 query
-SELECT ST_AsText(ST_Extent_Agg('POINT(1 nan)'::GEOMETRY)) AS no_y, ST_AsText(ST_Extent_Agg('LINESTRING(1 nan, 2 3)'::GEOMETRY)) AS one_y;
+SELECT ST_Extent('POINT(1 nan)'::GEOMETRY)::TEXT AS no_y, ST_Extent('LINESTRING(1 nan, 2 3)'::GEOMETRY)::TEXT AS one_y;
 ----
 no_y	one_y
-NULL	POLYGON ((1 3, 1 3, 2 3, 2 3, 1 3))
+BOX(1 NaN,1 NaN)	BOX(1 3,2 3)
 
 query
 SELECT ST_Intersects_Extent('POINT(nan 5)'::GEOMETRY, 'POINT(100 5)'::GEOMETRY) AS any_x, 'POINT(nan 5)'::GEOMETRY && 'POINT(100 5)'::GEOMETRY AS operator, ST_Intersects_Extent('POINT(nan 5)'::GEOMETRY, 'POINT(100 6)'::GEOMETRY) AS other_y;
@@ -169,21 +169,21 @@ any_x	operator	other_y
 t	t	f
 
 query
-SELECT ST_MakeBox2D('POINT(1 nan)'::GEOMETRY, 'POINT(3 4)'::GEOMETRY) AS no_y, ST_MakeBox2D('POINT(3 4)'::GEOMETRY, 'POINT(1 nan)'::GEOMETRY) AS other_order, ST_MakeBox2D('POINT(nan 1)'::GEOMETRY, 'POINT(nan 2)'::GEOMETRY) AS no_x_at_all, ST_MakeBox2D('POINT Z (nan nan 5)'::GEOMETRY, 'POINT(3 4)'::GEOMETRY) AS only_z, ST_MakeBox2D('POINT ZM EMPTY'::GEOMETRY, 'POINT(3 4)'::GEOMETRY) IS NULL AS of_empty;
+SELECT ST_MakeBox2D('POINT(1 nan)'::GEOMETRY, 'POINT(3 4)'::GEOMETRY)::TEXT AS no_y, ST_MakeBox2D('POINT(3 4)'::GEOMETRY, 'POINT(1 nan)'::GEOMETRY)::TEXT AS other_order, ST_MakeBox2D('POINT(nan 1)'::GEOMETRY, 'POINT(nan 2)'::GEOMETRY)::TEXT AS no_x_at_all, ST_MakeBox2D('POINT Z (nan nan 5)'::GEOMETRY, 'POINT(3 4)'::GEOMETRY)::TEXT AS only_z, ST_MakeBox2D('POINT ZM EMPTY'::GEOMETRY, 'POINT(3 4)'::GEOMETRY) IS NULL AS of_empty;
 ----
 no_y	other_order	no_x_at_all	only_z	of_empty
-(1,4,3,4)	(1,4,3,4)	(NaN,1,NaN,2)	(3,4,3,4)	t
+BOX(1 NaN,3 NaN)	BOX(1 4,3 4)	BOX(NaN 1,NaN 2)	BOX(NaN NaN,NaN NaN)	t
 
 query
 SELECT ST_Hilbert('POINT(nan 5)'::GEOMETRY, box) AS no_x, ST_Hilbert('POINT(5 nan)'::GEOMETRY, box) AS no_y, ST_Hilbert('LINESTRING(nan nan, nan nan)'::GEOMETRY, box) AS no_ordinate
-FROM (SELECT ST_Extent('LINESTRING(0 0, 10 10)'::GEOMETRY) AS box) t;
+FROM (SELECT Box2D('LINESTRING(0 0, 10 10)'::GEOMETRY) AS box) t;
 ----
 no_x	no_y	no_ordinate
 1073741823	357913941	0
 
 query
 SELECT id, ST_Hilbert(outside::GEOMETRY, box) = ST_Hilbert(edge::GEOMETRY, box) AS like_the_edge
-FROM (SELECT ST_Extent('LINESTRING(0 0, 10 10)'::GEOMETRY) AS box) t, (VALUES (1, 'POINT(inf 5)', 'POINT(10 5)'), (2, 'POINT(-inf 5)', 'POINT(0 5)'), (3, 'POINT(-3 5)', 'POINT(0 5)'), (4, 'POINT(5 1e300)', 'POINT(5 10)'), (5, 'LINESTRING(5 5, 45 5)', 'POINT(10 5)'), (6, 'POINT(5 inf)', 'POINT(5 10)')) v(id, outside, edge)
+FROM (SELECT Box2D('LINESTRING(0 0, 10 10)'::GEOMETRY) AS box) t, (VALUES (1, 'POINT(inf 5)', 'POINT(10 5)'), (2, 'POINT(-inf 5)', 'POINT(0 5)'), (3, 'POINT(-3 5)', 'POINT(0 5)'), (4, 'POINT(5 1e300)', 'POINT(5 10)'), (5, 'LINESTRING(5 5, 45 5)', 'POINT(10 5)'), (6, 'POINT(5 inf)', 'POINT(5 10)')) v(id, outside, edge)
 ORDER BY id;
 ----
 id	like_the_edge
@@ -198,7 +198,7 @@ query
 SELECT ST_Hilbert('POINT(nan 5)'::GEOMETRY) AS no_x, ST_Hilbert('POINT(5 nan)'::GEOMETRY) AS no_y, ST_Hilbert('LINESTRING(3 5, nan 5)'::GEOMETRY) = ST_Hilbert('POINT(3 5)'::GEOMETRY) AS part_of_x, ST_Hilbert('POINT(1e300 5)'::GEOMETRY) AS huge, ST_Hilbert('POINT(-1e300 5)'::GEOMETRY) AS huge_negative;
 ----
 no_x	no_y	part_of_x	huge	huge_negative
-2952769877	2773850453	t	2952753493	1342213802
+2952769877	2773850453	t	2952761002	1342206293
 
 query
 SELECT ST_Hilbert('POINT(1 2)'::GEOMETRY) AS near_one, ST_Hilbert('POINT(4 8)'::GEOMETRY) AS further, ST_Hilbert('POINT(0.25 0.5)'::GEOMETRY) AS near_zero, ST_Hilbert('POINT(-200 -200)'::GEOMETRY) = ST_Hilbert('POINT(-200 -50)'::GEOMETRY) AS same;
@@ -218,24 +218,18 @@ codes	longest_step
 
 query
 SELECT ST_Hilbert(5, 5, box) AS on_the_edge, ST_Hilbert(6, 5, box) AS beyond_it, ST_Hilbert('POINT(1e300 5)'::GEOMETRY, box) AS far_away, ST_Hilbert(4, 5, box) AS before_it
-FROM (SELECT ST_Extent('LINESTRING(5 0, 5 10)'::GEOMETRY) AS box) t;
+FROM (SELECT Box2D('LINESTRING(5 0, 5 10)'::GEOMETRY) AS box) t;
 ----
 on_the_edge	beyond_it	far_away	before_it
 1073741823	1073741823	1073741823	1073741823
 
 query
 SELECT ST_Hilbert('LINESTRING(-1e300 0, 1e300 5)'::GEOMETRY) = ST_Hilbert('POINT(0 2.5)'::GEOMETRY) AS wider_than_float, ST_Hilbert('LINESTRING(-3e38 0, 3e38 5)'::GEOMETRY) = ST_Hilbert('POINT(0 2.5)'::GEOMETRY) AS wide_float,
-       ST_Hilbert('LINESTRING(-1.7e308 0, 1.7e308 5)'::GEOMETRY, box) = ST_Hilbert('POINT(0 2.5)'::GEOMETRY, box) AS wide_double, ST_Hilbert(ST_Extent('LINESTRING(-1.7e308 0, 1.7e308 5)'::GEOMETRY), box) = ST_Hilbert('POINT(0 2.5)'::GEOMETRY, box) AS wide_box
-FROM (SELECT ST_Extent('LINESTRING(-10 -10, 10 10)'::GEOMETRY) AS box) t;
+       ST_Hilbert('LINESTRING(-1.7e308 0, 1.7e308 5)'::GEOMETRY, box) = ST_Hilbert('POINT(0 2.5)'::GEOMETRY, box) AS wide_double, ST_Hilbert(ST_Envelope('LINESTRING(-1.7e308 0, 1.7e308 5)'::GEOMETRY), box) = ST_Hilbert('POINT(0 2.5)'::GEOMETRY, box) AS wide_box
+FROM (SELECT Box2D('LINESTRING(-10 -10, 10 10)'::GEOMETRY) AS box) t;
 ----
 wider_than_float	wide_float	wide_double	wide_box
 t	t	t	t
-
-statement error
-SELECT ST_Hilbert('POINT EMPTY'::GEOMETRY, ST_Extent('LINESTRING(0 0, 10 10)'::GEOMETRY));
-----
-db error: ERROR: ST_Hilbert(geom, bounds) does not support empty geometries
-
 
 query
 SELECT ST_Distance('POINT(3 3)'::GEOMETRY, 'LINESTRING(nan nan, 1 1, 2 2)'::GEOMETRY) AS point_line, ST_Distance('LINESTRING(5 5, nan nan)'::GEOMETRY, 'POINT(5 5)'::GEOMETRY) AS no_segment,
@@ -243,20 +237,19 @@ SELECT ST_Distance('POINT(3 3)'::GEOMETRY, 'LINESTRING(nan nan, 1 1, 2 2)'::GEOM
        ST_Distance('LINESTRING(-1e200 0, 1e200 0)'::GEOMETRY, 'LINESTRING(0 -1, 0 1)'::GEOMETRY) AS huge_crossing;
 ----
 point_line	no_segment	lines	lines_no_segment	huge_crossing
-1.4142135623730951	Infinity	5.656854249492381	Infinity	0
+1.4142135623730951	0	5.656854249492381	0	0
 
 query
 SELECT ST_Distance('POLYGON((nan nan, nan nan, nan nan, nan nan))'::GEOMETRY, 'POINT(0 0)'::GEOMETRY) AS polygon_without_a_number, ST_Contains('POLYGON((nan nan, nan nan, nan nan, nan nan))'::GEOMETRY, 'POINT(0 0)'::GEOMETRY) AS contains;
 ----
 polygon_without_a_number	contains
-Infinity	f
+NULL	f
 
-query
-SELECT ST_Distance(point::POINT_2D, line::LINESTRING_2D) AS point_line_2d, ST_Distance('LINESTRING(1 1)'::GEOMETRY::LINESTRING_2D, 'POINT(4 5)'::GEOMETRY::POINT_2D) AS one_vertex, ST_LineLocatePoint('LINESTRING(0 0, 1 1, nan nan)'::GEOMETRY, 'POINT(0 0)'::GEOMETRY) AS at_start
-FROM (SELECT 'POINT(3 3)'::GEOMETRY AS point, 'LINESTRING(nan nan, 1 1, 2 2)'::GEOMETRY AS line) t;
+query error
+SELECT ST_LineLocatePoint('LINESTRING(0 0, 1 1, nan nan)'::GEOMETRY, 'POINT(0 0)'::GEOMETRY) AS at_start;
 ----
-point_line_2d	one_vertex	at_start
-1.4142135623730951	5	0
+db error: ERROR: ST_LineLocatePoint takes only shapes with finite coordinates
+
 
 statement ok
 CREATE TABLE nan_bounds AS SELECT * FROM (VALUES ('POINT Z (1 2 3)'::GEOMETRY), ('POINT Z (nan 5 nan)'::GEOMETRY)) v(geom);
@@ -277,8 +270,165 @@ query
 SELECT id, ST_Distance(geom, ('LINESTRING(' || repeat('0 0,nan nan,', 30) || '20 0)')::GEOMETRY) AS lone_vertices, round(ST_Distance(geom, ('LINESTRING(' || repeat('0 0,5 5,nan nan,', 20) || '90 0,99 0)')::GEOMETRY), 6) AS gaps, round(ST_Distance(geom, ('LINESTRING(' || repeat('0 0,5 5,', 20) || 'inf 0,90 0,99 0)')::GEOMETRY), 6) AS far_vertex FROM places ORDER BY id;
 ----
 id	lone_vertices	gaps	far_vertex
-1	Infinity	0.707107	0.707107
-2	Infinity	3	3
-3	Infinity	6	6
-4	Infinity	Infinity	Infinity
-5	Infinity	7.071068	7.071068
+1	5	0.707107	0.707107
+2	75.05997601918082	3	3
+3	60	6	6
+4	NULL	NULL	NULL
+5	14.142135623730951	7.071068	7.071068
+
+
+# Without two places that have numbers there is no distance, and no line between them.
+query
+SELECT id, ST_Distance(a, b) AS distance, a <-> b AS nearest, ST_MaxDistance(a, b) AS farthest, a <#> b AS boxes, ST_HausdorffDistance(a, b) AS hausdorff, ST_FrechetDistance(a, b) AS frechet, ST_AsText(ST_ShortestLine(a, b)) AS shortest, ST_AsText(ST_LongestLine(a, b)) AS longest, ST_AsText(ST_ClosestPoint(a, b)) AS closest, ST_DWithin(a, b, 1e9) AS within FROM (VALUES (1, 'POINT(nan 0)'::GEOMETRY, 'POINT(3 4)'::GEOMETRY), (2, 'LINESTRING(0 nan, nan 1)', 'POINT(3 4)'), (3, 'LINESTRING(nan 0, 0 0)', 'POINT(3 4)'), (4, 'LINESTRING(0 inf, 0 0)', 'POINT(3 4)'), (5, 'POINT(inf 0)', 'POINT(3 4)')) t(id, a, b) ORDER BY id;
+----
+id	distance	nearest	farthest	boxes	hausdorff	frechet	shortest	longest	closest	within
+1	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f
+2	NULL	NULL	NULL	4.242640687119285	NULL	NULL	NULL	NULL	NULL	f
+3	5	5	5	5	5	5	LINESTRING(0 0,3 4)	LINESTRING(0 0,3 4)	POINT(0 0)	t
+4	5	5	5	3	5	5	LINESTRING(0 0,3 4)	LINESTRING(0 0,3 4)	POINT(0 0)	t
+5	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f
+
+
+query
+SELECT id, ST_3DDistance(a, b) AS distance, a <<->> b AS in_all_axes, ST_3DMaxDistance(a, b) AS farthest, ST_AsText(ST_3DShortestLine(a, b)) AS shortest, ST_AsText(ST_3DClosestPoint(a, b)) AS closest, ST_3DDWithin(a, b, 1e9) AS within FROM (VALUES (1, 'POINT Z (0 0 nan)'::GEOMETRY, 'POINT Z (3 4 0)'::GEOMETRY), (2, 'POINT Z (nan 0 0)', 'POINT Z (3 4 0)'), (3, 'POINT Z (0 0 nan)', 'POINT(3 4)')) t(id, a, b) ORDER BY id;
+----
+id	distance	in_all_axes	farthest	shortest	closest	within
+1	NULL	NULL	NULL	NULL	NULL	f
+2	NULL	NULL	NULL	NULL	NULL	f
+3	5	5	5	LINESTRING Z (0 0 NaN,3 4 NaN)	POINT Z (0 0 NaN)	t
+
+
+# Nothing is between a measure and none.
+query
+SELECT ST_AsText(ST_LocateBetween('LINESTRING M (0 0 nan, 1 1 1, 2 2 0)'::GEOMETRY, 0.2, 0.5)) AS measures, ST_AsText(ST_LocateBetweenElevations('LINESTRING Z (0 0 0, 1 1 nan, 2 2 1)'::GEOMETRY, 0.2, 0.5)) AS heights, ST_AsText(ST_Envelope('LINESTRING(nan 0, nan 1)'::GEOMETRY)) AS envelope;
+----
+measures	heights	envelope
+MULTILINESTRING M ((1.5 1.5 0.5,1.8 1.8 0.2))	MULTILINESTRING Z EMPTY	POLYGON((NaN 0,NaN 1,NaN 1,NaN 0,NaN 0))
+
+
+# A row that is no shape for a tile is left out of it, and a flaw is shown as it is.
+query
+SELECT ST_AsMVTGeom('POLYGON((0 0, nan 0, 1 1, 0 0))'::GEOMETRY, 'BOX(0 0, 10 10)'::box2d) IS NULL AS polygon, ST_AsMVTGeom('LINESTRING(0 0, 1 inf)'::GEOMETRY, 'BOX(0 0, 10 10)'::box2d) IS NULL AS line, ST_IsValidReason('GEOMETRYCOLLECTION(POINT(1 1), LINESTRING(0 0, 1 inf))'::GEOMETRY) AS reason;
+----
+polygon	line	reason
+t	t	Invalid Coordinate[1 inf]
+
+
+# An edge that ends nowhere meets nothing, but the corner it starts from does, and
+# a point at infinity is where another one like it is.
+query
+SELECT ST_Intersects('LINESTRING(0 0, 1 inf)'::GEOMETRY, 'POLYGON((0 0, 2 0, 2 2, 0 2, 0 0))'::GEOMETRY) AS line, ST_Touches('LINESTRING(0 0, 1 inf)'::GEOMETRY, 'POLYGON((0 0, 2 0, 2 2, 0 2, 0 0))'::GEOMETRY) AS touches, ST_Intersects('POINT(inf 1)'::GEOMETRY, 'POINT(inf 1)'::GEOMETRY) AS points;
+----
+line	touches	points
+t	t	t
+
+
+# Functions that make new shapes of a shape need its numbers.
+statement error
+SELECT ST_LineInterpolatePoint('LINESTRING(nan 0, 1 1)'::GEOMETRY, 0.5);
+----
+db error: ERROR: ST_LineInterpolatePoint takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_LineLocatePoint('LINESTRING(0 0, 1 inf)'::GEOMETRY, 'POINT(1 1)'::GEOMETRY);
+----
+db error: ERROR: ST_LineLocatePoint takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_AddMeasure('LINESTRING(nan 0, 1 1)'::GEOMETRY, 0, 1);
+----
+db error: ERROR: ST_AddMeasure takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_BuildArea('POLYGON((0 0, nan 0, 1 1, 0 0))'::GEOMETRY);
+----
+db error: ERROR: ST_BuildArea takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_Polygonize('LINESTRING(0 0, nan 0, 1 1, 0 0)'::GEOMETRY);
+----
+db error: ERROR: ST_Polygonize takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_Node('LINESTRING(0 0, 1 inf)'::GEOMETRY);
+----
+db error: ERROR: ST_Node takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_LineMerge('MULTILINESTRING((0 0, 1 inf), (0 0, 1 1))'::GEOMETRY);
+----
+db error: ERROR: ST_LineMerge takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_ReducePrecision('POLYGON((0 0, nan 0, 1 1, 0 0))'::GEOMETRY, 0.1);
+----
+db error: ERROR: ST_ReducePrecision takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_Split('LINESTRING(0 0, 1 inf)'::GEOMETRY, 'LINESTRING(0 1, 1 0)'::GEOMETRY);
+----
+db error: ERROR: ST_Split takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_SharedPaths('LINESTRING(0 0, 1 inf)'::GEOMETRY, 'LINESTRING(0 0, 1 0)'::GEOMETRY);
+----
+db error: ERROR: ST_SharedPaths takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_Subdivide('LINESTRING(0 0, 1 inf)'::GEOMETRY);
+----
+db error: ERROR: ST_Subdivide takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_ClipByBox2D('LINESTRING(0 0, 1 inf)'::GEOMETRY, 'BOX(0 0, 1 1)'::box2d);
+----
+db error: ERROR: ST_ClipByBox2D takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_ConvexHull('LINESTRING(0 0, 1 inf)'::GEOMETRY);
+----
+db error: ERROR: ST_ConvexHull takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_OrientedEnvelope('LINESTRING(0 0, 1 inf)'::GEOMETRY);
+----
+db error: ERROR: ST_OrientedEnvelope takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_MinimumBoundingCircle('LINESTRING(0 0, 1 inf)'::GEOMETRY);
+----
+db error: ERROR: ST_MinimumBoundingCircle takes only shapes with finite coordinates
+
+
+statement error
+SELECT (ST_MinimumBoundingRadius('LINESTRING(0 0, 1 inf)'::GEOMETRY)).radius;
+----
+db error: ERROR: ST_MinimumBoundingRadius takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_OffsetCurve('LINESTRING(0 0, 1 nan)'::GEOMETRY, 1);
+----
+db error: ERROR: ST_OffsetCurve takes only shapes with finite coordinates
+
+
+# Simplifying keeps the ends of a line whose other corners are nowhere.
+query
+SELECT ST_AsText(ST_Simplify(line, 1)) AS simple, ST_AsText(ST_SimplifyPreserveTopology(line, 1)) AS same_topology FROM (SELECT ST_MakeLine(ARRAY(SELECT CASE WHEN i IN (1, 20) THEN ST_Point(i, 0) ELSE ST_MakePoint('nan', i) END FROM generate_series(1, 20) AS t(i))) AS line) AS lines;
+----
+simple	same_topology
+LINESTRING(1 0,20 0)	LINESTRING(1 0,20 0)

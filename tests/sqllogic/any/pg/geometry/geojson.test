@@ -1,0 +1,468 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE TABLE gj_shapes (id INTEGER, shape GEOMETRY);
+
+
+statement ok
+INSERT INTO gj_shapes VALUES
+  (1, 'POINT EMPTY'), (2, 'POINT(0 0)'), (3, 'LINESTRING EMPTY'), (4, 'LINESTRING(0 0, 1 1)'), (5, 'POLYGON EMPTY'), (6, 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0), (0.2 0.2, 0.4 0.2, 0.4 0.4, 0.2 0.2))'), (7, 'MULTIPOINT EMPTY'), (8, 'MULTIPOINT(0 0, 1 1)'),
+  (9, 'MULTILINESTRING((0 0, 1 1), (2 2, 3 3))'), (10, 'MULTIPOLYGON(((0 0, 1 0, 1 1, 0 1, 0 0)), ((2 2, 3 2, 3 3, 2 3, 2 2)))'), (11, 'GEOMETRYCOLLECTION EMPTY'), (12, 'GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1 1))'),
+  (13, 'POINT Z (1 2 3)'), (14, 'LINESTRING ZM (1 2 3 4, 5 6 7 8)'), (15, 'POINT M (1 2 3)'), (16, NULL);
+
+
+query
+SELECT id, ST_AsGeoJSON(shape) AS geojson FROM gj_shapes ORDER BY id;
+----
+id	geojson
+1	{"type":"Point","coordinates":[]}
+2	{"type":"Point","coordinates":[0,0]}
+3	{"type":"LineString","coordinates":[]}
+4	{"type":"LineString","coordinates":[[0,0],[1,1]]}
+5	{"type":"Polygon","coordinates":[]}
+6	{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,1],[0,0]],[[0.2,0.2],[0.4,0.2],[0.4,0.4],[0.2,0.2]]]}
+7	{"type":"MultiPoint","coordinates":[]}
+8	{"type":"MultiPoint","coordinates":[[0,0],[1,1]]}
+9	{"type":"MultiLineString","coordinates":[[[0,0],[1,1]],[[2,2],[3,3]]]}
+10	{"type":"MultiPolygon","coordinates":[[[[0,0],[1,0],[1,1],[0,1],[0,0]]],[[[2,2],[3,2],[3,3],[2,3],[2,2]]]]}
+11	{"type":"GeometryCollection","geometries":[]}
+12	{"type":"GeometryCollection","geometries":[{"type":"Point","coordinates":[0,0]},{"type":"LineString","coordinates":[[0,0],[1,1]]}]}
+13	{"type":"Point","coordinates":[1,2,3]}
+14	{"type":"LineString","coordinates":[[1,2,3],[5,6,7]]}
+15	{"type":"Point","coordinates":[1,2]}
+16	NULL
+
+
+query
+SELECT count(*) AS shapes, count(*) FILTER (WHERE ST_OrderingEquals(ST_GeomFromGeoJSON(ST_AsGeoJSON(shape)), ST_SetSRID(shape, 4326))) AS read_back FROM gj_shapes WHERE id < 14;
+----
+shapes	read_back
+13	13
+
+
+query
+SELECT ST_AsGeoJSON('POINT(1.123456789012 2)'::geometry) AS nine_decimals, ST_AsGeoJSON('POINT(1.123456789012 2)'::geometry, 3) AS three, ST_AsGeoJSON('POINT(1.5 2)'::geometry, 0) AS none, ST_AsGeoJSON('POINT(1e20 1e-20)'::geometry) AS exponents;
+----
+nine_decimals	three	none	exponents
+{"type":"Point","coordinates":[1.123456789,2]}	{"type":"Point","coordinates":[1.123,2]}	{"type":"Point","coordinates":[2,2]}	{"type":"Point","coordinates":[1e+20,1e-20]}
+
+
+# A shape outside WGS 84 names its coordinate reference system, and the options add a box or another form of the name
+query
+SELECT ST_AsGeoJSON('SRID=4326;POINT(1 2)'::geometry) AS lon_lat, ST_AsGeoJSON('SRID=3857;POINT(1 2)'::geometry) AS projected, ST_AsGeoJSON('SRID=3857;POINT(1 2)'::geometry, 9, 0) AS unnamed, ST_AsGeoJSON('SRID=4326;POINT(1 2)'::geometry, 9, 4) AS urn, ST_AsGeoJSON('POINT(1 2)'::geography) AS geography;
+----
+lon_lat	projected	unnamed	urn	geography
+{"type":"Point","coordinates":[1,2]}	{"type":"Point","crs":{"type":"name","properties":{"name":"EPSG:3857"}},"coordinates":[1,2]}	{"type":"Point","coordinates":[1,2]}	{"type":"Point","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::4326"}},"coordinates":[1,2]}	{"type":"Point","coordinates":[1,2]}
+
+
+query
+SELECT ST_AsGeoJSON('LINESTRING(1 2, 3 4)'::geometry, 1, 1) AS box, ST_AsGeoJSON('LINESTRING Z (1 2 3, 4 5 6)'::geometry, 0, 1) AS box_with_height;
+----
+box	box_with_height
+{"type":"LineString","bbox":[1.0,2.0,3.0,4.0],"coordinates":[[1,2],[3,4]]}	{"type":"LineString","bbox":[1,2,3,4,5,6],"coordinates":[[1,2,3],[4,5,6]]}
+
+
+# A collection may hold another one
+onlyif postgres
+query error
+SELECT ST_AsGeoJSON('GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(POINT(1 2)))'::geometry) AS nested;
+----
+db error: ERROR: GeoJson: geometry not supported.
+
+
+
+skipif postgres
+query
+SELECT ST_AsGeoJSON('GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(POINT(1 2)))'::geometry) AS nested;
+----
+nested
+{"type":"GeometryCollection","geometries":[{"type":"GeometryCollection","geometries":[{"type":"Point","coordinates":[1,2]}]}]}
+
+
+# A row becomes a feature
+query
+SELECT f->>'type' AS type, f->'geometry'->>'type' AS geometry, f->'geometry'->'coordinates'->>1 AS y, f->'properties'->>'id' AS id, f->'properties'->>'name' AS name, f->>'id' AS feature_id
+FROM (SELECT ST_AsGeoJSON(t.*)::jsonb AS f FROM (VALUES (1, 'one', 'POINT(1 1)'::geometry), (2, NULL, NULL)) AS t (id, name, place)) AS features ORDER BY id;
+----
+type	geometry	y	id	name	feature_id
+Feature	Point	1	1	one	NULL
+Feature	NULL	NULL	2	NULL	NULL
+
+
+query
+SELECT f->>'id' AS feature_id, f->'geometry'->'coordinates'->>0 AS x, f->'properties'->'first'->>'type' AS other_shape, f->'properties'->>'id' AS id
+FROM (SELECT ST_AsGeoJSON(t.*, 'second', 1, id_column => 'id')::jsonb AS f FROM (VALUES (1, 'POINT(1 1)'::geometry, 'POINT(2.25 2)'::geometry)) AS t (id, first, second)) AS features;
+----
+feature_id	x	other_shape	id
+1	2.2	Point	NULL
+
+
+onlyif postgres
+statement error
+SELECT ST_AsGeoJSON(t.*, 'nothing') FROM (VALUES (1, 'POINT(1 1)'::geometry)) AS t (id, place);
+----
+db error: ERROR: geometry column is missing
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsGeoJSON(t.*, 'nothing') FROM (VALUES (1, 'POINT(1 1)'::geometry)) AS t (id, place);
+----
+db error: ERROR: the rows of ST_AsGeoJSON have no geometry column "nothing"
+
+
+
+onlyif postgres
+statement error
+SELECT ST_AsGeoJSON(t.*) FROM (VALUES (1, 2)) AS t (id, amount);
+----
+db error: ERROR: geometry column is missing
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsGeoJSON(t.*) FROM (VALUES (1, 2)) AS t (id, amount);
+----
+db error: ERROR: the rows of ST_AsGeoJSON have no geometry column
+
+
+
+query
+SELECT ST_AsEWKT(ST_GeomFromGeoJSON('{"type":"Point","coordinates":[1,2]}')) AS point, ST_AsEWKT(ST_GeomFromGeoJSON('{"type":"Point","coordinates":[1,2,3]}')) AS with_height, ST_AsEWKT(ST_GeomFromGeoJSON('{"type":"LineString","coordinates":[[1,2],[3,4,5]]}')) AS mixed_heights,
+       ST_AsEWKT(ST_GeomFromGeoJSON('{"type":"Point","coordinates":[1,2],"crs":{"type":"name","properties":{"name":"EPSG:3857"}}}')) AS with_crs, ST_AsEWKT(ST_GeomFromGeoJSON('{"type":"Point","coordinates":[1,2]}'::jsonb)) AS of_jsonb, ST_GeomFromGeoJSON(NULL::text) AS of_null;
+----
+point	with_height	mixed_heights	with_crs	of_jsonb	of_null
+SRID=4326;POINT(1 2)	SRID=4326;POINT(1 2 3)	SRID=4326;LINESTRING(1 2 0,3 4 5)	SRID=3857;POINT(1 2)	SRID=4326;POINT(1 2)	NULL
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGeoJSON('null');
+----
+db error: ERROR: invalid GeoJSON representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGeoJSON('null');
+----
+db error: ERROR: Invalid GeoJSON: geometry must be an object
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGeoJSON('{"type":"Feature","geometry":{"type":"Point","coordinates":[1,2]},"properties":{}}');
+----
+db error: ERROR: invalid GeoJson representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGeoJSON('{"type":"Feature","geometry":{"type":"Point","coordinates":[1,2]},"properties":{}}');
+----
+db error: ERROR: Invalid GeoJSON: unknown geometry type "Feature"
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGeoJSON('{"type":"Point"}');
+----
+db error: ERROR: Unable to find 'coordinates' in GeoJSON string
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGeoJSON('{"type":"Point"}');
+----
+db error: ERROR: Invalid GeoJSON: Point requires a "coordinates" array
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGeoJSON('{"type":"Point","coordinates":[1]}');
+----
+db error: ERROR: Too few ordinates in GeoJSON
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGeoJSON('{"type":"Point","coordinates":[1]}');
+----
+db error: ERROR: Invalid GeoJSON: Point position must be an array of at least 2 numbers
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGeoJSON('{"type":"MultiPoint","coordinates":[[1,2],["1",2]]}');
+----
+db error: ERROR: Invalid GeoJSON: MultiPoint position must contain only numbers
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromGeoJSON('{"type":"Circle","coordinates":[1,2]}');
+----
+db error: ERROR: invalid GeoJson representation
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGeoJSON('{"type":"Circle","coordinates":[1,2]}');
+----
+db error: ERROR: Invalid GeoJSON: unknown geometry type "Circle"
+
+
+
+# Shapes inside other JSON are written the same way, with every digit
+query
+SELECT to_json('POINT(1.123456789012345 1)'::geometry) AS shape, to_json(t) AS row, 'SRID=3857;POINT(1 2)'::geometry::json AS projected FROM (VALUES (1, 'POINT(1 1)'::geometry)) AS t (id, place);
+----
+shape	row	projected
+{"type":"Point","coordinates":[1.123456789012345,1]}	{"id":1,"place":{"type":"Point","coordinates":[1,1]}}	{"type":"Point","crs":{"type":"name","properties":{"name":"EPSG:3857"}},"coordinates":[1,2]}
+
+
+# A shape given as text has no crs unless an option asks for one
+query
+SELECT ST_AsGeoJSON('SRID=3857;POINT(1 2)') AS text, ST_AsGeoJSON('SRID=3857;POINT(1 2)'::text, 9, 4) AS long_name, ST_AsGeoJSON('SRID=3857;POINT(1 2)'::text, 9, 2) AS short_name;
+----
+text	long_name	short_name
+{"type":"Point","coordinates":[1,2]}	{"type":"Point","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::3857"}},"coordinates":[1,2]}	{"type":"Point","crs":{"type":"name","properties":{"name":"EPSG:3857"}},"coordinates":[1,2]}
+
+
+# Rings without positions are left out.
+query
+SELECT ST_AsText(ST_GeomFromGeoJSON('{"type":"Polygon","coordinates":[[]]}')) AS shell, ST_AsText(ST_GeomFromGeoJSON('{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]],[]]}')) AS hole;
+----
+shell	hole
+POLYGON EMPTY	POLYGON((0 0,1 0,1 1,0 0))
+
+
+# Every call takes its own column, digits and layout, and a row that is missing is no feature.
+statement ok
+CREATE TABLE places (id INTEGER, name TEXT, spot GEOMETRY, other GEOMETRY);
+
+
+statement ok
+INSERT INTO places VALUES (1, 'one', 'POINT(1.123456 1)', 'POINT(2.25 2)'), (2, NULL, NULL, 'POINT(3 3)'), (3, 'three', 'POINT EMPTY', NULL);
+
+
+query
+SELECT k, ST_AsGeoJSON(places) IS NULL AS missing FROM (VALUES (1), (2), (9)) AS wanted (k) LEFT JOIN places ON k = id ORDER BY k;
+----
+k	missing
+1	f
+2	f
+9	t
+
+
+query
+SELECT id, ST_AsGeoJSON(place) IS NULL AS missing FROM (SELECT id, CASE WHEN id <> 2 THEN places END AS place FROM places) AS chosen ORDER BY id;
+----
+id	missing
+1	f
+2	t
+3	f
+
+
+query
+SELECT id, spot->'geometry'->'coordinates'->>0 AS spot_x, other->'geometry'->'coordinates'->>0 AS other_x, again->'geometry'->'coordinates'->>0 AS other_x_again, digits->'geometry'->'coordinates'->>0 AS more_digits, spot->'properties'->'other'->>'type' AS other_of_spot, other->'properties'->'spot'->>'type' AS spot_of_other
+FROM (SELECT id, ST_AsGeoJSON(places, 'spot', 2)::jsonb AS spot, ST_AsGeoJSON(places, 'other', 2)::jsonb AS other, ST_AsGeoJSON(places, 'other', 2)::jsonb AS again, ST_AsGeoJSON(places, 'spot', 4)::jsonb AS digits FROM places) AS features ORDER BY id;
+----
+id	spot_x	other_x	other_x_again	more_digits	other_of_spot	spot_of_other
+1	1.12	2.25	2.25	1.1235	Point	Point
+2	NULL	3	3	NULL	Point	NULL
+3	NULL	NULL	NULL	NULL	NULL	Point
+
+
+query
+SELECT id, strpos(ST_AsGeoJSON(places, 'spot', 9, true), chr(10)) > 0 AS pretty, strpos(ST_AsGeoJSON(places, 'spot', 9, false), chr(10)) > 0 AS plain, ST_AsGeoJSON(places, 'spot', 9, true)::jsonb->'geometry'->'coordinates'->>0 AS x, ST_AsGeoJSON(places, 'spot', 9, true)::jsonb->'properties'->>'name' AS name FROM places ORDER BY id;
+----
+id	pretty	plain	x	name
+1	t	f	1.123456	one
+2	t	f	NULL	NULL
+3	t	f	NULL	three
+
+
+statement ok
+PREPARE features (INTEGER) AS SELECT id, ST_AsGeoJSON(places, 'spot', $1)::jsonb->'geometry'->'coordinates'->>0 AS x FROM places ORDER BY id;
+
+
+query
+EXECUTE features(2);
+----
+id	x
+1	1.12
+2	NULL
+3	NULL
+
+
+query
+EXECUTE features(4);
+----
+id	x
+1	1.1235
+2	NULL
+3	NULL
+
+
+statement ok
+DEALLOCATE features;
+
+
+statement ok
+PREPARE features_of (TEXT) AS SELECT id, ST_AsGeoJSON(places, $1)::jsonb->'geometry'->'coordinates'->>0 AS x FROM places ORDER BY id;
+
+
+query
+EXECUTE features_of('other');
+----
+id	x
+1	2.25
+2	3
+3	NULL
+
+
+query
+EXECUTE features_of('spot');
+----
+id	x
+1	1.123456
+2	NULL
+3	NULL
+
+
+statement ok
+DEALLOCATE features_of;
+
+
+statement ok
+PREPARE feature_of_shape (GEOMETRY) AS SELECT f->'geometry'->>'type' AS geometry, f->'properties'->>'f2' AS second FROM (SELECT ST_AsGeoJSON(ROW($1, 5))::jsonb AS f) AS feature;
+
+
+query
+EXECUTE feature_of_shape('LINESTRING(0 0, 1 1)');
+----
+geometry	second
+LineString	5
+
+
+statement ok
+DEALLOCATE feature_of_shape;
+
+
+onlyif postgres
+statement error
+SELECT ST_AsGeoJSON(1);
+----
+db error: ERROR: function st_asgeojson(integer) does not exist
+HINT: No function matches the given name and argument types. You might need to add explicit type casts.
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsGeoJSON(1);
+----
+db error: ERROR: ST_AsGeoJSON takes a shape or a row, not INTEGER
+
+
+
+# The column, the digits and the layout are the same for all rows in SereneDB.
+onlyif postgres
+query
+SELECT id, ST_AsGeoJSON(places, 'other', id)::jsonb->'geometry'->'coordinates'->>0 AS x FROM places ORDER BY id;
+----
+id	x
+1	2.2
+2	3
+3	NULL
+
+
+skipif postgres
+statement error
+SELECT id, ST_AsGeoJSON(places, 'other', id)::jsonb->'geometry'->'coordinates'->>0 AS x FROM places ORDER BY id;
+----
+db error: ERROR: ST_AsGeoJSON: only the row can change from row to row
+
+
+# An empty point of a multipoint has no coordinates, and is read back.
+query
+SELECT ST_AsGeoJSON('MULTIPOINT(5 6, EMPTY)'::geometry) AS last, ST_AsGeoJSON('MULTIPOINT(EMPTY, 1 1)'::geometry) AS first, ST_AsGeoJSON('MULTIPOINT(EMPTY)'::geometry) AS only, ST_AsText(ST_GeomFromGeoJSON('{"type":"MultiPoint","coordinates":[[5,6],[]]}')) AS back, ST_AsText(ST_GeomFromGeoJSON('{"type":"MultiPoint","coordinates":[[1,2,3],[]]}')) AS with_height;
+----
+last	first	only	back	with_height
+{"type":"MultiPoint","coordinates":[[5,6],[]]}	{"type":"MultiPoint","coordinates":[[],[1,1]]}	{"type":"MultiPoint","coordinates":[]}	MULTIPOINT((5 6),EMPTY)	MULTIPOINT Z ((1 2 3),EMPTY)
+
+
+# A line needs two positions, and a ring four that end where it starts. PostGIS makes shapes of the others too, which it can't read again.
+onlyif postgres
+query
+SELECT ST_AsText(ST_GeomFromGeoJSON('{"type":"Polygon","coordinates":[[[0,0],[1,1],[0,0]]]}')) AS short, ST_AsText(ST_GeomFromGeoJSON('{"type":"Polygon","coordinates":[[[0,0],[1,1],[2,0],[3,3]]]}')) AS open, ST_AsText(ST_GeomFromGeoJSON('{"type":"LineString","coordinates":[[1,2]]}')) AS point;
+----
+short	open	point
+POLYGON((0 0,1 1,0 0))	POLYGON((0 0,1 1,2 0,3 3))	LINESTRING(1 2)
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGeoJSON('{"type":"Polygon","coordinates":[[[0,0],[1,1],[0,0]]]}');
+----
+db error: ERROR: Invalid GeoJSON: Polygon needs at least 4 positions in a ring
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGeoJSON('{"type":"MultiPolygon","coordinates":[[[[0,0],[1,1],[2,0],[3,3]]]]}');
+----
+db error: ERROR: Invalid GeoJSON: MultiPolygon has a ring that isn't closed
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromGeoJSON('{"type":"MultiLineString","coordinates":[[[0,0],[1,1]],[[1,2]]]}');
+----
+db error: ERROR: Invalid GeoJSON: MultiLineString needs at least 2 positions in a line
+
+
+# A wrong member of a collection, numbers that are no JSON, long and negative ones.
+statement error Invalid GeoJSON|not a valid|The 'coordinates' in GeoJSON|[Mm]alformed|must
+SELECT ST_GeomFromGeoJSON('{"type":"GeometryCollection","geometries":[{"type":"Point","coordinates":[1,2]},{"type":"Point","coordinates":"here"}]}');
+
+
+query
+SELECT ST_AsText(ST_GeomFromGeoJSON('{"type":"Point","coordinates":[-0,1234567890123456789]}')) AS point, ST_AsText(ST_GeomFromGeoJSON('{"type":"LineString","coordinates":[[-0.0,0e5],[12345678901234567890,-1.0000000000000000000001]]}')) AS line;
+----
+point	line
+POINT(0 1.234567890123457e+18)	LINESTRING(0 0,1.234567890123457e+19 -1)
+
+
+# JSON has no infinity, which PostGIS writes all the same.
+skipif postgres
+statement error
+SELECT ST_AsGeoJSON(ST_MakePoint('Infinity', 1), 9, 1);
+----
+db error: ERROR: GeoJSON has no number for the coordinate inf
+
+
+# The coordinate system of a text, however its key is written
+query
+SELECT ST_SRID('{"type":"Point","crs":{"type":"name","properties":{"name":"EPSG:3857"}},"coordinates":[1,2]}'::geometry) AS plain, ST_SRID('{"type":"Point","\u0063rs":{"type":"name","properties":{"name":"EPSG:3857"}},"coordinates":[1,2]}'::geometry) AS escaped, ST_SRID('{"type":"Point","coordinates":[1,2]}'::geometry) AS none;
+----
+plain	escaped	none
+3857	3857	0

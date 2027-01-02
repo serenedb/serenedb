@@ -162,8 +162,7 @@ TableFunction ReadArrowSingleFileFunction() {
   function.get_virtual_columns = MultiFileReader::FileRowNumberColumns;
   function.table_scan_progress = [](ClientContext&, const FunctionData*,
                                     const GlobalTableFunctionState* state) {
-    return state ? downCast<ReadArrowFileGlobalState>(*state).file->Progress()
-                 : 0.0;
+    return downCast<ReadArrowFileGlobalState>(*state).file->Progress();
   };
   function.cardinality = [](ClientContext&, const FunctionData* bind_data) {
     const auto rows = downCast<ReadArrowFileData>(*bind_data).estimated_rows;

@@ -166,11 +166,11 @@ struct ParquetBytesOperator : public BaseParquetOperator {
   }
 };
 
-struct ParquetGeometryOperator
-  : public ParquetBytesOperator<GeoStatisticsState> {
+template<GeometryModel MODEL>
+struct ParquetGeoOperator : public ParquetBytesOperator<GeoStatisticsState> {
   template<typename SRC, typename TGT>
   static std::unique_ptr<ColumnWriterStatistics> InitializeStats() {
-    return std::make_unique<GeoStatisticsState>();
+    return std::make_unique<GeoStatisticsState>(MODEL);
   }
 };
 

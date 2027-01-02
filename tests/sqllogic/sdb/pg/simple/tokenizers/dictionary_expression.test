@@ -582,26 +582,6 @@ expand_path(delimiter := '/', replacement := '', reverse := false, skip := 0)
 [<analyzer>, <analyzer>, ...]
   union: every branch analyzes the same input, the tokens are merged
 
-encode_geopoint(latitude := [], longitude := [], max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)
-  as a function: encode_geopoint(value, latitude := [], longitude := [], max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)
-  latitude            Path to the latitude field, slash-separated ('lat', 'loc/lat') or a list of segments (['loc', 'lat']); empty (the default) treats the indexed JSON value as a [lat, lng] array directly. latitude and longitude must both be set or both left empty.
-  longitude           Path to the longitude field, slash-separated ('lng', 'loc/lng') or a list of segments; see latitude for empty-default semantics.
-  max_cells           Maximum number of S2 cells
-  min_level           Minimum S2 cell level (0-30)
-  max_level           Maximum S2 cell level (0-30), ~1m precision at level 23
-  level_mod           S2 level modifier (1, 2, or 3)
-  optimize_for_space  Optimize S2 index for space rather than speed
-
-encode_geojson(type := 'shape', coding := 'source', max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)
-  as a function: encode_geojson(value, type := 'shape', coding := 'source', max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)
-  type                GeoJson shape type: shape, centroid, point
-  coding              Encoding format: source, s2point, s2latlngf64, s2latlngu32
-  max_cells           Maximum number of S2 cells
-  min_level           Minimum S2 cell level (0-30)
-  max_level           Maximum S2 cell level (0-30), ~1m precision at level 23
-  level_mod           S2 level modifier (1, 2, or 3)
-  optimize_for_space  Optimize S2 index for space rather than speed
-
 keyword()
 
 generate_shingles(<analyzer>, min_gram := 2, max_gram := 2, output_unigrams := true, fallback_unigrams := false, frequent_words := [], token_separator := ' ')

@@ -11,6 +11,12 @@
 
 #pragma once
 
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
+
+#include <memory>
+#include <string>
+
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -53,6 +59,9 @@ class ShreddedVectorBuffer : public VectorBuffer {
 
  private:
   std::unique_ptr<Vector> shredded_data;
+  mutable absl::Mutex unshredded_lock;
+  mutable std::shared_ptr<VectorBuffer> unshredded
+    ABSL_GUARDED_BY(unshredded_lock);
 };
 
 struct ShreddedVector {
@@ -63,6 +72,7 @@ struct ShreddedVector {
                               "non-shredded vector was encountered"));
     }
   }
+  static const Vector& GetData(const Vector& vec);
   //! Get the underlying vector holding the unshredded data
   static const Vector& GetUnshreddedVector(const Vector& vec);
   //! Get the underlying vector holding the shredded data

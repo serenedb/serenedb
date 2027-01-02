@@ -407,16 +407,18 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(
                         ERR_MSG("'schema-id' field is missing from a schema in "
                                 "the metadata.json file"));
       }
-      schemas.emplace(*schema.object_1.schema_id,
-                      IcebergTableSchema::ParseSchema(schema));
+      schemas.emplace(
+        *schema.object_1.schema_id,
+        IcebergTableSchema::ParseSchema(schema, table_metadata.properties));
     }
   } else if (table_metadata.format_version == 1 && table_metadata.schema) {
     auto schema = table_metadata.schema->Copy();
     if (!schema.object_1.schema_id) {
       schema.object_1.schema_id = 0;
     }
-    schemas.emplace(*schema.object_1.schema_id,
-                    IcebergTableSchema::ParseSchema(schema));
+    schemas.emplace(
+      *schema.object_1.schema_id,
+      IcebergTableSchema::ParseSchema(schema, table_metadata.properties));
   }
   IcebergTableMetadata res(IcebergTableMetadataSchemas(std::move(schemas)));
 

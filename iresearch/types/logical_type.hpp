@@ -17,9 +17,13 @@
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
+#include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
+#include "iresearch/types/geometry_type.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/oid.hpp"
 #include "iresearch/utils/constants.hpp"
@@ -249,6 +253,7 @@ enum class LogicalTypeId : uint8_t {
   UUID = 54,
 
   GEOMETRY = 60,
+  GEOGRAPHY = 61,
 
   STRUCT = 100,
   LIST = 101,
@@ -568,9 +573,6 @@ struct LogicalType {
   bool IsComplete() const;
   bool IsTemplated() const;
 
-  //! True, if this type supports in-place updates.
-  bool SupportsRegularUpdate() const;
-
  private:
   //! Takes over a reference to "type_info"
   explicit LogicalType(const LogicalTypeInfo& type_info)
@@ -658,9 +660,11 @@ struct LogicalType {
   static LogicalType UNION(child_list_t<LogicalType> members);      // NOLINT
   static LogicalType ARRAY(LogicalType child, optional_idx index);  // NOLINT
   static LogicalType ENUM(const Vector& ordered_data, idx_t size);  // NOLINT
+  static LogicalType ENUM(std::span<const std::string_view> labels);
   static LogicalType GEOMETRY() { return LogicalType(LogicalTypeId::GEOMETRY); }
   static LogicalType GEOMETRY(std::string_view crs);
   static LogicalType GEOMETRY(const CoordinateReferenceSystem& crs);
+  static LogicalType GEOGRAPHY();  // NOLINT
   // ANY but with special rules (default is LogicalType::ANY, 5)
   static LogicalType ANY_PARAMS(LogicalType target,
                                 idx_t cast_score = 5);   // NOLINT
@@ -804,8 +808,30 @@ struct TemplateType {
 };
 
 struct GeoType {
-  static bool HasCRS(const LogicalType& type);
-  static const CoordinateReferenceSystem& GetCRS(const LogicalType& type);
+  static constexpr bool IsGeo(LogicalTypeId id) {
+    return id == LogicalTypeId::GEOMETRY || id == LogicalTypeId::GEOGRAPHY;
+  }
+  static bool IsGeo(const LogicalType& type) { return IsGeo(type.id()); }
+  static LogicalType WithCRS(const LogicalType& type,
+                             const CoordinateReferenceSystem& crs);
+  static std::string FlawOfSrid(int64_t srid);
+  static LogicalType WithSrid(const LogicalType& type, int64_t srid);
+  static bool NamesCRS(const LogicalType& type);
+  static bool FixesSrid(const LogicalType& type);
+  static const CoordinateReferenceSystem* GetCRS(const LogicalType& type);
+  static uint32_t GetSrid(const LogicalType& type);
+
+  static LogicalType WithShape(const LogicalType& type,
+                               std::optional<GeometryShape> shape);
+  static std::optional<GeometryShape> GetShape(const LogicalType& type);
+  static std::optional<GeometryShape> ParseShape(std::string_view name);
+  static std::string ShapeName(const GeometryShape& shape);
+
+  static constexpr uint32_t kMostSrid = 999999;
+  static int32_t GetTypmod(const LogicalType& type);
+  static GeometryShape ShapeOfTypmod(int32_t typmod);
+  static uint32_t SridOfTypmod(int32_t typmod);
+  static std::string TypmodName(int32_t typmod);
 };
 
 //! The PhysicalType used by the row identifiers column

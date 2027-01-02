@@ -1,0 +1,291 @@
+control substitution on
+
+
+statement ok
+SET threads = 8
+
+
+statement ok
+CREATE FUNCTION long_text(i BIGINT) RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$
+  SELECT concat(md5(concat(i, 'a')), md5(concat(i, 'b')), md5(concat(i, 'c')), md5(concat(i, 'd')), md5(concat(i, 'e')), md5(concat(i, 'f')), md5(concat(i, 'g')), md5(concat(i, 'h')))
+$$
+
+
+statement ok
+SET preserve_insertion_order = true
+
+
+statement ok
+CREATE TABLE large_values (id BIGINT PRIMARY KEY, kind INT, value TEXT)
+
+
+statement ok
+INSERT INTO large_values SELECT i, i % 7, long_text(i) FROM generate_series(1, 40000) AS s(i)
+
+
+query
+SELECT count(*) AS rows_out_of_order FROM (SELECT id, lag(id) OVER () AS before FROM (SELECT id, value FROM large_values)) WHERE id < before
+----
+rows_out_of_order
+0
+
+
+statement ok
+CREATE TABLE copied AS SELECT id, upper(value) AS value FROM large_values
+
+
+query
+SELECT id, left(value, 8) FROM copied LIMIT 3 OFFSET 20000
+----
+id	left
+20001	C8E64B81
+20002	E022BEEE
+20003	984E9128
+
+
+query
+SELECT count(*) FROM (SELECT id, row_number() OVER () AS n FROM large_values) numbered JOIN (SELECT id, row_number() OVER (ORDER BY id) AS n FROM large_values) ordered USING (id, n)
+----
+count
+40000
+
+
+statement ok
+RESET preserve_insertion_order
+
+
+query
+SELECT count(*), count(DISTINCT id), sum(length(value)), min(id), max(id) FROM large_values
+----
+count	count	sum	min	max
+40000	40000	10240000	1	40000
+
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE value = long_text(id)) AS right_values FROM large_values
+----
+rows	right_values
+40000	40000
+
+
+query
+SELECT kind, count(*), sum(id), sum(length(replace(value, 'a', ''))) FROM large_values GROUP BY kind ORDER BY kind
+----
+kind	count	sum	sum
+0	5714	114294285	1371330
+1	5715	114300000	1371900
+2	5715	114305715	1372032
+3	5714	114271429	1371107
+4	5714	114277143	1371562
+5	5714	114282857	1370929
+6	5714	114288571	1371245
+
+
+query
+SELECT count(*) FROM large_values WHERE value LIKE '%abc%def%'
+----
+count
+66
+
+
+query
+SELECT count(*), sum(id) FROM large_values WHERE value LIKE '%abc%def%' AND kind = 3
+----
+count	sum
+9	190700
+
+
+query
+SELECT id, left(value, 8) FROM large_values ORDER BY value LIMIT 3
+----
+id	left
+13445	0001d2b5
+24020	00036193
+1254	0004e3e7
+
+
+query
+SELECT count(*) FROM (SELECT value FROM large_values LIMIT 5000)
+----
+count
+5000
+
+
+statement ok
+SET enable_profiling = 'json'
+
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/large_values_scan.json'
+
+
+query
+SELECT sum(length(replace(value, 'a', ''))) FROM large_values
+----
+sum
+9600105
+
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/large_values_count.json'
+
+
+query
+SELECT count(*) FROM large_values WHERE value LIKE '%abc%def%'
+----
+count
+66
+
+
+statement ok
+RESET enable_profiling
+
+
+query
+SELECT list_max(regexp_extract_all(content, '"row_groups_scanned": ?"?([0-9]+)', 1)::INTEGER[]) AS row_groups_scanned
+FROM read_text('${__TEST_DIR__}/large_values_scan.json')
+----
+row_groups_scanned
+1
+
+
+query
+SELECT list_max(regexp_extract_all(content, '"row_groups_scanned": ?"?([0-9]+)', 1)::INTEGER[]) AS row_groups_scanned
+FROM read_text('${__TEST_DIR__}/large_values_count.json')
+----
+row_groups_scanned
+1
+
+
+statement ok
+DELETE FROM large_values WHERE id % 5 = 0 OR id BETWEEN 7000 AND 12000
+
+
+query
+SELECT count(*), sum(id), count(*) FILTER (WHERE value = long_text(id)) AS right_values FROM large_values
+----
+count	sum	right_values
+28000	602000000	28000
+
+
+query
+SELECT count(*), sum(id) FROM large_values WHERE value LIKE '%abc%def%'
+----
+count	sum
+46	962801
+
+
+query
+SELECT count(*) = count(DISTINCT n), min(n), max(n) FROM (SELECT value, row_number() OVER () AS n FROM large_values)
+----
+?column?	min	max
+t	1	28000
+
+
+statement ok
+CREATE TABLE large_shapes AS
+SELECT i AS id, ST_Buffer(ST_Point(i % 300, i // 300), 0.4, 16) AS shape FROM generate_series(0, 29999) AS s(i)
+
+
+statement ok
+CREATE TABLE indexed_shapes AS SELECT * FROM large_shapes
+
+
+statement ok
+CREATE INDEX ON indexed_shapes (shape)
+
+
+query
+SELECT count(*), sum(id), round(sum(ST_Area(ST_Buffer(shape, 0.1)))::numeric, 3) AS area
+FROM large_shapes
+WHERE ST_Intersects(shape, 'POLYGON((0 0, 200 0, 100 90, 0 0))')
+----
+count	sum	area
+9211	83392600	7225.474
+
+
+query
+SELECT count(*), sum(id), round(sum(ST_Area(ST_Buffer(shape, 0.1)))::numeric, 3) AS area
+FROM indexed_shapes
+WHERE ST_Intersects(shape, 'POLYGON((0 0, 200 0, 100 90, 0 0))')
+----
+count	sum	area
+9211	83392600	7225.474
+
+
+query
+SELECT (SELECT count(*) FROM large_shapes WHERE ST_Overlaps(shape, 'POLYGON((0 0, 200 0, 100 90, 0 0))')) AS scanned,
+       (SELECT count(*) FROM indexed_shapes WHERE ST_Overlaps(shape, 'POLYGON((0 0, 200 0, 100 90, 0 0))')) AS searched
+----
+scanned	searched
+420	420
+
+
+query
+SELECT id FROM indexed_shapes WHERE ST_Covers(shape, 'POINT(150 50)')
+----
+id
+15150
+
+
+# Fewer rows than one vector are divided too when each of them is large.
+statement ok
+SET preserve_insertion_order = true
+
+
+statement ok
+CREATE TABLE few_values (id INT PRIMARY KEY, value TEXT) WITH (compaction_interval = 0)
+
+
+statement ok
+INSERT INTO few_values SELECT i, string_agg(md5(concat(i, ':', k)), '' ORDER BY k) FROM generate_series(1, 90) AS a(i), generate_series(1, 4000) AS b(k) GROUP BY i ORDER BY i
+
+
+statement ok
+VACUUM (FLUSH_TABLE) few_values
+
+
+statement ok
+DELETE FROM few_values WHERE id % 10 = 3
+
+
+query
+SELECT count(*) AS rows_out_of_order FROM (SELECT id, lag(id) OVER () AS before FROM (SELECT id, value FROM few_values)) WHERE id < before
+----
+rows_out_of_order
+0
+
+
+statement ok
+RESET preserve_insertion_order
+
+
+query
+SELECT count(*), count(DISTINCT id), sum(id), min(length(value)), count(*) FILTER (WHERE left(value, 32) = md5(concat(id, ':1')) AND right(value, 32) = md5(concat(id, ':4000'))) AS right_values FROM few_values
+----
+count	count	sum	min	right_values
+81	81	3708	128000	81
+
+
+query
+SELECT id FROM few_values WHERE value LIKE concat('%', md5('77:2000'), '%') OR (value LIKE '%0123456%' AND id = 5)
+----
+id
+77
+
+
+query
+SELECT id, left(value, 6) FROM few_values ORDER BY reverse(value) LIMIT 3
+----
+id	left
+47	b7be39
+62	9c5ee7
+64	b46309
+
+
+query
+SELECT count(*), sum(length(value)) FROM (SELECT value FROM few_values LIMIT 50) AS x
+----
+count	sum
+50	6400000

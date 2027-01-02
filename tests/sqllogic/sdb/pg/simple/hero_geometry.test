@@ -1,8 +1,4 @@
 statement ok
-CREATE TEXT SEARCH DICTIONARY ward_map AS encode_geojson(coding := 's2point')
-
-
-statement ok
 CREATE TABLE hero_map (
     hero VARCHAR PRIMARY KEY,
     wards GEOMETRY('OGC:CRS84'),
@@ -11,7 +7,7 @@ CREATE TABLE hero_map (
 
 
 statement ok
-CREATE INDEX hero_map_idx ON hero_map USING inverted(hero, wards ward_map, hooks ward_map)
+CREATE INDEX hero_map_idx ON hero_map USING inverted(hero, wards geo, hooks geo)
 
 
 statement ok

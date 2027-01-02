@@ -1,0 +1,386 @@
+control substitution on
+
+# A GeoParquet file stores a shape as WKB or, since version 1.1, as its
+# coordinates in a type of their own. Either way the column is a GEOMETRY.
+
+statement ok
+CREATE FUNCTION gpe_columns(columns TEXT) RETURNS TEXT LANGUAGE sql RETURN '{"version": "1.1.0", "primary_column": "g", "columns": {' || columns || '}}';
+
+
+statement ok
+CREATE FUNCTION gpe_column(encoding TEXT) RETURNS TEXT LANGUAGE sql RETURN gpe_columns('"g": {"encoding": "' || encoding || '", "geometry_types": [], "crs": null}');
+
+
+statement ok
+CREATE MACRO gpe_xy(a, b) AS {'x': a::double, 'y': b::double};
+
+
+statement ok
+CREATE MACRO gpe_xyz(a, b) AS {'x': a::double, 'y': b::double, 'z': a + b::double};
+
+
+statement ok
+CREATE MACRO gpe_xym(a, b) AS {'x': a::double, 'y': b::double, 'm': a * b::double};
+
+
+statement ok
+CREATE MACRO gpe_xyzm(a, b) AS {'x': a::double, 'y': b::double, 'z': a + b::double, 'm': a * b::double};
+
+
+foreach axes xy xyz xym xyzm
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, gpe_${axes}(1, 2)), (2, NULL), (3, gpe_${axes}('nan'::double, 'nan'::double))) t(id, g))
+TO '${__TEST_DIR__}/gpe_point_${axes}.parquet' (FORMAT parquet, KV_METADATA {geo: gpe_column('point')});
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, [gpe_${axes}(0, 0), gpe_${axes}(3, 4)]), (2, NULL), (3, [])) t(id, g))
+TO '${__TEST_DIR__}/gpe_linestring_${axes}.parquet' (FORMAT parquet, KV_METADATA {geo: gpe_column('linestring')});
+
+
+statement ok
+COPY (SELECT * FROM (VALUES
+  (1, [[gpe_${axes}(0, 0), gpe_${axes}(9, 0), gpe_${axes}(9, 9), gpe_${axes}(0, 0)], [gpe_${axes}(2, 1), gpe_${axes}(4, 1), gpe_${axes}(4, 2), gpe_${axes}(2, 1)]]), (2, NULL), (3, [])) t(id, g))
+TO '${__TEST_DIR__}/gpe_polygon_${axes}.parquet' (FORMAT parquet, KV_METADATA {geo: gpe_column('polygon')});
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, [gpe_${axes}(1, 1), gpe_${axes}(2, 3)]), (2, NULL), (3, [])) t(id, g))
+TO '${__TEST_DIR__}/gpe_multipoint_${axes}.parquet' (FORMAT parquet, KV_METADATA {geo: gpe_column('multipoint')});
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, [[gpe_${axes}(0, 0), gpe_${axes}(1, 1)], [gpe_${axes}(2, 2), gpe_${axes}(3, 5), gpe_${axes}(4, 4)]]), (2, NULL), (3, [])) t(id, g))
+TO '${__TEST_DIR__}/gpe_multilinestring_${axes}.parquet' (FORMAT parquet, KV_METADATA {geo: gpe_column('multilinestring')});
+
+
+statement ok
+COPY (SELECT * FROM (VALUES
+  (1, [[[gpe_${axes}(0, 0), gpe_${axes}(1, 0), gpe_${axes}(1, 1), gpe_${axes}(0, 0)]], [[gpe_${axes}(5, 5), gpe_${axes}(8, 5), gpe_${axes}(8, 8), gpe_${axes}(5, 5)], [gpe_${axes}(6, 5.5), gpe_${axes}(7, 5.5), gpe_${axes}(7, 6), gpe_${axes}(6, 5.5)]]]),
+  (2, NULL), (3, [])) t(id, g))
+TO '${__TEST_DIR__}/gpe_multipolygon_${axes}.parquet' (FORMAT parquet, KV_METADATA {geo: gpe_column('multipolygon')});
+
+
+endloop
+
+
+# All of them in one scan.
+query
+SELECT substr(parse_filename(filename, true), 5) AS file, typeof(g) AS type, ST_AsText(g) AS shape
+FROM read_parquet('${__TEST_DIR__}/gpe_*_xy*.parquet', filename = true) WHERE id = 1 ORDER BY file;
+----
+file	type	shape
+linestring_xy	GEOMETRY	LINESTRING(0 0,3 4)
+linestring_xym	GEOMETRY	LINESTRING M (0 0 0,3 4 12)
+linestring_xyz	GEOMETRY	LINESTRING Z (0 0 0,3 4 7)
+linestring_xyzm	GEOMETRY	LINESTRING ZM (0 0 0 0,3 4 7 12)
+multilinestring_xy	GEOMETRY	MULTILINESTRING((0 0,1 1),(2 2,3 5,4 4))
+multilinestring_xym	GEOMETRY	MULTILINESTRING M ((0 0 0,1 1 1),(2 2 4,3 5 15,4 4 16))
+multilinestring_xyz	GEOMETRY	MULTILINESTRING Z ((0 0 0,1 1 2),(2 2 4,3 5 8,4 4 8))
+multilinestring_xyzm	GEOMETRY	MULTILINESTRING ZM ((0 0 0 0,1 1 2 1),(2 2 4 4,3 5 8 15,4 4 8 16))
+multipoint_xy	GEOMETRY	MULTIPOINT((1 1),(2 3))
+multipoint_xym	GEOMETRY	MULTIPOINT M ((1 1 1),(2 3 6))
+multipoint_xyz	GEOMETRY	MULTIPOINT Z ((1 1 2),(2 3 5))
+multipoint_xyzm	GEOMETRY	MULTIPOINT ZM ((1 1 2 1),(2 3 5 6))
+multipolygon_xy	GEOMETRY	MULTIPOLYGON(((0 0,1 0,1 1,0 0)),((5 5,8 5,8 8,5 5),(6 5.5,7 5.5,7 6,6 5.5)))
+multipolygon_xym	GEOMETRY	MULTIPOLYGON M (((0 0 0,1 0 0,1 1 1,0 0 0)),((5 5 25,8 5 40,8 8 64,5 5 25),(6 5.5 33,7 5.5 38.5,7 6 42,6 5.5 33)))
+multipolygon_xyz	GEOMETRY	MULTIPOLYGON Z (((0 0 0,1 0 1,1 1 2,0 0 0)),((5 5 10,8 5 13,8 8 16,5 5 10),(6 5.5 11.5,7 5.5 12.5,7 6 13,6 5.5 11.5)))
+multipolygon_xyzm	GEOMETRY	MULTIPOLYGON ZM (((0 0 0 0,1 0 1 0,1 1 2 1,0 0 0 0)),((5 5 10 25,8 5 13 40,8 8 16 64,5 5 10 25),(6 5.5 11.5 33,7 5.5 12.5 38.5,7 6 13 42,6 5.5 11.5 33)))
+point_xy	GEOMETRY	POINT(1 2)
+point_xym	GEOMETRY	POINT M (1 2 2)
+point_xyz	GEOMETRY	POINT Z (1 2 3)
+point_xyzm	GEOMETRY	POINT ZM (1 2 3 2)
+polygon_xy	GEOMETRY	POLYGON((0 0,9 0,9 9,0 0),(2 1,4 1,4 2,2 1))
+polygon_xym	GEOMETRY	POLYGON M ((0 0 0,9 0 0,9 9 81,0 0 0),(2 1 2,4 1 4,4 2 8,2 1 2))
+polygon_xyz	GEOMETRY	POLYGON Z ((0 0 0,9 0 9,9 9 18,0 0 0),(2 1 3,4 1 5,4 2 6,2 1 3))
+polygon_xyzm	GEOMETRY	POLYGON ZM ((0 0 0 0,9 0 9 0,9 9 18 81,0 0 0 0),(2 1 3 2,4 1 5 4,4 2 6 8,2 1 3 2))
+
+
+query
+SELECT ST_AsText(g) AS shape, count(*) AS files FROM read_parquet('${__TEST_DIR__}/gpe_*_xy*.parquet') WHERE id <> 1 GROUP BY 1 ORDER BY 1;
+----
+shape	files
+LINESTRING EMPTY	1
+LINESTRING M EMPTY	1
+LINESTRING Z EMPTY	1
+LINESTRING ZM EMPTY	1
+MULTILINESTRING EMPTY	1
+MULTILINESTRING M EMPTY	1
+MULTILINESTRING Z EMPTY	1
+MULTILINESTRING ZM EMPTY	1
+MULTIPOINT EMPTY	1
+MULTIPOINT M EMPTY	1
+MULTIPOINT Z EMPTY	1
+MULTIPOINT ZM EMPTY	1
+MULTIPOLYGON EMPTY	1
+MULTIPOLYGON M EMPTY	1
+MULTIPOLYGON Z EMPTY	1
+MULTIPOLYGON ZM EMPTY	1
+POINT EMPTY	1
+POINT M EMPTY	1
+POINT Z EMPTY	1
+POINT ZM EMPTY	1
+POLYGON EMPTY	1
+POLYGON M EMPTY	1
+POLYGON Z EMPTY	1
+POLYGON ZM EMPTY	1
+NULL	24
+
+
+# Another writer's file with a column of every encoding, none of whose lists and
+# coordinates may be NULL.
+query
+SELECT c.name, c.type, c.shape FROM '${TEST_RESOURCES}/duckdb/test/geoparquet/seattle.parquet', LATERAL (VALUES
+  ('point', typeof(point), ST_AsText(point)), ('linestring', typeof(linestring), ST_AsText(linestring)), ('polygon', typeof(polygon), ST_AsText(polygon)),
+  ('multipoint', typeof(multipoint), ST_AsText(multipoint)), ('multilinestring', typeof(multilinestring), ST_AsText(multilinestring)),
+  ('multipolygon', typeof(multipolygon), ST_AsText(multipolygon))) c(name, type, shape) ORDER BY c.name;
+----
+name	type	shape
+linestring	GEOMETRY	LINESTRING(-122.3321 47.6062,-122.3493 47.6205,-122.354 47.622)
+multilinestring	GEOMETRY	MULTILINESTRING((-122.3321 47.6062,-122.3493 47.6205,-122.354 47.622),(-122.354 47.622,-122.3194 47.6179,-122.3366 47.6276))
+multipoint	GEOMETRY	MULTIPOINT((-122.3321 47.6062),(-122.3493 47.6205),(-122.335 47.608))
+multipolygon	GEOMETRY	MULTIPOLYGON(((-122.3321 47.6062,-122.335 47.608,-122.32 47.604,-122.3321 47.6062)),((-122.354 47.622,-122.3194 47.6179,-122.3366 47.6276,-122.354 47.622)))
+point	GEOMETRY	POINT(-122.3321 47.6062)
+polygon	GEOMETRY	POLYGON((-122.3321 47.6062,-122.335 47.608,-122.32 47.604,-122.3321 47.6062))
+
+
+# Every column has its own description.
+statement ok
+COPY (SELECT ST_AsBinary('POINT(1 2)'::geometry) AS g, gpe_xy(3, 4) AS crs84, gpe_xy(5, 6) AS mercator, [gpe_xy(170, 0), gpe_xy(190, 10)] AS arcs, gpe_xy(7, 8) AS plain)
+TO '${__TEST_DIR__}/gpe_several.parquet' (FORMAT parquet, KV_METADATA {geo: gpe_columns('
+  "g": {"encoding": "WKB", "geometry_types": ["Point"], "crs": null},
+  "crs84": {"encoding": "point", "geometry_types": ["Point"]},
+  "mercator": {"encoding": "point", "geometry_types": ["Point"], "crs": {"type": "ProjectedCRS", "name": "any", "id": {"authority": "EPSG", "code": 3857}}},
+  "arcs": {"encoding": "linestring", "geometry_types": ["LineString"], "edges": "spherical"}')});
+
+
+query
+SELECT c.name, c.type, c.shape FROM '${__TEST_DIR__}/gpe_several.parquet', LATERAL (VALUES
+  ('g', typeof(g), ST_AsText(g)), ('crs84', typeof(crs84), ST_AsText(crs84)), ('mercator', typeof(mercator), ST_AsText(mercator)),
+  ('arcs', typeof(arcs), ST_AsText(arcs)), ('plain', typeof(plain), plain::text)) c(name, type, shape) ORDER BY c.name;
+----
+name	type	shape
+arcs	GEOGRAPHY	LINESTRING(170 0,-170 10)
+crs84	GEOMETRY('OGC:CRS84')	POINT(3 4)
+g	GEOMETRY	POINT(1 2)
+mercator	GEOMETRY('EPSG:3857')	POINT(5 6)
+plain	STRUCT(x DOUBLE, y DOUBLE)	{'x': 7, 'y': 8}
+
+
+# The same shapes as WKB and as coordinates, over several row groups, and
+# whatever a query does with them.
+statement ok
+CREATE TABLE gpe_lines AS SELECT i AS id, CASE WHEN i % 7 <> 0 THEN [gpe_xy(i + k, i - k * 0.5) for k in range(i % 5)] END AS vertices FROM range(20000) t(i);
+
+
+statement ok
+COPY (SELECT id, vertices AS g FROM gpe_lines ORDER BY id) TO '${__TEST_DIR__}/gpe_coordinates.parquet' (FORMAT parquet, ROW_GROUP_SIZE 4096, KV_METADATA {geo: gpe_column('multipoint')});
+
+
+statement ok
+COPY (SELECT id, ST_AsBinary(ST_GeomFromText('MULTIPOINT' || coalesce('(' || nullif(array_to_string([(v).x || ' ' || (v).y for v in vertices], ','), '') || ')', ' EMPTY'))) AS g FROM gpe_lines WHERE vertices IS NOT NULL ORDER BY id)
+TO '${__TEST_DIR__}/gpe_wkb.parquet' (FORMAT parquet, KV_METADATA {geo: gpe_column('WKB')});
+
+
+query
+SELECT count(*) AS rows, count(c.g) AS shapes, sum(ST_NumGeometries(c.g)) AS points, count(*) FILTER (WHERE ST_AsBinary(c.g) IS DISTINCT FROM ST_AsBinary(w.g)) AS different
+FROM '${__TEST_DIR__}/gpe_coordinates.parquet' c LEFT JOIN '${__TEST_DIR__}/gpe_wkb.parquet' w USING (id);
+----
+rows	shapes	points	different
+20000	17142	34284	0
+
+
+query
+SELECT id, ST_AsText(g) AS shape FROM '${__TEST_DIR__}/gpe_coordinates.parquet' WHERE id IN (8, 4095, 4096, 12345, 19999) ORDER BY id;
+----
+id	shape
+8	MULTIPOINT((8 8),(9 7.5),(10 7))
+4095	NULL
+4096	MULTIPOINT((4096 4096))
+12345	MULTIPOINT EMPTY
+19999	NULL
+
+
+query
+SELECT id, ST_AsText(g) AS shape FROM '${__TEST_DIR__}/gpe_coordinates.parquet' WHERE g && 'POLYGON((9001 8990, 9003 8990, 9003 9010, 9001 9010, 9001 8990))'::geometry ORDER BY id;
+----
+id	shape
+8999	MULTIPOINT((8999 8999),(9000 8998.5),(9001 8998),(9002 8997.5))
+9001	MULTIPOINT((9001 9001))
+9003	MULTIPOINT((9003 9003),(9004 9002.5),(9005 9002))
+
+
+query
+SELECT count(*) AS groups, sum(rows) AS shapes FROM (SELECT g, count(*) AS rows FROM '${__TEST_DIR__}/gpe_coordinates.parquet' WHERE id < 5000 GROUP BY g);
+----
+groups	shapes
+3430	5000
+
+
+query
+SELECT (SELECT count(*) FROM '${__TEST_DIR__}/gpe_coordinates.parquet' WHERE g IS NULL) AS nulls, (SELECT count(*) FROM '${__TEST_DIR__}/gpe_coordinates.parquet' WHERE g IS NOT NULL) AS shapes,
+       (SELECT count(*) FROM '${__TEST_DIR__}/gpe_coordinates.parquet' WHERE ST_IsEmpty(g)) AS empty;
+----
+nulls	shapes	empty
+2858	17142	3428
+
+
+statement ok
+CREATE TABLE gpe_copied (id BIGINT, g geometry(MultiPoint));
+
+
+statement ok
+COPY gpe_copied FROM '${__TEST_DIR__}/gpe_coordinates.parquet' (FORMAT parquet);
+
+
+query
+SELECT count(*) AS rows, count(g) AS shapes, sum(ST_NumGeometries(g)) AS points, ST_Extent(g)::text AS box FROM gpe_copied;
+----
+rows	shapes	points	box
+20000	17142	34284	BOX(1 1,20000 19998)
+
+
+statement ok
+DROP TABLE gpe_copied;
+
+
+statement ok
+DROP TABLE gpe_lines;
+
+
+# The coordinates' own statistics leave out the row groups without a match.
+statement ok
+SET threads = 1;
+
+
+statement ok
+SET enable_profiling = 'json';
+
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/gpe_skipping.json';
+
+
+statement ok
+SET tracked_metrics = ['operator.type', 'operator.row_groups_scanned'];
+
+
+statement ok
+SELECT g FROM '${__TEST_DIR__}/gpe_coordinates.parquet' WHERE g && 'POLYGON((9001 8990, 9003 8990, 9003 9010, 9001 9010, 9001 8990))'::geometry;
+
+
+statement ok
+PRAGMA disable_profiling;
+
+
+query
+SELECT t.row_groups_scanned, (SELECT count(DISTINCT row_group_id) FROM parquet_metadata('${__TEST_DIR__}/gpe_coordinates.parquet')) AS row_groups
+FROM '${__TEST_DIR__}/gpe_skipping.json' prof, LATERAL unnest(prof.operator) t0(op0), LATERAL unnest(op0.children) t1(t)
+WHERE t.type = 'TABLE_SCAN';
+----
+row_groups_scanned	row_groups
+1	5
+
+
+# A shape with NaN for its x is everywhere along that axis. The statistics of
+# this file, which pyarrow wrote, don't say that there is one: can_have_nan does.
+statement ok
+COPY (SELECT decode('UEFSMRUGFUQVRFwVCBUAFQgVABUEFQASHBgIAAAAAAAAFEAYCAAAAAAAAACAFgAoCAAAAAAAABRAGAgAAAAAAAAAgBERAAAACAEAAAAAAAAAAAAAAAAAAPh/AAAAAAAAFEAAAAAAAAD4fxUGFUQVRFwVCBUAFQgVABUEFQASHBgIAAAAAAAAFEAYCAAAAAAAAACAFgAoCAAAAAAAABRAGAgAAAAAAAAAgBERAAAACAEAAAAAAAAAAAAAAAAAAPA/AAAAAAAAFEAAAAAAAAD4fxUEGUw1ABgGc2NoZW1hFQIANQIYAWcVBAAVCiUAGAF4ABUKJQAYAXkAFggZHBksJgAcFQoZJQYAGSgBZwF4FQAWCBbMARbMASYIPBgIAAAAAAAAFEAYCAAAAAAAAACAFgAoCAAAAAAAABRAGAgAAAAAAAAAgBERABkcFQAVABUCADwpBhkmAAgAAAAmABwVChklBgAZKAFnAXkVABYIFswBFswBJtQBPBgIAAAAAAAAFEAYCAAAAAAAAACAFgAoCAAAAAAAABRAGAgAAAAAAAAAgBERABkcFQAVABUCADwpBhkmAAgAAAAWmAMWCCYIFpgDABkcGANnZW8Yc3sidmVyc2lvbiI6IjEuMS4wIiwicHJpbWFyeV9jb2x1bW4iOiJnIiwiY29sdW1ucyI6eyJnIjp7ImVuY29kaW5nIjoicG9pbnQiLCJnZW9tZXRyeV90eXBlcyI6WyJQb2ludCJdLCJjcnMiOm51bGx9fX0AGCBwYXJxdWV0LWNwcC1hcnJvdyB2ZXJzaW9uIDI3LjAuMBksHAAAHAAAAJsBAABQQVIx', 'base64')) TO '${__TEST_DIR__}/gpe_nan.parquet' (FORMAT blob);
+
+
+query
+SELECT stats_min, stats_max, stats_nan_count FROM parquet_metadata('${__TEST_DIR__}/gpe_nan.parquet') WHERE path_in_schema = 'g, x';
+----
+stats_min	stats_max	stats_nan_count
+-0	5	NULL
+
+
+query
+SELECT ST_AsText(g) AS shape FROM read_parquet('${__TEST_DIR__}/gpe_nan.parquet', can_have_nan = true) WHERE g && 'POINT(100 1)'::geometry;
+----
+shape
+POINT(NaN 1)
+
+
+query
+SELECT ST_AsText(g) AS shape FROM '${__TEST_DIR__}/gpe_nan.parquet' WHERE g && 'POINT(100 1)'::geometry;
+----
+shape
+
+
+# Without the conversion the columns are what Parquet says they are, also when
+# the metadata of the file is already known.
+statement ok
+SET SESSION parquet_metadata_cache = true;
+
+
+statement ok
+SET enable_geoparquet_conversion = false;
+
+
+query
+SELECT typeof(g) AS g, typeof(arcs) AS arcs FROM '${__TEST_DIR__}/gpe_several.parquet';
+----
+g	arcs
+BLOB	STRUCT(x DOUBLE, y DOUBLE)[]
+
+
+statement ok
+SET enable_geoparquet_conversion = true;
+
+
+query
+SELECT typeof(g) AS g, typeof(arcs) AS arcs FROM '${__TEST_DIR__}/gpe_several.parquet';
+----
+g	arcs
+GEOMETRY	GEOGRAPHY
+
+
+statement ok
+RESET parquet_metadata_cache;
+
+
+statement ok
+DROP MACRO gpe_xy;
+
+
+statement ok
+DROP MACRO gpe_xyz;
+
+
+statement ok
+DROP MACRO gpe_xym;
+
+
+statement ok
+DROP MACRO gpe_xyzm;
+
+
+statement ok
+DROP FUNCTION gpe_column;
+
+
+statement ok
+DROP FUNCTION gpe_columns;
+
+
+# A file without any statistics, from pyarrow
+statement ok
+COPY (SELECT decode('UEFSMRUGFTQVNFwVDBUAFQwVABUEFQASHAAAAAwBAAAAAAEAAAACAAAAAwAAAAQAAAAFAAAAFQYV/gEV/gFcFQwVAhUMFQAVBBUAEhwAAAADNxUAAAABAQAAAAAAAAAAAAAAAAAAAAAAAAAVAAAAAQEAAAAAAAAAAADwPwAAAAAAAPC/FQAAAAEBAAAAAAAAAAAAAEAAAAAAAAAAwBUAAAABAQAAAAAAAAAAABBAAAAAAAAAEMAVAAAAAQEAAAAAAAAAAAAUQAAAAAAAABTAFQQZPDUAGAZzY2hlbWEVBAAVAiUCGAJpZAAVDCUCGAFnABYMGRwZLCYAHBUCGSUGABkYAmlkFQAWDBZkFmQmCEkcFQAVABUCADwpBhkmAAwAAAAmABwVDBklBgAZGAFnFQAWDBayAhayAiZsSRwVABUAFQIAPBbSARkGGSYCCgAAABaWAxYMJggWlgMAGRwYA2dlbxhveyJ2ZXJzaW9uIjogIjEuMS4wIiwgInByaW1hcnlfY29sdW1uIjogImciLCAiY29sdW1ucyI6IHsiZyI6IHsiZW5jb2RpbmciOiAiV0tCIiwgImdlb21ldHJ5X3R5cGVzIjogWyJQb2ludCJdfX19ABggcGFycXVldC1jcHAtYXJyb3cgdmVyc2lvbiAyNy4wLjAZLBwAABwAAAAxAQAAUEFSMQ==', 'base64')) TO '${__TEST_DIR__}/no_statistics.parquet' (FORMAT blob);
+
+
+query
+SELECT id, typeof(g) AS type, ST_AsText(g) AS shape FROM '${__TEST_DIR__}/no_statistics.parquet' WHERE g && ST_MakeEnvelope(0.5, -3, 3, 0) ORDER BY id;
+----
+id	type	shape
+1	GEOMETRY('OGC:CRS84')	POINT(1 -1)
+2	GEOMETRY('OGC:CRS84')	POINT(2 -2)
+
+
+query
+SELECT count(*) AS rows, count(g) AS shapes, ST_AsText(ST_Extent(g)::geometry) AS bounds FROM '${__TEST_DIR__}/no_statistics.parquet';
+----
+rows	shapes	bounds
+6	5	POLYGON((0 -5,0 0,5 0,5 -5,0 -5))

@@ -187,11 +187,18 @@ PEGTransformerFactory::TransformTypeModifiers(
   if (!modifiers) {
     return {};
   }
-  if (absl::c_any_of(*modifiers, [](const auto& modifier) {
-        return modifier->GetExpressionClass() != ExpressionClass::CONSTANT;
-      })) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG("Expected a constant as type modifier"));
+  for (auto& modifier : *modifiers) {
+    if (modifier->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
+      const auto& column = downCast<ColumnRefExpression>(*modifier);
+      if (!column.IsQualified()) {
+        modifier = ConstantExpression::String(
+          column.GetColumnName().GetIdentifierName());
+      }
+    }
+    if (modifier->GetExpressionClass() != ExpressionClass::CONSTANT) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Expected a constant as type modifier"));
+    }
   }
   return std::move(*modifiers);
 }
@@ -250,15 +257,7 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformUnionType(
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformGeometryType(
   PEGTransformer& transformer,
-  std::optional<std::unique_ptr<ParsedExpression>> crs) {
-  Expressions modifiers;
-  if (crs) {
-    if ((*crs)->GetExpressionClass() != ExpressionClass::CONSTANT) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                      ERR_MSG("Expected a constant as type modifier"));
-    }
-    modifiers.push_back(std::move(*crs));
-  }
+  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers) {
   return TypeNamed("geometry", std::move(modifiers));
 }
 

@@ -630,9 +630,6 @@ static void ReadSingleCSVFileFunction(ClientContext& context,
 static double ReadSingleCSVFileProgress(
   ClientContext& context, const FunctionData* bind_data,
   const GlobalTableFunctionState* global_state) {
-  if (!global_state) {
-    return 0;
-  }
   auto& gstate = downCast<ReadSingleCSVFileGlobalState>(*global_state);
   // the buffers of the file are released when the last part of it is handed out
   // - hold the lock so we do not read them while that happens

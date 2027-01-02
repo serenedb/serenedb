@@ -64,8 +64,15 @@ struct FoundFunctions {
   std::span<const sdb::catalog::Object* const> BeforeBuiltin() const noexcept {
     return std::span{routines}.first(before_builtin);
   }
+  const sdb::catalog::Object* Aggregate() const noexcept {
+    return aggregate_beside ? aggregate_beside
+           : function && function->header.kind == sdb::catalog::Kind::Aggregate
+             ? function
+             : nullptr;
+  }
 
   const sdb::catalog::Object* function = nullptr;
+  const sdb::catalog::Object* aggregate_beside = nullptr;
   const sdb::catalog::Object* table_function = nullptr;
   sdb::catalog::Functions routines;
   size_t before_builtin = 0;
@@ -143,7 +150,7 @@ class ExpressionBinder {
   bool HasSetReturningFunction(const ParsedExpression& expr);
 
   std::span<const sdb::catalog::Object* const> RoutinesToCall(
-    const FunctionExpression& function, const FoundFunctions& found,
+    FunctionExpression& function, const FoundFunctions& found,
     const sdb::catalog::Object* builtin, idx_t depth);
   BindResult BindMacroArgumentType(std::unique_ptr<ParsedExpression>& argument,
                                    idx_t depth);
@@ -431,6 +438,10 @@ class ExpressionBinder {
   bool IsCastToType(const FunctionExpression& call,
                     const FoundFunctions& found);
   FoundFunctions FindFunctions(FunctionExpression& function);
+  std::optional<std::vector<LogicalType>> ArgumentTypes(
+    FunctionExpression& function, idx_t depth);
+  bool CallsAggregate(FunctionExpression& function, const FoundFunctions& found,
+                      idx_t depth);
   bool CallReturnsSet(const FunctionExpression& function,
                       std::span<const sdb::catalog::Object* const> routines,
                       idx_t depth);

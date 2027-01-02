@@ -1,0 +1,152 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+query
+SELECT ST_3DDistance('POINT Z (0 0 0)'::geometry, 'POINT Z (1 2 2)'::geometry) AS points, ST_3DDistance('LINESTRING Z (0 0 0, 4 4 0)'::geometry, 'LINESTRING Z (0 4 3, 4 0 3)'::geometry) AS crossing_lines, ST_3DDistance('POLYGON Z ((0 0 0, 4 0 0, 4 4 0, 0 4 0, 0 0 0))'::geometry, 'POINT Z (2 2 5)'::geometry) AS over_a_polygon,
+       ST_3DDistance('POLYGON Z ((0 0 0, 4 0 0, 4 4 0, 0 4 0, 0 0 0), (1 1 0, 3 1 0, 3 3 0, 1 3 0, 1 1 0))'::geometry, 'POINT Z (2 2 5)'::geometry) AS over_a_hole, ST_3DMaxDistance('POINT Z (0 0 0)'::geometry, 'LINESTRING Z (1 2 2, 3 4 12)'::geometry) AS farthest;
+----
+points	crossing_lines	over_a_polygon	over_a_hole	farthest
+3	3	5	5.0990195135927845	13
+
+
+query
+SELECT ST_AsText(ST_3DClosestPoint('LINESTRING Z (0 0 0, 4 4 0)'::geometry, 'LINESTRING Z (0 4 3, 4 0 3)'::geometry)) AS closest, ST_AsText(ST_3DShortestLine('LINESTRING Z (0 0 0, 4 4 0)'::geometry, 'LINESTRING Z (0 4 3, 4 0 3)'::geometry)) AS shortest, ST_AsText(ST_3DLongestLine('POINT Z (0 0 0)'::geometry, 'LINESTRING Z (1 2 2, 3 4 12)'::geometry)) AS longest;
+----
+closest	shortest	longest
+POINT Z (2 2 0)	LINESTRING Z (2 2 0,2 2 3)	LINESTRING Z (0 0 0,3 4 12)
+
+
+query
+SELECT ST_3DIntersects('LINESTRING Z (2 2 -1, 2 2 1)'::geometry, 'POLYGON Z ((0 0 0, 4 0 0, 4 4 0, 0 4 0, 0 0 0))'::geometry) AS pierces, ST_3DIntersects('LINESTRING Z (2 2 1, 2 2 2)'::geometry, 'POLYGON Z ((0 0 0, 4 0 0, 4 4 0, 0 4 0, 0 0 0))'::geometry) AS stays_above, ST_3DIntersects('LINESTRING Z (2 2 -1, 2 2 1)'::geometry, 'POLYGON Z ((0 0 0, 4 0 0, 4 4 0, 0 4 0, 0 0 0), (1 1 0, 3 1 0, 3 3 0, 1 3 0, 1 1 0))'::geometry) AS through_the_hole;
+----
+pierces	stays_above	through_the_hole
+t	f	f
+
+
+query
+SELECT ST_3DDWithin('POINT Z (0 0 0)'::geometry, 'POINT Z (1 2 2)'::geometry, 3) AS within, ST_3DDWithin('POINT Z (0 0 0)'::geometry, 'POINT Z (1 2 2)'::geometry, 2.9) AS not_within, ST_3DDFullyWithin('POINT Z (0 0 0)'::geometry, 'LINESTRING Z (1 2 2, 9 9 9)'::geometry, 3) AS not_fully, ST_3DDFullyWithin('POINT Z (0 0 0)'::geometry, 'LINESTRING Z (1 2 2, 2 1 2)'::geometry, 3) AS fully;
+----
+within	not_within	not_fully	fully
+t	f	f	t
+
+
+# A shape without Z is at every height.
+query
+SELECT ST_3DDistance('POINT(0 0)'::geometry, 'POINT Z (3 4 5)'::geometry) AS one_flat, ST_AsText(ST_3DClosestPoint('POINT(0 0)'::geometry, 'POINT Z (3 4 5)'::geometry)) AS its_point, ST_3DDistance('POINT(0 0)'::geometry, 'POINT(3 4)'::geometry) AS both_flat, ST_AsText(ST_3DShortestLine('POINT(0 0)'::geometry, 'POINT(3 4)'::geometry)) AS flat_line;
+----
+one_flat	its_point	both_flat	flat_line
+5	POINT Z (0 0 5)	5	LINESTRING(0 0,3 4)
+
+
+query
+SELECT ST_3DDistance('GEOMETRYCOLLECTION Z (POINT Z (0 0 0), LINESTRING Z (5 5 5, 6 6 6))'::geometry, 'POINT Z (5 5 6)'::geometry) AS collection, ST_3DMaxDistance('POLYGON Z ((0 0 0, 4 0 0, 4 4 0, 0 4 0, 0 0 0))'::geometry, 'POINT Z (0 0 3)'::geometry) AS to_a_polygon;
+----
+collection	to_a_polygon
+0.816496580927726	6.4031242374328485
+
+
+query
+SELECT ST_3DDistance('POINT EMPTY'::geometry, 'POINT Z (1 2 3)'::geometry) AS distance, ST_3DMaxDistance('POINT EMPTY'::geometry, 'POINT Z (1 2 3)'::geometry) AS farthest, ST_3DIntersects('POINT EMPTY'::geometry, 'POINT Z (1 2 3)'::geometry) AS meets, ST_3DDWithin('POINT EMPTY'::geometry, 'POINT Z (1 2 3)'::geometry, 9) AS within;
+----
+distance	farthest	meets	within
+NULL	NULL	f	f
+
+
+onlyif postgres
+statement error
+SELECT ST_3DDWithin('POINT Z (0 0 0)'::geometry, 'POINT Z (1 2 2)'::geometry, -1);
+----
+db error: ERROR: Tolerance cannot be less than zero
+
+
+
+skipif postgres
+statement error
+SELECT ST_3DDWithin('POINT Z (0 0 0)'::geometry, 'POINT Z (1 2 2)'::geometry, -1);
+----
+db error: ERROR: Tolerance cannot be less than zero
+
+
+
+onlyif postgres
+statement error
+SELECT ST_3DDistance('SRID=4326;POINT Z (0 0 0)'::geometry, 'SRID=3857;POINT Z (1 2 2)'::geometry);
+----
+db error: ERROR: ST_3DDistance: Operation on mixed SRID geometries (Point, 4326) != (Point, 3857)
+
+
+
+skipif postgres
+statement error
+SELECT ST_3DDistance('SRID=4326;POINT Z (0 0 0)'::geometry, 'SRID=3857;POINT Z (1 2 2)'::geometry);
+----
+db error: ERROR: Cannot call function "st_3ddistance" with geometries of different coordinate reference systems (CRS).
+First geometry type is in 'EPSG:4326' which is not compatible with 'EPSG:3857'.
+ * Use 'ST_SetCRS' to explicitly override the CRS of a geometry expression, without performing a transformation.
+
+
+
+# Every place of the second shape lies within the distance of the first.
+query
+SELECT ST_DFullyWithin('LINESTRING(0 0, 10 0)'::geometry, 'LINESTRING(0 1, 10 1)'::geometry, 1) AS beside, ST_DFullyWithin('LINESTRING(4 0, 5 0)'::geometry, 'LINESTRING(0 1, 10 1)'::geometry, 1) AS longer, ST_DFullyWithin('LINESTRING(0 1, 10 1)'::geometry, 'LINESTRING(4 0, 5 0)'::geometry, 1) AS shorter, ST_DFullyWithin('POINT(0 0)'::geometry, 'POINT EMPTY'::geometry, 1) AS of_nothing,
+       ST_DFullyWithin('LINESTRING(0 0, 10 0, 10 10, 0 10, 0 0)'::geometry, 'POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::geometry, 4.9) AS misses_the_middle, ST_DFullyWithin('LINESTRING(0 0, 10 0, 10 10, 0 10, 0 0)'::geometry, 'POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::geometry, 5.1) AS reaches_the_middle;
+----
+beside	longer	shorter	of_nothing	misses_the_middle	reaches_the_middle
+t	f	t	f	f	t
+
+
+# PostGIS measures against a buffer, whose circles are polygons.
+onlyif postgres
+query
+SELECT ST_DFullyWithin('POINT(0 0)'::geometry, 'LINESTRING(1 0, 3 4)'::geometry, 5) AS exactly;
+----
+exactly
+f
+
+
+skipif postgres
+query
+SELECT ST_DFullyWithin('POINT(0 0)'::geometry, 'LINESTRING(1 0, 3 4)'::geometry, 5) AS exactly;
+----
+exactly
+t
+
+
+# <<->> measures in all axes both shapes have.
+query
+SELECT 'POINT Z (0 0 0)'::geometry <<->> 'POINT Z (3 4 12)'::geometry AS z, 'POINT M (0 0 0)'::geometry <<->> 'POINT M (3 4 12)'::geometry AS m, 'POINT ZM (0 0 0 0)'::geometry <<->> 'POINT ZM (3 4 12 84)'::geometry AS z_and_m, 'POINT Z (0 0 9)'::geometry <<->> 'POINT(3 4)'::geometry AS one_z, 'POINT Z (0 0 9)'::geometry <<->> 'POINT M (3 4 12)'::geometry AS z_beside_m, 'POINT(0 0)'::geometry <<->> 'LINESTRING(3 4, 9 9)'::geometry AS flat;
+----
+z	m	z_and_m	one_z	z_beside_m	flat
+13	13	85	5	5	5
+
+
+query
+SELECT 'LINESTRING Z (0 0 0, 4 0 4)'::geometry <<->> 'POINT Z (0 0 4)'::geometry AS slanted, 'POLYGON Z ((0 0 0, 4 0 0, 4 4 0, 0 4 0, 0 0 0))'::geometry <<->> 'POINT Z (2 2 5)'::geometry AS above_area, 'POLYGON M ((0 0 0, 4 0 0, 4 4 0, 0 4 0, 0 0 0))'::geometry <<->> 'POINT M (2 2 5)'::geometry AS above_in_m, 'LINESTRING ZM (0 0 0 0, 4 0 0 0)'::geometry <<->> 'LINESTRING ZM (2 -1 3 4, 2 1 3 4)'::geometry AS crossing, 'POINT(0 0)'::geometry <<->> NULL AS of_null;
+----
+slanted	above_area	above_in_m	crossing	of_null
+2.8284271247461903	5	5	5	NULL
+
+
+# PostGIS measures in X, Y and Z first and adds M where it found the nearest points, so a line that changes in M is too far away for it.
+onlyif postgres
+query
+SELECT 'LINESTRING M (0 0 0, 4 0 4)'::geometry <<->> 'POINT M (0 0 4)'::geometry AS slanted_in_m, 'LINESTRING ZM (0 0 0 0, 4 0 0 4)'::geometry <<->> 'LINESTRING ZM (0 3 0 4, 4 3 0 0)'::geometry AS two_slanted, 'MULTIPOINT ZM (0 0 0 0, 9 9 9 9)'::geometry <<->> 'MULTIPOINT ZM (0 0 0 9, 9 9 0 0)'::geometry AS points, 'POINT EMPTY'::geometry <<->> 'POINT(1 1)'::geometry AS of_nothing;
+----
+slanted_in_m	two_slanted	points	of_nothing
+4	5	0	0
+
+
+skipif postgres
+query
+SELECT 'LINESTRING M (0 0 0, 4 0 4)'::geometry <<->> 'POINT M (0 0 4)'::geometry AS slanted_in_m, 'LINESTRING ZM (0 0 0 0, 4 0 0 4)'::geometry <<->> 'LINESTRING ZM (0 3 0 4, 4 3 0 0)'::geometry AS two_slanted, 'MULTIPOINT ZM (0 0 0 0, 9 9 9 9)'::geometry <<->> 'MULTIPOINT ZM (0 0 0 9, 9 9 0 0)'::geometry AS points, 'POINT EMPTY'::geometry <<->> 'POINT(1 1)'::geometry AS of_nothing;
+----
+slanted_in_m	two_slanted	points	of_nothing
+2.8284271247461903	3	9	NULL
+
+
+statement error
+SELECT ST_DFullyWithin('POINT(0 0)'::geometry, 'POINT(1 1)'::geometry, -1);
+----
+db error: ERROR: Tolerance cannot be less than zero

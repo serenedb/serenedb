@@ -33,6 +33,7 @@
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/operator.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -239,6 +240,18 @@ double EstimateShare(const duckdb::Expression& filter,
                      const duckdb::BaseStatistics& stats) {
   return ShareOf(filter, stats, DomainOf(stats))
     .value_or(irs::detail::kUnknownShare);
+}
+
+double EstimateShare(std::span<const irs::ColFilterSpec> filters) {
+  double share = 1.0;
+  for (const auto& spec : filters) {
+    if (spec.stats) {
+      share *= EstimateShare(
+        *irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter).expr,
+        *spec.stats);
+    }
+  }
+  return share;
 }
 
 }  // namespace sdb::connector

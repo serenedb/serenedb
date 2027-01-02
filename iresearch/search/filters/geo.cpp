@@ -22,390 +22,465 @@
 #include "iresearch/search/filters/geo.hpp"
 
 #include <absl/base/internal/endian.h>
-#include <s2/s2cap.h>
-#include <s2/s2earth.h>
-#include <s2/s2point_region.h>
+#include <absl/hash/hash.h>
+#include <s2/s2cell_id.h>
 
-#include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/column/reader.hpp"
-#include "iresearch/index/field_meta.hpp"
+#include <algorithm>
+#include <array>
+#include <optional>
+#include <utility>
+
+#include "iresearch/analysis/numeric_term_encoding.hpp"
+#include "iresearch/formats/column/geometry_reader.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/filters/all.hpp"
-#include "iresearch/search/filters/boolean.hpp"
-#include "iresearch/search/match/geo_parsers.hpp"
-#include "iresearch/search/plan/make.hpp"
-#include "iresearch/search/plan/make_query.hpp"
 #include "iresearch/search/queries/approx.hpp"
 #include "iresearch/search/queries/geo.hpp"
 #include "iresearch/search/queries/multiterm.hpp"
-#include "iresearch/search/queries/query_builder_plans.hpp"
 #include "iresearch/search/scorers/collectors.hpp"
-#include "iresearch/search/scorers/score_function.hpp"
-#include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/search/terms/geo.hpp"
-#include "iresearch/utils/basic_types.hpp"
-#include "iresearch/utils/geo/params.hpp"
-#include "iresearch/utils/log/log.hpp"
-#include "iresearch/utils/math/arithmetic.hpp"
-#include "iresearch/utils/meta/dispatch.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/vector/flat.hpp"
-#include "iresearch/vector/vector.hpp"
+#include "iresearch/types/geometry_crs.hpp"
+#include "iresearch/types/statistics/geometry.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
+
+bool HoldsOnlyPoints(const SegmentView& segment, field_id shapes) {
+  const auto* column = segment.Column(shapes);
+  return column && duckdb::GeoType::IsGeo(column->Type()) &&
+         duckdb::GeometryStats::GetTypes(column->MergedStatistics())
+           .HasOnly(duckdb::GeometryType::POINT);
+}
+
+bool HoldsOnlyLonLat(const SegmentView& segment, field_id shapes) {
+  const auto* column = segment.Column(shapes);
+  if (!column || !duckdb::GeoType::IsGeo(column->Type())) {
+    return false;
+  }
+  const auto& extent =
+    duckdb::GeometryStats::GetExtent(column->MergedStatistics());
+  return extent.x_min >= -180 && extent.x_max <= 180 && extent.y_min >= -90 &&
+         extent.y_max <= 90;
+}
+
 namespace {
 
-using namespace irs::geo;
-
-constexpr auto kSingletonCapEps = 2 * std::numeric_limits<double>::epsilon();
-
-QueryBuilder::ptr MatchAll(const SegmentView& segment,
-                           const PrepareContext& ctx) {
-  return irs::All{}.PrepareSegment(segment, ctx);
+double CornersPerShape(const SegmentView& segment, field_id shapes) {
+  const auto* column = segment.Column(shapes);
+  const auto* geometry = column ? column->ShreddedGeometry() : nullptr;
+  return geometry ? geometry->CornersPerRow() : 1;
 }
 
-inline S2Cap FromPoint(const S2Point& origin) noexcept {
-  return S2Cap{origin, S1Angle::Radians(kSingletonCapEps)};
+using NumberTerm = std::array<byte_type, sizeof(uint64_t)>;
+
+bytes_view TermOf(uint64_t number, NumberTerm& term) noexcept {
+  return numeric_utils::EncodeNumericTerm(term.data(), number);
 }
 
-inline S2Cap FromPoint(S2Point origin, double distance) noexcept {
-  return {origin, S1Angle::Radians(MetersToRadians(distance))};
+uint64_t NumberOf(bytes_view term) noexcept {
+  SDB_ASSERT(term.size() == sizeof(uint64_t));
+  return absl::big_endian::Load64(term.data());
 }
 
-GeoPlan Cells(std::vector<std::string> terms, GeoAcceptor acceptor) {
-  if (terms.empty()) {
-    return {};
+struct FoundLists {
+  struct List {
+    PostingMeta posting;
+    bool are_inside;
+  };
+
+  void Read(std::span<const geo::FoundCells> found,
+            const geo::NumberRange& reach, CellLists& from,
+            geo::CellRegion& region, RangeEnd usual_end, bool by_key,
+            bool match_inside) {
+    for (size_t at = 0; at != found.size(); ++at) {
+      const auto& cells = found[at];
+      const bool goes_on_before =
+        !by_key && at != 0 && found[at - 1].Touches(cells);
+      const bool goes_on_after =
+        !by_key && at + 1 != found.size() && cells.Touches(found[at + 1]);
+      are_joined |= from.Read(
+        cells, reach,
+        {.from = goes_on_before ? RangeEnd::Joined : usual_end,
+         .to = goes_on_after ? RangeEnd::Joined : usual_end},
+        by_key,
+        [&](std::span<const S2CellId> keys, geo::CellPlace* places) {
+          region.LocateKeys(keys, places);
+        },
+        [&](const PostingMeta& posting, bool are_inside) {
+          are_inside &= match_inside;
+          certain_rows += are_inside ? posting.docs_count : 0;
+          lists.push_back({posting, are_inside});
+        });
+    }
   }
-  return {.kind = GeoPlan::Kind::Cells,
-          .terms = std::move(terms),
-          .acceptor = std::move(acceptor)};
-}
 
-QueryBuilder::ptr PrepareCells(const SegmentView& segment,
-                               const PrepareContext& ctx,
-                               std::span<const std::string> geo_terms,
-                               const TermReader* reader) {
-  SDB_ASSERT(!geo_terms.empty());
+  std::vector<List> lists;
+  uint64_t certain_rows = 0;
+  bool are_joined = false;
+};
 
-  std::vector<std::string_view> sorted_terms(geo_terms.begin(),
-                                             geo_terms.end());
-  absl::c_sort(sorted_terms);
-  SDB_ASSERT(std::unique(sorted_terms.begin(), sorted_terms.end()) ==
-             sorted_terms.end());
+struct FoundRows {
+  QueryBuilder::ptr all;
+  QueryBuilder::ptr doubtful;
+  std::optional<uint64_t> certain;
+  double cost_to_open = 0;
+  bool are_marked = false;
+};
 
+FoundRows FindRows(const SegmentView& segment, const PrepareContext& ctx,
+                   const GeoFilterOptions& options, const TermReader* reader) {
   if (!reader) {
-    return QueryBuilder::Empty();
+    return {.all = QueryBuilder::Empty()};
   }
-  auto terms = reader->iterator();
-  if (!terms) [[unlikely]] {
-    return QueryBuilder::Empty();
-  }
-
-  auto query =
-    std::make_unique<MultiTermQuery>(segment, kNoBoost, ScoreMergeType::Noop);
-  auto& state = query->State();
-  state.Prepare(reader);
-  for (const auto term : sorted_terms) {
-    if (!terms->seek(ViewCast<byte_type>(term))) {
-      continue;
-    }
-    state.Push(terms->cookie(), kNoBoost);
-  }
-
-  PrepareContext cells = ctx;
-  cells.needs_terms = ctx.KeepsTerms();
-  cells.collector = nullptr;
-  return MultiTermQuery::Finish(std::move(query), cells);
-}
-
-QueryBuilder::ptr MakeQuery(const SegmentView& segment,
-                            const PrepareContext& ctx, const TermReader* reader,
-                            score_t boost, const GeoFilterOptionsBase& options,
-                            const GeoPlan& plan) {
-  if (plan.kind != GeoPlan::Kind::Cells) {
-    return QueryBuilder::Empty();
-  }
-  auto cells = PrepareCells(segment, ctx, plan.terms, reader);
-  if (!cells || cells->Kind() == QueryKind::Empty) {
-    return QueryBuilder::Empty();
-  }
-  const auto store_field_id = options.store_field_id;
-  if (!field_limits::valid(store_field_id)) {
+  const auto begin = [&] {
     auto query =
-      std::make_unique<ApproxQuery>(segment, std::move(cells), boost);
-    query->SetStats(ctx.Record());
+      std::make_unique<MultiTermQuery>(segment, kNoBoost, ScoreMergeType::Noop);
+    query->State().Prepare(reader);
     return query;
-  }
-  if (!segment.Column(store_field_id)) {
-    return QueryBuilder::Empty();
-  }
-  return std::visit(
-    [&]<typename Parser, typename Acceptor>(
-      Parser&& parser, const Acceptor& acceptor) -> QueryBuilder::ptr {
-      auto query = std::make_unique<GeoQuery<Parser, Acceptor>>(
-        segment, std::move(cells), store_field_id, std::move(parser),
-        Acceptor{acceptor}, boost);
-      query->SetStats(ctx.Record());
-      return query;
-    },
-    ParserOf(options), plan.acceptor);
-}
-
-std::pair<S2Cap, bool> GetBound(BoundType type, S2Point origin,
-                                double distance) {
-  if (BoundType::Unbounded == type) {
-    return {S2Cap::Full(), true};
-  }
-
-  return {(0. == distance ? FromPoint(origin) : FromPoint(origin, distance)),
-          BoundType::Inclusive == type};
-}
-
-BooleanFilter ExcludeCentre(const GeoDistanceFilter& filter) {
-  BooleanFilter root;
-  auto excl = std::make_unique<GeoDistanceFilter>();
-  *excl->mutable_field_id() = filter.field_id();
-  *excl->mutable_dict() = filter.dict();
-  auto& opts = *excl->mutable_options();
-  opts = filter.options();
-  opts.plan.reset();
-  opts.range.min = 0;
-  opts.range.min_type = BoundType::Inclusive;
-  opts.range.max = 0;
-  opts.range.max_type = BoundType::Inclusive;
-  root.Add(std::move(excl), Occur::MustNot);
-  root.Add(std::make_unique<All>(), Occur::Must);
-  return root;
-}
-
-GeoPlan PlanOpenInterval(const GeoDistanceFilterOptions& options,
-                         bool greater) {
-  const auto& range = options.range;
-  const auto& origin = options.origin;
-
-  const auto [dist, type] =
-    greater ? std::forward_as_tuple(range.min, range.min_type)
-            : std::forward_as_tuple(range.max, range.max_type);
-
-  S2Cap bound;
-
-  bool incl = false;
-
-  if (dist < 0.) {
-    bound = greater ? S2Cap::Full() : S2Cap::Empty();
-  } else if (0. == dist) {
-    switch (type) {
-      case BoundType::Unbounded:
-        SDB_ASSERT(false);
-        break;
-      case BoundType::Inclusive:
-        bound = greater ? S2Cap::Full() : FromPoint(origin);
-
-        if (!bound.is_valid()) {
-          return {};
-        }
-
-        incl = true;
-        break;
-      case BoundType::Exclusive:
-        if (greater) {
-          return {.kind = GeoPlan::Kind::AllButCentre};
-        }
-        bound = S2Cap::Empty();
-        break;
-    }
+  };
+  constexpr uint64_t kWorthKnowing = 1024;
+  constexpr uint32_t kTinyList = 2;
+  constexpr double kCostOfList = 32;
+  constexpr double kCostOfScattered = 16;
+  constexpr double kCostOfFound = 1.0 / 16;
+  const auto scattered = kCostOfScattered * ctx.passing_share;
+  const bool points_only = HoldsOnlyPoints(segment, options.store_field_id);
+  const geo::SearchedRows rows{
+    .points_only = points_only,
+    .roughly = ctx.roughly,
+    .match_inside = options.match_inside && scattered >= kCostOfFound &&
+                    (!options.is_checked_later || ctx.doubtful),
+    .corners = CornersPerShape(segment, options.store_field_id),
+    .share_to_check = std::min(
+      {kCostOfScattered * ctx.most_docs / static_cast<double>(segment.Docs()),
+       kCostOfFound + scattered, 1.0}),
+    .least_inside =
+      std::max<uint64_t>(segment.Docs(), reader->size()) / kWorthKnowing};
+  struct Reader {
+    std::unique_ptr<geo::CellRegion> region;
+    CellLists lists;
+  };
+  const auto open = [&] {
+    return std::make_unique<Reader>(options.cells->Open(points_only),
+                                    CellLists{*reader});
+  };
+  auto first = open();
+  const auto count_rows = [](Reader& own) {
+    return [&lists = own.lists](const geo::NumberRange& range) {
+      return lists.EstimateRows(range);
+    };
+  };
+  auto cover = options.cells->Cover(*first->region, rows, count_rows(*first));
+  const size_t threads = ctx.client ? ctx.workers : 1;
+  constexpr size_t kLeastAlone = 8;
+  constexpr size_t kPartsPerThread = 4;
+  constexpr uint64_t kWorkPerThread = 64;
+  cover.Refine(
+    *first->region, count_rows(*first),
+    threads > 1 ? std::max(kLeastAlone, threads) : geo::CellCover::kMostSplits);
+  const auto searchers =
+    threads > 1 ? std::min<size_t>(threads, cover.WorkLeft() / kWorkPerThread)
+                : 1;
+  std::vector<geo::CellCover> parts;
+  if (searchers > 1) {
+    parts = std::move(cover).Divide(kPartsPerThread * searchers);
   } else {
-    std::tie(bound, incl) = GetBound(type, origin, dist);
-
-    if (!bound.is_valid()) {
-      return {};
+    parts.push_back(std::move(cover));
+  }
+  const auto effort = first->region->EffortFor(rows);
+  const auto docs_per_part =
+    static_cast<double>(segment.Docs()) / static_cast<double>(parts.size());
+  std::vector<std::unique_ptr<Reader>> readers(parts.size());
+  readers.front() = std::move(first);
+  std::vector<FoundLists> found(parts.size());
+  const auto read = [&](size_t part, size_t worker) {
+    auto& own = readers[worker];
+    if (!own) {
+      own = open();
     }
-
-    if (greater) {
-      bound = bound.Complement();
+    auto& cells = parts[part];
+    cells.Refine(*own->region, count_rows(*own));
+    constexpr double kDocsPerKey = 32;
+    const bool by_key =
+      effort.decides_keys && kDocsPerKey * cells.UnsureRows() <= docs_per_part;
+    const auto reach = cells.Reach();
+    found[part].Read(
+      std::move(cells).Take(by_key), reach, own->lists, *own->region,
+      effort.joins_ends && !by_key ? RangeEnd::Joined : RangeEnd::Exact, by_key,
+      rows.match_inside);
+  };
+  if (parts.size() == 1) {
+    read(0, 0);
+  } else {
+    auto workers = QueryWorkers(*ctx.client);
+    workers.width = std::min(workers.width, searchers);
+    ParallelFor(workers, parts.size(), read);
+  }
+  auto all = begin();
+  size_t lists = 0;
+  uint64_t certain_rows = 0;
+  for (const auto& part : found) {
+    lists += part.lists.size();
+    certain_rows += part.certain_rows;
+  }
+  auto doubtful = certain_rows != 0 ? begin() : nullptr;
+  all->State().Terms().reserve(lists);
+  if (doubtful) {
+    doubtful->State().Terms().reserve(lists);
+  }
+  size_t lists_to_open = 0;
+  const auto take = [&](const PostingMeta& posting, bool are_inside) {
+    if (!doubtful || are_inside) {
+      all->State().Push(posting, kNoBoost);
+      return;
+    }
+    all->State().PushMarked(posting, kNoBoost);
+    doubtful->State().Push(posting, kNoBoost);
+    lists_to_open += posting.docs_count > kTinyList;
+  };
+  for (const auto mark : options.marks) {
+    readers.front()->lists.ReadMarked(mark, take);
+  }
+  bool some_apart = false;
+  if (doubtful && !points_only) {
+    readers.front()->lists.ReadMarked(
+      geo::StoredCells::Mark::Apart, [&](const PostingMeta& posting, bool) {
+        doubtful->State().Push(posting, kNoBoost);
+        ++lists_to_open;
+        some_apart = true;
+      });
+  }
+  bool are_joined = false;
+  for (const auto& part : found) {
+    are_joined |= part.are_joined;
+    for (const auto& [posting, are_inside] : part.lists) {
+      take(posting, are_inside);
     }
   }
-
-  SDB_ASSERT(bound.is_valid());
-
-  if (bound.is_full()) {
-    return {.kind = GeoPlan::Kind::All};
-  }
-
-  if (bound.is_empty()) {
-    return {};
-  }
-
-  auto terms =
-    irs::geo_terms::QueryTerms(options.options, bound, options.prefix);
-  if (incl) {
-    return Cells(std::move(terms), GeoDistanceAcceptor<true>{bound});
-  }
-  return Cells(std::move(terms), GeoDistanceAcceptor<false>{bound});
-}
-
-GeoPlan PlanInterval(const GeoDistanceFilterOptions& options) {
-  const auto& range = options.range;
-  SDB_ASSERT(BoundType::Unbounded != range.min_type);
-  SDB_ASSERT(BoundType::Unbounded != range.max_type);
-
-  if (range.max < 0.) {
-    return {};
-  } else if (range.min < 0.) {
-    return PlanOpenInterval(options, false);
-  }
-
-  const bool min_incl = range.min_type == BoundType::Inclusive;
-  const bool max_incl = range.max_type == BoundType::Inclusive;
-
-  if (math::ApproxEquals(range.min, range.max)) {
-    if (!min_incl || !max_incl) {
-      return {};
+  PrepareContext of_cells = ctx;
+  of_cells.needs_terms = ctx.KeepsTerms();
+  of_cells.collector = nullptr;
+  const auto finish = [&](std::unique_ptr<MultiTermQuery> query,
+                          bool prefetches) {
+    if (are_joined) {
+      query->State().MarkRangePostings();
     }
-  } else if (range.min > range.max) {
-    return {};
-  }
-
-  const auto& origin = options.origin;
-
-  if (0. == range.max && 0. == range.min) {
-    SDB_ASSERT(min_incl);
-    SDB_ASSERT(max_incl);
-
-    return Cells(
-      irs::geo_terms::QueryTerms(options.options, origin, options.prefix),
-      GeoDistanceAcceptor<false>{FromPoint(origin)});
-  }
-
-  auto min_bound = FromPoint(origin, range.min);
-  auto max_bound = FromPoint(origin, range.max);
-
-  if (!min_bound.is_valid() || !max_bound.is_valid()) {
-    return {};
-  }
-
-  S2RegionCoverer coverer(options.options);
-
-  SDB_ASSERT(!min_bound.is_empty());
-  SDB_ASSERT(!max_bound.is_empty());
-
-  const auto ring = coverer.GetCovering(max_bound).Difference(
-    coverer.GetInteriorCovering(min_bound));
-  auto terms =
-    irs::geo_terms::QueryTerms(options.options, ring, options.prefix);
-
-  return Resolve(min_incl, [&]<bool MinIncl> {
-    return Resolve(max_incl, [&]<bool MaxIncl> {
-      return Cells(std::move(terms), GeoDistanceRangeAcceptor<MinIncl, MaxIncl>{
-                                       min_bound, max_bound});
-    });
-  });
-}
-
-GeoPlan PlanShape(const GeoFilterOptions& options) {
-  const auto& shape = options.shape;
-  if (shape.empty()) {
-    return {};
-  }
-  auto terms =
-    shape.type() == ShapeContainer::Type::S2Point
-      ? irs::geo_terms::QueryTerms(
-          options.options,
-          irs::utils::downCast<S2PointRegion>(*shape.region()).point(),
-          options.prefix)
-      : irs::geo_terms::QueryTerms(options.options, *shape.region(), {});
-  switch (options.type) {
-    case GeoFilterType::Intersects:
-      return Cells(std::move(terms), GeoIntersectsAcceptor{&shape});
-    case GeoFilterType::Contains:
-      return Cells(std::move(terms), GeoContainsAcceptor{&shape});
-    case GeoFilterType::IsContained:
-      return Cells(std::move(terms), GeoIsContainedAcceptor{&shape});
-  }
-  SDB_ASSERT(false);
-  return {};
-}
-
-GeoPlan PlanDistance(const GeoDistanceFilterOptions& options) {
-  const auto& range = options.range;
-  const auto lower_bound = BoundType::Unbounded != range.min_type;
-  const auto upper_bound = BoundType::Unbounded != range.max_type;
-  if (!lower_bound && !upper_bound) {
-    return {.kind = GeoPlan::Kind::All};
-  }
-  if (lower_bound && upper_bound) {
-    return PlanInterval(options);
-  }
-  return PlanOpenInterval(options, lower_bound);
+    return MultiTermQuery::Finish(std::move(query), of_cells, prefetches);
+  };
+  const bool are_marked = doubtful && !some_apart;
+  const bool are_counted =
+    reader->single_valued && segment.LiveDocs() == segment.Docs();
+  return {.all = finish(std::move(all), /*prefetches=*/true),
+          .doubtful = doubtful
+                        ? finish(std::move(doubtful), /*prefetches=*/false)
+                        : nullptr,
+          .certain = are_counted ? std::optional{certain_rows} : std::nullopt,
+          .cost_to_open = kCostOfList * static_cast<double>(lists_to_open),
+          .are_marked = are_marked};
 }
 
 }  // namespace
 
-GeoParser ParserOf(const GeoFilterOptionsBase& options) {
-  switch (options.stored) {
-    case StoredType::Source:
-      if (options.source_is_wkb) {
-        return GeoParser{std::in_place_type<SourceWkbParser>};
-      }
-      if (options.source_is_point) {
-        return GeoParser{std::in_place_type<SourcePointParser>,
-                         options.point_latitude, options.point_longitude};
-      }
-      return GeoParser{std::in_place_type<SourceJsonParser>};
-    case StoredType::S2Region:
-      return GeoParser{std::in_place_type<S2ShapeParser>};
-    case StoredType::S2Point:
-    case StoredType::S2Centroid:
-      return GeoParser{std::in_place_type<S2PointParser>};
+uint64_t CellLists::EstimateRows(const geo::NumberRange& range) {
+  constexpr uint64_t kBetweenCells = 1;
+  const auto start = range.first == _next + kBetweenCells ? _next : range.first;
+  _next = range.last + 1;
+  return _rows_per_term * _terms->TermsBetween(PlaceOf(start), PlaceOf(_next));
+}
+
+TermEstimator::Place CellLists::PlaceOf(uint64_t number) {
+  SDB_ASSERT(number != 0);
+  auto& known = _known[absl::HashOf(number) % _known.size()];
+  if (known.number != number) {
+    NumberTerm term;
+    known = {.number = number, .place = _terms->Find(TermOf(number, term))};
   }
-  SDB_ASSERT(false);
-  return {};
+  return known.place;
 }
 
-std::shared_ptr<const GeoPlan> PlanGeo(const GeoFilterOptions& options) {
-  return options.plan ? options.plan
-                      : std::make_shared<const GeoPlan>(PlanShape(options));
+void CellLists::ReadMarked(geo::StoredCells::Mark mark, Take take) const {
+  NumberTerm term;
+  if (const auto posting =
+        _numbers.Lookup(TermOf(geo::StoredCells::NumberOf(mark), term));
+      posting.docs_count != 0) {
+    take(posting, /*are_inside=*/false);
+  }
 }
 
-std::shared_ptr<const GeoPlan> PlanGeo(
-  const GeoDistanceFilterOptions& options) {
-  return options.plan ? options.plan
-                      : std::make_shared<const GeoPlan>(PlanDistance(options));
+void CellLists::ReadKeys(const geo::NumberRange& range, OnKeys on_keys) {
+  NumberTerm first;
+  NumberTerm after;
+  ReadKeys(TermOf(range.first, first), TermOf(range.last + 1, after), on_keys);
+}
+
+void CellLists::ReadKeys(bytes_view from, bytes_view to, OnKeys on_keys) {
+  if (!_one_by_one) {
+    _one_by_one = _numbers.iterator();
+  }
+  auto& terms = *_one_by_one;
+  size_t count = 0;
+  for (bool found = terms.seek_ge(from) != SeekResult::End;
+       found && (to.empty() || terms.value() < to); found = terms.next()) {
+    const S2CellId key{NumberOf(terms.value())};
+    if (!key.is_valid()) {
+      break;
+    }
+    _keys[count] = key;
+    _postings[count] = terms.cookie();
+    if (++count == kKeysAtOnce) {
+      on_keys(_keys, _postings);
+      count = 0;
+    }
+  }
+  if (count != 0) {
+    on_keys(std::span{_keys}.first(count), std::span{_postings}.first(count));
+  }
+}
+
+bool CellLists::Read(const geo::FoundCells& cells,
+                     const geo::NumberRange& reach, const RangeEnds& ends,
+                     bool by_key, Locate locate, Take take) {
+  const geo::NumberRange range{std::max(cells.numbers.first, _joined_to),
+                               cells.numbers.last};
+  if (range.first > range.last) {
+    return false;
+  }
+  const auto take_at = [&](geo::CellPlace place, S2CellId key,
+                           const PostingMeta& posting) {
+    if (place == geo::CellPlace::Outside) {
+      return;
+    }
+    const bool is_inside = place == geo::CellPlace::Inside;
+    if (is_inside) {
+      _certain_to = key.id() + 1;
+    }
+    take(posting, is_inside);
+  };
+  const auto take_keys = [&](std::span<const S2CellId> keys,
+                             std::span<const PostingMeta> postings) {
+    std::array<geo::CellPlace, kKeysAtOnce> places;
+    if (!cells.are_inside) {
+      locate(keys, places.data());
+    }
+    for (size_t at = 0; at != keys.size(); ++at) {
+      take_at(cells.are_inside ? geo::CellPlace::Inside : places[at], keys[at],
+              postings[at]);
+    }
+  };
+  const auto take_key = [&](bytes_view term, const PostingMeta& posting) {
+    const S2CellId key{NumberOf(term)};
+    if (!key.is_valid()) {
+      return true;
+    }
+    auto place = geo::CellPlace::Inside;
+    if (!cells.are_inside) {
+      locate({&key, 1}, &place);
+    }
+    take_at(place, key, posting);
+    return true;
+  };
+  NumberTerm first;
+  const auto from = TermOf(range.first, first);
+  if (range.first == range.last) {
+    if (const auto posting = _numbers.Lookup(from); posting.docs_count != 0) {
+      take_key(from, posting);
+    }
+    return false;
+  }
+  std::optional<uint64_t> expected;
+  const auto holds_crowd = [&](bytes_view start, bytes_view end,
+                               uint64_t rows) {
+    constexpr uint64_t kMany = 1024;
+    constexpr uint64_t kPartOfRange = 4;
+    constexpr uint64_t kTooManyPerTerm = 8;
+    if (rows <= kMany) {
+      return false;
+    }
+    if (!expected) {
+      expected = EstimateRows(range);
+    }
+    return rows > *expected / kPartOfRange &&
+           rows > kTooManyPerTerm * _rows_per_term *
+                    _terms->TermsBetween(
+                      _terms->Find(start),
+                      end.empty() ? _terms->End() : _terms->Find(end));
+  };
+  NumberTerm after;
+  const auto to = TermOf(range.last + 1, after);
+  constexpr uint64_t kJoinedAtLeast = 64;
+  if (!cells.are_inside && (by_key || cells.rows < kJoinedAtLeast) &&
+      ends.from == RangeEnd::Exact && ends.to == RangeEnd::Exact) {
+    ReadKeys(from, to, take_keys);
+    return false;
+  }
+  return _numbers.CoverRange(
+    from, to, ends, take_key,
+    [&](bytes_view start, bytes_view end, const PostingMeta& posting) {
+      const uint64_t begins = NumberOf(start);
+      const uint64_t goes_to =
+        end.empty() ? std::numeric_limits<uint64_t>::max() : NumberOf(end);
+      if (cells.are_inside && range.first <= begins &&
+          goes_to <= range.last + 1) {
+        _certain_to = goes_to;
+        take(posting, /*are_inside=*/true);
+        return true;
+      }
+      const bool is_alone = std::max(_certain_to, reach.first) <= begins &&
+                            goes_to - 1 <= reach.last;
+      if (!is_alone || holds_crowd(start, end, posting.docs_count)) {
+        ReadKeys(std::max(start, from), end.empty() ? to : std::min(end, to),
+                 take_keys);
+        return true;
+      }
+      _joined_to = goes_to;
+      take(posting, /*are_inside=*/false);
+      return true;
+    });
 }
 
 QueryBuilder::ptr GeoFilter::PrepareSegment(const SegmentView& segment,
                                             const PrepareContext& ctx) const {
-  return MakeQuery(segment, ctx, segment.Field(field_id(), dict()),
-                   ctx.boost * GetBoost(), options(), *PlanGeo(options()));
-}
-
-QueryBuilder::ptr GeoDistanceFilter::PrepareSegment(
-  const SegmentView& segment, const PrepareContext& ctx) const {
-  auto sub_ctx = ctx;
-  sub_ctx.Boost(GetBoost());
-  const auto plan = PlanGeo(options());
-  switch (plan->kind) {
-    case GeoPlan::Kind::All:
-      return MatchAll(segment, sub_ctx);
-    case GeoPlan::Kind::AllButCentre:
-      return ExcludeCentre(*this).PrepareSegment(segment, sub_ctx);
-    case GeoPlan::Kind::Empty:
-    case GeoPlan::Kind::Cells:
-      return MakeQuery(segment, sub_ctx, segment.Field(field_id(), dict()),
-                       sub_ctx.boost, options(), *plan);
+  const auto& own = options();
+  auto [all, doubtful, certain, cost_to_open, are_marked] =
+    own.ChecksEveryRow() || (own.cells->ReadsLonLat() &&
+                             !HoldsOnlyLonLat(segment, own.store_field_id))
+      ? FoundRows{.all = irs::All{}.PrepareSegment(segment, ctx)}
+      : FindRows(segment, ctx, own, segment.Field(field_id(), dict()));
+  if (!all || all->Kind() == QueryKind::Empty) {
+    return QueryBuilder::Empty();
   }
-  SDB_ASSERT(false);
-  return QueryBuilder::Empty();
+  constexpr double kCostOfCorner = 16;
+  constexpr double kCostOfPoint = 64;
+  constexpr double kCostOfShape = 1024;
+  constexpr double kLargerInDoubt = 3;
+  const auto corners = CornersPerShape(segment, own.store_field_id);
+  DoubtfulDocs unsure{
+    .filter = this,
+    .found = nullptr,
+    .docs = std::move(doubtful),
+    .certain = certain,
+    .marked_in = are_marked ? all.get() : nullptr,
+    .cost_to_open = cost_to_open,
+    .cost_of_fetch = corners > 1 ? kCostOfShape : kCostOfPoint,
+    .cost_of_check =
+      kCostOfCorner * (corners > 1 ? kLargerInDoubt * corners : 1),
+  };
+  const auto boost = ctx.boost * GetBoost();
+  if (own.is_checked_later) {
+    auto query = std::make_unique<ApproxQuery>(segment, std::move(all), boost);
+    query->SetStats(ctx.Record());
+    if (ctx.doubtful) {
+      unsure.found = query.get();
+      ctx.doubtful->push_back(std::move(unsure));
+    }
+    return query;
+  }
+  SDB_ASSERT(own.check);
+  auto query =
+    std::make_unique<GeoQuery>(segment, std::move(all), std::move(unsure),
+                               own.store_field_id, own.check, boost);
+  query->SetStats(ctx.Record());
+  return query;
 }
 
-namespace detail {
-
-template<typename Family, typename Parser, typename Acceptor, typename Ctx>
-Family::Result MakeQuery(const GeoQuery<Parser, Acceptor>& query,
-                         const Ctx& ctx) {
-  return MakeKind<Family, GeoKind>(query, ctx);
-}
-
-}  // namespace detail
 }  // namespace irs

@@ -10,6 +10,7 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 
 * [Abseil](https://abseil.io): `third_party/abseil-cpp/LICENSE`
 * [Apache Parquet](https://parquet.apache.org): `third_party/parquet/LICENSE`
+* [Esri projection engine definitions](https://github.com/Esri/projection-engine-db-doc): `resources/licenses/esri/LICENSE`
 * [Google Benchmark](https://github.com/google/benchmark): `third_party/benchmark/LICENSE`
 * [ipnsort](https://github.com/Voultapher/sort-research-rs): `resources/licenses/ipnsort/LICENSE`
 * [IResearch](https://github.com/iresearch-toolkit/iresearch): `iresearch/LICENSE`
@@ -47,6 +48,7 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 ### BSD-3-Clause
 
 * [GoogleTest](https://github.com/google/googletest): `third_party/googletest/LICENSE`
+* [JTS Topology Suite](https://github.com/locationtech/jts): `resources/licenses/jts/LICENSE`
 * [LAPACK](https://www.netlib.org/lapack): `third_party/OpenBLAS/lapack-netlib/LICENSE`
 * [OpenBLAS](https://www.openblas.net): `third_party/OpenBLAS/LICENSE`
 * [RE2](https://github.com/google/re2): `third_party/re2/LICENSE`
@@ -64,6 +66,10 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 ### LGPL-2.1-or-later
 
 * [GNU C Library](https://www.gnu.org/software/libc): `resources/licenses/glibc/COPYING.LESSERv2`, `resources/licenses/glibc/COPYINGv2`, `resources/licenses/glibc/LICENSES`
+
+### LicenseRef-EPSG-Terms-of-Use
+
+* [EPSG Geodetic Parameter Dataset](https://epsg.org): `resources/licenses/epsg/TERMS`
 
 ### LicenseRef-TPC-EULA
 
@@ -87,10 +93,11 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [duckdb-spatial](https://github.com/duckdb/duckdb-spatial): `resources/licenses/duckdb-spatial/LICENSE`
 * [fmt](https://fmt.dev): `third_party/fmt/LICENSE`
 * [FSST](https://github.com/cwida/fsst): `resources/licenses/fsst/LICENSE`
-* [GeographicLib](https://geographiclib.sourceforge.io): `third_party/geographiclib-c/LICENSE.txt`
+* [GeographicLib](https://geographiclib.sourceforge.io): `resources/licenses/geographiclib/LICENSE`
 * [libxml2](https://gitlab.gnome.org/GNOME/libxml2): `third_party/libxml2/Copyright`
 * [llhttp](https://github.com/nodejs/llhttp): `third_party/llhttp/LICENSE`
 * [magic_enum](https://github.com/Neargye/magic_enum): `third_party/magic_enum/LICENSE`
+* [PROJ](https://proj.org): `resources/licenses/proj/LICENSE`
 * [YACLib](https://github.com/YACLib/YACLib): `third_party/yaclib/LICENSE`
 
 ### PostgreSQL

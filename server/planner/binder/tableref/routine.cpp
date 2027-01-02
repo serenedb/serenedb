@@ -176,9 +176,9 @@ Identifier NameByAlias(const FunctionDefinition& function,
                        const TableFunctionRef& ref, ColumnNames& names) {
   const bool is_named = absl::c_any_of(
     function.result, [](const auto& column) { return !column.name.empty(); });
-  if (function.type == FunctionDefinition::Type::TableMacro || is_named ||
-      ref.alias.empty() || !ref.column_name_alias.empty() ||
-      names.bound.empty()) {
+  if (function.type == FunctionDefinition::Type::TableMacro ||
+      function.returns_record || is_named || ref.alias.empty() ||
+      !ref.column_name_alias.empty() || names.bound.empty()) {
     return {};
   }
   return names.RenameFirst(ref.alias);
@@ -267,10 +267,13 @@ UnfoldedQuery Binder::UnfoldRoutine(TableFunctionRef& ref,
       return !IsMacro(definition) && !definition.returns_set &&
              binder.HasSetReturningFunction(*value);
     }();
-    if (definition.result.size() > 1) {
+    if (definition.result.size() > 1 || definition.returns_record) {
       auto fields = std::make_unique<StarExpression>();
-      fields->ExpressionMutable() = std::make_unique<CastExpression>(
-        ResultTypeOf(definition), std::move(value));
+      fields->ExpressionMutable() =
+        definition.returns_record
+          ? std::move(value)
+          : std::make_unique<CastExpression>(ResultTypeOf(definition),
+                                             std::move(value));
       value = std::move(fields);
     } else {
       if (body.from_query) {

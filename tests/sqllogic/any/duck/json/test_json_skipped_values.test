@@ -8,6 +8,9 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+statement ok
+CREATE MACRO wkt(shape) AS regexp_replace(regexp_replace(ST_AsText(shape), '(\w)\(', '\1 (', 'g'), ',(\S)', ', \1', 'g');
+
 query
 SELECT v, from_json('{"v": ' || v || ', "w": 1}', '{"w": "INTEGER"}'), from_json_strict('{"v": ' || v || ', "w": 1}', '{"w": "INTEGER"}'), from_json('{"o": {"v": ' || v || ', "w": 1}, "d": 1.10}', '{"o": {"w": "INTEGER"}, "d": "DECIMAL(5,2)"}') FROM (VALUES ('NaN'), ('nan'), ('Infinity'), ('-Infinity'), ('-inf'), ('1e999'), ('-1e999'), ('[1, NaN]'), ('{"a": {"b": [-Infinity]}}'), ('[1e999, {"a": NaN}]'), ('[1, NaN,]')) t(v);
 ----
@@ -60,7 +63,7 @@ statement ok
 COPY (SELECT line FROM (VALUES (1, '{"type":"Feature","geometry":{"type":"Point","coordinates":[1,2]},"properties":{"name":"a"}}'), (2, '{"type":"Feature","geometry":{"type":"Point","coordinates":[3,4]},"properties":NaN}'), (3, '{"type":"Feature","geometry":{"type":"Point","coordinates":[5,6]},"properties":[Infinity]}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/skipped_properties.geojsonl' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
 query
-SELECT name, geometry::VARCHAR FROM read_json('${__TEST_DIR__}/skipped_properties.geojsonl', sample_size = 1, ignore_errors = true) ORDER BY 2;
+SELECT name, wkt(geometry) FROM read_json('${__TEST_DIR__}/skipped_properties.geojsonl', sample_size = 1, ignore_errors = true) ORDER BY 2;
 ----
 a	POINT (1 2)
 NULL	POINT (3 4)

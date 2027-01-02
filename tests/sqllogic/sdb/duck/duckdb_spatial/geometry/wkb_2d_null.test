@@ -1,12 +1,6 @@
-show-column-names false
-control comparemode duckdb
-
-onlyif duckdb
-statement ok
-LOAD spatial
-
 statement ok
 CREATE TABLE blobs (id INTEGER, b BLOB);
+
 
 statement ok
 INSERT INTO blobs VALUES
@@ -16,25 +10,33 @@ INSERT INTO blobs VALUES
     (4, NULL),
     (5, unhex('0103000000010000000400000000000000000000000000000000000000000000000000004000000000000000000000000000000040000000000000004000000000000000000000000000000000'));
 
-query
-SELECT ST_Point2DFromWKB(b)::VARCHAR FROM blobs WHERE id IN (1, 2) ORDER BY id;
-----
-POINT (1 2)
-NULL
 
 query
-SELECT ST_LineString2DFromWKB(b)::VARCHAR FROM blobs WHERE id IN (3, 4) ORDER BY id;
+SELECT ST_AsText(ST_PointFromWKB(b)) AS point FROM blobs WHERE id IN (1, 2) ORDER BY id;
 ----
-LINESTRING (1 1, 2 2)
+point
+POINT(1 2)
 NULL
 
-query
-SELECT ST_Polygon2DFromWKB(b)::VARCHAR FROM blobs WHERE id IN (4, 5) ORDER BY id;
-----
-NULL
-POLYGON ((0 0, 2 0, 2 2, 0 0))
 
 query
-SELECT ST_Point2DFromWKB(NULL::BLOB)::VARCHAR;
+SELECT ST_AsText(ST_LineFromWKB(b)) AS line FROM blobs WHERE id IN (3, 4) ORDER BY id;
 ----
+line
+LINESTRING(1 1,2 2)
+NULL
+
+
+query
+SELECT ST_AsText(ST_PolygonFromWKB(b)) AS polygon FROM blobs WHERE id IN (4, 5) ORDER BY id;
+----
+polygon
+NULL
+POLYGON((0 0,2 0,2 2,0 0))
+
+
+query
+SELECT ST_AsText(ST_PointFromWKB(NULL::BLOB)) AS point;
+----
+point
 NULL

@@ -26,7 +26,6 @@
 #include "iresearch/analysis/dict/stopword_set.hpp"
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/analysis/tokenizers/sparse_ngram.hpp"
 #include "iresearch/analysis/tokenizers/union.hpp"
 #include "iresearch/analysis/tokenizers/wildcard.hpp"
@@ -117,9 +116,6 @@ void Features::Validate(std::string_view type) const {
     if (type == irs::analysis::WildcardTokenizer::type_name()) {
       return irs::IndexFeatures::Freq | irs::IndexFeatures::Pos;
     }
-    if (IsGeoTokenizer(type)) {
-      return irs::IndexFeatures::None;
-    }
     if (type == irs::analysis::UnionTokenizer::type_name()) {
       // Union does not expose OffsAttr; interleaving tokens from independent
       // sub-tokenizers over the same input breaks the monotonic offset
@@ -146,19 +142,8 @@ void Features::Validate(std::string_view type) const {
                     ERR_MSG("Unsupported index features are specified: ",
                             absl::StrJoin(unsupported.Names(), ", ")),
                     ERR_HINT(type, " supports ",
-                             supported.Names().empty()
-                               ? "no index features"
-                               : absl::StrJoin(supported.Names(), ", "),
-                             "."));
+                             absl::StrJoin(supported.Names(), ", "), "."));
   }
-}
-
-bool IsGeoTokenizer(std::string_view type) noexcept {
-  static const irs::containers::FlatHashSet<std::string_view> kGeoTokenizers = {
-    irs::analysis::GeoJsonTokenizer::type_name(),
-    irs::analysis::GeoPointTokenizer::type_name(),
-  };
-  return kGeoTokenizers.contains(type);
 }
 
 std::string PackOptions(const irs::analysis::BoundTokenizerOptions& bound) {

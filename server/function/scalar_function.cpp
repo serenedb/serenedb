@@ -181,8 +181,9 @@ void BoundScalarFunction::SetDefinition(
 }
 
 bool BoundScalarFunction::operator==(const BoundScalarFunction& other) const {
-  return name == other.name && callbacks == other.callbacks &&
-         properties == other.properties && HasSameCall(other);
+  return (name == other.name || IsDefinedByCallbacks()) &&
+         callbacks == other.callbacks && properties == other.properties &&
+         HasSameCall(other);
 }
 
 }  // namespace duckdb

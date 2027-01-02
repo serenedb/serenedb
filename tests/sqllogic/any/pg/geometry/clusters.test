@@ -1,0 +1,473 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE TEMP TABLE shapes AS SELECT * FROM (VALUES (1, 'POINT(0 0)'::geometry), (2, 'POINT(1 0)'), (3, 'POINT(2 0)'), (4, 'POINT(10 0)'), (5, 'POINT(10.5 0)'), (6, 'POINT(20 0)'), (7, NULL), (8, 'POINT EMPTY'), (9, 'LINESTRING(2 1, 9 1)'), (10, 'POLYGON((30 0, 31 0, 31 1, 30 0))')) t(id, geom);
+
+
+query
+SELECT id, ST_ClusterDBSCAN(geom, 1, 2) OVER (ORDER BY id) AS two, ST_ClusterDBSCAN(geom, 1, 3) OVER (ORDER BY id) AS three, ST_ClusterDBSCAN(geom, eps => 1.5, minpoints => 2) OVER (ORDER BY id) AS by_name, ST_ClusterDBSCAN(geom, 100, 2) OVER (PARTITION BY id % 2 ORDER BY id) AS by_parity FROM shapes ORDER BY id;
+----
+id	two	three	by_name	by_parity
+1	0	0	0	0
+2	0	0	0	0
+3	0	0	0	0
+4	1	NULL	0	0
+5	1	NULL	0	0
+6	NULL	NULL	NULL	0
+7	NULL	NULL	NULL	NULL
+8	NULL	NULL	NULL	NULL
+9	0	0	0	0
+10	NULL	NULL	NULL	0
+
+
+query
+SELECT id, ST_ClusterDBSCAN(geom, 1, 1) OVER (ORDER BY id) AS every_one, ST_ClusterWithinWin(geom, 1) OVER (ORDER BY id) AS within, ST_ClusterIntersectingWin(geom) OVER (ORDER BY id) AS intersecting FROM shapes WHERE geom IS NOT NULL ORDER BY id;
+----
+id	every_one	within	intersecting
+1	0	0	0
+2	0	0	1
+3	0	0	2
+4	1	1	3
+5	1	1	4
+6	2	2	5
+8	3	3	6
+9	0	0	7
+10	4	4	8
+
+
+# PostGIS leaves out the number of a NULL.
+onlyif postgres
+query
+SELECT id, ST_ClusterWithinWin(geom, 1) OVER (ORDER BY id) AS within FROM shapes ORDER BY id;
+----
+id	within
+1	0
+2	0
+3	0
+4	1
+5	1
+6	2
+7	NULL
+8	4
+9	0
+10	5
+
+
+skipif postgres
+query
+SELECT id, ST_ClusterWithinWin(geom, 1) OVER (ORDER BY id) AS within FROM shapes ORDER BY id;
+----
+id	within
+1	0
+2	0
+3	0
+4	1
+5	1
+6	2
+7	NULL
+8	3
+9	0
+10	4
+
+
+# The frame makes no difference.
+query
+SELECT id, ST_ClusterDBSCAN(geom, 1, 2) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS two FROM shapes ORDER BY id;
+----
+id	two
+1	0
+2	0
+3	0
+4	1
+5	1
+6	NULL
+7	NULL
+8	NULL
+9	0
+10	NULL
+
+
+# A point near two clusters belongs to one of them.
+query
+SELECT x, ST_ClusterDBSCAN(ST_MakePoint(x, 0), 1, 3) OVER (ORDER BY x) AS cluster FROM unnest(ARRAY[0, 0.5, 1, 2, 3, 3.5, 4]::float8[]) x ORDER BY x;
+----
+x	cluster
+0	0
+0.5	0
+1	0
+2	0
+3	0
+3.5	0
+4	0
+
+
+onlyif postgres
+statement error
+SELECT ST_ClusterDBSCAN(geom, -1, 2) OVER () FROM shapes;
+----
+db error: ERROR: Tolerance must be a positive number, got -1
+
+
+
+skipif postgres
+statement error
+SELECT ST_ClusterDBSCAN(geom, -1, 2) OVER () FROM shapes;
+----
+db error: ERROR: Tolerance cannot be less than zero
+
+
+
+onlyif postgres
+statement error
+SELECT ST_ClusterDBSCAN(geom, 1, -2) OVER () FROM shapes;
+----
+db error: ERROR: Minpoints must be a positive number, got -2
+
+
+
+skipif postgres
+statement error
+SELECT ST_ClusterDBSCAN(geom, 1, -2) OVER () FROM shapes;
+----
+db error: ERROR: ST_ClusterDBSCAN takes no negative number of geometries, not -2
+
+
+
+# Two far groups of a grid of points, and a line between them that joins them.
+query
+SELECT count(DISTINCT dense) AS dense, count(*) FILTER (WHERE dense IS NULL) AS noise, count(DISTINCT near) AS near, count(DISTINCT joined) AS joined FROM (SELECT ST_ClusterDBSCAN(geom, 1.1, 5) OVER (ORDER BY i, j) AS dense, ST_ClusterWithinWin(geom, 1) OVER (ORDER BY i, j) AS near, ST_ClusterWithinWin(ST_Collect(geom, CASE WHEN i = 0 AND j = 0 THEN 'LINESTRING(0 0, 100 0)'::geometry END), 1) OVER (ORDER BY i, j) AS joined FROM (SELECT i, j, ST_MakePoint(i + 100 * (j / 20), j % 20) AS geom FROM generate_series(0, 19) i, generate_series(0, 39) j) g) c;
+----
+dense	noise	near	joined
+2	8	2	1
+
+
+query
+SELECT ST_AsText(cluster) AS cluster FROM (SELECT unnest(ST_ClusterWithin(geom, 1)) AS cluster FROM (SELECT geom FROM shapes ORDER BY id) s) c;
+----
+cluster
+GEOMETRYCOLLECTION(POINT(0 0),POINT(1 0),POINT(2 0),LINESTRING(2 1,9 1))
+GEOMETRYCOLLECTION(POINT(10 0),POINT(10.5 0))
+GEOMETRYCOLLECTION(POINT(20 0))
+GEOMETRYCOLLECTION(POINT EMPTY)
+GEOMETRYCOLLECTION(POLYGON((30 0,31 0,31 1,30 0)))
+
+
+query
+SELECT ST_AsText(cluster) AS cluster FROM (SELECT unnest(ST_ClusterIntersecting(ARRAY['LINESTRING(0 0, 2 2)', 'LINESTRING(0 2, 2 0)', NULL, 'POINT(5 5)', 'MULTIPOINT(5 5, 9 9)']::geometry[])) AS cluster) c;
+----
+cluster
+GEOMETRYCOLLECTION(LINESTRING(0 0,2 2),LINESTRING(0 2,2 0))
+GEOMETRYCOLLECTION(POINT(5 5),MULTIPOINT((5 5),(9 9)))
+
+
+query
+SELECT ST_ClusterWithin(geom, 1) AS nothing, ST_ClusterIntersecting(geom) AS no_shapes FROM shapes WHERE id = 7;
+----
+nothing	no_shapes
+NULL	NULL
+
+
+query
+SELECT cardinality(ST_ClusterWithin(ARRAY[]::geometry[], 1)) AS of_nothing, ST_SRID((ST_ClusterWithin(ARRAY['SRID=4326;POINT(0 0)'::geometry], 1))[1]) AS srid;
+----
+of_nothing	srid
+NULL	4326
+
+
+onlyif postgres
+statement error
+SELECT ST_ClusterWithin(geom, -1) FROM shapes;
+----
+db error: ERROR: Tolerance must be a positive number.
+
+
+
+skipif postgres
+statement error
+SELECT ST_ClusterWithin(geom, -1) FROM shapes;
+----
+db error: ERROR: Tolerance cannot be less than zero
+
+
+
+# The numbers of the clusters depend on the implementation, their members don't.
+query
+SELECT id, min(id) OVER (PARTITION BY two) AS two, min(id) OVER (PARTITION BY three) AS three, min(id) OVER (PARTITION BY one) AS one, min(id) OVER (PARTITION BY narrow) AS narrow FROM (SELECT id, ST_ClusterKMeans(geom, 2) OVER () AS two, ST_ClusterKMeans(geom, 3) OVER () AS three, ST_ClusterKMeans(geom, k => 1) OVER () AS one, ST_ClusterKMeans(geom, 2, max_radius => 3) OVER () AS narrow FROM shapes WHERE id NOT IN (7, 8)) c ORDER BY id;
+----
+id	two	three	one	narrow
+1	1	1	1	1
+2	1	1	1	1
+3	1	1	1	1
+4	1	4	1	4
+5	1	4	1	4
+6	6	4	1	6
+9	1	1	1	9
+10	6	10	1	10
+
+
+query
+SELECT ST_ClusterKMeans(geom, 2) OVER () AS duplicates FROM (VALUES ('POINT(0 0)'::geometry), ('POINT(0 0)'), ('POINT(0 0)')) t(geom);
+----
+duplicates
+0
+0
+0
+
+
+query
+SELECT ST_ClusterKMeans(geom, 0) OVER () AS zero, ST_ClusterKMeans(geom, NULL) OVER () AS none FROM (VALUES ('POINT(0 0)'::geometry)) t(geom);
+----
+zero	none
+NULL	NULL
+
+
+# PostGIS returns -1 for them.
+onlyif postgres
+query
+SELECT id, ST_ClusterKMeans(geom, 1) OVER () AS cluster FROM shapes WHERE id IN (6, 7, 8) ORDER BY id;
+----
+id	cluster
+6	0
+7	-1
+8	-1
+
+
+skipif postgres
+query
+SELECT id, ST_ClusterKMeans(geom, 1) OVER () AS cluster FROM shapes WHERE id IN (6, 7, 8) ORDER BY id;
+----
+id	cluster
+6	0
+7	NULL
+8	NULL
+
+
+onlyif postgres
+statement error
+SELECT ST_ClusterKMeans(geom, 20) OVER () FROM shapes;
+----
+db error: ERROR: K (20) must be smaller than the number of rows in the group (10)
+
+
+
+skipif postgres
+statement error
+SELECT ST_ClusterKMeans(geom, 20) OVER () FROM shapes;
+----
+db error: ERROR: ST_ClusterKMeans cannot make 20 clusters of 10 rows
+
+
+
+onlyif postgres
+statement error
+SELECT ST_ClusterKMeans(geom, 1) OVER () FROM (VALUES ('POINT M (0 0 0)'::geometry)) t(geom);
+----
+db error: ERROR: lwgeom_cluster_kmeans has an input point geometry with weight in M less or equal to 0
+
+
+
+skipif postgres
+statement error
+SELECT ST_ClusterKMeans(geom, 1) OVER () FROM (VALUES ('POINT M (0 0 0)'::geometry)) t(geom);
+----
+db error: ERROR: ST_ClusterKMeans takes only weights above 0, not 0
+
+
+
+# Each cluster keeps within its radius, and every point is in the cluster of its nearest center.
+query
+SELECT count(*) AS clusters, bool_and(radius <= 25) AS within_radius FROM (SELECT cluster, ST_MaxDistance(ST_Centroid(ST_Collect(geom)), ST_Collect(geom)) AS radius FROM (SELECT geom, ST_ClusterKMeans(geom, 1, 25) OVER () AS cluster FROM (SELECT ST_MakePoint(100 * (n % 4) + n % 7, 100 * (n % 3) + n % 5) AS geom FROM generate_series(1, 500) n) p) c GROUP BY cluster) r;
+----
+clusters	within_radius
+12	t
+
+
+# Points in the same place, and shapes without one.
+query
+SELECT id, ST_ClusterDBSCAN(g, 1.5, 2) OVER (ORDER BY id) AS cluster FROM (VALUES (1, 'POINT(0 0)'::geometry), (2, 'POINT(0 0)'), (3, 'POINT EMPTY'), (4, NULL), (5, 'POINT(1 0)'), (6, 'POINT(2 0)'), (7, 'POINT(9 9)'), (8, 'POINT(9 9)'), (9, 'POINT(20 20)'), (10, 'POINT EMPTY')) t(id, g) ORDER BY id;
+----
+id	cluster
+1	0
+2	0
+3	NULL
+4	NULL
+5	0
+6	0
+7	1
+8	1
+9	NULL
+10	NULL
+
+
+query
+SELECT cluster, count(*) AS points FROM (SELECT ST_ClusterDBSCAN(ST_Point(i % 40, (i / 40) % 25), 1, 3) OVER () AS cluster FROM generate_series(0, 3999) i) s GROUP BY cluster ORDER BY cluster;
+----
+cluster	points
+0	4000
+
+
+query
+SELECT count(DISTINCT cluster) AS clusters, count(*) FILTER (WHERE cluster IS NULL) AS empty FROM (SELECT ST_ClusterDBSCAN(CASE WHEN i % 7 = 0 THEN 'POINT EMPTY'::geometry ELSE ST_Point(10 * (i % 40), (i / 40) % 25) END, 1, 3) OVER () AS cluster FROM generate_series(0, 3999) i) s;
+----
+clusters	empty
+40	572
+
+
+# Lines with heights are grouped by their heights too.
+query
+SELECT id, cluster = first_value(cluster) OVER (ORDER BY id) AS with_the_first FROM (SELECT id, ST_ClusterKMeans(shape, 2) OVER () AS cluster FROM (VALUES (1, 'LINESTRING Z (0 0 0, 2 0 0)'::geometry), (2, 'LINESTRING Z (0 0 100, 2 0 100)'), (3, 'LINESTRING Z (0 1 1, 2 1 1)'), (4, 'LINESTRING Z (0 1 99, 2 1 103)')) AS t (id, shape)) AS clusters ORDER BY id;
+----
+id	with_the_first
+1	t
+2	f
+3	t
+4	f
+
+
+# Lines without vertices are in no cluster, with heights and without.
+query
+SELECT id, coalesce(flat, -1) < 0 AS left_out_of_flat, coalesce(high, -1) < 0 AS left_out_of_high FROM (SELECT id, ST_ClusterKMeans(shape, 2) OVER () AS flat, ST_ClusterKMeans(ST_Force3DZ(shape), 2) OVER () AS high FROM (VALUES (1, 'LINESTRING(0 0, 2 0)'::geometry), (2, 'LINESTRING(9 9, 9 8)'), (3, 'LINESTRING EMPTY')) AS t (id, shape)) AS clusters ORDER BY id;
+----
+id	left_out_of_flat	left_out_of_high
+1	f	f
+2	f	f
+3	t	t
+
+
+# Each call keeps its own distance.
+query
+SELECT array_length(ST_ClusterWithin(shape, 1), 1) AS near, array_length(ST_ClusterWithin(shape, 5), 1) AS far, array_length(ST_ClusterWithin(shape, 1), 1) AS near_again, array_length(ST_ClusterIntersecting(shape), 1) AS touching FROM (VALUES ('POINT(0 0)'::geometry), ('POINT(1 0)'), ('POINT(5 0)')) AS t (shape);
+----
+near	far	near_again	touching
+2	1	2	3
+
+
+# A distance that is missing.
+onlyif postgres
+statement error
+SELECT ST_ClusterWithin(shape, NULL) FROM (VALUES ('POINT(0 0)'::geometry), ('POINT(1 0)')) AS t (shape);
+----
+db error: ERROR: Tolerance not defined
+
+
+
+skipif postgres
+statement error
+SELECT ST_ClusterWithin(shape, NULL) FROM (VALUES ('POINT(0 0)'::geometry), ('POINT(1 0)')) AS t (shape);
+----
+db error: ERROR: The "distance" argument in function "st_clusterwithin" must not be NULL
+
+
+# Points on the diagonal, each just within reach of the next.
+query
+SELECT ST_AsText(g) AS point, ST_ClusterDBSCAN(g, 1, 2) OVER () AS cluster FROM (SELECT ST_Point(x, x) AS g FROM (VALUES (0), (0.7071060), (1.4142122)) AS t (x)) AS points ORDER BY ST_X(g);
+----
+point	cluster
+POINT(0 0)	0
+POINT(0.707106 0.707106)	0
+POINT(1.4142122 1.4142122)	0
+
+
+# Two crowds of points: their nearest points are 1.05 apart, but for one point between them.
+statement ok
+CREATE TABLE crowds AS
+SELECT i AS id, 'left' AS side, ST_Point(-0.0001 * (i % 20), 0.0001 * i) AS g FROM generate_series(1, 300) AS i
+UNION ALL SELECT 1000 + i, 'right', ST_Point(1.05 + 0.0001 * (i % 30), 0.0001 * i) FROM generate_series(1, 300) AS i
+UNION ALL SELECT 2000 + i, 'line', ST_Point(100 + 0.0001 * i, 0) FROM generate_series(1, 300) AS i
+UNION ALL SELECT 3000 + i, 'next line', ST_Point(101.05 + 0.0001 * i, 0) FROM generate_series(1, 300) AS i
+UNION ALL SELECT 4000 + i, 'copies', ST_Point(200, 0) FROM generate_series(1, 300) AS i
+UNION ALL SELECT 5000 + i, 'copies beside', ST_Point(201.01, 0) FROM generate_series(1, 300) AS i;
+
+
+query
+SELECT side, min(cluster) AS cluster, count(DISTINCT cluster) AS clusters, count(*) AS points FROM (SELECT side, ST_ClusterDBSCAN(g, 1, 50) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS cluster FROM crowds) AS c GROUP BY side ORDER BY 2;
+----
+side	cluster	clusters	points
+left	0	1	300
+right	1	1	300
+line	2	1	300
+next line	3	1	300
+copies	4	1	300
+copies beside	5	1	300
+
+
+query
+SELECT side, min(cluster) AS cluster, count(DISTINCT cluster) AS clusters, count(*) AS points FROM (SELECT side, ST_ClusterDBSCAN(g, 1.0301, 50) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS cluster FROM crowds) AS c GROUP BY side ORDER BY 2, 1;
+----
+side	cluster	clusters	points
+left	0	1	300
+right	1	1	300
+line	2	1	300
+next line	2	1	300
+copies	3	1	300
+copies beside	3	1	300
+
+
+query
+SELECT side, min(cluster) AS cluster, count(DISTINCT cluster) AS clusters, count(*) AS points FROM (SELECT side, ST_ClusterDBSCAN(g, 1.0501, 50) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS cluster FROM crowds) AS c GROUP BY side ORDER BY 2, 1;
+----
+side	cluster	clusters	points
+left	0	1	300
+right	0	1	300
+line	1	1	300
+next line	1	1	300
+copies	2	1	300
+copies beside	2	1	300
+
+
+statement ok
+DROP TABLE crowds;
+
+
+# So many points that several threads cluster them: chains of 100 points, some with gaps, and points beside them.
+statement ok
+CREATE TABLE chains AS
+SELECT 1000 * line + i AS id, line, ST_Point(i, 10 * line) AS g FROM generate_series(0, 399) AS line, generate_series(0, 99) AS i WHERE line % 4 <> 0 OR i <> 50
+UNION ALL SELECT 1000 * line + 500, line, ST_Point(30.5, 10 * line + 1.2) FROM generate_series(0, 399) AS line
+UNION ALL SELECT 1000 * line + 501, line, ST_Point(30.5, 10 * line + 5) FROM generate_series(0, 399) AS line;
+
+
+query
+SELECT points, clusters, alone, count(*) AS lines
+FROM (SELECT line, count(*) AS points, count(DISTINCT cluster) AS clusters, count(*) FILTER (WHERE cluster IS NULL) AS alone FROM (SELECT line, ST_ClusterDBSCAN(g, 1.5, 3) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS cluster FROM chains) AS c GROUP BY line) AS l
+GROUP BY points, clusters, alone ORDER BY 1, 2, 3;
+----
+points	clusters	alone	lines
+101	2	1	100
+102	1	1	300
+
+
+query
+SELECT count(DISTINCT cluster) AS clusters, max(cluster) AS last, count(cluster) AS points FROM (SELECT ST_ClusterWithinWin(g, 1) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS cluster FROM chains) AS c;
+----
+clusters	last	points
+1300	1299	40700
+
+
+# The same with lines and points together, and a distance too small to divide the plane into cells.
+query
+SELECT count(DISTINCT cluster) AS clusters, max(cluster) AS last, count(cluster) AS points FROM (SELECT ST_ClusterDBSCAN(CASE WHEN id % 7 = 0 THEN ST_MakeLine(g, ST_Translate(g, 0.1, 0)) ELSE g END, 1.5, 3) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS cluster FROM chains WHERE line < 40) AS c;
+----
+clusters	last	points
+50	49	4030
+
+
+query
+SELECT count(DISTINCT cluster) AS clusters, count(cluster) AS points FROM (SELECT ST_ClusterDBSCAN(g, 1e-13, 2) OVER () AS cluster FROM (SELECT ST_Point(i / 2, i % 3) AS g FROM generate_series(1, 30) AS i UNION ALL SELECT ST_Point(5 + 5e-14, 1)) AS s) AS c;
+----
+clusters	points
+1	2
+
+
+query
+SELECT count(DISTINCT cluster) AS clusters, count(cluster) AS points FROM (SELECT ST_ClusterDBSCAN(g, 0, 2) OVER () AS cluster FROM (SELECT ST_Point(i / 2, i % 2 - 0.0) AS g FROM generate_series(1, 30) AS i UNION ALL SELECT ST_Point(-0.0, 0.0) FROM generate_series(1, 2) UNION ALL SELECT ST_Point(0.0, -0.0)) AS s) AS c;
+----
+clusters	points
+1	3
+
+
+statement ok
+DROP TABLE chains;

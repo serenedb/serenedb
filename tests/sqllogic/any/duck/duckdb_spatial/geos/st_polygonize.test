@@ -1,0 +1,33 @@
+onlyif duckdb
+statement ok
+LOAD spatial
+
+onlyif duckdb
+query
+SELECT ST_IsEmpty(ST_Polygonize([])) AS of_nothing;
+----
+of_nothing
+t
+
+
+# PostGIS's answer for an empty list.
+skipif duckdb
+query
+SELECT ST_Polygonize([]::GEOMETRY[]) IS NULL AS of_nothing;
+----
+of_nothing
+t
+
+
+query
+SELECT ST_IsEmpty(ST_Polygonize([ST_Point(0, 0)])) AS of_point;
+----
+of_point
+t
+
+
+query
+SELECT ST_Equals(ST_Polygonize(['LINESTRING(0 0, 1 2, 2 1, 0 0)'::GEOMETRY]), 'GEOMETRYCOLLECTION (POLYGON ((0 0, 1 2, 2 1, 0 0)))'::GEOMETRY) AS of_ring;
+----
+of_ring
+t

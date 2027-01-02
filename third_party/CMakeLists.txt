@@ -170,21 +170,6 @@ sdb_add_module(abseil-cpp NO_WARNINGS)
 target_link_libraries(absl_strings PUBLIC simdutf)
 
 ################################################################################
-### geographiclib-c library -- geodesic computations, used by the spatial extension
-################################################################################
-
-sdb_update_module(geographiclib-c)
-add_library(
-    geographiclib
-    STATIC
-    "${CMAKE_CURRENT_SOURCE_DIR}/geographiclib-c/src/geodesic.c"
-)
-target_include_directories(
-    geographiclib
-    INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/geographiclib-c/src"
-)
-
-################################################################################
 ### re2 library
 ################################################################################
 

@@ -1,0 +1,90 @@
+# The corners of a circle lie exactly at its radius.
+query
+SELECT round(ST_Area(ST_Buffer('POINT(13.4 52.5)'::geography, 1000))) AS area, round(8 * 1000 * 1000 * 4 * sin(pi() / 16) / 2) AS of_32_sides;
+----
+area	of_32_sides
+3121445	3121445
+
+
+query
+SELECT ST_AsText(ST_Buffer('POINT(13.4 52.5)'::geography, 1000, 2)::geometry, 6) AS circle;
+----
+circle
+POLYGON((13.414725 52.499999,13.410411 52.493645,13.4 52.491013,13.389589 52.493645,13.385275 52.499999,13.389586 52.506354,13.4 52.508987,13.410414 52.506354,13.414725 52.499999))
+
+
+# Over the date line and around a pole.
+query
+SELECT ST_AsText(ST_Buffer('POINT(180 0)'::geography, 100000, 1)::geometry, 5) AS date_line, ST_AsText(ST_Buffer('POINT(0 90)'::geography, 100000, 1)::geometry, 5) AS pole, ST_Covers(ST_Buffer('POINT(180 0)'::geography, 100000), 'POINT(-179.5 0)'::geography) AS beyond;
+----
+date_line	pole	beyond
+POLYGON((-179.10168 0,180 -0.90437,179.10168 0,180 0.90437,-179.10168 0))	POLYGON((90 89.1047,0 89.1047,-90 89.1047,180 89.1047,90 89.1047))	t
+
+
+# A closed line has a corner where it closes, like the ring of a polygon.
+query
+SELECT options, round(ST_Area(ST_Buffer(line, 50000, options)) / 1e6) AS line, round((ST_Area(ST_Buffer(area, 50000, options)) - ST_Area(ST_Buffer(area, -50000, options))) / 1e6) AS both_sides_of_ring FROM (VALUES ('LINESTRING(0 0, 10 0, 10 10, 0 10, 0 0)'::geography, 'POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::geography)) s(line, area), (VALUES ('endcap=flat'), ('join=bevel endcap=flat'), ('join=mitre endcap=square')) o(options) ORDER BY options;
+----
+options	line	both_sides_of_ring
+endcap=flat	439969	439969
+join=bevel endcap=flat	437200	437200
+join=mitre endcap=square	442124	442124
+
+
+# A long line stays on its great circle, however thin the buffer is.
+query
+SELECT round(ST_Area(ST_Buffer('LINESTRING(-70 40, 10 50)'::geography, 10, 'endcap=flat')) / ST_Length('LINESTRING(-70 40, 10 50)'::geography), 2) AS width, ST_Covers(ST_Buffer('LINESTRING(-70 40, 10 50)'::geography, 10), ST_LineInterpolatePoint('LINESTRING(-70 40, 10 50)'::geography, 0.5, false)) AS middle;
+----
+width	middle
+20	t
+
+
+query
+SELECT radius, max(abs(ST_Distance(line, corner) / radius - 1)) < 0.011 AS at_the_distance FROM (SELECT radius, line, (ST_DumpPoints(ST_Buffer(line, radius)::geometry)).geom::geography AS corner FROM (SELECT 'LINESTRING(-70 40, 10 50, 30 -20, 130 30)'::geography AS line) l, (VALUES (100), (100000), (3000000)) r(radius)) s GROUP BY radius ORDER BY radius;
+----
+radius	at_the_distance
+100	t
+100000	t
+3000000	t
+
+
+statement error
+SELECT ST_Buffer('POINT(0 0)'::geography, 11000000);
+----
+db error: ERROR: ST_Buffer takes at most a quarter of the way around the globe, 10007 km
+
+
+# Edges are arcs of great circles, so two squares share a little more than their longitudes and latitudes say.
+query
+SELECT ST_AsText(ST_Intersection('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::geography, 'POLYGON((5 5, 15 5, 15 15, 5 15, 5 5))'::geography)::geometry, 6) AS squares, ST_AsText(ST_Intersection('LINESTRING(0 0, 10 10)'::geography, 'LINESTRING(0 10, 10 0)'::geography)::geometry, 6) AS lines;
+----
+squares	lines
+POLYGON((5 10.037423,10 10,10 5.019002,5 5,5 10.037423))	POINT(5 5.057515)
+
+
+query
+SELECT ST_AsText(ST_Intersection('POLYGON((-170 10, 170 10, 170 -10, -170 -10, -170 10))'::geography, 'LINESTRING(175 0, -175 0)'::geography)) AS date_line, ST_AsText(ST_Intersection('MULTIPOINT(0 90, 0 0, 45 80)'::geography, 'POLYGON((0 60, 120 60, -120 60, 0 60))'::geography)) AS pole, ST_AsText(ST_Intersection('POLYGON Z ((0 0 1, 10 0 1, 10 10 1, 0 10 1, 0 0 1))'::geography, 'POINT Z (5 5 3)'::geography)) AS height;
+----
+date_line	pole	height
+LINESTRING(175 0,-175 0)	MULTIPOINT((0 90),(45 80))	POINT Z (5 5 3)
+
+
+# One of the two may reach far around the globe, but not both.
+query
+SELECT round(ST_Length(ST_Intersection('LINESTRING(-10 0, 10 0)'::geography, 'POLYGON((0 -80, 100 -80, 100 80, 0 80, 0 -80))'::geography)) / 1000) AS half, ST_IsEmpty(ST_Intersection('POINT(-90 0)'::geography, 'POLYGON((0 -80, 100 -80, 100 80, 0 80, 0 -80))'::geography)::geometry) AS other_side;
+----
+half	other_side
+1113	t
+
+
+statement error
+SELECT ST_Intersection('LINESTRING(-170 0, -60 0, 60 0, 170 0)'::geography, 'LINESTRING(-170 1, -60 -1, 60 1, 170 -1)'::geography);
+----
+db error: ERROR: ST_Intersection needs one of two geographies to lie on one half of the globe
+
+
+statement error
+SELECT ST_Intersection('POLYGON((0 0, 0 1, 1 0, 2 3, 0 0))'::geography, 'POLYGON((0 0, 0 2, 2 2, 2 0, 0 0))'::geography);
+----
+db error: ERROR: ST_Intersection: the boundary of a shape crosses itself near (0.3997659304 0.6002925559)
+HINT: Such a shape is not valid. ST_MakeValid repairs it.

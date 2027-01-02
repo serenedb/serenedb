@@ -182,19 +182,106 @@ sdb_instantiate(
     AXES TYPE=IRS_BITPACKING_TYPES
 )
 
+target_sources(
+    iresearch
+    PRIVATE
+        geo/accessors.cpp
+        geo/area_groups.cpp
+        geo/area_locator.cpp
+        geo/box_clipper.cpp
+        geo/box_shape.cpp
+        geo/boxes.cpp
+        geo/buffer.cpp
+        geo/circles.cpp
+        geo/clusters.cpp
+        geo/concave_hull.cpp
+        geo/coordinate_system.cpp
+        geo/coordinate_system_reader.cpp
+        geo/coordinate_system_text.cpp
+        geo/coverage.cpp
+        geo/coverage_checker.cpp
+        geo/coverage_cleaner.cpp
+        geo/coverage_simplifier.cpp
+        geo/dissolve.cpp
+        geo/edge_tree.cpp
+        geo/evaluate.cpp
+        geo/geojson_reader.cpp
+        geo/geojson_writer.cpp
+        geo/geometry_rows.cpp
+        geo/geometry_tree.cpp
+        geo/graph_parts.cpp
+        geo/hull.cpp
+        geo/line_graph.cpp
+        geo/line_merger.cpp
+        geo/linework.cpp
+        geo/make_valid.cpp
+        geo/measures.cpp
+        geo/median.cpp
+        geo/noder.cpp
+        geo/normalize.cpp
+        geo/offset_curves.cpp
+        geo/offset_line.cpp
+        geo/outline.cpp
+        geo/overlay.cpp
+        geo/plane.cpp
+        geo/plane_distance.cpp
+        geo/plane_result.cpp
+        geo/plane_shape.cpp
+        geo/point_column.cpp
+        geo/point_clusters.cpp
+        geo/point_inside.cpp
+        geo/polygon_hull.cpp
+        geo/polygon_triangles.cpp
+        geo/polygonizer.cpp
+        geo/proj_string.cpp
+        geo/projection.cpp
+        geo/projection_methods.cpp
+        geo/projections/latitudes.cpp
+        geo/reach.cpp
+        geo/relate.cpp
+        geo/ring_clipper.cpp
+        geo/row_writer.cpp
+        geo/shape_filter.cpp
+        geo/shape_joiner.cpp
+        geo/shape_writer.cpp
+        geo/shredding.cpp
+        geo/simplify.cpp
+        geo/sites.cpp
+        geo/snapping.cpp
+        geo/space_distance.cpp
+        geo/sphere.cpp
+        geo/spheroid.cpp
+        geo/statistics.cpp
+        geo/tile.cpp
+        geo/triangulation.cpp
+        geo/validity.cpp
+        geo/vertex_snapper.cpp
+        geo/voronoi.cpp
+        geo/wkt_tree.cpp
+)
+
 if(IRESEARCH_BENCH)
+    sdb_unfused_sources(iresearch "utils/geo/")
     return()
 endif()
 
 target_sources(
     iresearch
     PRIVATE
-        geo/coding.cpp
-        geo/geo_json.cpp
-        geo/s2/multi_point_region.cpp
-        geo/s2/multi_polyline_region.cpp
-        geo/shape_container.cpp
-        geo/wkb.cpp
+        geo/box_order.cpp
+        geo/cell_coverer.cpp
+        geo/cells.cpp
+        geo/centroid.cpp
+        geo/globe_box.cpp
+        geo/globe_buffer.cpp
+        geo/globe_covers.cpp
+        geo/globe_distance.cpp
+        geo/globe_frame.cpp
+        geo/globe_overlay.cpp
+        geo/globe_shape.cpp
+        geo/globe_window.cpp
+        geo/shape_join.cpp
         icu/segment/block_masks.cpp
         icu/segment/case.cpp
 )
+sdb_unfused_sources(iresearch "utils/geo/")

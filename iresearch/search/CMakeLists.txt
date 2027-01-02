@@ -665,34 +665,9 @@ target_sources(
 )
 
 sdb_instantiation_axis(
-    IRS_GEO_ACCEPTORS
-    "contains ACCEPTOR=GeoContainsAcceptor"
-    "intersects ACCEPTOR=GeoIntersectsAcceptor"
-    "is_contained ACCEPTOR=GeoIsContainedAcceptor"
-)
-
-sdb_instantiation_axis(
-    IRS_GEO_PARSERS
-    "json PARSER=SourceJsonParser"
-    "wkb PARSER=SourceWkbParser"
-    "point PARSER=SourcePointParser"
-    "s2_shape PARSER=S2ShapeParser"
-    "s2_point PARSER=S2PointParser"
-)
-
-sdb_instantiation_axis(
-    IRS_GEO_DISTANCE_ACCEPTORS
-    "exclusive ACCEPTOR=GeoDistanceAcceptor<false>"
-    "inclusive ACCEPTOR=GeoDistanceAcceptor<true>"
-    "range_open ACCEPTOR=GeoDistanceRangeAcceptor<false,false>"
-    "range_max_inclusive ACCEPTOR=GeoDistanceRangeAcceptor<false,true>"
-    "range_min_inclusive ACCEPTOR=GeoDistanceRangeAcceptor<true,false>"
-    "range_closed ACCEPTOR=GeoDistanceRangeAcceptor<true,true>"
-)
-
-sdb_instantiation_axis(
     IRS_FULL_QUERY_BUILDERS
     "exact_vector TYPE=ExactVectorQuery MAKE=iresearch/search/plan/make_query.hpp HEADER=iresearch/search/queries/vector_exact.hpp"
+    "geo TYPE=GeoQuery MAKE=iresearch/search/match/geo_of.hpp"
     "hnsw TYPE=HnswQuery MAKE=iresearch/search/plan/make_query.hpp HEADER=iresearch/search/queries/hnsw.hpp"
     "knn_vector TYPE=KnnVectorQuery MAKE=iresearch/search/plan/make_query.hpp HEADER=iresearch/search/queries/vector_similarity.hpp"
     "nested TYPE=ByNestedQuery MAKE=iresearch/search/match/nested_of.hpp"
@@ -702,36 +677,15 @@ sdb_instantiation_axis(
 sdb_instantiate(
     iresearch
     DIR search/geo
+    PREFIX geo
     NAMESPACE irs::detail
     INCLUDE
-        iresearch/search/match/geo_of.hpp
-        iresearch/search/match/geo_parsers.hpp
-        iresearch/search/filters/geo.hpp
-        iresearch/search/queries/geo.hpp
         iresearch/search/plan/make_impl.hpp
+        iresearch/search/match/geo_of.hpp
         @MAKER.INCLUDE@
     CALL
-        "template struct @MAKER.MAKER@<@MAKER.FAMILY@, GeoKind, GeoQuery<@PARSER.PARSER@, @ACCEPTOR.ACCEPTOR@>>;"
-    AXES ACCEPTOR=IRS_GEO_ACCEPTORS
-    EXPAND PARSER=IRS_GEO_PARSERS MAKER=IRS_MAKERS
-)
-
-sdb_instantiate(
-    iresearch
-    DIR search/geo
-    PREFIX distance
-    NAMESPACE irs::detail
-    INCLUDE
-        iresearch/search/match/geo_of.hpp
-        iresearch/search/match/geo_parsers.hpp
-        iresearch/search/filters/geo.hpp
-        iresearch/search/queries/geo.hpp
-        iresearch/search/plan/make_impl.hpp
-        @MAKER.INCLUDE@
-    CALL
-        "template struct @MAKER.MAKER@<@MAKER.FAMILY@, GeoKind, GeoQuery<@PARSER.PARSER@, @ACCEPTOR.ACCEPTOR@>>;"
-    AXES ACCEPTOR=IRS_GEO_DISTANCE_ACCEPTORS
-    EXPAND PARSER=IRS_GEO_PARSERS MAKER=IRS_MAKERS
+        "template struct @MAKER.MAKER@<@MAKER.FAMILY@, GeoKind, GeoQuery>;"
+    EXPAND MAKER=IRS_MAKERS
 )
 
 sdb_instantiate(

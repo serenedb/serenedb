@@ -45,6 +45,8 @@ class ExactDocs : public Root {
     }
   }
 
+  doc_id_t SkipTo(doc_id_t min, doc_id_t) final { return min; }
+
  private:
   irs::detail::ExactScanner _scanner;
 };

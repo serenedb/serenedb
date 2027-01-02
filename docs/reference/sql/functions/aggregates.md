@@ -815,6 +815,8 @@ the function it aliases.
 
 ## Miscellaneous Aggregate Functions
 
+The aggregates of shapes, such as [`ST_Union`](./geometry.md#st_union-aggregate), [`ST_Collect`](./geometry.md#st_collect-aggregate), [`ST_Extent`](./geometry.md#st_extent-function) and [`ST_ClusterWithin`](./geometry.md#st_clusterwithin-function), are on the page of geometry functions.
+
 | Function     | Description                                                                                                                                                                                                                                                                                          | Alias           |
 | :----------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------- |
 | `grouping()` | For queries with `GROUP BY` and either [`ROLLUP` or `GROUPING SETS`](../select/grouping-sets.md#identifying-grouping-sets-with-grouping_id): Returns an integer identifying which of the argument expressions were used to group on to create the current super-aggregate row. | `grouping_id()` |

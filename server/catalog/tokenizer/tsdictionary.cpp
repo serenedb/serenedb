@@ -49,7 +49,6 @@
 #include "iresearch/analysis/tokenizers/classification.hpp"
 #include "iresearch/analysis/tokenizers/collation.hpp"
 #include "iresearch/analysis/tokenizers/delimited.hpp"
-#include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/analysis/tokenizers/html_strip.hpp"
 #include "iresearch/analysis/tokenizers/icu_text.hpp"
 #include "iresearch/analysis/tokenizers/keyword.hpp"
@@ -220,20 +219,6 @@ class CreateTSDictionaryOptions : public OptionsParser {
   template<const OptionInfo& Info>
   void ForEachListItem(std::invocable<std::string_view> auto&& callback) {
     ForEachWord(EraseValue<Info>(), callback);
-  }
-
-  template<const OptionInfo& Info>
-  std::vector<std::string> PathSegments() {
-    std::vector<std::string> segments;
-    const duckdb::Value value = EraseValue<Info>();
-    if (ForEachListValue(value, [&](std::string_view segment) {
-          segments.emplace_back(segment);
-        })) {
-      return segments;
-    }
-    const auto path =
-      value.DefaultCastAs(duckdb::LogicalType::VARCHAR).GetValue<std::string>();
-    return absl::StrSplit(path, '/', absl::SkipEmpty());
   }
 
   template<const OptionInfo& Info, typename Field>
@@ -561,46 +546,6 @@ class CreateTSDictionaryOptions : public OptionsParser {
     return opts;
   }
 
-  void ResolveGeoS2(irs::geo::GeoOptions& opts) {
-    opts.max_cells = Value<tokenizer_options::kGeoMaxCells>();
-    opts.min_level = Value<tokenizer_options::kGeoMinLevel>();
-    opts.max_level = Value<tokenizer_options::kGeoMaxLevel>();
-    opts.level_mod =
-      static_cast<int8_t>(Value<tokenizer_options::kGeoLevelMod>());
-    opts.optimize_for_space = Value<tokenizer_options::kGeoOptimizeForSpace>();
-  }
-
-  irs::analysis::GeoPointTokenizer::Options BuildGeoPoint() {
-    irs::analysis::GeoPointTokenizer::Options opts;
-    bool lat_set = false;
-    bool lng_set = false;
-    if (OptionsParser::HasOption(tokenizer_options::kGeoLatitude)) {
-      opts.latitude = PathSegments<tokenizer_options::kGeoLatitude>();
-      lat_set = !opts.latitude.empty();
-    }
-    if (OptionsParser::HasOption(tokenizer_options::kGeoLongitude)) {
-      opts.longitude = PathSegments<tokenizer_options::kGeoLongitude>();
-      lng_set = !opts.longitude.empty();
-    }
-    if (lat_set != lng_set) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("'latitude' and 'longitude' must be both set or both "
-                "left empty for the geopoint tokenizer"));
-    }
-    ResolveGeoS2(opts.options);
-    return opts;
-  }
-
-  irs::analysis::GeoJsonTokenizer::Options BuildGeoJson() {
-    using GJ = irs::analysis::GeoJsonTokenizer;
-    irs::analysis::GeoJsonTokenizer::Options opts;
-    opts.type = ResolveEnum<tokenizer_options::kGeoJsonType, GJ::Type>();
-    opts.coding = ResolveEnum<tokenizer_options::kGeoJsonCoding, GJ::Coding>();
-    ResolveGeoS2(opts.options);
-    return opts;
-  }
-
   template<typename Opts>
   Opts BuildComposite() {
     return Opts{.children = TakeChildren()};
@@ -689,8 +634,6 @@ class CreateTSDictionaryOptions : public OptionsParser {
          &Build<&Self::BuildPathHierarchy>},
         {UnionTokenizer::type_name(),
          &Build<&Self::BuildComposite<UnionConfig::Options>>},
-        {GeoPointTokenizer::type_name(), &Build<&Self::BuildGeoPoint>},
-        {GeoJsonTokenizer::type_name(), &Build<&Self::BuildGeoJson>},
         {irs::KeywordTokenizer::type_name(), &Build<&Self::BuildKeyword>},
         {SolrSynonymsTokenizer::type_name(), &Build<&Self::BuildSolrSynonyms>},
         {WordnetSynonymsTokenizer::type_name(),
@@ -864,8 +807,7 @@ irs::analysis::BoundTokenizerOptions BindAnyInput(
   duckdb::ClientContext& context, const irs::analysis::TokenizerOptions& cfg) {
   std::exception_ptr text_refusal;
   for (const auto& input : {duckdb::LogicalType{duckdb::LogicalType::VARCHAR},
-                            duckdb::LogicalType{duckdb::LogicalType::BLOB},
-                            duckdb::LogicalType::GEOMETRY()}) {
+                            duckdb::LogicalType{duckdb::LogicalType::BLOB}}) {
     try {
       return connector::BindOptions(context, irs::analysis::Clone(cfg), input);
     } catch (const irs::SqlError&) {

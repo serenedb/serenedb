@@ -1,16 +1,14 @@
-show-column-names false
-
 onlyif duckdb
 statement ok
 LOAD spatial
 
-# TODO: use more proper test cases for ST_Hilbert
 
 query
 SELECT
-    ST_Hilbert(0.25, 0.25, box),
-    ST_Hilbert(0.50, 0.50, box),
-    ST_Hilbert(0.75, 0.75, box)
-FROM (VALUES ({min_x : 0, min_y : 0, max_x: 1, max_y : 1}::BOX_2D)) AS t(box)
+    ST_Hilbert(0.25, 0.25, box) AS lower_left,
+    ST_Hilbert(0.50, 0.50, box) AS middle,
+    ST_Hilbert(0.75, 0.75, box) AS upper_right
+FROM (VALUES (ST_MakeBox2D(ST_Point(0, 0), ST_Point(1, 1)))) AS t(box)
 ----
+lower_left	middle	upper_right
 178956970	715827882	2326440618

@@ -1,12 +1,11 @@
-show-column-names false
-
 onlyif duckdb
 statement ok
 LOAD spatial
 
-# Geometry
+
 statement ok
 CREATE TABLE types (geom GEOMETRY);
+
 
 statement ok
 INSERT INTO types VALUES
@@ -25,9 +24,13 @@ INSERT INTO types VALUES
     (ST_GeomFromText('GEOMETRYCOLLECTION EMPTY')),
     (ST_GeomFromText('GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1 1))'));
 
+
+# SereneDB writes a whole number without a fraction
+onlyif duckdb
 query rowsort
-SELECT ST_AsGeoJSON(geom) FROM types;
+SELECT ST_AsGeoJSON(geom) AS st_asgeojson FROM types;
 ----
+st_asgeojson
 {"type":"GeometryCollection","geometries":[]}
 {"type":"GeometryCollection","geometries":[{"type":"Point","coordinates":[0.0,0.0]},{"type":"LineString","coordinates":[[0.0,0.0],[1.0,1.0]]}]}
 {"type":"LineString","coordinates":[[0.0,0.0],[1.0,1.0]]}
@@ -43,9 +46,32 @@ SELECT ST_AsGeoJSON(geom) FROM types;
 {"type":"Polygon","coordinates":[[[0.0,0.0],[1.0,0.0],[1.0,1.0],[0.0,1.0],[0.0,0.0]]]}
 {"type":"Polygon","coordinates":[]}
 
+
+skipif duckdb
 query rowsort
-SELECT ST_GeomFromGeoJSON(ST_AsGeoJSON(geom)) FROM types;
+SELECT ST_AsGeoJSON(geom) AS st_asgeojson FROM types;
 ----
+st_asgeojson
+{"type":"GeometryCollection","geometries":[]}
+{"type":"GeometryCollection","geometries":[{"type":"Point","coordinates":[0,0]},{"type":"LineString","coordinates":[[0,0],[1,1]]}]}
+{"type":"LineString","coordinates":[[0,0],[1,1]]}
+{"type":"LineString","coordinates":[]}
+{"type":"MultiLineString","coordinates":[[[0,0],[1,1]],[[2,2],[3,3]]]}
+{"type":"MultiLineString","coordinates":[]}
+{"type":"MultiPoint","coordinates":[[0,0],[1,1]]}
+{"type":"MultiPoint","coordinates":[]}
+{"type":"MultiPolygon","coordinates":[[[[0,0],[1,0],[1,1],[0,1],[0,0]]],[[[2,2],[3,2],[3,3],[2,3],[2,2]]]]}
+{"type":"MultiPolygon","coordinates":[]}
+{"type":"Point","coordinates":[0,0]}
+{"type":"Point","coordinates":[]}
+{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,1],[0,0]]]}
+{"type":"Polygon","coordinates":[]}
+
+
+query rowsort
+SELECT hex(ST_AsWKB(ST_GeomFromGeoJSON(ST_AsGeoJSON(geom)))) AS wkb FROM types;
+----
+wkb
 010100000000000000000000000000000000000000
 0101000000000000000000F87F000000000000F87F
 010200000000000000
@@ -61,54 +87,118 @@ SELECT ST_GeomFromGeoJSON(ST_AsGeoJSON(geom)) FROM types;
 010700000000000000
 01070000000200000001010000000000000000000000000000000000000001020000000200000000000000000000000000000000000000000000000000F03F000000000000F03F
 
+
 # Test that we can read with 3 dimensions
 query
-SELECT ST_GeomFromGeoJSON('{"type":"Point","coordinates":[1.0,2.0,3.0]}');
+SELECT hex(ST_AsWKB(ST_GeomFromGeoJSON('{"type":"Point","coordinates":[1.0,2.0,3.0]}'))) AS wkb;
 ----
+wkb
 01E9030000000000000000F03F00000000000000400000000000000840
 
-#linestring
+
+# Line
 query
-SELECT ST_GeomFromGeoJSON('{"type":"LineString","coordinates":[[1.0,2.0,3.0],[4.0,5.0,6.0]]}');
+SELECT hex(ST_AsWKB(ST_GeomFromGeoJSON('{"type":"LineString","coordinates":[[1.0,2.0,3.0],[4.0,5.0,6.0]]}'))) AS wkb;
 ----
+wkb
 01EA03000002000000000000000000F03F00000000000000400000000000000840000000000000104000000000000014400000000000001840
 
-# polygon
+
+# Polygon
 query
-SELECT ST_GeomFromGeoJSON('{"type":"Polygon","coordinates":[[[1.0,2.0,3.0],[4.0,5.0,6.0],[7.0,8.0,9.0],[1.0,2.0,3.0]]]}');
+SELECT hex(ST_AsWKB(ST_GeomFromGeoJSON('{"type":"Polygon","coordinates":[[[1.0,2.0,3.0],[4.0,5.0,6.0],[7.0,8.0,9.0],[1.0,2.0,3.0]]]}'))) AS wkb;
 ----
+wkb
 01EB0300000100000004000000000000000000F03F000000000000004000000000000008400000000000001040000000000000144000000000000018400000000000001C4000000000000020400000000000002240000000000000F03F00000000000000400000000000000840
 
+
 query
-SELECT ST_GeomFromGeoJSON('{"type":"MultiPoint","coordinates":[[1.0,2.0,3.0],[4.0,5.0,6.0]]}');
+SELECT hex(ST_AsWKB(ST_GeomFromGeoJSON('{"type":"MultiPoint","coordinates":[[1.0,2.0,3.0],[4.0,5.0,6.0]]}'))) AS wkb;
 ----
+wkb
 01EC0300000200000001E9030000000000000000F03F0000000000000040000000000000084001E9030000000000000000104000000000000014400000000000001840
 
+
+onlyif duckdb
 query
-SELECT ST_AsGeoJSON('POINT Z(1 2 3)');
+SELECT ST_AsGeoJSON('POINT Z(1 2 3)') AS st_asgeojson;
 ----
+st_asgeojson
 {"type":"Point","coordinates":[1.0,2.0,3.0]}
 
+
+skipif duckdb
 query
-SELECT ST_AsGeoJSON('LINESTRING Z(1 2 3, 4 5 6)');
+SELECT ST_AsGeoJSON('POINT Z(1 2 3)') AS st_asgeojson;
 ----
+st_asgeojson
+{"type":"Point","coordinates":[1,2,3]}
+
+
+onlyif duckdb
+query
+SELECT ST_AsGeoJSON('LINESTRING Z(1 2 3, 4 5 6)') AS st_asgeojson;
+----
+st_asgeojson
 {"type":"LineString","coordinates":[[1.0,2.0,3.0],[4.0,5.0,6.0]]}
 
+
+skipif duckdb
 query
-SELECT ST_AsGeoJSON('POLYGON Z((1 2 3, 4 5 6, 7 8 9, 1 2 3))');
+SELECT ST_AsGeoJSON('LINESTRING Z(1 2 3, 4 5 6)') AS st_asgeojson;
 ----
+st_asgeojson
+{"type":"LineString","coordinates":[[1,2,3],[4,5,6]]}
+
+
+onlyif duckdb
+query
+SELECT ST_AsGeoJSON('POLYGON Z((1 2 3, 4 5 6, 7 8 9, 1 2 3))') AS st_asgeojson;
+----
+st_asgeojson
 {"type":"Polygon","coordinates":[[[1.0,2.0,3.0],[4.0,5.0,6.0],[7.0,8.0,9.0],[1.0,2.0,3.0]]]}
 
-# M values are not supported
+
+skipif duckdb
 query
-SELECT ST_AsGeoJSON('POINT M(1 2 3)');
+SELECT ST_AsGeoJSON('POLYGON Z((1 2 3, 4 5 6, 7 8 9, 1 2 3))') AS st_asgeojson;
 ----
+st_asgeojson
+{"type":"Polygon","coordinates":[[[1,2,3],[4,5,6],[7,8,9],[1,2,3]]]}
+
+
+# GeoJSON has no M values
+onlyif duckdb
+query
+SELECT ST_AsGeoJSON('POINT M(1 2 3)') AS st_asgeojson;
+----
+st_asgeojson
 {"type":"Point","coordinates":[1.0,2.0]}
 
+
+skipif duckdb
 query
-SELECT ST_AsGeoJSON('LINESTRING ZM (1 2 3 4, 4 5 6 7)');
+SELECT ST_AsGeoJSON('POINT M(1 2 3)') AS st_asgeojson;
 ----
+st_asgeojson
+{"type":"Point","coordinates":[1,2]}
+
+
+onlyif duckdb
+query
+SELECT ST_AsGeoJSON('LINESTRING ZM (1 2 3 4, 4 5 6 7)') AS st_asgeojson;
+----
+st_asgeojson
 {"type":"LineString","coordinates":[[1.0,2.0,3.0],[4.0,5.0,6.0]]}
+
+
+skipif duckdb
+query
+SELECT ST_AsGeoJSON('LINESTRING ZM (1 2 3 4, 4 5 6 7)') AS st_asgeojson;
+----
+st_asgeojson
+{"type":"LineString","coordinates":[[1,2,3],[4,5,6]]}
+
 
 statement error Invalid GeoJSON: geometry must be an object
 select st_geomfromgeojson('null');

@@ -30,7 +30,7 @@ RESULT_COLLECTOR (rows=0)
       Index Filter Prepare: Segments: 1 of 1
         Term {Field: b(numeric); Value: 12345; Posting Lists: 1; Estimated Matches: 1; Postings: 1}
       Index Filter Execute: Rows: 1
-        docs::InlinePosting {Plans: 1; Calls: 49; Rows: 1}
+        docs::InlinePosting {Plans: 1; Calls: 1; Rows: 1}
 
 
 query
@@ -51,7 +51,7 @@ RESULT_COLLECTOR (rows=0)
       Index Filter Prepare: Segments: 1 of 1
         Granular Range {Field: b(numeric); Range: <60000; Posting Lists: 54; Estimated Matches: 60,000; Postings: 60,000}
       Index Filter Execute: Rows: 60,000
-        docs::BooleanBitset {Plans: 1; Calls: 49; Rows: 60,000}
+        docs::BooleanBitset {Plans: 1; Calls: 30; Rows: 60,000}
 
 
 query
@@ -77,7 +77,7 @@ RESULT_COLLECTOR (rows=0)
       Index Filter Prepare: Segments: 1 of 1
         Term {Field: abs((b - 50000))(numeric); Value: 42; Posting Lists: 1; Estimated Matches: 2; Postings: 2}
       Index Filter Execute: Rows: 2
-        docs::InlinePosting {Plans: 1; Calls: 49; Rows: 2}
+        docs::InlinePosting {Plans: 1; Calls: 1; Rows: 2}
 
 
 query

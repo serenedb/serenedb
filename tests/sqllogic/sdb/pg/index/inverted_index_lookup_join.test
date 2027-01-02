@@ -717,7 +717,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM lj_vec_idx ORDER BY emb <=> [1.0, 0.0, 0
 QUERY PLAN
 LOOKUP_JOIN (est=3) Key: rowid
   TOP_N (est=3) Top: 3; Order By: #0 ASC
-    PROJECTION (est=4) Projections: (emb <=> [1, 0, 0]), rowid, emb
+    PROJECTION (est=4) Projections: (emb <=> [1, 0, 0]), rowid
       IRESEARCH_SCAN (est=4) Index: lj_vec_idx; Lookup: search; Projections: emb, rowid
   IRESEARCH_SCAN (est=3) Index: lj_vec_idx; Lookup: search; Projections: id
 

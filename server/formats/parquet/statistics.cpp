@@ -13,8 +13,10 @@
 
 #include <absl/algorithm/container.h>
 
+#include <array>
 #include <bit>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -48,6 +50,8 @@
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/shredding.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
@@ -518,8 +522,7 @@ static bool StringStatsAreValid(std::string_view stats, bool is_varchar,
 std::unique_ptr<BaseStatistics>
 ParquetStatisticsUtils::TransformParquetStatistics(
   const LogicalType& type, const ParquetColumnSchema& schema,
-  const duckdb_parquet::Statistics& parquet_stats, bool can_have_nan,
-  optional_ptr<const ColumnChunk> column_chunk) {
+  const duckdb_parquet::Statistics& parquet_stats, bool can_have_nan) {
   if (schema.unrecognized_logical_type) {
     return BaseStatistics::CreateUnknown(type).ToUnique();
   }
@@ -590,60 +593,6 @@ ParquetStatisticsUtils::TransformParquetStatistics(
       }
       return string_stats.ToUnique();
     }
-    case LogicalTypeId::GEOMETRY: {
-      if (!column_chunk) {
-        break;
-      }
-      auto geo_stats = GeometryStats::CreateUnknown(type);
-      if (column_chunk->meta_data.__isset.geospatial_statistics) {
-        if (column_chunk->meta_data.geospatial_statistics.__isset.bbox) {
-          auto& bbox = column_chunk->meta_data.geospatial_statistics.bbox;
-          auto& stats_bbox = GeometryStats::GetExtent(geo_stats);
-
-          // xmin > xmax is allowed if the geometry crosses the antimeridian,
-          // but we don't handle this right now
-          if (bbox.xmin <= bbox.xmax) {
-            stats_bbox.x_min = bbox.xmin;
-            stats_bbox.x_max = bbox.xmax;
-          }
-
-          if (bbox.ymin <= bbox.ymax) {
-            stats_bbox.y_min = bbox.ymin;
-            stats_bbox.y_max = bbox.ymax;
-          }
-
-          if (bbox.__isset.zmin && bbox.__isset.zmax &&
-              bbox.zmin <= bbox.zmax) {
-            stats_bbox.z_min = bbox.zmin;
-            stats_bbox.z_max = bbox.zmax;
-          }
-
-          if (bbox.__isset.mmin && bbox.__isset.mmax &&
-              bbox.mmin <= bbox.mmax) {
-            stats_bbox.m_min = bbox.mmin;
-            stats_bbox.m_max = bbox.mmax;
-          }
-        }
-        if (column_chunk->meta_data.geospatial_statistics.__isset
-              .geospatial_types) {
-          auto& types =
-            column_chunk->meta_data.geospatial_statistics.geospatial_types;
-          auto& stats_types = GeometryStats::GetTypes(geo_stats);
-
-          // if types are set but empty, that still means "any type" - so we
-          // leave stats_types as-is (unknown)
-
-          auto listed_types = GeometryTypeSet::Empty();
-          if (!types.empty() &&
-              absl::c_all_of(types, [&](const auto geom_type) {
-                return listed_types.TryAddWKBType(geom_type);
-              })) {
-            stats_types = listed_types;
-          }
-        }
-      }
-      return geo_stats.ToUnique();
-    }
     default:
       break;
   }  // end of type switch
@@ -652,6 +601,161 @@ ParquetStatisticsUtils::TransformParquetStatistics(
   auto unknown_stats = BaseStatistics::CreateUnknown(type);
   return unknown_stats.ToUnique();
 }
+
+namespace {
+
+constexpr std::array kLowSides{&GeometryExtent::x_min, &GeometryExtent::y_min,
+                               &GeometryExtent::z_min, &GeometryExtent::m_min};
+constexpr std::array kHighSides{&GeometryExtent::x_max, &GeometryExtent::y_max,
+                                &GeometryExtent::z_max, &GeometryExtent::m_max};
+
+struct CoordinateBounds {
+  bool Known() const noexcept { return min && max; }
+
+  std::optional<double> min;
+  std::optional<double> max;
+};
+
+CoordinateBounds BoundsOf(const ParquetColumnSchema& coordinates,
+                          const ArenaSpan<ColumnChunk>& columns,
+                          bool can_have_nan) {
+  if (coordinates.column_index >= columns.size() ||
+      !columns[coordinates.column_index].__isset.meta_data) {
+    return {};
+  }
+  const auto& stats = columns[coordinates.column_index].meta_data.statistics;
+  if (ParquetStatisticsUtils::CanHaveNaN(stats, can_have_nan)) {
+    return {};
+  }
+  const auto& type = coordinates.type;
+  const auto number = [&](std::optional<std::string_view> stored,
+                          float outwards) -> std::optional<double> {
+    if (!stored) {
+      return std::nullopt;
+    }
+    const auto value =
+      ParquetStatisticsUtils::ConvertValue(type, coordinates, *stored);
+    if (value.IsNull()) {
+      return std::nullopt;
+    }
+    return type.id() == LogicalTypeId::FLOAT
+             ? std::nextafter(value.GetValue<float>(), outwards)
+             : value.GetValue<double>();
+  };
+  constexpr auto kInfinity = std::numeric_limits<float>::infinity();
+  const auto stored = FindBounds(type, coordinates, stats);
+  return {.min = number(stored.min, -kInfinity),
+          .max = number(stored.max, kInfinity)};
+}
+
+GeometryExtent ExtentOfVertices(const ParquetColumnSchema& shapes,
+                                const ArenaSpan<ColumnChunk>& columns,
+                                bool can_have_nan) {
+  auto extent = GeometryExtent::Unknown();
+  const auto* vertices = &shapes;
+  while (vertices->type.id() == LogicalTypeId::LIST) {
+    vertices = &vertices->children[0];
+  }
+  const auto vertex = irs::geo::LayoutOf(shapes.type).vertex;
+  auto coordinates = vertices->children.begin();
+  for (size_t axis = 0; axis != irs::geo::kAxes; ++axis) {
+    if (!irs::geo::HasAxis(vertex, axis)) {
+      continue;
+    }
+    if (const auto bounds = BoundsOf(*coordinates++, columns, can_have_nan);
+        bounds.Known()) {
+      extent.*kLowSides[axis] = *bounds.min;
+      extent.*kHighSides[axis] = *bounds.max;
+    }
+  }
+  return extent;
+}
+
+GeometryExtent ExtentOfBoxes(std::span<const ParquetColumnSchema> sides,
+                             const ArenaSpan<ColumnChunk>& columns,
+                             bool can_have_nan) {
+  auto extent = GeometryExtent::Unknown();
+  for (size_t axis = 0; axis != 2; ++axis) {
+    const auto low = BoundsOf(sides[axis], columns, can_have_nan);
+    const auto high = BoundsOf(sides[axis + 2], columns, can_have_nan);
+    if (low.Known() && high.Known() && *low.min <= *high.min &&
+        *low.max <= *high.max) {
+      extent.*kLowSides[axis] = *low.min;
+      extent.*kHighSides[axis] = *high.max;
+    }
+  }
+  return extent;
+}
+
+GeometryExtent ExtentOf(const duckdb_parquet::BoundingBox& box) {
+  auto extent = GeometryExtent::Unknown();
+  extent.x_min = box.xmin;
+  extent.x_max = box.xmax;
+  extent.y_min = box.ymin;
+  extent.y_max = box.ymax;
+  if (box.__isset.zmin && box.__isset.zmax) {
+    extent.z_min = box.zmin;
+    extent.z_max = box.zmax;
+  }
+  if (box.__isset.mmin && box.__isset.mmax) {
+    extent.m_min = box.mmin;
+    extent.m_max = box.mmax;
+  }
+  return extent;
+}
+
+std::unique_ptr<BaseStatistics> GeometryColumnStatistics(
+  const ParquetColumnSchema& schema, const ArenaSpan<ColumnChunk>& columns,
+  bool can_have_nan) {
+  const auto& metadata = columns[schema.column_index].meta_data;
+  const bool is_native = schema.encoding != GeometryType::INVALID;
+  const auto& geospatial = metadata.geospatial_statistics;
+  const bool has_box =
+    metadata.__isset.geospatial_statistics && geospatial.__isset.bbox;
+  const std::span sides = std::span{schema.children}.subspan(1);
+  if (!metadata.__isset.statistics && !has_box && sides.empty()) {
+    return nullptr;
+  }
+
+  auto stats = GeometryStats::CreateUnknown(schema.type);
+  auto& types = GeometryStats::GetTypes(stats);
+  if (is_native) {
+    types = GeometryTypeSet::Empty();
+    types.Add(schema.encoding,
+              irs::geo::LayoutOf(schema.children[0].type).vertex);
+  } else if (metadata.__isset.geospatial_statistics &&
+             geospatial.__isset.geospatial_types) {
+    auto listed = GeometryTypeSet::Empty();
+    if (!geospatial.geospatial_types.empty() &&
+        absl::c_all_of(geospatial.geospatial_types, [&](int32_t type) {
+          return listed.TryAddWKBType(type);
+        })) {
+      types = listed;
+    }
+  }
+
+  const auto model = ModelOf(schema.type);
+  auto& extent = GeometryStats::GetExtent(stats);
+  const auto stored = [&] {
+    if (is_native) {
+      return ExtentOfVertices(schema.children[0], columns, can_have_nan);
+    }
+    if (has_box) {
+      return ExtentOf(geospatial.bbox);
+    }
+    return sides.empty() ? GeometryExtent::Unknown()
+                         : ExtentOfBoxes(sides, columns, can_have_nan);
+  }();
+  extent = stored.KnownAxes(model);
+  if (model == GeometryModel::SPHERE &&
+      (is_native || !schema.boxes_cover_arcs) &&
+      !types.HasOnly(GeometryType::POINT)) {
+    extent = irs::geo::CoverArcs(extent);
+  }
+  return stats.ToUnique();
+}
+
+}  // namespace
 
 std::unique_ptr<BaseStatistics>
 ParquetStatisticsUtils::TransformColumnStatistics(
@@ -736,23 +840,28 @@ ParquetStatisticsUtils::TransformColumnStatistics(
     return nullptr;
   }
   const auto& metadata = column_chunk.meta_data;
-  const bool has_geometry_box = type.id() == LogicalTypeId::GEOMETRY &&
-                                metadata.__isset.geospatial_statistics &&
-                                metadata.geospatial_statistics.__isset.bbox;
-  if (!metadata.__isset.statistics && !has_geometry_box) {
-    return nullptr;
-  }
   const auto& parquet_stats = metadata.statistics;
-  row_group_stats = TransformParquetStatistics(type, schema, parquet_stats,
-                                               can_have_nan, &column_chunk);
+  if (GeoType::IsGeo(type)) {
+    row_group_stats = GeometryColumnStatistics(schema, columns, can_have_nan);
+  } else if (metadata.__isset.statistics) {
+    row_group_stats =
+      TransformParquetStatistics(type, schema, parquet_stats, can_have_nan);
+  }
 
   // null count is generic
   if (row_group_stats) {
     row_group_stats->Set(StatsInfo::CAN_HAVE_NULL_AND_VALID_VALUES);
     const auto rows = metadata.num_values;
+    const bool counts_coordinates =
+      GeoType::IsGeo(type) &&
+      schema.children[0].type.id() == LogicalTypeId::LIST;
     if (const auto nulls = parquet_stats.null_count;
-        parquet_stats.__isset.null_count && nulls >= 0 &&
-        nulls <= (schema.max_define != 0 ? rows : 0)) {
+        parquet_stats.__isset.null_count && counts_coordinates) {
+      if (nulls == 0) {
+        row_group_stats->Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
+      }
+    } else if (parquet_stats.__isset.null_count && nulls >= 0 &&
+               nulls <= (schema.max_define != 0 ? rows : 0)) {
       row_group_stats->SetCounts(static_cast<idx_t>(nulls),
                                  static_cast<idx_t>(rows - nulls));
     }

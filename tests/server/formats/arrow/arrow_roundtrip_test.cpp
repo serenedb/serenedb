@@ -191,7 +191,7 @@ TEST_F(ArrowRoundtripTest, moved_children_outlive_the_record_batch) {
 TEST_F(ArrowRoundtripTest, fixed_binary_widths_parse_as_blob) {
   for (const auto* format : {"w:16", "w:1", "w:128"}) {
     const ArrowSchema field{.format = format};
-    const auto type = ArrowType::GetTypeFromSchema(field);
+    const auto type = ArrowType::GetArrowLogicalType(field);
     ASSERT_TRUE(type);
     EXPECT_EQ(type->GetDuckType(), LogicalType::BLOB);
   }

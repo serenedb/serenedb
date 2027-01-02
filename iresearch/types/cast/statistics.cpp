@@ -14,10 +14,12 @@
 #include "iresearch/types/cast/fidelity.hpp"
 #include "iresearch/types/statistics/array.hpp"
 #include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/statistics/geometry.hpp"
 #include "iresearch/types/statistics/list.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/types/statistics/variant.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
 
 namespace duckdb {
 
@@ -109,12 +111,21 @@ std::unique_ptr<BaseStatistics> CastStatistics::TryPropagate(
     // nested) source as typed stats
     return VariantStats::StatisticsPropagateToVariant(source, stats);
   }
-  if (source.id() == LogicalTypeId::GEOMETRY &&
-      target.id() == LogicalTypeId::GEOMETRY) {
+  if (GeoType::IsGeo(source) && source.id() == target.id()) {
     // A geometry -> geometry cast only changes CRS metadata, not coordinates,
     // so the bounding box, type set and null-ness are unchanged: propagate the
     // statistics as-is.
     return stats.Copy().ToUnique();
+  }
+  if (GeoType::IsGeo(source) && GeoType::IsGeo(target)) {
+    auto result = GeometryStats::CreateUnknown(target);
+    result.CopyBase(stats);
+    auto& data = GeometryStats::GetDataUnsafe(result);
+    data = GeometryStats::GetDataUnsafe(stats);
+    data.extent = ModelOf(target) == GeometryModel::SPHERE
+                    ? irs::geo::CoverArcs(data.extent)
+                    : irs::geo::SphereToPlane(data.extent);
+    return result.ToUnique();
   }
   if (source.id() == LogicalTypeId::ARRAY &&
       target.id() == LogicalTypeId::LIST) {

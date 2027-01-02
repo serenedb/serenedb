@@ -128,6 +128,15 @@ inline void Serial(size_t count, absl::FunctionRef<void(size_t)> body) {
   }
 }
 
+template<typename OnRange>
+void ForEachRange(Parallel parallel, size_t count, size_t size,
+                  OnRange&& on_range) {
+  parallel((count + size - 1) / size, [&](size_t at) {
+    const auto begin = at * size;
+    on_range(begin, std::min(begin + size, count));
+  });
+}
+
 inline auto On(duckdb::ClientContext& context) {
   return [&context](size_t count, absl::FunctionRef<void(size_t)> body) {
     ParallelFor(context, count, body);

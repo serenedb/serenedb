@@ -121,6 +121,10 @@ constexpr PgTypeMapping kMappings[] = {
   {kVariant, [] -> duckdb::LogicalType { return duckdb::LogicalType::VARIANT(); }, false},
   {kUnion, [] -> duckdb::LogicalType { return duckdb::LogicalType::VARCHAR; }, false},
   {kGeometry, [] -> duckdb::LogicalType { return duckdb::LogicalType::GEOMETRY(); }, false},
+  {kGeography, [] -> duckdb::LogicalType { return duckdb::LogicalType::GEOGRAPHY(); }, false},
+  {kBox2d, &BOX2D, true},
+  {kBox3d, &BOX3D, true},
+  {kSpheroid, &SPHEROID, true},
 };
 // clang-format on
 
@@ -271,7 +275,11 @@ IRS_FORCE_INLINE PgTypeInfo MapType(const duckdb::LogicalType& type,
     case ARRAY:
       return element(duckdb::ArrayType::GetChildType(type));
     case GEOMETRY:
+      typmod = duckdb::GeoType::GetTypmod(type);
       return make(kGeometry);
+    case GEOGRAPHY:
+      typmod = duckdb::GeoType::GetTypmod(type);
+      return make(kGeography);
     case VARIANT:
       return make(kVariant);
     case UNION:
@@ -352,6 +360,8 @@ bool IsWrittenAsText(const duckdb::LogicalType& type) {
     case kPath:
     case kPolygon:
     case kCircle:
+    case kBox2d:
+    case kBox3d:
       return true;
     default:
       return RegKindOf(oid).has_value();

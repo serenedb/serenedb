@@ -209,7 +209,7 @@ duckdb::TableFunction ReadPgBinarySingleFunction() {
   single.table_scan_progress =
     [](duckdb::ClientContext&, const duckdb::FunctionData*,
        const duckdb::GlobalTableFunctionState* state) {
-      return state ? CopyFromProgress(*state) : 0.0;
+      return CopyFromProgress(*state);
     };
   return single;
 }

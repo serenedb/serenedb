@@ -1,0 +1,106 @@
+# PostGIS needs GEOS 3.14 for this function.
+statement ok
+CREATE TEMP TABLE parts AS SELECT * FROM (VALUES (1, 'POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::geometry), (2, 'POLYGON((9 0, 30 0, 30 10, 9 10, 9 0))'), (3, 'POLYGON((0 10.4, 30 10.4, 30 20, 0 20, 0 10.4))'), (4, NULL), (5, 'POLYGON EMPTY'), (6, 'POINT(0 0)')) t(id, geom)
+
+# The overlap goes to one of its polygons, the gap stays.
+query
+SELECT id, ST_AsText(ST_CoverageClean(geom) OVER (ORDER BY id)) AS clean FROM parts ORDER BY id
+----
+id	clean
+1	POLYGON((9 0,0 0,0 10,9 10,10 10,10 0,9 0))
+2	POLYGON((10 0,10 10,30 10,30 0,10 0))
+3	POLYGON((0 10.4,0 20,30 20,30 10.4,0 10.4))
+4	NULL
+5	POLYGON EMPTY
+6	NULL
+
+query
+SELECT id, ST_AsText(ST_CoverageClean(geom, overlapmergestrategy => 'MERGE_MAX_AREA') OVER (ORDER BY id)) AS largest, ST_AsText(ST_CoverageClean(geom, overlapmergestrategy => 'merge_min_area') OVER (ORDER BY id)) AS smallest, ST_AsText(ST_CoverageClean(geom, overlapmergestrategy => 'MERGE_MIN_INDEX') OVER (ORDER BY id DESC)) AS first FROM parts WHERE id < 3 ORDER BY id
+----
+id	largest	smallest	first
+1	POLYGON((9 0,0 0,0 10,9 10,9 0))	POLYGON((9 0,0 0,0 10,9 10,10 10,10 0,9 0))	POLYGON((9 10,9 0,0 0,0 10,9 10))
+2	POLYGON((10 0,9 0,9 10,10 10,30 10,30 0,10 0))	POLYGON((10 0,10 10,30 10,30 0,10 0))	POLYGON((10 0,9 0,9 10,10 10,30 10,30 0,10 0))
+
+# A gap between polygons that enclose it goes to the neighbor with the longest border, up to the given width.
+query
+SELECT id, ST_AsText(ST_CoverageClean(geom, 0.3) OVER (ORDER BY id)) AS too_wide, ST_AsText(ST_CoverageClean(geom, 0.5) OVER (ORDER BY id)) AS filled FROM (VALUES (1, 'POLYGON((0 0, 9 0, 9 4, 5 4, 5 4.4, 9 4.4, 9 9, 0 9, 0 0))'::geometry), (2, 'POLYGON((9 0, 12 0, 12 9, 9 9, 9 4.4, 9 4, 9 0))')) t(id, geom) ORDER BY id
+----
+id	too_wide	filled
+1	POLYGON((9 0,0 0,0 9,9 9,9 4.4,5 4.4,5 4,9 4,9 0))	POLYGON((9 0,0 0,0 9,9 9,9 4.4,9 4,9 0))
+2	POLYGON((9 0,9 4,9 4.4,9 9,12 9,12 0,9 0))	POLYGON((9 0,9 4,9 4.4,9 9,12 9,12 0,9 0))
+
+# Vertices within the snapping distance become one.
+query
+SELECT id, ST_AsText(ST_CoverageClean(geom, 0, 0.1) OVER (ORDER BY id)) AS snapped FROM (VALUES (1, 'POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::geometry), (2, 'POLYGON((10.05 0, 20 0, 20 10, 10.05 10, 10.05 0))')) t(id, geom) ORDER BY id
+----
+id	snapped
+1	POLYGON((10 0,0 0,0 10,10 10,10 0))
+2	POLYGON((10 0,10 10,20 10,20 0,10 0))
+
+# A clean coverage has no invalid edges, whatever the overlaps were.
+query
+SELECT count(*) AS shapes, count(edges) AS invalid, bool_and(ST_IsValid(clean)) AS valid, round((ST_Area(ST_Union(geom)) - sum(ST_Area(clean)))::numeric, 4) AS lost_area FROM (SELECT *, ST_CoverageInvalidEdges(clean) OVER () AS edges FROM (SELECT geom, ST_CoverageClean(geom) OVER () AS clean FROM (SELECT ST_Buffer(ST_MakePoint(n * 37 % 101, n * 53 % 97), 3 + n % 7, 1 + n % 4) AS geom FROM generate_series(1, 150) n) b) c) d
+----
+shapes	invalid	valid	lost_area
+150	0	t	0.0000
+
+statement error
+SELECT ST_CoverageClean(geom, 0, -1, 'OTHER') OVER () FROM parts
+
+
+# Holes, filled by a neighbor or not.
+query
+SELECT i, ST_AsText(ST_CoverageClean(g) OVER (ORDER BY i)) AS clean FROM (VALUES (1, 'POLYGON((0 0, 9 0, 9 9, 0 9, 0 0), (3 3, 6 3, 6 6, 3 6, 3 3))'::geometry), (2, 'POLYGON((3 3, 6 3, 6 6, 3 6, 3 3))'), (3, 'POLYGON((20 0, 29 0, 29 9, 20 9, 20 0), (23 3, 26 3, 26 6, 23 6, 23 3))'), (4, 'POLYGON EMPTY'), (5, NULL)) t(i, g) ORDER BY i;
+----
+i	clean
+1	POLYGON((0 0,0 9,9 9,9 0,0 0),(3 3,6 3,6 6,3 6,3 3))
+2	POLYGON((6 3,3 3,3 6,6 6,6 3))
+3	POLYGON((20 0,20 9,29 9,29 0,20 0),(23 3,26 3,26 6,23 6,23 3))
+4	POLYGON EMPTY
+5	NULL
+
+
+query
+SELECT i, ST_AsText(ST_CoverageClean(g, 1, -1, 'MERGE_MIN_INDEX') OVER (ORDER BY i)) AS clean FROM (VALUES (1, 'POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'::geometry), (2, 'POLYGON((4.5 0, 8 0, 8 4, 4.5 4, 4.5 0))'), (3, 'POLYGON((0 4.5, 8 4.5, 8 8, 0 8, 0 4.5))'), (4, 'POLYGON((3 3, 5 3, 5 5, 3 5, 3 3))')) t(i, g) ORDER BY i;
+----
+i	clean
+1	POLYGON((4 3,4 0,0 0,0 4,3 4,4 4,4 3))
+2	POLYGON((5 4,8 4,8 0,4.5 0,4.5 3,4.5 4,5 4))
+3	POLYGON((3 4.5,0 4.5,0 8,8 8,8 4.5,5 4.5,3 4.5))
+4	POLYGON((4 3,4 4,3 4,3 4.5,5 4.5,5 4,4.5 4,4.5 3,4 3))
+
+
+query
+SELECT i, ST_AsText(ST_CoverageClean(g) OVER (ORDER BY i)) AS clean FROM (VALUES (1, 'POLYGON EMPTY'::geometry), (2, 'MULTIPOLYGON EMPTY')) t(i, g) ORDER BY i;
+----
+i	clean
+1	POLYGON EMPTY
+2	POLYGON EMPTY
+
+
+# GEOS from 3.14 on drops the small island as well, and keeps four corners of a ring.
+query
+SELECT i, ST_AsText(ST_CoverageSimplify(g, 3) OVER (ORDER BY i)) AS simple FROM (VALUES (1, 'POLYGON((0 0, 20 0, 20 20, 0 20, 0 0), (5 5, 6 5, 6 6, 5 6, 5 5), (10 10, 18 10, 18 18, 10 18, 10 10))'::geometry), (2, 'POLYGON((5 5, 6 5, 6 6, 5 6, 5 5))'), (3, 'MULTIPOLYGON(((30 0, 40 0, 40 10, 30 10, 30 0)), ((50 0, 51 0, 51 1, 50 1, 50 0)))'), (4, 'POLYGON((60 0, 61 0, 61 1, 60 0))')) t(i, g) ORDER BY i;
+----
+i	simple
+1	POLYGON((0 0,20 0,20 20,0 20,0 0),(5 5,6 5,6 6,5 6,5 5),(10 10,18 10,18 18,10 18,10 10))
+2	POLYGON((5 5,6 5,6 6,5 6,5 5))
+3	POLYGON((30 0,40 0,40 10,30 10,30 0))
+4	POLYGON((60 0,61 0,61 1,60 0))
+
+
+# PostGIS refuses polygons that overlap.
+query
+SELECT ST_AsText(ST_CoverageUnion(ARRAY['POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::geometry, 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'])) AS twice_the_same, ST_AsText(ST_Normalize(ST_CoverageUnion(ARRAY['POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::geometry, 'POLYGON((1 0, 2 0, 2 1, 1 1, 1 0))', 'POLYGON((1 0, 1 1, 0 1, 0 0, 1 0))']))) AS overlapping;
+----
+twice_the_same	overlapping
+POLYGON((1 0,0 0,0 1,1 1,1 0))	POLYGON((0 0,0 1,1 1,2 1,2 0,1 0,0 0))
+
+
+# A gap width, a distance or a strategy that is missing gives no result.
+query
+SELECT id, ST_AsText(ST_CoverageClean(geom, NULL) OVER ()) AS no_gap_width, ST_AsText(ST_CoverageClean(geom, 0, NULL) OVER ()) AS no_distance, ST_AsText(ST_CoverageClean(geom, 0, -1, NULL) OVER ()) AS no_strategy FROM parts WHERE id < 3 ORDER BY id
+----
+id	no_gap_width	no_distance	no_strategy
+1	NULL	NULL	NULL
+2	NULL	NULL	NULL

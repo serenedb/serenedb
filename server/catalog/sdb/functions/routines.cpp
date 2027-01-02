@@ -176,27 +176,6 @@ CatalogRows<ListedType> ListTypes(ClientContext& context,
   return {std::move(listed), std::move(rows)};
 }
 
-const catalog::CoordinateSystemDefinition& SystemOf(const ListedObject& row) {
-  return row.object->As<catalog::CoordinateSystemDefinition>();
-}
-
-constexpr std::tuple kCoordinateSystemColumns{
-  Col{"database_name", listed::kDatabaseName},
-  Col{"database_oid", listed::kDatabaseOid},
-  Col{"schema_name", listed::kSchemaName},
-  Col{"schema_oid", listed::kSchemaOid},
-  Col{"crs_oid", listed::kOid},
-  Col{"crs_name", listed::kName},
-  Col{"auth_name",
-      [](const auto& row) -> const auto& { return SystemOf(row).authority; }},
-  Col{"auth_code",
-      [](const auto& row) -> const auto& { return SystemOf(row).code; }},
-  Col{"projjson",
-      [](const auto& row) -> const auto& { return SystemOf(row).projjson; }},
-  Col{"wkt2_2019",
-      [](const auto& row) -> const auto& { return SystemOf(row).wkt2_2019; }},
-};
-
 struct ListedFunction : ListedObject {
   const SimpleFunction* function = nullptr;
   std::span<const catalog::FunctionDescription> descriptions;
@@ -491,13 +470,6 @@ CatalogRows<ListedFunction> ListFunctions(ClientContext& context,
 
 TableFunction SdbTypes() {
   return CatalogListing<kTypeColumns, ListTypes>("sdb_types");
-}
-
-TableFunction SdbCoordinateSystems() {
-  return CatalogListing<kCoordinateSystemColumns,
-                        ListCatalogObjects<NameSet::CoordinateSystems,
-                                           std::array{Kind::CoordinateSystem}>>(
-    "sdb_coordinate_systems");
 }
 
 TableFunction SdbFunctions() {

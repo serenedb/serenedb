@@ -1,0 +1,85 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+#
+# https://github.com/duckdb/duckdb-spatial/issues/806
+# Query from example in issue 806
+query
+WITH poly AS (
+  SELECT ST_GeomFromText(
+    'POLYGON ((11.6742158 48.156714, 11.6781624 48.144285, 11.6837275 48.1447925, 11.6742158 48.156714))'
+  ) AS geom
+),
+pts AS (
+  SELECT * FROM (VALUES
+    (-123.1061120::DOUBLE PRECISION, 48.144285::DOUBLE PRECISION)
+  ) AS t(lon, lat)
+)
+SELECT
+  ST_XMin(geom) AS xmin,
+  ST_XMax(geom) AS xmax,
+  ST_Contains(geom::geometry, ST_MakePoint(lon, lat)::geometry) AS typed_contains,
+  ST_Contains(geom, ST_MakePoint(lon, lat)::GEOMETRY) AS generic_contains
+FROM poly, pts;
+----
+xmin	xmax	typed_contains	generic_contains
+11.6742158	11.6837275	f	f
+
+# Check inside
+query
+SELECT ST_Contains(
+    ST_GeomFromText('POLYGON ((0 0, 4 0, 4 4, 0 4, 0 0))')::geometry,
+    ST_MakePoint(2, 2)::geometry
+);
+----
+st_contains
+t
+
+# Check outside
+query
+SELECT ST_Contains(
+    ST_GeomFromText('POLYGON ((0 0, 4 0, 4 4, 0 4, 0 0))')::geometry,
+    ST_MakePoint(10, 10)::geometry
+);
+----
+st_contains
+f
+
+# Boundary exclusion edge
+query
+SELECT ST_Contains(
+    ST_GeomFromText('POLYGON ((0 0, 4 0, 4 4, 0 4, 0 0))')::geometry,
+    ST_MakePoint(2, 0)::geometry  -- on an edge
+);
+----
+st_contains
+f
+
+# Boundary exclusion vertex
+query
+SELECT ST_Contains(
+    ST_GeomFromText('POLYGON ((0 0, 4 0, 4 4, 0 4, 0 0))')::geometry,
+    ST_MakePoint(0, 0)::geometry  -- on a vertex
+);
+----
+st_contains
+f
+
+# NULL handling
+query
+SELECT ST_Contains(NULL::geometry, ST_MakePoint(0, 0)::geometry);
+----
+st_contains
+NULL
+
+# NULL handling
+query
+SELECT ST_Contains(
+    ST_GeomFromText('POLYGON ((0 0, 4 0, 4 4, 0 4, 0 0))')::geometry,
+    NULL::geometry
+);
+----
+st_contains
+NULL

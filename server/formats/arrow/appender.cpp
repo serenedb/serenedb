@@ -290,6 +290,7 @@ static void InitializeFunctionPointers(ArrowAppendData& append_data,
     case LogicalTypeId::BIT:
     case LogicalTypeId::BIGNUM:
     case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY:
       if (type.id() != LogicalTypeId::VARCHAR &&
           append_data.options.arrow_output_version >=
             ArrowFormatVersion::V1_4) {

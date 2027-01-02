@@ -1,0 +1,83 @@
+# The progress of a scan of a file with shapes grows from 0 to 100, whatever its format.
+
+control substitution on
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE posf AS SELECT i AS id, ST_Point(i, i) AS geom FROM range(200000) t(i);
+
+
+statement ok
+COPY posf TO '${__TEST_DIR__}/posf.fgb';
+
+
+statement ok
+COPY posf TO '${__TEST_DIR__}/posf_plain.fgb' (INDEX false);
+
+
+system ok
+printf '\000\000\000\015\012\011\117\123\115\110\145\141\144\145\162\030\014\020\000\032\010\170\234\003\000\000\000\000\001\000\000\000\014\012\007\117\123\115\104\141\164\141\030\221\001\020\233\001\032\213\001\170\234\343\342\343\142\340\142\316\116\255\344\142\055\113\314\051\115\025\022\341\022\342\140\027\142\144\224\142\144\162\150\270\165\204\323\243\141\113\247\260\220\225\220\005\027\023\023\223\226\004\027\023\043\223\020\133\303\212\153\073\331\231\244\230\270\230\224\230\370\170\265\230\130\230\235\070\100\212\101\330\013\316\012\142\141\144\142\140\020\222\227\222\205\231\250\304\307\301\054\320\060\345\365\035\146\011\163\005\116\015\046\047\146\046\046\106\041\061\045\021\230\002\047\046\106\006\057\240\261\101\114\014\114\000\300\307\034\356' > $__TEST_DIR__/posf.osm.pbf
+
+
+system ok
+cd '$__TEST_DIR__' && python3 - <<'PY'
+import struct
+count = 20000
+header = lambda words: struct.pack(">7i", 9994, 0, 0, 0, 0, 0, words) + struct.pack("<2i8d", 1000, 1, *[0] * 8)
+with open("many.shp", "wb") as shapes:
+    shapes.write(header(50 + 6 * count))
+    shapes.write(b"".join(struct.pack(">2i", i + 1, 2) + struct.pack("<i", 0) for i in range(count)))
+with open("many.shx", "wb") as index:
+    index.write(header(50 + 4 * count))
+    index.write(b"".join(struct.pack(">2i", 50 + 6 * i, 2) for i in range(count)))
+with open("many.dbf", "wb") as attributes:
+    attributes.write(struct.pack("<4sIHH20x", b"\x03\x7d\x01\x01", count, 65, 6))
+    attributes.write(struct.pack("<11sc4x2B14x", b"n", b"N", 5, 0) + b"\x0d")
+    attributes.write(b"".join(b" %5d" % i for i in range(count)))
+PY
+
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_progress';
+
+
+query
+SELECT count(*) AS rows, sum(id) AS ids FROM read_flatgeobuf('${__TEST_DIR__}/posf.fgb');
+----
+rows	ids
+200000	19999900000
+
+
+query
+SELECT count(*) AS rows, sum(id) AS ids FROM read_flatgeobuf('${__TEST_DIR__}/posf_plain.fgb');
+----
+rows	ids
+200000	19999900000
+
+
+query
+SELECT count(*) AS rows, sum(id) AS ids FROM read_flatgeobuf('${__TEST_DIR__}/posf*.fgb') WHERE geom && ST_MakeEnvelope(0, 0, 1000, 1000);
+----
+rows	ids
+2002	1001000
+
+
+query
+SELECT count(*) AS rows, count(lat) AS places FROM read_osm('${__TEST_DIR__}/posf.osm.pbf');
+----
+rows	places
+5	3
+
+
+query
+SELECT count(*) AS shapes, count(geom) AS known, sum(n) AS total FROM read_shapefile('${__TEST_DIR__}/many.shp');
+----
+shapes	known	total
+20000	0	199990000
+
+
+statement ok
+RESET GLOBAL sdb_faults;

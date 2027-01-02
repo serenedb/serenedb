@@ -1,0 +1,155 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE TABLE va_shapes (name TEXT, shape GEOMETRY);
+
+
+statement ok
+INSERT INTO va_shapes VALUES
+  ('square', 'POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'), ('bow tie', 'POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'), ('hole outside', 'POLYGON((0 0, 4 0, 4 4, 0 4, 0 0), (5 5, 6 5, 6 6, 5 5))'),
+  ('nested holes', 'POLYGON((0 0, 9 0, 9 9, 0 9, 0 0), (1 1, 8 1, 8 8, 1 8, 1 1), (2 2, 3 2, 3 3, 2 2))'), ('hole at a corner', 'POLYGON((0 0, 4 0, 4 4, 0 4, 0 0), (0 0, 2 1, 1 2, 0 0))'),
+  ('hole at two corners', 'POLYGON((0 0, 4 0, 4 4, 0 4, 0 0), (0 0, 3 1, 4 4, 1 3, 0 0))'), ('ring touches itself', 'POLYGON((0 0, 5 0, 3 2, 7 2, 5 0, 9 0, 9 9, 0 9, 0 0))'),
+  ('shell in a shell', 'MULTIPOLYGON(((0 0, 9 0, 9 9, 0 9, 0 0)), ((2 2, 3 2, 3 3, 2 2)))'), ('shell in a hole', 'MULTIPOLYGON(((0 0, 9 0, 9 9, 0 9, 0 0), (1 1, 8 1, 8 8, 1 8, 1 1)), ((2 2, 3 2, 3 3, 2 2)))'),
+  ('shells at a corner', 'MULTIPOLYGON(((0 0, 4 0, 4 4, 0 4, 0 0)), ((4 4, 8 4, 8 8, 4 8, 4 4)))'), ('shells along an edge', 'MULTIPOLYGON(((0 0, 4 0, 4 4, 0 4, 0 0)), ((4 1, 8 1, 8 3, 4 3, 4 1)))'),
+  ('flat polygon', 'POLYGON((0 0, 1 1, 1 1, 0 0))'), ('point as line', 'LINESTRING(1 1, 1 1)'), ('crossing line', 'LINESTRING(0 0, 4 4, 4 0, 0 4)'), ('empty', 'POLYGON EMPTY'), ('collection', 'GEOMETRYCOLLECTION(POINT(1 1), POLYGON((0 0, 4 4, 4 0, 0 4, 0 0)))'),
+  ('holes at a point', 'POLYGON((0 0, 9 0, 9 9, 0 9, 0 0), (5 5, 6 7, 4 7, 5 5), (5 5, 4 3, 6 3, 5 5), (5 5, 7 4, 7 6, 5 5))'), ('ring of holes', 'POLYGON((0 0, 9 0, 9 9, 0 9, 0 0), (3 1, 4 3, 1 4, 3 1), (3 1, 6 2, 6 5, 3 1), (6 5, 4 6, 1 4, 6 5))'), ('null', NULL);
+
+
+query
+SELECT name, ST_IsValid(shape) AS valid, ST_IsValid(shape, 1) AS inverted_allowed, split_part(ST_IsValidReason(shape), '[', 1) AS reason FROM va_shapes ORDER BY name;
+----
+name	valid	inverted_allowed	reason
+bow tie	f	f	Self-intersection
+collection	f	f	Self-intersection
+crossing line	t	t	Valid Geometry
+empty	t	t	Valid Geometry
+flat polygon	f	f	Too few points in geometry component
+hole at a corner	t	t	Valid Geometry
+hole at two corners	f	f	Interior is disconnected
+hole outside	f	f	Hole lies outside shell
+holes at a point	t	t	Valid Geometry
+nested holes	f	f	Holes are nested
+null	NULL	NULL	NULL
+point as line	f	f	Too few points in geometry component
+ring of holes	f	f	Interior is disconnected
+ring touches itself	f	t	Ring Self-intersection
+shell in a hole	t	t	Valid Geometry
+shell in a shell	f	f	Nested shells
+shells along an edge	f	f	Self-intersection
+shells at a corner	t	t	Valid Geometry
+square	t	t	Valid Geometry
+
+
+query
+SELECT ST_IsValidReason('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::geometry) AS bow_tie, ST_IsValidReason('POLYGON((0 0, 3 7, 4 0, 0 5, 0 0))'::geometry) AS between_vertices, ST_IsValidReason('POLYGON((0 0, 9 0, 9 9, 0 9, 0 0), (1 1, 8 1, 8 8, 1 8, 1 1), (2 2, 3 2, 3 3, 2 2))'::geometry) AS nested,
+       ST_IsValidReason(ST_MakePoint('NaN'::float8, 1)) AS not_a_number, ST_IsValidReason('POLYGON((1e20 0, 4e20 4e20, 4e20 0, 1e20 4e20, 1e20 0))'::geometry) AS large, ST_IsValidReason('POINT(1 1)'::geometry) AS point;
+----
+bow_tie	between_vertices	nested	not_a_number	large	point
+Self-intersection[2 2]	Self-intersection[1.3953488372093 3.25581395348837]	Holes are nested[2 2]	Invalid Coordinate[nan 1]	Self-intersection[2.5e+20 2e+20]	Valid Geometry
+
+
+query
+SELECT (detail).valid, (detail).reason, ST_AsText((detail).location) AS location FROM (SELECT ST_IsValidDetail(shape) AS detail FROM va_shapes WHERE name IN ('square', 'bow tie')) t ORDER BY 1;
+----
+valid	reason	location
+f	Self-intersection	POINT(2 2)
+t	NULL	NULL
+
+
+query
+SELECT ST_IsValidDetail(NULL::geometry) IS NULL AS of_null, ST_IsValid('POINT(1 1)'::geometry, NULL) AS without_flags;
+----
+of_null	without_flags
+t	NULL
+
+
+query
+SELECT name, ST_IsSimple(shape) AS simple FROM va_shapes ORDER BY name;
+----
+name	simple
+bow tie	f
+collection	f
+crossing line	f
+empty	t
+flat polygon	f
+hole at a corner	t
+hole at two corners	t
+hole outside	t
+holes at a point	t
+nested holes	t
+null	NULL
+point as line	t
+ring of holes	t
+ring touches itself	f
+shell in a hole	t
+shell in a shell	t
+shells along an edge	t
+shells at a corner	t
+square	t
+
+
+query
+SELECT ST_IsSimple('MULTILINESTRING((0 0, 1 1), (1 1, 2 2))'::geometry) AS end_to_end, ST_IsSimple('MULTILINESTRING((0 0, 2 2), (1 1, 2 0))'::geometry) AS end_to_middle, ST_IsSimple('MULTILINESTRING((0 0, 1 0, 1 1, 0 0), (0 0, -1 -1))'::geometry) AS at_a_ring,
+       ST_IsSimple('LINESTRING(0 0, 2 0, 1 0)'::geometry) AS turns_back, ST_IsSimple('LINESTRING(0 0, 1 0, 1 1, 0 0)'::geometry) AS ring, ST_IsSimple('MULTIPOINT(1 1, 2 2, 1 1)'::geometry) AS repeated_point, ST_IsSimple('MULTILINESTRING((0 0, 1 1), (0 0, 1 1))'::geometry) AS same_line,
+       ST_IsSimple('GEOMETRYCOLLECTION(LINESTRING(0 0, 1 1), LINESTRING(0 1, 1 0))'::geometry) AS collection, ST_IsSimple('POINT EMPTY'::geometry) AS nothing;
+----
+end_to_end	end_to_middle	at_a_ring	turns_back	ring	repeated_point	same_line	collection	nothing
+t	f	f	f	t	f	f	t	t
+
+
+query
+SELECT ST_IsRing('LINESTRING(0 0, 1 0, 1 1, 0 0)'::geometry) AS ring, ST_IsRing('LINESTRING(0 0, 4 4, 4 0, 0 4, 0 0)'::geometry) AS crosses, ST_IsRing('LINESTRING(0 0, 1 1)'::geometry) AS open, ST_IsRing('LINESTRING EMPTY'::geometry) AS nothing, ST_IsRing('POINT EMPTY'::geometry) AS no_point;
+----
+ring	crosses	open	nothing	no_point
+t	f	f	f	f
+
+
+onlyif postgres
+statement error
+SELECT ST_IsRing('POINT(1 1)'::geometry);
+----
+db error: ERROR: ST_IsRing() should only be called on a linear feature
+
+
+
+skipif postgres
+statement error
+SELECT ST_IsRing('POINT(1 1)'::geometry);
+----
+db error: ERROR: ST_IsRing takes only lines
+
+
+
+query
+SELECT split_part(ST_IsValidReason('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (0 0, 5 2, 2 5, 0 0), (5 2, 10 10, 9 5, 5 2))'::geometry), '[', 1) AS chain_of_holes, split_part(ST_IsValidReason('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (0 5, 5 10, 10 5, 5 0, 0 5))'::geometry), '[', 1) AS touches_all_sides, ST_IsValidReason('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (0 5, 5 9, 9 5, 5 1, 0 5), (10 5, 9.5 6, 9.5 4, 10 5))'::geometry) AS touches_twice;
+----
+chain_of_holes	touches_all_sides	touches_twice
+Interior is disconnected	Interior is disconnected	Valid Geometry
+
+
+query
+SELECT split_part(ST_IsValidReason('MULTIPOLYGON(((0 0, 10 0, 10 10, 0 10, 0 0)), ((0 0, 10 0, 10 10, 0 10, 0 0)))'::geometry), '[', 1) AS twice, split_part(ST_IsValidReason('MULTIPOLYGON(((0 0, 10 0, 10 10, 0 10, 0 0)), ((0 0, 5 2, 2 5, 0 0)))'::geometry), '[', 1) AS inside, split_part(ST_IsValidReason('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (1 1, 9 1, 9 9, 1 9, 1 1), (1 1, 5 2, 2 5, 1 1))'::geometry), '[', 1) AS hole_in_a_hole;
+----
+twice	inside	hole_in_a_hole
+Self-intersection	Nested shells	Holes are nested
+
+
+query
+SELECT id, (ST_IsValidDetail(shape)).valid, (ST_IsValidDetail(shape)).reason, ST_AsText((ST_IsValidDetail(shape)).location) AS location, ST_IsValidDetail(shape) IS NULL AS missing FROM (VALUES (1, 'POLYGON((0 0, 1 1, 1 0, 0 1, 0 0))'::geometry), (2, NULL), (3, 'POINT(0 0)')) AS t (id, shape) ORDER BY id;
+----
+id	valid	reason	location	missing
+1	f	Self-intersection	POINT(0.5 0.5)	f
+2	NULL	NULL	NULL	t
+3	t	NULL	NULL	f
+
+
+query
+SELECT id, (ST_IsValidDetail('POINT(0 0)'::geometry, flags)).valid FROM (VALUES (1, 0), (2, NULL), (3, 1)) AS t (id, flags) ORDER BY id;
+----
+id	valid
+1	t
+2	NULL
+3	t

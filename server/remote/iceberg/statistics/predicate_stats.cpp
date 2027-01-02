@@ -11,11 +11,14 @@
 
 #include "server/remote/iceberg/statistics/predicate_stats.hpp"
 
+#include <algorithm>
+
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
+#include "iresearch/utils/helper.hpp"
 #include "server/remote/iceberg/expression/value.hpp"
 #include "server/remote/iceberg/logging.hpp"
 
@@ -31,31 +34,36 @@ static std::shared_ptr<BaseStatistics> BuildGeometryStats(
   if (lower_bound.IsNull() || upper_bound.IsNull()) {
     return nullptr;
   }
-  auto lower_blob = lower_bound.GetValueUnsafe<string_t>();
-  auto upper_blob = upper_bound.GetValueUnsafe<string_t>();
-  const auto lower_coordinate_card = lower_blob.GetSize() / sizeof(double);
-  const auto upper_coordinate_card = upper_blob.GetSize() / sizeof(double);
-  if (lower_coordinate_card < 2 || upper_coordinate_card < 2) {
+  const auto low = lower_bound.GetValueUnsafe<string_t>();
+  const auto high = upper_bound.GetValueUnsafe<string_t>();
+  const auto axes = std::min(low.GetSize(), high.GetSize()) / sizeof(double);
+  if (axes < 2) {
     return nullptr;
   }
-  const auto* lo = reinterpret_cast<const double*>(lower_blob.GetData());
-  const auto* hi = reinterpret_cast<const double*>(upper_blob.GetData());
-
+  const auto side = [](const string_t& bound, size_t axis) {
+    return Load<double>(const_data_ptr_cast(bound.GetData()) +
+                        axis * sizeof(double));
+  };
+  auto stored = GeometryExtent::Unknown();
+  stored.x_min = side(low, 0);
+  stored.y_min = side(low, 1);
+  stored.x_max = side(high, 0);
+  stored.y_max = side(high, 1);
+  if (axes >= 3) {
+    stored.z_min = side(low, 2);
+    stored.z_max = side(high, 2);
+  }
+  if (axes >= 4) {
+    stored.m_min = side(low, 3);
+    stored.m_max = side(high, 3);
+  }
+  const auto extent = stored.KnownAxes(ModelOf(type));
+  if (!extent.HasXY()) {
+    return nullptr;
+  }
   auto stats =
     std::make_shared<BaseStatistics>(GeometryStats::CreateUnknown(type));
-  auto& extent = GeometryStats::GetExtent(*stats);
-  extent.x_min = lo[0];
-  extent.y_min = lo[1];
-  extent.x_max = hi[0];
-  extent.y_max = hi[1];
-  if (lower_coordinate_card >= 3 && upper_coordinate_card >= 3) {
-    extent.z_min = lo[2];
-    extent.z_max = hi[2];
-  }
-  if (lower_coordinate_card >= 4 && upper_coordinate_card >= 4) {
-    extent.m_min = lo[3];
-    extent.m_max = hi[3];
-  }
+  GeometryStats::GetExtent(*stats) = extent;
   return stats;
 }
 
@@ -63,7 +71,7 @@ IcebergPredicateStats IcebergPredicateStats::DeserializeBounds(
   ClientContext& context, const Value& lower_bound, const Value& upper_bound,
   const std::string& name, const LogicalType& type) {
   IcebergPredicateStats result;
-  if (type.id() == LogicalTypeId::GEOMETRY) {
+  if (GeoType::IsGeo(type)) {
     result.geometry_stats = BuildGeometryStats(lower_bound, upper_bound, type);
     if (!result.geometry_stats) {
       result.lower_bound.reset();

@@ -47,6 +47,7 @@ constexpr std::string_view kParquet[] = {"parquet"};
 constexpr std::string_view kJson[] = {"json", "jsonl", "ndjson", "geojson",
                                       "geojsonl"};
 constexpr std::string_view kAvro[] = {"avro"};
+constexpr std::string_view kFlatGeobuf[] = {"fgb"};
 constexpr std::string_view kShapefile[] = {"shp"};
 constexpr std::string_view kOsm[] = {"osm.pbf"};
 constexpr std::string_view kArrow[] = {"arrows", "arrow"};
@@ -56,8 +57,9 @@ constexpr FileReader kReaders[] = {
   {"parquet_scan", kParquet},
   {"read_json_auto", kJson},
   {"read_avro", kAvro},
-  {"st_readshp", kShapefile},
-  {"st_readosm", kOsm},
+  {"read_flatgeobuf", kFlatGeobuf},
+  {"read_shapefile", kShapefile},
+  {"read_osm", kOsm},
   {"read_markdown", kMarkdownExtensions},
   {"read_arrow", kArrow},
 };

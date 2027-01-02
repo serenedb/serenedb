@@ -1,0 +1,68 @@
+query
+SELECT variant_type(g::variant) AS type, ST_AsText(g::variant::geography) AS back, g::variant::json AS json, g::variant::text AS text
+FROM (VALUES ('POINT(1 2)'::geography)) v(g);
+----
+type	back	json	text
+GEOGRAPHY	POINT(1 2)	"POINT(1 2)"	POINT(1 2)
+
+
+query
+SELECT variant_type(v, 'g') AS type, ST_AsText(variant_extract(v, 'g')::geography) AS line, NULL::geography::variant IS NULL AS missing
+FROM (SELECT {'g': 'LINESTRING(0 0, 10 10)'::geography}::variant AS v);
+----
+type	line	missing
+GEOGRAPHY	LINESTRING(0 0,10 10)	t
+
+
+query
+SELECT 'POINT(1 2)'::geography::variant = 'POINT(1 2)'::geometry::variant AS as_geometry,
+       'POINT(1 2)'::geography::variant = 'POINT(1 2)'::geography::variant AS as_geography,
+       variant_contains(['POINT(1 2)'::geography]::variant, 'POINT(1 2)'::geography::variant) AS contained,
+       variant_contains(['POINT(1 2)'::geometry]::variant, 'POINT(1 2)'::geography::variant) AS geometry_contained;
+----
+as_geometry	as_geography	contained	geometry_contained
+f	t	t	f
+
+
+query
+SELECT ST_AsText('POINT(200 95)'::geometry::variant::geography) AS wrapped, ST_AsText('POINT(1 2)'::geography::variant::geometry) AS flat;
+----
+wrapped	flat
+POINT(-160 85)	POINT(1 2)
+
+
+statement ok
+CREATE TABLE geog_variants (id INTEGER, v variant);
+
+
+statement ok
+INSERT INTO geog_variants SELECT i, ('POINT(' || i % 180 || ' 1)')::geography::variant FROM generate_series(0, 2999) i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) geog_variants;
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT v::geography) AS different, min(variant_type(v)) AS type FROM geog_variants;
+----
+rows	different	type
+3000	180	GEOGRAPHY
+
+
+query
+SELECT count(*) AS near_zero FROM geog_variants WHERE v::geography && 'LINESTRING(0 1, 2 1)';
+----
+near_zero
+51
+
+
+query
+SELECT ST_AsText(variant_normalize('POINT(1 2)'::geometry::variant)::geometry) AS geometry, ST_AsText(variant_normalize('POINT(1 2)'::geography::variant)::geography) AS geography, variant_type(variant_normalize('POINT(1 2)'::geometry::variant)) AS geometry_type, variant_type(variant_normalize({'b': 'POINT(1 2)'::geography, 'a': 1}::variant), 'b') AS type_in_object;
+----
+geometry	geography	geometry_type	type_in_object
+POINT(1 2)	POINT(1 2)	GEOMETRY	GEOGRAPHY
+
+
+statement ok
+DROP TABLE geog_variants;

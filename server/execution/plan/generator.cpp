@@ -189,6 +189,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalOperator& op) {
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
+    case LogicalOperatorType::LOGICAL_SPATIAL_JOIN:
       LogicalOperatorVisitor::EnumerateExpressions(
         op, [](std::unique_ptr<Expression>* expr) {
           LowerEqualityToILike::Rewrite(*expr);
@@ -236,6 +237,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlanInternal(
       return CreatePlan(downCast<LogicalDummyScan>(op));
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
       return CreatePlan(downCast<LogicalAnyJoin>(op));
+    case LogicalOperatorType::LOGICAL_SPATIAL_JOIN:
+      return CreatePlan(downCast<LogicalSpatialJoin>(op));
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
       return CreatePlan(downCast<LogicalComparisonJoin>(op));
@@ -245,8 +248,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlanInternal(
       return CreatePlan(downCast<LogicalPositionalJoin>(op));
     case LogicalOperatorType::LOGICAL_LOOKUP_JOIN:
       return CreatePlan(downCast<LogicalLookupJoin>(op));
-    case LogicalOperatorType::LOGICAL_SPATIAL_JOIN:
-      return CreatePlan(downCast<LogicalSpatialJoin>(op));
     case LogicalOperatorType::LOGICAL_UNION:
     case LogicalOperatorType::LOGICAL_EXCEPT:
     case LogicalOperatorType::LOGICAL_INTERSECT:

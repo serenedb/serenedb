@@ -20,18 +20,62 @@
 #include "server/remote/iceberg/rest/list.hpp"
 
 namespace duckdb {
+namespace {
+
+void ValidateIdentifierField(const IcebergTableSchema& schema,
+                             int32_t field_id) {
+  const auto index =
+    schema.TryGetColumnIndexByFieldId(static_cast<idx_t>(field_id));
+  if (!index) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Iceberg identifier field ", field_id,
+                            " does not exist in schema ", schema.schema_id));
+  }
+  const auto* field = schema.columns[index->GetPrimaryIndex()].get();
+  for (const auto& child : index->GetChildIndexes()) {
+    if (!field->required || field->type.id() != LogicalTypeId::STRUCT) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Iceberg identifier field ", field_id,
+                              " has ancestor '", field->name, "' (field ",
+                              field->id, "), which must be a required struct"));
+    }
+    field = field->GetChild(child.GetPrimaryIndex()).get();
+  }
+  if (!field->required) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Iceberg identifier field ", field_id, " ('",
+                            field->name, "') must be required"));
+  }
+  const auto& type = field->type;
+  if (type.IsNested() || type.id() == LogicalTypeId::FLOAT ||
+      type.id() == LogicalTypeId::DOUBLE ||
+      type.id() == LogicalTypeId::SQLNULL) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Iceberg identifier field ", field_id, " ('", field->name,
+              "') cannot have type ", type.ToString()));
+  }
+}
+
+}  // namespace
 
 std::shared_ptr<IcebergTableSchema> IcebergTableSchema::ParseSchema(
-  const rest_api_objects::Schema& schema) {
+  const rest_api_objects::Schema& schema,
+  const std::optional<IcebergProperties>& properties) {
+  static const IcebergProperties kNoProperties;
   auto res = std::make_shared<IcebergTableSchema>();
   D_ASSERT(schema.object_1.schema_id);
   res->schema_id = *schema.object_1.schema_id;
   irs::containers::ReserveMore(res->columns, schema.struct_type.fields.size());
   for (auto& field : schema.struct_type.fields) {
-    res->columns.push_back(IcebergColumnDefinition::ParseStructField(*field));
+    res->columns.push_back(IcebergColumnDefinition::ParseStructField(
+      *field, properties ? *properties : kNoProperties));
   }
   if (auto& identifier_field_ids = schema.object_1.identifier_field_ids) {
     res->identifier_field_ids = *identifier_field_ids;
+  }
+  for (const auto field_id : res->identifier_field_ids) {
+    ValidateIdentifierField(*res, field_id);
   }
   return res;
 }

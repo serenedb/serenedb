@@ -103,7 +103,7 @@ Bounds ReadBounds(ClientContext& context, const ListedColumn& row) {
   }
   const auto stats = IcebergPredicateStats::DeserializeBounds(
     context, lower, upper, column.name, column.type);
-  if (column.type.id() == LogicalTypeId::GEOMETRY && stats.geometry_stats) {
+  if (GeoType::IsGeo(column.type) && stats.geometry_stats) {
     const auto& extent = GeometryStats::GetExtent(*stats.geometry_stats);
     return {.lower = CornerText(extent, true),
             .upper = CornerText(extent, false)};

@@ -1,0 +1,77 @@
+# Shapes that reach around the globe. PostGIS draws them on a map first, where they become other shapes.
+
+# The line goes up one meridian, around the back of the globe and up again two degrees further east. The
+# borders between corners at 5 degrees north are great circles, which rise above the parallel.
+query
+SELECT ST_AsText(ST_Intersection('POLYGON((-5 -5, 5 -5, 5 5, -5 5, -5 -5))'::geography, 'LINESTRING(0 -60, 0 60, 180 60, 180 -60, 2 -60, 2 60)'::geography), 3) AS inside, round(degrees(atan(tan(radians(5)) / cos(radians(5))))::numeric, 3) AS first_end, round(degrees(atan(tan(radians(5)) * cos(radians(2)) / cos(radians(5))))::numeric, 3) AS second_end;
+----
+inside	first_end	second_end
+MULTILINESTRING((0 -5.019,0 5.019),(2 -5.016,2 5.016))	5.019	5.016
+
+
+# Almost half of the globe with a tip that comes over the horizon, without and with a hole on the far side.
+query
+SELECT round((ST_Area(half) / 5.1e14)::numeric, 3) AS part_of_globe, ST_AsText(ST_Intersection('POLYGON((-10 -5, 80 -5, 80 5, -10 5, -10 -5))'::geography, half), 3) AS tip, round(degrees(atan(tan(radians(10)) * sin(radians(10)) / sin(radians(21))))::numeric, 3) AS expected, ST_Covers(half, 'POINT(-145 0)'::geography) AS covers_far_side FROM unnest(ARRAY['POLYGON((70 0, 91 10, 91 60, 180 88, -91 60, -91 0, -91 -60, 180 -88, 91 -60, 91 -10, 70 0))', 'POLYGON((70 0, 91 10, 91 60, 180 88, -91 60, -91 0, -91 -60, 180 -88, 91 -60, 91 -10, 70 0), (100 -60, 180 -60, -100 -60, -100 0, -100 60, 180 60, 100 60, 100 0, 100 -60))']::geography[]) half ORDER BY 1 DESC;
+----
+part_of_globe	tip	expected	covers_far_side
+0.497	POLYGON((80 4.883,80 -4.883,70 0,80 4.883))	4.883	t
+0.097	POLYGON((80 4.883,80 -4.883,70 0,80 4.883))	4.883	f
+
+
+# Two polygons that cover the whole globe have no outside to grow into.
+statement error
+SELECT ST_Buffer('MULTIPOLYGON(((0 0, 120 0, -120 0, 0 0)), ((0 0, -120 0, 120 0, 0 0)))'::geography, 1000);
+----
+db error: ERROR: ST_Buffer doesn't take a geography around the globe
+
+
+# Lines and points have nothing to lose, only the area shrinks.
+query
+SELECT ST_GeometryType(mixed::geometry) AS type, abs(ST_Area(mixed) / ST_Area(alone) - 1) < 1e-5 AS as_alone, ST_Area(alone) < ST_Area(area) AS shrinks FROM (SELECT area, ST_Buffer('GEOMETRYCOLLECTION(POLYGON((0 0, 3 0, 3 3, 0 3, 0 0)), LINESTRING(5 0, 8 3), POINT(9 9))'::geography, -20000) AS mixed, ST_Buffer(area, -20000) AS alone FROM (SELECT 'POLYGON((0 0, 3 0, 3 3, 0 3, 0 0))'::geography AS area) a) b;
+----
+type	as_alone	shrinks
+ST_Polygon	t	t
+
+
+# Places opposite each other have no middle: the first one stands for them.
+query
+SELECT ST_AsText(ST_Centroid('MULTIPOINT(10 20, -170 -20)'::geography)) AS opposite, ST_AsText(ST_Centroid('MULTIPOINT(10 0, 30 0)'::geography), 9) AS beside;
+----
+opposite	beside
+POINT(10 20)	POINT(20 0)
+
+
+# The shell is flat, so that its hole is no part of it: the distance is that to a line.
+query
+SELECT ST_Distance('POLYGON((0 0, 0.002 0, 0.001 0, 0.003 0, 0 0), (0.0005 0, 0.0015 0, 0.001 0.001, 0.0005 0))'::geography, 'POINT(0.001 0.001)'::geography) AS polygon, ST_Distance('LINESTRING(0 0, 0.003 0)'::geography, 'POINT(0.001 0.001)'::geography) AS line;
+----
+polygon	line
+110.57427582	110.57427582
+
+
+# A polygon whose corners all lie on one line has no area in common with anything, and as a hole it takes nothing away.
+# The corners of the last ones are at the pole, each with another longitude.
+query rowsort
+SELECT
+  name,
+  ST_Area(ST_Intersection(land, ('POLYGON(' || ring || ')')::geography)) AS common,
+  round((ST_Area(ST_Intersection(land, ('POLYGON(' || around || ', ' || ring || ')')::geography)) / ST_Area(land))::numeric, 6) AS left_by_a_hole
+FROM (VALUES
+  ('on the equator', 'POLYGON((0 -1, 3 -1, 3 3, 0 3, 0 -1))'::geography, '(-10 -10, 20 -10, 20 10, -10 10, -10 -10)', '(0 0, 2 0, 1 0, 0 0)'),
+  ('on a meridian', 'POLYGON((0 -1, 3 -1, 3 3, 0 3, 0 -1))'::geography, '(-10 -10, 20 -10, 20 10, -10 10, -10 -10)', '(1 0, 1 2, 1 1, 1 0)'),
+  ('down from the pole', 'POLYGON((10 88, 30 88, 30 89, 10 89, 10 88))'::geography, '(0 70, 90 70, 180 70, -90 70, 0 70)', '(1 90, 1 88.3, -2 90, 1 90)'),
+  ('across the land', 'POLYGON((10 88, 30 88, 30 89, 10 89, 10 88))'::geography, '(0 70, 90 70, 180 70, -90 70, 0 70)', '(-60 90, 20 88.3, 100 90, -60 90)')) v(name, land, around, ring);
+----
+name	common	left_by_a_hole
+across the land	0	1.000000
+down from the pole	0	1.000000
+on a meridian	0	1.000000
+on the equator	0	1.000000
+
+
+# A square of a millimetre is no line.
+query
+SELECT ST_AsText(ST_Intersection('POLYGON((0 0, 1e-8 0, 1e-8 1e-8, 0 1e-8, 0 0))'::geography, 'POLYGON((-1 -1, 3 -1, 3 3, -1 3, -1 -1))'::geography)) AS square;
+----
+square
+POLYGON((0 0,0 1e-8,1e-8 1e-8,1e-8 0,0 0))

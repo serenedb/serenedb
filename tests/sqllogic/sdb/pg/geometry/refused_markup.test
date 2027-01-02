@@ -1,0 +1,134 @@
+# What is wrong with GML or KML that can't be read. A link to something that isn't in
+# the document is an error too, where PostGIS leaves the member out.
+statement error db error: ERROR: invalid GML: a position has more than 3 numbers
+SELECT ST_GeomFromGML('<gml:Point><gml:coordinates>1,2,3,4</gml:coordinates></gml:Point>');
+
+
+statement error db error: ERROR: invalid GML: "x" follows a number
+SELECT ST_GeomFromGML('<gml:Point><gml:coordinates>1x,2</gml:coordinates></gml:Point>');
+
+
+statement error db error: ERROR: invalid GML: a position ends with a separator
+SELECT ST_GeomFromGML('<gml:Point><gml:coordinates>1,2,</gml:coordinates></gml:Point>');
+
+
+statement error db error: ERROR: invalid GML: a position has only one number
+SELECT ST_GeomFromGML('<gml:Point><gml:coordinates>1</gml:coordinates></gml:Point>');
+
+
+statement error db error: ERROR: invalid GML: a ring is not closed
+SELECT ST_GeomFromGML('<gml:LinearRing><gml:coordinates>0,0 1,0 1,1 2,2</gml:coordinates></gml:LinearRing>');
+
+
+statement error db error: ERROR: invalid GML: a ring is not closed
+SELECT ST_GeomFromGML('<gml:Polygon><gml:exterior><gml:LinearRing><gml:posList>0 0 1 0 1 1 2 2</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon>');
+
+
+statement error db error: ERROR: invalid GML: <Arc> is not a line it can read
+SELECT ST_GeomFromGML('<gml:Curve><gml:segments><gml:Arc><gml:posList>0 0 1 1 2 0</gml:posList></gml:Arc></gml:segments></gml:Curve>');
+
+
+statement error db error: ERROR: invalid GML: a surface of several patches is not a polygon
+SELECT ST_GeomFromGML('<gml:Surface><gml:patches><gml:PolygonPatch><gml:exterior><gml:LinearRing><gml:posList>0 0 1 0 1 1 0 0</gml:posList></gml:LinearRing></gml:exterior></gml:PolygonPatch><gml:PolygonPatch><gml:exterior><gml:LinearRing><gml:posList>2 2 3 2 3 3 2 2</gml:posList></gml:LinearRing></gml:exterior></gml:PolygonPatch></gml:patches></gml:Surface>');
+
+
+statement error db error: ERROR: invalid GML: <Cone> is not a polygon it can read
+SELECT ST_GeomFromGML('<gml:Surface><gml:patches><gml:Cone/></gml:patches></gml:Surface>');
+
+
+statement error db error: ERROR: invalid GML: a polygon has two exteriors
+SELECT ST_GeomFromGML('<gml:Polygon><gml:exterior><gml:LinearRing><gml:posList>0 0 1 0 1 1 0 0</gml:posList></gml:LinearRing></gml:exterior><gml:exterior><gml:LinearRing><gml:posList>2 2 3 2 3 3 2 2</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon>');
+
+
+statement error db error: ERROR: invalid GML: a position has more than 3 numbers
+SELECT ST_GeomFromGML('<gml:Point><gml:pos>1 2 3 4</gml:pos></gml:Point>');
+
+
+statement error db error: ERROR: invalid GML: a position has only one number
+SELECT ST_GeomFromGML('<gml:Point><gml:pos>1</gml:pos></gml:Point>');
+
+
+statement error db error: ERROR: invalid GML: ";" follows a number
+SELECT ST_GeomFromGML('<gml:Point><gml:pos>1 2;</gml:pos></gml:Point>');
+
+
+statement error db error: ERROR: invalid GML: a position has no numbers
+SELECT ST_GeomFromGML('<gml:Point><gml:pos></gml:pos></gml:Point>');
+
+
+statement error db error: ERROR: invalid GML: <Y> is not the next part of a position
+SELECT ST_GeomFromGML('<gml:Point><gml:coord><gml:Y>1</gml:Y><gml:X>2</gml:X></gml:coord></gml:Point>');
+
+
+statement error db error: ERROR: invalid GML: "one" is not a number
+SELECT ST_GeomFromGML('<gml:Point><gml:coord><gml:X>one</gml:X><gml:Y>2</gml:Y></gml:coord></gml:Point>');
+
+
+statement error db error: ERROR: invalid GML: the separator "ab" has several characters
+SELECT ST_GeomFromGML('<gml:Point><gml:coordinates cs="ab">1,2</gml:coordinates></gml:Point>');
+
+
+statement error db error: ERROR: invalid GML: "http://example\.org/p" is not in the document
+SELECT ST_GeomFromGML('<gml:MultiPoint><gml:pointMember xlink:href="http://example.org/p"/></gml:MultiPoint>');
+
+
+statement error db error: ERROR: invalid GML: "#nope" is not in the document
+SELECT ST_GeomFromGML('<gml:MultiPoint xmlns:gml="http://www.opengis.net/gml" xmlns:xlink="http://www.w3.org/1999/xlink"><gml:pointMember xlink:type="simple" xlink:href="#nope"/></gml:MultiPoint>');
+
+
+statement error db error: ERROR: invalid GML: a line has only one position
+SELECT ST_GeomFromGML('<gml:LineString><gml:pos>1 2</gml:pos></gml:LineString>');
+
+
+statement error db error: ERROR: invalid GML: not an XML document
+SELECT ST_GeomFromGML('<gml:Point><gml:pos>1 2');
+
+
+statement error db error: ERROR: invalid GML: <Solid> is not a geometry it can read
+SELECT ST_GeomFromGML('<gml:Solid/>');
+
+
+statement error db error: ERROR: invalid KML: a position has more than 3 numbers
+SELECT ST_GeomFromKML('<Point><coordinates>1,2,3,4</coordinates></Point>');
+
+
+statement error db error: ERROR: invalid KML: a position has only one number
+SELECT ST_GeomFromKML('<Point><coordinates>1</coordinates></Point>');
+
+
+statement error db error: ERROR: invalid KML: a point has 2 positions
+SELECT ST_GeomFromKML('<Point><coordinates>1,2</coordinates><coordinates>3,4</coordinates></Point>');
+
+
+statement error db error: ERROR: invalid KML: a line has no positions
+SELECT ST_GeomFromKML('<LineString></LineString>');
+
+
+statement error db error: ERROR: invalid KML: <Circle> is not a ring
+SELECT ST_GeomFromKML('<Polygon><outerBoundaryIs><Circle/></outerBoundaryIs></Polygon>');
+
+
+statement error db error: ERROR: invalid KML: <Placemark> is not a geometry it can read
+SELECT ST_GeomFromKML('<MultiGeometry><Point><coordinates>1,2</coordinates></Point><Placemark/></MultiGeometry>');
+
+
+statement error db error: ERROR: invalid KML: <Placemark> is not a geometry it can read
+SELECT ST_GeomFromKML('<Placemark/>');
+
+
+statement error db error: ERROR: invalid KML: "a,b" is not a number
+SELECT ST_GeomFromKML('<Point><coordinates>a,b</coordinates></Point>');
+
+
+# Links to collections of links: a few levels are read, but not a document that grows without end.
+query
+SELECT ST_NPoints(ST_GeomFromGML('<gml:MultiGeometry xmlns:gml="http://www.opengis.net/gml" xmlns:xlink="http://www.w3.org/1999/xlink"><gml:geometryMember><gml:Point gml:id="a0"><gml:pos>1 2</gml:pos></gml:Point></gml:geometryMember>' || string_agg('<gml:geometryMember><gml:MultiGeometry gml:id="a' || level || '">' || repeat('<gml:geometryMember xlink:href="#a' || level - 1 || '"/>', 10) || '</gml:MultiGeometry></gml:geometryMember>', '' ORDER BY level) || '</gml:MultiGeometry>')) AS points FROM generate_series(1, 3) t(level);
+----
+points
+1111
+
+
+statement error
+SELECT ST_NPoints(ST_GeomFromGML('<gml:MultiGeometry xmlns:gml="http://www.opengis.net/gml" xmlns:xlink="http://www.w3.org/1999/xlink"><gml:geometryMember><gml:Point gml:id="a0"><gml:pos>1 2</gml:pos></gml:Point></gml:geometryMember>' || string_agg('<gml:geometryMember><gml:MultiGeometry gml:id="a' || level || '">' || repeat('<gml:geometryMember xlink:href="#a' || level - 1 || '"/>', 10) || '</gml:MultiGeometry></gml:geometryMember>', '' ORDER BY level) || '</gml:MultiGeometry>')) AS points FROM generate_series(1, 5) t(level);
+----
+db error: ERROR: invalid GML: its links repeat too much of the document

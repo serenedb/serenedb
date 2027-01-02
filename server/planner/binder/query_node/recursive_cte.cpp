@@ -210,8 +210,8 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
       const auto found =
         FindFunctions(func_expr.GetQualifiedName(), func_expr.reference, {},
                       func_expr.GetQueryLocation());
-      if (!found.function ||
-          found.function->header.kind != sdb::catalog::Kind::Aggregate) {
+      const auto* function = found.Aggregate();
+      if (!function) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_SYNTAX_ERROR),
           ERR_MSG(
@@ -221,10 +221,10 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
           CURSOR_POS(*expr));
       }
       if (auto recorder = GetRecorder()) {
-        recorder->Found(func_expr.node, *found.function);
+        recorder->Found(func_expr.node, *function);
       }
       auto& functions =
-        found.function->As<sdb::catalog::AggregateDefinition>().functions;
+        function->As<sdb::catalog::AggregateDefinition>().functions;
 
       std::vector<LogicalType> aggregation_input_types;
       std::vector<std::unique_ptr<Expression>> bound_children;
@@ -283,7 +283,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
 
       // Find the best matching aggregate function
       auto best_function_idx = function_binder.BindFunction(
-        found.function->header.name, functions, aggregation_input_types, error);
+        function->header.name, functions, aggregation_input_types, error);
       if (!best_function_idx.IsValid()) {
         error->errmsg.insert(0, "No matching aggregate function\n");
         irs::ThrowSqlError(std::move(*error));

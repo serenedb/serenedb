@@ -52,7 +52,9 @@ void RegisterBuiltins(bool shell) {
   RegisterIcu(loader);
   RegisterInet(loader);
   RegisterAzure(loader);
-  RegisterSpatial(loader);
+  RegisterOsm(loader);
+  RegisterFlatGeobuf(loader);
+  RegisterShapefile(loader);
   RegisterMarkdown(loader);
   RegisterArrow(loader);
   sdb::catalog::RegisterSources(loader);

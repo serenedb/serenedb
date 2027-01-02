@@ -25,7 +25,7 @@ flowchart LR
     mat -.->|read live| src
 ```
 
-Counts, relevance scores and the columns the index stores come straight from the frozen index. It stores `INCLUDE`d columns, `included()` expressions, vector columns, and geo columns whose dictionary keeps the source value: `encode_geopoint`, or `encode_geojson` with its default `source` coding. Every *other* column, indexed text, numeric and temporal columns too, is fetched live from the source by row identity at query time. That split — stored columns frozen, the rest live — is the whole model.
+Counts, relevance scores and the columns the index stores come straight from the frozen index. It stores `INCLUDE`d columns, `included()` expressions and vector columns. Every *other* column, indexed text, numeric and temporal columns too, is fetched live from the source by row identity at query time. That split — stored columns frozen, the rest live — is the whole model.
 
 <DocCallout type="tip">
 
@@ -94,7 +94,7 @@ Row identity is always derived automatically — there is no `pk` index option. 
 
 ## Fast-path sources
 
-A **fast-path source** is a view body SereneDB recognizes well enough to both derive the row identity and re-read columns by it later. The recognized sources are: `read_parquet` / `read_arrow` / `read_csv` / `read_json` / `read_avro` / [`read_binary`](../data/formats/postgres-binary.md) (and their `*_auto` / `parquet_scan` / `read_ndjson` variants), `read_json_objects` / `read_json_objects_auto` / `read_ndjson_objects`, `read_text`, `read_blob`, `read_markdown` / `read_markdown_sections` / `read_markdown_blocks`, Iceberg tables and [attached PostgreSQL and ClickHouse tables](./files-and-data-lakes.md#external-databases).
+A **fast-path source** is a view body SereneDB recognizes well enough to both derive the row identity and re-read columns by it later. The recognized sources are: `read_parquet` / `read_arrow` / `read_csv` / `read_json` / `read_avro` / [`read_binary`](../data/formats/postgres-binary.md) (and their `*_auto` / `parquet_scan` / `read_ndjson` variants), `read_json_objects` / `read_json_objects_auto` / `read_ndjson_objects`, `read_text`, `read_blob`, `read_markdown` / `read_markdown_sections` / `read_markdown_blocks`, `read_flatgeobuf`, `read_shapefile`, `read_osm`, Iceberg tables and [attached PostgreSQL and ClickHouse tables](./files-and-data-lakes.md#external-databases).
 
 The view body may shape the source and still qualify as fast-path:
 

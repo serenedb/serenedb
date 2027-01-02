@@ -304,7 +304,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
             const_exp.SetReturnType(LogicalType::VARCHAR);
           }
         }
-      } else if (extract_expr_type.id() == LogicalTypeId::GEOMETRY) {
+      } else if (GeoType::IsGeo(extract_expr_type)) {
         function_name = "vertex_extract";
       } else {
         function_name = "struct_extract";

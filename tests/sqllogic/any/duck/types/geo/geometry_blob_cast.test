@@ -15,11 +15,18 @@ insert into t1 values
 	(6, 'POINT EMPTY'),
 	(7, NULL);
 
-# GEOMETRY -> BLOB produces the same WKB as ST_AsWKB
+# GEOMETRY -> BLOB produces the WKB of ST_AsWKB, or the EWKB of PostGIS
+onlyif duckdb
 query
 select count(*) from t1 where g::BLOB IS NOT DISTINCT FROM ST_AsWKB(g);
 ----
 7
+
+skipif duckdb
+query
+select count(*) from t1 where g::BLOB IS NOT DISTINCT FROM ST_AsWKB(g);
+----
+4
 
 query
 select typeof(g::BLOB), hex(g::BLOB) from t1 where id = 1;
@@ -28,7 +35,7 @@ BLOB	01010000000000000000000000000000000000F03F
 
 # BLOB -> GEOMETRY roundtrip
 query
-select id, g::BLOB::GEOMETRY from t1 order by id;
+select id, hex(ST_AsWKB(g::BLOB::GEOMETRY)) from t1 order by id;
 ----
 1	01010000000000000000000000000000000000F03F
 2	01EA0300000200000000000000000000000000000000000000000000000000F03F000000000000F03F000000000000F03F0000000000000040
@@ -52,26 +59,49 @@ select from_hex('00000000013FF00000000000004000000000000000')::BLOB::GEOMETRY,
 0101000000000000000000F03F0000000000000040	0101000000000000000000F03F0000000000000040
 
 # Casting to a GEOMETRY with a CRS
+onlyif duckdb
 query
-select g, typeof(g) from (select ST_AsWKB('POINT(1 2)'::GEOMETRY)::GEOMETRY('OGC:CRS84') as g);
+select hex(g::BLOB), typeof(g) from (select ST_AsWKB('POINT(1 2)'::GEOMETRY)::GEOMETRY('OGC:CRS84') as g);
 ----
 0101000000000000000000F03F0000000000000040	GEOMETRY('OGC:CRS84')
 
+skipif duckdb
+query
+select hex(g::BLOB), typeof(g) from (select ST_AsWKB('POINT(1 2)'::GEOMETRY)::GEOMETRY('OGC:CRS84') as g);
+----
+0101000020E6100000000000000000F03F0000000000000040	GEOMETRY('OGC:CRS84')
+
+onlyif duckdb
 query
 select hex('POINT(1 2)'::GEOMETRY('OGC:CRS84')::BLOB);
 ----
 0101000000000000000000F03F0000000000000040
 
-# Invalid WKB
-statement error Could not convert BLOB to GEOMETRY
-select from_hex('0102')::BLOB::GEOMETRY;
+skipif duckdb
+query
+select hex('POINT(1 2)'::GEOMETRY('OGC:CRS84')::BLOB);
+----
+0101000020E6100000000000000000F03F0000000000000040
 
-statement error Could not convert BLOB to GEOMETRY: Unexpected trailing data at position 21
+# Invalid WKB
+statement error
+select from_hex('0102')::BLOB::GEOMETRY;
+----
+db error: ERROR: Invalid WKB: Unexpected end at position 1 of 2
+
+
+statement error
 select (ST_AsWKB('POINT(1 2)'::GEOMETRY) || ST_AsWKB('POINT(9 9)'::GEOMETRY))::GEOMETRY;
+----
+db error: ERROR: Invalid WKB: Unexpected trailing data at position 21
+
 
 # Unsupported geometry type
-statement error Could not convert BLOB to GEOMETRY
+statement error
 select from_hex('0108000000')::BLOB::GEOMETRY;
+----
+db error: ERROR: Invalid WKB: Type 'CIRCULARSTRING' is not supported (type id: 8, SRID: 0)
+
 
 query
 select TRY_CAST(from_hex('0102')::BLOB AS GEOMETRY);
@@ -91,16 +121,26 @@ order by id;
 3	NULL
 4	01020000000200000000000000000000000000000000000000000000000000F03F000000000000F03F
 
-# BLOB is not implicitly cast to GEOMETRY
+# WKB may hold a geometry or a geography: a function takes it with a cast
+onlyif duckdb
 statement error No function matches
 select ST_AsText(ST_AsWKB('POINT(1 2)'::GEOMETRY));
+
+skipif duckdb
+statement error Could not choose a best candidate function
+select ST_AsText(ST_AsWKB('POINT(1 2)'::GEOMETRY));
+
+query
+select ST_AsText(ST_AsWKB('POINT(1 2)'::GEOMETRY)::GEOMETRY);
+----
+POINT(1 2)
 
 # Storage roundtrip through a BLOB column
 statement ok
 create table t2 as select id, g::BLOB as b from t1;
 
 query
-select id, b::GEOMETRY from t2 order by id;
+select id, hex(ST_AsWKB(b::GEOMETRY)) from t2 order by id;
 ----
 1	01010000000000000000000000000000000000F03F
 2	01EA0300000200000000000000000000000000000000000000000000000000F03F000000000000F03F000000000000F03F0000000000000040

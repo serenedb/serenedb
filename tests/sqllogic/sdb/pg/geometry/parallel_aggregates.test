@@ -1,0 +1,147 @@
+control substitution on
+
+
+# An aggregate over shapes gives the same with one thread and with many, whose
+# parts it has to put together, with and without groups.
+statement ok
+CREATE TABLE cells AS SELECT i AS id, (i % 7)::int AS part, ST_SetSRID(ST_MakeEnvelope(i % 500, i // 500, i % 500 + 1, i // 500 + 1), 3857) AS cell, ST_SetSRID(ST_MakePoint(i % 500 + 0.5, i // 500 + 0.5, i), 3857) AS center FROM range(150000) t(i);
+
+
+statement ok
+CREATE VIEW answers AS
+SELECT part, 'extent' AS name, ST_Extent(cell)::text AS answer FROM cells GROUP BY part
+UNION ALL SELECT NULL, 'extent', ST_Extent(cell)::text FROM cells
+UNION ALL SELECT part, '3dextent', ST_3DExtent(center)::text FROM cells GROUP BY part
+UNION ALL SELECT NULL, '3dextent', ST_3DExtent(center)::text FROM cells
+UNION ALL SELECT part, 'collect', md5(ST_AsBinary(ST_Collect(center ORDER BY id))::text) FROM cells GROUP BY part
+UNION ALL SELECT part, 'collect as they come', md5(string_agg(ST_AsText(point), ',' ORDER BY ST_Z(point))) FROM (SELECT part, (ST_Dump(points)).geom AS point FROM (SELECT part, ST_Collect(center) AS points FROM cells GROUP BY part)) GROUP BY part
+UNION ALL SELECT NULL, 'collect as they come', md5(string_agg(ST_AsText(point), ',' ORDER BY ST_Z(point))) FROM (SELECT (ST_Dump(points)).geom AS point FROM (SELECT ST_Collect(center) AS points FROM cells))
+UNION ALL SELECT part, 'line', md5(ST_AsBinary(ST_MakeLine(center ORDER BY id))::text) FROM cells GROUP BY part
+UNION ALL SELECT part, 'line as it comes', ST_NPoints(ST_MakeLine(center))::text FROM cells GROUP BY part
+UNION ALL SELECT part, 'union', ST_AsText(ST_Union(cell)) FROM cells WHERE id % 500 < 40 GROUP BY part HAVING part = 1
+UNION ALL SELECT NULL, 'union', ST_AsText(ST_Union(cell)) FROM cells
+UNION ALL SELECT NULL, 'union on a grid', ST_AsText(ST_Union(cell, 0.5)) FROM cells WHERE id % 500 < 50
+UNION ALL SELECT NULL, 'coverage', ST_Area(ST_CoverageUnion(cell))::text FROM cells
+UNION ALL SELECT part, 'coverage', ST_Area(ST_CoverageUnion(cell))::text FROM cells GROUP BY part
+UNION ALL SELECT NULL, 'intersection', ST_AsText(ST_Intersection(ST_Expand(cell, 500))) FROM cells WHERE id % 500 < 50
+UNION ALL SELECT part, 'intersection', ST_AsText(ST_Intersection(ST_Expand(cell, 500))) FROM cells GROUP BY part
+UNION ALL SELECT NULL, 'polygonize', ST_NumGeometries(ST_Polygonize(ST_Boundary(cell)))::text FROM cells WHERE id % 500 < 30
+UNION ALL SELECT part, 'clusters', array_length(ST_ClusterIntersecting(cell), 1)::text FROM cells GROUP BY part
+UNION ALL SELECT NULL, 'clusters within', array_length(ST_ClusterWithin(center, 1), 1)::text FROM cells;
+
+
+statement ok
+CREATE VIEW files AS
+SELECT part, 'geobuf' AS name, length(ST_AsGeobuf(c)) AS bytes FROM (SELECT part, id, center FROM cells) c GROUP BY part
+UNION ALL SELECT NULL, 'geobuf', length(ST_AsGeobuf(c)) FROM (SELECT id, center FROM cells) c
+UNION ALL SELECT part, 'flatgeobuf', length(ST_AsFlatGeobuf(c, false)) FROM (SELECT part, id, center FROM cells) c GROUP BY part
+UNION ALL SELECT NULL, 'flatgeobuf', length(ST_AsFlatGeobuf(c, true)) FROM (SELECT id, center FROM cells) c
+UNION ALL SELECT part, 'tile', length(ST_AsMVT(c)) FROM (SELECT part, 'a' AS name, center FROM cells) c GROUP BY part
+UNION ALL SELECT NULL, 'tile', length(ST_AsMVT(c, 'layer', 4096)) FROM (SELECT 'a' AS name, center FROM cells) c;
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE answers_of_one AS SELECT * FROM answers;
+
+
+statement ok
+CREATE TABLE files_of_one AS SELECT * FROM files;
+
+
+statement ok
+SET threads = 8;
+
+
+statement ok
+CREATE TABLE answers_of_many AS SELECT * FROM answers;
+
+
+statement ok
+CREATE TABLE files_of_many AS SELECT * FROM files;
+
+
+query
+SELECT count(*) AS answers, count(answer) AS given, count(DISTINCT name) AS kinds FROM answers_of_one;
+----
+answers	given	kinds
+73	73	13
+
+
+query
+SELECT name, one.part, left(one.answer, 100) AS one, left(many.answer, 100) AS many FROM answers_of_one one FULL JOIN answers_of_many many USING (name) WHERE one.part IS NOT DISTINCT FROM many.part AND one.answer IS DISTINCT FROM many.answer;
+----
+name	part	one	many
+
+
+query
+SELECT name, one.part, one.bytes AS one, many.bytes AS many FROM files_of_one one FULL JOIN files_of_many many USING (name) WHERE one.part IS NOT DISTINCT FROM many.part AND one.bytes IS DISTINCT FROM many.bytes;
+----
+name	part	one	many
+
+
+query
+SELECT name, left(answer, 120) AS answer FROM answers_of_many WHERE part IS NULL ORDER BY name;
+----
+name	answer
+3dextent	BOX3D(0.5 0.5 0,499.5 299.5 149999)
+clusters within	1
+collect as they come	95aed8a6bd3fabf3d35c624d1e24915e
+coverage	150000
+extent	BOX(0 0,500 300)
+intersection	POLYGON((-451 501,501 501,501 -201,-451 -201,-451 501))
+polygonize	9000
+union	POLYGON((0 0,0 1,0 2,0 3,0 4,0 5,0 6,0 7,0 8,0 9,0 10,0 11,0 12,0 13,0 14,0 15,0 16,0 17,0 18,0 19,0 20,0 21,0 22,0 23,0
+union on a grid	POLYGON((0 0,0 1,0 2,0 3,0 4,0 5,0 6,0 7,0 8,0 9,0 10,0 11,0 12,0 13,0 14,0 15,0 16,0 17,0 18,0 19,0 20,0 21,0 22,0 23,0
+
+
+query
+SELECT name, part, bytes FROM files_of_many WHERE part IS NULL OR part = 3 ORDER BY name, part;
+----
+name	part	bytes
+flatgeobuf	3	2914576
+flatgeobuf	NULL	25600280
+geobuf	3	667602
+geobuf	NULL	3773016
+tile	3	357018
+tile	NULL	2198828
+
+
+# What a file or a tile holds is each row once, in whatever order.
+statement ok
+CREATE TABLE features AS SELECT id, center FROM cells;
+
+
+statement ok
+COPY (SELECT ST_AsFlatGeobuf(f, true) FROM features f) TO '${__TEST_DIR__}/parallel.fgb' (FORMAT blob);
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT f.id) AS ids FROM read_flatgeobuf('${__TEST_DIR__}/parallel.fgb') f JOIN features USING (id) WHERE f.geom = features.center;
+----
+rows	ids
+150000	150000
+
+
+statement ok
+DROP TABLE cells, answers_of_one, answers_of_many, files_of_one, files_of_many, features CASCADE;
+
+
+# A tile of the rows around each row, with other keys in every row, is that of the same rows alone. PostGIS makes none.
+statement ok
+CREATE TABLE tile_stops AS SELECT i AS id, CASE WHEN i % 11 <> 0 THEN ST_Point(i, i) END AS geom, ('{"key ' || i % 7 || '": ' || i || ', "name": "stop ' || i % 5 || '"}')::jsonb AS props FROM generate_series(1, 200) s(i);
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE tile <> (SELECT ST_AsMVT(p) FROM (SELECT * FROM tile_stops WHERE id BETWEEN w.id - 40 AND w.id + 40 ORDER BY id) AS p)) AS others
+FROM (SELECT id, ST_AsMVT(q) OVER (ORDER BY id ROWS BETWEEN 40 PRECEDING AND 40 FOLLOWING) AS tile FROM (SELECT * FROM tile_stops) AS q) AS w;
+----
+rows	others
+200	0
+
+
+statement ok
+DROP TABLE tile_stops;

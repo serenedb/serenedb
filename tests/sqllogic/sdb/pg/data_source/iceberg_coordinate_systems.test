@@ -1,0 +1,163 @@
+control substitution on
+
+# Iceberg names the coordinate reference system of a column in its type. One that no authority knows is defined in a table property, and the type names the property.
+
+let grid
+SELECT '{"type":"ProjectedCRS","name":"Own grid","base_crs":{"type":"GeographicCRS","name":"WGS 84","datum":{"type":"GeodeticReferenceFrame","name":"World Geodetic System 1984","ellipsoid":{"name":"WGS 84","semi_major_axis":6378137,"inverse_flattening":298.257223563}},"coordinate_system":{"subtype":"ellipsoidal","axis":[{"name":"Longitude","abbreviation":"lon","direction":"east","unit":"degree"},{"name":"Latitude","abbreviation":"lat","direction":"north","unit":"degree"}]}},"conversion":{"name":"Own projection","method":{"name":"Transverse Mercator","id":{"authority":"EPSG","code":9807}},"parameters":[{"name":"Latitude of natural origin","value":52,"unit":"degree","id":{"authority":"EPSG","code":8801}},{"name":"Longitude of natural origin","value":13,"unit":"degree","id":{"authority":"EPSG","code":8802}},{"name":"Scale factor at natural origin","value":1,"unit":"unity","id":{"authority":"EPSG","code":8805}},{"name":"False easting","value":1000,"unit":"metre","id":{"authority":"EPSG","code":8806}},{"name":"False northing","value":2000,"unit":"metre","id":{"authority":"EPSG","code":8807}}]},"coordinate_system":{"subtype":"Cartesian","axis":[{"name":"Easting","abbreviation":"E","direction":"east","unit":"metre"},{"name":"Northing","abbreviation":"N","direction":"north","unit":"metre"}]}}' AS grid;
+
+
+statement ok
+COPY (
+  SELECT 1 AS id, 'POINT(1000 2000)'::GEOMETRY('${grid}') AS parcel, ['POINT(1 1)'::GEOMETRY('${grid}')] AS corners, {'spot': 'POINT(2 2)'::GEOMETRY('${grid}')} AS nested,
+         'POINT(1 2)'::GEOMETRY('EPSG:3857') AS mercator, 'POINT(3 4)'::GEOMETRY('OGC:CRS83') AS ogc, 'POINT(5 6)'::GEOMETRY AS plain
+) TO '${__TEST_DIR__}/icrs' (FORMAT iceberg, "format-version" 3);
+
+
+statement ok
+SET VARIABLE icrs = (SELECT content::JSON FROM read_text('${__TEST_DIR__}/icrs/metadata/*.metadata.json'));
+
+
+query
+SELECT field ->> 'name' AS name, coalesce(field -> 'type' ->> 'element', field -> 'type' -> 'fields' -> 0 ->> 'type', field ->> 'type') AS type
+FROM (SELECT json_array_elements(getvariable('icrs') -> 'schemas' -> 0 -> 'fields') AS field) ORDER BY name;
+----
+name	type
+corners	geometry(projjson:crs-26a01d74cd0351ce)
+id	int
+mercator	geometry(EPSG:3857)
+nested	geometry(projjson:crs-26a01d74cd0351ce)
+ogc	geometry(OGC:CRS83)
+parcel	geometry(projjson:crs-26a01d74cd0351ce)
+plain	geometry(srid:0)
+
+
+query
+SELECT key, value = '${grid}' AS is_definition FROM json_each_text(getvariable('icrs') -> 'properties') WHERE key LIKE 'crs%';
+----
+key	is_definition
+crs-26a01d74cd0351ce	t
+
+
+query
+SELECT typeof(parcel) = 'GEOMETRY(''${grid}'')' AS keeps_definition, typeof(corners) = 'GEOMETRY(''${grid}'')[]' AS in_list, ST_AsText(ST_Transform(parcel, 'OGC:CRS84'), 6) AS place,
+       ST_AsText(corners[1]) AS corner, ST_AsText(nested.spot) AS spot, typeof(mercator) AS mercator, typeof(ogc) AS ogc, typeof(plain) AS plain
+FROM iceberg_scan('${__TEST_DIR__}/icrs');
+----
+keeps_definition	in_list	place	corner	spot	mercator	ogc	plain
+t	t	POINT(13 52)	POINT(1 1)	POINT(2 2)	GEOMETRY('EPSG:3857')	GEOMETRY('OGC:CRS83')	GEOMETRY
+
+
+# Tables of other engines have names of their own for the property. A definition that is missing or isn't PROJJSON leaves the name, and the shapes can be read all the same.
+statement ok
+PREPARE icrs_other AS COPY (
+  SELECT encode(json_merge_patch(getvariable('icrs'), json_object(
+    'properties', json_object('parcels.grid', '${grid}', 'wkt', 'GEOGCRS["Own"]', 'text', 'my grid', 'unfinished', '{"type":"ProjectedCRS"'),
+    'schemas', json_array(json_merge_patch(getvariable('icrs') -> 'schemas' -> 0, json_object('fields', json_array(
+      json('{"id":1,"name":"id","required":false,"type":"int"}'),
+      json_object('id', 2, 'name', 'parcel', 'required', false, 'type', $1::TEXT))))
+  )))::VARCHAR)
+) TO '${__TEST_DIR__}/icrs/other.metadata.json' (FORMAT blob);
+
+
+statement ok
+EXECUTE icrs_other('geometry(projjson:parcels.grid)');
+
+
+query
+SELECT typeof(parcel) = 'GEOMETRY(''${grid}'')' AS keeps_definition, ST_AsText(parcel) AS shape FROM iceberg_scan('${__TEST_DIR__}/icrs/other.metadata.json');
+----
+keeps_definition	shape
+t	POINT(1000 2000)
+
+
+foreach name wkt text unfinished nowhere
+
+
+statement ok
+EXECUTE icrs_other('geometry(projjson:${name})');
+
+
+query
+SELECT typeof(parcel) = 'GEOMETRY(''projjson:${name}'')' AS keeps_name, ST_AsText(parcel) AS shape FROM iceberg_scan('${__TEST_DIR__}/icrs/other.metadata.json') WHERE parcel && 'POINT(1000 2000)';
+----
+keeps_name	shape
+t	POINT(1000 2000)
+
+
+endloop
+
+
+# IGNF is an authority of its own, and none of its systems is built in. The table only names it, whatever the data files say.
+statement ok
+COPY (SELECT encode(regexp_replace(getvariable('icrs')::VARCHAR, 'projjson:crs-[0-9a-f]+', 'IGNF:LAMB93', 'g'))) TO '${__TEST_DIR__}/icrs/other.metadata.json' (FORMAT blob);
+
+
+query
+SELECT typeof(parcel) AS parcel, typeof(corners) AS corners, typeof(nested) AS nested, ST_AsText(parcel) AS place, ST_AsText(corners[1]) AS corner, ST_AsText(nested.spot) AS spot FROM iceberg_scan('${__TEST_DIR__}/icrs/other.metadata.json');
+----
+parcel	corners	nested	place	corner	spot
+GEOMETRY('IGNF:LAMB93')	GEOMETRY('IGNF:LAMB93')[]	STRUCT(spot GEOMETRY('IGNF:LAMB93'))	POINT(1000 2000)	POINT(1 1)	POINT(2 2)
+
+
+statement error
+SELECT ST_Transform(parcel, 'OGC:CRS84') FROM iceberg_scan('${__TEST_DIR__}/icrs/other.metadata.json');
+----
+db error: ERROR: ST_Transform needs to know the coordinate system of its input
+HINT: ST_SetSRID sets it.
+
+
+statement ok
+COPY (SELECT parcel FROM iceberg_scan('${__TEST_DIR__}/icrs/other.metadata.json')) TO '${__TEST_DIR__}/icrs_named' (FORMAT iceberg, "format-version" 3);
+
+
+query
+SELECT typeof(parcel) AS parcel, ST_AsText(parcel) AS place FROM iceberg_scan('${__TEST_DIR__}/icrs_named');
+----
+parcel	place
+GEOMETRY('IGNF:LAMB93')	POINT(1000 2000)
+
+
+statement ok
+EXECUTE icrs_other('geography(projjson:parcels.grid, spherical)');
+
+
+statement error
+SELECT parcel FROM iceberg_scan('${__TEST_DIR__}/icrs/other.metadata.json');
+----
+db error: ERROR: Only lon/lat coordinate systems are supported in geography
+
+
+statement ok
+DEALLOCATE icrs_other;
+
+
+# What the types of Iceberg can't say is a warning.
+statement ok
+SET warnings_as_errors = true;
+
+
+statement error
+COPY (SELECT 'POINT(1 2)'::GEOMETRY(Point, 3857) AS g) TO '${__TEST_DIR__}/icrs_limit' (FORMAT iceberg, "format-version" 3);
+----
+db error: ERROR: column "g" will take every shape, not only Point: the types of Iceberg have no such limit
+
+
+statement error
+COPY (SELECT [{'g': 'POINT Z(1 2 3)'::GEOGRAPHY(PointZ)}] AS places) TO '${__TEST_DIR__}/icrs_nested_limit' (FORMAT iceberg, "format-version" 3);
+----
+db error: ERROR: column "places" will take every shape, not only PointZ: the types of Iceberg have no such limit
+
+
+statement error
+COPY (SELECT 'POINT(1 2)'::GEOMETRY('GEOGCRS["Own",DATUM["Own",ELLIPSOID["Own",6378000,300]],CS[ellipsoidal,2],AXIS["longitude",east],AXIS["latitude",north],ANGLEUNIT["degree",0.0174532925199433]]') AS g)
+TO '${__TEST_DIR__}/icrs_wkt' (FORMAT iceberg, "format-version" 3);
+----
+db error: ERROR: column "g" will keep only the name of its coordinate reference system, "Own": Iceberg stores definitions as PROJJSON, not as WKT
+
+
+statement ok
+COPY (SELECT 'POINT(1 2)'::GEOMETRY('${grid}') AS g, 'POINT(1 2)'::GEOMETRY AS plain) TO '${__TEST_DIR__}/icrs_quiet' (FORMAT iceberg, "format-version" 3);
+
+
+statement ok
+RESET warnings_as_errors;

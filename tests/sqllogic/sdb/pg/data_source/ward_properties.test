@@ -46,5 +46,5 @@ query
 SELECT ST_AsText(geometry) AS spot, hero, charges FROM wards ORDER BY spot;
 ----
 spot	hero	charges
-POINT (3 2)	Pudge	1
-POINT (4 2)	NULL	NULL
+POINT(3 2)	Pudge	1
+POINT(4 2)	NULL	NULL

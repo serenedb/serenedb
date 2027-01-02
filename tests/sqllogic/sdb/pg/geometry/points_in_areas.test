@@ -1,0 +1,155 @@
+# A point is found in areas in several ways: against one area, row by row, in a
+# join and through the whole matrix. All of them give the same answers.
+
+statement ok
+CREATE FUNCTION pick(row_id BIGINT, number BIGINT, count BIGINT) RETURNS BIGINT LANGUAGE sql IMMUTABLE AS $$
+  SELECT (hash(row_id * 64 + number) % count)::BIGINT
+$$
+
+
+statement ok
+CREATE TABLE areas AS
+SELECT i AS id, CASE i % 8
+    WHEN 0 THEN ST_MakeEnvelope(pick(i, 1, 10), pick(i, 2, 10), 10 + pick(i, 3, 10), 10 + pick(i, 4, 10))
+    WHEN 1 THEN ST_Buffer(ST_Point(pick(i, 1, 20), pick(i, 2, 20)), 4 + pick(i, 3, 6), 2 + pick(i, 4, 30)::INT)
+    WHEN 2 THEN ST_Force3D(ST_Buffer(ST_Point(pick(i, 1, 20), pick(i, 2, 20)), 4 + pick(i, 3, 6)), 7)
+    WHEN 3 THEN ST_Multi(ST_Buffer(ST_Point(pick(i, 1, 20), pick(i, 2, 20)), 4 + pick(i, 3, 6)))
+    WHEN 4 THEN ST_Difference(ST_MakeEnvelope(1, 1, 19, 19), ST_MakeEnvelope(4 + pick(i, 1, 3), 4, 8 + pick(i, 2, 6), 10 + pick(i, 3, 5)))
+    WHEN 5 THEN ST_Union(ST_MakeEnvelope(0, 0, 3 + pick(i, 1, 6), 8), ST_MakeEnvelope(10, 2, 12 + pick(i, 2, 7), 18))
+    WHEN 6 THEN ST_MakeLine(ST_Point(pick(i, 1, 20), pick(i, 2, 20)), ST_Point(pick(i, 3, 20), pick(i, 4, 20)))
+    ELSE ST_Collect(ST_MakeEnvelope(0, 0, 9, 9), ST_Point(pick(i, 1, 20), pick(i, 2, 20)))
+  END AS g
+FROM generate_series(1, 6000) AS s(i)
+
+
+statement ok
+INSERT INTO areas VALUES (6001, NULL), (6002, 'POLYGON EMPTY'), (6003, 'MULTIPOLYGON EMPTY'), (6004, 'POLYGON((0 0, 9 9, 0 9, 9 0, 0 0))')
+
+
+statement ok
+CREATE TABLE points AS
+SELECT i AS id, CASE WHEN i % 5 = 0 THEN ST_Point(pick(i, 6, 20) + 0.5, pick(i, 7, 20)) ELSE ST_Point(pick(i, 6, 20), pick(i, 7, 20)) END AS g
+FROM generate_series(1, 6004) AS s(i)
+
+
+statement ok
+INSERT INTO points VALUES (6005, NULL), (6006, 'POINT EMPTY'), (6007, 'POINT Z (3 3 3)')
+
+
+statement ok
+CREATE TABLE pairs AS
+SELECT a.id AS area, p.id AS point, a.g AS area_g, p.g AS point_g, ST_Relate(a.g, p.g) AS matrix
+FROM areas a JOIN points p ON p.id = a.id OR p.id = 1 + a.id * 7 % 6007
+
+
+query
+SELECT count(*), count(matrix) FROM pairs
+----
+count	count
+12007	12004
+
+
+query
+SELECT count(*) FILTER (WHERE ST_Contains(area_g, point_g) IS DISTINCT FROM ST_RelateMatch(matrix, 'T*****FF*')) AS contains,
+       count(*) FILTER (WHERE ST_Within(point_g, area_g) IS DISTINCT FROM ST_RelateMatch(matrix, 'T*****FF*')) AS within,
+       count(*) FILTER (WHERE ST_Intersects(area_g, point_g) IS DISTINCT FROM (NOT ST_RelateMatch(matrix, 'FF*FF****'))) AS intersects,
+       count(*) FILTER (WHERE ST_Disjoint(point_g, area_g) IS DISTINCT FROM ST_RelateMatch(matrix, 'FF*FF****')) AS disjoint,
+       count(*) FILTER (WHERE ST_Touches(area_g, point_g) IS DISTINCT FROM (ST_RelateMatch(matrix, 'FT*******') OR ST_RelateMatch(matrix, 'F**T*****') OR ST_RelateMatch(matrix, 'F***T****'))) AS touches,
+       count(*) FILTER (WHERE ST_Covers(area_g, point_g) IS DISTINCT FROM (ST_RelateMatch(matrix, 'T*****FF*') OR ST_RelateMatch(matrix, '*T****FF*') OR ST_RelateMatch(matrix, '***T**FF*') OR ST_RelateMatch(matrix, '****T*FF*'))) AS covers
+FROM pairs
+----
+contains	within	intersects	disjoint	touches	covers
+0	0	0	0	0	0
+
+query
+SELECT count(*) FILTER (WHERE ST_Contains(area_g, point_g)) AS contains,
+       count(*) FILTER (WHERE ST_Touches(point_g, area_g)) AS touches,
+       count(*) FILTER (WHERE ST_CoveredBy(point_g, area_g)) AS covered,
+       count(*) FILTER (WHERE ST_Disjoint(area_g, point_g)) AS disjoint
+FROM pairs
+----
+contains	touches	covered	disjoint
+2860	834	3694	8310
+
+
+query
+SELECT count(*) AS joined, sum(a.id * p.id % 1000) AS checksum FROM areas a JOIN points p ON ST_Contains(a.g, p.g) WHERE a.id < 400
+----
+joined	checksum
+570578	282592768
+
+
+query
+SELECT count(*) AS looped, sum(a.id * p.id % 1000) AS checksum FROM areas a JOIN points p ON ST_Relate(a.g, p.g, 'T*****FF*') IS TRUE AND a.id + p.id > 0 WHERE a.id < 400
+----
+looped	checksum
+570578	282592768
+
+
+query
+SELECT count(*) AS joined FROM areas a JOIN points p ON ST_Touches(p.g, a.g) WHERE a.id < 400
+----
+joined
+169046
+
+
+query
+SELECT sum((SELECT count(*) FROM points p WHERE ST_Touches(p.g, a.g))) AS one_by_one FROM areas a WHERE a.id < 400
+----
+one_by_one
+169046
+
+
+query
+SELECT count(*) FROM points WHERE ST_Contains('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (2 2, 2 8, 8 8, 8 2, 2 2))', g)
+----
+count
+564
+
+
+query
+SELECT count(*) FROM points WHERE ST_Relate('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (2 2, 2 8, 8 8, 8 2, 2 2))', g, 'T*****FF*')
+----
+count
+564
+
+
+# Many points in one large area: the area is prepared.
+
+statement ok
+CREATE TABLE coast AS
+SELECT ST_MakePolygon(ST_AddPoint(line, ST_StartPoint(line))) AS g
+FROM (SELECT ST_MakeLine(ST_Point((8 + pick(i, 1, 1000) / 1000.0) * cos(radians(i / 20.0)) + 10, (8 + pick(i, 1, 1000) / 1000.0) * sin(radians(i / 20.0)) + 10) ORDER BY i) AS line FROM generate_series(0, 7199) AS s(i))
+
+
+query
+SELECT ST_NPoints(g) FROM coast
+----
+st_npoints
+7201
+
+
+query
+SELECT count(*) FILTER (WHERE inside IS DISTINCT FROM ST_Relate(g, point, 'T*****FF*')) AS wrong, count(*) FILTER (WHERE inside) AS inside
+FROM (SELECT coast.g, point, ST_Contains(coast.g, point) AS inside
+      FROM coast, (SELECT ST_Point(i % 100 / 5.0, i // 100 / 5.0) AS point FROM generate_series(0, 9999) AS s(i)))
+----
+wrong	inside
+0	5660
+
+
+query
+SELECT count(*) AS inside FROM (SELECT ST_Point(i % 100 / 5.0, i // 100 / 5.0) AS point FROM generate_series(0, 9999) AS s(i)) JOIN coast ON ST_Contains(coast.g, point)
+----
+inside
+5660
+
+
+# Numbers that aren't finite.
+
+query
+SELECT ST_Contains('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))', ST_Point('nan', 5)) AS beyond_numbers,
+       ST_Intersects('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))', ST_Point('infinity', 5)) AS infinitely_far
+----
+beyond_numbers	infinitely_far
+f	f

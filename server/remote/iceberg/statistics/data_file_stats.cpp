@@ -13,7 +13,9 @@
 
 #include <absl/strings/str_join.h>
 
-#include "iresearch/types/geometry.hpp"
+#include <limits>
+
+#include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -109,8 +111,8 @@ void IcebergDataFileStats::Populate(
       }
     }
     //! Iceberg v3 Appendix D geometry bounding-box encoding.
-    if (write_bounds && column_info.type.id() == LogicalTypeId::GEOMETRY &&
-        stats.geo_stats && stats.geo_stats->extent.HasXY()) {
+    if (write_bounds && GeoType::IsGeo(column_info.type) && stats.geo_stats &&
+        stats.geo_stats->extent.HasXY()) {
       const auto& bbox = stats.geo_stats->extent;
       std::vector<double> lower{bbox.x_min, bbox.y_min};
       std::vector<double> upper{bbox.x_max, bbox.y_max};
@@ -118,12 +120,8 @@ void IcebergDataFileStats::Populate(
         lower.push_back(bbox.z_min);
         upper.push_back(bbox.z_max);
       } else if (bbox.HasM()) {
-        //! Spark treats a 3-double bound as XYZ always; pad Z with
-        //! ±infinity so XYM encodes unambiguously as 4D.
-        const auto z_max = GeometryExtent::UNKNOWN_MAX;
-        const auto z_min = GeometryExtent::UNKNOWN_MIN;
-        lower.push_back(z_min);
-        upper.push_back(z_max);
+        lower.push_back(std::numeric_limits<double>::quiet_NaN());
+        upper.push_back(std::numeric_limits<double>::quiet_NaN());
       }
       if (bbox.HasM()) {
         lower.push_back(bbox.m_min);

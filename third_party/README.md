@@ -41,8 +41,8 @@ CPUs, one commit of its version branch leaves them out, and its message has the
 
 28 submodules, all serenedb forks except `postgres` and `yaclib`.
 
-7 wrappers: `dbgen-cmake`, `icu-cmake`, `jemalloc-cmake`, `libstemmer_c-cmake`,
-`libxml2-cmake`, `openssl-cmake`, `postgres-cmake`.
+8 wrappers: `dbgen-cmake`, `icu-cmake`, `jemalloc-cmake`, `libstemmer_c-cmake`,
+`libxml2-cmake`, `openssl-cmake`, `postgres-cmake`, `proj-cmake`.
 
 2 directories in-tree rather than submodules -- historical, to be fixed:
 `llhttp`, `magic_enum`.
@@ -66,8 +66,9 @@ What the build can generate in a moment, from nothing but the checkout, it
 generates into the build directory, and nobody commits it: `cmake/Codegen.cmake`.
 
 The rest is committed, in a directory `<name>-cmake` of its own: what takes a
-download (`icu-cmake`, `postgres-cmake`), a dependency's own configure on every
-platform (`jemalloc-cmake`, `openssl-cmake`) or long (`dbgen-cmake`, 20 seconds).
+download (`icu-cmake`, `postgres-cmake`, `proj-cmake`), a dependency's own
+configure on every platform (`jemalloc-cmake`, `openssl-cmake`) or long
+(`dbgen-cmake`, 20 seconds).
 [generated_from.txt](generated_from.txt) says what it was made from: for every
 generator the upstream's commit, a hash of its scripts and one of its files. A
 generator writes its entry when it has run (`scripts/generated_from.py`, which also
@@ -107,7 +108,7 @@ and so do we.
 
 Nothing builds from `third_party/postgres`: it is upstream PostgreSQL at a release tag, the source `scripts/generate_pg_catalog.py` generates the system catalogs from and `tests/pg_regress` takes PostgreSQL's regression suite from. A plain checkout leaves it out (`update = none`); `git submodule update --init --checkout third_party/postgres` fetches it. After moving the gitlink to a newer tag, run `scripts/generate_pg_catalog.py`, which regenerates the catalogs.
 
-`postgres-cmake` holds what that script generates from PostgreSQL, and `icu-cmake` what `scripts/icu/` generates from the Unicode Consortium's data, both laid out at the paths the code including it spells (`server/catalog/system/generated/acl_defaults.gen.inc`), and the build puts them on the include path beside the repository root.
+`postgres-cmake` holds what that script generates from PostgreSQL, `icu-cmake` what `scripts/icu/` generates from the Unicode Consortium's data, and `proj-cmake` what `scripts/generate_coordinate_systems.py` generates from PROJ's database, all three laid out at the paths the code including it spells (`server/catalog/system/generated/acl_defaults.gen.inc`), and the build puts them on the include path beside the repository root.
 
 ## OpenSSL
 

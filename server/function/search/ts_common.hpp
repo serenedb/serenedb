@@ -207,6 +207,8 @@ inline const duckdb::Expression* NamedArgument(
 
 const duckdb::Expression& UnwrapTSQueryCast(const duckdb::Expression& expr);
 
+void RequireWords(const SearchColumnInfo& info);
+
 struct ArgError {
   std::string_view label;
   std::string_view hint;

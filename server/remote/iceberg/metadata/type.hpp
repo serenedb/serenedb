@@ -13,18 +13,27 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <string>
 #include <string_view>
 
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "server/remote/iceberg/rest/primitive_type_value.hpp"
 #include "server/remote/iceberg/rest/type.hpp"
 
 namespace duckdb {
 
+using IcebergProperties =
+  irs::containers::FlatHashMap<std::string, std::string>;
+
 class IcebergTypeHelper {
  public:
   static std::string LogicalTypeToIcebergType(const LogicalType& type);
-  static LogicalType IcebergTypeToLogicalType(std::string_view name);
+  static void DefineType(const LogicalType& type,
+                         IcebergProperties& properties);
+  static LogicalType IcebergTypeToLogicalType(
+    std::string_view name, const IcebergProperties& properties = {});
   //! The lowest format version whose spec allows this type, including any
   //! nested types
   static int32_t MinimumFormatVersion(const LogicalType& type);

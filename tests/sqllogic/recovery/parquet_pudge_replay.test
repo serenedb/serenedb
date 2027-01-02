@@ -20,7 +20,7 @@ query
 SELECT ST_AsText(hooks) AS roshan_pit FROM read_parquet('${__TEST_DIR__}/roshan.parquet');
 ----
 roshan_pit
-POINT (32 2)
+POINT(32 2)
 
 statement error
 SELECT * FROM read_parquet('${__TEST_DIR__}/empty.parquet');

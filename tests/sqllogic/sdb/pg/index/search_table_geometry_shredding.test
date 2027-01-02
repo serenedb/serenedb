@@ -1,0 +1,64 @@
+statement ok
+CREATE TABLE geo_shred_size (id INT PRIMARY KEY, g GEOMETRY, b BLOB)
+WITH (compaction_interval = 0)
+
+
+statement ok
+SET threads = 1
+
+
+statement ok
+INSERT INTO geo_shred_size
+SELECT i, p, p::BLOB
+FROM (SELECT i, printf('POINT (%d %d)', i % 1000, i // 1000)::GEOMETRY AS p FROM range(40000) t(i))
+
+
+statement ok
+RESET threads
+
+
+statement ok
+VACUUM (FLUSH_TABLE) geo_shred_size
+
+
+query
+SELECT column_path, segment_type, sum(count) AS rows
+FROM pragma_storage_info('geo_shred_size')
+WHERE column_name = 'g' AND segment_type <> 'VALIDITY'
+GROUP BY ALL
+ORDER BY ALL
+----
+column_path	segment_type	rows
+[1, 2, 1]	DOUBLE	40000
+[1, 2, 2]	DOUBLE	40000
+
+
+query
+SELECT sum(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT) FILTER (WHERE column_name = 'g') * 2
+     < sum(regexp_extract(segment_info, 'byte_size: (\d+)', 1)::BIGINT) FILTER (WHERE column_name = 'b') AS under_half
+FROM pragma_storage_info('geo_shred_size', include_segment_info = true)
+WHERE segment_type <> 'VALIDITY'
+----
+under_half
+t
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE g::BLOB IS DISTINCT FROM b) AS mismatches
+FROM geo_shred_size
+----
+rows	mismatches
+40000	0
+
+
+query
+SELECT count(*) AS rows
+FROM geo_shred_size
+WHERE g && 'POLYGON ((10 10, 20 10, 20 12, 10 12, 10 10))'::GEOMETRY
+----
+rows
+33
+
+
+statement ok
+DROP TABLE geo_shred_size

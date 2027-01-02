@@ -1,0 +1,245 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE SCHEMA places;
+
+
+statement ok
+CREATE TABLE roads (gid INT, name TEXT);
+
+
+statement ok
+CREATE TABLE places.towns (id INT);
+
+
+statement ok
+CREATE TABLE "Odd Name" (id INT);
+
+
+query
+SELECT AddGeometryColumn('roads', 'geom', 4326, 'MULTILINESTRING', 2);
+----
+addgeometrycolumn
+public.roads.geom SRID:4326 TYPE:MULTILINESTRING DIMS:2 
+
+
+query
+SELECT AddGeometryColumn('', 'roads', 'with_z', '0', 'POINT', 3);
+----
+addgeometrycolumn
+public.roads.with_z SRID:0 TYPE:POINT DIMS:3 
+
+
+query
+SELECT AddGeometryColumn('public', 'roads', 'with_m', 3857, 'POINTM', 3);
+----
+addgeometrycolumn
+public.roads.with_m SRID:3857 TYPE:POINTM DIMS:3 
+
+
+query
+SELECT AddGeometryColumn('public', 'roads', 'any_shape', 3857, 'GEOMETRY', 4, true);
+----
+addgeometrycolumn
+public.roads.any_shape SRID:3857 TYPE:GEOMETRY DIMS:4 
+
+
+query
+SELECT AddGeometryColumn('', 'places', 'towns', 'geom', -1, 'polygon', 2);
+----
+addgeometrycolumn
+places.towns.geom SRID:0 TYPE:polygon DIMS:2 
+
+
+query
+SELECT AddGeometryColumn('Odd Name', 'The Geom', 4326, 'PointZ', 3);
+----
+addgeometrycolumn
+public.Odd Name.The Geom SRID:4326 TYPE:PointZ DIMS:3 
+
+
+query
+SELECT AddGeometryColumn(NULL, 'geom2', 4326, 'POINT', 2) IS NULL AS table_is_null, AddGeometryColumn('roads', 'geom2', NULL, 'POINT', 2) IS NULL AS srid_is_null;
+----
+table_is_null	srid_is_null
+t	t
+
+
+query
+SELECT f_table_schema, f_table_name, f_geometry_column, coord_dimension, srid, type FROM geometry_columns WHERE f_table_name IN ('roads', 'towns', 'Odd Name') ORDER BY f_table_schema, f_table_name, f_geometry_column;
+----
+f_table_schema	f_table_name	f_geometry_column	coord_dimension	srid	type
+places	towns	geom	2	0	POLYGON
+public	Odd Name	The Geom	3	4326	POINT
+public	roads	any_shape	4	3857	GEOMETRY
+public	roads	geom	2	4326	MULTILINESTRING
+public	roads	with_m	3	3857	POINTM
+public	roads	with_z	3	0	POINT
+
+
+query
+SELECT attname, format_type(atttypid, atttypmod) AS type FROM pg_attribute WHERE attrelid = 'roads'::regclass AND attnum > 0 ORDER BY attnum;
+----
+attname	type
+gid	integer
+name	text
+geom	geometry(MultiLineString,4326)
+with_z	geometry(PointZ)
+with_m	geometry(PointM,3857)
+any_shape	geometry(GeometryZM,3857)
+
+
+statement ok
+INSERT INTO roads (gid, geom, with_z) VALUES (1, 'SRID=4326;MULTILINESTRING((1 2, 3 4))', 'POINT Z (5 6 7)'), (2, NULL, NULL);
+
+
+statement error Geometry type \(Point\) does not match column type \(MultiLineString\)
+INSERT INTO roads (geom) VALUES ('SRID=4326;POINT(1 2)');
+
+
+query
+SELECT UpdateGeometrySRID('roads', 'geom', 3857), UpdateGeometrySRID('public', 'roads', 'with_z', 25833);
+----
+updategeometrysrid	updategeometrysrid
+public.roads.geom SRID changed to 3857	public.roads.with_z SRID changed to 25833
+
+
+query
+SELECT UpdateGeometrySRID('', 'places', 'towns', 'geom', 4326);
+----
+updategeometrysrid
+places.towns.geom SRID changed to 4326
+
+
+query
+SELECT gid, ST_AsEWKT(geom) AS geom, ST_AsEWKT(with_z) AS with_z FROM roads ORDER BY gid;
+----
+gid	geom	with_z
+1	SRID=3857;MULTILINESTRING((1 2,3 4))	SRID=25833;POINT(5 6 7)
+2	NULL	NULL
+
+
+query
+SELECT UpdateGeometrySRID('roads', 'geom', 0);
+----
+updategeometrysrid
+public.roads.geom SRID changed to 0
+
+
+query
+SELECT f_geometry_column, coord_dimension, srid, type FROM geometry_columns WHERE f_table_name IN ('roads', 'towns') ORDER BY f_table_name, f_geometry_column;
+----
+f_geometry_column	coord_dimension	srid	type
+any_shape	4	3857	GEOMETRY
+geom	2	0	MULTILINESTRING
+with_m	3	3857	POINTM
+with_z	3	25833	POINT
+geom	2	4326	POLYGON
+
+
+query
+SELECT DropGeometryColumn('roads', 'geom'), DropGeometryColumn('public', 'roads', 'with_z');
+----
+dropgeometrycolumn	dropgeometrycolumn
+public.roads.geom effectively removed.	public.roads.with_z effectively removed.
+
+
+query
+SELECT DropGeometryColumn('', 'places', 'towns', 'geom');
+----
+dropgeometrycolumn
+places.towns.geom effectively removed.
+
+
+query
+SELECT count(*) FROM geometry_columns WHERE f_table_name IN ('roads', 'towns');
+----
+count
+2
+
+
+statement error column "name" of relation "roads" already exists
+SELECT AddGeometryColumn('roads', 'name', 4326, 'POINT', 2);
+
+
+statement ok
+BEGIN;
+
+
+query
+SELECT AddGeometryColumn('roads', c, 4326, 'POINT', 2) FROM (VALUES ('one'), ('two')) t(c);
+----
+addgeometrycolumn
+public.roads.one SRID:4326 TYPE:POINT DIMS:2 
+public.roads.two SRID:4326 TYPE:POINT DIMS:2 
+
+
+query
+SELECT count(*) FROM geometry_columns WHERE f_table_name = 'roads';
+----
+count
+4
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT count(*) FROM geometry_columns WHERE f_table_name = 'roads';
+----
+count
+2
+
+
+query
+SELECT DropGeometryTable('roads'), DropGeometryTable('places', 'towns'), DropGeometryTable('Odd Name');
+----
+dropgeometrytable	dropgeometrytable	dropgeometrytable
+public.roads dropped.	places.towns dropped.	public.Odd Name dropped.
+
+
+query
+SELECT count(*) FROM pg_class WHERE relname IN ('roads', 'towns', 'Odd Name');
+----
+count
+0
+
+
+query
+SELECT count(*) FROM (SELECT DropGeometryTable('roads')) dropped_again;
+----
+count
+1
+
+
+statement ok
+DROP SCHEMA places;
+
+
+# A name that is missing in a row changes nothing.
+statement ok
+CREATE TABLE stations (id INTEGER, place GEOMETRY(Point, 3857));
+
+
+query
+SELECT * FROM (SELECT table_name, column_name, UpdateGeometrySRID(table_name, column_name, 4326) AS changed FROM (VALUES ('stations', NULL), (NULL, 'place'), ('stations', 'place')) AS t (table_name, column_name)) AS changes ORDER BY table_name NULLS FIRST, column_name NULLS FIRST;
+----
+table_name	column_name	changed
+NULL	place	NULL
+stations	NULL	NULL
+stations	place	public.stations.place SRID changed to 4326
+
+
+query
+SELECT srid FROM geometry_columns WHERE f_table_name = 'stations';
+----
+srid
+4326
+
+
+statement ok
+DROP TABLE stations;

@@ -26,6 +26,7 @@
 #include "server/function/builtin/modules.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/optimizer/search/partial_index_scan.hpp"
+#include "server/optimizer/spatial_subquery.hpp"
 #include "server/parser/query_node/query_outputs.hpp"
 #include "server/parser/statement/delete.hpp"
 #include "server/parser/statement/insert.hpp"
@@ -118,6 +119,8 @@ static void PrepareDependentJoins(Binder& binder,
   }
   if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
     PlanSearchJoin(binder.context, plan);
+  } else {
+    sdb::optimizer::PlanSpatialSubqueries(binder.context, plan);
   }
 }
 

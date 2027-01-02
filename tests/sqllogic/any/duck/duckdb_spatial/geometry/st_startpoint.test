@@ -1,45 +1,65 @@
-show-column-names false
-
-control substitution on
-
 onlyif duckdb
 statement ok
 LOAD spatial
 
-# GEOMETRY tests
-foreach TYPE GEOMETRY LINESTRING_2D
 
-query
-SELECT st_astext(st_startpoint(ST_GeomFromText('LINESTRING(0 0, 1 1, 2 2, 3 3)')::${TYPE}));
-----
-POINT (0 0)
-
-query
-SELECT st_astext(st_startpoint(ST_GeomFromText('LINESTRING(4 4, 1 1)')::${TYPE}));
-----
-POINT (4 4)
-
-query
-SELECT st_astext(st_startpoint(ST_GeomFromText('LINESTRING EMPTY')::${TYPE}));
-----
-NULL
-
-# serened returns the first point of any geometry, as PostGIS does
 onlyif duckdb
 query
-SELECT st_astext(st_startpoint(ST_GeomFromText('POINT(0 0)')));
+SELECT st_astext(st_startpoint(ST_GeomFromText('LINESTRING(0 0, 1 1, 2 2, 3 3)'))) AS st_astext;
 ----
-NULL
+st_astext
+POINT (0 0)
+
 
 skipif duckdb
 query
-SELECT st_astext(st_startpoint(ST_GeomFromText('POINT(0 0)')));
+SELECT st_astext(st_startpoint(ST_GeomFromText('LINESTRING(0 0, 1 1, 2 2, 3 3)'))) AS st_astext;
 ----
-POINT (0 0)
+st_astext
+POINT(0 0)
+
+
+onlyif duckdb
+query
+SELECT st_astext(st_startpoint(ST_GeomFromText('LINESTRING(4 4, 1 1)'))) AS st_astext;
+----
+st_astext
+POINT (4 4)
+
+
+skipif duckdb
+query
+SELECT st_astext(st_startpoint(ST_GeomFromText('LINESTRING(4 4, 1 1)'))) AS st_astext;
+----
+st_astext
+POINT(4 4)
+
 
 query
-SELECT st_astext(st_startpoint(NULL));
+SELECT st_astext(st_startpoint(ST_GeomFromText('LINESTRING EMPTY'))) AS st_astext;
 ----
+st_astext
 NULL
 
-endloop
+
+onlyif duckdb
+query
+SELECT st_astext(st_startpoint(ST_GeomFromText('POINT(0 0)'))) AS st_astext;
+----
+st_astext
+NULL
+
+
+skipif duckdb
+query
+SELECT st_astext(st_startpoint(ST_GeomFromText('POINT(0 0)'))) AS st_astext;
+----
+st_astext
+POINT(0 0)
+
+
+query
+SELECT st_astext(st_startpoint(NULL)) AS st_astext;
+----
+st_astext
+NULL

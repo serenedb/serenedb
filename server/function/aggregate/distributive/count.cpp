@@ -156,6 +156,7 @@ AggregateFunction CountFunctionBase::GetFunction() {
     FunctionCollationHandling::COMPARE_DISTINCT_ARGUMENTS);
   fun.SetStructStateExport(GetCountStateType);
   fun.SetStatisticsCallback(CountPropagateStats);
+  fun.SetReadAxes(GeometryAxes::None());
   return fun;
 }
 

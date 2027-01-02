@@ -1,406 +1,414 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2018-2026 Stichting DuckDB Foundation
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
-/// Licensed under the MIT License, the text of which is in
-/// resources/licenses/duckdb/LICENSE
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
 ///
-/// Copyright holder is Stichting DuckDB Foundation
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "server/optimizer/spatial_join.hpp"
 
-#include <absl/algorithm/container.h>
+#include <algorithm>
+#include <memory>
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
 
-#include <iterator>
-#include <string_view>
-
-#include "iresearch/utils/containers/find.hpp"
+#include "iresearch/types/geometry_crs.hpp"
+#include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/geo/pair_rule.hpp"
+#include "iresearch/utils/geo/shape_join.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "server/execution/join/filter_pushdown.hpp"
 #include "server/function/builtin/lookup.hpp"
-#include "server/function/spatial/types.hpp"
-#include "server/function/spatial/util/distance_extract.hpp"
 #include "server/optimizer/join_filter_pushdown.hpp"
-#include "server/optimizer/pass.hpp"
+#include "server/optimizer/nearest_join.hpp"
+#include "server/optimizer/shape_condition.hpp"
+#include "server/optimizer/spatial_conditions.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
-#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
-#include "server/planner/filter/table_filter.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression/operator.hpp"
 #include "server/planner/operator/any_join.hpp"
 #include "server/planner/operator/comparison_join.hpp"
 #include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/get.hpp"
+#include "server/planner/operator/join_side.hpp"
 #include "server/planner/operator/spatial_join.hpp"
 
-namespace duckdb {
+namespace sdb::optimizer {
+namespace {
 
-struct SpatialPredicate {
-  std::string_view name;
-  std::string_view inverse;
+using duckdb::BoundCastExpression;
+using duckdb::BoundFunctionExpression;
+using duckdb::Expression;
+using duckdb::ExpressionClass;
+using duckdb::ExpressionType;
+using duckdb::JoinSide;
+using duckdb::JoinType;
+using duckdb::LogicalOperatorType;
+using duckdb::LogicalType;
+using duckdb::LogicalTypeId;
+using irs::geo::Extent;
+using irs::geo::Relation;
+using irs::utils::downCast;
+
+struct Key {
+  int Rank() const noexcept {
+    return !conditions.rule.decides ? 2 : conditions.rule.relation ? 0 : 1;
+  }
+
+  bool HasOwnDistances() const noexcept {
+    return conditions.left.distance || conditions.right.distance;
+  }
+
+  duckdb::SpatialJoinConditions conditions;
+  const Expression* condition;
 };
 
-static constexpr SpatialPredicate SPATIAL_PREDICATES[] = {
-  {"&&", "&&"},
-  {"st_intersects_extent", "st_intersects_extent"},
-  {"st_equals", "st_equals"},
-  {"st_intersects", "st_intersects"},
-  {"st_touches", "st_touches"},
-  {"st_crosses", "st_crosses"},
-  {"st_within", "st_contains"},
-  {"st_contains", "st_within"},
-  {"st_overlaps", "st_overlaps"},
-  {"st_covers", "st_coveredby"},
-  {"st_coveredby", "st_covers"},
-  {"st_withinproperly", "st_containsproperly"},
-  {"st_containsproperly", "st_withinproperly"},
-  {"st_dwithin", "st_dwithin"},  // Symmetric (when distance is constant)
-};
-
-static const SpatialPredicate* FindSpatialPredicate(
-  const BoundFunctionExpression& call) {
-  const std::string_view name = call.Function().GetName();
-  return irs::FindBy(SPATIAL_PREDICATES, &SpatialPredicate::name, name);
+irs::geo::EmptyShapes EmptyShapesOf(const irs::geo::PairRule& rule) noexcept {
+  using enum irs::geo::EmptyShapes;
+  switch (rule.boxes) {
+    case irs::geo::BoxRule::Same:
+      return MatchEachOther;
+    case irs::geo::BoxRule::FirstCovers:
+    case irs::geo::BoxRule::SecondCovers:
+      return rule.IsAboutBoxes() ? MatchAnything : MatchNothing;
+    default:
+      return MatchNothing;
+  }
 }
 
-static std::unique_ptr<Expression> GetInversePredicate(
-  ClientContext& context, std::unique_ptr<Expression> expr) {
-  auto& func = downCast<BoundFunctionExpression>(*expr);
-  const auto* predicate = FindSpatialPredicate(func);
-  D_ASSERT(predicate);
-
-  // Swap the arguments
-  auto& children = func.GetChildrenMutable();
-  std::swap(children[0], children[1]);
-  if (predicate->name == predicate->inverse) {
-    // We've already swapped the child, so just return the expression
-    return expr;
-  }
-  return GetBuiltinScalarFunction(
-           context, predicate->inverse,
-           {children[0]->GetReturnType(), children[1]->GetReturnType()})
-    ->Bind(context, std::move(children));
-}
-
-static bool IsSpatialJoinPredicate(
-  const std::unique_ptr<Expression>& expr,
-  const irs::containers::FlatHashSet<TableIndex>& left_bindings,
-  const irs::containers::FlatHashSet<TableIndex>& right_bindings,
-  bool& needs_flipping) {
-  const auto total_side =
-    JoinSide::GetJoinSide(*expr, left_bindings, right_bindings);
-
-  if (total_side != JoinSide::BOTH) {
-    return false;
+class KeyFinder {
+ public:
+  KeyFinder(duckdb::ClientContext& context, duckdb::LogicalOperator& left,
+            duckdb::LogicalOperator& right)
+    : _context{context} {
+    duckdb::LogicalJoin::GetTableReferences(left, _left);
+    duckdb::LogicalJoin::GetTableReferences(right, _right);
   }
 
-  // Check if the expression is a spatial predicate
-  if (expr->GetExpressionType() != ExpressionType::BOUND_FUNCTION) {
-    return false;
-  }
-
-  auto& func = downCast<BoundFunctionExpression>(*expr);
-
-  if (func.GetChildren().size() != 2) {
-    double distance;
-    if (func.GetChildren().size() != 3 ||
-        func.Function().GetName() != "st_dwithin" ||
-        !ST_DWithinHelper::TryGetConstDistance(func.BindInfo(), distance)) {
-      return false;
+  void Look(const Expression& condition) {
+    auto key = KeyOf(condition, /*is_negated=*/false);
+    if (key && (!_best || key->Rank() < _best->Rank())) {
+      _best = std::move(key);
     }
   }
 
-  // The function must return a boolean
-  if (func.GetReturnType() != LogicalType::BOOLEAN) {
-    return false;
+  std::optional<Key>& Best() noexcept { return _best; }
+
+ private:
+  JoinSide SideOf(const Expression& expression) const {
+    return JoinSide::GetCurrentJoinSide(expression, _left, _right);
   }
 
-  // The function must be a recognized spatial predicate
-  if (!FindSpatialPredicate(func)) {
-    return false;
+  bool AreApart(const Expression& first, const Expression& second) const {
+    const auto side = SideOf(first);
+    const auto other = SideOf(second);
+    return (side == JoinSide::LEFT && other == JoinSide::RIGHT) ||
+           (side == JoinSide::RIGHT && other == JoinSide::LEFT);
   }
 
-  // The function's operands must be GEOMETRY
-  if (func.GetChildren()[0]->GetReturnType().id() != LogicalTypeId::GEOMETRY ||
-      func.GetChildren()[1]->GetReturnType().id() != LogicalTypeId::GEOMETRY) {
-    return false;
+  std::optional<Key> KeyOf(const Expression& condition, bool is_negated) const {
+    if (condition.IsVolatile()) {
+      return std::nullopt;
+    }
+    const auto parts = [&]() -> std::span<const std::unique_ptr<Expression>> {
+      return downCast<duckdb::BoundConjunctionExpression>(condition)
+        .GetChildren();
+    };
+    switch (condition.GetExpressionType()) {
+      case ExpressionType::OPERATOR_NOT:
+        return KeyOf(*downCast<duckdb::BoundOperatorExpression>(condition)
+                        .GetChildren()[0],
+                     !is_negated);
+      case ExpressionType::CONJUNCTION_AND:
+        return is_negated ? KeyOfAll(parts(), is_negated)
+                          : KeyOfAny(parts(), is_negated);
+      case ExpressionType::CONJUNCTION_OR:
+        return is_negated ? KeyOfAny(parts(), is_negated)
+                          : KeyOfAll(parts(), is_negated);
+      default:
+        break;
+    }
+    const auto asked = ShapeCondition::Of(condition);
+    return asked && asked->is_near_when_true != is_negated
+             ? KeyOf(*asked, condition)
+             : std::nullopt;
   }
 
-  const auto left_side = JoinSide::GetJoinSide(*func.GetChildren()[0],
-                                               left_bindings, right_bindings);
-  const auto right_side = JoinSide::GetJoinSide(*func.GetChildren()[1],
-                                                left_bindings, right_bindings);
+  using Parts = std::span<const std::unique_ptr<Expression>>;
 
-  // Can the condition can be cleanly split into two sides?
-  if (left_side == JoinSide::BOTH || right_side == JoinSide::BOTH) {
-    return false;
+  std::optional<Key> KeyOfAny(Parts parts, bool is_negated) const {
+    std::optional<Key> best;
+    for (const auto& part : parts) {
+      auto key = KeyOf(*part, is_negated);
+      if (key && (!best || key->Rank() < best->Rank())) {
+        best = std::move(key);
+      }
+    }
+    return best;
   }
 
-  needs_flipping = left_side == JoinSide::RIGHT;
-  return true;
-}
-
-// Look through GEOMETRY->GEOMETRY casts down to a plain column reference
-static bool TryGetProbeColumnBinding(const Expression& expr,
-                                     ColumnBinding& binding) {
-  const auto& column =
-    BoundCastExpression::BelowCasts(expr, [](const auto&, const auto& child) {
-      return child.GetReturnType().id() == LogicalTypeId::GEOMETRY;
-    });
-  if (column.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
-    return false;
-  }
-  binding = downCast<BoundColumnRefExpression>(column).Binding();
-  return true;
-}
-
-// Set up a bbox filter pushdown into the probe-side scan(s), mirroring the hash
-// join's JoinFilterPushdownOptimizer. The build-side R-tree's bounding box is
-// computed at runtime (in the physical operator's Finalize) and pushed as an
-// ST_Intersects_Extent expression filter, which the geometry zonemap can use to
-// prune row groups on the probe side.
-static void SetupFilterPushdown(LogicalSpatialJoin& join) {
-  // We can only filter the probe (left) side when unmatched probe rows are
-  // dropped, i.e. for INNER and RIGHT joins. LEFT/OUTER must emit every probe
-  // row.
-  if (join.join_type != JoinType::INNER && join.join_type != JoinType::RIGHT) {
-    return;
-  }
-
-  auto& pred = downCast<BoundFunctionExpression>(*join.spatial_predicate);
-
-  // The probe side is always children[0] of the (possibly flipped) predicate.
-  ColumnBinding probe_binding;
-  if (!TryGetProbeColumnBinding(*pred.GetChildren()[0], probe_binding)) {
-    // Probe key is not a plain geometry column reference, cannot push down
-    return;
-  }
-
-  // Reuse the core traversal to find the LogicalGet(s) the probe column maps to
-  // (through projections, filters, etc.)
-  for (auto& target : JoinFilterPushdownOptimizer::GetPushdownFilterTargets(
-         *join.children[0], probe_binding)) {
-    auto& get = target.get;
-    for (auto& col : target.columns) {
-      // The geometry zonemap pruning only applies to GEOMETRY columns
-      if (col.storage_type.id() != LogicalTypeId::GEOMETRY) {
+  std::optional<Key> KeyOfAll(Parts parts, bool is_negated) const {
+    std::optional<Key> widest;
+    for (const auto& part : parts) {
+      auto key = KeyOf(*part, is_negated);
+      if (!key || key->HasOwnDistances()) {
+        return std::nullopt;
+      }
+      auto& rule = key->conditions.rule;
+      if (rule.relation) {
+        rule.distance = rule.globe ? 2 * irs::geo::Globe::kTouching : 0;
+        rule.relation.reset();
+      }
+      rule.decides = false;
+      if (!widest) {
+        widest = std::move(key);
         continue;
       }
-      if (!get.dynamic_filters) {
-        get.dynamic_filters = std::make_shared<DynamicTableFilterSet>();
+      auto& [left, right, own, cheap, costly, counted, text] =
+        widest->conditions;
+      if (!left.shape->Equals(*key->conditions.left.shape) ||
+          !right.shape->Equals(*key->conditions.right.shape) ||
+          own.globe.has_value() != rule.globe.has_value() ||
+          (own.globe && own.globe->OfSpheroid() != rule.globe->OfSpheroid())) {
+        return std::nullopt;
       }
-      SpatialJoinPushdownTarget pushdown_target;
-      pushdown_target.dynamic_filters = get.dynamic_filters;
-      pushdown_target.probe_column_index = col.probe_column_index.column_index;
-      pushdown_target.column_type = col.storage_type;
-      join.filter_pushdown_targets.push_back(std::move(pushdown_target));
+      own.distance = std::max(own.distance, rule.distance);
+      own.use_spheroid |= rule.use_spheroid;
+      own.empty_shapes = std::max(own.empty_shapes, rule.empty_shapes);
     }
-  }
-}
-
-static std::unique_ptr<LogicalSpatialJoin> MakeSpatialJoin(
-  LogicalJoin& join, std::unique_ptr<Expression> predicate) {
-  auto result = std::make_unique<LogicalSpatialJoin>(join.join_type);
-  LogicalJoin::MoveJoinState(join, *result);
-  result->children = std::move(join.children);
-  result->types = std::move(join.types);
-
-  // If this is ST_DWithin, try to extract the constant distance value
-  const auto& pred_func = downCast<BoundFunctionExpression>(*predicate);
-  if (pred_func.Function().GetName() == "st_dwithin") {
-    // Try to get the constant distance value from the bind data;
-    result->has_const_distance = ST_DWithinHelper::TryGetConstDistance(
-      pred_func.BindInfo(), result->const_distance);
-  }
-  result->spatial_predicate = std::move(predicate);
-
-  // Try to set up bounding-box filter pushdown into the probe-side scan(s)
-  SetupFilterPushdown(*result);
-  return result;
-}
-
-static bool TrySwapComparisonJoin(OptimizerPassInput& input,
-                                  std::unique_ptr<LogicalOperator>& plan) {
-  auto& op = *plan;
-
-  if (op.type != LogicalOperatorType::LOGICAL_FILTER) {
-    return false;
+    return widest;
   }
 
-  auto& filter = downCast<LogicalFilter>(op);
-  if (filter.expressions.size() != 1) {
-    return false;
+  std::optional<Key> KeyOf(const ShapeCondition& asked,
+                           const Expression& condition) const {
+    const bool on_globe = asked.IsOnGlobe();
+    const bool is_beside = asked.rule.extent > Extent::Box;
+    if (is_beside || (on_globe && asked.rule.extent == Extent::Centroid) ||
+        !AreApart(asked.First(), asked.Second())) {
+      return std::nullopt;
+    }
+    Key key{.condition = &condition};
+    auto& [left, right, rule, cheap, costly, counted, text] = key.conditions;
+    const bool in_order = SideOf(asked.First()) == JoinSide::LEFT;
+    left.shape = (in_order ? asked.First() : asked.Second()).Copy();
+    right.shape = (in_order ? asked.Second() : asked.First()).Copy();
+    rule.decides = asked.Decides();
+    rule.empty_shapes = EmptyShapesOf(asked.rule);
+    if (const auto& relation = asked.rule.relation;
+        relation && asked.rule.answer == irs::geo::PairRule::Answer::AreNear) {
+      rule.relation = in_order ? *relation : irs::geo::Mirrored(*relation);
+    } else if (relation) {
+      rule.relation = Relation::Intersects;
+    }
+    if (on_globe) {
+      rule.globe = asked.OwnGlobe();
+      const auto use_spheroid = asked.UseSpheroid();
+      rule.use_spheroid = use_spheroid.value_or(true);
+      rule.decides &= use_spheroid.has_value();
+      if (!rule.globe) {
+        return std::nullopt;
+      }
+    }
+    if (asked.farthest && !AddDistance(*asked.farthest, key.conditions)) {
+      return std::nullopt;
+    }
+    return key;
   }
 
-  // TODO: This is rarely the case, because there might be projections
-  // inbetween.
-  // TODO: Handle projections between filter and join
-  auto& child = *op.children[0];
-  if (child.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    return false;
+  bool AddDistance(const Expression& distance,
+                   duckdb::SpatialJoinConditions& key) const {
+    if (distance.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
+      const auto* const value =
+        duckdb::BoundConstantExpression::TryGetNotNull(distance);
+      if (value) {
+        key.rule.distance = value->GetValue<double>();
+      }
+      return value;
+    }
+    if (const auto side = SideOf(distance); side != JoinSide::BOTH) {
+      (side == JoinSide::LEFT ? key.left : key.right).distance =
+        AsDouble(distance);
+      return true;
+    }
+    const auto& sum = BoundCastExpression::BelowCasts(distance);
+    if (sum.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+      return false;
+    }
+    const auto& call = downCast<BoundFunctionExpression>(sum);
+    const auto& terms = call.GetChildren();
+    if (call.Function().GetPrimaryName() != "+" || terms.size() != 2 ||
+        !AreApart(*terms[0], *terms[1])) {
+      return false;
+    }
+    const bool is_exact = call.GetReturnType().id() == LogicalTypeId::DOUBLE;
+    key.rule.decides &= is_exact;
+    for (const auto& part : terms) {
+      auto& side = SideOf(*part) == JoinSide::LEFT ? key.left : key.right;
+      side.distance = is_exact ? part->Copy() : Widened(AsDouble(*part));
+    }
+    return true;
   }
 
-  // Can only do this safely for INNER joins
-  auto& cmp_join = downCast<LogicalComparisonJoin>(child);
-  if (cmp_join.join_type != JoinType::INNER) {
-    return false;
+  std::unique_ptr<Expression> AsDouble(const Expression& number) const {
+    return BoundCastExpression::AddCastToType(_context, number.Copy(),
+                                              LogicalType::DOUBLE);
   }
 
-  if (cmp_join.HasProjectionMap() || filter.HasProjectionMap()) {
-    // We can't handle this right now.
-    // We need to recompute the projection maps, but it's a pain.
-    return false;
+  std::unique_ptr<Expression> Widened(
+    std::unique_ptr<Expression> number) const {
+    constexpr double kRounding = 1 + 1e-6;
+    std::vector<std::unique_ptr<Expression>> factors;
+    factors.push_back(std::move(number));
+    factors.push_back(std::make_unique<duckdb::BoundConstantExpression>(
+      duckdb::Value::DOUBLE(kRounding)));
+    return duckdb::BindBuiltinScalarExpression(_context, "*",
+                                               std::move(factors));
   }
 
-  // Get the table indexes that are reachable from the left and right children
-  const auto& left_child = cmp_join.children[0];
-  const auto& right_child = cmp_join.children[1];
-  irs::containers::FlatHashSet<TableIndex> left_bindings;
-  irs::containers::FlatHashSet<TableIndex> right_bindings;
-  LogicalJoin::GetTableReferences(*left_child, left_bindings);
-  LogicalJoin::GetTableReferences(*right_child, right_bindings);
+  duckdb::ClientContext& _context;
+  irs::containers::FlatHashSet<duckdb::TableIndex> _left;
+  irs::containers::FlatHashSet<duckdb::TableIndex> _right;
+  std::optional<Key> _best;
+};
 
-  // Check if the filter expression contains a spatial predicate
-  auto expr = filter.expressions[0]->Copy();
-  bool needs_flipping = false;
-  if (!IsSpatialJoinPredicate(expr, left_bindings, right_bindings,
-                              needs_flipping)) {
-    return false;
-  }
-
-  if (needs_flipping) {
-    expr = GetInversePredicate(input.context, std::move(expr));
-  }
-
-  // Cool. Now pull up the join condition into a filter, and create a spatial
-  // join
-  auto spatial_join = MakeSpatialJoin(cmp_join, std::move(expr));
-
-  // Also take all the conditions from the comparison join and add them as
-  // filters
-  filter.expressions.clear();
-  filter.expressions.push_back(
-    JoinCondition::CreateExpression(std::move(cmp_join.conditions)));
-  filter.children[0] = std::move(spatial_join);
-
-  return true;
-}
-
-static void TrySwapAnyJoin(OptimizerPassInput& input,
-                           std::unique_ptr<LogicalOperator>& plan) {
-  auto& op = *plan;
-
-  // We only care about ANY_JOIN operators
-  if (op.type != LogicalOperatorType::LOGICAL_ANY_JOIN) {
-    return;
-  }
-
-  auto& any_join = downCast<LogicalAnyJoin>(op);
-
-  // We also only support simple join types
-  auto join_supported = false;
-  switch (any_join.join_type) {
+bool CanBeSpatial(JoinType type) {
+  switch (type) {
     case JoinType::INNER:
     case JoinType::LEFT:
     case JoinType::RIGHT:
     case JoinType::OUTER:
-      join_supported = true;
-      break;
+    case JoinType::SEMI:
+    case JoinType::ANTI:
+    case JoinType::RIGHT_SEMI:
+    case JoinType::RIGHT_ANTI:
+      return true;
     default:
-      break;
+      return false;
   }
-  if (!join_supported) {
-    return;
+}
+
+std::vector<duckdb::SpatialFilterTarget> FilterTargets(
+  duckdb::LogicalJoin& join, const duckdb::SpatialJoinConditions& conditions) {
+  std::vector<duckdb::SpatialFilterTarget> targets;
+  if (conditions.rule.globe || conditions.left.distance ||
+      join.join_type == JoinType::LEFT || join.join_type == JoinType::OUTER ||
+      join.join_type == JoinType::ANTI) {
+    return targets;
   }
-
-  // Inspect the join condition
-  std::vector<std::unique_ptr<Expression>> expressions;
-  expressions.push_back(
-    any_join.condition->Copy());  // TODO: Maybe move instead of copy
-
-  // Split by AND
-  LogicalFilter::SplitPredicates(expressions);
-
-  // Get the table indexes that are reachable from the left and right children
-  auto& left_child = any_join.children[0];
-  auto& right_child = any_join.children[1];
-  irs::containers::FlatHashSet<TableIndex> left_bindings;
-  irs::containers::FlatHashSet<TableIndex> right_bindings;
-  LogicalJoin::GetTableReferences(*left_child, left_bindings);
-  LogicalJoin::GetTableReferences(*right_child, right_bindings);
-
-  // The spatial join condition
-  std::unique_ptr<Expression> spatial_pred_expr = nullptr;
-
-  // Extra predicates that are not spatial predicates
-  std::vector<std::unique_ptr<Expression>> extra_predicates;
-
-  // Now, check each expression to see if it contains a spatial predicate
-  for (auto& expr : expressions) {
-    // This is a valid spatial predicate, and we haven't found a spatial
-    // predicate yet.
-    bool needs_flipping = false;
-    if (IsSpatialJoinPredicate(expr, left_bindings, right_bindings,
-                               needs_flipping) &&
-        !spatial_pred_expr) {
-      if (needs_flipping) {
-        expr = GetInversePredicate(input.context, std::move(expr));
+  const Expression& own = *conditions.left.shape;
+  const auto& shape =
+    BoundCastExpression::BelowCasts(own, [](const auto&, const auto& child) {
+      return child.GetReturnType().id() == LogicalTypeId::GEOMETRY;
+    });
+  if (shape.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
+    return targets;
+  }
+  for (const auto& [get, columns] :
+       duckdb::JoinFilterPushdownOptimizer::GetPushdownFilterTargets(
+         *join.children[0],
+         downCast<duckdb::BoundColumnRefExpression>(shape).Binding())) {
+    for (const auto& column : columns) {
+      if (column.storage_type.id() != LogicalTypeId::GEOMETRY) {
+        continue;
       }
-
-      spatial_pred_expr = std::move(expr);
-      continue;
+      auto& filters = get.dynamic_filters;
+      if (!filters) {
+        filters = std::make_shared<duckdb::DynamicTableFilterSet>();
+      }
+      targets.push_back(
+        {filters, column.probe_column_index.column_index, column.storage_type});
     }
-
-    extra_predicates.push_back(std::move(expr));
   }
-
-  // Nope! No spatial predicate found
-  if (!spatial_pred_expr) {
-    return;
-  }
-
-  // If, and only if this is INNER join, we can push the extra predicates as
-  // filters
-  if (any_join.join_type != JoinType::INNER && !extra_predicates.empty()) {
-    return;
-  }
-
-  // Cool, now we have spatial join conditions. Proceed to create a new
-  // LogicalSpatialJoin operator
-  auto spatial_join = MakeSpatialJoin(any_join, std::move(spatial_pred_expr));
-
-  if (spatial_join->join_type == JoinType::INNER && !extra_predicates.empty()) {
-    // Create a filter on top of the spatial join for the extra predicates
-    auto filter = std::make_unique<LogicalFilter>(std::move(extra_predicates),
-                                                  std::move(spatial_join));
-
-    // Replace the operator
-    plan = std::move(filter);
-    return;
-  }
-
-  // Replace the operator
-  plan = std::move(spatial_join);
+  return targets;
 }
 
-static void InsertSpatialJoin(OptimizerPassInput& input,
-                              std::unique_ptr<LogicalOperator>& plan) {
-  if (TrySwapComparisonJoin(input, plan)) {
+void PlanSpatialJoin(duckdb::ClientContext& context,
+                     std::unique_ptr<duckdb::LogicalOperator>& plan) {
+  if (plan->type != LogicalOperatorType::LOGICAL_ANY_JOIN &&
+      plan->type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
     return;
   }
-
-  TrySwapAnyJoin(input, plan);
+  auto& join = downCast<duckdb::LogicalJoin>(*plan);
+  if (!CanBeSpatial(join.join_type)) {
+    return;
+  }
+  const bool swaps =
+    (join.join_type == JoinType::SEMI || join.join_type == JoinType::ANTI) &&
+    join.children[0]->EstimateCardinality(context) <
+      join.children[1]->EstimateCardinality(context);
+  if (swaps) {
+    SwapSides(join);
+  }
+  KeyFinder keys{context, *join.children[0], *join.children[1]};
+  if (join.type == LogicalOperatorType::LOGICAL_ANY_JOIN) {
+    keys.Look(*downCast<duckdb::LogicalAnyJoin>(join).condition);
+  } else {
+    for (const auto& condition :
+         downCast<duckdb::LogicalComparisonJoin>(join).conditions) {
+      if (!condition.IsComparison()) {
+        keys.Look(condition.GetJoinExpression());
+      }
+    }
+  }
+  auto& key = keys.Best();
+  if (!key || (join.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
+               IsBetterByKeys(context,
+                              downCast<duckdb::LogicalComparisonJoin>(join)))) {
+    if (swaps) {
+      SwapSides(join);
+    }
+    return;
+  }
+  auto& found = key->conditions;
+  for (auto& condition : TakeConditions(join)) {
+    const bool is_decided = condition.get() == key->condition;
+    AddCondition(found, std::move(condition), is_decided && found.rule.decides);
+  }
+  auto spatial = std::make_unique<duckdb::LogicalSpatialJoin>(join.join_type,
+                                                              std::move(found));
+  spatial->filter_targets = FilterTargets(join, spatial->conditions);
+  spatial->children = std::move(join.children);
+  spatial->types = std::move(join.types);
+  duckdb::LogicalJoin::MoveJoinState(join, *spatial);
+  plan = std::move(spatial);
 }
 
-void SpatialJoinOptimizer::Optimize(OptimizerPassInput& input,
-                                    std::unique_ptr<LogicalOperator>& plan) {
-  InsertSpatialJoin(input, plan);
+}  // namespace
+
+bool CanJoinByShapes(duckdb::ClientContext& context,
+                     const Expression& condition, duckdb::LogicalOperator& left,
+                     duckdb::LogicalOperator& right) {
+  KeyFinder keys{context, left, right};
+  keys.Look(condition);
+  return keys.Best().has_value();
+}
+
+void PlanSpatialJoins(duckdb::ClientContext& context,
+                      std::unique_ptr<duckdb::LogicalOperator>& plan) {
+  PlanNearestJoin(context, *plan);
+  PlanSpatialJoin(context, plan);
   for (auto& child : plan->children) {
-    Optimize(input, child);
+    PlanSpatialJoins(context, child);
   }
 }
 
-}  // namespace duckdb
+}  // namespace sdb::optimizer

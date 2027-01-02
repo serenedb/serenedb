@@ -1,5 +1,8 @@
 control substitution on
 
+statement ok
+CREATE MACRO wkt(shape) AS regexp_replace(regexp_replace(ST_AsText(shape), '(\w)\(', '\1 (', 'g'), ',(\S)', ', \1', 'g');
+
 onlyif duckdb
 statement ok
 LOAD spatial
@@ -14,7 +17,7 @@ COPY (
 ) TO '${__TEST_DIR__}/geojson_next_to_decimal.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
 query
-SELECT id, ST_AsText(place) AS place, price
+SELECT id, wkt(place) AS place, price
 FROM read_json('${__TEST_DIR__}/geojson_next_to_decimal.json',
                columns = {id: 'INTEGER', place: 'GEOMETRY', price: 'DECIMAL(5,2)'})
 ORDER BY id;
@@ -31,7 +34,7 @@ statement ok
 COPY geojson_next_to_decimal FROM '${__TEST_DIR__}/geojson_next_to_decimal.json' (FORMAT json);
 
 query
-SELECT id, ST_AsText(place) AS place, price FROM geojson_next_to_decimal ORDER BY id;
+SELECT id, wkt(place) AS place, price FROM geojson_next_to_decimal ORDER BY id;
 ----
 id	place	price
 1	POINT (1.5 2)	1.25
@@ -62,7 +65,7 @@ FROM (SELECT from_json('{"place": {"type": "Point", "coordinates": [NaN, 1]}, "p
                        '{"place": "GEOMETRY", "price": "DECIMAL(5,2)"}') AS value);
 ----
 place	price
-POINT (nan 1)	1.00
+POINT(NaN 1)	1.00
 
 statement ok
 DROP TABLE geojson_next_to_decimal;

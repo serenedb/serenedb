@@ -11,9 +11,11 @@ INSERT INTO courier VALUES
     ('Rubick', ST_GeomFromText('LINESTRING(0 0,1 0)')),
     ('Riki', NULL);
 
+onlyif duckdb
 statement ok
 SET geometry_always_xy = true;
 
+onlyif duckdb
 query
 SELECT count(DISTINCT ST_Length_Spheroid(trail)) AS routes,
        round(sum(DISTINCT ST_Length_Spheroid(trail)))::INTEGER AS metres
@@ -22,9 +24,20 @@ FROM courier;
 routes	metres
 1	111319
 
+skipif duckdb
+query
+SELECT count(DISTINCT ST_Length(trail::GEOGRAPHY)) AS routes,
+       round(sum(DISTINCT ST_Length(trail::GEOGRAPHY)))::INTEGER AS metres
+FROM courier;
+----
+routes	metres
+1	111319
+
+onlyif duckdb
 statement ok
 SET geometry_always_xy = false;
 
+onlyif duckdb
 query
 SELECT count(DISTINCT ST_Length_Spheroid(trail)) AS routes,
        round(sum(DISTINCT ST_Length_Spheroid(trail)))::INTEGER AS metres

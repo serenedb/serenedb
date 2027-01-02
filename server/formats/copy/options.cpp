@@ -1051,6 +1051,9 @@ CopyCompression ParseCompressionOptions(
 void TakeBlockCompressionOptions(identifier_map_t<std::vector<Value>>& options,
                                  std::span<const BlockCodec> block_codecs,
                                  std::string_view format) {
+  if (block_codecs.empty()) {
+    return;
+  }
   ParseCompressionOptions(options, block_codecs, std::nullopt, format);
   options.erase("compression");
   options.erase("codec");

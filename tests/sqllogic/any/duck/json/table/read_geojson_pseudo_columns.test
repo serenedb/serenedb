@@ -4,6 +4,9 @@ control substitution on
 
 # description: Read the Feature-level "id" and "bbox" pseudo-columns alongside conflicting properties
 
+statement ok
+CREATE MACRO wkt(shape) AS regexp_replace(regexp_replace(ST_AsText(shape), '(\w)\(', '\1 (', 'g'), ',(\S)', ', \1', 'g');
+
 # The Feature's own members come first and claim their names, so a property that is also called "id" is the one
 # that gets deduplicated
 query rowsort
@@ -17,7 +20,7 @@ id_1	VARCHAR
 name	VARCHAR
 
 query
-SELECT ST_AsText(geometry), id, bbox, id_1, name
+SELECT wkt(geometry), id, bbox, id_1, name
 FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/pseudo_columns.geojsonl') ORDER BY id;
 ----
 POINT (1 2)	FEATURE-1	{0,0,1,1}	PROP-1	a
@@ -68,7 +71,7 @@ statement ok
 COPY features FROM '${TEST_RESOURCES}/duckdb/data/json/geojson/pseudo_columns.geojsonl' (FORMAT GEOJSON);
 
 query
-SELECT ST_AsText(geometry), id, name FROM features ORDER BY id;
+SELECT wkt(geometry), id, name FROM features ORDER BY id;
 ----
 POINT (1 2)	FEATURE-1	a
 POINT (3 4)	FEATURE-2	b
@@ -80,7 +83,7 @@ statement ok
 COPY boxes FROM '${TEST_RESOURCES}/duckdb/data/json/geojson/pseudo_columns.geojsonl' (FORMAT GEOJSON);
 
 query
-SELECT ST_AsText(geometry), bbox FROM boxes ORDER BY bbox;
+SELECT wkt(geometry), bbox FROM boxes ORDER BY bbox;
 ----
 POINT (1 2)	{0,0,1,1}
 POINT (3 4)	{2,2,3,3}
@@ -102,7 +105,7 @@ statement ok
 COPY property_ids FROM '${TEST_RESOURCES}/duckdb/data/json/geojson/property_id.geojsonl' (FORMAT GEOJSON);
 
 query
-SELECT ST_AsText(geometry), id, name FROM property_ids ORDER BY id;
+SELECT wkt(geometry), id, name FROM property_ids ORDER BY id;
 ----
 POINT (1 2)	PROP-1	a
 POINT (3 4)	PROP-2	b
@@ -115,7 +118,7 @@ statement ok
 COPY feature_ids FROM '${TEST_RESOURCES}/duckdb/data/json/geojson/pseudo_columns.geojsonl' (FORMAT GEOJSON);
 
 query
-SELECT ST_AsText(geometry), id, name FROM feature_ids ORDER BY id;
+SELECT wkt(geometry), id, name FROM feature_ids ORDER BY id;
 ----
 POINT (1 2)	FEATURE-1	a
 POINT (3 4)	FEATURE-2	b

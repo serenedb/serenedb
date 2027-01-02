@@ -136,14 +136,11 @@ id	m
 3	"x"
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY ste_shape AS encode_geojson();
-
-statement ok
 CREATE TABLE jgeo (id BIGINT PRIMARY KEY, doc JSON)
   WITH (compaction_interval=0);
 
 statement ok
-CREATE INDEX jgeo_idx ON jgeo USING inverted ((doc->'geo') ste_shape);
+CREATE INDEX jgeo_idx ON jgeo USING inverted (((doc->'geo')::geography) geo, ((doc->'geo')::geography) included());
 
 statement ok
 INSERT INTO jgeo VALUES
@@ -152,7 +149,7 @@ INSERT INTO jgeo VALUES
 
 query
 SELECT id FROM jgeo_idx
-WHERE ST_Intersects((doc->'geo'), '{"type":"Polygon","coordinates":[[[37,55],[38,55],[38,56],[37,56],[37,55]]]}')
+WHERE ST_Intersects((doc->'geo')::geography, '{"type":"Polygon","coordinates":[[[37,55],[38,55],[38,56],[37,56],[37,55]]]}')
 ORDER BY id;
 ----
 id

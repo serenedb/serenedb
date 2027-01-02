@@ -480,6 +480,12 @@ std::vector<TestType> TestTypes(bool use_large_enum, bool use_large_bignum) {
     Value::TUPLE({Value::INTEGER(42), Value("🦆🦆🦆🦆🦆🦆")});
   result.emplace_back(tuple_type, "tuple", min_tuple_val, max_tuple_val);
 
+  result.emplace_back(
+    LogicalType::GEOGRAPHY(), "geography",
+    Value("POINT EMPTY").DefaultCastAs(LogicalType::GEOGRAPHY()),
+    Value("LINESTRING (-180 -90, 180 90)")
+      .DefaultCastAs(LogicalType::GEOGRAPHY()));
+
   return result;
 }
 

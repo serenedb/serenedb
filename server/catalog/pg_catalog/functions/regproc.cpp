@@ -1444,6 +1444,9 @@ OutText FormatTypeOut(const Session& session, uint64_t oid,
     }
     case kInterval:
       return absl::StrCat(sql, IntervalTypmodOut(*typmod));
+    case irs::pg::kGeometry:
+    case irs::pg::kGeography:
+      return absl::StrCat(builtin->name, duckdb::GeoType::TypmodName(*typmod));
   }
   auto name = RegOut(session, RegKind::Type, oid);
   return absl::c_linear_search(kTypmodlessTypes, builtin->oid)

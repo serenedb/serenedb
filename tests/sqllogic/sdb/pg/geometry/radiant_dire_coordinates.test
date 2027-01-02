@@ -6,21 +6,29 @@ SELECT ST_Intersects_Extent(
        ST_Intersects_Extent(
            'POINT (3 4)'::GEOMETRY('BOUNDCRS[SOURCECRS[GEOGCRS["Radiant"]],TARGETCRS[GEOGCRS["Dire"]],ABRIDGEDTRANSFORMATION["Hook",ID["DOTA",322]]]'),
            'POINT (3 4)'::GEOMETRY('{"type":"BoundCRS","transformation":{"name":"Blink","id":{"authority":"DOTA","code":322}}}')
-       ) AS same_transform,
-       ST_Intersects_Extent(
-           'POINT (3 4)'::GEOMETRY('BOUNDCRS(SOURCECRS(GEOGCRS("Radiant")),TARGETCRS(GEOGCRS("Dire")),ABRIDGEDTRANSFORMATION("Pord weather"))'),
-           'POINT (3 4)'::GEOMETRY('{"type":"BoundCRS","transformation":{"name":"Pord weather"}}')
-       ) AS same_name;
+       ) AS same_transform;
 ----
-same_map	same_transform	same_name
-t	t	t
+same_map	same_transform
+t	t
 
 query
 SELECT ST_CRS('POINT (0 0)'::GEOMETRY('  GEOGCRS("Pudge ""The Butcher""")  ')) AS ward,
        ST_CRS('POINT (0 0)'::GEOMETRY('GEOGCRS["Dire",ID["DOTA"],ID[322,1],ID["DOTA",-1],ID["OGC","CRS84"]]')) AS chart;
 ----
 ward	chart
-GEOGCRS("Pudge ""The Butcher""")	OGC:CRS84
+GEOGCRS("Pudge ""The Butcher""")	GEOGCRS["Dire",ID["DOTA"],ID[322,1],ID["DOTA",-1],ID["OGC","CRS84"]]
+
+# The same name doesn't make two definitions the same system.
+statement error
+SELECT ST_Intersects_Extent(
+           'POINT (3 4)'::GEOMETRY('BOUNDCRS(SOURCECRS(GEOGCRS("Radiant")),TARGETCRS(GEOGCRS("Dire")),ABRIDGEDTRANSFORMATION("Pord weather"))'),
+           'POINT (3 4)'::GEOMETRY('{"type":"BoundCRS","transformation":{"name":"Pord weather"}}')
+       );
+----
+db error: ERROR: Cannot call function "st_intersects_extent" with geometries of different coordinate reference systems (CRS).
+First geometry type is in 'BOUNDCRS(SOURCECRS(GEOGCRS("Radiant")),TARGETCRS(GEOGCRS("Dire")),ABRIDGEDTRANSFORMATION("Pord weather"))' which is not compatible with '{"type":"BoundCRS","transformation":{"name":"Pord weather"}}'.
+ * Use 'ST_SetCRS' to explicitly override the CRS of a geometry expression, without performing a transformation.
+
 
 statement ok
 SET SESSION ignore_unknown_crs = true;
@@ -42,7 +50,7 @@ SELECT ST_CRS('POINT (0 0)'::GEOMETRY('{"type":"BoundCRS","transformation":"Blin
        ST_CRS('POINT (0 0)'::GEOMETRY('322')) AS bare_code;
 ----
 bad_transform	no_type	unknown_type	bad_name	bare_code
-NULL	NULL	NULL	NULL	NULL
+NULL	NULL	NULL	NULL	EPSG:322
 
 statement ok
 RESET ignore_unknown_crs;

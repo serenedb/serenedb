@@ -12,7 +12,7 @@ SET disabled_optimizers = 'join_order,build_side_probe_side';
 
 
 statement ok
-CREATE TABLE psfm AS SELECT i, i * 1000000007 AS k, 'group ' || i % 300000 AS t FROM range(600000) r(i);
+CREATE TABLE psfm WITH (compaction_interval = 0) AS SELECT i, i * 1000000007 AS k, 'group ' || i % 300000 AS t FROM range(600000) r(i);
 
 
 statement ok

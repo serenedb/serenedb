@@ -20,36 +20,30 @@
 
 #pragma once
 
-#include "server/optimizer/search/comparison_op.hpp"
+#include <absl/status/status.h>
+
+#include <optional>
+
 #include "server/optimizer/search/filter_builder.hpp"
 #include "server/planner/expression/expression.hpp"
-#include "server/planner/expression/function.hpp"
 
 namespace sdb::connector {
 
-struct FilterContext;  // ts_common.hpp
+struct FilterContext;
+struct NearestSpec;
 
-// Returns the inner expression as a ST_Distance_Centroid(field, centroid)
-// call when it matches that exact shape, or nullptr otherwise.
-const duckdb::BoundFunctionExpression* TryGetGeoDistanceCall(
-  const duckdb::Expression& expr);
+bool IsGeoPredicate(const duckdb::Expression& expr);
 
-// ST_Distance_Centroid(field, centroid) = / != distance  ->  point range.
-void FromGeoDistanceBinaryEq(BoolTarget filter, const FilterContext& ctx,
-                             const duckdb::BoundFunctionExpression& geo_call,
-                             const duckdb::Expression& dist_expr);
+bool ContainsGeoPredicate(const duckdb::Expression& expr);
 
-// ST_Distance_Centroid(field, centroid) </<=/>/>= distance  ->  one-sided.
-void FromGeoDistanceComparison(BoolTarget filter, const FilterContext& ctx,
-                               const duckdb::BoundFunctionExpression& geo_call,
-                               const duckdb::Expression& dist_expr,
-                               ComparisonOp op);
+std::optional<bool> FindsNearShapes(const duckdb::Expression& expr);
 
-// Dispatch a function expression that names a geo predicate
-// (ST_Distance_Between / ST_Intersects / ST_Contains). Returns false
-// if `func` is not a geo function so the caller can fall through; a geo
-// function that fails to build throws.
-bool TryDispatchGeoFunction(BoolTarget filter, const FilterContext& ctx,
-                            const duckdb::BoundFunctionExpression& func);
+std::optional<absl::Status> TryGeoPredicate(BoolTarget filter,
+                                            const FilterContext& ctx,
+                                            const duckdb::Expression& expr);
+
+std::shared_ptr<const NearestSpec> NearestBy(const FilterContext& ctx,
+                                             const duckdb::Expression& distance,
+                                             uint64_t rows, bool keeps_ties);
 
 }  // namespace sdb::connector

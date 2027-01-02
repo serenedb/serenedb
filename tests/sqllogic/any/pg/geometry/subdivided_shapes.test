@@ -1,0 +1,44 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# Each polygon and line of a collection is divided on its own.
+query
+SELECT ST_AsText(part) AS part FROM ST_Subdivide('MULTIPOLYGON(((0 0, 1 0, 1 1, 0 0)), ((5 5, 6 5, 6 6, 5 5)))'::geometry) AS part ORDER BY 1;
+----
+part
+POLYGON((0 0,1 0,1 1,0 0))
+POLYGON((5 5,6 5,6 6,5 5))
+
+
+query
+SELECT ST_AsText(part) AS part FROM ST_Subdivide('GEOMETRYCOLLECTION(LINESTRING(0 0, 1 1), MULTILINESTRING((5 5, 6 6), (7 7, 8 8, 9 9)), GEOMETRYCOLLECTION(LINESTRING(3 3, 4 4)))'::geometry) AS part ORDER BY 1;
+----
+part
+LINESTRING(0 0,1 1)
+LINESTRING(3 3,4 4)
+LINESTRING(5 5,6 6)
+LINESTRING(7 7,8 8,9 9)
+
+
+# Arms that meet in a corner come apart, and no part has more vertices than asked for.
+query
+SELECT max(ST_NPoints(part)) AS most, count(*) < 15 AS few, round(sum(ST_Area(part))::numeric, 6) AS area FROM (SELECT ST_Subdivide('POLYGON((4.665 -5.971, 0.111 -3.698, -3.611 -2.971, -5.436 -1.927, -6.848 -8.127, -0.715 -6.702, -5.566 -11.055, -0.244 -7.877, 3.233 -13.869, 3.138 -10.873, 4.221 -12.713, 4.665 -5.971))'::geometry, 6) AS part) AS parts;
+----
+most	few	area
+6	t	60.336549
+
+
+query
+SELECT max(ST_NPoints(part)) <= 5 AS small, round(sum(ST_Length(part))::numeric, 6) AS length FROM (SELECT ST_Subdivide('LINESTRING(0 0, 10 1, 0 2, 10 3, 0 4, 10 5, 0 6, 10 7, 0 8, 10 9, 0 10)'::geometry, 5) AS part) AS parts;
+----
+small	length
+t	100.498756
+
+
+query
+SELECT count(*) AS parts FROM ST_Subdivide('POLYGON EMPTY'::geometry, 8) AS part;
+----
+parts
+0

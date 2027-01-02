@@ -29,11 +29,10 @@ namespace duckdb {
 
 ParquetFileMetadataCache::ParquetFileMetadataCache(
   std::unique_ptr<ParquetFooterView> footer_p, CachingFileHandle& handle,
-  std::unique_ptr<GeoParquetFileMetadata> geo_metadata, bool encrypted,
-  const EncryptionKeyHash& encryption_key_hash_p, idx_t footer_size)
+  bool encrypted, const EncryptionKeyHash& encryption_key_hash_p,
+  idx_t footer_size)
   : footer(std::move(footer_p)),
     metadata(&footer->root),
-    geo_metadata(std::move(geo_metadata)),
     crypto_metadata(encrypted ? &footer->crypto : nullptr),
     encryption_key_hash(encryption_key_hash_p),
     footer_size(footer_size),
@@ -50,15 +49,22 @@ idx_t ParquetFileMetadataCache::UnaccountedMemory() const {
   if (!footer->copy.IsAccounted()) {
     memory += footer->size;
   }
-  if (geo_metadata) {
-    memory +=
-      sizeof(GeoParquetFileMetadata) +
-      geo_metadata->GetColumnMeta().size() * sizeof(GeoParquetColumnMetadata);
-  }
-
   memory += validation.version_tag.size();
 
   return memory;
+}
+
+const GeoParquetFileMetadata* ParquetFileMetadataCache::GeoMetadata(
+  const ClientContext& context) const {
+  if (!GeoParquetFileMetadata::IsConversionEnabled(context)) {
+    return nullptr;
+  }
+  const absl::MutexLock guard{_geo_lock};
+  if (!_geo_is_read) {
+    _geo_metadata = GeoParquetFileMetadata::TryRead(*metadata);
+    _geo_is_read = true;
+  }
+  return _geo_metadata.get();
 }
 
 bool ParquetFileMetadataCache::CanUseMetadataStatistics(

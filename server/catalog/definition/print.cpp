@@ -653,7 +653,9 @@ duckdb::ParsedIndexKey Parsed(const Printer& printer, const IndexKey& key,
     parsed.opclass = printer.NameOf(*dictionary);
   } else if (!key.method.empty()) {
     parsed.opclass = duckdb::QualifiedName{Identifier{key.method}};
-    parsed.options = key.options;
+    if (key.method != kGeoKeyMethod || !key.options.empty()) {
+      parsed.options = key.options;
+    }
   }
   return parsed;
 }

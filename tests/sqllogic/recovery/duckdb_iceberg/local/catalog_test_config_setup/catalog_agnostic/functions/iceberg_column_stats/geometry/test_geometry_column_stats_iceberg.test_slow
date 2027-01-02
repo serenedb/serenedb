@@ -64,8 +64,8 @@ from iceberg_column_stats('my_datalake.default_${__DATABASE__}.geom_stats_xyz');
 g	{"bbox_x":1,"bbox_y":2,"bbox_z":3,"bbox_m":null}	{"bbox_x":10,"bbox_y":10,"bbox_z":10,"bbox_m":null}
 
 # --- XYM -----------------------------------------------------------------
-# The writer pads the Z slot with ±infinity for XYM, so bbox_z is reported as JSON null
-# (HasZ() == false) while bbox_m carries the M extent.
+# The Z slot of an XYM bound holds NaN, so bbox_z is reported as JSON null while
+# bbox_m carries the M extent.
 
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.geom_stats_xym;

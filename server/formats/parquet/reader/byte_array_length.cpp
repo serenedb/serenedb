@@ -39,7 +39,7 @@ std::unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::Stats(
   }
   auto& column = columns[column_index];
   auto& statistics = column.meta_data.statistics;
-  auto result = LengthStats(statistics, &column);
+  auto result = LengthStats(statistics);
   if (statistics.__isset.null_count && statistics.null_count == 0) {
     result->Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
   }
@@ -51,15 +51,14 @@ std::unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::Stats(
 }
 
 std::unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::LengthStats(
-  const duckdb_parquet::Statistics& statistics,
-  optional_ptr<const ColumnChunk> column) const {
+  const duckdb_parquet::Statistics& statistics) const {
   idx_t min_length = 0;
   idx_t max_length = std::numeric_limits<uint32_t>::max();
   if (fixed_width_string_length != DConstants::INVALID_INDEX) {
     min_length = max_length = fixed_width_string_length;
   } else {
     auto byte_arrays = ParquetStatisticsUtils::TransformParquetStatistics(
-      LogicalType::BLOB, Schema(), statistics, false, column);
+      LogicalType::BLOB, Schema(), statistics, false);
     if (const auto lengths = StringStats::TryGetLengthRange(*byte_arrays)) {
       min_length = lengths->min;
       max_length = lengths->max;

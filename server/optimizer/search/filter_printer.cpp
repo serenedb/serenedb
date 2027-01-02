@@ -54,6 +54,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
+#include "server/execution/index_scan/geo_check.hpp"
 #include "server/storage/inet_terms.hpp"
 #include "server/storage/keys/constraint_keys.hpp"
 
@@ -137,6 +138,7 @@ bool IsString(const LogicalType& type) {
     case LogicalTypeId::VARCHAR:
     case LogicalTypeId::BLOB:
     case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY:
       return true;
     default:
       return false;
@@ -259,14 +261,6 @@ struct PhrasePartVisitor : util::Noncopyable {
   std::string* out;
 };
 
-template<typename Options>
-std::string_view GeoVerify(const Options& options) {
-  return field_limits::valid(options.store_field_id) &&
-             PlanGeo(options)->kind == GeoPlan::Kind::Cells
-           ? "inline"
-           : "false";
-}
-
 std::string_view VectorMetricName(VectorMetric metric) {
   switch (metric) {
     case VectorMetric::L2Sqr:
@@ -317,23 +311,6 @@ struct FilterPrinter {
                          [](std::string* o, const auto& ngram) {
                            absl::StrAppend(o, TermToString(ngram));
                          });
-  }
-
-  std::string GeoDistanceRange(const GeoDistanceFilter& filter) const {
-    const auto& range = filter.options().range;
-    std::string s;
-    if (range.min_type == BoundType::Unbounded) {
-      absl::StrAppend(&s, "*");
-    } else {
-      absl::StrAppend(&s, range.min_type == BoundType::Inclusive ? ">=" : ">",
-                      range.min);
-    }
-    if (range.max_type != BoundType::Unbounded) {
-      absl::StrAppend(&s, ", ",
-                      range.max_type == BoundType::Inclusive ? "<=" : "<",
-                      range.max);
-    }
-    return s;
   }
 
   ExplainNode Build(const Filter& filter) const {
@@ -614,21 +591,16 @@ struct FilterPrinter {
     }
     if (type == Type<GeoFilter>::id()) {
       const auto& f = downCast<const GeoFilter>(filter);
+      const auto& options = f.options();
       ExplainNode node{"Geo"};
       node.attributes["Field"] = FieldName(f.field_id(), f.dict());
-      node.attributes["Op"] =
-        std::string{magic_enum::enum_name(f.options().type)};
-      node.attributes["Shape"] =
-        std::string{magic_enum::enum_name(f.options().shape.type())};
-      node.attributes["Verify"] = std::string{GeoVerify(f.options())};
-      return node;
-    }
-    if (type == Type<GeoDistanceFilter>::id()) {
-      const auto& f = downCast<const GeoDistanceFilter>(filter);
-      ExplainNode node{"Geo Distance"};
-      node.attributes["Field"] = FieldName(f.field_id(), f.dict());
-      node.attributes["Range"] = GeoDistanceRange(f);
-      node.attributes["Verify"] = std::string{GeoVerify(f.options())};
+      node.attributes["Predicate"] = sdb::connector::DescribeGeoCheck(
+        downCast<const sdb::connector::GeoPredicateCheck>(*options.check)
+          .Matches());
+      if (options.ChecksEveryRow()) {
+        node.attributes["Cells"] = "all";
+      }
+      node.attributes["Verify"] = options.is_checked_later ? "false" : "inline";
       return node;
     }
     if (type == Type<ByRadius>::id()) {

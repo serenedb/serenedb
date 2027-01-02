@@ -82,6 +82,16 @@ constexpr bool IsInteger(ArrowFormatKind kind) {
   return ArrowFormatKind::Int8 <= kind && kind <= ArrowFormatKind::UInt64;
 }
 
+constexpr bool IsList(ArrowFormatKind kind) {
+  return ArrowFormatKind::List <= kind &&
+         kind <= ArrowFormatKind::LargeListView;
+}
+
+constexpr bool IsUnion(ArrowFormatKind kind) {
+  return kind == ArrowFormatKind::SparseUnion ||
+         kind == ArrowFormatKind::DenseUnion;
+}
+
 constexpr bool IsUnsigned(ArrowFormatKind kind) {
   return kind == ArrowFormatKind::UInt8 || kind == ArrowFormatKind::UInt16 ||
          kind == ArrowFormatKind::UInt32 || kind == ArrowFormatKind::UInt64;

@@ -1,0 +1,126 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+query
+SELECT name, round(degrees(ST_Azimuth('POINT(0 0)'::geometry, target))::numeric, 6)::float8 AS degrees FROM (VALUES ('east', 'POINT(1 0)'::geometry), ('empty', 'POINT EMPTY'), ('north', 'POINT(0 1)'), ('north east', 'POINT(2 2)'), ('nowhere', 'POINT(0 0)'), ('null', NULL), ('south', 'POINT(0 -3)'), ('west', 'POINT(-1 0)')) AS t (name, target) WHERE name <> 'empty' ORDER BY name;
+----
+name	degrees
+east	90
+north	0
+north east	45
+nowhere	NULL
+null	NULL
+south	180
+west	270
+
+
+query
+SELECT round(degrees(ST_Angle('POINT(0 0)'::geometry, 'POINT(10 10)'::geometry, 'POINT(20 0)'::geometry))::numeric, 6)::float8 AS at_corner, round(degrees(ST_Angle('LINESTRING(0 0, 0 1)'::geometry, 'LINESTRING(0 0, 1 0)'::geometry))::numeric, 6)::float8 AS between_lines,
+       round(degrees(ST_Angle('POINT(0 0)'::geometry, 'POINT(0 1)'::geometry, 'POINT(5 5)'::geometry, 'POINT(4 5)'::geometry))::numeric, 6)::float8 AS between_vectors, ST_Angle('POINT(0 0)'::geometry, 'POINT(0 0)'::geometry, 'POINT(1 1)'::geometry) AS of_nothing;
+----
+at_corner	between_lines	between_vectors	of_nothing
+270	90	270	NULL
+
+
+query
+SELECT ST_AsText(ST_Project('POINT(1 1)'::geometry, 10, radians(90)), 6) AS by_azimuth, ST_AsText(ST_Project('POINT(0 0)'::geometry, 'POINT(3 4)'::geometry, 5), 6) AS beyond;
+----
+by_azimuth	beyond
+POINT(11 1)	POINT(6 8)
+
+
+onlyif postgres
+statement error
+SELECT ST_Azimuth('LINESTRING(0 0, 1 1)'::geometry, 'POINT(1 1)'::geometry);
+----
+db error: ERROR: Argument must be POINT geometries
+
+
+
+skipif postgres
+statement error
+SELECT ST_Azimuth('LINESTRING(0 0, 1 1)'::geometry, 'POINT(1 1)'::geometry);
+----
+db error: ERROR: ST_Azimuth takes a Point, not a LineString
+
+
+
+onlyif postgres
+statement error
+SELECT ST_Azimuth('POINT(0 0)'::geometry, 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::geometry);
+----
+db error: ERROR: Argument must be POINT geometries
+
+
+
+skipif postgres
+statement error
+SELECT ST_Azimuth('POINT(0 0)'::geometry, 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::geometry);
+----
+db error: ERROR: ST_Azimuth takes a Point, not a Polygon
+
+
+
+query
+SELECT ST_Angle('LINESTRING EMPTY'::geometry, 'LINESTRING(0 0, 1 1)'::geometry) IS NULL AS no_line, ST_AsText(ST_Project('POINT(1 2)'::geometry, 'POINT(1 2)'::geometry, 3)) AS no_direction;
+----
+no_line	no_direction
+t	POINT(1 2)
+
+
+query
+SELECT ST_AsText(ST_Project('POINT(1 2)'::geometry, 'POINT(4 6)'::geometry, 5)) AS further, ST_AsText(ST_Project('POINT(1 2)'::geometry, 5, 0), 9) AS north, ST_Angle('LINESTRING(0 0, 1 0)'::geometry, 'LINESTRING(0 0, 0 1)'::geometry) = 3 * pi() / 2 AS quarter;
+----
+further	north	quarter
+POINT(7 10)	POINT(1 7)	t
+
+
+# There is no way from or to a point without coordinates.
+query
+SELECT ST_AsText(ST_Project('POINT EMPTY'::geometry, 'POINT(1 1)'::geometry, 1)) AS from_nowhere, ST_AsText(ST_Project('POINT(1 1)'::geometry, 'POINT EMPTY'::geometry, 1)) AS to_nowhere, ST_AsText(ST_Project('POINT EMPTY'::geometry, 1, 1)) AS by_an_angle;
+----
+from_nowhere	to_nowhere	by_an_angle
+NULL	NULL	NULL
+
+
+onlyif postgres
+statement error
+SELECT ST_Project('POINT EMPTY'::geography, 100, 0);
+----
+db error: ERROR: ST_Project(geography) cannot project from an empty start point
+
+
+
+onlyif postgres
+statement error
+SELECT ST_Project('POINT(1 1)'::geography, 'POINT EMPTY'::geography, 100);
+----
+db error: ERROR: ST_Project(geography) cannot project from an empty point
+
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_Project('POINT EMPTY'::geography, 100, 0)) AS by_an_angle, ST_AsText(ST_Project('POINT(1 1)'::geography, 'POINT EMPTY'::geography, 100)) AS to_nowhere, ST_AsText(ST_Project('POINT EMPTY'::geography, 'POINT(1 1)'::geography, 100)) AS from_nowhere;
+----
+by_an_angle	to_nowhere	from_nowhere
+NULL	NULL	NULL
+
+
+# Between two equal points PostGIS computes NaN.
+onlyif postgres
+query
+SELECT ST_AsText(ST_Project('POINT(1 1)'::geography, 'POINT(1 1)'::geography, 100)) AS nowhere_to_go;
+----
+nowhere_to_go
+POINT(NaN NaN)
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_Project('POINT(1 1)'::geography, 'POINT(1 1)'::geography, 100)) AS nowhere_to_go;
+----
+nowhere_to_go
+POINT(1 1)

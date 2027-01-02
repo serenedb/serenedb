@@ -135,9 +135,22 @@ static rest_api_objects::StructField CreateStructField(
   return result;
 }
 
+namespace {
+
+void CheckRequired(const IcebergColumnDefinition& column) {
+  if (column.required && column.type.id() == LogicalTypeId::SQLNULL) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Iceberg field '", column.name,
+                            "' of type unknown must be optional"));
+  }
+}
+
+}  // namespace
+
 std::unique_ptr<IcebergColumnDefinition>
 IcebergColumnDefinition::ParseStructField(
-  const rest_api_objects::StructField& field) {
+  const rest_api_objects::StructField& field,
+  const IcebergProperties& properties) {
   auto res = std::make_unique<IcebergColumnDefinition>();
   res->id = field.id;
   res->required = field.required;
@@ -148,15 +161,17 @@ IcebergColumnDefinition::ParseStructField(
 
   auto& type = *field.type;
   if (type.primitive_type) {
+    res->type_name = type.primitive_type->value;
     res->type =
-      IcebergTypeHelper::IcebergTypeToLogicalType(type.primitive_type->value);
+      IcebergTypeHelper::IcebergTypeToLogicalType(res->type_name, properties);
+    CheckRequired(*res);
   } else if (type.struct_type) {
     auto& struct_type = *type.struct_type;
     child_list_t<LogicalType> struct_children;
     struct_children.reserve(struct_type.fields.size());
     for (auto& field_p : struct_type.fields) {
       auto& child_field = *field_p;
-      auto child = ParseStructField(child_field);
+      auto child = ParseStructField(child_field, properties);
       struct_children.emplace_back(child->name, child->type);
       res->AddChild(std::move(child));
     }
@@ -166,7 +181,7 @@ IcebergColumnDefinition::ParseStructField(
     auto child_field =
       CreateStructField("element", list_type.element_id,
                         list_type.element_required, *list_type.element);
-    auto child = ParseStructField(child_field);
+    auto child = ParseStructField(child_field, properties);
     res->type = LogicalType::LIST(child->type);
     res->AddChild(std::move(child));
   } else if (type.map_type) {
@@ -176,8 +191,8 @@ IcebergColumnDefinition::ParseStructField(
     auto value_field = CreateStructField(
       "value", map_type.value_id, map_type.value_required, *map_type.value);
 
-    auto key = ParseStructField(key_field);
-    auto value = ParseStructField(value_field);
+    auto key = ParseStructField(key_field, properties);
+    auto value = ParseStructField(value_field, properties);
     res->type = LogicalType::MAP(key->type, value->type);
     res->AddChild(std::move(key));
     res->AddChild(std::move(value));
@@ -201,7 +216,7 @@ IcebergColumnDefinition::ParseStructField(
 std::unique_ptr<IcebergColumnDefinition> IcebergColumnDefinition::Create(
   std::string_view name, const LogicalType& type, bool required,
   const Value& default_value, absl::FunctionRef<idx_t()> next_id,
-  idx_t iceberg_version) {
+  idx_t iceberg_version, IcebergProperties& properties) {
   auto res = std::make_unique<IcebergColumnDefinition>();
   res->id = static_cast<int32_t>(next_id());
   res->required = required;
@@ -210,7 +225,7 @@ std::unique_ptr<IcebergColumnDefinition> IcebergColumnDefinition::Create(
                              const LogicalType& child_type, bool child_required,
                              const Value& child_default) {
     res->AddChild(Create(child_name, child_type, child_required, child_default,
-                         next_id, iceberg_version));
+                         next_id, iceberg_version, properties));
   };
   switch (type.id()) {
     case LogicalTypeId::STRUCT: {
@@ -236,8 +251,11 @@ std::unique_ptr<IcebergColumnDefinition> IcebergColumnDefinition::Create(
         ERR_MSG(
           "Array type not supported in Iceberg type. Please cast to LIST"));
     default:
-      res->type = IcebergTypeHelper::IcebergTypeToLogicalType(
-        IcebergTypeHelper::LogicalTypeToIcebergType(type));
+      res->type_name = IcebergTypeHelper::LogicalTypeToIcebergType(type);
+      IcebergTypeHelper::DefineType(type, properties);
+      res->type =
+        IcebergTypeHelper::IcebergTypeToLogicalType(res->type_name, properties);
+      CheckRequired(*res);
       break;
   }
   if (!res->children.empty()) {
@@ -272,6 +290,7 @@ std::unique_ptr<IcebergColumnDefinition> IcebergColumnDefinition::Copy() const {
     res->AddChild(child->Copy());
   }
   res->type = type;
+  res->type_name = type_name;
   return res;
 }
 
@@ -366,7 +385,9 @@ static std::unique_ptr<rest_api_objects::Type> TypeToRESTObject(
     }
     default:
       type->primitive_type.emplace().value =
-        IcebergTypeHelper::LogicalTypeToIcebergType(column.type);
+        column.type_name.empty()
+          ? IcebergTypeHelper::LogicalTypeToIcebergType(column.type)
+          : column.type_name;
       break;
   }
   return type;
@@ -514,7 +535,7 @@ bool IcebergColumnDefinition::Equals(
   if (name != other.name) {
     return false;
   }
-  if (type != other.type) {
+  if (type != other.type || type_name != other.type_name) {
     return false;
   }
   if (required != other.required) {

@@ -39,6 +39,7 @@ namespace duckdb {
 class BoundFunctionExpression;
 class ClientContext;
 class LogicalGet;
+class LogicalTopN;
 struct FunctionData;
 
 }  // namespace duckdb
@@ -51,6 +52,8 @@ void IResearchPushdownComplexFilter(
 
 bool IResearchPushdownRemainingFilter(
   duckdb::LogicalGet& get, std::unique_ptr<duckdb::Expression>& filter);
+
+void ClaimNearest(duckdb::ClientContext& context, duckdb::LogicalTopN& topn);
 
 const duckdb::BoundColumnRefExpression* ScoreAnchor(
   const duckdb::BoundFunctionExpression& call);

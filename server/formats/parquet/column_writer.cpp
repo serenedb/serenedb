@@ -552,8 +552,12 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
         StandardColumnWriter<string_t, string_t, ParquetBlobOperator>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::GEOMETRY:
-      return std::make_unique<
-        StandardColumnWriter<string_t, string_t, ParquetGeometryOperator>>(
+      return std::make_unique<StandardColumnWriter<
+        string_t, string_t, ParquetGeoOperator<GeometryModel::PLANE>>>(
+        writer, std::move(schema), path_in_schema);
+    case LogicalTypeId::GEOGRAPHY:
+      return std::make_unique<StandardColumnWriter<
+        string_t, string_t, ParquetGeoOperator<GeometryModel::SPHERE>>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::VARCHAR:
       return std::make_unique<

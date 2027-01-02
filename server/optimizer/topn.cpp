@@ -25,6 +25,7 @@
 #include "server/optimizer/partitioned_execution.hpp"
 #include "server/optimizer/relation_statistics/extractor.hpp"
 #include "server/optimizer/row_group_pruner.hpp"
+#include "server/optimizer/search/plan.hpp"
 #include "server/planner/column_binding_map.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/conjunction.hpp"
@@ -557,9 +558,12 @@ std::unique_ptr<LogicalOperator> TopN::Optimize(
       projections.pop_back();
     }
   }
-  if (op->type == LogicalOperatorType::LOGICAL_TOP_N &&
-      !PushdownGroupOrderBound(downCast<LogicalTopN>(*op))) {
-    PushdownDynamicFilters(downCast<LogicalTopN>(*op));
+  if (op->type == LogicalOperatorType::LOGICAL_TOP_N) {
+    auto& topn = downCast<LogicalTopN>(*op);
+    if (!PushdownGroupOrderBound(topn)) {
+      PushdownDynamicFilters(topn);
+      sdb::optimizer::ClaimNearest(context, topn);
+    }
   }
   if (op->type == LogicalOperatorType::LOGICAL_LIMIT) {
     PushdownGroupLimitFilter(downCast<LogicalLimit>(*op));

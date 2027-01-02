@@ -29,6 +29,6 @@ statement ok
 INSERT INTO t VALUES (uuidv7(), 'POINT (0 1)'::GEOMETRY);
 
 query
-SELECT COUNT(*) FROM t WHERE g::VARCHAR = 'POINT (0 1)';
+SELECT COUNT(*) FROM t WHERE g = 'POINT (0 1)'::GEOMETRY;
 ----
 3

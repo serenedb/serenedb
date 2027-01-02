@@ -16,6 +16,20 @@ insert into t1 values
 	(8, NULL);
 
 # Roundtrip through WKB
+skipif duckdb
+query
+select id, ST_AsText(ST_GeomFromWKB(ST_AsWKB(g))) from t1 order by id;
+----
+1	POINT(0 1)
+2	LINESTRING(0 0,1 1,2 2)
+3	POLYGON((0 0,4 0,4 4,0 4,0 0))
+4	MULTIPOINT((1 1),(2 2),(3 3))
+5	MULTILINESTRING((0 0,1 1),(2 2,3 3))
+6	MULTIPOLYGON(((0 0,4 0,4 4,0 4,0 0)),((5 5,7 5,7 7,5 7,5 5)))
+7	GEOMETRYCOLLECTION(POINT(1 1),LINESTRING(0 0,1 1))
+8	NULL
+
+onlyif duckdb
 query
 select id, ST_AsText(ST_GeomFromWKB(ST_AsWKB(g))) from t1 order by id;
 ----
@@ -35,14 +49,20 @@ SELECT ST_GeomFromWKB(ST_AsWKB('POINT(1 2)'::GEOMETRY) || ST_AsWKB('POINT(9 9)':
 # An empty blob is not a valid geometry (previously accepted, producing a value
 # that threw when converted back to text). The octet_length wrapper forces
 # evaluation without stringifying the geometry.
-statement error Unexpected end of binary data at position 0
+statement error
 SELECT octet_length(ST_AsWKB(g)) FROM (SELECT ST_GeomFromWKB(x) AS g FROM (VALUES (''::BLOB)) t(x));
+----
+db error: ERROR: Invalid WKB: Unexpected end at position 0 of 0
+
 
 # A collection must contain as many children as its header declares
 # (GEOMETRYCOLLECTION claiming two children but containing one; previously
 # accepted silently)
-statement error Unexpected end of binary data at position 30
+statement error
 SELECT octet_length(ST_AsWKB(g)) FROM (SELECT ST_GeomFromWKB(x) AS g FROM (VALUES (unhex('0107000000020000000101000000000000000000F03F0000000000000040'))) t(x));
+----
+db error: ERROR: Invalid WKB: Unexpected end at position 30 of 30
+
 
 # Create a table with all types and all z/m combinations
 statement ok

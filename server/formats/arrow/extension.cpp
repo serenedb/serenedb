@@ -41,6 +41,19 @@ constexpr ArrowExtension kExtensions[] = {
   {.type = LogicalTypeId::BOOLEAN, .name = "arrow.bool8", .format = "c"},
   {.type = LogicalTypeId::VARCHAR, .name = "arrow.json"},
   {.type = LogicalTypeId::GEOMETRY, .name = "geoarrow.wkb"},
+  {.type = LogicalTypeId::GEOGRAPHY, .name = "geoarrow.wkb"},
+  {.type = LogicalTypeId::GEOMETRY, .name = "geoarrow.wkt"},
+  {.type = LogicalTypeId::GEOMETRY, .name = "geoarrow.point"},
+  {.type = LogicalTypeId::GEOMETRY, .name = "geoarrow.linestring"},
+  {.type = LogicalTypeId::GEOMETRY, .name = "geoarrow.polygon"},
+  {.type = LogicalTypeId::GEOMETRY, .name = "geoarrow.multipoint"},
+  {.type = LogicalTypeId::GEOMETRY, .name = "geoarrow.multilinestring"},
+  {.type = LogicalTypeId::GEOMETRY, .name = "geoarrow.multipolygon"},
+  {.type = LogicalTypeId::GEOMETRY, .name = "geoarrow.geometry"},
+  {.type = LogicalTypeId::GEOMETRY, .name = "geoarrow.geometrycollection"},
+  {.type = LogicalTypeId::GEOMETRY, .name = "geoarrow.box"},
+  {.type = LogicalTypeId::GEOMETRY, .name = "ogc.wkb"},
+  {.type = LogicalTypeId::GEOMETRY, .name = "ogc.wkt"},
   {.type = LogicalTypeId::VARIANT, .name = "arrow.parquet.variant"},
   {
     .type = LogicalTypeId::HUGEINT,
@@ -67,6 +80,7 @@ constexpr ArrowExtension kExtensions[] = {
 bool IsWrittenAsExtension(const LogicalType& type, bool lossless) {
   switch (type.id()) {
     case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY:
     case LogicalTypeId::VARIANT:
     case LogicalTypeId::BIGNUM:
       return true;
@@ -124,8 +138,7 @@ std::string ArrowExtension::Metadata(const LogicalType& type) const {
       return absl::StrCat(R"({"vendor_name":")", kVendor, R"(","type_name":")",
                           name, R"("})");
     }
-    return this->type == LogicalTypeId::GEOMETRY ? GeoArrowMetadata(type)
-                                                 : std::string{};
+    return GeoType::IsGeo(type) ? GeoArrowMetadata(type) : std::string{};
   }();
   return ArrowMetadataEncode(ArrowMetadataPairs{
     {std::string{kNameKey}, std::string{ours ? kOpaque : name}},

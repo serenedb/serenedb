@@ -38,6 +38,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/geo/cells.hpp"
 #include "iresearch/utils/json/leaf.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
@@ -185,6 +186,12 @@ class SearchSinkInsertBaseImpl {
   void WriteInetColumn(const Field& field, const duckdb::Vector& vec,
                        duckdb::idx_t count);
 
+  void WriteShapeColumn(const Field& field, const duckdb::Vector& vec,
+                        duckdb::idx_t count, irs::geo::StoredCells& cells);
+
+  irs::geo::StoredCells& CellsOf(irs::field_id field_id,
+                                 const duckdb::LogicalType& type);
+
   void WriteNullColumn(duckdb::idx_t count);
 
   template<duckdb::LogicalTypeId ChildKind>
@@ -276,6 +283,10 @@ class SearchSinkInsertBaseImpl {
   irs::containers::FlatHashMap<ColumnId, std::vector<irs::field_id>>
     _terms_by_column;
 
+  irs::containers::FlatHashMap<irs::field_id,
+                               std::unique_ptr<irs::geo::StoredCells>>
+    _cells;
+  std::vector<uint64_t> _numbers;
   std::vector<double> _json_nums;
   std::vector<irs::doc_id_t> _json_num_docs;
 };

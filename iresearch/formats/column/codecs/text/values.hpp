@@ -49,6 +49,7 @@ namespace irs::codecs::text {
 class Values final : public State {
  public:
   static constexpr StateId kId = StateId::TextValues;
+  static constexpr uint64_t kMinRepeat = 2;
 
   explicit Values(ColumnDataCheckpointData& data);
   Values(const Values&) = delete;
@@ -77,7 +78,6 @@ class Values final : public State {
   ScratchVector<uint32_t> codes;
 
  private:
-  static constexpr uint64_t kMinRepeat = 2;
   static constexpr uint32_t kRowsTogether = 128;
   static constexpr uint64_t kFewestRows = 8192;
   static constexpr size_t kRecent = 2048;

@@ -1,0 +1,147 @@
+control substitution on
+
+# Geometry columns of a catalog's table: the names other engines read their
+# types by, the bounds of their files, and changes of the table.
+
+statement ok
+CREATE SECRET (TYPE S3, KEY_ID '${MINIO_ACCESS_KEY}', SECRET '${MINIO_SECRET_KEY}', ENDPOINT '${MINIO_HOST}:${MINIO_PORT}', URL_STYLE 'path', USE_SSL 0);
+
+
+statement ok
+ATTACH '' AS geom_lake (TYPE ICEBERG, CLIENT_ID 'admin', CLIENT_SECRET 'password', URI '${ICEBERG_REST_URL}');
+
+
+statement ok
+CREATE SCHEMA geom_lake.geom_${__DATABASE__};
+
+
+statement error
+CREATE TABLE geom_lake.geom_${__DATABASE__}.shapes (id INTEGER, g geometry) WITH ('format-version' = '2');
+----
+db error: ERROR: Column 'g' of type GEOMETRY requires Iceberg format-version 3, the table uses 2
+
+
+statement ok
+CREATE TABLE geom_lake.geom_${__DATABASE__}.shapes (id INTEGER, g geometry, wgs geometry('OGC:CRS84'), mercator geometry('EPSG:3857'), globe geography, other geography('OGC:CRS83')) WITH ('format-version' = '3');
+
+
+# The default coordinate system has no name in a type, since not every engine
+# reads one there.
+query
+SELECT field ->> 'name' AS name, field ->> 'type' AS type
+FROM (SELECT json_array_elements(metadata::json -> 'schemas' -> 0 -> 'fields') AS field FROM iceberg_load_table_response('geom_lake.geom_${__DATABASE__}.shapes')) ORDER BY name;
+----
+name	type
+g	geometry(srid:0)
+globe	geography
+id	int
+mercator	geometry(EPSG:3857)
+other	geography(OGC:CRS83, spherical)
+wgs	geometry
+
+
+query
+SELECT column_name, column_type FROM (DESCRIBE geom_lake.geom_${__DATABASE__}.shapes) WHERE column_name <> 'id' ORDER BY column_name;
+----
+column_name	column_type
+g	GEOMETRY
+globe	GEOGRAPHY
+mercator	GEOMETRY('EPSG:3857')
+other	GEOGRAPHY('OGC:CRS83')
+wgs	GEOMETRY('OGC:CRS84')
+
+
+statement ok
+INSERT INTO geom_lake.geom_${__DATABASE__}.shapes VALUES
+  (1, 'POINT M(1 2 3)', 'POINT(1 2)', 'POINT(111319 222684)', 'POINT(1 2)', 'POINT(1 2)'), (2, 'LINESTRING M(5 7 9, 6 8 10)', NULL, NULL, NULL, NULL);
+
+
+statement ok
+INSERT INTO geom_lake.geom_${__DATABASE__}.shapes (id, g) VALUES (3, 'POINT Z(100 100 5)'), (4, NULL);
+
+
+query
+SELECT lower_bound, upper_bound FROM iceberg_column_stats('geom_lake.geom_${__DATABASE__}.shapes') WHERE column_name = 'g' ORDER BY lower_bound;
+----
+lower_bound	upper_bound
+{"bbox_x":1,"bbox_y":2,"bbox_z":null,"bbox_m":3}	{"bbox_x":6,"bbox_y":8,"bbox_z":null,"bbox_m":10}
+{"bbox_x":100,"bbox_y":100,"bbox_z":5,"bbox_m":null}	{"bbox_x":100,"bbox_y":100,"bbox_z":5,"bbox_m":null}
+
+
+# A bound of three numbers is x, y and z: without z it has NaN in its place.
+statement ok
+BEGIN;
+
+
+statement ok
+SET VARIABLE geom_manifest = (SELECT manifest_path FROM iceberg_metadata('geom_lake.geom_${__DATABASE__}.shapes') ORDER BY manifest_sequence_number LIMIT 1);
+
+
+query
+SELECT ST_AsText(ST_GeomFromWKB('\x01b90b0000'::bytea || map_extract(lower_bounds, 2)[1])) AS low, ST_AsText(ST_GeomFromWKB('\x01b90b0000'::bytea || map_extract(upper_bounds, 2)[1])) AS high
+FROM (SELECT unnest(data_file) FROM read_avro(getvariable('geom_manifest')));
+----
+low	high
+POINT ZM (1 2 NaN 3)	POINT ZM (6 8 NaN 10)
+
+
+statement ok
+COMMIT;
+
+
+# Files from before a column was added or renamed.
+statement ok
+ALTER TABLE geom_lake.geom_${__DATABASE__}.shapes ADD COLUMN added geometry('EPSG:3857');
+
+
+statement ok
+ALTER TABLE geom_lake.geom_${__DATABASE__}.shapes RENAME COLUMN g TO shape;
+
+
+statement ok
+INSERT INTO geom_lake.geom_${__DATABASE__}.shapes (id, shape, added) VALUES (5, 'POINT(1 2)', 'POINT(7 8)');
+
+
+query
+SELECT id, typeof(added) AS type, ST_AsText(shape) AS shape, ST_AsText(added) AS added FROM geom_lake.geom_${__DATABASE__}.shapes WHERE shape && 'POINT(1 2)'::geometry OR shape IS NULL ORDER BY id;
+----
+id	type	shape	added
+1	GEOMETRY('EPSG:3857')	POINT M (1 2 3)	NULL
+4	GEOMETRY('EPSG:3857')	NULL	NULL
+5	GEOMETRY('EPSG:3857')	POINT(1 2)	POINT(7 8)
+
+
+statement error
+ALTER TABLE geom_lake.geom_${__DATABASE__}.shapes ADD COLUMN origin geometry DEFAULT 'POINT(0 0)';
+----
+db error: ERROR: Non-null DEFAULT values are not accepted for columns of type geometry(srid:0)
+
+
+statement ok
+UPDATE geom_lake.geom_${__DATABASE__}.shapes SET shape = 'POINT(9 9)', globe = 'LINESTRING(170 0, -170 0)' WHERE id = 1;
+
+
+statement ok
+DELETE FROM geom_lake.geom_${__DATABASE__}.shapes WHERE shape && 'POINT(100 100)'::geometry;
+
+
+query
+SELECT id, ST_AsText(shape) AS shape, ST_AsText(wgs) AS wgs, ST_AsText(mercator) AS mercator, ST_AsText(globe) AS globe FROM geom_lake.geom_${__DATABASE__}.shapes ORDER BY id;
+----
+id	shape	wgs	mercator	globe
+1	POINT(9 9)	POINT(1 2)	POINT(111319 222684)	LINESTRING(170 0,-170 0)
+2	LINESTRING M (5 7 9,6 8 10)	NULL	NULL	NULL
+4	NULL	NULL	NULL	NULL
+5	POINT(1 2)	NULL	NULL	NULL
+
+
+statement ok
+DROP TABLE geom_lake.geom_${__DATABASE__}.shapes;
+
+
+statement ok
+DROP SCHEMA geom_lake.geom_${__DATABASE__};
+
+
+statement ok
+DETACH geom_lake;

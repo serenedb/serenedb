@@ -1,0 +1,34 @@
+# ST_SimplifyPreserveTopology never makes a valid shape invalid. PostGIS does
+# where a neighbour touches a notch at all of its corners.
+query
+SELECT tolerance, ST_AsText(simple) AS simple, ST_IsValid(simple) AS is_valid FROM (SELECT tolerance, ST_SimplifyPreserveTopology('MULTIPOLYGON(((0 0, 10 0, 10 10, 6 10, 5.5 8.5, 5.6 7.7, 5 7, 4.4 7.7, 4.5 8.5, 4 10, 0 10, 0 0)), ((5 7, 5.5 8.5, 4.5 8.5, 5 7)))'::geometry, tolerance) AS simple FROM (VALUES (1), (4)) t(tolerance)) ORDER BY tolerance;
+----
+tolerance	simple	is_valid
+1	MULTIPOLYGON(((0 0,10 0,10 10,6 10,5.6 7.7,5 7,4.4 7.7,4 10,0 10,0 0)),((5 7,5.5 8.5,4.5 8.5,5 7)))	t
+4	MULTIPOLYGON(((0 0,10 0,10 10,5 7,0 10,0 0)),((5 7,5.5 8.5,4.5 8.5,5 7)))	t
+
+
+# Rings through random places of a small grid, repaired: their parts and holes
+# touch each other all over.
+statement ok
+CREATE TABLE repaired AS SELECT id, ST_MakeValid(ST_MakePolygon(ST_MakeLine(array_append(places, places[1])))) AS shape FROM (SELECT id, list(ST_Point(hash(id, at, 1) % size, hash(id, at, 2) % size)::geometry ORDER BY at) AS places FROM (SELECT id, 4 + id % 9 AS size FROM range(20000) t(id)) shapes, range(24) p(at) WHERE at < 5 + id % 20 GROUP BY id);
+
+
+query
+SELECT count(*) AS shapes, count(*) FILTER (WHERE ST_NumGeometries(shape) > 1) AS with_parts, count(*) FILTER (WHERE ST_NRings(shape) > ST_NumGeometries(shape)) AS with_holes, bool_and(ST_IsValid(shape)) AS are_valid FROM repaired;
+----
+shapes	with_parts	with_holes	are_valid
+20000	19588	9351	t
+
+
+query
+SELECT tolerance, count(*) FILTER (WHERE NOT ST_IsValid(simple)) AS invalid, count(*) FILTER (WHERE ST_NRings(simple) <> ST_NRings(shape)) AS lost_rings, sum(ST_NPoints(simple))::float8 / sum(ST_NPoints(shape)) < 0.95 AS is_simpler, count(*) FILTER (WHERE ST_HausdorffDistance(simple, shape) > tolerance * 2 + 1e-9) AS too_far FROM (SELECT tolerance, shape, ST_SimplifyPreserveTopology(shape, tolerance) AS simple FROM repaired, (VALUES (0.7), (1.5), (5)) t(tolerance)) GROUP BY tolerance ORDER BY tolerance;
+----
+tolerance	invalid	lost_rings	is_simpler	too_far
+0.7	0	0	t	0
+1.5	0	0	t	0
+5.0	0	0	t	0
+
+
+statement ok
+DROP TABLE repaired;

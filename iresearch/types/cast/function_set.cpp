@@ -197,6 +197,12 @@ static auto RelaxedTypeMatch(MAP& map, const LogicalType& type)
       return map.find(LogicalTypeId::DECIMAL);
     case LogicalTypeId::ENUM:
       return map.find(LogicalTypeId::ENUM);
+    case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY: {
+      const auto without_crs = map.find(LogicalType{type.id()});
+      return without_crs != map.end() ? without_crs
+                                      : map.find(LogicalType::ANY);
+    }
     default:
       return map.find(LogicalType::ANY);
   }

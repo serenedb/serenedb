@@ -1,0 +1,107 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# Other names of functions, old ones and those of the standard.
+query
+SELECT ST_AsText(ST_SymmetricDifference('LINESTRING(0 0, 2 0)'::geometry, 'LINESTRING(1 0, 3 0)'::geometry)) AS symmetric, ST_NumInteriorRing('POLYGON((0 0, 9 0, 9 9, 0 0), (2 1, 3 1, 3 2, 2 1))'::geometry) AS holes, ST_AsText(ST_ForceRHR('POLYGON((0 0, 1 0, 1 1, 0 0))'::geometry)) AS right_hand, ST_Area2D('POLYGON((0 0, 2 0, 2 2, 0 0))'::geometry) AS area, ST_AsText(ST_WKTToSQL('POINT(1 2)')) AS wkt, ST_AsText(ST_WKBToSQL('\x0101000000000000000000f03f0000000000000040'::bytea)) AS wkb;
+----
+symmetric	holes	right_hand	area	wkt	wkb
+MULTILINESTRING((0 0,1 0),(2 0,3 0))	1	POLYGON((0 0,1 1,1 0,0 0))	2	POINT(1 2)	POINT(1 2)
+
+
+query
+SELECT ST_AsEWKT(GeomFromEWKT('SRID=4326;POINT(1 2)')) AS ewkt, ST_AsEWKT(GeomFromEWKB('\x0101000020e6100000000000000000f03f0000000000000040'::bytea)) AS ewkb, ST_AsEWKT(ST_GeometryFromText('POINT(1 2)', 3857)) AS text;
+----
+ewkt	ewkb	text
+SRID=4326;POINT(1 2)	SRID=4326;POINT(1 2)	SRID=3857;POINT(1 2)
+
+
+# A single shape becomes a collection too, as with ST_Collect.
+onlyif postgres
+query
+SELECT ST_AsText(ST_MemCollect(shape)) AS collected FROM (VALUES ('POINT(1 2)'::geometry)) t(shape);
+----
+collected
+POINT(1 2)
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_MemCollect(shape)) AS collected FROM (VALUES ('POINT(1 2)'::geometry)) t(shape);
+----
+collected
+MULTIPOINT((1 2))
+
+
+query
+SELECT ST_AsText(ST_MemCollect(shape)) AS two, ST_AsText(ST_MemCollect(shape) FILTER (WHERE false)) AS of_nothing FROM (VALUES ('POINT(1 2)'::geometry), ('POINT(1 2)'), (NULL)) t(shape);
+----
+two	of_nothing
+MULTIPOINT((1 2),(1 2))	NULL
+
+
+# A function for one kind of shape gives NULL for the others.
+query
+SELECT ST_AsEWKT(ST_PolyFromText('POLYGON((0 0, 1 0, 1 1, 0 0))', 4326)) AS polygon, ST_PolyFromText('POINT(1 2)') AS no_polygon, ST_AsEWKT(ST_MLineFromText('MULTILINESTRING((0 0, 1 0))', 4326)) AS lines, ST_MLineFromText('LINESTRING(0 0, 1 0)') AS one_line, ST_AsEWKT(ST_MPolyFromText('MULTIPOLYGON(((0 0, 1 0, 1 1, 0 0)))', 4326)) AS polygons, ST_MPolyFromText('POINT(1 2)') AS no_polygons;
+----
+polygon	no_polygon	lines	one_line	polygons	no_polygons
+SRID=4326;POLYGON((0 0,1 0,1 1,0 0))	NULL	SRID=4326;MULTILINESTRING((0 0,1 0))	NULL	SRID=4326;MULTIPOLYGON(((0 0,1 0,1 1,0 0)))	NULL
+
+
+query
+SELECT ST_AsText(ST_MultiLineStringFromText('MULTILINESTRING((0 0, 1 0))')) AS lines, ST_AsText(ST_MultiPointFromText('MULTIPOINT(1 2, 3 4)')) AS points, ST_MultiPointFromText('POINT(1 2)') AS one_point, ST_AsText(ST_MultiPolygonFromText('MULTIPOLYGON(((0 0, 1 0, 1 1, 0 0)))')) AS polygons, ST_MultiPolygonFromText('POLYGON((0 0, 1 0, 1 1, 0 0))') AS one_polygon;
+----
+lines	points	one_point	polygons	one_polygon
+MULTILINESTRING((0 0,1 0))	MULTIPOINT((1 2),(3 4))	NULL	MULTIPOLYGON(((0 0,1 0,1 1,0 0)))	NULL
+
+
+statement ok
+CREATE TABLE wkb (id INTEGER, bytes BYTEA);
+
+
+statement ok
+INSERT INTO wkb SELECT n, ST_AsBinary(shape::geometry) FROM (VALUES (1, 'POINT(1 2)'), (2, 'LINESTRING(0 0, 1 0)'), (3, 'POLYGON((0 0, 1 0, 1 1, 0 0))'), (4, 'MULTIPOINT(1 2, 3 4)'), (5, 'MULTILINESTRING((0 0, 1 0))'), (6, 'MULTIPOLYGON(((0 0, 1 0, 1 1, 0 0)))'), (7, 'GEOMETRYCOLLECTION(POINT(1 2))')) t(n, shape);
+
+
+query
+SELECT id, ST_PolyFromWKB(bytes) IS NOT NULL AS polygon, ST_PolygonFromWKB(bytes) IS NOT NULL AS polygon2, ST_LinestringFromWKB(bytes) IS NOT NULL AS line, ST_MPointFromWKB(bytes) IS NOT NULL AS points, ST_MultiPointFromWKB(bytes) IS NOT NULL AS points2, ST_MLineFromWKB(bytes) IS NOT NULL AS lines, ST_MultiLineFromWKB(bytes) IS NOT NULL AS lines2, ST_MPolyFromWKB(bytes) IS NOT NULL AS polygons, ST_MultiPolyFromWKB(bytes) IS NOT NULL AS polygons2, ST_GeomCollFromWKB(bytes) IS NOT NULL AS collection FROM wkb ORDER BY id;
+----
+id	polygon	polygon2	line	points	points2	lines	lines2	polygons	polygons2	collection
+1	f	f	f	f	f	f	f	f	f	f
+2	f	f	t	f	f	f	f	f	f	f
+3	t	t	f	f	f	f	f	f	f	f
+4	f	f	f	t	t	f	f	f	f	f
+5	f	f	f	f	f	t	t	f	f	f
+6	f	f	f	f	f	f	f	t	t	f
+7	f	f	f	f	f	f	f	f	f	t
+
+
+query
+SELECT ST_AsEWKT(ST_PolyFromWKB(bytes, 4326)) AS polygon, ST_AsEWKT(ST_PolygonFromWKB(bytes, 4326)) AS polygon2 FROM wkb WHERE id = 3;
+----
+polygon	polygon2
+SRID=4326;POLYGON((0 0,1 0,1 1,0 0))	SRID=4326;POLYGON((0 0,1 0,1 1,0 0))
+
+
+query
+SELECT ST_AsEWKT(ST_LinestringFromWKB(l.bytes, 4326)) AS line, ST_AsEWKT(ST_MPointFromWKB(p.bytes, 4326)) AS points, ST_AsEWKT(ST_MLineFromWKB(m.bytes, 4326)) AS lines, ST_AsEWKT(ST_MPolyFromWKB(a.bytes, 4326)) AS polygons, ST_AsEWKT(ST_GeomCollFromWKB(c.bytes, 4326)) AS collection FROM wkb l, wkb p, wkb m, wkb a, wkb c WHERE l.id = 2 AND p.id = 4 AND m.id = 5 AND a.id = 6 AND c.id = 7;
+----
+line	points	lines	polygons	collection
+SRID=4326;LINESTRING(0 0,1 0)	SRID=4326;MULTIPOINT(1 2,3 4)	SRID=4326;MULTILINESTRING((0 0,1 0))	SRID=4326;MULTIPOLYGON(((0 0,1 0,1 1,0 0)))	SRID=4326;GEOMETRYCOLLECTION(POINT(1 2))
+
+
+# What programs ask PostGIS about itself.
+query
+SELECT get_proj4_from_srid(4326) AS proj, get_proj4_from_srid(1) AS unknown, get_proj4_from_srid(NULL) AS of_null, ST_AsText(postgis_addbbox('POINT(1 2)'::geometry)) AS added, ST_AsText(postgis_dropbbox('POINT(1 2)'::geometry)) AS dropped, postgis_hasbbox('POINT(1 2)'::geometry) AS has, postgis_hasbbox(NULL) AS null_has;
+----
+proj	unknown	of_null	added	dropped	has	null_has
++proj=longlat +datum=WGS84 +no_defs 	NULL	NULL	POINT(1 2)	POINT(1 2)	f	NULL
+
+
+query
+SELECT postgis_scripts_installed() LIKE '3.%' AS scripts, postgis_scripts_released() LIKE '3.%' AS released, postgis_liblwgeom_version() LIKE '3.%' AS lwgeom, postgis_geos_version() ~ '^3\.[0-9.]+' AS geos, postgis_geos_compiled_version() ~ '^3\.[0-9.]+' AS geos_built_with, postgis_proj_version() ~ '^[0-9]+\.[0-9]+' AS proj, postgis_proj_compiled_version() ~ '^[0-9]+\.[0-9]+' AS proj_built_with;
+----
+scripts	released	lwgeom	geos	geos_built_with	proj	proj_built_with
+t	t	t	t	t	t	t

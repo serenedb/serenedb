@@ -155,6 +155,12 @@ SereneDB reads a Markdown file as one row per file, per section or per block. Th
 
 The [Markdown page](formats/markdown.md) has the details, and [Markdown functions](../reference/sql/functions/markdown.md) convert the text to HTML or plain text and extract its links and tables.
 
+<a id="shapefiles-and-openstreetmap"></a>
+
+### Geospatial Files
+
+SereneDB reads [FlatGeobuf files](formats/flatgeobuf.md) with `read_flatgeobuf`, [shapefiles](formats/shapefile.md) with `read_shapefile`, and [OpenStreetMap files](formats/osm.md) with `read_osm`. All of them are also queried by their names, such as `SELECT * FROM 'cities.fgb'`, `SELECT * FROM 'cities.shp'` and `SELECT * FROM 'berlin.osm.pbf'`. `COPY ... TO 'cities.fgb'` writes a FlatGeobuf file.
+
 <a id="returning-the-filename"></a>
 
 ### Excel

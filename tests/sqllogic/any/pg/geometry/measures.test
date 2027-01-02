@@ -1,0 +1,137 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE TABLE ms_shapes (id INTEGER, shape GEOMETRY);
+
+
+statement ok
+INSERT INTO ms_shapes VALUES
+  (1, 'POINT(0 0)'), (2, 'MULTIPOINT(0 0, 1 1)'), (3, 'LINESTRING(0 0, 0 1, 0 2, 0 3, 1 3, 2 3)'), (4, 'LINESTRING EMPTY'),
+  (5, 'MULTILINESTRING((0 0, 0 1, 0 2, 0 3, 1 3, 2 3), (0 0, 0 1, 0 2, 0 3, 1 3, 2 3))'), (6, 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'),
+  (7, 'POLYGON((0 0, 8 0, 8 8, 0 8, 0 0), (2 2, 6 2, 6 6, 2 6, 2 2))'), (8, 'POLYGON((0 0, 0 8, 8 8, 8 0, 0 0), (2 2, 2 6, 6 6, 6 2, 2 2))'),
+  (9, 'MULTIPOLYGON(((0 0, 1 0, 1 1, 0 1, 0 0)), ((2 2, 3 2, 3 3, 2 3, 2 2)))'),
+  (10, 'MULTIPOLYGON(((0 0, 8 0, 8 8, 0 8, 0 0), (2 2, 6 2, 6 6, 2 6, 2 2)), ((20 20, 21 20, 21 21, 20 20)))'),
+  (11, 'GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 3 4), POLYGON((0 0, 1 0, 1 1, 0 1, 0 0)))'), (12, 'MULTIPOLYGON EMPTY'),
+  (13, 'LINESTRING Z (0 0 0, 3 4 12)'), (14, 'POLYGON Z ((0 0 0, 3 4 12, 0 4 0, 0 0 0))'), (15, 'LINESTRING M (0 0 0, 3 4 12)'), (16, NULL);
+
+
+query
+SELECT id, ST_Area(shape) AS area, ST_Length(shape) AS length, ST_Perimeter(shape) AS perimeter FROM ms_shapes ORDER BY id;
+----
+id	area	length	perimeter
+1	0	0	0
+2	0	0	0
+3	0	5	0
+4	0	0	0
+5	0	10	0
+6	1	0	4
+7	48	0	48
+8	48	0	48
+9	2	0	8
+10	48.5	0	51.41421356237309
+11	1	5	4
+12	0	0	0
+13	0	5	0
+14	6	0	12
+15	0	5	0
+16	NULL	NULL	NULL
+
+
+query
+SELECT id, ST_Length2D(shape) AS length_2d, ST_3DLength(shape) AS length_3d, ST_Perimeter2D(shape) AS perimeter_2d, ST_3DPerimeter(shape) AS perimeter_3d FROM ms_shapes ORDER BY id;
+----
+id	length_2d	length_3d	perimeter_2d	perimeter_3d
+1	0	0	0	0
+2	0	0	0	0
+3	5	5	0	0
+4	0	0	0	0
+5	10	10	0	0
+6	0	0	4	4
+7	0	0	48	48
+8	0	0	48	48
+9	0	0	8	8
+10	0	0	51.41421356237309	51.41421356237309
+11	5	5	4	4
+12	0	0	0	0
+13	5	13	0	0
+14	0	0	12	29.36931687685298
+15	5	5	0	0
+16	NULL	NULL	NULL	NULL
+
+
+# The holes of a polygon count for nothing whichever way its rings turn
+query
+SELECT round(ST_Area('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0), (0.2 0.2, 0.8 0.2, 0.8 0.8, 0.2 0.8, 0.2 0.2))'::geometry)::numeric, 12)::float8 AS one_way,
+       round(ST_Area('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0), (0.2 0.2, 0.8 0.2, 0.8 0.8, 0.2 0.8, 0.2 0.2))'::geometry)::numeric, 12)::float8 AS both_ways;
+----
+one_way	both_ways
+0.64	0.64
+
+
+# A small shape far from the origin keeps its digits
+query
+SELECT round((1e9 * ST_Area('POLYGON((-82.03623 29.60482, -82.0357 29.605, -82.03526 29.60513, -82.03623 29.60482))'::geometry))::numeric, 6)::float8 AS area;
+----
+area
+5.15
+
+
+# A line shorter than a millionth is still a line
+query
+SELECT ST_Distance('POINT(0 0)'::geometry, line) AS at_its_start, ST_Distance('POINT(1 0)'::geometry, line) AS point_to_line, ST_Distance(line, 'POINT(1 0)'::geometry) AS line_to_point FROM (SELECT 'LINESTRING(0 0, 0.0000008 0)'::geometry AS line) AS short;
+----
+at_its_start	point_to_line	line_to_point
+0	0.9999992	0.9999992
+
+
+# A line of one vertex is where its vertex is, and one of none nowhere
+query
+SELECT id, ST_Length(line) AS length, ST_AsText(ST_Centroid(line)) AS centroid, ST_Distance(line, 'POINT(3 4)'::geometry) AS line_to_point, ST_Distance('POINT(3 4)'::geometry, line) AS point_to_line, ST_NPoints(line) AS points
+FROM (VALUES (1, ST_MakeLine(ARRAY['POINT(0 0)'::geometry])), (2, 'LINESTRING EMPTY'::geometry)) AS lines (id, line) ORDER BY id;
+----
+id	length	centroid	line_to_point	point_to_line	points
+1	0	POINT(0 0)	5	5	1
+2	0	POINT EMPTY	NULL	NULL	0
+
+
+# Between places that lie almost opposite each other on the globe, on poles and next to each other.
+query
+SELECT i, round(ST_Distance(a::geography, b::geography)::numeric, 4) AS distance, round(ST_Azimuth(a::geography, b::geography)::numeric, 7) AS azimuth, round(ST_DistanceSpheroid(a::geometry, b::geometry, 'SPHEROID["round",6378137,298.257223563]')::numeric, 4) AS on_spheroid FROM (VALUES
+ (1, 'POINT(0 0)', 'POINT(180 0)'), (2, 'POINT(0 0)', 'POINT(179.9 0)'), (3, 'POINT(0 0)', 'POINT(179.5 0.5)'), (4, 'POINT(0 0)', 'POINT(179.3 0)'),
+ (5, 'POINT(0 0)', 'POINT(179.4 0)'), (6, 'POINT(0 30)', 'POINT(179.9 -30)'), (7, 'POINT(0 30)', 'POINT(180 -30)'), (8, 'POINT(0 30)', 'POINT(179.99999 -30.00001)'),
+ (9, 'POINT(0 90)', 'POINT(0 -90)'), (10, 'POINT(20 89.999)', 'POINT(-160.001 -89.9991)'), (11, 'POINT(0 0.1)', 'POINT(179.8 -0.12)'), (12, 'POINT(-90 45)', 'POINT(89.99 -45.2)'),
+ (13, 'POINT(0 0)', 'POINT(180 1e-9)'), (14, 'POINT(5 10)', 'POINT(-175.3 -10.05)'), (15, 'POINT(0 0)', 'POINT(1e-12 1e-12)'), (16, 'POINT(0 89.99999)', 'POINT(180 89.99999)'),
+ (17, 'POINT(0 60)', 'POINT(179.7 -60)'), (18, 'POINT(0 -1e-10)', 'POINT(179.99 1e-10)')) t(i, a, b) ORDER BY i;
+----
+i	distance	azimuth	on_spheroid
+1	20003931.4586	0.0000000	20003931.4586
+2	20003008.4215	0.1666034	20003008.4215
+3	19936288.5790	0.4480587	19936288.5790
+4	19959584.6992	1.5707963	19959584.6992
+5	19970715.5166	1.4630448	19970715.5166
+6	20003008.4215	0.1925150	20003008.4215
+7	20003931.4586	0.0000000	20003931.4586
+8	20003930.3501	3.1415735	20003930.3501
+9	20003931.4586	3.1415927	20003931.4586
+10	20003920.2892	3.1414356	20003920.2892
+11	19998148.7814	2.8153344	19998148.7814
+12	19981699.1597	3.1275079	19981699.1597
+13	20003931.4585	0.0000000	20003931.4585
+14	19990780.4763	2.6625442	19990780.4763
+15	0.0000	0.7887572	0.0000
+16	2.2339	0.0000000	2.2339
+17	19995624.8900	1.4467708	19995624.8900
+18	20003922.2281	3.1250081	20003922.2281
+
+
+query
+SELECT flattening, round(ST_DistanceSpheroid(a, b, ('SPHEROID["s",6378137,' || flattening || ']')::spheroid)::numeric, 4) AS distance, round(ST_DistanceSpheroid(a, c, ('SPHEROID["s",6378137,' || flattening || ']')::spheroid)::numeric, 4) AS almost_opposite FROM (SELECT 'POINT(10 20)'::geometry AS a, 'POINT(70 -40)'::geometry AS b, 'POINT(-170.3 -20.1)'::geometry AS c) shapes, (VALUES ('150'), ('60'), ('298.257223563'), ('1000000')) f(flattening) ORDER BY flattening;
+----
+flattening	distance	almost_opposite
+1000000	9122369.3016	20004217.8511
+150	9071152.6602	19955943.5612
+298.257223563	9096555.9282	19985919.9675
+60	8995210.5773	19858435.7021

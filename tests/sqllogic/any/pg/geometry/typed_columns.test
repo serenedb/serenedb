@@ -1,0 +1,626 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE TABLE typed (id int, point geometry(Point, 4326), any_srid geometry(point), any_shape geometry(Geometry, 4326), with_z geometry(PointZ, 4326), with_zm geometry('POINTZM'), polygons geometry(MultiPolygonM, 0), plain geometry, on_globe geography(Point), any_globe geography, old geography(Polygon, 4267), list geometry(LineString, 3857)[]);
+
+
+query
+SELECT attname AS column, format_type(atttypid, atttypmod) AS type, atttypmod AS typmod FROM pg_attribute WHERE attrelid = 'typed'::regclass AND attnum > 0 ORDER BY attnum;
+----
+column	type	typmod
+id	integer	-1
+point	geometry(Point,4326)	1107460
+any_srid	geometry(Point)	4
+any_shape	geometry(Geometry,4326)	1107456
+with_z	geometry(PointZ,4326)	1107462
+with_zm	geometry(PointZM)	7
+polygons	geometry(MultiPolygonM)	25
+plain	geometry	-1
+on_globe	geography(Point,4326)	1107460
+any_globe	geography	-1
+old	geography(Polygon,4267)	1092364
+list	geometry(LineString,3857)[]	987400
+
+
+query
+SELECT f_table_schema, f_table_name, f_geometry_column, coord_dimension, srid, type FROM geometry_columns WHERE f_table_name = 'typed' ORDER BY f_geometry_column;
+----
+f_table_schema	f_table_name	f_geometry_column	coord_dimension	srid	type
+public	typed	any_shape	2	4326	GEOMETRY
+public	typed	any_srid	2	0	POINT
+public	typed	plain	2	0	GEOMETRY
+public	typed	point	2	4326	POINT
+public	typed	polygons	3	0	MULTIPOLYGONM
+public	typed	with_z	3	4326	POINT
+public	typed	with_zm	4	0	POINT
+
+
+query
+SELECT f_table_schema, f_table_name, f_geography_column, coord_dimension, srid, type FROM geography_columns WHERE f_table_name = 'typed' ORDER BY f_geography_column;
+----
+f_table_schema	f_table_name	f_geography_column	coord_dimension	srid	type
+public	typed	any_globe	NULL	0	Geometry
+public	typed	old	2	4267	Polygon
+public	typed	on_globe	2	4326	Point
+
+
+query
+SELECT Find_SRID('public', 'typed', 'point') AS point, Find_SRID('public', 'typed', 'plain') AS plain;
+----
+point	plain
+4326	0
+
+
+query
+SELECT t AS typmod, postgis_typmod_type(t) AS type, postgis_typmod_srid(t) AS srid, postgis_typmod_dims(t) AS dims FROM unnest(ARRAY[-1, 0, 4, 5, 6, 7, 25, 1107456, 1107460]) t ORDER BY 1;
+----
+typmod	type	srid	dims
+-1	Geometry	0	NULL
+0	Geometry	0	2
+4	Point	0	2
+5	PointM	0	3
+6	PointZ	0	3
+7	PointZM	0	4
+25	MultiPolygonM	0	3
+1107456	Geometry	4326	2
+1107460	Point	4326	2
+
+
+statement ok
+INSERT INTO typed (id, point) VALUES (1, 'POINT(1 2)'), (2, 'SRID=4326;POINT(1 2)'), (3, 'POINT EMPTY'), (4, NULL);
+
+
+statement ok
+INSERT INTO typed (id, point) VALUES (5, ST_MakePoint(3, 4)), (6, ST_SetSRID(ST_MakePoint(3, 4), 4326));
+
+
+statement ok
+INSERT INTO typed (id, any_shape, with_z, with_zm, polygons, on_globe, list) VALUES (7, 'LINESTRING(1 2, 3 4)', 'POINT Z (1 2 3)', 'POINT ZM (1 2 3 4)', 'MULTIPOLYGON M (((0 0 1, 4 0 1, 4 4 1, 0 0 1)))', 'POINT(1 2)', ARRAY['LINESTRING(1 2, 3 4)']::geometry(LineString, 3857)[]);
+
+
+query
+SELECT id, ST_AsEWKT(point) AS point, ST_AsEWKT(any_shape) AS any_shape, ST_AsEWKT(with_z) AS with_z, ST_AsEWKT(with_zm) AS with_zm, ST_AsEWKT(polygons) AS polygons, ST_AsEWKT(on_globe) AS on_globe, ST_AsEWKT(list[1]) AS first FROM typed ORDER BY id;
+----
+id	point	any_shape	with_z	with_zm	polygons	on_globe	first
+1	SRID=4326;POINT(1 2)	NULL	NULL	NULL	NULL	NULL	NULL
+2	SRID=4326;POINT(1 2)	NULL	NULL	NULL	NULL	NULL	NULL
+3	SRID=4326;POINT EMPTY	NULL	NULL	NULL	NULL	NULL	NULL
+4	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+5	SRID=4326;POINT(3 4)	NULL	NULL	NULL	NULL	NULL	NULL
+6	SRID=4326;POINT(3 4)	NULL	NULL	NULL	NULL	NULL	NULL
+7	NULL	SRID=4326;LINESTRING(1 2,3 4)	SRID=4326;POINT(1 2 3)	POINT(1 2 3 4)	MULTIPOLYGONM(((0 0 1,4 0 1,4 4 1,0 0 1)))	SRID=4326;POINT(1 2)	SRID=3857;LINESTRING(1 2,3 4)
+
+
+onlyif postgres
+statement error
+INSERT INTO typed (point) VALUES ('SRID=3857;POINT(1 2)');
+----
+db error: ERROR: Geometry SRID (3857) does not match column SRID (4326)
+
+
+
+skipif postgres
+statement error
+INSERT INTO typed (point) VALUES ('SRID=3857;POINT(1 2)');
+----
+db error: ERROR: Geometry SRID (3857) does not match column SRID (4326)
+
+
+
+onlyif postgres
+statement error
+INSERT INTO typed (point) VALUES (ST_SetSRID(ST_MakePoint(1, 2), 3857));
+----
+db error: ERROR: Geometry SRID (3857) does not match column SRID (4326)
+
+
+
+skipif postgres
+statement error
+INSERT INTO typed (point) VALUES (ST_SetSRID(ST_MakePoint(1, 2), 3857));
+----
+db error: ERROR: Geometry SRID (3857) does not match column SRID (4326)
+
+
+
+onlyif postgres
+statement error
+INSERT INTO typed (point) VALUES ('LINESTRING(1 2, 3 4)');
+----
+db error: ERROR: Geometry type (LineString) does not match column type (Point)
+
+
+
+skipif postgres
+statement error
+INSERT INTO typed (point) VALUES ('LINESTRING(1 2, 3 4)');
+----
+db error: ERROR: Geometry type (LineString) does not match column type (Point)
+
+
+
+onlyif postgres
+statement error
+INSERT INTO typed (point) VALUES ('MULTIPOINT(1 2)');
+----
+db error: ERROR: Geometry type (MultiPoint) does not match column type (Point)
+
+
+
+skipif postgres
+statement error
+INSERT INTO typed (point) VALUES ('MULTIPOINT(1 2)');
+----
+db error: ERROR: Geometry type (MultiPoint) does not match column type (Point)
+
+
+
+onlyif postgres
+statement error
+INSERT INTO typed (point) VALUES ('POINT Z (1 2 3)');
+----
+db error: ERROR: Geometry has Z dimension but column does not
+
+
+
+skipif postgres
+statement error
+INSERT INTO typed (point) VALUES ('POINT Z (1 2 3)');
+----
+db error: ERROR: Geometry has Z dimension but column does not
+
+
+
+onlyif postgres
+statement error
+INSERT INTO typed (point) SELECT ST_Buffer(point, 1) FROM typed WHERE id = 1;
+----
+db error: ERROR: Geometry type (Polygon) does not match column type (Point)
+
+
+
+skipif postgres
+statement error
+INSERT INTO typed (point) SELECT ST_Buffer(point, 1) FROM typed WHERE id = 1;
+----
+db error: ERROR: Geometry type (Polygon) does not match column type (Point)
+
+
+
+onlyif postgres
+statement error
+INSERT INTO typed (any_shape) VALUES ('POINT M (1 2 3)');
+----
+db error: ERROR: Geometry has M dimension but column does not
+
+
+
+skipif postgres
+statement error
+INSERT INTO typed (any_shape) VALUES ('POINT M (1 2 3)');
+----
+db error: ERROR: Geometry has M dimension but column does not
+
+
+
+onlyif postgres
+statement error
+INSERT INTO typed (with_z) VALUES ('POINT(1 2)');
+----
+db error: ERROR: Column has Z dimension but geometry does not
+
+
+
+skipif postgres
+statement error
+INSERT INTO typed (with_z) VALUES ('POINT(1 2)');
+----
+db error: ERROR: Column has Z dimension but geometry does not
+
+
+
+onlyif postgres
+statement error
+INSERT INTO typed (with_z) VALUES ('POINT M (1 2 3)');
+----
+db error: ERROR: Column has Z dimension but geometry does not
+
+
+
+skipif postgres
+statement error
+INSERT INTO typed (with_z) VALUES ('POINT M (1 2 3)');
+----
+db error: ERROR: Column has Z dimension but geometry does not
+
+
+
+onlyif postgres
+statement error
+INSERT INTO typed (with_z) VALUES ('POINT ZM (1 2 3 4)');
+----
+db error: ERROR: Geometry has M dimension but column does not
+
+
+
+skipif postgres
+statement error
+INSERT INTO typed (with_z) VALUES ('POINT ZM (1 2 3 4)');
+----
+db error: ERROR: Geometry has M dimension but column does not
+
+
+
+onlyif postgres
+statement error
+INSERT INTO typed (with_zm) VALUES ('POINT Z (1 2 3)');
+----
+db error: ERROR: Column has M dimension but geometry does not
+
+
+
+skipif postgres
+statement error
+INSERT INTO typed (with_zm) VALUES ('POINT Z (1 2 3)');
+----
+db error: ERROR: Column has M dimension but geometry does not
+
+
+
+onlyif postgres
+statement error
+INSERT INTO typed (on_globe) VALUES ('LINESTRING(1 2, 3 4)');
+----
+db error: ERROR: Geometry type (LineString) does not match column type (Point)
+
+
+
+skipif postgres
+statement error
+INSERT INTO typed (on_globe) VALUES ('LINESTRING(1 2, 3 4)');
+----
+db error: ERROR: Geometry type (LineString) does not match column type (Point)
+
+
+
+onlyif postgres
+statement error
+INSERT INTO typed (on_globe) VALUES ('SRID=4267;POINT(1 2)');
+----
+db error: ERROR: Geometry SRID (4267) does not match column SRID (4326)
+
+
+
+skipif postgres
+statement error
+INSERT INTO typed (on_globe) VALUES ('SRID=4267;POINT(1 2)');
+----
+db error: ERROR: Geometry SRID (4267) does not match column SRID (4326)
+
+
+
+onlyif postgres
+statement error
+UPDATE typed SET point = ST_Force3D(point) WHERE id = 1;
+----
+db error: ERROR: Geometry has Z dimension but column does not
+
+
+
+skipif postgres
+statement error
+UPDATE typed SET point = ST_Force3D(point) WHERE id = 1;
+----
+db error: ERROR: Geometry has Z dimension but column does not
+
+
+
+# Values that are only known row by row are checked too.
+statement ok
+CREATE TABLE texts (id int, wkt text);
+
+
+statement ok
+INSERT INTO texts VALUES (1, 'POINT(1 2)'), (2, 'SRID=4326;POINT(5 6)'), (3, 'SRID=3857;POINT(1 2)'), (4, 'LINESTRING(1 2, 3 4)');
+
+
+query
+SELECT id, ST_AsEWKT(wkt::geometry(Point, 4326)) AS point FROM texts WHERE id < 3 ORDER BY id;
+----
+id	point
+1	SRID=4326;POINT(1 2)
+2	SRID=4326;POINT(5 6)
+
+
+onlyif postgres
+statement error
+SELECT wkt::geometry(Point, 4326) FROM texts WHERE id = 3;
+----
+db error: ERROR: Geometry SRID (3857) does not match column SRID (4326)
+
+
+
+skipif postgres
+statement error
+SELECT wkt::geometry(Point, 4326) FROM texts WHERE id = 3;
+----
+db error: ERROR: Geometry SRID (3857) does not match column SRID (4326) when casting from source column wkt
+
+
+
+onlyif postgres
+statement error
+SELECT wkt::geometry(Point, 4326) FROM texts WHERE id = 4;
+----
+db error: ERROR: Geometry type (LineString) does not match column type (Point)
+
+
+
+skipif postgres
+statement error
+SELECT wkt::geometry(Point, 4326) FROM texts WHERE id = 4;
+----
+db error: ERROR: Geometry type (LineString) does not match column type (Point) when casting from source column wkt
+
+
+
+query
+SELECT ST_AsEWKT('POINT(1 2)'::geometry(Point, 4326)) AS text, ST_AsEWKT(ST_MakePoint(1, 2)::geometry(Point, 4326)) AS sets_srid, ST_AsEWKT('SRID=4326;POINT(1 2)'::geometry(Point)) AS keeps_srid, ST_AsEWKT('POINT(1 2)'::geography(Point)::geometry) AS from_globe, ST_AsEWKT('\x0101000000000000000000f03f0000000000000040'::bytea::geometry(Point, 4326)) AS wkb;
+----
+text	sets_srid	keeps_srid	from_globe	wkb
+SRID=4326;POINT(1 2)	SRID=4326;POINT(1 2)	SRID=4326;POINT(1 2)	SRID=4326;POINT(1 2)	SRID=4326;POINT(1 2)
+
+
+onlyif postgres
+statement error
+SELECT 'SRID=3857;POINT(1 2)'::geometry(Point, 4326);
+----
+db error: ERROR: Geometry SRID (3857) does not match column SRID (4326)
+
+
+
+skipif postgres
+statement error
+SELECT 'SRID=3857;POINT(1 2)'::geometry(Point, 4326);
+----
+db error: ERROR: Geometry SRID (3857) does not match column SRID (4326)
+
+
+
+onlyif postgres
+statement error
+SELECT 'POINT(1 2)'::geometry::geography(LineString);
+----
+db error: ERROR: Geometry type (Point) does not match column type (LineString)
+
+
+
+skipif postgres
+statement error
+SELECT 'POINT(1 2)'::geometry::geography(LineString);
+----
+db error: ERROR: Geometry type (Point) does not match column type (LineString)
+
+
+
+onlyif postgres
+statement error
+SELECT '\x0101000000000000000000f03f0000000000000040'::bytea::geometry(LineString, 4326);
+----
+db error: ERROR: Geometry type (Point) does not match column type (LineString)
+
+
+
+skipif postgres
+statement error
+SELECT '\x0101000000000000000000f03f0000000000000040'::bytea::geometry(LineString, 4326);
+----
+db error: ERROR: Geometry type (Point) does not match column type (LineString)
+
+
+
+# What is computed from a typed column has its SRID and any shape.
+query
+SELECT ST_AsEWKT(ST_Buffer(point, 1, 1)) AS buffer, ST_AsEWKT(ST_Force3D(point)) AS raised, ST_AsEWKT(ST_Collect(point, any_shape)) AS collected FROM typed WHERE id = 1;
+----
+buffer	raised	collected
+SRID=4326;POLYGON((2 2,1 1,0 2,1 3,2 2))	SRID=4326;POINT(1 2 0)	SRID=4326;POINT(1 2)
+
+
+query
+SELECT ST_AsEWKT(s) AS shape FROM (SELECT point AS s FROM typed WHERE id = 1 UNION ALL SELECT any_shape FROM typed WHERE id = 7) q ORDER BY 1;
+----
+shape
+SRID=4326;LINESTRING(1 2,3 4)
+SRID=4326;POINT(1 2)
+
+
+query
+SELECT ST_AsEWKT(coalesce(point, any_shape)) AS first_known, ST_AsEWKT(CASE WHEN id = 7 THEN any_shape ELSE point END) AS chosen FROM typed WHERE id IN (1, 7) ORDER BY id;
+----
+first_known	chosen
+SRID=4326;POINT(1 2)	SRID=4326;POINT(1 2)
+SRID=4326;LINESTRING(1 2,3 4)	SRID=4326;LINESTRING(1 2,3 4)
+
+
+statement ok
+ALTER TABLE typed ALTER COLUMN point TYPE geometry(Point, 3857) USING ST_Transform(point, 3857);
+
+
+query
+SELECT id, ST_AsEWKT(point, 3) AS point FROM typed WHERE id = 1;
+----
+id	point
+1	SRID=3857;POINT(111319.491 222684.209)
+
+
+statement ok
+CREATE VIEW typed_view AS SELECT id, point, ST_Buffer(point, 1) AS buffer FROM typed;
+
+
+query
+SELECT f_geometry_column, coord_dimension, srid, type FROM geometry_columns WHERE f_table_name = 'typed_view' AND f_geometry_column = 'point';
+----
+f_geometry_column	coord_dimension	srid	type
+point	2	3857	POINT
+
+
+query
+SELECT format_type('geometry'::regtype, 1107460) AS point, format_type('geography'::regtype, 1107460) AS globe, format_type('geometry'::regtype, NULL) AS plain, format_type('geometry[]'::regtype, 1107460) AS list;
+----
+point	globe	plain	list
+geometry(Point,4326)	geography(Point,4326)	geometry	geometry(Point,4326)[]
+
+
+onlyif postgres
+statement error
+CREATE TABLE wrong (g geometry(Foo, 4326));
+----
+db error: ERROR: Invalid geometry type modifier: foo
+
+
+
+skipif postgres
+statement error
+CREATE TABLE wrong (g geometry(Foo, 4326));
+----
+db error: ERROR: Invalid geometry type modifier: foo
+
+
+
+onlyif postgres
+statement error
+CREATE TABLE wrong (g geometry(Point, foo));
+----
+db error: ERROR: invalid input syntax for type integer: "foo"
+
+
+
+skipif postgres
+statement error
+CREATE TABLE wrong (g geometry(Point, foo));
+----
+db error: ERROR: Type parameter "srid" for type "geometry" must be of type BIGINT, but foo could not be converted: Could not convert string 'foo' to INT64
+
+
+
+onlyif postgres
+statement error
+CREATE TABLE wrong (g geometry(4326));
+----
+db error: ERROR: Invalid geometry type modifier: 4326
+
+
+
+skipif postgres
+statement error
+CREATE TABLE wrong (g geometry(4326));
+----
+db error: ERROR: Type "geometry" does not accept type parameters (INTEGER)
+	Candidate definitions:
+	geometry()
+	geometry(crs VARCHAR)
+	geometry(type VARCHAR, srid BIGINT)
+
+
+
+onlyif postgres
+statement error
+CREATE TABLE wrong (g geography(Point, 3857));
+----
+db error: ERROR: Only lon/lat coordinate systems are supported in geography.
+
+
+
+skipif postgres
+statement error
+CREATE TABLE wrong (g geography(Point, 3857));
+----
+db error: ERROR: Only lon/lat coordinate systems are supported in geography
+
+
+
+statement error
+SELECT 'POINT(1 2)'::geometry(Pointy);
+----
+db error: ERROR: Invalid geometry type modifier: pointy
+
+
+
+# PostGIS takes another number in place of one above the largest.
+onlyif postgres
+statement ok
+CREATE TEMP TABLE wrong (g geometry(Point, 1000000));
+
+
+onlyif postgres
+query
+SELECT format_type(atttypid, atttypmod) AS type FROM pg_attribute WHERE attrelid = 'wrong'::regclass AND attname = 'g';
+----
+type
+geometry(Point,999001)
+
+
+skipif postgres
+statement error
+CREATE TABLE wrong (g geometry(Point, 1000000));
+----
+db error: ERROR: SRID 1000000 is above the largest one, 999999
+
+
+
+# A cast to another limit still checks every row that a filter looks at.
+statement ok
+CREATE TABLE mixed (id INTEGER, shape GEOMETRY, place GEOMETRY(Point, 4326));
+
+
+statement ok
+INSERT INTO mixed VALUES (1, 'POINT(1 2)', 'SRID=4326;POINT(1 2)'), (2, 'LINESTRING(0 0, 1 1)', 'SRID=4326;POINT(3 4)'), (3, 'POINT(3 4)', NULL);
+
+
+query
+SELECT id FROM mixed WHERE place::geometry = 'SRID=4326;POINT(1 2)'::geometry OR place::geometry(Geometry, 4326) = 'SRID=4326;POINT(3 4)'::geometry ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id FROM mixed WHERE place::geography = 'SRID=4326;POINT(3 4)'::geography ORDER BY id;
+----
+id
+2
+
+
+query
+SELECT id FROM mixed WHERE id <> 2 AND shape::geometry(Geometry) = 'POINT(1 2)'::geometry ORDER BY id;
+----
+id
+1
+
+
+statement error Geometry type \(LineString\) does not match column type \(Point\)
+SELECT id FROM mixed WHERE shape::geometry(Point) = 'POINT(1 2)'::geometry ORDER BY id;
+
+
+statement ok
+DROP TABLE mixed;
+
+
+query
+SELECT postgis_version() LIKE '3.%' AS version, postgis_lib_version() LIKE '3.%' AS lib, postgis_full_version() LIKE 'POSTGIS="3.%' AS full_version, postgis_full_version() LIKE '% PGSQL="180" %' AS postgresql;
+----
+version	lib	full_version	postgresql
+t	t	t	t
+
+
+statement ok
+DROP VIEW typed_view;
+
+
+statement ok
+DROP TABLE typed, texts;

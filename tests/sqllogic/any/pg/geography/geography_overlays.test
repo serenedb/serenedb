@@ -1,0 +1,79 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# A buffer is everything within a number of metres. PostGIS computes it in one flat projection, so its answers are a little off.
+query
+SELECT GeometryType(b::geometry) AS type, ST_NPoints(b::geometry) AS points, ST_SRID(b) AS srid, abs(ST_Area(b) / 3121445 - 1) < 0.001 AS area FROM (SELECT ST_Buffer('POINT(13.4 52.5)'::geography, 1000) AS b) s;
+----
+type	points	srid	area
+POLYGON	33	4326	t
+
+
+query
+SELECT ST_NPoints(ST_Buffer('POINT(13.4 52.5)'::geography, 1000, 2)::geometry) AS two_for_a_quarter, ST_NPoints(ST_Buffer('POINT(13.4 52.5)'::geography, 1000, 'quad_segs=4')::geometry) AS four, ST_NPoints(ST_Buffer('LINESTRING(13.4 52.5, 13.41 52.51)'::geography, 100, 'endcap=flat join=mitre')::geometry) AS flat;
+----
+two_for_a_quarter	four	flat
+9	17	5
+
+
+query
+SELECT radius, max(abs(ST_Distance(line, corner) / radius - 1)) < 0.01 AS at_the_distance FROM (SELECT radius, line, (ST_DumpPoints(ST_Buffer(line, radius)::geometry)).geom::geography AS corner FROM (SELECT 'LINESTRING(13.4 52.5, 13.6 52.4, 13.5 52.6)'::geography AS line) l, (VALUES (10), (500), (20000)) r(radius)) s GROUP BY radius ORDER BY radius;
+----
+radius	at_the_distance
+10	t
+500	t
+20000	t
+
+
+query
+SELECT abs(ST_Area(ST_Buffer(square, -1000)) / 7202200000 - 1) < 0.001 AS smaller, abs(ST_Area(ST_Buffer(square, 1000)) / 7918060000 - 1) < 0.001 AS larger, ST_IsEmpty(ST_Buffer(square, -100000)::geometry) AS nothing FROM (SELECT 'POLYGON((13 52, 14 52, 14 53, 13 53, 13 52))'::geography AS square) s;
+----
+smaller	larger	nothing
+t	t	t
+
+
+query
+SELECT ST_AsText(ST_Buffer('POINT(13.4 52.5)'::geography, 0)) AS no_radius, ST_AsText(ST_Buffer('POINT EMPTY'::geography, 10)) AS of_nothing, ST_AsText(ST_Buffer('LINESTRING(0 0, 1 1)'::geography, -10)) AS below_zero, ST_Buffer(NULL::geography, 10) IS NULL AS of_null;
+----
+no_radius	of_nothing	below_zero	of_null
+POLYGON EMPTY	POLYGON EMPTY	POLYGON EMPTY	t
+
+
+# What two geographies share, where their edges are the shortest ways on the globe.
+query
+SELECT ST_AsText(ST_Intersection('POINT(1 1)'::geography, 'POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::geography), 6) AS point, ST_AsText(ST_Intersection('POINT(1 1)'::geography, 'POINT(1 2)'::geography)) AS points_apart, ST_AsText(ST_Intersection('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::geography, 'POLYGON((5 5, 15 5, 15 15, 5 15, 5 5))'::geography)) AS apart, ST_AsText(ST_Intersection('POLYGON EMPTY'::geography, 'POINT(1 2)'::geography)) AS of_nothing;
+----
+point	points_apart	apart	of_nothing
+POINT(1 1)	POINT EMPTY	POLYGON EMPTY	POLYGON EMPTY
+
+
+query
+SELECT round(ST_Area(ST_Intersection('POLYGON((13 52, 14 52, 14 53, 13 53, 13 52))'::geography, 'POLYGON((13.5 52.5, 14.5 52.5, 14.5 53.5, 13.5 53.5, 13.5 52.5))'::geography)) / 1e7) AS corner, round(ST_Length(ST_Intersection('LINESTRING(12 52.5, 15 52.5)'::geography, 'POLYGON((13 52, 14 52, 14 53, 13 53, 13 52))'::geography)) / 100) AS crossing, ST_SRID(ST_Intersection('POINT(1 1)'::geography, 'POINT(1 1)'::geography)) AS srid;
+----
+corner	crossing	srid
+188	679	4326
+
+
+# A side grows from a line as it does on the plane, also where it is longer than one piece of the globe. Polygons and points have no side; PostGIS makes a polygon smaller on the right.
+onlyif postgres
+query
+SELECT kind, round(ST_Area(ST_Buffer(shape, 1000, 'side=left'))::numeric / 1000000) AS left, round(ST_Area(ST_Buffer(shape, 1000, 'side=right'))::numeric / 1000000) AS right, round(ST_Area(ST_Buffer(shape, 1000))::numeric / 1000000) AS both FROM (VALUES ('long line', 'LINESTRING(0 0, 9 0)'::geography), ('polygon', 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'), ('ring', 'LINESTRING(0 0, 1 0, 1 1, 0 1, 0 0)'), ('short line', 'LINESTRING(0 0, 0.1 0)')) s(kind, shape) ORDER BY kind;
+----
+kind	left	right	both
+long line	1008	1008	2019
+polygon	12309	11869	12755
+ring	11869	12309	886
+short line	11	11	25
+
+
+skipif postgres
+query
+SELECT kind, round(ST_Area(ST_Buffer(shape, 1000, 'side=left'))::numeric / 1000000) AS left, round(ST_Area(ST_Buffer(shape, 1000, 'side=right'))::numeric / 1000000) AS right, round(ST_Area(ST_Buffer(shape, 1000))::numeric / 1000000) AS both FROM (VALUES ('long line', 'LINESTRING(0 0, 9 0)'::geography), ('polygon', 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'), ('ring', 'LINESTRING(0 0, 1 0, 1 1, 0 1, 0 0)'), ('short line', 'LINESTRING(0 0, 0.1 0)')) s(kind, shape) ORDER BY kind;
+----
+kind	left	right	both
+long line	1002	1002	2007
+polygon	12756	12756	12756
+ring	440	447	887
+short line	11	11	25

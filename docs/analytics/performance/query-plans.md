@@ -238,9 +238,10 @@ A query over the term dictionary, such as `ts_dict_agg`, has one plan per segmen
 |---|---|
 | `Rows` | The rows the index handed to the checks |
 | `Rows Removed` | The rows the checks removed |
+| `Rows Certain` | The rows whose shape needed no check, because the index knows that they lie inside the searched area. Shown when there are any |
 | `Time` | The time spent checking them |
 
-`Rows`, `Rows Removed` and `Time` appear when the query counts rows, orders by a ranking function with a `LIMIT` or searches vectors. Other scans check the filters while they read the columns and leave them out.
+These lines appear when the query counts rows, orders by a ranking function with a `LIMIT` or searches vectors. Other scans check the filters while they read the columns and leave them out.
 
 `Lookup` appears when the scan looks its rows up in the indexed table or view:
 
@@ -264,6 +265,8 @@ A join operator shows its join type:
 - `INNER` for an inner join;
 - `LEFT` and `RIGHT` for left and right outer joins;
 - `FULL` for a full outer join.
+
+A `SPATIAL_JOIN` has a condition between shapes among its `Conditions` and tests only the pairs of rows whose shapes are near each other: see [Joins on Shapes](../../reference/sql/functions/geometry.md#joins-on-shapes). With `nearest 3 by` and a distance, it finds the three nearest rows [for every row](../../reference/sql/functions/geometry.md#nearest-rows-for-every-row).
 
 A `LOOKUP_JOIN` reads columns of rows its left input picked — after a `TOP_N`, a `LIMIT` or a `SAMPLE` — from the scan on its right. The right scan is not run as a scan: it reads only the rows the left input produces, and its row count in `EXPLAIN ANALYZE` is the number of rows it read. Its `Key` names the row ids it finds the rows by:
 

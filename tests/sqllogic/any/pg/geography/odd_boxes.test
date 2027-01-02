@@ -1,0 +1,50 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# A ring that goes around the pole twice, which no valid polygon does, still holds its corners and is as far from
+# other places as they are.
+statement ok
+CREATE TABLE twice_around AS SELECT 'POLYGON((0 80, 120 80, -120 80, 0 70, 120 70, -120 70, 0 80))'::geography AS ring;
+
+
+query
+SELECT x, y, ST_Intersects(ring, ST_Point(x, y)::geography) AS meets, round(ST_Distance(ring, ST_Point(x, y)::geography)) AS apart FROM twice_around, (VALUES (0, 80), (120, 70), (-120, 70), (0, 60), (0, -60)) v(x, y) ORDER BY x, y;
+----
+x	y	meets	apart
+-120	70	t	0
+0	-60	f	14423054
+0	60	f	1114908
+0	80	t	0
+120	70	t	0
+
+
+query
+SELECT count(*) FROM twice_around WHERE ST_Intersects(ring, 'POINT(120 70)'::geography);
+----
+count
+1
+
+
+# Shapes without a place meet nothing, until one of them gets a place.
+statement ok
+CREATE TABLE nowhere AS SELECT 'POINT EMPTY'::geometry AS shape FROM generate_series(1, 3);
+
+
+query
+SELECT count(*) FROM nowhere WHERE ST_Intersects(shape::geography, 'POINT(1 2)'::geography);
+----
+count
+0
+
+
+statement ok
+INSERT INTO nowhere VALUES ('POINT(1 2)');
+
+
+query
+SELECT count(*) FROM nowhere WHERE ST_Intersects(shape::geography, 'POINT(1 2)'::geography);
+----
+count
+1

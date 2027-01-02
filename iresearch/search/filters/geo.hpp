@@ -21,127 +21,117 @@
 
 #pragma once
 
-#include <s2/s2cap.h>
-#include <s2/s2region_term_indexer.h>
+#include <absl/functional/function_ref.h>
+#include <s2/s2cell_id.h>
 
+#include <algorithm>
+#include <array>
+#include <limits>
 #include <memory>
-#include <string>
-#include <variant>
+#include <span>
 #include <vector>
 
+#include "iresearch/formats/column/reader.hpp"
+#include "iresearch/formats/posting_meta.hpp"
+#include "iresearch/formats/term_reader.hpp"
+#include "iresearch/search/bitset/fold_reach.hpp"
 #include "iresearch/search/filters/filter.hpp"
-#include "iresearch/search/filters/search_range.hpp"
-#include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/geo/coding.hpp"
-#include "iresearch/utils/geo/shape_container.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/geo/cells.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
 
-enum class StoredType : uint8_t {
-  Source = 0,
-  S2Region,
-  S2Point,
-  S2Centroid,
-};
-
-struct GeoIntersectsAcceptor {
-  const irs::geo::ShapeContainer* filter_shape;
-
-  bool operator()(const irs::geo::ShapeContainer& indexed_shape) const {
-    return filter_shape->intersects(indexed_shape);
-  }
-};
-
-struct GeoContainsAcceptor {
-  const irs::geo::ShapeContainer* filter_shape;
-
-  bool operator()(const irs::geo::ShapeContainer& indexed_shape) const {
-    return filter_shape->contains(indexed_shape);
-  }
-};
-
-struct GeoIsContainedAcceptor {
-  const irs::geo::ShapeContainer* filter_shape;
-
-  bool operator()(const irs::geo::ShapeContainer& indexed_shape) const {
-    return indexed_shape.contains(*filter_shape);
-  }
-};
-
-template<bool MinIncl, bool MaxIncl>
-struct GeoDistanceRangeAcceptor {
-  S2Cap min;
-  S2Cap max;
-
-  bool operator()(const irs::geo::ShapeContainer& shape) const {
-    const auto point = shape.centroid();
-
-    return !(MinIncl ? min.InteriorContains(point) : min.Contains(point)) &&
-           (MaxIncl ? max.Contains(point) : max.InteriorContains(point));
-  }
-};
-
-template<bool Incl>
-struct GeoDistanceAcceptor {
-  S2Cap filter;
-
-  bool operator()(const irs::geo::ShapeContainer& shape) const {
-    const auto point = shape.centroid();
-
-    return Incl ? filter.Contains(point) : filter.InteriorContains(point);
-  }
-};
-
-using GeoAcceptor = std::variant<
-  GeoIntersectsAcceptor, GeoContainsAcceptor, GeoIsContainedAcceptor,
-  GeoDistanceAcceptor<false>, GeoDistanceAcceptor<true>,
-  GeoDistanceRangeAcceptor<false, false>, GeoDistanceRangeAcceptor<false, true>,
-  GeoDistanceRangeAcceptor<true, false>, GeoDistanceRangeAcceptor<true, true>>;
-
-struct GeoPlan {
-  enum class Kind : uint8_t {
-    Empty,
-    All,
-    AllButCentre,
-    Cells,
+class GeoCheck {
+ public:
+  class Worker {
+   public:
+    virtual ~Worker() = default;
+    virtual size_t Keep(std::span<doc_id_t> docs) = 0;
   };
 
-  Kind kind = Kind::Empty;
-  std::vector<std::string> terms;
-  GeoAcceptor acceptor;
+  struct Source {
+    const SegmentView& segment;
+    const ColumnReader& shapes;
+    const DoubtfulDocs& doubtful;
+    detail::SegmentFolds* folds;
+  };
+
+  virtual ~GeoCheck() = default;
+  virtual std::unique_ptr<Worker> Start(const Source& source) const = 0;
+  virtual bool MatchesNull() const = 0;
+  virtual bool Equals(const GeoCheck& other) const = 0;
 };
 
-struct GeoFilterOptionsBase {
-  std::string prefix;
-  S2RegionTermIndexer::Options options;
-  StoredType stored{StoredType::Source};
-  irs::geo::coding::Options coding{irs::geo::coding::Options::Invalid};
-  bool source_is_wkb{false};
-  bool source_is_point{false};
-  field_id store_field_id{irs::field_limits::invalid()};
-  std::vector<std::string> point_latitude;
-  std::vector<std::string> point_longitude;
-  std::shared_ptr<const GeoPlan> plan;
-};
+bool HoldsOnlyPoints(const SegmentView& segment, field_id shapes);
 
-enum class GeoFilterType : uint8_t {
-  Intersects = 0,
-  Contains,
-  IsContained,
+bool HoldsOnlyLonLat(const SegmentView& segment, field_id shapes);
+
+class CellLists {
+ public:
+  using Locate =
+    absl::FunctionRef<void(std::span<const S2CellId>, geo::CellPlace*)>;
+  using OnKeys = absl::FunctionRef<void(std::span<const S2CellId>,
+                                        std::span<const PostingMeta>)>;
+  using Take = absl::FunctionRef<void(const PostingMeta&, bool are_inside)>;
+
+  explicit CellLists(const TermReader& numbers)
+    : _numbers{numbers},
+      _terms{numbers.Estimator()},
+      _rows_per_term{
+        std::max<uint64_t>(numbers.docs_count() / numbers.size(), 1)} {}
+
+  uint64_t EstimateRows(const geo::NumberRange& range);
+
+  void ReadMarked(geo::StoredCells::Mark mark, Take take) const;
+  void ReadKeys(const geo::NumberRange& range, OnKeys on_keys);
+  bool Read(const geo::FoundCells& cells, const geo::NumberRange& reach,
+            const RangeEnds& ends, bool by_key, Locate locate, Take take);
+
+ private:
+  static constexpr size_t kKeysAtOnce = 64;
+
+  struct Known {
+    uint64_t number = 0;
+    TermEstimator::Place place;
+  };
+
+  TermEstimator::Place PlaceOf(uint64_t number);
+  void ReadKeys(bytes_view from, bytes_view to, OnKeys on_keys);
+
+  const TermReader& _numbers;
+  TermEstimator::ptr _terms;
+  uint64_t _rows_per_term;
+  uint64_t _next = std::numeric_limits<uint64_t>::max();
+  uint64_t _joined_to = 0;
+  uint64_t _certain_to = 0;
+  SeekTermIterator::ptr _one_by_one;
+  std::array<S2CellId, kKeysAtOnce> _keys;
+  std::array<PostingMeta, kKeysAtOnce> _postings;
+  std::array<Known, 128> _known;
 };
 
 class GeoFilter;
 
-struct GeoFilterOptions : GeoFilterOptionsBase {
+struct GeoFilterOptions {
   using FilterType = GeoFilter;
 
-  bool operator==(const GeoFilterOptions& rhs) const noexcept {
-    return type == rhs.type && shape.equals(rhs.shape);
+  bool operator==(const GeoFilterOptions& rhs) const {
+    return marks == rhs.marks &&
+           (cells == rhs.cells ||
+            (cells && rhs.cells && *cells == *rhs.cells)) &&
+           (check == rhs.check ||
+            (check && rhs.check && check->Equals(*rhs.check)));
   }
 
-  GeoFilterType type{GeoFilterType::Intersects};
-  irs::geo::ShapeContainer shape;
+  bool ChecksEveryRow() const noexcept { return !cells; }
+
+  geo::CellSearch::ptr cells;
+  std::vector<geo::StoredCells::Mark> marks;
+  field_id store_field_id{irs::field_limits::invalid()};
+  std::shared_ptr<const GeoCheck> check;
+  bool match_inside = false;
+  bool is_checked_later = false;
 };
 
 class GeoFilter final : public FilterWithField<GeoFilterOptions> {
@@ -155,35 +145,5 @@ class GeoFilter final : public FilterWithField<GeoFilterOptions> {
     return std::make_unique<AllCollector>(scorer, stats);
   }
 };
-
-class GeoDistanceFilter;
-
-struct GeoDistanceFilterOptions : GeoFilterOptionsBase {
-  using FilterType = GeoDistanceFilter;
-
-  bool operator==(const GeoDistanceFilterOptions& rhs) const noexcept {
-    return origin == rhs.origin && range == rhs.range;
-  }
-
-  S2Point origin;
-  SearchRange<double> range;
-};
-
-class GeoDistanceFilter final
-  : public FilterWithField<GeoDistanceFilterOptions> {
- public:
-  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
-                                   const PrepareContext& ctx) const final;
-
-  PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
-                                          StatsArena& stats,
-                                          uint32_t) const final {
-    return std::make_unique<AllCollector>(scorer, stats);
-  }
-};
-
-std::shared_ptr<const GeoPlan> PlanGeo(const GeoFilterOptions& options);
-
-std::shared_ptr<const GeoPlan> PlanGeo(const GeoDistanceFilterOptions& options);
 
 }  // namespace irs

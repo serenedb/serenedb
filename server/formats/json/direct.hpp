@@ -25,6 +25,7 @@
 #include <cmath>
 
 #include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/shape_input.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/key_image.hpp"
@@ -215,6 +216,7 @@ struct JsonDirectNodeState {
   ValidityMask* tags = nullptr;
   string_t* keys = nullptr;
   std::unique_ptr<Vector> strings;
+  std::unique_ptr<ShapeInput> shapes;
   std::unique_ptr<Vector> storage;
   std::unique_ptr<JsonRecordState> record;
   idx_t list_size = 0;

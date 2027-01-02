@@ -1,0 +1,99 @@
+statement ok
+CREATE TABLE roads (gid INT, name TEXT);
+
+
+statement error db error: ERROR: relation "nothere" does not exist
+SELECT AddGeometryColumn('nothere', 'geom', 4326, 'POINT', 2);
+
+
+statement error invalid SRID: 123456 not found in spatial_ref_sys
+SELECT AddGeometryColumn('roads', 'geom', 123456, 'POINT', 2);
+
+
+statement error Invalid geometry type: CIRCLE
+SELECT AddGeometryColumn('roads', 'geom', 4326, 'CIRCLE', 2);
+
+
+statement error A column of type POINT cannot have 5 dimensions
+SELECT AddGeometryColumn('roads', 'geom', 4326, 'POINT', 5);
+
+
+statement error A column of type POINTM cannot have 2 dimensions
+SELECT AddGeometryColumn('roads', 'geom', 4326, 'POINTM', 2);
+
+
+statement error column "geom" of relation "roads" does not exist
+SELECT DropGeometryColumn('roads', 'geom');
+
+
+statement error column "name" of relation "roads" is not a geometry column
+SELECT DropGeometryColumn('roads', 'name');
+
+
+statement error column "name" of relation "roads" is not a geometry column
+SELECT UpdateGeometrySRID('roads', 'name', 4326);
+
+
+statement ok
+PREPARE add_point AS SELECT AddGeometryColumn('roads', $1, 4326, 'POINT', 2);
+
+
+statement ok
+EXPLAIN SELECT AddGeometryColumn('roads', 'explained', 4326, 'POINT', 2);
+
+
+query
+SELECT count(*) FROM geometry_columns WHERE f_table_name = 'roads';
+----
+count
+0
+
+
+query
+EXECUTE add_point('first');
+----
+addgeometrycolumn
+public.roads.first SRID:4326 TYPE:POINT DIMS:2 
+
+
+query
+EXECUTE add_point('second');
+----
+addgeometrycolumn
+public.roads.second SRID:4326 TYPE:POINT DIMS:2 
+
+
+statement error invalid SRID: 123456 not found in spatial_ref_sys
+SELECT UpdateGeometrySRID('roads', 'first', 123456);
+
+
+statement ok
+CREATE VIEW seen AS SELECT gid FROM roads;
+
+
+statement error "seen" is not a table
+SELECT AddGeometryColumn('seen', 'geom', 4326, 'POINT', 2);
+
+
+statement ok
+BEGIN READ ONLY;
+
+
+statement error in a read-only transaction
+SELECT AddGeometryColumn('roads', 'third', 4326, 'POINT', 2);
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT f_geometry_column FROM geometry_columns WHERE f_table_name = 'roads' ORDER BY 1;
+----
+f_geometry_column
+first
+second
+
+
+statement ok
+DROP TABLE roads CASCADE;

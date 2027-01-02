@@ -30,6 +30,7 @@
 #include "server/function/types/float.hpp"
 #include "server/function/types/function.hpp"
 #include "server/function/types/geometric.hpp"
+#include "server/function/types/geometry_casts.hpp"
 #include "server/function/types/mac.hpp"
 #include "server/function/types/money.hpp"
 #include "server/function/types/pg_lsn.hpp"
@@ -58,6 +59,7 @@ void RegisterTypes(duckdb::BuiltinFunctions& loader) {
   irs::pg::RegisterXml(casts, functions);
   irs::pg::RegisterRange(casts, functions);
   irs::pg::RegisterGeometric(casts, functions);
+  irs::pg::RegisterGeometryCasts(casts);
   irs::pg::RegisterTimeZoneAbbreviations();
   RegisterDomain(casts);
   duckdb::ExportAggregateFunction::RegisterCasts(casts);

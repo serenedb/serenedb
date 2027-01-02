@@ -19,6 +19,8 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/validity_mask.hpp"
 #include "server/formats/arrow/arrow.hpp"
+#include "server/formats/arrow/format.hpp"
+#include "server/formats/arrow/geoarrow_storage.hpp"
 #include "server/formats/arrow/storage.hpp"
 #include "server/formats/arrow/type_info.hpp"
 
@@ -49,14 +51,29 @@ class ArrowType {
   bool RunEndEncoded() const { return run_end_encoded; }
   void SetRunEndEncoded();
 
+  void SetType(LogicalType value) { type = std::move(value); }
+  void SetShapes(LogicalType value, GeoArrowStorage stored) {
+    type = std::move(value);
+    shapes = std::make_unique<const GeoArrowStorage>(std::move(stored));
+  }
+  const GeoArrowStorage* GetShapes() const { return shapes.get(); }
+
   template<typename T>
   const T& GetTypeInfo() const {
     return downCast<T>(*type_info);
   }
   void ThrowIfInvalid() const;
 
-  static std::unique_ptr<ArrowType> GetTypeFromSchema(
-    const ArrowSchema& schema);
+  static std::unique_ptr<ArrowType> GetTypeFromFormat(const ArrowSchema& schema,
+                                                      std::string_view text);
+  static std::unique_ptr<ArrowType> GetTypeFromSchema(const ArrowSchema& schema,
+                                                      const char* metadata);
+
+  static std::unique_ptr<ArrowUnionInfo> CreateUnionInfo(
+    const ArrowFormat& format,
+    std::vector<std::shared_ptr<ArrowType>> children);
+  static std::unique_ptr<ArrowType> CreateListType(
+    std::shared_ptr<ArrowType> child, ArrowFormatKind kind);
 
   static std::unique_ptr<ArrowType> GetArrowLogicalType(
     const ArrowSchema& schema);
@@ -65,16 +82,11 @@ class ArrowType {
   ArrowArrayPhysicalType GetPhysicalType() const;
 
  private:
-  static std::unique_ptr<ArrowType> GetTypeFromFormat(const ArrowSchema& schema,
-                                                      std::string_view text);
-  static std::unique_ptr<ArrowType> CreateListType(
-    const ArrowSchema& child, ArrowVariableSizeType size_type, bool view);
-
   //! Turns the type that the format stands for into the one of the extension
-  void SetExtension(const ArrowExtension& extension, std::string_view format,
-                    std::string_view details);
+  void SetExtension(const ArrowExtension& extension, std::string_view format);
 
   LogicalType type;
+  std::unique_ptr<const GeoArrowStorage> shapes;
   //! Hold the optional type if the array is a dictionary
   std::unique_ptr<ArrowType> dictionary_type;
   ArrowStorage storage = ArrowStorage::PLAIN;

@@ -1631,6 +1631,8 @@ bool ShellState::ImportData(std::span<const std::string> args) {
         {".parquet", "read_parquet"}, {".json", "read_json"},
         {".jsonl", "read_json"},      {".ndjson", "read_json"},
         {".avro", "read_avro"},       {".xlsx", "read_xlsx"},
+        {".osm.pbf", "read_osm"},     {".fgb", "read_flatgeobuf"},
+        {".shp", "read_shapefile"},
     };
     std::string_view name = file_name;
     if (!absl::ConsumeSuffix(&name, ".gz")) {

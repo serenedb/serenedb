@@ -35,6 +35,7 @@
 #include "server/optimizer/cse.hpp"
 #include "server/optimizer/cte_filter_pusher.hpp"
 #include "server/optimizer/cte_inlining.hpp"
+#include "server/optimizer/distance_filters.hpp"
 #include "server/optimizer/distinct_pushdown.hpp"
 #include "server/optimizer/empty_result_pullup.hpp"
 #include "server/optimizer/execution_rewrites.hpp"
@@ -55,6 +56,7 @@
 #include "server/optimizer/pass.hpp"
 #include "server/optimizer/projection_placement.hpp"
 #include "server/optimizer/projection_pullup.hpp"
+#include "server/optimizer/read_axes.hpp"
 #include "server/optimizer/regex_range_filter.hpp"
 #include "server/optimizer/remove_duplicate_groups.hpp"
 #include "server/optimizer/remove_redundant_distinct.hpp"
@@ -298,6 +300,7 @@ void Optimizer::RunBuiltInOptimizers() {
     rewriter.VisitOperator(*plan);
     ConstantOrNullSimplification constant_or_null_simplification(context);
     plan = constant_or_null_simplification.Optimize(std::move(plan));
+    sdb::optimizer::SimplifyDistanceFilters(context, *plan);
   });
 
   // try to inline CTEs instead of materialization
@@ -515,16 +518,17 @@ void Optimizer::RunBuiltInOptimizers() {
   });
 
   // try to use late materialization
+  bool removed_expressions = false;
   RunOptimizer(OptimizerType::LATE_MATERIALIZATION, [&] {
     LateMaterialization late_materialization(*this);
     plan = late_materialization.Optimize(std::move(plan));
+    removed_expressions = late_materialization.MayLeaveUnread();
   });
 
   // perform statistics propagation
   // DML CTEs can invalidate the table statistics captured during planning.
   column_binding_map_t<std::unique_ptr<BaseStatistics>> statistics_map;
   bool propagated_statistics = false;
-  bool removed_expressions = false;
   bool emptied_operators = false;
   if (!CTEContainsDML(*plan)) {
     RunOptimizer(OptimizerType::STATISTICS_PROPAGATION, [&] {
@@ -532,7 +536,7 @@ void Optimizer::RunBuiltInOptimizers() {
       propagator.PropagateStatistics(plan);
       statistics_map = propagator.GetStatisticsMap();
       propagated_statistics = true;
-      removed_expressions = propagator.HasRemovedExpressions();
+      removed_expressions |= propagator.HasRemovedExpressions();
       emptied_operators = propagator.HasEmptiedOperators();
     });
   }
@@ -622,11 +626,13 @@ void Optimizer::RunBuiltInOptimizers() {
   });
 
   RunOptimizer(OptimizerType::SPATIAL_JOIN,
-               [&] { SpatialJoinOptimizer::Optimize(input, plan); });
+               [&] { sdb::optimizer::PlanSpatialJoins(context, plan); });
   RunOptimizer(OptimizerType::REMOTE_PUSHDOWN,
                [&] { sdb::remote::PushOrderAndLimit(input, plan); });
   RunOptimizer(OptimizerType::EXPRESSION_REWRITER,
                [&] { ExecutionRewrites().VisitOperator(*plan); });
+  RunOptimizer(OptimizerType::SCALAR_FN_PUSHDOWN,
+               [&] { sdb::optimizer::PlanReadAxes(*plan); });
   RunOptimizer(OptimizerType::DISTINCT_PUSHDOWN,
                [&] { DistinctPushdown::Optimize(*plan); });
   // rewrite aggregates over multiple grouping sets (ROLLUP/CUBE/GROUPING SETS)

@@ -18,9 +18,18 @@ SELECT crs_id->>'authority' AS authority, crs_id->>'code' AS code FROM metadata;
 authority	code
 OGC	CRS83
 
+onlyif duckdb
 query
 SELECT ST_CRS(fissure) AS crs, ST_AsText(fissure) AS lane
 FROM read_parquet('${__TEST_DIR__}/mid.parquet');
 ----
 crs	lane
 OGC:CRS83	LINESTRING (-122 47, -123 48)
+
+skipif duckdb
+query
+SELECT ST_CRS(fissure) AS crs, ST_AsText(fissure) AS lane
+FROM read_parquet('${__TEST_DIR__}/mid.parquet');
+----
+crs	lane
+OGC:CRS83	LINESTRING(-122 47,-123 48)

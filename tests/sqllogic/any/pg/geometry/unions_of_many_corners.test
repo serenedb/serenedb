@@ -1,0 +1,67 @@
+# Unions that take more than one step: shapes with many corners, areas inside
+# other areas, groups of shapes far from each other, and polygons without area
+# between ordinary ones.
+
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE TABLE umc_circles AS SELECT i AS id, ST_Buffer(ST_Point(i % 7 * 30, i / 7 * 30), 16 + i % 5, 300) AS g FROM generate_series(0, 20) AS s(i);
+
+
+query
+SELECT ST_NumGeometries(u) AS parts, ST_NumInteriorRings(ST_GeometryN(u, 1)) AS holes, round(ST_Area(u)::numeric, 3) AS area, ST_IsValid(u) AS valid FROM (SELECT ST_Union(g) AS u FROM umc_circles) AS t;
+----
+parts	holes	area	valid
+1	12	18658.954	t
+
+
+# Small circles inside of the large ones change nothing, a circle inside of a
+# ring stays apart from it.
+query
+SELECT ST_NumGeometries(u) AS parts, round(ST_Area(u)::numeric, 3) AS area FROM (SELECT ST_Union(g) AS u FROM (SELECT g FROM umc_circles UNION ALL SELECT ST_Buffer(ST_Point(30, 30), 2 + i / 10.0, 200) FROM generate_series(1, 30) AS s(i) UNION ALL SELECT ST_Difference(ST_Buffer(ST_Point(500, 0), 90, 300), ST_Buffer(ST_Point(500, 0), 80, 300)) UNION ALL SELECT ST_Buffer(ST_Point(500, 0), 40, 300)) AS a) AS t;
+----
+parts	area
+3	29026.163
+
+
+statement ok
+DROP TABLE umc_circles;
+
+
+# Four triangles with the same box
+query
+SELECT ST_AsText(ST_Normalize(ST_Union(g))) AS square FROM (VALUES ('POLYGON((0 0, 2 0, 0 2, 0 0))'::geometry), ('POLYGON((0 0, 2 0, 2 2, 0 0))'), ('POLYGON((0 0, 2 2, 0 2, 0 0))'), ('POLYGON((2 0, 2 2, 0 2, 2 0))')) AS t (g);
+----
+square
+POLYGON((0 0,0 2,2 2,2 0,0 0))
+
+
+# A chain of 3,000 polygons without area leads to a row of squares.
+query
+SELECT ST_NumGeometries(u) AS parts, ST_Area(u) AS area FROM (SELECT ST_Union(g) AS u FROM (SELECT ('POLYGON((' || i || ' 0,' || i + 2 || ' 0,' || i || ' 0,' || i || ' 0))')::geometry AS g FROM generate_series(0, 2999) AS s(i) UNION ALL SELECT ST_MakeEnvelope(i, 0, i + 2, 2) FROM generate_series(3000, 3099) AS s(i)) AS a) AS t;
+----
+parts	area
+1	202
+
+
+# A buffer of 200 crosses, whose two lines have the same box
+query
+SELECT ST_NumGeometries(b) AS parts, round(ST_Area(b)::numeric, 3) AS area FROM (SELECT ST_Buffer(ST_Collect(ST_Translate('MULTILINESTRING((0 0, 4 4), (0 4, 4 0))'::geometry, i % 20 * 10, i / 20 * 10)), 1) AS b FROM generate_series(0, 199) AS s(i)) AS t;
+----
+parts	area
+200	4974.061
+
+
+query
+SELECT ST_AsText(ST_Union(ARRAY[NULL, 'POINT(1 1)'::geometry, NULL, 'POINT(2 2)'])) AS united, ST_Union(ARRAY[NULL, NULL]::geometry[]) IS NULL AS nothing;
+----
+united	nothing
+MULTIPOINT((1 1),(2 2))	t
+
+
+# A shape whose boundary crosses itself, among 60 overlapping ones
+statement error crosses itself|side location conflict
+SELECT ST_Area(ST_Union(g)) FROM (SELECT ST_MakeEnvelope(0, 0, 10 + i * 0.01, 10) AS g FROM generate_series(1, 60) s(i) UNION ALL SELECT 'POLYGON((5 5, 20 20, 20 5, 5 20, 5 5))'::geometry) AS u;

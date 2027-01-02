@@ -118,13 +118,15 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
   RewriteFilteredCountStar(window);
 
   const WrittenArguments written(window.GetArguments());
-  const auto found =
-    binder.FindFunctions(window.GetQualifiedName(), window.reference, written,
-                         window.GetQueryLocation());
+  auto found = binder.FindFunctions(window.GetQualifiedName(), window.reference,
+                                    written, window.GetQueryLocation());
   if (!found) {
     binder.GetLookup().GetFunctions({.name = window.GetQualifiedName(),
                                      .location = window.GetQueryLocation()},
                                     written);
+  }
+  if (found.aggregate_beside) {
+    found.function = found.aggregate_beside;
   }
   // Check for macros pretending to be aggregates
   if (!found.routines.empty()) {

@@ -956,6 +956,7 @@ CompressedMaterialization::GetCompressExpression(
     case LogicalTypeId::VARCHAR:
       return GetStringCompress(std::move(input), stats);
     case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY:
       return GetGeometryCompress(std::move(input), stats);
     case LogicalTypeId::VARIANT:
       return GetVariantCompress(std::move(input), stats);
@@ -1092,7 +1093,7 @@ CompressedMaterialization::GetStringCompress(std::unique_ptr<Expression> input,
 }
 
 bool CMHelper::GeometryIsAllPointXY(const BaseStatistics& stats) {
-  if (stats.GetType().id() != LogicalTypeId::GEOMETRY) {
+  if (!GeoType::IsGeo(stats.GetType())) {
     return false;
   }
   if (stats.GetStatsType() != StatisticsType::GEOMETRY_STATS) {
@@ -1271,7 +1272,7 @@ std::unique_ptr<Expression> CompressedMaterialization::GetDecompressExpression(
     return BindBuiltinScalarFunction(context, VariantComparatorFun::Name,
                                      std::move(arguments));
   }
-  if (type.id() == LogicalTypeId::GEOMETRY) {
+  if (GeoType::IsGeo(type)) {
     return GetGeometryDecompress(std::move(input), result_type, stats);
   }
   if (TypeIsIntegral(type.InternalType())) {
@@ -1291,7 +1292,7 @@ std::unique_ptr<Expression> CompressedMaterialization::GetDecompressExpression(
 std::unique_ptr<Expression> CompressedMaterialization::GetGeometryDecompress(
   std::unique_ptr<Expression> input, const LogicalType& result_type,
   const BaseStatistics& stats) {
-  D_ASSERT(result_type.id() == LogicalTypeId::GEOMETRY);
+  D_ASSERT(GeoType::IsGeo(result_type));
   return CallOf(CMGeometryPointDecompressFun::GetFunction(), result_type,
                 std::move(input));
 }

@@ -1,0 +1,35 @@
+show-column-names false
+
+# description: Test JSON casts of a GEOMETRY with a CRS
+
+statement ok
+CREATE MACRO wkt(shape) AS regexp_replace(regexp_replace(ST_AsText(shape), '(\w)\(', '\1 (', 'g'), ',(\S)', ', \1', 'g');
+
+onlyif duckdb
+query
+SELECT 'POINT(1 2)'::GEOMETRY::JSON;
+----
+"POINT (1 2)"
+
+skipif duckdb
+query
+SELECT 'POINT(1 2)'::GEOMETRY('OGC:CRS84')::JSON;
+----
+{"type":"Point","coordinates":[1,2]}
+
+skipif duckdb
+query
+SELECT json_valid('POINT(1 2)'::GEOMETRY('OGC:CRS84')::JSON);
+----
+t
+
+skipif duckdb
+query
+SELECT json_type('POINT(1 2)'::GEOMETRY('OGC:CRS84')::JSON);
+----
+OBJECT
+
+query
+SELECT wkt('"POINT(1 2)"'::JSON::GEOMETRY('OGC:CRS84'));
+----
+POINT (1 2)

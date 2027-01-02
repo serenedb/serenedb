@@ -157,6 +157,29 @@ TEST(SharedBudgetTest, LimitReductionReturnsTheShortfallAndKeepsTheOldLimit) {
   child.Free(10 * kKiB);
 }
 
+TEST(SharedBudgetTest, ALimitThatIsRefusedFailsNoOtherCharge) {
+  constexpr int kRounds = 200000;
+  SharedBudget budget{kMiB};
+  ASSERT_FALSE(budget.TryCharge(64 * kKiB));
+  std::jthread shrinks{[&] {
+    for (int round = 0; round != kRounds; ++round) {
+      EXPECT_NE(0, budget.TrySetLimit(kKiB));
+    }
+  }};
+  int refused = 0;
+  for (int round = 0; round != kRounds; ++round) {
+    if (budget.TryCharge(16 * kKiB)) {
+      ++refused;
+    } else {
+      budget.Free(16 * kKiB);
+    }
+  }
+  shrinks.join();
+  EXPECT_EQ(0, refused);
+  EXPECT_EQ(kMiB, budget.Limit());
+  budget.Free(64 * kKiB);
+}
+
 TEST(SharedBudgetTest, OverdrawPassesTheLimitUntilFreed) {
   SharedBudget budget{kMiB};
   budget.Overdraw(2 * kMiB);

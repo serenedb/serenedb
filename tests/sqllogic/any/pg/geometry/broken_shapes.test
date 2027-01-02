@@ -1,0 +1,404 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+onlyif postgres
+statement error
+SELECT ST_AsText('LINESTRING(1 1)'::geometry);
+----
+db error: ERROR: geometry requires more points
+HINT: "LINESTRING(1 1)" <-- parse error at position 16 within geometry
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText('LINESTRING(1 1)'::geometry);
+----
+db error: ERROR: Failed to parse geometry: A line needs at least 2 points at offset 10
+
+
+
+onlyif postgres
+statement error
+SELECT ST_AsText('POLYGON((0 0,1 0,1 1))'::geometry);
+----
+db error: ERROR: geometry requires more points
+HINT: "POLYGON((0 0,1 0,1 1))" <-- parse error at position 22 within geometry
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText('POLYGON((0 0,1 0,1 1))'::geometry);
+----
+db error: ERROR: Failed to parse geometry: A ring needs at least 4 points at offset 8
+
+
+
+onlyif postgres
+statement error
+SELECT ST_AsText('POLYGON((0 0,1 0,0 0))'::geometry);
+----
+db error: ERROR: geometry requires more points
+HINT: "POLYGON((0 0,1 0,0 0))" <-- parse error at position 22 within geometry
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText('POLYGON((0 0,1 0,0 0))'::geometry);
+----
+db error: ERROR: Failed to parse geometry: A ring needs at least 4 points at offset 8
+
+
+
+query
+SELECT ST_AsText('POLYGON((0 0,0 0,0 0,0 0))'::geometry);
+----
+st_astext
+POLYGON((0 0,0 0,0 0,0 0))
+
+
+onlyif postgres
+statement error
+SELECT ST_AsText('POLYGON((0 0,1 0,1 1,0 0),(0 0,1 1))'::geometry);
+----
+db error: ERROR: geometry requires more points
+HINT: "POLYGON((0 0,1 0,1 1,0 0),(0 0,1 1))" <-- parse error at position 36 within geometry
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText('POLYGON((0 0,1 0,1 1,0 0),(0 0,1 1))'::geometry);
+----
+db error: ERROR: Failed to parse geometry: A ring needs at least 4 points at offset 26
+
+
+
+query
+SELECT ST_AsText('POLYGON Z ((0 0 1,1 0 1,1 1 1,0 0 2))'::geometry);
+----
+st_astext
+POLYGON Z ((0 0 1,1 0 1,1 1 1,0 0 2))
+
+
+query
+SELECT ST_AsText('POLYGON M ((0 0 1,1 0 1,1 1 1,0 0 2))'::geometry);
+----
+st_astext
+POLYGON M ((0 0 1,1 0 1,1 1 1,0 0 2))
+
+
+onlyif postgres
+statement error
+SELECT ST_AsText('MULTILINESTRING((1 1),(2 2,3 3))'::geometry);
+----
+db error: ERROR: geometry requires more points
+HINT: "MULTILINESTRING((1 1)," <-- parse error at position 22 within geometry
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText('MULTILINESTRING((1 1),(2 2,3 3))'::geometry);
+----
+db error: ERROR: Failed to parse geometry: A line needs at least 2 points at offset 16
+
+
+
+onlyif postgres
+statement error
+SELECT ST_AsText('GEOMETRYCOLLECTION(LINESTRING(1 1))'::geometry);
+----
+db error: ERROR: geometry requires more points
+HINT: "GEOMETRYCOLLECTION(LINESTRING(1 1))" <-- parse error at position 35 within geometry
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText('GEOMETRYCOLLECTION(LINESTRING(1 1))'::geometry);
+----
+db error: ERROR: Failed to parse geometry: A line needs at least 2 points at offset 29
+
+
+
+onlyif postgres
+statement error
+SELECT ST_AsText('MULTIPOLYGON(((0 0,1 0,1 1)))'::geometry);
+----
+db error: ERROR: geometry requires more points
+HINT: "MULTIPOLYGON(((0 0,1 0,1 1))" <-- parse error at position 28 within geometry
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText('MULTIPOLYGON(((0 0,1 0,1 1)))'::geometry);
+----
+db error: ERROR: Failed to parse geometry: A ring needs at least 4 points at offset 14
+
+
+
+onlyif postgres
+statement error
+SELECT ST_AsText('\x010200000001000000000000000000F03F000000000000F03F'::bytea::geometry);
+----
+db error: ERROR: LineString must have at least two points
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText('\x010200000001000000000000000000F03F000000000000F03F'::bytea::geometry);
+----
+db error: ERROR: Invalid WKB: A line needs at least 2 points, starting at position 9
+
+
+
+onlyif postgres
+statement error
+SELECT ST_AsText(ST_GeomFromWKB('\x010200000001000000000000000000F03F000000000000F03F'::bytea));
+----
+db error: ERROR: LineString must have at least two points
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText(ST_GeomFromWKB('\x010200000001000000000000000000F03F000000000000F03F'::bytea));
+----
+db error: ERROR: Invalid WKB: A line needs at least 2 points, starting at position 9
+
+
+
+onlyif postgres
+statement error
+SELECT ST_AsText(ST_GeomFromEWKB('\x010200000001000000000000000000F03F000000000000F03F'::bytea));
+----
+db error: ERROR: LineString must have at least two points
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText(ST_GeomFromEWKB('\x010200000001000000000000000000F03F000000000000F03F'::bytea));
+----
+db error: ERROR: Invalid WKB: A line needs at least 2 points, starting at position 9
+
+
+
+query
+SELECT ST_AsText('010200000001000000000000000000F03F000000000000F03F'::geometry);
+----
+st_astext
+LINESTRING(1 1)
+
+
+onlyif postgres
+statement error
+SELECT ST_AsText(ST_GeomFromWKB(decode('01030000000100000003000000000000000000000000000000000000000000000000000000000000000000f03f000000000000f03f000000000000f03f', 'hex')));
+----
+db error: ERROR: Polygon must have at least four points in each ring
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText(ST_GeomFromWKB(decode('01030000000100000003000000000000000000000000000000000000000000000000000000000000000000f03f000000000000f03f000000000000f03f', 'hex')));
+----
+db error: ERROR: Invalid WKB: A ring needs at least 4 points, starting at position 13
+
+
+
+onlyif postgres
+statement error
+SELECT ST_AsText(ST_GeomFromWKB(decode('01030000000100000003000000000000000000000000000000000000000000000000000000000000000000f03f00000000000000000000000000000000', 'hex')));
+----
+db error: ERROR: Polygon must have at least four points in each ring
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText(ST_GeomFromWKB(decode('01030000000100000003000000000000000000000000000000000000000000000000000000000000000000f03f00000000000000000000000000000000', 'hex')));
+----
+db error: ERROR: Invalid WKB: A ring needs at least 4 points, starting at position 13
+
+
+
+onlyif postgres
+statement error
+SELECT ST_AsText('POLYGON((0 0,1 0,1 1,0 0),EMPTY)'::geometry);
+----
+db error: ERROR: parse error - invalid geometry
+HINT: "POLYGON((0 0,1 0,1 1,0 0),EMPTY)" <-- parse error at position 32 within geometry
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText('POLYGON((0 0,1 0,1 1,0 0),EMPTY)'::geometry);
+----
+db error: ERROR: Failed to parse geometry: Expected '(' but got 'E' at offset 26
+
+
+
+onlyif postgres
+statement error
+SELECT ST_AsText('POLYGON(EMPTY)'::geometry);
+----
+db error: ERROR: parse error - invalid geometry
+HINT: "POLYGON(EMPTY)" <-- parse error at position 14 within geometry
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText('POLYGON(EMPTY)'::geometry);
+----
+db error: ERROR: Failed to parse geometry: Expected '(' but got 'E' at offset 8
+
+
+
+query
+SELECT ST_AsText('MULTILINESTRING(EMPTY,(1 1,2 2))'::geometry);
+----
+st_astext
+MULTILINESTRING(EMPTY,(1 1,2 2))
+
+
+query
+SELECT ST_AsText('LINESTRING(1 1,NaN NaN)'::geometry);
+----
+st_astext
+LINESTRING(1 1,NaN NaN)
+
+
+query
+SELECT ST_AsText('POLYGON((NaN NaN,1 0,1 1,NaN NaN))'::geometry);
+----
+st_astext
+POLYGON((NaN NaN,1 0,1 1,NaN NaN))
+
+
+onlyif postgres
+statement error
+SELECT ST_AsText(ST_GeomFromText('LINESTRING(1 1)')), ST_AsText(ST_LineFromText('LINESTRING(1 1)'));
+----
+db error: ERROR: geometry requires more points
+HINT: "LINESTRING(1 1)" <-- parse error at position 16 within geometry
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText(ST_GeomFromText('LINESTRING(1 1)')), ST_AsText(ST_LineFromText('LINESTRING(1 1)'));
+----
+db error: ERROR: Failed to parse geometry: A line needs at least 2 points at offset 10
+
+
+
+onlyif postgres
+statement error
+SELECT ST_AsText(ST_MakePolygon('LINESTRING(0 0,1 0,1 1)'::geometry));
+----
+db error: ERROR: lwpoly_from_lwlines: shell must have at least 4 points
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText(ST_MakePolygon('LINESTRING(0 0,1 0,1 1)'::geometry));
+----
+db error: ERROR: ST_MakePolygon: the shell must have at least 4 points
+
+
+
+onlyif postgres
+statement error
+SELECT ST_AsText(ST_MakePolygon('LINESTRING(0 0,1 0,0 0)'::geometry));
+----
+db error: ERROR: lwpoly_from_lwlines: shell must have at least 4 points
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText(ST_MakePolygon('LINESTRING(0 0,1 0,0 0)'::geometry));
+----
+db error: ERROR: ST_MakePolygon: the shell must have at least 4 points
+
+
+
+query
+SELECT ST_AsText(ST_MakePolygon('LINESTRING Z (0 0 1,1 0 1,1 1 1,0 0 2)'::geometry));
+----
+st_astext
+POLYGON Z ((0 0 1,1 0 1,1 1 1,0 0 2))
+
+
+query
+SELECT ST_AsText(ST_MakeLine('POINT(1 1)'::geometry, 'POINT(1 1)'::geometry));
+----
+st_astext
+LINESTRING(1 1,1 1)
+
+
+query
+SELECT ST_AsText(ST_MakeLine(ARRAY['POINT(1 1)'::geometry]));
+----
+st_astext
+LINESTRING(1 1)
+
+
+onlyif postgres
+statement error
+SELECT ST_AsText(ST_RemovePoint('LINESTRING(1 1,2 2)'::geometry, 0));
+----
+db error: ERROR: Can't remove points from a single segment line
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText(ST_RemovePoint('LINESTRING(1 1,2 2)'::geometry, 0));
+----
+db error: ERROR: ST_RemovePoint: a line keeps at least 2 points
+
+
+
+onlyif postgres
+statement error
+SELECT ST_AsText('LINESTRING(1 1,2 2'::geometry);
+----
+db error: ERROR: parse error - invalid geometry
+HINT: "LINESTRING(1 1,2 2" <-- parse error at position 19 within geometry
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText('LINESTRING(1 1,2 2'::geometry);
+----
+db error: ERROR: Failed to parse geometry: Expected ')' but got end of input at offset 18
+
+
+
+onlyif postgres
+statement error
+SELECT ST_AsText('LINESTRING(1 1,2 x)'::geometry);
+----
+db error: ERROR: parse error - invalid geometry
+HINT: "LINESTRING(1 1,2 x)" <-- parse error at position 19 within geometry
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText('LINESTRING(1 1,2 x)'::geometry);
+----
+db error: ERROR: Failed to parse geometry: Expected number at offset 17

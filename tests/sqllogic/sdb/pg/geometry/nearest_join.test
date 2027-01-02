@@ -1,0 +1,434 @@
+# The nearest rows of one table for every row of another: whatever the query
+# looks like, the answers are those of a comparison of all pairs.
+
+statement ok
+CREATE TABLE people AS
+SELECT i AS id, i % 4 AS kind, ST_Point((hash(i) % 1000)::INT / 10.0 - 50, (hash(i + 7) % 1000)::INT / 10.0 - 50) AS geom
+FROM generate_series(1, 1500) AS s(i)
+
+
+statement ok
+CREATE TABLE shops AS
+SELECT i AS id, i % 4 AS kind, CASE WHEN i % 3 > 0 THEN 'shop ' || i END AS name,
+       CASE i % 3 WHEN 0 THEN ST_Point(x, y) WHEN 1 THEN ST_Buffer(ST_Point(x, y), 0.5, 4) ELSE ST_MakeLine(ST_Point(x, y), ST_Point(x + 1, y + 1)) END AS geom
+FROM (SELECT i, (hash(i * 3) % 100)::INT - 50 AS x, (hash(i * 5) % 100)::INT - 50 AS y FROM generate_series(1, 700) AS s(i))
+
+
+statement ok
+INSERT INTO people VALUES (2001, 1, NULL), (2002, NULL, 'POINT(0 0)'), (2003, 2, 'POINT EMPTY'), (2004, 3, 'LINESTRING(-60 0, 60 0)')
+
+
+statement ok
+INSERT INTO shops VALUES (1001, 1, 'nowhere', NULL), (1002, NULL, 'no kind', 'POINT(0 0)'), (1003, 2, 'empty', 'POINT EMPTY')
+
+
+query
+EXPLAIN SELECT p.id, n.id FROM people p, LATERAL (SELECT s.id FROM shops s ORDER BY s.geom <-> p.geom LIMIT 3) n
+----
+QUERY PLAN
+╭─ CTE ──────────────────────────────╮
+│ CTE Name: __correlated_rows_18     │
+│ Table Index: 18                    │
+│ Execution Mode: PIPELINE_DEPENDENT │
+│ ~105,731 rows                      │
+╰──────────────────┬─────────────────╯
+                   ├──────────────────────────────────────────╮
+╭─ IRESEARCH_SCAN ─┴─────────────────╮  ╭─ PROJECTION ────────┴────────────────────╮
+│ Table: people                      │  │ Projections: #1, #0                      │
+│ Projections: geom, id              │  │ ~105,731 rows                            │
+│ ~1,504 rows                        │  ╰─────────────────────┬────────────────────╯
+╰────────────────────────────────────╯  ╭─ HASH_JOIN ─────────┴────────────────────╮
+                                        │ Join Type: INNER                         │
+                                        │ Conditions:                              │
+                                        │ geom IS NOT DISTINCT FROM geom           │
+                                        │ ~105,731 rows                            │
+                                        ╰─────────────────────┬────────────────────╯
+                                                              ├──────────────────────────────────────────╮
+                                        ╭─ PROJECTION ────────┴────────────────────╮  ╭─ PROJECTION ─────┴─────────────────╮
+                                        │ Projections: #1, #0                      │  │ Projections: #0, #1,               │
+                                        │ ~528,656 rows                            │  │              CAST(#1 AS INTEGER)   │
+                                        ╰─────────────────────┬────────────────────╯  │ ~1,504 rows                        │
+                                        ╭─ PROJECTION ────────┴────────────────────╮  ╰──────────────────┬─────────────────╯
+                                        │ Projections: #0, #2                      │  ╭─ PROJECTION ─────┴─────────────────╮
+                                        │ ~528,656 rows                            │  │ Projections: #0,                   │
+                                        ╰─────────────────────┬────────────────────╯  │              CAST(#1 AS SMALLINT)  │
+                                        ╭─ UNNEST ────────────┴────────────────────╮  │ ~1,504 rows                        │
+                                        ╰─────────────────────┬────────────────────╯  ╰──────────────────┬─────────────────╯
+                                        ╭─ HASH_GROUP_BY ─────┴────────────────────╮  ╭─ CTE_SCAN ───────┴─────────────────╮
+                                        │ Groups: #0                               │  │ CTE Index: 18                      │
+                                        │ Aggregates:                              │  │ ~1,504 rows                        │
+                                        │ arg_min_nulls_last(#1, #2, #3)           │  ╰────────────────────────────────────╯
+                                        │ ~528,656 rows                            │
+                                        ╰─────────────────────┬────────────────────╯
+                                        ╭─ PROJECTION ────────┴────────────────────╮
+                                        │ Projections: geom, #[2.0], #1, 3         │
+                                        │ ~528,656 rows                            │
+                                        ╰─────────────────────┬────────────────────╯
+                                        ╭─ PROJECTION ────────┴────────────────────╮
+                                        │ Projections: id, geom <-> geom, geom     │
+                                        │ ~528,656 rows                            │
+                                        ╰─────────────────────┬────────────────────╯
+                                        ╭─ SPATIAL_JOIN ──────┴────────────────────╮
+                                        │ Join Type: INNER                         │
+                                        │ Conditions: nearest 3 by (geom <-> geom) │
+                                        │ ~2,256 rows                              │
+                                        ╰─────────────────────┬────────────────────╯
+                                                              ├─────────────────────────────────────╮
+                                        ╭─ HASH_GROUP_BY ─────┴────────────────────╮  ╭─ IRESEARCH_SCAN ──────────╮
+                                        │ Groups: #0                               │  │ Table: shops              │
+                                        │ ~752 rows                                │  │ Projections: id,          │
+                                        ╰─────────────────────┬────────────────────╯  │              geom (x, y)  │
+                                        ╭─ PROJECTION ────────┴────────────────────╮  │ ~703 rows                 │
+                                        │ Projections: #[0.0]                      │  ╰───────────────────────────╯
+                                        │ ~1,504 rows                              │
+                                        ╰─────────────────────┬────────────────────╯
+                                        ╭─ CTE_SCAN ──────────┴────────────────────╮
+                                        │ CTE Index: 18                            │
+                                        │ ~1,504 rows                              │
+                                        ╰──────────────────────────────────────────╯
+
+
+query
+EXPLAIN SELECT p.id, min(ST_Distance(p.geom, s.geom)) FROM people p, shops s GROUP BY p.id
+----
+QUERY PLAN
+╭─ PROJECTION ──────────────────────────╮
+│ Projections:                          │
+│ CAST(#0 AS INTEGER),                  │
+│ min(st_distance(geom, geom))          │
+│ ~1,504 rows                           │
+╰───────────────────┬───────────────────╯
+╭─ PERFECT_HASH_GROUP_BY ───────────────╮
+│ Groups: #0                            │
+│ Aggregates: min(#1)                   │
+│ ~1,504 rows                           │
+╰───────────────────┬───────────────────╯
+╭─ PROJECTION ──────┴───────────────────╮
+│ Projections: CAST(id AS SMALLINT),    │
+│              st_distance(geom, geom)  │
+│ ~1,504 rows                           │
+╰───────────────────┬───────────────────╯
+╭─ SPATIAL_JOIN ────┴───────────────────╮
+│ Join Type: INNER                      │
+│ Conditions:                           │
+│ nearest 1 by st_distance(geom, geom)  │
+│ ~1,504 rows                           │
+╰───────────────────┬───────────────────╯
+                    ├────────────────────────────────────╮
+╭─ IRESEARCH_SCAN ──┴───────────────────╮  ╭─ IRESEARCH_SCAN ─────────╮
+│ Table: people                         │  │ Table: shops             │
+│ Projections: id, geom (x, y)          │  │ Projections: geom (x, y) │
+│ ~1,504 rows                           │  │ ~703 rows                │
+╰───────────────────────────────────────╯  ╰──────────────────────────╯
+
+
+query
+EXPLAIN SELECT id, shop FROM (SELECT p.id, s.id AS shop, row_number() OVER (PARTITION BY p.id ORDER BY p.geom <-> s.geom, s.id) AS place FROM people p, shops s) WHERE place <= 2
+----
+QUERY PLAN
+╭─ PROJECTION ───────────────────────────────────────────────────────────────────────────────────╮
+│ Projections: #0, #2                                                                            │
+│ ~211,462 rows                                                                                  │
+╰────────────────────────────────────────────────┬───────────────────────────────────────────────╯
+╭─ FILTER ───────────────────────────────────────┴───────────────────────────────────────────────╮
+│ Expression: place <= 2                                                                         │
+│ ~211,462 rows                                                                                  │
+╰────────────────────────────────────────────────┬───────────────────────────────────────────────╯
+╭─ WINDOW ───────────────────────────────────────┴───────────────────────────────────────────────╮
+│ Projections:                                                                                   │
+│ row_number() OVER (PARTITION BY id ORDER BY (geom <-> geom) ASC NULLS LAST, id ASC NULLS LAST) │
+│ ~1,057,312 rows                                                                                │
+╰────────────────────────────────────────────────┬───────────────────────────────────────────────╯
+╭─ SPATIAL_JOIN ─────────────────────────────────┴───────────────────────────────────────────────╮
+│ Join Type: INNER                                                                               │
+│ Conditions: nearest 2 by (geom <-> geom)                                                       │
+│ ~3,008 rows                                                                                    │
+╰────────────────────────────────────────────────┬───────────────────────────────────────────────╯
+                                                 ├────────────────────────────────────────────────────────────────╮
+╭─ IRESEARCH_SCAN ───────────────────────────────┴───────────────────────────────────────────────╮  ╭─ IRESEARCH_SCAN ──────────╮
+│ Table: people                                                                                  │  │ Table: shops              │
+│ Projections: id, geom (x, y)                                                                   │  │ Projections: id,          │
+│ ~1,504 rows                                                                                    │  │              geom (x, y)  │
+╰────────────────────────────────────────────────────────────────────────────────────────────────╯  │ ~703 rows                 │
+                                                                                                    ╰───────────────────────────╯
+
+
+statement ok
+CREATE TABLE distances AS
+SELECT *, min(number) OVER (PARTITION BY person, distance) AS place
+FROM (SELECT p.id AS person, s.id AS shop, s.name, ST_Distance(p.geom, s.geom) AS distance,
+             row_number() OVER (PARTITION BY p.id ORDER BY ST_Distance(p.geom, s.geom), s.id) AS number
+      FROM people p, shops s WHERE p.id + s.id > 0)
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT person) AS people, count(*) FILTER (WHERE place <= 3) AS near FROM distances
+----
+rows	people	near
+1057312	1504	5962
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE n.distance IS DISTINCT FROM d.distance) AS wrong
+FROM people p, LATERAL (SELECT s.id, s.geom <-> p.geom AS distance, row_number() OVER (ORDER BY s.geom <-> p.geom) AS number FROM shops s ORDER BY s.geom <-> p.geom LIMIT 3) n
+JOIN distances d ON d.person = p.id AND d.number = n.number
+----
+rows	wrong
+4512	0
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE n.id <> d.shop) AS wrong
+FROM (SELECT p.id AS person, n.* FROM people p, LATERAL (SELECT s.id, row_number() OVER (ORDER BY s.geom <-> p.geom, s.id) AS number FROM shops s ORDER BY s.geom <-> p.geom, s.id LIMIT 5) n) n
+JOIN distances d USING (person, number)
+----
+rows	wrong
+7520	0
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE m.distance IS DISTINCT FROM d.distance) AS wrong
+FROM (SELECT p.id AS person, min(ST_Distance(p.geom, s.geom)) AS distance FROM people p, shops s GROUP BY p.id) m
+JOIN distances d USING (person) WHERE d.number = 1
+----
+rows	wrong
+1504	0
+
+
+query
+SELECT count(*) AS rows, sum(place) AS places, (SELECT count(*) FROM distances WHERE place <= 4) AS right_rows, (SELECT sum(place) FROM distances WHERE place <= 4) AS right_places
+FROM (SELECT p.id, rank() OVER (PARTITION BY p.id ORDER BY ST_Distance(p.geom, s.geom)) AS place FROM people p, shops s) WHERE place <= 4
+----
+rows	places	right_rows	right_places
+7456	16458	7456	16458
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE n.id <> d.shop) AS wrong
+FROM (SELECT DISTINCT ON (p.id) p.id AS person, s.id FROM people p, shops s ORDER BY p.id, p.geom <-> s.geom, s.id) n
+JOIN distances d USING (person) WHERE d.number = 1
+----
+rows	wrong
+1504	0
+
+
+# Rows whose name is NULL aren't an answer of arg_min, groups of only such rows are.
+
+query
+SELECT count(*) AS rows, count(name) AS names, count(*) FILTER (WHERE d.distance IS DISTINCT FROM right_distance) AS wrong
+FROM (SELECT p.id AS person, arg_min(s.name, ST_Distance(p.geom, s.geom)) AS name FROM people p, shops s GROUP BY p.id) n
+LEFT JOIN distances d USING (person, name)
+LEFT JOIN (SELECT person, min(distance) AS right_distance FROM distances WHERE name IS NOT NULL GROUP BY person) r USING (person)
+----
+rows	names	wrong
+1504	1502	0
+
+
+query
+SELECT count(*) AS rows, count(name) AS names FROM (SELECT p.id, arg_min(s.name, p.geom <-> s.geom) AS name FROM people p JOIN shops s ON s.id % 3 = 0 AND s.id < 1000 GROUP BY p.id)
+----
+rows	names
+1504	0
+
+
+# More conditions: on both tables, on one of them, a distance.
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE n.distance <> r.distance) AS wrong
+FROM (SELECT p.id AS person, n.distance FROM people p, LATERAL (SELECT ST_Distance(p.geom, s.geom) AS distance FROM shops s WHERE s.kind < p.kind AND s.id % 5 = 1 ORDER BY ST_Distance(p.geom, s.geom) LIMIT 1) n) n
+JOIN (SELECT p.id AS person, min(d.distance) AS distance FROM distances d JOIN people p ON p.id = d.person JOIN shops s ON s.id = d.shop WHERE s.kind < p.kind AND s.id % 5 = 1 GROUP BY p.id) r USING (person)
+----
+rows	wrong
+1128	0
+
+
+query
+SELECT count(*) AS rows, count(shop) AS shops, count(*) FILTER (WHERE shop IS DISTINCT FROM right_shop) AS wrong
+FROM (SELECT p.id AS person, n.id AS shop FROM people p LEFT JOIN LATERAL (SELECT s.id FROM shops s WHERE ST_DWithin(s.geom, p.geom, 1) ORDER BY s.geom <-> p.geom, s.id LIMIT 1) n ON true) n
+LEFT JOIN (SELECT person, shop AS right_shop FROM distances WHERE number = 1 AND distance <= 1) r USING (person)
+----
+rows	shops	wrong
+1504	485	0
+
+
+# Rows without a distance come last, and only when there aren't enough others.
+
+query
+SELECT count(*) AS rows, count(distance) AS distances
+FROM (SELECT * FROM people WHERE id > 1400) p, LATERAL (SELECT s.geom <-> p.geom AS distance FROM (SELECT * FROM shops WHERE id IN (1, 2, 1001, 1003)) s ORDER BY s.geom <-> p.geom LIMIT 3) n
+----
+rows	distances
+312	204
+
+
+query
+SELECT p.id, count(*) AS rows, count(n.distance) AS distances
+FROM people p, LATERAL (SELECT s.geom <-> p.geom AS distance FROM shops s ORDER BY s.geom <-> p.geom LIMIT 5) n
+WHERE p.id > 2000 GROUP BY p.id ORDER BY p.id
+----
+id	rows	distances
+2001	5	0
+2002	5	5
+2003	5	0
+2004	5	5
+
+
+query
+SELECT count(*) AS rows, count(shop) AS shops FROM people p LEFT JOIN LATERAL (SELECT s.id AS shop FROM (SELECT * FROM shops WHERE false) s ORDER BY s.geom <-> p.geom LIMIT 2) n ON true
+----
+rows	shops
+1504	0
+
+
+# Geographies measure in meters, on the spheroid or the sphere.
+
+statement ok
+CREATE TABLE far_distances AS
+SELECT p.id AS person, s.id AS shop, ST_Distance(p.geom::GEOGRAPHY, s.geom::GEOGRAPHY) AS distance, ST_Distance(p.geom::GEOGRAPHY, s.geom::GEOGRAPHY, false) AS on_sphere
+FROM people p, shops s WHERE p.id < 200 AND s.id % 3 = 0 AND p.id + s.id > 0
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE n.distance <> r.distance) AS wrong
+FROM (SELECT p.id AS person, n.* FROM people p, LATERAL (SELECT ST_Distance(p.geom::GEOGRAPHY, s.geom::GEOGRAPHY) AS distance, row_number() OVER (ORDER BY ST_Distance(p.geom::GEOGRAPHY, s.geom::GEOGRAPHY)) AS number FROM shops s WHERE s.id % 3 = 0 ORDER BY 1 LIMIT 4) n WHERE p.id < 200) n
+JOIN (SELECT person, distance, row_number() OVER (PARTITION BY person ORDER BY distance) AS number FROM far_distances) r USING (person, number)
+----
+rows	wrong
+796	0
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE n.distance <> r.distance) AS wrong
+FROM (SELECT p.id AS person, min(ST_Distance(p.geom::GEOGRAPHY, s.geom::GEOGRAPHY, false)) AS distance FROM people p, shops s WHERE p.id < 200 AND s.id % 3 = 0 GROUP BY p.id) n
+JOIN (SELECT person, min(on_sphere) AS distance FROM far_distances GROUP BY person) r USING (person)
+----
+rows	wrong
+199	0
+
+
+# How many of the nearest are asked for may be a column, or no whole number, and other conditions may come on top.
+
+query
+SELECT 'a column' AS asked, count(*) AS rows, sum(place) AS places, (SELECT ROW(count(*), sum(number)) FROM distances JOIN people ON person = id WHERE number <= kind) AS right_answer
+FROM (SELECT p.kind, row_number() OVER (PARTITION BY p.id ORDER BY p.geom <-> s.geom, s.id) AS place FROM people p, shops s) q WHERE place <= kind
+UNION ALL SELECT 'two and a half', count(*), sum(place), (SELECT ROW(count(*), sum(number)) FROM distances WHERE number <= 2.5)
+FROM (SELECT row_number() OVER (PARTITION BY p.id ORDER BY p.geom <-> s.geom, s.id) AS place FROM people p, shops s) q WHERE place <= 2.5
+UNION ALL SELECT 'a distance too', count(*), sum(place), (SELECT ROW(count(*), sum(number)) FROM distances WHERE number <= 3 AND distance > 1 AND distance <= 2)
+FROM (SELECT p.geom <-> s.geom AS distance, row_number() OVER (PARTITION BY p.id ORDER BY p.geom <-> s.geom, s.id) AS place FROM people p, shops s) q WHERE place <= 3 AND distance > 1 AND distance <= 2
+UNION ALL SELECT 'all but the nearest', count(*), sum(place), (SELECT ROW(count(*), sum(number)) FROM distances WHERE number > 700 AND person % 10 = 1)
+FROM (SELECT row_number() OVER (PARTITION BY p.id ORDER BY p.geom <-> s.geom, s.id) AS place FROM people p, shops s WHERE p.id % 10 = 1) q WHERE place > 700 ORDER BY 1
+----
+asked	rows	places	right_answer
+a column	2256	3760	(2256,3760)
+a distance too	1153	1925	(1153,1925)
+all but the nearest	453	318006	(453,318006)
+two and a half	3008	4512	(3008,4512)
+
+
+query
+SELECT count(*) AS rows, sum(place) AS places, (SELECT ROW(count(*), sum(number)) FROM distances WHERE number <= 3 AND distance <= 2) AS right_answer
+FROM (SELECT p.geom <-> s.geom AS distance, row_number() OVER (PARTITION BY p.id ORDER BY p.geom <-> s.geom, s.id) AS place FROM people p, shops s) q WHERE place <= 3 AND distance <= 2
+----
+rows	places	right_answer
+1713	2568	(1713,2568)
+
+
+# Another window function needs all rows, and shapes of one table are no pairs of both.
+
+query
+SELECT count(*) AS rows, sum(place) AS places, min(shops) AS fewest, max(shops) AS most
+FROM (SELECT count(*) OVER (PARTITION BY p.id) AS shops, row_number() OVER (PARTITION BY p.id ORDER BY p.geom <-> s.geom, s.id) AS place FROM people p, shops s WHERE p.id % 10 = 1) q WHERE place <= 3
+----
+rows	places	fewest	most
+453	906	703	703
+
+
+query
+SELECT count(*) AS rows, min(shop) AS first, max(shop) AS last
+FROM (SELECT s.id AS shop, row_number() OVER (PARTITION BY p.id ORDER BY s.geom <-> ST_Translate(s.geom, s.id, 0), s.id) AS place FROM (SELECT * FROM people WHERE id < 100) p, shops s) q WHERE place <= 2
+----
+rows	first	last
+198	1	2
+
+
+query
+SELECT count(*) AS people, sum(len(shops)) AS shops, (SELECT count(*) FROM distances JOIN people ON person = id WHERE number <= coalesce(kind, 0) + 1 AND distance IS NOT NULL) AS right_answer
+FROM (SELECT p.id, arg_min(s.id, p.geom <-> s.geom, coalesce(p.kind, 0) + 1) AS shops FROM people p, shops s GROUP BY p.id, p.kind) q
+----
+people	shops	right_answer
+1504	3755	3755
+
+
+# A parameter among the groups is one value for all of them.
+
+statement ok
+PREPARE nearest_named (TEXT) AS SELECT name, count(*) AS people, abs(sum(distance) - (SELECT sum(distance) FROM distances WHERE number = 1)) < 1e-6 AS right_distances FROM (SELECT p.id, $1 AS name, min(p.geom <-> s.geom) AS distance FROM people p, shops s GROUP BY p.id, 2) q GROUP BY name
+
+
+query
+EXECUTE nearest_named('all')
+----
+name	people	right_distances
+all	1504	t
+
+
+statement ok
+DEALLOCATE nearest_named
+
+
+statement ok
+PREPARE nearest_two (TEXT) AS SELECT count(*) AS rows, sum(place) AS places FROM (SELECT row_number() OVER (PARTITION BY p.id, $1 ORDER BY p.geom <-> s.geom, s.id) AS place FROM people p, shops s) q WHERE place <= 2
+
+
+query
+EXECUTE nearest_two('all')
+----
+rows	places
+3008	4512
+
+
+statement ok
+DEALLOCATE nearest_two
+
+
+# Whether a row measures on the spheroid may depend on the row.
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE n.distance <> r.distance) AS wrong
+FROM (SELECT p.id AS person, min(ST_Distance(p.geom::GEOGRAPHY, s.geom::GEOGRAPHY, p.kind = 1)) AS distance FROM people p, shops s WHERE p.id < 200 AND s.id % 3 = 0 GROUP BY p.id) n
+JOIN (SELECT person, min(CASE WHEN kind = 1 THEN distance ELSE on_sphere END) AS distance FROM far_distances JOIN people ON person = id GROUP BY person) r USING (person)
+----
+rows	wrong
+199	0
+
+
+# How many rows ask is only an estimate, and comparing all pairs has no bound.
+
+query
+EXPLAIN (FORMAT compact) SELECT p.id, n.id FROM (SELECT * FROM people WHERE id % 97 = 5) p, LATERAL (SELECT s.id FROM shops s ORDER BY s.geom <-> p.geom LIMIT 1) n
+----
+QUERY PLAN
+CTE (est=140) CTE Name: __correlated_rows_24; Table Index: 24; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=1) Table: people; Projections: id, geom; Column Filter: ((id % 97) = 5)
+  PROJECTION (est=140) Projections: #1, #0
+    HASH_JOIN (est=140) Join Type: INNER; Conditions: geom IS NOT DISTINCT FROM geom
+      PROJECTION (est=703) Projections: #1, #0
+        HASH_GROUP_BY (est=703) Groups: #0; Aggregates: arg_min_nulls_last(#1, #2)
+          PROJECTION (est=703) Projections: geom, #[8.0], #1
+            PROJECTION (est=703) Projections: id, (geom <-> geom), geom
+              SPATIAL_JOIN (est=0) Join Type: INNER; Conditions: nearest 1 by (geom <-> geom)
+                HASH_GROUP_BY (est=0) Groups: #0
+                  PROJECTION (est=1) Projections: #[1.2]
+                    CTE_SCAN (est=1) CTE Index: 24
+                IRESEARCH_SCAN (est=703) Table: shops; Projections: id, geom (x, y)
+      PROJECTION (est=1) Projections: #0, #1, CAST(#0 AS INTEGER)
+        PROJECTION (est=1) Projections: CAST(#0 AS SMALLINT), #1
+          CTE_SCAN (est=1) CTE Index: 24
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE d <> (SELECT min(ST_Distance(p.geom, s.geom)) FROM shops s)) AS wrong
+FROM (SELECT p.geom, n.d FROM (SELECT * FROM people WHERE id % 97 = 5) p, LATERAL (SELECT s.geom <-> p.geom AS d FROM shops s ORDER BY d LIMIT 1) n) p
+----
+rows	wrong
+16	0

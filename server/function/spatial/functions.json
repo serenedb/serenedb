@@ -1,67 +1,2519 @@
 [
   {
     "name": "st_geomfromwkb",
-    "parameters": "wkb",
-    "description": "Creates a geometry from Well-Known Binary (WKB) representation",
-    "example": "ST_GeomFromWKB(X'01010000000000000000000000000000000000000000000000')",
+    "description": "Creates a geometry from its Well-Known Binary (WKB) form, in the coordinate reference system with the given number",
+    "example": "ST_GeomFromWKB('\\x0101000000000000000000F03F0000000000000040'::BYTEA)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set",
+    "aliases": ["st_wkbtosql"]
+  },
+  {
+    "name": "st_geomfromewkb",
+    "description": "Creates a geometry from its extended Well-Known Binary (EWKB) form, in the coordinate reference system the constant names",
+    "example": "ST_GeomFromEWKB('\\x0101000020E6100000000000000000F03F0000000000000040'::BYTEA)",
     "categories": ["geometry"],
     "type": "scalar_function"
   },
   {
-    "name": "st_aswkb",
-    "parameters": "geom",
-    "description": "Returns the Well-Known Binary (WKB) representation of the geometry",
-    "example": "st_aswkb(ST_GeomFromWKB(X'01010000000000000000000000000000000000000000000000000'))",
+    "name": "st_pointfromwkb",
+    "description": "Creates a point from its WKB form, or returns NULL when it is another shape",
+    "example": "ST_PointFromWKB(ST_AsBinary('POINT(1 2)'::GEOMETRY))",
     "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_linefromwkb",
+    "description": "Creates a line from its WKB form, or returns NULL when it is another shape",
+    "example": "ST_LineFromWKB(ST_AsBinary('LINESTRING(0 0, 1 1)'::GEOMETRY))",
+    "categories": ["geometry"],
+    "type": "scalar_function_set",
+    "aliases": ["st_linestringfromwkb"]
+  },
+  {
+    "name": "st_polygonfromwkb",
+    "description": "Creates a polygon from its WKB form, or returns NULL when it is another shape",
+    "example": "ST_PolygonFromWKB(ST_AsBinary('POLYGON((0 0, 0 1, 1 1, 0 0))'::GEOMETRY))",
+    "categories": ["geometry"],
+    "type": "scalar_function_set",
+    "aliases": ["st_polyfromwkb"]
+  },
+  {
+    "name": "st_mpointfromwkb",
+    "description": "Creates a multipoint from its WKB form, or returns NULL when it is another shape",
+    "example": "ST_MPointFromWKB(ST_AsBinary('MULTIPOINT(0 0, 1 1)'::GEOMETRY))",
+    "categories": ["geometry"],
+    "type": "scalar_function_set",
+    "aliases": ["st_multipointfromwkb"]
+  },
+  {
+    "name": "st_mlinefromwkb",
+    "description": "Creates a multilinestring from its WKB form, or returns NULL when it is another shape",
+    "example": "ST_MLineFromWKB(ST_AsBinary('MULTILINESTRING((0 0, 1 1))'::GEOMETRY))",
+    "categories": ["geometry"],
+    "type": "scalar_function_set",
+    "aliases": ["st_multilinefromwkb"]
+  },
+  {
+    "name": "st_mpolyfromwkb",
+    "description": "Creates a multipolygon from its WKB form, or returns NULL when it is another shape",
+    "example": "ST_MPolyFromWKB(ST_AsBinary('MULTIPOLYGON(((0 0, 0 1, 1 1, 0 0)))'::GEOMETRY))",
+    "categories": ["geometry"],
+    "type": "scalar_function_set",
+    "aliases": ["st_multipolyfromwkb"]
+  },
+  {
+    "name": "st_geomcollfromwkb",
+    "description": "Creates a collection from its WKB form, or returns NULL when it is another shape",
+    "example": "ST_GeomCollFromWKB(ST_AsBinary('GEOMETRYCOLLECTION(POINT(1 2))'::GEOMETRY))",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_asewkb",
+    "description": "Returns the extended Well-Known Binary (EWKB) form of a shape, with its SRID, in the byte order `NDR` (little-endian) or `XDR` (big-endian)",
+    "example": "ST_AsEWKB('SRID=4326;POINT(1 2)'::GEOMETRY)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_ashexewkb",
+    "description": "Returns the extended Well-Known Binary (EWKB) form of a shape as hexadecimal text",
+    "example": "ST_AsHEXEWKB('POINT(1 2)'::GEOMETRY)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_srid",
+    "description": "Returns the number of the coordinate reference system of a shape, or 0 when it has none",
+    "example": "ST_SRID('SRID=4326;POINT(1 2)'::GEOMETRY)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_setsrid",
+    "description": "Sets the coordinate reference system of a shape by its number, without changing the coordinates",
+    "example": "ST_SetSRID('POINT(1 2)'::GEOMETRY, 4326)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_geogfromwkb",
+    "description": "Creates a geography from Well-Known Binary (WKB) representation",
+    "example": "ST_GeogFromWKB(X'01010000000000000000000000000000000000000000000000')",
+    "categories": ["geography"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_geogfromtext",
+    "description": "Creates a geography from Well-Known Text (WKT) representation",
+    "example": "ST_GeogFromText('POINT(13.4 52.5)')",
+    "categories": ["geography"],
     "type": "scalar_function",
+    "aliases": ["st_geographyfromtext"]
+  },
+  {
+    "name": "st_aswkb",
+    "description": "Returns the Well-Known Binary (WKB) form of a shape, in the byte order `NDR` (little-endian) or `XDR` (big-endian)",
+    "example": "ST_AsBinary('POINT(1 2)'::GEOMETRY)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set",
     "aliases": ["st_asbinary"]
   },
   {
     "name": "st_astext",
-    "parameters": "geom",
-    "description": "Returns the Well-Known Text (WKT) representation of the geometry",
-    "example": "ST_AsText(ST_GeomFromWKB(X'01010000000000000000000000000000000000000000000000'))",
-    "categories": ["geometry"],
-    "type": "scalar_function",
+    "description": "Returns the Well-Known Text (WKT) form of a shape, with at most 15 or the given number of digits after the decimal point",
+    "example": "ST_AsText('POINT(1.23456 2)'::GEOMETRY, 2)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set",
     "aliases": ["st_aswkt"]
   },
   {
+    "name": "st_asewkt",
+    "description": "Returns the extended Well-Known Text (EWKT) form of a shape, with its SRID",
+    "example": "ST_AsEWKT('SRID=4326;POINT(1 2)'::GEOMETRY)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_geomfromtext",
+    "description": "Creates a geometry from its Well-Known Text (WKT) form, in the coordinate reference system with the given number",
+    "example": "ST_GeomFromText('POINT(1 2)', 4326)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set",
+    "aliases": ["st_geometryfromtext", "st_wkttosql"]
+  },
+  {
+    "name": "st_geomfromewkt",
+    "description": "Creates a geometry from its extended Well-Known Text (EWKT) form, in the coordinate reference system the constant names",
+    "example": "ST_GeomFromEWKT('SRID=4326;POINT(1 2)')",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_pointfromtext",
+    "description": "Creates a point from its WKT form, or returns NULL when it is another shape",
+    "example": "ST_PointFromText('POINT(1 2)')",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_linefromtext",
+    "description": "Creates a line from its WKT form, or returns NULL when it is another shape",
+    "example": "ST_LineFromText('LINESTRING(0 0, 1 1)')",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_polygonfromtext",
+    "description": "Creates a polygon from its WKT form, or returns NULL when it is another shape",
+    "example": "ST_PolygonFromText('POLYGON((0 0, 0 1, 1 1, 0 0))')",
+    "categories": ["geometry"],
+    "type": "scalar_function_set",
+    "aliases": ["st_polyfromtext"]
+  },
+  {
+    "name": "st_mpointfromtext",
+    "description": "Creates a multipoint from its WKT form, or returns NULL when it is another shape",
+    "example": "ST_MPointFromText('MULTIPOINT(0 0, 1 1)')",
+    "categories": ["geometry"],
+    "type": "scalar_function_set",
+    "aliases": ["st_multipointfromtext"]
+  },
+  {
+    "name": "st_mlinefromtext",
+    "description": "Creates a multilinestring from its WKT form, or returns NULL when it is another shape",
+    "example": "ST_MLineFromText('MULTILINESTRING((0 0, 1 1))')",
+    "categories": ["geometry"],
+    "type": "scalar_function_set",
+    "aliases": ["st_multilinestringfromtext"]
+  },
+  {
+    "name": "st_mpolyfromtext",
+    "description": "Creates a multipolygon from its WKT form, or returns NULL when it is another shape",
+    "example": "ST_MPolyFromText('MULTIPOLYGON(((0 0, 0 1, 1 1, 0 0)))')",
+    "categories": ["geometry"],
+    "type": "scalar_function_set",
+    "aliases": ["st_multipolygonfromtext"]
+  },
+  {
+    "name": "st_geomcollfromtext",
+    "description": "Creates a collection from its WKT form, or returns NULL when it is another shape",
+    "example": "ST_GeomCollFromText('GEOMETRYCOLLECTION(POINT(1 2))')",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_assvg",
+    "description": "Returns a shape as SVG path data, or as `cx` and `cy` attributes for points, with absolute or, when `rel` is 1, relative moves",
+    "example": "ST_AsSVG('LINESTRING(0 0, 1 1)'::GEOMETRY)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_aslatlontext",
+    "description": "Returns a point with longitude and latitude in degrees, minutes and seconds, in a format of D, M, S and C, the side of the world",
+    "example": "ST_AsLatLonText('POINT(13.4 52.5)'::GEOMETRY, 'D M S.SS C')",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_asencodedpolyline",
+    "description": "Returns a line with longitudes and latitudes as an encoded polyline, with 5 or the given number of decimals",
+    "example": "ST_AsEncodedPolyline('LINESTRING(-120.2 38.5, -120.95 40.7)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_linefromencodedpolyline",
+    "description": "Creates a line from an encoded polyline",
+    "example": "ST_LineFromEncodedPolyline('_p~iF~ps|U_ulLnnqC')",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_geohash",
+    "description": "Returns the GeoHash of a point with longitude and latitude, or the one of the smallest cell with the whole shape",
+    "example": "ST_GeoHash('POINT(13.4 52.5)'::GEOMETRY, 8)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_geomfromgeohash",
+    "description": "Returns the cell of a GeoHash, or of its first characters, as a polygon",
+    "example": "ST_GeomFromGeoHash('u33d8')",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_pointfromgeohash",
+    "description": "Returns the centre of the cell of a GeoHash, or of its first characters",
+    "example": "ST_PointFromGeoHash('u33d8')",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_box2dfromgeohash",
+    "struct": "StBox2dfromgeohashFun",
+    "description": "Returns the cell of a GeoHash, or of its first characters, as a box",
+    "example": "ST_Box2dFromGeoHash('u33d8')",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_quadkey",
+    "description": "Returns the [quadkey](https://learn.microsoft.com/en-us/bingmaps/articles/bing-maps-tile-system) of the web map tile with a point, on a level from 1 to 23",
+    "example": "ST_QuadKey(11.08, 49.45, 10)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_hilbert",
+    "description": "Returns where a point, or the centre of a shape, lies on a Hilbert curve through the bounds: rows sorted by it lie close to their neighbours",
+    "example": "ST_Hilbert('POINT(1 2)'::GEOMETRY, 'BOX(0 0,10 10)'::BOX2D)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_tileenvelope",
+    "description": "Returns the area of a web map tile, in Web Mercator (SRID 3857) or as a part of the given bounds, wider by a margin in parts of a tile",
+    "example": "ST_TileEnvelope(2, 1, 1, margin => 0.1)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "sdb_dump",
+    "description": "Returns the members of a geometry with their paths as a list; `ST_Dump` returns them as rows",
+    "example": "sdb_dump('MULTIPOINT(0 0, 1 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "sdb_dump_points",
+    "description": "Returns the points of a geometry with their paths as a list; `ST_DumpPoints` returns them as rows",
+    "example": "sdb_dump_points('LINESTRING(0 0, 1 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "sdb_dump_segments",
+    "description": "Returns the segments of a geometry with their paths as a list; `ST_DumpSegments` returns them as rows",
+    "example": "sdb_dump_segments('LINESTRING(0 0, 1 1, 2 2)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "sdb_dump_rings",
+    "description": "Returns the rings of a polygon with their numbers as a list of polygons; `ST_DumpRings` returns them as rows",
+    "example": "sdb_dump_rings('POLYGON((0 0, 0 1, 1 1, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_centroid",
+    "description": "Returns the centre of mass of the areas of a shape, or of its lines or points when it has no area",
+    "example": "ST_Centroid('POLYGON((0 0, 0 4, 4 4, 4 0, 0 0))'::GEOMETRY)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_normalize",
+    "description": "Returns a geometry with its rings, points and members in one fixed order, so that equal shapes become the same value",
+    "example": "ST_Normalize('POLYGON((1 1, 0 1, 0 0, 1 0, 1 1))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_collectionhomogenize",
+    "description": "Returns the simplest form of a collection: members of one type become one of the MULTI types, and a single one stands alone",
+    "example": "ST_CollectionHomogenize('GEOMETRYCOLLECTION(POINT(0 0), POINT(1 1))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_boundary",
+    "description": "Returns the boundary of a geometry: the ends of its lines or the rings of its polygons",
+    "example": "ST_Boundary('POLYGON((0 0, 0 1, 1 1, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_orderingequals",
+    "description": "Returns true if two geometries have the same type and the same points in the same order",
+    "example": "ST_OrderingEquals('LINESTRING(0 0, 1 1)'::GEOMETRY, 'LINESTRING(1 1, 0 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "box2d",
+    "struct": "Box2dFun",
+    "description": "Returns the smallest box around a geometry, or NULL when it is empty",
+    "example": "Box2D('LINESTRING(0 3, 4 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "box3d",
+    "struct": "Box3dFun",
+    "description": "Returns the smallest box in space around a geometry, with a Z of 0 when it has none, or NULL when it is empty",
+    "example": "Box3D('LINESTRING Z (0 3 1, 4 1 2)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_xmin",
+    "description": "Returns the smallest X of a geometry or box",
+    "example": "ST_XMin('LINESTRING(0 3, 4 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_xmax",
+    "description": "Returns the largest X of a geometry or box",
+    "example": "ST_XMax('LINESTRING(0 3, 4 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_ymin",
+    "description": "Returns the smallest Y of a geometry or box",
+    "example": "ST_YMin('LINESTRING(0 3, 4 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_ymax",
+    "description": "Returns the largest Y of a geometry or box",
+    "example": "ST_YMax('LINESTRING(0 3, 4 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_zmin",
+    "description": "Returns the smallest Z of a geometry or box: 0 for a geometry without Z, NULL for an empty one",
+    "example": "ST_ZMin('LINESTRING Z (0 3 1, 4 1 2)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_zmax",
+    "description": "Returns the largest Z of a geometry or box: 0 for a geometry without Z, NULL for an empty one",
+    "example": "ST_ZMax('LINESTRING Z (0 3 1, 4 1 2)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_mmin",
+    "description": "Returns the smallest M of a geometry, or NULL when it has none",
+    "example": "ST_MMin('LINESTRING M (0 3 1, 4 1 2)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_mmax",
+    "description": "Returns the largest M of a geometry, or NULL when it has none",
+    "example": "ST_MMax('LINESTRING M (0 3 1, 4 1 2)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_makebox2d",
+    "struct": "StMakebox2dFun",
+    "description": "Creates a box from two points, its corners",
+    "example": "ST_MakeBox2D('POINT(0 0)'::GEOMETRY, 'POINT(4 2)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_3dmakebox",
+    "struct": "St3dmakeboxFun",
+    "description": "Creates a box in space from two points, its corners",
+    "example": "ST_3DMakeBox('POINT Z (0 0 0)'::GEOMETRY, 'POINT Z (4 2 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_expand",
+    "description": "Returns the box of a geometry, or a box, made larger on every side by the given distance, or by one per axis",
+    "example": "ST_Expand('POINT(5 5)'::GEOMETRY, 1)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_envelope",
+    "description": "Returns the smallest box around a geometry as a polygon, or as a line or point when it has no width or height",
+    "example": "ST_Envelope('LINESTRING(0 3, 4 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_boundingdiagonal",
+    "description": "Returns the diagonal of the smallest box around a geometry, from its lowest to its highest corner. The box always fits, whatever `fits` says",
+    "example": "ST_BoundingDiagonal('LINESTRING(0 3, 4 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_extent",
+    "description": "Returns the smallest box around all geometries",
+    "example": "ST_Extent(geom)",
+    "categories": ["geometry"],
+    "type": "aggregate_function"
+  },
+  {
+    "name": "st_3dextent",
+    "struct": "St3dextentFun",
+    "description": "Returns the smallest box in space around all geometries",
+    "example": "ST_3DExtent(geom)",
+    "categories": ["geometry"],
+    "type": "aggregate_function"
+  },
+  {
+    "name": "st_union",
+    "struct": "UnionAggregateFun",
+    "description": "Returns everything that is in one of the geometries, without borders between those that touch",
+    "example": "ST_Union(geom)",
+    "categories": ["geometry"],
+    "type": "aggregate_function_set",
+    "aliases": ["st_memunion"]
+  },
+  {
+    "name": "st_intersection",
+    "struct": "IntersectionAggregateFun",
+    "description": "Returns what all geometries share",
+    "example": "ST_Intersection(geom)",
+    "categories": ["geometry"],
+    "type": "aggregate_function"
+  },
+  {
+    "name": "st_polygonize",
+    "struct": "PolygonizeAggregateFun",
+    "description": "Returns the polygons that the lines of all geometries enclose, as a collection",
+    "example": "ST_Polygonize(geom)",
+    "categories": ["geometry"],
+    "type": "aggregate_function"
+  },
+  {
+    "name": "st_makeline",
+    "struct": "MakelineAggregateFun",
+    "description": "Creates a line through all points and lines, in the order of the rows",
+    "example": "ST_MakeLine(geom ORDER BY id)",
+    "categories": ["geometry"],
+    "type": "aggregate_function"
+  },
+  {
+    "name": "st_collect",
+    "struct": "CollectAggregateFun",
+    "description": "Collects all geometries into one",
+    "example": "ST_Collect(geom)",
+    "categories": ["geometry"],
+    "type": "aggregate_function",
+    "aliases": ["st_memcollect"]
+  },
+  {
+    "name": "geometry_left",
+    "struct": "GeoLeftFun",
+    "aliases": ["<<"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the first geometry is to the left of the second one's",
+        "example": "'POINT(0 0)'::GEOMETRY << 'POINT(1 1)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometry_overleft",
+    "struct": "GeoNotRightFun",
+    "aliases": ["&<"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the first geometry doesn't extend to the right of the second one's",
+        "example": "'POINT(0 0)'::GEOMETRY &< 'POINT(1 1)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometry_overright",
+    "struct": "GeoNotLeftFun",
+    "aliases": ["&>"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the first geometry doesn't extend to the left of the second one's",
+        "example": "'POINT(1 1)'::GEOMETRY &> 'POINT(0 0)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometry_right",
+    "struct": "GeoRightFun",
+    "aliases": [">>"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the first geometry is to the right of the second one's",
+        "example": "'POINT(1 1)'::GEOMETRY >> 'POINT(0 0)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometry_below",
+    "struct": "GeoBelowFun",
+    "aliases": ["<<|"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the first geometry is below the second one's",
+        "example": "'POINT(0 0)'::GEOMETRY <<| 'POINT(1 1)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometry_overbelow",
+    "struct": "GeoNotAboveFun",
+    "aliases": ["&<|"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the first geometry doesn't extend above the second one's",
+        "example": "'POINT(0 0)'::GEOMETRY &<| 'POINT(1 1)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometry_overabove",
+    "struct": "GeoNotBelowFun",
+    "aliases": ["|&>"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the first geometry doesn't extend below the second one's",
+        "example": "'POINT(1 1)'::GEOMETRY |&> 'POINT(0 0)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometry_above",
+    "struct": "GeoAboveFun",
+    "aliases": ["|>>"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the first geometry is above the second one's",
+        "example": "'POINT(1 1)'::GEOMETRY |>> 'POINT(0 0)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometry_contains",
+    "struct": "GeoBoxCoversFun",
+    "aliases": ["regexp_matches"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the first geometry covers the second one's",
+        "example": "'LINESTRING(0 0, 2 2)'::GEOMETRY ~ 'POINT(1 1)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometry_within",
+    "struct": "GeoBoxCoveredFun",
+    "aliases": ["@"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the second geometry covers the first one's",
+        "example": "'POINT(1 1)'::GEOMETRY @ 'LINESTRING(0 0, 2 2)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometry_same",
+    "struct": "GeoBoxSameFun",
+    "aliases": ["~="],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if two geometries have the same box",
+        "example": "'LINESTRING(0 0, 1 1)'::GEOMETRY ~= 'LINESTRING(0 1, 1 0)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometry_distance_box",
+    "struct": "GeoBoxDistanceFun",
+    "aliases": ["<#>"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns the shortest distance between the boxes of two geometries",
+        "example": "'POINT(0 0)'::GEOMETRY <#> 'LINESTRING(3 4, 5 5)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometry_overlaps_nd",
+    "struct": "GeoBoxesMeetNdFun",
+    "aliases": ["&&&"],
+    "description": "Returns true if the boxes of two geometries intersect in all axes both have, Z and M included",
+    "example": "'POINT Z (1 1 1)'::GEOMETRY &&& 'POINT Z (1 1 2)'::GEOMETRY",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometry_contains_nd",
+    "struct": "GeoBoxCoversNdFun",
+    "aliases": ["~~"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the first geometry covers the second one's in all axes both have",
+        "example": "'LINESTRING Z (0 0 0, 2 2 2)'::GEOMETRY ~~ 'POINT Z (1 1 1)'::GEOMETRY",
+        "categories": ["geometry"]
+      }
+    ],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometry_within_nd",
+    "struct": "GeoBoxCoveredNdFun",
+    "aliases": ["@@"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the box of the second geometry covers the first one's in all axes both have",
+        "example": "'POINT Z (1 1 1)'::GEOMETRY @@ 'LINESTRING Z (0 0 0, 2 2 2)'::GEOMETRY",
+        "categories": ["geometry"]
+      },
+      {
+        "parameters": [
+          {"name": "geog1", "type": "GEOGRAPHY"},
+          {"name": "geog2", "type": "GEOGRAPHY"}
+        ],
+        "description": "Returns true if the boxes around two geographies have a point in common, also across the antimeridian",
+        "example": "'POINT(5 5)'::GEOGRAPHY && 'LINESTRING(0 0, 10 20)'::GEOGRAPHY",
+        "categories": ["geography"]
+      }
+    ],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometry_same_nd",
+    "struct": "GeoBoxSameNdFun",
+    "aliases": ["~~="],
+    "description": "Returns true if two geometries have the same box in all axes both have",
+    "example": "'LINESTRING Z (0 0 0, 1 1 1)'::GEOMETRY ~~= 'LINESTRING Z (0 1 1, 1 0 0)'::GEOMETRY",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometry_overlaps_3d",
+    "struct": "GeoSolidsMeetFun",
+    "aliases": ["&/&"],
+    "description": "Returns true if the boxes of two geometries intersect in X, Y and Z, where a missing Z is 0",
+    "example": "'POINT Z (1 1 1)'::GEOMETRY &/& 'POINT Z (1 1 2)'::GEOMETRY",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometry_contains_3d",
+    "struct": "GeoSolidCoversFun",
+    "aliases": ["@>>"],
+    "description": "Returns true if the box of the first geometry covers the second one's in X, Y and Z, where a missing Z is 0",
+    "example": "'LINESTRING Z (0 0 0, 2 2 2)'::GEOMETRY @>> 'POINT Z (1 1 1)'::GEOMETRY",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometry_contained_3d",
+    "struct": "GeoSolidCoveredFun",
+    "aliases": ["<<@"],
+    "description": "Returns true if the box of the second geometry covers the first one's in X, Y and Z, where a missing Z is 0",
+    "example": "'POINT Z (1 1 1)'::GEOMETRY <<@ 'LINESTRING Z (0 0 0, 2 2 2)'::GEOMETRY",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometry_same_3d",
+    "struct": "GeoSolidSameFun",
+    "aliases": ["~=="],
+    "description": "Returns true if two geometries have the same box in X, Y and Z, where a missing Z is 0",
+    "example": "'LINESTRING Z (0 0 0, 1 1 1)'::GEOMETRY ~== 'LINESTRING Z (0 1 1, 1 0 0)'::GEOMETRY",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometry_distance_centroid_nd",
+    "struct": "GeoDistanceNdFun",
+    "aliases": ["<<->>"],
+    "description": "Returns the shortest distance between two geometries in all axes both have, Z and M included",
+    "example": "'POINT Z (0 0 0)'::GEOMETRY <<->> 'POINT Z (3 4 12)'::GEOMETRY",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
     "name": "st_intersects_extent",
-    "parameters": "geom1,geom2",
     "description": "Returns true if the geometries bounding boxes intersect",
     "example": "ST_Intersects_Extent('POINT(5 5)'::GEOMETRY, 'LINESTRING(0 0, 10 20)'::GEOMETRY)",
     "categories": ["geometry"],
-    "type": "scalar_function"
+    "type": "scalar_function_set"
   },
   {
-    "name": "&&",
+    "name": "geometry_overlaps",
     "struct": "ExtentsOverlapFun",
-    "parameters": "geom1,geom2",
-    "description": "Returns true if the geometries bounding boxes intersect, whatever their coordinate reference systems",
-    "example": "'POINT(5 5)'::GEOMETRY && 'LINESTRING(0 0, 10 20)'::GEOMETRY;",
-    "categories": ["geometry"],
-    "type": "scalar_function"
+    "aliases": ["&&"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns true if the geometries bounding boxes intersect, whatever their coordinate reference systems",
+        "example": "'POINT(5 5)'::GEOMETRY && 'LINESTRING(0 0, 10 20)'::GEOMETRY;",
+        "categories": ["geometry"]
+      }
+    ],
+    "type": "scalar_function_set"
   },
   {
     "name": "st_crs",
-    "parameters": "geom",
     "description": "Returns the Coordinate Reference System (CRS) identifier of the geometry",
     "categories": ["geometry"],
-    "type": "scalar_function"
+    "type": "scalar_function_set"
   },
   {
     "name": "st_setcrs",
-    "parameters": "geom,crs",
     "description": "Sets the Coordinate Reference System (CRS) identifier of the geometry",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "vertex_extract",
+    "description": "Extracts the specified coordinate (X, Y, Z, M) from a point geometry",
+    "example": "vertex_extract('POINT Z (1 2 3)'::GEOMETRY, 'z')",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_area",
+    "description": "Returns the area of the polygons of a geometry, in the units of its coordinates, or of a geography, in square meters on the spheroid or, with `use_spheroid` false, on a sphere. Everything else has an area of 0",
+    "example": "ST_Area('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))'::GEOMETRY)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_length",
+    "description": "Returns the length of the lines of a geometry, in the units of its coordinates, or of a geography, in meters on the spheroid or, with `use_spheroid` false, on a sphere. Everything else has a length of 0",
+    "example": "ST_Length('LINESTRING(0 0, 3 4)'::GEOMETRY)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_length2d",
+    "struct": "StLength2dFun",
+    "description": "Returns the length of the lines of a geometry in the plane, whatever their Z",
+    "example": "ST_Length2D('LINESTRING Z (0 0 0, 3 4 12)'::GEOMETRY)",
     "categories": ["geometry"],
     "type": "scalar_function"
   },
   {
-    "name": "vertex_extract",
-    "parameters": "geom,coordinate",
-    "description": "Extracts the specified coordinate (X, Y, Z, M) from a point geometry",
-    "example": "vertex_extract('POINT(1 2 3)', 'Z')",
+    "name": "st_3dlength",
+    "struct": "St3dlengthFun",
+    "description": "Returns the length of the lines of a geometry in space, with their Z",
+    "example": "ST_3DLength('LINESTRING Z (0 0 0, 3 4 12)'::GEOMETRY)",
     "categories": ["geometry"],
     "type": "scalar_function"
+  },
+  {
+    "name": "st_perimeter",
+    "description": "Returns the length of all rings of the polygons of a geometry, in the units of its coordinates, or of a geography, in meters on the spheroid or, with `use_spheroid` false, on a sphere. Everything else has a perimeter of 0",
+    "example": "ST_Perimeter('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))'::GEOMETRY)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_perimeter2d",
+    "struct": "StPerimeter2dFun",
+    "description": "Returns the length of all rings of the polygons of a geometry in the plane, whatever their Z",
+    "example": "ST_Perimeter2D('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_3dperimeter",
+    "struct": "St3dperimeterFun",
+    "description": "Returns the length of all rings of the polygons of a geometry in space, with their Z",
+    "example": "ST_3DPerimeter('POLYGON Z ((0 0 0, 3 4 12, 0 4 0, 0 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_lengthspheroid",
+    "description": "Returns the length of lines, and of the rings of polygons, in meters on the given spheroid",
+    "example": "ST_LengthSpheroid('LINESTRING(0 0, 1 1)', 'SPHEROID[\"GRS_1980\",6378137,298.257222101]')",
+    "categories": ["geography"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_length2dspheroid",
+    "description": "Returns the length of lines, and of the rings of polygons, in meters on the given spheroid, without heights",
+    "example": "ST_Length2DSpheroid('LINESTRING(0 0, 1 1)', 'SPHEROID[\"GRS_1980\",6378137,298.257222101]')",
+    "categories": ["geography"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_distance",
+    "description": "Returns the shortest distance between two geometries, in the units of their coordinates, or between two geographies, in meters on the spheroid or, with `use_spheroid` false, on a sphere. It is 0 when they intersect and NULL when one is empty",
+    "example": "ST_Distance('POINT(0 0)'::GEOMETRY, 'LINESTRING(3 0, 3 4)'::GEOMETRY)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometry_distance_centroid",
+    "struct": "GeoDistanceFun",
+    "aliases": ["<->"],
+    "variants": [
+      {
+        "parameters": [
+          {"name": "geom1", "type": "GEOMETRY"},
+          {"name": "geom2", "type": "GEOMETRY"}
+        ],
+        "description": "Returns the shortest distance between two geometries, in the units of their coordinates",
+        "example": "'POINT(0 0)'::GEOMETRY <-> 'POINT(3 4)'::GEOMETRY",
+        "categories": ["geometry"]
+      },
+      {
+        "parameters": [
+          {"name": "geog1", "type": "GEOGRAPHY"},
+          {"name": "geog2", "type": "GEOGRAPHY"}
+        ],
+        "description": "Returns the shortest distance between two geographies, in meters on a sphere",
+        "example": "'POINT(0 0)'::GEOGRAPHY <-> 'POINT(1 0)'::GEOGRAPHY",
+        "categories": ["geography"]
+      }
+    ],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_dwithin",
+    "description": "Returns true if two geometries are at most `distance` apart, in the units of their coordinates, or two geographies, in meters on the spheroid or, with `use_spheroid` false, on a sphere",
+    "example": "ST_DWithin('POINT(0 0)'::GEOMETRY, 'POINT(3 4)'::GEOMETRY, 5)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_maxdistance",
+    "description": "Returns the largest distance between a point of one geometry and a point of the other",
+    "example": "ST_MaxDistance('POINT(0 0)'::GEOMETRY, 'LINESTRING(3 0, 3 4)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_closestpoint",
+    "description": "Returns the point of the first shape that is closest to the second",
+    "example": "ST_ClosestPoint('LINESTRING(0 0, 10 0)'::GEOMETRY, 'POINT(3 4)'::GEOMETRY)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_shortestline",
+    "description": "Returns the shortest line from the first shape to the second",
+    "example": "ST_ShortestLine('LINESTRING(0 0, 10 0)'::GEOMETRY, 'POINT(3 4)'::GEOMETRY)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_longestline",
+    "description": "Returns the longest line from a point of the first geometry to a point of the second",
+    "example": "ST_LongestLine('LINESTRING(0 0, 10 0)'::GEOMETRY, 'POINT(3 4)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_distance_centroid",
+    "description": "Returns the distance between the centroids of two shapes in meters on a sphere",
+    "example": "ST_Distance_Centroid('POINT(0 0)', 'POINT(1 1)')",
+    "categories": ["geography"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_distance_between",
+    "description": "Returns true if the distance between the centroids of two shapes in meters on a sphere is in a range",
+    "example": "ST_Distance_Between('POINT(0 0)', 'POINT(1 1)', 0, 200000)",
+    "categories": ["geography"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_distancesphere",
+    "description": "Returns the shortest distance between two shapes with longitudes and latitudes in meters, on a sphere",
+    "example": "ST_DistanceSphere('POINT(0 0)', 'POINT(1 1)')",
+    "categories": ["geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_distancespheroid",
+    "description": "Returns the shortest distance between two shapes with longitudes and latitudes in meters, on the given spheroid",
+    "example": "ST_DistanceSpheroid('POINT(0 0)', 'POINT(1 1)', 'SPHEROID[\"GRS_1980\",6378137,298.257222101]')",
+    "categories": ["geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_intersects",
+    "description": "Returns true if two geometries have at least one point in common",
+    "example": "ST_Intersects('POLYGON((0 0, 0 4, 4 4, 4 0, 0 0))'::GEOMETRY, 'POINT(4 4)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_disjoint",
+    "description": "Returns true if two geometries have no point in common",
+    "example": "ST_Disjoint('POINT(0 0)'::GEOMETRY, 'POINT(1 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_contains",
+    "description": "Returns true if every point of the second geometry lies in the first, and their interiors have a point in common",
+    "example": "ST_Contains('POLYGON((0 0, 0 4, 4 4, 4 0, 0 0))'::GEOMETRY, 'POINT(1 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_within",
+    "description": "Returns true if every point of the first geometry lies in the second, and their interiors have a point in common",
+    "example": "ST_Within('POINT(1 1)'::GEOMETRY, 'POLYGON((0 0, 0 4, 4 4, 4 0, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_containsproperly",
+    "description": "Returns true if every point of the second geometry lies in the interior of the first",
+    "example": "ST_ContainsProperly('POLYGON((0 0, 0 4, 4 4, 4 0, 0 0))'::GEOMETRY, 'POINT(1 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_withinproperly",
+    "description": "Returns true if every point of the first geometry lies in the interior of the second",
+    "example": "ST_WithinProperly('POINT(1 1)'::GEOMETRY, 'POLYGON((0 0, 0 4, 4 4, 4 0, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_covers",
+    "description": "Returns true if every point of the second geometry lies in the first, also when it is only on its boundary",
+    "example": "ST_Covers('POLYGON((0 0, 0 4, 4 4, 4 0, 0 0))'::GEOMETRY, 'POINT(4 4)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_coveredby",
+    "description": "Returns true if every point of the first geometry lies in the second, also when it is only on its boundary",
+    "example": "ST_CoveredBy('POINT(4 4)'::GEOMETRY, 'POLYGON((0 0, 0 4, 4 4, 4 0, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_crosses",
+    "description": "Returns true if two geometries have some interior points in common, but not all, and what they share has a lower dimension than one of them",
+    "example": "ST_Crosses('LINESTRING(0 0, 2 2)'::GEOMETRY, 'LINESTRING(0 2, 2 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_equals",
+    "description": "Returns true if two geometries consist of the same points, in whatever order they are written",
+    "example": "ST_Equals('LINESTRING(0 0, 2 2)'::GEOMETRY, 'LINESTRING(2 2, 1 1, 0 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_overlaps",
+    "description": "Returns true if two geometries of one dimension share a part of that dimension, and neither covers the other",
+    "example": "ST_Overlaps('LINESTRING(0 0, 2 0)'::GEOMETRY, 'LINESTRING(1 0, 3 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_touches",
+    "description": "Returns true if two geometries have points in common, but their interiors don't",
+    "example": "ST_Touches('POLYGON((0 0, 0 4, 4 4, 4 0, 0 0))'::GEOMETRY, 'POINT(4 4)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_relate",
+    "description": "Returns the DE-9IM intersection matrix of two geometries, with a rule for the ends of lines if wanted, or whether it matches a pattern",
+    "example": "ST_Relate('POINT(1 1)'::GEOMETRY, 'POLYGON((0 0, 0 4, 4 4, 4 0, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_relatematch",
+    "description": "Returns true if a DE-9IM intersection matrix matches a pattern",
+    "example": "ST_RelateMatch('101202FFF', 'TTTTTTFFF')",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_azimuth",
+    "description": "Returns the direction from one point to another in radians, clockwise from north, or NULL when they are the same point",
+    "example": "ST_Azimuth('POINT(0 0)'::GEOMETRY, 'POINT(1 0)'::GEOMETRY)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_angle",
+    "description": "Returns the clockwise angle in radians at the second of three points, between the directions of two pairs of points, or between two lines",
+    "example": "ST_Angle('POINT(1 0)'::GEOMETRY, 'POINT(0 0)'::GEOMETRY, 'POINT(0 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_project",
+    "description": "Returns the point at a distance from another one, in a direction given in radians clockwise from north, or beyond the second of two points",
+    "example": "ST_Project('POINT(0 0)'::GEOGRAPHY, 100000, radians(45))",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "geometrytype",
+    "description": "Returns the type of a shape in capital letters, such as `POINT`, with an `M` at the end when its points have an M but no Z",
+    "example": "GeometryType('LINESTRING(0 0, 1 1)'::GEOMETRY)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_geometrytype",
+    "description": "Returns the type of a geometry as the SQL standard writes it, such as `ST_Point`",
+    "example": "ST_GeometryType('LINESTRING(0 0, 1 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_dimension",
+    "description": "Returns 0 for points, 1 for lines and 2 for polygons; for a collection, the largest dimension of its members",
+    "example": "ST_Dimension('LINESTRING(0 0, 1 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_ndims",
+    "description": "Returns the number of coordinates every point of a geometry has: 2, 3 or 4",
+    "example": "ST_NDims('POINT Z (1 2 3)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function",
+    "aliases": ["st_coorddim"]
+  },
+  {
+    "name": "st_hasz",
+    "description": "Returns true if the points of a geometry have a Z",
+    "example": "ST_HasZ('POINT Z (1 2 3)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_hasm",
+    "description": "Returns true if the points of a geometry have an M",
+    "example": "ST_HasM('POINT M (1 2 3)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_zmflag",
+    "description": "Returns 0 when the points of a geometry have neither Z nor M, 1 when they have an M, 2 when they have a Z and 3 when they have both",
+    "example": "ST_Zmflag('POINT Z (1 2 3)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_npoints",
+    "description": "Returns the number of points of a geometry, whatever its type",
+    "example": "ST_NPoints('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_numpoints",
+    "description": "Returns the number of points of a line, or NULL when the geometry isn't a line",
+    "example": "ST_NumPoints('LINESTRING(0 0, 1 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_numgeometries",
+    "description": "Returns the number of members of a collection; every other geometry has 1, or 0 when it is empty",
+    "example": "ST_NumGeometries('MULTIPOINT(0 0, 1 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function",
+    "aliases": ["st_ngeometries"]
+  },
+  {
+    "name": "st_nrings",
+    "description": "Returns the number of rings of all polygons of a geometry, their outer rings included",
+    "example": "ST_NRings('POLYGON((0 0, 0 4, 4 4, 4 0, 0 0), (1 1, 1 2, 2 2, 1 1))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_numinteriorrings",
+    "description": "Returns the number of holes of a polygon, or NULL when the geometry isn't a polygon",
+    "example": "ST_NumInteriorRings('POLYGON((0 0, 0 4, 4 4, 4 0, 0 0), (1 1, 1 2, 2 2, 1 1))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function",
+    "aliases": ["st_numinteriorring", "st_ninteriorrings"]
+  },
+  {
+    "name": "st_isempty",
+    "description": "Returns true if a shape has no points",
+    "example": "ST_IsEmpty('POINT EMPTY'::GEOMETRY)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_iscollection",
+    "description": "Returns true if a geometry is a collection or one of the MULTI types",
+    "example": "ST_IsCollection('MULTIPOINT(0 0, 1 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_isclosed",
+    "description": "Returns true if every line of a geometry ends where it starts",
+    "example": "ST_IsClosed('LINESTRING(0 0, 1 1, 1 0, 0 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_ispolygoncw",
+    "description": "Returns true if the outer rings of all polygons run clockwise and their holes counter-clockwise",
+    "example": "ST_IsPolygonCW('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_ispolygonccw",
+    "description": "Returns true if the outer rings of all polygons run counter-clockwise and their holes clockwise",
+    "example": "ST_IsPolygonCCW('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_x",
+    "description": "Returns the X of a point, or NULL when it is empty",
+    "example": "ST_X('POINT(1 2)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_y",
+    "description": "Returns the Y of a point, or NULL when it is empty",
+    "example": "ST_Y('POINT(1 2)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_z",
+    "description": "Returns the Z of a point, or NULL when it has none",
+    "example": "ST_Z('POINT Z (1 2 3)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_m",
+    "description": "Returns the M of a point, or NULL when it has none",
+    "example": "ST_M('POINT M (1 2 3)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_startpoint",
+    "description": "Returns the first point of a geometry, or NULL when it is empty",
+    "example": "ST_StartPoint('LINESTRING(0 0, 1 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_endpoint",
+    "description": "Returns the last point of a line, or NULL when the geometry isn't a line",
+    "example": "ST_EndPoint('LINESTRING(0 0, 1 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_pointn",
+    "description": "Returns the point of a line with the given number, counted from 1, or from the end when it is negative. It is NULL when there is no such point or the geometry isn't a line",
+    "example": "ST_PointN('LINESTRING(0 0, 1 1, 2 2)'::GEOMETRY, 2)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_geometryn",
+    "description": "Returns the member of a collection with the given number, counted from 1, or NULL when there is none",
+    "example": "ST_GeometryN('MULTIPOINT(0 0, 1 1)'::GEOMETRY, 2)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_exteriorring",
+    "description": "Returns the outer ring of a polygon as a line, or NULL when the geometry isn't a polygon",
+    "example": "ST_ExteriorRing('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_interiorringn",
+    "description": "Returns the hole of a polygon with the given number, counted from 1, as a line, or NULL when there is none",
+    "example": "ST_InteriorRingN('POLYGON((0 0, 0 4, 4 4, 4 0, 0 0), (1 1, 1 2, 2 2, 1 1))'::GEOMETRY, 1)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_points",
+    "description": "Returns all points of a geometry as a multipoint, repeated ones included",
+    "example": "ST_Points('LINESTRING(0 0, 1 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_point",
+    "description": "Creates a point from its X and Y, in the coordinate reference system with the given number",
+    "example": "ST_Point(1, 2)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_makepoint",
+    "description": "Creates a point from its X and Y, its Z and its M",
+    "example": "ST_MakePoint(1, 2, 3)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_makepointm",
+    "description": "Creates a point from its X, Y and M",
+    "example": "ST_MakePointM(1, 2, 3)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_pointz",
+    "description": "Creates a point from its X, Y and Z, in the coordinate reference system with the given number",
+    "example": "ST_PointZ(1, 2, 3)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_pointm",
+    "description": "Creates a point from its X, Y and M, in the coordinate reference system with the given number",
+    "example": "ST_PointM(1, 2, 3)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_pointzm",
+    "description": "Creates a point from its X, Y, Z and M, in the coordinate reference system with the given number",
+    "example": "ST_PointZM(1, 2, 3, 4)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_makeline",
+    "description": "Creates a line through two points or lines, or through all points and lines of a list",
+    "example": "ST_MakeLine('POINT(0 0)'::GEOMETRY, 'POINT(1 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_linefrommultipoint",
+    "description": "Creates a line through the points of a multipoint",
+    "example": "ST_LineFromMultiPoint('MULTIPOINT(0 0, 1 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_makepolygon",
+    "description": "Creates a polygon from a closed line, its outer ring, and a list of closed lines, its holes",
+    "example": "ST_MakePolygon('LINESTRING(0 0, 0 1, 1 1, 1 0, 0 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_polygon",
+    "description": "Creates a polygon from a closed line, in the coordinate reference system with the given number",
+    "example": "ST_Polygon('LINESTRING(0 0, 0 1, 1 1, 1 0, 0 0)'::GEOMETRY, 4326)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_makeenvelope",
+    "description": "Creates a rectangular polygon from its corners, in the coordinate reference system with the given number",
+    "example": "ST_MakeEnvelope(0, 0, 4, 2)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_collect",
+    "description": "Collects two geometries, or all geometries of a list, into one: a MULTI type when they are points, lines or polygons only, else a collection",
+    "example": "ST_Collect('POINT(0 0)'::GEOMETRY, 'POINT(1 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_force2d",
+    "struct": "StForce2dFun",
+    "description": "Removes the Z and M of every point of a geometry",
+    "example": "ST_Force2D('POINT Z (1 2 3)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_force3d",
+    "struct": "StForce3dFun",
+    "description": "Gives every point of a geometry a Z, the given one or 0 where it has none, and removes its M",
+    "example": "ST_Force3D('POINT(1 2)'::GEOMETRY, 3)",
+    "categories": ["geometry"],
+    "type": "scalar_function",
+    "aliases": ["st_force3dz"]
+  },
+  {
+    "name": "st_force3dm",
+    "struct": "StForce3dmFun",
+    "description": "Gives every point of a geometry an M, the given one or 0 where it has none, and removes its Z",
+    "example": "ST_Force3DM('POINT(1 2)'::GEOMETRY, 3)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_force4d",
+    "struct": "StForce4dFun",
+    "description": "Gives every point of a geometry a Z and an M, the given ones or 0 where it has none",
+    "example": "ST_Force4D('POINT(1 2)'::GEOMETRY, 3, 4)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_forcecollection",
+    "description": "Turns a geometry into a collection of its members",
+    "example": "ST_ForceCollection('MULTIPOINT(0 0, 1 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_flipcoordinates",
+    "description": "Swaps the X and Y of every point of a geometry",
+    "example": "ST_FlipCoordinates('POINT(1 2)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_swapordinates",
+    "description": "Swaps two of the coordinates x, y, z and m of every point of a geometry",
+    "example": "ST_SwapOrdinates('POINT Z (1 2 3)'::GEOMETRY, 'xz')",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_node",
+    "description": "Splits lines wherever they cross or touch, and drops the pieces that repeat",
+    "example": "ST_Node('LINESTRING(0 0, 4 4, 4 0, 0 4)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_linemerge",
+    "description": "Joins lines end to end wherever exactly two of them meet; with directed, only lines that run the same way",
+    "example": "ST_LineMerge('MULTILINESTRING((0 0, 1 1), (1 1, 2 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_polygonize",
+    "description": "Returns the polygons that the lines of a list of geometries enclose, as a collection. The lines meet only at their ends: ST_Node makes them so",
+    "example": "ST_Polygonize(['LINESTRING(0 0, 4 0, 4 4)'::GEOMETRY, 'LINESTRING(4 4, 0 0)'::GEOMETRY])",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_bdpolyfromtext",
+    "description": "Creates a polygon from the closed lines of a MULTILINESTRING in WKT",
+    "example": "ST_BdPolyFromText('MULTILINESTRING((0 0, 4 0, 4 4, 0 0))', 4326)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_bdmpolyfromtext",
+    "description": "Creates a MULTIPOLYGON from the closed lines of a MULTILINESTRING in WKT",
+    "example": "ST_BdMPolyFromText('MULTILINESTRING((0 0, 4 0, 4 4, 0 0))', 4326)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_buildarea",
+    "description": "Returns the area that lines enclose, where rings within rings are holes",
+    "example": "ST_BuildArea('MULTILINESTRING((0 0, 9 0, 9 9, 0 0), (6 3, 7 3, 7 4, 6 3))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_makevalid",
+    "description": "Repairs a geometry that is not valid and keeps all of its vertices. params takes method=linework or method=structure, and keepcollapsed=true",
+    "example": "ST_MakeValid('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_sharedpaths",
+    "description": "Returns the paths two lines share: first those that run the same way, then those that run the opposite way",
+    "example": "ST_SharedPaths('LINESTRING(0 0, 9 0)'::GEOMETRY, 'LINESTRING(5 0, 2 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_split",
+    "description": "Splits a line at points or where it meets another line, or a polygon along a line, and returns the parts as a collection",
+    "example": "ST_Split('LINESTRING(0 0, 9 0)'::GEOMETRY, 'POINT(5 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_snap",
+    "description": "Moves the vertices and edges of a geometry to the vertices of another one that are closer than the tolerance",
+    "example": "ST_Snap('LINESTRING(0 0, 9 0)'::GEOMETRY, 'POINT(5 0.1)'::GEOMETRY, 0.5)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_clipbybox2d",
+    "description": "Returns the part of a geometry inside a box, also when its polygons are not valid",
+    "example": "ST_ClipByBox2D('LINESTRING(0 0, 9 9)'::GEOMETRY, 'BOX(2 2, 5 5)'::BOX2D)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "sdb_subdivide",
+    "description": "Returns the parts of ST_Subdivide as a list",
+    "example": "sdb_subdivide('LINESTRING(0 0, 1 1, 2 0, 3 1, 4 0, 5 1)'::GEOMETRY, 5, -1)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_reduceprecision",
+    "description": "Rounds all coordinates to a grid. Polygons stay valid, and what collapses is dropped",
+    "example": "ST_ReducePrecision('LINESTRING(0.12 0.33, 4.56 7.89)'::GEOMETRY, 0.1)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_buffer",
+    "description": "Returns everything within a distance of a geometry, or of a geography in meters; a negative one shrinks polygons. options takes quad_segs (8 segments for a quarter of a circle), endcap=round, flat or square, join=round, mitre or bevel, mitre_limit, and side=left or right for one side of a line",
+    "example": "ST_Buffer('LINESTRING(0 0, 4 0)'::GEOMETRY, 1, 'endcap=flat')",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_convexhull",
+    "description": "Returns the smallest convex polygon around a geometry",
+    "example": "ST_ConvexHull('MULTIPOINT(0 0, 4 0, 2 1, 0 4)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_pointonsurface",
+    "description": "Returns a point that lies on a geometry, and inside of it when it is a polygon",
+    "example": "ST_PointOnSurface('POLYGON((0 0, 4 0, 4 4, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_offsetcurve",
+    "description": "Returns a line beside a line, on its left for a positive distance and on its right for a negative one. params takes quad_segs, join and mitre_limit as ST_Buffer does",
+    "example": "ST_OffsetCurve('LINESTRING(0 0, 4 0, 4 4)'::GEOMETRY, 1)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_simplify",
+    "description": "Drops the vertices that lie within a distance of the line without them. Parts that collapse are dropped too, unless preservecollapsed is set",
+    "example": "ST_Simplify('LINESTRING(0 0, 1 0.1, 2 0)'::GEOMETRY, 0.5)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_simplifypreservetopology",
+    "description": "Drops vertices as ST_Simplify does, but never so that lines cross or polygons become invalid",
+    "example": "ST_SimplifyPreserveTopology('LINESTRING(0 0, 1 0.1, 2 0)'::GEOMETRY, 0.5)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_isvalid",
+    "description": "Returns whether the polygons of a geometry are well formed: no ring crosses itself or another ring, every hole lies inside its shell, and no hole cuts the inside in two",
+    "example": "ST_IsValid('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_isvalidreason",
+    "description": "Returns why and where a geometry is not valid, or 'Valid Geometry'",
+    "example": "ST_IsValidReason('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_isvaliddetail",
+    "description": "Returns whether a geometry is valid, and if not, why and where",
+    "example": "ST_IsValidDetail('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_issimple",
+    "description": "Returns whether no line of a geometry crosses or touches itself or another line except at their ends, and no point is repeated",
+    "example": "ST_IsSimple('LINESTRING(0 0, 4 4, 4 0, 0 4)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_isring",
+    "description": "Returns whether a line is closed and simple",
+    "example": "ST_IsRing('LINESTRING(0 0, 4 0, 4 4, 0 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_intersection",
+    "description": "Returns what two geometries or geographies share",
+    "example": "ST_Intersection('POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'::GEOMETRY, 'POLYGON((2 2, 6 2, 6 6, 2 6, 2 2))'::GEOMETRY)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_union",
+    "description": "Returns everything that is in one of two geometries, or in one of a list",
+    "example": "ST_Union('POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'::GEOMETRY, 'POLYGON((2 2, 6 2, 6 6, 2 6, 2 2))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_unaryunion",
+    "description": "Unites the parts of a geometry: polygons that overlap or touch become one, lines are split where they cross, repeated points are dropped",
+    "example": "ST_UnaryUnion('MULTIPOLYGON(((0 0, 2 0, 2 2, 0 0)), ((2 0, 4 0, 2 2, 2 0)))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_difference",
+    "description": "Returns the part of the first geometry that is not in the second",
+    "example": "ST_Difference('POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'::GEOMETRY, 'POLYGON((2 2, 6 2, 6 6, 2 6, 2 2))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_symdifference",
+    "description": "Returns what is in one of two geometries and not in the other",
+    "example": "ST_SymDifference('POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'::GEOMETRY, 'POLYGON((2 2, 6 2, 6 6, 2 6, 2 2))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function",
+    "aliases": ["st_symmetricdifference"]
+  },
+  {
+    "name": "st_reverse",
+    "description": "Reverses the order of the points in every line and ring of a geometry",
+    "example": "ST_Reverse('LINESTRING(0 0, 1 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_forcepolygoncw",
+    "description": "Makes the outer rings of all polygons run clockwise and their holes counter-clockwise",
+    "example": "ST_ForcePolygonCW('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function",
+    "aliases": ["st_forcerhr"]
+  },
+  {
+    "name": "st_forcepolygonccw",
+    "description": "Makes the outer rings of all polygons run counter-clockwise and their holes clockwise",
+    "example": "ST_ForcePolygonCCW('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_affine",
+    "description": "Moves every point of a geometry to (a * x + b * y + xoff, d * x + e * y + yoff), or by a matrix of 3 rows and a vector of 3 offsets, also in Z",
+    "example": "ST_Affine('POINT(1 2)'::GEOMETRY, 1, 0, 0, 1, 10, 20)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_translate",
+    "description": "Moves a geometry by the given distances",
+    "example": "ST_Translate('POINT(1 2)'::GEOMETRY, 10, 20)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_scale",
+    "description": "Multiplies the coordinates of a geometry by the given factors, or by those of a point, around the origin or another point",
+    "example": "ST_Scale('POINT(1 2)'::GEOMETRY, 10, 100)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_transscale",
+    "description": "Moves a geometry by the given distances, then multiplies its coordinates by the given factors",
+    "example": "ST_TransScale('POINT(1 2)'::GEOMETRY, 1, 1, 10, 10)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_rotate",
+    "description": "Rotates a geometry counter-clockwise by an angle in radians, around the origin or the given point",
+    "example": "ST_Rotate('POINT(1 0)'::GEOMETRY, pi() / 2)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_rotatez",
+    "description": "Rotates a geometry around the Z axis by an angle in radians",
+    "example": "ST_RotateZ('POINT(1 0)'::GEOMETRY, pi() / 2)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_rotatex",
+    "description": "Rotates a geometry around the X axis by an angle in radians",
+    "example": "ST_RotateX('POINT Z (1 2 3)'::GEOMETRY, pi() / 2)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_rotatey",
+    "description": "Rotates a geometry around the Y axis by an angle in radians",
+    "example": "ST_RotateY('POINT Z (1 2 3)'::GEOMETRY, pi() / 2)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_shiftlongitude",
+    "description": "Moves longitudes from the range -180 to 180 into the range 0 to 360, and those above 180 back",
+    "example": "ST_ShiftLongitude('POINT(-90 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_snaptogrid",
+    "description": "Moves every point of a geometry to the nearest point of a grid, and removes repeated points and what collapsed",
+    "example": "ST_SnapToGrid('LINESTRING(0.1 0.2, 1.4 1.6)'::GEOMETRY, 1)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_removerepeatedpoints",
+    "description": "Removes the points that repeat the one before them, or lie within a distance of it",
+    "example": "ST_RemoveRepeatedPoints('LINESTRING(0 0, 0 0, 1 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_segmentize",
+    "description": "Splits the segments of a shape into equal parts no longer than the given length, for a geography in meters along its edges on the spheroid",
+    "example": "ST_Segmentize('LINESTRING(0 0, 10 0)'::GEOMETRY, 5)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_addpoint",
+    "description": "Adds a point to a line, at its end or before the point with the given number, counted from 0",
+    "example": "ST_AddPoint('LINESTRING(0 0, 1 1)'::GEOMETRY, 'POINT(2 2)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_removepoint",
+    "description": "Removes the point with the given number, counted from 0, from a line",
+    "example": "ST_RemovePoint('LINESTRING(0 0, 1 1, 2 2)'::GEOMETRY, 1)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_setpoint",
+    "description": "Replaces the point with the given number, counted from 0, or from the end when it is negative, of a line",
+    "example": "ST_SetPoint('LINESTRING(0 0, 1 1, 2 2)'::GEOMETRY, 1, 'POINT(1 5)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_scroll",
+    "description": "Makes a closed line start at another one of its points",
+    "example": "ST_Scroll('LINESTRING(0 0, 0 1, 1 1, 0 0)'::GEOMETRY, 'POINT(1 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_lineextend",
+    "description": "Extends a line beyond its end, and beyond its start, by the given distances",
+    "example": "ST_LineExtend('LINESTRING(0 0, 0 10)'::GEOMETRY, 5, 6)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_multi",
+    "description": "Turns a point, line or polygon into the MULTI type with it as the only member",
+    "example": "ST_Multi('POINT(1 2)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_collectionextract",
+    "description": "Returns the members of a collection with a type, 1 for points, 2 for lines and 3 for polygons, or those with the largest dimension, as one of the MULTI types",
+    "example": "ST_CollectionExtract('GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1 1))'::GEOMETRY, 1)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_lineinterpolatepoint",
+    "description": "Returns the point at a fraction of the length of a line, 0 being its start and 1 its end",
+    "example": "ST_LineInterpolatePoint('LINESTRING(0 0, 10 0)'::GEOMETRY, 0.25)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_3dlineinterpolatepoint",
+    "struct": "St3dlineinterpolatepointFun",
+    "description": "Returns the point at a fraction of the length of a line in space",
+    "example": "ST_3DLineInterpolatePoint('LINESTRING Z (0 0 0, 0 0 10)'::GEOMETRY, 0.25)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_lineinterpolatepoints",
+    "description": "Returns the points at every multiple of a fraction of the length of a line",
+    "example": "ST_LineInterpolatePoints('LINESTRING(0 0, 10 0)'::GEOMETRY, 0.25)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_linelocatepoint",
+    "description": "Returns where on a line the point closest to the given one lies, as a fraction of the length of the line",
+    "example": "ST_LineLocatePoint('LINESTRING(0 0, 10 0)'::GEOMETRY, 'POINT(2.5 3)'::GEOMETRY)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_linesubstring",
+    "description": "Returns the part of a line between two fractions of its length",
+    "example": "ST_LineSubstring('LINESTRING(0 0, 10 0)'::GEOMETRY, 0.25, 0.5)",
+    "categories": ["geometry", "geography"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_locatealong",
+    "description": "Returns the points of a geometry with the given M, moved to the left of the line by an offset",
+    "example": "ST_LocateAlong('LINESTRING M (0 0 0, 10 0 10)'::GEOMETRY, 5)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_locatebetween",
+    "description": "Returns the parts of a geometry with an M in a range, moved to the left of the line by an offset",
+    "example": "ST_LocateBetween('LINESTRING M (0 0 0, 10 0 10)'::GEOMETRY, 2, 4)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_locatebetweenelevations",
+    "description": "Returns the parts of a geometry with a Z in a range",
+    "example": "ST_LocateBetweenElevations('LINESTRING Z (0 0 0, 10 0 10)'::GEOMETRY, 2, 4)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_interpolatepoint",
+    "description": "Returns the M of a line at its point closest to the given one",
+    "example": "ST_InterpolatePoint('LINESTRING M (0 0 0, 10 0 10)'::GEOMETRY, 'POINT(5 5)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_addmeasure",
+    "description": "Gives the points of a line an M that grows evenly along it from one value to another",
+    "example": "ST_AddMeasure('LINESTRING(0 0, 10 0)'::GEOMETRY, 1, 2)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_asmvtgeom",
+    "description": "Moves a geometry into the cells of a vector tile with the given bounds, repairs it and cuts off what is further than the buffer from the tile. Returns NULL when nothing visible is left",
+    "example": "ST_AsMVTGeom('POINT(25 75)'::GEOMETRY, 'BOX(0 0, 100 100)'::BOX2D)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_asmvt",
+    "description": "Returns the rows of a group as one layer of a Mapbox Vector Tile: their geometry column as features, their other columns as properties",
+    "example": "ST_AsMVT(q, 'roads')",
+    "categories": ["geometry"],
+    "type": "aggregate_function_set"
+  },
+  {
+    "name": "st_3ddistance",
+    "description": "Returns the shortest distance between two geometries in three dimensions",
+    "example": "ST_3DDistance('LINESTRING Z (0 0 0, 4 4 0)'::GEOMETRY, 'LINESTRING Z (0 4 3, 4 0 3)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_3dmaxdistance",
+    "description": "Returns the longest distance between two geometries in three dimensions",
+    "example": "ST_3DMaxDistance('LINESTRING Z (0 0 0, 4 4 0)'::GEOMETRY, 'LINESTRING Z (0 4 3, 4 0 3)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_3ddwithin",
+    "description": "Returns whether two geometries are at most a distance apart in three dimensions",
+    "example": "ST_3DDWithin('LINESTRING Z (0 0 0, 4 4 0)'::GEOMETRY, 'LINESTRING Z (0 4 3, 4 0 3)'::GEOMETRY, 3)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_3ddfullywithin",
+    "description": "Returns whether all points of two geometries are at most a distance apart in three dimensions",
+    "example": "ST_3DDFullyWithin('LINESTRING Z (0 0 0, 4 4 0)'::GEOMETRY, 'LINESTRING Z (0 4 3, 4 0 3)'::GEOMETRY, 7)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_3dintersects",
+    "description": "Returns whether two geometries share a point in three dimensions",
+    "example": "ST_3DIntersects('LINESTRING Z (0 0 0, 4 4 0)'::GEOMETRY, 'LINESTRING Z (0 4 3, 4 0 3)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_3dclosestpoint",
+    "description": "Returns the point of the first geometry that is closest to the second in three dimensions",
+    "example": "ST_3DClosestPoint('LINESTRING Z (0 0 0, 4 4 0)'::GEOMETRY, 'LINESTRING Z (0 4 3, 4 0 3)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_3dshortestline",
+    "description": "Returns the shortest line between two geometries in three dimensions",
+    "example": "ST_3DShortestLine('LINESTRING Z (0 0 0, 4 4 0)'::GEOMETRY, 'LINESTRING Z (0 4 3, 4 0 3)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_3dlongestline",
+    "description": "Returns the longest line between two geometries in three dimensions",
+    "example": "ST_3DLongestLine('LINESTRING Z (0 0 0, 4 4 0)'::GEOMETRY, 'LINESTRING Z (0 4 3, 4 0 3)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_dfullywithin",
+    "description": "Returns whether every point of the second geometry is at most a distance from the first",
+    "example": "ST_DFullyWithin('LINESTRING(0 0, 9 0)'::GEOMETRY, 'LINESTRING(1 1, 8 2)'::GEOMETRY, 2)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_minimumboundingradius",
+    "description": "Returns the center and the radius of the smallest circle around a geometry",
+    "example": "ST_MinimumBoundingRadius('POLYGON((0 0, 9 0, 9 4, 0 4, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_minimumboundingcircle",
+    "description": "Returns a polygon around the smallest circle that holds a geometry, with 48 segments for a quarter of the circle by default",
+    "example": "ST_MinimumBoundingCircle('POLYGON((0 0, 9 0, 9 4, 0 4, 0 0))'::GEOMETRY, 8)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_maximuminscribedcircle",
+    "description": "Returns the center of the largest circle in a polygon, the nearest point of its boundary and the radius",
+    "example": "ST_MaximumInscribedCircle('POLYGON((0 0, 9 0, 9 4, 0 4, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_largestemptycircle",
+    "description": "Returns the center of the largest circle that touches no part of a geometry, the nearest part of it and the radius. The center lies in the boundary, by default the convex hull",
+    "example": "ST_LargestEmptyCircle('MULTIPOINT(0 0, 9 0, 9 9, 0 9)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_orientedenvelope",
+    "description": "Returns the smallest rectangle around a geometry, in any direction",
+    "example": "ST_OrientedEnvelope('MULTIPOINT(0 0, 2 2, 0 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_minimumclearance",
+    "description": "Returns how far a vertex can move at least before the geometry can become invalid",
+    "example": "ST_MinimumClearance('POLYGON((0 0, 9 0, 9 4, 0 4, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_minimumclearanceline",
+    "description": "Returns the line between the two places that ST_MinimumClearance measures",
+    "example": "ST_MinimumClearanceLine('POLYGON((0 0, 9 0, 9 4, 0 4, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_hausdorffdistance",
+    "description": "Returns the longest way from a vertex of one of two geometries to the other one. densifyfrac also measures from points between the vertices, that part of an edge apart",
+    "example": "ST_HausdorffDistance('LINESTRING(0 0, 9 0)'::GEOMETRY, 'LINESTRING(0 0, 5 5, 9 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_frechetdistance",
+    "description": "Returns how far two points must be apart at most to walk along both geometries, vertex by vertex. densifyfrac adds points between the vertices, that part of an edge apart",
+    "example": "ST_FrechetDistance('LINESTRING(0 0, 9 0)'::GEOMETRY, 'LINESTRING(0 0, 5 5, 9 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_geometricmedian",
+    "description": "Returns the point with the smallest sum of distances to the points of a MULTIPOINT, weighted by their M",
+    "example": "ST_GeometricMedian('MULTIPOINT(0 0, 1 1, 2 2, 99 99)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_delaunaytriangles",
+    "description": "Returns the Delaunay triangles of the vertices of a geometry as a GEOMETRYCOLLECTION, or their edges as a MULTILINESTRING when flags is 1. A vertex closer than tolerance to another one is left out",
+    "example": "ST_DelaunayTriangles('MULTIPOINT(0 0, 9 0, 9 9, 0 9, 5 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_voronoipolygons",
+    "description": "Returns for each vertex of a geometry the polygon of all places that are nearer to it than to the other vertices, up to the edge of a box around the geometry that extend_to can make larger",
+    "example": "ST_VoronoiPolygons('MULTIPOINT(0 0, 9 0, 9 9, 0 9, 5 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_voronoilines",
+    "description": "Returns the borders between the polygons of ST_VoronoiPolygons",
+    "example": "ST_VoronoiLines('MULTIPOINT(0 0, 9 0, 9 9, 0 9, 5 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_triangulatepolygon",
+    "description": "Splits the polygons of a geometry into triangles between their vertices",
+    "example": "ST_TriangulatePolygon('POLYGON((0 0, 9 0, 9 9, 5 1, 0 9, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_concavehull",
+    "description": "Returns a polygon around a geometry that may be concave: the convex hull when param_pctconvex is 1, and the tightest one when it is 0",
+    "example": "ST_ConcaveHull('MULTIPOINT(0 0, 9 0, 9 9, 0 9, 5 1)'::GEOMETRY, 0.3)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_simplifypolygonhull",
+    "description": "Removes vertices of polygons without cutting anything off, or without adding anything when is_outer is false, until about vertex_fraction of them are left",
+    "example": "ST_SimplifyPolygonHull('POLYGON((0 0, 9 0, 9 9, 5 1, 0 9, 0 0))'::GEOMETRY, 0.5)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_generatepoints",
+    "description": "Returns points at random places in polygons. The same seed gives the same points",
+    "example": "ST_GeneratePoints('POLYGON((0 0, 9 0, 9 9, 5 1, 0 9, 0 0))'::GEOMETRY, 5, 42)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_chaikinsmoothing",
+    "description": "Rounds the corners of lines and polygons by cutting each one off, once per iteration. Lines always keep their ends, and polygons keep their first vertex when preserve_end_points is true",
+    "example": "ST_ChaikinSmoothing('LINESTRING(0 0, 4 4, 9 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_simplifyvw",
+    "description": "Removes the vertices that form the smallest triangles with their neighbors, as long as the area of a triangle is below the tolerance",
+    "example": "ST_SimplifyVW('LINESTRING(0 0, 4 4, 9 0)'::GEOMETRY, 30)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_seteffectivearea",
+    "description": "Writes into M the area at which ST_SimplifyVW removes each vertex, and removes vertices below the threshold",
+    "example": "ST_SetEffectiveArea('LINESTRING(0 0, 4 4, 9 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_quantizecoordinates",
+    "description": "Clears the bits of the coordinates that are not needed for the given number of digits after the decimal point, so that they compress better",
+    "example": "ST_QuantizeCoordinates('POINT(100.123456 0)'::GEOMETRY, 4)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_filterbym",
+    "description": "Keeps the vertices whose M lies between min and max, and drops M unless returnm is true",
+    "example": "ST_FilterByM('LINESTRING M (0 0 1, 4 4 2, 9 0 3)'::GEOMETRY, 2)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_removesmallparts",
+    "description": "Removes the lines, polygons and holes that are narrower than minsizex or lower than minsizey",
+    "example": "ST_RemoveSmallParts('MULTILINESTRING((0 0, 1 1), (0 0, 5 5))'::GEOMETRY, 2, 2)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_removeirrelevantpointsforview",
+    "description": "Removes vertices of lines and polygons that make no difference inside the bounds, more of them when cartesian_hint is true",
+    "example": "ST_RemoveIrrelevantPointsForView('LINESTRING(0 0, 4 4, 9 0)'::GEOMETRY, ST_MakeEnvelope(5, 0, 9, 9))",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_square",
+    "description": "Returns one square of a grid",
+    "example": "ST_Square(1, 0, 0)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_hexagon",
+    "description": "Returns one hexagon of a grid, with sides of the given size",
+    "example": "ST_Hexagon(1, 0, 0)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "sdb_square_grid",
+    "description": "Returns the squares of a grid that cover the bounds as a list; `ST_SquareGrid` returns them as rows",
+    "example": "sdb_square_grid(4, 'POLYGON((0 0, 9 0, 9 9, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "sdb_hexagon_grid",
+    "description": "Returns the hexagons of a grid that cover the bounds as a list; `ST_HexagonGrid` returns them as rows",
+    "example": "sdb_hexagon_grid(4, 'POLYGON((0 0, 9 0, 9 9, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_closestpointofapproach",
+    "description": "Returns the time at which two objects that move along lines with the time as M are closest to each other",
+    "example": "ST_ClosestPointOfApproach('LINESTRING M (0 0 0, 9 9 9)'::GEOMETRY, 'LINESTRING M (0 9 0, 9 0 9)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_distancecpa",
+    "description": "Returns the shortest distance between two objects that move along lines with the time as M",
+    "example": "ST_DistanceCPA('LINESTRING M (0 0 0, 9 9 9)'::GEOMETRY, 'LINESTRING M (0 9 0, 9 0 9)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "geometry_distance_cpa",
+    "struct": "GeoTrackDistanceFun",
+    "aliases": ["|=|"],
+    "description": "Returns the shortest distance between two objects that move along lines with the time as M",
+    "example": "'LINESTRING M (0 0 0, 9 9 9)'::GEOMETRY |=| 'LINESTRING M (0 9 0, 9 0 9)'::GEOMETRY",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_cpawithin",
+    "description": "Returns true if two objects that move along lines with the time as M ever come within maxdist of each other",
+    "example": "ST_CPAWithin('LINESTRING M (0 0 0, 9 9 9)'::GEOMETRY, 'LINESTRING M (0 9 0, 9 0 9)'::GEOMETRY, 1)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_isvalidtrajectory",
+    "description": "Returns true if a line has M and it increases from each vertex to the next",
+    "example": "ST_IsValidTrajectory('LINESTRING M (0 0 1, 4 4 2, 9 0 3)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_wrapx",
+    "description": "Splits a geometry at the x coordinate wrap and moves what lies left of it by move, or what lies right of it when move is negative",
+    "example": "ST_WrapX('LINESTRING(-9 0, 9 0)'::GEOMETRY, 0, 360)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_linecrossingdirection",
+    "description": "Returns how the second line crosses the first one: 0 for not at all, -1 and 1 for once to the left or right, -2 and 2 for several times ending on the left or right, -3 and 3 for several times ending on the side where it began, first to the left or right",
+    "example": "ST_LineCrossingDirection('LINESTRING(0 0, 9 0)'::GEOMETRY, 'LINESTRING(5 -5, 5 5)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_pointinsidecircle",
+    "description": "Returns true if a point lies inside a circle",
+    "example": "ST_PointInsideCircle('POINT(1 2)'::GEOMETRY, 0.5, 2, 3)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_combinebbox",
+    "description": "Returns the smallest box around a box and a geometry or another box",
+    "example": "ST_CombineBBox('BOX(0 0, 1 1)'::BOX2D, 'POINT(5 5)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_summary",
+    "description": "Describes the parts of a geometry or geography. Z, M, G and S in the brackets stand for its axes, for GEOGRAPHY and for an SRID",
+    "example": "ST_Summary('POLYGON((0 0, 9 0, 9 9, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_memsize",
+    "description": "Returns the size of a geometry in bytes",
+    "example": "ST_MemSize('POLYGON((0 0, 9 0, 9 9, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_hasarc",
+    "description": "Returns false: no geometry has arcs",
+    "example": "ST_HasArc('LINESTRING(0 0, 4 4, 9 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_curvetoline",
+    "description": "Returns the geometry, which has no arcs to turn into lines",
+    "example": "ST_CurveToLine('LINESTRING(0 0, 4 4, 9 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_forcesfs",
+    "description": "Returns the geometry, whose type always belongs to the Simple Features standard",
+    "example": "ST_ForceSFS('LINESTRING(0 0, 4 4, 9 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_clusterdbscan",
+    "description": "Numbers clusters of geometries with DBSCAN: a geometry with at least minpoints geometries within eps, itself included, forms a cluster with them. Geometries of no cluster get NULL",
+    "example": "ST_ClusterDBSCAN(geom, 50, 5) OVER ()",
+    "categories": ["geometry"],
+    "type": "window_function"
+  },
+  {
+    "name": "st_clusterwithinwin",
+    "description": "Numbers the groups of geometries that are connected by steps of at most the distance",
+    "example": "ST_ClusterWithinWin(geom, 50) OVER ()",
+    "categories": ["geometry"],
+    "type": "window_function"
+  },
+  {
+    "name": "st_clusterintersectingwin",
+    "description": "Numbers the groups of geometries that are connected by intersections",
+    "example": "ST_ClusterIntersectingWin(geom) OVER ()",
+    "categories": ["geometry"],
+    "type": "window_function"
+  },
+  {
+    "name": "st_clusterkmeans",
+    "description": "Numbers k clusters of geometries with k-means on their centroids, weighted by the M of points. With max_radius it makes as many more clusters as it takes to keep each one within that radius",
+    "example": "ST_ClusterKMeans(geom, 5) OVER ()",
+    "categories": ["geometry"],
+    "type": "window_function"
+  },
+  {
+    "name": "st_clusterintersecting",
+    "description": "Returns a list with one GEOMETRYCOLLECTION for each group of geometries that are connected by intersections",
+    "example": "ST_ClusterIntersecting(['POINT(0 0)'::GEOMETRY, 'POINT(1 0)'::GEOMETRY, 'POINT(9 0)'::GEOMETRY])",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_clusterintersecting",
+    "struct": "ClusterIntersectingAggregateFun",
+    "description": "Returns a list with one GEOMETRYCOLLECTION for each group of geometries that are connected by intersections",
+    "example": "ST_ClusterIntersecting(geom)",
+    "categories": ["geometry"],
+    "type": "aggregate_function"
+  },
+  {
+    "name": "st_clusterwithin",
+    "description": "Returns a list with one GEOMETRYCOLLECTION for each group of geometries that are connected by steps of at most the distance",
+    "example": "ST_ClusterWithin(['POINT(0 0)'::GEOMETRY, 'POINT(1 0)'::GEOMETRY, 'POINT(9 0)'::GEOMETRY], 1)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_clusterwithin",
+    "struct": "ClusterWithinAggregateFun",
+    "description": "Returns a list with one GEOMETRYCOLLECTION for each group of geometries that are connected by steps of at most the distance",
+    "example": "ST_ClusterWithin(geom, 50)",
+    "categories": ["geometry"],
+    "type": "aggregate_function"
+  },
+  {
+    "name": "st_coverageunion",
+    "description": "Returns the union of polygons that share their edges and don't overlap, faster than ST_Union",
+    "example": "ST_CoverageUnion(['POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::GEOMETRY, 'POLYGON((1 0, 2 0, 2 1, 1 1, 1 0))'::GEOMETRY])",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_coverageunion",
+    "struct": "CoverageUnionAggregateFun",
+    "description": "Returns the union of polygons that share their edges and don't overlap, faster than ST_Union",
+    "example": "ST_CoverageUnion(geom)",
+    "categories": ["geometry"],
+    "type": "aggregate_function"
+  },
+  {
+    "name": "st_coverageinvalidedges",
+    "description": "Returns the edges at which a polygon overlaps another one or doesn't match its edges, or NULL if there are none. With a tolerance, edges along a gap up to that width count too",
+    "example": "ST_CoverageInvalidEdges(geom) OVER ()",
+    "categories": ["geometry"],
+    "type": "window_function"
+  },
+  {
+    "name": "st_coveragesimplify",
+    "description": "Simplifies polygons that share their edges so that they still share them. The outer edges stay as they are when simplifyboundary is false",
+    "example": "ST_CoverageSimplify(geom, 10) OVER ()",
+    "categories": ["geometry"],
+    "type": "window_function"
+  },
+  {
+    "name": "st_coverageclean",
+    "description": "Makes polygons share their edges: gives each overlap to one of its polygons and each gap up to gapmaximumwidth to the neighbor with the longest border",
+    "example": "ST_CoverageClean(geom) OVER ()",
+    "categories": ["geometry"],
+    "type": "window_function"
+  },
+  {
+    "name": "st_transform",
+    "description": "Transforms the coordinates of a geometry into another coordinate system, given by its SRID or as a PROJ string. Heights stay as they are",
+    "example": "ST_Transform('SRID=4326;POINT(13.4 52.5)'::GEOMETRY, 3857)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_asgml",
+    "description": "Writes a shape as GML 2 or, with version 3, as GML 3. The options are added up: 1 names the coordinate system with a URN, 2 leaves out srsDimension, 4 writes LineString instead of Curve, 16 writes y before x and 32 writes only the bounding box",
+    "example": "ST_AsGML(3, 'POINT(1 2)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_askml",
+    "description": "Writes a shape as KML, in longitudes and latitudes of WGS 84",
+    "example": "ST_AsKML('SRID=4326;POINT(1 2)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_asx3d",
+    "description": "Writes a geometry as an X3D node. Option 1 writes y before x, option 2 writes geographic coordinates",
+    "example": "ST_AsX3D('LINESTRING Z (1 2 3, 4 5 6)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_asmarc21",
+    "description": "Writes the bounding box of a geometry, or of every member of a collection, as a MARC21/XML record",
+    "example": "ST_AsMARC21('SRID=4326;POINT(-4.504289 54.253312)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_geomfromgml",
+    "aliases": ["st_gmltosql"],
+    "description": "Reads a geometry from GML 2 or GML 3",
+    "example": "ST_GeomFromGML('<gml:Point><gml:pos>1 2</gml:pos></gml:Point>')",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_geomfromkml",
+    "description": "Reads a geometry from KML",
+    "example": "ST_GeomFromKML('<Point><coordinates>1,2</coordinates></Point>')",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_geomfrommarc21",
+    "description": "Reads the coordinates of a MARC21/XML record as points and rectangles",
+    "example": "ST_GeomFromMARC21(ST_AsMARC21('SRID=4326;POINT(1 2)'::GEOMETRY))",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_astwkb",
+    "description": "Writes a geometry, or a list of geometries with their ids, as TWKB, a compact binary format with rounded coordinates",
+    "example": "ST_AsTWKB('LINESTRING(1 1, 5 5)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_geomfromtwkb",
+    "description": "Reads a geometry from TWKB",
+    "example": "ST_GeomFromTWKB('\\x02000202020808')",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_asgeobuf",
+    "description": "Writes rows with a geometry as a Geobuf document",
+    "example": "ST_AsGeobuf(q, 'geom')",
+    "categories": ["geometry"],
+    "type": "aggregate_function_set"
+  },
+  {
+    "name": "st_asflatgeobuf",
+    "description": "Writes rows with a geometry as a FlatGeobuf document, with a spatial index when index is true",
+    "example": "ST_AsFlatGeobuf(q, true)",
+    "categories": ["geometry"],
+    "type": "aggregate_function_set"
+  },
+  {
+    "name": "postgis_typmod_type",
+    "description": "Returns the shape that a column with the type modifier takes",
+    "example": "postgis_typmod_type(1107460)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "postgis_typmod_srid",
+    "description": "Returns the SRID of a type modifier",
+    "example": "postgis_typmod_srid(1107460)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "postgis_typmod_dims",
+    "description": "Returns the number of axes that a column with the type modifier has",
+    "example": "postgis_typmod_dims(1107460)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "addgeometrycolumn",
+    "struct": "AddGeometryColumnFun",
+    "description": "Adds a geometry column with the SRID, the type and the number of axes to a table",
+    "example": "AddGeometryColumn('roads', 'geom', 4326, 'LINESTRING', 2)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "dropgeometrycolumn",
+    "struct": "DropGeometryColumnFun",
+    "description": "Drops a geometry column of a table",
+    "example": "DropGeometryColumn('roads', 'geom')",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "dropgeometrytable",
+    "struct": "DropGeometryTableFun",
+    "description": "Drops a table if it exists",
+    "example": "DropGeometryTable('roads')",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "updategeometrysrid",
+    "struct": "UpdateGeometrySridFun",
+    "description": "Changes the SRID of a geometry column and of all its shapes, whose coordinates stay as they are",
+    "example": "UpdateGeometrySRID('roads', 'geom', 4326)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
   }
 ]

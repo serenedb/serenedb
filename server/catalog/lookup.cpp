@@ -161,18 +161,6 @@ bool AnyOverload(const Object& builtin, Fits&& fits) {
     });
 }
 
-bool Takes(const Object& function, const ArgumentNames& arguments) {
-  if (arguments.count == ArgumentNames::kUnknown) {
-    return true;
-  }
-  if (const auto* own = function.If<FunctionDefinition>()) {
-    return PlacesOf(*own, arguments).has_value();
-  }
-  return AnyOverload(function, [&](const duckdb::FunctionSignature& signature) {
-    return Takes(signature, arguments);
-  });
-}
-
 bool IsHidden(const Object& function, std::span<const Object* const> earlier,
               const ArgumentNames& arguments) {
   const auto* own = function.If<FunctionDefinition>();
@@ -1510,6 +1498,18 @@ std::optional<ArgumentPlaces> PlacesOf(const FunctionDefinition& function,
   }
   return PlacesOf(function, arguments, [](const Parameter& parameter) {
     return parameter.IsInput();
+  });
+}
+
+bool Takes(const Object& function, const ArgumentNames& arguments) {
+  if (arguments.count == ArgumentNames::kUnknown) {
+    return true;
+  }
+  if (const auto* own = function.If<FunctionDefinition>()) {
+    return PlacesOf(*own, arguments).has_value();
+  }
+  return AnyOverload(function, [&](const duckdb::FunctionSignature& signature) {
+    return Takes(signature, arguments);
   });
 }
 

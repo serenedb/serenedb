@@ -70,6 +70,7 @@ struct ColumnstoreProjection {
   // type in a segment can hold names of an enum that have changed since.
   duckdb::LogicalType type = duckdb::LogicalType::INVALID;
   ScanColumn output;
+  bool skips_measured = false;
 
   bool IsExtract() const noexcept { return !extract_path.Empty(); }
   bool NeedsBinding(const ColumnReader& column) const {

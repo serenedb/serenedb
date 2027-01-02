@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "server/catalog/table_column.hpp"
@@ -33,6 +35,8 @@ class LateMaterialization : public BaseColumnPruner {
   std::unique_ptr<LogicalOperator> Optimize(
     std::unique_ptr<LogicalOperator> op);
 
+  bool MayLeaveUnread() const noexcept { return has_inlined; }
+
  private:
   bool TryLateMaterialization(std::unique_ptr<LogicalOperator>& op,
                               idx_t row_count, bool semi_join,
@@ -42,6 +46,7 @@ class LateMaterialization : public BaseColumnPruner {
                      const std::vector<std::reference_wrapper<LogicalOperator>>&
                        source_operators,
                      const column_binding_set_t& required_columns,
+                     std::span<const idx_t> computed_columns,
                      const TableFunctionLookupInfo& info);
   void LoadRowIdColumns(LogicalGet& get);
   std::vector<std::unique_ptr<Expression>> ConstructFinalProjection(
@@ -76,6 +81,7 @@ class LateMaterialization : public BaseColumnPruner {
   //! The row-id columns
   std::vector<TableColumn> row_id_columns;
   irs::containers::FlatHashSet<TableIndex> final_projections;
+  bool has_inlined = false;
 };
 
 }  // namespace duckdb

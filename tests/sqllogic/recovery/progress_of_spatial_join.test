@@ -1,0 +1,59 @@
+# A join by shapes that keeps the rows without a partner of the table it has read first gives them in the end, and
+# its progress grows from 0 to 100 there too.
+
+statement ok
+SET threads = 1;
+
+
+# Half of the first table is far from everything in the second.
+statement ok
+CREATE TABLE few_points AS SELECT i AS id, ST_Point(i % 500, i // 500 + CASE WHEN i % 2 = 0 THEN 0 ELSE 1000 END) AS geom FROM range(20000) t(i);
+
+
+statement ok
+CREATE TABLE many_points AS SELECT i AS id, ST_Point(i % 500, i // 500) AS geom FROM range(200000) t(i);
+
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_progress';
+
+
+# A table scan on one thread counts no progress until it ends.
+statement ok
+SET GLOBAL sdb_faults = 'verify_progress_ignore=STALLED:IRESEARCH_SCAN';
+
+
+query
+SELECT count(*) AS rows, count(f.id) AS few, count(m.id) AS many, count(*) FILTER (WHERE f.id % 2 = 1 AND m.id IS NULL) AS alone FROM few_points f FULL JOIN many_points m ON ST_DWithin(f.geom, m.geom, 0.5);
+----
+rows	few	many	alone
+210000	20000	200000	10000
+
+
+query
+SELECT count(*) AS rows, count(f.id) AS few, count(m.id) AS many, count(*) FILTER (WHERE f.id % 2 = 1 AND m.id IS NULL) AS alone FROM few_points f LEFT JOIN many_points m ON ST_DWithin(f.geom, m.geom, 0.5);
+----
+rows	few	many	alone
+20000	20000	10000	10000
+
+
+query
+SELECT count(*) AS rows, sum(id) AS ids FROM few_points f WHERE NOT EXISTS (SELECT 1 FROM many_points m WHERE ST_DWithin(f.geom, m.geom, 0.5));
+----
+rows	ids
+10000	100000000
+
+
+query
+SELECT count(*) AS rows, sum(id) AS ids FROM many_points m WHERE NOT EXISTS (SELECT 1 FROM few_points f WHERE ST_DWithin(f.geom, m.geom, 0.5));
+----
+rows	ids
+190000	19899910000
+
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+
+statement ok
+DROP TABLE few_points, many_points;

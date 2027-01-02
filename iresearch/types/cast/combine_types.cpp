@@ -255,6 +255,13 @@ static std::optional<bool> CombineEqualTypes(LogicalTypeResolver& resolver,
       return CombineEqualArray(resolver, left, right, result);
     case LogicalTypeId::UNION:
       return CombineEqualUnion(resolver, left, right, result);
+    case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY:
+      result = left == right
+                 ? left
+                 : GeoType::WithShape(GeoType::NamesCRS(left) ? left : right,
+                                      std::nullopt);
+      return true;
     default:
       return std::nullopt;
   }

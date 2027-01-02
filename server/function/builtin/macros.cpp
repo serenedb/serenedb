@@ -108,6 +108,98 @@ constexpr BuiltinMacro kMacros[] = {
   {"regexp_split_to_table",
    {{"text"}, {"pattern"}, {"flags"}},
    "unnest(string_split_regex(text, pattern, flags))"},
+  {.name = "st_dump",
+   .parameters = {{"geom"}},
+   .expression = "unnest(sdb_dump(geom))",
+   .returns_record = true},
+  {.name = "st_dumppoints",
+   .parameters = {{"geom"}},
+   .expression = "unnest(sdb_dump_points(geom))",
+   .returns_record = true},
+  {.name = "st_dumpsegments",
+   .parameters = {{"geom"}},
+   .expression = "unnest(sdb_dump_segments(geom))",
+   .returns_record = true},
+  {.name = "st_dumprings",
+   .parameters = {{"geom"}},
+   .expression = "unnest(sdb_dump_rings(geom))",
+   .returns_record = true},
+  {"postgis_lib_version", {}, "'3.6.4'"},
+  {"postgis_scripts_installed", {}, "postgis_lib_version()"},
+  {"postgis_scripts_released", {}, "postgis_lib_version()"},
+  {"postgis_version", {}, "'3.6 USE_GEOS=1 USE_PROJ=1 USE_STATS=1'"},
+  {"postgis_geos_version", {}, "'3.14.0-CAPI-1.20.0'"},
+  {"postgis_proj_version", {}, "'9.9.0'"},
+  {"postgis_geos_compiled_version", {}, "postgis_geos_version()"},
+  {"postgis_proj_compiled_version", {}, "postgis_proj_version()"},
+  {"postgis_liblwgeom_version", {}, "postgis_lib_version()"},
+  {"postgis_libjson_version", {}, "NULL::text"},
+  {"postgis_libprotobuf_version", {}, "NULL::text"},
+  {"postgis_libxml_version", {}, "NULL::text"},
+  {"postgis_wagyu_version", {}, "NULL::text"},
+  {"postgis_addbbox", {{"geom"}}, "geom"},
+  {"postgis_dropbbox", {{"geom"}}, "geom"},
+  {"postgis_hasbbox", {{"geom"}}, "CASE WHEN geom IS NOT NULL THEN false END"},
+  {"geomfromewkt", {{"ewkt"}}, "st_geomfromewkt(ewkt)"},
+  {"geomfromewkb", {{"ewkb"}}, "st_geomfromewkb(ewkb)"},
+  {"st_area2d", {{"geom"}}, "st_area(geom::geometry)"},
+  {"box3dtobox", {{"box"}}, "box::box3d::box"},
+  {"get_proj4_from_srid",
+   {{"id"}},
+   "(SELECT s.proj FROM sdb_coordinate_systems() s WHERE s.srid = id "
+   "AND s.auth_name <> 'OGC')"},
+  {"postgis_full_version",
+   {},
+   "format('POSTGIS=\"%s SereneDB\" PGSQL=\"%s\" GEOS=\"%s\" PROJ=\"%s\"', "
+   "postgis_lib_version(), "
+   "current_setting('server_version_num')::integer // 10000 * 10, "
+   "postgis_geos_version(), postgis_proj_version())"},
+  {"find_srid",
+   {{"schema_name"}, {"table_name"}, {"column_name"}},
+   "coalesce((SELECT g.srid FROM pg_catalog.geometry_columns g WHERE "
+   "g.f_table_schema = schema_name AND g.f_table_name = table_name AND "
+   "g.f_geometry_column = column_name), error('find_srid() - could not find "
+   "the geometry column'))"},
+  {.name = "st_findextent",
+   .parameters = {{"schema_name"}, {"table_name"}, {"column_name"}},
+   .expression =
+     "(SELECT e FROM query('SELECT st_extent(' || quote_ident(column_name) || "
+     "'::geometry) AS e FROM ' || concat_ws('.', quote_ident(schema_name), "
+     "quote_ident(table_name))))"},
+  {"st_findextent",
+   {{"table_name"}, {"column_name"}},
+   "st_findextent(NULL, table_name, column_name)"},
+  {.name = "st_estimatedextent",
+   .parameters = {{"schema_name"},
+                  {"table_name"},
+                  {"column_name"},
+                  {.name = "parent_only", .default_value = "false"}},
+   .expression =
+     "(SELECT CASE WHEN isfinite(e.x_min) AND isfinite(e.x_max) "
+     "AND isfinite(e.y_min) AND isfinite(e.y_max) THEN "
+     "st_makebox2d(st_point(CASE WHEN e.x_min > e.x_max THEN -180 "
+     "ELSE e.x_min END, e.y_min), st_point(CASE WHEN e.x_min > e.x_max "
+     "THEN 180 ELSE e.x_max END, e.y_max)) END FROM (SELECT "
+     "s.extent::STRUCT(x_min DOUBLE, y_min DOUBLE, x_max DOUBLE, y_max DOUBLE) "
+     "AS e FROM query('SELECT stats(' || quote_ident(column_name) || ') AS s "
+     "FROM ' || concat_ws('.', quote_ident(schema_name), "
+     "quote_ident(table_name)) || ' LIMIT 1')))"},
+  {"st_estimatedextent",
+   {{"table_name"}, {"column_name"}},
+   "st_estimatedextent(NULL, table_name, column_name)"},
+  {.name = "st_squaregrid",
+   .parameters = {{"size"}, {"bounds"}},
+   .expression = "unnest(sdb_square_grid(size, bounds))",
+   .returns_record = true},
+  {.name = "st_hexagongrid",
+   .parameters = {{"size"}, {"bounds"}},
+   .expression = "unnest(sdb_hexagon_grid(size, bounds))",
+   .returns_record = true},
+  {.name = "st_subdivide",
+   .parameters = {{"geom"},
+                  {.name = "maxvertices", .default_value = "256"},
+                  {.name = "gridsize", .default_value = "-1"}},
+   .expression = "unnest(sdb_subdivide(geom, maxvertices, gridsize))"},
   {"md5_number_upper",
    {{"param"}},
    "((md5_number(param)::bit::varchar)[65:])::bit::uint64"},
@@ -179,6 +271,45 @@ FROM (
   bar(count, 0, max(count) over ()) AS bar
 FROM histogram_values(source, col_name, bin_count := bin_count,
                       technique := technique))"},
+  {.name = "postgis_srs_all",
+   .query = "SELECT auth_name, auth_code AS auth_srid, description AS srname, "
+            "wkt1 AS srtext, proj AS proj4text, "
+            "ST_SetSRID(ST_MakePoint(west, south), 4326) AS point_sw, "
+            "ST_SetSRID(ST_MakePoint(east, north), 4326) AS point_ne "
+            "FROM sdb_coordinate_systems() "
+            "WHERE auth_name <> 'OGC' AND kind <> 'geocentric' "
+            "AND NOT deprecated"},
+  {.name = "postgis_srs",
+   .parameters = {{"authority"}, {"code"}},
+   .query = "SELECT s.auth_name, s.auth_code AS auth_srid, "
+            "s.description AS srname, s.wkt1 AS srtext, s.proj AS proj4text, "
+            "ST_SetSRID(ST_MakePoint(s.west, s.south), 4326) AS point_sw, "
+            "ST_SetSRID(ST_MakePoint(s.east, s.north), 4326) AS point_ne "
+            "FROM (SELECT 1) one LEFT JOIN sdb_coordinate_systems() s "
+            "ON s.srid = try_cast(code AS integer) "
+            "AND s.auth_name = upper(authority) AND s.auth_code = code"},
+  {.name = "postgis_srs_codes",
+   .parameters = {{"authority"}},
+   .expression = "unnest((SELECT list(s.auth_code ORDER BY s.srid) "
+                 "FROM sdb_coordinate_systems() s "
+                 "WHERE s.auth_name = upper(authority) "
+                 "AND s.kind <> 'geocentric' AND NOT s.deprecated))"},
+  {.name = "postgis_srs_search",
+   .parameters = {{"bounds"}, {.name = "authname", .default_value = "'EPSG'"}},
+   .query = "SELECT s.auth_name, s.auth_code AS auth_srid, "
+            "s.description AS srname, s.wkt1 AS srtext, s.proj AS proj4text, "
+            "ST_SetSRID(ST_MakePoint(s.west, s.south), 4326) AS point_sw, "
+            "ST_SetSRID(ST_MakePoint(s.east, s.north), 4326) AS point_ne "
+            "FROM sdb_coordinate_systems() s "
+            "WHERE s.kind = 'projected' AND s.body = 'Earth' "
+            "AND NOT s.deprecated "
+            "AND s.auth_name = upper(authname) "
+            "AND s.south <= ST_YMin(bounds) AND s.north >= ST_YMax(bounds) "
+            "AND CASE WHEN s.west <= s.east "
+            "THEN s.west <= ST_XMin(bounds) AND s.east >= ST_XMax(bounds) "
+            "ELSE s.west <= ST_XMin(bounds) OR s.east >= ST_XMax(bounds) END "
+            "ORDER BY (s.east - s.west + CASE WHEN s.west > s.east THEN 360 "
+            "ELSE 0 END) * (s.north - s.south), s.srid"},
   {.name = "sdb_logs_parsed",
    .parameters = {{"log_type"}},
    .query = "SELECT * EXCLUDE (message), "

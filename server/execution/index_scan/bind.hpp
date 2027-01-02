@@ -61,6 +61,8 @@
 
 namespace sdb::connector {
 
+struct NearestSpec;
+
 enum class ScanKind : uint8_t {
   ViewIndex,
   Table,
@@ -88,8 +90,9 @@ struct SearchSpec {
   std::vector<DeferredCheck> deferred;
   std::vector<std::shared_ptr<irs::Scorer>> filter_scorers;
   std::vector<RowFilter> row_filters;
+  std::shared_ptr<const NearestSpec> nearest;
 
-  bool MatchAll() const noexcept { return !filter; }
+  bool MatchAll() const noexcept { return !filter && !nearest; }
 };
 
 struct ScoreSpec {
@@ -234,6 +237,7 @@ struct ViewSpec {
 struct PushedOutput {
   irs::ScanColumn output;
   std::string name;
+  bool skips_measured = false;
 
   bool operator==(const PushedOutput&) const = default;
 };
@@ -245,6 +249,10 @@ struct ScanColumns {
 
   irs::ScanColumn Output(duckdb::idx_t column) const {
     return column < pushed.size() ? pushed[column].output : irs::ScanColumn{};
+  }
+
+  bool SkipsMeasured(duckdb::idx_t column) const {
+    return column < pushed.size() && pushed[column].skips_measured;
   }
 };
 

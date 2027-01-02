@@ -51,6 +51,7 @@
 #include "server/planner/index_vector.hpp"
 #include "server/planner/operator/copy_to_file.hpp"
 #include "server/planner/operator/get.hpp"
+#include "server/planner/operator/order.hpp"
 #include "server/planner/operator/projection.hpp"
 #include "server/planner/relation/plan.hpp"
 #include "server/planner/result_modifier.hpp"
@@ -781,7 +782,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
 
   ValidateCopyToOutputColumns(resolved_options, select_node.names.size());
 
-  const auto written = [&]<typename T>(const std::vector<T>& columns) {
+  const auto written = [&]<typename T>(std::vector<T> columns) {
     if (resolved_options.write_partition_columns ||
         resolved_options.partition_cols.empty()) {
       return columns;
@@ -790,7 +791,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
     kept.reserve(columns.size());
     for (idx_t i = 0; i < columns.size(); i++) {
       if (!absl::c_linear_search(resolved_options.partition_cols, i)) {
-        kept.push_back(columns[i]);
+        kept.push_back(std::move(columns[i]));
       }
     }
     return kept;
@@ -799,6 +800,16 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
   auto function_data =
     function.copy_to_bind(context, bind_input, written(unique_column_names),
                           written(select_node.types));
+
+  if (function.copy_to_order) {
+    auto orders = function.copy_to_order(
+      context, *function_data, written(CopySelectColumns(select_node)));
+    if (!orders.empty()) {
+      auto order = std::make_unique<LogicalOrder>(std::move(orders));
+      order->children.push_back(std::move(select_node.plan));
+      select_node.plan = std::move(order);
+    }
+  }
 
   std::unique_ptr<Expression> partition_path_expression;
   if (resolved_options.partition_path) {

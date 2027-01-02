@@ -1,0 +1,468 @@
+control substitution on
+
+
+# A definition of a known system becomes its short name.
+query
+SELECT typeof('POINT(1 2)'::geometry('GEOGCS["GCS_ETRS_1989",DATUM["D_ETRS_1989",SPHEROID["GRS_1980",6378137.0,298.257222101]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]]')) AS esri, typeof('POINT(1 2)'::geometry('GEOGCS["GCS_ETRS_1989",DATUM["D_ETRS_1989",SPHEROID["GRS_1980",6378137.0,298.257222101]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],VERTCS["h",VDATUM["v"],UNIT["Meter",1.0]]')) AS with_heights, typeof('POINT(1 2)'::geometry('{"type":"GeographicCRS","name":"any name","datum":{"type":"GeodeticReferenceFrame","name":"WGS 84","ellipsoid":{"name":"e","semi_major_axis":6378137,"inverse_flattening":298.257223563}},"coordinate_system":{"subtype":"ellipsoidal","axis":[{"name":"Lat","abbreviation":"lat","direction":"north","unit":"degree"},{"name":"Lon","abbreviation":"lon","direction":"east","unit":"degree"}]}}')) AS projjson, typeof('POINT(1 2)'::geometry('GEOGCS["x",AUTHORITY["EPSG","4267"]]')) AS by_number;
+----
+esri	with_heights	projjson	by_number
+GEOMETRY('EPSG:4258')	GEOMETRY('EPSG:4258')	GEOMETRY('EPSG:4326')	GEOMETRY('EPSG:4267')
+
+
+# A client gets the number of the system with the shape.
+query
+SELECT 'POINT(1 2)'::geometry('OGC:CRS84') AS crs84, 'POINT(1 2)'::geometry('EPSG:3857') AS mercator;
+----
+crs84	mercator
+0101000020E6100000000000000000F03F0000000000000040	0101000020110F0000000000000000F03F0000000000000040
+
+
+# Another one stays as it is, and so does one with an identifier of its own.
+query
+SELECT typeof('POINT(1 2)'::geometry('PROJCRS["mine",BASEGEOGCRS["WGS 84",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563,LENGTHUNIT["metre",1]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]]],CONVERSION["c",METHOD["Transverse Mercator"],PARAMETER["Longitude of natural origin",12,ANGLEUNIT["degree",0.0174532925199433]],PARAMETER["Scale factor at natural origin",1,SCALEUNIT["unity",1]]],CS[Cartesian,2],AXIS["(E)",east],AXIS["(N)",north],LENGTHUNIT["metre",1]]')) AS type;
+----
+type
+GEOMETRY('PROJCRS["mine",BASEGEOGCRS["WGS 84",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563,LENGTHUNIT["metre",1]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]]],CONVERSION["c",METHOD["Transverse Mercator"],PARAMETER["Longitude of natural origin",12,ANGLEUNIT["degree",0.0174532925199433]],PARAMETER["Scale factor at natural origin",1,SCALEUNIT["unity",1]]],CS[Cartesian,2],AXIS["(E)",east],AXIS["(N)",north],LENGTHUNIT["metre",1]]')
+
+
+query
+SELECT typeof('POINT(1 2)'::geometry('{"type":"GeographicCRS","name":"mine","datum":{"type":"GeodeticReferenceFrame","name":"WGS 84","ellipsoid":{"name":"e","semi_major_axis":6378137,"inverse_flattening":298.257223563}},"coordinate_system":{"subtype":"ellipsoidal","axis":[{"name":"Lat","abbreviation":"lat","direction":"north","unit":"degree"},{"name":"Lon","abbreviation":"lon","direction":"east","unit":"degree"}]},"id":{"authority":"MINE","code":7}}')) LIKE '%"MINE"%' AS keeps_its_name;
+----
+keeps_its_name
+t
+
+
+query
+SELECT ST_AsText(ST_Transform('SRID=4326;POINT(12.5 41.25)'::geometry, 'PROJCRS["mine",BASEGEOGCRS["WGS 84",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563,LENGTHUNIT["metre",1]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]]],CONVERSION["c",METHOD["Transverse Mercator"],PARAMETER["Longitude of natural origin",12,ANGLEUNIT["degree",0.0174532925199433]],PARAMETER["Scale factor at natural origin",1,SCALEUNIT["unity",1]]],CS[Cartesian,2],AXIS["(E)",east],AXIS["(N)",north],LENGTHUNIT["metre",1]]'), 3) AS there, ST_AsEWKT(ST_Transform('POINT(41908.31 4568457.942)'::geometry('PROJCRS["mine",BASEGEOGCRS["WGS 84",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563,LENGTHUNIT["metre",1]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]]],CONVERSION["c",METHOD["Transverse Mercator"],PARAMETER["Longitude of natural origin",12,ANGLEUNIT["degree",0.0174532925199433]],PARAMETER["Scale factor at natural origin",1,SCALEUNIT["unity",1]]],CS[Cartesian,2],AXIS["(E)",east],AXIS["(N)",north],LENGTHUNIT["metre",1]]'), 4326), 6) AS back;
+----
+there	back
+POINT(41908.31 4568457.942)	SRID=4326;POINT(12.5 41.25)
+
+
+# WKT 1 names a system, but a type can't keep it.
+statement error
+SELECT 'POINT(1 2)'::geometry('LOCAL_CS["a quarry",UNIT["Meter",1.0]]');
+----
+db error: ERROR: Encountered unrecognized coordinate system 'LOCAL_CS["a quarry",UNIT["Meter",1.0]]' when trying to create GEOMETRY type
+The coordinate system definition may be incomplete or invalid. Your options are as follows:
+* Provide a full coordinate system definition in e.g. "PROJJSON" or "WKT2" format
+* Set the 'ignore_unknown_crs' configuration option to drop the coordinate system from the resulting geometry type and make this error go away
+
+
+statement error
+SELECT 'POINT(1 2)'::geometry('GEOGCRS["x"');
+----
+db error: ERROR: Expected ']' but got end of input at position 11
+
+
+# The figure of a definition is that of the type, whether its numbers are whole or not.
+query
+SELECT round(ST_Area('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::geography('{"type":"GeographicCRS","name":"half","datum":{"type":"GeodeticReferenceFrame","name":"half of the Earth","ellipsoid":{"name":"e","semi_major_axis":3189068.5,"inverse_flattening":298.257223563}},"coordinate_system":{"subtype":"ellipsoidal","axis":[{"name":"Lat","abbreviation":"lat","direction":"north","unit":"degree"},{"name":"Lon","abbreviation":"lon","direction":"east","unit":"degree"}]},"id":{"authority":"MINE","code":8}}')) / ST_Area('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::geography), 9) AS half, ST_Area('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::geography('{"type":"GeographicCRS","name":"whole","datum":{"type":"GeodeticReferenceFrame","name":"whole numbers","ellipsoid":{"name":"e","semi_major_axis":6378137,"inverse_flattening":298.257223563}},"coordinate_system":{"subtype":"ellipsoidal","axis":[{"name":"Lat","abbreviation":"lat","direction":"north","unit":"degree"},{"name":"Lon","abbreviation":"lon","direction":"east","unit":"degree"}]},"id":{"authority":"MINE","code":9}}')) = ST_Area('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::geography) AS whole;
+----
+half	whole
+0.25	t
+
+
+# Files carry the system along.
+statement ok
+CREATE TABLE placed AS SELECT i, ('SRID=2193;POINT(' || i || ' 2)')::geometry('EPSG:2193') AS geom FROM generate_series(1, 3) i;
+
+
+statement ok
+COPY placed TO '${__TEST_DIR__}/placed.parquet';
+
+
+query
+SELECT typeof(geom) AS type, ST_AsEWKT(geom) AS geom FROM '${__TEST_DIR__}/placed.parquet' ORDER BY i LIMIT 1;
+----
+type	geom
+GEOMETRY('EPSG:2193')	SRID=2193;POINT(1 2)
+
+
+query
+SELECT decode(value)::json->'columns'->'geom'->'crs'->>'name' AS name, decode(value)::json->'columns'->'geom'->'crs'->'id' AS id FROM parquet_kv_metadata('${__TEST_DIR__}/placed.parquet') WHERE decode(key) = 'geo';
+----
+name	id
+NZGD2000 / New Zealand Transverse Mercator 2000	{"authority":"EPSG","code":2193}
+
+
+statement ok
+COPY placed TO '${__TEST_DIR__}/placed.fgb';
+
+
+query
+SELECT typeof(geom) AS type FROM '${__TEST_DIR__}/placed.fgb' LIMIT 1;
+----
+type
+GEOMETRY('EPSG:2193')
+
+
+# The listing.
+query
+SELECT crs_name, srid, auth_name, auth_code, description, kind, body, deprecated, west, south, east, north FROM sdb_coordinate_systems() WHERE srid IN (4326, 4979, 4978, 32633, 7415, 54030, 104903, 31465) ORDER BY srid, crs_name;
+----
+crs_name	srid	auth_name	auth_code	description	kind	body	deprecated	west	south	east	north
+EPSG:4326	4326	EPSG	4326	WGS 84	geographic	Earth	f	-180	-90	180	90
+OGC:CRS84	4326	OGC	CRS84	WGS 84 (CRS84)	geographic	Earth	f	-180	-90	180	90
+EPSG:4978	4978	EPSG	4978	WGS 84	geocentric	Earth	f	-180	-90	180	90
+EPSG:4979	4979	EPSG	4979	WGS 84	geographic 3D	Earth	f	-180	-90	180	90
+EPSG:7415	7415	EPSG	7415	RD + NAP height	compound	Earth	f	2.53	50.75	7.22	55.77
+EPSG:31465	31465	EPSG	31465	DHDN / 3-degree Gauss zone 5	projected	Earth	t	13.5	48.51	13.84	48.98
+EPSG:32633	32633	EPSG	32633	WGS 84 / UTM zone 33N	projected	Earth	f	12	0	18	84
+ESRI:54030	54030	ESRI	54030	World_Robinson	projected	Earth	f	-180	-90	180	90
+ESRI:104903	104903	ESRI	104903	GCS_Moon_2000	geographic	Moon	f	-180	-90	180	90
+
+
+query
+SELECT proj, wkt1, wkt2_2019, projjson FROM sdb_coordinate_systems() WHERE srid = 4269 AND auth_name = 'EPSG';
+----
+proj	wkt1	wkt2_2019	projjson
++proj=longlat +datum=NAD83 +no_defs	GEOGCS["NAD83",DATUM["North_American_Datum_1983",SPHEROID["GRS 1980",6378137,298.257222101,AUTHORITY["EPSG","7019"]],AUTHORITY["EPSG","6269"]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],AUTHORITY["EPSG","4269"]]	GEOGCRS["NAD83",DATUM["North American Datum 1983",ELLIPSOID["GRS 1980",6378137,298.257222101,LENGTHUNIT["metre",1]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]],CS[ellipsoidal,2],AXIS["geodetic latitude (Lat)",north,ORDER[1],ANGLEUNIT["degree",0.0174532925199433]],AXIS["geodetic longitude (Lon)",east,ORDER[2],ANGLEUNIT["degree",0.0174532925199433]],ID["EPSG",4269]]	{"$schema":"https://proj.org/schemas/v0.7/projjson.schema.json","type":"GeographicCRS","name":"NAD83","datum":{"type":"GeodeticReferenceFrame","name":"North American Datum 1983","ellipsoid":{"name":"GRS 1980","semi_major_axis":6378137,"inverse_flattening":298.257222101}},"coordinate_system":{"subtype":"ellipsoidal","axis":[{"name":"Geodetic latitude","abbreviation":"Lat","direction":"north","unit":"degree"},{"name":"Geodetic longitude","abbreviation":"Lon","direction":"east","unit":"degree"}]},"id":{"authority":"EPSG","code":4269}}
+
+
+query
+SELECT count(*) > 10000 AS thousands, count(DISTINCT srid) = count(*) FILTER (WHERE auth_name <> 'OGC') AS one_number_each, count(*) FILTER (WHERE wkt2_2019 IS NULL) AS without_wkt, count(*) FILTER (WHERE projjson::json->>'type' IS NULL) AS without_projjson FROM sdb_coordinate_systems();
+----
+thousands	one_number_each	without_wkt	without_projjson
+t	t	0	0
+
+
+query
+SELECT count(*) AS unknown FROM sdb_coordinate_systems() WHERE srid = -1 OR srid = 0;
+----
+unknown
+0
+
+
+statement error
+INSERT INTO spatial_ref_sys (srid) VALUES (990000);
+----
+db error: ERROR: cannot insert into view "spatial_ref_sys"
+
+
+# Everyone may read it.
+statement ok
+CREATE ROLE placed_reader;
+
+
+statement ok
+SET ROLE placed_reader;
+
+
+query
+SELECT srid FROM spatial_ref_sys WHERE srid = 4326;
+----
+srid
+4326
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP ROLE placed_reader;
+
+
+statement ok
+DROP TABLE placed;
+
+
+# Every system gives the same coordinates by its name and by its definition
+# without the name, but for the few that share a definition with another one.
+statement ok
+CREATE TABLE systems AS SELECT auth_name || ':' || auth_code AS id, kind, proj, regexp_replace(wkt1, ',AUTHORITY\["[A-Z]+","[0-9]+"\]\]$', ']') AS wkt1, regexp_replace(wkt2_2019, ',ID\["[A-Z]+",[0-9]+\]\]$', ']') AS wkt2, regexp_replace(projjson, ',"id":\{"authority":"[A-Z]+","code":"?[0-9]+"?\}\}$', '}') AS projjson, ST_SetSRID(ST_Point(CASE WHEN east < west THEN west + (east + 360 - west) * 0.4 ELSE west + (east - west) * 0.4 END, south + (north - south) * 0.4), 4326) AS p FROM sdb_coordinate_systems() WHERE auth_name <> 'OGC';
+
+
+query
+SELECT count(*) AS systems, count(id) = count(wkt1) AND count(id) = count(wkt2) AND count(id) = count(json) AS all_read, count(*) FILTER (WHERE id IS NOT NULL AND proj IS NULL) AS in_grads, count(*) FILTER (WHERE ST_Distance(id, wkt2) > 0.001) < 5 AS few_share_wkt2, count(*) FILTER (WHERE ST_Distance(id, json) > 0.001) < 5 AS few_share_json, count(*) FILTER (WHERE ST_Distance(id, wkt1) > 0.001) < 40 AS few_share_wkt1, max(ST_Distance(id, wkt2)) < 100 AS near_by_wkt2, max(ST_Distance(id, json)) < 100 AS near_by_json FROM (SELECT TRY(ST_Transform(p, id)) AS id, TRY(ST_Transform(p, proj)) AS proj, TRY(ST_Transform(p, wkt1)) AS wkt1, TRY(ST_Transform(p, wkt2)) AS wkt2, TRY(ST_Transform(p, projjson)) AS json FROM systems) moved;
+----
+systems	all_read	in_grads	few_share_wkt2	few_share_json	few_share_wkt1	near_by_wkt2	near_by_json
+10397	t	15	t	t	t	f	f
+
+
+statement ok
+DROP TABLE systems;
+
+
+# Projections back from the plane where PROJ has no way back, or loses digits.
+query
+SELECT definition, string_agg(ST_AsText(ST_Transform(ST_Transform(p, definition), definition, 4326), 5), ' ' ORDER BY x) AS back FROM (SELECT definition, x, ST_SetSRID(ST_Point(x, y), 4326) AS p FROM (VALUES ('+proj=wag7'), ('+proj=peirce_q +shape=square'), ('+proj=peirce_q +shape=diamond +lon_0=25'), ('+proj=robin'), ('+proj=adams_ws2'), ('+proj=spilhaus'), ('+proj=omerc +lat_0=45 +lonc=-150 +gamma=20')) d(definition), (VALUES (-150, 60), (-151, 35), (-149, 40)) c(x, y)) points GROUP BY definition ORDER BY definition;
+----
+definition	back
++proj=adams_ws2	POINT(-151 35) POINT(-150 60) POINT(-149 40)
++proj=omerc +lat_0=45 +lonc=-150 +gamma=20	POINT(-151 35) POINT(-150 60) POINT(-149 40)
++proj=peirce_q +shape=diamond +lon_0=25	POINT(-151 35) POINT(-150 60) POINT(-149 40)
++proj=peirce_q +shape=square	POINT(-151 35) POINT(-150 60) POINT(-149 40)
++proj=robin	POINT(-151 35) POINT(-150 60) POINT(-149 40)
++proj=spilhaus	POINT(-151 35) POINT(-150 60) POINT(-149 40)
++proj=wag7	POINT(-151 35) POINT(-150 60) POINT(-149 40)
+
+
+query
+SELECT ST_AsText(ST_Transform('SRID=4326;POINT(-85 44)'::geometry, '+proj=omerc +lat_0=45 +lonc=-86 +gamma=20 +ellps=GRS80'), 2) = ST_AsText(ST_Transform('SRID=4326;POINT(-85 44)'::geometry, '+proj=omerc +lat_0=45 +lonc=-86 +lon_0=-86 +gamma=20 +ellps=GRS80'), 2) AS lon_0_adds_nothing;
+----
+lon_0_adds_nothing
+t
+
+
+statement error the shape horizontal is not supported
+SELECT ST_Transform('SRID=4326;POINT(1 2)'::geometry, '+proj=peirce_q +shape=horizontal');
+
+
+statement error \+axis=xyz is not supported
+SELECT ST_Transform('SRID=4326;POINT(1 2)'::geometry, '+proj=tmerc +axis=xyz');
+
+
+statement error the unit "ell" is not known
+SELECT ST_Transform('SRID=4326;POINT(1 2)'::geometry, '+proj=tmerc +units=ell');
+
+
+# A system that comes with the row is a value like any other to TRY.
+query
+SELECT system, TRY(ST_AsText(ST_Transform(ST_SetSRID(ST_Point(10, 35), 4326), system), 1)) AS moved FROM (VALUES ('EPSG:22300'), ('EPSG:3857'), ('nonsense')) v(system) ORDER BY system;
+----
+system	moved
+EPSG:22300	NULL
+EPSG:3857	POINT(1113194.9 4163881.1)
+nonsense	NULL
+
+
+# Systems without a code are the same when they define the same, however it is
+# written, and not because both are called "unknown".
+statement ok
+CREATE TABLE nameless AS SELECT ST_SetCRS('POINT(1 1)'::geometry, 'GEOGCRS["unknown",DATUM["A",ELLIPSOID["WGS 84",6378137,298.257223563]],CS[ellipsoidal,2],AXIS["lat",north],AXIS["lon",east],ANGLEUNIT["degree",0.0174532925199433]]') AS a, ST_SetCRS('POINT(1 1)'::geometry, 'GEOGCRS["unknown", DATUM["A", ELLIPSOID["WGS 84", 6378137, 298.257223563]], CS[ellipsoidal,2], AXIS["lat",north], AXIS["lon",east], ANGLEUNIT["degree",0.0174532925199433]]') AS spaced, ST_SetCRS('POINT(1 1)'::geometry, '{"type":"GeographicCRS","name":"unknown","datum":{"type":"GeodeticReferenceFrame","name":"A","ellipsoid":{"name":"WGS 84","semi_major_axis":6378137,"inverse_flattening":298.257223563}},"coordinate_system":{"subtype":"ellipsoidal","axis":[{"name":"Latitude","abbreviation":"lat","direction":"north","unit":"degree"},{"name":"Longitude","abbreviation":"lon","direction":"east","unit":"degree"}]}}') AS json, ST_SetCRS('POINT(1 1)'::geometry, 'GEOGCRS["unknown",DATUM["B",ELLIPSOID["Bessel 1841",6377397.155,299.1528128]],CS[ellipsoidal,2],AXIS["lat",north],AXIS["lon",east],ANGLEUNIT["degree",0.0174532925199433]]') AS b, ST_SetCRS('POINT(1 1)'::geometry, 'PROJCRS["unknown",BASEGEOGCRS["unknown",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563]]],CONVERSION["unknown",METHOD["Transverse Mercator"],PARAMETER["Latitude of natural origin",1],PARAMETER["Longitude of natural origin",9],PARAMETER["Scale factor at natural origin",0.9996],PARAMETER["False easting",500000],PARAMETER["False northing",0]],CS[Cartesian,2],AXIS["(E)",east],AXIS["(N)",north],LENGTHUNIT["metre",1]]') AS north_of_1, ST_SetCRS('POINT(1 1)'::geometry, 'PROJCRS["unknown",BASEGEOGCRS["unknown",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563]]],CONVERSION["unknown",METHOD["Transverse Mercator"],PARAMETER["Latitude of natural origin",2],PARAMETER["Longitude of natural origin",9],PARAMETER["Scale factor at natural origin",0.9996],PARAMETER["False easting",500000],PARAMETER["False northing",0]],CS[Cartesian,2],AXIS["(E)",east],AXIS["(N)",north],LENGTHUNIT["metre",1]]') AS north_of_2;
+
+
+query
+SELECT ST_Intersects(a, spaced) AS spaced, ST_Intersects(a, json) AS json, a = json AS equal, ST_AsText(ST_Collect(a, json)) AS together FROM nameless;
+----
+spaced	json	equal	together
+t	t	t	MULTIPOINT((1 1),(1 1))
+
+
+query error
+SELECT ST_Intersects(a, b) FROM nameless;
+----
+db error: ERROR: Cannot call function "st_intersects" with geometries of different coordinate reference systems (CRS).
+First geometry type is in 'GEOGCRS["unknown",DATUM["A",ELLIPSOID["WGS 84",6378137,298.257223563]],CS[ellipsoidal,2],AXIS["lat",north],AXIS["lon",east],ANGLEUNIT["degree",0.0174532925199433]]' which is not compatible with 'GEOGCRS["unknown",DATUM["B",ELLIPSOID["Bessel 1841",6377397.155,299.1528128]],CS[ellipsoidal,2],AXIS["lat",north],AXIS["lon",east],ANGLEUNIT["degree",0.0174532925199433]]'.
+ * Use 'ST_SetCRS' to explicitly override the CRS of a geometry expression, without performing a transformation.
+
+
+query error
+SELECT a FROM nameless UNION ALL SELECT b FROM nameless;
+----
+db error: ERROR: Cannot cast GEOMETRY with CRS 'GEOGCRS["unknown",DATUM["B",ELLIPSOID["Bessel 1841",6377397.155,299.1528128]],CS[ellipsoidal,2],AXIS["lat",north],AXIS["lon",east],ANGLEUNIT["degree",0.0174532925199433]]' to GEOMETRY with different CRS 'GEOGCRS["unknown",DATUM["A",ELLIPSOID["WGS 84",6378137,298.257223563]],CS[ellipsoidal,2],AXIS["lat",north],AXIS["lon",east],ANGLEUNIT["degree",0.0174532925199433]]'
+
+
+statement error Cannot call function "st_distance" with geometries of different coordinate reference systems
+SELECT ST_Distance(north_of_1, north_of_2) FROM nameless;
+
+
+statement ok
+DROP TABLE nameless;
+
+
+# What PROJ refuses as a coordinate system but SereneDB reads, and lcc with one parallel, which starts there as
+# documented and not at the equator.
+query
+SELECT system, ST_AsText(ST_Transform('SRID=4326;POINT(12 45)'::geometry, system), 3) AS moved FROM (VALUES (1, '+proj=tmerc +lon_0=9 +to_meter=1/3.2808399 +datum=WGS84'), (2, '+proj=utm +lon_0=10 +datum=WGS84'), (3, '+init=epsg:32632'), (4, '+init=epsg:4326'), (5, 'proj=tmerc lon_0=9 datum=WGS84'), (6, '+proj=lcc +lat_1=45 +lon_0=9 +datum=WGS84')) v(n, system) ORDER BY n;
+----
+system	moved
++proj=tmerc +lon_0=9 +to_meter=1/3.2808399 +datum=WGS84	POINT(776051.977 16369177.304)
++proj=utm +lon_0=10 +datum=WGS84	POINT(736446.026 4987329.505)
++init=epsg:32632	POINT(736446.026 4987329.505)
++init=epsg:4326	POINT(12 45)
+proj=tmerc lon_0=9 datum=WGS84	POINT(236540.642 4989325.235)
++proj=lcc +lat_1=45 +lon_0=9 +datum=WGS84	POINT(236486.468 4378.341)
+
+
+statement error \+lat_0 takes a number, not "45d30'xS"
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lat_0=45d30''xS +lon_0=9d +datum=WGS84');
+
+
+statement error \+to_meter=1/0 is not a factor
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +to_meter=1/0 +datum=WGS84');
+
+
+statement error \+to_meter=-2 is not a factor
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +to_meter=-2 +datum=WGS84');
+
+
+statement error the prime meridian "nowhere" is not known
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +pm=nowhere +datum=WGS84');
+
+
+statement error the ellipsoid "nothing" is not known
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +ellps=nothing');
+
+
+statement error the datum "nothing" is not known
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +datum=nothing');
+
+
+statement error \+towgs84 takes three or seven numbers
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +ellps=bessel +towgs84=598.1,73.7');
+
+
+statement error \+towgs84=598\.1,73\.7,x is not a shift
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +ellps=bessel +towgs84=598.1,73.7,x');
+
+
+statement error \+towgs84=1,2,3,4,5,6,7,8 is not a shift
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +ellps=bessel +towgs84=1,2,3,4,5,6,7,8');
+
+
+statement error grid files such as missing\.gsb are not supported
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +ellps=WGS84 +nadgrids=missing.gsb');
+
+
+statement error \+lon_0 takes a number, not "nine"
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=nine +datum=WGS84');
+
+
+statement error \+k_0 takes a number, not "one"
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +k_0=one +datum=WGS84');
+
+
+statement error \+a takes a number, not "big"
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +a=big');
+
+
+statement error \+zone takes a number from 1 to 60
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=utm +zone=61 +datum=WGS84');
+
+
+statement error \+zone takes a number from 1 to 60
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=utm +zone=0 +datum=WGS84');
+
+
+statement error this projection needs a height above 0
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=geos +lon_0=0 +datum=WGS84');
+
+
+statement error this projection needs a height above 0
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=geos +h=0 +lon_0=0 +datum=WGS84');
+
+
+statement error the parallels of a cone can't lie opposite of each other
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=lcc +lat_1=30 +lat_2=-30 +datum=WGS84');
+
+
+statement error this projection needs a parallel other than the equator
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=lcca +lat_0=0 +lon_0=9 +datum=WGS84');
+
+
+statement error an oblique Mercator projection can't start at a pole
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=omerc +lat_0=90 +lonc=9 +alpha=30 +datum=WGS84');
+
+
+statement error epsg:999 is not known
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+init=epsg:999');
+
+
+statement error the projection "nothing" is not supported
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=nothing');
+
+
+statement error a PROJ string has to name a projection with \+proj
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+lon_0=9');
+
+
+statement error \+foo is not known
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tmerc +lon_0=9 +datum=WGS84 +foo=1');
+
+
+# A definition that lacks a part is not one.
+statement error
+SELECT 'POINT(1 2)'::geometry('BOUNDCRS[SOURCECRS[GEOGCRS["mine",DATUM["d",ELLIPSOID["e",6378137,298]],CS[ellipsoidal,2],AXIS["a",north],AXIS["b",east],UNIT["degree",0.0174532925199433]]],TARGETCRS[GEOGCRS["WGS 84",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563]],CS[ellipsoidal,2],AXIS["a",north],AXIS["b",east],UNIT["degree",0.0174532925199433],ID["EPSG",4326]]]]');
+----
+db error: ERROR: Encountered unrecognized coordinate system 'BOUNDCRS[SOURCECRS[GEOGCRS["mine",DATUM["d",ELLIPSOID["e",6378137,298]],CS[ellipsoidal,2],AXIS["a",north],AXIS["b",east],UNIT["degree",0.0174532925199433]]],TARGETCRS[GEOGCRS["WGS 84",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563]],CS[ellipsoidal,2],AXIS["a",north],AXIS["b",east],UNIT["degree",0.0174532925199433],ID["EPSG",4326]]]]' when trying to create GEOMETRY type
+The coordinate system definition may be incomplete or invalid. Your options are as follows:
+* Provide a full coordinate system definition in e.g. "PROJJSON" or "WKT2" format
+* Set the 'ignore_unknown_crs' configuration option to drop the coordinate system from the resulting geometry type and make this error go away
+
+
+# The list of all systems, asked for numbers that the query computes, and read twice.
+query
+SELECT crs_name FROM sdb_coordinate_systems() WHERE srid = (SELECT max(wanted) FROM (VALUES (4269), (3857)) t(wanted)) ORDER BY 1;
+----
+crs_name
+EPSG:4269
+OGC:CRS83
+
+
+query
+SELECT count(*) = (SELECT count(*) FROM sdb_coordinate_systems()) AS every_one FROM sdb_coordinate_systems() WHERE srid = srid;
+----
+every_one
+t
+
+
+query
+WITH systems AS NOT MATERIALIZED (SELECT * FROM sdb_coordinate_systems()) SELECT a.crs_name AS one, b.crs_name AS other FROM systems a, systems b WHERE a.srid = 4269 AND b.srid = 3857 ORDER BY 1, 2;
+----
+one	other
+EPSG:4269	EPSG:3857
+OGC:CRS83	EPSG:3857
+
+
+# What makes no map is refused when the definition is read.
+statement error the scale factor of a projection can't be 0
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=merc +k=0');
+
+
+statement error a latitude of a projection lies between -90 and 90 degrees
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=stere +lat_0=91');
+
+
+statement error a cylinder can't have its true scale at a pole
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=merc +lat_ts=90');
+
+
+statement error needs two points of different latitudes
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=omerc +lat_1=20 +lat_2=20 +lon_2=30');
+
+
+statement error the two points of a projection have to differ
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tpeqd +lat_1=20 +lat_2=20 +lon_1=30 +lon_2=390');
+
+
+statement error a conformal cone can't touch the globe at a pole
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=lcc +lat_1=90');
+
+
+statement error a radius of 6378137 and a flattening of 1.2 make no ellipsoid
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=merc +f=1.2');
+
+
+statement error the parallels of a cone can't lie opposite of each other
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, 'PROJCS["x",GEOGCS["y",DATUM["z",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Albers_Conic_Equal_Area"],PARAMETER["standard_parallel_1",30],PARAMETER["standard_parallel_2",-30],UNIT["metre",1]]');
+
+
+# A system of ESRI whose line starts on the equator. PostGIS refuses it.
+query
+SELECT ST_AsText(ST_Transform('SRID=4326;POINT(0 0)'::geometry, 53025), 2) AS first, ST_AsText(ST_Transform('SRID=4326;POINT(60 60)'::geometry, 53025), 2) AS second, ST_AsText(ST_SnapToGrid(ST_Transform(ST_Transform('SRID=4326;POINT(30 40)'::geometry, 53025), 4326), 1e-9), 9) AS there_and_back;
+----
+first	second	there_and_back
+POINT(-2982449.93 -4147772.41)	POINT(1920103.01 2670338.31)	POINT(30 40)
+
+
+# No PROJ string can say that a system counts in grads.
+query
+SELECT srid, proj4text FROM spatial_ref_sys WHERE srid IN (4807, 4326, 4901) ORDER BY srid;
+----
+srid	proj4text
+4326	+proj=longlat +datum=WGS84 +no_defs
+4807	NULL
+4901	NULL
+
+
+# The datums of ESRI's systems are moved as EPSG's of the same name. PostGIS leaves the coordinates as they are.
+query
+SELECT esri, round(ST_DistanceSpheroid(place, ST_Transform(place, esri, 'EPSG:4326'))::NUMERIC) AS moved_by, ST_AsText(ST_Transform(place, esri, 'EPSG:4326'), 5) = ST_AsText(ST_Transform(place, epsg, 'EPSG:4326'), 5) AS as_by_epsg FROM (VALUES ('ESRI:37259', 'EPSG:4735', ST_Point(162.9, 5.3)), ('ESRI:37235', 'EPSG:4626', ST_Point(55.5, -21.1)), ('ESRI:104104', 'EPSG:4611', ST_Point(114.1, 22.3))) v(esri, epsg, place) ORDER BY esri;
+----
+esri	moved_by	as_by_epsg
+ESRI:104104	304	t
+ESRI:37235	1509	t
+ESRI:37259	2199	t

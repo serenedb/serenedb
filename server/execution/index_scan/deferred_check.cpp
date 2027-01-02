@@ -27,6 +27,7 @@
 #include "iresearch/search/filters/geo.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/index_scan/state.hpp"
+#include "server/optimizer/read_axes.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/filter/expression_filter.hpp"
@@ -70,15 +71,9 @@ std::vector<DeferredCheck> MakeChecks(irs::Deferral deferral) {
           MakeWildcardCheck(source, deferred.column, deferred.type));
         break;
       case irs::DeferredKind::Geo:
-        checks.emplace_back(MakeGeoCheck(
-          source, irs::utils::downCast<irs::GeoFilter>(source).options(),
-          deferred.column, deferred.type));
-        break;
-      case irs::DeferredKind::GeoDistance:
-        checks.emplace_back(MakeGeoCheck(
-          source,
-          irs::utils::downCast<irs::GeoDistanceFilter>(source).options(),
-          deferred.column, deferred.type));
+        checks.emplace_back(
+          MakeGeoCheck(irs::utils::downCast<irs::GeoFilter>(source),
+                       deferred.column, deferred.type));
         break;
     }
   }
@@ -94,6 +89,9 @@ void AddDeferredChecks(ScanGlobalState& state,
     auto& cf = state.col_filters.emplace_back();
     cf.field = check.column;
     cf.filter = check.check.get();
+    cf.axes = optimizer::AxesReadBy(
+      *irs::utils::downCast<duckdb::ExpressionFilter>(*check.check).expr);
+    cf.source = check.source;
     cf.type = check.type;
     cf.row_gather = true;
   }

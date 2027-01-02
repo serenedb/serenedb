@@ -767,10 +767,10 @@ def test_geometry_parameters_take_what_the_server_sends(conn):
     assert not errors(conn.drain_to_ready())
     assert all_fields(conn.run_ok(
         "SELECT ST_AsText(g), a FROM geometry_params WHERE id = 1")) == [
-            b"POINT (1 2)", b"{010100000000000000000008400000000000001040:NULL}"]
+            b"POINT(1 2)", b"{010100000000000000000008400000000000001040:NULL}"]
     assert all_fields(conn.run_ok(
         "SELECT ST_AsText(g), a FROM geometry_params WHERE id = 2")) == [
-            b"POINT (1 2)", None]
+            b"POINT(1 2)", None]
     conn.run_ok("DROP TABLE geometry_params")
 
 

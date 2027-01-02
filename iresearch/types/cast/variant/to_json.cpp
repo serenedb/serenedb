@@ -133,7 +133,8 @@ struct JSONConverter {
       const BignumDigits number(value);
       json.Scalar(number.TextBound(), false,
                   [&](char* out) { return number.WriteText(out); });
-    } else if constexpr (ID == VariantLogicalType::GEOMETRY) {
+    } else if constexpr (ID == VariantLogicalType::GEOMETRY ||
+                         ID == VariantLogicalType::GEOGRAPHY) {
       auto& writer = json.Writer();
       char* cursor = writer.RawSpace(Geometry::TextBound(str) + 2);
       if constexpr (!TEXT) {

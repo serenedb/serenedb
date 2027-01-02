@@ -1,73 +1,110 @@
-show-column-names false
-
-# ST_Azimuth tests
-
 onlyif duckdb
 statement ok
 LOAD spatial
 
+
 query
-SELECT Degrees(ST_Azimuth(ST_Point(0, 0), ST_Point(1, 0)));
+SELECT Degrees(ST_Azimuth(ST_Point(0, 0), ST_Point(1, 0))) AS degrees;
 ----
+degrees
 90
 
+
 query
-SELECT Degrees(ST_Azimuth(ST_Point(0, 0), ST_Point(0, 1)));
+SELECT Degrees(ST_Azimuth(ST_Point(0, 0), ST_Point(0, 1))) AS degrees;
 ----
+degrees
 0
 
-query
-SELECT Degrees(ST_Azimuth(ST_Point(0, 0), ST_Point(-1, 0)));
-----
-270
 
 query
-SELECT Degrees(ST_Azimuth(ST_Point(1, 1), ST_Point(2, 2)));
+SELECT Degrees(ST_Azimuth(ST_Point(0, 0), ST_Point(-1, 0))) AS degrees;
 ----
+degrees
+270
+
+
+query
+SELECT Degrees(ST_Azimuth(ST_Point(1, 1), ST_Point(2, 2))) AS degrees;
+----
+degrees
 45
+
 
 # Coincident points should return NULL
 query
-SELECT ST_Azimuth(ST_Point(1, 1), ST_Point(1, 1)) IS NULL;
+SELECT ST_Azimuth(ST_Point(1, 1), ST_Point(1, 1)) IS NULL AS of_one_place;
 ----
+of_one_place
 t
 
-# NULL handling - NULLs should return NULL
+
+# NULLs should return NULL
 query
-SELECT ST_Azimuth(NULL, ST_Point(1, 1)) IS NULL;
+SELECT ST_Azimuth(NULL, ST_Point(1, 1)) IS NULL AS from_null;
 ----
+from_null
 t
 
-query
-SELECT ST_Azimuth(ST_Point(1, 1), NULL) IS NULL;
-----
-t
 
 query
-SELECT ST_Azimuth(NULL, NULL) IS NULL;
+SELECT ST_Azimuth(ST_Point(1, 1), NULL) IS NULL AS to_null;
 ----
+to_null
 t
 
-# POINT_2D type
+
 query
-SELECT Degrees(ST_Azimuth(ST_Point2D(0, 0), ST_Point2D(1, 0)));
+SELECT ST_Azimuth(NULL, NULL) IS NULL AS of_nulls;
 ----
+of_nulls
+t
+
+
+# DuckDB's POINT_2D type
+onlyif duckdb
+query
+SELECT Degrees(ST_Azimuth(ST_Point2D(0, 0), ST_Point2D(1, 0))) AS degrees;
+----
+degrees
 90
+
 
 # Empty geometries should return NULL
 query
-SELECT ST_Azimuth('POINT EMPTY'::geometry, 'POINT(1 1)'::geometry) IS NULL;
+SELECT ST_Azimuth('POINT EMPTY'::geometry, 'POINT(1 1)'::geometry) IS NULL AS from_empty;
 ----
+from_empty
 t
+
 
 query
-SELECT ST_Azimuth('POINT(1 1)'::geometry, 'POINT EMPTY'::geometry) IS NULL;
+SELECT ST_Azimuth('POINT(1 1)'::geometry, 'POINT EMPTY'::geometry) IS NULL AS to_empty;
 ----
+to_empty
 t
 
+
 # Non-point geometries should error
+onlyif duckdb
 statement error ST_Azimuth only accepts POINT geometries
 SELECT ST_Azimuth('LINESTRING(0 0, 1 1)'::geometry, 'POINT(1 1)'::geometry);
 
+
+skipif duckdb
+statement error
+SELECT ST_Azimuth('LINESTRING(0 0, 1 1)'::geometry, 'POINT(1 1)'::geometry);
+----
+db error: ERROR: ST_Azimuth takes a Point, not a LineString
+
+
+onlyif duckdb
 statement error ST_Azimuth only accepts POINT geometries
 SELECT ST_Azimuth('POINT(0 0)'::geometry, 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::geometry);
+
+
+skipif duckdb
+statement error
+SELECT ST_Azimuth('POINT(0 0)'::geometry, 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::geometry);
+----
+db error: ERROR: ST_Azimuth takes a Point, not a Polygon

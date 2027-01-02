@@ -1,0 +1,219 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+query
+SELECT ST_AsText(ST_ChaikinSmoothing('LINESTRING(0 0, 4 0, 4 4)'::geometry)) AS once, ST_AsText(ST_ChaikinSmoothing('LINESTRING(0 0, 4 0, 4 4)'::geometry, 2)) AS twice, ST_AsText(ST_ChaikinSmoothing('LINESTRING(0 0, 4 0)'::geometry)) AS straight, ST_AsText(ST_ChaikinSmoothing('LINESTRING ZM (0 0 0 1, 4 0 4 5, 4 4 8 9)'::geometry)) AS all_axes, ST_AsText(ST_ChaikinSmoothing('MULTIPOINT(0 0, 1 1)'::geometry)) AS points;
+----
+once	twice	straight	all_axes	points
+LINESTRING(0 0,3 0,4 1,4 4)	LINESTRING(0 0,2.25 0,3.25 0.25,3.75 0.75,4 1.75,4 4)	LINESTRING(0 0,4 0)	LINESTRING ZM (0 0 0 1,3 0 3 4,4 1 5 6,4 4 8 9)	MULTIPOINT((0 0),(1 1))
+
+
+query
+SELECT ST_AsText(ST_ChaikinSmoothing('POLYGON((0 0, 4 0, 4 4, 0 0))'::geometry)) AS ring, ST_AsText(ST_ChaikinSmoothing('POLYGON((0 0, 4 0, 4 4, 0 0))'::geometry, 1, true)) AS keeps_the_start, ST_AsText(ST_ChaikinSmoothing('LINESTRING(0 0, 4 0, 4 4, 0 0)'::geometry)) AS closed_line, ST_AsText(ST_ChaikinSmoothing('GEOMETRYCOLLECTION(POINT(1 1), LINESTRING(0 0, 4 0, 4 4))'::geometry)) AS collection;
+----
+ring	keeps_the_start	closed_line	collection
+POLYGON((1 0,3 0,4 1,4 3,3 3,1 1,1 0))	POLYGON((0 0,3 0,4 1,4 3,3 3,0 0))	LINESTRING(0 0,3 0,4 1,4 3,3 3,0 0)	GEOMETRYCOLLECTION(POINT(1 1),LINESTRING(0 0,3 0,4 1,4 4))
+
+
+onlyif postgres
+statement error
+SELECT ST_ChaikinSmoothing('LINESTRING(0 0, 4 0, 4 4)'::geometry, 0);
+----
+db error: ERROR: Number of iterations must be between 1 and 5 : LWGEOM_ChaikinSmoothing
+
+
+
+skipif postgres
+statement error
+SELECT ST_ChaikinSmoothing('LINESTRING(0 0, 4 0, 4 4)'::geometry, 0);
+----
+db error: ERROR: ST_ChaikinSmoothing takes from 1 to 5 iterations, not 0
+
+
+
+onlyif postgres
+statement error
+SELECT ST_ChaikinSmoothing('LINESTRING(0 0, 4 0, 4 4)'::geometry, 6);
+----
+db error: ERROR: Number of iterations must be between 1 and 5 : LWGEOM_ChaikinSmoothing
+
+
+
+skipif postgres
+statement error
+SELECT ST_ChaikinSmoothing('LINESTRING(0 0, 4 0, 4 4)'::geometry, 6);
+----
+db error: ERROR: ST_ChaikinSmoothing takes from 1 to 5 iterations, not 6
+
+
+
+query
+SELECT ST_AsText(ST_SimplifyVW('LINESTRING(5 2, 3 8, 6 20, 7 25, 10 10)'::geometry, 30)) AS line, ST_AsText(ST_SimplifyVW('LINESTRING(0 0, 1 1, 2 0)'::geometry, 1)) AS as_large, ST_AsText(ST_SimplifyVW('LINESTRING(0 0, 1 1, 2 0)'::geometry, 1.1)) AS smaller, ST_AsText(ST_SimplifyVW('POLYGON((0 0, 1 0, 4 0, 4 4, 0 4, 0 0))'::geometry, 100)) AS keeps_a_triangle, ST_AsText(ST_SimplifyVW('POLYGON((5 5, 9 5, 9 9, 5 9, 5 5), (6 6, 7 6, 7 7, 6 7, 6 6))'::geometry, 2)) AS drops_the_hole;
+----
+line	as_large	smaller	keeps_a_triangle	drops_the_hole
+LINESTRING(5 2,7 25,10 10)	LINESTRING(0 0,1 1,2 0)	LINESTRING(0 0,2 0)	POLYGON((0 0,4 4,0 4,0 0))	POLYGON((5 5,9 5,9 9,5 9,5 5))
+
+
+query
+SELECT ST_AsText(ST_SimplifyVW('GEOMETRYCOLLECTION(POINT EMPTY, MULTIPOINT(0 0, 1 1), LINESTRING(0 0, 1 1, 2 0))'::geometry, 5)) AS collection, ST_AsText(ST_SimplifyVW('LINESTRING M (0 0 1, 1 1 2, 2 0 3)'::geometry, 5)) AS keeps_m, ST_AsText(ST_SimplifyVW('LINESTRING EMPTY'::geometry, 5)) AS nothing;
+----
+collection	keeps_m	nothing
+GEOMETRYCOLLECTION(POINT EMPTY,MULTIPOINT((0 0),(1 1)),LINESTRING(0 0,2 0))	LINESTRING M (0 0 1,2 0 3)	LINESTRING EMPTY
+
+
+query
+SELECT ST_AsText(ST_Simplify('GEOMETRYCOLLECTION(POINT EMPTY, MULTIPOINT(1 5, 5 6), LINESTRING(1 6, 3 8, 0 9, 0 6, 1 6))'::geometry, 0)) AS after_an_empty_point;
+----
+after_an_empty_point
+GEOMETRYCOLLECTION(POINT EMPTY,MULTIPOINT((1 5),(5 6)),LINESTRING(1 6,3 8,0 9,0 6,1 6))
+
+
+query
+SELECT ST_AsText(ST_SetEffectiveArea('LINESTRING(5 2, 3 8, 6 20, 7 25, 10 10)'::geometry)) AS areas, ST_AsText(ST_SetEffectiveArea('LINESTRING(5 2, 3 8, 6 20, 7 25, 10 10)'::geometry, 30)) AS filtered, ST_AsText(ST_SetEffectiveArea('LINESTRING(5 2, 3 8, 6 20, 7 25, 10 10)'::geometry, 30, 0)) AS without_areas, ST_AsText(ST_SetEffectiveArea('LINESTRING Z (5 2 1, 3 8 2, 6 20 3, 7 25 4, 10 10 5)'::geometry), 6) AS in_space, ST_AsText(ST_SetEffectiveArea('POLYGON((5 5, 9 5, 9 9, 5 9, 5 5), (6 6, 7 6, 7 7, 6 7, 6 6))'::geometry)) AS polygon, ST_AsText(ST_SetEffectiveArea('POINT(1 1)'::geometry)) AS point;
+----
+areas	filtered	without_areas	in_space	polygon	point
+LINESTRING M (5 2 3.402823466385289e+38,3 8 29,6 20 1.5,7 25 49.5,10 10 3.402823466385289e+38)	LINESTRING M (5 2 3.402823466385289e+38,7 25 49.5,10 10 3.402823466385289e+38)	LINESTRING(5 2,7 25,10 10)	LINESTRING ZM (5 2 1 3.402823e+38,3 8 2 29.381116,6 20 3 3.937004,7 25 4 60.153969,10 10 5 3.402823e+38)	POLYGON M ((5 5 3.402823466385289e+38,9 5 8,9 9 3.402823466385289e+38,5 9 3.402823466385289e+38,5 5 3.402823466385289e+38),(6 6 3.402823466385289e+38,7 6 0.5,7 7 0.5,6 7 0.5,6 6 3.402823466385289e+38))	POINT(1 1)
+
+
+# PostGIS writes no M where no vertex has an area.
+onlyif postgres
+query
+SELECT ST_AsText(ST_SetEffectiveArea('LINESTRING(0 0, 1 1)'::geometry)) AS two_vertices;
+----
+two_vertices
+LINESTRING(0 0,1 1)
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_SetEffectiveArea('LINESTRING(0 0, 1 1)'::geometry)) AS two_vertices;
+----
+two_vertices
+LINESTRING M (0 0 3.402823466385289e+38,1 1 3.402823466385289e+38)
+
+
+query
+SELECT ST_AsText(ST_QuantizeCoordinates('POINT(100.123456 0)'::geometry, 4)) AS four_digits, ST_AsText(ST_QuantizeCoordinates('POINT(100.123456 0.3333333)'::geometry, 2, 5)) AS by_axis, ST_AsText(ST_QuantizeCoordinates('POINT(123.456 78.9)'::geometry, -2)) AS hundreds, ST_AsText(ST_QuantizeCoordinates('LINESTRING(-1.23456789 1234567.891234, 1e-10 5e20)'::geometry, 0)) AS whole, ST_AsText(ST_QuantizeCoordinates('POINT ZM (1.23456789 1.23456789 1.23456789 1.23456789)'::geometry, 1, 2, 3, 4)) AS four_axes, ST_AsText(ST_QuantizeCoordinates('POINT EMPTY'::geometry, 1)) AS nothing, ST_AsText(ST_QuantizeCoordinates('POINT(1.23456789 1.23456789)'::geometry, 500)) AS all_digits;
+----
+four_digits	by_axis	hundreds	whole	four_axes	nothing	all_digits
+POINT(100.12344360351562 0)	POINT(100.12109375 0.333332061767578)	POINT(96 64)	LINESTRING(-1 1234567.5,8.731149137020111e-11 5e+20)	POINT ZM (1.21875 1.234375 1.234375 1.23455810546875)	POINT EMPTY	POINT(1.23456789 1.23456789)
+
+
+query
+SELECT ST_AsText(ST_FilterByM('LINESTRING M (0 0 1, 1 1 2, 2 2 3, 3 3 4)'::geometry, 2)) AS from_two, ST_AsText(ST_FilterByM('LINESTRING M (0 0 1, 1 1 2, 2 2 3, 3 3 4)'::geometry, 2, 3)) AS up_to_three, ST_AsText(ST_FilterByM('LINESTRING M (0 0 1, 1 1 2, 2 2 3, 3 3 4)'::geometry, 2, 3, true)) AS keeps_m, ST_AsText(ST_FilterByM('LINESTRING M (0 0 1, 1 1 2, 2 2 3, 3 3 4)'::geometry, 4)) AS one_vertex, ST_AsText(ST_FilterByM('MULTIPOINT M (0 0 1, 1 1 5)'::geometry, 4)) AS points, ST_AsText(ST_FilterByM('POLYGON M ((0 0 5, 4 0 5, 4 4 5, 0 4 1, 0 0 5))'::geometry, 4)) AS polygon, ST_AsText(ST_FilterByM('LINESTRING(0 0, 1 1)'::geometry, 4)) AS without_m;
+----
+from_two	up_to_three	keeps_m	one_vertex	points	polygon	without_m
+LINESTRING(1 1,2 2,3 3)	LINESTRING(1 1,2 2)	LINESTRING M (1 1 2,2 2 3)	LINESTRING EMPTY	MULTIPOINT((1 1))	POLYGON((0 0,4 0,4 4,0 0))	LINESTRING(0 0,1 1)
+
+
+# PostGIS leaves the ring open.
+onlyif postgres
+query
+SELECT ST_AsText(ST_FilterByM('POLYGON M ((0 0 1, 4 0 5, 4 4 5, 0 4 5, 2 6 5, 0 0 1))'::geometry, 4)) AS without_the_start;
+----
+without_the_start
+POLYGON((4 0,4 4,0 4,2 6))
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_FilterByM('POLYGON M ((0 0 1, 4 0 5, 4 4 5, 0 4 5, 2 6 5, 0 0 1))'::geometry, 4)) AS without_the_start;
+----
+without_the_start
+POLYGON((4 0,4 4,0 4,2 6,4 0))
+
+
+onlyif postgres
+statement error
+SELECT ST_FilterByM('LINESTRING M (0 0 1, 1 1 2)'::geometry, 4, 2);
+----
+db error: ERROR: Min-value cannot be larger than Max value
+
+
+
+skipif postgres
+statement error
+SELECT ST_FilterByM('LINESTRING M (0 0 1, 1 1 2)'::geometry, 4, 2);
+----
+db error: ERROR: ST_FilterByM: the lowest M 4 is above the highest one 2
+
+
+
+query
+SELECT ST_AsText(ST_RemoveSmallParts(g, 2, 2)) AS both, ST_AsText(ST_RemoveSmallParts(g, 0, 2)) AS by_height, ST_AsText(ST_RemoveSmallParts(g, 1, 1)) AS as_large FROM unnest(ARRAY['MULTILINESTRING((0 0, 1 1), (0 0, 5 0), (0 0, 0 5), (0 0, 5 5))', 'MULTIPOLYGON(((0 0, 1 0, 1 1, 0 1, 0 0)), ((5 5, 9 5, 9 9, 5 9, 5 5), (6 6, 7 6, 7 7, 6 7, 6 6)))', 'LINESTRING(0 0, 1 1)', 'MULTIPOINT(0 0, 1 1)']::geometry[]) g;
+----
+both	by_height	as_large
+MULTILINESTRING((0 0,5 5))	MULTILINESTRING((0 0,0 5),(0 0,5 5))	MULTILINESTRING((0 0,1 1),(0 0,5 5))
+MULTIPOLYGON(((5 5,9 5,9 9,5 9,5 5)))	MULTIPOLYGON(((5 5,9 5,9 9,5 9,5 5)))	MULTIPOLYGON(((0 0,1 0,1 1,0 1,0 0)),((5 5,9 5,9 9,5 9,5 5),(6 6,7 6,7 7,6 7,6 6)))
+LINESTRING EMPTY	LINESTRING EMPTY	LINESTRING(0 0,1 1)
+MULTIPOINT((0 0),(1 1))	MULTIPOINT((0 0),(1 1))	MULTIPOINT((0 0),(1 1))
+
+
+query
+SELECT ST_AsText(ST_RemoveIrrelevantPointsForView('MULTILINESTRING((0 0, 10 0, 20 0, 30 0), (0 15, 5 15, 10 15, 15 15, 20 15, 25 15, 30 15, 40 15), (13 13, 15 15, 17 17))'::geometry, ST_MakeEnvelope(12, 12, 18, 18), true)) AS lines, ST_AsText(ST_RemoveIrrelevantPointsForView('MULTIPOLYGON(((10 10, 20 10, 30 10, 40 10, 20 20, 10 20, 10 10)), ((10 10, 20 10, 20 20, 10 20, 10 10)))'::geometry, ST_MakeEnvelope(12, 12, 18, 18), true)) AS polygons, ST_AsText(ST_RemoveIrrelevantPointsForView('LINESTRING(0 0, 10 0)'::geometry, ST_MakeEnvelope(12, 12, 18, 18))) AS outside, ST_AsText(ST_RemoveIrrelevantPointsForView('MULTIPOINT(0 0, 15 15)'::geometry, ST_MakeEnvelope(12, 12, 18, 18))) AS points;
+----
+lines	polygons	outside	points
+MULTILINESTRING((10 15,15 15,20 15),(13 13,15 15,17 17))	MULTIPOLYGON(((10 10,40 10,20 20,10 20,10 10)),((10 10,20 10,20 20,10 20,10 10)))	LINESTRING EMPTY	MULTIPOINT((0 0),(15 15))
+
+
+# What the view shows stays the same, which is not always so in PostGIS.
+onlyif postgres
+query
+SELECT hint, bool_and(ST_Equals(ST_Intersection(line, box), ST_Intersection(ST_RemoveIrrelevantPointsForView(line, box, hint), box))) AS same FROM (SELECT ST_MakeEnvelope(3, 3, 5, 5) AS box, ST_MakeLine(ARRAY[ST_MakePoint(n % 7, n * 3 % 11), ST_MakePoint(n * 5 % 9, n % 5), ST_MakePoint(n * 2 % 8, n * 7 % 9), ST_MakePoint(n * 3 % 7, n * 5 % 8)]) AS line FROM generate_series(1, 200) n) q, unnest(ARRAY[false, true]) hint GROUP BY hint ORDER BY hint;
+----
+hint	same
+f	t
+t	f
+
+
+skipif postgres
+query
+SELECT hint, bool_and(ST_Equals(ST_Intersection(line, box), ST_Intersection(ST_RemoveIrrelevantPointsForView(line, box, hint), box))) AS same FROM (SELECT ST_MakeEnvelope(3, 3, 5, 5) AS box, ST_MakeLine(ARRAY[ST_MakePoint(n % 7, n * 3 % 11), ST_MakePoint(n * 5 % 9, n % 5), ST_MakePoint(n * 2 % 8, n * 7 % 9), ST_MakePoint(n * 3 % 7, n * 5 % 8)]) AS line FROM generate_series(1, 200) n) q, unnest(ARRAY[false, true]) hint GROUP BY hint ORDER BY hint;
+----
+hint	same
+f	t
+t	t
+
+
+# Members that were empty before stay. A shape of which only those are left is nothing.
+query
+SELECT ST_AsText(ST_Simplify('MULTILINESTRING(EMPTY, (0 0, 1 1))'::geometry, 10)) AS lines, ST_AsText(ST_SimplifyVW('MULTILINESTRING((0 0, 0.1 0, 0 0), EMPTY)'::geometry, 100)) AS by_area, ST_AsText(ST_SetEffectiveArea('MULTILINESTRING(EMPTY, (0 0, 1 1))'::geometry, 0, 0)) AS effective_area, ST_AsText(ST_Simplify('GEOMETRYCOLLECTION(MULTILINESTRING(EMPTY), LINESTRING(0 0, 9 9))'::geometry, 10)) AS nested,
+       ST_Simplify('MULTIPOLYGON(EMPTY, ((0 0, 1 0, 1 1, 0 0)))'::geometry, 10) IS NULL AS polygons, ST_Simplify('GEOMETRYCOLLECTION(LINESTRING EMPTY, POLYGON((0 0, 1 0, 1 1, 0 0)))'::geometry, 10) IS NULL AS collection, ST_Simplify('GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(POINT EMPTY), POLYGON((0 0, 1 0, 1 1, 0 0)))'::geometry, 10) IS NULL AS empty_point;
+----
+lines	by_area	effective_area	nested	polygons	collection	empty_point
+MULTILINESTRING(EMPTY,(0 0,1 1))	MULTILINESTRING((0 0,0 0),EMPTY)	MULTILINESTRING(EMPTY,(0 0,1 1))	GEOMETRYCOLLECTION(MULTILINESTRING(EMPTY),LINESTRING(0 0,9 9))	t	t	t
+
+
+# ST_FilterByM leaves out every part without vertices. PostGIS keeps empty polygons.
+onlyif postgres
+query
+SELECT ST_AsText(ST_FilterByM('MULTIPOLYGON M(EMPTY, ((0 0 0, 1 0 0, 1 1 0, 0 0 0)))'::geometry, 0, 1, true)) AS polygons, ST_AsText(ST_FilterByM('MULTILINESTRING M(EMPTY, (0 0 0, 1 1 0))'::geometry, 0, 1, true)) AS lines, ST_AsText(ST_FilterByM('GEOMETRYCOLLECTION M(POINT M EMPTY, LINESTRING M(0 0 0, 9 9 0))'::geometry, 0, 1, true)) AS collection;
+----
+polygons	lines	collection
+MULTIPOLYGON M (EMPTY,((0 0 0,1 0 0,1 1 0,0 0 0)))	MULTILINESTRING M ((0 0 0,1 1 0))	GEOMETRYCOLLECTION M (LINESTRING M (0 0 0,9 9 0))
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_FilterByM('MULTIPOLYGON M(EMPTY, ((0 0 0, 1 0 0, 1 1 0, 0 0 0)))'::geometry, 0, 1, true)) AS polygons, ST_AsText(ST_FilterByM('MULTILINESTRING M(EMPTY, (0 0 0, 1 1 0))'::geometry, 0, 1, true)) AS lines, ST_AsText(ST_FilterByM('GEOMETRYCOLLECTION M(POINT M EMPTY, LINESTRING M(0 0 0, 9 9 0))'::geometry, 0, 1, true)) AS collection;
+----
+polygons	lines	collection
+MULTIPOLYGON M (((0 0 0,1 0 0,1 1 0,0 0 0)))	MULTILINESTRING M ((0 0 0,1 1 0))	GEOMETRYCOLLECTION M (LINESTRING M (0 0 0,9 9 0))
+
+
+# The first vertex of a ring may be the one that nobody sees.
+query
+SELECT ST_AsText(ST_RemoveIrrelevantPointsForView('POLYGON((-10 5, -11 20, 20 20, 20 -10, -10 -10, -10 5))'::geometry, 'BOX(0 0, 10 10)'::box2d)) AS shape, ST_AsText(ST_RemoveIrrelevantPointsForView('POLYGON((-10 5, -10 20, 20 20, 20 -10, -10 -10, -10 5))'::geometry, 'BOX(0 0, 10 10)'::box2d, true)) AS shape_cartesian;
+----
+shape	shape_cartesian
+POLYGON((-11 20,20 20,20 -10,-10 -10,-11 20))	POLYGON((-10 20,20 20,20 -10,-10 -10,-10 20))
+
+
+query
+SELECT id, ST_AsText(ST_FilterByM(track, lowest)) AS track FROM (VALUES (1, 'LINESTRING M (0 0 1, 1 1 5, 2 2 9)'::geometry, 3::float8), (2, NULL, 3)) AS t (id, track, lowest) ORDER BY id;
+----
+id	track
+1	LINESTRING(1 1,2 2)
+2	NULL

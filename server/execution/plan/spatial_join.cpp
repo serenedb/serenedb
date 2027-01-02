@@ -1,27 +1,34 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2018-2026 Stichting DuckDB Foundation
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
-/// Licensed under the MIT License, the text of which is in
-/// resources/licenses/duckdb/LICENSE
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
 ///
-/// Copyright holder is Stichting DuckDB Foundation
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/planner/operator/spatial_join.hpp"
+#include "server/execution/join/spatial_join.hpp"
 
 #include "server/execution/plan/generator.hpp"
+#include "server/planner/operator/spatial_join.hpp"
 
 namespace duckdb {
 
 PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSpatialJoin& op) {
   auto& left = CreatePlan(*op.children[0]);
   auto& right = CreatePlan(*op.children[1]);
-  return Make<PhysicalSpatialJoin>(
-    op, left, right, std::move(op.spatial_predicate), op.join_type,
-    op.estimated_cardinality, op.has_const_distance, op.const_distance,
-    std::move(op.filter_pushdown_targets));
+  return Make<PhysicalSpatialJoin>(op, left, right);
 }
 
 }  // namespace duckdb

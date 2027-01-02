@@ -2,6 +2,7 @@ onlyif duckdb
 statement ok
 LOAD spatial;
 
+onlyif duckdb
 query
 WITH radar AS (
     SELECT 'POLYGON M ((0 0 0,8 0 8,8 8 16,0 8 24,0 0 32),(2 2 0,2 4 2,4 4 4,4 2 6,2 2 8))'::GEOMETRY AS front
@@ -12,6 +13,13 @@ FROM radar;
 ----
 pudge	hook
 POINT M (4 0 4)	LINESTRING M (2 0 2, 6 0 6)
+
+skipif duckdb
+statement error
+SELECT ST_LocateAlong('POLYGON M ((0 0 0,8 0 8,8 8 16,0 8 24,0 0 32),(2 2 0,2 4 2,4 4 4,4 2 6,2 2 8))'::GEOMETRY, 4);
+----
+db error: ERROR: ST_LocateAlong takes only points and lines
+
 
 query
 WITH radar AS (
@@ -28,4 +36,4 @@ t	t	t
 statement error
 SELECT ST_AsMVT({'geom': ST_Point(-2147483649, 0), 'hero': 'Pudge'});
 ----
-<REGEX>:^(db error: ERROR: |Invalid Input Error: )ST_AsMVT: coordinate out of range for int32_t\n$
+<REGEX>:(Invalid Input Error: ST_AsMVT: coordinate out of range for int32_t|db error: ERROR: coordinate -2147483649 is out of range for a vector tile)\s*

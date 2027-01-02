@@ -1,0 +1,51 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# The best center is where the line between two points meets the edge of the boundary, not one of its corners.
+query
+SELECT ST_AsText((c).center, 2) AS center, ST_AsText((c).nearest) AS nearest, round((c).radius::numeric, 2) AS radius, round(sqrt(5 * 5 + 6 * 6)::numeric, 2) AS expected FROM (SELECT ST_LargestEmptyCircle('MULTIPOINT(0 0, 10 0)'::geometry, 0.001, 'POLYGON((0 0, 10 0, 10 7, 8 6, 2 6, 0 0))'::geometry) AS c) q;
+----
+center	nearest	radius	expected
+POINT(5 6)	POINT(0 0)	7.81	7.81
+
+
+# One point pushes the circle into the farthest corner.
+query
+SELECT ST_AsText((c).center, 2) AS center, ST_AsText((c).nearest) AS nearest, round((c).radius::numeric, 2) AS radius, round(sqrt(9 * 9 + 9 * 9)::numeric, 2) AS expected FROM (SELECT ST_LargestEmptyCircle('POINT(1 1)'::geometry, 0.001, 'POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::geometry) AS c) q;
+----
+center	nearest	radius	expected
+POINT(10 10)	POINT(1 1)	12.73	12.73
+
+
+# The place farthest from all three points lies on the edge of the boundary.
+query
+SELECT ST_AsText((c).center, 2) AS center, ST_AsText((c).nearest) AS nearest, round((c).radius::numeric, 2) AS radius FROM (SELECT ST_LargestEmptyCircle('MULTIPOINT(0 0, 10 0, 5 5)'::geometry, 0.001, 'POLYGON((1 0, 9 0, 5 4, 1 0))'::geometry) AS c) q;
+----
+center	nearest	radius
+POINT(5 0)	POINT(0 0)	5.00
+
+
+# Points far from the boundary change nothing: the center is on its upper edge, as far from 0 0 as from 4 1.
+query
+SELECT ST_AsText((c).center, 1) AS center, round((c).radius::numeric, 2) AS radius, round(13 / 8.0, 1) AS expected_x, round(sqrt(1.625 * 1.625 + 2 * 2)::numeric, 2) AS expected FROM (SELECT ST_LargestEmptyCircle('MULTIPOINT(0 0, 4 1, 100 100, 104 101, 90 105)'::geometry, 0.001, 'POLYGON((0 0, 3 0, 3 2, 0 2, 0 0))'::geometry) AS c) q;
+----
+center	radius	expected_x	expected
+POINT(1.6 2)	2.58	1.6	2.58
+
+
+# The line halfway between the two far points passes by the boundary, whose corner is the best center.
+query
+SELECT ST_AsText((c).center, 2) AS center, ST_AsText((c).nearest) AS nearest, round((c).radius::numeric, 2) AS radius, round(sqrt(3 * 3 + 2 * 2)::numeric, 2) AS expected FROM (SELECT ST_LargestEmptyCircle('MULTIPOINT(0 0, 100 100, 100 105)'::geometry, 0.000001, 'POLYGON((0 0, 3 0, 3 2, 0 2, 0 0))'::geometry) AS c) q;
+----
+center	nearest	radius	expected
+POINT(3 2)	POINT(0 0)	3.61	3.61
+
+
+# Lines closer than one unit to the boundary
+query
+SELECT round(ST_Y((c).center)::numeric, 3) AS y, round((c).radius::numeric, 3) AS radius FROM (SELECT ST_LargestEmptyCircle('MULTILINESTRING((0 0, 1 1), (0.8 0.15, 1 0.15))'::geometry, 0.0001, 'POLYGON((0.9 0.11, 0.95 0.11, 0.95 0.2, 0.9 0.2, 0.9 0.11))'::geometry) AS c) q;
+----
+y	radius
+0.200	0.050

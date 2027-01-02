@@ -133,7 +133,7 @@ StatisticsType BaseStatistics::GetStatsType(const LogicalType& type) {
   if (type.id() == LogicalTypeId::SQLNULL) {
     return StatisticsType::BASE_STATS;
   }
-  if (type.id() == LogicalTypeId::GEOMETRY) {
+  if (GeoType::IsGeo(type)) {
     return StatisticsType::GEOMETRY_STATS;
   }
   if (type.id() == LogicalTypeId::VARIANT) {

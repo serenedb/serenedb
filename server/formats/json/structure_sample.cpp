@@ -29,12 +29,12 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/geo/geojson_reader.hpp"
 #include "iresearch/utils/json/raw_reader.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/formats/arena_span.hpp"
 #include "server/formats/values/parsers.hpp"
 #include "server/function/scalar/date/civil_read.hpp"
-#include "server/function/scalar/json/geojson.hpp"
 
 namespace duckdb {
 namespace {
@@ -130,7 +130,7 @@ class JSONStructureSample::Visitor {
         on_array_end(value.size);
         return;
       case JSONValueType::OBJECT:
-        if (sample.geojson && JSONGeometry::IsGeoJSONGeometry(&value)) {
+        if (sample.geojson && irs::geo::GeoJsonReader::IsShape(value)) {
           Count(LogicalTypeId::GEOMETRY);
           return;
         }

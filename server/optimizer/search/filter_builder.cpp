@@ -395,6 +395,8 @@ NullMarker NullMarkerOf(const SearchColumnInfo& info) {
   return {
     .field = info.field_id,
     .layout = info.layout,
+    .null_elements =
+      irs::IsList(info.layout) && !duckdb::GeoType::IsGeo(info.logical_type),
     .json_null = irs::IsJson(info.layout) && !info.logical_type.IsJSONType(),
   };
 }
@@ -404,6 +406,16 @@ duckdb::LogicalType FieldInput(const SearchColumnInfo& info) {
   return duckdb::LogicalType{
     pool ? pool->Config().input
          : irs::analysis::ElementType(info.logical_type).id()};
+}
+
+void RequireWords(const SearchColumnInfo& info) {
+  if (duckdb::GeoType::IsGeo(info.logical_type)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("@@ searches for words, and the column is indexed by the place "
+              "of its shapes"),
+      ERR_HINT("Use a spatial function such as ST_Intersects or ST_DWithin."));
+  }
 }
 
 irs::analysis::TokenizerPool::Lease ResolveTokenizerOrThrow(
@@ -434,7 +446,7 @@ void AddNullMarkers(BoolTarget parent, const NullMarker& marker) {
             irs::kSlotTerm, irs::kNoBoost, &irs::ForceConstScore());
   };
   add(irs::DictMember::Nulls);
-  if (irs::IsList(marker.layout)) {
+  if (marker.null_elements) {
     add(irs::DictMember::NullElements);
   }
   if (marker.json_null) {
@@ -541,8 +553,7 @@ bool ContainsIndexOnlyPredicate(const duckdb::Expression& expr) {
              IsIndexOnlyPredicateName(
                irs::utils::downCast<duckdb::BoundFunctionExpression>(node)
                  .Function()
-                 .GetName()
-                 .GetIdentifierName());
+                 .GetPrimaryName());
     });
 }
 
@@ -592,34 +603,18 @@ bool ReachesNullableKey(const FilterContext& ctx,
     });
 }
 
-bool ComparesGeoDistance(const duckdb::Expression& expr) {
-  return duckdb::ExpressionIterator::AnyChild(
-    expr, [](const duckdb::Expression& child) -> bool {
-      return TryGetGeoDistanceCall(child);
-    });
-}
-
-bool ContainsGeoDistance(const duckdb::Expression& expr) {
-  return TryGetGeoDistanceCall(expr) ||
-         duckdb::ExpressionIterator::AnyChild(
-           expr, [](const duckdb::Expression& child) {
-             return ContainsGeoDistance(child);
-           });
-}
-
 // UNKNOWN exactly on NULL operands; false for shapes whose null behavior
 // is not provably strict.
 bool IsStrictPredicate(const duckdb::Expression& expr) {
   const auto& peeled = PeelGroupModifiers(expr);
   if (IsStrictComparisonShape(peeled)) {
-    return !ComparesGeoDistance(peeled);
+    return !IsGeoPredicate(peeled);
   }
   if (peeled.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
     return IsIndexOnlyPredicateName(
       irs::utils::downCast<duckdb::BoundFunctionExpression>(peeled)
         .Function()
-        .GetName()
-        .GetIdentifierName());
+        .GetPrimaryName());
   }
   return false;
 }
@@ -749,7 +744,7 @@ absl::Status FromNullAwareMinMatchGroup(BoolTarget parent,
 }
 
 bool CanBuildTrueOrUnknown(const duckdb::Expression& expr) {
-  if (ContainsGeoDistance(expr)) {
+  if (ContainsGeoPredicate(expr)) {
     return true;
   }
   if (expr.GetExpressionType() == duckdb::ExpressionType::OPERATOR_NOT) {
@@ -860,7 +855,7 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
       (markers.empty() && !has_nullable_group) ||
       (!is_and && absl::c_all_of(conj.GetChildren(), [](const auto& child) {
         return IsStrictDisjunct(*child) || AsStrictMinMatchGroup(*child) ||
-               ContainsGeoDistance(*child);
+               ContainsGeoPredicate(*child);
       }));
     true_or_unknown = !whole && is_and &&
                       absl::c_all_of(conj.GetChildren(), [](const auto& child) {
@@ -902,7 +897,7 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
         continue;
       }
     }
-    if (excludes && ContainsGeoDistance(*child)) {
+    if (excludes && ContainsGeoPredicate(*child)) {
       if (auto s = FromNotFalse(group, sub_ctx, *child); !s.ok()) {
         return s;
       }
@@ -1008,16 +1003,6 @@ absl::Status FromBinaryEq(BoolTarget filter, const FilterContext& ctx,
                           const duckdb::Expression& left_expr,
                           const duckdb::Expression& right_expr,
                           bool not_equal) {
-  // ST_Distance_Centroid(field, centroid) = / != distance  --  rewrite to
-  // range.
-  if constexpr (GenericVersion) {
-    if (const auto* geo_call = TryGetGeoDistanceCall(left_expr)) {
-      FilterContext geo_ctx = ctx;
-      geo_ctx.negated = (ctx.negated != not_equal);
-      FromGeoDistanceBinaryEq(filter, geo_ctx, *geo_call, right_expr);
-      return absl::OkStatus();
-    }
-  }
   if (const auto inet = ResolveInetOperands(ctx, left_expr, right_expr)) {
     return FromInetEquality(filter, ctx, *inet, not_equal);
   }
@@ -1087,19 +1072,6 @@ absl::Status FromComparison(BoolTarget filter, const FilterContext& ctx,
   }
   if (ctx.negated) {
     op = InvertComparisonOp(op);
-  }
-
-  // ST_Distance_Centroid(field, centroid) </<=/>/>= distance  --  rewrite to
-  // range. We've already absorbed `ctx.negated` into `op` via
-  // InvertComparisonOp above, so clear it before recursing -- otherwise the
-  // geo filter would Negate the range that is itself already inverted.
-  if constexpr (GenericVersion) {
-    if (const auto* geo_call = TryGetGeoDistanceCall(field_expr)) {
-      FilterContext geo_ctx = ctx;
-      geo_ctx.negated = false;
-      FromGeoDistanceComparison(filter, geo_ctx, *geo_call, value_expr, op);
-      return absl::OkStatus();
-    }
   }
 
   const auto* column_info = FindColumnInfoForExpr(ctx, field_expr);
@@ -1639,9 +1611,6 @@ absl::Status FromFunctionExpression(
     // at this boundary so users see the actual reason + a hint.
     SDB_ASSERT(args.size() == 2);
     FromTSQueryMatch(filter, ctx.WithCall(func), *args[0], *args[1]);
-    return absl::OkStatus();
-  }
-  if (TryDispatchGeoFunction(filter, ctx, func)) {
     return absl::OkStatus();
   }
   if (const auto inet = ResolveInetNetworkOp(ctx, func)) {
@@ -2446,6 +2415,7 @@ void FromTSQueryMatch(BoolTarget filter, const FilterContext& ctx,
       ERR_MSG("@@ column has no analyzer (not a text-indexed column)"),
       ERR_HINT("Reindex the VARCHAR column with a text-search analyzer."));
   }
+  RequireWords(*column_info);
   BuildTSQuery(filter, ctx.WithTokenizer(*tokenizer), *column_info, *query);
 }
 
@@ -2531,6 +2501,9 @@ absl::Status FromExpression(BoolTarget filter, const FilterContext& ctx,
 
   if (TryDispatchSqlScoreCast(filter, ctx, UnwrapBoostBoolCoercion(expr))) {
     return absl::OkStatus();
+  }
+  if (auto geo = TryGeoPredicate(filter, ctx, expr)) {
+    return *std::move(geo);
   }
   if (duckdb::BoundComparisonExpression::IsComparison(expr)) {
     return FromComparisonExpression(
@@ -3678,13 +3651,11 @@ absl::Status FromConjunct(BoolTarget filter, const FilterContext& ctx,
   return absl::OkStatus();
 }
 
-}  // namespace
-
-absl::Status MakeSearchFilter(
-  irs::BooleanFilter& root,
-  std::span<const std::unique_ptr<duckdb::Expression>> conjuncts,
-  const ColumnGetter& column_getter, duckdb::ClientContext& context,
-  const ExpressionGetter& expr_getter, FilterScorers* scorers) {
+template<typename Fn>
+auto WithContext(const ColumnGetter& column_getter,
+                 duckdb::ClientContext& context,
+                 const ExpressionGetter& expr_getter, FilterScorers* scorers,
+                 Fn&& fn) {
   irs::KeywordTokenizer identity;
   ColumnCache column_cache;
   ExprCache expr_cache;
@@ -3692,7 +3663,7 @@ absl::Status MakeSearchFilter(
   const auto levenshtein_max_terms =
     duckdb::Settings::Get<duckdb::SdbLevenshteinMaxTermsSetting>(context);
 
-  FilterContext ctx{
+  return fn(FilterContext{
     .negated = false,
     .levenshtein_max_terms = levenshtein_max_terms,
     .column_getter = column_getter,
@@ -3703,16 +3674,29 @@ absl::Status MakeSearchFilter(
     .tokenizer = identity,
     .client_context = context,
     .scorer_sink = scorers,
-  };
+  });
+}
 
-  for (const auto& expr : conjuncts) {
-    SDB_ASSERT(expr);
+}  // namespace
 
-    if (auto s = FromConjunct({&root, irs::Occur::Must}, ctx, *expr); !s.ok()) {
-      return s;
-    }
-  }
-  return absl::OkStatus();
+absl::Status MakeSearchFilter(
+  irs::BooleanFilter& root,
+  std::span<const std::unique_ptr<duckdb::Expression>> conjuncts,
+  const ColumnGetter& column_getter, duckdb::ClientContext& context,
+  const ExpressionGetter& expr_getter, FilterScorers* scorers) {
+  return WithContext(
+    column_getter, context, expr_getter, scorers,
+    [&](const FilterContext& ctx) -> absl::Status {
+      for (const auto& expr : conjuncts) {
+        SDB_ASSERT(expr);
+
+        if (auto s = FromConjunct({&root, irs::Occur::Must}, ctx, *expr);
+            !s.ok()) {
+          return s;
+        }
+      }
+      return absl::OkStatus();
+    });
 }
 
 std::unique_ptr<irs::BooleanFilter> MakeConjunctFilter(
@@ -3726,6 +3710,16 @@ std::unique_ptr<irs::BooleanFilter> MakeConjunctFilter(
     return nullptr;
   }
   return node;
+}
+
+std::shared_ptr<const NearestSpec> MakeNearest(
+  const duckdb::Expression& distance, uint64_t rows, bool keeps_ties,
+  const ColumnGetter& column_getter, duckdb::ClientContext& context,
+  const ExpressionGetter& expr_getter) {
+  return WithContext(column_getter, context, expr_getter, nullptr,
+                     [&](const FilterContext& ctx) {
+                       return NearestBy(ctx, distance, rows, keeps_ties);
+                     });
 }
 
 }  // namespace sdb::connector

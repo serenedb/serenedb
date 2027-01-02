@@ -37,8 +37,12 @@ def main():
     args = codegen_args("Generate the function headers and lists from the functions.json files")
     function_type_set = {}
     all_functions = []
-    for functions in sorted(Path(args.root, FUNCTIONS).rglob('functions.json')):
-        create_header_file(args, functions.parent.relative_to(args.root), all_functions, function_type_set)
+    paths = sorted(Path(args.root, FUNCTIONS).rglob('functions.json'))
+    own_structs = {get_own_struct_name(entry) for functions in paths for entry in json.loads(functions.read_text())}
+    for functions in paths:
+        create_header_file(
+            args, functions.parent.relative_to(args.root), all_functions, function_type_set, own_structs
+        )
     create_function_list_file(args, all_functions)
 
 
@@ -52,6 +56,10 @@ def legal_struct_name(name):
 
 def get_struct_name(function_name):
     return function_name.replace('_', ' ').title().replace(' ', '') + 'Fun'
+
+
+def get_own_struct_name(entry):
+    return entry['struct'] if 'struct' in entry else get_struct_name(entry['name'])
 
 
 def get_parameter_line(variants):
@@ -111,7 +119,7 @@ def sanitize_string(text):
     return text.replace('\\', '\\\\').replace('"', '\\"')
 
 
-def create_header_file(args, path, all_function_list, function_type_set):
+def create_header_file(args, path, all_function_list, function_type_set, own_structs):
     header_path = os.path.join(args.out, path, 'functions.hpp')
     json_path = os.path.join(args.root, path, 'functions.json')
     with open(json_path, 'r') as f:
@@ -119,10 +127,7 @@ def create_header_file(args, path, all_function_list, function_type_set):
     new_text = get_header().replace('{HEADER}', str(path))
     for entry in parsed_json:
         function_text = ''
-        if 'struct' in entry:
-            struct_name = entry['struct']
-        else:
-            struct_name = get_struct_name(entry['name'])
+        struct_name = get_own_struct_name(entry)
         if not legal_struct_name(struct_name):
             print(f'Struct name {struct_name} is not a valid struct name!')
             exit(1)
@@ -172,7 +177,7 @@ def create_header_file(args, path, all_function_list, function_type_set):
         if 'aliases' in entry:
             for alias in entry['aliases']:
                 alias_struct_name = get_struct_name(alias)
-                if not legal_struct_name(alias_struct_name):
+                if not legal_struct_name(alias_struct_name) or alias_struct_name in own_structs:
                     alias_struct_name = struct_name + 'Alias'
                     if alias_count > 1:
                         alias_struct_name += str(alias_count)

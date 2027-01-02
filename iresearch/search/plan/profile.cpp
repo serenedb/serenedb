@@ -62,6 +62,10 @@ class ProfiledDocs : public QueryProfile::Profiled<docs::Root> {
     _counter.Docs(count);
     return count;
   }
+
+  doc_id_t SkipTo(doc_id_t min, doc_id_t max) final {
+    return _inner->SkipTo(min, max);
+  }
 };
 
 class ProfiledLead : public QueryProfile::Profiled<lead::Node> {
@@ -188,6 +192,8 @@ class ProfiledCount : public QueryProfile::Profiled<count::Root> {
     _counter.Docs(count);
     return count;
   }
+
+  bool KnowsWhole() const noexcept final { return _inner->KnowsWhole(); }
 };
 
 class ProfiledTop : public QueryProfile::Profiled<top::Root> {
@@ -225,11 +231,14 @@ class ProfiledChecks final : public detail::TableFilter {
     : _checks{checks},
       _inner{inner},
       _batches{checks.batches},
-      _rows{checks.rows} {}
+      _rows{checks.rows},
+      _certain_before{inner.CertainRows()} {}
 
   ~ProfiledChecks() final {
     _checks.checked.fetch_add(_checked, std::memory_order_relaxed);
     _checks.dropped.fetch_add(_dropped, std::memory_order_relaxed);
+    _checks.certain.fetch_add(_inner.CertainRows() - _certain_before,
+                              std::memory_order_relaxed);
   }
 
   doc_id_t Live(doc_id_t doc) final { return _inner.Live(doc); }
@@ -241,6 +250,12 @@ class ProfiledChecks final : public detail::TableFilter {
     const auto kept =
       _batches.Time([&] { return _inner.CountAndClear(base, mask, words); });
     Add(checked, kept);
+    return kept;
+  }
+
+  uint64_t CountWaiting() final {
+    const auto kept = _batches.Time([&] { return _inner.CountWaiting(); });
+    Add(0, kept);
     return kept;
   }
 
@@ -288,6 +303,7 @@ class ProfiledChecks final : public detail::TableFilter {
   detail::TableFilter& _inner;
   QueryProfile::Counter _batches;
   QueryProfile::Counter _rows;
+  uint64_t _certain_before;
   uint64_t _checked = 0;
   uint64_t _dropped = 0;
 };

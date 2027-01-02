@@ -48,12 +48,59 @@ struct PostingsHandles {
   const duckdb::InputFile* pay = nullptr;
 };
 
+class TermEstimator {
+ public:
+  using ptr = std::unique_ptr<TermEstimator>;
+
+  struct Place {
+    uint32_t block = 0;
+    uint32_t entry = 0;
+  };
+
+  virtual ~TermEstimator() = default;
+
+  virtual Place Find(bytes_view term) = 0;
+  const Place& End() const noexcept { return _end; }
+
+  uint64_t TermsBetween(const Place& from, const Place& to) const noexcept {
+    if (from.block == to.block) {
+      return to.entry > from.entry ? to.entry - from.entry : 0;
+    }
+    if (from.block > to.block) {
+      return 0;
+    }
+    const auto end = (to.block - from.block) * _terms_per_block + to.entry;
+    return end > from.entry ? end - from.entry : 1;
+  }
+
+ protected:
+  explicit TermEstimator(const Place& end,
+                         uint64_t terms_per_block = 1) noexcept
+    : _terms_per_block{terms_per_block}, _end{end} {}
+
+ private:
+  uint64_t _terms_per_block;
+  Place _end;
+};
+
+enum class RangeEnd : uint8_t {
+  Exact,
+  Joined,
+};
+
+struct RangeEnds {
+  RangeEnd from = RangeEnd::Exact;
+  RangeEnd to = RangeEnd::Exact;
+};
+
 struct TermReader {
   using ptr = std::unique_ptr<TermReader>;
 
   virtual ~TermReader() = default;
   using Acceptor = absl::FunctionRef<bool(doc_id_t)>;
   using TermVisitor = absl::FunctionRef<bool(bytes_view, const PostingMeta&)>;
+  using RangeVisitor =
+    absl::FunctionRef<bool(bytes_view, bytes_view, const PostingMeta&)>;
   using TermAt = absl::FunctionRef<bytes_view(size_t)>;
   using PositionsOf = absl::FunctionRef<PostingPositions()>;
   using FoundTerm =
@@ -97,8 +144,17 @@ struct TermReader {
   virtual void LookupBatch(size_t count, TermAt term,
                            FoundTerm found) const = 0;
 
-  virtual bool CoverRange(bytes_view from, bytes_view to,
-                          TermVisitor visit) const = 0;
+  virtual bool CoverRange(bytes_view from, bytes_view to, RangeEnds ends,
+                          TermVisitor visit_term,
+                          RangeVisitor visit_range) const = 0;
+  bool CoverRange(bytes_view from, bytes_view to, TermVisitor visit) const {
+    return CoverRange(from, to, {}, visit,
+                      [&](bytes_view start, bytes_view, const auto& meta) {
+                        return visit(start, meta);
+                      });
+  }
+
+  virtual TermEstimator::ptr Estimator() const = 0;
 
   virtual SeekTermIterator::ptr iterator(
     const RegexpAcceptor& acceptor) const = 0;

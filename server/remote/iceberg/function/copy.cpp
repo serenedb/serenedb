@@ -243,6 +243,9 @@ BoundStatement Plan(Binder& binder, CopyStatement& statement) {
   auto metadata = sdb::remote::DraftTable(context, table, format,
                                           QualifyPath(files, info.file_path),
                                           std::move(properties));
+  for (const auto& column : table.columns) {
+    sdb::remote::WarnOfLosses(context, column.name, column.type);
+  }
   metadata->last_partition_field_id = kNoPartitionField;
   if (format >= kIcebergV3) {
     metadata->next_row_id = 0;

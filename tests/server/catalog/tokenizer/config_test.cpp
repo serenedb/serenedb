@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 
 #include <filesystem>
 #include <fstream>
@@ -158,25 +159,6 @@ std::vector<Rejected> RejectedConfigs() {
   Collect(out, "nearest_neighbors/zero_top_k", [] {
     return Cfg{NearestNeighborsTokenizer::Options{
       .model_location = ModelLocation(), .top_k = 0}};
-  });
-
-  Collect(out, "geo_point/half_configured",
-          [] { return Cfg{GeoPointTokenizer::Options{.latitude = {"lat"}}}; });
-  Collect(out, "geo_point/inverted_levels", [] {
-    return Cfg{
-      GeoPointTokenizer::Options{.options = {.min_level = 20, .max_level = 4}}};
-  });
-  Collect(out, "geo_json/level_mod_zero", [] {
-    return Cfg{GeoJsonTokenizer::Options{.options = {.level_mod = 0}}};
-  });
-  Collect(out, "geo_json/level_mod_too_big", [] {
-    return Cfg{GeoJsonTokenizer::Options{.options = {.level_mod = 4}}};
-  });
-  Collect(out, "geo_json/level_above_max", [] {
-    return Cfg{GeoJsonTokenizer::Options{.options = {.max_level = 40}}};
-  });
-  Collect(out, "geo_json/negative_cells", [] {
-    return Cfg{GeoJsonTokenizer::Options{.options = {.max_cells = -1}}};
   });
 
   Collect(out, "pipeline/null_child", [] {
@@ -559,17 +541,29 @@ TEST(TokenizerOptions, AnSqlStageBindsItsExpressionToItsInput) {
                irs::SqlException);
 }
 
-TEST(TokenizerOptions, GeoTakesJsonTextOrGeometry) {
-  const Cfg geojson{GeoJsonTokenizer::Options{}};
-  EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR, tests::Bound(geojson).input);
-  EXPECT_EQ(duckdb::LogicalTypeId::GEOMETRY,
-            tests::Bound(geojson, duckdb::LogicalType::GEOMETRY()).input);
-  EXPECT_THROW(tests::Bound(geojson, duckdb::LogicalType::BLOB),
-               irs::SqlException);
-  const Cfg latlng{
-    GeoJsonTokenizer::Options{.coding = GeoJsonTokenizer::Coding::S2LatLngF64}};
-  EXPECT_THROW(tests::Bound(latlng, duckdb::LogicalType::GEOMETRY()),
-               irs::SqlException);
+TEST(TokenizerOptions, StoredKindsKeepTheirPlaces) {
+  const auto place_of = []<typename Options>(Options options) {
+    return Cfg{std::move(options)}.config.index();
+  };
+  EXPECT_EQ(0, place_of(irs::KeywordTokenizer::Options{}));
+  EXPECT_EQ(14, place_of(NearestNeighborsTokenizer::Options{}));
+  EXPECT_EQ(17, place_of(WildcardConfig::Options{}));
+  EXPECT_EQ(26, place_of(FilterTokensTokenizer::Options{}));
+}
+
+TEST(TokenizerOptions, AnOldIndexOverShapesIsRefused) {
+  const auto expect_refused = [](const Cfg& stored, std::string_view kind) {
+    try {
+      Unpack(Pack(stored));
+      ADD_FAILURE() << kind;
+    } catch (const irs::SqlException& e) {
+      EXPECT_TRUE(absl::StrContains(e.what(), kind)) << e.what();
+    }
+  };
+  expect_refused(Cfg{RemovedTokenizer<"encode_geopoint">::Options{}},
+                 "encode_geopoint");
+  expect_refused(Cfg{RemovedTokenizer<"encode_geojson">::Options{}},
+                 "encode_geojson");
 }
 
 TEST(TokenizerOptions, AWildcardCutsByteGramsForBytes) {

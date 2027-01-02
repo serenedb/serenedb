@@ -205,7 +205,7 @@ class ChangedLabels final {
   }
 
   bool InTheMiddle() const { return _in_the_middle; }
-  LogicalType Type() const { return EnumOf(_labels); }
+  LogicalType Type() const { return LogicalType::ENUM(_labels); }
 
  private:
   std::vector<std::string_view>::iterator Find(std::string_view label) {
@@ -316,7 +316,7 @@ class CreateEnum final : public LabelCommand {
     auto created = _created;
     auto definition =
       std::make_shared<TypeDefinition>(created.object.As<TypeDefinition>());
-    definition->type = EnumOf(labels);
+    definition->type = LogicalType::ENUM(labels);
     created.object.definition = std::move(definition);
     Change change{context, _scope.get()};
     Create(change, std::move(created));

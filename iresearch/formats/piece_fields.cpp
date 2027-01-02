@@ -318,16 +318,35 @@ void PieceTermReader::LookupBatch(size_t count, TermAt term,
   }
 }
 
-bool PieceTermReader::CoverRange(bytes_view from, bytes_view to,
-                                 TermVisitor visit) const {
+bool PieceTermReader::CoverRange(bytes_view from, bytes_view to, RangeEnds,
+                                 TermVisitor visit_term, RangeVisitor) const {
   const size_t begin = from.empty() ? 0 : LowerBound(from);
   const size_t end = to.empty() ? _entries.size() : LowerBound(to);
   for (auto i = begin; i < end; ++i) {
-    if (!visit(TermOf(i), MetaAt(i))) {
+    if (!visit_term(TermOf(i), MetaAt(i))) {
       break;
     }
   }
   return false;
+}
+
+TermEstimator::ptr PieceTermReader::Estimator() const {
+  class ByPlaces final : public TermEstimator {
+   public:
+    explicit ByPlaces(const PieceTermReader& field) noexcept
+      : TermEstimator{
+          {.block = 0, .entry = static_cast<uint32_t>(field.size())}},
+        _field{field} {}
+
+    Place Find(bytes_view term) final {
+      return {.block = 0,
+              .entry = static_cast<uint32_t>(_field.LowerBound(term))};
+    }
+
+   private:
+    const PieceTermReader& _field;
+  };
+  return std::make_unique<ByPlaces>(*this);
 }
 
 void PieceTermReader::SampleTerms(

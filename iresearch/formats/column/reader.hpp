@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -33,10 +35,14 @@
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_info.hpp"
+#include "iresearch/types/geometry_type.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/distinct.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
@@ -55,6 +61,25 @@ struct BlockWindow {
   duckdb::idx_t end = 0;
 };
 
+inline BlockWindow LocateWindow(std::span<const uint64_t> offsets, uint64_t row,
+                                BlockWindow hint) noexcept {
+  if (hint.end != 0) {
+    if (row >= hint.begin && row < hint.end) {
+      return hint;
+    }
+    const auto next = hint.block + 1;
+    if (next + 1 < offsets.size() && row >= offsets[next] &&
+        row < offsets[next + 1]) {
+      return BlockWindow{next, offsets[next], offsets[next + 1]};
+    }
+  }
+  SDB_ASSERT(row < offsets.back());
+  const auto it =
+    BranchlessPartitionPoint(offsets.data(), offsets.size(),
+                             [row](uint64_t offset) { return offset <= row; });
+  const auto block = static_cast<size_t>(it - offsets.data()) - 1;
+  return BlockWindow{block, offsets[block], offsets[block + 1]};
+}
 class RunWindow;
 struct DistinctState;
 
@@ -104,10 +129,18 @@ struct ListPart {
 
 struct ColumnMeta;
 
-struct VariantRgMeta {
+struct RowGroupZone {
+  duckdb::BaseStatistics statistics;
+  uint64_t row_count = 0;
+};
+
+struct RowGroupMeta {
   uint64_t row_count = 0;
   std::unique_ptr<ColumnMeta> unshredded;
   std::unique_ptr<ColumnMeta> shredded;
+  std::unique_ptr<ColumnMeta> kinds;
+  std::vector<RowGroupZone> zones;
+  uint8_t kind = 0;
 };
 
 struct ColumnMeta {
@@ -116,7 +149,7 @@ struct ColumnMeta {
   std::vector<ColumnBlockMeta> data;
   std::vector<ColumnBlockMeta> validity;
   std::vector<ColumnMeta> children;
-  std::vector<VariantRgMeta> variant_rgs;
+  std::vector<RowGroupMeta> row_groups;
   std::vector<ListPart> list_parts;
   std::shared_ptr<duckdb::DistinctStatistics> distinct;
   uint8_t compression_level = 0;
@@ -125,8 +158,9 @@ struct ColumnMeta {
 void SerializeColumnMeta(duckdb::BinarySerializer& s, const ColumnMeta& meta);
 ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d);
 
-struct VariantScanState;
+struct RowGroupScanState;
 struct ListScanState;
+class GeometryColumnReader;
 
 class ColumnReader {
  public:
@@ -160,11 +194,12 @@ class ColumnReader {
     std::unique_ptr<codecs::SharedScanState> shared_state;
     std::vector<std::unique_ptr<codecs::ColumnSegment>> segments;
     std::vector<ScanState> child_states;
-    std::unique_ptr<VariantScanState> variant;
+    std::unique_ptr<RowGroupScanState> row_groups;
     size_t opened_block = std::numeric_limits<size_t>::max();
     double read_share = 0;
     codecs::CodesPlace codes_place;
     size_t advised_end = 0;
+    uint32_t unread_children = 0;
     size_t ask_at = 0;
     size_t unseen_block = 0;
     DistinctState* distinct = nullptr;
@@ -202,6 +237,10 @@ class ColumnReader {
   bool InMemory() const noexcept { return _in_memory; }
   const ColumnReader* PatchBase() const noexcept { return _patch_base; }
   bool Patched() const noexcept { return _patch_base != nullptr; }
+
+  virtual const GeometryColumnReader* ShreddedGeometry() const noexcept {
+    return nullptr;
+  }
   bool HasValidity() const noexcept { return _validity_view != nullptr; }
   const ColumnReader* Validity() const noexcept { return _validity_view; }
   std::span<const ColumnBlockMeta> DataBlocks() const noexcept {
@@ -254,6 +293,18 @@ class ColumnReader {
   }
 
   BlockWindow Locate(uint64_t row, BlockWindow hint = {}) const noexcept;
+
+  struct Zone {
+    size_t index = 0;
+    uint64_t begin = 0;
+    uint64_t end = 0;
+    const duckdb::BaseStatistics* statistics = nullptr;
+  };
+
+  virtual Zone ZoneAt(uint64_t row, const Zone& hint) const noexcept;
+
+  void ForEachZone(uint64_t begin, uint64_t end,
+                   absl::FunctionRef<void(const Zone&)> visit) const;
 
   virtual uint64_t CollectBlocks(uint64_t first, uint64_t last,
                                  std::vector<duckdb::FileRange>& out) const;
@@ -339,6 +390,26 @@ class ColumnReader {
     return reader.ValidStored(row, scratch);
   }
 
+  virtual void FetchPoints(PointReader& reader, std::span<const doc_id_t> docs,
+                           duckdb::Vector& out, duckdb::idx_t at) const;
+
+  static constexpr duckdb::idx_t kPointDensity = 64;
+
+  static constexpr bool AreSparse(duckdb::idx_t rows, duckdb::idx_t span,
+                                  duckdb::idx_t density) noexcept {
+    constexpr duckdb::idx_t kCostOfScan = 16;
+    return rows <= kCostOfScan || rows * density <= span;
+  }
+
+  virtual duckdb::idx_t PointDensity() const noexcept { return kPointDensity; }
+
+  virtual void FetchValues(PointReader& reader, uint64_t first, uint64_t count,
+                           duckdb::Vector& out, duckdb::idx_t at) const;
+
+  virtual void FetchScattered(PointReader& reader,
+                              std::span<const doc_id_t> rows,
+                              duckdb::Vector& out, duckdb::idx_t at) const;
+
   class PointReader {
    public:
     PointReader(const SegmentReader& col_reader, const ColumnReader& col,
@@ -363,7 +434,7 @@ class ColumnReader {
       if (_stored) [[likely]] {
         FetchStoredRows(docs, out, out_offset);
       } else {
-        FetchPoints(docs, out, out_offset);
+        _reader->FetchPoints(*this, docs, out, out_offset);
       }
     }
 
@@ -376,6 +447,51 @@ class ColumnReader {
                      duckdb::idx_t out_offset);
 
     bool ValidStored(uint64_t row, duckdb::Vector& scratch);
+
+    void FetchPart(const ColumnReader& part, uint64_t first, uint64_t count,
+                   duckdb::Vector& out, duckdb::idx_t at) {
+      FetchRange(PartOf(part).blocks, first, count, out, at);
+    }
+
+    void FetchPart(const ColumnReader& part, std::span<const doc_id_t> rows,
+                   duckdb::Vector& out, duckdb::idx_t at) {
+      FetchBlocks(PartOf(part).blocks, rows, out, at);
+    }
+
+    std::span<const doc_id_t> RowsFrom(uint64_t begin,
+                                       std::span<const doc_id_t> docs);
+
+    std::span<uint64_t> FetchNumbers(const ColumnReader& part, uint64_t first,
+                                     uint64_t count);
+    std::span<uint64_t> FetchNumbers(const ColumnReader& part,
+                                     std::span<const doc_id_t> rows);
+
+    struct ListRows {
+      struct List {
+        uint64_t code;
+        uint32_t row;
+      };
+      struct Range {
+        uint64_t begin;
+        uint64_t count;
+      };
+
+      std::vector<doc_id_t> asked;
+      std::vector<List> lists;
+      std::vector<Range> ranges;
+      std::vector<doc_id_t> ends;
+      std::vector<doc_id_t> elems;
+    };
+
+    ListRows& RowsOf(const ColumnReader& part) { return PartOf(part).rows; }
+
+    duckdb::Vector& Values(const ColumnReader& part,
+                           const duckdb::LogicalType& type);
+
+    uint32_t UnreadChildren() const noexcept { return _unread_children; }
+    void SetUnreadChildren(uint32_t unread) noexcept {
+      _unread_children = unread;
+    }
 
    protected:
     struct OpenBlock {
@@ -397,6 +513,18 @@ class ColumnReader {
       BlockWindow window{};
     };
 
+    struct Part {
+      explicit Part(const ColumnReader& column) : blocks{&column} {}
+
+      Blocks blocks;
+      ListRows rows;
+      std::unique_ptr<VectorScratch> numbers;
+      std::unique_ptr<VectorScratch> values;
+    };
+
+    Part& PartOf(const ColumnReader& column);
+    void FetchRange(Blocks& blocks, uint64_t first, uint64_t count,
+                    duckdb::Vector& out, duckdb::idx_t at);
     OpenBlock& Block(Blocks& blocks, uint64_t row);
     void FetchOne(Blocks& blocks, uint64_t row, duckdb::Vector& out,
                   duckdb::idx_t out_offset);
@@ -406,22 +534,24 @@ class ColumnReader {
                      duckdb::Vector& out, duckdb::idx_t out_offset);
     void FetchStoredRows(std::span<const doc_id_t> docs, duckdb::Vector& out,
                          duckdb::idx_t out_offset);
-    void FetchPoints(std::span<const doc_id_t> docs, duckdb::Vector& out,
-                     duckdb::idx_t out_offset);
     void Evict(uint64_t incoming);
 
     ReadContext _ctx;
     const ColumnReader* _reader;
     ScanColumn _column;
     bool _stored;
+    uint32_t _unread_children = 0;
     Blocks _data;
     Blocks _validity;
     std::vector<OpenBlock*> _open;
     uint64_t _open_bytes = 0;
     uint64_t _uses = 0;
-    std::vector<duckdb::idx_t> _local;
+    ScratchVector<duckdb::idx_t> _local;
     std::vector<duckdb::idx_t> _fetched;
+    ScratchVector<doc_id_t> _rows;
     duckdb::SelectionVector _sel;
+    irs::containers::FlatHashMap<const ColumnReader*, std::unique_ptr<Part>>
+      _parts;
   };
 
   class BlobPointReader final : public PointReader {
@@ -497,6 +627,7 @@ class ColumnReader {
   const duckdb::DistinctStatistics* _distinct = nullptr;
   std::unique_ptr<duckdb::BaseStatistics> _stats;
   bool _in_memory = false;
+  bool _frame_point_reads = false;
   const ColumnReader* _patch_base = nullptr;
 
  private:
@@ -595,7 +726,6 @@ class ColumnReader {
   std::span<const ColumnBlockMeta> _segments;
   std::vector<uint64_t> _offsets;
   uint8_t _compression_level = 0;
-  bool _frame_point_reads = false;
 };
 
 const ColumnReader& ListEndsColumn(const ColumnReader& list);
@@ -616,6 +746,8 @@ inline duckdb::Vector& ResetScratch(
   }
   return slot->Reset();
 }
+
+uint64_t BlockRows(std::span<const ColumnBlockMeta> blocks) noexcept;
 
 double ReadShare(const ColumnReader::ScanState& s) noexcept;
 

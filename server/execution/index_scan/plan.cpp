@@ -50,6 +50,7 @@
 #include "server/formats/multi_file/reader.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/function/scalar_function.hpp"
+#include "server/optimizer/read_axes.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
@@ -75,6 +76,9 @@ std::optional<duckdb::LogicalType> VirtualIndexColumnType(ColumnId col_id) {
   }
   if (col_id == kInvertedIndexExplainId) {
     return duckdb::LogicalType::VARIANT();
+  }
+  if (col_id == kInvertedIndexDistanceId) {
+    return duckdb::LogicalType::DOUBLE;
   }
   if (col_id == kInvertedIndexTermId) {
     return duckdb::LogicalType::VARCHAR;
@@ -210,6 +214,9 @@ void BindExpressionFilter(ScanGlobalState::ColFilter& cf,
   cf.filter = &filter;
   cf.type = std::move(type);
   cf.null_check = DetectNullCheck(expr);
+  if (duckdb::GeoType::IsGeo(cf.type)) {
+    cf.axes = sdb::optimizer::AxesReadBy(expr);
+  }
   cf.not_null = MakeNotNullFilter(cf.type);
   cf.split = cf.extract_path.Empty() ? irs::ScanFilter::Of(expr) : std::nullopt;
 }
@@ -305,6 +312,8 @@ void BuildRowFilters(ScanGlobalState& state, const ScanBindData& bind_data) {
     cf.row_leaves = row.leaves;
     cf.field = cf.row_fields.front();
     cf.type = cf.row_types.front();
+    cf.axes = sdb::optimizer::AxesReadBy(
+      *irs::utils::downCast<duckdb::ExpressionFilter>(*row.filter).expr);
   }
 }
 
@@ -322,6 +331,8 @@ void AddDualFilter(ScanGlobalState& state, std::span<const ColumnId> columns,
   cf.row_types.assign(types.begin(), types.end());
   cf.field = cf.row_fields.front();
   cf.type = cf.row_types.front();
+  cf.axes = sdb::optimizer::AxesReadBy(
+    *irs::utils::downCast<duckdb::ExpressionFilter>(filter).expr);
 }
 
 void BuildDualFilters(ScanGlobalState& state,
@@ -615,6 +626,8 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
           state.score_output_idx = proj;
         } else if (catalog_col_id == kInvertedIndexExplainId) {
           state.explain_output_idx = proj;
+        } else if (catalog_col_id == kInvertedIndexDistanceId) {
+          state.distance_output_idx = proj;
         }
         state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
         state.projected_types.push_back(*virtual_type);
@@ -738,10 +751,12 @@ void ClassifyColumnstoreProjections(ScanGlobalState& state,
     if (!state.in_output[proj]) {
       continue;
     }
-    irs::ColumnstoreProjection cp{.output_slot = proj,
-                                  .column_id = col_id,
-                                  .type = bind_data.columns.types[bind_col],
-                                  .output = bind_data.columns.Output(bind_col)};
+    irs::ColumnstoreProjection cp{
+      .output_slot = proj,
+      .column_id = col_id,
+      .type = bind_data.columns.types[bind_col],
+      .output = bind_data.columns.Output(bind_col),
+      .skips_measured = bind_data.columns.SkipsMeasured(bind_col)};
     if ((!info || info->store_values) &&
         proj < state.projected_column_indexes.size()) {
       const auto& column_index = state.projected_column_indexes[proj];
@@ -808,6 +823,10 @@ void WriteVirtualColumns(ScanGlobalState& g, duckdb::idx_t num_rows,
     duckdb::ConstantVector::SetNull(output.data[g.empty_output_idx],
                                     duckdb::count_t(num_rows));
   }
+  if (g.distance_output_idx != duckdb::DConstants::INVALID_INDEX) {
+    duckdb::ConstantVector::SetNull(output.data[g.distance_output_idx],
+                                    duckdb::count_t(num_rows));
+  }
   if (!g.ScanScore()) {
     return;
   }
@@ -867,7 +886,8 @@ void FetchLocalState::EnsureHitBatcher(const ScanGlobalState& g) {
     hit_batcher = std::make_unique<irs::HitBatcher>(
       g.cs_projections,
       g.needs_lookup ? term_dict::kPKFieldId : irs::field_limits::invalid(),
-      g.ScanScore(), g.vector_scorer && g.vector_scorer->PerRow(), g.remote);
+      g.ScanScore(), g.vector_scorer && g.vector_scorer->PerRow(), g.remote,
+      collects_hits);
   }
 }
 
@@ -974,6 +994,7 @@ void BuildFetchedCopy(ScanGlobalState& g) {
   };
   produced(g.score_output_idx);
   produced(g.explain_output_idx);
+  produced(g.distance_output_idx);
   produced(g.tableoid_output_idx);
   produced(g.doc_address_output_idx);
   produced(g.row_id_output_idx);
@@ -1013,6 +1034,7 @@ duckdb::idx_t EmitReadyBatch(duckdb::ClientContext&, ScanGlobalState& g,
   WriteChunkExplain(f, g, batch.seg, batch.docs, batch.score_vec, output);
   WriteRowPositions(g, batch.seg, batch.docs, output);
   WriteVirtualColumns(g, batch.count, batch.score_vec, output);
+  WriteDistances(g, batch.seg, batch.docs, output);
   if (g.ScanScore() && g.vector_scorer && g.vector_scorer->PerRow()) {
     irs::detail::NullMissingDistances(output.data[g.score_output_idx],
                                       batch.count);

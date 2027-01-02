@@ -31,7 +31,6 @@
 #include "iresearch/analysis/tokenizers/classification.hpp"
 #include "iresearch/analysis/tokenizers/collation.hpp"
 #include "iresearch/analysis/tokenizers/delimited.hpp"
-#include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/analysis/tokenizers/html_strip.hpp"
 #include "iresearch/analysis/tokenizers/icu_text.hpp"
 #include "iresearch/analysis/tokenizers/keyword.hpp"
@@ -51,6 +50,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/serde.hpp"
+#include "iresearch/utils/string/fixed_string.hpp"
 #include "server/catalog/tokenizer/bind_context.hpp"
 #include "server/catalog/tokenizer/composites.hpp"
 #include "server/catalog/tokenizer/filter_tokens_tokenizer.hpp"
@@ -68,15 +68,42 @@ struct TokenizerTemplates {
   using Definition = std::variant<typename Templates::Options...>;
 };
 
+template<typename Tokenizer>
+struct RemovedOptions {
+  using Owner = Tokenizer;
+};
+
+template<utils::detail::FixedString Name>
+struct RemovedTokenizer {
+  using Options = RemovedOptions<RemovedTokenizer>;
+
+  static constexpr TokenTraits kTraits{};
+  static constexpr std::string_view type_name() noexcept { return Name; }
+  static Tokenizer::ptr Make(const Options&, const MakeContext&) {
+    return nullptr;
+  }
+};
+
+template<typename Context, typename Tokenizer>
+[[noreturn]] void SerdeRead(Context, RemovedOptions<Tokenizer>&) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("an index over shapes was made by an older release, with ",
+            Tokenizer::type_name()),
+    ERR_HINT("Drop the index with that release, and create it again with this "
+             "one."));
+}
+
 using AllTemplates = TokenizerTemplates<
   KeywordTokenizer, StemmingTokenizer, DelimitedTokenizer,
   MultiDelimitedTokenizer, PatternTokenizer, PathHierarchyTokenizer,
   NGramTokenizer, NormalizingTokenizer, TextTokenizer, StopwordsTokenizer,
   ClassificationTokenizer, CollationTokenizer, SolrSynonymsTokenizer,
-  WordnetSynonymsTokenizer, NearestNeighborsTokenizer, GeoPointTokenizer,
-  GeoJsonTokenizer, WildcardConfig, PipelineConfig, UnionConfig,
-  SparseNGramTokenizer, SplitByNonAlphaTokenizer, SqlTokenizer, ShingleConfig,
-  IcuTextTokenizer, HtmlStripTokenizer, FilterTokensTokenizer>;
+  WordnetSynonymsTokenizer, NearestNeighborsTokenizer,
+  RemovedTokenizer<"encode_geopoint">, RemovedTokenizer<"encode_geojson">,
+  WildcardConfig, PipelineConfig, UnionConfig, SparseNGramTokenizer,
+  SplitByNonAlphaTokenizer, SqlTokenizer, ShingleConfig, IcuTextTokenizer,
+  HtmlStripTokenizer, FilterTokensTokenizer>;
 
 struct TokenizerOptions {
   AllTemplates::Definition config;

@@ -5,7 +5,6 @@ target_link_libraries(
     PRIVATE
         _libxml2
         absl::demangle_internal
-        geographiclib
         libcmark-gfm-extensions_static
         libcmark-gfm_static
         unwind-headers

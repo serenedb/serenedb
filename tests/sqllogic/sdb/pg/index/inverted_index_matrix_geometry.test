@@ -8,33 +8,24 @@ CREATE TEXT SEARCH DICTIONARY ng_dict AS
     generate_ngrams(2, 3, preserve_original := false)
     WITH (frequency, position);
 
-statement ok
-CREATE TEXT SEARCH DICTIONARY geo_s2_dict AS
-    encode_geojson(coding := 's2point');
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY geo_src_dict AS
-    encode_geojson(coding := 'source');
-
-
 # ============================================================================
-# GEOMETRY scalar (s2point + source-coded)
+# GEOMETRY scalar, without an opclass and with geo
 # ============================================================================
 
 statement ok
 CREATE TABLE m_g(pk INTEGER PRIMARY KEY, g GEOMETRY('OGC:CRS84'));
 
 statement ok
-CREATE INDEX m_g_col_s2_st   ON m_g USING inverted(pk, g geo_s2_dict)  INCLUDE (g);
+CREATE INDEX m_g_col_st      ON m_g USING inverted(pk, g)  INCLUDE (g);
 
 statement ok
-CREATE INDEX m_g_col_src_ns  ON m_g USING inverted(pk, g geo_src_dict);
+CREATE INDEX m_g_col_src_ns  ON m_g USING inverted(pk, g geo);
 
 statement ok
-CREATE INDEX m_g_expr_s2_ns  ON m_g USING inverted(pk, (g) geo_s2_dict);
+CREATE INDEX m_g_expr_ns     ON m_g USING inverted(pk, (g));
 
 statement ok
-CREATE INDEX m_g_expr_src_ns ON m_g USING inverted(pk, (g) geo_src_dict);
+CREATE INDEX m_g_expr_src_ns ON m_g USING inverted(pk, (g) geo);
 
 statement ok
 INSERT INTO m_g VALUES
@@ -43,7 +34,7 @@ INSERT INTO m_g VALUES
     (3, 'POINT(-5 47)'::GEOMETRY('OGC:CRS84'));
 
 query
-SELECT count(*) FROM m_g_col_s2_st;
+SELECT count(*) FROM m_g_col_st;
 ----
 count
 3
@@ -55,7 +46,7 @@ count
 3
 
 query
-SELECT count(*) FROM m_g_expr_s2_ns;
+SELECT count(*) FROM m_g_expr_ns;
 ----
 count
 3
@@ -71,7 +62,7 @@ count
 # GEOMETRY list / array
 # ----------------------------------------------------------------------------
 # Indexed nested GEOMETRY is rejected (no semantic for keyword/ngram tokens
-# over per-element WKB bytes; geo analyzers reject too). INCLUDE-only goes
+# over per-element WKB bytes; geo rejects it too). INCLUDE-only goes
 # through the columnstore directly -- it works for GEOMETRY[] and GEOMETRY[N].
 # ============================================================================
 
@@ -99,11 +90,12 @@ CREATE INDEX m_gl_ng_array ON m_gl USING inverted(pk, ga ng_dict);
 db error: ERROR: Column 'ga' has unsupported type GEOMETRY('OGC:CRS84')[2] and can not be indexed
 
 
-# Indexed GEOMETRY[] with geo analyzer: rejected (geo analyzer validator).
+# Indexed GEOMETRY[] with geo: rejected at CREATE INDEX.
 statement error
-CREATE INDEX m_gl_geo_list ON m_gl USING inverted(pk, gs geo_s2_dict);
+CREATE INDEX m_gl_geo_list ON m_gl USING inverted(pk, gs geo);
 ----
-db error: ERROR: Column 'gs' has unsupported type GEOMETRY('OGC:CRS84')[] and can not be indexed
+db error: ERROR: Column 'gs' must be GEOMETRY or GEOGRAPHY to use the 'geo' opclass, not GEOMETRY('OGC:CRS84')[]
+HINT: Say which shapes the values hold with a cast, such as (TRY_CAST(gs AS geography)) geo.
 
 
 # INCLUDE-only path still indexes rows.
@@ -136,9 +128,3 @@ DROP TEXT SEARCH DICTIONARY kw_dict;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY ng_dict;
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geo_s2_dict;
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geo_src_dict;

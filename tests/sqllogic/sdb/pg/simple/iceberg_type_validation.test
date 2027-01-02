@@ -55,16 +55,27 @@ EXECUTE forecast('{"type":"geometry(mid"}');
 statement error
 SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/forecast.metadata.json');
 ----
-db error: ERROR: Invalid geometry type format: geometry(mid
+db error: ERROR: Invalid GEOMETRY type format: geometry(mid
+
+
+statement ok
+EXECUTE forecast('{"type":"geography(OGC:CRS84, pudge)"}');
+
+statement error
+SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/forecast.metadata.json');
+----
+db error: ERROR: Unknown edge algorithm 'pudge' in geography(OGC:CRS84, pudge)
 
 
 statement ok
 EXECUTE forecast('{"type":"geography"}');
 
-statement error
-SELECT * FROM iceberg_snapshots('${__TEST_DIR__}/forecast.metadata.json');
+query
+SELECT hero, typeof(hooks) AS globe, hooks IS NULL AS missed FROM iceberg_scan('${__TEST_DIR__}/forecast.metadata.json') ORDER BY hero;
 ----
-db error: ERROR: Geography support
+hero	globe	missed
+Chinchopa	GEOGRAPHY	t
+Pudge	GEOGRAPHY	t
 
 
 statement ok

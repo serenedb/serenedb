@@ -17,17 +17,24 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
+#include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
+
+#include <magic_enum/magic_enum.hpp>
+#include <utility>
 
 #include "iresearch/types/blob.hpp"
 #include "iresearch/types/decimal.hpp"
+#include "iresearch/types/geometry.hpp"
+#include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/logical_type_info.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
 #include "iresearch/utils/string/util.hpp"
-#include "server/remote/iceberg/constants.hpp"
 #include "server/remote/iceberg/rest/type.hpp"
 
 namespace duckdb {
@@ -66,6 +73,73 @@ LogicalType ParseDecimalType(std::string_view type_str) {
                             " and scale between 0 and the precision"));
   }
   return LogicalType::DECIMAL(width, scale);
+}
+
+constexpr std::string_view kDefinedBy = "projjson:";
+
+std::string DefiningProperty(const CoordinateReferenceSystem& crs) {
+  if (crs.GetType() != CoordinateReferenceSystemType::PROJJSON ||
+      crs.IsRegistered()) {
+    return {};
+  }
+  irs::Sha256 hash;
+  hash.Update(crs.GetDefinition());
+  const auto digest = irs::ToHex(hash.Finish());
+  return absl::StrCat("crs-", std::string_view{digest.data(), 16});
+}
+
+std::string_view UnquotedParameter(std::string_view text) {
+  text = absl::StripAsciiWhitespace(text);
+  for (const std::string_view quote : {"'", "\""}) {
+    if (auto inner = text; absl::ConsumePrefix(&inner, quote) &&
+                           absl::ConsumeSuffix(&inner, quote)) {
+      return absl::StripAsciiWhitespace(inner);
+    }
+  }
+  return text;
+}
+
+LogicalType ParseGeoType(LogicalTypeId id, std::string_view type_str,
+                         std::string_view parameters,
+                         const IcebergProperties& properties) {
+  if (parameters.empty()) {
+    return GeoType::WithCRS(id, CoordinateReferenceSystem::Wgs84());
+  }
+  const bool in_parentheses = absl::ConsumePrefix(&parameters, "(") &&
+                              absl::ConsumeSuffix(&parameters, ")");
+  if (const auto comma = parameters.rfind(',');
+      id == LogicalTypeId::GEOGRAPHY && comma != std::string_view::npos) {
+    const auto algorithm = UnquotedParameter(parameters.substr(comma + 1));
+    if (Geometry::ModelOfEdges(algorithm) != GeometryModel::SPHERE) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Unknown edge algorithm '", algorithm, "' in ", type_str));
+    }
+    parameters.remove_suffix(parameters.size() - comma);
+  }
+  const auto crs = UnquotedParameter(parameters);
+  if (!in_parentheses || crs.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Invalid ", magic_enum::enum_name(id),
+                            " type format: ", type_str));
+  }
+  if (absl::EqualsIgnoreCase(crs, CoordinateReferenceSystem::kUnknownInFiles)) {
+    return id;
+  }
+  if (std::string_view property = crs;
+      absl::ConsumePrefix(&property, kDefinedBy)) {
+    const auto* definition = irs::FindIn(properties, property);
+    if (definition &&
+        absl::StripLeadingAsciiWhitespace(*definition).starts_with('{')) {
+      const CoordinateReferenceSystem system{*definition};
+      if (system.IsComplete()) {
+        return GeoType::WithCRS(id, system);
+      }
+    }
+    return GeoType::WithCRS(id, CoordinateReferenceSystem{crs});
+  }
+  const auto known = CoordinateReferenceSystem::Identify(crs);
+  return GeoType::WithCRS(id, known ? *known : CoordinateReferenceSystem{crs});
 }
 
 }  // namespace
@@ -122,12 +196,24 @@ std::string IcebergTypeHelper::LogicalTypeToIcebergType(
       return absl::StrCat("decimal(", DecimalType::GetWidth(type), ", ",
                           DecimalType::GetScale(type), ")");
     case LogicalTypeId::GEOMETRY:
-      return absl::StrCat(
-        "geometry(",
-        GeoType::HasCRS(type)
-          ? GeoType::GetCRS(type).GetIdentifier()
-          : absl::AsciiStrToLower(IcebergConstants::DefaultGeometryCRS),
-        ")");
+    case LogicalTypeId::GEOGRAPHY: {
+      const bool on_globe = type.id() == LogicalTypeId::GEOGRAPHY;
+      const auto* crs = GeoType::GetCRS(type);
+      const auto name = [&] -> std::string {
+        if (!crs) {
+          return std::string{CoordinateReferenceSystem::kUnknownInFiles};
+        }
+        const auto property = DefiningProperty(*crs);
+        return property.empty() ? crs->GetIdentifier()
+                                : absl::StrCat(kDefinedBy, property);
+      }();
+      if (absl::EqualsIgnoreCase(
+            name, CoordinateReferenceSystem::Wgs84().GetIdentifier())) {
+        return on_globe ? "geography" : "geometry";
+      }
+      return on_globe ? absl::StrCat("geography(", name, ", spherical)")
+                      : absl::StrCat("geometry(", name, ")");
+    }
     default:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("Column type ", magic_enum::enum_name(type.id()),
@@ -135,7 +221,19 @@ std::string IcebergTypeHelper::LogicalTypeToIcebergType(
   }
 }
 
-LogicalType IcebergTypeHelper::IcebergTypeToLogicalType(std::string_view name) {
+void IcebergTypeHelper::DefineType(const LogicalType& type,
+                                   IcebergProperties& properties) {
+  const auto* crs = GeoType::IsGeo(type) ? GeoType::GetCRS(type) : nullptr;
+  if (!crs) {
+    return;
+  }
+  if (auto property = DefiningProperty(*crs); !property.empty()) {
+    properties.insert_or_assign(std::move(property), crs->GetDefinition());
+  }
+}
+
+LogicalType IcebergTypeHelper::IcebergTypeToLogicalType(
+  std::string_view name, const IcebergProperties& properties) {
   if (name == "boolean") {
     return LogicalType::BOOLEAN;
   }
@@ -191,28 +289,11 @@ LogicalType IcebergTypeHelper::IcebergTypeToLogicalType(std::string_view name) {
   if (name.starts_with("decimal")) {
     return ParseDecimalType(name);
   }
-  if (name == "geometry") {
-    // An omitted Iceberg CRS means OGC:CRS84, not DuckDB's unspecified CRS.
-    return LogicalType::GEOMETRY(IcebergConstants::DefaultGeometryCRS);
+  if (auto parameters = name; absl::ConsumePrefix(&parameters, "geometry")) {
+    return ParseGeoType(LogicalTypeId::GEOMETRY, name, parameters, properties);
   }
-  if (name.starts_with("geometry")) {
-    // Geometry is an Iceberg v3 type stored as WKB binary in parquet.
-    // The type string may include a CRS parameter: geometry(<crs>)
-    if (name.size() > 9 && name[8] == '(' && name.back() == ')') {
-      const std::string crs{name.substr(9, name.size() - 10)};
-      // Catalogs can serialize the default CRS as either geometry or
-      // geometry(ogc:crs84).
-      return LogicalType::GEOMETRY(
-        absl::EqualsIgnoreCase(crs, IcebergConstants::DefaultGeometryCRS)
-          ? IcebergConstants::DefaultGeometryCRS
-          : crs);
-    }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-                    ERR_MSG("Invalid geometry type format: ", name));
-  }
-  if (name.starts_with("geography")) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("Geography support"));
+  if (auto parameters = name; absl::ConsumePrefix(&parameters, "geography")) {
+    return ParseGeoType(LogicalTypeId::GEOGRAPHY, name, parameters, properties);
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("Unrecognized primitive type: ", name));
@@ -318,6 +399,7 @@ int32_t IcebergTypeHelper::MinimumFormatVersion(const LogicalType& type) {
     case LogicalTypeId::TIMESTAMP_TZ_NS:
     case LogicalTypeId::VARIANT:
     case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY:
     case LogicalTypeId::SQLNULL:
       return 3;
     case LogicalTypeId::STRUCT: {

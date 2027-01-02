@@ -3,6 +3,9 @@ show-column-names false
 # description: Test ST_GeomFromGeoJSON
 
 statement ok
+CREATE MACRO wkt(shape) AS regexp_replace(regexp_replace(ST_AsText(shape), '(\w)\(', '\1 (', 'g'), ',(\S)', ', \1', 'g');
+
+statement ok
 CREATE TABLE types (geom GEOMETRY);
 
 statement ok
@@ -23,6 +26,26 @@ INSERT INTO types VALUES
     ('GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1 1))');
 
 # Round-trip every geometry type through GeoJSON
+skipif duckdb
+query rowsort
+SELECT ST_AsText(ST_GeomFromGeoJSON(ST_AsGeoJSON(geom))) FROM types;
+----
+GEOMETRYCOLLECTION EMPTY
+GEOMETRYCOLLECTION(POINT(0 0),LINESTRING(0 0,1 1))
+LINESTRING EMPTY
+LINESTRING(0 0,1 1)
+MULTILINESTRING EMPTY
+MULTILINESTRING((0 0,1 1),(2 2,3 3))
+MULTIPOINT EMPTY
+MULTIPOINT((0 0),(1 1))
+MULTIPOLYGON EMPTY
+MULTIPOLYGON(((0 0,1 0,1 1,0 1,0 0)),((2 2,3 2,3 3,2 3,2 2)))
+POINT EMPTY
+POINT(0 0)
+POLYGON EMPTY
+POLYGON((0 0,1 0,1 1,0 1,0 0))
+
+onlyif duckdb
 query rowsort
 SELECT ST_AsText(ST_GeomFromGeoJSON(ST_AsGeoJSON(geom))) FROM types;
 ----
@@ -41,6 +64,13 @@ POINT EMPTY
 POLYGON ((0 0, 1 0, 1 1, 0 1, 0 0))
 POLYGON EMPTY
 
+skipif duckdb
+query
+SELECT typeof(ST_GeomFromGeoJSON('{"type":"Point","coordinates":[1,2]}'));
+----
+GEOMETRY('EPSG:4326')
+
+onlyif duckdb
 query
 SELECT typeof(ST_GeomFromGeoJSON('{"type":"Point","coordinates":[1,2]}'));
 ----
@@ -48,12 +78,12 @@ GEOMETRY
 
 # Both the VARCHAR and the JSON overload are available
 query
-SELECT ST_AsText(ST_GeomFromGeoJSON('{"type":"Point","coordinates":[1,2]}'::JSON));
+SELECT wkt(ST_GeomFromGeoJSON('{"type":"Point","coordinates":[1,2]}'::JSON));
 ----
 POINT (1 2)
 
 query
-SELECT ST_AsText(ST_GeomFromGeoJSON('{"type":"Point","coordinates":[1,2]}'::VARCHAR));
+SELECT wkt(ST_GeomFromGeoJSON('{"type":"Point","coordinates":[1,2]}'::VARCHAR));
 ----
 POINT (1 2)
 
@@ -64,18 +94,18 @@ SELECT ST_AsText(ST_GeomFromGeoJSON('{"type":"Point","coordinates":[1.0,2.0,3.0]
 POINT Z (1 2 3)
 
 query
-SELECT ST_AsText(ST_GeomFromGeoJSON('{"type":"LineString","coordinates":[[1.0,2.0,3.0],[4.0,5.0,6.0]]}'));
+SELECT wkt(ST_GeomFromGeoJSON('{"type":"LineString","coordinates":[[1.0,2.0,3.0],[4.0,5.0,6.0]]}'));
 ----
 LINESTRING Z (1 2 3, 4 5 6)
 
 query
-SELECT ST_AsText(ST_GeomFromGeoJSON('{"type":"Polygon","coordinates":[[[1.0,2.0,3.0],[4.0,5.0,6.0],[7.0,8.0,9.0],[1.0,2.0,3.0]]]}'));
+SELECT wkt(ST_GeomFromGeoJSON('{"type":"Polygon","coordinates":[[[1.0,2.0,3.0],[4.0,5.0,6.0],[7.0,8.0,9.0],[1.0,2.0,3.0]]]}'));
 ----
 POLYGON Z ((1 2 3, 4 5 6, 7 8 9, 1 2 3))
 
 # A geometry must have uniform dimensions, so a single 3D position promotes the whole geometry
 query
-SELECT ST_AsText(ST_GeomFromGeoJSON('{"type":"LineString","coordinates":[[1,2],[3,4,5]]}'));
+SELECT wkt(ST_GeomFromGeoJSON('{"type":"LineString","coordinates":[[1,2],[3,4,5]]}'));
 ----
 LINESTRING Z (1 2 0, 3 4 5)
 
@@ -87,7 +117,7 @@ POINT Z (1 2 3)
 
 # "crs" and "bbox" members are ignored
 query
-SELECT ST_AsText(ST_GeomFromGeoJSON('{"type":"Point","coordinates":[1,2],"crs":{"type":"name"},"bbox":[0,0,1,1]}'));
+SELECT wkt(ST_GeomFromGeoJSON('{"type":"Point","coordinates":[1,2],"crs":{"type":"name"},"bbox":[0,0,1,1]}'));
 ----
 POINT (1 2)
 
@@ -98,7 +128,7 @@ NULL
 
 # Integer and float coordinates both work
 query
-SELECT ST_AsText(ST_GeomFromGeoJSON('{"type":"Point","coordinates":[-122.4194,37.7749]}'));
+SELECT wkt(ST_GeomFromGeoJSON('{"type":"Point","coordinates":[-122.4194,37.7749]}'));
 ----
 POINT (-122.4194 37.7749)
 
@@ -182,8 +212,8 @@ SELECT ST_GeomFromGeoJSON('{"type":"GeometryCollection","geometries":[' || repea
 skipif duckdb
 query
 SELECT ST_AsText(ST_GeomFromGeoJSON(j)) = w, ST_AsGeoJSON(w::GEOMETRY)::VARCHAR = j, ST_AsText(w::GEOMETRY) = w
-FROM (SELECT repeat('{"type":"GeometryCollection","geometries":[', 20) || '{"type":"Point","coordinates":[1.0,2.0]}' || repeat(']}', 20) AS j,
-             repeat('GEOMETRYCOLLECTION (', 20) || 'POINT (1 2)' || repeat(')', 20) AS w);
+FROM (SELECT repeat('{"type":"GeometryCollection","geometries":[', 20) || '{"type":"Point","coordinates":[1,2]}' || repeat(']}', 20) AS j,
+             repeat('GEOMETRYCOLLECTION(', 20) || 'POINT(1 2)' || repeat(')', 20) AS w);
 ----
 t	t	t
 
@@ -219,6 +249,6 @@ SELECT ST_GeomFromGeoJSON('{"type":"MultiPolygon","coordinates":[1]}');
 
 
 query
-SELECT ST_AsText(ST_GeomFromGeoJSON('{"type":"GeometryCollection","geometries":[{"type":"Point","coordinates":[1,2]},{"type":"Point","coordinates":[3,4,5]}]}'));
+SELECT wkt(ST_GeomFromGeoJSON('{"type":"GeometryCollection","geometries":[{"type":"Point","coordinates":[1,2]},{"type":"Point","coordinates":[3,4,5]}]}'));
 ----
 GEOMETRYCOLLECTION Z (POINT Z (1 2 0), POINT Z (3 4 5))

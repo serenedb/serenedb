@@ -2012,6 +2012,7 @@ TEST_F(SortTest, PiecesInBlocksGiveTheirMemoryBack) {
             });
   const std::vector<Order> orders{
     {1, duckdb::OrderType::DESCENDING, duckdb::OrderByNullType::NULLS_LAST}};
+  Run("SET threads = 4");
   for (const char* const limit : {"100MB", "60MB"}) {
     SCOPED_TRACE(limit);
     Run(absl::StrCat("SET memory_limit = '", limit, "'"));

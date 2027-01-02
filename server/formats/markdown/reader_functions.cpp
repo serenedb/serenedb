@@ -755,9 +755,6 @@ static TableFunction MarkdownKindFunction(
   };
   function.table_scan_progress = [](ClientContext&, const FunctionData*,
                                     const GlobalTableFunctionState* state) {
-    if (!state) {
-      return 0.0;
-    }
     auto& file = downCast<MarkdownFileGlobalState>(*state);
     const idx_t rows = file.rows.load(std::memory_order_relaxed);
     return rows == 0

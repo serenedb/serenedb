@@ -524,9 +524,6 @@ static void ReadSingleParquetFileLookup(ClientContext& context,
 static double ReadSingleParquetFileProgress(
   ClientContext& context, const FunctionData* bind_data,
   const GlobalTableFunctionState* global_state) {
-  if (!global_state) {
-    return 0;
-  }
   auto& gstate = downCast<ReadSingleParquetFileGlobalState>(*global_state);
   if (!gstate.reader) {
     return 0;

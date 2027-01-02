@@ -1,0 +1,120 @@
+# What a Parquet file says about its geometries is used, and never trusted to
+# hold.
+control substitution on
+
+# Another writer's file with a box for each of its two row groups and no other
+# statistics: POINT(0 0), POINT(1 1), NULL and POINT(10 10), POINT(11 11), NULL.
+statement ok
+COPY (SELECT '\x504152311500157015702c15061500150615061c00000002000000030315000000010100000000000000000000000000000000000000150000000101000000000000000000f03f000000000000f03f1500157015702c15061500150615061c00000002000000030315000000010100000000000000000024400000000000002440150000000101000000000000000000264000000000000026401504192c35001806736368656d61150200150c25021801676c0c22000000160c192c191c26001c150c1925060019180167150016061696011696012608491c150015001502003c1654190619260204001c1c17000000000000000017000000000000f03f17000000000000000017000000000000f03f001915020000001696011606260816960100191c26001c150c192506001918016715001606169601169601269e01491c150015001502003c1654190619260204001c1c170000000000002440170000000000002640170000000000002440170000000000002640001915020000001696011606269e01169601002820706172717565742d6370702d6172726f772076657273696f6e2032362e302e31191c1c0000001801000050415231'::bytea)
+TO '${__TEST_DIR__}/pgs_box_only.parquet' (FORMAT blob);
+
+
+query
+SELECT (geo_bbox).xmin, (geo_bbox).xmax, stats_null_count FROM parquet_metadata('${__TEST_DIR__}/pgs_box_only.parquet') ORDER BY row_group_id;
+----
+xmin	xmax	stats_null_count
+0	1	NULL
+10	11	NULL
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+SET enable_profiling = 'json';
+
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/pgs_box_only.json';
+
+
+statement ok
+SET tracked_metrics = ['operator.type', 'operator.row_groups_scanned'];
+
+
+statement ok
+SELECT g FROM '${__TEST_DIR__}/pgs_box_only.parquet' WHERE g && 'POINT(1 1)'::geometry;
+
+
+statement ok
+PRAGMA disable_profiling;
+
+
+query
+SELECT t.row_groups_scanned
+FROM '${__TEST_DIR__}/pgs_box_only.json' prof, LATERAL unnest(prof.operator) t0(op0), LATERAL unnest(op0.children) t1(t)
+WHERE t.type = 'TABLE_SCAN';
+----
+row_groups_scanned
+1
+
+
+# An unknown number of NULLs keeps those of both row groups.
+query
+SELECT file_row_number FROM read_parquet('${__TEST_DIR__}/pgs_box_only.parquet', file_row_number = true)
+WHERE g && 'POINT(1 1)'::geometry OR g IS NULL ORDER BY file_row_number;
+----
+file_row_number
+1
+2
+5
+
+
+query
+SELECT (s).extent.x_min, (s).extent.x_max, (s).extent.y_min, (s).extent.y_max FROM (SELECT stats(g) AS s FROM '${__TEST_DIR__}/pgs_box_only.parquet' LIMIT 1);
+----
+x_min	x_max	y_min	y_max
+0.0	11.0	0.0	11.0
+
+
+# Sorting a column of points alone carries them as numbers. This copy of a file
+# claims points where it has none.
+statement ok
+COPY (SELECT i, 'MULTIPOINT EMPTY'::geometry AS g FROM range(3000) t(i)) TO '${__TEST_DIR__}/pgs_types.parquet' (GEOPARQUET_VERSION 'NONE', COMPRESSION uncompressed);
+
+
+query
+SELECT DISTINCT geo_types FROM parquet_metadata('${__TEST_DIR__}/pgs_types.parquet') WHERE path_in_schema = 'g';
+----
+geo_types
+{multipoint}
+
+
+statement ok
+COPY (SELECT decode(replace(encode(content, 'hex'), '29150800', '29150200'), 'hex') FROM read_blob('${__TEST_DIR__}/pgs_types.parquet')) TO '${__TEST_DIR__}/pgs_wrong_types.parquet' (FORMAT blob);
+
+
+query
+SELECT DISTINCT geo_types FROM parquet_metadata('${__TEST_DIR__}/pgs_wrong_types.parquet') WHERE path_in_schema = 'g';
+----
+geo_types
+{point}
+
+
+statement error
+SELECT ST_AsText(g) AS s, count(*) FROM (SELECT g, i FROM '${__TEST_DIR__}/pgs_wrong_types.parquet' ORDER BY i DESC) GROUP BY ALL;
+----
+db error: ERROR: The statistics of a geometry column promise two-dimensional points, but it holds another geometry
+
+
+query
+SELECT ST_AsText(g) AS s, count(*) FROM '${__TEST_DIR__}/pgs_wrong_types.parquet' GROUP BY ALL;
+----
+s	count
+MULTIPOINT EMPTY	3000
+
+
+statement ok
+CREATE TABLE pgs_points AS SELECT ST_Point(i, -i) AS g, i FROM range(3000) t(i);
+
+
+query
+SELECT count(*) AS rows, min(s) AS first, max(s) AS last, count(DISTINCT s) AS different FROM (SELECT ST_AsText(g) AS s FROM (SELECT g, i FROM pgs_points ORDER BY i DESC));
+----
+rows	first	last	different
+3000	POINT(0 0)	POINT(999 -999)	3000
+
+
+statement ok
+DROP TABLE pgs_points;

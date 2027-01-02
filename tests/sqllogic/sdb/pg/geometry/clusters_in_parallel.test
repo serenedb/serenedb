@@ -1,0 +1,65 @@
+# Clusters are the same for one thread and for many, also where a cluster is empty
+# at first, where its rows fill several tasks, and where its shapes are large.
+
+statement ok
+SELECT setseed(0.3);
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE rows AS
+SELECT i AS id, ST_Point(floor(random() * 20) * 100 + random() * 10, floor(random() * 20) * 100 + random() * 10) AS place, ST_MakePoint(random() * 100, random() * 100, random() * 100, 1 + i % 3) AS weighted FROM range(60000) t(i);
+
+statement ok
+CREATE TABLE alone AS
+SELECT id, ST_ClusterKMeans(place, 400) OVER (ORDER BY id) AS towns, ST_ClusterKMeans(weighted, 37) OVER (ORDER BY id) AS in_space, ST_ClusterKMeans(place, 3, 60) OVER (ORDER BY id) AS within FROM rows;
+
+statement ok
+SET threads = 8;
+
+statement ok
+CREATE TABLE together AS
+SELECT id, ST_ClusterKMeans(place, 400) OVER (ORDER BY id) AS towns, ST_ClusterKMeans(weighted, 37) OVER (ORDER BY id) AS in_space, ST_ClusterKMeans(place, 3, 60) OVER (ORDER BY id) AS within FROM rows;
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE a.towns <> b.towns) AS towns, count(*) FILTER (WHERE a.in_space <> b.in_space) AS in_space, count(*) FILTER (WHERE a.within <> b.within) AS within FROM alone a JOIN together b USING (id);
+----
+rows	towns	in_space	within
+60000	0	0	0
+
+# Every town is one cluster, and every cluster is one town.
+
+query
+SELECT count(DISTINCT towns) AS clusters, count(DISTINCT town) AS towns, count(DISTINCT (towns, town)) AS pairs
+FROM (SELECT towns, ST_X(place)::INTEGER // 100 * 20 + ST_Y(place)::INTEGER // 100 AS town FROM alone JOIN rows USING (id));
+----
+clusters	towns	pairs
+400	400	400
+
+query
+SELECT max(ST_Distance(place, center)) <= 60.000001 AS no_wider_than_asked
+FROM (SELECT place, ST_Point(avg(ST_X(place)) OVER (PARTITION BY within), avg(ST_Y(place)) OVER (PARTITION BY within)) AS center FROM alone JOIN rows USING (id));
+----
+no_wider_than_asked
+t
+
+# --- Shapes of hundreds of corners ---
+
+statement ok
+CREATE TABLE rings AS
+SELECT i AS id, ST_Buffer(ST_Point(i % 20 * 10, i // 20 * 10), CASE WHEN i % 4 = 0 THEN 4.8 ELSE 4.9 END, 40) AS ring, ST_Buffer(ST_Point(i % 20 * 10, i // 20 * 10), 4.9, 1) AS small FROM range(400) t(i);
+
+query
+SELECT count(DISTINCT near) AS near, count(DISTINCT apart) AS apart, count(DISTINCT dense) AS dense, count(*) FILTER (WHERE dense IS NULL) AS alone
+FROM (SELECT ST_ClusterWithinWin(ring, 0.25) OVER () AS near, ST_ClusterWithinWin(ring, 0.1) OVER () AS apart, ST_ClusterDBSCAN(ring, 0.25, 4) OVER () AS dense FROM rings);
+----
+near	apart	dense	alone
+105	400	5	100
+
+query
+SELECT bool_and(a.near = b.near) AS same_with_one_thread
+FROM (SELECT id, ST_ClusterWithinWin(ring, 0.35) OVER (ORDER BY id) AS near FROM rings) a JOIN (SELECT id, ST_ClusterWithinWin(ring::BLOB::GEOMETRY, 0.35) OVER (ORDER BY id) AS near FROM rings) b USING (id);
+----
+same_with_one_thread
+t

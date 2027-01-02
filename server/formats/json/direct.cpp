@@ -26,7 +26,6 @@
 #include <cmath>
 #include <span>
 
-#include "iresearch/types/geometry.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
@@ -49,7 +48,6 @@
 #include "iresearch/vector/struct.hpp"
 #include "iresearch/vector/union.hpp"
 #include "server/formats/values/parsers.hpp"
-#include "server/function/scalar/json/geojson.hpp"
 #include "server/function/scalar/json/scalar.hpp"
 #include "server/function/types/json.hpp"
 
@@ -307,6 +305,7 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode>& nodes, const LogicalType& type,
         node.kind = JsonDirectKind::VALUE;
         break;
       case LogicalTypeId::GEOMETRY:
+      case LogicalTypeId::GEOGRAPHY:
         node.kind = JsonDirectKind::GEOMETRY;
         break;
       case LogicalTypeId::BIGNUM:
@@ -464,6 +463,9 @@ void JsonDirectDecoder::Bind(idx_t id, Vector& vector, idx_t capacity) {
       } else {
         state.strings->Initialize(VectorDataInitialization::UNINITIALIZED,
                                   capacity);
+      }
+      if (node.kind == JsonDirectKind::GEOMETRY && !state.shapes) {
+        state.shapes = std::make_unique<ShapeInput>(vector.GetType());
       }
       if (node.kind == JsonDirectKind::NAMED) {
         state.storage =
@@ -1249,24 +1251,24 @@ bool JsonDirectDecoder::GeometryValue(idx_t id, ondemand::value& value,
       return true;
     }
     case JsonShape::OBJECT: {
-      auto root =
-        parser.ParseValue(value, value.raw_json_token().data(), document_end);
-      if (!root) {
-        return false;
+      const auto* const text = value.raw_json_token().data();
+      auto& heap = StringVector::GetStringHeap(*state.target);
+      auto parsed = state.shapes->FromPlainGeoJson({text, document_end}, heap);
+      if (!parsed) {
+        const auto* root = parser.ParseValue(value, text, document_end);
+        if (!root) {
+          return false;
+        }
+        parsed = state.shapes->FromGeoJson(*root, heap);
       }
       state.any_object = true;
-      std::string message;
-      auto& result = reinterpret_cast<string_t*>(state.data)[row];
-      if (JSONGeometry::FromGeoJSON(root, result, *state.target, message)) {
-        state.validity->SetValid(row);
-        return true;
+      if (!parsed) {
+        state.validity->SetInvalid(row);
+        return options.strict_cast ? Fail(state.shapes->GetError()) : true;
       }
-      if (message.empty()) {
-        message = CastStringExceptionText(JSONCommon::ValToString(*root, 50),
-                                          "GEOMETRY");
-      }
-      state.validity->SetInvalid(row);
-      return options.strict_cast ? Fail(std::move(message)) : true;
+      reinterpret_cast<string_t*>(state.data)[row] = *parsed;
+      state.validity->SetValid(row);
+      return true;
     }
     default:
       state.validity->SetInvalid(row);
@@ -1898,19 +1900,19 @@ bool JsonDirectDecoder::FinishGeometry(idx_t id, idx_t count) {
   auto& string_validity = FlatVector::Validity(*state.strings);
   auto results = reinterpret_cast<string_t*>(state.data);
   auto& heap = StringVector::GetStringHeap(*state.target);
-  std::string error;
   bool success = true;
   for (idx_t i = 0; i < count; i++) {
     if (!string_validity.RowIsValid(i)) {
       continue;
     }
-    if (Geometry::TryFromString(strings[i], results[i], heap, error)) {
+    if (const auto shape = state.shapes->FromText(strings[i], heap)) {
+      results[i] = *shape;
       state.validity->SetValid(i);
       continue;
     }
     state.validity->SetInvalid(i);
     if (success && options.strict_cast) {
-      options.error_message = error;
+      options.error_message = state.shapes->GetError();
       options.object_index = i;
       success = false;
     }

@@ -3,23 +3,11 @@ control substitution on
 statement ok
 CREATE TEXT SEARCH DICTIONARY kw_dict AS keyword() WITH (frequency);
 
-statement ok
-CREATE TEXT SEARCH DICTIONARY geo_s2_dict AS
-    encode_geojson(coding := 's2point');
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY geo_src_dict AS
-    encode_geojson(coding := 'source');
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY geopoint_dict AS encode_geopoint('lat', 'lng');
-
-
 # ============================================================================
 # Implicit role (no opclass) -- column listed in the indexed position with
-# no opclass attached. It takes every string scalar (VARCHAR / BLOB / JSON /
-# GEOMETRY) and any LIST / ARRAY of supported elements, but no LIST or ARRAY
-# of GEOMETRY. Verifies each accepted index with a @@ probe (or count(*) when
+# no opclass attached. It takes every string scalar (VARCHAR / BLOB / JSON),
+# GEOMETRY and GEOGRAPHY, and any LIST / ARRAY of supported elements, but no
+# LIST or ARRAY of shapes. Verifies each accepted index with a @@ probe (or count(*) when
 # ts_* rejects the type); rejected cases use the implicit validator regex.
 #
 # Note: under the implicit role JSON values are indexed as raw text (quotes
@@ -60,17 +48,37 @@ pk
 2
 
 
-# GEOMETRY scalar with no opclass: rejected by the term_dict (implicit)
-# validator. GEOMETRY indexing requires a geo opclass (geo_s2_dict /
-# geo_src_dict / geopoint_dict) -- raw WKB bytes have no usable index codec
-# without the geo analyzer attached.
+# GEOMETRY and GEOGRAPHY scalars with no opclass are indexed by their place.
 statement ok
 CREATE TABLE g7_g(pk INTEGER PRIMARY KEY, g GEOMETRY('OGC:CRS84'));
 
-statement error
+statement ok
 CREATE INDEX g7_g_imp ON g7_g USING inverted(pk, g);
+
+statement ok
+INSERT INTO g7_g VALUES (1, 'POINT(0 0)'), (2, 'POINT(10 20)'), (3, NULL);
+
+query
+SELECT pk FROM g7_g_imp WHERE ST_DWithin(g, 'POINT(10 21)', 2) ORDER BY pk;
 ----
-db error: ERROR: Column 'g' has unsupported type GEOMETRY('OGC:CRS84') and can not be indexed
+pk
+2
+
+
+statement ok
+CREATE TABLE g7_gg(pk INTEGER PRIMARY KEY, g GEOGRAPHY);
+
+statement ok
+CREATE INDEX g7_gg_imp ON g7_gg USING inverted(pk, g);
+
+statement ok
+INSERT INTO g7_gg VALUES (1, 'POINT(0 0)'), (2, 'POINT(10 20)'), (3, NULL);
+
+query
+SELECT pk FROM g7_gg_imp WHERE ST_DWithin(g, 'POINT(10 21)', 200000) ORDER BY pk;
+----
+pk
+2
 
 
 statement ok
@@ -354,12 +362,3 @@ DROP TABLE g9_smv;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY kw_dict;
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geo_s2_dict;
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geo_src_dict;
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geopoint_dict;

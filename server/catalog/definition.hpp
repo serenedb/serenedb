@@ -318,6 +318,7 @@ void ForEachColumn(const Object& relation, const Each& each) {
 inline constexpr std::string_view kInvertedIndexTypeName = "inverted";
 inline constexpr std::string_view kIvfKeyMethod = "ivf";
 inline constexpr std::string_view kHnswKeyMethod = "hnsw";
+inline constexpr std::string_view kGeoKeyMethod = "geo";
 inline constexpr std::string_view kIncludedKeyMethod = "included";
 inline constexpr std::string_view kPlainKeyMethod = "plain";
 
@@ -441,6 +442,7 @@ struct FunctionDefinition : Definition {
   bool strict = false;
   bool security_definer = false;
   bool integer_division = false;
+  bool returns_record = false;
   irs::Derived<duckdb::RoutineBody> prepared;
 };
 

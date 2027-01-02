@@ -1,68 +1,72 @@
-show-column-names false
-control comparemode duckdb
-
-onlyif duckdb
-statement ok
-LOAD spatial
-
+# New York and Amsterdam are 5,863 km apart
 query
-SELECT ST_DWithin_Spheroid(
-    st_point(40.6446, -73.7797),
-    st_point(52.3130, 4.7725),
+SELECT ST_DWithin(
+    st_point(-73.7797, 40.6446)::GEOGRAPHY,
+    st_point(4.7725, 52.3130)::GEOGRAPHY,
     6000000.0
 );
 ----
+st_dwithin
 t
+
 
 # Points within 5000km should return false
 query
-SELECT ST_DWithin_Spheroid(
-    st_point(40.6446, -73.7797),
-    st_point(52.3130, 4.7725),
+SELECT ST_DWithin(
+    st_point(-73.7797, 40.6446)::GEOGRAPHY,
+    st_point(4.7725, 52.3130)::GEOGRAPHY,
     5000000.0
 );
 ----
+st_dwithin
 f
 
-# Same point should be within any positive distance
-query
-SELECT ST_DWithin_Spheroid(
-    st_point(40.6446, -73.7797),
-    st_point(40.6446, -73.7797),
-    0.0
-);
-----
-t
 
 # Same point should be within distance 0
 query
-SELECT ST_DWithin_Spheroid(
-    st_point(0.0, 0.0),
-    st_point(0.0, 0.0),
+SELECT ST_DWithin(
+    st_point(-73.7797, 40.6446)::GEOGRAPHY,
+    st_point(-73.7797, 40.6446)::GEOGRAPHY,
     0.0
 );
 ----
+st_dwithin
 t
+
+
+query
+SELECT ST_DWithin(
+    st_point(0.0, 0.0)::GEOGRAPHY,
+    st_point(0.0, 0.0)::GEOGRAPHY,
+    0.0
+);
+----
+st_dwithin
+t
+
 
 # Very close points within 1 meter
 query
-SELECT ST_DWithin_Spheroid(
-    st_point(52.373123, 4.892360),
-    st_point(52.373124, 4.892361),
+SELECT ST_DWithin(
+    st_point(4.892360, 52.373123)::GEOGRAPHY,
+    st_point(4.892361, 52.373124)::GEOGRAPHY,
     1.0
 );
 ----
+st_dwithin
 t
 
-# Verify consistency with ST_Distance_Spheroid
+
+# Verify consistency with ST_Distance
 query
-SELECT ST_DWithin_Spheroid(
-    st_point(40.6446, -73.7797),
-    st_point(52.3130, 4.7725),
-    ST_Distance_Spheroid(
-        st_point(40.6446, -73.7797),
-        st_point(52.3130, 4.7725)
+SELECT ST_DWithin(
+    st_point(-73.7797, 40.6446)::GEOGRAPHY,
+    st_point(4.7725, 52.3130)::GEOGRAPHY,
+    ST_Distance(
+        st_point(-73.7797, 40.6446)::GEOGRAPHY,
+        st_point(4.7725, 52.3130)::GEOGRAPHY
     )
 );
 ----
+st_dwithin
 t

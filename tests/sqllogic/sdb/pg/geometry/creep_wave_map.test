@@ -18,7 +18,7 @@ COPY (
 query
 SELECT kind, id, round(lat, 1) AS latitude, round(lon, 1) AS longitude,
        tags, refs, ref_roles, ref_types
-FROM ST_ReadOSM('${__TEST_DIR__}/creep_wave.osm.pbf')
+FROM read_osm('${__TEST_DIR__}/creep_wave.osm.pbf')
 WHERE id < 1000 ORDER BY id;
 ----
 kind	id	latitude	longitude	tags	refs	ref_roles	ref_types
@@ -30,7 +30,7 @@ query
 SELECT count(*) AS wave, min(id) AS first_creep, max(id) AS last_creep,
        count(tags) AS tagged,
        round(max(lat), 7) AS north, round(min(lon), 7) AS west
-FROM ST_ReadOSM('${__TEST_DIR__}/creep_wave.osm.pbf')
+FROM read_osm('${__TEST_DIR__}/creep_wave.osm.pbf')
 WHERE id >= 1000;
 ----
 wave	first_creep	last_creep	tagged	north	west
@@ -40,7 +40,8 @@ statement count 1
 COPY (SELECT from_hex('0000000c0a08446f746144617461180c10001a08789c030000000001'))
 TO '${__TEST_DIR__}/wrong_map.osm.pbf' (FORMAT BLOB);
 
-statement error
-SELECT count(*) FROM ST_ReadOSM('${__TEST_DIR__}/wrong_map.osm.pbf');
+query
+SELECT count(*) AS lost FROM read_osm('${__TEST_DIR__}/wrong_map.osm.pbf');
 ----
-db error: ERROR: Unexpected fileblock type in Blob
+lost
+0

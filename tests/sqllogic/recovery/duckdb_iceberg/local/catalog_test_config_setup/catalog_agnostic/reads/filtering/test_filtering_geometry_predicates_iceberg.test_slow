@@ -62,9 +62,9 @@ where g && 'POLYGON((-1 -1, 11 -1, 11 11, -1 11, -1 -1))'
 order by g::VARCHAR;
 ----
 g
-LINESTRING (0 0, 10 10)
-POINT (1 2)
-POINT (5 7)
+LINESTRING(0 0,10 10)
+POINT(1 2)
+POINT(5 7)
 
 query
 select count(*) from sdb_logs()
@@ -86,8 +86,8 @@ where g && 'POLYGON((99 99, 121 99, 121 121, 99 121, 99 99))'
 order by g::VARCHAR;
 ----
 g
-LINESTRING (100 100, 120 120)
-POINT (100 100)
+LINESTRING(100 100,120 120)
+POINT(100 100)
 
 query
 select count(*) from sdb_logs()
@@ -110,8 +110,8 @@ where ST_Intersects_Extent(g, 'POLYGON((49 49, 61 49, 61 61, 49 61, 49 49))'::GE
 order by g::VARCHAR;
 ----
 g
-POINT (50 50)
-POINT (60 60)
+POINT(50 50)
+POINT(60 60)
 
 query
 select count(*) from sdb_logs()

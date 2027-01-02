@@ -103,7 +103,7 @@ The star `*` does the same and takes the [modifiers of the star expression](../e
 <SqlLogicTest id="reference/sql/types/struct-and-row/example_014" />
 
 <DocCallout type="attention">
-The star works on a struct column, in the outer query and in subqueries alike. It doesn't reach into a struct nested in another struct: for a struct column `n` with a struct field `b`, `n.b.*` fails with `Did not expect more than one column in front of a star expression`. It must also stand on its own in the select list: for a struct column `a`, `max(a.*)` fails with `STAR expression is only allowed as the root element of an expression`.
+The star works on a struct column, in the outer query and in subqueries alike. It doesn't reach into a struct nested in another struct: for a struct column `n` with a struct field `b`, `n.b.*` fails with `Did not expect more than one column in front of a star expression`. As the argument of a function, `a.*` passes the whole struct, and the star of a table its whole row, as in `to_json(orders.*)`.
 </DocCallout>
 
 ### Dot Notation Order of Operations

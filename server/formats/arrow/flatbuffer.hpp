@@ -270,6 +270,15 @@ class FlatBufferBuilder {
       const_char_ptr_cast(buffer.data() + buffer.size() - Size()), Size());
   }
 
+  std::string_view FinishSizePrefixed(Ref root) {
+    PreAlign(2 * sizeof(uint32_t), 8);
+    PrependOffset(root);
+    const auto size = Size();
+    Prepend(&size, sizeof(size));
+    return std::string_view(
+      const_char_ptr_cast(buffer.data() + buffer.size() - Size()), Size());
+  }
+
  private:
   struct Field {
     idx_t field;

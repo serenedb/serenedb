@@ -186,28 +186,39 @@ static std::unique_ptr<ParsedExpression> IntervalExpression(
   return ValueFunction("add", std::move(result));
 }
 
-static std::unique_ptr<ParsedExpression> GeometryExpression(
-  const Value& value) {
+namespace {
+
+std::unique_ptr<ParsedExpression> GeoExpression(const Value& value) {
   auto& type = value.type();
+  if (GeoType::GetShape(type)) {
+    const auto plain = GeoType::WithShape(type, std::nullopt);
+    return CastTo(
+      type, GeoExpression(value.IsNull()
+                            ? Value{plain}
+                            : Value::GEO(StringValue::Get(value), plain)));
+  }
   std::unique_ptr<ParsedExpression> result;
   if (value.IsNull()) {
     auto geometry =
-      GeoType::HasCRS(type) ? Value("GEOMETRYCOLLECTION EMPTY") : Value();
+      GeoType::NamesCRS(type) ? Value("GEOMETRYCOLLECTION EMPTY") : Value();
     result =
-      CastTo(LogicalType::GEOMETRY(), ConstantExpression::FromValue(geometry));
+      CastTo(LogicalType{type.id()}, ConstantExpression::FromValue(geometry));
   } else {
     std::vector<std::unique_ptr<ParsedExpression>> arguments;
     arguments.push_back(
       ConstantExpression::FromValue(Value::BLOB_RAW(StringValue::Get(value))));
-    result = ValueFunction("st_geomfromwkb", std::move(arguments));
+    result =
+      ValueFunction(type.id() == LogicalTypeId::GEOGRAPHY ? "st_geogfromwkb"
+                                                          : "st_geomfromwkb",
+                    std::move(arguments));
   }
-  if (!GeoType::HasCRS(type)) {
+  if (!GeoType::NamesCRS(type)) {
     return result;
   }
   std::vector<std::unique_ptr<ParsedExpression>> arguments;
   arguments.push_back(std::move(result));
   arguments.push_back(
-    ConstantExpression::String(GeoType::GetCRS(type).GetDefinition()));
+    ConstantExpression::String(GeoType::GetCRS(type)->GetDefinition()));
   result = ValueFunction("st_setcrs", std::move(arguments));
   if (value.IsNull()) {
     auto typed_null = std::make_unique<CaseExpression>();
@@ -218,6 +229,8 @@ static std::unique_ptr<ParsedExpression> GeometryExpression(
   }
   return result;
 }
+
+}  // namespace
 
 static bool HasUnsupportedVariantKeys(const VariantNode& node) {
   // Struct literals require nonempty, unique keys; inspect before the lossy
@@ -244,7 +257,8 @@ static bool HasUnsupportedVariantKeys(const VariantNode& node) {
 bool ConstantExpression::RequiresTypeWitness(const LogicalType& type) {
   return TypeVisitor::Contains(type, [&](const LogicalType& child) {
     return child.IsAggregateState() || child.id() == LogicalTypeId::TYPE ||
-           (child.id() == LogicalTypeId::GEOMETRY && GeoType::HasCRS(child)) ||
+           (GeoType::IsGeo(child) &&
+            (GeoType::NamesCRS(child) || GeoType::GetShape(child))) ||
            (type.id() != LogicalTypeId::VARCHAR &&
             child.id() == LogicalTypeId::VARCHAR &&
             !StringType::GetCollation(child).empty());
@@ -253,7 +267,7 @@ bool ConstantExpression::RequiresTypeWitness(const LogicalType& type) {
 
 static std::unique_ptr<ParsedExpression> NestedValueExpression(
   const LogicalType& type, optional_ptr<const Value> value) {
-  if (type.IsAggregateState() || type.id() == LogicalTypeId::GEOMETRY ||
+  if (type.IsAggregateState() || GeoType::IsGeo(type) ||
       type.id() == LogicalTypeId::TYPE ||
       (type.id() != LogicalTypeId::TUPLE &&
        TypeExpression::CanRepresent(type) &&
@@ -366,8 +380,8 @@ std::unique_ptr<ParsedExpression> ConstantExpression::FromValue(
     arguments.push_back(FromValue(Value(TypeValue::GetType(value))));
     return ValueFunction("get_type", std::move(arguments));
   }
-  if (type.id() == LogicalTypeId::GEOMETRY) {
-    auto result = GeometryExpression(value);
+  if (GeoType::IsGeo(type)) {
+    auto result = GeoExpression(value);
     return type.IsNamed() ? CastTo(type, std::move(result)) : std::move(result);
   }
   if (TypeVisitor::Contains(type, [](const LogicalType& child) {

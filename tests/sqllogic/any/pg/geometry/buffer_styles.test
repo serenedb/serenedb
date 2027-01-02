@@ -1,0 +1,175 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# A line bent into nearly a circle and widened by more than its radius has no hole in the middle. PostGIS leaves one out where the ends are flat.
+onlyif postgres
+query
+SELECT part, radius, round(ST_Area(ST_Buffer(ST_LineSubstring(ST_ExteriorRing(ST_Buffer('POINT(0 0)'::geometry, 1, 16)), 0, part), radius, 'endcap=flat'))::numeric, 2) AS flat, round(ST_Area(ST_Buffer(ST_LineSubstring(ST_ExteriorRing(ST_Buffer('POINT(0 0)'::geometry, 1, 16)), 0, part), radius, 'endcap=flat join=bevel'))::numeric, 2) AS flat_bevelled, ST_Intersects(ST_Buffer(ST_LineSubstring(ST_ExteriorRing(ST_Buffer('POINT(0 0)'::geometry, 1, 16)), 0, part), radius, 'endcap=flat'), 'POINT(-0.1 0.1)'::geometry) AS in_the_middle FROM (VALUES (0.75), (0.97)) p(part), (VALUES (0.5), (1.5), (2.5)) r(radius) ORDER BY 1, 2;
+----
+part	radius	flat	flat_bevelled	in_the_middle
+0.75	0.5	4.71	4.71	f
+0.75	1.5	14.28	14.28	f
+0.75	2.5	25.41	29.98	f
+0.97	0.5	6.09	6.10	f
+0.97	1.5	18.28	18.36	f
+0.97	2.5	30.93	37.27	f
+
+
+skipif postgres
+query
+SELECT part, radius, round(ST_Area(ST_Buffer(ST_LineSubstring(ST_ExteriorRing(ST_Buffer('POINT(0 0)'::geometry, 1, 16)), 0, part), radius, 'endcap=flat'))::numeric, 2) AS flat, round(ST_Area(ST_Buffer(ST_LineSubstring(ST_ExteriorRing(ST_Buffer('POINT(0 0)'::geometry, 1, 16)), 0, part), radius, 'endcap=flat join=bevel'))::numeric, 2) AS flat_bevelled, ST_Intersects(ST_Buffer(ST_LineSubstring(ST_ExteriorRing(ST_Buffer('POINT(0 0)'::geometry, 1, 16)), 0, part), radius, 'endcap=flat'), 'POINT(-0.1 0.1)'::geometry) AS in_the_middle FROM (VALUES (0.75), (0.97)) p(part), (VALUES (0.5), (1.5), (2.5)) r(radius) ORDER BY 1, 2;
+----
+part	radius	flat	flat_bevelled	in_the_middle
+0.75	0.5	4.71	4.71	f
+0.75	1.5	14.81	14.81	t
+0.75	2.5	30.10	30.10	t
+0.97	0.5	6.10	6.10	f
+0.97	1.5	19.05	19.05	t
+0.97	2.5	37.45	37.45	t
+
+
+query
+SELECT part, radius, round(ST_Area(ST_Buffer(ST_LineSubstring(ST_ExteriorRing(ST_Buffer('POINT(0 0)'::geometry, 1, 16)), 0, part), radius))::numeric, 1) AS round, ST_Intersects(ST_Buffer(ST_LineSubstring(ST_ExteriorRing(ST_Buffer('POINT(0 0)'::geometry, 1, 16)), 0, part), radius), 'POINT(-0.1 0.1)'::geometry) AS in_the_middle FROM (VALUES (0.75), (0.97)) p(part), (VALUES (0.5), (1.5), (2.5)) r(radius) ORDER BY 1, 2;
+----
+part	radius	round	in_the_middle
+0.75	0.5	5.5	f
+0.75	1.5	19.0	t
+0.75	2.5	37.7	t
+0.97	0.5	6.3	f
+0.97	1.5	19.6	t
+0.97	2.5	38.4	t
+
+
+# The inner side of a closed line is never more than what it encloses. PostGIS loses parts of it once the distance is larger than the room, and fills the ring when it is smaller.
+onlyif postgres
+query
+SELECT radius, round(ST_Area(ST_Buffer('LINESTRING(0 0, 4 0, 4 4, 0 4, 0 0)'::geometry, radius, 'side=left'))::numeric, 3) AS inside_of_a_square, round(ST_Area(ST_Buffer('LINESTRING(0 0, 4 0, 4 4, 0 4, 0 0)'::geometry, radius, 'side=right join=mitre'))::numeric, 3) AS around_it, round(ST_Area(ST_Buffer(ST_ExteriorRing(ST_Buffer('POINT(0 0)'::geometry, 1)), radius, 'side=right'))::numeric, 3) AS inside_of_a_circle FROM (VALUES (0.5), (1), (1.5), (3), (5)) r(radius) ORDER BY radius;
+----
+radius	inside_of_a_square	around_it	inside_of_a_circle
+0.5	9.000	16.000	2.349
+1	12.000	19.000	3.121
+1.5	15.000	30.750	2.515
+3	16.000	75.000	1.366
+5	16.000	155.000	1.366
+
+
+skipif postgres
+query
+SELECT radius, round(ST_Area(ST_Buffer('LINESTRING(0 0, 4 0, 4 4, 0 4, 0 0)'::geometry, radius, 'side=left'))::numeric, 3) AS inside_of_a_square, round(ST_Area(ST_Buffer('LINESTRING(0 0, 4 0, 4 4, 0 4, 0 0)'::geometry, radius, 'side=right join=mitre'))::numeric, 3) AS around_it, round(ST_Area(ST_Buffer(ST_ExteriorRing(ST_Buffer('POINT(0 0)'::geometry, 1)), radius, 'side=right'))::numeric, 3) AS inside_of_a_circle FROM (VALUES (0.5), (1), (1.5), (3), (5)) r(radius) ORDER BY radius;
+----
+radius	inside_of_a_square	around_it	inside_of_a_circle
+0.5	7.000	9.000	2.349
+1.0	12.000	20.000	3.121
+1.5	15.000	33.000	3.121
+3.0	16.000	84.000	3.121
+5.0	16.000	180.000	3.121
+
+
+# One side stays on its side of a sharp corner.
+onlyif postgres
+query
+SELECT radius, ST_AsText(ST_Normalize(ST_Buffer('LINESTRING(0 0, 4 0, 3 0.75)'::geometry, radius, 'side=left')), 3) AS beside_a_hook FROM (VALUES (0.5), (2)) r(radius) ORDER BY radius;
+----
+radius	beside_a_hook
+0.5	POLYGON((0 0,0 0.5,2.812 0.5,3 0.75,4 0,3.835 0,3.167 0,0 0))
+2	POLYGON((0 0,0 2,4 2,4 1.975,3.473 0.395,4 0,3.342 0,2.438 0,0 0))
+
+
+skipif postgres
+query
+SELECT radius, ST_AsText(ST_Normalize(ST_Buffer('LINESTRING(0 0, 4 0, 3 0.75)'::geometry, radius, 'side=left')), 3) AS beside_a_hook FROM (VALUES (0.5), (2)) r(radius) ORDER BY radius;
+----
+radius	beside_a_hook
+0.5	POLYGON((0 0,0 0.5,2.812 0.5,3 0.75,3.333 0.5,4 0,3.167 0,0 0))
+2.0	POLYGON((0 0,0 2,4 2,4 0,2.438 0,0 0))
+
+
+onlyif postgres
+query
+SELECT side, round(ST_Area(ST_Buffer('LINESTRING(0 0, 4 4, 4 0, 0 4)'::geometry, 1, 'side=' || side))::numeric, 3) AS area, ST_Intersects(ST_Buffer('LINESTRING(0 0, 4 4, 4 0, 0 4)'::geometry, 1, 'side=' || side), 'POINT(0.5 1)'::geometry) AS beside_the_start FROM (VALUES ('left'), ('right')) s(side) ORDER BY side;
+----
+side	area	beside_the_start
+left	11.998	f
+right	4.000	f
+
+
+skipif postgres
+query
+SELECT side, round(ST_Area(ST_Buffer('LINESTRING(0 0, 4 4, 4 0, 0 4)'::geometry, 1, 'side=' || side))::numeric, 3) AS area, ST_Intersects(ST_Buffer('LINESTRING(0 0, 4 4, 4 0, 0 4)'::geometry, 1, 'side=' || side), 'POINT(0.5 1)'::geometry) AS beside_the_start FROM (VALUES ('left'), ('right')) s(side) ORDER BY side;
+----
+side	area	beside_the_start
+left	16.655	t
+right	9.657	f
+
+
+# A line that goes back over itself has both sides on the left.
+query
+SELECT ST_AsText(ST_Normalize(ST_Buffer('LINESTRING(0 0, 4 0, 0 0)'::geometry, 1, 'side=left'))) AS there_and_back, ST_AsText(ST_Normalize(ST_Buffer('LINESTRING(0 0, 4 0, 0 0)'::geometry, 1, 'side=right quad_segs=1'))) AS around_the_turn, ST_AsText(ST_Buffer('LINESTRING(1 1, 1 1)'::geometry, 1, 'side=left')) AS without_length;
+----
+there_and_back	around_the_turn	without_length
+POLYGON((0 -1,0 0,0 1,4 1,4.195090322016128 0.98078528040323,4.38268343236509 0.923879532511287,4.555570233019602 0.831469612302545,4.707106781186548 0.707106781186548,4.831469612302545 0.555570233019602,4.923879532511287 0.38268343236509,4.98078528040323 0.195090322016128,5 0,4.98078528040323 -0.195090322016128,4.923879532511287 -0.38268343236509,4.831469612302545 -0.555570233019602,4.707106781186548 -0.707106781186548,4.555570233019602 -0.831469612302545,4.38268343236509 -0.923879532511287,4.195090322016129 -0.98078528040323,4 -1,0 -1))	POLYGON((0 -1,0 0,0 1,4 1,5 0,4 -1,0 -1))	POLYGON((2 1,1.98078528040323 0.804909677983872,1.923879532511287 0.61731656763491,1.831469612302545 0.444429766980398,1.707106781186548 0.292893218813453,1.555570233019602 0.168530387697455,1.38268343236509 0.076120467488713,1.195090322016128 0.01921471959677,1 0,0.804909677983872 0.01921471959677,0.61731656763491 0.076120467488713,0.444429766980398 0.168530387697455,0.292893218813453 0.292893218813452,0.168530387697455 0.444429766980398,0.076120467488713 0.61731656763491,0.01921471959677 0.804909677983871,0 1,0.01921471959677 1.195090322016128,0.076120467488713 1.38268343236509,0.168530387697455 1.555570233019602,0.292893218813452 1.707106781186548,0.444429766980398 1.831469612302545,0.61731656763491 1.923879532511286,0.804909677983871 1.98078528040323,1 2,1.195090322016128 1.98078528040323,1.38268343236509 1.923879532511286,1.555570233019602 1.831469612302545,1.707106781186548 1.707106781186548,1.831469612302545 1.555570233019602,1.923879532511286 1.38268343236509,1.98078528040323 1.195090322016129,2 1))
+
+
+# Every line of a MULTILINESTRING has its own side.
+query
+SELECT round(ST_Area(ST_Buffer('MULTILINESTRING((0 0, 4 0), (0 10, 4 10), (2 -3, 2 3))'::geometry, 1, 'side=left'))::numeric, 3) AS area, ST_NumGeometries(ST_Buffer('MULTILINESTRING((0 0, 4 0), (0 10, 4 10), (2 -3, 2 3))'::geometry, 1, 'side=left')) AS parts;
+----
+area	parts
+13.000	2
+
+
+# Points and polygons have no side. PostGIS drops the points and makes polygons smaller.
+onlyif postgres
+query
+SELECT ST_AsText(ST_Normalize(ST_Buffer('GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(10 0, 14 0), POLYGON((20 0, 24 0, 24 4, 20 4, 20 0)))'::geometry, 1, 'side=right quad_segs=1'))) AS right, ST_AsText(ST_Normalize(ST_Buffer('POLYGON((20 0, 24 0, 24 4, 20 4, 20 0))'::geometry, 1, 'side=left join=mitre'))) AS left;
+----
+right	left
+MULTIPOLYGON(((20 0,20 4,24 4,24 0,20 0),(21 1,23 1,23 3,21 3,21 1)),((10 -1,10 0,14 0,14 -1,10 -1)))	POLYGON((19 -1,19 5,25 5,25 -1,19 -1),(20 0,24 0,24 4,20 4,20 0))
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_Normalize(ST_Buffer('GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(10 0, 14 0), POLYGON((20 0, 24 0, 24 4, 20 4, 20 0)))'::geometry, 1, 'side=right quad_segs=1'))) AS right, ST_AsText(ST_Normalize(ST_Buffer('POLYGON((20 0, 24 0, 24 4, 20 4, 20 0))'::geometry, 1, 'side=left join=mitre'))) AS left;
+----
+right	left
+MULTIPOLYGON(((19 0,19 4,20 5,24 5,25 4,25 0,24 -1,20 -1,19 0)),((10 -1,10 0,14 0,14 -1,10 -1)),((-1 0,0 1,1 0,0 -1,-1 0)))	POLYGON((19 -1,19 5,25 5,25 -1,19 -1))
+
+
+# A spike has a round tip whichever way its ring runs. PostGIS loses it in one of the directions.
+onlyif postgres
+query
+SELECT round(ST_Area(ST_Buffer('POLYGON((0 0, 4 0, 4 4, 8 4, 4 4, 0 4, 0 0))'::geometry, 1))::numeric, 3) AS counter_clockwise, round(ST_Area(ST_Buffer('POLYGON((0 0, 0 4, 4 4, 8 4, 4 4, 4 0, 0 0))'::geometry, 1))::numeric, 3) AS clockwise, round(ST_Area(ST_Buffer('POLYGON((0 0, 4 0, 4 4, 2 2, 4 4, 0 4, 0 0))'::geometry, -0.5))::numeric, 3) AS a_cut_counter_clockwise, round(ST_Area(ST_Buffer('POLYGON((0 0, 0 4, 4 4, 2 2, 4 4, 4 0, 0 0))'::geometry, -0.5))::numeric, 3) AS a_cut_clockwise;
+----
+counter_clockwise	clockwise	a_cut_counter_clockwise	a_cut_clockwise
+39.780	42.902	6.738	7.519
+
+
+skipif postgres
+query
+SELECT round(ST_Area(ST_Buffer('POLYGON((0 0, 4 0, 4 4, 8 4, 4 4, 0 4, 0 0))'::geometry, 1))::numeric, 3) AS counter_clockwise, round(ST_Area(ST_Buffer('POLYGON((0 0, 0 4, 4 4, 8 4, 4 4, 4 0, 0 0))'::geometry, 1))::numeric, 3) AS clockwise, round(ST_Area(ST_Buffer('POLYGON((0 0, 4 0, 4 4, 2 2, 4 4, 0 4, 0 0))'::geometry, -0.5))::numeric, 3) AS a_cut_counter_clockwise, round(ST_Area(ST_Buffer('POLYGON((0 0, 0 4, 4 4, 2 2, 4 4, 4 0, 0 0))'::geometry, -0.5))::numeric, 3) AS a_cut_clockwise;
+----
+counter_clockwise	clockwise	a_cut_counter_clockwise	a_cut_clockwise
+42.902	42.902	6.738	6.738
+
+
+# A ring that is narrower than twice the distance is filled, with many vertices on its sides too.
+query
+SELECT radius, ST_NumInteriorRings(ST_Buffer(ring, radius)) AS holes_of_a_line, ST_NumInteriorRings(ST_Buffer(ST_MakePolygon('LINESTRING(-9 -9, 19 -9, 19 19, -9 19, -9 -9)'::geometry, ARRAY[ring]), radius)) AS holes_of_a_polygon FROM (SELECT ST_Segmentize('LINESTRING(0 0, 10 0, 5 8, 0 0)'::geometry, 1.5) AS ring) t, (VALUES (1.0), (2.0), (2.6), (3.0), (3.5), (3.9), (4.5)) r(radius) ORDER BY radius;
+----
+radius	holes_of_a_line	holes_of_a_polygon
+1.0	1	1
+2.0	1	1
+2.6	1	1
+3.0	0	0
+3.5	0	0
+3.9	0	0
+4.5	0	0
+
+
+query
+SELECT round(ST_Area(ST_Buffer('LINESTRING(0 0, 10 0)'::geometry, 1, 'side=both'))::numeric, 6) = round(ST_Area(ST_Buffer('LINESTRING(0 0, 10 0)'::geometry, 1))::numeric, 6) AS both_is_the_default;
+----
+both_is_the_default
+t

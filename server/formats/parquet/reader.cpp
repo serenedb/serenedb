@@ -12,13 +12,17 @@
 #include "server/formats/parquet/reader.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/strip.h>
 #include <string.h>
 
 #include <bit>
+#include <iterator>
 #include <limits>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -44,12 +48,14 @@
 #include "iresearch/types/storage_index.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
@@ -77,7 +83,6 @@
 #include "server/formats/parquet/statistics.hpp"
 #include "server/formats/parquet/thrift/tools.hpp"
 #include "server/function/partition_stats.hpp"
-#include "server/function/spatial/coordinate_systems.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/expression.hpp"
 #include "server/planner/expression/reference.hpp"
@@ -461,11 +466,9 @@ static std::shared_ptr<ParquetFileMetadataCache> LoadMetadata(
     rows += static_cast<uint64_t>(row_group.num_rows);
   }
 
-  // Try to read the GeoParquet metadata (if present)
-  auto geo_metadata = GeoParquetFileMetadata::TryRead(footer->root, context);
   return std::make_shared<ParquetFileMetadataCache>(
-    std::move(footer), file_handle, std::move(geo_metadata), footer_encrypted,
-    encryption_key_hash, footer_len);
+    std::move(footer), file_handle, footer_encrypted, encryption_key_hash,
+    footer_len);
 }
 
 static bool CanUseParquetMetadataStatistics(
@@ -918,9 +921,10 @@ std::unique_ptr<ColumnReader> ParquetReader::CreateReaderRecursive(
       return std::make_unique<RowNumberColumnReader>(*this, schema);
     case ParquetColumnSchemaType::FILE_ROW_GROUP_NUMBER:
       return std::make_unique<RowGroupColumnReader>(*this, schema);
-    case ParquetColumnSchemaType::GEOMETRY: {
-      return GeometryColumnReader::Create(*this, schema, context);
-    }
+    case ParquetColumnSchemaType::GEOMETRY:
+      return GeometryColumnReader::Create(
+        context, schema,
+        CreateReaderRecursive(context, ColumnIndex(0), schema.children[0]));
     case ParquetColumnSchemaType::REPAIRED_TEXT:
       return ColumnReader::CreateReader(*this, schema);
     case ParquetColumnSchemaType::COLUMN: {
@@ -1019,53 +1023,162 @@ std::unique_ptr<ColumnReader> ParquetReader::CreateReaderRecursive(
   }
 }
 
-static bool IsGeometryType(const SchemaElement& s_ele,
-                           const ParquetFileMetadataCache& metadata,
-                           idx_t depth, std::string& crs) {
-  const auto is_blob = s_ele.__isset.type && s_ele.type == Type::BYTE_ARRAY;
-  if (!is_blob) {
-    return false;
-  }
+namespace {
 
-  // TODO: Handle CRS in the future
-  const auto is_native_geom =
-    s_ele.__isset.logicalType && s_ele.logicalType.__isset.GEOMETRY;
-  if (is_native_geom) {
-    if (s_ele.logicalType.GEOMETRY.__isset.crs) {
-      crs = s_ele.logicalType.GEOMETRY.crs;
+LogicalType GeoTypeOf(LogicalTypeId id, std::string_view crs,
+                      const FileMetaData& file) {
+  if (std::string_view key = crs; absl::ConsumePrefix(&key, "projjson:")) {
+    const auto entry = absl::c_find_if(
+      file.key_value_metadata,
+      [&](const auto& candidate) { return candidate.key == key; });
+    if (entry != file.key_value_metadata.end()) {
+      crs = entry->value;
     }
-    return true;
   }
-
-  const auto is_native_geog =
-    s_ele.__isset.logicalType && s_ele.logicalType.__isset.GEOGRAPHY;
-  if (is_native_geog) {
-    if (s_ele.logicalType.GEOGRAPHY.__isset.crs) {
-      crs = s_ele.logicalType.GEOGRAPHY.crs;
-    }
-    return true;
-  }
-
-  // geoparquet types have to be at the root of the schema, and have to be
-  // present in the kv metadata.
-  const auto is_at_root = depth == 1;
-  const auto is_in_gpq_metadata =
-    metadata.geo_metadata &&
-    metadata.geo_metadata->IsGeometryColumn(s_ele.name);
-  // A leaf node has a type set (as per Parquet spec)
-  const auto is_leaf = s_ele.__isset.type;
-  const auto is_geoparquet_geom = is_at_root && is_in_gpq_metadata && is_leaf;
-
-  if (is_geoparquet_geom) {
-    auto meta_ptr = metadata.geo_metadata->GetColumnMeta(s_ele.name);
-    if (meta_ptr) {
-      crs = meta_ptr->projjson;
-    }
-    return true;
-  }
-
-  return false;
+  const auto system = CoordinateReferenceSystem::Identify(crs);
+  return system ? GeoType::WithCRS(id, *system) : LogicalType{id};
 }
+
+std::optional<std::string_view> NamedCrs(const SchemaElement& element) {
+  const auto named = [](const auto& type) {
+    return type.__isset.crs ? std::optional<std::string_view>{type.crs}
+                            : std::nullopt;
+  };
+  return element.logicalType.__isset.GEOGRAPHY
+           ? named(element.logicalType.GEOGRAPHY)
+           : named(element.logicalType.GEOMETRY);
+}
+
+LogicalType GeoTypeOf(const SchemaElement& element, const FileMetaData& file) {
+  if (element.type != Type::BYTE_ARRAY || !element.__isset.logicalType) {
+    return LogicalType::INVALID;
+  }
+  const auto id = [&] {
+    if (element.logicalType.__isset.GEOGRAPHY) {
+      return LogicalTypeId::GEOGRAPHY;
+    }
+    return element.logicalType.__isset.GEOMETRY ? LogicalTypeId::GEOMETRY
+                                                : LogicalTypeId::INVALID;
+  }();
+  if (id == LogicalTypeId::INVALID) {
+    return id;
+  }
+  return GeoTypeOf(
+    id, NamedCrs(element).value_or(CoordinateReferenceSystem::kDefaultInFiles),
+    file);
+}
+
+ParquetColumnSchema GeometrySchema(ParquetColumnSchema stored,
+                                   const LogicalType& type,
+                                   GeometryType encoding,
+                                   const FileMetaData& file) {
+  if (encoding == GeometryType::INVALID) {
+    stored.type = LogicalType::BLOB;
+    stored.schema_type = ParquetColumnSchemaType::COLUMN;
+  }
+  const auto* first = &stored;
+  while (!first->children.empty()) {
+    first = &first->children[0];
+  }
+  const auto name = stored.name;
+  const auto max_define = stored.max_define;
+  const auto max_repeat = stored.max_repeat;
+  const auto schema_index = stored.schema_index.GetIndex();
+  const auto parent_schema_index = stored.parent_schema_index;
+  const auto column_index = first->column_index;
+  std::vector<ParquetColumnSchema> children;
+  children.push_back(std::move(stored));
+  auto schema = ParquetColumnSchema::FromChildSchemas(
+    name, type, max_define, max_repeat, schema_index, column_index,
+    std::move(children), ParquetColumnSchemaType::GEOMETRY);
+  schema.parent_schema_index = parent_schema_index;
+  schema.encoding = encoding;
+  const std::string_view writer = file.created_by;
+  schema.boxes_cover_arcs =
+    writer.starts_with("SereneDB ") || writer.starts_with("DuckDB ");
+  return schema;
+}
+
+void CheckStoredShapes(const ParquetColumnSchema& column,
+                       GeometryType encoding) {
+  const auto lists = irs::geo::ListsOf(encoding);
+  if (absl::c_none_of(
+        magic_enum::enum_values<VertexType>(), [&](VertexType vertex) {
+          return column.type ==
+                 irs::geo::ShapeType({.lists = lists, .vertex = vertex});
+        })) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Geoparquet column '", column.name, "' is not encoded as ",
+              absl::AsciiStrToLower(magic_enum::enum_name(encoding)),
+              ", its type is ", column.type.ToString()));
+  }
+}
+
+void DescribeGeometries(const GeoParquetFileMetadata& geo,
+                        const FileMetaData& file,
+                        std::vector<ParquetColumnSchema>& columns) {
+  irs::containers::FlatHashMap<std::string_view, std::vector<idx_t>> boxed;
+  for (idx_t i = 0; i != columns.size(); ++i) {
+    auto& column = columns[i];
+    const auto* described = geo.Find(column.name);
+    if (!described) {
+      continue;
+    }
+    const auto id = described->model == GeometryModel::SPHERE
+                      ? LogicalTypeId::GEOGRAPHY
+                      : LogicalTypeId::GEOMETRY;
+    if (column.schema_type == ParquetColumnSchemaType::GEOMETRY) {
+      if (!NamedCrs(file.schema[column.schema_index.GetIndex()])) {
+        column.type = GeoTypeOf(column.type.id(), described->crs, file);
+      }
+    } else if (described->encoding != GeometryType::INVALID) {
+      CheckStoredShapes(column, described->encoding);
+      column =
+        GeometrySchema(std::move(column), GeoTypeOf(id, described->crs, file),
+                       described->encoding, file);
+    } else if (column.children.empty() &&
+               file.schema[column.schema_index.GetIndex()].type ==
+                 Type::BYTE_ARRAY) {
+      column =
+        GeometrySchema(std::move(column), GeoTypeOf(id, described->crs, file),
+                       GeometryType::INVALID, file);
+    } else {
+      continue;
+    }
+    if (!described->box_column.empty() &&
+        column.type.id() == LogicalTypeId::GEOMETRY) {
+      boxed[described->box_column].push_back(i);
+    }
+  }
+  for (idx_t i = 0; !boxed.empty() && i != columns.size(); ++i) {
+    const auto* geometries = irs::FindIn(boxed, columns[i].name);
+    if (!geometries) {
+      continue;
+    }
+    std::vector<ParquetColumnSchema> sides;
+    sides.reserve(4);
+    for (const std::string side : {"xmin", "ymin", "xmax", "ymax"}) {
+      const auto index = columns[i].GetChildIndexByName(side);
+      if (!index.IsValid()) {
+        break;
+      }
+      const auto& stored = columns[i].children[index.GetIndex()];
+      if (stored.type != LogicalType::DOUBLE &&
+          stored.type != LogicalType::FLOAT) {
+        break;
+      }
+      sides.push_back(stored);
+    }
+    for (const auto geometry : *geometries) {
+      if (sides.size() == 4) {
+        columns[geometry].children.append_range(sides);
+      }
+    }
+  }
+}
+
+}  // namespace
 
 static bool IsVariantBinaryColumn(const ParquetColumnSchema& schema) {
   const auto is_binary = schema.type.id() == LogicalTypeId::BLOB ||
@@ -1140,43 +1253,6 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(
   }
   if (repetition_type == FieldRepetitionType::REPEATED) {
     max_repeat++;
-  }
-
-  // Check for geometry type
-  std::string crs;
-  if (IsGeometryType(s_ele, *metadata, depth, crs)) {
-    // Geometries in both GeoParquet and native parquet are stored as a
-    // WKB-encoded BLOB. Because we don't just want to validate that the WKB
-    // encoding is correct, but also transform it into little-endian if
-    // necessary, we cant just make use of the StringColumnReader without
-    // heavily modifying it. Therefore, we create a dedicated GEOMETRY parquet
-    // column schema type, which wraps the underlying BLOB column. This schema
-    // type gets instantiated as a ExpressionColumnReader on top of the standard
-    // Blob/String reader, which performs the WKB validation/transformation
-    // using the `ST_GeomFromWKB` function of DuckDB. This enables us to also
-    // support other geometry encodings (such as GeoArrow geometries) easier in
-    // the future.
-
-    // Try to parse the CRS
-    LogicalType target_type;
-
-    auto lookup = TryIdentifyCoordinateSystem(crs);
-    if (lookup) {
-      target_type = LogicalType::GEOMETRY(*lookup);
-    } else {
-      target_type = LogicalType::GEOMETRY();
-    }
-
-    // Inner BLOB schema
-    std::vector<ParquetColumnSchema> geometry_child;
-    geometry_child.emplace_back(ParseColumnSchema(s_ele, max_define, max_repeat,
-                                                  this_idx, next_file_idx));
-
-    // Wrap in geometry schema
-    return ParquetColumnSchema::FromChildSchemas(
-      s_ele.name, target_type, max_define, max_repeat, this_idx,
-      next_file_idx++, std::move(geometry_child),
-      ParquetColumnSchemaType::GEOMETRY);
   }
 
   // Determine if this is an inner node
@@ -1297,6 +1373,11 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(
   } else {  // leaf node
     auto result = ParseColumnSchema(s_ele, max_define, max_repeat, this_idx,
                                     next_file_idx++);
+    if (const auto type = GeoTypeOf(s_ele, *file_meta_data);
+        GeoType::IsGeo(type)) {
+      result = GeometrySchema(std::move(result), type, GeometryType::INVALID,
+                              *file_meta_data);
+    }
     if (s_ele.repetition_type == FieldRepetitionType::REPEATED) {
       auto list_type = LogicalType::LIST(result.type);
       std::vector<ParquetColumnSchema> list_child = {std::move(result)};
@@ -1340,7 +1421,10 @@ std::unique_ptr<ParquetColumnSchema> ParquetReader::ParseSchema(
                     ERR_MSG("Failed to read Parquet file \"", file.path,
                             "\": row group does not have enough columns"));
   }
-  return std::make_unique<ParquetColumnSchema>(root);
+  if (const auto* geo = metadata->GeoMetadata(context)) {
+    DescribeGeometries(*geo, *file_meta_data, root.children);
+  }
+  return std::make_unique<ParquetColumnSchema>(std::move(root));
 }
 
 MultiFileColumnDefinition ParquetReader::ParseColumnDefinition(

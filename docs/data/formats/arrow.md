@@ -62,7 +62,7 @@ Arrow IPC is the binary format of [Apache Arrow](https://arrow.apache.org/) for 
 | `union_by_name`     | Whether to [unify the columns](../many-files.md) of files with different schemas by name, rather than by position. | `BOOL` | `false`         |
 | `utf8_validation` | What a text value that is not valid UTF-8 does: `strict` fails the read, `replace` writes `?` in place of each invalid byte sequence, `ignore` drops the invalid bytes. | `VARCHAR` | `strict` |
 
-In a dictionary-encoded column, a null index and an index that points to a null dictionary entry both give SQL `NULL`.
+In a dictionary-encoded column, a null index and an index that points to a null dictionary entry both give SQL `NULL`. An extension type of such a column, `arrow.json` or `geoarrow.wkb` for example, is the type of the values in the dictionary.
 
 Read two files with different columns, matching the columns by name:
 
@@ -95,6 +95,23 @@ An `ENUM` column is written as the text of its values:
 <SqlLogicTest id="data/formats/arrow/enum_text" />
 
 A column of a PostgreSQL type that Arrow has no type for, such as `macaddr`, `int4range` or `point`, is written as its text too, and loads back into the same type: [PostgreSQL Types](./parquet.md#postgresql-types) applies to Arrow as it does to Parquet, except that a `timetz` is written as its text, with its offset. A `uhugeint` column is written as `decimal(38,0)`, and a value with more digits fails the `COPY`. With the [setting](../../reference/settings.md) `arrow_lossless_conversion` on, `bit`, `timetz` and `uhugeint` columns are written as Arrow extension types that name them, and SereneDB reads them back as the same types.
+
+## Geometry Columns
+
+A column with an extension type of [GeoArrow](https://geoarrow.org/) reads as a [`GEOMETRY`](../../reference/sql/types/geometry.md), or as a [`GEOGRAPHY`](../../reference/sql/types/geography.md) when the metadata of the type has `edges` other than `planar`:
+
+| Extension type | Column |
+| :-- | :-- |
+| `geoarrow.wkb`, `geoarrow.wkt` | Shapes of any type as WKB or text. The names `ogc.wkb` and `ogc.wkt` mean the same. |
+| `geoarrow.point`, `geoarrow.linestring`, `geoarrow.polygon`, `geoarrow.multipoint`, `geoarrow.multilinestring`, `geoarrow.multipolygon` | Shapes of one type as coordinates, each a struct of numbers or a list of them. |
+| `geoarrow.geometry`, `geoarrow.geometrycollection` | Shapes of several types as coordinates, and collections of shapes. |
+| `geoarrow.box` | Bounding boxes, which read as [`BOX2D` or `BOX3D`](../../reference/sql/functions/geometry.md#boxes) values. |
+
+The `crs` of the metadata is the [coordinate reference system](../../reference/sql/types/geometry.md#coordinate-reference-systems) of the column. `COPY ... TO` writes `GEOMETRY` and `GEOGRAPHY` columns as `geoarrow.wkb`, with their coordinate reference system and edges:
+
+<SqlLogicTest id="data/formats/arrow/geometry_columns" />
+
+A column whose type can't hold the shapes its extension type names fails the query, for example with `Arrow extension type geoarrow.point can't be stored as STRUCT(x FLOAT, y FLOAT)`: the coordinates are 64-bit numbers.
 
 ## Loading Arrow Files into Tables
 

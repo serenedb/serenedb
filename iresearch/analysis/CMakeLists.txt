@@ -16,7 +16,6 @@ target_sources(
         tokenizers/classification.cpp
         tokenizers/collation.cpp
         tokenizers/delimited.cpp
-        tokenizers/geo.cpp
         tokenizers/html_strip.cpp
         tokenizers/icu_text.cpp
         tokenizers/keyword.cpp

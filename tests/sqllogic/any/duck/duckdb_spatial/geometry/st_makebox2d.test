@@ -1,51 +1,117 @@
-show-column-names false
-
 onlyif duckdb
 statement ok
 LOAD spatial
 
+
 # Test ST_MakeBox2D with two points
+onlyif duckdb
 query
-SELECT ST_MakeBox2D(ST_Point(0,0), ST_Point(2,2))
+SELECT ST_MakeBox2D(ST_Point(0,0), ST_Point(2,2)) AS st_makebox2d
 ----
+st_makebox2d
 (0,0,2,2)
+
+
+skipif duckdb
+query
+SELECT ST_MakeBox2D(ST_Point(0,0), ST_Point(2,2))::text AS st_makebox2d
+----
+st_makebox2d
+BOX(0 0,2 2)
+
 
 # Test ST_MakeBox2D with reversed coordinates
+onlyif duckdb
 query
-SELECT ST_MakeBox2D(ST_Point(2,2), ST_Point(0,0))
+SELECT ST_MakeBox2D(ST_Point(2,2), ST_Point(0,0)) AS st_makebox2d
 ----
+st_makebox2d
 (0,0,2,2)
 
-# Test ST_MakeBox2D with negative coordinates
+
+skipif duckdb
 query
-SELECT ST_MakeBox2D(ST_Point(-1,-1), ST_Point(1,1))
+SELECT ST_MakeBox2D(ST_Point(2,2), ST_Point(0,0))::text AS st_makebox2d
 ----
+st_makebox2d
+BOX(0 0,2 2)
+
+
+# Test ST_MakeBox2D with negative coordinates
+onlyif duckdb
+query
+SELECT ST_MakeBox2D(ST_Point(-1,-1), ST_Point(1,1)) AS st_makebox2d
+----
+st_makebox2d
 (-1,-1,1,1)
 
-# Test ST_MakeBox2D with same point (degenerate box)
+
+skipif duckdb
 query
-SELECT ST_MakeBox2D(ST_Point(1,1), ST_Point(1,1))
+SELECT ST_MakeBox2D(ST_Point(-1,-1), ST_Point(1,1))::text AS st_makebox2d
 ----
+st_makebox2d
+BOX(-1 -1,1 1)
+
+
+# Test ST_MakeBox2D with same point (degenerate box)
+onlyif duckdb
+query
+SELECT ST_MakeBox2D(ST_Point(1,1), ST_Point(1,1)) AS st_makebox2d
+----
+st_makebox2d
 (1,1,1,1)
+
+
+skipif duckdb
+query
+SELECT ST_MakeBox2D(ST_Point(1,1), ST_Point(1,1))::text AS st_makebox2d
+----
+st_makebox2d
+BOX(1 1,1 1)
+
 
 # Test ST_MakeBox2D with NULL inputs
 query
-SELECT ST_MakeBox2D(NULL, ST_Point(1,1))
+SELECT ST_MakeBox2D(NULL, ST_Point(1,1)) AS st_makebox2d
 ----
+st_makebox2d
 NULL
 
-# Test ST_MakeBox2D with non-POINT geometries (should error)
+
+# Test ST_MakeBox2D with other geometries than points
+onlyif duckdb
 statement error ST_MakeBox2D only accepts POINT geometries
 SELECT ST_MakeBox2D(ST_GeomFromText('LINESTRING(0 0, 1 1)'), ST_Point(2,2))
 
-# Test ST_MakeBox2D with 3D points (should work, ignoring Z)
-query
-SELECT ST_MakeBox2D(ST_GeomFromText('POINT Z (0 0 10)'), ST_GeomFromText('POINT Z (2 2 20)'))
+
+skipif duckdb
+statement error
+SELECT ST_MakeBox2D(ST_GeomFromText('LINESTRING(0 0, 1 1)'), ST_Point(2,2))
 ----
+db error: ERROR: ST_MakeBox2D takes a Point, not a LineString
+
+
+# Test ST_MakeBox2D with 3D points, whose Z is ignored
+onlyif duckdb
+query
+SELECT ST_MakeBox2D(ST_GeomFromText('POINT Z (0 0 10)'), ST_GeomFromText('POINT Z (2 2 20)')) AS st_makebox2d
+----
+st_makebox2d
 (0,0,2,2)
+
+
+skipif duckdb
+query
+SELECT ST_MakeBox2D(ST_GeomFromText('POINT Z (0 0 10)'), ST_GeomFromText('POINT Z (2 2 20)'))::text AS st_makebox2d
+----
+st_makebox2d
+BOX(0 0,2 2)
+
 
 # Test with empty points
 query
-SELECT ST_MakeBox2D(ST_GeomFromText('POINT EMPTY'), ST_Point(1,1))
+SELECT ST_MakeBox2D(ST_GeomFromText('POINT EMPTY'), ST_Point(1,1)) AS st_makebox2d
 ----
+st_makebox2d
 NULL

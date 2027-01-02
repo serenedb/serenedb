@@ -103,10 +103,17 @@ void CheckColumnRanges(const ColumnMeta& meta, uint64_t data_size) {
   for (const auto& c : meta.children) {
     CheckColumnRanges(c, data_size);
   }
-  for (const auto& rg : meta.variant_rgs) {
-    CheckColumnRanges(*rg.unshredded, data_size);
-    if (rg.shredded) {
-      CheckColumnRanges(*rg.shredded, data_size);
+  const bool geometry = duckdb::GeoType::IsGeo(meta.type);
+  for (const auto& rg : meta.row_groups) {
+    if (!rg.unshredded && !(geometry && rg.shredded)) [[unlikely]] {
+      ThrowCorruptedMeta(".col reader: a row group of column id ", meta.id,
+                         " has no data");
+    }
+    for (const auto* part :
+         {rg.unshredded.get(), rg.shredded.get(), rg.kinds.get()}) {
+      if (part) {
+        CheckColumnRanges(*part, data_size);
+      }
     }
   }
 }

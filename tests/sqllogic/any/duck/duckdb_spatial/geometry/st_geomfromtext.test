@@ -1,25 +1,57 @@
-show-column-names false
-
 onlyif duckdb
 statement ok
 LOAD spatial
 
+
 # Multipoint with or without parentheses
+onlyif duckdb
 query
-SELECT ST_AsText(ST_GeomFromText('MULTIPOINT ((0 0), (1 1))'));
+SELECT ST_AsText(ST_GeomFromText('MULTIPOINT ((0 0), (1 1))')) AS st_astext;
 ----
+st_astext
 MULTIPOINT (0 0, 1 1)
 
+
+skipif duckdb
 query
-SELECT ST_AsText(ST_GeomFromText('MULTIPOINT (0 0, 1 1)'));
+SELECT ST_AsText(ST_GeomFromText('MULTIPOINT ((0 0), (1 1))')) AS st_astext;
 ----
+st_astext
+MULTIPOINT((0 0),(1 1))
+
+
+onlyif duckdb
+query
+SELECT ST_AsText(ST_GeomFromText('MULTIPOINT (0 0, 1 1)')) AS st_astext;
+----
+st_astext
 MULTIPOINT (0 0, 1 1)
 
-# Ignore SRID
+
+skipif duckdb
 query
-SELECT ST_AsText(ST_GeomFromText('SRID=4326; POINT (0 1)'));
+SELECT ST_AsText(ST_GeomFromText('MULTIPOINT (0 0, 1 1)')) AS st_astext;
 ----
+st_astext
+MULTIPOINT((0 0),(1 1))
+
+
+# The text has no SRID
+onlyif duckdb
+query
+SELECT ST_AsText(ST_GeomFromText('SRID=4326; POINT (0 1)')) AS st_astext;
+----
+st_astext
 POINT (0 1)
+
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_GeomFromText('SRID=4326; POINT (0 1)')) AS st_astext;
+----
+st_astext
+POINT(0 1)
+
 
 # Dimensionality mismatch
 onlyif duckdb
@@ -36,10 +68,22 @@ SELECT ST_AsText(ST_GeomFromText('POINT Z (1 2)'));
 db error: ERROR: Failed to parse geometry: Geometry has inconsistent Z/M dimensions at offset 8
 
 
+# Spellings of numbers
+onlyif duckdb
 query
-SELECT ST_AsText(ST_GeomFromText('POINT (0x1A +1)'));
+SELECT ST_AsText(ST_GeomFromText('POINT (0x1A +1)')) AS st_astext;
 ----
+st_astext
 POINT (26 1)
+
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_GeomFromText('POINT (0x1A +1)')) AS st_astext;
+----
+st_astext
+POINT(26 1)
+
 
 onlyif duckdb
 statement error

@@ -34,6 +34,7 @@ void ColFilterVerify::Begin(const irs::SegmentView& seg,
                             duckdb::ClientContext& context,
                             irs::ColFilterStateCache& states) {
   _chain.Clear();
+  _checks.Clear();
   _active = active;
   _score_state = nullptr;
   bool any_col = false;
@@ -54,7 +55,13 @@ void ColFilterVerify::Begin(const irs::SegmentView& seg,
   } else {
     _ctx = std::make_unique<irs::ReadContext>(columns);
   }
-  _chain.Bind(seg, *_ctx, active, context, states);
+  if (_split.Of(active, context, states)) {
+    _chain.Bind(seg, *_ctx, _split.cheap, context, states);
+    _checks.Bind(seg, *_ctx, _split.checks, context, states);
+    _checks.FinishBind();
+  } else {
+    _chain.Bind(seg, *_ctx, active, context, states);
+  }
   _chain.FinishBind();
 }
 
@@ -69,7 +76,8 @@ uint32_t ColFilterVerify::Narrow(irs::doc_id_t* docs, irs::score_t* scores,
     left =
       irs::ColFilterChain::FilterDocsScores(*_score_state, docs, scores, left);
   }
-  return static_cast<uint32_t>(_chain.FilterDocs(docs, scores, left));
+  left = _chain.FilterDocs(docs, scores, left);
+  return static_cast<uint32_t>(_checks.FilterDocs(docs, scores, left));
 }
 
 uint32_t ColFilterVerify::Narrow(irs::doc_id_t base, const uint64_t* in,
@@ -81,26 +89,23 @@ uint32_t ColFilterVerify::Narrow(irs::doc_id_t base, const uint64_t* in,
                                           words);
     in = out;
   }
-  return static_cast<uint32_t>(_chain.FilterMask(base, in, out, words));
+  const auto left = _chain.FilterMask(base, in, out, words);
+  return static_cast<uint32_t>(
+    _checks.Empty() ? left : _checks.FilterMask(base, out, out, words));
 }
 
 uint64_t ColFilterVerify::CountAndClear(irs::doc_id_t base, uint64_t* mask,
                                         uint32_t words) {
   SDB_ASSERT(!_score_state);
-  return static_cast<uint64_t>(_chain.CountMask(base, mask, words));
+  if (_checks.Empty()) {
+    return _chain.CountMask(base, mask, words);
+  }
+  return _chain.FilterMask(base, mask, mask, words) == 0
+           ? 0
+           : _checks.CountMask(base, mask, words);
 }
 
-double ColFilterVerify::Share() const {
-  double share = 1.0;
-  for (const auto& spec : _active) {
-    if (spec.stats) {
-      share *= EstimateShare(
-        *irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter).expr,
-        *spec.stats);
-    }
-  }
-  return share;
-}
+double ColFilterVerify::Share() const { return EstimateShare(_active); }
 
 void ClassifySegmentColFilters(
   const irs::SegmentView& seg, ScanGlobalState& g,
@@ -119,6 +124,7 @@ void ClassifySegmentColFilters(
       .is_dynamic = cf.is_dynamic,
       .optional = cf.optional,
       .null_check = cf.null_check,
+      .axes = cf.axes,
       .row_gather = cf.row_gather,
       .not_null = cf.not_null.get(),
       .extract_path = cf.extract_path.Empty() ? nullptr : &cf.extract_path,
@@ -127,6 +133,7 @@ void ClassifySegmentColFilters(
       .row_types = cf.row_types,
       .row_leaves = cf.row_leaves,
       .split = cf.split ? &*cf.split : nullptr,
+      .source = cf.source,
     };
     if (spec.is_score || !spec.row_fields.empty()) {
       out.active.push_back(spec);
@@ -213,6 +220,10 @@ void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
   }
   const auto& segment = g.reader[seg];
   ClassifySegmentColFilters(segment, g, g.col_filters, filter_states, seg_cls);
+  auto& own = g.segments[seg];
+  for (auto& spec : seg_cls.active) {
+    spec.folds = own.folds ? &*own.folds : nullptr;
+  }
   if (!seg_cls.segment_dead && UsesColumnForms(g, segment)) {
     ClassifySegmentColFilters(segment, g, g.dual_filters, filter_states,
                               column_form_cls);
@@ -224,6 +235,23 @@ void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
     }
   }
   classified_seg = seg;
+  finds_certain = false;
+}
+
+void ScanLocalState::LeaveOutCertain(const ScanGlobalState& g, uint32_t seg) {
+  if (classified_seg != seg) {
+    return;
+  }
+  const auto& doubtful = g.segments[seg].doubtful;
+  const auto are_certain = [&](irs::ColFilterSpec& spec) {
+    spec.doubtful = doubtful;
+    return spec.source &&
+           absl::c_any_of(doubtful, [&](const irs::DoubtfulDocs& rows) {
+             return rows.filter == spec.source && rows.docs &&
+                    irs::QueryBuilder::IsEmpty(*rows.docs);
+           });
+  };
+  finds_certain |= std::erase_if(seg_cls.active, are_certain) != 0;
 }
 
 irs::detail::TableFilter* BeginVerify(ColFilterVerify& verify,
@@ -246,6 +274,9 @@ irs::detail::TableFilter* BeginColumnVerify(const irs::SegmentView& seg,
   }
   l.column_specs.assign(l.dual_cls.active.begin(), l.dual_cls.active.end());
   l.column_specs.append_range(l.seg_cls.active);
+  for (auto& spec : l.column_specs) {
+    spec.doubtful = {};
+  }
   l.column_verify.Begin(seg, l.column_specs, *g.client_context,
                         l.filter_states);
   return l.column_verify.Empty() ? nullptr : &l.column_verify;

@@ -47,7 +47,8 @@ ColumnReader::PointReader::PointReader(const SegmentReader& col_reader,
   : _ctx{col_reader, random_access},
     _reader{&col},
     _column{column},
-    _stored{!col.InMemory() && !col.Patched()},
+    _stored{!col.InMemory() && !col.Patched() &&
+            col._row_group_columns.empty()},
     _data{col.Patched() ? col.PatchBase() : &col, column},
     _validity{col.Validity()} {}
 
@@ -96,6 +97,79 @@ IRS_FORCE_INLINE void ColumnReader::PointReader::FetchOne(
                    out_offset);
 }
 
+void ColumnReader::FetchValues(PointReader& reader, uint64_t first,
+                               uint64_t count, duckdb::Vector& out,
+                               duckdb::idx_t at) const {
+  reader.FetchPart(*this, first, count, out, at);
+}
+
+void ColumnReader::FetchScattered(PointReader& reader,
+                                  std::span<const doc_id_t> rows,
+                                  duckdb::Vector& out, duckdb::idx_t at) const {
+  reader.FetchPart(*this, rows, out, at);
+}
+
+std::span<const doc_id_t> ColumnReader::PointReader::RowsFrom(
+  uint64_t begin, std::span<const doc_id_t> docs) {
+  if (begin == 0) {
+    return docs;
+  }
+  _rows.resize(docs.size());
+  absl::c_transform(docs, _rows.begin(), [&](doc_id_t doc) {
+    return doc - static_cast<doc_id_t>(begin);
+  });
+  return _rows;
+}
+
+ColumnReader::PointReader::Part& ColumnReader::PointReader::PartOf(
+  const ColumnReader& column) {
+  auto& part = _parts[&column];
+  if (!part) {
+    part = std::make_unique<Part>(column);
+  }
+  return *part;
+}
+
+void ColumnReader::PointReader::FetchRange(Blocks& blocks, uint64_t first,
+                                           uint64_t count, duckdb::Vector& out,
+                                           duckdb::idx_t at) {
+  while (count != 0) {
+    auto& block = Block(blocks, first);
+    const auto rows = std::min<uint64_t>(
+      {count, blocks.window.end - first, STANDARD_VECTOR_SIZE});
+    _local.resize(rows);
+    absl::c_iota(_local, first - blocks.window.begin);
+    FetchSegmentRows(*block.segment, block.state, _local.data(), rows, out,
+                     *duckdb::FlatVector::IncrementalSelectionVector(), at);
+    first += rows;
+    at += rows;
+    count -= rows;
+  }
+}
+
+std::span<uint64_t> ColumnReader::PointReader::FetchNumbers(
+  const ColumnReader& part, uint64_t first, uint64_t count) {
+  auto& own = PartOf(part);
+  auto& numbers =
+    ResetScratch(own.numbers, duckdb::LogicalType::UBIGINT, count);
+  FetchRange(own.blocks, first, count, numbers, 0);
+  return {duckdb::FlatVector::GetDataMutable<uint64_t>(numbers), count};
+}
+
+std::span<uint64_t> ColumnReader::PointReader::FetchNumbers(
+  const ColumnReader& part, std::span<const doc_id_t> rows) {
+  auto& own = PartOf(part);
+  auto& numbers =
+    ResetScratch(own.numbers, duckdb::LogicalType::UBIGINT, rows.size());
+  FetchBlocks(own.blocks, rows, numbers, 0);
+  return {duckdb::FlatVector::GetDataMutable<uint64_t>(numbers), rows.size()};
+}
+
+duckdb::Vector& ColumnReader::PointReader::Values(
+  const ColumnReader& part, const duckdb::LogicalType& type) {
+  return ResetScratch(PartOf(part).values, type);
+}
+
 bool ColumnReader::PointReader::FetchStored(uint64_t row, duckdb::Vector& out,
                                             duckdb::idx_t out_offset) {
   auto& valid = duckdb::FlatVector::ValidityMutable(out);
@@ -114,17 +188,19 @@ bool ColumnReader::PointReader::FetchStored(uint64_t row, duckdb::Vector& out,
   return valid.RowIsValid(out_offset);
 }
 
-void ColumnReader::PointReader::FetchPoints(std::span<const doc_id_t> docs,
-                                            duckdb::Vector& out,
-                                            duckdb::idx_t out_offset) {
+void ColumnReader::FetchPoints(PointReader& reader,
+                               std::span<const doc_id_t> docs,
+                               duckdb::Vector& out,
+                               duckdb::idx_t out_offset) const {
   SDB_ASSERT(out_offset + docs.size() <= STANDARD_VECTOR_SIZE);
+  out.Flatten();
   const bool strings =
     out.GetType().InternalType() == duckdb::PhysicalType::VARCHAR;
   for (size_t i = 0; i < docs.size(); ++i) {
     SDB_ASSERT(doc_limits::valid(docs[i]));
     const uint32_t row = docs[i];
     const auto at = out_offset + i;
-    if (!_reader->FetchPoint(*this, row, out, at) || !strings) {
+    if (!FetchPoint(reader, row, out, at) || !strings) {
       continue;
     }
     auto& value = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(out)[at];
@@ -162,8 +238,9 @@ void ColumnReader::PointReader::FetchBlocks(Blocks& blocks,
     const uint64_t begin = blocks.window.begin;
     const uint64_t end = blocks.window.end;
     _local.clear();
+    const auto most = std::min<size_t>(docs.size(), i + STANDARD_VECTOR_SIZE);
     auto j = i;
-    for (; j < docs.size(); ++j) {
+    for (; j < most; ++j) {
       const uint32_t row = docs[j];
       if (row >= end) {
         break;

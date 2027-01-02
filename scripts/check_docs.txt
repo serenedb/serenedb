@@ -23,9 +23,11 @@ reference/sql/types/numeric.md copied
 reference/sql/types/text.md copied
 reference/system-catalogs/sdb-functions.md copied
 https://learn.microsoft.com/en-us/azure/developer/cpp/sdk/authentication/credential-chains dropped
+https://www.boost.org/doc/libs/release/libs/geometry/ dropped
 https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING dropped
 clickhouse_clear_cache dropped
 clickhouse_configure_pool dropped
 postgres_configure_pool dropped
 pragma_collations dropped
 pragma_table_info dropped
+sdb_shape_of_text dropped

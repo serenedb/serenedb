@@ -586,18 +586,69 @@
       },
       {
         "id": 204,
-        "name": "spatial_predicate",
-        "type": "Expression*"
+        "name": "conditions",
+        "type": "std::string",
+        "property": "conditions.text"
       },
       {
         "id": 205,
-        "name": "has_const_distance",
-        "type": "bool"
+        "name": "left_shape",
+        "type": "Expression*",
+        "property": "conditions.left.shape"
       },
       {
         "id": 206,
-        "name": "const_distance",
-        "type": "double"
+        "name": "left_distance",
+        "type": "Expression*",
+        "property": "conditions.left.distance"
+      },
+      {
+        "id": 207,
+        "name": "right_shape",
+        "type": "Expression*",
+        "property": "conditions.right.shape"
+      },
+      {
+        "id": 208,
+        "name": "right_distance",
+        "type": "Expression*",
+        "property": "conditions.right.distance"
+      },
+      {
+        "id": 209,
+        "name": "distance",
+        "type": "double",
+        "property": "conditions.rule.distance"
+      },
+      {
+        "id": 210,
+        "name": "nearest",
+        "type": "uint32_t",
+        "property": "conditions.rule.nearest"
+      },
+      {
+        "id": 211,
+        "name": "cheap",
+        "type": "std::vector<Expression*>",
+        "property": "conditions.cheap"
+      },
+      {
+        "id": 212,
+        "name": "costly",
+        "type": "std::vector<Expression*>",
+        "property": "conditions.costly"
+      },
+      {
+        "id": 213,
+        "name": "counted",
+        "type": "std::vector<Expression*>",
+        "property": "conditions.counted"
+      },
+      {
+        "name": "rule",
+        "type": "irs::geo::ShapeRule",
+        "property": "conditions.rule",
+        "serialize_skip": true
       }
     ],
     "constructor": [

@@ -3,25 +3,22 @@
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY geo_s2 AS encode_geojson(coding := 's2point');
+CREATE TABLE shops (id INTEGER PRIMARY KEY, name VARCHAR, geo GEOGRAPHY);
 
 statement ok
-CREATE TABLE shops (id INTEGER PRIMARY KEY, name VARCHAR, geo GEOMETRY('OGC:CRS84'));
-
-statement ok
-CREATE INDEX shops_idx ON shops USING inverted (id, name, geo geo_s2);
+CREATE INDEX shops_idx ON shops USING inverted (id, name, geo);
 
 statement ok
 INSERT INTO shops VALUES
-(1, 'Blue Bottle',    'POINT(-122.4010 37.7905)'::GEOMETRY('OGC:CRS84')),
-(2, 'Ritual',         'POINT(-122.4050 37.7920)'::GEOMETRY('OGC:CRS84')),
-(3, 'Sightglass',     'POINT(-122.3990 37.7885)'::GEOMETRY('OGC:CRS84')),
-(4, 'Philz',          'POINT(-122.4500 37.7600)'::GEOMETRY('OGC:CRS84')),
-(5, 'Peets',          'POINT(-122.3000 37.8500)'::GEOMETRY('OGC:CRS84')),
-(6, 'Red Bay',        'POINT(-122.2700 37.8100)'::GEOMETRY('OGC:CRS84')),
-(7, 'Bicycle Coffee', 'POINT(-122.2500 37.8800)'::GEOMETRY('OGC:CRS84')),
-(8, 'Highwire',       'POINT(-122.2700 37.9200)'::GEOMETRY('OGC:CRS84')),
-(9, 'Timeless',       'POINT(-122.2500 37.9500)'::GEOMETRY('OGC:CRS84'));
+(1, 'Blue Bottle',    'POINT(-122.4010 37.7905)'),
+(2, 'Ritual',         'POINT(-122.4050 37.7920)'),
+(3, 'Sightglass',     'POINT(-122.3990 37.7885)'),
+(4, 'Philz',          'POINT(-122.4500 37.7600)'),
+(5, 'Peets',          'POINT(-122.3000 37.8500)'),
+(6, 'Red Bay',        'POINT(-122.2700 37.8100)'),
+(7, 'Bicycle Coffee', 'POINT(-122.2500 37.8800)'),
+(8, 'Highwire',       'POINT(-122.2700 37.9200)'),
+(9, 'Timeless',       'POINT(-122.2500 37.9500)');
 
 # DOCS_TEST: example_001
 
@@ -30,7 +27,7 @@ INSERT INTO shops VALUES
 query
 SELECT id, name
 FROM shops_idx
-WHERE ST_Distance_Centroid(geo, 'POINT(-122.4000 37.7900)'::GEOMETRY('OGC:CRS84')) < 1000
+WHERE ST_DWithin(geo, 'POINT(-122.4000 37.7900)', 1000)
 ORDER BY id;
 ----
 id	name
@@ -45,7 +42,7 @@ id	name
 query
 SELECT id, name
 FROM shops_idx
-WHERE ST_Distance_Between(geo, 'POINT(-122.4000 37.7900)'::GEOMETRY('OGC:CRS84'), 1000, 10000)
+WHERE ST_Distance(geo, 'POINT(-122.4000 37.7900)') BETWEEN 1000 AND 10000
 ORDER BY id;
 ----
 id	name
@@ -58,7 +55,7 @@ id	name
 query
 SELECT id, name
 FROM shops_idx
-WHERE ST_Distance_Centroid(geo, 'POINT(-122.4000 37.7900)'::GEOMETRY('OGC:CRS84')) < 1000
+WHERE ST_DWithin(geo, 'POINT(-122.4000 37.7900)', 1000)
   AND name @@ ts_like('Sight%')
 ORDER BY id;
 ----
@@ -71,7 +68,7 @@ id	name
 
 query
 WITH pts AS (
-  SELECT ST_X(geo) AS lon, ST_Y(geo) AS lat
+  SELECT ST_X(geo::GEOMETRY) AS lon, ST_Y(geo::GEOMETRY) AS lat
   FROM shops
 )
 SELECT
@@ -94,7 +91,7 @@ cell_lon	cell_lat	shops
 
 query
 WITH pts AS (
-  SELECT ST_X(geo) AS lon, ST_Y(geo) AS lat
+  SELECT ST_X(geo::GEOMETRY) AS lon, ST_Y(geo::GEOMETRY) AS lat
   FROM shops
 )
 SELECT
@@ -117,7 +114,7 @@ cell_lon	cell_lat	shops
 
 query
 WITH pts AS (
-  SELECT id, name, ST_AsText(geo) AS location, ST_X(geo) AS lon, ST_Y(geo) AS lat
+  SELECT id, name, ST_AsText(geo) AS location, ST_X(geo::GEOMETRY) AS lon, ST_Y(geo::GEOMETRY) AS lat
   FROM shops
 )
 SELECT id, name, location
@@ -127,6 +124,22 @@ WHERE CAST(floor(lon * 10) / 10 AS DECIMAL(6,1)) = -122.5
 ORDER BY id;
 ----
 id	name	location
-1	Blue Bottle	POINT (-122.401 37.7905)
-2	Ritual	POINT (-122.405 37.792)
-4	Philz	POINT (-122.45 37.76)
+1	Blue Bottle	POINT(-122.401 37.7905)
+2	Ritual	POINT(-122.405 37.792)
+4	Philz	POINT(-122.45 37.76)
+
+# DOCS_TEST: example_007
+
+# DOCS_TEST_BODY
+
+query
+SELECT name, round(geo <-> 'POINT(-122.4000 37.7900)'::GEOGRAPHY) AS metres
+FROM shops
+ORDER BY geo <-> 'POINT(-122.4000 37.7900)'
+LIMIT 4;
+----
+name	metres
+Blue Bottle	104
+Sightglass	189
+Ritual	492
+Philz	5517

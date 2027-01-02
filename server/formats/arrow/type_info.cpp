@@ -29,6 +29,16 @@ const ArrowType& ArrowStructInfo::GetChild(idx_t index) const {
 }
 
 //===--------------------------------------------------------------------===//
+// ArrowUnionInfo
+//===--------------------------------------------------------------------===//
+
+ArrowUnionInfo::ArrowUnionInfo(std::vector<std::shared_ptr<ArrowType>> children,
+                               const MemberIds& members, bool is_dense)
+  : ArrowStructInfo(std::move(children)),
+    members(members),
+    is_dense(is_dense) {}
+
+//===--------------------------------------------------------------------===//
 // ArrowDateTimeInfo
 //===--------------------------------------------------------------------===//
 

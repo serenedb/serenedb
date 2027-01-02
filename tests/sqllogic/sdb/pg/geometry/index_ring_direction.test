@@ -5,11 +5,7 @@ CREATE TABLE geo_ring (id INTEGER PRIMARY KEY, geo GEOMETRY('OGC:CRS84'));
 
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY geo_ring_dict AS encode_geojson();
-
-
-statement ok
-CREATE INDEX geo_ring_idx ON geo_ring USING inverted(id, geo geo_ring_dict);
+CREATE INDEX geo_ring_idx ON geo_ring USING inverted(id, geo geo);
 
 
 statement ok
@@ -74,7 +70,3 @@ DROP TABLE geo_ring;
 
 statement ok
 DROP TABLE geo_ring_plain;
-
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geo_ring_dict;

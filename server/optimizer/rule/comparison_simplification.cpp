@@ -15,6 +15,7 @@
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/function/scalar/struct/utils.hpp"
 #include "server/optimizer/expression_rewriter.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/comparison.hpp"
@@ -96,6 +97,36 @@ bool CompareDateWithTimestamp(ClientContext& context,
   return true;
 }
 
+bool IsCondition(const Expression& expr) {
+  if (expr.GetReturnType().id() != LogicalTypeId::BOOLEAN) {
+    return false;
+  }
+  switch (expr.GetExpressionClass()) {
+    case ExpressionClass::BOUND_FUNCTION: {
+      idx_t field;
+      return !BoundCastExpression::IsCast(expr) &&
+             !TryGetStructExtractChildIndex(
+               downCast<BoundFunctionExpression>(expr), field);
+    }
+    case ExpressionClass::BOUND_CONJUNCTION:
+    case ExpressionClass::BOUND_OPERATOR:
+      return true;
+    default:
+      return false;
+  }
+}
+
+std::unique_ptr<Expression> Negated(std::unique_ptr<Expression> condition) {
+  if (BoundComparisonExpression::IsComparison(*condition)) {
+    auto& comparison = downCast<BoundFunctionExpression>(*condition);
+    BoundComparisonExpression::SetType(
+      comparison, NegateComparisonExpression(comparison.GetExpressionType()));
+    return condition;
+  }
+  return std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_NOT,
+                                                   std::move(condition));
+}
+
 }  // namespace
 
 std::unique_ptr<Expression> RowComparisonSimplificationRule::Apply(
@@ -173,20 +204,16 @@ std::unique_ptr<Expression> ComparisonSimplificationRule::Apply(
     return std::make_unique<BoundConstantExpression>(
       Value(LogicalType::BOOLEAN));
   }
-  if (BoundComparisonExpression::IsComparison(column_ref_expr) &&
-      !constant_value.IsNull() &&
-      constant_value.type().id() == LogicalTypeId::BOOLEAN) {
-    if (expr.GetExpressionType() == ExpressionType::COMPARE_EQUAL ||
-        (expr.GetExpressionType() ==
-           ExpressionType::COMPARE_NOT_DISTINCT_FROM &&
-         is_root && op.type == LogicalOperatorType::LOGICAL_FILTER)) {
-      if (!BooleanValue::Get(constant_value)) {
-        auto& comparison = downCast<BoundFunctionExpression>(column_ref_expr);
-        auto negated_type =
-          NegateComparisonExpression(comparison.GetExpressionType());
-        BoundComparisonExpression::SetType(comparison, negated_type);
-      }
-      return column_ref_left ? std::move(left) : std::move(right);
+  if (IsCondition(column_ref_expr) && !constant_value.IsNull()) {
+    const auto type = expr.GetExpressionType();
+    const bool is_different = type == ExpressionType::COMPARE_NOTEQUAL;
+    if (is_different || type == ExpressionType::COMPARE_EQUAL ||
+        (type == ExpressionType::COMPARE_NOT_DISTINCT_FROM && is_root &&
+         op.type == LogicalOperatorType::LOGICAL_FILTER)) {
+      auto condition = column_ref_left ? std::move(left) : std::move(right);
+      return BooleanValue::Get(constant_value) == is_different
+               ? Negated(std::move(condition))
+               : std::move(condition);
     }
   }
   if (BoundCastExpression::IsCast(column_ref_expr)) {

@@ -1,12 +1,11 @@
-show-column-names false
-
-# Test wkb blob roundtrip for geometry types
 onlyif duckdb
 statement ok
 LOAD spatial
 
+
 statement ok
 CREATE TABLE types (geom GEOMETRY);
+
 
 statement ok
 INSERT INTO types VALUES
@@ -25,10 +24,13 @@ INSERT INTO types VALUES
     (ST_GeomFromText('GEOMETRYCOLLECTION EMPTY')),
     (ST_GeomFromText('GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1 1))'));
 
-# Convert to WKB_BLOB and back
+
+# Convert to WKB and back
+onlyif duckdb
 query rowsort
-SELECT ST_AsText(ST_GeomFromWKB(ST_AsWKB(geom))) FROM types
+SELECT ST_AsText(ST_GeomFromWKB(ST_AsWKB(geom))) AS st_astext FROM types
 ----
+st_astext
 GEOMETRYCOLLECTION (POINT (0 0), LINESTRING (0 0, 1 1))
 GEOMETRYCOLLECTION EMPTY
 LINESTRING (0 0, 1 1)
@@ -43,11 +45,35 @@ POINT (0 0)
 POINT EMPTY
 POLYGON ((0 0, 1 0, 1 1, 0 1, 0 0))
 POLYGON EMPTY
+
+
+skipif duckdb
+query rowsort
+SELECT ST_AsText(ST_GeomFromWKB(ST_AsWKB(geom))) AS st_astext FROM types
+----
+st_astext
+GEOMETRYCOLLECTION EMPTY
+GEOMETRYCOLLECTION(POINT(0 0),LINESTRING(0 0,1 1))
+LINESTRING EMPTY
+LINESTRING(0 0,1 1)
+MULTILINESTRING EMPTY
+MULTILINESTRING((0 0,1 1),(2 2,3 3))
+MULTIPOINT EMPTY
+MULTIPOINT((0 0),(1 1))
+MULTIPOLYGON EMPTY
+MULTIPOLYGON(((0 0,1 0,1 1,0 1,0 0)),((2 2,3 2,3 3,2 3,2 2)))
+POINT EMPTY
+POINT(0 0)
+POLYGON EMPTY
+POLYGON((0 0,1 0,1 1,0 1,0 0))
+
 
 # Convert to BLOB and back
+onlyif duckdb
 query rowsort
-SELECT ST_AsText(ST_GeomFromWKB(ST_AsWKB(geom)::BLOB)) FROM types
+SELECT ST_AsText(ST_GeomFromWKB(ST_AsWKB(geom)::BLOB)) AS st_astext FROM types
 ----
+st_astext
 GEOMETRYCOLLECTION (POINT (0 0), LINESTRING (0 0, 1 1))
 GEOMETRYCOLLECTION EMPTY
 LINESTRING (0 0, 1 1)
@@ -63,40 +89,79 @@ POINT EMPTY
 POLYGON ((0 0, 1 0, 1 1, 0 1, 0 0))
 POLYGON EMPTY
 
-#---------------------------------------------------------------------------------------
-# Issue #866: Zero-length WKB blob in column context must raise a catchable error
-#---------------------------------------------------------------------------------------
 
+skipif duckdb
+query rowsort
+SELECT ST_AsText(ST_GeomFromWKB(ST_AsWKB(geom)::BLOB)) AS st_astext FROM types
+----
+st_astext
+GEOMETRYCOLLECTION EMPTY
+GEOMETRYCOLLECTION(POINT(0 0),LINESTRING(0 0,1 1))
+LINESTRING EMPTY
+LINESTRING(0 0,1 1)
+MULTILINESTRING EMPTY
+MULTILINESTRING((0 0,1 1),(2 2,3 3))
+MULTIPOINT EMPTY
+MULTIPOINT((0 0),(1 1))
+MULTIPOLYGON EMPTY
+MULTIPOLYGON(((0 0,1 0,1 1,0 1,0 0)),((2 2,3 2,3 3,2 3,2 2)))
+POINT EMPTY
+POINT(0 0)
+POLYGON EMPTY
+POLYGON((0 0,1 0,1 1,0 1,0 0))
+
+
+# WKB of length zero in a column is an error, which TRY catches
 statement ok
 CREATE TABLE empty_wkb AS SELECT ''::BLOB AS w;
 
-statement error Unexpected end of binary data at position 0
+
+statement error
 SELECT ST_GeometryType(ST_GeomFromWKB(w)) FROM empty_wkb;
+----
+db error: ERROR: Invalid WKB: Unexpected end at position 0 of 0
 
-statement error Unexpected end of binary data at position 0
+
+statement error
 SELECT ST_IsEmpty(ST_GeomFromWKB(w)) FROM empty_wkb;
+----
+db error: ERROR: Invalid WKB: Unexpected end at position 0 of 0
 
-statement error Unexpected end of binary data at position 0
+
+statement error
 SELECT ST_Dimension(ST_GeomFromWKB(w)) FROM empty_wkb;
+----
+db error: ERROR: Invalid WKB: Unexpected end at position 0 of 0
 
-statement error Unexpected end of binary data at position 0
+
+statement error
 SELECT ST_NPoints(ST_GeomFromWKB(w)) FROM empty_wkb;
+----
+db error: ERROR: Invalid WKB: Unexpected end at position 0 of 0
 
-statement error Unexpected end of binary data at position 0
+
+statement error
 SELECT ST_X(ST_GeomFromWKB(w)) FROM empty_wkb;
-
-# TRY() should catch the error and return NULL
-query
-SELECT TRY(ST_GeometryType(ST_GeomFromWKB(w))) FROM empty_wkb;
 ----
+db error: ERROR: Invalid WKB: Unexpected end at position 0 of 0
+
+
+query
+SELECT TRY(ST_GeometryType(ST_GeomFromWKB(w))) AS try FROM empty_wkb;
+----
+try
 NULL
 
-query
-SELECT TRY(ST_IsEmpty(ST_GeomFromWKB(w))) FROM empty_wkb;
-----
-NULL
 
 query
-SELECT TRY(ST_Dimension(ST_GeomFromWKB(w))) FROM empty_wkb;
+SELECT TRY(ST_IsEmpty(ST_GeomFromWKB(w))) AS try FROM empty_wkb;
 ----
+try
+NULL
+
+
+query
+SELECT TRY(ST_Dimension(ST_GeomFromWKB(w))) AS try FROM empty_wkb;
+----
+try
 NULL

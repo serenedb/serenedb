@@ -15,6 +15,16 @@ function(sdb_unity_sources target name)
     target_sources(${target} PRIVATE ${ARGN} ${unity})
 endfunction()
 
+function(sdb_unfused_sources target pattern)
+    get_target_property(sources ${target} SOURCES)
+    list(FILTER sources INCLUDE REGEX "${pattern}")
+    set_property(
+        SOURCE ${sources} TARGET_DIRECTORY ${target}
+        APPEND
+        PROPERTY COMPILE_OPTIONS -ffp-contract=off
+    )
+endfunction()
+
 function(sdb_dir_compile_options dir)
     get_property(targets DIRECTORY ${dir} PROPERTY BUILDSYSTEM_TARGETS)
     foreach(target IN LISTS targets)

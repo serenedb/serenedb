@@ -2,7 +2,7 @@ statement ok
 SET variant_minimum_shredding_size = 0;
 
 statement ok
-CREATE TABLE stash (loot VARIANT);
+CREATE TABLE stash (loot VARIANT) WITH (compaction_interval = 0);
 
 statement ok
 INSERT INTO stash VALUES ({hook: 322}), ({hook: 0});

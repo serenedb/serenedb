@@ -1,0 +1,89 @@
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3, KEY_ID '${MINIO_ACCESS_KEY}', SECRET '${MINIO_SECRET_KEY}', ENDPOINT '${MINIO_HOST}:${MINIO_PORT}', URL_STYLE 'path', USE_SSL 0);
+
+
+statement ok
+ATTACH '' AS geog_lake (TYPE ICEBERG, CLIENT_ID 'admin', CLIENT_SECRET 'password', URI '${ICEBERG_REST_URL}');
+
+
+statement ok
+CREATE SCHEMA geog_lake.geog_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE geog_lake.geog_${__DATABASE__}.places (id INTEGER, g geography) WITH ('format-version' = '3');
+
+
+statement ok
+INSERT INTO geog_lake.geog_${__DATABASE__}.places VALUES (1, 'LINESTRING(170 10, -170 20)'), (2, 'POINT(175 0)'), (3, NULL);
+
+
+statement ok
+INSERT INTO geog_lake.geog_${__DATABASE__}.places VALUES (4, 'LINESTRING(0 45, 90 45)'), (5, 'POINT(191 5)');
+
+
+query
+SELECT id, typeof(g) AS type, ST_AsText(g) AS text FROM geog_lake.geog_${__DATABASE__}.places ORDER BY id;
+----
+id	type	text
+1	GEOGRAPHY	LINESTRING(170 10,-170 20)
+2	GEOGRAPHY	POINT(175 0)
+3	GEOGRAPHY	NULL
+4	GEOGRAPHY	LINESTRING(0 45,90 45)
+5	GEOGRAPHY	POINT(-169 5)
+
+
+# The bounds of a file wrap around the antimeridian and cover the arcs.
+query
+SELECT lower_bound::json ->> 'bbox_x' AS west, upper_bound::json ->> 'bbox_x' AS east,
+       lower_bound::json ->> 'bbox_y' AS south, round((upper_bound::json ->> 'bbox_y')::numeric, 4) AS north
+FROM iceberg_column_stats('geog_lake.geog_${__DATABASE__}.places') WHERE column_name = 'g' ORDER BY 1;
+----
+west	east	south	north
+0	-169	5	54.7356
+170	-170	0	20.0000
+
+
+query
+SELECT (SELECT count(*) FROM geog_lake.geog_${__DATABASE__}.places WHERE g && 'POINT(180 15)') AS across,
+       (SELECT count(*) FROM geog_lake.geog_${__DATABASE__}.places WHERE g && 'POINT(45 54)') AS under,
+       (SELECT count(*) FROM geog_lake.geog_${__DATABASE__}.places WHERE g && 'POINT(45 55)') AS over,
+       (SELECT count(*) FROM geog_lake.geog_${__DATABASE__}.places WHERE g && 'POINT(100 -45)') AS nowhere;
+----
+across	under	over	nowhere
+1	1	0	0
+
+
+statement ok
+CREATE TABLE geog_lake.geog_${__DATABASE__}.copy WITH ('format-version' = '3') AS
+SELECT id, g, {'inside': g} AS nested FROM geog_lake.geog_${__DATABASE__}.places;
+
+
+query
+SELECT id, typeof(nested) AS type, ST_AsText((nested).inside) AS text FROM geog_lake.geog_${__DATABASE__}.copy WHERE id <= 2 ORDER BY id;
+----
+id	type	text
+1	STRUCT(inside GEOGRAPHY)	LINESTRING(170 10,-170 20)
+2	STRUCT(inside GEOGRAPHY)	POINT(175 0)
+
+
+statement error Non-null DEFAULT values are not accepted for columns of type geography
+CREATE TABLE geog_lake.geog_${__DATABASE__}.with_default (g geography DEFAULT 'POINT(0 0)') WITH ('format-version' = '3');
+
+
+statement ok
+DROP TABLE geog_lake.geog_${__DATABASE__}.copy;
+
+
+statement ok
+DROP TABLE geog_lake.geog_${__DATABASE__}.places;
+
+
+statement ok
+DROP SCHEMA geog_lake.geog_${__DATABASE__};
+
+
+statement ok
+DETACH geog_lake;

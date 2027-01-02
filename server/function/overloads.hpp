@@ -65,7 +65,7 @@ ArgumentTypes ArgumentTypesOf(std::span<const LogicalType> types);
 LogicalType ToLogicalType(const ArgumentType& argument);
 CallTypes ToCallTypes(std::span<const ArgumentType> arguments);
 
-bool HasNamedType(std::span<const ArgumentType> arguments);
+bool HaveOwnOverloads(std::span<const ArgumentType> arguments);
 bool HasUnknownPosition(std::span<const ArgumentType> arguments);
 bool HasUntypedBesideTyped(std::span<const ArgumentType> arguments);
 
@@ -73,7 +73,15 @@ bool ReadsAs(ClientContext& context, const Value& constant,
              const LogicalType& type);
 bool ReadsConstants(ClientContext& context, const FunctionSignature& signature,
                     std::span<const ArgumentType> arguments);
+bool MisreadsShape(ClientContext& context, const FunctionSignature& signature,
+                   std::span<const ArgumentType> arguments);
 
+LogicalType SharedType(std::span<const ArgumentType> arguments);
+ArgumentTypes AssumeType(std::span<const ArgumentType> arguments,
+                         const LogicalType& type);
+
+idx_t CostOfKnown(const FunctionSignature& signature,
+                  std::span<const ArgumentType> arguments);
 idx_t OverloadCost(const FunctionSignature& signature,
                    std::span<const ArgumentType> arguments);
 //! How a parameter without a type gets the one of its place
@@ -145,12 +153,12 @@ template<typename T>
 OverloadIndexes ChooseOverloads(const FunctionSet<T>& set,
                                 std::span<const ArgumentType> arguments,
                                 Inference inference = Inference::None) {
-  const bool has_named_type = HasNamedType(arguments);
+  const bool have_own_overloads = HaveOwnOverloads(arguments);
   OverloadIndexes cheapest;
   auto lowest = kNoMatch;
   for (uint32_t i = 0; i < set.functions.size(); ++i) {
     const auto& signature = set.functions[i]->GetSignature();
-    if (signature.IsTypeScoped() && !has_named_type) {
+    if (signature.IsTypeScoped() && !have_own_overloads) {
       break;
     }
     const auto cost = OverloadCost(signature, arguments);
@@ -180,14 +188,16 @@ optional_idx ChooseOverload(ClientContext& context, const Identifier& name,
                             std::unique_ptr<irs::pg::SqlErrorData>& error,
                             Inference inference = Inference::None) {
   const auto cheapest = ChooseOverloads(set, arguments, inference);
+  const auto signature_at = [&](uint32_t version) -> const FunctionSignature& {
+    return set.functions[version]->GetSignature();
+  };
   if (set.functions.size() > 1 &&
-      (cheapest.size() > 1 || HasUntypedBesideTyped(arguments))) {
-    const auto chosen = ChooseForConstants(
-      context, static_cast<uint32_t>(set.functions.size()),
-      [&](uint32_t version) -> const FunctionSignature& {
-        return set.functions[version]->GetSignature();
-      },
-      arguments, cheapest);
+      (cheapest.size() > 1 || HasUntypedBesideTyped(arguments) ||
+       (!cheapest.empty() &&
+        MisreadsShape(context, signature_at(cheapest.front()), arguments)))) {
+    const auto chosen =
+      ChooseForConstants(context, static_cast<uint32_t>(set.functions.size()),
+                         signature_at, arguments, cheapest);
     if (chosen.IsValid()) {
       return chosen;
     }

@@ -1,0 +1,275 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# A place that a projection can't show is an error, which this function turns into a NULL.
+onlyif postgres
+statement ok
+CREATE FUNCTION moved(x float8, y float8, source text, target text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN RETURN ST_AsText(ST_SnapToGrid(ST_Transform(ST_Point(x, y), source, target), 0.001), 3); EXCEPTION WHEN OTHERS THEN RETURN NULL; END $$;
+
+
+skipif postgres
+statement ok
+CREATE FUNCTION moved(x float8, y float8, source text, target text) RETURNS text LANGUAGE sql AS 'SELECT TRY(ST_AsText(ST_SnapToGrid(ST_Transform(ST_Point(x, y), source, target), 0.001), 3))';
+
+
+# The opposite side of the globe, what lies below the horizon and the poles of an oblique cylinder are on no such map.
+query
+SELECT definition, moved(x, y, 'EPSG:4326', definition) AS outside, moved(near_x, near_y, 'EPSG:4326', definition) AS inside FROM (VALUES
+  (1, '+proj=laea +lat_0=40 +lon_0=-100 +R=6371000', 80, -40, 70, -30),
+  (2, '+proj=stere +lat_0=40 +lon_0=-100 +R=6371000', 80, -40, 70, -30),
+  (3, '+proj=sterea +lat_0=0 +lon_0=0 +R=6371000', 180, 0, 170, 10),
+  (4, '+proj=gnom +lat_0=40 +lon_0=-100 +datum=WGS84', 80, 40, -30, 40),
+  (5, '+proj=nsper +h=3000000 +lat_0=40 +lon_0=-100 +R=6371000', 80, 40, -70, 40),
+  (6, '+proj=geos +h=35785831 +lon_0=0 +datum=WGS84', 100, 0, 70, 0),
+  (7, '+proj=ortho +lat_0=90 +lon_0=0 +datum=WGS84', 0, -10, 0, 10),
+  (8, '+proj=omerc +lat_0=0 +lonc=0 +alpha=45 +R=6371000', 90, -45, 80, -45)) v(n, definition, x, y, near_x, near_y) ORDER BY n;
+----
+definition	outside	inside
++proj=laea +lat_0=40 +lon_0=-100 +R=6371000	NULL	POINT(8523388.594 9362634.757)
++proj=stere +lat_0=40 +lon_0=-100 +R=6371000	NULL	POINT(75825644.656 83291734.067)
++proj=sterea +lat_0=0 +lon_0=0 +R=6371000	NULL	POINT(72263472.946 73378253.496)
++proj=gnom +lat_0=40 +lon_0=-100 +datum=WGS84	NULL	POINT(7499270.896 3376325.328)
++proj=nsper +h=3000000 +lat_0=40 +lon_0=-100 +R=6371000	NULL	POINT(2091100.906 360159.554)
++proj=geos +h=35785831 +lon_0=0 +datum=WGS84	NULL	POINT(5324746.051 0)
++proj=ortho +lat_0=90 +lon_0=0 +datum=WGS84	NULL	POINT(0 -6281872.83)
++proj=omerc +lat_0=0 +lonc=0 +alpha=45 +R=6371000	NULL	POINT(12266803.037 -12823483.872)
+
+
+# The same on the way back: a position beyond the edge of the map is no place.
+query
+SELECT definition, moved(x, y, definition, 'EPSG:4326') AS outside, moved(near_x, near_y, definition, 'EPSG:4326') AS inside FROM (VALUES
+  (1, '+proj=laea +lat_0=40 +lon_0=-100 +R=6371000', 13000000, 0, 6000000, 0),
+  (2, '+proj=ortho +lat_0=90 +lon_0=0 +datum=WGS84', 6500000, 0, 6000000, 0),
+  (3, '+proj=ortho +lat_0=40 +lon_0=0 +datum=WGS84', 6500000, 0, 6000000, 0),
+  (4, '+proj=nsper +h=3000000 +lat_0=40 +lon_0=-100 +R=6371000', 4000000, 0, 2000000, 0),
+  (5, '+proj=geos +h=35785831 +lon_0=0 +datum=WGS84', 6000000, 0, 5000000, 0),
+  (6, '+proj=aea +lat_1=29.5 +lat_2=45.5 +lat_0=23 +lon_0=-96 +datum=WGS84', 0, 30000000, 0, 4000000),
+  (7, '+proj=bonne +lat_1=45 +lon_0=0 +R=6371000', 0, -16000000, 0, -8000000),
+  (8, '+proj=poly +lat_0=0 +lon_0=-54 +datum=WGS84', 20000000, 20000000, 2000000, 2000000),
+  (9, '+proj=cass +lat_0=10 +lon_0=-60 +datum=WGS84', 20000000, 20000000, 2000000, 2000000),
+  (10, '+proj=cea +lat_ts=30 +R=6371000', 0, 9000000, 0, 4000000),
+  (11, '+proj=sinu +lon_0=0 +datum=WGS84', 0, 11000000, 0, 4000000),
+  (12, '+proj=moll +R=6371000', 0, 10000000, 0, 4000000),
+  (13, '+proj=eck2 +R=6371000', 0, 10000000, 0, 4000000),
+  (14, '+proj=eck4 +R=6371000', 0, 10000000, 0, 4000000),
+  (15, '+proj=wink2 +R=6371000', 0, 20000000, 0, 4000000),
+  (16, '+proj=aitoff +R=6371000', 0, 21000000, 0, 4000000),
+  (17, '+proj=robin +R=6371000', 0, 10000000, 0, 4000000),
+  (18, '+proj=robin +R=6371000', 18000000, 0, 9000000, 0),
+  (19, '+proj=mbtfpq +R=6371000', 0, 12000000, 0, 4000000),
+  (20, '+proj=vandg +R=6371000', 1e100, 1e100, 4000000, 4000000),
+  (21, '+proj=adams_ws2 +R=6371000', 10000000, 10000000, 4000000, 4000000),
+  (22, '+proj=spilhaus +R=6371000', 20000000, 20000000, 4000000, 4000000)) v(n, definition, x, y, near_x, near_y) ORDER BY n;
+----
+definition	outside	inside
++proj=laea +lat_0=40 +lon_0=-100 +R=6371000	NULL	POINT(-37.164 20.961)
++proj=ortho +lat_0=90 +lon_0=0 +datum=WGS84	NULL	POINT(90 19.89)
++proj=ortho +lat_0=40 +lon_0=0 +datum=WGS84	NULL	POINT(74.459 12.51)
++proj=nsper +h=3000000 +lat_0=40 +lon_0=-100 +R=6371000	NULL	POINT(-73.401 36.881)
++proj=geos +h=35785831 +lon_0=0 +datum=WGS84	NULL	POINT(59.015 0)
++proj=aea +lat_1=29.5 +lat_2=45.5 +lat_0=23 +lon_0=-96 +datum=WGS84	NULL	POINT(-96 59.467)
++proj=bonne +lat_1=45 +lon_0=0 +R=6371000	NULL	POINT(0 -26.946)
++proj=poly +lat_0=0 +lon_0=-54 +datum=WGS84	NULL	POINT(-35.168 17.202)
++proj=cass +lat_0=10 +lon_0=-60 +datum=WGS84	NULL	POINT(-39.837 26.583)
++proj=cea +lat_ts=30 +R=6371000	NULL	POINT(0 32.938)
++proj=sinu +lon_0=0 +datum=WGS84	NULL	POINT(0 36.13)
++proj=moll +R=6371000	NULL	POINT(0 33.1)
++proj=eck2 +R=6371000	NULL	POINT(0 31.045)
++proj=eck4 +R=6371000	NULL	POINT(0 31.328)
++proj=wink2 +R=6371000	NULL	POINT(0 32.585)
++proj=aitoff +R=6371000	NULL	POINT(0 35.973)
++proj=robin +R=6371000	NULL	POINT(0 37.446)
++proj=robin +R=6371000	NULL	POINT(95.368 0)
++proj=mbtfpq +R=6371000	NULL	POINT(0 34.463)
++proj=vandg +R=6371000	NULL	POINT(37.407 34.338)
++proj=adams_ws2 +R=6371000	NULL	POINT(76.372 55.475)
++proj=spilhaus +R=6371000	NULL	POINT(106.546 14.547)
+
+
+# The poles, where some maps have a point and others a line, and the centres of maps, there and back.
+query
+SELECT definition, x, y, moved(x, y, 'EPSG:4326', definition) AS there, moved(map_x, map_y, definition, 'EPSG:4326') AS back FROM (VALUES
+  (1, '+proj=stere +lat_0=40 +lon_0=-100 +datum=WGS84', -100, 40, 0, 0),
+  (2, '+proj=aeqd +lat_0=40 +lon_0=-100 +datum=WGS84', -100, 40, 0, 0),
+  (3, '+proj=gnom +lat_0=40 +lon_0=-100 +datum=WGS84', -100, 40, 0, 0),
+  (4, '+proj=nsper +h=3000000 +lat_0=40 +lon_0=-100 +R=6371000', -100, 40, 0, 0),
+  (5, '+proj=bonne +lat_1=90 +lon_0=0 +datum=WGS84', 0, 90, 0, 0),
+  (6, '+proj=omerc +lat_0=4 +lonc=115 +alpha=53 +datum=WGS84', 115, 90, 3221248.084, 11099721.427),
+  (7, '+proj=omerc +lat_0=4 +lonc=115 +alpha=53 +datum=WGS84', 115, -90, -4391897.99, -11981869.405),
+  (8, '+proj=loxim +lat_1=40 +R=6371000', 10, 90, 0, 5559746.332227937),
+  (9, '+proj=moll +R=6371000', 0, 90, 0, 9009954.605703),
+  (10, '+proj=robin +R=6371000', 10, 90, 502243.156, 8615503.3)) v(n, definition, x, y, map_x, map_y) ORDER BY n;
+----
+definition	x	y	there	back
++proj=stere +lat_0=40 +lon_0=-100 +datum=WGS84	-100	40	POINT(0 0)	POINT(-100 40)
++proj=aeqd +lat_0=40 +lon_0=-100 +datum=WGS84	-100	40	POINT(0 0)	POINT(-100 40)
++proj=gnom +lat_0=40 +lon_0=-100 +datum=WGS84	-100	40	POINT(0 0)	POINT(-100 40)
++proj=nsper +h=3000000 +lat_0=40 +lon_0=-100 +R=6371000	-100	40	POINT(0 0)	POINT(-100 40)
++proj=bonne +lat_1=90 +lon_0=0 +datum=WGS84	0	90	POINT(0 0)	POINT(0 90)
++proj=omerc +lat_0=4 +lonc=115 +alpha=53 +datum=WGS84	115	90	POINT(3221248.084 11099721.427)	POINT(109.746 90)
++proj=omerc +lat_0=4 +lonc=115 +alpha=53 +datum=WGS84	115	-90	POINT(-4391897.99 -11981869.405)	POINT(109.746 -90)
++proj=loxim +lat_1=40 +R=6371000	10	90	POINT(0 5559746.332)	POINT(0 90)
++proj=moll +R=6371000	0	90	POINT(0 9009954.606)	POINT(0 90)
++proj=robin +R=6371000	10	90	POINT(502243.156 8615503.3)	POINT(10 90)
+
+
+# Peirce's square turns every quarter of the southern half of the globe outwards, to another corner.
+query
+SELECT x, y, moved(x, y, 'EPSG:4326', '+proj=peirce_q +shape=diamond +R=6371000') AS diamond, moved(x, y, 'EPSG:4326', '+proj=peirce_q +shape=square +R=6371000') AS square FROM (VALUES (10, -10), (100, -10), (-100, -10), (170, -10), (-170, -10), (10, 10)) v(x, y) ORDER BY x, y;
+----
+x	y	diamond	square
+-170	-10	POINT(-1538831.877 13423352.244)	POINT(-10579861.853 8403624.943)
+-100	-10	POINT(-13423352.244 1538831.877)	POINT(-10579861.853 -8403624.943)
+10	-10	POINT(1538831.877 -13423352.244)	POINT(10579861.853 -8403624.943)
+10	10	POINT(1538831.877 -10201267.294)	POINT(8301503.735 -6125266.825)
+100	-10	POINT(13423352.244 1538831.877)	POINT(8403624.943 10579861.853)
+170	-10	POINT(1538831.877 13423352.244)	POINT(-8403624.943 10579861.853)
+
+
+# The ellipsoid of a definition, in any order of its words. A radius alone is a sphere.
+query
+SELECT definition, moved(12, 55, 'EPSG:4326', definition) AS moved FROM (VALUES
+  (1, '+proj=utm +zone=33 +b=6356583.8 +a=6378206.4'),
+  (2, '+proj=utm +zone=33 +a=6378206.4 +b=6356583.8'),
+  (3, '+proj=eqc +a=6371000'),
+  (4, '+proj=merc +rf=300 +a=6378137'),
+  (5, '+proj=merc +a=6378137 +es=0.006'),
+  (6, '+proj=merc +a=6378137 +e=0.08'),
+  (7, '+proj=merc +a=6378137 +f=0.003')) v(n, definition) ORDER BY n;
+----
+definition	moved
++proj=utm +zone=33 +b=6356583.8 +a=6378206.4	POINT(308117.476 6098692.668)
++proj=utm +zone=33 +a=6378206.4 +b=6356583.8	POINT(308117.476 6098692.668)
++proj=eqc +a=6371000	POINT(1334339.12 6115720.965)
++proj=merc +rf=300 +a=6378137	POINT(1335833.89 7327041.168)
++proj=merc +a=6378137 +es=0.006	POINT(1335833.89 7330475.958)
++proj=merc +a=6378137 +e=0.08	POINT(1335833.89 7328380.274)
++proj=merc +a=6378137 +f=0.003	POINT(1335833.89 7330523.106)
+
+
+# A map that goes on beyond 180 degrees leads around the globe, unless its definition says to count on.
+query
+SELECT definition, moved(x, y, definition, 'EPSG:4326') AS back, moved(190, y, 'EPSG:4326', definition) AS there FROM (VALUES
+  (1, '+proj=merc +R=6371000', 21000000, 0),
+  (2, '+proj=merc +R=6371000 +over', 21000000, 0),
+  (3, '+proj=eqc +R=6371000', 21000000, 0),
+  (4, '+proj=mill +R=6371000', -21000000, 0)) v(n, definition, x, y) ORDER BY n;
+----
+definition	back	there
++proj=merc +R=6371000	POINT(-171.142 0)	POINT(-18903137.53 0)
++proj=merc +R=6371000 +over	POINT(188.858 0)	POINT(21127036.062 0)
++proj=eqc +R=6371000	POINT(-171.142 0)	POINT(-18903137.53 0)
++proj=mill +R=6371000	POINT(171.142 0)	POINT(-18903137.53 0)
+
+
+# Close to the poles, where the parallels of these maps end in a point or almost touch each other
+query
+SELECT definition, moved(0, y, 'EPSG:4326', definition) AS middle, moved(30, y, 'EPSG:4326', definition) AS east FROM (VALUES
+  (1, '+proj=moll +R=6371000', 89.96),
+  (2, '+proj=moll +R=6371000', -89.9),
+  (3, '+proj=eck4 +R=6371000', 89.991),
+  (4, '+proj=igh +R=6371000', 89.96),
+  (5, 'ESRI:54009', 89.5),
+  (6, 'ESRI:54012', 89.5)) v(n, definition, y) ORDER BY n;
+----
+definition	middle	east
++proj=moll +R=6371000	POINT(0 9009643.388)	POINT(24962.244 9009643.388)
++proj=moll +R=6371000	POINT(0 -9008898.628)	POINT(45980.084 -9008898.628)
++proj=eck4 +R=6371000	POINT(0 8451134.042)	POINT(1408817.982 8451134.042)
++proj=igh +R=6371000	POINT(3310885.555 8673232.115)	POINT(3335847.799 8673232.115)
+ESRI:54009	POINT(0 9011008.486)	POINT(134573.091 9011008.486)
+ESRI:54012	POINT(0 8460030.708)	POINT(1426479.009 8460030.708)
+
+
+# What a definition leaves out: the origin of a cone through two parallels is the equator, Winkel's third map has its
+# parallel there as well, and Miller's and Van der Grinten's maps are of a sphere with the surface of the ellipsoid.
+query
+SELECT definition, moved(10, 50, 'EPSG:4326', definition) AS moved FROM (VALUES
+  (1, '+proj=lcc +lat_1=33 +lat_2=45 +datum=WGS84'),
+  (2, '+proj=lcc +lat_1=33 +lat_2=45 +lat_0=39 +datum=WGS84'),
+  (3, '+proj=wintri +R=6371000'),
+  (4, '+proj=wintri +lat_1=40 +R=6371000'),
+  (5, '+proj=mill +datum=WGS84'),
+  (6, '+proj=vandg +datum=WGS84')) v(n, definition) ORDER BY n;
+----
+definition	moved
++proj=lcc +lat_1=33 +lat_2=45 +datum=WGS84	POINT(725451.111 5886913.793)
++proj=lcc +lat_1=33 +lat_2=45 +lat_0=39 +datum=WGS84	POINT(725451.111 1263280.943)
++proj=wintri +R=6371000	POINT(962970.761 5562472.926)
++proj=wintri +lat_1=40 +R=6371000	POINT(832897.406 5562472.926)
++proj=mill +datum=WGS84	POINT(1111950.52 6075628.59)
++proj=vandg +datum=WGS84	POINT(1009760.041 6076146.2)
+
+
+# A cylinder through two points on both sides of the 180th meridian, and places on both sides of it
+query
+SELECT x, y, moved(x, y, 'EPSG:4326', '+proj=omerc +lat_0=0 +lat_1=-10 +lon_1=170 +lat_2=10 +lon_2=-175 +ellps=GRS80') AS moved FROM (VALUES (170, -10), (179, 0), (180, 2), (-179, 3), (-175, 5), (-175, 10)) v(x, y) ORDER BY y;
+----
+x	y	moved
+170	-10	POINT(-826437.416 -1109014.479)
+179	0	POINT(166991.583 9.203)
+180	2	POINT(278167.388 221263.447)
+-179	3	POINT(389207.356 332042.305)
+-175	5	POINT(832445.785 555821.4)
+-175	10	POINT(826437.416 1109014.479)
+
+
+# Above the pole of the map there is nothing, also where the formula would lead back to the globe.
+query
+SELECT definition, moved(0, y, definition, 'EPSG:4326') AS outside, moved(0, near_y, definition, 'EPSG:4326') AS inside FROM (VALUES
+  (1, '+proj=eck6 +R=6371000', 9000000, 8000000),
+  (2, '+proj=wag4 +R=6371000', 9000000, 8000000),
+  (3, '+proj=wag5 +R=6371000', 9500000, 8000000),
+  (4, '+proj=mbtfpq +R=6371000', 9000000, 8000000),
+  (5, '+proj=aeqd +lat_0=30 +R=6371000', 21000000, 9000000),
+  (6, '+proj=tpeqd +lat_1=60 +lon_1=5 +lat_2=65 +lon_2=30 +R=6371000', 20014500, 9000000)) v(n, definition, y, near_y) ORDER BY n;
+----
+definition	outside	inside
++proj=eck6 +R=6371000	NULL	POINT(0 69.81)
++proj=wag4 +R=6371000	NULL	POINT(0 72.26)
++proj=wag5 +R=6371000	NULL	POINT(0 64.551)
++proj=mbtfpq +R=6371000	NULL	POINT(0 77.171)
++proj=aeqd +lat_0=30 +R=6371000	NULL	POINT(180 69.061)
++proj=tpeqd +lat_1=60 +lon_1=5 +lat_2=65 +lon_2=30 +R=6371000	NULL	POINT(-134.714 33.096)
+
+
+# Transverse Mercator goes no further than 150 degrees along the equator.
+query
+SELECT moved(18000000, 0, 'EPSG:32633', 'EPSG:4326') AS outside, moved(7000000, 0, 'EPSG:32633', 'EPSG:4326') AS inside, moved(104.99, 0, 'EPSG:4326', 'EPSG:32633') AS far, moved(60, 0, 'EPSG:4326', 'EPSG:32633') AS near;
+----
+outside	inside	far	near
+NULL	POINT(65.271 0)	NULL	POINT(6125021.004 0)
+
+
+# The orthographic map of an ellipsoid isn't that of a sphere.
+query
+SELECT name, moved(10, 50, 'EPSG:4326', 'PROJCS["x",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["' || name || '"],PARAMETER["latitude_of_origin",40],PARAMETER["central_meridian",0],PARAMETER["scale_factor",' || scale || '],PARAMETER["false_easting",0],PARAMETER["false_northing",0],UNIT["metre",1]]') AS moved FROM (VALUES (1, 'Orthographic', '1'), (2, 'Mercator_1SP', '0.9')) v(n, name, scale) ORDER BY n;
+----
+name	moved
+Orthographic	POINT(713323.114 1145796.904)
+Mercator_1SP	NULL
+
+
+# On the cuts of Goode's maps, a place belongs to one of the two lobes.
+query
+SELECT x, moved(x, 60, 'EPSG:4326', '+proj=igh +R=6371000') AS north, moved(x, -60, 'EPSG:4326', '+proj=igh +R=6371000') AS south, moved(x, 60, 'EPSG:4326', '+proj=igh_o +R=6371000') AS ocean_north, moved(x, -60, 'EPSG:4326', '+proj=igh_o +R=6371000') AS ocean_south FROM (VALUES (-100), (-90), (-60), (-40), (-20), (60), (80), (90)) v(x) ORDER BY x;
+----
+x	north	south	ocean_north	ocean_south
+-100	POINT(-11119492.664 6532652.773)	POINT(-13904159.056 -6532652.773)	POINT(-12975936.925 6532652.773)	POINT(-11583603.73 -6532652.773)
+-90	POINT(-10471654.463 6532652.773)	POINT(-8615210.202 -6532652.773)	POINT(-12328098.724 6532652.773)	POINT(-10935765.528 -6532652.773)
+-60	POINT(-8528139.86 6532652.773)	POINT(-6671695.599 -6532652.773)	POINT(-4351140.273 6532652.773)	POINT(-8992250.925 -6532652.773)
+-40	POINT(-7232463.457 6532652.773)	POINT(-5376019.196 -6532652.773)	POINT(-3055463.87 6532652.773)	POINT(-1663130.675 -6532652.773)
+-20	POINT(96656.793 6532652.773)	POINT(-4080342.794 -6532652.773)	POINT(-1759787.468 6532652.773)	POINT(-367454.272 -6532652.773)
+60	POINT(5279362.403 6532652.773)	POINT(4815251.338 -6532652.773)	POINT(9920473.055 6532652.773)	POINT(4815251.338 -6532652.773)
+80	POINT(6575038.806 6532652.773)	POINT(6110927.74 -6532652.773)	POINT(11216149.458 6532652.773)	POINT(6110927.74 -6532652.773)
+90	POINT(7222877.007 6532652.773)	POINT(12328098.724 -6532652.773)	POINT(11863987.659 6532652.773)	POINT(12792209.789 -6532652.773)
+
+
+# A position beside Eckert's oval map is no place, though its height is on the map.
+query
+SELECT moved(15000000, 1000000, '+proj=eck4 +R=6371000', '+proj=longlat +R=6371000') AS on_the_map, moved(30000000, 1000000, '+proj=eck4 +R=6371000', '+proj=longlat +R=6371000') AS beside_it;
+----
+on_the_map	beside_it
+POINT(160.305 7.608)	NULL

@@ -34,7 +34,6 @@ enum class DeferredKind : uint8_t {
   Phrase,
   Wildcard,
   Geo,
-  GeoDistance,
 };
 
 struct DeferredFilter {

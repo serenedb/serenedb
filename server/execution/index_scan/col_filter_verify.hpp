@@ -20,12 +20,15 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <span>
 
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/plan/table_filter.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "server/execution/index_scan/table_filter_iterator.hpp"
 #include "server/planner/filter/state.hpp"
 #include "server/planner/filter/table_filter.hpp"
@@ -48,10 +51,11 @@ class ColFilterVerify : public irs::detail::TableFilter {
   bool Foldable() const noexcept final { return !_score_state; }
 
   irs::doc_id_t Live(irs::doc_id_t doc) final {
-    if (_chain.Empty()) {
-      return doc;
+    const auto row = static_cast<uint32_t>(doc);
+    uint64_t dead = 0;
+    for (auto* chain : {&_chain, &_checks}) {
+      dead = chain->Empty() ? dead : std::max(dead, chain->DeadUntil(row));
     }
-    const auto dead = _chain.DeadUntil(static_cast<uint32_t>(doc));
     return dead == 0 ? doc : static_cast<irs::doc_id_t>(dead);
   }
 
@@ -60,16 +64,20 @@ class ColFilterVerify : public irs::detail::TableFilter {
   uint32_t Narrow(irs::doc_id_t base, const uint64_t* in, uint64_t* out,
                   irs::score_t* scores, uint32_t words) final;
 
+  uint64_t CountWaiting() final { return Last().CountWaiting(); }
+
   uint64_t CountAndClear(irs::doc_id_t base, uint64_t* mask,
                          uint32_t words) final;
 
   void Rewind() final {
     if (_ctx) {
       _chain.Rewind(*_ctx);
+      _checks.Rewind(*_ctx);
     }
   }
 
   irs::detail::PointRead PointReads() const noexcept final {
+    SDB_ASSERT(_checks.Empty());
     if (_score_state || _chain.Empty()) {
       return irs::detail::PointRead::None;
     }
@@ -85,9 +93,19 @@ class ColFilterVerify : public irs::detail::TableFilter {
 
   double Share() const final;
 
+  uint64_t CertainRows() const noexcept final {
+    return _chain.CertainRows() + _checks.CertainRows();
+  }
+
  private:
+  irs::ColFilterChain& Last() noexcept {
+    return _checks.Empty() ? _chain : _checks;
+  }
+
   std::unique_ptr<irs::ReadContext> _ctx;
   irs::ColFilterChain _chain;
+  irs::ColFilterChain _checks;
+  irs::ColFilterSplit _split;
   std::span<const irs::ColFilterSpec> _active;
   duckdb::TableFilterState* _score_state = nullptr;
 };

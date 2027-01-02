@@ -38,6 +38,7 @@
 #include "server/function/table_function.hpp"
 #include "server/parser/info/copy.hpp"
 #include "server/parser/statement/copy.hpp"
+#include "server/planner/result_modifier.hpp"
 
 namespace duckdb {
 
@@ -164,6 +165,9 @@ using copy_to_get_written_statistics_t =
            GlobalFunctionData& gstate, CopyFunctionFileStatistics& statistics);
 using copy_to_select_t =
   std::vector<std::unique_ptr<Expression>> (*)(CopyToSelectInput& input);
+using copy_to_order_t = std::vector<BoundOrderByNode> (*)(
+  ClientContext& context, const FunctionData& bind_data,
+  std::vector<std::unique_ptr<Expression>> columns);
 using copy_written_type_t = std::optional<LogicalType> (*)(
   ClientContext& context, const LogicalType& type, CopyToType copy_to_type);
 using copy_to_initialize_operator_t = void (*)(GlobalFunctionData& gstate,
@@ -224,6 +228,7 @@ class CopyFunction : public Function {
   copy_written_type_t written_type = nullptr;
   copy_to_select_t copy_to_select = nullptr;
   copy_to_bind_t copy_to_bind = nullptr;
+  copy_to_order_t copy_to_order = nullptr;
   copy_options_t copy_options = nullptr;
   copy_to_initialize_local_t copy_to_initialize_local = nullptr;
   copy_to_initialize_global_t copy_to_initialize_global = nullptr;

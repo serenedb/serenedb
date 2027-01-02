@@ -140,7 +140,7 @@ void ListIngest::Add(const duckdb::Vector& vec, duckdb::idx_t off,
   _picked.clear();
   AddRows(vec, parent, entries, off, count);
   Store(child);
-  if (_window_rows >= kProbeLists && _window_lists * 10 > _window_rows * 9) {
+  if (_window_rows >= kProbeLists && _window_lists * 3 > _window_rows * 2) {
     _dedup = false;
     _sequence = true;
     Forget();

@@ -1,0 +1,110 @@
+# A geography is in WGS 84 unless its type names another system, so naming
+# WGS 84 gives the same type.
+query
+SELECT typeof('POINT(1 2)'::geography) AS plain, typeof('POINT(1 2)'::geography('OGC:CRS84')) AS named,
+       ST_CRS('POINT(1 2)'::geography) AS plain_crs, ST_CRS('POINT(1 2)'::geography('OGC:CRS84')) AS named_crs,
+       ST_CRS('POINT(1 2)'::geography('OGC:CRS83')) AS other_crs, ST_CRS('POINT(1 2)'::geometry) AS geometry_crs;
+----
+plain	named	plain_crs	named_crs	other_crs	geometry_crs
+GEOGRAPHY	GEOGRAPHY	OGC:CRS84	OGC:CRS84	OGC:CRS83	NULL
+
+
+query
+SELECT typeof(ST_SetCRS('POINT(1 2)'::geography, 'OGC:CRS83')) AS other,
+       typeof(ST_SetCRS('POINT(1 2)'::geography('OGC:CRS83'), 'OGC:CRS84')) AS back,
+       typeof(ST_SetCRS('POINT(1 2)'::geography('OGC:CRS83'), '')) AS dropped;
+----
+other	back	dropped
+GEOGRAPHY('OGC:CRS83')	GEOGRAPHY	GEOGRAPHY
+
+
+# Definitions of WGS 84 under its EPSG code name the same system.
+query
+SELECT typeof('POINT(1 2)'::geography('{"type":"GeographicCRS","name":"WGS 84","id":{"authority":"EPSG","code":4326}}')) AS epsg,
+       typeof('POINT(1 2)'::geometry('{"type":"GeographicCRS","name":"WGS 84","id":{"authority":"EPSG","code":4326}}')::geometry('OGC:CRS84')) AS geometry;
+----
+epsg	geometry
+GEOGRAPHY	GEOMETRY('OGC:CRS84')
+
+
+# Coordinates in different systems don't mix.
+query
+SELECT typeof('POINT(1 2)'::geometry::geography) AS without, typeof('POINT(1 2)'::geometry('OGC:CRS84')::geography) AS same,
+       typeof('POINT(1 2)'::geometry('OGC:CRS83')::geography('OGC:CRS83')) AS other,
+       typeof('POINT(1 2)'::geography::geometry) AS flat, typeof('POINT(1 2)'::geography::geometry('OGC:CRS84')) AS flat_same;
+----
+without	same	other	flat	flat_same
+GEOGRAPHY	GEOGRAPHY	GEOGRAPHY('OGC:CRS83')	GEOMETRY('OGC:CRS84')	GEOMETRY('OGC:CRS84')
+
+
+# A cast that names no coordinate system keeps the one of its source.
+query
+SELECT typeof('POINT(1 2)'::geometry('OGC:CRS83')::geography) AS onto_the_globe, typeof('POINT(1 2)'::geography('OGC:CRS83')::geography) AS same_type,
+       typeof('POINT(1 2)'::geography('OGC:CRS83')::geometry) AS flat;
+----
+onto_the_globe	same_type	flat
+GEOGRAPHY('OGC:CRS83')	GEOGRAPHY('OGC:CRS83')	GEOMETRY('OGC:CRS83')
+
+
+statement error
+SELECT 'POINT(1 2)'::geography::geometry('OGC:CRS83');
+----
+db error: ERROR: Cannot cast GEOGRAPHY with CRS 'OGC:CRS84' to GEOMETRY with different CRS 'OGC:CRS83'
+
+
+statement error
+SELECT 'POINT(1 2)'::geography('EPSG:4267')::geography('OGC:CRS83');
+----
+db error: ERROR: Cannot cast GEOGRAPHY with CRS 'EPSG:4267' to GEOGRAPHY with different CRS 'OGC:CRS83'
+
+
+# Only longitudes and latitudes.
+statement error
+SELECT 'POINT(1 2)'::geography('{"type":"ProjectedCRS","name":"WGS 84 / Pseudo-Mercator","id":{"authority":"EPSG","code":3857}}');
+----
+db error: ERROR: Only lon/lat coordinate systems are supported in geography
+
+
+statement error
+SELECT 'POINT(1 2)'::geometry('{"type":"ProjectedCRS","name":"WGS 84 / Pseudo-Mercator","id":{"authority":"EPSG","code":3857}}')::geography;
+----
+db error: ERROR: Only lon/lat coordinate systems are supported in geography
+
+
+statement error
+SELECT ST_SetCRS('POINT(1 2)'::geography, '{"type":"ProjectedCRS","name":"WGS 84 / Pseudo-Mercator","id":{"authority":"EPSG","code":3857}}');
+----
+db error: ERROR: Only lon/lat coordinate systems are supported in geography
+
+
+# Clients get the SRID of the system.
+query
+SELECT 'POINT(1 2)'::geometry AS without, 'POINT(1 2)'::geometry('OGC:CRS84') AS wgs84,
+       'POINT Z (1 2 3)'::geometry('{"type":"ProjectedCRS","name":"WGS 84 / Pseudo-Mercator","id":{"authority":"EPSG","code":3857}}') AS mercator;
+----
+without	wgs84	mercator
+0101000000000000000000F03F0000000000000040	0101000020E6100000000000000000F03F0000000000000040	01010000A0110F0000000000000000F03F00000000000000400000000000000840
+
+
+skipif pg-wire-extended
+query
+SELECT 'POINT(1 2)'::geography AS wgs84, 'POINT(1 2)'::geography('OGC:CRS83') AS nad83;
+----
+wgs84	nad83
+0101000020E6100000000000000000F03F0000000000000040	0101000020AD100000000000000000F03F0000000000000040
+
+
+# Stored expressions keep the system.
+statement ok
+CREATE VIEW geog_nad83 AS SELECT 'POINT(1 2)'::geography('OGC:CRS83') AS g, NULL::geography('OGC:CRS83') AS missing, 'POINT(3 4)'::geography('OGC:CRS84') AS wgs84;
+
+
+query
+SELECT typeof(g) AS g, typeof(missing) AS missing, typeof(wgs84) AS wgs84, ST_AsText(g) AS text FROM geog_nad83;
+----
+g	missing	wgs84	text
+GEOGRAPHY('OGC:CRS83')	GEOGRAPHY('OGC:CRS83')	GEOGRAPHY	POINT(1 2)
+
+
+statement ok
+DROP VIEW geog_nad83;

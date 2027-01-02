@@ -1,0 +1,215 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE TABLE ac_shapes (id INTEGER, shape GEOMETRY);
+
+
+statement ok
+INSERT INTO ac_shapes VALUES
+  (1, 'POINT EMPTY'), (2, 'POINT(1 2)'), (3, 'POINT ZM (1 2 3 4)'), (4, 'LINESTRING EMPTY'), (5, 'LINESTRING(0 0, 1 1, 2 0)'), (6, 'LINESTRING M (0 0 1, 1 1 2, 0 0 3)'),
+  (7, 'POLYGON EMPTY'), (8, 'POLYGON((0 0, 4 0, 4 4, 0 4, 0 0), (1 1, 1 2, 2 2, 1 1), (3 3, 3 2, 2 3, 3 3))'), (9, 'POLYGON Z ((0 0 1, 0 4 1, 4 4 1, 0 0 1))'),
+  (10, 'MULTIPOINT(1 1, 2 2)'), (11, 'MULTILINESTRING((0 0, 1 1), (2 2, 3 3, 2 2))'), (12, 'MULTIPOLYGON(((0 0, 1 0, 1 1, 0 0)), ((5 5, 6 5, 6 6, 5 5), (5.5 5.1, 5.7 5.1, 5.7 5.2, 5.5 5.1)))'),
+  (13, 'GEOMETRYCOLLECTION EMPTY'), (14, 'GEOMETRYCOLLECTION(POINT(1 2), LINESTRING(0 0, 1 1), GEOMETRYCOLLECTION(POINT(5 5), POINT EMPTY))'), (15, NULL);
+
+
+query
+SELECT id, GeometryType(shape) AS name, ST_GeometryType(shape) AS sql_name, ST_Dimension(shape) AS dimension, ST_CoordDim(shape) AS coordinates, ST_NDims(shape) AS axes, ST_Zmflag(shape) AS zm, ST_HasZ(shape) AS has_z, ST_HasM(shape) AS has_m FROM ac_shapes ORDER BY id;
+----
+id	name	sql_name	dimension	coordinates	axes	zm	has_z	has_m
+1	POINT	ST_Point	0	2	2	0	f	f
+2	POINT	ST_Point	0	2	2	0	f	f
+3	POINT	ST_Point	0	4	4	3	t	t
+4	LINESTRING	ST_LineString	1	2	2	0	f	f
+5	LINESTRING	ST_LineString	1	2	2	0	f	f
+6	LINESTRINGM	ST_LineString	1	3	3	1	f	t
+7	POLYGON	ST_Polygon	2	2	2	0	f	f
+8	POLYGON	ST_Polygon	2	2	2	0	f	f
+9	POLYGON	ST_Polygon	2	3	3	2	t	f
+10	MULTIPOINT	ST_MultiPoint	0	2	2	0	f	f
+11	MULTILINESTRING	ST_MultiLineString	1	2	2	0	f	f
+12	MULTIPOLYGON	ST_MultiPolygon	2	2	2	0	f	f
+13	GEOMETRYCOLLECTION	ST_GeometryCollection	0	2	2	0	f	f
+14	GEOMETRYCOLLECTION	ST_GeometryCollection	1	2	2	0	f	f
+15	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT id, ST_IsEmpty(shape) AS empty, ST_IsClosed(shape) AS closed, ST_IsCollection(shape) AS collection, ST_IsPolygonCW(shape) AS clockwise, ST_IsPolygonCCW(shape) AS counter_clockwise FROM ac_shapes ORDER BY id;
+----
+id	empty	closed	collection	clockwise	counter_clockwise
+1	t	f	f	t	t
+2	f	t	f	t	t
+3	f	t	f	t	t
+4	t	f	f	t	t
+5	f	f	f	t	t
+6	f	t	f	t	t
+7	t	f	f	t	t
+8	f	t	f	f	t
+9	f	t	f	t	f
+10	f	t	t	t	t
+11	f	f	t	t	t
+12	f	t	t	f	f
+13	t	f	t	t	t
+14	f	f	t	t	t
+15	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT id, ST_NPoints(shape) AS points, ST_NumPoints(shape) AS line_points, ST_NumGeometries(shape) AS parts, ST_NRings(shape) AS rings, ST_NumInteriorRings(shape) AS holes FROM ac_shapes ORDER BY id;
+----
+id	points	line_points	parts	rings	holes
+1	0	NULL	0	0	NULL
+2	1	NULL	1	0	NULL
+3	1	NULL	1	0	NULL
+4	0	0	0	0	NULL
+5	3	3	1	0	NULL
+6	3	3	1	0	NULL
+7	0	NULL	0	0	0
+8	13	NULL	1	3	2
+9	4	NULL	1	1	0
+10	2	NULL	2	0	NULL
+11	5	NULL	2	0	NULL
+12	12	NULL	2	3	NULL
+13	0	NULL	0	0	NULL
+14	4	NULL	3	0	NULL
+15	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT id, ST_AsText(ST_StartPoint(shape)) AS first_point, ST_AsText(ST_EndPoint(shape)) AS last_point, ST_AsText(ST_ExteriorRing(shape)) AS shell, ST_AsText(ST_InteriorRingN(shape, 2)) AS second_hole FROM ac_shapes ORDER BY id;
+----
+id	first_point	last_point	shell	second_hole
+1	NULL	NULL	NULL	NULL
+2	POINT(1 2)	NULL	NULL	NULL
+3	POINT ZM (1 2 3 4)	NULL	NULL	NULL
+4	NULL	NULL	NULL	NULL
+5	POINT(0 0)	POINT(2 0)	NULL	NULL
+6	POINT M (0 0 1)	POINT M (0 0 3)	NULL	NULL
+7	NULL	NULL	LINESTRING EMPTY	NULL
+8	POINT(0 0)	NULL	LINESTRING(0 0,4 0,4 4,0 4,0 0)	LINESTRING(3 3,3 2,2 3,3 3)
+9	POINT Z (0 0 1)	NULL	LINESTRING Z (0 0 1,0 4 1,4 4 1,0 0 1)	NULL
+10	POINT(1 1)	NULL	NULL	NULL
+11	POINT(0 0)	NULL	NULL	NULL
+12	POINT(0 0)	NULL	NULL	NULL
+13	NULL	NULL	NULL	NULL
+14	POINT(1 2)	NULL	NULL	NULL
+15	NULL	NULL	NULL	NULL
+
+
+query
+SELECT id, ST_AsText(ST_GeometryN(shape, 1)) AS first_part, ST_AsText(ST_GeometryN(shape, 2)) AS second_part, ST_AsText(ST_Points(shape)) AS points, ST_AsText(ST_Boundary(shape)) AS boundary FROM ac_shapes WHERE id <> 14 ORDER BY id;
+----
+id	first_part	second_part	points	boundary
+1	NULL	NULL	MULTIPOINT EMPTY	POINT EMPTY
+2	POINT(1 2)	NULL	MULTIPOINT((1 2))	POINT EMPTY
+3	POINT ZM (1 2 3 4)	NULL	MULTIPOINT ZM ((1 2 3 4))	POINT ZM EMPTY
+4	NULL	NULL	MULTIPOINT EMPTY	MULTIPOINT EMPTY
+5	LINESTRING(0 0,1 1,2 0)	NULL	MULTIPOINT((0 0),(1 1),(2 0))	MULTIPOINT((0 0),(2 0))
+6	LINESTRING M (0 0 1,1 1 2,0 0 3)	NULL	MULTIPOINT M ((0 0 1),(1 1 2),(0 0 3))	MULTIPOINT M EMPTY
+7	NULL	NULL	MULTIPOINT EMPTY	MULTILINESTRING EMPTY
+8	POLYGON((0 0,4 0,4 4,0 4,0 0),(1 1,1 2,2 2,1 1),(3 3,3 2,2 3,3 3))	NULL	MULTIPOINT((0 0),(4 0),(4 4),(0 4),(0 0),(1 1),(1 2),(2 2),(1 1),(3 3),(3 2),(2 3),(3 3))	MULTILINESTRING((0 0,4 0,4 4,0 4,0 0),(1 1,1 2,2 2,1 1),(3 3,3 2,2 3,3 3))
+9	POLYGON Z ((0 0 1,0 4 1,4 4 1,0 0 1))	NULL	MULTIPOINT Z ((0 0 1),(0 4 1),(4 4 1),(0 0 1))	LINESTRING Z (0 0 1,0 4 1,4 4 1,0 0 1)
+10	POINT(1 1)	POINT(2 2)	MULTIPOINT((1 1),(2 2))	MULTIPOINT EMPTY
+11	LINESTRING(0 0,1 1)	LINESTRING(2 2,3 3,2 2)	MULTIPOINT((0 0),(1 1),(2 2),(3 3),(2 2))	MULTIPOINT((0 0),(1 1))
+12	POLYGON((0 0,1 0,1 1,0 0))	POLYGON((5 5,6 5,6 6,5 5),(5.5 5.1,5.7 5.1,5.7 5.2,5.5 5.1))	MULTIPOINT((0 0),(1 0),(1 1),(0 0),(5 5),(6 5),(6 6),(5 5),(5.5 5.1),(5.7 5.1),(5.7 5.2),(5.5 5.1))	MULTILINESTRING((0 0,1 0,1 1,0 0),(5 5,6 5,6 6,5 5),(5.5 5.1,5.7 5.1,5.7 5.2,5.5 5.1))
+13	NULL	NULL	MULTIPOINT EMPTY	GEOMETRYCOLLECTION EMPTY
+15	NULL	NULL	NULL	NULL
+
+
+query
+SELECT n, ST_AsText(ST_PointN('LINESTRING(0 0, 1 1, 2 2, 3 3)'::geometry, n)) AS xy, ST_AsText(ST_PointN('LINESTRING ZM (0 0 5 1, 1 1 6 2, 2 2 7 3)'::geometry, n)) AS xyzm, ST_AsText(ST_PointN('POINT(1 1)'::geometry, n)) AS of_a_point
+FROM (VALUES (-10), (-2), (-1), (0), (1), (2), (4), (5)) AS t (n) ORDER BY n;
+----
+n	xy	xyzm	of_a_point
+-10	NULL	NULL	NULL
+-2	POINT(2 2)	POINT ZM (1 1 6 2)	NULL
+-1	POINT(3 3)	POINT ZM (2 2 7 3)	NULL
+0	NULL	NULL	NULL
+1	POINT(0 0)	POINT ZM (0 0 5 1)	NULL
+2	POINT(1 1)	POINT ZM (1 1 6 2)	NULL
+4	POINT(3 3)	NULL	NULL
+5	NULL	NULL	NULL
+
+
+query
+SELECT n, ST_AsText(ST_InteriorRingN('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (2 2, 4 2, 4 4, 2 4, 2 2), (6 6, 8 6, 8 8, 6 8, 6 6))'::geometry, n)) AS hole, ST_AsText(ST_InteriorRingN('POLYGON EMPTY'::geometry, n)) AS of_empty,
+       ST_AsText(ST_GeometryN('POINT(1 1)'::geometry, n)) AS part_of_a_point
+FROM (VALUES (-1), (0), (1), (2), (3)) AS t (n) ORDER BY n;
+----
+n	hole	of_empty	part_of_a_point
+-1	NULL	NULL	NULL
+0	NULL	NULL	NULL
+1	LINESTRING(2 2,4 2,4 4,2 4,2 2)	NULL	POINT(1 1)
+2	LINESTRING(6 6,8 6,8 8,6 8,6 6)	NULL	NULL
+3	NULL	NULL	NULL
+
+
+query
+SELECT ST_X('POINT ZM (1 2 3 4)'::geometry) AS x, ST_Y('POINT ZM (1 2 3 4)'::geometry) AS y, ST_Z('POINT ZM (1 2 3 4)'::geometry) AS z, ST_M('POINT ZM (1 2 3 4)'::geometry) AS m,
+       ST_Z('POINT(1 2)'::geometry) AS no_z, ST_M('POINT Z (1 2 3)'::geometry) AS no_m, ST_X('POINT EMPTY'::geometry) AS of_empty, ST_X(NULL::geometry) AS of_null;
+----
+x	y	z	m	no_z	no_m	of_empty	of_null
+1	2	3	4	NULL	NULL	NULL	NULL
+
+
+onlyif postgres
+statement error
+SELECT ST_X('LINESTRING(1 2, 3 4)'::geometry);
+----
+db error: ERROR: Argument to ST_X() must have type POINT
+
+
+
+skipif postgres
+statement error
+SELECT ST_X('LINESTRING(1 2, 3 4)'::geometry);
+----
+db error: ERROR: ST_X only supports POINT geometries
+
+
+
+query
+SELECT id, ST_XMin(shape) AS x_min, ST_XMax(shape) AS x_max, ST_YMin(shape) AS y_min, ST_YMax(shape) AS y_max FROM ac_shapes ORDER BY id;
+----
+id	x_min	x_max	y_min	y_max
+1	NULL	NULL	NULL	NULL
+2	1	1	2	2
+3	1	1	2	2
+4	NULL	NULL	NULL	NULL
+5	0	2	0	1
+6	0	1	0	1
+7	NULL	NULL	NULL	NULL
+8	0	4	0	4
+9	0	4	0	4
+10	1	2	1	2
+11	0	3	0	3
+12	0	6	0	6
+13	NULL	NULL	NULL	NULL
+14	0	5	0	5
+15	NULL	NULL	NULL	NULL
+
+
+query
+SELECT ST_ZMin('LINESTRING ZM (0 0 1 5, 1 1 3 7)'::geometry) AS z_min, ST_ZMax('LINESTRING ZM (0 0 1 5, 1 1 3 7)'::geometry) AS z_max;
+----
+z_min	z_max
+1	3
+
+
+# Lines without a length.
+query
+SELECT ST_AsText(ST_PointOnSurface('LINESTRING(1 1, 1 1)'::geometry)) AS of_a_line, ST_AsText(ST_PointOnSurface('MULTILINESTRING((1 1, 1 1), (3 3, 3 3))'::geometry)) AS of_lines;
+----
+of_a_line	of_lines
+POINT(1 1)	POINT(1 1)
+
+
+# The boundary of a collection is that of its lines and of its polygons.
+query
+SELECT ST_AsText(ST_Boundary('GEOMETRYCOLLECTION(LINESTRING(0 0, 1 1), POLYGON((5 5, 6 5, 6 6, 5 5)))'::geometry)) AS line_and_polygon, ST_AsText(ST_Boundary('GEOMETRYCOLLECTION(LINESTRING(0 0, 1 1), LINESTRING(2 2, 3 3))'::geometry)) AS two_lines;
+----
+line_and_polygon	two_lines
+GEOMETRYCOLLECTION(MULTIPOINT((0 0),(1 1)),LINESTRING(5 5,6 5,6 6,5 5))	MULTIPOINT((0 0),(1 1),(2 2),(3 3))

@@ -1,0 +1,228 @@
+hash-threshold 100
+
+# Which predicates the index of a shape column answers. The index proposes rows
+# by their cells, and the predicate itself decides about each of them; a
+# predicate the index can't propose rows for is an ordinary filter.
+
+statement ok
+CREATE TABLE places(id INTEGER PRIMARY KEY, geo GEOMETRY('OGC:CRS84'), other GEOMETRY('OGC:CRS84'))
+
+
+statement ok
+CREATE INDEX places_idx ON places USING inverted(id, geo)
+
+
+statement ok
+INSERT INTO places VALUES
+  (1, 'POINT(37.6 55.7)', 'POINT(37.6 55.7)'),
+  (2, 'POINT(0 0)', 'POINT(0 0)')
+
+
+# --- the table ---
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM places WHERE ST_Intersects(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY('OGC:CRS84'));
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: places; Projections: id
+  Index Filter:
+    Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY('OGC:CRS84')); Verify: false}
+  Table Filter:
+    Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY('OGC:CRS84')); Verify: table filter}
+
+
+# --- the index by its name ---
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM places_idx WHERE ST_Intersects(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY('OGC:CRS84'));
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: places_idx; Lookup: search; Projections: id
+  Index Filter:
+    Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY('OGC:CRS84')); Verify: false}
+  Table Filter:
+    Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY('OGC:CRS84')); Verify: table filter}
+
+
+# --- the constant first, without a coordinate system ---
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM places WHERE ST_Intersects('POLYGON((37 55,38 55,38 56,37 56,37 55))', geo);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: places; Projections: id
+  Index Filter:
+    Geo {Field: geo(geometry); Predicate: st_intersects('POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY, geo); Verify: false}
+  Table Filter:
+    Geo {Field: geo(geometry); Predicate: st_intersects('POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY, geo); Verify: table filter}
+
+
+# --- a distance ---
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM places WHERE ST_Distance(geo, 'POINT(37 55)') < 1;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: places; Projections: id
+  Index Filter:
+    Geo {Field: geo(geometry); Predicate: st_dwithin(geo, 'POINT(37 55)'::GEOMETRY, 0.9999999999999999); Verify: false}
+  Table Filter:
+    Geo {Field: geo(geometry); Predicate: st_dwithin(geo, 'POINT(37 55)'::GEOMETRY, 0.9999999999999999); Verify: table filter}
+
+
+# --- a range of distances ---
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM places WHERE geo <-> 'POINT(37 55)' BETWEEN 0.5 AND 1;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: places; Column Filter: ((geo <-> 'POINT(37 55)'::GEOMETRY) >= 0.5); Projections: id
+  Index Filter:
+    Geo {Field: geo(geometry); Predicate: st_dwithin(geo, 'POINT(37 55)'::GEOMETRY, 1); Verify: false}
+  Table Filter:
+    Geo {Field: geo(geometry); Predicate: st_dwithin(geo, 'POINT(37 55)'::GEOMETRY, 1); Verify: table filter}
+
+
+# --- boxes ---
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM places WHERE geo && 'POLYGON((37 55,38 55,38 56,37 56,37 55))';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: places; Projections: id
+  Index Filter:
+    Geo {Field: geo(geometry); Predicate: (geo && 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY); Verify: false}
+  Table Filter:
+    Geo {Field: geo(geometry); Predicate: (geo && 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY); Verify: table filter}
+
+
+# --- equality ---
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM places WHERE geo = 'POINT(0 0)';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: places; Projections: id
+  Index Filter:
+    Geo {Field: geo(geometry); Predicate: (geo = 'POINT(0 0)'::GEOMETRY('OGC:CRS84')); Verify: false}
+  Table Filter:
+    Geo {Field: geo(geometry); Predicate: (geo = 'POINT(0 0)'::GEOMETRY('OGC:CRS84')); Verify: table filter}
+
+
+# --- everything but what is near ---
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM places WHERE ST_Distance(geo, 'POINT(37 55)') > 1;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: places; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: geo(null)}
+      Geo {Field: geo(geometry); Predicate: ((st_distance(geo, 'POINT(37 55)'::GEOMETRY) > 1)) IS NOT TRUE; Verify: inline}
+
+
+# --- NOT ---
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM places WHERE NOT ST_Within(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: places; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: geo(null)}
+      Geo {Field: geo(geometry); Predicate: (NOT (st_within(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY))) IS NOT TRUE; Verify: inline}
+
+
+# --- a question on the globe ---
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM places WHERE ST_DWithin(geo::GEOGRAPHY, 'POINT(37 55)', 100000);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: places; Projections: id
+  Index Filter:
+    Geo {Field: geo(geometry); Predicate: st_dwithin(CAST(geo AS GEOGRAPHY), 'POINT(37 55)'::GEOGRAPHY, 100000, true); Verify: false}
+  Table Filter:
+    Geo {Field: geo(geometry); Predicate: st_dwithin(CAST(geo AS GEOGRAPHY), 'POINT(37 55)'::GEOGRAPHY, 100000, true); Verify: table filter}
+
+
+# --- an empty constant ---
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM places WHERE ST_Intersects(geo, 'POINT EMPTY');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: places; Projections: id
+  Index Filter:
+    Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POINT EMPTY'::GEOMETRY); Cells: all; Verify: false}
+  Table Filter:
+    Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POINT EMPTY'::GEOMETRY); Cells: all; Verify: table filter}
+
+
+# --- not a constant: a filter ---
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM places WHERE ST_Intersects(geo, other);
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: #2
+  FILTER (est=1) Expression: st_intersects(geo, other)
+    IRESEARCH_SCAN (est=2) Table: places; Projections: geo (x, y), other (x, y), id
+
+
+# --- a column that is not in the index: a filter ---
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM places WHERE ST_Intersects(other, 'POLYGON((37 55,38 55,38 56,37 56,37 55))');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: places; Projections: id; Column Filter: st_intersects(other, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY)
+
+
+# --- true for whatever is far away ---
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM places WHERE ST_Disjoint(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: places; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: geo(null)}
+      Geo {Field: geo(geometry); Predicate: (st_disjoint(geo, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY)) IS NOT TRUE; Verify: inline}
+
+
+statement ok
+CREATE TABLE globe(id INTEGER PRIMARY KEY, geo GEOGRAPHY)
+
+
+statement ok
+CREATE INDEX globe_idx ON globe USING gist (geo)
+
+
+statement ok
+INSERT INTO globe VALUES (1, 'POINT(37.6 55.7)'), (2, 'POINT(0 0)')
+
+
+# --- a geography ---
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM globe WHERE ST_DWithin(geo, 'POINT(37 55)', 100000);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: globe; Projections: id
+  Index Filter:
+    Geo {Field: geo(geography); Predicate: st_dwithin(geo, 'POINT(37 55)'::GEOGRAPHY, 100000, true); Verify: false}
+  Table Filter:
+    Geo {Field: geo(geography); Predicate: st_dwithin(geo, 'POINT(37 55)'::GEOGRAPHY, 100000, true); Verify: table filter}
+
+
+# --- a geography on the plane: a filter ---
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM globe WHERE ST_Intersects(geo::GEOMETRY, 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: globe; Projections: id; Column Filter: st_intersects(CAST(geo AS GEOMETRY('OGC:CRS84')), 'POLYGON((37 55,38 55,38 56,37 56,37 55))'::GEOMETRY)

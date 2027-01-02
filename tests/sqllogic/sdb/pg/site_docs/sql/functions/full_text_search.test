@@ -69,18 +69,15 @@ statement ok
 INSERT INTO vecs_i VALUES (1, [1, 0, 0]::FLOAT[3]), (2, [0, 5, 0]::FLOAT[3]), (3, [2, 2, 2]::FLOAT[3]);
 
 statement ok
-CREATE TABLE geo (id INTEGER PRIMARY KEY, geo GEOMETRY('OGC:CRS84'));
+CREATE TABLE geo (id INTEGER PRIMARY KEY, geo GEOMETRY);
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY gj AS encode_geojson(coding := 's2point');
-
-statement ok
-CREATE INDEX geo_idx ON geo USING inverted (id, geo gj);
+CREATE INDEX geo_idx ON geo (geo);
 
 statement ok
 INSERT INTO geo VALUES
-    (1, 'POINT(37.6 55.7)'::GEOMETRY('OGC:CRS84')),
-    (2, 'POINT(37.7 55.8)'::GEOMETRY('OGC:CRS84'));
+    (1, 'POINT(37.6 55.7)'),
+    (2, 'POINT(37.7 55.8)');
 
 statement ok
 CREATE TABLE scored (id INTEGER PRIMARY KEY, body VARCHAR);
@@ -102,13 +99,10 @@ INSERT INTO scored VALUES
     (5, 'the lazy dog sleeps all day');
 
 statement ok
-CREATE TABLE geo_demo (id INTEGER PRIMARY KEY, name VARCHAR, shape JSON);
+CREATE TABLE geo_demo (id INTEGER PRIMARY KEY, name VARCHAR, shape GEOMETRY);
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY geo_demo_dict AS encode_geojson();
-
-statement ok
-CREATE INDEX geo_demo_idx ON geo_demo USING inverted (id, name, shape geo_demo_dict);
+CREATE INDEX ON geo_demo (shape);
 
 statement ok
 INSERT INTO geo_demo VALUES
@@ -119,20 +113,17 @@ INSERT INTO geo_demo VALUES
     (5, 'overlap_box', '{"type":"Polygon","coordinates":[[[5,5],[15,5],[15,15],[5,15],[5,5]]]}');
 
 statement ok
-CREATE TABLE cities (id INTEGER PRIMARY KEY, name VARCHAR, loc GEOMETRY('OGC:CRS84'));
+CREATE TABLE cities (id INTEGER PRIMARY KEY, name VARCHAR, loc GEOGRAPHY);
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY cities_dict AS encode_geojson(coding := 's2point');
-
-statement ok
-CREATE INDEX cities_idx ON cities USING inverted (id, name, loc cities_dict);
+CREATE INDEX cities_idx ON cities (loc);
 
 statement ok
 INSERT INTO cities VALUES
-    (1, 'kremlin',    'POINT(37.617499 55.752023)'::GEOMETRY('OGC:CRS84')),
-    (2, 'red_square', 'POINT(37.620795 55.753930)'::GEOMETRY('OGC:CRS84')),
-    (3, 'gorky_park', 'POINT(37.601111 55.731389)'::GEOMETRY('OGC:CRS84')),
-    (4, 'spb_palace', 'POINT(30.314611 59.939095)'::GEOMETRY('OGC:CRS84'));
+    (1, 'kremlin',    'POINT(37.617499 55.752023)'),
+    (2, 'red_square', 'POINT(37.620795 55.753930)'),
+    (3, 'gorky_park', 'POINT(37.601111 55.731389)'),
+    (4, 'spb_palace', 'POINT(30.314611 59.939095)');
 
 statement ok
 CREATE TABLE passages (id INTEGER PRIMARY KEY, body VARCHAR);
@@ -910,8 +901,8 @@ id	distance
 # DOCS_TEST_BODY
 query
 SELECT id
-FROM geo_idx
-WHERE ST_Intersects(geo, 'POINT(37.6 55.7)'::GEOMETRY('OGC:CRS84'))
+FROM geo
+WHERE ST_Intersects(geo, 'POINT(37.6 55.7)')
 ORDER BY id;
 ----
 id
@@ -921,7 +912,7 @@ id
 # DOCS_TEST_BODY
 query
 SELECT id
-FROM geo_idx
+FROM geo
 WHERE ST_Intersects(geo, '{"type": "Point", "coordinates": [37.6, 55.7]}')
 ORDER BY id;
 ----
@@ -932,8 +923,8 @@ id
 # DOCS_TEST_BODY
 query
 SELECT id
-FROM geo_idx
-WHERE ST_Contains(geo, 'POINT(37.6 55.7)'::GEOMETRY('OGC:CRS84'))
+FROM geo
+WHERE ST_Contains(geo, 'POINT(37.6 55.7)')
 ORDER BY id;
 ----
 id
@@ -943,8 +934,8 @@ id
 # DOCS_TEST_BODY
 query
 SELECT id
-FROM geo_idx
-WHERE ST_Distance_Between(geo, 'POINT(37.6 55.7)'::GEOMETRY('OGC:CRS84'), 0, 5000)
+FROM geo
+WHERE ST_Distance_Between(geo, 'POINT(37.6 55.7)', 0, 5000)
 ORDER BY id;
 ----
 id
@@ -954,8 +945,8 @@ id
 # DOCS_TEST_BODY
 query
 SELECT id
-FROM geo_idx
-WHERE ST_Distance_Centroid(geo, 'POINT(37.6 55.7)'::GEOMETRY('OGC:CRS84')) < 5000
+FROM geo
+WHERE ST_Distance_Centroid(geo, 'POINT(37.6 55.7)') < 5000
 ORDER BY id;
 ----
 id
@@ -964,19 +955,21 @@ id
 # DOCS_TEST: geometry_distance_operator
 # DOCS_TEST_BODY
 query
-SELECT id, round(geo <-> 'POINT(37.6 55.7)'::GEOMETRY('OGC:CRS84'), 4) AS degrees
+SELECT id,
+       round(geo <-> 'POINT(37.6 55.7)', 4) AS degrees,
+       round(geo::GEOGRAPHY <-> 'POINT(37.6 55.7)') AS metres
 FROM geo
-ORDER BY geo <-> 'POINT(37.6 55.7)'::GEOMETRY('OGC:CRS84');
+ORDER BY geo <-> 'POINT(37.6 55.7)';
 ----
-id	degrees
-1	0
-2	0.1414
+id	degrees	metres
+1	0	0
+2	0.1414	12760
 
 # DOCS_TEST: st_intersects_matrix
 # DOCS_TEST_BODY
 query
 SELECT id, name
-FROM geo_demo_idx
+FROM geo_demo
 WHERE ST_Intersects(
         shape,
         '{"type":"Polygon","coordinates":[[[0,0],[10,0],[10,10],[0,10],[0,0]]]}'
@@ -993,7 +986,7 @@ id	name
 # DOCS_TEST_BODY
 query
 SELECT id, name
-FROM geo_demo_idx
+FROM geo_demo
 WHERE ST_Contains(
         '{"type":"Polygon","coordinates":[[[0,0],[10,0],[10,10],[0,10],[0,0]]]}',
         shape
@@ -1003,13 +996,12 @@ ORDER BY id;
 id	name
 1	red_square
 2	inner_point
-3	edge_point
 
 # DOCS_TEST: st_contains_field_query
 # DOCS_TEST_BODY
 query
 SELECT id, name
-FROM geo_demo_idx
+FROM geo_demo
 WHERE ST_Contains(shape, '{"type":"Point","coordinates":[5,5]}')
 ORDER BY id;
 ----
@@ -1017,12 +1009,30 @@ id	name
 1	red_square
 2	inner_point
 
+# DOCS_TEST: st_covers_matrix
+# DOCS_TEST_BODY
+query
+SELECT name,
+       ST_Contains('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))', shape) AS contains,
+       ST_Covers('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))', shape) AS covers,
+       ST_Contains(shape, 'POINT(5 5)') AS contains_point,
+       ST_Covers(shape, 'POINT(5 5)') AS covers_point
+FROM geo_demo
+ORDER BY id;
+----
+name	contains	covers	contains_point	covers_point
+red_square	t	t	t	t
+inner_point	t	t	t	t
+edge_point	f	t	f	f
+far_point	f	f	f	f
+overlap_box	f	f	f	t
+
 # DOCS_TEST: st_distance_centroid_ring
 # DOCS_TEST_BODY
 query
 SELECT id, name
-FROM cities_idx
-WHERE ST_Distance_Centroid(loc, 'POINT(37.617499 55.752023)'::GEOMETRY('OGC:CRS84')) < 3000
+FROM cities
+WHERE ST_Distance_Centroid(loc, 'POINT(37.617499 55.752023)') < 3000
 ORDER BY id;
 ----
 id	name
@@ -1034,8 +1044,8 @@ id	name
 # DOCS_TEST_BODY
 query
 SELECT id, name
-FROM cities_idx
-WHERE ST_Distance_Between(loc, 'POINT(37.617499 55.752023)'::GEOMETRY('OGC:CRS84'), 300, 3000)
+FROM cities
+WHERE ST_Distance_Between(loc, 'POINT(37.617499 55.752023)', 300, 3000)
 ORDER BY id;
 ----
 id	name

@@ -1,0 +1,76 @@
+# The length of stored lines on the globe is that of the same lines made by the query, however many of their neighbours are asked for.
+
+statement ok
+SET GLOBAL geometry_minimum_shredding_size = 0
+
+statement ok
+CREATE TABLE texts AS
+SELECT
+  i AS id,
+  CASE
+    WHEN i % 11 = 0 THEN NULL
+    WHEN i % 13 = 0 THEN 'LINESTRING EMPTY'
+    ELSE 'LINESTRING(' || (SELECT string_agg(((i * 7 + k * 13) % 300 - 150) || ' ' || ((i * 3 + k * k) % 160 - 80), ',' ORDER BY k) FROM range(2 + i % 9) c(k)) || ')'
+  END AS line
+FROM range(6000) r(i);
+
+statement ok
+CREATE TABLE lines AS SELECT id, line::GEOGRAPHY AS way FROM texts;
+
+statement ok
+CREATE TABLE several AS SELECT id, ST_Multi(line::GEOMETRY)::GEOGRAPHY AS way FROM texts WHERE line NOT LIKE '%EMPTY';
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT
+  count(way) AS lines,
+  abs(sum(ST_Length(way)) - (SELECT sum(ST_Length(line::GEOGRAPHY)) FROM texts)) < 0.001 AS on_spheroid,
+  abs(sum(ST_Length(way, false)) - (SELECT sum(ST_Length(line::GEOGRAPHY, false)) FROM texts)) < 0.001 AS on_sphere,
+  count(*) FILTER (WHERE ST_Length(way) = 0) AS empty
+FROM lines;
+----
+lines	on_spheroid	on_sphere	empty
+5454	t	t	420
+
+query
+SELECT
+  count(way) AS lines,
+  abs(sum(ST_Length(way)) - (SELECT sum(ST_Length(line::GEOGRAPHY)) FROM texts WHERE line NOT LIKE '%EMPTY')) < 0.001 AS on_spheroid,
+  abs(sum(ST_Length(way, false)) - (SELECT sum(ST_Length(line::GEOGRAPHY, false)) FROM texts WHERE line NOT LIKE '%EMPTY')) < 0.001 AS on_sphere
+FROM several;
+----
+lines	on_spheroid	on_sphere
+5034	t	t
+
+query
+WITH few AS (
+  SELECT sum(ST_Length(line::GEOGRAPHY)) AS length FROM texts WHERE id % 90 = 7
+)
+SELECT
+  abs(sum(ST_Length(way)) FILTER (WHERE id % 90 = 7) - any_value(few.length)) < 0.001 AS filtered,
+  abs(sum(CASE WHEN id % 90 = 7 THEN ST_Length(way) END) - any_value(few.length)) < 0.001 AS in_case,
+  (SELECT abs(sum(ST_Length(way)) - any_value(few.length)) < 0.001 FROM lines, few WHERE id % 90 = 7) AS in_where,
+  (SELECT abs(sum(ST_Length(way)) - any_value(few.length)) < 0.001 FROM lines JOIN range(7, 6000, 90) r(i) ON id = i, few) AS joined
+FROM lines, few;
+----
+filtered	in_case	in_where	joined
+t	t	t	t
+
+# Parts that lie anywhere on the globe are as near as their nearest pair.
+query
+WITH many AS (
+  SELECT
+    k,
+    ST_Collect(ST_Point((hash(i * 2 + k) % 360)::INT - 180, (hash(i * 7 + k) % 160)::INT - 80)) AS places
+  FROM range(300) r(i), range(2) s(k)
+  GROUP BY k
+)
+SELECT
+  abs(ST_Distance(a.places::GEOGRAPHY, b.places::GEOGRAPHY) - (SELECT min(ST_Distance(x.geom::GEOGRAPHY, y.geom::GEOGRAPHY)) FROM ST_Dump(a.places) x, ST_Dump(b.places) y)) < 0.001 AS nearest_pair
+FROM many a, many b
+WHERE a.k = 0 AND b.k = 1;
+----
+nearest_pair
+t

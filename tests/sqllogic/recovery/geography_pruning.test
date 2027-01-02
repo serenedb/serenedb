@@ -1,0 +1,62 @@
+# Every coordinate of a grid across the antimeridian finds its own zone, before
+# and after a restart.
+control substitution on
+
+statement ok
+CREATE TABLE gpr_grid (i INTEGER, g geography) WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+INSERT INTO gpr_grid SELECT i, ST_Point(178 + (i % 64) * 0.0625, -88 + (i // 64) * 2.75)::geography FROM range(4096) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gpr_grid;
+
+
+loop restart 0 2
+
+
+query
+SELECT (SELECT count(*) FROM gpr_grid WHERE g && 'POINT(178 -88)') AS first,
+       (SELECT count(*) FROM gpr_grid WHERE g && 'POINT(-178.0625 85.25)') AS last,
+       (SELECT count(*) FROM gpr_grid WHERE g && 'POINT(-179.9375 -33)') AS inside,
+       (SELECT count(*) FROM gpr_grid WHERE g && 'POINT(180 -88)') AS seam_east,
+       (SELECT count(*) FROM gpr_grid WHERE g && 'POINT(-180 -88)') AS seam_west,
+       (SELECT count(*) FROM gpr_grid WHERE g && 'POINT(0 0)') AS far_side;
+----
+first	last	inside	seam_east	seam_west	far_side
+1	1	1	1	1	0
+
+
+# 33 of the 64 longitudes at every latitude, with zones and without them.
+query
+SELECT (SELECT count(*) FROM gpr_grid WHERE g && 'MULTIPOINT(179 -88, -179 88)') AS zones,
+       (SELECT count(*) FROM gpr_grid WHERE g && 'MULTIPOINT(179 -88, -179 88)' OR i < 0) AS every_row;
+----
+zones	every_row
+2112	2112
+
+
+# A pole has all longitudes.
+query
+SELECT (SELECT count(*) FROM gpr_grid WHERE g && 'MULTIPOINT(179 -90, -179 90)') AS poles,
+       (SELECT count(*) FROM gpr_grid WHERE g && 'MULTIPOINT(0 80, 0 90)') AS cap;
+----
+poles	cap
+4096	128
+
+
+statement ok
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+endloop

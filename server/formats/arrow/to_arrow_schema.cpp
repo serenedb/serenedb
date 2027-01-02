@@ -126,6 +126,7 @@ std::string FormatOf(const LogicalType& type, const ArrowExtension* extension,
     case LogicalTypeId::BIT:
     case LogicalTypeId::BIGNUM:
     case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY:
       return has_views ? "vz" : large ? "Z" : "z";
     case LogicalTypeId::DATE:
       return "tdD";

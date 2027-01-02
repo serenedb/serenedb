@@ -1,0 +1,46 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# Lines with more vertices than are looked at at once.
+
+statement ok
+CREATE TABLE lines AS SELECT n, ST_MakeLine(ST_MakePoint(i, ((i * i * 7) % 13)::float8 / 10) ORDER BY i) AS line, ST_MakeLine(ST_MakePoint(i + ((i * 3) % 7)::float8 / 20, ((i * i * 7) % 13)::float8 / 10 + ((i * 5) % 11)::float8 / 40) ORDER BY i) AS other, ST_Collect(ST_MakePoint(i + ((i * 3) % 7)::float8 / 20, ((i * i * 7) % 13)::float8 / 10 + ((i * 5) % 11)::float8 / 40) ORDER BY (i * 7) % 11, i) FILTER (WHERE i % 3 = 0) AS points FROM generate_series(1, 300) AS t(i), (VALUES (20), (64), (65), (130), (300)) AS s(n) WHERE i <= n GROUP BY n;
+
+
+query
+SELECT n, md5(ST_AsText(ST_Snap(line, points, 0.1))) AS near, md5(ST_AsText(ST_Snap(line, points, 0.3))) AS far, ST_NPoints(ST_Snap(line, points, 0.3)) AS vertices, md5(ST_AsText(ST_Snap(line, other, 0.2))) AS to_line, md5(ST_AsText(ST_Snap(points, line, 0.2))) AS of_points FROM lines ORDER BY n;
+----
+n	near	far	vertices	to_line	of_points
+20	4a4930994e76da5ada2e2afa6ef146dd	33747598c13837e9138761e6d065ac4c	21	66f9e318748ebb2273b836987652b308	b192a5409815d9e78bc87c3a389e5ae5
+64	d71203422a7aa222fa3ad57ebb04b791	946fdc3cf45ef2ac7a6b8a5de12dbd40	69	1e7a78203c2414bbdd12bb445277b61f	27e6f70c4efce8f188283b3cca78df16
+65	a89d92ffeb35923d31d506686267a01d	550491d2a53f79f80716a01e38209077	70	9a9a5ee986f0967c50d0a01d47cddd30	27e6f70c4efce8f188283b3cca78df16
+130	2186803fb170c0db4a27b8f9ce34f82f	9476ebc9390c3672a831c6f6293dec3d	139	8508b62418ed68abd9f6fc5c85e2ea7b	4854082bc0bd8b46be9e5dc6a84191b0
+300	452335675a1ffa06967f502dcb87d138	3209f4eea32d79c4b09ba713d11fbe6a	319	878a09cd8679b0075b419cbd8bf1b07e	d828d3e17aabfa926e3d9b36a5dab079
+
+
+query
+SELECT n, md5(ST_AsText(ST_Snap(ring, points, 0.2))) AS near, ST_NPoints(ST_Snap(ring, points, 0.2)) AS vertices, ST_IsClosed(ST_Snap(ring, points, 5)) AS closed FROM (SELECT n, points, ST_AddPoint(line, ST_StartPoint(line)) AS ring FROM lines) AS rings ORDER BY n;
+----
+n	near	vertices	closed
+20	bf8059db7a53a92cbdf92179ed9d9286	25	t
+64	1ed93039f47936bf5cfde36736cd9278	76	t
+65	27cbb96992b4549129f45c014bb9b7fd	75	t
+130	ae8a3e5f36dc2fa8fad10bf66a68077c	146	t
+300	84d9d59d3cb2c4a5a03ac34622837465	351	t
+
+
+query
+SELECT n, ST_LineCrossingDirection(line, ST_Translate(line, 0.37, 0.013)) AS direction, ST_LineCrossingDirection(ST_Translate(line, 0.37, 0.013), line) AS turned, ST_LineCrossingDirection(line, ST_Translate(ST_Reverse(line), 0.37, 0.013)) AS backwards, ST_LineCrossingDirection(line, ST_Translate(line, 0, 5)) AS none, ST_LineCrossingDirection(line, ST_MakeLine(ST_MakePoint(0.5, -1), ST_MakePoint(n + 1, 2))) AS with_one FROM lines ORDER BY n;
+----
+n	direction	turned	backwards	none	with_one
+20	3	-3	3	0	-2
+64	2	-2	-2	0	-2
+65	3	-3	3	0	-2
+130	3	-3	3	0	-2
+300	2	-2	-2	0	-2
+
+
+statement ok
+DROP TABLE lines;

@@ -24,7 +24,7 @@
 #include <bit>
 #include <cstdlib>
 #include <memory>
-#include <span>
+#include <type_traits>
 #include <utility>
 
 #include "iresearch/search/bitset/window.hpp"
@@ -70,6 +70,16 @@ class BitsetStorage {
 
   doc_id_t End() const noexcept { return _end; }
 
+  template<typename Self>
+  auto Marked(this Self& self) noexcept {
+    return static_cast<std::conditional_t<
+      std::is_const_v<Self>, const BitsetStorage*, BitsetStorage*>>(
+      self._marked.get());
+  }
+  void Mark(BitsetStorage&& marked) {
+    _marked = std::make_unique<BitsetStorage>(std::move(marked));
+  }
+
   struct Windows {
     uint32_t used = 0;
     uint32_t count = 0;
@@ -81,15 +91,32 @@ class BitsetStorage {
                     : nullptr;
   }
 
-  static std::shared_ptr<const BitsetStorage> Share(BitsetStorage&& set,
-                                                    bool finds_windows) {
+  static std::shared_ptr<BitsetStorage> Share(BitsetStorage&& set,
+                                              bool finds_windows) {
     if (finds_windows) {
       set._windows = std::make_unique<Lazy<Windows>>();
     }
-    return std::make_shared<const BitsetStorage>(std::move(set));
+    return std::make_shared<BitsetStorage>(std::move(set));
+  }
+
+  void AddMarked(uint64_t begin, uint64_t end) noexcept {
+    for (; begin < end; begin += kWindowWords) {
+      auto* IRS_RESTRICT const words = Words() + begin;
+      const auto* IRS_RESTRICT const marked = _marked->Words() + begin;
+      const auto count = std::min<uint64_t>(kWindowWords, end - begin);
+      if (!AnyBitSet(marked, count)) {
+        continue;
+      }
+      for (uint64_t w = 0; w != count; ++w) {
+        words[w] |= marked[w];
+      }
+    }
   }
 
   void Trim() noexcept {
+    if (_marked) {
+      _marked->Trim();
+    }
     auto* const words = Words();
     if (const auto tail = _end % kBits; tail != 0) {
       words[_end / kBits] &= ~uint64_t{0} >> (kBits - tail);
@@ -109,12 +136,7 @@ class BitsetStorage {
       .count = static_cast<uint32_t>(used / kWindowWords / kBits + 1)};
     found.filled = std::make_unique<uint64_t[]>(found.count);
     for (uint32_t w = 0, i = 0; w < used; w += kWindowWords, ++i) {
-      uint64_t any = 0;
-      for (const auto word :
-           std::span{words + w, std::min<uint32_t>(kWindowWords, used - w)}) {
-        any |= word;
-      }
-      if (any != 0) {
+      if (AnyBitSet(words + w, std::min<uint32_t>(kWindowWords, used - w))) {
         SetBit(found.filled[i / kBits], i % kBits);
       }
     }
@@ -126,6 +148,7 @@ class BitsetStorage {
   uint32_t _alloc = 0;
   std::unique_ptr<uint64_t[]> _bits;
   std::unique_ptr<Lazy<Windows>> _windows;
+  std::unique_ptr<BitsetStorage> _marked;
 };
 
 inline doc_id_t NextBit(const BitsetStorage& set, doc_id_t from) noexcept {

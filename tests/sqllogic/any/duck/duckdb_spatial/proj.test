@@ -1,0 +1,21 @@
+onlyif duckdb
+statement ok
+LOAD spatial
+
+onlyif duckdb
+statement ok
+SET geometry_always_xy = true;
+
+onlyif duckdb
+query
+SELECT ST_Equals(ST_Transform({'x': 4.9041, 'y': 52.3676}::POINT_2D, 'EPSG:4326', 'EPSG:3857')::GEOMETRY, 'POINT (545921.9147992929 6866867.121983132)'::GEOMETRY) AS same;
+----
+same
+t
+
+
+query
+SELECT ST_Equals(ST_Transform(ST_Point(4.9041, 52.3676), 'EPSG:4326', 'EPSG:3857'), 'POINT (545921.9147992929 6866867.121983132)'::GEOMETRY) AS same;
+----
+same
+t

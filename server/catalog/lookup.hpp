@@ -92,6 +92,8 @@ inline constexpr auto kOmittedArgument = std::numeric_limits<uint32_t>::max();
 std::optional<ArgumentPlaces> PlacesOf(const FunctionDefinition& function,
                                        const ArgumentNames& arguments);
 
+bool Takes(const Object& function, const ArgumentNames& arguments);
+
 struct CreateTarget {
   Oid schema = 0;
   bool temporary = false;

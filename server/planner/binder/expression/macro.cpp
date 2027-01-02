@@ -444,6 +444,9 @@ MacroFunctionLookup ExpressionBinder::LookupMacroFunction(
     return {MacroFunctionKind::SET_RETURNING, {}};
   }
   auto found = binder.FindFunctions(function);
+  if (found.aggregate_beside) {
+    return {MacroFunctionKind::AGGREGATE, {}};
+  }
   if (found.function) {
     switch (found.function->header.kind) {
       case Kind::ScalarFunction: {

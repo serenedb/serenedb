@@ -300,7 +300,7 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 3 of 3
           Granular Range {Field: id(numeric); Range: >=10, <20; Posting Lists: 10; Estimated Matches: 10; Postings: 10}
         Index Filter Execute: Rows: 10
-          count::BooleanBitset {Plans: 1; Calls: 3; Rows: 10}
+          count::BooleanBitset {Plans: 1; Calls: 2; Rows: 10}
 
 
 query

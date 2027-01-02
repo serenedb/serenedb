@@ -1,0 +1,46 @@
+# a value has several terms, and each of two ranges can match another one of them
+statement ok
+CREATE TEXT SEARCH DICTIONARY rst_words AS split_text();
+
+
+statement ok
+CREATE TABLE rst (id INT, w TEXT);
+
+
+statement count 3
+INSERT INTO rst VALUES (1, 'zebra apple'), (2, 'apple'), (3, 'zebra');
+
+
+statement ok
+CREATE INDEX rst_idx ON rst USING inverted (id, w rst_words);
+
+
+query
+SELECT id FROM rst WHERE w @@ to_tsquery('[m TO *]') ORDER BY id;
+----
+id
+1
+3
+
+
+query
+SELECT id FROM rst WHERE w @@ to_tsquery('[* TO c]') ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id FROM rst WHERE w @@ to_tsquery('[m TO *] AND [* TO c]');
+----
+id
+1
+
+
+statement ok
+DROP TABLE rst;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY rst_words;

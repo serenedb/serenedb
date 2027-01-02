@@ -27,12 +27,14 @@
 #include <string_view>
 
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/catalog/column_id.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/execution/index_scan/bind.hpp"
 #include "server/execution/index_scan/function.hpp"
+#include "server/execution/index_scan/nearest.hpp"
 #include "server/execution/index_scan/state.hpp"
 #include "server/formats/multi_file/reader.hpp"
 #include "server/function/scalar/list/vector_function_names.hpp"
@@ -59,8 +61,13 @@ void AppendTypeSuffix(std::string& name, const duckdb::LogicalType& type) {
       break;
     case VARCHAR:
     case BLOB:
-    case GEOMETRY:
       name += "(string)";
+      break;
+    case GEOMETRY:
+      name += "(geometry)";
+      break;
+    case GEOGRAPHY:
+      name += "(geography)";
       break;
     default:
       if (term_dict::IsNumeric(type.id())) {
@@ -243,8 +250,12 @@ std::string ProjectionDisplayName(const ScanBindData& bind,
                                   std::span<const std::string> names) {
   const auto col_id = column_index.GetPrimaryIndex();
   if (col_id < names.size()) {
-    if (bind.columns.Output(col_id).Derived()) {
+    const auto output = bind.columns.Output(col_id);
+    if (output.Derived()) {
       return bind.columns.pushed[col_id].name;
+    }
+    if (const auto axes = output.Axes(); axes != duckdb::GeometryAxes{}) {
+      return absl::StrCat(names[col_id], " (", irs::geo::NamesOf(axes), ")");
     }
     return column_index.GetName(names[col_id]);
   }
@@ -302,6 +313,7 @@ bool ProjectionIsVirtual(const ScanBindData& bind,
   const auto catalog_col_id = bind.columns.ids[col_id];
   return catalog_col_id == kInvertedIndexScoreId ||
          catalog_col_id == kInvertedIndexExplainId ||
+         catalog_col_id == kInvertedIndexDistanceId ||
          catalog_col_id == kInvertedIndexOffsetsId ||
          catalog_col_id == kInvertedIndexTermId ||
          catalog_col_id == kInvertedIndexTermRawId ||
@@ -462,6 +474,10 @@ void ScanBindData::AppendSummary(
   if (!search.deferred.empty()) {
     out.insert("Table Filter", duckdb::ExplainValue(TableFilterNode(
                                  search.deferred, name_of, type_of, key_of)));
+  }
+  if (search.nearest) {
+    out.insert("Nearest", absl::StrCat(search.nearest->rows, " by ",
+                                       search.nearest->distance->ToString()));
   }
   for (const auto& req : ts_dict.requests) {
     if (!req.having_filter) {

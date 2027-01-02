@@ -128,13 +128,6 @@ inline bool IsTsDictFunctionName(std::string_view name) {
          name == kTsDictMax;
 }
 
-// Geo -- ST_Distance_Centroid is only usable inside an index scan
-// (the filter builder turns `expr OP const` into a GeoDistanceFilter).
-inline constexpr std::string_view kGeoInRange = "st_distance_between";
-inline constexpr std::string_view kGeoDistance = "st_distance_centroid";
-inline constexpr std::string_view kGeoIntersects = "st_intersects";
-inline constexpr std::string_view kGeoContains = "st_contains";
-
 const duckdb::LogicalType& MakeTSQueryType();
 
 // Stub body shared by optimizer-claimed search functions across TUs:

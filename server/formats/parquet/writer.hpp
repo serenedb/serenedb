@@ -57,10 +57,8 @@ namespace duckdb {
 class FileSystem;
 class ColumnWriterStatistics;
 class ClientContext;
-class GeoParquetFileMetadata;
 class ParquetWriter;
 class PhysicalOperator;
-enum class GeoParquetVersion : uint8_t;
 
 struct PreparedParquetLayout {
   std::vector<duckdb_parquet::SchemaElement> schema;
@@ -265,7 +263,9 @@ class ParquetWriter {
   uint32_t WriteModule(std::unique_ptr<AsyncWriteBuffer> buffer,
                        const ParquetModule& written);
 
-  GeoParquetFileMetadata& GetGeoParquetData();
+  GeoParquetMetadataWriter* GetGeoParquetData() {
+    return geoparquet_data.get();
+  }
 
   static bool TryGetParquetType(
     const LogicalType& duckdb_type,
@@ -316,7 +316,7 @@ class ParquetWriter {
 
   std::vector<std::unique_ptr<ColumnWriter>> column_writers;
 
-  std::unique_ptr<GeoParquetFileMetadata> geoparquet_data;
+  std::unique_ptr<GeoParquetMetadataWriter> geoparquet_data;
   std::vector<ParquetBloomFilterEntry> bloom_filters;
 
   std::vector<ColumnStatsUnifier> stats_unifiers;

@@ -25,9 +25,6 @@
 #include <absl/strings/str_cat.h>
 #include <libxml/chvalid.h>
 #include <libxml/entities.h>
-#include <libxml/parser.h>
-#include <libxml/tree.h>
-#include <libxml/xmlerror.h>
 #include <libxml/xmlstring.h>
 #include <libxml/xpath.h>
 #include <libxml/xpathInternals.h>
@@ -61,6 +58,7 @@
 #include "server/function/scalar_function.hpp"
 #include "server/function/types/cast.hpp"
 #include "server/function/types/float.hpp"
+#include "server/function/types/xml_reader.hpp"
 #include "server/session/settings/settings.hpp"
 
 namespace irs::pg {
@@ -69,51 +67,14 @@ namespace {
 constexpr std::string_view kDefaultVersion = "1.0";
 constexpr std::string_view kDeclarationStart = "<?xml";
 
-constexpr int kBaseOptions = XML_PARSE_IGNORE_ENC | XML_PARSE_NO_SYS_CATALOG;
 constexpr int kDocumentOptions =
-  kBaseOptions | XML_PARSE_NOENT | XML_PARSE_DTDATTR;
-
-template<auto Free>
-struct XmlFree {
-  void operator()(auto* object) const noexcept { Free(object); }
-};
-
-using XmlDoc = std::unique_ptr<xmlDoc, XmlFree<xmlFreeDoc>>;
+  kXmlOptions | XML_PARSE_NOENT | XML_PARSE_DTDATTR;
 
 struct XmlStringFree {
   void operator()(xmlChar* text) const noexcept { xmlFree(text); }
 };
 
 using XmlString = std::unique_ptr<xmlChar, XmlStringFree>;
-
-xmlParserErrors LoadNothing(void*, const char*, const char*, xmlResourceType,
-                            xmlParserInputFlags, xmlParserInput** out) {
-  *out = xmlNewInputFromString(nullptr, "", XML_INPUT_BUF_STATIC);
-  return *out ? XML_ERR_OK : XML_ERR_NO_MEMORY;
-}
-
-[[noreturn]] void ThrowOutOfMemory() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-                  ERR_MSG("could not allocate XML parser state"));
-}
-
-xmlParserInput* NewInput(std::string_view text) {
-  auto* input = xmlNewInputFromMemory(nullptr, text.data(), text.size(),
-                                      XML_INPUT_BUF_STATIC);
-  if (!input) {
-    ThrowOutOfMemory();
-  }
-  return input;
-}
-
-const xmlChar* AsXmlChars(std::string_view text) {
-  return reinterpret_cast<const xmlChar*>(text.data());
-}
-
-std::string_view AsView(const xmlChar* text) {
-  return text ? std::string_view{reinterpret_cast<const char*>(text)}
-              : std::string_view{};
-}
 
 void SkipXmlSpace(std::string_view& text) {
   while (!text.empty() && xmlIsBlank_ch(static_cast<unsigned char>(text[0]))) {
@@ -280,61 +241,26 @@ bool DoctypeInContent(std::string_view text) {
 
 class XmlParser {
  public:
-  XmlParser() : _context{xmlNewParserCtxt()} {
-    if (!_context) {
-      ThrowOutOfMemory();
-    }
-    xmlCtxtSetErrorHandler(_context.get(), NoteError, this);
-    xmlCtxtSetResourceLoader(_context.get(), LoadNothing, nullptr);
-  }
-
   bool WellFormed(std::string_view text, XmlOption option) {
-    Start(XML_ERR_FATAL);
     return option == XmlOption::Document ? WellFormedDocument(text)
                                          : WellFormedContent(text);
   }
 
   XmlDoc ReadDocument(std::string_view text) {
-    Start(XML_ERR_ERROR);
-    xmlCtxtReset(_context.get());
-    xmlCtxtSetOptions(_context.get(), kBaseOptions);
-    XmlDoc doc{xmlCtxtParseDocument(_context.get(), NewInput(text))};
-    if (_failed) {
-      doc.reset();
-    }
-    return doc;
+    return _reader.Read(text, kXmlOptions, XML_ERR_ERROR);
   }
 
-  const std::string& Detail() const { return _detail; }
+  const std::string& Detail() const { return _reader.Detail(); }
 
  private:
-  void Start(xmlErrorLevel min_level) {
-    _min_level = min_level;
-    _failed = false;
-    _detail.clear();
-  }
-
-  static void NoteError(void* data, const xmlError* error) {
-    auto& parser = *static_cast<XmlParser*>(data);
-    if (error->level < parser._min_level) {
-      return;
-    }
-    if (!parser._failed && error->message) {
-      parser._detail =
-        absl::StrCat("line ", error->line, ": ",
-                     absl::StripTrailingAsciiWhitespace(error->message));
-    }
-    parser._failed = true;
-  }
-
   bool WellFormedDocument(std::string_view text) {
-    xmlCtxtReset(_context.get());
-    xmlCtxtSetOptions(_context.get(), kDocumentOptions);
-    const XmlDoc doc{xmlCtxtParseDocument(_context.get(), NewInput(text))};
+    auto& context = _reader.Start(kDocumentOptions, XML_ERR_FATAL);
+    const XmlDoc doc{xmlCtxtParseDocument(&context, XmlReader::NewInput(text))};
     return static_cast<bool>(doc);
   }
 
   bool WellFormedContent(std::string_view text) {
+    auto& context = _reader.Start(kXmlOptions, XML_ERR_FATAL);
     const auto decl = ParseXmlDecl(text);
     if (!decl) {
       return false;
@@ -349,21 +275,17 @@ class XmlParser {
     const std::string version{decl->version.value_or("")};
     const XmlDoc doc{xmlNewDoc(decl->version ? AsXmlChars(version) : nullptr)};
     if (!doc) {
-      ThrowOutOfMemory();
+      ThrowNoMemoryForXml();
     }
     doc->encoding = xmlStrdup(AsXmlChars("UTF-8"));
     doc->standalone = decl->standalone;
-    xmlCtxtSetOptions(_context.get(), kBaseOptions);
-    xmlFreeNodeList(xmlCtxtParseContent(_context.get(), NewInput(content),
+    xmlFreeNodeList(xmlCtxtParseContent(&context, XmlReader::NewInput(content),
                                         reinterpret_cast<xmlNode*>(doc.get()),
                                         0));
-    return !(xmlCtxtGetStatus(_context.get()) & XML_STATUS_NOT_WELL_FORMED);
+    return !(xmlCtxtGetStatus(&context) & XML_STATUS_NOT_WELL_FORMED);
   }
 
-  std::unique_ptr<xmlParserCtxt, XmlFree<xmlFreeParserCtxt>> _context;
-  xmlErrorLevel _min_level = XML_ERR_FATAL;
-  bool _failed = false;
-  std::string _detail;
+  XmlReader _reader;
 };
 
 std::optional<irs::pg::SqlErrorData> Check(XmlParser& parser,
@@ -510,7 +432,7 @@ void XmlTextFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       const std::string text{value.AsView()};
       const XmlString escaped{xmlEncodeSpecialChars(nullptr, AsXmlChars(text))};
       if (!escaped) {
-        ThrowOutOfMemory();
+        ThrowNoMemoryForXml();
       }
       const auto view = AsView(escaped.get());
       return heap.AddString(view.data(), view.size());
@@ -518,21 +440,22 @@ void XmlTextFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 }
 
 std::string NodeToXml(xmlNode* node) {
-  if (node->type == XML_ATTRIBUTE_NODE || node->type == XML_TEXT_NODE) {
+  if (node->type == XML_ATTRIBUTE_NODE || node->type == XML_TEXT_NODE ||
+      node->type == XML_NAMESPACE_DECL) {
     const XmlString text{xmlXPathCastNodeToString(node)};
     if (!text) {
-      ThrowOutOfMemory();
+      ThrowNoMemoryForXml();
     }
     return duckdb::EntityEscaper::Xml().Escaped(AsView(text.get()));
   }
   const std::unique_ptr<xmlBuffer, XmlFree<xmlBufferFree>> buffer{
     xmlBufferCreate()};
   if (!buffer) {
-    ThrowOutOfMemory();
+    ThrowNoMemoryForXml();
   }
   auto* copy = xmlCopyNode(node, 1);
   if (!copy) {
-    ThrowOutOfMemory();
+    ThrowNoMemoryForXml();
   }
   const bool document = copy->type == XML_DOCUMENT_NODE;
   const auto dumped = xmlNodeDump(buffer.get(), nullptr, copy, 0, 0);
@@ -542,7 +465,7 @@ std::string NodeToXml(xmlNode* node) {
     xmlFreeNode(copy);
   }
   if (dumped == -1) {
-    ThrowOutOfMemory();
+    ThrowNoMemoryForXml();
   }
   return std::string{
     reinterpret_cast<const char*>(xmlBufferContent(buffer.get())),
@@ -583,7 +506,7 @@ void EvaluateXpath(XmlParser& parser, std::string_view path,
   const std::unique_ptr<xmlXPathContext, XmlFree<xmlXPathFreeContext>> context{
     xmlXPathNewContext(doc.get())};
   if (!context) {
-    ThrowOutOfMemory();
+    ThrowNoMemoryForXml();
   }
   bool failed = false;
   xmlXPathSetErrorHandler(

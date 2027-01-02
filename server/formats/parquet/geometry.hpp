@@ -12,48 +12,30 @@
 #pragma once
 
 #include <absl/synchronization/mutex.h>
-#include <stdint.h>
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 
+#include "iresearch/types/geometry_type.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/memory/optional_ptr.hpp"
-#include "iresearch/utils/typedefs.hpp"
-#include "iresearch/vector/data_chunk.hpp"
 #include "parquet_types.h"
-#include "server/formats/parquet/column_writer.hpp"
+#include "server/formats/parquet/column_reader.hpp"
+#include "server/formats/parquet/column_schema.hpp"
 
-namespace duckdb_parquet {
-
-struct FileMetaData;
-
-}  // namespace duckdb_parquet
 namespace duckdb {
 
-struct ParquetColumnSchema;
-class ParquetReader;
-class ParquetWriter;
-class ColumnReader;
 class ClientContext;
 
 struct GeometryColumnReader {
-  static std::unique_ptr<ColumnReader> Create(const ParquetReader& reader,
-                                              const ParquetColumnSchema& schema,
-                                              ClientContext& context);
-};
-
-enum class GeoParquetColumnEncoding : uint8_t {
-  WKB = 1,
-  POINT,
-  LINESTRING,
-  POLYGON,
-  MULTIPOINT,
-  MULTILINESTRING,
-  MULTIPOLYGON,
+  static std::unique_ptr<ColumnReader> Create(
+    ClientContext& context, const ParquetColumnSchema& schema,
+    std::unique_ptr<ColumnReader> stored);
 };
 
 enum class GeoParquetVersion : uint8_t {
@@ -61,16 +43,6 @@ enum class GeoParquetVersion : uint8_t {
   // GeoParquet 1.0 has the widest support among readers and writers
   V1,
 
-  // Write GeoParquet 2.0
-  // The GeoParquet 2.0 options is identical to GeoParquet 1.0 except the
-  // underlying storage
-  // of spatial columns is Parquet native geometry, where the Parquet writer
-  // will include
-  // native statistics according to the underlying Parquet options. Compared to
-  // 'BOTH', this will
-  // actually write the metadata as containing GeoParquet version 2.0.0
-  // However, V2 isnt standardized yet, so this option is still a bit
-  // experimental
   V2,
 
   // Write GeoParquet 1.0 metadata, with native Parquet geometry types
@@ -87,57 +59,48 @@ enum class GeoParquetVersion : uint8_t {
   NONE,
 };
 
-struct GeoParquetColumnMetadata {
-  // The encoding of the geometry column
-  GeoParquetColumnEncoding geometry_encoding;
-
-  // The statistics of the geometry column
-  GeometryStatsData stats;
-
-  // The crs of the geometry column (if any) in PROJJSON format
-  std::string projjson;
-
-  // Used to track the "primary" geometry column (if any)
-  idx_t insertion_index = 0;
-
-  GeoParquetColumnMetadata() {
-    geometry_encoding = GeoParquetColumnEncoding::WKB;
-    stats.SetEmpty();
-  }
+struct GeoParquetColumn {
+  GeometryType encoding = GeometryType::INVALID;
+  GeometryModel model = GeometryModel::PLANE;
+  std::string crs;
+  std::string box_column;
 };
 
 class GeoParquetFileMetadata {
  public:
-  using GeometryColumns =
-    irs::containers::NodeHashMap<std::string, GeoParquetColumnMetadata>;
-
-  explicit GeoParquetFileMetadata(GeoParquetVersion geo_parquet_version)
-    : version(geo_parquet_version) {}
-  void AddGeoParquetStats(const std::string& column_name,
-                          const LogicalType& type,
-                          const GeometryStatsData& stats,
-                          GeoParquetVersion version);
-  bool MetadataEntry(ParquetWriter& parquet_writer,
-                     duckdb_parquet::KeyValue& kv);
-
-  // Try to read GeoParquet metadata. Returns nullptr if not found, invalid or
-  // the required spatial extension is not available.
   static std::unique_ptr<GeoParquetFileMetadata> TryRead(
-    const duckdb_parquet::FileMetaData& file_meta_data, ClientContext& context);
-  const GeometryColumns& GetColumnMeta() const { return geometry_columns; }
-  optional_ptr<const GeoParquetColumnMetadata> GetColumnMeta(
-    std::string_view column_name) const;
+    const duckdb_parquet::FileMetaData& file);
 
-  bool IsGeometryColumn(std::string_view column_name) const {
-    return geometry_columns.find(column_name) != geometry_columns.end();
-  }
+  static bool IsConversionEnabled(const ClientContext& context);
 
-  static bool IsGeoParquetConversionEnabled(const ClientContext& context);
+  const GeoParquetColumn* Find(std::string_view name) const;
 
  private:
-  absl::Mutex write_lock;
-  GeometryColumns geometry_columns;
-  GeoParquetVersion version;
+  irs::containers::FlatHashMap<std::string, GeoParquetColumn> _columns;
+};
+
+class GeoParquetMetadataWriter {
+ public:
+  explicit GeoParquetMetadataWriter(GeoParquetVersion version) noexcept
+    : _version{version} {}
+
+  void AddColumn(const std::string& name, const LogicalType& type);
+
+  void AddStats(std::string_view name, const GeometryStatsData& stats);
+
+  std::string Write() const;
+
+ private:
+  struct Column {
+    size_t position = 0;
+    GeometryModel model = GeometryModel::PLANE;
+    std::optional<std::string> crs;
+    GeometryStatsData stats;
+  };
+
+  mutable absl::Mutex _lock;
+  irs::containers::NodeHashMap<std::string, Column> _columns;
+  GeoParquetVersion _version;
 };
 
 }  // namespace duckdb

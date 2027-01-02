@@ -1,0 +1,28 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# With distance 0 one shape has to cover the other one, all of its inside too.
+query
+SELECT ST_DFullyWithin(square, 'POLYGON((0 0, 5 0, 5 5, 0 5, 0 0))'::geometry, 0) AS a_part, ST_DFullyWithin(square, square, 0) AS itself, ST_DFullyWithin(square, 'POLYGON((5 5, 15 5, 15 6, 5 6, 5 5))'::geometry, 0) AS reaches_out, ST_DFullyWithin(ST_Boundary(square), square, 0) AS border_only, ST_DFullyWithin('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (2 2, 3 2, 3 3, 2 3, 2 2))'::geometry, square, 0) AS over_a_hole FROM (SELECT 'POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::geometry AS square) s;
+----
+a_part	itself	reaches_out	border_only	over_a_hole
+t	t	f	f	f
+
+
+# The large ring stays empty inside, but the second shape is nowhere near it.
+query
+SELECT ST_DFullyWithin(rings, inner_shape, 4) AS at_4, ST_DFullyWithin(rings, inner_shape, 6) AS at_6 FROM (SELECT 'MULTILINESTRING((100 0, 200 0, 200 100, 100 100, 100 0), (0 0, 10 0, 10 10, 0 10, 0 0))'::geometry AS rings, 'POLYGON((-1 1, 5 1, 5 5, -1 5, -1 1))'::geometry AS inner_shape) s;
+----
+at_4	at_6
+f	t
+
+
+# A line that is nowhere holds nothing, and the one beside it is still there.
+skipif postgres
+query
+SELECT ST_DFullyWithin(ST_Collect(nowhere, 'LINESTRING(0 0, 1 1)'::geometry), area, 5) AS beside_a_line, ST_DFullyWithin(nowhere, area, 5) AS alone FROM (SELECT ST_MakeLine(ST_MakePoint('nan', 1), ST_MakePoint('nan', 2)) AS nowhere, 'POLYGON((0 0, 1 0, 1 1, 0 0))'::geometry AS area) AS shapes;
+----
+beside_a_line	alone
+t	f

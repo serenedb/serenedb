@@ -446,26 +446,6 @@ struct TextToUUID {
   }
 };
 
-struct TextToGeometry {
-  static bool Operation(string_t input, string_t& result, Vector& result_vector,
-                        CastParameters& parameters) {
-    auto& heap = StringVector::GetStringHeap(result_vector);
-    if (!parameters.error_message) {
-      return Geometry::FromString(input, result, heap, parameters.strict,
-                                  parameters.source_location);
-    }
-    // the caller collects errors (e.g. TRY_CAST) - report malformed WKT as a
-    // cast error
-    std::string error_message;
-    if (Geometry::TryFromString(input, result, heap, error_message)) {
-      return true;
-    }
-    HandleCastError::AssignError(error_message, parameters,
-                                 ERRCODE_INVALID_TEXT_REPRESENTATION);
-    return false;
-  }
-};
-
 }  // namespace
 
 BoundCastInfo DefaultCasts::StringCastSwitch(BindCastInput& input,
@@ -501,9 +481,8 @@ BoundCastInfo DefaultCasts::StringCastSwitch(BindCastInput& input,
       return BoundCastInfo(
         &VectorCastHelpers::TryCastStringLoop<string_t, hugeint_t, TextToUUID>);
     case LogicalTypeId::GEOMETRY:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastStringLoop<string_t, string_t,
-                                              TextToGeometry>);
+    case LogicalTypeId::GEOGRAPHY:
+      return StringToGeoCast();
     case LogicalTypeId::SQLNULL:
       return &DefaultCasts::TryVectorNullCast;
     case LogicalTypeId::VARCHAR:
@@ -511,8 +490,7 @@ BoundCastInfo DefaultCasts::StringCastSwitch(BindCastInput& input,
     case LogicalTypeId::LIST:
       return StringToListCast(
         input, target,
-        ListType::GetChildType(target).id() == LogicalTypeId::GEOMETRY ? ':'
-                                                                       : ',');
+        GeoType::IsGeo(ListType::GetChildType(target)) ? ':' : ',');
     case LogicalTypeId::ARRAY:
       // the second argument allows for a secondary casting function to be
       // passed in the CastParameters

@@ -1,0 +1,17 @@
+# An empty point has no place to start, turn, scale or snap from.
+
+query
+SELECT ST_AddPoint('LINESTRING(0 0, 1 1)'::GEOMETRY, 'POINT EMPTY') AS added, ST_SetPoint('LINESTRING(0 0, 1 1)'::GEOMETRY, 0, 'POINT EMPTY') AS set_to, ST_Scale('LINESTRING(0 0, 1 1)'::GEOMETRY, 'POINT EMPTY'::GEOMETRY) AS scaled, ST_Scale('LINESTRING(0 0, 1 1)'::GEOMETRY, 'POINT(2 2)'::GEOMETRY, 'POINT EMPTY'::GEOMETRY) AS scaled_from, ST_Rotate('LINESTRING(0 0, 1 1)'::GEOMETRY, 1, 'POINT EMPTY'::GEOMETRY) AS rotated, ST_SnapToGrid('LINESTRING(0 0, 1 1)'::GEOMETRY, 'POINT EMPTY'::GEOMETRY, 1, 1, 1, 1) AS snapped, ST_Scroll('LINESTRING(0 0, 1 1, 2 0, 0 0)'::GEOMETRY, 'POINT EMPTY'::GEOMETRY) AS scrolled, ST_Project('POINT EMPTY'::GEOMETRY, 1, 1) AS projected;
+----
+added	set_to	scaled	scaled_from	rotated	snapped	scrolled	projected
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT i, ST_AsText(ST_Scale(g, ST_Point(2, 3))) AS scaled, ST_AsText(ST_Scale(g, f)) AS scaled_by_own FROM (VALUES (1, 'POINT(1 1)'::GEOMETRY, 'POINT(2 2)'::GEOMETRY), (2, 'POINT EMPTY', 'POINT(2 2)'), (3, 'LINESTRING(0 0, 1 1)', 'POINT EMPTY'), (4, NULL, 'POINT(2 2)')) t(i, g, f) ORDER BY i;
+----
+i	scaled	scaled_by_own
+1	POINT(2 3)	POINT(2 2)
+2	POINT EMPTY	POINT EMPTY
+3	LINESTRING(0 0,2 3)	NULL
+4	NULL	NULL

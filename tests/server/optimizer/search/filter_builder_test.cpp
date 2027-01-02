@@ -21,20 +21,23 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
-#include <s2/s2latlng.h>
+#include <s2/s1chord_angle.h>
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
+#include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
 #include "iresearch/analysis/numeric_term_encoding.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/analysis/tokenizers/keyword.hpp"
 #include "iresearch/analysis/tokenizers/ngram.hpp"
 #include "iresearch/analysis/tokenizers/text.hpp"
@@ -53,13 +56,19 @@
 #include "iresearch/search/filters/term.hpp"
 #include "iresearch/search/filters/wildcard.hpp"
 #include "iresearch/search/filters/wildcard_ngram.hpp"
+#include "iresearch/types/geometry.hpp"
+#include "iresearch/types/string_heap.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/geo/cells.hpp"
+#include "iresearch/utils/geo/evaluate.hpp"
+#include "iresearch/utils/geo/globe_distance.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/column_id.hpp"
 #include "server/catalog/tokenizer/config.hpp"
 #include "server/catalog/tokenizer/features.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/execution/index_scan/deferred_check.hpp"
+#include "server/execution/index_scan/geo_check.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/search/search.hpp"
 #include "server/function/search/tokenizer_functions.hpp"
@@ -151,16 +160,17 @@ struct ColumnSpec {
   // Scoped negation and IS NULL only engage on columns that can hold NULL.
   // Tests that pin those shapes opt in.
   bool nullable = false;
+  bool stored = false;
 };
 
 using AnalyzerProvider = std::function<search::ColumnTokenizer(uint64_t)>;
 
 irs::analysis::TokenizerPool::Lease AnalyzerOf(
-  irs::analysis::TokenizerOptions options) {
+  irs::analysis::TokenizerOptions options,
+  const duckdb::LogicalType& input = duckdb::LogicalType::VARCHAR) {
   auto& context = sdb::test::EngineContext();
   return irs::analysis::TokenizerPool::Acquire(
-    search::PoolOf(connector::BindOptions(context, std::move(options),
-                                          duckdb::LogicalType::VARCHAR)),
+    search::PoolOf(connector::BindOptions(context, std::move(options), input)),
     context);
 }
 
@@ -209,15 +219,6 @@ search::ColumnTokenizer SegmentationAnalyzerProvider(uint64_t id) {
         },
     }),
     .features = irs::IndexFeatures::Pos | irs::IndexFeatures::Freq,
-    .tokenizer_column = kTestTokenizerColumnId,
-  };
-}
-
-[[maybe_unused]] search::ColumnTokenizer GeoJsonTokenizerProvider(uint64_t) {
-  return {
-    .analyzer =
-      AnalyzerOf({.config = irs::analysis::GeoJsonTokenizer::Options{}}),
-    .features = irs::IndexFeatures::None,
     .tokenizer_column = kTestTokenizerColumnId,
   };
 }
@@ -518,71 +519,76 @@ irs::ByPhrase& AddSloppyPhraseFilter(Filter&& root, uint64_t column,
   return wc;
 }
 
-// Build the same S2Point that production's ParseShape produces for a
-// GeoJSON Point at (lng, lat). GeoJSON coordinate order is [lng, lat], so
-// the expected origin in tests is constructed via S2LatLng::FromDegrees.
-S2Point GeoPointFromDegrees(double lat, double lng) {
-  return S2LatLng::FromDegrees(lat, lng).Normalized().ToPoint();
+struct ExpectedGeoCheck final : irs::GeoCheck {
+  explicit ExpectedGeoCheck(std::string description)
+    : description{std::move(description)} {}
+
+  std::unique_ptr<Worker> Start(const Source&) const final { return nullptr; }
+
+  bool MatchesNull() const final { return false; }
+
+  bool Equals(const irs::GeoCheck& other) const final {
+    const auto& actual =
+      irs::utils::downCast<connector::GeoPredicateCheck>(other);
+    const auto actual_description =
+      connector::DescribeGeoCheck(actual.Matches());
+    EXPECT_EQ(description, actual_description);
+    return description == actual_description;
+  }
+
+  std::string description;
+};
+
+std::string ShapeBlob(std::string_view wkt) {
+  duckdb::StringHeap heap;
+  duckdb::ShapeError error;
+  const auto parsed =
+    duckdb::Geometry::FromText(duckdb::string_t::Unsafe(wkt), heap, error);
+  EXPECT_TRUE(parsed) << error.message;
+  return std::string{parsed->shape.AsView()};
 }
 
-// GeoDistanceFilterOptions::operator== compares only `origin` and `range`
-// (the analyzer-derived prefix / indexer options / stored / coding fields are
-// not part of the equality contract), so the expected filter only needs to
-// set those two -- exactly what FromGeoInRange / FromGeoDistanceComparison
-// populate from user inputs.
+irs::geo::CellSearch::ptr NearOnPlane(
+  std::string_view wkt, double distance,
+  irs::geo::Extent extent = irs::geo::Extent::Shape) {
+  const auto blob = ShapeBlob(wkt);
+  return irs::geo::CellSearch::OnPlane(
+    irs::geo::GeometryRow{duckdb::string_t::Unsafe(blob)}, extent, distance);
+}
+
+irs::geo::SearchReach ReachOf(double distance, bool use_spheroid = true) {
+  return {irs::geo::Globe{irs::geo::Spheroid{6378137, 1 / 298.257223563}},
+          distance, use_spheroid};
+}
+
+irs::geo::CellSearch::ptr NearOnGlobe(
+  std::string_view wkt, double distance,
+  irs::geo::Extent extent = irs::geo::Extent::Shape, bool use_spheroid = true) {
+  const auto blob = ShapeBlob(wkt);
+  return irs::geo::CellSearch::OnGlobe(
+    irs::geo::GeometryRow{duckdb::string_t::Unsafe(blob)}, extent,
+    ReachOf(distance, use_spheroid));
+}
+
 template<typename Filter>
-irs::GeoDistanceFilter& AddGeoDistanceFilter(Filter&& root, uint64_t column,
-                                             const S2Point& origin,
-                                             std::optional<double> min_distance,
-                                             bool min_inclusive,
-                                             std::optional<double> max_distance,
-                                             bool max_inclusive) {
-  auto& geo = AddChild<irs::GeoDistanceFilter>(root);
+irs::GeoFilter& AddGeoFilter(Filter&& root, irs::geo::CellSearch::ptr cells,
+                             std::string description,
+                             bool takes_empty = false) {
+  auto& geo = AddChild<irs::GeoFilter>(root);
   SetConstScorer(geo, ToTarget(root));
-  *geo.mutable_field_id() = ExpectedFieldId(column);
-  auto* options = geo.mutable_options();
-  options->origin = origin;
-  if (min_distance.has_value()) {
-    options->range.min = *min_distance;
-    options->range.min_type =
-      min_inclusive ? irs::BoundType::Inclusive : irs::BoundType::Exclusive;
+  *geo.mutable_field_id() = ExpectedFieldId(1);
+  *geo.mutable_dict() = irs::NumericListLayout::kNumbers;
+  auto& options = *geo.mutable_options();
+  if (cells) {
+    options.marks.append_range(cells->Marks());
+    if (takes_empty) {
+      options.marks.push_back(irs::geo::StoredCells::Mark::Empty);
+    }
   }
-  if (max_distance.has_value()) {
-    options->range.max = *max_distance;
-    options->range.max_type =
-      max_inclusive ? irs::BoundType::Inclusive : irs::BoundType::Exclusive;
-  }
-  // FromGeoDistanceComparison stamps the tokenizer column id onto the
-  // filter; mirror that here so operator== matches.
-  auto column_analyzer = GeoJsonTokenizerProvider(column);
-  SDB_ASSERT(irs::field_limits::valid(column_analyzer.tokenizer_column));
-  options->store_field_id = column_analyzer.tokenizer_column;
+  options.cells = std::move(cells);
+  options.store_field_id = ExpectedFieldId(1);
+  options.check = std::make_shared<ExpectedGeoCheck>(std::move(description));
   return geo;
-}
-
-// GeoFilterOptions::operator== compares only `type` and `shape`; other
-// analyzer-derived fields (prefix, indexer options, stored, coding on the
-// base) are ignored. We construct a Point ShapeContainer to match what the
-// filter builder produces from a GeoJSON Point literal -- ParseShape walks
-// the same `reset(S2Point, ...)` path, and ShapeContainer::equals checks
-// type + S2 contents (coding compared via IsSameLoss, where Invalid and
-// any non-U32 coding compare equal).
-template<typename Filter>
-irs::GeoFilter& AddGeoFilter(Filter&& root, uint64_t column,
-                             const S2Point& shape_point,
-                             irs::GeoFilterType type) {
-  auto& gf = AddChild<irs::GeoFilter>(root);
-  SetConstScorer(gf, ToTarget(root));
-  *gf.mutable_field_id() = ExpectedFieldId(column);
-  auto* options = gf.mutable_options();
-  options->type = type;
-  options->shape.reset(shape_point);
-  // FromGeoInRange stamps the tokenizer column id onto the filter;
-  // mirror that here so operator== matches.
-  auto column_analyzer = GeoJsonTokenizerProvider(column);
-  SDB_ASSERT(irs::field_limits::valid(column_analyzer.tokenizer_column));
-  options->store_field_id = column_analyzer.tokenizer_column;
-  return gf;
 }
 
 template<typename Filter>
@@ -769,6 +775,9 @@ class SearchFilterBuilderTest : public ::testing::Test {
         .nullable = columns[phys].nullable,
         .layout = sdb::connector::term_dict::LayoutOf(columns[phys].type,
                                                       /*json_leaves=*/false),
+        .stored = columns[phys].stored
+                    ? static_cast<irs::field_id>(columns[phys].id)
+                    : irs::field_limits::invalid(),
         .logical_type = columns[phys].type,
         .tokenizer = analyzer_provider(columns[phys].id)};
     };
@@ -890,7 +899,7 @@ class SearchFilterBuilderTest : public ::testing::Test {
         return out;
       };
       ASSERT_EQ(dump_of(expected), dump_of(root));
-      ASSERT_EQ(root, expected) << dump_of(root);
+      ASSERT_EQ(expected, root) << dump_of(root);
     }
   }
 
@@ -3294,326 +3303,197 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastNegative) {
                columns, false);
 }
 
-// Boost on geo predicates: the legacy `BOOST(predicate, factor)` function was
-// removed in favour of the TSQUERY-surface `^` operator (TSQUERY-only) and the
-// `(predicate)::boost(K)` cast (BOOLEAN-predicate-friendly via
-// TryDispatchSqlBoostCast). Geo functions return BOOLEAN, so the cast form
-// applies. The filter builder peels the TSQUERY_MODIFIER->BOOLEAN coercion
-// DuckDB inserts at the WHERE root, reads the boost factor from the cast's
-// modifier, and dispatches the inner expression with `ctx.boost = K`.
+namespace {
 
-TEST_F(SearchFilterBuilderTest, test_Boost_GeoInRange) {
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
+using irs::geo::Extent;
+
+const std::vector<ColumnSpec> kPlaneColumn{
+  {.id = 1,
+   .type = duckdb::LogicalType::GEOMETRY(),
+   .name = "g",
+   .stored = true}};
+const std::vector<ColumnSpec> kGlobeColumn{
+  {.id = 1,
+   .type = duckdb::LogicalType::GEOGRAPHY(),
+   .name = "g",
+   .stored = true}};
+const std::vector<ColumnSpec> kJsonColumn{
+  {.id = 1, .type = duckdb::LogicalType::JSON(), .name = "g"}};
+
+}  // namespace
+
+TEST_F(SearchFilterBuilderTest, test_Geo_Relations) {
+  for (const std::string_view name :
+       {"st_intersects", "st_contains", "st_within", "st_covers",
+        "st_coveredby", "st_crosses", "st_overlaps", "st_touches", "st_equals",
+        "st_containsproperly", "st_orderingequals", "st_3dintersects"}) {
+    irs::BooleanFilter expected;
+    AddGeoFilter(expected, NearOnPlane("POINT(10 20)", 0),
+                 absl::StrCat(name, "(g, 'POINT(10 20)'::GEOMETRY)"));
+    AssertFilter(
+      expected,
+      absl::StrCat("SELECT * FROM foo WHERE ", name, "(g, 'POINT(10 20)')"),
+      kPlaneColumn, true);
+  }
+  irs::BooleanFilter swapped;
+  AddGeoFilter(swapped, NearOnPlane("POINT(10 20)", 0),
+               "st_contains('POINT(10 20)'::GEOMETRY, g)");
+  AssertFilter(swapped,
+               "SELECT * FROM foo WHERE ST_Contains('POINT(10 20)', g)",
+               kPlaneColumn, true);
+}
+
+TEST_F(SearchFilterBuilderTest, test_Geo_Boxes) {
+  constexpr std::string_view kLine = "LINESTRING(0 0, 10 20)";
+  for (const auto& [name, extent, mirrored] :
+       {std::tuple{"&&", Extent::Box, Extent::Box},
+        std::tuple{"<<", Extent::Left, Extent::Right},
+        std::tuple{"&>", Extent::Right, Extent::Left},
+        std::tuple{"<<|", Extent::Below, Extent::Above},
+        std::tuple{"|>>", Extent::Above, Extent::Below}}) {
+    irs::BooleanFilter expected;
+    AddGeoFilter(
+      expected, NearOnPlane(kLine, 0, extent),
+      absl::StrCat("(g ", name, " '", "LINESTRING(0 0,10 20)", "'::GEOMETRY)"),
+      /*takes_empty=*/true);
+    AssertFilter(
+      expected,
+      absl::StrCat("SELECT * FROM foo WHERE g ", name, " '", kLine, "'"),
+      kPlaneColumn, true);
+    irs::BooleanFilter swapped;
+    AddGeoFilter(
+      swapped, NearOnPlane(kLine, 0, mirrored),
+      absl::StrCat("('LINESTRING(0 0,10 20)'::GEOMETRY ", name, " g)"),
+      /*takes_empty=*/true);
+    AssertFilter(
+      swapped,
+      absl::StrCat("SELECT * FROM foo WHERE '", kLine, "' ", name, " g"),
+      kPlaneColumn, true);
+  }
+}
+
+TEST_F(SearchFilterBuilderTest, test_Geo_Distances) {
+  const auto expect = [&](const std::vector<ColumnSpec>& columns,
+                          irs::geo::CellSearch::ptr cells,
+                          std::string_view written, std::string described) {
+    irs::BooleanFilter expected;
+    AddGeoFilter(expected, std::move(cells), std::move(described));
+    AssertFilter(expected, absl::StrCat("SELECT * FROM foo WHERE ", written),
+                 columns, true);
+  };
+  const auto near = NearOnPlane("POINT(10 20)", 5);
+  expect(kPlaneColumn, near, "ST_DWithin(g, 'POINT(10 20)', 5)",
+         "st_dwithin(g, 'POINT(10 20)'::GEOMETRY, 5)");
+  expect(kPlaneColumn, near, "ST_Distance(g, 'POINT(10 20)') <= 5",
+         "st_dwithin(g, 'POINT(10 20)'::GEOMETRY, 5)");
+  expect(kPlaneColumn, NearOnPlane("POINT(10 20)", std::nextafter(5., 0.)),
+         "ST_Distance(g, 'POINT(10 20)') < 5",
+         "st_dwithin(g, 'POINT(10 20)'::GEOMETRY, 4.999999999999999)");
+  irs::BooleanFilter exactly;
+  AddGeoFilter(exactly, near, "st_dwithin(g, 'POINT(10 20)'::GEOMETRY, 5)");
+  AddGeoFilter(exactly, near, "(st_distance(g, 'POINT(10 20)'::GEOMETRY) = 5)");
+  AssertFilter(exactly,
+               "SELECT * FROM foo WHERE ST_Distance(g, 'POINT(10 20)') = 5",
+               kPlaneColumn, true);
+
+  const auto close = NearOnGlobe("POINT(10 20)", 500);
+  expect(kGlobeColumn, close, "ST_DWithin(g, 'POINT(10 20)', 500)",
+         "st_dwithin(g, 'POINT(10 20)'::GEOGRAPHY, 500, true)");
+  const auto close_centres =
+    NearOnGlobe("POINT(10 20)", 500, Extent::Centroid, /*use_spheroid=*/false);
+  expect(kGlobeColumn, close_centres,
+         "ST_Distance_Centroid(g, 'POINT(10 20)') < 500",
+         "(st_distance_centroid(g, 'POINT(10 20)'::GEOGRAPHY) < 500)");
+  expect(kGlobeColumn, close_centres,
+         "ST_Distance_Between(g, 'POINT(10 20)', 100, 500, false)",
+         "st_distance_between(g, 'POINT(10 20)'::GEOGRAPHY, 100, 500, false, "
+         "true)");
+}
+
+TEST_F(SearchFilterBuilderTest, test_Geo_WhatIsFarIsTheRestOfTheRows) {
+  const auto near = NearOnPlane("POINT(10 20)", 5);
+  const auto expect = [&](std::string_view written, std::string described) {
+    irs::BooleanFilter expected;
+    AddGeoFilter(AddNegation(expected), near, std::move(described),
+                 /*takes_empty=*/true);
+    AssertFilter(expected, absl::StrCat("SELECT * FROM foo WHERE ", written),
+                 kPlaneColumn, true);
+  };
+  for (const std::string_view op : {">", ">=", "!="}) {
+    expect(absl::StrCat("ST_Distance(g, 'POINT(10 20)') ", op, " 5"),
+           absl::StrCat("((st_distance(g, 'POINT(10 20)'::GEOMETRY) ", op,
+                        " 5)) IS NOT TRUE"));
+  }
+  expect("NOT ST_DWithin(g, 'POINT(10 20)', 5)",
+         "(NOT (st_dwithin(g, 'POINT(10 20)'::GEOMETRY, 5))) IS NOT TRUE");
+}
+
+TEST_F(SearchFilterBuilderTest, test_Geo_OnlyShapesAreIndexed) {
+  irs::BooleanFilter none;
+  for (const std::string_view shape : {"g", "g::GEOGRAPHY"}) {
+    AssertFilter(none,
+                 absl::StrCat("SELECT * FROM foo WHERE ST_Intersects(", shape,
+                              ", 'POINT(10 20)'::GEOGRAPHY)"),
+                 kJsonColumn, false);
+  }
+}
+
+TEST_F(SearchFilterBuilderTest, test_Geo_EveryRowIsChecked) {
+  for (const std::string_view predicate :
+       {"st_intersects(g, 'POINT EMPTY'::GEOMETRY)",
+        "st_dwithin(g, 'POINT(1 2)'::GEOMETRY, 1e1000)",
+        "(st_distance(g, 'POINT(1 2)'::GEOMETRY) < -1)"}) {
+    irs::BooleanFilter expected;
+    AddGeoFilter(expected, nullptr, std::string{predicate});
+    AssertFilter(expected, absl::StrCat("SELECT * FROM foo WHERE ", predicate),
+                 kPlaneColumn, true);
+  }
+}
+
+TEST_F(SearchFilterBuilderTest, test_Geo_Boost) {
   irs::BooleanFilter expected;
-  AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), 100.0, true,
-                       500.0, true)
+  AddGeoFilter(expected, NearOnPlane("POINT(10 20)", 5),
+               "st_dwithin(g, 'POINT(10 20)'::GEOMETRY, 5)")
     .SetBoost(2.5f);
   AssertFilter(expected,
-               "SELECT * FROM foo WHERE (ST_Distance_Between(g, "
-               "'{\"type\":\"Point\",\"coordinates\":[10,20]}', 100.0, 500.0))"
-               "::boost(2.5)",
-               columns, true, GeoJsonTokenizerProvider);
+               "SELECT * FROM foo WHERE "
+               "(ST_DWithin(g, 'POINT(10 20)', 5))::boost(2.5)",
+               kPlaneColumn, true);
 }
 
-TEST_F(SearchFilterBuilderTest, test_Boost_GeoDistance) {
-  // ST_Distance_Centroid returns DOUBLE so the cast wraps the comparison
-  // expression rather than the function call itself; the filter builder
-  // rewrites `ST_Distance_Centroid(...) < d` into a one-sided
-  // GeoDistanceFilter range and applies the boost from the surrounding
-  // ::boost(K).
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
-  AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), std::nullopt,
-                       false, 100.0, false)
-    .SetBoost(1.5f);
-  AssertFilter(expected,
-               "SELECT * FROM foo WHERE (ST_Distance_Centroid(g,"
-               "'{\"type\":\"Point\",\"coordinates\":[10,20]}') < 100.0)"
-               "::boost(1.5)",
-               columns, true, GeoJsonTokenizerProvider);
-}
-
-TEST_F(SearchFilterBuilderTest, test_Boost_GeoIntersects) {
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
-  AddGeoFilter(expected, 1, GeoPointFromDegrees(20, 10),
-               irs::GeoFilterType::Intersects)
-    .SetBoost(2.0f);
-  AssertFilter(expected,
-               "SELECT * FROM foo WHERE (ST_Intersects(g, "
-               "'{\"type\":\"Point\",\"coordinates\":[10,20]}'))::boost(2.0)",
-               columns, true, GeoJsonTokenizerProvider);
-}
-
-TEST_F(SearchFilterBuilderTest, test_Boost_GeoContains) {
-  // ST_Contains(field, shape) -> IsContained (filter shape is contained
-  // within indexed data).
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
-  AddGeoFilter(expected, 1, GeoPointFromDegrees(20, 10),
-               irs::GeoFilterType::IsContained)
-    .SetBoost(3.0f);
-  AssertFilter(expected,
-               "SELECT * FROM foo WHERE (ST_Contains(g, "
-               "'{\"type\":\"Point\",\"coordinates\":[10,20]}'))::boost(3.0)",
-               columns, true, GeoJsonTokenizerProvider);
-}
-
-TEST_F(SearchFilterBuilderTest, test_Boost_GeoContains_SwappedArgs) {
-  // ST_Contains(shape, field) -> Contains (filter shape contains indexed
-  // data); the boost should still propagate.
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
-  AddGeoFilter(expected, 1, GeoPointFromDegrees(20, 10),
-               irs::GeoFilterType::Contains)
-    .SetBoost(0.75f);
-  AssertFilter(expected,
-               "SELECT * FROM foo WHERE (ST_Contains("
-               "'{\"type\":\"Point\",\"coordinates\":[10,20]}', g))"
-               "::boost(0.75)",
-               columns, true, GeoJsonTokenizerProvider);
-}
-
-// ===========================================================================
-// ST_Distance_Between
-//
-// All tests use the canonical (lat=20, lng=10) Point centroid -- expressed in
-// SQL as the GeoJSON literal '{"type":"Point","coordinates":[10,20]}' (GeoJSON
-// orders coordinates [lng, lat]) and reconstructed in the expected filter via
-// S2LatLng::FromDegrees(20, 10).
-// ===========================================================================
-
-TEST_F(SearchFilterBuilderTest, test_GeoInRange_Basic) {
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
-  AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), 100.0, true,
-                       500.0, true);
-  AssertFilter(expected,
-               "SELECT * FROM foo WHERE ST_Distance_Between(g, "
-               "'{\"type\":\"Point\",\"coordinates\":[10,20]}', 100.0, 500.0)",
-               columns, true, GeoJsonTokenizerProvider);
-}
-
-TEST_F(SearchFilterBuilderTest, test_GeoInRange_GeometryField) {
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::GEOMETRY(), .name = "g"}};
-  irs::BooleanFilter expected;
-  AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), 100.0, true,
-                       500.0, true);
-  AssertFilter(expected,
-               "SELECT * FROM foo WHERE ST_Distance_Between(g, "
-               "'{\"type\":\"Point\",\"coordinates\":[10,20]}', 100.0, 500.0)",
-               columns, true, GeoJsonTokenizerProvider);
-}
-
-TEST_F(SearchFilterBuilderTest, test_GeoInRange_MinZeroLeavesUnbounded) {
-  // FromGeoInRange treats min_distance == 0.0 as the absent lower bound: it
-  // skips assigning range.min so the bound stays Unbounded (and `min` stays
-  // at its default 0.0).
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
-  AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), std::nullopt,
-                       false, 500.0, true);
-  AssertFilter(expected,
-               "SELECT * FROM foo WHERE ST_Distance_Between(g, "
-               "'{\"type\":\"Point\",\"coordinates\":[10,20]}', 0.0, 500.0)",
-               columns, true, GeoJsonTokenizerProvider);
-}
-
-TEST_F(SearchFilterBuilderTest, test_GeoInRange_ExclusiveBounds) {
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
-  AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), 100.0, false,
-                       500.0, false);
-  AssertFilter(expected,
-               "SELECT * FROM foo WHERE ST_Distance_Between(g, "
-               "'{\"type\":\"Point\",\"coordinates\":[10,20]}', 100.0, 500.0, "
-               "false, false)",
-               columns, true, GeoJsonTokenizerProvider);
-}
-
-TEST_F(SearchFilterBuilderTest, test_GeoInRange_FiveArgsExclusiveMin) {
-  // 5-arg form: only include_min explicit; include_max defaults to true.
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
-  AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), 100.0, false,
-                       500.0, true);
+TEST_F(SearchFilterBuilderTest, test_Geo_Declines) {
+  const std::vector<ColumnSpec> columns{
+    {.id = 1,
+     .type = duckdb::LogicalType::GEOMETRY(),
+     .name = "g",
+     .stored = true},
+    {.id = 2,
+     .type = duckdb::LogicalType::GEOMETRY(),
+     .name = "h",
+     .stored = true},
+    {.id = 3, .type = duckdb::LogicalType::DOUBLE, .name = "d"}};
+  for (const std::string_view predicate :
+       {"ST_Intersects(g, h)", "ST_DWithin(g, 'POINT(1 2)', d)",
+        "ST_Distance(g, 'POINT(1 2)') < d", "ST_Area(g) < 5",
+        "ST_Relate(g, 'POINT(1 2)', 'FF*FF****')"}) {
+    irs::BooleanFilter none;
+    AssertFilter(none, absl::StrCat("SELECT * FROM foo WHERE ", predicate),
+                 columns, false);
+  }
+  irs::BooleanFilter none;
+  AssertFilter(none,
+               "SELECT * FROM foo WHERE "
+               "ST_Intersects(g::GEOMETRY, 'POINT(1 2)'::GEOMETRY)",
+               kGlobeColumn, false);
   AssertFilter(
-    expected,
-    "SELECT * FROM foo WHERE ST_Distance_Between(g, "
-    "'{\"type\":\"Point\",\"coordinates\":[10,20]}', 100.0, 500.0, false)",
-    columns, true, GeoJsonTokenizerProvider);
+    none, "SELECT * FROM foo WHERE ST_Intersects(g, 'POINT(1 2)')",
+    {{.id = 1, .type = duckdb::LogicalType::GEOMETRY(), .name = "g"}}, false);
 }
 
-TEST_F(SearchFilterBuilderTest, test_GeoInRange_NotNegation) {
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
-  auto negated = AddNegation(expected);
-  AddGeoDistanceFilter(negated, 1, GeoPointFromDegrees(20, 10), 100.0, true,
-                       500.0, true);
-  AssertFilter(expected,
-               "SELECT * FROM foo WHERE NOT ST_Distance_Between(g, "
-               "'{\"type\":\"Point\",\"coordinates\":[10,20]}', 100.0, 500.0)",
-               columns, true, GeoJsonTokenizerProvider);
-}
-
-TEST_F(SearchFilterBuilderTest, test_GeoInRange_NonConstantCentroid) {
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"},
-    {.id = 2, .type = duckdb::LogicalType::VARCHAR, .name = "c"}};
-  irs::BooleanFilter expected;
-  AssertFilter(
-    expected, "SELECT * FROM foo WHERE ST_Distance_Between(g, c, 100.0, 500.0)",
-    columns, false, GeoJsonTokenizerProvider,
-    "ST_Distance_Between centroid must be a constant");
-}
-
-TEST_F(SearchFilterBuilderTest, test_GeoInRange_WrongAnalyzer) {
-  // Field exists but its analyzer is not a geo analyzer -- SetupGeoFilter
-  // rejects it.
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
-  AssertFilter(expected,
-               "SELECT * FROM foo WHERE ST_Distance_Between(g, "
-               "'{\"type\":\"Point\",\"coordinates\":[10,20]}', 100.0, 500.0)",
-               columns, false, SegmentationAnalyzerProvider,
-               "Tokenizer for field is not a geo analyzer");
-}
-
-TEST_F(SearchFilterBuilderTest, test_GeoInRange_InvalidGeoJsonCentroid) {
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
-  AssertFilter(expected,
-               "SELECT * FROM foo WHERE ST_Distance_Between(g, "
-               "'not a geojson', 100.0, 500.0)",
-               columns, false, GeoJsonTokenizerProvider,
-               "Geo argument is not valid JSON");
-}
-
-// ===========================================================================
-// ST_Distance_Centroid (rewritten by FromBinaryEq / FromComparison into
-// GeoDistanceFilter range bounds when used as
-// `ST_Distance_Centroid(...) OP <const>`)
-// ===========================================================================
-
-TEST_F(SearchFilterBuilderTest, test_GeoDistance_Eq) {
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
-  AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), 100.0, true,
-                       100.0, true);
-  AssertFilter(expected,
-               "SELECT * FROM foo WHERE ST_Distance_Centroid(g,"
-               "'{\"type\":\"Point\",\"coordinates\":[10,20]}') = 100.0",
-               columns, true, GeoJsonTokenizerProvider);
-}
-
-TEST_F(SearchFilterBuilderTest, test_GeoDistance_NotEq) {
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
-  auto negated = AddNegation(expected);
-  AddGeoDistanceFilter(negated, 1, GeoPointFromDegrees(20, 10), 100.0, true,
-                       100.0, true);
-  AssertFilter(expected,
-               "SELECT * FROM foo WHERE ST_Distance_Centroid(g,"
-               "'{\"type\":\"Point\",\"coordinates\":[10,20]}') != 100.0",
-               columns, true, GeoJsonTokenizerProvider);
-}
-
-TEST_F(SearchFilterBuilderTest, test_GeoDistance_Lt) {
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
-  AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), std::nullopt,
-                       false, 100.0, false);
-  AssertFilter(expected,
-               "SELECT * FROM foo WHERE ST_Distance_Centroid(g,"
-               "'{\"type\":\"Point\",\"coordinates\":[10,20]}') < 100.0",
-               columns, true, GeoJsonTokenizerProvider);
-}
-
-TEST_F(SearchFilterBuilderTest, test_GeoDistance_Le) {
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
-  AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), std::nullopt,
-                       false, 100.0, true);
-  AssertFilter(expected,
-               "SELECT * FROM foo WHERE ST_Distance_Centroid(g,"
-               "'{\"type\":\"Point\",\"coordinates\":[10,20]}') <= 100.0",
-               columns, true, GeoJsonTokenizerProvider);
-}
-
-TEST_F(SearchFilterBuilderTest, test_GeoDistance_Gt) {
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
-  AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), 100.0, false,
-                       std::nullopt, false);
-  AssertFilter(expected,
-               "SELECT * FROM foo WHERE ST_Distance_Centroid(g,"
-               "'{\"type\":\"Point\",\"coordinates\":[10,20]}') > 100.0",
-               columns, true, GeoJsonTokenizerProvider);
-}
-
-TEST_F(SearchFilterBuilderTest, test_GeoDistance_Ge) {
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
-  AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), 100.0, true,
-                       std::nullopt, false);
-  AssertFilter(expected,
-               "SELECT * FROM foo WHERE ST_Distance_Centroid(g,"
-               "'{\"type\":\"Point\",\"coordinates\":[10,20]}') >= 100.0",
-               columns, true, GeoJsonTokenizerProvider);
-}
-
-TEST_F(SearchFilterBuilderTest, test_GeoDistance_GeometryField) {
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::GEOMETRY(), .name = "g"}};
-  irs::BooleanFilter expected;
-  AddGeoDistanceFilter(expected, 1, GeoPointFromDegrees(20, 10), std::nullopt,
-                       false, 500.0, false);
-  AssertFilter(expected,
-               "SELECT * FROM foo WHERE ST_Distance_Centroid(g,"
-               "'{\"type\":\"Point\",\"coordinates\":[10,20]}') < 500.0",
-               columns, true, GeoJsonTokenizerProvider);
-}
-
-TEST_F(SearchFilterBuilderTest, test_GeoDistance_NonConstantDistance) {
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"},
-    {.id = 2, .type = duckdb::LogicalType::DOUBLE, .name = "d"}};
-  irs::BooleanFilter expected;
-  AssertFilter(expected,
-               "SELECT * FROM foo WHERE ST_Distance_Centroid(g,"
-               "'{\"type\":\"Point\",\"coordinates\":[10,20]}') < d",
-               columns, false, GeoJsonTokenizerProvider,
-               "Geo distance: comparison value must be a constant DOUBLE");
-}
-
-TEST_F(SearchFilterBuilderTest, test_GeoDistance_WrongAnalyzer) {
-  std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
-  irs::BooleanFilter expected;
-  AssertFilter(expected,
-               "SELECT * FROM foo WHERE ST_Distance_Centroid(g,"
-               "'{\"type\":\"Point\",\"coordinates\":[10,20]}') < 100.0",
-               columns, false, SegmentationAnalyzerProvider,
-               "Tokenizer for field is not a geo analyzer");
+TEST_F(SearchFilterBuilderTest, test_Geo_WordsAreRefused) {
+  irs::BooleanFilter none;
+  AssertFilter(none, "SELECT * FROM foo WHERE g @@ 'word'", kPlaneColumn, false,
+               IdentityAnalyzerProvider, "indexed by the place of its shapes");
 }
 
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_BoostCastLevenshtein) {

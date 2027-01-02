@@ -14,8 +14,11 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/cast/geo.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/types/logical.hpp"
+#include "server/execution/expression/executor.hpp"
 #include "server/function/builtin/lookup.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -151,6 +154,68 @@ static std::unique_ptr<Expression> AddCastToTypeInternal(
   return AddCastExpressionInternal(std::move(expr), target_type,
                                    std::move(cast_function), try_cast,
                                    bind_source, binder);
+}
+
+namespace {
+
+void AddSrids(ClientContext& context, const Value& shapes,
+              const LogicalType& type, SridOfShapes& srid) {
+  if (shapes.IsNull()) {
+    return;
+  }
+  const auto source = shapes.type().id();
+  if (type.IsNested() && source == LogicalTypeId::VARCHAR) {
+    const auto texts =
+      shapes.TryCastAs(context, WithInnermostType(type, LogicalType::VARCHAR));
+    if (texts) {
+      AddSrids(context, *texts, type, srid);
+    }
+    return;
+  }
+  if (source == LogicalTypeId::LIST || source == LogicalTypeId::ARRAY) {
+    const auto& child_type =
+      type.IsNested() ? ListOrArrayChildType(type) : type;
+    for (const auto& child : source == LogicalTypeId::LIST
+                               ? ListValue::GetChildren(shapes)
+                               : ArrayValue::GetChildren(shapes)) {
+      AddSrids(context, child, child_type, srid);
+    }
+    return;
+  }
+  srid.Add(Geometry::SridOf(StringValue::Get(shapes)).value_or(0));
+}
+
+}  // namespace
+
+LogicalType BoundCastExpression::WithSourceSrid(ClientContext& context,
+                                                const Expression& child,
+                                                const LogicalType& type) {
+  const auto& shape = InnermostType(type);
+  if (!GeoType::IsGeo(shape) || GeoType::FixesSrid(shape)) {
+    return type;
+  }
+  const auto& source = InnermostType(child.GetReturnType());
+  if (GeoType::IsGeo(source)) {
+    const auto* crs = GeoType::GetCRS(source);
+    return crs ? WithInnermostType(type, GeoType::WithCRS(shape, *crs)) : type;
+  }
+  if (source.InternalType() != PhysicalType::VARCHAR) {
+    return type;
+  }
+  if (child.HasParameter()) {
+    throw irs::ParameterNotResolved{};
+  }
+  if (!child.IsFoldable()) {
+    return type;
+  }
+  Value constant;
+  if (!ExpressionExecutor::TryEvaluateFoldable(context, child, constant) ||
+      constant.IsNull()) {
+    return type;
+  }
+  SridOfShapes srid;
+  AddSrids(context, constant, type, srid);
+  return WithInnermostType(type, GeoType::WithSrid(shape, srid.Get()));
 }
 
 std::unique_ptr<Expression> BoundCastExpression::AddSessionFreeCastToType(
@@ -391,7 +456,15 @@ bool BoundCastExpression::CastCanThrow(const LogicalType& source_type,
     return false;
   }
   if (source_type.id() == LogicalTypeId::GEOMETRY &&
-      target_type.id() == LogicalTypeId::GEOMETRY) {
+      target_type.id() == LogicalTypeId::GEOGRAPHY) {
+    return true;
+  }
+  if (GeoType::IsGeo(target_type) && GeoType::GetShape(target_type) &&
+      (!GeoType::IsGeo(source_type) ||
+       GeoType::GetShape(source_type) != GeoType::GetShape(target_type))) {
+    return true;
+  }
+  if (GeoType::IsGeo(source_type) && GeoType::IsGeo(target_type)) {
     return false;
   }
   // Casting from a string requires parsing it, which throws whenever the string

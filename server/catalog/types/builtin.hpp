@@ -42,6 +42,14 @@ enum PgTypeOID : int32_t {
   kUnionArray = kMinSystem + 105,
   kGeometry = kMinSystem + 106,
   kGeometryArray = kMinSystem + 107,
+  kGeography = kMinSystem + 108,
+  kGeographyArray = kMinSystem + 109,
+  kBox2d = kMinSystem + 110,
+  kBox2dArray = kMinSystem + 111,
+  kBox3d = kMinSystem + 112,
+  kBox3dArray = kMinSystem + 113,
+  kSpheroid = kMinSystem + 114,
+  kSpheroidArray = kMinSystem + 115,
 
   kSdbHugeint = kMinSystem + 1000,
   kSdbUhugeint = kMinSystem + 1001,
@@ -69,16 +77,6 @@ enum PgTypeOID : int32_t {
   kSdbParquetVariant = kMinSystem + 1023,
   kSdbCtid = kMinSystem + 1024,
   kSdbMarkdown = kMinSystem + 1025,
-  kSdbWkbBlob = kMinSystem + 1026,
-  kSdbPoint2D = kMinSystem + 1027,
-  kSdbPoint3D = kMinSystem + 1028,
-  kSdbPoint4D = kMinSystem + 1029,
-  kSdbLinestring2D = kMinSystem + 1030,
-  kSdbLinestring3D = kMinSystem + 1031,
-  kSdbPolygon2D = kMinSystem + 1032,
-  kSdbPolygon3D = kMinSystem + 1033,
-  kSdbBox2D = kMinSystem + 1034,
-  kSdbBox2DF = kMinSystem + 1035,
   kSdbGeometryKind = kMinSystem + 1036,
   kSdbShapeKind = kMinSystem + 1037,
   kSdbTokenizer = kMinSystem + 1038,
@@ -96,7 +94,7 @@ enum PgTypeOID : int32_t {
 static_assert(kJson == sdb::catalog::kJsonType);
 static_assert(kSdbAggregateState == sdb::catalog::kAggregateStateType);
 
-inline constexpr int32_t kBuiltinTypeOidLimit = kGeometryArray + 1;
+inline constexpr int32_t kBuiltinTypeOidLimit = kSpheroidArray + 1;
 
 inline constexpr auto kByOid = [](const auto& lhs, const auto& rhs) {
   return lhs.oid < rhs.oid;
@@ -200,6 +198,14 @@ inline constexpr BuiltinType kSdbTypes[] = {
   SdbArray(kUnionArray, "_union", kUnion),
   SdbType(kGeometry, "geometry", kGeometryArray, ':'),
   SdbArray(kGeometryArray, "_geometry", kGeometry, ':'),
+  SdbType(kGeography, "geography", kGeographyArray, ':'),
+  SdbArray(kGeographyArray, "_geography", kGeography, ':'),
+  SdbType(kBox2d, "box2d", kBox2dArray),
+  SdbArray(kBox2dArray, "_box2d", kBox2d),
+  SdbType(kBox3d, "box3d", kBox3dArray),
+  SdbArray(kBox3dArray, "_box3d", kBox3d),
+  SdbType(kSpheroid, "spheroid", kSpheroidArray),
+  SdbArray(kSpheroidArray, "_spheroid", kSpheroid),
 };
 
 inline constexpr auto kBuiltinTypes = [] {

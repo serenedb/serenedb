@@ -59,7 +59,8 @@ void PrefetchPostings(const TermReader& reader,
 }  // namespace
 
 QueryBuilder::ptr MultiTermQuery::Finish(std::unique_ptr<MultiTermQuery> query,
-                                         const PrepareContext& ctx) {
+                                         const PrepareContext& ctx,
+                                         bool prefetches) {
   auto& terms = query->_state.Terms();
   const auto* const scorer = ctx.Record().scorer;
   if (IsConstantScore(scorer)) {
@@ -67,12 +68,7 @@ QueryBuilder::ptr MultiTermQuery::Finish(std::unique_ptr<MultiTermQuery> query,
       entry.boost = kNoBoost;
     }
   }
-  query->_state.Sort([](const auto& l, const auto& r) {
-    if (l.cookie.docs_count != r.cookie.docs_count) {
-      return l.cookie.docs_count > r.cookie.docs_count;
-    }
-    return l.cookie.doc_start > r.cookie.doc_start;
-  });
+  query->_state.SortLongestFirst();
   uint64_t sum = 0;
   for (const auto& entry : terms) {
     sum += entry.cookie.docs_count;
@@ -85,7 +81,7 @@ QueryBuilder::ptr MultiTermQuery::Finish(std::unique_ptr<MultiTermQuery> query,
   query->_estimate_matches = query->_estimate_max;
   query->_postings = sum;
   query->_leaves = static_cast<uint32_t>(terms.size());
-  if (terms.size() > 1 && !scorer && query->_state.Reader()) {
+  if (prefetches && terms.size() > 1 && !scorer && query->_state.Reader()) {
     PrefetchPostings(*query->_state.Reader(), terms);
   }
 

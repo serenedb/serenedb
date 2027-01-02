@@ -68,22 +68,6 @@ UnitRows RowGroupRows(const SegmentRowGroups& groups, uint32_t rg) {
   return {.begin = groups.Begin(rg), .end = groups.End(rg)};
 }
 
-uint64_t CollectRowGroup(const irs::SegmentReader& col_reader,
-                         std::span<const irs::field_id> fields, UnitRows group,
-                         std::vector<duckdb::FileRange>& extents) {
-  const auto from = extents.size();
-  for (const auto field : fields) {
-    if (const auto* column = col_reader.Column(field)) {
-      column->CollectBlocks(group.begin, group.end - 1, extents);
-    }
-  }
-  uint64_t bytes = 0;
-  for (auto i = from; i != extents.size(); ++i) {
-    bytes += extents[i].size;
-  }
-  return bytes;
-}
-
 bool Cached(const irs::SegmentReader& col_reader,
             std::span<const duckdb::FileRange> extents) {
   return absl::c_all_of(extents, [&](const auto& extent) {
@@ -118,7 +102,7 @@ void DeclareUnits(ScanGlobalState& g, const AheadScratch& scratch,
         --budget;
         const auto kept = extents.size();
         const auto group = RowGroupRows(groups, rg);
-        CollectRowGroup(columns, g.ahead_fields, group, extents);
+        CollectBlocks(columns, g.ahead_fields, group, extents);
         if (Cached(columns, std::span{extents}.subspan(kept))) {
           extents.resize(kept);
           continue;
@@ -209,7 +193,7 @@ void CollectProjected(const ScanGlobalState& g, ScanLocalState& l,
   const bool whole = group.begin == row;
   group.begin = row;
   const auto bytes =
-    CollectRowGroup(col_reader, g.ahead_projections, group, l.ahead_extents);
+    CollectBlocks(col_reader, g.ahead_projections, group, l.ahead_extents);
   if (l.projected_rgs == 0 && whole) {
     l.projected_rgs = std::clamp<uint64_t>(
       g.ahead_bytes / std::max<uint64_t>(bytes, 1), 1, kMaxAheadRowGroups);
@@ -234,13 +218,29 @@ void CollectProjectedAhead(const ScanGlobalState& g, ScanLocalState& l,
     const auto group = RowGroupRows(groups, next);
     if (RowGroupLive(*g.client_context, l.ahead_checks, group.begin,
                      group.end)) {
-      CollectRowGroup(col_reader, g.ahead_projections, group, l.ahead_extents);
+      CollectBlocks(col_reader, g.ahead_projections, group, l.ahead_extents);
     }
   }
   l.projected_rg = std::max(l.projected_rg, stop);
 }
 
 }  // namespace
+
+uint64_t CollectBlocks(const irs::SegmentReader& col_reader,
+                       std::span<const irs::field_id> fields, UnitRows rows,
+                       std::vector<duckdb::FileRange>& extents) {
+  const auto from = extents.size();
+  for (const auto field : fields) {
+    if (const auto* column = col_reader.Column(field)) {
+      column->CollectBlocks(rows.begin, rows.end - 1, extents);
+    }
+  }
+  uint64_t bytes = 0;
+  for (auto i = from; i != extents.size(); ++i) {
+    bytes += extents[i].size;
+  }
+  return bytes;
+}
 
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
   const bool searched = g.shape == ScanShape::Stream;
@@ -281,8 +281,8 @@ void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
     extents.clear();
     uint64_t bytes = 0;
     for (uint32_t rg = 0; rg != rgs; ++rg) {
-      bytes += CollectRowGroup(columns, g.ahead_fields,
-                               RowGroupRows(groups, rg), extents);
+      bytes += CollectBlocks(columns, g.ahead_fields, RowGroupRows(groups, rg),
+                             extents);
     }
     rg_bytes = bytes / rgs;
   }
@@ -342,7 +342,7 @@ void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
     const auto group = RowGroupRows(groups, next);
     const auto kept = l.ahead_extents.size();
     const auto bytes =
-      CollectRowGroup(columns, g.ahead_fields, group, l.ahead_extents);
+      CollectBlocks(columns, g.ahead_fields, group, l.ahead_extents);
     if (Cached(columns, std::span{l.ahead_extents}.subspan(kept))) {
       l.ahead_extents.resize(kept);
     } else if (!RowGroupLive(*g.client_context, l.ahead_checks, group.begin,
@@ -360,7 +360,7 @@ void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
   }
   const auto passed =
     l.produced_rows - std::exchange(l.ahead_produced, l.produced_rows);
-  if (passed * kProjectedPass < g.rg_size) {
+  if (passed * kProjectedPass < groups.End(rg) - groups.Begin(rg)) {
     l.projected_run = 0;
   } else if (!g.ahead_projections.empty()) {
     ++l.projected_run;

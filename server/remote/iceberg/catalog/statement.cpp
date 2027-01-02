@@ -30,11 +30,16 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/types/geometry_crs.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/find.hpp"
@@ -125,7 +130,7 @@ void CheckColumn(const duckdb::ParsedColumn& column) {
 
 std::unique_ptr<IcebergColumnDefinition> NewColumn(
   duckdb::ClientContext& context, const duckdb::ParsedColumn& column,
-  bool required, int32_t format, FieldIds& ids) {
+  bool required, int32_t format, FieldIds& ids, IcebergProperties& properties) {
   CheckColumn(column);
   const auto needed =
     duckdb::IcebergTypeHelper::MinimumFormatVersion(column.type);
@@ -142,9 +147,9 @@ std::unique_ptr<IcebergColumnDefinition> NewColumn(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("non-null DEFAULT values are not supported for <V3 tables"));
   }
-  return IcebergColumnDefinition::Create(column.name, column.type, required,
-                                         value, ids,
-                                         static_cast<duckdb::idx_t>(format));
+  return IcebergColumnDefinition::Create(
+    column.name, column.type, required, value, ids,
+    static_cast<duckdb::idx_t>(format), properties);
 }
 
 const IcebergColumnDefinition& SourceOf(const duckdb::ParsedExpression& key,
@@ -358,13 +363,16 @@ class Alteration final {
       ThrowNotForTables("ADD COLUMN for Nested Types");
     }
     auto ids = Ids();
-    auto column =
-      NewColumn(_context, add.column, false, _metadata.iceberg_version, ids);
+    IcebergProperties definitions;
+    auto column = NewColumn(_context, add.column, false,
+                            _metadata.iceberg_version, ids, definitions);
+    WarnOfLosses(_context, add.column.name, add.column.type);
     if (nested) {
       parent->AddChild(std::move(column));
     } else {
       schema->columns.push_back(std::move(column));
     }
+    Define(std::move(definitions));
     _change.SetSchema(std::move(schema), ids.Last());
   }
 
@@ -456,8 +464,12 @@ class Alteration final {
     duckdb::optional_idx last;
     if (column.type.id() == LogicalTypeId::SQLNULL) {
       last = FillUnknown(column, *set.type);
+      WarnOfLosses(_context, column.name, *set.type);
+    } else {
+      column.type = *set.type;
+      column.type_name =
+        duckdb::IcebergTypeHelper::LogicalTypeToIcebergType(column.type);
     }
-    column.type = *set.type;
     column.RewriteType();
     _change.SetSchema(std::move(schema), last);
   }
@@ -592,17 +604,26 @@ class Alteration final {
     parent.RemoveChild(name);
   }
 
+  void Define(IcebergProperties definitions) {
+    if (!definitions.empty()) {
+      _change.SetProperties(std::move(definitions));
+    }
+  }
+
   uint64_t FillUnknown(IcebergColumnDefinition& column,
-                       const duckdb::LogicalType& type) const {
+                       const duckdb::LogicalType& type) {
     auto ids = Ids();
+    IcebergProperties definitions;
     bool root = true;
     const auto filled = IcebergColumnDefinition::Create(
       column.name, type, column.required, duckdb::Value{},
       [&] -> duckdb::idx_t {
         return std::exchange(root, false) ? column.id : ids();
       },
-      static_cast<duckdb::idx_t>(_metadata.iceberg_version));
+      static_cast<duckdb::idx_t>(_metadata.iceberg_version), definitions);
+    Define(std::move(definitions));
     column.type = filled->type;
+    column.type_name = filled->type_name;
     for (const auto& child : filled->GetChildren()) {
       column.AddChild(child->Copy());
     }
@@ -701,8 +722,8 @@ std::shared_ptr<IcebergTableMetadata> DraftTable(
       absl::c_any_of(table.constraints, [&](const auto& constraint) {
         return absl::c_linear_search(constraint.columns, column.name);
       });
-    schema->columns.push_back(
-      NewColumn(context, column, required, format, ids));
+    schema->columns.push_back(NewColumn(context, column, required, format, ids,
+                                        metadata->table_properties));
   }
   metadata->last_column_id = ids.Last();
   metadata->partition_specs.emplace(0, PartitionOf(table.partition, *schema));
@@ -712,6 +733,34 @@ std::shared_ptr<IcebergTableMetadata> DraftTable(
   metadata->GetSchemasMutable().AddSchemaOrGetExisting(std::move(schema));
   metadata->SetCurrentSchemaId(0);
   return metadata;
+}
+
+void WarnOfLosses(duckdb::ClientContext& context, std::string_view column,
+                  const duckdb::LogicalType& type) {
+  std::ignore =
+    duckdb::TypeVisitor::Contains(type, [&](const duckdb::LogicalType& part) {
+      if (!duckdb::GeoType::IsGeo(part)) {
+        return false;
+      }
+      if (const auto shape = duckdb::GeoType::GetShape(part)) {
+        context.WarnUser(absl::StrCat(
+          "column \"", column, "\" will take every shape, not only ",
+          duckdb::GeoType::ShapeName(*shape),
+          ": the types of Iceberg have no such limit"));
+      }
+      if (const auto* crs = duckdb::GeoType::GetCRS(part);
+          crs &&
+          crs->GetType() == duckdb::CoordinateReferenceSystemType::WKT2_2019 &&
+          !crs->IsRegistered()) {
+        context.WarnUser(absl::StrCat(
+          "column \"", column,
+          "\" will keep only the name of its coordinate "
+          "reference system, \"",
+          crs->GetIdentifier(),
+          "\": Iceberg stores definitions as PROJJSON, not as WKT"));
+      }
+      return false;
+    });
 }
 
 std::string CreateTableBody(const IcebergTableMetadata& metadata,
@@ -774,7 +823,8 @@ std::string CreateViewBody(const catalog::RemoteObject& view) {
   for (const auto& column : view.columns) {
     fields.push_back(std::make_unique<api::StructField>(
       IcebergColumnDefinition::Create(column.name, column.type, false,
-                                      duckdb::Value{}, ids, duckdb::kIcebergV2)
+                                      duckdb::Value{}, ids, duckdb::kIcebergV2,
+                                      request.properties)
         ->ToRESTObject()));
   }
   auto& version = request.view_version;

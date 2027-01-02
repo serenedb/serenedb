@@ -78,6 +78,11 @@ class LazyBitset {
     SDB_ASSERT(!_table || _table->Foldable());
   }
 
+  explicit LazyBitset(doc_id_t docs_count)
+    : _set{docs_count, memory::kAllocateOnly},
+      _mask{MakeGenericDocsMask(nullptr)},
+      _empty_to{docs_count} {}
+
   const uint64_t* Words() const noexcept { return _set.Words(); }
 
   doc_id_t Filled() const noexcept { return std::max(_filled, _empty_to); }
@@ -225,8 +230,14 @@ class LazyBitset {
 
 inline LazyBitset MakeDocSet(const QueryBuilder* query, doc_id_t docs_count,
                              TableFilter* table = nullptr) {
+  if (table) {
+    table->Rewind();
+  }
   if (!query) {
     return LazyBitset{docs_count, MakeGenericDocsMask(nullptr), table};
+  }
+  if (QueryBuilder::IsEmpty(*query)) {
+    return LazyBitset{docs_count};
   }
   auto node = query->PlanFill({}, ScoreMergeType::Noop);
   SDB_ASSERT(node);

@@ -52,8 +52,8 @@ query rowsort
 select g::VARCHAR from my_datalake.default_${__DATABASE__}.geom_bounds_xy where g && 'LINESTRING(5 5, 10 10)';
 ----
 g
-LINESTRING (-3 -4, 10 10)
-POINT (5 7)
+LINESTRING(-3 -4,10 10)
+POINT(5 7)
 
 query
 select count(*) from sdb_logs()

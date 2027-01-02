@@ -1,0 +1,172 @@
+control substitution on
+
+# What COPY says about the geometry columns of a file: every column of the table
+# is described, in its order, whatever its rows hold.
+
+statement ok
+CREATE FUNCTION gpm_geo(metadata BYTEA) RETURNS JSONB LANGUAGE sql RETURN convert_from(metadata, 'UTF8')::jsonb;
+
+
+statement ok
+CREATE TABLE gpm_shapes (id INT, name TEXT, plane geometry(Geometry, 3857), globe geography, unknown geometry);
+
+
+foreach version V1 V2 BOTH
+
+
+statement ok
+COPY gpm_shapes TO '${__TEST_DIR__}/gpm_empty_${version}.parquet' (FORMAT parquet, GEOPARQUET_VERSION '${version}');
+
+
+statement ok
+COPY (SELECT 1 AS id, 'a' AS name, NULL::geometry(Geometry, 3857) AS plane, NULL::geography AS globe, NULL::geometry AS unknown)
+TO '${__TEST_DIR__}/gpm_null_${version}.parquet' (FORMAT parquet, GEOPARQUET_VERSION '${version}');
+
+
+endloop
+
+
+query
+SELECT version, geo ->> 'version' AS says, geo ->> 'primary_column' AS primary_column, (SELECT string_agg(key, ' ') FROM json_object_keys((geo -> 'columns')::json) k(key)) AS columns, files
+FROM (SELECT regexp_extract(file_name, '_(\w+).parquet', 1) AS version, gpm_geo(value) AS geo, count(*) AS files
+  FROM parquet_kv_metadata(['${__TEST_DIR__}/gpm_empty_V1.parquet', '${__TEST_DIR__}/gpm_null_V1.parquet', '${__TEST_DIR__}/gpm_empty_V2.parquet', '${__TEST_DIR__}/gpm_null_V2.parquet', '${__TEST_DIR__}/gpm_empty_BOTH.parquet', '${__TEST_DIR__}/gpm_null_BOTH.parquet'])
+  WHERE key = 'geo'::bytea GROUP BY ALL) ORDER BY version;
+----
+version	says	primary_column	columns	files
+empty_BOTH	1.0.0	plane	plane globe unknown	1
+empty_V1	1.0.0	plane	plane globe unknown	1
+empty_V2	2.0.0	plane	plane globe unknown	1
+null_BOTH	1.0.0	plane	plane globe unknown	1
+null_V1	1.0.0	plane	plane globe unknown	1
+null_V2	2.0.0	plane	plane globe unknown	1
+
+
+query
+SELECT convert_from(value, 'UTF8') AS geo FROM parquet_kv_metadata('${__TEST_DIR__}/gpm_empty_V1.parquet') WHERE key = 'geo'::bytea;
+----
+geo
+{"version":"1.0.0","primary_column":"plane","columns":{"plane":{"encoding":"WKB","geometry_types":[],"crs":{"$schema":"https://proj.org/schemas/v0.7/projjson.schema.json","type":"ProjectedCRS","name":"WGS 84 / Pseudo-Mercator","base_crs":{"type":"GeographicCRS","name":"WGS 84","datum_ensemble":{"name":"World Geodetic System 1984 ensemble","members":[{"name":"World Geodetic System 1984 (Transit)","id":{"authority":"EPSG","code":1166}},{"name":"World Geodetic System 1984 (G730)","id":{"authority":"EPSG","code":1152}},{"name":"World Geodetic System 1984 (G873)","id":{"authority":"EPSG","code":1153}},{"name":"World Geodetic System 1984 (G1150)","id":{"authority":"EPSG","code":1154}},{"name":"World Geodetic System 1984 (G1674)","id":{"authority":"EPSG","code":1155}},{"name":"World Geodetic System 1984 (G1762)","id":{"authority":"EPSG","code":1156}},{"name":"World Geodetic System 1984 (G2139)","id":{"authority":"EPSG","code":1309}},{"name":"World Geodetic System 1984 (G2296)","id":{"authority":"EPSG","code":1383}}],"ellipsoid":{"name":"WGS 84","semi_major_axis":6378137,"inverse_flattening":298.257223563},"accuracy":"2.0","id":{"authority":"EPSG","code":6326}},"coordinate_system":{"subtype":"ellipsoidal","axis":[{"name":"Geodetic latitude","abbreviation":"Lat","direction":"north","unit":"degree"},{"name":"Geodetic longitude","abbreviation":"Lon","direction":"east","unit":"degree"}]},"id":{"authority":"EPSG","code":4326}},"conversion":{"name":"Popular Visualisation Pseudo-Mercator","method":{"name":"Popular Visualisation Pseudo Mercator","id":{"authority":"EPSG","code":1024}},"parameters":[{"name":"Latitude of natural origin","value":0,"unit":"degree","id":{"authority":"EPSG","code":8801}},{"name":"Longitude of natural origin","value":0,"unit":"degree","id":{"authority":"EPSG","code":8802}},{"name":"False easting","value":0,"unit":"metre","id":{"authority":"EPSG","code":8806}},{"name":"False northing","value":0,"unit":"metre","id":{"authority":"EPSG","code":8807}}]},"coordinate_system":{"subtype":"Cartesian","axis":[{"name":"Easting","abbreviation":"X","direction":"east","unit":"metre"},{"name":"Northing","abbreviation":"Y","direction":"north","unit":"metre"}]},"id":{"authority":"EPSG","code":3857}}},"globe":{"encoding":"WKB","geometry_types":[],"edges":"spherical"},"unknown":{"encoding":"WKB","geometry_types":[],"crs":null}}}
+
+
+query
+SELECT DISTINCT typeof(plane) AS plane, typeof(globe) AS globe, typeof(unknown) AS unknown FROM read_parquet('${__TEST_DIR__}/gpm_null_*.parquet');
+----
+plane	globe	unknown
+GEOMETRY('EPSG:3857')	GEOGRAPHY	GEOMETRY
+
+
+# GeoParquet 2 has shapes with a measure, the versions before it don't.
+statement ok
+COPY (SELECT * FROM (VALUES ('POINT M(1 2 3)'::geometry, 'POINT ZM(1 2 3 4)'::geometry, 'POINT Z(1 2 3)'::geometry, 'POINT(1 2)'::geometry), ('LINESTRING M(0 0 5, 5 5 9)', 'LINESTRING ZM(0 0 5 1, 5 5 9 8)', 'POINT Z(3 4 9)', 'POINT(5 7)')) t(m, zm, z, xy))
+TO '${__TEST_DIR__}/gpm_axes_V2.parquet' (FORMAT parquet, GEOPARQUET_VERSION 'V2');
+
+
+query
+SELECT name, geo -> 'columns' -> name -> 'geometry_types' AS types, geo -> 'columns' -> name -> 'bbox' AS box
+FROM (SELECT gpm_geo(value) AS geo FROM parquet_kv_metadata('${__TEST_DIR__}/gpm_axes_V2.parquet') WHERE key = 'geo'::bytea), (VALUES ('m'), ('zm'), ('z'), ('xy')) n(name) ORDER BY name;
+----
+name	types	box
+m	["Point M","LineString M"]	[0.0,0.0,5.0,5.0]
+xy	["Point"]	[1.0,2.0,5.0,7.0]
+z	["Point Z"]	[1.0,2.0,3.0,3.0,4.0,9.0]
+zm	["Point ZM","LineString ZM"]	[0.0,0.0,3.0,1.0,5.0,5.0,9.0,8.0]
+
+
+statement ok
+COPY (SELECT ST_AsText(m) AS name, m, z FROM '${__TEST_DIR__}/gpm_axes_V2.parquet') TO '${__TEST_DIR__}/gpm_axes_BOTH.parquet' (FORMAT parquet, GEOPARQUET_VERSION 'BOTH');
+
+
+query
+SELECT convert_from(value, 'UTF8') AS geo FROM parquet_kv_metadata('${__TEST_DIR__}/gpm_axes_BOTH.parquet') WHERE key = 'geo'::bytea;
+----
+geo
+{"version":"1.0.0","primary_column":"z","columns":{"z":{"encoding":"WKB","geometry_types":["Point Z"],"bbox":[1.0,2.0,3.0,3.0,4.0,9.0],"crs":null}}}
+
+
+query
+SELECT ST_AsText(m) AS m, ST_AsText(z) AS z FROM '${__TEST_DIR__}/gpm_axes_BOTH.parquet' ORDER BY m;
+----
+m	z
+LINESTRING M (0 0 5,5 5 9)	POINT Z (3 4 9)
+POINT M (1 2 3)	POINT Z (1 2 3)
+
+
+# A shape inside a struct or a list is no column of the file, and a column
+# beside it with the same name has nothing to do with it.
+statement ok
+COPY (SELECT 'text' AS g, {'g': 'POINT(1 2)'::geometry} AS s, ['POINT(3 4)'::geometry] AS l, 'POINT(5 6)'::geometry AS shape)
+TO '${__TEST_DIR__}/gpm_nested.parquet' (FORMAT parquet, GEOPARQUET_VERSION 'BOTH');
+
+
+query
+SELECT convert_from(value, 'UTF8') AS geo FROM parquet_kv_metadata('${__TEST_DIR__}/gpm_nested.parquet') WHERE key = 'geo'::bytea;
+----
+geo
+{"version":"1.0.0","primary_column":"shape","columns":{"shape":{"encoding":"WKB","geometry_types":["Point"],"bbox":[5.0,6.0,5.0,6.0],"crs":null}}}
+
+
+query
+SELECT g, ST_AsText((s).g) AS s, ST_AsText(l[1]) AS l, ST_AsText(shape) AS shape FROM '${__TEST_DIR__}/gpm_nested.parquet';
+----
+g	s	l	shape
+text	POINT(1 2)	POINT(3 4)	POINT(5 6)
+
+
+# The metadata describes a coordinate system as PROJJSON. A column whose system
+# has no such description is left to Parquet's own type in version 2.
+statement ok
+CREATE TABLE gpm_systems (id INT, own geometry('GEOGCRS["mine",DATUM["A",ELLIPSOID["own",6378000,300]],CS[ellipsoidal,2],AXIS["lat",north],AXIS["lon",east],ANGLEUNIT["degree",0.0174532925199433]]'), known geometry);
+
+
+statement ok
+INSERT INTO gpm_systems VALUES (1, 'POINT(1 2)', 'POINT(3 4)');
+
+
+foreach version V1 BOTH
+
+
+statement error
+COPY gpm_systems TO '${__TEST_DIR__}/gpm_systems_${version}.parquet' (FORMAT parquet, GEOPARQUET_VERSION '${version}');
+----
+db error: ERROR: Cannot write GeoParquet V1 metadata for column 'own': GeoParquet V1 only supports PROJJSON CRS definitions
+
+
+endloop
+
+
+statement ok
+COPY gpm_systems TO '${__TEST_DIR__}/gpm_systems.parquet' (FORMAT parquet, GEOPARQUET_VERSION 'V2');
+
+
+query
+SELECT convert_from(value, 'UTF8') AS geo FROM parquet_kv_metadata('${__TEST_DIR__}/gpm_systems.parquet') WHERE key = 'geo'::bytea;
+----
+geo
+{"version":"2.0.0","primary_column":"known","columns":{"known":{"encoding":"WKB","geometry_types":["Point"],"bbox":[3.0,4.0,3.0,4.0],"crs":null}}}
+
+
+query
+SELECT typeof(own) AS own_type, ST_AsText(own) AS own, typeof(known) AS known_type, ST_AsText(known) AS known FROM '${__TEST_DIR__}/gpm_systems.parquet';
+----
+own_type	own	known_type	known
+GEOMETRY('GEOGCRS["mine",DATUM["A",ELLIPSOID["own",6378000,300]],CS[ellipsoidal,2],AXIS["lat",north],AXIS["lon",east],ANGLEUNIT["degree",0.0174532925199433]]')	POINT(1 2)	GEOMETRY	POINT(3 4)
+
+
+# Reading binary columns as text leaves the shapes alone.
+query
+SELECT typeof(g) AS g, typeof(s) AS s, typeof(shape) AS shape, ST_AsText(shape) AS text FROM read_parquet('${__TEST_DIR__}/gpm_nested.parquet', binary_as_string = true);
+----
+g	s	shape	text
+VARCHAR	STRUCT(g GEOMETRY)	GEOMETRY	POINT(5 6)
+
+
+statement ok
+DROP TABLE gpm_systems;
+
+
+statement ok
+DROP TABLE gpm_shapes;
+
+
+statement ok
+DROP FUNCTION gpm_geo;

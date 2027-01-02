@@ -1,0 +1,105 @@
+control substitution on
+
+# WAL recovery of the indexes of a GEOMETRY and of a GEOGRAPHY column.
+
+statement ok
+CREATE TABLE wal_shapes(pk INTEGER PRIMARY KEY, plane GEOMETRY, globe GEOGRAPHY);
+
+statement ok
+CREATE INDEX ON wal_shapes USING gist (plane);
+
+statement ok
+CREATE INDEX ON wal_shapes USING gist (globe);
+
+statement ok
+INSERT INTO wal_shapes VALUES
+  (1, 'POINT(1 1)', 'POINT(1 1)'),
+  (2, 'POLYGON((0 0, 2 0, 2 2, 0 2, 0 0))', 'POLYGON((0 0, 2 0, 2 2, 0 2, 0 0))'),
+  (3, 'POINT(1e9 -1e9)', 'POINT(179.99 0)');
+
+statement ok
+VACUUM (FLUSH_TABLE) wal_shapes;
+
+# These rows are only in the log when the server crashes.
+statement ok
+INSERT INTO wal_shapes VALUES
+  (4, 'LINESTRING(0 1, 5 1)', 'LINESTRING(0 1, 5 1)'),
+  (5, 'POINT EMPTY', 'POINT EMPTY'),
+  (6, NULL, NULL),
+  (7, 'POINT(999999999 -1e9)', 'POINT(-179.99 0)');
+
+statement ok
+DELETE FROM wal_shapes WHERE pk = 1;
+
+statement ok
+UPDATE wal_shapes SET plane = 'POINT(1 1.5)', globe = 'POINT(1 1.5)' WHERE pk = 2;
+
+statement ok
+SET GLOBAL sdb_faults = 'crash_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+
+# --- server restarts here ---
+
+connection wal_after
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+connection wal_after
+query
+EXPLAIN (FORMAT compact) SELECT pk FROM wal_shapes WHERE ST_DWithin(plane, 'POINT(1 1)', 0.6);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: wal_shapes; Projections: pk
+  Index Filter:
+    Geo {Field: plane(geometry); Predicate: st_dwithin(plane, 'POINT(1 1)'::GEOMETRY, 0.6); Verify: false}
+  Table Filter:
+    Geo {Field: plane(geometry); Predicate: st_dwithin(plane, 'POINT(1 1)'::GEOMETRY, 0.6); Verify: table filter}
+
+
+connection wal_after
+query
+SELECT pk FROM wal_shapes WHERE ST_DWithin(plane, 'POINT(1 1)', 0.6) ORDER BY pk;
+----
+pk
+2
+4
+
+
+connection wal_after
+query
+SELECT pk FROM wal_shapes WHERE ST_DWithin(plane, 'POINT(1e9 -1e9)', 2) ORDER BY pk;
+----
+pk
+3
+7
+
+
+connection wal_after
+query
+SELECT pk FROM wal_shapes WHERE ST_DWithin(globe, 'POINT(1 1)', 60000) ORDER BY pk;
+----
+pk
+2
+4
+
+
+connection wal_after
+query
+SELECT pk FROM wal_shapes WHERE ST_DWithin(globe, 'POINT(180 0)', 2000) ORDER BY pk;
+----
+pk
+3
+7
+
+
+connection wal_after
+query
+SELECT pk FROM wal_shapes WHERE NOT ST_DWithin(plane, 'POINT(1 1)', 0.6) ORDER BY pk;
+----
+pk
+3
+5
+7

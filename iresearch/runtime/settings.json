@@ -116,6 +116,13 @@
         "default_value": "STANDARD"
     },
     {
+        "name": "geometry_minimum_shredding_size",
+        "description": "How many corners the shapes of a row group have in all, about, for its GEOMETRY columns to be shredded. Set to -1 to disable shredding entirely.",
+        "type": "BIGINT",
+        "scope": "global",
+        "default_value": "30000"
+    },
+    {
         "name": "pin_threads",
         "description": "Whether to pin threads to cores. Linux only, and the default is AUTO. AUTO means the setting is on when there are more than 64 cores.",
         "type": "ENUM<ThreadPinMode>",

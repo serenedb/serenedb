@@ -1149,11 +1149,17 @@ std::unique_ptr<duckdb::FunctionData> BindBooleanOperand(
 void RegisterTSQueryOperators(duckdb::BuiltinFunctions& loader) {
   for (auto name : {kTSQueryOr, kTSQueryAnd}) {
     duckdb::ScalarFunctionSet set{duckdb::Identifier{name}};
-    set.AddFunction(TSQConstructor({MakeTSQueryType(), MakeTSQueryType()}));
+    const auto add = [&](duckdb::ScalarFunction function) {
+      if (name == kTSQueryOr) {
+        function.GetSignature().SetTypeScoped();
+      }
+      set.AddFunction(std::move(function));
+    };
+    add(TSQConstructor({MakeTSQueryType(), MakeTSQueryType()}));
     for (auto text :
          {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BLOB}) {
-      set.AddFunction(TSQConstructor({MakeTSQueryType(), text}));
-      set.AddFunction(TSQConstructor({text, MakeTSQueryType()}));
+      add(TSQConstructor({MakeTSQueryType(), text}));
+      add(TSQConstructor({text, MakeTSQueryType()}));
     }
     for (auto arguments :
          {std::vector<duckdb::LogicalType>{MakeTSQueryType(),
@@ -1162,7 +1168,7 @@ void RegisterTSQueryOperators(duckdb::BuiltinFunctions& loader) {
                                            MakeTSQueryType()}}) {
       auto function = TSQConstructor(std::move(arguments));
       function.SetBindCallback(BindBooleanOperand);
-      set.AddFunction(std::move(function));
+      add(std::move(function));
     }
     loader.AddFunction(std::move(set));
   }

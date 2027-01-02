@@ -1,0 +1,38 @@
+control substitution on
+
+# A vector search inside a shape that holds few rows ranks them exactly in the
+# end. A row at the border of the shape is checked against the shape then, too.
+
+statement ok
+CREATE TABLE towers AS
+SELECT i AS id, list_transform(range(8), lambda j: (hash(i * 8 + j) % 1000003) / 1000003.0)::FLOAT[8] AS emb, ST_Point(i % 200, i // 200) AS place FROM range(20000) t(i);
+
+statement ok
+CREATE INDEX ON towers USING inverted (id, emb ivf (metric = 'l2', quant = 'none'), place geo);
+
+statement ok
+VACUUM (FLUSH_TABLE) towers;
+
+loop n 1 25
+
+query
+WITH shape AS (SELECT ST_MakePolygon(ST_MakeLine([ST_Point(7 * ${n}, 3 * ${n}), ST_Point(7 * ${n} + ${n} / 3.0, 3 * ${n} + 0.5), ST_Point(7 * ${n} + 0.5, 3 * ${n} + ${n} / 4.0), ST_Point(7 * ${n}, 3 * ${n})])) AS area),
+     walked AS (SELECT id FROM towers WHERE ST_Intersects(place, (SELECT area FROM shape)) ORDER BY emb <-> [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]::FLOAT[8] LIMIT 10),
+     exact AS (SELECT id FROM (SELECT id, emb, place::BLOB::GEOMETRY AS place FROM towers) WHERE ST_Intersects(place, (SELECT area FROM shape)) ORDER BY list_distance(emb, [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]::FLOAT[8]), id LIMIT 10)
+SELECT (SELECT count(*) FROM walked) = (SELECT count(*) FROM exact) AS as_many, (SELECT count(*) FROM walked WHERE id NOT IN (FROM exact)) AS others;
+----
+as_many	others
+t	0
+
+endloop
+
+loop n 1 25
+
+query
+SELECT (SELECT count(*) FROM (SELECT id FROM towers WHERE ST_Intersects(place, 'POLYGON((${n} ${n}, ${n}.9 ${n}.1, 30 9${n}.5, ${n} ${n}))'::GEOMETRY) ORDER BY emb <-> [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]::FLOAT[8] LIMIT 1000))
+     = (SELECT count(*) FROM towers WHERE ST_Intersects(ST_Point(id % 200, id // 200), 'POLYGON((${n} ${n}, ${n}.9 ${n}.1, 30 9${n}.5, ${n} ${n}))'::GEOMETRY)) AS all_of_them;
+----
+all_of_them
+t
+
+endloop

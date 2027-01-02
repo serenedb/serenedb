@@ -1,13 +1,12 @@
-show-column-names false
-
-# Test ST_Length
 onlyif duckdb
 statement ok
 LOAD spatial
 
-# GEOMETRY
+
+# Test ST_Length for every type
 statement ok
 CREATE TABLE t1 (geom GEOMETRY);
+
 
 statement ok
 INSERT INTO t1 VALUES
@@ -24,9 +23,11 @@ INSERT INTO t1 VALUES
 	(ST_GeomFromText('MULTIPOLYGON(((0 0, 1 0, 1 1, 0 1, 0 0)),((0 0, 1 0, 1 1, 0 1, 0 0)))')),
 	(ST_GeomFromText('GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 0 1, 0 2, 0 3, 1 3, 2 3))')),
 
+
 query rowsort
-SELECT ST_Length(geom) FROM t1;
+SELECT ST_Length(geom) AS st_length FROM t1;
 ----
+st_length
 0
 0
 0
@@ -40,9 +41,11 @@ SELECT ST_Length(geom) FROM t1;
 5
 NULL
 
-# LINESTRING_2D
+
+# Lines only
 statement ok
-CREATE TABLE t2 (geom LINESTRING_2D);
+CREATE TABLE t2 (geom GEOMETRY);
+
 
 statement ok
 INSERT INTO t2 VALUES
@@ -50,9 +53,11 @@ INSERT INTO t2 VALUES
 	(ST_GeomFromText('LINESTRING EMPTY')),
 	(NULL);
 
+
 query rowsort
-SELECT ST_Length(geom) FROM t2;
+SELECT ST_Length(geom) AS st_length FROM t2;
 ----
+st_length
 0
 5
 NULL

@@ -115,22 +115,17 @@ bool DeferPhrase(Filter::ptr& slot, const OptimizeContext& ctx) {
 }
 
 #ifndef IRESEARCH_NO_GEO
-template<typename GeoType, DeferredKind Kind>
 bool DeferGeo(Filter::ptr& slot, const OptimizeContext& ctx) {
-  auto& geo = downCast<GeoType>(*slot);
+  auto& geo = downCast<GeoFilter>(*slot);
   auto& options = *geo.mutable_options();
   const auto column = options.store_field_id;
   auto type = StoredColumnType(ctx.deferral->segments, column);
   if (type.InternalType() != duckdb::PhysicalType::VARCHAR) {
     return false;
   }
-  auto plan = PlanGeo(options);
-  if (plan->kind != GeoPlan::Kind::Cells) {
-    return false;
-  }
-  options.plan = std::move(plan);
-  options.store_field_id = field_limits::invalid();
-  ctx.deferral->filters.emplace_back(Kind, &geo, column, std::move(type));
+  options.is_checked_later = true;
+  ctx.deferral->filters.emplace_back(DeferredKind::Geo, &geo, column,
+                                     std::move(type));
   return true;
 }
 #endif
@@ -162,10 +157,7 @@ bool Defer(Filter::ptr& slot, const OptimizeContext& ctx) {
   }
 #ifndef IRESEARCH_NO_GEO
   if (type == Type<GeoFilter>::id()) {
-    return DeferGeo<GeoFilter, DeferredKind::Geo>(slot, ctx);
-  }
-  if (type == Type<GeoDistanceFilter>::id()) {
-    return DeferGeo<GeoDistanceFilter, DeferredKind::GeoDistance>(slot, ctx);
+    return DeferGeo(slot, ctx);
   }
 #endif
   return false;

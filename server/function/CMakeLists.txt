@@ -99,26 +99,47 @@ target_sources(
         search/ts_term.cpp
         search/ts_to_tsquery.cpp
         search/ts_tokenize.cpp
-        spatial/boost/geometry.cpp
-        spatial/boost/module.cpp
-        spatial/boost/ops.cpp
-        spatial/boost/serde.cpp
-        spatial/aggregate_functions.cpp
-        spatial/cast_functions.cpp
-        spatial/scalar_functions.cpp
-        spatial/table_functions.cpp
-        spatial/geodesic.cpp
-        spatial/geometry/local_state.cpp
-        spatial/geometry/serialization.cpp
-        spatial/geometry/sgl.cpp
-        spatial/mvt.cpp
-        spatial/osm.cpp
-        spatial/register.cpp
-        spatial/settings.cpp
-        spatial/shapefile.cpp
+        spatial/accessors.cpp
+        spatial/binding.cpp
+        spatial/boxes.cpp
+        spatial/buffers.cpp
+        spatial/cells.cpp
+        spatial/circles.cpp
+        spatial/clusters.cpp
+        spatial/columns.cpp
+        spatial/coverages.cpp
+        spatial/constructors.cpp
+        spatial/directions.cpp
+        spatial/distances.cpp
+        spatial/dumps.cpp
+        spatial/editors.cpp
+        spatial/features.cpp
+        spatial/flatgeobuf.cpp
+        spatial/geobuf.cpp
+        spatial/grids.cpp
+        spatial/lines.cpp
+        spatial/linework.cpp
+        spatial/markup_readers.cpp
+        spatial/markup_writers.cpp
+        spatial/measures.cpp
+        spatial/options.cpp
+        spatial/overlays.cpp
+        spatial/reducers.cpp
+        spatial/relations.cpp
+        spatial/shapes.cpp
+        spatial/simplify.cpp
+        spatial/space.cpp
+        spatial/statistics.cpp
+        spatial/summaries.cpp
+        spatial/texts.cpp
+        spatial/tiles.cpp
+        spatial/trajectories.cpp
+        spatial/transforms.cpp
+        spatial/triangles.cpp
+        spatial/twkb.cpp
         spatial/types.cpp
-        spatial/util/function_builder.cpp
-        spatial/util/math.cpp
+        spatial/typmods.cpp
+        spatial/validity.cpp
         spatial/wkb.cpp
         table/autocomplete.cpp
         table/es.cpp
@@ -131,6 +152,7 @@ target_sources(
         types/float.cpp
         types/function.cpp
         types/geometric.cpp
+        types/geometry_casts.cpp
         types/inet_functions.cpp
         types/ip_address.cpp
         types/json.cpp
@@ -145,8 +167,11 @@ target_sources(
         types/time_zone.cpp
         types/vector.cpp
         types/xml.cpp
+        types/xml_reader.cpp
         window/order_index.cpp
 )
+
+sdb_unfused_sources(sereneserver "function/(spatial|types/geometr)")
 
 sdb_unity_sources(
     sereneserver
@@ -168,7 +193,6 @@ sdb_unity_sources(
     scalar_function.cpp
     serialization.cpp
     set.cpp
-    spatial/coordinate_systems.cpp
     spatial/geometry_type.cpp
     table_function.cpp
     type_constructor.cpp

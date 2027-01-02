@@ -1327,7 +1327,7 @@ statement error
 CREATE INDEX inc_e_dict_with_opts ON inc_e_num USING inverted(
     id, (a + b) verbatim_dict (compression='zstd'));
 ----
-db error: ERROR: Unknown built-in opclass 'verbatim_dict' on '(a + b)' (known: included, ivf, hnsw)
+db error: ERROR: Unknown built-in opclass 'verbatim_dict' on '(a + b)' (known: included, ivf, hnsw, geo)
 
 
 # --- A stored expression is read back by scans: projections and filters use the stored value, not its columns.
@@ -2034,37 +2034,34 @@ blue	red
 # --- Geo predicates on an indexed expression.
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY inc_e_geo_dict AS encode_geojson();
-
-statement ok
 CREATE TABLE inc_e_geo(id INT PRIMARY KEY, raw VARCHAR);
 
 statement ok
 INSERT INTO inc_e_geo VALUES (1, '{"type":"Point","coordinates":[37.615,55.705]}'), (2, '{"type":"Point","coordinates":[10,10]}');
 
 statement ok
-CREATE INDEX inc_e_geo_idx ON inc_e_geo USING inverted(id, (raw::JSON) inc_e_geo_dict);
+CREATE INDEX inc_e_geo_idx ON inc_e_geo USING inverted(id, ((raw::JSON)::geography) geo, ((raw::JSON)::geography) included());
 
 query
-SELECT id FROM inc_e_geo_idx WHERE ST_Intersects(raw::JSON, '{"type":"Polygon","coordinates":[[[37.61,55.70],[37.62,55.70],[37.62,55.71],[37.61,55.71],[37.61,55.70]]]}');
+SELECT id FROM inc_e_geo_idx WHERE ST_Intersects((raw::JSON)::geography, '{"type":"Polygon","coordinates":[[[37.61,55.70],[37.62,55.70],[37.62,55.71],[37.61,55.71],[37.61,55.70]]]}');
 ----
 id
 1
 
 query
-SELECT id FROM inc_e_geo_idx WHERE ST_Contains('{"type":"Polygon","coordinates":[[[37.61,55.70],[37.62,55.70],[37.62,55.71],[37.61,55.71],[37.61,55.70]]]}', raw::JSON);
+SELECT id FROM inc_e_geo_idx WHERE ST_Covers('{"type":"Polygon","coordinates":[[[37.61,55.70],[37.62,55.70],[37.62,55.71],[37.61,55.71],[37.61,55.70]]]}', (raw::JSON)::geography);
 ----
 id
 1
 
 query
-SELECT id FROM inc_e_geo_idx WHERE ST_Distance_Between(raw::JSON, '{"type":"Point","coordinates":[37.615,55.705]}', 0, 1000, true, true);
+SELECT id FROM inc_e_geo_idx WHERE ST_Distance_Between((raw::JSON)::geography, '{"type":"Point","coordinates":[37.615,55.705]}', 0, 1000, true, true);
 ----
 id
 1
 
 query
-SELECT id FROM inc_e_geo_idx WHERE ST_Distance_Centroid(raw::JSON, '{"type":"Point","coordinates":[37.615,55.705]}') < 1000;
+SELECT id FROM inc_e_geo_idx WHERE ST_Distance_Centroid((raw::JSON)::geography, '{"type":"Point","coordinates":[37.615,55.705]}') < 1000;
 ----
 id
 1
@@ -2178,7 +2175,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM ivf_e_idx ORDER BY array_value(z, y, x) 
 QUERY PLAN
 LOOKUP_JOIN (est=2) Key: rowid
   TOP_N (est=2) Top: 2; Order By: #0 ASC
-    PROJECTION (est=4) Projections: (array_value(z, y, x) <-> [1, 2, 3]), rowid, z, y, x
+    PROJECTION (est=4) Projections: (array_value(z, y, x) <-> [1, 2, 3]), rowid
       IRESEARCH_SCAN (est=4) Index: ivf_e_idx; Lookup: search; Projections: z, y, x, rowid
   IRESEARCH_SCAN (est=2) Index: ivf_e_idx; Lookup: search; Projections: id
 
@@ -2361,31 +2358,28 @@ statement ok
 CREATE INDEX kostya_ok_idx ON kostya_ok USING inverted(id, (a + b));
 
 
-# --- Geo-analyzer validation runs for indexed expressions ----------------
-# The geojson / geopoint analyzers require a JSON or GEOMETRY value type.
-# A geo dict on an expression whose return type is anything else is rejected
-# with the same error that a non-JSON/non-GEOMETRY column would produce.
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY geo_expr_dict AS encode_geojson();
+# --- The type of a geo key is checked for indexed expressions --------------
+# An expression that gives no shapes is rejected with the same error as a
+# column without them.
 
 statement ok
 CREATE TABLE geo_expr_bad(id INT PRIMARY KEY, s VARCHAR);
 
 statement error
 CREATE INDEX geo_expr_bad_idx ON geo_expr_bad USING inverted(
-    id, (LOWER(s)) geo_expr_dict);
+    id, (LOWER(s)) geo);
 ----
-db error: ERROR: Column 'lower(s)' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
+db error: ERROR: Column 'lower(s)' must be GEOMETRY or GEOGRAPHY to use the 'geo' opclass, not VARCHAR
+HINT: Say which shapes the values hold with a cast, such as (TRY_CAST(lower(s) AS geography)) geo.
 
 
-# Positive case: a JSON-typed expression is accepted.
+# Positive case: an expression that gives shapes is accepted.
 statement ok
 CREATE TABLE geo_expr_ok(id INT PRIMARY KEY, raw VARCHAR);
 
 statement ok
 CREATE INDEX geo_expr_ok_idx ON geo_expr_ok USING inverted(
-    id, (raw::JSON) geo_expr_dict);
+    id, ((raw::JSON)::geography) geo, ((raw::JSON)::geography) included());
 
 statement ok
 CREATE TABLE oj_p(id INT PRIMARY KEY);

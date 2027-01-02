@@ -20,6 +20,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -439,6 +440,12 @@ void ExpressionExecutor::Verify(const Expression& expr, Vector& vector,
     if (vector.GetType().id() == LogicalTypeId::VARIANT &&
         vector.GetVectorType() != VectorType::CONSTANT_VECTOR) {
       VariantShredding::DebugShred(vector, count);
+      vector.Verify();
+    }
+    if (GeoType::IsGeo(vector.GetType()) &&
+        vector.GetVectorType() != VectorType::CONSTANT_VECTOR &&
+        vector.GetVectorType() != VectorType::SHREDDED_VECTOR && count != 0) {
+      irs::geo::ShredVector(vector, count);
       vector.Verify();
     }
   }

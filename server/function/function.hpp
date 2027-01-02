@@ -34,9 +34,11 @@
 #include <vector>
 
 #include "iresearch/types/cast/local_state.hpp"
+#include "iresearch/types/geometry_type.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/geo/pair_rule.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/optional_idx.hpp"
@@ -353,18 +355,21 @@ struct FunctionProperties {
 
   bool operator==(const FunctionProperties&) const = default;
 
+  const irs::geo::PairRule* pair_rule = nullptr;
   FunctionStability stability = FunctionStability::CONSISTENT;
   FunctionNullHandling null_handling =
     FunctionNullHandling::DEFAULT_NULL_HANDLING;
   FunctionErrors errors = FunctionErrors::CANNOT_ERROR;
   FunctionCollationHandling collation_handling =
     FunctionCollationHandling::PROPAGATE_COLLATIONS;
+  GeometryAxes read_axes;
   bool capture_argument_aliases = false;
   bool requires_expression_names = false;
   bool requires_ordered_execution = false;
   bool parallel_unsafe = false;
   bool lazy_arguments = false;
   bool planner_only = false;
+  bool defined_by_callbacks = false;
 };
 
 template<typename Properties>
@@ -397,6 +402,25 @@ class WithProperties {
   }
   void SetFallible() noexcept {
     SetErrorMode(FunctionErrors::CAN_THROW_RUNTIME_ERROR);
+  }
+
+  bool IsDefinedByCallbacks() const noexcept {
+    return properties.defined_by_callbacks;
+  }
+  void SetDefinedByCallbacks() noexcept {
+    properties.defined_by_callbacks = true;
+  }
+
+  GeometryAxes GetReadAxes() const noexcept { return properties.read_axes; }
+  void SetReadAxes(GeometryAxes value) noexcept {
+    properties.read_axes = value;
+  }
+
+  const irs::geo::PairRule* GetPairRule() const noexcept {
+    return properties.pair_rule;
+  }
+  void SetPairRule(const irs::geo::PairRule* value) noexcept {
+    properties.pair_rule = value;
   }
 
   FunctionCollationHandling GetCollationHandling() const noexcept {

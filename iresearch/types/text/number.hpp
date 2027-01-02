@@ -24,6 +24,7 @@
 #include <absl/base/optimization.h>
 
 #include <bit>
+#include <cmath>
 #include <cstring>
 #include <type_traits>
 #include <vector>
@@ -501,6 +502,7 @@ struct NumberText {
   static constexpr idx_t SLACK = 64;
   static constexpr idx_t SHAPE_SAMPLE = 64;
   using Text16 = number_text_digits::Text16;
+  using TwoWords = uint64_t __attribute__((vector_size(16)));
   using Postgres = TextForm::Postgres;
   using DuckDB = TextForm::DuckDB;
   using Json = TextForm::Json;
@@ -859,7 +861,45 @@ struct NumberText {
   template<typename FORM, typename T>
   static char* WriteFloat(T value, char* out);
 
+  static constexpr int ALL_DECIMALS = 400;
+
+  static char* WriteRounded(double value, int decimals, char* out) {
+    *out = '-';
+    char* const end =
+      WriteFewDecimals(std::abs(value), decimals, out + (value < 0));
+    return end ? end : WriteAnyRounded(value, decimals, out);
+  }
+
  private:
+  static char* WriteFewDecimals(double magnitude, int decimals, char* out) {
+    constexpr double BELOW = 1e8;
+    constexpr uint32_t PARTS = 10000000;
+    constexpr uint64_t ZEROS = 0x3030303030303030;
+    constexpr uint64_t LAST_DIGIT = uint64_t{1} << 63;
+    if (!(magnitude < BELOW)) {
+      return nullptr;
+    }
+    const auto parts = static_cast<uint64_t>(magnitude * PARTS + 0.5);
+    if (static_cast<double>(parts) / PARTS != magnitude) {
+      return nullptr;
+    }
+    const auto whole = static_cast<uint32_t>(magnitude);
+    const auto text = reinterpret_cast<TwoWords>(Default::SixteenDigits(
+      whole, static_cast<uint32_t>(parts) - whole * PARTS));
+    const auto written = 7 - std::countl_zero(text[1] ^ ZEROS) / 8;
+    if (written > decimals) {
+      return nullptr;
+    }
+    const auto skipped = std::countr_zero((text[0] ^ ZEROS) | LAST_DIGIT) / 8;
+    absl::little_endian::Store64(out, text[0] >> (8 * skipped));
+    out += 8 - skipped;
+    absl::little_endian::Store64(out, text[1]);
+    *out = '.';
+    return out + 1 + written;
+  }
+
+  static char* WriteAnyRounded(double value, int decimals, char* out);
+
   template<bool NON_NEGATIVE, typename ARCH>
   using Policy = std::conditional_t<NON_NEGATIVE, NonNegative<ARCH>, ARCH>;
 

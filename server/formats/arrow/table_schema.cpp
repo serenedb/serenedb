@@ -18,6 +18,7 @@
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -140,7 +141,7 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(
     return std::make_unique<ArrowType>(std::move(type));
   };
   child_list_t<LogicalType> child_types;
-  const auto children_info = [&](const ArrowSchema& parent) {
+  const auto read_children = [&](const ArrowSchema& parent) {
     std::vector<std::shared_ptr<ArrowType>> children;
     children.reserve(parent.n_children);
     child_types.reserve(parent.n_children);
@@ -150,7 +151,10 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(
         absl::NullSafeStringView(parent.children[i]->name),
         children.back()->GetDuckType());
     }
-    return std::make_unique<ArrowStructInfo>(std::move(children));
+    return children;
+  };
+  const auto children_info = [&](const ArrowSchema& parent) {
+    return std::make_unique<ArrowStructInfo>(read_children(parent));
   };
   switch (format->kind) {
     case Null:
@@ -218,17 +222,11 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(
                    : format->unit == 'M' ? ArrowDateTimeType::MONTHS
                                          : ArrowDateTimeType::MONTH_DAY_NANO);
     case List:
-      return CreateListType(*schema.children[0], ArrowVariableSizeType::NORMAL,
-                            false);
     case LargeList:
-      return CreateListType(*schema.children[0],
-                            ArrowVariableSizeType::SUPER_SIZE, false);
     case ListView:
-      return CreateListType(*schema.children[0], ArrowVariableSizeType::NORMAL,
-                            true);
     case LargeListView:
-      return CreateListType(*schema.children[0],
-                            ArrowVariableSizeType::SUPER_SIZE, true);
+      return CreateListType(GetArrowLogicalType(*schema.children[0]),
+                            format->kind);
     case FixedList: {
       const idx_t size = format->size;
       auto child_type = GetArrowLogicalType(*schema.children[0]);
@@ -242,13 +240,14 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(
       return std::make_unique<ArrowType>(
         LogicalType::STRUCT(std::move(child_types)), std::move(info));
     }
-    case SparseUnion: {
+    case SparseUnion:
+    case DenseUnion: {
       if (schema.n_children == 0) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                         ERR_MSG("Attempted to convert a UNION with no fields, "
                                 "which is not supported"));
       }
-      auto info = children_info(schema);
+      auto info = CreateUnionInfo(*format, read_children(schema));
       return std::make_unique<ArrowType>(
         LogicalType::UNION(std::move(child_types)), std::move(info));
     }
@@ -276,32 +275,55 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(
           ArrowVariableSizeType::NORMAL));
     }
     case Half:
-    case DenseUnion:
       break;
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("Unsupported Internal Arrow Type ", text));
 }
 
-std::unique_ptr<ArrowType> ArrowType::CreateListType(
-  const ArrowSchema& child, ArrowVariableSizeType size_type, bool view) {
-  auto child_type = GetArrowLogicalType(child);
-
-  std::unique_ptr<ArrowTypeInfo> type_info;
-  auto type = LogicalType::LIST(child_type->GetDuckType());
-  if (view) {
-    type_info = ArrowListInfo::ListView(std::move(child_type), size_type);
-  } else {
-    type_info = ArrowListInfo::List(std::move(child_type), size_type);
+std::unique_ptr<ArrowUnionInfo> ArrowType::CreateUnionInfo(
+  const ArrowFormat& format, std::vector<std::shared_ptr<ArrowType>> children) {
+  const auto& ids = format.type_ids;
+  if (ids.size() != children.size()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("An Arrow union has ", children.size(),
+                            " members and ", ids.size(), " type ids"));
   }
-  return std::make_unique<ArrowType>(type, std::move(type_info));
+  ArrowUnionInfo::MemberIds members;
+  members.fill(ArrowUnionInfo::NO_MEMBER);
+  for (size_t member = 0; member != ids.size(); ++member) {
+    auto& known = members[static_cast<size_t>(ids[member])];
+    if (known != ArrowUnionInfo::NO_MEMBER) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("An Arrow union has two members with the type id ",
+                static_cast<int>(ids[member])));
+    }
+    known = static_cast<uint8_t>(member);
+  }
+  return std::make_unique<ArrowUnionInfo>(
+    std::move(children), members, format.kind == ArrowFormatKind::DenseUnion);
+}
+
+std::unique_ptr<ArrowType> ArrowType::CreateListType(
+  std::shared_ptr<ArrowType> child, ArrowFormatKind kind) {
+  using enum ArrowFormatKind;
+  SDB_ASSERT(IsList(kind));
+  auto type = LogicalType::LIST(child->GetDuckType());
+  const auto size = kind == LargeList || kind == LargeListView
+                      ? ArrowVariableSizeType::SUPER_SIZE
+                      : ArrowVariableSizeType::NORMAL;
+  return std::make_unique<ArrowType>(
+    std::move(type), kind == ListView || kind == LargeListView
+                       ? ArrowListInfo::ListView(std::move(child), size)
+                       : ArrowListInfo::List(std::move(child), size));
 }
 
 LogicalType ArrowType::GetDuckType(bool use_dictionary) const {
   if (use_dictionary && dictionary_type) {
     return dictionary_type->GetDuckType();
   }
-  if (!use_dictionary) {
+  if (!use_dictionary || type.IsNamed()) {
     return type;
   }
   // Dictionaries can exist in arbitrarily nested schemas
@@ -357,12 +379,17 @@ LogicalType ArrowType::GetDuckType(bool use_dictionary) const {
 
 std::unique_ptr<ArrowType> ArrowType::GetArrowLogicalType(
   const ArrowSchema& schema) {
-  auto arrow_type = ArrowType::GetTypeFromSchema(schema);
-  if (schema.dictionary) {
-    auto dictionary = GetArrowLogicalType(*schema.dictionary);
-    arrow_type->SetDictionary(std::move(dictionary));
+  if (!schema.dictionary) {
+    return GetTypeFromSchema(schema, schema.metadata);
   }
-  return arrow_type;
+  std::string_view details;
+  const bool describes_values =
+    ArrowExtension::Read(schema.metadata, details) != nullptr;
+  auto indices = GetTypeFromFormat(schema, schema.format);
+  indices->SetDictionary(
+    describes_values ? GetTypeFromSchema(*schema.dictionary, schema.metadata)
+                     : GetArrowLogicalType(*schema.dictionary));
+  return indices;
 }
 
 ArrowArrayPhysicalType ArrowType::GetPhysicalType() const {
@@ -376,19 +403,22 @@ ArrowArrayPhysicalType ArrowType::GetPhysicalType() const {
 }
 
 std::unique_ptr<ArrowType> ArrowType::GetTypeFromSchema(
-  const ArrowSchema& schema) {
+  const ArrowSchema& schema, const char* metadata) {
+  std::string_view details;
+  const auto* extension = ArrowExtension::Read(metadata, details);
+  if (extension && extension->type == LogicalTypeId::GEOMETRY) {
+    return GeoArrowType(extension->name, schema, details);
+  }
   const std::string_view format = schema.format;
   auto type = GetTypeFromFormat(schema, format);
-  std::string_view details;
-  if (const auto* extension = ArrowExtension::Read(schema.metadata, details)) {
-    type->SetExtension(*extension, format, details);
+  if (extension) {
+    type->SetExtension(*extension, format);
   }
   return type;
 }
 
 void ArrowType::SetExtension(const ArrowExtension& extension,
-                             std::string_view format,
-                             std::string_view details) {
+                             std::string_view format) {
   const auto held = [&] {
     switch (extension.type) {
       case LogicalTypeId::VARCHAR:
@@ -412,9 +442,6 @@ void ArrowType::SetExtension(const ArrowExtension& extension,
   switch (extension.type) {
     case LogicalTypeId::VARCHAR:
       type = LogicalType::JSON();
-      break;
-    case LogicalTypeId::GEOMETRY:
-      type = GeoArrowType(details);
       break;
     case LogicalTypeId::VARIANT:
       storage = ArrowVariant::StorageOf(GetDuckType(true));

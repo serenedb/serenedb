@@ -65,7 +65,6 @@
 #include "server/formats/parquet/statistics.hpp"
 #include "server/formats/parquet/timestamp.hpp"
 #include "server/formats/parquet/writer/variant.hpp"
-#include "server/function/spatial/coordinate_systems.hpp"
 #include "server/planner/expression/reference.hpp"
 
 namespace duckdb {
@@ -142,6 +141,7 @@ bool ParquetWriter::TryGetParquetType(const LogicalType& duckdb_type,
     case LogicalTypeId::BLOB:
     case LogicalTypeId::VARCHAR:
     case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY:
       parquet_type = Type::BYTE_ARRAY;
       break;
     case LogicalTypeId::TIME:
@@ -365,29 +365,39 @@ void ParquetWriter::SetSchemaProperties(
       schema_ele.logicalType.DECIMAL.scale = schema_ele.scale;
       break;
     case LogicalTypeId::GEOMETRY:
-      if (allow_geometry) {  // Don't set this if we write GeoParquet V1
-        schema_ele.__isset.logicalType = true;
-        schema_ele.logicalType.__isset.GEOMETRY = true;
-        if (GeoType::HasCRS(duckdb_type)) {
-          const auto& crs = GeoType::GetCRS(duckdb_type);
-
-          if (crs.GetType() != CoordinateReferenceSystemType::PROJJSON) {
-            // Try to convert to GeoJSON
-            const auto lookup = TryConvertCoordinateSystem(
-              crs, CoordinateReferenceSystemType::PROJJSON);
-            if (lookup) {
-              schema_ele.logicalType.GEOMETRY.__isset.crs = true;
-              schema_ele.logicalType.GEOMETRY.crs =
-                KeepString(lookup->GetDefinition());
-              break;
-            }
-          }
-
-          schema_ele.logicalType.GEOMETRY.__isset.crs = true;
-          schema_ele.logicalType.GEOMETRY.crs = KeepString(crs.GetDefinition());
+    case LogicalTypeId::GEOGRAPHY: {
+      if (!allow_geometry) {  // Don't set this if we write GeoParquet V1
+        break;
+      }
+      const auto set_crs = [&](auto& geo_type) {
+        if (duckdb_type.id() == LogicalTypeId::GEOGRAPHY &&
+            !GeoType::NamesCRS(duckdb_type)) {
+          return;
         }
+        geo_type.__isset.crs = true;
+        if (!GeoType::NamesCRS(duckdb_type)) {
+          geo_type.crs = CoordinateReferenceSystem::kUnknownInFiles;
+          return;
+        }
+        const auto& crs = *GeoType::GetCRS(duckdb_type);
+        const auto projjson = crs.ToProjJson();
+        geo_type.crs = KeepString(projjson ? projjson->GetDefinition()
+                                           : crs.GetDefinition());
+      };
+      auto& logical_type = schema_ele.logicalType;
+      schema_ele.__isset.logicalType = true;
+      if (duckdb_type.id() == LogicalTypeId::GEOGRAPHY) {
+        logical_type.__isset.GEOGRAPHY = true;
+        logical_type.GEOGRAPHY.__isset.algorithm = true;
+        logical_type.GEOGRAPHY.algorithm =
+          duckdb_parquet::EdgeInterpolationAlgorithm::SPHERICAL;
+        set_crs(logical_type.GEOGRAPHY);
+      } else {
+        logical_type.__isset.GEOMETRY = true;
+        set_crs(logical_type.GEOMETRY);
       }
       break;
+    }
     case LogicalTypeId::SQLNULL:
       schema_ele.__isset.logicalType = true;
       schema_ele.logicalType.__set_UNKNOWN(duckdb_parquet::NullType());
@@ -508,6 +518,19 @@ void ParquetWriter::InitializeColumnWriters() {
 
   // V1 GeoParquet stores geometries as blobs, no logical type
   auto allow_geometry = options.geoparquet_version != GeoParquetVersion::V1;
+
+  if (options.geoparquet_version != GeoParquetVersion::NONE &&
+      absl::c_any_of(types,
+                     [](const auto& type) { return GeoType::IsGeo(type); }) &&
+      GeoParquetFileMetadata::IsConversionEnabled(context)) {
+    geoparquet_data =
+      std::make_unique<GeoParquetMetadataWriter>(options.geoparquet_version);
+    for (idx_t i = 0; i < types.size(); i++) {
+      if (GeoType::IsGeo(types[i])) {
+        geoparquet_data->AddColumn(unique_names[i], types[i]);
+      }
+    }
+  }
 
   // construct the column writers
   column_writers.clear();
@@ -1032,7 +1055,7 @@ void ParquetWriter::FlushColumnStats(
   if (writer_stats->HasGeoStats()) {
     const auto& geo_stats = *writer_stats->GetGeoStats();
     if (statistics.geo_stats) {
-      statistics.geo_stats->Merge(geo_stats);
+      statistics.geo_stats->Merge(geo_stats, ModelOf(stats_unifier.type));
     } else {
       statistics.geo_stats = geo_stats;
     }
@@ -1205,14 +1228,13 @@ void ParquetWriter::WriteFooter() {
     batch->WriteData(const_data_ptr_cast(bytes.data()), bytes.size());
   }
 
-  // Add geoparquet metadata to the file metadata
-  if (geoparquet_data &&
-      GeoParquetFileMetadata::IsGeoParquetConversionEnabled(context) &&
-      GetGeoParquetVersion() != GeoParquetVersion::NONE) {
-    duckdb_parquet::KeyValue geo;
-    if (geoparquet_data->MetadataEntry(*this, geo)) {
-      key_values.push_back(geo);
-    }
+  if (const auto geo =
+        geoparquet_data ? geoparquet_data->Write() : std::string{};
+      !geo.empty()) {
+    duckdb_parquet::KeyValue entry;
+    entry.__set_key("geo");
+    entry.__set_value(KeepString(geo));
+    key_values.push_back(entry);
   }
   file_meta_data.schema = KeepList(schema);
   file_meta_data.row_groups = KeepList(row_groups);
@@ -1240,14 +1262,6 @@ void ParquetWriter::WriteFooter() {
     written_stats->extra_info["row_group_count"] =
       Value::UBIGINT(NumberOfRowGroups());
   }
-}
-
-GeoParquetFileMetadata& ParquetWriter::GetGeoParquetData() {
-  if (!geoparquet_data) {
-    geoparquet_data =
-      std::make_unique<GeoParquetFileMetadata>(GetGeoParquetVersion());
-  }
-  return *geoparquet_data;
 }
 
 void ParquetWriter::BufferBloomFilter(

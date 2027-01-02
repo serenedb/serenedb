@@ -1,68 +1,169 @@
-show-column-names false
-
-control substitution on
-
 onlyif duckdb
 statement ok
 LOAD spatial
 
-foreach kind LINESTRING_2D GEOMETRY
 
-# Ensure we have the start and end unchanged
-# apparently GEOS returns (1 1, 1 1, 1 1) for this query, but we consider PostGIS behavior to be correct.
+# The start and the end stay, also when they are one point
+onlyif duckdb
 query
-SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (1 1, 1 1, 1 1, 1 1)')::LINESTRING_2D));
+SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (1 1, 1 1, 1 1, 1 1)'))) AS st_astext;
 ----
+st_astext
 LINESTRING (1 1, 1 1)
+
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (1 1, 1 1, 1 1, 1 1)'))) AS st_astext;
+----
+st_astext
+LINESTRING(1 1,1 1)
+
 
 # Remove points in the middle
+onlyif duckdb
 query
-SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (1 1, 2 2, 2 2, 3 3)')::${kind}));
+SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (1 1, 2 2, 2 2, 3 3)'))) AS st_astext;
 ----
+st_astext
 LINESTRING (1 1, 2 2, 3 3)
 
+
+skipif duckdb
 query
-SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (1 1, 2 2, 2 2, 2 2, 4 4, 4 4, 3 3)')::${kind}));
+SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (1 1, 2 2, 2 2, 3 3)'))) AS st_astext;
 ----
+st_astext
+LINESTRING(1 1,2 2,3 3)
+
+
+onlyif duckdb
+query
+SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (1 1, 2 2, 2 2, 2 2, 4 4, 4 4, 3 3)'))) AS st_astext;
+----
+st_astext
 LINESTRING (1 1, 2 2, 4 4, 3 3)
 
-# Remove points in the front
+
+skipif duckdb
 query
-SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (1 1, 1 1, 2 2, 3 3)')::${kind}));
+SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (1 1, 2 2, 2 2, 2 2, 4 4, 4 4, 3 3)'))) AS st_astext;
 ----
+st_astext
+LINESTRING(1 1,2 2,4 4,3 3)
+
+
+# Remove points in the front
+onlyif duckdb
+query
+SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (1 1, 1 1, 2 2, 3 3)'))) AS st_astext;
+----
+st_astext
 LINESTRING (1 1, 2 2, 3 3)
+
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (1 1, 1 1, 2 2, 3 3)'))) AS st_astext;
+----
+st_astext
+LINESTRING(1 1,2 2,3 3)
+
 
 # Remove points from the back
+onlyif duckdb
 query
-SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (1 1, 2 2, 3 3, 3 3)')::${kind}));
+SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (1 1, 2 2, 3 3, 3 3)'))) AS st_astext;
 ----
+st_astext
 LINESTRING (1 1, 2 2, 3 3)
 
-# With tolerance
+
+skipif duckdb
 query
-SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (2 2, 1 1, 5 5, 1 1, 0 0, 0 0)')::${kind}, 2))
+SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (1 1, 2 2, 3 3, 3 3)'))) AS st_astext;
 ----
+st_astext
+LINESTRING(1 1,2 2,3 3)
+
+
+# With tolerance
+onlyif duckdb
+query
+SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (2 2, 1 1, 5 5, 1 1, 0 0, 0 0)'), 2)) AS st_astext
+----
+st_astext
 LINESTRING (2 2, 5 5, 0 0)
 
+
+skipif duckdb
 query
-SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (0 0, 0 0, 1 1, 5 5, 1 1, 2 2)')::${kind}, 2))
+SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (2 2, 1 1, 5 5, 1 1, 0 0, 0 0)'), 2)) AS st_astext
 ----
+st_astext
+LINESTRING(2 2,5 5,0 0)
+
+
+onlyif duckdb
+query
+SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (0 0, 0 0, 1 1, 5 5, 1 1, 2 2)'), 2)) AS st_astext
+----
+st_astext
 LINESTRING (0 0, 5 5, 2 2)
 
+
+skipif duckdb
 query
-SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (0 0, 0.5 0, 1 0)')::${kind}, 0.75));
+SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (0 0, 0 0, 1 1, 5 5, 1 1, 2 2)'), 2)) AS st_astext
 ----
+st_astext
+LINESTRING(0 0,5 5,2 2)
+
+
+onlyif duckdb
+query
+SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (0 0, 0.5 0, 1 0)'), 0.75)) AS st_astext;
+----
+st_astext
 LINESTRING (0 0, 1 0)
 
-# Ensure we the start and end are unchanged
+
+skipif duckdb
 query
-SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (0 0, 1 1, 2 2, 3 3)')::${kind}, 100));
+SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (0 0, 0.5 0, 1 0)'), 0.75)) AS st_astext;
 ----
+st_astext
+LINESTRING(0 0,1 0)
+
+
+# The start and the end stay, however large the tolerance
+onlyif duckdb
+query
+SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (0 0, 1 1, 2 2, 3 3)'), 100)) AS st_astext;
+----
+st_astext
 LINESTRING (0 0, 3 3)
 
+
+skipif duckdb
 query
-SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (1 1, 1 1, 1 1, 1 1)')::${kind}, 2));
+SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (0 0, 1 1, 2 2, 3 3)'), 100)) AS st_astext;
 ----
+st_astext
+LINESTRING(0 0,3 3)
+
+
+onlyif duckdb
+query
+SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (1 1, 1 1, 1 1, 1 1)'), 2)) AS st_astext;
+----
+st_astext
 LINESTRING (1 1, 1 1)
 
-endloop
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_RemoveRepeatedPoints(ST_GeomFromText('LINESTRING (1 1, 1 1, 1 1, 1 1)'), 2)) AS st_astext;
+----
+st_astext
+LINESTRING(1 1,1 1)

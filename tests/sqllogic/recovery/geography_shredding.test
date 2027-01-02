@@ -1,0 +1,222 @@
+# Shredded GEOGRAPHY columns keep the boxes of their arcs, and find the same rows
+# with their zones as without them, before and after a restart.
+control substitution on
+
+statement ok
+SET geometry_minimum_shredding_size = 0;
+
+
+statement ok
+SET variant_minimum_shredding_size = 0;
+
+
+statement ok
+CREATE TABLE gsh_points AS SELECT ST_Point(170 + i % 20, i % 7)::geography AS g FROM range(100) t(i);
+
+
+statement ok
+CREATE TABLE gsh_multipoints AS SELECT printf('MULTIPOINT(179 0, -179 %f)', 1 - i * 0.001)::geography AS g FROM range(100) t(i);
+
+
+statement ok
+CREATE TABLE gsh_bulge AS SELECT printf('LINESTRING(0 45, 90 %f)', 45 - i * 0.01)::geography AS g FROM range(100) t(i);
+
+
+statement ok
+CREATE TABLE gsh_across AS SELECT printf('LINESTRING(170 10, -170 %f)', 20 - i * 0.01)::geography AS g FROM range(100) t(i);
+
+
+statement ok
+CREATE TABLE gsh_gaps AS SELECT printf('MULTILINESTRING(%s(%f 10, %f 11))', CASE WHEN i % 9 = 0 THEN 'EMPTY, ' ELSE '' END, i * 0.1, i * 0.1 + 0.5)::geography AS g FROM range(100) t(i);
+
+
+statement ok
+CREATE TABLE gsh_nulls (g geography) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO gsh_nulls SELECT CASE WHEN i % 9 = 0 THEN NULL ELSE printf('LINESTRING(%f 10, %f 11)', i * 0.1, i * 0.1 + 0.5) END::geography FROM range(100) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gsh_nulls;
+
+
+statement ok
+CREATE TABLE gsh_cap AS SELECT printf('POLYGON((0 80, 90 80, 180 80, -90 %f, 0 80))', 80 + i * 0.01)::geography AS g FROM range(100) t(i);
+
+
+statement ok
+CREATE TABLE gsh_mixed AS
+SELECT i, CASE i % 5
+            WHEN 0 THEN printf('POINT(%f %f)', x, y)
+            WHEN 1 THEN printf('LINESTRING(%f %f, %f %f)', x, y, x + 8, y)
+            WHEN 2 THEN printf('POLYGON((%f %f, %f %f, %f %f, %f %f))', x, y, x + 1, y, x + 1, y + 1, x, y)
+            WHEN 3 THEN NULL
+            ELSE printf('GEOMETRYCOLLECTION(POINT(%f 1), LINESTRING(0 0, 1 1))', x)
+          END::geography AS g
+FROM (SELECT i, i * 0.07 - 180 AS x, i % 1700 * 0.1 - 85 AS y FROM range(5000) t(i)) s;
+
+
+# A shredded GEOMETRY column turns into GEOGRAPHY, some of it from beyond 180.
+statement ok
+CREATE TABLE gsh_plane AS SELECT i, ST_Point(170 + i % 1000 * 0.02, i * 0.01) AS g FROM range(5000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gsh_plane;
+
+
+statement ok
+CREATE TABLE gsh_from_plane AS SELECT i, g::geography AS g FROM gsh_plane;
+
+
+statement ok
+CREATE TABLE gsh_variants AS SELECT i, printf('POINT(%f 1)', i * 0.05)::geography::variant AS g FROM range(3000) t(i);
+
+
+foreach table points multipoints bulge across gaps cap mixed from_plane variants
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gsh_${table};
+
+
+endloop
+
+
+query
+SELECT table_name, bool_or(segment_type = 'DOUBLE') AS shredded, bool_or(segment_type = 'GEOGRAPHY') AS wkb
+FROM (SELECT 'points' AS table_name, * FROM pragma_storage_info('gsh_points')
+      UNION ALL SELECT 'multipoints', * FROM pragma_storage_info('gsh_multipoints')
+      UNION ALL SELECT 'bulge', * FROM pragma_storage_info('gsh_bulge')
+      UNION ALL SELECT 'across', * FROM pragma_storage_info('gsh_across')
+      UNION ALL SELECT 'cap', * FROM pragma_storage_info('gsh_cap')
+      UNION ALL SELECT 'mixed', * FROM pragma_storage_info('gsh_mixed')
+      UNION ALL SELECT 'from_plane', * FROM pragma_storage_info('gsh_from_plane')
+      UNION ALL SELECT 'variants', * FROM pragma_storage_info('gsh_variants')) s
+WHERE column_name = 'g'
+GROUP BY table_name
+ORDER BY table_name;
+----
+table_name	shredded	wkb
+across	t	f
+bulge	t	f
+cap	t	f
+from_plane	t	f
+mixed	t	t
+multipoints	t	f
+points	t	f
+variants	t	f
+
+
+loop restart 0 2
+
+
+query
+SELECT (s).extent.x_min, (s).extent.x_max, (s).extent.y_min, (s).extent.y_max FROM (SELECT stats(g) AS s FROM gsh_points LIMIT 1);
+----
+x_min	x_max	y_min	y_max
+170.0	-171.0	0.0	6.0
+
+
+query
+SELECT (s).extent.x_min, (s).extent.x_max, (s).extent.y_min, (s).extent.y_max FROM (SELECT stats(g) AS s FROM gsh_multipoints LIMIT 1);
+----
+x_min	x_max	y_min	y_max
+179.0	-179.0	0.0	1.0
+
+
+query
+SELECT (s).extent.x_min, (s).extent.x_max, (s).extent.y_min, round((s).extent.y_max::numeric, 4) AS y_max FROM (SELECT stats(g) AS s FROM gsh_bulge LIMIT 1);
+----
+x_min	x_max	y_min	y_max
+0.0	90.0	44.01	54.7356
+
+
+query
+SELECT (s).extent.x_min, (s).extent.x_max, (s).extent.y_min, (s).extent.y_max FROM (SELECT stats(g) AS s FROM gsh_across LIMIT 1);
+----
+x_min	x_max	y_min	y_max
+170.0	-170.0	10.0	20.0
+
+
+# Rows without a line don't widen the box of the others, nor do lines without a vertex.
+query
+SELECT (s).extent.x_min, (s).extent.x_max, round((s).extent.y_min::numeric, 3) AS y_min, round((s).extent.y_max::numeric, 3) AS y_max, (s).extent.y_max > 11 AS has_room_for_arcs, (SELECT count(*) FROM gsh_nulls WHERE g && 'POLYGON((0 0, 1 0, 1 20, 0 20, 0 0))') AS found FROM (SELECT stats(g) AS s FROM gsh_nulls LIMIT 1);
+----
+x_min	x_max	y_min	y_max	has_room_for_arcs	found
+0.1	10.3	10.000	11.000	t	9
+
+
+query
+SELECT (s).extent.x_min, (s).extent.x_max, (s).extent.y_min, round((s).extent.y_max::numeric, 6) AS y_max, (SELECT count(*) FROM gsh_gaps WHERE g && 'POLYGON((0 0, 1 0, 1 20, 0 20, 0 0))') AS found FROM (SELECT stats(g) AS s FROM gsh_gaps LIMIT 1);
+----
+x_min	x_max	y_min	y_max	found
+0.0	10.4	10.0	11.000000	11
+
+
+query
+SELECT (s).extent.x_min, (s).extent.x_max, (s).extent.y_min, (s).extent.y_max FROM (SELECT stats(g) AS s FROM gsh_cap LIMIT 1);
+----
+x_min	x_max	y_min	y_max
+-180.0	180.0	80.0	90.0
+
+
+query
+SELECT (SELECT count(*) FROM gsh_points WHERE g && 'POINT(-180 3)') AS seam,
+       (SELECT count(*) FROM gsh_multipoints WHERE g && 'POINT(180 0)') AS between,
+       (SELECT count(*) FROM gsh_multipoints WHERE g && 'POINT(0 0)') AS far_side,
+       (SELECT count(*) FROM gsh_bulge WHERE g && 'POINT(45 54)') AS under,
+       (SELECT count(*) FROM gsh_bulge WHERE g && 'POINT(45 55)') AS over,
+       (SELECT count(*) FROM gsh_across WHERE g && 'POINT(180 15)') AS across,
+       (SELECT count(*) FROM gsh_across WHERE g && 'POINT(0 15)') AS not_across,
+       (SELECT count(*) FROM gsh_cap WHERE g && 'POINT(12 90)') AS pole,
+       (SELECT count(*) FROM gsh_cap WHERE g && 'POINT(12 0)') AS equator;
+----
+seam	between	far_side	under	over	across	not_across	pole	equator
+1	100	0	100	0	100	0	100	0
+
+
+query
+SELECT count(*) AS rows, count(g) AS known, count(*) FILTER (WHERE g && 'LINESTRING(20 30, 40 60)') AS every_row,
+       (SELECT count(*) FROM gsh_mixed WHERE g && 'LINESTRING(20 30, 40 60)') AS zones
+FROM gsh_mixed;
+----
+rows	known	every_row	zones
+5000	4000	176	176
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE g && 'LINESTRING(179 3, -175 10)') AS every_row,
+       (SELECT count(*) FROM gsh_from_plane WHERE g && 'LINESTRING(179 3, -175 10)') AS zones,
+       count(*) FILTER (WHERE ST_X(g::geometry) = (170 + i % 1000 * 0.02)::float8 - CASE WHEN i % 1000 > 500 THEN 360 ELSE 0 END) AS wrapped,
+       count(*) FILTER (WHERE ST_Y(g::geometry) = (i * 0.01)::float8) AS same_latitude
+FROM gsh_from_plane;
+----
+rows	every_row	zones	wrapped	same_latitude
+5000	301	301	5000	5000
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT g::geography) AS different, min(variant_type(g)) AS type,
+       count(*) FILTER (WHERE g::geography && 'LINESTRING(10 1, 11 1)') AS near
+FROM gsh_variants;
+----
+rows	different	type	near
+3000	3000	GEOGRAPHY	21
+
+
+statement ok
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+endloop

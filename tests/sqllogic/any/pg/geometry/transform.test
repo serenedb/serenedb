@@ -1,0 +1,182 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+query
+SELECT ST_AsEWKT(ST_Transform('SRID=4326;POINT(13.4 52.5)'::geometry, 3857), 4) AS web_mercator, ST_AsEWKT(ST_Transform('SRID=4326;POINT(13.4 52.5)'::geometry, 32633), 4) AS utm, ST_AsEWKT(ST_Transform('SRID=4326;POINT(13.4 -52.5)'::geometry, 32733), 4) AS utm_south, ST_AsEWKT(ST_Transform('SRID=4326;POINT(13.4 52.5)'::geometry, 25833), 4) AS etrs;
+----
+web_mercator	utm	utm_south	etrs
+SRID=3857;POINT(1491681.1766 6891041.7239)	SRID=32633;POINT(391390.7313 5817855.2408)	SRID=32733;POINT(391390.7313 4182144.7592)	SRID=25833;POINT(391390.7313 5817855.2407)
+
+
+query
+SELECT ST_AsEWKT(ST_Transform('SRID=4326;POINT(2.35 48.86)'::geometry, 2154), 3) AS lambert, ST_AsEWKT(ST_Transform('SRID=4326;POINT(2.35 48.86)'::geometry, 3035), 3) AS azimuthal, ST_AsEWKT(ST_Transform('SRID=4326;POINT(-96.8 32.8)'::geometry, 5070), 3) AS albers, ST_AsEWKT(ST_Transform('SRID=4326;POINT(30 -80)'::geometry, 3031), 3) AS south_pole, ST_AsEWKT(ST_Transform('SRID=4326;POINT(30 80)'::geometry, 3413), 3) AS north_pole, ST_AsEWKT(ST_Transform('SRID=4326;POINT(30 80)'::geometry, 6933), 3) AS equal_area, ST_AsEWKT(ST_Transform('SRID=4326;POINT(174 -41)'::geometry, 2193), 3) AS new_zealand, ST_AsEWKT(ST_Transform('SRID=4326;POINT(30 40)'::geometry, 4087), 3) AS equidistant;
+----
+lambert	azimuthal	albers	south_pole	north_pole	equal_area	new_zealand	equidistant
+SRID=2154;POINT(652310.718 6862414.637)	SRID=3035;POINT(3760649.78 2889877.876)	SRID=5070;POINT(-74482.227 1081290.513)	SRID=3031;POINT(544589.728 943257.078)	SRID=3413;POINT(1048918.461 -281056.854)	SRID=6933;POINT(2894588.408 7229704.848)	SRID=2193;POINT(1684102.134 5460761.411)	SRID=4087;POINT(3339584.724 4429529.03)
+
+
+# And back.
+query
+SELECT ST_AsText(ST_Transform(ST_Transform('SRID=4326;LINESTRING(9.5 51, 10 52.25)'::geometry, 3857), 4326), 9) AS there_and_back, ST_AsText(ST_Transform('SRID=32633;POINT(500000 5000000)'::geometry, 4326), 9) AS utm, ST_AsText(ST_Transform('SRID=2154;POINT(700000 6600000)'::geometry, 4326), 9) AS lambert, ST_AsText(ST_Transform('SRID=5070;POINT(0 0)'::geometry, 4326), 9) AS albers, ST_AsText(ST_Transform('SRID=3413;POINT(100000 -200000)'::geometry, 4326), 9) AS polar, ST_AsText(ST_Transform('SRID=4087;POINT(1000000 2000000)'::geometry, 4326), 9) AS equidistant, ST_AsText(ST_Transform('SRID=3035;POINT(4000000 3000000)'::geometry, 32632), 3) AS between_two;
+----
+there_and_back	utm	lambert	albers	polar	equidistant	between_two
+LINESTRING(9.5 51,10 52.25)	POINT(15 45.153477183)	POINT(3 46.5)	POINT(-96 23)	POINT(-18.434948823 87.936036887)	POINT(8.983152841 18.081478095)	POINT(250592.217 5547123.519)
+
+
+# Heights and measures stay, and so do the kind and the empty members.
+query
+SELECT ST_AsEWKT(ST_Transform('SRID=4326;GEOMETRYCOLLECTION ZM (POINT ZM (1 1 5 6), POLYGON ZM ((0 0 1 2, 1 0 1 2, 1 1 1 2, 0 0 1 2)), LINESTRING ZM EMPTY)'::geometry, 3857), 3) AS collection, ST_AsEWKT(ST_Transform('SRID=4326;POINT EMPTY'::geometry, 3857)) AS nothing, ST_Transform(NULL::geometry, 3857) IS NULL AS of_null, ST_Transform('SRID=4326;POINT(0 1)'::geometry, NULL::int) IS NULL AS to_null;
+----
+collection	nothing	of_null	to_null
+SRID=3857;GEOMETRYCOLLECTION(POINT(111319.491 111325.143 5 6),POLYGON((0 0 1 2,111319.491 0 1 2,111319.491 111325.143 1 2,0 0 1 2)),LINESTRING EMPTY)	SRID=3857;POINT EMPTY	t	t
+
+
+query
+SELECT ST_AsText(ST_Transform('SRID=4326;POINT(0 90)'::geometry, 3857), 3) AS pole, ST_AsText(ST_Transform('SRID=4326;MULTIPOINT(181 10, -180 10, 180 10)'::geometry, 3857), 3) AS around, ST_AsText(ST_Transform('SRID=4326;LINESTRING(NaN 1, 2 3)'::geometry, 3857), 3) AS unknown, ST_AsEWKT(ST_Transform('SRID=4326;POINT(0 1)'::geometry, 4326)) AS same, ST_AsText(ST_Transform('SRID=3857;POINT(30000000 1000)'::geometry, 4326), 9) AS past_the_edge;
+----
+pole	around	unknown	same	past_the_edge
+POINT(0 242528680.944)	MULTIPOINT((-19926188.852 1118889.975),(-20037508.343 1118889.975),(20037508.343 1118889.975))	LINESTRING(NaN NaN,222638.982 334111.171)	SRID=4326;POINT(0 1)	POINT(-90.505414764 0.008983153)
+
+
+# PROJ strings and names.
+query
+SELECT ST_AsEWKT(ST_Transform('SRID=4326;POINT(0 1)'::geometry, '+proj=merc +lat_ts=0 +lon_0=0 +k=1 +x_0=0 +y_0=0 +a=6378137 +b=6378137 +units=m +no_defs'), 4) AS mercator, ST_AsEWKT(ST_Transform('POINT(0 1)'::geometry, 'EPSG:4326', 'EPSG:3857'), 4) AS names, ST_AsEWKT(ST_Transform('POINT(0 1)'::geometry, 'EPSG:4326', 3857), 4) AS to_srid, ST_AsText(ST_Transform('SRID=4326;POINT(-74 40.7)'::geometry, '+proj=lcc +lat_1=41.03333333333333 +lat_2=40.66666666666666 +lat_0=40.16666666666666 +lon_0=-74 +x_0=300000 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=us-ft +no_defs'), 4) AS feet, ST_AsText(ST_Transform('SRID=4326;POINT(10 50)'::geometry, '+proj=longlat +datum=WGS84 +no_defs')) AS lon_lat, ST_AsText(ST_Transform('SRID=4326;POINT(13 50)'::geometry, '+proj=utm +zone=33 +datum=WGS84 +units=km'), 4) AS kilometres;
+----
+mercator	names	to_srid	feet	lon_lat	kilometres
+POINT(0 111325.1429)	POINT(0 111325.1429)	SRID=3857;POINT(0 111325.1429)	POINT(984250 194305.3389)	POINT(10 50)	POINT(356.6709 5540.5474)
+
+
+statement ok
+CREATE TEMP TABLE cities (name text, geom geometry);
+
+
+statement ok
+INSERT INTO cities VALUES ('Berlin', 'POINT(13.4 52.5)'), ('Paris', 'POINT(2.35 48.86)'), (NULL, NULL);
+
+
+query
+SELECT name, ST_AsText(ST_Transform(ST_SetSRID(geom, 4326), 3857), 3) AS web_mercator FROM cities ORDER BY name;
+----
+name	web_mercator
+Berlin	POINT(1491681.177 6891041.724)
+Paris	POINT(261600.803 6251139.624)
+NULL	NULL
+
+
+onlyif postgres
+statement error
+SELECT ST_Transform('POINT(0 1)'::geometry, 3857);
+----
+db error: ERROR: ST_Transform: Input geometry has unknown (0) SRID
+
+
+
+skipif postgres
+statement error
+SELECT ST_Transform('POINT(0 1)'::geometry, 3857);
+----
+db error: ERROR: ST_Transform needs to know the coordinate system of its input
+HINT: ST_SetSRID sets it.
+
+
+
+onlyif postgres
+statement error
+SELECT ST_Transform('SRID=4326;POINT(0 1)'::geometry, 0);
+----
+db error: ERROR: ST_Transform: 0 is an invalid target SRID
+
+
+
+skipif postgres
+statement error
+SELECT ST_Transform('SRID=4326;POINT(0 1)'::geometry, 0);
+----
+db error: ERROR: ST_Transform takes an SRID above 0, not 0
+
+
+
+onlyif postgres
+statement error
+SELECT ST_Transform('SRID=4326;POINT(0 91)'::geometry, 3857);
+----
+db error: ERROR: transform: Invalid coordinate (2049)
+
+
+
+skipif postgres
+statement error
+SELECT ST_Transform('SRID=4326;POINT(0 91)'::geometry, 3857);
+----
+db error: ERROR: ST_Transform: (0 91) lies outside of the coordinate system
+
+
+
+onlyif postgres
+statement ok
+SELECT ST_Transform('SRID=4326;POINT(0 1)'::geometry, 999000);
+
+
+
+skipif postgres
+statement error
+SELECT ST_Transform('SRID=4326;POINT(0 1)'::geometry, 999000);
+----
+db error: ERROR: ST_Transform doesn't know the coordinate system 999000
+HINT: ST_Transform also takes PROJ strings such as '+proj=utm +zone=33 +datum=WGS84'.
+
+
+
+onlyif postgres
+statement error
+SELECT ST_Transform('SRID=4326;POINT(0 1)'::geometry, '+proj=nonsense');
+----
+db error: ERROR: could not parse proj string '+proj=nonsense'
+
+
+
+skipif postgres
+statement error
+SELECT ST_Transform('SRID=4326;POINT(0 1)'::geometry, '+proj=nonsense');
+----
+db error: ERROR: ST_Transform can't use the coordinate system "+proj=nonsense": the projection "nonsense" is not supported
+HINT: It takes a name such as 'EPSG:32633', a PROJ string, WKT and PROJJSON.
+
+
+
+onlyif postgres
+statement error
+SELECT ST_Transform('SRID=4326;POINT(0 1)'::geometry, 'nonsense');
+----
+db error: ERROR: could not parse proj string 'nonsense'
+
+
+
+skipif postgres
+statement error
+SELECT ST_Transform('SRID=4326;POINT(0 1)'::geometry, 'nonsense');
+----
+db error: ERROR: ST_Transform can't use the coordinate system "nonsense": a system of the kind nonsense is not supported
+HINT: It takes a name such as 'EPSG:32633', a PROJ string, WKT and PROJJSON.
+
+
+
+# Every row may name another coordinate system, also more of them than are kept ready.
+skipif postgres
+statement ok
+SET threads = 1;
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT round(ST_X(moved)::numeric, 3)) AS places, count(*) FILTER (WHERE abs(ST_X(moved) - 6378137 * radians(10 - meridian)) > 1e-6) AS wrong
+FROM (SELECT meridian, ST_Transform('SRID=4326;POINT(10 20)'::geometry, '+proj=merc +a=6378137 +b=6378137 +lon_0=' || meridian || ' +units=m') AS moved FROM (SELECT i / 100.0 AS meridian FROM generate_series(1, 6000) AS i) AS meridians) AS shapes;
+----
+rows	places	wrong
+6000	6000	0
+
+
+skipif postgres
+statement ok
+RESET threads;

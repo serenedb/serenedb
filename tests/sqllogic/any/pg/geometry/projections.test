@@ -1,0 +1,422 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# A point on the globe in one system of every projection, and back.
+query
+SELECT name, ST_AsText(ST_Transform(p, name), 3) AS there, ST_AsText(ST_Transform(ST_Transform(p, name), name, 4326), 8) AS back FROM (SELECT name, ST_SetSRID(ST_Point(lon, lat), 4326) AS p FROM (VALUES ('EPSG:2964', -158.42, 61.56), ('EPSG:3005', -126.19, 54.34), ('EPSG:5472', -79.75, 8.63), ('EPSG:5530', -49.28, -14.13), ('EPSG:27701', 24.18, -2.34), ('EPSG:27702', 0.37, -62.03), ('EPSG:2066', -60.3, 11.46), ('EPSG:3139', 179.7, -16.38), ('EPSG:8857', 100.5, 45.25), ('EPSG:8858', -60, -33), ('EPSG:4087', 100.5, 45.25), ('EPSG:3993', 144.8, 13.45), ('EPSG:3078', -85.91, 45.22), ('EPSG:2056', 8.6, 47.02), ('EPSG:5514', 15, 50), ('EPSG:5516', 15.85, 50.03), ('EPSG:3035', 5, 54.88), ('EPSG:3571', 0.37, 67.71), ('EPSG:3408', 0.37, 45.21), ('EPSG:3409', 0.37, -44.79), ('EPSG:2154', 0.63, 46.57), ('EPSG:6201', -84.3, 45.07), ('EPSG:6933', 100.5, 45.25), ('EPSG:3410', 100.5, 45.25), ('EPSG:3388', 50.81, 42.37), ('EPSG:3994', 172.88, -42.29), ('EPSG:2193', 172.87, -40.51), ('EPSG:5041', 0.37, 75.21), ('EPSG:5042', 0.37, -74.79), ('EPSG:3031', 0.37, -74.79), ('EPSG:3032', 102.87, -74.79), ('EPSG:3857', 100.5, 45.25), ('EPSG:32633', 14.2, 52.5), ('EPSG:32733', 14.2, -52.5), ('EPSG:2046', 14.85, -22.71), ('EPSG:32600', 0.37, 42.21), ('EPSG:32700', 0.37, -39.79)) t(name, lon, lat)) s ORDER BY name;
+----
+name	there	back
+EPSG:2046	POINT(15411.048 2512430.19)	POINT(14.85 -22.71)
+EPSG:2056	POINT(2688293.621 1208314.497)	POINT(8.60000001 47.02000001)
+EPSG:2066	POINT(396880.63 294410.005)	POINT(-60.3 11.46)
+EPSG:2154	POINT(518505.87 6610497.851)	POINT(0.63 46.57)
+EPSG:2193	POINT(1588986.233 5515627.153)	POINT(172.87 -40.51)
+EPSG:27701	POINT(5921314.623 4792541.109)	POINT(24.18 -2.34)
+EPSG:27702	POINT(3734425.841 6523642.85)	POINT(0.37 -62.03)
+EPSG:2964	POINT(-767048.315 4247502.219)	POINT(-158.41999999 61.56)
+EPSG:3005	POINT(987676.238 1037575.466)	POINT(-126.19 54.34)
+EPSG:3031	POINT(10732.558 1661950.675)	POINT(0.37 -74.79)
+EPSG:3032	POINT(6902017.195 7395908.383)	POINT(102.87 -74.79)
+EPSG:3035	POINT(4000254.72 3541601.504)	POINT(5 54.88)
+EPSG:3078	POINT(506906.432 518698.498)	POINT(-85.91 45.22)
+EPSG:3139	POINT(1447998.82 1590504.075)	POINT(179.70000006 -16.38000002)
+EPSG:32600	POINT(31282899.722 4676441.571)	POINT(0.37 42.21)
+EPSG:32633	POINT(445694 5816952.797)	POINT(14.2 52.5)
+EPSG:32700	POINT(31274803.33 5592241.309)	POINT(0.37 -39.79)
+EPSG:32733	POINT(445694 4183047.203)	POINT(14.2 -52.5)
+EPSG:3388	POINT(-15648.655 3861114.603)	POINT(50.81 42.37)
+EPSG:3408	POINT(31350.354 -4854643.174)	POINT(0.37 45.21)
+EPSG:3409	POINT(31628.992 4897790.695)	POINT(0.37 -44.79)
+EPSG:3410	POINT(9678258.285 5224734.668)	POINT(100.5 45.25)
+EPSG:3571	POINT(-15968.369 2472722.795)	POINT(0.37 67.71)
+EPSG:3857	POINT(11187608.825 5660965.11)	POINT(100.5 45.25)
+EPSG:3993	POINT(55289.387 47356.289)	POINT(144.79999998 13.44999999)
+EPSG:3994	POINT(6131772.291 -3911835.315)	POINT(172.88 -42.29)
+EPSG:4087	POINT(11187608.825 5012727.933)	POINT(100.5 45.25)
+EPSG:5041	POINT(2010660.668 349181.718)	POINT(0.37 75.21)
+EPSG:5042	POINT(2010966.8 3698223.267)	POINT(0.37 -74.79)
+EPSG:5472	POINT(1150466.839 1139177.607)	POINT(-79.75 8.63)
+EPSG:5514	POINT(-703011.882 -1058147.274)	POINT(15 50.00000001)
+EPSG:5516	POINT(-5642146.634 -6062332.587)	POINT(15.85000001 50.03000001)
+EPSG:5530	POINT(5509649.453 8432188.793)	POINT(-49.28 -14.13)
+EPSG:6201	POINT(2008586.106 639227.421)	POINT(-84.3 45.07)
+EPSG:6933	POINT(9696871.165 5202757.106)	POINT(100.5 45.25)
+EPSG:8857	POINT(8244326.698 5493490.085)	POINT(100.5 45.25)
+EPSG:8858	POINT(2651438.26 -4119238.049)	POINT(-60 -33)
+
+
+# The projections of the whole world that ESRI names.
+query
+SELECT name, ST_AsText(ST_Transform('SRID=4326;POINT(100.5 45.25)'::geometry, name), 3) AS there, ST_AsText(ST_Transform(ST_Transform('SRID=4326;POINT(-60 -33.5)'::geometry, name), name, 4326), 7) AS back FROM (VALUES ('ESRI:54001'), ('ESRI:54002'), ('ESRI:54003'), ('ESRI:54004'), ('ESRI:54008'), ('ESRI:54009'), ('ESRI:54010'), ('ESRI:54011'), ('ESRI:54012'), ('ESRI:54013'), ('ESRI:54014'), ('ESRI:54015'), ('ESRI:54016'), ('ESRI:54017'), ('ESRI:54018'), ('ESRI:54019'), ('ESRI:54021'), ('ESRI:54022'), ('ESRI:54023'), ('ESRI:54024'), ('ESRI:54026'), ('ESRI:54027'), ('ESRI:54028'), ('ESRI:54029'), ('ESRI:54030'), ('ESRI:54031'), ('ESRI:54032'), ('ESRI:54034'), ('ESRI:54035'), ('ESRI:54042'), ('ESRI:54043'), ('ESRI:54045'), ('ESRI:54046'), ('ESRI:54048'), ('ESRI:54052'), ('ESRI:54053'), ('ESRI:54074'), ('ESRI:54075'), ('ESRI:54077'), ('ESRI:54078'), ('ESRI:54079'), ('ESRI:54080'), ('ESRI:53003'), ('ESRI:53009'), ('ESRI:53030'), ('ESRI:102020'), ('ESRI:102021')) t(name) ORDER BY name;
+----
+name	there	back
+ESRI:102020	POINT(11580047.228 -2146234.894)	POINT(-60 -33.5)
+ESRI:102021	POINT(30222406.446 -5601391.946)	POINT(-60 -33.5)
+ESRI:53003	POINT(11175090.128 5404166.173)	POINT(-60 -33.5)
+ESRI:53009	POINT(8086033.916 5361338.56)	POINT(-60 -33.5)
+ESRI:53030	POINT(8487094.519 4825947.689)	POINT(-60 -33.5)
+ESRI:54001	POINT(11187608.825 5012727.933)	POINT(-60 -33.5)
+ESRI:54002	POINT(5607900.158 5012727.933)	POINT(-60 -33.5)
+ESRI:54003	POINT(11175102.724 5404172.264)	POINT(-60 -33.5)
+ESRI:54004	POINT(11187608.825 5630607.65)	POINT(-60 -33.5)
+ESRI:54008	POINT(7889571.778 5012727.933)	POINT(-60 -33.5)
+ESRI:54009	POINT(8095092.152 5367344.505)	POINT(-60 -33.5)
+ESRI:54010	POINT(7641803.814 5568391.28)	POINT(-60 -33.5)
+ESRI:54011	POINT(8407401.403 4442945.205)	POINT(-60 -33.5)
+ESRI:54012	POINT(8273551.935 5582241.601)	POINT(-60 -33.5)
+ESRI:54013	POINT(8807193.67 4253802.401)	POINT(-60 -33.5)
+ESRI:54014	POINT(7046491.337 5840330.241)	POINT(-60 -33.5)
+ESRI:54015	POINT(7716191.038 4640868.09)	POINT(-60 -33.5)
+ESRI:54016	POINT(7910834.065 4537879.013)	POINT(-60 -33.5)
+ESRI:54017	POINT(9696871.165 5202757.106)	POINT(-60 -33.5)
+ESRI:54018	POINT(7499247.164 5037206.958)	POINT(-60 -33.5)
+ESRI:54019	POINT(8056819.843 5499413.894)	POINT(-60 -33.5)
+ESRI:54021	POINT(6001684.875 9323282.124)	POINT(-60 -33.5)
+ESRI:54022	POINT(8532913.47 4907314.531)	POINT(-60 -33.5)
+ESRI:54023	POINT(8224096.296 584427.327)	POINT(-60 -33.5)
+ESRI:54024	POINT(5310772.461 3204824.244)	POINT(-60 -33.5)
+ESRI:54026	POINT(10169148.538 10363178.623)	POINT(-60 -33.5)
+ESRI:54027	POINT(5325906.691 10069966.057)	POINT(-60 -33.5)
+ESRI:54028	POINT(4758615.148 12426145.234)	POINT(-60 -33.5)
+ESRI:54029	POINT(10447811.091 5802630.851)	POINT(-60 -33.5)
+ESRI:54030	POINT(8496602.036 4831353.871)	POINT(-60 -33.5)
+ESRI:54031	POINT(6408545.542 -2207661.925)	POINT(-60 -33.5)
+ESRI:54032	POINT(7570869.081 7747036.243)	POINT(-60 -33.5)
+ESRI:54034	POINT(11187608.825 4509494.938)	POINT(-60 -33.5)
+ESRI:54035	POINT(8244326.698 5493490.085)	POINT(-60 -33.5)
+ESRI:54042	POINT(7828287.785 5318341.492)	POINT(-60 -33.5)
+ESRI:54043	POINT(8535410.401 5599476.026)	POINT(-60 -33.5)
+ESRI:54045	POINT(8349099.126 5171347.948)	POINT(-60 -33.5)
+ESRI:54046	POINT(7971327.867 5095375.287)	POINT(-60 -33.5)
+ESRI:54048	POINT(7932743.303 4537887.569)	POINT(-60 -33.5)
+ESRI:54052	POINT(9018231.458 5030556.373)	POINT(-60 -33.5)
+ESRI:54053	POINT(-12322527.396 5030556.373)	POINT(-60 -33.5)
+ESRI:54074	POINT(8027733.213 5548701.003)	POINT(-60 -33.5)
+ESRI:54075	POINT(8390070.647 5958327.991)	POINT(-60 -33.5)
+ESRI:54077	POINT(8763268.995 5085839.158)	POINT(-60 -33.5)
+ESRI:54078	POINT(8553898.072 5084768.94)	POINT(-60 -33.5)
+ESRI:54079	POINT(11187608.825 5407223.348)	POINT(-60 -33.5)
+ESRI:54080	POINT(11187608.825 5431943.685)	POINT(-60 -33.5)
+
+
+# Places that a projection doesn't reach are an error.
+onlyif postgres
+statement error
+SELECT ST_AsText(ST_Transform('SRID=4326;POINT(100 45)'::geometry, '+proj=ortho +lon_0=0 +R=6371000'), 3);
+----
+db error: ERROR: transform: Point outside of projection domain (2050)
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText(ST_Transform('SRID=4326;POINT(100 45)'::geometry, '+proj=ortho +lon_0=0 +R=6371000'), 3);
+----
+db error: ERROR: ST_Transform: (100 45) lies outside of the coordinate system
+
+
+
+onlyif postgres
+statement error
+SELECT ST_AsText(ST_Transform('SRID=4326;POINT(181 -5)'::geometry, '+proj=gnom +lon_0=0 +R=6371000'), 3);
+----
+db error: ERROR: transform: Point outside of projection domain (2050)
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsText(ST_Transform('SRID=4326;POINT(181 -5)'::geometry, '+proj=gnom +lon_0=0 +R=6371000'), 3);
+----
+db error: ERROR: ST_Transform: (181 -5) lies outside of the coordinate system
+
+
+
+# PROJ strings name projections, figures, meridians, units and axes.
+query
+SELECT n, ST_AsText(ST_Transform('SRID=4326;POINT(12.5 41.25)'::geometry, definition), 3) AS place FROM (VALUES (1, '+proj=utm +zone=33 +datum=WGS84'), (2, '+proj=utm +zone=33 +south +ellps=GRS80 +units=m +no_defs'), (3, '+proj=tmerc +lat_0=40 +lon_0=12 +k=0.9999 +x_0=1000 +y_0=2000 +ellps=intl +units=ft'), (4, '+proj=lcc +lat_1=40 +lat_2=43 +lat_0=41 +lon_0=12 +a=6378137 +rf=298.257222101'), (5, '+proj=aea +lat_1=20 +lat_2=60 +lat_0=40 +lon_0=0 +R=6371000'), (6, '+proj=laea +lat_0=45 +lon_0=10 +to_meter=1000'), (7, '+proj=stere +lat_0=90 +lat_ts=71 +lon_0=0'), (8, '+proj=sterea +lat_0=41 +lon_0=12 +k=0.9998'), (9, '+proj=aeqd +lat_0=41 +lon_0=12'), (10, '+proj=merc +lat_ts=41 +ellps=bessel'), (11, '+proj=cea +lat_ts=30'), (12, '+proj=eqc +lat_ts=45 +lon_0=10'), (13, '+proj=cass +lat_0=41 +lon_0=12'), (14, '+proj=poly +lat_0=41 +lon_0=12'), (15, '+proj=omerc +lat_0=41 +lonc=12 +alpha=30 +k=0.9996'), (16, '+proj=somerc +lat_0=41 +lon_0=12 +ellps=bessel'), (17, '+proj=eqdc +lat_1=30 +lat_2=50 +lon_0=12'), (18, '+proj=bonne +lat_1=45 +lon_0=12'), (19, '+proj=robin'), (20, '+proj=moll +R_A'), (21, '+proj=sinu +lon_0=12'), (22, '+proj=ortho +lat_0=41 +lon_0=12'), (23, '+proj=geos +h=35785831 +sweep=x'), (24, '+proj=nsper +h=3000000 +lat_0=40 +lon_0=10'), (25, '+proj=tpeqd +lat_1=40 +lon_1=0 +lat_2=45 +lon_2=20'), (26, '+proj=eqearth'), (27, '+proj=webmerc +datum=WGS84'), (28, '+proj=tmerc +lat_0=41 +lon_0=12 +axis=wsu'), (29, '+proj=longlat +datum=WGS84 +pm=rome'), (30, '+proj=wintri +lat_1=40'), (35, '+proj=aeqd +guam +lat_0=41 +lon_0=12 +ellps=clrk66'), (31, '+proj=igh'), (32, '+proj=ups'), (33, '+proj=krovak'), (34, '+proj=utm +zone=33 +datum=WGS84 +units=us-ft')) t(n, definition) ORDER BY n;
+----
+n	place
+1	POINT(290533.818 4569524.171)
+2	POINT(290533.818 14569524.17)
+3	POINT(140767.804 462332.799)
+4	POINT(41894.114 27876.374)
+5	POINT(979676.266 212415.431)
+6	POINT(209.598 -413.378)
+7	POINT(1218210.217 -5494991.186)
+8	POINT(41899.978 27878.817)
+9	POINT(41908.142 27884.249)
+10	POINT(1051563.28 3794555.869)
+11	POINT(1206078.503 4828804.763)
+12	POINT(197117.088 4568337.372)
+13	POINT(41908.008 27884.651)
+14	POINT(41908.008 27884.648)
+15	POINT(41891.349 27873.325)
+16	POINT(41903.365 27881.1)
+17	POINT(41275.83 4568452.566)
+18	POINT(41907.974 -416477.969)
+19	POINT(1081286.586 4409033.19)
+20	POINT(1048057.316 4923124.786)
+21	POINT(41908.239 4568337.372)
+22	POINT(41907.707 27883.959)
+23	POINT(986174.321 3978255.098)
+24	POINT(208820.657 141835.012)
+25	POINT(170116.38 -251886.312)
+26	POINT(1053798.404 5059774.191)
+27	POINT(1391493.635 5049286.835)
+28	POINT(-41908.31 -27884.651)
+29	POINT(0.048 41.25)
+30	POINT(1103972.712 4595806.957)
+31	POINT(1870662.442 4591846.143)
+32	POINT(3244798.035 -3614921.082)
+33	POINT(-1036790.845 -1995153.909)
+34	POINT(953193.036 14991847.216)
+35	POINT(41909.374 27884.22)
+
+
+# Every projection in all its aspects, on a spheroid and on a sphere, and back.
+query
+SELECT definition, string_agg(ST_AsText(ST_Transform(p, definition), 2), ' ' ORDER BY x, y) AS there, max(ST_Distance(ST_SetSRID(ST_Transform(ST_Transform(p, definition), definition, 4326), 0), ST_SetSRID(p, 0))) < 0.00005 AS comes_back FROM (SELECT definition, x, y, ST_SetSRID(ST_Point(x, y), 4326) AS p FROM (VALUES ('+proj=laea +lat_0=90 +lon_0=0 +ellps=WGS84', 10, 75), ('+proj=laea +lat_0=90 +lon_0=0 +ellps=WGS84', -130, 60), ('+proj=laea +lat_0=-90 +lon_0=0 +ellps=WGS84', 10, -75), ('+proj=laea +lat_0=-90 +lon_0=0 +ellps=WGS84', -130, -60), ('+proj=laea +lat_0=0 +lon_0=0 +ellps=WGS84', 10, 5), ('+proj=laea +lat_0=0 +lon_0=0 +ellps=WGS84', -25, -30), ('+proj=laea +lat_0=40 +lon_0=-100 +ellps=WGS84', -95, 42), ('+proj=laea +lat_0=40 +lon_0=-100 +ellps=WGS84', -120, 20), ('+proj=laea +lat_0=90 +lon_0=0 +R=6370997', 10, 75), ('+proj=laea +lat_0=90 +lon_0=0 +R=6370997', -130, 60), ('+proj=laea +lat_0=-90 +lon_0=0 +R=6370997', 10, -75), ('+proj=laea +lat_0=-90 +lon_0=0 +R=6370997', -130, -60), ('+proj=laea +lat_0=0 +lon_0=0 +R=6370997', 10, 5), ('+proj=laea +lat_0=0 +lon_0=0 +R=6370997', -25, -30), ('+proj=laea +lat_0=40 +lon_0=-100 +R=6370997', -95, 42), ('+proj=laea +lat_0=40 +lon_0=-100 +R=6370997', -120, 20), ('+proj=stere +lat_0=90 +lon_0=0 +ellps=WGS84', 10, 75), ('+proj=stere +lat_0=90 +lon_0=0 +ellps=WGS84', -130, 60), ('+proj=stere +lat_0=-90 +lon_0=0 +ellps=WGS84', 10, -75), ('+proj=stere +lat_0=-90 +lon_0=0 +ellps=WGS84', -130, -60), ('+proj=stere +lat_0=0 +lon_0=0 +ellps=WGS84', 10, 5), ('+proj=stere +lat_0=0 +lon_0=0 +ellps=WGS84', -25, -30), ('+proj=stere +lat_0=40 +lon_0=-100 +ellps=WGS84', -95, 42), ('+proj=stere +lat_0=40 +lon_0=-100 +ellps=WGS84', -120, 20), ('+proj=stere +lat_0=90 +lon_0=0 +R=6370997', 10, 75), ('+proj=stere +lat_0=90 +lon_0=0 +R=6370997', -130, 60), ('+proj=stere +lat_0=-90 +lon_0=0 +R=6370997', 10, -75), ('+proj=stere +lat_0=-90 +lon_0=0 +R=6370997', -130, -60), ('+proj=stere +lat_0=0 +lon_0=0 +R=6370997', 10, 5), ('+proj=stere +lat_0=0 +lon_0=0 +R=6370997', -25, -30), ('+proj=stere +lat_0=40 +lon_0=-100 +R=6370997', -95, 42), ('+proj=stere +lat_0=40 +lon_0=-100 +R=6370997', -120, 20), ('+proj=aeqd +lat_0=90 +lon_0=0 +ellps=WGS84', 10, 75), ('+proj=aeqd +lat_0=90 +lon_0=0 +ellps=WGS84', -130, 60), ('+proj=aeqd +lat_0=-90 +lon_0=0 +ellps=WGS84', 10, -75), ('+proj=aeqd +lat_0=-90 +lon_0=0 +ellps=WGS84', -130, -60), ('+proj=aeqd +lat_0=0 +lon_0=0 +ellps=WGS84', 10, 5), ('+proj=aeqd +lat_0=0 +lon_0=0 +ellps=WGS84', -25, -30), ('+proj=aeqd +lat_0=40 +lon_0=-100 +ellps=WGS84', -95, 42), ('+proj=aeqd +lat_0=40 +lon_0=-100 +ellps=WGS84', -120, 20), ('+proj=aeqd +lat_0=90 +lon_0=0 +R=6370997', 10, 75), ('+proj=aeqd +lat_0=90 +lon_0=0 +R=6370997', -130, 60), ('+proj=aeqd +lat_0=-90 +lon_0=0 +R=6370997', 10, -75), ('+proj=aeqd +lat_0=-90 +lon_0=0 +R=6370997', -130, -60), ('+proj=aeqd +lat_0=0 +lon_0=0 +R=6370997', 10, 5), ('+proj=aeqd +lat_0=0 +lon_0=0 +R=6370997', -25, -30), ('+proj=aeqd +lat_0=40 +lon_0=-100 +R=6370997', -95, 42), ('+proj=aeqd +lat_0=40 +lon_0=-100 +R=6370997', -120, 20), ('+proj=ortho +lat_0=90 +lon_0=0 +ellps=WGS84', 10, 75), ('+proj=ortho +lat_0=90 +lon_0=0 +ellps=WGS84', -130, 60), ('+proj=ortho +lat_0=-90 +lon_0=0 +ellps=WGS84', 10, -75), ('+proj=ortho +lat_0=-90 +lon_0=0 +ellps=WGS84', -130, -60), ('+proj=ortho +lat_0=0 +lon_0=0 +ellps=WGS84', 10, 5), ('+proj=ortho +lat_0=0 +lon_0=0 +ellps=WGS84', -25, -30), ('+proj=ortho +lat_0=40 +lon_0=-100 +ellps=WGS84', -95, 42), ('+proj=ortho +lat_0=40 +lon_0=-100 +ellps=WGS84', -120, 20), ('+proj=ortho +lat_0=90 +lon_0=0 +R=6370997', 10, 75), ('+proj=ortho +lat_0=90 +lon_0=0 +R=6370997', -130, 60), ('+proj=ortho +lat_0=-90 +lon_0=0 +R=6370997', 10, -75), ('+proj=ortho +lat_0=-90 +lon_0=0 +R=6370997', -130, -60), ('+proj=ortho +lat_0=0 +lon_0=0 +R=6370997', 10, 5), ('+proj=ortho +lat_0=0 +lon_0=0 +R=6370997', -25, -30), ('+proj=ortho +lat_0=40 +lon_0=-100 +R=6370997', -95, 42), ('+proj=ortho +lat_0=40 +lon_0=-100 +R=6370997', -120, 20), ('+proj=gnom +lat_0=90 +lon_0=0 +ellps=WGS84', 10, 85), ('+proj=gnom +lat_0=90 +lon_0=0 +ellps=WGS84', -130, 80), ('+proj=gnom +lat_0=-90 +lon_0=0 +ellps=WGS84', 10, -85), ('+proj=gnom +lat_0=-90 +lon_0=0 +ellps=WGS84', -130, -80), ('+proj=gnom +lat_0=0 +lon_0=0 +ellps=WGS84', 5, 5), ('+proj=gnom +lat_0=0 +lon_0=0 +ellps=WGS84', -8, -3), ('+proj=gnom +lat_0=40 +lon_0=-100 +ellps=WGS84', -95, 42), ('+proj=gnom +lat_0=40 +lon_0=-100 +ellps=WGS84', -104, 37), ('+proj=gnom +lat_0=90 +lon_0=0 +R=6370997', 10, 85), ('+proj=gnom +lat_0=90 +lon_0=0 +R=6370997', -130, 80), ('+proj=gnom +lat_0=-90 +lon_0=0 +R=6370997', 10, -85), ('+proj=gnom +lat_0=-90 +lon_0=0 +R=6370997', -130, -80), ('+proj=gnom +lat_0=0 +lon_0=0 +R=6370997', 5, 5), ('+proj=gnom +lat_0=0 +lon_0=0 +R=6370997', -8, -3), ('+proj=gnom +lat_0=40 +lon_0=-100 +R=6370997', -95, 42), ('+proj=gnom +lat_0=40 +lon_0=-100 +R=6370997', -104, 37), ('+proj=nsper +lat_0=90 +lon_0=0 +h=3000000 +ellps=WGS84', 10, 85), ('+proj=nsper +lat_0=90 +lon_0=0 +h=3000000 +ellps=WGS84', -130, 80), ('+proj=nsper +lat_0=-90 +lon_0=0 +h=3000000 +ellps=WGS84', 10, -85), ('+proj=nsper +lat_0=-90 +lon_0=0 +h=3000000 +ellps=WGS84', -130, -80), ('+proj=nsper +lat_0=0 +lon_0=0 +h=3000000 +ellps=WGS84', 5, 5), ('+proj=nsper +lat_0=0 +lon_0=0 +h=3000000 +ellps=WGS84', -8, -3), ('+proj=nsper +lat_0=40 +lon_0=-100 +h=3000000 +ellps=WGS84', -95, 42), ('+proj=nsper +lat_0=40 +lon_0=-100 +h=3000000 +ellps=WGS84', -104, 37), ('+proj=nsper +lat_0=90 +lon_0=0 +h=3000000 +R=6370997', 10, 85), ('+proj=nsper +lat_0=90 +lon_0=0 +h=3000000 +R=6370997', -130, 80), ('+proj=nsper +lat_0=-90 +lon_0=0 +h=3000000 +R=6370997', 10, -85), ('+proj=nsper +lat_0=-90 +lon_0=0 +h=3000000 +R=6370997', -130, -80), ('+proj=nsper +lat_0=0 +lon_0=0 +h=3000000 +R=6370997', 5, 5), ('+proj=nsper +lat_0=0 +lon_0=0 +h=3000000 +R=6370997', -8, -3), ('+proj=nsper +lat_0=40 +lon_0=-100 +h=3000000 +R=6370997', -95, 42), ('+proj=nsper +lat_0=40 +lon_0=-100 +h=3000000 +R=6370997', -104, 37), ('+proj=tpers +lat_0=90 +lon_0=0 +h=3000000 +tilt=20 +azi=30 +ellps=WGS84', 10, 85), ('+proj=tpers +lat_0=90 +lon_0=0 +h=3000000 +tilt=20 +azi=30 +ellps=WGS84', -130, 80), ('+proj=tpers +lat_0=-90 +lon_0=0 +h=3000000 +tilt=20 +azi=30 +ellps=WGS84', 10, -85), ('+proj=tpers +lat_0=-90 +lon_0=0 +h=3000000 +tilt=20 +azi=30 +ellps=WGS84', -130, -80), ('+proj=tpers +lat_0=0 +lon_0=0 +h=3000000 +tilt=20 +azi=30 +ellps=WGS84', 5, 5), ('+proj=tpers +lat_0=0 +lon_0=0 +h=3000000 +tilt=20 +azi=30 +ellps=WGS84', -8, -3), ('+proj=tpers +lat_0=40 +lon_0=-100 +h=3000000 +tilt=20 +azi=30 +ellps=WGS84', -95, 42), ('+proj=tpers +lat_0=40 +lon_0=-100 +h=3000000 +tilt=20 +azi=30 +ellps=WGS84', -104, 37), ('+proj=tpers +lat_0=90 +lon_0=0 +h=3000000 +tilt=20 +azi=30 +R=6370997', 10, 85), ('+proj=tpers +lat_0=90 +lon_0=0 +h=3000000 +tilt=20 +azi=30 +R=6370997', -130, 80), ('+proj=tpers +lat_0=-90 +lon_0=0 +h=3000000 +tilt=20 +azi=30 +R=6370997', 10, -85), ('+proj=tpers +lat_0=-90 +lon_0=0 +h=3000000 +tilt=20 +azi=30 +R=6370997', -130, -80), ('+proj=tpers +lat_0=0 +lon_0=0 +h=3000000 +tilt=20 +azi=30 +R=6370997', 5, 5), ('+proj=tpers +lat_0=0 +lon_0=0 +h=3000000 +tilt=20 +azi=30 +R=6370997', -8, -3), ('+proj=tpers +lat_0=40 +lon_0=-100 +h=3000000 +tilt=20 +azi=30 +R=6370997', -95, 42), ('+proj=tpers +lat_0=40 +lon_0=-100 +h=3000000 +tilt=20 +azi=30 +R=6370997', -104, 37), ('+proj=stere +lat_0=90 +lat_ts=70 +lon_0=-45 +ellps=WGS84', 10, 75), ('+proj=stere +lat_0=90 +lat_ts=70 +lon_0=-45 +ellps=WGS84', -130, 60), ('+proj=stere +lat_0=-90 +lat_ts=-71 +lon_0=0 +R=6371228', 10, -75), ('+proj=stere +lat_0=-90 +lat_ts=-71 +lon_0=0 +R=6371228', -130, -60), ('+proj=ups', 10, 75), ('+proj=ups', -130, 60), ('+proj=ups +south', 10, -75), ('+proj=ups +south', -130, -60), ('+proj=sterea +lat_0=52.15616055555555 +lon_0=5.38763888888889 +k=0.9999079 +ellps=bessel', 5, 52), ('+proj=sterea +lat_0=52.15616055555555 +lon_0=5.38763888888889 +k=0.9999079 +ellps=bessel', 6, 51), ('+proj=sterea +lat_0=46 +lon_0=25 +R=6370997', 24, 45), ('+proj=sterea +lat_0=46 +lon_0=25 +R=6370997', 26, 47), ('+proj=geos +h=35785831 +lon_0=0 +ellps=WGS84', 10, 20), ('+proj=geos +h=35785831 +lon_0=0 +ellps=WGS84', -30, -40), ('+proj=geos +h=35785831 +lon_0=-75 +sweep=x +ellps=GRS80', -80, 20), ('+proj=geos +h=35785831 +lon_0=-75 +sweep=x +ellps=GRS80', -60, -40), ('+proj=geos +h=35785831 +lon_0=0 +R=6370997', 10, 20), ('+proj=geos +h=35785831 +lon_0=0 +R=6370997', -30, -40), ('+proj=tpeqd +lat_1=40 +lon_1=-100 +lat_2=35 +lon_2=-80', -90, 38), ('+proj=tpeqd +lat_1=40 +lon_1=-100 +lat_2=35 +lon_2=-80', -95, 30), ('+proj=col_urban +lat_0=4.68048611111111 +lon_0=-74.1465916666667 +x_0=92334.879 +y_0=109320.965 +h_0=2550 +ellps=GRS80', -74.25, 4.8), ('+proj=col_urban +lat_0=4.68048611111111 +lon_0=-74.1465916666667 +x_0=92334.879 +y_0=109320.965 +h_0=2550 +ellps=GRS80', -74.1, 4.6), ('+proj=nzmg +lat_0=-41 +lon_0=173 +x_0=2510000 +y_0=6023150 +ellps=intl', 172.739194, -34.444066), ('+proj=nzmg +lat_0=-41 +lon_0=173 +x_0=2510000 +y_0=6023150 +ellps=intl', 170.512, -46.651), ('+proj=omerc +lat_0=4 +lonc=115 +alpha=53.315820472222 +k=0.99984 +x_0=590476.87 +y_0=442857.65 +gamma=53.130102361111 +ellps=evrstSS', 114, 3), ('+proj=omerc +lat_0=4 +lonc=115 +alpha=53.315820472222 +k=0.99984 +x_0=590476.87 +y_0=442857.65 +gamma=53.130102361111 +ellps=evrstSS', 117, 6), ('+proj=omerc +lat_0=4 +lonc=115 +alpha=53 +k=0.99984 +no_off +ellps=WGS84', 114, 3), ('+proj=omerc +lat_0=4 +lonc=115 +alpha=53 +k=0.99984 +no_off +ellps=WGS84', 117, 6), ('+proj=omerc +lat_0=40 +lat_1=36 +lon_1=-90 +lat_2=44 +lon_2=-80 +ellps=GRS80', -85, 41), ('+proj=omerc +lat_0=40 +lat_1=36 +lon_1=-90 +lat_2=44 +lon_2=-80 +ellps=GRS80', -88, 37), ('+proj=omerc +lat_0=20 +lonc=10 +alpha=90 +ellps=WGS84', 11, 21), ('+proj=omerc +lat_0=20 +lonc=10 +alpha=90 +ellps=WGS84', 5, 15), ('+proj=labrd +lat_0=-18.9 +lon_0=46.4372291666667 +azi=18.9 +k_0=0.9995 +x_0=400000 +y_0=800000 +ellps=intl', 47, -19), ('+proj=labrd +lat_0=-18.9 +lon_0=46.4372291666667 +azi=18.9 +k_0=0.9995 +x_0=400000 +y_0=800000 +ellps=intl', 45, -22), ('+proj=somerc +lat_0=46.95240555555556 +lon_0=7.439583333333333 +k=1 +x_0=600000 +y_0=200000 +ellps=bessel', 8, 47), ('+proj=somerc +lat_0=46.95240555555556 +lon_0=7.439583333333333 +k=1 +x_0=600000 +y_0=200000 +ellps=bessel', 6.5, 46.2), ('+proj=krovak +lat_0=49.5 +lon_0=24.8333333333333 +alpha=30.2881397527778 +k=0.9999 +ellps=bessel', 15, 50), ('+proj=krovak +lat_0=49.5 +lon_0=24.8333333333333 +alpha=30.2881397527778 +k=0.9999 +ellps=bessel', 18, 49), ('+proj=mod_krovak +lat_0=49.5 +lon_0=24.8333333333333 +k=0.9999 +ellps=bessel', 15, 50), ('+proj=mod_krovak +lat_0=49.5 +lon_0=24.8333333333333 +k=0.9999 +ellps=bessel', 18, 49), ('+proj=cea +lat_ts=30 +ellps=WGS84', 10, 20), ('+proj=cea +lat_ts=30 +ellps=WGS84', -150, -60), ('+proj=cass +lat_0=10 +lon_0=-60 +ellps=WGS84', -61, 11), ('+proj=cass +lat_0=10 +lon_0=-60 +ellps=WGS84', -58, 8), ('+proj=poly +lat_0=0 +lon_0=-54 +ellps=WGS84', -50, -20), ('+proj=poly +lat_0=0 +lon_0=-54 +ellps=WGS84', -60, 0), ('+proj=bonne +lat_1=45 +lon_0=0 +ellps=WGS84', 10, 50), ('+proj=bonne +lat_1=45 +lon_0=0 +ellps=WGS84', -20, 30), ('+proj=eqdc +lat_1=20 +lat_2=60 +lat_0=40 +lon_0=-96 +ellps=WGS84', -90, 40), ('+proj=eqdc +lat_1=20 +lat_2=60 +lat_0=40 +lon_0=-96 +ellps=WGS84', -120, 60), ('+proj=aea +lat_1=29.5 +lat_2=45.5 +lat_0=23 +lon_0=-96 +ellps=WGS84', -90, 40), ('+proj=aea +lat_1=29.5 +lat_2=45.5 +lat_0=23 +lon_0=-96 +ellps=WGS84', -120, 60), ('+proj=leac +lat_1=20 +ellps=WGS84', 10, 40), ('+proj=leac +lat_1=20 +ellps=WGS84', -30, 60), ('+proj=lcc +lat_1=33 +lat_2=45 +lat_0=23 +lon_0=-96 +ellps=WGS84', -90, 40), ('+proj=lcc +lat_1=33 +lat_2=45 +lat_0=23 +lon_0=-96 +ellps=WGS84', -120, 60), ('+proj=lcc +lat_1=45 +lat_0=45 +lon_0=3 +ellps=WGS84', 4, 46), ('+proj=lcc +lat_1=45 +lat_0=45 +lon_0=3 +ellps=WGS84', 0, 40), ('+proj=tmerc +lon_0=9 +k=0.9996 +ellps=WGS84', 10, 50), ('+proj=tmerc +lon_0=9 +k=0.9996 +ellps=WGS84', 7, -30), ('+proj=merc +lat_ts=30 +ellps=WGS84', 10, 50), ('+proj=merc +lat_ts=30 +ellps=WGS84', -170, -30), ('+proj=eqc +lat_ts=30 +lat_0=5 +ellps=WGS84', 10, 50), ('+proj=eqc +lat_ts=30 +lat_0=5 +ellps=WGS84', -170, -30), ('+proj=sinu +lon_0=20 +ellps=WGS84', 10, 50), ('+proj=sinu +lon_0=20 +ellps=WGS84', -100, -30), ('+proj=gnom +lat_0=0 +lon_0=10 +ellps=WGS84', 15, 8), ('+proj=gnom +lat_0=0 +lon_0=10 +ellps=WGS84', 5, -9), ('+proj=cea +lat_ts=30 +R=6370997', 10, 20), ('+proj=cea +lat_ts=30 +R=6370997', -150, -60), ('+proj=cass +lat_0=10 +lon_0=-60 +R=6370997', -61, 11), ('+proj=cass +lat_0=10 +lon_0=-60 +R=6370997', -58, 8), ('+proj=poly +lat_0=0 +lon_0=-54 +R=6370997', -50, -20), ('+proj=poly +lat_0=0 +lon_0=-54 +R=6370997', -60, 0), ('+proj=bonne +lat_1=45 +lon_0=0 +R=6370997', 10, 50), ('+proj=bonne +lat_1=45 +lon_0=0 +R=6370997', -20, 30), ('+proj=eqdc +lat_1=20 +lat_2=60 +lat_0=40 +lon_0=-96 +R=6370997', -90, 40), ('+proj=eqdc +lat_1=20 +lat_2=60 +lat_0=40 +lon_0=-96 +R=6370997', -120, 60), ('+proj=aea +lat_1=29.5 +lat_2=45.5 +lat_0=23 +lon_0=-96 +R=6370997', -90, 40), ('+proj=aea +lat_1=29.5 +lat_2=45.5 +lat_0=23 +lon_0=-96 +R=6370997', -120, 60), ('+proj=leac +lat_1=20 +R=6370997', 10, 40), ('+proj=leac +lat_1=20 +R=6370997', -30, 60), ('+proj=lcc +lat_1=33 +lat_2=45 +lat_0=23 +lon_0=-96 +R=6370997', -90, 40), ('+proj=lcc +lat_1=33 +lat_2=45 +lat_0=23 +lon_0=-96 +R=6370997', -120, 60), ('+proj=lcc +lat_1=45 +lat_0=45 +lon_0=3 +R=6370997', 4, 46), ('+proj=lcc +lat_1=45 +lat_0=45 +lon_0=3 +R=6370997', 0, 40), ('+proj=tmerc +lon_0=9 +k=0.9996 +R=6370997', 10, 50), ('+proj=tmerc +lon_0=9 +k=0.9996 +R=6370997', 7, -30), ('+proj=merc +lat_ts=30 +R=6370997', 10, 50), ('+proj=merc +lat_ts=30 +R=6370997', -170, -30), ('+proj=eqc +lat_ts=30 +lat_0=5 +R=6370997', 10, 50), ('+proj=eqc +lat_ts=30 +lat_0=5 +R=6370997', -170, -30), ('+proj=sinu +lon_0=20 +R=6370997', 10, 50), ('+proj=sinu +lon_0=20 +R=6370997', -100, -30), ('+proj=gnom +lat_0=0 +lon_0=10 +R=6370997', 15, 8), ('+proj=gnom +lat_0=0 +lon_0=10 +R=6370997', 5, -9), ('+proj=lcca +lat_0=35 +lon_0=40 +ellps=intl', 38, 36), ('+proj=lcca +lat_0=35 +lon_0=40 +ellps=intl', 42, 33), ('+proj=moll +R=6370997', 10, 20), ('+proj=moll +R=6370997', -150, -60), ('+proj=moll +R=6370997', 120, 75), ('+proj=moll +R=6370997', -60, 0), ('+proj=wag4 +R=6370997', 10, 20), ('+proj=wag4 +R=6370997', -150, -60), ('+proj=wag4 +R=6370997', 120, 75), ('+proj=wag4 +R=6370997', -60, 0), ('+proj=wag5 +R=6370997', 10, 20), ('+proj=wag5 +R=6370997', -150, -60), ('+proj=wag5 +R=6370997', 120, 75), ('+proj=wag5 +R=6370997', -60, 0), ('+proj=eck1 +R=6370997', 10, 20), ('+proj=eck1 +R=6370997', -150, -60), ('+proj=eck1 +R=6370997', 120, 75), ('+proj=eck1 +R=6370997', -60, 0), ('+proj=eck2 +R=6370997', 10, 20), ('+proj=eck2 +R=6370997', -150, -60), ('+proj=eck2 +R=6370997', 120, 75), ('+proj=eck2 +R=6370997', -60, 0), ('+proj=eck3 +R=6370997', 10, 20), ('+proj=eck3 +R=6370997', -150, -60), ('+proj=eck3 +R=6370997', 120, 75), ('+proj=eck3 +R=6370997', -60, 0), ('+proj=eck4 +R=6370997', 10, 20), ('+proj=eck4 +R=6370997', -150, -60), ('+proj=eck4 +R=6370997', 120, 75), ('+proj=eck4 +R=6370997', -60, 0), ('+proj=eck5 +R=6370997', 10, 20), ('+proj=eck5 +R=6370997', -150, -60), ('+proj=eck5 +R=6370997', 120, 75), ('+proj=eck5 +R=6370997', -60, 0), ('+proj=eck6 +R=6370997', 10, 20), ('+proj=eck6 +R=6370997', -150, -60), ('+proj=eck6 +R=6370997', 120, 75), ('+proj=eck6 +R=6370997', -60, 0), ('+proj=wink1 +lat_1=50 +R=6370997', 10, 20), ('+proj=wink1 +lat_1=50 +R=6370997', -150, -60), ('+proj=wink1 +lat_1=50 +R=6370997', 120, 75), ('+proj=wink1 +lat_1=50 +R=6370997', -60, 0), ('+proj=wink2 +lat_1=50 +R=6370997', 10, 20), ('+proj=wink2 +lat_1=50 +R=6370997', -150, -60), ('+proj=wink2 +lat_1=50 +R=6370997', 120, 75), ('+proj=wink2 +lat_1=50 +R=6370997', -60, 0), ('+proj=wintri +lat_1=50.467 +R=6370997', 10, 20), ('+proj=wintri +lat_1=50.467 +R=6370997', -150, -60), ('+proj=wintri +lat_1=50.467 +R=6370997', 120, 75), ('+proj=wintri +lat_1=50.467 +R=6370997', -60, 0), ('+proj=aitoff +R=6370997', 10, 20), ('+proj=aitoff +R=6370997', -150, -60), ('+proj=aitoff +R=6370997', 120, 75), ('+proj=aitoff +R=6370997', -60, 0), ('+proj=hammer +R=6370997', 10, 20), ('+proj=hammer +R=6370997', -150, -60), ('+proj=hammer +R=6370997', 120, 75), ('+proj=hammer +R=6370997', -60, 0), ('+proj=natearth +R=6370997', 10, 20), ('+proj=natearth +R=6370997', -150, -60), ('+proj=natearth +R=6370997', 120, 75), ('+proj=natearth +R=6370997', -60, 0), ('+proj=natearth2 +R=6370997', 10, 20), ('+proj=natearth2 +R=6370997', -150, -60), ('+proj=natearth2 +R=6370997', 120, 75), ('+proj=natearth2 +R=6370997', -60, 0), ('+proj=patterson +R=6370997', 10, 20), ('+proj=patterson +R=6370997', -150, -60), ('+proj=patterson +R=6370997', 120, 75), ('+proj=patterson +R=6370997', -60, 0), ('+proj=times +R=6370997', 10, 20), ('+proj=times +R=6370997', -150, -60), ('+proj=times +R=6370997', 120, 75), ('+proj=times +R=6370997', -60, 0), ('+proj=gall +R=6370997', 10, 20), ('+proj=gall +R=6370997', -150, -60), ('+proj=gall +R=6370997', 120, 75), ('+proj=gall +R=6370997', -60, 0), ('+proj=mill +R=6370997', 10, 20), ('+proj=mill +R=6370997', -150, -60), ('+proj=mill +R=6370997', 120, 75), ('+proj=mill +R=6370997', -60, 0), ('+proj=comill +R=6370997', 10, 20), ('+proj=comill +R=6370997', -150, -60), ('+proj=comill +R=6370997', 120, 75), ('+proj=comill +R=6370997', -60, 0), ('+proj=vandg +R=6370997', 10, 20), ('+proj=vandg +R=6370997', -150, -60), ('+proj=vandg +R=6370997', 120, 75), ('+proj=vandg +R=6370997', -60, 0), ('+proj=loxim +lat_1=40 +R=6370997', 10, 20), ('+proj=loxim +lat_1=40 +R=6370997', -150, -60), ('+proj=loxim +lat_1=40 +R=6370997', 120, 75), ('+proj=loxim +lat_1=40 +R=6370997', -60, 0), ('+proj=crast +R=6370997', 10, 20), ('+proj=crast +R=6370997', -150, -60), ('+proj=crast +R=6370997', 120, 75), ('+proj=crast +R=6370997', -60, 0), ('+proj=qua_aut +R=6370997', 10, 20), ('+proj=qua_aut +R=6370997', -150, -60), ('+proj=qua_aut +R=6370997', 120, 75), ('+proj=qua_aut +R=6370997', -60, 0), ('+proj=mbtfpq +R=6370997', 10, 20), ('+proj=mbtfpq +R=6370997', -150, -60), ('+proj=mbtfpq +R=6370997', 120, 75), ('+proj=mbtfpq +R=6370997', -60, 0), ('+proj=igh +R=6370997', 10, 20), ('+proj=igh +R=6370997', -150, -60), ('+proj=igh +R=6370997', 120, 75), ('+proj=igh +R=6370997', -60, 0), ('+proj=igh_o +R=6370997', 10, 20), ('+proj=igh_o +R=6370997', -150, -60), ('+proj=igh_o +R=6370997', 120, 75), ('+proj=igh_o +R=6370997', -60, 0), ('+proj=eqearth +R=6370997', 10, 20), ('+proj=eqearth +R=6370997', -150, -60), ('+proj=eqearth +R=6370997', 120, 75), ('+proj=eqearth +R=6370997', -60, 0), ('+proj=spilhaus +R=6370997', 10, 20), ('+proj=spilhaus +R=6370997', -150, -60), ('+proj=spilhaus +R=6370997', 120, 75), ('+proj=spilhaus +R=6370997', -60, 0), ('+proj=eqearth +ellps=WGS84', 10, 20), ('+proj=eqearth +ellps=WGS84', -150, -60), ('+proj=robin +ellps=WGS84', 170, 85), ('+proj=robin +ellps=WGS84', -175, -88), ('+proj=loxim +lat_1=40 +R=6370997', 10, 40), ('+proj=loxim +lat_1=40 +R=6370997', -90, -40), ('+proj=vandg +R=6370997', 0, 45), ('+proj=vandg +R=6370997', 60, 0), ('+proj=vandg +R=6370997', 0, 0), ('+proj=vandg +R=6370997', -120, -85), ('+proj=tmerc +lat_0=0 +lon_0=9 +axis=neu +ellps=WGS84', 10, 50), ('+proj=tmerc +lat_0=0 +lon_0=9 +axis=neu +ellps=WGS84', 8, -20), ('+proj=tmerc +lat_0=0 +lon_0=9 +axis=swu +ellps=WGS84', 10, 50), ('+proj=tmerc +lat_0=0 +lon_0=9 +axis=swu +ellps=WGS84', 8, -20), ('+proj=tmerc +lat_0=0 +lon_0=9 +axis=wsu +ellps=WGS84', 10, 50), ('+proj=tmerc +lat_0=0 +lon_0=9 +axis=wsu +ellps=WGS84', 8, -20), ('+proj=tmerc +lat_0=0 +lon_0=9 +axis=wnu +ellps=WGS84', 10, 50), ('+proj=tmerc +lat_0=0 +lon_0=9 +axis=wnu +ellps=WGS84', 8, -20), ('+proj=tmerc +lat_0=0 +lon_0=9 +axis=nwu +ellps=WGS84', 10, 50), ('+proj=tmerc +lat_0=0 +lon_0=9 +axis=nwu +ellps=WGS84', 8, -20), ('+proj=tmerc +lat_0=0 +lon_0=9 +axis=esu +ellps=WGS84', 10, 50), ('+proj=tmerc +lat_0=0 +lon_0=9 +axis=esu +ellps=WGS84', 8, -20), ('+proj=tmerc +lat_0=0 +lon_0=9 +axis=seu +ellps=WGS84', 10, 50), ('+proj=tmerc +lat_0=0 +lon_0=9 +axis=seu +ellps=WGS84', 8, -20), ('+proj=longlat +pm=paris +ellps=clrk80ign', 2, 48), ('+proj=longlat +pm=paris +ellps=clrk80ign', 10, 50), ('+proj=lcc +lat_1=49.5 +lat_0=49.5 +lon_0=0 +k_0=0.999877341 +x_0=600000 +y_0=200000 +ellps=clrk80ign +pm=paris +towgs84=-168,-60,320', 2, 48), ('+proj=lcc +lat_1=49.5 +lat_0=49.5 +lon_0=0 +k_0=0.999877341 +x_0=600000 +y_0=200000 +ellps=clrk80ign +pm=paris +towgs84=-168,-60,320', 3, 50), ('+proj=tmerc +lat_0=0 +lon_0=21 +ellps=krass +towgs84=33.4,-146.6,-76.3,-0.359,-0.053,0.844,-0.84 +units=km', 20, 52), ('+proj=tmerc +lat_0=0 +lon_0=21 +ellps=krass +towgs84=33.4,-146.6,-76.3,-0.359,-0.053,0.844,-0.84 +units=km', 22, 50)) v(definition, x, y)) points GROUP BY definition ORDER BY definition COLLATE "C";
+----
+definition	there	comes_back
++proj=aea +lat_1=29.5 +lat_2=45.5 +lat_0=23 +lon_0=-96 +R=6370997	POINT(-1463168.69 4244032.22) POINT(506110.18 1908279.93)	t
++proj=aea +lat_1=29.5 +lat_2=45.5 +lat_0=23 +lon_0=-96 +ellps=WGS84	POINT(-1468020.82 4240098.75) POINT(507398.54 1903000.4)	t
++proj=aeqd +lat_0=-90 +lon_0=0 +R=6370997	POINT(-2555406.47 -2144240.62) POINT(289631.81 1642583.61)	t
++proj=aeqd +lat_0=-90 +lon_0=0 +ellps=WGS84	POINT(-2564634.76 -2151984.08) POINT(290865.58 1649580.7)	t
++proj=aeqd +lat_0=0 +lon_0=0 +R=6370997	POINT(-2514826.19 -3435572.26) POINT(1109113.15 558801.3)	t
++proj=aeqd +lat_0=0 +lon_0=0 +ellps=WGS84	POINT(-2519044.77 -3420059.83) POINT(1110374.96 555715.7)	t
++proj=aeqd +lat_0=40 +lon_0=-100 +R=6370997	POINT(-2121464.76 -2017167.14) POINT(413027.45 234142.02)	t
++proj=aeqd +lat_0=40 +lon_0=-100 +ellps=WGS84	POINT(-2124455.49 -2010116.6) POINT(414111.09 233890.98)	t
++proj=aeqd +lat_0=90 +lon_0=0 +R=6370997	POINT(-2555406.47 2144240.62) POINT(289631.81 -1642583.61)	t
++proj=aeqd +lat_0=90 +lon_0=0 +ellps=WGS84	POINT(-2564634.76 2151984.08) POINT(290865.58 -1649580.7)	t
++proj=aitoff +R=6370997	POINT(-8943126.39 -8018187.77) POINT(-6671692.46 0) POINT(1066370.24 2226629.1) POINT(4150519.4 8943126.39)	t
++proj=bonne +lat_1=45 +lon_0=0 +R=6370997	POINT(-1907580.28 -1438316.29) POINT(712948.52 599845.25)	t
++proj=bonne +lat_1=45 +lon_0=0 +ellps=WGS84	POINT(-1911313.6 -1434745.87) POINT(715153.58 599909.77)	t
++proj=cass +lat_0=10 +lon_0=-60 +R=6370997	POINT(-109151.71 111376.65) POINT(220224.6 -221854.55)	t
++proj=cass +lat_0=10 +lon_0=-60 +ellps=WGS84	POINT(-109287.36 110793.19) POINT(220485.7 -220667.29)	t
++proj=cea +lat_ts=30 +R=6370997	POINT(-14444637.89 -6370997) POINT(962975.86 2516103.22)	t
++proj=cea +lat_ts=30 +ellps=WGS84	POINT(-14472942.04 -6351420) POINT(964862.8 2501271.86)	t
++proj=col_urban +lat_0=4.68048611111111 +lon_0=-74.1465916666667 +x_0=92334.879 +y_0=109320.965 +h_0=2550 +ellps=GRS80	POINT(80859.03 122543.17) POINT(97506.91 100417.27)	t
++proj=comill +R=6370997	POINT(-16679231.14 -7534818.97) POINT(-6671692.46 0) POINT(1111948.74 2244559.35) POINT(13343384.91 9802183.51)	t
++proj=crast +R=6370997	POINT(-8672531.9 -6689515.26) POINT(-6519611.39 0) POINT(1028022.91 2270642.05) POINT(3723678.9 8265920.49)	t
++proj=eck1 +R=6370997	POINT(-10244580.94 -6146748.56) POINT(-6146748.56 0) POINT(910629.42 2048916.19) POINT(7171206.66 7683435.7)	t
++proj=eck2 +R=6370997	POINT(-9097407.82 -7523356.3) POINT(-6146748.56 0) POINT(883344.83 2540038.73) POINT(6453273.75 8760335.06)	t
++proj=eck3 +R=6370997	POINT(-12291859.02 -5634086.83) POINT(-5634086.83 0) POINT(927274.93 1878028.94) POINT(8748445.51 7042608.54)	t
++proj=eck4 +R=6370997	POINT(-11002941.41 -6988297.51) POINT(-5634086.83 0) POINT(916222.44 2601144.69) POINT(7398212.1 8026162.97)	t
++proj=eck5 +R=6370997	POINT(-11033630.93 -5884603.17) POINT(-5884603.17 0) POINT(951193.44 1961534.39) POINT(7407650.54 7355753.96)	t
++proj=eck6 +R=6370997	POINT(-9528214.49 -7142140.36) POINT(-5884603.17 0) POINT(932585.79 2511869.38) POINT(6378717.34 8354504.24)	t
++proj=eqc +lat_ts=30 +lat_0=5 +R=6370997	POINT(-16370589.6 -3891820.6) POINT(962975.86 5003769.34)	t
++proj=eqc +lat_ts=30 +lat_0=5 +ellps=WGS84	POINT(-16402667.64 -3872998.85) POINT(964862.8 4987961.59)	t
++proj=eqdc +lat_1=20 +lat_2=60 +lat_0=40 +lon_0=-96 +R=6370997	POINT(-1318914.24 2398888.65) POINT(479911.21 15831.75)	t
++proj=eqdc +lat_1=20 +lat_2=60 +lat_0=40 +lon_0=-96 +ellps=WGS84	POINT(-1323705.4 2400252.32) POINT(481235.39 15882.73)	t
++proj=eqearth +R=6370997	POINT(-10825704.75 -6933561.36) POINT(-5747977.17 0) POINT(930274.57 2553656.26) POINT(7412007.47 7985936.26)	t
++proj=eqearth +ellps=WGS84	POINT(-10837692.54 -6924035.14) POINT(930502.55 2543374.08)	t
++proj=gall +R=6370997	POINT(-11793997.45 -6279245.47) POINT(-4717598.98 0) POINT(786266.5 1917727.34) POINT(9435197.96 8345426.98)	t
++proj=geos +h=35785831 +lon_0=-75 +sweep=x +ellps=GRS80	POINT(-515761.87 2140874.17) POINT(1202871.85 -3882715.54)	t
++proj=geos +h=35785831 +lon_0=0 +R=6370997	POINT(-2299106.1 -3840887.54) POINT(1025689.26 2146992.2)	t
++proj=geos +h=35785831 +lon_0=0 +ellps=WGS84	POINT(-2305066.34 -3825172.62) POINT(1027290.59 2135974.29)	t
++proj=gnom +lat_0=-90 +lon_0=0 +R=6370997	POINT(-860557.98 -722093.89) POINT(96789.76 548922.01)	t
++proj=gnom +lat_0=-90 +lon_0=0 +ellps=WGS84	POINT(-864331.02 -725259.84) POINT(97221.71 551371.69)	t
++proj=gnom +lat_0=0 +lon_0=0 +R=6370997	POINT(-895385.24 -337171.13) POINT(557390.01 559519.15)	t
++proj=gnom +lat_0=0 +lon_0=0 +ellps=WGS84	POINT(-896428.3 -335312.5) POINT(558024.25 556415.4)	t
++proj=gnom +lat_0=0 +lon_0=10 +R=6370997	POINT(-557390.01 -1012921.27) POINT(557390.01 898805.46)	t
++proj=gnom +lat_0=0 +lon_0=10 +ellps=WGS84	POINT(-558024.22 -1007321.53) POINT(558024.23 893831.44)	t
++proj=gnom +lat_0=40 +lon_0=-100 +R=6370997	POINT(-355946.5 -326399.02) POINT(413793.74 234576.42)	t
++proj=gnom +lat_0=40 +lon_0=-100 +ellps=WGS84	POINT(-356777.53 -325813.09) POINT(414881.13 234325.9)	t
++proj=gnom +lat_0=90 +lon_0=0 +R=6370997	POINT(-860557.98 722093.89) POINT(96789.76 -548922.01)	t
++proj=gnom +lat_0=90 +lon_0=0 +ellps=WGS84	POINT(-864331.02 725259.84) POINT(97221.71 -551371.69)	t
++proj=hammer +R=6370997	POINT(-8189180.69 -7342218.55) POINT(-6595741.44 0) POINT(1060641.07 2214666.34) POINT(3800611.99 8189180.69)	t
++proj=igh +R=6370997	POINT(-17143341.99 -6532649.7) POINT(-6671692.46 0) POINT(1246066.17 2223897.49) POINT(7148489.32 7827102.72)	t
++proj=igh_o +R=6370997	POINT(-14822787.76 -6532649.7) POINT(-6671692.46 0) POINT(977831.31 2223897.49) POINT(14031706.65 7827102.72)	t
++proj=krovak +lat_0=49.5 +lon_0=24.8333333333333 +alpha=30.2881397527778 +k=0.9999 +ellps=bessel	POINT(-703105.69 -1058219.6) POINT(-499258.06 -1192389.16)	t
++proj=labrd +lat_0=-18.9 +lon_0=46.4372291666667 +azi=18.9 +k_0=0.9995 +x_0=400000 +y_0=800000 +ellps=intl	POINT(251601.49 456322.02) POINT(459228.89 788841.8)	t
++proj=laea +lat_0=-90 +lon_0=0 +R=6370997	POINT(-2526315.54 -2119830.44) POINT(288805.39 1637896.76)	t
++proj=laea +lat_0=-90 +lon_0=0 +ellps=WGS84	POINT(-2535468.87 -2127511) POINT(290035.87 1644875.16)	t
++proj=laea +lat_0=0 +lon_0=0 +R=6370997	POINT(-2468289.53 -3371997.27) POINT(1107357.91 557916.96)	t
++proj=laea +lat_0=0 +lon_0=0 +ellps=WGS84	POINT(-2473207.93 -3356100.54) POINT(1108627.19 554817.28)	t
++proj=laea +lat_0=40 +lon_0=-100 +R=6370997	POINT(-2102851.48 -1999468.94) POINT(412931.88 234087.84)	t
++proj=laea +lat_0=40 +lon_0=-100 +ellps=WGS84	POINT(-2105248.64 -1993861.33) POINT(414032.37 233787.09)	t
++proj=laea +lat_0=90 +lon_0=0 +R=6370997	POINT(-2526315.54 2119830.44) POINT(288805.39 -1637896.76)	t
++proj=laea +lat_0=90 +lon_0=0 +ellps=WGS84	POINT(-2535468.87 2127511) POINT(290035.87 -1644875.16)	t
++proj=lcc +lat_1=33 +lat_2=45 +lat_0=23 +lon_0=-96 +R=6370997	POINT(-1417268.81 4360816.69) POINT(507975.09 1919329.16)	t
++proj=lcc +lat_1=33 +lat_2=45 +lat_0=23 +lon_0=-96 +ellps=WGS84	POINT(-1422182.86 4356620.27) POINT(509260.02 1913936.96)	t
++proj=lcc +lat_1=45 +lat_0=45 +lon_0=3 +R=6370997	POINT(-256431.39 -551919.07) POINT(77252.32 111677.25)	t
++proj=lcc +lat_1=45 +lat_0=45 +lon_0=3 +ellps=WGS84	POINT(-257070.98 -551344.83) POINT(77473.16 111625.27)	t
++proj=lcc +lat_1=49.5 +lat_0=49.5 +lon_0=0 +k_0=0.999877341 +x_0=600000 +y_0=200000 +ellps=clrk80ign +pm=paris +towgs84=-168,-60,320	POINT(574881.75 33257.54) POINT(647566.64 255823.41)	t
++proj=lcca +lat_0=35 +lon_0=40 +ellps=intl	POINT(-180350.77 112763.69) POINT(187014.57 -220022.83)	t
++proj=leac +lat_1=20 +R=6370997	POINT(-1385558.42 7219097.84) POINT(768129.29 4470278.65)	t
++proj=leac +lat_1=20 +ellps=WGS84	POINT(-1391196.69 7202402.08) POINT(770315.55 4452786.11)	t
++proj=longlat +pm=paris +ellps=clrk80ign	POINT(-0.34 48) POINT(7.66 50)	t
++proj=loxim +lat_1=40 +R=6370997	POINT(-13996444.16 -11119487.43) POINT(-9157807.85 -8895589.94) POINT(-6105205.24 -4447794.97) POINT(954768.99 -2223897.49) POINT(851802.16 0) POINT(6445117.73 3891820.6)	t
++proj=mbtfpq +R=6370997	POINT(-10021975.56 -6629237.07) POINT(-6253905.35 0) POINT(1001107.43 2355412.37) POINT(5654584.46 7858913.04)	t
++proj=merc +lat_ts=30 +R=6370997	POINT(-16370589.6 -3030766.58) POINT(962975.86 5576389.16)	t
++proj=merc +lat_ts=30 +ellps=WGS84	POINT(-16402667.64 -3018190.88) POINT(964862.8 5558928.87)	t
++proj=mill +R=6370997	POINT(-16679231.14 -7625023.15) POINT(-6671692.46 -8.84e-10) POINT(1111948.74 2253378.09) POINT(13343384.91 10487918.51)	t
++proj=mod_krovak +lat_0=49.5 +lon_0=24.8333333333333 +k=0.9999 +ellps=bessel	POINT(-703105.67 -1058219.56) POINT(-499258.44 -1192389.27)	t
++proj=moll +R=6370997	POINT(-9717568.44 -6869060.81) POINT(-6006633.58 0) POINT(963356.99 2450839.22) POINT(5083524.13 8163513.84)	t
++proj=natearth +R=6370997	POINT(-11892668.61 -6654954.03) POINT(-5809042.62 0) POINT(950064.7 2243889.9) POINT(8326583.44 8096482.71)	t
++proj=natearth2 +R=6370997	POINT(-11494333.89 -6655181.54) POINT(-5652191.13 0) POINT(924332.97 2250194.45) POINT(7422423.04 8087818.18)	t
++proj=nsper +lat_0=-90 +lon_0=0 +h=3000000 +R=6370997	POINT(-820996.17 -688897.58) POINT(95648.49 542449.55)	t
++proj=nsper +lat_0=-90 +lon_0=0 +h=3000000 +ellps=WGS84	POINT(-821887.47 -689645.47) POINT(95754.83 543052.6)	t
++proj=nsper +lat_0=0 +lon_0=0 +h=3000000 +R=6370997	POINT(-865084 -325760.73) POINT(544374.37 546453.79)	t
++proj=nsper +lat_0=0 +lon_0=0 +h=3000000 +ellps=WGS84	POINT(-866031.17 -326117.41) POINT(544974.75 547056.47)	t
++proj=nsper +lat_0=40 +lon_0=-100 +h=3000000 +R=6370997	POINT(-352784.95 -323499.92) POINT(410227.32 232554.65)	t
++proj=nsper +lat_0=40 +lon_0=-100 +h=3000000 +ellps=WGS84	POINT(-353177.93 -323860.28) POINT(410684.37 232813.74)	t
++proj=nsper +lat_0=90 +lon_0=0 +h=3000000 +R=6370997	POINT(-820996.17 688897.58) POINT(95648.49 -542449.55)	t
++proj=nsper +lat_0=90 +lon_0=0 +h=3000000 +ellps=WGS84	POINT(-821887.47 689645.47) POINT(95754.83 -543052.6)	t
++proj=nzmg +lat_0=-41 +lon_0=173 +x_0=2510000 +y_0=6023150 +ellps=intl	POINT(2319261.14 5392420.46) POINT(2487100.66 6751049.75)	t
++proj=omerc +lat_0=20 +lonc=10 +alpha=90 +ellps=WGS84	POINT(-539693.39 -545995.85) POINT(103985.56 111026.61)	t
++proj=omerc +lat_0=4 +lonc=115 +alpha=53 +k=0.99984 +no_off +ellps=WGS84	POINT(474073.83 330506.02) POINT(806681.72 662437.55)	t
++proj=omerc +lat_0=4 +lonc=115 +alpha=53.315820472222 +k=0.99984 +x_0=590476.87 +y_0=442857.65 +gamma=53.130102361111 +ellps=evrstSS	POINT(479692.67 332008.89) POINT(811179.87 664991.33)	t
++proj=omerc +lat_0=40 +lat_1=36 +lon_1=-90 +lat_2=44 +lon_2=-80 +ellps=GRS80	POINT(-229039.92 -329764.71) POINT(36022.77 111131.73)	t
++proj=ortho +lat_0=-90 +lon_0=0 +R=6370997	POINT(-2440233.42 -2047598.97) POINT(286334.62 1623884.33)	t
++proj=ortho +lat_0=-90 +lon_0=0 +ellps=WGS84	POINT(-2449124.2 -2055059.22) POINT(287554.95 1630805.15)	t
++proj=ortho +lat_0=0 +lon_0=0 +R=6370997	POINT(-2331773.12 -3185498.5) POINT(1102102.17 555268.98)	t
++proj=ortho +lat_0=0 +lon_0=0 +ellps=WGS84	POINT(-2336342.21 -3170373.74) POINT(1103365.35 552183.96)	t
++proj=ortho +lat_0=40 +lon_0=-100 +R=6370997	POINT(-2047598.97 -1946932.81) POINT(412645.27 233925.36)	t
++proj=ortho +lat_0=40 +lon_0=-100 +ellps=WGS84	POINT(-2050696.82 -1940016.01) POINT(413728.22 233673.91)	t
++proj=ortho +lat_0=90 +lon_0=0 +R=6370997	POINT(-2440233.42 2047598.97) POINT(286334.62 -1623884.33)	t
++proj=ortho +lat_0=90 +lon_0=0 +ellps=WGS84	POINT(-2449124.2 2055059.22) POINT(287554.95 -1630805.15)	t
++proj=patterson +R=6370997	POINT(-16679231.14 -7587078.56) POINT(-6671692.46 0) POINT(1111948.74 2263894.76) POINT(13343384.91 9786542.29)	t
++proj=poly +lat_0=0 +lon_0=-54 +R=6370997	POINT(-667169.25 0) POINT(417916.3 -2228887.12)	t
++proj=poly +lat_0=0 +lon_0=-54 +ellps=WGS84	POINT(-667916.94 0) POINT(418548.57 -2217363.44)	t
++proj=qua_aut +R=6370997	POINT(-9629758.59 -6370997) POINT(-6671692.46 0) POINT(1061009.14 2212624.04) POINT(4353069.39 7756834.48)	t
++proj=robin +ellps=WGS84	POINT(-9040629.9 -8557690.02) POINT(9190141.29 8419013.71)	t
++proj=sinu +lon_0=20 +R=6370997	POINT(-11555710.31 -3335846.23) POINT(-714746.87 5559743.71)	t
++proj=sinu +lon_0=20 +ellps=WGS84	POINT(-11578353.63 -3320113.4) POINT(-716957.54 5540847.04)	t
++proj=somerc +lat_0=46.95240555555556 +lon_0=7.439583333333333 +k=1 +x_0=600000 +y_0=200000 +ellps=bessel	POINT(527483.77 116802.17) POINT(642617.53 205442.81)	t
++proj=spilhaus +R=6370997	POINT(1272799.45 -3726832.94) POINT(-9310133.18 1203377.81) POINT(-3657997.18 3443912.3) POINT(-3127348.88 9651063.97)	t
++proj=stere +lat_0=-90 +lat_ts=-71 +lon_0=0 +R=6371228	POINT(-2544280.26 -2134904.62) POINT(283372.6 1607085.9)	t
++proj=stere +lat_0=-90 +lon_0=0 +R=6370997	POINT(-2615434.3 -2194609.96) POINT(291297.48 1652030.11)	t
++proj=stere +lat_0=-90 +lon_0=0 +ellps=WGS84	POINT(-2624804.83 -2202472.76) POINT(292537.82 1659064.4)	t
++proj=stere +lat_0=0 +lon_0=0 +R=6370997	POINT(-2612798.45 -3569414.82) POINT(1112638.71 560577.57)	t
++proj=stere +lat_0=0 +lon_0=0 +ellps=WGS84	POINT(-2618174.7 -3552821.92) POINT(1113914.15 557463.18)	t
++proj=stere +lat_0=40 +lon_0=-100 +R=6370997	POINT(-2159594.94 -2053422.72) POINT(413218.7 234250.44)	t
++proj=stere +lat_0=40 +lon_0=-100 +ellps=WGS84	POINT(-2160452.27 -2046142.05) POINT(414353.45 233968.39)	t
++proj=stere +lat_0=90 +lat_ts=70 +lon_0=-45 +ellps=WGS84	POINT(-3310514.64 -289632.5) POINT(1338395.73 -937154.78)	t
++proj=stere +lat_0=90 +lon_0=0 +R=6370997	POINT(-2615434.3 2194609.96) POINT(291297.48 -1652030.11)	t
++proj=stere +lat_0=90 +lon_0=0 +ellps=WGS84	POINT(-2624804.83 2202472.76) POINT(292537.82 -1659064.4)	t
++proj=sterea +lat_0=46 +lon_0=25 +R=6370997	POINT(-78631.59 -110708.24) POINT(75839.38 111677.8)	t
++proj=sterea +lat_0=52.15616055555555 +lon_0=5.38763888888889 +k=0.9999079 +ellps=bessel	POINT(-26616.53 -17301.2) POINT(42981.14 -128431.47)	t
++proj=times +R=6370997	POINT(-11315924.07 -6279257.31) POINT(-4969209.98 0) POINT(820872.58 1917730.95) POINT(8455551.65 8345442.71)	t
++proj=tmerc +lat_0=0 +lon_0=21 +ellps=krass +towgs84=33.4,-146.6,-76.3,-0.359,-0.053,0.844,-0.84 +units=km	POINT(-68.55 5763.95) POINT(71.82 5541.46)	t
++proj=tmerc +lat_0=0 +lon_0=9 +axis=esu +ellps=WGS84	POINT(-104651.18 2212678.63) POINT(71695.13 -5541326.35)	t
++proj=tmerc +lat_0=0 +lon_0=9 +axis=neu +ellps=WGS84	POINT(-104651.18 -2212678.63) POINT(71695.13 5541326.35)	t
++proj=tmerc +lat_0=0 +lon_0=9 +axis=nwu +ellps=WGS84	POINT(-2212678.63 104651.18) POINT(5541326.35 -71695.13)	t
++proj=tmerc +lat_0=0 +lon_0=9 +axis=seu +ellps=WGS84	POINT(2212678.63 -104651.18) POINT(-5541326.35 71695.13)	t
++proj=tmerc +lat_0=0 +lon_0=9 +axis=swu +ellps=WGS84	POINT(2212678.63 104651.18) POINT(-5541326.35 -71695.13)	t
++proj=tmerc +lat_0=0 +lon_0=9 +axis=wnu +ellps=WGS84	POINT(104651.18 -2212678.63) POINT(-71695.13 5541326.35)	t
++proj=tmerc +lat_0=0 +lon_0=9 +axis=wsu +ellps=WGS84	POINT(104651.18 2212678.63) POINT(-71695.13 -5541326.35)	t
++proj=tmerc +lon_0=9 +k=0.9996 +R=6370997	POINT(-192537.68 -3336192.52) POINT(71445.47 5557997.45)	t
++proj=tmerc +lon_0=9 +k=0.9996 +ellps=WGS84	POINT(-192915.11 -3320469.29) POINT(71666.45 5539109.82)	t
++proj=tpeqd +lat_1=40 +lon_1=-100 +lat_2=35 +lon_2=-80	POINT(-227706.45 -980521.9) POINT(-30874.58 -907.47)	t
++proj=tpers +lat_0=-90 +lon_0=0 +h=3000000 +tilt=20 +azi=30 +R=6370997	POINT(-417576.27 -1220911.33) POINT(-177259.41 518271.84)	t
++proj=tpers +lat_0=-90 +lon_0=0 +h=3000000 +tilt=20 +azi=30 +ellps=WGS84	POINT(-418092.78 -1222421.52) POINT(-177444.81 518813.93)	t
++proj=tpers +lat_0=0 +lon_0=0 +h=3000000 +tilt=20 +azi=30 +R=6370997	POINT(-641965.93 -832725.67) POINT(181775.69 727478.32)	t
++proj=tpers +lat_0=0 +lon_0=0 +h=3000000 +tilt=20 +azi=30 +ellps=WGS84	POINT(-642735.62 -833724.08) POINT(181959.52 728214.04)	t
++proj=tpers +lat_0=40 +lon_0=-100 +h=3000000 +tilt=20 +azi=30 +R=6370997	POINT(-152201.26 -514341.68) POINT(227757.11 412268.1)	t
++proj=tpers +lat_0=40 +lon_0=-100 +h=3000000 +tilt=20 +azi=30 +ellps=WGS84	POINT(-152380.76 -514948.26) POINT(227998.92 412705.81)	t
++proj=tpers +lat_0=90 +lon_0=0 +h=3000000 +tilt=20 +azi=30 +R=6370997	POINT(-1032147.61 193675.54) POINT(373161.9 -473257.98)	t
++proj=tpers +lat_0=90 +lon_0=0 +h=3000000 +tilt=20 +azi=30 +ellps=WGS84	POINT(-1033243.38 193881.15) POINT(373599.15 -473812.53)	t
++proj=ups	POINT(-609056 4189257.93) POINT(2290782.59 350889.99)	t
++proj=ups +south	POINT(-609056 -189257.93) POINT(2290782.59 3649110.01)	t
++proj=vandg +R=6370997	POINT(-14442139.04 -9275725.36) POINT(-6362836.29 -15937076.88) POINT(-6671692.46 0) POINT(0 0) POINT(0 5363023.82) POINT(1097904.44 2252816.14) POINT(6671692.46 0) POINT(9502586.42 12321052.64)	t
++proj=wag4 +R=6370997	POINT(-10214768.45 -7027824.95) POINT(-5758305.33 0) POINT(927748.45 2552799.37) POINT(6605715.11 8169922.7)	t
++proj=wag5 +R=6370997	POINT(-10536730.72 -7565254.09) POINT(-6069705.65 0) POINT(976758.65 2736013.71) POINT(6583902.07 8832504.27)	t
++proj=wink1 +lat_1=50 +R=6370997	POINT(-12509423.36 -6671692.46) POINT(-6671692.46 0) POINT(1078419.39 2223897.49) POINT(8398453.53 8339615.57)	t
++proj=wink2 +lat_1=50 +R=6370997	POINT(-10757353.94 -7150650.36) POINT(-5480086.85 0) POINT(892383.73 2473047.71) POINT(7111669.07 8703499.83)	t
++proj=wintri +lat_1=50.467 +R=6370997	POINT(-9779916.47 -7344940.11) POINT(-5459187.54 0) POINT(887075.34 2225263.29) POINT(6321942.32 8641370.98)	t
+
+
+# The ways to write a PROJ string: angles in degrees, minutes and seconds, ellipsoids
+# by any two of their numbers, shifts, meridians, units, zones.
+query
+SELECT system, ST_AsText(ST_Transform('SRID=4326;POINT(12 45)'::geometry, system), 3) AS moved FROM (VALUES
+  (1, '+proj=merc +lon_0=9d30''E +datum=WGS84'),
+  (2, '+proj=merc +lon_0=9d30''15"E +datum=WGS84'),
+  (3, '+proj=merc +lon_0=9.5W +datum=WGS84'),
+  (4, '+proj=merc +lon_0=-9d30'' +datum=WGS84'),
+  (5, '+proj=tmerc +lat_0=45d30''S +lon_0=9d +datum=WGS84'),
+  (6, '+proj=tmerc +lon_0=9 +pm=paris +datum=WGS84'),
+  (7, '+proj=tmerc +lon_0=9 +pm=2d20''14.025"E +datum=WGS84'),
+  (8, '+proj=tmerc +lon_0=9 +a=6378137 +es=0.0066943799901413165'),
+  (9, '+proj=tmerc +lon_0=9 +a=6378137 +e=0.08181919084262149'),
+  (10, '+proj=tmerc +lon_0=9 +a=6378137 +f=0.0033528106647474805'),
+  (11, '+proj=tmerc +lon_0=9 +a=6378137 +b=6356752.314245179'),
+  (12, '+proj=tmerc +lon_0=9 +a=6378137 +rf=298.257223563'),
+  (13, '+proj=tmerc +lon_0=9 +R=6371000'),
+  (14, '+proj=tmerc +lon_0=9 +ellps=bessel +towgs84=598.1,73.7,418.2,0.202,0.045,-2.455,6.7'),
+  (15, '+proj=tmerc +lon_0=9 +ellps=bessel +towgs84=598.1,73.7,418.2'),
+  (16, '+proj=tmerc +lon_0=9 +ellps=WGS84 +nadgrids=@null'),
+  (17, '+proj=krovak +lat_0=49.5 +lon_0=24.83333333333333 +alpha=30.28813975277778 +k=0.9999 +ellps=bessel'),
+  (18, '+proj=krovak +czech +lat_0=49.5 +lon_0=24.83333333333333 +alpha=30.28813975277778 +k=0.9999 +ellps=bessel'),
+  (19, '+proj=utm +zone=32 +datum=WGS84'),
+  (20, '+proj=utm +zone=32 +south +datum=WGS84'),
+  (21, '+proj=geos +h=35785831 +lon_0=0 +datum=WGS84'),
+  (22, '+proj=geos +h=35785831 +lon_0=0 +sweep=x +datum=WGS84'),
+  (23, '+proj=nsper +h=3000000 +lat_0=40 +lon_0=10 +R=6371000'),
+  (24, '+proj=lcc +lat_1=45 +lat_2=45 +lat_0=45 +lon_0=9 +datum=WGS84'),
+  (25, '+proj=lcca +lat_0=45 +lon_0=9 +datum=WGS84'),
+  (26, '+proj=omerc +lat_0=0 +lonc=9 +alpha=30 +datum=WGS84'),
+  (27, '+proj=omerc +lat_0=0 +lonc=9 +alpha=90 +datum=WGS84'),
+  (28, '+proj=tmerc   +lon_0=9   +datum=WGS84'),
+  (29, 'proj=tmerc lon_0=9 datum=WGS84'),
+  (30, '+proj=tmerc +lon_0=9 +datum=WGS84 +units=us-ft'),
+  (31, '+proj=tmerc +lon_0=9 +datum=WGS84 +vunits=ft'),
+  (32, '+proj=cea +lat_ts=30 +datum=WGS84'),
+  (33, '+proj=eqdc +lat_1=30 +lat_2=60 +datum=WGS84'),
+  (34, '+proj=aea +lat_1=30 +lat_2=30 +datum=WGS84'),
+  (35, '+proj=laea +lat_0=90 +datum=WGS84'),
+  (36, '+proj=laea +lat_0=-90 +datum=WGS84'),
+  (37, '+proj=stere +lat_0=90 +lat_ts=70 +datum=WGS84'),
+  (38, '+proj=ortho +lat_0=45 +lon_0=9 +R=6371000'),
+  (39, '+proj=gnom +lat_0=45 +lon_0=9 +R=6371000'),
+  (40, '+proj=aeqd +lat_0=45 +lon_0=12 +datum=WGS84'),
+  (41, '+proj=longlat +datum=WGS84'),
+  (42, '+proj=geocent +datum=WGS84')) v(n, system) ORDER BY n;
+----
+system	moved
++proj=merc +lon_0=9d30'E +datum=WGS84	POINT(278298.727 5591295.919)
++proj=merc +lon_0=9d30'15"E +datum=WGS84	POINT(277834.896 5591295.919)
++proj=merc +lon_0=9.5W +datum=WGS84	POINT(2393369.052 5591295.919)
++proj=merc +lon_0=-9d30' +datum=WGS84	POINT(2393369.052 5591295.919)
++proj=tmerc +lat_0=45d30'S +lon_0=9d +datum=WGS84	POINT(236540.642 10029837.944)
++proj=tmerc +lon_0=9 +pm=paris +datum=WGS84	POINT(52257.385 4985158.102)
++proj=tmerc +lon_0=9 +pm=2d20'14.025"E +datum=WGS84	POINT(52257.385 4985158.102)
++proj=tmerc +lon_0=9 +a=6378137 +es=0.0066943799901413165	POINT(236540.642 4989325.235)
++proj=tmerc +lon_0=9 +a=6378137 +e=0.08181919084262149	POINT(236540.642 4989325.235)
++proj=tmerc +lon_0=9 +a=6378137 +f=0.0033528106647474805	POINT(236540.642 4989325.235)
++proj=tmerc +lon_0=9 +a=6378137 +b=6356752.314245179	POINT(236540.642 4989325.235)
++proj=tmerc +lon_0=9 +a=6378137 +rf=298.257223563	POINT(236540.642 4989325.235)
++proj=tmerc +lon_0=9 +R=6371000	POINT(235880.016 5008140.309)
++proj=tmerc +lon_0=9 +ellps=bessel +towgs84=598.1,73.7,418.2,0.202,0.045,-2.455,6.7	POINT(236620.227 4988886.202)
++proj=tmerc +lon_0=9 +ellps=bessel +towgs84=598.1,73.7,418.2	POINT(236561.97 4988883.838)
++proj=tmerc +lon_0=9 +ellps=WGS84 +nadgrids=@null	POINT(236540.642 4989325.235)
++proj=krovak +lat_0=49.5 +lon_0=24.83333333333333 +alpha=30.28813975277778 +k=0.9999 +ellps=bessel	POINT(-1009098.719 -1574957.319)
++proj=krovak +czech +lat_0=49.5 +lon_0=24.83333333333333 +alpha=30.28813975277778 +k=0.9999 +ellps=bessel	POINT(1009098.719 1574957.319)
++proj=utm +zone=32 +datum=WGS84	POINT(736446.026 4987329.505)
++proj=utm +zone=32 +south +datum=WGS84	POINT(736446.026 14987329.505)
++proj=geos +h=35785831 +lon_0=0 +datum=WGS84	POINT(890321.266 4233246.184)
++proj=geos +h=35785831 +lon_0=0 +sweep=x +datum=WGS84	POINT(884097.922 4234544.457)
++proj=nsper +h=3000000 +lat_0=40 +lon_0=10 +R=6371000	POINT(155852.75 552183.995)
++proj=lcc +lat_1=45 +lat_2=45 +lat_0=45 +lon_0=9 +datum=WGS84	POINT(236486.468 4378.341)
++proj=lcca +lat_0=45 +lon_0=9 +datum=WGS84	POINT(236486.468 4378.341)
++proj=omerc +lat_0=0 +lonc=9 +alpha=30 +datum=WGS84	POINT(482531.323 5065028.641)
++proj=omerc +lat_0=0 +lonc=9 +alpha=90 +datum=WGS84	POINT(333958.472 5591295.919)
++proj=tmerc   +lon_0=9   +datum=WGS84	POINT(236540.642 4989325.235)
+proj=tmerc lon_0=9 datum=WGS84	POINT(236540.642 4989325.235)
++proj=tmerc +lon_0=9 +datum=WGS84 +units=us-ft	POINT(776050.424 16369144.541)
++proj=tmerc +lon_0=9 +datum=WGS84 +vunits=ft	POINT(236540.642 4989325.235)
++proj=cea +lat_ts=30 +datum=WGS84	POINT(1157835.363 5180102.329)
++proj=eqdc +lat_1=30 +lat_2=60 +datum=WGS84	POINT(910768.867 5051751.721)
++proj=aea +lat_1=30 +lat_2=30 +datum=WGS84	POINT(983932.432 4891697.054)
++proj=laea +lat_0=90 +datum=WGS84	POINT(1016549.866 -4782491.107)
++proj=laea +lat_0=-90 +datum=WGS84	POINT(2446417.762 11509490.663)
++proj=stere +lat_0=90 +lat_ts=70 +datum=WGS84	POINT(1066935.344 -5019536.144)
++proj=ortho +lat_0=45 +lon_0=9 +R=6371000	POINT(235772.295 4365.617)
++proj=gnom +lat_0=45 +lon_0=9 +R=6371000	POINT(235933.965 4368.611)
++proj=aeqd +lat_0=45 +lon_0=12 +datum=WGS84	POINT(0 0)
++proj=longlat +datum=WGS84	POINT(12 45)
++proj=geocent +datum=WGS84	POINT(4418870.679 939259.958)

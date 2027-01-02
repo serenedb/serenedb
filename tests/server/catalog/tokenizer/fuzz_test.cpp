@@ -18,10 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -29,7 +31,6 @@
 #include <variant>
 #include <vector>
 
-#include "iresearch/analysis/tokenizers/geo.hpp"
 #include "server/catalog/tokenizer/config.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 #include "tests/server/catalog/tokenizer/bound_config.hpp"
@@ -99,9 +100,10 @@ TEST(TokenizerFuzz, SpecsCoverEveryTokenizerKind) {
     ASSERT_LT(cfg.config.index(), kKinds);
     seen[cfg.config.index()] = true;
   }
+  constexpr std::array<size_t, 2> kRemoved{15, 16};
   for (size_t i = 0; i < kKinds; ++i) {
-    EXPECT_TRUE(seen[i]) << "TokenizerOptions alternative " << i
-                         << " has no fuzz spec";
+    EXPECT_NE(seen[i], absl::c_linear_search(kRemoved, i))
+      << "TokenizerOptions alternative " << i;
   }
 }
 
@@ -131,34 +133,6 @@ TEST(TokenizerFuzz, EverySpecConstructsAndDeclaresSaneTraits) {
     const auto wanted = tokenizer->WantedBlockTraits();
     EXPECT_EQ(wanted.ascii, tokenizer->WantedBlockTraits().ascii);
     EXPECT_GE(kMemoryCap, tokenizer->MemoryUsage());
-  }
-}
-
-TEST(TokenizerFuzz, GeoJsonRingOrientationSelectsTheCoveredRegion) {
-  using irs::analysis::GeoJsonTokenizer;
-  constexpr std::string_view kClockwise =
-    R"({"type":"Polygon","coordinates":[[[0,0],[0,1],[1,1],[1,0],[0,0]]]})";
-  for (const auto& spec : AllSpecs()) {
-    if (Family(spec) != "geojson" ||
-        spec.input != duckdb::LogicalTypeId::VARCHAR) {
-      continue;
-    }
-    const auto geo = std::get<GeoJsonTokenizer::Options>(spec.config().config);
-    if (geo.type != GeoJsonTokenizer::Type::Shape) {
-      continue;
-    }
-    SCOPED_TRACE(spec.name);
-    GeoJsonTokenizer tokenizer{geo};
-    const auto square =
-      AnalyzeValue(tokenizer, kGeoJsonSquare, irs::TokenLayout::Terms);
-    const auto outside =
-      AnalyzeValue(tokenizer, kClockwise, irs::TokenLayout::Terms);
-    ASSERT_TRUE(square.ok);
-    ASSERT_TRUE(outside.ok);
-    EXPECT_FALSE(square.tokens.empty());
-    EXPECT_NE(square.tokens, outside.tokens);
-    const size_t hemisphere = size_t{3} << (2 * geo.options.min_level);
-    EXPECT_GT(outside.tokens.size(), hemisphere);
   }
 }
 

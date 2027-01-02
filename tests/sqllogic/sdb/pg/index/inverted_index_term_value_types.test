@@ -1,8 +1,4 @@
 statement ok
-CREATE TEXT SEARCH DICTIONARY tvt_shape AS encode_geojson()
-
-
-statement ok
 CREATE TEXT SEARCH DICTIONARY tvt_en AS split_text_csv(' ') WITH (frequency, position)
 
 
@@ -11,7 +7,7 @@ CREATE TABLE tvt (id INTEGER PRIMARY KEY, b BOOLEAN, g GEOMETRY('OGC:CRS84'), bo
 
 
 statement ok
-CREATE INDEX tvt_idx ON tvt USING inverted (id, b, g tvt_shape, body tvt_en, (lower(body)))
+CREATE INDEX tvt_idx ON tvt USING inverted (id, b, g geo, body tvt_en, (lower(body)))
 
 
 statement ok
@@ -68,18 +64,19 @@ id
 1
 
 
-statement error
-SELECT id FROM tvt_idx WHERE g @@ 'POINT(1 1)';
+# Between geometries @@ is PostGIS's: the box of the first is in the second one's.
+query
+SELECT id FROM tvt_idx WHERE g @@ 'POINT(1 1)' ORDER BY id;
 ----
-db error: ERROR: Unsupported type for term filter: 60
-HINT: The value's type must match the column's indexed type.
+id
+1
 
 
 statement error
 SELECT id FROM tvt_idx WHERE g @@ ts_between(1, 2, true, true);
 ----
-db error: ERROR: ts_between: unsupported column type GEOMETRY('OGC:CRS84')
-HINT: Range comparisons are supported on VARCHAR, BLOB, BOOLEAN and numeric columns.
+db error: ERROR: @@ searches for words, and the column is indexed by the place of its shapes
+HINT: Use a spatial function such as ST_Intersects or ST_DWithin.
 
 
 statement error

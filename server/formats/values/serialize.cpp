@@ -41,6 +41,7 @@
 #include "iresearch/types/bignum.hpp"
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/blob.hpp"
+#include "iresearch/types/geometry.hpp"
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/logical_type_info.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
@@ -98,6 +99,7 @@ using RUVF = duckdb::RecursiveUnifiedVectorFormat;
 }
 
 struct StringBinCore {};
+struct GeoBinCore {};
 struct XmlBinCore {};
 
 struct CharBinCore {
@@ -681,8 +683,10 @@ auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
       }
       return visit.template operator()<StringBinCore>();
     case BLOB:
-    case GEOMETRY:
       return visit.template operator()<StringBinCore>();
+    case GEOMETRY:
+    case GEOGRAPHY:
+      return visit.template operator()<GeoBinCore>();
     case DATE:
       return visit.template operator()<DateBinCore>();
     case TIME:
@@ -1178,15 +1182,51 @@ struct ByteaEscapeRender : StringRender {
   }
 };
 
-struct GeometryRender : StringRender {
-  using StringRender::StringRender;
-  size_t Size(duckdb::idx_t idx) const { return 2 * At(idx).size(); }
+struct GeoBinaryRender : StringRender {
+  explicit GeoBinaryRender(const RUVF& data)
+    : StringRender{data}, srid{duckdb::GeoType::GetSrid(data.logical_type)} {}
+
+  size_t Size(duckdb::idx_t idx) const {
+    return duckdb::Geometry::ExtendedSize(strings[idx], srid);
+  }
   char* Write(duckdb::idx_t idx, char* out) const {
-    const auto bytes = At(idx);
+    const auto& geo = strings[idx];
+    if (duckdb::Geometry::IsExtended(geo, srid)) {
+      return PutText(out, geo.AsView());
+    }
+    duckdb::Geometry::WriteExtended(geo, srid, out);
+    return out + Size(idx);
+  }
+
+  uint32_t srid;
+};
+
+struct GeoRender : GeoBinaryRender {
+  using GeoBinaryRender::GeoBinaryRender;
+
+  size_t Size(duckdb::idx_t idx) const {
+    return 2 * GeoBinaryRender::Size(idx);
+  }
+  char* Write(duckdb::idx_t idx, char* out) const {
+    const auto bytes = Extended(idx);
     absl::BytesToHexStringInternal<true>(
       reinterpret_cast<const unsigned char*>(bytes.data()), out, bytes.size());
     return out + 2 * bytes.size();
   }
+
+  std::string_view Extended(duckdb::idx_t idx) const {
+    if (duckdb::Geometry::IsExtended(strings[idx], srid)) {
+      return At(idx);
+    }
+    extended.resize_and_overwrite(GeoBinaryRender::Size(idx),
+                                  [&](char* data, size_t size) {
+                                    GeoBinaryRender::Write(idx, data);
+                                    return size;
+                                  });
+    return extended;
+  }
+
+  mutable std::string extended;
 };
 
 template<typename Index>
@@ -2183,7 +2223,8 @@ class TextBuilder {
         }
         return Exact<ByteaEscapeRender>(std::move(null_text));
       case GEOMETRY:
-        return Exact<GeometryRender>(std::move(null_text));
+      case GEOGRAPHY:
+        return Exact<GeoRender>(std::move(null_text));
       case ENUM:
         return irs::Resolve<duckdb::EnumTypes>(
           duckdb::EnumType::GetPhysicalType(type), [&]<typename Index> {
@@ -2336,6 +2377,10 @@ class BinaryBuilder {
   template<typename Index>
   static TextNodePtr Make(EnumBinCore<Index>, const Source&) {
     return std::make_unique<ExactNode<EnumRender<Index>>>("");
+  }
+
+  static TextNodePtr Make(GeoBinCore, const Source&) {
+    return std::make_unique<ExactNode<GeoBinaryRender>>("");
   }
 
   static TextNodePtr Make(BitBinCore, const Source&) {

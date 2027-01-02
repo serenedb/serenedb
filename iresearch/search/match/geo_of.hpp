@@ -26,35 +26,39 @@
 
 #include "iresearch/search/match/verified_slots.hpp"
 #include "iresearch/search/plan/make.hpp"
+#include "iresearch/search/plan/make_query.hpp"
 #include "iresearch/search/plan/plan.hpp"
 #include "iresearch/search/queries/geo.hpp"
 
 namespace irs::detail {
 
-template<typename Result, bool Scored, typename Parser, typename Acceptor,
-         typename F>
-Result Build(GeoKind, const GeoQuery<Parser, Acceptor>& query,
-             uint64_t interrogations, F&& f) {
+template<typename Result, bool Scored, typename F>
+Result Build(GeoKind, const GeoQuery& query, uint64_t interrogations, F&& f) {
   static_assert(!Scored);
   constexpr bool kProbed = std::is_same_v<Result, ProbeNode::ptr>;
   SDB_ASSERT(query.Kind() != QueryKind::Empty);
-  const auto& cells = query.Cells();
-  SDB_ASSERT(cells.Kind() != QueryKind::Empty);
+  const auto& candidates = query.Candidates();
+  SDB_ASSERT(candidates.Kind() != QueryKind::Empty);
   auto node = [&] {
     if constexpr (kProbed) {
-      return cells.PlanProbe({}, interrogations);
+      return candidates.PlanProbe({}, interrogations);
     } else {
-      return cells.PlanLead({});
+      return candidates.PlanLead({});
     }
   }();
   if (!node) {
     return {};
   }
-  using Cells = std::conditional_t<kProbed, probe::Erased, lead::Erased>;
-  using Recipe = typename GeoQuery<Parser, Acceptor>::Recipe;
-  return f.template operator()<VerifiedSlots<Cells, Recipe, !kProbed>>(
-    std::piecewise_construct, std::forward_as_tuple(std::move(node)),
-    query.MakeRecipe());
+  using Candidates = std::conditional_t<kProbed, probe::Erased, lead::Erased>;
+  return f
+    .template operator()<VerifiedSlots<Candidates, GeoQuery::Recipe, !kProbed>>(
+      std::piecewise_construct, std::forward_as_tuple(std::move(node)),
+      query.MakeRecipe());
+}
+
+template<typename Family, typename Ctx>
+typename Family::Result MakeQuery(const GeoQuery& query, const Ctx& ctx) {
+  return MakeKind<Family, GeoKind>(query, ctx);
 }
 
 }  // namespace irs::detail

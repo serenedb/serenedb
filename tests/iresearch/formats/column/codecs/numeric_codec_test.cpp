@@ -513,6 +513,43 @@ class ColNumericCodecTest : public TestBase {
   }
 };
 
+template<typename T>
+class FloatBoundsTest : public ::testing::Test {};
+
+using FloatTypes = ::testing::Types<float, double>;
+TYPED_TEST_SUITE(FloatBoundsTest, FloatTypes);
+
+TYPED_TEST(FloatBoundsTest, EveryLengthFindsEveryPlace) {
+  constexpr auto kNan = std::numeric_limits<TypeParam>::quiet_NaN();
+  constexpr auto kInfinity = std::numeric_limits<TypeParam>::infinity();
+  std::vector<TypeParam> values;
+  const auto check = [&] {
+    irs::codecs::numeric::FloatBounds<TypeParam> expected;
+    for (const auto value : values) {
+      expected.lo = value < expected.lo ? value : expected.lo;
+      expected.hi = value > expected.hi ? value : expected.hi;
+      expected.nan |= std::isnan(value);
+    }
+    const auto found = irs::codecs::numeric::FloatBoundsOf<TypeParam>(
+      values.data(), values.size());
+    EXPECT_EQ(found.lo, expected.lo) << values.size();
+    EXPECT_EQ(found.hi, expected.hi) << values.size();
+    EXPECT_EQ(found.nan, expected.nan) << values.size();
+  };
+  for (size_t count = 0; count != 100; ++count) {
+    values.assign(count, TypeParam{3});
+    check();
+    for (size_t at = 0; at != count; ++at) {
+      for (const auto value :
+           {TypeParam{-5}, TypeParam{7}, kNan, kInfinity, -kInfinity}) {
+        values[at] = value;
+        check();
+      }
+      values[at] = TypeParam{3};
+    }
+  }
+}
+
 TEST_F(ColNumericCodecTest, EveryTypeEveryShapeEveryTier) {
   constexpr uint64_t kRows = 50000;
   for (const auto tier : {irs::WriteTier::Flush, irs::WriteTier::Merge}) {
@@ -2456,7 +2493,7 @@ TEST_F(ColNumericCodecTest, RowsOfDifferenceBlocksReadInAnyOrder) {
 }
 
 TEST_F(ColNumericCodecTest, FloatRowGroupsKeepTheirMinAndMax) {
-  constexpr uint64_t kRows = 5000;
+  constexpr uint64_t kRows = 5003;
   const auto check = [&]<typename T, typename Bits>(
                        const duckdb::LogicalType& type,
                        duckdb::CompressionType codec, const char* name,
@@ -2537,7 +2574,8 @@ TEST_F(ColNumericCodecTest, FloatRowGroupsKeepTheirMinAndMax) {
       T{-2.25},
     };
     for (const auto codec :
-         {COMPRESSION_BITPACKING, COMPRESSION_RLE, COMPRESSION_COL_DICT}) {
+         {COMPRESSION_BITPACKING, COMPRESSION_RLE, COMPRESSION_COL_DICT,
+          COMPRESSION_ALP, COMPRESSION_ALPRD}) {
       check.template operator()<T, Bits>(
         type, codec, "specials with nulls",
         [&](uint64_t g) -> std::optional<T> {

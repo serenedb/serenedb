@@ -41,6 +41,7 @@
 
 namespace sdb::connector {
 
+struct NearestSpec;
 struct SearchColumnInfo;
 
 using FieldSetGetter =
@@ -56,7 +57,7 @@ struct SearchColumnInfo {
   bool nullable = false;
   irs::DictLayout layout = irs::DictLayout::String;
   bool column_stored = false;
-  irs::field_id text = irs::field_limits::invalid();
+  irs::field_id stored = irs::field_limits::invalid();
   irs::field_id key_field = irs::field_limits::invalid();
   duckdb::LogicalType key_type;
   duckdb::LogicalType logical_type;
@@ -187,6 +188,7 @@ inline BoolTarget AddGroup(BoolTarget parent, irs::Occur occur) {
 struct NullMarker {
   irs::field_id field = irs::field_limits::invalid();
   irs::DictLayout layout = irs::DictLayout::String;
+  bool null_elements = false;
   bool json_null = false;
 
   auto operator<=>(const NullMarker&) const = default;
@@ -267,6 +269,11 @@ std::unique_ptr<irs::BooleanFilter> MakeConjunctFilter(
   const std::unique_ptr<duckdb::Expression>& conjunct,
   const ColumnGetter& column_getter, duckdb::ClientContext& context,
   const ExpressionGetter& expr_getter, FilterScorers* scorers);
+
+std::shared_ptr<const NearestSpec> MakeNearest(
+  const duckdb::Expression& distance, uint64_t rows, bool keeps_ties,
+  const ColumnGetter& column_getter, duckdb::ClientContext& context,
+  const ExpressionGetter& expr_getter);
 
 // True when the expression tree contains an optimizer-claimed index-only
 // predicate (`@@` or the match sugar) that cannot run as a scalar.

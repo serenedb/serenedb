@@ -65,7 +65,6 @@
 #include "server/function/scalar_function.hpp"
 #include "server/function/search/list_token_sink.hpp"
 #include "server/function/set.hpp"
-#include "server/optimizer/search/geo_validate.hpp"
 #include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -330,15 +329,6 @@ duckdb::LogicalType TextValueType(std::string_view operation,
             duckdb::LogicalType::NormalizeType(value).ToString()));
 }
 
-duckdb::LogicalType GeoValueType(std::string_view operation,
-                                 const duckdb::LogicalType& value) {
-  if (value.id() == duckdb::LogicalTypeId::GEOMETRY) {
-    ValidateGeometryCRS84(value, operation);
-    return value;
-  }
-  return duckdb::LogicalType::JSON();
-}
-
 struct GivenOption {
   std::string_view name;
   duckdb::Value value;
@@ -494,8 +484,7 @@ std::shared_ptr<irs::analysis::TokenizerPool> BindPool(
   } else {
     pool = irs::analysis::TokenizerPool::Get(
       absl::StrCat(definition, std::string_view{"\0", 1},
-                   static_cast<uint32_t>(input.id()),
-                   input.IsJSONType() ? "j" : ""),
+                   static_cast<uint32_t>(input.id())),
       [&] {
         built = true;
         return BindOptions(context, options(), input);
@@ -521,11 +510,8 @@ std::unique_ptr<duckdb::FunctionData> Bind(
   SDB_ASSERT(args.size() == flat.size() + 1);
   auto& value_type = fn.GetArguments()[0];
   if (value_type.id() == duckdb::LogicalTypeId::ANY) {
-    const auto& value = args[0]->GetReturnType();
-    const auto operation = absl::StrCat(name, "()");
-    value_type = group.input == pg::TemplateInput::Text
-                   ? TextValueType(operation, value)
-                   : GeoValueType(operation, value);
+    value_type =
+      TextValueType(absl::StrCat(name, "()"), args[0]->GetReturnType());
   }
   const bool wrapper = group.kind == pg::TemplateKind::Wrapper;
   auto given = GatherOptions(input, name, flat, 1);
@@ -1048,21 +1034,13 @@ std::unique_ptr<duckdb::FunctionData> BindFilterConstructor(
   return bind;
 }
 
-duckdb::LogicalType ApplyValueType(const duckdb::LogicalType& value) {
-  constexpr std::string_view kOperation = "ts_lexize()";
-  if (value.id() == duckdb::LogicalTypeId::GEOMETRY || value.IsJSONType()) {
-    return GeoValueType(kOperation, value);
-  }
-  return TextValueType(kOperation, value);
-}
-
 std::unique_ptr<duckdb::FunctionData> BindTokenizerLexize(
   duckdb::BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
   auto& fn = input.GetBoundFunction();
   auto value = TakeValue(input, 0, "ts_lexize()");
   fn.GetArguments()[1] =
-    ApplyValueType(input.GetArguments()[1]->GetReturnType());
+    TextValueType("ts_lexize()", input.GetArguments()[1]->GetReturnType());
   const bool binds_sql = irs::analysis::RunsSql(value.options);
   auto pool = BindPool(
     context, fn, irs::analysis::ElementType(fn.GetArguments()[1]),
@@ -1826,23 +1804,11 @@ void RegisterTokenizerFunctions(duckdb::BuiltinFunctions& loader) {
       continue;
     }
     duckdb::ScalarFunctionSet set{duckdb::Identifier{group.function}};
-    switch (group.input) {
-      case pg::TemplateInput::JsonOrGeometry:
-        set.AddFunction(MakeFunction(group, duckdb::LogicalType::ANY,
-                                     duckdb::LogicalType::BLOB));
-        break;
-      case pg::TemplateInput::Json:
-        set.AddFunction(MakeFunction(group, duckdb::LogicalType::JSON(),
-                                     duckdb::LogicalType::BLOB));
-        break;
-      case pg::TemplateInput::Text:
-        if (TakesLambda(group)) {
-          set.AddFunction(MakeLambdaFunction());
-        }
-        set.AddFunction(MakeFunction(group, duckdb::LogicalType::ANY,
-                                     duckdb::LogicalType::ANY));
-        break;
+    if (TakesLambda(group)) {
+      set.AddFunction(MakeLambdaFunction());
     }
+    set.AddFunction(
+      MakeFunction(group, duckdb::LogicalType::ANY, duckdb::LogicalType::ANY));
     set.AddFunction(MakeConstructor(group));
     if (group.kind == pg::TemplateKind::Wrapper) {
       set.AddFunction(MakeConstructor(group, lambda));

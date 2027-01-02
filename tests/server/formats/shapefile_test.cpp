@@ -18,11 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <absl/strings/match.h>
 
 #include <cstdint>
 #include <fstream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -30,7 +32,7 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
-#include "server/formats/shapefile.hpp"
+#include "server/formats/shapefile/files.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
@@ -117,6 +119,42 @@ Shapefile Points(const std::vector<Point>& points) {
                  index.data};
 }
 
+class ShpReader : public shp::ShpFile {
+ public:
+  using shp::ShpFile::ShpFile;
+
+  std::span<const shp::Shape> Read(uint32_t first, uint32_t count,
+                                   uint64_t most_bytes) {
+    Locate(first, count, most_bytes, _buffer);
+    _rows.resize(_buffer.records.size());
+    absl::c_iota(_rows, 0U);
+    ShpFile::Read(first, _rows, _buffer);
+    return _buffer.shapes;
+  }
+
+ private:
+  shp::ShapeBuffer _buffer;
+  std::vector<uint32_t> _rows;
+};
+
+class DbfReader : public shp::DbfFile {
+ public:
+  using shp::DbfFile::DbfFile;
+
+  uint32_t Read(uint32_t first, uint32_t count) {
+    return DbfFile::Read(first, count, _buffer);
+  }
+  std::string_view Value(uint32_t row, const shp::Field& field) const {
+    return DbfFile::Value(_buffer, row, field);
+  }
+  bool IsDeleted(uint32_t row) const {
+    return DbfFile::IsDeleted(_buffer, row);
+  }
+
+ private:
+  irs::ScratchVector<std::byte> _buffer;
+};
+
 class ShapefileTest : public TestBase {
  protected:
   void SetUp() override {
@@ -155,7 +193,7 @@ class ShapefileTest : public TestBase {
 
 TEST_F(ShapefileTest, HeaderGivesTypeCountAndBounds) {
   const auto path = Write("points", Points({{1, 2}, {3, 4}, {5, 6}}));
-  const shp::ShpReader reader(Fs(), path);
+  const ShpReader reader(Fs(), path);
   EXPECT_EQ(reader.Type(), shp::ShapeType::Point);
   EXPECT_EQ(reader.Count(), 3U);
   EXPECT_EQ(reader.Min(), (std::array<double, 4>{1.5, 2.5, 5.5, 7.5}));
@@ -164,7 +202,7 @@ TEST_F(ShapefileTest, HeaderGivesTypeCountAndBounds) {
 
 TEST_F(ShapefileTest, BatchStopsAtByteBudgetButTakesOneShape) {
   const auto path = Write("points", Points({{1, 2}, {3, 4}, {5, 6}, {7, 8}}));
-  shp::ShpReader reader(Fs(), path);
+  ShpReader reader(Fs(), path);
   const auto two = reader.Read(0, 4, 60);
   ASSERT_EQ(two.size(), 2U);
   EXPECT_EQ(shp::PointX(two[1], 0), 3);
@@ -193,7 +231,7 @@ TEST_F(ShapefileTest, IndexMayListShapesOutOfFileOrderAndWithGaps) {
       .shp =
         Header(1, static_cast<uint32_t>((100 + records.size()) / 2)) + records,
       .shx = Header(1, 50 + 4 * 3) + index.data});
-  shp::ShpReader reader(Fs(), path);
+  ShpReader reader(Fs(), path);
   const auto shapes = reader.Read(0, 3, 1 << 20);
   ASSERT_EQ(shapes.size(), 3U);
   for (uint32_t i = 0; i < 3; ++i) {
@@ -224,7 +262,7 @@ TEST_F(ShapefileTest, PartsAndNullShapes) {
       .shp = Header(3, static_cast<uint32_t>((100 + records.data.size()) / 2)) +
              records.data,
       .shx = Header(3, 50 + 4 * 2) + index.data});
-  shp::ShpReader reader(Fs(), path);
+  ShpReader reader(Fs(), path);
   const auto shapes = reader.Read(0, 2, 1 << 20);
   ASSERT_EQ(shapes.size(), 2U);
   EXPECT_EQ(shapes[0].type, shp::ShapeType::PolyLine);
@@ -239,49 +277,46 @@ TEST_F(ShapefileTest, UppercaseExtensions) {
   const auto file = Points({{1, 2}});
   Write("upper.SHX", file.shx);
   Write("upper.SHP", file.shp);
-  shp::ShpReader reader(Fs(), (test_dir() / "upper.shp").string());
+  ShpReader reader(Fs(), (test_dir() / "upper.shp").string());
   EXPECT_EQ(reader.Read(0, 1, 1 << 20).size(), 1U);
 }
 
 TEST_F(ShapefileTest, MissingFiles) {
   const auto file = Points({{1, 2}});
   const auto path = Write("alone.shp", file.shp);
-  ExpectError([&] { shp::ShpReader reader(Fs(), path); },
-              ERRCODE_UNDEFINED_FILE, "alone.shx\" or \"");
+  ExpectError([&] { ShpReader reader(Fs(), path); }, ERRCODE_UNDEFINED_FILE,
+              "alone.shx\" or \"");
   ExpectError(
-    [&] { shp::ShpReader reader(Fs(), (test_dir() / "none.shp").string()); },
+    [&] { ShpReader reader(Fs(), (test_dir() / "none.shp").string()); },
     ERRCODE_UNDEFINED_FILE, "none.shp\" or \"");
 }
 
 TEST_F(ShapefileTest, CorruptIndex) {
   const auto file = Points({{1, 2}, {3, 4}});
   Write("short.shx", file.shx.substr(0, 99));
-  ExpectError(
-    [&] { shp::ShpReader reader(Fs(), Write("short.shp", file.shp)); },
-    ERRCODE_IO_ERROR, "the .shx header is 99 bytes long");
+  ExpectError([&] { ShpReader reader(Fs(), Write("short.shp", file.shp)); },
+              ERRCODE_IO_ERROR, "the .shx header is 99 bytes long");
 
   auto no_code = file.shx;
   no_code[2] = 0;
   Write("nocode.shx", no_code);
-  ExpectError(
-    [&] { shp::ShpReader reader(Fs(), Write("nocode.shp", file.shp)); },
-    ERRCODE_IO_ERROR, "the .shx header has no file code");
+  ExpectError([&] { ShpReader reader(Fs(), Write("nocode.shp", file.shp)); },
+              ERRCODE_IO_ERROR, "the .shx header has no file code");
 
   Write("fewer.shx", file.shx.substr(0, 108));
-  ExpectError(
-    [&] { shp::ShpReader reader(Fs(), Write("fewer.shp", file.shp)); },
-    ERRCODE_IO_ERROR, "the .shx file is too short for its 2 shapes");
+  ExpectError([&] { ShpReader reader(Fs(), Write("fewer.shp", file.shp)); },
+              ERRCODE_IO_ERROR, "the .shx file is too short for its 2 shapes");
 
   auto huge_count = file.shx;
   absl::big_endian::Store32(huge_count.data() + 24, 0x7FFFFFFF);
   Write("huge.shx", huge_count);
-  ExpectError([&] { shp::ShpReader reader(Fs(), Write("huge.shp", file.shp)); },
+  ExpectError([&] { ShpReader reader(Fs(), Write("huge.shp", file.shp)); },
               ERRCODE_IO_ERROR, "the .shx header claims");
 
   Write("tinyshp.shx", file.shx);
   ExpectError(
     [&] {
-      shp::ShpReader reader(Fs(), Write("tinyshp.shp", file.shp.substr(0, 50)));
+      ShpReader reader(Fs(), Write("tinyshp.shp", file.shp.substr(0, 50)));
     },
     ERRCODE_IO_ERROR, "the .shp header is 50 bytes long");
 }
@@ -289,31 +324,31 @@ TEST_F(ShapefileTest, CorruptIndex) {
 TEST_F(ShapefileTest, CorruptRecords) {
   auto past_end = Points({{1, 2}, {3, 4}});
   past_end.shp.resize(past_end.shp.size() - 1);
-  shp::ShpReader truncated(Fs(), Write("truncated", past_end));
+  ShpReader truncated(Fs(), Write("truncated", past_end));
   ExpectError([&] { truncated.Read(0, 2, 1 << 20); }, ERRCODE_IO_ERROR,
               "shape 2 runs past the end of the .shp file");
 
   auto bad_offset = Points({{1, 2}});
   absl::big_endian::Store32(bad_offset.shx.data() + 100, 0x80000000);
-  shp::ShpReader offset(Fs(), Write("offset", bad_offset));
+  ShpReader offset(Fs(), Write("offset", bad_offset));
   ExpectError([&] { offset.Read(0, 1, 1 << 20); }, ERRCODE_IO_ERROR,
               "the .shx file places shape 1 at word 2147483648");
 
   auto other_type = Points({{1, 2}});
   absl::little_endian::Store32(other_type.shp.data() + 108, 8);
-  shp::ShpReader mixed(Fs(), Write("mixed", other_type));
+  ShpReader mixed(Fs(), Write("mixed", other_type));
   ExpectError([&] { mixed.Read(0, 1, 1 << 20); }, ERRCODE_IO_ERROR,
               "shape 1 has type 8 in a file of type 1");
 
   auto short_point = Points({{1, 2}});
   absl::big_endian::Store32(short_point.shx.data() + 104, 1);
-  shp::ShpReader point(Fs(), Write("shortpoint", short_point));
+  ShpReader point(Fs(), Write("shortpoint", short_point));
   ExpectError([&] { point.Read(0, 1, 1 << 20); }, ERRCODE_IO_ERROR,
               "shape 1 is 2 bytes long");
 
   auto no_type = Points({{1, 2}});
   absl::big_endian::Store32(no_type.shx.data() + 104, 0);
-  shp::ShpReader empty(Fs(), Write("notype", no_type));
+  ShpReader empty(Fs(), Write("notype", no_type));
   ExpectError([&] { empty.Read(0, 1, 1 << 20); }, ERRCODE_IO_ERROR,
               "shape 1 is 0 bytes long");
 }
@@ -350,24 +385,25 @@ TEST_F(ShapefileTest, CorruptParts) {
                              records.data,
                       .shx = Header(type, 54) + index.data});
   };
-  shp::ShpReader late(Fs(), write("late", 5, 2, 3, {0, 3}, 3));
+  ShpReader late(Fs(), write("late", 5, 2, 3, {0, 3}, 3));
   ExpectError([&] { late.Read(0, 1, 1 << 20); }, ERRCODE_IO_ERROR,
               "shape 1 starts part 1 at point 3 of 3");
-  shp::ShpReader back(Fs(), write("back", 3, 2, 3, {1, 1}, 3));
+  ShpReader back(Fs(), write("back", 3, 2, 3, {1, 1}, 3));
   ExpectError([&] { back.Read(0, 1, 1 << 20); }, ERRCODE_IO_ERROR,
               "shape 1 starts part 1 at point 1 of 3");
-  shp::ShpReader few(Fs(), write("few", 3, 1, 5, {0}, 4));
+  ShpReader few(Fs(), write("few", 3, 1, 5, {0}, 4));
   ExpectError([&] { few.Read(0, 1, 1 << 20); }, ERRCODE_IO_ERROR,
               "shape 1 has 1 parts and 5 points");
-  shp::ShpReader nothing(Fs(), write("nothing", 3, 1, 0, {1}, 0));
+  ShpReader nothing(Fs(), write("nothing", 3, 1, 0, {1}, 0));
   ExpectError([&] { nothing.Read(0, 1, 1 << 20); }, ERRCODE_IO_ERROR,
               "shape 1 starts part 0 at point 1 of 0");
-  shp::ShpReader multi(Fs(), write("multi", 8, 0, 3, {}, 2));
+  ShpReader multi(Fs(), write("multi", 8, 0, 3, {}, 2));
   ExpectError([&] { multi.Read(0, 1, 1 << 20); }, ERRCODE_IO_ERROR,
               "shape 1 has 3 points");
-  shp::ShpReader z(Fs(), write("z", 11, 0, 0, {}, 2));
-  ExpectError([&] { z.Read(0, 1, 1 << 20); }, ERRCODE_FEATURE_NOT_SUPPORTED,
-              "has shapes of type 11, which are not supported");
+  ExpectError(
+    [&] { ShpReader patches{Fs(), write("patches", 31, 0, 0, {}, 2)}; },
+    ERRCODE_FEATURE_NOT_SUPPORTED,
+    "has shapes of type 31, which are not supported");
 }
 
 TEST_F(ShapefileTest, ShortRecordsOfEachType) {
@@ -385,13 +421,13 @@ TEST_F(ShapefileTest, ShortRecordsOfEachType) {
                              records.data,
                       .shx = Header(type, 54) + index.data});
   };
-  shp::ShpReader point(Fs(), write("point", 1, 18));
+  ShpReader point(Fs(), write("point", 1, 18));
   ExpectError([&] { point.Read(0, 1, 1 << 20); }, ERRCODE_IO_ERROR,
               "shape 1 is 18 bytes long");
-  shp::ShpReader multi(Fs(), write("multi", 8, 38));
+  ShpReader multi(Fs(), write("multi", 8, 38));
   ExpectError([&] { multi.Read(0, 1, 1 << 20); }, ERRCODE_IO_ERROR,
               "shape 1 is 38 bytes long");
-  shp::ShpReader polygon(Fs(), write("polygon", 5, 42));
+  ShpReader polygon(Fs(), write("polygon", 5, 42));
   ExpectError([&] { polygon.Read(0, 1, 1 << 20); }, ERRCODE_IO_ERROR,
               "shape 1 is 42 bytes long");
 }
@@ -435,7 +471,7 @@ TEST_F(ShapefileTest, DbfFieldsAndValues) {
                Descriptor("BIG   ", 'N', 12, 0), Descriptor("F", 'F', 10, 2),
                Descriptor("D", 'D', 8, 0), Descriptor("L", 'L', 1, 0)},
               first + second));
-  shp::DbfReader reader(Fs(), path);
+  DbfReader reader(Fs(), path);
   const auto fields = reader.Fields();
   ASSERT_EQ(fields.size(), 6U);
   EXPECT_EQ(fields[0].name, "NAME");
@@ -469,27 +505,76 @@ TEST_F(ShapefileTest, DbfFieldsAndValues) {
 TEST_F(ShapefileTest, CorruptDbf) {
   const auto one = Descriptor("A", 'N', 5, 0);
   ExpectError(
-    [&] {
-      shp::DbfReader reader(Fs(), Write("tiny.dbf", std::string(10, '\0')));
-    },
+    [&] { DbfReader reader(Fs(), Write("tiny.dbf", std::string(10, '\0'))); },
     ERRCODE_IO_ERROR, "the .dbf header is 10 bytes long");
   ExpectError(
     [&] {
-      shp::DbfReader reader(Fs(),
-                            Write("zero.dbf", Dbf(1, 0, {one}, "      ")));
+      DbfReader reader(Fs(), Write("zero.dbf", Dbf(1, 0, {one}, "      ")));
     },
     ERRCODE_IO_ERROR, "bytes per record");
   ExpectError(
     [&] {
-      shp::DbfReader reader(Fs(), Write("wide.dbf", Dbf(1, 4, {one}, "    ")));
+      DbfReader reader(Fs(), Write("wide.dbf", Dbf(1, 4, {one}, "    ")));
     },
     ERRCODE_IO_ERROR, "the .dbf fields take 6 bytes of a record of 4");
-  shp::DbfReader short_records(Fs(),
-                               Write("short.dbf", Dbf(2, 6, {one}, "     1")));
+  DbfReader short_records(Fs(), Write("short.dbf", Dbf(2, 6, {one}, "     1")));
   ExpectError([&] { short_records.Read(0, 2); }, ERRCODE_IO_ERROR,
               "record 2 runs past the end of the .dbf file");
   ExpectError([&] { short_records.Read(2 - 1, 1); }, ERRCODE_IO_ERROR,
               "record 2 runs past the end of the .dbf file");
+}
+
+TEST_F(ShapefileTest, HeightsAndMeasures) {
+  const auto write = [&](std::string_view name, int32_t type,
+                         const Bytes& content) {
+    const auto words = static_cast<uint32_t>(content.data.size() / 2);
+    Bytes records;
+    records.Big32(1).Big32(words).Raw(content.data);
+    Bytes index;
+    index.Big32(50).Big32(words);
+    return Write(
+      name, Shapefile{.shp = Header(type, static_cast<uint32_t>(
+                                            (100 + records.data.size()) / 2)) +
+                             records.data,
+                      .shx = Header(type, 54) + index.data});
+  };
+  constexpr double kNoMeasure = -1e39;
+  Bytes point;
+  point.Little32(11).Double(1).Double(2).Double(3).Double(4);
+  ShpReader points{Fs(), write("pointz", 11, point)};
+  const auto z = points.Read(0, 1, 1 << 20)[0];
+  EXPECT_EQ(shp::PointY(z, 0), 2);
+  EXPECT_EQ(shp::PointZ(z, 0), 3);
+  EXPECT_EQ(shp::PointM(z, 0), 4);
+
+  Bytes line;
+  line.Little32(13).Double(0).Double(0).Double(0).Double(0);
+  line.Little32(1).Little32(2).Little32(0);
+  line.Double(1).Double(2).Double(3).Double(4);
+  line.Double(5).Double(6).Double(5).Double(6);
+  const auto without_measures = line;
+  line.Double(7).Double(8).Double(7).Double(kNoMeasure);
+  ShpReader lines{Fs(), write("linez", 13, line)};
+  const auto zm = lines.Read(0, 1, 1 << 20)[0];
+  EXPECT_EQ(shp::PointX(zm, 1), 3);
+  EXPECT_EQ(shp::PointZ(zm, 1), 6);
+  EXPECT_EQ(shp::PointM(zm, 0), 7);
+  EXPECT_TRUE(std::isnan(shp::PointM(zm, 1)));
+  ShpReader flat{Fs(), write("linez_only", 13, without_measures)};
+  EXPECT_EQ(flat.Read(0, 1, 1 << 20)[0].measures, nullptr);
+
+  Bytes measured;
+  measured.Little32(21).Double(1).Double(2).Double(9);
+  ShpReader measures{Fs(), write("pointm", 21, measured)};
+  const auto m = measures.Read(0, 1, 1 << 20)[0];
+  EXPECT_EQ(m.heights, nullptr);
+  EXPECT_EQ(shp::PointM(m, 0), 9);
+
+  Bytes cut;
+  cut.Little32(11).Double(1).Double(2);
+  ShpReader short_point{Fs(), write("cut", 11, cut)};
+  ExpectError([&] { short_point.Read(0, 1, 1 << 20); }, ERRCODE_IO_ERROR,
+              "shape 1 is 20 bytes long");
 }
 
 TEST_F(ShapefileTest, BasePath) {

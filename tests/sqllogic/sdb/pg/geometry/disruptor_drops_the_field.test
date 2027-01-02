@@ -12,15 +12,17 @@ SELECT ST_IsSimple(fence) AS intact, ST_Area(fence) AS trapped,
 FROM kinetic_field;
 ----
 intact	trapped	escape_hatch	static_storm	same_replay
-t	32	t	POINT (4 2)	t
+t	32	NULL	POINT(4 2)	t
 
-statement error
-SELECT ST_PointOnSurface('LINESTRING (0 0,inf 4)'::geometry) AS glimpse;
+query
+SELECT ST_AsText(ST_PointOnSurface('LINESTRING (0 0,inf 4)'::geometry)) AS glimpse;
 ----
-db error: ERROR: ST_PointOnSurface: geometry is empty
+glimpse
+POINT(0 0)
 
 
-statement error
-SELECT ST_PointOnSurface('POLYGON ((0 0,0 NaN,8 4,8 0,0 0))'::geometry) AS broken_fence;
+query
+SELECT ST_AsText(ST_PointOnSurface('POLYGON ((0 0,0 NaN,8 4,8 0,0 0))'::geometry)) AS broken_fence;
 ----
-db error: ERROR: ST_PointOnSurface: odd number of scan-line crossings, the polygon is invalid
+broken_fence
+POINT(6 2)

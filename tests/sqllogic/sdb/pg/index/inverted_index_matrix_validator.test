@@ -8,24 +8,14 @@ CREATE TEXT SEARCH DICTIONARY ng_dict AS
     generate_ngrams(2, 3, preserve_original := false)
     WITH (frequency, position);
 
-statement ok
-CREATE TEXT SEARCH DICTIONARY geo_s2_dict AS
-    encode_geojson(coding := 's2point');
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY geo_src_dict AS
-    encode_geojson(coding := 'source');
-
-
 # ============================================================================
 # Strict tokenizer-vs-column-type validator coverage.
 #
 # Locks in the CREATE INDEX-time validator:
 #  - text tokenizers (kw_dict / ng_dict) are valid only on VARCHAR, BLOB,
 #    LIST<VARCHAR|BLOB>, or ARRAY<VARCHAR|BLOB>;
-#  - geo tokenizers (geo_s2_dict / geo_src_dict) are valid only on JSON,
-#    VARCHAR (GeoJSON content), or GEOMETRY (WKB content);
-#  - GEOMETRY may only appear with a geo tokenizer, and only as a scalar;
+#  - geo is valid only on GEOMETRY and GEOGRAPHY;
+#  - shapes may only appear as scalars, with a geo tokenizer or without one;
 #  - JSON in LIST/ARRAY position is rejected for any tokenizer (the scalar
 #    "mixed" case is the only accepted JSON form).
 # ============================================================================
@@ -121,36 +111,40 @@ CREATE INDEX m_reject_ng_g ON m_reject USING inverted(pk, g ng_dict);
 db error: ERROR: Column 'g' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got GEOMETRY('OGC:CRS84'))
 
 
-# Geo tokenizer on non-JSON VARCHAR / BLOB / numerics: rejected.
-# (VARCHAR is accepted only when carrying GeoJSON content via the JSON alias.)
+# geo on VARCHAR / BLOB / numerics: rejected, with the cast to write.
 statement error
-CREATE INDEX m_reject_s2_vs ON m_reject USING inverted(pk, vs geo_s2_dict);
+CREATE INDEX m_reject_s2_vs ON m_reject USING inverted(pk, vs geo);
 ----
-db error: ERROR: Column 'vs' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
-
-
-statement error
-CREATE INDEX m_reject_src_vs ON m_reject USING inverted(pk, vs geo_src_dict);
-----
-db error: ERROR: Column 'vs' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
+db error: ERROR: Column 'vs' must be GEOMETRY or GEOGRAPHY to use the 'geo' opclass, not VARCHAR
+HINT: Say which shapes the values hold with a cast, such as (TRY_CAST(vs AS geography)) geo.
 
 
 statement error
-CREATE INDEX m_reject_s2_bs ON m_reject USING inverted(pk, bs geo_s2_dict);
+CREATE INDEX m_reject_src_vs ON m_reject USING inverted(pk, vs geo);
 ----
-db error: ERROR: Column 'bs' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
+db error: ERROR: Column 'vs' must be GEOMETRY or GEOGRAPHY to use the 'geo' opclass, not VARCHAR
+HINT: Say which shapes the values hold with a cast, such as (TRY_CAST(vs AS geography)) geo.
 
 
 statement error
-CREATE INDEX m_reject_s2_i ON m_reject USING inverted(pk, i geo_s2_dict);
+CREATE INDEX m_reject_s2_bs ON m_reject USING inverted(pk, bs geo);
 ----
-db error: ERROR: Column 'i' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
+db error: ERROR: Column 'bs' must be GEOMETRY or GEOGRAPHY to use the 'geo' opclass, not BLOB
+HINT: Say which shapes the values hold with a cast, such as (TRY_CAST(bs AS geography)) geo.
 
 
 statement error
-CREATE INDEX m_reject_src_i ON m_reject USING inverted(pk, i geo_src_dict);
+CREATE INDEX m_reject_s2_i ON m_reject USING inverted(pk, i geo);
 ----
-db error: ERROR: Column 'i' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
+db error: ERROR: Column 'i' must be GEOMETRY or GEOGRAPHY to use the 'geo' opclass, not INTEGER
+HINT: Say which shapes the values hold with a cast, such as (TRY_CAST(i AS geography)) geo.
+
+
+statement error
+CREATE INDEX m_reject_src_i ON m_reject USING inverted(pk, i geo);
+----
+db error: ERROR: Column 'i' must be GEOMETRY or GEOGRAPHY to use the 'geo' opclass, not INTEGER
+HINT: Say which shapes the values hold with a cast, such as (TRY_CAST(i AS geography)) geo.
 
 
 # Sanity: the accepted scalar paths still work on this same table.
@@ -158,7 +152,7 @@ statement ok
 CREATE INDEX m_reject_kw_vs ON m_reject USING inverted(pk, vs kw_dict);
 
 statement ok
-CREATE INDEX m_reject_s2_g ON m_reject USING inverted(pk, g geo_s2_dict);
+CREATE INDEX m_reject_src_g ON m_reject USING inverted(pk, g geo);
 
 # Implicit (no opclass) path still accepts numeric / temporal / boolean columns.
 statement ok
@@ -169,7 +163,7 @@ CREATE INDEX m_reject_imp ON m_reject USING inverted(pk, i, bi, bo, dt, ts);
 # Validator branches: explicit statement-error pins for opclass acceptance
 # rules that aren't covered elsewhere in the matrix. Each rejection uses the
 # inventory regex so the exact error message stays observable.
-#   (a) GEOMETRY without OGC:CRS84 + geo_s2_dict       -> CRS84 validator
+#   (a) geo on a GEOMETRY without a coordinate system  -> accepted
 #   (b) ivf on scalar FLOAT                            -> ivf validator
 #   (c) ivf on LIST<FLOAT>                             -> ivf validator
 #   (d) ivf on ARRAY<DOUBLE,3>                         -> ivf validator
@@ -194,11 +188,9 @@ CREATE TABLE g5_reject(pk INTEGER PRIMARY KEY,
                        iv INTERVAL,
                        h HUGEINT);
 
-# (a) GEOMETRY without OGC:CRS84 annotation: CRS84 validator rejects.
-statement error
-CREATE INDEX g5_reject_s2_nocrs ON g5_reject USING inverted(pk, g_nocrs geo_s2_dict);
-----
-db error: ERROR: Column 'g_nocrs': GEOMETRY type has no CRS attached; declare it with ::GEOMETRY('OGC:CRS84')
+# (a) GEOMETRY without a coordinate system.
+statement ok
+CREATE INDEX g5_reject_s2_nocrs ON g5_reject USING inverted(pk, g_nocrs geo);
 
 
 # (b) ivf on scalar FLOAT: must be ARRAY(FLOAT, N).
@@ -356,9 +348,3 @@ DROP TEXT SEARCH DICTIONARY kw_dict;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY ng_dict;
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geo_s2_dict;
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geo_src_dict;

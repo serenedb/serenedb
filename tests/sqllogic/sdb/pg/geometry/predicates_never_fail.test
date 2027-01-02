@@ -1,0 +1,122 @@
+control substitution on
+
+
+# Relations, distances and measures have an answer for every shape, so a filter
+# on them may be tested in any order and prunes beside a condition that may fail.
+
+statement ok
+CREATE TABLE odd AS
+SELECT row_number() OVER () AS id, geom
+FROM (VALUES
+  ('POINT EMPTY'::GEOMETRY), ('POINT(1 2)'), ('POINT ZM (1 2 3 4)'), ('LINESTRING EMPTY'), ('LINESTRING(0 0, 0 0)'), ('LINESTRING(0 0, 5 5, 0 5, 5 0)'),
+  ('POLYGON EMPTY'), ('POLYGON((0 0, 5 5, 0 5, 5 0, 0 0))'), ('POLYGON((0 0, 1 1, 2 2, 0 0))'), ('POLYGON((0 0, 9 0, 9 9, 0 9, 0 0), (1 1, 2 1, 2 2, 1 1), (1 1, 2 1, 2 2, 1 1))'),
+  ('MULTIPOINT EMPTY'), ('MULTIPOINT(1 1, 1 1, EMPTY)'), ('MULTILINESTRING((0 0, 1 1), EMPTY)'), ('MULTIPOLYGON(((0 0, 9 0, 9 9, 0 0)), ((1 1, 5 1, 5 5, 1 1)))'), ('MULTIPOLYGON EMPTY'),
+  ('GEOMETRYCOLLECTION EMPTY'), ('GEOMETRYCOLLECTION(POINT(1 1), GEOMETRYCOLLECTION(LINESTRING(0 0, 3 3), POLYGON((0 0, 1 0, 1 1, 0 0))))'),
+  (NULL), (ST_Point('nan', 1)), (ST_Point('nan', 'nan')), (ST_Point('infinity', 1)), (ST_Point(1e300, -1e300)), (ST_Point(1e-310, 0)),
+  (ST_MakeLine(ST_Point(0, 0), ST_Point('nan', 5))), (ST_MakeLine(ST_Point(0, 0), ST_Point('infinity', 5))), (ST_MakeEnvelope(-1e300, -1e300, 1e300, 1e300)),
+  (ST_MakePolygon(ST_MakeLine([ST_Point(0, 0), ST_Point('nan', 0), ST_Point(1, 1), ST_Point(0, 0)]))),
+  (ST_GeomFromWKB(decode(repeat('010700000001000000', 1500) || '0101000000000000000000f03f000000000000f03f', 'hex')))
+) AS v(geom)
+
+
+query
+SELECT count(ST_Intersects(a.geom, b.geom)) AS intersects, count(ST_Disjoint(a.geom, b.geom)) AS disjoint, count(ST_Contains(a.geom, b.geom)) AS contains, count(ST_ContainsProperly(a.geom, b.geom)) AS properly,
+       count(ST_Covers(a.geom, b.geom)) AS covers, count(ST_Crosses(a.geom, b.geom)) AS crosses, count(ST_Overlaps(a.geom, b.geom)) AS overlaps, count(ST_Touches(a.geom, b.geom)) AS touches, count(ST_Equals(a.geom, b.geom)) AS equals
+FROM odd a, odd b
+----
+intersects	disjoint	contains	properly	covers	crosses	overlaps	touches	equals
+729	729	729	729	729	729	729	729	729
+
+
+query
+SELECT count(ST_Distance(a.geom, b.geom)) AS distances, count(ST_MaxDistance(a.geom, b.geom)) AS farthest, count(ST_DWithin(a.geom, b.geom, 3)) AS within, count(a.geom && b.geom) AS overlaps,
+       count(a.geom <#> b.geom) AS of_boxes, count(a.geom << b.geom) AS on_left, count(a.geom ~ b.geom) AS covers, count(a.geom ~= b.geom) AS same, count(a.geom &&& b.geom) AS in_space
+FROM odd a, odd b
+----
+distances	farthest	within	overlaps	of_boxes	on_left	covers	same	in_space
+324	324	729	729	327	729	729	729	729
+
+
+query
+SELECT count(ST_Area(geom)) AS areas, count(ST_Length(geom)) AS lengths, count(ST_Perimeter(geom)) AS perimeters, count(ST_3DLength(geom)) AS in_space, count(ST_NPoints(geom)) AS points, count(ST_NumGeometries(geom)) AS members,
+       count(ST_Dimension(geom)) AS dimensions, count(ST_IsEmpty(geom)) AS empties, count(ST_IsClosed(geom)) AS closed, count(ST_GeometryType(geom)) AS types, count(ST_XMin(geom)) AS bounds
+FROM odd
+----
+areas	lengths	perimeters	in_space	points	members	dimensions	empties	closed	types	bounds
+27	27	27	27	27	27	27	27	27	27	19
+
+
+query
+SELECT ST_NumGeometries(geom), ST_NPoints(geom), ST_Intersects(geom, 'POINT(1 1)'), ST_Distance(geom, 'POINT(1 3)') FROM odd WHERE id = 28
+----
+st_numgeometries	st_npoints	st_intersects	st_distance
+1	1	t	2
+
+
+query error
+SELECT count(*) FROM odd WHERE ST_DWithin(geom, 'POINT(1 1)', -1)
+----
+db error: ERROR: Tolerance cannot be less than zero
+
+
+query error
+SELECT count(*) FROM odd WHERE ST_DWithin(geom, 'POINT(1 1)', 5 - id)
+----
+db error: ERROR: Tolerance cannot be less than zero
+
+
+query
+SELECT count(ST_Intersects(a.geog, b.geog)) AS intersects, count(ST_Covers(a.geog, b.geog)) AS covers, count(ST_Distance(a.geog, b.geog)) AS distances, count(ST_DWithin(a.geog, b.geog, -1000)) AS within, count(a.geog <-> b.geog) AS on_sphere
+FROM (SELECT geom::GEOGRAPHY AS geog FROM odd WHERE id < 19) a, (SELECT geom::GEOGRAPHY AS geog FROM odd WHERE id < 19) b
+----
+intersects	covers	distances	within	on_sphere
+289	289	121	289	121
+
+
+statement ok
+CREATE TABLE diagonal AS SELECT i AS id, ST_Point(i, i) AS geom FROM generate_series(0, 299999) AS s(i)
+
+
+query
+EXPLAIN SELECT count(*) FROM diagonal WHERE ST_Intersects(geom, ST_MakeEnvelope(5, 5, 10, 10)) AND 100 / id > 10
+----
+QUERY PLAN
+╭─ UNGROUPED_AGGREGATE ────────────────────────────────────────────────╮
+│ Aggregates: count_star()                                             │
+│ ~1 row                                                               │
+╰───────────────────────────────────┬──────────────────────────────────╯
+╭─ IRESEARCH_SCAN ──────────────────┴──────────────────────────────────╮
+│ Table: diagonal                                                      │
+│ Output: row-count only                                               │
+│ Column Filter:                                                       │
+│ st_intersects(geom, 'POLYGON((5 5,5 10,10 10,10 5,5 5))'::GEOMETRY), │
+│ (100 // id) > 10                                                     │
+│ ~60,000 rows                                                         │
+╰──────────────────────────────────────────────────────────────────────╯
+
+
+statement ok
+SET enable_profiling = 'json'
+
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/predicates_never_fail.json'
+
+
+query
+SELECT count(*) FROM diagonal WHERE ST_Intersects(geom, ST_MakeEnvelope(5, 5, 10, 10)) AND 100 / id > 10
+----
+count
+5
+
+
+statement ok
+RESET enable_profiling
+
+
+query
+SELECT list_max(regexp_extract_all(content, '"row_groups_scanned": ?"?([0-9]+)', 1)::INTEGER[]) AS row_groups_scanned
+FROM read_text('${__TEST_DIR__}/predicates_never_fail.json')
+----
+row_groups_scanned
+1

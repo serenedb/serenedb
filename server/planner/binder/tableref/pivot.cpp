@@ -178,8 +178,7 @@ static void VisitPivotAggregates(Binder& binder,
          .location = function.GetQueryLocation()},
         WrittenArguments{function.GetArguments()});
     }
-    if (found.function &&
-        found.function->header.kind == sdb::catalog::Kind::Aggregate) {
+    if (found.Aggregate()) {
       visit(expr);
       return;
     }

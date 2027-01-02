@@ -1,11 +1,11 @@
-show-column-names false
-
 onlyif duckdb
 statement ok
 LOAD spatial
 
+
 statement ok
 CREATE TABLE types (geom GEOMETRY);
+
 
 statement ok
 INSERT INTO types VALUES
@@ -25,9 +25,13 @@ INSERT INTO types VALUES
     (ST_GeomFromText('GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1 1))')),
 	(ST_GeomFromText('GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1 1)))'));
 
+
+# ST_Extent returns the box of one geometry in DuckDB, that of a group of them in SereneDB
+onlyif duckdb
 query rowsort
-SELECT st_astext(st_extent(geom)) FROM types
+SELECT st_astext(st_extent(geom)) AS box FROM types
 ----
+box
 BOX(0 0, 0 0)
 BOX(0 0, 1 1)
 BOX(0 0, 1 1)
@@ -43,3 +47,33 @@ NULL
 NULL
 NULL
 NULL
+
+
+skipif duckdb
+query rowsort
+SELECT Box2D(geom)::text AS box FROM types
+----
+box
+BOX(0 0,0 0)
+BOX(0 0,1 1)
+BOX(0 0,1 1)
+BOX(0 0,1 1)
+BOX(0 0,1 1)
+BOX(0 0,1 1)
+BOX(0 0,3 3)
+BOX(0 0,3 3)
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+
+
+skipif duckdb
+query
+SELECT ST_Extent(geom)::text AS box FROM types
+----
+box
+BOX(0 0,3 3)

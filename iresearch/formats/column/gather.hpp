@@ -33,8 +33,6 @@
 
 namespace irs::column_internal {
 
-inline constexpr duckdb::idx_t kPointDensity = 64;
-
 inline duckdb::SelectionVector& Allocated(duckdb::SelectionVector& sel) {
   if (!sel.IsSet()) {
     sel.Initialize(STANDARD_VECTOR_SIZE);
@@ -49,7 +47,8 @@ inline bool FetchSparse(std::unique_ptr<ColumnReader::PointReader>& point,
                         duckdb::Vector& out, duckdb::idx_t at,
                         const ScanColumn& wanted = {}) {
   const auto hits = static_cast<duckdb::idx_t>(docs.size());
-  if ((hits != 1 && hits * kPointDensity >= span) || column.Type().IsNested()) {
+  if ((hits != 1 && hits * ColumnReader::kPointDensity >= span) ||
+      column.Type().IsNested()) {
     return false;
   }
   if (!point) {

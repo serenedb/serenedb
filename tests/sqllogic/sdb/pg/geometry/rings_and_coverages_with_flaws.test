@@ -1,0 +1,17 @@
+# PostGIS refuses both kinds of shapes.
+
+# The ring ends beside its start and stays as open as it is.
+query
+SELECT ST_AsText(ST_SimplifyPreserveTopology(shapes, 1)) AS less, ST_AsText(ST_SimplifyPreserveTopology(shapes, 3)) AS more FROM (SELECT ST_Collect('01030000000100000005000000000000000000000000000000000000000000000000001440000000000000004000000000000024400000000000000000000000000000244000000000000024400000000000000000000000000000f03f'::geometry, 'POLYGON((0 0, -10 0, -10 -10, 0 0))'::geometry) AS shapes) s;
+----
+less	more
+MULTIPOLYGON(((0 0,5 2,10 0,10 10,0 1)),((0 0,-10 0,-10 -10,0 0)))	MULTIPOLYGON(((0 0,10 0,10 10,0 1)),((0 0,-10 0,-10 -10,0 0)))
+
+
+# Polygons that overlap are no coverage, their union is found all the same.
+query
+SELECT ST_AsText(ST_CoverageUnion(shapes)) AS coverage_union, ST_Equals(ST_CoverageUnion(shapes), ST_Union(shapes)) AS as_union FROM unnest(ARRAY[1, 2]) kind, LATERAL (SELECT CASE kind WHEN 1 THEN ARRAY['POLYGON((0 0, 4 0, 4 4, 0 0))', 'POLYGON((0 0, 4 1, 1 4, 0 0))']::geometry[] ELSE ARRAY['POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))', 'POLYGON((0 0, 1 2, 2 1, 0 0))', 'POLYGON((4 4, 6 4, 6 6, 4 4))']::geometry[] END AS shapes) s ORDER BY kind;
+----
+coverage_union	as_union
+POLYGON((0 0,1 4,2.5 2.5,4 4,4 1,4 0,0 0))	t
+MULTIPOLYGON(((4 4,4 0,0 0,0 4,4 4)),((4 4,6 6,6 4,4 4)))	t

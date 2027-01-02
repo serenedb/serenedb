@@ -229,16 +229,11 @@ std::vector<float> EvaluateQueryVector(duckdb::ClientContext& context,
   return result;
 }
 
-bool KeepsSmallBatches(duckdb::ExecutionContext& context,
+bool KeepsSmallBatches(duckdb::OperatorCachingMode mode,
                        const ScanGlobalState& g) {
   if (!g.pushed_filters || !g.pushed_filters->HasFilters() ||
-      g.Bind().scan_order) {
-    return false;
-  }
-  using Mode = duckdb::OperatorCachingMode;
-  const auto mode =
-    duckdb::PhysicalOperator::SelectOperatorCachingMode(context);
-  if (mode == Mode::NONE || mode == Mode::PARTITIONED) {
+      g.Bind().scan_order || mode == duckdb::OperatorCachingMode::NONE ||
+      mode == duckdb::OperatorCachingMode::PARTITIONED) {
     return false;
   }
   for (size_t column = 0; column != g.projected_types.size(); ++column) {
@@ -432,6 +427,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   ClassifySegments(*state);
 
   state->splittable = !(where && HasNested(*where)) && !ss.score.vector;
+  BeginNearest(*state);
 
   if (state->shape == ScanShape::Count) {
     if (state->remote) {
@@ -544,9 +540,13 @@ std::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
       break;
     }
     case ScanShape::Stream: {
+      const auto mode =
+        duckdb::PhysicalOperator::SelectOperatorCachingMode(context);
       const auto init = [&](auto l) {
         l->BindOffsets(g);
-        if (KeepsSmallBatches(context, g)) {
+        l->collects_hits =
+          mode != duckdb::OperatorCachingMode::NONE && !g.Bind().scan_order;
+        if (KeepsSmallBatches(mode, g)) {
           l->small = std::make_unique<SmallBatches>(g.in_output);
         }
         result = std::move(l);
@@ -741,6 +741,7 @@ void IResearchSetPartitionsToScan(
   auto& bd = irs::utils::downCast<ScanBindData>(*bind_data);
   bd.partitions_to_scan.emplace(partition_indices.begin(),
                                 partition_indices.end());
+  bd.search.nearest = nullptr;
 }
 
 bool IResearchFindsTopN(const duckdb::FunctionData& bind_data) {
@@ -809,6 +810,7 @@ void ScanSerialize(duckdb::Serializer& serializer,
           100, "output", std::string{magic_enum::enum_name(output.Output())});
         object.WriteProperty(101, "skip", output.Args().skip);
         object.WriteProperty(102, "take", output.Args().take);
+        object.WriteProperty(103, "axes", output.Axes().Bits());
       });
     });
 }

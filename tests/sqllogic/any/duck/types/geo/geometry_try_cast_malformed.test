@@ -34,8 +34,11 @@ SELECT CAST('POINT(1 2' AS GEOMETRY);
 <slt:ignore>Failed to parse geometry: Expected ')' but got end of input at offset 9<slt:ignore>
 
 
-statement error Could not convert string
+statement error
 SELECT CAST('POINT(1 2) x' AS GEOMETRY);
+----
+db error: ERROR: Failed to parse geometry: Unexpected trailing text at offset 11
+
 
 # CSV ignore_errors / store_rejects skip malformed rows
 statement ok

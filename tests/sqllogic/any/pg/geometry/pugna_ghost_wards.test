@@ -14,6 +14,7 @@ FROM wards;
 ward_x	ward_y	range
 3	2	3
 
+onlyif postgres
 query
 WITH wards AS (
     SELECT 'POINT(NaN 322)'::geometry AS ghost, 'POINT EMPTY'::geometry AS expired
@@ -24,3 +25,16 @@ FROM wards;
 ----
 still_visible	gone
 t	f
+
+onlyif serenedb
+statement error
+SELECT ST_AsGeoJSON('POINT(NaN 322)'::geometry) AS still_visible;
+----
+db error: ERROR: GeoJSON has no number for the coordinate nan
+
+
+query
+SELECT ST_AsGeoJSON('POINT EMPTY'::geometry)::text LIKE '%322%' AS gone;
+----
+gone
+f

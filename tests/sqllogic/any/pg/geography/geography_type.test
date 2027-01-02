@@ -1,0 +1,228 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE FUNCTION geog_text(g geography) RETURNS text LANGUAGE sql RETURN replace(replace(ST_AsText(g), ', ', ','), ' (', '(');
+
+
+query
+SELECT geog_text('POINT(1 2)') AS point,
+       geog_text('LINESTRING Z (0 0 1, 1 1 2)') AS line,
+       geog_text('POLYGON EMPTY') AS nothing,
+       NULL::geography IS NULL AS missing;
+----
+point	line	nothing	missing
+POINT(1 2)	LINESTRING Z(0 0 1,1 1 2)	POLYGON EMPTY	t
+
+
+# Clients get EWKB with SRID 4326, the Z and M of every part marked by flags.
+skipif pg-wire-extended
+query
+SELECT 'POINT(1 2)'::geography AS point, 'POINT ZM (1 2 3 4)'::geography AS point_zm;
+----
+point	point_zm
+0101000020E6100000000000000000F03F0000000000000040	01010000E0E6100000000000000000F03F000000000000004000000000000008400000000000001040
+
+
+skipif pg-wire-extended
+query
+SELECT 'MULTIPOINT Z (1 2 3, 4 5 6)'::geography AS points;
+----
+points
+01040000A0E6100000020000000101000080000000000000F03F000000000000004000000000000008400101000080000000000000104000000000000014400000000000001840
+
+
+skipif pg-wire-extended
+query
+SELECT 'GEOMETRYCOLLECTION M (MULTILINESTRING M ((0 0 0, 1 1 1)), POLYGON M ((0 0 0, 1 0 0, 1 1 0, 0 0 0)))'::geography AS parts;
+----
+parts
+0107000060E610000002000000010500004001000000010200004002000000000000000000000000000000000000000000000000000000000000000000F03F000000000000F03F000000000000F03F01030000400100000004000000000000000000000000000000000000000000000000000000000000000000F03F00000000000000000000000000000000000000000000F03F000000000000F03F0000000000000000000000000000000000000000000000000000000000000000
+
+
+query
+SELECT geog_text('0101000020E6100000000000000000F03F0000000000000040') AS from_ewkb,
+       geog_text('0101000000000000000000F03F0000000000000040') AS from_wkb,
+       geog_text('SRID=4326;POINT(1 2)') AS from_ewkt,
+       geog_text(ST_GeogFromText('POINT(1 2)')) AS from_text,
+       geog_text(ST_GeographyFromText('POINT(3 4)')) AS from_text_alias,
+       geog_text(ST_GeogFromWKB(ST_AsBinary('POINT(5 6)'::geometry))) AS from_binary;
+----
+from_ewkb	from_wkb	from_ewkt	from_text	from_text_alias	from_binary
+POINT(1 2)	POINT(1 2)	POINT(1 2)	POINT(1 2)	POINT(3 4)	POINT(5 6)
+
+
+# Longitudes wrap around the globe, latitudes fold at the poles.
+query
+SELECT geog_text(ST_Point(x, 10)::geography) AS wrapped
+FROM (VALUES (1, -180), (2, 180), (3, 190), (4, -190), (5, 360), (6, 540), (7, -540), (8, 725)) v(n, x)
+ORDER BY n;
+----
+wrapped
+POINT(-180 10)
+POINT(180 10)
+POINT(-170 10)
+POINT(170 10)
+POINT(0 10)
+POINT(180 10)
+POINT(180 10)
+POINT(5 10)
+
+
+query
+SELECT geog_text(ST_Point(10, y)::geography) AS folded
+FROM (VALUES (1, 90), (2, 91), (3, 180), (4, 190), (5, 270), (6, 280), (7, 360), (8, 451), (9, -91), (10, -190), (11, -280)) v(n, y)
+ORDER BY n;
+----
+folded
+POINT(10 90)
+POINT(10 89)
+POINT(10 0)
+POINT(10 -10)
+POINT(10 -90)
+POINT(10 -80)
+POINT(10 0)
+POINT(10 89)
+POINT(10 -89)
+POINT(10 10)
+POINT(10 80)
+
+
+query
+SELECT geog_text('LINESTRING(170 0, 190 95)'::geometry::geography) AS from_geometry,
+       geog_text('LINESTRING(170 0, 190 95)'::geography) AS from_text,
+       geog_text(ST_GeogFromText('LINESTRING(170 0, 190 95)')) AS from_function,
+       geog_text(ST_GeogFromWKB(ST_AsBinary('LINESTRING(170 0, 190 95)'::geometry))) AS from_binary;
+----
+from_geometry	from_text	from_function	from_binary
+LINESTRING(170 0,-170 85)	LINESTRING(170 0,-170 85)	LINESTRING(170 0,-170 85)	LINESTRING(170 0,-170 85)
+
+
+statement error Only lon/lat coordinate systems are supported in geography
+SELECT 'SRID=3857;POINT(1 2)'::geography;
+
+
+statement error Only lon/lat coordinate systems are supported in geography
+SELECT ST_GeogFromText('SRID=32633;POINT(1 2)');
+
+
+statement error (parse error|[Ee]xpected)
+SELECT 'POINT(0 0'::geography;
+
+
+# A geometry turns into a geography on its own.
+statement ok
+CREATE TABLE geog_places (id INTEGER, g geography);
+
+
+statement ok
+INSERT INTO geog_places VALUES
+  (1, 'POINT(1 2)'), (2, 'POINT(181 0)'), (3, NULL), (4, 'POINT(3 4)'::geometry), (5, 'POINT(1 2)'), (6, 'POINT EMPTY');
+
+
+skipif pg-wire-extended
+query
+SELECT id, g, geog_text(g) AS text FROM geog_places ORDER BY id;
+----
+id	g	text
+1	0101000020E6100000000000000000F03F0000000000000040	POINT(1 2)
+2	0101000020E610000000000000006066C00000000000000000	POINT(-179 0)
+3	NULL	NULL
+4	0101000020E610000000000000000008400000000000001040	POINT(3 4)
+5	0101000020E6100000000000000000F03F0000000000000040	POINT(1 2)
+6	0101000020E6100000000000000000F87F000000000000F87F	POINT EMPTY
+
+
+query
+SELECT count(*) AS places, count(g) AS known, count(DISTINCT g) AS different FROM geog_places;
+----
+places	known	different
+6	5	4
+
+
+query
+SELECT a.id AS a, b.id AS b FROM geog_places a JOIN geog_places b ON a.g = b.g AND a.id < b.id ORDER BY 1, 2;
+----
+a	b
+1	5
+
+
+query
+SELECT id, ST_X(g::geometry) AS x, ST_Y(g::geometry) AS y FROM geog_places WHERE id <= 4 ORDER BY id;
+----
+id	x	y
+1	1	2
+2	-179	0
+3	NULL	NULL
+4	3	4
+
+
+query
+SELECT pg_typeof('POINT(1 2)'::geography::geometry) AS flat,
+       pg_typeof(COALESCE('POINT(0 0)'::geometry, 'POINT(0 0)'::geography)) AS either,
+       'POINT(0 0)'::geometry = 'POINT(0 0)'::geography AS same;
+----
+flat	either	same
+geometry	geography	t
+
+
+query
+SELECT pg_typeof(x) AS combined
+FROM (SELECT 'POINT(0 0)'::geometry AS x UNION ALL SELECT 'POINT(0 0)'::geography) s
+LIMIT 1;
+----
+combined
+geography
+
+
+skipif pg-wire-extended
+query
+SELECT ARRAY['POINT(1 2)'::geography, 'POINT(3 4)'::geography] AS places;
+----
+places
+{0101000020E6100000000000000000F03F0000000000000040:0101000020E610000000000000000008400000000000001040}
+
+
+query
+SELECT geog_text(x) AS text
+FROM unnest('{0101000020E6100000000000000000F03F0000000000000040:0101000020E610000000000000000008400000000000001040}'::geography[]) x
+ORDER BY 1;
+----
+text
+POINT(1 2)
+POINT(3 4)
+
+
+query
+SELECT typname, typdelim FROM pg_type WHERE typname IN ('geography', '_geography') ORDER BY typname;
+----
+typname	typdelim
+_geography	:
+geography	:
+
+
+statement ok
+DROP TABLE geog_places;
+
+
+statement ok
+DROP FUNCTION geog_text;
+
+
+# A text or WKB of every row may name its system, and it has to be one of longitudes and latitudes.
+query
+SELECT ST_AsText(ST_GeogFromText(shape)) AS of_text, ST_AsText(ST_GeogFromWKB(ST_AsEWKB(shape::geometry))) AS of_wkb FROM (VALUES ('SRID=4326;POINT(1 2)'), ('POINT(3 4)')) AS t (shape) ORDER BY shape DESC;
+----
+of_text	of_wkb
+POINT(1 2)	POINT(1 2)
+POINT(3 4)	POINT(3 4)
+
+
+statement error Only lon/lat coordinate systems are supported in geography
+SELECT ST_GeogFromText(shape) FROM (VALUES ('SRID=4326;POINT(1 2)'), ('SRID=3857;POINT(1 2)')) AS t (shape);
+
+
+statement error Only lon/lat coordinate systems are supported in geography
+SELECT ST_GeogFromWKB(shape) FROM (VALUES (ST_AsEWKB('SRID=4326;POINT(1 2)'::geometry)), (ST_AsEWKB('SRID=3857;POINT(1 2)'::geometry))) AS t (shape);

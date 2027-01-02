@@ -44,7 +44,9 @@ struct ValueConverter {
     } else if constexpr (ID == VariantLogicalType::BIGNUM) {
       return Value::BIGNUM(data, text.GetSize());
     } else if constexpr (ID == VariantLogicalType::GEOMETRY) {
-      return Value::GEOMETRY(data, text.GetSize());
+      return Value::GEO(text.AsView(), LogicalType::GEOMETRY());
+    } else if constexpr (ID == VariantLogicalType::GEOGRAPHY) {
+      return Value::GEO(text.AsView(), LogicalType::GEOGRAPHY());
     } else {
       static_assert(ID == VariantLogicalType::BITSTRING);
       return Value::BIT(data, text.GetSize());

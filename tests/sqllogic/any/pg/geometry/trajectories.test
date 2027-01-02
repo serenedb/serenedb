@@ -1,0 +1,186 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+query
+SELECT ST_IsValidTrajectory('LINESTRING M (0 0 1, 0 1 2)'::geometry) AS later, ST_IsValidTrajectory('LINESTRING M (0 0 1, 0 1 1)'::geometry) AS at_once, ST_IsValidTrajectory('LINESTRING(0 0, 0 1)'::geometry) AS without_m, ST_IsValidTrajectory('POINT M (0 0 1)'::geometry) AS a_point, ST_IsValidTrajectory('LINESTRING M EMPTY'::geometry) AS nothing;
+----
+later	at_once	without_m	a_point	nothing
+t	f	f	f	t
+
+
+query
+SELECT round(ST_ClosestPointOfApproach(a, b)::numeric, 9) AS time, round(ST_DistanceCPA(a, b)::numeric, 9) AS distance, round((a |=| b)::numeric, 9) AS by_operator, ST_CPAWithin(a, b, 2) AS within_two, ST_CPAWithin(a, b, 1) AS within_one FROM (SELECT 'LINESTRING ZM (0 0 0 0, 10 0 5 10)'::geometry AS a, 'LINESTRING ZM (0 2 10 0, 12 1 2 10)'::geometry AS b) q;
+----
+time	distance	by_operator	within_two	within_one
+7.586206897	1.965214738	1.965214738	t	f
+
+
+query
+SELECT ST_ClosestPointOfApproach('LINESTRING M (0 0 0, 10 0 10, 0 0 20)'::geometry, 'LINESTRING M (10 5 0, 0 5 10, 10 5 20)'::geometry) AS first_of_two, ST_DistanceCPA('LINESTRING M (0 0 0, 10 0 10, 0 0 20)'::geometry, 'LINESTRING M (10 5 0, 0 5 10, 10 5 20)'::geometry) AS distance, ST_ClosestPointOfApproach('LINESTRING M (0 0 0, 10 0 10)'::geometry, 'LINESTRING M (0 5 0, 10 5 10)'::geometry) AS side_by_side;
+----
+first_of_two	distance	side_by_side
+5	5	0
+
+
+query
+SELECT ST_ClosestPointOfApproach('LINESTRING M (0 0 0, 10 0 10)'::geometry, 'LINESTRING M (0 1 10, 10 1 20)'::geometry) AS one_moment, ST_ClosestPointOfApproach('LINESTRING M (0 0 0, 10 0 10)'::geometry, 'LINESTRING M (0 1 11, 10 1 20)'::geometry) AS never_together, ST_DistanceCPA('LINESTRING M (0 0 0, 10 0 10)'::geometry, 'LINESTRING M (0 1 11, 10 1 20)'::geometry) AS no_distance, ST_CPAWithin('LINESTRING M (0 0 0, 10 0 10)'::geometry, 'LINESTRING M (0 1 11, 10 1 20)'::geometry, 100) AS not_within;
+----
+one_moment	never_together	no_distance	not_within
+10	NULL	NULL	f
+
+
+onlyif postgres
+statement error
+SELECT ST_ClosestPointOfApproach('LINESTRING(0 0, 10 0)'::geometry, 'LINESTRING M (0 1 11, 10 1 20)'::geometry);
+----
+db error: ERROR: Both input geometries must have a measure dimension
+
+
+
+skipif postgres
+statement error
+SELECT ST_ClosestPointOfApproach('LINESTRING(0 0, 10 0)'::geometry, 'LINESTRING M (0 1 11, 10 1 20)'::geometry);
+----
+db error: ERROR: ST_ClosestPointOfApproach needs M, the time at each vertex of a track
+
+
+
+onlyif postgres
+statement error
+SELECT ST_ClosestPointOfApproach('POINT M (0 0 0)'::geometry, 'LINESTRING M (0 1 11, 10 1 20)'::geometry);
+----
+db error: ERROR: Both input geometries must be linestrings
+
+
+
+skipif postgres
+statement error
+SELECT ST_ClosestPointOfApproach('POINT M (0 0 0)'::geometry, 'LINESTRING M (0 1 11, 10 1 20)'::geometry);
+----
+db error: ERROR: ST_ClosestPointOfApproach takes a LineString, not a Point
+
+
+
+query
+SELECT line, ST_LineCrossingDirection('LINESTRING(0 0, 10 0)'::geometry, line::geometry) AS direction FROM unnest(ARRAY['LINESTRING(5 -5, 5 5)', 'LINESTRING(5 5, 5 -5)', 'LINESTRING(5 5, 6 -5, 7 5)', 'LINESTRING(5 -5, 6 5, 7 -5)', 'LINESTRING(5 -5, 6 5, 7 -5, 8 5)', 'LINESTRING(5 5, 6 -5, 7 5, 8 -5)', 'LINESTRING(5 5, 6 0, 7 -5)', 'LINESTRING(5 5, 6 0, 7 0, 8 -5)', 'LINESTRING(5 0, 6 5)', 'LINESTRING(5 5, 5 0)', 'LINESTRING(20 -5, 20 5)', 'LINESTRING EMPTY']) line;
+----
+line	direction
+LINESTRING(5 -5, 5 5)	-1
+LINESTRING(5 5, 5 -5)	1
+LINESTRING(5 5, 6 -5, 7 5)	3
+LINESTRING(5 -5, 6 5, 7 -5)	-3
+LINESTRING(5 -5, 6 5, 7 -5, 8 5)	-2
+LINESTRING(5 5, 6 -5, 7 5, 8 -5)	2
+LINESTRING(5 5, 6 0, 7 -5)	1
+LINESTRING(5 5, 6 0, 7 0, 8 -5)	1
+LINESTRING(5 0, 6 5)	-1
+LINESTRING(5 5, 5 0)	0
+LINESTRING(20 -5, 20 5)	0
+LINESTRING EMPTY	0
+
+
+# PostGIS doesn't count two crossings to the same side.
+onlyif postgres
+query
+SELECT ST_LineCrossingDirection('LINESTRING(0 0, 10 0)'::geometry, 'LINESTRING(5 -5, 5 5, 15 5, 15 -5, 6 -5, 6 5)'::geometry) AS twice_to_the_left;
+----
+twice_to_the_left
+0
+
+
+skipif postgres
+query
+SELECT ST_LineCrossingDirection('LINESTRING(0 0, 10 0)'::geometry, 'LINESTRING(5 -5, 5 5, 15 5, 15 -5, 6 -5, 6 5)'::geometry) AS twice_to_the_left;
+----
+twice_to_the_left
+-2
+
+
+onlyif postgres
+statement error
+SELECT ST_LineCrossingDirection('LINESTRING(0 0, 10 0)'::geometry, 'MULTILINESTRING((5 5, 5 -5))'::geometry);
+----
+db error: ERROR: This function only accepts LINESTRING as arguments.
+
+
+
+skipif postgres
+statement error
+SELECT ST_LineCrossingDirection('LINESTRING(0 0, 10 0)'::geometry, 'MULTILINESTRING((5 5, 5 -5))'::geometry);
+----
+db error: ERROR: ST_LineCrossingDirection takes a LineString, not a MultiLineString
+
+
+
+query
+SELECT ST_PointInsideCircle('POINT(1 2)'::geometry, 0.5, 2, 3) AS inside, ST_PointInsideCircle('POINT(3 0)'::geometry, 0, 0, 3) AS on_the_edge, ST_PointInsideCircle('POINT EMPTY'::geometry, 0, 0, 3) AS nothing;
+----
+inside	on_the_edge	nothing
+t	f	NULL
+
+
+query
+SELECT round(ST_LengthSpheroid('LINESTRING(0 0, 1 1)'::geometry, 'SPHEROID["GRS_1980",6378137,298.257222101]')::numeric, 6) AS length, round(ST_LengthSpheroid('LINESTRING Z (0 0 0, 1 1 100000)'::geometry, 'SPHEROID["GRS_1980",6378137,298.257222101]')::numeric, 6) AS with_heights, round(ST_LengthSpheroid('POLYGON((0 0, 1 0, 1 1, 0 0))'::geometry, 'SPHEROID["GRS_1980",6378137,298.257222101]')::numeric, 6) AS perimeter;
+----
+length	with_heights	perimeter
+156899.568289	186057.718274	378793.447636
+
+
+# PostGIS counts the heights here too.
+onlyif postgres
+query
+SELECT round(ST_Length2DSpheroid('LINESTRING Z (0 0 0, 1 1 100000)'::geometry, 'SPHEROID["GRS_1980",6378137,298.257222101]')::numeric, 6) AS without_heights;
+----
+without_heights
+186057.718274
+
+
+skipif postgres
+query
+SELECT round(ST_Length2DSpheroid('LINESTRING Z (0 0 0, 1 1 100000)'::geometry, 'SPHEROID["GRS_1980",6378137,298.257222101]')::numeric, 6) AS without_heights;
+----
+without_heights
+156899.568289
+
+
+# A track of one vertex or without vertices. PostGIS needs two vertices.
+onlyif postgres
+statement error
+SELECT ST_ClosestPointOfApproach(ST_MakeLine(ARRAY['POINT M (0 3 5)'::geometry]), 'LINESTRING M (0 0 0, 10 0 10)'::geometry);
+----
+db error: ERROR: Both input lines must have at least 2 points
+
+
+
+skipif postgres
+query
+SELECT ST_ClosestPointOfApproach(ST_MakeLine(ARRAY['POINT M (0 3 5)'::geometry]), 'LINESTRING M (0 0 0, 10 0 10)'::geometry) AS time, round(ST_DistanceCPA(ST_MakeLine(ARRAY['POINT M (0 3 5)'::geometry]), 'LINESTRING M (0 0 0, 10 0 10)'::geometry)::numeric, 6) AS distance;
+----
+time	distance
+5	5.830952
+
+
+onlyif postgres
+statement error
+SELECT ST_CPAWithin('LINESTRING M (0 0 0, 10 0 10)'::geometry, 'LINESTRING M EMPTY'::geometry, 5);
+----
+db error: ERROR: Both input lines must have at least 2 points
+
+
+
+skipif postgres
+query
+SELECT ST_ClosestPointOfApproach('LINESTRING M EMPTY'::geometry, 'LINESTRING M (0 0 0, 10 0 10)'::geometry) AS time, ST_DistanceCPA('LINESTRING M (0 0 0, 10 0 10)'::geometry, 'LINESTRING M EMPTY'::geometry) AS distance, ST_CPAWithin('LINESTRING M (0 0 0, 10 0 10)'::geometry, 'LINESTRING M EMPTY'::geometry, 5) AS near;
+----
+time	distance	near
+NULL	NULL	f
+
+
+# Only a point can be inside a circle.
+query
+SELECT ST_PointInsideCircle('LINESTRING(0 0, 1 1)'::geometry, 0, 0, 5) AS line, ST_PointInsideCircle('POINT EMPTY'::geometry, 0, 0, 5) AS nowhere, ST_PointInsideCircle('POINT(1 1)'::geometry, 0, 0, 5) AS inside;
+----
+line	nowhere	inside
+NULL	NULL	t

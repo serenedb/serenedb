@@ -298,7 +298,8 @@ size_t CompareEmitDocs(tests::LeadCursor& reference_iter, irs::docs::Root& root,
   std::vector<irs::doc_id_t> test_docs;
   std::vector<irs::doc_id_t> buf(capacity + irs::doc_limits::kDocsSlack);
   const auto end = docs_count;
-  for (auto min = irs::doc_limits::kMin; min < end; min += capacity) {
+  for (auto min = root.SkipTo(irs::doc_limits::kMin, end); min < end;
+       min = root.SkipTo(min + capacity, end)) {
     const auto max = std::min<irs::doc_id_t>(min + capacity, end);
     const auto n = root.Run(min, max, buf.data());
     test_docs.insert(test_docs.end(), buf.begin(), buf.begin() + n);

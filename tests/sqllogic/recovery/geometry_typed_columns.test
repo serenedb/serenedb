@@ -1,0 +1,99 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE typed (id int PRIMARY KEY, point geometry(Point, 4326), polygons geometry(MultiPolygonZ), on_globe geography(LineString), list geometry(Point, 3857)[]);
+
+
+statement ok
+INSERT INTO typed VALUES (1, 'POINT(1 2)', 'MULTIPOLYGON Z (((0 0 1, 4 0 1, 4 4 1, 0 0 1)))', 'LINESTRING(1 2, 3 4)', ARRAY['POINT(1 2)']::geometry(Point, 3857)[]);
+
+
+statement ok
+CREATE VIEW typed_view AS SELECT id, point, ST_MakePoint(1, 2)::geometry(Point, 4326) AS made FROM typed;
+
+
+statement ok
+SET GLOBAL sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+# --- restart ---
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT attrelid::regclass::text AS relation, attname AS column, format_type(atttypid, atttypmod) AS type FROM pg_attribute WHERE attrelid IN ('typed'::regclass, 'typed_view'::regclass) AND attnum > 0 ORDER BY 1, attnum;
+----
+relation	column	type
+typed	id	integer
+typed	point	geometry(Point,4326)
+typed	polygons	geometry(MultiPolygonZ)
+typed	on_globe	geography(LineString,4326)
+typed	list	geometry(Point,3857)[]
+typed_view	id	integer
+typed_view	point	geometry(Point,4326)
+typed_view	made	geometry(Point,4326)
+
+
+connection after_crash
+query
+SELECT ST_AsEWKT(point) AS point, ST_AsEWKT(polygons) AS polygons, ST_AsEWKT(on_globe) AS on_globe, ST_AsEWKT(list[1]) AS first FROM typed;
+----
+point	polygons	on_globe	first
+SRID=4326;POINT(1 2)	MULTIPOLYGON(((0 0 1,4 0 1,4 4 1,0 0 1)))	SRID=4326;LINESTRING(1 2,3 4)	SRID=3857;POINT(1 2)
+
+
+connection after_crash
+query
+SELECT ST_AsEWKT(point) AS point, ST_AsEWKT(made) AS made FROM typed_view;
+----
+point	made
+SRID=4326;POINT(1 2)	SRID=4326;POINT(1 2)
+
+
+connection after_crash
+statement error
+INSERT INTO typed (id, point) VALUES (2, 'LINESTRING(1 2, 3 4)');
+----
+db error: ERROR: Geometry type (LineString) does not match column type (Point)
+
+
+connection after_crash
+statement error
+INSERT INTO typed (id, polygons) VALUES (2, 'MULTIPOLYGON(((0 0, 4 0, 4 4, 0 0)))');
+----
+db error: ERROR: Column has Z dimension but geometry does not
+
+
+connection after_crash
+statement ok
+INSERT INTO typed (id, point) VALUES (2, 'POINT(3 4)');
+
+
+connection after_crash
+statement ok
+SET GLOBAL sdb_faults = 'crash_on_packet';
+
+
+connection after_crash
+statement error connection closed
+SELECT 1;
+
+
+# --- restart ---
+
+connection after_second
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT id, ST_AsEWKT(point) AS point FROM typed ORDER BY id;
+----
+id	point
+1	SRID=4326;POINT(1 2)
+2	SRID=4326;POINT(3 4)
+
+
+connection after_second
+statement ok
+DROP TABLE typed CASCADE;

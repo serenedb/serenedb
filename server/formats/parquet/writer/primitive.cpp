@@ -428,9 +428,6 @@ void PrimitiveColumnWriter::SetParquetStatistics(
     const auto has_real_stats = gpq_version == GeoParquetVersion::NONE ||
                                 gpq_version == GeoParquetVersion::BOTH ||
                                 gpq_version == GeoParquetVersion::V2;
-    const auto has_json_stats = gpq_version == GeoParquetVersion::V1 ||
-                                gpq_version == GeoParquetVersion::BOTH ||
-                                gpq_version == GeoParquetVersion::V2;
 
     if (has_real_stats) {
       // Write the parquet native geospatial statistics
@@ -438,11 +435,9 @@ void PrimitiveColumnWriter::SetParquetStatistics(
       state.stats_state->WriteGeoStats(
         writer, column_chunk.meta_data.geospatial_statistics);
     }
-    if (has_json_stats) {
-      // Add the geospatial statistics to the extra GeoParquet metadata
-      writer.GetGeoParquetData().AddGeoParquetStats(
-        column_schema.name, column_schema.type,
-        *state.stats_state->GetGeoStats(), gpq_version);
+    if (auto* geo = writer.GetGeoParquetData();
+        geo && schema_path.size() == 1) {
+      geo->AddStats(column_schema.name, *state.stats_state->GetGeoStats());
     }
   }
 }

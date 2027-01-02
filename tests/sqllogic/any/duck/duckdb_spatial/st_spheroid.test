@@ -1,46 +1,112 @@
-show-column-names false
+# New York and Amsterdam are 5,863 km apart
 
 onlyif duckdb
 statement ok
 LOAD spatial
 
-# Test with always_xy setting
+
+onlyif duckdb
 statement ok
 SET geometry_always_xy = true;
 
+
+onlyif duckdb
 query
 SELECT ST_DWithin_Spheroid(
     st_point(-73.7797, 40.6446),
     st_point(4.7725, 52.3130),
     6000000.0
-);
+) AS st_dwithin;
 ----
+st_dwithin
 t
 
+
+skipif duckdb
+query
+SELECT ST_DWithin(
+    st_point(-73.7797, 40.6446)::GEOGRAPHY,
+    st_point(4.7725, 52.3130)::GEOGRAPHY,
+    6000000.0
+) AS st_dwithin;
+----
+st_dwithin
+t
+
+
+onlyif duckdb
 query
 SELECT ST_DWithin_Spheroid(
     st_point(-73.7797, 40.6446),
     st_point(4.7725, 52.3130),
     5000000.0
-);
+) AS st_dwithin;
 ----
+st_dwithin
 f
 
+
+skipif duckdb
+query
+SELECT ST_DWithin(
+    st_point(-73.7797, 40.6446)::GEOGRAPHY,
+    st_point(4.7725, 52.3130)::GEOGRAPHY,
+    5000000.0
+) AS st_dwithin;
+----
+st_dwithin
+f
+
+
+onlyif duckdb
 statement ok
 SET geometry_always_xy = false;
 
+
 # Test with NULL inputs
+onlyif duckdb
 query
-SELECT ST_DWithin_Spheroid(NULL::POINT_2D, st_point(52.3130, 4.7725), 6000000.0);
+SELECT ST_DWithin_Spheroid(NULL::POINT_2D, st_point(52.3130, 4.7725), 6000000.0) AS st_dwithin;
 ----
+st_dwithin
 NULL
 
+
+skipif duckdb
 query
-SELECT ST_DWithin_Spheroid(st_point(40.6446, -73.7797), NULL::POINT_2D, 6000000.0);
+SELECT ST_DWithin(NULL::GEOGRAPHY, st_point(4.7725, 52.3130)::GEOGRAPHY, 6000000.0) AS st_dwithin;
 ----
+st_dwithin
 NULL
 
+
+onlyif duckdb
 query
-SELECT ST_DWithin_Spheroid(st_point(40.6446, -73.7797), st_point(52.3130, 4.7725), NULL);
+SELECT ST_DWithin_Spheroid(st_point(40.6446, -73.7797), NULL::POINT_2D, 6000000.0) AS st_dwithin;
 ----
+st_dwithin
+NULL
+
+
+skipif duckdb
+query
+SELECT ST_DWithin(st_point(-73.7797, 40.6446)::GEOGRAPHY, NULL::GEOGRAPHY, 6000000.0) AS st_dwithin;
+----
+st_dwithin
+NULL
+
+
+onlyif duckdb
+query
+SELECT ST_DWithin_Spheroid(st_point(40.6446, -73.7797), st_point(52.3130, 4.7725), NULL) AS st_dwithin;
+----
+st_dwithin
+NULL
+
+
+skipif duckdb
+query
+SELECT ST_DWithin(st_point(-73.7797, 40.6446)::GEOGRAPHY, st_point(4.7725, 52.3130)::GEOGRAPHY, NULL) AS st_dwithin;
+----
+st_dwithin
 NULL

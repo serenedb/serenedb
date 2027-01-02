@@ -103,7 +103,7 @@ query
 SELECT ST_AsText(geometry) AS geometry, b FROM '${__TEST_DIR__}/cfx.geojson';
 ----
 geometry	b
-POINT (1 2)	x
+POINT(1 2)	x
 
 
 statement count 1
@@ -114,7 +114,7 @@ query
 SELECT ST_AsText(geometry) AS geometry, b FROM '${__TEST_DIR__}/cfx.geojsonl';
 ----
 geometry	b
-POINT (1 2)	x
+POINT(1 2)	x
 
 
 statement count 2
@@ -188,7 +188,7 @@ db error: ERROR: COPY format "xlsx" does not exist
 statement error
 COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/cfx_none.shp';
 ----
-db error: ERROR: COPY format "shp" does not exist
+db error: ERROR: COPY TO is not supported for FORMAT "shp"
 
 
 statement error
@@ -200,7 +200,7 @@ db error: ERROR: COPY format "gpkg" does not exist
 statement error
 COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/cfx_none.fgb';
 ----
-db error: ERROR: COPY format "fgb" does not exist
+db error: ERROR: a FlatGeobuf file has one geometry column, not 0
 
 
 query

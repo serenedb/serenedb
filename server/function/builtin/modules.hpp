@@ -52,10 +52,12 @@ void RegisterIcu(BuiltinFunctions& loader);
 void RegisterInet(BuiltinFunctions& loader);
 void RegisterJson(BuiltinFunctions& loader);
 void RegisterMarkdown(BuiltinFunctions& loader);
+void RegisterOsm(BuiltinFunctions& loader);
 void RegisterParquet(BuiltinFunctions& loader);
 void RegisterPostgresScanner(BuiltinFunctions& loader);
+void RegisterFlatGeobuf(BuiltinFunctions& loader);
+void RegisterShapefile(BuiltinFunctions& loader);
 void RegisterShell(BuiltinFunctions& loader);
-void RegisterSpatial(BuiltinFunctions& loader);
 void RegisterTpcds(BuiltinFunctions& loader);
 void RegisterTpch(BuiltinFunctions& loader);
 

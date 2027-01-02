@@ -224,10 +224,11 @@ inline constexpr double kHnswStallSlack = 5;
 class WalkFilter {
  public:
   WalkFilter(detail::TableFilter& table, uint32_t docs_count, size_t visits,
-             double stall_share, WalkFilterScratch& s)
+             double stall_share, double most_reads, WalkFilterScratch& s)
     : _table{&table},
       _s{s},
       _stall_share{stall_share},
+      _most_reads{most_reads},
       _docs_count{docs_count},
       _points{table.PointReads() != detail::PointRead::None} {
     _s.known.Reset(docs_count, visits, HnswWalks::One);
@@ -235,9 +236,11 @@ class WalkFilter {
   }
 
   bool Stalled() const noexcept {
-    return static_cast<double>(_s.admitted * kHnswAdaptiveScarcity) +
-             kHnswStallSlack <=
-           static_cast<double>(_s.asked) * _stall_share;
+    const auto asked = static_cast<double>(_s.asked);
+    return asked > _most_reads ||
+           static_cast<double>(_s.admitted * kHnswAdaptiveScarcity) +
+               kHnswStallSlack <=
+             asked * _stall_share;
   }
 
   WalkFilter(const WalkFilter&) = delete;
@@ -289,6 +292,7 @@ class WalkFilter {
   detail::TableFilter* _table;
   WalkFilterScratch& _s;
   double _stall_share;
+  double _most_reads;
   uint32_t _docs_count;
   bool _points;
 };
@@ -425,6 +429,7 @@ struct HnswFilterPlan {
   bool two_hop = false;
   bool ask_per_hop = false;
   double read_cost = 0;
+  double most_reads = std::numeric_limits<double>::infinity();
 };
 
 HnswFilterPlan PlanHnswFilter(HnswFilterMode forced,
@@ -454,6 +459,9 @@ HnswFilterPlan PlanHnswFilter(HnswFilterMode forced,
                      (column_filter == HnswColumnFilter::Read ||
                       (column_filter == HnswColumnFilter::Auto &&
                        plan.read_cost <= static_cast<double>(graph.Size())));
+  if (column_filter == HnswColumnFilter::Auto) {
+    plan.most_reads = static_cast<double>(graph.Size()) / probe_ratio;
+  }
   switch (mode) {
     case HnswFilterMode::Walk:
       plan.walk = plan.two_hop && !plan.ask_per_hop ? HnswWalk::TwoHop
@@ -638,7 +646,8 @@ void HnswQuery::RunRadius(Dist& dist, detail::TableFilter* table,
 template<typename Dist>
 void HnswQuery::RunFiltered(Dist& dist, detail::TableFilter* table,
                             detail::TableFilter* columns,
-                            HnswSearchScratch& scratch) const {
+                            HnswSearchScratch& scratch,
+                            HnswColumnFilter column_filter) const {
   SDB_ASSERT(_ef != 0 && (_inner || table));
   SDB_ASSERT(!columns || _inner);
   const auto& graph = _data->graph;
@@ -649,10 +658,10 @@ void HnswQuery::RunFiltered(Dist& dist, detail::TableFilter* table,
   std::optional<detail::LazyBitset> probe;
   uint64_t matches = 0;
   const auto reads = [&](uint64_t estimate) {
-    const auto plan = PlanHnswFilter(_filter_mode, _column_filter, graph,
-                                     record, _ef, estimate, columns);
+    const auto plan = PlanHnswFilter(_filter_mode, column_filter, graph, record,
+                                     _ef, estimate, columns);
     return plan.ask_per_hop &&
-           (_column_filter == HnswColumnFilter::Read ||
+           (column_filter == HnswColumnFilter::Read ||
             plan.read_cost + static_cast<double>(_index_part_postings) <
               static_cast<double>(FoldPostings(*_inner, docs_count)));
   };
@@ -675,7 +684,10 @@ void HnswQuery::RunFiltered(Dist& dist, detail::TableFilter* table,
     }
   }
   if (!by_columns) {
-    if (!inner) {
+    if (table && column_filter == HnswColumnFilter::Fold) {
+      probe.emplace(detail::MakeDocSet(inner, docs_count, table));
+      matches = most = probe->Count();
+    } else if (!inner) {
       matches = expected(docs_count);
     } else if (!table && inner->Kind() == QueryKind::Boolean &&
                inner->EstimateMin() != inner->EstimateMax()) {
@@ -686,7 +698,7 @@ void HnswQuery::RunFiltered(Dist& dist, detail::TableFilter* table,
       most = inner->EstimateMax();
     }
   }
-  const auto plan = PlanHnswFilter(_filter_mode, _column_filter, graph, record,
+  const auto plan = PlanHnswFilter(_filter_mode, column_filter, graph, record,
                                    _ef, matches, table);
   if (plan.ask_per_hop) {
     probe.reset();
@@ -716,10 +728,13 @@ void HnswQuery::RunFiltered(Dist& dist, detail::TableFilter* table,
   if (plan.ask_per_hop) {
     WalkFilterScratch walk_scratch;
     const WalkFilter walk_filter{
-      *table, docs_count, HnswWalkVisits(_ef, graph.M0()),
-      by_columns && _column_filter == HnswColumnFilter::Auto
+      *table,
+      docs_count,
+      HnswWalkVisits(_ef, graph.M0()),
+      by_columns && column_filter == HnswColumnFilter::Auto
         ? scratch.admit_share
         : 0.0,
+      plan.most_reads,
       walk_scratch};
     const bool done =
       inner ? run(InnerAndTableFilter{set, walk_filter, walk_scratch})
@@ -731,10 +746,10 @@ void HnswQuery::RunFiltered(Dist& dist, detail::TableFilter* table,
       SDB_IF_FAILURE("irs::HnswColumnsStalled") {
         THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
       }
-      RunFiltered(dist, index_table, nullptr, scratch);
+      RunFiltered(dist, index_table, nullptr, scratch,
+                  by_columns ? column_filter : HnswColumnFilter::Fold);
       return;
     }
-    table->Rewind();
     set = detail::MakeDocSet(inner, docs_count, table);
   } else if (run(admit)) {
     return;
@@ -870,7 +885,7 @@ void HnswQuery::Search(HnswSearchScratch& scratch,
                  if (_ef == 0) {
                    RunRadius(dist, table, scratch);
                  } else if (_inner || table) {
-                   RunFiltered(dist, table, columns, scratch);
+                   RunFiltered(dist, table, columns, scratch, _column_filter);
                  } else {
                    HnswSearchTopK(_data->graph, dist, _ef, scratch);
                  }

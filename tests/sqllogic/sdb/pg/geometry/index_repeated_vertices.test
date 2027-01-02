@@ -3,11 +3,7 @@ CREATE TABLE geo_dup (id INTEGER PRIMARY KEY, geo GEOMETRY('OGC:CRS84'));
 
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY geo_dup_dict AS encode_geojson();
-
-
-statement ok
-CREATE INDEX geo_dup_idx ON geo_dup USING inverted(id, geo geo_dup_dict);
+CREATE INDEX geo_dup_idx ON geo_dup USING inverted(id, geo geo);
 
 
 statement ok

@@ -23,13 +23,13 @@ name	type	annotated	tiles
 ward	BYTE_ARRAY	t	2
 
 query
-SELECT team, hero, ST_AsText(ward) AS ward
+SELECT team, hero, replace(ST_AsText(ward), ' (', '(') AS ward
 FROM read_parquet('${__TEST_DIR__}/vision/*/*.parquet', hive_partitioning = true)
 ORDER BY team;
 ----
 team	hero	ward
-dire	Pudge	POINT (3 4)
-radiant	Chinchopa	POINT (6 8)
+dire	Pudge	POINT(3 4)
+radiant	Chinchopa	POINT(6 8)
 
 query
 SELECT strlen(team) AS team_bytes, strlen(hero) AS hero_bytes, ST_X(ward) AS x

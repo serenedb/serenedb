@@ -111,7 +111,7 @@ force_download	off	Forces upfront download of file
 force_download_threshold	0	Forces upfront download of files smaller than the given size in bytes
 fsync_mode	STANDARD	How to synchronize database file changes to stable storage (STANDARD, NONE or FULL). NONE may cause database corruption after an operating system or hardware crash. FULL uses fullfsync on macOS.
 gcs_user_project	(empty)	GCS billing project for Requester Pays
-geometry_always_xy	(empty)	ignore the defined axis order of coordinate reference systems and always treat them as (easting, northing) instead of e.g. (latitude, longitude)
+geometry_minimum_shredding_size	30000	How many corners the shapes of a row group have in all, about, for its GEOMETRY columns to be shredded. Set to -1 to disable shredding entirely.
 hba	(empty)	Host-based authentication ruleset (pg_hba.conf syntax) as a single string: one rule per line, first match wins, applied to connections opened after the SET. An un-removable local + loopback rule for the bootstrap superuser is force-prepended so a bad ruleset cannot lock you out; it asks for the superuser's password once it has one. An empty value restores the default (SCRAM for every role). Server-global.
 hf_endpoint	(empty)	Hugging Face Hub that hf:// paths read from; empty means the HF_ENDPOINT environment variable, else https://huggingface.co
 hf_max_per_page	0	Debug option to limit number of items returned in list requests
@@ -144,7 +144,7 @@ integer_datetimes	on	Shows whether datetimes are integer based.
 integer_division	on	Whether or not the / operator defaults to integer division, or to floating point division.
 integer_overflow	ERROR	What integer +, - and * and unary minus do when the result does not fit its type: ERROR raises an error, WRAP keeps the low bits of the result (two's complement wraparound).
 IntervalStyle	postgres	Sets the display format for interval values.
-json_geometry_format	wkt	How GEOMETRY values are written to JSON: 'wkt' for Well-Known Text, or 'geojson' for GeoJSON geometry objects. COPY ... TO ... (FORMAT GEOJSON) always writes GeoJSON regardless of this setting.
+json_geometry_format	geojson	How GEOMETRY and GEOGRAPHY values are written to JSON: 'geojson' as GeoJSON geometry objects, or 'wkt' as strings with their Well-Known Text. COPY ... TO ... (FORMAT GEOJSON) always writes GeoJSON.
 json_strict_paths	off	Whether the JSON path functions (->, ->>, json_extract, json_value, ...) reject a malformed document even when the error is outside the part they read
 late_materialization_lookup_max_rows	2048	The maximum amount of rows in the LIMIT/TOP_N/SAMPLE operator for which a scan that can look up rows by their row id is late materialized through a LOOKUP_JOIN. 0 disables the LOOKUP_JOIN: late materialization then joins on the row ids, up to late_materialization_max_rows.
 late_materialization_max_rows	50	The maximum amount of rows in the LIMIT/SAMPLE operator for which we trigger late materialization.
@@ -400,7 +400,7 @@ force_download	off	Forces upfront download of file
 force_download_threshold	0	Forces upfront download of files smaller than the given size in bytes
 fsync_mode	STANDARD	How to synchronize database file changes to stable storage (STANDARD, NONE or FULL). NONE may cause database corruption after an operating system or hardware crash. FULL uses fullfsync on macOS.
 gcs_user_project	(empty)	GCS billing project for Requester Pays
-geometry_always_xy	(empty)	ignore the defined axis order of coordinate reference systems and always treat them as (easting, northing) instead of e.g. (latitude, longitude)
+geometry_minimum_shredding_size	30000	How many corners the shapes of a row group have in all, about, for its GEOMETRY columns to be shredded. Set to -1 to disable shredding entirely.
 hba	(empty)	Host-based authentication ruleset (pg_hba.conf syntax) as a single string: one rule per line, first match wins, applied to connections opened after the SET. An un-removable local + loopback rule for the bootstrap superuser is force-prepended so a bad ruleset cannot lock you out; it asks for the superuser's password once it has one. An empty value restores the default (SCRAM for every role). Server-global.
 hf_endpoint	(empty)	Hugging Face Hub that hf:// paths read from; empty means the HF_ENDPOINT environment variable, else https://huggingface.co
 hf_max_per_page	0	Debug option to limit number of items returned in list requests
@@ -433,7 +433,7 @@ integer_datetimes	on	Shows whether datetimes are integer based.
 integer_division	on	Whether or not the / operator defaults to integer division, or to floating point division.
 integer_overflow	ERROR	What integer +, - and * and unary minus do when the result does not fit its type: ERROR raises an error, WRAP keeps the low bits of the result (two's complement wraparound).
 IntervalStyle	postgres	Sets the display format for interval values.
-json_geometry_format	wkt	How GEOMETRY values are written to JSON: 'wkt' for Well-Known Text, or 'geojson' for GeoJSON geometry objects. COPY ... TO ... (FORMAT GEOJSON) always writes GeoJSON regardless of this setting.
+json_geometry_format	geojson	How GEOMETRY and GEOGRAPHY values are written to JSON: 'geojson' as GeoJSON geometry objects, or 'wkt' as strings with their Well-Known Text. COPY ... TO ... (FORMAT GEOJSON) always writes GeoJSON.
 json_strict_paths	off	Whether the JSON path functions (->, ->>, json_extract, json_value, ...) reject a malformed document even when the error is outside the part they read
 late_materialization_lookup_max_rows	2048	The maximum amount of rows in the LIMIT/TOP_N/SAMPLE operator for which a scan that can look up rows by their row id is late materialized through a LOOKUP_JOIN. 0 disables the LOOKUP_JOIN: late materialization then joins on the row ids, up to late_materialization_max_rows.
 late_materialization_max_rows	50	The maximum amount of rows in the LIMIT/SAMPLE operator for which we trigger late materialization.

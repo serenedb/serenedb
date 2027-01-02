@@ -1,0 +1,48 @@
+# Rows that keep the order of their statement are written by several threads, so
+# the segments of such a table take turns. A search passes segments without a hit
+# on its way back to one that has it, and finds the row there.
+
+control substitution on
+
+statement ok
+SET preserve_insertion_order = true;
+
+statement ok
+SET threads = 2;
+
+statement ok
+CREATE TABLE turns (id BIGINT, name TEXT) WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX turns_name ON turns USING inverted (name);
+
+statement ok
+INSERT INTO turns SELECT i, 'k' || i FROM range(800000) t(i);
+
+statement ok
+SET threads = 1;
+
+loop i 0 80
+
+query
+SELECT id = ${i} * 10000 AS found FROM turns WHERE name = ('k' || ${i} * 10000);
+----
+found
+t
+
+query
+SELECT count(*) AS hits FROM turns WHERE name = ('k' || ${i} * 10000);
+----
+hits
+1
+
+endloop
+
+statement ok
+SET threads = 8;
+
+query
+SELECT count(*) AS hits, sum(id) AS ids FROM turns WHERE name IN ('k5000', 'k255000', 'k505000', 'k755000');
+----
+hits	ids
+4	1520000

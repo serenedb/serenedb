@@ -766,8 +766,8 @@ FROM '${__TEST_DIR__}/cities.geojson'
 ORDER BY id;
 ----
 id	name	geometry
-1	Paris	POINT (2.35 48.86)
-2	Rome	POINT (12.5 41.9)
+1	Paris	POINT(2.35 48.86)
+2	Rome	POINT(12.5 41.9)
 
 # DOCS_TEST_END
 

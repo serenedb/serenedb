@@ -1,0 +1,106 @@
+statement ok
+CREATE TABLE geog_bytes (id INTEGER, g geography);
+
+
+statement ok
+INSERT INTO geog_bytes VALUES
+  (1, 'POINT(0 1)'),
+  (2, 'LINESTRING Z (0 0 1, 1 1 2)'),
+  (3, 'POLYGON M ((0 0 1, 4 0 2, 4 4 3, 0 4 4, 0 0 1))'),
+  (4, 'MULTIPOINT ZM ((1 1 1 1), (2 2 2 2))'),
+  (5, 'GEOMETRYCOLLECTION(POINT(1 1), LINESTRING(0 0, 1 1))'),
+  (6, 'POINT EMPTY'),
+  (7, NULL);
+
+
+query
+SELECT id, pg_typeof(g::bytea::geography) AS type, ST_AsText(g::bytea::geography) AS text, g::bytea::geography = g AS same FROM geog_bytes ORDER BY id;
+----
+id	type	text	same
+1	geography	POINT(0 1)	t
+2	geography	LINESTRING Z (0 0 1,1 1 2)	t
+3	geography	POLYGON M ((0 0 1,4 0 2,4 4 3,0 4 4,0 0 1))	t
+4	geography	MULTIPOINT ZM ((1 1 1 1),(2 2 2 2))	t
+5	geography	GEOMETRYCOLLECTION(POINT(1 1),LINESTRING(0 0,1 1))	t
+6	geography	POINT EMPTY	t
+7	geography	NULL	NULL
+
+
+query
+SELECT count(*) AS same FROM geog_bytes WHERE g::bytea::geography IS NOT DISTINCT FROM ST_GeogFromWKB(g::bytea);
+----
+same
+7
+
+
+query
+SELECT ST_AsText('\x00000000013FF00000000000004000000000000000'::bytea::geography) AS big_endian,
+       ST_AsText('\x0101000020E6100000000000000000F03F0000000000000040'::bytea::geography) AS with_srid,
+       ST_AsText('\x01010000000000000000006940000000000000F03F'::bytea::geography) AS wrapped,
+       typeof('\x0101000000000000000000F03F0000000000000040'::bytea::geography('OGC:CRS84')) AS type;
+----
+big_endian	with_srid	wrapped	type
+POINT(1 2)	POINT(1 2)	POINT(-160 1)	GEOGRAPHY
+
+
+statement error
+SELECT '\x0102'::bytea::geography;
+----
+db error: ERROR: Invalid WKB: Unexpected end at position 1 of 2
+
+
+statement error
+SELECT ('\x0101000000000000000000F03F0000000000000040'::bytea || '\x00'::bytea)::geography;
+----
+db error: ERROR: Invalid WKB: Unexpected trailing data at position 21
+
+
+statement error
+SELECT '\x0101000020110F0000000000000000F03F0000000000000040'::bytea::geography;
+----
+db error: ERROR: Only lon/lat coordinate systems are supported in geography
+
+
+query
+SELECT id, ST_AsText(TRY_CAST(b AS geography)) AS text
+FROM (VALUES (1, '\x0101000000000000000000F03F0000000000000040'::bytea), (2, '\x0102'), (3, NULL), (4, '\x01010000000000000000006940000000000000F03F'),
+             (5, '\x0101000020110F0000000000000000F03F0000000000000040')) v(id, b)
+ORDER BY id;
+----
+id	text
+1	POINT(1 2)
+2	NULL
+3	NULL
+4	POINT(-160 1)
+5	NULL
+
+
+statement ok
+CREATE TABLE geog_stored_bytes AS SELECT id, g::bytea AS b FROM geog_bytes;
+
+
+statement ok
+INSERT INTO geog_bytes SELECT id + 100, b::geography FROM geog_stored_bytes;
+
+
+query
+SELECT count(g) AS known, count(DISTINCT g) AS different FROM geog_bytes;
+----
+known	different
+12	6
+
+
+# The box of a cast row still covers its arcs.
+statement ok
+CREATE TABLE geog_from_bytes AS SELECT ST_AsBinary('LINESTRING(0 45, 90 45)'::geography)::geography AS g;
+
+
+query
+SELECT count(*) AS under FROM geog_from_bytes WHERE g && 'POINT(45 54)';
+----
+under
+1
+
+
+statement ok
+DROP TABLE geog_bytes, geog_stored_bytes, geog_from_bytes;

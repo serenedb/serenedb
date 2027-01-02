@@ -63,6 +63,7 @@
 #include "server/function/search/ts_query_codec.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/optimizer/search/filter_builder.hpp"
+#include "server/optimizer/search/geo_filter_builder.hpp"
 #include "server/optimizer/search/plan_common.hpp"
 #include "server/optimizer/search/scorer_options.hpp"
 #include "server/optimizer/search/ts_dict_plan.hpp"
@@ -88,6 +89,7 @@
 #include "server/planner/operator/join.hpp"
 #include "server/planner/operator/order.hpp"
 #include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/top_n.hpp"
 #include "server/planner/operator/visitor.hpp"
 #include "server/storage/index_form.hpp"
 #include "server/storage/index_terms.hpp"
@@ -316,7 +318,7 @@ std::optional<connector::SearchColumnInfo> TermColumnInfo(
   auto column_info = MakeSearchColumnInfo(term, info, std::move(type),
                                           config.Acquire(context, term));
   if (scan.relation.Stores(col_id)) {
-    column_info.text = col_id;
+    column_info.stored = col_id;
   }
   if (key) {
     column_info.key_field = key->field;
@@ -327,14 +329,14 @@ std::optional<connector::SearchColumnInfo> TermColumnInfo(
 
 std::optional<connector::SearchColumnInfo> ExpressionColumnInfo(
   const search::IndexConfig& config, duckdb::ClientContext& context,
-  const search::FormKey* term, irs::field_id text) {
+  const search::FormKey* term, irs::field_id stored) {
   if (!term) {
     return std::nullopt;
   }
   auto column_info =
     MakeSearchColumnInfo(term->field, config.FindEntry(term->field), term->type,
                          config.Acquire(context, term->field));
-  column_info.text = text;
+  column_info.stored = stored;
   return column_info;
 }
 
@@ -1409,19 +1411,30 @@ bool ClaimSearchConjuncts(
     return row;
   };
   std::vector<std::unique_ptr<duckdb::Expression>> claimed;
-  for (size_t i = 0; i < filters.size();) {
-    if (TryClaimIResearchConjunctImpl(*root_and, filters[i], getter,
-                                      expr_getter, context, &filter_scorers,
-                                      deferred_ptr)) {
-      any_claimed = true;
-      if (!filters[i]->HasParameter()) {
-        claimed.push_back(std::move(filters[i]));
+  const auto claim = [&](bool far_shapes) {
+    for (size_t i = 0; i < filters.size();) {
+      const bool is_far =
+        !connector::FindsNearShapes(*filters[i]).value_or(true);
+      if (is_far == far_shapes && TryClaimIResearchConjunctImpl(
+                                    *root_and, filters[i], getter, expr_getter,
+                                    context, &filter_scorers, deferred_ptr)) {
+        any_claimed = true;
+        if (!filters[i]->HasParameter()) {
+          claimed.push_back(std::move(filters[i]));
+        }
+        std::swap(filters[i], filters.back());
+        filters.pop_back();
+      } else {
+        ++i;
       }
-      std::swap(filters[i], filters.back());
-      filters.pop_back();
-    } else {
-      ++i;
     }
+  };
+  claim(/*far_shapes=*/false);
+  const bool finds_near = absl::c_any_of(claimed, [](const auto& filter) {
+    return connector::FindsNearShapes(*filter).value_or(false);
+  });
+  if (!finds_near || !scan.relation.OnTable()) {
+    claim(/*far_shapes=*/true);
   }
   const bool deferring = !deferred.claim.conjuncts.empty();
   if (deferred.declined_parameter || (deferring && deferred.used_expr_getter)) {
@@ -2038,6 +2051,107 @@ bool TryClaimSearchFilter(
     return ClaimSearchConjuncts(filters, scan.Bind(), getters, context,
                                 keep_column_forms);
   });
+}
+
+namespace {
+
+void ReplaceProjected(std::unique_ptr<duckdb::Expression>& expr,
+                      const duckdb::LogicalProjection& projection) {
+  if (expr->GetExpressionClass() == duckdb::ExpressionClass::BOUND_COLUMN_REF) {
+    const auto& binding =
+      irs::utils::downCast<duckdb::BoundColumnRefExpression>(*expr).Binding();
+    SDB_ASSERT(binding.table_index == projection.table_index);
+    expr = projection.expressions[binding.column_index]->Copy();
+    return;
+  }
+  duckdb::ExpressionIterator::EnumerateChildren(
+    *expr, [&](std::unique_ptr<duckdb::Expression>& child) {
+      ReplaceProjected(child, projection);
+    });
+}
+
+bool TakeKnownDistance(std::unique_ptr<duckdb::Expression>& expr,
+                       const duckdb::Expression& distance,
+                       const duckdb::Expression& known) {
+  if (expr->Equals(distance)) {
+    auto taken = std::make_unique<duckdb::BoundOperatorExpression>(
+      duckdb::ExpressionType::OPERATOR_COALESCE, distance.GetReturnType());
+    taken->SetAlias(expr->GetAlias());
+    taken->GetChildrenMutable().push_back(known.Copy());
+    taken->GetChildrenMutable().push_back(std::move(expr));
+    expr = std::move(taken);
+    return true;
+  }
+  bool has_taken = false;
+  duckdb::ExpressionIterator::EnumerateChildren(
+    *expr, [&](std::unique_ptr<duckdb::Expression>& child) {
+      has_taken |= TakeKnownDistance(child, distance, known);
+    });
+  return has_taken;
+}
+
+bool MayKeepNearest(duckdb::LogicalGet& get,
+                    const connector::ScanBindData& bind) {
+  return !bind.search.nearest && !bind.score.text && !bind.score.vector &&
+         !bind.ts_dict.Active() && !bind.offsets.Active() &&
+         !bind.partitions_to_scan && !get.extra_info.sample_options &&
+         (!get.table_filters.HasFilters() || get.FiltersBeforeLimit());
+}
+
+}  // namespace
+
+void ClaimNearest(duckdb::ClientContext& context, duckdb::LogicalTopN& topn) {
+  const auto& order = topn.orders[0];
+  if (order.type != duckdb::OrderType::ASCENDING ||
+      order.null_order != duckdb::OrderByNullType::NULLS_LAST ||
+      topn.limit == 0) {
+    return;
+  }
+  auto distance = order.expression->Copy();
+  duckdb::LogicalOperator* above = &topn;
+  auto* op = topn.children[0].get();
+  while (op->type == duckdb::LogicalOperatorType::LOGICAL_PROJECTION) {
+    ReplaceProjected(distance,
+                     irs::utils::downCast<duckdb::LogicalProjection>(*op));
+    above = op;
+    op = op->children[0].get();
+  }
+  auto* bind = SearchBindOf(*op);
+  if (!bind) {
+    return;
+  }
+  auto& get = irs::utils::downCast<duckdb::LogicalGet>(*op);
+  if (!MayKeepNearest(get, *bind)) {
+    return;
+  }
+  PlannedScan scan{get};
+  WithSearchGetters(scan, context, [&](const SearchGetters& getters) {
+    bind->search.nearest =
+      connector::MakeNearest(*distance, topn.limit + topn.offset,
+                             /*keeps_ties=*/topn.orders.size() != 1,
+                             getters.getter, context, getters.expr_getter);
+    return bind->search.nearest != nullptr;
+  });
+  if (!bind->search.nearest) {
+    return;
+  }
+  if (above == &topn && !topn.HasProjectionMap()) {
+    for (duckdb::idx_t column = 0; column != get.GetColumnBindings().size();
+         ++column) {
+      topn.projection_map.emplace_back(column);
+    }
+  }
+  const duckdb::BoundColumnRefExpression known{
+    duckdb::Identifier{connector::kDistanceName},
+    duckdb::LogicalType::DOUBLE,
+    {get.table_index,
+     duckdb::ProjectionIndex{scan.Ensure(connector::kInvertedIndexDistanceId,
+                                         duckdb::LogicalType::DOUBLE,
+                                         connector::kDistanceName)}}};
+  duckdb::LogicalOperatorVisitor::EnumerateExpressions(
+    *above, [&](std::unique_ptr<duckdb::Expression>* expr) {
+      TakeKnownDistance(*expr, *distance, known);
+    });
 }
 
 void IResearchPushdownComplexFilter(

@@ -3,26 +3,28 @@
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TABLE geo_data (id INTEGER PRIMARY KEY, geo JSON);
+CREATE TABLE geo_data (
+    id INTEGER PRIMARY KEY,
+    doc JSON,
+    place GEOGRAPHY GENERATED ALWAYS AS (TRY_CAST(doc AS GEOGRAPHY)) STORED
+);
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY geojson_shape AS encode_geojson();
+CREATE INDEX ON geo_data (place);
 
 statement ok
-CREATE INDEX geo_idx ON geo_data USING inverted (id, geo geojson_shape);
-
-statement ok
-INSERT INTO geo_data VALUES
+INSERT INTO geo_data (id, doc) VALUES
     (1, '{"type":"Point","coordinates":[37.615895,55.703900]}'),
     (2, '{"type":"Point","coordinates":[37.616297,55.704831]}'),
     (3, '{"type":"Point","coordinates":[37.617053,55.704610]}'),
     (4, '{"type":"Point","coordinates":[37.559509,55.715895]}'),
     (5, '{"type":"Point","coordinates":[37.701645,55.832144]}'),
-    (6, '{"type":"Polygon","coordinates":[[[37.614323,55.705898],[37.615825,55.705898],[37.615825,55.706520],[37.614323,55.706520],[37.614323,55.705898]]]}');
+    (6, '{"type":"Polygon","coordinates":[[[37.614323,55.705898],[37.615825,55.705898],[37.615825,55.706520],[37.614323,55.706520],[37.614323,55.705898]]]}'),
+    (7, '{"type":"Point","coordinates":"unknown"}');
 
 query
-SELECT id FROM geo_idx
-WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.610,55.700],[37.620,55.700],[37.620,55.710],[37.610,55.710],[37.610,55.700]]]}')
+SELECT id FROM geo_data
+WHERE ST_Intersects(place, '{"type":"Polygon","coordinates":[[[37.610,55.700],[37.620,55.700],[37.620,55.710],[37.610,55.710],[37.610,55.700]]]}')
 ORDER BY id;
 ----
 id
@@ -36,8 +38,8 @@ id
 # DOCS_TEST_BODY
 
 query
-SELECT id FROM geo_idx
-WHERE ST_Intersects(geo, '{"type":"Point","coordinates":[37.615,55.706]}')
+SELECT id FROM geo_data
+WHERE ST_Intersects(place, 'POINT(37.615 55.706)')
 ORDER BY id;
 ----
 id
@@ -48,8 +50,8 @@ id
 # DOCS_TEST_BODY
 
 query
-SELECT id FROM geo_idx
-WHERE ST_Contains('{"type":"Polygon","coordinates":[[[37.610,55.700],[37.620,55.700],[37.620,55.710],[37.610,55.710],[37.610,55.700]]]}', geo)
+SELECT id FROM geo_data
+WHERE ST_Covers('POLYGON((37.610 55.700, 37.620 55.700, 37.620 55.710, 37.610 55.710, 37.610 55.700))', place)
 ORDER BY id;
 ----
 id
@@ -63,8 +65,8 @@ id
 # DOCS_TEST_BODY
 
 query
-SELECT id FROM geo_idx
-WHERE ST_Contains(geo, '{"type":"Point","coordinates":[37.615,55.706]}')
+SELECT id FROM geo_data
+WHERE ST_Covers(place, 'POINT(37.615 55.706)')
 ORDER BY id;
 ----
 id
@@ -75,47 +77,61 @@ id
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TABLE geo_shapes (id INTEGER PRIMARY KEY, geo GEOMETRY('OGC:CRS84'));
+CREATE TABLE shapes (id INTEGER PRIMARY KEY, geo GEOGRAPHY);
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY geojson_s2 AS encode_geojson(coding := 's2point');
+CREATE INDEX ON shapes (geo);
 
 statement ok
-CREATE INDEX geo_shapes_idx ON geo_shapes USING inverted (id, geo geojson_s2);
-
-statement ok
-INSERT INTO geo_shapes VALUES
-    (1, 'POINT(37.615895 55.703900)'::GEOMETRY('OGC:CRS84')),
-    (2, 'POINT(37.616297 55.704831)'::GEOMETRY('OGC:CRS84')),
-    (3, 'POINT(37.617053 55.704610)'::GEOMETRY('OGC:CRS84')),
-    (4, 'POINT(37.559509 55.715895)'::GEOMETRY('OGC:CRS84')),
-    (6, 'POLYGON((37.614323 55.705898, 37.615825 55.705898, 37.615825 55.706520, 37.614323 55.706520, 37.614323 55.705898))'::GEOMETRY('OGC:CRS84'));
+INSERT INTO shapes VALUES
+    (1, 'POINT(37.615895 55.703900)'),
+    (2, 'POINT(37.616297 55.704831)'),
+    (3, 'POINT(37.617053 55.704610)'),
+    (4, 'POINT(37.559509 55.715895)'),
+    (6, 'POLYGON((37.614323 55.705898, 37.615825 55.705898, 37.615825 55.706520, 37.614323 55.706520, 37.614323 55.705898))');
 
 query
-SELECT id FROM geo_shapes_idx
-WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.610,55.700],[37.620,55.700],[37.620,55.710],[37.610,55.710],[37.610,55.700]]]}')
+SELECT id FROM shapes
+WHERE ST_DWithin(geo, 'POINT(37.616 55.704)', 100)
 ORDER BY id;
 ----
 id
 1
 2
 3
-6
 
 # DOCS_TEST: example_006
 
 # DOCS_TEST_BODY
 
+statement ok
+CREATE TABLE plan (id INTEGER PRIMARY KEY, geo GEOMETRY(Point, 4326));
+
+statement ok
+CREATE INDEX ON plan (geo);
+
+statement ok
+INSERT INTO plan VALUES
+    (1, 'SRID=4326;POINT(37.615895 55.703900)'),
+    (2, 'SRID=4326;POINT(37.616297 55.704831)'),
+    (4, 'SRID=4326;POINT(37.559509 55.715895)');
+
 query
-SELECT id FROM geo_shapes_idx
-WHERE ST_Distance_Centroid(geo, 'POINT(37.616 55.704)'::GEOMETRY('OGC:CRS84')) < 500.0
+SELECT id FROM plan
+WHERE ST_Within(geo, ST_MakeEnvelope(37.610, 55.704, 37.620, 55.710, 4326))
+ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM plan
+WHERE ST_DWithin(geo::GEOGRAPHY, 'POINT(37.616 55.704)', 1000)
 ORDER BY id;
 ----
 id
 1
 2
-3
-6
 
 # DOCS_TEST: example_007
 
@@ -125,11 +141,11 @@ statement ok
 CREATE TABLE places (id INTEGER PRIMARY KEY, loc JSON);
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY geopoint_dict AS
-    encode_geopoint('lat', 'lng');
-
-statement ok
-CREATE INDEX places_idx ON places USING inverted (id, loc geopoint_dict);
+CREATE INDEX ON places USING inverted (
+    id,
+    (ST_Point((loc->>'lng')::FLOAT8, (loc->>'lat')::FLOAT8)::GEOGRAPHY) geo,
+    (ST_Point((loc->>'lng')::FLOAT8, (loc->>'lat')::FLOAT8)::GEOGRAPHY) included()
+);
 
 statement ok
 INSERT INTO places VALUES
@@ -139,15 +155,36 @@ INSERT INTO places VALUES
     (4, '{"lat":55.715895,"lng":37.559509}');
 
 query
-SELECT id
-FROM places_idx
-WHERE ST_Intersects(
-        loc,
-        '{"type":"Polygon","coordinates":[[[37.610,55.700],[37.620,55.700],[37.620,55.710],[37.610,55.710],[37.610,55.700]]]}'
-     )
+SELECT id FROM places
+WHERE ST_DWithin(ST_Point((loc->>'lng')::FLOAT8, (loc->>'lat')::FLOAT8)::GEOGRAPHY, 'POINT(37.616 55.704)', 100)
 ORDER BY id;
 ----
 id
 1
 2
 3
+
+# DOCS_TEST: example_008
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, round(geo <-> 'POINT(37.616 55.704)'::GEOGRAPHY) AS metres
+FROM shapes
+ORDER BY geo <-> 'POINT(37.616 55.704)'
+LIMIT 3;
+----
+id	metres
+1	13
+2	94
+3	95
+
+# DOCS_TEST: example_009
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE rivers (id INTEGER PRIMARY KEY, course GEOGRAPHY);
+
+statement ok
+CREATE INDEX ON rivers USING inverted (id, course geo (max_cells = 32));

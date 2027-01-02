@@ -53,10 +53,8 @@ class KnnVectorQuery;
 class ExactVectorQuery;
 class RangeVectorQuery;
 class BooleanQuery;
-struct EmptyQueryBuilder;
-
-template<typename Parser, typename Acceptor>
 class GeoQuery;
+struct EmptyQueryBuilder;
 
 namespace detail {
 

@@ -9,6 +9,7 @@ target_sources(
         index/options.cpp
         index/rows.cpp
         index/view_fast_path.cpp
+        operator/spatial_join.cpp
         relation/plan.cpp
         relation/sequence_scan.cpp
 )

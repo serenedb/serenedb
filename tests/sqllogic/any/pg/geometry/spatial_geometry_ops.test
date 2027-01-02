@@ -266,23 +266,11 @@ FROM (SELECT ST_RemoveRepeatedPoints('MULTIPOINT((3 1),(1 5),(1 2))'::geometry) 
 points	n
 MULTIPOINT 3 1 1 5 1 2	3
 
-onlyif postgres
 query
 SELECT count(*) FILTER (WHERE x = 'NaN') AS nan, count(*) FILTER (WHERE x <> 'NaN') AS others, count(DISTINCT concat(x, ' ', y)) FILTER (WHERE x <> 'NaN') AS different
 FROM (SELECT ST_X(d.geom) AS x, ST_Y(d.geom) AS y FROM ST_Dump((
   SELECT ST_RemoveRepeatedPoints(('MULTIPOINT(' || string_agg('(' || CASE WHEN i % 3 = 0 THEN 'NaN' ELSE (i % 7)::text END || ' ' || i % 5 || ')', ',' ORDER BY i) || ')')::geometry)
   FROM generate_series(1, 2000) s(i))) d) p;
-----
-nan	others	different
-666	35	35
-
-
-skipif postgres
-query
-SELECT count(*) FILTER (WHERE x = 'NaN') AS nan, count(*) FILTER (WHERE x <> 'NaN') AS others, count(DISTINCT concat(x, ' ', y)) FILTER (WHERE x <> 'NaN') AS different
-FROM (SELECT ST_X(d.geom) AS x, ST_Y(d.geom) AS y FROM unnest(ST_Dump((
-  SELECT ST_RemoveRepeatedPoints(('MULTIPOINT(' || string_agg('(' || CASE WHEN i % 3 = 0 THEN 'NaN' ELSE (i % 7)::text END || ' ' || i % 5 || ')', ',' ORDER BY i) || ')')::geometry)
-  FROM generate_series(1, 2000) s(i)))) AS d) p;
 ----
 nan	others	different
 666	35	35

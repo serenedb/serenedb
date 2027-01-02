@@ -39,8 +39,7 @@
 
 namespace sdb::remote {
 
-using IcebergProperties =
-  irs::containers::FlatHashMap<std::string, std::string>;
+using duckdb::IcebergProperties;
 
 inline constexpr const char* kIcebergComment = "comment";
 inline constexpr const char* kIcebergLocation = "location";

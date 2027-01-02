@@ -10,13 +10,13 @@ WITH wards AS (
                       ELSE ST_MakeEnvelope(2, 0, 6, 4) END AS vision
     FROM range(131073) AS replay(tick)
 )
-SELECT ST_Area(ST_Union_Agg(vision) FILTER (WHERE tick IN (0, 131072))) AS revealed,
-       ST_Area(ST_Intersection_Agg(vision) FILTER (WHERE tick IN (0, 131072))) AS doubled,
-       ST_AsText(ST_Union_Agg(ST_Point(3, 4))) AS sentry
+SELECT ST_Area(ST_Union(vision) FILTER (WHERE tick IN (0, 131072))) AS revealed,
+       ST_Area(ST_Intersection(vision) FILTER (WHERE tick IN (0, 131072))) AS doubled,
+       ST_AsText(ST_Union(ST_Point(3, 4))) AS sentry
 FROM wards;
 ----
 revealed	doubled	sentry
-24	8	POINT (3 4)
+24	8	POINT(3 4)
 
 query
 SELECT ST_NumGeometries(ST_Boundary(
@@ -27,7 +27,7 @@ SELECT ST_NumGeometries(ST_Boundary(
        ST_AsText(ST_Difference('MULTIPOINT (0 0,3 4)'::GEOMETRY, ST_Point(0, 0))) AS hidden;
 ----
 borders	afk	camp	hidden
-3	POINT (3 4)	POINT (3 4)	POINT (3 4)
+3	POINT(3 4)	POINT(3 4)	POINT(3 4)
 
 query
 SELECT hero, ST_Distance(route::GEOMETRY, patrol::GEOMETRY) AS closest,
@@ -36,7 +36,7 @@ FROM (VALUES ('Pudge', 'LINESTRING (0 0,0 0)', 'LINESTRING (3 4,3 4)'),
              ('Chinchopa', 'LINESTRING (1 0,1 0)', 'LINESTRING (0 0,2 0)'),
              ('Riki', 'LINESTRING (1 0,3 0)', 'LINESTRING (0 0,2 0)'),
              ('Rubick', 'LINESTRING (0 0,3 0)', 'LINESTRING (1 0,2 0)'),
-             ('Invoker', 'LINESTRING (3 4)', 'LINESTRING (0 0,0 4)')) t(hero, route, patrol)
+             ('Invoker', 'LINESTRING (3 4,3 4)', 'LINESTRING (0 0,0 4)')) t(hero, route, patrol)
 ORDER BY hero;
 ----
 hero	closest	reversed

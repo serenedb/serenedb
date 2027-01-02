@@ -74,6 +74,7 @@ static LogicalOperatorRepeatability ClassifyOperatorType(
     case LogicalOperatorType::LOGICAL_CTE_REF:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
+    case LogicalOperatorType::LOGICAL_SPATIAL_JOIN:
     case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_UNION:

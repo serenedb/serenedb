@@ -58,6 +58,7 @@
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/settings/settings.hpp"
+#include "server/storage/index_terms.hpp"
 #include "server/storage/inet_terms.hpp"
 #include "server/storage/store.hpp"
 #include "server/storage/writes.hpp"
@@ -104,10 +105,8 @@ KeyTerms KeyTermsOf(const ScanBindData& bind, KeyKinds kinds) {
     const auto& type = spec.types.front();
     const auto term = config.TermField(spec.key.columns.front());
     const auto* entry = config.LookupField(term).entry;
-    if (entry && entry->IsTermDict() && !entry->HasJsonLeafFields() &&
-        (!entry->HasTextDictionary() || entry->is_keyword) &&
-        type.id() != duckdb::LogicalTypeId::LIST &&
-        type.id() != duckdb::LogicalTypeId::ARRAY) {
+    if (entry && entry->IsTermDict() && !entry->HasTextDictionary() &&
+        !irs::IsList(term_dict::LayoutOf(type, /*json_leaves=*/false))) {
       auto& fields =
         irs::pg::IsInetOrCidr(type) ? terms.inet_fields : terms.fields;
       fields.insert(term);
@@ -516,9 +515,9 @@ bool ScanBindData::Equals(const duckdb::FunctionData& other) const {
 bool ScanBindData::HasPushdowns() const noexcept {
   return search.filter || search.index_only || !search.duals.empty() ||
          !search.deferred.empty() || !search.filter_scorers.empty() ||
-         !search.row_filters.empty() || score.text || score.vector ||
-         score.HasTopK() || score.top_offset_expr || score.top_offset != 0 ||
-         score.top_n_consumed || score.order ||
+         !search.row_filters.empty() || search.nearest || score.text ||
+         score.vector || score.HasTopK() || score.top_offset_expr ||
+         score.top_offset != 0 || score.top_n_consumed || score.order ||
          score.static_floor != std::numeric_limits<float>::lowest() ||
          offsets.Active() || ts_dict.Active() || plan_cache.deferred;
 }

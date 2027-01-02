@@ -1,0 +1,87 @@
+# Hulls, smallest circles, envelopes and inscribed circles hold what they are for:
+# for outlines of thousands of corners, for corners a rounding apart, and for
+# shapes that are thinner than the numbers of their place can tell.
+
+statement ok
+SELECT setseed(0.1);
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE clouds AS
+SELECT cloud, ST_Collect(list(ST_MakePoint(x, y, i) ORDER BY i)) AS points
+FROM (SELECT cloud, i, CASE cloud % 4 WHEN 0 THEN random() * 100 WHEN 1 THEN 5e6 + cos(i * 2.39996) * sqrt(i) WHEN 2 THEN floor(random() * 9) ELSE cos(i * 0.01) * 1000 END AS x,
+             CASE cloud % 4 WHEN 0 THEN random() * 1 WHEN 1 THEN 4e6 + sin(i * 2.39996) * sqrt(i) WHEN 2 THEN floor(random() * 9) ELSE sin(i * 0.01) * 700 END AS y
+      FROM range(40) c(cloud), range(700) p(i))
+GROUP BY cloud;
+
+query
+SELECT count(*) AS clouds, bool_and(ST_Covers(hull, points)) AS hold_all, bool_and(ST_IsValid(hull)) AS valid, bool_and(ST_Equals(hull, ST_ConvexHull(hull))) AS stay, bool_and(ST_NPoints(hull) <= 701) AS small
+FROM (SELECT points, ST_ConvexHull(points) AS hull FROM clouds);
+----
+clouds	hold_all	valid	stay	small
+40	t	t	t	t
+
+query
+SELECT ST_AsText(ST_ConvexHull(ST_Collect(list(ST_MakePoint(i % 7 * 1.0, i % 5 * 1.0, i) ORDER BY i)))) AS first_height_of_a_corner FROM range(200) t(i);
+----
+first_height_of_a_corner
+POLYGON Z ((0 0 0,0 4 14,6 4 34,6 0 20,0 0 0))
+
+query
+SELECT bool_and((SELECT max(ST_Distance(center, p.geom)) FROM (SELECT (ST_DumpPoints(points)).geom) p) <= radius * (1 + 1e-12)) AS hold_all,
+       bool_and((SELECT count(*) FILTER (WHERE ST_Distance(center, p.geom) >= radius * (1 - 1e-9)) FROM (SELECT (ST_DumpPoints(points)).geom) p) >= 2) AS touch
+FROM (SELECT points, (ST_MinimumBoundingRadius(points)).center AS center, (ST_MinimumBoundingRadius(points)).radius AS radius FROM clouds);
+----
+hold_all	touch
+t	t
+
+query
+SELECT abs((ST_MinimumBoundingRadius(ST_Buffer('POINT(3 4)'::GEOMETRY, 2, 2500))).radius - 2) < 1e-12 AS of_a_round_outline;
+----
+of_a_round_outline
+t
+
+# --- Envelopes of corners that lie a rounding apart ---
+
+query
+SELECT round(ST_Area(ST_OrientedEnvelope('MULTIPOINT(0 0, 10 0, 10 1e-15, 5 7)'::GEOMETRY)), 9) AS area;
+----
+area
+70
+
+statement ok
+CREATE TABLE close_corners AS
+SELECT i, ST_Collect(list(ST_Point(x, y)) || list(ST_Point(x + power(10, -6 - i % 10) * (random() - 0.5), y + power(10, -6 - i % 10) * (random() - 0.5)))) AS points
+FROM (SELECT i, random() * 10 AS x, random() * 10 AS y FROM range(1000) a(i), range(5) b(j)) GROUP BY i;
+
+query
+SELECT count(*) FILTER (WHERE left_out > 1e-12) AS leave_corners_out
+FROM (SELECT (SELECT max(ST_Distance(envelope, p.geom)) FROM (SELECT (ST_DumpPoints(points)).geom) p) AS left_out FROM (SELECT points, ST_OrientedEnvelope(points) AS envelope FROM close_corners));
+----
+leave_corners_out
+0
+
+# --- Thin shapes far from the origin ---
+
+query
+SELECT (ST_MaximumInscribedCircle('POLYGON((1000000 0, 1000000.0000000005 0, 1000000.0000000005 1e-12, 1000000 1e-12, 1000000 0))'::GEOMETRY)).radius <= 1e-12 AS inscribed,
+       (ST_LargestEmptyCircle('MULTIPOINT(1000000 0, 1000000.0000000005 0, 1000000.0000000005 1e-12, 1000000 1e-12)'::GEOMETRY)).radius < 1e-9 AS empty,
+       ST_DFullyWithin('POLYGON((1000000 0, 1000000.0000000005 0, 1000000.0000000005 1e-12, 1000000 1e-12, 1000000 0))'::GEOMETRY, 'POINT(1000000 0)'::GEOMETRY, 1) AS within;
+----
+inscribed	empty	within
+t	t	t
+
+# --- Distances between places on edges ---
+
+query error
+SELECT ST_HausdorffDistance('LINESTRING(0 0, 10 0)'::GEOMETRY, 'LINESTRING(0 1, 10 1)'::GEOMETRY, 1e-10);
+----
+db error: ERROR: ST_HausdorffDistance takes no fraction below 1e-06, not even 1e-10
+
+
+query error
+SELECT ST_FrechetDistance('LINESTRING(0 0, 10 0)'::GEOMETRY, 'LINESTRING(0 1, 10 1)'::GEOMETRY, 0.0001);
+----
+db error: ERROR: ST_FrechetDistance takes no fraction below 0.001, not even 0.0001

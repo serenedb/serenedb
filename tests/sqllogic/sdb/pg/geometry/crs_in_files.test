@@ -1,0 +1,104 @@
+control substitution on
+
+# How a file names the coordinate system of a column: a GeoParquet description
+# without one and Parquet's own type without one stand for longitudes and
+# latitudes, null and srid:0 for a system nobody knows.
+
+statement ok
+CREATE TABLE cif_shapes (unknown geometry, wgs geometry(Point, 4326), ogc geometry('OGC:CRS84'), mercator geometry(Point, 3857), globe geography);
+
+
+statement ok
+INSERT INTO cif_shapes VALUES ('POINT(500000 4649776)', 'POINT(1 2)', 'POINT(1 2)', 'POINT(111319 222684)', 'POINT(1 2)');
+
+
+foreach version V1 V2 BOTH NONE
+
+
+statement ok
+COPY cif_shapes TO '${__TEST_DIR__}/cif_${version}.parquet' (GEOPARQUET_VERSION '${version}');
+
+
+query
+SELECT typeof(unknown) AS unknown, ST_SRID(unknown) AS srid, typeof(wgs) AS wgs, typeof(ogc) AS ogc, typeof(mercator) AS mercator, typeof(globe) AS globe FROM '${__TEST_DIR__}/cif_${version}.parquet';
+----
+unknown	srid	wgs	ogc	mercator	globe
+GEOMETRY	0	GEOMETRY('EPSG:4326')	GEOMETRY('OGC:CRS84')	GEOMETRY('EPSG:3857')	GEOGRAPHY
+
+
+endloop
+
+
+query
+SELECT name, left(logical_type, 40) AS type FROM parquet_schema('${__TEST_DIR__}/cif_V2.parquet') WHERE name IN ('unknown', 'globe') ORDER BY name;
+----
+name	type
+globe	GeographyType(crs=<null>, algorithm=SPHE
+unknown	GeometryType(crs=srid:0)
+
+
+query
+SELECT column_name, left((geo->'columns'->column_name->'crs')::text, 9) AS crs FROM (SELECT convert_from(value, 'UTF8')::jsonb AS geo FROM parquet_kv_metadata('${__TEST_DIR__}/cif_V1.parquet') WHERE key = 'geo'::bytea), (VALUES ('unknown'), ('ogc'), ('mercator'), ('globe')) c(column_name) ORDER BY column_name;
+----
+column_name	crs
+globe	NULL
+mercator	{"$schema
+ogc	NULL
+unknown	null
+
+
+# The same as other programs write it: without a system, with srid:3857, and
+# with the key of a definition in the file.
+
+statement ok
+COPY (SELECT decode('UEFSMRUAFTIVLCwVAhUAFQYVBgAAGRgVAAAAAQEAEQEk8D8AAAAAAAAAQBUCGSw1ABgNZHVja2RiX3NjaGVtYRUCABUMJQAYAWdsDCIAAAAWAhkcGRwmABwVDBkVABkYAWcVAhYCFlQWTiYIPDYAABkcFQAVABUCAEwcFwAAAAAAAPA/FwAAAAAAAPA/FwAAAAAAAABAFwAAAAAAAABAABkVAgAAABZUFgImCBZOACgoRHVja0RCIHZlcnNpb24gdjIuMC4xIChidWlsZCA4ZDc4MTE0ZTkwKRkcHAAAALQAAABQQVIx', 'base64')) TO '${__TEST_DIR__}/cif_native_none.parquet' (FORMAT BLOB);
+
+
+statement ok
+COPY (SELECT decode('UEFSMRUAFTIVRCwVAhUAFQYVBgAAKLUv/SAZyQAAFQAAAAEBAAAAAAAAAAAA8D8AAAAAAAAAQBUCGSw1ABgNZHVja2RiX3NjaGVtYRUCABUMJQAYAWdsDCIYCXNyaWQ6Mzg1NwAAABYCGRwZHCYAHBUMGRUAGRgBZxUMFgIWVBZmJgg8NgAAGRwVABUAFQIATBwXAAAAAAAA8D8XAAAAAAAA8D8XAAAAAAAAAEAXAAAAAAAAAEAAGRUCAAAAFlQWAiYIFmYAKE9TZXJlbmVEQiB2ZXJzaW9uIDI2LjEyLjAgKGJ1aWxkIDJiYWFjYmFmY2ZmNmRhMDUwNTJiMzU4ZGQ5OTViZjA0MTE3YmUzNDctZGlydHkpGRwcAAAA5gAAAFBBUjE=', 'base64')) TO '${__TEST_DIR__}/cif_native_srid.parquet' (FORMAT BLOB);
+
+
+statement ok
+COPY (SELECT decode('UEFSMRUAFTIVRCwVAhUAFQYVBgAAKLUv/SAZyQAAFQAAAAEBAAAAAAAAAAAA8D8AAAAAAAAAQBUCGSw1ABgNZHVja2RiX3NjaGVtYRUCABUMJQAYAWdsDCIYD3Byb2pqc29uOm15X2NycwAAABYCGRwZHCYAHBUMGRUAGRgBZxUMFgIWVBZmJgg8NgAAGRwVABUAFQIATBwXAAAAAAAA8D8XAAAAAAAA8D8XAAAAAAAAAEAXAAAAAAAAAEAAGRUCAAAAFlQWAiYIFmYAGRwYBm15X2NycxhdeyJ0eXBlIjoiUHJvamVjdGVkQ1JTIiwibmFtZSI6IkVUUlM4OSAvIFVUTSB6b25lIDMzTiIsImlkIjp7ImF1dGhvcml0eSI6IkVQU0ciLCJjb2RlIjoyNTgzM319ABhPU2VyZW5lREIgdmVyc2lvbiAyNi4xMi4wIChidWlsZCAyYmFhY2JhZmNmZjZkYTA1MDUyYjM1OGRkOTk1YmYwNDExN2JlMzQ3LWRpcnR5KRkcHAAAAFYBAABQQVIx', 'base64')) TO '${__TEST_DIR__}/cif_native_key.parquet' (FORMAT BLOB);
+
+
+query
+SELECT 'none' AS named, typeof(g) AS type, ST_AsText(g) AS shape FROM '${__TEST_DIR__}/cif_native_none.parquet' UNION ALL SELECT 'srid', typeof(g), ST_AsText(g) FROM '${__TEST_DIR__}/cif_native_srid.parquet' UNION ALL SELECT 'key', typeof(g), ST_AsText(g) FROM '${__TEST_DIR__}/cif_native_key.parquet' ORDER BY named;
+----
+named	type	shape
+key	GEOMETRY('EPSG:25833')	POINT(1 2)
+none	GEOMETRY('OGC:CRS84')	POINT(1 2)
+srid	GEOMETRY('EPSG:3857')	POINT(1 2)
+
+
+# Arrow names it by a code, by a number, and by one that no registry has.
+
+statement ok
+COPY (SELECT ST_AsBinary('POINT(1 2)'::geometry) AS code, ST_AsBinary('POINT(1 2)'::geometry) AS number, ST_AsBinary('POINT(1 2)'::geometry) AS other_epsg, ST_AsBinary('POINT(1 2)'::geometry) AS other_esri) TO '${__TEST_DIR__}/cif_codes.arrows'
+(FORMAT ARROWS, FIELD_METADATA {
+  'code': {'ARROW:extension:name': 'geoarrow.wkb', 'ARROW:extension:metadata': '{"crs":"EPSG:3857","crs_type":"authority_code"}'},
+  'number': {'ARROW:extension:name': 'geoarrow.wkb', 'ARROW:extension:metadata': '{"crs":"3857","crs_type":"srid"}'},
+  'other_epsg': {'ARROW:extension:name': 'geoarrow.wkb', 'ARROW:extension:metadata': '{"crs":"EPSG:999999","crs_type":"authority_code"}'},
+  'other_esri': {'ARROW:extension:name': 'geoarrow.wkb', 'ARROW:extension:metadata': '{"crs":"ESRI:999999","crs_type":"authority_code"}'}});
+
+
+query
+SELECT typeof(code) AS code, typeof(number) AS number, typeof(other_epsg) AS other_epsg, typeof(other_esri) AS other_esri, ST_AsText(code) AS shape FROM read_arrow('${__TEST_DIR__}/cif_codes.arrows');
+----
+code	number	other_epsg	other_esri	shape
+GEOMETRY('EPSG:3857')	GEOMETRY('EPSG:3857')	GEOMETRY('EPSG:999999')	GEOMETRY('ESRI:999999')	POINT(1 2)
+
+
+statement ok
+COPY (SELECT '\x010100000000000000'::bytea AS cut) TO '${__TEST_DIR__}/cif_cut.arrows' (FORMAT ARROWS, FIELD_METADATA {'cut': {'ARROW:extension:name': 'geoarrow.wkb', 'ARROW:extension:metadata': '{}'}});
+
+
+statement error
+SELECT cut FROM read_arrow('${__TEST_DIR__}/cif_cut.arrows');
+----
+db error: ERROR: Invalid WKB: Unexpected end at position 5 of 9
+
+
+
+statement ok
+DROP TABLE cif_shapes;

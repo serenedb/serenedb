@@ -4,7 +4,7 @@ query
 SELECT ST_AsText(ST_GeomFromWKB('\x0101000000000000000000f03f0000000000000040'::BLOB)) AS geom;
 ----
 geom
-POINT (1 2)
+POINT(1 2)
 
 # DOCS_TEST: st_aswkb
 # DOCS_TEST_BODY
@@ -20,7 +20,7 @@ query
 SELECT ST_AsText('POINT(1 2)'::GEOMETRY) AS wkt;
 ----
 wkt
-POINT (1 2)
+POINT(1 2)
 
 # DOCS_TEST: st_intersects_extent
 # DOCS_TEST_BODY
@@ -52,7 +52,7 @@ query
 SELECT ST_AsText(ST_Point(1, 2)) AS geom;
 ----
 geom
-POINT (1 2)
+POINT(1 2)
 
 # DOCS_TEST: st_makeline
 # DOCS_TEST_BODY
@@ -60,7 +60,7 @@ query
 SELECT ST_AsText(ST_MakeLine('POINT(0 0)'::GEOMETRY, 'POINT(2 2)'::GEOMETRY)) AS geom;
 ----
 geom
-LINESTRING (0 0, 2 2)
+LINESTRING(0 0,2 2)
 
 # DOCS_TEST: st_makepolygon
 # DOCS_TEST_BODY
@@ -68,7 +68,7 @@ query
 SELECT ST_AsText(ST_MakePolygon('LINESTRING(0 0,4 0,4 4,0 0)'::GEOMETRY)) AS geom;
 ----
 geom
-POLYGON ((0 0, 4 0, 4 4, 0 0))
+POLYGON((0 0,4 0,4 4,0 0))
 
 # DOCS_TEST: st_makeenvelope
 # DOCS_TEST_BODY
@@ -76,7 +76,7 @@ query
 SELECT ST_AsText(ST_MakeEnvelope(0, 0, 2, 1)) AS geom;
 ----
 geom
-POLYGON ((0 0, 0 1, 2 1, 2 0, 0 0))
+POLYGON((0 0,0 1,2 1,2 0,0 0))
 
 # DOCS_TEST: st_collect
 # DOCS_TEST_BODY
@@ -84,7 +84,7 @@ query
 SELECT ST_AsText(ST_Collect(ARRAY['POINT(0 0)'::GEOMETRY, 'POINT(1 1)'::GEOMETRY])) AS geom;
 ----
 geom
-MULTIPOINT (0 0, 1 1)
+MULTIPOINT((0 0),(1 1))
 
 # DOCS_TEST: st_points
 # DOCS_TEST_BODY
@@ -92,7 +92,7 @@ query
 SELECT ST_AsText(ST_Points('LINESTRING(0 0,1 1)'::GEOMETRY)) AS geom;
 ----
 geom
-MULTIPOINT (0 0, 1 1)
+MULTIPOINT((0 0),(1 1))
 
 # DOCS_TEST: st_multi
 # DOCS_TEST_BODY
@@ -100,7 +100,7 @@ query
 SELECT ST_AsText(ST_Multi('POINT(1 2)'::GEOMETRY)) AS geom;
 ----
 geom
-MULTIPOINT (1 2)
+MULTIPOINT((1 2))
 
 # DOCS_TEST: st_geomfromtext
 # DOCS_TEST_BODY
@@ -108,23 +108,17 @@ query
 SELECT ST_AsText(ST_GeomFromText('POINT(1 2)')) AS geom;
 ----
 geom
-POINT (1 2)
+POINT(1 2)
 
-# DOCS_TEST: st_geomfromtext_ignore_invalid
+# DOCS_TEST: st_geomfromtext_try
 # DOCS_TEST_BODY
 query
-SELECT ST_GeomFromText('POINT(1', ignore_invalid := true) IS NULL AS skipped;
+SELECT TRY(ST_GeomFromText('POINT(1')) IS NULL AS skipped;
 ----
 skipped
 t
 
 # DOCS_TEST_END
-
-query
-SELECT ST_GeomFromText('POINT(1', true) IS NULL AS skipped, ST_AsText(ST_GeomFromText('POINT(1 2)', false)) AS geom;
-----
-skipped	geom
-t	POINT (1 2)
 
 # DOCS_TEST: st_geomfromgeojson
 # DOCS_TEST_BODY
@@ -132,7 +126,23 @@ query
 SELECT ST_AsText(ST_GeomFromGeoJSON('{"type":"Point","coordinates":[1,2]}')) AS geom;
 ----
 geom
-POINT (1 2)
+POINT(1 2)
+
+# DOCS_TEST: st_geogfromtext
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_GeogFromText('SRID=4326;POINT(190 10)')) AS geog;
+----
+geog
+POINT(-170 10)
+
+# DOCS_TEST: st_geogfromwkb
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_GeogFromWKB('\x0101000000000000000000f03f0000000000000040'::BLOB)) AS geog;
+----
+geog
+POINT(1 2)
 
 # DOCS_TEST: st_asgeojson
 # DOCS_TEST_BODY
@@ -140,20 +150,20 @@ query
 SELECT ST_AsGeoJSON('POINT(1 2)'::GEOMETRY) AS geojson;
 ----
 geojson
-{"type":"Point","coordinates":[1.0,2.0]}
+{"type":"Point","coordinates":[1,2]}
 
-# DOCS_TEST: st_ashexwkb
+# DOCS_TEST: st_ashexewkb
 # DOCS_TEST_BODY
 query
-SELECT ST_AsHEXWKB('POINT(1 2)'::GEOMETRY) AS hexwkb;
+SELECT ST_AsHEXEWKB('POINT(1 2)'::GEOMETRY) AS hexewkb;
 ----
-hexwkb
+hexewkb
 0101000000000000000000F03F0000000000000040
 
 # DOCS_TEST: st_assvg
 # DOCS_TEST_BODY
 query
-SELECT ST_AsSVG('POINT(1 2)'::GEOMETRY, false, 2) AS svg;
+SELECT ST_AsSVG('POINT(1 2)'::GEOMETRY, 0, 2) AS svg;
 ----
 svg
 cx="1" cy="-2"
@@ -164,7 +174,7 @@ query
 SELECT ST_GeometryType('LINESTRING(0 0,1 1)'::GEOMETRY) AS type;
 ----
 type
-LINESTRING
+ST_LineString
 
 # DOCS_TEST: st_dimension
 # DOCS_TEST_BODY
@@ -228,7 +238,7 @@ query
 SELECT ST_AsText(ST_InteriorRingN('POLYGON((0 0,10 0,10 10,0 10,0 0),(2 2,4 2,4 4,2 4,2 2))'::GEOMETRY, 1)) AS geom;
 ----
 geom
-LINESTRING (2 2, 4 2, 4 4, 2 4, 2 2)
+LINESTRING(2 2,4 2,4 4,2 4,2 2)
 
 # DOCS_TEST: st_exteriorring
 # DOCS_TEST_BODY
@@ -236,7 +246,7 @@ query
 SELECT ST_AsText(ST_ExteriorRing('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY)) AS geom;
 ----
 geom
-LINESTRING (0 0, 4 0, 4 4, 0 4, 0 0)
+LINESTRING(0 0,4 0,4 4,0 4,0 0)
 
 # DOCS_TEST: st_pointn
 # DOCS_TEST_BODY
@@ -244,7 +254,7 @@ query
 SELECT ST_AsText(ST_PointN('LINESTRING(0 0,1 1,2 2)'::GEOMETRY, 2)) AS geom;
 ----
 geom
-POINT (1 1)
+POINT(1 1)
 
 # DOCS_TEST: st_startpoint
 # DOCS_TEST_BODY
@@ -252,17 +262,16 @@ query
 SELECT ST_AsText(ST_StartPoint('LINESTRING(0 0,1 1,2 2)'::GEOMETRY)) AS start, ST_AsText(ST_EndPoint('LINESTRING(0 0,1 1,2 2)'::GEOMETRY)) AS "end";
 ----
 start	end
-POINT (0 0)	POINT (2 2)
+POINT(0 0)	POINT(2 2)
 
 # DOCS_TEST: st_dump
 # DOCS_TEST_BODY
 query
-SELECT g.path AS path, ST_AsText(g.geom) AS geom FROM unnest(ST_Dump('MULTIPOINT(0 0,1 1)'::GEOMETRY)) AS g;
+SELECT part.path, ST_AsText(part.geom) AS geom FROM ST_Dump('MULTIPOINT(0 0, 1 1)'::GEOMETRY) AS part;
 ----
 path	geom
-{1}	POINT (0 0)
-{2}	POINT (1 1)
-
+{1}	POINT(0 0)
+{2}	POINT(1 1)
 
 # DOCS_TEST: st_collectionextract
 # DOCS_TEST_BODY
@@ -270,7 +279,7 @@ query
 SELECT ST_AsText(ST_CollectionExtract('GEOMETRYCOLLECTION(POINT(1 1),LINESTRING(0 0,2 2))'::GEOMETRY, 1)) AS geom;
 ----
 geom
-MULTIPOINT (1 1)
+MULTIPOINT((1 1))
 
 # DOCS_TEST: st_area
 # DOCS_TEST_BODY
@@ -312,13 +321,29 @@ SELECT (ST_Azimuth('POINT(0 0)'::GEOMETRY, 'POINT(1 1)'::GEOMETRY) * 1000000)::b
 azimuth_micro
 785398
 
+# DOCS_TEST: st_findextent
+# DOCS_TEST_BODY
+statement ok
+CREATE TABLE extent_places (id INTEGER, geom GEOMETRY);
+
+statement ok
+INSERT INTO extent_places VALUES (1, 'POINT(1 2)'), (2, 'LINESTRING(5 5, 7 9)');
+
+query
+SELECT
+    ST_FindExtent('extent_places', 'geom')::text AS exact,
+    ST_EstimatedExtent('extent_places', 'geom')::text AS estimated;
+----
+exact	estimated
+BOX(1 2,7 9)	BOX(1 2,7 9)
+
 # DOCS_TEST: st_extent
 # DOCS_TEST_BODY
 query
 SELECT ST_Extent('LINESTRING(0 0,2 3)'::GEOMETRY)::text AS extent;
 ----
 extent
-BOX(0 0, 2 3)
+BOX(0 0,2 3)
 
 # DOCS_TEST: st_intersects
 # DOCS_TEST_BODY
@@ -408,6 +433,25 @@ SELECT ST_IsValid('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY) AS valid, ST_IsEmp
 valid	empty
 t	t
 
+# DOCS_TEST: st_isvalidreason
+# DOCS_TEST_BODY
+query
+SELECT ST_IsValidReason('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::GEOMETRY) AS reason;
+----
+reason
+Self-intersection[2 2]
+
+# DOCS_TEST: st_isvaliddetail
+# DOCS_TEST_BODY
+query
+SELECT detail.valid, detail.reason, ST_AsText(detail.location) AS location
+FROM (
+    SELECT ST_IsValidDetail('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::GEOMETRY) AS detail
+) AS checked;
+----
+valid	reason	location
+f	Self-intersection	POINT(2 2)
+
 # DOCS_TEST: st_isclosed
 # DOCS_TEST_BODY
 query
@@ -430,15 +474,67 @@ query
 SELECT ST_AsText(ST_Intersection('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY, 'POLYGON((2 2,6 2,6 6,2 6,2 2))'::GEOMETRY)) AS geom;
 ----
 geom
-POLYGON ((2 4, 4 4, 4 2, 2 2, 2 4))
+POLYGON((2 4,4 4,4 2,2 2,2 4))
+
+# DOCS_TEST: st_intersection_aggregate
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_Intersection(area)) AS shared
+FROM (VALUES
+    ('POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'::GEOMETRY),
+    ('POLYGON((2 0, 6 0, 6 4, 2 4, 2 0))'),
+    ('POLYGON((3 1, 9 1, 9 3, 3 3, 3 1))')
+) AS areas (area);
+----
+shared
+POLYGON((4 3,4 1,3 1,3 3,4 3))
 
 # DOCS_TEST: st_union
 # DOCS_TEST_BODY
 query
-SELECT ST_AsText(ST_Union('POINT(0 0)'::GEOMETRY, 'POINT(1 1)'::GEOMETRY)) AS geom;
+SELECT ST_AsText(ST_Union(
+    'POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'::GEOMETRY,
+    'POLYGON((4 0, 8 0, 8 4, 4 4, 4 0))'::GEOMETRY
+)) AS geom;
 ----
 geom
-MULTIPOINT (0 0, 1 1)
+POLYGON((4 0,0 0,0 4,4 4,8 4,8 0,4 0))
+
+# DOCS_TEST: st_union_aggregate
+# DOCS_TEST_BODY
+query
+SELECT district, ST_AsText(ST_Union(parcel)) AS area
+FROM (VALUES
+    ('north', 'POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'::GEOMETRY),
+    ('north', 'POLYGON((4 0, 8 0, 8 4, 4 4, 4 0))'),
+    ('south', 'POLYGON((0 9, 1 9, 1 8, 0 8, 0 9))')
+) AS parcels (district, parcel)
+GROUP BY district
+ORDER BY district;
+----
+district	area
+north	POLYGON((4 0,0 0,0 4,4 4,8 4,8 0,4 0))
+south	POLYGON((0 9,1 9,1 8,0 8,0 9))
+
+# DOCS_TEST: st_union_gridsize
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_Union(
+    'POLYGON((0 0, 4.1 0, 4.1 4, 0 4, 0 0))'::GEOMETRY,
+    'POLYGON((3.9 0, 8 0, 8 4, 3.9 4, 3.9 0))'::GEOMETRY,
+    1
+)) AS geom;
+----
+geom
+POLYGON((4 0,0 0,0 4,4 4,8 4,8 0,4 0))
+
+# DOCS_TEST: st_unaryunion
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_UnaryUnion('LINESTRING(0 0, 4 4, 4 0, 0 4)'::GEOMETRY)) AS geom;
+----
+geom
+MULTILINESTRING((0 0,2 2),(2 2,4 4,4 0,2 2),(2 2,0 4))
 
 # DOCS_TEST: st_difference
 # DOCS_TEST_BODY
@@ -446,7 +542,7 @@ query
 SELECT ST_AsText(ST_Difference('LINESTRING(0 0,4 0)'::GEOMETRY, 'LINESTRING(1 0,2 0)'::GEOMETRY)) AS geom;
 ----
 geom
-MULTILINESTRING ((0 0, 1 0), (2 0, 4 0))
+MULTILINESTRING((0 0,1 0),(2 0,4 0))
 
 # DOCS_TEST: st_symdifference
 # DOCS_TEST_BODY
@@ -454,15 +550,34 @@ query
 SELECT ST_AsText(ST_SymDifference('LINESTRING(0 0,2 0)'::GEOMETRY, 'LINESTRING(1 0,3 0)'::GEOMETRY)) AS geom;
 ----
 geom
-MULTILINESTRING ((0 0, 1 0), (2 0, 3 0))
+MULTILINESTRING((0 0,1 0),(2 0,3 0))
 
 # DOCS_TEST: st_buffer
 # DOCS_TEST_BODY
 query
-SELECT ST_NPoints(ST_Buffer('POINT(0 0)'::GEOMETRY, 1, 2)) AS npoints;
+SELECT ST_AsText(ST_Buffer('POINT(0 0)'::GEOMETRY, 2, 1)) AS diamond,
+    ST_NPoints(ST_Buffer('POINT(0 0)'::GEOMETRY, 2)) AS vertices_by_default;
 ----
-npoints
-9
+diamond	vertices_by_default
+POLYGON((2 0,0 -2,-2 0,0 2,2 0))	33
+
+# DOCS_TEST: st_buffer_options
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_Buffer('LINESTRING(0 0, 9 0, 9 9)'::GEOMETRY, 1, 'endcap=flat join=mitre')) AS both_sides,
+    ST_AsText(ST_Buffer('LINESTRING(0 0, 9 0)'::GEOMETRY, 1, 'side=left')) AS on_the_left;
+----
+both_sides	on_the_left
+POLYGON((8 1,8 9,10 9,10 -1,0 -1,0 1,8 1))	POLYGON((9 0,0 0,0 1,9 1,9 0))
+
+# DOCS_TEST: st_offsetcurve
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_OffsetCurve('LINESTRING(0 0, 9 0, 9 9)'::GEOMETRY, 1)) AS on_the_left,
+    ST_AsText(ST_OffsetCurve('LINESTRING(0 0, 9 0, 9 9)'::GEOMETRY, -1, 'join=mitre')) AS on_the_right;
+----
+on_the_left	on_the_right
+LINESTRING(0 1,8 1,8 9)	LINESTRING(0 -1,10 -1,10 9)
 
 # DOCS_TEST: st_convexhull
 # DOCS_TEST_BODY
@@ -470,7 +585,7 @@ query
 SELECT ST_AsText(ST_ConvexHull('MULTIPOINT(0 0,2 0,2 2,0 2,1 1)'::GEOMETRY)) AS geom;
 ----
 geom
-POLYGON ((0 0, 0 2, 2 2, 2 0, 0 0))
+POLYGON((0 0,0 2,2 2,2 0,0 0))
 
 # DOCS_TEST: st_simplify
 # DOCS_TEST_BODY
@@ -478,7 +593,16 @@ query
 SELECT ST_AsText(ST_Simplify('LINESTRING(0 0,1 0.1,2 0)'::GEOMETRY, 0.5)) AS geom;
 ----
 geom
-LINESTRING (0 0, 2 0)
+LINESTRING(0 0,2 0)
+
+# DOCS_TEST: st_simplifypreservetopology
+# DOCS_TEST_BODY
+query
+SELECT ST_Simplify('POLYGON((0 0, 1 0, 1 1, 0 0))'::GEOMETRY, 5) IS NULL AS collapsed,
+    ST_AsText(ST_SimplifyPreserveTopology('POLYGON((0 0, 1 0, 1 1, 0 0))'::GEOMETRY, 5)) AS kept;
+----
+collapsed	kept
+t	POLYGON((0 0,1 0,1 1,0 0))
 
 # DOCS_TEST: st_centroid
 # DOCS_TEST_BODY
@@ -486,7 +610,7 @@ query
 SELECT ST_AsText(ST_Centroid('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY)) AS geom;
 ----
 geom
-POINT (2 2)
+POINT(2 2)
 
 # DOCS_TEST: st_envelope
 # DOCS_TEST_BODY
@@ -494,7 +618,7 @@ query
 SELECT ST_AsText(ST_Envelope('LINESTRING(0 0,2 3)'::GEOMETRY)) AS geom;
 ----
 geom
-POLYGON ((0 0, 0 3, 2 3, 2 0, 0 0))
+POLYGON((0 0,0 3,2 3,2 0,0 0))
 
 # DOCS_TEST: st_boundary
 # DOCS_TEST_BODY
@@ -502,7 +626,7 @@ query
 SELECT ST_AsText(ST_Boundary('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY)) AS geom;
 ----
 geom
-LINESTRING (0 0, 0 4, 4 4, 4 0, 0 0)
+LINESTRING(0 0,4 0,4 4,0 4,0 0)
 
 # DOCS_TEST: st_pointonsurface
 # DOCS_TEST_BODY
@@ -510,7 +634,7 @@ query
 SELECT ST_AsText(ST_PointOnSurface('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY)) AS geom;
 ----
 geom
-POINT (2 2)
+POINT(2 2)
 
 # DOCS_TEST: st_closestpoint
 # DOCS_TEST_BODY
@@ -518,7 +642,7 @@ query
 SELECT ST_AsText(ST_ClosestPoint('LINESTRING(0 0,4 0)'::GEOMETRY, 'POINT(2 2)'::GEOMETRY)) AS geom;
 ----
 geom
-POINT (2 0)
+POINT(2 0)
 
 # DOCS_TEST: st_shortestline
 # DOCS_TEST_BODY
@@ -526,7 +650,118 @@ query
 SELECT ST_AsText(ST_ShortestLine('LINESTRING(0 0,4 0)'::GEOMETRY, 'POINT(2 2)'::GEOMETRY)) AS geom;
 ----
 geom
-LINESTRING (2 0, 2 2)
+LINESTRING(2 0,2 2)
+
+# DOCS_TEST: st_makevalid
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_MakeValid('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::GEOMETRY)) AS geom;
+----
+geom
+MULTIPOLYGON(((2 2,0 0,0 4,2 2)),((2 2,4 4,4 0,2 2)))
+
+# DOCS_TEST: st_makevalid_methods
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_MakeValid(overlapping)) AS linework,
+    ST_AsText(ST_MakeValid(overlapping, 'method=structure')) AS structure
+FROM (VALUES
+    ('MULTIPOLYGON(((0 0, 4 0, 4 4, 0 4, 0 0)), ((2 0, 6 0, 6 4, 2 4, 2 0)))'::GEOMETRY)
+) AS shapes (overlapping);
+----
+linework	structure
+GEOMETRYCOLLECTION(POLYGON((2 0,0 0,0 4,2 4,4 4,6 4,6 0,4 0,2 0)),MULTILINESTRING((2 4,2 0),(4 0,4 4)))	MULTIPOLYGON(((0 0,0 4,2 4,4 4,6 4,6 0,4 0,2 0,0 0)))
+
+# DOCS_TEST: st_reduceprecision
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_ReducePrecision('LINESTRING(0.12 0.18, 5.04 5.11)'::GEOMETRY, 0.1)) AS geom;
+----
+geom
+LINESTRING(0.1 0.2,5 5.1)
+
+# DOCS_TEST: st_snap
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_Snap('LINESTRING(0 0, 9 0)'::GEOMETRY, 'POINT(5 0.1)'::GEOMETRY, 0.5)) AS geom;
+----
+geom
+LINESTRING(0 0,5 0.1,9 0)
+
+# DOCS_TEST: st_node
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_Node('MULTILINESTRING((0 0, 4 4), (0 4, 4 0))'::GEOMETRY)) AS geom;
+----
+geom
+MULTILINESTRING((0 0,2 2),(2 2,4 4),(0 4,2 2),(2 2,4 0))
+
+# DOCS_TEST: st_linemerge
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_LineMerge('MULTILINESTRING((0 0, 1 1), (2 2, 1 1), (5 5, 6 6))'::GEOMETRY)) AS geom,
+    ST_AsText(ST_LineMerge('MULTILINESTRING((0 0, 1 1), (2 2, 1 1), (5 5, 6 6))'::GEOMETRY, true)) AS directed;
+----
+geom	directed
+MULTILINESTRING((0 0,1 1,2 2),(5 5,6 6))	MULTILINESTRING((0 0,1 1),(2 2,1 1),(5 5,6 6))
+
+# DOCS_TEST: st_polygonize
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_Polygonize(border)) AS geom
+FROM (VALUES
+    ('LINESTRING(0 0, 4 0, 4 4)'::GEOMETRY),
+    ('LINESTRING(4 4, 0 4, 0 0)'),
+    ('LINESTRING(0 0, 4 4)')
+) AS borders (border);
+----
+geom
+GEOMETRYCOLLECTION(POLYGON((4 4,4 0,0 0,4 4)),POLYGON((0 0,0 4,4 4,0 0)))
+
+# DOCS_TEST: st_buildarea
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_BuildArea('MULTILINESTRING((0 0, 9 0, 9 9, 0 9, 0 0), (3 3, 6 3, 6 6, 3 6, 3 3))'::GEOMETRY)) AS geom;
+----
+geom
+POLYGON((0 0,0 9,9 9,9 0,0 0),(3 3,6 3,6 6,3 6,3 3))
+
+# DOCS_TEST: st_sharedpaths
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_SharedPaths('LINESTRING(0 0, 9 0)'::GEOMETRY, 'LINESTRING(5 0, 2 0)'::GEOMETRY)) AS geom;
+----
+geom
+GEOMETRYCOLLECTION(MULTILINESTRING EMPTY,MULTILINESTRING((2 0,5 0)))
+
+# DOCS_TEST: st_split
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_Split('LINESTRING(0 0, 9 0)'::GEOMETRY, 'POINT(5 0)'::GEOMETRY)) AS line,
+    ST_AsText(ST_Split('POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'::GEOMETRY, 'LINESTRING(2 -1, 2 5)'::GEOMETRY)) AS polygon;
+----
+line	polygon
+GEOMETRYCOLLECTION(LINESTRING(0 0,5 0),LINESTRING(5 0,9 0))	GEOMETRYCOLLECTION(POLYGON((2 0,0 0,0 4,2 4,2 0)),POLYGON((2 4,4 4,4 0,2 0,2 4)))
+
+# DOCS_TEST: st_clipbybox2d
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_ClipByBox2D('LINESTRING(0 0, 9 9)'::GEOMETRY, 'BOX(2 2, 5 5)'::BOX2D)) AS geom;
+----
+geom
+LINESTRING(2 2,5 5)
+
+# DOCS_TEST: st_subdivide
+# DOCS_TEST_BODY
+query
+SELECT ST_NPoints(part) AS vertices, ST_Area(part) AS area
+FROM ST_Subdivide('POLYGON((0 0, 4 0, 6 2, 6 4, 4 6, 0 6, -2 4, -2 2, 0 0))'::GEOMETRY, 6) AS part
+ORDER BY area, vertices;
+----
+vertices	area
+5	8
+5	10
+6	22
 
 # DOCS_TEST: st_expand
 # DOCS_TEST_BODY
@@ -534,7 +769,7 @@ query
 SELECT ST_AsText(ST_Expand('POINT(1 1)'::GEOMETRY, 1)) AS geom;
 ----
 geom
-POLYGON ((0 0, 0 2, 2 2, 2 0, 0 0))
+POLYGON((0 0,0 2,2 2,2 0,0 0))
 
 # DOCS_TEST: st_reverse
 # DOCS_TEST_BODY
@@ -542,7 +777,7 @@ query
 SELECT ST_AsText(ST_Reverse('LINESTRING(0 0,1 1,2 2)'::GEOMETRY)) AS geom;
 ----
 geom
-LINESTRING (2 2, 1 1, 0 0)
+LINESTRING(2 2,1 1,0 0)
 
 # DOCS_TEST: st_normalize
 # DOCS_TEST_BODY
@@ -550,7 +785,7 @@ query
 SELECT ST_AsText(ST_Normalize('LINESTRING(0 0,1 1)'::GEOMETRY)) AS geom;
 ----
 geom
-LINESTRING (0 0, 1 1)
+LINESTRING(0 0,1 1)
 
 # DOCS_TEST: st_flipcoordinates
 # DOCS_TEST_BODY
@@ -558,7 +793,7 @@ query
 SELECT ST_AsText(ST_FlipCoordinates('POINT(1 2)'::GEOMETRY)) AS geom;
 ----
 geom
-POINT (2 1)
+POINT(2 1)
 
 # DOCS_TEST: st_affine
 # DOCS_TEST_BODY
@@ -566,7 +801,7 @@ query
 SELECT ST_AsText(ST_Affine('POINT(1 1)'::GEOMETRY, 2, 0, 0, 2, 1, 1)) AS geom;
 ----
 geom
-POINT (3 3)
+POINT(3 3)
 
 # DOCS_TEST: st_translate
 # DOCS_TEST_BODY
@@ -574,7 +809,7 @@ query
 SELECT ST_AsText(ST_Translate('LINESTRING(0 0,1 1)'::GEOMETRY, 5, -2)) AS geom;
 ----
 geom
-LINESTRING (5 -2, 6 -1)
+LINESTRING(5 -2,6 -1)
 
 # DOCS_TEST: st_scale
 # DOCS_TEST_BODY
@@ -582,7 +817,7 @@ query
 SELECT ST_AsText(ST_Scale('POINT(1 1)'::GEOMETRY, 2, 3)) AS xy, ST_AsText(ST_Scale('POINT Z(1 2 3)'::GEOMETRY, 2, 2, 2)) AS xyz;
 ----
 xy	xyz
-POINT (2 3)	POINT Z (2 4 6)
+POINT(2 3)	POINT Z (2 4 6)
 
 # DOCS_TEST: st_transscale
 # DOCS_TEST_BODY
@@ -590,7 +825,7 @@ query
 SELECT ST_AsText(ST_TransScale('POINT(1 1)'::GEOMETRY, 1, 2, 2, 3)) AS geom;
 ----
 geom
-POINT (4 9)
+POINT(4 9)
 
 # DOCS_TEST: st_rotate
 # DOCS_TEST_BODY
@@ -614,7 +849,7 @@ query
 SELECT ST_AsText(ST_RemoveRepeatedPoints('LINESTRING(0 0,0 0,1 1)'::GEOMETRY)) AS geom;
 ----
 geom
-LINESTRING (0 0, 1 1)
+LINESTRING(0 0,1 1)
 
 # DOCS_TEST: st_lineinterpolatepoint
 # DOCS_TEST_BODY
@@ -622,7 +857,7 @@ query
 SELECT ST_AsText(ST_LineInterpolatePoint('LINESTRING(0 0,4 0)'::GEOMETRY, 0.25)) AS geom;
 ----
 geom
-POINT (1 0)
+POINT(1 0)
 
 # DOCS_TEST: st_linesubstring
 # DOCS_TEST_BODY
@@ -630,7 +865,7 @@ query
 SELECT ST_AsText(ST_LineSubstring('LINESTRING(0 0,4 0)'::GEOMETRY, 0.25, 0.75)) AS geom;
 ----
 geom
-LINESTRING (1 0, 3 0)
+LINESTRING(1 0,3 0)
 
 # DOCS_TEST: st_linelocatepoint
 # DOCS_TEST_BODY
@@ -646,7 +881,7 @@ query
 SELECT ST_AsText(ST_LocateAlong('LINESTRING M(0 0 0,4 0 4)'::GEOMETRY, 2)) AS geom;
 ----
 geom
-POINT M (2 0 2)
+MULTIPOINT M ((2 0 2))
 
 # DOCS_TEST: st_locatebetween
 # DOCS_TEST_BODY
@@ -654,36 +889,36 @@ query
 SELECT ST_AsText(ST_LocateBetween('LINESTRING M(0 0 0,4 0 4)'::GEOMETRY, 1, 3)) AS geom;
 ----
 geom
-LINESTRING M (1 0 1, 3 0 3)
+MULTILINESTRING M ((1 0 1,3 0 3))
 
-# DOCS_TEST: st_distance_sphere
+# DOCS_TEST: st_distancesphere
 # DOCS_TEST_BODY
 query
-SELECT ST_Distance_Sphere('POINT(0 0)'::GEOMETRY, 'POINT(1 0)'::GEOMETRY)::bigint AS meters;
+SELECT ST_DistanceSphere('POINT(0 0)'::GEOMETRY, 'POINT(1 0)'::GEOMETRY)::BIGINT AS meters;
 ----
 meters
 111195
 
-# DOCS_TEST: st_area_spheroid
+# DOCS_TEST: st_area_geography
 # DOCS_TEST_BODY
 query
-SELECT ST_Area_Spheroid('POLYGON((0 0,1 0,1 1,0 1,0 0))'::GEOMETRY)::bigint AS sq_meters;
+SELECT ST_Area('POLYGON((0 0,1 0,1 1,0 1,0 0))'::GEOGRAPHY)::BIGINT AS sq_meters;
 ----
 sq_meters
 12308778361
 
-# DOCS_TEST: st_length_spheroid
+# DOCS_TEST: st_length_geography
 # DOCS_TEST_BODY
 query
-SELECT ST_Length_Spheroid('LINESTRING(0 0,1 0)'::GEOMETRY)::bigint AS meters;
+SELECT ST_Length('LINESTRING(0 0,1 0)'::GEOGRAPHY)::BIGINT AS meters;
 ----
 meters
-110574
+111319
 
-# DOCS_TEST: st_perimeter_spheroid
+# DOCS_TEST: st_perimeter_geography
 # DOCS_TEST_BODY
 query
-SELECT ST_Perimeter_Spheroid('POLYGON((0 0,1 0,1 1,0 1,0 0))'::GEOMETRY)::bigint AS meters;
+SELECT ST_Perimeter('POLYGON((0 0,1 0,1 1,0 1,0 0))'::GEOGRAPHY)::BIGINT AS meters;
 ----
 meters
 443771
@@ -710,7 +945,7 @@ query
 SELECT ST_AsText(ST_Force2D('POINT Z(1 2 3)'::GEOMETRY)) AS geom;
 ----
 geom
-POINT (1 2)
+POINT(1 2)
 
 # DOCS_TEST: st_tileenvelope
 # DOCS_TEST_BODY
@@ -719,3 +954,1016 @@ SELECT ST_Area(ST_TileEnvelope(1, 0, 0))::bigint AS area;
 ----
 area
 401501740587349
+
+# DOCS_TEST: st_asmvtgeom
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_AsMVTGeom('LINESTRING(0 0, 50 50, 200 50)'::GEOMETRY, 'BOX(0 0, 100 100)'::BOX2D)) AS geom;
+----
+geom
+LINESTRING(0 4096,2048 2048,4352 2048)
+
+# DOCS_TEST: st_asmvt
+# DOCS_TEST_BODY
+query
+SELECT octet_length(ST_AsMVT(q, 'cities')) AS bytes
+FROM (
+    SELECT name, population, ST_AsMVTGeom(place, tile::BOX2D) AS geom
+    FROM (VALUES
+        ('Berlin', 3755251, 'SRID=3857;POINT(1492237 6894701)'::GEOMETRY),
+        ('Oslo', 709037, 'SRID=3857;POINT(1196907 8382105)')
+    ) AS cities (name, population, place),
+        ST_TileEnvelope(4, 8, 5) AS tile
+    WHERE place && tile
+) AS q;
+----
+bytes
+67
+
+# DOCS_TEST: geometry_operators
+# DOCS_TEST_BODY
+query
+SELECT
+    a && b AS share_a_point,
+    a ~ b AS a_covers_b,
+    a << c AS left_of,
+    a <<| c AS below,
+    a <-> c AS distance,
+    a <#> c AS between_boxes
+FROM (SELECT
+    'LINESTRING(0 0, 4 4)'::GEOMETRY AS a,
+    'POINT(1 3)'::GEOMETRY AS b,
+    'LINESTRING(7 8, 9 8)'::GEOMETRY AS c);
+----
+share_a_point	a_covers_b	left_of	below	distance	between_boxes
+t	t	t	t	5	5
+
+# DOCS_TEST: geometry_operators_nd
+# DOCS_TEST_BODY
+query
+SELECT
+    a && b AS in_the_plane,
+    a &&& b AS in_space,
+    a <-> b AS distance_in_the_plane,
+    a <<->> b AS distance_in_space
+FROM (SELECT
+    'LINESTRING Z (0 0 0, 4 4 0)'::GEOMETRY AS a,
+    'POINT Z (1 1 5)'::GEOMETRY AS b);
+----
+in_the_plane	in_space	distance_in_the_plane	distance_in_space
+t	f	0	5
+
+# DOCS_TEST: nearest
+# DOCS_TEST_BODY
+query
+SELECT name, round((geom <-> ST_Point(2, 2))::NUMERIC, 2) AS distance
+FROM (VALUES
+    ('harbour', 'POINT(1 1)'::GEOMETRY),
+    ('station', 'POINT(9 9)'),
+    ('park', 'POLYGON((3 2, 6 2, 6 5, 3 5, 3 2))')
+) AS places(name, geom)
+ORDER BY geom <-> ST_Point(2, 2)
+LIMIT 2;
+----
+name	distance
+park	1.00
+harbour	1.41
+
+# DOCS_TEST: shape_as_text
+# DOCS_TEST_BODY
+query
+SELECT id, ST_Area(shape) AS area
+FROM (VALUES
+    (1, 'POLYGON((0 0, 2 0, 2 2, 0 0))'),
+    (2, 'POLYGON((0 0, 3 0, 3 3, 0 3, 0 0))')
+) AS parcels(id, shape);
+----
+id	area
+1	2
+2	9
+
+# DOCS_TEST: st_makepoint
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsText(ST_MakePoint(1, 2, 3)) AS xyz,
+    ST_AsText(ST_MakePointM(1, 2, 3)) AS xym,
+    ST_AsText(ST_PointZM(1, 2, 3, 4)) AS xyzm,
+    ST_AsEWKT(ST_Point(500000, 5800000, 32633)) AS with_srid;
+----
+xyz	xym	xyzm	with_srid
+POINT Z (1 2 3)	POINT M (1 2 3)	POINT ZM (1 2 3 4)	SRID=32633;POINT(500000 5800000)
+
+# DOCS_TEST: st_makeline_aggregate
+# DOCS_TEST_BODY
+query
+SELECT
+    ship,
+    ST_AsText(ST_MakeLine(place ORDER BY seen_at)) AS route
+FROM (VALUES
+    ('Anna', 2, 'POINT(1 1)'::GEOMETRY),
+    ('Anna', 1, 'POINT(0 0)'),
+    ('Berta', 1, 'POINT(5 5)'),
+    ('Berta', 2, 'POINT(6 5)'),
+    ('Anna', 3, 'POINT(3 1)')
+) AS positions(ship, seen_at, place)
+GROUP BY ship
+ORDER BY ship;
+----
+ship	route
+Anna	LINESTRING(0 0,1 1,3 1)
+Berta	LINESTRING(5 5,6 5)
+
+# DOCS_TEST: st_polygon
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsEWKT(ST_Polygon('LINESTRING(0 0, 4 0, 4 4, 0 0)', 3857)) AS polygon,
+    ST_AsText(ST_LineFromMultiPoint('MULTIPOINT(0 0, 4 0, 4 4)')) AS line;
+----
+polygon	line
+SRID=3857;POLYGON((0 0,4 0,4 4,0 0))	LINESTRING(0 0,4 0,4 4)
+
+# DOCS_TEST: st_collect_aggregate
+# DOCS_TEST_BODY
+query
+SELECT
+    kind,
+    ST_AsText(ST_Collect(geom ORDER BY id)) AS geoms
+FROM (VALUES
+    (1, 'tree', 'POINT(1 1)'::GEOMETRY),
+    (2, 'tree', 'POINT(2 5)'),
+    (3, 'road', 'LINESTRING(0 0, 9 9)')
+) AS objects(id, kind, geom)
+GROUP BY kind
+ORDER BY kind;
+----
+kind	geoms
+road	MULTILINESTRING((0 0,9 9))
+tree	MULTIPOINT((1 1),(2 5))
+
+# DOCS_TEST: st_squaregrid
+# DOCS_TEST_BODY
+query
+SELECT i, j, ST_AsText(geom) AS square
+FROM ST_SquareGrid(10, 'LINESTRING(1 1, 15 5)'::GEOMETRY)
+ORDER BY i, j;
+----
+i	j	square
+0	0	POLYGON((0 0,0 10,10 10,10 0,0 0))
+1	0	POLYGON((10 0,10 10,20 10,20 0,10 0))
+
+# DOCS_TEST: st_hexagongrid
+# DOCS_TEST_BODY
+query
+SELECT
+    cells.i,
+    cells.j,
+    count(*) AS trees
+FROM (VALUES
+    (ST_Point(1, 1)),
+    (ST_Point(2, 1)),
+    (ST_Point(8, 7))
+) AS trees(geom)
+JOIN ST_HexagonGrid(3, 'POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::GEOMETRY) AS cells
+    ON ST_Intersects(cells.geom, trees.geom)
+GROUP BY cells.i, cells.j
+ORDER BY cells.i, cells.j;
+----
+i	j	trees
+0	0	2
+2	1	1
+
+# DOCS_TEST: st_generatepoints
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_NumGeometries(points) AS points,
+    ST_Covers('POLYGON((0 0, 4 0, 4 4, 0 0))'::GEOMETRY, points) AS all_inside,
+    points = ST_GeneratePoints('POLYGON((0 0, 4 0, 4 4, 0 0))'::GEOMETRY, 5, 42) AS same_again
+FROM (SELECT ST_GeneratePoints('POLYGON((0 0, 4 0, 4 4, 0 0))'::GEOMETRY, 5, 42) AS points);
+----
+points	all_inside	same_again
+5	t	t
+
+# DOCS_TEST: st_geomfromewkt
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_SRID(ST_GeomFromEWKT('SRID=3857;POINT(1 2)')) AS srid,
+    ST_AsEWKT(ST_GeomFromText('POINT(1 2)', 3857)) AS ewkt;
+----
+srid	ewkt
+3857	SRID=3857;POINT(1 2)
+
+# DOCS_TEST: st_pointfromtext
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsText(ST_PointFromText('POINT(1 2)')) AS point,
+    ST_LineFromText('POINT(1 2)') IS NULL AS no_line;
+----
+point	no_line
+POINT(1 2)	t
+
+# DOCS_TEST: st_asewkt
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsEWKT('SRID=4326;POINT(13.40495 52.52)'::GEOMETRY) AS ewkt,
+    ST_AsEWKT('SRID=4326;POINT(13.40495 52.52)'::GEOMETRY, 1) AS rounded,
+    ST_AsEWKB('SRID=4326;POINT(1 2)'::GEOMETRY) AS ewkb;
+----
+ewkt	rounded	ewkb
+SRID=4326;POINT(13.40495 52.52)	SRID=4326;POINT(13.4 52.5)	\\x0101000020e6100000000000000000f03f0000000000000040
+
+# DOCS_TEST: st_asgeojson_options
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsGeoJSON('POINT(13.404954 52.520008)'::GEOMETRY, 3) AS rounded,
+    ST_AsGeoJSON('LINESTRING(1 2, 3 4)'::GEOMETRY, 9, 1) AS with_bbox;
+----
+rounded	with_bbox
+{"type":"Point","coordinates":[13.405,52.52]}	{"type":"LineString","bbox":[1.000000000,2.000000000,3.000000000,4.000000000],"coordinates":[[1,2],[3,4]]}
+
+# DOCS_TEST: st_asgeojson_row
+# DOCS_TEST_BODY
+query
+SELECT ST_AsGeoJSON(city) AS feature
+FROM (
+    SELECT 1 AS id, 'Berlin' AS name, ST_Point(13.4, 52.5) AS geom
+) AS city;
+----
+feature
+{"type":"Feature","geometry":{"type":"Point","coordinates":[13.4,52.5]},"properties":{"id":1,"name":"Berlin"}}
+
+# DOCS_TEST: st_asgml
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsGML('SRID=4326;POINT(13.4 52.5)'::GEOMETRY) AS gml2,
+    ST_AsGML(3, 'SRID=4326;POINT(13.4 52.5)'::GEOMETRY) AS gml3;
+----
+gml2	gml3
+<gml:Point srsName="EPSG:4326"><gml:coordinates>13.4,52.5</gml:coordinates></gml:Point>	<gml:Point srsName="EPSG:4326"><gml:pos srsDimension="2">13.4 52.5</gml:pos></gml:Point>
+
+# DOCS_TEST: st_geomfromgml
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsEWKT(ST_GeomFromGML('<gml:Point srsName="EPSG:4326"><gml:pos>13.4 52.5</gml:pos></gml:Point>')) AS gml,
+    ST_AsEWKT(ST_GeomFromKML('<Point><coordinates>13.4,52.5</coordinates></Point>')) AS kml;
+----
+gml	kml
+SRID=4326;POINT(13.4 52.5)	SRID=4326;POINT(13.4 52.5)
+
+# DOCS_TEST: st_askml
+# DOCS_TEST_BODY
+query
+SELECT ST_AsKML('SRID=3857;POINT(1491681 6891041)'::GEOMETRY, 4) AS kml;
+----
+kml
+<Point><coordinates>13.4,52.5</coordinates></Point>
+
+# DOCS_TEST: st_asx3d
+# DOCS_TEST_BODY
+query
+SELECT ST_AsX3D('POLYGON Z ((0 0 1, 2 0 1, 2 2 1, 0 0 1))') AS x3d;
+----
+x3d
+<IndexedFaceSet  convex='false' coordIndex='0 1 2'><Coordinate point='0 0 1 2 0 1 2 2 1 ' /></IndexedFaceSet>
+
+# DOCS_TEST: st_aslatlontext
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsLatLonText('POINT(13.40495 52.52001)') AS by_default,
+    ST_AsLatLonText('POINT(13.40495 52.52001)', 'D.DDDD°C') AS decimals;
+----
+by_default	decimals
+52°31'12.036"N 13°24'17.820"E	52.5200°N 13.4050°E
+
+# DOCS_TEST: st_asencodedpolyline
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsEncodedPolyline('SRID=4326;LINESTRING(13.4 52.5, 13.5 52.6)'::GEOMETRY) AS polyline,
+    ST_AsEWKT(ST_LineFromEncodedPolyline('_hq_I_igpA_pR_pR')) AS line;
+----
+polyline	line
+_|l_I_expA_pR_pR	SRID=4326;LINESTRING(13.3136 52.5224,13.4136 52.6224)
+
+# DOCS_TEST: st_geohash
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_GeoHash(ST_Point(13.40495, 52.52001), 7) AS geohash,
+    ST_AsText(ST_PointFromGeoHash('u33dc1v'), 4) AS center,
+    ST_AsText(ST_GeomFromGeoHash('u33d'), 2) AS cell;
+----
+geohash	center	cell
+u33dc0c	POINT(13.4109 52.5249)	POLYGON((13.36 52.38,13.36 52.56,13.71 52.56,13.71 52.38,13.36 52.38))
+
+# DOCS_TEST: st_astwkb
+# DOCS_TEST_BODY
+query
+SELECT
+    length(ST_AsBinary(line)) AS wkb_bytes,
+    length(ST_AsTWKB(line, 2)) AS twkb_bytes,
+    ST_AsText(ST_GeomFromTWKB(ST_AsTWKB(line, 2))) AS rounded
+FROM (SELECT 'LINESTRING(1.234 5.678, 2.345 6.789, 3.456 7.891)'::GEOMETRY AS line);
+----
+wkb_bytes	twkb_bytes	rounded
+57	15	LINESTRING(1.23 5.68,2.35 6.79,3.46 7.89)
+
+# DOCS_TEST: st_asgeobuf
+# DOCS_TEST_BODY
+query
+SELECT length(ST_AsGeobuf(city)) AS bytes
+FROM (VALUES
+    (ST_Point(13.4, 52.5), 'Berlin'),
+    (ST_Point(2.35, 48.86), 'Paris')
+) AS city(geom, name);
+----
+bytes
+61
+
+# DOCS_TEST: geometrytype
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_GeometryType(geom) AS st_geometrytype,
+    GeometryType(geom) AS geometrytype,
+    ST_NDims(geom) AS axes,
+    ST_Summary(geom) AS summary
+FROM (VALUES ('LINESTRING Z (0 0 1, 1 1 1)'::GEOMETRY)) AS t(geom);
+----
+st_geometrytype	geometrytype	axes	summary
+ST_LineString	LINESTRING	3	LineString[Z] with 2 points
+
+# DOCS_TEST: st_geometryn
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsText(ST_GeometryN('MULTIPOINT(1 1, 2 2, 3 3)', 2)) AS second,
+    ST_NRings('POLYGON((0 0, 9 0, 9 9, 0 0), (2 1, 3 1, 3 2, 2 1))') AS rings,
+    ST_IsCollection('MULTIPOINT(1 1)') AS is_collection;
+----
+second	rings	is_collection
+POINT(2 2)	2	t
+
+# DOCS_TEST: st_dumppoints
+# DOCS_TEST_BODY
+query
+SELECT path, ST_AsText(geom) AS point
+FROM ST_DumpPoints('LINESTRING(0 0, 1 1, 2 0)'::GEOMETRY);
+----
+path	point
+{1}	POINT(0 0)
+{2}	POINT(1 1)
+{3}	POINT(2 0)
+
+# DOCS_TEST: st_dumprings
+# DOCS_TEST_BODY
+query
+SELECT path, ST_AsText(geom) AS ring
+FROM ST_DumpRings('POLYGON((0 0, 9 0, 9 9, 0 0), (4 1, 6 1, 6 3, 4 1))'::GEOMETRY);
+----
+path	ring
+{0}	POLYGON((0 0,9 0,9 9,0 0))
+{1}	POLYGON((4 1,6 1,6 3,4 1))
+
+# DOCS_TEST: st_ispolygonccw
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_IsPolygonCCW(geom) AS is_ccw,
+    ST_AsText(ST_ForcePolygonCCW(geom)) AS ccw,
+    ST_AsText(ST_ForcePolygonCW(geom)) AS cw
+FROM (SELECT 'POLYGON((0 0, 0 4, 4 4, 0 0))'::GEOMETRY AS geom);
+----
+is_ccw	ccw	cw
+f	POLYGON((0 0,4 4,0 4,0 0))	POLYGON((0 0,0 4,4 4,0 0))
+
+# DOCS_TEST: box2d
+# DOCS_TEST_BODY
+query
+SELECT
+    Box2D('LINESTRING(1 2, 5 4)'::GEOMETRY)::TEXT AS box2d,
+    Box3D('LINESTRING Z (1 2 3, 5 4 9)'::GEOMETRY)::TEXT AS box3d,
+    ST_MakeBox2D(ST_Point(0, 0), ST_Point(3, 4))::TEXT AS from_corners,
+    ST_XMax('BOX(0 0, 3 4)'::BOX2D) AS xmax,
+    ST_AsText('BOX(0 0, 3 4)'::BOX2D::GEOMETRY) AS as_polygon;
+----
+box2d	box3d	from_corners	xmax	as_polygon
+BOX(1 2,5 4)	BOX3D(1 2 3,5 4 9)	BOX(0 0,3 4)	3	POLYGON((0 0,0 4,3 4,3 0,0 0))
+
+# DOCS_TEST: st_expand_box
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_Expand('BOX(0 0, 3 4)'::BOX2D, 1)::TEXT AS grown,
+    ST_CombineBBox('BOX(0 0, 3 4)'::BOX2D, ST_Point(9, 9))::TEXT AS with_point,
+    ST_AsText(ST_BoundingDiagonal('LINESTRING(1 4, 5 2)')) AS diagonal;
+----
+grown	with_point	diagonal
+BOX(-1 -1,4 5)	BOX(0 0,9 9)	LINESTRING(1 2,5 4)
+
+# DOCS_TEST: st_extent_aggregate
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_Extent(geom)::TEXT AS extent,
+    ST_3DExtent(geom)::TEXT AS extent_in_space
+FROM (VALUES
+    ('POINT Z (1 2 3)'::GEOMETRY),
+    ('LINESTRING Z (4 0 1, 5 5 5)')
+) AS shapes(geom);
+----
+extent	extent_in_space
+BOX(1 0,5 5)	BOX3D(1 0 1,5 5 5)
+
+# DOCS_TEST: st_maxdistance
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_MaxDistance(a, b) AS farthest,
+    ST_AsText(ST_LongestLine(a, b)) AS longest_line,
+    ST_HausdorffDistance(a, b) AS hausdorff,
+    round(ST_FrechetDistance(a, b)::NUMERIC, 3) AS frechet
+FROM (SELECT
+    'LINESTRING(0 0, 4 0)'::GEOMETRY AS a,
+    'LINESTRING(0 3, 4 3)'::GEOMETRY AS b);
+----
+farthest	longest_line	hausdorff	frechet
+5	LINESTRING(0 0,4 3)	3	3.000
+
+# DOCS_TEST: st_angle
+# DOCS_TEST_BODY
+query
+SELECT
+    degrees(ST_Angle(ST_Point(0, 1), ST_Point(0, 0), ST_Point(1, 0))) AS at_the_second_point,
+    degrees(ST_Angle('LINESTRING(0 0, 0 1)', 'LINESTRING(0 0, 1 1)')) AS between_lines,
+    ST_AsText(ST_Project(ST_Point(0, 0), 10, 0)) AS ten_to_the_north;
+----
+at_the_second_point	between_lines	ten_to_the_north
+90	45	POINT(0 10)
+
+# DOCS_TEST: st_minimumclearance
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_MinimumClearance(geom) AS clearance,
+    ST_AsText(ST_MinimumClearanceLine(geom)) AS where_it_is
+FROM (SELECT 'POLYGON((0 0, 1 0, 1 1, 0.5 0.0003, 0 0))'::GEOMETRY AS geom);
+----
+clearance	where_it_is
+0.0003	LINESTRING(0.5 0.0003,0.5 0)
+
+# DOCS_TEST: st_3ddistance
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_3DLength('LINESTRING Z (0 0 0, 3 4 12)') AS length,
+    ST_Length('LINESTRING Z (0 0 0, 3 4 12)') AS length_in_the_plane,
+    ST_3DDistance(roof, bird) AS distance,
+    ST_AsText(ST_3DClosestPoint(roof, bird)) AS below_the_bird,
+    ST_3DDWithin(roof, bird, 5) AS within_5
+FROM (SELECT
+    'POLYGON Z ((0 0 10, 8 0 10, 8 8 10, 0 8 10, 0 0 10))'::GEOMETRY AS roof,
+    'POINT Z (4 4 14)'::GEOMETRY AS bird);
+----
+length	length_in_the_plane	distance	below_the_bird	within_5
+13	5	4	POINT Z (4 4 10)	t
+
+# DOCS_TEST: st_relate
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_Relate(a, b) AS matrix,
+    ST_Relate(a, b, 'T*T***T**') AS overlap,
+    ST_RelateMatch('212101212', 'T*T***T**') AS same_by_matrix
+FROM (SELECT
+    'POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'::GEOMETRY AS a,
+    'POLYGON((2 2, 6 2, 6 6, 2 6, 2 2))'::GEOMETRY AS b);
+----
+matrix	overlap	same_by_matrix
+212101212	t	t
+
+# DOCS_TEST: st_dfullywithin
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_DWithin(a, b, 5) AS some_point_within_5,
+    ST_DFullyWithin(a, b, 5) AS all_of_b_within_5,
+    ST_DFullyWithin(a, b, 9) AS all_of_b_within_9
+FROM (SELECT
+    'POINT(0 0)'::GEOMETRY AS a,
+    'LINESTRING(1 0, 8 0)'::GEOMETRY AS b);
+----
+some_point_within_5	all_of_b_within_5	all_of_b_within_9
+t	f	t
+
+# DOCS_TEST: joins_on_shapes
+# DOCS_TEST_BODY
+query
+SELECT
+    d.name AS district,
+    count(s.id) AS shops,
+    string_agg(s.id::TEXT, ', ' ORDER BY s.id) AS ids
+FROM (VALUES
+    ('Center', 'POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'::GEOMETRY),
+    ('East', 'POLYGON((4 0, 8 0, 8 4, 4 4, 4 0))'::GEOMETRY),
+    ('Lake', 'POLYGON((0 4, 8 4, 8 8, 0 8, 0 4))'::GEOMETRY)
+) AS d(name, area)
+LEFT JOIN (VALUES
+    (1, 'POINT(1 1)'::GEOMETRY),
+    (2, 'POINT(3 2)'::GEOMETRY),
+    (3, 'POINT(6 3)'::GEOMETRY)
+) AS s(id, place) ON ST_Contains(d.area, s.place)
+GROUP BY d.name
+ORDER BY d.name;
+----
+district	shops	ids
+Center	2	1, 2
+East	1	3
+Lake	0	NULL
+
+# DOCS_TEST: nearest_join
+# DOCS_TEST_BODY
+query
+SELECT s.id AS shop, n.name AS nearest_stop, n.distance
+FROM (VALUES
+    (1, 'POINT(1 1)'::GEOMETRY),
+    (2, 'POINT(3 2)'::GEOMETRY),
+    (3, 'POINT(6 3)'::GEOMETRY)
+) AS s(id, place),
+LATERAL (
+    SELECT t.name, t.place <-> s.place AS distance
+    FROM (VALUES
+        ('Market', 'POINT(1 2)'::GEOMETRY),
+        ('Station', 'POINT(6 0)'::GEOMETRY),
+        ('Harbor', 'POINT(5 7)'::GEOMETRY)
+    ) AS t(name, place)
+    ORDER BY t.place <-> s.place
+    LIMIT 1
+) AS n
+ORDER BY s.id;
+----
+shop	nearest_stop	distance
+1	Market	1
+2	Market	2
+3	Station	3
+
+# DOCS_TEST: st_orderingequals
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_Equals(a, b) AS same_points,
+    ST_OrderingEquals(a, b) AS same_order,
+    a = b AS equal
+FROM (SELECT
+    'LINESTRING(0 0, 4 4)'::GEOMETRY AS a,
+    'LINESTRING(4 4, 0 0)'::GEOMETRY AS b);
+----
+same_points	same_order	equal
+t	f	f
+
+# DOCS_TEST: st_linecrossingdirection
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_LineCrossingDirection('LINESTRING(0 0, 0 9)', 'LINESTRING(5 5, -5 5)') AS to_the_left,
+    ST_LineCrossingDirection('LINESTRING(0 0, 0 9)', 'LINESTRING(-5 5, 5 5)') AS to_the_right,
+    ST_PointInsideCircle(ST_Point(1, 2), 0, 0, 3) AS in_circle;
+----
+to_the_left	to_the_right	in_circle
+-1	1	t
+
+# DOCS_TEST: st_concavehull
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsText(ST_ConvexHull(points)) AS convex,
+    ST_AsText(ST_ConcaveHull(points, 0.3)) AS concave
+FROM (SELECT 'MULTIPOINT(0 0, 4 0, 4 4, 2 1, 0 4)'::GEOMETRY AS points);
+----
+convex	concave
+POLYGON((0 0,0 4,4 4,4 0,0 0))	POLYGON((2 1,4 4,4 0,0 0,0 4,2 1))
+
+# DOCS_TEST: st_orientedenvelope
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsText(ST_OrientedEnvelope(geom), 3) AS rectangle,
+    ST_Area(ST_OrientedEnvelope(geom)) AS area,
+    ST_Area(ST_Envelope(geom)) AS area_of_box
+FROM (SELECT 'POLYGON((2 0, 4 2, 2 4, 0 2, 2 0))'::GEOMETRY AS geom);
+----
+rectangle	area	area_of_box
+POLYGON((2 0,4 2,2 4,0 2,2 0))	8	16
+
+# DOCS_TEST: st_minimumboundingcircle
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsText((ST_MinimumBoundingRadius(geom)).center) AS center,
+    (ST_MinimumBoundingRadius(geom)).radius AS radius,
+    ST_NPoints(ST_MinimumBoundingCircle(geom, 8)) AS points_of_circle
+FROM (SELECT 'LINESTRING(0 0, 6 0, 6 8)'::GEOMETRY AS geom);
+----
+center	radius	points_of_circle
+POINT(3 4)	5	33
+
+# DOCS_TEST: st_maximuminscribedcircle
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsText((ST_MaximumInscribedCircle(room)).center) AS center,
+    (ST_MaximumInscribedCircle(room)).radius AS radius,
+    ST_AsText((ST_LargestEmptyCircle('MULTIPOINT(0 0, 8 0, 8 8, 0 8)')).center) AS farthest_from_all
+FROM (SELECT 'POLYGON((0 0, 10 0, 10 4, 0 4, 0 0))'::GEOMETRY AS room);
+----
+center	radius	farthest_from_all
+POINT(5 2)	2	POINT(4 4)
+
+# DOCS_TEST: st_geometricmedian
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsText(ST_Centroid(points), 3) AS centroid,
+    ST_AsText(ST_GeometricMedian(points), 3) AS median
+FROM (SELECT 'MULTIPOINT(0 0, 1 0, 0 1, 100 100)'::GEOMETRY AS points);
+----
+centroid	median
+POINT(25.25 25.25)	POINT(0.5 0.5)
+
+# DOCS_TEST: st_delaunaytriangles
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsText(ST_DelaunayTriangles(points)) AS triangles,
+    ST_AsText(ST_DelaunayTriangles(points, 0, 1)) AS edges
+FROM (SELECT 'MULTIPOINT(0 0, 4 0, 4 4, 0 4)'::GEOMETRY AS points);
+----
+triangles	edges
+GEOMETRYCOLLECTION(POLYGON((0 0,4 4,0 4,0 0)),POLYGON((4 4,0 0,4 0,4 4)))	MULTILINESTRING((0 0,4 4),(4 4,0 4),(0 0,4 0),(4 0,4 4),(0 0,0 4))
+
+# DOCS_TEST: st_voronoipolygons
+# DOCS_TEST_BODY
+query
+SELECT (cell).path[1] AS n, ST_AsText((cell).geom, 2) AS cell
+FROM (
+    SELECT ST_Dump(ST_VoronoiPolygons('MULTIPOINT(0 0, 4 0, 2 4)'::GEOMETRY)) AS cell
+);
+----
+n	cell
+1	POLYGON((2 1.5,2 -4,-4 -4,-4 4.5,2 1.5))
+2	POLYGON((8 4.5,8 -4,2 -4,2 1.5,8 4.5))
+3	POLYGON((-4 4.5,-4 8,8 8,8 4.5,2 1.5,-4 4.5))
+
+# DOCS_TEST: st_triangulatepolygon
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_TriangulatePolygon('POLYGON((0 0, 4 0, 4 4, 2 1, 0 4, 0 0))')) AS triangles;
+----
+triangles
+GEOMETRYCOLLECTION(POLYGON((0 0,0 4,2 1,0 0)),POLYGON((2 1,4 0,0 0,2 1)),POLYGON((4 4,4 0,2 1,4 4)))
+
+# DOCS_TEST: st_simplifyvw
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsText(ST_SimplifyVW(line, 2)) AS by_area,
+    ST_AsText(ST_SetEffectiveArea(line)) AS areas_as_m
+FROM (SELECT 'LINESTRING(0 0, 2 1, 4 0, 6 5, 8 0)'::GEOMETRY AS line);
+----
+by_area	areas_as_m
+LINESTRING(0 0,2 1,4 0,6 5,8 0)	LINESTRING M (0 0 3.402823466385289e+38,2 1 2,4 0 10,6 5 20,8 0 3.402823466385289e+38)
+
+# DOCS_TEST: st_simplifypolygonhull
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsText(ST_SimplifyPolygonHull(geom, 0.6)) AS around,
+    ST_AsText(ST_SimplifyPolygonHull(geom, 0.6, false)) AS inside
+FROM (SELECT 'POLYGON((0 0, 4 1, 8 0, 7 4, 8 8, 4 7, 0 8, 1 4, 0 0))'::GEOMETRY AS geom);
+----
+around	inside
+POLYGON((0 0,0 8,8 8,8 0,0 0))	POLYGON((8 0,4 7,0 8,1 4,8 0))
+
+# DOCS_TEST: st_chaikinsmoothing
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_ChaikinSmoothing('LINESTRING(0 0, 4 4, 8 0)')) AS smoothed;
+----
+smoothed
+LINESTRING(0 0,3 3,5 3,8 0)
+
+# DOCS_TEST: st_addpoint
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsText(ST_AddPoint(line, ST_Point(9, 9))) AS at_the_end,
+    ST_AsText(ST_AddPoint(line, ST_Point(9, 9), 1)) AS before_position_1,
+    ST_AsText(ST_SetPoint(line, -1, ST_Point(9, 9))) AS last_replaced,
+    ST_AsText(ST_RemovePoint(line, 0)) AS first_removed
+FROM (SELECT 'LINESTRING(0 0, 1 1, 2 2)'::GEOMETRY AS line);
+----
+at_the_end	before_position_1	last_replaced	first_removed
+LINESTRING(0 0,1 1,2 2,9 9)	LINESTRING(0 0,9 9,1 1,2 2)	LINESTRING(0 0,1 1,9 9)	LINESTRING(1 1,2 2)
+
+# DOCS_TEST: st_scroll
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsText(ST_Scroll('LINESTRING(0 0, 4 0, 4 4, 0 0)', ST_Point(4, 0))) AS other_start,
+    ST_AsText(ST_LineExtend('LINESTRING(0 0, 0 10)', 5, 2)) AS extended;
+----
+other_start	extended
+LINESTRING(4 0,4 4,0 0,4 0)	LINESTRING(0 -2,0 0,0 10,0 15)
+
+# DOCS_TEST: st_force3d
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsText(ST_Force3D('POINT(1 2)', 7)) AS with_z,
+    ST_AsText(ST_Force3DM('POINT(1 2)', 7)) AS with_m,
+    ST_AsText(ST_Force4D('POINT(1 2)', 7, 8)) AS with_both,
+    ST_AsText(ST_ForceCollection('MULTIPOINT(1 2, 3 4)')) AS collection,
+    ST_AsText(ST_SwapOrdinates('POINT Z (1 2 3)', 'xz')) AS swapped;
+----
+with_z	with_m	with_both	collection	swapped
+POINT Z (1 2 7)	POINT M (1 2 7)	POINT ZM (1 2 7 8)	GEOMETRYCOLLECTION(POINT(1 2),POINT(3 4))	POINT Z (3 2 1)
+
+# DOCS_TEST: st_snaptogrid
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsText(ST_SnapToGrid(line, 0.5)) AS half_steps,
+    ST_AsText(ST_QuantizeCoordinates(line, 1), 4) AS one_digit
+FROM (SELECT 'LINESTRING(0.12 0.34, 1.21 1.38, 1.22 1.39)'::GEOMETRY AS line);
+----
+half_steps	one_digit
+LINESTRING(0 0.5,1 1.5)	LINESTRING(0.0938 0.3125,1.1875 1.375,1.2188 1.375)
+
+# DOCS_TEST: st_segmentize
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_Segmentize('LINESTRING(0 0, 0 10)'::GEOMETRY, 4), 2) AS split;
+----
+split
+LINESTRING(0 0,0 3.33,0 6.67,0 10)
+
+# DOCS_TEST: st_filterbym
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsText(ST_FilterByM(track, 2, 8)) AS between_2_and_8,
+    ST_AsText(ST_RemoveSmallParts('MULTIPOLYGON(((0 0, 9 0, 9 9, 0 0)), ((20 0, 21 0, 21 1, 20 0)))', 5, 5)) AS large_parts
+FROM (SELECT 'LINESTRING M (0 0 1, 1 1 3, 2 2 9, 3 3 7)'::GEOMETRY AS track);
+----
+between_2_and_8	large_parts
+LINESTRING(1 1,3 3)	MULTIPOLYGON(((0 0,9 0,9 9,0 0)))
+
+# DOCS_TEST: st_shiftlongitude
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsText(ST_ShiftLongitude('LINESTRING(170 0, -170 0)')) AS shifted,
+    ST_AsText(ST_WrapX('LINESTRING(170 0, 190 0)', 180, -360)) AS wrapped;
+----
+shifted	wrapped
+LINESTRING(170 0,190 0)	MULTILINESTRING((170 0,180 0),(-180 0,-170 0))
+
+# DOCS_TEST: st_addmeasure
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsText(ST_AddMeasure('LINESTRING(0 0, 3 4, 3 14)', 0, 30)) AS with_measures,
+    ST_AsText(ST_LocateBetweenElevations('LINESTRING Z (0 0 0, 10 0 10)', 2, 5)) AS between_heights,
+    ST_AsText(ST_3DLineInterpolatePoint('LINESTRING Z (0 0 0, 0 0 10)', 0.3)) AS up_the_line;
+----
+with_measures	between_heights	up_the_line
+LINESTRING M (0 0 0,3 4 10,3 14 30)	MULTILINESTRING Z ((2 0 2,5 0 5))	POINT Z (0 0 3)
+
+# DOCS_TEST: st_closestpointofapproach
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_ClosestPointOfApproach(a, b) AS at,
+    ST_DistanceCPA(a, b) AS distance,
+    a |=| b AS same_by_operator,
+    ST_CPAWithin(a, b, 1) AS within_1,
+    ST_IsValidTrajectory(a) AS is_track
+FROM (SELECT
+    'LINESTRING M (0 0 0, 10 0 10)'::GEOMETRY AS a,
+    'LINESTRING M (5 5 0, 5 -5 10)'::GEOMETRY AS b);
+----
+at	distance	same_by_operator	within_1	is_track
+5	0	0	t	t
+
+# DOCS_TEST: st_transform
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_AsText(ST_Transform('SRID=4326;POINT(13.4 52.5)'::GEOMETRY, 3857), 2) AS web_mercator,
+    ST_AsText(ST_Transform(ST_Point(391779, 5818088, 25833), 'EPSG:4326'), 5) AS from_utm,
+    ST_AsText(ST_Transform(ST_Point(13.4, 52.5), '+proj=longlat +datum=WGS84', '+proj=laea +lat_0=52 +lon_0=13'), 1) AS by_definition;
+----
+web_mercator	from_utm	by_definition
+POINT(1491681.18 6891041.72)	POINT(13.40564 52.50217)	POINT(27164.5 55710.3)
+
+# DOCS_TEST: st_transform_rows
+# DOCS_TEST_BODY
+query
+SELECT
+    zone,
+    ST_AsText(ST_Transform(ST_Point(x, y), 'EPSG:' || zone, 4326), 4) AS place
+FROM (VALUES
+    (25832, 691608, 5334760),
+    (25833, 391779, 5818088)
+) AS readings(zone, x, y);
+----
+zone	place
+25832	POINT(11.5756 48.1372)
+25833	POINT(13.4056 52.5022)
+
+# DOCS_TEST: st_srid
+# DOCS_TEST_BODY
+query
+SELECT
+    ST_SRID('SRID=3857;POINT(1 2)'::GEOMETRY) AS srid,
+    ST_AsEWKT(ST_SetSRID(ST_Point(13.4, 52.5), 4326)) AS labelled,
+    ST_SRID('POINT(1 2)'::GEOMETRY) AS none;
+----
+srid	labelled	none
+3857	SRID=4326;POINT(13.4 52.5)	0
+
+# DOCS_TEST: spatial_ref_sys
+# DOCS_TEST_BODY
+query
+SELECT srid, auth_name, proj4text
+FROM spatial_ref_sys
+WHERE srid = 25833;
+----
+srid	auth_name	proj4text
+25833	EPSG	+proj=utm +zone=33 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs
+
+# DOCS_TEST: addgeometrycolumn
+statement ok
+DROP TABLE IF EXISTS roads;
+
+statement ok
+CREATE TABLE roads (id INTEGER, name TEXT);
+
+# DOCS_TEST_BODY
+query
+SELECT AddGeometryColumn('roads', 'geom', 4326, 'LINESTRING', 2);
+----
+addgeometrycolumn
+public.roads.geom SRID:4326 TYPE:LINESTRING DIMS:2 
+
+# DOCS_TEST: postgis_srs
+# DOCS_TEST_BODY
+query
+SELECT srname, ST_AsText(point_sw) AS southwest, ST_AsText(point_ne) AS northeast
+FROM postgis_srs('EPSG', '25833');
+----
+srname	southwest	northeast
+ETRS89 / UTM zone 33N	POINT(12 34.79)	POINT(18.01 84.01)
+
+# DOCS_TEST: geography_distance
+# DOCS_TEST_BODY
+query
+SELECT
+    round(ST_Distance(berlin, sydney) / 1000) AS km,
+    round(ST_Distance(berlin, sydney, false) / 1000) AS km_on_a_sphere,
+    round(degrees(ST_Azimuth(berlin, sydney))) AS start_direction,
+    ST_AsText(ST_LineInterpolatePoint(ST_MakeLine(berlin::GEOMETRY, sydney::GEOMETRY)::GEOGRAPHY, 0.5), 1) AS halfway
+FROM (SELECT
+    'POINT(13.4 52.5)'::GEOGRAPHY AS berlin,
+    'POINT(151.2 -33.9)'::GEOGRAPHY AS sydney);
+----
+km	km_on_a_sphere	start_direction	halfway
+16091	16097	75	POINT(104.1 23.1)
+
+# DOCS_TEST: geography_buffer
+# DOCS_TEST_BODY
+query
+SELECT
+    round(ST_Area(area) / 1e6, 1) AS km2,
+    ST_DWithin(area, 'POINT(180 0)'::GEOGRAPHY, 0) AS reaches_the_date_line,
+    ST_AsText(ST_Intersection(area, 'LINESTRING(179 0, -179 0)'::GEOGRAPHY), 2) AS equator_inside
+FROM (SELECT ST_Buffer('POINT(179.9 0)'::GEOGRAPHY, 50000) AS area);
+----
+km2	reaches_the_date_line	equator_inside
+7803.6	t	LINESTRING(179.45 0,-179.65 0)
+
+# DOCS_TEST: st_clusterdbscan
+# DOCS_TEST_BODY
+query
+SELECT
+    name,
+    ST_ClusterDBSCAN(geom, 2, 2) OVER () AS cluster
+FROM (VALUES
+    ('a', 'POINT(0 0)'::GEOMETRY),
+    ('b', 'POINT(1 0)'),
+    ('c', 'POINT(2 1)'),
+    ('d', 'POINT(9 9)')
+) AS places(name, geom)
+ORDER BY name;
+----
+name	cluster
+a	0
+b	0
+c	0
+d	NULL
+
+# DOCS_TEST: st_clusterkmeans
+# DOCS_TEST_BODY
+query
+SELECT
+    name,
+    ST_ClusterKMeans(geom, 2) OVER () AS cluster
+FROM (VALUES
+    ('a', 'POINT(0 0)'::GEOMETRY),
+    ('b', 'POINT(1 0)'),
+    ('c', 'POINT(8 9)'),
+    ('d', 'POINT(9 9)')
+) AS places(name, geom)
+ORDER BY name;
+----
+name	cluster
+a	0
+b	0
+c	1
+d	1
+
+# DOCS_TEST: st_clusterwithin
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(unnest(ST_ClusterWithin(geom, 2))) AS cluster
+FROM (VALUES
+    ('POINT(0 0)'::GEOMETRY),
+    ('POINT(1 0)'),
+    ('POINT(9 9)')
+) AS places(geom);
+----
+cluster
+GEOMETRYCOLLECTION(POINT(0 0),POINT(1 0))
+GEOMETRYCOLLECTION(POINT(9 9))
+
+# DOCS_TEST: st_coveragesimplify
+# DOCS_TEST_BODY
+query
+SELECT
+    name,
+    ST_AsText(ST_CoverageSimplify(geom, 1) OVER ()) AS simplified,
+    ST_AsText(ST_CoverageInvalidEdges(geom) OVER ()) AS invalid_edges
+FROM (VALUES
+    ('west', 'POLYGON((0 0, 5 0, 5.2 3, 4.9 6, 5 9, 0 9, 0 0))'::GEOMETRY),
+    ('east', 'POLYGON((5 0, 9 0, 9 9, 5 9, 4.9 6, 5.2 3, 5 0))')
+) AS districts(name, geom)
+ORDER BY name;
+----
+name	simplified	invalid_edges
+east	POLYGON((5 0,9 0,9 9,5 9,5 0))	NULL
+west	POLYGON((5 0,5 9,0 9,0 0,5 0))	NULL
+
+# DOCS_TEST: st_coverageclean
+# DOCS_TEST_BODY
+query
+SELECT
+    name,
+    ST_AsText(ST_CoverageClean(geom, 0.5) OVER ()) AS clean
+FROM (VALUES
+    ('west', 'POLYGON((0 0, 5 0, 5 9, 0 9, 0 0))'::GEOMETRY),
+    ('east', 'POLYGON((5 0, 9 0, 9 9, 5 9, 5.2 4, 5 0))')
+) AS districts(name, geom)
+ORDER BY name;
+----
+name	clean
+east	POLYGON((5 0,5 9,9 9,9 0,5 0))
+west	POLYGON((5 0,0 0,0 9,5 9,5 0))
+
+# DOCS_TEST: st_coverageunion
+# DOCS_TEST_BODY
+query
+SELECT ST_AsText(ST_CoverageUnion(geom)) AS outline
+FROM (VALUES
+    ('POLYGON((0 0, 5 0, 5 9, 0 9, 0 0))'::GEOMETRY),
+    ('POLYGON((5 0, 9 0, 9 9, 5 9, 5 0))')
+) AS districts(geom);
+----
+outline
+POLYGON((0 9,5 9,9 9,9 0,5 0,0 0,0 9))
+
+# DOCS_TEST: st_asmarc21
+# DOCS_TEST_BODY
+query
+SELECT ST_AsMARC21('SRID=4326;POLYGON((13 52, 14 52, 14 53, 13 52))') AS marc21;
+----
+marc21
+<record xmlns="http://www.loc.gov/MARC21/slim"><datafield tag="034" ind1="1" ind2=" "><subfield code="a">a</subfield><subfield code="d">E0130000</subfield><subfield code="e">E0140000</subfield><subfield code="f">N0530000</subfield><subfield code="g">N0520000</subfield></datafield></record>

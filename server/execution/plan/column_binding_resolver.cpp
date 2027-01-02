@@ -93,27 +93,12 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
       SetBindings(op.GetColumnBindings(), op.types);
       return;
     }
-    case LogicalOperatorType::LOGICAL_SPATIAL_JOIN: {
-      auto& predicate = downCast<BoundFunctionExpression>(
-        *downCast<LogicalSpatialJoin>(op).spatial_predicate);
-      for (idx_t side = 0; side < op.children.size(); side++) {
-        VisitOperator(*op.children[side]);
-        VisitExpression(&predicate.GetChildrenMutable()[side]);
-      }
-      SetBindings(op.GetColumnBindings(), op.types);
-      return;
-    }
+    case LogicalOperatorType::LOGICAL_SPATIAL_JOIN:
     case LogicalOperatorType::LOGICAL_ANY_JOIN: {
       // ANY join, this join is different because we evaluate the expression on
       // the bindings of BOTH join sides at once i.e. we set the bindings first
       // to the full bindings of both children, and then resolve the expressions
       // of this operator
-      auto& any_join = downCast<LogicalAnyJoin>(op);
-      if (any_join.join_type == JoinType::RIGHT_SEMI ||
-          any_join.join_type == JoinType::RIGHT_ANTI) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG("RIGHT SEMI/ANTI any join not supported yet"));
-      }
       VisitOperator(*op.children[0]);
       auto left_bindings = bindings;
       auto left_types = types;

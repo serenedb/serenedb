@@ -348,7 +348,7 @@ Each file holds at most `ROW_GROUPS_PER_FILE` row groups, also while several thr
 | `BLOOM_FILTER_FALSE_POSITIVE_RATIO` | `0.01` | The share of lookups for an absent value that a bloom filter lets through, above 0 and up to 1. A lower ratio makes larger filters, up to 128 MiB for a column chunk. |
 | `WRITE_TIMESTAMP_AS_INT96` | `false` | Writes timestamps as 96-bit `INT96` values, which SereneDB reads back as timestamps. |
 | `TIMESTAMP_IS_ADJUSTED_TO_UTC` | `auto` | Marks timestamp columns as UTC. `auto` marks only `timestamptz` columns. With `true`, a `timestamp` column reads back as `timestamptz`. |
-| `GEOPARQUET_VERSION` | `V1` | How `GEOMETRY` columns are described: `V1` writes GeoParquet 1.0 metadata, `V2` writes GeoParquet 2.0 metadata and the Parquet geometry type, `'BOTH'` writes GeoParquet 1.0 metadata and the Parquet geometry type, and `NONE` writes the Parquet geometry type alone. |
+| `GEOPARQUET_VERSION` | `V1` | How `GEOMETRY` and [`GEOGRAPHY`](../../reference/sql/types/geography.md) columns are described: `V1` writes GeoParquet 1.0 metadata, `V2` writes GeoParquet 2.0 metadata and the Parquet geometry or geography type, `'BOTH'` writes GeoParquet 1.0 metadata and the Parquet type, and `NONE` writes the Parquet type alone. Only the Parquet type has a bounding box per row group, which lets a query with `&&` skip row groups. [Geometry columns](#geometry-columns) says which shapes each version can describe. |
 | `SHREDDING` | automatic | The types in which `VARIANT` columns are stored, as a struct such as `{v: 'INTEGER'}`; see [`VARIANT`](../../reference/sql/types/variant.md). |
 | `ENCRYPTION_CONFIG` | none | Encrypts the file; see [Parquet Encryption](./parquet-metadata-and-encryption.md). |
 
@@ -450,6 +450,35 @@ Reading such a file gives text columns. `COPY ... FROM` loads them back into col
 Text that is not a valid value of the column's type fails the `COPY`. The error names the file and the column and carries the error of that type:
 
 <SqlLogicTest id="data/formats/parquet/pg_types_invalid" />
+
+## Geometry columns
+
+A Parquet file says in one of two ways that a column holds shapes: with Parquet's own geometry and geography types, or with the metadata of [GeoParquet](https://geoparquet.org/) 1.0, 1.1 or 2.0. SereneDB reads the columns of both as [`GEOMETRY`](../../reference/sql/types/geometry.md) and [`GEOGRAPHY`](../../reference/sql/types/geography.md):
+
+<SqlLogicTest id="data/formats/parquet/geometry_columns" />
+
+A file can store its shapes as WKB or in one of GeoParquet's native encodings, `point`, `linestring`, `polygon`, `multipoint`, `multilinestring` and `multipolygon`, which hold the coordinates as numbers. Files with different versions and encodings can be read as one table. A column whose metadata has `edges` other than `planar` is a `GEOGRAPHY`. A column whose type doesn't match its encoding fails the query, for example with `Geoparquet column 'g' is not encoded as point, its type is BLOB`.
+
+A condition on the shapes, such as `&&` or `ST_Intersects`, skips the row groups that hold no match. For that a file needs one of these:
+
+- the bounding boxes of Parquet's own types
+- coordinates in a native encoding, with min/max statistics
+- for a `GEOMETRY` column, bounding boxes in columns of their own that the metadata names as its `covering`
+
+`COPY ... TO` writes shapes as WKB. What the file says about them depends on `GEOPARQUET_VERSION`:
+
+| Version | Described by | Shapes with M coordinates | Shapes inside structs, lists and maps |
+| :-- | :-- | :-- | :-- |
+| `V1` | GeoParquet 1.0 | no | no |
+| `'BOTH'` | GeoParquet 1.0 and Parquet's type | by Parquet's type | by Parquet's type |
+| `V2` | GeoParquet 2.0 and Parquet's type | yes | by Parquet's type |
+| `NONE` | Parquet's type | yes | yes |
+
+Any program that reads Parquet can open a `V1` file, and sees plain binary columns if it knows nothing of shapes. The other three versions use Parquet's own types, and a program that doesn't know these may refuse the whole file.
+
+Shapes that a file doesn't describe read back as `BLOB` values with WKB, which [`ST_GeomFromWKB`](../../reference/sql/functions/geometry.md) turns into geometries.
+
+With the [setting](../../reference/settings.md) `enable_geoparquet_conversion` off, GeoParquet metadata is neither read nor written: a column of a GeoParquet file has the type Parquet gives it, `BLOB` for WKB and structs and lists for a native encoding.
 
 <a id="encryption"></a>
 

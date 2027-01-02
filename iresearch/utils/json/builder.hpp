@@ -75,6 +75,8 @@ class JsonBuilder {
   void Colon() { _text += ':'; }
   void StartObject() { _text += '{'; }
   void EndObject() { _text += '}'; }
+  void StartArray() { _text += '['; }
+  void EndArray() { _text += ']'; }
 
   std::string_view View() const { return _text; }
   size_t Size() const { return _text.size(); }

@@ -120,7 +120,7 @@ class FullScanner {
   struct MultiFilter {
     const duckdb::MultiColumnChecker* checker;
     std::vector<const irs::ColumnReader*> readers;
-    std::vector<irs::BlockWindow> windows;
+    std::vector<irs::ColumnReader::Zone> zones;
     std::vector<size_t> loaded;
     std::vector<duckdb::BaseStatistics> stats;
     uint64_t live_begin = 0;

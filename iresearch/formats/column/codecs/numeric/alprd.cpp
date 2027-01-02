@@ -39,6 +39,7 @@
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/numeric/alp_primitives.hpp"
 #include "iresearch/formats/column/codecs/numeric/alp_scan.hpp"
+#include "iresearch/formats/column/codecs/numeric/kernels.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/types/statistics/writer.hpp"
 #include "iresearch/utils/compiler.hpp"
@@ -539,9 +540,7 @@ class AlpRdCompressionState {
     _stats_writer.AddNulls(_nulls_idx);
     _stats_writer.AddValues(_vector_idx - _nulls_idx);
     if (_vector_idx != _nulls_idx) {
-      for (idx_t i = 0; i < _vector_idx; ++i) {
-        _stats_writer.UpdateMinMax(std::bit_cast<T>(_input_vector[i]));
-      }
+      numeric::UpdateStats(_stats_writer, _input_vector, _vector_idx);
     }
     _segment.count += _vector_idx;
 
@@ -671,7 +670,7 @@ template<typename T>
 struct AlpRdVectorState {
   using Exact = alp::ExactType<T>;
 
-  idx_t index = 0;
+  idx_t decoded_vector = duckdb::DConstants::INVALID_INDEX;
   Exact decoded_values[kVectorSize];
 };
 
@@ -717,12 +716,12 @@ alp::SegmentLayout ReadAlpRdSegmentLayout(duckdb::const_data_ptr_t base,
 }
 
 struct AlpRdVector {
-  duckdb::const_data_ptr_t values = nullptr;
-  duckdb::const_data_ptr_t left = nullptr;
-  duckdb::const_data_ptr_t right = nullptr;
-  duckdb::const_data_ptr_t exceptions = nullptr;
-  duckdb::const_data_ptr_t positions = nullptr;
-  uint16_t exceptions_count = 0;
+  duckdb::const_data_ptr_t values;
+  duckdb::const_data_ptr_t left;
+  duckdb::const_data_ptr_t right;
+  duckdb::const_data_ptr_t exceptions;
+  duckdb::const_data_ptr_t positions;
+  uint16_t exceptions_count;
 };
 
 template<typename T>
@@ -798,15 +797,14 @@ alp::ExactType<T>* ResultValues(const AlpRdScanState<T>&,
 }
 
 template<typename T>
-void LoadVector(AlpRdScanState<T>& state, alp::ExactType<T>* value_buffer) {
+void LoadVector(const AlpRdScanState<T>& state, idx_t vector_index,
+                alp::ExactType<T>* value_buffer) {
   const auto& header = state.header;
-  state.vector_state->index = 0;
-
   const idx_t vector_size =
-    std::min<idx_t>(kVectorSize, state.count - state.total_value_count);
+    std::min<idx_t>(kVectorSize, state.count - vector_index * kVectorSize);
   const auto vector =
     OpenVector<T>(state.layout, header.left_bit_width, header.right_bit_width,
-                  state.total_value_count / kVectorSize, vector_size);
+                  vector_index, vector_size);
   if (vector.exceptions_count == kUncompressedModeSentinel) {
     std::memcpy(value_buffer, vector.values, sizeof(T) * vector_size);
     return;
@@ -851,6 +849,20 @@ IRS_FORCE_INLINE alp::ExactType<T> ValueAt(const AlpRdScanState<T>& state,
   const auto left_value = header.left_parts_dict[code];
   return (static_cast<Exact>(left_value) << header.right_bit_width) |
          right_value;
+}
+
+template<typename T>
+IRS_FORCE_INLINE void PrefetchValue(const AlpRdScanState<T>& state,
+                                    const AlpRdVector& vector, idx_t index) {
+  if (vector.exceptions_count == kUncompressedModeSentinel) {
+    __builtin_prefetch(vector.values + index * sizeof(alp::ExactType<T>));
+    return;
+  }
+  __builtin_prefetch(vector.left + index * state.header.left_bit_width / 8);
+  __builtin_prefetch(vector.right + index * state.header.right_bit_width / 8);
+  if (vector.exceptions_count) {
+    __builtin_prefetch(vector.positions + vector.exceptions_count);
+  }
 }
 
 template<typename T>

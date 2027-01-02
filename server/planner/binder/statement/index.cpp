@@ -31,6 +31,7 @@
 #include <ranges>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -100,9 +101,9 @@ constexpr std::string_view kCreateIndex = "CREATE_INDEX";
 constexpr std::string_view kAlterIndex = "ALTER_INDEX";
 constexpr std::string_view kReindex = "REINDEX";
 
-constexpr std::array kBuiltinMethods{sdb::catalog::kIncludedKeyMethod,
-                                     sdb::catalog::kIvfKeyMethod,
-                                     sdb::catalog::kHnswKeyMethod};
+constexpr std::array kBuiltinMethods{
+  sdb::catalog::kIncludedKeyMethod, sdb::catalog::kIvfKeyMethod,
+  sdb::catalog::kHnswKeyMethod, sdb::catalog::kGeoKeyMethod};
 
 struct IndexableColumn {
   Oid oid = 0;
@@ -146,29 +147,56 @@ const ColumnRefExpression* AsColumn(const ParsedExpression& tree) {
   return column.fields == 0 ? &column : nullptr;
 }
 
-bool IsPlain(const CreateIndexInfo& info) {
-  if (info.method == sdb::catalog::kInvertedIndexTypeName) {
-    return false;
+enum class AccessMethod : uint8_t {
+  Inverted,
+  Plain,
+  Spatial,
+};
+
+AccessMethod MethodOf(const CreateIndexInfo& info) {
+  using enum AccessMethod;
+  const auto& name = info.method;
+  if (name == sdb::catalog::kInvertedIndexTypeName) {
+    return Inverted;
   }
-  if (!info.method.empty() && info.method != "btree" && info.method != "art") {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-      ERR_MSG("access method \"", info.method, "\" does not exist"));
+  if (name.empty() || name == "btree" || name == "art") {
+    return Plain;
   }
-  return true;
+  if (name == "gist" || name == "spgist") {
+    return Spatial;
+  }
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                  ERR_MSG("access method \"", name, "\" does not exist"));
+}
+
+bool IsShapeOpclass(std::string_view name) {
+  static constexpr auto kNames = std::to_array<std::string_view>({
+    "btree_geography_ops",
+    "btree_geometry_ops",
+    "gist_geography_ops",
+    "gist_geometry_ops_2d",
+    "gist_geometry_ops_nd",
+    "spgist_geography_ops_nd",
+    "spgist_geometry_ops_2d",
+    "spgist_geometry_ops_3d",
+    "spgist_geometry_ops_nd",
+  });
+  return absl::c_linear_search(kNames, name);
 }
 
 class IndexBuilder final {
  public:
   IndexBuilder(Binder& binder, const Object& relation, const Object& index,
-               IndexDefinition& definition, bool plain)
+               IndexDefinition& definition, std::string_view access,
+               AccessMethod method)
     : _binder{binder},
       _relation{relation},
       _index{index},
       _definition{definition},
       _columns{ColumnsOf(relation)},
       _owner{binder.ScopeAs(binder.OwnerOf(relation)).run},
-      _plain{plain} {
+      _access{access},
+      _method{method} {
     _by_name.Reserve(_columns.size());
     for (size_t i = 0; i < _columns.size(); ++i) {
       _by_name.Add(Identifier{_columns[i].name}, i);
@@ -205,9 +233,22 @@ class IndexBuilder final {
                : descending ? OrderByNullType::NULLS_FIRST
                             : OrderByNullType::NULLS_LAST,
     };
+    const bool is_shape = GeoType::IsGeo(element.type);
+    if (_method == AccessMethod::Spatial && !is_shape) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+        ERR_MSG("data type ",
+                sdb::catalog::TypeName(
+                  sdb::catalog::SessionLookup(_binder.context), element.type),
+                " has no default operator class for access method \"", _access,
+                "\""),
+        ERR_HINT("GiST and SP-GiST indexes take columns of type geometry or "
+                 "geography."));
+    }
     if (parsed.options) {
       const auto method = parsed.opclass->ToString();
       if (!sdb::connector::IsVectorMethod(method) &&
+          method != sdb::catalog::kGeoKeyMethod &&
           method != sdb::catalog::kPlainKeyMethod) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
@@ -216,11 +257,15 @@ class IndexBuilder final {
       }
       key.method = method;
       key.options = *parsed.options;
-    } else if (parsed.opclass) {
+    } else if (parsed.opclass && is_shape && IsGeo(*parsed.opclass)) {
+      key.method = sdb::catalog::kGeoKeyMethod;
+    } else if (parsed.opclass &&
+               !(is_shape && IsShapeOpclass(parsed.opclass->name))) {
       sdb::connector::CheckTakesDictionary(element.label, element.type,
                                            parsed.opclass->name);
-      key.dictionary = FindDictionary(*parsed.opclass, element.label);
-    } else if (_plain && !sdb::connector::HasTermDictionary(element.type)) {
+      key.dictionary = FindDictionary(*parsed.opclass, element);
+    } else if (_method != AccessMethod::Inverted &&
+               !sdb::connector::HasTermDictionary(element.type)) {
       key.method = sdb::catalog::kPlainKeyMethod;
     }
     if (_definition.unique && element.is_virtual) {
@@ -264,6 +309,13 @@ class IndexBuilder final {
   }
 
   void Finish() {
+    if (_method == AccessMethod::Spatial && _definition.keys.empty()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+        ERR_MSG("access method \"", _access, "\" has nothing to index"),
+        ERR_HINT("An element with ", sdb::catalog::kIncludedKeyMethod,
+                 "() is only stored: list the shape once more without it."));
+    }
     auto& used = _definition.used;
     irs::containers::SortUnique(used);
     if (_session_object && !sdb::catalog::IsSession(_index.header.oid)) {
@@ -280,6 +332,11 @@ class IndexBuilder final {
     LogicalType type;
     std::string label;
   };
+
+  static bool IsGeo(const QualifiedName& opclass) {
+    return !opclass.IsQualified() &&
+           opclass.name == sdb::catalog::kGeoKeyMethod;
+  }
 
   static bool IsIncluded(const ParsedIndexKey& parsed) {
     return parsed.opclass && !parsed.opclass->IsQualified() &&
@@ -399,7 +456,7 @@ class IndexBuilder final {
     _definition.included.push_back(std::move(included));
   }
 
-  Oid FindDictionary(const QualifiedName& name, std::string_view label) {
+  Oid FindDictionary(const QualifiedName& name, const Element& element) {
     const auto& view = _binder.View();
     const auto schema = _relation.header.parent;
     const Object* dictionary = nullptr;
@@ -414,12 +471,15 @@ class IndexBuilder final {
         _binder.GetLookup().Find(NameSet::Dictionaries, Asked{.name = name});
     }
     if (!dictionary) {
+      if (IsGeo(name)) {
+        sdb::connector::RequireShapes(element.label, element.type);
+      }
       const bool builtin = !name.IsQualified() &&
                            absl::c_linear_search(kBuiltinMethods, name.name);
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
         ERR_MSG("Unknown opclass '", absl::StrJoin(name.Parts(), "."),
-                "' on column '", label,
+                "' on column '", element.label,
                 "': no text dictionary by that name in schema '",
                 view.Get(schema).header.name, "'"),
         ERR_HINT(builtin ? absl::StrCat("'", name.name,
@@ -443,12 +503,13 @@ class IndexBuilder final {
   NameIndex _by_name;
   std::shared_ptr<const RunScope> _owner;
   const Object* _session_object = nullptr;
-  bool _plain;
+  std::string_view _access;
+  AccessMethod _method;
 };
 
 NewObject MakeIndex(Binder& binder, const CreateIndexInfo& info,
                     const Object& relation) {
-  const bool plain = IsPlain(info);
+  const auto method = MethodOf(info);
   const bool of_view = relation.header.kind == Kind::View;
   const bool temporary = sdb::catalog::IsSession(relation.header.oid);
   if (of_view && info.unique) {
@@ -479,7 +540,8 @@ NewObject MakeIndex(Binder& binder, const CreateIndexInfo& info,
     TablespaceFor(binder, info.tablespace, binder.View().PlaceOf(relation),
                   without_tablespace);
   definition->unique = info.unique;
-  IndexBuilder builder{binder, relation, index, *definition, plain};
+  IndexBuilder builder{binder,      relation,    index,
+                       *definition, info.method, method};
   if (index.header.name.empty()) {
     index.header.name = sdb::catalog::FreeRelationName(
       change, relation.header.parent, builder.AutomaticName(info));

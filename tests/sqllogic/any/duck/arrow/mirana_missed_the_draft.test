@@ -35,10 +35,18 @@ COPY (SELECT from_base64(
     'AAAAAAEIAAAAAAAAAP////8AAAAA'
 )) TO '${__TEST_DIR__}/dense_picks.arrows' (FORMAT blob);
 
+onlyif duckdb
 statement error
 SELECT * FROM read_arrow('${__TEST_DIR__}/dense_picks.arrows');
 ----
-<REGEX>:^(?:db error: ERROR: Unsupported Internal Arrow Type \+ud:0,1|Not implemented Error: Unsupported Internal Arrow Type: "d" Union).*
+Not implemented Error: Unsupported Internal Arrow Type: "d" Union
+
+
+onlyif serenedb
+query
+SELECT * FROM read_arrow('${__TEST_DIR__}/dense_picks.arrows');
+----
+pick
 
 
 statement count 1

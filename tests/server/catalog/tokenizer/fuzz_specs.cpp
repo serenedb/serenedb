@@ -26,7 +26,6 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/session/connection.hpp"
@@ -151,31 +150,6 @@ const std::vector<std::string>& BreakDict() {
     ". ",   "! ",     "? ",       "\n\n",    "\r\n\r\n", " ",
     " ",  "Mr.",    "e.g.",     "3.14",    "don't",    "co-op",
     "中文", "テスト", "แบบทดสอบ", "العربية", "ㄱ"};
-  return kWords;
-}
-
-const std::vector<std::string>& GeoDict() {
-  static const std::vector<std::string> kWords = {"type",
-                                                  "coordinates",
-                                                  "Point",
-                                                  "Polygon",
-                                                  "LineString",
-                                                  "MultiPoint",
-                                                  "geometries",
-                                                  "lat",
-                                                  "lng",
-                                                  "location",
-                                                  "[",
-                                                  "]",
-                                                  "{",
-                                                  "}",
-                                                  ":",
-                                                  "\"type\":\"Point\"",
-                                                  "[13.4,52.5]",
-                                                  "1e400",
-                                                  "-0.0",
-                                                  "NaN",
-                                                  "\x01\x01\x00\x00\x00"};
   return kWords;
 }
 
@@ -1039,87 +1013,6 @@ void AddModels(std::vector<Spec>& out) {
             .load_parts = 4});
 }
 
-void AddGeo(std::vector<Spec>& out) {
-  Add(out, {.name = "geopoint[array_json]",
-            .config = [] { return Cfg{GeoPointTokenizer::Options{}}; },
-            .dict = GeoDict(),
-            .native = GeoJsonValues(),
-            .cost = 2});
-  Add(out, {.name = "geopoint[object_json]",
-            .config =
-              [] {
-                return Cfg{
-                  GeoPointTokenizer::Options{.latitude = {"location", "lat"},
-                                             .longitude = {"location", "lng"}}};
-              },
-            .dict = GeoDict(),
-            .native = GeoJsonValues(),
-            .cost = 2});
-
-  using Type = GeoJsonTokenizer::Type;
-  using Coding = GeoJsonTokenizer::Coding;
-  for (const auto type : {Type::Shape, Type::Centroid, Type::Point}) {
-    for (const auto coding : {Coding::Source, Coding::S2Point,
-                              Coding::S2LatLngF64, Coding::S2LatLngU32}) {
-      Add(out, {.name = std::string{"geojson[type="} +
-                        std::to_string(static_cast<int>(type)) + ",coding=" +
-                        std::to_string(static_cast<int>(coding)) + "]",
-                .config =
-                  [type, coding] {
-                    return Cfg{GeoJsonTokenizer::Options{.type = type,
-                                                         .coding = coding}};
-                  },
-                .dict = GeoDict(),
-                .native = GeoJsonValues(),
-                .cost = 2});
-    }
-  }
-  for (const auto& tuned :
-       {irs::geo::GeoOptions{
-          .max_cells = 4, .min_level = 0, .max_level = 12, .level_mod = 2},
-        irs::geo::GeoOptions{.max_cells = 64,
-                             .min_level = 8,
-                             .max_level = 30,
-                             .level_mod = 3,
-                             .optimize_for_space = true}}) {
-    Add(
-      out,
-      {.name = std::string{"geojson[cells="} + std::to_string(tuned.max_cells) +
-               ",levels=" + std::to_string(tuned.min_level) + ".." +
-               std::to_string(tuned.max_level) +
-               ",mod=" + std::to_string(tuned.level_mod) + "]",
-       .config =
-         [tuned] {
-           return Cfg{GeoJsonTokenizer::Options{.options = tuned,
-                                                .type = Type::Shape,
-                                                .coding = Coding::S2LatLngF64}};
-         },
-       .dict = GeoDict(),
-       .native = GeoJsonValues(),
-       .cost = 2});
-    Add(out, {.name = std::string{"geopoint[cells="} +
-                      std::to_string(tuned.max_cells) +
-                      ",mod=" + std::to_string(tuned.level_mod) + "]",
-              .config =
-                [tuned] {
-                  return Cfg{GeoPointTokenizer::Options{.options = tuned}};
-                },
-              .dict = GeoDict(),
-              .native = GeoJsonValues(),
-              .cost = 2});
-  }
-  Add(out, {.name = "geojson[wkb_shape]",
-            .config =
-              [] {
-                return Cfg{GeoJsonTokenizer::Options{.type = Type::Shape,
-                                                     .coding = Coding::Source}};
-              },
-            .input = duckdb::LogicalTypeId::GEOMETRY,
-            .dict = GeoDict(),
-            .native = GeoWkbValues(),
-            .cost = 2});
-}
-
 void AddWildcard(std::vector<Spec>& out) {
   Add(out,
       {.name = "wildcard[3]",
@@ -1475,7 +1368,6 @@ const std::vector<Spec>& AllSpecs() {
     AddIcuText(out);
     AddSynonyms(out);
     AddModels(out);
-    AddGeo(out);
     AddWildcard(out);
     AddShingle(out);
     AddPipeline(out);

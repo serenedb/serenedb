@@ -1,0 +1,268 @@
+# A scan reads only the coordinates that the functions of a query need, and EXPLAIN shows them behind the column.
+
+statement ok
+CREATE TABLE places AS SELECT i AS id, ST_PointZ(i, i * 2, i * 3) AS g FROM generate_series(1, 3000) i
+
+statement ok
+CREATE TABLE areas AS SELECT i AS id, ST_Buffer(ST_Point(i, i * 2), 1 + i % 4) AS g FROM generate_series(1, 3000) i
+
+statement ok
+CHECKPOINT
+
+# --- One function, or several over one column.
+
+query
+EXPLAIN (FORMAT compact) SELECT ST_X(g) FROM places
+----
+QUERY PLAN
+PROJECTION (est=3000) Projections: st_x(g)
+  IRESEARCH_SCAN (est=3000) Table: places; Projections: g (x)
+
+query
+SELECT sum(ST_X(g)), sum(ST_Y(g)), sum(ST_Z(g)), count(ST_M(g)) FROM places
+----
+sum	sum	sum	count
+4501500	9003000	13504500	0
+
+query
+EXPLAIN (FORMAT compact) SELECT ST_X(g), ST_ZMax(g) FROM places
+----
+QUERY PLAN
+PROJECTION (est=3000) Projections: st_x(g), st_zmax(g)
+  IRESEARCH_SCAN (est=3000) Table: places; Projections: g (x, z)
+
+query
+EXPLAIN (FORMAT compact) SELECT ST_NPoints(g), ST_GeometryType(g) FROM areas
+----
+QUERY PLAN
+PROJECTION (est=3000) Projections: st_npoints(g), st_geometrytype(g)
+  IRESEARCH_SCAN (est=3000) Table: areas; Projections: g (no coordinates)
+
+query
+SELECT ST_GeometryType(g), sum(ST_NPoints(g)) FROM areas GROUP BY 1
+----
+st_geometrytype	sum
+ST_Polygon	99000
+
+query
+EXPLAIN (FORMAT compact) SELECT ST_X(g), g FROM places
+----
+QUERY PLAN
+PROJECTION (est=3000) Projections: st_x(g), g
+  IRESEARCH_SCAN (est=3000) Table: places; Projections: g
+
+# --- Aggregates. Which values are distinct, and their order, depends on all of them.
+
+query
+EXPLAIN (FORMAT compact) SELECT ST_Extent(g) FROM places
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: st_extent(#0)
+  IRESEARCH_SCAN (est=3000) Table: places; Projections: g (x, y)
+
+query
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT g), count(CASE WHEN id > 5 THEN g END) FROM places
+----
+QUERY PLAN
+CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=3000) Table: places; Projections: g, id
+  CROSS_PRODUCT
+    UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+      HASH_GROUP_BY (est=3000) Groups: #0; Unread Groups: #0
+        PROJECTION (est=3000) Projections: g
+          CTE_SCAN (est=3000) CTE Index: 7
+    UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+      PROJECTION (est=3000) Projections: CASE  WHEN ((id > 5)) THEN (g) ELSE NULL::GEOMETRY END
+        CTE_SCAN (est=3000) CTE Index: 7
+
+query
+EXPLAIN (FORMAT compact) SELECT ST_Extent(g ORDER BY g) FILTER (WHERE ST_Z(g) > 5) FROM places
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: st_extent(#0)
+  IRESEARCH_SCAN (est=600) Table: places; Projections: g; Column Filter: (st_z(g) > 5)
+
+query
+SELECT ST_Extent(g)::text AS plane, (ST_3DExtent(g) FILTER (WHERE ST_Z(g) > 8990))::text AS solid FROM places
+----
+plane	solid
+BOX(1 2,3000 6000)	BOX3D(2997 5994 8991,3000 6000 9000)
+
+# --- A filter of the scan reads what it needs, and the output of the same column shares it.
+
+query
+EXPLAIN (FORMAT compact) SELECT ST_Y(g) FROM places WHERE ST_X(g) BETWEEN 5 AND 7
+----
+QUERY PLAN
+PROJECTION (est=600) Projections: st_y(g)
+  IRESEARCH_SCAN (est=600) Table: places; Projections: g (y); Column Filter: (st_x(g) BETWEEN 5 AND 7)
+
+query
+SELECT ST_Y(g) FROM places WHERE ST_X(g) BETWEEN 5 AND 7 ORDER BY 1
+----
+st_y
+10
+12
+14
+
+query
+SELECT ST_AsText(g) FROM places WHERE ST_Z(g) = 9
+----
+st_astext
+POINT Z (3 6 9)
+
+query
+SELECT count(*) FROM areas WHERE ST_NPoints(g) = 33 AND ST_XMin(g) > 100
+----
+count
+2897
+
+# --- Below other operators.
+
+query
+EXPLAIN (FORMAT compact) SELECT ST_X(g) FROM (SELECT g FROM places ORDER BY id DESC LIMIT 2) q
+----
+QUERY PLAN
+PROJECTION (est=2) Projections: st_x(g)
+  LOOKUP_JOIN (est=2) Key: rowid
+    TOP_N (est=2) Top: 2; Order By: #0 DESC
+      IRESEARCH_SCAN (est=3000) Table: places; Projections: id, rowid; Column Filter: optional: Dynamic Filter (id > ?)
+    IRESEARCH_SCAN (est=2) Index: places; Projections: g (x)
+
+query
+SELECT ST_X(g) FROM (SELECT g FROM places ORDER BY id DESC LIMIT 2) q ORDER BY 1
+----
+st_x
+2999
+3000
+
+query
+EXPLAIN (FORMAT compact) SELECT ST_Y(p.g) FROM places p JOIN areas a ON p.id = a.id AND ST_XMax(a.g) < 10
+----
+QUERY PLAN
+PROJECTION (est=600) Projections: st_y(g)
+  HASH_JOIN (est=600) Join Type: INNER; Conditions: id = id
+    PROJECTION (est=3000) Projections: CAST(#0 AS SMALLINT), #1
+      IRESEARCH_SCAN (est=3000) Table: places; Projections: id, g (y)
+    PROJECTION (est=600) Projections: CAST(#0 AS SMALLINT)
+      IRESEARCH_SCAN (est=600) Table: areas; Projections: id; Column Filter: (st_xmax(g) < 10)
+
+query
+SELECT ST_Y(p.g) FROM places p JOIN areas a ON p.id = a.id AND ST_XMax(a.g) < 10 ORDER BY 1
+----
+st_y
+2
+4
+6
+8
+10
+12
+16
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(ST_X(g)) FROM (SELECT g FROM places UNION ALL SELECT g FROM places WHERE id < 5) q
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
+  PROJECTION (est=3600) Projections: st_x(g)
+    UNION
+      IRESEARCH_SCAN (est=3000) Table: places; Projections: g (x)
+      IRESEARCH_SCAN (est=600) Table: places; Projections: g (x); Column Filter: (id < 5)
+
+query
+SELECT sum(ST_X(g)) FROM (SELECT g FROM places UNION ALL SELECT g FROM places WHERE id < 5) q
+----
+sum
+4501510
+
+query
+EXPLAIN (FORMAT compact) SELECT ST_X(g) FROM (SELECT g FROM places UNION SELECT g FROM areas) q
+----
+QUERY PLAN
+PROJECTION (est=2593) Projections: st_x(g)
+  HASH_GROUP_BY (est=2593) Groups: #0
+    UNION
+      IRESEARCH_SCAN (est=3000) Table: places; Projections: g
+      IRESEARCH_SCAN (est=3000) Table: areas; Projections: g
+
+query
+EXPLAIN (FORMAT compact) WITH picked AS MATERIALIZED (SELECT id, g FROM places) SELECT ST_X(a.g) FROM picked a JOIN picked b ON a.id = b.id + 1 WHERE ST_Y(b.g) = 4
+----
+QUERY PLAN
+CTE (est=3000) CTE Name: picked; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=3000) Table: places; Projections: id, g (x, y)
+  PROJECTION (est=3000) Projections: st_x(g)
+    HASH_JOIN (est=3000) Join Type: INNER; Conditions: id = (id + 1)
+      CTE_SCAN (est=3000) CTE Index: 0
+      PROJECTION (est=3000) Projections: #0
+        FILTER (est=3000) Expression: (st_y(g) = 4)
+          CTE_SCAN (est=3000) CTE Index: 0
+
+query
+WITH picked AS MATERIALIZED (SELECT id, g FROM places) SELECT ST_X(a.g), ST_Y(b.g) FROM picked a JOIN picked b ON a.id = b.id + 1 WHERE ST_Y(b.g) = 4
+----
+st_x	st_y
+3	4
+
+query
+EXPLAIN (FORMAT compact) SELECT id, row_number() OVER (ORDER BY ST_X(g)) FROM places
+----
+QUERY PLAN
+PROJECTION (est=3000) Projections: id, #2
+  WINDOW (est=3000) Projections: row_number() OVER (ORDER BY st_x(g) ASC NULLS LAST)
+    IRESEARCH_SCAN (est=3000) Table: places; Projections: id, g (x)
+
+query
+EXPLAIN (FORMAT compact) SELECT CASE WHEN g IS NULL THEN 0 ELSE ST_Y(g) END FROM (SELECT nullif(g, 'POINT(1 1)') AS g FROM places) q
+----
+QUERY PLAN
+PROJECTION (est=3000) Projections: CASE  WHEN ((g IS NULL)) THEN (0) ELSE st_y(g) END
+  PROJECTION (est=3000) Projections: g
+    IRESEARCH_SCAN (est=3000) Table: places; Projections: g
+
+# --- What stores or returns the shapes themselves reads all of them.
+
+query
+EXPLAIN (FORMAT compact) INSERT INTO places SELECT id, g FROM places WHERE ST_X(g) > 5
+----
+QUERY PLAN
+INSERT
+  IRESEARCH_SCAN (est=600) Table: places; Projections: id, g; Column Filter: (st_x(g) > 5)
+
+query
+EXPLAIN (FORMAT compact) SELECT g FROM places WHERE ST_X(g) > 5
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=600) Table: places; Projections: g; Column Filter: (st_x(g) > 5)
+
+# --- A distance is computed once, written as an operator or as a function.
+
+query
+EXPLAIN (FORMAT compact) SELECT id, ST_Distance(g, ST_Point(1, 2)) AS far FROM places ORDER BY g <-> ST_Point(1, 2) LIMIT 3
+----
+QUERY PLAN
+LOOKUP_JOIN (est=3) Key: rowid
+  TOP_N (est=3) Top: 3; Order By: #0 ASC
+    PROJECTION (est=3000) Projections: far, rowid
+      IRESEARCH_SCAN (est=3000) Table: places; Projections: g (x, y), rowid
+  IRESEARCH_SCAN (est=3) Index: places; Projections: id
+
+query
+EXPLAIN (FORMAT compact) SELECT id, ST_Distance(g::GEOGRAPHY, 'POINT(1 2)'::GEOGRAPHY, false) AS far FROM places ORDER BY g::GEOGRAPHY <-> 'POINT(1 2)'::GEOGRAPHY LIMIT 3
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: id, far
+  LOOKUP_JOIN (est=3) Key: rowid
+    TOP_N (est=3) Top: 3; Order By: #0 ASC
+      PROJECTION (est=3000) Projections: (#0 <-> 'POINT(1 2)'::GEOGRAPHY), rowid, g
+        PROJECTION (est=3000) Projections: CAST(g AS GEOGRAPHY), rowid, g
+          IRESEARCH_SCAN (est=3000) Table: places; Projections: g, rowid
+    IRESEARCH_SCAN (est=3) Index: places; Projections: id
+
+query
+SELECT id, round(ST_Distance(g, ST_Point(1, 2)), 3) AS far FROM places ORDER BY g <-> ST_Point(1, 2), id LIMIT 3
+----
+id	far
+1	0
+2	2.236
+3	4.472

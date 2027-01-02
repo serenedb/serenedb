@@ -280,15 +280,11 @@ id	score
 
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY ngs_s2 AS encode_geojson(coding := 's2point');
-
-
-statement ok
 CREATE TABLE ngg (id INT PRIMARY KEY, body TEXT, geo GEOMETRY('OGC:CRS84'));
 
 
 statement ok
-CREATE INDEX ngg_idx ON ngg USING inverted (id, body ngs_d, geo ngs_s2);
+CREATE INDEX ngg_idx ON ngg USING inverted (id, body ngs_d, geo);
 
 
 statement ok
@@ -344,7 +340,7 @@ CREATE TABLE ngh (id INT PRIMARY KEY, body TEXT NOT NULL, geo GEOMETRY('OGC:CRS8
 
 
 statement ok
-CREATE INDEX ngh_idx ON ngh USING inverted (id, body ngs_d, geo ngs_s2);
+CREATE INDEX ngh_idx ON ngh USING inverted (id, body ngs_d, geo);
 
 
 statement ok

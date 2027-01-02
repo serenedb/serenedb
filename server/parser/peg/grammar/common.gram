@@ -169,7 +169,7 @@ HourToSecond <- HourKeyword 'TO' SecondKeyword
 MinuteToSecond <- MinuteKeyword 'TO' SecondKeyword
 
 BitType <- 'BIT' 'VARYING'? Parens(List(Expression))?
-GeometryType <- 'GEOMETRY' Parens(Expression)?
+GeometryType <- 'GEOMETRY' TypeModifiers?
 VariantType <- 'VARIANT'
 
 NumericType <- SimpleNumericType / DecimalNumericType

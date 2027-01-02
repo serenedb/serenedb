@@ -65,8 +65,7 @@ struct ParquetStatisticsUtils {
 
   static std::unique_ptr<BaseStatistics> TransformParquetStatistics(
     const LogicalType& type, const ParquetColumnSchema& schema,
-    const duckdb_parquet::Statistics& parquet_stats, bool can_have_nan,
-    optional_ptr<const duckdb_parquet::ColumnChunk> column_chunk = nullptr);
+    const duckdb_parquet::Statistics& parquet_stats, bool can_have_nan);
 
   //! Whether the column can contain NaN values - uses nan_count if present,
   //! otherwise the can_have_nan option

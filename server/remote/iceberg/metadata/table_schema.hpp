@@ -28,7 +28,8 @@ namespace duckdb {
 class IcebergTableSchema {
  public:
   static std::shared_ptr<IcebergTableSchema> ParseSchema(
-    const rest_api_objects::Schema& schema);
+    const rest_api_objects::Schema& schema,
+    const std::optional<IcebergProperties>& properties);
   rest_api_objects::Schema ToRESTObject() const;
 
  public:

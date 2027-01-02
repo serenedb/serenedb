@@ -1,0 +1,248 @@
+# Rows that an index finds here and there, one by one or in dense runs, pass
+# the filters over the stored columns with their own scores. One thread keeps
+# the rows of an INSERT in one segment.
+
+statement ok
+SET threads = 1
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY fsh_words AS split_text(case := 'lower') WITH (frequency, position, norm)
+
+
+# A word every 97 rows, and in 800 rows one after another. How often it is there, and so the score, follows from the id.
+statement ok
+CREATE TABLE notes (id INT PRIMARY KEY, words TEXT, n INT, place JSON) WITH (compaction_interval = 0)
+
+
+statement ok
+CREATE INDEX notes_idx ON notes USING inverted (words fsh_words, (place::geography) geo, (place::geography) included())
+
+
+statement ok
+INSERT INTO notes
+SELECT i, CASE WHEN i % 97 = 0 OR i BETWEEN 20101 AND 20900 THEN repeat('rare ', 1 + i % 4) ELSE 'common' END, i % 10,
+       CASE WHEN i <= 80000 THEN ST_AsGeoJSON(ST_Point(i % 180, i % 90))::json END
+FROM generate_series(1, 100000) s(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) notes
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id, BM25(notes_idx.tableoid) AS score FROM notes_idx WHERE words @@ 'rare' AND n <> 5
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=4000) Index: notes_idx; Lookup: search; Column Filter: (n != 5); Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Term {Field: words(string); Value: rare}
+
+
+query
+WITH hits AS MATERIALIZED (SELECT id, BM25(notes_idx.tableoid) AS score FROM notes_idx WHERE words @@ 'rare' AND n <> 5)
+SELECT id % 4 + 1 AS times, count(*) AS hits, count(DISTINCT round(score, 3)) AS scores, count(*) FILTER (WHERE id % 10 = 5) AS refused, sum(id) AS ids FROM hits GROUP BY 1 ORDER BY 1
+----
+times	hits	scores	refused	ids
+1	455	1	0	16923024
+2	364	1	0	13529796
+3	456	1	0	16972288
+4	365	1	0	13550263
+
+
+query
+SELECT id % 4 + 1 AS times, count(*) AS hits, sum(id) AS ids FROM notes WHERE (id % 97 = 0 OR id BETWEEN 20101 AND 20900) AND id % 10 <> 5 GROUP BY 1 ORDER BY 1
+----
+times	hits	ids
+1	455	16923024
+2	364	13529796
+3	456	16972288
+4	365	13550263
+
+
+# The best of them.
+query
+WITH best AS MATERIALIZED (SELECT id, BM25(notes_idx.tableoid) AS score FROM notes_idx WHERE words @@ 'rare' AND n <> 5 ORDER BY BM25(notes_idx.tableoid) DESC LIMIT 100),
+     hits AS MATERIALIZED (SELECT id, BM25(notes_idx.tableoid) AS score FROM notes_idx WHERE words @@ 'rare')
+SELECT count(*) AS best, count(*) FILTER (WHERE id % 10 = 5) AS refused, count(*) FILTER (WHERE abs(best.score - hits.score) > 0.001) AS wrong_scores, count(*) FILTER (WHERE id % 4 <> 3) AS not_the_best FROM best JOIN hits USING (id)
+----
+best	refused	wrong_scores	not_the_best
+100	0	0	0
+
+
+# The last rows have no shape, and every shape is asked.
+query
+SELECT count(*) AS hits, sum(id) AS ids FROM notes_idx WHERE words @@ 'rare' AND ST_DWithin(place::geography, 'POINT(0 0)'::geography, 'Infinity')
+----
+hits	ids
+1616	49206576
+
+
+query
+SELECT count(*) AS hits, sum(id) AS ids FROM notes WHERE (id % 97 = 0 OR id BETWEEN 20101 AND 20900) AND id <= 80000
+----
+hits	ids
+1616	49206576
+
+
+# Runs of 100 rows and then a row here and there.
+statement ok
+CREATE TABLE runs (id INT PRIMARY KEY, words TEXT, n INT) WITH (compaction_interval = 0)
+
+
+statement ok
+CREATE INDEX runs_idx ON runs USING inverted (words fsh_words)
+
+
+statement ok
+INSERT INTO runs
+SELECT i, CASE WHEN i % 6000 BETWEEN 1 AND 100 OR i % 97 = 0 AND i % 6000 > 2100 THEN repeat('rare ', 1 + i % 7) || repeat('word ', i % 11) ELSE 'common' END, i % 10
+FROM generate_series(1, 60000) s(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) runs
+
+
+query
+WITH best AS MATERIALIZED (SELECT id, BM25(runs_idx.tableoid) AS score FROM runs_idx WHERE words @@ 'rare' AND n <> 5 ORDER BY BM25(runs_idx.tableoid) DESC LIMIT 100),
+     hits AS MATERIALIZED (SELECT id, BM25(runs_idx.tableoid) AS score FROM runs_idx WHERE words @@ 'rare')
+SELECT count(*) AS best, count(*) FILTER (WHERE id % 10 = 5) AS refused, count(*) FILTER (WHERE abs(best.score - hits.score) > 0.001) AS wrong_scores,
+       abs(min(best.score) - (SELECT min(score) FROM (SELECT score FROM hits WHERE id % 10 <> 5 ORDER BY score DESC LIMIT 100) t)) < 0.001 AS best_ones FROM best JOIN hits USING (id)
+----
+best	refused	wrong_scores	best_ones
+100	0	0	t
+
+
+# More hits than a batch holds, all of which pass a filter that the statistics can't decide.
+statement ok
+CREATE TABLE every_40th (id INT PRIMARY KEY, words TEXT, n INT) WITH (compaction_interval = 0)
+
+
+statement ok
+CREATE INDEX every_40th_idx ON every_40th USING inverted (words fsh_words)
+
+
+statement ok
+INSERT INTO every_40th SELECT i, CASE WHEN i % 40 = 0 THEN repeat('rare ', 1 + (i / 40) % 4) ELSE 'common' END, CASE WHEN i % 40 = 0 THEN 1 ELSE i % 10 END FROM generate_series(1, 200000) s(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) every_40th
+
+
+query
+WITH hits AS MATERIALIZED (SELECT id, BM25(every_40th_idx.tableoid) AS score FROM every_40th_idx WHERE words @@ 'rare' AND n <> 5)
+SELECT (id / 40) % 4 + 1 AS times, count(*) AS hits, count(DISTINCT round(score, 3)) AS scores, sum(id) AS ids FROM hits GROUP BY 1 ORDER BY 1
+----
+times	hits	scores	ids
+1	1250	1	125100000
+2	1250	1	124950000
+3	1250	1	125000000
+4	1250	1	125050000
+
+
+query
+SELECT (id / 40) % 4 + 1 AS times, count(*) AS hits, sum(id) AS ids FROM every_40th WHERE id % 40 = 0 GROUP BY 1 ORDER BY 1
+----
+times	hits	ids
+1	1250	125100000
+2	1250	124950000
+3	1250	125000000
+4	1250	125050000
+
+
+# A filter over two columns, of which one is newer than some of the rows, beside a filter that drops them all.
+statement ok
+CREATE TABLE spots (id INT PRIMARY KEY, emb FLOAT[2], n INT, m INT) WITH (compaction_interval = 0)
+
+
+statement ok
+CREATE INDEX spots_idx ON spots USING inverted (id, emb hnsw (metric = 'l2', quant = 'none')) INCLUDE (n, m)
+
+
+statement ok
+INSERT INTO spots SELECT i, [i, 0]::FLOAT[2], i % 10, i % 7 FROM range(0, 3000) t(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) spots
+
+
+statement ok
+ALTER TABLE spots ADD COLUMN extra INT
+
+
+statement ok
+INSERT INTO spots SELECT i, [i, 0]::FLOAT[2], i % 10, i % 7, i % 3 FROM range(3000, 6000) t(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) spots
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM spots WHERE (n = 3 OR extra = 1) AND emb <-> [3000, 0]::FLOAT[2] < 10
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=6000) Table: spots; Row Filter: ((n = 3) OR (extra = 1)); Projections: id
+  Index Filter:
+    Vector Range {Field: emb; Metric: l2; Radius: < 10}
+
+
+query
+SELECT id, extra FROM spots WHERE (n = 3 OR extra = 1) AND emb <-> [3000, 0]::FLOAT[2] < 10 ORDER BY id
+----
+id	extra
+2993	NULL
+3001	1
+3003	0
+3004	1
+3007	1
+
+
+query
+SELECT id, extra FROM spots WHERE (n = 3 OR extra = 1) AND id BETWEEN 2991 AND 3009 ORDER BY id
+----
+id	extra
+2993	NULL
+3001	1
+3003	0
+3004	1
+3007	1
+
+
+query
+SELECT id FROM spots WHERE m = 6 AND (n = 3 OR n > m) AND emb <-> [1500, 0]::FLOAT[2] < 3 ORDER BY id
+----
+id
+
+
+query
+SELECT id, n FROM spots WHERE m = 4 AND (n = 3 OR n > m) AND emb <-> [1500, 0]::FLOAT[2] < 40 ORDER BY id
+----
+id	n
+1467	7
+1488	8
+1495	5
+1509	9
+1516	6
+1523	3
+1537	7
+
+
+query
+SELECT id, n FROM spots WHERE m = 4 AND (n = 3 OR n > m) AND id BETWEEN 1461 AND 1539 ORDER BY id
+----
+id	n
+1467	7
+1488	8
+1495	5
+1509	9
+1516	6
+1523	3
+1537	7
+
+
+statement ok
+RESET threads

@@ -24,4 +24,4 @@ SELECT json_object('k', '[-1, 1e400, 18446744073709551616]'::JSON);
 query
 SELECT ST_AsText(ST_GeomFromGeoJSON('{"type": "LineString", "coordinates": [[-1, -2], [3, -4.5]]}'));
 ----
-LINESTRING (-1 -2, 3 -4.5)
+LINESTRING(-1 -2,3 -4.5)

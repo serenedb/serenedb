@@ -30,71 +30,64 @@
 #include <vector>
 
 #include "examples.hpp"
-#include "iresearch/analysis/token_batch.hpp"
-#include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/formats/column/writer.hpp"
 #include "iresearch/index/segment/session.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/utils/geo/shape_container.hpp"
+#include "iresearch/utils/geo/cells.hpp"
+#include "iresearch/utils/geo/evaluate.hpp"
+#include "iresearch/utils/geo/geojson_reader.hpp"
+#include "iresearch/utils/geo/globe_distance.hpp"
+#include "iresearch/utils/geo/globe_shape.hpp"
 #include "iresearch/vector/string.hpp"
-#include "s2/s2latlng.h"
-#include "s2/s2loop.h"
-#include "s2/s2polygon.h"
 #include "segments.hpp"
 
-// This example demonstrates iresearch's S2-based geospatial filters:
-//   1. Index a corpus of points (GeoJSON) with the geojson analyzer
-//   2. Run a GeoFilter (shape Intersects) against a polygon
-//   3. Run a GeoDistanceFilter against a center + radius (meters)
+// This example demonstrates iresearch's geospatial filter:
+//   1. Index a corpus of points (GeoJSON) by the numbers of their cells
+//   2. Find the points near another one, in a ring around it, or in a polygon
 //
-// The geo analyzer tokenizes a shape into S2 cell ids; the filter narrows to
-// candidate cells, then re-checks each candidate's stored geometry to drop
-// false positives. The "store" side is wired through the .col writer.
+// A shape is indexed by the cells of a grid that it touches, each one a number.
+// A filter takes the numbers of the cells near the shape asked for, and a check
+// of the caller, which decides about every shape found there.
 
 namespace {
 
-// Stored-geometry column id. The geo filter reads this column back to
-// re-check each candidate (S2 cells are an approximation).
+using irs::geo::StoredCells;
+
+// The column of the stored shapes: the filter reads it back to check each
+// candidate, since cells are an approximation.
 inline constexpr irs::field_id kGeoColumnId = 1;
 
-// A geo field that tokenizes a GeoJSON shape (text) into S2 terms. The
-// analyzer is constructed once per field instance; Fill() is driven per
-// document with the shape text to index.
-struct GeoField {
-  irs::field_id id{kGeoColumnId};
-  std::string_view shape_text;
-  irs::analysis::Tokenizer::ptr analyzer{irs::analysis::GeoJsonTokenizer::Make(
-    irs::analysis::GeoJsonTokenizer::Options{},
-    {.input = duckdb::LogicalTypeId::VARCHAR,
-     .cache = irs::Runtime::Get().SharedObjects()})};
-
-  irs::field_id Id() const noexcept { return id; }
-
-  irs::IndexFeatures GetIndexFeatures() const noexcept {
-    return irs::IndexFeatures::None;
+std::string ShapeOf(std::string_view geojson) {
+  irs::geo::GeoJsonReader reader;
+  duckdb::StringHeap heap;
+  duckdb::ShapeError error;
+  const auto parsed = reader.ReadText(geojson, heap, error);
+  if (!parsed) {
+    std::cerr << error.message << "\n";
+    return {};
   }
+  return std::string{parsed->shape.AsView()};
+}
 
-  irs::analysis::Tokenizer& GetTokens() const { return *analyzer; }
+irs::geo::GeometryRow RowOf(std::string_view shape) {
+  return irs::geo::GeometryRow{duckdb::string_t{shape}};
+}
 
-  std::string_view Value() const noexcept { return shape_text; }
-};
-
-bool InsertTokens(const irs::SegmentWriter::Batch& doc, const auto& field) {
-  const duckdb::string_t value{field.Value().data(),
-                               static_cast<uint32_t>(field.Value().size())};
-  const irs::doc_id_t doc_id = doc.DocId();
-  return doc.WithTokens(
-    field.Id(), irs::StringLayout::kStrings, field.GetIndexFeatures(), nullptr,
-    [&](irs::FieldInverter& fld, irs::TokenSink& w) {
-      fld.Configure(field.GetTokens().Traits());
-      field.GetTokens().Fill(value, doc_id, w, {fld.Layout()});
+bool InsertCells(const irs::SegmentWriter::Batch& doc, StoredCells& cells,
+                 std::string_view shape) {
+  return doc.WithField(
+    kGeoColumnId, irs::NumericListLayout::kNumbers, irs::IndexFeatures::Ranges,
+    [&](irs::FieldInverter& field) {
+      return field.InvertNumerics<uint64_t>([&](auto&& emit) {
+        for (const auto number : cells.Read(RowOf(shape))) {
+          emit(number, doc.DocId());
+        }
+      });
     });
 }
 
-// Append one BLOB row (the GeoJSON source text of the shape) to the cs column.
-// Source coding force-includes this column and the filter re-parses it.
+// Append one row to the column that the filter's check reads.
 void AppendStoredShape(irs::ColumnWriter& cw, irs::doc_id_t doc,
                        std::string_view shape) {
   duckdb::Vector v{duckdb::LogicalType::BLOB, /*capacity=*/1};
@@ -166,7 +159,7 @@ examples::Segments BuildIndex(std::string_view root,
                               std::vector<std::string>& names_out) {
   examples::Segments segments{root};
 
-  GeoField geo;
+  StoredCells cells{{}, StoredCells::Space::Globe};
 
   {
     auto trx = segments.Session();
@@ -174,15 +167,15 @@ examples::Segments BuildIndex(std::string_view root,
     for (const auto& entry : docs) {
       names_out.emplace_back(entry.name);
 
-      geo.shape_text = entry.geometry;
+      const auto shape = ShapeOf(entry.geometry);
       auto doc = trx.Insert();
-      InsertTokens(doc, geo);
+      InsertCells(doc, cells, shape);
 
       if (geo_cw == nullptr) {
         geo_cw =
           &doc.Columns()->OpenColumn(kGeoColumnId, duckdb::LogicalType::BLOB);
       }
-      AppendStoredShape(*geo_cw, doc.DocId(), geo.shape_text);
+      AppendStoredShape(*geo_cw, doc.DocId(), shape);
     }
     segments.Add(trx.Flush(true));
   }
@@ -243,6 +236,81 @@ void PrintHits(std::string_view label, const std::vector<std::string>& hits) {
   std::cout << "\n";
 }
 
+const irs::geo::Globe kEarth{irs::geo::Spheroid{6378137, 1 / 298.257223563}};
+
+// Accepts the shapes whose distance to another one is in a range of meters.
+class InRing final : public irs::GeoCheck {
+ public:
+  InRing(std::string shape, double from, double to)
+    : _shape{std::move(shape)}, _from{from}, _to{to} {}
+
+  std::unique_ptr<Worker> Start(const Source& source) const final {
+    return std::make_unique<RingWorker>(*this, source);
+  }
+
+  bool MatchesNull() const final { return false; }
+
+  bool Equals(const irs::GeoCheck& other) const final {
+    const auto* ring = dynamic_cast<const InRing*>(&other);
+    return ring && ring->_shape == _shape && ring->_from == _from &&
+           ring->_to == _to;
+  }
+
+ private:
+  class RingWorker final : public Worker {
+   public:
+    RingWorker(const InRing& ring, const Source& source)
+      : _ring{ring}, _shapes{source.segment.Base().Reader(), source.shapes} {
+      _center.Read(RowOf(ring._shape));
+    }
+
+    size_t Keep(std::span<irs::doc_id_t> docs) final {
+      _shapes.FetchDocs(docs);
+      size_t kept = 0;
+      for (size_t i = 0; i != docs.size(); ++i) {
+        const auto shape = _shapes.Fetched(i);
+        docs[kept] = docs[i];
+        kept += !shape.empty() && IsInRing(irs::ViewCast<char>(shape));
+      }
+      return kept;
+    }
+
+   private:
+    bool IsInRing(std::string_view shape) {
+      _found.Read(RowOf(shape));
+      const auto within = [&](double distance) {
+        return _distance.Within(kEarth, _center, _found,
+                                {kEarth, distance, /*use_spheroid=*/true});
+      };
+      return within(_ring._to) && (_ring._from == 0 || !within(_ring._from));
+    }
+
+    const InRing& _ring;
+    irs::ColumnReader::BlobPointReader _shapes;
+    irs::geo::GlobeShape _center;
+    irs::geo::GlobeShape _found;
+    irs::geo::GlobeDistance _distance;
+  };
+
+  std::string _shape;
+  double _from;
+  double _to;
+};
+
+irs::GeoFilter Around(std::string_view geojson, double from, double to) {
+  auto shape = ShapeOf(geojson);
+  irs::GeoFilter filter;
+  *filter.mutable_field_id() = kGeoColumnId;
+  *filter.mutable_dict() = irs::NumericListLayout::kNumbers;
+  auto& options = *filter.mutable_options();
+  options.cells = irs::geo::CellSearch::OnGlobe(
+    RowOf(shape), irs::geo::Extent::Shape, irs::geo::SearchReach{kEarth, to});
+  options.marks.append_range(options.cells->Marks());
+  options.store_field_id = kGeoColumnId;
+  options.check = std::make_shared<InRing>(std::move(shape), from, to);
+  return filter;
+}
+
 }  // namespace
 
 int GeoMain() {
@@ -257,71 +325,32 @@ int GeoMain() {
     std::cout << "Indexed " << reader.Docs() << " points across "
               << reader.size() << " segment(s).\n\n";
 
-    // 1) Distance query: everything within 300m of a center point.
-    {
-      std::cout << "=== GeoDistanceFilter (radius 300m) ===\n";
-      irs::GeoDistanceFilter q;
-      *q.mutable_field_id() = kGeoColumnId;
-      q.mutable_options()->store_field_id = kGeoColumnId;
-      q.mutable_options()->origin =
-        S2LatLng::FromDegrees(55.70892, 37.607768).ToPoint();
-      auto& range = q.mutable_options()->range;
-      range.max_type = irs::BoundType::Inclusive;
-      range.max = 300;  // meters
+    std::cout << "=== Within 300 m of a point ===\n";
+    PrintHits(
+      "[37.607768, 55.70892], 300 m",
+      RunFilter(
+        reader,
+        Around(R"({"type": "Point", "coordinates": [37.607768, 55.70892]})", 0,
+               300),
+        names));
 
-      PrintHits("origin=(55.70892, 37.607768), max=300m",
-                RunFilter(reader, q, names));
-    }
+    std::cout << "\n=== In a ring around a point ===\n";
+    PrintHits(
+      "[37.615, 55.704], more than 1 km and at most 5 km",
+      RunFilter(reader,
+                Around(R"({"type": "Point", "coordinates": [37.615, 55.704]})",
+                       1000, 5000),
+                names));
 
-    // 2) Annulus query: 1km <= distance <= 5km from a different center.
-    {
-      std::cout << "\n=== GeoDistanceFilter (annulus 1km..5km) ===\n";
-      irs::GeoDistanceFilter q;
-      *q.mutable_field_id() = kGeoColumnId;
-      q.mutable_options()->store_field_id = kGeoColumnId;
-      q.mutable_options()->origin =
-        S2LatLng::FromDegrees(55.704, 37.615).ToPoint();
-      auto& range = q.mutable_options()->range;
-      range.min_type = irs::BoundType::Inclusive;
-      range.min = 1000;
-      range.max_type = irs::BoundType::Inclusive;
-      range.max = 5000;
-
-      PrintHits("origin=(55.704, 37.615), 1km <= d <= 5km",
-                RunFilter(reader, q, names));
-    }
-
-    // 3) Polygon query: points falling inside an arbitrary quadrilateral
-    //    covering the central cluster (lat/lon corners chosen to enclose
-    //    the tightly clustered first 16 points).
-    {
-      std::cout << "\n=== GeoFilter (Intersects polygon) ===\n";
-      std::vector<S2LatLng> corners{
-        S2LatLng::FromDegrees(55.7030, 37.6130),
-        S2LatLng::FromDegrees(55.7030, 37.6175),
-        S2LatLng::FromDegrees(55.7050, 37.6175),
-        S2LatLng::FromDegrees(55.7050, 37.6130),
-      };
-      std::vector<S2Point> points;
-      points.reserve(corners.size());
-      for (const auto& ll : corners) {
-        points.push_back(ll.ToPoint());
-      }
-      auto loop = std::make_unique<S2Loop>(points);
-      loop->Normalize();
-
-      irs::geo::ShapeContainer shape;
-      shape.reset(std::make_unique<S2Polygon>(std::move(loop)),
-                  irs::geo::ShapeContainer::Type::S2Polygon);
-
-      irs::GeoFilter q;
-      *q.mutable_field_id() = kGeoColumnId;
-      q.mutable_options()->store_field_id = kGeoColumnId;
-      q.mutable_options()->type = irs::GeoFilterType::Intersects;
-      q.mutable_options()->shape = std::move(shape);
-
-      PrintHits("polygon over central cluster", RunFilter(reader, q, names));
-    }
+    std::cout << "\n=== In a polygon ===\n";
+    PrintHits("polygon over the central cluster",
+              RunFilter(reader,
+                        Around(R"({"type": "Polygon", "coordinates": [[
+                          [37.6130, 55.7030], [37.6175, 55.7030],
+                          [37.6175, 55.7050], [37.6130, 55.7050],
+                          [37.6130, 55.7030]]]})",
+                               0, 0),
+                        names));
   }
 
   return 0;

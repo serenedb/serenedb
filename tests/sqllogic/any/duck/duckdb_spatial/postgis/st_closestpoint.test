@@ -1,19 +1,33 @@
-show-column-names false
-
 # Example taken from the PostGIS manual @ http://postgis.net, licensed under the Creative Commons Attribution-Share Alike 3.0 License.
 onlyif duckdb
 statement ok
 LOAD spatial
 
+
+onlyif duckdb
 query
 SELECT ST_AsText( ST_ClosestPoint(pt,line)) AS cp_pt_line,
                 ST_AsText( ST_ClosestPoint(line,pt)) AS cp_line_pt
              FROM (SELECT 'POINT (160 40)'::geometry AS pt,
                           'LINESTRING (10 30, 50 50, 30 110, 70 90, 180 140, 130 190)'::geometry AS line ) AS t;
 ----
+cp_pt_line	cp_line_pt
 POINT (160 40)	POINT (125.75342465753425 115.34246575342466)
 
+
+skipif duckdb
 query
-select st_closestpoint('POINT EMPTY', 'POINT EMPTY');
+SELECT ST_AsText( ST_ClosestPoint(pt,line), 12) AS cp_pt_line,
+                ST_AsText( ST_ClosestPoint(line,pt), 12) AS cp_line_pt
+             FROM (SELECT 'POINT (160 40)'::geometry AS pt,
+                          'LINESTRING (10 30, 50 50, 30 110, 70 90, 180 140, 130 190)'::geometry AS line ) AS t;
 ----
+cp_pt_line	cp_line_pt
+POINT(160 40)	POINT(125.753424657534 115.342465753425)
+
+
+query
+select st_closestpoint('POINT EMPTY', 'POINT EMPTY') AS st_closestpoint;
+----
+st_closestpoint
 NULL

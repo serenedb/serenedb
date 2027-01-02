@@ -69,7 +69,8 @@ using TextVariantTypes =
                 VariantTypeEntry<VariantLogicalType::BLOB, string_t>,
                 VariantTypeEntry<VariantLogicalType::BIGNUM, string_t>,
                 VariantTypeEntry<VariantLogicalType::BITSTRING, string_t>,
-                VariantTypeEntry<VariantLogicalType::GEOMETRY, string_t>>;
+                VariantTypeEntry<VariantLogicalType::GEOMETRY, string_t>,
+                VariantTypeEntry<VariantLogicalType::GEOGRAPHY, string_t>>;
 
 class VariantTypes {
   using VARIANT = VariantLogicalType;
@@ -108,6 +109,7 @@ class VariantTypes {
     {VARIANT::BIGNUM, SQL::BIGNUM},
     {VARIANT::BITSTRING, SQL::BIT},
     {VARIANT::GEOMETRY, SQL::GEOMETRY},
+    {VARIANT::GEOGRAPHY, SQL::GEOGRAPHY},
     {VARIANT::DECIMAL, SQL::DECIMAL},
     {VARIANT::OBJECT, SQL::STRUCT},
     {VARIANT::ARRAY, SQL::LIST},

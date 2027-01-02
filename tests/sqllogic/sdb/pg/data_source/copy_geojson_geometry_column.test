@@ -1,0 +1,79 @@
+# COPY writes the first spatial column as the geometry of the features and reads
+# it back into the same column, whatever its name.
+control substitution on
+
+statement ok
+CREATE TABLE cggc_out (id INTEGER, name TEXT, place GEOMETRY, area GEOGRAPHY);
+
+
+statement ok
+INSERT INTO cggc_out VALUES (1, 'a', 'POINT(1 2)', 'POLYGON((0 0, 4 0, 4 4, 0 0))'), (2, 'b', NULL, 'POINT(5 6)'), (3, NULL, 'LINESTRING(0 0, 1 1)', NULL);
+
+
+statement ok
+CREATE TABLE cggc_in (id INTEGER, name TEXT, place GEOMETRY, area GEOGRAPHY);
+
+
+foreach format geojson geojsonl
+
+
+statement ok
+COPY cggc_out TO '${__TEST_DIR__}/cggc.${format}';
+
+
+statement ok
+COPY cggc_in FROM '${__TEST_DIR__}/cggc.${format}';
+
+
+query
+SELECT id, name, ST_AsText(place) AS place, ST_AsText(area) AS area FROM cggc_in ORDER BY id;
+----
+id	name	place	area
+1	a	POINT(1 2)	POLYGON((0 0,4 0,4 4,0 0))
+2	b	NULL	POINT(5 6)
+3	NULL	LINESTRING(0 0,1 1)	NULL
+
+
+statement ok
+TRUNCATE cggc_in;
+
+
+endloop
+
+
+# A property of the column's name, or a column called geometry, comes first.
+statement ok
+COPY (SELECT '{"type":"Feature","geometry":{"type":"Point","coordinates":[1,2]},"properties":{"place":"POINT (3 4)"}}'::BLOB)
+TO '${__TEST_DIR__}/cggc_property.geojsonl' (FORMAT blob);
+
+
+statement ok
+COPY cggc_in (place, area) FROM '${__TEST_DIR__}/cggc_property.geojsonl';
+
+
+query
+SELECT ST_AsText(place) AS place, ST_AsText(area) AS area FROM cggc_in;
+----
+place	area
+POINT(3 4)	POINT(1 2)
+
+
+statement ok
+CREATE TABLE cggc_named (shape GEOMETRY, geometry GEOMETRY);
+
+
+statement ok
+COPY cggc_named FROM '${__TEST_DIR__}/cggc.geojson';
+
+
+query
+SELECT ST_AsText(shape) AS shape, ST_AsText(geometry) AS geometry FROM cggc_named ORDER BY 2;
+----
+shape	geometry
+NULL	LINESTRING(0 0,1 1)
+NULL	POINT(1 2)
+NULL	NULL
+
+
+statement ok
+DROP TABLE cggc_out, cggc_in, cggc_named;

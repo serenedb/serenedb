@@ -64,6 +64,7 @@
 #include "server/execution/index_scan/col_filter_verify.hpp"
 #include "server/execution/index_scan/function.hpp"
 #include "server/execution/index_scan/hit_batcher.hpp"
+#include "server/execution/index_scan/nearest.hpp"
 #include "server/execution/index_scan/offsets_collector.hpp"
 #include "server/execution/index_scan/plan.hpp"
 #include "server/execution/index_scan/profile.hpp"
@@ -97,7 +98,8 @@ enum class ScanShape : uint8_t {
 };
 
 constexpr bool EmitsUnits(ScanShape shape) noexcept {
-  return shape == ScanShape::ColScan || shape == ScanShape::Stream;
+  return shape == ScanShape::ColScan || shape == ScanShape::Stream ||
+         shape == ScanShape::Count;
 }
 
 struct UnitRows {
@@ -334,7 +336,7 @@ class ScanUnits {
       .seg = run.seg,
       .rg_begin = rg,
       .rg_end = rg + 1,
-      .live = run.rows.begin <= first ? 1U : 0U,
+      .live = run.rows.begin <= first && run.groups->OpensRowGroup(rg),
       .whole = false,
       .rows = {.begin = std::max(run.rows.begin, first),
                .end = std::min(run.rows.end, run.groups->End(rg))},
@@ -418,6 +420,9 @@ struct ScanSegment {
   SegmentRowGroups groups;
   irs::BlockingOnce prepare;
   std::optional<irs::detail::SegmentFolds> folds;
+  std::vector<irs::DoubtfulDocs> doubtful;
+  NearestDocs nearest;
+  std::atomic_bool is_counted = false;
   bool skips = false;
   bool split = false;
   bool planned = false;
@@ -511,6 +516,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   std::vector<FetchedCopy> fetched_copy;
   duckdb::idx_t score_output_idx = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t explain_output_idx = duckdb::DConstants::INVALID_INDEX;
+  duckdb::idx_t distance_output_idx = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t tableoid_output_idx = duckdb::DConstants::INVALID_INDEX;
   int64_t tableoid_value = 0;
   duckdb::idx_t generated_pk_output_idx = duckdb::DConstants::INVALID_INDEX;
@@ -544,11 +550,13 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   struct ColFilter {
     irs::field_id field;
     const duckdb::TableFilter* filter;
+    const irs::Filter* source = nullptr;
     bool is_score = false;
     bool is_dynamic = false;
     bool optional = false;
     bool row_gather = false;
     irs::NullCheckKind null_check = irs::NullCheckKind::None;
+    duckdb::GeometryAxes axes;
     duckdb::LogicalType type;
     std::unique_ptr<duckdb::TableFilter> not_null;
     std::optional<irs::ScanFilter> split;
@@ -608,6 +616,8 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   bool in_order = false;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t ahead_unit{0};
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t counted{0};
+  const NearestSpec* nearest = nullptr;
+  std::atomic<double> nearest_bound{std::numeric_limits<double>::infinity()};
   duckdb::LogicalType order_type;
   bool order_strict = false;
   ScanKnownKeys known_keys;
@@ -685,13 +695,15 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   }
   irs::DocRange RangeOf(const ScanUnit& unit) const noexcept;
   irs::detail::FoldReach UnitSpan(const ScanUnit& unit) const noexcept;
+  double WorkersOf(uint32_t seg) const noexcept;
+  bool ChecksLater() const noexcept;
 };
 
 struct RowGroupCheck {
   const irs::ColumnReader* reader;
   const duckdb::ExpressionFilter* filter;
   duckdb::TableFilterState* state;
-  irs::BlockWindow window;
+  irs::ColumnReader::Zone zone;
 };
 
 struct RowGroupChecks {
@@ -726,6 +738,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   bool has_unit = false;
   bool units_exhausted = false;
   bool sample_seeded = false;
+  bool finds_certain = false;
   ScanUnit unit;
   uint64_t batch = 0;
   uint64_t rg_units = 0;
@@ -748,6 +761,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   std::vector<duckdb::FileRange> ahead_extents;
 
   void Classify(ScanGlobalState& g, uint32_t seg);
+  void LeaveOutCertain(const ScanGlobalState& g, uint32_t seg);
 
   virtual void ReleasePlans() {}
 };
@@ -756,6 +770,7 @@ duckdb::RandomEngine& SampleRandom(const ScanGlobalState& g, ScanLocalState& l);
 
 struct FetchLocalState {
   std::unique_ptr<irs::HitBatcher> hit_batcher;
+  bool collects_hits = false;
   std::vector<FieldEntry> offsets_entries;
   std::vector<irs::offsets::Range> offsets_doc_scratch;
   uint32_t offsets_prepped_seg = std::numeric_limits<uint32_t>::max();
@@ -770,10 +785,10 @@ struct FetchLocalState {
 };
 
 struct CountLocalState final : public ScanLocalState {
-  uint64_t local_count = 0;
   uint64_t to_emit = 0;
   ColFilterVerify col_verify;
   irs::count::Root::ptr root;
+  uint64_t certain = 0;
   uint32_t root_seg = std::numeric_limits<uint32_t>::max();
   irs::doc_id_t root_end = 0;
 };
@@ -880,6 +895,9 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
                             std::vector<MultiColumnCheck>& checks);
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end);
+uint64_t CollectBlocks(const irs::SegmentReader& col_reader,
+                       std::span<const irs::field_id> fields, UnitRows rows,
+                       std::vector<duckdb::FileRange>& extents);
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context);
 void StartReadAhead(ScanGlobalState& g, ScanLocalState& l);
 void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row);

@@ -47,13 +47,8 @@ id
 
 
 # ---------------------------------------------------------------------------
-# Section 2: JSON path with geojson_shape (StoreAttr from geo analyzer).
+# Section 2: JSON path with shapes, stored beside their cells.
 # ---------------------------------------------------------------------------
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY js_geo AS
-    encode_geojson();
-
 
 statement ok
 CREATE TABLE jp_geo (id INTEGER PRIMARY KEY, doc JSON);
@@ -61,7 +56,7 @@ CREATE TABLE jp_geo (id INTEGER PRIMARY KEY, doc JSON);
 
 statement ok
 CREATE INDEX jp_geo_idx ON jp_geo
-    USING inverted(id, (doc->'where') js_geo);
+    USING inverted(id, ((doc->>'where')::geography) geo, ((doc->>'where')::geography) included());
 
 
 statement count 1
@@ -177,9 +172,6 @@ DROP TABLE jp_norm;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY js_wild;
-
-statement ok
-DROP TEXT SEARCH DICTIONARY js_geo;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY js_norm;

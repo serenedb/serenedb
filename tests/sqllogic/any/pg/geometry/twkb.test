@@ -1,0 +1,296 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+query
+SELECT ST_AsTWKB('POINT(1 2)'::geometry) AS point, ST_AsTWKB('LINESTRING(1 1, 5 5)'::geometry) AS line, ST_AsTWKB('POLYGON((0 0, 4 0, 4 4, 0 0), (3 1, 3.5 1, 3.5 2, 3 1))'::geometry, 1) AS polygon, ST_AsTWKB('MULTIPOINT(0 0, 1 1)'::geometry) AS points, ST_AsTWKB('MULTILINESTRING((0 0, 1 1), (2 2, 3 3))'::geometry) AS lines, ST_AsTWKB('MULTIPOLYGON(((0 0, 4 0, 4 4, 0 0)), ((5 5, 6 5, 6 6, 5 5)))'::geometry) AS polygons, ST_AsTWKB('GEOMETRYCOLLECTION(LINESTRING(1 1, 2 2), POINT(1 1))'::geometry) AS collection;
+----
+point	line	polygon	points	lines	polygons	collection
+\\x01000204	\\x02000202020808	\\x230002040000500000504f4f043c140a0000140913	\\x04000200000202	\\x05000202000002020202020202	\\x0600020104000008000008070701040a0a020000020101	\\x0700020200020202020201000202
+
+
+query
+SELECT ST_AsTWKB('POINT(1.234 5.678)'::geometry, 2) AS two, ST_AsTWKB('POINT(1234 5678)'::geometry, -2) AS hundreds, ST_AsTWKB('MULTIPOINT(0.5 1.5, -0.5 -1.5, 2.5 0.49999)'::geometry) AS halves, ST_AsTWKB('POINT ZM (1.234 2.345 3.456 4.567)'::geometry, 1, 2, 3) AS zm, ST_AsTWKB('POINT M (1 2 3)'::geometry) AS m, ST_AsTWKB('POINT(1 2)'::geometry, NULL, NULL, NULL, NULL, NULL) AS defaults;
+----
+two	hundreds	halves	zm	m	defaults
+\\x4100f601f008	\\x31001872	\\x040003020403070804	\\x21086b182eb405ae47	\\x010802020406	\\x01000204
+
+
+# Degrees keep 5 decimals.
+query
+SELECT ST_AsTWKB('SRID=4326;POINT(1 2)'::geometry) AS degrees, ST_AsTWKB('SRID=4326;POINT(1 2)'::geometry, 0) AS whole, ST_AsTWKB('SRID=3857;POINT(1 2)'::geometry) AS meters;
+----
+degrees	whole	meters
+\\xa100c09a0c80b518	\\x01000204	\\x01000204
+
+
+query
+SELECT ST_AsTWKB('LINESTRING(1 1, 5 5)'::geometry, 0, 0, 0, true) AS size, ST_AsTWKB('LINESTRING(1 1, 5 5)'::geometry, 0, 0, 0, false, true) AS box, ST_AsTWKB('LINESTRING Z (1 1 1, 5 5 9)'::geometry, 1, 1, 0, true, true) AS both, ST_AsTWKB('GEOMETRYCOLLECTION(LINESTRING(1 1, 2 2), POINT(1 1))'::geometry, 0, 0, 0, true, true) AS collection;
+----
+size	box	both	collection
+\\x0202050202020808	\\x0201020802080202020808	\\x220b050f1450145014a001021414145050a001	\\x07031a0202020202020309020202020202020202010306020002000202
+
+
+# Vertices that fall together are written once, as long as enough are left.
+query
+SELECT ST_AsTWKB('LINESTRING(0 0, 0.1 0, 0.2 0, 5 5)'::geometry) AS line, ST_AsTWKB('LINESTRING(0 0, 0.1 0, 0.2 0)'::geometry) AS short_line, ST_AsTWKB('POLYGON((0 0, 5 5, 5.1 5, 5.2 5, 0.1 0, 0 0))'::geometry) AS polygon, ST_AsTWKB('MULTIPOINT(1 1, 1 1, 1.1 1)'::geometry) AS points;
+----
+line	short_line	polygon	points
+\\x02000200000a0a	\\x02000200000000	\\x0300010400000a0a09090000	\\x040003020200000000
+
+
+query
+SELECT ST_AsTWKB('POINT EMPTY'::geometry, 2) AS point, ST_AsTWKB('LINESTRING Z EMPTY'::geometry, 1, 2, 3, true, true) AS line, ST_AsTWKB('GEOMETRYCOLLECTION(GEOMETRYCOLLECTION EMPTY)'::geometry) AS collection, ST_AsTWKB('MULTIPOINT(EMPTY, 1 1)'::geometry) AS points, ST_AsTWKB('MULTILINESTRING(EMPTY, (2 2, 3 3))'::geometry) AS lines, ST_AsTWKB(NULL::geometry) AS of_null;
+----
+point	line	collection	points	lines	of_null
+\\x4110	\\x221a6900	\\x0710	\\x0400010202	\\x050002000204040202	NULL
+
+
+query
+SELECT ST_AsTWKB(ARRAY['POINT(1 1)', 'POINT(2 2)']::geometry[], ARRAY[7, 9]) AS points, ST_AsTWKB(ARRAY['LINESTRING(1 1, 2 2)', 'LINESTRING(3 3, 5 5)']::geometry[], ARRAY[7, -9]) AS lines, ST_AsTWKB(ARRAY['POLYGON((0 0, 4 0, 4 4, 0 0))', 'POLYGON((1 0, 4 0, 4 4, 1 0))']::geometry[], ARRAY[1, 2]) AS polygons, ST_AsTWKB(ARRAY['LINESTRING(1 1, 2 2)', 'POINT(3 3)']::geometry[], ARRAY[7, -9], 0, 0, 0, true, true) AS mixed, ST_AsTWKB(ARRAY['POINT(1 1)', NULL, 'POINT EMPTY']::geometry[], ARRAY[1, 2, 3]) AS some, ST_AsTWKB(ARRAY[]::geometry[], ARRAY[]::bigint[]) AS none, ST_AsTWKB(NULL::geometry[], ARRAY[1]::bigint[]) AS of_null;
+----
+points	lines	polygons	mixed	some	none	of_null
+\\x0404020e1202020202	\\x0504020e1102020202020202020404	\\x06040202040104000008000008070701040200060000080507	\\x07071c02040204020e11020309020202020202020202010306060006000606	\\x040401020202	NULL	NULL
+
+
+query
+SELECT ST_AsEWKT(ST_GeomFromTWKB('\x01000204')) AS point, ST_AsText(ST_GeomFromTWKB('\x4100f601f008')) AS decimals, ST_AsText(ST_GeomFromTWKB('\x2303170050005002040000500000504f4f043c140a0000140913')) AS polygon, ST_AsText(ST_GeomFromTWKB('\x0704020e110200020202020201000606')) AS with_ids, ST_AsText(ST_GeomFromTWKB('\x070002011001000202')) AS with_empty, ST_GeomFromTWKB(NULL) AS of_null, ST_AsText(ST_GeomFromTWKB('\x030001040202020202020808')) AS open_ring;
+----
+point	decimals	polygon	with_ids	with_empty	of_null	open_ring
+POINT(1 2)	POINT(1.23 5.68)	POLYGON((0 0,4 0,4 4,0 0),(3 1,3.5 1,3.5 2,3 1))	GEOMETRYCOLLECTION(LINESTRING(1 1,2 2),POINT(3 3))	GEOMETRYCOLLECTION(POINT EMPTY,POINT(1 1))	NULL	POLYGON((1 1,2 2,3 3,7 7,1 1))
+
+
+query
+SELECT kind, ST_AsText(ST_GeomFromTWKB(ST_AsTWKB(geom, 1, 2, 3, true, true))) AS shape FROM (VALUES (1, 'POINT ZM (1.25 2 3.125 4.0625)'::geometry), (2, 'LINESTRING(1 2, -3.14 4)'), (3, 'MULTIPOLYGON(((0 0, 4 0, 4 4, 0 0), (3 1, 3.5 1, 3.5 2, 3 1)), ((5 5, 6 5, 6 6, 5 5)))'), (4, 'GEOMETRYCOLLECTION M (POINT M (1 2 3), MULTILINESTRING M ((1 1 1, 2 2 2), EMPTY))'), (5, 'MULTIPOINT Z EMPTY')) t(kind, geom) ORDER BY 1;
+----
+kind	shape
+1	POINT ZM (1.3 2 3.13 4.063)
+2	LINESTRING(1 2,-3.1 4)
+3	MULTIPOLYGON(((0 0,4 0,4 4,0 0),(3 1,3.5 1,3.5 2,3 1)),((5 5,6 5,6 6,5 5)))
+4	GEOMETRYCOLLECTION M (POINT M (1 2 3),MULTILINESTRING M ((1 1 1,2 2 2),EMPTY))
+5	MULTIPOINT Z EMPTY
+
+
+# PostGIS writes other numbers for these.
+onlyif postgres
+query
+SELECT ST_AsTWKB('POINT(NaN 2)'::geometry);
+----
+st_astwkb
+\\x01000004
+
+
+skipif postgres
+query error
+SELECT ST_AsTWKB('POINT(NaN 2)'::geometry);
+----
+db error: ERROR: ST_AsTWKB can't write the coordinate nan
+
+
+
+onlyif postgres
+query
+SELECT ST_AsTWKB('POINT(1e18 2)'::geometry, 5);
+----
+st_astwkb
+\\xa100feffffffffffffffff0180b518
+
+
+skipif postgres
+query error
+SELECT ST_AsTWKB('POINT(1e18 2)'::geometry, 5);
+----
+db error: ERROR: ST_AsTWKB can't write the coordinate 1e+18
+
+
+
+onlyif postgres
+statement error
+SELECT ST_AsTWKB('POINT(1 2)'::geometry, 8);
+----
+db error: ERROR: lwgeom_write_to_buffer: X/Z precision cannot be greater than 7 or less than -7
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsTWKB('POINT(1 2)'::geometry, 8);
+----
+db error: ERROR: ST_AsTWKB keeps between -7 and 7 decimals of x and y, not 8
+
+
+
+onlyif postgres
+statement error
+SELECT ST_AsTWKB('POINT Z (1 2 3)'::geometry, 0, -1);
+----
+db error: ERROR: lwgeom_write_to_buffer: Z precision cannot be negative or greater than 7
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsTWKB('POINT Z (1 2 3)'::geometry, 0, -1);
+----
+db error: ERROR: ST_AsTWKB keeps between 0 and 7 decimals of z and m, not -1
+
+
+
+onlyif postgres
+statement error
+SELECT ST_AsTWKB(ARRAY['POINT(1 1)', 'POINT(2 2)']::geometry[], ARRAY[1]);
+----
+db error: ERROR: size of geometry[] and integer[] arrays must match
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsTWKB(ARRAY['POINT(1 1)', 'POINT(2 2)']::geometry[], ARRAY[1]);
+----
+db error: ERROR: ST_AsTWKB has 2 shapes and 1 ids
+
+
+
+onlyif postgres
+statement error
+SELECT ST_AsTWKB(ARRAY['POINT(1 1)', 'POINT Z (2 2 3)']::geometry[], ARRAY[5, 6]);
+----
+db error: ERROR: Geometries have different dimensionality
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsTWKB(ARRAY['POINT(1 1)', 'POINT Z (2 2 3)']::geometry[], ARRAY[5, 6]);
+----
+db error: ERROR: ST_AsTWKB takes shapes with the same axes
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromTWKB('\x');
+----
+db error: ERROR: twkb_parse_state_advance: TWKB structure does not match expected size!
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromTWKB('\x');
+----
+db error: ERROR: invalid TWKB: a value runs past the end of its bytes
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromTWKB('\x010002');
+----
+db error: ERROR: varint_u64_decode: varint extends past end of buffer
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromTWKB('\x010002');
+----
+db error: ERROR: invalid TWKB: a list claims more elements than its bytes hold
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromTWKB('\x08000204');
+----
+db error: ERROR: Unknown WKB type
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromTWKB('\x08000204');
+----
+db error: ERROR: invalid TWKB: a shape has an unknown type
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromTWKB('\x0200ff0202');
+----
+db error: ERROR: varint_u64_decode: varint extends past end of buffer
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromTWKB('\x0200ff0202');
+----
+db error: ERROR: invalid TWKB: a list claims more elements than its bytes hold
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromTWKB('\x0200010202');
+----
+db error: ERROR: LineString must have at least two points
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromTWKB('\x0200010202');
+----
+db error: ERROR: invalid TWKB: a line has only one position
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromTWKB('\x0300010202020202');
+----
+db error: ERROR: Polygon must have at least four points in each ring
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromTWKB('\x0300010202020202');
+----
+db error: ERROR: invalid TWKB: a ring has fewer than 4 positions
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeomFromTWKB('\x070001010801020406');
+----
+db error: ERROR: Dimensions mismatch in lwcollection
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeomFromTWKB('\x070001010801020406');
+----
+db error: ERROR: invalid TWKB: a member has other axes than its collection
+
+
+
+# Points without coordinates with ids, and what is read back.
+query
+SELECT encode(ST_AsTWKB(ARRAY['POINT EMPTY'::geometry], ARRAY[1]), 'hex') AS one_point, encode(ST_AsTWKB(ARRAY['POINT EMPTY'::geometry, 'LINESTRING EMPTY'], ARRAY[1, 2]), 'hex') AS mixed;
+----
+one_point	mixed
+0410	0710
+
+
+query
+SELECT ST_AsText(ST_GeomFromTWKB(ST_AsTWKB('MULTIPOINT(1 1, 2 2, 5 7)'::geometry))) AS points, ST_AsText(ST_GeomFromTWKB(ST_AsTWKB(ARRAY['POINT(1 1)'::geometry, 'POINT(5 7)'], ARRAY[1, 2]))) AS points_with_ids, ST_AsText(ST_GeomFromTWKB(ST_AsTWKB('MULTIPOINT Z (1 1 1, 2 2 3)'::geometry, 1, 1))) AS points_with_heights, ST_AsText(ST_GeomFromTWKB(ST_AsTWKB('MULTIPOINT EMPTY'::geometry))) AS no_points;
+----
+points	points_with_ids	points_with_heights	no_points
+MULTIPOINT((1 1),(2 2),(5 7))	MULTIPOINT((1 1),(5 7))	MULTIPOINT Z ((1 1 1),(2 2 3))	MULTIPOINT EMPTY

@@ -1,0 +1,165 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE TABLE mv_shapes (name TEXT, shape GEOMETRY);
+
+
+statement ok
+INSERT INTO mv_shapes VALUES
+  ('square', 'POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'), ('bow tie', 'POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'), ('hole on the edge', 'POLYGON((0 0, 9 0, 9 9, 0 9, 0 0), (0 3, 4 3, 4 6, 0 6, 0 3))'),
+  ('hole over the edge', 'POLYGON((0 0, 9 0, 9 9, 0 9, 0 0), (5 5, 12 5, 12 6, 5 6, 5 5))'), ('hole outside', 'POLYGON((0 0, 4 0, 4 4, 0 4, 0 0), (6 6, 7 6, 7 7, 6 7, 6 6))'), ('nested holes', 'POLYGON((0 0, 9 0, 9 9, 0 9, 0 0), (1 1, 8 1, 8 8, 1 8, 1 1), (3 3, 4 3, 4 4, 3 4, 3 3))'),
+  ('overlapping shells', 'MULTIPOLYGON(((0 0, 4 0, 4 4, 0 4, 0 0)), ((2 2, 6 2, 6 6, 2 6, 2 2)))'), ('same shell twice', 'MULTIPOLYGON(((0 0, 4 0, 4 4, 0 4, 0 0)), ((0 0, 4 0, 4 4, 0 4, 0 0)))'), ('neighbours', 'MULTIPOLYGON(((0 0, 4 0, 4 4, 0 4, 0 0)), ((4 0, 8 0, 8 4, 4 4, 4 0)))'),
+  ('spike', 'POLYGON((0 0, 4 0, 4 4, 6 6, 4 4, 0 4, 0 0))'), ('flat', 'POLYGON((0 0, 4 4, 2 2, 0 0))'), ('point', 'POLYGON((1 1, 1 1, 1 1, 1 1))'), ('twice around', 'POLYGON((0 0, 4 0, 4 4, 0 4, 0 0, 4 0, 4 4, 0 4, 0 0))'),
+  ('ring in a ring', 'POLYGON((0 0, 8 0, 8 8, 0 8, 0 0, 2 2, 6 2, 6 6, 2 6, 2 2, 0 0))'), ('star', 'POLYGON((0 10, 6 -8, -10 3, 10 3, -6 -8, 0 10))'),
+  ('point as line', 'LINESTRING(1 1, 1 1)'), ('lines', 'MULTILINESTRING((0 0, 1 1), (2 2, 2 2))'), ('crossing line', 'LINESTRING(0 0, 4 4, 4 0, 0 4)'), ('points', 'MULTIPOINT(1 1, 1 1)'), ('empty', 'POLYGON EMPTY'), ('null', NULL);
+
+
+query
+SELECT name, ST_AsText(ST_Normalize(ST_MakeValid(shape))) AS repaired FROM mv_shapes WHERE name <> 'star' ORDER BY name;
+----
+name	repaired
+bow tie	MULTIPOLYGON(((2 2,4 4,4 0,2 2)),((0 0,0 4,2 2,0 0)))
+crossing line	LINESTRING(0 0,4 4,4 0,0 4)
+empty	POLYGON EMPTY
+flat	LINESTRING(0 0,2 2,4 4)
+hole on the edge	GEOMETRYCOLLECTION(POLYGON((0 0,0 3,0 6,0 9,9 9,9 0,0 0)),LINESTRING(0 3,4 3,4 6,0 6))
+hole outside	MULTIPOLYGON(((6 6,6 7,7 7,7 6,6 6)),((0 0,0 4,4 4,4 0,0 0)))
+hole over the edge	MULTIPOLYGON(((0 0,0 9,9 9,9 6,5 6,5 5,9 5,9 0,0 0)),((9 5,9 6,12 6,12 5,9 5)))
+lines	GEOMETRYCOLLECTION(LINESTRING(0 0,1 1),POINT(2 2))
+neighbours	GEOMETRYCOLLECTION(POLYGON((0 0,0 4,4 4,8 4,8 0,4 0,0 0)),LINESTRING(4 0,4 4))
+nested holes	MULTIPOLYGON(((3 3,3 4,4 4,4 3,3 3)),((0 0,0 9,9 9,9 0,0 0),(1 1,8 1,8 8,1 8,1 1)))
+null	NULL
+overlapping shells	MULTIPOLYGON(((2 4,2 6,6 6,6 2,4 2,4 4,2 4)),((0 0,0 4,2 4,2 2,4 2,4 0,0 0)))
+point	POINT(1 1)
+point as line	POINT(1 1)
+points	MULTIPOINT((1 1),(1 1))
+ring in a ring	GEOMETRYCOLLECTION(POLYGON((0 0,0 8,8 8,8 0,0 0),(2 2,6 2,6 6,2 6,2 2)),LINESTRING(0 0,2 2))
+same shell twice	MULTIPOLYGON(((0 0,0 4,4 4,4 0,0 0)))
+spike	GEOMETRYCOLLECTION(POLYGON((0 0,0 4,4 4,4 0,0 0)),LINESTRING(4 4,6 6))
+square	POLYGON((0 0,0 4,4 4,4 0,0 0))
+twice around	POLYGON((0 0,0 4,4 4,4 0,0 0))
+
+
+query
+SELECT name, ST_AsText(ST_Normalize(ST_MakeValid(shape, 'method=structure'))) AS repaired FROM mv_shapes WHERE name <> 'star' ORDER BY name;
+----
+name	repaired
+bow tie	MULTIPOLYGON(((2 2,4 4,4 0,2 2)),((0 0,0 4,2 2,0 0)))
+crossing line	LINESTRING(0 0,4 4,4 0,0 4)
+empty	POLYGON EMPTY
+flat	POLYGON EMPTY
+hole on the edge	POLYGON((0 0,0 3,4 3,4 6,0 6,0 9,9 9,9 0,0 0))
+hole outside	MULTIPOLYGON(((6 6,6 7,7 7,7 6,6 6)),((0 0,0 4,4 4,4 0,0 0)))
+hole over the edge	POLYGON((0 0,0 9,9 9,9 6,5 6,5 5,9 5,9 0,0 0))
+lines	MULTILINESTRING((0 0,1 1))
+neighbours	MULTIPOLYGON(((0 0,0 4,4 4,8 4,8 0,4 0,0 0)))
+nested holes	POLYGON((0 0,0 9,9 9,9 0,0 0),(1 1,8 1,8 8,1 8,1 1))
+null	NULL
+overlapping shells	MULTIPOLYGON(((0 0,0 4,2 4,2 6,6 6,6 2,4 2,4 0,0 0)))
+point	POLYGON EMPTY
+point as line	LINESTRING EMPTY
+points	MULTIPOINT((1 1),(1 1))
+ring in a ring	POLYGON((0 0,0 8,8 8,8 0,0 0))
+same shell twice	MULTIPOLYGON(((0 0,0 4,4 4,4 0,0 0)))
+spike	POLYGON((0 0,0 4,4 4,4 0,0 0))
+square	POLYGON((0 0,0 4,4 4,4 0,0 0))
+twice around	POLYGON((0 0,0 4,4 4,4 0,0 0))
+
+
+query
+SELECT name, round(ST_Area(ST_MakeValid(shape))::numeric, 6) AS linework, round(ST_Area(ST_MakeValid(shape, 'method=structure'))::numeric, 6) AS structure, ST_IsValid(ST_MakeValid(shape)) AS valid, ST_IsValid(ST_MakeValid(shape, 'method=structure')) AS also_valid FROM mv_shapes ORDER BY name;
+----
+name	linework	structure	valid	also_valid
+bow tie	8.000000	8.000000	t	t
+crossing line	0.000000	0.000000	t	t
+empty	0.000000	0.000000	t	t
+flat	0.000000	0.000000	t	t
+hole on the edge	81.000000	69.000000	t	t
+hole outside	17.000000	17.000000	t	t
+hole over the edge	80.000000	77.000000	t	t
+lines	0.000000	0.000000	t	t
+neighbours	32.000000	32.000000	t	t
+nested holes	33.000000	32.000000	t	t
+null	NULL	NULL	NULL	NULL
+overlapping shells	24.000000	28.000000	t	t
+point	0.000000	0.000000	t	t
+point as line	0.000000	0.000000	t	t
+points	0.000000	0.000000	t	t
+ring in a ring	48.000000	64.000000	t	t
+same shell twice	16.000000	16.000000	t	t
+spike	16.000000	16.000000	t	t
+square	16.000000	16.000000	t	t
+star	80.251412	116.125706	t	t
+twice around	16.000000	16.000000	t	t
+
+
+query
+SELECT ST_AsText(ST_MakeValid('LINESTRING(1 1, 1 1)'::geometry, 'method=structure')) AS dropped, ST_AsText(ST_MakeValid('LINESTRING(1 1, 1 1)'::geometry, 'method=structure keepcollapsed=true')) AS kept, ST_AsText(ST_MakeValid('POLYGON Z ((0 0 0, 4 4 4, 4 0 8, 0 4 12, 0 0 0))'::geometry)) AS with_heights,
+       ST_AsText(ST_MakeValid('GEOMETRYCOLLECTION(POINT(1 1), POLYGON((0 0, 4 4, 4 0, 0 4, 0 0)))'::geometry)) AS collection, ST_AsEWKT(ST_MakeValid('SRID=3857;POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::geometry)) AS with_srid;
+----
+dropped	kept	with_heights	collection	with_srid
+LINESTRING EMPTY	POINT(1 1)	MULTIPOLYGON Z (((2 2 6,0 0 0,0 4 12,2 2 6)),((2 2 6,4 4 4,4 0 8,2 2 6)))	GEOMETRYCOLLECTION(POINT(1 1),MULTIPOLYGON(((2 2,0 0,0 4,2 2)),((2 2,4 4,4 0,2 2))))	SRID=3857;MULTIPOLYGON(((2 2,0 0,0 4,2 2)),((2 2,4 4,4 0,2 2)))
+
+
+# A cell between others belongs to no outline: the lines around it stay.
+query
+SELECT ST_AsText(ST_Normalize(ST_MakeValid(ST_Collect(ST_MakeEnvelope(x, y, x + 1, y + 1))))) AS nine_squares FROM generate_series(0, 2) x, generate_series(0, 2) y;
+----
+nine_squares
+GEOMETRYCOLLECTION(POLYGON((0 0,0 1,0 2,0 3,1 3,2 3,3 3,3 2,3 1,3 0,2 0,1 0,0 0),(1 1,2 1,2 2,1 2,1 1)),MULTILINESTRING((2 3,2 2,3 2),(2 0,2 1,3 1),(0 2,1 2,1 3),(0 1,1 1,1 0)))
+
+
+onlyif postgres
+statement error
+SELECT ST_MakeValid('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::geometry, 'method=other');
+----
+db error: ERROR: Unsupported value for 'method', 'other'. Use 'linework' or 'structure'.
+
+
+
+skipif postgres
+statement error
+SELECT ST_MakeValid('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::geometry, 'method=other');
+----
+db error: ERROR: ST_MakeValid: method is linework or structure, not "other"
+
+
+
+onlyif postgres
+statement error
+SELECT ST_MakeValid('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::geometry, 'structure');
+----
+db error: ERROR: Option string entry 'structure' lacks separator '='
+
+
+
+skipif postgres
+statement error
+SELECT ST_MakeValid('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::geometry, 'structure');
+----
+db error: ERROR: ST_MakeValid takes options as name=value, not "structure"
+
+
+query
+SELECT ST_AsText(ST_MakeValid('GEOMETRYCOLLECTION(POINT(1 1), MULTIPOINT(1 1, 2 2), LINESTRING(0 0, 1 1, 0 0))'::geometry)) AS collection, ST_AsText(ST_MakeValid('POLYGON((0 0, 0 0, 0 0, 0 0))'::geometry, 'method=structure keepcollapsed=true')) AS kept, ST_AsText(ST_MakeValid('POLYGON((0 0, 0 0, 0 0, 0 0))'::geometry, 'method=structure keepcollapsed=false')) AS dropped, ST_AsText(ST_MakeValid('POLYGON((0 0, 1 1, 2 2, 0 0))'::geometry, 'method=linework')) AS linework;
+----
+collection	kept	dropped	linework
+GEOMETRYCOLLECTION(POINT(1 1),MULTIPOINT((1 1),(2 2)),LINESTRING(0 0,1 1,0 0))	POINT(0 0)	POLYGON EMPTY	LINESTRING(0 0,1 1,2 2)
+
+
+query
+SELECT ST_AsText(ST_MakeValid('POLYGON Z ((0 0 1, 4 0 2, 4 4 3, 0 4 4, 0 0 1), (1 1 5, 5 1 6, 5 3 7, 1 3 8, 1 1 5))'::geometry, 'method=structure')) AS with_heights;
+----
+with_heights
+POLYGON Z ((0 0 1,0 4 4,4 4 3,4 3 5,1 3 8,1 1 5,4 1 4,4 0 2,0 0 1))
+
+
+# A hole without an inside, and a vertex without a place.
+query
+SELECT ST_AsText(ST_MakeValid('POLYGON((0 0, 9 0, 9 9, 0 9, 0 0), (2 2, 3 3, 2 2, 2 2))'::geometry, 'method=structure')) AS structure, ST_AsText(ST_MakeValid('POLYGON((0 0, 9 0, 9 9, 0 9, 0 0), (2 2, 3 3, 2 2, 2 2))'::geometry)) AS linework, ST_AsText(ST_MakeValid('LINESTRING(1 1, NaN 2, 3 3)'::geometry)) AS without_nan;
+----
+structure	linework	without_nan
+POLYGON((0 0,0 9,9 9,9 0,0 0))	GEOMETRYCOLLECTION(POLYGON((0 0,0 9,9 9,9 0,0 0)),LINESTRING(2 2,3 3))	LINESTRING(1 1,3 3)

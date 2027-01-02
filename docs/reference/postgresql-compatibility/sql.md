@@ -447,7 +447,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 
 #### Geometric
 
-An operator with a string literal on one side, as in `point '(1,2)' <-> '(3,4)'`, is an error when the operator takes several types on that side: cast the literal, as in `point '(1,2)' <-> point '(3,4)'`. For spatial data, SereneDB also has a `GEOMETRY` type and `ST_*` functions: see [Spatial Functions](../sql/functions/geometry.md) and the [GEOMETRY type](../sql/types/geometry.md).
+An operator with a string literal on one side, as in `point '(1,2)' <-> '(3,4)'`, is an error when the operator takes several types on that side: cast the literal, as in `point '(1,2)' <-> point '(3,4)'`. For spatial data, SereneDB also has a `GEOMETRY` and a `GEOGRAPHY` type and `ST_*` functions: see [Spatial Functions](../sql/functions/geometry.md), the [GEOMETRY type](../sql/types/geometry.md) and the [GEOGRAPHY type](../sql/types/geography.md).
 
 | Feature        | Support State | Details |
 |----------------|---------------|---------|

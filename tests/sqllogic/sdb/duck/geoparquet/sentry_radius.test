@@ -18,7 +18,7 @@ FROM read_parquet('${__TEST_DIR__}/sentries.parquet') ORDER BY player;
 ----
 player	tick	hidden	zones	border
 Chinchopa	NULL	t	0	NULL
-Pudge	NULL	f	1	LINESTRING (0 0, 5 0, 0 5, 0 0)
+Pudge	NULL	f	1	LINESTRING(0 0,5 0,0 5,0 0)
 Riki	322	f	2	NULL
 
 query
@@ -26,7 +26,7 @@ SELECT ST_AsText(ST_PointOnSurface(area)) AS lookout
 FROM read_parquet('${__TEST_DIR__}/sentries.parquet') WHERE player = 'Riki';
 ----
 lookout
-POINT (1 2)
+POINT(1 2)
 
 query
 SELECT player, count(camp) AS visible

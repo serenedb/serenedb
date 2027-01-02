@@ -53,7 +53,6 @@ constexpr Oid ScopeOf(NameSet set, Oid schema) noexcept {
     case NameSet::Collations:
     case NameSet::CopyFormats:
     case NameSet::Pragmas:
-    case NameSet::CoordinateSystems:
       return schema;
     default:
       return 0;

@@ -1,13 +1,12 @@
-show-column-names false
-
 onlyif duckdb
 statement ok
 LOAD spatial
 
-# Test text roundtrip for geometry types
 
+# Test text roundtrip for geometry types
 statement ok
 CREATE TABLE types (geom GEOMETRY);
+
 
 statement ok
 INSERT INTO types VALUES
@@ -26,9 +25,12 @@ INSERT INTO types VALUES
     (ST_GeomFromText('GEOMETRYCOLLECTION EMPTY')),
     (ST_GeomFromText('GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1 1))'));
 
+
+onlyif duckdb
 query rowsort
-SELECT ST_AsText(geom) FROM types
+SELECT ST_AsText(geom) AS st_astext FROM types
 ----
+st_astext
 GEOMETRYCOLLECTION (POINT (0 0), LINESTRING (0 0, 1 1))
 GEOMETRYCOLLECTION EMPTY
 LINESTRING (0 0, 1 1)
@@ -44,9 +46,34 @@ POINT EMPTY
 POLYGON ((0 0, 1 0, 1 1, 0 1, 0 0))
 POLYGON EMPTY
 
+
+skipif duckdb
 query rowsort
-SELECT ST_GeometryType(geom) FROM types
+SELECT ST_AsText(geom) AS st_astext FROM types
 ----
+st_astext
+GEOMETRYCOLLECTION EMPTY
+GEOMETRYCOLLECTION(POINT(0 0),LINESTRING(0 0,1 1))
+LINESTRING EMPTY
+LINESTRING(0 0,1 1)
+MULTILINESTRING EMPTY
+MULTILINESTRING((0 0,1 1),(2 2,3 3))
+MULTIPOINT EMPTY
+MULTIPOINT((0 0),(1 1))
+MULTIPOLYGON EMPTY
+MULTIPOLYGON(((0 0,1 0,1 1,0 1,0 0)),((2 2,3 2,3 3,2 3,2 2)))
+POINT EMPTY
+POINT(0 0)
+POLYGON EMPTY
+POLYGON((0 0,1 0,1 1,0 1,0 0))
+
+
+# SereneDB's ST_GeometryType has PostGIS's names, its GeometryType those of WKT
+onlyif duckdb
+query rowsort
+SELECT ST_GeometryType(geom) AS st_geometrytype FROM types
+----
+st_geometrytype
 GEOMETRYCOLLECTION
 GEOMETRYCOLLECTION
 LINESTRING
@@ -62,9 +89,33 @@ POINT
 POLYGON
 POLYGON
 
+
+skipif duckdb
 query rowsort
-SELECT ST_GeometryType(ST_AsWKB(geom)::WKB_BLOB) FROM types
+SELECT ST_GeometryType(geom) AS st_geometrytype FROM types
 ----
+st_geometrytype
+ST_GeometryCollection
+ST_GeometryCollection
+ST_LineString
+ST_LineString
+ST_MultiLineString
+ST_MultiLineString
+ST_MultiPoint
+ST_MultiPoint
+ST_MultiPolygon
+ST_MultiPolygon
+ST_Point
+ST_Point
+ST_Polygon
+ST_Polygon
+
+
+skipif duckdb
+query rowsort
+SELECT GeometryType(geom) AS geometrytype FROM types
+----
+geometrytype
 GEOMETRYCOLLECTION
 GEOMETRYCOLLECTION
 LINESTRING
@@ -80,80 +131,145 @@ POINT
 POLYGON
 POLYGON
 
-# Conversions from GEOMETRY to 2D/3D types
+
+# WKB in place of a geometry
+onlyif duckdb
+query rowsort
+SELECT ST_GeometryType(ST_AsWKB(geom)::WKB_BLOB) AS st_geometrytype FROM types
+----
+st_geometrytype
+GEOMETRYCOLLECTION
+GEOMETRYCOLLECTION
+LINESTRING
+LINESTRING
+MULTILINESTRING
+MULTILINESTRING
+MULTIPOINT
+MULTIPOINT
+MULTIPOLYGON
+MULTIPOLYGON
+POINT
+POINT
+POLYGON
+POLYGON
+
+
+skipif duckdb
+query rowsort
+SELECT ST_GeometryType(ST_AsWKB(geom)) AS st_geometrytype FROM types
+----
+st_geometrytype
+ST_GeometryCollection
+ST_GeometryCollection
+ST_LineString
+ST_LineString
+ST_MultiLineString
+ST_MultiLineString
+ST_MultiPoint
+ST_MultiPoint
+ST_MultiPolygon
+ST_MultiPolygon
+ST_Point
+ST_Point
+ST_Polygon
+ST_Polygon
+
+
+# DuckDB's types for points, lines and polygons. SereneDB has none, a GEOMETRY holds them all
+
 
 # POINT_2D
+onlyif duckdb
 query
-SELECT geom::POINT_2D,
-       (geom::POINT_2D)::GEOMETRY
+SELECT geom::POINT_2D AS point_2d,
+       (geom::POINT_2D)::GEOMETRY AS geometry
 FROM (VALUES (ST_GeomFromText('POINT (1 2)'))) t(geom)
 ----
+point_2d	geometry
 (1,2)	0101000000000000000000F03F0000000000000040
 
+
 # POINT_3D
+onlyif duckdb
 query rowsort
-SELECT geom::POINT_3D,
-       (geom::POINT_3D)::GEOMETRY,
-       (geom::POINT_3D)::POINT_2D,
+SELECT geom::POINT_3D AS point_3d,
+       (geom::POINT_3D)::GEOMETRY AS geometry,
+       (geom::POINT_3D)::POINT_2D AS point_2d,
 FROM (
     VALUES (ST_GeomFromText('POINT (1 2)')),     -- 2D to 3D
            (ST_GeomFromText('POINT Z (1 2 3)'))  -- 3D to 3D
 ) t(geom)
 ----
+point_3d	geometry	point_2d
 (1,2,0)	01E9030000000000000000F03F00000000000000400000000000000000	(1,2)
 (1,2,3)	01E9030000000000000000F03F00000000000000400000000000000840	(1,2)
 
+
 # POINT_4D
+onlyif duckdb
 query rowsort
-SELECT geom::POINT_4D,
-       (geom::POINT_4D)::GEOMETRY,
-       (geom::POINT_4D)::POINT_2D,
+SELECT geom::POINT_4D AS point_4d,
+       (geom::POINT_4D)::GEOMETRY AS geometry,
+       (geom::POINT_4D)::POINT_2D AS point_2d,
 FROM (
     VALUES (ST_GeomFromText('POINT (1 2)')),
            (ST_GeomFromText('POINT ZM (1 2 3 4)'))
 ) t(geom)
 ----
+point_4d	geometry	point_2d
 (1,2,0,0)	01B90B0000000000000000F03F000000000000004000000000000000000000000000000000	(1,2)
 (1,2,3,4)	01B90B0000000000000000F03F000000000000004000000000000008400000000000001040	(1,2)
 
+
 # LINESTRING_2D
+onlyif duckdb
 query
-SELECT geom::LINESTRING_2D,
-       (geom::LINESTRING_2D)::GEOMETRY
+SELECT geom::LINESTRING_2D AS linestring_2d,
+       (geom::LINESTRING_2D)::GEOMETRY AS geometry
 FROM (VALUES (ST_GeomFromText('LINESTRING (1 1, 2 2)'))) t(geom)
 ----
+linestring_2d	geometry
 {"(1,1)","(2,2)"}	010200000002000000000000000000F03F000000000000F03F00000000000000400000000000000040
 
+
 # LINESTRING_3D
+onlyif duckdb
 query rowsort
-SELECT geom::LINESTRING_3D,
-       (geom::LINESTRING_3D)::GEOMETRY,
-       (geom::LINESTRING_3D)::LINESTRING_2D
+SELECT geom::LINESTRING_3D AS linestring_3d,
+       (geom::LINESTRING_3D)::GEOMETRY AS geometry,
+       (geom::LINESTRING_3D)::LINESTRING_2D AS linestring_2d
 FROM (
     VALUES (ST_GeomFromText('LINESTRING (1 1, 2 2)')),       -- 2D to 3D
            (ST_GeomFromText('LINESTRING Z (1 1 1, 2 2 2)'))  -- 3D to 3D
 ) t(geom)
 ----
+linestring_3d	geometry	linestring_2d
 {"(1,1,0)","(2,2,0)"}	01EA03000002000000000000000000F03F000000000000F03F0000000000000000000000000000004000000000000000400000000000000000	{"(1,1)","(2,2)"}
 {"(1,1,1)","(2,2,2)"}	01EA03000002000000000000000000F03F000000000000F03F000000000000F03F000000000000004000000000000000400000000000000040	{"(1,1)","(2,2)"}
 
+
 # POLYGON_2D
+onlyif duckdb
 query
-SELECT geom::POLYGON_2D,
-       (geom::POLYGON_2D)::GEOMETRY
+SELECT geom::POLYGON_2D AS polygon_2d,
+       (geom::POLYGON_2D)::GEOMETRY AS geometry
 FROM (VALUES (ST_GeomFromText('POLYGON((1 1, 2 2, 3 3, 1 1))'))) t(geom)
 ----
+polygon_2d	geometry
 {{"(1,1)","(2,2)","(3,3)","(1,1)"}}	01030000000100000004000000000000000000F03F000000000000F03F0000000000000040000000000000004000000000000008400000000000000840000000000000F03F000000000000F03F
 
+
 # POLYGON_3D
+onlyif duckdb
 query rowsort
-SELECT geom::POLYGON_3D,
-       (geom::POLYGON_3D)::GEOMETRY,
-       (geom::POLYGON_3D)::POLYGON_2D
+SELECT geom::POLYGON_3D AS polygon_3d,
+       (geom::POLYGON_3D)::GEOMETRY AS geometry,
+       (geom::POLYGON_3D)::POLYGON_2D AS polygon_2d
 FROM (
     VALUES (ST_GeomFromText('POLYGON((1 1, 2 2, 3 3, 1 1))')),           -- 2D to 3D
            (ST_GeomFromText('POLYGON Z((1 1 1, 2 2 2, 3 3 3, 1 1 1))'))  -- 3D to 3D
 ) t(geom)
 ----
+polygon_3d	geometry	polygon_2d
 {{"(1,1,0)","(2,2,0)","(3,3,0)","(1,1,0)"}}	01EB0300000100000004000000000000000000F03F000000000000F03F0000000000000000000000000000004000000000000000400000000000000000000000000000084000000000000008400000000000000000000000000000F03F000000000000F03F0000000000000000	{{"(1,1)","(2,2)","(3,3)","(1,1)"}}
 {{"(1,1,1)","(2,2,2)","(3,3,3)","(1,1,1)"}}	01EB0300000100000004000000000000000000F03F000000000000F03F000000000000F03F000000000000004000000000000000400000000000000040000000000000084000000000000008400000000000000840000000000000F03F000000000000F03F000000000000F03F	{{"(1,1)","(2,2)","(3,3)","(1,1)"}}

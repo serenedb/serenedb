@@ -391,6 +391,7 @@ class VariantBuilder {
       case VariantLogicalType::BIGNUM:
       case VariantLogicalType::BITSTRING:
       case VariantLogicalType::GEOMETRY:
+      case VariantLogicalType::GEOGRAPHY:
         AddPayload(it.GetString());
         break;
       default:

@@ -1,0 +1,36 @@
+# Names and definitions that PostGIS refuses or, for the polar map, reads without its parallel: the code of the OGC's
+# lon/lat system, the Swiss map by the names other programs have for it, and a polar map with its parallel as the
+# latitude of its origin. Each gives the same as the definition before it, which PostGIS reads as well.
+query
+SELECT definition, ST_AsText(ST_Transform(ST_Point(x, y), 'EPSG:4326', CASE WHEN definition LIKE 'PROJECTION%' THEN format('PROJCS["x",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],%s,UNIT["metre",1]]', definition) ELSE definition END), 3) AS moved FROM (VALUES
+  (1, 'OGC:CRS84', 8, 47),
+  (2, 'CRS:84', 8, 47),
+  (3, '+proj=somerc +lat_0=46.9524055555556 +lon_0=7.43958333333333 +k_0=1 +x_0=600000 +y_0=200000 +datum=WGS84', 8, 47),
+  (4, 'PROJECTION["Swiss_Oblique_Cylindrical"],PARAMETER["latitude_of_center",46.9524055555556],PARAMETER["central_meridian",7.43958333333333],PARAMETER["scale_factor",1],PARAMETER["false_easting",600000],PARAMETER["false_northing",200000]', 8, 47),
+  (5, 'PROJECTION["Swiss_Oblique_Mercator"],PARAMETER["latitude_of_origin",46.9524055555556],PARAMETER["central_meridian",7.43958333333333],PARAMETER["scale_factor",1],PARAMETER["false_easting",600000],PARAMETER["false_northing",200000]', 8, 47),
+  (6, 'PROJECTION["Stereographic_North_Pole"],PARAMETER["standard_parallel_1",70],PARAMETER["central_meridian",9],PARAMETER["false_easting",0],PARAMETER["false_northing",0]', 11, 80),
+  (7, 'PROJECTION["Stereographic_North_Pole"],PARAMETER["latitude_of_origin",70],PARAMETER["central_meridian",9],PARAMETER["false_easting",0],PARAMETER["false_northing",0]', 11, 80)) v(n, definition, x, y) ORDER BY n;
+----
+definition	moved
+OGC:CRS84	POINT(8 47)
+CRS:84	POINT(8 47)
++proj=somerc +lat_0=46.9524055555556 +lon_0=7.43958333333333 +k_0=1 +x_0=600000 +y_0=200000 +datum=WGS84	POINT(642622.701 205443.425)
+PROJECTION["Swiss_Oblique_Cylindrical"],PARAMETER["latitude_of_center",46.9524055555556],PARAMETER["central_meridian",7.43958333333333],PARAMETER["scale_factor",1],PARAMETER["false_easting",600000],PARAMETER["false_northing",200000]	POINT(642622.701 205443.425)
+PROJECTION["Swiss_Oblique_Mercator"],PARAMETER["latitude_of_origin",46.9524055555556],PARAMETER["central_meridian",7.43958333333333],PARAMETER["scale_factor",1],PARAMETER["false_easting",600000],PARAMETER["false_northing",200000]	POINT(642622.701 205443.425)
+PROJECTION["Stereographic_North_Pole"],PARAMETER["standard_parallel_1",70],PARAMETER["central_meridian",9],PARAMETER["false_easting",0],PARAMETER["false_northing",0]	POINT(37898.072 -1085258.784)
+PROJECTION["Stereographic_North_Pole"],PARAMETER["latitude_of_origin",70],PARAMETER["central_meridian",9],PARAMETER["false_easting",0],PARAMETER["false_northing",0]	POINT(37898.072 -1085258.784)
+
+
+# Latitudes measured from the centre of the body are refused, in WKT and in PROJJSON.
+statement error
+SELECT ST_Transform('SRID=4326;POINT(8 47)'::geometry, 'GEODCRS["Mars",DATUM["Mars",ELLIPSOID["Mars",6378137,170]],CS[spherical,2],AXIS["latitude",north],AXIS["longitude",east],ANGLEUNIT["degree",0.0174532925199433]]');
+----
+db error: ERROR: ST_Transform can't use the coordinate system "GEODCRS["Mars",DATUM["Mars",ELLIPSOID["Mars",6378137,170]],CS[spherical,2],AXIS["latitude",north],AXIS["longitude",east],ANGLEUNIT["degree",0.0174532925199433]]": planetocentric latitudes are not supported
+HINT: It takes a name such as 'EPSG:32633', a PROJ string, WKT and PROJJSON.
+
+
+statement error
+SELECT ST_Transform('SRID=4326;POINT(8 47)'::geometry, '{"type":"GeodeticCRS","name":"Mars","datum":{"type":"GeodeticReferenceFrame","name":"Mars","ellipsoid":{"name":"Mars","semi_major_axis":6378137,"inverse_flattening":170}},"coordinate_system":{"subtype":"spherical","axis":[{"name":"Latitude","abbreviation":"U","direction":"north","unit":"degree"},{"name":"Longitude","abbreviation":"V","direction":"east","unit":"degree"}]}}');
+----
+db error: ERROR: ST_Transform can't use the coordinate system "{"type":"GeodeticCRS","name":"Mars","datum":{"type":"GeodeticReferenceFrame","name":"Mars","ellipsoid":{"name":"Mars","semi_major_axis":6378137,"inverse_flattening":170}},"coordinate_system":{"subtype":"spherical","axis":[{"name":"Latitude","abbreviation":"U","direction":"north","unit":"degree"},{"name":"Longitude","abbreviation":"V","direction":"east","unit":"degree"}]}}": planetocentric latitudes are not supported
+HINT: It takes a name such as 'EPSG:32633', a PROJ string, WKT and PROJJSON.

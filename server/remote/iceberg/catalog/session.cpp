@@ -641,6 +641,9 @@ void IcebergSession::CreateTable(RemoteCall& call,
     RequireOnly(staged);
   }
   auto draft = DraftTable(call.session, info);
+  for (const auto& column : info.columns) {
+    WarnOfLosses(call.session, column.name, column.type);
+  }
   if (draft->location.empty() && settings.location_from_namespace) {
     const auto properties = PropertiesOf(call, target.front());
     if (const auto it = properties.find(kIcebergLocation);

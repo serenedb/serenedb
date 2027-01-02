@@ -555,7 +555,7 @@ void TableFunctionFileReader::FinishBatch(
 }
 
 double TableFunctionFileReader::GetProgressInFile(ClientContext& context) {
-  if (!function.table_scan_progress) {
+  if (!function.table_scan_progress || !global_state) {
     return 0;
   }
   return function.table_scan_progress(context, bind_data.get(),

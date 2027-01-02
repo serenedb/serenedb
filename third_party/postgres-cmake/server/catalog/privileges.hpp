@@ -159,7 +159,6 @@ constexpr KindRights MakeKindRights(Kind kind) {
     case Kind::Trigger:
     case Kind::CopyFormat:
     case Kind::Collation:
-    case Kind::CoordinateSystem:
     case Kind::SecretType:
     case Kind::SecretProvider:
     case Kind::Language:

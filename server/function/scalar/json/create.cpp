@@ -20,6 +20,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/string_copy.hpp"
 #include "iresearch/types/text/to_string.hpp"
@@ -30,6 +31,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/geojson_writer.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
@@ -46,7 +48,8 @@
 #include "server/function/binder.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
 #include "server/function/scalar/json/functions.hpp"
-#include "server/function/scalar/json/geojson.hpp"
+#include "server/function/spatial/binding.hpp"
+#include "server/function/spatial/features.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/parameter.hpp"
@@ -66,16 +69,13 @@ struct JSONCreateFunctionData : public FunctionData {
   bool Equals(const FunctionData& other_p) const override { return true; }
 };
 
-//! How a GEOMETRY value is represented in JSON. WKT is the default so that
-//! plain JSON output is unchanged; COPY ... TO ... (FORMAT GEOJSON) selects
-//! GEOJSON. A global setting could flip the default later.
 enum class JSONGeometryFormat : uint8_t {
   WKT,
   GEOJSON,
 };
 
 struct JSONCopyFormatOptions {
-  JSONGeometryFormat geometry_format = JSONGeometryFormat::WKT;
+  JSONGeometryFormat geometry_format = JSONGeometryFormat::GEOJSON;
   optional_ptr<const StrfTimeFormat> date_format;
   optional_ptr<const StrfTimeFormat> timestamp_format;
   optional_ptr<ClientContext> context;
@@ -99,9 +99,6 @@ void JsonGeometryFormatSetting::OnSet(SettingCallbackInfo&, Value& parameter) {
   ParseGeometryFormat(StringValue::Get(parameter));
 }
 
-//! GEOMETRY is written as WKT unless the json_geometry_format setting says
-//! otherwise. COPY ... TO ... (FORMAT GEOJSON) writes GeoJSON regardless, by
-//! overriding this afterwards.
 static JSONGeometryFormat ClientGeometryFormat(ClientContext& context) {
   return ParseGeometryFormat(Settings::Get<JsonGeometryFormatSetting>(context));
 }
@@ -137,32 +134,43 @@ struct JSONCopyToJSONFunctionData : public TableFunctionData {
   std::unique_ptr<Expression> timestamptz_ns_format_expression;
 };
 
-//! Bind data for the GeoJSON Feature writer: which payload child is the
-//! geometry, which are properties, plus the regular date/timestamp formatting
-//! options used for the property values
+namespace {
+
+struct GeoJSONColumns {
+  bool operator==(const GeoJSONColumns&) const = default;
+
+  static GeoJSONColumns Of(const LogicalType& row, optional_idx geometry,
+                           optional_idx id) {
+    GeoJSONColumns columns{.geometry = geometry, .id = id};
+    for (idx_t at = 0; at != StructType::GetChildCount(row); ++at) {
+      if (geometry != at && id != at) {
+        columns.properties.push_back(at);
+      }
+    }
+    return columns;
+  }
+
+  optional_idx geometry;
+  optional_idx id;
+  std::vector<idx_t> properties;
+};
+
 struct JSONCopyToGeoJSONFunctionData : public TableFunctionData {
  public:
   JSONCopyToGeoJSONFunctionData(
     std::unique_ptr<JSONCopyToJSONFunctionData> formats_p,
-    optional_idx geometry_index_p, optional_idx id_index_p,
-    std::vector<idx_t> property_indices_p, bool write_bbox_p)
+    GeoJSONColumns columns_p, bool write_bbox_p)
     : formats(std::move(formats_p)),
-      geometry_index(geometry_index_p),
-      id_index(id_index_p),
-      property_indices(std::move(property_indices_p)),
+      columns(std::move(columns_p)),
       write_bbox(write_bbox_p) {}
 
  public:
   std::unique_ptr<JSONCopyToJSONFunctionData> formats;
-  //! Invalid when there is no geometry column, i.e. every Feature gets a null
-  //! geometry
-  optional_idx geometry_index;
-  //! Invalid when no column is written as the Feature-level "id"
-  optional_idx id_index;
-  std::vector<idx_t> property_indices;
-  //! Whether to generate a "bbox" member from the geometry
+  GeoJSONColumns columns;
   bool write_bbox;
 };
+
+}  // namespace
 
 static bool HasOwnJSONCast(const CastFunctionSet& casts,
                            const LogicalType& type) {
@@ -231,6 +239,7 @@ static LogicalType GetJSONType(const CastFunctionSet& casts,
     case LogicalTypeId::BIGNUM:
     case LogicalTypeId::DECIMAL:
     case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY:
       return type;
     case LogicalTypeId::VARIANT:
       return LogicalType::JSON();
@@ -330,6 +339,25 @@ static std::unique_ptr<FunctionData> ArrayToJSONBind(
   return JSONCreateBindParams(input, false);
 }
 
+namespace {
+
+void NameFields(BindScalarFunctionInput& input) {
+  auto& row = input.GetArguments()[0];
+  if (row->GetReturnType().id() != LogicalTypeId::TUPLE) {
+    return;
+  }
+  child_list_t<LogicalType> fields;
+  for (const auto& [_, type] :
+       StructType::GetChildTypes(row->GetReturnType())) {
+    fields.emplace_back(Identifier(absl::StrCat("f", fields.size() + 1)), type);
+  }
+  row =
+    BoundCastExpression::AddCastToType(input.GetClientContext(), std::move(row),
+                                       LogicalType::STRUCT(std::move(fields)));
+}
+
+}  // namespace
+
 static std::unique_ptr<FunctionData> RowToJSONBind(
   BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
@@ -342,16 +370,7 @@ static std::unique_ptr<FunctionData> RowToJSONBind(
     throw irs::ParameterNotResolved{};
   }
   if (arg_id == LogicalTypeId::TUPLE) {
-    auto& children = StructType::GetChildTypes(arguments[0]->GetReturnType());
-    child_list_t<LogicalType> fields;
-    fields.reserve(children.size());
-    for (auto& child : children) {
-      fields.emplace_back(Identifier(absl::StrCat("f", fields.size() + 1)),
-                          child.second);
-    }
-    arguments[0] = BoundCastExpression::AddCastToType(
-      input.GetClientContext(), std::move(arguments[0]),
-      LogicalType::STRUCT(std::move(fields)));
+    NameFields(input);
   } else if (arg_id != LogicalTypeId::STRUCT &&
              arg_id != LogicalTypeId::SQLNULL) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
@@ -435,8 +454,9 @@ class JSONTextsWriter {
     offsets[0] = 0;
   }
 
-  char* Next() { return buffer.Target() + buffer.Size(); }
+  char* At() { return buffer.Target() + buffer.Size(); }
   char* Reserve(idx_t size) { return buffer.Reserve(size + STRING_COPY_SLACK); }
+  void MoveTo(const char* at) { buffer.RawEnd(at); }
   void EndRow(idx_t row, const char* end) {
     buffer.RawEnd(end);
     offsets[row + 1] = buffer.Size();
@@ -486,7 +506,7 @@ static JSONTexts EncodeNulls(JSONEncodeContext& ctx, idx_t count,
                              ArenaAllocator& text_arena) {
   JSONTextsWriter texts(ctx.arena, text_arena, count, count * 4);
   for (idx_t i = 0; i < count; i++) {
-    texts.EndRow(i, WriteNull(texts.Next()));
+    texts.EndRow(i, WriteNull(texts.At()));
   }
   return texts.Texts();
 }
@@ -611,21 +631,27 @@ static JSONTexts EncodeJSONStrings(JSONEncodeContext& ctx,
 }
 
 static JSONTexts EncodeGeoJSON(JSONEncodeContext& ctx, const Vector& value_v,
-                               idx_t count, ArenaAllocator& text_arena) {
-  return EncodeStringValues(
-    ctx, value_v, count, text_arena,
-    [&](JSONTextsWriter& texts, const string_t& value) {
-      const auto capacity =
-        JSONStringWriter::RewriteReserve(4 * value.GetSize());
-      char* out = texts.Reserve(capacity);
-      bool in_place;
-      JSONWriteInto(ctx.writer, out, capacity, in_place, [&] {
-        JSONGeometry::ToGeoJSON(value, ctx.writer);
-        return true;
-      });
-      return in_place ? out + ctx.writer.Size()
-                      : WriteVerbatim(texts, ctx.writer.View());
-    });
+                               idx_t count, ArenaAllocator& text_arena,
+                               int decimals = NumberText::ALL_DECIMALS) {
+  std::string members;
+  if (const auto srid = GeoType::GetSrid(value_v.GetType());
+      srid != 0 && srid != CoordinateReferenceSystem::kWgs84) {
+    irs::geo::AppendCrs(srid, CoordinateReferenceSystem::NameForm::Short,
+                        members);
+    members.push_back(',');
+  }
+  const irs::geo::GeometryRows rows{value_v};
+  JSONTextsWriter texts(ctx.arena, text_arena, count, count * 64);
+  for (idx_t i = 0; i < count; i++) {
+    if (rows.IsValid(i)) {
+      irs::geo::GeoJsonSink sink{texts, decimals, members};
+      rows.Read(i, sink);
+    } else {
+      texts.MoveTo(WriteNull(texts.Reserve(4)));
+    }
+    texts.EndRow(i, texts.At());
+  }
+  return texts.Texts();
 }
 
 static JSONTexts EncodeCastStrings(JSONEncodeContext& ctx, Vector& value_v,
@@ -1118,6 +1144,7 @@ static JSONTexts EncodeValues(JSONEncodeContext& ctx, Vector& value_v,
     case LogicalTypeId::ENUM:
       return EncodeCastStrings(ctx, value_v, count, text_arena);
     case LogicalTypeId::GEOMETRY:
+    case LogicalTypeId::GEOGRAPHY:
       if (ctx.options.geometry_format == JSONGeometryFormat::GEOJSON) {
         return EncodeGeoJSON(ctx, value_v, count, text_arena);
       }
@@ -1267,52 +1294,101 @@ static void ToJSONFunction(DataChunk& args, ExpressionState& state,
   ToJSONFunctionInternal(args.data[0], args.size(), result, lstate, options);
 }
 
-//===--------------------------------------------------------------------===//
-// COPY ... TO ... (FORMAT GEOJSON)
-//===--------------------------------------------------------------------===//
-//! Generate a "bbox" from each geometry. GeoJSON orders it as all the minimums
-//! followed by all the maximums, and includes Z when the geometry has it.
-//! Geometries without a finite extent (NULL or empty) get no bbox at all.
-static char* WriteGeoJSONBoundingBox(char* out,
-                                     const UnifiedVectorFormat& geometry_data,
-                                     idx_t row) {
-  const auto idx = geometry_data.sel->get_index(row);
-  if (!geometry_data.validity.RowIsValid(idx)) {
-    return out;
+namespace {
+
+JSONTexts EncodeBoxes(JSONEncodeContext& ctx, const Vector& shapes,
+                      idx_t count) {
+  const irs::geo::GeometryRows rows{shapes};
+  JSONTextsWriter texts(ctx.arena, ctx.arena, count, count * 64);
+  std::string box;
+  for (idx_t i = 0; i < count; i++) {
+    box.clear();
+    if (rows.IsValid(i)) {
+      irs::geo::AppendBox({rows, i}, NumberText::ALL_DECIMALS, box);
+    }
+    texts.EndRow(i, WriteVerbatim(texts, box));
   }
-  auto extent = GeometryExtent::Empty();
-  Geometry::GetExtent(
-    UnifiedVectorFormat::GetData<string_t>(geometry_data)[idx], extent);
-  if (!extent.HasXY()) {
-    return out;
-  }
-  const auto has_z = extent.HasZ();
-  const auto write = [&](double value) {
-    out = JSONStringWriter::WriteCheckedDouble(out, value, JSON_CREATE_FLAGS);
-  };
-  out = AppendText(out, ",\"bbox\":[");
-  write(extent.x_min);
-  *out++ = ',';
-  write(extent.y_min);
-  if (has_z) {
-    *out++ = ',';
-    write(extent.z_min);
-  }
-  *out++ = ',';
-  write(extent.x_max);
-  *out++ = ',';
-  write(extent.y_max);
-  if (has_z) {
-    *out++ = ',';
-    write(extent.z_max);
-  }
-  *out++ = ']';
-  return out;
+  return texts.Texts();
 }
 
-//! Turns one row into a GeoJSON Feature: the geometry column becomes
-//! "geometry", the ID_COLUMN column becomes "id", and every other column
-//! becomes a member of "properties".
+class FeatureWriter {
+ public:
+  FeatureWriter(JSONEncodeContext& ctx, const GeoJSONColumns& columns,
+                Vector& rows, idx_t count, int decimals, bool with_boxes) {
+    rows.ToUnifiedFormat(_rows);
+    auto& entries = StructVector::GetEntries(rows);
+    if (columns.id.IsValid()) {
+      _ids =
+        EncodeValues(ctx, entries[columns.id.GetIndex()], count, ctx.arena);
+    }
+    if (columns.geometry.IsValid()) {
+      const auto& shapes = entries[columns.geometry.GetIndex()];
+      _shapes = EncodeGeoJSON(ctx, shapes, count, ctx.arena, decimals);
+      if (with_boxes) {
+        _boxes = EncodeBoxes(ctx, shapes, count);
+      }
+    }
+    std::vector<JSONMember> members(columns.properties.size());
+    for (idx_t m = 0; m < members.size(); m++) {
+      const auto property = columns.properties[m];
+      members[m].texts = EncodeValues(ctx, entries[property], count, ctx.arena);
+      members[m].key = EncodeKey(
+        ctx,
+        StructType::GetChildName(rows.GetType(), property).GetIdentifierName(),
+        m == 0);
+    }
+    _properties =
+      AssembleMembers(ctx, members, count, '{', '}', nullptr, ctx.arena);
+  }
+
+  bool IsValid(idx_t row) const {
+    return _rows.validity.RowIsValid(_rows.sel->get_index(row));
+  }
+
+  idx_t MaxSize(idx_t row) const {
+    constexpr idx_t kFrame = 64;
+    const auto size_of = [&](const JSONTexts& texts) {
+      return texts.offsets ? texts.Length(row) : 0;
+    };
+    return kFrame + size_of(_ids) + size_of(_shapes) + size_of(_boxes) +
+           size_of(_properties);
+  }
+
+  char* Write(idx_t row, char* out) const {
+    const auto copy = [&](const JSONTexts& texts) {
+      out = CopyText(out, texts.Begin(row), texts.Length(row));
+    };
+    out = AppendText(out, "{\"type\":\"Feature\"");
+    if (_ids.offsets) {
+      out = AppendText(out, ",\"id\":");
+      copy(_ids);
+    }
+    out = AppendText(out, ",\"geometry\":");
+    if (_shapes.offsets) {
+      copy(_shapes);
+    } else {
+      out = WriteNull(out);
+    }
+    if (_boxes.offsets && _boxes.Length(row) != 0) {
+      *out++ = ',';
+      copy(_boxes);
+    }
+    out = AppendText(out, ",\"properties\":");
+    copy(_properties);
+    *out++ = '}';
+    return out;
+  }
+
+ private:
+  UnifiedVectorFormat _rows;
+  JSONTexts _ids;
+  JSONTexts _shapes;
+  JSONTexts _boxes;
+  JSONTexts _properties;
+};
+
+}  // namespace
+
 void JSONFunctions::WriteGeoJSONCopyRows(ClientContext& context,
                                          const FunctionData& geojson,
                                          JSONFunctionLocalState& lstate,
@@ -1327,53 +1403,15 @@ void JSONFunctions::WriteGeoJSONCopyRows(ClientContext& context,
   auto options = info.formats->GetFormatOptions(context);
   options.geometry_format = JSONGeometryFormat::GEOJSON;
   JSONEncodeContext ctx(lstate, options);
-
-  auto& payload_type = payload.GetType();
-  auto& entries = StructVector::GetEntries(payload);
-
-  JSONTexts ids;
-  if (info.id_index.IsValid()) {
-    ids =
-      EncodeValues(ctx, entries[info.id_index.GetIndex()], count, ctx.arena);
-  }
-  JSONTexts geometries;
-  UnifiedVectorFormat geometry_data;
-  if (info.geometry_index.IsValid()) {
-    auto& geometry_v = entries[info.geometry_index.GetIndex()];
-    geometries = EncodeValues(ctx, geometry_v, count, ctx.arena);
-    geometry_v.ToUnifiedFormat(geometry_data);
-  }
-  std::vector<JSONMember> members(info.property_indices.size());
-  for (idx_t m = 0; m < members.size(); m++) {
-    const auto property_index = info.property_indices[m];
-    members[m].texts =
-      EncodeValues(ctx, entries[property_index], count, ctx.arena);
-    members[m].key =
-      EncodeKey(ctx,
-                StructType::GetChildName(payload_type, property_index)
-                  .GetIdentifierName(),
-                m == 0);
-  }
-  const auto properties =
-    AssembleMembers(ctx, members, count, '{', '}', nullptr, ctx.arena);
-
-  UnifiedVectorFormat payload_data;
-  payload.ToUnifiedFormat(payload_data);
-  const idx_t bbox_size =
-    info.write_bbox ? 6 * JSONStringWriter::MAX_DOUBLE_LENGTH + 16 : 0;
+  const FeatureWriter features{ctx,
+                               info.columns,
+                               payload,
+                               count,
+                               NumberText::ALL_DECIMALS,
+                               info.write_bbox};
   idx_t total = STRING_COPY_SLACK;
   for (idx_t i = 0; i < count; i++) {
-    total += separator.size();
-    if (!payload_data.validity.RowIsValid(payload_data.sel->get_index(i))) {
-      continue;
-    }
-    total += 64 + bbox_size + properties.Length(i);
-    if (info.id_index.IsValid()) {
-      total += ids.Length(i);
-    }
-    if (info.geometry_index.IsValid()) {
-      total += geometries.Length(i);
-    }
+    total += separator.size() + (features.IsValid(i) ? features.MaxSize(i) : 0);
   }
   message::Writer writer(out);
   writer.Write(total, [&](uint8_t* data) {
@@ -1381,30 +1419,131 @@ void JSONFunctions::WriteGeoJSONCopyRows(ClientContext& context,
     for (idx_t i = 0; i < count; i++) {
       memcpy(cursor, separator.data(), separator.size());
       cursor += separator.size();
-      if (!payload_data.validity.RowIsValid(payload_data.sel->get_index(i))) {
-        continue;
+      if (features.IsValid(i)) {
+        cursor = features.Write(i, cursor);
       }
-      cursor = AppendText(cursor, "{\"type\":\"Feature\"");
-      if (info.id_index.IsValid()) {
-        cursor = AppendText(cursor, ",\"id\":");
-        cursor = CopyText(cursor, ids.Begin(i), ids.Length(i));
-      }
-      cursor = AppendText(cursor, ",\"geometry\":");
-      if (info.geometry_index.IsValid()) {
-        cursor = CopyText(cursor, geometries.Begin(i), geometries.Length(i));
-        if (info.write_bbox) {
-          cursor = WriteGeoJSONBoundingBox(cursor, geometry_data, i);
-        }
-      } else {
-        cursor = WriteNull(cursor);
-      }
-      cursor = AppendText(cursor, ",\"properties\":");
-      cursor = CopyText(cursor, properties.Begin(i), properties.Length(i));
-      *cursor++ = '}';
     }
     return static_cast<size_t>(cursor - char_ptr_cast(data));
   });
   writer.Commit(false);
+}
+
+namespace {
+
+struct RowAsGeoJSONData final : FunctionData {
+  std::unique_ptr<FunctionData> Copy() const final {
+    return std::make_unique<RowAsGeoJSONData>(*this);
+  }
+  bool Equals(const FunctionData& other) const final {
+    const auto& data = downCast<RowAsGeoJSONData>(other);
+    return columns == data.columns && decimals == data.decimals &&
+           pretty == data.pretty;
+  }
+
+  GeoJSONColumns columns;
+  int32_t decimals = 0;
+  bool pretty = false;
+};
+
+void RowAsGeoJSON(DataChunk& args, ExpressionState& state, Vector& result) {
+  const auto& info = downCast<RowAsGeoJSONData>(
+    *downCast<BoundFunctionExpression>(state.expr).BindInfo());
+  auto& lstate = JSONFunctionLocalState::ResetAndGet(state);
+  const auto options = ClientFormatOptions(state.GetContext());
+  JSONEncodeContext ctx(lstate, options);
+  auto& rows = args.data[0];
+  const bool constant = rows.GetVectorType() == VectorType::CONSTANT_VECTOR;
+  const auto count = constant ? std::min<idx_t>(args.size(), 1) : args.size();
+  const FeatureWriter features{ctx,   info.columns,  rows,
+                               count, info.decimals, /*with_boxes=*/false};
+  idx_t total = 0;
+  for (idx_t i = 0; i < count; i++) {
+    total += features.MaxSize(i);
+  }
+  auto& arena =
+    info.pretty ? ctx.arena : StringVector::GetStringAllocator(result);
+  JSONTextsWriter texts(ctx.arena, arena, count, total);
+  for (idx_t i = 0; i < count; i++) {
+    texts.EndRow(i, features.IsValid(i)
+                      ? features.Write(i, texts.Reserve(features.MaxSize(i)))
+                      : texts.At());
+  }
+  JSONStringWriter pretty(JSONCommon::WRITE_PRETTY_FLAG);
+  auto objects = FlatVector::GetDataMutable<string_t>(result);
+  auto& validity = FlatVector::ValidityMutable(result);
+  for (idx_t i = 0; i < count; i++) {
+    if (!features.IsValid(i)) {
+      validity.SetInvalid(i);
+      continue;
+    }
+    objects[i] = TextString(texts.Texts(), i);
+    if (info.pretty) {
+      objects[i] =
+        JSONCommon::WriteDocument(ctx.parser, objects[i], pretty, result);
+    }
+  }
+  if (constant) {
+    result.SetVectorType(VectorType::CONSTANT_VECTOR);
+  }
+}
+
+Value ConstantOption(BindScalarFunctionInput& input, idx_t argument) {
+  const auto& expression = *input.GetArguments()[argument];
+  if (!expression.HasParameter() && !expression.IsFoldable()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), CURSOR_POS(expression),
+      ERR_MSG("ST_AsGeoJSON: only the row can change from row to row"));
+  }
+  return ConstantArgument(input, argument);
+}
+
+std::unique_ptr<FunctionData> BindRowAsGeoJSON(BindScalarFunctionInput& input) {
+  auto& row = input.GetArguments()[0];
+  if (row->HasParameter()) {
+    throw irs::ParameterNotResolved{};
+  }
+  if (!StructType::IsStruct(row->GetReturnType())) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), CURSOR_POS(*row),
+                    ERR_MSG("ST_AsGeoJSON takes a shape or a row, not ",
+                            row->GetReturnType().ToString()));
+  }
+  NameFields(input);
+  const auto& type = row->GetReturnType();
+  const auto name_in = [&](idx_t argument) {
+    auto name = ConstantOption(input, argument);
+    return name.IsNull() || StringValue::Get(name).empty() ? Value{} : name;
+  };
+  const auto geometry = FindShapeColumn(type, name_in(1), "ST_AsGeoJSON");
+  optional_idx id;
+  if (const auto name = name_in(4); !name.IsNull()) {
+    const auto found = FindField(type, StringValue::Get(name));
+    if (!found) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                      ERR_MSG("the rows of ST_AsGeoJSON have no id column \"",
+                              StringValue::Get(name), "\""));
+    }
+    id = found.position;
+  }
+  auto data = std::make_unique<RowAsGeoJSONData>();
+  data->columns = GeoJSONColumns::Of(type, geometry, id);
+  data->decimals = std::max(ConstantOption(input, 2).GetValue<int32_t>(), 0);
+  data->pretty = ConstantOption(input, 3).GetValue<bool>();
+  return data;
+}
+
+}  // namespace
+
+ScalarFunction JSONFunctions::GetRowAsGeoJSONFunction() {
+  constexpr int32_t kDecimals = 9;
+  return MakeGeoFunction(
+    kAllAxes,
+    {{"r", LogicalType::ANY},
+     Text("geom_column", ""),
+     DecimalDigits(kDecimals),
+     Flag("pretty_bool", false),
+     Text("id_column", "")},
+    LogicalType::JSON(), RowAsGeoJSON,
+    {.bind = BindRowAsGeoJSON, .state = JSONFunctionLocalState::Init});
 }
 
 //! Look up a column that the user named in a COPY option
@@ -1439,8 +1578,7 @@ std::unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(
     if (!geometry_column->empty()) {
       geometry_index =
         FindGeoJSONColumn(child_types, *geometry_column, "GEOMETRY_COLUMN");
-      if (child_types[geometry_index.GetIndex()].second.id() !=
-          LogicalTypeId::GEOMETRY) {
+      if (!GeoType::IsGeo(child_types[geometry_index.GetIndex()].second)) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
           ERR_MSG("COPY ... TO ... (FORMAT GEOJSON) option GEOMETRY_COLUMN "
@@ -1452,7 +1590,7 @@ std::unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(
     }
   } else {
     for (idx_t i = 0; i < child_types.size(); i++) {
-      if (child_types[i].second.id() == LogicalTypeId::GEOMETRY) {
+      if (GeoType::IsGeo(child_types[i].second)) {
         geometry_index = i;
         break;
       }
@@ -1486,19 +1624,9 @@ std::unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(
               "as both the geometry and the Feature id"));
   }
 
-  // Everything that is not the geometry or the id becomes a property
-  std::vector<idx_t> property_indices;
-  for (idx_t i = 0; i < child_types.size(); i++) {
-    if ((geometry_index.IsValid() && geometry_index.GetIndex() == i) ||
-        (id_index.IsValid() && id_index.GetIndex() == i)) {
-      continue;
-    }
-    property_indices.push_back(i);
-  }
-
   return std::make_unique<JSONCopyToGeoJSONFunctionData>(
     CreateJSONCopyFormats(context, date_format, timestamp_format),
-    geometry_index, id_index, std::move(property_indices), write_bbox);
+    GeoJSONColumns::Of(payload_type, geometry_index, id_index), write_bbox);
 }
 
 LogicalType JSONFunctions::GetJSONCopyPayloadType(const LogicalType& type) {

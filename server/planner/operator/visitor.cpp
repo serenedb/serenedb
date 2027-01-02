@@ -43,6 +43,7 @@
 #include "server/planner/operator/merge_into.hpp"
 #include "server/planner/operator/order.hpp"
 #include "server/planner/operator/recursive_cte.hpp"
+#include "server/planner/operator/spatial_join.hpp"
 #include "server/planner/operator/top_n.hpp"
 #include "server/planner/subquery/column_binding_layout.hpp"
 
@@ -74,6 +75,7 @@ LogicalOperatorVisitor::GetProjectionMap(LogicalOperator& op,
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
+    case LogicalOperatorType::LOGICAL_SPATIAL_JOIN:
     case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN: {
       auto& join = downCast<LogicalJoin>(op);
       return child_index == 0 ? optional_ptr<std::vector<ProjectionIndex>>(
@@ -212,6 +214,15 @@ static bool AnyOwnExpression(OPERATOR& op, const FUNC& callback) {
     }
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
       return callback(&downCast<LogicalAnyJoin>(op).condition);
+    case LogicalOperatorType::LOGICAL_SPATIAL_JOIN: {
+      auto& conditions = downCast<LogicalSpatialJoin>(op).conditions;
+      const auto of_side = [&](auto& side) {
+        return callback(&side.shape) || is_set(side.distance);
+      };
+      return of_side(conditions.left) || of_side(conditions.right) ||
+             any(conditions.cheap) || any(conditions.costly) ||
+             any(conditions.counted);
+    }
     case LogicalOperatorType::LOGICAL_LIMIT: {
       auto& limit = downCast<LogicalLimit>(op);
       return is_set(limit.limit_val.GetExpression()) ||

@@ -33,8 +33,10 @@
 
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/cast/geo.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/shape_input.hpp"
 #include "iresearch/types/text/form.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
@@ -61,6 +63,14 @@ struct InputFailure {
   duckdb::TextParsed parsed{duckdb::TextFailure::NONE, 0};
 };
 
+struct ShapesOfType {
+  explicit ShapesOfType(const duckdb::LogicalType& type)
+    : type{type}, input{type} {}
+
+  duckdb::LogicalType type;
+  duckdb::ShapeInput input;
+};
+
 struct DeserializeContext {
   struct SessionZone {
     explicit SessionZone(duckdb::ClientContext& client);
@@ -84,6 +94,8 @@ struct DeserializeContext {
   InputFailure failure;
   InputFailure column_failure;
   std::optional<duckdb::JSONTreeParser> json;
+  std::optional<ShapesOfType> shapes;
+  duckdb::SridOfShapes* srid = nullptr;
 
   const SessionZone& GetSessionZone() {
     if (!session_zone) {
@@ -99,6 +111,12 @@ struct DeserializeContext {
       json.emplace(duckdb::JSON_TYPE_READ_FLAGS);
     }
     return *json;
+  }
+  duckdb::ShapeInput& Shapes(const duckdb::LogicalType& type) {
+    if (!shapes || shapes->type != type) {
+      shapes.emplace(type);
+    }
+    return shapes->input;
   }
 };
 
@@ -165,9 +183,9 @@ struct VectorSink {
   }
 
   template<typename Read>
-  bool Geometry(Read&& read) {
-    return read(duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row],
-                duckdb::StringVector::GetStringHeap(vec));
+  void Geometry(Read&& read) {
+    read(duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row],
+         duckdb::StringVector::GetStringHeap(vec));
   }
 
   void Uuid(duckdb::hugeint_t v) {
@@ -224,16 +242,11 @@ struct ValueSink {
   }
 
   template<typename Read>
-  bool Geometry(Read&& read) {
+  void Geometry(Read&& read) {
     duckdb::StringHeap heap;
     duckdb::string_t geometry;
-    if (!read(geometry, heap)) {
-      return false;
-    }
-    out = duckdb::Value::GEOMETRY(
-            duckdb::const_data_ptr_cast(geometry.GetData()), geometry.GetSize())
-            .WithType(type);
-    return true;
+    read(geometry, heap);
+    out = duckdb::Value::GEO(geometry.AsView(), type);
   }
 
   void Uuid(duckdb::hugeint_t v) { out = duckdb::Value::UUID(v); }

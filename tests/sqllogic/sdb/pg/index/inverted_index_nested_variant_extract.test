@@ -140,3 +140,62 @@ SELECT sum((s.n)::BIGINT) AS total, sum((s.n)::DOUBLE)::BIGINT AS doubles FROM n
 ----
 total	doubles
 300	300
+
+
+# --- 4. the struct's variant itself, NULL variants and NULL structs among them
+
+statement ok
+CREATE TABLE nv_n (pk INTEGER PRIMARY KEY, s STRUCT(vi VARIANT, n INTEGER))
+
+
+statement ok
+CREATE INDEX nv_n_idx ON nv_n USING inverted(pk) INCLUDE (s)
+
+
+statement ok
+INSERT INTO nv_n
+SELECT i, CASE WHEN i % 3 > 0
+               THEN ROW(CASE WHEN i % 5 > 0 THEN (i * 2)::VARIANT END, i) END
+FROM range(3000) t(i)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT pk, s.vi::INTEGER AS vi FROM nv_n_idx;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=3000) Index: nv_n_idx; Lookup: search; Projections: pk, s.vi
+
+
+query
+SELECT pk, s.vi AS vi, s.vi::INTEGER AS number, s.vi::VARCHAR AS text, s.vi IS NULL AS missing
+FROM nv_n_idx WHERE pk BETWEEN 4 AND 7 ORDER BY pk;
+----
+pk	vi	number	text	missing
+4	8	8	8	f
+5	NULL	NULL	NULL	t
+6	NULL	NULL	NULL	t
+7	14	14	14	f
+
+
+query
+SELECT count(*) AS n, count(s.vi) AS variants, count(s.vi::INTEGER) AS numbers, sum(s.vi::INTEGER) AS total
+FROM nv_n_idx;
+----
+n	variants	numbers	total
+3000	1600	1600	4800000
+
+
+query
+SELECT pk FROM nv_n_idx WHERE s.vi::INTEGER > 5990 ORDER BY pk;
+----
+pk
+2996
+2998
+2999
+
+
+query
+SELECT count(*) AS missing FROM nv_n_idx WHERE s.vi::INTEGER IS NULL;
+----
+missing
+1400

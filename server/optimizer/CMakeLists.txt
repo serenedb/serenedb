@@ -1,6 +1,8 @@
 target_sources(
     sereneserver
     PRIVATE
+        nearest_join.cpp
+        read_axes.cpp
         search/ann_join_plan.cpp
         search/filter_builder.cpp
         search/filter_printer.cpp
@@ -11,7 +13,10 @@ target_sources(
         search/plan_index.cpp
         search/scorer_options.cpp
         search/ts_dict_plan.cpp
+        shape_condition.cpp
+        spatial_conditions.cpp
         spatial_join.cpp
+        spatial_subquery.cpp
 )
 
 sdb_unity_sources(
@@ -34,6 +39,7 @@ sdb_unity_sources(
     cte_filter_pusher/join_filter_collector.cpp
     cte_filter_pusher/join_filter_pusher.cpp
     cte_inlining.cpp
+    distance_filters.cpp
     distinct_pushdown.cpp
     empty_result_pullup.cpp
     execution_rewrites.cpp

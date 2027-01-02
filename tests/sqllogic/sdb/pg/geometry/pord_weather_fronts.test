@@ -20,25 +20,25 @@ WITH radar AS (
         ('rubick', '{"type":"GeometryCollection","coordinates":[]}')
     ) t(hero, front)
 )
-SELECT hero, encode_geojson(front, coding := 's2point') IS NOT NULL AS on_globe,
-       encode_geojson(front, coding := 's2latlngf64') IS NOT NULL AS on_map
+SELECT hero, TRY_CAST(front AS GEOGRAPHY) IS NOT NULL AS on_the_globe,
+       TRY_CAST(front AS GEOMETRY) IS NOT NULL AS on_the_plane
 FROM radar ORDER BY hero;
 ----
-hero	on_globe	on_map
-antimage	f	f
-axe	f	f
+hero	on_the_globe	on_the_plane
+antimage	t	t
+axe	t	t
 bane	f	f
 bristle	t	t
 chinchopa	f	f
 dazzle	f	f
 dire	f	f
-earthshaker	f	f
+earthshaker	t	t
 enigma	f	f
-invoker	f	f
+invoker	t	t
 mirana	f	f
-oracle	f	f
+oracle	t	t
 pord weather	f	f
-pudge	f	f
+pudge	t	t
 riki	f	f
 roshan	t	t
 rubick	f	f

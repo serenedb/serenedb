@@ -128,7 +128,7 @@ VACUUM (FLUSH_TABLE) be_lines_wkb
 query
 SELECT ST_AsText(ST_GeomFromWKB(wkb)) FROM be_lines_wkb;
 ----
-LINESTRING (0 0, 1 1)
+LINESTRING(0 0,1 1)
 
 query
 SELECT ST_Intersects_Extent(ST_GeomFromWKB(wkb), 'POINT (1 1)'::GEOMETRY),

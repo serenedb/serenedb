@@ -1,136 +1,102 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2018-2026 Stichting DuckDB Foundation
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
-/// Licensed under the MIT License, the text of which is in
-/// resources/licenses/duckdb/LICENSE
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
 ///
-/// Copyright holder is Stichting DuckDB Foundation
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <memory>
+#include <vector>
+
 #include "server/execution/collection/tuple_data_layout.hpp"
 #include "server/execution/join/join.hpp"
-#include "server/planner/operator/join.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/operator/spatial_join.hpp"
 
 namespace duckdb {
-
-class DynamicTableFilterSet;
-
-//! A target into which the spatial join pushes a bounding-box filter derived
-//! from the build-side R-tree.
-struct SpatialJoinPushdownTarget {
-  //! The dynamic table filter set of the probe-side LogicalGet to push the
-  //! filter into
-  std::shared_ptr<DynamicTableFilterSet> dynamic_filters;
-  //! The storage column index of the probe-side geometry column
-  ProjectionIndex probe_column_index;
-  //! The type of the probe-side geometry column. The pushed filter's column
-  //! reference must use this exact type (it may be a GEOMETRY with a CRS, which
-  //! does not compare equal to plain GEOMETRY).
-  LogicalType column_type;
-};
 
 class PhysicalSpatialJoin final : public PhysicalJoin {
  public:
   static constexpr auto TYPE = PhysicalOperatorType::SPATIAL_JOIN;
 
- public:
-  PhysicalSpatialJoin(
-    PhysicalPlan& physical_plan, LogicalOperator& op, PhysicalOperator& left,
-    PhysicalOperator& right, std::unique_ptr<Expression> spatial_predicate,
-    JoinType join_type, idx_t estimated_cardinality, bool has_const_distance,
-    double const_distance,
-    std::vector<SpatialJoinPushdownTarget> filter_pushdown_targets);
+  struct PairColumn {
+    bool of_left;
+    idx_t column;
+    LogicalType type;
+  };
 
-  // In case this is a ST_DWithin join, we store the constant distance here
-  bool has_const_distance = false;
-  bool pairs_empty_geometries = false;
-  double const_distance = 0.0;
+  struct PairFilter {
+    std::unique_ptr<Expression> condition;
+    std::vector<PairColumn> columns;
+  };
 
-  //! The condition of the join
-  std::unique_ptr<Expression> condition;
-  optional_ptr<Expression> build_side_key;
-  optional_ptr<Expression> probe_side_key;
+  PhysicalSpatialJoin(PhysicalPlan& physical_plan, LogicalSpatialJoin& op,
+                      PhysicalOperator& left, PhysicalOperator& right);
 
-  std::vector<column_t> build_side_output_columns;
-  std::vector<column_t> probe_side_output_columns;
-  std::vector<column_t> build_side_payload_columns;
+  std::unique_ptr<GlobalSinkState> GetGlobalSinkState(
+    ClientContext& context) const final;
+  std::unique_ptr<LocalSinkState> GetLocalSinkState(
+    ExecutionContext& context) const final;
+  SinkResultType Sink(ExecutionContext& context, DataChunk& chunk,
+                      OperatorSinkInput& input) const final;
+  SinkCombineResultType Combine(ExecutionContext& context,
+                                OperatorSinkCombineInput& input) const final;
+  SinkFinalizeType Finalize(Pipeline& pipeline, Event& event,
+                            ClientContext& context,
+                            OperatorSinkFinalizeInput& input) const final;
+  bool IsSink() const final { return true; }
+  bool ParallelSink() const final { return true; }
 
-  std::vector<LogicalType> probe_side_output_types;
-  std::vector<LogicalType> build_side_output_types;
-  std::vector<LogicalType> build_side_payload_types;
+  std::unique_ptr<OperatorState> GetOperatorState(
+    ExecutionContext& context) const final;
+  bool ParallelOperator() const final { return true; }
 
-  std::vector<LogicalType> build_side_key_types;
+  std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
+    ClientContext& context) const final;
+  std::unique_ptr<LocalSourceState> GetLocalSourceState(
+    ExecutionContext& context, GlobalSourceState& gstate) const final;
+  SourceResultType GetDataInternal(ExecutionContext& context, DataChunk& chunk,
+                                   OperatorSourceInput& input) const final;
+  ProgressData GetProgress(ClientContext& context,
+                           GlobalSourceState& gstate) const final;
+  bool IsSource() const final { return PropagatesBuildSide(join_type); }
+  bool ParallelSource() const final { return true; }
+
+  InsertionOrderPreservingMap<std::string> ParamsToString() const final;
+
+  SpatialJoinConditions conditions;
+  PairFilter cheap;
+  PairFilter costly;
+  PairFilter counted;
+  std::vector<SpatialFilterTarget> filter_targets;
 
   std::shared_ptr<TupleDataLayout> layout;
-  idx_t build_side_match_offset =
-    0;  // This is the byte offset to the match column for right/outer joins
-
-  // Probe-side targets into which we push a bounding-box filter derived from
-  // the build-side R-tree
-  std::vector<SpatialJoinPushdownTarget> filter_pushdown_targets;
-
- public:
-  // Operator Interface
-  std::unique_ptr<OperatorState> GetOperatorState(
-    ExecutionContext& context) const override;
-  std::unique_ptr<GlobalOperatorState> GetGlobalOperatorState(
-    ClientContext& context) const override;
-
-  bool ParallelOperator() const override { return true; }
+  std::vector<idx_t> stored_columns;
+  std::vector<idx_t> left_output;
+  std::vector<idx_t> right_output;
+  idx_t found_offset = 0;
+  bool keeps_shapes = false;
 
  protected:
-  // CachingOperatorState Interface
   OperatorResultType ExecuteInternal(ExecutionContext& context,
                                      DataChunk& input, DataChunk& chunk,
                                      GlobalOperatorState& gstate,
-                                     OperatorState& state) const override;
-
- public:
-  // Sink interface
-  std::unique_ptr<GlobalSinkState> GetGlobalSinkState(
-    ClientContext& context) const override;
-  std::unique_ptr<LocalSinkState> GetLocalSinkState(
-    ExecutionContext& context) const override;
-  SinkResultType Sink(ExecutionContext& context, DataChunk& chunk,
-                      OperatorSinkInput& input) const override;
-  SinkCombineResultType Combine(ExecutionContext& context,
-                                OperatorSinkCombineInput& input) const override;
-  SinkFinalizeType Finalize(Pipeline& pipeline, Event& event,
-                            ClientContext& context,
-                            OperatorSinkFinalizeInput& input) const override;
-
-  bool IsSink() const override { return true; }
-
-  bool ParallelSink() const override { return true; }
-
- public:
-  // Source interface
-  std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
-    ClientContext& context) const override;
-  std::unique_ptr<LocalSourceState> GetLocalSourceState(
-    ExecutionContext& context, GlobalSourceState& gstate) const override;
-  SourceResultType GetDataInternal(ExecutionContext& context, DataChunk& chunk,
-                                   OperatorSourceInput& input) const override;
-
-  bool IsSource() const override {
-    // The PhysicalSpatialJoin is only a source if the join type is RIGHT/OUTER
-    return PropagatesBuildSide(join_type);
-  }
-
-  bool ParallelSource() const override { return true; }
-
- public:
-  //! Returns the current progress percentage, or a negative value if progress
-  //! bars are not supported
-  ProgressData GetProgress(ClientContext& context,
-                           GlobalSourceState& gstate) const override;
-
-  InsertionOrderPreservingMap<std::string> ParamsToString() const override;
-  std::string GetName() const override { return "SPATIAL_JOIN"; }
+                                     OperatorState& state) const final;
 };
 
 }  // namespace duckdb

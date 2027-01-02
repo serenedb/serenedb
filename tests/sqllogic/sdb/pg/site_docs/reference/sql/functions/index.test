@@ -110,7 +110,9 @@ bitstring	scalar	BIT	{VARCHAR,INTEGER}
 bitstring_byte_comparable	scalar	BLOB	{BIT}
 bm25	scalar	FLOAT	{BIGINT}
 bound_box	scalar	box	{box,box}
-box	scalar	box	{point}
+box	scalar	box	{GEOMETRY}
+box2d	scalar	box2d	{GEOMETRY}
+box3d	scalar	box3d	{GEOMETRY}
 box_above	scalar	BOOLEAN	{box,box}
 box_above_eq	scalar	BOOLEAN	{box,box}
 box_add	scalar	box	{box,point}

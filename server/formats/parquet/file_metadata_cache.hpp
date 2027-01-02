@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/synchronization/mutex.h>
+
 #include <memory>
 #include <optional>
 #include <string>
@@ -64,9 +66,7 @@ class ParquetFileMetadataCache : public ObjectCacheEntry {
   using EncryptionKeyHash = irs::Digest<irs::Sha256::kDigestSize>;
 
   ParquetFileMetadataCache(std::unique_ptr<ParquetFooterView> footer,
-                           CachingFileHandle& handle,
-                           std::unique_ptr<GeoParquetFileMetadata> geo_metadata,
-                           bool encrypted,
+                           CachingFileHandle& handle, bool encrypted,
                            const EncryptionKeyHash& encryption_key_hash,
                            idx_t footer_size);
   ~ParquetFileMetadataCache() override = default;
@@ -74,9 +74,6 @@ class ParquetFileMetadataCache : public ObjectCacheEntry {
   //! The decoded footer, and its root
   std::unique_ptr<const ParquetFooterView> footer;
   const duckdb_parquet::FileMetaData* metadata;
-
-  //! GeoParquet metadata
-  std::unique_ptr<GeoParquetFileMetadata> geo_metadata;
 
   //! The crypto metadata of an encrypted footer, nullptr otherwise
   const duckdb_parquet::FileCryptoMetaData* crypto_metadata;
@@ -91,6 +88,8 @@ class ParquetFileMetadataCache : public ObjectCacheEntry {
   idx_t GetEstimatedCacheMemory() const override;
   idx_t UnaccountedMemory() const override;
 
+  const GeoParquetFileMetadata* GeoMetadata(const ClientContext& context) const;
+
   bool IsEncrypted() const { return crypto_metadata != nullptr; }
   bool CanUseMetadataStatistics(
     const std::shared_ptr<ParquetEncryptionConfig>& encryption_config,
@@ -104,6 +103,9 @@ class ParquetFileMetadataCache : public ObjectCacheEntry {
 
  private:
   CacheValidationInfo validation;
+  mutable absl::Mutex _geo_lock;
+  mutable std::unique_ptr<GeoParquetFileMetadata> _geo_metadata;
+  mutable bool _geo_is_read = false;
 };
 
 }  // namespace duckdb

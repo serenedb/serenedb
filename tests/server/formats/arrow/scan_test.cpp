@@ -20,17 +20,22 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "iresearch/vector/vector.hpp"
+#include "server/formats/arrow/format.hpp"
 #include "server/formats/arrow/scan.hpp"
 #include "server/formats/arrow/type_info.hpp"
 #include "tests/iresearch/guarded_memory.hpp"
@@ -103,6 +108,167 @@ TEST(ArrowScanTest, arrow_dictionary_with_unknown_null_count) {
   EXPECT_TRUE(vector.GetValue(1).IsNull());
   EXPECT_EQ(vector.GetValue(2).GetValue<int32_t>(), 30);
   EXPECT_EQ(vector.GetValue(3).GetValue<int32_t>(), 20);
+}
+
+struct Columns {
+  std::vector<ArrowArray*> children;
+  std::vector<const void*> buffers;
+};
+
+ArrowArray Array(int64_t length, int64_t offset, Columns& columns) {
+  return {
+    .length = length,
+    .null_count = columns.children.empty() ? -1 : 0,
+    .offset = offset,
+    .n_buffers = static_cast<int64_t>(columns.buffers.size()),
+    .n_children = static_cast<int64_t>(columns.children.size()),
+    .buffers = columns.buffers.data(),
+    .children = columns.children.data(),
+    .release = [](ArrowArray* array) { array->release = nullptr; },
+  };
+}
+
+std::shared_ptr<duckdb::ArrowType> Numbers() {
+  return std::make_shared<duckdb::ArrowType>(duckdb::LogicalType::INTEGER);
+}
+
+std::vector<std::string> Read(ArrowArray column,
+                              std::shared_ptr<duckdb::ArrowType> type,
+                              int64_t offset = 0,
+                              std::vector<duckdb::idx_t> chosen = {}) {
+  const auto rows = column.length - offset;
+  Columns columns{.children = {&column}, .buffers = {nullptr}};
+  duckdb::ArrowScanLocalState state;
+  state.chunk->arrow_array = Array(rows, offset, columns);
+  state.column_ids = {0};
+  state.arrow_columns = {0};
+  state.filtered_columns = {false};
+  duckdb::DataChunk output;
+  output.Initialize(duckdb::Allocator::DefaultAllocator(),
+                    std::vector{type->GetDuckType(true)});
+  duckdb::ArrowTableSchema schema;
+  schema.AddColumn(0, std::move(type), "column");
+  if (chosen.empty()) {
+    output.SetChildCardinality(rows);
+    duckdb::ArrowTableFunction::ArrowToDuckDB(state, schema.GetColumns(),
+                                              output);
+  } else {
+    duckdb::SelectionVector selection(chosen.size());
+    for (size_t i = 0; i != chosen.size(); ++i) {
+      selection.set_index(i, chosen[i]);
+    }
+    duckdb::ArrowTableFunction::ArrowToDuckDBFiltered(
+      state, schema.GetColumns(), output, rows, &selection, chosen.size());
+  }
+  std::vector<std::string> values;
+  for (duckdb::idx_t row = 0; row < output.size(); ++row) {
+    values.push_back(output.GetValue(0, row).ToString());
+  }
+  return values;
+}
+
+using Rows = std::vector<std::string>;
+
+TEST(ArrowScanTest, arrow_offsets_of_batches) {
+  const uint8_t valid = 0b11011111;
+  const std::array<int32_t, 8> values{0, 10, 20, 30, 40, 50, 60, 70};
+  Columns number{.buffers = {&valid, values.data()}};
+  const auto numbers = Array(7, 1, number);
+  EXPECT_EQ(Read(numbers, Numbers(), 2),
+            (Rows{"30", "40", "NULL", "60", "70"}));
+  EXPECT_EQ(Read(numbers, Numbers(), 2, {1, 2, 4}), (Rows{"40", "NULL", "70"}));
+
+  auto dictionary = Array(8, 0, number);
+  const std::array<int32_t, 8> indices{7, 6, 5, 4, 3, 2, 1, 0};
+  Columns index{.buffers = {nullptr, indices.data()}};
+  auto encoded = Array(7, 1, index);
+  encoded.dictionary = &dictionary;
+  const auto type = Numbers();
+  type->SetDictionary(
+    std::make_unique<duckdb::ArrowType>(duckdb::LogicalType::INTEGER));
+  EXPECT_EQ(Read(encoded, type, 2), (Rows{"40", "30", "20", "10", "0"}));
+  EXPECT_EQ(Read(encoded, type, 2, {0, 3}), (Rows{"40", "10"}));
+}
+
+TEST(ArrowScanTest, arrow_offsets_of_enclosing_structs) {
+  const uint8_t valid = 0b11101111;
+  const std::array<int32_t, 8> values{0, 10, 20, 30, 40, 50, 60, 70};
+  Columns number{.buffers = {&valid, values.data()}};
+  auto numbers = Array(7, 1, number);
+  Columns in{.children = {&numbers}, .buffers = {nullptr}};
+  auto inner = Array(6, 1, in);
+  Columns out{.children = {&inner}, .buffers = {nullptr}};
+  const auto outer = Array(4, 1, out);
+
+  const auto struct_of = [](std::shared_ptr<duckdb::ArrowType> child) {
+    const auto type =
+      duckdb::LogicalType::STRUCT({{"a", child->GetDuckType()}});
+    return std::make_shared<duckdb::ArrowType>(
+      type,
+      std::make_unique<duckdb::ArrowStructInfo>(std::vector{std::move(child)}));
+  };
+  EXPECT_EQ(Read(outer, struct_of(struct_of(Numbers()))),
+            (Rows{"{'a': {'a': 30}}", "{'a': {'a': NULL}}", "{'a': {'a': 50}}",
+                  "{'a': {'a': 60}}"}));
+}
+
+TEST(ArrowScanTest, arrow_offsets_of_structs_in_lists) {
+  const std::array<int32_t, 8> values{0, 10, 20, 30, 40, 50, 60, 70};
+  Columns number{.buffers = {nullptr, values.data()}};
+  auto numbers = Array(7, 1, number);
+  Columns in{.children = {&numbers}, .buffers = {nullptr}};
+  auto structs = Array(6, 1, in);
+  const std::array<int32_t, 4> ends{0, 1, 3, 6};
+  Columns list{.children = {&structs}, .buffers = {nullptr, ends.data()}};
+  const auto lists = Array(2, 1, list);
+
+  const auto number_type = Numbers();
+  const auto struct_type = std::make_shared<duckdb::ArrowType>(
+    duckdb::LogicalType::STRUCT({{"a", duckdb::LogicalType::INTEGER}}),
+    std::make_unique<duckdb::ArrowStructInfo>(std::vector{number_type}));
+  EXPECT_EQ(
+    Read(lists, duckdb::ArrowType::CreateListType(
+                  struct_type, duckdb::ArrowFormatKind::List)),
+    (Rows{"[{'a': 30}, {'a': 40}]", "[{'a': 50}, {'a': 60}, {'a': 70}]"}));
+}
+
+TEST(ArrowScanTest, arrow_unions_by_type_id) {
+  const std::array<int32_t, 6> first{1, 2, 3, 4, 5, 6};
+  const std::array<int32_t, 6> second{-1, -2, -3, -4, -5, -6};
+  const uint8_t valid = 0b110111;
+  Columns first_buffers{.buffers = {nullptr, first.data()}};
+  Columns second_buffers{.buffers = {&valid, second.data()}};
+  auto first_member = Array(5, 1, first_buffers);
+  auto second_member = Array(6, 0, second_buffers);
+  const std::array<int8_t, 6> ids{9, 5, 9, 9, 5, 5};
+  std::array<int32_t, 6> offsets{0, 4, 5, 3, 0, 2};
+  const auto type_of = [](std::string_view format) {
+    std::vector children{Numbers(), Numbers()};
+    return std::make_shared<duckdb::ArrowType>(
+      duckdb::LogicalType::UNION({{"a", duckdb::LogicalType::INTEGER},
+                                  {"b", duckdb::LogicalType::INTEGER}}),
+      duckdb::ArrowType::CreateUnionInfo(*duckdb::ArrowFormat::Parse(format),
+                                         std::move(children)));
+  };
+
+  Columns dense{.children = {&first_member, &second_member},
+                .buffers = {ids.data(), offsets.data()}};
+  EXPECT_EQ(Read(Array(4, 2, dense), type_of("+ud:5,9")),
+            (Rows{"-6", "NULL", "2", "4"}));
+  EXPECT_EQ(Read(Array(1, 1, dense), type_of("+ud:5,9")), (Rows{"6"}));
+
+  Columns sparse{.children = {&first_member, &second_member},
+                 .buffers = {ids.data()}};
+  EXPECT_EQ(Read(Array(4, 1, sparse), type_of("+us:5,9")),
+            (Rows{"3", "-3", "NULL", "6"}));
+
+  offsets[3] = 6;
+  EXPECT_THROW(Read(Array(6, 0, dense), type_of("+ud:5,9")), irs::SqlException);
+  EXPECT_THROW(Read(Array(4, 2, dense), type_of("+ud:5,8")), irs::SqlException);
+  EXPECT_THROW(type_of("+ud:5,5"), irs::SqlException);
+  EXPECT_THROW(type_of("+ud:5"), irs::SqlException);
+  EXPECT_FALSE(duckdb::ArrowFormat::Parse("+ux:5,9"));
+  EXPECT_FALSE(duckdb::ArrowFormat::Parse("+ud:5,128"));
 }
 
 TEST(ArrowScanTest, durations_under_null_are_not_converted) {

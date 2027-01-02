@@ -25,11 +25,13 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
 
 #include "iresearch/formats/term_dict/cursor.hpp"
+#include "iresearch/formats/term_dict/key.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/sort_unique.hpp"
@@ -125,9 +127,6 @@ bool Ascending(Cursor& cursor, RangeAhead& ahead, bytes_view from,
   return true;
 }
 
-using RangeVisitor =
-  absl::FunctionRef<bool(bytes_view, bytes_view, const PostingMeta&)>;
-
 template<size_t Width>
 class StartBuffer {
  public:
@@ -151,7 +150,7 @@ template<size_t Width>
 class LevelWalk {
  public:
   LevelWalk(std::span<const TermReaderImpl> levels, bytes_view from,
-            bytes_view to, RangeVisitor visit) noexcept
+            bytes_view to, TermReader::RangeVisitor visit) noexcept
     : _levels{levels}, _visit{visit}, _from{from}, _to{to} {
     SDB_ASSERT(!_levels.empty());
   }
@@ -251,7 +250,7 @@ class LevelWalk {
   std::array<std::optional<Cursor>, kMaxRangeLevels> _cursors;
   std::array<std::optional<RangeAhead>, kMaxRangeLevels> _ahead;
   std::array<Entry, kMaxRangeLevels> _entries;
-  RangeVisitor _visit;
+  TermReader::RangeVisitor _visit;
   bytes_view _from;
   bytes_view _to;
   bool _stopped = false;
@@ -259,7 +258,8 @@ class LevelWalk {
 
 template<size_t Width>
 bool Cover(const TermReaderImpl& field, bytes_view from, bytes_view to,
-           TermReader::TermVisitor visit) {
+           RangeEnds ends, TermReader::TermVisitor visit_term,
+           TermReader::RangeVisitor visit_range) {
   Cursor cursor{field};
   RangeAhead ahead{field};
   byte_type lower[kMaxStride];
@@ -278,29 +278,83 @@ bool Cover(const TermReaderImpl& field, bytes_view from, bytes_view to,
     if (upper_size != 0) {
       std::memcpy(upper, end.data(), upper_size);
     }
-    return visit(start, meta);
+    return visit_range(start, end, meta);
   };
   const auto levels = field.RangeLevels();
   if (!levels.empty() && !LevelWalk<Width>{levels, from, to, collect}.Run()) {
     return true;
   }
   if (!covered) {
-    Ascending<Width>(cursor, ahead, from, to, visit);
+    Ascending<Width>(cursor, ahead, from, to, visit_term);
     return false;
   }
   bytes_view head_from = from;
   bytes_view head_to{lower, lower_size};
-  if (Narrow(field, head_from, head_to) &&
-      !Ascending<Width>(cursor, ahead, head_from, head_to, visit)) {
-    return true;
-  }
+  const bool has_head = Narrow(field, head_from, head_to);
   bytes_view tail_from{upper, upper_size};
   bytes_view tail_to = to;
-  if (upper_size != 0 && Narrow(field, tail_from, tail_to)) {
-    Ascending<Width>(cursor, ahead, tail_from, tail_to, visit);
+  const bool has_tail = upper_size != 0 && Narrow(field, tail_from, tail_to);
+  std::optional<Cursor> joined;
+  const auto leaves = [&] -> Cursor& {
+    return joined ? *joined : joined.emplace(levels.front());
+  };
+  if (has_head) {
+    const bool goes_on =
+      ends.from == RangeEnd::Joined
+        ? !leaves().SeekLe(from) ||
+            visit_range(joined->Term(), head_to, joined->Meta())
+        : Ascending<Width>(cursor, ahead, head_from, head_to, visit_term);
+    if (!goes_on) {
+      return true;
+    }
+  }
+  if (has_tail && ends.to == RangeEnd::Exact) {
+    Ascending<Width>(cursor, ahead, tail_from, tail_to, visit_term);
+  } else if (has_tail) {
+    const auto found = leaves().SeekGe(tail_from);
+    SDB_ASSERT(found == SeekResult::Found);
+    const auto meta = joined->Meta();
+    visit_range(tail_from, joined->Advance() ? joined->Term() : bytes_view{},
+                meta);
   }
   return true;
 }
+
+class BlockEstimator final : public TermEstimator {
+ public:
+  explicit BlockEstimator(const TermReaderImpl& field) noexcept
+    : TermEstimator{
+        {.block = field.Blocks() - 1, .entry = field.LastEntry() + 1},
+        std::max<uint64_t>(field.size() / field.Blocks(), 1)},
+      _field{field},
+      _cursor{field} {}
+
+  Place Find(bytes_view term) final {
+    if (term <= _field.min()) {
+      return {.block = 0, .entry = _field.FirstEntry()};
+    }
+    if (term > _field.max()) {
+      return End();
+    }
+    const auto probe = _probe.Assign(_field.KeyPrefix(), term);
+    auto& entries = _cursor.Entries();
+    if (_cursor.BlockIndex() != kNoBlock && entries.LowerBound(probe) &&
+        entries.Entry() != 0) {
+      return {.block = _cursor.BlockIndex(), .entry = entries.Entry()};
+    }
+    const auto block = _field.Index().BlockOf(term);
+    if (_cursor.BlockIndex() != block) {
+      _cursor.Load(block);
+    }
+    const bool found = entries.LowerBound(probe);
+    return {.block = block, .entry = found ? entries.Entry() : entries.Stop()};
+  }
+
+ private:
+  const TermReaderImpl& _field;
+  Cursor _cursor;
+  PaddedKey _probe;
+};
 
 }  // namespace
 
@@ -450,11 +504,12 @@ void RangeWriter::Clear() noexcept {
   _height = 0;
 }
 
-bool TermReaderImpl::CoverRange(bytes_view from, bytes_view to,
-                                TermVisitor visit) const {
+bool TermReaderImpl::CoverRange(bytes_view from, bytes_view to, RangeEnds ends,
+                                TermVisitor visit_term,
+                                RangeVisitor visit_range) const {
   if (Point(from, to)) {
     if (const auto meta = Lookup(from); meta.docs_count != 0) {
-      visit(from, meta);
+      visit_term(from, meta);
     }
     return false;
   }
@@ -466,15 +521,22 @@ bool TermReaderImpl::CoverRange(bytes_view from, bytes_view to,
       (to.empty() || to.size() == width)) {
     switch (width) {
       case sizeof(uint32_t):
-        return Cover<sizeof(uint32_t)>(*this, from, to, visit);
+        return Cover<sizeof(uint32_t)>(*this, from, to, ends, visit_term,
+                                       visit_range);
       case sizeof(uint64_t):
-        return Cover<sizeof(uint64_t)>(*this, from, to, visit);
+        return Cover<sizeof(uint64_t)>(*this, from, to, ends, visit_term,
+                                       visit_range);
       default:
         SDB_ASSERT(width == 2 * sizeof(uint64_t));
-        return Cover<2 * sizeof(uint64_t)>(*this, from, to, visit);
+        return Cover<2 * sizeof(uint64_t)>(*this, from, to, ends, visit_term,
+                                           visit_range);
     }
   }
-  return Cover<0>(*this, from, to, visit);
+  return Cover<0>(*this, from, to, ends, visit_term, visit_range);
+}
+
+TermEstimator::ptr TermReaderImpl::Estimator() const {
+  return std::make_unique<BlockEstimator>(*this);
 }
 
 }  // namespace irs::term_dict

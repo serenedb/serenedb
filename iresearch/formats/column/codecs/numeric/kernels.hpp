@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -31,6 +32,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "iresearch/types/statistics/writer.hpp"
 #include "iresearch/utils/bits/prefix_sum.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/words.hpp"
@@ -60,6 +62,113 @@ constexpr uint8_t BytesFor(U max) noexcept {
     return 4;
   }
   return 8;
+}
+
+template<typename T>
+struct FloatBounds {
+  T lo = std::numeric_limits<T>::infinity();
+  T hi = -std::numeric_limits<T>::infinity();
+  bool nan = false;
+};
+
+template<typename Vector>
+struct FloatLaneBounds {
+  using Bounds = FloatBounds<simd::Element<Vector>>;
+
+  IRS_FORCE_INLINE void Add(const Vector& v) noexcept {
+    lo = v < lo ? v : lo;
+    hi = v > hi ? v : hi;
+    nan |= v != v;
+  }
+
+  IRS_FORCE_INLINE void Add(
+    const FloatLaneBounds<simd::DoubleOf<Vector>>& other) noexcept {
+    for (const auto& half : simd::Halves(other.lo)) {
+      lo = half < lo ? half : lo;
+    }
+    for (const auto& half : simd::Halves(other.hi)) {
+      hi = half > hi ? half : hi;
+    }
+    for (const auto& half : simd::Halves(other.nan)) {
+      nan |= half;
+    }
+  }
+
+  Vector lo = Vector{} + Bounds{}.lo;
+  Vector hi = Vector{} + Bounds{}.hi;
+  decltype(lo < hi) nan{};
+};
+
+template<typename T, typename V>
+FloatBounds<T> FloatBoundsOf(const V* values, size_t count) noexcept {
+  using Few = simd::Vec<T, 16 / sizeof(T)>;
+  using Many = simd::DoubleOf<simd::DoubleOf<Few>>;
+  constexpr size_t kFew = simd::kLanes<Few>;
+  constexpr size_t kMany = simd::kLanes<Many>;
+  static_assert(sizeof(T) == sizeof(V));
+  FloatBounds<T> bounds;
+  if (count < kFew) {
+    for (size_t i = 0; i != count; ++i) {
+      const auto v = std::bit_cast<T>(values[i]);
+      bounds.lo = std::min(bounds.lo, v);
+      bounds.hi = std::max(bounds.hi, v);
+      bounds.nan |= std::isnan(v);
+    }
+    return bounds;
+  }
+  FloatLaneBounds<Few> few;
+  size_t i = 0;
+  if (count >= 2 * kMany) {
+    FloatLaneBounds<Many> many;
+    for (; i + kMany <= count; i += kMany) {
+      many.Add(simd::Load<Many>(values + i));
+    }
+    FloatLaneBounds<simd::HalfOf<Many>> half;
+    half.Add(many);
+    few.Add(half);
+  }
+  for (; i + kFew < count; i += kFew) {
+    few.Add(simd::Load<Few>(values + i));
+  }
+  few.Add(simd::Load<Few>(values + count - kFew));
+  for (size_t k = 0; k != kFew; ++k) {
+    bounds.lo = std::min<T>(bounds.lo, few.lo[k]);
+    bounds.hi = std::max<T>(bounds.hi, few.hi[k]);
+  }
+  bounds.nan = simd::AnyLane(few.nan);
+  return bounds;
+}
+
+template<typename T, typename V>
+void UpdateStats(duckdb::StatsWriter<T>& stats, const V* values, size_t count) {
+  using U = Bits<sizeof(T)>;
+  const auto [lo, hi, nan] = FloatBoundsOf<T>(values, count);
+  if (lo <= hi) {
+    stats.UpdateMinMax(lo);
+    stats.UpdateMinMax(hi);
+  }
+  if (lo == 0 || hi == 0) {
+    bool negative = false;
+    bool positive = false;
+    for (size_t i = 0; i < count; ++i) {
+      const auto bits = std::bit_cast<U>(values[i]);
+      negative |= bits == std::bit_cast<U>(-T{0});
+      positive |= bits == 0;
+    }
+    if (negative) {
+      stats.UpdateMinMax(-T{0});
+    }
+    if (positive) {
+      stats.UpdateMinMax(T{0});
+    }
+  }
+  if (nan) {
+    size_t i = 0;
+    while (!std::isnan(std::bit_cast<T>(values[i]))) {
+      ++i;
+    }
+    stats.UpdateMinMax(std::bit_cast<T>(values[i]));
+  }
 }
 
 template<size_t kMax>

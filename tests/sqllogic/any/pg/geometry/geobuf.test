@@ -1,0 +1,193 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+query
+SELECT ST_AsGeobuf(q, 'geom') AS point FROM (SELECT 'POINT(1.5 2.25)'::geometry AS geom) q;
+----
+point
+\\x1802220c0a0a0a0808001a04ac02c203
+
+
+query
+SELECT ST_AsGeobuf(q) AS lines FROM (SELECT 'MULTILINESTRING((1 1, 2 2), (3 3, 4 4, 5 5))'::geometry AS geom) q;
+----
+lines
+\\x180022160a140a120803120202031a0a02020202060602020202
+
+
+query
+SELECT ST_AsGeobuf(q) AS polygon FROM (SELECT 'POLYGON((0 0, 4 0, 4 4, 0 0), (3 1, 3.5 1, 3.5 2, 3 1))'::geometry AS geom) q;
+----
+polygon
+\\x180122180a160a140804120203031a0c0000500000503c140a000014
+
+
+query
+SELECT ST_AsGeobuf(q) AS polygons FROM (SELECT 'MULTIPOLYGON(((0 0, 4 0, 4 4, 0 0)), ((5 5, 9 5, 9 9, 5 5), (6 5.5, 7 5.5, 7 6, 6 5.5)))'::geometry AS geom) q;
+----
+polygons
+\\x180122220a200a1e080512060201030203031a12000050000050646450000050786e1400000a
+
+
+query
+SELECT ST_AsGeobuf(q) AS collection FROM (SELECT 'GEOMETRYCOLLECTION(POINT(1 1), LINESTRING(1 1, 2 2))'::geometry AS geom) q;
+----
+collection
+\\x180022180a160a140806220608001a020202220808021a0402020202
+
+
+query
+SELECT ST_AsGeobuf(q) AS with_z FROM (SELECT 'POINT Z (1 2 3)'::geometry AS geom) q;
+----
+with_z
+\\x10031800220b0a090a0708001a03020406
+
+
+query
+SELECT ST_AsGeobuf(q) AS properties FROM (SELECT 'POINT(1 2)'::geometry AS geom, 5 AS a, 5::bigint AS b, 1.5::float8 AS c, 1.5::float4 AS d, 'x'::text AS e, date '2020-01-01' AS f, -7 AS g, 2::smallint AS h, NULL::int AS i) q;
+----
+properties
+\\x0a01610a01620a01630a01640a01650a01660a01670a01680a0169180022550a530a0608001a0202046a0218056a0218056a0911000000000000f83f6a0911000000000000f83f6a030a01786a0c0a0a323032302d30312d30316a0220076a021802721000000101020203030404050506060707
+
+
+query
+SELECT ST_AsGeobuf(q ORDER BY n) AS features FROM (VALUES ('POINT(1 2)'::geometry, 'a', 1), (NULL, 'b', 2), ('POINT EMPTY', 'c', 3), ('POINT(2 3)', 'd', 4)) q(geom, x, n);
+----
+features
+\\x0a01780a016e180022470a170a0608001a0202046a030a01616a0218017204000001010a130a0208006a030a01636a0218037204000001010a170a0608001a0204066a030a01646a021804720400000101
+
+
+query
+SELECT n % 2 AS kind, ST_AsGeobuf(q ORDER BY n) AS features FROM (SELECT ST_MakePoint(n, n) AS geom, n FROM generate_series(1, 4) n) q GROUP BY 1 ORDER BY 1;
+----
+kind	features
+0	\\x0a016e180022240a100a0608001a0204046a021802720200000a100a0608001a0208086a02180472020000
+1	\\x0a016e180022240a100a0608001a0202026a021801720200000a100a0608001a0206066a02180372020000
+
+
+query
+SELECT ST_AsGeobuf(q) AS no_rows FROM (SELECT 'POINT(1 2)'::geometry AS geom WHERE false) q;
+----
+no_rows
+NULL
+
+
+# Up to 6 decimals are kept, all of them that the coordinates have. PostGIS drops some.
+onlyif postgres
+query
+SELECT ST_AsGeobuf(q) AS decimals FROM (SELECT 'LINESTRING(0 0, 1.12345 1, 1 1)'::geometry AS geom) q;
+----
+decimals
+\\x1801220e0a0c0a0a08021a06000018140300
+
+
+skipif postgres
+query
+SELECT ST_AsGeobuf(q) AS decimals FROM (SELECT 'LINESTRING(0 0, 1.12345 1, 1 1)'::geometry AS geom) q;
+----
+decimals
+\\x180522140a120a1008021a0c0000b2db0dc09a0cf1c00100
+
+
+# Booleans and JSON have a type of their own in Geobuf. PostGIS writes them as text.
+onlyif postgres
+query
+SELECT ST_AsGeobuf(q) AS typed FROM (SELECT 'POINT(1 2)'::geometry AS geom, false AS f, '{"a": 1}'::json AS g) q;
+----
+typed
+\\x0a01660a0167180022210a1f0a0608001a0202046a030a01666a0a0a087b2261223a20317d720400000101
+
+
+skipif postgres
+query
+SELECT ST_AsGeobuf(q) AS typed FROM (SELECT 'POINT(1 2)'::geometry AS geom, false AS f, '{"a": 1}'::json AS g) q;
+----
+typed
+\\x0a01660a0167180022200a1e0a0608001a0202046a0228006a0a32087b2261223a20317d720400000101
+
+
+onlyif postgres
+statement error
+SELECT ST_AsGeobuf(q, 'nope') FROM (SELECT 'POINT(1 2)'::geometry AS geom) q;
+----
+db error: ERROR: encode_keys: no geometry column found
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsGeobuf(q, 'nope') FROM (SELECT 'POINT(1 2)'::geometry AS geom) q;
+----
+db error: ERROR: the rows of ST_AsGeobuf have no geometry column "nope"
+
+
+
+onlyif postgres
+statement error
+SELECT ST_AsGeobuf(q) FROM (SELECT 1 AS a) q;
+----
+db error: ERROR: encode_keys: no geometry column found
+
+
+
+skipif postgres
+statement error
+SELECT ST_AsGeobuf(q) FROM (SELECT 1 AS a) q;
+----
+db error: ERROR: the rows of ST_AsGeobuf have no geometry column
+
+
+
+# Rows without shapes have no features.
+query
+SELECT encode(ST_AsGeobuf(q), 'hex') AS no_shapes FROM (VALUES (1, NULL::geometry), (2, NULL)) AS q (a, geom);
+----
+no_shapes
+0a016118002200
+
+
+query
+SELECT encode(ST_AsGeobuf(q), 'hex') AS one_of_two FROM (VALUES (1, NULL::geometry), (2, 'POINT(1 2)')) AS q (a, geom);
+----
+one_of_two
+0a0161180022120a100a0608001a0202046a02180272020000
+
+
+# Over the rows around each row, and over the parts of a union, each of which has other groups, or no rows, the features are those of the same rows alone.
+statement ok
+CREATE TABLE stops AS SELECT i AS id, (i / 25)::smallint AS zone, 'stop ' || i % 5 AS name, CASE WHEN i % 11 <> 0 THEN ST_Point(i, i) END AS geom FROM generate_series(0, 99) AS i;
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE features <> (SELECT ST_AsGeobuf(p) FROM (SELECT id, name, geom FROM stops WHERE id BETWEEN w.id - 20 AND w.id + 20 ORDER BY id) AS p)) AS others
+FROM (SELECT id, ST_AsGeobuf(q) OVER (ORDER BY id ROWS BETWEEN 20 PRECEDING AND 20 FOLLOWING) AS features FROM (SELECT id, name, geom FROM stops) AS q) AS w;
+----
+rows	others
+100	0
+
+
+query
+SELECT zone, ST_AsGeobuf(q) = (SELECT ST_AsGeobuf(p) FROM (SELECT * FROM stops WHERE stops.zone = q.zone ORDER BY id) AS p) AS same FROM (SELECT * FROM stops WHERE id < 50 UNION ALL SELECT * FROM stops WHERE id >= 50) AS q GROUP BY zone ORDER BY zone;
+----
+zone	same
+0	t
+1	t
+2	t
+3	t
+
+
+query
+SELECT ST_AsGeobuf(q) = (SELECT ST_AsGeobuf(p) FROM (SELECT * FROM stops WHERE id < 40 ORDER BY id) AS p) AS same FROM (SELECT * FROM stops WHERE id + zone < 0 UNION ALL SELECT * FROM stops WHERE id < 40 UNION ALL SELECT * FROM stops WHERE id + zone > 1000) AS q;
+----
+same
+t
+
+
+# Each call keeps its own column of shapes.
+query
+SELECT ST_AsGeobuf(q) = ST_AsGeobuf(q, 'geom') AS same, ST_AsGeobuf(q, 'geom') = ST_AsGeobuf(q, 'other') AS other_column FROM (SELECT 7::smallint AS n, 'POINT(1 2)'::geometry AS geom, 'POINT(3 4)'::geometry AS other) AS q;
+----
+same	other_column
+t	f

@@ -13,6 +13,7 @@
 
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -204,20 +205,43 @@ static void UnnestGeoJSONFeature(
 //! properties. Only members the Features actually have are bound to the
 //! Feature, so that e.g. a column named "id" reads an "id" property when there
 //! is no Feature-level id - which is where auto-detection would have found it
-//! too.
+//! too. The geometry goes to the column COPY ... TO takes it from: the first
+//! spatial one.
 static void BindGeoJSONFeatureColumns(
-  const LogicalType& type, std::span<const Identifier> names,
+  const LogicalType& type, std::span<const LogicalType> types,
+  std::span<const Identifier> names,
   std::vector<JSONFeatureColumn>& feature_columns) {
-  const auto is_member = [&](const Identifier& name) {
-    return (name == "geometry" || name == "id" || name == "bbox") &&
+  const auto has = [](const LogicalType& of, const Identifier& name) {
+    return of.id() == LogicalTypeId::STRUCT &&
            absl::c_any_of(
-             StructType::GetChildTypes(type),
+             StructType::GetChildTypes(of),
              [&](const auto& child) { return child.first == name; });
   };
+  const auto is_member = [&](const Identifier& name) {
+    return (name == "geometry" || name == "id" || name == "bbox") &&
+           has(type, name);
+  };
+  const auto* properties =
+    irs::FindIf(StructType::GetChildTypes(type),
+                [](const auto& child) { return child.first == "properties"; });
+  const auto geometry = [&] -> size_t {
+    if (absl::c_none_of(names,
+                        [](const auto& name) { return name == "geometry"; })) {
+      for (size_t i = 0; i != names.size(); ++i) {
+        if (GeoType::IsGeo(types[i]) &&
+            !(properties && has(properties->second, names[i]))) {
+          return i;
+        }
+      }
+    }
+    return names.size();
+  }();
   irs::containers::ReserveMore(feature_columns, names.size());
-  for (const auto& name : names) {
+  for (size_t i = 0; i != names.size(); ++i) {
     feature_columns.push_back(
-      JSONFeatureColumn{!is_member(name), name.GetIdentifierName()});
+      i == geometry ? JSONFeatureColumn{false, "geometry"}
+                    : JSONFeatureColumn{!is_member(names[i]),
+                                        names[i].GetIdentifierName()});
   }
 }
 
@@ -303,7 +327,7 @@ void JSONScan::StructureToColumns(
     } else {
       // COPY - we already have names/types, but we still need to know where
       // each of them is read from
-      BindGeoJSONFeatureColumns(type, names, feature_columns);
+      BindGeoJSONFeatureColumns(type, return_types, names, feature_columns);
     }
     return;
   }

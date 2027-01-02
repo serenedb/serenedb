@@ -36,7 +36,7 @@ RESULT_COLLECTOR (rows=0, time=<slt:ignore>s)
         Index Filter Prepare: Total: <slt:ignore>; Snapshot: <slt:ignore>; Segments: 1 of 1
           Term {Field: body(string); Value: city; Posting Lists: 1; Estimated Matches: 1,000; Postings: 1,000; Time: <slt:ignore>}
         Index Filter Execute: Total: <slt:ignore>; Rows: 1,000
-          count::TermCount {Plans: 1; Calls: 3; Plan: <slt:ignore>; Time: <slt:ignore>; Rows: 1,000}
+          count::TermCount {Plans: 1; Calls: 2; Plan: <slt:ignore>; Time: <slt:ignore>; Rows: 1,000}
 
 query
 EXPLAIN (ANALYZE, FORMAT compact)

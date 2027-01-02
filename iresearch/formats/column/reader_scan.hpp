@@ -21,8 +21,10 @@
 #pragma once
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
+#include "iresearch/formats/column/reader.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
 
@@ -32,6 +34,33 @@ inline bool BorrowsBlockStrings(const codecs::ColumnSegment& segment) {
   return segment.codec == duckdb::CompressionType::COMPRESSION_UNCOMPRESSED &&
          segment.column.Type(segment.type).InternalType() ==
            duckdb::PhysicalType::VARCHAR;
+}
+
+inline duckdb::ValidityMask& ResetAllValid(duckdb::Vector& v,
+                                           duckdb::idx_t count) {
+  v.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
+  auto& mask = duckdb::FlatVector::ValidityMutable(v);
+  if (mask.CanHaveNull()) {
+    mask.SetAllValid(count);
+  }
+  return mask;
+}
+
+inline duckdb::idx_t FilterNulls(const duckdb::ValidityMask& mask,
+                                 NullCheckKind null_check, duckdb::idx_t span,
+                                 duckdb::SelectionVector& sel,
+                                 duckdb::idx_t sel_count) {
+  const bool want_valid = null_check == NullCheckKind::IsNotNull;
+  const duckdb::SelectionVector every_row;
+  const auto& listed = sel_count == span ? every_row : sel;
+  duckdb::idx_t kept = 0;
+  for (duckdb::idx_t k = 0; k < sel_count; ++k) {
+    const auto idx = listed.get_index(k);
+    if (mask.RowIsValid(idx) == want_valid) {
+      sel.set_index(kept++, idx);
+    }
+  }
+  return kept;
 }
 
 inline void FetchSegmentRows(const codecs::ColumnSegment& segment,

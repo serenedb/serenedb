@@ -1,0 +1,62 @@
+# Land around a pole is drawn with a seam: a line from the coast to the pole and back. What lies across the seam
+# or around the pole is covered as any other part of the land, whichever side is asked and however often.
+
+statement ok
+CREATE TABLE land AS
+SELECT i, 'POLYGON((-180 -90,-180 -70,-135 -72,-90 -70,-45 -73,0 -70,45 -72,90 -70,135 -74,180 -70,180 -90,-180 -90))'::GEOGRAPHY AS land FROM generate_series(1, 20) i;
+
+statement ok
+CREATE TABLE lakes AS
+SELECT name, lake::GEOGRAPHY AS lake
+FROM (VALUES
+  ('around the pole', 'POLYGON((0 -85,90 -85,180 -85,-90 -85,0 -85))'),
+  ('across the seam', 'POLYGON((170 -80,-170 -80,-170 -85,170 -85,170 -80))'),
+  ('over the pole', 'LINESTRING(90 -80,-90 -80)'),
+  ('at the pole', 'POINT(0 -90)'),
+  ('on the seam', 'POINT(180 -80)'),
+  ('over the coast', 'POLYGON((170 -71,-170 -71,-170 -85,170 -85,170 -71))')) v(name, lake);
+
+query rowsort
+SELECT
+  name,
+  count(*) FILTER (WHERE ST_Covers(land, lake)) AS covers,
+  count(*) FILTER (WHERE ST_CoveredBy(lake, land)) AS covered,
+  count(*) FILTER (WHERE ST_Intersects(land, lake)) AS intersects
+FROM land, lakes
+GROUP BY name;
+----
+name	covers	covered	intersects
+across the seam	20	20	20
+around the pole	20	20	20
+at the pole	20	20	20
+on the seam	20	20	20
+over the coast	0	0	20
+over the pole	20	20	20
+
+query rowsort
+SELECT name, count(*) AS covered FROM lakes JOIN land ON ST_CoveredBy(lake, land) GROUP BY name;
+----
+name	covered
+across the seam	20
+around the pole	20
+at the pole	20
+on the seam	20
+over the pole	20
+
+# A ring that comes to the pole several times, each time with another longitude.
+statement ok
+CREATE TABLE wedges AS
+SELECT i, 'POLYGON((13 90,2 90,-1 90,-11 90,-2 81,-4 70,8 75,16 67,21 74,31 85,23 90,20 90,13 90))'::GEOGRAPHY AS wedge FROM generate_series(1, 64) i;
+
+statement ok
+CREATE TABLE caps AS
+SELECT i, 'POLYGON((2 31,-17 51,-18 70,-1 90,17 89,41 90,60 89.6,65 69,74 50,54 27,39 23,15 3,2 31))'::GEOGRAPHY AS cap FROM generate_series(1, 64) i;
+
+query
+SELECT
+  (SELECT count(*) FROM wedges w JOIN caps c ON ST_CoveredBy(wedge, cap) WHERE w.i = 1) AS many_caps,
+  (SELECT count(*) FROM wedges w JOIN caps c ON ST_CoveredBy(wedge, cap) WHERE c.i = 1) AS many_wedges,
+  (SELECT count(*) FILTER (WHERE ST_Covers(cap, wedge)) FROM wedges, caps) AS every_pair;
+----
+many_caps	many_wedges	every_pair
+64	64	4096

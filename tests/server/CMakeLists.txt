@@ -121,7 +121,6 @@ add_library(
     function/search/ts_offsets_test.cpp
     function/search/minhash_utils_test.cpp
     function/search/ts_query_codec_test.cpp
-    function/spatial/geometry_vertices_test.cpp
     function/series_test.cpp
     function/sql_functions_test.cpp
     function/table/table_bind_replace_test.cpp

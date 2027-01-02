@@ -1,10 +1,10 @@
 query
-SELECT ST_AsText(ST_Union_Agg('POINT (3 2)'::GEOMETRY)) AS sentry,
-       ST_AsText(ST_Intersection_Agg('POINT (3 2)'::GEOMETRY)) AS observer
+SELECT ST_AsText(ST_Union('POINT (3 2)'::GEOMETRY)) AS sentry,
+       ST_AsText(ST_Intersection('POINT (3 2)'::GEOMETRY)) AS observer
 FROM range(4097);
 ----
 sentry	observer
-POINT (3 2)	POINT (3 2)
+POINT(3 2)	POINT(3 2)
 
 query
 WITH wards AS (
@@ -14,8 +14,8 @@ WITH wards AS (
     END AS vision
     FROM range(4097) AS replay(tick)
 ), minimap AS (
-    SELECT tick, ST_Union_Agg(vision) OVER game AS full_map,
-           ST_Intersection_Agg(vision) OVER game AS double_ward
+    SELECT tick, ST_Union(vision) OVER game AS full_map,
+           ST_Intersection(vision) OVER game AS double_ward
     FROM wards
     WINDOW game AS (ORDER BY tick ROWS BETWEEN 2048 PRECEDING AND CURRENT ROW)
 )

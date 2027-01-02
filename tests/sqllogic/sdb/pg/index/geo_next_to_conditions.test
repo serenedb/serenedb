@@ -1,0 +1,159 @@
+control substitution on
+
+# Conditions on other columns are checked before the shapes of the rows they leave.
+
+statement ok
+CREATE TABLE plain AS
+SELECT
+  i AS id,
+  ST_Point(x, y) AS place,
+  CASE i % 3
+    WHEN 0 THEN ST_Point(x, y)
+    WHEN 1 THEN ST_MakeEnvelope(x, y, x + 0.01, y + 0.01)
+    ELSE ST_MakeLine(ST_Point(x, y), ST_Point(x + 0.01, y + 0.02))
+  END AS shape,
+  CASE WHEN i % 50 != 0 THEN hash(i * 7) % 1000 END::INT AS price,
+  'name ' || (hash(i * 11) % 1000) AS name
+FROM (
+  SELECT
+    i,
+    CASE WHEN i < 120000 THEN 10 + (i % 1000) / 1000.0 ELSE (hash(i * 3) % 20000) / 1000.0 END AS x,
+    CASE WHEN i < 120000 THEN 50 + (i // 1000) / 120.0 ELSE 40 + (hash(i * 5) % 20000) / 1000.0 END AS y
+  FROM range(200000) r(i)
+) places;
+
+statement ok
+CREATE TABLE indexed AS FROM plain;
+
+statement ok
+CREATE INDEX ON indexed USING inverted (id, place geo, shape geo) INCLUDE (price, name);
+
+statement ok
+VACUUM (FLUSH_TABLE) indexed;
+
+statement ok
+VACUUM (COMPACT_TABLE) indexed;
+
+foreach threads 1 2 4 16
+
+statement ok
+SET threads = ${threads};
+
+foreach kind place shape
+
+foreach area ST_DWithin(${kind},ST_Point(10.5,50.5),0.3) ST_Intersects(${kind},ST_Buffer(ST_Point(10,51),1.2)) ${kind}&&ST_MakeEnvelope(10.2,50.1,10.4,50.9) ST_DWithin(${kind},ST_MakeLine(ST_Point(1,41),ST_Point(19,59)),0.05) NOT(ST_DWithin(${kind},ST_Point(10.5,50.5),0.3))
+
+query
+SELECT
+  a.id,
+  a.counted = b.counted AS counted,
+  a.total IS NOT DISTINCT FROM b.total AS total,
+  a.prices IS NOT DISTINCT FROM b.prices AS prices
+FROM (
+  SELECT 'all' AS id, count(*) AS counted, sum(id) AS total, sum(price) AS prices FROM indexed WHERE ${area}
+  UNION ALL SELECT 'one price', count(*), sum(id), sum(price) FROM indexed WHERE ${area} AND price = 17
+  UNION ALL SELECT 'few prices', count(*), sum(id), sum(price) FROM indexed WHERE ${area} AND price BETWEEN 10 AND 40
+  UNION ALL SELECT 'most prices', count(*), sum(id), sum(price) FROM indexed WHERE ${area} AND price < 900
+  UNION ALL SELECT 'no price', count(*), sum(id), sum(price) FROM indexed WHERE ${area} AND price IS NULL
+  UNION ALL SELECT 'name', count(*), sum(id), sum(price) FROM indexed WHERE ${area} AND name LIKE '%77%'
+  UNION ALL SELECT 'name and price', count(*), sum(id), sum(price) FROM indexed WHERE ${area} AND name LIKE '%7%' AND price < 100
+  UNION ALL SELECT 'a price or the area', count(*), sum(id), sum(price) FROM indexed WHERE ${area} OR price = 17
+  UNION ALL SELECT 'a quotient', count(*), sum(id), sum(price) FROM indexed WHERE ${area} AND price != 0 AND 1000 / price > 30
+) a
+JOIN (
+  SELECT 'all' AS id, count(*) AS counted, sum(id) AS total, sum(price) AS prices FROM plain WHERE ${area}
+  UNION ALL SELECT 'one price', count(*), sum(id), sum(price) FROM plain WHERE ${area} AND price = 17
+  UNION ALL SELECT 'few prices', count(*), sum(id), sum(price) FROM plain WHERE ${area} AND price BETWEEN 10 AND 40
+  UNION ALL SELECT 'most prices', count(*), sum(id), sum(price) FROM plain WHERE ${area} AND price < 900
+  UNION ALL SELECT 'no price', count(*), sum(id), sum(price) FROM plain WHERE ${area} AND price IS NULL
+  UNION ALL SELECT 'name', count(*), sum(id), sum(price) FROM plain WHERE ${area} AND name LIKE '%77%'
+  UNION ALL SELECT 'name and price', count(*), sum(id), sum(price) FROM plain WHERE ${area} AND name LIKE '%7%' AND price < 100
+  UNION ALL SELECT 'a price or the area', count(*), sum(id), sum(price) FROM plain WHERE ${area} OR price = 17
+  UNION ALL SELECT 'a quotient', count(*), sum(id), sum(price) FROM plain WHERE ${area} AND price != 0 AND 1000 / price > 30
+) b ON a.id = b.id
+ORDER BY a.id;
+----
+id	counted	total	prices
+a price or the area	t	t	t
+a quotient	t	t	t
+all	t	t	t
+few prices	t	t	t
+most prices	t	t	t
+name	t	t	t
+name and price	t	t	t
+no price	t	t	t
+one price	t	t	t
+
+query
+SELECT
+  (SELECT count(*) FROM indexed WHERE ${area} AND price = 17) = (SELECT count(*) FROM plain WHERE ${area} AND price = 17) AS counted,
+  (SELECT count(*) FROM indexed WHERE ${area} AND name LIKE '%7%' AND price < 300) = (SELECT count(*) FROM plain WHERE ${area} AND name LIKE '%7%' AND price < 300) AS counted_both,
+  (SELECT count(*) FROM (SELECT id FROM indexed WHERE ${area} AND price < 50 LIMIT 20) few) = (SELECT count(*) FROM (SELECT id FROM plain WHERE ${area} AND price < 50 LIMIT 20) few) AS counted_few;
+----
+counted	counted_both	counted_few
+t	t	t
+
+endloop
+
+query
+SELECT
+  (SELECT list(id) FROM (SELECT id FROM indexed WHERE price < 30 ORDER BY ${kind} <-> 'POINT(10.5 50.5)', id LIMIT 20) near)
+    = (SELECT list(id) FROM (SELECT id FROM plain WHERE price < 30 ORDER BY ${kind} <-> 'POINT(10.5 50.5)', id LIMIT 20) near) AS nearest,
+  (SELECT list(id) FROM (SELECT id FROM indexed WHERE ST_DWithin(${kind}, 'POINT(10.5 50.5)', 0.3) AND price = 17 ORDER BY id LIMIT 5) low)
+    = (SELECT list(id) FROM (SELECT id FROM plain WHERE ST_DWithin(${kind}, 'POINT(10.5 50.5)', 0.3) AND price = 17 ORDER BY id LIMIT 5) low) AS lowest;
+----
+nearest	lowest
+t	t
+
+endloop
+
+endloop
+
+# So are they among the nearest vectors.
+
+statement ok
+CREATE TABLE plain_vectors AS
+SELECT
+  id,
+  place,
+  shape,
+  price,
+  [ST_X(place), ST_Y(place), (hash(id * 11) % 1000) / 1000.0]::FLOAT[3] AS vec
+FROM plain
+WHERE id < 120000 AND id % 7 = 0;
+
+statement ok
+CREATE TABLE vectors AS FROM plain_vectors;
+
+statement ok
+CREATE INDEX ON vectors USING inverted (place geo, shape geo, vec hnsw (metric = 'l2', quant = 'none')) INCLUDE (price);
+
+statement ok
+VACUUM (FLUSH_TABLE) vectors;
+
+foreach kind place shape
+
+query
+WITH expected AS (
+  SELECT id FROM plain_vectors
+  WHERE ST_DWithin(${kind}, 'POINT(10.5 50.5)', 0.3) AND price < 300
+),
+nearest AS (
+  SELECT id FROM vectors
+  WHERE ST_DWithin(${kind}, 'POINT(10.5 50.5)', 0.3) AND price < 300
+  ORDER BY vec <-> [10.5, 50.5, 0.5]::FLOAT[3] LIMIT 20
+),
+close AS (
+  SELECT id FROM vectors
+  WHERE ST_DWithin(${kind}, 'POINT(10.5 50.5)', 0.3) AND price < 300 AND vec <-> [10.5, 50.5, 0.5]::FLOAT[3] < 0.2
+)
+SELECT
+  (SELECT count(*) FROM nearest) AS nearest,
+  (SELECT count(*) FROM nearest WHERE id NOT IN (FROM expected)) AS nearest_wrong,
+  (SELECT count(*) > 20 FROM close) AS close,
+  (SELECT count(*) FROM close WHERE id NOT IN (FROM expected)) AS close_wrong;
+----
+nearest	nearest_wrong	close	close_wrong
+20	0	t	0
+
+endloop

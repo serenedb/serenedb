@@ -169,6 +169,8 @@ void Convert(Binder& binder, const Identifier& name, LogicalType type,
              bool is_declared, QueryLocation location,
              BoundParameterData& argument) {
   const auto& value = argument.GetValue();
+  type = BoundCastExpression::WithSourceSrid(
+    binder.context, BoundConstantExpression{value}, type);
   if (value.type() == type) {
     argument.return_type = std::move(type);
     return;

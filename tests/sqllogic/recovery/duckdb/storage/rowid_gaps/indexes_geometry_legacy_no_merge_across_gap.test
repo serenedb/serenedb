@@ -41,6 +41,9 @@ SELECT i, ('POINT (' || i || ' ' || i || ')')::GEOMETRY FROM range(2000, 3000) t
 statement ok
 CHECKPOINT geom_no_merge;
 
+statement ok
+VACUUM (COMPACT_TABLE) geom_no_merge.public.t;
+
 # The geometry index is serialized with the legacy pre-v1.5.0 key encoding.
 
 statement ok

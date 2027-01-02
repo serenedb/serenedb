@@ -1176,16 +1176,7 @@ void AvroListCopyOptions(ClientContext& context, CopyOptionsInput& input) {
   }
   copy_options["utf8_validation"] =
     CopyOption(LogicalType::VARCHAR, CopyOptionMode::READ_ONLY);
-  copy_options["filename"] =
-    CopyOption(LogicalType::ANY, CopyOptionMode::READ_ONLY);
-  copy_options["hive_types"] =
-    CopyOption(LogicalType::ANY, CopyOptionMode::READ_ONLY);
-  for (auto option :
-       {"hive_partitioning", "union_by_name", "hive_types_autocast",
-        "file_row_number", "allow_empty"}) {
-    copy_options[option] =
-      CopyOption(LogicalType::BOOLEAN, CopyOptionMode::READ_ONLY);
-  }
+  TableFunctionMultiFileWrapper::ListReadOptions(input);
 }
 
 }  // namespace

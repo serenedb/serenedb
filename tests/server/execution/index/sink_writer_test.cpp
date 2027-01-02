@@ -22,11 +22,14 @@
 #include <absl/base/internal/endian.h>
 
 #include <array>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include "gtest/gtest.h"
 #include "iresearch/analysis/numeric_term_encoding.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/formats/column/gather.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/posting/reader.hpp"
@@ -34,7 +37,11 @@
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/types/geometry.hpp"
+#include "iresearch/types/string_heap.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/geo/cells.hpp"
+#include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/catalog/column_id.hpp"
 #include "server/execution/dml/insert_limits.hpp"
@@ -184,48 +191,83 @@ class DuckDBSearchSinkWriterTest : public ::testing::Test {
   tests::IndexDir _dir{test::MemoryRoot("sink_writer")};
 };
 
-TEST(TokenizerPoolTest, AGeoLeaseKeepsTheInputItWasBoundFor) {
-  constexpr std::string_view kPoint =
-    R"({"type":"Point","coordinates":[37.6156,55.7522]})";
+TEST_F(DuckDBSearchSinkWriterTest, WritesTheCellsOfShapes) {
+  constexpr std::array<std::string_view, 5> kTexts{
+    "POINT(37.6156 55.7522)", "", "LINESTRING(0 0,30 40)", "POINT EMPTY",
+    "POINT(37.6156 55.7522)"};
+  for (const auto& type :
+       {duckdb::LogicalType::GEOMETRY(), duckdb::LogicalType::GEOGRAPHY()}) {
+    for (const size_t rows : {kTexts.size(), size_t{2}}) {
+      SCOPED_TRACE(absl::StrCat(type.ToString(), " ", rows));
+      tests::IndexDir dir{test::MemoryRoot("sink_writer_shapes")};
+      auto trx = dir.Session();
+      const connector::ColumnId column{1};
+      DuckDBSearchSinkInsertWriter sink{trx, test::KeywordTokenizer,
+                                        std::vector{column}};
+      duckdb::Vector shapes{type, rows};
+      auto* blobs =
+        duckdb::FlatVector::GetDataMutable<duckdb::string_t>(shapes);
+      auto& heap = duckdb::StringVector::GetStringHeap(shapes);
+      for (size_t row = 0; row != rows; ++row) {
+        if (kTexts[row].empty()) {
+          duckdb::FlatVector::SetNull(shapes, row, true);
+          continue;
+        }
+        duckdb::ShapeError error;
+        const auto parsed = duckdb::Geometry::FromText(
+          duckdb::string_t::Unsafe(kTexts[row]), heap, error);
+        ASSERT_TRUE(parsed) << error.message;
+        blobs[row] = parsed->shape;
+      }
+      duckdb::FlatVector::SetSize(shapes, rows);
+      sink.Init(rows, nullptr);
+      sink.SwitchColumn(ColumnDescriptor{column, type}, shapes, rows);
+      sink.Finish();
+      dir.Commit(trx);
 
-  struct CountingConsumer final : irs::TokenConsumer {
-    size_t count = 0;
-    void Consume(irs::TokenBatch& batch, irs::DocRuns) final {
-      count += batch.count;
+      using irs::geo::StoredCells;
+      std::map<uint64_t, std::vector<irs::doc_id_t>> expected;
+      StoredCells cells{{},
+                        type.id() == duckdb::LogicalTypeId::GEOMETRY
+                          ? StoredCells::Space::Plane
+                          : StoredCells::Space::Globe};
+      const irs::geo::GeometryRows geometries{shapes};
+      for (size_t row = 0; row != rows; ++row) {
+        if (!kTexts[row].empty()) {
+          for (const auto number : cells.Read({geometries, row})) {
+            expected[number].push_back(irs::doc_limits::kMin +
+                                       static_cast<irs::doc_id_t>(row));
+          }
+        }
+      }
+
+      const auto reader = dir.Read();
+      ASSERT_EQ(1, reader.size());
+      const auto& segment = reader[0];
+      const auto docs_of = [&](const irs::TermReader& field,
+                               irs::bytes_view term) {
+        std::vector<irs::doc_id_t> docs;
+        field.ReadDocs(term, [&](irs::doc_id_t doc) {
+          docs.push_back(doc);
+          return true;
+        });
+        return docs;
+      };
+      const auto* numbers =
+        segment.Field(column, irs::NumericListLayout::kNumbers);
+      ASSERT_NE(nullptr, numbers);
+      EXPECT_EQ(expected.size(), numbers->size());
+      for (const auto& [number, docs] : expected) {
+        irs::byte_type term[sizeof(number)];
+        EXPECT_EQ(docs, docs_of(*numbers, irs::numeric_utils::EncodeNumericTerm(
+                                            term, number)));
+      }
+      const auto* nulls = segment.Field(column, irs::NumericListLayout::kNulls);
+      ASSERT_NE(nullptr, nulls);
+      EXPECT_EQ((std::vector<irs::doc_id_t>{irs::doc_limits::kMin + 1}),
+                docs_of(*nulls, irs::kSlotTerm));
     }
-  };
-
-  const auto fill = [&](irs::analysis::Tokenizer& a) {
-    CountingConsumer consumer;
-    irs::TokenSink writer;
-    writer.Bind(consumer, nullptr);
-    const bool ok = a.Fill(
-      duckdb::string_t{kPoint.data(), static_cast<uint32_t>(kPoint.size())},
-      writer, {irs::TokenLayout::TermsPos});
-    writer.Finish();
-    return ok && consumer.count > 0;
-  };
-
-  auto& context = test::EngineContext();
-  const auto pool_of = [&](const duckdb::LogicalType& input) {
-    return search::PoolOf(BindOptions(
-      context, {.config = irs::analysis::GeoJsonTokenizer::Options{}}, input));
-  };
-  const auto geometry = pool_of(duckdb::LogicalType::GEOMETRY());
-  auto wkb = irs::analysis::TokenizerPool::Acquire(geometry, context);
-  auto* wkb_instance = wkb.get();
-  ASSERT_FALSE(fill(*wkb));
-  wkb.reset();
-
-  auto text = irs::analysis::TokenizerPool::Acquire(
-    pool_of(duckdb::LogicalType::VARCHAR), context);
-  ASSERT_NE(wkb_instance, text.get());
-  ASSERT_TRUE(fill(*text));
-  text.reset();
-
-  auto again = irs::analysis::TokenizerPool::Acquire(geometry, context);
-  ASSERT_EQ(wkb_instance, again.get());
-  ASSERT_FALSE(fill(*again));
+  }
 }
 
 TEST_F(DuckDBSearchSinkWriterTest, InsertDeleteMultipleColumns) {

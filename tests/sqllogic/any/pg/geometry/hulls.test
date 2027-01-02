@@ -1,0 +1,188 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+query
+SELECT ratio, ST_AsText(ST_Normalize(ST_ConcaveHull('MULTIPOINT(0 0, 10 0, 10 10, 0 10, 5 1, 5 9, 4 5)'::geometry, ratio))) AS hull FROM unnest(ARRAY[0, 0.5, 1]::float8[]) ratio ORDER BY ratio;
+----
+ratio	hull
+0	POLYGON((0 0,0 10,5 9,10 10,4 5,10 0,5 1,0 0))
+0.5	POLYGON((0 0,0 10,5 9,10 10,4 5,10 0,5 1,0 0))
+1	POLYGON((0 0,0 10,10 10,10 0,0 0))
+
+
+query
+SELECT ST_AsText(ST_ConcaveHull('MULTIPOINT(0 0, 10 0)'::geometry, 0.5)) AS of_two, ST_AsText(ST_ConcaveHull('LINESTRING(0 0, 1 1, 2 2)'::geometry, 0.5)) AS on_a_line, ST_AsText(ST_ConcaveHull('POINT(0 0)'::geometry, 0.5)) AS a_point, ST_AsText(ST_ConcaveHull('POINT EMPTY'::geometry, 0.5)) AS nothing, ST_AsText(ST_Normalize(ST_ConcaveHull('MULTIPOINT Z (0 0 1, 10 0 2, 10 10 3, 5 6 4)'::geometry, 0))) AS with_heights;
+----
+of_two	on_a_line	a_point	nothing	with_heights
+LINESTRING(0 0,10 0)	LINESTRING(0 0,2 2)	POINT(0 0)	POLYGON EMPTY	POLYGON Z ((0 0 1,5 6 4,10 10 3,10 0 2,0 0 1))
+
+
+# A ring of points has a hole in the middle.
+query
+SELECT allows, ST_NumInteriorRings(hull) AS holes, ST_Covers(hull, points) AS covers FROM (SELECT ST_Collect(ST_MakePoint(r * cos(a * pi() / 20), r * sin(a * pi() / 20))) AS points FROM generate_series(0, 39) a, unnest(ARRAY[8, 9.1, 10]) r) p, unnest(ARRAY[false, true]) allows, LATERAL (SELECT ST_ConcaveHull(points, 0.2, allows) AS hull) h ORDER BY allows;
+----
+allows	holes	covers
+f	0	t
+t	1	t
+
+
+# The hull of polygons keeps the polygons whole and fills the gaps between them.
+query
+SELECT ratio, ST_AsText(ST_Normalize(ST_ConcaveHull('MULTIPOLYGON(((0 0, 1 0, 1 1, 0 1, 0 0)), ((3 0, 4 0, 4 1, 3 1, 3 0)), ((0 4, 1 4, 1 5, 0 5, 0 4)))'::geometry, ratio))) AS hull FROM unnest(ARRAY[0, 0.3, 0.6, 1]::float8[]) ratio ORDER BY ratio;
+----
+ratio	hull
+0	MULTIPOLYGON(((3 0,3 1,4 1,4 0,3 0)),((0 4,0 5,1 5,1 4,0 4)),((0 0,0 1,1 1,1 0,0 0)))
+0.3	MULTIPOLYGON(((0 0,0 1,1 1,3 1,4 1,4 0,3 0,1 0,0 0)),((0 4,0 5,1 5,1 4,0 4)))
+0.6	POLYGON((0 0,0 1,0 4,0 5,1 5,1 4,3 1,4 1,4 0,3 0,1 0,0 0))
+1	POLYGON((0 0,0 1,0 4,0 5,1 5,4 1,4 0,3 0,1 0,0 0))
+
+
+query
+SELECT ST_AsText(ST_Normalize(ST_ConcaveHull('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (4 4, 6 4, 6 6, 4 6, 4 4))'::geometry, 1))) AS keeps_holes, ST_AsText(ST_Normalize(ST_ConcaveHull('POLYGON((0 0, 10 0, 10 10, 7 10, 7 3, 3 3, 3 10, 0 10, 0 0))'::geometry, 0))) AS keeps_the_notch, ST_AsText(ST_Normalize(ST_ConcaveHull('POLYGON((0 0, 10 0, 10 10, 7 10, 7 3, 3 3, 3 10, 0 10, 0 0))'::geometry, 0.5))) AS fills_the_notch;
+----
+keeps_holes	keeps_the_notch	fills_the_notch
+POLYGON((0 0,0 10,10 10,10 0,0 0),(4 4,6 4,6 6,4 6,4 4))	POLYGON((0 0,0 10,3 10,3 3,7 3,7 10,10 10,10 0,0 0))	POLYGON((0 0,0 10,3 10,7 10,10 10,10 0,0 0))
+
+
+# PostGIS leaves flat notches open.
+onlyif postgres
+query
+SELECT ST_AsText(ST_Normalize(ST_ConcaveHull('POLYGON((8 6, 6 3, 3 8, 7 9, 10 10, 8 6))'::geometry, 1))) AS hull;
+----
+hull
+POLYGON((3 8,7 9,10 10,8 6,6 3,3 8))
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_Normalize(ST_ConcaveHull('POLYGON((8 6, 6 3, 3 8, 7 9, 10 10, 8 6))'::geometry, 1))) AS hull;
+----
+hull
+POLYGON((3 8,10 10,8 6,6 3,3 8))
+
+
+# PostGIS fails when two polygons share an edge.
+onlyif postgres
+query error
+SELECT ST_AsText(ST_Normalize(ST_ConcaveHull('MULTIPOLYGON(((0 0, 10 0, 10 3, 0 3, 0 0)), ((0 3, 3 3, 3 7, 0 7, 0 3)))'::geometry, 1))) AS hull;
+----
+db error: ERROR: lwgeom_concavehull: GEOS Error: TopologyException: CoverageUnion cannot process incorrectly noded inputs
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_Normalize(ST_ConcaveHull('MULTIPOLYGON(((0 0, 10 0, 10 3, 0 3, 0 0)), ((0 3, 3 3, 3 7, 0 7, 0 3)))'::geometry, 1))) AS hull;
+----
+hull
+POLYGON((0 0,0 3,0 7,3 7,10 3,10 0,0 0))
+
+
+onlyif postgres
+statement error
+SELECT ST_ConcaveHull('POINT(0 0)'::geometry, 2);
+----
+db error: ERROR: lwgeom_concavehull: GEOS Error: IllegalArgumentException: Edge length ratio must be in range [0,1]
+
+
+
+skipif postgres
+statement error
+SELECT ST_ConcaveHull('POINT(0 0)'::geometry, 2);
+----
+db error: ERROR: ST_ConcaveHull takes a fraction from 0 to 1, not 2
+
+
+
+onlyif postgres
+statement error
+SELECT ST_ConcaveHull('MULTIPOLYGON(((0 0, 4 0, 4 4, 0 4, 0 0)), ((2 2, 6 2, 6 6, 2 6, 2 2)))'::geometry, 0.5);
+----
+db error: ERROR: lwgeom_concavehull: GEOS Error: IllegalStateException: Unable to find shell join index with interior join line
+
+
+
+skipif postgres
+statement error
+SELECT ST_ConcaveHull('MULTIPOLYGON(((0 0, 4 0, 4 4, 0 4, 0 0)), ((2 2, 6 2, 6 6, 2 6, 2 2)))'::geometry, 0.5);
+----
+db error: ERROR: ST_ConcaveHull: the boundary of a shape crosses itself near (2 2)
+HINT: Such a shape is not valid. ST_MakeValid repairs it.
+
+
+
+query
+SELECT part, ST_AsText(ST_SimplifyPolygonHull('POLYGON((0 0, 5 1, 10 0, 10 10, 5 8, 0 10, 0 0))'::geometry, part)) AS outer_hull, ST_AsText(ST_SimplifyPolygonHull('POLYGON((0 0, 5 1, 10 0, 10 10, 5 8, 0 10, 0 0))'::geometry, part, false)) AS inner_hull FROM unnest(ARRAY[0, 0.9, 1]::float8[]) part ORDER BY part;
+----
+part	outer_hull	inner_hull
+0	POLYGON((0 0,0 10,10 10,10 0,0 0))	POLYGON((10 0,10 10,5 8,10 0))
+0.9	POLYGON((0 0,0 10,5 8,10 10,10 0,0 0))	POLYGON((5 1,10 0,10 10,5 8,0 10,5 1))
+1	POLYGON((0 0,5 1,10 0,10 10,5 8,0 10,0 0))	POLYGON((0 0,5 1,10 0,10 10,5 8,0 10,0 0))
+
+
+query
+SELECT ST_AsText(ST_SimplifyPolygonHull('POLYGON((0 0, 5 1, 10 0, 10 10, 5 8, 0 10, 0 0), (2 2, 5 3, 8 2, 8 8, 5 6, 2 8, 2 2))'::geometry, 0.5)) AS outer_hull, ST_AsText(ST_SimplifyPolygonHull('POLYGON((0 0, 5 1, 10 0, 10 10, 5 8, 0 10, 0 0), (2 2, 5 3, 8 2, 8 8, 5 6, 2 8, 2 2))'::geometry, 0.5, false)) AS inner_hull;
+----
+outer_hull	inner_hull
+POLYGON((0 0,0 10,10 10,10 0,0 0),(8 2,8 8,5 6,8 2))	POLYGON((0 0,5 1,10 0,10 10,5 8,0 10,0 0),(2 2,2 8,5 6,8 8,8 2,2 2))
+
+
+query
+SELECT ST_AsText(ST_SimplifyPolygonHull('MULTIPOLYGON(((0 0, 5 1, 10 0, 10 10, 0 10, 0 0)), ((4 0.5, 6 0.5, 5 -5, 4 0.5)))'::geometry, 0)) AS stops_at_others, ST_AsText(ST_SimplifyPolygonHull('POLYGON Z ((0 0 1, 5 1 2, 10 0 3, 10 10 4, 0 10 6, 0 0 1))'::geometry, 0.1)) AS with_heights, ST_AsText(ST_SimplifyPolygonHull('POLYGON EMPTY'::geometry, 0.5)) AS nothing;
+----
+stops_at_others	with_heights	nothing
+MULTIPOLYGON(((0 0,0 10,10 10,10 0,5 1,0 0)),((4 0.5,6 0.5,5 -5,4 0.5)))	POLYGON Z ((0 0 1,0 10 6,10 10 4,10 0 3,0 0 1))	POLYGON EMPTY
+
+
+onlyif postgres
+statement error
+SELECT ST_SimplifyPolygonHull('LINESTRING(0 0, 1 1)'::geometry, 0.5);
+----
+db error: ERROR: lwgeom_simplify_polygonal: GEOS Error: IllegalArgumentException: Input geometry must be polygonal
+
+
+
+skipif postgres
+statement error
+SELECT ST_SimplifyPolygonHull('LINESTRING(0 0, 1 1)'::geometry, 0.5);
+----
+db error: ERROR: ST_SimplifyPolygonHull takes only polygons
+
+
+# A hull with holes.
+query
+WITH ring AS (SELECT ST_Collect(ST_Point(r * cos(i * pi() / 30), r * sin(i * pi() / 30))) AS g FROM generate_series(1, 60) i, (VALUES (20), (18), (16)) v(r)) SELECT ST_NumInteriorRings(ST_ConcaveHull(g, 0.1, true)) AS holes, ST_NumInteriorRings(ST_ConcaveHull(g, 0.1, false)) AS none, ST_Area(ST_ConcaveHull(g, 0.1, true)) BETWEEN 440 AND 460 AS is_ring, ST_IsValid(ST_ConcaveHull(g, 0.1, true)) AS is_valid FROM ring;
+----
+holes	none	is_ring	is_valid
+1	0	t	t
+
+
+query
+SELECT ST_AsText(ST_Normalize(ST_ConcaveHull('MULTIPOINT(0 0, 11 0, 10 12, 0 9, 5 1.5, 4 8, 1.2 5, 8 6, 2 2.1, 7 2.5, 7.5 8.5, 2.5 7)'::geometry, 0.2, true))) AS star, ST_AsText(ST_ConcaveHull('LINESTRING(0 0, 5 5, 10 10)'::geometry, 0.3, true)) AS flat;
+----
+star	flat
+POLYGON((0 0,1.2 5,2.5 7,0 9,4 8,7.5 8.5,10 12,8 6,7 2.5,11 0,5 1.5,2 2.1,0 0))	LINESTRING(0 0,10 10)
+
+
+# Four walls around a yard: a hull with holes leaves the yard out.
+query
+SELECT ratio, ST_AsText(ST_Normalize(ST_ConcaveHull('MULTIPOLYGON(((0 0, 10 0, 10 2, 0 2, 0 0)), ((0 18, 10 18, 10 20, 0 20, 0 18)), ((-6 4, -4 4, -4 16, -6 16, -6 4)), ((14 4, 16 4, 16 16, 14 16, 14 4)))'::geometry, ratio, true))) AS with_holes, ST_AsText(ST_Normalize(ST_ConcaveHull('MULTIPOLYGON(((0 0, 10 0, 10 2, 0 2, 0 0)), ((0 18, 10 18, 10 20, 0 20, 0 18)), ((-6 4, -4 4, -4 16, -6 16, -6 4)), ((14 4, 16 4, 16 16, 14 16, 14 4)))'::geometry, ratio, false))) AS without FROM (VALUES (0.3), (0.6)) v(ratio) ORDER BY ratio;
+----
+ratio	with_holes	without
+0.3	POLYGON((-6 4,-6 16,0 20,10 20,16 16,16 4,10 0,0 0,-6 4),(-4 4,0 2,10 2,14 4,14 16,10 18,0 18,-4 16,-4 4))	POLYGON((-6 4,-6 16,0 20,10 20,16 16,16 4,10 0,0 0,-6 4))
+0.6	POLYGON((-6 4,-6 16,0 20,10 20,16 16,16 4,10 0,0 0,-6 4),(-4 4,0 2,10 2,14 4,14 16,10 18,0 18,-4 16,-4 4))	POLYGON((-6 4,-6 16,0 20,10 20,16 16,16 4,10 0,0 0,-6 4))
+
+
+query
+SELECT ST_NumInteriorRings(ST_ConcaveHull(g, 0.2, true)) AS holes, ST_IsValid(ST_ConcaveHull(g, 0.2, true)) AS valid, round(ST_Area(ST_ConcaveHull(g, 0.2, true))::numeric, 2) AS area FROM (SELECT ST_Collect(ST_Buffer(ST_Point(20 * cos(i * pi() / 12), 20 * sin(i * pi() / 12)), 1.2, 2)) AS g FROM generate_series(1, 24) i) s;
+----
+holes	valid	area
+1	t	314.64
+
+
+query
+SELECT ST_AsText(ST_ConcaveHull('MULTIPOLYGON(((0 0, 1 0, 1 1, 0 0)))'::geometry, 0.3, true)) AS of_one_triangle;
+----
+of_one_triangle
+MULTIPOLYGON(((0 0,1 0,1 1,0 0)))

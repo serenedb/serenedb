@@ -18,10 +18,7 @@ The files outside the directories are what a kind of function is (scalar, aggreg
 | `pragma` | PRAGMA |
 | `search` | the functions of full-text search: ts_*, tokenizers, minhash |
 | `search/highlight` | highlighting a match in a text |
-| `spatial` | geometry |
-| `spatial/boost` | those that Boost.Geometry computes |
-| `spatial/geometry` | a geometry in memory and as bytes |
-| `spatial/util` | what the spatial functions share |
+| `spatial` | geometry and geography |
 | `table` | functions that return a table: range, unnest, read_text, tpch |
 | `types` | PostgreSQL's types: their input, output, casts and operators |
 | `window` | window functions |

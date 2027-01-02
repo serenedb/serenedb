@@ -25,6 +25,7 @@
 #include "iresearch/utils/debug/verification_mode.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -418,6 +419,16 @@ void Vector::ToUnifiedFormat(UnifiedVectorFormat& format) const {
   Buffer().ToUnifiedFormat(format);
 }
 
+void Vector::ValidityToUnifiedFormat(UnifiedVectorFormat& format) const {
+  if (GetVectorType() == VectorType::SHREDDED_VECTOR &&
+      type.id() != LogicalTypeId::VARIANT) {
+    irs::geo::ShreddedRows{ShreddedVector::GetData(*this)}.Validity(size(),
+                                                                    format);
+    return;
+  }
+  ToUnifiedFormat(format);
+}
+
 void Vector::RecursiveToUnifiedFormat(const Vector& input,
                                       RecursiveUnifiedVectorFormat& data) {
   input.ToUnifiedFormat(data.unified);
@@ -446,10 +457,11 @@ void Vector::Sequence(int64_t start, int64_t increment, idx_t count) {
 }
 
 void Vector::Shred(Vector& shredded_data, idx_t capacity) {
-  if (GetType().id() != LogicalTypeId::VARIANT) {
+  if (GetType().id() != LogicalTypeId::VARIANT && !GeoType::IsGeo(GetType())) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("Vector::Shred can only be used on variant vectors"));
+      ERR_MSG(
+        "Vector::Shred can only be used on variant and geometry vectors"));
   }
   auto& shredded_type = shredded_data.GetType();
   if (shredded_type.id() != LogicalTypeId::STRUCT ||
@@ -472,7 +484,7 @@ struct SerializedPart {
 
 bool IsSerializedFlat(const LogicalType& type) {
   const auto physical = type.InternalType();
-  return type.id() != LogicalTypeId::GEOMETRY &&
+  return !GeoType::IsGeo(type) &&
          (TypeIsConstantSize(physical) || physical == PhysicalType::VARCHAR);
 }
 
@@ -655,7 +667,7 @@ void Vector::Serialize(Serializer& serializer, bool compressed_serialization) {
     return;
   }
 
-  if (logical_type.id() == LogicalTypeId::GEOMETRY) {
+  if (GeoType::IsGeo(logical_type)) {
     serializer.WriteProperty<GeometryStorageType>(99, "geometry_format",
                                                   GeometryStorageType::WKB);
   }
@@ -673,7 +685,7 @@ void Vector::Serialize(Serializer& serializer, bool compressed_serialization) {
                              const_data_ptr_cast(flat_mask.GetData()),
                              flat_mask.ValidityMaskSize(count));
   }
-  if (logical_type.id() == LogicalTypeId::GEOMETRY) {
+  if (GeoType::IsGeo(logical_type)) {
     auto geoms = UnifiedVectorFormat::GetData<string_t>(vdata);
 
     // Serialize as WKB format
@@ -777,7 +789,7 @@ void Vector::Deserialize(Deserializer& deserializer, idx_t count) {
     return;
   }
 
-  if (logical_type.id() == LogicalTypeId::GEOMETRY &&
+  if (GeoType::IsGeo(logical_type) &&
       deserializer.ReadProperty<GeometryStorageType>(99, "geometry_format") !=
         GeometryStorageType::WKB) {
     deserializer.ThrowInvalid(
@@ -802,7 +814,7 @@ void Vector::Deserialize(Deserializer& deserializer, idx_t count) {
     FlatVector::SetSize(*this, count);
     deserializer.ReadProperty(102, "data", FlatVector::GetDataMutable(*this),
                               column_size);
-  } else if (logical_type.id() == LogicalTypeId::GEOMETRY) {
+  } else if (GeoType::IsGeo(logical_type)) {
     auto blobs = FlatVector::GetDataMutable<string_t>(*this);
     deserializer.ReadList(102, "data", [&](Deserializer::List& list, idx_t i) {
       auto geom = list.ReadElement<std::string>();

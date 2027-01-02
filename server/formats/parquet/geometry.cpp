@@ -13,391 +13,321 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
+#include <absl/strings/numbers.h>
 
 #include <utility>
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/setting_info.hpp"
+#include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/geometry_crs.hpp"
-#include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/find.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/json/document.hpp"
-#include "iresearch/utils/string/util.hpp"
-#include "parquet_types.h"
-#include "server/formats/parquet/column_reader.hpp"
-#include "server/formats/parquet/column_schema.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/parquet/reader/expression.hpp"
-#include "server/formats/parquet/reader/string.hpp"
-#include "server/formats/parquet/writer.hpp"
-#include "server/function/scalar_function.hpp"
-#include "server/function/spatial/coordinate_systems.hpp"
-#include "server/function/spatial/functions.hpp"
 #include "server/planner/expression/cast.hpp"
-#include "server/planner/expression/expression.hpp"
-#include "server/planner/expression/function.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/session/connection_context.hpp"
 
 namespace duckdb {
+namespace {
 
-//------------------------------------------------------------------------------
-// GeoParquetFileMetadata
-//------------------------------------------------------------------------------
+template<typename... Args>
+[[noreturn]] IRS_NO_INLINE void ThrowInvalid(const Args&... what) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("Geoparquet ", what...));
+}
+
+const JSONNode* Member(const JSONNode& object, std::string_view name) {
+  const auto* member = object.Get(name);
+  return member && member->type != JSONValueType::JSON_NULL ? member : nullptr;
+}
+
+const JSONNode* StringMember(const JSONNode& object, std::string_view name) {
+  const auto* member = Member(object, name);
+  return member && member->type == JSONValueType::STRING ? member : nullptr;
+}
+
+std::string_view BoxColumnOf(const JSONNode& column) {
+  const auto* covering = Member(column, "covering");
+  const auto* box = covering && covering->type == JSONValueType::OBJECT
+                      ? Member(*covering, "bbox")
+                      : nullptr;
+  if (!box || box->type != JSONValueType::OBJECT) {
+    return {};
+  }
+  std::string_view name;
+  for (const std::string_view side : {"xmin", "ymin", "xmax", "ymax"}) {
+    const auto* path = Member(*box, side);
+    if (!path || path->type != JSONValueType::ARRAY || path->size != 2) {
+      return {};
+    }
+    const auto* root = path->Get(idx_t{0});
+    const auto* field = path->Get(idx_t{1});
+    if (root->type != JSONValueType::STRING ||
+        field->type != JSONValueType::STRING || field->GetString() != side ||
+        (!name.empty() && root->GetString() != name)) {
+      return {};
+    }
+    name = root->GetString();
+  }
+  return name;
+}
+
+GeoParquetColumn ReadColumn(std::string_view name, const JSONNode& described) {
+  if (described.type != JSONValueType::OBJECT) {
+    ThrowInvalid("column '", name, "' is not an object");
+  }
+  const auto* encoding = StringMember(described, "encoding");
+  if (!encoding) {
+    ThrowInvalid("column '", name, "' does not have an encoding");
+  }
+  GeoParquetColumn column;
+  if (encoding->GetString() != "WKB") {
+    column.encoding = Geometry::TypeOfEncoding(encoding->GetString());
+    if (column.encoding == GeometryType::INVALID) {
+      ThrowInvalid("column '", name, "' has an unsupported encoding");
+    }
+  }
+  const auto* types = Member(described, "geometry_types");
+  if (!types || types->type != JSONValueType::ARRAY) {
+    ThrowInvalid("column '", name, "' does not have geometry types");
+  }
+  if (const auto* edges = Member(described, "edges")) {
+    const auto model = edges->type == JSONValueType::STRING
+                         ? Geometry::ModelOfEdges(edges->GetString())
+                         : std::nullopt;
+    if (!model) {
+      ThrowInvalid("column '", name, "' has invalid edges");
+    }
+    column.model = *model;
+  }
+  const auto* crs = described.Get("crs");
+  if (!crs) {
+    column.crs = CoordinateReferenceSystem::kDefaultInFiles;
+  } else if (crs->type == JSONValueType::OBJECT) {
+    JSONStringWriter writer;
+    writer.Value(*crs);
+    column.crs = writer.View();
+  } else if (crs->type != JSONValueType::JSON_NULL) {
+    ThrowInvalid("column '", name, "' has invalid CRS");
+  }
+  column.box_column = BoxColumnOf(described);
+  return column;
+}
+
+struct StoredShapesCast final : BoundCastData {
+  explicit StoredShapesCast(GeometryShape shape) noexcept : shape{shape} {}
+
+  std::unique_ptr<BoundCastData> Copy() const final {
+    return std::make_unique<StoredShapesCast>(shape);
+  }
+
+  static bool Cast(Vector& source, Vector& result, idx_t count,
+                   CastParameters& parameters) {
+    Geometry::FromStoredShapes(
+      downCast<StoredShapesCast>(*parameters.cast_data).shape, source, result,
+      count);
+    return true;
+  }
+
+  GeometryShape shape;
+};
+
+}  // namespace
+
 std::unique_ptr<GeoParquetFileMetadata> GeoParquetFileMetadata::TryRead(
-  const duckdb_parquet::FileMetaData& file_meta_data, ClientContext& context) {
-  // Conversion not enabled, or spatial is not loaded!
-  if (!IsGeoParquetConversionEnabled(context)) {
+  const duckdb_parquet::FileMetaData& file) {
+  const auto geo =
+    absl::c_find_if(file.key_value_metadata,
+                    [](const auto& entry) { return entry.key == "geo"; });
+  if (geo == file.key_value_metadata.end()) {
     return nullptr;
   }
-
-  for (auto& kv : file_meta_data.key_value_metadata) {
-    if (kv.key == "geo") {
-      JSONTreeParser parser;
-      JSONParseError error;
-      const auto root = parser.Parse(kv.value.data(), kv.value.size(), error);
-      if (!root) {
-        // Could not parse the JSON
-        return nullptr;
-      }
-
-      // Check the root object
-      if (root->type != JSONValueType::OBJECT) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-                        ERR_MSG("Geoparquet metadata is not an object"));
-      }
-
-      // We dont actually care about the version for now, as we only support
-      // V1+native
-      auto result =
-        std::make_unique<GeoParquetFileMetadata>(GeoParquetVersion::BOTH);
-
-      // Check and parse the version
-      const auto version_val = root->Get("version");
-      if (!version_val || version_val->type != JSONValueType::STRING) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-                        ERR_MSG("Geoparquet metadata does not have a version"));
-      }
-
-      const auto version = version_val->GetString();
-      if (absl::StartsWith(version, "3")) {
-        // Guard against a breaking future 3.0 version
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("Geoparquet version ", version, " is not supported"));
-      }
-
-      // Check and parse the geometry columns
-      const auto columns_val = root->Get("columns");
-      if (!columns_val || columns_val->type != JSONValueType::OBJECT) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-          ERR_MSG("Geoparquet metadata does not have a columns object"));
-      }
-
-      // Iterate over all geometry columns
-      JSONStringWriter crs_writer;
-      for (auto& column_key : columns_val->Keys()) {
-        const auto& column_val = *(&column_key + 1);
-        const auto column_name = column_key.GetString();
-
-        auto& column = result->geometry_columns[column_name];
-
-        if (column_val.type != JSONValueType::OBJECT) {
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-            ERR_MSG("Geoparquet column '", column_name, "' is not an object"));
-        }
-
-        // Parse the encoding
-        const auto encoding_val = column_val.Get("encoding");
-        if (!encoding_val || encoding_val->type != JSONValueType::STRING) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-                          ERR_MSG("Geoparquet column '", column_name,
-                                  "' does not have an encoding"));
-        }
-        const auto encoding_str = encoding_val->GetString();
-        if (encoding_str == "WKB") {
-          column.geometry_encoding = GeoParquetColumnEncoding::WKB;
-        } else if (encoding_str == "point") {
-          column.geometry_encoding = GeoParquetColumnEncoding::POINT;
-        } else if (encoding_str == "linestring") {
-          column.geometry_encoding = GeoParquetColumnEncoding::LINESTRING;
-        } else if (encoding_str == "polygon") {
-          column.geometry_encoding = GeoParquetColumnEncoding::POLYGON;
-        } else if (encoding_str == "multipoint") {
-          column.geometry_encoding = GeoParquetColumnEncoding::MULTIPOINT;
-        } else if (encoding_str == "multilinestring") {
-          column.geometry_encoding = GeoParquetColumnEncoding::MULTILINESTRING;
-        } else if (encoding_str == "multipolygon") {
-          column.geometry_encoding = GeoParquetColumnEncoding::MULTIPOLYGON;
-        } else {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                          ERR_MSG("Geoparquet column '", column_name,
-                                  "' has an unsupported encoding"));
-        }
-
-        // Parse the geometry types
-        const auto geometry_types_val = column_val.Get("geometry_types");
-        if (!geometry_types_val ||
-            geometry_types_val->type != JSONValueType::ARRAY) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-                          ERR_MSG("Geoparquet column '", column_name,
-                                  "' does not have geometry types"));
-        }
-
-        // Parse the CRS
-        const auto crs_val = column_val.Get("crs");
-        if (crs_val && crs_val->type != JSONValueType::JSON_NULL) {
-          // Parse the CRS
-          if (crs_val->type != JSONValueType::OBJECT) {
-            THROW_SQL_ERROR(
-              ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-              ERR_MSG("Geoparquet column '", column_name, "' has invalid CRS"));
-          }
-
-          // Move the CRS as a JSON string
-          crs_writer.Clear();
-          crs_writer.Value(*crs_val);
-          column.projjson = crs_writer.ToString();
-        } else if (crs_val && crs_val->type == JSONValueType::JSON_NULL) {
-          // If CRS is null, do nothing
-        } else {
-          // Otherwise, if no CRS, default to OGC:CRS84
-          auto crs =
-            TryConvertCoordinateSystem(CoordinateReferenceSystem("OGC:CRS84"),
-                                       CoordinateReferenceSystemType::PROJJSON);
-          if (crs) {
-            column.projjson = crs->GetDefinition();
-          }
-        }
-
-        // TODO: Parse the bounding box, other metadata that might be useful.
-        // (Only encoding and geometry types are required to be present)
-      }
-
-      // Return the result
-      return result;
-    }
+  JSONTreeParser parser;
+  JSONParseError error;
+  const auto* root = parser.Parse(geo->value.data(), geo->value.size(), error);
+  if (!root) {
+    return nullptr;
   }
-  return nullptr;
+  if (root->type != JSONValueType::OBJECT) {
+    ThrowInvalid("metadata is not an object");
+  }
+  const auto* version = StringMember(*root, "version");
+  if (!version) {
+    ThrowInvalid("metadata does not have a version");
+  }
+  constexpr int kLastVersion = 2;
+  const auto number = version->GetString();
+  int major = 0;
+  if (!absl::SimpleAtoi(number.substr(0, number.find('.')), &major) ||
+      major > kLastVersion) {
+    ThrowInvalid("version ", number, " is not supported");
+  }
+  const auto* columns = Member(*root, "columns");
+  if (!columns || columns->type != JSONValueType::OBJECT) {
+    ThrowInvalid("metadata does not have a columns object");
+  }
+  auto result = std::make_unique<GeoParquetFileMetadata>();
+  result->_columns.reserve(columns->size);
+  for (const auto& key : columns->Keys()) {
+    const auto name = key.GetString();
+    result->_columns.insert_or_assign(name, ReadColumn(name, *(&key + 1)));
+  }
+  return result;
 }
 
-static void ConvertCRS(GeoParquetColumnMetadata& column,
-                       const std::string& column_name,
-                       const CoordinateReferenceSystem& crs,
-                       GeoParquetVersion version) {
-  // This is the default in GeoParquet
-  if (absl::EqualsIgnoreCase("OGC:CRS84", crs.GetIdentifier())) {
-    // Dont write the default
-    return;
-  }
+bool GeoParquetFileMetadata::IsConversionEnabled(const ClientContext& context) {
+  bool enabled = false;
+  sdb::ConnectionContext::Get(context).TryGetCurrentSetting(
+    "enable_geoparquet_conversion", enabled);
+  return enabled;
+}
 
-  if (crs.GetType() == CoordinateReferenceSystemType::PROJJSON) {
-    // If already PROJJSON, just write it directly
-    column.projjson = crs.GetDefinition();
-    return;
-  }
+const GeoParquetColumn* GeoParquetFileMetadata::Find(
+  std::string_view name) const {
+  return irs::FindIn(_columns, name);
+}
 
-  const auto lookup =
-    TryConvertCoordinateSystem(crs, CoordinateReferenceSystemType::PROJJSON);
-
-  if (lookup) {
-    // Successfully converted to PROJJSON
-    column.projjson = lookup->GetDefinition();
-    return;
-  }
-
-  if (version != GeoParquetVersion::V2) {
+void GeoParquetMetadataWriter::AddColumn(const std::string& name,
+                                         const LogicalType& type) {
+  const auto* crs = GeoType::GetCRS(type);
+  const auto text = [&] -> std::optional<std::string> {
+    if (!crs) {
+      return std::nullopt;
+    }
+    if (absl::EqualsIgnoreCase(CoordinateReferenceSystem::kDefaultInFiles,
+                               crs->GetIdentifier())) {
+      return std::string{};
+    }
+    const auto projjson = crs->ToProjJson();
+    return projjson ? std::optional{projjson->GetDefinition()} : std::nullopt;
+  }();
+  if (crs && !text) {
+    if (_version == GeoParquetVersion::V2) {
+      return;
+    }
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("Cannot write GeoParquet V1 metadata for column '", column_name,
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Cannot write GeoParquet V1 metadata for column '", name,
               "': GeoParquet V1 only supports PROJJSON CRS definitions"));
   }
-
-  // Fall back to writing the original CRS definition
-  column.projjson = crs.GetDefinition();
+  const auto position = _columns.size();
+  auto& column = _columns.try_emplace(name).first->second;
+  column.position = position;
+  column.model = ModelOf(type);
+  column.crs = text;
+  column.stats.SetEmpty();
 }
 
-void GeoParquetFileMetadata::AddGeoParquetStats(const std::string& column_name,
-                                                const LogicalType& type,
-                                                const GeometryStatsData& stats,
-                                                GeoParquetVersion version) {
-  // Lock the metadata
-  absl::MutexLock glock(write_lock);
+void GeoParquetMetadataWriter::AddStats(std::string_view name,
+                                        const GeometryStatsData& stats) {
+  const absl::MutexLock guard{_lock};
+  if (auto* column = irs::FindIn(_columns, name)) {
+    column->stats.Merge(stats, column->model);
+  }
+}
 
-  const auto [it, is_new] = geometry_columns.try_emplace(column_name);
-  auto& column = it->second;
-  if (is_new) {
-    // Attempt to convert the CRS to PROJJSON
-    if (GeoType::HasCRS(type)) {
-      ConvertCRS(column, column_name, GeoType::GetCRS(type), version);
+std::string GeoParquetMetadataWriter::Write() const {
+  const absl::MutexLock guard{_lock};
+  std::vector<const decltype(_columns)::value_type*> described;
+  described.reserve(_columns.size());
+  for (const auto& column : _columns) {
+    const auto& types = column.second.stats.types;
+    if (_version == GeoParquetVersion::V2 ||
+        !(types.Has(VertexType::XYM) || types.Has(VertexType::XYZM))) {
+      described.push_back(&column);
     }
-    column.insertion_index = geometry_columns.size() - 1;
   }
-
-  // Merge the stats
-  column.stats.Merge(stats);
-}
-
-bool GeoParquetFileMetadata::MetadataEntry(ParquetWriter& parquet_writer,
-                                           duckdb_parquet::KeyValue& kv) {
-  // GeoParquet does not support M or ZM coordinates. So remove any columns that
-  // have them.
-  absl::erase_if(geometry_columns, [](const auto& column) {
-    return column.second.stats.extent.HasM();
+  if (described.empty()) {
+    return {};
+  }
+  absl::c_sort(described, [](const auto* left, const auto* right) {
+    return left->second.position < right->second.position;
   });
-  // No columns remaining, nothing to write
-  if (geometry_columns.empty()) {
-    return false;
-  }
-
-  const auto primary =
-    absl::c_min_element(geometry_columns, [](const auto& lhs, const auto& rhs) {
-      return lhs.second.insertion_index < rhs.second.insertion_index;
-    });
 
   JSONStringWriter writer;
   writer.StartObject();
-
-  // Add the version
-  switch (version) {
-    case GeoParquetVersion::V1:
-    case GeoParquetVersion::BOTH:
-      writer.Key("version");
-      writer.String("1.0.0");
-      break;
-    case GeoParquetVersion::V2:
-      writer.Key("version");
-      writer.String("2.0.0");
-      break;
-    case GeoParquetVersion::NONE:
-    default:
-      // Should never happen, we should not be writing anything
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG("GeoParquetVersion::NONE should not write metadata"));
-  }
-
-  // Add the primary column
+  writer.Key("version");
+  writer.String(_version == GeoParquetVersion::V2 ? "2.0.0" : "1.0.0");
   writer.Key("primary_column");
-  writer.String(primary->first);
-
-  // Add the columns
+  writer.String(described.front()->first);
   writer.Key("columns");
   writer.StartObject();
-
-  JSONTreeParser crs_parser;
-  JSONParseError crs_error;
-  for (const auto& [name, column] : geometry_columns) {
+  for (const auto* entry : described) {
+    const auto& [name, column] = *entry;
     writer.Key(name);
     writer.StartObject();
     writer.Key("encoding");
     writer.String("WKB");
     writer.Key("geometry_types");
     writer.StartArray();
-
-    for (auto& type_name : column.stats.types.ToString(false)) {
-      writer.String(type_name);
+    for (const auto& type : column.stats.types.ToString(false)) {
+      writer.String(type);
     }
     writer.EndArray();
-
-    const auto& bbox = column.stats.extent;
-
-    if (bbox.HasXY()) {
+    if (column.model == GeometryModel::SPHERE) {
+      writer.Key("edges");
+      writer.String("spherical");
+    }
+    if (const auto& box = column.stats.extent; box.HasXY()) {
+      const bool has_z = box.HasZ();
+      const bool has_m = has_z && box.HasM();
+      const auto corner = [&](double x, double y, double z, double m) {
+        writer.Double(x);
+        writer.Double(y);
+        if (has_z) {
+          writer.Double(z);
+        }
+        if (has_m) {
+          writer.Double(m);
+        }
+      };
       writer.Key("bbox");
       writer.StartArray();
-
-      if (!bbox.HasZ()) {
-        writer.Double(bbox.x_min);
-        writer.Double(bbox.y_min);
-        writer.Double(bbox.x_max);
-        writer.Double(bbox.y_max);
-      } else {
-        writer.Double(bbox.x_min);
-        writer.Double(bbox.y_min);
-        writer.Double(bbox.z_min);
-        writer.Double(bbox.x_max);
-        writer.Double(bbox.y_max);
-        writer.Double(bbox.z_max);
-      }
+      corner(box.x_min, box.y_min, box.z_min, box.m_min);
+      corner(box.x_max, box.y_max, box.z_max, box.m_max);
       writer.EndArray();
     }
-
-    // If the CRS is present, add it
-    if (!column.projjson.empty()) {
-      const auto crs_root = crs_parser.Parse(column.projjson.c_str(),
-                                             column.projjson.size(), crs_error);
-      if (crs_root) {
-        writer.Key("crs");
-        writer.Value(*crs_root);
-      } else {
-        // Failed to parse the CRS JSON. If this is geoparquet v2, we support
-        // other CRS formats
-        if (version != GeoParquetVersion::V2) {
-          // Skip adding the CRS
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-            ERR_MSG("Failed to parse CRS PROJJSON for column '", name, "'"));
-        }
-      }
+    if (!column.crs) {
+      writer.Key("crs");
+      writer.Null();
+    } else if (!column.crs->empty()) {
+      writer.Key("crs");
+      writer.Raw(*column.crs);
     }
     writer.EndObject();
   }
   writer.EndObject();
   writer.EndObject();
-
-  // Create a string from the JSON
-  kv.__set_key("geo");
-  kv.__set_value(parquet_writer.KeepString(writer.ToString()));
-  return true;
-}
-
-bool GeoParquetFileMetadata::IsGeoParquetConversionEnabled(
-  const ClientContext& context) {
-  bool geoparquet_enabled = false;
-  sdb::ConnectionContext::Get(context).TryGetCurrentSetting(
-    "enable_geoparquet_conversion", geoparquet_enabled);
-  return geoparquet_enabled;
-}
-
-optional_ptr<const GeoParquetColumnMetadata>
-GeoParquetFileMetadata::GetColumnMeta(std::string_view column_name) const {
-  return irs::FindIn(geometry_columns, column_name);
+  return writer.ToString();
 }
 
 std::unique_ptr<ColumnReader> GeometryColumnReader::Create(
-  const ParquetReader& reader, const ParquetColumnSchema& schema,
-  ClientContext& context) {
-  D_ASSERT(schema.type.id() == LogicalTypeId::GEOMETRY);
-  D_ASSERT(schema.children.size() == 1 &&
-           schema.children[0].type.id() == LogicalTypeId::BLOB);
-
-  // Make a string reader for the underlying WKB data
-  auto string_reader =
-    std::make_unique<StringColumnReader>(reader, schema.children[0]);
-
-  // Wrap the string reader in a geometry reader
-  auto args = std::vector<std::unique_ptr<Expression>>();
-  std::unique_ptr<Expression> ref =
-    std::make_unique<BoundReferenceExpression>(LogicalTypeId::BLOB, 0);
-  args.push_back(std::move(ref));
-
-  // TODO: Pass the actual target type here so we get the CRS information too
-  auto func = StGeomfromwkbFun::GetFunction();
-  func.SetName("ST_GeomFromWKB");
-  auto read_expr = func.Bind(context, std::move(args));
-  auto type_expr = BoundCastExpression::AddCastToType(
-    context, std::move(read_expr), schema.type);
-  std::vector<std::unique_ptr<ColumnReader>> expression_children;
-  expression_children.push_back(std::move(string_reader));
+  ClientContext& context, const ParquetColumnSchema& schema,
+  std::unique_ptr<ColumnReader> stored) {
+  const auto& type = schema.children[0].type;
+  auto cast =
+    schema.encoding == GeometryType::INVALID
+      ? DefaultCasts::StoredBlobToGeoCast()
+      : BoundCastInfo{StoredShapesCast::Cast,
+                      std::make_unique<StoredShapesCast>(GeometryShape{
+                        schema.encoding, irs::geo::LayoutOf(type).vertex})};
+  auto expression = BoundCastExpression::Create(
+    std::make_unique<BoundReferenceExpression>(type, 0), schema.type,
+    std::move(cast));
+  std::vector<std::unique_ptr<ColumnReader>> children;
+  children.push_back(std::move(stored));
   return std::make_unique<ExpressionColumnReader>(
-    context, std::move(expression_children), std::move(type_expr), schema);
+    context, std::move(children), std::move(expression), schema);
 }
 
 }  // namespace duckdb

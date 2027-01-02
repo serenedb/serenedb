@@ -17,87 +17,86 @@ SELECT ST_AsText(ST_LineSubstring(path, 0.125, 0.875)) AS midair,
 FROM chain;
 ----
 midair	landing
-LINESTRING (1 0, 2 0, 3 0, 4 0, 5 0, 6 0, 7 0)	POINT (8 0)
+LINESTRING(1 0,2 0,3 0,4 0,5 0,6 0,7 0)	POINT(8 0)
 
 statement error
 SELECT ST_LineInterpolatePoint(ST_Point(3, 4), 0.5);
 ----
-db error: ERROR: ST_LineInterpolatePoint: input is not a LINESTRING
+db error: ERROR: ST_LineInterpolatePoint takes a LineString, not a Point
 
 
 statement error
 SELECT ST_LineInterpolatePoints(ST_Point(3, 4), 0.5, true);
 ----
-db error: ERROR: ST_LineInterpolatePoints: input is not a LINESTRING
+db error: ERROR: ST_LineInterpolatePoints takes a LineString, not a Point
 
 
 statement error
 SELECT ST_LineSubstring(ST_Point(3, 4), 0.25, 0.75);
 ----
-db error: ERROR: ST_LineSubstring: input is not a LINESTRING
+db error: ERROR: ST_LineSubstring takes a LineString or MultiLineString, not a Point
 
 
 statement error
 SELECT ST_LineLocatePoint(ST_Point(3, 4), ST_Point(3, 4));
 ----
-db error: ERROR: ST_LineLocatePoint: input is not a LINESTRING
+db error: ERROR: ST_LineLocatePoint takes a LineString, not a Point
 
 
-statement error
-SELECT ST_LineLocatePoint('LINESTRING EMPTY'::GEOMETRY, ST_Point(3, 4));
+query
+SELECT ST_LineLocatePoint('LINESTRING EMPTY'::GEOMETRY, ST_Point(3, 4)) AS fraction;
 ----
-db error: ERROR: ST_LineLocatePoint: input LINESTRING is empty
+fraction
+NULL
 
 
 statement error
 SELECT ST_LineLocatePoint('LINESTRING (0 0, 6 8)'::GEOMETRY, 'LINESTRING EMPTY'::GEOMETRY);
 ----
-db error: ERROR: ST_LineLocatePoint: input point is not a POINT
+db error: ERROR: ST_LineLocatePoint takes a Point, not a LineString
 
 
-statement error
-SELECT ST_LineLocatePoint('LINESTRING (0 0, 6 8)'::GEOMETRY, 'POINT EMPTY'::GEOMETRY);
+query
+SELECT ST_LineLocatePoint('LINESTRING (0 0, 6 8)'::GEOMETRY, 'POINT EMPTY'::GEOMETRY) AS fraction;
 ----
-db error: ERROR: ST_LineLocatePoint: input point is empty
+fraction
+NULL
 
 
 statement error
 SELECT ST_InterpolatePoint(ST_Point(3, 4), ST_Point(3, 4));
 ----
-db error: ERROR: ST_InterpolatePoint: input is not a LINESTRING
+db error: ERROR: ST_InterpolatePoint takes a LineString, not a Point
 
 
 statement error
 SELECT ST_InterpolatePoint('LINESTRING M (0 0 0, 6 8 644)'::GEOMETRY, 'LINESTRING (0 0, 6 8)'::GEOMETRY);
 ----
-db error: ERROR: ST_InterpolatePoint: input is not a POINT
+db error: ERROR: ST_InterpolatePoint takes a Point, not a LineString
 
 
 statement error
 SELECT ST_InterpolatePoint('LINESTRING (0 0, 6 8)'::GEOMETRY, ST_Point(3, 4));
 ----
-db error: ERROR: ST_InterpolatePoint: input LINESTRING must have M values
+db error: ERROR: ST_InterpolatePoint: the geometry has no M
 
 
-statement error
-SELECT ST_InterpolatePoint('LINESTRING M EMPTY'::GEOMETRY, ST_Point(3, 4));
+query
+SELECT ST_InterpolatePoint('LINESTRING M EMPTY'::GEOMETRY, ST_Point(3, 4)) AS tick;
 ----
-db error: ERROR: ST_InterpolatePoint: input LINESTRING must not be empty
+tick
+NULL
 
 
-statement error
-SELECT ST_InterpolatePoint('LINESTRING M (0 0 0, 6 8 644)'::GEOMETRY, 'POINT EMPTY'::GEOMETRY);
+query
+SELECT ST_InterpolatePoint('LINESTRING M (0 0 0, 6 8 644)'::GEOMETRY, 'POINT EMPTY'::GEOMETRY) AS tick;
 ----
-db error: ERROR: ST_InterpolatePoint: input POINT must not be empty
+tick
+NULL
 
 
-statement error
-SELECT ST_Distance_Sphere(ST_Point(3, 4), 'LINESTRING (0 0, 6 8)'::GEOMETRY);
+query
+SELECT round(ST_DistanceSphere(ST_Point(3, 4), 'LINESTRING (0 0, 6 8)'::GEOMETRY)) AS to_line, ST_DistanceSphere(ST_Point(3, 4), 'POINT EMPTY'::GEOMETRY) AS nowhere;
 ----
-db error: ERROR: ST_Distance_Sphere only accepts POINT geometries
-
-
-statement error
-SELECT ST_Distance_Sphere(ST_Point(3, 4), 'POINT EMPTY'::GEOMETRY);
-----
-db error: ERROR: ST_Distance_Sphere does not accept empty geometries
+to_line	nowhere
+1669	NULL

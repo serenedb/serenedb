@@ -1,18 +1,8 @@
-show-column-names false
-control comparemode duckdb
-
-onlyif duckdb
-statement ok
-LOAD spatial
-
-# belem box (lat, lon)
-# -1.475781,-48.516655,-1.403706,-48.433228
-# 'POLYGON((-1.475781 -48.516655, -1.475781 -48.433228, -1.403706 -48.433228, -1.403706 -48.516655, -1.475781 -48.516655))'
-
 statement ok
 CREATE TABLE polys (cw GEOMETRY, ccw GEOMETRY);
 
-# Store two polygons, one clockwise, one counter-clockwise, both in EPSG:4326 with lat/lon coordinate axis order
+
+# A box around Belem as two polygons, one clockwise, one counter-clockwise, both with the latitude first
 statement ok
 INSERT INTO polys SELECT * FROM (
 	SELECT
@@ -20,8 +10,10 @@ INSERT INTO polys SELECT * FROM (
 		ST_Reverse(cw) as ccw
 );
 
-# Use the spheroid area calculation
+
+# A geography has the longitude first
 query
-SELECT ST_Area_Spheroid(cw), ST_Area_Spheroid(ccw) FROM polys;
+SELECT round(ST_Area(ST_FlipCoordinates(cw)::GEOGRAPHY)::numeric, 2) AS cw, round(ST_Area(ST_FlipCoordinates(ccw)::GEOGRAPHY)::numeric, 2) AS ccw FROM polys;
 ----
-73991730	73991730
+cw	ccw
+73991730.58	73991730.58

@@ -71,8 +71,8 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
 
   template<typename Dist>
   void RunFiltered(Dist& dist, detail::TableFilter* table,
-                   detail::TableFilter* columns,
-                   HnswSearchScratch& scratch) const;
+                   detail::TableFilter* columns, HnswSearchScratch& scratch,
+                   HnswColumnFilter column_filter) const;
 
   struct PreparedDistance {
     std::shared_ptr<const PanoramaQuery> panorama;

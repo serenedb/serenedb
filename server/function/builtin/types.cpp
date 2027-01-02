@@ -24,6 +24,7 @@
 #include <absl/strings/ascii.h>
 
 #include <iterator>
+#include <magic_enum/magic_enum.hpp>
 #include <utility>
 #include <vector>
 
@@ -39,7 +40,6 @@
 #include "server/catalog/types/logical.hpp"
 #include "server/catalog/types/mapping.hpp"
 #include "server/function/builtin/loader.hpp"
-#include "server/function/spatial/coordinate_systems.hpp"
 #include "server/function/type_constructor.hpp"
 #include "server/session/settings/settings.hpp"
 
@@ -283,17 +283,45 @@ void AddUnion(TypeConstructorSet& constructors) {
     }});
 }
 
-LogicalType BindGeometry(BindLogicalTypeInput& input) {
+[[noreturn]] void ThrowInvalidShape(const BindLogicalTypeInput& input,
+                                    std::string_view text) {
+  ThrowInvalidModifier(input.GetLocation(0),
+                       "Invalid geometry type modifier: ", text);
+}
+
+template<LogicalTypeId ID>
+LogicalType BindShape(BindLogicalTypeInput& input) {
   const auto& text = StringValue::Get(input.modifiers[0].GetValue());
-  if (const auto crs = TryIdentifyCoordinateSystem(text)) {
-    return LogicalType::GEOMETRY(crs->GetDefinition());
+  const auto shape = GeoType::ParseShape(text);
+  if (!shape) {
+    ThrowInvalidShape(input, text);
+  }
+  const auto srid = IntegerOf(input, 1);
+  if (const auto flaw = GeoType::FlawOfSrid(srid); !flaw.empty()) {
+    ThrowInvalidModifier(input.GetLocation(1), flaw);
+  }
+  return GeoType::WithShape(GeoType::WithSrid(ID, srid), shape);
+}
+
+template<LogicalTypeId ID>
+LogicalType BindGeo(BindLogicalTypeInput& input) {
+  const auto& text = StringValue::Get(input.modifiers[0].GetValue());
+  if (const auto shape = GeoType::ParseShape(text)) {
+    return GeoType::WithShape(ID, shape);
+  }
+  if (absl::c_all_of(text, absl::ascii_isalpha)) {
+    ThrowInvalidShape(input, text);
+  }
+  if (const auto crs = CoordinateReferenceSystem::Identify(text)) {
+    return GeoType::WithCRS(ID, *crs);
   }
   if (input.context && Settings::Get<IgnoreUnknownCrsSetting>(*input.context)) {
-    return LogicalType::GEOMETRY();
+    return ID;
   }
   ThrowInvalidModifier(
     input.GetLocation(0), "Encountered unrecognized coordinate system '", text,
-    "' when trying to create GEOMETRY type\n"
+    "' when trying to create ", magic_enum::enum_name(ID),
+    " type\n"
     "The coordinate system definition may be incomplete or invalid. Your "
     "options are as follows:\n"
     "* Provide a full coordinate system definition in e.g. \"PROJJSON\" or "
@@ -303,10 +331,14 @@ LogicalType BindGeometry(BindLogicalTypeInput& input) {
     "go away");
 }
 
-void AddGeometry(TypeConstructorSet& constructors) {
+template<LogicalTypeId ID>
+void AddGeo(TypeConstructorSet& constructors) {
   constructors.AddFunction(TypeConstructor::Identity(constructors.name));
   constructors.AddFunction(
-    TypeConstructor{Modifier("crs", LogicalType::VARCHAR), BindGeometry});
+    TypeConstructor{Modifier("crs", LogicalType::VARCHAR), BindGeo<ID>});
+  auto shape = Modifier("type", LogicalType::VARCHAR);
+  shape.AddParameter("srid", LogicalType::BIGINT);
+  constructors.AddFunction(TypeConstructor{std::move(shape), BindShape<ID>});
 }
 
 struct NamedType {
@@ -353,7 +385,10 @@ class DefaultTypes final {
       {pg::kVoid, "void", pg::VOID()},
       {pg::kVariant, "variant", LogicalType::VARIANT()},
       {pg::kUnion, "union", LogicalTypeId::UNION, AddUnion},
-      {pg::kGeometry, "geometry", LogicalType::GEOMETRY(), AddGeometry},
+      {pg::kGeometry, "geometry", LogicalType::GEOMETRY(),
+       AddGeo<LogicalTypeId::GEOMETRY>},
+      {pg::kGeography, "geography", LogicalType::GEOGRAPHY(),
+       AddGeo<LogicalTypeId::GEOGRAPHY>},
       {pg::kSdbHugeint, "hugeint", LogicalType::HUGEINT},
       {pg::kSdbUhugeint, "uhugeint", LogicalType::UHUGEINT},
       {pg::kSdbTinyint, "tinyint", LogicalType::TINYINT},

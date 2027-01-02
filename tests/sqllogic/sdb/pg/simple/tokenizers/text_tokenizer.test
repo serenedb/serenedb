@@ -1706,248 +1706,27 @@ ump
 x\\377
 
 
-# GEOPOINT TEMPLATE
-
-# --- Error: half-set (longitude without latitude) ---
-# latitude / longitude must be both set or both empty -- empty is the
-# array-mode default; half-set is ambiguous and rejected at CREATE time.
-
-statement error 'latitude' and 'longitude' must be both set or both left empty
-CREATE TEXT SEARCH DICTIONARY t_gp_err1 AS
-    encode_geopoint(longitude := 'lng')
-
-
-# --- Error: half-set (latitude without longitude) ---
-
-statement error 'latitude' and 'longitude' must be both set or both left empty
-CREATE TEXT SEARCH DICTIONARY t_gp_err2 AS
-    encode_geopoint('lat')
-
-
-# --- Error: invalid integer for max_cells ---
-
-statement error
-CREATE TEXT SEARCH DICTIONARY t_gp_err3 AS
-    encode_geopoint('lat', 'lng', max_cells := 'many')
-----
-db error: ERROR: invalid value for encode_geopoint() parameter "max_cells": "many"
-
-
-# --- Error: invalid boolean for optimize_for_space ---
-
-statement error
-CREATE TEXT SEARCH DICTIONARY t_gp_err4 AS
-    encode_geopoint('lat', 'lng', optimize_for_space := 'perhaps')
-----
-db error: ERROR: invalid value for encode_geopoint() parameter "optimize_for_space": "perhaps"
-
-
-# --- Error: option not applicable to geopoint ---
-
-statement error
-CREATE TEXT SEARCH DICTIONARY t_gp_err5 AS
-    encode_geopoint('lat', 'lng', locale := 'en_US.UTF-8')
-----
-db error: ERROR: encode_geopoint(): unknown option "locale"
-HINT: known names: latitude, longitude, max_cells, min_level, max_level, level_mod, optimize_for_space
-
-
-# --- Error: geo analyzers do not support index features ---
-
-statement error Unsupported index features are specified
-CREATE TEXT SEARCH DICTIONARY t_gp_err6 AS
-    encode_geopoint('lat', 'lng')
-    WITH (frequency)
-
-
-# --- Valid: geopoint with minimal options (default S2 parameters) ---
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY geopoint_basic AS
-    encode_geopoint('lat', 'lng')
-
-
-# --- Valid: geopoint with explicit S2 options ---
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY geopoint_custom AS
-    encode_geopoint('lat', 'lng', max_cells := 10, min_level := 2, max_level := 15)
-
-
-# --- Valid: geopoint with slash-separated nested path ---
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY geopoint_nested AS
-    encode_geopoint('location/lat', 'location/lng')
-
-
-# --- ts_lexize: geopoint with defaults produces 20 S2 tokens for a single point ---
-# Point at (lat=0, lng=0): one S2 cell per level from min_level=4 to max_level=23 -> 20 tokens.
-
-query
-SELECT count(*) FROM unnest(ts_lexize('geopoint_basic', '{"lat":0,"lng":0}')) AS t;
-----
-count
-20
-
-
-# --- ts_lexize: geopoint_custom produces 14 tokens (min_level=2, max_level=15) ---
-
-query
-SELECT count(*) FROM unnest(ts_lexize('geopoint_custom', '{"lat":0,"lng":0}')) AS t;
-----
-count
-14
-
-
-# --- ts_lexize: geopoint with nested path ---
-
-query
-SELECT count(*) FROM unnest(ts_lexize('geopoint_nested', '{"location":{"lat":0,"lng":0}}')) AS t;
-----
-count
-20
-
-
-# GEOJSON TEMPLATE
-
-# --- Error: invalid type value ---
-
-statement error
-CREATE TEXT SEARCH DICTIONARY t_gj_err1 AS
-    encode_geojson(type := 'invalid')
-----
-db error: ERROR: invalid value in "type" parameter
-HINT: GeoJson shape type: shape, centroid, point
-
-
-# --- Error: invalid coding value ---
-
-statement error
-CREATE TEXT SEARCH DICTIONARY t_gj_err2 AS
-    encode_geojson(coding := 'binary')
-----
-db error: ERROR: invalid value in "coding" parameter
-HINT: Encoding format: source, s2point, s2latlngf64, s2latlngu32
-
-
-# --- Error: vpack coding is not exposed via SQL ---
-
-statement error
-CREATE TEXT SEARCH DICTIONARY t_gj_err_vpack AS
-    encode_geojson(coding := 'vpack')
-----
-db error: ERROR: invalid value in "coding" parameter
-HINT: Encoding format: source, s2point, s2latlngf64, s2latlngu32
-
-
-# --- Error: option not applicable to geojson ---
-
-statement error
-CREATE TEXT SEARCH DICTIONARY t_gj_err3 AS
-    encode_geojson(locale := 'en_US.UTF-8')
-----
-db error: ERROR: encode_geojson(): unknown option "locale"
-HINT: known names: type, coding, max_cells, min_level, max_level, level_mod, optimize_for_space
-
-
-# --- Error: geo analyzers do not support index features ---
-
-statement error Unsupported index features are specified
-CREATE TEXT SEARCH DICTIONARY t_gj_err4 AS
-    encode_geojson()
-    WITH (frequency)
-
-
-# --- Valid: geojson with defaults (type=shape, coding=source) ---
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY geojson_basic AS
-    encode_geojson()
-
-
-# --- Valid: geojson with point type and lossless S2 coding ---
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY geojson_point AS
-    encode_geojson(type := 'point', coding := 's2point')
-
-
-# --- Valid: geojson with centroid, s2latlngf64 coding, custom S2 options ---
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY geojson_centroid AS
-    encode_geojson(type := 'centroid', coding := 's2latlngf64', max_cells := 5, min_level := 2, max_level := 10, level_mod := 2, optimize_for_space := true)
-
-
-# --- ts_lexize: geojson with defaults produces 20 tokens for a GeoJSON Point ---
-
-query
-SELECT count(*) FROM unnest(ts_lexize('geojson_basic', '{"type":"Point","coordinates":[0,0]}')) AS t;
-----
-count
-20
-
-
-# --- ts_lexize: geojson_centroid with level_mod=2 produces 5 tokens ---
-# Levels: 10, 8, 6, 4, 2 -> 5 cells.
-
-query
-SELECT count(*) FROM unnest(ts_lexize('geojson_centroid', '{"type":"Point","coordinates":[0,0]}')) AS t;
-----
-count
-5
-
-
-# Stored geo dictionaries as stages
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY copy_geopoint AS
-    geopoint_custom
-
-
-# --- copy_geopoint takes geopoint_custom's settings (min_level=2, max_level=15 -> 14 tokens) ---
-
-query
-SELECT count(*) FROM unnest(ts_lexize('copy_geopoint', '{"lat":0,"lng":0}')) AS t;
-----
-count
-14
-
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY copy_geojson AS
-    geojson_basic
-
-
-query
-SELECT count(*) FROM unnest(ts_lexize('copy_geojson', '{"type":"Point","coordinates":[0,0]}')) AS t;
-----
-count
-20
-
-
 # --- the source's settings are copied when the new dictionary is created ---
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY geopoint_source AS
-    encode_geopoint('x', 'y', max_cells := 10, min_level := 2, max_level := 15)
+CREATE TEXT SEARCH DICTIONARY ngram_source AS
+    generate_ngrams(2, 2, start_marker := '^')
 
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY copy_geopoint_snapshot AS
-    geopoint_source
+CREATE TEXT SEARCH DICTIONARY copy_ngram_snapshot AS
+    ngram_source
 
 
 statement ok
-DROP TEXT SEARCH DICTIONARY geopoint_source
+DROP TEXT SEARCH DICTIONARY ngram_source
 
 
 query
-SELECT count(*) FROM unnest(ts_lexize('copy_geopoint_snapshot', '{"x":0,"y":0}')) AS t;
+SELECT ts_lexize('copy_ngram_snapshot', 'abc') AS grams;
 ----
-count
-14
+grams
+{^ab,bc}
 
 
 # HELP
@@ -2046,26 +1825,6 @@ expand_path(delimiter := '/', replacement := '', reverse := false, skip := 0)
 
 [<analyzer>, <analyzer>, ...]
   union: every branch analyzes the same input, the tokens are merged
-
-encode_geopoint(latitude := [], longitude := [], max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)
-  as a function: encode_geopoint(value, latitude := [], longitude := [], max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)
-  latitude            Path to the latitude field, slash-separated ('lat', 'loc/lat') or a list of segments (['loc', 'lat']); empty (the default) treats the indexed JSON value as a [lat, lng] array directly. latitude and longitude must both be set or both left empty.
-  longitude           Path to the longitude field, slash-separated ('lng', 'loc/lng') or a list of segments; see latitude for empty-default semantics.
-  max_cells           Maximum number of S2 cells
-  min_level           Minimum S2 cell level (0-30)
-  max_level           Maximum S2 cell level (0-30), ~1m precision at level 23
-  level_mod           S2 level modifier (1, 2, or 3)
-  optimize_for_space  Optimize S2 index for space rather than speed
-
-encode_geojson(type := 'shape', coding := 'source', max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)
-  as a function: encode_geojson(value, type := 'shape', coding := 'source', max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)
-  type                GeoJson shape type: shape, centroid, point
-  coding              Encoding format: source, s2point, s2latlngf64, s2latlngu32
-  max_cells           Maximum number of S2 cells
-  min_level           Minimum S2 cell level (0-30)
-  max_level           Maximum S2 cell level (0-30), ~1m precision at level 23
-  level_mod           S2 level modifier (1, 2, or 3)
-  optimize_for_space  Optimize S2 index for space rather than speed
 
 keyword()
 

@@ -1,0 +1,262 @@
+# What the functions refuse, as PostGIS does. It takes some of these: a precision
+# or an option it doesn't know, a cut-off polyline, points without a place.
+
+statement error db error: ERROR: ST_AsSVG: a collection in a collection is not supported
+SELECT ST_AsSVG('GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(POINT(1 2)))'::geometry);
+
+
+statement error db error: ERROR: ST_AsLatLonText: the format has no degrees \(D\)
+SELECT ST_AsLatLonText('POINT(1 2)'::geometry, 'M');
+
+
+statement error db error: ERROR: ST_AsLatLonText: the format has seconds \(S\) but no minutes \(M\)
+SELECT ST_AsLatLonText('POINT(1 2)'::geometry, 'D S');
+
+
+statement error db error: ERROR: ST_AsLatLonText: the format has a unit twice
+SELECT ST_AsLatLonText('POINT(1 2)'::geometry, 'D D');
+
+
+statement error db error: ERROR: ST_AsLatLonText takes a Point, not a LineString
+SELECT ST_AsLatLonText('LINESTRING(1 2, 3 4)'::geometry);
+
+
+statement error db error: ERROR: ST_AsLatLonText: the point is empty
+SELECT ST_AsLatLonText('POINT EMPTY'::geometry);
+
+
+statement error db error: ERROR: The precision of a polyline is between 0 and 15
+SELECT ST_AsEncodedPolyline('SRID=4326;LINESTRING(1 2, 3 4)'::geometry, 16);
+
+
+statement error db error: ERROR: ST_AsEncodedPolyline takes only longitudes and latitudes \(SRID 4326\)
+SELECT ST_AsEncodedPolyline('SRID=3857;LINESTRING(1 2, 3 4)'::geometry);
+
+
+statement error db error: ERROR: ST_AsEncodedPolyline takes only lines and multipoints
+SELECT ST_AsEncodedPolyline('SRID=4326;POLYGON((0 0, 1 0, 1 1, 0 0))'::geometry);
+
+
+statement error db error: ERROR: ST_LineFromEncodedPolyline: the polyline is broken at offset 6
+SELECT ST_LineFromEncodedPolyline('_p~iF~');
+
+
+statement error db error: ERROR: ST_AsGeobuf can't write the coordinate inf
+SELECT ST_AsGeobuf(q) FROM (SELECT ST_Point('Infinity', 1) AS geom) q;
+
+
+statement error db error: ERROR: Input geometries must be points or lines
+SELECT ST_MakeLine('POINT(1 2)'::geometry, 'POLYGON((0 0, 1 0, 1 1, 0 0))'::geometry);
+
+
+statement error db error: ERROR: ST_LineFromMultiPoint takes a MultiPoint, not a LineString
+SELECT ST_LineFromMultiPoint('LINESTRING(0 0, 1 1)'::geometry);
+
+
+statement error db error: ERROR: ST_Angle takes points or two lines
+SELECT ST_Angle('LINESTRING(0 0, 1 1)'::geometry, 'POINT(1 1)'::geometry);
+
+
+statement error db error: ERROR: Distance must not be greater than 2\.00151e\+07
+SELECT ST_Project('POINT(1 2)'::geography, 100000000000, 0);
+
+
+statement error db error: ERROR: Invalid ordinate 'q': expected one of x, y, z, m
+SELECT ST_SwapOrdinates('POINT(1 2)'::geometry, 'xq');
+
+
+statement error db error: ERROR: ST_SwapOrdinates takes the names of two ordinates
+SELECT ST_SwapOrdinates('POINT(1 2)'::geometry, 'xyz');
+
+
+statement error db error: ERROR: ST_AddPoint takes a Point, not a LineString
+SELECT ST_AddPoint('LINESTRING(0 0, 1 1)'::geometry, 'LINESTRING(0 0, 1 1)'::geometry);
+
+
+statement error db error: ERROR: ST_AddPoint takes a LineString, not a Polygon
+SELECT ST_AddPoint('POLYGON((0 0, 1 0, 1 1, 0 0))'::geometry, 'POINT(0 0)'::geometry);
+
+
+statement error db error: ERROR: ST_Segmentize: the maximum length is too small
+SELECT ST_Segmentize('LINESTRING(0 0, 1e10 0)'::geometry, 1e-9);
+
+
+statement error db error: ERROR: ST_Scroll: the line has no such point
+SELECT ST_Scroll('LINESTRING(0 0, 1 0, 1 1, 0 0)'::geometry, 'POINT(5 5)'::geometry);
+
+
+statement error db error: ERROR: ST_AddMeasure takes a LineString or MultiLineString, not a Point
+SELECT ST_AddMeasure('POINT(1 2)'::geometry, 1, 2);
+
+
+statement error db error: ERROR: ST_LocateAlong takes only points and lines
+SELECT ST_LocateAlong('POLYGON M ((0 0 1, 1 0 2, 1 1 3, 0 0 1))'::geometry, 2);
+
+
+statement error db error: ERROR: ST_InterpolatePoint takes a LineString, not a Point
+SELECT ST_InterpolatePoint('POINT M (1 2 3)'::geometry, 'POINT(1 2)'::geometry);
+
+
+statement error db error: ERROR: ST_LineInterpolatePoint takes a LineString, not a Point
+SELECT ST_LineInterpolatePoint('POINT(1 2)'::geometry, 0.5);
+
+
+statement error db error: ERROR: ST_LineLocatePoint takes a LineString, not a Point
+SELECT ST_LineLocatePoint('POINT(1 2)'::geometry, 'POINT(1 2)'::geometry);
+
+
+statement error db error: ERROR: ST_LineSubstring takes a LineString or MultiLineString, not a Point
+SELECT ST_LineSubstring('POINT(1 2)'::geometry, 0, 1);
+
+
+statement error db error: ERROR: ST_LineExtend takes a LineString, not a Point
+SELECT ST_LineExtend('POINT(1 2)'::geometry, 1);
+
+
+statement error db error: ERROR: ST_Buffer: side is both, left or right, not "up"
+SELECT ST_Buffer('LINESTRING(0 0, 1 0)'::geometry, 1, 'side=up');
+
+
+statement error db error: ERROR: ST_Buffer: join is round, mitre or bevel, not "up"
+SELECT ST_Buffer('LINESTRING(0 0, 1 0)'::geometry, 1, 'join=up');
+
+
+statement error db error: ERROR: ST_Buffer: mitre_limit is a number, not "wide"
+SELECT ST_Buffer('LINESTRING(0 0, 1 0)'::geometry, 1, 'mitre_limit=wide');
+
+
+statement error db error: ERROR: ST_OffsetCurve takes only shapes with finite coordinates
+SELECT ST_OffsetCurve('LINESTRING(0 0, Infinity 0)'::geometry, 1);
+
+
+statement error db error: ERROR: ST_TileEnvelope: the margin must be at least -0\.5
+SELECT ST_TileEnvelope(1, 0, 0, margin := -0.6);
+
+
+statement error db error: ERROR: ST_TileEnvelope: the bounds have no area
+SELECT ST_TileEnvelope(1, 0, 0, 'LINESTRING(0 0, 1 0)'::geometry);
+
+
+statement error
+SELECT ST_MakeValid('POLYGON((0 0, 1 0, 1 1, 0 0))'::geometry, 'method=magic');
+----
+db error: ERROR: ST_MakeValid: method is linework or structure, not "magic"
+
+
+statement error db error: ERROR: ST_MakeValid has no option "nothing"
+SELECT ST_MakeValid('POLYGON((0 0, 1 0, 1 1, 0 0))'::geometry, 'nothing=1');
+
+
+statement error
+SELECT ST_MakeValid('POLYGON((0 0, 1 0, 1 1, 0 0))'::geometry, 'method=structure keepcollapsed=maybe');
+----
+db error: ERROR: ST_MakeValid: keepcollapsed is true or false, not "maybe"
+
+
+statement error db error: ERROR: ST_Split cannot split by a collection
+SELECT ST_Split('LINESTRING(0 0, 1 1)'::geometry, 'GEOMETRYCOLLECTION(LINESTRING(0 1, 1 0))'::geometry);
+
+
+statement error db error: ERROR: ST_Relate takes a boundary node rule from 1 to 4, not 5
+SELECT ST_Relate('POINT(1 2)'::geometry, 'POINT(1 2)'::geometry, 5);
+
+
+statement error db error: ERROR: Invalid intersection matrix "T\*": expected 9 of the characters 012TF\*
+SELECT ST_Relate('POINT(1 2)'::geometry, 'POINT(1 2)'::geometry, 'T*');
+
+
+statement error db error: ERROR: "<>" can't be the prefix of an XML element
+SELECT ST_AsGML(3, 'POINT(1 2)'::geometry, 5, 0, '<>');
+
+
+statement error db error: ERROR: Geometries with different dimensions cannot be collected
+SELECT ST_Collect('POINT(1 2)'::geometry, 'POINT Z (1 2 3)'::geometry);
+
+
+statement error db error: ERROR: Geometries with different dimensions cannot be collected
+SELECT ST_Collect(ARRAY['POINT(1 2)'::geometry, 'POINT Z (1 2 3)'::geometry]);
+
+
+statement error db error: ERROR: Only lon/lat coordinate systems are supported in geography
+SELECT ST_GeogFromText('SRID=3857;POINT(1 2)');
+
+
+statement error db error: ERROR: ST_Buffer takes at most a quarter of the way around the globe, 10007 km
+SELECT ST_Buffer('POINT(0 0)'::geography, 30000000);
+
+
+statement error db error: ERROR: ST_Intersection needs one of two geographies to lie on one half of the globe
+SELECT ST_Intersection('MULTIPOINT(0 0, 90 0, 180 0, -90 0, 0 90, 0 -90)'::geography, 'MULTIPOINT(0 0, 90 0, 180 0, -90 0, 0 90, 0 -90)'::geography);
+
+
+statement error
+SELECT ST_ClusterDBSCAN('POINT(1 2)'::geometry, -1, 2) OVER ();
+----
+db error: ERROR: Tolerance cannot be less than zero
+
+
+statement error db error: ERROR: ST_LineInterpolatePoints: the fraction is too small
+SELECT ST_LineInterpolatePoints('LINESTRING(0 0, 1 0)'::geometry, 1e-300);
+
+
+statement error db error: ERROR: ST_LineInterpolatePoints: the fraction is too small
+SELECT ST_LineInterpolatePoints('LINESTRING(0 0, 1 0)'::geography, 1e-9);
+
+
+statement error db error: ERROR: ST_LocateBetween can't offset an area
+SELECT ST_LocateBetween('POLYGON M ((0 0 1, 4 0 2, 4 4 3, 0 0 1))'::geometry, 1, 2, 1);
+
+
+# Where PostGIS fails: polygons without an area, and points without a weight.
+query
+SELECT ST_AsText(ST_TriangulatePolygon('POLYGON((0 0, 1 1, 2 2, 0 0))'::geometry)) AS triangles, ST_AsText(ST_ConcaveHull('POLYGON((0 0, 1 1, 2 2, 0 0))'::geometry, 0.5)) AS hull, ST_AsText(ST_GeometricMedian('MULTIPOINT M(0 0 0, 1 0 0)'::geometry)) AS median, ST_AsText(ST_MakeValid('MULTIPOINT(1 1, NaN 2)'::geometry)) AS points;
+----
+triangles	hull	median	points
+GEOMETRYCOLLECTION EMPTY	POLYGON((0 0,1 1,2 2,0 0))	POINT EMPTY	MULTIPOINT((1 1))
+
+
+# Rings without an inside, where PostGIS fails or returns what it can't read again.
+query
+SELECT ST_AsText(ST_UnaryUnion('POLYGON((1 1, 1 1, 1 1, 1 1))'::geometry)) AS united, ST_AsText(ST_Segmentize('POLYGON((1 1, 1 1, 1 1, 1 1))'::geometry, 1)) AS segmentized, ST_AsText(ST_CoverageUnion(ARRAY['POLYGON((1 1, 1 1, 1 1, 1 1))'::geometry, 'POLYGON((0 0, 1 0, 1 1, 0 0))'])) AS coverage, ST_AsText(ST_SimplifyPolygonHull('POLYGON((0 0, 9 0, 9 9, 0 9, 0 0), (1 1, 2 2, 1 1, 1 1))'::geometry, 0.5)) AS hull, (SELECT ST_AsText(ST_CoverageSimplify('POLYGON((0 0, 9 0, 9 9, 0 9, 0 0), (1 1, 1 1, 1 1, 1 1))'::geometry, 1) OVER ())) AS simplified;
+----
+united	segmentized	coverage	hull	simplified
+POLYGON EMPTY	POLYGON((1 1,1 1,1 1,1 1))	POLYGON((0 0,1 1,1 0,0 0))	POLYGON((0 0,0 9,9 9,9 0,0 0))	POLYGON((0 0,9 0,9 9,0 9,0 0))
+
+
+statement error ST_AsEncodedPolyline can't write the coordinate nan
+SELECT ST_AsEncodedPolyline('SRID=4326;LINESTRING(0 0, NaN NaN, 1 1)'::geometry);
+
+
+query
+SELECT ST_AsEncodedPolyline('SRID=4326;MULTIPOINT(EMPTY, 1 1)'::geometry) AS without_the_empty;
+----
+without_the_empty
+_ibE_ibE
+
+
+# More cells or points than anyone has room for.
+statement error
+SELECT ST_SquareGrid(1e-9, 'POLYGON((0 0, 1000 0, 1000 1000, 0 0))'::geometry);
+----
+db error: ERROR: ST_SquareGrid: cells of size 1e-09 are too small for these bounds
+
+
+
+statement error
+SELECT ST_HexagonGrid(1e-9, 'POLYGON((0 0, 1000 0, 1000 1000, 0 0))'::geometry);
+----
+db error: ERROR: ST_HexagonGrid: cells of size 1e-09 are too small for these bounds
+
+
+
+statement error
+SELECT ST_SquareGrid(0.001, 'POINT(1e10 1e10)'::geometry);
+----
+db error: ERROR: ST_SquareGrid: cells of size 0.001 are too small for these bounds
+
+
+
+statement error
+SELECT ST_GeneratePoints('POLYGON((0 0, 1 0, 1 1, 0 0))'::geometry, 100000001);
+----
+db error: ERROR: ST_GeneratePoints makes at most 100000000 points

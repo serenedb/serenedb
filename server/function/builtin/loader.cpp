@@ -108,11 +108,12 @@ D& BuiltinFunctions::Merge(Set functions, std::string_view alias_of) {
   }
   for (auto& function : functions.functions) {
     definition->required |= function->required_capability;
-    if (function->name != name || function->alias_of != alias_of) {
+    const auto alias = alias_of.empty() ? function->alias_of : alias_of;
+    if (function->name != name || function->alias_of != alias) {
       auto renamed =
         std::make_shared<std::remove_cvref_t<decltype(*function)>>(*function);
       renamed->name = name;
-      renamed->alias_of = alias_of;
+      renamed->alias_of = alias;
       function = std::move(renamed);
     }
   }
@@ -191,6 +192,7 @@ catalog::BuiltinMacroDefinition& BuiltinFunctions::AddMacro(
   const bool is_scalar = macro.query.empty();
   definition->type = is_scalar ? Type::ScalarMacro : Type::TableMacro;
   definition->body = std::string{is_scalar ? macro.expression : macro.query};
+  definition->returns_record = macro.returns_record;
   definition->parameters.reserve(macro.parameters.size());
   for (const auto& parameter : macro.parameters) {
     auto& added = definition->parameters.emplace_back();
@@ -332,7 +334,6 @@ void RegisterDefaultFunctions(BuiltinFunctions& builtins) {
   RegisterPragmaFunctions(builtins);
   RegisterSystemFunctions(builtins);
   RegisterDefaultMacros(builtins);
-  RegisterCoordinateSystems(builtins);
   builtins.AddCollation("nocase", LowerFun::GetFunction(), true);
   builtins.AddCollation("noaccent", StripAccentsFun::GetFunction(), true);
   builtins.AddCollation("nfc", NFCNormalizeFun::GetFunction());

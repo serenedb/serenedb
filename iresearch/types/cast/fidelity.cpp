@@ -260,8 +260,15 @@ CastFidelity GetCastFidelity(const LogicalType& source_type,
       return target == LogicalTypeId::UUID ? CastFidelity::Value
                                            : CastFidelity::Nothing;
     case LogicalTypeId::GEOMETRY:
-      return target == LogicalTypeId::GEOMETRY ? CastFidelity::Value
-                                               : CastFidelity::Nothing;
+    case LogicalTypeId::GEOGRAPHY: {
+      if (target != LogicalTypeId::GEOMETRY && target != source_type.id()) {
+        return CastFidelity::Nothing;
+      }
+      const auto shape = GeoType::GetShape(target_type);
+      return shape && GeoType::GetShape(source_type) != shape
+               ? CastFidelity::ValueOrError
+               : CastFidelity::Value;
+    }
     case LogicalTypeId::LIST:
     case LogicalTypeId::ARRAY:
     case LogicalTypeId::MAP:

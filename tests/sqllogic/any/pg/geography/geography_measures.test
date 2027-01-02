@@ -1,0 +1,132 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE TABLE gm_shapes (id INTEGER, shape GEOGRAPHY);
+
+
+statement ok
+INSERT INTO gm_shapes VALUES
+  (1, 'POINT(13.4 52.5)'), (2, 'LINESTRING(-73.7789 40.6397, 4.765 52.3)'), (3, 'LINESTRING(0 0, 0 90)'), (4, 'LINESTRING(0 0, 180 0)'), (5, 'LINESTRING(179 0, -179 0)'),
+  (6, 'POLYGON((-48.516655 -1.475781, -48.433228 -1.475781, -48.433228 -1.403706, -48.516655 -1.403706, -48.516655 -1.475781))'), (7, 'POLYGON((-48.516655 -1.475781, -48.516655 -1.403706, -48.433228 -1.403706, -48.433228 -1.475781, -48.516655 -1.475781))'),
+  (8, 'POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (2 2, 2 4, 4 4, 4 2, 2 2))'), (9, 'POLYGON((0 80, 90 80, 180 80, -90 80, 0 80))'), (10, 'POLYGON((170 -10, -170 -10, -170 10, 170 10, 170 -10))'),
+  (11, 'MULTIPOLYGON(((0 0, 1 0, 1 1, 0 0)), ((5 5, 6 5, 6 6, 5 5)))'), (12, 'POLYGON EMPTY'), (13, 'GEOMETRYCOLLECTION(LINESTRING(0 0, 1 0), POLYGON((0 0, 1 0, 1 1, 0 0)))'), (14, NULL);
+
+
+# Metres on the WGS 84 ellipsoid, and on a sphere of its mean radius
+query
+SELECT id, round(ST_Length(shape)::numeric, 3)::float8 AS length, round(ST_Length(shape, false)::numeric, 3)::float8 AS on_sphere, round(ST_Perimeter(shape)::numeric, 3)::float8 AS perimeter FROM gm_shapes ORDER BY id;
+----
+id	length	on_sphere	perimeter
+1	0	0	0
+2	5863754.894	5847944.909	0
+3	10001965.729	10007557.176	0
+4	20003931.459	20015114.352	0
+5	222638.982	222390.159	0
+6	0	0	34507.657
+7	0	0	34507.657
+8	0	0	5308170.302
+9	0	0	6301599.964
+10	0	0	8808314.462
+11	0	0	756825.545
+12	0	0	0
+13	111319.491	111195.08	378793.448
+14	NULL	NULL	NULL
+
+
+query
+SELECT id, round((ST_Area(shape) / 1e6)::numeric, 2)::float8 AS square_km FROM gm_shapes WHERE id NOT IN (4, 13) ORDER BY id;
+----
+id	square_km
+1	0
+2	0
+3	0
+5	0
+6	73.99
+7	73.99
+8	1178704.02
+9	2507270.03
+10	4948480.47
+11	12287
+12	0
+14	NULL
+
+
+# Without the ellipsoid, PostGIS takes the sphere of the mean radius, which is 0.22% too small for every area.
+# SereneDB takes the sphere with the surface of the ellipsoid and the latitudes of equal area.
+onlyif postgres
+query
+SELECT id, round((ST_Area(shape, false) / 1e6)::numeric, 2)::float8 AS on_sphere FROM gm_shapes WHERE id NOT IN (4, 13) ORDER BY id;
+----
+id	on_sphere
+1	0
+2	0
+3	0
+5	0
+6	73.83
+7	73.83
+8	1176070.85
+9	2501668.9
+10	4937425.77
+11	12259.55
+12	0
+14	NULL
+
+
+skipif postgres
+query
+SELECT id, round((ST_Area(shape, false) / 1e6)::numeric, 2)::float8 AS on_sphere FROM gm_shapes WHERE id NOT IN (4, 13) ORDER BY id;
+----
+id	on_sphere
+1	0
+2	0
+3	0
+5	0
+6	73.99
+7	73.99
+8	1178684.23
+9	2507439.46
+10	4948157.7
+11	12286.99
+12	0
+14	NULL
+
+
+# The edges bend towards the pole, so a wide box is larger than it looks on a map
+query
+SELECT ST_Area('POLYGON((0 60, 60 60, 60 61, 0 61, 0 60))'::geography) > 6 * ST_Area('POLYGON((0 60, 10 60, 10 61, 0 61, 0 60))'::geography) AS bends;
+----
+bends
+f
+
+
+query
+SELECT ST_AsText(ST_Centroid('LINESTRING(0 10, 10 10)'::geography), 6) AS of_line, ST_AsText(ST_Centroid('MULTIPOINT(10 10, 20 30)'::geography), 6) AS of_points, ST_AsText(ST_Centroid('MULTIPOINT(179 5, -179 5)'::geography), 6) AS across_the_antimeridian;
+----
+of_line	of_points	across_the_antimeridian
+POINT(5 10.037423)	POINT(14.678297 20.070018)	POINT(180 5.000758)
+
+
+onlyif postgres
+query
+SELECT ST_AsText(ST_Centroid('POINT EMPTY'::geography)) AS of_empty, ST_AsText(ST_Centroid('POLYGON((0 0, 30 0, 30 30, 0 0))'::geography), 4) AS of_polygon;
+----
+of_empty	of_polygon
+GEOMETRYCOLLECTION EMPTY	POINT(19.6289 10.2052)
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_Centroid('POINT EMPTY'::geography)) AS of_empty, ST_AsText(ST_Centroid('POLYGON((0 0, 30 0, 30 30, 0 0))'::geography), 4) AS of_polygon;
+----
+of_empty	of_polygon
+POINT EMPTY	POINT(19.5346 10.2951)
+
+
+query
+SELECT ST_Length('LINESTRING EMPTY'::geography) AS line, round(ST_Length('MULTILINESTRING(EMPTY, (0 0, 1 0))'::geography)::numeric, 6) AS one_of_two, ST_Area('POLYGON EMPTY'::geography) AS area, ST_Length('LINESTRING EMPTY'::geography, false) AS on_a_sphere;
+----
+line	one_of_two	area	on_a_sphere
+0	111319.490793	0	0

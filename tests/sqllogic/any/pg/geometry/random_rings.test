@@ -1,0 +1,137 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# Rings through pseudo-random points, most of which cross themselves: both databases build the same ones.
+statement ok
+CREATE TABLE rr_rings AS
+SELECT n AS id, ST_MakePolygon(ST_AddPoint(line, ST_StartPoint(line))) AS ring
+FROM (
+    SELECT n, ST_MakeLine(ARRAY(
+        SELECT ST_MakePoint(((n * 7919 + k * 104729 + n * k * 1299709) % 10007) % 10, ((n * 6101 + k * 15485863 + n * k * 611953) % 10009) % 10)
+        FROM generate_series(1, 3 + n % 6) AS k
+        ORDER BY k
+    )) AS line
+    FROM generate_series(1::bigint, 4000) AS n
+) AS lines;
+
+
+query
+SELECT ST_IsValid(ring) AS valid, ST_IsValidReason(ring) LIKE '%elf-intersection[%' AS crosses_itself, ST_IsSimple(ST_ExteriorRing(ring)) AS simple, count(*) AS rings FROM rr_rings GROUP BY 1, 2, 3 ORDER BY 1, 2, 3;
+----
+valid	crosses_itself	simple	rings
+f	f	f	25
+f	f	t	1
+f	t	f	2830
+t	f	t	1144
+
+
+query
+SELECT count(*) AS rings, count(*) FILTER (WHERE ST_IsValid(ST_MakeValid(ring))) AS linework, round(sum(ST_Area(ST_MakeValid(ring)))::numeric, 5) AS linework_area, round(sum(ST_Area(ST_MakeValid(ring, 'method=structure')))::numeric, 5) AS structure_area FROM rr_rings;
+----
+rings	linework	linework_area	structure_area
+4000	4000	50378.89429	51364.48525
+
+
+query
+SELECT round(sum(ST_Length(ST_Node(ST_ExteriorRing(ring))))::numeric, 5) AS length, round(sum(ST_Area(ST_ConvexHull(ring)))::numeric, 5) AS hull_area, sum(ST_NPoints(ST_ConvexHull(ring))) AS hull_vertices,
+       round(sum(ST_Area(ST_BuildArea(ST_Node(ST_ExteriorRing(ring)))))::numeric, 5) AS built_area FROM rr_rings WHERE ST_Length(ST_ExteriorRing(ring)) > 0;
+----
+length	hull_area	hull_vertices	built_area
+109184.42736	91225.50000	20234	52305.16168
+
+
+statement ok
+CREATE TABLE rr_shapes AS SELECT id, ST_CollectionExtract(ST_MakeValid(ring), 3) AS shape FROM rr_rings WHERE ST_Area(ST_MakeValid(ring)) > 0;
+
+
+query
+SELECT count(*) AS pairs, round(sum(ST_Area(ST_Intersection(a.shape, b.shape)))::numeric, 5) AS intersection, round(sum(ST_Area(ST_Union(a.shape, b.shape)))::numeric, 5) AS "union",
+       round(sum(ST_Area(ST_Difference(a.shape, b.shape)))::numeric, 5) AS difference, round(sum(ST_Area(ST_SymDifference(a.shape, b.shape)))::numeric, 5) AS sym_difference
+FROM rr_shapes AS a JOIN rr_shapes AS b ON b.id = a.id + 1;
+----
+pairs	intersection	union	difference	sym_difference
+3487	12060.07298	81803.44321	34856.92993	69743.37023
+
+
+query
+SELECT ST_GeometryType(ST_Intersection(a.shape, b.shape)) AS type, count(*) AS results FROM rr_shapes AS a JOIN rr_shapes AS b ON b.id = a.id + 1 GROUP BY 1 ORDER BY 1;
+----
+type	results
+ST_GeometryCollection	700
+ST_LineString	5
+ST_MultiPoint	17
+ST_MultiPolygon	1606
+ST_Point	212
+ST_Polygon	947
+
+
+query
+SELECT count(*) AS pairs, count(*) FILTER (WHERE ST_IsValid(ST_Union(a.shape, b.shape)) AND ST_IsValid(ST_Difference(a.shape, b.shape)) AND ST_IsValid(ST_SymDifference(a.shape, b.shape))) AS valid,
+       count(*) FILTER (WHERE abs(ST_Area(a.shape) + ST_Area(b.shape) - ST_Area(ST_Union(a.shape, b.shape)) - ST_Area(ST_Intersection(a.shape, b.shape))) < 1e-9) AS areas_add_up
+FROM rr_shapes AS a JOIN rr_shapes AS b ON b.id = a.id + 1;
+----
+pairs	valid	areas_add_up
+3487	3487	3487
+
+
+query
+SELECT id / 200 AS part, round(ST_Area(ST_Union(shape))::numeric, 5) AS "union", ST_IsValid(ST_Union(shape)) AS valid FROM rr_shapes GROUP BY 1 ORDER BY 1 LIMIT 5;
+----
+part	union	valid
+0	80.89302	t
+1	79.99357	t
+2	80.31758	t
+3	80.85000	t
+4	80.87418	t
+
+
+query
+SELECT id / 7 AS part, round(ST_Area(ST_Union(shape))::numeric, 5) AS "union", round(ST_Area(ST_Union(ST_Translate(shape, id % 7, 0)))::numeric, 5) AS moved FROM rr_shapes GROUP BY 1 ORDER BY 1 LIMIT 20;
+----
+part	union	moved
+0	53.33676	63.30274
+1	53.99069	63.84676
+2	53.53590	58.21423
+3	53.22212	60.26302
+4	45.87784	54.75625
+5	31.50164	39.72506
+6	38.18158	50.59284
+7	45.57848	51.07639
+8	55.03209	57.50194
+9	55.09081	67.09040
+10	38.87263	42.36637
+11	47.17087	59.81356
+12	51.37164	57.46143
+13	62.41497	76.75489
+14	56.11278	79.71746
+15	44.54818	48.46155
+16	55.32161	65.01237
+17	48.22759	51.54912
+18	36.34402	46.52050
+19	52.47207	59.83897
+
+
+query
+SELECT count(*) FILTER (WHERE ST_IsValid(ST_Buffer(shape, 0.5))) AS valid, round(sum(ST_Area(ST_Buffer(shape, 0.5, 'join=mitre')))::numeric, 4) AS mitre, round(sum(ST_Area(ST_Buffer(shape, 0.5, 'join=bevel')))::numeric, 4) AS bevel,
+       round(sum(ST_Area(ST_Buffer(shape, -0.25)))::numeric, 4) AS smaller FROM rr_shapes;
+----
+valid	mitre	bevel	smaller
+3737	112029.5124	99402.9954	29655.7859
+
+
+query
+SELECT count(*) FILTER (WHERE ST_Intersects(a.shape, b.shape)) AS intersects, count(*) FILTER (WHERE ST_Touches(a.shape, b.shape)) AS touches, count(*) FILTER (WHERE ST_Overlaps(a.shape, b.shape)) AS overlaps, count(*) FILTER (WHERE ST_Contains(a.shape, b.shape)) AS contains,
+       count(*) FILTER (WHERE ST_Covers(a.shape, ST_PointOnSurface(a.shape))) AS point_inside, round(sum(ST_Distance(a.shape, ST_Translate(b.shape, 9, 3)))::numeric, 5) AS distance FROM rr_shapes AS a JOIN rr_shapes AS b ON b.id = a.id + 1;
+----
+intersects	touches	overlaps	contains	point_inside	distance
+3305	234	3061	3	3487	12509.28920
+
+
+statement ok
+DROP TABLE rr_shapes;
+
+
+statement ok
+DROP TABLE rr_rings;

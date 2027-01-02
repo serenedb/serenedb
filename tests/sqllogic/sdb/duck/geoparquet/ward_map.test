@@ -26,7 +26,7 @@ SELECT contains(decode(value), '"primary_column":"ward"') AS main_ward,
 FROM parquet_kv_metadata('${__TEST_DIR__}/vision.parquet') WHERE key = 'geo';
 ----
 main_ward	measured	elevated
-t	f	t
+f	t	t
 
 query
 SELECT tick, ST_AsText(hook) AS hook, ST_AsText(ward) AS ward,
@@ -35,16 +35,16 @@ FROM read_parquet('${__TEST_DIR__}/vision.parquet')
 WHERE tick IN (322, 2048, 4096) ORDER BY tick;
 ----
 tick	hook	ward	camp	range	height
-322	POINT M (3 4 322)	POINT (3 4)	16	5	8
-2048	POINT M (3 4 322)	POINT (0 0)	16	5	8
+322	POINT M (3 4 322)	POINT(3 4)	16	5	8
+2048	POINT M (3 4 322)	POINT(0 0)	16	5	8
 4096	POINT M (3 4 322)	NULL	16	5	8
 
-query
+statement error
 SELECT count(*) AS too_close FROM read_parquet('${__TEST_DIR__}/vision.parquet')
 WHERE ST_DWithin(ward, ST_Point(0, 0), -1);
 ----
-too_close
-0
+db error: ERROR: Tolerance cannot be less than zero
+
 
 query
 SELECT count(*) AS vanished FROM read_parquet('${__TEST_DIR__}/vision.parquet')

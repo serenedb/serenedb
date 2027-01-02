@@ -43,7 +43,7 @@ class HitBatcher {
  public:
   HitBatcher(std::span<const ColumnstoreProjection> projections,
              irs::field_id pk_field_id, bool track_scores, bool missing_scores,
-             bool prefetch);
+             bool prefetch, bool collects);
 
   HitBatcher(const HitBatcher&) = delete;
   HitBatcher& operator=(const HitBatcher&) = delete;
@@ -58,7 +58,8 @@ class HitBatcher {
   void BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
                     duckdb::ClientContext* context,
                     ColFilterStateCache* states = nullptr,
-                    std::span<const ColFilterSpec> filters = {});
+                    std::span<const ColFilterSpec> filters = {},
+                    bool is_measured = false);
 
   void CollectBlocks(const irs::SegmentReader& columns, uint64_t first,
                      uint64_t last, std::vector<duckdb::FileRange>& out) const;
@@ -79,9 +80,13 @@ class HitBatcher {
 
   void Finalize();
 
-  // The segment's bound `.col` filter chain (empty when none): the streaming
-  // loop consults its zonemap skip before staging windows.
-  ColFilterChain& Filters() noexcept { return _filters; }
+  uint64_t DeadUntil(uint64_t row) {
+    uint64_t dead = 0;
+    for (auto* chain : {&_before, &_filters}) {
+      dead = chain->Empty() ? dead : std::max(dead, chain->DeadUntil(row));
+    }
+    return dead;
+  }
 
   uint32_t Segment() const noexcept { return _seg_idx; }
 
@@ -127,7 +132,11 @@ class HitBatcher {
 
   bool HasFilters() const noexcept { return !_filters.Empty() || _score_state; }
 
+  void CloseWindow();
+  void CloseDense();
   void CloseGroup();
+  duckdb::idx_t FilterHits(duckdb::idx_t hits);
+  void FilterSparse();
   void PrefetchColumns(uint64_t anchor, duckdb::idx_t span);
   void ScatterGroup(uint64_t anchor, duckdb::idx_t span);
   std::pair<uint64_t, duckdb::idx_t> BuildSel(duckdb::idx_t first,
@@ -157,11 +166,15 @@ class HitBatcher {
   const bool _track_scores;
   const bool _missing_scores;
   const bool _prefetch;
+  const bool _collects;
   uint32_t _seg_idx = 0;
+  uint32_t _windows = 0;
+  uint32_t _together = 1;
 
   std::unique_ptr<irs::ReadContext> _ctx;
   const irs::SegmentReader* _col_reader = nullptr;
   std::vector<Column> _columns;
+  std::vector<Column> _filter_columns;
   std::vector<std::array<std::unique_ptr<ColumnReader::VectorScratch>, 2>>
     _scratch;
   std::vector<duckdb::FileRange> _extents;
@@ -178,6 +191,7 @@ class HitBatcher {
   uint8_t _score_idx = 0;
   uint8_t _scratch_idx = 0;
   duckdb::idx_t _len = 0;
+  duckdb::idx_t _window = 0;
   duckdb::idx_t _group = 0;
   duckdb::idx_t _batch = 0;
   uint64_t _group_rg_end = 0;
@@ -195,7 +209,9 @@ class HitBatcher {
   // the segment's active specs. `_score_state` is the (computed) score-column
   // filter, applied on `_scores` before the `.col` pass; its state is owned by
   // the worker's ColFilterStateCache.
+  ColFilterChain _before;
   ColFilterChain _filters;
+  ColFilterSplit _split;
   duckdb::TableFilterState* _score_state = nullptr;
 
   std::shared_ptr<duckdb::SelectionData> _sel_data;

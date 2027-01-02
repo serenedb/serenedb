@@ -129,6 +129,18 @@
       "files": ["resources/licenses/duckdb-spatial/LICENSE"]
     },
     {
+      "name": "EPSG Geodetic Parameter Dataset",
+      "url": "https://epsg.org",
+      "license": "LicenseRef-EPSG-Terms-of-Use",
+      "files": ["resources/licenses/epsg/TERMS"]
+    },
+    {
+      "name": "Esri projection engine definitions",
+      "url": "https://github.com/Esri/projection-engine-db-doc",
+      "license": "Apache-2.0",
+      "files": ["resources/licenses/esri/LICENSE"]
+    },
+    {
       "name": "fast_float",
       "url": "https://github.com/fastfloat/fast_float",
       "license": "Apache-2.0 OR BSL-1.0 OR MIT",
@@ -152,8 +164,8 @@
       "name": "GeographicLib",
       "url": "https://geographiclib.sourceforge.io",
       "license": "MIT",
-      "files": ["third_party/geographiclib-c/LICENSE.txt"],
-      "paths": ["third_party/geographiclib-c"]
+      "files": ["resources/licenses/geographiclib/LICENSE"],
+      "paths": ["iresearch/utils/geo/spheroid.cpp", "iresearch/utils/geo/spheroid.hpp"]
     },
     {
       "name": "GNU C Library",
@@ -200,6 +212,12 @@
       "license": "BSD-2-Clause",
       "files": ["third_party/jemalloc/COPYING"],
       "paths": ["third_party/jemalloc", "third_party/jemalloc-cmake"]
+    },
+    {
+      "name": "JTS Topology Suite",
+      "url": "https://github.com/locationtech/jts",
+      "license": "BSD-3-Clause",
+      "files": ["resources/licenses/jts/LICENSE"]
     },
     {
       "name": "LAPACK",
@@ -270,6 +288,13 @@
       "license": "PostgreSQL",
       "files": ["resources/licenses/postgresql/COPYRIGHT"],
       "paths": ["third_party/postgres-cmake"]
+    },
+    {
+      "name": "PROJ",
+      "url": "https://proj.org",
+      "license": "MIT",
+      "files": ["resources/licenses/proj/LICENSE"],
+      "paths": ["third_party/proj-cmake"]
     },
     {
       "name": "RE2",

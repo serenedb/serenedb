@@ -1,0 +1,73 @@
+control substitution on
+
+# A longitude or latitude is a number, so no geography is made of anything else.
+statement error
+SELECT 'POINT(nan 0)'::GEOGRAPHY;
+----
+db error: ERROR: geography takes only finite coordinates
+
+
+statement error
+SELECT 'LINESTRING(0 0, inf 0)'::GEOMETRY::GEOGRAPHY;
+----
+db error: ERROR: geography takes only finite coordinates
+
+
+statement error
+SELECT ST_GeogFromText('POINT(0 -inf)');
+----
+db error: ERROR: geography takes only finite coordinates
+
+
+statement error
+SELECT ST_GeogFromWKB('\x01020000000300000000000000000000000000000000000000000000000000F87F000000000000000000000000000014400000000000001440');
+----
+db error: ERROR: geography takes only finite coordinates
+
+
+statement ok
+CREATE TABLE places (id INTEGER, longitude DOUBLE, latitude DOUBLE);
+
+
+statement ok
+INSERT INTO places VALUES (1, 13.4, 52.5), (2, 'nan', 52.5), (3, 13.4, 'infinity'), (4, 373.4, 52.5), (5, NULL, 52.5);
+
+
+statement error
+SELECT ST_MakePoint(longitude, latitude)::GEOGRAPHY FROM places;
+----
+db error: ERROR: geography takes only finite coordinates
+
+
+# TRY_CAST leaves out what is no place.
+query
+SELECT id, ST_AsText(TRY_CAST(ST_MakePoint(longitude, latitude) AS GEOGRAPHY)) AS place, ST_AsText(TRY_CAST('POINT(' || longitude || ' ' || latitude || ')' AS GEOGRAPHY)) AS from_text FROM places ORDER BY id;
+----
+id	place	from_text
+1	POINT(13.4 52.5)	POINT(13.4 52.5)
+2	NULL	NULL
+3	NULL	NULL
+4	POINT(13.399999999999977 52.5)	POINT(13.399999999999977 52.5)
+5	NULL	NULL
+
+
+query
+SELECT ST_AsText('POINT EMPTY'::GEOGRAPHY) AS empty_point, ST_AsText('MULTIPOINT(EMPTY, 370 0)'::GEOGRAPHY) AS with_empty, ST_AsText('POINT Z (1 2 nan)'::GEOGRAPHY) AS height;
+----
+empty_point	with_empty	height
+POINT EMPTY	MULTIPOINT(EMPTY,(10 0))	POINT Z (1 2 NaN)
+
+
+# Files of other formats are read by the same rule.
+statement ok
+COPY (SELECT id, 'POINT(' || longitude || ' ' || latitude || ')' AS place FROM places) TO '${__TEST_DIR__}/geography_places.csv' (HEADER false);
+
+
+statement ok
+CREATE TABLE loaded (id INTEGER, place GEOGRAPHY);
+
+
+statement error
+COPY loaded FROM '${__TEST_DIR__}/geography_places.csv' (FORMAT csv);
+----
+db error: ERROR: geography takes only finite coordinates

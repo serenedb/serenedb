@@ -1,0 +1,234 @@
+# EXISTS over shapes is a semi join, NOT EXISTS an anti join.
+
+statement ok
+CREATE TABLE stops AS
+SELECT i AS id, i % 5 AS kind, ST_Point((hash(i) % 3600)::INT / 10.0 - 180, (hash(i + 7) % 1700)::INT / 10.0 - 85) AS geom, i AS number
+FROM generate_series(1, 5000) AS s(i)
+
+
+statement ok
+CREATE TABLE zones AS
+SELECT i AS id, i % 5 AS kind, ST_Buffer(ST_Point((hash(i * 3) % 340)::INT - 170, (hash(i * 5) % 160)::INT - 80), 5) AS geom
+FROM generate_series(1, 200) AS s(i)
+
+
+statement ok
+INSERT INTO stops VALUES (5001, 1, NULL, 5001), (5002, NULL, 'POINT(0 0)', 5002), (5003, 2, 'POINT EMPTY', 5003), (1, 1, 'POINT(0 0)', 5004)
+
+
+statement ok
+INSERT INTO zones VALUES (201, 1, NULL), (202, NULL, 'POLYGON((-1 -1, 1 -1, 1 1, -1 1, -1 -1))'), (203, 2, 'POLYGON EMPTY')
+
+
+statement ok
+CREATE TABLE inside AS SELECT s.number AS stop, s.id AS stop_id, s.kind AS stop_kind, z.id AS zone, z.kind AS zone_kind FROM stops s, zones z WHERE ST_Relate(z.geom, s.geom, 'T*****FF*')
+
+
+query
+EXPLAIN SELECT id FROM stops s WHERE EXISTS (SELECT 1 FROM zones z WHERE ST_Contains(z.geom, s.geom))
+----
+QUERY PLAN
+╭─ PROJECTION ────────────────────────╮
+│ Projections: id                     │
+│ ~5,004 rows                         │
+╰──────────────────┬──────────────────╯
+╭─ SPATIAL_JOIN ───┴──────────────────╮
+│ Join Type: SEMI                     │
+│ Conditions: st_contains(geom, geom) │
+│ ~5,004 rows                         │
+╰──────────────────┬──────────────────╯
+                   ├───────────────────────────────────╮
+╭─ IRESEARCH_SCAN ─┴──────────────────╮  ╭─ IRESEARCH_SCAN ─────────╮
+│ Table: stops                        │  │ Table: zones             │
+│ Projections: geom (x, y), id        │  │ Projections: geom (x, y) │
+│ ~5,004 rows                         │  │ ~203 rows                │
+╰─────────────────────────────────────╯  ╰──────────────────────────╯
+
+
+query
+EXPLAIN SELECT id FROM stops s WHERE NOT EXISTS (SELECT z.id FROM zones z WHERE ST_Contains(z.geom, s.geom) AND z.kind > 2 ORDER BY z.id LIMIT 1) AND id < 1000
+----
+QUERY PLAN
+╭─ PROJECTION ────────────────────────╮
+│ Projections: id                     │
+│ ~1,000 rows                         │
+╰──────────────────┬──────────────────╯
+╭─ SPATIAL_JOIN ───┴──────────────────╮
+│ Join Type: ANTI                     │
+│ Conditions: st_contains(geom, geom) │
+│ ~1,000 rows                         │
+╰──────────────────┬──────────────────╯
+                   ├───────────────────────────────────╮
+╭─ IRESEARCH_SCAN ─┴──────────────────╮  ╭─ IRESEARCH_SCAN ─────────╮
+│ Table: stops                        │  │ Table: zones             │
+│ Projections: geom (x, y), id        │  │ Projections: geom (x, y) │
+│ Column Filter: id < 1000            │  │ Column Filter: kind > 2  │
+│ ~1,000 rows                         │  │ ~40 rows                 │
+╰─────────────────────────────────────╯  ╰──────────────────────────╯
+
+
+query
+SELECT count(*) AS stops, count(*) = (SELECT count(DISTINCT stop) FROM inside) AS right_number, sum(id) = (SELECT sum(stop_id) FROM (SELECT DISTINCT stop, stop_id FROM inside)) AS right_stops
+FROM stops s WHERE EXISTS (SELECT 1 FROM zones z WHERE ST_Contains(z.geom, s.geom))
+----
+stops	right_number	right_stops
+1125	t	t
+
+
+query
+SELECT count(*) AS stops, count(*) = (SELECT count(*) FROM stops) - (SELECT count(DISTINCT stop) FROM inside) AS right_number, count(*) FILTER (WHERE geom IS NULL OR ST_IsEmpty(geom)) AS nowhere
+FROM stops s WHERE NOT EXISTS (SELECT 1 FROM zones z WHERE ST_Contains(z.geom, s.geom))
+----
+stops	right_number	nowhere
+3879	t	2
+
+
+# Conditions on one of the tables, on both of them, and several subqueries.
+
+query
+SELECT count(*) AS same_kind, count(*) = (SELECT count(DISTINCT stop) FROM inside WHERE stop_kind = zone_kind) AS right_number
+FROM stops s WHERE EXISTS (SELECT * FROM zones z WHERE ST_Contains(z.geom, s.geom) AND z.kind = s.kind)
+----
+same_kind	right_number
+237	t
+
+
+query
+SELECT count(*) AS no_same_kind, count(*) = (SELECT count(*) FROM stops) - (SELECT count(DISTINCT stop) FROM inside WHERE stop_kind = zone_kind) AS right_number
+FROM stops s WHERE NOT EXISTS (SELECT * FROM zones z WHERE ST_Contains(z.geom, s.geom) AND z.kind = s.kind)
+----
+no_same_kind	right_number
+4767	t
+
+
+query
+SELECT count(*) AS stops, count(*) = (SELECT count(*) FROM stops) - (SELECT count(DISTINCT stop) FROM inside WHERE stop_kind = 1) AS right_number
+FROM stops s WHERE NOT EXISTS (SELECT * FROM zones z WHERE ST_Contains(z.geom, s.geom) AND s.kind = 1)
+----
+stops	right_number
+4749	t
+
+
+query
+SELECT count(*) AS stops, count(*) = (SELECT count(*) FROM stops) - (SELECT count(DISTINCT stop) FROM inside WHERE zone_kind = 1) AS right_number
+FROM stops s WHERE NOT EXISTS (SELECT * FROM zones z WHERE ST_Contains(z.geom, s.geom) AND z.kind = 1)
+----
+stops	right_number
+4751	t
+
+
+query
+SELECT count(*) AS stops
+FROM stops s
+WHERE EXISTS (SELECT * FROM zones z WHERE ST_Contains(z.geom, s.geom) AND z.kind = 1)
+  AND NOT EXISTS (SELECT * FROM zones z WHERE ST_DWithin(z.geom, s.geom, 1) AND z.kind = 2)
+  AND id % 2 = 0
+----
+stops
+108
+
+
+query
+SELECT count(*) AS stops
+FROM stops s
+WHERE s.number IN (SELECT stop FROM inside WHERE zone_kind = 1)
+  AND s.number NOT IN (SELECT s.number FROM stops s JOIN zones z ON ST_Distance(z.geom, s.geom) <= 1 WHERE z.kind = 2)
+  AND id % 2 = 0
+----
+stops
+108
+
+
+query
+SELECT count(*) AS in_the_first_zone_here, count(*) = (SELECT count(DISTINCT stop) FROM inside) AS right_number
+FROM stops s
+WHERE EXISTS (SELECT * FROM zones z WHERE ST_Contains(z.geom, s.geom) AND NOT EXISTS (SELECT * FROM zones y WHERE y.id < z.id AND ST_Contains(y.geom, s.geom)))
+----
+in_the_first_zone_here	right_number
+1125	t
+
+
+query
+SELECT count(*) AS in_a_zone_apart
+FROM stops s
+WHERE EXISTS (SELECT * FROM zones z WHERE ST_Contains(z.geom, s.geom) AND NOT EXISTS (SELECT * FROM zones y WHERE y.id <> z.id AND ST_Intersects(y.geom, z.geom)))
+----
+in_a_zone_apart
+413
+
+
+query
+SELECT count(DISTINCT stop) AS in_a_zone_apart
+FROM inside
+WHERE zone NOT IN (SELECT z.id FROM zones z JOIN zones y ON y.id <> z.id AND ST_Intersects(y.geom, z.geom))
+----
+in_a_zone_apart
+413
+
+
+# A mark that is a value, a limit of no rows, an offset.
+
+query
+SELECT count(*) FILTER (WHERE EXISTS (SELECT * FROM zones z WHERE ST_Contains(z.geom, s.geom))) AS marked, count(*) FILTER (WHERE kind = 1 OR EXISTS (SELECT * FROM zones z WHERE ST_Contains(z.geom, s.geom))) AS either
+FROM stops s
+----
+marked	either
+1125	1872
+
+
+query
+SELECT (SELECT count(*) FROM stops s WHERE EXISTS (SELECT * FROM zones z WHERE ST_Contains(z.geom, s.geom) LIMIT 0)) AS nothing,
+       (SELECT count(*) FROM stops s WHERE EXISTS (SELECT * FROM zones z WHERE ST_Contains(z.geom, s.geom) OFFSET 1)) AS in_two_zones,
+       (SELECT count(*) FROM (SELECT stop FROM inside GROUP BY stop HAVING count(*) > 1)) AS right_number
+----
+nothing	in_two_zones	right_number
+0	175	175
+
+
+query
+SELECT count(*) AS near FROM stops s WHERE EXISTS (SELECT * FROM zones z WHERE ST_DWithin(z.geom::GEOGRAPHY, s.geom::GEOGRAPHY, 100000))
+----
+near
+1637
+
+
+query
+SELECT count(DISTINCT s.number) AS near FROM stops s JOIN zones z ON ST_DWithin(z.geom::GEOGRAPHY, s.geom::GEOGRAPHY, 100000)
+----
+near
+1637
+
+
+# A mark that another subquery compares.
+
+statement ok
+CREATE TABLE wanted AS SELECT * FROM (VALUES (0, true), (1, false), (2, true), (2, false)) AS t (kind, is_inside)
+
+
+query
+SELECT kind, count(*) AS stops FROM stops s WHERE EXISTS (SELECT 1 FROM zones z WHERE ST_Contains(z.geom, s.geom)) IN (SELECT w.is_inside FROM wanted w WHERE w.kind = s.kind) GROUP BY kind ORDER BY kind
+----
+kind	stops
+0	217
+1	747
+2	1001
+
+
+query
+SELECT kind, count(*) AS stops FROM stops s LEFT JOIN (SELECT DISTINCT stop FROM inside) i ON i.stop = s.number WHERE (kind = 0 AND stop IS NOT NULL) OR (kind = 1 AND stop IS NULL) OR kind = 2 GROUP BY kind ORDER BY kind
+----
+kind	stops
+0	217
+1	747
+2	1001
+
+
+statement ok
+DELETE FROM stops s WHERE EXISTS (SELECT 1 FROM zones z WHERE ST_Contains(z.geom, s.geom))
+
+
+query
+SELECT count(*) AS left_inside FROM stops s JOIN zones z ON ST_Contains(z.geom, s.geom)
+----
+left_inside
+0

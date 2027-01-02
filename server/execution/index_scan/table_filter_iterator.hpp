@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <array>
 #include <limits>
 #include <memory>
@@ -37,10 +39,12 @@
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/bitset/doubtful.hpp"
 #include "iresearch/search/bitset/lazy.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/plan/table_filter.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/vector/cache.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -101,6 +105,7 @@ struct ColFilterSpec {
   // Bare IS [NOT] NULL: evaluated on the validity child alone where the block
   // codec keeps validity separate (see ColumnReader::GatherFilter).
   irs::NullCheckKind null_check = irs::NullCheckKind::None;
+  duckdb::GeometryAxes axes;
   // Opaque per-row predicate: no statistics, evaluated on the gathered
   // survivors only (the children-backed path of FilterWindow).
   bool row_gather = false;
@@ -116,6 +121,9 @@ struct ColFilterSpec {
   std::span<const std::shared_ptr<const Filter>> row_leaves;
   const duckdb::BaseStatistics* stats = nullptr;
   const irs::ScanFilter* split = nullptr;
+  const Filter* source = nullptr;
+  std::span<const DoubtfulDocs> doubtful;
+  detail::SegmentFolds* folds = nullptr;
 };
 
 enum class NullVerdict : uint8_t {
@@ -161,6 +169,14 @@ class ColFilterStateCache {
   std::vector<Entry> _entries;
 };
 
+struct ColFilterSplit {
+  bool Of(std::span<const ColFilterSpec> specs, duckdb::ClientContext& context,
+          ColFilterStateCache& states);
+
+  std::vector<ColFilterSpec> cheap;
+  std::vector<ColFilterSpec> checks;
+};
+
 // One segment's bound `.col` filters plus the per-block filter chain shared
 // by the filter engines (HitBatcher::EmitFiltered, FullScanner::Scan):
 // cached zonemap verdict ->
@@ -197,14 +213,16 @@ class ColFilterChain {
     irs::NullCheckKind null_check = irs::NullCheckKind::None;
     bool list_like = false;
     bool nested = false;
+    bool shapes = false;
+    bool gathers = false;
     // A row-gather column may end before the segment does: a row past its
     // end holds no value and fails the filter.
     bool row_gather = false;
     duckdb::FilterPropagateResult verdict =
       duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    // Per-block zonemap verdict, computed once per block: windows ascend, so
+    // Per-zone zonemap verdict, computed once per zone: windows ascend, so
     // the cache is re-filled exactly when the anchor leaves `checked`.
-    irs::BlockWindow checked{};
+    irs::ColumnReader::Zone checked;
     // Owned by the worker's ColFilterStateCache, reused across segments.
     duckdb::TableFilterState* state = nullptr;
     irs::ColumnReader::ScanState scan;
@@ -223,6 +241,14 @@ class ColFilterChain {
     std::unique_ptr<duckdb::BaseStatistics> field_stats;
     duckdb::SelectionVector gathered;
     duckdb::idx_t gathered_count = 0;
+    const Filter* source = nullptr;
+    std::span<const DoubtfulDocs> found;
+    detail::SegmentFolds* folds = nullptr;
+    std::optional<detail::DoubtfulRows> doubtful;
+    std::vector<doc_id_t> failed_ahead;
+    uint64_t ahead_from = 0;
+    uint64_t ahead_to = 0;
+    duckdb::idx_t ahead_count = 0;
   };
 
   bool Empty() const noexcept { return _cols.empty() && _rows.empty(); }
@@ -296,6 +322,16 @@ class ColFilterChain {
 
   detail::PointRead PointReads() const noexcept { return _point_reads; }
 
+  uint64_t CertainRows() const noexcept { return _certain_rows; }
+
+  bool PicksRows() const noexcept { return Empty() || _picks_rows; }
+  bool ReadsFields() const noexcept {
+    return absl::c_any_of(
+      _cols, [](const Col& c) { return static_cast<bool>(c.extract); });
+  }
+  duckdb::idx_t PickRows(irs::doc_id_t* docs, irs::score_t* scores,
+                         duckdb::idx_t n);
+
   bool AdmitRow(uint64_t row);
 
   // The same over a set whose bit zero stands for document `base`; returns how
@@ -309,6 +345,7 @@ class ColFilterChain {
   // counted and cleared in one pass.
   duckdb::idx_t CountMask(irs::doc_id_t base, uint64_t* mask,
                           duckdb::idx_t words);
+  duckdb::idx_t CountWaiting();
 
   // The computed-score filter over a window. Unlike the run form it compacts
   // nothing -- a window's scores are indexed by offset, so the bit is the only
@@ -337,6 +374,9 @@ class ColFilterChain {
                                irs::score_t* scores_out);
 
  private:
+  static constexpr duckdb::idx_t kVectorWords = STANDARD_VECTOR_SIZE / 64;
+  static constexpr duckdb::idx_t kMostWindows = 16;
+
   duckdb::ClientContext* _context = nullptr;
   ColFilterStateCache* _states = nullptr;
   const irs::SegmentReader* _col_reader = nullptr;
@@ -360,7 +400,44 @@ class ColFilterChain {
     std::vector<irs::ColumnReader::ScanState> scans;
     std::vector<std::unique_ptr<irs::ColumnReader::PointReader>> points;
     std::vector<ColFilterLeaf> leaves;
+    irs::ScanColumn column;
   };
+
+  static void CheckZone(Col& f, uint64_t row);
+  irs::ColumnReader::PointReader& PointsOf(Col& f);
+
+  duckdb::idx_t RowsToPick(const irs::doc_id_t* docs,
+                           duckdb::idx_t n) const noexcept;
+  bool PicksWindow(duckdb::idx_t rows, duckdb::idx_t words) const noexcept;
+  duckdb::idx_t CountLater(uint32_t base, const uint64_t* mask,
+                           duckdb::idx_t words);
+  duckdb::idx_t NarrowMask(uint32_t base, const uint64_t* in,
+                           duckdb::idx_t words, uint64_t* out);
+  duckdb::idx_t FilterRowsAt(Row& row, std::span<const irs::doc_id_t> docs);
+
+  template<typename CountRows>
+  const uint64_t* DoubtfulAmong(Col& f, irs::doc_id_t begin, irs::doc_id_t end,
+                                CountRows&& rows_to_check);
+  const uint64_t* DoubtfulWords(irs::doc_id_t base, const uint64_t* mask,
+                                duckdb::idx_t words);
+  template<bool Gathered, typename RowAt, typename Check>
+  duckdb::idx_t CheckDoubtful(const uint64_t* doubtful, duckdb::idx_t count,
+                              const RowAt& row_at, Check&& check);
+  bool IsCheckedAhead(Col& f, const uint64_t* doubtful, uint64_t anchor,
+                      duckdb::idx_t span, const duckdb::SelectionVector& sel,
+                      duckdb::idx_t survivors);
+  duckdb::idx_t DropFailedAhead(const Col& f, uint64_t anchor,
+                                duckdb::idx_t span,
+                                const duckdb::SelectionVector& sel,
+                                duckdb::idx_t survivors);
+  duckdb::Vector& ValuesToCheck(Col& f, uint64_t anchor, duckdb::idx_t span,
+                                const duckdb::SelectionVector& rows,
+                                duckdb::idx_t count);
+  duckdb::idx_t ApplyToDoubtful(Col& f, const uint64_t* doubtful,
+                                uint64_t anchor, duckdb::idx_t span,
+                                duckdb::SelectionVector& sel,
+                                duckdb::idx_t survivors,
+                                duckdb::DataChunk* output);
 
   void OrderFilters();
   duckdb::idx_t Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
@@ -373,7 +450,6 @@ class ColFilterChain {
   duckdb::idx_t FilterRows(uint64_t anchor, duckdb::idx_t span,
                            duckdb::SelectionVector& sel,
                            duckdb::idx_t survivors);
-  bool AdmitRows(uint64_t row);
   detail::PointRead ClassifyPointReads() const noexcept;
 
   const ExtractPath _whole;
@@ -381,7 +457,15 @@ class ColFilterChain {
   std::vector<Col> _cols;
   std::vector<Row> _rows;
   duckdb::FilterExecutor* _dense = nullptr;
+  irs::doc_id_t _docs_count = 0;
   detail::PointRead _point_reads = detail::PointRead::None;
+  bool _picks_rows = false;
+  uint64_t _certain_rows = 0;
+  ScratchVector<doc_id_t> _waiting;
+  duckdb::idx_t _waiting_count = 0;
+  duckdb::SelectionVector _doubtful{STANDARD_VECTOR_SIZE};
+  duckdb::SelectionVector _checked{STANDARD_VECTOR_SIZE};
+  duckdb::idx_t _point_density = ColumnReader::kPointDensity;
   duckdb::SelectionVector _row_sel{STANDARD_VECTOR_SIZE};
   // FilterDocs' block-run selection. FilterSelection repoints `_sel` to a
   // buffer sized to the entering survivor count, so every block rebinds it to

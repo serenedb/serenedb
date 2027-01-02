@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/columns_writer.hpp"
+#include "iresearch/formats/column/geometry_reader.hpp"
 #include "iresearch/formats/column/hot_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
@@ -298,6 +299,7 @@ class ColumnMerger::RowsCursor final : public Cursor {
       }
       SDB_ASSERT(col->Type() == _scratch.vector.GetType());
       _col = col;
+      _shapes = col->ShreddedGeometry();
       _source = si;
       _source_begin = source_begin;
       _hi = hi;
@@ -321,18 +323,26 @@ class ColumnMerger::RowsCursor final : public Cursor {
     return false;
   }
 
+  duckdb::Vector& Read(duckdb::idx_t count) {
+    auto& batch = _scratch.Reset();
+    _col->Scan(_state, batch, count);
+    return batch;
+  }
+
   bool NextPlain(Batch& out) {
     if (_pos >= _stop) {
       return false;
     }
-    const auto take =
-      std::min<duckdb::idx_t>(_stop - _pos, STANDARD_VECTOR_SIZE);
-    auto& batch = _scratch.Reset();
-    _col->Scan(_state, batch, take);
-    out = {.at = _source_begin + _pos,
-           .values = &batch,
-           .count = take,
-           .source = _source};
+    auto take = std::min<duckdb::idx_t>(_stop - _pos, STANDARD_VECTOR_SIZE);
+    if (_shapes) {
+      take = std::min(take, _shapes->RowGroupSpan(_pos).end - _pos);
+    }
+    out = {
+      .at = _source_begin + _pos,
+      .values = &Read(take),
+      .count = take,
+      .source = _source,
+    };
     _pos += take;
     return true;
   }
@@ -353,11 +363,10 @@ class ColumnMerger::RowsCursor final : public Cursor {
       _to_skip = 0;
       _need -= kept;
       _col->Skip(_state, _pos - _scanned);
-      auto& batch = _scratch.Reset();
-      _col->Scan(_state, batch, take);
+      out = {.at = at, .count = kept, .source = _source};
+      _selected.emplace(Read(take), sel, kept);
+      out.values = &*_selected;
       _scanned = _pos + take;
-      _selected.emplace(batch, sel, kept);
-      out = {.at = at, .values = &*_selected, .count = kept, .source = _source};
       _pos += STANDARD_VECTOR_SIZE;
       return true;
     }
@@ -371,6 +380,7 @@ class ColumnMerger::RowsCursor final : public Cursor {
   ColumnReader::VectorScratch _scratch;
   std::optional<duckdb::Vector> _selected;
   const ColumnReader* _col = nullptr;
+  const GeometryColumnReader* _shapes = nullptr;
   ColumnReader::ScanState _state;
   size_t _next_source = 0;
   size_t _source = 0;

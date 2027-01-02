@@ -14,8 +14,11 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/types/geometry_crs.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -458,6 +461,34 @@ static ColumnMapResult MapColumn(
                           mapper, mapper.Find(global_column), top_level_index);
 }
 
+namespace {
+
+bool NamesUnknownSystem(const LogicalType& type) {
+  return TypeVisitor::Contains(type, [](const LogicalType& part) {
+    const auto* crs = GeoType::IsGeo(part) ? GeoType::GetCRS(part) : nullptr;
+    return crs && !crs->IsComplete() && !crs->IsRegistered();
+  });
+}
+
+std::unique_ptr<Expression> LocalColumn(ClientContext& context,
+                                        MultiFileLocalIndex local_idx,
+                                        const LogicalType& local_type,
+                                        const LogicalType& global_type) {
+  std::unique_ptr<Expression> column =
+    std::make_unique<BoundReferenceExpression>(local_type,
+                                               local_idx.GetIndex());
+  if (!NamesUnknownSystem(global_type)) {
+    return column;
+  }
+  return BoundCastExpression::AddCastToType(
+    context, std::move(column),
+    TypeVisitor::VisitReplace(local_type, [](const LogicalType& part) {
+      return GeoType::IsGeo(part) ? LogicalType{part.id()} : part;
+    }));
+}
+
+}  // namespace
+
 enum class FieldsInFile : uint8_t {
   Found,
   Missing,
@@ -468,6 +499,9 @@ static FieldsInFile MapFieldsToLocal(ColumnIndex& index,
                                      const LogicalType& global_type,
                                      const LogicalType& local_type) {
   if (!index.HasChildren()) {
+    if (index.HasType() && NamesUnknownSystem(index.GetType())) {
+      index.SetType(local_type);
+    }
     return FieldsInFile::Found;
   }
   auto& children = index.GetChildIndexesMutable();
@@ -634,8 +668,7 @@ static std::unique_ptr<Expression> ConstructMapExpression(
   ColumnMapResult& mapping, const LogicalType& declared_type,
   const LogicalType& scan_type, const LogicalType& local_column_type,
   bool is_trivially_mappable) {
-  std::unique_ptr<Expression> expr = std::make_unique<BoundReferenceExpression>(
-    local_column_type, local_idx.GetIndex());
+  auto expr = LocalColumn(context, local_idx, local_column_type, declared_type);
   if (mapping.column_map.type().id() == LogicalTypeId::TUPLE) {
     auto child_mapping = StructValue::GetChildren(mapping.column_map)[1];
     mapping.column_map = std::move(child_mapping);
@@ -848,8 +881,8 @@ ResultColumnMapping MultiFileColumnMapper::CreateColumnMappingByMapper(
     auto filter_conversion = trivial_map ? FilterConversionType::COPY_DIRECTLY
                                          : FilterConversionType::CAST_FILTER;
     if (column_map.extracts_fields) {
-      expr = std::make_unique<BoundReferenceExpression>(local_column_type,
-                                                        local_idx.GetIndex());
+      expr =
+        LocalColumn(context, local_idx, local_column_type, global_column.type);
       expr = ExtractFields(context,
                            BoundCastExpression::AddCastToType(
                              context, std::move(expr), global_column.type),

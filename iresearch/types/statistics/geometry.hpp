@@ -246,35 +246,13 @@ struct GeometryStatsData {
     flags = GeometryStatsFlags::Unknown();
   }
 
-  void Merge(const GeometryStatsData& other) {
+  void Merge(const GeometryStatsData& other, GeometryModel model) {
     types.Merge(other.types);
-    extent.Merge(other.extent);
+    extent.Merge(other.extent, model);
     flags.Merge(other.flags);
   }
 
-  void Update(const string_t& geom_blob) {
-    // Parse type
-    const auto type_info = Geometry::GetType(geom_blob);
-    types.Add(type_info.first, type_info.second);
-
-    // Update extent
-    bool has_any_empty = false;
-    const auto vert_count =
-      Geometry::GetExtent(geom_blob, extent, has_any_empty);
-
-    // Update flags
-    if (has_any_empty) {
-      flags.SetHasEmptyPart();
-    } else {
-      flags.SetHasNonEmptyPart();
-    }
-
-    if (vert_count == 0) {
-      flags.SetHasEmptyGeometry();
-    } else {
-      flags.SetHasNonEmptyGeometry();
-    }
-  }
+  void Update(const string_t& geom_blob, GeometryModel model);
 };
 
 struct GeometryStats {

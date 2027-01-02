@@ -1,20 +1,7 @@
-show-column-names false
-control comparemode duckdb
-
-onlyif duckdb
-statement ok
-LOAD spatial
-
-# Distance between JFK and AMS in meters
+# Distance between JFK and AMS in meters, of geometries and of geographies on the sphere
 query
-SELECT ST_Distance_Sphere(ST_Point(40.639722, -73.778889), ST_Point(52.3, 4.765));
+SELECT round(ST_DistanceSphere(ST_Point(-73.778889, 40.639722), ST_Point(4.765, 52.3))::numeric, 3) AS geometries,
+       round(ST_Distance(ST_Point(-73.778889, 40.639722)::GEOGRAPHY, ST_Point(4.765, 52.3)::GEOGRAPHY, false)::numeric, 3) AS geographies;
 ----
-5847000
-
-statement ok
-SET geometry_always_xy = NULL;
-
-query
-SELECT ST_Distance_Sphere(ST_Point(40.639722, -73.778889), ST_Point(52.3, 4.765)), ST_Distance_Sphere(ST_Point2D(40.639722, -73.778889), ST_Point2D(52.3, 4.765));
-----
-5847000	5847000
+geometries	geographies
+5847942.603	5847942.603

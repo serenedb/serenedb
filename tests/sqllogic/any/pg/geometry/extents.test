@@ -1,0 +1,108 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# The extent of a column of a table, by their names.
+statement ok
+CREATE SCHEMA "My Schema";
+
+
+statement ok
+CREATE TABLE "My Schema"."My Table" (id INTEGER, "My Shape" geometry, place geography);
+
+
+query
+SELECT ST_FindExtent('My Schema', 'My Table', 'My Shape')::text AS empty;
+----
+empty
+NULL
+
+
+statement ok
+INSERT INTO "My Schema"."My Table" VALUES (1, 'POINT(1 2)', 'POINT(1 2)'), (2, 'LINESTRING(5 5, 7 9)', 'LINESTRING(5 5, 7 9)'), (3, NULL, NULL), (4, 'POINT EMPTY', 'POINT EMPTY');
+
+
+query
+SELECT ST_FindExtent('My Schema', 'My Table', 'My Shape')::text AS extent;
+----
+extent
+BOX(1 2,7 9)
+
+
+query
+SELECT pg_typeof(ST_FindExtent('My Schema', 'My Table', 'My Shape')) AS type;
+----
+type
+box2d
+
+
+onlyif postgres
+statement error
+SELECT ST_FindExtent('My Schema', 'My Table', 'nothing');
+----
+db error: ERROR: column "nothing" does not exist
+
+
+
+skipif postgres
+statement error
+SELECT ST_FindExtent('My Schema', 'My Table', 'nothing');
+----
+db error: ERROR: Referenced column "nothing" not found in FROM clause!
+Candidate bindings: "My Shape"
+
+
+
+onlyif postgres
+statement error
+SELECT ST_FindExtent('My Schema', 'nothing', 'My Shape');
+----
+db error: ERROR: relation "My Schema.nothing" does not exist
+
+
+
+skipif postgres
+statement error
+SELECT ST_FindExtent('My Schema', 'nothing', 'My Shape');
+----
+db error: ERROR: relation "My Schema.nothing" does not exist
+HINT: Did you mean "My Schema"."My Table"?
+
+
+
+onlyif postgres
+statement error
+SELECT ST_FindExtent('My Schema', 'My Table', 'id');
+----
+db error: ERROR: function public.st_extent(integer) does not exist
+HINT: No function matches the given name and argument types. You might need to add explicit type casts.
+
+
+
+skipif postgres
+statement error
+SELECT ST_FindExtent('My Schema', 'My Table', 'id');
+----
+db error: ERROR: Unimplemented type for cast (INTEGER -> GEOMETRY) when casting from source column id
+
+
+
+# Without a schema, the table is looked up as a query would.
+statement ok
+CREATE TEMP TABLE sketches (shape geometry);
+
+
+statement ok
+INSERT INTO sketches VALUES ('POINT(3 4)'), ('POINT(5 1)');
+
+
+query
+SELECT ST_FindExtent('sketches', 'shape')::text AS extent;
+----
+extent
+BOX(3 1,5 4)
+
+
+statement ok
+DROP SCHEMA "My Schema" CASCADE;

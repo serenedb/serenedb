@@ -117,25 +117,41 @@ struct SegmentRowGroups {
   SegmentRowGroups() = default;
   SegmentRowGroups(const irs::SegmentView& segment, uint64_t row_group_size);
 
+  void Divide(uint64_t rows);
+
   uint32_t Count() const noexcept {
-    return starts.empty() ? static_cast<uint32_t>(std::max<uint64_t>(
+    const auto begins = Begins();
+    return begins.empty() ? static_cast<uint32_t>(std::max<uint64_t>(
                               1, (docs + row_group_size - 1) / row_group_size))
-                          : static_cast<uint32_t>(starts.size());
+                          : static_cast<uint32_t>(begins.size());
   }
   uint64_t Begin(uint32_t rg) const noexcept {
+    const auto begins = Begins();
     return std::min(
-      docs, starts.empty() ? uint64_t{rg} * row_group_size : starts[rg]);
+      docs, begins.empty() ? uint64_t{rg} * row_group_size : begins[rg]);
   }
   uint64_t End(uint32_t rg) const noexcept {
     return rg + 1 < Count() ? Begin(rg + 1) : docs;
   }
   uint32_t Of(uint64_t row) const noexcept {
+    const auto begins = Begins();
     return static_cast<uint32_t>(
-      starts.empty() ? row / row_group_size
-                     : absl::c_upper_bound(starts, row) - starts.begin() - 1);
+      begins.empty() ? row / row_group_size
+                     : absl::c_upper_bound(begins, row) - begins.begin() - 1);
+  }
+  bool IsDivided() const noexcept { return !parts.empty(); }
+  bool OpensRowGroup(uint32_t rg) const noexcept {
+    return !IsDivided() ||
+           (starts.empty() ? parts[rg] % row_group_size == 0
+                           : absl::c_binary_search(starts, parts[rg]));
+  }
+
+  std::span<const uint64_t> Begins() const noexcept {
+    return IsDivided() ? std::span<const uint64_t>{parts} : starts;
   }
 
   std::span<const uint64_t> starts;
+  std::vector<uint64_t> parts;
   uint64_t row_group_size = 0;
   uint64_t docs = 0;
 };

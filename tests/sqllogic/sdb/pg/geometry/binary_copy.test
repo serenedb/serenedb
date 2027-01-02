@@ -1,0 +1,105 @@
+control substitution on
+
+# Shapes and boxes in PostgreSQL's binary form of COPY. A box is the numbers of
+# its low corner and then those of its high one; PostGIS has no binary form for it.
+
+statement ok
+CREATE TABLE boxes (id INTEGER, flat BOX2D, tall BOX3D, shape GEOMETRY, place GEOGRAPHY);
+
+
+statement ok
+INSERT INTO boxes VALUES (1, 'BOX(1 2, 3 4)', 'BOX3D(1 2 3, 4 5 6)', 'LINESTRING(1 2, 3 4)', 'POINT(1 2)'), (2, NULL, NULL, NULL, NULL);
+
+
+statement ok
+COPY boxes TO '${__TEST_DIR__}/boxes.bin' (FORMAT binary);
+
+
+statement ok
+CREATE TABLE boxes_back (id INTEGER, flat BOX2D, tall BOX3D, shape GEOMETRY, place GEOGRAPHY);
+
+
+statement ok
+COPY boxes_back FROM '${__TEST_DIR__}/boxes.bin' (FORMAT binary);
+
+
+query
+SELECT id, flat::text AS flat, tall::text AS tall, ST_AsText(shape) AS shape, ST_AsText(place) AS place FROM boxes_back ORDER BY id;
+----
+id	flat	tall	shape	place
+1	BOX(1 2,3 4)	BOX3D(1 2 3,4 5 6)	LINESTRING(1 2,3 4)	POINT(1 2)
+2	NULL	NULL	NULL	NULL
+
+
+statement ok
+COPY (SELECT flat FROM boxes WHERE id = 1) TO '${__TEST_DIR__}/box.bin' (FORMAT binary);
+
+
+query
+SELECT encode(content, 'hex') AS bytes FROM read_blob('${__TEST_DIR__}/box.bin');
+----
+bytes
+5047434f50590aff0d0a0000000000000000000001000000203ff0000000000000400000000000000040080000000000004010000000000000ffff
+
+
+# The corners come in any order.
+statement ok
+COPY (SELECT decode('5047434f50590aff0d0a000000000000000000' || '0002' ||
+                    '00000020' || '4014000000000000' || '4000000000000000' || '3ff0000000000000' || '4018000000000000' ||
+                    '00000030' || '4014000000000000' || '4018000000000000' || '4022000000000000' || '3ff0000000000000' || '4000000000000000' || '4008000000000000' ||
+                    'ffff', 'hex')) TO '${__TEST_DIR__}/turned.bin' (FORMAT blob);
+
+
+statement ok
+CREATE TABLE turned (flat BOX2D, tall BOX3D);
+
+
+statement ok
+COPY turned FROM '${__TEST_DIR__}/turned.bin' (FORMAT binary);
+
+
+query
+SELECT flat::text AS flat, tall::text AS tall FROM turned;
+----
+flat	tall
+BOX(1 2,5 6)	BOX3D(1 2 3,5 6 9)
+
+
+# Bytes that are no whole shape, and a shape that the column doesn't take.
+statement ok
+COPY (SELECT decode('5047434f50590aff0d0a000000000000000000' || '0001' || '00000009' || '010300000001000000' || 'ffff', 'hex')) TO '${__TEST_DIR__}/cut.bin' (FORMAT blob);
+
+
+statement ok
+CREATE TABLE shapes (shape GEOMETRY);
+
+
+statement error
+COPY shapes FROM '${__TEST_DIR__}/cut.bin' (FORMAT binary);
+----
+db error: ERROR: Invalid WKB: Unexpected end at position 9 of 9
+
+
+statement ok
+COPY (SELECT shape FROM boxes WHERE id = 1) TO '${__TEST_DIR__}/line.bin' (FORMAT binary);
+
+
+statement ok
+CREATE TABLE points (shape GEOMETRY(Point));
+
+
+statement error
+COPY points FROM '${__TEST_DIR__}/line.bin' (FORMAT binary);
+----
+db error: ERROR: Geometry type (LineString) does not match column type (Point)
+
+
+query
+SELECT (SELECT count(*) FROM shapes) AS shapes, (SELECT count(*) FROM points) AS points;
+----
+shapes	points
+0	0
+
+
+statement ok
+DROP TABLE boxes, boxes_back, turned, shapes, points;

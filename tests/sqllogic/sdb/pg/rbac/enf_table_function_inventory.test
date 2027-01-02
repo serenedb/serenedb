@@ -26,6 +26,7 @@ es_doc
 es_drop_index
 es_mapping
 es_refresh
+flatgeobuf_metadata
 generate_series
 glob
 iceberg_column_stats
@@ -106,6 +107,7 @@ read_binary
 read_blob
 read_csv
 read_csv_auto
+read_flatgeobuf
 read_json
 read_json_auto
 read_json_objects
@@ -116,7 +118,9 @@ read_markdown_sections
 read_ndjson
 read_ndjson_auto
 read_ndjson_objects
+read_osm
 read_parquet
+read_shapefile
 read_single_arrow_file
 read_single_avro_file
 read_single_binary_file
@@ -170,13 +174,10 @@ sdb_views
 search
 set_iceberg_schema_properties
 set_iceberg_table_properties
-shapefile_meta
+shapefile_metadata
 sniff_csv
 sql_auto_complete
 sql_tokenize
-st_generatepoints
-st_readosm
-st_readshp
 summary
 system_table_scan
 test_all_types

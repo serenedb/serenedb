@@ -31,11 +31,11 @@ A stage may be any template, a [`union`](./union.md) list, or a bare dictionary 
 
 With exactly one stage the pipeline is unwrapped, so the dictionary tokenizes exactly like that template used on its own. A [`keyword`](./keyword.md) stage in any position after the first is dropped, because it passes its input through unchanged.
 
-Each stage reads the terms of the stage before it, so a stage after one that emits binary terms works on bytes and its own terms are `BLOB` too. The steps that emit binary terms are [`collate_tokens`](../../functions/search/tokenizers/collate-tokens.md), [`encode_geopoint`](../../functions/search/tokenizers/encode-geopoint.md), [`encode_geojson`](../../functions/search/tokenizers/encode-geojson.md), [`generate_ngrams`](../../functions/search/tokenizers/generate-ngrams.md) with `INPUT_TYPE = 'binary'`, [`split_by_pattern`](../../functions/search/tokenizers/split-by-pattern.md) with a pattern that holds `\C`, [`split_text_csv`](../../functions/search/tokenizers/split-text-csv.md) with an empty delimiter, a [`sql`](./sql.md) step whose expression returns `BLOB` or `BLOB[]`, and a [`union`](./union.md) with such a member. A `sql` step after one of them takes `BLOB`, and the dictionary is refused when its expression does not accept `BLOB`.
+Each stage reads the terms of the stage before it, so a stage after one that emits binary terms works on bytes and its own terms are `BLOB` too. The steps that emit binary terms are [`collate_tokens`](../../functions/search/tokenizers/collate-tokens.md), [`generate_ngrams`](../../functions/search/tokenizers/generate-ngrams.md) with `INPUT_TYPE = 'binary'`, [`split_by_pattern`](../../functions/search/tokenizers/split-by-pattern.md) with a pattern that holds `\C`, [`split_text_csv`](../../functions/search/tokenizers/split-text-csv.md) with an empty delimiter, a [`sql`](./sql.md) step whose expression returns `BLOB` or `BLOB[]`, and a [`union`](./union.md) with such a member. A `sql` step after one of them takes `BLOB`, and the dictionary is refused when its expression does not accept `BLOB`.
 
 One shape is rejected when the dictionary is created. It names the offending stage with a zero-based index that counts the stages left after dropped `keyword` stages:
 
-- `pipeline: stage <i> produces a per-document store blob, which a pipeline cannot deliver` — a stage whose analyzer stores a per-document blob cannot sit in a chain. This rules out [`generate_wildcard_ngrams`](../../functions/search/tokenizers/generate-wildcard-ngrams.md) in any position and `encode_geojson` with a `coding` other than `source`.
+- `pipeline: stage <i> produces a per-document store blob, which a pipeline cannot deliver` — a stage whose analyzer stores a per-document blob cannot sit in a chain. This rules out [`generate_wildcard_ngrams`](../../functions/search/tokenizers/generate-wildcard-ngrams.md) in any position.
 
 The check runs only for a chain of two or more stages left after dropped `keyword` stages, since a single stage is unwrapped into the bare template.
 
@@ -43,7 +43,6 @@ The template supports the `FREQUENCY`, `POSITION` and `NORM` [feature flags](./i
 
 - [`sql`](./sql.md) and [`union`](./union.md)
 - [`generate_sparse_ngrams`](../../functions/search/tokenizers/generate-sparse-ngrams.md)
-- [`encode_geopoint`](../../functions/search/tokenizers/encode-geopoint.md) and [`encode_geojson`](../../functions/search/tokenizers/encode-geojson.md)
 - [`generate_shingles`](../../functions/search/tokenizers/generate-shingles.md) over a nested tokenizer that reports no offsets
 
 ## Tokenization

@@ -1,0 +1,345 @@
+control substitution on
+
+
+# Every way into a column that is limited to one type of shape and one coordinate system checks both.
+
+
+statement ok
+CREATE TABLE a_line (g geometry);
+
+
+statement ok
+INSERT INTO a_line VALUES ('LINESTRING(1 2, 3 4)');
+
+
+statement ok
+CREATE TABLE elsewhere (g geometry(Point, 3857));
+
+
+statement ok
+INSERT INTO elsewhere VALUES ('POINT(1 2)');
+
+
+statement ok
+CREATE TABLE fits (g geometry(Point, 4326));
+
+
+statement ok
+INSERT INTO fits VALUES ('POINT(1 2)'), (NULL);
+
+
+statement ok
+CREATE TABLE places (g geometry(Point, 4326));
+
+
+statement ok
+COPY fits TO '${__TEST_DIR__}/fits.csv' (FORMAT csv);
+
+
+statement ok
+COPY a_line TO '${__TEST_DIR__}/a_line.csv' (FORMAT csv);
+
+
+statement ok
+COPY elsewhere TO '${__TEST_DIR__}/elsewhere.csv' (FORMAT csv);
+
+
+statement ok
+COPY places FROM '${__TEST_DIR__}/fits.csv' (FORMAT csv);
+
+
+query error Geometry type \(LineString\) does not match column type \(Point\)
+COPY places FROM '${__TEST_DIR__}/a_line.csv' (FORMAT csv);
+
+
+query error SRID|EPSG
+COPY places FROM '${__TEST_DIR__}/elsewhere.csv' (FORMAT csv);
+
+
+statement ok
+COPY fits TO '${__TEST_DIR__}/fits.text' (FORMAT text);
+
+
+statement ok
+COPY a_line TO '${__TEST_DIR__}/a_line.text' (FORMAT text);
+
+
+statement ok
+COPY elsewhere TO '${__TEST_DIR__}/elsewhere.text' (FORMAT text);
+
+
+statement ok
+COPY places FROM '${__TEST_DIR__}/fits.text' (FORMAT text);
+
+
+query error Geometry type \(LineString\) does not match column type \(Point\)
+COPY places FROM '${__TEST_DIR__}/a_line.text' (FORMAT text);
+
+
+query error SRID|EPSG
+COPY places FROM '${__TEST_DIR__}/elsewhere.text' (FORMAT text);
+
+
+statement ok
+COPY fits TO '${__TEST_DIR__}/fits.binary' (FORMAT binary);
+
+
+statement ok
+COPY a_line TO '${__TEST_DIR__}/a_line.binary' (FORMAT binary);
+
+
+statement ok
+COPY elsewhere TO '${__TEST_DIR__}/elsewhere.binary' (FORMAT binary);
+
+
+statement ok
+COPY places FROM '${__TEST_DIR__}/fits.binary' (FORMAT binary);
+
+
+query error Geometry type \(LineString\) does not match column type \(Point\)
+COPY places FROM '${__TEST_DIR__}/a_line.binary' (FORMAT binary);
+
+
+query error SRID|EPSG
+COPY places FROM '${__TEST_DIR__}/elsewhere.binary' (FORMAT binary);
+
+
+statement ok
+COPY fits TO '${__TEST_DIR__}/fits.json' (FORMAT json);
+
+
+statement ok
+COPY a_line TO '${__TEST_DIR__}/a_line.json' (FORMAT json);
+
+
+statement ok
+COPY elsewhere TO '${__TEST_DIR__}/elsewhere.json' (FORMAT json);
+
+
+statement ok
+COPY places FROM '${__TEST_DIR__}/fits.json' (FORMAT json);
+
+
+query error Geometry type \(LineString\) does not match column type \(Point\)
+COPY places FROM '${__TEST_DIR__}/a_line.json' (FORMAT json);
+
+
+query error SRID|EPSG
+COPY places FROM '${__TEST_DIR__}/elsewhere.json' (FORMAT json);
+
+
+statement ok
+COPY fits TO '${__TEST_DIR__}/fits.parquet' (FORMAT parquet);
+
+
+statement ok
+COPY a_line TO '${__TEST_DIR__}/a_line.parquet' (FORMAT parquet);
+
+
+statement ok
+COPY elsewhere TO '${__TEST_DIR__}/elsewhere.parquet' (FORMAT parquet);
+
+
+statement ok
+COPY places FROM '${__TEST_DIR__}/fits.parquet' (FORMAT parquet);
+
+
+query error Geometry type \(LineString\) does not match column type \(Point\)
+COPY places FROM '${__TEST_DIR__}/a_line.parquet' (FORMAT parquet);
+
+
+query error SRID|EPSG
+COPY places FROM '${__TEST_DIR__}/elsewhere.parquet' (FORMAT parquet);
+
+
+statement ok
+COPY fits TO '${__TEST_DIR__}/fits.arrow' (FORMAT arrow);
+
+
+statement ok
+COPY a_line TO '${__TEST_DIR__}/a_line.arrow' (FORMAT arrow);
+
+
+statement ok
+COPY elsewhere TO '${__TEST_DIR__}/elsewhere.arrow' (FORMAT arrow);
+
+
+statement ok
+COPY places FROM '${__TEST_DIR__}/fits.arrow' (FORMAT arrow);
+
+
+query error Geometry type \(LineString\) does not match column type \(Point\)
+COPY places FROM '${__TEST_DIR__}/a_line.arrow' (FORMAT arrow);
+
+
+query error SRID|EPSG
+COPY places FROM '${__TEST_DIR__}/elsewhere.arrow' (FORMAT arrow);
+
+
+query
+SELECT ST_AsEWKT(g) AS place, count(*) AS formats FROM places GROUP BY g ORDER BY place;
+----
+place	formats
+SRID=4326;POINT(1 2)	6
+NULL	6
+
+
+statement ok
+CREATE TABLE on_the_globe (g geography(Point));
+
+
+statement ok
+COPY on_the_globe FROM '${__TEST_DIR__}/fits.csv' (FORMAT csv);
+
+
+query error Geometry type \(LineString\) does not match column type \(Point\)
+COPY on_the_globe FROM '${__TEST_DIR__}/a_line.csv' (FORMAT csv);
+
+
+query error Only lon/lat coordinate systems are supported in geography|SRID \(3857\) does not match
+COPY on_the_globe FROM '${__TEST_DIR__}/elsewhere.csv' (FORMAT csv);
+
+
+statement ok
+COPY on_the_globe FROM '${__TEST_DIR__}/fits.binary' (FORMAT binary);
+
+
+query error Geometry type \(LineString\) does not match column type \(Point\)
+COPY on_the_globe FROM '${__TEST_DIR__}/a_line.binary' (FORMAT binary);
+
+
+query error Only lon/lat coordinate systems are supported in geography|SRID \(3857\) does not match
+COPY on_the_globe FROM '${__TEST_DIR__}/elsewhere.binary' (FORMAT binary);
+
+
+statement ok
+COPY on_the_globe FROM '${__TEST_DIR__}/fits.json' (FORMAT json);
+
+
+query error Geometry type \(LineString\) does not match column type \(Point\)
+COPY on_the_globe FROM '${__TEST_DIR__}/a_line.json' (FORMAT json);
+
+
+query error Only lon/lat coordinate systems are supported in geography|SRID \(3857\) does not match
+COPY on_the_globe FROM '${__TEST_DIR__}/elsewhere.json' (FORMAT json);
+
+
+query
+SELECT count(*) AS rows, count(g) AS shapes FROM on_the_globe;
+----
+rows	shapes
+6	3
+
+
+# A line that doesn't fit is skipped when the import ignores errors, and says why otherwise.
+statement ok
+COPY (SELECT unnest(['POINT(1 2)', 'LINESTRING(1 2, 3 4)', 'SRID=3857;POINT(5 6)', 'POINT(1', 'SRID=4326;POINT(7 8)']) AS g) TO '${__TEST_DIR__}/mixed.csv' (FORMAT csv);
+
+
+statement ok
+CREATE TABLE kept (g geometry(Point, 4326));
+
+
+statement ok
+COPY kept FROM '${__TEST_DIR__}/mixed.csv' (FORMAT csv, ON_ERROR ignore);
+
+
+query
+SELECT ST_AsEWKT(g) AS kept FROM kept ORDER BY kept;
+----
+kept
+SRID=4326;POINT(1 2)
+SRID=4326;POINT(7 8)
+
+
+statement error
+COPY kept FROM '${__TEST_DIR__}/mixed.csv' (FORMAT csv);
+----
+db error: ERROR: Geometry type (LineString) does not match column type (Point)
+
+
+
+# A column without a system takes shapes of all.
+statement ok
+CREATE TABLE anything (g geometry);
+
+
+statement ok
+COPY anything FROM '${__TEST_DIR__}/elsewhere.csv' (FORMAT csv);
+
+
+query
+SELECT ST_AsEWKT(g) AS shape FROM anything;
+----
+shape
+POINT(1 2)
+
+
+statement ok
+DROP TABLE a_line, elsewhere, fits, places, on_the_globe, kept, anything;
+
+
+# One JSON column may write some of its shapes as GeoJSON and others as WKT.
+
+
+statement ok
+COPY (SELECT E'{"id": 1, "g": {"type": "Point", "coordinates": [1, 2]}}\n{"id": 2, "g": "POINT(3 4)"}\n{"id": 3, "g": null}\n{"id": 4, "g": "SRID=4326;POINT(5 6)"}\n'::bytea) TO '${__TEST_DIR__}/mixed.json' (FORMAT blob);
+
+
+query
+SELECT id, typeof(g) AS type, ST_AsText(g) AS shape FROM read_json('${__TEST_DIR__}/mixed.json', columns = {'id': 'INTEGER', 'g': 'GEOMETRY(Point, 4326)'}) ORDER BY id;
+----
+id	type	shape
+1	GEOMETRY(Point,4326)	POINT(1 2)
+2	GEOMETRY(Point,4326)	POINT(3 4)
+3	GEOMETRY(Point,4326)	NULL
+4	GEOMETRY(Point,4326)	POINT(5 6)
+
+
+statement ok
+COPY (SELECT E'{"id": 1, "g": {"type": "Point", "coordinates": [1, 2]}}\n{"id": 2, "g": "LINESTRING(0 0, 1 1)"}\n{"id": 3, "g": "SRID=3857;POINT(5 6)"}\n{"id": 4, "g": "POINT(7 8)"}\n'::bytea) TO '${__TEST_DIR__}/mixed_unfit.json' (FORMAT blob);
+
+
+query
+SELECT id, ST_AsText(g) AS shape FROM read_json('${__TEST_DIR__}/mixed_unfit.json', columns = {'id': 'INTEGER', 'g': 'GEOMETRY(Point, 4326)'}, ignore_errors = true) ORDER BY id;
+----
+id	shape
+1	POINT(1 2)
+2	NULL
+3	NULL
+4	POINT(7 8)
+
+
+query error
+SELECT * FROM read_json('${__TEST_DIR__}/mixed_unfit.json', columns = {'id': 'INTEGER', 'g': 'GEOMETRY(Point, 4326)'});
+----
+db error: ERROR: JSON transform error in file "<slt:ignore>/mixed_unfit.json", in line 2: Geometry type (LineString) does not match column type (Point)
+Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
+
+
+
+query error
+SELECT * FROM read_json('${__TEST_DIR__}/mixed_unfit.json', columns = {'id': 'INTEGER', 'g': 'GEOMETRY(Geometry, 4326)'});
+----
+db error: ERROR: JSON transform error in file "<slt:ignore>/mixed_unfit.json", in line 3: Geometry SRID (3857) does not match column SRID (4326)
+Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
+
+
+# A number too large for a double is infinite, and that is no place on the globe.
+statement ok
+COPY (SELECT E'{"id": 1, "g": {"type": "Point", "coordinates": [1, 2]}}\n{"id": 2, "g": {"type": "Point", "coordinates": [1e999, 2]}}\n'::bytea) TO '${__TEST_DIR__}/endless.json' (FORMAT blob)
+
+
+statement error
+SELECT id, ST_AsText(g) AS shape FROM read_json('${__TEST_DIR__}/endless.json', columns = {'id': 'INTEGER', 'g': 'GEOGRAPHY'});
+----
+db error: ERROR: JSON transform error in file "<slt:ignore>/endless.json", in line 2: geography takes only finite coordinates
+Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
+
+
+query
+SELECT id, ST_AsText(g) AS shape FROM read_json('${__TEST_DIR__}/endless.json', columns = {'id': 'INTEGER', 'g': 'GEOGRAPHY'}, ignore_errors = true) ORDER BY id;
+----
+id	shape
+1	POINT(1 2)
+2	NULL

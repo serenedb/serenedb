@@ -1,0 +1,39 @@
+# A call inside a call of the same function is bound once, however deep the calls are nested.
+query
+SELECT ST_NPoints(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(ST_Union(g, 'POINT(1 0)'), 'POINT(2 0)'), 'POINT(3 0)'), 'POINT(4 0)'), 'POINT(5 0)'), 'POINT(6 0)'), 'POINT(7 0)'), 'POINT(8 0)'), 'POINT(9 0)'), 'POINT(10 0)'), 'POINT(11 0)'), 'POINT(12 0)'), 'POINT(13 0)'), 'POINT(14 0)'), 'POINT(15 0)'), 'POINT(16 0)'), 'POINT(17 0)'), 'POINT(18 0)'), 'POINT(19 0)'), 'POINT(20 0)'), 'POINT(21 0)'), 'POINT(22 0)'), 'POINT(23 0)'), 'POINT(24 0)'), 'POINT(25 0)'), 'POINT(26 0)'), 'POINT(27 0)'), 'POINT(28 0)'), 'POINT(29 0)'), 'POINT(30 0)')) AS points
+FROM (VALUES ('POINT(0 0)'::geometry)) t(g);
+----
+points
+31
+
+
+query
+SELECT ST_NPoints(ST_Union('POINT(1 0)', ST_Union('POINT(2 0)', ST_Union('POINT(3 0)', ST_Union('POINT(4 0)', ST_Union('POINT(5 0)', ST_Union('POINT(6 0)', ST_Union('POINT(7 0)', ST_Union('POINT(8 0)', ST_Union('POINT(9 0)', ST_Union('POINT(10 0)', ST_Union('POINT(11 0)', ST_Union('POINT(12 0)', ST_Union('POINT(13 0)', ST_Union('POINT(14 0)', ST_Union('POINT(15 0)', ST_Union('POINT(16 0)', ST_Union('POINT(17 0)', ST_Union('POINT(18 0)', ST_Union('POINT(19 0)', ST_Union('POINT(20 0)', ST_Union('POINT(21 0)', ST_Union('POINT(22 0)', ST_Union('POINT(23 0)', ST_Union('POINT(24 0)', g))))))))))))))))))))))))) AS points
+FROM (VALUES ('POINT(0 0)'::geometry)) t(g);
+----
+points
+25
+
+
+# The function of two shapes and the aggregate, inside each other.
+query
+SELECT k, ST_AsText(ST_Union(ST_Union(g, ST_Translate(g, 10, 0)))) AS of_pairs, ST_AsText(ST_Union(ST_Union(g), 'POINT(9 9)')) AS with_one, ST_NPoints(ST_Union(ST_Union(g, 1), ST_Union(g))) AS of_aggregates
+FROM (VALUES (1, 'POINT(0 0)'::geometry), (1, 'POINT(1 0)'), (2, 'POINT(2 0)')) t(k, g) GROUP BY k ORDER BY k;
+----
+k	of_pairs	with_one	of_aggregates
+1	MULTIPOINT((0 0),(1 0),(10 0),(11 0))	MULTIPOINT((0 0),(1 0),(9 9))	2
+2	MULTIPOINT((2 0),(12 0))	MULTIPOINT((2 0),(9 9))	1
+
+
+statement ok
+CREATE MACRO united(a, b) AS ST_Union(ST_Union(a, b), ST_Union(b, 'POINT(5 5)'));
+
+query
+SELECT ST_AsText(united(g, ST_Union(g, 'POINT(1 1)'))) AS by_macro FROM (VALUES ('POINT(0 0)'::geometry)) t(g);
+----
+by_macro
+MULTIPOINT((0 0),(1 1),(5 5))
+
+
+statement ok
+DROP MACRO united;

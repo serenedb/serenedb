@@ -263,6 +263,16 @@ idx_t LowestCost(const Object& builtin, std::span<const ArgumentType> types) {
     });
 }
 
+auto GivenArguments(const FunctionExpression& function,
+                    std::span<const LogicalType> types) {
+  auto given = ArgumentTypesOf(types);
+  const auto& arguments = function.GetArguments();
+  for (idx_t i = 0; i < arguments.size(); i++) {
+    given[i].name = arguments[i].GetName();
+  }
+  return given;
+}
+
 std::string SourceOf(Binder& binder, const ParsedExpression& lambda) {
   const auto tree = lambda.Copy();
   ReferToTypes(binder, *tree);
@@ -368,15 +378,10 @@ FoundFunctions ExpressionBinder::FindFunctions(FunctionExpression& function) {
   return found;
 }
 
-std::span<const Object* const> ExpressionBinder::RoutinesToCall(
-  const FunctionExpression& function, const FoundFunctions& found,
-  const Object* builtin, idx_t depth) {
-  const auto& routines = found.routines;
-  if (!builtin || routines.empty()) {
-    return routines;
-  }
-  const auto otherwise = found.BeforeBuiltin();
-  const auto& arguments = function.GetArguments();
+std::optional<std::vector<LogicalType>> ExpressionBinder::ArgumentTypes(
+  FunctionExpression& function, idx_t depth) {
+  const bool is_probe = binder.global_binder_state->macro_type_probing != 0;
+  auto& arguments = function.GetArgumentsMutable();
   std::vector<LogicalType> types;
   types.reserve(arguments.size());
   ExpressionBinder probe(binder, context);
@@ -387,26 +392,72 @@ std::span<const Object* const> ExpressionBinder::RoutinesToCall(
     auto bound = probe.BindMacroArgumentType(copy, depth + 1);
     binder.correlated_columns = correlated_columns;
     if (bound.HasError()) {
-      return otherwise;
+      return std::nullopt;
     }
     types.push_back(GetExpressionReturnType(*bound.expression));
+    if (is_probe && argument.GetExpression().GetExpressionClass() ==
+                      ExpressionClass::FUNCTION) {
+      argument.GetExpressionMutable() =
+        binder.KeepBound(std::move(bound.expression));
+    }
   }
-  const WrittenArguments written{arguments};
-  const auto routine_cost = CostOf(routines, written, types);
+  return types;
+}
+
+bool ExpressionBinder::CallsAggregate(FunctionExpression& function,
+                                      const FoundFunctions& found,
+                                      idx_t depth) {
+  if (function.Distinct() || function.Filter() ||
+      !function.OrderBy()->orders.empty()) {
+    return true;
+  }
+  auto types = ArgumentTypes(function, depth);
+  if (!types) {
+    return true;
+  }
+  for (auto& type : *types) {
+    if (type.id() == LogicalTypeId::SQLNULL) {
+      type = LogicalType::UNKNOWN;
+    }
+  }
+  const auto given = GivenArguments(function, *types);
+  const auto shared = SharedType(given);
+  const auto costs = [&](std::span<const ArgumentType> arguments) {
+    return std::pair{LowestCost(*found.aggregate_beside, arguments),
+                     LowestCost(*found.function, arguments)};
+  };
+  auto [aggregate, scalar] = costs(AssumeType(given, shared));
+  if (aggregate == kNoMatch && scalar == kNoMatch) {
+    std::tie(aggregate, scalar) = costs(given);
+  }
+  return aggregate <= scalar;
+}
+
+std::span<const Object* const> ExpressionBinder::RoutinesToCall(
+  FunctionExpression& function, const FoundFunctions& found,
+  const Object* builtin, idx_t depth) {
+  const auto& routines = found.routines;
+  if (!builtin || routines.empty()) {
+    return routines;
+  }
+  const auto otherwise = found.BeforeBuiltin();
+  const auto types = ArgumentTypes(function, depth);
+  if (!types) {
+    return otherwise;
+  }
+  const WrittenArguments written{function.GetArguments()};
+  const auto routine_cost = CostOf(routines, written, *types);
   if (!routine_cost.IsValid()) {
     return {};
   }
-  auto given = ArgumentTypesOf(types);
-  for (idx_t i = 0; i < arguments.size(); i++) {
-    given[i].name = arguments[i].GetName();
-  }
-  const auto builtin_cost = LowestCost(*builtin, given);
+  const auto builtin_cost =
+    LowestCost(*builtin, GivenArguments(function, *types));
   const auto beside = absl::c_find_if(otherwise, [&](const Object* routine) {
     return routine->header.parent == builtin->header.parent;
   });
   const bool takes_call =
     routine_cost.GetIndex() < builtin_cost ||
-    KeepsCall(CostOf({otherwise.begin(), beside}, written, types),
+    KeepsCall(CostOf({otherwise.begin(), beside}, written, *types),
               builtin_cost);
   return takes_call ? std::span<const Object* const>{routines}
                     : std::span<const Object* const>{};
@@ -551,7 +602,7 @@ BindResult ExpressionBinder::BindExpression(
   FunctionExpression& function, idx_t depth,
   std::unique_ptr<ParsedExpression>& expr_ptr) {
   const auto texts = binder.TextsOfCall();
-  const auto found = FindFunctions(function);
+  auto found = FindFunctions(function);
   if (!found) {
     auto type = std::make_unique<TypeExpression>(
       function.GetQualifiedName(),
@@ -562,6 +613,9 @@ BindResult ExpressionBinder::BindExpression(
       std::move(type),
       std::move(function.GetArgumentsMutable().front().GetExpressionMutable()));
     return BindExpression(expr_ptr, depth);
+  }
+  if (found.aggregate_beside && CallsAggregate(function, found, depth)) {
+    found.function = found.aggregate_beside;
   }
   const auto routines = RoutinesToCall(
     function, found, found.function ? found.function : found.table_function,
@@ -981,8 +1035,23 @@ BindResult ExpressionBinder::BindLambdaFunction(
 BindResult ExpressionBinder::BindAggregate(FunctionExpression& expr,
                                            const Object& function,
                                            idx_t depth) {
-  return BindUnsupportedExpression(expr, depth, ERRCODE_GROUPING_ERROR,
-                                   UnsupportedAggregateMessage());
+  if (!binder.global_binder_state->macro_type_probing) {
+    return BindUnsupportedExpression(expr, depth, ERRCODE_GROUPING_ERROR,
+                                     UnsupportedAggregateMessage());
+  }
+  std::unique_ptr<irs::pg::SqlErrorData> error;
+  std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments;
+  for (auto& argument : expr.GetArgumentsMutable()) {
+    auto child = BindChild(argument.GetExpressionMutable(), depth, error);
+    if (error) {
+      return BindResult(std::move(error));
+    }
+    arguments.emplace_back(argument.GetName(), std::move(child));
+  }
+  auto aggregate = FunctionBinder{binder}.BindAggregateFunction(
+    function, std::move(arguments), error);
+  return aggregate ? BindResult(std::move(aggregate))
+                   : BindResult(std::move(error));
 }
 
 IRS_NO_INLINE BindResult ExpressionBinder::BindWindow(FunctionExpression& expr,

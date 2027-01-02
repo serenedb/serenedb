@@ -111,6 +111,9 @@ template<typename V>
 using HalfOf = Vec<Element<V>, kLanes<V> / 2>;
 
 template<typename V>
+using DoubleOf = Vec<Element<V>, kLanes<V> * 2>;
+
+template<typename V>
 IRS_FORCE_INLINE std::array<HalfOf<V>, 2> Halves(const V& v) noexcept {
   return std::bit_cast<std::array<HalfOf<V>, 2>>(v);
 }

@@ -64,6 +64,8 @@ static int64_t TargetTypeCost(const LogicalType& type) {
       return 160;
     case LogicalTypeId::ANY:
       return int64_t(AnyType::GetCastScore(type));
+    case LogicalTypeId::GEOGRAPHY:
+      return 111;
     case LogicalTypeId::TEMPLATE:
       // we can cast anything to a template type, but prefer to cast to anything
       // else!
@@ -134,6 +136,8 @@ static constexpr uint64_t ImplicitTargets(LogicalTypeId from) {
       return TypeSet(INTERVAL, TIME_TZ);
     case ENUM:
       return TypeSet(VARCHAR);
+    case GEOMETRY:
+      return TypeSet(GEOGRAPHY);
     default:
       return 0;
   }
@@ -301,7 +305,14 @@ int64_t CastRules::ImplicitCast(const LogicalType& from,
     // matching PostgreSQL's type category preference (numeric is "preferred").
     // This makes 'SELECT '1' + 2' resolve to +(INTEGER, INTEGER) not +(DATE,
     // INTEGER).
-    return to.IsNumeric() ? 19 : 20;
+    switch (to.id()) {
+      case LogicalTypeId::GEOMETRY:
+        return 18;
+      case LogicalTypeId::GEOGRAPHY:
+        return 21;
+      default:
+        return to.IsNumeric() ? 19 : 20;
+    }
   }
   if (from.id() == LogicalTypeId::INTEGER_LITERAL) {
     return ImplicitCastOfInteger(IntegerLiteral::GetValue(from), to);

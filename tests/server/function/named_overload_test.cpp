@@ -26,7 +26,7 @@
 #include "server/function/overloads.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/function/set.hpp"
-#include "server/function/spatial/types.hpp"
+#include "server/function/types/geometric.hpp"
 
 namespace duckdb {
 namespace {
@@ -46,7 +46,7 @@ TEST(NamedOverloadTest, AliasWinsOverBaseAndCanFallBackToBase) {
 }
 
 TEST(NamedOverloadTest, ScopedCallsNeedTheNamedArgument) {
-  const auto point = GeoTypes::POINT_2D();
+  const auto point = irs::pg::BOX2D();
   const LogicalType text{LogicalType::VARCHAR};
   const LogicalType number{LogicalType::INTEGER};
   ScalarFunctionSet functions{"identify_point"};

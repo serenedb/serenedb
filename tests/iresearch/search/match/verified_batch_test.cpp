@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <cstdint>
 #include <random>
 #include <span>
@@ -26,6 +28,7 @@
 
 #include "iresearch/search/lead/two_phase.hpp"
 #include "iresearch/search/match/verified_batch.hpp"
+#include "iresearch/search/probe/two_phase.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -157,8 +160,7 @@ TEST(VerifiedBatchTest, NextGrowsTheBatchAndFarSeeksShrinkIt) {
   for (int i = 0; i < 1000; ++i) {
     ASSERT_FALSE(irs::doc_limits::eof(slots.Next(0)));
   }
-  EXPECT_EQ(irs::detail::VerifiedBatch<Verifier>::kMaxSize,
-            slots.verifier.sizes.back());
+  EXPECT_EQ(irs::detail::kMostVerified, slots.verifier.sizes.back());
 
   irs::doc_id_t target = 2000;
   for (int i = 0; i < 10; ++i) {
@@ -166,6 +168,96 @@ TEST(VerifiedBatchTest, NextGrowsTheBatchAndFarSeeksShrinkIt) {
     ASSERT_EQ(target, slots.Seek(target));
   }
   EXPECT_EQ(1u, slots.verifier.sizes.back());
+}
+
+class ApproxProbe {
+ public:
+  explicit ApproxProbe(std::vector<irs::doc_id_t> docs, bool is_exact)
+    : _docs{std::move(docs)}, _is_exact{is_exact} {}
+
+  irs::doc_id_t Probe(irs::doc_id_t target) {
+    EXPECT_LE(_asked, target);
+    _asked = target;
+    const auto found = absl::c_lower_bound(_docs, target);
+    if (found == _docs.end()) {
+      return irs::doc_limits::kEOF;
+    }
+    return _is_exact || *found == target ? *found : target + 1;
+  }
+
+ private:
+  std::vector<irs::doc_id_t> _docs;
+  irs::doc_id_t _asked = irs::doc_limits::kMin;
+  bool _is_exact;
+};
+
+struct ProbedSlots {
+  ProbedSlots(std::vector<irs::doc_id_t> docs, bool is_exact)
+    : approx{std::move(docs), is_exact} {}
+
+  irs::doc_id_t Probe(irs::doc_id_t target) {
+    return batch.Probe(approx, target);
+  }
+  bool Match(irs::doc_id_t doc) { return batch.Match(approx, verifier, doc); }
+
+  ApproxProbe approx;
+  Verifier verifier;
+  irs::detail::ProbedBatch<Verifier> batch;
+};
+
+TEST(ProbedBatchTest, AnswersAsIfEachDocWereCheckedAlone) {
+  std::mt19937 rng{7};
+  for (const size_t count : {0, 1, 2, 130, 3000}) {
+    for (const int gap : {1, 3, 40}) {
+      for (const bool is_exact : {true, false}) {
+        SCOPED_TRACE(testing::Message() << count << " docs, every " << gap);
+        std::vector<irs::doc_id_t> docs;
+        irs::doc_id_t doc = irs::doc_limits::kMin;
+        for (size_t i = 0; i != count; ++i) {
+          doc += 1 + static_cast<irs::doc_id_t>(rng() % gap);
+          docs.push_back(doc);
+        }
+        irs::probe::TwoPhaseDocs<ProbedSlots> probe{docs, is_exact};
+        const auto last = doc + 100;
+        for (irs::doc_id_t target = irs::doc_limits::kMin; target < last;
+             target += 1 + static_cast<irs::doc_id_t>(
+                             rng() % (target % 1000 < 500 ? 2 : 90))) {
+          const bool is_found =
+            absl::c_binary_search(docs, target) && Accepts(target);
+          const auto found = probe.Probe(target);
+          ASSERT_EQ(is_found, found == target) << target;
+          ASSERT_LE(target, found);
+          const auto next = absl::c_find_if(docs, [&](irs::doc_id_t candidate) {
+            return candidate >= target && Accepts(candidate);
+          });
+          ASSERT_LE(found, next == docs.end() ? irs::doc_limits::kEOF : *next);
+        }
+      }
+    }
+  }
+}
+
+TEST(ProbedBatchTest, ChecksAheadOnlyWhileItIsAsked) {
+  std::vector<irs::doc_id_t> docs;
+  for (irs::doc_id_t doc = 1; doc <= 100000; ++doc) {
+    docs.push_back(doc);
+  }
+  ProbedSlots slots{docs, true};
+  const auto ask = [&](irs::doc_id_t doc) {
+    ASSERT_EQ(doc, slots.Probe(doc));
+    ASSERT_EQ(Accepts(doc), slots.Match(doc));
+  };
+  for (irs::doc_id_t doc = 1; doc != 1000; ++doc) {
+    ask(doc);
+  }
+  EXPECT_EQ(irs::detail::kMostVerified, slots.verifier.sizes.back());
+
+  slots.verifier.sizes.clear();
+  for (irs::doc_id_t doc = 5000; doc != 15000; doc += 1000) {
+    ask(doc);
+  }
+  EXPECT_EQ(10, slots.verifier.sizes.size());
+  EXPECT_EQ(1, slots.verifier.sizes.back());
 }
 
 }  // namespace

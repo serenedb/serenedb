@@ -134,7 +134,7 @@ Finds terms by n-gram similarity. Requires an index built with a `generate_ngram
 |---|---|
 | PostgreSQL `pg_trgm`: `similarity(a, b)` and `a % b` | `column @@ ts_ngram('term', threshold)` on a `generate_ngrams` index. The threshold is the share of the term's n-grams a value contains (default `0.7`); `pg_trgm` computes similarity in another way, so choose it again |
 | PostgreSQL `pg_trgm`: `LIKE`, `ILIKE` and regular expressions | A `generate_wildcard_ngrams` index, see [Replace `pg_trgm`](../../../get-started/migration/postgresql-full-text-search.md#replace-pg_trgm) |
-| PostgreSQL `fuzzystrmatch`: `levenshtein(a, b) <= n` | `column @@ ts_levenshtein('term', n, false)` to search an index; [`levenshtein`](../../../reference/sql/functions/text.md#levenshteins1-s2) and [`damerau_levenshtein`](../../../reference/sql/functions/text.md#damerau_levenshteins1-s2) compare two values |
+| PostgreSQL `fuzzystrmatch`: `levenshtein(a, b) <= n` | `column @@ ts_levenshtein('term', n, false)` to search an index; [`levenshtein`](../../../reference/sql/functions/text.md#named-edit-distances) and [`damerau_levenshtein`](../../../reference/sql/functions/text.md#named-edit-distances) compare two values |
 | Elasticsearch [`fuzzy`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-fuzzy-query.html) query | `column @@ ts_levenshtein('term')` |
 | `fuzziness: AUTO` | The automatic distance of `ts_levenshtein('term')`: `0` up to two characters, `1` for three to five, `2` from six |
 | `fuzziness: N` | `ts_levenshtein('term', N)` |

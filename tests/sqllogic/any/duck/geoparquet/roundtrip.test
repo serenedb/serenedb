@@ -11,7 +11,7 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 query rowsort point_result
-SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-wkt.csv'
+SELECT col, st_astext(geometry::GEOMETRY) FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-wkt.csv'
 ----
 
 query rowsort point_result
@@ -25,7 +25,7 @@ TO '${__TEST_DIR__}/data-point-out.parquet' (FORMAT PARQUET)
 
 # Test that the data is the same
 query rowsort point_result
-SELECT col, geometry FROM '${__TEST_DIR__}/data-point-out.parquet'
+SELECT col, st_astext(geometry::GEOMETRY) FROM '${__TEST_DIR__}/data-point-out.parquet'
 ----
 
 #------------------------------------------------------------------------------
@@ -33,7 +33,7 @@ SELECT col, geometry FROM '${__TEST_DIR__}/data-point-out.parquet'
 #------------------------------------------------------------------------------
 
 query rowsort linestring_result
-SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-linestring-wkt.csv'
+SELECT col, st_astext(geometry::GEOMETRY) FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-linestring-wkt.csv'
 ----
 
 query rowsort linestring_result
@@ -50,7 +50,7 @@ TO '${__TEST_DIR__}/data-linestring-out.parquet' (FORMAT PARQUET)
 #------------------------------------------------------------------------------
 
 query rowsort polygon_result
-SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-polygon-wkt.csv'
+SELECT col, st_astext(geometry::GEOMETRY) FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-polygon-wkt.csv'
 ----
 
 query rowsort polygon_result
@@ -67,11 +67,11 @@ TO '${__TEST_DIR__}/data-polygon-out.parquet' (FORMAT PARQUET)
 #------------------------------------------------------------------------------
 
 query rowsort multipoint_result
-SELECT col, geometry::GEOMETRY FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multipoint-wkt.csv'
+SELECT col, st_astext(geometry::GEOMETRY) FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multipoint-wkt.csv'
 ----
 
 query rowsort multipoint_result
-SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multipoint-encoding_wkb.parquet'
+SELECT col, st_astext(geometry) FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multipoint-encoding_wkb.parquet'
 ----
 
 # Now write it back to parquet
@@ -81,7 +81,7 @@ TO '${__TEST_DIR__}/data-multipoint-out.parquet' (FORMAT PARQUET)
 
 # Test that the data is the same
 query rowsort multipoint_result
-SELECT col, geometry FROM '${__TEST_DIR__}/data-multipoint-out.parquet'
+SELECT col, st_astext(geometry) FROM '${__TEST_DIR__}/data-multipoint-out.parquet'
 ----
 
 #------------------------------------------------------------------------------
@@ -89,7 +89,7 @@ SELECT col, geometry FROM '${__TEST_DIR__}/data-multipoint-out.parquet'
 #------------------------------------------------------------------------------
 
 query rowsort multilinestring_result
-SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multilinestring-wkt.csv'
+SELECT col, st_astext(geometry::GEOMETRY) FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multilinestring-wkt.csv'
 ----
 
 query rowsort multilinestring_result
@@ -106,7 +106,7 @@ TO '${__TEST_DIR__}/data-multilinestring-out.parquet' (FORMAT PARQUET)
 #------------------------------------------------------------------------------
 
 query rowsort multipolygon_result
-SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multipolygon-wkt.csv'
+SELECT col, st_astext(geometry::GEOMETRY) FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-multipolygon-wkt.csv'
 ----
 
 query rowsort multipolygon_result

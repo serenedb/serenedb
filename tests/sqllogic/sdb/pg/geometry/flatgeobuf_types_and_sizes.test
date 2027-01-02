@@ -1,0 +1,174 @@
+control substitution on
+
+
+# Columns of small and unsigned integers and of timestamps in other units, there and back.
+statement ok
+COPY (SELECT -100::TINYINT AS tiny, 200::UTINYINT AS utiny, 60000::USMALLINT AS usmall, 4000000000::UINTEGER AS uint, 18000000000000000000::UBIGINT AS ubig, '2020-01-02 03:04:05'::TIMESTAMP_S AS in_s, '2020-01-02 03:04:05.678'::TIMESTAMP_MS AS in_ms, '2020-01-02 03:04:05.678901'::TIMESTAMP_NS AS in_ns, 'POINT(1 2)'::geometry AS geom UNION ALL SELECT NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'POINT(3 4)') TO '${__TEST_DIR__}/fgbt_small.fgb';
+
+
+query
+SELECT * REPLACE (ST_AsText(geom) AS geom) FROM '${__TEST_DIR__}/fgbt_small.fgb' ORDER BY tiny;
+----
+tiny	utiny	usmall	uint	ubig	in_s	in_ms	in_ns	geom
+-100	200	60000	4000000000	18000000000000000000	2020-01-02 03:04:05	2020-01-02 03:04:05.678	2020-01-02 03:04:05.678901	POINT(1 2)
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	POINT(3 4)
+
+
+query
+SELECT string_agg(column_type, ' ') AS types FROM (DESCRIBE FROM '${__TEST_DIR__}/fgbt_small.fgb');
+----
+types
+TINYINT UTINYINT USMALLINT UINTEGER UBIGINT TIMESTAMP TIMESTAMP TIMESTAMP GEOMETRY
+
+
+# The coordinate system of the column, by code, by its definition, as a geography has it, and none.
+statement ok
+COPY (SELECT ST_SetCRS('POINT(1 2)'::geometry, 'PROJCRS["unknown",BASEGEOGCRS["unknown",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563]]],CONVERSION["unknown",METHOD["Transverse Mercator"],PARAMETER["Latitude of natural origin",1],PARAMETER["Longitude of natural origin",9],PARAMETER["Scale factor at natural origin",0.9996],PARAMETER["False easting",500000],PARAMETER["False northing",0]],CS[Cartesian,2],AXIS["(E)",east],AXIS["(N)",north],LENGTHUNIT["metre",1]]') AS geom) TO '${__TEST_DIR__}/fgbt_crs_custom.fgb';
+
+
+statement ok
+COPY (SELECT 'POINT(1 2)'::geography AS geog) TO '${__TEST_DIR__}/fgbt_crs_geography.fgb';
+
+
+statement ok
+COPY (SELECT 'POINT(1 2)'::geometry AS geom) TO '${__TEST_DIR__}/fgbt_crs_none.fgb';
+
+
+query
+SELECT regexp_replace(file_name, '.*/', '') AS file, feature_count, srid FROM flatgeobuf_metadata('${__TEST_DIR__}/fgbt_crs_*.fgb') ORDER BY file;
+----
+file	feature_count	srid
+fgbt_crs_custom.fgb	1	NULL
+fgbt_crs_geography.fgb	1	4326
+fgbt_crs_none.fgb	1	NULL
+
+
+query
+SELECT typeof(geom) AS custom FROM '${__TEST_DIR__}/fgbt_crs_custom.fgb';
+----
+custom
+GEOMETRY('PROJCRS["unknown",BASEGEOGCRS["unknown",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563]]],CONVERSION["unknown",METHOD["Transverse Mercator"],PARAMETER["Latitude of natural origin",1],PARAMETER["Longitude of natural origin",9],PARAMETER["Scale factor at natural origin",0.9996],PARAMETER["False easting",500000],PARAMETER["False northing",0]],CS[Cartesian,2],AXIS["(E)",east],AXIS["(N)",north],LENGTHUNIT["metre",1]]')
+
+
+query
+SELECT typeof(geom) AS of_geography, ST_AsEWKT(geom) AS shape FROM '${__TEST_DIR__}/fgbt_crs_geography.fgb';
+----
+of_geography	shape
+GEOMETRY('EPSG:4326')	SRID=4326;POINT(1 2)
+
+
+# Shapes of more bytes than are read at once, with and without an index.
+statement ok
+CREATE TABLE fgbt_large AS SELECT i AS id, ST_Buffer(ST_Point(i * 100, 0), 10, 5000)::geometry AS geom FROM range(60) t(i);
+
+
+statement ok
+COPY fgbt_large TO '${__TEST_DIR__}/fgbt_large.fgb';
+
+
+statement ok
+COPY fgbt_large TO '${__TEST_DIR__}/fgbt_large_plain.fgb' (INDEX false);
+
+
+query
+SELECT regexp_replace(filename, '.*/', '') AS file, count(*) AS rows, sum(id) AS ids, sum(ST_NPoints(geom)) AS vertices, bool_and(geom = (SELECT geom FROM fgbt_large l WHERE l.id = f.id)) AS same FROM read_flatgeobuf(['${__TEST_DIR__}/fgbt_large.fgb', '${__TEST_DIR__}/fgbt_large_plain.fgb'], filename := true) f GROUP BY 1 ORDER BY 1;
+----
+file	rows	ids	vertices	same
+fgbt_large.fgb	60	1770	1200060	t
+fgbt_large_plain.fgb	60	1770	1200060	t
+
+
+query
+SELECT id FROM '${__TEST_DIR__}/fgbt_large.fgb' WHERE ST_Intersects(geom, ST_MakeEnvelope(1000, 0, 1105, 1)) ORDER BY id;
+----
+id
+10
+11
+
+
+# Several files of one COPY.
+statement ok
+CREATE TABLE fgbt_many AS SELECT i AS id, i % 3 AS part, repeat('x', 100) AS filler, ST_Point(i, i) AS geom FROM range(20000) t(i);
+
+
+statement ok
+COPY fgbt_many TO '${__TEST_DIR__}/fgbt_parts' (FORMAT flatgeobuf, PARTITION_BY (part));
+
+
+query
+SELECT count(*) AS files, sum(feature_count) AS features, bool_and(has_index) AS indexed FROM flatgeobuf_metadata('${__TEST_DIR__}/fgbt_parts/*/*.fgb');
+----
+files	features	indexed
+3	20000	t
+
+
+query
+SELECT part, count(*) AS rows, sum(id) AS ids FROM read_flatgeobuf('${__TEST_DIR__}/fgbt_parts/*/*.fgb', hive_partitioning := true) GROUP BY part ORDER BY part;
+----
+part	rows	ids
+0	6667	66663333
+1	6667	66670000
+2	6666	66656667
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+COPY fgbt_many TO '${__TEST_DIR__}/fgbt_sized' (FORMAT flatgeobuf, FILE_SIZE_BYTES '1MB', INDEX false);
+
+
+statement ok
+RESET threads;
+
+
+query
+SELECT count(*) > 1 AS several FROM glob('${__TEST_DIR__}/fgbt_sized/*.fgb');
+----
+several
+t
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT id) AS ids FROM read_flatgeobuf('${__TEST_DIR__}/fgbt_sized/*.fgb');
+----
+rows	ids
+20000	20000
+
+
+# A GEOGRAPHY keeps its own coordinate reference system.
+statement ok
+COPY (SELECT 'POINT(90 0)'::GEOGRAPHY('GEOGCRS["Moon",DATUM["Moon",ELLIPSOID["Moon",1737400,0]],CS[ellipsoidal,2],AXIS["latitude",north],AXIS["longitude",east],ANGLEUNIT["degree",0.0174532925199433]]') AS geog) TO '${__TEST_DIR__}/fgbt_moon.fgb';
+
+
+query
+SELECT srid, (SELECT typeof(geom) FROM '${__TEST_DIR__}/fgbt_moon.fgb') AS type FROM flatgeobuf_metadata('${__TEST_DIR__}/fgbt_moon.fgb');
+----
+srid	type
+NULL	GEOMETRY('GEOGCRS["Moon",DATUM["Moon",ELLIPSOID["Moon",1737400,0]],CS[ellipsoidal,2],AXIS["latitude",north],AXIS["longitude",east],ANGLEUNIT["degree",0.0174532925199433]]')
+
+
+# An index over a view fetches its rows from the files, with a further condition too.
+statement ok
+CREATE VIEW fgbt_view AS SELECT * FROM read_flatgeobuf('${__TEST_DIR__}/fgbt_parts/part=1/*.fgb');
+
+
+statement ok
+CREATE INDEX fgbt_index ON fgbt_view USING inverted (id);
+
+
+query
+SELECT id, ST_AsText(geom) AS geom FROM fgbt_index WHERE id IN (1, 4, 19999, 10000) AND geom && ST_MakeEnvelope(3, 3, 12000, 12000) ORDER BY id;
+----
+id	geom
+4	POINT(4 4)
+10000	POINT(10000 10000)
+
+
+statement ok
+DROP VIEW fgbt_view CASCADE;
+
+
+statement ok
+DROP TABLE fgbt_large, fgbt_many;

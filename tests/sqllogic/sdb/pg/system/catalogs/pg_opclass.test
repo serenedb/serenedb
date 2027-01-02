@@ -4,6 +4,7 @@ FROM pg_opclass o JOIN pg_am a ON a.oid = o.opcmethod
 ORDER BY o.opcname;
 ----
 opcname	amname	nsp	opcintype	opcdefault	opckeytype
+geo	inverted	pg_catalog	2276	f	0
 hnsw	inverted	pg_catalog	1021	f	0
 included	inverted	pg_catalog	2276	f	0
 ivf	inverted	pg_catalog	1021	f	0

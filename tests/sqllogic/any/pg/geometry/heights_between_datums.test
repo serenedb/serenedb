@@ -1,0 +1,52 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# Between three-dimensional systems heights move with the datum as well, since one spheroid lies above the other;
+# between two-dimensional ones they stay.
+query
+SELECT source, target, ST_AsText(ST_Transform(ST_MakePoint(x, y, 100), source, target), 6) AS moved FROM (VALUES
+  (1, 'EPSG:4995', 'EPSG:4979', 121, 14),
+  (2, 'EPSG:4979', 'EPSG:4995', 121, 14),
+  (3, 'EPSG:4683', 'EPSG:4326', 121, 14),
+  (4, 'EPSG:4993', 'EPSG:4979', 102, 18),
+  (5, 'EPSG:4979', 'EPSG:4985', 10, 50)) v(n, source, target, x, y) ORDER BY n;
+----
+source	target	moved
+EPSG:4995	EPSG:4979	POINT Z (121.001374 13.998534 145.231789)
+EPSG:4979	EPSG:4995	POINT Z (120.998626 14.001466 54.775592)
+EPSG:4683	EPSG:4326	POINT Z (121.001374 13.998534 100)
+EPSG:4993	EPSG:4979	POINT Z (101.999846 18.000059 65.158564)
+EPSG:4979	EPSG:4985	POINT Z (9.999846 49.999972 97.038137)
+
+
+# A geocentric system measures the same from the centre of the Earth.
+query
+SELECT ST_AsText(ST_Transform(ST_MakePoint(121, 14, 100), 'EPSG:4995', 'EPSG:4978'), 3) AS there, ST_AsText(ST_Transform(ST_MakePoint(-3188249.937, 5305850.815, 1532859.597), 'EPSG:4978', 'EPSG:4995'), 3) AS back;
+----
+there	back
+POINT Z (-3188249.937 5305850.815 1532859.597)	POINT Z (121 14 100)
+
+
+# When only one of the two systems has heights, there is nothing to move them to, and they stay.
+query
+SELECT source, target, ST_AsText(ST_Transform(ST_MakePoint(x, y, z), source, target), 3) AS moved FROM (VALUES
+  (1, 'EPSG:4995', 'EPSG:4326', 121, 14, 100),
+  (2, 'EPSG:4326', 'EPSG:4995', 121, 14, 100),
+  (3, 'EPSG:4995', 'EPSG:32651', 121, 14, 100),
+  (4, 'EPSG:32651', 'EPSG:4995', 500000, 1500000, 100),
+  (5, 'EPSG:4994', 'EPSG:4326', -3189000, 5307000, 1533000),
+  (6, 'EPSG:4994', 'EPSG:4979', -3189000, 5307000, 1533000),
+  (7, 'EPSG:4326', 'EPSG:4994', 121, 14, 100),
+  (8, 'EPSG:4683', 'EPSG:4978', 121, 14, 100)) v(n, source, target, x, y, z) ORDER BY n;
+----
+source	target	moved
+EPSG:4995	EPSG:4326	POINT Z (121.001 13.999 100)
+EPSG:4326	EPSG:4995	POINT Z (120.999 14.001 100)
+EPSG:4995	EPSG:32651	POINT Z (284126.495 1548475.232 100)
+EPSG:32651	EPSG:4995	POINT Z (122.999 13.57 100)
+EPSG:4994	EPSG:4326	POINT Z (121.003 13.996 1454.302)
+EPSG:4994	EPSG:4979	POINT Z (121.003 13.996 1499.543)
+EPSG:4326	EPSG:4994	POINT Z (-3187974.128 5305968.064 1533068.77)
+EPSG:4683	EPSG:4978	POINT Z (-3188227.331 5305813.196 1532848.656)

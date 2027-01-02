@@ -16,45 +16,36 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include "iresearch/types/geometry_type.hpp"
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/query_location.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/longitudes.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
 
 class StringHeap;
 
-enum class GeometryType : uint8_t {
-  INVALID = 0,
-  POINT = 1,
-  LINESTRING = 2,
-  POLYGON = 3,
-  MULTIPOINT = 4,
-  MULTILINESTRING = 5,
-  MULTIPOLYGON = 6,
-  GEOMETRYCOLLECTION = 7,
-};
-
-enum class VertexType : uint8_t {
-  XY = 0,
-  XYZ = 1,
-  XYM = 2,
-  XYZM = 3,
-};
+inline GeometryModel ModelOf(const LogicalType& type) {
+  return type.id() == LogicalTypeId::GEOGRAPHY ? GeometryModel::SPHERE
+                                               : GeometryModel::PLANE;
+}
 
 struct VertexXY {
   static constexpr auto TYPE = VertexType::XY;
   static constexpr auto HAS_Z = false;
   static constexpr auto HAS_M = false;
   static constexpr auto WIDTH = 2;
-  using STRUCT_TYPE = VectorStructType<double, double>;
 
   double x;
   double y;
@@ -67,7 +58,6 @@ struct VertexXYZ {
   static constexpr auto HAS_Z = true;
   static constexpr auto HAS_M = false;
   static constexpr auto WIDTH = 3;
-  using STRUCT_TYPE = VectorStructType<double, double, double>;
 
   double x;
   double y;
@@ -82,7 +72,6 @@ struct VertexXYM {
   static constexpr auto HAS_M = true;
   static constexpr auto HAS_Z = false;
   static constexpr auto WIDTH = 3;
-  using STRUCT_TYPE = VectorStructType<double, double, double>;
 
   double x;
   double y;
@@ -98,7 +87,6 @@ struct VertexXYZM {
   static constexpr auto HAS_Z = true;
   static constexpr auto HAS_M = true;
   static constexpr auto WIDTH = 4;
-  using STRUCT_TYPE = VectorStructType<double, double, double, double>;
 
   double x;
   double y;
@@ -109,18 +97,6 @@ struct VertexXYZM {
     return std::isnan(x) && std::isnan(y) && std::isnan(z) && std::isnan(m);
   }
 };
-
-constexpr bool HasZ(VertexType type) {
-  return type == VertexType::XYZ || type == VertexType::XYZM;
-}
-
-constexpr bool HasM(VertexType type) {
-  return type == VertexType::XYM || type == VertexType::XYZM;
-}
-
-constexpr uint32_t GetDimensions(VertexType type) {
-  return 2 + HasZ(type) + HasM(type);
-}
 
 enum class NanOrdinate : uint8_t {
   UNKNOWN,
@@ -174,7 +150,17 @@ class GeometryExtent {
   // In other words, is the range of the M-axis not empty and not unknown?
   bool HasM() const { return std::isfinite(m_min) && std::isfinite(m_max); }
 
-  bool IsEmptyXY() const { return !(x_min <= x_max && y_min <= y_max); }
+  bool IsEmptyXY() const {
+    return !(x_min <= x_max || HasX()) || !(y_min <= y_max);
+  }
+
+  GeometryExtent KnownAxes(GeometryModel model) const;
+
+  irs::geo::Longitudes GetLongitudes() const { return {x_min, x_max}; }
+  void SetLongitudes(const irs::geo::Longitudes& longitudes) {
+    x_min = longitudes.west;
+    x_max = longitudes.east;
+  }
 
   template<NanOrdinate NAN_ORDINATE = NanOrdinate::UNKNOWN, typename VERTEX>
   void Extend(const VERTEX& vertex) {
@@ -188,21 +174,35 @@ class GeometryExtent {
     }
   }
 
-  void Merge(const GeometryExtent& other) {
-    MergeAxis(x_min, x_max, other.x_min, other.x_max);
+  void Merge(const GeometryExtent& other, GeometryModel model) {
+    if (model == GeometryModel::SPHERE && HasX() && other.HasX()) {
+      SetLongitudes(GetLongitudes().Merged(other.GetLongitudes()));
+    } else {
+      MergeAxis(x_min, x_max, other.x_min, other.x_max);
+    }
     MergeAxis(y_min, y_max, other.y_min, other.y_max);
     MergeAxis(z_min, z_max, other.z_min, other.z_max);
     MergeAxis(m_min, m_max, other.m_min, other.m_max);
   }
 
-  bool IntersectsXY(const GeometryExtent& other) const {
-    return !(x_min > other.x_max || x_max < other.x_min ||
-             y_min > other.y_max || y_max < other.y_min);
+  bool IntersectsXY(const GeometryExtent& other, GeometryModel model) const {
+    if (y_min > other.y_max || y_max < other.y_min) {
+      return false;
+    }
+    if (model == GeometryModel::SPHERE && HasX() && other.HasX()) {
+      return GetLongitudes().Overlaps(other.GetLongitudes());
+    }
+    return !(x_min > other.x_max || x_max < other.x_min);
   }
 
-  bool ContainsXY(const GeometryExtent& other) const {
-    return x_min <= other.x_min && x_max >= other.x_max &&
-           y_min <= other.y_min && y_max >= other.y_max;
+  bool ContainsXY(const GeometryExtent& other, GeometryModel model) const {
+    if (!(y_min <= other.y_min && y_max >= other.y_max)) {
+      return false;
+    }
+    if (model == GeometryModel::SPHERE && HasX() && other.HasX()) {
+      return GetLongitudes().Covers(other.GetLongitudes());
+    }
+    return x_min <= other.x_min && x_max >= other.x_max;
   }
 
  private:
@@ -278,28 +278,36 @@ enum class GeometryStorageType : uint8_t {
   MULTIPOLYGON_XYZM = 102,
 };
 
-enum class MixedDimensions : uint8_t {
+enum class BrokenShapes : uint8_t {
   REJECT,
-  FILL,
+  KEEP,
 };
 
 struct WKBTypeCode {
+  static constexpr idx_t HEADER_SIZE = sizeof(uint8_t) + sizeof(uint32_t);
   static constexpr uint32_t EXTENDED_Z = 0x80000000;
   static constexpr uint32_t EXTENDED_M = 0x40000000;
   static constexpr uint32_t EXTENDED_SRID = 0x20000000;
-  static constexpr uint32_t EXTENDED_FLAGS = 0xF0000000;
+  static constexpr uint32_t BASE_BITS = 0x0FFFFFFF;
 
   static constexpr uint32_t Encode(GeometryType type, VertexType vertex_type) {
     return static_cast<uint32_t>(type) +
            1000 * static_cast<uint32_t>(vertex_type);
   }
 
+  static constexpr uint32_t EncodeExtended(GeometryType type,
+                                           VertexType vertex_type) {
+    return static_cast<uint32_t>(type) |
+           (duckdb::HasZ(vertex_type) ? EXTENDED_Z : 0) |
+           (duckdb::HasM(vertex_type) ? EXTENDED_M : 0);
+  }
+
   explicit constexpr WKBTypeCode(uint32_t code) : type_id(code) {
     if (code >= 1000) {
-      const auto iso_code = code & ~EXTENDED_FLAGS;
-      type_id = iso_code % 1000;
-      vertex_type_id = iso_code / 1000 | (code & EXTENDED_Z ? 1 : 0) |
-                       (code & EXTENDED_M ? 2 : 0);
+      const auto base = code & BASE_BITS;
+      type_id = base % 1000;
+      vertex_type_id =
+        base / 1000 | (code & EXTENDED_Z ? 1 : 0) | (code & EXTENDED_M ? 2 : 0);
       has_srid = (code & EXTENDED_SRID) != 0;
     }
   }
@@ -438,42 +446,55 @@ class WKBReader {
   const char* end;
 };
 
+struct ParsedShape {
+  string_t shape;
+  uint32_t srid = 0;
+};
+
+struct ShapeError {
+  std::string message;
+  std::optional<idx_t> at;
+};
+
 class Geometry {
  public:
-  static bool TryFromWKT(const string_t& wkt, string_t& result,
-                         StringHeap& heap, std::string& error_message);
-  //! Convert from WKT or the hexadecimal form of WKB, returns false and sets
-  //! error_message if the text is neither
-  static bool TryFromString(const string_t& text, string_t& result,
-                            StringHeap& heap, std::string& error_message);
-  //! Convert from WKT or the hexadecimal form of WKB
-  static bool FromString(const string_t& text, string_t& result,
-                         StringHeap& heap, bool strict,
-                         QueryLocation query_location);
+  static std::optional<ParsedShape> FromText(const string_t& text,
+                                             StringHeap& heap,
+                                             ShapeError& error);
+  static std::optional<ParsedShape> FromBinary(const string_t& wkb,
+                                               StringHeap& heap,
+                                               BrokenShapes broken,
+                                               ShapeError& error);
+  static std::optional<uint32_t> SridOf(std::string_view input);
 
   //! Convert to WKT
   static string_t ToString(StringHeap& heap, const string_t& geom);
   static idx_t TextBound(const string_t& geom);
   static char* WriteText(const string_t& geom, char* out);
 
-  //! Convert from WKB
-  static bool FromBinary(const string_t& wkb, string_t& result,
-                         StringHeap& heap, bool strict);
-  static bool FromBinary(const Vector& source, Vector& result, idx_t count,
-                         bool strict);
-  static bool TryFromBinary(const string_t& wkb, string_t& result,
-                            StringHeap& heap, std::string& error_message);
-  static bool TryFromHexBinary(const string_t& hex, string_t& result,
-                               StringHeap& heap,
-                               MixedDimensions mixed_dimensions,
-                               std::string& error_message);
-  static bool TryNormalizeBinary(const string_t& wkb, string_t& result,
-                                 StringHeap& heap,
-                                 MixedDimensions mixed_dimensions,
-                                 std::string& error_message);
+  static void FromStoredBinary(const Vector& source, Vector& result,
+                               idx_t count);
+  static void FromStoredText(const Vector& source, Vector& result, idx_t count);
+  static void FromStoredShapes(GeometryShape shape, Vector& source,
+                               Vector& result, idx_t count);
+  static void FromStoredUnion(const Vector& source, Vector& result,
+                              idx_t count);
+  static void FromStoredCollections(VertexType vertex, const Vector& source,
+                                    Vector& result, idx_t count);
 
-  //! Convert to WKB
-  static void ToBinary(const Vector& source, Vector& result);
+  static std::optional<GeometryModel> ModelOfEdges(std::string_view edges);
+  static GeometryType TypeOfEncoding(std::string_view encoding);
+
+  static bool IsExtended(const string_t& geom, uint32_t srid) {
+    const auto code =
+      Load<uint32_t>(const_data_ptr_cast(geom.GetPrefix())) >> 8;
+    return srid == 0 &&
+           code - 1 < static_cast<uint32_t>(GeometryType::GEOMETRYCOLLECTION);
+  }
+  static idx_t ExtendedSize(const string_t& geom, uint32_t srid) {
+    return geom.GetSize() + (srid == 0 ? 0 : sizeof(uint32_t));
+  }
+  static void WriteExtended(const string_t& geom, uint32_t srid, char* out);
 
   //! Get the geometry type and vertex type from the WKB
   static std::pair<GeometryType, VertexType> GetType(const string_t& wkb);

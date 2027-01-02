@@ -26,7 +26,7 @@ query
 SELECT regexp_matches(content, '\n +[0-9]+\. [0-9]+\. [0-9]+\.') AS shared,
        regexp_matches(content, '[0-9]+-[0-9]+\.\n') AS consecutive,
        regexp_matches(content, '\n +[0-9]+\. +to_hex\(255\)') AS individual,
-       regexp_matches(content, 'POINT \(3 4\).*;\n +----\n +5\.0') AS example
+       regexp_matches(content, '\n +[0-9]+\. +''POINT\(0 0\)''::GEOMETRY <-> ''POINT\(3 4\)''::GEOMETRY\n') AS example
 FROM read_text('${__TEST_DIR__}/shop');
 ----
 shared	consecutive	individual	example

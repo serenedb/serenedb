@@ -1,0 +1,353 @@
+# The box in a column's statistics covers the arcs between the vertices. Its
+# longitudes go east from x_min to x_max, past the antimeridian when x_min is
+# the larger one.
+statement ok
+CREATE TABLE geog_across (g geography);
+
+
+statement ok
+INSERT INTO geog_across VALUES ('LINESTRING(170 10, -170 20)');
+
+
+query
+SELECT (s).extent.x_min, (s).extent.x_max, (s).extent.y_min, (s).extent.y_max FROM (SELECT stats(g) AS s FROM geog_across LIMIT 1);
+----
+x_min	x_max	y_min	y_max
+170.0	-170.0	10.0	20.0
+
+
+query
+SELECT count(*) FILTER (WHERE g && 'POINT(180 15)') AS east, count(*) FILTER (WHERE g && 'POINT(-180 15)') AS west,
+       count(*) FILTER (WHERE g && 'POINT(0 15)') AS far_side, count(*) FILTER (WHERE g && 'POINT(180 50)') AS north
+FROM geog_across;
+----
+east	west	far_side	north
+1	1	0	0
+
+
+# A cast to a plane keeps the latitudes, and all longitudes.
+query
+SELECT (s).extent.x_min, (s).extent.x_max, (s).extent.y_min, (s).extent.y_max
+FROM (SELECT stats(g::geometry) AS s FROM geog_across LIMIT 1);
+----
+x_min	x_max	y_min	y_max
+-180.0	180.0	10.0	20.0
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM geog_across WHERE g && 'POINT(0 15)';
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  EMPTY_RESULT
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM geog_across WHERE g && 'POINT(180 15)';
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=1) Table: geog_across; Output: row-count only; Column Filter: (g && 'POINT(180 15)'::GEOGRAPHY)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM geog_across WHERE g::geometry && 'POINT(0 25)'::geometry;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  EMPTY_RESULT
+
+
+# 180 and -180 are one longitude.
+statement ok
+CREATE TABLE geog_seam (g geography);
+
+
+statement ok
+INSERT INTO geog_seam VALUES ('POINT(-180 0)'), ('POINT(180 0)');
+
+
+query
+SELECT (s).extent.x_min = (s).extent.x_max AS one_longitude, abs((s).extent.x_min) AS longitude FROM (SELECT stats(g) AS s FROM geog_seam LIMIT 1);
+----
+one_longitude	longitude
+t	180
+
+
+query
+SELECT count(*) AS seam FROM geog_seam WHERE g && 'POINT(180 0)';
+----
+seam
+2
+
+
+query
+SELECT count(*) AS seam FROM geog_seam WHERE g && 'POINT(-180 0)';
+----
+seam
+2
+
+
+query
+SELECT count(*) AS beside FROM geog_seam WHERE g && 'POINT(179 0)';
+----
+beside
+0
+
+
+# Two halves make a full circle.
+statement ok
+CREATE TABLE geog_halves (g geography);
+
+
+statement ok
+INSERT INTO geog_halves VALUES ('LINESTRING(-90 0, 0 0, 90 0)'), ('LINESTRING(90 0, 179 0, -90 0)');
+
+
+query
+SELECT (s).extent.x_min, (s).extent.x_max FROM (SELECT stats(g) AS s FROM geog_halves LIMIT 1);
+----
+x_min	x_max
+-180.0	180.0
+
+
+query
+SELECT count(*) AS first_half FROM geog_halves WHERE g && 'POINT(0 0)';
+----
+first_half
+1
+
+
+query
+SELECT count(*) AS second_half FROM geog_halves WHERE g && 'POINT(123 0)';
+----
+second_half
+1
+
+
+# The arcs from 45 N to 45 N over 90 degrees reach 54.7 N, and a ring around a
+# pole holds it.
+statement ok
+CREATE TABLE geog_arcs (id INTEGER, g geography);
+
+
+statement ok
+INSERT INTO geog_arcs VALUES (1, 'LINESTRING(0 45, 90 45)');
+
+
+query
+SELECT (s).extent.x_min, (s).extent.x_max, (s).extent.y_min, round((s).extent.y_max::numeric, 4) AS y_max FROM (SELECT stats(g) AS s FROM geog_arcs LIMIT 1);
+----
+x_min	x_max	y_min	y_max
+0.0	90.0	45.0	54.7356
+
+
+query
+SELECT count(*) AS under FROM geog_arcs WHERE g && 'POINT(45 54)';
+----
+under
+1
+
+
+query
+SELECT count(*) AS over FROM geog_arcs WHERE g && 'POINT(45 55)';
+----
+over
+0
+
+
+statement ok
+TRUNCATE geog_arcs;
+
+
+statement ok
+INSERT INTO geog_arcs VALUES (1, 'LINESTRING(0 10, 170 10, -170 10, 0 10)');
+
+
+query
+SELECT (s).extent.x_min, (s).extent.x_max, (s).extent.y_min, round((s).extent.y_max::numeric, 4) AS y_max FROM (SELECT stats(g) AS s FROM geog_arcs LIMIT 1);
+----
+x_min	x_max	y_min	y_max
+-180.0	180.0	10.0	63.6975
+
+
+query
+SELECT count(*) AS on_the_last_arc FROM geog_arcs WHERE g && 'POINT(-85 63.69)';
+----
+on_the_last_arc
+1
+
+
+statement ok
+TRUNCATE geog_arcs;
+
+
+statement ok
+INSERT INTO geog_arcs VALUES (1, 'POLYGON((0 80, 90 80, 180 80, -90 80, 0 80))');
+
+
+query
+SELECT (s).extent.x_min, (s).extent.x_max, (s).extent.y_min, (s).extent.y_max FROM (SELECT stats(g) AS s FROM geog_arcs LIMIT 1);
+----
+x_min	x_max	y_min	y_max
+-180.0	180.0	80.0	90.0
+
+
+# A row's coordinates always match the row itself, whatever rounding did to the
+# box it is in.
+statement ok
+CREATE TABLE geog_ulps (g geography);
+
+
+statement ok
+INSERT INTO geog_ulps VALUES ('POINT(180 0)'), ('POINT(-34.436061507319117 0)'), ('POINT(-21.644696034872688 0)'), ('POINT(-33.974438731270403 0)');
+
+
+query
+SELECT count(*) AS itself FROM geog_ulps WHERE g && 'POINT(-21.644696034872688 0)';
+----
+itself
+1
+
+
+query
+SELECT count(*) AS itself FROM geog_ulps WHERE g && 'POINT(-34.436061507319117 0)';
+----
+itself
+1
+
+
+statement ok
+TRUNCATE geog_ulps;
+
+
+statement ok
+INSERT INTO geog_ulps VALUES ('POINT(-128.20366710520983 0)'), ('POINT(22.404613198913019 0)');
+
+
+query
+SELECT count(*) AS itself FROM geog_ulps WHERE g && 'POINT(22.404613198913019 0)';
+----
+itself
+1
+
+
+# Filters on a coordinate see numbers, not longitudes.
+statement ok
+CREATE TABLE geog_numbers (g geography);
+
+
+statement ok
+INSERT INTO geog_numbers VALUES ('POINT(179 0)'), ('POINT(-179 0)');
+
+
+query
+SELECT (SELECT count(*) FROM geog_numbers WHERE (g).x > 178) AS east, (SELECT count(*) FROM geog_numbers WHERE (g).x < -178) AS west,
+       (SELECT count(*) FROM geog_numbers WHERE (g).x > 179.5) AS seam;
+----
+east	west	seam
+1	1	0
+
+
+statement ok
+TRUNCATE geog_numbers;
+
+
+statement ok
+INSERT INTO geog_numbers VALUES ('POINT(-159.6 0)');
+
+
+statement ok
+INSERT INTO geog_numbers SELECT ('POINT(' || x || ' 0)')::geography FROM generate_series(-140, 160, 20) x;
+
+
+statement ok
+INSERT INTO geog_numbers VALUES ('POINT(180 0)'), ('POINT(-180 0)');
+
+
+query
+SELECT (s).extent.x_min, (s).extent.x_max FROM (SELECT stats(g) AS s FROM geog_numbers LIMIT 1);
+----
+x_min	x_max
+-159.6	180.0
+
+
+query
+SELECT (SELECT count(*) FROM geog_numbers WHERE (g).x = -180) AS seam, (SELECT count(*) FROM geog_numbers WHERE (g).x < -170) AS west,
+       (SELECT count(*) FROM geog_numbers WHERE (g).x > 170) AS east;
+----
+seam	west	east
+1	1	1
+
+
+statement ok
+TRUNCATE geog_numbers;
+
+
+statement ok
+INSERT INTO geog_numbers VALUES ('POINT(-89.628983761736379 0)'), ('POINT(-16.448723746794428 0)'), ('POINT(-16.448723746794425 0)');
+
+
+query
+SELECT (SELECT count(*) FROM geog_numbers WHERE (g).x = -16.448723746794425::float8) AS same,
+       (SELECT count(*) FROM geog_numbers WHERE (g).x > -16.448723746794428::float8) AS larger;
+----
+same	larger
+1	1
+
+
+# Empty geographies have no box, and an unknown coordinate can be anywhere.
+statement ok
+CREATE TABLE geog_unknown (g geography);
+
+
+statement ok
+INSERT INTO geog_unknown VALUES ('POINT EMPTY'), ('POINT(10 10)'), (NULL);
+
+
+query
+SELECT (s).extent.x_min, (s).extent.x_max, (s).has_empty_geom, (s).null_count FROM (SELECT stats(g) AS s FROM geog_unknown LIMIT 1);
+----
+x_min	x_max	has_empty_geom	null_count
+10.0	10.0	true	1
+
+
+query
+SELECT count(*) AS beside_empty FROM geog_unknown WHERE g && 'POINT(10 10)';
+----
+beside_empty
+1
+
+
+statement ok
+DROP TABLE geog_across, geog_seam, geog_halves, geog_arcs, geog_ulps, geog_numbers, geog_unknown;
+
+
+# A distance that closes the gap which the longitudes of a constant leave open reaches all longitudes.
+statement ok
+CREATE TABLE on_15 AS SELECT i AS id, ST_Point(15, (i % 10) / 10.0)::geography AS g FROM generate_series(1, 100) t(i);
+
+
+query
+SELECT bool_and(ST_Distance(g, 'MULTIPOINT(-180 0, -150 0, -120 0, -90 0, -60 0, -30 0, 0 0, 30 0, 60 0, 90 0, 120 0, 150 0)'::geography) BETWEEN 1000000 AND 2000000) AS between_them FROM on_15;
+----
+between_them
+t
+
+
+query
+SELECT count(*) AS far FROM on_15 WHERE ST_DWithin(g, 'MULTIPOINT(-180 0, -150 0, -120 0, -90 0, -60 0, -30 0, 0 0, 30 0, 60 0, 90 0, 120 0, 150 0)'::geography, 2000000);
+----
+far
+100
+
+
+query
+SELECT count(*) AS near FROM on_15 WHERE ST_DWithin(g, 'MULTIPOINT(-180 0, -150 0, -120 0, -90 0, -60 0, -30 0, 0 0, 30 0, 60 0, 90 0, 120 0, 150 0)'::geography, 1000000);
+----
+near
+0
+
+
+statement ok
+DROP TABLE on_15;

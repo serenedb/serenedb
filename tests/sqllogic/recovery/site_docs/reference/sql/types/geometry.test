@@ -26,13 +26,13 @@ FROM geometries
 ORDER BY id;
 ----
 id	geom
-1	POINT (30 10)
-2	LINESTRING (30 10, 10 30, 40 40)
-3	POLYGON ((30 10, 40 40, 20 40, 10 20, 30 10))
-4	MULTIPOINT (10 40, 40 30, 20 20, 30 10)
-5	MULTILINESTRING ((10 10, 20 20, 10 40), (40 40, 30 30, 40 20))
-6	MULTIPOLYGON (((30 20, 45 40, 10 40, 30 20)), ((15 5, 40 10, 10 20, 5 10, 15 5)))
-7	GEOMETRYCOLLECTION (POINT (40 10), LINESTRING (10 10, 20 20, 10 40), POLYGON ((40 40, 20 45, 45 30, 40 40)))
+1	POINT(30 10)
+2	LINESTRING(30 10,10 30,40 40)
+3	POLYGON((30 10,40 40,20 40,10 20,30 10))
+4	MULTIPOINT((10 40),(40 30),(20 20),(30 10))
+5	MULTILINESTRING((10 10,20 20,10 40),(40 40,30 30,40 20))
+6	MULTIPOLYGON(((30 20,45 40,10 40,30 20)),((15 5,40 10,10 20,5 10,15 5)))
+7	GEOMETRYCOLLECTION(POINT(40 10),LINESTRING(10 10,20 20,10 40),POLYGON((40 40,20 45,45 30,40 40)))
 
 
 # DOCS_TEST: example_002
@@ -58,7 +58,7 @@ FROM points
 ORDER BY id;
 ----
 id	geom
-1	POINT (30 10)
+1	POINT(30 10)
 2	POINT Z (30 10 5)
 3	POINT M (30 10 1)
 4	POINT ZM (30 10 5 1)
@@ -71,7 +71,63 @@ INSERT INTO points VALUES
 db error: ERROR: Failed to parse geometry: Geometry has inconsistent Z/M dimensions at offset 43
 
 
+# DOCS_TEST: example_003
+
+# DOCS_TEST_BODY
+
+statement ok
+-- Write every row group of GEOMETRY columns in the binary form
+SET geometry_minimum_shredding_size = -1;
+
+statement ok
+-- Shred row groups of any size
+SET geometry_minimum_shredding_size = 0;
+
+
+# DOCS_TEST: example_004
+
+# DOCS_TEST_BODY
+
+statement ok
+SET geometry_minimum_shredding_size = -1;
+
+statement ok
+CREATE TABLE binary_points WITH (compaction_interval = 0) AS
+SELECT printf('POINT (%d %d)', x, y)::GEOMETRY AS geom
+FROM range(0, 100) AS rx(x), range(0, 100) AS ry(y);
+
+statement ok
+SET geometry_minimum_shredding_size = 0;
+
+statement ok
+CREATE TABLE shredded_points WITH (compaction_interval = 0) AS
+SELECT printf('POINT (%d %d)', x, y)::GEOMETRY AS geom
+FROM range(0, 100) AS rx(x), range(0, 100) AS ry(y);
+
+statement ok
+VACUUM (FLUSH_ALL);
+
+query
+SELECT table_name, column_path, segment_type
+FROM (
+    SELECT 'binary_points' AS table_name, * FROM pragma_storage_info('binary_points')
+    UNION ALL
+    SELECT 'shredded_points' AS table_name, * FROM pragma_storage_info('shredded_points')
+)
+WHERE segment_type <> 'VALIDITY'
+GROUP BY ALL
+ORDER BY ALL;
+----
+table_name	column_path	segment_type
+binary_points	[0]	GEOMETRY
+shredded_points	[0, 2, 1]	DOUBLE
+shredded_points	[0, 2, 2]	DOUBLE
+
+
 # DOCS_TEST: example_005
+
+statement ok
+RESET geometry_minimum_shredding_size;
 
 statement ok
 USE $__DATABASE__;
@@ -96,14 +152,73 @@ geom_stats
 # DOCS_TEST_BODY
 
 query
-SELECT crs_name, auth_name, auth_code
+SELECT crs_name, description, kind
 FROM sdb_coordinate_systems()
-WHERE auth_name = 'OGC' AND database_name = current_database()
+WHERE srid IN (4326, 3857)
 ORDER BY crs_name;
 ----
-crs_name	auth_name	auth_code
-OGC:CRS83	OGC	CRS83
-OGC:CRS84	OGC	CRS84
+crs_name	description	kind
+EPSG:3857	WGS 84 / Pseudo-Mercator	projected
+EPSG:4326	WGS 84	geographic
+OGC:CRS84	WGS 84 (CRS84)	geographic
+
+# DOCS_TEST: definition
+
+# DOCS_TEST_BODY
+
+query
+SELECT typeof('POINT(500000 5000000)'::GEOMETRY('PROJCS["WGS_1984_UTM_Zone_33N",
+  GEOGCS["GCS_WGS_1984",
+    DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],
+    PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],
+  PROJECTION["Transverse_Mercator"],
+  PARAMETER["False_Easting",500000.0],PARAMETER["False_Northing",0.0],
+  PARAMETER["Central_Meridian",15.0],PARAMETER["Scale_Factor",0.9996],
+  PARAMETER["Latitude_Of_Origin",0.0],UNIT["Meter",1.0]]')) AS type;
+----
+type
+GEOMETRY('EPSG:32633')
+
+# DOCS_TEST: transform
+
+# DOCS_TEST_BODY
+
+query
+SELECT ST_AsEWKT(ST_Transform('SRID=4326;POINT(13.4 52.5)'::GEOMETRY, 32633), 2) AS utm,
+       ST_AsEWKT(ST_Transform('SRID=4326;POINT(13.4 52.5)'::GEOMETRY,
+                              '+proj=laea +lat_0=52 +lon_0=13'), 2) AS around_berlin;
+----
+utm	around_berlin
+SRID=32633;POINT(391390.73 5817855.24)	POINT(27164.45 55710.27)
+
+# DOCS_TEST: transform_rows
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TEMP TABLE cities (name TEXT, geom GEOMETRY('EPSG:4326'));
+
+statement ok
+INSERT INTO cities VALUES
+  ('Berlin', 'POINT(13.4 52.5)'),
+  ('New York', 'POINT(-73.9 40.7)'),
+  ('Tokyo', 'POINT(139.7 35.7)');
+
+query
+SELECT name, zone, round(ST_Area(ST_Transform(circle, 'EPSG:' || zone, 4326)::GEOGRAPHY)) AS area
+FROM (
+  SELECT name, zone, ST_Buffer(ST_Transform(geom, zone), 100) AS circle
+  FROM (
+    SELECT name, geom, 32601 + floor((ST_X(geom) + 180) / 6)::INTEGER AS zone
+    FROM cities
+  ) AS zones
+) AS circles
+ORDER BY name;
+----
+name	zone	area
+Berlin	32633	31230
+New York	32618	31233
+Tokyo	32654	31229
 
 # DOCS_TEST: example_007
 
@@ -130,7 +245,7 @@ query
 SELECT 'POINT(1 2)'::GEOMETRY('FOO:1337')::TEXT AS my_point;
 ----
 my_point
-POINT (1 2)
+POINT(1 2)
 
 
 # DOCS_TEST: example_010
@@ -141,7 +256,7 @@ query
 SELECT ST_SetCRS('POINT(4.897070 52.377956)'::GEOMETRY, 'OGC:CRS84')::TEXT AS with_crs;
 ----
 with_crs
-POINT (4.89707 52.377956)
+POINT(4.89707 52.377956)
 
 
 # DOCS_TEST: example_011
@@ -149,17 +264,17 @@ POINT (4.89707 52.377956)
 # DOCS_TEST_BODY
 
 query
-SELECT 'POINT(4.897070 52.377956)'::GEOMETRY('OGC:CRS84')::GEOMETRY::TEXT AS no_crs;
+SELECT ST_CRS(ST_SetSRID('POINT(4.897070 52.377956)'::GEOMETRY('OGC:CRS84'), 0)) AS no_crs;
 ----
 no_crs
-POINT (4.89707 52.377956)
+NULL
 
 
 query
-SELECT ST_SetCRS('POINT(4.897070 52.377956)'::GEOMETRY('OGC:CRS84'), '')::TEXT AS no_crs;
+SELECT ST_CRS(ST_SetCRS('POINT(4.897070 52.377956)'::GEOMETRY('OGC:CRS84'), '')) AS no_crs;
 ----
 no_crs
-POINT (4.89707 52.377956)
+NULL
 
 
 # DOCS_TEST: example_012
@@ -186,7 +301,7 @@ query
 SELECT '\x0101000000000000000000F03F0000000000000040'::BLOB::GEOMETRY::TEXT AS geom;
 ----
 geom
-POINT (1 2)
+POINT(1 2)
 
 # DOCS_TEST: hex_wkb
 
@@ -196,10 +311,95 @@ query
 SELECT '0101000000000000000000F03F0000000000000040'::GEOMETRY::TEXT AS geom;
 ----
 geom
-POINT (1 2)
+POINT(1 2)
 
 query
 SELECT '{POINT(1 2):LINESTRING(0 0,1 1)}'::GEOMETRY[] AS geoms;
 ----
 geoms
 {0101000000000000000000F03F0000000000000040:01020000000200000000000000000000000000000000000000000000000000F03F000000000000F03F}
+
+
+# DOCS_TEST: typed_columns
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE stops (
+    id INTEGER,
+    place GEOMETRY(Point, 4326),
+    route GEOMETRY(LineStringZ)
+);
+
+statement ok
+INSERT INTO stops VALUES
+    (1, 'POINT(13.4 52.5)', 'LINESTRING Z (0 0 1, 1 1 2)');
+
+statement error
+INSERT INTO stops (id, place) VALUES (2, 'LINESTRING(0 0, 1 1)');
+----
+db error: ERROR: Geometry type (LineString) does not match column type (Point)
+
+
+statement error
+INSERT INTO stops (id, place) VALUES (2, 'SRID=3857;POINT(1 2)');
+----
+db error: ERROR: Geometry SRID (3857) does not match column SRID (4326)
+
+
+query
+SELECT f_geometry_column, type, coord_dimension, srid
+FROM geometry_columns
+WHERE f_table_name = 'stops';
+----
+f_geometry_column	type	coord_dimension	srid
+place	POINT	2	4326
+route	LINESTRING	3	0
+
+
+# DOCS_TEST: alter_to_typed_column
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE sensors (id INTEGER, place GEOMETRY);
+
+statement ok
+INSERT INTO sensors VALUES (1, 'POINT(13.4 52.5)');
+
+statement ok
+ALTER TABLE sensors
+    ALTER COLUMN place TYPE GEOMETRY(Point, 4326);
+
+query
+SELECT ST_AsEWKT(place) AS place
+FROM sensors;
+----
+place
+SRID=4326;POINT(13.4 52.5)
+
+
+# DOCS_TEST: geojson_text
+
+# DOCS_TEST_BODY
+
+query
+SELECT ST_AsText('{"type": "Point", "coordinates": [13.4, 52.5]}'::GEOMETRY) AS point;
+----
+point
+POINT(13.4 52.5)
+
+
+# DOCS_TEST: postgresql_shapes
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    'POINT(1 2)'::GEOMETRY::POINT AS point,
+    'LINESTRING(1 2, 3 4)'::GEOMETRY::PATH AS path,
+    'POLYGON((0 0, 1 0, 1 1, 0 0))'::GEOMETRY::POLYGON AS polygon,
+    ST_AsText('((0,0),(4,0),(4,4))'::POLYGON::GEOMETRY) AS geometry;
+----
+point	path	polygon	geometry
+(1,2)	[(1,2),(3,4)]	((0,0),(1,0),(1,1),(0,0))	POLYGON((0 0,4 0,4 4,0 0))

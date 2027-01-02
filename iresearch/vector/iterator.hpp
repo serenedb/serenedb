@@ -34,7 +34,7 @@ const Vector& VectorIteratorGetListChild(const Vector& vector);
 class VectorValidityIterator {
  public:
   explicit VectorValidityIterator(const Vector& vector) : count(vector.size()) {
-    vector.ToUnifiedFormat(format);
+    vector.ValidityToUnifiedFormat(format);
   }
 
   bool IsValid(idx_t i) const {

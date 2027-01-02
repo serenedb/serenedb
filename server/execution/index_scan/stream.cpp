@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
+#include <limits>
 
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/docs/make.hpp"
@@ -47,7 +48,23 @@ void StartUnit(ScanGlobalState& g, StreamLocalState<Scored>& l) {
   l.stop_row = l.unit.rows.end;
   l.unit_done = false;
   l.started = true;
-  if (!resume) {
+  if (resume && !g.remote) {
+    l.unit_done = !l.root;
+    return;
+  }
+  const auto& seg_query = EnsureSegmentQuery(g, &l, seg_idx);
+  if (irs::QueryBuilder::IsEmpty(seg_query)) {
+    l.ReleasePlans();
+    l.stop_row = std::numeric_limits<uint64_t>::max();
+    l.unit_done = true;
+    return;
+  }
+  const auto span = g.UnitSpan(l.unit);
+  const auto begin_segment = [&](std::span<const irs::ColFilterSpec> filters,
+                                 bool is_measured = false) {
+    if (resume) {
+      return;
+    }
     if (g.needs_lookup && !seg.Column(kGeneratedPKId)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -56,19 +73,10 @@ void StartUnit(ScanGlobalState& g, StreamLocalState<Scored>& l) {
     }
     SDB_ASSERT(l.hit_batcher->Empty());
     l.hit_batcher->BeginSegment(seg_idx, seg, g.client_context,
-                                &l.filter_states, l.seg_cls.active);
-  } else if (!g.remote) {
-    l.unit_done = !l.root;
-    return;
-  }
-  const auto& seg_query = EnsureSegmentQuery(g, &l, seg_idx);
-  if (irs::QueryBuilder::IsEmpty(seg_query)) {
-    l.ReleasePlans();
-    l.unit_done = true;
-    return;
-  }
-  const auto span = g.UnitSpan(l.unit);
+                                &l.filter_states, filters, is_measured);
+  };
   if constexpr (Scored) {
+    begin_segment(l.seg_cls.active);
     SDB_ENSURE(g.scorer_obj,
                "a scan that emits a score has a scorer to compute it with");
     l.score_fetcher.Clear();
@@ -76,7 +84,13 @@ void StartUnit(ScanGlobalState& g, StreamLocalState<Scored>& l) {
       seg_query,
       {.scorer = *g.scorer_obj, .fetcher = l.score_fetcher, .span = span});
   } else {
-    l.root = irs::docs::MakeRoot(seg_query, {.span = span});
+    l.root = g.nearest ? MakeNearestRoot(g, l, seg_idx, seg_query) : nullptr;
+    if (l.root) {
+      begin_segment({}, /*is_measured=*/true);
+    } else {
+      begin_segment(l.seg_cls.active);
+      l.root = irs::docs::MakeRoot(seg_query, {.span = span});
+    }
   }
   EnsurePlanned(l.root != nullptr);
 }
@@ -133,10 +147,11 @@ void PushHits(ScanGlobalState& g, StreamLocalState<Scored>& l) {
                            !sampling.is_percentage && sampling.sample_rate < 1;
   while (!l.unit_done) {
     auto row = l.next_row;
-    if (!batcher.Filters().Empty()) {
-      if (const auto dead = batcher.Filters().DeadUntil(row); dead != 0) {
-        row = dead;
-      }
+    if constexpr (!Scored) {
+      row = l.root->SkipTo(row, l.stop_row);
+    }
+    if (const auto dead = batcher.DeadUntil(row); dead != 0) {
+      row = dead;
     }
     if (sample_vectors) {
       if (const auto sampled = SampledRow(g, l, row); sampled != row) {

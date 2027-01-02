@@ -1,14 +1,15 @@
 statement error
 SELECT ST_AsMVT(pit, 'Roshan') FROM (SELECT ST_GeomFromText('POLYGON ((1 1,1 1))') AS geom) pit;
 ----
-db error: ERROR: ST_AsMVT: POLYGON ring cant contain less than 3 vertices
+db error: ERROR: Failed to parse geometry: A ring needs at least 4 points at offset 9
 
 
-statement error
-SELECT ST_AsMVT(pits, 'Roshan')
-FROM (SELECT ST_GeomFromText('MULTIPOLYGON (((1 1,3 1,2 2,1 1)),((5 5,5 5)))') AS geom) pits;
+query
+SELECT hex(ST_AsMVT(pits, 'Roshan')) AS with_a_ring_of_one_place
+FROM (SELECT ST_GeomFromText('MULTIPOLYGON (((1 1,3 1,2 2,1 1)),((5 5,5 5,5 5,5 5)))') AS geom) pits;
 ----
-db error: ERROR: ST_AsMVT: POLYGON ring cant contain less than 3 vertices
+with_a_ring_of_one_place
+1A250A06526F7368616E12161803221209020212040001020F09060612000000000F2880207802
 
 
 statement ok
@@ -33,4 +34,4 @@ WITH replay AS (
 SELECT hex(both_hooks) AS both_hooks, hex(last_hook) AS last_hook FROM highlights WHERE tick = 0;
 ----
 both_hooks	last_hook
-1A1C78020A036D6964120718012203090204120718012203090604288002	1A1378020A036D6964120718012203090604288002
+1A1C0A036D69641207180122030902041207180122030906042880027802	1A130A036D69641207180122030906042880027802

@@ -49,6 +49,8 @@ std::shared_ptr<duckdb::IcebergTableMetadata> DraftTable(
 catalog::RemoteObject DraftView(const catalog::RemoteCall& call,
                                 const duckdb::CreateViewInfo& view,
                                 const catalog::RemotePath& target);
+void WarnOfLosses(duckdb::ClientContext& context, std::string_view column,
+                  const duckdb::LogicalType& type);
 std::string CreateTableBody(const duckdb::IcebergTableMetadata& metadata,
                             std::string_view name, bool stage);
 std::string CreateViewBody(const catalog::RemoteObject& view);

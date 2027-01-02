@@ -38,7 +38,6 @@
 #include "iresearch/formats/column/codecs/numeric/kernels.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/writer.hpp"
-#include "iresearch/utils/bits/min_max.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -352,7 +351,7 @@ class Values final : public State {
       last = values[count - 1];
       ExtendBounds(b, bounds);
       if constexpr (std::is_floating_point_v<T>) {
-        MeasureFloats(values, count);
+        UpdateStats(_stats, values, count);
       }
     }
     _runs = runs;
@@ -402,42 +401,6 @@ class Values final : public State {
     _first = values[0];
     _runs = static_cast<uint32_t>(count);
     UpdateStatsBounds();
-  }
-
-  void MeasureFloats(const U* values, size_t count) {
-    constexpr auto kSign = static_cast<U>(U{1} << (8 * sizeof(U) - 1));
-    constexpr auto kInfinity =
-      std::bit_cast<U>(std::numeric_limits<T>::infinity());
-    auto lo = std::numeric_limits<T>::infinity();
-    auto hi = -lo;
-    ExtendMinMax(lo, hi, count,
-                 [&](size_t i) { return std::bit_cast<T>(values[i]); });
-    bool nan = false;
-    bool negative_zero = false;
-    bool positive_zero = false;
-    for (size_t j = 0; j < count; ++j) {
-      const U bits = values[j];
-      nan |= static_cast<U>(bits & static_cast<U>(~kSign)) > kInfinity;
-      negative_zero |= bits == kSign;
-      positive_zero |= bits == 0;
-    }
-    if (lo <= hi) {
-      _stats.UpdateMinMax(lo);
-      _stats.UpdateMinMax(hi);
-    }
-    if (negative_zero) {
-      _stats.UpdateMinMax(std::bit_cast<T>(kSign));
-    }
-    if (positive_zero) {
-      _stats.UpdateMinMax(T{0});
-    }
-    if (nan) {
-      size_t j = 0;
-      while (static_cast<U>(values[j] & static_cast<U>(~kSign)) <= kInfinity) {
-        ++j;
-      }
-      _stats.UpdateMinMax(std::bit_cast<T>(values[j]));
-    }
   }
 
   void Add(const duckdb::Vector& input) {

@@ -1043,6 +1043,11 @@ reference_set_t<const MetaPipeline> FindInvariantRecursiveMetaPipelines(
         can_cache_build = !PropagatesBuildSide(blockwise_nl_join.join_type);
         break;
       }
+      case PhysicalOperatorType::SPATIAL_JOIN:
+        can_cache_build =
+          meta_pipeline->Type() == MetaPipelineType::JOIN_BUILD &&
+          !PropagatesBuildSide(downCast<PhysicalJoin>(*sink).join_type);
+        break;
       case PhysicalOperatorType::CROSS_PRODUCT:
         can_cache_build = meta_pipeline->Type() == MetaPipelineType::JOIN_BUILD;
         break;

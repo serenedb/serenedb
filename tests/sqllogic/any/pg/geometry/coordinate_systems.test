@@ -1,0 +1,211 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# The system can be a column.
+query
+SELECT zone, ST_AsText(ST_Transform(geom, 32600 + zone), 3) AS utm, ST_AsText(ST_Transform(geom, 'EPSG:' || (25800 + zone)), 3) AS etrs, ST_AsText(ST_Transform(ST_Transform(geom, 32600 + zone), 'EPSG:' || (32600 + zone), 4326), 8) AS back FROM (VALUES (32, 'SRID=4326;POINT(9.5 48)'::geometry), (33, 'SRID=4326;POINT(13.4 52.5)'::geometry), (35, 'SRID=4326;POINT(25 60)'::geometry), (NULL, 'SRID=4326;POINT(1 2)'::geometry), (31, NULL)) t(zone, geom) ORDER BY zone;
+----
+zone	utm	etrs	back
+31	NULL	NULL	NULL
+32	POINT(537297.703 5316421.167)	POINT(537297.703 5316421.167)	POINT(9.5 48)
+33	POINT(391390.731 5817855.241)	POINT(391390.731 5817855.241)	POINT(13.4 52.5)
+35	POINT(388455.958 6653097.435)	POINT(388455.958 6653097.435)	POINT(25 60)
+NULL	NULL	NULL	NULL
+
+
+query
+SELECT ST_AsText(ST_Transform(ST_Point(x, y), a, b), 3) AS place FROM (VALUES (500000, 5000000, 'EPSG:32633', 'EPSG:3857'), (500000, 5000000, 'EPSG:32632', 'EPSG:3857'), (500000, 5000000, 'EPSG:32633', 'EPSG:32632'), (15, 45, 'EPSG:4326', '+proj=laea +lat_0=45 +lon_0=14'), (15, 45, 'EPSG:4326', '+proj=laea +lat_0=44 +lon_0=15')) t(x, y, a, b) ORDER BY 1;
+----
+place
+POINT(0 111119.514)
+POINT(1001875.417 5645715.775)
+POINT(1669792.362 5645715.775)
+POINT(78844.34 484.9)
+POINT(971622.974 5017540.251)
+
+
+# A circle of 100 metres around every point, each in the UTM zone it lies in.
+query
+SELECT round(ST_Area(ST_Transform(ST_Buffer(ST_Transform(geom, zone), 100), 'EPSG:' || zone, 4326)::geography)) AS area FROM (SELECT ST_Point(lon, lat, 4326) AS geom, 32601 + floor((lon + 180) / 6)::int AS zone FROM (VALUES (13.4, 52.5), (-73.9, 40.7), (139.7, 35.7)) c(lon, lat)) p ORDER BY 1;
+----
+area
+31229
+31230
+31233
+
+
+onlyif postgres
+statement ok
+SELECT ST_Transform(geom, srid) FROM (VALUES ('SRID=4326;POINT(1 2)'::geometry, 4326), ('SRID=4326;POINT(1 2)', 999000)) t(geom, srid);
+
+
+
+skipif postgres
+statement error
+SELECT ST_Transform(geom, srid) FROM (VALUES ('SRID=4326;POINT(1 2)'::geometry, 4326), ('SRID=4326;POINT(1 2)', 999000)) t(geom, srid);
+----
+db error: ERROR: ST_Transform doesn't know the coordinate system 999000
+HINT: ST_Transform also takes PROJ strings such as '+proj=utm +zone=33 +datum=WGS84'.
+
+
+
+# A name, a URN or a definition.
+query
+SELECT n, ST_AsText(ST_Transform('SRID=4326;POINT(10.5 50.25)'::geometry, system), 3) AS place FROM (VALUES (1, 'EPSG:25832'), (2, 'epsg:25832'), (3, 'ETRS89 / UTM zone 32N'), (4, 'urn:ogc:def:crs:EPSG::3857'), (5, 'WGS 84 / Pseudo-Mercator'), (6, 'ESRI:54030'), (7, 'OGC:CRS84'), (8, 'EPSG:4326+5773')) t(n, system) WHERE n < 8 ORDER BY n;
+----
+n	place
+1	POINT(606939.917 5567503.816)
+2	POINT(606939.917 5567503.816)
+3	POINT(606939.917 5567503.816)
+4	POINT(1168854.653 6489684.536)
+5	POINT(1168854.653 6489684.536)
+6	POINT(859444.6 5352744.736)
+7	POINT(10.5 50.25)
+
+
+query
+SELECT ST_AsText(ST_Transform('SRID=4326;POINT(-1.5 52)'::geometry, 'PROJCS["mine",GEOGCS["x",DATUM["OSGB_1936",SPHEROID["Airy 1830",6377563.396,299.3249646]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",49],PARAMETER["central_meridian",-2],PARAMETER["scale_factor",0.9996],PARAMETER["false_easting",400000],PARAMETER["false_northing",-100000],UNIT["metre",1]]'), 3) AS wkt1, ST_AsText(ST_Transform('SRID=4326;POINT(10.5 50.25)'::geometry, 'PROJCS["mine",GEOGCS["x",DATUM["y",SPHEROID["Bessel",6377397.155,299.1528128],TOWGS84[598.1,73.7,418.2,0.202,0.045,-2.455,6.7]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Lambert_Conformal_Conic_2SP"],PARAMETER["standard_parallel_1",48],PARAMETER["standard_parallel_2",53],PARAMETER["latitude_of_origin",51],PARAMETER["central_meridian",10],PARAMETER["false_easting",1000],PARAMETER["false_northing",2000],UNIT["US survey foot",0.304800609601219]]'), 3) AS own_shift, ST_AsText(ST_Transform('SRID=4326;POINT(10.5 50.25)'::geometry, 'PROJCS["ETRS_1989_LAEA",GEOGCS["GCS_ETRS_1989",DATUM["D_ETRS_1989",SPHEROID["GRS_1980",6378137.0,298.257222101]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],PROJECTION["Lambert_Azimuthal_Equal_Area"],PARAMETER["False_Easting",4321000.0],PARAMETER["False_Northing",3210000.0],PARAMETER["Central_Meridian",10.0],PARAMETER["Latitude_Of_Origin",52.0],UNIT["Meter",1.0]]'), 3) AS esri;
+----
+wkt1	own_shift	esri
+POINT(434422.963 233623.95)	POINT(118167.287 -270612.206)	POINT(4356664.298 3015437.277)
+
+
+query
+SELECT ST_AsText(ST_Transform('SRID=4326;POINT(10.5 50.25)'::geometry, 'PROJCRS["mine",BASEGEOGCRS["WGS 84",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563,LENGTHUNIT["metre",1]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]]],CONVERSION["c",METHOD["Transverse Mercator",ID["EPSG",9807]],PARAMETER["Latitude of natural origin",0,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8801]],PARAMETER["Longitude of natural origin",12,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8802]],PARAMETER["Scale factor at natural origin",0.9999,SCALEUNIT["unity",1],ID["EPSG",8805]],PARAMETER["False easting",500,LENGTHUNIT["kilometre",1000],ID["EPSG",8806]],PARAMETER["False northing",0,LENGTHUNIT["metre",1],ID["EPSG",8807]]],CS[Cartesian,2],AXIS["easting (E)",east,ORDER[1],LENGTHUNIT["metre",1]],AXIS["northing (N)",north,ORDER[2],LENGTHUNIT["metre",1]]]'), 3) AS wkt2, ST_AsText(ST_Transform('SRID=4326;POINT(10.5 50.25)'::geometry, 'BOUNDCRS[SOURCECRS[GEOGCRS["x",DATUM["y",ELLIPSOID["Bessel 1841",6377397.155,299.1528128,LENGTHUNIT["metre",1]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]],CS[ellipsoidal,2],AXIS["latitude",north,ORDER[1],ANGLEUNIT["degree",0.0174532925199433]],AXIS["longitude",east,ORDER[2],ANGLEUNIT["degree",0.0174532925199433]]]],TARGETCRS[GEOGCRS["WGS 84",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563,LENGTHUNIT["metre",1]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]],CS[ellipsoidal,2],AXIS["latitude",north,ORDER[1],ANGLEUNIT["degree",0.0174532925199433]],AXIS["longitude",east,ORDER[2],ANGLEUNIT["degree",0.0174532925199433]],ID["EPSG",4326]]],ABRIDGEDTRANSFORMATION["t",METHOD["Position Vector transformation (geog2D domain)",ID["EPSG",9606]],PARAMETER["X-axis translation",598.1,ID["EPSG",8605]],PARAMETER["Y-axis translation",73.7,ID["EPSG",8606]],PARAMETER["Z-axis translation",418.2,ID["EPSG",8607]],PARAMETER["X-axis rotation",0.202,ID["EPSG",8608]],PARAMETER["Y-axis rotation",0.045,ID["EPSG",8609]],PARAMETER["Z-axis rotation",-2.455,ID["EPSG",8610]],PARAMETER["Scale difference",1.0000067,ID["EPSG",8611]]]]'), 8) AS bound, ST_AsText(ST_Transform('SRID=4326;POINT(10.5 50.25)'::geometry, '{"type":"ProjectedCRS","name":"mine","base_crs":{"name":"WGS 84","datum":{"type":"GeodeticReferenceFrame","name":"World Geodetic System 1984","ellipsoid":{"name":"WGS 84","semi_major_axis":6378137,"inverse_flattening":298.257223563}},"coordinate_system":{"subtype":"ellipsoidal","axis":[{"name":"Latitude","abbreviation":"lat","direction":"north","unit":"degree"},{"name":"Longitude","abbreviation":"lon","direction":"east","unit":"degree"}]}},"conversion":{"name":"c","method":{"name":"Lambert Azimuthal Equal Area","id":{"authority":"EPSG","code":9820}},"parameters":[{"name":"Latitude of natural origin","value":45,"unit":"degree","id":{"authority":"EPSG","code":8801}},{"name":"Longitude of natural origin","value":10,"unit":"degree","id":{"authority":"EPSG","code":8802}},{"name":"False easting","value":1,"unit":{"type":"LinearUnit","name":"kilometre","conversion_factor":1000},"id":{"authority":"EPSG","code":8806}},{"name":"False northing","value":0,"unit":"metre","id":{"authority":"EPSG","code":8807}}]},"coordinate_system":{"subtype":"Cartesian","axis":[{"name":"Easting","abbreviation":"E","direction":"east","unit":"metre"},{"name":"Northing","abbreviation":"N","direction":"north","unit":"metre"}]}}'), 3) AS projjson;
+----
+wkt2	bound	projjson
+POINT(393027.988 5569174.735)	POINT(10.5012628 50.25116891)	POINT(36702.473 583588.672)
+
+
+onlyif postgres
+statement error
+SELECT ST_Transform('SRID=4326;POINT(1 2)'::geometry, 'PROJCS["x",GEOGCS["y",DATUM["z",SPHEROID["GRS80",6378137,298.257222101]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["No_Such_Projection"],UNIT["metre",1]]');
+----
+db error: ERROR: transform: No inverse operation (4098)
+
+
+
+skipif postgres
+statement error
+SELECT ST_Transform('SRID=4326;POINT(1 2)'::geometry, 'PROJCS["x",GEOGCS["y",DATUM["z",SPHEROID["GRS80",6378137,298.257222101]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["No_Such_Projection"],UNIT["metre",1]]');
+----
+db error: ERROR: ST_Transform can't use the coordinate system "PROJCS["x",GEOGCS["y",DATUM["z",SPHEROID["GRS80",6378137,298.257222101]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["No_Such_Projection"],UNIT["metre",1]]": the projection "No_Such_Projection" is not supported
+HINT: It takes a name such as 'EPSG:32633', a PROJ string, WKT and PROJJSON.
+
+
+
+onlyif postgres
+statement error
+SELECT ST_Transform('SRID=4326;POINT(1 2)'::geometry, 'GEOGCS["x"');
+----
+db error: ERROR: could not parse proj string 'GEOGCS["x"'
+
+
+
+skipif postgres
+statement error
+SELECT ST_Transform('SRID=4326;POINT(1 2)'::geometry, 'GEOGCS["x"');
+----
+db error: ERROR: ST_Transform can't use the coordinate system "GEOGCS["x"": Expected ']' but got end of input at position 10
+HINT: It takes a name such as 'EPSG:32633', a PROJ string, WKT and PROJJSON.
+
+
+
+# Every system is a row of spatial_ref_sys.
+query
+SELECT srid, auth_name, auth_srid, trim(proj4text) AS proj4text, left(srtext, 40) AS srtext FROM spatial_ref_sys WHERE srid IN (4326, 32633, 32733) ORDER BY srid;
+----
+srid	auth_name	auth_srid	proj4text	srtext
+4326	EPSG	4326	+proj=longlat +datum=WGS84 +no_defs	GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROI
+32633	EPSG	32633	+proj=utm +zone=33 +datum=WGS84 +units=m +no_defs	PROJCS["WGS 84 / UTM zone 33N",GEOGCS["W
+32733	EPSG	32733	+proj=utm +zone=33 +south +datum=WGS84 +units=m +no_defs	PROJCS["WGS 84 / UTM zone 33S",GEOGCS["W
+
+
+query
+SELECT srtext FROM spatial_ref_sys WHERE srid = 4326;
+----
+srtext
+GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563,AUTHORITY["EPSG","7030"]],AUTHORITY["EPSG","6326"]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],AUTHORITY["EPSG","4326"]]
+
+
+query
+SELECT count(*) AS unknown FROM spatial_ref_sys WHERE srid = 999000;
+----
+unknown
+0
+
+
+query
+SELECT ST_SRID(geom) AS srid, s.auth_name FROM (SELECT 'SRID=3035;POINT(1 2)'::geometry AS geom) g JOIN spatial_ref_sys s ON s.srid = ST_SRID(geom);
+----
+srid	auth_name
+3035	EPSG
+
+
+query
+SELECT auth_name, auth_srid, srname, ST_AsEWKT(point_sw) AS south_west, ST_AsEWKT(point_ne) AS north_east FROM postgis_srs('EPSG', '32633');
+----
+auth_name	auth_srid	srname	south_west	north_east
+EPSG	32633	WGS 84 / UTM zone 33N	SRID=4326;POINT(12 0)	SRID=4326;POINT(18 84)
+
+
+query
+SELECT auth_name, srname FROM postgis_srs('ESRI', '54030');
+----
+auth_name	srname
+ESRI	World_Robinson
+
+
+query
+SELECT srname IS NULL AS unknown FROM postgis_srs('EPSG', '1');
+----
+unknown
+t
+
+
+query
+SELECT code FROM postgis_srs_codes('EPSG') AS code WHERE code IN ('4326', '3857', '1') ORDER BY 1;
+----
+code
+3857
+4326
+
+
+query
+SELECT srname FROM postgis_srs_all() WHERE auth_name = 'EPSG' AND auth_srid = '27700';
+----
+srname
+OSGB36 / British National Grid
+
+
+query
+SELECT auth_srid, srname FROM postgis_srs_search('SRID=4326;POLYGON((13 52, 14 52, 14 53, 13 52))'::geometry) WHERE auth_srid IN ('32633', '32632', '3035', '27700') ORDER BY 1;
+----
+auth_srid	srname
+3035	ETRS89-extended / LAEA Europe
+32633	WGS 84 / UTM zone 33N
+
+
+query
+SELECT count(*) > 0 AS over_the_date_line FROM postgis_srs_search('SRID=4326;POLYGON((177 -18, 178 -18, 178 -17, 177 -18))'::geometry) WHERE auth_srid = '3460';
+----
+over_the_date_line
+t
+
+
+query
+SELECT count(*) > 10 AS of_esri FROM postgis_srs_search('SRID=4326;POLYGON((13 52, 14 52, 14 53, 13 52))'::geometry, 'ESRI');
+----
+of_esri
+t
+
+
+# A definition counts as it is written, also where it doesn't fit the code at its end.
+query
+SELECT easting, ST_AsText(ST_Transform('SRID=4326;POINT(10 42)'::geometry, 'PROJCS["WGS 84 / UTM zone 33N",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",15],PARAMETER["scale_factor",0.9996],PARAMETER["false_easting",' || easting || '],PARAMETER["false_northing",0],UNIT["metre",1],AXIS["Easting",EAST],AXIS["Northing",NORTH],AUTHORITY["EPSG","32633"]]'), 2) AS moved FROM (VALUES (0), (500000)) v(easting) ORDER BY easting;
+----
+easting	moved
+0	POINT(-414143.57 4661883.98)
+500000	POINT(85856.43 4661883.98)

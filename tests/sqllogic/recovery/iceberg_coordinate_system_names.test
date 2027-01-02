@@ -1,0 +1,177 @@
+control substitution on
+
+# A change of a table sends its whole schema to the catalog. The types of the columns that stay as they are keep the names the table gave them, also those SereneDB has no type of its own for, and a new column with a coordinate system of its own brings the property that defines it.
+
+let grid
+SELECT '{"type":"GeographicCRS","name":"Own globe","datum":{"type":"GeodeticReferenceFrame","name":"Own datum","ellipsoid":{"name":"Own ellipsoid","semi_major_axis":6378000,"inverse_flattening":300}},"coordinate_system":{"subtype":"ellipsoidal","axis":[{"name":"Longitude","abbreviation":"lon","direction":"east","unit":"degree"},{"name":"Latitude","abbreviation":"lat","direction":"north","unit":"degree"}]}}' AS grid;
+
+
+statement ok
+SET VARIABLE parcels = json_merge_patch(json('{
+    "format-version":3, "table-uuid":"11111111-2222-3333-4444-555555555555",
+    "location":"${__TEST_DIR__}/parcels", "last-sequence-number":0, "last-updated-ms":1, "last-column-id":6,
+    "current-schema-id":0, "schemas":[{"type":"struct","schema-id":0,"fields":[
+      {"id":1,"name":"id","required":false,"type":"int"},
+      {"id":2,"name":"parcel","required":false,"type":"geometry(projjson:parcels.grid)"},
+      {"id":3,"name":"route","required":false,"type":"geography(srid:4326, karney)"},
+      {"id":4,"name":"later","required":false,"type":"unknown"},
+      {"id":5,"name":"digest","required":false,"type":"fixed[16]"},
+      {"id":6,"name":"size","required":false,"type":"int"}
+    ]}],
+    "partition-specs":[{"spec-id":0,"fields":[]}], "default-spec-id":0, "last-partition-id":999,
+    "sort-orders":[{"order-id":0,"fields":[]}], "default-sort-order-id":0, "next-row-id":0
+  }'), json_object('properties', json_object('parcels.grid', '${grid}')));
+
+
+statement ok
+COPY (SELECT encode(json_object(
+  '/v1/namespaces/db/tables/parcels', json_object('metadata', getvariable('parcels')),
+  '/v1/namespaces/db/tables', json_object('metadata', getvariable('parcels')),
+  'POST /v1/namespaces/db/tables/fresh', json_object('metadata', getvariable('parcels'))
+)::VARCHAR)) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+
+statement ok
+ATTACH '' AS land (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
+
+
+query
+SELECT column_name, replace(column_type, '${grid}', '<own globe>') AS column_type FROM (DESCRIBE land.db.parcels);
+----
+column_name	column_type
+id	INTEGER
+parcel	GEOMETRY('<own globe>')
+route	GEOGRAPHY
+later	"NULL"
+digest	BLOB
+size	INTEGER
+
+
+statement ok
+CREATE VIEW sent AS
+SELECT change ->> 'action' AS action, change -> 'updates' AS updates, field ->> 'name' AS name, field ->> 'type' AS type
+FROM (SELECT json_array_elements(content::JSON -> 'updates') AS change FROM read_text('${__TEST_DIR__}/parcels.json')) AS changes
+LEFT JOIN LATERAL json_array_elements(change -> 'schema' -> 'fields') AS fields(field) ON true;
+
+
+statement ok
+ALTER TABLE land.db.parcels ADD COLUMN spot GEOMETRY('${grid}');
+
+
+query
+SELECT action, name, type FROM sent WHERE action = 'add-schema' ORDER BY name;
+----
+action	name	type
+add-schema	digest	fixed[16]
+add-schema	id	int
+add-schema	later	unknown
+add-schema	parcel	geometry(projjson:parcels.grid)
+add-schema	route	geography(srid:4326, karney)
+add-schema	size	int
+add-schema	spot	geometry(projjson:crs-571244075dc590e9)
+
+
+query
+SELECT key, value = '${grid}' AS is_definition FROM sent, json_each_text(updates) WHERE action = 'set-properties';
+----
+key	is_definition
+crs-571244075dc590e9	t
+
+
+statement ok
+ALTER TABLE land.db.parcels ALTER COLUMN size TYPE BIGINT;
+
+
+query
+SELECT name, type FROM sent WHERE action = 'add-schema' AND name IN ('digest', 'size') ORDER BY name;
+----
+name	type
+digest	fixed[16]
+size	long
+
+
+statement ok
+SET warnings_as_errors = true;
+
+
+statement error
+ALTER TABLE land.db.parcels ADD COLUMN corner GEOMETRY(Point, 3857);
+----
+db error: ERROR: column "corner" will take every shape, not only Point: the types of Iceberg have no such limit
+
+
+statement error
+ALTER TABLE land.db.parcels ALTER COLUMN later TYPE GEOGRAPHY(LineString);
+----
+db error: ERROR: column "later" will take every shape, not only LineString: the types of Iceberg have no such limit
+
+
+statement error
+CREATE TABLE land.db.fresh (id INTEGER, g GEOMETRY(PolygonZ, 25833)) WITH ('format-version' = '3');
+----
+db error: ERROR: column "g" will take every shape, not only PolygonZ: the types of Iceberg have no such limit
+
+
+statement ok
+RESET warnings_as_errors;
+
+
+statement ok
+ALTER TABLE land.db.parcels ALTER COLUMN later TYPE GEOGRAPHY(LineString);
+
+
+query
+SELECT name, type FROM sent WHERE action = 'add-schema' ORDER BY name;
+----
+name	type
+digest	fixed[16]
+id	int
+later	geography
+parcel	geometry(projjson:parcels.grid)
+route	geography(srid:4326, karney)
+size	int
+
+
+statement ok
+CREATE TABLE land.db.fresh (id INTEGER, g GEOMETRY('${grid}'), h GEOMETRY(PolygonZ, 25833)) WITH ('format-version' = '3');
+
+
+query
+SELECT field ->> 'name' AS name, field ->> 'type' AS type
+FROM (SELECT json_array_elements(content::JSON -> 'schema' -> 'fields') AS field FROM read_text('${__TEST_DIR__}/tables.json')) ORDER BY name;
+----
+name	type
+g	geometry(projjson:crs-571244075dc590e9)
+h	geometry(EPSG:25833)
+id	int
+
+
+query
+SELECT key, value = '${grid}' AS is_definition FROM (SELECT content::JSON -> 'properties' AS properties FROM read_text('${__TEST_DIR__}/tables.json')), json_each_text(properties) ORDER BY key;
+----
+key	is_definition
+crs-571244075dc590e9	t
+format-version	f
+
+
+statement ok
+DETACH land;
+
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+
+wait

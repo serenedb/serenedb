@@ -1,0 +1,326 @@
+control substitution on
+
+# In a wide search most rows lie well inside the searched area, and the index
+# finds them without looking at their shapes. The answers stay those of the
+# same table without an index: for points and for other shapes, on the plane
+# and on the globe, alone and next to other conditions, also after changes.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY words AS keyword();
+
+statement ok
+CREATE TABLE points (id INTEGER, place GEOMETRY, price INTEGER, side TEXT);
+
+statement ok
+INSERT INTO points
+SELECT i, ST_Point(8 + (i % 180) * 0.0333 + (i % 7) * 0.003, 48 + (i // 180) * 0.0333 + (i % 11) * 0.002), i % 100, CASE WHEN i % 3 = 0 THEN 'odd' ELSE 'even' END
+FROM range(32400) r(i);
+
+statement ok
+INSERT INTO points VALUES (40000, NULL, 1, 'odd'), (40001, 'POINT EMPTY', 2, 'even');
+
+statement ok
+CREATE TABLE points_indexed AS FROM points;
+
+statement ok
+CREATE INDEX points_idx ON points_indexed USING inverted (id, place geo, side words) INCLUDE (price);
+
+statement ok
+CREATE TABLE shapes (id INTEGER, place GEOMETRY, price INTEGER, side TEXT);
+
+statement ok
+INSERT INTO shapes
+SELECT id, CASE id % 4
+             WHEN 0 THEN place
+             WHEN 1 THEN ST_Buffer(place, 0.01 + (id % 5) * 0.01, 2)
+             WHEN 2 THEN ST_MakeLine(place, ST_Translate(place, 0.04, 0.03))
+             ELSE ST_Collect(place, ST_Translate(place, -0.05, 0.02))
+           END, price, side
+FROM points WHERE id < 40000 AND id % 3 <> 1;
+
+statement ok
+INSERT INTO shapes VALUES
+  (40000, NULL, 1, 'odd'),
+  (40001, 'POLYGON EMPTY', 2, 'even'),
+  (40003, 'POLYGON((7 47, 15 47, 15 55, 7 55, 7 47), (10 50, 12 50, 12 52, 10 52, 10 50))', 4, 'odd'),
+  (40004, 'LINESTRING(0 0, 30 60)', 5, 'even'),
+  (40005, 'MULTIPOINT(11 51, 100 -20)', 6, 'odd'),
+  (40006, 'POLYGON((9 49, 10 50, 9 50, 10 49, 9 49))', 7, 'even'),
+  (40007, 'GEOMETRYCOLLECTION(POINT(11 51), LINESTRING(11 51, 11.1 51.1))', 8, 'odd');
+
+statement ok
+CREATE TABLE shapes_indexed AS FROM shapes;
+
+statement ok
+CREATE INDEX shapes_idx ON shapes_indexed USING inverted (id, place geo, side words) INCLUDE (price);
+
+statement ok
+VACUUM (FLUSH_TABLE) points_indexed;
+
+statement ok
+VACUUM (FLUSH_TABLE) shapes_indexed;
+
+# --- The rows inside are certain ---
+
+statement ok
+SET threads = 1;
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT count(*) FROM points_indexed WHERE ST_DWithin(place, 'POINT(11 51)', 2.8);
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+      TABLE_SCAN (est=6480, rows=22216) Table: points_indexed; Output: row-count only
+        Index Filter Prepare: Segments: 1 of 1
+          Geo {Field: place(geometry); Predicate: st_dwithin(place, 'POINT(11 51)'::GEOMETRY, 2.8); Verify: false; Estimated Matches: <slt:ignore>}
+        Index Filter Execute: Rows: 22,216
+          count::WholeCount {Plans: 1; Calls: 2; Rows: 22,216}
+        Column Filter: Rows: <slt:ignore>; Rows Removed: <slt:ignore>; Rows Certain: <slt:ignore>
+          Geo {Field: place(geometry); Predicate: st_dwithin(place, 'POINT(11 51)'::GEOMETRY, 2.8); Verify: table filter}
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT count(*) FROM shapes_indexed WHERE ST_Within(place, 'POLYGON((9 49, 13 49, 13 53, 9 53, 9 49))');
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+      TABLE_SCAN (est=4321, rows=9420) Table: shapes_indexed; Output: row-count only
+        Index Filter Prepare: Segments: 1 of 1
+          Geo {Field: place(geometry); Predicate: st_within(place, 'POLYGON((9 49,13 49,13 53,9 53,9 49))'::GEOMETRY); Verify: false; Estimated Matches: <slt:ignore>}
+        Index Filter Execute: Rows: 9,420
+          count::BooleanBitset {Plans: 1; Calls: 2; Rows: 9,420}
+        Column Filter: Rows: <slt:ignore>; Rows Removed: <slt:ignore>; Rows Certain: <slt:ignore>
+          Geo {Field: place(geometry); Predicate: st_within(place, 'POLYGON((9 49,13 49,13 53,9 53,9 49))'::GEOMETRY); Verify: table filter}
+
+# --- Every condition finds the rows it finds without an index ---
+
+statement ok
+CREATE TABLE conditions (n INTEGER, condition TEXT);
+
+statement ok
+INSERT INTO conditions VALUES
+  (1, 'ST_DWithin(place, ''POINT(11 51)'', 2.8)'),
+  (2, 'ST_DWithin(''POINT(11 51)'', place, 1.5)'),
+  (3, 'ST_Distance(place, ''POINT(11 51)'') < 2.6'),
+  (4, 'ST_Distance(place, ''POINT(11 51)'') <= 0'),
+  (5, 'NOT ST_Distance(place, ''POINT(11 51)'') >= 1.7'),
+  (6, 'place <-> ''POINT(11 51)'' < 2.7'),
+  (7, 'ST_MaxDistance(place, ''POINT(11 51)'') < 2.7'),
+  (8, 'ST_DFullyWithin(place, ''POINT(11 51)'', 2)'),
+  (9, 'ST_DWithin(place, ''LINESTRING(9 49, 11 52, 13 50)'', 0.8)'),
+  (10, 'ST_DWithin(place, ''POLYGON((9 49, 13 49, 13 53, 9 53, 9 49))'', 0.5)'),
+  (11, 'ST_Distance(place, ''POLYGON((9 49, 13 49, 13 53, 9 53, 9 49))'') < 0'),
+  (12, 'ST_Distance(place, ''POLYGON((9 49, 13 49, 13 53, 9 53, 9 49))'') = 0'),
+  (13, 'ST_Intersects(place, ''POLYGON((9 49, 13 49.5, 12 53, 11 51, 9 53, 9 49))'')'),
+  (14, 'ST_Disjoint(place, ''POLYGON((9 49, 13 49.5, 12 53, 11 51, 9 53, 9 49))'')'),
+  (15, 'NOT ST_Intersects(place, ''POLYGON((9 49, 13 49.5, 12 53, 11 51, 9 53, 9 49))'')'),
+  (16, 'ST_Within(place, ''POLYGON((8.5 48.5, 13.5 48.5, 13.5 53.5, 8.5 53.5, 8.5 48.5), (10 50, 11 50, 11 51, 10 51, 10 50))'')'),
+  (17, 'ST_Contains(''POLYGON((9 49, 13 49, 13 53, 9 53, 9 49))'', place)'),
+  (18, 'ST_ContainsProperly(''POLYGON((9 49, 13 49, 13 53, 9 53, 9 49))'', place)'),
+  (19, 'ST_Covers(''POLYGON((9 49, 13 49, 13 53, 9 53, 9 49))'', place)'),
+  (20, 'ST_CoveredBy(place, ''POLYGON((9 49, 13 49, 13 53, 9 53, 9 49))'')'),
+  (21, 'ST_Contains(place, ''POLYGON((9 49, 13 49, 13 53, 9 53, 9 49))'')'),
+  (22, 'ST_Touches(place, ''POLYGON((9 49, 13 49, 13 53, 9 53, 9 49))'')'),
+  (23, 'ST_Crosses(place, ''POLYGON((9 49, 13 49, 13 53, 9 53, 9 49))'')'),
+  (24, 'ST_Overlaps(place, ''POLYGON((9 49, 13 49, 13 53, 9 53, 9 49))'')'),
+  (25, 'ST_Intersects(place, ''GEOMETRYCOLLECTION(POLYGON((9 49, 13 49, 13 53, 9 53, 9 49)), LINESTRING(8 51, 14 51))'')'),
+  (26, 'place && ST_MakeEnvelope(9, 49, 13, 53)'),
+  (27, 'place @ ST_MakeEnvelope(9, 49, 13, 53)'),
+  (28, 'ST_MakeEnvelope(9, 49, 13, 53) ~ place'),
+  (29, 'place ~ ST_MakeEnvelope(9, 49, 13, 53)'),
+  (30, 'place &< ST_MakeEnvelope(9, 49, 13, 53)'),
+  (31, 'place <<| ST_MakeEnvelope(9, 49, 13, 53)'),
+  (32, 'ST_DWithin(place::geography, ''POINT(11 51)''::geography, 280000)'),
+  (33, 'ST_DWithin(place::geography, ''POINT(11 51)''::geography, 150000, false)'),
+  (34, 'ST_Distance(place::geography, ''POINT(11 51)''::geography) < 270000'),
+  (35, 'ST_DWithin(place::geography, ''LINESTRING(9 49, 11 52, 13 50)''::geography, 60000)'),
+  (36, 'ST_Covers(''POLYGON((9 49, 13 49, 13 53, 9 53, 9 49))''::geography, place::geography)'),
+  (37, 'ST_Intersects(place::geography, ''POLYGON((9 49, 13 49, 13 53, 9 53, 9 49))''::geography)'),
+  (38, 'ST_Distance_Centroid(place::geography, ''POINT(11 51)''::geography) < 290000'),
+  (39, 'ST_DistanceSphere(place, ''POINT(11 51)'') < 270000');
+
+foreach what points shapes
+
+foreach more price side few other
+
+let rest
+SELECT CASE '${more}' WHEN 'price' THEN 'AND price < 90' WHEN 'side' THEN 'OR side = ''odd''' WHEN 'few' THEN 'AND id IN (5400, 16200, 16291, 24000, 31110, 40003, 40007)' ELSE 'AND ST_DWithin(place, ''POINT(12 52)'', 1.8)' END;
+
+loop n 1 40
+
+let condition
+SELECT condition FROM conditions WHERE n = ${n};
+
+query
+SELECT (SELECT ROW(count(*), sum(id), sum(id::BIGINT * id)) FROM ${what}_indexed WHERE (${condition}) ${rest})
+         IS NOT DISTINCT FROM (SELECT ROW(count(*), sum(id), sum(id::BIGINT * id)) FROM ${what} WHERE (${condition}) ${rest}) AS same_rows,
+       (SELECT sum((ST_XMin(place) * 1000)::BIGINT * id) FROM ${what}_indexed WHERE (${condition}) ${rest})
+         IS NOT DISTINCT FROM (SELECT sum((ST_XMin(place) * 1000)::BIGINT * id) FROM ${what} WHERE (${condition}) ${rest}) AS same_shapes;
+----
+same_rows	same_shapes
+t	t
+
+endloop
+
+endloop
+
+endloop
+
+# --- The nearest rows of an area ---
+
+foreach what points shapes
+
+foreach reach 0.3 1 2.5 9
+
+foreach most 5 200
+
+query
+SELECT (SELECT list(round(distance, 9)) FROM (
+          SELECT place <-> 'POINT(11.3 51.2)' AS distance FROM ${what}_indexed
+          WHERE place && ST_Expand('POINT(10.5 50.5)'::GEOMETRY, ${reach}) ORDER BY distance LIMIT ${most}))
+     = (SELECT list(round(distance, 9)) FROM (
+          SELECT place <-> 'POINT(11.3 51.2)' AS distance FROM ${what}
+          WHERE place && ST_Expand('POINT(10.5 50.5)'::GEOMETRY, ${reach}) ORDER BY distance LIMIT ${most})) AS in_a_box,
+       (SELECT list(round(distance, 9)) FROM (
+          SELECT place <-> 'POINT(11.3 51.2)' AS distance FROM ${what}_indexed
+          WHERE ST_DWithin(place, 'POINT(10.5 50.5)', ${reach}) AND side = 'odd' ORDER BY distance LIMIT ${most}))
+     = (SELECT list(round(distance, 9)) FROM (
+          SELECT place <-> 'POINT(11.3 51.2)' AS distance FROM ${what}
+          WHERE ST_DWithin(place, 'POINT(10.5 50.5)', ${reach}) AND side = 'odd' ORDER BY distance LIMIT ${most})) AS in_a_circle;
+----
+in_a_box	in_a_circle
+t	t
+
+endloop
+
+endloop
+
+endloop
+
+# --- The best rows of an area by text ---
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY texts AS split_text() WITH (frequency, norm);
+
+statement ok
+CREATE TABLE notes (id INTEGER, place GEOMETRY, body TEXT) WITH (compaction_interval = 0, optimize_top_k = 'bm25(1.2, 0.75)');
+
+statement ok
+INSERT INTO notes
+SELECT id, place, repeat('common ', (hash(id) % 9)::INTEGER) || 'w' || id % 7 || ' w' || id % 50 || repeat(' other', (hash(id + 1) % 30)::INTEGER)
+FROM points;
+
+statement ok
+CREATE INDEX notes_idx ON notes USING inverted (id, place geo, body texts);
+
+statement ok
+VACUUM (FLUSH_TABLE) notes;
+
+statement ok
+VACUUM (COMPACT_TABLE) notes;
+
+statement ok
+CREATE TABLE near AS SELECT id FROM points WHERE ST_DWithin(place, 'POINT(11 51)', 2.8);
+
+foreach asked common w3 w33
+
+foreach most 10 1000
+
+query
+WITH found AS (SELECT id, bm25(notes.tableoid) AS score FROM notes
+               WHERE body @@ '${asked}' AND ST_DWithin(place, 'POINT(11 51)', 2.8)
+               ORDER BY score DESC LIMIT ${most}),
+     scored AS MATERIALIZED (SELECT id, bm25(notes.tableoid) AS score FROM notes WHERE body @@ '${asked}' AND id >= 0),
+     exact AS (SELECT score FROM scored SEMI JOIN near USING (id) ORDER BY score DESC LIMIT ${most})
+SELECT (SELECT count(*) FROM found ANTI JOIN near USING (id)) AS outside,
+       (SELECT list(score ORDER BY score) FROM found) = (SELECT list(score ORDER BY score) FROM exact) AS same_scores;
+----
+outside	same_scores
+0	t
+
+endloop
+
+endloop
+
+# --- The nearest vectors among the rows of an area ---
+
+statement ok
+CREATE TABLE vectors (id INTEGER, place GEOMETRY, emb FLOAT[8]) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO vectors
+SELECT id, place, list_transform(range(8), lambda j: (hash(id * 8 + j) % 1000003) / 1000003.0)::FLOAT[8]
+FROM points;
+
+statement ok
+CREATE INDEX vectors_idx ON vectors USING inverted (id, place geo, emb hnsw (metric = 'l2', quant = 'none', m = 8));
+
+statement ok
+VACUUM (FLUSH_TABLE) vectors;
+
+statement ok
+VACUUM (COMPACT_TABLE) vectors;
+
+foreach how auto read fold
+
+statement ok
+SET sdb_hnsw_column_filter = '${how}';
+
+query
+WITH found AS (SELECT id, place FROM vectors
+               WHERE ST_DWithin(place, 'POINT(11 51)', 1.6)
+               ORDER BY emb <-> [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]::FLOAT[8] LIMIT 100),
+     exact AS (SELECT id FROM vectors
+               WHERE ST_Distance(place, 'POINT(11 51)') <= 1.6
+               ORDER BY list_distance(emb, [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]::FLOAT[8]), id LIMIT 100)
+SELECT (SELECT count(*) FROM found) AS rows,
+       (SELECT count(*) FROM found WHERE NOT ST_Distance(place, 'POINT(11 51)') <= 1.6) AS outside,
+       (SELECT count(*) FROM found JOIN exact USING (id)) >= 80 AS nearest;
+----
+rows	outside	nearest
+100	0	t
+
+endloop
+
+statement ok
+RESET sdb_hnsw_column_filter;
+
+# --- Changed rows ---
+
+foreach what points shapes
+
+statement ok
+UPDATE ${what}_indexed SET place = ST_Translate(place, 3, 0) WHERE id % 5 = 0 AND id < 40000;
+
+statement ok
+DELETE FROM ${what}_indexed WHERE id % 7 = 0;
+
+statement ok
+UPDATE ${what} SET place = ST_Translate(place, 3, 0) WHERE id % 5 = 0 AND id < 40000;
+
+statement ok
+DELETE FROM ${what} WHERE id % 7 = 0;
+
+query
+SELECT (SELECT ROW(count(*), sum(id)) FROM ${what}_indexed WHERE ST_DWithin(place, 'POINT(11 51)', 2)) = (SELECT ROW(count(*), sum(id)) FROM ${what} WHERE ST_DWithin(place, 'POINT(11 51)', 2)) AS before_flush;
+----
+before_flush
+t
+
+statement ok
+VACUUM (FLUSH_TABLE) ${what}_indexed;
+
+query
+SELECT (SELECT ROW(count(*), sum(id)) FROM ${what}_indexed WHERE ST_DWithin(place, 'POINT(11 51)', 2)) = (SELECT ROW(count(*), sum(id)) FROM ${what} WHERE ST_DWithin(place, 'POINT(11 51)', 2)) AS circle,
+       (SELECT array_agg(ROW(id, ST_AsText(place)) ORDER BY id) FROM ${what}_indexed WHERE ST_Within(place, 'POLYGON((9 49, 13 49, 13 53, 9 53, 9 49))'))
+         = (SELECT array_agg(ROW(id, ST_AsText(place)) ORDER BY id) FROM ${what} WHERE ST_Within(place, 'POLYGON((9 49, 13 49, 13 53, 9 53, 9 49))')) AS shapes,
+       (SELECT array_agg(id) FROM (SELECT id FROM ${what}_indexed WHERE place && ST_MakeEnvelope(9, 49, 13, 53) ORDER BY place <-> 'POINT(11 51)', id LIMIT 20))
+         = (SELECT array_agg(id) FROM (SELECT id FROM ${what} WHERE place && ST_MakeEnvelope(9, 49, 13, 53) ORDER BY place <-> 'POINT(11 51)', id LIMIT 20)) AS nearest;
+----
+circle	shapes	nearest
+t	t	t
+
+endloop

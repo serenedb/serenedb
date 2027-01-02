@@ -44,11 +44,11 @@ WITH plans AS (
     ) cases(kind, predicate)
 )
 SELECT kind, contains(plan, 'LOGICAL_SPATIAL_JOIN') AS spatial,
-       contains(plan, '"has_const_distance":true') AS fixed_radius
+       contains(plan, '"distance":5') AS fixed_radius
 FROM plans ORDER BY kind;
 ----
 kind	spatial	fixed_radius
-combined	t	t
+combined	f	f
 overlap	t	f
 radius	t	t
 

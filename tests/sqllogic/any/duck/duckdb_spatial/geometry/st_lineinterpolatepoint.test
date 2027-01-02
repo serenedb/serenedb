@@ -1,260 +1,564 @@
-show-column-names false
-
 onlyif duckdb
 statement ok
 LOAD spatial
+
 
 query
 SELECT ST_LineInterpolatePoint(
   ST_GeomFromText('LINESTRING(0 0, 10 10, 20 20)'),
   0.5
-);
+) AS st_lineinterpolatepoint;
 ----
+st_lineinterpolatepoint
 010100000000000000000024400000000000002440
 
+
+# DuckDB takes a fraction outside of 0 to 1 as an end of the line
+onlyif duckdb
 query
+SELECT ST_LineInterpolatePoint(
+  ST_GeomFromText('LINESTRING(0 0, 10 10, 20 20)'),
+  13
+) AS st_lineinterpolatepoint;
+----
+st_lineinterpolatepoint
+010100000000000000000034400000000000003440
+
+
+skipif duckdb
+statement error
 SELECT ST_LineInterpolatePoint(
   ST_GeomFromText('LINESTRING(0 0, 10 10, 20 20)'),
   13
 );
 ----
-010100000000000000000034400000000000003440
+db error: ERROR: ST_LineInterpolatePoint takes a fraction from 0 to 1, not 13
 
+
+onlyif duckdb
 query
+SELECT ST_LineInterpolatePoint(
+  ST_GeomFromText('LINESTRING(0 0, 10 10, 20 20)'),
+  -20
+) AS st_lineinterpolatepoint;
+----
+st_lineinterpolatepoint
+010100000000000000000000000000000000000000
+
+
+skipif duckdb
+statement error
 SELECT ST_LineInterpolatePoint(
   ST_GeomFromText('LINESTRING(0 0, 10 10, 20 20)'),
   -20
 );
 ----
-010100000000000000000000000000000000000000
+db error: ERROR: ST_LineInterpolatePoint takes a fraction from 0 to 1, not -20
 
+
+onlyif duckdb
 query
 SELECT ST_AsText(ST_LineInterpolatePoint(
   ST_GeomFromText('LINESTRING(0 0, 10 10, 20 20)'),
   0.99
-));
+)) AS st_astext;
 ----
+st_astext
 POINT (19.8 19.8)
+
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_LineInterpolatePoint(
+  ST_GeomFromText('LINESTRING(0 0, 10 10, 20 20)'),
+  0.99
+)) AS st_astext;
+----
+st_astext
+POINT(19.8 19.8)
+
 
 # With Z and M values
 query
 SELECT ST_AsText(ST_LineInterpolatePoint(
   ST_GeomFromText('LINESTRING ZM(0 0 0 0, 10 10 10 10, 20 20 20 20)'),
   0.5
-));
+)) AS st_astext;
 ----
+st_astext
 POINT ZM (10 10 10 10)
 
-# With Z and M values, where Z and M are different from eachother.
+
+# With Z and M values, where Z and M are different from each other
 query
 SELECT ST_AsText(ST_LineInterpolatePoint(
   ST_GeomFromText('LINESTRING ZM(0 5 0 0, 10 5 10 20, 20 5 20 25)'),
   0.5
-));
+)) AS st_astext;
 ----
+st_astext
 POINT ZM (10 5 10 20)
+
 
 query
 SELECT ST_AsText(ST_LineInterpolatePoint(
   ST_GeomFromText('LINESTRING ZM(0 5 0 0, 10 5 10 20, 20 5 20 25)'),
   0.75
-));
+)) AS st_astext;
 ----
+st_astext
 POINT ZM (15 5 15 22.5)
+
 
 query
 SELECT ST_AsText(ST_LineInterpolatePoint(
   ST_GeomFromText('LINESTRING ZM(0 5 0 0, 10 5 10 20, 20 5 20 25)'),
   0
-));
+)) AS st_astext;
 ----
+st_astext
 POINT ZM (0 5 0 0)
+
 
 # Test with empty line
 query
 SELECT ST_AsText(ST_LineInterpolatePoint(
   ST_GeomFromText('LINESTRING EMPTY'),
   0.5
-));
+)) AS st_astext;
 ----
+st_astext
 POINT EMPTY
+
 
 # Test with empty line and zm
 query
 SELECT ST_AsText(ST_LineInterpolatePoint(
   ST_GeomFromText('LINESTRING ZM EMPTY'),
   0.5
-));
+)) AS st_astext;
 ----
+st_astext
 POINT ZM EMPTY
 
-#--------------------------------------------------------------------------------------------------
-# Test  ST_LineInterpolatePoints
-#--------------------------------------------------------------------------------------------------
+
+# Test ST_LineInterpolatePoints
+onlyif duckdb
 query
 SELECT ST_AsText(ST_LineInterpolatePoints(
   ST_GeomFromText('LINESTRING(0 0, 10 10, 20 20)'),
   0.5, true
-));
+)) AS st_astext;
 ----
+st_astext
 MULTIPOINT (10 10, 20 20)
 
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_LineInterpolatePoints(
+  ST_GeomFromText('LINESTRING(0 0, 10 10, 20 20)'),
+  0.5, true
+)) AS st_astext;
+----
+st_astext
+MULTIPOINT((10 10),(20 20))
+
+
+onlyif duckdb
 query
 SELECT ST_AsText(ST_LineInterpolatePoints(
   ST_GeomFromText('LINESTRING(0 0, 10 10, 20 20)'),
   0.51, true
-));
+)) AS st_astext;
 ----
+st_astext
 POINT (10.2 10.2)
 
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_LineInterpolatePoints(
+  ST_GeomFromText('LINESTRING(0 0, 10 10, 20 20)'),
+  0.51, true
+)) AS st_astext;
+----
+st_astext
+POINT(10.2 10.2)
+
+
+onlyif duckdb
 query
 SELECT ST_AsText(ST_LineInterpolatePoints(
   ST_GeomFromText('LINESTRING(0 0, 10 10, 20 20)'),
   0.25, true
-));
+)) AS st_astext;
 ----
+st_astext
 MULTIPOINT (5 5, 10 10, 15 15, 20 20)
 
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_LineInterpolatePoints(
+  ST_GeomFromText('LINESTRING(0 0, 10 10, 20 20)'),
+  0.25, true
+)) AS st_astext;
+----
+st_astext
+MULTIPOINT((5 5),(10 10),(15 15),(20 20))
+
+
+onlyif duckdb
 query
 SELECT ST_AsText(ST_LineInterpolatePoints(
   ST_GeomFromText('LINESTRING(0 0, 10 10, 20 20)'),
   0.25, false
-));
+)) AS st_astext;
 ----
+st_astext
 POINT (5 5)
+
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_LineInterpolatePoints(
+  ST_GeomFromText('LINESTRING(0 0, 10 10, 20 20)'),
+  0.25, false
+)) AS st_astext;
+----
+st_astext
+POINT(5 5)
+
 
 # Test with empty line
 query
 SELECT ST_AsText(ST_LineInterpolatePoints(
   ST_GeomFromText('LINESTRING EMPTY'),
   0.5, true
-));
+)) AS st_astext;
 ----
+st_astext
 POINT EMPTY
 
-#---------------------------------------------------------------------------------------
-# Test ST_LineSubstring
-#---------------------------------------------------------------------------------------
 
+# Test ST_LineSubstring
+onlyif duckdb
 query
 SELECT ST_AsText(ST_LineSubstring(
   ST_GeomFromText('LINESTRING(0 0, 10 10, 20 20)'),
   0.25, 0.75
-));
+)) AS st_astext;
 ----
+st_astext
 LINESTRING (5 5, 10 10, 15 15)
 
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_LineSubstring(
+  ST_GeomFromText('LINESTRING(0 0, 10 10, 20 20)'),
+  0.25, 0.75
+)) AS st_astext;
+----
+st_astext
+LINESTRING(5 5,10 10,15 15)
+
+
+onlyif duckdb
 query
 SELECT ST_AsText(ST_LineSubstring(
   ST_GeomFromText('LINESTRING(0 0, 10 10)'),
   0.25, 0.75
-));
+)) AS st_astext;
 ----
+st_astext
 LINESTRING (2.5 2.5, 7.5 7.5)
 
+
+skipif duckdb
 query
+SELECT ST_AsText(ST_LineSubstring(
+  ST_GeomFromText('LINESTRING(0 0, 10 10)'),
+  0.25, 0.75
+)) AS st_astext;
+----
+st_astext
+LINESTRING(2.5 2.5,7.5 7.5)
+
+
+# A line of one vertex
+onlyif duckdb
+query
+SELECT ST_AsText(ST_LineSubstring(
+  ST_GeomFromText('LINESTRING(0 0)'),
+  0.25, 0.75
+)) AS st_astext;
+----
+st_astext
+LINESTRING (0 0, 0 0)
+
+
+skipif duckdb
+statement error
 SELECT ST_AsText(ST_LineSubstring(
   ST_GeomFromText('LINESTRING(0 0)'),
   0.25, 0.75
 ));
 ----
-LINESTRING (0 0, 0 0)
+db error: ERROR: Failed to parse geometry: A line needs at least 2 points at offset 10
 
+
+onlyif duckdb
 query
 SELECT ST_AsText(ST_LineSubstring(
   ST_GeomFromText('LINESTRING(0 0, 10 10, 10 10, 20 20)'),
   0.25, 0.75
-));
+)) AS st_astext;
 ----
+st_astext
 LINESTRING (5 5, 10 10, 10 10, 15 15)
 
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_LineSubstring(
+  ST_GeomFromText('LINESTRING(0 0, 10 10, 10 10, 20 20)'),
+  0.25, 0.75
+)) AS st_astext;
+----
+st_astext
+LINESTRING(5 5,10 10,15 15)
+
+
+onlyif duckdb
 query
 SELECT ST_AsText(ST_LineSubstring(
   ST_GeomFromText('LINESTRING(0 0, 10 10, 10 10)'),
   0.25, 0.75
-));
+)) AS st_astext;
 ----
+st_astext
 LINESTRING (2.5 2.5, 7.5 7.5)
 
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_LineSubstring(
+  ST_GeomFromText('LINESTRING(0 0, 10 10, 10 10)'),
+  0.25, 0.75
+)) AS st_astext;
+----
+st_astext
+LINESTRING(2.5 2.5,7.5 7.5)
+
+
+onlyif duckdb
 query
 SELECT ST_AsText(ST_LineSubstring(
   ST_GeomFromText('LINESTRING EMPTY'),
   0.25, 0.75
-));
+)) AS st_astext;
 ----
+st_astext
 LINESTRING EMPTY
 
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_LineSubstring(
+  ST_GeomFromText('LINESTRING EMPTY'),
+  0.25, 0.75
+)) AS st_astext;
+----
+st_astext
+NULL
+
+
+onlyif duckdb
 query
 SELECT ST_AsText(ST_LineSubstring(
   ST_GeomFromText('LINESTRING(0 0, 10 10, 10 10)'),
   0.5, 0.5
-));
+)) AS st_astext;
 ----
+st_astext
 POINT (5 5)
 
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_LineSubstring(
+  ST_GeomFromText('LINESTRING(0 0, 10 10, 10 10)'),
+  0.5, 0.5
+)) AS st_astext;
+----
+st_astext
+POINT(5 5)
+
+
+onlyif duckdb
 query
 SELECT ST_AsText(ST_LineSubstring(
   ST_GeomFromText('LINESTRING(0 0, 10 10, 10 10)'),
   0, 1
-));
+)) AS st_astext;
 ----
+st_astext
 LINESTRING (0 0, 10 10, 10 10)
 
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_LineSubstring(
+  ST_GeomFromText('LINESTRING(0 0, 10 10, 10 10)'),
+  0, 1
+)) AS st_astext;
+----
+st_astext
+LINESTRING(0 0,10 10)
+
+
+onlyif duckdb
 query
 SELECT ST_AsText(ST_LineSubstring(
   ST_GeomFromText('LINESTRING(0 0, 10 10, 10 10)'),
   0, 0
-));
+)) AS st_astext;
 ----
+st_astext
 POINT (0 0)
 
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_LineSubstring(
+  ST_GeomFromText('LINESTRING(0 0, 10 10, 10 10)'),
+  0, 0
+)) AS st_astext;
+----
+st_astext
+POINT(0 0)
+
+
+onlyif duckdb
 query
 SELECT ST_AsText(ST_LineSubstring(
   ST_GeomFromText('LINESTRING(0 0, 10 10, 10 10)'),
   1, 1
-));
+)) AS st_astext;
 ----
+st_astext
 POINT (10 10)
 
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_LineSubstring(
+  ST_GeomFromText('LINESTRING(0 0, 10 10, 10 10)'),
+  1, 1
+)) AS st_astext;
+----
+st_astext
+POINT(10 10)
+
+
+onlyif duckdb
 query
 SELECT ST_AsText(ST_LineSubstring(
   ST_GeomFromText('LINESTRING EMPTY'),
   1, 1
-));
+)) AS st_astext;
 ----
+st_astext
 POINT EMPTY
 
-# Degenerate lines & duplicate vertices regression tests
 
+skipif duckdb
+query
+SELECT ST_AsText(ST_LineSubstring(
+  ST_GeomFromText('LINESTRING EMPTY'),
+  1, 1
+)) AS st_astext;
+----
+st_astext
+NULL
+
+
+# Lines without length and repeated vertices. SereneDB drops the repeated ones, as PostGIS does
+onlyif duckdb
 query
 SELECT ST_AsText(ST_LineSubstring(
   ST_GeomFromText('LINESTRING(1 1, 1 1, 2 2)'),
   0.0, 0.5
-));
+)) AS st_astext;
 ----
+st_astext
 LINESTRING (1 1, 1 1, 1.5 1.5)
 
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_LineSubstring(
+  ST_GeomFromText('LINESTRING(1 1, 1 1, 2 2)'),
+  0.0, 0.5
+)) AS st_astext;
+----
+st_astext
+LINESTRING(1 1,1.5 1.5)
+
+
+onlyif duckdb
 query
 SELECT ST_AsText(ST_LineSubstring(
   ST_GeomFromText('LINESTRING(5 5, 5 5)'),
   0.2, 0.8
-));
+)) AS st_astext;
 ----
+st_astext
 LINESTRING (5 5, 5 5)
 
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_LineSubstring(
+  ST_GeomFromText('LINESTRING(5 5, 5 5)'),
+  0.2, 0.8
+)) AS st_astext;
+----
+st_astext
+POINT(5 5)
+
+
+onlyif duckdb
 query
 SELECT ST_AsText(ST_LineInterpolatePoint(
   ST_GeomFromText('LINESTRING(5 5, 5 5)'),
   0.5
-));
+)) AS st_astext;
 ----
+st_astext
 POINT (5 5)
 
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_LineInterpolatePoint(
+  ST_GeomFromText('LINESTRING(5 5, 5 5)'),
+  0.5
+)) AS st_astext;
+----
+st_astext
+POINT(5 5)
+
+
+onlyif duckdb
 query
 SELECT ST_AsText(ST_LineInterpolatePoints(
   ST_GeomFromText('LINESTRING(5 5, 5 5)'),
   0.2,
   true
-));
+)) AS st_astext;
 ----
+st_astext
 POINT (5 5)

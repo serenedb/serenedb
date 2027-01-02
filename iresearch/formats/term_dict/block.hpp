@@ -99,6 +99,19 @@ struct EfKeys {
     return word * kEfWordBits + static_cast<uint32_t>(std::countr_zero(bits));
   }
 
+  uint32_t One(uint32_t entry) const noexcept {
+    const uint32_t from = Sample(entry / kEfSample);
+    uint64_t rank = entry % kEfSample;
+    uint32_t word = from / kEfWordBits;
+    uint64_t bits = Word(word) & (~uint64_t{0} << (from % kEfWordBits));
+    for (auto count = static_cast<uint64_t>(std::popcount(bits)); count <= rank;
+         count = static_cast<uint64_t>(std::popcount(bits))) {
+      rank -= count;
+      bits = Word(++word);
+    }
+    return word * kEfWordBits + static_cast<uint32_t>(SelectInWord(bits, rank));
+  }
+
   uint32_t Zero(uint32_t zero) const noexcept {
     uint32_t lo = 0;
     for (auto size = static_cast<uint32_t>(EfSamples(count)); size > 1;) {
@@ -1006,6 +1019,19 @@ class BlockCursor {
   }
 
   size_t Shared() const noexcept { return _shared; }
+
+  void To(uint32_t entry) {
+    SDB_ASSERT(entry < _stop);
+    if (_view.fixed) {
+      _entry = entry;
+      SetFixed(entry, PacksKeys(_view.stride) ? _view.ef.One(entry) : 0);
+      return;
+    }
+    Group(entry / kRestartInterval);
+    while (_entry != entry) {
+      Next();
+    }
+  }
 
   bool LowerBound(Probe probe) {
     if (_view.fixed) {

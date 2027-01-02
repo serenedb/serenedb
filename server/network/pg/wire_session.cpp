@@ -38,6 +38,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/types/cast/geo.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -187,6 +188,24 @@ bool DeclaredNumericRetyped(const duckdb::PreparedStatement& prepared,
     if (IsDeclaredNumeric(stmt, id) &&
         (!PlannedParamType(prepared, id, type) ||
          type != DeclaredNumericParamType(prepared, stmt, id, values))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool ShapeRetyped(const duckdb::PreparedStatement& prepared,
+                  std::span<const duckdb::Value> values, size_t id) {
+  duckdb::LogicalType type;
+  return id < values.size() && !values[id].IsNull() &&
+         duckdb::GeoType::IsGeo(duckdb::InnermostType(values[id].type())) &&
+         PlannedParamType(prepared, id, type) && type != values[id].type();
+}
+
+bool ShapesRetyped(const duckdb::PreparedStatement& prepared,
+                   std::span<const duckdb::Value> values) {
+  for (size_t id = 0; id < values.size(); ++id) {
+    if (ShapeRetyped(prepared, values, id)) {
       return true;
     }
   }
@@ -2033,13 +2052,24 @@ PlanPtr PgWireSession::ResolvePlan(Statement& stmt, const PlanPtr& plan,
                                    std::span<const duckdb::Value> values) {
   if (!plan || IsTransaction(stmt.Unbound()) ||
       (plan->GetStatementProperties().bound_all_parameters &&
-       !DeclaredNumericRetyped(*plan, stmt, values))) {
+       !DeclaredNumericRetyped(*plan, stmt, values) &&
+       !ShapesRetyped(*plan, values))) {
     return plan;
   }
   auto hints = stmt.TypeHints();
   const auto param_count = plan->GetNamedParameterMap().size();
   for (size_t i = 0; i < param_count; ++i) {
-    hints.try_emplace(absl::AlphaNum(i + 1).Piece(),
+    const duckdb::Identifier name{absl::StrCat(i + 1)};
+    if (ShapeRetyped(*plan, values, i)) {
+      hints.insert_or_assign(name, values[i].type());
+      continue;
+    }
+    if (const auto* known = stmt.ResolvedShape(name);
+        known && i < values.size() && values[i].IsNull()) {
+      hints.insert_or_assign(name, *known);
+      continue;
+    }
+    hints.try_emplace(name,
                       IsDeclaredNumeric(stmt, i)
                         ? DeclaredNumericParamType(*plan, stmt, i, values)
                         : ResolveExpectedType(*plan, stmt.TypeHints(), i));

@@ -38,6 +38,7 @@ target_sources(
         column/filter/state.cpp
         column/filter/window_rows.cpp
         column/filter/zonemap_checker.cpp
+        column/geometry_reader.cpp
         column/hot_reader.cpp
         column/immutable_payloads.cpp
         column/list_ingest.cpp
@@ -47,6 +48,7 @@ target_sources(
         column/read_context.cpp
         column/reader.cpp
         column/reader_point.cpp
+        column/row_group_reader.cpp
         column/variant_reader.cpp
         column/writer.cpp
         field_writer.cpp

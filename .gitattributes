@@ -17,3 +17,4 @@ third_party/openssl-cmake/*/include_private/** linguist-generated
 third_party/openssl-cmake/asm/crypto/** linguist-generated
 third_party/openssl-cmake/common/** linguist-generated
 third_party/postgres-cmake/** linguist-generated
+third_party/proj-cmake/** linguist-generated

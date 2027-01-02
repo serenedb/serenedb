@@ -336,17 +336,17 @@ See [`EXPORT DATABASE` and `IMPORT DATABASE`](../../reference/sql/statements/exp
 
 ## GeoJSON
 
-`FORMAT geojson` writes a GeoJSON `FeatureCollection` with one feature per row, and `FORMAT geojsonl` writes one feature per line. The `GEOMETRY` column becomes the feature's geometry, a column named `id` its `id`, and the other columns its properties. Reading a `.geojson` or `.geojsonl` file gives a `geometry` column, the `id` and a column per property:
+`FORMAT geojson` writes a GeoJSON `FeatureCollection` with one feature per row, and `FORMAT geojsonl` writes one feature per line. The `GEOMETRY` or `GEOGRAPHY` column becomes the feature's geometry, a column named `id` its `id`, and the other columns its properties. Reading a `.geojson` or `.geojsonl` file gives a `geometry` column, the `id` and a column per property. `COPY ... FROM` puts the geometry of a feature into the column called `geometry`, or else into the first `GEOMETRY` or `GEOGRAPHY` column whose name isn't one of the properties:
 
 <SqlLogicTest id="data/formats/json/geojson" />
 
 These options shape the features:
 
-- `GEOMETRY_COLUMN` names the geometry column when the rows have more than one. The other `GEOMETRY` columns are written as properties. `GEOMETRY_COLUMN NULL` writes features without a geometry.
+- `GEOMETRY_COLUMN` names the geometry column when the rows have more than one; the first one is the default. The other `GEOMETRY` and `GEOGRAPHY` columns are written as properties. `GEOMETRY_COLUMN NULL` writes features without a geometry.
 - `ID_COLUMN` names the column that holds the feature id, and `ID_COLUMN NULL` writes no id.
 - `BBOX true` adds the bounding box of each geometry.
 
-A `COPY` whose rows have no `GEOMETRY` column fails with an error that suggests `GEOMETRY_COLUMN NULL`. `read_json` takes `geojson = true` to read other names as GeoJSON, and `geojson = false` to read a `.geojson` file as plain JSON.
+A `COPY` whose rows have no `GEOMETRY` or `GEOGRAPHY` column fails with an error that suggests `GEOMETRY_COLUMN NULL`. `read_json` takes `geojson = true` to read other names as GeoJSON, and `geojson = false` to read a `.geojson` file as plain JSON.
 
 <a id="json-data-type"></a>
 <a id="retrieving-json-data"></a>

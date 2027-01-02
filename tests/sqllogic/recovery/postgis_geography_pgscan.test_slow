@@ -1,0 +1,113 @@
+# Columns of PostGIS keep their type and SRID on the way to SereneDB and back.
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pgg_admin (TYPE POSTGRES);
+
+
+statement ok
+CALL postgres_execute('pgg_admin', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgis', use_transaction = false);
+
+
+statement ok
+DETACH pgg_admin;
+
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS pgg (TYPE POSTGRES);
+
+
+statement ok
+CALL postgres_execute('pgg', 'CREATE TABLE places (id int, g geography, p geography(Point, 4326), n geography(PointZ, 4269), m geometry(PointZ, 3857), f geometry)');
+
+
+statement ok
+CALL postgres_execute('pgg', 'INSERT INTO places VALUES
+  (1, ''LINESTRING Z (170 0 5, -170 0 6)'', ''POINT(1 2)'', ''SRID=4269;POINT Z (1 2 3)'', ''SRID=3857;POINT Z (4 5 6)'', ''POINT Z (7 8 9)''),
+  (2, NULL, NULL, NULL, NULL, NULL)');
+
+
+query
+SELECT id, typeof(g) AS g, typeof(p) AS p, typeof(n) AS n, typeof(m) AS m, typeof(f) AS f FROM pgg.public.places ORDER BY id LIMIT 1;
+----
+id	g	p	n	m	f
+1	GEOGRAPHY	GEOGRAPHY(Point,4326)	GEOGRAPHY(PointZ,4269)	GEOMETRY(PointZ,3857)	GEOMETRY
+
+
+statement ok
+ALTER SERVER pgg OPTIONS (ADD use_text_protocol 'auto', ADD use_binary_copy 'true');
+
+
+foreach protocol false true
+
+
+statement ok
+ALTER SERVER pgg OPTIONS (SET use_text_protocol '${protocol}');
+
+
+query
+SELECT id, ST_AsText(g) AS g, ST_AsText(p) AS p, ST_AsText(n) AS n, ST_AsText(m) AS m, ST_AsText(f) AS f FROM pgg.public.places ORDER BY id;
+----
+id	g	p	n	m	f
+1	LINESTRING Z (170 0 5,-170 0 6)	POINT(1 2)	POINT Z (1 2 3)	POINT Z (4 5 6)	POINT Z (7 8 9)
+2	NULL	NULL	NULL	NULL	NULL
+
+
+endloop
+
+
+foreach binary true false
+
+
+statement ok
+ALTER SERVER pgg OPTIONS (SET use_binary_copy '${binary}');
+
+
+statement ok
+INSERT INTO pgg.public.places SELECT id + 10, g, p, n, m, f FROM pgg.public.places WHERE id < 10;
+
+
+statement ok
+INSERT INTO pgg.public.places VALUES (13, 'POINT(181 1)', 'POINT(5 6)', 'POINT Z (7 8 9)', 'POINT Z (1 1 1)', 'POINT(2 2)');
+
+
+query
+SELECT * FROM postgres_query('pgg', 'SELECT id, ST_AsEWKT(g) AS g, ST_AsEWKT(p) AS p, ST_AsEWKT(n) AS n, ST_AsEWKT(m) AS m, ST_AsEWKT(f) AS f FROM places WHERE id > 10 ORDER BY id');
+----
+id	g	p	n	m	f
+11	SRID=4326;LINESTRING(170 0 5,-170 0 6)	SRID=4326;POINT(1 2)	SRID=4269;POINT(1 2 3)	SRID=3857;POINT(4 5 6)	POINT(7 8 9)
+12	NULL	NULL	NULL	NULL	NULL
+13	SRID=4326;POINT(-179 1)	SRID=4326;POINT(5 6)	SRID=4269;POINT(7 8 9)	SRID=3857;POINT(1 1 1)	POINT(2 2)
+
+
+statement ok
+CREATE TABLE pgg.public.copy_${binary} AS SELECT id, g, p, ST_Force2D(m) AS m, f FROM pgg.public.places WHERE id = 1;
+
+
+query
+SELECT * FROM postgres_query('pgg', 'SELECT ST_AsEWKT(g) AS g, ST_AsEWKT(p) AS p, ST_AsEWKT(m) AS m, ST_AsEWKT(f) AS f FROM copy_${binary}');
+----
+g	p	m	f
+SRID=4326;LINESTRING(170 0 5,-170 0 6)	SRID=4326;POINT(1 2)	SRID=3857;POINT(4 5)	POINT(7 8 9)
+
+
+query
+SELECT * FROM postgres_query('pgg', 'SELECT attname, format_type(atttypid, atttypmod) AS type FROM pg_attribute WHERE attrelid = ''copy_${binary}''::regclass AND attnum > 0 ORDER BY attnum');
+----
+attname	type
+id	integer
+g	geography
+p	geography(Point,4326)
+m	geometry(Geometry,3857)
+f	geometry
+
+
+statement ok
+DELETE FROM pgg.public.places WHERE id > 10;
+
+
+endloop
+
+
+statement ok
+DETACH pgg;

@@ -77,6 +77,7 @@ class RadixPartitionedHashTable final : public GroupTable {
                            GlobalSourceState& gstate) const;
 
   idx_t MaxThreads(GlobalSinkState& sink) const;
+  void Release(GlobalSinkState& sink) const;
 };
 
 }  // namespace duckdb

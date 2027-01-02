@@ -1664,8 +1664,12 @@ SourceResultType GroupTopNTable::GetData(ExecutionContext& context,
   return SourceResultType::HAVE_MORE_OUTPUT;
 }
 
-void GroupTopNTable::Release(GlobalSinkState& sink) const {
-  downCast<GroupTopNGlobalSinkState>(sink).Release();
+void GroupTopNTable::Release(GlobalSinkState& sink_p) const {
+  auto& sink = downCast<GroupTopNGlobalSinkState>(sink_p);
+  sink.Release();
+  if (sink.partitioned) {
+    sink.partitioned->table.Release(*sink.partitioned->sink);
+  }
 }
 
 ProgressData GroupTopNTable::GetProgress(ClientContext& context,

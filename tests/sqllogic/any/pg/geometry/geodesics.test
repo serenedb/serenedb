@@ -1,0 +1,47 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# On a body as flat as this one the equator is the shortest way along itself only up to 144 degrees; beyond that a
+# way that leaves it is shorter. Between opposite latitudes the length depends on the longitudes alone, once they
+# are nearly opposite as well.
+query
+SELECT x1, y1, x2, y2, round(ST_DistanceSpheroid(ST_Point(x1, y1), ST_Point(x2, y2), 'SPHEROID["flat",6378137,5]')) AS shortest, round(6378137 * radians(x2 - x1)) AS along_the_equator FROM (VALUES
+  (0, 0, 144, 0), (0, 0, 145, 0), (0, 0, 180, 0), (0, -75, 175, 75), (0, -80, 175, 80)) v(x1, y1, x2, y2) ORDER BY y1 DESC, x2;
+----
+x1	y1	x2	y2	shortest	along_the_equator
+0	0	144	0	16030007	16030007
+0	0	145	0	16139947	16141326
+0	0	180	0	18089460	20037508
+0	-75	175	75	18048678	19480911
+0	-80	175	80	18048678	19480911
+
+
+# The Earth is much rounder, and only places less than half a degree from being opposite do the same. The way between
+# them starts due east.
+query
+SELECT round(ST_DistanceSpheroid(ST_Point(0, -50), ST_Point(179.6115, 50), 'SPHEROID["WGS 84",6378137,298.257223563]')::numeric, 3) AS distance, round(degrees(ST_Azimuth(ST_Point(0, -50)::geography, ST_Point(179.6115, 50)::geography))::numeric, 4) AS azimuth;
+----
+distance	azimuth
+19990002.113	90.0000
+
+
+# A map of a flat body around one of its places, there and back.
+query
+SELECT x, y, ST_AsText(place, 6) AS place, ST_AsText(ST_SnapToGrid(ST_Transform(place, '+proj=longlat +a=6378137 +rf=50', '+proj=aeqd +lat_0=40 +lon_0=-100 +a=6378137 +rf=50'), 0.001)) AS there FROM (SELECT x, y, ST_Transform(ST_Point(x, y), '+proj=aeqd +lat_0=40 +lon_0=-100 +a=6378137 +rf=50', '+proj=longlat +a=6378137 +rf=50') AS place FROM (VALUES (0, 0), (1000000, 1000000), (-9000000, 2000000)) v(x, y)) s ORDER BY x;
+----
+x	y	place	there
+-9000000	2000000	POINT(167.950922 13.745448)	POINT(-9000000 2000000)
+0	0	POINT(-100 40)	POINT(0 0)
+1000000	1000000	POINT(-86.617427 48.359925)	POINT(1000000 1000000)
+
+
+# Jupiter and Saturn are the flattest planets. A place 10000 km from another one is as far away on the way back.
+query
+SELECT 'Jupiter' AS planet, ST_AsText(ST_Project(place, 1e7, radians(45)), 6) AS there, round(ST_Distance(place, ST_Project(place, 1e7, radians(45)))) AS apart FROM (SELECT ST_SetSRID(ST_Point(10, 20), 104908)::geography AS place) s UNION ALL
+SELECT 'Saturn' AS planet, ST_AsText(ST_Project(place, 1e7, radians(45)), 6) AS there, round(ST_Distance(place, ST_Project(place, 1e7, radians(45)))) AS apart FROM (SELECT ST_SetSRID(ST_Point(10, 20), 104925)::geography AS place) s ORDER BY planet;
+----
+planet	there	apart
+Jupiter	POINT(16.227564 26.164283)	10000000
+Saturn	POINT(17.422087 27.687959)	10000000

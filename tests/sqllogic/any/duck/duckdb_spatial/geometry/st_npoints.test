@@ -1,67 +1,42 @@
-show-column-names false
-
 onlyif duckdb
 statement ok
 LOAD spatial
 
-# serened's ST_NumPoints counts the points of a line only, as PostGIS does, and ST_NPoints those of any geometry
-# Test Point2D
-onlyif duckdb
+
+# Test a point
 query
-SELECT ST_NumPoints(ST_GeomFromText('POINT(0 0)')::POINT_2D)
+SELECT ST_NPoints(ST_GeomFromText('POINT(0 0)')) AS st_npoints
 ----
+st_npoints
 1
 
-skipif duckdb
-query
-SELECT ST_NumPoints(ST_GeomFromText('POINT(0 0)')::POINT_2D)
-----
-NULL
 
+# Test lines
 query
-SELECT ST_NPoints(ST_GeomFromText('POINT(0 0)')::POINT_2D)
+SELECT
+	ST_NPoints(ST_GeomFromText('LINESTRING(0 0, 1 1)')) AS two,
+	ST_NPoints(ST_GeomFromText('LINESTRING(0 0, 1 1, 2 2)')) AS three,
+	ST_NPoints(ST_GeomFromText('LINESTRING EMPTY')) AS of_empty
 ----
-1
-
-# Test LineString2D
-query
-SELECT 
-	ST_NumPoints(ST_GeomFromText('LINESTRING(0 0, 1 1)')::LINESTRING_2D),
-	ST_NumPoints(ST_GeomFromText('LINESTRING(0 0, 1 1, 2 2)')::LINESTRING_2D),
-	ST_NumPoints(ST_GeomFromText('LINESTRING EMPTY')::LINESTRING_2D)
-----
+two	three	of_empty
 2	3	0
 
-# Test Polygon2D
-onlyif duckdb
+
+# Test polygons
 query
 SELECT
-	ST_NumPoints(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))')::POLYGON_2D),
-	ST_NumPoints(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0), (0.5 0.5, 0.5 0.75, 0.75 0.75, 0.75 0.5, 0.5 0.5))')::POLYGON_2D),
-	ST_NumPoints(ST_GeomFromText('POLYGON EMPTY')::POLYGON_2D)
+	ST_NPoints(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))')) AS shell,
+	ST_NPoints(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0), (0.5 0.5, 0.5 0.75, 0.75 0.75, 0.75 0.5, 0.5 0.5))')) AS with_hole,
+	ST_NPoints(ST_GeomFromText('POLYGON EMPTY')) AS of_empty
 ----
+shell	with_hole	of_empty
 5	10	0
 
-skipif duckdb
-query
-SELECT
-	ST_NumPoints(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))')::POLYGON_2D),
-	ST_NumPoints(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0), (0.5 0.5, 0.5 0.75, 0.75 0.75, 0.75 0.5, 0.5 0.5))')::POLYGON_2D),
-	ST_NumPoints(ST_GeomFromText('POLYGON EMPTY')::POLYGON_2D)
-----
-NULL	NULL	NULL
 
-query
-SELECT
-	ST_NPoints(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))')::POLYGON_2D),
-	ST_NPoints(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0), (0.5 0.5, 0.5 0.75, 0.75 0.75, 0.75 0.5, 0.5 0.5))')::POLYGON_2D),
-	ST_NPoints(ST_GeomFromText('POLYGON EMPTY')::POLYGON_2D)
-----
-5	10	0
-
-# Test Geometry
+# Test every type
 statement ok
 CREATE TABLE types (geom GEOMETRY);
+
 
 statement ok
 INSERT INTO types VALUES
@@ -81,10 +56,11 @@ INSERT INTO types VALUES
     (ST_GeomFromText('GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1 1))')),
 	(ST_GeomFromText('GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1 1)))'));
 
-onlyif duckdb
+
 query rowsort
-SELECT ST_NumPoints(geom) FROM types
+SELECT ST_NPoints(geom) AS st_npoints FROM types
 ----
+st_npoints
 0
 0
 0
@@ -100,11 +76,36 @@ SELECT ST_NumPoints(geom) FROM types
 3
 4
 5
+
+
+# ST_NumPoints is the same in DuckDB. In SereneDB it counts the points of a line, as in PostGIS
+onlyif duckdb
+query rowsort
+SELECT ST_NumPoints(geom) AS st_numpoints FROM types
+----
+st_numpoints
+0
+0
+0
+0
+0
+0
+0
+1
+10
+2
+2
+3
+3
+4
+5
+
 
 skipif duckdb
 query rowsort
-SELECT ST_NumPoints(geom) FROM types
+SELECT ST_NumPoints(geom) AS st_numpoints FROM types
 ----
+st_numpoints
 0
 2
 NULL
@@ -120,22 +121,3 @@ NULL
 NULL
 NULL
 NULL
-
-query rowsort
-SELECT ST_NPoints(geom) FROM types
-----
-0
-0
-0
-0
-0
-0
-0
-1
-10
-2
-2
-3
-3
-4
-5

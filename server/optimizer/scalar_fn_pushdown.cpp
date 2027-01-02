@@ -53,6 +53,23 @@ bool PassesEveryRow(const LogicalOperator& op, const LogicalGet& get) {
   }
 }
 
+bool ReadsSomeRows(const LogicalOperator& op) {
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_FILTER:
+      return op.expressions.size() > 1;
+    case LogicalOperatorType::LOGICAL_ASOF_JOIN:
+    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
+      return !absl::c_all_of(downCast<LogicalComparisonJoin>(op).conditions,
+                             [](const JoinCondition& condition) {
+                               return condition.IsComparison();
+                             });
+    default:
+      return false;
+  }
+}
+
+}  // namespace
+
 bool ReadsByPosition(const LogicalOperator& op, idx_t child) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_PROJECTION:
@@ -71,6 +88,7 @@ bool ReadsByPosition(const LogicalOperator& op, idx_t child) {
     case LogicalOperatorType::LOGICAL_POSITIONAL_JOIN:
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_LOOKUP_JOIN:
+    case LogicalOperatorType::LOGICAL_SPATIAL_JOIN:
       return false;
     case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
       return child == 0;
@@ -78,23 +96,6 @@ bool ReadsByPosition(const LogicalOperator& op, idx_t child) {
       return true;
   }
 }
-
-bool ReadsSomeRows(const LogicalOperator& op) {
-  switch (op.type) {
-    case LogicalOperatorType::LOGICAL_FILTER:
-      return op.expressions.size() > 1;
-    case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-      return !absl::c_all_of(downCast<LogicalComparisonJoin>(op).conditions,
-                             [](const JoinCondition& condition) {
-                               return condition.IsComparison();
-                             });
-    default:
-      return false;
-  }
-}
-
-}  // namespace
 
 void ScalarFnCollect::VisitOperator(LogicalOperator& op) {
   VisitOperatorChildren(op);

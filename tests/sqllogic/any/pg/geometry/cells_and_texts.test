@@ -1,0 +1,154 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE TABLE cl_shapes (id INTEGER, shape GEOMETRY);
+
+
+statement ok
+INSERT INTO cl_shapes VALUES
+  (1, 'POINT EMPTY'), (2, 'POINT(0 0)'), (3, 'LINESTRING EMPTY'), (4, 'LINESTRING(0 0, 1 1)'), (5, 'POLYGON EMPTY'), (6, 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'), (7, 'MULTIPOINT EMPTY'), (8, 'MULTIPOINT(0 0, 1 1)'),
+  (9, 'MULTILINESTRING((0 0, 1 1), (2 2, 3 3))'), (10, 'MULTIPOLYGON(((0 0, 1 0, 1 1, 0 1, 0 0)), ((2 2, 3 2, 3 3, 2 3, 2 2)))'), (11, 'GEOMETRYCOLLECTION EMPTY'), (12, 'GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 1 1))'), (13, NULL);
+
+
+query
+SELECT id, ST_AsSVG(shape) AS absolute, ST_AsSVG(shape, 1) AS relative FROM cl_shapes ORDER BY id;
+----
+id	absolute	relative
+1	(empty)	(empty)
+2	cx="0" cy="0"	x="0" y="0"
+3	(empty)	(empty)
+4	M 0 0 L 1 -1	M 0 0 l 1 -1
+5	(empty)	(empty)
+6	M 0 0 L 1 0 1 -1 0 -1 Z	M 0 0 l 1 0 0 -1 -1 0 z
+7	(empty)	(empty)
+8	cx="0" cy="0",cx="1" cy="-1"	x="0" y="0",x="1" y="-1"
+9	M 0 0 L 1 -1 M 2 -2 L 3 -3	M 0 0 l 1 -1 M 2 -2 l 1 -1
+10	M 0 0 L 1 0 1 -1 0 -1 Z M 2 -2 L 3 -2 3 -3 2 -3 Z	M 0 0 l 1 0 0 -1 -1 0 z M 2 -2 l 1 0 0 -1 -1 0 z
+11	(empty)	(empty)
+12	cx="0" cy="0";M 0 0 L 1 -1	x="0" y="0";M 0 0 l 1 -1
+13	NULL	NULL
+
+
+query
+SELECT ST_AsSVG('LINESTRING(1.23456 7.891, 2.5 3)'::geometry, 0, 2) AS rounded, ST_AsSVG('POLYGON((0 0, 0 1, 2 2, 5 5, 0 0))'::geometry, rel => 1, maxdecimaldigits => 15) AS named;
+----
+rounded	named
+M 1.23 -7.89 L 2.5 -3	M 0 0 l 0 -1 2 -1 3 -3 z
+
+
+query
+SELECT ST_AsLatLonText('POINT(-3.2342342 -2.32498)'::geometry) AS degrees, ST_AsLatLonText('POINT(-3.2342342 -2.32498)'::geometry, 'D°M''S.SSS"C') AS seconds, ST_AsLatLonText('POINT(-3.2342342 -2.32498)'::geometry, 'D.DDDDDD') AS decimals, ST_AsLatLonText('POINT(-302.2342342 -792.32498)'::geometry) AS wrapped;
+----
+degrees	seconds	decimals	wrapped
+2°19'29.928"S 3°14'3.243"W	2°19'29.928"S 3°14'3.243"W	-2.324980 -3.234234	72°19'29.928"S 57°45'56.757"E
+
+
+query
+SELECT ST_GeoHash('POINT(-126 48)'::geometry) AS point, ST_GeoHash('POINT(-126 48)'::geometry, 5) AS five, ST_GeoHash('LINESTRING(13.3 52.4, 13.5 52.6)'::geometry) AS line, ST_GeoHash('POINT EMPTY'::geometry) AS of_empty,
+       ST_AsText(ST_PointFromGeoHash('9qqj7nmxncgyy4d0dbxqz0', 4)) AS centre, ST_AsText(ST_GeomFromGeoHash('9qqj7', 3)) AS cell, ST_Box2dFromGeoHash('9qqj7', 3)::text AS box;
+----
+point	five	line	of_empty	centre	cell	box
+c0w3hf1s70w3hf1s70w3	c0w3h	u33	NULL	POINT(-115.13671875 36.123046875)	POLYGON((-115.3125 35.15625,-115.3125 36.5625,-113.90625 36.5625,-113.90625 35.15625,-115.3125 35.15625))	BOX(-115.3125 35.15625,-113.90625 36.5625)
+
+
+onlyif postgres
+statement error
+SELECT ST_GeoHash('POINT(200 0)'::geometry);
+----
+db error: ERROR: Geohash requires inputs in decimal degrees, got (200 0, 200 0).
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeoHash('POINT(200 0)'::geometry);
+----
+db error: ERROR: ST_GeoHash takes only longitudes and latitudes
+
+
+
+onlyif postgres
+statement error
+SELECT ST_PointFromGeoHash('a!');
+----
+db error: ERROR: decode_geohash_bbox: Invalid character 'a'
+
+
+
+skipif postgres
+statement error
+SELECT ST_PointFromGeoHash('a!');
+----
+db error: ERROR: 'a!' is not a GeoHash
+
+
+
+query
+SELECT ST_AsEncodedPolyline('SRID=4326;LINESTRING(-120.2 38.5, -120.95 40.7, -126.453 43.252)'::geometry) AS encoded, ST_AsEncodedPolyline('SRID=4326;LINESTRING(-120.2 38.5, -120.95 40.7)'::geometry, 6) AS six_decimals, ST_AsEWKT(ST_LineFromEncodedPolyline('_p~iF~ps|U_ulLnnqC_mqNvxq`@')) AS decoded;
+----
+encoded	six_decimals	decoded
+_p~iF~ps|U_ulLnnqC_mqNvxq`@	_izlhA~rlgdF_{geC~ywl@	SRID=4326;LINESTRING(-120.2 38.5,-120.95 40.7,-126.453 43.252)
+
+
+query
+SELECT ST_AsEWKT(ST_TileEnvelope(2, 1, 1), 6) AS tile, ST_AsText(ST_TileEnvelope(0, 0, 0), 6) AS world, ST_AsEWKT(ST_TileEnvelope(3, 1, 1, ST_MakeEnvelope(-180, -90, 180, 90, 4326))) AS of_bounds, ST_AsText(ST_TileEnvelope(2, 1, 1, margin => 0.5), 6) AS with_margin;
+----
+tile	world	of_bounds	with_margin
+SRID=3857;POLYGON((-10018754.171395 0,-10018754.171395 10018754.171395,0 10018754.171395,0 0,-10018754.171395 0))	POLYGON((-20037508.342789 -20037508.342789,-20037508.342789 20037508.342789,20037508.342789 20037508.342789,20037508.342789 -20037508.342789,-20037508.342789 -20037508.342789))	SRID=4326;POLYGON((-135 45,-135 67.5,-90 67.5,-90 45,-135 45))	POLYGON((-15028131.257092 -5009377.085697,-15028131.257092 15028131.257092,5009377.085697 15028131.257092,5009377.085697 -5009377.085697,-15028131.257092 -5009377.085697))
+
+
+onlyif postgres
+statement error
+SELECT ST_TileEnvelope(2, 5, 1);
+----
+db error: ERROR: ST_TileEnvelope: Invalid tile x value, 5
+
+
+
+skipif postgres
+statement error
+SELECT ST_TileEnvelope(2, 5, 1);
+----
+db error: ERROR: ST_TileEnvelope: there is no tile (5, 1) on zoom level 2
+
+
+
+onlyif postgres
+statement error
+SELECT ST_TileEnvelope(-1, 0, 0);
+----
+db error: ERROR: ST_TileEnvelope: Invalid tile zoom value, -1
+
+
+
+skipif postgres
+statement error
+SELECT ST_TileEnvelope(-1, 0, 0);
+----
+db error: ERROR: ST_TileEnvelope: there is no zoom level -1
+
+
+
+query
+SELECT ST_AsLatLonText('POINT(10 100)'::geometry) AS over_the_pole, ST_AsLatLonText('POINT(-200 -95)'::geometry) AS under_the_other, ST_AsLatLonText('POINT(370 -100)'::geometry) AS around;
+----
+over_the_pole	under_the_other	around
+80°0'0.000"N 170°0'0.000"W	85°0'0.000"S 20°0'0.000"W	80°0'0.000"S 170°0'0.000"W
+
+
+query
+SELECT ST_AsText(ST_LineFromEncodedPolyline('_p~iF~ps|U_ulLnnqC_mqNvxq`@')) AS polyline, ST_AsEncodedPolyline('SRID=4326;LINESTRING(-120.2 38.5, -120.95 40.7, -126.453 43.252)'::geometry) AS back, ST_AsEncodedPolyline('SRID=4326;MULTIPOINT(-120.2 38.5, -120.95 40.7)'::geometry, 6) AS of_points;
+----
+polyline	back	of_points
+LINESTRING(-120.2 38.5,-120.95 40.7,-126.453 43.252)	_p~iF~ps|U_ulLnnqC_mqNvxq`@	_izlhA~rlgdF_{geC~ywl@
+
+
+# Digits after the decimal point that round away leave no digit and no minus sign.
+query
+SELECT ST_AsText('POINT(0.0004 0.6)'::geometry, 2) AS to_zero, ST_AsText('POINT(0.05 -0.0004)'::geometry, 1) AS minus_zero, ST_AsText('POINT(0.0000004 0.00006)'::geometry, 4) AS to_one_digit, ST_AsText('POINT(0.0004 1e-9)'::geometry, 2) AS exponent, ST_AsGeoJSON('POINT(0.0000004 0.00006)'::geometry, 4) AS geojson, ST_AsSVG('POINT(0.0000004 0.00006)'::geometry, 0, 4) AS svg;
+----
+to_zero	minus_zero	to_one_digit	exponent	geojson	svg
+POINT(0 0.6)	POINT(0 0)	POINT(0 0.0001)	POINT(0 1e-9)	{"type":"Point","coordinates":[0,0.0001]}	cx="0" cy="-0.0001"

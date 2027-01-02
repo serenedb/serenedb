@@ -23,10 +23,13 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <bit>
+#include <optional>
 #include <span>
 #include <type_traits>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
+#include "iresearch/formats/column/codecs/numeric/kernels.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/formats/column/filter/state.hpp"
 #include "iresearch/types/hugeint.hpp"
@@ -337,11 +340,21 @@ bool EveryValueIsEqual(const ColumnDataCheckpointData& data,
     if (stats.GetStatsType() != duckdb::StatisticsType::NUMERIC_STATS) {
       return false;
     }
+    [[maybe_unused]] std::optional<T> first;
     duckdb::StatsWriter<T> writer{data.has_sum};
     for (const auto& chunk : data.rows.chunks) {
       for (const auto value : chunk.data.Values<T>()) {
         if (value.IsValid()) {
-          writer.UpdateMinMax(value.GetValue());
+          const T v = value.GetValue();
+          if constexpr (std::is_floating_point_v<T>) {
+            using Bits = numeric::Bits<sizeof(T)>;
+            if (first &&
+                std::bit_cast<Bits>(v) != std::bit_cast<Bits>(*first)) {
+              return false;
+            }
+            first = v;
+          }
+          writer.UpdateMinMax(v);
         }
       }
       if (!writer.IsConstant()) {
@@ -350,6 +363,12 @@ bool EveryValueIsEqual(const ColumnDataCheckpointData& data,
       writer.AddRows(chunk.data);
     }
     writer.Merge(stats);
+    if constexpr (std::is_floating_point_v<T>) {
+      if (first) {
+        duckdb::NumericStats::SetMin(stats, *first);
+        duckdb::NumericStats::SetMax(stats, *first);
+      }
+    }
     return duckdb::NumericStats::IsConstant(stats);
   }
 }

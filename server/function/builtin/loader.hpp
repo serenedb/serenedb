@@ -53,6 +53,7 @@ struct BuiltinMacro {
   std::initializer_list<MacroParameter> parameters;
   std::string_view expression;
   std::string_view query;
+  bool returns_record = false;
 };
 
 class BuiltinFunctions final {
@@ -158,7 +159,6 @@ class BuiltinFunctions final {
 void RegisterDefaultFunctions(BuiltinFunctions& builtins);
 
 void RegisterArrowFunctions(BuiltinFunctions& builtins);
-void RegisterCoordinateSystems(BuiltinFunctions& builtins);
 void RegisterCopyFunctions(BuiltinFunctions& builtins);
 void RegisterDefaultMacros(BuiltinFunctions& builtins);
 void RegisterPragmaFunctions(BuiltinFunctions& builtins);

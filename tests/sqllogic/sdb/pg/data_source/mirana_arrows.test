@@ -14,7 +14,7 @@ SELECT ST_CRS(mirana) AS radiant, ST_CRS(pudge) AS dire, ST_CRS(riki) AS fog,
 FROM read_arrow('${__TEST_DIR__}/lanes.arrow');
 ----
 radiant	dire	fog	pit	shot	target
-OGC:CRS84	GEOGCRS["Pord weather"]	{"type":"GeographicCRS","name":"Chinchopa"}	NULL	POINT (3 2)	POINT (1 2)
+OGC:CRS84	GEOGCRS["Pord weather"]	{"type":"GeographicCRS","name":"Chinchopa"}	NULL	POINT(3 2)	POINT(1 2)
 
 statement count 1
 COPY (
@@ -33,7 +33,7 @@ SELECT ST_CRS(hook) AS hook_map, ST_CRS(arrow) AS arrow_map,
 FROM read_arrow('${__TEST_DIR__}/wards.arrows');
 ----
 hook_map	arrow_map	hooked	stunned
-NULL	OGC:CRS84	POINT (3 2)	POINT (5 6)
+NULL	OGC:CRS84	POINT(3 2)	POINT(5 6)
 
 statement count 1
 COPY (SELECT ST_AsBinary(ST_Point(3, 2)) AS ward) TO '${__TEST_DIR__}/bad.arrows'
@@ -65,7 +65,8 @@ COPY (SELECT ST_AsBinary(ST_Point(3, 2)) AS ward) TO '${__TEST_DIR__}/globe.arro
     'ward': {'ARROW:extension:name': 'geoarrow.wkb', 'ARROW:extension:metadata': '{"edges":"spherical"}'}
 });
 
-statement error
-SELECT ward FROM read_arrow('${__TEST_DIR__}/globe.arrows');
+query
+SELECT typeof(ward) AS globe, ST_AsText(ward) AS spot FROM read_arrow('${__TEST_DIR__}/globe.arrows');
 ----
-db error: ERROR: Can't import non-planar edges
+globe	spot
+GEOGRAPHY	POINT(3 2)

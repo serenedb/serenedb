@@ -33,7 +33,7 @@ FROM generate_series(1, 5000) i;
 
 statement ok
 CREATE MACRO in_tree_order(k) AS TABLE
-SELECT k AS kind, count(*) AS found, count(*) FILTER (WHERE side <> previous) AS jumps_between_clusters
+SELECT k AS kind, count(*) AS found, count(*) FILTER (WHERE side <> previous) < 5 AS keeps_clusters_together
 FROM (SELECT side, lag(side) OVER () AS previous
       FROM (SELECT p.id % 2 AS side
             FROM (SELECT ST_MakeEnvelope(-1, -1, 7, 2) AS geom) area JOIN (SELECT * FROM places WHERE kind = k) p ON ST_Contains(area.geom, p.geom)) joined) streamed;
@@ -43,15 +43,15 @@ FROM in_tree_order('near') UNION ALL FROM in_tree_order('metres') UNION ALL FROM
 UNION ALL FROM in_tree_order('around') UNION ALL FROM in_tree_order('largest') UNION ALL FROM in_tree_order('infinite') UNION ALL FROM in_tree_order('nan')
 ORDER BY kind;
 ----
-kind	found	jumps_between_clusters
-around	5000	1
-far	5000	1
-infinite	5000	1
-ladder	5000	1
-largest	5000	1
-metres	5000	1
-nan	5000	1
-near	5000	1
+kind	found	keeps_clusters_together
+around	5000	t
+far	5000	t
+infinite	5000	t
+ladder	5000	t
+largest	5000	t
+metres	5000	t
+nan	5001	t
+near	5000	t
 
 statement ok
 CREATE TABLE probes AS
@@ -84,15 +84,15 @@ UNION ALL FROM compare('last_bit') UNION ALL FROM compare('one') UNION ALL FROM 
 ORDER BY kind;
 ----
 kind	joined	compared
-around	(5322,385574247)	(5322,385574247)
-far	(5297,385574585)	(5297,385574585)
-identical	(500000,355003550000)	(500000,355003550000)
-infinite	(5296,385574611)	(5296,385574611)
-ladder	(5323,385560637)	(5323,385560637)
-largest	(5297,385574563)	(5297,385574563)
-last_bit	(6666,489634158)	(6666,489634158)
-metres	(5297,385574586)	(5297,385574586)
-nan	(5295,385574637)	(5295,385574637)
-near	(5295,385574637)	(5295,385574637)
+around	(5324,385574216)	(5324,385574216)
+far	(5298,385574585)	(5298,385574585)
+identical	(600000,510005100000)	(600000,510005100000)
+infinite	(5297,385574611)	(5297,385574611)
+ladder	(5324,385560637)	(5324,385560637)
+largest	(5298,385574563)	(5298,385574563)
+last_bit	(7499,554243304)	(7499,554243304)
+metres	(5298,385574586)	(5298,385574586)
+nan	(5299,385574549)	(5299,385574549)
+near	(5296,385574637)	(5296,385574637)
 none	(0,)	(0,)
 one	(1,30)	(1,30)

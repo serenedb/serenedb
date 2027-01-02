@@ -87,6 +87,9 @@ constexpr std::string_view kReaders[] = {
   "read_markdown_blocks",
   "read_avro",
   "read_binary",
+  "read_osm",
+  "read_flatgeobuf",
+  "read_shapefile",
 };
 
 constexpr struct {

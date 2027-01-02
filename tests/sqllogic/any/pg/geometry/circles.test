@@ -1,0 +1,320 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+query
+SELECT ST_AsText((ST_MinimumBoundingRadius(g)).center, 9) AS center, round((ST_MinimumBoundingRadius(g)).radius::numeric, 9) AS radius FROM unnest(ARRAY['MULTIPOINT(0 0, 4 0)', 'MULTIPOINT(0 0, 4 0, 2 1)', 'POLYGON((0 0, 4 0, 4 3, 0 0))', 'LINESTRING(0 0, 1 0, 9 0)', 'POINT(1 1)', 'POINT EMPTY']::geometry[]) g;
+----
+center	radius
+POINT(2 0)	2.000000000
+POINT(2 0)	2.000000000
+POINT(2 1.5)	2.500000000
+POINT(4.5 0)	4.500000000
+POINT(1 1)	0.000000000
+POINT EMPTY	0.000000000
+
+
+query
+SELECT ST_NPoints(ST_MinimumBoundingCircle('MULTIPOINT(0 0, 4 0)'::geometry)) AS by_default, ST_AsText(ST_MinimumBoundingCircle('MULTIPOINT(0 0, 4 0)'::geometry, 1), 6) AS one_segment, ST_AsText(ST_MinimumBoundingCircle('POINT(1 1)'::geometry)) AS of_a_point, ST_AsText(ST_MinimumBoundingCircle('LINESTRING EMPTY'::geometry)) AS of_nothing, ST_Covers(ST_MinimumBoundingCircle('MULTIPOINT(0 0, 4 0, 2 3)'::geometry), 'MULTIPOINT(0 0, 4 0, 2 3)'::geometry) AS covers;
+----
+by_default	one_segment	of_a_point	of_nothing	covers
+193	POLYGON((2 2.828427,4.828427 1.731912e-16,2 -2.828427,-0.828427 -5.195736e-16,2 2.828427))	POINT(1 1)	POINT EMPTY	t
+
+
+onlyif postgres
+statement error
+SELECT ST_MinimumBoundingCircle('MULTIPOINT(0 0, 4 0)'::geometry, 0);
+----
+db error: ERROR: Need at least one segment per quarter-circle.
+
+
+
+skipif postgres
+statement error
+SELECT ST_MinimumBoundingCircle('MULTIPOINT(0 0, 4 0)'::geometry, 0);
+----
+db error: ERROR: ST_MinimumBoundingCircle takes from 1 to 15000 segments for a quarter of a circle
+
+
+
+query
+SELECT ST_AsText((ST_MaximumInscribedCircle(g)).center, 3) AS center, round((ST_MaximumInscribedCircle(g)).radius::numeric, 3) AS radius FROM unnest(ARRAY['POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))', 'MULTIPOLYGON(((0 0, 1 0, 1 1, 0 1, 0 0)), ((5 5, 9 5, 9 9, 5 9, 5 5)))', 'POLYGON EMPTY']::geometry[]) g;
+----
+center	radius
+POINT(2 2)	2.000
+POINT(7 7)	2.000
+POINT EMPTY	0.000
+
+
+# PostGIS stops within a thousandth of the size.
+onlyif postgres
+query
+SELECT ST_AsText((ST_MaximumInscribedCircle(g)).center, 6) AS center, round((ST_MaximumInscribedCircle(g)).radius::numeric, 6) AS radius FROM unnest(ARRAY['POLYGON((0 0, 9 0, 9 9, 6 9, 6 3, 3 3, 3 9, 0 9, 0 0))', 'POLYGON((0 0, 9 0, 0 9, 0 0), (2 2, 3 2, 2 3, 2 2))']::geometry[]) g;
+----
+center	radius
+POINT(1.757812 1.757812)	1.756718
+POINT(4.750488 1.762207)	1.758790
+
+
+skipif postgres
+query
+SELECT ST_AsText((ST_MaximumInscribedCircle(g)).center, 6) AS center, round((ST_MaximumInscribedCircle(g)).radius::numeric, 6) AS radius FROM unnest(ARRAY['POLYGON((0 0, 9 0, 9 9, 6 9, 6 3, 3 3, 3 9, 0 9, 0 0))', 'POLYGON((0 0, 9 0, 0 9, 0 0), (2 2, 3 2, 2 3, 2 2))']::geometry[]) g;
+----
+center	radius
+POINT(1.757359 1.757359)	1.757359
+POINT(1.762085 4.74595)	1.762085
+
+
+query
+SELECT ST_AsText((ST_LargestEmptyCircle(g)).center, 3) AS center, ST_AsText((ST_LargestEmptyCircle(g)).nearest) AS nearest, round((ST_LargestEmptyCircle(g)).radius::numeric, 3) AS radius FROM unnest(ARRAY['MULTIPOINT(0 0, 4 0, 4 4, 0 4)', 'POINT(1 1)', 'POINT EMPTY', 'MULTIPOINT(0 0, 1 1, 2 2)']::geometry[]) g;
+----
+center	nearest	radius
+POINT(2 2)	POINT(0 0)	2.828
+POINT(1 1)	POINT(1 1)	0.000
+POINT EMPTY	POINT EMPTY	0.000
+POINT(0 0)	POINT(0 0)	0.000
+
+
+onlyif postgres
+query
+SELECT ST_AsText((ST_LargestEmptyCircle('MULTIPOINT(0 0, 10 0, 10 1, 0 1, 5 0.5)'::geometry)).center, 6) AS center, round((ST_LargestEmptyCircle('MULTIPOINT(0 0, 10 0, 10 1, 0 1, 5 0.5)'::geometry)).radius::numeric, 6) AS radius, ST_AsText((ST_LargestEmptyCircle('MULTIPOINT(0 0, 4 0, 4 4, 0 4)'::geometry, 0, 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::geometry)).center, 6) AS inside_another;
+----
+center	radius	inside_another
+POINT(2.475586 0.495117)	2.524419	POINT(0.998047 0.998047)
+
+
+skipif postgres
+query
+SELECT ST_AsText((ST_LargestEmptyCircle('MULTIPOINT(0 0, 10 0, 10 1, 0 1, 5 0.5)'::geometry)).center, 6) AS center, round((ST_LargestEmptyCircle('MULTIPOINT(0 0, 10 0, 10 1, 0 1, 5 0.5)'::geometry)).radius::numeric, 6) AS radius, ST_AsText((ST_LargestEmptyCircle('MULTIPOINT(0 0, 4 0, 4 4, 0 4)'::geometry, 0, 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::geometry)).center, 6) AS inside_another;
+----
+center	radius	inside_another
+POINT(2.475 0.5)	2.525000	POINT(1 1)
+
+
+query
+SELECT ST_AsText(ST_OrientedEnvelope('POINT(1 1)'::geometry)) AS a_point, ST_AsText(ST_OrientedEnvelope('LINESTRING(0 0, 1 1, 4 4)'::geometry)) AS a_line, ST_AsText(ST_OrientedEnvelope('POLYGON EMPTY'::geometry)) AS nothing, ST_AsText(ST_Normalize(ST_OrientedEnvelope('POLYGON((0 0, 4 0, 4 3, 0 0))'::geometry)), 9) AS triangle, ST_AsText(ST_Normalize(ST_OrientedEnvelope('MULTIPOINT(0 0, 2 2, 0 4, -2 2, 0 1)'::geometry)), 9) AS turned;
+----
+a_point	a_line	nothing	triangle	turned
+POINT(1 1)	LINESTRING(0 0,4 4)	POLYGON EMPTY	POLYGON((0 0,4 3,5.44 1.08,1.44 -1.92,0 0))	POLYGON((-2 2,0 4,2 2,0 0,-2 2))
+
+
+query
+SELECT ST_MinimumClearance('POLYGON((0 0, 1 0, 1 1, 0.5 3.2e-4, 0 0))'::geometry) AS clearance, ST_AsText(ST_MinimumClearanceLine('POLYGON((0 0, 1 0, 1 1, 0.5 3.2e-4, 0 0))'::geometry)) AS place, ST_MinimumClearance('MULTIPOINT(1 1, 1 1, 4 5)'::geometry) AS points, ST_MinimumClearance('POINT(1 1)'::geometry) AS a_point, ST_AsText(ST_MinimumClearanceLine('POINT(1 1)'::geometry)) AS no_line, ST_MinimumClearance('POLYGON EMPTY'::geometry) AS nothing;
+----
+clearance	place	points	a_point	no_line	nothing
+0.00032	LINESTRING(0.5 0.00032,0.5 0)	5	Infinity	LINESTRING EMPTY	Infinity
+
+
+query
+SELECT ST_HausdorffDistance('LINESTRING(0 0, 2 0)'::geometry, 'MULTIPOINT(0 1, 1 0, 2 1)'::geometry) AS distance, round(ST_HausdorffDistance('LINESTRING(130 0, 0 0, 0 150)'::geometry, 'LINESTRING(10 10, 10 150, 130 10)'::geometry)::numeric, 9) AS from_vertices, ST_HausdorffDistance('LINESTRING(130 0, 0 0, 0 150)'::geometry, 'LINESTRING(10 10, 10 150, 130 10)'::geometry, 0.5) AS from_halves, ST_HausdorffDistance('POINT EMPTY'::geometry, 'POINT(0 0)'::geometry) AS to_nothing;
+----
+distance	from_vertices	from_halves	to_nothing
+1	14.142135624	70	NULL
+
+
+onlyif postgres
+statement error
+SELECT ST_HausdorffDistance('POINT(0 0)'::geometry, 'POINT(1 1)'::geometry, 0);
+----
+db error: ERROR: GEOSHausdorffDistanceDensify: IllegalArgumentException: Fraction is not in range (0.0 - 1.0]
+
+
+
+skipif postgres
+statement error
+SELECT ST_HausdorffDistance('POINT(0 0)'::geometry, 'POINT(1 1)'::geometry, 0);
+----
+db error: ERROR: ST_HausdorffDistance takes a fraction above 0 and up to 1
+
+
+
+onlyif postgres
+statement error
+SELECT ST_HausdorffDistance('POINT(0 0)'::geometry, 'POINT(1 1)'::geometry, 2);
+----
+db error: ERROR: GEOSHausdorffDistanceDensify: IllegalArgumentException: Fraction is not in range (0.0 - 1.0]
+
+
+
+skipif postgres
+statement error
+SELECT ST_HausdorffDistance('POINT(0 0)'::geometry, 'POINT(1 1)'::geometry, 2);
+----
+db error: ERROR: ST_HausdorffDistance takes a fraction above 0 and up to 1
+
+
+
+query
+SELECT round(ST_FrechetDistance('LINESTRING(0 0, 100 0)'::geometry, 'LINESTRING(0 0, 50 50, 100 0)'::geometry)::numeric, 9) AS distance, ST_FrechetDistance('LINESTRING(0 0, 100 0)'::geometry, 'LINESTRING(0 0, 50 50, 100 0)'::geometry, 0.5) AS from_halves, ST_FrechetDistance('POINT EMPTY'::geometry, 'POINT(0 0)'::geometry) AS to_nothing;
+----
+distance	from_halves	to_nothing
+70.710678119	50	NULL
+
+
+onlyif postgres
+statement error
+SELECT ST_FrechetDistance('POINT(0 0)'::geometry, 'POINT(1 1)'::geometry, 2);
+----
+db error: ERROR: GEOSFrechetDistance: IllegalArgumentException: Fraction is not in range (0.001 - 1.0]
+
+
+
+skipif postgres
+statement error
+SELECT ST_FrechetDistance('POINT(0 0)'::geometry, 'POINT(1 1)'::geometry, 2);
+----
+db error: ERROR: ST_FrechetDistance takes a fraction above 0 and up to 1
+
+
+
+query
+SELECT ST_AsText(ST_GeometricMedian(g), 3) AS median FROM unnest(ARRAY['MULTIPOINT(0 0, 4 0, 4 4, 0 4)', 'POINT(1 2)', 'MULTIPOINT Z (0 0 0, 1 1 1, 2 2 2)', 'MULTIPOINT M (0 0 1, 4 0 1, 4 4 5)', 'POINT EMPTY']::geometry[]) g;
+----
+median
+POINT(2 2)
+POINT(1 2)
+POINT Z (1 1 1)
+POINT(4 4)
+POINT EMPTY
+
+
+# PostGIS stops earlier, and later when the median is one of the points.
+onlyif postgres
+query
+SELECT ST_AsText(ST_GeometricMedian(g), 6) AS median FROM unnest(ARRAY['MULTIPOINT(0 0, 1 1, 2 2, 200 200)', 'MULTIPOINT(0 0, 0 0, 5 5)', 'MULTIPOINT(1 0, 0 2, 8 9)']::geometry[]) g;
+----
+median
+POINT(1.976155 1.976155)
+POINT(0.000005 0.000005)
+POINT(0.554079 1.838309)
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_GeometricMedian(g), 6) AS median FROM unnest(ARRAY['MULTIPOINT(0 0, 1 1, 2 2, 200 200)', 'MULTIPOINT(0 0, 0 0, 5 5)', 'MULTIPOINT(1 0, 0 2, 8 9)']::geometry[]) g;
+----
+median
+POINT(2 2)
+POINT(0 0)
+POINT(0.546215 1.841737)
+
+
+onlyif postgres
+statement error
+SELECT ST_GeometricMedian('LINESTRING(0 0, 1 1)'::geometry);
+----
+db error: ERROR: lwgeom_median: Unsupported geometry type: LineString
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeometricMedian('LINESTRING(0 0, 1 1)'::geometry);
+----
+db error: ERROR: ST_GeometricMedian takes only points
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeometricMedian('MULTIPOINT M (0 0 -1, 1 1 1)'::geometry);
+----
+db error: ERROR: Geometric median input contains points with negative weights (POINT(0 0 0 -1), number 0 of 2 in input). Implementation can't guarantee global minimum convergence.
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeometricMedian('MULTIPOINT M (0 0 -1, 1 1 1)'::geometry);
+----
+db error: ERROR: ST_GeometricMedian takes weights from 0 on, not -1
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeometricMedian('MULTIPOINT(0 0, 1 1, 2 2, 200 200, 7 3)'::geometry, 1e-20, 1, true);
+----
+db error: ERROR: Median failed to converge within 1e-20 after 1 iterations.
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeometricMedian('MULTIPOINT(0 0, 1 1, 2 2, 200 200, 7 3)'::geometry, 1e-20, 1, true);
+----
+db error: ERROR: ST_GeometricMedian did not converge within 1e-20 after 1 iterations
+
+
+
+# Slivers, turned ones too, triangles, and polygons without an inside.
+query
+SELECT i, round(((ST_MaximumInscribedCircle(g)).radius * f)::numeric, 5) AS radius FROM (VALUES (1, 'POLYGON((0 0, 10 0, 5 1e-6, 0 0))'::geometry, 1e6), (2, 'POLYGON((0 0, 1 0, 1 1e-3, 0 1e-3, 0 0))', 1000), (3, 'POLYGON((0 0, 10 10, 10 10.00001, 0 0))', 1e6), (4, 'POLYGON((0 0, 1000 0, 1000 1e-9, 0 1e-9, 0 0))', 1e9), (5, 'POLYGON((0 0, 7 1, 3 8, 0 0))', 1), (6, 'POLYGON((0 0, 10 10, 20 20, 0 0))', 1), (7, 'POLYGON((0 0, 0 0, 0 0, 0 0))', 1)) t(i, g, f) ORDER BY i;
+----
+i	radius
+1	0.50000
+2	0.50000
+3	3.53553
+4	0.50000
+5	2.23843
+6	0.00000
+7	0.00000
+
+
+# Between lines and areas.
+query
+SELECT i, round((ST_LargestEmptyCircle(g)).radius::numeric, 6) AS radius, ST_AsText((ST_LargestEmptyCircle(g)).center, 6) AS center FROM (VALUES (1, 'LINESTRING(0 0, 10 0, 10 10)'::geometry), (2, 'MULTILINESTRING((0 0, 10 0), (0 10, 10 10))'), (3, 'POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (2 2, 8 2, 8 8, 2 8, 2 2))'), (4, 'LINESTRING(0 0, 0 0)'), (5, 'MULTIPOLYGON(((0 0, 3 0, 0 3, 0 0)), ((9 9, 9 6, 6 9, 9 9)))')) t(i, g) ORDER BY i;
+----
+i	radius	center
+1	5.000000	POINT(5 5)
+2	5.000000	POINT(5 5)
+3	3.000000	POINT(5 5)
+4	0.000000	POINT(0 0)
+5	4.242641	POINT(4.5 4.5)
+
+
+# With the center in a given area, or on the border of the hull.
+onlyif postgres
+query
+SELECT i, round((ST_LargestEmptyCircle(g, 0, b)).radius::numeric, 6) AS radius, ST_AsText((ST_LargestEmptyCircle(g, 0, b)).center, 6) AS center FROM (VALUES (1, 'LINESTRING(0 0, 10 0, 10 10)'::geometry, 'POLYGON((2 2, 6 2, 6 5, 4 5, 4 9, 2 9, 2 2))'::geometry), (2, 'LINESTRING(0 0, 10 0, 10 10)', 'POLYGON((20 20, 30 20, 30 30, 20 30, 20 20))'), (3, 'GEOMETRYCOLLECTION(POINT(3 3), LINESTRING(0 0, 9 0, 9 9, 0 9))', 'POINT EMPTY')) t(i, g, b) ORDER BY i;
+----
+i	radius	center
+1	7.996094	POINT(2.003906 8.152344)
+2	28.277366	POINT(29.995117 29.995117)
+3	3.747365	POINT(0.004395 5.251465)
+
+
+skipif postgres
+query
+SELECT i, round((ST_LargestEmptyCircle(g, 0, b)).radius::numeric, 6) AS radius, ST_AsText((ST_LargestEmptyCircle(g, 0, b)).center, 6) AS center FROM (VALUES (1, 'LINESTRING(0 0, 10 0, 10 10)'::geometry, 'POLYGON((2 2, 6 2, 6 5, 4 5, 4 9, 2 9, 2 2))'::geometry), (2, 'LINESTRING(0 0, 10 0, 10 10)', 'POLYGON((20 20, 30 20, 30 30, 20 30, 20 20))'), (3, 'GEOMETRYCOLLECTION(POINT(3 3), LINESTRING(0 0, 9 0, 9 9, 0 9))', 'POINT EMPTY')) t(i, g, b) ORDER BY i;
+----
+i	radius	center
+1	8.000000	POINT(2 9)
+2	28.284271	POINT(30 30)
+3	3.750000	POINT(0 5.25)
+
+
+query
+SELECT ST_AsText(ST_GeometricMedian('POINT ZM(1 2 3 4)'::geometry)) AS of_a_point;
+----
+of_a_point
+POINT ZM (1 2 3 4)
+
+
+# A row without a shape has no circle.
+statement ok
+CREATE TABLE some_shapes (id INTEGER, shape GEOMETRY);
+
+
+statement ok
+INSERT INTO some_shapes VALUES (1, 'POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'), (2, NULL), (3, 'POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))');
+
+
+query
+SELECT id, round((ST_MinimumBoundingRadius(shape)).radius::numeric, 6) AS around, ST_AsText((ST_MinimumBoundingRadius(shape)).center) AS center, round((ST_MaximumInscribedCircle(shape)).radius::numeric, 1) AS inside, round((ST_LargestEmptyCircle(shape, 0.01)).radius::numeric, 1) AS empty, ST_MinimumBoundingRadius(shape) IS NULL AS missing FROM some_shapes ORDER BY id;
+----
+id	around	center	inside	empty	missing
+1	2.828427	POINT(2 2)	2.0	2.0	f
+2	NULL	NULL	NULL	NULL	t
+3	7.071068	POINT(5 5)	5.0	5.0	f

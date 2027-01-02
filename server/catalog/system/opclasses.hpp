@@ -27,6 +27,7 @@
 #include "iresearch/utils/constants.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/system/oids.hpp"
+#include "server/catalog/types/builtin.hpp"
 
 namespace sdb::pg {
 
@@ -40,6 +41,7 @@ inline constexpr std::array kOpclasses{
   Opclass{kPgOpclassIvf, catalog::kIvfKeyMethod, irs::pg::kFloat4Array},
   Opclass{kPgOpclassHnsw, catalog::kHnswKeyMethod, irs::pg::kFloat4Array},
   Opclass{kPgOpclassIncluded, catalog::kIncludedKeyMethod, irs::pg::kAny},
+  Opclass{kPgOpclassGeo, catalog::kGeoKeyMethod, irs::pg::kAny},
 };
 
 }  // namespace sdb::pg

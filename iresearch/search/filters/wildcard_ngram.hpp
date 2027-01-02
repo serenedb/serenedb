@@ -62,8 +62,6 @@ class WildcardNGramVerifier {
       _owned{OwnedFullMatcher(*_matcher)},
       _cursor{col_reader, stored_field} {}
 
-  bool Check(doc_id_t doc) { return Matches(_cursor.FetchDoc(doc)); }
-
   void Check(std::span<const doc_id_t> docs, auto& matched) {
     _cursor.FetchDocs(docs);
     for (size_t i = 0; i < docs.size(); ++i) {

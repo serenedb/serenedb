@@ -36,6 +36,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "server/function/types/geometric.hpp"
 #include "server/planner/expression/constant.hpp"
 
 namespace duckdb {
@@ -49,31 +50,69 @@ idx_t PositionalCount(std::span<const ArgumentType> arguments) {
                             arguments.begin());
 }
 
-bool HoldsNamedType(const LogicalType& type) {
-  return type.IsNamed() || (type.id() == LogicalTypeId::LIST &&
-                            HoldsNamedType(ListType::GetChildType(type)));
+bool HasOwnOverloads(const LogicalType& type) {
+  return type.IsNamed() || GeoType::IsGeo(type) ||
+         (type.id() == LogicalTypeId::LIST &&
+          HasOwnOverloads(ListType::GetChildType(type)));
 }
 
-int64_t CastCost(const ArgumentType& argument, const LogicalType& to) {
-  return argument.integer
-           ? CastRules::ImplicitCastOfInteger(*argument.integer, to)
-           : CastFunctionSet::Get().ImplicitCastCost(*argument.type, to);
+bool IsShapeOrBox(const LogicalType& type) {
+  const auto box = irs::pg::GeometricOf(type);
+  return GeoType::IsGeo(type) || box == irs::pg::Geometric::Box2d ||
+         box == irs::pg::Geometric::Box3d;
+}
+
+bool MayHoldAnyShape(const ArgumentType& argument) {
+  const auto& type = *argument.type;
+  return type.IsJSONType() ||
+         (type.id() == LogicalTypeId::BLOB && !type.IsNamed());
+}
+
+int64_t CastCost(const ArgumentType& argument, const LogicalType& to,
+                 bool prefers_plane) {
+  if (argument.integer) {
+    return CastRules::ImplicitCastOfInteger(*argument.integer, to);
+  }
+  const auto& type = *argument.type;
+  const bool is_written = type.id() == LogicalTypeId::STRING_LITERAL;
+  const bool is_text = type.id() == LogicalTypeId::VARCHAR && !type.IsNamed();
+  const bool may_hold_shape = is_text || MayHoldAnyShape(argument);
+  if ((may_hold_shape || (is_written && !prefers_plane)) &&
+      GeoType::IsGeo(to)) {
+    constexpr int64_t kReadShape = 1000;
+    return kReadShape +
+           (prefers_plane && to.id() == LogicalTypeId::GEOGRAPHY ? 1 : 0);
+  }
+  if (may_hold_shape && IsShapeOrBox(to)) {
+    return -1;
+  }
+  return CastFunctionSet::Get().ImplicitCastCost(type, to);
 }
 
 bool HasParameterOf(const FunctionSignature& signature,
                     const LogicalType& argument) {
   const auto plain = argument.Base();
-  if (!HoldsNamedType(plain)) {
+  if (!HasOwnOverloads(plain)) {
     return false;
   }
-  const bool is_list = !plain.IsNamed();
-  return absl::c_any_of(
-    signature.GetParameters(), [&](const FunctionParameter& parameter) {
-      const auto& type = parameter.GetType();
-      return type == plain ||
-             (is_list && type.IsNamed() &&
-              CastFunctionSet::Get().ImplicitCastCost(plain, type) >= 0);
-    });
+  const auto& parameters = signature.GetParameters();
+  if (GeoType::IsGeo(plain) &&
+      absl::c_any_of(parameters, [](const FunctionParameter& parameter) {
+        return parameter.GetType().IsNamed();
+      })) {
+    return false;
+  }
+  return absl::c_any_of(parameters, [&](const FunctionParameter& parameter) {
+    const auto& type = parameter.GetType();
+    const bool takes_shapes = GeoType::IsGeo(type);
+    const bool may_convert =
+      takes_shapes
+        ? plain.IsNamed()
+        : type.IsNamed() && (!plain.IsNamed() || plain.id() == type.id());
+    return type == plain || (takes_shapes && type.id() == plain.id()) ||
+           (may_convert &&
+            CastFunctionSet::Get().ImplicitCastCost(plain, type) >= 0);
+  });
 }
 
 bool IsInScope(const FunctionSignature& signature,
@@ -104,22 +143,6 @@ optional_idx OnlyCheapest(std::span<const FunctionSignature* const> signatures,
     lowest = cost;
   }
   return cheapest;
-}
-
-LogicalType SharedType(std::span<const ArgumentType> arguments) {
-  LogicalType shared;
-  for (const auto& argument : arguments) {
-    if (argument.type->IsUnknown()) {
-      continue;
-    }
-    auto type = LogicalType::NormalizeType(*argument.type);
-    if (!shared.IsValid()) {
-      shared = std::move(type);
-    } else if (shared != type) {
-      return LogicalType::INVALID;
-    }
-  }
-  return shared;
 }
 
 bool IsTextOrList(const LogicalType& type) {
@@ -186,22 +209,46 @@ bool KnownTypesDecide(std::span<const FunctionSignature* const> signatures,
   return false;
 }
 
-optional_idx InferAndChoose(
+ArgumentTypes ForgetUntyped(std::span<const ArgumentType> arguments) {
+  static const LogicalType kUnknown{LogicalTypeId::UNKNOWN};
+  ArgumentTypes known{arguments.begin(), arguments.end()};
+  for (auto& argument : known) {
+    if (argument.untyped) {
+      argument.type = &kUnknown;
+    }
+  }
+  return known;
+}
+
+OverloadIndexes BestForKnown(
+  std::span<const FunctionSignature* const> signatures,
+  std::span<const ArgumentType> arguments) {
+  const auto known = ForgetUntyped(arguments);
+  OverloadIndexes best;
+  auto lowest = kNoMatch;
+  for (uint32_t i = 0; i < signatures.size(); ++i) {
+    const auto cost = CostOfKnown(*signatures[i], known);
+    if (cost == kNoMatch || cost > lowest) {
+      continue;
+    }
+    if (cost < lowest) {
+      lowest = cost;
+      best.clear();
+    }
+    best.push_back(i);
+  }
+  return best;
+}
+
+optional_idx ChooseByAssumption(
   std::span<const FunctionSignature* const> signatures,
   std::span<const ArgumentType> arguments, Inference inference) {
   const auto positional = PositionalCount(arguments);
   const auto shared = SharedType(arguments.first(positional));
-  const auto choose_by_shared = [&]() -> optional_idx {
-    if (!shared.IsValid()) {
-      return {};
-    }
-    ArgumentTypes assumed{arguments.begin(), arguments.end()};
-    for (auto& argument : assumed) {
-      if (argument.name.empty() && argument.type->IsUnknown()) {
-        argument.type = &shared;
-      }
-    }
-    return OnlyCheapest(signatures, assumed);
+  const auto choose_by_shared = [&] {
+    return shared.IsValid()
+             ? OnlyCheapest(signatures, AssumeType(arguments, shared))
+             : optional_idx{};
   };
   const bool shared_first =
     inference == Inference::Operator ||
@@ -222,6 +269,21 @@ optional_idx InferAndChoose(
     }
   }
   return OnlyCheapest(signatures, assumed);
+}
+
+optional_idx InferAndChoose(std::span<const FunctionSignature* const> readable,
+                            std::span<const ArgumentType> arguments,
+                            Inference inference) {
+  const auto best = BestForKnown(readable, arguments);
+  if (best.size() < 2) {
+    return best.empty() ? optional_idx{} : optional_idx{best.front()};
+  }
+  absl::InlinedVector<const FunctionSignature*, 8> signatures;
+  for (const auto i : best) {
+    signatures.push_back(readable[i]);
+  }
+  const auto chosen = ChooseByAssumption(signatures, arguments, inference);
+  return chosen.IsValid() ? optional_idx{best[chosen.GetIndex()]} : chosen;
 }
 
 std::string ClosestParameter(std::span<const SimpleFunction* const> functions,
@@ -324,9 +386,9 @@ CallTypes ToCallTypes(std::span<const ArgumentType> arguments) {
   return types;
 }
 
-bool HasNamedType(std::span<const ArgumentType> arguments) {
+bool HaveOwnOverloads(std::span<const ArgumentType> arguments) {
   return absl::c_any_of(arguments, [](const ArgumentType& argument) {
-    return HoldsNamedType(*argument.type);
+    return HasOwnOverloads(*argument.type);
   });
 }
 
@@ -378,8 +440,51 @@ bool ReadsConstants(ClientContext& context, const FunctionSignature& signature,
   return true;
 }
 
-idx_t OverloadCost(const FunctionSignature& signature,
+bool MisreadsShape(ClientContext& context, const FunctionSignature& signature,
                    std::span<const ArgumentType> arguments) {
+  for (idx_t i = 0; i < arguments.size() && arguments[i].name.empty(); ++i) {
+    const auto* constant = arguments[i].untyped;
+    if (constant) {
+      const auto& type = TypeAt(signature, i);
+      if (IsShapeOrBox(type) && !ReadsAs(context, *constant, type)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+LogicalType SharedType(std::span<const ArgumentType> arguments) {
+  LogicalType shared;
+  for (const auto& argument : arguments) {
+    if (argument.type->IsUnknown()) {
+      continue;
+    }
+    auto type = LogicalType::NormalizeType(*argument.type);
+    if (!shared.IsValid()) {
+      shared = std::move(type);
+    } else if (shared != type) {
+      return LogicalType::INVALID;
+    }
+  }
+  return shared;
+}
+
+ArgumentTypes AssumeType(std::span<const ArgumentType> arguments,
+                         const LogicalType& type) {
+  ArgumentTypes assumed{arguments.begin(), arguments.end()};
+  if (type.IsValid()) {
+    for (auto& argument : assumed) {
+      if (argument.name.empty() && argument.type->IsUnknown()) {
+        argument.type = &type;
+      }
+    }
+  }
+  return assumed;
+}
+
+idx_t CostOfKnown(const FunctionSignature& signature,
+                  std::span<const ArgumentType> arguments) {
   const auto& parameters = signature.GetParameters();
   const auto* args = signature.GetArgs();
   const auto* kwargs = signature.GetKwargs();
@@ -402,15 +507,15 @@ idx_t OverloadCost(const FunctionSignature& signature,
     }
   }
 
+  const bool prefers_plane = absl::c_none_of(arguments, MayHoldAnyShape);
   idx_t cost = 0;
-  bool has_unknown = false;
   for (idx_t i = 0; i < positional; ++i) {
     if (arguments[i].type->IsUnknown()) {
-      has_unknown = true;
       continue;
     }
     const auto cast =
-      CastCost(arguments[i], (i < places ? parameters[i] : *args).GetType());
+      CastCost(arguments[i], (i < places ? parameters[i] : *args).GetType(),
+               prefers_plane);
     if (cast < 0) {
       return kNoMatch;
     }
@@ -426,13 +531,19 @@ idx_t OverloadCost(const FunctionSignature& signature,
     if (parameter.AcceptsPosition() && index.GetIndex() < positional) {
       continue;
     }
-    const auto cast = CastCost(argument, parameter.GetType());
+    const auto cast = CastCost(argument, parameter.GetType(), prefers_plane);
     if (cast < 0) {
       return kNoMatch;
     }
     cost += static_cast<idx_t>(cast);
   }
-  return has_unknown ? 0 : cost;
+  return cost;
+}
+
+idx_t OverloadCost(const FunctionSignature& signature,
+                   std::span<const ArgumentType> arguments) {
+  const auto cost = CostOfKnown(signature, arguments);
+  return cost != kNoMatch && HasUnknownPosition(arguments) ? 0 : cost;
 }
 
 idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,
@@ -470,7 +581,7 @@ optional_idx ChooseForConstants(ClientContext& context, uint32_t count,
   };
 
   if (shared.IsValid() && shared.id() != LogicalTypeId::DECIMAL &&
-      !HoldsNamedType(shared) && positional == arguments.size()) {
+      !HasOwnOverloads(shared) && positional == arguments.size()) {
     const auto takes_only_shared = [&](const FunctionSignature& signature) {
       if (positional > signature.GetPositionalParameterCount() &&
           !signature.GetArgs()) {
@@ -515,11 +626,13 @@ optional_idx ChooseForConstants(ClientContext& context, uint32_t count,
       return OverloadCost(signature, arguments);
     });
   }
+  const bool prefers_plane = absl::c_none_of(arguments, MayHoldAnyShape);
   keep_lowest([&](const FunctionSignature& signature) {
     idx_t cost = 0;
     for (idx_t i = 0; i < positional; ++i) {
       if (!typed[i].type->IsUnknown()) {
-        cost += static_cast<idx_t>(CastCost(typed[i], TypeAt(signature, i)));
+        cost += static_cast<idx_t>(
+          CastCost(typed[i], TypeAt(signature, i), prefers_plane));
       }
     }
     return cost;
@@ -545,6 +658,11 @@ optional_idx ChooseForConstants(ClientContext& context, uint32_t count,
     keep_lowest([&](const FunctionSignature& signature) -> idx_t {
       const auto& type = TypeAt(signature, i);
       return type == LogicalType::VARCHAR ? 0 : IsTextOrList(type) ? 1 : 2;
+    });
+  }
+  if (left.size() > 1 && only_constants) {
+    std::erase_if(left, [&](uint32_t version) {
+      return MisreadsShape(context, signature_at(version), arguments);
     });
   }
   return left.size() == 1 ? optional_idx{left.front()} : optional_idx{};

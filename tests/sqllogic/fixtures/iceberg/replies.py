@@ -9,16 +9,17 @@ from iceberg_catalog import Catalog
 
 class ReplyCatalog(Catalog):
     def answer(self, method, path, body):
-        if method == "POST" and path.endswith("/plan"):
-            (self.directory / "request.json").write_text(json.dumps(body))
+        if method == "POST":
+            name = "request" if path.endswith("/plan") else Path(path).name
+            (self.directory / f"{name}.json").write_text(json.dumps(body))
         if method == "DELETE":
             (self.directory / "cancelled").write_text(path)
             return 200, {}
         source = self.directory / "replies.json"
         if source.exists():
             replies = json.loads(source.read_text())
-            if path in replies:
-                reply = replies[path]
+            reply = replies.get(f"{method} {path}", replies.get(path))
+            if reply is not None:
                 if path == "/v1/oauth/tokens":
                     reply = reply[body["grant_type"]]
                 if isinstance(reply, list):

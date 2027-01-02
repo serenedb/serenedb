@@ -111,6 +111,9 @@ struct BoundCastExpression {
   static std::unique_ptr<Expression> AddCastToType(
     Binder& binder, std::unique_ptr<Expression> expr,
     const LogicalType& target_type, bool try_cast = false);
+  static LogicalType WithSourceSrid(ClientContext& context,
+                                    const Expression& child,
+                                    const LogicalType& type);
   static std::unique_ptr<Expression> AddCastToType(
     ClientContext& context, optional_ptr<Binder> binder,
     std::unique_ptr<Expression> expr, const LogicalType& target_type);

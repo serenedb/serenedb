@@ -1,0 +1,194 @@
+control substitution on
+
+# GeoParquet 1.1 may keep the box of every shape in columns of its own. Their
+# statistics leave out the row groups without a match, and a description of
+# boxes that aren't there does no harm.
+
+statement ok
+CREATE FUNCTION gpc_geo(box TEXT, more TEXT DEFAULT '') RETURNS TEXT LANGUAGE sql RETURN
+  '{"version": "1.1.0", "primary_column": "g", "columns": {"g": {"encoding": "WKB", "geometry_types": [], "crs": null, "covering": {"bbox": ' || box || '}' || more || '}}}';
+
+
+statement ok
+CREATE FUNCTION gpc_paths(name TEXT) RETURNS TEXT LANGUAGE sql RETURN
+  replace('{"xmin": ["?", "xmin"], "ymin": ["?", "ymin"], "xmax": ["?", "xmax"], "ymax": ["?", "ymax"]}', '?', name);
+
+
+statement ok
+CREATE TABLE gpc_points AS SELECT i AS id, CASE WHEN i % 10 <> 0 THEN ST_AsBinary(ST_Point(i, -i)) END AS g, i AS x FROM range(10000) t(i);
+
+
+foreach name,type float,FLOAT double,DOUBLE
+
+
+statement ok
+COPY (SELECT id, g, CASE WHEN g IS NOT NULL THEN {'xmin': x::${type}, 'ymin': -x::${type}, 'xmax': x::${type}, 'ymax': -x::${type}} END AS bbox FROM gpc_points ORDER BY id)
+TO '${__TEST_DIR__}/gpc_${name}.parquet' (FORMAT parquet, ROW_GROUP_SIZE 2048, KV_METADATA {geo: gpc_geo(gpc_paths('bbox'))});
+
+
+endloop
+
+
+statement ok
+COPY (SELECT id, g, CASE WHEN g IS NOT NULL THEN {'xmin': x, 'ymin': -x, 'xmax': x, 'ymax': -x} END AS bbox FROM gpc_points ORDER BY id)
+TO '${__TEST_DIR__}/gpc_integer.parquet' (FORMAT parquet, ROW_GROUP_SIZE 2048, KV_METADATA {geo: gpc_geo(gpc_paths('bbox'))});
+
+
+statement ok
+COPY (SELECT id, g, x AS bbox FROM gpc_points ORDER BY id) TO '${__TEST_DIR__}/gpc_number.parquet' (FORMAT parquet, ROW_GROUP_SIZE 2048, KV_METADATA {geo: gpc_geo(gpc_paths('bbox'))});
+
+
+statement ok
+COPY (SELECT id, g FROM gpc_points ORDER BY id) TO '${__TEST_DIR__}/gpc_missing.parquet' (FORMAT parquet, ROW_GROUP_SIZE 2048, KV_METADATA {geo: gpc_geo(gpc_paths('bbox'))});
+
+
+statement ok
+COPY (SELECT id, g FROM gpc_points ORDER BY id) TO '${__TEST_DIR__}/gpc_malformed.parquet' (FORMAT parquet, ROW_GROUP_SIZE 2048, KV_METADATA {geo: gpc_geo('[1, "xmin", null]')});
+
+
+# Boxes of coordinates say nothing about arcs, which reach out of them.
+statement ok
+COPY (SELECT id, g, {'xmin': x::double, 'ymin': -x::double, 'xmax': x::double, 'ymax': -x::double} AS bbox FROM gpc_points WHERE id <= 90 ORDER BY id)
+TO '${__TEST_DIR__}/gpc_globe.parquet' (FORMAT parquet, ROW_GROUP_SIZE 2048, KV_METADATA {geo: gpc_geo(gpc_paths('bbox'), ', "edges": "spherical"')});
+
+
+query
+SELECT substr(parse_filename(filename, true), 5) AS file, typeof(g) AS type, count(*) AS rows, count(g) AS shapes
+FROM read_parquet(['${__TEST_DIR__}/gpc_float.parquet', '${__TEST_DIR__}/gpc_double.parquet', '${__TEST_DIR__}/gpc_integer.parquet', '${__TEST_DIR__}/gpc_number.parquet', '${__TEST_DIR__}/gpc_missing.parquet', '${__TEST_DIR__}/gpc_malformed.parquet'], filename = true, union_by_name = true)
+GROUP BY ALL ORDER BY file;
+----
+file	type	rows	shapes
+double	GEOMETRY	10000	9000
+float	GEOMETRY	10000	9000
+integer	GEOMETRY	10000	9000
+malformed	GEOMETRY	10000	9000
+missing	GEOMETRY	10000	9000
+number	GEOMETRY	10000	9000
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+SET enable_profiling = 'json';
+
+
+foreach name float double integer number missing malformed
+
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/gpc_${name}.json';
+
+
+statement ok
+CREATE TABLE gpc_found_${name} AS SELECT '${name}' AS file, id, ST_AsText(g) AS shape FROM '${__TEST_DIR__}/gpc_${name}.parquet' WHERE g && 'POLYGON((4999 -4999, 5001 -4999, 5001 -5001, 4999 -5001, 4999 -4999))'::geometry;
+
+
+endloop
+
+
+statement ok
+PRAGMA disable_profiling;
+
+
+query
+SELECT substr(parse_filename(filename, true), 5) AS file, (query).total_row_groups_scanned AS row_groups FROM read_json('${__TEST_DIR__}/gpc_*.json', filename = true) ORDER BY file;
+----
+file	row_groups
+double	1
+float	1
+integer	5
+malformed	5
+missing	5
+number	5
+
+
+query
+SELECT shape, string_agg(file, ', ' ORDER BY file) AS files FROM (
+  FROM gpc_found_float UNION ALL FROM gpc_found_double UNION ALL FROM gpc_found_integer UNION ALL FROM gpc_found_number UNION ALL FROM gpc_found_missing UNION ALL FROM gpc_found_malformed)
+GROUP BY shape ORDER BY shape;
+----
+shape	files
+POINT(4999 -4999)	double, float, integer, malformed, missing, number
+POINT(5001 -5001)	double, float, integer, malformed, missing, number
+
+
+foreach name float double integer number missing malformed
+
+
+statement ok
+DROP TABLE gpc_found_${name};
+
+
+endloop
+
+
+query
+SELECT typeof(g) AS type, count(*) AS rows FROM '${__TEST_DIR__}/gpc_globe.parquet' WHERE g && 'POINT(45 -45)'::geography GROUP BY 1;
+----
+type	rows
+GEOGRAPHY	1
+
+
+# A box in 32 bits may be off by the last of them.
+statement ok
+COPY (SELECT ST_AsBinary(ST_Point(16777217, 0)) AS g, {'xmin': 16777217::float, 'ymin': 0::float, 'xmax': 16777217::float, 'ymax': 0::float} AS bbox)
+TO '${__TEST_DIR__}/gpc_rounded.parquet' (FORMAT parquet, KV_METADATA {geo: gpc_geo(gpc_paths('bbox'))});
+
+
+query
+SELECT (bbox).xmin::BIGINT AS xmin, ST_AsText(g) AS shape FROM '${__TEST_DIR__}/gpc_rounded.parquet' WHERE g && ST_Point(16777217, 0);
+----
+xmin	shape
+16777216	POINT(16777217 0)
+
+
+# The box needn't be selected, and is a column like any other.
+query
+SELECT id, bbox FROM '${__TEST_DIR__}/gpc_float.parquet' WHERE g && 'POINT(77 -77)'::geometry AND (bbox).xmin > 5;
+----
+id	bbox
+77	(77,-77,77,-77)
+
+
+statement ok
+DROP TABLE gpc_points;
+
+
+# A path that isn't one of a field of the box, of another field, or of two different boxes describes no box, and a
+# description of a column that can't hold shapes changes nothing.
+statement ok
+CREATE TABLE gpc_odd AS SELECT i AS id, ST_AsBinary(ST_Point(i, -i)) AS g, {'xmin': i::double, 'ymin': -i::double, 'xmax': i::double, 'ymax': -i::double} AS bbox FROM range(5000) t(i);
+
+
+foreach name,path short,["bbox"] field,["bbox";"xmin"] boxes,["other";"ymin"] whole,["bbox";"ymin"]
+
+
+statement ok
+COPY (SELECT * FROM gpc_odd ORDER BY id) TO '${__TEST_DIR__}/gpo_${name}.parquet' (FORMAT parquet, ROW_GROUP_SIZE 2048, KV_METADATA {geo: gpc_geo(replace(gpc_paths('bbox'), '["bbox", "ymin"]', replace('${path}', ';', ', ')), '}, "id": {"encoding": "WKB", "geometry_types": []')});
+
+
+endloop
+
+
+query
+SELECT substr(parse_filename(filename, true), 5) AS file, typeof(id) AS id, typeof(g) AS shape, count(*) AS rows FROM read_parquet('${__TEST_DIR__}/gpo_*.parquet', filename = true) WHERE g && 'POINT(4500 -4500)'::geometry GROUP BY ALL ORDER BY file;
+----
+file	id	shape	rows
+boxes	BIGINT	GEOMETRY	1
+field	BIGINT	GEOMETRY	1
+short	BIGINT	GEOMETRY	1
+whole	BIGINT	GEOMETRY	1
+
+
+statement ok
+DROP TABLE gpc_odd;
+
+
+statement ok
+DROP FUNCTION gpc_geo;
+
+
+statement ok
+DROP FUNCTION gpc_paths;

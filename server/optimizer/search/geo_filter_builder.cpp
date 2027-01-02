@@ -20,454 +20,328 @@
 
 #include "server/optimizer/search/geo_filter_builder.hpp"
 
-#include <simdjson.h>
+#include <cmath>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <utility>
 
-#include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/search/filters/geo.hpp"
+#include "iresearch/search/scorers/constant_score.hpp"
 #include "iresearch/types/geometry_crs.hpp"
-#include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/geo/coding.hpp"
-#include "iresearch/utils/geo/geo_json.hpp"
-#include "iresearch/utils/geo/shape_container.hpp"
-#include "iresearch/utils/geo/wkb.hpp"
-#include "iresearch/utils/json/parser.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/geo/cells.hpp"
+#include "iresearch/utils/geo/evaluate.hpp"
+#include "iresearch/utils/geo/globe_distance.hpp"
+#include "iresearch/utils/geo/pair_rule.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "server/function/search/search.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/execution/index_scan/geo_check.hpp"
+#include "server/execution/index_scan/nearest.hpp"
 #include "server/function/search/ts_common.hpp"
-#include "server/optimizer/search/filter_builder.hpp"
-#include "server/optimizer/search/geo_validate.hpp"
+#include "server/function/spatial/binding.hpp"
+#include "server/optimizer/read_axes.hpp"
+#include "server/optimizer/shape_condition.hpp"
 #include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/reference.hpp"
 
 namespace sdb::connector {
 namespace {
 
-// Peels a cast that's a metadata-only reinterpret -- same LogicalTypeId on
-// both sides and non-nested -- so geo signatures pinned to
-// GEOMETRY('OGC:CRS84') can match column refs / constants typed as bare
-// GEOMETRY() without losing the inner expression. Real conversions across
-// LogicalTypeIds (varchar -> geometry, int -> double) and structural
-// re-shapes (struct field projection) are NOT peeled -- they carry data
-// changes the filter builder must respect.
-const duckdb::Expression& PeelSameTypeIdCast(const duckdb::Expression& expr) {
-  return duckdb::BoundCastExpression::BelowCasts(
-    expr, [](const auto& cast, const auto& child) {
-      return cast.GetReturnType().id() == child.GetReturnType().id() &&
-             !cast.GetReturnType().IsNested();
-    });
+using duckdb::BoundComparisonExpression;
+using duckdb::BoundFunctionExpression;
+using duckdb::Expression;
+using duckdb::ExpressionType;
+using duckdb::LogicalTypeId;
+using irs::geo::CellSearch;
+using irs::geo::Extent;
+using irs::geo::GeometryRow;
+using irs::geo::Globe;
+using irs::geo::SearchReach;
+using irs::geo::StoredCells;
+using irs::utils::downCast;
+using sdb::optimizer::ShapeCondition;
+
+bool IsShape(const Expression& expr) {
+  return duckdb::GeoType::IsGeo(expr.GetReturnType());
 }
 
-// Populate the iresearch geo filter base options from the column's geo
-// analyzer. Calls into GeoTokenizer::prepare which fills in the indexer
-// terms-prefix, S2 indexer options, and the analyzer's stored-form coding,
-// then resolves the stored field id the filter reads per doc:
-//   - StoredType::Source: the force-included source column itself (its own
-//     field id); source_is_wkb selects WKB vs GeoJSON re-parsing.
-//   - S2 codings: the analyzer's synthetic store blob column.
-void SetupGeoFilter(const SearchColumnInfo& column_info,
-                    irs::GeoFilterOptionsBase& options) {
-  const auto& a = *column_info.tokenizer.analyzer;
-  const auto type_id = a.type();
-  if (type_id != irs::Type<irs::analysis::GeoJsonTokenizer>::id() &&
-      type_id != irs::Type<irs::analysis::GeoPointTokenizer>::id()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Tokenizer for field is not a geo analyzer"));
-  }
-  irs::analysis::GeoTokenizer::Cast(a).prepare(options);
-  if (options.stored == irs::StoredType::Source) {
-    options.store_field_id = column_info.field_id;
-    options.source_is_wkb =
-      column_info.logical_type.id() == duckdb::LogicalTypeId::GEOMETRY;
-  } else {
-    SDB_ASSERT(
-      irs::field_limits::valid(column_info.tokenizer.tokenizer_column));
-    options.store_field_id = column_info.tokenizer.tokenizer_column;
-  }
+bool IsOnPlane(const Expression& expr) {
+  return expr.GetReturnType().id() == LogicalTypeId::GEOMETRY;
 }
 
-// Parse a constant geo argument (centroid / target) into a ShapeContainer.
-// JSON / VARCHAR-typed string literal: GeoJSON text via simdjson ondemand ->
-//   ParseShape (LogicalTypeId::VARCHAR catches both the JSON alias and bare
-//   string literals the user types inline).
-// GEOMETRY: raw WKB bytes via ParseShapeWKB (parser also re-validates CRS84
-//   when the bytes carry an EWKB SRID).
-void ParseGeoConstant(const duckdb::Value& value,
-                      irs::geo::coding::Options coding,
-                      irs::geo::ShapeContainer& shape) {
-  switch (value.type().id()) {
-    case duckdb::LogicalTypeId::VARCHAR: {
-      // StringValue::Get returns the raw stored bytes; for VARCHAR that's the
-      // GeoJSON text directly. (Value::GetValue<string>() goes through
-      // ToString() which is fine for VARCHAR but not for GEOMETRY -- see
-      // below -- so we use the same accessor here for consistency.)
-      const std::string_view json_str = duckdb::StringValue::Get(value);
-      utils::JsonParser parser;
-      simdjson::ondemand::value json;
-      if (parser.ParseValue(json_str, json) != simdjson::SUCCESS) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("Geo argument is not valid JSON"));
+std::optional<duckdb::Value> ConstantOf(const FilterContext& ctx,
+                                        const Expression& expr) {
+  if (const auto* known = TryGetConstant(expr);
+      known && known->type().id() == expr.GetReturnType().id()) {
+    return *known;
+  }
+  duckdb::Value value;
+  if (!expr.IsFoldable() || !duckdb::ExpressionExecutor::TryEvaluateFoldable(
+                              ctx.client_context, expr, value)) {
+    return std::nullopt;
+  }
+  return value;
+}
+
+struct ShapeColumn {
+  const SearchColumnInfo& info;
+  const Expression& shape;
+
+  bool IsOnPlane() const {
+    return info.logical_type.id() == LogicalTypeId::GEOMETRY;
+  }
+
+  std::unique_ptr<Expression> Read() const {
+    return std::make_unique<duckdb::BoundReferenceExpression>(
+      duckdb::Identifier{shape.ToString()}, shape.GetReturnType(), 0ULL);
+  }
+};
+
+std::optional<ShapeColumn> FindShapeColumn(const FilterContext& ctx,
+                                           const Expression& operand) {
+  const bool on_plane = IsOnPlane(operand);
+  for (const auto* shape = &operand;
+       IsShape(*shape) && (!on_plane || IsOnPlane(*shape));) {
+    if (const auto* info = FindColumnInfoForExpr(ctx, *shape);
+        info && irs::field_limits::valid(info->stored)) {
+      return ShapeColumn{*info, *shape};
+    }
+    if (!duckdb::BoundCastExpression::IsCast(*shape)) {
+      break;
+    }
+    shape = &duckdb::BoundCastExpression::Child(
+      downCast<BoundFunctionExpression>(*shape));
+  }
+  return std::nullopt;
+}
+
+void ReplaceShape(std::unique_ptr<Expression>& expr,
+                  const ShapeColumn& column) {
+  if (expr->Equals(column.shape)) {
+    expr = column.Read();
+    return;
+  }
+  duckdb::ExpressionIterator::EnumerateChildren(
+    *expr,
+    [&](std::unique_ptr<Expression>& child) { ReplaceShape(child, column); });
+}
+
+double NumberOf(const FilterContext& ctx, const Expression& expr) {
+  const auto value = ConstantOf(ctx, expr);
+  return value && !value->IsNull() ? value->GetValue<double>()
+                                   : std::numeric_limits<double>::quiet_NaN();
+}
+
+struct Question {
+  duckdb::Value shape;
+  duckdb::SharedShapes* shapes = nullptr;
+  bool is_related = false;
+  Extent extent = Extent::Shape;
+  double farthest = 0;
+  std::optional<Globe> globe;
+  std::optional<bool> use_spheroid;
+};
+
+Question QuestionOf(const FilterContext& ctx, const ShapeCondition& condition,
+                    bool column_is_first) {
+  const auto& asked = column_is_first ? condition.Second() : condition.First();
+  const auto& extent = condition.rule.extent;
+  return {
+    .shape = ConstantOf(ctx, asked).value_or(duckdb::Value{}),
+    .shapes = duckdb::SharedShapesOf(*condition.call),
+    .is_related = condition.rule.relation || condition.rule.pattern != 0,
+    .extent = column_is_first ? extent : irs::geo::Mirrored(extent),
+    .farthest = condition.farthest      ? NumberOf(ctx, *condition.farthest)
+                : condition.IsOnGlobe() ? Globe::kTouching
+                                        : 0,
+    .globe = condition.OwnGlobe(),
+    .use_spheroid = condition.UseSpheroid(),
+  };
+}
+
+CellSearch::ptr CellsNear(const ShapeColumn& column, const Question& question) {
+  if (question.shape.IsNull() || !(question.farthest >= 0) ||
+      std::isinf(question.farthest) || !question.use_spheroid ||
+      !question.globe) {
+    return nullptr;
+  }
+  const duckdb::string_t blob{duckdb::StringValue::Get(question.shape)};
+  const GeometryRow row{blob};
+  auto* const shapes =
+    question.extent == Extent::Shape ? question.shapes : nullptr;
+  if (question.shape.type().id() == LogicalTypeId::GEOMETRY) {
+    const auto prepared = [&] -> std::shared_ptr<const irs::geo::PlaneShape> {
+      if (!shapes) {
+        return nullptr;
       }
-      // ParseShape (geo_json.cpp) uses the cache as scratch for LatLng
-      // pre-quantization; ParseShapeWKB no longer needs one.
-      std::vector<S2LatLng> cache;
-      if (!irs::geo::ParseShape<irs::geo::Parsing::GeoJson>(json, shape, cache,
-                                                            coding, nullptr)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("Geo argument is not valid GeoJSON"));
+      if (!question.is_related) {
+        return shapes->Get<irs::geo::PlaneShape>(blob);
       }
-      return;
-    }
-    case duckdb::LogicalTypeId::GEOMETRY: {
-      if (duckdb::GeoType::HasCRS(value.type())) {
-        ValidateGeometryCRS84(value.type(), "GEOMETRY constant");
-      }
-      const auto& wkb_str = duckdb::StringValue::Get(value);
-      if (!irs::geo::ParseShapeWKB(wkb_str, shape)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("GEOMETRY constant is not valid WKB"));
-      }
-      return;
-    }
-    default:
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("Geo argument must be JSON (GeoJSON) or GEOMETRY (WKB)"));
+      const auto related = shapes->Get<irs::geo::RelateShape>(blob);
+      return related
+               ? std::shared_ptr<const irs::geo::PlaneShape>{related,
+                                                             &related->Shape()}
+               : nullptr;
+    }();
+    return CellSearch::OnPlane(row, question.extent, question.farthest,
+                               prepared);
   }
+  const SearchReach reach{*question.globe, question.farthest,
+                          *question.use_spheroid};
+  const auto prepared =
+    shapes ? shapes->Get<irs::geo::GlobeShape>(blob) : nullptr;
+  return column.IsOnPlane()
+           ? CellSearch::OnMapOfGlobe(row, question.extent, reach, prepared)
+           : CellSearch::OnGlobe(row, question.extent, reach, prepared);
 }
 
-// ---------------------------------------------------------------------------
-// Set up GeoDistanceFilter (field + origin + analyzer-derived options) from
-// a ST_Distance_Centroid(field, centroid) call and a constant distance
-// expression. Range bounds are left to the caller. Returns the filter and the
-// parsed distance value on success.
-// ---------------------------------------------------------------------------
-
-std::pair<irs::GeoDistanceFilter*, double> PrepareGeoDistanceFilter(
-  BoolTarget parent, const FilterContext& ctx,
-  const duckdb::BoundFunctionExpression& geo_call,
-  const duckdb::Expression& dist_expr) {
-  SDB_ASSERT(geo_call.GetChildren().size() == 2);
-
-  // Distance is commutative on its first two arguments, so accept either
-  // `field <-> centroid` / `ST_Distance_Centroid(field, centroid)` or the
-  // swapped form `centroid <-> field` / `ST_Distance_Centroid(centroid,
-  // field)`. Same column-on-either-side pattern as ST_Intersects below.
-  size_t centroid_idx = 1;
-  const auto* column_info =
-    FindColumnInfoForExpr(ctx, PeelSameTypeIdCast(*geo_call.GetChildren()[0]));
-  if (!column_info) {
-    column_info = FindColumnInfoForExpr(
-      ctx, PeelSameTypeIdCast(*geo_call.GetChildren()[1]));
-    if (!column_info) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG(
-          "Geo distance: one argument must be an indexed column reference"));
-    }
-    centroid_idx = 0;
+std::unique_ptr<Expression> WantedRows(const Expression& expr,
+                                       const ShapeColumn& column, bool negated,
+                                       bool finds_near) {
+  auto matches = expr.Copy();
+  ReplaceShape(matches, column);
+  if (negated) {
+    auto others = std::make_unique<duckdb::BoundOperatorExpression>(
+      ExpressionType::OPERATOR_NOT, duckdb::LogicalType::BOOLEAN);
+    others->GetChildrenMutable().push_back(std::move(matches));
+    matches = std::move(others);
   }
-
-  const auto* centroid_val =
-    TryGetConstant(PeelSameTypeIdCast(*geo_call.GetChildren()[centroid_idx]));
-  if (!centroid_val) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("Geo distance: centroid argument must be a constant"));
+  if (finds_near) {
+    return matches;
   }
-
-  const auto* dist_val = TryGetConstant(dist_expr);
-  if (!dist_val || dist_val->type().id() != duckdb::LogicalTypeId::DOUBLE) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("Geo distance: comparison value must be a constant DOUBLE"));
-  }
-  const double distance = dist_val->GetValue<double>();
-
-  if (column_info->logical_type.id() != duckdb::LogicalTypeId::VARCHAR &&
-      column_info->logical_type.id() != duckdb::LogicalTypeId::GEOMETRY) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("Geo distance: field must be JSON (GeoJSON) or GEOMETRY"));
-  }
-  if (!column_info->tokenizer.analyzer) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Geo distance: field has no analyzer attached"));
-  }
-
-  auto& geo_filter =
-    AddMaybeNegated<irs::GeoDistanceFilter>(parent, ctx, *column_info);
-  geo_filter.SetBoost(ctx.boost);
-  geo_filter.SetScorer(&irs::ForceConstScore());
-  SetField(geo_filter, *column_info);
-
-  auto* options = geo_filter.mutable_options();
-  SetupGeoFilter(*column_info, *options);
-
-  irs::geo::ShapeContainer centroid_shape;
-  ParseGeoConstant(*centroid_val, options->coding, centroid_shape);
-  options->origin = centroid_shape.centroid();
-
-  return std::pair{&geo_filter, distance};
+  return BoundComparisonExpression::Create(
+    ExpressionType::COMPARE_DISTINCT_FROM, std::move(matches),
+    std::make_unique<duckdb::BoundConstantExpression>(
+      duckdb::Value::BOOLEAN(true)));
 }
 
-// ---------------------------------------------------------------------------
-// ST_Distance_Between(field, centroid, min_distance, max_distance,
-//                     [include_min, [include_max]]) -> bool
-//
-// `field` is a column reference (JSON GeoJSON, or GEOMETRY).
-// `centroid` is a constant -- JSON GeoJSON, or a GEOMETRY value (WKB).
-// Builds an iresearch GeoDistanceFilter that matches indexed
-// values whose geodesic distance from `centroid` falls in [min, max].
-// `include_min` / `include_max` toggle each endpoint's inclusivity, both
-// default to inclusive.
-// ---------------------------------------------------------------------------
-
-void FromGeoInRange(BoolTarget filter, const FilterContext& ctx,
-                    const duckdb::BoundFunctionExpression& func) {
-  const auto num_inputs = func.GetChildren().size();
-  if (num_inputs < 4 || num_inputs > 6) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("ST_Distance_Between has ", num_inputs,
-                            " inputs but 4 to 6 expected"));
-  }
-
-  const auto* column_info =
-    FindColumnInfoForExpr(ctx, PeelSameTypeIdCast(*func.GetChildren()[0]));
-  if (!column_info) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("ST_Distance_Between first input must be an indexed column"));
-  }
-
-  const auto* centroid_val =
-    TryGetConstant(PeelSameTypeIdCast(*func.GetChildren()[1]));
-  if (!centroid_val) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("ST_Distance_Between centroid must be a constant"));
-  }
-
-  const auto* min_val = TryGetConstant(*func.GetChildren()[2]);
-  if (!min_val || min_val->type().id() != duckdb::LogicalTypeId::DOUBLE) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("ST_Distance_Between min_distance must be a constant DOUBLE"));
-  }
-  const double min_distance = min_val->GetValue<double>();
-
-  const auto* max_val = TryGetConstant(*func.GetChildren()[3]);
-  if (!max_val || max_val->type().id() != duckdb::LogicalTypeId::DOUBLE) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("ST_Distance_Between max_distance must be a constant DOUBLE"));
-  }
-  const double max_distance = max_val->GetValue<double>();
-
-  bool include_min = true;
-  if (num_inputs >= 5) {
-    const auto* v = TryGetConstant(*func.GetChildren()[4]);
-    if (!v || v->type().id() != duckdb::LogicalTypeId::BOOLEAN) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("ST_Distance_Between include_min must be a constant BOOLEAN"));
-    }
-    include_min = v->GetValue<bool>();
-  }
-  bool include_max = true;
-  if (num_inputs >= 6) {
-    const auto* v = TryGetConstant(*func.GetChildren()[5]);
-    if (!v || v->type().id() != duckdb::LogicalTypeId::BOOLEAN) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("ST_Distance_Between include_max must be a constant BOOLEAN"));
-    }
-    include_max = v->GetValue<bool>();
-  }
-
-  if (column_info->logical_type.id() != duckdb::LogicalTypeId::VARCHAR &&
-      column_info->logical_type.id() != duckdb::LogicalTypeId::GEOMETRY) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("ST_Distance_Between field must be JSON (GeoJSON) or GEOMETRY"));
-  }
-  if (!column_info->tokenizer.analyzer) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("ST_Distance_Between field has no analyzer attached"));
-  }
-
-  auto& geo_filter =
-    AddMaybeNegated<irs::GeoDistanceFilter>(filter, ctx, *column_info);
-  geo_filter.SetBoost(ctx.boost);
-  geo_filter.SetScorer(&irs::ForceConstScore());
-  SetField(geo_filter, *column_info);
-
-  auto* options = geo_filter.mutable_options();
-  SetupGeoFilter(*column_info, *options);
-
-  irs::geo::ShapeContainer centroid_shape;
-  ParseGeoConstant(*centroid_val, options->coding, centroid_shape);
-  options->origin = centroid_shape.centroid();
-
-  if (min_distance != 0.) {
-    options->range.min = min_distance;
-    options->range.min_type =
-      include_min ? irs::BoundType::Inclusive : irs::BoundType::Exclusive;
-  }
-  options->range.max = max_distance;
-  options->range.max_type =
-    include_max ? irs::BoundType::Inclusive : irs::BoundType::Exclusive;
-}
-
-// ---------------------------------------------------------------------------
-// ST_Intersects(field, shape) / ST_Intersects(shape, field) -> bool
-// ST_Contains(field, shape)    -> bool   indexed ⊇ shape  (IsContained)
-// ST_Contains(shape, field)    -> bool   shape ⊇ indexed  (Contains)
-//
-// Both predicates accept JSON (GeoJSON) or GEOMETRY (WKB) on either
-// side. ST_Intersects is commutative; ST_Contains' two argument orders
-// pick different GeoFilterType values.
-// ---------------------------------------------------------------------------
-
-bool FromGeoFilter(BoolTarget filter, const FilterContext& ctx,
-                   const duckdb::BoundFunctionExpression& func) {
-  if (func.GetChildren().size() != 2) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG(func.Function().GetName().GetIdentifierName(), " has ",
-              func.GetChildren().size(), " inputs but 2 expected"));
-  }
-
-  // Either argument can be the column reference; the other must be constant.
-  size_t field_idx = 0;
-  size_t shape_idx = 1;
-  const auto* column_info =
-    FindColumnInfoForExpr(ctx, PeelSameTypeIdCast(*func.GetChildren()[0]));
-  if (!column_info) {
-    column_info =
-      FindColumnInfoForExpr(ctx, PeelSameTypeIdCast(*func.GetChildren()[1]));
-    if (!column_info) {
-      return false;
-    }
-    field_idx = 1;
-    shape_idx = 0;
-  }
-
-  const auto* shape_val =
-    TryGetConstant(PeelSameTypeIdCast(*func.GetChildren()[shape_idx]));
-  if (!shape_val) {
-    return false;
-  }
-
-  if (column_info->logical_type.id() != duckdb::LogicalTypeId::VARCHAR &&
-      column_info->logical_type.id() != duckdb::LogicalTypeId::GEOMETRY) {
-    return false;
-  }
-  if (!column_info->tokenizer.analyzer) {
-    return false;
-  }
-
-  auto& geo_filter = AddMaybeNegated<irs::GeoFilter>(filter, ctx, *column_info);
-  geo_filter.SetBoost(ctx.boost);
-  geo_filter.SetScorer(&irs::ForceConstScore());
-  SetField(geo_filter, *column_info);
-
-  auto* options = geo_filter.mutable_options();
-  SetupGeoFilter(*column_info, *options);
-
-  irs::geo::ShapeContainer shape;
-  ParseGeoConstant(*shape_val, options->coding, shape);
-  options->shape = std::move(shape);
-
-  if (func.Function().GetName() == kGeoIntersects) {
-    options->type = irs::GeoFilterType::Intersects;
-  } else {
-    SDB_ASSERT(func.Function().GetName() == kGeoContains);
-    // ST_Contains(field, shape): indexed contains shape -> filter type
-    //   IsContained ("the filter shape is contained within indexed data").
-    // ST_Contains(shape, field): shape contains indexed -> filter type
-    //   Contains ("the filter shape contains indexed data").
-    options->type = field_idx == 0 ? irs::GeoFilterType::IsContained
-                                   : irs::GeoFilterType::Contains;
-  }
-  return true;
+bool ReadsOnlyTheShape(const Expression& matches) {
+  return !matches.IsVolatile() &&
+         !duckdb::ExpressionIterator::AnyExpression<
+           duckdb::BoundColumnRefExpression>(
+           matches,
+           [](const duckdb::BoundColumnRefExpression&) { return true; });
 }
 
 }  // namespace
 
-// Returns the inner expression as a ST_Distance_Centroid(field, centroid)
-// call when it matches that exact shape, or nullptr otherwise. Used to
-// rewrite the pattern `ST_Distance_Centroid(...) OP <const>` into an
-// iresearch GeoDistanceFilter at filter-build time.
-const duckdb::BoundFunctionExpression* TryGetGeoDistanceCall(
-  const duckdb::Expression& expr) {
-  if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
+bool IsGeoPredicate(const Expression& expr) {
+  return static_cast<bool>(ShapeCondition::Of(expr));
+}
+
+std::optional<bool> FindsNearShapes(const Expression& expr) {
+  if (expr.GetExpressionType() == ExpressionType::OPERATOR_NOT) {
+    const auto near = FindsNearShapes(
+      *downCast<duckdb::BoundOperatorExpression>(expr).GetChildren()[0]);
+    return near ? std::optional{!*near} : std::nullopt;
+  }
+  const auto condition = ShapeCondition::Of(expr);
+  return condition ? std::optional{condition->is_near_when_true} : std::nullopt;
+}
+
+bool ContainsGeoPredicate(const Expression& expr) {
+  return IsGeoPredicate(expr) ||
+         duckdb::ExpressionIterator::AnyChild(expr, ContainsGeoPredicate);
+}
+
+std::optional<absl::Status> TryGeoPredicate(BoolTarget filter,
+                                            const FilterContext& ctx,
+                                            const Expression& expr) {
+  const auto condition = ShapeCondition::Of(expr);
+  if (!condition) {
+    return std::nullopt;
+  }
+  const auto first = FindShapeColumn(ctx, condition->First());
+  const auto column = first ? first : FindShapeColumn(ctx, condition->Second());
+  if (!column) {
+    return absl::InvalidArgumentError(
+      "Expected an indexed shape as one of the first two arguments");
+  }
+  const bool about_boxes = condition->rule.IsAboutBoxes();
+  if (about_boxes && condition->IsOnGlobe()) {
+    return absl::UnimplementedError(
+      "The index does not answer questions about boxes of geographies");
+  }
+  const bool finds_near = condition->is_near_when_true != ctx.negated;
+  auto matches = WantedRows(expr, *column, ctx.negated, finds_near);
+  if (!ReadsOnlyTheShape(*matches)) {
+    return absl::InvalidArgumentError(
+      "Expected constants besides the indexed shape");
+  }
+  auto& geo = AddFilter<irs::GeoFilter>(
+    finds_near ? filter : NegateScoped(filter, column->info));
+  geo.SetBoost(ctx.boost);
+  geo.SetScorer(&irs::ForceConstScore());
+  SetField(geo, column->info, RefOf(column->info, irs::DictMember::Numbers));
+  auto& options = *geo.mutable_options();
+  if (finds_near || condition->rule.is_flat) {
+    const bool column_is_first = static_cast<bool>(first);
+    const auto question = QuestionOf(ctx, *condition, column_is_first);
+    options.cells = CellsNear(*column, question);
+    options.match_inside = condition->HoldsInside(column_is_first) &&
+                           !(condition->is_strict && question.farthest == 0);
+  }
+  if (!options.ChecksEveryRow()) {
+    options.marks.append_range(options.cells->Marks());
+    if (!finds_near || about_boxes) {
+      options.marks.push_back(StoredCells::Mark::Empty);
+    }
+  }
+  options.store_field_id = column->info.stored;
+  options.check = std::make_shared<const GeoPredicateCheck>(
+    ctx.client_context, std::move(matches), /*matches_null=*/!finds_near);
+  return absl::OkStatus();
+}
+
+std::shared_ptr<const NearestSpec> NearestBy(const FilterContext& ctx,
+                                             const Expression& distance,
+                                             uint64_t rows, bool keeps_ties) {
+  const auto measured = ShapeCondition::OfDistance(distance);
+  if (!measured) {
     return nullptr;
   }
-  const auto& func =
-    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
-  if (func.GetChildren().size() != 2 ||
-      func.Function().GetName() != kGeoDistance) {
+  const auto first = FindShapeColumn(ctx, measured->First());
+  const auto column = first ? first : FindShapeColumn(ctx, measured->Second());
+  if (!column) {
     return nullptr;
   }
-  return &func;
-}
-
-// ST_Distance_Centroid(field, centroid) OP distance  --  range one-sided.
-void FromGeoDistanceComparison(BoolTarget filter, const FilterContext& ctx,
-                               const duckdb::BoundFunctionExpression& geo_call,
-                               const duckdb::Expression& dist_expr,
-                               ComparisonOp op) {
-  auto setup = PrepareGeoDistanceFilter(filter, ctx, geo_call, dist_expr);
-  auto* options = setup.first->mutable_options();
-  switch (op) {
-    case ComparisonOp::Lt:
-      options->range.max = setup.second;
-      options->range.max_type = irs::BoundType::Exclusive;
-      break;
-    case ComparisonOp::Le:
-      options->range.max = setup.second;
-      options->range.max_type = irs::BoundType::Inclusive;
-      break;
-    case ComparisonOp::Gt:
-      options->range.min = setup.second;
-      options->range.min_type = irs::BoundType::Exclusive;
-      break;
-    case ComparisonOp::Ge:
-      options->range.min = setup.second;
-      options->range.min_type = irs::BoundType::Inclusive;
-      break;
-    case ComparisonOp::None:
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("ST_Distance_Centroid: unsupported comparison op"));
+  auto from_shape =
+    WantedRows(distance, *column, /*negated=*/false, /*finds_near=*/true);
+  if (!ReadsOnlyTheShape(*from_shape)) {
+    return nullptr;
   }
-}
-
-// ST_Distance_Centroid(field, centroid) = distance  --  point range [d, d].
-void FromGeoDistanceBinaryEq(BoolTarget filter, const FilterContext& ctx,
-                             const duckdb::BoundFunctionExpression& geo_call,
-                             const duckdb::Expression& dist_expr) {
-  auto setup = PrepareGeoDistanceFilter(filter, ctx, geo_call, dist_expr);
-  auto* options = setup.first->mutable_options();
-  options->range.min = setup.second;
-  options->range.min_type = irs::BoundType::Inclusive;
-  options->range.max = setup.second;
-  options->range.max_type = irs::BoundType::Inclusive;
-}
-
-bool TryDispatchGeoFunction(BoolTarget filter, const FilterContext& ctx,
-                            const duckdb::BoundFunctionExpression& func) {
-  const auto& name = func.Function().GetName();
-  if (name == kGeoInRange) {
-    FromGeoInRange(filter, ctx, func);
-    return true;
+  const auto question = QuestionOf(ctx, *measured, static_cast<bool>(first));
+  auto cells = CellsNear(*column, question);
+  if (!cells) {
+    return nullptr;
   }
-  if (name == kGeoIntersects || name == kGeoContains) {
-    return FromGeoFilter(filter, ctx, func);
-  }
-  return false;
+  constexpr double kOnPlane = 40;
+  constexpr double kOnGlobe = 300;
+  const bool on_plane = question.shape.type().id() == LogicalTypeId::GEOMETRY;
+  const auto axes = optimizer::AxesReadBy(*from_shape);
+  auto nearest = std::make_shared<NearestSpec>();
+  *nearest = {
+    .field = column->info.field_id,
+    .dict = RefOf(column->info, irs::DictMember::Numbers),
+    .stored = column->info.stored,
+    .stored_type = column->shape.GetReturnType(),
+    .cells = std::move(cells),
+    .unit =
+      on_plane ? 1 : question.globe->ShortestPerRadian(*question.use_spheroid),
+    .cost = on_plane ? kOnPlane : kOnGlobe,
+    .axes = axes,
+    .distance = std::move(from_shape),
+    .rows = rows,
+    .keeps_ties = keeps_ties,
+  };
+  return nearest;
 }
 
 }  // namespace sdb::connector

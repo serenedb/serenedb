@@ -393,10 +393,9 @@ void PhysicalHashAggregate::LocalSourceFinished(
   if (gstate.reading_threads.fetch_sub(1) != 1 || !is_done) {
     return;
   }
-  if (const auto top_n = std::get_if<GroupTopNTable>(&table)) {
-    top_n->Release(
-      *downCast<HashAggregateGlobalSinkState>(*sink_state).table_state);
-  }
+  auto& state =
+    *downCast<HashAggregateGlobalSinkState>(*sink_state).table_state;
+  Visit([&](const auto& table) { table.Release(state); });
 }
 
 ProgressData PhysicalHashAggregate::GetProgress(

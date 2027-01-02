@@ -1,0 +1,296 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE TABLE ed_shapes (id INTEGER, shape GEOMETRY);
+
+
+statement ok
+INSERT INTO ed_shapes VALUES
+  (1, 'POINT(1 2)'), (2, 'POINT EMPTY'), (3, 'LINESTRING(1 2, 3 4, 5 6)'), (4, 'LINESTRING ZM (1 2 3 4, 5 6 7 8)'), (5, 'POLYGON((0 0, 0 9, 9 9, 9 0, 0 0), (1 1, 2 1, 2 2, 1 1))'), (6, 'MULTIPOINT M (1 2 3, 4 5 6)'),
+  (7, 'MULTIPOLYGON(((0 0, 1 0, 1 1, 0 0)), ((5 5, 5 6, 6 6, 5 5)))'), (8, 'GEOMETRYCOLLECTION Z (POINT Z (1 2 3), LINESTRING Z (1 2 3, 4 5 6))'), (9, NULL);
+
+
+query
+SELECT id, ST_AsText(ST_Force2D(shape)) AS xy, ST_AsText(ST_Force3D(shape)) AS xyz, ST_AsText(ST_Force3DM(shape)) AS xym, ST_AsText(ST_Force4D(shape)) AS xyzm FROM ed_shapes ORDER BY id;
+----
+id	xy	xyz	xym	xyzm
+1	POINT(1 2)	POINT Z (1 2 0)	POINT M (1 2 0)	POINT ZM (1 2 0 0)
+2	POINT EMPTY	POINT Z EMPTY	POINT M EMPTY	POINT ZM EMPTY
+3	LINESTRING(1 2,3 4,5 6)	LINESTRING Z (1 2 0,3 4 0,5 6 0)	LINESTRING M (1 2 0,3 4 0,5 6 0)	LINESTRING ZM (1 2 0 0,3 4 0 0,5 6 0 0)
+4	LINESTRING(1 2,5 6)	LINESTRING Z (1 2 3,5 6 7)	LINESTRING M (1 2 4,5 6 8)	LINESTRING ZM (1 2 3 4,5 6 7 8)
+5	POLYGON((0 0,0 9,9 9,9 0,0 0),(1 1,2 1,2 2,1 1))	POLYGON Z ((0 0 0,0 9 0,9 9 0,9 0 0,0 0 0),(1 1 0,2 1 0,2 2 0,1 1 0))	POLYGON M ((0 0 0,0 9 0,9 9 0,9 0 0,0 0 0),(1 1 0,2 1 0,2 2 0,1 1 0))	POLYGON ZM ((0 0 0 0,0 9 0 0,9 9 0 0,9 0 0 0,0 0 0 0),(1 1 0 0,2 1 0 0,2 2 0 0,1 1 0 0))
+6	MULTIPOINT((1 2),(4 5))	MULTIPOINT Z ((1 2 0),(4 5 0))	MULTIPOINT M ((1 2 3),(4 5 6))	MULTIPOINT ZM ((1 2 0 3),(4 5 0 6))
+7	MULTIPOLYGON(((0 0,1 0,1 1,0 0)),((5 5,5 6,6 6,5 5)))	MULTIPOLYGON Z (((0 0 0,1 0 0,1 1 0,0 0 0)),((5 5 0,5 6 0,6 6 0,5 5 0)))	MULTIPOLYGON M (((0 0 0,1 0 0,1 1 0,0 0 0)),((5 5 0,5 6 0,6 6 0,5 5 0)))	MULTIPOLYGON ZM (((0 0 0 0,1 0 0 0,1 1 0 0,0 0 0 0)),((5 5 0 0,5 6 0 0,6 6 0 0,5 5 0 0)))
+8	GEOMETRYCOLLECTION(POINT(1 2),LINESTRING(1 2,4 5))	GEOMETRYCOLLECTION Z (POINT Z (1 2 3),LINESTRING Z (1 2 3,4 5 6))	GEOMETRYCOLLECTION M (POINT M (1 2 0),LINESTRING M (1 2 0,4 5 0))	GEOMETRYCOLLECTION ZM (POINT ZM (1 2 3 0),LINESTRING ZM (1 2 3 0,4 5 6 0))
+9	NULL	NULL	NULL	NULL
+
+
+query
+SELECT ST_AsText(ST_Force3D('POINT(1 2)'::geometry, 9)) AS z, ST_AsText(ST_Force3DM('POINT(1 2)'::geometry, 9)) AS m, ST_AsText(ST_Force4D('POINT(1 2)'::geometry, 8, 9)) AS zm, ST_AsText(ST_Force4D('POINT(1 2)'::geometry, mvalue => 9)) AS named, ST_AsText(ST_Force3D('POINT Z (1 2 3)'::geometry, 9)) AS kept;
+----
+z	m	zm	named	kept
+POINT Z (1 2 9)	POINT M (1 2 9)	POINT ZM (1 2 8 9)	POINT ZM (1 2 0 9)	POINT Z (1 2 3)
+
+
+query
+SELECT id, ST_AsText(ST_FlipCoordinates(shape)) AS flipped, ST_AsText(ST_Reverse(shape)) AS reversed, ST_AsText(ST_Multi(shape)) AS multi, ST_AsText(ST_ForceCollection(shape)) AS collection FROM ed_shapes ORDER BY id;
+----
+id	flipped	reversed	multi	collection
+1	POINT(2 1)	POINT(1 2)	MULTIPOINT((1 2))	GEOMETRYCOLLECTION(POINT(1 2))
+2	POINT EMPTY	POINT EMPTY	MULTIPOINT EMPTY	GEOMETRYCOLLECTION(POINT EMPTY)
+3	LINESTRING(2 1,4 3,6 5)	LINESTRING(5 6,3 4,1 2)	MULTILINESTRING((1 2,3 4,5 6))	GEOMETRYCOLLECTION(LINESTRING(1 2,3 4,5 6))
+4	LINESTRING ZM (2 1 3 4,6 5 7 8)	LINESTRING ZM (5 6 7 8,1 2 3 4)	MULTILINESTRING ZM ((1 2 3 4,5 6 7 8))	GEOMETRYCOLLECTION ZM (LINESTRING ZM (1 2 3 4,5 6 7 8))
+5	POLYGON((0 0,9 0,9 9,0 9,0 0),(1 1,1 2,2 2,1 1))	POLYGON((0 0,9 0,9 9,0 9,0 0),(1 1,2 2,2 1,1 1))	MULTIPOLYGON(((0 0,0 9,9 9,9 0,0 0),(1 1,2 1,2 2,1 1)))	GEOMETRYCOLLECTION(POLYGON((0 0,0 9,9 9,9 0,0 0),(1 1,2 1,2 2,1 1)))
+6	MULTIPOINT M ((2 1 3),(5 4 6))	MULTIPOINT M ((1 2 3),(4 5 6))	MULTIPOINT M ((1 2 3),(4 5 6))	GEOMETRYCOLLECTION M (POINT M (1 2 3),POINT M (4 5 6))
+7	MULTIPOLYGON(((0 0,0 1,1 1,0 0)),((5 5,6 5,6 6,5 5)))	MULTIPOLYGON(((0 0,1 1,1 0,0 0)),((5 5,6 6,5 6,5 5)))	MULTIPOLYGON(((0 0,1 0,1 1,0 0)),((5 5,5 6,6 6,5 5)))	GEOMETRYCOLLECTION(POLYGON((0 0,1 0,1 1,0 0)),POLYGON((5 5,5 6,6 6,5 5)))
+8	GEOMETRYCOLLECTION Z (POINT Z (2 1 3),LINESTRING Z (2 1 3,5 4 6))	GEOMETRYCOLLECTION Z (POINT Z (1 2 3),LINESTRING Z (4 5 6,1 2 3))	GEOMETRYCOLLECTION Z (POINT Z (1 2 3),LINESTRING Z (1 2 3,4 5 6))	GEOMETRYCOLLECTION Z (POINT Z (1 2 3),LINESTRING Z (1 2 3,4 5 6))
+9	NULL	NULL	NULL	NULL
+
+
+query
+SELECT id, ST_AsText(ST_ForcePolygonCW(shape)) AS clockwise, ST_AsText(ST_ForcePolygonCCW(shape)) AS counter_clockwise FROM ed_shapes WHERE id IN (3, 5, 7) ORDER BY id;
+----
+id	clockwise	counter_clockwise
+3	LINESTRING(1 2,3 4,5 6)	LINESTRING(1 2,3 4,5 6)
+5	POLYGON((0 0,0 9,9 9,9 0,0 0),(1 1,2 1,2 2,1 1))	POLYGON((0 0,9 0,9 9,0 9,0 0),(1 1,2 2,2 1,1 1))
+7	MULTIPOLYGON(((0 0,1 1,1 0,0 0)),((5 5,5 6,6 6,5 5)))	MULTIPOLYGON(((0 0,1 0,1 1,0 0)),((5 5,6 6,5 6,5 5)))
+
+
+query
+SELECT ST_AsText(ST_SwapOrdinates('POINT ZM (1 2 3 4)'::geometry, 'xz')) AS xz, ST_AsText(ST_SwapOrdinates('LINESTRING ZM (1 2 3 4, 5 6 7 8)'::geometry, 'my')) AS my;
+----
+xz	my
+POINT ZM (3 2 1 4)	LINESTRING ZM (1 4 3 2,5 8 7 6)
+
+
+onlyif postgres
+statement error
+SELECT ST_SwapOrdinates('POINT(1 2)'::geometry, 'xz');
+----
+db error: ERROR: Geometry does not have a Z ordinate
+
+
+
+skipif postgres
+statement error
+SELECT ST_SwapOrdinates('POINT(1 2)'::geometry, 'xz');
+----
+db error: ERROR: ST_SwapOrdinates: the geometry has no such ordinate
+
+
+
+query
+SELECT id, ST_AsText(ST_Translate(shape, 10, 20)) AS moved, ST_AsText(ST_Translate(shape, 10, 20, 30)) AS moved_up, ST_AsText(ST_Scale(shape, 2, 3)) AS scaled FROM ed_shapes ORDER BY id;
+----
+id	moved	moved_up	scaled
+1	POINT(11 22)	POINT(11 22)	POINT(2 6)
+2	POINT EMPTY	POINT EMPTY	POINT EMPTY
+3	LINESTRING(11 22,13 24,15 26)	LINESTRING(11 22,13 24,15 26)	LINESTRING(2 6,6 12,10 18)
+4	LINESTRING ZM (11 22 3 4,15 26 7 8)	LINESTRING ZM (11 22 33 4,15 26 37 8)	LINESTRING ZM (2 6 3 4,10 18 7 8)
+5	POLYGON((10 20,10 29,19 29,19 20,10 20),(11 21,12 21,12 22,11 21))	POLYGON((10 20,10 29,19 29,19 20,10 20),(11 21,12 21,12 22,11 21))	POLYGON((0 0,0 27,18 27,18 0,0 0),(2 3,4 3,4 6,2 3))
+6	MULTIPOINT M ((11 22 3),(14 25 6))	MULTIPOINT M ((11 22 3),(14 25 6))	MULTIPOINT M ((2 6 3),(8 15 6))
+7	MULTIPOLYGON(((10 20,11 20,11 21,10 20)),((15 25,15 26,16 26,15 25)))	MULTIPOLYGON(((10 20,11 20,11 21,10 20)),((15 25,15 26,16 26,15 25)))	MULTIPOLYGON(((0 0,2 0,2 3,0 0)),((10 15,10 18,12 18,10 15)))
+8	GEOMETRYCOLLECTION Z (POINT Z (11 22 3),LINESTRING Z (11 22 3,14 25 6))	GEOMETRYCOLLECTION Z (POINT Z (11 22 33),LINESTRING Z (11 22 33,14 25 36))	GEOMETRYCOLLECTION Z (POINT Z (2 6 3),LINESTRING Z (2 6 3,8 15 6))
+9	NULL	NULL	NULL
+
+
+query
+SELECT ST_AsText(ST_Affine('POINT Z (1 2 3)'::geometry, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)) AS in_space, ST_AsText(ST_Affine('POINT Z (1 2 3)'::geometry, 1, 2, 3, 4, 5, 6)) AS on_plane, ST_AsText(ST_TransScale('POINT(1 2)'::geometry, 1, 2, 3, 4)) AS moved_and_scaled,
+       ST_AsText(ST_Scale('LINESTRING(1 1, 2 2)'::geometry, 'POINT(2 3)'::geometry)) AS by_point, ST_AsText(ST_Scale('LINESTRING(1 1, 2 2)'::geometry, 'POINT(2 3)'::geometry, 'POINT(1 1)'::geometry)) AS around_point;
+----
+in_space	on_plane	moved_and_scaled	by_point	around_point
+POINT Z (24 43 62)	POINT Z (10 17 3)	POINT(6 16)	LINESTRING(2 3,4 6)	LINESTRING(1 1,3 4)
+
+
+query
+SELECT ST_AsText(ST_Rotate('LINESTRING(1 0, 2 0)'::geometry, pi() / 2), 9) AS around_origin, ST_AsText(ST_Rotate('LINESTRING(1 0, 2 0)'::geometry, pi(), 1, 0), 9) AS around_xy, ST_AsText(ST_Rotate('LINESTRING(1 0, 2 0)'::geometry, pi(), 'POINT(2 0)'::geometry), 9) AS around_point,
+       ST_AsText(ST_RotateX('POINT Z (1 2 3)'::geometry, pi() / 2), 9) AS about_x, ST_AsText(ST_RotateY('POINT Z (1 2 3)'::geometry, pi() / 2), 9) AS about_y, ST_AsText(ST_RotateZ('POINT Z (1 2 3)'::geometry, pi() / 2), 9) AS about_z;
+----
+around_origin	around_xy	around_point	about_x	about_y	about_z
+LINESTRING(6.123233996e-17 1,1.224646799e-16 2)	LINESTRING(1 0,0 1.224646799e-16)	LINESTRING(3 -1.224646799e-16,2 0)	POINT Z (1 -3 2)	POINT Z (3 2 -1)	POINT Z (-2 1 3)
+
+
+query
+SELECT ST_AsText(ST_ShiftLongitude('LINESTRING(-118.58 38.38, -118.2 38.45)'::geometry)) AS east, ST_AsText(ST_ShiftLongitude('POINT(270 0)'::geometry)) AS west;
+----
+east	west
+LINESTRING(241.42000000000002 38.38,241.8 38.45)	POINT(-90 0)
+
+
+query
+SELECT ST_AsText(ST_SnapToGrid('LINESTRING(1.1115678 2.123, 4.111111 3.2374897, 4.11112 3.23748667)'::geometry, 0.001)) AS square, ST_AsText(ST_SnapToGrid('LINESTRING(1.1 2.6, 1.2 2.7, 9.9 9.9)'::geometry, 1, 2)) AS by_axis, ST_AsText(ST_SnapToGrid('LINESTRING(1.1 2.6, 9.9 9.9)'::geometry, 0.5, 0.5, 2, 2)) AS with_origin,
+       ST_AsText(ST_SnapToGrid('LINESTRING ZM (-1.1115678 2.123 2.3456 1.11111, 4.111111 3.2374897 3.1234 1.1111)'::geometry, 'POINT ZM (1.12 2.22 3.2 4.4444)'::geometry, 0.1, 0.1, 0.1, 0.01)) AS four_axes,
+       ST_AsText(ST_SnapToGrid('POLYGON((0 0, 0.1 0, 0.1 0.1, 0 0))'::geometry, 1)) AS collapsed;
+----
+square	by_axis	with_origin	four_axes	collapsed
+LINESTRING(1.112 2.123,4.111 3.237)	LINESTRING(1 2,10 10)	LINESTRING(0.5 2.5,10.5 10.5)	LINESTRING ZM (-1.08 2.12 2.3 1.1144,4.12 3.22 3.1 1.1144)	POLYGON EMPTY
+
+
+query
+SELECT ST_AsText(ST_RemoveRepeatedPoints('LINESTRING(0 0, 0 0, 1 1, 1 1, 0 0, 0 0)'::geometry)) AS exact, ST_AsText(ST_RemoveRepeatedPoints('LINESTRING(0 0, 0 0.5, 0 1.5, 5 5, 5 5.5)'::geometry, 1)) AS within_distance, ST_AsText(ST_RemoveRepeatedPoints('POLYGON((0 0, 0 0, 0 1, 1 1, 1 1, 0 0))'::geometry)) AS polygon,
+       ST_AsText(ST_RemoveRepeatedPoints('LINESTRING Z (0 0 1, 0 0 2, 1 1 1)'::geometry)) AS other_heights, ST_AsText(ST_RemoveRepeatedPoints('LINESTRING(0 0, 0 0)'::geometry)) AS two_equal;
+----
+exact	within_distance	polygon	other_heights	two_equal
+LINESTRING(0 0,1 1,0 0)	LINESTRING(0 0,0 1.5,5 5.5)	POLYGON((0 0,0 1,1 1,0 0))	LINESTRING Z (0 0 1,0 0 2,1 1 1)	LINESTRING(0 0,0 0)
+
+
+query
+SELECT ST_AsText(ST_Segmentize('LINESTRING(0 0, 10 0)'::geometry, 4), 6) AS line, ST_AsText(ST_Segmentize('POLYGON((0 0, 0 2, 2 2, 0 0))'::geometry, 1.5), 6) AS polygon, ST_AsText(ST_Segmentize('LINESTRING Z (0 0 0, 4 0 8)'::geometry, 2)) AS with_z, ST_AsText(ST_Segmentize('MULTIPOINT(0 0, 9 9)'::geometry, 1)) AS points;
+----
+line	polygon	with_z	points
+LINESTRING(0 0,3.333333 0,6.666667 0,10 0)	POLYGON((0 0,0 1,0 2,1 2,2 2,1 1,0 0))	LINESTRING Z (0 0 0,2 0 4,4 0 8)	MULTIPOINT((0 0),(9 9))
+
+
+onlyif postgres
+statement error
+SELECT ST_Segmentize('LINESTRING(0 0, 10 0)'::geometry, 0);
+----
+db error: ERROR: ST_Segmentize: invalid max_distance 0 (must be >= 0)
+
+
+
+skipif postgres
+statement error
+SELECT ST_Segmentize('LINESTRING(0 0, 10 0)'::geometry, 0);
+----
+db error: ERROR: ST_Segmentize: the maximum length must be positive
+
+
+
+statement ok
+CREATE TABLE ed_mixed (id INTEGER, shape GEOMETRY);
+
+
+statement ok
+INSERT INTO ed_mixed VALUES
+  (1, 'MULTIPOINT(1 1)'), (2, 'MULTILINESTRING((1 1, 2 2))'), (3, 'MULTIPOLYGON(((1 1, 2 2, 3 1, 1 1)))'), (4, 'GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(1 1, 2 2), POLYGON((1 1, 2 2, 3 1, 1 1)))'), (5, 'POINT(1 1)'), (6, 'LINESTRING(1 1, 2 2)'),
+  (7, 'POLYGON((1 1, 2 2, 3 1, 1 1))'), (8, 'GEOMETRYCOLLECTION EMPTY'), (9, 'GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(1 1, 2 2)), POINT(1 1))'), (10, 'GEOMETRYCOLLECTION(MULTIPOLYGON EMPTY, POINT(1 1))'),
+  (11, 'GEOMETRYCOLLECTION Z (POINT Z (0 0 1), LINESTRING Z (1 1 3, 2 2 3))'), (12, NULL);
+
+
+query
+SELECT id, ST_AsText(ST_CollectionExtract(shape)) AS highest, ST_AsText(ST_CollectionExtract(shape, 1)) AS points, ST_AsText(ST_CollectionExtract(shape, 2)) AS lines, ST_AsText(ST_CollectionExtract(shape, 3)) AS polygons, ST_AsText(ST_CollectionHomogenize(shape)) AS homogenized FROM ed_mixed ORDER BY id;
+----
+id	highest	points	lines	polygons	homogenized
+1	MULTIPOINT((1 1))	MULTIPOINT((1 1))	MULTILINESTRING EMPTY	MULTIPOLYGON EMPTY	POINT(1 1)
+2	MULTILINESTRING((1 1,2 2))	MULTIPOINT EMPTY	MULTILINESTRING((1 1,2 2))	MULTIPOLYGON EMPTY	LINESTRING(1 1,2 2)
+3	MULTIPOLYGON(((1 1,2 2,3 1,1 1)))	MULTIPOINT EMPTY	MULTILINESTRING EMPTY	MULTIPOLYGON(((1 1,2 2,3 1,1 1)))	POLYGON((1 1,2 2,3 1,1 1))
+4	MULTIPOLYGON(((1 1,2 2,3 1,1 1)))	MULTIPOINT((0 0))	MULTILINESTRING((1 1,2 2))	MULTIPOLYGON(((1 1,2 2,3 1,1 1)))	GEOMETRYCOLLECTION(POINT(0 0),LINESTRING(1 1,2 2),POLYGON((1 1,2 2,3 1,1 1)))
+5	POINT(1 1)	POINT(1 1)	LINESTRING EMPTY	POLYGON EMPTY	POINT(1 1)
+6	LINESTRING(1 1,2 2)	POINT EMPTY	LINESTRING(1 1,2 2)	POLYGON EMPTY	LINESTRING(1 1,2 2)
+7	POLYGON((1 1,2 2,3 1,1 1))	POINT EMPTY	LINESTRING EMPTY	POLYGON((1 1,2 2,3 1,1 1))	POLYGON((1 1,2 2,3 1,1 1))
+8	GEOMETRYCOLLECTION EMPTY	MULTIPOINT EMPTY	MULTILINESTRING EMPTY	MULTIPOLYGON EMPTY	GEOMETRYCOLLECTION EMPTY
+9	MULTILINESTRING((1 1,2 2))	MULTIPOINT((0 0),(1 1))	MULTILINESTRING((1 1,2 2))	MULTIPOLYGON EMPTY	GEOMETRYCOLLECTION(MULTIPOINT((0 0),(1 1)),LINESTRING(1 1,2 2))
+10	MULTIPOINT((1 1))	MULTIPOINT((1 1))	MULTILINESTRING EMPTY	MULTIPOLYGON EMPTY	POINT(1 1)
+11	MULTILINESTRING Z ((1 1 3,2 2 3))	MULTIPOINT Z ((0 0 1))	MULTILINESTRING Z ((1 1 3,2 2 3))	MULTIPOLYGON Z EMPTY	GEOMETRYCOLLECTION Z (POINT Z (0 0 1),LINESTRING Z (1 1 3,2 2 3))
+12	NULL	NULL	NULL	NULL	NULL
+
+
+onlyif postgres
+statement error
+SELECT ST_CollectionExtract('POINT(1 2)'::geometry, 4);
+----
+db error: ERROR: ST_CollectionExtract: only point, linestring and polygon may be extracted
+
+
+
+skipif postgres
+statement error
+SELECT ST_CollectionExtract('POINT(1 2)'::geometry, 4);
+----
+db error: ERROR: ST_CollectionExtract: the type is 1 for points, 2 for lines or 3 for polygons
+
+
+
+# The normal form is one for every way to write a shape
+query
+SELECT ST_AsText(ST_Normalize('POLYGON((2 2, 2 0, 0 0, 0 2, 2 2), (1 1, 1 1.5, 1.5 1.5, 1 1))'::geometry)) AS polygon, ST_AsText(ST_Normalize('LINESTRING(3 3, 1 1)'::geometry)) AS line, ST_AsText(ST_Normalize('MULTIPOINT(1 2, 0 5, 1 1)'::geometry)) AS points,
+       ST_AsText(ST_Normalize('MULTILINESTRING((5 5, 6 6), (1 1, 2 2, 3 3))'::geometry)) AS lines, ST_AsText(ST_Normalize('GEOMETRYCOLLECTION(POINT(2 3), MULTILINESTRING((0 0, 1 1), (2 2, 3 3)), POLYGON((0 0, 1 0, 1 1, 0 0)))'::geometry)) AS collection;
+----
+polygon	line	points	lines	collection
+POLYGON((0 0,0 2,2 2,2 0,0 0),(1 1,1.5 1.5,1 1.5,1 1))	LINESTRING(1 1,3 3)	MULTIPOINT((1 2),(1 1),(0 5))	MULTILINESTRING((1 1,2 2,3 3),(5 5,6 6))	GEOMETRYCOLLECTION(POLYGON((0 0,1 1,1 0,0 0)),MULTILINESTRING((2 2,3 3),(0 0,1 1)),POINT(2 3))
+
+
+query
+SELECT ST_OrderingEquals('POINT(1 2)'::geometry, 'POINT(1 2)'::geometry) AS same, ST_OrderingEquals('LINESTRING(0 0, 1 1)'::geometry, 'LINESTRING(1 1, 0 0)'::geometry) AS turned, ST_OrderingEquals('POINT(1 2)'::geometry, 'POINT Z (1 2 3)'::geometry) AS other_axes, ST_OrderingEquals('POINT(1 2)'::geometry, 'MULTIPOINT(1 2)'::geometry) AS other_kind;
+----
+same	turned	other_axes	other_kind
+t	f	f	f
+
+
+query
+SELECT ST_AsText(ST_Normalize('MULTIPOLYGON(((0 0, 1 0, 1 1, 0 0)), ((0 0, 1 0, 1 1, 0 0), (0.5 0.2, 0.6 0.2, 0.6 0.3, 0.5 0.2)), ((5 5, 6 5, 6 6, 5 5)))'::geometry)) AS polygons, ST_AsText(ST_Normalize('MULTIPOINT(1 1, EMPTY, 0 0)'::geometry)) AS points, ST_AsText(ST_Normalize('GEOMETRYCOLLECTION(POLYGON((0 0, 1 0, 1 1, 0 0)), POINT(1 1), MULTIPOINT(2 2, 1 1, 3 3), LINESTRING(3 3, 0 0), MULTILINESTRING((5 5, 4 4), (1 1, 0 0)), POINT EMPTY, MULTIPOLYGON(((0 0, 1 0, 1 1, 0 0))), LINESTRING(0 0, 1 1, 1 0, 0 0), POINT(0 5), GEOMETRYCOLLECTION(POINT(1 1)))'::geometry)) AS collection;
+----
+polygons	points	collection
+MULTIPOLYGON(((5 5,6 6,6 5,5 5)),((0 0,1 1,1 0,0 0),(0.5 0.2,0.6 0.2,0.6 0.3,0.5 0.2)),((0 0,1 1,1 0,0 0)))	MULTIPOINT((1 1),(0 0),EMPTY)	GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(POINT(1 1)),MULTIPOLYGON(((0 0,1 1,1 0,0 0))),POLYGON((0 0,1 1,1 0,0 0)),MULTILINESTRING((4 4,5 5),(0 0,1 1)),LINESTRING(0 0,1 1,1 0,0 0),LINESTRING(0 0,3 3),MULTIPOINT((3 3),(2 2),(1 1)),POINT(1 1),POINT(0 5),POINT EMPTY)
+
+
+query
+SELECT ST_AsText(ST_RemoveSmallParts('MULTIPOLYGON(((0 0, 10 0, 10 10, 0 0)), ((20 20, 21 20, 21 21, 20 20)))'::geometry, 5, 5)) AS polygons, ST_AsText(ST_RemoveSmallParts('GEOMETRYCOLLECTION(LINESTRING(0 0, 1 0), LINESTRING(0 0, 10 10), POINT(1 1))'::geometry, 5, 5)) AS collection, ST_AsText(ST_SimplifyVW('GEOMETRYCOLLECTION(LINESTRING(0 0, 1 0.1, 2 0), POLYGON((0 0, 10 0, 10 10, 5 10.1, 0 10, 0 0)))'::geometry, 1)) AS simple;
+----
+polygons	collection	simple
+MULTIPOLYGON(((0 0,10 0,10 10,0 0)))	GEOMETRYCOLLECTION(LINESTRING(0 0,1 0),LINESTRING(0 0,10 10),POINT(1 1))	GEOMETRYCOLLECTION(LINESTRING(0 0,2 0),POLYGON((0 0,10 0,10 10,0 10,0 0)))
+
+
+query
+SELECT ST_AsText(ST_Scroll('LINESTRING(0 0, 1 0, 1 1, 0 0)'::geometry, 'POINT(1 1)'::geometry)) AS scrolled, ST_AsText(ST_ReducePrecision('LINESTRING(0.1 0.1, 1.6 1.6)'::geometry, 0)) AS as_it_was, ST_AsText(ST_ReducePrecision('LINESTRING(0.1 0.1, 1.6 1.6)'::geometry, 1)) AS whole;
+----
+scrolled	as_it_was	whole
+LINESTRING(1 1,0 0,1 0,1 1)	LINESTRING(0.1 0.1,1.6 1.6)	LINESTRING(0 0,2 2)
+
+
+query
+SELECT ST_AsText(ST_Normalize('POLYGON((0 0, 20 0, 20 20, 0 20, 0 0), (1 1, 2 1, 2 2, 1 1), (5 5, 6 5, 6 6, 5 5), (3 3, 4 3, 4 4, 3 3))'::geometry)) AS holes_in_order;
+----
+holes_in_order
+POLYGON((0 0,0 20,20 20,20 0,0 0),(5 5,6 5,6 6,5 5),(3 3,4 3,4 4,3 3),(1 1,2 1,2 2,1 1))
+
+
+# A height that is unknown leaves the place alone.
+query
+SELECT ST_AsText(ST_Scale('LINESTRING Z(1 1 1, 3 3 NaN, 5 0 1)'::geometry, 2, 3)) AS two, ST_AsText(ST_Scale('LINESTRING Z(1 1 1, 3 3 NaN, 5 0 1)'::geometry, 2, 3, 4)) AS three;
+----
+two	three
+LINESTRING Z (2 3 1,6 9 NaN,10 0 1)	LINESTRING Z (2 3 4,6 9 NaN,10 0 4)
+
+
+# Rings without an area turn neither way.
+query
+SELECT i, ST_IsPolygonCW(g) AS clockwise, ST_IsPolygonCCW(g) AS counter_clockwise, ST_AsText(ST_ForcePolygonCW(g)) AS forced, ST_AsText(ST_ForcePolygonCCW(g)) AS forced_back, ST_AsText(ST_ForceRHR(g)) AS right_hand_rule FROM (VALUES (1, 'POLYGON((0 0, 1 1, 2 2, 0 0))'::geometry), (2, 'POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'), (3, 'POLYGON((0 0, 4 4, 4 0, 0 5, 0 0))'), (4, 'POLYGON((0 0, 5 5, 5 0, 0 4, 0 0))'), (5, 'POLYGON((0 0, 9 0, 9 9, 0 9, 0 0), (1 1, 2 2, 3 3, 1 1))'), (6, 'POLYGON((0 0, 0 9, 9 9, 9 0, 0 0), (1 1, 2 2, 3 3, 1 1))'), (7, 'POLYGON EMPTY'), (8, 'POINT(1 1)')) t(i, g) ORDER BY i;
+----
+i	clockwise	counter_clockwise	forced	forced_back	right_hand_rule
+1	f	f	POLYGON((0 0,2 2,1 1,0 0))	POLYGON((0 0,1 1,2 2,0 0))	POLYGON((0 0,2 2,1 1,0 0))
+2	f	f	POLYGON((0 0,0 4,4 0,4 4,0 0))	POLYGON((0 0,4 4,4 0,0 4,0 0))	POLYGON((0 0,0 4,4 0,4 4,0 0))
+3	f	t	POLYGON((0 0,0 5,4 0,4 4,0 0))	POLYGON((0 0,4 4,4 0,0 5,0 0))	POLYGON((0 0,0 5,4 0,4 4,0 0))
+4	t	f	POLYGON((0 0,5 5,5 0,0 4,0 0))	POLYGON((0 0,0 4,5 0,5 5,0 0))	POLYGON((0 0,5 5,5 0,0 4,0 0))
+5	f	t	POLYGON((0 0,0 9,9 9,9 0,0 0),(1 1,2 2,3 3,1 1))	POLYGON((0 0,9 0,9 9,0 9,0 0),(1 1,3 3,2 2,1 1))	POLYGON((0 0,0 9,9 9,9 0,0 0),(1 1,2 2,3 3,1 1))
+6	t	f	POLYGON((0 0,0 9,9 9,9 0,0 0),(1 1,2 2,3 3,1 1))	POLYGON((0 0,9 0,9 9,0 9,0 0),(1 1,3 3,2 2,1 1))	POLYGON((0 0,0 9,9 9,9 0,0 0),(1 1,2 2,3 3,1 1))
+7	t	t	POLYGON EMPTY	POLYGON EMPTY	POLYGON EMPTY
+8	t	t	POINT(1 1)	POINT(1 1)	POINT(1 1)
+
+
+# A part that vanishes takes the collection around it with it, unless something else is in there.
+query
+SELECT ST_AsText(ST_SnapToGrid('GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(LINESTRING(0 0, 0.1 0.1)), POINT(5.2 5.2))'::geometry, 1)) AS only_line, ST_AsText(ST_SnapToGrid('GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(LINESTRING(0 0, 0.1 0.1), POINT(1.1 1.1)), POINT(5.2 5.2))'::geometry, 1)) AS line_and_point,
+       ST_AsText(ST_SnapToGrid('GEOMETRYCOLLECTION(MULTIPOLYGON(((0 0, 0.1 0, 0.1 0.1, 0 0))), POINT(5.2 5.2))'::geometry, 1)) AS only_polygon, ST_AsText(ST_SnapToGrid('GEOMETRYCOLLECTION(MULTIPOLYGON(((0 0, 0.1 0, 0.1 0.1, 0 0)), ((0 0, 5 0, 5 5.1, 0 0))), POINT(5.2 5.2))'::geometry, 1)) AS one_of_two_polygons;
+----
+only_line	line_and_point	only_polygon	one_of_two_polygons
+GEOMETRYCOLLECTION(POINT(5 5))	GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(POINT(1 1)),POINT(5 5))	GEOMETRYCOLLECTION(POINT(5 5))	GEOMETRYCOLLECTION(MULTIPOLYGON(((0 0,5 0,5 5,0 0))),POINT(5 5))
+
+
+query
+SELECT ST_AsText(ST_Simplify('GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(POLYGON((0 0, 0.1 0, 0.1 0.1, 0 0))), POINT(5.2 5.2))'::geometry, 1)) AS only_polygon, ST_AsText(ST_Simplify('GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(LINESTRING(0 0, 0.1 0.1, 0.2 0), POLYGON((0 0, 0.1 0, 0.1 0.1, 0 0))), POINT(5.2 5.2))'::geometry, 1)) AS line_and_polygon;
+----
+only_polygon	line_and_polygon
+GEOMETRYCOLLECTION(POINT(5.2 5.2))	GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(LINESTRING(0 0,0.2 0)),POINT(5.2 5.2))
+
+
+# Vertices at one place are no segment that could be cut.
+query
+SELECT ST_AsText(ST_Segmentize('LINESTRING(0 0, 0 0, 10 0, 10 0)'::geometry, 5)) AS cut, ST_AsText(ST_Segmentize('LINESTRING(0 0, 0 0, 4 0, 4 0)'::geometry, 5)) AS short;
+----
+cut	short
+LINESTRING(0 0,5 0,10 0)	LINESTRING(0 0,4 0)

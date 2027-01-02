@@ -1,0 +1,114 @@
+# Lines are noded exactly first. When edges cross again after rounding, vertices are snapped together, with
+# a growing tolerance, and at last everything is rounded to a grid. For ordinary shapes each of them gives the
+# same shapes. The faults make a kind of noding fail.
+
+statement ok
+CREATE TABLE fallback_shapes AS SELECT i AS id, CASE WHEN i % 3 = 0 THEN ST_MakeEnvelope(i % 7, i % 5, i % 7 + 4, i % 5 + 3) WHEN i % 3 = 1 THEN ST_Buffer(ST_Point(i % 8, i % 6), 2 + i % 3, 2) ELSE ST_Difference(ST_MakeEnvelope(0, 0, 9, 9), ST_MakeEnvelope(1 + i % 3, 2, 5, 6)) END AS a, CASE WHEN i % 2 = 0 THEN ST_Buffer(ST_Point(i % 9, i % 4), 1.5 + i % 4, 1) ELSE ST_MakeEnvelope(i % 4, i % 3, i % 4 + 2.5, i % 3 + 5) END AS b FROM generate_series(1, 120) i;
+
+
+statement ok
+CREATE VIEW fallback_results AS SELECT id, ST_Union(a, b) AS united, ST_Intersection(a, b) AS common, ST_Difference(a, b) AS difference, ST_SymDifference(a, b) AS symmetric, ST_Union(ARRAY[a, b, ST_Translate(a, 1, 1)]) AS united_array, ST_UnaryUnion(ST_Collect(a, b)) AS unary, ST_Node(ST_Collect(ST_Boundary(a), ST_Boundary(b))) AS noded, ST_Split(a, ST_Boundary(b)) AS split, ST_Split(ST_ExteriorRing(a), ST_MakeLine(ST_Point(-1, 0.3), ST_Point(12, 7.7))) AS split_line, ST_BuildArea(ST_Collect(ST_Boundary(a), ST_Boundary(b))) AS built, ST_MakeValid(ST_Collect(a, b)) AS valid, ST_MakeValid(ST_Collect(a, b), 'method=structure') AS structure, ST_Buffer(ST_Collect(a, b), 0.5, 2) AS buffer, ST_ClipByBox2D(a, Box2D(b)) AS clipped, ST_SharedPaths(ST_Boundary(a), 'LINESTRING(0 0, 9 0, 9 9, 0 9, 0 0)'::geometry) AS shared, ST_OffsetCurve(ST_ExteriorRing(b), -0.5) AS offset_curve FROM fallback_shapes;
+
+
+statement ok
+CREATE TABLE fallback_expected AS SELECT * FROM fallback_results;
+
+
+# Two groups of overlapping shapes far from each other, and a polygon whose hole lies outside of the box that cuts it
+statement ok
+CREATE VIEW fallback_apart AS SELECT ST_NumGeometries(united) AS parts, round(ST_Area(united)::NUMERIC, 6) AS area, ST_NumGeometries(clipped) AS box_parts, round(ST_Area(clipped)::NUMERIC, 6) AS box_area FROM (SELECT ST_Union(ST_Translate(g, x, 0)) AS united FROM (SELECT ST_Buffer(ST_Point(i * 0.5, i % 3), 1, 8) AS g FROM generate_series(1, 40) i) AS shapes, (VALUES (0), (1000)) AS places(x)) AS a, (SELECT ST_ClipByBox2D('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (8 4, 9 4, 9 5, 8 4), (4 4, 5 4, 5 5, 4 4))'::geometry, ST_MakeEnvelope(1, 1, 6, 6)) AS clipped) AS b;
+
+
+query
+SELECT parts, area, box_parts, box_area FROM fallback_apart;
+----
+parts	area	box_parts	box_area
+2	154.837295	1	24.500000
+
+
+query
+SELECT round(sum(ST_Area(clean))::NUMERIC, 6) AS area, count(*) FILTER (WHERE NOT ST_IsValid(clean)) AS invalid FROM (SELECT ST_CoverageClean(a) OVER (ORDER BY id) AS clean FROM fallback_shapes WHERE id < 12) s;
+----
+area	invalid
+106.133514	0
+
+
+statement ok
+SET GLOBAL sdb_faults = 'geo_exact_noding';
+
+
+query
+SELECT parts, area, box_parts, box_area FROM fallback_apart;
+----
+parts	area	box_parts	box_area
+2	154.837295	1	24.500000
+
+
+query
+SELECT count(*) AS pairs, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.united, e.united) < 1e-6 AND abs(ST_Area(r.united) - ST_Area(e.united)) < 1e-6, r.united IS NOT DISTINCT FROM e.united)) AS united, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.common, e.common) < 1e-6 AND abs(ST_Area(r.common) - ST_Area(e.common)) < 1e-6, r.common IS NOT DISTINCT FROM e.common)) AS common, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.difference, e.difference) < 1e-6 AND abs(ST_Area(r.difference) - ST_Area(e.difference)) < 1e-6, r.difference IS NOT DISTINCT FROM e.difference)) AS difference, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.symmetric, e.symmetric) < 1e-6 AND abs(ST_Area(r.symmetric) - ST_Area(e.symmetric)) < 1e-6, r.symmetric IS NOT DISTINCT FROM e.symmetric)) AS symmetric, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.united_array, e.united_array) < 1e-6 AND abs(ST_Area(r.united_array) - ST_Area(e.united_array)) < 1e-6, r.united_array IS NOT DISTINCT FROM e.united_array)) AS united_array, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.unary, e.unary) < 1e-6 AND abs(ST_Area(r.unary) - ST_Area(e.unary)) < 1e-6, r.unary IS NOT DISTINCT FROM e.unary)) AS unary, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.noded, e.noded) < 1e-6 AND abs(ST_Area(r.noded) - ST_Area(e.noded)) < 1e-6, r.noded IS NOT DISTINCT FROM e.noded)) AS noded, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.split, e.split) < 1e-6 AND abs(ST_Area(r.split) - ST_Area(e.split)) < 1e-6, r.split IS NOT DISTINCT FROM e.split)) AS split, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.split_line, e.split_line) < 1e-6 AND abs(ST_Area(r.split_line) - ST_Area(e.split_line)) < 1e-6, r.split_line IS NOT DISTINCT FROM e.split_line)) AS split_line, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.built, e.built) < 1e-6 AND abs(ST_Area(r.built) - ST_Area(e.built)) < 1e-6, r.built IS NOT DISTINCT FROM e.built)) AS built, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.valid, e.valid) < 1e-6 AND abs(ST_Area(r.valid) - ST_Area(e.valid)) < 1e-6, r.valid IS NOT DISTINCT FROM e.valid)) AS valid, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.structure, e.structure) < 1e-6 AND abs(ST_Area(r.structure) - ST_Area(e.structure)) < 1e-6, r.structure IS NOT DISTINCT FROM e.structure)) AS structure, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.buffer, e.buffer) < 1e-6 AND abs(ST_Area(r.buffer) - ST_Area(e.buffer)) < 1e-6, r.buffer IS NOT DISTINCT FROM e.buffer)) AS buffer, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.clipped, e.clipped) < 1e-6 AND abs(ST_Area(r.clipped) - ST_Area(e.clipped)) < 1e-6, r.clipped IS NOT DISTINCT FROM e.clipped)) AS clipped, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.shared, e.shared) < 1e-6 AND abs(ST_Area(r.shared) - ST_Area(e.shared)) < 1e-6, r.shared IS NOT DISTINCT FROM e.shared)) AS shared, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.offset_curve, e.offset_curve) < 1e-6 AND abs(ST_Area(r.offset_curve) - ST_Area(e.offset_curve)) < 1e-6, r.offset_curve IS NOT DISTINCT FROM e.offset_curve)) AS offset_curve FROM fallback_results r JOIN fallback_expected e USING (id);
+----
+pairs	united	common	difference	symmetric	united_array	unary	noded	split	split_line	built	valid	structure	buffer	clipped	shared	offset_curve
+120	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+
+
+query
+SELECT round(sum(ST_Area(clean))::NUMERIC, 6) AS area, count(*) FILTER (WHERE NOT ST_IsValid(clean)) AS invalid FROM (SELECT ST_CoverageClean(a) OVER (ORDER BY id) AS clean FROM fallback_shapes WHERE id < 12) s;
+----
+area	invalid
+106.133514	0
+
+
+statement ok
+SET GLOBAL sdb_faults = 'geo_snapped_noding';
+
+
+query
+SELECT parts, area, box_parts, box_area FROM fallback_apart;
+----
+parts	area	box_parts	box_area
+2	154.837295	1	24.500000
+
+
+query
+SELECT count(*) AS pairs, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.united, e.united) < 1e-6 AND abs(ST_Area(r.united) - ST_Area(e.united)) < 1e-6, r.united IS NOT DISTINCT FROM e.united)) AS united, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.common, e.common) < 1e-6 AND abs(ST_Area(r.common) - ST_Area(e.common)) < 1e-6, r.common IS NOT DISTINCT FROM e.common)) AS common, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.difference, e.difference) < 1e-6 AND abs(ST_Area(r.difference) - ST_Area(e.difference)) < 1e-6, r.difference IS NOT DISTINCT FROM e.difference)) AS difference, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.symmetric, e.symmetric) < 1e-6 AND abs(ST_Area(r.symmetric) - ST_Area(e.symmetric)) < 1e-6, r.symmetric IS NOT DISTINCT FROM e.symmetric)) AS symmetric, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.united_array, e.united_array) < 1e-6 AND abs(ST_Area(r.united_array) - ST_Area(e.united_array)) < 1e-6, r.united_array IS NOT DISTINCT FROM e.united_array)) AS united_array, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.unary, e.unary) < 1e-6 AND abs(ST_Area(r.unary) - ST_Area(e.unary)) < 1e-6, r.unary IS NOT DISTINCT FROM e.unary)) AS unary, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.noded, e.noded) < 1e-6 AND abs(ST_Area(r.noded) - ST_Area(e.noded)) < 1e-6, r.noded IS NOT DISTINCT FROM e.noded)) AS noded, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.split, e.split) < 1e-6 AND abs(ST_Area(r.split) - ST_Area(e.split)) < 1e-6, r.split IS NOT DISTINCT FROM e.split)) AS split, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.split_line, e.split_line) < 1e-6 AND abs(ST_Area(r.split_line) - ST_Area(e.split_line)) < 1e-6, r.split_line IS NOT DISTINCT FROM e.split_line)) AS split_line, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.built, e.built) < 1e-6 AND abs(ST_Area(r.built) - ST_Area(e.built)) < 1e-6, r.built IS NOT DISTINCT FROM e.built)) AS built, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.valid, e.valid) < 1e-6 AND abs(ST_Area(r.valid) - ST_Area(e.valid)) < 1e-6, r.valid IS NOT DISTINCT FROM e.valid)) AS valid, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.structure, e.structure) < 1e-6 AND abs(ST_Area(r.structure) - ST_Area(e.structure)) < 1e-6, r.structure IS NOT DISTINCT FROM e.structure)) AS structure, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.buffer, e.buffer) < 1e-6 AND abs(ST_Area(r.buffer) - ST_Area(e.buffer)) < 1e-6, r.buffer IS NOT DISTINCT FROM e.buffer)) AS buffer, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.clipped, e.clipped) < 1e-6 AND abs(ST_Area(r.clipped) - ST_Area(e.clipped)) < 1e-6, r.clipped IS NOT DISTINCT FROM e.clipped)) AS clipped, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.shared, e.shared) < 1e-6 AND abs(ST_Area(r.shared) - ST_Area(e.shared)) < 1e-6, r.shared IS NOT DISTINCT FROM e.shared)) AS shared, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.offset_curve, e.offset_curve) < 1e-6 AND abs(ST_Area(r.offset_curve) - ST_Area(e.offset_curve)) < 1e-6, r.offset_curve IS NOT DISTINCT FROM e.offset_curve)) AS offset_curve FROM fallback_results r JOIN fallback_expected e USING (id);
+----
+pairs	united	common	difference	symmetric	united_array	unary	noded	split	split_line	built	valid	structure	buffer	clipped	shared	offset_curve
+120	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+
+
+query
+SELECT round(sum(ST_Area(clean))::NUMERIC, 6) AS area, count(*) FILTER (WHERE NOT ST_IsValid(clean)) AS invalid FROM (SELECT ST_CoverageClean(a) OVER (ORDER BY id) AS clean FROM fallback_shapes WHERE id < 12) s;
+----
+area	invalid
+106.133514	0
+
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+
+# The second attempt to snap is coarser. Groups that are apart may meet then, so they are united together.
+statement ok
+SET GLOBAL sdb_faults = 'geo_exact_noding';
+
+
+statement ok
+SET GLOBAL sdb_faults = 'geo_finest_snapping';
+
+
+query
+SELECT parts, area, box_parts, box_area FROM fallback_apart;
+----
+parts	area	box_parts	box_area
+2	154.837295	1	24.500000
+
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+
+query
+SELECT count(*) AS pairs, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.united, e.united) < 1e-6 AND abs(ST_Area(r.united) - ST_Area(e.united)) < 1e-6, r.united IS NOT DISTINCT FROM e.united)) AS united, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.common, e.common) < 1e-6 AND abs(ST_Area(r.common) - ST_Area(e.common)) < 1e-6, r.common IS NOT DISTINCT FROM e.common)) AS common, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.difference, e.difference) < 1e-6 AND abs(ST_Area(r.difference) - ST_Area(e.difference)) < 1e-6, r.difference IS NOT DISTINCT FROM e.difference)) AS difference, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.symmetric, e.symmetric) < 1e-6 AND abs(ST_Area(r.symmetric) - ST_Area(e.symmetric)) < 1e-6, r.symmetric IS NOT DISTINCT FROM e.symmetric)) AS symmetric, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.united_array, e.united_array) < 1e-6 AND abs(ST_Area(r.united_array) - ST_Area(e.united_array)) < 1e-6, r.united_array IS NOT DISTINCT FROM e.united_array)) AS united_array, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.unary, e.unary) < 1e-6 AND abs(ST_Area(r.unary) - ST_Area(e.unary)) < 1e-6, r.unary IS NOT DISTINCT FROM e.unary)) AS unary, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.noded, e.noded) < 1e-6 AND abs(ST_Area(r.noded) - ST_Area(e.noded)) < 1e-6, r.noded IS NOT DISTINCT FROM e.noded)) AS noded, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.split, e.split) < 1e-6 AND abs(ST_Area(r.split) - ST_Area(e.split)) < 1e-6, r.split IS NOT DISTINCT FROM e.split)) AS split, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.split_line, e.split_line) < 1e-6 AND abs(ST_Area(r.split_line) - ST_Area(e.split_line)) < 1e-6, r.split_line IS NOT DISTINCT FROM e.split_line)) AS split_line, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.built, e.built) < 1e-6 AND abs(ST_Area(r.built) - ST_Area(e.built)) < 1e-6, r.built IS NOT DISTINCT FROM e.built)) AS built, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.valid, e.valid) < 1e-6 AND abs(ST_Area(r.valid) - ST_Area(e.valid)) < 1e-6, r.valid IS NOT DISTINCT FROM e.valid)) AS valid, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.structure, e.structure) < 1e-6 AND abs(ST_Area(r.structure) - ST_Area(e.structure)) < 1e-6, r.structure IS NOT DISTINCT FROM e.structure)) AS structure, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.buffer, e.buffer) < 1e-6 AND abs(ST_Area(r.buffer) - ST_Area(e.buffer)) < 1e-6, r.buffer IS NOT DISTINCT FROM e.buffer)) AS buffer, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.clipped, e.clipped) < 1e-6 AND abs(ST_Area(r.clipped) - ST_Area(e.clipped)) < 1e-6, r.clipped IS NOT DISTINCT FROM e.clipped)) AS clipped, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.shared, e.shared) < 1e-6 AND abs(ST_Area(r.shared) - ST_Area(e.shared)) < 1e-6, r.shared IS NOT DISTINCT FROM e.shared)) AS shared, count(*) FILTER (WHERE NOT coalesce(ST_HausdorffDistance(r.offset_curve, e.offset_curve) < 1e-6 AND abs(ST_Area(r.offset_curve) - ST_Area(e.offset_curve)) < 1e-6, r.offset_curve IS NOT DISTINCT FROM e.offset_curve)) AS offset_curve FROM fallback_results r JOIN fallback_expected e USING (id);
+----
+pairs	united	common	difference	symmetric	united_array	unary	noded	split	split_line	built	valid	structure	buffer	clipped	shared	offset_curve
+120	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0

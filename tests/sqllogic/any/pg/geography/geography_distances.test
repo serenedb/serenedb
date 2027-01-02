@@ -1,0 +1,176 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE TABLE gd_pairs (name TEXT, a GEOGRAPHY, b GEOGRAPHY);
+
+
+statement ok
+INSERT INTO gd_pairs VALUES
+  ('airports', 'POINT(-73.778889 40.639722)', 'POINT(4.765 52.3)'), ('antimeridian', 'POINT(179.5 0)', 'POINT(-179.5 0)'), ('poles', 'POINT(0 90)', 'POINT(50 -90)'), ('antipodes', 'POINT(0 0)', 'POINT(180 0)'), ('same place', 'POINT(5 5)', 'POINT(5 5)'),
+  ('one pole', 'POINT(10 90)', 'POINT(-120 90)'), ('point and line', 'POINT(5 5)', 'LINESTRING(0 0, 10 0)'), ('point in polygon', 'POINT(5 5)', 'POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'), ('crossing lines', 'LINESTRING(0 0, 10 10)', 'LINESTRING(0 10, 10 0)'),
+  ('lines apart', 'LINESTRING(0 0, 10 0)', 'LINESTRING(0 1, 10 1)'), ('line above the edge', 'POINT(5 60)', 'LINESTRING(0 60, 10 60)'), ('empty', 'POINT EMPTY', 'POINT(1 1)'), ('null', NULL, 'POINT(1 1)');
+
+
+query
+SELECT name, round(ST_Distance(a, b)::numeric, 3)::float8 AS metres, round(ST_Distance(a, b, false)::numeric, 3)::float8 AS on_sphere, round((a <-> b)::numeric, 3)::float8 AS operator FROM gd_pairs ORDER BY name;
+----
+name	metres	on_sphere	operator
+airports	5863752.589	5847942.603	5847942.603
+antimeridian	111319.491	111195.08	111195.08
+antipodes	20003931.459	20015114.352	20015114.352
+crossing lines	0	0	0
+empty	NULL	NULL	NULL
+line above the edge	10528.38	10507.779	10507.779
+lines apart	110574.389	111195.08	111195.08
+null	NULL	NULL	NULL
+one pole	0	0	0
+point and line	552885.451	555975.399	555975.399
+point in polygon	0	0	0
+poles	20003931.459	20015114.352	20015114.352
+same place	0	0	0
+
+
+query
+SELECT name, ST_DWithin(a, b, 111000) AS within_111_km, ST_DWithin(a, b, 5863000) AS within_5863_km, ST_DWithin(a, b, 5852000, false) AS on_sphere, ST_Intersects(a, b) AS meet FROM gd_pairs ORDER BY name;
+----
+name	within_111_km	within_5863_km	on_sphere	meet
+airports	f	f	t	f
+antimeridian	f	t	t	f
+antipodes	f	f	f	f
+crossing lines	t	t	t	t
+empty	f	f	f	f
+line above the edge	t	t	t	f
+lines apart	t	t	t	f
+null	NULL	NULL	NULL	NULL
+one pole	t	t	t	t
+point and line	f	t	t	f
+point in polygon	t	t	t	t
+poles	f	f	f	f
+same place	t	t	t	t
+
+
+# The same measures for longitudes and latitudes kept as GEOMETRY
+query
+SELECT round(ST_DistanceSphere(a, b)::numeric, 3)::float8 AS on_sphere, round(ST_DistanceSpheroid(a, b)::numeric, 3)::float8 AS on_ellipsoid, round(ST_DistanceSpheroid(a, b, 'SPHEROID["GRS_1980",6378137,298.257222101]')::numeric, 3)::float8 AS on_another
+FROM (SELECT 'POINT(-73.778889 40.639722)'::geometry AS a, 'POINT(4.765 52.3)'::geometry AS b) AS t;
+----
+on_sphere	on_ellipsoid	on_another
+5847942.603	5863752.589	5863752.589
+
+
+query
+SELECT round(degrees(ST_Azimuth('POINT(0 0)'::geography, 'POINT(10 10)'::geography))::numeric, 6)::float8 AS north_east, round(degrees(ST_Azimuth('POINT(0 0)'::geography, 'POINT(0 -5)'::geography))::numeric, 6)::float8 AS south,
+       round(degrees(ST_Azimuth('POINT(179 0)'::geography, 'POINT(-179 0)'::geography))::numeric, 6)::float8 AS east_across, ST_Azimuth('POINT(1 1)'::geography, 'POINT(1 1)'::geography) AS nowhere;
+----
+north_east	south	east_across	nowhere
+44.75191	180	90	NULL
+
+
+query
+SELECT ST_AsText(ST_Project('POINT(0 0)'::geography, 100000, radians(45)), 6) AS by_azimuth, ST_AsText(ST_Project('POINT(179 0)'::geography, 500000, radians(90)), 6) AS across;
+----
+by_azimuth	across
+POINT(0.635231 0.639472)	POINT(-176.508424 0)
+
+
+# The point beyond two points lies on the geodesic through them
+onlyif postgres
+query
+SELECT ST_AsText(ST_Project('POINT(0 0)'::geography, 'POINT(1 1)'::geography, 100000), 6) AS beyond;
+----
+beyond
+POINT(1.637532 1.637305)
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_Project('POINT(0 0)'::geography, 'POINT(1 1)'::geography, 100000), 6) AS beyond;
+----
+beyond
+POINT(1.637628 1.637207)
+
+
+query
+SELECT ST_AsText(ST_ClosestPoint('LINESTRING(0 0, 10 0)'::geography, 'POINT(5 5)'::geography), 6) AS closest, ST_AsText(ST_ShortestLine('LINESTRING(0 0, 10 0)'::geography, 'POINT(5 5)'::geography), 6) AS shortest;
+----
+closest	shortest
+POINT(5 0)	LINESTRING(5 0,5 5)
+
+
+onlyif postgres
+statement error
+SELECT ST_Azimuth('LINESTRING(0 0, 1 1)'::geography, 'POINT(1 1)'::geography);
+----
+db error: ERROR: ST_Azimuth(geography, geography) is only valid for point inputs
+
+
+skipif postgres
+statement error
+SELECT ST_Azimuth('LINESTRING(0 0, 1 1)'::geography, 'POINT(1 1)'::geography);
+----
+db error: ERROR: ST_Azimuth takes a Point, not a LineString
+
+
+# The distance on a sphere of any radius.
+query
+SELECT round(ST_DistanceSphere('POINT(0 0)'::geometry, 'POINT(1 0)'::geometry, 6371000)::numeric, 3) AS earth, round(ST_DistanceSphere('POINT(0 0)'::geometry, 'POINT(180 0)'::geometry, 1)::numeric, 9) AS half_a_turn, round(ST_DistanceSphere('LINESTRING(0 0, 10 0)'::geometry, 'POINT(5 5)'::geometry, 1737400)::numeric, 3) AS moon, ST_DistanceSphere(NULL, 'POINT(1 0)'::geometry, 6371000) AS missing;
+----
+earth	half_a_turn	moon	missing
+111194.927	3.141592654	151616.752	NULL
+
+
+# Two places are within the distance between them, which PostGIS says of about half of them.
+skipif postgres
+query
+SELECT sum(ST_DWithin(a, b, ST_Distance(a, b))::int) AS far, sum(ST_DWithin(a, c, ST_Distance(a, c))::int) AS near, sum(ST_DWithin(a, b, ST_Distance(a, b, false), false)::int) AS on_a_sphere, count(*) FROM (SELECT ST_Point((i * 37) % 360 - 180, (i * 17) % 180 - 90, 4326)::geography AS a, ST_Point((i * 53) % 360 - 180, (i * 29) % 180 - 90, 4326)::geography AS b, ST_Point((i * 37) % 360 - 180 + i * 0.00001, (i * 17) % 90 + 0.00003 * i, 4326)::geography AS c FROM generate_series(1, 2000) AS t(i)) AS places;
+----
+far	near	on_a_sphere	count
+2000	2000	2000	2000
+
+
+# Distances of points in columns, with empty and missing ones between them, are those of each pair.
+statement ok
+CREATE TABLE gd_columns (id INT, a GEOGRAPHY(Point), b GEOGRAPHY(Point));
+
+
+statement ok
+INSERT INTO gd_columns SELECT i, CASE WHEN i % 11 = 0 THEN NULL WHEN i % 13 = 0 THEN 'POINT EMPTY' ELSE ST_Point((i * 37) % 360 - 180, (i * 17) % 180 - 90, 4326)::geography END, CASE WHEN i % 7 = 0 THEN NULL WHEN i % 5 = 0 THEN ST_Point((i * 37) % 360 - 180 + 0.001, (i * 17) % 180 - 90, 4326)::geography ELSE ST_Point((i * 53) % 360 - 180, (i * 29) % 180 - 90, 4326)::geography END FROM generate_series(1, 5000) AS t(i);
+
+
+query
+SELECT count(d) AS distances, count(s) AS on_a_sphere, count(f) AS from_one, round(sum(d)::numeric, 3) AS sum, round(sum(s)::numeric, 3) AS sum_on_a_sphere, round(sum(f)::numeric, 3) AS sum_from_one, round(max(d)::numeric, 3) AS farthest FROM (SELECT ST_Distance(a, b) AS d, ST_Distance(a, b, false) AS s, ST_Distance(a, 'POINT(13.4 52.52)'::geography) AS f FROM gd_columns) AS measured;
+----
+distances	on_a_sphere	from_one	sum	sum_on_a_sphere	sum_from_one	farthest
+3596	3596	4196	27793693774.971	27799021183.428	42144311747.420	18609404.638
+
+
+# The other way around it is the same distance, which it isn't always in PostGIS.
+skipif postgres
+query
+SELECT count(*) AS other_way_around FROM gd_columns WHERE ST_Distance(a, b) <> ST_Distance(b, a) OR ST_Distance(a, b, false) <> ST_Distance(b, a, false);
+----
+other_way_around
+0
+
+
+query
+SELECT id, round(ST_Distance(a, b)::numeric, 6) AS spheroid, round(ST_Distance(a, b, false)::numeric, 6) AS sphere, round(ST_DistanceSpheroid(a::geometry, b::geometry)::numeric, 6) AS of_geometries, round(ST_DistanceSphere(a::geometry, b::geometry)::numeric, 6) AS of_geometries_on_a_sphere FROM gd_columns WHERE id IN (1, 2, 5, 7, 10, 11, 90, 180, 1080, 2520) ORDER BY id;
+----
+id	spheroid	sphere	of_geometries	of_geometries_on_a_sphere
+1	1497947.410329	1493288.123865	1497947.410329	1493288.123865
+2	3639442.105405	3636366.049031	3639442.105405	3636366.049031
+5	110.898706	110.771949	110.898706	110.771949
+7	NULL	NULL	NULL	NULL
+10	19.393486	19.308823	19.393486	19.308823
+11	NULL	NULL	NULL	NULL
+90	111.319491	111.195080	111.319491	111.195080
+180	0.000000	0.000000	0.000000	0.000000
+1080	0.000000	0.000000	0.000000	0.000000
+2520	NULL	NULL	NULL	NULL
+
+
+statement ok
+DROP TABLE gd_columns;

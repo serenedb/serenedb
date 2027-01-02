@@ -16,14 +16,25 @@ SELECT hex(ST_AsMVT(hook, 'mid', 256) FILTER (WHERE tick IN (0, 65536, 131072)))
 FROM pings;
 ----
 missed	landed
-1A2578020A036D6964120718012203090204120718012203090204120718012203090204288002	1A1378020A036D6964120718012203090204288002
+1A250A036D69641207180122030902041207180122030902041207180122030902042880027802	1A130A036D69641207180122030902042880027802
 
-foreach id_type TINYINT SMALLINT
+query
+SELECT hex(ST_AsMVT(struct_pack(g := ST_Point(1, 2), id := 1::TINYINT), 'mid', 256, 'g', 'id')) AS tiny,
+       hex(ST_AsMVT(struct_pack(g := ST_Point(1, 2), id := 1::SMALLINT), 'mid', 256, 'g', 'id')) AS small;
+----
+tiny	small
+1A150A036D696412090801180122030902042880027802	1A150A036D696412090801180122030902042880027802
+
+query
+SELECT hex(ST_AsMVT(struct_pack(g := ST_Point(1, 2), id := 1::UTINYINT), 'mid', 256, 'g', 'id')) AS unsigned_tiny,
+       hex(ST_AsMVT(struct_pack(g := ST_Point(1, 2), id := 1::UBIGINT), 'mid', 256, 'g', 'id')) AS unsigned_big,
+       hex(ST_AsMVT(struct_pack(g := ST_Point(1, 2), id := 1::HUGEINT), 'mid', 256, 'g', 'id')) AS huge;
+----
+unsigned_tiny	unsigned_big	huge
+1A150A036D696412090801180122030902042880027802	1A150A036D696412090801180122030902042880027802	1A150A036D696412090801180122030902042880027802
+
 
 statement error
-SELECT ST_AsMVT(struct_pack(g := ST_Point(1, 2), id := 1::${id_type}), 'mid', 256, 'g', 'id');
+SELECT ST_AsMVT(struct_pack(g := ST_Point(1, 2), id := 1::DOUBLE), 'mid', 256, 'g', 'id');
 ----
-db error: ERROR: ST_AsMVT: feature id column must be of type INTEGER or BIGINT
-
-
-endloop
+db error: ERROR: the rows of ST_AsMVT have no integer column "id"

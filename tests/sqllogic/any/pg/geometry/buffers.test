@@ -1,0 +1,350 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+query
+SELECT ST_AsText(ST_Buffer('POINT(0 0)'::geometry, 1, 1)) AS diamond, ST_AsText(ST_Buffer('POINT(0 0)'::geometry, 1, 2)) AS two_segments, ST_NPoints(ST_Buffer('POINT(0 0)'::geometry, 1)) AS by_default, ST_AsText(ST_Buffer('POINT(0 0)'::geometry, 1, 'endcap=square')) AS square,
+       ST_AsText(ST_Buffer('POINT(0 0)'::geometry, 0)) AS nothing, ST_AsText(ST_Buffer('POINT(0 0)'::geometry, -1)) AS negative, ST_AsText(ST_Buffer('POINT EMPTY'::geometry, 1)) AS of_nothing;
+----
+diamond	two_segments	by_default	square	nothing	negative	of_nothing
+POLYGON((1 0,0 -1,-1 0,0 1,1 0))	POLYGON((1 0,0.707106781186548 -0.707106781186548,0 -1,-0.707106781186548 -0.707106781186548,-1 0,-0.707106781186548 0.707106781186548,0 1,0.707106781186547 0.707106781186548,1 0))	33	POLYGON((1 1,1 -1,-1 -1,-1 1,1 1))	POLYGON EMPTY	POLYGON EMPTY	POLYGON EMPTY
+
+
+query
+SELECT ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0)'::geometry, 1, 'quad_segs=1')) AS round, ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0)'::geometry, 1, 'endcap=flat')) AS flat, ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0)'::geometry, 1, 'endcap=square')) AS square, ST_AsText(ST_Buffer('LINESTRING(1 1, 1 1)'::geometry, 1, 1)) AS a_point;
+----
+round	flat	square	a_point
+POLYGON((10 1,11 0,10 -1,0 -1,-1 0,0 1,10 1))	POLYGON((10 1,10 -1,0 -1,0 1,10 1))	POLYGON((10 1,11 1,11 -1,0 -1,-1 -1,-1 1,10 1))	POLYGON((2 1,1 0,0 1,1 2,2 1))
+
+
+query
+SELECT ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0, 10 10)'::geometry, 1, 'endcap=flat join=mitre')) AS mitre, ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0, 10 10)'::geometry, 1, 'endcap=flat join=bevel')) AS bevel, ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0, 10 10)'::geometry, 1, 'endcap=flat join=round quad_segs=2')) AS round,
+       ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0, 0 5)'::geometry, 1, 'endcap=flat join=mitre mitre_limit=1.5'), 6) AS limited;
+----
+mitre	bevel	round	limited
+POLYGON((9 1,9 10,11 10,11 -1,0 -1,0 1,9 1))	POLYGON((9 1,9 10,11 10,11 0,10 -1,0 -1,0 1,9 1))	POLYGON((9 1,9 10,11 10,11 0,10.707106781186548 -0.707106781186548,10 -1,0 -1,0 1,9 1))	POLYGON((5.763932 1,-0.447214 4.105573,0.447214 5.894427,11.614586 0.310741,11.305161 -1,0 -1,0 1,5.763932 1))
+
+
+query
+SELECT ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0)'::geometry, 1, 'side=left')) AS on_the_left, ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0)'::geometry, 1, 'side=right')) AS on_the_right, ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0)'::geometry, -1, 'side=left')) AS negative_left;
+----
+on_the_left	on_the_right	negative_left
+POLYGON((10 0,0 0,0 1,10 1,10 0))	POLYGON((0 0,10 0,10 -1,0 -1,0 0))	POLYGON((0 0,10 0,10 -1,0 -1,0 0))
+
+
+query
+SELECT ST_AsText(ST_Buffer('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::geometry, 1, 'join=mitre')) AS grown, ST_AsText(ST_Buffer('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::geometry, -1)) AS shrunk, ST_AsText(ST_Buffer('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::geometry, -6)) AS gone,
+       ST_AsText(ST_Buffer('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (3 3, 7 3, 7 7, 3 7, 3 3))'::geometry, 1, 'join=mitre')) AS smaller_hole, ST_AsText(ST_Buffer('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (3 3, 7 3, 7 7, 3 7, 3 3))'::geometry, 2.5, 'join=mitre')) AS no_hole,
+       ST_AsText(ST_Buffer('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::geometry, 0)) AS bow_tie;
+----
+grown	shrunk	gone	smaller_hole	no_hole	bow_tie
+POLYGON((-1 -1,-1 11,11 11,11 -1,-1 -1))	POLYGON((1 1,1 9,9 9,9 1,1 1))	POLYGON EMPTY	POLYGON((-1 -1,-1 11,11 11,11 -1,-1 -1),(4 4,6 4,6 6,4 6,4 4))	POLYGON((-2.5 -2.5,-2.5 12.5,12.5 12.5,12.5 -2.5,-2.5 -2.5))	POLYGON((2 2,4 4,4 0,2 2))
+
+
+query
+SELECT ST_AsText(ST_Buffer('MULTIPOINT(0 0, 10 0)'::geometry, 1, 1)) AS apart, ST_AsText(ST_Normalize(ST_Buffer('MULTIPOINT(0 0, 1 0)'::geometry, 1, 1))) AS together, ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0, 10 10, 0 10, 0 0)'::geometry, 1, 'join=mitre')) AS ring, ST_AsEWKT(ST_Buffer('SRID=3857;POINT Z (0 0 5)'::geometry, 1, 1)) AS no_height;
+----
+apart	together	ring	no_height
+MULTIPOLYGON(((11 0,10 -1,9 0,10 1,11 0)),((1 0,0 -1,-1 0,0 1,1 0)))	POLYGON((-1 0,0 1,0.5 0.5,1 1,2 0,1 -1,0.5 -0.5,0 -1,-1 0))	POLYGON((-1 -1,-1 11,11 11,11 -1,-1 -1),(1 1,9 1,9 9,1 9,1 1))	SRID=3857;POLYGON((1 0,0 -1,-1 0,0 1,1 0))
+
+
+query
+SELECT ST_AsText(ST_Buffer('GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(5 0, 6 0))'::geometry, 1, 1)) AS collection;
+----
+collection
+MULTIPOLYGON(((6 1,7 0,6 -1,5 -1,4 0,5 1,6 1)),((1 0,0 -1,-1 0,0 1,1 0)))
+
+
+# PostGIS drops all but one point of a collected MULTIPOINT.
+onlyif postgres
+query
+SELECT ST_NumGeometries(ST_Buffer('GEOMETRYCOLLECTION(MULTIPOINT(0 0, 10 0))'::geometry, 1)) AS parts;
+----
+parts
+1
+
+
+skipif postgres
+query
+SELECT ST_NumGeometries(ST_Buffer('GEOMETRYCOLLECTION(MULTIPOINT(0 0, 10 0))'::geometry, 1)) AS parts;
+----
+parts
+2
+
+
+# Many circles on top of each other become one.
+query
+SELECT ST_NumGeometries(one) AS parts, round(ST_Area(one)::numeric, 4) AS area FROM (SELECT ST_Buffer(ST_Collect(ST_MakePoint(n / 100.0, 0)), 5) AS one FROM generate_series(1, 100) n) t;
+----
+parts	area
+1	87.9356
+
+
+# A closed line that crosses itself has room around all of it: a circle of that radius alone is larger than what PostGIS answers.
+onlyif postgres
+query
+SELECT radius, round(ST_Area(ST_Buffer('LINESTRING(2 5, 8 3, 10 7, 6 0, 4 6, 2 5)'::geometry, radius))::numeric, 3) AS area, round(ST_Area(ST_Buffer('POINT(6 0)'::geometry, radius))::numeric, 3) AS of_one_corner, ST_NumInteriorRings(ST_Buffer('LINESTRING(2 5, 8 3, 10 7, 6 0, 4 6, 2 5)'::geometry, radius)) AS holes FROM (VALUES (0.1), (10), (30)) r(radius) ORDER BY radius;
+----
+radius	area	of_one_corner	holes
+0.1	5.020	0.031	3
+10	233.414	312.145	0
+30	936.183	2809.301	0
+
+
+skipif postgres
+query
+SELECT radius, round(ST_Area(ST_Buffer('LINESTRING(2 5, 8 3, 10 7, 6 0, 4 6, 2 5)'::geometry, radius))::numeric, 3) AS area, round(ST_Area(ST_Buffer('POINT(6 0)'::geometry, radius))::numeric, 3) AS of_one_corner, ST_NumInteriorRings(ST_Buffer('LINESTRING(2 5, 8 3, 10 7, 6 0, 4 6, 2 5)'::geometry, radius)) AS holes FROM (VALUES (0.1), (10), (30)) r(radius) ORDER BY radius;
+----
+radius	area	of_one_corner	holes
+0.1	5.020	0.031	3
+10.0	564.506	312.145	0
+30.0	3518.424	2809.301	0
+
+
+query
+SELECT ST_AsText(ST_Normalize(ST_Buffer('LINESTRING(0 0, 4 4, 4 0, 0 4, 0 0)'::geometry, 1, 'join=mitre')), 3) AS bow_tie_line, ST_AsText(ST_Buffer('LINESTRING(0 0, 4 0, 4 4, 0 0)'::geometry, 0.5, 'join=mitre'), 3) AS triangle;
+----
+bow_tie_line	triangle
+POLYGON((-1 -2.414,-1 6.414,2 3.414,5 6.414,5 -2.414,2 0.586,-1 -2.414))	POLYGON((-1.207 -0.5,4.5 5.207,4.5 -0.5,-1.207 -0.5),(1.207 0.5,3.5 0.5,3.5 2.793,1.207 0.5))
+
+
+query
+SELECT ST_AsText(ST_OffsetCurve('LINESTRING(0 0, 10 0, 10 10)'::geometry, 1)) AS on_the_left, ST_AsText(ST_OffsetCurve('LINESTRING(0 0, 10 0, 10 10)'::geometry, -1, 'join=mitre')) AS mitre, ST_AsText(ST_OffsetCurve('LINESTRING(0 0, 10 0, 10 10)'::geometry, -1, 'join=bevel')) AS bevel, ST_AsText(ST_OffsetCurve('LINESTRING(0 0, 10 0)'::geometry, 0)) AS same,
+       ST_AsText(ST_OffsetCurve('MULTILINESTRING((0 0, 10 0), (0 5, 10 5))'::geometry, 1)) AS lines, ST_AsText(ST_OffsetCurve('LINESTRING(0 0, 10 0, 10 1, 0 1)'::geometry, 2)) AS no_room, ST_AsText(ST_OffsetCurve('LINESTRING(0 0, 10 0, 10 10, 0 10, 0 0)'::geometry, 1)) AS ring, ST_AsText(ST_OffsetCurve('LINESTRING EMPTY'::geometry, 1)) AS nothing;
+----
+on_the_left	mitre	bevel	same	lines	no_room	ring	nothing
+LINESTRING(0 1,9 1,9 10)	LINESTRING(0 -1,11 -1,11 10)	LINESTRING(0 -1,10 -1,11 0,11 10)	LINESTRING(0 0,10 0)	MULTILINESTRING((0 1,10 1),(0 6,10 6))	LINESTRING EMPTY	LINESTRING(1 1,9 1,9 9,1 9,1 1)	LINESTRING EMPTY
+
+
+onlyif postgres
+statement error
+SELECT ST_OffsetCurve('POINT(0 0)'::geometry, 1);
+----
+db error: ERROR: lwgeom_offsetcurve: input is not linear (type Point)
+
+
+
+skipif postgres
+statement error
+SELECT ST_OffsetCurve('POINT(0 0)'::geometry, 1);
+----
+db error: ERROR: ST_OffsetCurve takes only lines
+
+
+
+onlyif postgres
+statement error
+SELECT ST_OffsetCurve('LINESTRING(0 0, 1 0)'::geometry, 1, 'endcap=flat');
+----
+db error: ERROR: Invalid buffer parameter: endcap (accept: 'join', 'mitre_limit', 'miter_limit and 'quad_segs')
+
+
+
+skipif postgres
+statement error
+SELECT ST_OffsetCurve('LINESTRING(0 0, 1 0)'::geometry, 1, 'endcap=flat');
+----
+db error: ERROR: ST_OffsetCurve has no option "endcap"
+HINT: Its options are quad_segs, join and mitre_limit.
+
+
+
+onlyif postgres
+statement error
+SELECT ST_Buffer('POINT(0 0)'::geometry, 1, 'style=1');
+----
+db error: ERROR: Invalid buffer parameter: style (accept: 'endcap', 'join', 'mitre_limit', 'miter_limit', 'quad_segs' and 'side')
+
+
+
+skipif postgres
+statement error
+SELECT ST_Buffer('POINT(0 0)'::geometry, 1, 'style=1');
+----
+db error: ERROR: ST_Buffer has no option "style"
+HINT: Its options are quad_segs, join, mitre_limit, endcap and side.
+
+
+
+onlyif postgres
+statement error
+SELECT ST_Buffer('POINT(0 0)'::geometry, 1, 'endcap=other');
+----
+db error: ERROR: Invalid buffer end cap style: other (accept: 'round', 'flat', 'butt' or 'square')
+
+
+
+skipif postgres
+statement error
+SELECT ST_Buffer('POINT(0 0)'::geometry, 1, 'endcap=other');
+----
+db error: ERROR: ST_Buffer: endcap is round, flat or square, not "other"
+
+
+
+onlyif postgres
+statement error
+SELECT ST_Buffer('POINT(0 0)'::geometry, 1, 'quad_segs');
+----
+db error: ERROR: Missing value for buffer parameter quad_segs
+
+
+
+skipif postgres
+statement error
+SELECT ST_Buffer('POINT(0 0)'::geometry, 1, 'quad_segs');
+----
+db error: ERROR: ST_Buffer takes options as name=value, not "quad_segs"
+
+
+
+onlyif postgres
+statement error
+SELECT ST_Buffer('POINT(0 0)'::geometry, 'NaN'::float8, 1);
+----
+db error: ERROR: GEOSBuffer: IllegalArgumentException: BufferOp::getResultGeometry distance must be a finite value
+
+
+
+skipif postgres
+statement error
+SELECT ST_Buffer('POINT(0 0)'::geometry, 'NaN'::float8, 1);
+----
+db error: ERROR: ST_Buffer takes a finite distance
+
+
+
+# Polygons without an inside.
+query
+SELECT ST_AsText(ST_Buffer(g, -1)) AS inside, ST_AsText(ST_Buffer(g, 0)) AS cleaned, ST_NPoints(ST_Buffer(g, 1)) AS vertices, round(ST_Area(ST_Buffer(g, 1))::numeric, 4) AS area FROM (VALUES ('POLYGON((0 0, 1 0, 1 0, 0 0))'::geometry), ('POLYGON((0 0, 0 0, 0 0, 0 0))')) t(g) ORDER BY area;
+----
+inside	cleaned	vertices	area
+POLYGON EMPTY	POLYGON EMPTY	33	3.1214
+POLYGON EMPTY	POLYGON EMPTY	35	5.1214
+
+
+# A distance far below the spacing of the coordinates.
+query
+SELECT ST_AsText(ST_Buffer('POINT(1e10 1e10)'::geometry, 1e-10)) AS of_a_point, ST_AsText(ST_Buffer('LINESTRING(1e10 1e10, 1e10 1.0000001e10)'::geometry, 1e-10)) AS of_a_line;
+----
+of_a_point	of_a_line
+POLYGON EMPTY	POLYGON EMPTY
+
+
+query
+SELECT ST_AsText(ST_Buffer('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (2 2, 2 3, 2 2, 2 2))'::geometry, 1, 1), 3) AS flat_hole, ST_AsText(ST_Buffer('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (2 2, 2 3, 3 3, 2 2))'::geometry, 1, 1), 3) AS small_hole, ST_AsText(ST_Buffer('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (2 2, 2 8, 8 8, 8 2, 2 2))'::geometry, 0), 3) AS as_it_is;
+----
+flat_hole	small_hole	as_it_is
+POLYGON((-1 0,-1 10,0 11,10 11,11 10,11 0,10 -1,0 -1,-1 0))	POLYGON((-1 0,-1 10,0 11,10 11,11 10,11 0,10 -1,0 -1,-1 0))	POLYGON((0 0,0 10,10 10,10 0,0 0),(2 2,8 2,8 8,2 8,2 2))
+
+
+# Points have no end to cut off flat.
+query
+SELECT ST_AsText(ST_Buffer('POINT(1 1)'::geometry, 1, 'endcap=flat')) AS of_a_point, ST_AsText(ST_Buffer('MULTIPOINT(1 1, 5 5)'::geometry, 1, 'endcap=flat')) AS of_points, ST_AsText(ST_Buffer('LINESTRING(1 1, 1 1)'::geometry, 1, 'endcap=flat')) AS of_no_line, ST_AsText(ST_Buffer('LINESTRING(1 1, 1 1)'::geometry, 1, 'endcap=square')) AS square;
+----
+of_a_point	of_points	of_no_line	square
+POLYGON EMPTY	POLYGON EMPTY	POLYGON EMPTY	POLYGON((2 2,2 0,0 0,0 2,2 2))
+
+
+# Mitres at sharp corners, cut at their limit.
+query
+SELECT ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0, 0 0.5)'::geometry, 1, 'join=mitre mitre_limit=1.0 quad_segs=1'), 4) AS narrow, ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0, 0 1)'::geometry, 1, 'join=mitre mitre_limit=2 quad_segs=1'), 4) AS wide, ST_AsText(ST_Buffer('POLYGON((0 0, 10 0, 0 0.5, 0 0))'::geometry, 1, 'join=mitre mitre_limit=0.5'), 4) AS cut, ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0, 0 1e-9)'::geometry, 1, 'join=mitre mitre_limit=3 quad_segs=1'), 4) AS back, ST_AsText(ST_Buffer('LINESTRING(0 0, 5 0, 10 1e-15)'::geometry, 1, 'join=mitre mitre_limit=3 endcap=flat'), 4) AS straight;
+----
+narrow	wide	cut	back	straight
+POLYGON((-0.7381 0.2619,-0.9988 0.5499,0.0499 1.4988,11.024 0.95,10.9753 -1,0 -1,-1 0,-0.7381 0.2619))	POLYGON((-0.5025 0.4975,-0.995 1.0995,0.0995 1.995,12.0424 0.8007,11.9526 -1,0 -1,-1 0,-0.5025 0.4975))	POLYGON((-1 0,-1 0.5,0.0499 1.4988,10.5245 0.975,10.4752 -1,0 -1,-1 0))	POLYGON((-1 5.5e-10,-1 1.1e-9,1e-10 1,13 1,13 -1,10 -1,0 -1,-1 0,-1 5.5e-10))	POLYGON((5 1,10 1,10 -1,5 -1,0 -1,0 1,5 1))
+
+
+query
+SELECT ST_AsText(ST_OffsetCurve('LINESTRING EMPTY'::geometry, 1)) AS of_no_line, ST_AsText(ST_OffsetCurve('POINT EMPTY'::geometry, 1)) AS of_no_point;
+----
+of_no_line	of_no_point
+LINESTRING EMPTY	POINT EMPTY
+
+
+# The last of several values for an option counts, and round is one that can be asked for.
+query
+SELECT ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0)'::geometry, 1, 'quad_segs=1 endcap=flat endcap=round')) = ST_AsText(ST_Buffer('LINESTRING(0 0, 10 0)'::geometry, 1, 'quad_segs=1')) AS same_as_default, round(ST_Area(ST_Buffer('LINESTRING(0 0, 10 0)'::geometry, 1, 'quad_segs=1 endcap=round'))::numeric, 6) AS round_ends, round(ST_Area(ST_Buffer('LINESTRING(0 0, 10 0)'::geometry, 1, 'quad_segs=1 endcap=flat'))::numeric, 6) AS flat_ends;
+----
+same_as_default	round_ends	flat_ends
+t	22.000000	20.000000
+
+
+# The inner side of a bend is exact, near the radius of the bend too, and for bevels and mitres beyond it.
+query
+SELECT d AS distance, round(ST_Area(ST_Buffer(bend, d))::numeric, 7) AS round, round(ST_Area(ST_Buffer(bend, d, 'join=bevel'))::numeric, 7) AS bevel, CASE WHEN d < 10 THEN round(ST_Area(ST_Buffer(bend, d, 'endcap=flat join=mitre'))::numeric, 7) END AS mitre
+FROM (SELECT ST_MakeLine(ST_Point(10 * cos(k * 0.05), 10 * sin(k * 0.05)) ORDER BY k) AS bend FROM generate_series(0, 60) AS k) AS b, (VALUES (1), (5), (9), (30)) AS t (d) ORDER BY d;
+----
+distance	round	bevel	mitre
+1	63.1142735	63.1142735	59.9937502
+5	377.9818329	377.9818329	299.9687510
+9	792.7061372	792.7061372	539.9437518
+30	4445.4764275	4445.4764275	NULL
+
+
+query
+SELECT d AS distance, join_style, ST_NPoints(ring) AS corners, round(ST_Area(ring)::numeric, 6) AS area
+FROM (SELECT d, join_style, ST_Buffer(ST_ExteriorRing(ST_Buffer('POINT(0 0)'::geometry, 100, 32)), d, join_style) AS ring FROM (VALUES (50), (90), (130), (300)) AS a (d), (VALUES ('join=round'), ('join=bevel'), ('join=mitre')) AS b (join_style)) AS rings ORDER BY 1, 2;
+----
+distance	join_style	corners	area
+50	join=bevel	386	62820.813836
+50	join=mitre	258	62825.545019
+50	join=round	386	62820.813836
+90	join=bevel	386	113070.652002
+90	join=mitre	258	113085.981034
+90	join=round	386	113070.652002
+130	join=bevel	257	166148.116646
+130	join=mitre	129	166180.099440
+130	join=round	257	166148.116646
+300	join=bevel	257	502509.750751
+300	join=mitre	129	502680.073320
+300	join=round	257	502509.750751
+
+
+query
+SELECT d AS distance, round(ST_Area(ST_Buffer(zigzag, d))::numeric, 2) AS area
+FROM (SELECT ST_MakeLine(ST_Point(k * 5, 300 * sin(k / 40.0) + (k * 7919 % 13)) ORDER BY k) AS zigzag FROM generate_series(1, 500) AS k) AS z, (VALUES (5), (20), (50), (200)) AS t (d) ORDER BY d;
+----
+distance	area
+5	39751.30
+20	154250.80
+50	380271.46
+200	1570686.47
+
+
+# The circle around a point is the one around a multipoint of it.
+query
+SELECT d AS distance, style, count(*) AS points, count(*) FILTER (WHERE NOT ST_Equals(ST_Buffer(p, d, style), ST_Buffer(ST_Multi(p), d, style)) OR ST_NPoints(ST_Buffer(p, d, style)) <> ST_NPoints(ST_Buffer(ST_Multi(p), d, style))) AS different,
+       max(ST_NPoints(ST_Buffer(p, d, style))) AS corners, round(max(ST_Area(ST_Buffer(p, d, style)))::numeric, 6) AS area
+FROM (SELECT ST_Point(x * 37.125, y * 21.75) AS p FROM generate_series(-4, 4) AS x, generate_series(-3, 3) AS y) AS points,
+     (VALUES (0.001::float8), (2.5), (1000)) AS a (d), (VALUES ('quad_segs=1'), ('quad_segs=8'), ('quad_segs=37'), ('endcap=square')) AS b (style)
+GROUP BY d, style ORDER BY d, style;
+----
+distance	style	points	different	corners	area
+0.001	endcap=square	63	0	5	0.000004
+0.001	quad_segs=1	63	0	5	0.000002
+0.001	quad_segs=37	63	0	149	0.000003
+0.001	quad_segs=8	63	0	33	0.000003
+2.5	endcap=square	63	0	5	25.000000
+2.5	quad_segs=1	63	0	5	12.500000
+2.5	quad_segs=37	63	0	149	19.629056
+2.5	quad_segs=8	63	0	33	19.509032
+1000	endcap=square	63	0	5	4000000.000000
+1000	quad_segs=1	63	0	5	2000000.000000
+1000	quad_segs=37	63	0	149	3140649.036515
+1000	quad_segs=8	63	0	33	3121445.152258
+
+
+query
+SELECT id, ST_AsText(ST_Buffer(g, d, style), 3) AS circle
+FROM (VALUES (1, 'POINT(1 2)'::geometry, 1, 'quad_segs=1'), (2, 'POINT(1 2)', 2, 'quad_segs=1'), (3, 'POINT(5 5)', 2, 'quad_segs=2'), (4, 'POINT(5 5)', 2, 'endcap=square'), (5, 'POINT(5 5)', 2, 'endcap=flat'), (6, 'POINT EMPTY', 2, 'quad_segs=1'), (7, 'POINT(5 5)', -2, 'quad_segs=1'), (8, 'POINT(1 2)', 1, 'quad_segs=1')) AS t (id, g, d, style) ORDER BY id;
+----
+id	circle
+1	POLYGON((2 2,1 1,0 2,1 3,2 2))
+2	POLYGON((3 2,1 0,-1 2,1 4,3 2))
+3	POLYGON((7 5,6.414 3.586,5 3,3.586 3.586,3 5,3.586 6.414,5 7,6.414 6.414,7 5))
+4	POLYGON((7 7,7 3,3 3,3 7,7 7))
+5	POLYGON EMPTY
+6	POLYGON EMPTY
+7	POLYGON EMPTY
+8	POLYGON((2 2,1 1,0 2,1 3,2 2))

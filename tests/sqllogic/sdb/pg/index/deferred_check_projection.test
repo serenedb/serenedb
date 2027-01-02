@@ -222,9 +222,6 @@ statement ok
 DROP TABLE dcp_nested
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY dcp_shape AS encode_geojson()
-
-statement ok
 CREATE TABLE dcp_geo (id INTEGER PRIMARY KEY, geo JSON)
 
 statement ok
@@ -233,18 +230,18 @@ INSERT INTO dcp_geo
     FROM range(0, 10000) t(g)
 
 statement ok
-CREATE INDEX dcp_geo_idx ON dcp_geo USING inverted (id, geo dcp_shape)
+CREATE INDEX dcp_geo_idx ON dcp_geo USING inverted (id, (geo::geography) geo, (geo::geography) included())
 
 query
 SELECT count(*) FROM dcp_geo_idx
-WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.60105,55.70105],[37.60505,55.70105],[37.60505,55.70505],[37.60105,55.70505],[37.60105,55.70105]]]}')
+WHERE ST_Intersects(geo::geography, '{"type":"Polygon","coordinates":[[[37.60105,55.70105],[37.60505,55.70105],[37.60505,55.70505],[37.60105,55.70505],[37.60105,55.70105]]]}')
 ----
 count
 1600
 
 query
 SELECT count(*) FROM dcp_geo_idx
-WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.60105,55.70105],[37.60505,55.70105],[37.60505,55.70505],[37.60105,55.70505],[37.60105,55.70105]]]}')
+WHERE ST_Intersects(geo::geography, '{"type":"Polygon","coordinates":[[[37.60105,55.70105],[37.60505,55.70105],[37.60505,55.70505],[37.60105,55.70505],[37.60105,55.70105]]]}')
   AND geo::VARCHAR = '{"type":"Point","coordinates":[' || (37.6 + (id % 100) * 0.0001) || ',' || (55.7 + (id // 100) * 0.0001) || ']}'
 ----
 count
@@ -252,19 +249,19 @@ count
 
 query
 EXPLAIN (FORMAT compact) SELECT id, geo FROM dcp_geo_idx
-WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.601,55.701],[37.605,55.701],[37.605,55.705],[37.601,55.705],[37.601,55.701]]]}')
+WHERE ST_Intersects(geo::geography, '{"type":"Polygon","coordinates":[[[37.601,55.701],[37.605,55.701],[37.605,55.705],[37.601,55.705],[37.601,55.701]]]}')
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=2000) Index: dcp_geo_idx; Lookup: search; Projections: id, geo
   Index Filter:
-    Geo {Field: geo(string); Op: Intersects; Shape: S2Polygon; Verify: false}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: st_intersects(CAST(geo AS geography), 'POLYGON((37.601 55.701,37.605 55.701,37.605 55.705,37.601 55.705,37.601 55.701))'::GEOGRAPHY); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Op: Intersects; Shape: S2Polygon; Verify: table filter}
+    Geo {Field: CAST(geo AS geography)(geography); Predicate: st_intersects(CAST(geo AS geography), 'POLYGON((37.601 55.701,37.605 55.701,37.605 55.705,37.601 55.705,37.601 55.701))'::GEOGRAPHY); Verify: table filter}
 
 query
 SELECT count(*), count(*) FILTER (WHERE geo::VARCHAR = '{"type":"Point","coordinates":[' || (37.6 + (id % 100) * 0.0001) || ',' || (55.7 + (id // 100) * 0.0001) || ']}')
 FROM dcp_geo_idx
-WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.60105,55.70105],[37.60505,55.70105],[37.60505,55.70505],[37.60105,55.70505],[37.60105,55.70105]]]}')
+WHERE ST_Intersects(geo::geography, '{"type":"Polygon","coordinates":[[[37.60105,55.70105],[37.60505,55.70105],[37.60505,55.70505],[37.60105,55.70505],[37.60105,55.70105]]]}')
   AND id % 3 <> 0
 ----
 count	count
@@ -272,9 +269,6 @@ count	count
 
 statement ok
 DROP TABLE dcp_geo
-
-statement ok
-DROP TEXT SEARCH DICTIONARY dcp_shape
 
 statement ok
 DROP TABLE dcp_gen

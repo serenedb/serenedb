@@ -57,6 +57,7 @@ bool HasLiteral(const duckdb::LogicalType& type) noexcept {
     case duckdb::LogicalTypeId::UNION:
     case duckdb::LogicalTypeId::VARIANT:
     case duckdb::LogicalTypeId::GEOMETRY:
+    case duckdb::LogicalTypeId::GEOGRAPHY:
     case duckdb::LogicalTypeId::ENUM:
       return false;
     default:

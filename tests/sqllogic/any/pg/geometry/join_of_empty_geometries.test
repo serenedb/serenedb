@@ -112,3 +112,73 @@ FROM jeg_many m JOIN (VALUES ('POINT(200000 200000)'::geometry), (NULL)) AS r(ge
 ----
 pairs
 1
+
+
+# The other side has no rows, or none with a shape.
+statement ok
+CREATE TABLE joe_left AS SELECT i AS id, ST_MakePoint(i, i) AS g FROM generate_series(1, 5000) AS s(i);
+
+
+statement ok
+CREATE TABLE joe_right (id int, g geometry);
+
+
+foreach rows none nulls
+
+
+query
+SELECT count(*) AS rows, count(r.id) AS matches, sum(l.id) AS sum FROM joe_left l LEFT JOIN joe_right r ON ST_Intersects(l.g, r.g);
+----
+rows	matches	sum
+5000	0	12502500
+
+
+query
+SELECT count(*) AS rows, sum(l.id) AS sum FROM joe_left l WHERE NOT EXISTS (SELECT 1 FROM joe_right r WHERE ST_DWithin(l.g, r.g, 5));
+----
+rows	sum
+5000	12502500
+
+
+query
+SELECT count(*) AS rows FROM joe_left l WHERE EXISTS (SELECT 1 FROM joe_right r WHERE ST_Contains(r.g, l.g));
+----
+rows
+0
+
+
+query
+SELECT count(*) AS rows FROM joe_left l JOIN joe_right r ON l.g && r.g;
+----
+rows
+0
+
+
+query
+SELECT l.id, ST_AsText(l.g) AS shape, r.id AS other, r.g IS NULL AS no_shape FROM joe_left l LEFT JOIN joe_right r ON ST_Intersects(l.g, r.g) ORDER BY l.id LIMIT 2;
+----
+id	shape	other	no_shape
+1	POINT(1 1)	NULL	t
+2	POINT(2 2)	NULL	t
+
+
+statement ok
+INSERT INTO joe_right VALUES (1, NULL), (2, 'POINT EMPTY'), (3, NULL);
+
+
+endloop
+
+
+query
+SELECT count(*) AS rows, count(l.id) AS left_rows, count(r.id) AS right_rows FROM joe_left l RIGHT JOIN joe_right r ON ST_Intersects(l.g, r.g);
+----
+rows	left_rows	right_rows
+6	0	6
+
+
+statement ok
+DROP TABLE joe_left;
+
+
+statement ok
+DROP TABLE joe_right;

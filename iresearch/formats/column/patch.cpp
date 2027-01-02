@@ -229,6 +229,7 @@ struct DerivedRows {
 void ApplyRange(const ColumnPatch& patch, const ScanColumn& column,
                 uint64_t first, uint64_t count, duckdb::Vector& out,
                 duckdb::idx_t at) {
+  out.Flatten();
   if (column.Derived()) {
     DerivedRows derived{.column = column, .out = out};
     patch.ForEach(first, first + count,
@@ -778,6 +779,21 @@ PatchedColumnReader::PatchedColumnReader(
   _array_size = base.ArraySize();
   _cache_id = base.CacheId();
   _in_memory = base.InMemory();
+  _frame_point_reads = base.PointReadsDecodeFrames();
+  if (!_blocks.empty()) {
+    return;
+  }
+  SDB_ASSERT(ColumnPatch::Patchable(_type) && !_validity_view);
+  base.VisitSubColumns(
+    [&](const SubColumn& sub) { _row_group_columns.push_back(sub); });
+  const bool covered = _patch->Count() == _row_count;
+  base.ForEachZone(0, _row_count, [&](const auto& zone) {
+    SDB_ASSERT(zone.index == _zone_stats.size());
+    auto& stats = _zone_stats.emplace_back(
+      covered ? duckdb::BaseStatistics::CreateEmpty(_type)
+              : zone.statistics->Copy());
+    _patch->MergeStats(zone.begin, zone.end, stats);
+  });
 }
 
 duckdb::idx_t PatchedColumnReader::Scan(ScanState& s, duckdb::Vector& result,
@@ -816,6 +832,7 @@ void PatchedColumnReader::ApplySelected(const ScanColumn& column,
                                         const duckdb::SelectionVector& sel,
                                         duckdb::idx_t hits, duckdb::Vector& out,
                                         duckdb::idx_t at) const {
+  out.Flatten();
   DerivedRows derived{.column = column, .out = out};
   duckdb::idx_t i = 0;
   ForEachRun(*_patch, anchor + sel.get_index(0),

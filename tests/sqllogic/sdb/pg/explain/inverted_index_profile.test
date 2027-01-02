@@ -64,7 +64,7 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 1 of 1
           Term {Field: body(string); Value: york; Posting Lists: 1; Estimated Matches: 5,429; Postings: 5,429}
         Index Filter Execute: Rows: 5,429
-          count::TermCount {Plans: 1; Calls: 3; Rows: 5,429}
+          count::TermCount {Plans: 1; Calls: 2; Rows: 5,429}
 
 
 query
@@ -297,7 +297,7 @@ RESULT_COLLECTOR (rows=0)
             Terms {Field: body(string); Values: 'city'}
             Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 2,316; Postings: 8,572}
         Index Filter Execute: Rows: 1,429
-          count::BooleanWindow {Plans: 1; Calls: 3; Rows: 1,429}
+          count::BooleanWindow {Plans: 1; Calls: 2; Rows: 1,429}
             fill::Impl<fill::WalkDocs> {Filter: Phrase; Plans: 1; Calls: 3; Rows: 3,143}
 
 
@@ -419,7 +419,7 @@ ORDER BY t.id;
 ----
 detail	lines
 Index Filter Prepare	{"Segments: 1 of 1",Term,"  Field: body(string)","  Value: york","  Posting Lists: 1","  Estimated Matches: 5,429","  Postings: 5,429"}
-Index Filter Execute	{"Rows: 5,429",count::TermCount,"  Plans: 1","  Calls: 3","  Rows: 5,429"}
+Index Filter Execute	{"Rows: 5,429",count::TermCount,"  Plans: 1","  Calls: 2","  Rows: 5,429"}
 
 
 statement ok

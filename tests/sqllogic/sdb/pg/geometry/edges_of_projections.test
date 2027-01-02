@@ -1,0 +1,158 @@
+# Positions in the gaps of an interrupted map and beyond the edges of others are no places. PostGIS has infinity, NaN
+# or a place that belongs to another position for them.
+query
+SELECT definition, TRY(ST_AsText(ST_Transform(ST_Point(x, y), definition, 'EPSG:4326'), 3)) AS outside, TRY(ST_AsText(ST_Transform(ST_Point(near_x, near_y), definition, 'EPSG:4326'), 3)) AS inside FROM (VALUES
+  (1, '+proj=igh +R=6371000', -4500000, 7500000, -10000000, 7500000),
+  (2, '+proj=igh_o +R=6371000', 6671695.6, 3000000, 5000000, 3000000),
+  (3, '+proj=moll +R=6371000', 19000000, 0, 17000000, 0),
+  (4, '+proj=hammer +R=6371000', 0, 10000000, 0, 8000000),
+  (5, '+proj=sinu +R=6371000', 0, 11000000, 0, 9000000),
+  (6, '+proj=cea +lat_ts=30 +datum=WGS84', 0, 9000000, 0, 7000000),
+  (7, '+proj=laea +lat_0=90 +lon_0=0 +datum=WGS84', 13000000, 0, 12000000, 0),
+  (8, '+proj=aea +lat_1=29.5 +lat_2=45.5 +lat_0=23 +lon_0=-96 +R=6371000', 0, 30000000, 0, 4000000)) v(n, definition, x, y, near_x, near_y) ORDER BY n;
+----
+definition	outside	inside
++proj=igh +R=6371000	NULL	POINT(-77.34 70.854)
++proj=igh_o +R=6371000	NULL	POINT(51.679 26.98)
++proj=moll +R=6371000	NULL	POINT(169.812 0)
++proj=hammer +R=6371000	NULL	POINT(0 77.783)
++proj=sinu +R=6371000	NULL	POINT(0 80.939)
++proj=cea +lat_ts=30 +datum=WGS84	NULL	POINT(0 72.511)
++proj=laea +lat_0=90 +lon_0=0 +datum=WGS84	NULL	POINT(90 -50.826)
++proj=aea +lat_1=29.5 +lat_2=45.5 +lat_0=23 +lon_0=-96 +R=6371000	NULL	POINT(-96 59.421)
+
+
+# The outer corners of Peirce's map show the south of the globe, and the way back from there leads to the same position.
+query
+SELECT y, ST_AsText(place, 3) AS place, ST_AsText(ST_SnapToGrid(ST_Transform(place, 'EPSG:4326', '+proj=peirce_q +shape=diamond +R=6371000'), 0.001), 3) AS there FROM (SELECT y, ST_Transform(ST_Point(0, y), '+proj=peirce_q +shape=diamond +R=6371000', 'EPSG:4326') AS place FROM (VALUES (10000000), (15000000), (20000000), (-20000000)) v(y)) s ORDER BY y;
+----
+y	place	there
+-20000000	POINT(0 -58.222)	POINT(0 -20000000)
+10000000	POINT(180 11.602)	POINT(0 10000000)
+15000000	POINT(180 -20.686)	POINT(0 15000000)
+20000000	POINT(180 -58.222)	POINT(0 20000000)
+
+
+# Places close to the centre of the Earth lie below the nearer pole.
+query
+SELECT ST_AsText(place, 0) AS place, ST_AsText(ST_Transform(place, 'EPSG:4978', 'EPSG:4979'), 3) AS lies, ST_AsText(ST_Transform('POINT Z (0 0 -6378137)'::geometry, 'EPSG:4979', 'EPSG:4978'), 3) AS below_the_equator FROM (VALUES ('POINT Z (0 0 0)'::geometry), ('POINT Z (1000 0 0)'), ('POINT Z (1000 0 -1)'), ('POINT Z (0 40000 2)')) v(place) ORDER BY 1;
+----
+place	lies	below_the_equator
+POINT Z (0 0 0)	POINT Z (0 90 -6356752.314)	POINT Z (0 0 0)
+POINT Z (0 40000 2)	POINT Z (90 90 -6356750.314)	POINT Z (0 0 0)
+POINT Z (1000 0 -1)	POINT Z (0 -90 -6356751.314)	POINT Z (0 0 0)
+POINT Z (1000 0 0)	POINT Z (0 90 -6356752.314)	POINT Z (0 0 0)
+
+
+# Positions beyond the edge of a map are refused, also where a formula would go on. PostGIS gives some place for most
+# of them.
+query
+SELECT map, TRY(ST_Transform(ST_Point(x, y), '+proj=' || map || ' +R=6371000', 'EPSG:4326')) IS NULL AS refused FROM (VALUES
+  ('eqc', 0, 1.1e7), ('gall', 0, 1e8), ('mill', 0, 2e7), ('comill', 0, 2e7), ('patterson', 0, 2e7), ('eqdc +lat_1=40', 0, -3e7), ('aeqd +lat_0=90', 3e7, 0), ('aeqd +lat_0=40', 1e9, 0),
+  ('lcca +lat_0=40', 0, 3e7), ('lcc +lat_1=40', -17348532, 21685665), ('eck1', 0, 2e7), ('eck2', 19000000, 6000000), ('eck3', 19000000, 6000000), ('eck5', 19000000, 6000000), ('eck6', 19000000, 6000000), ('sinu', 19000000, 6000000), ('eqearth', 19000000, 6000000), ('eqearth', 0, 2e7), ('wink1', 0, 2e7), ('natearth', 0, 2e7), ('natearth2', 19000000, 6000000),
+  ('times', 0, 2e7), ('crast', 19000000, 6000000), ('qua_aut', 19000000, 6000000), ('mbtfpq', 19000000, 6000000), ('aitoff', 19000000, 6000000), ('vandg', 19000000, 19000000), ('moll', 19000000, 6000000), ('robin', 19000000, 6000000), ('tpeqd +lat_1=60 +lat_2=65 +lon_2=20', 3e7, 0), ('peirce_q +shape=square', 2e7, 2e7), ('peirce_q +shape=diamond', 2e7, 2e7), ('tmerc', 0, 3e7), ('laea +lat_0=50', 2e7, 0), ('ortho +lat_0=50', 7e6, 0)) v(map, x, y) ORDER BY map, x, y;
+----
+map	refused
+aeqd +lat_0=40	t
+aeqd +lat_0=90	t
+aitoff	t
+comill	t
+crast	t
+eck1	t
+eck2	t
+eck3	t
+eck5	t
+eck6	t
+eqc	t
+eqdc +lat_1=40	t
+eqearth	t
+eqearth	t
+gall	t
+laea +lat_0=50	t
+lcc +lat_1=40	t
+lcca +lat_0=40	t
+mbtfpq	t
+mill	t
+moll	t
+natearth	t
+natearth2	t
+ortho +lat_0=50	t
+patterson	t
+peirce_q +shape=diamond	t
+peirce_q +shape=square	t
+qua_aut	t
+robin	t
+sinu	t
+times	t
+tmerc	t
+tpeqd +lat_1=60 +lat_2=65 +lon_2=20	t
+vandg	t
+wink1	t
+
+
+# Near the centre of Van der Grinten's map a degree is as long as on the globe. PostGIS has a y of 2,800 km for the
+# second place and refuses the third one.
+query
+SELECT x, y, ST_AsText(ST_Transform(ST_Point(x, y), 'EPSG:4326', '+proj=vandg +R=6371000'), 3) AS moved, round((6371000 * radians(x))::numeric, 3) AS from_centre, round((6371000 * radians(y))::numeric, 3) AS from_equator FROM (VALUES (0.0, 0.001), (0.00001, 0.001), (0.01, 0.001), (0.01, 0.02)) v(x, y) ORDER BY x, y;
+----
+x	y	moved	from_centre	from_equator
+0.00000	0.001	POINT(0 111.195)	0.000	111.195
+0.00001	0.001	POINT(1.112 111.195)	1.112	111.195
+0.01000	0.001	POINT(1111.949 111.195)	1111.949	111.195
+0.01000	0.020	POINT(1111.949 2223.899)	1111.949	2223.899
+
+
+# Winkel's second map close to the pole: the values were calculated with 60 digits. PostGIS is up to 173 m too far north.
+query
+SELECT x, y, ST_AsText(ST_Transform(ST_Point(x, y), 'EPSG:4326', '+proj=wink2 +lat_1=50 +R=6371000'), 3) AS moved FROM (VALUES (10, 60), (180, 89.96), (90, 89.9999)) v(x, y) ORDER BY y;
+----
+x	y	moved
+10	60.0000	POINT(717157.267 7150653.731)
+180	89.9600	POINT(6515903.146 10005146.661)
+90	89.9999	POINT(3217128.533 10007537.78)
+
+
+# Every place leads to the polyconic map and back, up to 180 degrees from its middle. PostGIS finds other places or none
+# beyond 90 degrees.
+query
+SELECT count(*) AS places, max(round(abs(ST_X(back) - x)::numeric, 9)) AS most_x, max(round(abs(ST_Y(back) - y)::numeric, 9)) AS most_y FROM (SELECT x, y, ST_Transform(ST_Transform(ST_Point(x, y), 'EPSG:4326', definition), definition, 'EPSG:4326') AS back FROM generate_series(-179, 179, 7) AS a(x), generate_series(-89, 89, 2) AS b(y), (VALUES ('+proj=poly +datum=WGS84'), ('+proj=poly +R=6371000')) AS d(definition)) AS t;
+----
+places	most_x	most_y
+9360	0.000000000	0.000000000
+
+
+# Positions above the poles, where PostGIS has a place that belongs to another position.
+query
+SELECT definition, TRY(ST_AsText(ST_Transform(ST_Point(0, y), definition, 'EPSG:4326'), 3)) AS outside FROM (VALUES
+  (1, '+proj=eck2 +R=6371000', 38000000),
+  (2, '+proj=wintri +R=6371000', 20000000),
+  (3, '+proj=mbtfpq +R=6371000', 11500000),
+  (4, '+proj=poly +R=6371000', 15000000)) v(n, definition, y) ORDER BY n;
+----
+definition	outside
++proj=eck2 +R=6371000	NULL
++proj=wintri +R=6371000	NULL
++proj=mbtfpq +R=6371000	NULL
++proj=poly +R=6371000	NULL
+
+
+# The lobes of Goode's maps go on beyond their edge where Greenland, Siberia and the south of the oceans would be cut:
+# at 20 degrees west 70 degrees north is on the American lobe as well, 55 degrees north isn't.
+query
+SELECT definition, x, y, TRY(ST_AsText(ST_Transform(ST_Point(x, y), definition, 'EPSG:4326'), 3)) AS place FROM (VALUES
+  (1, '+proj=igh +R=6371000', -7058515.845, 7429358.868),
+  (2, '+proj=igh +R=6371000', -5463887.953, 6043022.248),
+  (3, '+proj=igh +R=6371000', -471317.969, 7429358.868),
+  (4, '+proj=igh +R=6371000', -978940.072, 7429358.868),
+  (5, '+proj=igh +R=6371000', -314211.979, -7429358.868),
+  (6, '+proj=igh_o +R=6371000', 7082685.042, -6532652.773),
+  (7, '+proj=igh_o +R=6371000', 7730523.243, -6532652.773)) v(n, definition, x, y) ORDER BY n;
+----
+definition	x	y	place
++proj=igh +R=6371000	-7058515.845	7429358.868	POINT(-20 70)
++proj=igh +R=6371000	-5463887.953	6043022.248	NULL
++proj=igh +R=6371000	-471317.969	7429358.868	POINT(-45 70)
++proj=igh +R=6371000	-978940.072	7429358.868	NULL
++proj=igh +R=6371000	-314211.979	-7429358.868	NULL
++proj=igh_o +R=6371000	7082685.042	-6532652.773	POINT(95 -60)
++proj=igh_o +R=6371000	7730523.243	-6532652.773	NULL

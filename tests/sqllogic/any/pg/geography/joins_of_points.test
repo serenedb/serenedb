@@ -1,0 +1,97 @@
+# Joins of geographies where one side or both have only points, and the nearest
+# rows when some of them are empty.
+
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE TABLE jop_towns AS SELECT i AS id, ST_Point(i % 100, i / 100)::geography AS g FROM generate_series(0, 4999) AS s(i);
+
+
+statement ok
+CREATE TABLE jop_stops AS SELECT i AS id, ST_Point(i % 100 + 0.001, i / 100)::geography AS g FROM generate_series(0, 4999) AS s(i);
+
+
+statement ok
+CREATE TABLE jop_tracks AS SELECT i AS id, ('LINESTRING(' || i % 100 || ' ' || i / 100 || ',' || i % 100 + 0.5 || ' ' || i / 100 || ')')::geography AS g FROM generate_series(0, 2999) AS s(i);
+
+
+statement ok
+CREATE INDEX ON jop_stops USING gist (g);
+
+
+statement ok
+CREATE INDEX ON jop_towns USING gist (g);
+
+
+# A stop is 111 m east of its town on the equator, less further north.
+query
+SELECT count(*) AS near, count(*) FILTER (WHERE t.id = s.id) AS own FROM jop_towns t JOIN jop_stops s ON ST_DWithin(t.g, s.g, 111);
+----
+near	own
+4500	4500
+
+
+query
+SELECT count(*) AS near FROM jop_tracks t JOIN jop_stops s ON ST_DWithin(t.g, s.g, 200);
+----
+near
+3000
+
+
+query
+SELECT count(*) AS near FROM jop_stops s JOIN jop_tracks t ON ST_DWithin(s.g, t.g, 200);
+----
+near
+3000
+
+
+# Few points and many lines
+query
+SELECT count(*) AS near FROM jop_tracks t JOIN (SELECT * FROM jop_stops WHERE id < 500) s ON ST_DWithin(t.g, s.g, 200);
+----
+near
+500
+
+
+query
+SELECT count(*) AS met FROM jop_tracks t JOIN (SELECT ST_Point(i, 5)::geography AS g FROM generate_series(0, 99) AS p(i)) s ON ST_Intersects(t.g, s.g);
+----
+met
+100
+
+
+query
+SELECT count(*) AS met FROM jop_tracks t JOIN jop_towns s ON ST_Intersects(t.g, s.g);
+----
+met
+3000
+
+
+statement ok
+DROP INDEX jop_stops_g_idx;
+
+
+statement ok
+INSERT INTO jop_stops VALUES (9000, 'POINT EMPTY'), (9001, 'LINESTRING EMPTY'), (9002, NULL);
+
+
+query
+SELECT count(*) AS rows, count(near) AS found, sum(near) AS ids FROM (SELECT t.id, n.id AS near FROM (SELECT * FROM jop_towns WHERE id BETWEEN 3000 AND 3040) t CROSS JOIN LATERAL (SELECT s.id FROM jop_stops s WHERE s.id >= 3000 ORDER BY ST_Distance(t.g, s.g) LIMIT 2) n) AS f;
+----
+rows	found	ids
+82	82	247601
+
+
+statement ok
+DROP TABLE jop_towns;
+
+
+statement ok
+DROP TABLE jop_stops;
+
+
+statement ok
+DROP TABLE jop_tracks;

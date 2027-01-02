@@ -51,7 +51,7 @@ KINDS = (
                     ('WindowFunction', 'OBJECT_FUNCTION'),
                     ('TableFunction', 'OBJECT_FUNCTION'),
                     ('PragmaFunction', 'OBJECT_FUNCTION'), 'CopyFormat',
-                    'Collation', 'CoordinateSystem', 'SecretType',
+                    'Collation', 'SecretType',
                     'SecretProvider', 'Language', 'AccessMethod',
                     'SystemTable')),
 )

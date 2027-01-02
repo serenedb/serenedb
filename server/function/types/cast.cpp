@@ -23,8 +23,10 @@
 #include <absl/algorithm/container.h>
 
 #include <array>
+#include <iterator>
 #include <string>
 
+#include "iresearch/types/name/lookup.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -224,6 +226,24 @@ void ReplaceTextInput(duckdb::CastFunctionSet& casts,
     [&](const duckdb::LogicalType& source) {
       return casts.ImplicitCastCost(source, type);
     });
+}
+
+void RequireEveryField(const duckdb::BindCastInput& input,
+                       const duckdb::LogicalType& source,
+                       const duckdb::LogicalType& target) {
+  if (source.id() != duckdb::LogicalTypeId::STRUCT ||
+      target.id() != duckdb::LogicalTypeId::STRUCT) {
+    return;
+  }
+  const auto matches = duckdb::MatchFields(target, source);
+  if (absl::c_count_if(matches, [](const auto& match) {
+        return match.IsValid();
+      }) != std::ssize(duckdb::StructType::GetChildTypes(target))) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+                    ERR_MSG("cannot cast type ", source.ToString(), " to ",
+                            target.ToString()),
+                    CURSOR_POS(input.query_location));
+  }
 }
 
 duckdb::BoundCastInfo BindStorageCast(duckdb::BindCastInput& input,

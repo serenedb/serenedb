@@ -2,16 +2,19 @@ onlyif duckdb
 statement ok
 LOAD spatial;
 
-query
-WITH wards(lane, vision) AS (
-    SELECT 'bot', 'LINESTRING (-2 5, 6 3)'::GEOMETRY FROM range(32)
+statement ok
+CREATE TABLE wards AS
+    SELECT 'bot' AS lane, 'LINESTRING (-2 5, 6 3)'::GEOMETRY AS vision FROM range(32)
     UNION ALL
     SELECT 'bot', 'POINT (1 8)'::GEOMETRY FROM range(16)
     UNION ALL
     SELECT 'mid', 'POINT EMPTY'::GEOMETRY FROM range(8)
     UNION ALL
     SELECT 'top', 'LINESTRING (-4 -5, -1 -2)'::GEOMETRY FROM range(4)
-)
+;
+
+onlyif duckdb
+query
 SELECT lane, count(*) AS ticks, ST_AsText(ST_Extent_Agg(vision)) AS bounds
 FROM wards GROUP BY lane ORDER BY lane;
 ----
@@ -19,3 +22,13 @@ lane	ticks	bounds
 bot	48	POLYGON ((-2 3, -2 8, 6 8, 6 3, -2 3))
 mid	8	NULL
 top	4	POLYGON ((-4 -5, -4 -2, -1 -2, -1 -5, -4 -5))
+
+skipif duckdb
+query
+SELECT lane, count(*) AS ticks, ST_AsText(ST_Extent(vision)::GEOMETRY) AS bounds
+FROM wards GROUP BY lane ORDER BY lane;
+----
+lane	ticks	bounds
+bot	48	POLYGON((-2 3,-2 8,6 8,6 3,-2 3))
+mid	8	NULL
+top	4	POLYGON((-4 -5,-4 -2,-1 -2,-1 -5,-4 -5))

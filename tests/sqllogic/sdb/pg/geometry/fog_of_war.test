@@ -67,7 +67,7 @@ query
 EXECUTE reveal('POINT (7 9)', 'OGC:CRS84');
 ----
 chart	spot
-OGC:CRS84	POINT (7 9)
+OGC:CRS84	POINT(7 9)
 
 
 query

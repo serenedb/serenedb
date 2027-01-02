@@ -31,6 +31,7 @@ target_sources(
         index_scan/geo_check.cpp
         index_scan/hit_batcher.cpp
         index_scan/lookup.cpp
+        index_scan/nearest.cpp
         index_scan/offsets_collector.cpp
         index_scan/phrase_check.cpp
         index_scan/plan.cpp
@@ -231,6 +232,7 @@ sdb_unity_sources(
     execution_plan
     plan/aggregate.cpp
     plan/any_join.cpp
+    plan/spatial_join.cpp
     plan/asof_join.cpp
     plan/column_data_get.cpp
     plan/command.cpp
@@ -259,7 +261,6 @@ sdb_unity_sources(
     plan/secure_view.cpp
     plan/set.cpp
     plan/set_operation.cpp
-    plan/spatial_join.cpp
     plan/top_n.cpp
     plan/unnest.cpp
     plan/window.cpp

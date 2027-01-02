@@ -180,7 +180,8 @@ std::string IntTableFormat(FlatBufferTable table) {
 }
 
 //! The format of a Field's type, and the flags the type adds
-std::string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t& flags) {
+std::string TypeFormat(uint8_t type_id, FlatBufferTable type, idx_t children,
+                       int64_t& flags) {
   switch (type_id) {
     case TYPE_NULL:
       return "n";
@@ -260,19 +261,20 @@ std::string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t& flags) {
       if (mode != 0 && mode != 1) {
         ThrowIpc("a union mode is invalid");
       }
-      auto ids = type.Vector(1, sizeof(int32_t));
-      return absl::StrCat(mode == 0 ? "+us:" : "+ud:",
-                          absl::StrJoin(std::views::iota(idx_t{0}, ids.Size()),
-                                        ",", [&](std::string* out, idx_t i) {
-                                          const auto id =
-                                            ids.Scalar<int32_t>(i);
-                                          if (id < 0 || id > 127) {
-                                            ThrowIpc(
-                                              "a union type id is out of "
-                                              "range");
-                                          }
-                                          absl::StrAppend(out, id);
-                                        }));
+      const auto ids = type.Vector(1, sizeof(int32_t));
+      const bool numbered = ids.Size() != 0;
+      return absl::StrCat(
+        mode == 0 ? "+us:" : "+ud:",
+        absl::StrJoin(
+          std::views::iota(idx_t{0}, numbered ? ids.Size() : children), ",",
+          [&](std::string* out, idx_t i) {
+            const auto id =
+              numbered ? ids.Scalar<int32_t>(i) : static_cast<int32_t>(i);
+            if (id < 0 || id > 127) {
+              ThrowIpc("a union type id is out of range");
+            }
+            absl::StrAppend(out, id);
+          }));
     }
     case TYPE_FIXED_BINARY:
       return absl::StrCat("w:", type.Scalar<int32_t>(0, 0));
@@ -326,10 +328,10 @@ void DecodeField(FlatBufferTable field, ArrowSchema& out,
   int64_t flags =
     field.Scalar<uint8_t>(FIELD_NULLABLE, 0) ? ARROW_FLAG_NULLABLE : 0;
   int64_t type_flags = 0;
+  const auto children = field.Vector(FIELD_CHILDREN, sizeof(uint32_t));
   const auto type_format =
     TypeFormat(field.Scalar<uint8_t>(FIELD_TYPE_TYPE, TYPE_NONE),
-               field.Table(FIELD_TYPE), type_flags);
-  auto children = field.Vector(FIELD_CHILDREN, sizeof(uint32_t));
+               field.Table(FIELD_TYPE), children.Size(), type_flags);
   auto name = std::string(field.String(FIELD_NAME));
   auto metadata = DecodeMetadata(field, FIELD_METADATA);
   auto dictionary = field.Table(FIELD_DICTIONARY);
@@ -662,11 +664,6 @@ idx_t ArrowIpcFieldTree::Add(const ArrowSchema& schema,
       break;
     case ArrowIpcLayout::SPARSE_UNION:
     case ArrowIpcLayout::DENSE_UNION:
-      if (field.union_type_ids.empty()) {
-        for (idx_t i = 0; i < field.children.size() && i < 128; i++) {
-          field.union_type_ids.push_back(static_cast<int8_t>(i));
-        }
-      }
       expected_children(field.union_type_ids.size());
       break;
     case ArrowIpcLayout::STRUCT:

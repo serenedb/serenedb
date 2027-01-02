@@ -731,7 +731,7 @@ SELECT ST_AsText(json_transform(j, '{"g": "GEOMETRY"}')['g']) FROM (VALUES ('{}'
 ----
 NULL
 NULL
-POINT (1 2)
+POINT(1 2)
 
 # serened words a failed conversion as its casts do, as DuckDB's own test expects
 statement error

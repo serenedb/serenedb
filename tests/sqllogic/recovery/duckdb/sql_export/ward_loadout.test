@@ -43,7 +43,7 @@ FROM (
 ORDER BY hero;
 ----
 hero	x	y	crs	blind_ward
-Chinchopa	3	5	GEOMETRY('OGC:CRS84')	POINT (2 4)
+Chinchopa	3	5	GEOMETRY('OGC:CRS84')	POINT(2 4)
 Pudge	7	9	GEOMETRY('OGC:CRS84')	NULL
 
 statement ok

@@ -17,15 +17,15 @@ statement ok
 SET GLOBAL sdb_faults = 'verify_progress';
 
 query
-SELECT count(*) AS maps, sum(count) AS wards
-FROM shapefile_meta('${__TEST_DIR__}/mid.*');
+SELECT count(*) AS maps, sum(shape_count) AS wards
+FROM shapefile_metadata('${__TEST_DIR__}/mid.*');
 ----
 maps	wards
 1	1
 
 query
 SELECT kind, count(*) AS features, sum(len(refs)) AS links
-FROM ST_ReadOSM('${TEST_RESOURCES}/duckdb_spatial/test/data/osm/small.osm.pbf')
+FROM read_osm('${TEST_RESOURCES}/duckdb_spatial/test/data/osm/small.osm.pbf')
 GROUP BY kind ORDER BY kind::TEXT;
 ----
 kind	features	links

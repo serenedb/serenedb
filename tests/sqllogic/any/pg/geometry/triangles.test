@@ -1,0 +1,215 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+query
+SELECT ST_AsText(ST_Normalize(ST_DelaunayTriangles('MULTIPOINT(0 0, 4 0, 4 4, 0 4, 2 1)'::geometry))) AS triangles, ST_AsText(ST_Normalize(ST_DelaunayTriangles('MULTIPOINT(0 0, 4 0, 4 4, 0 4, 2 1)'::geometry, 0, 1))) AS edges, ST_AsText(ST_DelaunayTriangles('SRID=3857;POLYGON Z ((0 0 1, 4 0 2, 4 4 3, 0 0 1))'::geometry)) AS with_heights;
+----
+triangles	edges	with_heights
+GEOMETRYCOLLECTION(POLYGON((2 1,4 4,4 0,2 1)),POLYGON((0 4,4 4,2 1,0 4)),POLYGON((0 0,2 1,4 0,0 0)),POLYGON((0 0,0 4,2 1,0 0)))	MULTILINESTRING((4 0,4 4),(2 1,4 4),(2 1,4 0),(0 4,4 4),(0 4,2 1),(0 0,4 0),(0 0,2 1),(0 0,0 4))	GEOMETRYCOLLECTION Z (POLYGON Z ((0 0 1,4 0 2,4 4 3,0 0 1)))
+
+
+query
+SELECT ST_AsText(ST_DelaunayTriangles('MULTIPOINT(0 0, 1 1, 2 2)'::geometry)) AS on_a_line, ST_AsText(ST_Normalize(ST_DelaunayTriangles('MULTIPOINT(0 0, 1 1, 2 2)'::geometry, 0, 1))) AS its_edges, ST_AsText(ST_DelaunayTriangles('POINT(1 1)'::geometry)) AS a_point, ST_AsText(ST_DelaunayTriangles('POINT(1 1)'::geometry, 0, 1)) AS no_edges, ST_AsText(ST_DelaunayTriangles('POLYGON EMPTY'::geometry)) AS nothing;
+----
+on_a_line	its_edges	a_point	no_edges	nothing
+GEOMETRYCOLLECTION EMPTY	MULTILINESTRING((1 1,2 2),(0 0,1 1))	GEOMETRYCOLLECTION EMPTY	MULTILINESTRING EMPTY	GEOMETRYCOLLECTION EMPTY
+
+
+onlyif postgres
+statement error
+SELECT ST_DelaunayTriangles('MULTIPOINT(0 0, 4 0, 4 4)'::geometry, 0, 5);
+----
+db error: ERROR: lwgeom_delaunay_triangulation: invalid output type specified 5
+
+
+
+skipif postgres
+statement error
+SELECT ST_DelaunayTriangles('MULTIPOINT(0 0, 4 0, 4 4)'::geometry, 0, 5);
+----
+db error: ERROR: flags of ST_DelaunayTriangles is 0 or 1, not 5
+
+
+
+# A TIN is a type SereneDB doesn't have.
+onlyif postgres
+query
+SELECT ST_NumGeometries(ST_DelaunayTriangles('MULTIPOINT(0 0, 4 0, 4 4)'::geometry, 0, 2)) AS tin;
+----
+tin
+1
+
+
+skipif postgres
+query error
+SELECT ST_NumGeometries(ST_DelaunayTriangles('MULTIPOINT(0 0, 4 0, 4 4)'::geometry, 0, 2)) AS tin;
+----
+db error: ERROR: ST_DelaunayTriangles cannot return a TIN
+HINT: flags 0 returns the triangles as polygons.
+
+
+
+# PostGIS overlooks some vertices that are nearer than the tolerance.
+onlyif postgres
+query
+SELECT ST_AsText(ST_Normalize(ST_DelaunayTriangles('MULTIPOINT(0 0, 0.1 0.1, 4 0, 4 5)'::geometry, 0.5))) AS triangles;
+----
+triangles
+GEOMETRYCOLLECTION(POLYGON((0 0,4 5,4 0,0 0)))
+
+
+skipif postgres
+query
+SELECT ST_AsText(ST_Normalize(ST_DelaunayTriangles('MULTIPOINT(0 0, 0.1 0.1, 4 0, 4 5)'::geometry, 0.5))) AS triangles;
+----
+triangles
+GEOMETRYCOLLECTION(POLYGON((0 0,4 5,4 0,0 0)))
+
+
+query
+SELECT ST_AsText(ST_Normalize(ST_SnapToGrid(ST_VoronoiPolygons('MULTIPOINT(0 0, 4 0, 0 4, 4 4)'::geometry), 1e-6))) AS cells, ST_AsText(ST_Normalize(ST_SnapToGrid(ST_VoronoiLines('MULTIPOINT(0 0, 4 0, 0 4, 4 4)'::geometry), 1e-6))) AS borders;
+----
+cells	borders
+GEOMETRYCOLLECTION(POLYGON((2 2,2 8,8 8,8 2,2 2)),POLYGON((2 -4,2 2,8 2,8 -4,2 -4)),POLYGON((-4 2,-4 8,2 8,2 2,-4 2)),POLYGON((-4 -4,-4 2,2 2,2 -4,-4 -4)))	MULTILINESTRING((2 2,8 2),(2 2,2 8),(2 -4,2 2),(-4 2,2 2))
+
+
+query
+SELECT ST_AsText(ST_VoronoiPolygons('POINT(0 0)'::geometry)) AS a_point, ST_AsText(ST_Normalize(ST_VoronoiPolygons('MULTIPOINT(0 0, 2 0)'::geometry))) AS two, ST_AsText(ST_Normalize(ST_VoronoiPolygons('MULTIPOINT(0 0, 1 0, 2 0)'::geometry))) AS on_a_line, ST_AsText(ST_Normalize(ST_VoronoiLines('MULTIPOINT(0 0, 2 0)'::geometry))) AS border, ST_AsText(ST_VoronoiLines('POINT(0 0)'::geometry)) AS no_border, ST_AsText(ST_VoronoiPolygons('POINT EMPTY'::geometry)) AS nothing;
+----
+a_point	two	on_a_line	border	no_border	nothing
+GEOMETRYCOLLECTION EMPTY	GEOMETRYCOLLECTION(POLYGON((1 -2,1 2,4 2,4 -2,1 -2)),POLYGON((-2 -2,-2 2,1 2,1 -2,-2 -2)))	GEOMETRYCOLLECTION(POLYGON((1.5 -2,1.5 2,4 2,4 -2,1.5 -2)),POLYGON((0.5 -2,0.5 2,1.5 2,1.5 -2,0.5 -2)),POLYGON((-2 -2,-2 2,0.5 2,0.5 -2,-2 -2)))	MULTILINESTRING((1 -2,1 2))	GEOMETRYCOLLECTION EMPTY	GEOMETRYCOLLECTION EMPTY
+
+
+query
+SELECT ST_AsText(ST_Normalize(ST_VoronoiPolygons('MULTIPOINT(0 0, 2 0)'::geometry, 0, 'POLYGON((-9 -9, 9 -9, 9 9, -9 -9))'::geometry))) AS extended, ST_AsText(ST_Normalize(ST_VoronoiPolygons('MULTIPOINT(0 0, 2 0)'::geometry, 0, 'POINT(1 1)'::geometry))) AS within, ST_AsText(ST_Normalize(ST_VoronoiPolygons('MULTIPOINT(0 0, 2 0)'::geometry, extend_to => NULL))) AS by_default;
+----
+extended	within	by_default
+GEOMETRYCOLLECTION(POLYGON((1 -9,1 9,9 9,9 -9,1 -9)),POLYGON((-9 -9,-9 9,1 9,1 -9,-9 -9)))	GEOMETRYCOLLECTION(POLYGON((1 -2,1 2,4 2,4 -2,1 -2)),POLYGON((-2 -2,-2 2,1 2,1 -2,-2 -2)))	GEOMETRYCOLLECTION(POLYGON((1 -2,1 2,4 2,4 -2,1 -2)),POLYGON((-2 -2,-2 2,1 2,1 -2,-2 -2)))
+
+
+# Every place of the frame belongs to one cell.
+query
+SELECT count(*) AS cells, round(sum(ST_Area(c.geom))::numeric, 6) AS area, round((ST_Area(ST_Extent(c.geom)))::numeric, 6) AS frame FROM (SELECT ST_Collect(ST_MakePoint((n * 37) % 101, (n * 53) % 97)) AS points FROM generate_series(1, 200) n) p, ST_Dump(ST_VoronoiPolygons(p.points)) c;
+----
+cells	area	frame
+200	88800.000000	88800.000000
+
+
+onlyif postgres
+statement error
+SELECT ST_VoronoiPolygons('MULTIPOINT(0 0, 2 0)'::geometry, -1);
+----
+db error: ERROR: Tolerance must be a positive number.
+
+
+
+skipif postgres
+statement error
+SELECT ST_VoronoiPolygons('MULTIPOINT(0 0, 2 0)'::geometry, -1);
+----
+db error: ERROR: Tolerance cannot be less than zero
+
+
+
+query
+SELECT ST_AsText(ST_Normalize(ST_TriangulatePolygon('POLYGON((0 0, 4 0, 4 4, 2 1, 0 4, 0 0))'::geometry))) AS triangles, ST_AsText(ST_Normalize(ST_TriangulatePolygon('MULTIPOLYGON(((0 0, 1 0, 1 1, 0 0)), ((5 5, 6 5, 6 6, 5 5)))'::geometry))) AS of_two, ST_AsText(ST_TriangulatePolygon('POLYGON Z ((0 0 1, 4 0 2, 4 4 3, 0 0 1))'::geometry)) AS with_heights, ST_AsText(ST_TriangulatePolygon('POLYGON EMPTY'::geometry)) AS nothing, ST_AsText(ST_TriangulatePolygon('LINESTRING(0 0, 4 0)'::geometry)) AS of_a_line;
+----
+triangles	of_two	with_heights	nothing	of_a_line
+GEOMETRYCOLLECTION(POLYGON((2 1,4 4,4 0,2 1)),POLYGON((0 0,2 1,4 0,0 0)),POLYGON((0 0,0 4,2 1,0 0)))	GEOMETRYCOLLECTION(POLYGON((5 5,6 6,6 5,5 5)),POLYGON((0 0,1 1,1 0,0 0)))	GEOMETRYCOLLECTION Z (POLYGON Z ((0 0 1,4 4 3,4 0 2,0 0 1)))	GEOMETRYCOLLECTION EMPTY	GEOMETRYCOLLECTION EMPTY
+
+
+query
+SELECT ST_NumGeometries(t) AS triangles, ST_Area(t) AS area, ST_AsText(ST_Normalize(ST_UnaryUnion(t))) AS together FROM (SELECT ST_TriangulatePolygon('POLYGON((0 0, 9 0, 9 9, 0 9, 0 0), (3 3, 6 3, 6 6, 3 6, 3 3))'::geometry) AS t) q;
+----
+triangles	area	together
+8	72	POLYGON((0 0,0 9,9 9,9 0,0 0),(3 3,6 3,6 6,3 6,3 3))
+
+
+query
+SELECT ST_AsText(ST_Normalize(ST_TriangulatePolygon('POLYGON((0 0, 2 0, 4 0, 4 3, 0 3, 0 0))'::geometry))) AS keeps_all_vertices;
+----
+keeps_all_vertices
+GEOMETRYCOLLECTION(POLYGON((2 0,4 3,4 0,2 0)),POLYGON((0 3,4 3,2 0,0 3)),POLYGON((0 0,0 3,2 0,0 0)))
+
+
+onlyif postgres
+statement error
+SELECT ST_TriangulatePolygon('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::geometry);
+----
+db error: ERROR: lwgeom_triangulate_polygon: GEOS Error: IllegalStateException: Unable to find a convex corner
+
+
+
+skipif postgres
+statement error
+SELECT ST_TriangulatePolygon('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::geometry);
+----
+db error: ERROR: ST_TriangulatePolygon: the boundary of a shape crosses itself near (4 0)
+HINT: Such a shape is not valid. ST_MakeValid repairs it.
+
+
+
+query
+SELECT ST_NumGeometries(p) AS points, ST_Covers(area, p) AS inside, ST_AsText(p) = ST_AsText(ST_GeneratePoints(area, 50, 7)) AS repeatable, ST_AsText(p) = ST_AsText(ST_GeneratePoints(area, 50, 8)) AS other_seed, ST_SRID(p) AS srid FROM (SELECT area, ST_GeneratePoints(area, 50, 7) AS p FROM (SELECT 'SRID=3857;MULTIPOLYGON(((0 0, 9 0, 9 9, 0 9, 0 0), (1 1, 8 1, 8 8, 1 8, 1 1)), ((20 20, 21 20, 20 21, 20 20)))'::geometry AS area) a) q;
+----
+points	inside	repeatable	other_seed	srid
+50	t	t	f	3857
+
+
+query
+SELECT ST_NumGeometries(ST_GeneratePoints('POLYGON((0 0, 4 0, 4 4, 0 0))'::geometry, 10)) AS without_seed, ST_GeneratePoints('POLYGON((0 0, 4 0, 4 4, 0 0))'::geometry, 0) AS none, ST_GeneratePoints('POLYGON((0 0, 4 0, 4 4, 0 0))'::geometry, -5) AS negative, ST_GeneratePoints('POLYGON EMPTY'::geometry, 5) AS nowhere, count(DISTINCT p) AS every_row_anew FROM (SELECT ST_AsText(ST_GeneratePoints('POLYGON((0 0, 4 0, 4 4, 0 0))'::geometry, 1)) AS p FROM generate_series(1, 5)) q;
+----
+without_seed	none	negative	nowhere	every_row_anew
+10	NULL	NULL	NULL	5
+
+
+onlyif postgres
+statement error
+SELECT ST_GeneratePoints('LINESTRING(0 0, 4 0)'::geometry, 5);
+----
+db error: ERROR: lwgeom_to_points: unsupported geometry type 'LineString'
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeneratePoints('LINESTRING(0 0, 4 0)'::geometry, 5);
+----
+db error: ERROR: ST_GeneratePoints takes only polygons
+
+
+
+onlyif postgres
+statement error
+SELECT ST_GeneratePoints('POLYGON((0 0, 4 0, 4 4, 0 0))'::geometry, 5, 0);
+----
+db error: ERROR: ST_GeneratePoints: seed must be greater than zero
+
+
+
+skipif postgres
+statement error
+SELECT ST_GeneratePoints('POLYGON((0 0, 4 0, 4 4, 0 0))'::geometry, 5, 0);
+----
+db error: ERROR: ST_GeneratePoints takes a seed above 0, not 0
+
+
+
+# Points that are the same have no border between them.
+query
+SELECT ST_AsText(ST_VoronoiPolygons('MULTIPOINT(1 1, 1 1)'::geometry)) AS cells, ST_AsText(ST_VoronoiLines('LINESTRING(1 1, 1 1, 1 1)'::geometry)) AS of_a_line, ST_AsText(ST_VoronoiLines('MULTIPOINT(1 1, 1 1, 1 1)'::geometry)) AS of_points, ST_AsText(ST_VoronoiLines('MULTIPOINT(1 1)'::geometry)) AS of_one, ST_AsText(ST_VoronoiLines('MULTIPOINT(1 1, 1 1.0001)'::geometry, 0.1)) AS too_near;
+----
+cells	of_a_line	of_points	of_one	too_near
+GEOMETRYCOLLECTION EMPTY	MULTILINESTRING EMPTY	MULTILINESTRING EMPTY	GEOMETRYCOLLECTION EMPTY	MULTILINESTRING EMPTY
+
+
+# A row without points has no cells.
+query
+SELECT id, ST_AsText(ST_Normalize(ST_VoronoiLines(points))) AS border, ST_NumGeometries(ST_VoronoiPolygons(points)) AS cells FROM (VALUES (1, 'MULTIPOINT(0 0, 10 0)'::geometry), (2, NULL), (3, 'MULTIPOINT(0 0, 0 10)')) AS t (id, points) ORDER BY id;
+----
+id	border	cells
+1	MULTILINESTRING((5 -10,5 10))	2
+2	NULL	NULL
+3	MULTILINESTRING((-10 5,10 5))	2

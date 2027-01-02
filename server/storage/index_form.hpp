@@ -39,6 +39,8 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/geo/geo_options.hpp"
+#include "iresearch/utils/serializer/serde.hpp"
 #include "server/catalog/tokenizer/config.hpp"
 #include "server/catalog/tokenizer/features.hpp"
 #include "server/catalog/tokenizer/pool.hpp"
@@ -62,25 +64,21 @@ struct FormField {
   bool HasTextDictionary() const noexcept {
     return static_cast<bool>(tokenizer);
   }
-  bool HasJsonLeafFields() const noexcept {
-    return HasTextDictionary() && !whole_value;
-  }
   bool IsTermDict() const noexcept {
     return !column_options.ann_info && term_dictionary;
   }
   bool IsStored() const noexcept { return store_values; }
-  bool IsTokenized() const noexcept {
-    return !whole_value && (!IsStored() || IsTermDict());
-  }
+  bool IsTokenized() const noexcept { return !IsStored() || IsTermDict(); }
 
   irs::field_id synthetic_column = irs::field_limits::invalid();
   Features features;
   bool store_values = false;
   bool term_dictionary = false;
-  bool whole_value = false;
+  irs::utils::Deleted<bool> whole_value;
   bool is_keyword = false;
   irs::ColumnOptions column_options;
   std::shared_ptr<irs::analysis::BoundTokenizerOptions> tokenizer;
+  irs::geo::GeoOptions geo;
 };
 
 struct UniqueForm {

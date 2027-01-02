@@ -106,6 +106,15 @@ struct AggregatePartition : StateWithBlockableTasks {
   std::atomic<idx_t> combine_chunk_count{0};
   std::atomic<idx_t> combined_chunks{0};
 
+  void Release() {
+    if (data) {
+      data->Reset();
+    }
+    exported_data.reset();
+    allocator.reset();
+    import_allocator.reset();
+  }
+
   double GetCombineProgress() const {
     if (finalized.load(std::memory_order_relaxed)) {
       return 1;
@@ -364,6 +373,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   //! Destroys aggregate states (if multi-scan)
   ~RadixHTGlobalSinkState() override;
   void Destroy();
+  void Release();
 
  public:
   idx_t GetThreadLimit() const {
@@ -658,6 +668,16 @@ void RadixHTGlobalSinkState::Destroy() {
       row_state, *data, partition->destroyed_chunks, partition->destroyed_rows,
       partition->combined_in_place ? &partition->alive : nullptr);
   }
+}
+
+void RadixHTGlobalSinkState::Release() {
+  Destroy();
+  const absl::MutexLock guard{lock};
+  for (auto& partition : partitions) {
+    partition->Release();
+  }
+  stored_allocators.clear();
+  temporary_memory_state->SetZero();
 }
 
 RadixHTConfig::RadixHTConfig(RadixHTGlobalSinkState& sink_p)
@@ -3115,9 +3135,7 @@ idx_t RadixHTLocalSourceState::GatherGroupsOfLimit(
 void RadixHTLocalSourceState::EndScan(RadixHTGlobalSinkState& sink,
                                       RadixHTGlobalSourceState& gstate,
                                       AggregatePartition& partition) {
-  partition.data->Reset();
-  partition.allocator.reset();
-  partition.import_allocator.reset();
+  partition.Release();
   scan_status = RadixHTScanStatus::DONE;
   const absl::MutexLock guard{sink.lock};
   if (++gstate.task_done == sink.partitions.size()) {
@@ -3329,6 +3347,10 @@ SourceResultType RadixPartitionedHashTable::GetData(
   } else {
     return SourceResultType::FINISHED;
   }
+}
+
+void RadixPartitionedHashTable::Release(GlobalSinkState& sink) const {
+  downCast<RadixHTGlobalSinkState>(sink).Release();
 }
 
 ProgressData RadixPartitionedHashTable::GetProgress(

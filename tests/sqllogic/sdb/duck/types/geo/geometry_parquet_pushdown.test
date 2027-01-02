@@ -75,4 +75,4 @@ query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM points WHERE g && 'POLYGON((10 10, 20 10, 20 20, 10 20, 10 10))'::GEOMETRY AND id::VARCHAR::INT >= 30;
 ----
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=2000) Table: points; Output: row-count only; Column Filter: (CAST(g AS GEOMETRY) && 'POLYGON ((10 10, 20 10, 20 20, 10 20, 10 10))'::GEOMETRY), (CAST(CAST(id AS VARCHAR) AS INTEGER) >= 30)
+  IRESEARCH_SCAN (est=2000) Table: points; Output: row-count only; Column Filter: (g && 'POLYGON((10 10,20 10,20 20,10 20,10 10))'::GEOMETRY), (CAST(CAST(id AS VARCHAR) AS INTEGER) >= 30)

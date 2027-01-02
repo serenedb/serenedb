@@ -123,7 +123,7 @@ To share `OVER` specifications between functions, define them in the statement's
 
 ## General-Purpose Window Functions
 
-These functions exist only as window functions and always take an `OVER` clause.
+These functions exist only as window functions and always take an `OVER` clause. The functions that number [clusters](./geometry.md#clusters) of shapes and those that work on [coverages](./geometry.md#coverages) do so too, described on the page of geometry functions.
 
 | Name                                                                                                                            | Description                                                                                                                                                           |
 | :------------------------------------------------------------------------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

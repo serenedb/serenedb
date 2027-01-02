@@ -42,4 +42,4 @@ onlyif serenedb
 statement error
 SELECT ST_GeomFromWKB(decode('0166000000', 'hex')) AS bad_ping;
 ----
-db error: ERROR: WKB type 'AFFINEPLACEMENT' is not supported! (type id: 102, SRID: 0)
+db error: ERROR: Invalid WKB: Type 'AFFINEPLACEMENT' is not supported (type id: 102, SRID: 0)

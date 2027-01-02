@@ -28,7 +28,6 @@
 #include <absl/strings/str_replace.h>
 
 #include <atomic>
-#include <cstring>
 #include <optional>
 #include <span>
 #include <string>
@@ -41,7 +40,6 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
@@ -154,32 +152,6 @@ class ZeroBytes final {
   std::optional<std::string> _replacement;
 };
 
-void AddSrid(duckdb::Vector& from, duckdb::Vector& to, duckdb::idx_t count,
-             int32_t srid) {
-  constexpr uint32_t kHasSrid = 0x20000000;
-  constexpr size_t kTypeEnd = 1 + sizeof(uint32_t);
-  duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
-    from, to, count, [&](duckdb::string_t wkb) {
-      const auto size = wkb.GetSize();
-      if (size < kTypeEnd) {
-        return duckdb::StringVector::CopyBlob(to, wkb);
-      }
-      const auto* data = wkb.GetData();
-      auto ewkb = duckdb::StringVector::EmptyString(to, size + sizeof(srid));
-      auto* out = ewkb.GetDataWriteable();
-      uint32_t type;
-      std::memcpy(&type, data + 1, sizeof(type));
-      type |= kHasSrid;
-      out[0] = data[0];
-      std::memcpy(out + 1, &type, sizeof(type));
-      std::memcpy(out + kTypeEnd, &srid, sizeof(srid));
-      std::memcpy(out + kTypeEnd + sizeof(srid), data + kTypeEnd,
-                  size - kTypeEnd);
-      ewkb.Finalize();
-      return ewkb;
-    });
-}
-
 struct SentColumns {
   void Add(const duckdb::LogicalType& type, const PostgresType& remote) {
     binary = binary && !WritesAsText(type, remote);
@@ -195,32 +167,16 @@ struct SentColumns {
 class CopyWriter final {
  public:
   CopyWriter(duckdb::ClientContext& context, SentColumns columns)
-    : _types{std::move(columns.types)},
-      _binary{columns.binary},
-      _context{RemoteText(&context)} {
+    : _binary{columns.binary}, _context{RemoteText(&context)} {
     if (!_binary) {
       irs::pg::SetCopyText(_context, "\t", "\\N");
       columns.wire.clear();
     }
-    auto sent = _types;
-    if (_binary) {
-      _srids.reserve(_types.size());
-      for (auto& type : sent) {
-        if (_srids.emplace_back(SridOf(type)) != 0) {
-          type = duckdb::LogicalType::BLOB;
-        }
-      }
-    }
-    if (absl::c_all_of(_srids, [](int32_t srid) { return srid == 0; })) {
-      _srids.clear();
-    } else {
-      _sent.Initialize(context, sent);
-    }
-    const std::vector formats(sent.size(), _binary
-                                             ? irs::pg::VarFormat::Binary
-                                             : irs::pg::VarFormat::CopyText);
+    const std::vector formats(
+      columns.types.size(),
+      _binary ? irs::pg::VarFormat::Binary : irs::pg::VarFormat::CopyText);
     _serializer = std::make_unique<irs::pg::ChunkSerializer>(
-      sent, formats, _context, columns.wire);
+      columns.types, formats, _context, columns.wire);
   }
 
   std::string_view Format() const noexcept {
@@ -229,7 +185,7 @@ class CopyWriter final {
 
   void Begin() noexcept { _header = _binary; }
 
-  void Write(duckdb::message::Buffer& out, duckdb::DataChunk& rows) {
+  void Write(duckdb::message::Buffer& out, const duckdb::DataChunk& rows) {
     irs::pg::RowShape shape{.group_tag = PQ_MSG_COPY_DATA};
     if (_binary) {
       shape.field_count = true;
@@ -239,7 +195,7 @@ class CopyWriter final {
       shape.delimited = true;
       shape.after = _context.copy_newline;
     }
-    _serializer->Write(out, _context, Sent(rows), 0, rows.size(), shape);
+    _serializer->Write(out, _context, rows, 0, rows.size(), shape);
   }
 
   bool End(irs::pg::Connection& wire) const {
@@ -253,28 +209,9 @@ class CopyWriter final {
   }
 
  private:
-  const duckdb::DataChunk& Sent(duckdb::DataChunk& rows) {
-    if (_srids.empty()) {
-      return rows;
-    }
-    _sent.Reset();
-    for (size_t i = 0; i != _srids.size(); ++i) {
-      if (_srids[i] != 0) {
-        AddSrid(rows.data[i], _sent.data[i], rows.size(), _srids[i]);
-      } else {
-        _sent.data[i].Reference(rows.data[i]);
-      }
-    }
-    _sent.SetCardinalityUnsafe(rows.size());
-    return _sent;
-  }
-
-  const std::vector<duckdb::LogicalType> _types;
   const bool _binary;
   bool _header = false;
   irs::pg::SerializationContext _context;
-  std::vector<int32_t> _srids;
-  duckdb::DataChunk _sent;
   std::unique_ptr<irs::pg::ChunkSerializer> _serializer;
 };
 

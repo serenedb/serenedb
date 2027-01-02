@@ -8,9 +8,12 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+statement ok
+CREATE MACRO wkt(shape) AS regexp_replace(regexp_replace(ST_AsText(shape), '(\w)\(', '\1 (', 'g'), ',(\S)', ', \1', 'g');
+
 # The .geojson extension enables GeoJSON handling, so the FeatureCollection becomes one row per Feature
 query rowsort
-SELECT ST_AsText(geometry), name, pop, area
+SELECT wkt(geometry), name, pop, area
 FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/features.geojson');
 ----
 LINESTRING (0 0, 1 1)	beta	200	2.5
@@ -35,7 +38,7 @@ SELECT count(*) FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/featu
 
 # The replacement scan picks up .geojson files too
 query rowsort
-SELECT ST_AsText(geometry), name FROM '${TEST_RESOURCES}/duckdb/data/json/geojson/features.geojson' LIMIT 2;
+SELECT wkt(geometry), name FROM '${TEST_RESOURCES}/duckdb/data/json/geojson/features.geojson' LIMIT 2;
 ----
 LINESTRING (0 0, 1 1)	beta
 POINT (1 2)	alpha
@@ -106,7 +109,7 @@ statement ok
 COPY (SELECT '{"features":[{"type":"Feature","geometry":{"type":"Point","coordinates":[1,2]},"properties":{"k":1}}],"type":"FeatureCollection"}' AS c) TO '${__TEST_DIR__}/fc_reorder.geojson' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
 
 query
-SELECT ST_AsText(geometry), k FROM read_json('${__TEST_DIR__}/fc_reorder.geojson');
+SELECT wkt(geometry), k FROM read_json('${__TEST_DIR__}/fc_reorder.geojson');
 ----
 POINT (1 2)	1
 
@@ -124,7 +127,7 @@ statement ok
 COPY (SELECT '{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"Point","coordinates":[1,2]},"properties":{"k":1}}],"bbox":[1.0,2.0,1.0,2.0],"name":"tail"}' AS c) TO '${__TEST_DIR__}/fc_trailing.geojson' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
 
 query
-SELECT ST_AsText(geometry), k FROM read_json('${__TEST_DIR__}/fc_trailing.geojson');
+SELECT wkt(geometry), k FROM read_json('${__TEST_DIR__}/fc_trailing.geojson');
 ----
 POINT (1 2)	1
 

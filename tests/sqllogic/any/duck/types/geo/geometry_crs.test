@@ -35,10 +35,17 @@ insert into t1 select * from t2;
 statement ok
 insert into t2 select st_setcrs(g, '') from t1;
 
+onlyif duckdb
 query
-select * from t2;
+select hex(g::BLOB) from t2;
 ----
 01010000000000000000000000000000000000F03F
+
+skipif duckdb
+query
+select hex(g::BLOB) from t2;
+----
+0101000020AD1000000000000000000000000000000000F03F
 
 query
 select st_crs(g) from t2;
@@ -70,6 +77,6 @@ select st_setcrs(g, srid) from t3;
 
 # a blank reference system is none
 query
-SELECT typeof(ST_SetCRS('POINT(1 2)'::GEOMETRY, ' ')), ST_SetCRS('POINT(1 2)'::GEOMETRY, ' ')::VARCHAR;
+SELECT typeof(ST_SetCRS('POINT(1 2)'::GEOMETRY, ' ')), replace(ST_SetCRS('POINT(1 2)'::GEOMETRY, ' ')::VARCHAR, ' (', '(');
 ----
-GEOMETRY	POINT (1 2)
+GEOMETRY	POINT(1 2)

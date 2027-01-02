@@ -96,43 +96,43 @@ logical_opt	<REGEX>:.*__internal_decompress_geometry_point.*
 query
 SELECT coalesce(g::VARCHAR, 'NULL') FROM pts ORDER BY payload
 ----
-POINT (0 0)
-POINT (1 1)
-POINT (2 2)
-POINT (3 0)
-POINT (0 1)
-POINT (1 2)
+POINT(0 0)
+POINT(1 1)
+POINT(2 2)
+POINT(3 0)
+POINT(0 1)
+POINT(1 2)
 NULL
-POINT (3 1)
-POINT (0 2)
-POINT (1 0)
-POINT (2 1)
-POINT (3 2)
-POINT (0 0)
+POINT(3 1)
+POINT(0 2)
+POINT(1 0)
+POINT(2 1)
+POINT(3 2)
+POINT(0 0)
 NULL
-POINT (2 2)
-POINT (3 0)
-POINT (0 1)
-POINT (1 2)
-POINT (2 0)
-POINT (3 1)
+POINT(2 2)
+POINT(3 0)
+POINT(0 1)
+POINT(1 2)
+POINT(2 0)
+POINT(3 1)
 
 # Grouping by the compressed geometry produces the correct groups and counts
 query
 SELECT coalesce(g::VARCHAR, 'NULL'), count(*) FROM pts GROUP BY g ORDER BY g::VARCHAR NULLS LAST
 ----
-POINT (0 0)	2
-POINT (0 1)	2
-POINT (0 2)	1
-POINT (1 0)	1
-POINT (1 1)	1
-POINT (1 2)	2
-POINT (2 0)	1
-POINT (2 1)	1
-POINT (2 2)	2
-POINT (3 0)	2
-POINT (3 1)	2
-POINT (3 2)	1
+POINT(0 0)	2
+POINT(0 1)	2
+POINT(0 2)	1
+POINT(1 0)	1
+POINT(1 1)	1
+POINT(1 2)	2
+POINT(2 0)	1
+POINT(2 1)	1
+POINT(2 2)	2
+POINT(3 0)	2
+POINT(3 1)	2
+POINT(3 2)	1
 NULL	2
 
 # DISTINCT and self-join on the compressed geometry are correct
@@ -151,37 +151,37 @@ query
 SELECT g::VARCHAR FROM emptymix ORDER BY payload
 ----
 POINT EMPTY
-POINT (1 1)
-POINT (2 0)
-POINT (0 1)
-POINT (1 0)
+POINT(1 1)
+POINT(2 0)
+POINT(0 1)
+POINT(1 0)
 POINT EMPTY
-POINT (0 0)
-POINT (1 1)
-POINT (2 0)
-POINT (0 1)
+POINT(0 0)
+POINT(1 1)
+POINT(2 0)
+POINT(0 1)
 POINT EMPTY
-POINT (2 1)
-POINT (0 0)
-POINT (1 1)
-POINT (2 0)
+POINT(2 1)
+POINT(0 0)
+POINT(1 1)
+POINT(2 0)
 POINT EMPTY
-POINT (1 0)
-POINT (2 1)
-POINT (0 0)
-POINT (1 1)
+POINT(1 0)
+POINT(2 1)
+POINT(0 0)
+POINT(1 1)
 
 # Empty points group, count distinct, and self-join correctly (empty == empty)
 query
 SELECT g::VARCHAR, count(*) FROM emptymix GROUP BY g ORDER BY g::VARCHAR
 ----
-POINT (0 0)	3
-POINT (0 1)	2
-POINT (1 0)	2
-POINT (1 1)	4
-POINT (2 0)	3
-POINT (2 1)	2
 POINT EMPTY	4
+POINT(0 0)	3
+POINT(0 1)	2
+POINT(1 0)	2
+POINT(1 1)	4
+POINT(2 0)	3
+POINT(2 1)	2
 
 query
 SELECT count(DISTINCT g) FROM emptymix
@@ -199,45 +199,45 @@ SELECT count(*) FROM emptymix a JOIN emptymix b USING (g)
 query
 SELECT g::VARCHAR FROM pts WHERE g IS NOT NULL ORDER BY pts.g, payload
 ----
-POINT (0 0)
-POINT (0 0)
-POINT (0 2)
-POINT (0 1)
-POINT (0 1)
-POINT (2 0)
-POINT (2 2)
-POINT (2 2)
-POINT (2 1)
-POINT (3 0)
-POINT (3 0)
-POINT (3 2)
-POINT (3 1)
-POINT (3 1)
-POINT (1 0)
-POINT (1 2)
-POINT (1 2)
-POINT (1 1)
+POINT(0 0)
+POINT(0 0)
+POINT(0 2)
+POINT(0 1)
+POINT(0 1)
+POINT(2 0)
+POINT(2 2)
+POINT(2 2)
+POINT(2 1)
+POINT(3 0)
+POINT(3 0)
+POINT(3 2)
+POINT(3 1)
+POINT(3 1)
+POINT(1 0)
+POINT(1 2)
+POINT(1 2)
+POINT(1 1)
 
 # Empty points are order-preserving too (their NaN coordinates sort after every finite point)
 query
 SELECT g::VARCHAR FROM emptymix ORDER BY emptymix.g, payload
 ----
-POINT (0 0)
-POINT (0 0)
-POINT (0 0)
-POINT (0 1)
-POINT (0 1)
-POINT (2 0)
-POINT (2 0)
-POINT (2 0)
-POINT (2 1)
-POINT (2 1)
-POINT (1 0)
-POINT (1 0)
-POINT (1 1)
-POINT (1 1)
-POINT (1 1)
-POINT (1 1)
+POINT(0 0)
+POINT(0 0)
+POINT(0 0)
+POINT(0 1)
+POINT(0 1)
+POINT(2 0)
+POINT(2 0)
+POINT(2 0)
+POINT(2 1)
+POINT(2 1)
+POINT(1 0)
+POINT(1 0)
+POINT(1 1)
+POINT(1 1)
+POINT(1 1)
+POINT(1 1)
 POINT EMPTY
 POINT EMPTY
 POINT EMPTY
@@ -250,44 +250,44 @@ SET disabled_optimizers = 'compressed_materialization'
 query
 SELECT g::VARCHAR FROM pts WHERE g IS NOT NULL ORDER BY pts.g, payload
 ----
-POINT (0 0)
-POINT (0 0)
-POINT (0 2)
-POINT (0 1)
-POINT (0 1)
-POINT (2 0)
-POINT (2 2)
-POINT (2 2)
-POINT (2 1)
-POINT (3 0)
-POINT (3 0)
-POINT (3 2)
-POINT (3 1)
-POINT (3 1)
-POINT (1 0)
-POINT (1 2)
-POINT (1 2)
-POINT (1 1)
+POINT(0 0)
+POINT(0 0)
+POINT(0 2)
+POINT(0 1)
+POINT(0 1)
+POINT(2 0)
+POINT(2 2)
+POINT(2 2)
+POINT(2 1)
+POINT(3 0)
+POINT(3 0)
+POINT(3 2)
+POINT(3 1)
+POINT(3 1)
+POINT(1 0)
+POINT(1 2)
+POINT(1 2)
+POINT(1 1)
 
 query
 SELECT g::VARCHAR FROM emptymix ORDER BY emptymix.g, payload
 ----
-POINT (0 0)
-POINT (0 0)
-POINT (0 0)
-POINT (0 1)
-POINT (0 1)
-POINT (2 0)
-POINT (2 0)
-POINT (2 0)
-POINT (2 1)
-POINT (2 1)
-POINT (1 0)
-POINT (1 0)
-POINT (1 1)
-POINT (1 1)
-POINT (1 1)
-POINT (1 1)
+POINT(0 0)
+POINT(0 0)
+POINT(0 0)
+POINT(0 1)
+POINT(0 1)
+POINT(2 0)
+POINT(2 0)
+POINT(2 0)
+POINT(2 1)
+POINT(2 1)
+POINT(1 0)
+POINT(1 0)
+POINT(1 1)
+POINT(1 1)
+POINT(1 1)
+POINT(1 1)
 POINT EMPTY
 POINT EMPTY
 POINT EMPTY

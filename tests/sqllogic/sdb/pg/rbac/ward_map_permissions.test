@@ -6,7 +6,7 @@ statement ok
 CREATE TABLE ward_map AS
 SELECT crs_name, projjson::JSON->>'name' AS projection, wkt2_2019
 FROM sdb_coordinate_systems()
-WHERE database_name = current_database() AND crs_name = 'OGC:CRS84';
+WHERE crs_name = 'OGC:CRS84';
 
 
 statement ok
@@ -17,10 +17,11 @@ statement ok
 SET ROLE ward_map_scout;
 
 
-statement error
-SELECT crs_name FROM sdb_coordinate_systems();
+query
+SELECT crs_name FROM sdb_coordinate_systems() WHERE crs_name = 'OGC:CRS84';
 ----
-db error: ERROR: permission denied for function sdb_coordinate_systems
+crs_name
+OGC:CRS84
 
 
 query

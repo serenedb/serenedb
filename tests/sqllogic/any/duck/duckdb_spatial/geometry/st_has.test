@@ -1,84 +1,109 @@
-show-column-names false
-
 control substitution on
+
 
 onlyif duckdb
 statement ok
 LOAD spatial
 
-# Test for both GEOMETRY and WKB_BLOB
-foreach FUNCTION ST_GeomFromText() ST_GeomFromText().ST_AsWKB()::WKB_BLOB
+
+# A geometry read from text, and one read from WKB
+foreach FUNCTION ST_GeomFromText() ST_GeomFromText().ST_AsWKB()::GEOMETRY
+
 
 # HasZ for a 2D geometry
 query
-SELECT ST_HasZ(('POINT(1 1)').${FUNCTION});
+SELECT ST_HasZ(('POINT(1 1)').${FUNCTION}) AS st_hasz;
 ----
+st_hasz
 f
+
 
 # HasZ for a 3DZ geometry
 query
-SELECT ST_HasZ(('POINT Z(1 1 1)').${FUNCTION});
+SELECT ST_HasZ(('POINT Z(1 1 1)').${FUNCTION}) AS st_hasz;
 ----
+st_hasz
 t
+
 
 # HasZ for a 3DM geometry
 query
-SELECT ST_HasZ(('POINT M(1 1 1)').${FUNCTION});
+SELECT ST_HasZ(('POINT M(1 1 1)').${FUNCTION}) AS st_hasz;
 ----
+st_hasz
 f
+
 
 # HasZ for a 4D geometry
 query
-SELECT ST_HasZ(('POINT ZM(1 1 1 1)').${FUNCTION});
+SELECT ST_HasZ(('POINT ZM(1 1 1 1)').${FUNCTION}) AS st_hasz;
 ----
+st_hasz
 t
+
 
 # HasM for a 2D geometry
 query
-SELECT ST_HasM(('POINT(1 1)').${FUNCTION});
+SELECT ST_HasM(('POINT(1 1)').${FUNCTION}) AS st_hasm;
 ----
+st_hasm
 f
+
 
 # HasM for a 3DZ geometry
 query
-SELECT ST_HasM(('POINT Z(1 1 1)').${FUNCTION});
+SELECT ST_HasM(('POINT Z(1 1 1)').${FUNCTION}) AS st_hasm;
 ----
+st_hasm
 f
+
 
 # HasM for a 3DM geometry
 query
-SELECT ST_HasM(('POINT M(1 1 1)').${FUNCTION});
+SELECT ST_HasM(('POINT M(1 1 1)').${FUNCTION}) AS st_hasm;
 ----
+st_hasm
 t
+
 
 # HasM for a 4D geometry
 query
-SELECT ST_HasM(('POINT ZM(1 1 1 1)').${FUNCTION});
+SELECT ST_HasM(('POINT ZM(1 1 1 1)').${FUNCTION}) AS st_hasm;
 ----
+st_hasm
 t
+
 
 # ZMFlag for a 2D geometry
 query
-SELECT ST_ZMFlag(('POINT(1 1)').${FUNCTION});
+SELECT ST_ZMFlag(('POINT(1 1)').${FUNCTION}) AS st_zmflag;
 ----
+st_zmflag
 0
+
 
 # ZMFlag for a 3DZ geometry
 query
-SELECT ST_ZMFlag(('POINT Z(1 1 1)').${FUNCTION});
+SELECT ST_ZMFlag(('POINT Z(1 1 1)').${FUNCTION}) AS st_zmflag;
 ----
+st_zmflag
 2
+
 
 # ZMFlag for a 3DM geometry
 query
-SELECT ST_ZMFlag(('POINT M(1 1 1)').${FUNCTION});
+SELECT ST_ZMFlag(('POINT M(1 1 1)').${FUNCTION}) AS st_zmflag;
 ----
+st_zmflag
 1
+
 
 # ZMFlag for a 4D geometry
 query
-SELECT ST_ZMFlag(('POINT ZM(1 1 1 1)').${FUNCTION});
+SELECT ST_ZMFlag(('POINT ZM(1 1 1 1)').${FUNCTION}) AS st_zmflag;
 ----
+st_zmflag
 3
+
 
 endloop

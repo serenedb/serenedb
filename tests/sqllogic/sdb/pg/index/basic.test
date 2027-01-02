@@ -15,7 +15,7 @@ CREATE INDEX index_t ON t USING inverted(r test_english);
 statement error
 CREATE INDEX index_t_parens ON t USING inverted(r test_english ());
 ----
-db error: ERROR: Unknown built-in opclass 'test_english' on 'r' (known: included, ivf, hnsw)
+db error: ERROR: Unknown built-in opclass 'test_english' on 'r' (known: included, ivf, hnsw, geo)
 
 
 statement error
@@ -238,13 +238,13 @@ db error: ERROR: Unknown opclass 'test_english' on column 'a': no text dictionar
 statement error
 CREATE INDEX index_ts on tstest USING inverted(c test_english (foo=bar));
 ----
-db error: ERROR: Unknown built-in opclass 'test_english' on 'c' (known: included, ivf, hnsw)
+db error: ERROR: Unknown built-in opclass 'test_english' on 'c' (known: included, ivf, hnsw, geo)
 
 
 statement error
 CREATE INDEX index_ts on tstest USING inverted(c test_english ());
 ----
-db error: ERROR: Unknown built-in opclass 'test_english' on 'c' (known: included, ivf, hnsw)
+db error: ERROR: Unknown built-in opclass 'test_english' on 'c' (known: included, ivf, hnsw, geo)
 
 
 statement error

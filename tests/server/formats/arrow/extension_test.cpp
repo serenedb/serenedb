@@ -174,6 +174,8 @@ TEST(ArrowExtensionTest, the_metadata_names_the_type) {
   EXPECT_EQ(LogicalType::JSON(), TypeOf(Field("vu", "arrow.json", "")));
   EXPECT_EQ(LogicalType::GEOMETRY(),
             TypeOf(Field("Z", "geoarrow.wkb", R"({"edges": "planar"})")));
+  EXPECT_EQ(LogicalType::GEOGRAPHY(),
+            TypeOf(Field("z", "geoarrow.wkb", R"({"edges": "spherical"})")));
   const auto ours = [](std::string_view type) {
     return absl::StrCat(R"({"type_name": ")", type,
                         R"(", "vendor_name": "DuckDB"})");
@@ -205,8 +207,21 @@ TEST(ArrowExtensionTest, values_of_another_format_are_refused) {
                irs::InvalidParameterValue);
   EXPECT_THROW(TypeOf(Field("u", "geoarrow.wkb", "")),
                irs::InvalidParameterValue);
-  EXPECT_THROW(TypeOf(Field("z", "geoarrow.wkb", R"({"edges": "spherical"})")),
-               irs::FeatureNotSupported);
+}
+
+TEST(ArrowExtensionTest, a_collection_is_a_list_of_shapes) {
+  const auto collection = [](std::string format) {
+    auto field = Field(std::move(format), "geoarrow.geometrycollection", "", 1);
+    auto& shapes = *field->children[0];
+    duckdb::ArrowSchemaInitOwned(shapes, "+ud:1", "shapes", 1);
+    auto& points = *shapes.children[0];
+    duckdb::ArrowSchemaInitOwned(points, "+s", "1", 2);
+    duckdb::ArrowSchemaInitOwned(*points.children[0], "g", "x", 0);
+    duckdb::ArrowSchemaInitOwned(*points.children[1], "g", "y", 0);
+    return field;
+  };
+  EXPECT_EQ(LogicalType::GEOMETRY(), TypeOf(collection("+l")));
+  EXPECT_THROW(TypeOf(collection("+s")), irs::SqlException);
 }
 
 TEST(ArrowExtensionTest, the_parts_of_a_variant_are_found_by_name) {

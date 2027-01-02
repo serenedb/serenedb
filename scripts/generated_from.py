@@ -33,6 +33,7 @@ Generated = collections.namedtuple("Generated", "files helpers upstream", defaul
 ICU = "third_party/icu-cmake/iresearch/utils/icu"
 ICU_HELPERS = ("scripts/icu/generator.py", "scripts/icu/icu_data.py", "scripts/icu/unicode_inputs.py")
 GENERATED = {
+    "scripts/generate_coordinate_systems.py": Generated(["third_party/proj-cmake"]),
     "scripts/generate_pg_catalog.py":
         Generated(["third_party/postgres-cmake"], ["scripts/pg_catalog"], "third_party/postgres"),
     "scripts/generate_tpch_text_checkpoints.py":

@@ -50,7 +50,6 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/type_id.hpp"
 #include "server/catalog/tokenizer/filter_tokens_tokenizer.hpp"
-#include "server/catalog/tokenizer/geo_options.hpp"
 #include "server/catalog/tokenizer/option_help.hpp"
 #include "server/catalog/tokenizer/sql.hpp"
 
@@ -221,9 +220,6 @@ void CheckNGramSize(std::string_view option, int value);
 inline constexpr OptionInfo kNGramSize{
   "ngram_size", 3, "N-gram size for wildcard prefix indexing (minimum 2)",
   CheckNGramSize};
-
-// Geo options (kGeoMaxCells, kGeoLatitude, kGeoJsonType, ...) live in
-// "pg/geo_tokenizer_options.hpp", brought in by the include above.
 
 // Text
 
@@ -576,7 +572,6 @@ inline constexpr OptionGroup kTokenizerSubgroups[] = {
   kIcuTextGroup,         kSplitByNonAlphaGroup,
   kPipelineGroup,        kPatternGroup,
   kPathHierarchyGroup,   kUnionGroup,
-  kGeoPointGroup,        kGeoJsonGroup,
   kKeywordGroup,         kSqlGroup,
   kShingleGroup,         kSolrSynonymsGroup,
   kWordnetSynonymsGroup, kSparseNGramGroup,

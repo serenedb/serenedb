@@ -1,0 +1,82 @@
+control substitution on
+
+# Rows that an index or another condition picks out of stored shapes give the
+# answers a look at every row gives, whatever the shapes beside them are.
+
+statement ok
+SET threads = 4;
+
+statement ok
+SET GLOBAL geometry_minimum_shredding_size = 0;
+
+statement ok
+CREATE TABLE towns AS SELECT i, i % 1000 AS part, CASE WHEN i >= 99990 OR i % 97 = 5 THEN NULL WHEN i % 1009 = 3 THEN 'POINT EMPTY' WHEN i % 20000 = 777 THEN ST_Buffer(ST_Point(i % 300, i // 300), 3) WHEN i % 25000 = 9 THEN ST_MakePoint(i % 300, i // 300, 5) ELSE ST_Point(i % 300, i // 300) END AS g FROM range(100000) t(i);
+
+statement ok
+CREATE TABLE indexed_towns AS FROM towns;
+
+statement ok
+CREATE INDEX ON indexed_towns USING inverted (g, part);
+
+statement ok
+VACUUM (FLUSH_TABLE) towns;
+
+statement ok
+VACUUM (FLUSH_TABLE) indexed_towns;
+
+query
+SELECT bool_or(segment_type LIKE 'STRUCT%[][]') AS below_lists FROM pragma_storage_info('towns') WHERE column_name = 'g';
+----
+below_lists
+t
+
+
+foreach table towns indexed_towns
+
+query
+SELECT count(*) FILTER (WHERE condition = 1) AS rows, count(*) FILTER (WHERE condition = 2) AS with_part, count(*) FILTER (WHERE condition = 3) AS or_part, count(*) FILTER (WHERE condition = 4) AS outside, count(*) FILTER (WHERE condition = 5) AS outside_with_part, count(*) FILTER (WHERE condition = 6) AS unknown, count(*) FILTER (WHERE condition = 7) AS near_or_null, count(*) FILTER (WHERE condition = 8) AS far
+FROM (SELECT 1 AS condition FROM ${table} WHERE ST_Intersects(g, 'POLYGON((10 10, 200 10, 200 200, 10 10))')
+      UNION ALL SELECT 2 FROM ${table} WHERE part = 17 AND ST_Intersects(g, 'POLYGON((10 10, 200 10, 200 200, 10 10))')
+      UNION ALL SELECT 3 FROM ${table} WHERE part = 17 OR ST_Intersects(g, 'POLYGON((10 10, 200 10, 200 200, 10 10))')
+      UNION ALL SELECT 4 FROM ${table} WHERE NOT ST_Intersects(g, 'POLYGON((10 10, 200 10, 200 200, 10 10))')
+      UNION ALL SELECT 5 FROM ${table} WHERE part < 30 AND NOT (ST_Intersects(g, 'POLYGON((10 10, 200 10, 200 200, 10 10))') AND part % 2 = 0)
+      UNION ALL SELECT 6 FROM ${table} WHERE ST_Intersects(g, 'POLYGON((10 10, 200 10, 200 200, 10 10))') IS NULL
+      UNION ALL SELECT 7 FROM ${table} WHERE g IS NULL OR ST_DWithin(g, 'POINT(100 100)', 20)
+      UNION ALL SELECT 8 FROM ${table} WHERE NOT ST_DWithin(g, 'POINT(100 100)', 20) AND part = 500);
+----
+rows	with_part	or_part	outside	outside_with_part	unknown	near_or_null	far
+18129	11	18218	80830	2795	1041	2282	96
+
+
+query
+SELECT (SELECT sum(i) FROM ${table} WHERE part = 17 AND ST_Intersects(g, 'POLYGON((10 10, 200 10, 200 200, 10 10))')) = (SELECT sum(i) FROM towns WHERE part = 17 AND ST_Intersects(g, 'POLYGON((10 10, 200 10, 200 200, 10 10))')::INT = 1) AS with_part,
+       (SELECT sum(i) FROM ${table} WHERE part = 17 OR ST_Intersects(g, 'POLYGON((10 10, 200 10, 200 200, 10 10))')) = (SELECT sum(i) FROM towns WHERE part = 17 OR ST_Intersects(g, 'POLYGON((10 10, 200 10, 200 200, 10 10))')::INT = 1) AS or_part,
+       (SELECT sum(i) FROM ${table} WHERE NOT ST_Intersects(g, 'POLYGON((10 10, 200 10, 200 200, 10 10))')) = (SELECT sum(i) FROM towns WHERE ST_Intersects(g, 'POLYGON((10 10, 200 10, 200 200, 10 10))')::INT = 0) AS outside,
+       (SELECT sum(i) FROM ${table} WHERE ST_Intersects(g, 'POLYGON((10 10, 200 10, 200 200, 10 10))') IS NULL) = (SELECT sum(i) FROM towns WHERE ST_Intersects(g, 'POLYGON((10 10, 200 10, 200 200, 10 10))')::INT IS NULL) AS unknown,
+       (SELECT sum(i) FROM ${table} WHERE g IS NULL OR ST_DWithin(g, 'POINT(100 100)', 20)) = (SELECT sum(i) FROM towns WHERE g IS NULL OR ST_DWithin(g, 'POINT(100 100)', 20)::INT = 1) AS near_or_null,
+       (SELECT sum(i) FROM ${table} WHERE NOT (ST_Intersects(g, 'POLYGON((10 10, 200 10, 200 200, 10 10))') OR ST_DWithin(g, 'POINT(290 290)', 50) OR part < 900)) = (SELECT sum(i) FROM towns WHERE ST_Intersects(g, 'POLYGON((10 10, 200 10, 200 200, 10 10))')::INT = 0 AND ST_DWithin(g, 'POINT(290 290)', 50)::INT = 0 AND part >= 900) AS in_none;
+----
+with_part	or_part	outside	unknown	near_or_null	in_none
+t	t	t	t	t	t
+
+
+query
+SELECT i, ST_AsText(g) AS shape FROM ${table} WHERE part BETWEEN 776 AND 777 AND ST_Intersects(g, 'POLYGON((170 2, 180 2, 180 10, 170 2))') ORDER BY i;
+----
+i	shape
+776	POINT(176 2)
+777	POLYGON((180 2,179.9423558412097 1.414729033951615,179.77163859753387 0.851949702904731,179.49440883690764 0.333289300941193,179.12132034355963 -0.121320343559642,178.6667106990588 -0.494408836907636,178.14805029709527 -0.77163859753386,177.5852709660484 -0.942355841209691,177 -1,176.4147290339516 -0.942355841209691,175.85194970290473 -0.77163859753386,175.3332893009412 -0.494408836907636,174.87867965644037 -0.121320343559643,174.50559116309236 0.333289300941193,174.22836140246613 0.85194970290473,174.0576441587903 1.414729033951614,174 2,174.0576441587903 2.585270966048385,174.22836140246613 3.148050297095269,174.50559116309236 3.666710699058806,174.87867965644037 4.121320343559642,175.3332893009412 4.494408836907636,175.85194970290473 4.77163859753386,176.4147290339516 4.942355841209691,177 5,177.5852709660484 4.942355841209691,178.14805029709527 4.77163859753386,178.6667106990588 4.494408836907636,179.12132034355963 4.121320343559643,179.49440883690764 3.666710699058806,179.77163859753387 3.148050297095271,179.9423558412097 2.585270966048386,180 2))
+
+
+query
+SELECT i, ST_AsText(g) AS shape FROM ${table} WHERE ST_DWithin(g, 'POINT(9 83)', 1) ORDER BY i;
+----
+i	shape
+24609	POINT(9 82)
+24908	POINT(8 83)
+24909	POINT(9 83)
+24910	POINT(10 83)
+25209	POINT(9 84)
+
+
+endloop

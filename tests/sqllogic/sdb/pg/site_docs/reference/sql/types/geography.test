@@ -1,0 +1,125 @@
+# DOCS_TEST: arcs
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    'LINESTRING(8.6 50.1, -122.4 37.8)'::GEOGRAPHY && 'POINT(-45 66)'::GEOGRAPHY AS on_the_globe,
+    'LINESTRING(8.6 50.1, -122.4 37.8)'::GEOMETRY && 'POINT(-45 66)'::GEOMETRY AS on_a_flat_map,
+    'LINESTRING(170 0, -170 0)'::GEOGRAPHY && 'POINT(180 0)'::GEOGRAPHY AS across_the_antimeridian;
+----
+on_the_globe	on_a_flat_map	across_the_antimeridian
+t	f	t
+
+
+# DOCS_TEST: input
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE cities (name TEXT, place GEOGRAPHY);
+
+statement ok
+INSERT INTO cities VALUES
+    ('Berlin', 'POINT(13.4 52.5)'),
+    ('Suva', ST_GeogFromText('POINT(178.4 -18.1)')),
+    ('Honolulu', ST_GeogFromWKB('\x0101000000CDCCCCCCCCBC63C0CDCCCCCCCC4C3540'));
+
+query
+SELECT name, ST_AsText(place) AS place
+FROM cities
+ORDER BY name;
+----
+name	place
+Berlin	POINT(13.4 52.5)
+Honolulu	POINT(-157.9 21.3)
+Suva	POINT(178.4 -18.1)
+
+
+# DOCS_TEST: wrap
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    ST_AsText('POINT(190 10)'::GEOGRAPHY) AS longitude,
+    ST_AsText('POINT(10 95)'::GEOGRAPHY) AS latitude;
+----
+longitude	latitude
+POINT(-170 10)	POINT(10 85)
+
+
+# DOCS_TEST: cast
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    typeof(COALESCE('POINT(1 2)'::GEOMETRY, 'POINT(1 2)'::GEOGRAPHY)) AS both,
+    ST_X('POINT(1 2)'::GEOGRAPHY::GEOMETRY) AS longitude;
+----
+both	longitude
+GEOGRAPHY	1
+
+
+# DOCS_TEST: crs
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    typeof('POINT(1 2)'::GEOGRAPHY('OGC:CRS84')) AS wgs84,
+    typeof('POINT(1 2)'::GEOGRAPHY('OGC:CRS83')) AS nad83,
+    ST_CRS('POINT(1 2)'::GEOGRAPHY) AS crs;
+----
+wgs84	nad83	crs
+GEOGRAPHY	GEOGRAPHY('OGC:CRS83')	OGC:CRS84
+
+
+# DOCS_TEST: boxes
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    'POINT(180 0)'::GEOGRAPHY && 'POINT(-180 0)'::GEOGRAPHY AS antimeridian,
+    'POINT(0 90)'::GEOGRAPHY && 'POINT(120 90)'::GEOGRAPHY AS north_pole,
+    'POLYGON((0 80, 90 80, 180 80, -90 80, 0 80))'::GEOGRAPHY && 'POINT(45 90)'::GEOGRAPHY AS ring_around_it;
+----
+antimeridian	north_pole	ring_around_it
+t	t	t
+
+
+# DOCS_TEST: statistics
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE routes (route GEOGRAPHY);
+
+statement ok
+INSERT INTO routes VALUES ('LINESTRING(178.4 -18.1, -157.9 21.3)');
+
+query
+SELECT (s).extent.x_min, (s).extent.x_max, (s).extent.y_min, (s).extent.y_max
+FROM (SELECT stats(route) AS s FROM routes LIMIT 1);
+----
+x_min	x_max	y_min	y_max
+178.4	-157.9	-18.1	21.3
+
+
+statement ok
+DROP TABLE cities, routes;
+
+
+# DOCS_TEST: finite
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    ST_AsText(TRY_CAST(ST_Point(13.4, 52.5) AS GEOGRAPHY)) AS place,
+    TRY_CAST(ST_Point(13.4, 'nan') AS GEOGRAPHY) AS no_place;
+----
+place	no_place
+POINT(13.4 52.5)	NULL

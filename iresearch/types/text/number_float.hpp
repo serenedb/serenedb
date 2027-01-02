@@ -21,6 +21,7 @@
 #pragma once
 
 #include "iresearch/types/text/number.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 
 #ifndef FMT_ZMIJ_ONLY
 #define FMT_ZMIJ_ONLY
@@ -105,11 +106,7 @@ struct Layout<NumberText::Json, T> {
 };
 
 struct Digits {
-#if FMT_ZMIJ_USE_SSE4_1
-  __m128i text;
-#else
-  char text[16];
-#endif
+  NumberText::Text16 text;
   char seventeenth;
   int count;
   int point;
@@ -119,14 +116,8 @@ template<typename ARCH, typename T>
 [[gnu::always_inline]] inline Digits ShortestDigits(T value) {
   const auto decimal = fmt::detail::to_decimal_digits(value);
   int counted;
-  const NumberText::Text16 text =
-    ARCH::SixteenDigits(decimal.hi, decimal.lo, counted);
   Digits digits;
-#if FMT_ZMIJ_USE_SSE4_1
-  digits.text = __m128i(text);
-#else
-  memcpy(digits.text, &text, 16);
-#endif
+  digits.text = ARCH::SixteenDigits(decimal.hi, decimal.lo, counted);
   digits.seventeenth = decimal.extra;
   __asm__("" : "+r"(counted));
   digits.count = decimal.num_digits != 0 ? decimal.num_digits : counted;
@@ -136,27 +127,17 @@ template<typename ARCH, typename T>
 }
 
 [[gnu::always_inline]] inline void Store17(char* out, const Digits& digits) {
-#if FMT_ZMIJ_USE_SSE4_1
-  _mm_storeu_si128(reinterpret_cast<__m128i*>(out), digits.text);
-#else
-  memcpy(out, digits.text, 16);
-#endif
+  irs::simd::Store(out, digits.text);
   out[16] = digits.seventeenth;
 }
 
 [[gnu::always_inline]] inline void WriteWithPoint(char* out,
                                                   const Digits& digits,
                                                   int point) {
-#if FMT_ZMIJ_USE_SSE4_1
-  const __m128i shuffle = _mm_load_si128(
-    reinterpret_cast<const __m128i*>(TABLES.point_shuffle[point]));
-  _mm_storeu_si128(reinterpret_cast<__m128i*>(out),
-                   _mm_shuffle_epi8(digits.text, shuffle));
-  out[16] = static_cast<char>(_mm_extract_epi8(digits.text, 15));
-#else
-  memcpy(out, digits.text, static_cast<size_t>(point));
-  memcpy(out + point + 1, digits.text + point, static_cast<size_t>(16 - point));
-#endif
+  const auto shuffle =
+    irs::simd::Load<NumberText::Text16>(TABLES.point_shuffle[point]);
+  irs::simd::Store(out, irs::simd::Lookup16(digits.text, shuffle));
+  out[16] = static_cast<char>(digits.text[15]);
   out[17] = digits.seventeenth;
   out[point] = '.';
 }
@@ -225,11 +206,9 @@ template<typename FORM, typename ARCH>
   }
 }
 
-template<typename FORM, typename ARCH, typename T>
-[[gnu::always_inline]] inline char* WriteShortest(T value, bool negative,
-                                                  char* out) {
-  using LAYOUT = Layout<FORM, T>;
-  const Digits digits = ShortestDigits<ARCH>(value);
+template<typename LAYOUT>
+[[gnu::always_inline]] inline char* WriteDigits(const Digits& digits,
+                                                bool negative, char* out) {
   const int point = digits.point;
   const int count = digits.count;
   *out = '-';
@@ -259,6 +238,13 @@ template<typename FORM, typename ARCH, typename T>
   WriteWithPoint(out, digits, 1);
   char* end = out + count + (count > 1);
   return WriteExponent<LAYOUT::SIGNED_EXPONENT>(end, point - 1);
+}
+
+template<typename FORM, typename ARCH, typename T>
+[[gnu::always_inline]] inline char* WriteShortest(T value, bool negative,
+                                                  char* out) {
+  return WriteDigits<Layout<FORM, T>>(ShortestDigits<ARCH>(value), negative,
+                                      out);
 }
 
 template<typename FORM, typename ARCH, typename T>

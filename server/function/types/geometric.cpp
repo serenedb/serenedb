@@ -23,16 +23,19 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 
 #include <array>
 #include <bit>
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <numbers>
 #include <span>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
@@ -56,8 +59,7 @@
 #include "server/function/types/cast.hpp"
 #include "server/function/types/float.hpp"
 #include "server/function/types/function.hpp"
-
-#pragma clang fp contract(off)
+#include "server/planner/expression/cast.hpp"
 
 namespace irs::pg {
 namespace geo {
@@ -86,6 +88,12 @@ struct Box {
 struct Circle {
   Point center;
   double radius;
+};
+
+template<size_t Axes>
+struct Corners {
+  std::array<double, Axes> low;
+  std::array<double, Axes> high;
 };
 
 constexpr double kInfinity = std::numeric_limits<double>::infinity();
@@ -281,9 +289,7 @@ template<typename T>
 using GeometricArg = RecursiveArg<T, Read<T>>;
 
 template<typename T>
-  requires(std::is_same_v<T, Point> || std::is_same_v<T, Line> ||
-           std::is_same_v<T, Lseg> || std::is_same_v<T, Box> ||
-           std::is_same_v<T, Circle>)
+  requires std::is_trivially_copyable_v<T>
 void StoreValue(duckdb::Vector& vector, duckdb::idx_t row, const T& value) {
   const auto fields =
     std::bit_cast<std::array<double, sizeof(T) / sizeof(double)>>(value);
@@ -1563,6 +1569,30 @@ bool ComparePointCounts(const PathView& left, const PathView& right) {
   return Compare(left.points.Size(), right.points.Size());
 }
 
+template<size_t Axes>
+Corners<Axes> Ordered(Corners<Axes> box) {
+  for (size_t axis = 0; axis != Axes; ++axis) {
+    if (box.low[axis] > box.high[axis]) {
+      std::swap(box.low[axis], box.high[axis]);
+    }
+  }
+  return box;
+}
+
+Corners<2> Flatten(const Corners<3>& box) {
+  return {.low = {box.low[0], box.low[1]}, .high = {box.high[0], box.high[1]}};
+}
+
+Corners<3> Raise(const Corners<2>& box) {
+  return {.low = {box.low[0], box.low[1], 0},
+          .high = {box.high[0], box.high[1], 0}};
+}
+
+Box NativeBox(const Corners<3>& box) {
+  return {.high = {.x = box.high[0], .y = box.high[1]},
+          .low = {.x = box.low[0], .y = box.low[1]}};
+}
+
 // Text input.
 
 class Input {
@@ -1581,6 +1611,16 @@ class Input {
       return false;
     }
     ++_pos;
+    return true;
+  }
+
+  bool Word(std::string_view word) {
+    SkipSpaces();
+    if (!absl::StartsWithIgnoreCase(_text.substr(_pos), word)) {
+      return Fail();
+    }
+    _pos += word.size();
+    SkipSpaces();
     return true;
   }
 
@@ -1736,6 +1776,25 @@ std::optional<irs::pg::SqlErrorData> Parse(std::string_view text, Box& box) {
   return std::nullopt;
 }
 
+template<size_t Axes>
+std::optional<irs::pg::SqlErrorData> Parse(std::string_view text,
+                                           Corners<Axes>& box) {
+  constexpr bool kHasZ = Axes == 3;
+  Input input{text, kHasZ ? "box3d" : "box2d"};
+  box = {};
+  const auto corner = [&](std::array<double, Axes>& values, char end) {
+    return input.Number(values[0]) && input.Number(values[1]) &&
+           (!kHasZ || input.Peek() == end || input.Number(values.back()));
+  };
+  if (!input.Word(kHasZ ? "BOX3D" : "BOX") || !input.Word("(") ||
+      !corner(box.low, ',') || !input.Word(",") || !corner(box.high, ')') ||
+      !input.Word(")") || !input.AtEnd()) {
+    return input.TakeError();
+  }
+  box = Ordered(box);
+  return std::nullopt;
+}
+
 std::optional<irs::pg::SqlErrorData> Parse(std::string_view text, Line& line) {
   Input input{text, "line"};
   input.SkipSpaces();
@@ -1846,6 +1905,12 @@ std::optional<irs::pg::SqlErrorData> Check(Box& box) {
   return std::nullopt;
 }
 
+template<size_t Axes>
+std::optional<irs::pg::SqlErrorData> Check(Corners<Axes>& box) {
+  box = Ordered(box);
+  return std::nullopt;
+}
+
 std::optional<irs::pg::SqlErrorData> Check(Line& line) {
   if (FpZero(line.a) && FpZero(line.b)) {
     return SQL_ERROR_DATA(
@@ -1940,7 +2005,13 @@ bool Recv(std::string_view data, Polygon& value) {
 
 // Text and binary output.
 
-template<bool kShortest>
+enum class Numbers : uint8_t {
+  Shortest,
+  Digits,
+  Rounded,
+};
+
+template<Numbers kNumbers>
 class TextWriter {
  public:
   TextWriter(int digits, absl::FunctionRef<void(std::string_view)> write)
@@ -1950,13 +2021,17 @@ class TextWriter {
 
   void Number(double value) {
     char buffer[kNumberStrMaxLen];
-    const char* end;
-    if constexpr (kShortest) {
-      end = duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(
-        value, buffer);
-    } else {
-      end = duckdb::WritePostgresFloatDigits(value, _digits, buffer);
-    }
+    const char* const end = [&] {
+      if constexpr (kNumbers == Numbers::Shortest) {
+        return duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(
+          value, buffer);
+      } else if constexpr (kNumbers == Numbers::Digits) {
+        return duckdb::WritePostgresFloatDigits(value, _digits, buffer);
+      } else {
+        constexpr int kDecimals = 15;
+        return duckdb::NumberText::WriteRounded(value, kDecimals, buffer);
+      }
+    }();
     _write({buffer, static_cast<size_t>(end - buffer)});
   }
 
@@ -2037,6 +2112,21 @@ void Write(Writer& writer, const Circle& circle) {
   writer.Text(">");
 }
 
+template<typename Writer, size_t Axes>
+void Write(Writer& writer, const Corners<Axes>& box) {
+  writer.Text(Axes == 3 ? "BOX3D" : "BOX");
+  std::string_view before = "(";
+  for (const auto& corner : {box.low, box.high}) {
+    for (const auto value : corner) {
+      writer.Text(before);
+      writer.Number(value);
+      before = " ";
+    }
+    before = ",";
+  }
+  writer.Text(")");
+}
+
 template<typename T>
 void Send(const T& value, absl::FunctionRef<uint8_t*(size_t)> alloc) {
   const auto fields =
@@ -2102,6 +2192,12 @@ struct Kind<Geometric::Polygon> : KindOf<Polygon, PolygonView> {};
 template<>
 struct Kind<Geometric::Circle> : KindOf<Circle> {};
 
+template<>
+struct Kind<Geometric::Box2d> : KindOf<Corners<2>> {};
+
+template<>
+struct Kind<Geometric::Box3d> : KindOf<Corners<3>> {};
+
 Path ToValue(const PathView& path) {
   return {.closed = path.closed,
           .points = MapPoints(path.points, std::identity{})};
@@ -2159,6 +2255,16 @@ duckdb::LogicalType StorageType(Geometric kind) {
       return duckdb::LogicalType::STRUCT({{"points", PointList()}});
     case Geometric::Circle: {
       constexpr std::array<std::string_view, 3> kFields = {"x", "y", "radius"};
+      return Doubles(kFields);
+    }
+    case Geometric::Box2d: {
+      constexpr std::array<std::string_view, 4> kFields = {"xmin", "ymin",
+                                                           "xmax", "ymax"};
+      return Doubles(kFields);
+    }
+    case Geometric::Box3d: {
+      constexpr std::array<std::string_view, 6> kFields = {
+        "xmin", "ymin", "zmin", "xmax", "ymax", "zmax"};
       return Doubles(kFields);
     }
   }
@@ -2340,6 +2446,18 @@ struct Sql<Circle> {
 };
 
 template<>
+struct Sql<Corners<2>> {
+  using Arg = GeometricArg<Corners<2>>;
+  static duckdb::LogicalType Type() { return BOX2D(); }
+};
+
+template<>
+struct Sql<Corners<3>> {
+  using Arg = GeometricArg<Corners<3>>;
+  static duckdb::LogicalType Type() { return BOX3D(); }
+};
+
+template<>
 struct Sql<PathView> {
   using Arg = GeometricArg<PathView>;
   static duckdb::LogicalType Type() { return PATH(); }
@@ -2385,9 +2503,18 @@ void RegisterCast(duckdb::CastFunctionSet& casts) {
   }(Fn);
 }
 
+template<auto Fn>
+void RegisterImplicitCast(duckdb::CastFunctionSet& casts) {
+  [&]<typename R, typename A>(R (*)(const A&)) {
+    casts.RegisterCastFunction(Sql<A>::Type(), Sql<R>::Type(),
+                               UnaryCast<typename Sql<A>::Arg, Fn>, 10);
+  }(Fn);
+}
+
 void Operator(Functions& functions, std::string_view symbol,
               std::string_view procedure, duckdb::ScalarFunction function) {
   Add(functions, procedure, function);
+  function.alias_of = procedure;
   Add(functions, symbol, std::move(function));
 }
 
@@ -2421,6 +2548,11 @@ void RegisterCasts(duckdb::CastFunctionSet& casts) {
   RegisterType<Geometric::Path>(casts);
   RegisterType<Geometric::Polygon>(casts);
   RegisterType<Geometric::Circle>(casts);
+  RegisterType<Geometric::Box2d>(casts);
+  RegisterType<Geometric::Box3d>(casts);
+  RegisterImplicitCast<&Raise>(casts);
+  RegisterImplicitCast<&Flatten>(casts);
+  RegisterCast<&NativeBox>(casts);
   RegisterCast<&PointBox>(casts);
   RegisterCast<&LsegCenter>(casts);
   RegisterCast<&PathPolygon>(casts);
@@ -2437,7 +2569,22 @@ void RegisterCasts(duckdb::CastFunctionSet& casts) {
   RegisterCast<&CirclePolygon>(casts);
 }
 
+std::unique_ptr<duckdb::Expression> BindAsCast(
+  duckdb::FunctionBindExpressionInput& input) {
+  return duckdb::BoundCastExpression::AddCastToType(
+    input.context, std::move(input.children[0]),
+    input.bound_function.GetReturnType());
+}
+
+duckdb::ScalarFunction CastOf(duckdb::LogicalType from,
+                              duckdb::LogicalType to) {
+  duckdb::ScalarFunction function({std::move(from)}, std::move(to), nullptr);
+  function.SetBindExpressionCallback(BindAsCast);
+  return function;
+}
+
 void RegisterPointFunctions(Functions& functions) {
+  Add(functions, "point", CastOf(duckdb::LogicalType::GEOMETRY(), POINT()));
   Add(functions, "point", Function<&ConstructPoint>());
   Add(functions, "point", Function<&BoxCenter>());
   Add(functions, "point", Function<&CircleCenter>());
@@ -2561,6 +2708,8 @@ void RegisterLsegFunctions(Functions& functions) {
 }
 
 void RegisterBoxFunctions(Functions& functions) {
+  Add(functions, "box", CastOf(duckdb::LogicalType::GEOMETRY(), BOX()));
+  Add(functions, "box", CastOf(BOX3D(), BOX()));
   Add(functions, "box", Function<&PointBox>());
   Add(functions, "box", Function<&MakeBox>());
   Add(functions, "box", Function<&PolygonBounds>());
@@ -2608,6 +2757,7 @@ void RegisterBoxFunctions(Functions& functions) {
 }
 
 void RegisterPathFunctions(Functions& functions) {
+  Add(functions, "path", CastOf(duckdb::LogicalType::GEOMETRY(), PATH()));
   Add(functions, "path", Function<&PolygonPath>());
   Add(functions, "area", Function<&PathArea>());
   Add(functions, "length", Function<&PathLength>());
@@ -2641,6 +2791,7 @@ void RegisterPathFunctions(Functions& functions) {
 }
 
 void RegisterPolygonFunctions(Functions& functions) {
+  Add(functions, "polygon", CastOf(duckdb::LogicalType::GEOMETRY(), POLYGON()));
   Add(functions, "polygon", Function<&BoxPolygon>());
   Add(functions, "polygon", Function<&CirclePolygon>());
   Add(functions, "polygon", Function<&CirclePolygonWith>());
@@ -2748,6 +2899,14 @@ duckdb::LogicalType CIRCLE() {
   return NamedType<kCircle>([] { return geo::StorageType(Geometric::Circle); });
 }
 
+duckdb::LogicalType BOX2D() {
+  return NamedType<kBox2d>([] { return geo::StorageType(Geometric::Box2d); });
+}
+
+duckdb::LogicalType BOX3D() {
+  return NamedType<kBox3d>([] { return geo::StorageType(Geometric::Box3d); });
+}
+
 std::optional<Geometric> GeometricOf(const duckdb::LogicalType& type) {
   switch (type.BaseOid()) {
     case kPoint:
@@ -2764,6 +2923,10 @@ std::optional<Geometric> GeometricOf(const duckdb::LogicalType& type) {
       return Geometric::Polygon;
     case kCircle:
       return Geometric::Circle;
+    case kBox2d:
+      return Geometric::Box2d;
+    case kBox3d:
+      return Geometric::Box3d;
     default:
       return std::nullopt;
   }
@@ -2772,6 +2935,7 @@ std::optional<Geometric> GeometricOf(const duckdb::LogicalType& type) {
 char ArrayDelimiter(const duckdb::LogicalType& element) {
   switch (element.id()) {
     case duckdb::LogicalTypeId::GEOMETRY:
+    case duckdb::LogicalTypeId::GEOGRAPHY:
       return ':';
     case duckdb::LogicalTypeId::STRUCT:
       return GeometricOf(element) == Geometric::Box ? ';' : ',';
@@ -2813,7 +2977,11 @@ template<Geometric K, bool kShortest>
 void WriteText(const duckdb::RecursiveUnifiedVectorFormat& value,
                duckdb::idx_t index, int digits,
                absl::FunctionRef<void(std::string_view)> write) {
-  TextWriter<kShortest> writer{digits, write};
+  constexpr auto kNumbers = K == Geometric::Box2d || K == Geometric::Box3d
+                              ? Numbers::Rounded
+                            : kShortest ? Numbers::Shortest
+                                        : Numbers::Digits;
+  TextWriter<kNumbers> writer{digits, write};
   Write(writer, Read<typename Kind<K>::View>(value, index));
 }
 

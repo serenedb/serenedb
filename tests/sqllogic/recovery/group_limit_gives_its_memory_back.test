@@ -9,7 +9,7 @@ statement ok
 SET disabled_optimizers = 'join_order,build_side_probe_side';
 
 statement ok
-CREATE TABLE things AS SELECT hash(i) % 300000 AS k, i // 10 AS o, 'text ' || i // 10 AS x, i AS v FROM range(3000000) r(i);
+CREATE TABLE things WITH (compaction_interval = 0) AS SELECT hash(i) % 300000 AS k, i // 10 AS o, 'text ' || i // 10 AS x, i AS v FROM range(3000000) r(i);
 
 foreach key k o x
 
@@ -26,3 +26,19 @@ rows	is_free
 100000	t
 
 endloop
+
+foreach states count(*) string_agg(x,',') list(v) min(x)
+
+query
+WITH top AS MATERIALIZED (SELECT ${states} AS a FROM things GROUP BY k HAVING sum(v) >= 0 LIMIT 100000), n AS MATERIALIZED (SELECT count(a) AS rows FROM top) SELECT n.rows, sum(m.memory_usage_bytes) < 1000000 AS is_free FROM sdb_memory() m, n WHERE m.tag IN ('HASH_TABLE', 'ALLOCATOR') GROUP BY ALL;
+----
+rows	is_free
+100000	t
+
+endloop
+
+query
+WITH top AS MATERIALIZED (SELECT k, count(*) AS c, sum(v) AS s, string_agg(x, ',' ORDER BY v) AS a FROM things GROUP BY k HAVING sum(v) >= 0 LIMIT 100000), n AS MATERIALIZED (SELECT * FROM top) SELECT count(*) AS rows, count(*) FILTER (n.c = t.c AND n.s = t.s AND n.a = t.a) AS right FROM n JOIN (SELECT k, count(*) AS c, sum(v) AS s, string_agg(x, ',' ORDER BY v) AS a FROM things GROUP BY k) t USING (k);
+----
+rows	right
+100000	100000

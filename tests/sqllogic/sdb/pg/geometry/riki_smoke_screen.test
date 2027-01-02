@@ -1,6 +1,6 @@
 query
-SELECT hero, encode_geojson(cloud, coding := 's2point') IS NULL AS hidden_on_globe,
-       encode_geojson(cloud, coding := 's2latlngf64') IS NULL AS hidden_on_map
+SELECT hero, TRY_CAST(cloud AS GEOGRAPHY) IS NULL AS hidden_on_the_globe,
+       TRY_CAST(cloud AS GEOMETRY) IS NULL AS hidden_on_the_plane
 FROM (VALUES
     ('Riki', '{"type":"Polygon","coordinates":[[[3,22],[3,22],[3,22],[3,22]]]}'),
     ('Bounty Hunter', '{"type":"MultiPolygon","coordinates":[[[[3,22],[3,22],[3,22],[3,22]]]]}'),
@@ -9,8 +9,8 @@ FROM (VALUES
 ) AS smoke(hero, cloud)
 ORDER BY hero;
 ----
-hero	hidden_on_globe	hidden_on_map
-Bounty Hunter	t	t
+hero	hidden_on_the_globe	hidden_on_the_plane
+Bounty Hunter	f	f
 Chinchopa	f	f
 Pudge	f	f
-Riki	t	t
+Riki	f	f

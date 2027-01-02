@@ -278,9 +278,17 @@ std::unique_ptr<TypeExpression> TypeExpression::FromLogicalType(
       break;
     }
     case LogicalTypeId::GEOMETRY:
-      if (GeoType::HasCRS(type)) {
+    case LogicalTypeId::GEOGRAPHY:
+      if (const auto shape = GeoType::GetShape(type)) {
+        children.push_back(
+          LiteralChild(ConstantExpression::String(GeoType::ShapeName(*shape))));
+        if (const auto srid = GeoType::GetSrid(type)) {
+          children.push_back(LiteralChild(
+            ConstantExpression::Integer(static_cast<int32_t>(srid))));
+        }
+      } else if (GeoType::NamesCRS(type)) {
         children.push_back(LiteralChild(
-          ConstantExpression::String(GeoType::GetCRS(type).GetDefinition())));
+          ConstantExpression::String(GeoType::GetCRS(type)->GetDefinition())));
       }
       break;
     case LogicalTypeId::ENUM:

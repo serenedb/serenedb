@@ -27,6 +27,7 @@
 #include <memory>
 #include <utility>
 
+#include "iresearch/search/bitset/joint_fold.hpp"
 #include "iresearch/search/bitset/storage.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
@@ -55,6 +56,7 @@ H AbslHashValue(H h, const FoldKey& key) {
 struct ListExtents {
   double docs = 0;
   double read = 0;
+  double long_read = 0;
   double windows = 0;
   double probe = 0;
   double build = 0;
@@ -62,13 +64,28 @@ struct ListExtents {
 
 class SegmentFolds {
  public:
-  explicit SegmentFolds(double share) noexcept : _share{share} {}
+  explicit SegmentFolds(double share, double threads = 1) noexcept
+    : _share{share}, _threads{threads} {}
 
   double Share() const noexcept { return _share; }
+
+  double Threads() const noexcept { return _threads; }
 
   template<typename Make>
   FoldPtr Get(const FoldKey& key, Make&& make) {
     return At(key).set.Get(std::forward<Make>(make));
+  }
+
+  const Lazy<FoldPtr>& Watch(const FoldKey& key) { return At(key).set; }
+
+  template<typename Join, typename Make>
+  FoldPtr GetTogether(const FoldKey& key, Join&& join, Make&& make) {
+    auto& lists = At(key);
+    if (!lists.set.Done()) {
+      join(lists.joint);
+    }
+    return lists.set.Get(
+      [&] { return lists.joint.Failed() ? make() : lists.joint.Publish(); });
   }
 
   template<typename Make>
@@ -91,6 +108,7 @@ class SegmentFolds {
   struct Lists {
     Lazy<FoldPtr> set;
     Lazy<ListExtents> extents;
+    JointFold joint;
   };
 
   Lists& At(const FoldKey& key) {
@@ -99,6 +117,7 @@ class SegmentFolds {
   }
 
   double _share;
+  double _threads;
   absl::Mutex _mutex;
   containers::NodeHashMap<FoldKey, Lists> _folds ABSL_GUARDED_BY(_mutex);
 };

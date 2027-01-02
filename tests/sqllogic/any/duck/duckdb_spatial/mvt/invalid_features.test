@@ -2,124 +2,296 @@ onlyif duckdb
 statement ok
 LOAD spatial
 
+onlyif duckdb
 statement error
 SELECT ST_AsMVT(1);
 ----
 <REGEX>:.*ST_AsMVT: first argument must be a STRUCT \(i\.e\. a row type\).*
 
 
+skipif duckdb
+statement error
+SELECT ST_AsMVT(1);
+----
+db error: ERROR: ST_AsMVT takes whole rows, not INTEGER
+HINT: Write ST_AsMVT(q) FROM (SELECT ...) AS q.
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'id': 1});
 ----
 <REGEX>:.*ST_AsMVT: input row must contain a geometry column.*
 
 
+skipif duckdb
+statement error
+SELECT ST_AsMVT({'id': 1});
+----
+db error: ERROR: the rows of ST_AsMVT have no geometry column
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'x': ST_Point(1, 2), 'y': ST_Point(3, 4)});
 ----
 <REGEX>:.*ST_AsMVT: only one geometry column is allowed in the input row.*
 
 
+skipif duckdb
+query
+SELECT hex(ST_AsMVT({'x': ST_Point(1, 2), 'y': ST_Point(3, 4)})) AS tile;
+----
+tile
+1A2C0A0764656661756C74120B12020000180122030902041A0179220C0A0A504F494E5428332034292880207802
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 42}, '');
 ----
 <REGEX>:.*ST_AsMVT: layer name cannot be empty.*
 
 
+skipif duckdb
+query
+SELECT hex(ST_AsMVT({'g': ST_Point(1, 2), 'id': 42}, '')) AS tile;
+----
+tile
+1A1C0A00120B12020000180122030902041A0269642202282A2880207802
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 42}, 'a', 0);
 ----
 <REGEX>:.*ST_AsMVT: extent must be greater than zero.*
 
 
+skipif duckdb
+statement error
+SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 42}, 'a', 0);
+----
+db error: ERROR: the extent of a vector tile must be positive
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 42}, 'a', NULL::INTEGER);
 ----
 <REGEX>:.*ST_AsMVT: extent cannot be NULL.*
 
 
+skipif duckdb
+query
+SELECT hex(ST_AsMVT({'g': ST_Point(1, 2), 'id': 42}, 'a', NULL::INTEGER)) AS tile;
+----
+tile
+1A1D0A0161120B12020000180122030902041A0269642202282A2880207802
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 42}, 'a', 32, '');
 ----
 <REGEX>:.*ST_AsMVT: geometry column name cannot be empty.*
 
 
+skipif duckdb
+statement error
+SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 42}, 'a', 32, '');
+----
+db error: ERROR: the rows of ST_AsMVT have no geometry column ""
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 42}, 'a', 32, 'id');
 ----
 <REGEX>:.*ST_AsMVT: input row must contain a geometry column.*
 
 
+skipif duckdb
+statement error
+SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 42}, 'a', 32, 'id');
+----
+db error: ERROR: the rows of ST_AsMVT have no geometry column "id"
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 42}, 'a', 32, 'g', '');
 ----
 <REGEX>:.*ST_AsMVT: feature id column name cannot be empty.*
 
 
+skipif duckdb
+statement error
+SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 42}, 'a', 32, 'g', '');
+----
+db error: ERROR: the rows of ST_AsMVT have no integer column ""
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 42}, 'a', 32, 'g', 'key');
 ----
 <REGEX>:.*ST_AsMVT: feature id column not found in input row.*
 
 
+skipif duckdb
+statement error
+SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 42}, 'a', 32, 'g', 'key');
+----
+db error: ERROR: the rows of ST_AsMVT have no integer column "key"
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 'x'}, 'a', 32, 'g', 'id');
 ----
 <REGEX>:.*ST_AsMVT: feature id column must be of type INTEGER or BIGINT.*
 
 
+skipif duckdb
+statement error
+SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 'x'}, 'a', 32, 'g', 'id');
+----
+db error: ERROR: the rows of ST_AsMVT have no integer column "id"
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_GeomFromText('POINT EMPTY')});
 ----
 <REGEX>:.*ST_AsMVT: POINT geometry cant be empty.*
 
 
+skipif duckdb
+query
+SELECT hex(ST_AsMVT({'g': ST_GeomFromText('POINT EMPTY')})) AS tile;
+----
+tile
+(empty)
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_GeomFromText('POLYGON EMPTY')});
 ----
 <REGEX>:.*ST_AsMVT: POLYGON geometry cant be empty.*
 
 
+skipif duckdb
+query
+SELECT hex(ST_AsMVT({'g': ST_GeomFromText('POLYGON EMPTY')})) AS tile;
+----
+tile
+(empty)
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_GeomFromText('MULTIPOINT EMPTY')});
 ----
 <REGEX>:.*ST_AsMVT: MULTI_POINT geometry cant be empty.*
 
 
+skipif duckdb
+query
+SELECT hex(ST_AsMVT({'g': ST_GeomFromText('MULTIPOINT EMPTY')})) AS tile;
+----
+tile
+(empty)
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_GeomFromText('MULTILINESTRING EMPTY')});
 ----
 <REGEX>:.*ST_AsMVT: MULTI_LINESTRING geometry cant be empty.*
 
 
+skipif duckdb
+query
+SELECT hex(ST_AsMVT({'g': ST_GeomFromText('MULTILINESTRING EMPTY')})) AS tile;
+----
+tile
+(empty)
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_GeomFromText('MULTIPOLYGON EMPTY')});
 ----
 <REGEX>:.*ST_AsMVT: MULTI_POLYGON geometry cant be empty.*
 
 
+skipif duckdb
+query
+SELECT hex(ST_AsMVT({'g': ST_GeomFromText('MULTIPOLYGON EMPTY')})) AS tile;
+----
+tile
+(empty)
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_GeomFromText('LINESTRING EMPTY')});
 ----
 <REGEX>:.*ST_AsMVT: LINESTRING geometry cant contain less than 2 vertices.*
 
 
+skipif duckdb
+query
+SELECT hex(ST_AsMVT({'g': ST_GeomFromText('LINESTRING EMPTY')})) AS tile;
+----
+tile
+(empty)
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_GeomFromText('GEOMETRYCOLLECTION (POINT (1 2))')});
 ----
 <REGEX>:.*ST_AsMVT: Geometries of type "GEOMETRYCOLLECTION" are not supported.*
 
 
+skipif duckdb
+statement error
+SELECT ST_AsMVT({'g': ST_GeomFromText('GEOMETRYCOLLECTION (POINT (1 2))')});
+----
+db error: ERROR: a vector tile takes no GEOMETRYCOLLECTION
+HINT: ST_AsMVTGeom and ST_CollectionExtract keep the parts of one kind.
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_Point(2147483648, 0)});
 ----
 <REGEX>:.*ST_AsMVT: coordinate out of range for int32_t.*
 
 
+skipif duckdb
+statement error
+SELECT ST_AsMVT({'g': ST_Point(2147483648, 0)});
+----
+db error: ERROR: coordinate 2147483648 is out of range for a vector tile
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_Point(1, 2), 'hero': ['Pudge', 'Chinchopa']});
 ----
 <REGEX>:(?s).*ST_AsMVT: property column "hero" has unsupported type "VARCHAR\[\]".*
+
+
+skipif duckdb
+query
+SELECT hex(ST_AsMVT({'g': ST_Point(1, 2), 'hero': ['Pudge', 'Chinchopa']})) AS tile;
+----
+tile
+1A370A0764656661756C74120B12020000180122030902041A046865726F22140A125B50756467652C204368696E63686F70615D2880207802
 
 
 onlyif duckdb
@@ -130,23 +302,53 @@ SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 2147483648::BIGINT}, 'hooks', 4096, 
 
 
 skipif duckdb
-statement ok
-SELECT ST_AsMVT({'g': ST_Point(1, 2), 'id': 2147483648::BIGINT}, 'hooks', 4096, 'g', 'id');
+query
+SELECT hex(ST_AsMVT({'g': ST_Point(1, 2), 'id': 2147483648::BIGINT}, 'hooks', 4096, 'g', 'id')) AS tile;
+----
+tile
+1A1B0A05686F6F6B73120D088080808008180122030902042880207802
 
 
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_GeomFromText('MULTIPOINT ((1 1), EMPTY)')});
 ----
 <REGEX>:.*ST_AsMVT: POINT geometry cant be empty.*
 
 
+skipif duckdb
+query
+SELECT hex(ST_AsMVT({'g': ST_GeomFromText('MULTIPOINT ((1 1), EMPTY)')})) AS tile;
+----
+tile
+1A170A0764656661756C741207180122030902022880207802
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_GeomFromText('MULTILINESTRING ((1 2, 3 4), EMPTY)')});
 ----
 <REGEX>:.*ST_AsMVT: LINESTRING geometry cant contain less than 2 vertices.*
 
 
+skipif duckdb
+query
+SELECT hex(ST_AsMVT({'g': ST_GeomFromText('MULTILINESTRING ((1 2, 3 4), EMPTY)')})) AS tile;
+----
+tile
+1A1A0A0764656661756C74120A180222060902040A04042880207802
+
+
+onlyif duckdb
 statement error
 SELECT ST_AsMVT({'g': ST_GeomFromText('MULTIPOLYGON (((1 1, 3 1, 2 2, 1 1)), EMPTY)')});
 ----
 <REGEX>:.*ST_AsMVT: POLYGON geometry cant be empty.*
+
+
+skipif duckdb
+query
+SELECT hex(ST_AsMVT({'g': ST_GeomFromText('MULTIPOLYGON (((1 1, 3 1, 2 2, 1 1)), EMPTY)')})) AS tile;
+----
+tile
+1A1D0A0764656661756C74120D1803220909020212040001020F2880207802

@@ -21,12 +21,10 @@
 #include "server/remote/postgres/types.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
 
-#include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/types/builtin.hpp"
@@ -126,13 +124,12 @@ duckdb::LogicalType Builtin(const irs::pg::BuiltinType& builtin,
   return AsText(type);
 }
 
-duckdb::LogicalType Geometry(int32_t modifier) {
-  const auto srid = modifier > 0
-                      ? static_cast<int32_t>(
-                          (static_cast<uint32_t>(modifier) & 0x0FFFFF00U) >> 8)
-                      : 0;
-  return srid > 0 ? duckdb::LogicalType::GEOMETRY(absl::StrCat("EPSG:", srid))
-                  : duckdb::LogicalType::GEOMETRY();
+duckdb::LogicalType Geo(duckdb::LogicalTypeId id, int32_t modifier) {
+  using duckdb::GeoType;
+  const auto type = GeoType::WithSrid(id, GeoType::SridOfTypmod(modifier));
+  return modifier > 0
+           ? GeoType::WithShape(type, GeoType::ShapeOfTypmod(modifier))
+           : type;
 }
 
 duckdb::LogicalType Array(const PostgresTypeRow& row,
@@ -203,7 +200,10 @@ duckdb::LogicalType FromPostgres(const PostgresTypeRow& row, PostgresType& type,
     return Builtin(*builtin, row.modifier, type);
   }
   if (row.name == "geometry") {
-    return Geometry(row.modifier);
+    return Geo(duckdb::LogicalTypeId::GEOMETRY, row.modifier);
+  }
+  if (row.name == "geography") {
+    return Geo(duckdb::LogicalTypeId::GEOGRAPHY, row.modifier);
   }
   if (row.schema.empty() ||
       (row.kind != 0 && row.kind != 'e' && row.kind != 'c')) {
@@ -243,6 +243,7 @@ duckdb::LogicalType ToPostgres(const duckdb::LogicalType& type) {
     case duckdb::LogicalTypeId::UUID:
     case duckdb::LogicalTypeId::VARCHAR:
     case duckdb::LogicalTypeId::GEOMETRY:
+    case duckdb::LogicalTypeId::GEOGRAPHY:
       return type;
     case duckdb::LogicalTypeId::LIST:
       return duckdb::LogicalType::LIST(
@@ -278,28 +279,15 @@ duckdb::LogicalType ToPostgres(const duckdb::LogicalType& type) {
   }
 }
 
-int32_t SridOf(const duckdb::LogicalType& type) {
-  if (type.id() != duckdb::LogicalTypeId::GEOMETRY ||
-      !duckdb::GeoType::HasCRS(type)) {
-    return 0;
-  }
-  const std::string_view id = duckdb::GeoType::GetCRS(type).GetIdentifier();
-  const auto colon = id.find(':');
-  int32_t srid = 0;
-  return colon != std::string_view::npos &&
-             absl::SimpleAtoi(id.substr(colon + 1), &srid)
-           ? std::max(srid, 0)
-           : 0;
-}
-
 std::string PostgresTypeName(const duckdb::LogicalType& type) {
   if (type.HasBase()) {
     return PostgresTypeName(type.Base());
   }
-  if (type.id() == duckdb::LogicalTypeId::GEOMETRY) {
-    const auto srid = SridOf(type);
-    return srid != 0 ? absl::StrCat("geometry(Geometry, ", srid, ")")
-                     : "geometry";
+  if (duckdb::GeoType::IsGeo(type)) {
+    const std::string_view name =
+      type.id() == duckdb::LogicalTypeId::GEOGRAPHY ? "geography" : "geometry";
+    return absl::StrCat(
+      name, duckdb::GeoType::TypmodName(duckdb::GeoType::GetTypmod(type)));
   }
   if (type.BaseOid() == irs::pg::kChar) {
     return "\"char\"";

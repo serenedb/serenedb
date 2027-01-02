@@ -214,89 +214,6 @@ void RegisterPositionFunctions(duckdb::BuiltinFunctions& loader) {
   loader.AddFunction(std::move(set));
 }
 
-// ST_* geo predicates. All are stubs at runtime -- the filter builder claims
-// them at bind time and rewrites them into iresearch GeoFilter /
-// GeoDistanceFilter calls. Field and centroid each accept VARCHAR
-// (GeoJSON-text literal) or GEOMETRY('OGC:CRS84'); the catalog gates JSON-vs-
-// GEOMETRY column types separately at CREATE INDEX time.
-void RegisterGeoFunctions(duckdb::BuiltinFunctions& loader) {
-  // Pin GEOMETRY signatures to CRS84 so DuckDB's bind-time geo cast rules
-  // apply: matching-CRS values pass through unchanged (CRS metadata
-  // preserved), cross-CRS values are refused, bare-GEOMETRY values
-  // reinterpret to CRS84. Without the pin, the bind cast to bare GEOMETRY
-  // would silently strip CRS metadata before the filter builder can
-  // validate it.
-  const duckdb::LogicalType geo_arg_types[] = {
-    duckdb::LogicalType::VARCHAR, duckdb::LogicalType::GEOMETRY("OGC:CRS84")};
-
-  // ST_Distance_Between(field, centroid, min_distance, max_distance,
-  //                     [include_min, [include_max]]) -> bool
-  //
-  // field   : JSON column (GeoJSON) or GEOMETRY column.
-  // centroid: JSON value (GeoJSON) or GEOMETRY value.
-  //
-  // Register all 4 type combinations for the (field, centroid) pair across
-  // each arity so DuckDB resolves the call without implicit casts.
-  {
-    duckdb::ScalarFunctionSet set{duckdb::Identifier{kGeoInRange}};
-    for (const auto& field_t : geo_arg_types) {
-      for (const auto& centroid_t : geo_arg_types) {
-        set.AddFunction(duckdb::ScalarFunction(
-          {field_t, centroid_t, duckdb::LogicalType::DOUBLE,
-           duckdb::LogicalType::DOUBLE},
-          duckdb::LogicalType::BOOLEAN, SearchStubFn));
-        set.AddFunction(duckdb::ScalarFunction(
-          {field_t, centroid_t, duckdb::LogicalType::DOUBLE,
-           duckdb::LogicalType::DOUBLE, duckdb::LogicalType::BOOLEAN},
-          duckdb::LogicalType::BOOLEAN, SearchStubFn));
-        set.AddFunction(duckdb::ScalarFunction(
-          {field_t, centroid_t, duckdb::LogicalType::DOUBLE,
-           duckdb::LogicalType::DOUBLE, duckdb::LogicalType::BOOLEAN,
-           duckdb::LogicalType::BOOLEAN},
-          duckdb::LogicalType::BOOLEAN, SearchStubFn));
-      }
-    }
-    loader.AddFunction(std::move(set));
-  }
-
-  // ST_Distance_Centroid(field, centroid) -> DOUBLE
-  //
-  // Returns the geodesic distance from the indexed value's centroid to the
-  // centroid argument. Pseudo-function: outside an inverted-index scan it
-  // throws via the stub. The filter builder recognizes
-  // `ST_Distance_Centroid(...) OP <const>` and rewrites it into iresearch
-  // GeoDistanceFilter range bounds.
-  {
-    duckdb::ScalarFunctionSet set{duckdb::Identifier{kGeoDistance}};
-    for (const auto& field_t : geo_arg_types) {
-      for (const auto& centroid_t : geo_arg_types) {
-        set.AddFunction(duckdb::ScalarFunction(
-          {field_t, centroid_t}, duckdb::LogicalType::DOUBLE, SearchStubFn));
-      }
-    }
-    loader.AddFunction(std::move(set));
-  }
-
-  // ST_Intersects(field, shape) -> bool    (commutative; either arg may be
-  // the column reference. Builds an iresearch GeoFilter with type=Intersects.)
-  // ST_Contains(field, shape)   -> bool    (indexed ⊇ shape, type=IsContained)
-  // ST_Contains(shape, field)   -> bool    (shape ⊇ indexed, type=Contains)
-  for (auto name : {kGeoIntersects, kGeoContains}) {
-    duckdb::ScalarFunctionSet set{duckdb::Identifier{name}};
-    for (const auto& a : geo_arg_types) {
-      for (const auto& b : geo_arg_types) {
-        if (a.id() == duckdb::LogicalTypeId::GEOMETRY &&
-            b.id() == duckdb::LogicalTypeId::GEOMETRY) {
-          continue;
-        }
-        set.AddFunction(duckdb::ScalarFunction(
-          {a, b}, duckdb::LogicalType::BOOLEAN, SearchStubFn));
-      }
-    }
-    loader.AddFunction(std::move(set));
-  }
-}
-
 }  // namespace
 
 bool IsSearchStub(const duckdb::BoundFunctionExpression& call) {
@@ -344,7 +261,6 @@ const catalog::Object* BindDictionary(duckdb::BindScalarFunctionInput& input,
 void RegisterSearchFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterScorerFunctions(loader);
   RegisterPositionFunctions(loader);
-  RegisterGeoFunctions(loader);
   RegisterTsLexize(loader);
   RegisterMinHash(loader);
   RegisterTsHighlight(loader);

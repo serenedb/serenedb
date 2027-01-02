@@ -15,7 +15,6 @@
 #include <limits>
 #include <numbers>
 #include <numeric>
-#include <span>
 #include <type_traits>
 #include <utility>
 
@@ -28,6 +27,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/text/to_string.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -312,11 +312,9 @@ struct BitStringBitCntOperator {
 struct BytesBitCntOperator {
   template<typename TA, typename TR>
   static TR Operation(TA input) {
-    TR count = 0;
-    for (const auto byte : std::span{input.GetData(), input.GetSize()}) {
-      count += std::popcount(static_cast<uint8_t>(byte));
-    }
-    return count;
+    return static_cast<TR>(irs::CountSetBits(
+      input.GetSize(), [](uint64_t word) { return word; },
+      const_data_ptr_cast(input.GetData())));
   }
 };
 

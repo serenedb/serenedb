@@ -250,6 +250,69 @@ statement ok
 DEALLOCATE aro_texts;
 
 
+statement ok
+PREPARE aro_compare AS SELECT $1 <> ALL ($2) AS absent;
+
+
+query
+EXECUTE aro_compare(3, ARRAY[1, 2]);
+----
+absent
+t
+
+
+query
+EXECUTE aro_compare(3, ARRAY[1, NULL]);
+----
+absent
+NULL
+
+
+query
+EXECUTE aro_compare(3, ARRAY[1, NULL, 3]);
+----
+absent
+f
+
+
+statement ok
+DEALLOCATE aro_compare;
+
+
+statement ok
+PREPARE aro_null AS SELECT NULL = ANY ($1) AS matched;
+
+
+query
+EXECUTE aro_null(ARRAY[]::int[]);
+----
+matched
+f
+
+
+query
+EXECUTE aro_null(ARRAY[1]);
+----
+matched
+NULL
+
+
+statement ok
+DEALLOCATE aro_null;
+
+
+statement error (42703)
+SELECT missing = ANY (ARRAY[1, 2]);
+
+
+statement error (42703)
+SELECT 1 <> ALL (missing);
+
+
+statement error (42883)
+SELECT DATE '2000-01-01' > ALL (ARRAY[1]);
+
+
 statement error
 SELECT 1 = ANY (5);
 ----

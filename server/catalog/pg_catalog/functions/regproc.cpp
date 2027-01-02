@@ -709,11 +709,14 @@ std::optional<uint64_t> FindTypeNamed(const Session& session,
                                       const duckdb::QualifiedName& name,
                                       irs::pg::SqlErrorData* soft_error) {
   const auto found = session.lookup.FindType({.name = name});
-  if (found && !catalog::IsBuiltin(found.object->header.oid)) {
-    if (found.object->header.oid == 0) {
+  if (found) {
+    const auto oid = found.object->header.oid;
+    if (oid == 0) {
       return MissOfServer(soft_error, "type", name);
     }
-    return catalog::OidOf(found);
+    if (!catalog::IsBuiltin(oid)) {
+      return catalog::OidOf(found);
+    }
   }
   const auto* builtin = FindBuiltinTypeNamed(name);
   return builtin && (found || name.place.empty())

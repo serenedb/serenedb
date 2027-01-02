@@ -53,23 +53,23 @@ RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
     UNION (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
-        PROJECTION (est=12288, rows=76) Projections: CAST(#0 AS BIGINT)
-          PERFECT_HASH_GROUP_BY (est=12288, rows=76) Groups: #0
+        PROJECTION (est=24576, rows=76) Projections: CAST(#0 AS BIGINT)
+          PERFECT_HASH_GROUP_BY (est=24576, rows=76) Groups: #0
             PROJECTION (est=24576, rows=2403) Projections: CAST(octet_length(f) AS TINYINT)
               TABLE_SCAN (est=24576, rows=2403) Table: rep_length; Projections: octet_length(f)
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
-        PROJECTION (est=12288, rows=40) Projections: CAST(#0 AS BIGINT)
-          PERFECT_HASH_GROUP_BY (est=12288, rows=40) Groups: #0
+        PROJECTION (est=24576, rows=40) Projections: CAST(#0 AS BIGINT)
+          PERFECT_HASH_GROUP_BY (est=24576, rows=40) Groups: #0
             PROJECTION (est=24576, rows=2403) Projections: CAST(length(f) AS TINYINT)
               TABLE_SCAN (est=24576, rows=2403) Table: rep_length; Projections: length(f)
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
-        HASH_GROUP_BY (est=12288, rows=5) Groups: #0
+        HASH_GROUP_BY (est=24576, rows=5) Groups: #0
           TABLE_SCAN (est=24576, rows=2403) Table: rep_length; Projections: "\\"left\\"(f, 3)"
             Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
-        HASH_GROUP_BY (est=12288, rows=2) Groups: #0; Counted Groups: #0
+        HASH_GROUP_BY (est=24576, rows=2) Groups: #0; Counted Groups: #0
           PROJECTION (est=24576, rows=1803) Projections: (z != '')
             TABLE_SCAN (est=24576, rows=1803) Table: rep_length; Projections: z
               Index Filter Prepare: Segments: 1 of 1
@@ -77,30 +77,30 @@ RESULT_COLLECTOR (rows=0)
         TABLE_SCAN (est=24576, rows=2403) Table: rep_length; Projections: octet_length(f)
           Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
-        PROJECTION (est=2457, rows=39) Projections: CAST(#0 AS BIGINT)
-          PERFECT_HASH_GROUP_BY (est=2457, rows=39) Groups: #0
+        PROJECTION (est=4915, rows=39) Projections: CAST(#0 AS BIGINT)
+          PERFECT_HASH_GROUP_BY (est=4915, rows=39) Groups: #0
             PROJECTION (est=4915, rows=1269) Projections: CAST(octet_length(f) AS TINYINT)
               TABLE_SCAN (est=4915, rows=1269) Table: rep_length; Projections: octet_length(f)
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: f; Check: octet_length(f) > 40}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
-        HASH_GROUP_BY (est=2457, rows=111) Groups: #0
+        HASH_GROUP_BY (est=4915, rows=111) Groups: #0
           TABLE_SCAN (est=4915, rows=333) Table: rep_length; Projections: f
             Index Filter Prepare: Segments: 1 of 1
             Column Filter:
               Column {Field: f; Check: contains(f, 'key 7')}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
-        PROJECTION (est=2457, rows=47) Projections: CAST(#0 AS BIGINT)
-          PERFECT_HASH_GROUP_BY (est=2457, rows=47) Groups: #0
+        PROJECTION (est=4915, rows=47) Projections: CAST(#0 AS BIGINT)
+          PERFECT_HASH_GROUP_BY (est=4915, rows=47) Groups: #0
             PROJECTION (est=4915, rows=333) Projections: CAST(octet_length(f) AS TINYINT)
               TABLE_SCAN (est=4915, rows=333) Table: rep_length; Projections: f
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: f; Check: contains(f, 'key 7')}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
-        PROJECTION (est=12288, rows=40) Projections: CAST(#0 AS BIGINT)
-          PERFECT_HASH_GROUP_BY (est=12288, rows=40) Groups: #0
+        PROJECTION (est=24576, rows=40) Projections: CAST(#0 AS BIGINT)
+          PERFECT_HASH_GROUP_BY (est=24576, rows=40) Groups: #0
             PROJECTION (est=24576, rows=24576) Projections: CAST(length(f) AS TINYINT)
               TABLE_SCAN (est=24576, rows=24576) Table: rep_length_reference; Projections: length(f)
                 Index Filter Prepare: Segments: 1 of 1
@@ -171,35 +171,35 @@ RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
     UNION (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
-        PROJECTION (est=16384, rows=5) Projections: CAST(#0 AS BIGINT)
-          PERFECT_HASH_GROUP_BY (est=16384, rows=5) Groups: #0
+        PROJECTION (est=32768, rows=5) Projections: CAST(#0 AS BIGINT)
+          PERFECT_HASH_GROUP_BY (est=32768, rows=5) Groups: #0
             PROJECTION (est=32768, rows=53) Projections: CAST(octet_length(blocks) AS TINYINT)
               TABLE_SCAN (est=32768, rows=53) Table: rep_length; Projections: octet_length(blocks)
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        HASH_GROUP_BY (est=16384, rows=1) Groups: #0; Unread Groups: #0
+        HASH_GROUP_BY (est=32768, rows=1) Groups: #0; Unread Groups: #0
           TABLE_SCAN (est=32768, rows=4) Table: rep_length; Projections: "\\"left\\"(same, 6)"
             Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        PROJECTION (est=16384, rows=4) Projections: 42
-          PERFECT_HASH_GROUP_BY (est=16384, rows=4) Groups: #0
+        PROJECTION (est=32768, rows=4) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=32768, rows=4) Groups: #0
             PROJECTION (est=32768, rows=32768) Projections: CAST(octet_length(plain) AS TINYINT)
               TABLE_SCAN (est=32768, rows=32768) Table: rep_length; Projections: octet_length(plain)
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        PROJECTION (est=16384, rows=4) Projections: 42
-          PERFECT_HASH_GROUP_BY (est=16384, rows=4) Groups: #0
+        PROJECTION (est=32768, rows=4) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=32768, rows=4) Groups: #0
             PROJECTION (est=32768, rows=32768) Projections: CAST(octet_length(stored) AS TINYINT)
               TABLE_SCAN (est=32768, rows=32768) Table: rep_length; Projections: octet_length(stored)
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
-        PROJECTION (est=16384, rows=5) Projections: CAST(#0 AS BIGINT)
-          PERFECT_HASH_GROUP_BY (est=16384, rows=5) Groups: #0
+        PROJECTION (est=32768, rows=5) Projections: CAST(#0 AS BIGINT)
+          PERFECT_HASH_GROUP_BY (est=32768, rows=5) Groups: #0
             PROJECTION (est=32768, rows=8195) Projections: CAST(octet_length(blocks) AS TINYINT)
               TABLE_SCAN (est=32768, rows=8195) Table: rep_length_reference; Projections: octet_length(blocks)
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        HASH_GROUP_BY (est=16384, rows=1) Groups: #0; Unread Groups: #0
+        HASH_GROUP_BY (est=32768, rows=1) Groups: #0; Unread Groups: #0
           TABLE_SCAN (est=32768, rows=4) Table: rep_length_reference; Projections: "\\"left\\"(same, 6)"
             Index Filter Prepare: Segments: 1 of 1
 

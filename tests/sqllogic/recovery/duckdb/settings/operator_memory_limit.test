@@ -72,7 +72,7 @@ SELECT i % 1000000 as g, COUNT(*) FROM range(10000000) t(i) GROUP BY 1;
 # DISTINCT with many values - builds hash table
 # DUCKDB_ERROR: Out of Memory
 statement error
-SELECT DISTINCT i FROM range(10000000) t(i);
+SELECT DISTINCT -i FROM range(10000000) t(i);
 
 # window function with PARTITION BY - builds hash table for partitions
 # DUCKDB_ERROR: Out of Memory

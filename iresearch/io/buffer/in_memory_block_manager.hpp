@@ -22,7 +22,6 @@ class InMemoryBlockManager : public BlockManager {
  public:
   using BlockManager::BlockManager;
 
-  // LCOV_EXCL_START
   std::unique_ptr<Block> CreateBlock(block_id_t block_id,
                                      FileBuffer* source_buffer) override {
     THROW_SQL_ERROR(
@@ -33,13 +32,6 @@ class InMemoryBlockManager : public BlockManager {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Cannot perform IO in in-memory database - Read!"));
   }
-  void ReadBlocks(QueryContext context, FileBuffer& buffer,
-                  block_id_t start_block, idx_t block_count) override {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("Cannot perform IO in in-memory database - ReadBlocks!"));
-  }
-  // LCOV_EXCL_STOP
 };
 
 }  // namespace duckdb

@@ -133,9 +133,6 @@ void CheckConnectionLimits(const LoginCheck& login, std::string_view user,
 namespace sdb {
 namespace {
 
-constexpr std::string_view kRoleSetting = "role";
-constexpr std::string_view kSessionRoleSetting = "session_authorization";
-
 std::string PublishedName(catalog::Oid oid) {
   const auto stored = catalog::Transactions::Get().Published();
   const auto& object = stored->Find(oid);
@@ -184,12 +181,13 @@ ConnectionContext::ConnectionContext(const SessionIdentity& identity)
     _progress{std::make_shared<pg::ProgressSource>()} {
   logger = _session_logger;
   PublishSuperuser();
-  SetSetting(kSessionRoleSetting, _user);
-  SessionSettings::KeepAsDefault(*this, kSessionRoleSetting);
+  SetSetting(duckdb::SessionAuthorizationSetting::Name, _user);
+  SessionSettings::KeepAsDefault(*this,
+                                 duckdb::SessionAuthorizationSetting::Name);
   if (!_login_claims.empty()) {
-    constexpr std::string_view kClaims = "request.jwt.claims";
-    SetSetting(kClaims, _login_claims);
-    SessionSettings::KeepAsDefault(*this, kClaims);
+    SetSetting(duckdb::RequestJwtClaimsSetting::Name, _login_claims);
+    SessionSettings::KeepAsDefault(*this,
+                                   duckdb::RequestJwtClaimsSetting::Name);
   }
   const auto& login = Session().LoggedIn();
   _progress->pid = login.process;
@@ -255,8 +253,7 @@ void ConnectionContext::QueueForClient(irs::pg::SqlErrorData notice) {
   const auto level =
     irs::pg::IsWarning(notice) ? MessageLevel::Warning : MessageLevel::Notice;
   if (!_progress->client_backend ||
-      level <
-        duckdb::Settings::Get<"client_min_messages", MessageLevel>(*this)) {
+      level < duckdb::Settings::Get<duckdb::ClientMinMessagesSetting>(*this)) {
     return;
   }
   auto* node = new NoticeNode{std::move(notice), nullptr};
@@ -302,7 +299,7 @@ void ConnectionContext::PublishSuperuser() {
     return access && access->superuser;
   };
   SetSetting(
-    "is_superuser",
+    duckdb::IsSuperuserSetting::Name,
     duckdb::Value{Session().HasTransaction()
                     ? is_superuser(View().Stored())
                     : is_superuser(*catalog::Transactions::Get().Published())});
@@ -315,7 +312,7 @@ void ConnectionContext::PublishApplicationName() {
     return;
   }
   _published_settings = number;
-  if (const auto name = Get("application_name")) {
+  if (const auto name = Get(duckdb::ApplicationNameSetting::Name)) {
     _progress->SetApplicationName(*name);
   }
 }
@@ -354,7 +351,7 @@ void ConnectionContext::StartWith(std::string_view setting,
 
 void ConnectionContext::WorkForServer() {
   ChooseRole(0);
-  SetSetting(kRoleSetting, duckdb::Value{"none"});
+  SetSetting(duckdb::RoleSetting::Name, duckdb::Value{"none"});
   SetSetting(duckdb::MaxExecutionTimeSetting::Name, duckdb::Value::BIGINT(0));
   SetSetting(duckdb::DefaultTransactionReadOnlySetting::Name,
              duckdb::Value::BOOLEAN(false));
@@ -416,12 +413,12 @@ void ConnectionContext::OnSettingChange(std::string_view name,
   Session().SettingChanged();
   const bool is_local = scope == duckdb::SetScope::LOCAL;
   Save(name, is_local, std::move(previous));
-  if (name == kSessionRoleSetting) {
+  if (name == duckdb::SessionAuthorizationSetting::Name) {
+    constexpr auto kRole = duckdb::RoleSetting::SettingIndex;
     const auto& settings = config.user_settings;
-    const auto index = duckdb::Settings::IndexOf(kRoleSetting);
-    const auto* role = settings.Find(index);
-    Save(kRoleSetting, is_local,
-         {role ? role->value : duckdb::Value{}, settings.IsChosen(index)});
+    const auto* role = settings.Find(kRole);
+    Save(duckdb::RoleSetting::Name, is_local,
+         {role ? role->value : duckdb::Value{}, settings.IsChosen(kRole)});
   }
 }
 
@@ -446,9 +443,9 @@ void ConnectionContext::Save(std::string_view name, bool is_local,
 
 void ConnectionContext::Restore(std::string_view name,
                                 const SavedSetting& saved) noexcept try {
-  if (name == kRoleSetting) {
+  if (name == duckdb::RoleSetting::Name) {
     ChooseRole(saved.chosen_role);
-  } else if (name == kSessionRoleSetting) {
+  } else if (name == duckdb::SessionAuthorizationSetting::Name) {
     Session().SetSessionRole(saved.session_role);
     PublishSuperuser();
   }
@@ -495,17 +492,15 @@ void ConnectionContext::OnQueryBegin() {
                           ? duckdb::Timestamp::GetCurrentTimestamp().value
                           : session.Active().Start().value,
                         continues);
-  if (pending_copy_command != pg::ProgressCommand::None) {
+  if (const auto shown = std::exchange(_next_shown, {});
+      shown.command != pg::ProgressCommand::None) {
     auto& metrics = _progress->metrics;
-    metrics.SetCommand(pending_copy_command);
-    if (pending_copy_command == pg::ProgressCommand::CreateTableAs) {
+    metrics.SetCommand(shown.command);
+    if (shown.command == pg::ProgressCommand::CreateTableAs) {
       metrics.SetPhase(pg::progress_phase::CreateTableAs::Ingesting);
     }
-    metrics.SetIoType(pending_copy_io);
-    pg::ProgressMetrics::Set(metrics.relid, pending_copy_relid);
-    pending_copy_command = pg::ProgressCommand::None;
-    pending_copy_io = pg::ProgressIoType::None;
-    pending_copy_relid = 0;
+    metrics.SetIoType(shown.io);
+    pg::ProgressMetrics::Set(metrics.relid, shown.relid);
   }
 }
 
@@ -610,7 +605,7 @@ duckdb::ParserOptions ConnectionContext::GetParserOptions() {
 
 duckdb::ClientProperties ConnectionContext::GetClientProperties() {
   return {
-    .time_zone = duckdb::Settings::Get<"TimeZone", std::string>(*this),
+    .time_zone = duckdb::Settings::Get<duckdb::TimeZoneSetting>(*this),
     .arrow_offset_size =
       duckdb::Settings::Get<duckdb::ArrowLargeBufferSizeSetting>(*this)
         ? duckdb::ArrowOffsetSize::LARGE

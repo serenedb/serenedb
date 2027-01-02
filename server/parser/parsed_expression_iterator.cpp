@@ -13,6 +13,8 @@
 
 #include <absl/functional/function_ref.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/info/copy.hpp"
@@ -27,6 +29,9 @@
 #include "server/parser/query_node/update.hpp"
 #include "server/parser/statement/insert.hpp"
 #include "server/parser/statement/merge_into.hpp"
+#include "server/parser/statement/select.hpp"
+#include "server/parser/statement/update.hpp"
+#include "server/parser/tableref/at_clause.hpp"
 #include "server/parser/tableref/base_table.hpp"
 #include "server/parser/tableref/expression_list.hpp"
 #include "server/parser/tableref/join.hpp"
@@ -37,6 +42,97 @@
 #include "server/parser/tableref/table_function.hpp"
 
 namespace duckdb {
+namespace {
+
+class TreeWalk {
+ public:
+  TreeWalk(
+    absl::FunctionRef<void(std::unique_ptr<ParsedExpression>&)> expression,
+    absl::FunctionRef<void(TableRef&)> relation)
+    : _expression{expression}, _relation{relation} {}
+
+  void Query(QueryNode& node) {
+    StackDepth::Check();
+    Children(node);
+    Modifiers(node);
+    for (auto& entry : node.cte_map.map) {
+      Query(entry.second->query_node);
+    }
+  }
+
+  void Modifiers(QueryNode& node) {
+    for (auto& modifier : node.modifiers) {
+      Children(*modifier);
+    }
+  }
+
+  void Relation(TableRef& node) {
+    StackDepth::Check();
+    Children(node);
+    _relation(node);
+  }
+
+ private:
+  static constexpr bool kScoped = false;
+
+  template<typename T>
+  using Seen = T;
+
+  void Expression(std::unique_ptr<ParsedExpression>& node) {
+    if (node) {
+      _expression(node);
+    }
+  }
+
+  void Expressions(std::vector<std::unique_ptr<ParsedExpression>>& nodes) {
+    for (auto& node : nodes) {
+      _expression(node);
+    }
+  }
+
+  void Query(std::unique_ptr<QueryNode>& node) {
+    if (node) {
+      Query(*node);
+    }
+  }
+
+  void Queries(std::vector<std::unique_ptr<QueryNode>>& nodes) {
+    for (auto& node : nodes) {
+      Query(*node);
+    }
+  }
+
+  void Relation(std::unique_ptr<TableRef>& node) {
+    if (node) {
+      Relation(*node);
+    }
+  }
+
+  void Relations(std::vector<std::unique_ptr<TableRef>>& nodes) {
+    for (auto& node : nodes) {
+      Relation(*node);
+    }
+  }
+
+  [[noreturn]] static void Unknown(const QueryNode&) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("QueryNode type not implemented for traversal"));
+  }
+
+  [[noreturn]] static void Unknown(const TableRef&) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("TableRef type not implemented for traversal"));
+  }
+
+  static void Unknown(const ResultModifier&) {}
+
+#include "server/serialization/children.gen.inc"
+
+  const absl::FunctionRef<void(std::unique_ptr<ParsedExpression>&)> _expression;
+  const absl::FunctionRef<void(TableRef&)> _relation;
+};
+
+}  // namespace
 
 IRS_NO_INLINE void ParsedExpressionIterator::EnumerateChildren(
   const ParsedExpression& expression,
@@ -68,36 +164,7 @@ IRS_NO_INLINE void ParsedExpressionIterator::EnumerateChildren(
 void ParsedExpressionIterator::EnumerateQueryNodeModifiers(
   QueryNode& node,
   absl::FunctionRef<void(std::unique_ptr<ParsedExpression>& child)> callback) {
-  for (auto& modifier : node.modifiers) {
-    switch (modifier->type) {
-      case ResultModifierType::LIMIT_MODIFIER: {
-        auto& limit_modifier = downCast<LimitModifier>(*modifier);
-        if (limit_modifier.limit) {
-          callback(limit_modifier.limit);
-        }
-        if (limit_modifier.offset) {
-          callback(limit_modifier.offset);
-        }
-      } break;
-      case ResultModifierType::ORDER_MODIFIER: {
-        auto& order_modifier = downCast<OrderModifier>(*modifier);
-        for (auto& order : order_modifier.orders) {
-          callback(order.expression);
-        }
-      } break;
-
-      case ResultModifierType::DISTINCT_MODIFIER: {
-        auto& distinct_modifier = downCast<DistinctModifier>(*modifier);
-        for (auto& target : distinct_modifier.distinct_on_targets) {
-          callback(target);
-        }
-      } break;
-
-      // do nothing
-      default:
-        break;
-    }
-  }
+  TreeWalk{callback, DefaultRefCallback}.Modifiers(node);
 }
 
 void ParsedExpressionIterator::EnumerateTableRefChildren(
@@ -105,106 +172,7 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
   absl::FunctionRef<void(std::unique_ptr<ParsedExpression>& child)>
     expr_callback,
   absl::FunctionRef<void(TableRef& ref)> ref_callback) {
-  StackDepth::Check();
-  switch (ref.type) {
-    case TableReferenceType::EXPRESSION_LIST: {
-      auto& el_ref = downCast<ExpressionListRef>(ref);
-      for (auto& row : el_ref.values) {
-        for (auto& value : row) {
-          expr_callback(value);
-        }
-      }
-      break;
-    }
-    case TableReferenceType::JOIN: {
-      auto& j_ref = downCast<JoinRef>(ref);
-      EnumerateTableRefChildren(*j_ref.left, expr_callback, ref_callback);
-      EnumerateTableRefChildren(*j_ref.right, expr_callback, ref_callback);
-      if (j_ref.condition) {
-        expr_callback(j_ref.condition);
-      }
-      if (j_ref.ranking_expression) {
-        expr_callback(j_ref.ranking_expression);
-      }
-      break;
-    }
-    case TableReferenceType::PIVOT: {
-      auto& p_ref = downCast<PivotRef>(ref);
-      EnumerateTableRefChildren(*p_ref.source, expr_callback, ref_callback);
-      for (auto& aggr : p_ref.aggregates) {
-        expr_callback(aggr);
-      }
-      for (auto& pivot : p_ref.pivots) {
-        for (auto& expr : pivot.pivot_expressions) {
-          expr_callback(expr);
-        }
-        for (auto& entry : pivot.entries) {
-          if (entry.expr) {
-            expr_callback(entry.expr);
-          }
-        }
-        if (pivot.subquery) {
-          EnumerateQueryNodeChildren(*pivot.subquery, expr_callback,
-                                     ref_callback);
-        }
-      }
-      break;
-    }
-    case TableReferenceType::SUBQUERY: {
-      auto& sq_ref = downCast<SubqueryRef>(ref);
-      EnumerateQueryNodeChildren(*sq_ref.subquery->node, expr_callback,
-                                 ref_callback);
-      break;
-    }
-    case TableReferenceType::TABLE_FUNCTION: {
-      auto& tf_ref = downCast<TableFunctionRef>(ref);
-      expr_callback(tf_ref.function);
-      break;
-    }
-    case TableReferenceType::MATCH_RECOGNIZE: {
-      auto& mr_ref = downCast<MatchRecognizeRef>(ref);
-      for (auto& expr : mr_ref.config->partition_expressions) {
-        expr_callback(expr);
-      }
-      for (auto& order : mr_ref.config->order_by_expressions) {
-        expr_callback(order.expression);
-      }
-      for (auto& expr : mr_ref.config->measures_expression_list) {
-        expr_callback(expr);
-      }
-      for (auto& expr : mr_ref.config->defines_expression_list) {
-        expr_callback(expr);
-      }
-      if (mr_ref.config->pattern) {
-        expr_callback(mr_ref.config->pattern);
-      }
-      if (mr_ref.input) {
-        EnumerateTableRefChildren(*mr_ref.input, expr_callback, ref_callback);
-      }
-      break;
-    }
-    case TableReferenceType::BASE_TABLE:
-      if (auto& at_clause = downCast<BaseTableRef>(ref).at_clause) {
-        expr_callback(at_clause->GetExpression());
-      }
-      break;
-    case TableReferenceType::SHOW_REF:
-      if (auto& query = downCast<ShowRef>(ref).query) {
-        EnumerateQueryNodeChildren(*query, expr_callback, ref_callback);
-      }
-      break;
-    case TableReferenceType::EMPTY_FROM:
-    case TableReferenceType::FILE:
-    case TableReferenceType::COLUMN_DATA:
-      // these TableRefs do not need to be unfolded
-      break;
-    case TableReferenceType::INVALID:
-    case TableReferenceType::CTE:
-    case TableReferenceType::BOUND_TABLE_REF:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("TableRef type not implemented for traversal"));
-  }
-  ref_callback(ref);
+  TreeWalk{expr_callback, ref_callback}.Relation(ref);
 }
 
 void ParsedExpressionIterator::EnumerateQueryNodeChildren(
@@ -212,181 +180,7 @@ void ParsedExpressionIterator::EnumerateQueryNodeChildren(
   absl::FunctionRef<void(std::unique_ptr<ParsedExpression>& child)>
     expr_callback,
   absl::FunctionRef<void(TableRef& ref)> ref_callback) {
-  StackDepth::Check();
-  switch (node.type) {
-    case QueryNodeType::RECURSIVE_CTE_NODE: {
-      auto& rcte_node = downCast<RecursiveCTENode>(node);
-      EnumerateQueryNodeChildren(*rcte_node.left, expr_callback, ref_callback);
-      EnumerateQueryNodeChildren(*rcte_node.right, expr_callback, ref_callback);
-      for (auto& target : rcte_node.key_targets) {
-        expr_callback(target);
-      }
-      break;
-    }
-    case QueryNodeType::SELECT_NODE: {
-      auto& sel_node = downCast<SelectNode>(node);
-      for (auto& expression : sel_node.select_list) {
-        expr_callback(expression);
-      }
-      for (auto& group_expression : sel_node.groups.group_expressions) {
-        expr_callback(group_expression);
-      }
-      if (sel_node.where_clause) {
-        expr_callback(sel_node.where_clause);
-      }
-      if (sel_node.having) {
-        expr_callback(sel_node.having);
-      }
-      if (sel_node.qualify) {
-        expr_callback(sel_node.qualify);
-      }
-
-      if (sel_node.from_table) {
-        EnumerateTableRefChildren(*sel_node.from_table, expr_callback,
-                                  ref_callback);
-      }
-      break;
-    }
-    case QueryNodeType::SET_OPERATION_NODE: {
-      auto& setop_node = downCast<SetOperationNode>(node);
-      for (auto& child : setop_node.children) {
-        EnumerateQueryNodeChildren(*child, expr_callback, ref_callback);
-      }
-      break;
-    }
-    case QueryNodeType::UPDATE_QUERY_NODE: {
-      auto& upd_node = downCast<UpdateQueryNode>(node);
-      if (upd_node.table) {
-        EnumerateTableRefChildren(*upd_node.table, expr_callback, ref_callback);
-      }
-      if (upd_node.from_table) {
-        EnumerateTableRefChildren(*upd_node.from_table, expr_callback,
-                                  ref_callback);
-      }
-      if (upd_node.set_info) {
-        for (auto& expr : upd_node.set_info->expressions) {
-          expr_callback(expr);
-        }
-        if (upd_node.set_info->condition) {
-          expr_callback(upd_node.set_info->condition);
-        }
-      }
-      for (auto& expr : upd_node.returning_list) {
-        expr_callback(expr);
-      }
-      break;
-    }
-    case QueryNodeType::DELETE_QUERY_NODE: {
-      auto& del_node = downCast<DeleteQueryNode>(node);
-      if (del_node.table) {
-        EnumerateTableRefChildren(*del_node.table, expr_callback, ref_callback);
-      }
-      for (auto& using_clause : del_node.using_clauses) {
-        EnumerateTableRefChildren(*using_clause, expr_callback, ref_callback);
-      }
-      if (del_node.condition) {
-        expr_callback(del_node.condition);
-      }
-      for (auto& expr : del_node.returning_list) {
-        expr_callback(expr);
-      }
-      break;
-    }
-    case QueryNodeType::INSERT_QUERY_NODE: {
-      auto& ins_node = downCast<InsertQueryNode>(node);
-      if (ins_node.select_statement) {
-        EnumerateQueryNodeChildren(*ins_node.select_statement->node,
-                                   expr_callback, ref_callback);
-      }
-      for (auto& expr : ins_node.returning_list) {
-        expr_callback(expr);
-      }
-      if (auto& conflict = ins_node.on_conflict_info) {
-        for (auto& expr : conflict->target) {
-          expr_callback(expr);
-        }
-        if (conflict->condition) {
-          expr_callback(conflict->condition);
-        }
-        if (auto& set_info = conflict->set_info) {
-          for (auto& expr : set_info->expressions) {
-            expr_callback(expr);
-          }
-          if (set_info->condition) {
-            expr_callback(set_info->condition);
-          }
-        }
-      }
-      break;
-    }
-    case QueryNodeType::MERGE_QUERY_NODE: {
-      auto& merge_node = downCast<MergeQueryNode>(node);
-      if (merge_node.target) {
-        EnumerateTableRefChildren(*merge_node.target, expr_callback,
-                                  ref_callback);
-      }
-      if (merge_node.source) {
-        EnumerateTableRefChildren(*merge_node.source, expr_callback,
-                                  ref_callback);
-      }
-      if (merge_node.join_condition) {
-        expr_callback(merge_node.join_condition);
-      }
-      for (auto& entry : merge_node.actions) {
-        for (auto& action : entry.second) {
-          if (action->condition) {
-            expr_callback(action->condition);
-          }
-          if (action->update_info) {
-            for (auto& expr : action->update_info->expressions) {
-              expr_callback(expr);
-            }
-            if (action->update_info->condition) {
-              expr_callback(action->update_info->condition);
-            }
-          }
-          for (auto& expr : action->expressions) {
-            expr_callback(expr);
-          }
-        }
-      }
-      for (auto& expr : merge_node.returning_list) {
-        expr_callback(expr);
-      }
-      break;
-    }
-    case QueryNodeType::COPY_QUERY_NODE: {
-      auto& copy_node = downCast<CopyQueryNode>(node);
-      auto& copy_info = *copy_node.info;
-      if (copy_info.select_statement) {
-        EnumerateQueryNodeChildren(*copy_info.select_statement, expr_callback,
-                                   ref_callback);
-      }
-      if (copy_info.file_path_expression) {
-        expr_callback(copy_info.file_path_expression);
-      }
-      for (auto& option : copy_info.parsed_options) {
-        if (option.second) {
-          expr_callback(option.second);
-        }
-      }
-      break;
-    }
-    default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("QueryNode type not implemented for traversal"));
-  }
-
-  if (!node.modifiers.empty()) {
-    EnumerateQueryNodeModifiers(node, expr_callback);
-  }
-
-  for (auto& kv : node.cte_map.map) {
-    if (kv.second->query_node) {
-      EnumerateQueryNodeChildren(*kv.second->query_node, expr_callback,
-                                 ref_callback);
-    }
-  }
+  TreeWalk{expr_callback, ref_callback}.Query(node);
 }
 
 void ParsedExpressionIterator::VisitExpressionClass(

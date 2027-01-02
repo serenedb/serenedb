@@ -13,82 +13,47 @@
 
 #include <absl/algorithm/container.h>
 
-#include <algorithm>
 #include <iterator>
+#include <span>
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pullup.hpp"
 #include "server/optimizer/search/filter_builder.hpp"
+#include "server/planner/column_binding_map.hpp"
 #include "server/planner/expression/columnref.hpp"
-#include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/operator/empty_result.hpp"
 
 namespace duckdb {
 
-static void ReplaceExpressionBinding(
-  std::vector<std::unique_ptr<Expression>>& proj_expressions, Expression& expr,
-  TableIndex proj_table_idx) {
-  if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    bool found_proj_col = false;
-    BoundColumnRefExpression& colref = downCast<BoundColumnRefExpression>(expr);
-    // find the corresponding column index in the projection expressions
-    for (idx_t proj_idx = 0; proj_idx < proj_expressions.size(); proj_idx++) {
-      auto& proj_expr = *proj_expressions[proj_idx];
-      if (proj_expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-        if (colref.Equals(proj_expr)) {
-          colref.BindingMutable().table_index = proj_table_idx;
-          colref.BindingMutable().column_index = ProjectionIndex(proj_idx);
-          found_proj_col = true;
-          break;
-        }
-      }
+static bool TryRebindFilters(const LogicalProjection& proj,
+                             std::span<std::unique_ptr<Expression>> filters) {
+  column_binding_map_t<ColumnBinding> projected;
+  for (const auto& filter : filters) {
+    ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+      *filter, [&](const BoundColumnRefExpression& column) {
+        projected.try_emplace(column.Binding());
+      });
+  }
+  auto missing = projected.size();
+  for (idx_t i = 0; missing > 0 && i < proj.expressions.size(); ++i) {
+    const auto& expression = *proj.expressions[i];
+    if (expression.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+      continue;
     }
-    if (!found_proj_col) {
-      // Project a new column
-      auto new_colref = colref.Copy();
-      colref.BindingMutable().table_index = proj_table_idx;
-      colref.BindingMutable().column_index =
-        ColumnBinding::PushExpression(proj_expressions, std::move(new_colref));
+    const auto column =
+      projected.find(downCast<BoundColumnRefExpression>(expression).Binding());
+    if (column != projected.end() && !column->second.column_index.IsValid()) {
+      column->second = {proj.table_index, ProjectionIndex(i)};
+      --missing;
     }
   }
-  ExpressionIterator::EnumerateChildren(expr, [&](Expression& child) {
-    return ReplaceExpressionBinding(proj_expressions, child, proj_table_idx);
-  });
-}
-
-void FilterPullup::ProjectSetOperation(LogicalProjection& proj) {
-  std::vector<std::unique_ptr<Expression>> copy_proj_expressions;
-  // copying the project expressions, it's useful whether we should revert the
-  // filter pullup
-  for (const auto& expression : proj.expressions) {
-    copy_proj_expressions.push_back(expression->Copy());
+  if (missing > 0) {
+    return false;
   }
-
-  // Replace filter expression bindings, when need we add new columns into the
-  // copied projection expression
-  std::vector<std::unique_ptr<Expression>> changed_filter_expressions;
-  for (const auto& filter : filters_expr_pullup) {
-    auto copy_filter_expr = filter->Copy();
-    ReplaceExpressionBinding(copy_proj_expressions,
-                             (Expression&)*copy_filter_expr, proj.table_index);
-    changed_filter_expressions.push_back(std::move(copy_filter_expr));
+  for (auto& filter : filters) {
+    RebindColumns(filter, projected);
   }
-
-  /// Case new columns were added into the projection
-  // we must skip filter pullup because adding new columns to these operators
-  // will change the result
-  if (copy_proj_expressions.size() > proj.expressions.size()) {
-    proj.children[0] =
-      GeneratePullupFilter(std::move(proj.children[0]), filters_expr_pullup);
-    return;
-  }
-
-  // now we must replace the filter bindings
-  D_ASSERT(filters_expr_pullup.size() == changed_filter_expressions.size());
-  for (idx_t i = 0; i < filters_expr_pullup.size(); ++i) {
-    filters_expr_pullup[i] = std::move(changed_filter_expressions[i]);
-  }
+  return true;
 }
 
 std::unique_ptr<LogicalOperator> FilterPullup::PullupProjection(
@@ -108,16 +73,12 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupProjection(
     proj.children[0] =
       GeneratePullupFilter(std::move(proj.children[0]), search_filters);
   }
-  if (!filters_expr_pullup.empty()) {
-    for (auto& expr : filters_expr_pullup) {
-      if (expr->CanThrow()) {
-        // Keep fallible predicates and their guards below the projection.
-        proj.children[0] = GeneratePullupFilter(std::move(proj.children[0]),
-                                                filters_expr_pullup);
-        return op;
-      }
-    }
-    ProjectSetOperation(proj);
+  // Keep fallible predicates and their guards below the projection.
+  const bool can_throw = absl::c_any_of(
+    filters_expr_pullup, [](const auto& filter) { return filter->CanThrow(); });
+  if (can_throw || !TryRebindFilters(proj, filters_expr_pullup)) {
+    proj.children[0] =
+      GeneratePullupFilter(std::move(proj.children[0]), filters_expr_pullup);
   }
   return op;
 }

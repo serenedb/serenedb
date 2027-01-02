@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -14,7 +14,7 @@ CREATE JOB jtf_notices AFTER 1 HOUR SUSPENDED
 
 
 statement ok
-SET sdb_faults = 'log_write_fails';
+SET GLOBAL sdb_faults = 'log_write_fails';
 
 
 statement ok
@@ -22,7 +22,7 @@ EXECUTE JOB jtf_notices;
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 query

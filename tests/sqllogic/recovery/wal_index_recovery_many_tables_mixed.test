@@ -134,7 +134,7 @@ statement ok
 INSERT INTO mt_delta VALUES (2000, 'delta tail two');
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

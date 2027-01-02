@@ -53,3 +53,44 @@ query
 SELECT count(*), sum(cardinality(map(range(i, i + 40), range(40)))) FROM range(1000) t(i)
 ----
 1000	40000
+
+# keys of one and of two machine words
+
+statement error Map keys must be unique
+SELECT map([1.5::FLOAT, 'NaN'::FLOAT, 'NaN'::FLOAT], [1, 2, 3])
+
+statement error Map keys must be unique
+SELECT map([0.0::DOUBLE, 1, -0.0::DOUBLE], [1, 2, 3])
+
+statement error Map keys must be unique
+SELECT map([TIMESTAMP '2026-01-01', TIMESTAMP '2026-01-02', DATE '2026-01-01'::TIMESTAMP], [1, 2, 3])
+
+statement error Map keys must be unique
+SELECT map(['6a0e3b0c-0000-0000-0000-000000000001'::UUID, '6A0E3B0C-0000-0000-0000-000000000001'::UUID], [1, 2])
+
+statement error Map keys must be unique
+SELECT map(list_transform(range(40), lambda x: (x % 39)::HUGEINT << 70), range(40))
+
+statement error Map keys must be unique
+SELECT map_from_entries([(1.50::DECIMAL(4, 2), 'a'), (2.50::DECIMAL(4, 2), 'b'), (1.5::DECIMAL(4, 2), 'c')])
+
+query
+SELECT cardinality(map([1::HUGEINT, 18446744073709551617::HUGEINT, 18446744073709551616::HUGEINT], [1, 2, 3])),
+       cardinality(map(['00000000-0000-0000-0000-000000000001'::UUID, '00000000-0000-0001-0000-000000000001'::UUID], [1, 2])),
+       cardinality(map([INTERVAL '1 day', INTERVAL '1 day 1 second', INTERVAL '2 days'], [1, 2, 3])),
+       cardinality(map(list_transform(range(40), lambda x: x::HUGEINT << 70), range(40))),
+       cardinality(map([true, false], [1, 2]))
+----
+3	2	3	40	2
+
+query
+SELECT i, TRY_CAST(s AS MAP(INTEGER, INTEGER)), TRY_CAST(s AS MAP(HUGEINT, INTEGER)), TRY_CAST(s AS MAP(DOUBLE, INTEGER))
+FROM (VALUES (1, '{1=1, 2=2}'), (2, '{1=1, 2=2, 01=3}'), (3, '{3=1, NULL=2}'), (4, NULL), (5, '{}'), (6, '{4=1, 5=2, 6=3}')) t(i, s)
+ORDER BY i
+----
+1	{"(1,1)","(2,2)"}	{"(1,1)","(2,2)"}	{"(1,1)","(2,2)"}
+2	NULL	NULL	NULL
+3	NULL	NULL	NULL
+4	NULL	NULL	NULL
+5	{}	{}	{}
+6	{"(4,1)","(5,2)","(6,3)"}	{"(4,1)","(5,2)","(6,3)"}	{"(4,1)","(5,2)","(6,3)"}

@@ -4,7 +4,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 CREATE TABLE s_wal(a INTEGER, b TEXT);
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 # --- Fixture: a baseline flushed to segments on disk. ---
 statement ok
@@ -27,7 +27,7 @@ a	b
 ###############################################################################
 
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 statement error connection closed
 INSERT INTO s_wal VALUES (4, 'four'), (5, 'five');
@@ -57,7 +57,7 @@ VACUUM (FLUSH_TABLE) s_wal;
 
 connection after_commit
 statement ok
-SET sdb_faults = 'crash_before_commit';
+SET GLOBAL sdb_faults = 'crash_before_commit';
 
 connection after_commit
 statement error connection closed
@@ -104,7 +104,7 @@ id	b
 # --- 3a. Crash AFTER the WAL commit -> survives via recovery replay. ---
 connection before_commit
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection before_commit
 statement error connection closed
@@ -139,7 +139,7 @@ VACUUM (FLUSH_TABLE) s_wal_pk;
 # --- 3b. Crash BEFORE the WAL commit -> lost (no record written). ---
 connection pk_after_commit
 statement ok
-SET sdb_faults = 'crash_before_commit';
+SET GLOBAL sdb_faults = 'crash_before_commit';
 
 connection pk_after_commit
 statement error connection closed
@@ -182,7 +182,7 @@ COPY (SELECT i AS x, 'v' || i AS y FROM range(0, 12000) t(i))
 # --- 4a. Crash AFTER the WAL commit -> recovery replays from the chunk files. ---
 connection pk_before_commit
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection pk_before_commit
 statement error connection closed
@@ -211,7 +211,7 @@ VACUUM (FLUSH_TABLE) ctas_after;
 
 connection ctas_after_conn
 statement ok
-SET sdb_faults = 'crash_before_commit';
+SET GLOBAL sdb_faults = 'crash_before_commit';
 
 connection ctas_after_conn
 statement error connection closed
@@ -241,7 +241,7 @@ CREATE TABLE mix_t (x INTEGER, y TEXT);
 
 connection ctas_before_conn
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection ctas_before_conn
 statement ok
@@ -308,7 +308,7 @@ VACUUM (FLUSH_TABLE) del_t;
 
 connection mix_conn
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection mix_conn
 statement error connection closed
@@ -356,7 +356,7 @@ VACUUM (FLUSH_TABLE) del_g;
 
 connection del_after
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection del_after
 statement error connection closed
@@ -397,7 +397,7 @@ DELETE FROM reins WHERE id = 1;
 
 connection del_g_after
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection del_g_after
 statement error connection closed
@@ -443,7 +443,7 @@ VACUUM (FLUSH_TABLE) upd_t;
 
 connection reins_after
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection reins_after
 statement error connection closed
@@ -488,7 +488,7 @@ VACUUM (FLUSH_TABLE) upd_g;
 
 connection upd_after
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection upd_after
 statement error connection closed
@@ -527,7 +527,7 @@ VACUUM (FLUSH_TABLE) trunc_t;
 
 connection upd_g_after
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection upd_g_after
 statement error connection closed

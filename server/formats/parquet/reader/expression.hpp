@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
@@ -23,6 +24,7 @@
 #include "server/formats/parquet/column_reader.hpp"
 #include "server/formats/parquet/column_schema.hpp"
 #include "server/formats/parquet/reader/group.hpp"
+#include "server/optimizer/statistics/expression/derived.hpp"
 #include "server/planner/expression/expression.hpp"
 
 namespace duckdb_parquet {
@@ -72,6 +74,7 @@ class ExpressionColumnReader : public GroupColumnReader {
 
  private:
   ClientContext& context;
+  std::optional<DerivedStatistics> derived;
 };
 
 }  // namespace duckdb

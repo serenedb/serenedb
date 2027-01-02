@@ -14,7 +14,6 @@ import generated_from
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCE = os.path.join(ROOT, "third_party/openssl")
 DEST = os.path.join(ROOT, "third_party/openssl-cmake")
-STAMP = os.path.join(DEST, "generated_from")
 OPTIONS = ("no-zlib", "no-ktls")
 ARCHIVES = ("libcrypto.a", "libssl.a", "providers/libcommon.a", "providers/libdefault.a", "providers/liblegacy.a")
 LEFT_OUT = re.compile(r"^(crypto/engine/|crypto/srp/|crypto/bn/bn_srp\.c$|ssl/tls_srp\.c$)")
@@ -179,11 +178,8 @@ def cmake_sources(variables):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Regenerates third_party/openssl-cmake from third_party/openssl")
-    parser.add_argument("--check", action="store_true",
-                        help="fail if third_party/openssl moved since openssl-cmake was generated")
-    if parser.parse_args().check:
-        return generated_from.check(STAMP, "third_party/openssl", "scripts/update_openssl.py")
+    argparse.ArgumentParser(
+        description="Regenerates third_party/openssl-cmake from third_party/openssl").parse_args()
     for tool in ("clang", "make", "perl", "git"):
         if shutil.which(tool) is None:
             sys.exit(f"missing {tool}")
@@ -223,7 +219,7 @@ def main():
             print(f"CMakeLists.txt, {where}: remove {source}")
     if any(add or remove for _, add, remove in reports):
         return 1
-    generated_from.write(STAMP, "third_party/openssl")
+    generated_from.record(__file__)
     return 0
 
 

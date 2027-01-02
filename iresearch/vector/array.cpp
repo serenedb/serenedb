@@ -19,28 +19,6 @@
 #include "iresearch/vector/operations/operations.hpp"
 
 namespace duckdb {
-namespace {
-
-SelectionVector SelectElements(const SelectionVector& sel, idx_t offset,
-                               idx_t count, idx_t array_size) {
-  SelectionVector elements(count * array_size);
-  for (idx_t i = 0; i < count; i++) {
-    const auto source = sel.get_index(offset + i) * array_size;
-    const auto target = i * array_size;
-    for (idx_t j = 0; j < array_size; j++) {
-      elements.set_index(target + j, source + j);
-    }
-  }
-  return elements;
-}
-
-bool HasOnlyValues(const VectorBuffer& elements) {
-  return elements.GetVectorType() == VectorType::FLAT_VECTOR &&
-         elements.GetBufferType() == VectorBufferType::STANDARD_BUFFER &&
-         elements.GetValidityMask().CannotHaveNull();
-}
-
-}  // namespace
 
 VectorArrayBuffer::VectorArrayBuffer(std::unique_ptr<Vector> child_vector,
                                      idx_t array_size,
@@ -134,15 +112,16 @@ std::shared_ptr<VectorBuffer> VectorArrayBuffer::Flatten(
 std::shared_ptr<VectorBuffer> VectorArrayBuffer::FlattenSliceInternal(
   const LogicalType& type, const SelectionVector& sel, idx_t count) const {
   std::unique_ptr<Vector> child_result;
-  if (const auto& elements = child->Buffer(); HasOnlyValues(elements)) {
+  if (const auto& elements = child->Buffer();
+      ArrayVector::HasOnlyValues(elements)) {
     child_result = std::make_unique<Vector>(
       child->GetType(), downCast<StandardVectorBuffer>(elements).FlattenArrays(
                           sel, count, array_size));
   } else {
     child_result = std::make_unique<Vector>(Vector::Ref(*child));
-    child_result->Flatten(sel.IsSet()
-                            ? SelectElements(sel, 0, count, array_size)
-                            : SelectionVector(),
+    child_result->Flatten(sel.IsSet() ? ArrayVector::SelectElements(
+                                          sel, 0, count, array_size, array_size)
+                                      : SelectionVector(),
                           count * array_size);
   }
 
@@ -191,13 +170,7 @@ void VectorArrayBuffer::ReserveInternal(idx_t new_size) {
 }
 
 void VectorArrayBuffer::ToUnifiedFormat(UnifiedVectorFormat& format) const {
-  if (vector_type == VectorType::CONSTANT_VECTOR) {
-    format.sel = ConstantVector::ZeroSelectionVector(Size(), format.owned_sel);
-  } else {
-    format.sel = FlatVector::IncrementalSelectionVector();
-  }
-  format.data = nullptr;
-  format.validity = validity;
+  FlatVector::ToUnifiedFormat(*this, nullptr, validity, format);
 }
 
 void VectorArrayBuffer::CopyInternal(const Vector& source,
@@ -208,7 +181,8 @@ void VectorArrayBuffer::CopyInternal(const Vector& source,
 
   auto& source_child = ArrayVector::GetChild(source);
   if (auto& elements = child->BufferMutable();
-      HasOnlyValues(source_child.Buffer()) && HasOnlyValues(elements)) {
+      ArrayVector::HasOnlyValues(source_child.Buffer()) &&
+      ArrayVector::HasOnlyValues(elements)) {
     downCast<StandardVectorBuffer>(elements).CopyArrays(
       FlatVector::GetData(source_child), source_sel, source_offset,
       target_offset, copy_count, array_size);
@@ -222,16 +196,13 @@ void VectorArrayBuffer::CopyInternal(const Vector& source,
     return;
   }
   child->Copy(source_child,
-              SelectElements(source_sel, source_offset, copy_count, array_size),
+              ArrayVector::SelectElements(source_sel, source_offset, copy_count,
+                                          array_size, array_size),
               0, target_element, element_count);
 }
 
-void VectorArrayBuffer::SetValue(const LogicalType& type, idx_t index,
-                                 const Value& val) {
-  if (!val.IsNull() && val.type() != type) {
-    SetValue(type, index, val.DefaultCastAs(type));
-    return;
-  }
+void VectorArrayBuffer::SetValueInternal(const LogicalType& type, idx_t index,
+                                         const Value& val) {
   validity.Set(index, !val.IsNull());
   if (val.IsNull()) {
     for (idx_t i = 0; i < array_size; i++) {
@@ -291,6 +262,26 @@ idx_t ArrayVector::GetTotalSize(const Vector& vector) {
     return ArrayVector::GetTotalSize(child);
   }
   return downCast<VectorArrayBuffer>(vector.Buffer()).GetChildSize();
+}
+
+SelectionVector ArrayVector::SelectElements(const SelectionVector& sel,
+                                            idx_t offset, idx_t count,
+                                            idx_t array_size, idx_t stride) {
+  SelectionVector elements(count * array_size);
+  for (idx_t i = 0; i < count; i++) {
+    const auto source = sel.get_index(offset + i) * stride;
+    const auto target = i * array_size;
+    for (idx_t j = 0; j < array_size; j++) {
+      elements.set_index(target + j, source + j);
+    }
+  }
+  return elements;
+}
+
+bool ArrayVector::HasOnlyValues(const VectorBuffer& elements) {
+  return elements.GetVectorType() == VectorType::FLAT_VECTOR &&
+         elements.GetBufferType() == VectorBufferType::STANDARD_BUFFER &&
+         elements.GetValidityMask().CannotHaveNull();
 }
 
 }  // namespace duckdb

@@ -104,6 +104,20 @@ void KeepFilterTargets(const LogicalComparisonJoin& join, Analyses& analyses) {
   }
 }
 
+void SetPushedType(Expression& column, const GetBinding& binding) {
+  const auto& [analysis, column_index, projection, projection_column_index] =
+    binding;
+  const auto& return_type =
+    analysis.get.returned_types[analysis.StorageIndex(column_index)];
+  column.SetReturnType(return_type);
+  // LogicalProjection types are resolved by calling
+  // LogicalProjection::ResolveTypes, so we need to check whether types in
+  // projection have been resolved, and updated them only if needed.
+  if (projection && !projection->types.empty()) {
+    projection->types[projection_column_index] = return_type;
+  }
+}
+
 }  // namespace
 
 // A passthrough projection only forwards its child columns, e.g. a VIEW's
@@ -189,11 +203,9 @@ std::optional<GetBinding> Resolve(ColumnBinding binding, Analyses& analyses,
       return std::nullopt;
     }
     projection = projection_it->second;
-    const auto& inner = projection->expressions[binding.column_index];
-    if (inner->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+    if (!projection->RebindToInput(binding)) {
       return std::nullopt;
     }
-    binding = downCast<BoundColumnRefExpression>(*inner).Binding();
     it = analyses.find(binding.table_index);
     if (it == analyses.end()) {
       return std::nullopt;
@@ -214,7 +226,7 @@ void CastCollect::VisitOperator(LogicalOperator& op) {
    * to visit BoundColumnRefExpression in PROJECTION to avoid registering a
    * non-existent conflict.
    *
-   * However, CastReplace will visit them because we need to update their
+   * However, PushdownReplace will visit them because we need to update their
    * types if pushdown succeeded.
    */
   if (op.type != LogicalOperatorType::LOGICAL_PROJECTION) {
@@ -253,11 +265,8 @@ void CastCollect::VisitOperator(LogicalOperator& op) {
 
 std::unique_ptr<Expression> CastCollect::VisitReplace(
   BoundColumnRefExpression& expr, std::unique_ptr<Expression>* ptr) {
-  if (const auto binding = Resolve(expr.Binding(), analyses, projections)) {
-    // Column is used without cast applied to it, register a conflict.
-    // Not emplace() as we need to update the value if it was present
-    binding->analysis.col_to_expr[binding->column_index] = nullptr;
-  }
+  // Column is used without cast applied to it, register a conflict.
+  KeepColumn(expr.Binding(), analyses, projections);
   return std::move(*ptr);
 }
 
@@ -297,60 +306,45 @@ std::unique_ptr<Expression> CastCollect::VisitReplace(
   return std::move(*ptr);
 }
 
-std::unique_ptr<Expression> CastReplace::VisitReplace(
+void PushdownReplace::VisitOperator(LogicalOperator& op) {
+  VisitOperatorExpressions(op);
+  VisitOperatorChildren(op);
+}
+
+std::unique_ptr<Expression> PushdownReplace::VisitReplace(
   BoundColumnRefExpression& expr, std::unique_ptr<Expression>* ptr) {
   const auto binding = Resolve(expr.Binding(), analyses, projections);
-  if (!binding) {
-    return std::move(*ptr);
+  if (binding && CanPushdownColumn(binding->analysis, binding->column_index)) {
+    SetPushedType(expr, *binding);
   }
-
-  const auto& [analysis, column_index, projection, projection_column_index] =
-    *binding;
-  if (CanPushdownColumn(analysis, column_index)) {
-    const LogicalType return_type =
-      analysis.get.returned_types[analysis.StorageIndex(column_index)];
-    expr.SetReturnType(return_type);
-    // LogicalProjection types are resolved by calling
-    // LogicalProjection::ResolveTypes, so we need to check whether types in
-    // projection have been resolved, and updated them only if needed.
-    if (projection && !projection->types.empty()) {
-      projection->types[projection_column_index] = return_type;
-    }
-  }
-
   return std::move(*ptr);
 }
 
-std::unique_ptr<Expression> CastReplace::VisitReplace(
+std::unique_ptr<Expression> PushdownReplace::VisitReplace(
   BoundFunctionExpression& expr, std::unique_ptr<Expression>* ptr) {
-  if (!BoundCastExpression::IsCast(expr)) {
+  if (BoundCastExpression::IsCast(expr) != casts ||
+      (!casts && !ExpressionFilter::GetColumnFunction(expr))) {
     return nullptr;
   }
-  if (BoundCastExpression::Child(expr).GetExpressionType() !=
-      ExpressionType::BOUND_COLUMN_REF) {
-    return nullptr;  // Same as in ScalarFnCollect::VisitReplace
+  auto& column = expr.GetChildrenMutable()[0];
+  if (column->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+    return nullptr;  // Same as in CastCollect and ScalarFnCollect
   }
-  auto& bound_col_base = BoundCastExpression::ChildMutable(expr);
-  const auto& bound_col = downCast<BoundColumnRefExpression>(*bound_col_base);
-  const auto binding = Resolve(bound_col.Binding(), analyses, projections);
+  const auto binding =
+    Resolve(downCast<BoundColumnRefExpression>(*column).Binding(), analyses,
+            projections);
   if (!binding) {
     return nullptr;
   }
-
-  const auto& [analysis, column_index, projection, projection_column_index] =
-    *binding;
-  if (!CanPushdownColumn(analysis, column_index)) {
+  if (!CanPushdownColumn(binding->analysis, binding->column_index)) {
     return std::move(*ptr);
   }
 
-  const LogicalType return_type =
-    analysis.get.returned_types[analysis.StorageIndex(column_index)];
-  bound_col_base->SetReturnType(return_type);
-  // Same as in CastReplace::VisitReplace(BoundColumnRefExpression)
-  if (projection && !projection->types.empty()) {
-    projection->types[projection_column_index] = return_type;
+  if (!casts) {
+    column->SetAlias(expr.GetName());
   }
-  return std::move(bound_col_base);
+  SetPushedType(*column, *binding);
+  return std::move(column);
 }
 
 bool CanPushdownColumn(const GetAnalysis& analysis, ProjectionIndex idx) {
@@ -358,12 +352,18 @@ bool CanPushdownColumn(const GetAnalysis& analysis, ProjectionIndex idx) {
   return it != analysis.col_to_expr.end() && it->second;
 }
 
+void KeepColumn(ColumnBinding column, Analyses& analyses,
+                const Projections& projections) {
+  if (const auto binding = Resolve(column, analyses, projections)) {
+    // Not emplace() as we need to update the value if it was present
+    binding->analysis.col_to_expr[binding->column_index] = nullptr;
+  }
+}
+
 void KeepColumns(LogicalOperator& op, Analyses& analyses,
                  const Projections& projections) {
   for (const auto& column : op.GetColumnBindings()) {
-    if (const auto binding = Resolve(column, analyses, projections)) {
-      binding->analysis.col_to_expr[binding->column_index] = nullptr;
-    }
+    KeepColumn(column, analyses, projections);
   }
 }
 

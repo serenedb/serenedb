@@ -304,21 +304,17 @@ void PerfectAggregateHashTable::FindGroupStates(idx_t count) {
 }
 
 bool PerfectAggregateHashTable::FindDictionaryStates(const Vector& group) {
-  if (group.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+  const auto dictionary = DictionaryVector::View(group);
+  if (!dictionary.IsReusable(MAX_DICTIONARY_SIZE_THRESHOLD)) {
     return false;
   }
-  const auto size = DictionaryVector::DictionarySize(group);
-  const auto& id = DictionaryVector::DictionaryId(group);
-  if (!size.IsValid() || id.empty() ||
-      size.GetIndex() >= MAX_DICTIONARY_SIZE_THRESHOLD) {
-    return false;
-  }
-  const auto entries = size.GetIndex();
-  if (dictionary_id != id || dictionary_addresses.size() != entries) {
-    dictionary_id = id;
+  const auto entries = dictionary.size;
+  if (dictionary_id != dictionary.id ||
+      dictionary_addresses.size() != entries) {
+    dictionary_id = dictionary.id;
     dictionary_addresses.assign(entries, 0);
     dictionary_groups.resize(entries);
-    const auto& values = DictionaryVector::Child(group);
+    const auto& values = *dictionary.values;
     if (AddColumn<true>(values, group_minima[0], required_bits[0], entries,
                         dictionary_groups.data())) {
       UnifiedVectorFormat format;
@@ -391,7 +387,7 @@ bool PerfectAggregateHashTable::AddRuns(RowOperationsState& row_state,
                                         DataChunk& groups, DataChunk& payload) {
   const auto count = groups.size();
   if (count <= ValidityMask::BITS_PER_VALUE ||
-      !runs.Find(groups, count / ClusteredAggr::RUNLENGTH_THRESHOLD)) {
+      !runs.Find(groups, count / ClusteredAggr::RUNLENGTH_THRESHOLD, true)) {
     return false;
   }
   FindGroupIds(groups, runs.count, runs.starts.data());
@@ -403,8 +399,8 @@ bool PerfectAggregateHashTable::AddRuns(RowOperationsState& row_state,
     runs.Expand<data_ptr_t>(addresses);
   }
   RowOperations::UpdateAggregates(row_state, layout_ptr->GetAggregates(),
-                                  &filter_set, nullptr, addresses, payload,
-                                  clustered, clustered_state.all_clustered);
+                                  &filter_set, addresses, payload, clustered,
+                                  clustered_state.all_clustered);
   return true;
 }
 
@@ -431,8 +427,7 @@ void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
     FindGroupIds(groups, 1);
     FindGroupStates(1);
     UpdateOneGroup(row_state, FlatVector::GetData<uintptr_t>(addresses)[0],
-                   groups.size(), payload, nullptr,
-                   clustered_state.all_clustered);
+                   groups.size(), payload, clustered_state.all_clustered);
     return;
   }
   if (AddRuns(row_state, groups, payload)) {
@@ -440,10 +435,9 @@ void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
   }
   ClusteredAggr clustered;
   const bool by_runs = FindStates(groups, clustered);
-  RowOperations::UpdateAggregates(row_state, layout_ptr->GetAggregates(),
-                                  &filter_set, nullptr, addresses, payload,
-                                  by_runs ? &clustered : nullptr,
-                                  by_runs && clustered_state.all_clustered);
+  RowOperations::UpdateAggregates(
+    row_state, layout_ptr->GetAggregates(), &filter_set, addresses, payload,
+    by_runs ? &clustered : nullptr, by_runs && clustered_state.all_clustered);
 }
 
 void PerfectAggregateHashTable::CombineGroups(

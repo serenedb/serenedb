@@ -15,7 +15,7 @@ statement ok
 CREATE SEQUENCE hook_number START 3;
 
 statement ok
-SET sdb_faults = 'verify_statement_reparse';
+SET GLOBAL sdb_faults = 'verify_statement_reparse';
 
 statement ok
 ALTER SEQUENCE hook_number OWNED BY pudge.id;
@@ -101,7 +101,7 @@ statement ok
 INSERT INTO pudge (id, victim) VALUES (nextval('hook_number'), 'Crystal Maiden');
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT id, victim, distance FROM pudge ORDER BY id;

@@ -16,15 +16,15 @@ foreach method copy reparse serialize
 
 onlyif method=copy
 statement ok
-SET sdb_faults = 'verify_statement_copy';
+SET GLOBAL sdb_faults = 'verify_statement_copy';
 
 onlyif method=reparse
 statement ok
-SET sdb_faults = 'verify_statement_reparse';
+SET GLOBAL sdb_faults = 'verify_statement_reparse';
 
 onlyif method=serialize
 statement ok
-SET sdb_faults = 'verify_statement_serialize';
+SET GLOBAL sdb_faults = 'verify_statement_serialize';
 
 query
 UPDATE scoreboard SET (misses, hits) = (
@@ -62,12 +62,12 @@ hero	misses	hits
 Pudge	1	3
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 endloop
 
 statement ok
-SET sdb_faults = 'verify_statement_reparse';
+SET GLOBAL sdb_faults = 'verify_statement_reparse';
 
 statement error
 UPDATE scoreboard SET (misses, hits) = (
@@ -127,7 +127,7 @@ db error: ERROR: WITH clause containing a COPY statement must be at the top leve
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT hero, misses, hits FROM scoreboard ORDER BY hero;

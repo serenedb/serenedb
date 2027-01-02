@@ -70,11 +70,13 @@ inline void AddRowPositions(irs::DocRemovalBuilder& positions,
       size_t size = 1;
       while (i + size < count && size < sparse.size()) {
         const auto next = places[i + size];
+        const auto next_doc = connector::RowPositionDoc(next);
         if (connector::RowPositionIndex(next) != index ||
-            next < places[i + size - 1] + RowPositions::kWordDocs) {
+            next_doc / RowPositions::kWordDocs <=
+              sparse[size - 1] / RowPositions::kWordDocs) {
           break;
         }
-        sparse[size++] = connector::RowPositionDoc(next);
+        sparse[size++] = next_doc;
       }
       if (size > 1) {
         group.AddSorted(std::span{sparse}.first(size));

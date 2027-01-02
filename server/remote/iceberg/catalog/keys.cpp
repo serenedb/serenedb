@@ -36,6 +36,7 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "server/catalog/secret/secret.hpp"
 #include "server/session/settings/settings.hpp"
 
@@ -297,7 +298,7 @@ void CompleteUnnamed(catalog::RemoteCall& call, const IcebergSettings& settings,
   if (const auto own = FindOwn(call, KindOf(storage).type, location)) {
     Complete(*own, values);
   }
-  const auto host = WithoutScheme(settings.uri);
+  const auto host = irs::url::Split(settings.uri).authority;
   const bool tables = host.starts_with("s3tables");
   if (tables || host.starts_with("glue")) {
     values.erase("endpoint");

@@ -117,9 +117,9 @@ class MergeUnitItem final : public MergeItem {
  private:
   MergeProfile& _profile;
   MergeStep _step;
+  bool _failed = false;
   const MergeProgress& _progress;
   std::unique_ptr<MergeItem> _steps;
-  bool _failed = false;
   absl::AnyInvocable<bool()> _finish;
 };
 

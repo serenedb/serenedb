@@ -41,16 +41,6 @@ create or replace view test as
 statement ok
 SET explain_output_format = 'CLI'
 
-# serened's table scan reads the whole STRUCT column, and a projection above it extracts the fields (https://github.com/serenedb/serenedb/issues/3716)
-onlyif source=t
-query
-explain select
-	s.c1
-from test;
-----
-physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Projections: s .*
-
-skipif source=t
 query
 explain select
 	s.c1
@@ -77,17 +67,6 @@ create or replace view test as
 	from ${source};
 
 # Because the child projection only references certain fields, projection pushdown gets applied regardless
-# as above
-onlyif source=t
-query
-explain select
-	s.c2,
-	s.c1
-from test;
-----
-physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Projections: s .*
-
-skipif source=t
 query
 explain select
 	s.c2,
@@ -97,17 +76,6 @@ from test;
 physical_plan	<REGEX>:.*Projections:.*s.c1.*
 
 # Even when the struct_extract is nested in another expression, projection pushdown gets applied
-# as above
-onlyif source=t
-query
-explain select
-	s.c2,
-	upper(s.c1)
-from test;
-----
-physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Projections: s .*
-
-skipif source=t
 query
 explain select
 	s.c2,
@@ -145,17 +113,6 @@ create or replace view test as
 	from ${source};
 
 # Projection pushdown is applied to both 's1' and 's2'
-# as above
-onlyif source=t
-query
-explain select
-	s1.c2,
-	s2.c1
-from test;
-----
-physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Projections: s .*
-
-skipif source=t
 query
 explain select
 	s1.c2,
@@ -185,17 +142,6 @@ create or replace view test as select
 from ${source};
 
 # Projection pushdown gets applied because only individual fields are referenced
-# as above
-onlyif source=t
-query
-explain select
-	s.c2,
-	s.c1
-from test;
-----
-physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Projections: s .*
-
-skipif source=t
 query
 explain select
 	s.c2,
@@ -257,24 +203,6 @@ from (
 ----
 physical_plan	<REGEX>:.*Projections:.*s.*c3.*
 
-# as above
-onlyif source=t2
-query
-explain select
-	pack.v4,
-	pack.v2
-from (
-	select struct_pack(
-		v1:=c3,
-		v2:=s.c1,
-		v3:='test',
-		v4:=s.c2
-	) as pack from ${source}
-) as sub;
-----
-physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Projections: c3, s .*
-
-skipif source=t2
 query
 explain select
 	pack.v4,

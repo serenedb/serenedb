@@ -28,10 +28,15 @@ SystemRows<BuiltinCollation> LoadCollations(duckdb::ClientContext&) {
   return BuiltinCollations();
 }
 
-template<char Provider>
+template<bool OfLibc>
 constexpr auto kLocale = [](const BuiltinCollation& collation) {
-  return collation.provider == Provider ? NonEmpty(collation.locale)
-                                        : std::nullopt;
+  return (collation.provider == 'c') == OfLibc ? NonEmpty(collation.locale)
+                                               : std::nullopt;
+};
+
+constexpr auto kEncoding = [](const BuiltinCollation& collation) {
+  constexpr int32_t kUtf8 = 6;
+  return collation.provider == 'b' && !collation.locale.empty() ? kUtf8 : -1;
 };
 
 constexpr auto kCollation = Shape<kPgCollationSql, const BuiltinCollation>(
@@ -40,8 +45,8 @@ constexpr auto kCollation = Shape<kPgCollationSql, const BuiltinCollation>(
   Col<"collowner">(kAlways<catalog::kBootstrapRole>),
   Col<"collprovider">(&BuiltinCollation::provider),
   Col<"collisdeterministic">(&BuiltinCollation::deterministic),
-  Col<"collencoding">(kAlways<-1>), Col<"collcollate">(kLocale<'c'>),
-  Col<"collctype">(kLocale<'c'>), Col<"colllocale">(kLocale<'i'>));
+  Col<"collencoding">(kEncoding), Col<"collcollate">(kLocale<true>),
+  Col<"collctype">(kLocale<true>), Col<"colllocale">(kLocale<false>));
 
 }  // namespace
 

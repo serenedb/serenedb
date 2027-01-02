@@ -46,7 +46,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM fnbs_t WHERE s.b;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Table: fnbs_t; Projections: id; Column Filter: struct_extract(s, 'b')
+IRESEARCH_SCAN (est=1) Table: fnbs_t; Projections: id; Column Filter: (s.b IS NOT NULL)
 
 
 statement ok

@@ -481,56 +481,51 @@ auto KeysOfRuns(ScanGlobalState& g) {
   };
 }
 
-template<typename Check>
-bool AllSampledBlocks(const ScanGlobalState& g, irs::field_id field,
-                      Check&& check) {
-  constexpr size_t kBlocksAsked = 8;
-  for (size_t i = 0; i != kBlocksAsked; ++i) {
-    const auto seg = static_cast<uint32_t>(i * g.total_segments / kBlocksAsked);
-    const auto* const file = g.reader[seg].Base().Reader().File();
-    const auto* const column = g.reader[seg].Column(field);
+bool InMemory(const ScanGlobalState& g, uint32_t seg, uint64_t row) {
+  const auto& sub = g.reader[seg];
+  const auto* const file = sub.Base().Reader().File();
+  const auto is_resident = [&](irs::field_id field) {
+    const auto* const column = sub.Column(field);
     if (!file || !column || column->DataBlocks().empty()) {
-      continue;
+      return true;
     }
-    const auto blocks = column->DataBlocks();
-    const auto& block =
-      blocks[(2 * i + 1) * blocks.size() / (2 * kBlocksAsked)];
-    if ((block.byte_size != 0 && !file->IsResident(block.file_offset, 1)) ||
-        !check(block)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-bool StartsInMemory(const ScanGlobalState& g) {
-  const auto in_memory = [&](irs::field_id field) {
-    return AllSampledBlocks(g, field, [](const auto&) { return true; });
+    const auto& block = column->DataBlocks()[column->Locate(row, {}).block];
+    return block.byte_size == 0 || file->IsResident(block.file_offset, 1);
   };
   bool has_filter = false;
   for (const auto& filter : g.col_filters) {
     if (filter.is_dynamic || filter.is_score || filter.optional) {
       continue;
     }
-    if (in_memory(filter.field)) {
+    if (is_resident(filter.field)) {
       return true;
     }
     has_filter = true;
   }
-  return !has_filter && in_memory(g.Bind().scan_order->column);
+  return !has_filter && is_resident(g.Bind().scan_order->column);
 }
 
 constexpr uint32_t kThreadsToFindBound = 16;
 
 bool FindsBoundFirst(const ScanGlobalState& g,
                      std::span<const duckdb::RowGroupOrderKey> keys) {
+  constexpr size_t kPlacesAsked = 8;
   if (g.shape != ScanShape::ColScan || g.remote || !g.order_dynamic_filter ||
       g.workers <= kThreadsToFindBound) {
     return false;
   }
   const auto with_least_key =
     static_cast<size_t>(absl::c_count(keys, *absl::c_min_element(keys)));
-  return 2 * with_least_key < keys.size() && !StartsInMemory(g);
+  if (2 * with_least_key >= keys.size()) {
+    return false;
+  }
+  for (size_t i = 0; i != kPlacesAsked; ++i) {
+    const auto seg = static_cast<uint32_t>(i * g.total_segments / kPlacesAsked);
+    if (!InMemory(g, seg, g.reader[seg].Docs() * i / kPlacesAsked)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void OrderUnits(ScanGlobalState& g,
@@ -643,6 +638,7 @@ bool GainsFromSiblings(const ScanGlobalState& g) {
 }
 
 bool RunsOneThreadPerCore(const ScanGlobalState& g, uint64_t threads) {
+  constexpr size_t kBlocksAsked = 8;
   constexpr double kFewRowsPerThread = 3;
   constexpr duckdb::idx_t kMostGroupsOfSibling = 5000;
   if (g.remote || g.total_segments == 0 || GainsFromSiblings(g)) {
@@ -650,14 +646,24 @@ bool RunsOneThreadPerCore(const ScanGlobalState& g, uint64_t threads) {
   }
   uint64_t rows = 0;
   uint64_t bytes = 0;
-  if (!AllSampledBlocks(g, g.Bind().scan_order->column, [&](const auto& block) {
-        const auto codec = block.codec->type;
-        rows += block.tuple_count;
-        bytes += block.byte_size;
-        return !irs::codecs::IsForm(codec) ||
-               irs::codecs::LeafOf(codec) == irs::codecs::ByteCodec::None;
-      })) {
-    return false;
+  for (size_t i = 0; i != kBlocksAsked; ++i) {
+    const auto seg = static_cast<uint32_t>(i * g.total_segments / kBlocksAsked);
+    const auto* const file = g.reader[seg].Base().Reader().File();
+    const auto* const column = OrderColumn(g, seg);
+    if (!file || !column || column->DataBlocks().empty()) {
+      continue;
+    }
+    const auto blocks = column->DataBlocks();
+    const auto& block =
+      blocks[(2 * i + 1) * blocks.size() / (2 * kBlocksAsked)];
+    const auto codec = block.codec->type;
+    if ((irs::codecs::IsForm(codec) &&
+         irs::codecs::LeafOf(codec) != irs::codecs::ByteCodec::None) ||
+        (block.byte_size != 0 && !file->IsResident(block.file_offset, 1))) {
+      return false;
+    }
+    rows += block.tuple_count;
+    bytes += block.byte_size;
   }
   const auto& order = *g.Bind().scan_order;
   if (rows == 0 || (order.single_key && !order.group_limit.IsValid())) {
@@ -968,8 +974,10 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
 
 void StartMoreThreads(ScanGlobalState& g, ScanLocalState& l) {
   auto& held = g.held_threads;
-  if (l.windows_begun++ == 1) {
-    held.back.fetch_add(1, std::memory_order_relaxed);
+  if (!l.is_back) {
+    l.is_back = std::exchange(l.has_begun, true) ||
+                InMemory(g, l.unit.seg, l.unit.rows.begin);
+    held.back.fetch_add(l.is_back, std::memory_order_relaxed);
   }
   auto started = held.started.load(std::memory_order_relaxed);
   if (held.back.load(std::memory_order_relaxed) < started ||

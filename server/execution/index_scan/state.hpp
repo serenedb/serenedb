@@ -770,7 +770,8 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   ScanUnits::OrderCursor order_cursor;
   bool has_unit = false;
   bool units_exhausted = false;
-  uint32_t windows_begun = 0;
+  bool has_begun = false;
+  bool is_back = false;
   bool sample_seeded = false;
   ScanUnit unit;
   uint64_t batch = 0;

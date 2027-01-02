@@ -126,7 +126,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | RETURNING    | Partial       | On a table with statement triggers, it reads the written row alone |
 | COPY FROM    | Yes           |      |
 | COPY TO      | Yes           |      |
-| ON CONFLICT  | Partial       | [Targets](../sql/statements/insert.md#defining-a-conflict-target) are columns, expressions and the predicate of a partial index; `ON CONFLICT ON CONSTRAINT` is not supported. The condition after a target has to contain the predicate of an index as it is written |
+| ON CONFLICT  | Partial       | [Targets](../sql/statements/insert.md#defining-a-conflict-target) are columns, expressions, the predicate of a partial index and the name of a constraint. The condition after a target has to contain the predicate of an index as it is written |
 
 <a id="exploiting-functional-dependencies-for-group-by"></a>
 <a id="group-by-and-primary-keys"></a>

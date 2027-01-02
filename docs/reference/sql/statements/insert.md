@@ -220,7 +220,11 @@ A unique index on an expression is named by that expression, such as `ON CONFLIC
 
 <SqlLogicTest id="sql/statements/insert/conflict_target_partial/example_032" />
 
-The target finds every unique index on exactly its columns and expressions whose predicate is part of this condition: of a predicate `a AND b`, the condition has to contain both `a` and `b`, written the same way, and may contain more. Without the condition the target finds only constraints and indexes that hold for every row, and those are found with a condition too. A target that finds nothing fails with `The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX`. A target needs the `SELECT` privilege on the columns that it reads. `ON CONFLICT ON CONSTRAINT` is not supported.
+The target finds every unique index on exactly its columns and expressions whose predicate is part of this condition: of a predicate `a AND b`, the condition has to contain both `a` and `b`, written the same way, and may contain more. Without the condition the target finds only constraints and indexes that hold for every row, and those are found with a condition too. A target that finds nothing fails with `The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX`. A target needs the `SELECT` privilege on the columns that it reads.
+
+`ON CONFLICT ON CONSTRAINT name` names a `PRIMARY KEY` or `UNIQUE` constraint of the table instead of its columns. A unique index that `CREATE UNIQUE INDEX` made is not a constraint, so it is named by its columns only:
+
+<SqlLogicTest id="sql/statements/insert/conflict_constraint/example_033" />
 
 ## `RETURNING` Clause
 

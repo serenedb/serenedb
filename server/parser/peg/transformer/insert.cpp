@@ -93,6 +93,7 @@ PEGTransformerFactory::TransformOnConflictClause(
   std::unique_ptr<OnConflictInfo> on_conflict_action) {
   if (on_conflict_target) {
     on_conflict_action->target = std::move(on_conflict_target->target);
+    on_conflict_action->constraint = std::move(on_conflict_target->constraint);
     on_conflict_action->condition = std::move(on_conflict_target->condition);
   }
   return on_conflict_action;
@@ -112,9 +113,7 @@ PEGTransformerFactory::TransformOnConflictExpressionTarget(
 OnConflictExpressionTarget
 PEGTransformerFactory::TransformOnConflictIndexTarget(
   PEGTransformer& transformer, const Identifier& constraint_name) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-    ERR_MSG("ON CONSTRAINT conflict target is not supported yet"));
+  return {.constraint = constraint_name};
 }
 
 std::unique_ptr<OnConflictInfo>

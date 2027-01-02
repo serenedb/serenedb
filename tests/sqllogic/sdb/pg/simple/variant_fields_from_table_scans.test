@@ -1,4 +1,4 @@
-# description: A table scan reads only the fields of a VARIANT that a query asks for, whatever types their values have
+# description: A scan reads only the fields of a VARIANT that a query asks for, whatever types their values have
 
 control substitution on
 
@@ -8,6 +8,7 @@ SELECT id,
 	CASE WHEN id % 11 = 4 THEN NULL WHEN id % 1000 = 17 OR id BETWEEN 30720 AND 61439 THEN 'n' || id ELSE id::TEXT END AS n,
 	CASE WHEN id % 11 <> 4 THEN 'text ' || id % 100 END AS t,
 	CASE WHEN id % 11 <> 4 AND id % 7 <> 2 THEN id % 50 END AS x,
+	CASE WHEN id % 11 <> 4 THEN CASE WHEN id % 4 = 0 THEN id ELSE id + 0.5 END END AS c,
 	CASE WHEN id % 11 <> 4 AND id % 500 = 3 THEN id END AS rare
 FROM range(64000) r(id);
 
@@ -15,54 +16,130 @@ statement ok
 CREATE TABLE f (id BIGINT PRIMARY KEY, v VARIANT) WITH (row_group_size = 30720, compaction_interval = 0);
 
 statement ok
-INSERT INTO f SELECT id, ('{"n": ' || n::JSON::TEXT || ', "t": "' || t || '", "o": ' || CASE WHEN x IS NULL THEN '"none"' ELSE '{"x": ' || x || ', "y": "y' || x || '", "z": null}' END || CASE WHEN rare IS NULL THEN '' ELSE ', "rare": {"id": ' || rare || '}' END || ', "l": [' || id || ', "e"]}')::JSON::VARIANT
-FROM (SELECT * REPLACE (CASE WHEN n LIKE 'n%' THEN '"' || n || '"' ELSE n END AS n) FROM wanted) q ORDER BY id;
+CREATE INDEX f_idx ON f USING inverted(id) INCLUDE (v);
 
-foreach stored memory disk
+statement ok
+INSERT INTO f SELECT id, ('{"n": ' || CASE WHEN n LIKE 'n%' THEN '"' || n || '"' ELSE n END || ', "t": "' || t || '", "o": ' || CASE WHEN x IS NULL THEN '"none"' ELSE '{"x": ' || x || ', "y": "y' || x || '", "z": null}' END || CASE WHEN rare IS NULL THEN '' ELSE ', "rare": {"id": ' || rare || '}' END || ', "l": [{' || CASE WHEN id % 5 = 0 THEN '"other": 1' ELSE '"b": 2' END || ', "c": ' || CASE WHEN id % 4 = 0 THEN id::TEXT ELSE id || '.5' END || '}, "e"]}')::JSON::VARIANT
+FROM wanted ORDER BY id;
+
+loop state 0 3
+
+foreach source f f_idx
 
 query
-SELECT count(*) AS rows,
+SELECT count(*) = (SELECT count(*) FROM wanted) AS complete,
 	count(*) FILTER (WHERE v['n']::TEXT IS DISTINCT FROM n) AS n,
 	count(*) FILTER (WHERE TRY_CAST(v['n'] AS BIGINT) IS DISTINCT FROM TRY_CAST(n AS BIGINT)) AS n_bigint,
 	count(*) FILTER (WHERE v['t']::TEXT IS DISTINCT FROM t) AS t,
 	count(*) FILTER (WHERE v['o']['x']::INTEGER IS DISTINCT FROM x) AS x,
 	count(*) FILTER (WHERE v['o']['y']::TEXT IS DISTINCT FROM 'y' || x) AS y,
 	count(*) FILTER (WHERE v['rare']['id']::BIGINT IS DISTINCT FROM rare) AS rare,
-	count(*) FILTER (WHERE TRY_CAST(v['l'] AS TEXT[]) IS DISTINCT FROM CASE WHEN n IS NOT NULL THEN [id::TEXT, 'e'] END) AS l,
+	count(*) FILTER (WHERE v['l'][1]['c']::DOUBLE IS DISTINCT FROM c) AS c,
+	count(*) FILTER (WHERE (v['l'][1]::STRUCT(c DOUBLE)).c IS DISTINCT FROM c) AS c_struct,
 	count(v['none']) + count(v['n']['none']) + count(v['o']['z']) + count(v['rare']['none']['id']) AS none
-FROM f JOIN wanted USING (id);
+FROM ${source} JOIN wanted USING (id);
 ----
+complete	n	n_bigint	t	x	y	rare	c	c_struct	none
+t	0	0	0	0	0	0	0	0	0
 
 query
-SELECT variant_typeof(v['n']) AS n, variant_typeof(v['o']) AS o, variant_typeof(v['rare']) AS rare, count(*) AS rows FROM f GROUP BY ALL ORDER BY ALL;
+SELECT count(*) > 1000 AS many, count(*) FILTER (WHERE v['l'][1]['c']::DOUBLE IS DISTINCT FROM c OR v['n']::TEXT IS DISTINCT FROM n OR v['rare']['id']::BIGINT IS DISTINCT FROM rare OR v['t']::TEXT IS DISTINCT FROM t) AS wrong
+FROM ${source} JOIN wanted USING (id) WHERE v['o']['x'] IS NULL AND v['t']::TEXT > 'text 3' AND v['l'][1]['other'] IS NULL;
 ----
+many	wrong
+t	0
 
 query
-SELECT id, v['n'] AS n, v['o'] AS o, v['o']['x'] AS x, v['rare'] AS rare, v['l'] AS l FROM f WHERE id IN (2, 3, 4, 17, 30719, 30720, 61439, 61440, 61503) ORDER BY id;
+SELECT (SELECT sum(id) FROM ${source} WHERE v['n']::TEXT LIKE '%17') = (SELECT sum(id) FROM wanted WHERE n LIKE '%17') AS n,
+	(SELECT sum(id) FROM ${source} WHERE v['o']['x']::INTEGER = 7 AND v['t']::TEXT < 'text 6') = (SELECT sum(id) FROM wanted WHERE x = 7 AND t < 'text 6') AS x_t,
+	(SELECT sum(id) FROM ${source} WHERE v['rare'] IS NOT NULL) = (SELECT sum(id) FROM wanted WHERE rare IS NOT NULL) AS rare,
+	(SELECT sum(id) FROM ${source} WHERE v['o']['x'] IS NULL) = (SELECT sum(id) FROM wanted WHERE x IS NULL) AS no_x,
+	(SELECT sum(id) FROM ${source} WHERE variant_typeof(v['n']) = 'VARCHAR') = (SELECT sum(id) FROM wanted WHERE TRY_CAST(n AS BIGINT) IS NULL AND n IS NOT NULL) AS texts,
+	(SELECT sum(v['o']['x']::INTEGER) FROM ${source} WHERE rowid >= 0 AND v['t']::TEXT = 'text 5') = (SELECT sum(x) FROM wanted WHERE t = 'text 5') AS by_rowid;
 ----
+n	x_t	rare	no_x	texts	by_rowid
+t	t	t	t	t	t
 
 query
-SELECT v['t']::TEXT AS t, v FROM f WHERE id BETWEEN 30718 AND 30721 ORDER BY id;
+SELECT count(*) AS wrong FROM (SELECT v['t']::TEXT AS t, count(*) AS rows, sum(v['o']['x']::INTEGER) AS x FROM ${source} GROUP BY 1 EXCEPT SELECT t, count(*), sum(x) FROM wanted GROUP BY 1) q;
 ----
+wrong
+0
 
 query
-SELECT (SELECT sum(id) FROM f WHERE v['n']::TEXT LIKE '%17') = (SELECT sum(id) FROM wanted WHERE n LIKE '%17') AS n,
-	(SELECT sum(id) FROM f WHERE v['o']['x']::INTEGER = 7 AND v['t']::TEXT < 'text 3') = (SELECT sum(id) FROM wanted WHERE x = 7 AND t < 'text 3') AS x_t,
-	(SELECT sum(id) FROM f WHERE v['rare'] IS NOT NULL) = (SELECT sum(id) FROM wanted WHERE rare IS NOT NULL) AS rare,
-	(SELECT sum(id) FROM f WHERE v['o']['x'] IS NULL) = (SELECT sum(id) FROM wanted WHERE x IS NULL) AS no_x,
-	(SELECT sum(id) FROM f WHERE variant_typeof(v['n']) = 'VARCHAR') = (SELECT sum(id) FROM wanted WHERE n LIKE 'n%') AS texts,
-	(SELECT sum(v['o']['x']::INTEGER) FROM f WHERE rowid >= 0 AND v['t']::TEXT = 'text 5') = (SELECT sum(x) FROM wanted WHERE t = 'text 5') AS by_rowid;
+SELECT count(*) = (SELECT count(*) FROM wanted WHERE rare IS NOT NULL) AS matches FROM ${source} l JOIN ${source} r ON l.v['rare']['id']::BIGINT = r.id AND r.v['n']::TEXT = l.v['n']::TEXT;
 ----
+matches
+t
 
 query
-SELECT v['t']::TEXT AS t, count(*) AS rows, sum(v['o']['x']::INTEGER) AS x FROM f GROUP BY t ORDER BY t NULLS FIRST LIMIT 3;
+SELECT id, v['n'] AS n, v['o'] AS o, v['o']['x'] AS x, v['rare'] AS rare, v['l'] AS l, variant_typeof(v['n']) AS type_of_n FROM ${source} WHERE id IN (2, 3, 4, 17, 30719, 30720, 61439, 61440, 61503) ORDER BY id;
 ----
+id	n	o	x	rare	l	type_of_n
+2	2	"none"	NULL	NULL	[{"b":2,"c":2.5},"e"]	INT64
+3	3	{"x":3,"y":"y3","z":null}	3	{"id":3}	[{"b":2,"c":3.5},"e"]	INT64
+4	NULL	NULL	NULL	NULL	NULL	VARIANT_NULL
+17	"n17"	{"x":17,"y":"y17","z":null}	17	NULL	[{"b":2,"c":17.5},"e"]	VARCHAR
+30719	30719	{"x":19,"y":"y19","z":null}	19	NULL	[{"b":2,"c":30719.5},"e"]	INT64
+30720	"n30720"	{"x":20,"y":"y20","z":null}	20	NULL	[{"c":30720,"other":1},"e"]	VARCHAR
+61439	NULL	NULL	NULL	NULL	NULL	VARIANT_NULL
+61440	61440	{"x":40,"y":"y40","z":null}	40	NULL	[{"c":61440,"other":1},"e"]	INT64
+61503	61503	{"x":3,"y":"y3","z":null}	3	{"id":61503}	[{"b":2,"c":61503.5},"e"]	INT64
 
 query
-SELECT v['n']::TEXT AS n, v['rare']['id']::INTEGER AS rare FROM f ORDER BY rare DESC NULLS LAST, n LIMIT 2;
+SELECT v['t']::TEXT AS t, v FROM ${source} WHERE id BETWEEN 30718 AND 30720 ORDER BY id;
 ----
+t	v
+text 18	{"l":[{"b":2,"c":30718.5},"e"],"n":30718,"o":"none","t":"text 18"}
+text 19	{"l":[{"b":2,"c":30719.5},"e"],"n":30719,"o":{"x":19,"y":"y19","z":null},"t":"text 19"}
+text 20	{"l":[{"c":30720,"other":1},"e"],"n":"n30720","o":{"x":20,"y":"y20","z":null},"t":"text 20"}
 
+query
+SELECT v['n']::TEXT AS n, v['rare']['id']::INTEGER AS rare FROM ${source} ORDER BY rare DESC NULLS LAST, n LIMIT 2;
+----
+n	rare
+63503	63503
+63003	63003
+
+endloop
+
+onlyif state=0
 statement ok
 VACUUM (FLUSH_TABLE) f;
+
+onlyif state=1
+statement ok
+DELETE FROM f WHERE id % 5 = 1 OR v['t']::TEXT = 'text 77';
+
+onlyif state=1
+statement ok
+DELETE FROM wanted WHERE id % 5 = 1 OR t = 'text 77';
+
+onlyif state=1
+statement ok
+UPDATE f SET v = '{"n": "changed", "t": "text 5", "o": {"x": 7, "y": "y7"}}'::JSON::VARIANT WHERE v['n']::TEXT LIKE '%250';
+
+onlyif state=1
+statement ok
+UPDATE wanted SET n = 'changed', t = 'text 5', x = 7, c = NULL, rare = NULL WHERE n LIKE '%250';
+
+endloop
+
+statement ok
+SET explain_output_format = 'CLI';
+
+foreach source f f_idx
+
+query
+EXPLAIN SELECT v['t']::TEXT AS t, v['rare'] AS rare FROM ${source} WHERE v['o']['x']::INTEGER = 7;
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*IRESEARCH_SCAN[^╰]*Projections: v[.]t, v[.]rare +│[^╰]*Column Filter:[^╰]*v[.]o[.]x AS INTEGER[)] = 7.*
+
+query
+EXPLAIN SELECT count(*) FROM ${source} WHERE v['o']['x']::INTEGER = 7;
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*IRESEARCH_SCAN[^╰]*Output: row-count only[^╰]*Column Filter:[^╰]*v[.]o[.]x AS INTEGER[)] = 7.*
 
 endloop

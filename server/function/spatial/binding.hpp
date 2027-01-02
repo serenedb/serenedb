@@ -47,6 +47,7 @@
 #include "server/function/set.hpp"
 #include "server/function/spatial/shared_shapes.hpp"
 #include "server/function/spatial/types.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 

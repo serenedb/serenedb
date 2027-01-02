@@ -813,8 +813,12 @@ const Object* FindBuiltinCall(const FunctionExpression& call) {
   return nullptr;
 }
 
-void ReferToTypes(Binder& binder, ParsedExpression& tree) {
-  const auto refer = [&](ParsedExpression& node) {
+void ResolveNames(Binder& binder, ParsedExpression& tree) {
+  const auto resolve = [&](ParsedExpression& node) {
+    if (node.GetExpressionClass() == ExpressionClass::FUNCTION) {
+      downCast<FunctionExpression>(node).DecideDivision(
+        binder.DividesIntegers());
+    }
     if (node.GetExpressionClass() != ExpressionClass::TYPE) {
       return;
     }
@@ -830,7 +834,7 @@ void ReferToTypes(Binder& binder, ParsedExpression& tree) {
     }
   };
   VisitTree(tree, {
-                    .expression = refer,
+                    .expression = resolve,
                     .relation = [](std::unique_ptr<TableRef>&) {},
                     .query = [](QueryNode&) {},
                   });

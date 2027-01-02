@@ -90,7 +90,7 @@ std::vector<LogicalType> BindAgain(ClientContext& context,
                                    const sdb::catalog::Object& object);
 
 const sdb::catalog::Object* FindBuiltinCall(const FunctionExpression& call);
-void ReferToTypes(Binder& binder, ParsedExpression& tree);
+void ResolveNames(Binder& binder, ParsedExpression& tree);
 void EnterUnchecked(Binder& binder);
 
 LogicalType WithoutRemoteName(const LogicalType& type);

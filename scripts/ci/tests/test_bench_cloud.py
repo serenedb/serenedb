@@ -145,29 +145,42 @@ if out:
 """
 
 
+def cloud_job(tmp_path, benchmark, machine, env):
+    work = tmp_path / "work"
+    (work / "scripts" / "ci").mkdir(parents=True)
+    for name in ("bench_cloud.sh", "bench_machines.json"):
+        shutil.copy(ROOT / "scripts" / "ci" / name, work / "scripts" / "ci" / name)
+    for name in ("ci.py", "bench_report.py", "test.py"):
+        (work / "scripts" / "ci" / name).write_text(FAKE_PYTHON)
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "sudo").write_text('#!/bin/sh\necho "$@" >> "$FAKE_CALLS.sudo"\n')
+    (tmp_path / "bin" / "sudo").chmod(0o755)
+    calls = tmp_path / "calls.jsonl"
+    environ = {"PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin", "HOME": str(tmp_path), "GITHUB_ACTIONS": "true",
+               "SDB_STORE_S3": "s3://bucket", "SDB_RUN_ID": "9-1", "FAKE_CALLS": str(calls), **env}
+    res = subprocess.run(["bash", "scripts/ci/bench_cloud.sh", "sha256:abc", benchmark, "10", "serenedb", machine],
+                         cwd=work, env=environ, capture_output=True, text=True, timeout=60)
+    return res, [json.loads(line) for line in calls.read_text().splitlines()]
+
+
+@pytest.mark.parametrize("benchmark, machine, swap", [("clickbench", "c6a.metal", True), ("ssb", "t3a.small", True),
+                                                      ("searchbench", "m7i.8xlarge", False)])
+def test_every_benchmark_has_clickbenchs_swap_on_the_machines_clickbench_publishes_for(tmp_path, benchmark, machine, swap):
+    res, _ = cloud_job(tmp_path, benchmark, machine, {})
+    assert res.returncode == 0, res.stderr
+    assert ("swapon /swapfile" in (tmp_path / "calls.jsonl.sudo").read_text().splitlines()) == swap
+
+
 @pytest.mark.parametrize("benchmark, env, rc, stored", [
     ("tpch", {}, 0, ["", "-comparison", "-rows", "-cost"]),
     ("tpch", {"FAKE_TEST_RC": "2"}, 2, ["-cost"]),
     ("clickbench", {"FAKE_FETCH_RC": "1"}, 1, ["-cost"])])
 def test_a_benchmark_job_prices_its_vm_however_it_ends_and_stores_the_cost_beside_its_result(
         tmp_path, benchmark, env, rc, stored):
-    work = tmp_path / "work"
-    (work / "scripts" / "ci").mkdir(parents=True)
-    shutil.copy(ROOT / "scripts" / "ci" / "bench_cloud.sh", work / "scripts" / "ci" / "bench_cloud.sh")
-    for name in ("ci.py", "bench_report.py", "test.py"):
-        (work / "scripts" / "ci" / name).write_text(FAKE_PYTHON)
-    (tmp_path / "bin").mkdir()
-    (tmp_path / "bin" / "sudo").write_text("#!/bin/sh\nexit 0\n")
-    (tmp_path / "bin" / "sudo").chmod(0o755)
-    calls = tmp_path / "calls.jsonl"
-    environ = {"PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin", "HOME": str(tmp_path), "GITHUB_ACTIONS": "true",
-               "SDB_STORE_S3": "s3://bucket", "SDB_RUN_ID": "9-1", "FAKE_CALLS": str(calls), **env}
     days = {time.strftime("%Y-%m-%d", time.gmtime())}
-    res = subprocess.run(["bash", "scripts/ci/bench_cloud.sh", "sha256:abc", benchmark, "10", "serenedb", "c6a.metal"],
-                         cwd=work, env=environ, capture_output=True, text=True, timeout=60)
+    res, found = cloud_job(tmp_path, benchmark, "c6a.metal", env)
     days.add(time.strftime("%Y-%m-%d", time.gmtime()))
     assert res.returncode == rc, res.stderr
-    found = [json.loads(line) for line in calls.read_text().splitlines()]
     cost = next(c for c in found if c[:2] == ["bench_report.py", "cost"])
     label = "serenedb" if benchmark == "clickbench" else "10"
     assert cost[2:] == ["--benchmark", benchmark, "--label", label, "--machine", "c6a.metal", "--out", "out/bench-cloud"]

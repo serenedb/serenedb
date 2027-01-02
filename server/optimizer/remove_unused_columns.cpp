@@ -16,6 +16,7 @@
 #include <absl/functional/function_ref.h>
 
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "iresearch/types/type_visitor.hpp"
@@ -29,6 +30,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
+#include "server/catalog/relation.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/lookup.hpp"
@@ -65,7 +67,10 @@
 #include "server/planner/operator/secure_view.hpp"
 #include "server/planner/operator/set_operation.hpp"
 #include "server/planner/operator/window.hpp"
+#include "server/planner/operator/write.hpp"
 #include "server/planner/subquery/column_binding_layout.hpp"
+#include "server/planner/subquery/has_volatile_expressions.hpp"
+#include "server/planner/unique_keys.hpp"
 
 namespace duckdb {
 
@@ -283,7 +288,8 @@ void RemoveUnusedColumns::ReferenceVolatile(
     return;
   }
   for (idx_t i = 0; i < expressions.size(); i++) {
-    if (expressions[i]->IsVolatile()) {
+    if (expressions[i]->IsVolatile() &&
+        HasVolatileExpressionsIgnoringError(*expressions[i])) {
       column_references.emplace(ColumnBinding(table_idx, ProjectionIndex(i)),
                                 ReferencedColumn());
     }
@@ -447,10 +453,136 @@ static void RemapPrunedProjectionMap(
   }
 }
 
+bool RemoveUnusedColumns::RepeatsMatterBelow(const LogicalOperator& op,
+                                             const idx_t child) const {
+  return RepeatsMatter(op, child, repeats_matter) ||
+         op.HasOwnVolatileExpressions();
+}
+
+bool RemoveUnusedColumns::HasEffects(const LogicalOperator& plan) const {
+  return LogicalOperatorVisitor::AnyOperator(
+    plan, [&](const LogicalOperator& op) {
+      if (op.type == LogicalOperatorType::LOGICAL_GET &&
+          downCast<LogicalGet>(op).function.stability ==
+            FunctionStability::VOLATILE) {
+        return true;
+      }
+      if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
+        const auto ctes = TryGetCTEMap();
+        if (!ctes) {
+          return false;
+        }
+        const auto cte = ctes->find(downCast<LogicalCTERef>(op).cte_index);
+        return cte != ctes->end() && cte->second.definition &&
+               !cte->second.definition->HasSideEffects() &&
+               HasEffects(*cte->second.definition);
+      }
+      return LogicalOperatorVisitor::AnyExpression(
+        op, [](const Expression& expression) {
+          return HasVolatileExpressionsIgnoringError(expression);
+        });
+    });
+}
+
+optional_idx RemoveUnusedColumns::UnreadSide(LogicalOperator& op) const {
+  const auto is_read = [&](const idx_t side) {
+    return absl::c_any_of(op.children[side]->GetColumnBindings(),
+                          [&](const ColumnBinding column) {
+                            return column_references.contains(column);
+                          });
+  };
+  const auto has_effects = [&](const idx_t side) {
+    return op.HasOwnVolatileExpressions() || HasEffects(*op.children[side]);
+  };
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
+      for (const idx_t side : {1, 0}) {
+        if (op.children[side]->ReturnsOneRow() && !is_read(side) &&
+            !has_effects(side)) {
+          return side;
+        }
+      }
+      return {};
+    case LogicalOperatorType::LOGICAL_ANY_JOIN:
+    case LogicalOperatorType::LOGICAL_ASOF_JOIN:
+    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
+      break;
+    default:
+      return {};
+  }
+  auto& join = downCast<LogicalJoin>(op);
+  const auto type = join.join_type;
+  const bool is_outer = type == JoinType::LEFT || type == JoinType::RIGHT;
+  if (!is_outer && type != JoinType::MARK && type != JoinType::SINGLE) {
+    return {};
+  }
+  const idx_t side = type == JoinType::RIGHT ? 0 : 1;
+  if (type == JoinType::MARK ? column_references.contains(ColumnBinding(
+                                 join.mark_index, ProjectionIndex(0)))
+                             : is_read(side)) {
+    return {};
+  }
+  bool is_grouped = false;
+  if (is_outer) {
+    const bool matches_one_row =
+      op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN
+        ? type == JoinType::LEFT
+        : op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
+            MatchesAtMostOneRow(downCast<LogicalComparisonJoin>(op), side);
+    if (!matches_one_row && repeats_matter) {
+      return {};
+    }
+    is_grouped =
+      matches_one_row && SourceOfRows(*op.children[side]).type ==
+                           LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY;
+  }
+  if (!is_grouped && has_effects(side)) {
+    return {};
+  }
+  return side;
+}
+
+void RemoveUnusedColumns::RemoveSide(std::unique_ptr<LogicalOperator>& op_ref,
+                                     const idx_t side) {
+  auto& op = *op_ref;
+  auto& removed = *op.children[side];
+  auto columns = removed.GetColumnBindings();
+  if (op.type != LogicalOperatorType::LOGICAL_CROSS_PRODUCT &&
+      downCast<LogicalJoin>(op).join_type == JoinType::MARK) {
+    columns = {
+      ColumnBinding(downCast<LogicalJoin>(op).mark_index, ProjectionIndex(0))};
+  }
+  for (const auto column : columns) {
+    root.projection_map_replacements[column].clear();
+    if (!root.active_secure_views.empty()) {
+      root.secure_view_replacements[column].clear();
+    }
+  }
+  ApplySecureViewReplacements();
+  if (auto ctes = TryGetCTEMap()) {
+    LogicalOperatorVisitor::EnumerateOperators(
+      removed, [&](const LogicalOperator& reader) {
+        if (reader.type != LogicalOperatorType::LOGICAL_CTE_REF) {
+          return;
+        }
+        const auto& cte_ref = downCast<LogicalCTERef>(reader);
+        root.removed_cte_readers = true;
+        if (auto cte = ctes->find(cte_ref.cte_index); cte != ctes->end()) {
+          cte->second.seen_readers.insert(cte_ref.table_index);
+        }
+      });
+  }
+  auto kept = std::move(op.children[1 - side]);
+  op_ref = std::move(kept);
+}
+
 void RemoveUnusedColumns::VisitPrunableChildren(LogicalOperator& op) {
+  const auto matter_above = repeats_matter;
   for (idx_t child_index = 0; child_index < op.children.size(); child_index++) {
     auto old_child_bindings = op.children[child_index]->GetColumnBindings();
+    repeats_matter = RepeatsMatterBelow(op, child_index);
     VisitOperator(op.children[child_index]);
+    repeats_matter = matter_above;
     if (op.HasProjectionMap()) {
       RemapPrunedProjectionMap(op, child_index, old_child_bindings,
                                root.projection_map_replacements);
@@ -687,11 +819,32 @@ void RemoveUnusedColumns::VisitRowExpressions(LogicalOperator& op) {
   moves_failing_casts = false;
 }
 
+bool RemoveUnusedColumns::PruneReturned(LogicalWrite& write) {
+  if (!write.return_chunk ||
+      !std::holds_alternative<sdb::catalog::LocalRelation>(write.relation)) {
+    return false;
+  }
+  const auto count = write.GetColumnBindings().size();
+  auto returned = irs::Indexes<idx_t>(count);
+  ClearUnusedExpressions(returned, write.table_index);
+  if (returned.empty()) {
+    returned.push_back(0);
+  }
+  return returned.size() != count && write.ReturnOnly(std::move(returned));
+}
+
 void RemoveUnusedColumns::PruneOperator(
   std::unique_ptr<LogicalOperator>& op_ref) {
   StackDepth::Check();
   const bool analyze = mode == RemoveUnusedColumnsMode::ANALYZE;
   auto& op = *op_ref;
+  if (!analyze && !everything_referenced) {
+    if (const auto side = UnreadSide(op); side.IsValid()) {
+      RemoveSide(op_ref, side.GetIndex());
+      VisitOperator(op_ref);
+      return;
+    }
+  }
   std::vector<std::pair<ColumnBinding, idx_t>> join_key_replacements;
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_WINDOW: {
@@ -767,6 +920,17 @@ void RemoveUnusedColumns::PruneOperator(
         RewriteExpressions(aggr.expressions, aggr.aggregate_index,
                            old_expression_count);
         ApplySecureViewReplacements();
+        root.has_unread_distinct_groups |=
+          absl::c_any_of(
+            aggr.expressions,
+            [](const auto& expr) {
+              return downCast<BoundAggregateExpression>(*expr).IsDistinct();
+            }) &&
+          absl::c_any_of(ProjectionIndex::GetIndexes(aggr.groups.size()),
+                         [&](const ProjectionIndex group) {
+                           return !column_references.contains(
+                             ColumnBinding(aggr.group_index, group));
+                         });
         if (aggr.expressions.empty() && aggr.groups.empty()) {
           // removed all expressions from the aggregate: push a COUNT(*)
           auto count_star_fun =
@@ -783,7 +947,7 @@ void RemoveUnusedColumns::PruneOperator(
       // pruning) to run below ROLLUP The duplicate groups optimizer will be
       // responsible for not breaking ROLLUP by skipping when multiple grouping
       // sets are present
-      RemoveUnusedColumns remove(*this, false);
+      RemoveUnusedColumns remove(*this, false, RepeatsMatterBelow(op, 0));
       remove.VisitRowExpressions(op);
       remove.VisitOperator(op.children[0]);
       return;
@@ -916,7 +1080,7 @@ void RemoveUnusedColumns::PruneOperator(
           // We still need to recurse into the children to populate CTE info,
           // etc.
           for (auto& child : op.children) {
-            RemoveUnusedColumns remove(*this, true);
+            RemoveUnusedColumns remove(*this, true, RepeatsMatterBelow(op, 0));
             remove.VisitOperator(child);
           }
 
@@ -931,7 +1095,7 @@ void RemoveUnusedColumns::PruneOperator(
         }
         ApplySecureViewReplacements();
         for (auto& child : op.children) {
-          RemoveUnusedColumns remove(*this, true);
+          RemoveUnusedColumns remove(*this, true, RepeatsMatterBelow(op, 0));
           if (entries.size() < setop.column_count) {
             // columns were cleared
             // push a projection under this child that references the required
@@ -957,7 +1121,7 @@ void RemoveUnusedColumns::PruneOperator(
         return;
       }
       for (auto& child : op.children) {
-        RemoveUnusedColumns remove(*this, true);
+        RemoveUnusedColumns remove(*this, true, RepeatsMatterBelow(op, 0));
         remove.VisitOperator(child);
       }
       return;
@@ -967,7 +1131,7 @@ void RemoveUnusedColumns::PruneOperator(
       // for INTERSECT/EXCEPT operations we can't remove anything, just
       // recursively visit the children
       for (auto& child : op.children) {
-        RemoveUnusedColumns remove(*this, true);
+        RemoveUnusedColumns remove(*this, true, RepeatsMatterBelow(op, 0));
         remove.VisitOperator(child);
       }
       return;
@@ -1007,7 +1171,7 @@ void RemoveUnusedColumns::PruneOperator(
         ApplySecureViewReplacements();
       }
       // then recurse into the children of this projection
-      RemoveUnusedColumns remove(*this, false);
+      RemoveUnusedColumns remove(*this, false, RepeatsMatterBelow(op, 0));
       remove.VisitRowExpressions(op);
       remove.VisitOperator(op.children[0]);
       return;
@@ -1016,15 +1180,15 @@ void RemoveUnusedColumns::PruneOperator(
     case LogicalOperatorType::LOGICAL_UPDATE:
     case LogicalOperatorType::LOGICAL_DELETE:
     case LogicalOperatorType::LOGICAL_MERGE_INTO: {
-      //! When RETURNING is used, a PROJECTION is the top level operator for
-      //! INSERTS, UPDATES, and DELETES We still need to project all values from
-      //! these operators so the projection on top of them can select from only
-      //! the table values being inserted.
-      //! TODO: Push down the projections from the returning statement
-      //! TODO: Be careful because you might be adding expressions when a user
-      //! returns *
-      RemoveUnusedColumns remove(*this, true);
+      const bool reads_less =
+        op.type != LogicalOperatorType::LOGICAL_MERGE_INTO && !analyze &&
+        !everything_referenced && PruneReturned(static_cast<LogicalWrite&>(op));
+      RemoveUnusedColumns remove(*this, !reads_less);
       remove.VisitOperatorExpressions(op);
+      if (reads_less && op.type == LogicalOperatorType::LOGICAL_UPDATE) {
+        remove.column_references.try_emplace(
+          op.children[0]->GetColumnBindings().back());
+      }
       remove.VisitOperator(op.children[0]);
       return;
     }
@@ -1088,12 +1252,14 @@ void RemoveUnusedColumns::PruneOperator(
         D_ASSERT(expected_readers == readers->second);
       }
 #endif
+      cte_map_entry.definition = *cte.children[0];
       cte_map_entry.everything_referenced = false;
       // A materialized CTE returns the RHS/continuation columns. If this pass
       // is allowed to prune outputs, the references of the parent prune the
       // continuation. Respect everything_referenced barriers, e.g. DML
       // operators that rely on a fixed child schema.
-      RemoveUnusedColumns rhs_child_optimizer(*this, everything_referenced);
+      RemoveUnusedColumns rhs_child_optimizer(*this, everything_referenced,
+                                              repeats_matter);
       if (!everything_referenced) {
         rhs_child_optimizer.column_references.reserve(column_references.size());
         for (auto& entry : column_references) {
@@ -1663,6 +1829,18 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
   // Clear unused ids, exclude filter columns that are projected out immediately
   ClearUnusedExpressions(proj_sel, get.table_index, false);
 
+  struct UseAbove {
+    idx_t extracts = 0;
+    bool is_used = false;
+  };
+  std::vector<UseAbove> above(old_column_ids.size());
+  for (auto proj_idx : proj_sel) {
+    auto& column =
+      column_references.at(ColumnBinding(get.table_index, proj_idx));
+    above[proj_idx] = {.extracts = column.struct_extracts.size(),
+                       .is_used = true};
+  }
+
   //! for each filter that was pushed down - convert them into an expression
   std::vector<std::unique_ptr<Expression>> filter_expressions;
   for (auto& entry : get.table_filters) {
@@ -1712,6 +1890,7 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
   ClearUnusedExpressions(col_sel, get.table_index);
 
   bool has_pushdown_extract = false;
+  std::vector<bool> is_output;
   // Now set the column ids in the LogicalGet using the "selection vector"
   for (auto& col_sel_idx : col_sel) {
     auto& logical_column_id = old_column_ids[col_sel_idx];
@@ -1727,6 +1906,7 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
         entry->second.supports_pushdown_extract !=
           PushdownExtractSupport::ENABLED) {
       original_ids.emplace_back(col_sel_idx);
+      is_output.push_back(above[col_sel_idx].is_used);
       if (logical_column_id.IsPushdownExtract()) {
         //! RemoveUnusedColumns is also used by other optimizers,
         //! so we have to deal with this case and preserve the PushdownExtract
@@ -1744,6 +1924,7 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
     }
     auto struct_column_index = logical_column_id.GetPrimaryIndex();
 
+    idx_t extract = 0;
     //! Pushdown Extract is supported, emit a column for every field
     WritePushdownExtractColumns(
       entry->second,
@@ -1757,6 +1938,10 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
         if (is_new) {
           new_column_ids.emplace_back(std::move(new_index));
           original_ids.emplace_back(col_sel_idx);
+          is_output.push_back(false);
+        }
+        if (extract++ < above[col_sel_idx].extracts) {
+          is_output[child_entry->second] = true;
         }
         has_pushdown_extract = true;
         return child_entry->second;
@@ -1816,29 +2001,10 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
   }
 
   if (get.function.filter_prune) {
-    // Now set the projection cols by matching the "selection vector" that
-    // excludes filter columns with the "selection vector" that includes filter
-    // columns
-    idx_t col_idx = 0;
     get.projection_ids.clear();
-    std::vector<ProjectionIndex> filtered_original_ids;
-    //! Find matching indices between the proj_sel and the col_sel
-    for (auto to_keep : proj_sel) {
-      for (; col_idx < col_sel.size(); col_idx++) {
-        if (to_keep == col_sel[col_idx]) {
-          filtered_original_ids.push_back(to_keep);
-          break;
-        }
-      }
-    }
-    col_idx = 0;
-    for (auto col : filtered_original_ids) {
-      for (; col_idx < original_ids.size(); col_idx++) {
-        if (original_ids[col_idx] == col) {
-          get.projection_ids.emplace_back(col_idx);
-        } else if (original_ids[col_idx] > col) {
-          break;
-        }
+    for (idx_t i = 0; i < is_output.size(); i++) {
+      if (is_output[i]) {
+        get.projection_ids.emplace_back(i);
       }
     }
     if (get.projection_ids.empty() && !col_sel.empty() &&

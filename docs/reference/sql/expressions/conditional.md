@@ -55,7 +55,7 @@ The examples below use this table:
 
 <SqlLogicTest id="reference/sql/expressions/conditional/both_forms" />
 
-The value can be a column or any expression, such as `lower(customer)`. Text must match exactly, including the letter case.
+The value can be a column or any expression, such as `lower(customer)`. It is computed once for each row, however many `WHEN` it is compared with. Text must match exactly, including the letter case.
 
 Each `WHEN` takes one value. A list of values is a syntax error:
 

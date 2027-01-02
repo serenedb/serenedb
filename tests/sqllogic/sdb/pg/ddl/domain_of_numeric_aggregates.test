@@ -1,0 +1,78 @@
+control substitution on
+
+# first, last, arg_min, arg_max and mode return the type of their argument, also for a domain over NUMERIC
+
+foreach width 4,1 9,2 18,3 38,10
+
+statement ok
+CREATE DOMAIN dna_amount AS NUMERIC(${width});
+
+statement ok
+CREATE TABLE dna AS
+SELECT (i % 3)::INT AS k, (i % 4)::dna_amount AS a, i::INT AS i, i::BIGINT AS big, i::HUGEINT AS huge, i::DOUBLE AS d, 'v' || i AS t,
+       DATE '2024-01-01' + i::INT AS day, TIMESTAMP '2024-01-01' + i * INTERVAL '1 hour' AS ts, i::SMALLINT AS small,
+       i::NUMERIC(6,2) AS price, ('b' || i)::BYTEA AS bin
+FROM generate_series(1, 9) g(i);
+
+query
+SELECT first(a ORDER BY i)::INT AS first, last(a ORDER BY i)::INT AS last, first(a ORDER BY k, i DESC)::INT AS by_two,
+       any_value(a ORDER BY i DESC)::INT AS any, mode(a)::INT AS mode, arg_min(a, i)::INT AS min, arg_max(a, i)::INT AS max,
+       arg_max(a, i, 3)::INT[] AS three
+FROM dna;
+----
+first	last	by_two	any	mode	min	max	three
+1	1	1	1	1	1	1	{1,0,3}
+
+query
+SELECT pg_typeof(first(a)) AS first, pg_typeof(last(a ORDER BY i)) AS last, pg_typeof(arg_min(a, i)) AS arg_min, pg_typeof(arg_max(a, price)) AS arg_max,
+       pg_typeof(mode(a)) AS mode, pg_typeof(any_value(a) OVER (ORDER BY i)) AS any
+FROM dna GROUP BY a, i LIMIT 1;
+----
+first	last	arg_min	arg_max	mode	any
+dna_amount	dna_amount	dna_amount	dna_amount	dna_amount	dna_amount
+
+query
+SELECT arg_max(a, i)::INT + arg_max(a, big)::INT + arg_max(a, huge)::INT + arg_max(a, d)::INT + arg_max(a, t)::INT + arg_max(a, day)::INT
+       + arg_max(a, ts)::INT + arg_max(a, ts AT TIME ZONE 'UTC')::INT + arg_max(a, small)::INT + arg_max(a, price)::INT + arg_max(a, bin)::INT AS each_one,
+       arg_min(a, i % 4 = 0)::INT AS flag, arg_max(a, [i])::INT AS list, arg_max(NULL, i) IS NULL AS nothing
+FROM dna;
+----
+each_one	flag	list	nothing
+11	1	1	t
+
+query
+SELECT k, first(a ORDER BY i)::INT AS first, arg_max(a, i)::INT AS last, mode(a ORDER BY a)::INT AS mode FROM dna GROUP BY k ORDER BY k;
+----
+k	first	last	mode
+0	3	1	1
+1	1	3	0
+2	2	0	0
+
+query
+SELECT x.i, y.a::INT AS before FROM dna x ASOF LEFT JOIN dna y ON x.k = y.k AND x.i > y.i ORDER BY x.i LIMIT 5;
+----
+i	before
+1	NULL
+2	NULL
+3	NULL
+4	1
+5	2
+
+query
+WITH RECURSIVE r(k, a, n) USING KEY (k) AS (
+    SELECT k, a, 1 FROM dna WHERE i < 4 UNION SELECT k, a, n + 1 FROM r WHERE n < 3
+)
+SELECT k, a::INT AS a, n FROM r ORDER BY k;
+----
+k	a	n
+0	3	3
+1	1	3
+2	2	3
+
+statement ok
+DROP TABLE dna;
+
+statement ok
+DROP DOMAIN dna_amount;
+
+endloop

@@ -46,7 +46,6 @@ sdb_unity_sources(
     filter_statistics.cpp
     grouping_sets.cpp
     in_clause_rewriter.cpp
-    join_elimination.cpp
     join_filter_pushdown.cpp
     join_filter_pushdown/cte.cpp
     late_materialization.cpp
@@ -61,6 +60,7 @@ sdb_unity_sources(
     projection_pullup.cpp
     regex_range_filter.cpp
     remove_duplicate_groups.cpp
+    remove_redundant_distinct.cpp
     remove_redundant_order_keys.cpp
     remove_unused_columns.cpp
     row_group_pruner.cpp
@@ -68,6 +68,7 @@ sdb_unity_sources(
     runtime_filter_cast.cpp
     sampling_pushdown.cpp
     scalar_fn_pushdown.cpp
+    semi_join_reduction.cpp
     statistics_propagator.cpp
     topn.cpp
     topn_window_elimination.cpp

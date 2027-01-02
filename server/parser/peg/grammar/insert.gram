@@ -33,4 +33,8 @@ OnConflictAction <- OnConflictUpdate / OnConflictNothing
 OnConflictUpdate <- 'DO' 'UPDATE' 'SET' UpdateSetClauseList WhereClause?
 OnConflictNothing <- 'DO' 'NOTHING'
 
-ReturningClause <- 'RETURNING' TargetList
+ReturningClause <- 'RETURNING' ReturningNames? TargetList
+ReturningNames <- 'WITH' Parens(List(ReturningName))
+ReturningName <- OldRowName / NewRowName
+OldRowName <- 'OLD' 'AS' ColId
+NewRowName <- 'NEW' 'AS' ColId

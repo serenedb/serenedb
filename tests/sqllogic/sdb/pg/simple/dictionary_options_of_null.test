@@ -1,0 +1,24 @@
+# an option of a dictionary that is NULL is refused like any other value that the option doesn't take
+control substitution on
+
+
+foreach option frequency position offset
+
+statement error (42601)
+CREATE TEXT SEARCH DICTIONARY doon AS generate_ngrams(2, 3) WITH (${option} = 'maybe');
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY doon AS generate_ngrams(2, 3) WITH (${option} = NULL);
+----
+<REGEX>:.*invalid value for CREATE TEXT SEARCH DICTIONARY parameter "[a-z]*": "NULL".*
+
+
+endloop
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY doon AS generate_ngrams(2, 3) WITH (frequency = 'on', position);
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY doon;

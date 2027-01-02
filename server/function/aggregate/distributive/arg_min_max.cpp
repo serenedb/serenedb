@@ -298,22 +298,29 @@ struct ArgMinMaxOverloads {
     auto& arguments = input.GetArguments();
     ExpressionBinder::PushCollation(input.GetClientContext(), arguments[1],
                                     arguments[1]->GetReturnType());
-    function.GetArguments()[0] = arguments[0]->GetReturnType();
-    function.GetArguments()[1] = arguments[1]->GetReturnType();
-    function.SetReturnType(arguments[0]->GetReturnType());
+    auto& types = function.GetArguments();
+    for (size_t i = 0; i < 2; ++i) {
+      const auto& given = arguments[i]->GetReturnType();
+      if (given.id() != LogicalTypeId::SQLNULL || !types[i].IsComplete()) {
+        types[i] = given;
+      }
+    }
+    function.SetReturnType(types[0]);
     return std::make_unique<ArgMinMaxFunctionData>(NULL_HANDLING);
   }
 
-  static std::unique_ptr<FunctionData> BindDecimal(
+  static std::unique_ptr<FunctionData> BindAnyType(
     BindAggregateFunctionInput& input) {
-    auto& function = input.GetBoundFunction();
     const auto type = input.GetArguments()[0]->GetReturnType();
-    const auto by_type = function.GetArguments()[1];
-    auto name = function.GetName();
-    function.ReplaceImplementation(irs::Resolve<DecimalTypes>(
-      type.InternalType(),
-      [&]<typename T> { return Typed<T>(type, by_type); }));
-    function.SetName(std::move(name));
+    if (type.id() == LogicalTypeId::DECIMAL) {
+      auto& function = input.GetBoundFunction();
+      const auto by_type = function.GetArguments()[1];
+      auto name = function.GetName();
+      function.ReplaceImplementation(irs::Resolve<DecimalTypes>(
+        type.InternalType(),
+        [&]<typename T> { return Typed<T>(type, by_type); }));
+      function.SetName(std::move(name));
+    }
     return Bind(input);
   }
 
@@ -366,19 +373,12 @@ struct ArgMinMaxOverloads {
       });
     }
     for (const auto& by_type : ArgMinMaxByLogicalTypes()) {
-      AggregateFunction function({}, LogicalTypeId::DECIMAL, nullptr, nullptr,
-                                 nullptr, nullptr, nullptr, nullptr,
-                                 BindDecimal);
-      function.GetSignature()
-        .AddParameter("arg", LogicalTypeId::DECIMAL)
-        .AddParameter("val", by_type);
-      set.AddFunction(function);
-    }
-    for (const auto& by_type : ArgMinMaxByLogicalTypes()) {
       irs::Resolve<ArgMinMaxByTypes>(by_type.InternalType(), [&]<typename B> {
-        set.AddFunction(
+        auto function =
           SortKeyed<ArgMinMaxVectorState<ORDER, B>, ArgMinMaxBase<COMPARATOR>>(
-            by_type));
+            by_type);
+        function.SetBindCallback(BindAnyType);
+        set.AddFunction(std::move(function));
       });
     }
     // we always use LessThan when using sort keys because the ORDER takes care
@@ -410,6 +410,8 @@ struct ArgMinMaxNState {
 //------------------------------------------------------------------------------
 template<typename STATE>
 struct ArgMinMaxNRows {
+  using KEY = STATE::ARG_TYPE::TYPE;
+
   ArgMinMaxNRows(Vector inputs[], AggregateInputData& aggr_input)
     : allocator(aggr_input.allocator) {
     D_ASSERT(aggr_input.bind_data);
@@ -420,24 +422,24 @@ struct ArgMinMaxNRows {
       bind_data.null_handling == ArgMinMaxNullHandling::IGNORE_ANY_NULL;
     STATE::VAL_TYPE::PrepareData(inputs[0], val_extra_state, vals,
                                  bind_data.nulls_last);
-    STATE::ARG_TYPE::PrepareData(inputs[1], arg_extra_state, args,
+    STATE::ARG_TYPE::PrepareData(inputs[1], key_extra_state, keys,
                                  bind_data.nulls_last);
     inputs[2].ToUnifiedFormat(counts);
   }
 
   void Insert(STATE& state, const idx_t row) {
-    const auto arg_idx = args.sel->get_index(row);
+    const auto key_idx = keys.sel->get_index(row);
     const auto val_idx = vals.sel->get_index(row);
-    if (skips_nulls && (!args.validity.RowIsValid(arg_idx) ||
+    if (skips_nulls && (!keys.validity.RowIsValid(key_idx) ||
                         !vals.validity.RowIsValid(val_idx))) {
       return;
     }
     if (!state.best.IsInitialized()) {
       MinMaxNOperation::InitializeState(state, counts, row, "arg_min/arg_max");
     }
-    const auto arg = STATE::ARG_TYPE::Create(args, arg_idx);
-    if (!state.best.Rejects(arg)) {
-      state.best.Insert(allocator, arg, STATE::VAL_TYPE::Create(vals, val_idx));
+    const auto key = STATE::ARG_TYPE::Create(keys, key_idx);
+    if (!state.best.Rejects(key)) {
+      state.best.Insert(allocator, key, STATE::VAL_TYPE::Create(vals, val_idx));
     }
   }
 
@@ -445,10 +447,10 @@ struct ArgMinMaxNRows {
   bool skips_nulls;
   STATE::VAL_TYPE::EXTRA_STATE val_extra_state =
     STATE::VAL_TYPE::CreateExtraState();
-  STATE::ARG_TYPE::EXTRA_STATE arg_extra_state =
+  STATE::ARG_TYPE::EXTRA_STATE key_extra_state =
     STATE::ARG_TYPE::CreateExtraState();
   UnifiedVectorFormat vals;
-  UnifiedVectorFormat args;
+  UnifiedVectorFormat keys;
   UnifiedVectorFormat counts;
 };
 

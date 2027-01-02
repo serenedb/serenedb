@@ -245,7 +245,7 @@ static bool ToUnionMemberCast(Vector& source, Vector& result, idx_t count,
       if (source_validity.IsValid(0) && !member_validity.IsValid(0)) {
         ConstantVector::SetNull(result, count_t(count));
       }
-    } else {
+    } else if (FlatVector::Validity(selected_member_vector).CanHaveNull()) {
       auto& union_validity = FlatVector::ValidityMutable(result);
       auto& tag_validity =
         FlatVector::ValidityMutable(UnionVector::GetTags(result));

@@ -17,15 +17,11 @@
 #include "iresearch/utils/interrupt_budget.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
-#include "server/function/aggregate/sql_value_map.hpp"
 #include "server/function/scalar/list/functions.hpp"
 #include "server/function/scalar/list/list_elements.hpp"
 #include "server/planner/expression/cast.hpp"
 
 namespace duckdb {
-
-template<typename T>
-using ElementPositions = sql_value_map_t<T, idx_t>;
 
 template<typename T, typename Emit>
 static void VisitFewCommonElements(std::span<const T> few,

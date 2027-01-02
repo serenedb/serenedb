@@ -1,0 +1,69 @@
+# A trigger that names a constraint in ON CONFLICT keeps the columns of its key
+
+statement ok
+CREATE TABLE uct_total (day INT, item INT, n INT, CONSTRAINT uct_one UNIQUE (day, item));
+
+
+statement ok
+CREATE TABLE uct (item INT);
+
+
+statement ok
+CREATE TRIGGER uct_count AFTER INSERT ON uct REFERENCING NEW TABLE AS added FOR EACH STATEMENT INSERT INTO uct_total SELECT 1, item, 1 FROM added ON CONFLICT ON CONSTRAINT uct_one DO UPDATE SET n = uct_total.n + 1;
+
+
+statement ok
+INSERT INTO uct VALUES (5);
+
+
+statement ok
+INSERT INTO uct VALUES (5);
+
+
+query
+SELECT day, item, n FROM uct_total;
+----
+day	item	n
+1	5	2
+
+
+statement ok
+ALTER TABLE uct_total RENAME CONSTRAINT uct_one TO uct_only;
+
+
+statement ok
+ALTER TABLE uct_total RENAME COLUMN item TO thing;
+
+
+statement ok
+INSERT INTO uct VALUES (5);
+
+
+query
+SELECT day, thing, n FROM uct_total;
+----
+day	thing	n
+1	5	3
+
+
+query
+SELECT pg_get_triggerdef(oid) LIKE '%ON CONFLICT (day, thing) DO UPDATE%' AS shown FROM pg_trigger WHERE tgname = 'uct_count';
+----
+shown
+t
+
+
+statement ok
+ALTER TABLE uct_total DROP CONSTRAINT uct_only;
+
+
+statement error (42P10)
+INSERT INTO uct VALUES (5);
+
+
+statement ok
+DROP TABLE uct;
+
+
+statement ok
+DROP TABLE uct_total;

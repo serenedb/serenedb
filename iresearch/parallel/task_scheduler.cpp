@@ -36,7 +36,6 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/heap.hpp"
-#include "iresearch/utils/system/thread.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 #include "lightweightsemaphore.h"
 

@@ -29,6 +29,8 @@ sdb_unity_sources(
     cast/union_from_struct.cpp
     cast/uuid.cpp
     cast/variant/from_variant.cpp
+    cast/variant/leaves.cpp
+    cast/variant/text_writer.cpp
     cast/variant/to_json.cpp
     cast/variant/to_variant.cpp
     cast/vector_helpers.cpp
@@ -64,11 +66,11 @@ sdb_unity_sources(
 sdb_unity_sources(
     iresearch
     types_variant
+    variant/builder.cpp
     variant/column_shredding.cpp
     variant/comparison.cpp
     variant/extract.cpp
     variant/iterator.cpp
-    variant/normalize.cpp
     variant/shredding.cpp
     variant/shredding_stats.cpp
     variant/unshredding.cpp

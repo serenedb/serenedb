@@ -39,7 +39,7 @@ That example replaces a whole row when `sku` matches. Often the source is a _cha
 
 <SqlLogicTest id="reference/sql/statements/merge-into/example_003" />
 
-A `MERGE INTO` can have several `WHEN MATCHED` clauses, each with its own condition after `AND` and its own `UPDATE` or `DELETE`. For each row, the first clause whose condition holds is the one that runs. `RETURNING` lists the rows the statement changed, and `merge_action` tells what happened to each. `INSERT BY NAME` takes the source columns by name, and fills the other columns of the table with their defaults, `NULL` for a column without one.
+A `MERGE INTO` can have several `WHEN MATCHED` clauses, each with its own condition after `AND` and its own `UPDATE` or `DELETE`. For each row, the first clause whose condition holds is the one that runs. `RETURNING` lists the rows the statement changed, and the function `merge_action()` tells what happened to each. It reads the source as well as the table: `RETURNING *` lists the columns of the source, then those of the table. `INSERT BY NAME` takes the source columns by name, and fills the other columns of the table with their defaults, `NULL` for a column without one.
 
 <SqlLogicTest id="reference/sql/statements/merge-into/example_006" />
 

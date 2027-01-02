@@ -24,6 +24,7 @@
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
+#include "server/planner/expression/subquery.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/cross_product.hpp"
 #include "server/planner/operator/dummy_scan.hpp"
@@ -37,11 +38,32 @@
 
 namespace duckdb {
 
+static void ReadNullAs(NullAnswer answer, Expression& condition) {
+  switch (condition.GetExpressionType()) {
+    case ExpressionType::SUBQUERY:
+      downCast<BoundSubqueryExpression>(condition).SetNullAnswer(answer);
+      return;
+    case ExpressionType::OPERATOR_NOT:
+      answer = answer == NullAnswer::ReadAsFalse ? NullAnswer::ReadAsTrue
+                                                 : NullAnswer::ReadAsFalse;
+      break;
+    case ExpressionType::CONJUNCTION_AND:
+    case ExpressionType::CONJUNCTION_OR:
+      break;
+    default:
+      return;
+  }
+  ExpressionIterator::EnumerateChildren(
+    condition,
+    [&](std::unique_ptr<Expression>& child) { ReadNullAs(answer, *child); });
+}
+
 std::unique_ptr<LogicalOperator> Binder::PlanFilter(
   std::unique_ptr<Expression> condition,
   std::unique_ptr<LogicalOperator> root) {
   auto filter = std::make_unique<LogicalFilter>(std::move(condition));
   for (auto& conjunct : filter->expressions) {
+    ReadNullAs(NullAnswer::ReadAsFalse, *conjunct);
     PlanSubqueries(conjunct, root);
   }
   filter->AddChild(std::move(root));

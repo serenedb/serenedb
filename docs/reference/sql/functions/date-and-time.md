@@ -166,6 +166,8 @@ Returns the `TIMESTAMPTZ` for the given date and time of day in the session time
 
 Returns the `TIMESTAMPTZ` for the given date and time of day in the time zone `timezone`, such as `'Asia/Tokyo'`.
 
+An offset, such as `'+02'` or `'-03:30'`, counts hours east of Greenwich, as in `'2024-01-01 12:00:00+02'`. In `AT TIME ZONE '+02'` and in the name of a zone, such as `'UTC+2'`, it counts them west, as in POSIX.
+
 The time zone can also be an abbreviation, such as `'CET'`. An abbreviation has the same offset all year, so in summer `'CET'` gives a moment one hour later than `'Europe/Paris'`:
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/make_timestamptz_abbreviation" />
@@ -190,7 +192,7 @@ They also take a `TIMESTAMPTZ`, a `DATE` and a `TIME`, which counts from midnigh
 
 ### to_timestamp(seconds) {#to_timestampdouble}
 
-Returns the `TIMESTAMPTZ` that many seconds after 1970-01-01 00:00:00 UTC. The seconds can have a fraction.
+Returns the `TIMESTAMPTZ` that many seconds after 1970-01-01 00:00:00 UTC. The seconds can have a fraction. `Infinity` and `-Infinity` give the timestamps `infinity` and `-infinity`.
 
 ### make_timestamp(microseconds)
 
@@ -219,7 +221,7 @@ Returns the seconds since 1970-01-01 00:00:00 as a `DOUBLE`, with the fraction. 
 
 ### epoch_ms(value) {#epoch_mstimestamp}
 
-Returns the milliseconds since 1970-01-01 00:00:00 as a `BIGINT`, for a `DATE`, `TIMESTAMP` or `TIMESTAMPTZ`. For a `TIME`, returns the milliseconds since midnight, and for a `TIMETZ` since midnight UTC.
+Returns the milliseconds since 1970-01-01 00:00:00 as a `BIGINT`, for a `DATE`, `TIMESTAMP` or `TIMESTAMPTZ`. For a `TIME` or `TIME_NS`, returns the whole milliseconds since midnight, and for a `TIMETZ` since midnight UTC.
 
 <a id="epoch_ustimestamptz"></a>
 
@@ -958,6 +960,8 @@ Set `TimeZone` to a time zone name, and `RESET TimeZone` to go back to the defau
 - `timestamptz AT TIME ZONE zone` returns the wall-clock time in `zone` at that moment, as a `TIMESTAMP`.
 - `date AT TIME ZONE zone` does the same for the start of the day in the session time zone.
 - `timetz AT TIME ZONE zone` returns the same moment as a `TIMETZ` with the offset `zone` has on the current date.
+
+`AT LOCAL` is `AT TIME ZONE` with the session time zone.
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/at_time_zone" />
 

@@ -369,7 +369,7 @@ GSS_REQUEST = struct.pack("!II", 8, 80877104)
         ([_startup_packet(196608, "user", "postgres", "replication", "database")],
          "0A000", "replication connections are not supported by SereneDB"),
         ([_startup_packet(2 << 16, "user", "postgres")],
-         "0A000", "unsupported frontend protocol 2.0: server supports 3.0"),
+         "0A000", "unsupported frontend protocol 2.0: server supports 3.0 to 3.2"),
         ([_startup_packet(196608, "user", "postgres", end=b"")],
          "08P01", "invalid startup packet layout: expected terminator as last byte"),
         ([_startup_packet(196608, "user", "postgres", end=b"\0\0")],
@@ -516,6 +516,75 @@ def test_startup_options_bad_value_is_fatal():
 def test_startup_parameter_bad_value_is_fatal():
     m = _startup_collect({"statement_timeout": "nan"})
     assert [(e.get("S"), e.get("C")) for e in errors(m)] == [("FATAL", "22023")]
+
+
+def _versioned_session(protocol: int, *options: str):
+    """A session with this protocol version: its socket, its pid and cancel key,
+    and the NegotiateProtocolVersion messages."""
+    kw = conn_kwargs()
+    sock = socket.create_connection((kw["host"], kw["port"]), timeout=30)
+    sock.sendall(_startup_packet(protocol, "user", kw["user"],
+                                 "database", kw["dbname"], *options))
+    messages = _until_ready(sock)
+    assert not errors(messages), errors(messages)
+    (key,) = [body for t, body in messages if t == "K"]
+    return sock, *struct.unpack("!I", key[:4]), key[4:], [
+        body for t, body in messages if t == "v"]
+
+
+def _until_ready(sock):
+    received = sock.makefile("rb")
+    messages = []
+    while not messages or messages[-1][0] not in "ZE":
+        kind, size = struct.unpack("!cI", received.read(5))
+        messages.append((kind.decode(), received.read(size - 4)))
+    return messages
+
+
+def _request_cancel(pid: int, key: bytes):
+    kw = conn_kwargs()
+    with socket.create_connection((kw["host"], kw["port"]), timeout=30) as sock:
+        sock.sendall(struct.pack("!III", 12 + len(key), 80877102, pid) + key)
+        assert sock.recv(1) == b"", "a cancel request gets no answer"
+
+
+@pytest.mark.parametrize("protocol, options, key_size, negotiated", [
+    (196608, (), 4, []),
+    (196609, (), 4, []),
+    (196610, (), 32, []),
+    (196608 + 9999, (), 32, [struct.pack("!ii", 196610, 0)]),
+    (196610, ("_pq_.x", "1"), 32, [struct.pack("!ii", 196610, 1) + _cstr("_pq_.x")]),
+])
+def test_cancel_keys_are_long_from_protocol_3_2_on(protocol, options, key_size,
+                                                   negotiated):
+    sock, pid, key, versions = _versioned_session(protocol, *options)
+    with sock:
+        assert len(key) == key_size
+        assert versions == negotiated
+        sock.sendall(_frame("Q", _cstr("select pg_backend_pid()")))
+        assert int(first_field(_until_ready(sock))) == pid
+
+
+@pytest.mark.parametrize("protocol", [196608, 196610])
+def test_only_the_whole_key_cancels(conn, protocol):
+    sock, pid, key, _ = _versioned_session(protocol)
+    with sock:
+        sock.sendall(_frame("Q", _cstr("select pg_sleep(60)")))
+        running = f"select 1 from pg_stat_activity where pid = {pid} and state = 'active'"
+        deadline = time.monotonic() + 30
+        while not rows(conn.run(running)):
+            assert time.monotonic() < deadline, "the query never started"
+            time.sleep(0.05)
+        wrong = bytes([key[0] ^ 1]) + key[1:]
+        for other in (b"", key[:3], key[:4] if len(key) > 4 else key + bytes(28),
+                      key + b"\0", wrong, bytes(300)):
+            _request_cancel(pid, other)
+        _request_cancel(pid ^ 1, key)
+        time.sleep(0.2)
+        assert rows(conn.run(running)), "a wrong key stopped the query"
+        _request_cancel(pid, key)
+        (canceled,) = errors(_until_ready(sock))
+        assert canceled["C"] == "57014"
 
 
 def test_startup_unrecognized_protocol_option_is_negotiated():
@@ -1792,6 +1861,18 @@ def test_parse_skipped_parameter_number_needs_a_declared_type(conn):
     assert first_field(m) == b"7"
 
 
+def test_a_void_parameter_that_is_not_used(conn):
+    conn.parse("", "select abs($2)", oids=(2278, 23))
+    conn.describe("S", "")
+    conn.bind("", "", params=(None, b"-7"))
+    conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert "E" not in types(m), errors(m)
+    assert parameter_types(m) == [2278, 23], parameter_types(m)
+    assert first_field(m) == b"7"
+
+
 def test_parse_with_an_unknown_type_oid_does_not_define_the_name(conn):
     conn.parse("raw_bad_oid", "select $1", oids=(1000000000,))
     conn.sync()
@@ -2707,6 +2788,47 @@ def test_a_declared_cursor_is_a_portal(conn):
     conn.sync()
     assert types(conn.drain_to_ready()) == ["3", "Z"]
     assert sqlstates(conn.run("FETCH cur")) == ["34000"]
+    conn.run_ok("ROLLBACK")
+
+
+def test_a_portal_of_the_protocol_is_a_cursor(conn):
+    def bind(rows, result_format=None):
+        conn.parse("", "SELECT i::int4 AS i FROM generate_series(1, $1) AS t(i)", (23,))
+        conn.bind("p", "", (rows,), result_format)
+
+    def execute(max_rows):
+        conn.execute("p", max_rows)
+        conn.sync()
+        return conn.drain_to_ready()
+
+    conn.run_ok("BEGIN")
+    bind(b"9")
+    assert _numbers(execute(2)) == [1, 2]
+    assert tags(conn.run("MOVE 3 FROM p")) == [_cstr("MOVE 3")]
+    assert _numbers(conn.run("FETCH p")) == [6]
+    msgs = execute(2)
+    assert _numbers(msgs) == [7, 8] and types(msgs)[-2] == "s", msgs
+    msgs = execute(2)
+    assert _numbers(msgs) == [9] and tags(msgs) == [_cstr("SELECT 1")], msgs
+    assert tags(conn.run("MOVE 1 FROM p")) == [_cstr("MOVE 0")]
+    assert sqlstates(conn.run("FETCH PRIOR FROM p")) == ["55000"]
+    conn.run_ok("ROLLBACK")
+
+    conn.run_ok("BEGIN")
+    bind(b"5")
+    assert tags(conn.run("MOVE ABSOLUTE 2 FROM p")) == [_cstr("MOVE 1")]
+    assert _numbers(execute(0)) == [3, 4, 5]
+    assert tags(conn.run("MOVE ALL FROM p")) == [_cstr("MOVE 0")]
+    conn.run_ok("ROLLBACK")
+
+    conn.run_ok("BEGIN")
+    bind(b"5", result_format=1)
+    assert first_field(execute(1)) == struct.pack("!i", 1)
+    msgs = _simple(conn, "FETCH p")
+    assert types(msgs) == ["T", "D", "C", "Z"] and _numbers(msgs) == [2], msgs
+    assert first_field(execute(1)) == struct.pack("!i", 3)
+    assert tags(conn.run("CLOSE p")) == [_cstr("CLOSE CURSOR")]
+    assert sqlstates(execute(1)) == ["34000"]
     conn.run_ok("ROLLBACK")
 
 

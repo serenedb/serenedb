@@ -10,7 +10,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <magic_enum/magic_enum.hpp>
-#include <type_traits>
 
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
@@ -172,6 +171,9 @@ void ComputeStringHeapSizesInternal(
       ALL_VALID || source_validity.RowIsValidUnsafe(source_idx);
     heap_sizes[i] += valid * StringHeapSize(source_data[source_idx]) +
                      !valid * null_string_size;
+    if (HAS_SOURCE_SEL && valid && (kTry & 1) != 0) {
+      PrefetchText(source_data[source_idx]);
+    }
   }
 }
 
@@ -718,23 +720,12 @@ static void TupleDataTemplatedScatterInternal(
   const auto column_count = layout.ColumnCount();
   const auto offset_in_row = layout.GetOffsets()[col_idx];
 
-  const auto source_of = [&](idx_t i) IRS_FORCE_INLINE {
-    const auto append_idx =
-      HAS_APPEND_SEL ? local_append_sel.get_index_unsafe(i) : i;
-    return HAS_SOURCE_SEL ? source_sel.get_index_unsafe(append_idx)
-                          : append_idx;
-  };
   const auto null_value = NullValue<T>();
   for (idx_t i = 0; i < append_count; i++) {
-    if constexpr (std::is_same_v<T, string_t> && HAS_SOURCE_SEL) {
-      if ((kTry & 1) != 0 && i + kTextsAhead < append_count) {
-        const auto next = source_of(i + kTextsAhead);
-        if (ALL_VALID || validity.RowIsValidUnsafe(next)) {
-          PrefetchText(data[next]);
-        }
-      }
-    }
-    const auto source_idx = source_of(i);
+    const auto append_idx =
+      HAS_APPEND_SEL ? local_append_sel.get_index_unsafe(i) : i;
+    const auto source_idx =
+      HAS_SOURCE_SEL ? source_sel.get_index_unsafe(append_idx) : append_idx;
     const auto& target_location = target_locations[i];
     if (ALL_VALID || validity.RowIsValidUnsafe(source_idx)) {
       TupleDataValueStore<T>(data[source_idx], target_location, offset_in_row,

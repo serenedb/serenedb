@@ -504,13 +504,13 @@ void JobState::RunWork(Work& work, duckdb::ClientContext* caller) {
     std::erase(_runs, run);
   };
   auto* registry = JobScheduler::Instance()->GetCancelRegistry();
-  const auto key = registry ? registry->Register(run) : network::CancelKey{};
+  const auto key = registry ? registry->Register(run) : 0;
   const absl::Cleanup unregister = [&] {
-    if (key.pid != 0) {
-      registry->Unregister(key.pid);
+    if (key != 0) {
+      registry->Unregister(key);
     }
   };
-  login.process = key.Process();
+  login.process = network::ProcessOf(key);
   const duckdb::Connection connection{SessionIdentity{
     .login = login,
     .cancel_registry = registry,

@@ -525,7 +525,7 @@ void PgWireSession::SetupConnection() {
     return true;
   });
   SDB_PARK_ONCE_ON_FAILURE("pause_login_before_register");
-  login.login.process = _cancel_key.Process();
+  login.login.process = ProcessOf(_cancel_pid);
   _conn.emplace(SessionIdentity{.login = login.login,
                                 .system_user = _system_user,
                                 .claims = _claims,
@@ -611,11 +611,14 @@ void PgWireSession::SendStartupBurst() {
   }
   _reported_settings_version = Session().SettingsNumber();
 
-  const auto secret = std::span{_cancel_key.secret}.first(
-    _protocol_minor >= kLongKeyMinor ? CancelKey::kLongSecret
-                                     : CancelKey::kShortSecret);
-  _cancel_token->Reveal(secret.size());
-  WriteBackendKeyData(this->_send, _cancel_key.pid, secret);
+  const auto secret = _cancel_token->Reveal(_protocol_minor >= kLongKeyMinor
+                                              ? CancelToken::kLongSecret
+                                              : CancelToken::kShortSecret);
+  if (secret.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("could not generate random cancel key"));
+  }
+  WriteBackendKeyData(this->_send, _cancel_pid, secret);
   DrainNotices();
   WriteReadyForQuery(this->_send, 'I');
 }
@@ -2763,7 +2766,7 @@ yaclib::Task<bool> PgWireSession::Negotiate() {
                       ERR_MSG("too many connections"));
     }
 
-    if (_cancel && _cancel_key.pid == 0) {
+    if (_cancel && _cancel_pid == 0) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("could not generate random cancel key"));
     }

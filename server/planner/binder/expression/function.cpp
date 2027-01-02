@@ -631,6 +631,9 @@ BindResult ExpressionBinder::BindExpression(
         *this, [&] { return BindAggregate(function, func, depth); });
     }
     case Kind::WindowFunction:
+      if (function.IsHypotheticalSet()) {
+        return BindHypotheticalSet(function, depth, expr_ptr);
+      }
       // window function
       return BindWindow(function, func, depth);
     default:

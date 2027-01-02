@@ -782,6 +782,14 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | percentile_cont    | Yes           | The fraction must be a constant |
 | percentile_disc    | Yes           | The fraction must be a constant |
 
+##### Hypothetical-Set
+| Feature            | Support State | Details                          |
+|--------------------|---------------|----------------------------------|
+| rank               | Yes           | [Aggregate functions](../sql/functions/aggregates.md#hypothetical-set-aggregate-functions) |
+| dense_rank         | Yes           |                                  |
+| percent_rank       | Yes           |                                  |
+| cume_dist          | Yes           |                                  |
+
 #### Window
 | Feature        | Support State | Details |
 |----------------|---------------|---------|

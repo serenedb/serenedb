@@ -58,6 +58,19 @@ constexpr BuiltinMacro kMacros[] = {
    "SUM(value * weight) / "
    "SUM(CASE WHEN value IS NOT NULL THEN weight ELSE 0 END)"},
   {"wavg", {{"value"}, {"weight"}}, "weighted_avg(value, weight)"},
+  {"__internal_rank",
+   {{"kept"}, {"before"}},
+   "count(*) FILTER (WHERE kept AND before) + 1"},
+  {"__internal_dense_rank",
+   {{"kept"}, {"before"}, {"key"}},
+   "count(DISTINCT key) FILTER (WHERE kept AND before) + 1"},
+  {"__internal_percent_rank",
+   {{"kept"}, {"before"}},
+   "coalesce(avg(CASE WHEN before THEN 1 ELSE 0 END) FILTER (WHERE kept), 0)"},
+  {"__internal_cume_dist",
+   {{"kept"}, {"before"}},
+   "(count(*) FILTER (WHERE kept AND before) + 1)::DOUBLE / "
+   "(count(*) FILTER (WHERE kept) + 1)"},
   {"variant_group_array", {{"x"}}, "list(x)::VARIANT"},
 
   {"map_contains_entry",

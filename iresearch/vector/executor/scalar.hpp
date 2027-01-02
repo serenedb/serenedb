@@ -137,11 +137,64 @@ struct ScalarExecutor {
   static constexpr bool TAKES_BATCHES = requires { &ADAPTER::Batch; };
 
   template<typename INPUT_TYPE>
-  struct BatchInput {
-    const INPUT_TYPE& At(idx_t row) const { return data[sel.get_index(row)]; }
+  class BatchInput {
+   public:
+    BatchInput(const INPUT_TYPE* data, const SelectionVector& sel)
+      : data(data), sel(sel) {}
 
-    const INPUT_TYPE* data;
+    const INPUT_TYPE& At(idx_t row) const { return data[sel.get_index(row)]; }
+    const INPUT_TYPE& Loaded(idx_t i) const { return loaded[i]; }
+
+    //! The values of a batch in one piece, with one of them in place of each
+    //! NULL
+    const INPUT_TYPE* Load(const ValidityMask& validity, idx_t begin, idx_t end,
+                           optional_idx first_valid) {
+      if (!first_valid.IsValid() && !sel.IsSet()) {
+        loaded = data + begin;
+      } else {
+        Gather(validity, begin, end, first_valid);
+        loaded = values.data();
+      }
+      return loaded;
+    }
+
+    //! Takes the value of a row in place of those that aren't covered
+    const INPUT_TYPE* Keep(const std::array<bool, BATCH_SIZE>& covered,
+                           idx_t size, idx_t row) {
+      const auto filler = loaded[row];
+      for (idx_t i = 0; i < size; i++) {
+        values[i] = covered[i] ? loaded[i] : filler;
+      }
+      return values.data();
+    }
+
+   private:
+    IRS_NO_INLINE void Gather(const ValidityMask& validity, idx_t begin,
+                              idx_t end, optional_idx first_valid) {
+      for (auto row = begin; row < end; row++) {
+        values[row - begin] = At(row);
+      }
+      if (!first_valid.IsValid()) {
+        return;
+      }
+      const auto filler = At(first_valid.GetIndex());
+      for (auto word = begin; word < end;
+           word += ValidityMask::BITS_PER_VALUE) {
+        const auto entry =
+          validity.GetValidityEntry(word / ValidityMask::BITS_PER_VALUE);
+        const auto size =
+          std::min<idx_t>(ValidityMask::BITS_PER_VALUE, end - word);
+        for (idx_t i = 0; i < size; i++) {
+          auto& value = values[word - begin + i];
+          value = ValidityMask::RowIsValid(entry, i) ? value : filler;
+        }
+      }
+    }
+
+    const INPUT_TYPE* const data;
     const SelectionVector& sel;
+    const INPUT_TYPE* loaded = nullptr;
+    std::array<INPUT_TYPE, BATCH_SIZE> values;
   };
 
   static idx_t FirstValidRow(const ValidityMask& validity, idx_t row) {
@@ -151,41 +204,14 @@ struct ScalarExecutor {
     return row;
   }
 
-  // The values of a batch in one piece, with one of them in place of each NULL
-  template<typename INPUT_TYPE>
-  IRS_NO_INLINE static void GatherBatch(const BatchInput<INPUT_TYPE>& input,
-                                        const ValidityMask& validity,
-                                        idx_t begin, idx_t end,
-                                        optional_idx first_valid,
-                                        INPUT_TYPE* values) {
-    for (auto row = begin; row < end; row++) {
-      values[row - begin] = input.At(row);
-    }
-    if (!first_valid.IsValid()) {
-      return;
-    }
-    const auto filler = input.At(first_valid.GetIndex());
-    for (auto word = begin; word < end; word += ValidityMask::BITS_PER_VALUE) {
-      const auto entry =
-        validity.GetValidityEntry(word / ValidityMask::BITS_PER_VALUE);
-      const auto size =
-        std::min<idx_t>(ValidityMask::BITS_PER_VALUE, end - word);
-      for (idx_t i = 0; i < size; i++) {
-        auto& value = values[word - begin + i];
-        value = ValidityMask::RowIsValid(entry, i) ? value : filler;
-      }
-    }
-  }
-
-  // Computes rows whose values no batch covers on their own, the others of
-  // their batch stay together
-  template<typename RESULT_TYPE, typename ADAPTER, typename... INPUT_TYPES>
-  IRS_NO_INLINE static bool ExecuteCoveredRows(
-    RESULT_TYPE* result_data, idx_t begin, idx_t end,
-    ValidityMask& result_validity, ADAPTER& adapter,
-    std::tuple<const INPUT_TYPES*...> loaded,
-    std::tuple<std::array<INPUT_TYPES, BATCH_SIZE>...>& gathered,
-    const BatchInput<INPUT_TYPES>&... inputs) {
+  //! Computes the rows of a batch whose values no batch covers on their own,
+  //! and the others together
+  template<typename RESULT_TYPE, typename ADAPTER, typename... INPUTS>
+  IRS_NO_INLINE static bool ExecuteCoveredRows(RESULT_TYPE* result_data,
+                                               idx_t begin, idx_t end,
+                                               ValidityMask& result_validity,
+                                               ADAPTER& adapter,
+                                               INPUTS&... inputs) {
     static constexpr idx_t WORD = ValidityMask::BITS_PER_VALUE;
     const auto size = end - begin;
     std::array<bool, BATCH_SIZE> covered;
@@ -194,14 +220,10 @@ struct ScalarExecutor {
     for (idx_t first = 0; first < size; first += WORD) {
       const auto rows = std::min<idx_t>(WORD, size - first);
       validity_t uncovered = 0;
-      std::apply(
-        [&](const auto*... values) {
-          for (idx_t i = 0; i < rows; i++) {
-            covered[first + i] = adapter.Covers(values[first + i]...);
-            uncovered |= validity_t(!covered[first + i]) << i;
-          }
-        },
-        loaded);
+      for (idx_t i = 0; i < rows; i++) {
+        covered[first + i] = adapter.Covers(inputs.Loaded(first + i)...);
+        uncovered |= validity_t(!covered[first + i]) << i;
+      }
       const auto valid =
         result_validity.GetValidityEntry((begin + first) / WORD) &
         ValidityMask::EntryWithValidBits(rows);
@@ -215,27 +237,9 @@ struct ScalarExecutor {
     const auto filler = static_cast<idx_t>(
       std::find(covered.begin(), covered.begin() + size, true) -
       covered.begin());
-    if (any_left == 0 || filler == size) {
-      return false;
-    }
-    const auto keep_covered = [&](const auto* values, auto& kept) {
-      const auto value = values[filler];
-      for (idx_t i = 0; i < size; i++) {
-        kept[i] = covered[i] ? values[i] : value;
-      }
-      return std::as_const(kept).data();
-    };
-    const bool is_done = std::apply(
-      [&](auto&... kept) {
-        return std::apply(
-          [&](const auto*... values) {
-            return adapter.Batch(keep_covered(values, kept)..., size,
-                                 result_data + begin);
-          },
-          loaded);
-      },
-      gathered);
-    if (!is_done) {
+    if (any_left == 0 || filler == size ||
+        !adapter.Batch(inputs.Keep(covered, size, filler)..., size,
+                       result_data + begin)) {
       return false;
     }
     for (idx_t word = 0; word < left.size(); word++) {
@@ -248,14 +252,13 @@ struct ScalarExecutor {
     return true;
   }
 
-  template<typename RESULT_TYPE, typename ADAPTER, typename... INPUT_TYPES>
+  template<typename RESULT_TYPE, typename ADAPTER, typename... INPUTS>
   static void ExecuteBatches(RESULT_TYPE* result_data, idx_t count,
                              ValidityMask& result_validity, ADAPTER& adapter,
-                             const BatchInput<INPUT_TYPES>&... inputs) {
+                             INPUTS&&... inputs) {
     static_assert(BATCH_SIZE % ValidityMask::BITS_PER_VALUE == 0);
     static constexpr idx_t MAX_REFUSALS = 2;
     static constexpr idx_t FEW_VALUES = BATCH_SIZE / 16;
-    std::tuple<std::array<INPUT_TYPES, BATCH_SIZE>...> gathered;
     idx_t refusals = 0;
     for (idx_t begin = 0; begin < count; begin += BATCH_SIZE) {
       const auto end = std::min<idx_t>(begin + BATCH_SIZE, count);
@@ -264,32 +267,16 @@ struct ScalarExecutor {
           (all_valid || result_validity.CountValid(begin, end) > FEW_VALUES)) {
         const auto first_valid =
           all_valid ? optional_idx() : FirstValidRow(result_validity, begin);
-        const auto load = [&](const auto& input, auto& values) {
-          if (all_valid && !input.sel.IsSet()) {
-            return input.data + begin;
-          }
-          GatherBatch(input, result_validity, begin, end, first_valid,
-                      values.data());
-          return std::as_const(values).data();
-        };
-        const auto loaded = std::apply(
-          [&](auto&... values) {
-            return std::tuple<const INPUT_TYPES*...>{load(inputs, values)...};
-          },
-          gathered);
-        const bool is_done = std::apply(
-          [&](const auto*... values) {
-            return adapter.Batch(values..., end - begin, result_data + begin);
-          },
-          loaded);
-        if (is_done) {
+        if (adapter.Batch(
+              inputs.Load(result_validity, begin, end, first_valid)...,
+              end - begin, result_data + begin)) {
           refusals = 0;
           continue;
         }
         refusals++;
         if constexpr (requires { adapter.Covers(inputs.At(begin)...); }) {
           if (ExecuteCoveredRows(result_data, begin, end, result_validity,
-                                 adapter, loaded, gathered, inputs...)) {
+                                 adapter, inputs...)) {
             refusals = 0;
             continue;
           }
@@ -364,10 +351,10 @@ struct ScalarExecutor {
     if constexpr (TAKES_BATCHES<ADAPTER>) {
       ExecuteBatches(
         result_data, count, result_validity, adapter,
-        BatchInput<ARGS>{std::get<Is>(input_data),
+        BatchInput<ARGS>(std::get<Is>(input_data),
                          (CONSTANT_MASK & (uint64_t(1) << Is))
                            ? *ConstantVector::ZeroSelectionVector()
-                           : *FlatVector::IncrementalSelectionVector()}...);
+                           : *FlatVector::IncrementalSelectionVector())...);
     } else {
       const auto execute_row = [&](idx_t row) __attribute__((always_inline)) {
         result_data[row] = adapter.Operation(
@@ -543,7 +530,7 @@ struct ScalarExecutor {
       }
       ExecuteBatches(
         result_data, count, result_validity, adapter,
-        BatchInput<ARGS>{std::get<Is>(input_data), *formats[Is].sel}...);
+        BatchInput<ARGS>(std::get<Is>(input_data), *formats[Is].sel)...);
     } else if constexpr (SPECIALIZE_GENERIC_SELECTIONS && N == 2) {
       irs::Resolve(
         inputs_can_have_null, [&]<bool CAN_HAVE_NULL> IRS_FORCE_INLINE {

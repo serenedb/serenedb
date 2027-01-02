@@ -673,6 +673,10 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   std::unique_ptr<ScanProfile> profile;
 
   duckdb::idx_t MaxThreads() const final { return workers; }
+  duckdb::idx_t FirstThreads() const final {
+    constexpr uint32_t kThreadsToFindBound = 16;
+    return ordered ? std::min(workers, kThreadsToFindBound) : workers;
+  }
 
   const ScanBindData& Bind() const noexcept { return *scan; }
   std::shared_ptr<const irs::Filter> ClaimedWhere() const {
@@ -786,6 +790,7 @@ struct ColScanLocalState final : public ScanLocalState {
   irs::GenericDocsMask mask = irs::MakeGenericDocsMask(nullptr);
   uint32_t scanner_seg = std::numeric_limits<uint32_t>::max();
   bool has_mask = false;
+  bool has_read = false;
   duckdb::idx_t next_chunk = 0;
   duckdb::idx_t handed_rows = 0;
   std::vector<irs::codecs::CodesPlace> unread_codes;

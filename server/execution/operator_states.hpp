@@ -93,6 +93,7 @@ class GlobalSourceState : public StateWithBlockableTasks {
   virtual ~GlobalSourceState() = default;
 
   virtual idx_t MaxThreads() { return 1; }
+  virtual idx_t FirstThreads() { return MaxThreads(); }
   virtual idx_t MaxThreadsInOrder() { return MaxThreads(); }
 
   virtual bool SupportsReuse() const { return false; }

@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <numeric>
+#include <utility>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -70,29 +71,29 @@ TaskExecutionResult PipelineTask::ExecuteTask(TaskExecutionMode mode) {
 
   pipeline_executor->SetTaskForInterrupts(shared_from_this());
 
-  if (mode == TaskExecutionMode::PROCESS_PARTIAL) {
-    auto res = pipeline_executor->Execute(TaskExecutionMode::PROCESS_PARTIAL);
-
-    switch (res) {
-      case PipelineExecuteResult::NOT_FINISHED:
+  auto res = PipelineExecuteResult::NOT_FINISHED;
+  if (pipeline.waiting_threads.load(std::memory_order_relaxed) != 0) {
+    res = pipeline_executor->Execute(mode, 1);
+    if (res == PipelineExecuteResult::NOT_FINISHED &&
+        !pipeline_executor->IsExhausted()) {
+      pipeline.LaunchWaitingTasks(event);
+    }
+  }
+  if (res == PipelineExecuteResult::NOT_FINISHED) {
+    res = pipeline_executor->Execute(mode);
+  }
+  switch (res) {
+    case PipelineExecuteResult::NOT_FINISHED:
+      if (mode == TaskExecutionMode::PROCESS_PARTIAL) {
         return TaskExecutionResult::TASK_NOT_FINISHED;
-      case PipelineExecuteResult::INTERRUPTED:
-        return TaskExecutionResult::TASK_BLOCKED;
-      case PipelineExecuteResult::FINISHED:
-        break;
-    }
-  } else {
-    auto res = pipeline_executor->Execute(TaskExecutionMode::PROCESS_ALL);
-    switch (res) {
-      case PipelineExecuteResult::NOT_FINISHED:
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INTERNAL_ERROR),
-          ERR_MSG("Execute without limit should not return NOT_FINISHED"));
-      case PipelineExecuteResult::INTERRUPTED:
-        return TaskExecutionResult::TASK_BLOCKED;
-      case PipelineExecuteResult::FINISHED:
-        break;
-    }
+      }
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Execute without limit should not return NOT_FINISHED"));
+    case PipelineExecuteResult::INTERRUPTED:
+      return TaskExecutionResult::TASK_BLOCKED;
+    case PipelineExecuteResult::FINISHED:
+      break;
   }
 
   pipeline_executor.reset();
@@ -397,14 +398,29 @@ bool Pipeline::LaunchScanTasks(std::shared_ptr<Event>& event,
     return false;
   }
 
+  const auto first_threads =
+    ReadsInOrder() ? max_threads
+                   : std::min(max_threads, GetSourceState()->FirstThreads());
+  waiting_threads.store(max_threads - first_threads, std::memory_order_relaxed);
   // launch a task for every thread
   std::vector<std::shared_ptr<Task>> tasks;
-  for (idx_t i = 0; i < max_threads; i++) {
+  for (idx_t i = 0; i < first_threads; i++) {
     tasks.push_back(std::make_unique<PipelineTask>(*this, event));
   }
   scheduled_threads.store(max_threads, std::memory_order_relaxed);
   event->SetTasks(std::move(tasks));
   return true;
+}
+
+void Pipeline::LaunchWaitingTasks(const std::shared_ptr<Event>& event) {
+  std::vector<std::shared_ptr<Task>> tasks(
+    waiting_threads.exchange(0, std::memory_order_relaxed));
+  if (tasks.empty()) {
+    return;
+  }
+  absl::c_generate(
+    tasks, [&] { return std::make_shared<PipelineTask>(*this, event); });
+  event->AddTasks(std::move(tasks));
 }
 
 void Pipeline::ResetSink() {

@@ -106,6 +106,7 @@ struct GlobalTableFunctionState : Castable {
   virtual ~GlobalTableFunctionState() = default;
 
   virtual idx_t MaxThreads() const { return 1; }
+  virtual idx_t FirstThreads() const { return MaxThreads(); }
 };
 
 struct TableFunctionBindInput {

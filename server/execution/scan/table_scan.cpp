@@ -98,6 +98,9 @@ class TableScanGlobalSourceState : public GlobalSourceState {
     return table_filters ? table_filters.get() : op.table_filters.get();
   }
   idx_t MaxThreads() override { return max_threads; }
+  idx_t FirstThreads() override {
+    return global_state ? global_state->FirstThreads() : max_threads;
+  }
 
   bool SupportsReuse() const override { return true; }
 

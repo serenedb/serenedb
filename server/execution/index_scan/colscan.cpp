@@ -112,7 +112,7 @@ std::optional<duckdb::idx_t> ScanDistinct(ScanGlobalState& g,
 }
 
 duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
-                           duckdb::DataChunk& output) {
+                           bool others_wait, duckdb::DataChunk& output) {
   auto& scanner = *l.scanner;
   const bool sampled = g.sampling.do_system_sample;
   const bool sample_rows =
@@ -165,6 +165,9 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
     if (produced == 0) {
       l.doc_cursor += take;
       output.Reset();
+      if (others_wait) {
+        return 0;
+      }
       continue;
     }
     DeclareProjectedRows(g, l);
@@ -185,17 +188,22 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
 
 }  // namespace
 
-void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput&,
+void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput& data,
                 ScanGlobalState& g, ColScanLocalState& l,
                 duckdb::DataChunk& output) {
   if (!l.live_sel_data) {
     l.live_sel_data = std::make_shared<duckdb::SelectionData>(
       STANDARD_VECTOR_SIZE + irs::doc_limits::kDocsSlack);
   }
+  const bool others_wait = !l.has_read && g.FirstThreads() < g.workers &&
+                           data.results_execution_mode !=
+                             duckdb::AsyncResultsExecutionMode::SYNCHRONOUS;
   for (;;) {
     if (l.has_unit) {
-      const auto added = EmitFromUnit(g, l, output);
-      if (added != 0) {
+      const auto added = EmitFromUnit(g, l, others_wait, output);
+      if (added != 0 || l.doc_cursor < l.doc_end) {
+        l.has_read = true;
+        data.async_result = duckdb::AsyncResultType::HAVE_MORE_OUTPUT;
         output.SetChildCardinality(added);
         return;
       }

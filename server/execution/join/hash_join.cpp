@@ -13,6 +13,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/optimization.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <iterator>
@@ -1835,6 +1836,7 @@ class HashJoinGlobalSourceState : public GlobalSourceState {
   void Initialize(HashJoinGlobalSinkState& sink);
   //! Try to prepare the next stage
   bool TryPrepareNextStage(HashJoinGlobalSinkState& sink);
+  bool PrepareNextStage(HashJoinGlobalSinkState& sink);
   //! Prepare the next build/probe/scan_ht stage for external hash join (must
   //! hold lock)
   void PrepareBuild(HashJoinGlobalSinkState& sink);
@@ -2040,6 +2042,14 @@ void HashJoinGlobalSourceState::Initialize(HashJoinGlobalSinkState& sink) {
 
 bool HashJoinGlobalSourceState::TryPrepareNextStage(
   HashJoinGlobalSinkState& sink) {
+  absl::Cleanup stop = [&] { global_stage = HashJoinSourceStage::DONE; };
+  const auto prepared = PrepareNextStage(sink);
+  std::move(stop).Cancel();
+  return prepared;
+}
+
+bool HashJoinGlobalSourceState::PrepareNextStage(
+  HashJoinGlobalSinkState& sink) {
   switch (global_stage.load()) {
     case HashJoinSourceStage::BUILD:
       if (build_chunk_done == build_chunk_count) {
@@ -2078,6 +2088,10 @@ void HashJoinGlobalSourceState::PrepareBuild(HashJoinGlobalSinkState& sink) {
   // Update remaining size
   sink.temporary_memory_state->SetRemainingSizeAndUpdateReservation(
     sink.context, ht.GetRemainingSize() + sink.probe_side_requirement);
+
+  SDB_IF_FAILURE("hash_join_next_build_fails") {
+    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+  }
 
   // Try to put the next partitions in the block collection of the HT
   if (!sink.external ||

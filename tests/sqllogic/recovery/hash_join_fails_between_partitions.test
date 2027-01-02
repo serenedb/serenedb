@@ -1,0 +1,48 @@
+# description: a hash join on several threads that fails while it takes the next partitions from disk ends with its error, and the server goes on
+
+control substitution on
+
+
+statement ok
+CREATE TABLE hjfbp AS SELECT i, 'key ' || i * 1000003 AS k FROM range(1000000) r(i);
+
+
+statement ok
+SET memory_limit = '83MB';
+
+
+foreach threads 2 4
+
+statement ok
+SET threads = ${threads};
+
+
+statement ok
+SET GLOBAL sdb_faults = 'hash_join_next_build_fails';
+
+
+loop run 0 8
+
+statement error
+SELECT count(*) AS n FROM hjfbp a JOIN hjfbp b ON a.k = b.k;
+----
+db error: ERROR: intentional debug error
+
+
+endloop
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+
+query
+SELECT count(*) AS n, sum(a.i) AS total FROM hjfbp a JOIN hjfbp b ON a.k = b.k;
+----
+n	total
+1000000	499999500000
+
+
+endloop
+
+statement ok
+RESET memory_limit;

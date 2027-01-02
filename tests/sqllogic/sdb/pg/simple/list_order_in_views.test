@@ -1,0 +1,68 @@
+statement ok
+SET SESSION default_order = 'ASC';
+
+statement ok
+SET SESSION default_null_order = 'NULLS LAST';
+
+statement ok
+CREATE TABLE inventory (id int, items int[]);
+
+statement ok
+INSERT INTO inventory VALUES (1, ARRAY[2, NULL, 1]), (2, ARRAY[NULL, 3, 7]), (3, NULL);
+
+statement ok
+CREATE VIEW sorted_items AS
+SELECT id, list_sort(items, 'DE' || 'SC') AS by_value,
+       list_grade_up(items, upper('desc')) AS positions,
+       array_reverse_sort(items) AS backwards,
+       array_sort(items, 'DEFAULT', 'DEFAULT') AS defaults
+FROM inventory;
+
+statement ok
+CREATE VIEW sorted_groups AS
+SELECT list_sort(items, 'DESC') AS by_value, count(*) AS n
+FROM inventory GROUP BY list_sort(items, 'DESC');
+
+statement ok
+SET SESSION default_order = 'DESC';
+
+statement ok
+SET SESSION default_null_order = 'NULLS FIRST';
+
+query
+SELECT * FROM sorted_items ORDER BY id ASC;
+----
+id	by_value	positions	backwards	defaults
+1	{2,1,NULL}	{1,3,2}	{2,1,NULL}	{1,2,NULL}
+2	{7,3,NULL}	{3,2,1}	{7,3,NULL}	{3,7,NULL}
+3	NULL	NULL	NULL	NULL
+
+query
+SELECT * FROM sorted_groups ORDER BY by_value ASC NULLS LAST;
+----
+by_value	n
+{2,1,NULL}	1
+{7,3,NULL}	1
+NULL	1
+
+statement ok
+CREATE VIEW boolean_options AS
+SELECT id, array_sort(items, true) AS descending_items,
+       list_sort(items, false) AS ascending_items,
+       array_sort(descending := false, list := items) AS named,
+       list_reverse_sort(items, 'NULLS LAST') AS backwards
+FROM inventory;
+
+statement ok
+RESET SESSION default_order;
+
+statement ok
+RESET SESSION default_null_order;
+
+query
+SELECT * FROM boolean_options ORDER BY id ASC;
+----
+id	descending_items	ascending_items	named	backwards
+1	{NULL,2,1}	{1,2,NULL}	{1,2,NULL}	{1,2,NULL}
+2	{NULL,7,3}	{3,7,NULL}	{3,7,NULL}	{3,7,NULL}
+3	NULL	NULL	NULL	NULL

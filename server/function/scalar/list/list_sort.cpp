@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "server/function/scalar/list/list_sort.hpp"
+
 #include <absl/strings/ascii.h>
 
 #include <algorithm>
@@ -444,6 +446,25 @@ struct ListOrder {
   OrderByNullType nulls = OrderByNullType::ORDER_DEFAULT;
 };
 
+namespace {
+
+std::array<const char*, 2> SortOptionsText(OrderType type,
+                                           OrderByNullType nulls) {
+  return {type == OrderType::ASCENDING ? "ASC" : "DESC",
+          nulls == OrderByNullType::NULLS_FIRST ? "NULLS FIRST" : "NULLS LAST"};
+}
+
+void AppendSortOptions(
+  std::vector<std::unique_ptr<ParsedExpression>>& arguments,
+  const ListSortBindData& data) {
+  arguments.reserve(arguments.size() + 2);
+  for (const auto* text : SortOptionsText(data.order_type, data.null_order)) {
+    arguments.push_back(ConstantExpression::String(text));
+  }
+}
+
+}  // namespace
+
 static ListOrder TakeOrder(BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
   auto& function = input.GetBoundFunction();
@@ -469,11 +490,9 @@ static ListOrder TakeOrder(BindScalarFunctionInput& input) {
   auto& types = function.GetArguments();
   arguments.resize(1);
   types.resize(1);
-  const bool ascending = result.order == OrderType::ASCENDING;
-  const bool nulls_first = result.nulls == OrderByNullType::NULLS_FIRST;
-  if (!ascending || nulls_first) {
-    for (const auto* text : {ascending ? "ASC" : "DESC",
-                             nulls_first ? "NULLS FIRST" : "NULLS LAST"}) {
+  if (result.order != OrderType::ASCENDING ||
+      result.nulls == OrderByNullType::NULLS_FIRST) {
+    for (const auto* text : SortOptionsText(result.order, result.nulls)) {
       arguments.push_back(
         std::make_unique<BoundConstantExpression>(Value(text)));
       types.emplace_back(LogicalType::VARCHAR);
@@ -564,13 +583,10 @@ static std::unique_ptr<ParsedExpression> ListSortUnbind(
   cast_children.push_back(std::move(input.children[0]));
   cast_children.push_back(std::move(witness.GetValue()));
   std::vector<std::unique_ptr<ParsedExpression>> children;
+  children.reserve(3);
   children.push_back(
     FunctionExpression::Builtin("cast_to_type", std::move(cast_children)));
-  children.push_back(ConstantExpression::String(
-    data.order_type == OrderType::ASCENDING ? "ASC" : "DESC"));
-  children.push_back(ConstantExpression::String(
-    data.null_order == OrderByNullType::NULLS_FIRST ? "NULLS FIRST"
-                                                    : "NULLS LAST"));
+  AppendSortOptions(children, data);
   auto result_type = BoundExpressionSQLExporter::Export(
     BoundConstantExpression(Value(data.return_type)), {});
   if (result_type.HasError()) {
@@ -581,6 +597,20 @@ static std::unique_ptr<ParsedExpression> ListSortUnbind(
     data.is_grade_up ? "list_grade_up" : "list_sort", std::move(children)));
   result.push_back(std::move(result_type.GetValue()));
   return FunctionExpression::Builtin("cast_to_type", std::move(result));
+}
+
+std::vector<std::unique_ptr<ParsedExpression>> ListSortArguments(
+  const Expression& expression) {
+  if (expression.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+    return {};
+  }
+  const auto& call = downCast<BoundFunctionExpression>(expression);
+  if (call.Function().GetUnbindCallback() != ListSortUnbind) {
+    return {};
+  }
+  std::vector<std::unique_ptr<ParsedExpression>> options;
+  AppendSortOptions(options, downCast<ListSortBindData>(*call.BindInfo()));
+  return options;
 }
 
 using SortOptions =

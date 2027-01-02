@@ -34,6 +34,7 @@
 #include "server/function/binder.hpp"
 #include "server/function/lambda_functions.hpp"
 #include "server/function/overloads.hpp"
+#include "server/function/scalar/list/list_sort.hpp"
 #include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -59,7 +60,6 @@
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression_binder.hpp"
 #include "server/planner/routine.hpp"
-#include "server/planner/sort_order.hpp"
 #include "server/planner/stored_definition.hpp"
 #include "server/planner/table_binding.hpp"
 
@@ -70,40 +70,6 @@ using sdb::catalog::FunctionDefinition;
 using sdb::catalog::Kind;
 using sdb::catalog::Object;
 using sdb::catalog::TypeDefinition;
-
-IRS_NO_INLINE void NoteOrder(const ClientContext& context,
-                             DefinitionRecorder& recorder,
-                             const FunctionExpression& function,
-                             const Object& called) {
-  static constexpr std::string_view kSorts[] = {
-    "array_grade_up", "array_sort", "grade_up", "list_grade_up", "list_sort"};
-  const auto& arguments = function.GetArguments();
-  if (function.node == 0 || called.header.kind != Kind::ScalarFunction ||
-      arguments.empty() || arguments.size() > 2 ||
-      !absl::c_linear_search(kSorts, called.header.name)) {
-    return;
-  }
-  auto order = OrderType::ORDER_DEFAULT;
-  if (arguments.size() == 2) {
-    const auto& written = arguments[1].GetExpression();
-    if (written.GetExpressionClass() != ExpressionClass::CONSTANT) {
-      return;
-    }
-    order = EnumFromString<OrderType>(absl::AsciiStrToUpper(
-      downCast<ConstantExpression>(written).GetLiteral().text));
-  }
-  order = ResolveOrder(context, order);
-  const auto nulls =
-    ResolveNullOrder(context, order, OrderByNullType::ORDER_DEFAULT);
-  std::vector<std::unique_ptr<ParsedExpression>> rest;
-  if (arguments.size() == 1) {
-    rest.push_back(ConstantExpression::String(
-      order == OrderType::ASCENDING ? "ASC" : "DESC"));
-  }
-  rest.push_back(ConstantExpression::String(
-    nulls == OrderByNullType::NULLS_FIRST ? "NULLS FIRST" : "NULLS LAST"));
-  recorder.Arguments(function.node, std::move(rest));
-}
 
 LogicalType WithRoomForManySteps(const LogicalType& type) {
   constexpr uint8_t kDigitsOfSteps = 8;
@@ -588,9 +554,9 @@ BindResult ExpressionBinder::BindExpression(
        !function.OrderBy()->orders.empty())) {
     ThrowNoModifiers(func.header, function.GetQueryLocation());
   }
-  if (auto recorder = binder.GetRecorder(); recorder && !returns_set) {
+  auto recorder = binder.GetRecorder();
+  if (recorder && !returns_set) {
     recorder->Found(function.node, func);
-    NoteOrder(context, *recorder, function, func);
   }
 
   switch (kind) {
@@ -608,6 +574,12 @@ BindResult ExpressionBinder::BindExpression(
       RejectArrowLambdas(function, ScalarsOf(func));
       auto presence = PresenceOf(function);
       auto result = BindFunction(function, func, depth);
+      if (recorder && function.node && result.expression) {
+        auto options = ListSortArguments(*result.expression);
+        if (!options.empty()) {
+          recorder->Arguments(function.node, std::move(options));
+        }
+      }
       if (presence) {
         OnlyWherePresent(result, std::move(presence), depth);
       }

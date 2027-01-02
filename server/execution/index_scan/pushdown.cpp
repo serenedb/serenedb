@@ -25,8 +25,8 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/index_scan/bind.hpp"
 #include "server/execution/index_scan/function.hpp"
-#include "server/optimizer/column_lifetime_analyzer.hpp"
 #include "server/optimizer/type_pushdown.hpp"
+#include "server/planner/column_binding_map.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/get.hpp"
@@ -119,24 +119,25 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
 
 }  // namespace
 
-bool IResearchSupportsPushdownExtract(const duckdb::FunctionData& bind_data_p,
-                                      const duckdb::LogicalIndex& col_idx) {
+duckdb::FieldReads IResearchFieldReads(const duckdb::FunctionData& bind_data_p,
+                                       const duckdb::LogicalIndex& col_idx) {
   const auto& bind = irs::utils::downCast<ScanBindData>(bind_data_p);
-  if (!bind.relation.IsIndex()) {
-    return false;
-  }
   const auto bind_col = col_idx.index;
   if (bind_col >= bind.columns.ids.size()) {
-    return false;
+    return duckdb::FieldReads::NEVER;
   }
   const auto type_id = bind.columns.types[bind_col].id();
   if (type_id != duckdb::LogicalTypeId::VARIANT &&
       type_id != duckdb::LogicalTypeId::STRUCT) {
-    return false;
+    return duckdb::FieldReads::NEVER;
+  }
+  if (!bind.relation.IsIndex()) {
+    return duckdb::FieldReads::ALWAYS;
   }
   const auto* info =
     bind.relation.config->FindColumnInfo(bind.columns.ids[bind_col]);
-  return info && info->store_values;
+  return info && info->store_values ? duckdb::FieldReads::ALWAYS
+                                    : duckdb::FieldReads::NEVER;
 }
 
 duckdb::TableFilterPushdown IResearchSupportsPushdownFilter(
@@ -170,7 +171,7 @@ bool IResearchPushdownExpression(duckdb::ClientContext&,
                                  duckdb::Expression& expr) {
   const auto& bind = irs::utils::downCast<ScanBindData>(*get.bind_data);
   std::vector<duckdb::ColumnBinding> bindings;
-  duckdb::ColumnLifetimeAnalyzer::ExtractColumnBindings(expr, bindings);
+  duckdb::CollectColumns(expr, bindings);
   if (bindings.empty()) {
     return false;
   }

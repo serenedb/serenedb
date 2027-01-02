@@ -11,6 +11,8 @@
 
 #include "server/optimizer/aggregate_function_rewriter.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
@@ -28,9 +30,33 @@
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/projection.hpp"
 
 namespace duckdb {
+
+static std::unique_ptr<Expression>& FilterOf(
+  const std::unique_ptr<Expression>& aggregate) {
+  return downCast<BoundAggregateExpression>(*aggregate).GetFilterMutable();
+}
+
+static void FilterInput(LogicalAggregate& aggr) {
+  if (!aggr.groups.empty() || !aggr.GroupsByAll() || aggr.expressions.empty()) {
+    return;
+  }
+  auto& filter = FilterOf(aggr.expressions[0]);
+  if (!filter || filter->IsVolatile() ||
+      !absl::c_all_of(aggr.expressions, [&](const auto& aggregate) {
+        return Expression::Equals(FilterOf(aggregate), filter);
+      })) {
+    return;
+  }
+  aggr.children[0] = std::make_unique<LogicalFilter>(
+    std::move(filter), std::move(aggr.children[0]));
+  for (const auto& aggregate : aggr.expressions) {
+    FilterOf(aggregate).reset();
+  }
+}
 
 static bool RewriteAggregateCallbacks(Optimizer& optimizer,
                                       std::unique_ptr<LogicalOperator>& op) {
@@ -38,6 +64,7 @@ static bool RewriteAggregateCallbacks(Optimizer& optimizer,
     op->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY;
   if (has_aggregates) {
     auto& aggregate_op = downCast<LogicalAggregate>(*op);
+    FilterInput(aggregate_op);
     for (auto& expr : aggregate_op.expressions) {
       auto& aggregate = downCast<BoundAggregateExpression>(*expr);
       AggregateRewriteInput input(optimizer, aggregate_op, aggregate);

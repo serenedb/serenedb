@@ -22,10 +22,12 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "iresearch/analysis/dict/stopword_set.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/analysis/tokenizers/pipeline.hpp"
 #include "iresearch/io/buffer/pool.hpp"
@@ -52,6 +54,16 @@ inline duckdb::SharedObjectCache& Cache() {
 inline irs::analysis::MakeContext MakeCtx(
   duckdb::LogicalTypeId input = duckdb::LogicalTypeId::VARCHAR) {
   return {.input = input, .cache = Cache()};
+}
+
+inline std::shared_ptr<const irs::analysis::StopwordSet> Stopwords(
+  const std::vector<std::string>& words,
+  duckdb::SharedObjectCache& cache = Cache()) {
+  auto set = std::make_unique<irs::analysis::StopwordSet>();
+  for (const auto& word : words) {
+    set->Insert(word);
+  }
+  return irs::analysis::StopwordSet::GetOrBuild(cache, std::move(set));
 }
 
 template<typename Options>

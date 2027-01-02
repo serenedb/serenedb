@@ -20,6 +20,7 @@
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/planner/expression/invoke.hpp"
 
 namespace duckdb {
 namespace {
@@ -148,18 +149,7 @@ std::unique_ptr<Expression> SwitchBindExpression(
   result->CaseChecksMutable().reserve(keys_unpacked.size());
   for (idx_t i = 0; i < keys_unpacked.size(); i++) {
     BoundCaseCheck case_check;
-    if (base_expr) {
-      auto max_type =
-        LogicalType::MaxLogicalType(input.context, base_expr->GetReturnType(),
-                                    keys_unpacked[i]->GetReturnType());
-      case_check.when_expr = BoundComparisonExpression::Create(
-        ExpressionType::COMPARE_EQUAL, base_expr->Copy(),
-        BoundCastExpression::AddCastToType(
-          input.context, std::move(keys_unpacked[i]), max_type));
-    } else {
-      case_check.when_expr = BoundCastExpression::AddCastToType(
-        input.context, std::move(keys_unpacked[i]), LogicalType::BOOLEAN);
-    }
+    case_check.when_expr = std::move(keys_unpacked[i]);
     case_check.then_expr = BoundCastExpression::AddCastToType(
       input.context, std::move(values_unpacked[i]), return_type);
     result->CaseChecksMutable().push_back(std::move(case_check));
@@ -170,7 +160,25 @@ std::unique_ptr<Expression> SwitchBindExpression(
   }
   result->ElseMutable() = BoundCastExpression::AddCastToType(
     input.context, std::move(default_expr), return_type);
-  return std::move(result);
+  if (!base_expr) {
+    for (auto& check : result->CaseChecksMutable()) {
+      check.when_expr = BoundCastExpression::AddCastToType(
+        input.context, std::move(check.when_expr), LogicalType::BOOLEAN);
+    }
+    return std::move(result);
+  }
+  return ComputeOnce(
+    input.context, std::move(base_expr), [&](const Expression& key) {
+      for (auto& check : result->CaseChecksMutable()) {
+        auto max_type = LogicalType::MaxLogicalType(
+          input.context, key.GetReturnType(), check.when_expr->GetReturnType());
+        check.when_expr = BoundComparisonExpression::Create(
+          ExpressionType::COMPARE_EQUAL, key.Copy(),
+          BoundCastExpression::AddCastToType(
+            input.context, std::move(check.when_expr), max_type));
+      }
+      return std::move(result);
+    });
 }
 
 }  // namespace

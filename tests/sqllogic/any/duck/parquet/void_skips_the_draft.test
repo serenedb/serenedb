@@ -1,0 +1,20 @@
+control substitution on
+
+statement count 1
+COPY (SELECT 0 AS tick, 'mid or feed' AS ping)
+TO '${__TEST_DIR__}/draft.parquet' (FORMAT parquet);
+
+statement count 3
+COPY (SELECT * FROM (VALUES (1, 'Void'), (2, '⌛'), (3, NULL)) AS t(tick, ping))
+TO '${__TEST_DIR__}/game.parquet' (FORMAT parquet);
+
+query
+SELECT tick, strlen(ping) AS bytes
+FROM read_parquet(['${__TEST_DIR__}/draft.parquet', '${__TEST_DIR__}/game.parquet'], filename = true)
+WHERE filename = '${__TEST_DIR__}/game.parquet'
+ORDER BY tick;
+----
+tick	bytes
+1	4
+2	3
+3	NULL

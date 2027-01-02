@@ -9,7 +9,11 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
+
 #include <cmath>
+#include <string>
+#include <string_view>
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/logical_type_axis.hpp"
@@ -22,6 +26,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/variadic.hpp"
+#include "iresearch/vector/string.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/timestamptz/bucket.hpp"
@@ -29,44 +34,23 @@
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/function/scalar/timestamptz/date_trunc.hpp"
 #include "server/function/scalar/timestamptz/zone_casts.hpp"
+#include "server/function/scalar/timestamptz/zoned_timestamp.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
-date_t ICUMakeDate::Operation(Calendar* calendar, timestamp_tz_t instant) {
-  if (!instant.IsFinite()) {
-    return Timestamp::GetDate(timestamp_t(instant));
-  }
-
-  // Extract the time zone parts
-  SetTime(calendar, instant);
-  const auto era = ExtractField(calendar, CAL_ERA);
-  const auto year = ExtractField(calendar, CAL_YEAR);
-  const auto mm = ExtractField(calendar, CAL_MONTH) + 1;
-  const auto dd = ExtractField(calendar, CAL_DATE);
-
-  const auto yyyy = era ? year : (-year + 1);
-  date_t result;
-  if (!Date::TryFromDate(yyyy, mm, dd, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Unable to convert TIMESTAMPTZ to DATE"));
-  }
-
-  return result;
-}
-
 template<typename SOURCE>
 bool ICUMakeDate::CastToDate(Vector& source, Vector& result, idx_t count,
                              CastParameters& parameters) {
-  CalendarRows rows(parameters);
+  const ZonedRows rows(parameters);
   ICUZoneCasts::Execute<SOURCE, date_t>(
     rows.GetTable(), source, result, count, [&](SOURCE input) {
       if (!input.IsFinite()) {
         return Timestamp::GetDate(timestamp_t(input.value));
       }
-      return Operation(rows.GetCalendar(), DateTrunc::ToMicros(input));
+      return ZonedTimestamp(DateTrunc::ToMicros(input), rows.GetZone()).date;
     });
   return true;
 }
@@ -91,6 +75,29 @@ void ICUMakeDate::AddCasts(BuiltinFunctions& loader) {
 }
 
 struct ICUMakeTimestampTZFunc : public ICUDateFunc {
+  // A numeric zone counts east here, as in ISO 8601. In the name of a zone it
+  // counts west, as in POSIX.
+  static std::string NameOfZone(string_t zone) {
+    const auto name = zone.AsView();
+    const bool is_east = name.starts_with('+');
+    if ((is_east || name.starts_with('-')) && TimeZone::FixedOffset(name)) {
+      return absl::StrCat(is_east ? "-" : "+", name.substr(1));
+    }
+    return std::string{name};
+  }
+
+  static ScalarFunction GetNameOfZoneFunction() {
+    return ScalarFunction(
+      Identifier("__internal_icu_name_of_zone"), {LogicalType::VARCHAR},
+      LogicalType::VARCHAR,
+      [](DataChunk& input, ExpressionState&, Vector& result) {
+        UnaryExecutor::Execute<string_t, string_t>(
+          input.data[0], result, [&](string_t zone) {
+            return StringVector::AddString(result, NameOfZone(zone));
+          });
+      });
+  }
+
   template<typename T>
   static inline timestamp_tz_t Operation(Calendar* calendar, T yyyy, T mm, T dd,
                                          T hr, T mn, double ss) {
@@ -157,8 +164,8 @@ struct ICUMakeTimestampTZFunc : public ICUDateFunc {
             ERR_CODE(ERRCODE_INTERNAL_ERROR),
             ERR_MSG("ICUMakeTimestamp called with constant NULL tz"));
         }
-        auto calendar =
-          cache.GetCalendar(*ConstantVector::GetData<string_t>(tz_vec));
+        auto calendar = cache.GetCalendar(
+          NameOfZone(*ConstantVector::GetData<string_t>(tz_vec)));
         VariadicExecutor::Execute<timestamp_tz_t, T, T, T, T, T, double>(
           input, result, [&](T yyyy, T mm, T dd, T hr, T mn, double ss) {
             return Operation<T>(calendar, yyyy, mm, dd, hr, mn, ss);
@@ -168,8 +175,8 @@ struct ICUMakeTimestampTZFunc : public ICUDateFunc {
                                   string_t>(
           input, result,
           [&](T yyyy, T mm, T dd, T hr, T mn, double ss, string_t tz_id) {
-            return Operation<T>(cache.GetCalendar(tz_id), yyyy, mm, dd, hr, mn,
-                                ss);
+            return Operation<T>(cache.GetCalendar(NameOfZone(tz_id)), yyyy, mm,
+                                dd, hr, mn, ss);
           });
       }
     }
@@ -183,14 +190,17 @@ struct ICUMakeTimestampTZFunc : public ICUDateFunc {
     }
     auto fields = std::move(input.children);
     std::vector<std::unique_ptr<Expression>> local(2);
+    FunctionBinder binder(input.context);
     if (fields.size() == 7) {
-      local[0] = std::move(fields.back());
+      std::vector<std::unique_ptr<Expression>> zone;
+      zone.push_back(std::move(fields.back()));
+      local[0] =
+        binder.BindScalarFunction(GetNameOfZoneFunction(), std::move(zone));
       fields.pop_back();
     } else {
       local[0] =
         std::make_unique<BoundConstantExpression>(Value(info.tz_setting));
     }
-    FunctionBinder binder(input.context);
     local[1] = binder.BindScalarFunction("make_timestamp", std::move(fields));
     return binder.BindScalarFunction("timezone", std::move(local));
   }

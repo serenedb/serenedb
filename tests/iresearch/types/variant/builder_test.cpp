@@ -20,6 +20,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string_view>
 
 #include "iresearch/types/variant/builder.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -46,14 +47,14 @@ struct KnownTypes {
             builder.EmitBool(true);
             break;
           case 1:
-            builder.EmitFixed(VariantLogicalType::UINT64, uint64_t{7});
+            builder.Emit(VariantLogicalType::UINT64, uint64_t{7});
             break;
           case 2:
             builder.EmitBool(false);
             break;
           default:
-            builder.EmitString(VariantLogicalType::VARCHAR,
-                               "a string longer than inlined");
+            builder.Emit(VariantLogicalType::VARCHAR,
+                         std::string_view{"a string longer than inlined"});
             break;
         }
       });

@@ -118,6 +118,7 @@ target_sources(
         statement/drop.cpp
         statement/grant.cpp
         statement/index.cpp
+        statement/on_commit.cpp
         statement/role.cpp
         statement/sequence.cpp
         statement/table.cpp
@@ -127,6 +128,7 @@ target_sources(
         system/builtin_functions.cpp
         system/columns.cpp
         system/comments.cpp
+        system/equality.cpp
         system/filter.cpp
         system/function_registry.cpp
         system/listing.cpp

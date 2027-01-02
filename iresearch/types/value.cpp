@@ -802,11 +802,7 @@ std::string Value::ToSQLString() const {
                           "'");
     }
     case LogicalTypeId::VARIANT: {
-      Vector tmp(*this, count_t(1));
-      RecursiveUnifiedVectorFormat format;
-      Vector::RecursiveToUnifiedFormat(tmp, format);
-      UnifiedVariantVectorData vector_data(format);
-      auto val = VariantUtils::ConvertVariantToValue(vector_data, 0, 0);
+      auto val = VariantValue::GetValue(*this);
       if (val.type().id() == LogicalTypeId::STRUCT) {
         child_list_t<Value> children;
         auto& values = StructValue::GetChildren(val);
@@ -1001,7 +997,7 @@ Value VariantValue::GetValue(const Value& variant_val) {
   RecursiveUnifiedVectorFormat format;
   Vector::RecursiveToUnifiedFormat(tmp, format);
   UnifiedVariantVectorData vector_data(format);
-  return VariantUtils::ConvertVariantToValue(vector_data, 0, 0);
+  return VariantUtils::ConvertVariantToValue({vector_data, 0, 0});
 }
 
 std::string VariantValue::GetKey(const Value& variant_val) {
@@ -1013,7 +1009,7 @@ std::string VariantValue::GetKey(const Value& variant_val) {
 }
 
 hugeint_t IntegralValue::Get(const Value& value) {
-  return irs::ResolveOr<IntegralTypes>(
+  return irs::ResolveOr<IntegralTypes::With<bool>>(
     value.type().InternalType(),
     [&]<typename T> {
       const auto integral = FixedValue<T>::Get(value);

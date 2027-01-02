@@ -20,13 +20,9 @@
 
 #pragma once
 
-#include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
-
 #include <string>
 #include <vector>
 
-#include "iresearch/utils/string/util.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/statement/statement_of.hpp"
 
@@ -35,12 +31,7 @@ namespace duckdb {
 class TruncateStatement final
   : public StatementOf<TruncateStatement, StatementType::TRUNCATE_STATEMENT> {
  public:
-  std::string ToString() const final {
-    return absl::StrCat("TRUNCATE ",
-                        absl::StrJoin(tables, ", ", ToStringFormatter{}),
-                        restart_identity ? " RESTART IDENTITY" : "",
-                        cascade ? " CASCADE" : "", ";");
-  }
+  std::string ToString() const final;
 
   std::vector<QualifiedName> tables;
   bool restart_identity = false;

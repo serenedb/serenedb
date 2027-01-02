@@ -22,7 +22,7 @@ import DocCallout from "@site/src/components/DocCallout";
 | `DATE` | | A calendar day: year, month and day |
 | `TIME` | `TIME WITHOUT TIME ZONE` | A time of day |
 | `TIMETZ` | `TIME WITH TIME ZONE` | A time of day with a UTC offset |
-| `TIME_NS` | | A time of day in nanoseconds |
+| `TIME_NS` | `TIME(7)` to `TIME(9)` | A time of day in nanoseconds |
 | `TIMESTAMP` | `TIMESTAMP WITHOUT TIME ZONE`, `DATETIME` | A date and a time of day |
 | `TIMESTAMPTZ` | `TIMESTAMP WITH TIME ZONE` | A moment, shown in the session time zone |
 | `INTERVAL` | | A length of time |
@@ -62,6 +62,8 @@ Offsets can be negative and can have minutes:
 <SqlLogicTest id="reference/sql/types/date-and-time/time_example_005" />
 
 Parquet columns of the type [`TIME` with unit `NANOS`](https://github.com/apache/parquet-format/blob/master/LogicalTypes.md#time) are read as `TIME_NS`.
+
+`TIME(p)` with up to six digits and `TIMETZ(p)` ignore the precision `p` and keep microseconds.
 
 <DocCallout type="attention">
 A time of day without a date suits only data where the day plays no part. For most data, use a [timestamp type](#timestamps).
@@ -260,6 +262,7 @@ The function `icu_calendar_names()` lists the calendars, such as `buddhist`, `he
 
 - A `DATE`, a `TIME` and a `TIMESTAMP` are Gregorian under every calendar. So are the results of casting a `TIMESTAMPTZ` to one of them, of `AT TIME ZONE` and of `current_date`.
 - If the months of a calendar differ from the Gregorian months, a `TIMESTAMPTZ` also prints in that calendar. With `islamic`, July 15, 2024 is `1446-01-10`.
+- `strftime` writes a `TIMESTAMPTZ` with the year, month, day, day of the year and week of the calendar. Months have the English name of the Gregorian month with the same number, as `monthname` gives it, and a 13th month is `Undecimber`.
 - In a calendar with 13 months, such as `hebrew`, adding an interval fails with `INTERVALs do not work with 13 month calendars. Try using DATE_DIFF instead.`
 
 If a query returns an unexpected day, hour or year, check the two settings:

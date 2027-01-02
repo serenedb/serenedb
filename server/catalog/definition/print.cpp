@@ -82,7 +82,7 @@
 #include "server/planner/sort_order.hpp"
 #include "server/remote/source.hpp"
 #include "server/session/connection_context.hpp"
-#include "server/session/settings/config_variable_names.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -404,7 +404,14 @@ std::string TableText(const Printer& printer, const Object& object,
       parsed.content = column.content;
       continue;
     }
-    parsed.identity = IdentityOf(printer, column);
+    auto& identity = parsed.identity.emplace(IdentityOf(printer, column));
+    auto& options = identity.options;
+    if (*options.type != column.type) {
+      options.start.reset();
+      options.min.reset();
+      options.max.reset();
+    }
+    options.type.reset();
   }
   irs::containers::FlatHashSet<Oid> primary;
   for (const auto& constraint : table.constraints) {
@@ -435,6 +442,7 @@ std::string TableText(const Printer& printer, const Object& object,
     info.options.emplace(name, OptionValue(value));
   }
   info.tablespace = TablespaceOf(printer.View(), table.tablespace);
+  info.on_commit = table.on_commit;
   return TextOf(info);
 }
 
@@ -473,17 +481,28 @@ std::string SequenceText(const Printer& printer, const Object& object,
   return TextOf(info);
 }
 
-std::string OwnerText(const Printer& printer, const Object& sequence) {
+// What the statement that made the sequence couldn't say: which column owns it,
+// or that the sequence of an identity column has a type of its own.
+std::string RestOfSequence(const Printer& printer, const Object& sequence) {
   const auto& definition = sequence.As<SequenceDefinition>();
   const auto* column = OwnerOf(printer, definition);
-  if (!column || column->identity != Column::Identity::None) {
+  if (!column) {
     return {};
   }
   duckdb::AlterSequenceInfo info;
   info.target = TargetOf(printer, sequence);
-  info.change.options.owned_by.emplace(
-    printer.NameOf(printer.View().Get(definition.table)),
-    Identifier{column->name});
+  auto& options = info.change.options;
+  if (column->identity == Column::Identity::None) {
+    options.owned_by.emplace(
+      printer.NameOf(printer.View().Get(definition.table)),
+      Identifier{column->name});
+  } else if (definition.type != column->type) {
+    options = OptionsOf(definition);
+    options.type = definition.type;
+    info.change.restart = true;
+  } else {
+    return {};
+  }
   return TextOf(info);
 }
 
@@ -947,12 +966,13 @@ std::string WrapperGrantsText(const CatalogView& view, const Object& object) {
 duckdb::ParsedIdentity IdentityOf(const Printer& printer,
                                   const Column& column) {
   const auto& sequence = printer.View().Get(UsesOf(*column.value).front());
+  const auto& definition = sequence.As<SequenceDefinition>();
   duckdb::ParsedIdentity identity{
     .kind = column.identity,
     .sequence = printer.NameOf(sequence),
-    .options = OptionsOf(sequence.As<SequenceDefinition>()),
+    .options = OptionsOf(definition),
   };
-  identity.options.type.reset();
+  identity.options.type = definition.type;
   return identity;
 }
 
@@ -1171,7 +1191,7 @@ duckdb::CreateIndexInfo Printer::Index(const Object& object) const {
   info.options = index.options;
   if (relation.header.kind == Kind::View) {
     info.options.emplace(
-      kReindexIntervalSetting,
+      duckdb::ReindexIntervalSetting::Name,
       duckdb::Value::UINTEGER(RefreshInterval(_view, object.header.oid)));
   }
   info.tablespace = TablespaceOf(_view, index.tablespace);
@@ -1250,7 +1270,7 @@ std::string Printer::AfterRows(const Object& object) const {
     add(TriggerText(*this, object));
     add(FiringText(*this, object));
   } else if (object.header.kind == Kind::Sequence) {
-    add(OwnerText(*this, object));
+    add(RestOfSequence(*this, object));
   } else if (object.header.kind == Kind::Job) {
     add(JobText(*this, object));
   }

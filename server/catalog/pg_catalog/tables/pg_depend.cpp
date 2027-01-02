@@ -94,10 +94,12 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
       const Address attrdef{kPgAttrdefTable, column.oid};
       Depend(attrdef, place, column.IsGenerated() ? 'i' : 'a');
       if (Allows<"deptype">('n')) {
-        if (!column.IsGenerated()) {
+        const auto uses = catalog::UsesOf(*column.value);
+        if (!column.IsGenerated() &&
+            !absl::c_includes(uses, catalog::UsesOf(column.type))) {
           ColumnType(attrdef, column.type);
         }
-        References(attrdef, catalog::UsesOf(*column.value), 'n');
+        References(attrdef, uses, 'n');
         for (const auto used : AttnumsIn(table, *column.value)) {
           Depend(attrdef, {self.classid, self.objid, used}, 'n');
         }
@@ -290,7 +292,6 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
           break;
         case Kind::Role:
         case Kind::Database:
-        case Kind::Schema:
         case Kind::Tablespace:
           break;
         default:

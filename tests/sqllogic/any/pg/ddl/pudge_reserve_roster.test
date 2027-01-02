@@ -1,0 +1,61 @@
+statement ok
+CREATE TABLE pro_roster (slot INT PRIMARY KEY);
+
+
+statement count 1
+INSERT INTO pro_roster VALUES (1);
+
+
+statement ok
+CREATE TABLE reserve_roster (slot INT PRIMARY KEY, captain INT, hero TEXT, bench BOOLEAN DEFAULT true);
+
+
+statement count 2
+INSERT INTO reserve_roster VALUES (1, 1, 'Pudge', false), (2, 9, 'Techies', false);
+
+
+statement ok
+ALTER TABLE reserve_roster ADD CONSTRAINT captain_fk FOREIGN KEY (captain)
+REFERENCES pro_roster DEFERRABLE INITIALLY DEFERRED NOT VALID;
+
+
+statement ok
+BEGIN;
+
+
+statement count 2
+UPDATE reserve_roster SET slot = slot + 10, captain = captain, bench = DEFAULT;
+
+
+statement count 1
+INSERT INTO reserve_roster VALUES (13, 3, 'Rubick', false);
+
+
+statement count 1
+INSERT INTO pro_roster VALUES (3);
+
+
+statement ok
+SET CONSTRAINTS captain_fk IMMEDIATE;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT r.slot, r.hero, r.bench, p.slot AS captain
+FROM reserve_roster r LEFT JOIN pro_roster p ON p.slot = r.captain ORDER BY r.slot;
+----
+slot	hero	bench	captain
+11	Pudge	t	1
+12	Techies	t	NULL
+13	Rubick	f	3
+
+
+statement ok
+DROP TABLE reserve_roster;
+
+
+statement ok
+DROP TABLE pro_roster;

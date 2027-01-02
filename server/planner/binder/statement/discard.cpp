@@ -70,6 +70,7 @@ BoundStatement Binder::Bind(DiscardStatement& statement) {
           session.Sequences().Clear();
           break;
         case DiscardTarget::PLANS:
+        case DiscardTarget::LISTENERS:
           break;
         case DiscardTarget::SEQUENCES:
           session.Sequences().Clear();

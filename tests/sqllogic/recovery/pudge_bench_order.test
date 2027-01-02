@@ -1,0 +1,45 @@
+control substitution on
+
+statement ok
+COPY (SELECT encode('pudge,techies' || chr(10) || 'chinchopa')) TO '${__TEST_DIR__}/bench' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode('host pit all 192.0.2.0/24 reject')) TO '${__TEST_DIR__}/20-draft.conf' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode('host pit @bench 192.0.2.5/32 scram-sha-256,')) TO '${__TEST_DIR__}/10-bench.conf' (FORMAT blob);
+
+statement ok
+SET hba = 'include_dir "${__TEST_DIR__}"';
+
+statement error
+SET hba = 'include_dir " "';
+----
+db error: ERROR: invalid hba ruleset: line 1: empty configuration directory name
+
+
+statement error
+SET hba = 'include_dir "${__TEST_DIR__}/absent"';
+----
+db error: ERROR: invalid hba ruleset: line 1: could not open directory "<slt:ignore>/absent"
+
+
+statement ok
+COPY (SELECT encode('host pit @reserve 192.0.2.8/32 reject')) TO '${__TEST_DIR__}/15-reserves.conf' (FORMAT blob);
+
+statement error
+SET hba = 'include_dir "${__TEST_DIR__}"';
+----
+db error: ERROR: invalid hba ruleset: line 1 of configuration file "<slt:ignore>/15-reserves.conf": could not open file "<slt:ignore>/reserve": No such file or directory
+
+
+query
+SELECT user_name, address, auth_method
+FROM pg_hba_file_rules WHERE line_number IS NOT NULL ORDER BY rule_number;
+----
+user_name	address	auth_method
+{pudge,techies,chinchopa}	192.0.2.5	scram-sha-256
+{all}	192.0.2.0	reject
+
+statement ok
+RESET hba;

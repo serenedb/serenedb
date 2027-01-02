@@ -36,7 +36,7 @@ endloop
 
 # explicit depth: production is slot-serialized but opens still run detached
 statement ok
-SET read_ahead_depth=1
+SET GLOBAL read_ahead_depth=1
 
 loop x 0 5
 
@@ -54,10 +54,10 @@ statement ok
 SET threads=1
 
 statement ok
-SET sdb_faults = 'pause_failed_file_open'
+SET GLOBAL sdb_faults = 'pause_failed_file_open'
 
 statement ok
-SET sdb_faults = 'pause_async_open_wait'
+SET GLOBAL sdb_faults = 'pause_async_open_wait'
 
 connection reader
 statement async error
@@ -68,27 +68,27 @@ db error: ERROR: File '<slt:ignore>/oe_0x.parquet' too small to be a Parquet fil
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_failed_file_open:parked'
+SET GLOBAL sdb_faults = '-pause_failed_file_open:parked'
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_async_open_wait:parked'
+SET GLOBAL sdb_faults = '-pause_async_open_wait:parked'
 
 connection default
 statement ok
-SET sdb_faults = 'pause_async_open_wait:release'
+SET GLOBAL sdb_faults = 'pause_async_open_wait:release'
 
 connection default
 statement ok
-SET sdb_faults = 'pause_failed_file_open:release'
+SET GLOBAL sdb_faults = 'pause_failed_file_open:release'
 
 wait
 
 statement ok
-SET sdb_faults = 'pause_failed_file_open'
+SET GLOBAL sdb_faults = 'pause_failed_file_open'
 
 statement ok
-SET sdb_faults = 'pause_async_open_wait'
+SET GLOBAL sdb_faults = 'pause_async_open_wait'
 
 connection reader
 statement async error
@@ -99,18 +99,18 @@ db error: ERROR: File '<slt:ignore>/oe_0x.parquet' too small to be a Parquet fil
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_failed_file_open:parked'
+SET GLOBAL sdb_faults = '-pause_failed_file_open:parked'
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_async_open_wait:parked'
+SET GLOBAL sdb_faults = '-pause_async_open_wait:parked'
 
 connection default
 statement ok
-SET sdb_faults = 'pause_async_open_wait:release'
+SET GLOBAL sdb_faults = 'pause_async_open_wait:release'
 
 connection default
 statement ok
-SET sdb_faults = 'pause_failed_file_open:release'
+SET GLOBAL sdb_faults = 'pause_failed_file_open:release'
 
 wait

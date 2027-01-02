@@ -39,6 +39,7 @@
 #include "server/formats/values/parse_integer.hpp"
 #include "server/function/binder.hpp"
 #include "server/parser/sql_utils.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/constant.hpp"
 
 namespace duckdb {
@@ -803,7 +804,10 @@ void CheckMarks(bool from, const CopyFormatOptions& options) {
                                     what, " specification"));
       }
     };
-    check(!delimiter.empty() && marker.contains(delimiter), "COPY delimiter");
+    // the marker and the delimiter behind it must not hold another delimiter
+    check(!delimiter.empty() &&
+            absl::StrCat(marker, delimiter).find(delimiter) < marker.size(),
+          "COPY delimiter");
     check(quote != '\0' && marker.contains(quote), "CSV quote");
     check(comment != '\0' && marker.contains(comment), "COPY comment");
   };
@@ -1004,18 +1008,21 @@ CopyCompression ParseCompressionOptions(
   return result;
 }
 
+const Value& SingleCopyOption(std::span<const Value> values,
+                              const Identifier& key) {
+  if (values.size() != 1) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG(absl::AsciiStrToUpper(key.GetIdentifierName()),
+                            " requires exactly one argument"));
+  }
+  return values.front();
+}
+
 static optional_ptr<const Value> SingleCompressionOption(
   const identifier_map_t<std::vector<Value>>& options, const char* key) {
-  auto it = options.find(key);
-  if (it == options.end()) {
-    return nullptr;
-  }
-  if (it->second.size() != 1) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
-      ERR_MSG(absl::AsciiStrToUpper(key), " requires exactly one argument"));
-  }
-  return it->second.data();
+  const auto it = options.find(key);
+  return it == options.end() ? nullptr
+                             : &SingleCopyOption(it->second, it->first);
 }
 
 CopyCompression ParseCompressionOptions(
@@ -1266,6 +1273,10 @@ std::unique_ptr<Expression> BindCopyTimeFormat(
                                                      : std::string_view();
   if (format.empty()) {
     return nullptr;
+  }
+  if (id == LogicalTypeId::TIMESTAMP_SEC || id == LogicalTypeId::TIMESTAMP_MS) {
+    expr = BoundCastExpression::AddCastToType(context, std::move(expr),
+                                              LogicalType::TIMESTAMP);
   }
   FunctionBinder binder(context);
   std::vector<std::unique_ptr<Expression>> children;

@@ -1,0 +1,57 @@
+# description: A filter that asks for the one length every text has is answered by the statistics
+
+statement ok
+CREATE TABLE same_length AS SELECT i AS id, 'p' || lpad(i::VARCHAR, 4, '0') AS s FROM range(5000) t(i);
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT sum(id) FROM same_length WHERE length(s) = 5;
+----
+explain_key	explain_value
+physical_plan	<!REGEX>:.*Column Filter:.*
+
+query
+SELECT sum(id) AS total FROM same_length WHERE length(s) = 5;
+----
+total
+12497500
+
+query
+SELECT count(*) AS n FROM same_length WHERE octet_length(s) <> 5;
+----
+n
+0
+
+# a NULL has no length, so the filter has to stay
+statement ok
+INSERT INTO same_length VALUES (7, NULL);
+
+query
+SELECT count(*) AS n, sum(id) AS total FROM same_length WHERE length(s) = 5;
+----
+n	total
+5000	12497500
+
+# and texts of other lengths, one of them only in bytes
+statement ok
+INSERT INTO same_length VALUES (7, 'p7'), (7, 'é0001');
+
+query
+SELECT count(*) AS n FROM same_length WHERE length(s) = 5;
+----
+n
+5001
+
+query
+SELECT count(*) AS n FROM same_length WHERE octet_length(s) = 5;
+----
+n
+5000
+
+query
+SELECT count(*) AS n FROM same_length WHERE length(s) <> 5;
+----
+n
+1

@@ -1,0 +1,34 @@
+onlyif duckdb
+statement ok
+LOAD spatial;
+
+statement ok
+CREATE TABLE courier (hero TEXT, trail GEOMETRY);
+
+statement count 3
+INSERT INTO courier VALUES
+    ('Pudge', ST_GeomFromText('LINESTRING(0 0,1 0)')),
+    ('Rubick', ST_GeomFromText('LINESTRING(0 0,1 0)')),
+    ('Riki', NULL);
+
+statement ok
+SET geometry_always_xy = true;
+
+query
+SELECT count(DISTINCT ST_Length_Spheroid(trail)) AS routes,
+       round(sum(DISTINCT ST_Length_Spheroid(trail)))::INTEGER AS metres
+FROM courier;
+----
+routes	metres
+1	111319
+
+statement ok
+SET geometry_always_xy = false;
+
+query
+SELECT count(DISTINCT ST_Length_Spheroid(trail)) AS routes,
+       round(sum(DISTINCT ST_Length_Spheroid(trail)))::INTEGER AS metres
+FROM courier;
+----
+routes	metres
+1	110574

@@ -58,17 +58,17 @@ function(sdb_serialization_codegen target)
         CONFIGURE_DEPENDS
         ${SDB_CODEGEN}/serialization/${target}/*.json
     )
+    set(generated ${CMAKE_BINARY_DIR}/${target}/serialization)
     set(sources)
     foreach(spec IN LISTS specs)
         cmake_path(GET spec STEM name)
-        list(
-            APPEND sources
-            ${CMAKE_BINARY_DIR}/${target}/serialization/${name}.cpp
-        )
+        list(APPEND sources ${generated}/${name}.cpp)
     endforeach()
+    set(included ${ARGN})
+    list(TRANSFORM included PREPEND ${generated}/)
     sdb_codegen(
         generate_serialization.py
-        OUTPUT ${sources}
+        OUTPUT ${sources} ${included}
         DEPENDS ${specs}
         ARGS --target ${target}
     )
@@ -199,12 +199,7 @@ function(sdb_server_codegen)
             ${catalog_sources}
     )
 
-    sdb_serialization_codegen(server)
-    sdb_codegen(
-        generate_util.py
-        OUTPUT ${generated}/parser/expression_util.gen.cpp
-        DEPENDS ${SDB_CODEGEN}/serialization/server/parsed_expression.json
-    )
+    sdb_serialization_codegen(server children.gen.inc)
 
     set(peg ${source}/parser/peg)
     file(
@@ -234,7 +229,20 @@ function(sdb_server_codegen)
             ${generated}/parser/peg/matcher/factory_packrat.gen.inc
             ${generated}/parser/peg/transformer/declarations.gen.inc
             ${generated}/parser/peg/transformer/generated.cpp
+            ${generated}/parser/peg/transformer/to_string.cpp
         DEPENDS ${grammar} ${parser_scripts} ${transforms}
+    )
+
+    set(parquet_types ${CMAKE_BINARY_DIR}/third_party/parquet/parquet_types)
+    sdb_codegen(
+        generate_parquet_types.py
+        OUTPUT ${parquet_types}.cpp ${parquet_types}.h
+        DEPENDS ${CMAKE_SOURCE_DIR}/third_party/parquet/parquet.thrift
+    )
+    target_sources(sereneserver PRIVATE ${parquet_types}.cpp)
+    target_include_directories(
+        sereneserver
+        PUBLIC ${CMAKE_BINARY_DIR}/third_party/parquet
     )
 
     set(otel_schema ${CMAKE_SOURCE_DIR}/scripts/otel/schema.py)
@@ -326,10 +334,7 @@ function(sdb_server_codegen)
         DEPENDS ${iceberg_api} ${iceberg_generator}
     )
 
-    target_sources(
-        sereneserver
-        PRIVATE ${generated}/parser/expression_util.gen.cpp ${iceberg_sources}
-    )
+    target_sources(sereneserver PRIVATE ${iceberg_sources})
     sdb_unity_sources(
         sereneserver
         serialization

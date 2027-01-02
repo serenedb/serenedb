@@ -68,7 +68,6 @@ PhysicalHashJoin::PhysicalHashJoin(
   : PhysicalComparisonJoin(physical_plan, op, PhysicalOperatorType::HASH_JOIN,
                            std::move(conds), join_type, estimated_cardinality),
     mark_types(std::move(mark_types)) {
-  D_ASSERT(join_type != JoinType::MARK || !predicate);
   filter_pushdown = std::move(pushdown_info_p);
 
   children.push_back(left);
@@ -748,7 +747,8 @@ std::unique_ptr<JoinHashTable> PhysicalHashJoin::InitializeHashTable(
     residual_info ? residual_info->Copy() : nullptr,
     predicate ? predicate.get() : nullptr, lhs_output_in_probe);
 
-  if (!mark_types.empty() && join_type == JoinType::MARK) {
+  // With a predicate the mark is either true or false
+  if (!mark_types.empty() && !predicate && join_type == JoinType::MARK) {
     // correlated MARK join
     if (mark_types.size() + 1 == conditions.size()) {
       // the correlated MARK join has one more condition than the amount of
@@ -1112,7 +1112,7 @@ class HashJoinTableInitEvent : public BasePipelineEvent {
  public:
   std::vector<std::shared_ptr<Task>> GetTasks() {
     auto& ht = *sink.hash_table;
-    const auto entry_count = ht.capacity;
+    const auto entry_count = ht.LookupEntryCount();
     auto& context = pipeline->GetClientContext();
     std::vector<std::shared_ptr<Task>> finalize_tasks;
     auto num_threads = NumericCast<idx_t>(sink.num_threads);
@@ -1143,7 +1143,8 @@ class HashJoinTableInitEvent : public BasePipelineEvent {
   }
 
   void ExecuteDirectly() {
-    sink.hash_table->InitializePointerTable(0, sink.hash_table->capacity);
+    sink.hash_table->InitializePointerTable(
+      0, sink.hash_table->LookupEntryCount());
   }
 
   void Schedule() override { SetTasks(GetTasks()); }
@@ -2112,7 +2113,7 @@ void HashJoinGlobalSourceState::PrepareBuild(HashJoinGlobalSinkState& sink) {
   }
 
   ht.AllocatePointerTable();
-  ht.InitializePointerTable(0, ht.capacity);
+  ht.InitializePointerTable(0, ht.LookupEntryCount());
 
   global_stage = HashJoinSourceStage::BUILD;
 }

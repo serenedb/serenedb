@@ -80,13 +80,13 @@ FROM range(100) t(i);
 statement ok
 INSERT INTO struct_probe VALUES (100, NULL), (101, {'a': NULL, 'b': NULL, 'nested': NULL});
 
-# Nested paths and integral casts must refer to the original struct column.
+# The filter of a join reads the nested field alone, under its integral cast.
 query
 EXPLAIN ANALYZE
 SELECT p.* FROM struct_probe p JOIN (VALUES (10::INTEGER), (20::INTEGER)) q(x)
 ON p.s.nested.x::INTEGER = q.x;
 ----
-analyzed_plan	<REGEX>:(?s).*Column Filter.*Field: s.*Check:.*struct_extract.*
+analyzed_plan	<REGEX>:(?s).*Column Filter.*Field: s[.]nested[.]x .*Check:.*s[.]nested[.]x AS INTEGER.*
 
 query rowsort
 SELECT p.id, p.s IS NULL, p.s.a, p.s.b
@@ -102,7 +102,7 @@ EXPLAIN ANALYZE
 SELECT p.* FROM struct_probe p JOIN (VALUES (10::BIGINT, -10::BIGINT), (20::BIGINT, -10::BIGINT)) q(a, b)
 ON p.s.a = q.a AND p.s.b = q.b;
 ----
-analyzed_plan	<REGEX>:(?s).*Column Filter.*Field: s.*Check:.*struct_extract.*
+analyzed_plan	<REGEX>:(?s).*Column Filter.*Field: s[.]a .*Field: s[.]b .*Check:.*s[.]a .*
 
 query rowsort
 SELECT p.id, p.s.a, p.s.b
@@ -135,7 +135,7 @@ EXPLAIN ANALYZE
 SELECT p.* FROM struct_probe p JOIN (VALUES (10::BIGINT), (NULL::BIGINT)) q(x)
 ON p.s.a IS NOT DISTINCT FROM q.x;
 ----
-analyzed_plan	<REGEX>:(?s).*Column Filter.*Field: s.*Check:.*struct_extract.*
+analyzed_plan	<REGEX>:(?s).*Column Filter.*Field: s[.]a .*Check:.*s[.]a .*
 
 query rowsort
 SELECT p.id, p.s IS NULL FROM struct_probe p JOIN (VALUES (10::BIGINT), (NULL::BIGINT)) q(x)
@@ -180,7 +180,7 @@ EXPLAIN ANALYZE
 SELECT p.* FROM string_struct_probe p JOIN (VALUES ('010'), ('020')) q(name)
 ON p.s.name = q.name;
 ----
-analyzed_plan	<REGEX>:(?s).*Column Filter.*Field: s.*Check:.*struct_extract.*
+analyzed_plan	<REGEX>:(?s).*Column Filter.*Field: s[.]name .*Check:.*s[.]name .*
 
 query rowsort
 SELECT p.id, p.s IS NULL, p.s.name

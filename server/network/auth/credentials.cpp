@@ -139,8 +139,9 @@ bool VerifyCleartextAgainstScram(const irs::pg::ScramVerifier& verifier,
 
 bool IsMd5Verifier(std::string_view s) {
   return s.size() == 35 && s.starts_with("md5") &&
-         absl::c_all_of(s.substr(3),
-                        [](unsigned char c) { return absl::IsHexDigit(c); });
+         absl::c_all_of(s.substr(3), [](unsigned char c) {
+           return absl::ascii_isdigit(c) || ('a' <= c && c <= 'f');
+         });
 }
 
 bool VerifyCleartextAgainstMd5(std::string_view stored_md5,

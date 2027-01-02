@@ -1,0 +1,48 @@
+query
+SELECT U&'R!0069ki' UESCAPE '!' AS U&"h@0065ro" UESCAPE '@',
+       u&'P%0075dge' uescape '%' AS u&"h#006Fok" uescape '#',
+       $chat$Pudge $322$ denies $riki$chat$ AS replay;
+----
+hero	hook	replay
+Riki	Pudge	Pudge $322$ denies $riki
+
+statement error
+SELECT U&'Pudge' UESCAPE '!!';
+----
+<REGEX>:^db error: ERROR: (invalid Unicode escape character|syntax error) at or near "'!!'"\n$
+
+
+statement error
+SELECT U&'Pudge' UESCAPE '';
+----
+<REGEX>:^db error: ERROR: (invalid Unicode escape character|syntax error) at or near "''"\n$
+
+
+statement error
+SELECT U&'Pudge' UESCAPE 322;
+----
+<REGEX>:^db error: ERROR: (UESCAPE must be followed by a simple string literal|syntax error) at or near "322"\n$
+
+
+statement error
+SELECT U&'Pudge' UESCAPE '3';
+----
+db error: ERROR: invalid Unicode escape character at or near "'3'"
+
+
+statement error
+SELECT U&'Pudge' UESCAPE ' ';
+----
+db error: ERROR: invalid Unicode escape character at or near "' '"
+
+
+statement error
+SELECT U&'Pudge' UESCAPE '"';
+----
+db error: ERROR: invalid Unicode escape character at or near "'"'"
+
+
+statement error
+SELECT U&'Rubick!D83D!!' UESCAPE '!';
+----
+db error: ERROR: invalid Unicode surrogate pair<slt:ignore>

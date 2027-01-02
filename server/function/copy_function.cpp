@@ -51,6 +51,8 @@ std::vector<ReturnColumn> ReturnColumns(CopyFunctionReturnType return_type) {
          LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARIANT())},
       };
     }
+    case CopyFunctionReturnType::WRITTEN_FILES:
+      return {{"position", LogicalType::UBIGINT}};
   }
 }
 

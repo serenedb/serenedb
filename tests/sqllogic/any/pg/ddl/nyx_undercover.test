@@ -1,0 +1,47 @@
+control substitution on
+
+statement ok
+CREATE TABLE vendetta (hero text, prey text);
+
+statement count 2
+INSERT INTO vendetta VALUES ('Nyx', 'Drow'), ('Rubick', 'Zeus');
+
+statement ok
+CREATE TABLE sentries (spot text, seen text);
+
+statement count 3
+INSERT INTO sentries VALUES ('mid', 'Drow'), ('top', 'Drow'), ('bot', 'Nyx');
+
+statement ok
+CREATE VIEW spotted AS
+SELECT hero,
+       (SELECT count(*) FROM sentries AS scout WHERE seen = prey) AS targets,
+       (SELECT count(*) FROM sentries AS scout WHERE seen = hero) AS hunters
+FROM vendetta AS scout;
+
+statement ok
+ALTER TABLE vendetta RENAME COLUMN prey TO spot;
+
+statement ok
+ALTER TABLE sentries ADD COLUMN hero text DEFAULT 'Drow';
+
+let replay
+SELECT pg_get_viewdef('spotted'::regclass);
+
+statement ok
+CREATE VIEW true_sight AS ${replay}
+
+query
+SELECT s.hero, s.targets, s.hunters, r.targets AS replay_targets, r.hunters AS replay_hunters
+FROM spotted s JOIN true_sight r USING (hero)
+ORDER BY s.hero;
+----
+hero	targets	hunters	replay_targets	replay_hunters
+Nyx	2	1	2	1
+Rubick	0	0	0	0
+
+statement ok
+DROP VIEW true_sight, spotted;
+
+statement ok
+DROP TABLE sentries, vendetta;

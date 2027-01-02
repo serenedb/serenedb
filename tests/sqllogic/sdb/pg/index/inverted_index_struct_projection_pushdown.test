@@ -55,7 +55,7 @@ query
 EXPLAIN (FORMAT compact) SELECT pk, payload.score + 1 FROM sp_t_idx WHERE t @@ ts_phrase('first');
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: pk, (payload + 1)
+PROJECTION (est=1) Projections: pk, (payload.score + 1)
   IRESEARCH_SCAN (est=1) Index: sp_t_idx; Lookup: search; Projections: pk, payload.score
     Index Filter:
       Term {Field: t(string); Value: first}

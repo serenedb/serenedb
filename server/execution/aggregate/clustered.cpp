@@ -16,6 +16,7 @@
 #include <array>
 #include <cstring>
 #include <limits>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/compiler.hpp"
@@ -124,6 +125,7 @@ bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
                                  sel_t* arena, uint64_t* slots,
                                  GroupRun* runs) {
   group_runs = runs;
+  consecutive = false;
 
   constexpr sel_t HALF_VEC = STANDARD_VECTOR_SIZE / 2;
   constexpr idx_t MAX_HOT_PER_CURSOR = MAX_HOTKEYS / 2;
@@ -310,10 +312,9 @@ bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
 void ClusteredAggr::SetSingleRun(data_ptr_t state_ptr, idx_t count) {
   D_ASSERT(group_runs == &single_run);
   n_group_runs = 1;
-  group_runs[0].state = state_ptr;
-  group_runs[0].sel = nullptr;
-  group_runs[0].gid = 0;
-  group_runs[0].count = count;
+  single_run.state = state_ptr;
+  single_run.begin = 0;
+  single_run.count = count;
   cached_dict_sel = nullptr;
 }
 
@@ -323,27 +324,16 @@ void ClusteredAggr::AdvanceStates(idx_t payload_size) {
   }
 }
 
-static constexpr auto kEachRow = [] {
-  std::array<sel_t, STANDARD_VECTOR_SIZE> rows;
-  absl::c_iota(rows, sel_t(0));
-  return rows;
-}();
-
-const sel_t* ClusteredAggr::ClusterIter(const Vector& input) const {
-  if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+const sel_t* ClusteredAggr::SelectedRows(
+  const UnifiedVectorFormat& format) const {
+  if (!format.sel->IsSet()) {
     return nullptr;
   }
-  auto& child = DictionaryVector::Child(input);
-  if (child.GetVectorType() != VectorType::FLAT_VECTOR) {
-    return nullptr;
-  }
-  const sel_t* dict_data = DictionaryVector::SelVector(input).data();
-  if (!dict_data) {
-    return nullptr;
-  }
-  auto run_range = runs();
-  if (run_range.size() != 0 &&
-      (!run_range[0].sel || run_range[0].sel == kEachRow.data())) {
+  const auto* const dict_data = format.sel->data();
+  idx_t covered = 0;
+  if (consecutive && absl::c_all_of(runs(), [&](const GroupRun& run) {
+        return run.begin == std::exchange(covered, covered + run.count);
+      })) {
     return dict_data;
   }
   D_ASSERT(state);
@@ -356,13 +346,12 @@ const sel_t* ClusteredAggr::ClusterIter(const Vector& input) const {
   }
   auto composed_sel_data = state->composed_sel_data.get();
   idx_t pos = 0;
-  for (auto& run : run_range) {
-    for (idx_t k = 0; k < run.count; k++) {
-      auto idx = run.sel ? run.sel[k] : k;
-      composed_sel_data[pos + k] = dict_data[idx];
+  VisitRuns([&](data_ptr_t, const auto& rows) {
+    for (idx_t k = 0; k < rows.count; k++) {
+      composed_sel_data[pos + k] = dict_data[rows[k]];
     }
-    pos += run.count;
-  }
+    pos += rows.count;
+  });
   cached_dict_sel = dict_data;
   return composed_sel_data;
 }
@@ -410,41 +399,79 @@ void ClusteredAggrState::BuildRuns(ClusteredAggr& clustered,
                                    const sel_t starts[], const idx_t runs,
                                    const data_ptr_t groups[],
                                    const idx_t state_offset) {
+  auto* IRS_RESTRICT const built = AttachRuns(clustered);
+  for (idx_t run = 0; run < runs; run++) {
+    const idx_t begin = starts[run];
+    const idx_t end = starts[run + 1];
+    built[run].state = groups[run] + state_offset;
+    built[run].begin = begin;
+    built[run].count = end - begin;
+    built[run].gid = run;
+  }
+  clustered.n_group_runs = runs;
+}
+
+template<typename ID>
+bool ClusteredAggrState::TryBuildCounts(ClusteredAggr& clustered,
+                                        std::span<const ID> ids,
+                                        const idx_t most_ids) {
+  if (!only_counts_rows || most_ids > MOST_COUNTED_IDS ||
+      ids.size() < most_ids * ROWS_PER_COUNTED_ID) {
+    return false;
+  }
+  static constexpr idx_t LANES = 4;
+  static_assert(STANDARD_VECTOR_SIZE <= std::numeric_limits<uint16_t>::max());
+  std::array<std::array<uint16_t, MOST_COUNTED_IDS>, LANES> counts{};
+#pragma clang loop unroll_count(LANES)
+  for (idx_t row = 0; row < ids.size(); row++) {
+    counts[row % LANES][ids[row]]++;
+  }
+  auto* const built = AttachRuns(clustered);
+  idx_t runs = 0;
+  for (idx_t id = 0; id < most_ids; id++) {
+    idx_t rows = 0;
+    for (const auto& lane : counts) {
+      rows += lane[id];
+    }
+    built[runs] = {.state = nullptr, .begin = 0, .count = rows, .gid = id};
+    runs += rows != 0;
+  }
+  clustered.n_group_runs = runs;
+  return true;
+}
+
+template bool ClusteredAggrState::TryBuildCounts(ClusteredAggr&,
+                                                 std::span<const uint64_t>,
+                                                 idx_t);
+template bool ClusteredAggrState::TryBuildCounts(ClusteredAggr&,
+                                                 std::span<const sel_t>, idx_t);
+
+ClusteredAggr::GroupRun* ClusteredAggrState::AttachRuns(
+  ClusteredAggr& clustered) {
   if (!group_runs) {
     group_runs = std::make_unique_for_overwrite<ClusteredAggr::GroupRun[]>(
       ClusteredAggr::MAX_RUNS);
   }
-  for (idx_t run = 0; run < runs; run++) {
-    group_runs[run] = {groups[run] + state_offset,
-                       kEachRow.data() + starts[run], run,
-                       idx_t(starts[run + 1] - starts[run])};
-  }
+  clustered.consecutive = true;
   clustered.group_runs = group_runs.get();
-  clustered.n_group_runs = runs;
   clustered.state = this;
+  return clustered.group_runs;
 }
 
 optional_ptr<const DictProps> ClusteredAggrState::GetDictProps(
   const Vector& input) const {
-  if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+  const auto dictionary = DictionaryVector::View(input);
+  if (!dictionary.IsReusable()) {
     return nullptr;
   }
-  const auto& dict_id = DictionaryVector::DictionaryId(input);
-  if (dict_id.empty()) {
-    return nullptr;
-  }
-  const auto [it, is_new] = dict_props.try_emplace(dict_id);
+  const auto [it, is_new] = dict_props.try_emplace(dictionary.id);
   auto& slot = it->second;
   if (!is_new) {
     return &slot;
   }
 
-  const auto dict_size_opt = DictionaryVector::DictionarySize(input);
-  if (!dict_size_opt.IsValid()) {
-    return &slot;
-  }
-  const idx_t dict_size = dict_size_opt.GetIndex();
-  auto& child = DictionaryVector::Child(input);
+  const auto dict_size = dictionary.size;
+  const auto& child = *dictionary.values;
   if (child.GetVectorType() != VectorType::FLAT_VECTOR) {
     return &slot;
   }

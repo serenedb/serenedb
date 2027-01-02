@@ -50,6 +50,7 @@
 #include "server/catalog/transaction.hpp"
 #include "server/execution/dml/table_rewrite.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/tableref/base_table.hpp"
@@ -359,6 +360,98 @@ std::unique_ptr<Expression> BindCheck(Binder& binder, const Object& table,
                               RowBinder::kCheck);
 }
 
+bool TakesTypeOfColumn(const ParsedExpression& value) {
+  return value.GetExpressionClass() == ExpressionClass::CONSTANT &&
+         downCast<ConstantExpression>(value).GetLiteral().kind ==
+           LiteralKind::STRING;
+}
+
+using RenewedOids = irs::containers::FlatHashMap<Oid, Oid>;
+
+void RenewParts(sdb::catalog::Header& header, const RenewedOids& renewed) {
+  for (auto& part : header.parts) {
+    if (const auto it = renewed.find(part.oid); it != renewed.end()) {
+      part.oid = it->second;
+    }
+  }
+  absl::c_sort(header.parts, sdb::catalog::PartLess{});
+}
+
+void VerifyKeys(ClientContext& context, const Object& after,
+                std::span<const Oid> wanted) {
+  const auto oid = after.header.oid;
+  auto& writes = sdb::ConnectionContext::Get(context).Transaction().Writes();
+  for (const auto& spec : sdb::search::KeysOf(
+         sdb::ConnectionContext::Get(context).View().VersionOf(oid),
+         after.As<TableDefinition>(), oid)) {
+    if (!spec.validated || !absl::c_linear_search(wanted, spec.oid)) {
+      continue;
+    }
+    if (spec.kind == sdb::search::KeyKind::Unique) {
+      writes.VerifyUniqueKey(context, after, spec);
+    } else {
+      writes.VerifyReferences(context, after, spec);
+    }
+  }
+}
+
+template<typename Detached>
+std::optional<Child> Detach(Change& change, Oid oid, Detached&& is_detached) {
+  const auto& table = change.Get(oid);
+  auto definition =
+    std::make_shared<TableDefinition>(table.As<TableDefinition>());
+  Child child{.table = oid};
+  std::erase_if(definition->constraints, [&](const Constraint& constraint) {
+    const bool detached = is_detached(constraint);
+    if (detached) {
+      child.references.push_back(constraint);
+    }
+    return detached;
+  });
+  if (child.references.empty()) {
+    return std::nullopt;
+  }
+  change.Put(table, std::move(definition));
+  return child;
+}
+
+void Attach(ClientContext& context, const RunScope* scope,
+            std::span<const Child> children, RenewedOids& renewed) {
+  for (const auto& [oid, references] : children) {
+    Change change{context, scope};
+    const auto& before = change.Get(oid);
+    Object after{before.header, nullptr, before.running};
+    auto definition =
+      std::make_shared<TableDefinition>(before.As<TableDefinition>());
+    std::vector<Oid> attached;
+    for (auto reference : references) {
+      const auto old = std::exchange(
+        reference.oid, change.NewOid(sdb::catalog::IsSession(oid)));
+      renewed.emplace(old, reference.oid);
+      if (const auto it = renewed.find(reference.referenced_key);
+          it != renewed.end()) {
+        reference.referenced_key = it->second;
+      }
+      attached.push_back(reference.oid);
+      definition->constraints.push_back(std::move(reference));
+    }
+    after.definition = definition;
+    RenewParts(after.header, renewed);
+    const auto& view = change.View();
+    for (const auto& constraint : definition->constraints) {
+      if (absl::c_linear_search(attached, constraint.oid)) {
+        CheckReferencedTypes(
+          view, after, constraint,
+          view.Get(constraint.referenced_table).As<TableDefinition>());
+      }
+    }
+    sdb::connector::RewriteTable(context, before, {.table = definition});
+    VerifyKeys(context, after, attached);
+    change.Put(std::move(after));
+    std::move(change).Apply();
+  }
+}
+
 class TableAlteration final {
  public:
   TableAlteration(Binder& binder, Change& draft, const Object& before)
@@ -379,6 +472,29 @@ class TableAlteration final {
         AddConstraints();
       }
     }
+    Finish();
+  }
+
+  void Retype(const LogicalType& changed) {
+    for (const auto& before : _before.As<TableDefinition>().columns) {
+      if (!sdb::catalog::HoldsType(before.type, changed.Oid())) {
+        continue;
+      }
+      const Identifier name{before.name};
+      auto& column = ColumnToChange(name);
+      auto type = sdb::catalog::Retyped(before.type, changed);
+      if (column.content == Column::Content::Virtual) {
+        column.type = std::move(type);
+        continue;
+      }
+      RequireNotSorted(column);
+      Convert(column, std::move(type),
+              std::make_unique<ColumnRefExpression>(name));
+    }
+    Finish();
+  }
+
+  void Finish() {
     _table.NameConstraints();
     if (_table.session_object && !sdb::catalog::IsSession(_before.header.oid)) {
       ThrowUsesTemporary(_binder, *_table.session_object,
@@ -386,6 +502,8 @@ class TableAlteration final {
     }
     Change{_context, _binder.GetRunScope().get()}.Put(After());
   }
+
+  const RenewedOids& Renewed() const { return _renewed; }
 
   Object After() const {
     return {_table.Table().header, _table.Table().definition, _before.running};
@@ -425,13 +543,13 @@ class TableAlteration final {
     ConvertIndexes();
     const auto children = DetachChildren(scope);
     auto after = After();
-    RenewParts(after.header);
+    RenewParts(after.header, _renewed);
     const bool claimed = Rewrite(after);
     Verify(after, claimed);
     Change change{_context, scope};
     const auto& now = change.Get(oid);
     auto header = now.header;
-    RenewParts(header);
+    RenewParts(header, _renewed);
     change.PutNamed({std::move(header), after.definition, now.running});
     for (auto& index : _indexes) {
       change.Put(change.Get(index.header.oid), std::move(index.definition));
@@ -446,7 +564,7 @@ class TableAlteration final {
       change.Notice(notice);
     }
     std::move(change).Apply();
-    AttachChildren(scope, children);
+    Attach(_context, scope, children, _renewed);
   }
 
  private:
@@ -500,6 +618,11 @@ class TableAlteration final {
                      "\" is used by generated column \"", other.name, "\"."));
       }
     }
+    RequireNotSorted(column);
+    return column;
+  }
+
+  void RequireNotSorted(const Column& column) {
     for (const auto& key : Definition().sort) {
       if (sdb::catalog::Reads(*key.expression, column.oid)) {
         THROW_SQL_ERROR(
@@ -509,7 +632,6 @@ class TableAlteration final {
                   _before.header.name, "\""));
       }
     }
-    return column;
   }
 
   void Convert(Column& column, LogicalType type,
@@ -623,6 +745,11 @@ class TableAlteration final {
     }
     if (set.type) {
       RequireCast(column, type, set.expression.get());
+    }
+    if (column.value && column.type.id() != LogicalTypeId::VARCHAR &&
+        TakesTypeOfColumn(*column.value)) {
+      _table.SetValue(column,
+                      CastExpression{column.type, column.value->Copy()});
     }
     if (column.identity != Column::Identity::None) {
       sdb::catalog::RequireIdentityType(type);
@@ -905,15 +1032,6 @@ class TableAlteration final {
     }
   }
 
-  void RenewParts(sdb::catalog::Header& header) const {
-    for (auto& part : header.parts) {
-      if (const auto it = _renewed.find(part.oid); it != _renewed.end()) {
-        part.oid = it->second;
-      }
-    }
-    absl::c_sort(header.parts, sdb::catalog::PartLess{});
-  }
-
   void ConvertIndexes() {
     if (_conversions.empty()) {
       return;
@@ -961,53 +1079,14 @@ class TableAlteration final {
             (!children.empty() && children.back().table == key.object)) {
           return;
         }
-        const auto& table = change.Get(key.object);
-        auto definition =
-          std::make_shared<TableDefinition>(table.As<TableDefinition>());
-        Child child{.table = key.object};
-        std::erase_if(
-          definition->constraints, [&](const Constraint& constraint) {
-            const bool detached = _renewed.contains(constraint.referenced_key);
-            if (detached) {
-              child.references.push_back(constraint);
-            }
-            return detached;
-          });
-        if (!child.references.empty()) {
-          change.Put(table, std::move(definition));
-          children.push_back(std::move(child));
+        if (auto child = Detach(change, key.object, [&](const auto& each) {
+              return _renewed.contains(each.referenced_key);
+            })) {
+          children.push_back(*std::move(child));
         }
       });
     std::move(change).Apply();
     return children;
-  }
-
-  void AttachChildren(const RunScope* scope, std::span<const Child> children) {
-    for (const auto& [oid, references] : children) {
-      Change change{_context, scope};
-      const auto& before = change.Get(oid);
-      Object after{before.header, nullptr, before.running};
-      auto definition =
-        std::make_shared<TableDefinition>(before.As<TableDefinition>());
-      std::vector<Oid> attached;
-      for (auto reference : references) {
-        Renew(reference);
-        reference.referenced_key = _renewed.at(reference.referenced_key);
-        attached.push_back(reference.oid);
-        definition->constraints.push_back(std::move(reference));
-      }
-      after.definition = definition;
-      RenewParts(after.header);
-      for (const auto& constraint : definition->constraints) {
-        if (absl::c_linear_search(attached, constraint.oid)) {
-          CheckReferencedTypes(change.View(), after, constraint, Definition());
-        }
-      }
-      sdb::connector::RewriteTable(_context, before, {.table = definition});
-      VerifyKeys(after, attached);
-      change.Put(std::move(after));
-      std::move(change).Apply();
-    }
   }
 
   std::unique_ptr<Expression> ValueOfRows(const Column& column,
@@ -1074,37 +1153,18 @@ class TableAlteration final {
     return true;
   }
 
-  void VerifyKeys(const Object& after, std::span<const Oid> wanted) {
-    const auto oid = after.header.oid;
-    auto& writes = sdb::ConnectionContext::Get(_context).Transaction().Writes();
-    for (const auto& spec : sdb::search::KeysOf(
-           sdb::ConnectionContext::Get(_context).View().VersionOf(oid),
-           after.As<TableDefinition>(), oid)) {
-      if (!absl::c_linear_search(wanted, spec.oid)) {
-        continue;
-      }
-      if (spec.kind == sdb::search::KeyKind::Unique) {
-        writes.VerifyUniqueKey(_context, after, spec);
-      } else {
-        writes.VerifyReferences(_context, after, spec);
-      }
-    }
-  }
-
   void Verify(const Object& after, bool claimed) {
     auto& transaction = sdb::ConnectionContext::Get(_context).Transaction();
     std::vector<Oid> keys;
     for (const auto& constraint : Definition().constraints) {
       if (!IsOld(constraint.oid)
-            ? constraint.IsKey() ||
-                (constraint.type == Constraint::Type::Foreign &&
-                 constraint.validated)
+            ? constraint.IsKey() || constraint.type == Constraint::Type::Foreign
             : constraint.type == Constraint::Type::Foreign &&
                 absl::c_linear_search(_validated, constraint.oid)) {
         keys.push_back(constraint.oid);
       }
     }
-    VerifyKeys(after, keys);
+    VerifyKeys(_context, after, keys);
     for (const auto& index : _indexes) {
       if (index.As<IndexDefinition>().form->unique) {
         transaction.Writes().VerifyUniqueKey(
@@ -1138,7 +1198,7 @@ class TableAlteration final {
   std::vector<Oid> _never_null;
   std::vector<Oid> _validated;
   std::vector<const ParsedConstraint*> _constraints;
-  irs::containers::FlatHashMap<Oid, Oid> _renewed;
+  RenewedOids _renewed;
   std::vector<Object> _indexes;
   irs::containers::FlatHashMap<Oid, std::shared_ptr<const TriggerDefinition>>
     _triggers;
@@ -1382,6 +1442,37 @@ void BindTypes(Binder& binder, AlterTableInfo& info) {
 }
 
 }  // namespace
+
+void ConvertRowsOfType(ClientContext& context, const RunScope* scope,
+                       std::span<const Oid> tables, Oid type) {
+  std::vector<Child> children;
+  {
+    Change change{context, scope};
+    for (const auto table : tables) {
+      const auto& definition = change.Get(table).As<TableDefinition>();
+      if (auto child = Detach(change, table, [&](const Constraint& each) {
+            return each.type == Constraint::Type::Foreign &&
+                   absl::c_any_of(each.columns, [&](Oid column) {
+                     return sdb::catalog::HoldsType(
+                       ColumnOf(definition, column)->type, type);
+                   });
+          })) {
+        children.push_back(*std::move(child));
+      }
+    }
+    std::move(change).Apply();
+  }
+  RenewedOids renewed;
+  for (const auto table : tables) {
+    const auto binder = BinderToRun(context, scope);
+    Change draft{context, scope};
+    TableAlteration alteration{*binder, draft, draft.Get(table)};
+    alteration.Retype(TypeOf(draft.Get(type)));
+    alteration.Apply(scope);
+    renewed.insert(alteration.Renewed().begin(), alteration.Renewed().end());
+  }
+  Attach(context, scope, children, renewed);
+}
 
 BoundStatement BindAlterTable(Binder& binder, AlterTableInfo& info) {
   auto found = FindTarget(binder, info.target, AclMode::Own);

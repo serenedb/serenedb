@@ -1,0 +1,25 @@
+statement ok
+CREATE SEQUENCE last_hit_order;
+
+query
+SELECT hero, count(*) AS swings, sum(bounty) AS gold
+FROM (VALUES ('Drow Ranger', 30), ('Drow Ranger', NULL), ('Drow Ranger', 45),
+             ('Pudge', NULL), ('Pudge', 90), ('Riki', 35), ('Riki', 25),
+             ('Lina', 40), ('Lina', 30), ('Treant Protector', NULL)) AS creeps(hero, bounty)
+GROUP BY hero
+HAVING count(bounty ORDER BY nextval('last_hit_order')) >= 2
+   AND sum(bounty ORDER BY nextval('last_hit_order') DESC) > 60
+ORDER BY hero;
+----
+hero	swings	gold
+Drow Ranger	3	75
+Lina	2	70
+
+query
+SELECT currval('last_hit_order') AS calls;
+----
+calls
+20
+
+statement ok
+DROP SEQUENCE last_hit_order;

@@ -533,16 +533,16 @@ void PhysicalCTE::BuildPipelines(Pipeline& current,
   // If the CTE body has side effects, all MetaPipelines created while building
   // children[1] (the query side) must run after the CTE completes.
   // We follow the same pattern as PhysicalJoin::BuildJoinPipelines: capture the
-  // side-effecting pipelines and the current last child before building
+  // side-effecting pipelines and the number of children before building
   // children[1], then call AddRecursiveDependencies with
   // RecursiveDependencyMode::FORCE so ordering is always enforced (not just
   // when pipelines exceed the thread count, as is the case for join build
   // dependencies).
   std::vector<std::shared_ptr<Pipeline>> side_effect_pipelines;
-  optional_ptr<MetaPipeline> last_child_ptr;
+  optional_idx first_child;
   if (cte_body_has_side_effects) {
     child_meta_pipeline.GetPipelines(side_effect_pipelines, false);
-    last_child_ptr = meta_pipeline.GetLastChild();
+    first_child = meta_pipeline.ChildCount();
   }
 
   children[1].get().BuildPipelines(current, meta_pipeline);
@@ -560,14 +560,15 @@ void PhysicalCTE::BuildPipelines(Pipeline& current,
     current.AddDependency(cte_pipeline);
     dependency_added = true;
   }
-  if (exchange && last_child_ptr && !current.HasDataflowDependencies()) {
+  if (exchange && first_child.IsValid() && !current.HasDataflowDependencies()) {
     for (auto& side_effect_pipeline : side_effect_pipelines) {
       current.AddDependency(side_effect_pipeline);
     }
   }
-  if (last_child_ptr) {
+  if (first_child.IsValid()) {
     meta_pipeline.AddRecursiveDependencies(
-      side_effect_pipelines, *last_child_ptr, RecursiveDependencyMode::FORCE,
+      side_effect_pipelines, first_child.GetIndex(),
+      RecursiveDependencyMode::FORCE,
       exchange ? DataflowDependencyMode::SKIP_CONFLICTING
                : DataflowDependencyMode::INCLUDE);
   }

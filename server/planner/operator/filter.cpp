@@ -82,4 +82,14 @@ std::unique_ptr<LogicalOperator> LogicalFilter::SelectColumns(
   return filter;
 }
 
+void LogicalFilter::AddCondition(std::unique_ptr<LogicalOperator>& op,
+                                 std::unique_ptr<Expression> condition) {
+  if (op->type != LogicalOperatorType::LOGICAL_FILTER) {
+    auto filter = std::make_unique<LogicalFilter>();
+    filter->children.push_back(std::move(op));
+    op = std::move(filter);
+  }
+  op->expressions.push_back(std::move(condition));
+}
+
 }  // namespace duckdb

@@ -6,6 +6,9 @@ control substitution on
 # description: Test variant_type with shredded VARIANT values
 
 statement ok
+SET variant_minimum_shredding_size = 0;
+
+statement ok
 CREATE TABLE variants(id INTEGER, v VARIANT);
 
 statement ok
@@ -22,10 +25,13 @@ INSERT INTO variants VALUES
 	(5, NULL::VARIANT);
 
 statement ok
+VACUUM (FLUSH_TABLE) variants;
+
+statement ok
 CHECKPOINT;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -33,11 +39,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-# serened's table scan returns a VARIANT as a flat vector, shredded or not
 query
 SELECT DISTINCT vector_type(v) FROM variants;
 ----
-FLAT_VECTOR
+SHREDDED_VECTOR
 
 # Try to resolve key in shredded schema
 query
@@ -72,6 +77,9 @@ NULL
 # --- Fully consistent primitive VARIANT ---
 
 statement ok
+SET variant_minimum_shredding_size = 0;
+
+statement ok
 CREATE TABLE fully_shredded(id INTEGER, v VARIANT);
 
 statement ok
@@ -81,10 +89,13 @@ INSERT INTO fully_shredded VALUES
 	(3, NULL::VARIANT);
 
 statement ok
+VACUUM (FLUSH_TABLE) fully_shredded;
+
+statement ok
 CHECKPOINT;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -92,11 +103,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-# as above
 query
 SELECT DISTINCT vector_type(v) FROM fully_shredded;
 ----
-FLAT_VECTOR
+SHREDDED_VECTOR
 
 query
 SELECT variant_type(v) FROM fully_shredded ORDER BY id;
@@ -108,6 +118,9 @@ NULL
 # --- Fully consistent object VARIANT ---
 
 statement ok
+SET variant_minimum_shredding_size = 0;
+
+statement ok
 CREATE TABLE fully_shredded_objects(id INTEGER, v VARIANT);
 
 statement ok
@@ -117,10 +130,13 @@ INSERT INTO fully_shredded_objects VALUES
 	(3, NULL::VARIANT);
 
 statement ok
+VACUUM (FLUSH_TABLE) fully_shredded_objects;
+
+statement ok
 CHECKPOINT;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -128,11 +144,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-# as above
 query
 SELECT DISTINCT vector_type(v) FROM fully_shredded_objects;
 ----
-FLAT_VECTOR
+SHREDDED_VECTOR
 
 query
 SELECT variant_type(v), variant_type(v, 'b')

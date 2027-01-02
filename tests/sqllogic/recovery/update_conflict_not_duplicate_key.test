@@ -1,5 +1,5 @@
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -11,7 +11,7 @@ INSERT INTO ucd VALUES (1, 0), (2, 0);
 
 
 statement ok
-SET sdb_faults = 'search_update_before_key_check';
+SET GLOBAL sdb_faults = 'search_update_before_key_check';
 
 
 connection late
@@ -28,7 +28,7 @@ db error: ERROR: could not serialize access due to concurrent update
 
 connection first
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_update_before_key_check:parked';
+SET GLOBAL sdb_faults = '-search_update_before_key_check:parked';
 
 
 connection first
@@ -38,7 +38,7 @@ UPDATE ucd SET v = v + 10 WHERE id = 1;
 
 connection first
 statement ok
-SET sdb_faults = 'search_update_before_key_check:release';
+SET GLOBAL sdb_faults = 'search_update_before_key_check:release';
 
 
 wait

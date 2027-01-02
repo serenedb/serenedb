@@ -1,0 +1,28 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+COPY (
+    SELECT i // 4 AS squad, i % 4 AS share, 80 AS reward
+    FROM range(262144) AS hunters(i) ORDER BY i
+) TO '${__TEST_DIR__}/guild.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 8192);
+
+query
+WITH contracts AS (
+    SELECT squad, reward + share AS gold
+    FROM read_parquet('${__TEST_DIR__}/guild.parquet')
+), paid AS (
+    SELECT squad, sum(gold) AS purse, min(gold) AS first_cut, max(gold) AS last_cut
+    FROM contracts GROUP BY squad LIMIT 17 OFFSET 2
+)
+SELECT count(DISTINCT squad) AS squads, min(purse) AS cheapest, max(purse) AS richest,
+       sum(last_cut - first_cut) AS difference
+FROM paid;
+----
+squads	cheapest	richest	difference
+17	326	326	51
+
+statement ok
+RESET threads;

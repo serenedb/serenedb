@@ -1,0 +1,40 @@
+statement ok
+CREATE TABLE respawns (hero text, delay interval);
+
+statement count 4
+INSERT INTO respawns VALUES ('Axe', '40 seconds'), ('Pudge', '1 minute'),
+                            ('Riki', NULL), ('Zeus', '80 seconds');
+
+query
+SELECT hero,
+       delay <> ALL (ARRAY[INTERVAL '20 seconds', INTERVAL '30 seconds', INTERVAL '60 seconds',
+                           INTERVAL '70 seconds', INTERVAL '1 minute']) AS safe,
+       delay <> ALL (ARRAY[INTERVAL '20 seconds', INTERVAL '30 seconds', INTERVAL '60 seconds',
+                           INTERVAL '70 seconds', NULL]) AS safe_with_missing_cast,
+       (delay <> ALL (ARRAY[INTERVAL '1 minute'])) IN (true, NULL) AS confirmed
+FROM respawns ORDER BY hero;
+----
+hero	safe	safe_with_missing_cast	confirmed
+Axe	t	NULL	t
+Pudge	f	f	NULL
+Riki	NULL	NULL	NULL
+Zeus	t	NULL	t
+
+query
+SELECT r.hero, tp.destination
+FROM respawns r CROSS JOIN (
+    VALUES ('mid', INTERVAL '10 seconds'), ('pit', INTERVAL '20 seconds')
+) AS tp(destination, travel)
+WHERE r.delay + tp.travel <> ALL (
+    ARRAY[INTERVAL '30 seconds', INTERVAL '40 seconds', INTERVAL '1 minute',
+          INTERVAL '70 seconds', INTERVAL '90 seconds']
+)
+ORDER BY r.hero, tp.destination;
+----
+hero	destination
+Axe	mid
+Pudge	pit
+Zeus	pit
+
+statement ok
+DROP TABLE respawns;

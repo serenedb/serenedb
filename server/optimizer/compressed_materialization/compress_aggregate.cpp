@@ -102,10 +102,10 @@ void CompressedMaterialization::PullUpSortKeys(LogicalAggregate& aggregate) {
   }
   column_binding_set_t still_read;
   for (auto& group : aggregate.groups) {
-    GetReferencedBindings(*group, still_read);
+    CollectColumns(*group, still_read);
   }
   for (auto& expression : aggregate.expressions) {
-    GetReferencedBindings(*expression, still_read);
+    CollectColumns(*expression, still_read);
   }
   for (auto& [binding, sort_key] : sort_keys) {
     if (!still_read.contains(binding)) {
@@ -338,7 +338,7 @@ void CompressedMaterialization::CompressAggregate(
     const auto& group_expr = *groups[group_idx];
     if (group_expr.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
         keep(group_idx)) {
-      GetReferencedBindings(group_expr, referenced_bindings);
+      CollectColumns(group_expr, referenced_bindings);
     }
   }
 
@@ -355,11 +355,11 @@ void CompressedMaterialization::CompressAggregate(
     if (!column || colref_groups.contains(column->Binding()) ||
         !carried.emplace(column->Binding(), expr_idx).second) {
       for (const auto& child : aggr_expr.GetChildren()) {
-        GetReferencedBindings(*child, referenced_bindings);
+        CollectColumns(*child, referenced_bindings);
       }
     }
     if (aggr_expr.GetFilter()) {
-      GetReferencedBindings(*aggr_expr.GetFilter(), referenced_bindings);
+      CollectColumns(*aggr_expr.GetFilter(), referenced_bindings);
     }
     if (aggr_expr.GetOrderBys()) {
       const auto exported =
@@ -368,7 +368,7 @@ void CompressedMaterialization::CompressAggregate(
         const auto& order_expr = *order.expression;
         if (exported || order_expr.GetExpressionType() !=
                           ExpressionType::BOUND_COLUMN_REF) {
-          GetReferencedBindings(order_expr, referenced_bindings);
+          CollectColumns(order_expr, referenced_bindings);
         }
       }
     }
@@ -402,6 +402,10 @@ void CompressedMaterialization::CompressAggregate(
                                group_expr->GetReturnType());
     binding_info.materialization_type = compress_expr->materialization_type;
     binding_info.stats = stats->ToUnique();
+    const bool is_left_out = aggregate.LeavesOut(ProjectionIndex(group_idx));
+    if (is_left_out) {
+      binding_info.stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
+    }
     info.binding_map.emplace(bindings_out[group_idx], std::move(binding_info));
     if (group_expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
         !CompressIntoChildProjection(
@@ -410,8 +414,11 @@ void CompressedMaterialization::CompressAggregate(
       group_expr = std::move(compress_expr->expression);
     }
     group_stats[group_idx] = std::move(compress_expr->stats);
-    statistics_map[bindings_out[group_idx]] =
-      group_stats[group_idx]->ToUnique();
+    auto output_stats = group_stats[group_idx]->ToUnique();
+    if (is_left_out) {
+      output_stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
+    }
+    statistics_map[bindings_out[group_idx]] = std::move(output_stats);
   }
   for (auto& expression : aggregate.expressions) {
     auto& order_bys =

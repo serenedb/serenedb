@@ -1,0 +1,64 @@
+statement ok
+CREATE TABLE tusk_pickups (start_at INTEGER);
+
+statement ok
+INSERT INTO tusk_pickups VALUES (1);
+
+onlyif serenedb
+statement ok
+SET SESSION disabled_optimizers = 'expression_rewriter';
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL)
+WITH RECURSIVE snowball(tick) AS (
+    SELECT union_extract(union_value(pickup := start_at), 'pickup') FROM tusk_pickups
+    UNION ALL
+    SELECT tick + 1 FROM snowball WHERE tick < 3
+)
+SELECT tick FROM snowball ORDER BY tick;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+query
+WITH RECURSIVE snowball(tick) AS (
+    SELECT union_extract(union_value(pickup := start_at), 'pickup') FROM tusk_pickups
+    UNION ALL
+    SELECT tick + 1 FROM snowball WHERE tick < 3
+)
+SELECT tick FROM snowball ORDER BY tick;
+----
+tick
+1
+2
+3
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL)
+WITH RECURSIVE snowball(tick) AS (
+    SELECT start_at FROM tusk_pickups
+    UNION ALL
+    SELECT union_extract(union_value(pickup := tick + 1), 'pickup') FROM snowball WHERE tick < 3
+)
+SELECT tick FROM snowball ORDER BY tick;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+query
+WITH RECURSIVE snowball(tick) AS (
+    SELECT start_at FROM tusk_pickups
+    UNION ALL
+    SELECT union_extract(union_value(pickup := tick + 1), 'pickup') FROM snowball WHERE tick < 3
+)
+SELECT tick FROM snowball ORDER BY tick;
+----
+tick
+1
+2
+3
+
+statement ok
+DROP TABLE tusk_pickups;

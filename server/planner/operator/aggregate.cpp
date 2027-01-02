@@ -37,6 +37,12 @@ const Expression& LogicalAggregate::GetExpression(ColumnBinding binding) const {
     ERR_MSG("LogicalAggregate::GetExpression - incorrect table index"));
 }
 
+bool LogicalAggregate::LeavesOut(const ProjectionIndex group) const {
+  return absl::c_any_of(grouping_sets, [&](const GroupingSet& grouping_set) {
+    return !grouping_set.contains(group);
+  });
+}
+
 bool LogicalAggregate::IgnoresDuplicates() const {
   return absl::c_none_of(groups,
                          [](const std::unique_ptr<Expression>& group) {
@@ -61,6 +67,33 @@ bool LogicalAggregate::IgnoresDuplicates() const {
                      function.GetOrderDependent() ==
                        AggregateOrderDependent::NOT_ORDER_DEPENDENT);
            });
+}
+
+optional_ptr<const Expression> LogicalAggregate::BoundedInput(
+  const ColumnBinding output, const ExpressionType comparison) const {
+  if (output.table_index != aggregate_index || expressions.size() != 1 ||
+      grouping_sets.size() > 1) {
+    return nullptr;
+  }
+  std::string_view name;
+  switch (comparison) {
+    case ExpressionType::COMPARE_LESSTHAN:
+    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+      name = MinFun::Name;
+      break;
+    case ExpressionType::COMPARE_GREATERTHAN:
+    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+      name = MaxFun::Name;
+      break;
+    default:
+      return nullptr;
+  }
+  auto& value = downCast<BoundAggregateExpression>(*expressions[0]);
+  const auto& type = value.GetReturnType();
+  const auto matches = value.Function().GetName() == name &&
+                       value.GetChildren().size() == 1 && !value.GetFilter() &&
+                       !type.IsNested() && type.id() != LogicalTypeId::VARIANT;
+  return matches ? value.GetChildren()[0].get() : nullptr;
 }
 
 bool LogicalAggregate::KeepsAnyRow() const {

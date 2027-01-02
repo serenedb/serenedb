@@ -37,15 +37,13 @@ bool GroupedAggregateData::KeepsValues() const {
 
 bool GroupedAggregateData::CanLimitGroups(
   std::span<const std::unique_ptr<Expression>> groups,
-  std::span<const std::unique_ptr<Expression>> aggregates,
-  std::span<const GroupingSet> grouping_sets, bool has_grouping_functions) {
-  if (groups.empty() || grouping_sets.size() > 1 || has_grouping_functions ||
-      (!grouping_sets.empty() && grouping_sets[0].size() != groups.size())) {
+  std::span<const std::unique_ptr<Expression>> aggregates) {
+  if (groups.empty()) {
     return false;
   }
   for (auto& aggregate : aggregates) {
     auto& bound = downCast<BoundAggregateExpression>(*aggregate);
-    if (bound.IsDistinct() || bound.GetOrderBys()) {
+    if (bound.GetOrderBys()) {
       return false;
     }
   }
@@ -96,18 +94,18 @@ bool GroupedAggregateData::TopCutsGroups(ClientContext& context,
          CutsPartOfGroups(context, limit, groups, 1);
 }
 
-void GroupedAggregateData::InitializeGroupby(
-  std::vector<std::unique_ptr<Expression>> groups,
+GroupedAggregateData::GroupedAggregateData(
+  std::vector<std::unique_ptr<Expression>> groups_p,
   std::vector<std::unique_ptr<Expression>> expressions,
-  std::vector<std::vector<ProjectionIndex>> grouping_functions) {
-  InitializeGroupbyGroups(std::move(groups));
+  GroupLimit group_limit_p)
+  : groups(std::move(groups_p)),
+    aggregates(std::move(expressions)),
+    group_limit(std::move(group_limit_p)) {
+  for (const auto& group : groups) {
+    group_types.push_back(group->GetReturnType());
+  }
   std::vector<LogicalType> payload_types_filters;
-
-  SetGroupingFunctions(grouping_functions);
-
-  for (auto& expr : expressions) {
-    D_ASSERT(expr->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE);
-    D_ASSERT(expr->IsAggregate());
+  for (const auto& expr : aggregates) {
     auto& aggr = downCast<BoundAggregateExpression>(*expr);
     bindings.push_back(&aggr);
 
@@ -126,63 +124,8 @@ void GroupedAggregateData::InitializeGroupby(
                 SQLQuotedIdentifier::ToString(aggr.Function().GetName()),
                 " is missing a combine method"));
     }
-    aggregates.push_back(std::move(expr));
   }
   payload_types.append_range(payload_types_filters);
-}
-
-void GroupedAggregateData::InitializeDistinct(
-  const std::unique_ptr<Expression>& aggregate,
-  const std::vector<std::unique_ptr<Expression>>* groups_p) {
-  auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
-  D_ASSERT(aggr.IsDistinct());
-
-  // Add the (empty in ungrouped case) groups of the aggregates
-  InitializeDistinctGroups(groups_p);
-
-  // bindings.push_back(&aggr);
-  aggregate_return_types.push_back(aggr.GetReturnType());
-  for (idx_t i = 0; i < aggr.GetChildren().size(); i++) {
-    auto& child = aggr.GetChildren()[i];
-    group_types.push_back(child->GetReturnType());
-    groups.push_back(child->Copy());
-    payload_types.push_back(child->GetReturnType());
-  }
-  if (!aggr.Function().HasStateCombineCallback()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("Aggregate function ",
-              SQLQuotedIdentifier::ToString(aggr.Function().GetName()),
-              " is missing a combine method"));
-  }
-}
-
-void GroupedAggregateData::InitializeDistinctGroups(
-  const std::vector<std::unique_ptr<Expression>>* groups_p) {
-  if (!groups_p) {
-    return;
-  }
-  for (auto& expr : *groups_p) {
-    group_types.push_back(expr->GetReturnType());
-    groups.push_back(expr->Copy());
-  }
-}
-
-void GroupedAggregateData::InitializeGroupbyGroups(
-  std::vector<std::unique_ptr<Expression>> groups) {
-  // Add all the expressions of the group by clause
-  for (auto& expr : groups) {
-    group_types.push_back(expr->GetReturnType());
-  }
-  this->groups = std::move(groups);
-}
-
-void GroupedAggregateData::SetGroupingFunctions(
-  std::span<std::vector<ProjectionIndex>> functions) {
-  grouping_functions.reserve(functions.size());
-  for (auto& function : functions) {
-    grouping_functions.push_back(std::move(function));
-  }
 }
 
 }  // namespace duckdb

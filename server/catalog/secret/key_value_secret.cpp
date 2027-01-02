@@ -79,6 +79,12 @@ bool KeyValueSecret::TrySetValue(const Identifier& key,
   return true;
 }
 
+void KeyValueSecret::Complete(const Identifier& key, Value value) {
+  if (auto& known = secret_map[key]; known.IsNull()) {
+    known = std::move(value);
+  }
+}
+
 absl::Time KeyValueSecret::Expiration() const {
   Value end;
   return TryGetValue("expiration_epoch_ms", end) && !end.IsNull()
@@ -129,20 +135,12 @@ KeyValueSecretReader::KeyValueSecretReader(FileOpener& opener_p,
   }
 }
 
-SettingLookupResult KeyValueSecretReader::TryGetSecretKey(
-  std::string_view secret_key, Value& result) const {
-  return secret && secret->TryGetValue(secret_key, result)
-           ? SettingLookupResult{SettingScope::SECRET}
-           : SettingLookupResult{};
-}
-
 SettingLookupResult KeyValueSecretReader::TryGetSecretKeyOrSetting(
   std::string_view secret_key, const Identifier& setting_name,
   Value& result) const {
-  if (auto found = TryGetSecretKey(secret_key, result)) {
-    return found;
-  }
-  return opener.TryGetCurrentSetting(setting_name, result);
+  return TryGetSecretKey(secret_key, result)
+           ? SettingLookupResult{SettingScope::SECRET}
+           : opener.TryGetCurrentSetting(setting_name, result);
 }
 
 bool KeyValueSecretReader::Renew() {

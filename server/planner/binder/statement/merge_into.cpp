@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <iterator>
 #include <memory>
 #include <span>
 #include <string>
@@ -407,7 +408,9 @@ BoundStatement Binder::Bind(MergeIntoStatement& statement) {
   return Bind(*statement.node);
 }
 
-BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
+BoundStatement Binder::BindNode(MergeQueryNode& node,
+                                const sdb::search::ConflictTarget* upserted) {
+  const bool inserts_checked = upserted != nullptr;
   const auto has_action = [&](auto matches) {
     return absl::c_any_of(node.actions, [&](const auto& group) {
       return absl::c_any_of(
@@ -461,6 +464,9 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
     target.relation, GetRunScope(), GenerateTableIndex());
   scope->writes.push_back(merge->table_index);
   merge->return_chunk = !node.returning_list.empty();
+  if (upserted) {
+    merge->conflict_target = *upserted;
+  }
   const auto& get = downCast<LogicalGet>(*scan.plan);
   std::vector<std::unique_ptr<Expression>> projected;
   column_binding_map_t<ProjectionIndex> read;
@@ -548,16 +554,32 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
     projected.push_back(std::make_unique<BoundColumnRefExpression>(
       name, LogicalType::INTEGER, marker_binding));
   };
+  if (deletes && merge->return_chunk) {
+    merge->delete_return_columns = BindOldRow(target, get, projected);
+  }
+  std::vector<std::unique_ptr<Expression>> row_id;
+  BindRowId(get, row_id);
+  BoundStatement result;
+  if (merge->return_chunk) {
+    if (inserts_checked) {
+      bind_context.KeepOnly(get.table_index);
+    }
+    auto returned = target.RowColumns();
+    result = BindReturning(node.TakeReturning(), {.node = node,
+                                                  .target = target,
+                                                  .index = merge->table_index,
+                                                  .columns = returned,
+                                                  .scan = &get});
+    merge->passed_start = projected.size();
+    absl::c_move(PassColumns(*merge, result), std::back_inserter(projected));
+  }
   if (keeps_target) {
     merge->source_marker = projected.size();
     mark(joined->children[source_side], "source_marker");
   }
-  if (deletes && merge->return_chunk) {
-    merge->delete_return_columns = BindOldRow(target, get, projected);
-  }
   merge->row_id_start = projected.size();
-  BindRowId(get, projected);
-  if (projected.size() == merge->row_id_start) {
+  absl::c_move(row_id, std::back_inserter(projected));
+  if (row_id.empty()) {
     mark(joined->children[1 - source_side], "target_marker");
   }
 
@@ -565,15 +587,10 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
     std::make_unique<LogicalProjection>(rows.projection, std::move(projected));
   joined_rows->AddChild(std::move(root));
   merge->AddChild(std::move(joined_rows));
-  if (node.returning_list.empty()) {
+  if (!result.plan) {
     return CountOf(std::move(merge));
   }
-  const auto index = merge->table_index;
-  auto returned = target.RowColumns();
-  auto result = BindReturning(std::move(node.returning_list),
-                              WrittenRows(node, target, index, returned));
-  ReturnVirtual(node, target, index, returned, result);
-  result.plan->AddChild(std::move(merge));
+  ReturnFrom(std::move(merge), result);
   return result;
 }
 

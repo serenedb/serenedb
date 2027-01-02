@@ -37,15 +37,6 @@
 
 namespace duckdb {
 
-std::string DeclareCursorStatement::ToString() const {
-  return absl::StrCat(
-    "DECLARE ", SQLIdentifier::ToString(name), binary ? " BINARY" : "",
-    scroll == CursorScroll::Any       ? " SCROLL"
-    : scroll == CursorScroll::Forward ? " NO SCROLL"
-                                      : "",
-    " CURSOR", hold ? " WITH HOLD" : "", " FOR ", select->ToString(), ";");
-}
-
 std::string FetchStatement::ToString() const {
   const auto direction = [&] -> std::string_view {
     switch (target.direction) {
@@ -63,11 +54,6 @@ std::string FetchStatement::ToString() const {
     moves ? "MOVE " : "FETCH ", direction,
     target.count == FetchTarget::kAll ? "ALL" : absl::StrCat(target.count),
     " FROM ", SQLIdentifier::ToString(cursor), ";");
-}
-
-std::string CloseCursorStatement::ToString() const {
-  return absl::StrCat(
-    "CLOSE ", cursor.empty() ? "ALL" : SQLIdentifier::ToString(cursor), ";");
 }
 
 std::unique_ptr<SQLStatement>
@@ -122,33 +108,6 @@ PEGTransformerFactory::TransformDeclareCursorStatement(
   return statement;
 }
 
-CursorOption PEGTransformerFactory::TransformCursorBinary(PEGTransformer&) {
-  return CursorOption::Binary;
-}
-
-CursorOption PEGTransformerFactory::TransformCursorInsensitive(
-  PEGTransformer&) {
-  return CursorOption::Insensitive;
-}
-
-CursorOption PEGTransformerFactory::TransformCursorAsensitive(PEGTransformer&) {
-  return CursorOption::Asensitive;
-}
-
-CursorOption PEGTransformerFactory::TransformCursorNoScroll(PEGTransformer&) {
-  return CursorOption::NoScroll;
-}
-
-CursorOption PEGTransformerFactory::TransformCursorScroll(PEGTransformer&) {
-  return CursorOption::Scroll;
-}
-
-bool PEGTransformerFactory::TransformWithHold(PEGTransformer&) { return true; }
-
-bool PEGTransformerFactory::TransformWithoutHold(PEGTransformer&) {
-  return false;
-}
-
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformFetchStatement(
   PEGTransformer& transformer, const bool& moves, FetchArguments arguments) {
   auto statement = std::make_unique<FetchStatement>();
@@ -156,14 +115,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformFetchStatement(
   statement->cursor = std::move(arguments.cursor);
   statement->moves = moves;
   return statement;
-}
-
-bool PEGTransformerFactory::TransformFetchKeyword(PEGTransformer&) {
-  return false;
-}
-
-bool PEGTransformerFactory::TransformMoveKeyword(PEGTransformer&) {
-  return true;
 }
 
 FetchArguments PEGTransformerFactory::TransformFetchWithTarget(
@@ -176,22 +127,6 @@ FetchArguments PEGTransformerFactory::TransformFetchNextRow(
   PEGTransformer&, const std::optional<std::string>& from,
   const Identifier& cursor) {
   return {.cursor = cursor};
-}
-
-FetchTarget PEGTransformerFactory::TransformFetchNext(PEGTransformer&) {
-  return {};
-}
-
-FetchTarget PEGTransformerFactory::TransformFetchPrior(PEGTransformer&) {
-  return {.direction = FetchDirection::Backward};
-}
-
-FetchTarget PEGTransformerFactory::TransformFetchFirst(PEGTransformer&) {
-  return {.direction = FetchDirection::Absolute};
-}
-
-FetchTarget PEGTransformerFactory::TransformFetchLast(PEGTransformer&) {
-  return {.direction = FetchDirection::Absolute, .count = -1};
 }
 
 FetchTarget PEGTransformerFactory::TransformFetchAbsolute(
@@ -219,10 +154,6 @@ FetchTarget PEGTransformerFactory::TransformFetchRows(PEGTransformer&,
   return {.count = amount};
 }
 
-int64_t PEGTransformerFactory::TransformFetchAll(PEGTransformer&) {
-  return FetchTarget::kAll;
-}
-
 int64_t PEGTransformerFactory::TransformFetchCount(
   PEGTransformer&, const std::optional<std::string>& sign,
   std::unique_ptr<ParsedExpression> number) {
@@ -235,18 +166,6 @@ int64_t PEGTransformerFactory::TransformFetchCount(
   }
   const auto count = static_cast<int64_t>(literal.magnitude);
   return sign == "-" ? -count : count;
-}
-
-std::unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformCloseCursorStatement(
-  PEGTransformer& transformer, const Identifier& cursor) {
-  auto statement = std::make_unique<CloseCursorStatement>();
-  statement->cursor = cursor;
-  return statement;
-}
-
-Identifier PEGTransformerFactory::TransformCloseAll(PEGTransformer&) {
-  return {};
 }
 
 }  // namespace duckdb

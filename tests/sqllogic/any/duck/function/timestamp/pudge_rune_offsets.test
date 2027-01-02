@@ -1,0 +1,15 @@
+query
+SELECT hero, timezone('UTC', try_strptime(pickup, '%Y-%m-%d %H:%M:%S%z')) AS rune_time
+FROM (VALUES ('Pudge', '2023-12-31 20:48:38-03:11:22'),
+             ('Rubick', '2024-01-01 05:45:15+05:45:15'),
+             ('Riki', '2023-12-31 23:59:58-00:00:01'),
+             ('Lion', '2024-01-01 00:00:00-03:1x'),
+             ('Lina', '2024-01-01 00:00:00-03:11:x1')) AS runes(hero, pickup)
+ORDER BY rune_time NULLS LAST, hero;
+----
+hero	rune_time
+Riki	2023-12-31 23:59:59
+Pudge	2024-01-01 00:00:00
+Rubick	2024-01-01 00:00:00
+Lina	NULL
+Lion	NULL

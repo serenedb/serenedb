@@ -15,6 +15,7 @@
 
 #include <functional>
 #include <map>
+#include <span>
 
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/types/value.hpp"
@@ -23,6 +24,7 @@
 #include "server/parser/expression_map.hpp"
 #include "server/planner/expression/expression.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/filter/set.hpp"
 
 namespace duckdb {
@@ -86,6 +88,10 @@ class FilterCombiner {
 
   FilterPushdownResult TryPushdownGenericExpression(LogicalGet& get,
                                                     Expression& expr);
+  //! A filter over several columns that the scan only uses to skip rows
+  static std::unique_ptr<ExpressionFilter> CreatePruningFilter(
+    const LogicalGet& get, const Expression& expr,
+    std::span<const ColumnBinding> columns);
   FilterPushdownResult TryPushdownOrClause(
     TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
     Expression& expr);
@@ -100,15 +106,22 @@ class FilterCombiner {
   };
   struct StoredExpression {
     std::unique_ptr<Expression> expr;
+    idx_t place = 0;
     optional_idx equivalence_set;
     std::vector<ExpressionValueInformation> written_constants;
     ConstantComparisonIndex written_index;
+  };
+  struct RemainingFilter {
+    std::unique_ptr<Expression> expr;
+    idx_t place = 0;
   };
 
   FilterResult AddFilter(Expression& expr);
   FilterResult AddBoundComparisonFilter(Expression& expr);
   FilterResult AddTransitiveFilters(BoundFunctionExpression& comparison,
-                                    bool is_root = true);
+                                    bool is_root);
+  FilterResult AddRemainingTransitiveFilter(const Expression& expr,
+                                            bool is_root);
   std::unique_ptr<Expression> FindTransitiveFilter(const Expression& expr);
   StoredExpression& GetNode(const Expression& expr);
   idx_t GetEquivalenceSet(StoredExpression& node);
@@ -146,7 +159,9 @@ class FilterCombiner {
     std::vector<ExpressionValueInformation>& info_list);
 
  private:
-  std::vector<std::unique_ptr<Expression>> remaining_filters;
+  //! The place of the filter that is being added among the written ones
+  idx_t place = 0;
+  std::vector<RemainingFilter> remaining_filters;
 
   irs::containers::NodeHashMap<ExpressionKey<Expression>, StoredExpression>
     stored_expressions;

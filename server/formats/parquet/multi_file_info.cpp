@@ -15,6 +15,7 @@
 #include <stdint.h>
 
 #include <atomic>
+#include <optional>
 #include <utility>
 
 #include "iresearch/io/files/file_list.hpp"
@@ -59,6 +60,7 @@
 #include "server/planner/filter/state.hpp"
 #include "server/planner/filter/table_filter.hpp"
 #include "server/session/log_types.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -82,14 +84,16 @@ static bool ParquetScanPushdownExpression(ClientContext& context,
   return true;
 }
 
-static bool ParquetScanSupportPushdownExtract(const FunctionData& bind_data_p,
-                                              const LogicalIndex& col_idx) {
+static FieldReads ParquetFieldReads(const FunctionData& bind_data_p,
+                                    const LogicalIndex& col_idx) {
   auto& bind_data = downCast<MultiFileBindData>(bind_data_p);
 
   auto& column = bind_data.columns[col_idx.index];
   auto& column_type = column.type;
   return StructType::IsStruct(column_type) ||
-         column_type.id() == LogicalTypeId::VARIANT;
+             column_type.id() == LogicalTypeId::VARIANT
+           ? FieldReads::UNLESS_WHOLE_IS_READ
+           : FieldReads::NEVER;
 }
 
 static std::vector<column_t> ParquetGetRowIdColumns(
@@ -113,7 +117,7 @@ static std::vector<ParquetMetadataCacheEntry> LoadMetadataCaches(
   ClientContext& context, MultiFileList& file_list) {
   std::vector<ParquetMetadataCacheEntry> result;
   // if we are reading multiple files - we check if we have caching enabled
-  if (!ParquetReader::MetadataCacheEnabled(context)) {
+  if (!Settings::Get<ParquetMetadataCacheSetting>(context)) {
     // no caching - bail
     return result;
   }
@@ -151,19 +155,11 @@ static std::vector<PartitionStatistics> GetCachedPartitionStats(
     // no cached metadata - bail
     return result;
   }
-  ParquetFileMetadataCache::EncryptionKeyHash encryption_key_hash{};
-  optional_ptr<const ParquetFileMetadataCache::EncryptionKeyHash>
-    encryption_key_hash_ptr;
+  std::optional<ParquetFileMetadataCache::EncryptionKeyHash> key_hash;
   // first check if all caches are valid and there are no deletes
   for (auto& cache : cached_metadata) {
-    if (cache.metadata->IsEncrypted() && encryption_config &&
-        !encryption_key_hash_ptr) {
-      encryption_key_hash =
-        ParquetFileMetadataCache::CreateEncryptionKeyHash(*encryption_config);
-      encryption_key_hash_ptr = encryption_key_hash;
-    }
     if (!cache.metadata->CanUseMetadataStatistics(encryption_config,
-                                                  encryption_key_hash_ptr)) {
+                                                  key_hash)) {
       return result;
     }
     if (cache.has_deletes) {
@@ -434,7 +430,7 @@ TableFunction ParquetScanFunction::GetMultiFileFunction(Identifier name) {
   // the callbacks below describe the scan rather than one of its files, so they
   // are set on the wrapper
   result.get_row_id_columns = ParquetGetRowIdColumns;
-  result.supports_pushdown_extract = ParquetScanSupportPushdownExtract;
+  result.field_reads = ParquetFieldReads;
   result.pushdown_expression = ParquetScanPushdownExpression;
   result.get_partition_stats = ParquetMultiFileGetPartitionStats;
   result.projection_expression_pushdown =

@@ -35,7 +35,6 @@
 #include "server/function/aggregate_state.hpp"
 #include "server/function/aggregate_state_layout.hpp"
 #include "server/function/function.hpp"
-#include "server/optimizer/type.hpp"
 #include "server/planner/expression/expression.hpp"
 #include "server/planner/result_modifier.hpp"
 
@@ -48,7 +47,6 @@ class Deserializer;
 class FunctionExpression;
 class InterruptState;
 class Serializer;
-struct AggregateRewriteCostInput;
 struct AggregateRewriteInput;
 struct AggregateRewritePlan;
 
@@ -153,14 +151,7 @@ using aggregate_direct_rewrite_t =
   std::unique_ptr<Expression> (*)(AggregateRewriteInput& input);
 using aggregate_rewrite_t =
   std::unique_ptr<AggregateRewritePlan> (*)(AggregateRewriteInput& input);
-using aggregate_rewrite_cost_t = bool (*)(AggregateRewriteCostInput& input);
 using aggregate_import_state_t = void (*)(AggregateImportInputData& input);
-
-enum class AggregateRewritePolicy : uint8_t {
-  MANDATORY,
-  UNCONDITIONAL,
-  COST_BASED,
-};
 
 enum class AggregateDestructorType : uint8_t {
   STANDARD,
@@ -309,28 +300,8 @@ class AggregateFunctionCallbacks {
 
   bool HasRewriteCallback() const noexcept { return rewrite; }
   aggregate_rewrite_t GetRewriteCallback() const noexcept { return rewrite; }
-  AggregateRewritePolicy GetRewritePolicy() const noexcept {
-    return rewrite_policy;
-  }
-  OptimizerType GetRewriteOptimizerType() const noexcept {
-    return rewrite_optimizer_type;
-  }
-  aggregate_rewrite_cost_t GetRewriteCostCallback() const noexcept {
-    return rewrite_cost;
-  }
-  void SetRewriteCallback(aggregate_rewrite_t callback,
-                          AggregateRewritePolicy policy,
-                          OptimizerType optimizer_type = OptimizerType::INVALID,
-                          aggregate_rewrite_cost_t cost = nullptr) noexcept {
-    SDB_ASSERT(callback);
-    SDB_ASSERT((policy == AggregateRewritePolicy::MANDATORY) ==
-               (optimizer_type == OptimizerType::INVALID));
-    SDB_ASSERT((policy == AggregateRewritePolicy::COST_BASED) ==
-               static_cast<bool>(cost));
+  void SetRewriteCallback(aggregate_rewrite_t callback) noexcept {
     rewrite = callback;
-    rewrite_policy = policy;
-    rewrite_optimizer_type = optimizer_type;
-    rewrite_cost = cost;
   }
 
   bool HasGetStateTypeCallback() const noexcept { return get_state_type; }
@@ -381,13 +352,10 @@ class AggregateFunctionCallbacks {
   aggregate_deserialize_t deserialize = nullptr;
   aggregate_direct_rewrite_t direct_rewrite = nullptr;
   aggregate_rewrite_t rewrite = nullptr;
-  aggregate_rewrite_cost_t rewrite_cost = nullptr;
   aggregate_get_state_type_t get_state_type = nullptr;
   const AggregateStateValueRead* state_value_read = nullptr;
   aggregate_finalize_t export_aggregate_state = nullptr;
   aggregate_import_state_t import_aggregate_state = nullptr;
-  AggregateRewritePolicy rewrite_policy = AggregateRewritePolicy::UNCONDITIONAL;
-  OptimizerType rewrite_optimizer_type = OptimizerType::INVALID;
 };
 
 struct AggregateFunctionProperties : FunctionProperties {
@@ -401,6 +369,7 @@ struct AggregateFunctionProperties : FunctionProperties {
   bool single_value_identity = false;
   bool is_holistic = false;
   bool sorts_to_finalize = false;
+  bool has_exact_runs = true;
   bool keeps_null_rows = false;
   bool gathers_rows = true;
   AggregateConcatenation concatenation = AggregateConcatenation::NONE;
@@ -440,6 +409,10 @@ class BaseAggregateFunction
   bool SortsToFinalize() const noexcept { return properties.sorts_to_finalize; }
   void SetSortsToFinalize(bool value) noexcept {
     properties.sorts_to_finalize = value;
+  }
+  bool HasExactRuns() const noexcept { return properties.has_exact_runs; }
+  void SetHasExactRuns(bool value) noexcept {
+    properties.has_exact_runs = value;
   }
   bool KeepsNullRows() const noexcept { return properties.keeps_null_rows; }
   void SetKeepsNullRows(bool value) noexcept {
@@ -642,9 +615,11 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
     if (name) {
       result.GetSignature().GetParameter(0).SetName(name);
     }
-    if constexpr (AggregateExecutor::HasClusteredLocalState<Op, State> ||
-                  AggregateExecutor::HasClusteredOperation<Op, Input, State>) {
+    if constexpr (AggregateExecutor::HasClusteredOp<State, Input, Op>) {
       result.cluster_update = UnaryClusterUpdate<State, Input, Op>;
+      if constexpr (requires { requires !Op::EXACT_RUNS; }) {
+        result.SetHasExactRuns(false);
+      }
     }
     if constexpr (requires(State& state, AggregateInputData& data) {
                     Op::template Destroy<State>(state, data);
@@ -759,10 +734,10 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
   template<typename State, typename Input, typename Op>
   static void UnaryClusterUpdate(Vector inputs[], AggregateInputData& data,
                                  [[maybe_unused]] idx_t input_count,
-                                 const ClusteredAggr& clustered, idx_t count) {
+                                 const ClusteredAggr& clustered, idx_t) {
     SDB_ASSERT(input_count >= 1);
-    AggregateExecutor::ExecuteUnaryClustered<State, Input, Op>(
-      inputs[0], data, clustered, count);
+    AggregateExecutor::UnaryClustUpdate<State, Input, Op>(inputs[0], data,
+                                                          clustered);
   }
 
   template<typename State, typename A, typename B, typename Op>

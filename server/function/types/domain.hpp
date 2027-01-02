@@ -21,9 +21,14 @@
 #pragma once
 
 #include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/view.hpp"
 
 namespace sdb::pg {
 
+const catalog::Object& DomainOf(const catalog::CatalogView& view,
+                                const duckdb::LogicalType& type);
 void RegisterDomain(duckdb::CastFunctionSet& casts);
 
 }  // namespace sdb::pg

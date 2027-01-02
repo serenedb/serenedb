@@ -41,7 +41,7 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS 
 statement ok
 USE s;
 
-loop i 1 9
+loop i 1 10
 
 query
 PRAGMA tpch(${i}, sf=0.01)

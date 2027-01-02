@@ -1,0 +1,46 @@
+statement ok
+SET SESSION TimeZone = 'Pacific/Apia';
+
+statement ok
+CREATE TABLE ship_log(hero TEXT, sailed TIMESTAMP, gold INTEGER);
+
+statement count 5
+INSERT INTO ship_log VALUES
+    ('Kunkka', '2011-12-29 23:59:59', 100),
+    ('Pudge', '2011-12-30 00:01:00', 322),
+    ('Chinchopa', '2011-12-31 23:59:59', 78),
+    ('Tidehunter', '2012-01-02 00:00:00', 200),
+    ('Riki', NULL, 0);
+
+query
+SELECT date_trunc('day', sailed)::DATE::TIMESTAMPTZ AS departure, sum(gold) AS cargo
+FROM ship_log GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+departure	cargo
+2011-12-29 00:00:00-10	100
+2011-12-31 00:00:00+14	400
+2012-01-02 00:00:00+14	200
+NULL	0
+
+query
+SELECT (CASE WHEN sailed < TIMESTAMP '2011-12-31' THEN DATE '2011-12-30'
+             WHEN sailed IS NOT NULL THEN DATE '2011-12-31' END)::TIMESTAMPTZ AS muster,
+       count(*) AS crew, sum(gold) AS cargo
+FROM ship_log GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+muster	crew	cargo
+2011-12-31 00:00:00+14	4	700
+NULL	1	0
+
+query
+SELECT 'Day ' || (date_trunc('week', sailed)::DATE - DATE '2011-12-26')::TEXT AS week_start,
+       sum(gold) AS cargo
+FROM ship_log GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+week_start	cargo
+Day 0	500
+Day 7	200
+NULL	0
+
+statement ok
+RESET TimeZone;

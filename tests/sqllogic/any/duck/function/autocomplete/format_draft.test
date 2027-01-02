@@ -1,0 +1,98 @@
+onlyif duckdb
+statement ok
+CREATE MACRO sdb_format_sql(q, config) AS duckdb_format_sql(q, config);
+
+query
+SELECT turn, sdb_format_sql(move, MAP{'indent_size': '2', 'inline_threshold': '36'}) AS draft
+FROM (VALUES
+    (1, 'from picks select * except all select * from bans'),
+    (2, 'from draft select * except (select * from roshan)'),
+    (3, 'select [[1,2],[3,4]],list_sum([322,]) as hooks'),
+    (4, 'copy draft from ''pudge.csv'' (header true)'),
+    (5, 'create table assists (hero varchar, denies int)'),
+    (6, 'select hero from draft group by hero having count(*)>1 and sum(hooks)>0'),
+    (7, 'select coalesce(pudge,chinchopa) || concat(mid,bot) from draft'),
+    (8, 'select герой from дота where hero in (select hero from picks where won and hooked)'),
+    (9, 'select {}')
+) AS plays(turn, move)
+ORDER BY turn;
+----
+turn	draft
+1	FROM picks\nSELECT *\nEXCEPT ALL\nSELECT *\nFROM bans
+2	FROM draft\nSELECT *\nEXCEPT (\n    SELECT *\n    FROM roshan\n  )
+3	SELECT [[1, 2], [3, 4]],\n  list_sum([322,]) AS hooks
+4	COPY draft FROM 'pudge.csv'(header TRUE)
+5	CREATE TABLE assists(\n  hero varchar,\n  denies int\n)
+6	SELECT hero\nFROM draft\nGROUP BY hero\nHAVING count(*) > 1\n  AND sum(hooks) > 0
+7	SELECT coalesce(\n  pudge,\n  chinchopa) || concat(mid, bot)\nFROM draft
+8	SELECT герой\nFROM дота\nWHERE\n  hero IN (\n    SELECT hero\n    FROM picks\n    WHERE won AND hooked\n  )
+9	SELECT { }
+
+query
+SELECT turn, sdb_format_sql(prompt, MAP{'indent_size': '2', 'inline_threshold': '36'}) AS fragment
+FROM (VALUES
+    (1, 'select * from heroes natural'),
+    (2, 'select * from bans cross'),
+    (3, 'select * from picks inner'),
+    (4, 'select * from hooks full'),
+    (5, 'select pudge from draft where'),
+    (6, 'create table'),
+    (7, 'select hero, ::varchar'),
+    (8, 'select pudge, .hero'),
+    (9, 'select lane, :pick'),
+    (10, 'select hero from roster)'),
+    (11, 'select hero]'),
+    (12, 'select hero}'),
+    (13, '[pudge,chinchopa]'),
+    (14, 'copy'),
+    (15, 'copy from'),
+    (16, 'create table;'),
+    (17, '.hero'),
+    (18, ':hero'),
+    (19, '::varchar'),
+    (20, 'select hero,'),
+    (21, 'select [draft].[hero]'),
+    (22, 'select * from pudge left'),
+    (23, 'select * from chinchopa right'),
+    (24, 'select case end as pudge_blamed_the_pord_weather')
+) AS match(turn, prompt)
+ORDER BY turn;
+----
+turn	fragment
+1	SELECT *\nFROM heroes\nNATURAL
+2	SELECT *\nFROM bans\nCROSS
+3	SELECT *\nFROM picks\nINNER
+4	SELECT *\nFROM hooks\nFULL
+5	SELECT pudge\nFROM draft\nWHERE
+6	CREATE TABLE
+7	SELECT hero, ::varchar
+8	SELECT pudge, .hero
+9	SELECT lane, : pick
+10	SELECT hero\nFROM roster)
+11	SELECT hero]
+12	SELECT hero\n}
+13	[pudge, chinchopa]
+14	COPY
+15	COPY FROM
+16	CREATE TABLE;
+17	.hero
+18	: hero
+19	::varchar
+20	SELECT hero,
+21	SELECT [draft].[hero]
+22	SELECT *\nFROM pudge\nLEFT
+23	SELECT *\nFROM chinchopa\nRIGHT
+24	SELECT CASE END AS pudge_blamed_the_pord_weather
+
+query
+SELECT play, sdb_format_sql(play, NULL) AS no_options,
+       sdb_format_sql(play, MAP{'inline_threshold': '0'}) AS expanded,
+       sdb_format_sql(play, MAP{'inline_threshold': '0', 'indent_size': '2'}) AS compact,
+       sdb_format_sql(play, MAP{'keyword_case': 'lower'}) AS quiet,
+       length(sdb_format_sql(play, MAP{'keyword_case': 'lower'})) AS width
+FROM (VALUES ('select pudge,chinchopa from heroes'), ('select 322')) AS picks(play)
+ORDER BY play;
+----
+play	no_options	expanded	compact	quiet	width
+select 322	NULL	SELECT\n    322	SELECT\n  322	select 322	10
+select pudge,chinchopa from heroes	NULL	SELECT\n    pudge,\n    chinchopa\nFROM\n    heroes	SELECT\n  pudge,\n  chinchopa\nFROM\n  heroes	select pudge, chinchopa\nfrom heroes	35

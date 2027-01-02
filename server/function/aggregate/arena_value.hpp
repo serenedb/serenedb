@@ -47,16 +47,25 @@ class ArenaString {
         cast_pointer_to_uint64(allocator.Allocate(uint64_t{1} << shift)) |
         shift << kAddressBits;
     }
-    auto* data = cast_uint64_to_pointer<char>(
-      _buffer & ((uint64_t{1} << kAddressBits) - 1));
+    auto* data = Address();
     std::memcpy(data, input.GetPointer(), size);
     string_t result = input;
     result.SetPointer(data);
     return result;
   }
 
+  //! Whether the bytes of a string are its own or the buffer's, not borrowed
+  bool Holds(const string_t& text) const {
+    return text.IsInlined() || text.GetPointer() == Address();
+  }
+
  private:
   static constexpr int kAddressBits = 56;
+
+  char* Address() const {
+    return cast_uint64_to_pointer<char>(_buffer &
+                                        ((uint64_t{1} << kAddressBits) - 1));
+  }
 
   //! The address of the buffer and, in the highest byte, which addresses leave
   //! free, the power of two that is the buffer's size

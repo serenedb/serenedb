@@ -37,16 +37,15 @@ void VariantUtils::ThrowRowTooLarge() {
                           std::numeric_limits<uint32_t>::max(), " bytes"));
 }
 
-std::vector<std::string> VariantUtils::GetObjectKeys(
-  const UnifiedVariantVectorData& variant, idx_t row,
-  const VariantNestedData& nested_data) {
-  std::vector<std::string> object_keys;
-  for (idx_t child_idx = 0; child_idx < nested_data.child_count; child_idx++) {
-    auto child_key_id =
-      variant.GetKeysIndex(row, nested_data.children_idx + child_idx);
-    object_keys.push_back(variant.GetKey(row, child_key_id).GetString());
+optional_idx VariantUtils::FindTypedField(const LogicalType& object,
+                                          std::string_view key) {
+  const auto& fields = StructType::GetChildTypes(object);
+  for (idx_t i = 0; i < fields.size(); i++) {
+    if (fields[i].first.GetIdentifierName() == key) {
+      return i;
+    }
   }
-  return object_keys;
+  return {};
 }
 
 void VariantUtils::FindChildValues(
@@ -76,66 +75,17 @@ void VariantUtils::FindChildValues(
   const string_t key(component.key);
   uint32_t child = 0;
   find([&](idx_t row, const VariantNestedData& nested) {
-    const auto has_key = [&] {
-      return variant.GetKey(row, variant.GetKeysIndex(
-                                   row, nested.children_idx + child)) == key;
-    };
-    if (child < nested.child_count && has_key()) {
-      return child;
-    }
-    for (child = 0; child < nested.child_count && !has_key();) {
-      ++child;
+    const PlainVariantNode object(variant, row, 0);
+    if (child >= nested.child_count ||
+        object.GetChildKey(nested.children_idx + child) != key) {
+      child = object.FindChild(nested, key);
     }
     return child;
   });
 }
 
-Value VariantUtils::ConvertVariantToValue(
-  const UnifiedVariantVectorData& variant, idx_t row, uint32_t values_idx) {
-  return VariantVisitor<ValueConverter>::Visit(variant, row, values_idx, 0);
-}
-
-void VariantUtils::FinalizeVariantKeys(
-  Vector& variant, OrderedOwningStringMap<uint32_t>& dictionary,
-  SelectionVector& sel, idx_t sel_size) {
-  auto& keys = VariantVector::GetKeys(variant);
-  auto& keys_entry = ListVector::GetChildMutable(keys);
-  auto keys_entry_data = FlatVector::GetDataMutable<string_t>(keys_entry);
-
-  bool already_sorted = true;
-
-  std::vector<uint32_t> unsorted_to_sorted(dictionary.size());
-  auto it = dictionary.begin();
-  for (uint32_t sorted_idx = 0; sorted_idx < dictionary.size(); sorted_idx++) {
-    auto unsorted_idx = it->second;
-    if (unsorted_idx != sorted_idx) {
-      already_sorted = false;
-    }
-    unsorted_to_sorted[unsorted_idx] = sorted_idx;
-    D_ASSERT(sorted_idx < ListVector::GetListSize(keys));
-    keys_entry_data[sorted_idx] = it->first;
-    auto size = static_cast<uint32_t>(keys_entry_data[sorted_idx].GetSize());
-    keys_entry_data[sorted_idx].SetSizeAndFinalize(size, size);
-    it++;
-  }
-
-  //! The caller slices this vector into a dictionary that still spans every key
-  //! slot, but only the distinct keys are written above - zero the remaining
-  //! slots so they hold empty strings instead of uninitialized memory
-  auto keys_entry_size = ListVector::GetListSize(keys);
-  if (dictionary.size() < keys_entry_size) {
-    memset(keys_entry_data + dictionary.size(), 0,
-           sizeof(string_t) * (keys_entry_size - dictionary.size()));
-  }
-
-  if (!already_sorted) {
-    //! Adjust the selection vector to point to the right dictionary index
-    for (idx_t i = 0; i < sel_size; i++) {
-      auto& entry = sel[i];
-      auto sorted_idx = unsorted_to_sorted[entry];
-      entry = sorted_idx;
-    }
-  }
+Value VariantUtils::ConvertVariantToValue(PlainVariantNode variant) {
+  return VariantVisitor<ValueConverter>::Visit(variant, 0);
 }
 
 LogicalType VariantUtils::ShreddedType(const LogicalType& logical_type) {
@@ -159,25 +109,33 @@ bool VariantUtils::VariantSupportsType(const LogicalType& type) {
 //===--------------------------------------------------------------------===//
 // ToVariant sources
 //===--------------------------------------------------------------------===//
-// The single-pass build machinery (VariantBuilder / EmitIterator /
-// BuildVariant) lives in variant_builder.hpp so it can be shared with the
+// The single-pass build machinery (VariantBuilder / VariantEmitter /
+// BuildVariant) lives in builder.hpp so it can be shared with the
 // parquet reader. A "source" just implements 'bool Emit(idx_t row,
 // VariantBuilder &builder)' (returning whether the row is a SQL NULL).
 namespace {
 
-struct VariantIteratorSource {
+struct VariantIteratorSource : VariantRowSizes {
   explicit VariantIteratorSource(const VariantIterator& state) : state(state) {}
-  bool Emit(idx_t row, VariantBuilder& builder) const {
+
+  VariantSize SizeOf(idx_t row) const final {
+    const auto root = state.Root(row);
+    const auto* plain = root.GetUnshredded();
+    return plain ? VariantSize{plain->BlobSize(), plain->ChildrenOfRow()}
+                 : VariantSize{};
+  }
+  bool Emit(idx_t row, VariantBuilder& builder) {
     auto root = state.Root(row);
     //! Root() resolves a missing/absent root to a SQL NULL
     if (root.IsNull()) {
       return true;
     }
-    EmitIterator(root, builder);
+    emitter.Emit(root, builder);
     return false;
   }
 
   const VariantIterator& state;
+  VariantEmitter<VariantNode> emitter;
 };
 
 }  // namespace
@@ -185,7 +143,7 @@ struct VariantIteratorSource {
 void VariantUtils::ToVariant(const VariantIterator& state, idx_t count,
                              Vector& result) {
   VariantIteratorSource source(state);
-  BuildVariant(source, count, result);
+  BuildVariant(source, count, result, &source);
 }
 
 }  // namespace duckdb

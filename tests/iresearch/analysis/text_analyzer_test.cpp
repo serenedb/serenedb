@@ -75,7 +75,7 @@ irs::analysis::Tokenizer::ptr MakeText(TextOpts opts = {}) {
   }
   if (!opts.stopwords.empty() || !opts.stopwords_path.empty()) {
     stages.push_back(tests::Make(StopwordsTokenizer::Options{
-      .mask = std::move(opts.stopwords),
+      .stopwords = tests::Stopwords(opts.stopwords),
       .stopwords_path = std::move(opts.stopwords_path)}));
   }
   if (opts.stemming) {

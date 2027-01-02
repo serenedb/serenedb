@@ -514,8 +514,7 @@ class SelectedGroups {
   size_t CountOfRuns() const {
     return !_taken_hashes ? Count() : _taken_runs->count;
   }
-  size_t AddTo(duckdb::GroupedAggregateHashTable& table,
-               const std::vector<duckdb::idx_t>& filter);
+  size_t AddTo(duckdb::GroupedAggregateHashTable& table);
 
  private:
   void Hash();
@@ -568,8 +567,7 @@ class GroupsInBound {
   }
   duckdb::DataChunk& KeysOfRuns();
   double PartOfFrequentWithin(const RowSample& sample, double part_of_groups);
-  size_t AddTo(duckdb::GroupedAggregateHashTable& table,
-               const std::vector<duckdb::idx_t>& filter);
+  size_t AddTo(duckdb::GroupedAggregateHashTable& table);
   void AppendTo(duckdb::DataChunk& groups, duckdb::DataChunk& payload) const {
     _selected.AppendTo(groups, payload);
   }
@@ -611,13 +609,12 @@ class BoundedGroups {
   BoundedGroups(duckdb::Allocator& allocator, GroupBound& bound, size_t threads,
                 size_t parts = 1);
 
-  void AddTo(duckdb::GroupedAggregateHashTable& table, GroupsInBound& groups,
-             const std::vector<duckdb::idx_t>& filter) {
-    AddTo(table, groups, filter, groups.Count());
+  void AddTo(duckdb::GroupedAggregateHashTable& table, GroupsInBound& groups) {
+    AddTo(table, groups, groups.Count());
   }
   template<typename Groups>
   size_t AddTo(duckdb::GroupedAggregateHashTable& table, Groups& groups,
-               const std::vector<duckdb::idx_t>& filter, size_t rows_in_bound);
+               size_t rows_in_bound);
   size_t CountAhead(duckdb::GroupedAggregateHashTable& table,
                     GroupsInBound& in_bound, duckdb::DataChunk& groups,
                     duckdb::DataChunk& payload);
@@ -683,16 +680,18 @@ class BoundedGroups {
   bool _keeps_all = false;
   bool _finds_new_groups = true;
   bool _is_counted = false;
+  bool _may_repeat = false;
+  bool _may_start_alone;
+  bool _knows_first_key = true;
+  bool _knows_last_key = true;
   size_t _groups_in_ranges = 0;
   size_t _groups_outside = 0;
   GroupCounter _counter;
   GroupBoundFilter _filter;
 
-  bool _may_repeat = false;
   size_t _requests = 0;
   size_t _uncounted_batches = 0;
   size_t _next_uncounted = 1;
-  bool _may_start_alone;
   const size_t _most_uncounted;
   size_t _offered = 0;
   const size_t _batch_rows;
@@ -709,8 +708,6 @@ class BoundedGroups {
   std::vector<KnownRows::Point> _points_in_ranges;
   std::string _first_key;
   std::string _last_key;
-  bool _knows_first_key = true;
-  bool _knows_last_key = true;
 };
 
 class GrowingSteps {
@@ -748,8 +745,7 @@ class FirstGroups {
   FirstGroups(SharedGroups& first, size_t threads, size_t expected_rows);
 
   bool AddTo(duckdb::GroupedAggregateHashTable& table,
-             duckdb::DataChunk& groups, duckdb::DataChunk& payload,
-             const std::vector<duckdb::idx_t>& filter);
+             duckdb::DataChunk& groups, duckdb::DataChunk& payload);
   void ShareRowsOf(duckdb::GroupedAggregateHashTable& table);
   size_t OfferedRows() const { return _offered; }
   bool Shares() const { return _phase == Phase::Shares; }
@@ -765,8 +761,7 @@ class FirstGroups {
   void Look(size_t created);
   bool StillPays();
   bool AddKnown(duckdb::GroupedAggregateHashTable& table,
-                duckdb::DataChunk& groups, duckdb::DataChunk& payload,
-                const std::vector<duckdb::idx_t>& filter);
+                duckdb::DataChunk& groups, duckdb::DataChunk& payload);
   size_t SpareGroups() const;
 
   SharedGroups& _first;
@@ -801,7 +796,6 @@ class FoundGroups {
   GrowingSteps _steps;
   ChunkPart _groups;
   duckdb::DataChunk _no_payload;
-  const std::vector<duckdb::idx_t> _no_filter;
 };
 
 }  // namespace irs

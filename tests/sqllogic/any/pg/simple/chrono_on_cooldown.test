@@ -1,0 +1,27 @@
+statement ok
+PREPARE chrono(INT) AS
+SELECT tick, count(*) OVER (ORDER BY tick RANGE BETWEEN $1 PRECEDING AND CURRENT ROW) AS trapped
+FROM (VALUES (1), (2), (4)) AS heroes(tick)
+ORDER BY tick;
+
+query
+EXECUTE chrono(0);
+----
+tick	trapped
+1	1
+2	1
+4	1
+
+statement error window functions
+EXECUTE chrono(row_number() OVER ());
+
+query
+EXECUTE chrono(1 + 1);
+----
+tick	trapped
+1	1
+2	2
+4	2
+
+statement ok
+DEALLOCATE chrono;

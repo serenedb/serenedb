@@ -41,6 +41,16 @@ namespace irs::cloud {
 inline constexpr int64_t kRefreshBefore = 5 * 60;
 inline constexpr int64_t kRetryAfter = 10;
 
+inline void AwaitFetched(absl::Mutex& mutex, const bool& fetching,
+                         const duckdb::InterruptFlag& interrupted) {
+  const auto ready = [&] { return !fetching || interrupted.Raised(); };
+  duckdb::TaskScheduler::Await(mutex, ready);
+  if (fetching) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                    ERR_MSG(irs::pg::kCanceledByUser));
+  }
+}
+
 template<typename T>
 class Refreshing {
  public:
@@ -84,14 +94,7 @@ class Refreshing {
           if (valid && !force) {
             return _current;
           }
-          auto idle = [&] ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
-            return !_fetching || interrupted.Raised();
-          };
-          duckdb::TaskScheduler::Await(_mutex, idle);
-          if (_fetching) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
-                            ERR_MSG(irs::pg::kCanceledByUser));
-          }
+          AwaitFetched(_mutex, _fetching, interrupted);
           force = force && _current.get() == stale;
           continue;
         }

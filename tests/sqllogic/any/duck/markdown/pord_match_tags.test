@@ -1,0 +1,60 @@
+onlyif duckdb
+statement ok
+LOAD markdown;
+
+query
+SELECT turn, list_transform(md_extract_tags(note), lambda t: t.tag || '@' || t.line_number) AS tags
+FROM (VALUES
+    (1, E'Hook ` #miss\n+\tWard ` #mid\n* Scout ` #pit'),
+    (2, E'Ban ` #Pudge\n1) Pick ` #Chinchopa'),
+    (3, E'Blame ` #weather\n##\tChinchopa ` #mid'),
+    (4, E'```sql\n``` #bait\n     ```\n#Riki\n```\n#visible'),
+    (5, E'- Pudge\n\n    ```\n    #meat\n    ```\n\n#hook'),
+    (6, E'- Riki\nmissing\n#ward\n\n- Pudge\n\nBack #smoke'),
+    (7, E'<?replay\n<play>\nPudge\n\n    #mid\n?>\n\n#GG'),
+    (8, E'- Pudge\n    ```\n    #secret\n    ```\n#smoke')
+) AS draft(turn, note)
+ORDER BY turn;
+----
+turn	tags
+1	{miss@1,mid@2,pit@3}
+2	{Pudge@1,Chinchopa@2}
+3	{weather@1,mid@2}
+4	{visible@6}
+5	{hook@7}
+6	{ward@3,smoke@7}
+7	{mid@5,GG@8}
+8	{smoke@5}
+
+statement ok
+CREATE VIEW match_chat AS
+SELECT turn, list_transform(md_extract_tags(note), lambda t: t.tag || '@' || t.line_number) AS tags
+FROM (VALUES
+    (1, E'Pudge ` #bait`#hookⅢ!'),
+    (2, E'Wait ` #fog\n322ms #lag` #GG'),
+    (3, E'Pudge ` #feed\n####### #fake` #real'),
+    (4, E'#\n===\n___\n    #fog\n\n#ward'),
+    (5, E'<pre>\nPudge\n\n` #hook\n    again\n` #missed\n</pre>')
+) AS draft(turn, note);
+
+onlyif duckdb
+query
+SELECT * FROM match_chat ORDER BY turn;
+----
+turn	tags
+1	{hook@1}
+2	{fog@1,lag@2,GG@2}
+3	{feed@1,fake@2,real@2}
+4	{fog@4,ward@6}
+5	{hook@4,missed@6}
+
+skipif duckdb
+query
+SELECT * FROM match_chat ORDER BY turn;
+----
+turn	tags
+1	{hookⅢ@1}
+2	{GG@2}
+3	{real@2}
+4	{ward@6}
+5	{missed@6}

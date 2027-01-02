@@ -45,6 +45,7 @@
 #include "server/catalog/statement/describe.hpp"
 #include "server/catalog/statement/sequence.hpp"
 #include "server/catalog/statement/table.hpp"
+#include "server/catalog/system/equality.hpp"
 #include "server/catalog/table_columns.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -251,7 +252,9 @@ void TableBuilder::AddSequence(Column& column, const Identifier& name,
   RequireNewName();
   const auto& table = _table.header;
   const auto oid = NewOid();
-  options.type = column.type;
+  if (!options.type) {
+    options.type = column.type;
+  }
   auto definition = std::make_shared<sdb::catalog::SequenceDefinition>(
     sdb::catalog::NewSequence(options));
   definition->table = table.oid;
@@ -542,8 +545,10 @@ void CheckReferencedTypes(const sdb::catalog::CatalogView& view,
   for (size_t i = 0; i != reference.columns.size(); ++i) {
     const auto& own = *ColumnOf(definition, reference.columns[i]);
     const auto& other = *ColumnOf(parent, reference.referenced_columns[i]);
-    if (CastRules::ImplicitCast(TypeOfKey(own.type), TypeOfKey(other.type)) >=
-        0) {
+    const auto own_type = TypeOfKey(own.type);
+    const auto key_type = TypeOfKey(other.type);
+    if (CastRules::ImplicitCast(own_type, key_type) >= 0 ||
+        sdb::pg::HaveCommonEquality(own_type, key_type)) {
       continue;
     }
     const sdb::catalog::Printer printer{view, view.PlaceOf(table)};

@@ -1,0 +1,68 @@
+statement ok
+CREATE TYPE stolen_spell AS (ability text, cost integer);
+
+statement ok
+CREATE TABLE rubick_casts (tick integer PRIMARY KEY, mana integer DEFAULT 200);
+
+statement count 1
+INSERT INTO rubick_casts VALUES (10, 180);
+
+statement ok
+ALTER TABLE rubick_casts
+  ADD COLUMN spell stolen_spell DEFAULT ROW('Meat Hook', 100)::stolen_spell NOT NULL,
+  ALTER COLUMN spell SET DEFAULT ROW('Laguna Blade', 150)::stolen_spell;
+
+statement error
+ALTER TABLE rubick_casts ADD CONSTRAINT enough_mana
+  CHECK (mana >= (SELECT max((spell).cost) FROM rubick_casts));
+----
+db error: ERROR: cannot use subquery in check constraint
+
+
+statement error
+ALTER TABLE rubick_casts ADD CONSTRAINT enough_mana
+  CHECK (mana >= sum((spell).cost) OVER (ORDER BY tick));
+----
+db error: ERROR: window functions are not allowed in check constraints
+
+
+statement ok
+ALTER TABLE rubick_casts ADD CONSTRAINT enough_mana CHECK (mana >= (spell).cost);
+
+statement error
+ALTER TABLE rubick_casts
+  ALTER COLUMN mana TYPE bigint USING mana - (spell).cost,
+  ALTER COLUMN spell DROP DEFAULT;
+----
+db error: ERROR: check constraint "enough_mana" of relation "rubick_casts" is violated by some row
+
+
+statement count 1
+INSERT INTO rubick_casts (tick) VALUES (20);
+
+query
+SELECT tick, pg_typeof(mana) AS mana_type, mana, (spell).ability AS ability, (spell).cost AS cost
+FROM rubick_casts ORDER BY tick;
+----
+tick	mana_type	mana	ability	cost
+10	integer	180	Meat Hook	100
+20	integer	200	Laguna Blade	150
+
+statement ok
+ALTER TABLE rubick_casts
+  DROP CONSTRAINT enough_mana,
+  ALTER COLUMN mana TYPE bigint USING mana - (spell).cost,
+  ADD CONSTRAINT mana_left CHECK (mana >= 0);
+
+query
+SELECT tick, pg_typeof(mana) AS mana_type, mana FROM rubick_casts ORDER BY tick;
+----
+tick	mana_type	mana
+10	bigint	80
+20	bigint	50
+
+statement ok
+DROP TABLE rubick_casts;
+
+statement ok
+DROP TYPE stolen_spell;

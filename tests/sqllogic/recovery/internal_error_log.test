@@ -15,7 +15,7 @@ CREATE VIEW iel_view AS SELECT * FROM iel_docs;
 
 
 statement ok
-SET sdb_faults = 'Search::FailOnCommit';
+SET GLOBAL sdb_faults = 'Search::FailOnCommit';
 
 
 statement error
@@ -39,7 +39,7 @@ db error: ERROR: debug failure point
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement error

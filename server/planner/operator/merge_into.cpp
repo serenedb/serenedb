@@ -20,11 +20,12 @@
 
 #include "server/planner/operator/merge_into.hpp"
 
+#include <utility>
+
 namespace duckdb {
 
 std::vector<ColumnBinding> LogicalMergeInto::GetColumnBindings() {
-  return GenerateColumnBindings(table_index,
-                                return_chunk ? RowTypes().size() + 1 : 1);
+  return BindingsOfReturned(return_chunk ? RowTypes().size() + 1 : 1);
 }
 
 void LogicalMergeInto::ResolveTypes() {
@@ -34,6 +35,7 @@ void LogicalMergeInto::ResolveTypes() {
   }
   types = RowTypes();
   types.emplace_back(LogicalType::VARCHAR);
+  types = TypesOfReturned(std::move(types));
 }
 
 }  // namespace duckdb

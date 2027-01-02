@@ -14,7 +14,7 @@ DELETE FROM integers WHERE i%2=0
 
 # LOAD -> ALTER
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -32,7 +32,7 @@ SELECT COUNT(*), COUNT(i), COUNT(k) FROM integers
 
 # LOAD -> UPDATE
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -50,7 +50,7 @@ SELECT COUNT(*), COUNT(i), COUNT(k), SUM(k) - SUM(i) FROM integers
 
 # LOAD -> DELETE MORE
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

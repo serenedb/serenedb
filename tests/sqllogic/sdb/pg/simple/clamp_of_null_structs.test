@@ -1,0 +1,55 @@
+# clamp of a NULL struct, array or VARIANT is NULL with everything in it
+
+statement ok
+CREATE TABLE nsf (a STRUCT(n INT, t TEXT), p TEXT[2], v VARIANT);
+
+statement ok
+INSERT INTO nsf
+SELECT CASE WHEN i % 97 <> 0 THEN {'n': (i % 5)::INT, 't': 'a text longer than twelve ' || i % 3} END,
+       CASE WHEN i % 89 <> 0 THEN ['a text longer than twelve ' || i % 3, NULL]::TEXT[2] END,
+       CASE WHEN i % 83 <> 0 THEN {'n': (i % 5)::INT, 't': 'a text longer than twelve ' || i % 3}::VARIANT END
+FROM generate_series(1, 5000) g(i);
+
+query
+SELECT c IS NULL AS missing, (c).n, (c).t, count(*) FROM (
+    SELECT clamp(a, {'n': 1, 't': 'b'}, {'n': 3, 't': 'b'}) AS c FROM nsf
+) q GROUP BY c ORDER BY c NULLS FIRST;
+----
+missing	n	t	count
+t	NULL	NULL	51
+f	1	b	1980
+f	2	a text longer than twelve 0	329
+f	2	a text longer than twelve 1	329
+f	2	a text longer than twelve 2	331
+f	3	a text longer than twelve 0	331
+f	3	a text longer than twelve 1	329
+f	3	a text longer than twelve 2	330
+f	3	b	990
+
+query
+SELECT c IS NULL AS missing, c[1] AS first, count(*) FROM (
+    SELECT clamp(p, ['a text longer than twelve 1', 'x']::TEXT[2], ['b', 'x']::TEXT[2]) AS c FROM nsf
+) q GROUP BY c ORDER BY c NULLS FIRST;
+----
+missing	first	count
+t	NULL	56
+f	a text longer than twelve 1	1648
+f	a text longer than twelve 1	1648
+f	a text longer than twelve 2	1648
+
+query
+SELECT count(*) AS groups, sum(n) AS rows FROM (
+    SELECT clamp(v, {'n': 1, 't': 'b'}::VARIANT, {'n': 3, 't': 'b'}::VARIANT) AS c, count(*) AS n FROM nsf GROUP BY 1
+) q;
+----
+groups	rows
+9	5000
+
+statement error
+SELECT map_from_entries([v]) FROM nsf;
+----
+db error: ERROR: Function "map_from_entries" has a template parameter type 'K' that could not be resolved to a concrete type
+
+
+statement ok
+DROP TABLE nsf;

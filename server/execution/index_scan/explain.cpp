@@ -169,7 +169,7 @@ auto MakeFieldTypeResolver(const ScanBindData& bind_data) {
   return [&bind_data](ColumnId col_id,
                       irs::DictRef dict) -> duckdb::LogicalType {
     if (const auto* key = KeyOfField(bind_data, col_id)) {
-      return bind_data.ColumnTypeById(key->columns.front());
+      return key->TypeOfColumn(bind_data.ColumnTypeById(key->columns.front()));
     }
     const auto& config = *bind_data.relation.config;
     const auto lookup = config.LookupField(col_id);
@@ -246,13 +246,7 @@ std::string ProjectionDisplayName(const ScanBindData& bind,
     if (bind.columns.Output(col_id).Derived()) {
       return bind.columns.pushed[col_id].name;
     }
-    if (column_index.IsPushdownExtract() && column_index.HasChildren() &&
-        col_id < bind.columns.types.size()) {
-      std::vector<std::string_view> path{names[col_id]};
-      DecodeExtractPath(column_index, bind.columns.types[col_id], path);
-      return absl::StrJoin(path, ".");
-    }
-    return names[col_id];
+    return column_index.GetName(names[col_id]);
   }
   if (col_id == duckdb::COLUMN_IDENTIFIER_ROW_ID) {
     return "row_id";
@@ -676,8 +670,12 @@ ScanChecks ColumnChecks(const ScanGlobalState& g) {
           .expr->ToString());
       return node;
     }
-    return column(cf.is_dynamic ? "Dynamic Column" : "Column",
-                  bind.DisplayColumnName(cf.field), *cf.filter);
+    auto name = bind.DisplayColumnName(cf.field);
+    if (cf.column_index) {
+      name = cf.column_index->GetName(name);
+    }
+    return column(cf.is_dynamic ? "Dynamic Column" : "Column", std::move(name),
+                  *cf.filter);
   };
   ScanChecks checks;
   irs::containers::ReserveMore(checks.nodes, g.col_filters.size());

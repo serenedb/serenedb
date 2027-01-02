@@ -11,7 +11,7 @@ statement ok
 SET disabled_optimizers = 'statistics_propagation';
 
 statement ok
-SET sdb_faults = 'verify_statement_explain_sql_strict';
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
 
 query
 SELECT i FROM offset_rows ORDER BY i LIMIT 1 OFFSET 1;
@@ -33,4 +33,4 @@ n	first_i	last_i
 45761	199999	245759
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

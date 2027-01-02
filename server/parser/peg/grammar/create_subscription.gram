@@ -1,6 +1,7 @@
-CreateSubscriptionStmt <- 'SUBSCRIPTION' ColId 'CONNECTION' StringLiteral 'PUBLICATION' List(ColId) WithOptionList?
+CreateSubscriptionInfo <- 'SUBSCRIPTION' name:ColId 'CONNECTION' connection:StringLiteral 'PUBLICATION' publications:List(ColId) options:WithOptionList?
 
-AlterSubscriptionStmt <- 'SUBSCRIPTION' PlaceName AlterSubscriptionAction
+AlterSubscriptionInfo <- target:AlteredSubscription AlterSubscriptionAction
+AlteredSubscription <- type=Subscription:'SUBSCRIPTION' object:PlaceName
 AlterSubscriptionAction <-
 	SubscriptionEnable /
 	SubscriptionDisable /
@@ -9,11 +10,14 @@ AlterSubscriptionAction <-
 	SubscriptionRefresh /
 	SubscriptionSkip /
 	SubscriptionOptions
-SubscriptionEnable <- 'ENABLE'
-SubscriptionDisable <- 'DISABLE'
-SubscriptionConnection <- 'CONNECTION' StringLiteral
-SubscriptionPublication <- PublicationChange 'PUBLICATION' List(ColId) WithOptionList?
-PublicationChange <- 'SET' / 'ADD' / 'DROP'
-SubscriptionRefresh <- 'REFRESH' 'PUBLICATION' WithOptionList?
-SubscriptionSkip <- 'SKIP' Parens(RelOption)
-SubscriptionOptions <- 'SET' OptionList
+SubscriptionEnable <- action=Enable:'ENABLE'
+SubscriptionDisable <- action=Disable:'DISABLE'
+SubscriptionConnection <- action=SetConnection:'CONNECTION' connection:StringLiteral
+SubscriptionPublication <- action:PublicationChange 'PUBLICATION' publications:List(ColId) options:WithOptionList?
+PublicationChange <- SetPublication / AddPublication / DropPublication
+SetPublication <- 'SET'
+AddPublication <- 'ADD'
+DropPublication <- 'DROP'
+SubscriptionRefresh <- action=RefreshPublication:('REFRESH' 'PUBLICATION') options:WithOptionList?
+SubscriptionSkip <- action=Skip:'SKIP' options:Parens(RelOption)
+SubscriptionOptions <- action=SetOptions:'SET' options:OptionList

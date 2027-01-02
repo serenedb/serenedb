@@ -20,10 +20,12 @@
 
 #include <limits>
 #include <optional>
+#include <utility>
 
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -370,17 +372,19 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
 template<VectorMetric M>
 class PanoramaQuantizerStats final : public QuantizerStats {
  public:
-  PanoramaQuantizerStats(uint32_t d, std::span<const byte_type> stats) : _d{d} {
+  PanoramaQuantizerStats(uint32_t d, duckdb::FilePin&& stats) : _d{d} {
     const size_t want = size_t{d} * d * sizeof(float);
     if (M == VectorMetric::L1 ||
-        stats.size() < sizeof(PanoramaStatsHeader) + want) {
+        stats.Size() < sizeof(PanoramaStatsHeader) + want) {
       return;
     }
-    const auto header = ReadPodHeader<PanoramaStatsHeader>(stats);
+    const auto header =
+      ReadPodHeader<PanoramaStatsHeader>({stats.Ptr(), stats.Size()});
     if (header.n_levels != PanoramaLevels(d) || header.d != d) {
       return;
     }
-    _rotation = stats.data() + sizeof(PanoramaStatsHeader);
+    stats.Narrow(sizeof(PanoramaStatsHeader), want);
+    _rotation = std::move(stats);
     _levels = header.n_levels;
   }
 
@@ -393,32 +397,31 @@ class PanoramaQuantizerStats final : public QuantizerStats {
 
   uint32_t Dim() const noexcept { return _d; }
   uint32_t Levels() const noexcept { return _levels; }
-  const byte_type* Rotation() const noexcept { return _rotation; }
+  const float* Rotation() const noexcept {
+    return reinterpret_cast<const float*>(_rotation.Ptr());
+  }
 
  private:
   uint32_t _d;
   uint32_t _levels = 0;
-  const byte_type* _rotation = nullptr;
+  duckdb::FilePin _rotation;
 };
 
 template<VectorMetric M>
 class PanoramaQuantizerCodebook final : public QuantizerCodebook {
  public:
-  PanoramaQuantizerCodebook(
-    std::shared_ptr<const PanoramaQuantizerStats<M>> stats,
-    std::span<const float> query)
-    : _stats{std::move(stats)}, _levels{_stats->Levels()} {
-    const auto d = _stats->Dim();
-    SDB_ASSERT(query.size() == d);
+  PanoramaQuantizerCodebook(const PanoramaQuantizerStats<M>& stats,
+                            std::span<const float> query)
+    : _d{stats.Dim()}, _levels{stats.Levels()} {
+    SDB_ASSERT(query.size() == _d);
     if (_levels == 0) {
       _query.assign(query.begin(), query.end());
       return;
     }
     if constexpr (M != VectorMetric::L1) {
-      _query.resize(d);
-      RotateVector(reinterpret_cast<const float*>(_stats->Rotation()),
-                   query.data(), _query.data(), d);
-      _pano = MakePanorama(d, kPanoramaBatch);
+      _query.resize(_d);
+      RotateVector(stats.Rotation(), query.data(), _query.data(), _d);
+      _pano = MakePanorama(_d, kPanoramaBatch);
       _cums.resize(_levels + 1);
       CumulativeNorms(*_pano, _query.data(), 1, _cums.data());
     }
@@ -426,7 +429,7 @@ class PanoramaQuantizerCodebook final : public QuantizerCodebook {
 
   std::unique_ptr<QuantizerReader> MakeReader() const final;
 
-  uint32_t Dim() const noexcept { return _stats->Dim(); }
+  uint32_t Dim() const noexcept { return _d; }
   uint32_t Levels() const noexcept { return _levels; }
   const byte_type* Query() const noexcept {
     return reinterpret_cast<const byte_type*>(_query.data());
@@ -439,7 +442,7 @@ class PanoramaQuantizerCodebook final : public QuantizerCodebook {
   }
 
  private:
-  std::shared_ptr<const PanoramaQuantizerStats<M>> _stats;
+  uint32_t _d;
   uint32_t _levels;
   std::vector<float> _query;
   std::vector<float> _cums;
@@ -555,19 +558,18 @@ std::unique_ptr<QuantizerReader> PanoramaQuantizerCodebook<M>::MakeReader()
 template<VectorMetric M>
 std::shared_ptr<const QuantizerCodebook>
 PanoramaQuantizerStats<M>::MakeCodebook(std::span<const float> query) const {
-  return MakeCodebookT<PanoramaQuantizerStats<M>, PanoramaQuantizerCodebook<M>>(
-    this, query);
+  return std::make_shared<const PanoramaQuantizerCodebook<M>>(*this, query);
 }
 
 }  // namespace
 
 std::shared_ptr<const QuantizerStats> MakePanoramaStats(
-  VectorMetric metric, uint32_t d, std::span<const byte_type> blob) {
-  std::shared_ptr<const QuantizerStats> stats;
-  Resolve<RawMetricAxis>(metric, [&]<VectorMetric M> {
-    stats = std::make_shared<const PanoramaQuantizerStats<M>>(d, blob);
-  });
-  return stats;
+  VectorMetric metric, uint32_t d, duckdb::FilePin&& blob) {
+  return Resolve<RawMetricAxis>(
+    metric, [&]<VectorMetric M> -> std::shared_ptr<const QuantizerStats> {
+      return std::make_shared<const PanoramaQuantizerStats<M>>(d,
+                                                               std::move(blob));
+    });
 }
 
 std::unique_ptr<QuantizerWriter> MakePanoramaWriter(uint32_t d,

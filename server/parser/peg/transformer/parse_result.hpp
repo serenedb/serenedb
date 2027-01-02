@@ -391,7 +391,7 @@ class StringLiteralParseResult : public ParseResult {
     } else if (string_type == SpecialStringCharacter::HEXADECIMAL_STRING) {
       special_string = "X";
     }
-    absl::StrAppend(out, ": ", special_string, "\"", result, "\"n");
+    absl::StrAppend(out, ": ", special_string, "\"", result, "\"\n");
   }
 };
 

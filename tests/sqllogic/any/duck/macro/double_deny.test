@@ -1,0 +1,83 @@
+statement ok
+CREATE TABLE barracks (hp int);
+
+statement ok
+CREATE TABLE creeps (health int);
+
+statement count 1
+INSERT INTO barracks VALUES (90);
+
+statement count 1
+INSERT INTO creeps VALUES (7);
+
+statement ok
+CREATE MACRO deny_front(stat) AS TABLE
+  SELECT stat AS target FROM barracks AS rax CROSS JOIN (SELECT * FROM creeps) AS wave;
+
+statement ok
+CREATE MACRO deny_back(stat) AS TABLE
+  SELECT stat AS target FROM (SELECT * FROM creeps) AS wave CROSS JOIN barracks AS rax;
+
+statement ok
+CREATE MACRO deny_both(stat) AS TABLE
+  SELECT stat AS target FROM barracks AS rax CROSS JOIN creeps AS wave;
+
+statement ok
+CREATE VIEW denials AS
+  SELECT first_hit.target AS front, last_hit.target AS back, both_hits.target AS direct
+  FROM deny_front(hp) AS first_hit
+  CROSS JOIN deny_back(hp) AS last_hit
+  CROSS JOIN deny_both(hp) AS both_hits;
+
+query
+SELECT * FROM denials;
+----
+front	back	direct
+90	90	90
+
+statement ok
+ALTER TABLE creeps RENAME COLUMN health TO hp;
+
+skipif duckdb
+query
+SELECT * FROM denials;
+----
+front	back	direct
+90	90	90
+
+onlyif duckdb
+statement error
+SELECT * FROM denials;
+----
+<REGEX>:.*Ambiguous reference to column name "hp".*
+
+
+statement error
+SELECT * FROM deny_front(hp);
+----
+<REGEX>:.*Ambiguous reference to column name "hp".*'rax.hp' or 'wave.hp'.*
+
+
+query
+SELECT * FROM deny_back(wave.hp);
+----
+target
+7
+
+statement ok
+DROP VIEW denials;
+
+statement ok
+DROP MACRO TABLE deny_front;
+
+statement ok
+DROP MACRO TABLE deny_back;
+
+statement ok
+DROP MACRO TABLE deny_both;
+
+statement ok
+DROP TABLE barracks;
+
+statement ok
+DROP TABLE creeps;

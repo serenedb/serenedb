@@ -24,7 +24,6 @@
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/constant.hpp"
-#include "server/planner/expression/iterator.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/comparison_join.hpp"
 #include "server/planner/operator/filter.hpp"
@@ -93,14 +92,6 @@ static void KeepOnlyNarrowestColumn(LogicalOperator& join, idx_t side,
 void ColumnLifetimeAnalyzer::StandardVisitOperator(LogicalOperator& op) {
   VisitOperatorExpressions(op);
   VisitOperatorChildren(op);
-}
-
-void ColumnLifetimeAnalyzer::ExtractColumnBindings(
-  const Expression& expr, std::vector<ColumnBinding>& bindings) {
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-    expr, [&](const BoundColumnRefExpression& bound_ref) {
-      bindings.push_back(bound_ref.Binding());
-    });
 }
 
 void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator& op) {

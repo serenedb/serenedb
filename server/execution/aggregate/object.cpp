@@ -24,8 +24,7 @@ namespace duckdb {
 
 AggregateObject::AggregateObject(BoundAggregateFunction function,
                                  FunctionData* bind_data, idx_t child_count,
-                                 idx_t payload_size, AggregateType aggr_type,
-                                 PhysicalType return_type,
+                                 idx_t payload_size, PhysicalType return_type,
                                  optional_ptr<const Expression> filter)
   : function(std::move(function)),
     bind_data_wrapper(
@@ -33,7 +32,6 @@ AggregateObject::AggregateObject(BoundAggregateFunction function,
                 : nullptr),
     child_count(child_count),
     payload_size(payload_size),
-    aggr_type(aggr_type),
     return_type(return_type),
     filter(filter) {}
 
@@ -41,8 +39,7 @@ AggregateObject::AggregateObject(BoundAggregateExpression& aggr)
   : AggregateObject(
       aggr.Function(), aggr.BindInfoMutable().get(), aggr.GetChildren().size(),
       AlignValue(aggr.Function().GetStateSize(aggr.BindInfoMutable().get())),
-      aggr.GetAggregateType(), aggr.GetReturnType().InternalType(),
-      aggr.GetFilter().get()) {}
+      aggr.GetReturnType().InternalType(), aggr.GetFilter().get()) {}
 
 AggregateObject::AggregateObject(const BoundWindowExpression& window)
   : AggregateObject(
@@ -50,7 +47,6 @@ AggregateObject::AggregateObject(const BoundWindowExpression& window)
       window.GetChildren().size(),
       AlignValue(
         window.AggregateFunction()->GetStateSize(window.BindInfo().get())),
-      window.Distinct() ? AggregateType::DISTINCT : AggregateType::NON_DISTINCT,
       window.GetReturnType().InternalType(), window.Filter().get()) {}
 
 bool AggregateObject::AnyDependsOnOrder(

@@ -64,6 +64,20 @@ Create a temporary table from a CSV file (automatically detecting column names a
 
 <SqlLogicTest id="reference/sql/statements/create-table/example_009" />
 
+`ON COMMIT` says what the end of a transaction does to the table:
+
+| Clause | At the end of each transaction |
+| :--- | :--- |
+| `ON COMMIT PRESERVE ROWS` | Nothing. This is the default |
+| `ON COMMIT DELETE ROWS` | The table loses its rows |
+| `ON COMMIT DROP` | The table is dropped, with the views and other objects that depend on it |
+
+A statement outside a transaction block is a transaction of its own, so there `ON COMMIT DROP` leaves no table behind. Load rows into a table that lives as long as the transaction, then merge them:
+
+<SqlLogicTest id="reference/sql/statements/create-table/temporary_on_commit" />
+
+In `CREATE TEMP TABLE ... AS`, the clause stands before `AS`. A table that keeps its rows can't have a foreign key to one with `ON COMMIT DELETE ROWS`: the transaction that writes to the referenced table fails when it commits.
+
 The `temp_directory` [setting](../../settings.md) names the directory for rows of temporary tables and intermediate results of queries that do not fit in memory. By default it is `temp` in the server directory. To use another directory, set it:
 
 <SqlLogicTest id="reference/sql/statements/create-table/example_010" />
@@ -159,7 +173,7 @@ The settings of the same names give the defaults of a new table, and the `defaul
 
 ## Key Lookups
 
-A filter that compares a single-column `PRIMARY KEY`, `UNIQUE` or `FOREIGN KEY` column with a value (`=`) or a list of values (`IN`) reads only the matching rows, whatever the column's type, instead of scanning the table. `EXPLAIN` shows it as an `Index Filter` on the column.
+A filter that compares a single-column `PRIMARY KEY`, `UNIQUE` or `FOREIGN KEY` column with a value (`=`) or a list of values (`IN`) reads only the matching rows, whatever the column's type, instead of scanning the table. `EXPLAIN` shows it as an `Index Filter` on the column. The table is scanned if the column, or the key that a foreign key references, has a collation, and if neither type of a foreign key holds all values of the other, as with `BIGINT` and `DOUBLE`.
 
 ## Check Constraints
 
@@ -202,6 +216,10 @@ Example:
 A foreign key may reference either a `PRIMARY KEY` or a `UNIQUE` column of the referenced table:
 
 <SqlLogicTest id="reference/sql/statements/create-table/example_026" />
+
+The two columns can have different types. Integers reference integers of another size, `REAL` and `DOUBLE PRECISION` each other, `DATE`, `TIMESTAMP` and `TIMESTAMPTZ` each other, and a `NUMERIC` one with other digits. Any other type must convert implicitly to the type of the key, as `INTEGER` does to `NUMERIC`. A value references the key that equals it, and a value that equals no key is refused, also when it's out of the range of the key's type:
+
+<SqlLogicTest id="reference/sql/statements/create-table/foreign_key_types" />
 
 Each statement checks the foreign keys of the rows it changes. With `DEFERRABLE INITIALLY DEFERRED` after it, a foreign key is checked when the transaction commits: see [Deferred Checking](../constraints.md#deferred-checking).
 

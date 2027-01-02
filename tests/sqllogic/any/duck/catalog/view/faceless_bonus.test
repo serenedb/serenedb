@@ -1,0 +1,73 @@
+statement ok
+CREATE TABLE faceless_replays (hero TEXT, bonus INTEGER);
+
+statement ok
+CREATE TABLE time_lock (gold INTEGER);
+
+statement ok
+INSERT INTO faceless_replays VALUES ('Void', 322), ('Chinchopa', 50);
+
+statement ok
+INSERT INTO time_lock VALUES (25);
+
+statement ok
+CREATE VIEW hidden_bonus AS SELECT * EXCLUDE (bonus)
+FROM faceless_replays CROSS JOIN time_lock;
+
+statement ok
+CREATE VIEW double_gold AS
+SELECT * RENAME (bonus AS stolen) FROM faceless_replays CROSS JOIN time_lock;
+
+query
+SELECT hero, gold FROM hidden_bonus ORDER BY hero;
+----
+hero	gold
+Chinchopa	25
+Void	25
+
+onlyif serenedb
+statement ok
+ALTER TABLE faceless_replays RENAME COLUMN bonus TO gold;
+
+query
+SELECT hero, stolen, gold FROM double_gold ORDER BY hero;
+----
+hero	stolen	gold
+Chinchopa	50	25
+Void	322	25
+
+onlyif serenedb
+statement ok
+SET VARIABLE replays = (SELECT pg_get_viewdef('hidden_bonus'::regclass));
+
+onlyif serenedb
+query
+SELECT hero, gold FROM query(getvariable('replays')) ORDER BY hero;
+----
+hero	gold
+Chinchopa	25
+Void	25
+
+onlyif serenedb
+statement ok
+SET VARIABLE replays = (SELECT pg_get_viewdef('double_gold'::regclass));
+
+onlyif serenedb
+query
+SELECT hero, stolen, gold FROM query(getvariable('replays')) ORDER BY hero;
+----
+hero	stolen	gold
+Chinchopa	50	25
+Void	322	25
+
+statement ok
+DROP VIEW hidden_bonus;
+
+statement ok
+DROP VIEW double_gold;
+
+statement ok
+DROP TABLE faceless_replays;
+
+statement ok
+DROP TABLE time_lock;

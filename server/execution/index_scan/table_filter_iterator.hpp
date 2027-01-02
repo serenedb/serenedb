@@ -46,6 +46,7 @@
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
+#include "server/planner/filter/compile_zonemap.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/filter/state.hpp"
 #include "server/planner/filter/table_filter.hpp"
@@ -106,8 +107,10 @@ struct ColFilterSpec {
   // IS NOT NULL replacement used when the segment's statistics classify the
   // filter TRUE_OR_NULL; owned by the scan state.
   const duckdb::TableFilter* not_null = nullptr;
-  std::span<const std::string_view> extract_path;
-  const duckdb::LogicalType* extract_type = nullptr;
+  const irs::ExtractPath* extract_path = nullptr;
+  // The type the filter reads the column with, or the field at the path. The
+  // type in a segment can hold names of an enum that have changed since.
+  const duckdb::LogicalType* type = nullptr;
   std::span<const irs::field_id> row_fields;
   std::span<const duckdb::LogicalType> row_types;
   std::span<const std::shared_ptr<const Filter>> row_leaves;
@@ -132,6 +135,8 @@ class ColFilterStateCache {
  public:
   duckdb::TableFilterState& State(duckdb::ClientContext& context,
                                   const duckdb::TableFilter& filter);
+  const duckdb::MultiColumnChecker& MultiChecker(
+    const duckdb::ExpressionFilter& filter);
   NullVerdict OnNull(duckdb::ClientContext& context,
                      const duckdb::TableFilter& filter,
                      const duckdb::LogicalType& type);
@@ -145,6 +150,7 @@ class ColFilterStateCache {
   struct Entry {
     const duckdb::TableFilter* filter = nullptr;
     std::unique_ptr<duckdb::TableFilterState> state;
+    std::unique_ptr<duckdb::MultiColumnChecker> multi_checker;
     std::unique_ptr<irs::ColumnReader::VectorScratch> scratch;
     std::unique_ptr<duckdb::DataChunk> chunk;
     std::optional<NullVerdict> on_null;
@@ -211,18 +217,21 @@ class ColFilterChain {
     duckdb::FilterExecutor* point_filter = nullptr;
     uint32_t point_heap_fetches = 0;
     bool point_heap = false;
-    std::span<const std::string_view> extract_path;
-    const duckdb::LogicalType* extract_type = nullptr;
+    const irs::ExtractPath* extract_path = nullptr;
+    const duckdb::LogicalType* type = nullptr;
     std::unique_ptr<irs::ExtractBinding> extract;
+    std::unique_ptr<duckdb::BaseStatistics> field_stats;
     duckdb::SelectionVector gathered;
     duckdb::idx_t gathered_count = 0;
   };
 
   bool Empty() const noexcept { return _cols.empty() && _rows.empty(); }
+  irs::SharedColumns& Shared() noexcept { return _shared; }
   std::span<Col> Cols() noexcept { return {_cols.data(), _cols.size()}; }
   void Clear() noexcept {
     _cols.clear();
     _rows.clear();
+    _shared.Clear();
   }
   // The column whose blocks bound a window; null when only row-gather
   // columns are bound, which hold no rows past their last value.
@@ -239,6 +248,7 @@ class ColFilterChain {
             duckdb::ClientContext& context, ColFilterStateCache& states);
   bool AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
                         const irs::ScanColumn& output);
+  bool AttachField(const ColumnstoreProjection& projection);
   // Allocates the private scratches of filter-only columns; call once after
   // every AttachOutputSlot.
   void FinishBind();
@@ -313,7 +323,8 @@ class ColFilterChain {
   // returns the survivor count.
   static duckdb::idx_t FilterDocsScores(duckdb::TableFilterState& state,
                                         irs::doc_id_t* docs,
-                                        irs::score_t* scores, duckdb::idx_t n);
+                                        irs::score_t* scores, duckdb::idx_t n,
+                                        bool missing_scores = false);
   // sel[0..survivors) hold the window's surviving span offsets (ascending):
   // compacts docs (and scores when non-null) so entry w corresponds to
   // anchor + sel[w]. In-place friendly: the write cursor never passes the
@@ -365,6 +376,8 @@ class ColFilterChain {
   bool AdmitRows(uint64_t row);
   detail::PointRead ClassifyPointReads() const noexcept;
 
+  const ExtractPath _whole;
+  SharedColumns _shared;
   std::vector<Col> _cols;
   std::vector<Row> _rows;
   duckdb::FilterExecutor* _dense = nullptr;

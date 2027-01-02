@@ -11,7 +11,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -49,6 +48,7 @@
 #include "server/parser/expression/function.hpp"
 #include "server/parser/expression/type.hpp"
 #include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 
@@ -954,7 +954,7 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
           "to_aggregate_state: an ordered aggregate state value must be a LIST "
           "of STRUCTs (the buffer of values), e.g. [{'v0': ...}, ...]"));
     }
-    auto buffer_columns =
+    const auto& buffer_columns =
       StructType::GetChildTypes(ListType::GetChildType(state_type));
     const idx_t column_count = buffer_columns.size();
     // the leading buffered columns are the aggregate's arguments - cast them to
@@ -966,12 +966,16 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
         ERR_MSG("to_aggregate_state: argument count ", aggr_arguments.size(),
                 " exceeds the number of state columns (", column_count, ")"));
     }
-    for (idx_t i = 0; i < aggr_arguments.size(); i++) {
-      if (aggr_arguments[i].IsComplete()) {
-        buffer_columns[i].second = aggr_arguments[i];
-      }
+    std::vector<LogicalType> column_types;
+    column_types.reserve(column_count);
+    for (idx_t i = 0; i < column_count; i++) {
+      column_types.push_back(i < aggr_arguments.size() &&
+                                 aggr_arguments[i].IsComplete()
+                               ? aggr_arguments[i]
+                               : buffer_columns[i].second);
     }
-    const auto buffer_struct = LogicalType::STRUCT(std::move(buffer_columns));
+    const auto buffer_struct =
+      FunctionBinder::SortedAggregateBufferType(column_types);
     std::vector<SortedAggregateStateOrder> orders;
     auto order_value = input.GetConstant(4);
     ParseOrderBys(order_value, column_count, orders);
@@ -980,7 +984,13 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
                       ERR_MSG("to_aggregate_state: an ordered aggregate state "
                               "must have at least one ORDER BY key"));
     }
-    bound_function.GetArguments()[0] = LogicalType::LIST(buffer_struct);
+    auto& buffer = bound_function.GetArguments()[0];
+    buffer = LogicalType::LIST(buffer_struct);
+    if (state_type != buffer) {
+      arguments[0] = BoundCastExpression::AddCastToType(
+        context, std::move(arguments[0]),
+        LogicalType::LIST(LogicalType::TUPLE(std::move(column_types))));
+    }
     bound_function.SetReturnType(CreateSortedAggregateStateType(
       aggr, bind_data->bind_data.get(), buffer_struct, orders));
     return std::move(bind_data);
@@ -1072,22 +1082,23 @@ class StateSource {
     if (const auto orders = properties.find("order_bys");
         orders != properties.end()) {
       ParseOrderBys(orders->second, Columns().size(), _orders);
+      for (idx_t at = 0; at < _arguments.size(); at++) {
+        if (!_arguments[at].IsComplete()) {
+          _arguments[at] = Columns()[at].second;
+        }
+      }
     }
   }
 
   bool IsSameAggregate(const StateSource& other) const {
     return _aggregate == other._aggregate && _orders == other._orders &&
            Separator() == other.Separator() &&
-           (_orders.empty() ||
-            absl::c_equal(Columns(), other.Columns(),
-                          [](const auto& left, const auto& right) {
-                            return absl::EqualsIgnoreCase(left.first,
-                                                          right.first);
-                          }));
+           (_orders.empty() || Columns().size() == other.Columns().size());
   }
 
   StateCast CastTo(const StateSource& target) const {
-    if (IsCount() && target.IsCount()) {
+    if (IsCount() && target.IsCount() && _orders.empty() &&
+        target._orders.empty()) {
       return StateCast::Succeeds;
     }
     if (!IsSameAggregate(target)) {
@@ -1170,6 +1181,7 @@ class StateSource {
     "arg_min",
     "arg_min_null",
     "arg_min_nulls_last",
+    "count",
     "first",
     "last",
     "list",
@@ -1285,6 +1297,21 @@ void ExportAggregateFunction::RegisterCasts(CastFunctionSet& casts) {
   casts.RegisterCombineTypesRule({AreStates, PickState});
 }
 
+static bool HoldsTypeOfUser(const LogicalType& type) {
+  return TypeVisitor::Contains(type, [](const LogicalType& part) {
+    return part.IsNamed() && !sdb::catalog::IsBuiltin(part.Oid());
+  });
+}
+
+//! Names a type by a cast, whose reference gets the schema when the statement
+//! is printed. A text has none
+static std::unique_ptr<ParsedExpression> TypeOfNull(const LogicalType& type) {
+  std::vector<std::unique_ptr<ParsedExpression>> arguments;
+  arguments.push_back(std::make_unique<CastExpression>(
+    type, ConstantExpression::FromValue(Value())));
+  return FunctionExpression::Builtin("get_type", std::move(arguments));
+}
+
 std::unique_ptr<ParsedExpression> ExportAggregateFunction::StateToSQL(
   const LogicalType& type, std::unique_ptr<ParsedExpression> value) {
   auto info = type.GetExtensionInfo();
@@ -1305,7 +1332,9 @@ std::unique_ptr<ParsedExpression> ExportAggregateFunction::StateToSQL(
   std::vector<LogicalType> types;
   std::map<idx_t, Value> constants;
   ParseStateParameters(parameters->second, types, constants);
-  std::vector<Value> signature;
+  const bool refers_to_types = absl::c_any_of(types, HoldsTypeOfUser);
+  std::vector<Value> type_texts;
+  std::vector<std::unique_ptr<ParsedExpression>> type_references;
   std::vector<std::unique_ptr<ParsedExpression>> constant_arguments;
   for (idx_t i = 0; i < types.size(); i++) {
     if (!TypeExpression::CanRepresent(types[i]) ||
@@ -1315,7 +1344,11 @@ std::unique_ptr<ParsedExpression> ExportAggregateFunction::StateToSQL(
         })) {
       return nullptr;
     }
-    signature.emplace_back(types[i].ToString());
+    if (refers_to_types) {
+      type_references.push_back(TypeOfNull(types[i]));
+    } else {
+      type_texts.emplace_back(types[i].ToString());
+    }
     auto entry = constants.find(i);
     std::unique_ptr<ParsedExpression> constant;
     try {
@@ -1330,8 +1363,11 @@ std::unique_ptr<ParsedExpression> ExportAggregateFunction::StateToSQL(
   std::vector<std::unique_ptr<ParsedExpression>> arguments;
   arguments.push_back(std::move(value));
   arguments.push_back(ConstantExpression::FromValue(name->second));
-  arguments.push_back(ConstantExpression::FromValue(
-    Value::LIST(LogicalType::VARCHAR, std::move(signature))));
+  arguments.push_back(
+    refers_to_types
+      ? FunctionExpression::Builtin("list_value", std::move(type_references))
+      : ConstantExpression::FromValue(
+          Value::LIST(LogicalType::VARCHAR, std::move(type_texts))));
   arguments.push_back(
     FunctionExpression::Builtin("list_value", std::move(constant_arguments)));
   auto orders = info->properties.find("order_bys");
@@ -1391,8 +1427,7 @@ std::unique_ptr<BoundAggregateExpression> ExportAggregateFunction::Bind(
   D_ASSERT(bound_function.HasStateFinalizeCallback());
   D_ASSERT(child_aggregate->Function().GetReturnType().id() !=
            LogicalTypeId::INVALID);
-  if (child_aggregate->GetOrderBys() &&
-      !child_aggregate->GetOrderBys()->orders.empty()) {
+  if (child_aggregate->SortsItsInput()) {
     // ordered aggregate: export the buffer of values. The sorted wrapper is
     // built later (physical planning); here we only fix the AGGREGATE_STATE
     // type so downstream binding (finalize/combine) sees it
@@ -1407,6 +1442,7 @@ std::unique_ptr<BoundAggregateExpression> ExportAggregateFunction::Bind(
                      buffer_struct, orders));
     return child_aggregate;
   }
+  child_aggregate->GetOrderBysMutable().reset();
   SetStateExport(*child_aggregate,
                  CreateAggregateStateType(bound_function,
                                           child_aggregate->BindInfo().get()));

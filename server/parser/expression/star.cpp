@@ -20,6 +20,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 
 namespace duckdb {
 namespace {
@@ -37,6 +38,7 @@ std::string Sorted(const auto& list, const auto& text) {
 }  // namespace
 
 std::string StarExpression::ToString() const {
+  StackDepth::Check();
   if (expr) {
     return columns ? absl::StrCat("COLUMNS(", expr->ToString(), ")")
                    : absl::StrCat("(", expr->ToString(), ").*");
@@ -99,6 +101,15 @@ bool StarExpression::IsStar(const ParsedExpression& a) {
   }
   auto& star = downCast<StarExpression>(a);
   return star.columns == false;
+}
+
+bool StarExpression::IsRow(const ParsedExpression& a) {
+  if (!IsStar(a)) {
+    return false;
+  }
+  const auto& star = downCast<StarExpression>(a);
+  return !star.relation_name.empty() && star.exclude_list.empty() &&
+         star.replace_list.empty() && star.rename_list.empty();
 }
 
 bool StarExpression::IsColumns(const ParsedExpression& a) {

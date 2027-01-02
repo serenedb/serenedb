@@ -24,7 +24,7 @@ SELECT count(*) = (SELECT count(*) FROM (SELECT r, u, count(*) FROM t GROUP BY r
 t
 
 query
-SELECT count(DISTINCT n), count(*) FROM (SELECT DISTINCT n FROM t)
+SELECT count(DISTINCT -n), count(*) FROM (SELECT DISTINCT n FROM t)
 ----
 68182	68183
 

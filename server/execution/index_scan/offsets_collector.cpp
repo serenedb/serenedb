@@ -24,6 +24,7 @@
 #include <absl/functional/overload.h>
 
 #include <algorithm>
+#include <functional>
 #include <span>
 
 #include "iresearch/search/queries/multiterm_state.hpp"
@@ -31,8 +32,7 @@
 #include "iresearch/search/queries/phrase.hpp"
 #include "iresearch/search/queries/phrase_state.hpp"
 #include "iresearch/search/queries/term_state.hpp"
-#include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/containers/sort_unique.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace sdb::connector {
 
@@ -62,9 +62,8 @@ void PrepareFilterEntry(FilterEntry& entry, const irs::TermReader* reader) {
   entry.absent = entry.root == nullptr;
 }
 
-void FillRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
-                    std::vector<highlight::HitRange>& hits) {
-  hits.clear();
+void AppendRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
+                      std::vector<irs::offsets::Range>& hits) {
   if (max_pairs == 0) {
     return;
   }
@@ -85,22 +84,23 @@ void FillRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
       const std::span chunk{state.scratch.data(),
                             std::min(state.scratch.size(), max_pairs - taken)};
       const auto count = entry.root->Run(doc_id, chunk);
-      irs::containers::ReserveMore(hits, count);
-      for (uint32_t i = 0; i != count; ++i) {
-        hits.emplace_back(chunk[i].start, chunk[i].end);
-      }
+      hits.append_range(chunk.first(count));
       taken += count;
       if (count != chunk.size()) {
         break;
       }
     }
   }
-  if (state.entries.size() > 1) {
-    irs::containers::SortUnique(hits);
+}
+
+void FinishRowOffsets(std::vector<irs::offsets::Range>& hits, size_t row_begin,
+                      size_t max_pairs) {
+  auto row = std::span{hits}.subspan(row_begin);
+  if (absl::c_adjacent_find(row, std::greater_equal<>{}) != row.end()) {
+    irs::ordering::UnstableSort(row);
+    row = row.first(std::ranges::unique(row).begin() - row.begin());
   }
-  if (hits.size() > max_pairs) {
-    hits.resize(max_pairs);
-  }
+  hits.resize(row_begin + std::min(row.size(), max_pairs));
 }
 
 FieldState* OffsetsCollector::FindFieldState(

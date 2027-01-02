@@ -1,0 +1,30 @@
+onlyif serenedb
+statement ok
+SET SESSION enable_optimizer = false;
+
+statement ok
+PREPARE roshan_hits(integer) AS
+SELECT team, count(*) AS swings, max(damage) AS hardest_hit
+FROM (VALUES
+    ('Dire', NULL), ('Dire', NULL),
+    ('Radiant', NULL), ('Radiant', 0),
+    ('Roshan', 80), ('Roshan', 120)
+) AS pit(team, damage)
+GROUP BY team
+HAVING max(damage) IS NOT DISTINCT FROM $1
+ORDER BY team;
+
+query
+EXECUTE roshan_hits(NULL::integer);
+----
+team	swings	hardest_hit
+Dire	2	NULL
+
+query
+EXECUTE roshan_hits(0);
+----
+team	swings	hardest_hit
+Radiant	2	0
+
+statement ok
+DEALLOCATE roshan_hits;

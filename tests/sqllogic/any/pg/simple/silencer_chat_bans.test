@@ -1,0 +1,45 @@
+statement ok
+CREATE TABLE mutes (hero text, duration interval);
+
+statement count 5
+INSERT INTO mutes VALUES ('Axe', '24 hours'), ('Lion', '1 day'), ('Pudge', '1 day'),
+                         ('Riki', NULL), ('Zeus', '2 days');
+
+query
+SELECT m.hero, q.reports, q.shortest
+FROM mutes m CROSS JOIN LATERAL (
+    SELECT count(*) AS reports, min(p.penalty) AS shortest
+    FROM (VALUES (1, INTERVAL '12 hours', INTERVAL '1 day'),
+                 (2, INTERVAL '2 days', INTERVAL '24 hours'),
+                 (3, INTERVAL '1 day', NULL)) AS p(penalty, low, high)
+    WHERE m.duration BETWEEN SYMMETRIC p.low AND p.high
+) q ORDER BY m.hero;
+----
+hero	reports	shortest
+Axe	2	1
+Lion	2	1
+Pudge	2	1
+Riki	0	NULL
+Zeus	1	2
+
+query
+SELECT m.hero, (
+    SELECT count(*)
+    FROM mutes other
+    WHERE other.duration = m.duration
+      AND EXISTS (
+          SELECT 1
+          WHERE extract(hour FROM other.duration) = extract(hour FROM m.duration)
+      )
+) AS matching_bans
+FROM mutes m ORDER BY m.hero;
+----
+hero	matching_bans
+Axe	1
+Lion	2
+Pudge	2
+Riki	0
+Zeus	1
+
+statement ok
+DROP TABLE mutes;

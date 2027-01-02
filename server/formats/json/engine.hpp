@@ -167,8 +167,7 @@ class JsonScan {
   void UseFilterOrder(optional_ptr<AdaptiveFilter> order) {
     pushed_filters.UseOrder(order);
   }
-  bool Park(TableFunctionInput& input);
-  ~JsonScan();
+  bool Park(TableFunctionInput& input) { return intake.Park(input); }
 
   bool Claim();
   bool Claimed() const { return claimed; }
@@ -294,15 +293,15 @@ class JsonScan {
   idx_t unit = 0;
   idx_t begin = 0;
   idx_t unit_records = 0;
-  bool claimed = false;
-  bool loaded = false;
   optional_ptr<JSONStructureSample> sample;
   bool first = false;
   bool done = false;
   bool stopped = false;
   bool idle = false;
   bool after_comma = false;
-  std::optional<RowIntake> intake;
+  bool claimed = false;
+  bool loaded = false;
+  RowIntake intake;
   ArenaAllocator arena;
   JSONTreeParser parser;
   JSONStringWriter writer;

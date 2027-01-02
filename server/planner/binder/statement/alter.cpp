@@ -340,7 +340,7 @@ BoundStatement BindAlterDatabase(Binder& binder, AlterDatabaseInfo& info) {
 
 BoundStatement BindAlterServer(Binder& binder, AlterServerInfo& info) {
   constexpr std::string_view kCommand = "ALTER_SERVER";
-  using Action = AlterServerInfo::Action;
+  using Action = AlterServerOption::Action;
   auto found = FindTarget(binder, info.target, AclMode::Own);
   if (auto elsewhere = AlterElsewhere(binder, kCommand, found, info)) {
     return *std::move(elsewhere);
@@ -421,6 +421,8 @@ BoundStatement Binder::Bind(AlterStatement& statement) {
       return BindAlterFunction(*this, downCast<AlterFunctionInfo>(info));
     case Domain:
       return BindAlterDomain(*this, downCast<AlterDomainInfo>(info));
+    case Enum:
+      return BindAlterEnum(*this, downCast<AlterEnumInfo>(info));
     case Job:
       return BindAlterJob(*this, downCast<AlterJobInfo>(info));
     case Schema:

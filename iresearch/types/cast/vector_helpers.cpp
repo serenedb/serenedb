@@ -14,104 +14,77 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
+#include <cstring>
+
 #include "iresearch/types/cast/array_tokenizer.hpp"
-#include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
 
-NestedChildText VectorCastHelpers::BindChildText(BindCastInput& input,
-                                                 const LogicalType& type) {
-  if (!type.IsNested()) {
-    return {CalculateEscapedStringLength, WriteEscapedString};
-  }
-  if (type.IsNamed() &&
-      input.function_set.HasExactRegisteredCast(type, LogicalType::VARCHAR)) {
-    return {CalculateOwnTextLength, WriteEscapedString};
-  }
-  return {CalculateStringLength, WriteString};
-}
-
 static bool IsNull(std::string_view text) {
   return absl::EqualsIgnoreCase(text, "null");
 }
 
-static const ByteSet NESTED_TEXT_SPECIALS("\\'\"[]{}()");
-
-template<bool RESPECT_SCOPES>
-static string_t UnescapePart(Vector& vec, std::string_view text) {
-  auto allocated_string = StringVector::EmptyString(vec, text.size());
-  auto string_data = allocated_string.GetDataWriteable();
-  bool quoted = false;
-  char quote_char = '\0';
-  std::vector<char> scopes;
-  const char* written = RewriteSpecials(
-    string_data, text, NESTED_TEXT_SPECIALS,
-    [&](char*& out, idx_t at) -> idx_t {
-      const char current_char = text[at];
-      if (current_char == '\\' &&
-          (quoted || (scopes.empty() && at + 1 < text.size() &&
-                      (text[at + 1] == '\'' || text[at + 1] == '"')))) {
-        if (!scopes.empty()) {
-          *out++ = current_char;
-        }
-        if (at + 1 < text.size()) {
-          *out++ = text[at + 1];
-          return at + 2;
-        }
-        return at + 1;
-      }
-      if (current_char == '\'' || current_char == '"') {
-        if (quoted && current_char == quote_char) {
-          quoted = false;
-          if (scopes.empty()) {
-            return at + 1;
-          }
-        } else if (!quoted) {
-          quoted = true;
-          quote_char = current_char;
-          if (scopes.empty()) {
-            return at + 1;
-          }
-        }
-      }
-      if (!quoted && !scopes.empty() && current_char == scopes.back()) {
-        scopes.pop_back();
-      }
-      if (RESPECT_SCOPES && !quoted &&
-          (current_char == '[' || current_char == '{' || current_char == '(')) {
-        scopes.push_back(DuckDBListGrammar::Closer(current_char));
-      }
-      *out++ = current_char;
-      return at + 1;
-    });
-  return string_t(string_data,
-                  UnsafeNumericCast<uint32_t>(written - string_data));
-}
+static bool IsQuote(char c) { return c == '\'' || c == '"'; }
 
 template<bool RESPECT_SCOPES = true>
 static string_t HandleString(Vector& vec, std::string_view text) {
-  const idx_t special = FindSpecial(text, 0, NESTED_TEXT_SPECIALS);
-  if (special == text.size()) {
-    return string_t(text.data(), UnsafeNumericCast<uint32_t>(text.size()));
+  const idx_t quote = FindSpecial(text, 0, MatchAny('\'', '"'));
+  if (quote == text.size()) {
+    return string_t::Unsafe(text);
   }
-  if (special == 0 && (text[0] == '\'' || text[0] == '"')) {
-    const idx_t close = FindSpecial(text, 1, NESTED_TEXT_SPECIALS);
-    if (close + 1 == text.size() && text[close] == text[0]) {
-      return string_t(text.data() + 1,
-                      UnsafeNumericCast<uint32_t>(text.size() - 2));
-    }
+  if (quote == 0 && text.back() == text.front() &&
+      FindSpecial(text, 1, MatchAny(text.front(), '\\')) + 1 == text.size()) {
+    return string_t::Unsafe(text.substr(1, text.size() - 2));
   }
-  return UnescapePart<RESPECT_SCOPES>(vec, text);
+  auto result = StringVector::EmptyString(vec, text.size());
+  auto* const begin = result.GetDataWriteable();
+  char quoted = '\0';
+  const auto* const end = RewriteSpecials(
+    begin, text, MatchAny('\\', '\'', '"', '[', '{', '('),
+    [&](char*& out, idx_t at) -> idx_t {
+      const char c = text[at];
+      idx_t next = at + 1;
+      if (c == '\\' &&
+          (quoted || (next < text.size() && IsQuote(text[next])))) {
+        if (next < text.size()) {
+          *out++ = text[next++];
+        }
+        return next;
+      }
+      if (IsQuote(c) && (!quoted || quoted == c)) {
+        quoted = quoted ? '\0' : c;
+        return next;
+      }
+      if constexpr (RESPECT_SCOPES) {
+        if (!quoted && DuckDBListGrammar::Closer(c)) {
+          next = std::min<idx_t>(
+            DuckDBListGrammar::SkipGroup(text, at, [] { return true; }),
+            text.size());
+        }
+      }
+      memcpy(out, text.data() + at, next - at);
+      out += next - at;
+      return next;
+    });
+  result.SetSizeAndFinalize(UnsafeNumericCast<uint32_t>(end - begin),
+                            text.size());
+  return result;
 }
 
-IRS_FORCE_INLINE bool NestedTextParts::Set(idx_t idx, std::string_view text) {
+IRS_FORCE_INLINE bool NestedTextParts::Set(idx_t idx, std::string_view text,
+                                           bool plain) {
+  if (!plain) {
+    _data[idx] = HandleString(_vector, text);
+    return true;
+  }
   if (IsNull(text)) {
     SetNull(idx);
     return false;
   }
-  _data[idx] = HandleString(_vector, text);
+  _data[idx] = string_t::Unsafe(text);
   return true;
 }
 
@@ -119,9 +92,9 @@ bool SplitListText(const string_t& input, char delimiter, idx_t& end,
                    NestedTextParts& parts, const CastParameters& parameters) {
   return SplitDuckDBList(
     input.AsView(), delimiter,
-    [&](std::string_view element) {
+    [&](std::string_view element, bool plain) {
       parts.Reserve(end + 1);
-      parts.Set(end++, element);
+      parts.Set(end++, element, plain);
     },
     [&] { parameters.InterruptCheck(); });
 }
@@ -131,9 +104,9 @@ bool SplitArrayText(const string_t& input, idx_t begin, idx_t array_size,
                     const CastParameters& parameters) {
   return SplitDuckDBList(
     input.AsView(), ',',
-    [&](std::string_view element) {
+    [&](std::string_view element, bool plain) {
       if (const auto idx = elements++; idx < array_size) {
-        parts.Set(begin + idx, element);
+        parts.Set(begin + idx, element, plain);
       }
     },
     [&] { parameters.InterruptCheck(); });
@@ -143,16 +116,18 @@ bool SplitMapText(const string_t& input, idx_t& end, NestedTextParts& keys,
                   NestedTextParts& values, const CastParameters& parameters) {
   return SplitDuckDBMap(
     input.AsView(),
-    [&](std::string_view key) {
+    [&](std::string_view key, bool plain) {
       keys.Reserve(end + 1);
       values.Reserve(end + 1);
-      if (!keys.Set(end, key)) {
+      if (!keys.Set(end, key, plain)) {
         values.SetNull(end++);
         return false;
       }
       return true;
     },
-    [&](std::string_view value) { values.Set(end++, value); },
+    [&](std::string_view value, bool plain) {
+      values.Set(end++, value, plain);
+    },
     [&] { parameters.InterruptCheck(); });
 }
 
@@ -175,29 +150,49 @@ optional_idx StructFieldNames::Find(const string_t& key) {
 bool SplitStructText(const string_t& input, idx_t row,
                      StructFieldNames& child_names, Vector& key_strings,
                      std::span<NestedTextParts> children) {
+  auto& last_keys = child_names.last_keys;
   optional_idx named;
+  idx_t next_key = 0;
   idx_t next_child = 0;
   return SplitDuckDBStruct(
     input.AsView(),
-    [&](std::string_view key) {
+    [&](std::string_view rest) -> idx_t {
+      if (next_key >= last_keys.size() ||
+          !rest.starts_with(last_keys[next_key].text)) {
+        return 0;
+      }
+      named = last_keys[next_key].child_idx;
+      return last_keys[next_key].text.size();
+    },
+    [&](std::string_view key, std::string_view text) {
       if (IsNull(key)) {
         return false;
       }
       named = child_names.Find(HandleString<false>(key_strings, key));
-      return named.IsValid();
+      if (!named.IsValid()) {
+        return false;
+      }
+      if (next_key < last_keys.size()) {
+        last_keys[next_key] = {text, named.GetIndex()};
+      }
+      return true;
     },
-    [&](std::string_view value) {
+    [&](std::string_view value, bool plain) {
       idx_t child_idx;
       if (named.IsValid()) {
         child_idx = named.GetIndex();
         named = optional_idx();
+        next_key++;
       } else if (next_child == children.size()) {
         return false;
       } else {
         child_idx = next_child++;
+        if (value.empty()) {
+          return true;
+        }
       }
       auto& child = children[child_idx];
-      if (child.Set(row, value)) {
+      if (child.Set(row, value, plain)) {
         child.SetValid(row);
       }
       return true;

@@ -104,6 +104,8 @@ inline constexpr uint32_t kMaxAuthToken = 65535;
 // KiB).
 inline constexpr uint32_t kMaxSaslMessage = 1024;
 
+inline constexpr uint32_t kLongKeyMinor = 2;
+
 inline constexpr char kTlsHandshakeRecord = 0x16;
 
 inline constexpr size_t kCopyReadBlock = 64 << 10;
@@ -335,32 +337,30 @@ CopiedTable FindCopiedTable(ConnectionContext& context,
   return found;
 }
 
-// Staged (not written to the metrics) because QueryBegin resets the metrics
-// before applying it.
-void StagePendingCopyProgress(ConnectionContext& context,
-                              const duckdb::SQLStatement& statement) {
+ConnectionContext::ShownCommand CommandOf(
+  ConnectionContext& context, const duckdb::SQLStatement& statement) {
   if (statement.type == duckdb::StatementType::CREATE_STATEMENT) {
     const auto& info =
       *irs::utils::downCast<duckdb::CreateStatement>(statement).info;
     if (info.kind == catalog::Kind::Table &&
         irs::utils::downCast<duckdb::CreateTableInfo>(info).query) {
-      context.pending_copy_command = sdb::pg::ProgressCommand::CreateTableAs;
+      return {.command = sdb::pg::ProgressCommand::CreateTableAs};
     }
-    return;
+    return {};
   }
   if (statement.type != duckdb::StatementType::COPY_STATEMENT) {
-    return;
+    return {};
   }
   const auto& info =
     *irs::utils::downCast<duckdb::CopyStatement>(statement).info;
-  context.pending_copy_command = info.is_from
-                                   ? sdb::pg::ProgressCommand::CopyFrom
-                                   : sdb::pg::ProgressCommand::CopyTo;
-  context.pending_copy_io =
-    info.file_path == "/dev/stdin" || info.file_path == "/dev/stdout"
-      ? sdb::pg::ProgressIoType::Pipe
-      : sdb::pg::ProgressIoType::File;
-  context.pending_copy_relid = FindCopiedTable(context, info).oid;
+  return {
+    .command = info.is_from ? sdb::pg::ProgressCommand::CopyFrom
+                            : sdb::pg::ProgressCommand::CopyTo,
+    .io = info.file_path == "/dev/stdin" || info.file_path == "/dev/stdout"
+            ? sdb::pg::ProgressIoType::Pipe
+            : sdb::pg::ProgressIoType::File,
+    .relid = FindCopiedTable(context, info).oid,
+  };
 }
 
 inline bool IsNativeCopyFormat(CopyFormat format) {
@@ -524,7 +524,7 @@ void PgWireSession::SetupConnection() {
     return true;
   });
   SDB_PARK_ONCE_ON_FAILURE("pause_login_before_register");
-  login.login.process = ProcessOf(_cancel_key);
+  login.login.process = ProcessOf(_cancel_pid);
   _conn.emplace(SessionIdentity{.login = login.login,
                                 .system_user = _system_user,
                                 .claims = _claims,
@@ -610,20 +610,14 @@ void PgWireSession::SendStartupBurst() {
   }
   _reported_settings_version = Session().SettingsNumber();
 
-  // BackendKeyData carries this session's cancel key (pid = high 32 bits,
-  // secret = low 32; both 4 bytes for the 3.0 protocol). A CancelRequest echoes
-  // them back so CancelRegistry can find and interrupt this connection.
-  {
-    message::Writer writer{this->_send};
-    auto* backend_key = writer.Alloc(13);
-    backend_key[0] = PQ_MSG_BACKEND_KEY_DATA;
-    absl::big_endian::Store32(backend_key + 1, 12);
-    absl::big_endian::Store32(backend_key + 5,
-                              static_cast<uint32_t>(_cancel_key >> 32));
-    absl::big_endian::Store32(backend_key + 9,
-                              static_cast<uint32_t>(_cancel_key & 0xffffffffu));
-    writer.Commit(false);
+  const auto secret = _cancel_token->Reveal(_protocol_minor >= kLongKeyMinor
+                                              ? CancelToken::kLongSecret
+                                              : CancelToken::kShortSecret);
+  if (secret.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("could not generate random cancel key"));
   }
+  WriteBackendKeyData(this->_send, _cancel_pid, secret);
   DrainNotices();
   WriteReadyForQuery(this->_send, 'I');
 }
@@ -631,7 +625,8 @@ void PgWireSession::SendStartupBurst() {
 std::unique_ptr<duckdb::QueryResult> PgWireSession::Submit(
   duckdb::PreparedStatement& prepared, const std::vector<duckdb::Value>& values,
   std::shared_ptr<WireSinkContext> wire) {
-  StagePendingCopyProgress(*_connection_ctx, prepared.GetStatement());
+  const auto shown = _connection_ctx->ShowNextQueryAs(
+    CommandOf(*_connection_ctx, prepared.GetStatement()));
   if (!wire) {
     return prepared.Submit(values, DrivenQuery());
   }
@@ -644,7 +639,8 @@ std::unique_ptr<duckdb::QueryResult> PgWireSession::Submit(
 std::unique_ptr<duckdb::QueryResult> PgWireSession::Submit(
   std::unique_ptr<duckdb::SQLStatement> statement,
   const std::shared_ptr<WireSinkContext>& wire) {
-  StagePendingCopyProgress(*_connection_ctx, *statement);
+  const auto shown =
+    _connection_ctx->ShowNextQueryAs(CommandOf(*_connection_ctx, *statement));
   FillContext(*_connection_ctx, wire->proto, CurrentOutputSettings());
   _connection_ctx->wire_sink = wire;
   absl::Cleanup disarm = [this] { _connection_ctx->wire_sink.reset(); };
@@ -683,7 +679,7 @@ std::shared_ptr<WireSinkContext> PgWireSession::MakeWireContext(
   }
   _wire_ctx->formats.assign(formats.begin(), formats.end());
   _wire_ctx->duckdb_rendering =
-    duckdb::Settings::Get<"sdb_rendering", Rendering>(*_connection_ctx) ==
+    duckdb::Settings::Get<duckdb::SdbRenderingSetting>(*_connection_ctx) ==
     Rendering::Duckdb;
   return _wire_ctx;
 }
@@ -1186,7 +1182,9 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
       co_await DriveStatementToResult(std::move(statement), pending, wire);
     if (&statement == &statements.back()) {
       if (Session().InImplicitBlock() && !_connection_ctx->cursors.empty()) {
-        not_held = co_await HoldCursors();
+        if (auto err = co_await HoldCursors()) {
+          irs::ThrowSqlError(std::move(*err));
+        }
       }
       if (auto err = CommitImplicitBlock()) {
         irs::ThrowSqlError(std::move(*err));
@@ -1390,7 +1388,8 @@ yaclib::Task<> PgWireSession::RunCopyToStdout(
   auto query = std::make_unique<duckdb::SelectStatement>(info.TakeSource());
   query->query = std::move(statement->query);
   auto prepared = PrepareInternal(std::move(query));
-  StagePendingCopyProgress(*_connection_ctx, *statement);
+  const auto shown =
+    _connection_ctx->ShowNextQueryAs(CommandOf(*_connection_ctx, *statement));
 
   std::vector<irs::pg::VarFormat> formats{irs::pg::VarFormat::Binary};
   if (!binary) {
@@ -1711,7 +1710,7 @@ void PgWireSession::HandleParse(ParseRequest request) {
     }
     const auto number = absl::StrCat(i + 1);
     parsed->named_param_map.try_emplace(number, i + 1);
-    if (!IsNumericOid(oid)) {
+    if (oid != irs::pg::kVoid && !IsNumericOid(oid)) {
       type_hints.emplace(number, sdb::pg::Oid2Type(oid, *_connection_ctx));
     }
   }
@@ -1756,8 +1755,7 @@ BindInfo PgWireSession::ParseBindVars(irs::pg::WireReader& message,
 
   std::vector<duckdb::Value> values;
   values.reserve(params);
-  irs::pg::DeserializeContext dctx;
-  irs::pg::FillDeserializeContext(*_connection_ctx, dctx);
+  irs::pg::DeserializeContext dctx{.client = _connection_ctx};
   for (uint16_t i = 0; i < params; ++i) {
     int32_t length = 0;
     if (!message.Read(length)) [[unlikely]] {
@@ -2012,9 +2010,11 @@ void PgWireSession::DescribePortal(Portal& portal) {
                  ? _connection_ctx->StatementOf(*portal.exec.pending)
                  : nullptr;
   if (!shape) {
-    shape =
-      ResolvePlan(*portal.stmt, portal.plan, portal.bind_info.param_values)
-        ->Describe(portal.bind_info.param_values);
+    const auto& values = portal.bind_info.param_values;
+    const auto plan = portal.exec.state == PortalState::Unstarted
+                        ? ResolvePlan(*portal.stmt, portal.plan, values)
+                        : portal.plan;
+    shape = plan->Describe(values);
   }
   if (shape->properties.return_type !=
       duckdb::StatementReturnType::QUERY_RESULT) {
@@ -2129,7 +2129,8 @@ yaclib::Task<> PgWireSession::HandleExecute(std::string_view payload) {
   if (IsCommit(statement) && !_connection_ctx->cursors.empty()) {
     not_held = co_await HoldCursors();
   }
-  if (kind == Statement::Kind::Cursor || portal.stmt->Declares()) {
+  if (kind == Statement::Kind::Cursor || portal.stmt->Declares() ||
+      portal.cursor) {
     portal.stmt->CountExecution(true);
     co_await ExecuteCursorStatement(portal, max_rows);
   } else if (kind == Statement::Kind::Copy) {
@@ -2224,9 +2225,10 @@ yaclib::Task<> PgWireSession::ExecutePrepared(Portal& portal,
                          co_await DriveQuery(*exec.pending, wire.get()));
       co_await FinishWireDrain(*wire);
       FinishDrive(exec.pending);
+      exec.wire = std::move(wire);
       exec.state = PortalState::Exhausted;
       WriteCommandComplete(this->_send, tag,
-                           wire->rows.load(std::memory_order_relaxed));
+                           exec.wire->rows.load(std::memory_order_relaxed));
       co_return {};
     }
     // Paged: the single Direct sink encodes into _send and suspends at the row
@@ -2387,13 +2389,53 @@ yaclib::Task<> PgWireSession::KeepRest(Portal& portal) {
   co_return {};
 }
 
+Portal* PgWireSession::FindCursor(const duckdb::Identifier& name) {
+  auto* portal = name.empty() ? nullptr : _proto.portals.Find(name);
+  if (!portal || portal->cursor) {
+    return portal;
+  }
+  const auto state = portal->exec.state;
+  if (state == PortalState::Done ||
+      portal->stmt->GetKind() != Statement::Kind::Prepared ||
+      portal->stmt->Declares()) {
+    return nullptr;
+  }
+  if (state == PortalState::Unstarted) {
+    PlanPortal(*portal);
+    if (!Statement::ReturnsRows(*portal->plan->Plan())) {
+      return nullptr;
+    }
+  }
+  StartCursor(*portal, {.name = std::string{name.GetIdentifierName()},
+                        .scroll = duckdb::CursorScroll::Forward});
+  return portal;
+}
+
 Portal& PgWireSession::CursorPortal(const duckdb::Identifier& name) {
-  auto* portal = _proto.portals.Find(name);
-  if (!portal || !portal->cursor) {
+  auto* portal = FindCursor(name);
+  if (!portal) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_CURSOR_NAME),
                     ERR_MSG("cursor \"", name, "\" does not exist"));
   }
   return *portal;
+}
+
+void PgWireSession::StartCursor(Portal& portal,
+                                const CursorDeclaration& declared) {
+  auto& exec = portal.exec;
+  if (exec.state == PortalState::Unstarted) {
+    exec.wire = MakeWireContext({});
+    exec.wire->paged = true;
+    exec.pending =
+      Submit(*portal.plan, portal.bind_info.param_values, exec.wire);
+    exec.pending->ThrowIfError();
+    exec.state = PortalState::Paging;
+  }
+  portal.cursor = std::make_unique<Cursor>(
+    *_connection_ctx, declared, portal.stmt->Text(),
+    *portal.plan->Describe(portal.bind_info.param_values));
+  portal.cursor->Passed(exec.wire->rows.load(std::memory_order_relaxed),
+                        exec.state == PortalState::Exhausted);
 }
 
 void PgWireSession::OpenCursor(const StatementPtr& statement, PlanPtr plan,
@@ -2416,15 +2458,7 @@ void PgWireSession::OpenCursor(const StatementPtr& statement, PlanPtr plan,
   if (declared.binary) {
     portal.bind_info.output_formats = {irs::pg::VarFormat::Binary};
   }
-  const auto shape = portal.plan->Describe(portal.bind_info.param_values);
-  portal.cursor = std::make_unique<Cursor>(*_connection_ctx, declared,
-                                           statement->Text(), *shape);
-  auto& exec = portal.exec;
-  exec.wire = MakeWireContext({});
-  exec.wire->paged = true;
-  exec.pending = Submit(*portal.plan, portal.bind_info.param_values, exec.wire);
-  exec.pending->ThrowIfError();
-  exec.state = PortalState::Paging;
+  StartCursor(portal, declared);
   std::move(drop).Cancel();
 }
 
@@ -2443,8 +2477,8 @@ void PgWireSession::DescribeFetch(const duckdb::SQLStatement& statement,
                                   std::span<const irs::pg::VarFormat> formats) {
   if (statement.type == duckdb::StatementType::FETCH_STATEMENT) {
     const auto& fetch = irs::utils::downCast<duckdb::FetchStatement>(statement);
-    const auto* portal = _proto.portals.Find(fetch.cursor);
-    if (!fetch.moves && portal && portal->cursor) {
+    const auto* portal = fetch.moves ? nullptr : FindCursor(fetch.cursor);
+    if (portal) {
       const auto& cursor = *portal->cursor;
       WriteRowDescription(this->_send, cursor.types, cursor.names,
                           cursor.origins, formats);
@@ -2468,9 +2502,10 @@ yaclib::Task<> PgWireSession::RunCursorStatement(
   } else if (statement->type == duckdb::StatementType::FETCH_STATEMENT) {
     const auto& fetch =
       irs::utils::downCast<duckdb::FetchStatement>(*statement);
-    const std::vector<irs::pg::VarFormat> formats =
-      CursorPortal(fetch.cursor).bind_info.output_formats;
-    rows = co_await Fetch(fetch, formats, true);
+    const auto format = CursorPortal(fetch.cursor).cursor->Declared().binary
+                          ? irs::pg::VarFormat::Binary
+                          : irs::pg::VarFormat::Text;
+    rows = co_await Fetch(fetch, {&format, 1}, true);
   } else {
     CloseCursor(
       irs::utils::downCast<duckdb::CloseCursorStatement>(*statement).cursor);
@@ -2492,7 +2527,9 @@ yaclib::Task<> PgWireSession::ExecuteCursorStatement(Portal& portal,
     if (rows == max_rows) {
       WriteEmptyFrame(this->_send, PQ_MSG_PORTAL_SUSPENDED);
     } else {
-      WriteCommandComplete(this->_send, kSelectTag, rows);
+      WriteCommandComplete(
+        this->_send, portal.stmt->Declares() ? kSelectTag : portal.stmt->Tag(),
+        rows);
     }
     co_return {};
   }
@@ -2591,7 +2628,7 @@ CursorStep PgWireSession::MoveCursor(const duckdb::FetchStatement& fetch) {
   auto& exec = portal.exec;
   const auto passed = exec.wire->rows.load(std::memory_order_relaxed);
   const auto end = exec.kept ? exec.kept->End() : passed;
-  const auto step = portal.cursor->Step(fetch.target, passed, end);
+  const auto step = portal.cursor->Step(fetch.target, fetch.moves, passed, end);
   const bool needs_all =
     step.position > end ||
     (fetch.target.direction == duckdb::FetchDirection::Absolute &&
@@ -2765,7 +2802,7 @@ yaclib::Task<bool> PgWireSession::Negotiate() {
                       ERR_MSG("too many connections"));
     }
 
-    if (_cancel && _cancel_key == 0) {
+    if (_cancel && _cancel_pid == 0) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("could not generate random cancel key"));
     }
@@ -2856,14 +2893,14 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
       continue;
     }
     if (code == static_cast<uint32_t>(CANCEL_REQUEST_CODE)) {
-      // CancelRequest payload: code(4) + backend pid(4) + secret(4). Look the
-      // (pid,secret) up in the shared registry and interrupt the target's
-      // running query cross-thread. No reply -- just close (per protocol).
+      // No reply -- just close (per protocol).
       irs::pg::WireReader request{frame.payload};
       request.Take(irs::pg::kInt32);
-      const auto key = request.Read<uint64_t>();
+      const auto pid = request.Read<uint32_t>();
+      const auto secret = request.Rest();
       if (_cancel && request.Ok()) {
-        _cancel->Cancel(key);
+        _cancel->Cancel(pid, {reinterpret_cast<const uint8_t*>(secret.data()),
+                              secret.size()});
       }
       co_return StartupOutcome::Close;
     }
@@ -2881,6 +2918,7 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("unsupported frontend protocol ", startup.major,
                               ".", startup.minor, ": server supports ",
+                              PG_PROTOCOL_MAJOR(PG_PROTOCOL_EARLIEST), ".0 to ",
                               kLatestMajor, ".", kLatestMinor));
     }
     if (!startup.terminated) {
@@ -2888,12 +2926,14 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
                       ERR_MSG("invalid startup packet layout: expected "
                               "terminator as last byte"));
     }
+    _protocol_minor = std::min(startup.minor, kLatestMinor);
     // A newer minor version or unrecognized _pq_ options are negotiated down to
     // what we support rather than dropping the connection.
     if (startup.minor > kLatestMinor || !startup.unrecognized_pq.empty()) {
-      WriteNegotiateProtocolVersion(this->_send,
-                                    static_cast<int32_t>(PG_PROTOCOL_LATEST),
-                                    startup.unrecognized_pq);
+      WriteNegotiateProtocolVersion(
+        this->_send,
+        static_cast<int32_t>(PG_PROTOCOL(kLatestMajor, _protocol_minor)),
+        startup.unrecognized_pq);
     }
     co_return StartupOutcome::Proceed;
   }

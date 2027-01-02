@@ -26,7 +26,6 @@
 #include <atomic>
 #include <charconv>
 #include <cstdlib>
-#include <cstring>
 #include <string_view>
 
 #include "iresearch/utils/log/log.hpp"
@@ -56,32 +55,12 @@ std::atomic<const char*> gStateString{nullptr};
   }
   if (const char* state = gStateString.load(std::memory_order_relaxed);
       state && state[0] != '\0') {
-    // Two-shot write: "[state=<tag>] " then the abseil line. LogCrash is
-    // signal-safe (write(2) to stderr, fixed-size stack buffer).
-    char prefix[64];
-    size_t pos = 0;
-    auto append = [&](std::string_view s) noexcept {
-      size_t n = std::min(s.size(), sizeof(prefix) - pos);
-      std::memcpy(prefix + pos, s.data(), n);
-      pos += n;
-    };
-    append("[state=");
-    append(state);
-    append("] ");
-    // Emit prefix + abseil line as a single LogCrash call so they share one
-    // "[FATAL] " header rather than producing two separate log lines.
-    char buf[4096];
-    size_t out = 0;
-    auto buf_append = [&](std::string_view s) noexcept {
-      size_t n = std::min(s.size(), sizeof(buf) - out);
-      std::memcpy(buf + out, s.data(), n);
-      out += n;
-    };
-    buf_append(std::string_view{prefix, pos});
-    buf_append(sv);
-    log::LogCrash(std::string_view{buf, out});
+    // Emit "[state=<tag>] " + abseil line as a single LogCrash call so they
+    // share one "[FATAL] " header rather than producing two separate log lines.
+    // LogCrash is signal-safe (write(2) to stderr, fixed-size stack buffer).
+    log::LogCrash({"[state=", state, "] ", sv});
   } else {
-    log::LogCrash(sv);
+    log::LogCrash({sv});
   }
 }
 
@@ -99,36 +78,22 @@ void CrashHandler::SetState(std::string_view state) {
   // ; <message>". No heap touch -- this path is reachable from signal-adjacent
   // contexts via SDB_ASSERT, and LogCrash takes the async-signal-safe
   // write(2) route directly.
-  char buf[2048];
-  size_t pos = 0;
-  auto append = [&](std::string_view s) noexcept {
-    size_t n = std::min(s.size(), sizeof(buf) - pos);
-    std::memcpy(buf + pos, s.data(), n);
-    pos += n;
-  };
-  auto append_int = [&](long v) noexcept {
-    char tmp[24];
-    append({tmp, std::to_chars(tmp, tmp + sizeof(tmp), v).ptr});
-  };
-  append("assertion failed in ");
-  append(file ? std::string_view{file} : std::string_view{"unknown"});
-  append(":");
-  append_int(line);
-  if (func) {
-    append(" [");
-    append(func);
-    append("]");
-  }
-  append(": ");
-  if (context) {
-    append(context);
-  }
-  if (!message.empty()) {
-    append(" ; ");
-    append(message);
-  }
-
-  log::LogCrash(std::string_view{buf, pos});
+  char digits[24];
+  const std::string_view line_text{
+    digits, std::to_chars(digits, digits + sizeof(digits), line).ptr};
+  log::LogCrash({
+    "assertion failed in ",
+    file ? file : "unknown",
+    ":",
+    line_text,
+    func ? " [" : "",
+    func ? func : "",
+    func ? "]" : "",
+    ": ",
+    context ? context : "",
+    message.empty() ? "" : " ; ",
+    message,
+  });
 
   // Raise SIGABRT -- absl::InstallFailureSignalHandler catches it and dumps
   // a symbolized stack trace before terminating the process.

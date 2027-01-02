@@ -21,9 +21,7 @@
 #include "server/remote/files/azure/store.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
-#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
@@ -92,12 +90,6 @@ bool CultureLess(std::string_view lhs, std::string_view rhs) noexcept {
   }
 }
 
-std::string BlockId(uint32_t index) {
-  char bytes[sizeof(index)];
-  absl::big_endian::Store32(bytes, index);
-  return absl::Base64Escape({bytes, sizeof(bytes)});
-}
-
 std::string Quoted(std::string_view etag) {
   if (etag.empty() || etag.front() == '"') {
     return std::string{etag};
@@ -157,13 +149,9 @@ void AzureStore::Prepare(const Call& call, std::string& url,
   const auto config = Settings();
   attempts.prepared = config;
   attempts.options = config->refreshed ? &config->options : nullptr;
-  const auto scheme = config->base.find("://");
-  const auto slash = config->base.find('/', scheme + 3);
-  const std::string_view origin =
-    std::string_view{config->base}.substr(0, slash);
-  std::string path{slash == std::string::npos
-                     ? std::string_view{}
-                     : std::string_view{config->base}.substr(slash)};
+  const std::string_view base = config->base;
+  std::string path{url::Split(base).target};
+  const auto origin = base.substr(0, base.size() - path.size());
   path += '/';
   url::AppendEncoded(path, _url.container, url::kPathBytes);
   if (call.op != Op::List && call.op != Op::DeleteMany) {
@@ -576,7 +564,7 @@ UploadPart AzureStore::Upload(std::string_view key, std::string_view,
     call.query.emplace_back("position", absl::StrCat(offset));
     part.id = absl::StrCat(number);
   } else {
-    part.id = BlockId(number - 1);
+    part.id = Base64BigEndian(number - 1);
     call.query.emplace_back("comp", "block");
     call.query.emplace_back("blockid", part.id);
   }

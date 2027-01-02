@@ -320,7 +320,7 @@ PERFECT_HASH_GROUP_BY (est=200000) Groups: #0, #1
 
 
 query
-SELECT count(*) AS n FROM (SELECT * FROM (SELECT DISTINCT i FROM range(100000000000) r(i)) q WHERE i + i > 10 LIMIT 3) z;
+SELECT count(*) AS n FROM (SELECT * FROM (SELECT DISTINCT -i AS i FROM range(100000000000) r(i)) q WHERE i + i < 10 LIMIT 3) z;
 ----
 n
 3
@@ -400,8 +400,7 @@ EXPLAIN (FORMAT compact) SELECT id, (doc).status FROM (SELECT DISTINCT ON (id) i
 QUERY PLAN
 ORDER_BY (est=5000) Order By: id ASC
   HASH_GROUP_BY (est=5000) Groups: #0; Aggregates: arg_max_nulls_last(#1, #2)
-    PROJECTION (est=5000) Projections: id, struct_extract(doc, 'status'), ts
-      IRESEARCH_SCAN (est=5000) Table: ev_doc; Projections: id, doc, ts
+    IRESEARCH_SCAN (est=5000) Table: ev_doc; Projections: id, doc.status, ts
 
 
 query
@@ -443,8 +442,7 @@ EXPLAIN (FORMAT compact) SELECT id, (doc).a.x, (doc).b.z FROM (SELECT DISTINCT O
 ----
 QUERY PLAN
 PERFECT_HASH_GROUP_BY (est=49) Groups: #0; Aggregates: first(#1), first(#2)
-  PROJECTION (est=1000) Projections: id, struct_extract(struct_extract(doc, 'a'), 'x'), struct_extract(struct_extract(doc, 'b'), 'z')
-    IRESEARCH_SCAN (est=1000) Table: ev_nested; Projections: id, doc
+  IRESEARCH_SCAN (est=1000) Table: ev_nested; Projections: id, doc.a.x, doc.b.z
 
 
 statement ok
@@ -502,25 +500,25 @@ query
 EXPLAIN (FORMAT compact) SELECT kind, day, sum(1) FROM ev GROUP BY GROUPING SETS ((kind, day), (kind), (kind), (kind));
 ----
 QUERY PLAN
-CTE (est=500000) CTE Name: __grouping_sets_cte_9; Table Index: 9; Execution Mode: PIPELINE_DEPENDENT
-  PERFECT_HASH_GROUP_BY (est=250000) Groups: #0, #1; Aggregates: sum(#2) EXPORT_STATE
+CTE (est=3325) CTE Name: __grouping_sets_cte_9; Table Index: 9; Execution Mode: PIPELINE_DEPENDENT
+  PERFECT_HASH_GROUP_BY (est=3325) Groups: #0, #1; Aggregates: sum_no_overflow(#2) EXPORT_STATE
     PROJECTION (est=500000) Projections: kind, day, 1
       IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind, day
-  CTE (est=500000) CTE Name: __grouping_sets_cte_13; Table Index: 13; Execution Mode: PIPELINE_DEPENDENT
-    HASH_GROUP_BY (est=125000) Groups: #0; Aggregates: combine_aggr(#1)
-      PROJECTION (est=250000) Projections: #0, #2
-        CTE_SCAN (est=250000) CTE Index: 9
+  CTE (est=3325) CTE Name: __grouping_sets_cte_13; Table Index: 13; Execution Mode: PIPELINE_DEPENDENT
+    HASH_GROUP_BY (est=3325) Groups: #0; Aggregates: combine_aggr(#1)
+      PROJECTION (est=3325) Projections: #0, #2
+        CTE_SCAN (est=3325) CTE Index: 9
     UNION
-      PROJECTION (est=250000) Projections: #0, #1, finalize(#2)
-        CTE_SCAN (est=250000) CTE Index: 9
-      PROJECTION (est=125000) Projections: #0, NULL::INTEGER, finalize(#1)
-        CTE_SCAN (est=125000) CTE Index: 13
-      PROJECTION (est=62500) Projections: #0, NULL::INTEGER, finalize(#1)
-        HASH_GROUP_BY (est=62500) Groups: #0; Aggregates: combine_aggr(#1)
-          CTE_SCAN (est=125000) CTE Index: 13
-      PROJECTION (est=62500) Projections: #0, NULL::INTEGER, finalize(#1)
-        HASH_GROUP_BY (est=62500) Groups: #0; Aggregates: combine_aggr(#1)
-          CTE_SCAN (est=125000) CTE Index: 13
+      PROJECTION (est=3325) Projections: #0, #1, finalize(#2)
+        CTE_SCAN (est=3325) CTE Index: 9
+      PROJECTION (est=3325) Projections: #0, NULL::INTEGER, finalize(#1)
+        CTE_SCAN (est=3325) CTE Index: 13
+      PROJECTION (est=3325) Projections: #0, NULL::INTEGER, finalize(#1)
+        HASH_GROUP_BY (est=3325) Groups: #0; Aggregates: combine_aggr(#1)
+          CTE_SCAN (est=3325) CTE Index: 13
+      PROJECTION (est=3325) Projections: #0, NULL::INTEGER, finalize(#1)
+        HASH_GROUP_BY (est=3325) Groups: #0; Aggregates: combine_aggr(#1)
+          CTE_SCAN (est=3325) CTE Index: 13
 
 
 
@@ -622,6 +620,47 @@ PROJECTION (est=100000) Projections: CAST(#0 AS BIGINT), CAST(#1 AS BIGINT), __i
 
 statement ok
 DROP TABLE ev_wide;
+
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+query
+EXPLAIN (FORMAT compact) SELECT b FROM (SELECT count(DISTINCT day) OVER (PARTITION BY kind) AS a, count(DISTINCT name) OVER (PARTITION BY kind) AS b, sum(DISTINCT day) FILTER (WHERE id < 100) OVER (PARTITION BY kind) AS c FROM ev) q
+----
+QUERY PLAN
+PROJECTION (est=17857142857) Projections: b
+  HASH_JOIN (est=17857142857) Join Type: INNER; Conditions: kind IS NOT DISTINCT FROM #0
+    IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind
+    PERFECT_HASH_GROUP_BY (est=250000) Groups: #0; Aggregates: count_star()
+      PROJECTION (est=500000) Projections: #0
+        HASH_GROUP_BY (est=500000) Groups: #0, #1; Unread Groups: #1
+          IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind, name
+
+
+query
+EXPLAIN (FORMAT compact) SELECT a, c FROM (SELECT count(DISTINCT day) OVER (PARTITION BY kind) AS a, count(DISTINCT name) OVER (PARTITION BY kind) AS b, sum(DISTINCT day) FILTER (WHERE id < 100) OVER (PARTITION BY kind) AS c FROM ev) q
+----
+QUERY PLAN
+PROJECTION (est=17857142857) Projections: a, c
+  HASH_JOIN (est=17857142857) Join Type: INNER; Conditions: kind IS NOT DISTINCT FROM #0
+    IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind
+    CTE (est=250000) CTE Name: __aggregate_cte_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
+      IRESEARCH_SCAN (est=500000) Table: ev; Projections: day, kind, id
+      PROJECTION (est=250000) Projections: #1, #2, #0
+        HASH_JOIN (est=250000) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM #0
+          PERFECT_HASH_GROUP_BY (est=250000) Groups: #0; Aggregates: sum_no_overflow(#1)
+            PERFECT_HASH_GROUP_BY (est=500000) Groups: #0, #1
+              PROJECTION (est=500000) Projections: kind, day
+                PROJECTION (est=500000) Projections: #0, #1
+                  FILTER (est=500000) Expression: (id < 100)
+                    CTE_SCAN (est=500000) CTE Index: 17
+          PERFECT_HASH_GROUP_BY (est=250000) Groups: #0; Aggregates: count_star()
+            PROJECTION (est=500000) Projections: #0
+              PERFECT_HASH_GROUP_BY (est=500000) Groups: #0, #1
+                PROJECTION (est=500000) Projections: kind, day
+                  CTE_SCAN (est=500000) CTE Index: 17
 
 
 statement ok

@@ -1920,7 +1920,7 @@ void BM_PipelineLegacy(benchmark::State& state) {
   {
     analysis::TokenizerOptions c;
     analysis::StopwordsTokenizer::Options s;
-    s.mask = {"the", "and"};
+    s.stopwords = tests::Stopwords({"the", "and"});
     c.config = std::move(s);
     add(std::move(c));
   }

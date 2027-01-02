@@ -58,6 +58,7 @@ struct SearchColumnInfo {
   bool column_stored = false;
   irs::field_id text = irs::field_limits::invalid();
   irs::field_id key_field = irs::field_limits::invalid();
+  duckdb::LogicalType key_type;
   duckdb::LogicalType logical_type;
   search::ColumnTokenizer tokenizer;
   std::optional<uint32_t> levenshtein_max_terms;
@@ -278,6 +279,12 @@ bool IsStrictComparisonShape(const duckdb::Expression& expr);
 std::optional<duckdb::Value> ExactColumnValue(duckdb::ClientContext& context,
                                               const duckdb::LogicalType& type,
                                               const duckdb::Value& value);
+
+// Whether a local time that the clocks skip counts as the instant `value` too,
+// besides `exact`, the column's value for it.
+bool EqualsSkippedTime(duckdb::ClientContext& context,
+                       const duckdb::LogicalType& type,
+                       const duckdb::Value& value, const duckdb::Value& exact);
 
 absl::Status SetupTermClause(irs::TermClause& clause,
                              const SearchColumnInfo& column_info,

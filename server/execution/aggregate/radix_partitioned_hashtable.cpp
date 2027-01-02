@@ -410,7 +410,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   ClientContext& context;
   //! Temporary memory state for managing this hash table's memory usage
   std::unique_ptr<TemporaryMemoryState> temporary_memory_state;
-  std::atomic<idx_t> minimum_reservation;
+  idx_t minimum_reservation;
 
   idx_t number_of_threads;
   idx_t partition_threads;
@@ -694,13 +694,6 @@ void RadixHTConfig::SetRadixBitsInternal(const idx_t radix_bits_p,
   const absl::MutexLock guard{sink.lock};
   const bool grows = may_grow();
   if (grows) {
-    if (external) {
-      const auto partition_multiplier =
-        RadixPartitioning::NumberOfPartitions(radix_bits_p) /
-        RadixPartitioning::NumberOfPartitions(sink_radix_bits);
-      sink.minimum_reservation =
-        sink.minimum_reservation * partition_multiplier;
-    }
     sink_radix_bits = radix_bits_p;
   }
   if (external && (grows || sink_radix_bits != 0)) {
@@ -1697,11 +1690,6 @@ void GrowReservation(ClientContext& context, RadixHTGlobalSinkState& gstate,
                      const idx_t aggregate_allocator_size,
                      const idx_t thread_size)
   ABSL_EXCLUSIVE_LOCKS_REQUIRED(gstate.lock) {
-  // Another thread may have sent the tables to disk while this one waited for
-  // the lock. The minimum reservation is then larger than all the memory
-  if (gstate.external) {
-    return;
-  }
   auto& temporary_memory_state = *gstate.temporary_memory_state;
   temporary_memory_state.SetMinimumReservation(aggregate_allocator_size *
                                                  gstate.number_of_threads +

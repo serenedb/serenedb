@@ -431,7 +431,7 @@ BoundStatement BindAlterEnum(Binder& binder, AlterEnumInfo& info) {
       }
       std::move(change).Apply();
       if (converts) {
-        ConvertRowsOfType(context, scope.get(), users.tables, oid);
+        ConvertRowsOfType(context, scope.get(), users, oid);
       } else {
         FollowLabels(context, scope.get(), users.indexes, oid);
       }

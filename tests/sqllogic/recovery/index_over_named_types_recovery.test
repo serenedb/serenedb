@@ -81,6 +81,30 @@ INSERT INTO iont_states VALUES (1, 'DONE'), (1, 'DONE'), (1, 'OPEN');
 
 
 statement ok
+CREATE TYPE iont_level AS ENUM ('low', 'mid', 'high');
+
+
+statement ok
+CREATE TABLE iont_levels (id INTEGER, t TEXT);
+
+
+statement ok
+CREATE UNIQUE INDEX iont_by_level ON iont_levels ((t::iont_level));
+
+
+statement ok
+INSERT INTO iont_levels VALUES (1, 'mid'), (2, 'high');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) iont_levels;
+
+
+statement ok
+ALTER TYPE iont_level ADD VALUE 'between' BEFORE 'mid';
+
+
+statement ok
 SET sdb_faults = 'crash_on_packet';
 
 
@@ -119,6 +143,32 @@ RESET default_collation;
 connection after_replay
 statement ok
 DROP TABLE iont_states;
+
+
+foreach level mid high
+
+connection after_replay
+statement error
+INSERT INTO iont_levels VALUES (3, '${level}');
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint "iont_by_level".*
+
+
+endloop
+
+connection after_replay
+statement ok
+INSERT INTO iont_levels VALUES (3, 'between');
+
+
+connection after_replay
+statement ok
+DROP TABLE iont_levels;
+
+
+connection after_replay
+statement ok
+DROP TYPE iont_level;
 
 
 connection after_replay

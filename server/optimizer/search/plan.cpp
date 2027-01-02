@@ -1011,9 +1011,10 @@ bool PushdownStoredExpression(std::unique_ptr<duckdb::Expression>& expr,
     return false;
   }
   const std::string text{config.ExpressionText(stored->field)};
-  const auto get_column = scan->Ensure(stored->field, stored->type, text);
+  const auto& type = expr->GetReturnType();
+  const auto get_column = scan->Ensure(stored->field, type, text);
   auto out = std::make_unique<duckdb::BoundColumnRefExpression>(
-    duckdb::Identifier{text}, stored->type,
+    duckdb::Identifier{text}, type,
     duckdb::ColumnBinding{*table_index, duckdb::ProjectionIndex{get_column}});
   out->SetAlias(expr->GetAlias());
   expr = std::move(out);

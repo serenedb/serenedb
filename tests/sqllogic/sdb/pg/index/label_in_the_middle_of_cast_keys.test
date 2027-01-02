@@ -1,0 +1,60 @@
+statement ok
+CREATE TYPE lmc_level AS ENUM ('low', 'mid', 'high');
+
+statement ok
+CREATE TABLE lmc_t (id INTEGER, t TEXT);
+
+statement ok
+CREATE UNIQUE INDEX lmc_u ON lmc_t ((t::lmc_level));
+
+statement ok
+CREATE INDEX lmc_i ON lmc_t USING inverted (id, (t::lmc_level >= 'mid'));
+
+statement ok
+INSERT INTO lmc_t VALUES (1, 'mid'), (2, 'high');
+
+statement ok
+VACUUM (FLUSH_TABLE) lmc_t;
+
+statement ok
+ALTER TYPE lmc_level ADD VALUE 'between' BEFORE 'mid';
+
+statement error
+INSERT INTO lmc_t VALUES (3, 'mid');
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint "lmc_u".*=\(mid\) already exists.*
+
+
+statement error
+INSERT INTO lmc_t VALUES (3, 'high');
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint "lmc_u".*=\(high\) already exists.*
+
+
+statement ok
+INSERT INTO lmc_t VALUES (3, 'between');
+
+statement error
+INSERT INTO lmc_t VALUES (4, 'between');
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint "lmc_u".*=\(between\) already exists.*
+
+
+query
+SELECT id FROM lmc_t WHERE t::lmc_level >= 'mid' ORDER BY id;
+----
+id
+1
+2
+
+query
+INSERT INTO lmc_t VALUES (5, 'high') ON CONFLICT ((t::lmc_level)) DO UPDATE SET id = excluded.id RETURNING id, t;
+----
+id	t
+5	high
+
+statement ok
+DROP TABLE lmc_t;
+
+statement ok
+DROP TYPE lmc_level;

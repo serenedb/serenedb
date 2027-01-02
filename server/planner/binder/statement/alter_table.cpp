@@ -36,6 +36,7 @@
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -90,6 +91,7 @@ using sdb::catalog::Oid;
 using sdb::catalog::RunScope;
 using sdb::catalog::TableDefinition;
 using sdb::catalog::TriggerDefinition;
+using sdb::catalog::TypeUsers;
 using sdb::catalog::ViewDefinition;
 
 namespace {
@@ -475,7 +477,10 @@ class TableAlteration final {
     Finish();
   }
 
-  void Retype(const LogicalType& changed) {
+  void Retype(const Object& type, std::span<const Oid> indexes) {
+    _retyped = type.header.name;
+    _naming_type = indexes;
+    const auto changed = TypeOf(type);
     for (const auto& before : _before.As<TableDefinition>().columns) {
       if (!sdb::catalog::HoldsType(before.type, changed.Oid())) {
         continue;
@@ -571,9 +576,12 @@ class TableAlteration final {
   TableDefinition& Definition() { return _table.Definition(); }
 
   std::string Refusal() {
-    return absl::StrCat(
-      "cannot alter type of column \"",
-      ColumnOf(Definition(), _conversions.front().column)->name, "\"");
+    return _conversions.empty()
+             ? absl::StrCat("cannot alter type \"", _retyped, "\"")
+             : absl::StrCat(
+                 "cannot alter type of column \"",
+                 ColumnOf(Definition(), _conversions.front().column)->name,
+                 "\"");
   }
 
   bool IsOld(Oid constraint) const {
@@ -1033,7 +1041,7 @@ class TableAlteration final {
   }
 
   void ConvertIndexes() {
-    if (_conversions.empty()) {
+    if (_conversions.empty() && _naming_type.empty()) {
       return;
     }
     const auto oid = _before.header.oid;
@@ -1047,7 +1055,8 @@ class TableAlteration final {
                   sdb::catalog::Reads(*expression, conversion.column));
         });
       };
-      if (reads(0, definition.predicate) ||
+      if (absl::c_binary_search(_naming_type, index.header.oid) ||
+          reads(0, definition.predicate) ||
           absl::c_any_of(definition.keys,
                          [&](const sdb::catalog::IndexKey& key) {
                            return reads(key.column, key.expression);
@@ -1204,6 +1213,8 @@ class TableAlteration final {
     _triggers;
   std::vector<std::pair<Oid, SequenceChange>> _sequences;
   std::vector<std::string> _notices;
+  std::string _retyped;
+  std::span<const Oid> _naming_type;
 };
 
 struct ViolationState final : GlobalSinkState {
@@ -1444,10 +1455,18 @@ void BindTypes(Binder& binder, AlterTableInfo& info) {
 }  // namespace
 
 void ConvertRowsOfType(ClientContext& context, const RunScope* scope,
-                       std::span<const Oid> tables, Oid type) {
+                       TypeUsers users, Oid type) {
+  auto& [tables, indexes] = users;
   std::vector<Child> children;
   {
     Change change{context, scope};
+    for (const auto index : indexes) {
+      const auto relation = change.Get(index).header.parent;
+      if (change.Get(relation).header.kind == Kind::Table) {
+        tables.push_back(relation);
+      }
+    }
+    irs::containers::SortUnique(tables);
     for (const auto table : tables) {
       const auto& definition = change.Get(table).As<TableDefinition>();
       if (auto child = Detach(change, table, [&](const Constraint& each) {
@@ -1467,7 +1486,7 @@ void ConvertRowsOfType(ClientContext& context, const RunScope* scope,
     const auto binder = BinderToRun(context, scope);
     Change draft{context, scope};
     TableAlteration alteration{*binder, draft, draft.Get(table)};
-    alteration.Retype(TypeOf(draft.Get(type)));
+    alteration.Retype(draft.Get(type), indexes);
     alteration.Apply(scope);
     renewed.insert(alteration.Renewed().begin(), alteration.Renewed().end());
   }

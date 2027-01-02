@@ -11,7 +11,7 @@ INSERT INTO cccd_keep VALUES (1), (2);
 
 connection checkpointer
 statement ok
-SET sdb_faults = 'pause_cover_before_collect';
+SET GLOBAL sdb_faults = 'pause_cover_before_collect';
 
 
 connection checkpointer
@@ -21,7 +21,7 @@ CHECKPOINT;
 
 connection creator
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_cover_before_collect:parked';
+SET GLOBAL sdb_faults = '-pause_cover_before_collect:parked';
 
 
 connection creator
@@ -51,7 +51,7 @@ INSERT INTO cccd_late VALUES (3);
 
 connection creator
 statement ok
-SET sdb_faults = 'pause_cover_before_collect:release';
+SET GLOBAL sdb_faults = 'pause_cover_before_collect:release';
 
 
 wait
@@ -59,7 +59,7 @@ wait
 
 connection creator
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection creator

@@ -183,6 +183,7 @@ ScalarFunctionSet JSONFunctions::GetSerializePlanFunction() {
   func.GetSignature().AddParameter("optimize", LogicalType::BOOLEAN,
                                    Value::BOOLEAN(false));
   func.required_capability = RoleCapability::Superuser;
+  func.SetParallelUnsafe(true);
   return ScalarFunctionSet{std::move(func)};
 }
 

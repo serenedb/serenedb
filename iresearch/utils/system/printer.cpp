@@ -43,7 +43,6 @@ void Printer::RawPrint(OutputStream stream, const std::string& str) {
 
 line_printer_f Printer::line_printer = Printer::DefaultLinePrint;
 
-// LCOV_EXCL_START
 void Printer::Print(OutputStream stream, const std::string& str) {
   Printer::line_printer(stream, str);
 }
@@ -83,6 +82,5 @@ idx_t Printer::TerminalWidth() {
   return w.ws_col;
 #endif
 }
-// LCOV_EXCL_STOP
 
 }  // namespace duckdb

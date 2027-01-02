@@ -3,7 +3,7 @@ CREATE TABLE scds (id BIGINT, body TEXT) WITH (compaction_interval = 0);
 
 
 statement ok
-SET sdb_faults = 'search_sync_segments_fails';
+SET GLOBAL sdb_faults = 'search_sync_segments_fails';
 
 
 statement ok
@@ -19,7 +19,7 @@ COMMIT;
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 query

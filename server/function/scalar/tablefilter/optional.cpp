@@ -15,7 +15,6 @@
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/function/scalar/tablefilter/helpers.hpp"
 #include "server/planner/expression/expression.hpp"
-#include "server/planner/filter/expression_filter.hpp"
 
 namespace duckdb {
 
@@ -57,21 +56,9 @@ ScalarFunction OptionalFilterScalarFun::GetFunction(
   const LogicalType& input_type) {
   auto func =
     MakeTableFilterFunction(NAME, input_type, nullptr, OptionalFilterSelect,
-                            FilterPrune, OptionalFilterSerialize);
+                            nullptr, OptionalFilterSerialize);
   func.SetFunctionCallback(OptionalFilterFunction);
   return func;
-}
-
-FilterPropagateResult OptionalFilterScalarFun::FilterPrune(
-  const FunctionStatisticsPruneInput& input) {
-  return PruneByColumn<OptionalFilterFunctionData>(
-    input, [](const OptionalFilterFunctionData& data,
-              const BaseStatistics& column_stats) {
-      return data.child_filter_expr
-               ? ExpressionFilter::CheckExpressionStatistics(
-                   *data.child_filter_expr, column_stats)
-               : FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    });
 }
 
 std::string OptionalFilterScalarFun::ToString(

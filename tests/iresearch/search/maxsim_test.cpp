@@ -342,7 +342,7 @@ TEST_P(MaxSimTest, RescoreReadsEveryVectorOfTheRow) {
   for (uint32_t row = 0; row < kRows; ++row) {
     const auto doc = static_cast<irs::doc_id_t>(row);
     if (Tokens(row).empty()) {
-      EXPECT_TRUE(std::isnan(reader.MaxSim(doc))) << row;
+      EXPECT_TRUE(irs::detail::IsMissingDistance(reader.MaxSim(doc))) << row;
       continue;
     }
     EXPECT_EQ(BruteForce(row, _queries), reader.MaxSim(doc)) << row;

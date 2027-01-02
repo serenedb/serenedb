@@ -25,6 +25,8 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <span>
@@ -59,6 +61,7 @@
 #include "iresearch/utils/meta/attribute_provider.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/vector/flat.hpp"
 
 namespace irs::detail {
 
@@ -109,6 +112,29 @@ class VectorBlockReader {
   uint32_t _record_size;
   uint32_t _alignment;
 };
+
+inline constexpr score_t kMissingDistance = __builtin_nanf("0x3a7c5");
+
+inline bool IsMissingDistance(score_t distance) noexcept {
+  return std::bit_cast<uint32_t>(std::abs(distance)) ==
+         std::bit_cast<uint32_t>(kMissingDistance);
+}
+
+inline void NullMissingDistances(duckdb::Vector& distances,
+                                 duckdb::idx_t count) {
+  const std::span values{duckdb::FlatVector::GetData<score_t>(distances),
+                         count};
+  if (absl::c_count_if(values, IsMissingDistance) == 0) {
+    return;
+  }
+  auto& validity = duckdb::FlatVector::ValidityMutable(distances);
+  validity.Initialize(count);
+  for (duckdb::idx_t i = 0; i != count; ++i) {
+    if (IsMissingDistance(values[i])) {
+      validity.SetInvalid(i);
+    }
+  }
+}
 
 inline bool MayHaveNullRows(const ColumnReader& column) {
   return (column.HasValidity() || column.InMemory()) &&
@@ -161,7 +187,7 @@ class RawVectorReader {
     auto entry = _entries->First(row);
     const auto end = _entries->End(row);
     if (entry == end) {
-      return std::numeric_limits<score_t>::quiet_NaN();
+      return kMissingDistance;
     }
     _best.assign(queries.size() / _d, std::numeric_limits<float>::lowest());
     while (entry < end) {

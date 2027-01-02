@@ -1,0 +1,149 @@
+control substitution on
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TEMP TABLE src AS
+SELECT i AS id, (i % 13)::INTEGER AS dense,
+       CASE WHEN i % 31 = 0 THEN (i % 17)::INTEGER END AS sparse,
+       CASE WHEN i % 2 = 0 THEN (i % 23)::INTEGER END AS alternating,
+       CASE WHEN i NOT BETWEEN 2048 AND 4095 AND i % 7 <> 0 THEN 'customer label ' || (i % 29) END AS label,
+       CASE WHEN (i // 2048) % 4 = 2 THEN 'shipped' ELSE 'pending' END AS status
+FROM range(20113) t(i);
+
+foreach version v1 v2
+
+statement ok
+COPY (SELECT * FROM src ORDER BY id) TO '${__TEST_DIR__}/pages_${version}.parquet'
+(FORMAT parquet, PARQUET_VERSION ${version}, ROW_GROUP_SIZE 12288,
+ DICTIONARY_SIZE_LIMIT 64, DATA_PAGE_SIZE_LIMIT 4095, COMPRESSION uncompressed);
+
+query
+SELECT path_in_schema, bool_and(encodings LIKE '%DICTIONARY%') AS encoded
+FROM parquet_metadata('${__TEST_DIR__}/pages_${version}.parquet')
+GROUP BY path_in_schema ORDER BY path_in_schema;
+----
+path_in_schema	encoded
+alternating	t
+dense	t
+id	f
+label	t
+sparse	t
+status	t
+
+query
+SELECT count(*) AS mismatches
+FROM src s FULL JOIN '${__TEST_DIR__}/pages_${version}.parquet' p ON s.id = p.id
+WHERE s.id IS DISTINCT FROM p.id OR s.dense IS DISTINCT FROM p.dense
+   OR s.sparse IS DISTINCT FROM p.sparse OR s.alternating IS DISTINCT FROM p.alternating
+   OR s.label IS DISTINCT FROM p.label OR s.status IS DISTINCT FROM p.status;
+----
+mismatches
+0
+
+query
+SELECT count(*) AS kept, sum(id) AS row_sum, sum(alternating) AS values_sum
+FROM '${__TEST_DIR__}/pages_${version}.parquet' WHERE label = 'customer label 7';
+----
+kept	row_sum	values_sum
+534	5789847	2906
+
+query
+SELECT count(*) AS kept, sum(id) AS row_sum, sum(dense) AS values_sum
+FROM '${__TEST_DIR__}/pages_${version}.parquet' WHERE sparse IS NULL;
+----
+kept	row_sum	values_sum
+19464	195737772	116775
+
+query
+SELECT count(label) AS labelled, sum(sparse) AS values_sum, sum(length(label)) AS characters
+FROM '${__TEST_DIR__}/pages_${version}.parquet' WHERE status = 'shipped';
+----
+labelled	values_sum	characters
+3512	1054	58492
+
+endloop
+
+statement ok
+CREATE TEMP TABLE full_vectors AS
+SELECT i AS id, i // 2048 AS part,
+       CASE CASE WHEN i % 2048 = 0 THEN 'first' WHEN i % 2048 = 2047 THEN 'last' ELSE 'between' END
+         WHEN 'first' THEN part IN (0, 2, 5)
+         WHEN 'last' THEN part IN (1, 4, 5)
+         ELSE part IN (0, 4)
+       END AS filled,
+       CASE WHEN filled THEN 'text of a filled row ' || (i % 11) END AS label,
+       CASE WHEN filled THEN (i % 7)::INTEGER END AS number
+FROM range(6 * 2048) t(i);
+
+query
+SELECT part, count(*) AS rows_in_part, count(label) AS labels, count(number) AS numbers
+FROM full_vectors GROUP BY part ORDER BY part;
+----
+part	rows_in_part	labels	numbers
+0	2048	2047	2047
+1	2048	1	1
+2	2048	1	1
+3	2048	0	0
+4	2048	2047	2047
+5	2048	2	2
+
+foreach version v1 v2
+
+statement ok
+COPY (SELECT id, label, number FROM full_vectors ORDER BY id) TO '${__TEST_DIR__}/full_vectors_${version}.parquet'
+(FORMAT parquet, PARQUET_VERSION ${version}, ROW_GROUP_SIZE 4096, COMPRESSION uncompressed);
+
+query
+SELECT path_in_schema, count(*) AS row_groups, min(num_values) AS fewest, max(num_values) AS most, count(*) FILTER (WHERE encodings LIKE '%DICTIONARY%') AS encoded
+FROM parquet_metadata('${__TEST_DIR__}/full_vectors_${version}.parquet')
+WHERE path_in_schema <> 'id' GROUP BY path_in_schema ORDER BY path_in_schema;
+----
+path_in_schema	row_groups	fewest	most	encoded
+label	3	4096	4096	3
+number	3	4096	4096	3
+
+query
+SELECT count(*) AS rows_read,
+       count(*) FILTER (WHERE p.label IS DISTINCT FROM f.label) AS wrong_labels,
+       count(*) FILTER (WHERE p.number IS DISTINCT FROM f.number) AS wrong_numbers
+FROM full_vectors f JOIN '${__TEST_DIR__}/full_vectors_${version}.parquet' p ON p.id = f.id;
+----
+rows_read	wrong_labels	wrong_numbers
+12288	0	0
+
+query
+SELECT count(*) AS kept, sum(id) AS row_sum FROM '${__TEST_DIR__}/full_vectors_${version}.parquet' WHERE number IS NULL;
+----
+kept	row_sum
+8190	54501377
+
+endloop
+
+statement ok
+CREATE TEMP VIEW dictionary_page AS
+SELECT '504152311504151815184C1506150000000A000000140000001E0000001500151415142C150C151015061506000002000000032D0203' AS header_bytes,
+       '1502192C4806736368656D611502001502250218016E00160C191C191C26081C150219350006101918016E1500160C16681668263A260800001668160C00003F00000050415231' AS footer_bytes;
+
+statement ok
+COPY (SELECT from_hex(header_bytes || '2400' || footer_bytes) FROM dictionary_page)
+TO '${__TEST_DIR__}/valid.parquet' (FORMAT blob);
+
+query
+SELECT n, count(*) AS rows_found FROM '${__TEST_DIR__}/valid.parquet' GROUP BY n ORDER BY n NULLS LAST;
+----
+n	rows_found
+10	2
+20	1
+30	1
+NULL	2
+
+statement ok
+COPY (SELECT from_hex(header_bytes || 'E400' || footer_bytes) FROM dictionary_page)
+TO '${__TEST_DIR__}/bad_offset.parquet' (FORMAT blob);
+
+statement error
+SELECT n FROM '${__TEST_DIR__}/bad_offset.parquet';
+----
+<REGEX>:^(?:db error: ERROR|Invalid Error): Parquet file is likely corrupted, dictionary offset out of range\n$

@@ -63,4 +63,10 @@ using case_insensitive_set_view_t =
                                CaseInsensitiveStringHashFunction,
                                CaseInsensitiveStringEquality>;
 
+template<typename T>
+using case_insensitive_map_view_t =
+  irs::containers::FlatHashMap<std::string_view, T,
+                               CaseInsensitiveStringHashFunction,
+                               CaseInsensitiveStringEquality>;
+
 }  // namespace duckdb

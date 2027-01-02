@@ -21,7 +21,7 @@ SELECT MIN(i), MAX(i), MIN(v), MAX(v) FROM vals
 1	10000	10	hello
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

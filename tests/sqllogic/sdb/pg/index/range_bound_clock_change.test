@@ -31,11 +31,13 @@ FROM (SELECT TIMESTAMPTZ '${change}Z' + INTERVAL '${minutes} minutes' AS x) AS b
        (SELECT coalesce(sum(id), 0) FROM rbcc WHERE ts @@ ts_le(TIMESTAMPTZ '${change}Z' + INTERVAL '${minutes} minutes')) - (SELECT coalesce(sum(id), 0) FROM rbcc WHERE ts <= x) AS le,
        (SELECT coalesce(sum(id), 0) FROM rbcc WHERE NOT ts @@ ts_lt(TIMESTAMPTZ '${change}Z' + INTERVAL '${minutes} minutes')) - (SELECT coalesce(sum(id), 0) FROM rbcc WHERE NOT ts < x) AS not_lt,
        (SELECT coalesce(sum(id), 0) FROM rbcc WHERE ts @@ ts_between(TIMESTAMPTZ '${change}Z' + INTERVAL '${minutes} minutes', TIMESTAMPTZ '${change}Z' + INTERVAL '${minutes} minutes' + INTERVAL '20 minutes', true, true)) - (SELECT coalesce(sum(id), 0) FROM rbcc WHERE ts BETWEEN x AND x + INTERVAL '20 minutes') AS within,
+       (SELECT coalesce(sum(id), 0) FROM rbcc WHERE ts @@ (TIMESTAMPTZ '${change}Z' + INTERVAL '${minutes} minutes')::boost(2)) - (SELECT coalesce(sum(id), 0) FROM rbcc WHERE ts = x) AS eq,
+       (SELECT coalesce(sum(id), 0) FROM rbcc WHERE NOT ts @@ (TIMESTAMPTZ '${change}Z' + INTERVAL '${minutes} minutes')::boost(2)) - (SELECT coalesce(sum(id), 0) FROM rbcc WHERE NOT ts = x) AS not_eq,
        (SELECT coalesce(sum(id), 0) FROM rbcc WHERE s @@ ts_ge(TIMESTAMPTZ '${change}Z' + INTERVAL '${minutes} minutes')) - (SELECT coalesce(sum(id), 0) FROM rbcc WHERE s >= x) AS seconds,
        (SELECT coalesce(sum(id), 0) FROM rbcc WHERE d @@ ts_lt(TIMESTAMPTZ '${change}Z' + INTERVAL '${minutes} minutes')) - (SELECT coalesce(sum(id), 0) FROM rbcc WHERE d < x) AS days) AS found;
 ----
-ge	gt	lt	le	not_lt	within	seconds	days
-0	0	0	0	0	0	0	0
+ge	gt	lt	le	not_lt	within	eq	not_eq	seconds	days
+0	0	0	0	0	0	0	0	0	0
 
 endloop
 

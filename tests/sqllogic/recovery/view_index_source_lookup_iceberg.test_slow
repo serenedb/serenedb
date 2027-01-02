@@ -40,7 +40,7 @@ statement ok
 CREATE INDEX vsl_lookup_idx ON vsl_v USING inverted (pepe_id, stonks_text vsl_en) WITH (compaction_interval=0);
 
 statement ok
-SET sdb_faults = 'view_index_source_lookup';
+SET GLOBAL sdb_faults = 'view_index_source_lookup';
 
 query
 SELECT pepe_id, wojak_source FROM vsl_stored_idx
@@ -90,7 +90,7 @@ statement error intentional debug error
 SELECT pepe_id, doge_tenant FROM vsl_lookup_idx WHERE stonks_text @@ 'hodl';
 
 statement ok
-SET sdb_faults = '-view_index_source_lookup';
+SET GLOBAL sdb_faults = '-view_index_source_lookup';
 
 query
 SELECT pepe_id, doge_tenant FROM vsl_lookup_idx WHERE stonks_text @@ 'hodl';

@@ -11,6 +11,10 @@
 
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/validity_mask.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/generic/common.hpp"
 #include "server/function/scalar/generic/functions.hpp"
@@ -53,7 +57,9 @@ void ConstantOrNullFunction(DataChunk& args, ExpressionState& state,
     } else if (arg.Validity().CanHaveNull()) {
       // there are null values: need to merge them into the result
       result.Flatten();
-      FlatVector::ValidityMutable(result).Combine(arg, args.size());
+      auto& valid = FlatVector::ValidityMutable(result);
+      valid.Combine(arg, args.size());
+      FlatVector::SetNulls(result, valid, args.size());
     }
   }
 }

@@ -43,7 +43,7 @@ t
 
 
 statement ok
-SET sdb_faults = 'pause_removal_midway';
+SET GLOBAL sdb_faults = 'pause_removal_midway';
 
 
 statement ok
@@ -51,11 +51,11 @@ DROP TABLE rmc_gone;
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_removal_midway:parked';
+SET GLOBAL sdb_faults = '-pause_removal_midway:parked';
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

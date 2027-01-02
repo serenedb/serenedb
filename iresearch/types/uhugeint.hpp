@@ -19,6 +19,7 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace duckdb {
 
@@ -75,10 +76,23 @@ class Uhugeint {
   template<typename T>
   static uhugeint_t Convert(T value) {
     uhugeint_t result;
-    if (!TryConvert(value, result)) {  // LCOV_EXCL_START
+    if (!TryConvert(value, result)) {
       ThrowConvertOutOfRange(double(value), GetTypeId<T>());
-    }  // LCOV_EXCL_STOP
+    }
     return result;
+  }
+
+  template<typename T>
+  IRS_FORCE_INLINE static uhugeint_t Distance(T high, T low) {
+    if constexpr (sizeof(T) == sizeof(uhugeint_t)) {
+      return uhugeint_t(static_cast<uint64_t>(high.upper), high.lower) -
+             uhugeint_t(static_cast<uint64_t>(low.upper), low.lower);
+    } else {
+      using Unsigned = std::make_unsigned_t<
+        std::conditional_t<std::is_same_v<T, bool>, uint8_t, T>>;
+      return uhugeint_t(0, static_cast<Unsigned>(static_cast<Unsigned>(high) -
+                                                 static_cast<Unsigned>(low)));
+    }
   }
 
   [[noreturn, gnu::noinline]] static void ThrowConvertOutOfRange(

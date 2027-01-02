@@ -26,10 +26,13 @@
 #include <mutex>
 #include <span>
 #include <string>
+#include <string_view>
 
 #include "iresearch/io/files/compressed_file_system.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/formats/copy/async_file_writer.hpp"
+#include "server/formats/copy/written_file.hpp"
 #include "server/function/copy_function.hpp"
 
 namespace duckdb {
@@ -43,7 +46,6 @@ class CopyFileWriter {
     explicit Batch(CopyFileWriter& writer);
     Batch(const Batch&) = delete;
     Batch& operator=(const Batch&) = delete;
-    ~Batch() override;
 
     using WriteStream::WriteData;
     void WriteData(std::unique_ptr<AsyncWritePayload> payload);
@@ -60,7 +62,6 @@ class CopyFileWriter {
 
     CopyFileWriter& writer;
     std::unique_lock<absl::Mutex> guard;
-    std::unique_ptr<AsyncFileWriter::BatchGuard> file_batch;
   };
 
   CopyFileWriter(ClientContext& context, const std::string& path,
@@ -74,7 +75,7 @@ class CopyFileWriter {
                  bool async_local_writes = false);
 
   bool Pieced() const { return pieced != nullptr; }
-  void WriteFrame(std::string bytes);
+  void WriteFrame(std::string_view bytes);
   std::unique_ptr<CompressedPiece> Compress(
     std::span<const std::span<const data_t>> rows,
     std::unique_ptr<PieceCompressor>& compressor) const;
@@ -96,12 +97,18 @@ class CopyFileWriter {
   idx_t Close();
 
  private:
+  struct QueuedWrite {
+    std::span<const data_t> bytes;
+    std::unique_ptr<AsyncWritePayload> owner;
+  };
+
   void AwaitWriter();
   void AwaitIdle();
   void Separate();
-  void Enqueue(std::unique_ptr<AsyncWritePayload> payload);
-  void EnqueueCompressed(const_data_ptr_t data, idx_t size);
-  void EnqueuePiece(std::unique_ptr<CompressedPiece> piece);
+  void Enqueue(std::span<const data_t> bytes,
+               std::unique_ptr<AsyncWritePayload> owner = nullptr);
+  void EnqueuePiece(const CompressedPiece& piece,
+                    std::unique_ptr<AsyncWritePayload> owner = nullptr);
   void Drain(std::unique_lock<absl::Mutex>& guard);
   void Write(std::unique_lock<absl::Mutex>& guard);
 
@@ -114,7 +121,8 @@ class CopyFileWriter {
   std::unique_ptr<PieceCompressor> compressor;
   std::unique_ptr<CompressedPiece> separator_piece;
   const std::string separator;
-  std::vector<std::unique_ptr<AsyncWritePayload>> queued;
+  std::vector<QueuedWrite> queued;
+  std::vector<QueuedWrite> taken;
   idx_t queued_bytes = 0;
   std::atomic<idx_t> written{0};
   std::atomic<idx_t> rows{0};
@@ -125,9 +133,6 @@ class CopyFileWriter {
 class CopyFileGlobalState : public GlobalFunctionData {
  public:
   virtual CopyFileWriter& File() = 0;
-  virtual void SetWrittenStatistics(CopyFunctionFileStatistics& statistics) {
-    File().SetWrittenStatistics(statistics);
-  }
 };
 
 void SetCopyFileCallbacks(CopyFunction& function);

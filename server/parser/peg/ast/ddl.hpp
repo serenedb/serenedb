@@ -177,10 +177,6 @@ struct FunctionResultClause {
 struct FunctionClause {
   FunctionAttributes attributes;
   std::optional<bool> language;
-  std::optional<bool> cost;
-  std::optional<bool> rows;
-  std::optional<bool> parallel;
-  std::optional<bool> leakproof;
 };
 
 struct DatabaseClauses {

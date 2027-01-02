@@ -30,7 +30,7 @@ namespace duckdb::variant {
 //! index in the children.values_index selvec, to populate the parent's children
 //! * @param is_root Whether we are writing to the root of the Variant, or a
 //! child value (in an OBJECT/ARRAY)
-template<bool WRITE_DATA, bool IGNORE_NULLS>
+template<bool WRITE_DATA>
 bool ConvertToVariant(ToVariantSourceData& source,
                       ToVariantGlobalResultData& result, idx_t count,
                       optional_ptr<const SelectionVector> selvec,
@@ -45,30 +45,29 @@ bool ConvertToVariant(ToVariantSourceData& source,
     case LogicalTypeId::MAP:
     case LogicalTypeId::LIST: {
       const auto entries = source.source_format.GetData<list_entry_t>();
-      return ConvertElementsToVariant<WRITE_DATA, IGNORE_NULLS>(
+      return ConvertElementsToVariant<WRITE_DATA>(
         source, result, count, selvec, values_index_selvec, is_root,
         ListVector::GetChildMutable(source.vec),
         [&](idx_t row) { return entries[row]; });
     }
     case LogicalTypeId::ARRAY:
-      return ConvertElementsToVariant<WRITE_DATA, IGNORE_NULLS>(
+      return ConvertElementsToVariant<WRITE_DATA>(
         source, result, count, selvec, values_index_selvec, is_root,
         ArrayVector::GetChildMutable(source.vec),
         [size = ArrayType::GetSize(type)](idx_t row) {
           return list_entry_t{row * size, size};
         });
     case LogicalTypeId::STRUCT:
-      return convert(ConvertFieldsToVariant<WRITE_DATA, IGNORE_NULLS, true>);
+      return convert(ConvertFieldsToVariant<WRITE_DATA, true>);
     case LogicalTypeId::TUPLE:
-      return convert(ConvertFieldsToVariant<WRITE_DATA, IGNORE_NULLS, false>);
+      return convert(ConvertFieldsToVariant<WRITE_DATA, false>);
     case LogicalTypeId::UNION:
-      return convert(ConvertUnionToVariant<WRITE_DATA, IGNORE_NULLS>);
+      return convert(ConvertUnionToVariant<WRITE_DATA>);
     case LogicalTypeId::VARIANT:
-      return convert(ConvertVariantToVariant<WRITE_DATA, IGNORE_NULLS>);
+      return convert(ConvertVariantToVariant<WRITE_DATA>);
     default:
-      return type.IsJSONType()
-               ? convert(ConvertJSONToVariant<WRITE_DATA, IGNORE_NULLS>)
-               : convert(ConvertPrimitiveToVariant<WRITE_DATA, IGNORE_NULLS>);
+      return type.IsJSONType() ? convert(ConvertJSONToVariant<WRITE_DATA>)
+                               : convert(ConvertPrimitiveToVariant<WRITE_DATA>);
   }
 }
 

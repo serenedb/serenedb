@@ -39,6 +39,7 @@
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/expression/reference.hpp"
@@ -65,7 +66,8 @@ bool IsImmutable(const duckdb::LogicalOperator& plan) {
     plan, [](const duckdb::LogicalOperator& op) {
       return duckdb::LogicalOperatorVisitor::AnyExpression(
         op, [](const duckdb::Expression& expression) {
-          return !expression.IsConsistent();
+          return duckdb::BoundFunctionExpression::MutablePart(expression) !=
+                 nullptr;
         });
     });
 }

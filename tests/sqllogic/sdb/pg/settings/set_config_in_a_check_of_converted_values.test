@@ -93,8 +93,7 @@ statement count 40000
 COPY scc_copied FROM '${__TEST_DIR__}/scc.csv';
 
 
-# a check with side effects makes the conversion volatile, so an index cannot hold it
-statement error (42P17)
+statement ok
 CREATE INDEX scc_index ON scc_rows USING inverted ((a::scc_d));
 
 
@@ -106,20 +105,31 @@ statement ok
 CREATE TABLE scc_documents (doc JSON);
 
 
-statement error (42P17)
+statement ok
 CREATE INDEX scc_document_index ON scc_documents USING inverted ((json_transform(doc, '{"a": "scc_d"}').a));
+
+
+statement count 80000
+INSERT INTO scc_documents SELECT json_object('a', a) FROM scc_rows;
+
+
+query
+SELECT count(*) AS rows FROM scc_document_index;
+----
+rows
+80000
 
 
 statement ok
 CREATE VIEW scc_v AS SELECT a, a::scc_d AS d FROM scc_rows;
 
 
-statement error (42P17)
+statement ok
 CREATE INDEX scc_view_index ON scc_v USING inverted (a, (a::scc_d));
 
 
 query
-SELECT count(d) AS rows FROM scc_v;
+SELECT count(*) AS rows FROM scc_view_index;
 ----
 rows
 80000

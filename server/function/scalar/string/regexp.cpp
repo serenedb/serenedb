@@ -181,8 +181,10 @@ std::unique_ptr<FunctionData> RegexpMatchesBind(
     TryParseConstantPattern(input.TryGetConstant(1), constant_string);
   auto bind_data = std::make_unique<RegexpMatchesBindData>(
     options, std::move(constant_string), constant_pattern);
-  if (constant_pattern) {
-    input.GetBoundFunction().SetErrorMode(FunctionErrors::CANNOT_ERROR);
+  auto& function = input.GetBoundFunction();
+  if (constant_pattern &&
+      function.GetReturnType().id() == LogicalTypeId::BOOLEAN) {
+    function.SetErrorMode(FunctionErrors::CANNOT_ERROR);
   }
   return bind_data;
 }

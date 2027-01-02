@@ -189,7 +189,7 @@ void BoundCastExpression::SetPropertiesOfDomains(
     function.SetParallelUnsafe(true);
   }
   if (cast->IsVolatile()) {
-    function.SetVolatile();
+    function.SetVolatileChecks();
   }
 }
 

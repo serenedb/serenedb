@@ -212,7 +212,7 @@ class Emitter {
           [&](duckdb::idx_t j) {
             const auto bound = j == 0 ? position->gap_max : position->gap_min;
             if (bound) {
-              _builder->EmitFixed(VariantLogicalType::INT64, *bound);
+              _builder->Emit(VariantLogicalType::INT64, *bound);
             } else {
               _builder->EmitNull();
             }
@@ -228,11 +228,11 @@ class Emitter {
   }
 
   void String(std::string_view text) {
-    _builder->EmitString(VariantLogicalType::VARCHAR, duckdb::string_t{text});
+    _builder->Emit(VariantLogicalType::VARCHAR, duckdb::string_t{text});
   }
 
   void Whole(uint64_t value) {
-    _builder->EmitFixed(VariantLogicalType::UINT64, value);
+    _builder->Emit(VariantLogicalType::UINT64, value);
   }
 
   template<typename T>
@@ -241,7 +241,7 @@ class Emitter {
     [[maybe_unused]] const auto parsed =
       fast_float::from_chars(text.data(), text.data() + text.size(), value);
     SDB_ASSERT(parsed.ec == std::errc{});
-    _builder->EmitFixed(type, value);
+    _builder->Emit(type, value);
   }
 
   void Number(const irs::explain::Value& value) {

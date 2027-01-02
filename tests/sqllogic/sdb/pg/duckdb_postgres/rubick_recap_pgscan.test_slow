@@ -1,0 +1,35 @@
+control substitution on
+
+statement ok
+CREATE SERVER stolen_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw
+    OPTIONS (host '${PGHOST}', port '${PGPORT}', dbname 'postgres', user '${PGUSER}', application_name 'Rubick');
+
+statement ok
+CREATE VIEW spell_steal AS
+SELECT player, mana FROM postgres_query('stolen_${__DATABASE__}',
+    'SELECT current_setting(''application_name'') AS player, 322 AS mana');
+
+statement ok
+ALTER SERVER stolen_${__DATABASE__} RENAME TO replay_${__DATABASE__};
+
+statement ok
+ALTER SERVER replay_${__DATABASE__} OPTIONS (SET application_name 'Chinchopa');
+
+let replay
+SELECT pg_get_viewdef('spell_steal'::regclass);
+
+statement ok
+CREATE VIEW stolen_again AS ${replay}
+
+query
+SELECT s.player AS original, r.player AS replayed, s.mana
+FROM spell_steal s JOIN stolen_again r USING (mana);
+----
+original	replayed	mana
+Chinchopa	Chinchopa	322
+
+statement ok
+DROP VIEW stolen_again, spell_steal;
+
+statement ok
+DROP SERVER replay_${__DATABASE__};

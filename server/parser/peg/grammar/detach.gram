@@ -1,1 +1,1 @@
-DetachStatement <- 'DETACH' Database? IfExists? CatalogName
+DetachStatement <- 'DETACH' Database? if_exists:IfExists? name:CatalogName

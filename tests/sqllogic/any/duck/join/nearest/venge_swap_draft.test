@@ -1,0 +1,83 @@
+statement ok
+CREATE TABLE wards(id INT PRIMARY KEY, team INT, hero VARCHAR, spot FLOAT[3]);
+
+onlyif serenedb
+statement ok
+CREATE INDEX lookout ON wards USING inverted(id, team, spot hnsw (metric = 'l2', quant = 'none'));
+
+skipif serenedb
+statement ok
+CREATE VIEW lookout AS SELECT * FROM wards;
+
+statement ok
+INSERT INTO wards VALUES
+    (1, 1, 'Pudge', [0, 0, 0]),
+    (2, 2, 'Rubick', [5, 0, 0]),
+    (3, 1, 'Chen', [9, 0, 0]),
+    (4, 2, 'Riki', [12, 0, 0]);
+
+statement ok
+CREATE TABLE scouts(team INT, aim FLOAT[3]);
+
+statement ok
+INSERT INTO scouts VALUES (1, [1, 0, 0]), (2, [9, 0, 0]);
+
+query
+SELECT s.team, w.hero
+FROM scouts s, LATERAL (
+    SELECT hero FROM lookout WHERE team <> s.team
+    ORDER BY spot <-> s.aim LIMIT 1
+) w
+ORDER BY s.team;
+----
+team	hero
+1	Rubick
+2	Chen
+
+query
+SELECT s.team, w.hero
+FROM scouts s, LATERAL (
+    SELECT hero FROM lookout WHERE team <> s.team
+    ORDER BY spot <-> [12, 0, 0]::FLOAT[3] LIMIT 1
+) w
+ORDER BY s.team;
+----
+team	hero
+1	Riki
+2	Chen
+
+query
+SELECT s.team, w.hero
+FROM scouts s, LATERAL (
+    SELECT hero FROM lookout WHERE length(hero) = 4
+    ORDER BY spot <-> s.aim LIMIT 1
+) w
+ORDER BY s.team;
+----
+team	hero
+1	Chen
+2	Chen
+
+query
+SELECT s.team, w.hero, w.dist
+FROM scouts s, LATERAL (
+    SELECT hero, [0, 0, 0]::FLOAT[3] <-> s.aim AS dist
+    FROM lookout WHERE id = s.team ORDER BY dist LIMIT 1
+) w
+ORDER BY s.team;
+----
+team	hero	dist
+1	Pudge	1
+2	Rubick	9
+
+query
+SELECT s.team, w.post
+FROM scouts s, LATERAL (
+    SELECT i AS post FROM range(0, 13, 3) t(i)
+    ORDER BY [i, 0, 0]::FLOAT[3] <-> s.aim LIMIT 1
+) w
+ORDER BY s.team;
+----
+team	post
+1	0
+2	9

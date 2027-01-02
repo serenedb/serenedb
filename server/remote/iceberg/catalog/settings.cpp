@@ -487,17 +487,7 @@ std::string RegionOfTables(std::string_view warehouse) {
 }
 
 std::string WithScheme(std::string_view uri, std::string_view scheme) {
-  return WithoutScheme(uri).size() == uri.size() ? absl::StrCat(scheme, uri)
-                                                 : std::string{uri};
-}
-
-std::string_view WithoutScheme(std::string_view uri) noexcept {
-  for (const std::string_view scheme : {"https://", "http://"}) {
-    if (absl::StartsWithIgnoreCase(uri, scheme)) {
-      return uri.substr(scheme.size());
-    }
-  }
-  return uri;
+  return absl::StrCat(irs::url::Split(uri).scheme.empty() ? scheme : "", uri);
 }
 
 }  // namespace sdb::remote

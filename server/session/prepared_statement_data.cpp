@@ -30,6 +30,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/oid.hpp"
 #include "server/execution/plan/generator.hpp"
 #include "server/parser/sql_statement.hpp"
 #include "server/session/prepared_statement.hpp"
@@ -57,9 +58,13 @@ const Value* UserVariable(const ClientContext& context,
   return entry == variables.end() ? nullptr : &entry->second;
 }
 
-LogicalType WithoutFields(const LogicalType& type) {
+LogicalType KnownToClient(const LogicalType& type) {
   return TypeVisitor::Replace(
     type, [](const LogicalType& part) -> std::optional<LogicalType> {
+      if (part.id() == LogicalTypeId::ENUM &&
+          !sdb::catalog::IsBuiltin(part.Oid())) {
+        return EnumType::WithLayout(part, 0);
+      }
       if (!StructType::IsStruct(part)) {
         return std::nullopt;
       }
@@ -71,7 +76,7 @@ LogicalType WithoutFields(const LogicalType& type) {
 }  // namespace
 
 bool IsSameForClient(const LogicalType& before, const LogicalType& after) {
-  return before == after || WithoutFields(before) == WithoutFields(after);
+  return before == after || KnownToClient(before) == KnownToClient(after);
 }
 
 PreparedStatementData::PreparedStatementData(StatementType type)

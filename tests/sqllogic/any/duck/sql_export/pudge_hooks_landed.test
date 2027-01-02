@@ -1,0 +1,40 @@
+statement ok
+CREATE TABLE hooks(team TEXT, victim TEXT);
+
+statement count 5
+INSERT INTO hooks VALUES ('Dire', 'Sniper'), ('Dire', NULL), ('Radiant', 'Pudge'), ('Dire', 'Lion'), ('Radiant', NULL);
+
+query
+SELECT finalize(combine_aggr(landed)) AS hits, finalize(combine_aggr(thrown)) AS attempts
+FROM (SELECT count(victim) EXPORT_STATE AS landed, count(*) EXPORT_STATE AS thrown
+      FROM hooks GROUP BY team) totals;
+----
+hits	attempts
+3	5
+
+onlyif serenedb
+statement ok
+SET SESSION enable_optimizer = false;
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL)
+SELECT team, finalize(cast_to_type(hits, (SELECT count(victim) EXPORT_STATE FROM hooks))) AS landed
+FROM (SELECT team, count(victim) AS hits FROM hooks GROUP BY team) totals
+ORDER BY team;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: Aggregate state SQL parameters are not representable
+
+
+onlyif serenedb
+query
+SELECT team, finalize(cast_to_type(hits, (SELECT count(victim) EXPORT_STATE FROM hooks))) AS landed
+FROM (SELECT team, count(victim) AS hits FROM hooks GROUP BY team) totals
+ORDER BY team;
+----
+team	landed
+Dire	2
+Radiant	1
+
+statement ok
+DROP TABLE hooks;

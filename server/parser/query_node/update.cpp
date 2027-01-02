@@ -23,8 +23,7 @@ std::string UpdateQueryNode::ToString() const {
                       from_table ? from_table->ToString() : std::string(),
                       condition ? " WHERE " : "",
                       condition ? condition->ToString() : std::string(),
-                      returning_list.empty() ? "" : " RETURNING ",
-                      SelectListToString(returning_list));
+                      ReturningToString());
 }
 
 }  // namespace duckdb

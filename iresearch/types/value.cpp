@@ -1009,7 +1009,7 @@ std::string VariantValue::GetKey(const Value& variant_val) {
 }
 
 hugeint_t IntegralValue::Get(const Value& value) {
-  return irs::ResolveOr<IntegralTypes>(
+  return irs::ResolveOr<IntegralTypes::With<bool>>(
     value.type().InternalType(),
     [&]<typename T> {
       const auto integral = FixedValue<T>::Get(value);

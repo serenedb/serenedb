@@ -123,15 +123,19 @@ bool HasAnUnknownValue(const Expression& argument) {
          argument.GetExpressionClass() != ExpressionClass::BOUND_PARAMETER;
 }
 
+Inference InferenceOf(bool is_operator) {
+  return is_operator ? Inference::Operator : Inference::Function;
+}
+
 template<typename T>
 optional_idx ChooseForCall(
   ClientContext& context, const FunctionSet<T>& functions,
   const std::vector<std::pair<Identifier, std::unique_ptr<Expression>>>&
     arguments,
-  std::unique_ptr<irs::pg::SqlErrorData>& error) {
+  std::unique_ptr<irs::pg::SqlErrorData>& error,
+  Inference inference = Inference::Function) {
   ArgumentTypes types;
   types.reserve(arguments.size());
-  bool infer_parameters = true;
   for (const auto& [name, argument] : arguments) {
     if (name.empty() && !types.empty() && !types.back().name.empty()) {
       THROW_SQL_ERROR(
@@ -141,10 +145,12 @@ optional_idx ChooseForCall(
         CURSOR_POS(argument->GetQueryLocation()));
     }
     types.push_back(ArgumentTypeOf(name, *argument));
-    infer_parameters &= !HasAnUnknownValue(*argument);
+    if (HasAnUnknownValue(*argument)) {
+      inference = Inference::None;
+    }
   }
   return ChooseOverload(context, functions.name, functions, types, error,
-                        infer_parameters);
+                        inference);
 }
 
 bool TakesAliasesAsNames(const ScalarFunctionSet& functions) {
@@ -158,10 +164,19 @@ bool IsPlannerOnly(const Expression& expr) {
          downCast<BoundFunctionExpression>(expr).Function().IsPlannerOnly();
 }
 
-bool FoldInputs(ClientContext& context, Expression& expr, bool foldable) {
-  bool folded = true;
+enum class Inputs : uint8_t {
+  Foldable,
+  Failing,
+  PlannerOnly,
+};
+
+Inputs FoldInputs(ClientContext& context, Expression& expr, bool foldable) {
+  auto inputs = Inputs::Foldable;
+  idx_t input_no = 0;
   ExpressionIterator::EnumerateChildren(
     expr, [&](std::unique_ptr<Expression>& input) {
+      const bool is_guarded =
+        ExpressionIterator::IsGuarded(expr, *input, input_no++);
       if (BoundConstantExpression::TryGet(*input) ||
           input->GetReturnType().id() == LogicalTypeId::LAMBDA ||
           (BoundCastExpression::IsCast(*input) &&
@@ -169,11 +184,22 @@ bool FoldInputs(ClientContext& context, Expression& expr, bool foldable) {
              downCast<BoundFunctionExpression>(*input))))) {
         return;
       }
+      auto own = Inputs::Failing;
+      if (IsPlannerOnly(*input)) {
+        own = Inputs::PlannerOnly;
+      } else if (foldable || input->IsFoldable()) {
+        own = FoldInputs(context, *input, true);
+      }
       Value value;
-      if (IsPlannerOnly(*input) || !(foldable || input->IsFoldable()) ||
-          !FoldInputs(context, *input, true) ||
+      if (own == Inputs::Foldable &&
           !ExpressionExecutor::TryEvaluateFoldable(context, *input, value)) {
-        folded = false;
+        own = Inputs::Failing;
+      }
+      if (own != Inputs::Foldable) {
+        // the expression may have a value without a guarded input
+        if (own == Inputs::PlannerOnly || !is_guarded) {
+          inputs = std::max(inputs, own);
+        }
         return;
       }
       auto constant =
@@ -182,7 +208,7 @@ bool FoldInputs(ClientContext& context, Expression& expr, bool foldable) {
       constant->SetQueryLocation(input->GetQueryLocation());
       input = std::move(constant);
     });
-  return folded;
+  return inputs;
 }
 
 bool FoldsToNull(ClientContext& context, Expression& argument, bool keep) {
@@ -199,7 +225,8 @@ bool FoldsToNull(ClientContext& context, Expression& argument, bool keep) {
   const auto copy = keep ? argument.Copy() : nullptr;
   auto& probe = copy ? *copy : argument;
   Value value;
-  return FoldInputs(context, probe, true) && !IsPlannerOnly(probe) &&
+  return FoldInputs(context, probe, true) == Inputs::Foldable &&
+         !IsPlannerOnly(probe) &&
          ExpressionExecutor::TryEvaluateFoldable(context, probe, value) &&
          value.IsNull();
 }
@@ -526,9 +553,10 @@ void TemplateTypes::Infer(const LogicalType& declared, const LogicalType& given,
       return;
     case LogicalTypeId::STRUCT:
     case LogicalTypeId::TUPLE: {
-      SDB_ENSURE(StructType::IsStruct(given) && StructType::IsUnnamed(declared),
-                 "the template types of ", declared.ToString(),
-                 " can't be inferred from ", given.ToString());
+      SDB_ASSERT(StructType::IsUnnamed(declared));
+      if (!StructType::IsStruct(given)) {
+        return;
+      }
       const auto& fields = StructType::GetChildTypes(declared);
       const auto& given_fields = StructType::GetChildTypes(given);
       for (idx_t i = 0; i < std::min(fields.size(), given_fields.size()); ++i) {
@@ -537,8 +565,7 @@ void TemplateTypes::Infer(const LogicalType& declared, const LogicalType& given,
       return;
     }
     default:
-      SDB_ENSURE(declared.id() != LogicalTypeId::UNION,
-                 "the members of a union can't be template types");
+      SDB_ASSERT(declared.id() != LogicalTypeId::UNION);
       return;
   }
 }
@@ -714,8 +741,7 @@ void ApplyDeclaredTypes(ClientContext& context,
                         std::vector<std::unique_ptr<Expression>>& arguments) {
   for (idx_t i = 0; i < arguments.size(); ++i) {
     auto& argument = arguments[i];
-    if (argument->GetExpressionClass() != ExpressionClass::BOUND_PARAMETER ||
-        !argument->GetReturnType().IsUnknown()) {
+    if (!BoundParameterExpression::IsUntyped(*argument)) {
       continue;
     }
     const auto declared = DeclaredType(function.GetArguments()[i]);
@@ -1385,10 +1411,11 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(
   for (const auto& child : children) {
     types.push_back(ArgumentTypeOf({}, *child));
   }
-  const bool infer_parameters = absl::c_none_of(
+  const bool has_unknown_value = absl::c_any_of(
     children, [](const auto& child) { return HasAnUnknownValue(*child); });
-  const auto chosen = ChooseOverload(_context, functions.name, functions, types,
-                                     error, infer_parameters);
+  const auto chosen = ChooseOverload(
+    _context, functions.name, functions, types, error,
+    has_unknown_value ? Inference::None : InferenceOf(is_operator));
   if (!chosen.IsValid()) {
     return nullptr;
   }
@@ -1414,7 +1441,8 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(
       }
     }
   }
-  const auto chosen = ChooseForCall(_context, functions, arguments, error);
+  const auto chosen = ChooseForCall(_context, functions, arguments, error,
+                                    InferenceOf(is_operator));
   if (!chosen.IsValid()) {
     return nullptr;
   }

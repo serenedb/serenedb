@@ -39,11 +39,10 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-# serened's table scan returns a VARIANT as a flat vector, shredded or not
 query
 SELECT DISTINCT vector_type(v) FROM shredded_booleans;
 ----
-FLAT_VECTOR
+SHREDDED_VECTOR
 
 query
 SELECT variant_extract(v, 'a') FROM shredded_booleans WHERE id = 1;

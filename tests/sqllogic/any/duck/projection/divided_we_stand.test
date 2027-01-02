@@ -1,0 +1,15 @@
+query
+SELECT * REPLACE (meepo.hp + clone.hp AS hp)
+FROM (VALUES ('Meepo', 20)) AS meepo(hero, hp)
+CROSS JOIN (VALUES (7, 'Aghanim')) AS clone(hp, item);
+----
+hero	hp	item
+Meepo	27	Aghanim
+
+query
+SELECT * REPLACE (meepo.hp + clone.hp AS hp, least(meepo.mana, clone.mana) AS mana)
+FROM (VALUES (20, 2)) AS meepo(hp, mana)
+CROSS JOIN (VALUES (7, 8)) AS clone(hp, mana);
+----
+hp	mana
+27	2

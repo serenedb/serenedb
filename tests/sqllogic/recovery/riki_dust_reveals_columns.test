@@ -1,0 +1,102 @@
+control substitution on
+
+statement ok
+COPY (SELECT 'pit' AS name) TO '${__TEST_DIR__}/maps.arrows' (FORMAT arrows);
+
+statement ok
+CREATE VIEW scouting AS
+SELECT hero, 'MergeTree' AS engine, '' AS description, '' AS key, 1::UBIGINT AS sightings,
+       spell, ability, 0::UTINYINT AS in_key, '' AS kind, '' AS expression, '' AS tip
+FROM (VALUES ('riki', '', ''), ('dust', '', ''),
+             ('dust', 'slot', 'Int32'),
+             ('dust', 'loot', 'SimpleAggregateFunction(sum, UInt64)'),
+             ('dust', 'illusion', 'Map(String)'),
+             ('dust', 'charges', 'FixedString(?)'),
+             ('dust', 'runes', 'Array(Int32')) t(hero, spell, ability);
+
+statement ok
+COPY (SELECT * FROM scouting WHERE hero = 'riki')
+TO '${__TEST_DIR__}/riki.arrows' (FORMAT arrows);
+
+statement ok
+COPY (SELECT * FROM scouting WHERE hero = 'dust' AND spell = '')
+TO '${__TEST_DIR__}/hidden.arrows' (FORMAT arrows);
+
+statement ok
+COPY (SELECT * FROM scouting WHERE hero = 'dust' AND spell <> '' ORDER BY spell)
+TO '${__TEST_DIR__}/visible.arrows' (FORMAT arrows);
+
+statement ok
+COPY (SELECT '2' AS charges, '{}' AS illusion, '322' AS loot, '[]' AS runes, 6 AS slot)
+TO '${__TEST_DIR__}/found.arrows' (FORMAT arrows);
+
+system async ok
+cd '$__TEST_DIR__' && python3 - <<'PY'
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from os import environ
+from pathlib import Path
+from time import monotonic
+class Scout(BaseHTTPRequestHandler):
+    def do_POST(self):
+        query = self.rfile.read(int(self.headers["Content-Length"]))
+        if b"system.databases" in query:
+            data = Path("maps.arrows").read_bytes()
+        elif b"system.columns" in query:
+            if b"riki" in query:
+                data = Path("riki.arrows").read_bytes()
+            else:
+                data = Path("visible.arrows" if self.server.spotted else "hidden.arrows").read_bytes()
+                self.server.spotted = True
+        elif b"dust" in query and query.count(b"toString(") == 4:
+            data = Path("found.arrows").read_bytes()
+        else:
+            data = b"1"
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+with HTTPServer(("127.0.0.1", 0), Scout) as server:
+    server.spotted = False
+    host = Path("host")
+    host.write_text(f"host=127.0.0.1 port={server.server_port} database=pit")
+    server.timeout = 0.1
+    deadline = monotonic() + 30 * float(environ["SDB_SLOWDOWN"])
+    while host.exists() and monotonic() < deadline:
+        server.handle_request()
+PY
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/host'
+
+let lobby
+SELECT content FROM read_text('${__TEST_DIR__}/host');
+
+statement ok
+ATTACH '${lobby}' AS dire (TYPE clickhouse);
+
+statement error
+SELECT 'dire.pit'::regnamespace;
+----
+db error: ERROR: schema "dire.pit" is on a server and has no oid
+
+
+statement error
+SELECT * FROM dire.pit.riki;
+----
+db error: ERROR: ClickHouse shows no columns of "pit.riki"
+HINT: The user of the server needs the privilege SHOW COLUMNS.
+
+
+query
+SELECT * FROM dire.pit.dust;
+----
+charges	illusion	loot	runes	slot
+2	{}	322	[]	6
+
+statement ok
+DETACH dire;
+
+system ok
+rm '$__TEST_DIR__/host'
+
+wait

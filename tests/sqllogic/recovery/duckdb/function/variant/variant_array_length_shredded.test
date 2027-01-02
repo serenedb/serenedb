@@ -6,6 +6,9 @@ control substitution on
 # description: Test variant_array_length with shredded VARIANT values
 
 statement ok
+SET variant_minimum_shredding_size = 0;
+
+statement ok
 CREATE TABLE variants(id INTEGER, v VARIANT);
 
 statement ok
@@ -24,6 +27,9 @@ INSERT INTO variants VALUES
 	(6, NULL::VARIANT);
 
 statement ok
+VACUUM (FLUSH_TABLE) variants;
+
+statement ok
 CHECKPOINT;
 
 statement ok
@@ -35,11 +41,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-# serened's table scan returns a VARIANT as a flat vector, shredded or not
 query
 SELECT DISTINCT vector_type(v) FROM variants;
 ----
-FLAT_VECTOR
+SHREDDED_VECTOR
 
 query
 SELECT variant_array_length(v, 'arr') FROM variants ORDER BY id;
@@ -64,6 +69,9 @@ NULL
 # --- Fully consistent array VARIANT ---
 
 statement ok
+SET variant_minimum_shredding_size = 0;
+
+statement ok
 CREATE TABLE fully_shredded_arrays(id INTEGER, v VARIANT);
 
 statement ok
@@ -71,6 +79,9 @@ INSERT INTO fully_shredded_arrays VALUES
 	(1, [1, 2, 3]::VARIANT),
 	(2, []::INTEGER[]::VARIANT),
 	(3, NULL::VARIANT);
+
+statement ok
+VACUUM (FLUSH_TABLE) fully_shredded_arrays;
 
 statement ok
 CHECKPOINT;
@@ -84,11 +95,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-# as above
 query
 SELECT DISTINCT vector_type(v) FROM fully_shredded_arrays;
 ----
-FLAT_VECTOR
+SHREDDED_VECTOR
 
 query
 SELECT variant_array_length(v) FROM fully_shredded_arrays ORDER BY id;

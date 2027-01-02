@@ -1,0 +1,31 @@
+control substitution on
+
+statement ok
+COPY (SELECT 1 AS tick, 'Pudge' AS hero, 'Radiant' AS lane) TO '${__TEST_DIR__}/top.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT 2 AS tick, 322 AS hero, 'Dire' AS lane) TO '${__TEST_DIR__}/mid.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT 3 AS tick, 'Aghanim' AS item, 'Dire' AS lane) TO '${__TEST_DIR__}/bottom.parquet' (FORMAT parquet);
+
+query
+SELECT tick, strlen(hero) AS bytes, strlen(lane) AS side
+FROM read_parquet(['${__TEST_DIR__}/top.parquet', '${__TEST_DIR__}/mid.parquet']) ORDER BY tick;
+----
+tick	bytes	side
+1	5	7
+2	3	4
+
+statement error schema mismatch in glob
+SELECT tick, strlen(hero) AS bytes, strlen(lane) AS side
+FROM read_parquet(['${__TEST_DIR__}/top.parquet', '${__TEST_DIR__}/bottom.parquet']) ORDER BY tick;
+
+
+query
+SELECT tick, strlen(hero) AS bytes, strlen(lane) AS side
+FROM read_parquet(['${__TEST_DIR__}/top.parquet', '${__TEST_DIR__}/bottom.parquet'], union_by_name = true) ORDER BY tick;
+----
+tick	bytes	side
+1	5	7
+3	NULL	4

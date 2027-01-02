@@ -38,6 +38,9 @@ DROP INDEX i_index
 # test (de)serialization of leaves
 
 statement ok
+SET compaction_interval = 0;
+
+statement ok
 CREATE TABLE tbl_deser_scan(id INTEGER);
 
 statement ok

@@ -1,0 +1,20 @@
+query
+WITH fights(hero, hits) AS (
+    VALUES ('Lina', [{'x': NULL, 'y': 999}, {'x': 1, 'y': 10}, {'x': 2, 'y': 20},
+                     {'x': 3, 'y': 900}, {'x': 4, 'y': 10}, {'x': NULL, 'y': 888}]),
+           ('Lion', [{'x': NULL, 'y': 400}, {'x': NULL, 'y': 500}]),
+           ('Puck', [{'x': 5, 'y': 75}, {'x': 6, 'y': 80}])
+), bursts AS (
+    SELECT hero, finalize(to_aggregate_state(
+        hits, 'lttb', ['DOUBLE', 'DOUBLE', 'BIGINT'], [NULL, NULL, 3]
+    )) AS points
+    FROM fights
+)
+SELECT hero, len(points) AS samples, points[1].x AS start_tick,
+       points[2].y AS damage, points[-1].x AS end_tick
+FROM bursts ORDER BY hero;
+----
+hero	samples	start_tick	damage	end_tick
+Lina	3	1	900	4
+Lion	NULL	NULL	NULL	NULL
+Puck	2	5	80	6

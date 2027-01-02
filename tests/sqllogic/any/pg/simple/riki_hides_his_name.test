@@ -1,0 +1,29 @@
+statement ok
+CREATE TABLE roster(slot INTEGER, hero TEXT, spell TEXT);
+
+statement count 4
+INSERT INTO roster VALUES (1, 'Riki', 'Smoke'), (2, 'Rubick', 'Steal'), (3, 'Pudge', 'Hook'), (4, NULL, NULL);
+
+query
+SELECT slot, left(hero, NULL::integer) = 'R' AS missing_length,
+       'Ri' = substring(hero FROM NULL::integer FOR 2) AS missing_start,
+       substr(hero, 1, NULL::integer) = 'Riki' AS missing_end,
+       left(hero, 2) = NULL::text AS hidden,
+       left(hero, 1) = 'R' AS radiant
+FROM roster ORDER BY slot;
+----
+slot	missing_length	missing_start	missing_end	hidden	radiant
+1	NULL	NULL	NULL	NULL	t
+2	NULL	NULL	NULL	NULL	t
+3	NULL	NULL	NULL	NULL	f
+4	NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT slot, hero FROM roster
+WHERE (left(hero, NULL::integer) = 'R' OR substr(spell, 1, 2) = 'Ho') IS UNKNOWN
+ORDER BY slot;
+----
+slot	hero
+1	Riki
+2	Rubick
+4	NULL

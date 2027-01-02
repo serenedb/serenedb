@@ -1,0 +1,36 @@
+statement ok
+CREATE TABLE chat_wheel(slot integer, player text, callout text);
+
+statement count 4
+INSERT INTO chat_wheel VALUES
+    (1, NULL, NULL),
+    (2, 'Meepo clone2', 'Meepo says Back'),
+    (3, 'Meepo clone2 mid', 'Meepo says 攻中'),
+    (4, 'Meepo clone2 top', 'Meepo says 🌙 top');
+
+query
+SELECT slot, concat_ws(' / ', upper(player), left(callout, 12)) AS preview,
+       repeat(callout, 0) AS muted
+FROM chat_wheel ORDER BY slot;
+----
+slot	preview	muted
+1	(empty)	NULL
+2	MEEPO CLONE2 / Meepo says B	(empty)
+3	MEEPO CLONE2 MID / Meepo says 攻	(empty)
+4	MEEPO CLONE2 TOP / Meepo says 🌙	(empty)
+
+query
+SELECT format('[%-2s] %s', substr(callout, 12, 1), player) AS ping
+FROM chat_wheel
+WHERE substr(callout, 12, 1) = '🌙' AND upper(player) <> 'MEEPO CLONE2'
+ORDER BY slot;
+----
+ping
+[🌙 ] Meepo clone2 top
+
+query
+SELECT count(*) AS attack_calls FROM chat_wheel
+WHERE starts_with(callout, 'Meepo says A');
+----
+attack_calls
+0

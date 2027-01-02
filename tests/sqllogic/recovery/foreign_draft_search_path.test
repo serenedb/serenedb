@@ -86,7 +86,7 @@ SELECT pg_table_is_visible('public.events'::regclass) AS local_events,
        pg_function_is_visible('hook(text)'::regprocedure) AS victim;
 ----
 local_events	local_weather	chat	pudge	victim
-f	f	public.all_chat	t	t
+f	t	all_chat	t	t
 
 query
 SELECT hook() AS caster, hook(hero) AS result FROM events;

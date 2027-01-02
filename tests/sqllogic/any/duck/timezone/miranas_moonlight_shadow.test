@@ -1,0 +1,27 @@
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+statement ok
+SET SESSION Calendar = 'chinese';
+
+query
+WITH shadows(hero, cast_at, moons) AS (
+    VALUES ('Mirana', TIMESTAMPTZ '2023-03-21 12:00:00+00', 1),
+           ('Faceless Void', TIMESTAMPTZ '2024-02-10 12:00:00+00', 72670000),
+           ('Oracle', TIMESTAMPTZ '294247-01-10 04:00:54.775806+00', -1),
+           ('Weaver', TIMESTAMPTZ '2024-04-08 12:00:00.123456+00', -1)
+)
+SELECT hero, make_timestamp(epoch_us(try(cast_at + to_months(moons)))) AS visible_at
+FROM shadows ORDER BY hero;
+----
+hero	visible_at
+Faceless Void	NULL
+Mirana	2023-04-19 12:00:00
+Oracle	NULL
+Weaver	2024-03-09 12:00:00.123456
+
+statement ok
+RESET Calendar;
+
+statement ok
+RESET TimeZone;

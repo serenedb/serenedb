@@ -1,0 +1,17 @@
+query
+SELECT hero,
+       time_bucket(INTERVAL '1 day', arrived, 'America/New_York') AT TIME ZONE 'UTC' AS local_midnight,
+       time_bucket(INTERVAL '3 days', arrived, 'America/New_York') AT TIME ZONE 'UTC' AS shift_start
+FROM (VALUES
+    ('Oracle', TIMESTAMPTZ '1900-01-01 05:00:00+00'),
+    ('Pudge', TIMESTAMPTZ '1900-01-02 04:59:59.999999+00'),
+    ('Rubick', TIMESTAMPTZ '1900-01-02 05:00:00+00'),
+    ('Chinchopa', TIMESTAMPTZ '2299-12-31 23:59:59+00')
+) shifts(hero, arrived)
+ORDER BY arrived;
+----
+hero	local_midnight	shift_start
+Oracle	1900-01-01 05:00:00	1899-12-30 05:00:00
+Pudge	1900-01-01 05:00:00	1899-12-30 05:00:00
+Rubick	1900-01-02 05:00:00	1900-01-02 05:00:00
+Chinchopa	2299-12-31 05:00:00	2299-12-30 05:00:00

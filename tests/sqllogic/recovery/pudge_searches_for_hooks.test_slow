@@ -1,0 +1,126 @@
+control substitution on
+
+statement ok
+CREATE TABLE penalties AS
+SELECT * FROM (VALUES
+    ('body', '[]', 'request body must be a JSON object'),
+    ('size', '{"size":0.5}', '[size] must be an integer'),
+    ('page', '{"from":-1}', '[size] and [from] must be non-negative'),
+    ('source', '{"_source":["hero"]}', 'only boolean [_source] is supported yet'),
+    ('query', '{"query":{}}', 'a query must have exactly one clause'),
+    ('double', '{"query":{"match_all":{},"term":{"hero":"Pudge"}}}', 'a query must have exactly one clause'),
+    ('term', '{"query":{"term":{}}}', '[term] requires a field'),
+    ('value', '{"query":{"term":{"hero":{}}}}', '[term] requires a value'),
+    ('team', '{"query":{"term":{"hero":"Pudge","kills":0}}}', '[term] supports exactly one field'),
+    ('party', '{"query":{"term":{"hero":["Pudge"]}}}', '[hero] must be a string, a number or a boolean'),
+    ('phrase', '{"query":{"match_phrase":{"hero":{"operator":"or"}}}}', '[match_phrase] parameter [operator] is not supported yet'),
+    ('match', '{"query":{"match":{"hero":{"query":"Riki","operator":"xor"}}}}', 'unknown [match] operator [xor]'),
+    ('range', '{"query":{"range":{}}}', '[range] requires a field'),
+    ('bounds', '{"query":{"range":{"kills":{}}}}', '[range] requires at least one bound'),
+    ('fields', '{"query":{"range":{"kills":{"gt":1},"hero":{"lt":"Zeus"}}}}', '[range] supports exactly one field'),
+    ('limit', '{"query":{"range":{"kills":{"max":322}}}}', '[range] parameter [max] is not supported yet'),
+    ('bool', '{"query":{"bool":{"must_win":true}}}', '[bool] parameter [must_win] is not supported yet'),
+    ('minimum', '{"query":{"bool":{"minimum_should_match":2}}}', 'only minimum_should_match 0 or 1 is supported yet'),
+    ('sort', '{"sort":1}', '[sort] must be an object'),
+    ('rank', '{"sort":{"kills":"divine"}}', 'unknown sort order [divine]'),
+    ('order', '{"sort":{"kills":{"order":0}}}', '[sort.order] must be a string'),
+    ('missing', '{"sort":{"kills":{"missing":"_last"}}}', '[sort] parameter [missing] is not supported yet'),
+    ('agg', '{"aggs":{"gold":{}}}', 'aggregation [gold] must have exactly one type'),
+    ('two', '{"aggs":{"gold":{"min":{"field":"kills"},"max":{}}}}', 'aggregation [gold] must have exactly one type'),
+    ('median', '{"aggs":{"gold":{"median":{"field":"kills"}}}}', 'aggregation type [median] is not supported yet'),
+    ('sum', '{"aggs":{"gold":{"sum":{}}}}', 'aggregation [gold] requires a field'),
+    ('terms', '{"aggs":{"gold":{"terms":{"field":"hero","size":10001}}}}', '[size] must be at most 10000'),
+    ('nested', '{"aggs":{"gold":{"aggregations":{}}}}', 'sub-aggregations are not supported yet'),
+    ('late', '{"aggs":{"gold":{"min":{"field":"kills","calendar_interval":"1m"}}}}', '[min] parameter [calendar_interval] is not supported yet'),
+    ('offset', '{"size":-1}', '[size] and [from] must be non-negative'),
+    ('avg', '{"aggs":{"gold":{"avg":{"field":"kills","size":1}}}}', '[avg] parameter [size] is not supported yet'),
+    ('calendar', '{"aggs":{"season":{"date_histogram":{"field":"played"}}}}', 'aggregation [season] requires calendar_interval'),
+    ('patch', '{"aggs":{"season":{"date_histogram":{"field":"played","calendar_interval":"patch"}}}}', 'calendar_interval [patch] is not supported yet')
+) t(ticket, payload, reason);
+
+statement ok
+COPY (
+    SELECT * FROM (VALUES
+        (1, 'draft', 'PUT', '/hooks', '{"mappings":{"properties":{"hero":{"type":"keyword"},"kills":{"type":"integer"},"played":{"type":"date"}}}}'),
+        (2, 'games', 'POST', '/hooks/_bulk?refresh=true',
+         '{"index":{"_id":"1"}}
+{"hero":"Pudge","kills":3,"played":"2026-05-13T03:22:05Z"}
+{"index":{"_id":"2"}}
+{"hero":"Riki","kills":9,"played":"2026-07-01T10:40:00Z"}
+{"index":{"_id":"3"}}
+{"hero":"Pudge","kills":0,"played":"2026-05-13T03:22:59Z"}
+'),
+        (3, 'ranked', 'POST', '/hooks/_search', '{"query":{"term":{"_id":"2"}},"sort":["_score",{"kills":{"order":"asc"}}]}'),
+        (3, 'invisible', 'POST', '/hooks/_search', '{"query":{"match":{"hero":{"query":"Riki","operator":"OR"}}}}'),
+        (3, 'found', 'POST', '/hooks/_search', '{"query":{"match":{"hero":{"query":"Pudge","operator":"AND"}}},"sort":{"kills":"asc"}}'),
+        (4, 'first', 'POST', '/hooks/_search?scroll=1m', '{"size":1,"query":{"term":{"hero":"Pudge"}},"sort":"_doc"}'),
+        (5, 'next', 'POST', '/_search/scroll', NULL)
+    ) AS games(step, ticket, method, path, payload)
+    UNION ALL
+    SELECT 6, 'season', 'POST', '/hooks/_search',
+           format('{"size":0,"query":{"term":{"hero":"Pudge"}},"aggregations":{%s}}',
+                  string_agg(format('"%s":{"date_histogram":{"field":"played","calendar_interval":"%s"}}',
+                                    unit, unit), ',' ORDER BY unit))
+    FROM unnest(ARRAY['minute','1m','hour','1h','day','1d','week','1w','month','1M','quarter','1q','year','1y']) AS units(unit)
+    UNION ALL
+    SELECT 7, ticket, 'POST', '/hooks/_search', payload FROM penalties
+    ORDER BY step, ticket
+) TO '${__TEST_DIR__}/es.requests' (FORMAT json);
+
+include http_replay.inc
+
+query
+SELECT ticket, status, body->>'acknowledged' AS created, body->>'errors' AS errors
+FROM replies WHERE ticket IN ('draft', 'games') ORDER BY ticket;
+----
+ticket	status	created	errors
+draft	200	true	NULL
+games	200	NULL	false
+
+query
+SELECT ticket, status, body->'hits'->'total'->>'value' AS total,
+       body->'hits'->'hits'->0->>'_id' AS id,
+       body->'hits'->'hits'->0->'_source'->>'hero' AS hero,
+       body->'hits'->'hits'->0->'_source'->>'kills' AS kills
+FROM replies WHERE ticket IN ('ranked', 'first', 'next', 'found', 'invisible') ORDER BY ticket;
+----
+ticket	status	total	id	hero	kills
+first	200	2	1	Pudge	3
+found	200	2	3	Pudge	0
+invisible	200	1	2	Riki	9
+next	200	2	3	Pudge	0
+ranked	200	1	2	Riki	9
+
+query
+SELECT key AS period,
+       value->'buckets'->0->>'key_as_string' AS starts_at,
+       value->'buckets'->0->>'doc_count' AS games
+FROM replies, json_each(body->'aggregations') AS buckets
+WHERE ticket = 'season' AND status = 200 ORDER BY period;
+----
+period	starts_at	games
+1M	2026-05-01T00:00:00.000Z	2
+1d	2026-05-13T00:00:00.000Z	2
+1h	2026-05-13T03:00:00.000Z	2
+1m	2026-05-13T03:22:00.000Z	2
+1q	2026-04-01T00:00:00.000Z	2
+1w	2026-05-11T00:00:00.000Z	2
+1y	2026-01-01T00:00:00.000Z	2
+day	2026-05-13T00:00:00.000Z	2
+hour	2026-05-13T03:00:00.000Z	2
+minute	2026-05-13T03:22:00.000Z	2
+month	2026-05-01T00:00:00.000Z	2
+quarter	2026-04-01T00:00:00.000Z	2
+week	2026-05-11T00:00:00.000Z	2
+year	2026-01-01T00:00:00.000Z	2
+
+query
+SELECT count(*) AS reports,
+       count(*) FILTER (WHERE status IS DISTINCT FROM 400 OR (body->>'status') IS DISTINCT FROM '400') AS wrong_status,
+       string_agg(ticket, ',' ORDER BY ticket) FILTER (WHERE (body->'error'->>'reason') IS DISTINCT FROM reason) AS wrong_reason,
+       count(*) FILTER (WHERE (body->'error'->>'type') IS DISTINCT FROM
+           CASE WHEN ticket = 'body' THEN 'parsing_exception' ELSE 'illegal_argument_exception' END) AS wrong_type
+FROM penalties LEFT JOIN replies USING (ticket);
+----
+reports	wrong_status	wrong_reason	wrong_type
+33	0	NULL	0

@@ -41,12 +41,11 @@ query
 EXPLAIN (FORMAT compact) UPDATE up SET a = 1 WHERE id = 1 RETURNING a;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: a
-  UPDATE Table: up; Row Ids: ASSUME_UNIQUE; Patched Columns: a
-    PROJECTION (est=1) Projections: 1, id, s, n, d, tags, rowid
-      IRESEARCH_SCAN (est=1) Table: up; Projections: id, s, n, d, tags, rowid
-        Index Filter:
-          Term {Field: id(numeric); Value: 1}
+UPDATE Table: up; Row Ids: ASSUME_UNIQUE; Patched Columns: a
+  PROJECTION (est=1) Projections: 1, rowid
+    IRESEARCH_SCAN (est=1) Table: up; Projections: rowid
+      Index Filter:
+        Term {Field: id(numeric); Value: 1}
 
 
 statement count 715

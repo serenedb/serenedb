@@ -1,0 +1,36 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS mid_${__DATABASE__} (TYPE clickhouse);
+
+statement ok
+CREATE SCHEMA mid_${__DATABASE__}.chat_${__DATABASE__};
+
+statement ok
+CREATE TABLE mid_${__DATABASE__}.chat_${__DATABASE__}.invocations (
+    slot INTEGER PRIMARY KEY, chant VARCHAR NOT NULL
+);
+
+statement count 1
+INSERT INTO mid_${__DATABASE__}.chat_${__DATABASE__}.invocations VALUES (1, repeat('Quas Wex Exort ', 5000));
+
+statement error
+DROP SCHEMA mid_${__DATABASE__}.chat_${__DATABASE__};
+----
+db error: ERROR: cannot drop schema chat_<slt:ignore> because other objects depend on it
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+query
+SELECT slot, length(chant) AS letters
+FROM mid_${__DATABASE__}.chat_${__DATABASE__}.invocations
+WHERE chant = repeat('Quas Wex Exort ', 5000);
+----
+slot	letters
+1	75000
+
+statement ok
+DROP SCHEMA mid_${__DATABASE__}.chat_${__DATABASE__} CASCADE;
+
+statement ok
+DETACH mid_${__DATABASE__};

@@ -1,0 +1,30 @@
+query
+WITH kills(id, side, tick, victim, damage, in_range, lookahead) AS (
+    VALUES
+        (1, 'Dire', 10, 'Åxe', 80, true, 0),
+        (2, 'DIRE', 10, 'A' || chr(778) || 'xe', 80, true, 1),
+        (3, 'dire', 12, 'Bane', 80, true, 1),
+        (4, 'Dire', 12, NULL, NULL, true, 0),
+        (5, 'DIRE', 17, 'Doom', 95, false, 1),
+        (6, 'dire', 18, 'Bane', 95, true, 0),
+        (7, 'Dire', 18, 'Åxe', 50, true, 1),
+        (8, 'Radiant', 11, 'Doom', 50, true, 0)
+)
+SELECT id, rank(ORDER BY damage DESC NULLS LAST) OVER recent AS place,
+       count(DISTINCT icu_sort_key(victim, 'sv')) FILTER (WHERE in_range) OVER recent AS stolen,
+       count(DISTINCT icu_sort_key(victim, 'sv')) FILTER (WHERE in_range) OVER preview AS forecast
+FROM kills
+WINDOW fights AS (PARTITION BY side COLLATE nocase ORDER BY tick),
+       recent AS (fights GROUPS BETWEEN 1 PRECEDING AND CURRENT ROW),
+       preview AS (fights GROUPS BETWEEN 1 PRECEDING AND lookahead FOLLOWING)
+ORDER BY id;
+----
+id	place	stolen	forecast
+1	1	1	1
+2	1	1	2
+3	1	2	2
+4	4	2	2
+5	1	1	2
+6	1	2	2
+7	3	2	2
+8	1	1	1

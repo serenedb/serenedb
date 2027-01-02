@@ -1297,6 +1297,21 @@ void ExportAggregateFunction::RegisterCasts(CastFunctionSet& casts) {
   casts.RegisterCombineTypesRule({AreStates, PickState});
 }
 
+static bool HoldsTypeOfUser(const LogicalType& type) {
+  return TypeVisitor::Contains(type, [](const LogicalType& part) {
+    return part.IsNamed() && !sdb::catalog::IsBuiltin(part.Oid());
+  });
+}
+
+//! Names a type by a cast, whose reference gets the schema when the statement
+//! is printed. A text has none
+static std::unique_ptr<ParsedExpression> TypeOfNull(const LogicalType& type) {
+  std::vector<std::unique_ptr<ParsedExpression>> arguments;
+  arguments.push_back(std::make_unique<CastExpression>(
+    type, ConstantExpression::FromValue(Value())));
+  return FunctionExpression::Builtin("get_type", std::move(arguments));
+}
+
 std::unique_ptr<ParsedExpression> ExportAggregateFunction::StateToSQL(
   const LogicalType& type, std::unique_ptr<ParsedExpression> value) {
   auto info = type.GetExtensionInfo();
@@ -1317,7 +1332,9 @@ std::unique_ptr<ParsedExpression> ExportAggregateFunction::StateToSQL(
   std::vector<LogicalType> types;
   std::map<idx_t, Value> constants;
   ParseStateParameters(parameters->second, types, constants);
-  std::vector<Value> signature;
+  const bool refers_to_types = absl::c_any_of(types, HoldsTypeOfUser);
+  std::vector<Value> type_texts;
+  std::vector<std::unique_ptr<ParsedExpression>> type_references;
   std::vector<std::unique_ptr<ParsedExpression>> constant_arguments;
   for (idx_t i = 0; i < types.size(); i++) {
     if (!TypeExpression::CanRepresent(types[i]) ||
@@ -1327,7 +1344,11 @@ std::unique_ptr<ParsedExpression> ExportAggregateFunction::StateToSQL(
         })) {
       return nullptr;
     }
-    signature.emplace_back(types[i].ToString());
+    if (refers_to_types) {
+      type_references.push_back(TypeOfNull(types[i]));
+    } else {
+      type_texts.emplace_back(types[i].ToString());
+    }
     auto entry = constants.find(i);
     std::unique_ptr<ParsedExpression> constant;
     try {
@@ -1342,8 +1363,11 @@ std::unique_ptr<ParsedExpression> ExportAggregateFunction::StateToSQL(
   std::vector<std::unique_ptr<ParsedExpression>> arguments;
   arguments.push_back(std::move(value));
   arguments.push_back(ConstantExpression::FromValue(name->second));
-  arguments.push_back(ConstantExpression::FromValue(
-    Value::LIST(LogicalType::VARCHAR, std::move(signature))));
+  arguments.push_back(
+    refers_to_types
+      ? FunctionExpression::Builtin("list_value", std::move(type_references))
+      : ConstantExpression::FromValue(
+          Value::LIST(LogicalType::VARCHAR, std::move(type_texts))));
   arguments.push_back(
     FunctionExpression::Builtin("list_value", std::move(constant_arguments)));
   auto orders = info->properties.find("order_bys");

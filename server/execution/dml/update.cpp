@@ -66,7 +66,6 @@ struct SearchUpdateLocalState final : duckdb::LocalSinkState {
   std::optional<search::SegmentPatchBuilder> patches;
   WrittenRows written;
   duckdb::DataChunk new_row;
-  duckdb::DataChunk both_rows;
 };
 
 }  // namespace
@@ -91,15 +90,9 @@ SereneDBSearchUpdate::SereneDBSearchUpdate(duckdb::PhysicalPlan& plan,
     RowColumns(definition) |
     std::views::transform([](const catalog::Column& c) { return &c; }) |
     std::ranges::to<std::vector>();
-  const bool whole_row = !_patch || _return_chunk;
-  SDB_ASSERT(!whole_row || update.columns.size() == columns.size());
-  if (whole_row) {
-    _new_row.assign(columns.size(), duckdb::DConstants::INVALID_INDEX);
-    _row_types.reserve(columns.size());
-    for (const auto* column : columns) {
-      _row_types.push_back(column->type);
-    }
-  }
+  SDB_ASSERT(_patch || update.columns.size() == columns.size());
+  std::vector<duckdb::column_t> row(columns.size(),
+                                    duckdb::DConstants::INVALID_INDEX);
   for (size_t i = 0; i != update.columns.size(); ++i) {
     const auto index = update.columns[i].index;
     const auto input = irs::utils::downCast<duckdb::BoundReferenceExpression>(
@@ -115,9 +108,25 @@ SereneDBSearchUpdate::SereneDBSearchUpdate(duckdb::PhysicalPlan& plan,
                                        column.name);
       }
     }
-    if (whole_row) {
-      _new_row[index] = input;
+    row[index] = input;
+  }
+  if (!_patch) {
+    _new_row = row;
+    _row_types.reserve(columns.size());
+    for (const auto* column : columns) {
+      _row_types.push_back(column->type);
     }
+  }
+  if (_return_chunk) {
+    if (update.capture_old_rows) {
+      row.append_range(update.old_row_columns);
+    }
+    for (const auto& column : update.PassedInputs()) {
+      row.push_back(
+        irs::utils::downCast<duckdb::BoundReferenceExpression>(*column)
+          .Index());
+    }
+    _returned_columns = update.PickReturned(std::move(row));
   }
   _keeps_references =
     !_patch &&
@@ -131,9 +140,6 @@ SereneDBSearchUpdate::SereneDBSearchUpdate(duckdb::PhysicalPlan& plan,
     for (size_t i = 0; i != update.update_column_count; ++i) {
       _assigned.push_back(columns[update.columns[i].index]->storage);
     }
-  }
-  if (update.capture_old_rows) {
-    _old_row = std::move(update.old_row_columns);
   }
   children.emplace_back(child);
 }
@@ -166,9 +172,6 @@ std::unique_ptr<duckdb::LocalSinkState> SereneDBSearchUpdate::GetLocalSinkState(
   }
   Start(context.client, lstate->written);
   lstate->new_row.InitializeEmpty(_row_types);
-  if (!_old_row.empty()) {
-    lstate->both_rows.InitializeEmpty(GetTypes());
-  }
   return lstate;
 }
 
@@ -184,11 +187,6 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
   }
   ReportProgress(context.client, chunk);
   const auto num_rows = chunk.size();
-  auto& new_row = lstate.new_row;
-  if (!_new_row.empty()) {
-    new_row.ReferenceColumns(chunk, _new_row);
-  }
-
   if (_patch) {
     for (const auto& rule : _patched_not_null) {
       if (duckdb::VectorOperations::HasNull(chunk.data[rule.column])) {
@@ -212,6 +210,8 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
         .Segments(),
       lstate.segment_rows, chunk);
   } else {
+    auto& new_row = lstate.new_row;
+    new_row.ReferenceColumns(chunk, _new_row);
     gstate.removed.Add(chunk.data[_row_id], lstate.positions);
     lstate.checker->Check(new_row);
     if (_keeps_references) {
@@ -225,21 +225,7 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
     lstate.rows.Append(context.client, gstate.table, new_row);
   }
 
-  if (!_return_chunk) {
-    lstate.written.count += num_rows;
-  } else if (_old_row.empty()) {
-    lstate.written.Add(new_row);
-  } else {
-    auto& both_rows = lstate.both_rows;
-    both_rows.Reset();
-    const auto columns = new_row.ColumnCount();
-    for (duckdb::idx_t i = 0; i < columns; ++i) {
-      both_rows.data[i].Reference(new_row.data[i]);
-      both_rows.data[columns + i].Reference(chunk.data[_old_row[i]]);
-    }
-    both_rows.CheckCardinality(num_rows);
-    lstate.written.Add(both_rows);
-  }
+  lstate.written.Add(chunk);
   return duckdb::SinkResultType::NEED_MORE_INPUT;
 }
 

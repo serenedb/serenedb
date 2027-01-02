@@ -1,0 +1,15 @@
+query
+SELECT icu_sort_key('Ri-' || chr(769) || 'ki', 'th') = icu_sort_key('Riki', 'th') AS hidden,
+       icu_sort_key('Ri' || chr(769) || '-ki', 'th') = icu_sort_key('Riki', 'th') AS visible;
+----
+hidden	visible
+t	f
+
+query
+SELECT icu_sort_key('Pú' || repeat('d', 80) || 'ge', 'fr_ca') <
+       icu_sort_key('Pu' || repeat('d', 80) || 'gé', 'fr_ca') AS french_canadian,
+       icu_sort_key('Pú' || repeat('d', 80) || 'ge', 'en') <
+       icu_sort_key('Pu' || repeat('d', 80) || 'gé', 'en') AS english;
+----
+french_canadian	english
+t	f

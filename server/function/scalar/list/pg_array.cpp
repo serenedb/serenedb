@@ -43,6 +43,7 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -445,6 +446,9 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   auto& random = irs::utils::downCast<RandomState>(
                    *duckdb::ExecuteFunctionState::GetFunctionState(state))
                    .random;
+  const auto draw = [&](duckdb::idx_t length) {
+    return irs::PlaceOf(random.NextRandomInteger64(), length);
+  };
   auto max_selectable = kMaxSelectable;
   SDB_IF_FAILURE("array_shuffle_limit_4") { max_selectable = 4; }
   const auto count = args.size();
@@ -495,28 +499,31 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       }
       picks = static_cast<duckdb::idx_t>(sample);
     }
+    entries[row] = {offset, picks};
+    offset += picks;
+    if (picks == 0) {
+      continue;
+    }
     if (absl::uint128{entry.offset - base} + entry.length > max_selectable) {
       flush();
       base = entry.offset;
     }
-    const auto first = indexes.size();
     const auto begin = entry.offset - base;
+    if (picks == 1) {
+      indexes.push_back(static_cast<duckdb::sel_t>(begin + draw(entry.length)));
+      continue;
+    }
+    const auto first = indexes.size();
     irs::containers::ReserveMore(indexes, entry.length);
     for (auto i = begin; i < begin + entry.length; ++i) {
       indexes.push_back(static_cast<duckdb::sel_t>(i));
     }
     const auto items = std::span{indexes}.subspan(first);
     for (duckdb::idx_t i = 0; i < picks; ++i) {
-      const auto j =
-        i +
-        static_cast<duckdb::idx_t>(
-          (absl::uint128{random.NextRandomInteger64()} * (entry.length - i)) >>
-          64);
+      const auto j = i + draw(entry.length - i);
       std::swap(items[i], items[j]);
     }
     indexes.resize(first + picks);
-    entries[row] = {offset, picks};
-    offset += picks;
   }
   flush();
 }

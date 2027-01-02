@@ -96,7 +96,7 @@ count	min	max
 
 # as many rows as the table has: every row group is read once
 query
-SELECT count(*), count(DISTINCT id) AS ids, sum(id), sum(mixed) FROM (SELECT id, mixed FROM claims ORDER BY mixed LIMIT 65100) t;
+SELECT count(*), count(DISTINCT -id) AS ids, sum(id), sum(mixed) FROM (SELECT id, mixed FROM claims ORDER BY mixed LIMIT 65100) t;
 ----
 count	ids	sum	sum
 65100	65100	2118972450	3005067820

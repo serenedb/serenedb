@@ -25,6 +25,7 @@
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "server/catalog/transaction.hpp"
 #include "server/execution/plan/generator.hpp"
 #include "server/session/connection_context.hpp"
@@ -149,8 +150,8 @@ duckdb::SourceResultType TableWrite::GetDataInternal(
     return chunk.size() == 0 ? duckdb::SourceResultType::FINISHED
                              : duckdb::SourceResultType::HAVE_MORE_OUTPUT;
   }
-  chunk.SetCardinalityUnsafe(1);
-  chunk.data[0].SetValue(0, duckdb::Value::BIGINT(written.count));
+  duckdb::FlatVector::Writer<int64_t>(chunk.data[0], 1)
+    .WriteValue(written.count);
   return duckdb::SourceResultType::FINISHED;
 }
 

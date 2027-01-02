@@ -1,0 +1,33 @@
+statement ok
+CREATE TABLE verified_writes (id INTEGER PRIMARY KEY, label TEXT);
+
+
+statement ok
+SET GLOBAL debug_verification = true;
+
+
+statement ok
+SET GLOBAL debug_verification_mode = 'verify_vectors';
+
+
+statement count 2
+INSERT INTO verified_writes VALUES (1, 'one'), (2, 'two');
+
+
+statement count 1
+UPDATE verified_writes SET label = 'second' WHERE id = 2;
+
+
+statement count 1
+DELETE FROM verified_writes WHERE id < 2;
+
+
+statement count 0
+DELETE FROM verified_writes WHERE id = 3;
+
+
+query
+SELECT id, label FROM verified_writes;
+----
+id	label
+2	second

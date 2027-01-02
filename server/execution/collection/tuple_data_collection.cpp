@@ -601,6 +601,17 @@ void TupleDataCollection::Combine(TupleDataCollection& other) {
         "Attempting to combine TupleDataCollection with mismatching types"));
   }
   irs::containers::ReserveMore(this->segments, other.segments.size());
+  static const bool hands_over = std::getenv("SIX_HAND") != nullptr;
+  if (hands_over) {
+    count += other.count;
+    data_size += other.data_size;
+    segments.insert(segments.end(),
+                    std::make_move_iterator(other.segments.begin()),
+                    std::make_move_iterator(other.segments.end()));
+    Verify();
+    other.Reset();
+    return;
+  }
   for (auto& other_seg : other.segments) {
     AddSegment(std::move(other_seg));
   }

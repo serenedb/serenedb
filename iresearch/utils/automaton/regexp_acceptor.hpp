@@ -28,12 +28,14 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/automaton/ranged_automaton.hpp"
 #include "iresearch/utils/automaton/regexp_pattern.hpp"
 #include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "re2/prog.h"
 
@@ -115,6 +117,16 @@ class RegexpAcceptor : public RangedAutomaton<RegexpRow> {
  private:
   static constexpr size_t kMaxBoundLength = 32;
   static constexpr size_t kFloodRows = 256;
+  static constexpr size_t kLargeProgram = 16384;
+  static constexpr size_t kMaxKnown = 1024;
+
+  using Steps = containers::SmallVector<int, 6>;
+
+  struct Known {
+    Steps steps;
+    uint32_t context{0};
+    State target{nullptr};
+  };
 
   void Compile(bytes_view pattern, RegexpSyntax syntax, bool wildcard,
                int64_t max_mem);
@@ -135,6 +147,7 @@ class RegexpAcceptor : public RangedAutomaton<RegexpRow> {
                  std::vector<int>& stack) const;
 
   ByteSet DeadBytesLocked() const;
+  void CollectLocked(const Row& from, uint32_t before) const;
   State InternLocked(std::span<const int> queue, uint32_t context) const;
   void AddToQueue(std::vector<int>& queue, std::span<uint32_t> index,
                   std::vector<int>& stack, int id, uint32_t satisfied) const;
@@ -157,6 +170,9 @@ class RegexpAcceptor : public RangedAutomaton<RegexpRow> {
   std::string _error;
 
   mutable containers::FlatHashMap<std::string_view, Row*> _rows;
+  mutable std::vector<Known> _known;
+  mutable std::vector<Steps> _steps;
+  mutable std::pair<const Row*, uint32_t> _collected;
   mutable std::vector<int> _queue;
   mutable std::vector<uint32_t> _index;
   mutable std::vector<int> _stack;

@@ -296,7 +296,7 @@ TEST_F(RelatedColumnsTest, EqualColumnsOfNumbersAndTextsReadBack) {
 TEST_F(RelatedColumnsTest, SourcesAndFollowersReadTheSameBytesInAnyOrder) {
   constexpr uint64_t kGroups = 40;
   const auto user = [](uint64_t row) { return Mix(row) % 700; };
-  const Table table{
+  Table table{
     {"user", LogicalType::BIGINT,
      RowsOf(kGroups * kGroup,
             [&](uint64_t row) { return Number(Mix(user(row)) >> 1); })},
@@ -304,6 +304,7 @@ TEST_F(RelatedColumnsTest, SourcesAndFollowersReadTheSameBytesInAnyOrder) {
      RowsOf(kGroups * kGroup,
             [&](uint64_t row) { return Number(Mix(user(row) + 1) >> 1); })},
   };
+  Compress(table, Compression::Compact);
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   WriteTable(dir, kSeg, table);
   for (const std::vector<size_t>& order :
@@ -798,8 +799,8 @@ TEST_F(RelatedColumnsTest, MergesKeepTheLiveRowsOfEveryColumn) {
       }
     }
     for (const auto& [name, is_deleted] : deletes) {
-      SCOPED_TRACE(
-        absl::StrCat(magic_enum::enum_name(compression.kind), ", deleted: ", name));
+      SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(compression.kind),
+                                ", deleted: ", name));
       ASSERT_NO_FATAL_FAILURE(CheckMergedRows({first, second}, is_deleted));
     }
   }

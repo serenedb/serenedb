@@ -38,8 +38,8 @@ struct ReadNanos {
 
   static constexpr double kLine = 0.01;
   static constexpr double kPlace = 0.5;
-  static constexpr double kDictionary = 0.16;
-  static constexpr double kLists = 0.12;
+  static constexpr double kDictionary = 0.15;
+  static constexpr double kLists = 0.13;
   static constexpr double kTuples = 0.04;
   static constexpr double kCut = 0.04;
   static constexpr double kPowers = 0.06;

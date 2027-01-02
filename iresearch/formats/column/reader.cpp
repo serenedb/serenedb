@@ -307,6 +307,8 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
     .shared_size = m.shared_size,
     .source_size = m.source_size,
   });
+  const bool sequential =
+    s && std::exchange(s->last_block, block) + 1 == block && block != 0;
   if (m.byte_size == 0) {
     if (codec.kind != Kind::Constant && codec.kind != Kind::Nulls)
       [[unlikely]] {
@@ -314,10 +316,7 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
     }
     return segment;
   }
-  Readahead(block, ctx, column, s, lists);
-  if (s) {
-    s->last_block = block;
-  }
+  Readahead(block, ctx, column, s, sequential, lists);
   auto& slot = segment->cache_slot;
   slot.cache_id = _cache_id;
   slot.file_offset = m.file_offset;
@@ -352,14 +351,13 @@ ColumnReader::PartRanges ColumnReader::RangesOf(size_t block,
     const auto part = m.ListsSource() ? m.source_offset : m.file_offset;
     return {{{part + m.list.begin, m.list.end - m.list.begin + slack}}};
   }
-  const auto bytes =
-    ReadsFront(block, column, s) ? m.front_size : m.byte_size;
+  const auto bytes = ReadsFront(block, column, s) ? m.front_size : m.byte_size;
   return {{{m.file_offset, bytes + slack}, {m.source_offset, m.source_size}}};
 }
 
 void ColumnReader::Readahead(size_t block, ReadContext& ctx,
                              const ScanColumn& column, ScanState* s,
-                             bool lists) const noexcept {
+                             bool sequential, bool lists) const noexcept {
   const auto* file = ctx.File();
   if (ctx.RandomAccess() || !file || (s && block < s->advised_end)) {
     return;
@@ -375,7 +373,6 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
     }
     return;
   }
-  const bool sequential = block != 0 && s->last_block + 1 == block;
   const auto last = sequential ? _segments.size() : block + 1;
   s->advised_end = InMemoryUntil(block, last, *file, *s, lists);
   if (s->advised_end == block) {
@@ -699,8 +696,8 @@ void ColumnReader::MarkChanges(ScanState& s, RunWindow& window) const {
   const auto& segment = *s.segments.back();
   const auto rows = window.Rows();
   const auto words = window.Words();
-  const auto same_until = segment.function.mark_changes(segment, s.st, rows,
-                                                        changes.values.data());
+  const auto same_until =
+    segment.function.mark_changes(segment, s.st, rows, changes.values.data());
   window.StopAt(s.window.begin + same_until);
   window.AddChanges(changes.values.data());
   changes.has_nulls = segment.stats.CanHaveNull();

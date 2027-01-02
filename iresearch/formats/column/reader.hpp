@@ -510,7 +510,7 @@ class ColumnReader {
   PartRanges RangesOf(size_t block, const ScanColumn& column,
                       const ScanState* s, bool lists) const noexcept;
   void Readahead(size_t block, ReadContext& ctx, const ScanColumn& column,
-                 ScanState* s, bool lists) const noexcept;
+                 ScanState* s, bool sequential, bool lists) const noexcept;
   size_t InMemoryUntil(size_t block, size_t last, const duckdb::InputFile& file,
                        const ScanState& s, bool lists) const noexcept;
   void AskAhead(size_t last, const duckdb::InputFile& file, ScanState& s,

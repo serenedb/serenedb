@@ -1029,7 +1029,8 @@ TEST_F(ColumnReaderTest, RowGroupsMoveOverAsTheirOwnCompressionWritesThem) {
       dir, absl::StrCat("src", static_cast<int>(from_compression.kind)));
     const auto& column = *source.Column(kId);
     for (const auto to_compression : kCompressions) {
-      SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(from_compression.kind), " to ",
+      SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(from_compression.kind),
+                                " to ",
                                 magic_enum::enum_name(to_compression.kind)));
       const auto options = options_for(to_compression);
       EXPECT_EQ(from_compression == to_compression,
@@ -2566,10 +2567,9 @@ void CheckLists(const duckdb::LogicalType& type, const ListedCase& c) {
   tests::IndexDir mem{TestEnv::MemoryRoot()};
   {
     irs::ColWriter w{mem.Tracker("seg")};
-    auto& writer =
-      w.OpenColumn(kField, type,
-                   {.row_group_size = c.row_group,
-                    .compression = c.compression});
+    auto& writer = w.OpenColumn(
+      kField, type,
+      {.row_group_size = c.row_group, .compression = c.compression});
     for (uint64_t written = 0; written < rows;
          written += STANDARD_VECTOR_SIZE) {
       const auto block = written / c.row_group;
@@ -2649,22 +2649,21 @@ void CheckLists(const duckdb::LogicalType& type, const ListedCase& c) {
       const auto& m = blocks[b];
       const auto end = (m.file_offset + m.list.begin) / kPage;
       for (auto page = m.file_offset / kPage + 1; page < end; ++page) {
-        pages += duckdb::PageResidency::IsResident(
-          r.File()->Data() + page * kPage, 1);
+        pages +=
+          duckdb::PageResidency::IsResident(r.File()->Data() + page * kPage, 1);
       }
     }
     return pages;
   };
 
-  for (const duckdb::idx_t most : {duckdb::idx_t{STANDARD_VECTOR_SIZE},
-                                   duckdb::idx_t{700}}) {
+  for (const duckdb::idx_t most :
+       {duckdb::idx_t{STANDARD_VECTOR_SIZE}, duckdb::idx_t{700}}) {
     ASSERT_NO_FATAL_FAILURE(forget());
     ASSERT_NO_FATAL_FAILURE(check_from(0, most));
     EXPECT_EQ(codes_read_from(0), 0);
   }
   mapping.prefetched.clear();
-  ASSERT_NO_FATAL_FAILURE(
-    check_from(blocks.size() / 2, STANDARD_VECTOR_SIZE));
+  ASSERT_NO_FATAL_FAILURE(check_from(blocks.size() / 2, STANDARD_VECTOR_SIZE));
   EXPECT_TRUE(mapping.prefetched.empty());
   for (size_t b = 0; b != blocks.size(); ++b) {
     ASSERT_NO_FATAL_FAILURE(forget());
@@ -2675,8 +2674,8 @@ void CheckLists(const duckdb::LogicalType& type, const ListedCase& c) {
     const auto begin = b * c.row_group;
     EXPECT_FALSE(col.DistinctValues(state, begin + 1, begin + c.row_group, 1,
                                     nullptr, out));
-    EXPECT_TRUE(col.DistinctValues(state, begin, begin + c.row_group, 1,
-                                   nullptr, out));
+    EXPECT_TRUE(
+      col.DistinctValues(state, begin, begin + c.row_group, 1, nullptr, out));
     EXPECT_EQ(mapping.faults, 0) << "block " << b;
   }
 
@@ -2716,10 +2715,10 @@ TEST_F(ColumnReaderTest, ListsAreReadWithoutTheCodesOfTheRows) {
         CheckLists(type, {compression, kLarge, jumping, {}, true}));
     }
     SCOPED_TRACE("lengths");
-    ASSERT_NO_FATAL_FAILURE(CheckLists(
-      duckdb::LogicalType::VARCHAR,
-      {compression, kLarge, alike,
-       irs::ScanColumn{irs::ColumnOutput::ByteLength}}));
+    ASSERT_NO_FATAL_FAILURE(
+      CheckLists(duckdb::LogicalType::VARCHAR,
+                 {compression, kLarge, alike,
+                  irs::ScanColumn{irs::ColumnOutput::ByteLength}}));
   }
 }
 
@@ -3113,9 +3112,8 @@ struct RunsColumn {
 void CheckListOfRuns(const RunsColumn& runs) {
   const auto& col = runs.Column();
   ASSERT_EQ(col.DataBlocks().size(), runs.kRows / runs.kRowGroup);
-  for (const duckdb::idx_t most :
-       {duckdb::idx_t{STANDARD_VECTOR_SIZE}, duckdb::idx_t{2047},
-        duckdb::idx_t{1}}) {
+  for (const duckdb::idx_t most : {duckdb::idx_t{STANDARD_VECTOR_SIZE},
+                                   duckdb::idx_t{2047}, duckdb::idx_t{1}}) {
     irs::DistinctState distinct;
     auto state = col.InitScan(runs.reader->Ctx());
     state.distinct = &distinct;
@@ -3237,7 +3235,7 @@ TEST_F(ColumnReaderTest, RunsAreGivenOncePerRun) {
     [](uint64_t run) { return Value{absl::StrCat("text ", run % 2503)}; },
     [](uint64_t run) {
       return Value::HUGEINT(
-        {int64_t{1} << 20, run * 7919 % 5003 * 1000003});
+        {int64_t{1} << 20, run * run * run % 5003 * 1000003});
     },
   };
   for (const auto value_of : columns) {
@@ -3875,8 +3873,9 @@ TEST_F(ColumnReaderTest, GatherStructDenseKeepsFieldsOnOneRow) {
   };
   for (const bool nulls : {false, true}) {
     for (const auto compression : kCompressions) {
-      SCOPED_TRACE(testing::Message() << "nulls " << nulls << ", "
-                                      << magic_enum::enum_name(compression.kind));
+      SCOPED_TRACE(testing::Message()
+                   << "nulls " << nulls << ", "
+                   << magic_enum::enum_name(compression.kind));
       auto s_valid = [&](uint64_t g) { return !nulls || g % 7 != 0; };
       tests::IndexDir dir{TestEnv::MemoryRoot()};
       {
@@ -4520,8 +4519,8 @@ TEST_F(ColumnReaderTest, ListsReadBackBesideARowGroupOfEmptyLists) {
   }
   for (const auto& [id, compression] : cases) {
     const duckdb::LogicalType child{id};
-    SCOPED_TRACE(
-      absl::StrCat(child.ToString(), " ", magic_enum::enum_name(compression.kind)));
+    SCOPED_TRACE(absl::StrCat(child.ToString(), " ",
+                              magic_enum::enum_name(compression.kind)));
     const auto ltype = duckdb::LogicalType::LIST(child);
     const auto make_row = [&](uint64_t g) {
       std::vector<duckdb::Value> items;

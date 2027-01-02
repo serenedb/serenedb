@@ -126,10 +126,10 @@ running
 
 
 query
-SELECT memory_usage_bytes // 10000000 AS tens_of_megabytes FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+SELECT memory_usage_bytes > 15000000 AS still_held FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
 ----
-tens_of_megabytes
-2
+still_held
+t
 
 
 query

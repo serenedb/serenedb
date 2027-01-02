@@ -4,7 +4,8 @@ DeallocatePrepare <- 'PREPARE'
 # The ALL form drops every prepared statement on the session.
 DeallocateTarget <- AllNames / ColIdOrString
 
-DiscardStatement <- 'DISCARD' target:DiscardTarget
+DiscardStatement <- Discard / Unlisten
+Discard <- 'DISCARD' target:DiscardTarget
 DiscardTarget <- DiscardAll / DiscardPlans / DiscardSequences / DiscardTemp
 DiscardAll <- 'ALL'
 DiscardPlans <- 'PLANS'

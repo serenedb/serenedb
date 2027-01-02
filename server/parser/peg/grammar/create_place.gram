@@ -11,12 +11,12 @@ DatabaseAllowConnections <- 'ALLOW_CONNECTIONS' '='? OptionBool
 ConnectionLimit <- '-'? NumberLiteral
 DatabaseTablespace <- 'WITH'? 'TABLESPACE' '='? ColId
 
-CreateServerStmt <- 'SERVER' on_conflict=IGNORE_ON_CONFLICT:IfNotExists? name:PlaceName type:ServerType? version:ServerVersion? 'FOREIGN' 'DATA' 'WRAPPER' wrapper:Identifier options:ServerOptions?
+CreateServerInfo <- 'SERVER' on_conflict=IGNORE_ON_CONFLICT:IfNotExists? name:PlaceName type:ServerType? version:ServerVersion? 'FOREIGN' 'DATA' 'WRAPPER' wrapper:Identifier options:ServerOptions?
 ServerType <- 'TYPE' StringLiteral
 ServerVersion <- 'VERSION' StringLiteral
 ServerOptions <- 'OPTIONS' Parens(List(ServerOption))
 ServerOption <- name:ColLabel value:StringLiteral
 
-CreateTablespaceStmt <- 'TABLESPACE' name:ColId owner:TablespaceOwner? 'LOCATION' location:StringLiteral
+CreateTablespaceInfo <- 'TABLESPACE' name:ColId owner:TablespaceOwner? 'LOCATION' location:StringLiteral
 TablespaceOwner <- 'OWNER' OwnerRoleSpec
 TablespaceClause <- 'TABLESPACE' ColId

@@ -48,7 +48,7 @@
 # generator should treat only `identifier` and `reserved_identifier` entries as
 # direct IdentifierParseResult-producing rules.
 #
-# nodes: the nodes of the syntax tree that the grammar prints, each with its rule. In a rule,
+# Nodes: a rule that is called like a class of the syntax tree can say which member holds which part:
 #   member:Part             the member holds the value of the part
 #   member=CONSTANT:Part    the member has this value where the part is written
 #   _:Part                  the node doesn't keep the part
@@ -56,8 +56,8 @@
 # refuses one without. Two functions come from it: ToString of the node, which writes the rule with
 # what the members hold, and the transform of a rule without a function of its own, which puts the
 # parts into the members. An optional part is written if the member isn't empty, null or false, and
-# an optional word without a name never is. Of several rules or alternatives, the first that the
-# members fit is written.
+# an optional word without a name never is. A node of several statements is a choice between their
+# rules. Of several rules or alternatives, the first that the members fit is written.
 #
 # packrat_memoized_rules: named grammar rules that should use packrat
 # memoization. Keep this selective because cache lookup and parse-result
@@ -76,9 +76,10 @@ SQLStatement:
     - AttachStatement
     - ListenStatement
     - NotifyStatement
-    - UnlistenStatement
-    - ReassignOwnedStatement
-    - DropOwnedStatement
+    - Unlisten
+    - ReassignOwned
+    - AlterOwnedInfo
+    - DropOwned
     - GrantStatement
     - RevokeStatement
     - CallStatement
@@ -89,15 +90,16 @@ SQLStatement:
     - CopySelect
     - CopyChanges
     - CopyFile
-    - CopyFromDatabase
+    - CopyDatabaseStatement
     - CopyTable
     - CreateStatement
     - DeallocateStatement
     - DiscardStatement
+    - Discard
     - DeleteStatement
     - TruncateStatement
-    - DetachStatement
-    - DropStatement
+    - DetachInfo
+    - DropInfo
     - ExecuteStatement
     - ExecuteJobStatement
     - ExplainStatement
@@ -201,19 +203,19 @@ CreateInfo:
     - CreateDatabaseStmt
     - CreateDictionaryStmt
     - CreateDomainStmt
-    - CreateIndexStmt
+    - CreateIndexInfo
     - CreateJobStmt
     - CreateMacroStmt
     - CreatePolicyStmt
     - CreatePublicationStmt
     - CreateRoleStmt
-    - CreateSchemaStmt
+    - CreateSchemaInfo
     - CreateSecretStmt
     - CreateSequenceStmt
-    - CreateServerStmt
-    - CreateSubscriptionStmt
+    - CreateServerInfo
+    - CreateSubscriptionInfo
     - CreateTableStmt
-    - CreateTablespaceStmt
+    - CreateTablespaceInfo
     - CreateTriggerStmt
     - CreateTypeStmt
     - CreateViewStmt
@@ -255,26 +257,22 @@ AlterInfo:
     - AlterFunctionStmt
     - AlterGroupStmt
     - AlterIndexStmt
-    - AlterJobStmt
-    - AlterOwnerStmt
+    - AlterJobInfo
+    - SetOwnerInfo
     - AlterPolicyStmt
-    - AlterRenameStmt
+    - RenameInfo
     - AlterRoleStmt
     - AlterRowSecurityStmt
     - AlterSchemaStmt
     - AlterSequenceStmt
-    - AlterServerStmt
-    - AlterSetSchemaStmt
-    - AlterSubscriptionStmt
+    - AlterServerInfo
+    - SetSchemaInfo
+    - AlterSubscriptionInfo
     - AlterTableStmt
     - AlterViewStmt
     - AlterRoleAttributes
     - AlterRoleRename
     - AlterRoleSettings
-    - AlterJobAction
-    - AlterJobResume
-    - AlterJobSetSchedule
-    - AlterJobSuspend
     - AlterDomainAction
     - AlterTypeAction
     - AddEnumValue
@@ -287,14 +285,6 @@ AlterInfo:
     - DomainSetDefault
     - DomainSetNotNull
     - ValidateConstraint
-    - AlterSubscriptionAction
-    - SubscriptionConnection
-    - SubscriptionDisable
-    - SubscriptionEnable
-    - SubscriptionOptions
-    - SubscriptionPublication
-    - SubscriptionRefresh
-    - SubscriptionSkip
     - CommentTarget
     - CommentColumn
     - CommentConstraint
@@ -318,6 +308,9 @@ AlterTarget:
   type: "AlterTarget"
   rules:
     - AlterOwnerTarget
+    - AlteredJob
+    - AlteredServer
+    - AlteredSubscription
     - AlterRenameTarget
     - AlterSetSchemaTarget
     - MovedTarget
@@ -325,7 +318,7 @@ AlterTarget:
     - OwnedTarget
     - RenamedPlaceTarget
     - RenamedTarget
-    - RoutineTarget
+    - AlterTarget
 
 TableActionClause:
   type: "TableActionClause"
@@ -1099,7 +1092,7 @@ ParameterMode:
 ParsedSchedule:
   type: "ParsedSchedule"
   rules:
-    - JobSchedule
+    - ParsedSchedule
     - JobEvery
     - JobAfter
 
@@ -1225,7 +1218,7 @@ DatabaseClauses:
     - DatabaseOwner
 
 AlterServerOption:
-  type: "AlterServerInfo::Option"
+  type: "AlterServerOption"
   rules:
     - AddServerOption
     - AlterServerOption
@@ -1371,7 +1364,6 @@ String:
     - NormalForm
     - PasswordEncryption
     - PrivilegeKeyword
-    - PublicationChange
     - RoleOrUser
     - SecurityRole
     - ServerType
@@ -1638,6 +1630,34 @@ OnCommit:
     - PreserveRows: OnCommit::PreserveRows
     - DeleteRows: OnCommit::DeleteRows
     - DropAtCommit: OnCommit::Drop
+
+AlterJobInfo:
+  type: "std::unique_ptr<AlterJobInfo>"
+  rules:
+    - AlterJobAction
+    - AlterJobSetSchedule
+    - AlterJobSuspend
+    - AlterJobResume
+
+AlterSubscriptionInfo:
+  type: "std::unique_ptr<AlterSubscriptionInfo>"
+  rules:
+    - AlterSubscriptionAction
+    - SubscriptionEnable
+    - SubscriptionDisable
+    - SubscriptionConnection
+    - SubscriptionPublication
+    - SubscriptionRefresh
+    - SubscriptionSkip
+    - SubscriptionOptions
+
+PublicationChange:
+  type: "AlterSubscriptionInfo::Action"
+  rules:
+    - PublicationChange
+    - SetPublication: AlterSubscriptionInfo::Action::SetPublication
+    - AddPublication: AlterSubscriptionInfo::Action::AddPublication
+    - DropPublication: AlterSubscriptionInfo::Action::DropPublication
 
 TriggerTiming:
   type: "TriggerTiming"
@@ -2186,8 +2206,6 @@ shared_transforms:
     - DropPlace
   CommentNamed:
     - CommentPlace
-  AddServerOption:
-    - PlainServerOption
   UpdateFirstKeyActions:
     - DeleteFirstKeyActions
   NamedColumnConstraint:
@@ -2359,33 +2377,3 @@ excluded_rules:
   - ExcludeOrExcept
   - ShowSettingAlias
   - NoChain
-
-# Node that the grammar prints: the rule, or rules, that read it. The format is at the top.
-nodes:
-  AlterOwnedInfo: [ReassignOwnedStatement, DropOwnedStatement]
-  AlterTarget: RoutineTarget
-  CallStatement: CallStatement
-  CheckpointStatement: CheckpointStatement
-  CloseCursorStatement: CloseCursorStatement
-  CopyDatabaseStatement: CopyFromDatabase
-  CreateIndexInfo: CreateIndexStmt
-  CreateSchemaInfo: CreateSchemaStmt
-  CreateServerInfo: CreateServerStmt
-  CreateSubscriptionInfo: CreateSubscriptionStmt
-  CreateTablespaceInfo: CreateTablespaceStmt
-  DeallocateStatement: DeallocateStatement
-  DeclareCursorStatement: DeclareCursorStatement
-  DetachInfo: DetachStatement
-  DiscardStatement: [DiscardStatement, UnlistenStatement]
-  DropInfo: DropStatement
-  ExecuteJobStatement: ExecuteJobStatement
-  ImportStatement: ImportStatement
-  ParsedSchedule: [JobEvery, JobAfter]
-  ReindexStatement: ReindexStatement
-  RenameInfo: AlterRenameStmt
-  ServerOption: ServerOption
-  SetConstraintsStatement: SetConstraintsStatement
-  SetOwnerInfo: AlterOwnerStmt
-  SetSchemaInfo: AlterSetSchemaStmt
-  TruncateStatement: TruncateStatement
-  UseStatement: UseStatement

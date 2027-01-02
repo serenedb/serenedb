@@ -1,4 +1,4 @@
-CreateIndexStmt <- unique:UniqueIndex? 'INDEX' _:IndexConcurrently? on_conflict=IGNORE_ON_CONFLICT:IfNotExists? name:Identifier? 'ON' relation:BaseTableName method:IndexType? IndexColumns options:WithList? tablespace:TablespaceClause? predicate:WhereClause?
+CreateIndexInfo <- unique:UniqueIndex? 'INDEX' _:IndexConcurrently? on_conflict=IGNORE_ON_CONFLICT:IfNotExists? name:Identifier? 'ON' relation:BaseTableName method:IndexType? IndexColumns options:WithList? tablespace:TablespaceClause? predicate:WhereClause?
 
 IndexColumns <- IndexKeyColumns / included:IncludeClause
 IndexKeyColumns <- keys:Parens(List(IndexElement)) included:IncludeClause?

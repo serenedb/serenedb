@@ -92,6 +92,22 @@
         "nullable": true
       }
     ],
+    "children": [
+      "select_list",
+      "group_expressions",
+      "where_clause",
+      "having",
+      "qualify",
+      "from_table"
+    ],
+    "scoped_children": [
+      "from_table",
+      "select_list",
+      "where_clause",
+      "group_expressions",
+      "having",
+      "qualify"
+    ],
     "verify": "FinishDeserialize"
   },
   {
@@ -188,6 +204,12 @@
         "name": "set_info",
         "type": "UpdateSetInfo*"
       }
+    ],
+    "children": [
+      "table",
+      "from_table",
+      "set_info",
+      "returning_list"
     ]
   },
   {
@@ -220,6 +242,12 @@
         "type": "std::vector<ParsedExpression*>",
         "named": true
       }
+    ],
+    "children": [
+      "table",
+      "using_clauses",
+      "condition",
+      "returning_list"
     ]
   },
   {
@@ -304,6 +332,11 @@
         "default": "InsertOverriding::NONE"
       }
     ],
+    "scoped_children": [
+      "select_statement",
+      "on_conflict_info",
+      "returning_list"
+    ],
     "text": [
       "select_statement",
       "columns",
@@ -381,6 +414,23 @@
         "type": "std::vector<ParsedExpression*>",
         "named": true
       }
+    ]
+  },
+  {
+    "class": "CopyQueryNode",
+    "base": "QueryNode",
+    "enum": "COPY_QUERY_NODE",
+    "custom_implementation": true,
+    "write_only": true,
+    "members": [
+      {
+        "name": "info",
+        "type": "CopyInfo*",
+        "serialize_skip": true
+      }
+    ],
+    "constructor": [
+      "info"
     ]
   }
 ]

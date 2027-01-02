@@ -1,0 +1,54 @@
+query
+SELECT fight, json_valid(replay) AS valid,
+       to_json(TRY(json_extract_string(replay, '$.assists[*].hero'))) AS assists,
+       to_json(list_sort(TRY(json_extract_string(replay, '$..hero')))) AS everyone
+FROM (VALUES
+    (1, '{"hero":"Pudge","assists":[{"hero":"Riki"},{"hero":"Meepo"}]}'),
+    (2, '{"hero":"Pudge","assists":[{"hero":"Riki"},{"hero":undefined}]}'),
+    (3, '{"hero":"Pudge","assists":[{"hero":"Riki"} {"hero":"Meepo"}]}'),
+    (4, '{"hero":"Pudge","assists":[{"hero":"Riki"},{"hero" "Meepo"}]}'),
+    (5, '{"hero":"Pudge","assists":[{"hero":"Riki"},{"her\xo":"Meepo"}]}'),
+    (6, '{"hero":"Pudge","assists":[{"hero":"Riki"},{"hero":"Me\qpo"}]}'),
+    (7, '{"hero":"Rubick","assists":[{},{"her\u006f":"Chinchopa"}]}')
+) rounds(fight, replay)
+ORDER BY fight;
+----
+fight	valid	assists	everyone
+1	t	["Riki","Meepo"]	["Meepo","Pudge","Riki"]
+2	f	NULL	NULL
+3	f	NULL	NULL
+4	f	NULL	NULL
+5	f	NULL	NULL
+6	f	NULL	NULL
+7	t	["Chinchopa"]	["Chinchopa","Rubick"]
+
+statement ok
+CREATE TABLE stolen_kills AS
+SELECT '{"hero":"Pudge","assists":[{"hero":"Riki"},undefined]}'::VARCHAR AS replay;
+
+onlyif serenedb
+query
+SELECT json_valid(replay) AS valid,
+       to_json(json_extract_string(replay, '$.assists[*].hero')) AS assists,
+       to_json(list_sort(json_extract_string(replay, '$..hero'))) AS everyone
+FROM stolen_kills;
+----
+valid	assists	everyone
+f	["Riki"]	["Pudge","Riki"]
+
+onlyif serenedb
+statement ok
+SET SESSION json_strict_paths = true;
+
+query
+SELECT json_valid(replay) AS valid,
+       to_json(TRY(json_extract_string(replay, '$.assists[*].hero'))) AS assists,
+       to_json(TRY(json_extract_string(replay, '$..hero'))) AS everyone
+FROM stolen_kills;
+----
+valid	assists	everyone
+f	NULL	NULL
+
+onlyif serenedb
+statement ok
+RESET json_strict_paths;

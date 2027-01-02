@@ -15,8 +15,11 @@
 #include <absl/strings/str_format.h>
 #include <absl/strings/strip.h>
 
+#include <bit>
 #include <ranges>
+#include <span>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -202,14 +205,6 @@ std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformIntersectChain(
   return select;
 }
 
-std::pair<std::unique_ptr<SetOperationNode>, std::unique_ptr<SelectStatement>>
-PEGTransformerFactory::TransformIntersectChainTail(
-  PEGTransformer& transformer,
-  std::unique_ptr<SetOperationNode> set_intersect_clause,
-  std::unique_ptr<SelectStatement> select_atom) {
-  return {std::move(set_intersect_clause), std::move(select_atom)};
-}
-
 std::unique_ptr<SetOperationNode>
 PEGTransformerFactory::TransformSetIntersectClause(
   PEGTransformer& transformer, const std::optional<bool>& distinct_or_all) {
@@ -308,6 +303,11 @@ QualifiedName PEGTransformerFactory::TransformSchemaReservedIdentifier(
   Identifier reserved_identifier) {
   return QualifiedName::FromParts(
     {std::move(schema_qualification), std::move(reserved_identifier)});
+}
+
+QualifiedName PEGTransformerFactory::TransformUnqualifiedName(
+  PEGTransformer& transformer, Identifier name) {
+  return name;
 }
 
 static std::unique_ptr<TableRef> ApplyJoinOrPivot(
@@ -557,8 +557,9 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformRegularJoinClause(
 }
 
 //! Shared builder for both NEAREST BY alternatives (aliased and bare target).
-static std::unique_ptr<TableRef> BuildNearestJoin(
-  const std::optional<JoinType>& join_type, std::unique_ptr<TableRef> table_ref,
+std::unique_ptr<TableRef> PEGTransformerFactory::TransformNearestJoin(
+  PEGTransformer& transformer, const std::optional<JoinType>& join_type,
+  std::unique_ptr<TableRef> table_ref,
   const std::optional<bool>& approx_or_exact,
   std::optional<std::unique_ptr<ParsedExpression>> number_literal,
   const OrderType& distance_or_similarity,
@@ -589,30 +590,6 @@ static std::unique_ptr<TableRef> BuildNearestJoin(
   result->ranking_expression = std::move(expression);
   result->right = std::move(table_ref);
   return std::move(result);
-}
-
-std::unique_ptr<TableRef> PEGTransformerFactory::TransformNearestJoinAliased(
-  PEGTransformer& transformer, const std::optional<JoinType>& join_type,
-  std::unique_ptr<TableRef> table_ref,
-  const std::optional<bool>& approx_or_exact,
-  std::optional<std::unique_ptr<ParsedExpression>> number_literal,
-  const OrderType& distance_or_similarity,
-  std::unique_ptr<ParsedExpression> expression) {
-  return BuildNearestJoin(join_type, std::move(table_ref), approx_or_exact,
-                          std::move(number_literal), distance_or_similarity,
-                          std::move(expression));
-}
-
-std::unique_ptr<TableRef> PEGTransformerFactory::TransformNearestJoinBare(
-  PEGTransformer& transformer, const std::optional<JoinType>& join_type,
-  std::unique_ptr<TableRef> nearest_bare_table_ref,
-  const std::optional<bool>& approx_or_exact,
-  std::optional<std::unique_ptr<ParsedExpression>> number_literal,
-  const OrderType& distance_or_similarity,
-  std::unique_ptr<ParsedExpression> expression) {
-  return BuildNearestJoin(join_type, std::move(nearest_bare_table_ref),
-                          approx_or_exact, std::move(number_literal),
-                          distance_or_similarity, std::move(expression));
 }
 
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformNearestValuesRef(
@@ -757,153 +734,149 @@ LimitPercentResult PEGTransformerFactory::TransformLimitExpression(
   return result;
 }
 
-struct GroupingExpressionMap {
-  parsed_expression_map_t<ProjectionIndex> map;
+static constexpr idx_t kMaxGroupingSets = 65535;
+
+[[noreturn]] static void TooManyGroupingSets() {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_STATEMENT_TOO_COMPLEX),
+    ERR_MSG("Maximum grouping set count of ", kMaxGroupingSets, " exceeded"));
+}
+
+struct GroupExpressions {
+  std::vector<std::unique_ptr<ParsedExpression>>& expressions;
+  parsed_expression_map_t<ProjectionIndex> indexes;
 };
 
-static void CheckGroupingSetMax(idx_t count) {
-  static constexpr const idx_t MAX_GROUPING_SETS = 65535;
-  if (count > MAX_GROUPING_SETS) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_STATEMENT_TOO_COMPLEX),
-                    ERR_MSG("Maximum grouping set count of ", MAX_GROUPING_SETS,
-                            " exceeded"));
-  }
-}
-
-static void CheckGroupingSetCubes(idx_t current_count, idx_t cube_count) {
-  idx_t combinations = 1;
-  for (idx_t i = 0; i < cube_count; i++) {
-    combinations *= 2;
-    CheckGroupingSetMax(current_count + combinations);
-  }
-}
-
-static GroupingSet VectorToGroupingSet(std::vector<ProjectionIndex>& indexes) {
-  GroupingSet result;
-  for (const auto index : indexes) {
-    result.insert(index);
-  }
-  return result;
-}
-
-void PEGTransformerFactory::AddGroupByExpression(
-  std::unique_ptr<ParsedExpression> expression, GroupingExpressionMap& map,
-  GroupByNode& result, std::vector<ProjectionIndex>& result_set) {
+static void AddGroupByExpression(GroupExpressions& groups,
+                                 std::unique_ptr<ParsedExpression> expression,
+                                 std::span<GroupingSet> sets) {
   if (expression->GetExpressionType() == ExpressionType::FUNCTION) {
     auto& func = downCast<FunctionExpression>(*expression);
     if (func.FunctionName() == "row") {
       for (auto& child : func.GetArgumentsMutable()) {
-        AddGroupByExpression(std::move(child.GetExpressionMutable()), map,
-                             result, result_set);
+        AddGroupByExpression(groups, std::move(child.GetExpressionMutable()),
+                             sets);
       }
       return;
     }
   }
-  const auto [entry, inserted] = map.map.try_emplace(
-    ExpressionKey(*expression), result.group_expressions.size());
+  const auto [entry, inserted] = groups.indexes.try_emplace(
+    ExpressionKey(*expression), groups.expressions.size());
   if (inserted) {
-    result.group_expressions.push_back(std::move(expression));
+    groups.expressions.push_back(std::move(expression));
   }
-  result_set.push_back(entry->second);
-}
-
-static void AddCubeSets(const GroupingSet& current_set,
-                        std::vector<GroupingSet>& cube_sets,
-                        std::vector<GroupingSet>& result_sets,
-                        idx_t start_idx = 0) {
-  CheckGroupingSetMax(result_sets.size());
-  result_sets.push_back(current_set);
-  for (idx_t k = start_idx; k < cube_sets.size(); k++) {
-    auto child_set = current_set;
-    child_set.insert(cube_sets[k].begin(), cube_sets[k].end());
-    AddCubeSets(child_set, cube_sets, result_sets, k + 1);
+  for (auto& set : sets) {
+    set.insert(set.end(), entry->second);
   }
 }
 
-std::vector<GroupingSet> PEGTransformerFactory::GroupByExpressionUnfolding(
-  GroupByExpressionInfo& group_by_expr, GroupingExpressionMap& map,
-  GroupByNode& result) {
-  std::vector<GroupingSet> result_sets;
-  if (group_by_expr.type == GroupByExpressionInfoType::EMPTY) {
-    result_sets.emplace_back();
-
-  } else if (group_by_expr.type == GroupByExpressionInfoType::EXPRESSION) {
-    std::vector<ProjectionIndex> indexes;
-    AddGroupByExpression(std::move(group_by_expr.expression), map, result,
-                         indexes);
-    result_sets.push_back(VectorToGroupingSet(indexes));
-  } else if (group_by_expr.type == GroupByExpressionInfoType::GROUPING_SETS) {
-    for (auto& child_expr : group_by_expr.children) {
-      auto child_sets = GroupByExpressionUnfolding(child_expr, map, result);
-      result_sets.append_range(child_sets);
-    }
-  } else if (group_by_expr.type == GroupByExpressionInfoType::CUBE ||
-             group_by_expr.type == GroupByExpressionInfoType::ROLLUP) {
-    if (group_by_expr.expressions.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                      ERR_MSG("CUBE or ROLLUP column list cannot be empty"));
-    }
-
-    std::vector<GroupingSet> unfolding_sets;
-    for (auto& expr : group_by_expr.expressions) {
-      std::vector<ProjectionIndex> indexes;
-      AddGroupByExpression(std::move(expr), map, result, indexes);
-
-      GroupingSet s;
-      for (auto idx : indexes) {
-        s.insert(idx);
-      }
-      unfolding_sets.push_back(std::move(s));
-    }
-
-    if (group_by_expr.type == GroupByExpressionInfoType::CUBE) {
-      CheckGroupingSetCubes(result_sets.size(), unfolding_sets.size());
-      GroupingSet current_set;
-      AddCubeSets(current_set, unfolding_sets, result_sets, 0);
-    } else {
-      GroupingSet current_set;
-      result_sets.push_back(current_set);
-      for (auto& unfolding_set : unfolding_sets) {
-        current_set.insert(unfolding_set.begin(), unfolding_set.end());
-        result_sets.push_back(current_set);
-      }
-    }
+static void AddCubeSets(std::span<const GroupingSet> cube_sets,
+                        std::vector<GroupingSet>& result_sets) {
+  const auto parent = result_sets.size() - 1;
+  for (idx_t i = 0; i < cube_sets.size(); ++i) {
+    auto& child = result_sets.emplace_back(result_sets[parent]);
+    child.insert(cube_sets[i].begin(), cube_sets[i].end());
+    AddCubeSets(cube_sets.subspan(i + 1), result_sets);
   }
-  return result_sets;
+}
+
+static void ExpandGroupingSets(GroupExpressions& groups,
+                               GroupByExpressionInfo& item,
+                               std::vector<GroupingSet>& sets) {
+  using enum GroupByExpressionInfoType;
+  switch (item.type) {
+    case EMPTY:
+      sets.emplace_back();
+      return;
+    case EXPRESSION:
+      AddGroupByExpression(groups, std::move(item.expression),
+                           {&sets.emplace_back(), 1});
+      return;
+    case GROUPING_SETS:
+      irs::containers::ReserveMore(sets, item.children.size());
+      for (auto& child : item.children) {
+        ExpandGroupingSets(groups, child, sets);
+      }
+      return;
+    case CUBE:
+    case ROLLUP:
+      break;
+  }
+  const auto count = item.expressions.size();
+  if (!count) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("CUBE or ROLLUP column list cannot be empty"));
+  }
+  if (item.type == ROLLUP) {
+    irs::containers::ReserveMore(sets, count + 1);
+    sets.emplace_back();
+    for (auto& expression : item.expressions) {
+      auto& prefix = sets.emplace_back(sets.back());
+      AddGroupByExpression(groups, std::move(expression), {&prefix, 1});
+    }
+    return;
+  }
+  if (count >= std::bit_width(kMaxGroupingSets)) {
+    TooManyGroupingSets();
+  }
+  irs::containers::ReserveMore(sets, idx_t{1} << count);
+  std::vector<GroupingSet> cube_sets;
+  cube_sets.reserve(count);
+  for (auto& expression : item.expressions) {
+    AddGroupByExpression(groups, std::move(expression),
+                         {&cube_sets.emplace_back(), 1});
+  }
+  sets.emplace_back();
+  AddCubeSets(cube_sets, sets);
 }
 
 GroupByNode PEGTransformerFactory::TransformGroupByList(
   PEGTransformer& transformer,
   std::vector<GroupByExpressionInfo> group_by_expression) {
   GroupByNode result;
-  GroupingExpressionMap map;
-
-  for (auto& group_by_expr : group_by_expression) {
-    std::vector<GroupingSet> next_sets =
-      GroupByExpressionUnfolding(group_by_expr, map, result);
-
-    if (result.grouping_sets.empty()) {
-      result.grouping_sets = std::move(next_sets);
-    } else if (next_sets.size() == 1) {
-      for (auto& current_set : result.grouping_sets) {
-        current_set.insert(next_sets[0].begin(), next_sets[0].end());
-      }
-    } else {
-      std::vector<GroupingSet> new_sets;
-      idx_t grouping_set_count = result.grouping_sets.size() * next_sets.size();
-      CheckGroupingSetMax(grouping_set_count);
-      new_sets.reserve(grouping_set_count);
-
-      for (auto& current_set : result.grouping_sets) {
-        for (auto& next_set : next_sets) {
-          GroupingSet combined_set;
-          combined_set.insert(current_set.begin(), current_set.end());
-          combined_set.insert(next_set.begin(), next_set.end());
-          new_sets.push_back(std::move(combined_set));
-        }
-      }
-      result.grouping_sets = std::move(new_sets);
+  GroupExpressions groups{.expressions = result.group_expressions};
+  auto& sets = result.grouping_sets;
+  for (auto& item : group_by_expression) {
+    if (sets.empty()) {
+      ExpandGroupingSets(groups, item, sets);
+      continue;
     }
+    if (item.type == GroupByExpressionInfoType::EXPRESSION) {
+      AddGroupByExpression(groups, std::move(item.expression), sets);
+      continue;
+    }
+    if (item.type == GroupByExpressionInfoType::EMPTY) {
+      continue;
+    }
+    std::vector<GroupingSet> next_sets;
+    ExpandGroupingSets(groups, item, next_sets);
+    const auto count = sets.size() * next_sets.size();
+    if (next_sets.size() != 1) {
+      if (count > kMaxGroupingSets) {
+        TooManyGroupingSets();
+      }
+      if (sets.size() == 1) {
+        sets.swap(next_sets);
+      }
+    }
+    if (next_sets.size() == 1) {
+      const auto& extra = next_sets.front();
+      for (auto& set : sets) {
+        set.insert(extra.begin(), extra.end());
+      }
+      continue;
+    }
+    std::vector<GroupingSet> products;
+    products.reserve(count);
+    for (auto& set : sets) {
+      for (const auto& next : next_sets) {
+        auto& product = &next == &next_sets.back()
+                          ? products.emplace_back(std::move(set))
+                          : products.emplace_back(set);
+        product.insert(next.begin(), next.end());
+      }
+    }
+    sets = std::move(products);
   }
   return result;
 }
@@ -988,12 +961,6 @@ WithStatement PEGTransformerFactory::TransformWithStatement(
           std::move(using_key).value_or({})};
 }
 
-std::unique_ptr<TableRef> PEGTransformerFactory::TransformCTESelectBody(
-  PEGTransformer& transformer,
-  std::unique_ptr<SelectStatement> select_statement_internal) {
-  return std::make_unique<SubqueryRef>(std::move(select_statement_internal));
-}
-
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformCTEDMLBody(
   PEGTransformer&, std::unique_ptr<SQLStatement> statement) {
   auto body = std::make_unique<SelectStatement>();
@@ -1030,8 +997,9 @@ PEGTransformerFactory::TransformWindowDefinition(PEGTransformer& transformer,
       list_pr.GetChild(2));
   transformer.in_window_definition = false;
   transformer.RegisterWindowClause(
-    list_pr.Child<IdentifierParseResult>(0).identifier, *window_function);
-  return window_function;
+    list_pr.Child<IdentifierParseResult>(0).identifier,
+    std::move(window_function));
+  return nullptr;
 }
 
 static void SetSampleSize(SampleOptions& options, const Value& value,
@@ -1195,9 +1163,8 @@ std::unique_ptr<SelectNode> PEGTransformerFactory::TransformSelectClause(
   auto result = std::make_unique<SelectNode>();
   if (distinct_clause && distinct_clause->is_distinct) {
     auto distinct_modifier = std::make_unique<DistinctModifier>();
-    for (auto& distinct_on : distinct_clause->distinct_targets) {
-      distinct_modifier->distinct_on_targets.push_back(distinct_on->Copy());
-    }
+    distinct_modifier->distinct_on_targets =
+      std::move(distinct_clause->distinct_targets);
     result->modifiers.push_back(std::move(distinct_modifier));
   }
   if (!target_list) {
@@ -1381,22 +1348,6 @@ PEGTransformerFactory::TransformCatalogReservedSchemaTable(
     catalog_qualification, reserved_schema_qualification, reserved_table_name));
 }
 
-QualifiedName
-PEGTransformerFactory::TransformCatalogReservedSchemaTableFunctionName(
-  PEGTransformer& transformer, const Identifier& place,
-  const std::optional<std::vector<Identifier>>& schemas,
-  const Identifier& name) {
-  return JoinParts(place,
-                   schemas ? std::span<const Identifier>{*schemas}
-                           : std::span<const Identifier>{},
-                   name);
-}
-
-QualifiedName PEGTransformerFactory::TransformTableFunctionNameAsQualifiedName(
-  PEGTransformer&, Identifier name) {
-  return name;
-}
-
 std::vector<FunctionArgument>
 PEGTransformerFactory::TransformTableFunctionArguments(
   PEGTransformer& transformer,
@@ -1502,7 +1453,7 @@ std::pair<SampleMethod, optional_idx>
 PEGTransformerFactory::TransformSampleProperties(
   PEGTransformer& transformer, const Identifier& col_id,
   const std::optional<optional_idx>& sample_seed) {
-  return {EnumFromString<SampleMethod>(col_id.GetIdentifierName()),
+  return {SampleMethodNamed(col_id),
           sample_seed ? *sample_seed : optional_idx()};
 }
 

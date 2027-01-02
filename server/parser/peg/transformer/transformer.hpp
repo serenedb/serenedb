@@ -70,7 +70,6 @@ namespace duckdb {
 // Forward declare
 struct QualifiedName;
 struct MatcherToken;
-struct GroupingExpressionMap;
 
 enum class GroupByExpressionInfoType : uint8_t {
   EXPRESSION,
@@ -188,7 +187,7 @@ class PEGTransformer {
   void RequireNoInto() const;
   bool IsWindowFrameDefault(WindowBoundary start, WindowBoundary end);
   void RegisterWindowClause(const Identifier& window_name,
-                            const WindowExpression& window);
+                            std::unique_ptr<WindowExpression> window);
   std::unique_ptr<WindowExpression> GetWindowClause(
     const Identifier& window_name);
   static std::string FoldKeyword(ParseResult& keyword) {
@@ -310,6 +309,17 @@ class PEGTransformerFactory {
   static bool ExpressionIsEmptyStar(const ParsedExpression& expr);
 
   [[noreturn]] static void ThrowRedundantOptions();
+  template<typename T>
+  static void TakeOnce(std::optional<T>& merged,
+                       const std::optional<T>& added) {
+    if (!added) {
+      return;
+    }
+    if (merged) {
+      ThrowRedundantOptions();
+    }
+    merged = added;
+  }
   static void RequireName(std::string_view name);
   static std::string KeywordsOf(ParseResult& parse_result);
   static ObjectType ObjectTypeOf(ParseResult& parse_result);
@@ -318,6 +328,8 @@ class PEGTransformerFactory {
                                  std::span<const Identifier> schemas,
                                  const Identifier& name);
   static std::string ConstantText(const ParsedExpression& expression);
+  static std::unique_ptr<ParsedExpression> NameAsText(
+    std::unique_ptr<ParsedExpression> value);
   static int64_t IntegerOf(const ParsedExpression& expression);
   static sdb::catalog::Options ValuesOf(const ParsedOptions& options);
   static ObjectName NameOf(ObjectType type, const QualifiedName& name);
@@ -337,13 +349,6 @@ class PEGTransformerFactory {
   static void Merge(SequenceOptions& merged, const SequenceOptions& added);
   static void Merge(SequenceChange& merged, const SequenceChange& added);
 
-  static void AddGroupByExpression(std::unique_ptr<ParsedExpression> expression,
-                                   GroupingExpressionMap& map,
-                                   GroupByNode& result,
-                                   std::vector<ProjectionIndex>& result_set);
-  static std::vector<GroupingSet> GroupByExpressionUnfolding(
-    GroupByExpressionInfo& group_by_expr, GroupingExpressionMap& map,
-    GroupByNode& result);
   static std::unique_ptr<ResultModifier> VerifyLimitOffset(
     LimitPercentResult& limit, LimitPercentResult& offset);
   static std::unique_ptr<QueryNode> ToRecursiveCTE(

@@ -1,0 +1,19 @@
+include ../any/duck/join/nearest/zeus_lost_vision.test
+
+statement ok
+SET GLOBAL debug_verification = true;
+
+include ../any/duck/cte/ping_my_buyback.test
+
+statement ok
+SET GLOBAL debug_verification_mode = 'verify_serialization';
+
+query
+SELECT s.caster, count(v.hero) AS targets, sum(v.spot[1])::INT AS positions
+FROM sentries s LEFT JOIN radar v NEAREST 2 BY DISTANCE s.landing <-> v.spot
+GROUP BY s.caster ORDER BY s.caster;
+----
+caster	targets	positions
+Luna	2	13
+Rubick	2	5
+Zeus	0	NULL

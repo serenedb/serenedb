@@ -72,6 +72,9 @@ class StatisticsPropagator {
   static FilterPropagateResult PropagateComparison(const BaseStatistics& left,
                                                    const BaseStatistics& right,
                                                    ExpressionType comparison);
+  static double MatchingShareOfRange(const BaseStatistics& column,
+                                     const BaseStatistics& other,
+                                     ExpressionType comparison);
 
  private:
   //! Propagate statistics through an operator
@@ -127,8 +130,9 @@ class StatisticsPropagator {
                               ExpressionType comparison_type,
                               const Value& constant);
   //! Update statistics from a filter between two stats
-  void UpdateFilterStatistics(BaseStatistics& lstats, BaseStatistics& rstats,
-                              ExpressionType comparison_type);
+  static void UpdateFilterStatistics(BaseStatistics& lstats,
+                                     BaseStatistics& rstats,
+                                     ExpressionType comparison_type);
   //! Update filter statistics from a generic comparison
   void UpdateFilterStatistics(const Expression& left, const Expression& right,
                               ExpressionType comparison_type);
@@ -182,6 +186,8 @@ class StatisticsPropagator {
                                  const BaseStatistics& stats_after,
                                  double max_kept_share);
 
+  std::vector<BaseStatistics> PropagateArguments(
+    std::span<std::unique_ptr<Expression>> arguments);
   std::unique_ptr<BaseStatistics> PropagateExpression(
     std::unique_ptr<Expression>& expr);
   std::unique_ptr<BaseStatistics> PropagateExpression(
@@ -205,7 +211,7 @@ class StatisticsPropagator {
   std::unique_ptr<BaseStatistics> PropagateExpression(
     BoundOperatorExpression& expr, std::unique_ptr<Expression>& expr_ptr);
   std::unique_ptr<BaseStatistics> PropagateInvoke(
-    BoundFunctionExpression& invoke, const std::vector<BaseStatistics>& stats);
+    BoundFunctionExpression& invoke);
 
   std::unique_ptr<BaseStatistics> PropagateComparison(
     BoundFunctionExpression& expr, std::unique_ptr<Expression>& expr_ptr);

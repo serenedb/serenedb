@@ -22,8 +22,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
-#include <absl/strings/str_format.h>
-#include <absl/time/civil_time.h>
 #include <absl/time/time.h>
 #include <simdjson.h>
 
@@ -99,10 +97,8 @@ void SerdeWrite(Context ctx, NullableNumber number) {
 std::string FormatTimestampNs(uint64_t unix_nano) {
   const auto seconds = static_cast<int64_t>(unix_nano / 1000000000ULL);
   const auto nanos = static_cast<uint32_t>(unix_nano % 1000000000ULL);
-  const absl::Time time = absl::FromUnixSeconds(seconds);
-  return absl::StrFormat(
-    "%sT%s.%09uZ", absl::FormatTime("%Y-%m-%d", time, absl::UTCTimeZone()),
-    absl::FormatTime("%H:%M:%S", time, absl::UTCTimeZone()), nanos);
+  const auto time = absl::FromUnixSeconds(seconds) + absl::Nanoseconds(nanos);
+  return absl::FormatTime("%Y-%m-%dT%H:%M:%E9SZ", time, absl::UTCTimeZone());
 }
 
 NullableNumber ExemplarNumber(const Exemplar& exemplar) {

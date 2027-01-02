@@ -179,9 +179,6 @@ struct IcebergTableMetadata {
 
   std::string PathOf(FileSystem& fs, std::string_view property,
                      std::string_view directory) const;
-  JSONMutableValue SchemasToJSON(JSONWriter& writer) const;
-  JSONMutableValue TablePropertiesToJSON(JSONWriter& writer) const;
-  JSONMutableValue SnapshotLogToJSON(JSONWriter& writer) const;
 
  public:
   std::string table_uuid;

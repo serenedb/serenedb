@@ -80,7 +80,7 @@ static std::unique_ptr<Expression> CreateAggregateSortKey(
 }
 
 std::unique_ptr<AggregateRewritePlan> FrequencyAggregateRewrite::Create(
-  AggregateRewriteInput& input, bool ignore_nulls, bool retain_order,
+  AggregateRewriteInput& input, bool retain_order,
   frequency_aggregate_finalize_t finalize) {
   if (!input.optimizer || !input.op ||
       input.aggregate.GetChildren().size() != 1) {
@@ -92,17 +92,11 @@ std::unique_ptr<AggregateRewritePlan> FrequencyAggregateRewrite::Create(
   auto plan = std::make_unique<AggregateRewritePlan>();
   const auto group_count = op.groups.size();
   std::vector<std::unique_ptr<Expression>> frequency_groups;
-  frequency_groups.reserve(group_count + 2);
+  frequency_groups.reserve(group_count + 1);
   for (auto& group : op.groups) {
     frequency_groups.push_back(group->Copy());
   }
   frequency_groups.push_back(input.aggregate.GetChildren()[0]->Copy());
-
-  optional_idx filter_column;
-  if (input.aggregate.GetFilter()) {
-    filter_column = frequency_groups.size();
-    frequency_groups.push_back(input.aggregate.GetFilter()->Copy());
-  }
 
   std::vector<std::unique_ptr<Expression>> frequency_aggregates;
   optional_idx count_column;
@@ -149,19 +143,8 @@ std::unique_ptr<AggregateRewritePlan> FrequencyAggregateRewrite::Create(
     frequency = std::make_unique<BoundConstantExpression>(Value::BIGINT(1));
   }
 
-  std::unique_ptr<Expression> filter;
-  if (filter_column.IsValid()) {
-    filter = std::make_unique<BoundColumnRefExpression>(
-      LogicalType::BOOLEAN,
-      ColumnBinding(frequency_group_index,
-                    ProjectionIndex(filter_column.GetIndex())));
-  }
-  if (ignore_nulls) {
-    filter = BoundConjunctionExpression::Combine(
-      ExpressionType::CONJUNCTION_AND, std::move(filter),
-      std::make_unique<BoundOperatorExpression>(
-        ExpressionType::OPERATOR_IS_NOT_NULL, value->Copy()));
-  }
+  auto filter = std::make_unique<BoundOperatorExpression>(
+    ExpressionType::OPERATOR_IS_NOT_NULL, value->Copy());
 
   std::unique_ptr<Expression> order_key;
   if (order_column.IsValid()) {

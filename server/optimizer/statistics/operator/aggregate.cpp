@@ -710,6 +710,9 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
     !aggr.groups.empty() &&
     absl::c_none_of(aggr.grouping_sets,
                     [](const GroupingSet& set) { return set.empty(); });
+  const bool reads_no_rows =
+    aggr.groups.empty() &&
+    aggr.children[0]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT;
   for (idx_t aggregate_idx = 0; aggregate_idx < aggr.expressions.size();
        aggregate_idx++) {
     auto& expr = aggr.expressions[aggregate_idx];
@@ -717,6 +720,12 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
     auto stats = PropagateExpression(expr);
     if (!stats) {
       continue;
+    }
+    if (reads_no_rows &&
+        expr->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE &&
+        ReturnsInputValue(downCast<BoundAggregateExpression>(*expr))) {
+      stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
+      stats->Set(StatsInfo::CANNOT_HAVE_VALID_VALUES);
     }
     if (groups_have_rows &&
         expr->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE) {
@@ -740,39 +749,6 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
     ColumnBinding aggregate_binding(aggr.aggregate_index,
                                     ProjectionIndex(aggregate_idx));
     statistics_map[aggregate_binding] = std::move(stats);
-  }
-
-  // check whether all inputs to the aggregate functions are valid
-  TupleDataValidityType distinct_validity =
-    TupleDataValidityType::CANNOT_HAVE_NULL_VALUES;
-  for (const auto& aggr_ref : aggr.expressions) {
-    if (distinct_validity == TupleDataValidityType::CAN_HAVE_NULL_VALUES) {
-      break;
-    }
-    if (aggr_ref->GetExpressionClass() != ExpressionClass::BOUND_AGGREGATE) {
-      // Bail if it's not a bound aggregate
-      distinct_validity = TupleDataValidityType::CAN_HAVE_NULL_VALUES;
-      break;
-    }
-    auto& aggr_expr = downCast<BoundAggregateExpression>(*aggr_ref);
-    for (const auto& child : aggr_expr.GetChildren()) {
-      if (child->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
-        // Bail if bound aggregate child is not a colref
-        distinct_validity = TupleDataValidityType::CAN_HAVE_NULL_VALUES;
-        break;
-      }
-      const auto& col_ref = downCast<BoundColumnRefExpression>(*child);
-      auto it = statistics_map.find(col_ref.Binding());
-      if (it == statistics_map.end() || !it->second ||
-          it->second->CanHaveNull()) {
-        // Bail if no stats or if there can be a NULL
-        distinct_validity = TupleDataValidityType::CAN_HAVE_NULL_VALUES;
-        break;
-      }
-    }
-  }
-  if (is_final) {
-    aggr.distinct_validity = distinct_validity;
   }
 
   const auto is_ungrouped = aggr.groups.empty();

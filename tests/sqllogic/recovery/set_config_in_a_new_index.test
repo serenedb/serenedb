@@ -1,0 +1,138 @@
+# The check of a domain that changes the session runs row after row, also when the index that needs it is still being added by another transaction
+control substitution on
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+RESET sdb_faults;
+
+statement ok
+CREATE DOMAIN scn_domain AS BIGINT CHECK (set_config('scn.last', VALUE::TEXT, false) IS NOT NULL);
+
+statement ok
+CREATE TABLE scn (a BIGINT, b BIGINT);
+
+connection adding
+statement ok
+BEGIN;
+
+connection adding
+statement ok
+CREATE INDEX scn_index ON scn USING inverted ((a::scn_domain));
+
+connection default
+statement count 200000
+INSERT INTO scn SELECT i, 0 FROM generate_series(1, 200000) t(i);
+
+connection default
+query
+SELECT current_setting('scn.last') AS last;
+----
+last
+200000
+
+connection default
+statement ok
+PREPARE scn_insert AS INSERT INTO scn SELECT i, 0 FROM generate_series(200001, $1) t(i);
+
+connection adding
+statement ok
+COMMIT;
+
+connection default
+statement count 100000
+EXECUTE scn_insert(300000);
+
+connection default
+query
+SELECT current_setting('scn.last') AS last, count(*) AS rows FROM scn;
+----
+last	rows
+300000	300000
+
+connection default
+statement count 300000
+UPDATE scn SET a = a + 1000000;
+
+connection default
+statement ok
+DROP INDEX scn_index;
+
+connection default
+statement ok
+PREPARE scn_update AS UPDATE scn SET a = a - 1000000;
+
+connection default
+statement ok
+PREPARE scn_kept AS INSERT INTO scn SELECT i, 0 FROM generate_series(1, 100000) t(i);
+
+connection adding
+statement ok
+BEGIN;
+
+connection adding
+statement ok
+CREATE INDEX scn_index ON scn USING inverted ((a::scn_domain));
+
+connection default
+statement count 300000
+EXECUTE scn_update;
+
+connection default
+statement count 100000
+EXECUTE scn_kept;
+
+connection default
+query
+SELECT current_setting('scn.last') AS last;
+----
+last
+100000
+
+connection adding
+statement ok
+ROLLBACK;
+
+# A statement that is running on several threads when the index comes has to be sent again
+connection default
+statement ok
+SET sdb_faults = 'search_insert_sink_before_config';
+
+connection writer
+statement async error (40001)
+INSERT INTO scn SELECT i, 0 FROM generate_series(1, 200000) t(i);
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-search_insert_sink_before_config:parked';
+
+connection adding
+statement ok
+CREATE INDEX scn_index ON scn USING inverted ((a::scn_domain));
+
+connection default
+statement ok
+SET sdb_faults = 'search_insert_sink_before_config:release';
+
+wait
+
+connection default
+statement ok
+RESET sdb_faults;
+
+connection writer
+statement count 200000
+INSERT INTO scn SELECT i, 0 FROM generate_series(1, 200000) t(i);
+
+connection writer
+query
+SELECT current_setting('scn.last') AS last, count(*) AS rows FROM scn;
+----
+last	rows
+200000	600000
+
+connection default
+statement ok
+DROP TABLE scn;
+
+connection default
+statement ok
+DROP DOMAIN scn_domain;

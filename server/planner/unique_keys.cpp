@@ -103,19 +103,6 @@ std::optional<ColumnBinding> GetColumnAtMostOne(const Expression& condition) {
   return downCast<BoundColumnRefExpression>(column).Binding();
 }
 
-bool TraceThroughProjection(const LogicalProjection& projection,
-                            ColumnBinding& column) {
-  if (column.table_index != projection.table_index) {
-    return false;
-  }
-  auto& expression = *projection.expressions[column.column_index];
-  if (expression.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-    return false;
-  }
-  column = downCast<BoundColumnRefExpression>(expression).Binding();
-  return true;
-}
-
 void CollectColumnsAtMostOne(const LogicalFilter& filter,
                              std::vector<ColumnBinding>& columns) {
   for (auto& expression : filter.expressions) {
@@ -305,13 +292,13 @@ bool KeysAreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys,
       case LogicalOperatorType::LOGICAL_PROJECTION: {
         auto& projection = downCast<LogicalProjection>(node);
         const auto computed = std::erase_if(keys, [&](ColumnBinding& key) {
-          return !TraceThroughProjection(projection, key);
+          return !projection.RebindToInput(key);
         });
         if (computed > 0 && !trace_sources) {
           return false;
         }
         std::erase_if(at_most_one, [&](ColumnBinding& column) {
-          return !TraceThroughProjection(projection, column);
+          return !projection.RebindToInput(column);
         });
         break;
       }
@@ -387,7 +374,7 @@ bool KeysDetermine(LogicalOperator& op, const std::vector<ColumnBinding>& keys,
       auto& projection = downCast<LogicalProjection>(op);
       std::vector<ColumnBinding> inputs;
       for (auto key : keys) {
-        if (TraceThroughProjection(projection, key)) {
+        if (projection.RebindToInput(key)) {
           inputs.push_back(key);
         }
       }

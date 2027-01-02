@@ -11,8 +11,11 @@
 
 #pragma once
 
+#include <optional>
+
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/rows.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
@@ -100,16 +103,20 @@ struct ListVector {
                      const SelectionVector& sel, idx_t source_size);
   static list_entry_t Extend(Vector& vector, idx_t count);
   static idx_t AppendList(Vector& vector, idx_t row, idx_t count);
-  //! Returns information to only copy a section of a list child vector
-  static ConsecutiveChildListInfo GetConsecutiveChildListInfo(
-    const Vector& list, idx_t offset, idx_t count);
-  //! Slice and flatten a child vector to only contain a consecutive subsection
-  //! of the child entries
-  static void GetConsecutiveChildSelVector(const Vector& list,
-                                           SelectionVector& sel, idx_t offset,
-                                           idx_t count);
+  static Vector ElementsOf(const Vector& child, const list_entry_t lists[],
+                           const VectorRows& rows, idx_t begin, idx_t end);
+  static idx_t PackLists(const list_entry_t lists[], const VectorRows& rows,
+                         idx_t begin, idx_t end, idx_t size,
+                         list_entry_t packed[]);
   //! Returns the total number of entries in the list
   static idx_t GetTotalEntryCount(const Vector& list);
+  static std::optional<Vector> SelectUsedElements(const Vector& vector,
+                                                  idx_t begin, idx_t end);
+  static void DropUnusedElements(Vector& vector, idx_t count) {
+    if (const auto selected = SelectUsedElements(vector, 0, count)) {
+      vector.Reference(*selected);
+    }
+  }
 
  private:
   template<typename T>

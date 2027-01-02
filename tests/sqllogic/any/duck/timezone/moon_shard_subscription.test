@@ -1,0 +1,42 @@
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+statement ok
+SET SESSION Calendar = 'chinese';
+
+statement ok
+CREATE TABLE feasts(hero TEXT, opened TIMESTAMPTZ, closed TIMESTAMPTZ);
+
+statement count 4
+INSERT INTO feasts VALUES
+    ('Pudge', '2024-02-09 12:00:00+00', '2024-04-08 12:00:00+00'),
+    ('Luna', '2024-02-09 12:00:00+00', '2024-04-08 11:59:59.999999+00'),
+    ('Chinchopa', '2024-04-08 12:00:00+00', '2024-02-09 12:00:00+00'),
+    ('Riki', '2024-02-09 12:00:00+00', '2024-04-08 12:00:00.000001+00');
+
+query
+SELECT hero, day(opened) AS day_in, day(closed) AS day_out,
+       date_diff('month', opened, closed) AS resets,
+       date_sub('month', opened, closed) AS paid
+FROM feasts ORDER BY hero;
+----
+hero	day_in	day_out	resets	paid
+Chinchopa	30	30	-2	-2
+Luna	30	30	2	1
+Pudge	30	30	2	2
+Riki	30	30	2	2
+
+query
+SELECT month(date_trunc('month', closed)) AS moon, day(date_trunc('month', closed)) AS first_day,
+       string_agg(hero, ', ' ORDER BY hero) AS guests
+FROM feasts GROUP BY 1, 2 ORDER BY 1;
+----
+moon	first_day	guests
+2	1	Luna, Pudge, Riki
+12	1	Chinchopa
+
+statement ok
+RESET Calendar;
+
+statement ok
+RESET TimeZone;

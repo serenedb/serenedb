@@ -352,7 +352,10 @@ LeastKeys KeysWanted(const ScanGlobalState& g) {
   const auto& order = *g.Bind().scan_order;
   const bool of_groups = order.group_limit.IsValid();
   const auto& limit = of_groups ? order.group_limit : order.row_limit;
-  if (!limit.IsValid() || order.keeps_any_groups || !EveryRowQualifies(g)) {
+  const auto& filter = g.order_dynamic_filter;
+  const bool returns_least_keys =
+    !order.keeps_any_groups || (filter && filter->returns_least_keys);
+  if (!limit.IsValid() || !returns_least_keys || !EveryRowQualifies(g)) {
     return {};
   }
   const bool nulls_first =

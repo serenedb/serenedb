@@ -14,6 +14,7 @@
     "c7i.2xlarge": {"arch": "x64", "disk_gb": 200, "volume_type": "gp3"}
   },
   "benchmarks": {
+    "storage4730": ["c6a.4xlarge"],
     "clickbench": ["c6a.4xlarge", "t3a.small", "c6a.large", "c6a.xlarge", "c6a.2xlarge", "c6a.metal",
                    "c7a.metal-48xl", "c8g.4xlarge", "c8g.metal-48xl"],
     "searchbench": ["m7i.8xlarge"],

@@ -1,0 +1,77 @@
+query
+SELECT (arg_min(x, x) EXPORT_STATE)::STRUCT(arg FLOAT8[], "by" FLOAT8[]) AS same,
+       (arg_max(i, x) EXPORT_STATE)::STRUCT(arg INTEGER, "by" FLOAT8[]) AS highest
+FROM (VALUES (1, ARRAY['-0'::FLOAT8])) t(i, x);
+----
+same	highest
+({-0},{-0})	(1,{-0})
+
+
+query
+SELECT (arg_min(i, x) EXPORT_STATE)::STRUCT(arg INTEGER, "by" REAL[]) AS lowest,
+       (arg_max(i, x) EXPORT_STATE)::STRUCT(arg INTEGER, "by" REAL[]) AS highest
+FROM (VALUES (1, ARRAY['-0'::REAL, 1::REAL]), (2, ARRAY[0::REAL, 2::REAL]), (3, NULL)) t(i, x);
+----
+lowest	highest
+(1,"{-0,1}")	(2,"{0,2}")
+
+
+query
+SELECT arg_min(i, x ORDER BY i) AS low_first, arg_max(i, x ORDER BY i) AS high_first,
+       arg_min(i, x ORDER BY i DESC) AS low_last, arg_max(i, x ORDER BY i DESC) AS high_last
+FROM (VALUES (1, ARRAY['-0'::FLOAT8]), (2, ARRAY[0::FLOAT8])) t(i, x);
+----
+low_first	high_first	low_last	high_last
+1	1	2	2
+
+
+query
+WITH states AS (
+    SELECT arg_min(11, ARRAY['-0'::FLOAT8]) EXPORT_STATE AS a,
+           arg_min(22, ARRAY[0::FLOAT8]) EXPORT_STATE AS b,
+           arg_max(33, ARRAY['-0'::REAL]) EXPORT_STATE AS c,
+           arg_max(44, ARRAY[0::REAL]) EXPORT_STATE AS d
+)
+SELECT combine(a, b)::STRUCT(arg INTEGER, "by" FLOAT8[]) AS low_neg,
+       combine(b, a)::STRUCT(arg INTEGER, "by" FLOAT8[]) AS low_pos,
+       combine(c, d)::STRUCT(arg INTEGER, "by" REAL[]) AS high_neg,
+       combine(d, c)::STRUCT(arg INTEGER, "by" REAL[]) AS high_pos
+FROM states;
+----
+low_neg	low_pos	high_neg	high_pos
+(11,{-0})	(22,{0})	(33,{-0})	(44,{0})
+
+
+query
+WITH states AS (
+    SELECT to_aggregate_state(ROW(11, ARRAY['-0'::FLOAT8])::STRUCT(arg INTEGER, "by" FLOAT8[]),
+                              'arg_min', ['INTEGER', 'DOUBLE[]']) AS a,
+           to_aggregate_state(ROW(22, ARRAY[0::FLOAT8])::STRUCT(arg INTEGER, "by" FLOAT8[]),
+                              'arg_min', ['INTEGER', 'DOUBLE[]']) AS b
+)
+SELECT finalize(combine(a, b)) AS first_row, finalize(combine(b, a)) AS second_row
+FROM states;
+----
+first_row	second_row
+11	22
+
+
+query
+SELECT combine_aggr(s)::STRUCT(arg INTEGER, "by" FLOAT8[]) AS lowest
+FROM (SELECT arg_min(1, ARRAY['-0'::FLOAT8, 1]) EXPORT_STATE AS s
+      UNION ALL SELECT arg_min(2, ARRAY[0::FLOAT8, 2]) EXPORT_STATE) states;
+----
+lowest
+(1,"{-0,1}")
+
+
+query
+WITH states AS (
+    SELECT arg_min(1, ARRAY[INTERVAL '1 month']) EXPORT_STATE AS a,
+           arg_min(2, ARRAY[INTERVAL '31 days']) EXPORT_STATE AS b
+)
+SELECT finalize(combine(a, b)) AS lowest, finalize(combine(b, a)) AS reversed
+FROM states;
+----
+lowest	reversed
+1	1

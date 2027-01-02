@@ -81,6 +81,8 @@ All general aggregate functions except [`count`](#countarg), [`countif`](#counti
 
 When an aggregate such as `min`, `max`, `first`, `last` or `quantile_disc` selects a floating-point array, the result keeps the sign of each zero in that array. For ordering, `-0` and `0` compare equal, so a later element can decide which array comes first.
 
+For `arg_min` and `arg_max`, the exported state preserves signed zeros in both the selected argument and the array used to order the rows. Combining states treats `-0` and `0` as equal in that ordering.
+
 The examples in this section run against the following table:
 
 <SqlLogicTest id="reference/sql/functions/aggregates/setup" />

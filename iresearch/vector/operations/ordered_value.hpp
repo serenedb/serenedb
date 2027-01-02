@@ -30,8 +30,13 @@ struct OrderedValue {
   static void Encode(const Vector& input, idx_t count, OrderModifiers modifiers,
                      Vector& result);
 
-  static void EncodeOrder(const Vector& input, idx_t count,
+  static bool EncodeOrder(const Vector& input, idx_t count,
                           OrderModifiers modifiers, Vector& result);
+
+  static idx_t OrderSize(const string_t& key) {
+    const auto size = key.GetSize() - 1;
+    return key.GetData()[size] ? size / 2 : size;
+  }
 
   static void Decode(string_t key, Vector& result, idx_t row,
                      OrderModifiers modifiers);

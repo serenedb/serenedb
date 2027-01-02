@@ -378,6 +378,7 @@ void GetSortKeyLengthRecursive(SortKeyVectorData& vector_data,
 enum class SortKeyValues : uint8_t {
   Ordered,
   OrderedAndChecked,
+  OrderedWithPayload,
   Exact,
   Payload,
   OrderedPair,
@@ -674,7 +675,7 @@ void FinalizeSortData(Vector& result, std::span<const data_ptr_t> cursors) {
 bool CreateSortKeyInternal(std::span<SortKeyVectorData> sort_key_data,
                            std::span<const OrderModifiers> modifiers,
                            Vector& result, idx_t row_count,
-                           SortKeyValues values, bool mark_payload = false) {
+                           SortKeyValues values) {
   // two phases
   // a) get the length of the final sorted key
   // b) allocate the sorted key and construct
@@ -682,13 +683,11 @@ bool CreateSortKeyInternal(std::span<SortKeyVectorData> sort_key_data,
   absl::InlinedVector<idx_t, 1> lengths;
   SortKeyLengthInfo key_lengths;
   absl::InlinedVector<data_t, 1> needs_payload;
+  const bool mark_payload = values == SortKeyValues::OrderedWithPayload;
   if (mark_payload) {
     D_ASSERT(sort_key_data.size() == 1);
     needs_payload.resize(row_count);
-    if (values == SortKeyValues::Payload) {
-      key_lengths.needs_payload = needs_payload;
-      values = SortKeyValues::Ordered;
-    }
+    key_lengths.needs_payload = needs_payload;
   }
   for (auto& vector_data : sort_key_data) {
     if (const auto width =
@@ -740,10 +739,10 @@ bool CreateSortKeyInternal(std::span<SortKeyVectorData> sort_key_data,
 
 bool CreateSortKeyInternal(const Vector& input, idx_t count,
                            OrderModifiers modifiers, Vector& result,
-                           SortKeyValues values, bool mark_payload = false) {
+                           SortKeyValues values) {
   SortKeyVectorData sort_key_data{input, count, modifiers};
   return CreateSortKeyInternal({&sort_key_data, 1}, {&modifiers, 1}, result,
-                               count, values, mark_payload);
+                               count, values);
 }
 
 absl::InlinedVector<SortKeyVectorData, 1> SortKeyColumns(
@@ -922,17 +921,20 @@ bool OrderedValue::NeedsPayload(const LogicalType& type) {
 
 void OrderedValue::Encode(const Vector& input, idx_t count,
                           OrderModifiers modifiers, Vector& result) {
+  CreateSortKeyInternal(input, count, modifiers, result,
+                        NeedsPayload(input.GetType())
+                          ? SortKeyValues::OrderedWithPayload
+                          : SortKeyValues::Exact);
+}
+
+bool OrderedValue::EncodeOrder(const Vector& input, idx_t count,
+                               OrderModifiers modifiers, Vector& result) {
   const bool preserve = NeedsPayload(input.GetType());
   CreateSortKeyInternal(
     input, count, modifiers, result,
-    preserve ? SortKeyValues::Payload : SortKeyValues::Exact, preserve);
-}
-
-void OrderedValue::EncodeOrder(const Vector& input, idx_t count,
-                               OrderModifiers modifiers, Vector& result) {
-  CreateSortKeyInternal(input, count, modifiers, result, SortKeyValues::Ordered,
-                        NeedsPayload(input.GetType()));
+    preserve ? SortKeyValues::OrderedWithPayload : SortKeyValues::Ordered);
   CreateSortKeyHelpers::CopyValidity(input, count, result);
+  return preserve;
 }
 
 void OrderedValue::Decode(string_t key, Vector& result, idx_t row,
@@ -940,7 +942,7 @@ void OrderedValue::Decode(string_t key, Vector& result, idx_t row,
   D_ASSERT(key.GetSize() > 0);
   if (key.GetData()[key.GetSize() - 1] == 1 && NeedsPayload(result.GetType())) {
     D_ASSERT(key.GetSize() % 2 == 1);
-    const auto size = key.GetSize() / 2;
+    const auto size = OrderSize(key);
     key = string_t(key.GetData() + size, size);
   }
   CreateSortKeyHelpers::DecodeSortKey(key, result, row, modifiers);

@@ -104,7 +104,6 @@ inline constexpr uint32_t kMaxAuthToken = 65535;
 // KiB).
 inline constexpr uint32_t kMaxSaslMessage = 1024;
 
-// From this minor version of protocol 3 on, a cancel key may be longer
 inline constexpr uint32_t kLongKeyMinor = 2;
 inline constexpr size_t kMaxCancelSecret = 256;
 
@@ -612,14 +611,10 @@ void PgWireSession::SendStartupBurst() {
   }
   _reported_settings_version = Session().SettingsNumber();
 
-  // A CancelRequest echoes the key back, so CancelRegistry can find and
-  // interrupt this connection.
   const auto secret = std::span{_cancel_key.secret}.first(
     _protocol_minor >= kLongKeyMinor ? CancelKey::kLongSecret
                                      : CancelKey::kShortSecret);
-  if (_cancel) {
-    _cancel->Reveal(_cancel_key.pid, secret.size());
-  }
+  _cancel_token->Reveal(secret.size());
   WriteBackendKeyData(this->_send, _cancel_key.pid, secret);
   DrainNotices();
   WriteReadyForQuery(this->_send, 'I');

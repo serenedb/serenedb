@@ -78,6 +78,11 @@ static bool KnowsRows(ClientContext& context, const PhysicalOperator& op) {
          scan.estimated_cardinality >= table->max_cardinality;
 }
 
+bool PhysicalHashAggregate::StartsWithOneThread(ClientContext& context) const {
+  return grouped_aggregate_data.group_limit.TakesFirstGroups() &&
+         !children.empty() && KnowsRows(context, children[0]);
+}
+
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//

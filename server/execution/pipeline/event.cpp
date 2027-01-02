@@ -108,4 +108,11 @@ void Event::SetTasks(std::vector<std::shared_ptr<Task>> tasks) {
   ts.ScheduleConcurrentTasks(executor.GetToken(), std::span(tasks).subspan(1));
 }
 
+void Event::AddTasks(std::vector<std::shared_ptr<Task>> tasks) {
+  D_ASSERT(finished_tasks.load() < total_tasks.load());
+  total_tasks += tasks.size();
+  irs::Runtime::Get().Scheduler().ScheduleConcurrentTasks(executor.GetToken(),
+                                                          tasks);
+}
+
 }  // namespace duckdb

@@ -396,11 +396,12 @@ SinkNextBatchType PipelineExecutor::NextBatch(
   return SinkNextBatchType::READY;
 }
 
-PipelineExecuteResult PipelineExecutor::Execute(TaskExecutionMode mode) {
+PipelineExecuteResult PipelineExecutor::Execute(TaskExecutionMode mode,
+                                                const idx_t most_chunks) {
   D_ASSERT(pipeline.sink);
   auto& source_chunk =
     pipeline.operators.empty() ? final_chunk : *intermediate_chunks[0];
-  ExecutionBudget chunk_budget(std::numeric_limits<idx_t>::max(), mode);
+  ExecutionBudget chunk_budget(most_chunks, mode);
 
   do {
     context.client.InterruptCheck();

@@ -135,6 +135,7 @@ struct PipelineProgress {
 class Pipeline : public std::enable_shared_from_this<Pipeline> {
   friend class Executor;
   friend class PipelineExecutor;
+  friend class PipelineTask;
   friend class PipelineEvent;
   friend class PipelineFinishEvent;
   friend class PipelineBuildState;
@@ -266,6 +267,7 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
   //! The number of tasks the pipeline was last scheduled with, 0 before it was
   //! scheduled
   std::atomic<idx_t> scheduled_threads;
+  idx_t waiting_threads = 0;
   //! The source of this pipeline
   optional_ptr<PhysicalOperator> source;
   //! The chain of intermediate operators
@@ -328,6 +330,7 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
   void ClearExternalInput();
   void ScheduleSequentialTask(std::shared_ptr<Event>& event);
   bool LaunchScanTasks(std::shared_ptr<Event>& event, idx_t max_threads);
+  void LaunchWaitingTasks(const std::shared_ptr<Event>& event);
   void ResetSinkAndOperators();
   void ResetBatchIndexes();
   std::shared_ptr<GlobalSourceState> GetSourceState();

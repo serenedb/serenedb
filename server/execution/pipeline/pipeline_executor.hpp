@@ -72,7 +72,10 @@ class PipelineExecutor {
   //! Execute a pipeline with a source and a sink until finished, or in
   //! PROCESS_PARTIAL mode until it should yield Returns true if execution is
   //! finished, false if Execute should be called again
-  PipelineExecuteResult Execute(TaskExecutionMode mode);
+  PipelineExecuteResult Execute(
+    TaskExecutionMode mode,
+    idx_t most_chunks = std::numeric_limits<idx_t>::max());
+  bool IsExhausted() const { return exhausted_pipeline; }
   //! Pushes a chunk from an external producer through this pipeline into the
   //! sink
   PipelineExecuteResult PushExternal(

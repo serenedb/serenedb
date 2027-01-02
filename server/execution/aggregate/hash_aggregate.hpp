@@ -127,6 +127,7 @@ class PhysicalHashAggregate : public PhysicalOperator {
 
  public:
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;
+  bool StartsWithOneThread(ClientContext& context) const;
   static optional_ptr<PhysicalHashAggregate> GetLimitable(
     PhysicalOperator& plan);
   struct AggregateColumnSource {

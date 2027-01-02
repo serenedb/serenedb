@@ -59,6 +59,7 @@ struct SchedulerWorker {
   const bool spare;
   bool handoff_claimed = false;
   bool rotate = false;
+  bool had_turn = false;
   bool arrival_leave = false;
   std::shared_ptr<SchedulerAccount> account;
   std::shared_ptr<SchedulerAccount> handoff;
@@ -377,6 +378,7 @@ void TaskScheduler::Leave(SchedulerWorker& worker) {
   queue.Charge(*worker.account, TimePoint::ToNanos(worker.bound_used));
   const auto account = std::move(worker.account);
   worker.bound_used = 0;
+  worker.had_turn = false;
   worker.rotate = false;
   if (queue.Leave(*account)) {
     Wake(1, account.get());
@@ -414,6 +416,7 @@ std::shared_ptr<SchedulerAccount> TaskScheduler::Dispatch() {
     return nullptr;
   }
   queue.selecting.store(true, std::memory_order_seq_cst);
+  queue.MoveFloor(target.load(std::memory_order_relaxed));
   auto selected = queue.Select();
   auto woken = HandOffListed(selected ? 1 : 0);
   queue.selecting.store(false, std::memory_order_seq_cst);
@@ -479,7 +482,7 @@ void TaskScheduler::Unbind(SchedulerWorker& worker) {
   if (worker.arrival_leave) {
     {
       const absl::MutexLock guard(queue.lock);
-      queue.Refresh();
+      queue.Refresh(target.load(std::memory_order_relaxed));
     }
     worker.arrival_leave = false;
     queue.Arrived();
@@ -493,9 +496,21 @@ void TaskScheduler::Arrive(SchedulerWorker& worker) {
   }
 }
 
+bool TaskScheduler::TakeSlot(SchedulerWorker& worker) {
+  if (running.load(std::memory_order_relaxed) - worker.holds_slot >=
+      target.load(std::memory_order_relaxed)) {
+    return false;
+  }
+  if (!std::exchange(worker.holds_slot, true)) {
+    running.fetch_add(1, std::memory_order_relaxed);
+  }
+  Arrive(worker);
+  return true;
+}
+
 bool TaskScheduler::TakeTask(SchedulerWorker& worker,
                              std::shared_ptr<Task>& task) {
-  if (worker.spare && RetireSpare(worker, false)) {
+  if ((worker.spare && RetireSpare(worker, false)) || !TakeSlot(worker)) {
     return false;
   }
   if (worker.handoff) {
@@ -507,36 +522,19 @@ bool TaskScheduler::TakeTask(SchedulerWorker& worker,
     }
     ReleaseHandoff(worker);
   }
-  if (worker.rotate) {
-    Arrive(worker);
+  if (worker.rotate && !Rebind(worker)) {
+    return false;
+  }
+  while (!worker.account || !queue.Dequeue(*worker.account, task)) {
     if (!Rebind(worker)) {
       return false;
     }
   }
-  while (true) {
-    if (running.load(std::memory_order_relaxed) - worker.holds_slot >=
-        target.load(std::memory_order_relaxed)) {
-      return false;
-    }
-    if (worker.account && queue.Dequeue(*worker.account, task)) {
-      if (!std::exchange(worker.holds_slot, true)) {
-        running.fetch_add(1, std::memory_order_relaxed);
-      }
-      Arrive(worker);
-      worker.idle_phase = 0;
-      if (queue.GetTasksInQueue() > 0 &&
-          waking.load(std::memory_order_relaxed) == 0 &&
-          running.load(std::memory_order_relaxed) <
-            target.load(std::memory_order_relaxed)) {
-        Wake(1, worker.account.get());
-      }
-      return true;
-    }
-    Arrive(worker);
-    if (!Rebind(worker)) {
-      return false;
-    }
+  worker.idle_phase = 0;
+  if (waking.load(std::memory_order_relaxed) == 0) {
+    Wake(1, worker.account.get());
   }
+  return true;
 }
 
 bool TaskScheduler::TakeStarted(std::shared_ptr<Task>& task) {
@@ -596,10 +594,6 @@ void TaskScheduler::RunTask(SchedulerWorker& worker,
       TimePoint::Now() - worker.slice_start - worker.blocked_ticks, 0);
   }
   worker.in_task = false;
-  if (!blocking && worker.bound_used >= MinSliceTicks()) {
-    queue.Charge(*worker.account, TimePoint::ToNanos(worker.bound_used));
-    worker.bound_used = 0;
-  }
   if (!blocking && !worker.rotate) {
     worker.rotate = CheckLeave(worker, 0);
   }
@@ -626,13 +620,31 @@ void TaskScheduler::RunTask(SchedulerWorker& worker,
 bool TaskScheduler::CheckLeave(SchedulerWorker& worker, int64_t slice) {
   auto& account = *worker.account;
   const auto mine = account.bound.load(std::memory_order_relaxed);
-  const auto used = account.vruntime.load(std::memory_order_relaxed) +
-                    TimePoint::ToNanos(worker.bound_used + slice);
+  const auto turn = worker.bound_used + slice;
+  const bool ends = turn >= MinSliceTicks();
+  worker.had_turn |= ends;
+  if (mine == 1 && !worker.had_turn) {
+    return false;
+  }
+  const auto used =
+    account.vruntime.load(std::memory_order_relaxed) + TimePoint::ToNanos(turn);
   if (queue.HasArrivals() &&
-      (mine >= 2 || used > queue.Floor() + MIN_SLICE_NANOS) &&
+      (mine >= 2 || used >= queue.Floor() + MIN_SLICE_NANOS) &&
       queue.TakeArrival()) {
     worker.arrival_leave = true;
     return true;
+  }
+  if (ends) {
+    if (queue.IsOutdated(mine) && queue.lock.try_lock()) {
+      queue.Refresh(target.load(std::memory_order_relaxed));
+      queue.lock.unlock();
+      Wake(1, nullptr);
+    }
+    queue.Charge(account, TimePoint::ToNanos(turn));
+    worker.bound_used -= turn;
+    if (mine == 1) {
+      queue.Settle(account);
+    }
   }
   const auto top = queue.Top();
   const auto top_bound = top & TaskSchedulerQueue::NO_TOP;
@@ -641,7 +653,7 @@ bool TaskScheduler::CheckLeave(SchedulerWorker& worker, int64_t slice) {
     return false;
   }
   if (top_bound + 1 < mine ||
-      (top_bound + 1 == mine && used > queue.TopKey() + MIN_SLICE_NANOS)) {
+      (top_bound + 1 == mine && used >= queue.TopKey() + MIN_SLICE_NANOS)) {
     return queue.Reserve(top);
   }
   return false;

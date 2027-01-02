@@ -200,6 +200,7 @@ class TaskScheduler {
   void Enqueue(ProducerToken& producer, std::shared_ptr<Task>* tasks,
                idx_t count, TaskSchedulerType pool_type, bool keep_in_task);
   void WorkerLoop(std::atomic<bool>* marker, bool spare);
+  bool TakeSlot(SchedulerWorker& worker);
   bool TakeTask(SchedulerWorker& worker, std::shared_ptr<Task>& task);
   bool TakeStarted(std::shared_ptr<Task>& task);
   void RunStarted(SchedulerWorker& worker, std::shared_ptr<Task>& task);

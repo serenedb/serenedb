@@ -33,6 +33,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <deque>
 #include <fstream>
 #include <functional>
 #include <limits>
@@ -48,6 +49,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/system/time_point.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/session/connection.hpp"
@@ -403,6 +405,7 @@ TEST(DuckDBThreads, RelaunchWhileAnotherWorkerRelaunchesDoesNotDeadlock) {
 }
 
 struct SpinState {
+  std::chrono::microseconds chunk{20};
   std::atomic<bool> stop{false};
   std::atomic<int64_t> chunks{0};
   std::atomic<int64_t> held_ns{0};
@@ -419,7 +422,7 @@ class SpinTask final : public duckdb::Task {
     ++_state.running;
     auto last = std::chrono::steady_clock::now();
     while (!_state.stop) {
-      const auto until = last + std::chrono::microseconds(20);
+      const auto until = last + _state.chunk;
       auto now = last;
       while (now < until) {
         now = std::chrono::steady_clock::now();
@@ -443,15 +446,20 @@ class SpinTask final : public duckdb::Task {
 };
 
 struct SpinQuery {
-  SpinQuery(duckdb::TaskScheduler& scheduler, size_t tasks)
+  SpinQuery(duckdb::TaskScheduler& scheduler, size_t tasks,
+            std::chrono::microseconds chunk = std::chrono::microseconds{20})
     : producer{scheduler.CreateProducer(
         scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND))},
       count{tasks} {
-    std::vector<std::shared_ptr<duckdb::Task>> list;
-    for (size_t i = 0; i < tasks; ++i) {
-      list.push_back(std::make_shared<SpinTask>(state));
-    }
-    scheduler.ScheduleTasks(*producer, list);
+    state.chunk = chunk;
+    scheduler.ScheduleTask(
+      *producer, std::make_shared<FunctionTask>([this, &scheduler] {
+        std::vector<std::shared_ptr<duckdb::Task>> list;
+        for (size_t i = 0; i < count; ++i) {
+          list.push_back(std::make_shared<SpinTask>(state));
+        }
+        scheduler.ScheduleConcurrentTasks(*producer, list);
+      }));
   }
 
   ~SpinQuery() {
@@ -594,31 +602,78 @@ TEST(DuckDBScheduler, ListedAccountWithoutWorkerArrivesWithItsNextTask) {
   EXPECT_TRUE(queue.TakeArrival());
 }
 
-TEST(DuckDBScheduler, QueryThatWaitsAloneLeavesTheFloorWhereItIs) {
-  constexpr int64_t kTurn = duckdb::TaskSchedulerQueue::TURN_NANOS;
-  duckdb::TaskScheduler scheduler;
-  duckdb::TaskSchedulerQueue queue;
-  std::vector<std::unique_ptr<duckdb::ProducerToken>> queries;
-  const auto arrive = [&] {
-    const auto account = std::make_shared<duckdb::SchedulerAccount>(
-      queue, duckdb::SchedulerClass::FOREGROUND);
-    queries.push_back(std::make_unique<duckdb::ProducerToken>(account));
+struct WaitingQuery {
+  explicit WaitingQuery(duckdb::TaskSchedulerQueue& queue)
+    : account{std::make_shared<duckdb::SchedulerAccount>(
+        queue, duckdb::SchedulerClass::FOREGROUND)},
+      producer{account} {
     std::shared_ptr<duckdb::Task> task = std::make_shared<FunctionTask>([] {});
-    queue.Charge(*account, kTurn);
-    ASSERT_TRUE(queue.Enqueue(*queries.back(), &task, 1, false));
+    EXPECT_TRUE(queue.Enqueue(producer, &task, 1, false));
     queue.Publish(*account);
-  };
-  const auto floor_after_select = [&] {
+  }
+
+  const std::shared_ptr<duckdb::SchedulerAccount> account;
+  duckdb::ProducerToken producer;
+};
+
+TEST(DuckDBScheduler, FloorMovesByAFairShareToTheFirstWaitingQuery) {
+  constexpr int64_t kTurn = duckdb::TaskSchedulerQueue::TURN_NANOS;
+  duckdb::TaskSchedulerQueue queue;
+  const auto start = duckdb::TimePoint::Tick();
+  const auto floor_after = [&](int milliseconds) {
     const absl::MutexLock guard(queue.lock);
-    EXPECT_TRUE(queue.Select());
+    queue.Refresh(3);
+    std::this_thread::sleep_for(std::chrono::milliseconds(milliseconds));
+    queue.Refresh(3);
     return queue.Floor();
   };
-  arrive();
-  EXPECT_EQ(floor_after_select(), 0);
-  arrive();
-  arrive();
-  EXPECT_EQ(floor_after_select(), kTurn);
-  EXPECT_EQ(floor_after_select(), kTurn);
+  EXPECT_EQ(floor_after(2), 0);
+  const WaitingQuery waiting{queue};
+  queue.Charge(*waiting.account, 100 * kTurn);
+  const auto floor = floor_after(2);
+  EXPECT_GE(floor, 1'400'000);
+  EXPECT_LE(floor, start.ElapsedNanos() * 3 / 4);
+  EXPECT_EQ(floor_after(20), kTurn);
+}
+
+TEST(DuckDBScheduler, QueryWithOneWorkerOrNoneCountsAtMostATurn) {
+  constexpr int64_t kTurn = duckdb::TaskSchedulerQueue::TURN_NANOS;
+  duckdb::TaskSchedulerQueue queue;
+  const auto account = std::make_shared<duckdb::SchedulerAccount>(
+    queue, duckdb::SchedulerClass::FOREGROUND);
+  duckdb::ProducerToken producer{account};
+  std::vector<std::shared_ptr<duckdb::Task>> tasks;
+  for (int i = 0; i < 3; ++i) {
+    tasks.push_back(std::make_shared<FunctionTask>([] {}));
+  }
+  ASSERT_TRUE(queue.Enqueue(producer, tasks.data(), tasks.size(), false));
+  queue.Publish(*account);
+  const absl::MutexLock guard(queue.lock);
+  ASSERT_EQ(queue.Select(), account);
+  ASSERT_EQ(queue.Select(), account);
+  for (int workers = 2; workers > 0; --workers) {
+    queue.Charge(*account, 100 * kTurn);
+    queue.Leave(*account);
+    queue.Refresh(1);
+    EXPECT_EQ(queue.TopKey(), queue.Floor() + kTurn);
+  }
+}
+
+TEST(DuckDBScheduler, NewConnectionsDoNotHoldTheFloorBack) {
+  duckdb::TaskSchedulerQueue queue;
+  std::deque<WaitingQuery> waiting;
+  for (int i = 0; i < 20; ++i) {
+    waiting.emplace_back(queue);
+    std::this_thread::sleep_for(std::chrono::microseconds(200));
+    const absl::MutexLock guard(queue.lock);
+    const auto floor = queue.Floor();
+    queue.Refresh(20);
+    EXPECT_EQ(queue.Floor() > floor, i > 0);
+  }
+  const absl::MutexLock guard(queue.lock);
+  for (const auto& query : waiting) {
+    EXPECT_EQ(queue.Select(), query.account);
+  }
 }
 
 TEST(DuckDBScheduler, LeavingAClaimedAccountWakesAWorkerForTheTaskItKept) {
@@ -897,6 +952,88 @@ TEST(DuckDBScheduler, TwoHeavyQueriesShareWorkers) {
   const auto second_done = second.state.held_ns - second_start;
   EXPECT_GT(first_done * 2, second_done);
   EXPECT_GT(second_done * 2, first_done);
+}
+
+void ExpectEvenShares(size_t threads, size_t queries, size_t tasks) {
+  SCOPED_TRACE(absl::StrCat(queries, " queries on ", threads, " threads"));
+  duckdb::TaskScheduler scheduler;
+  Start(scheduler, threads);
+  std::vector<std::unique_ptr<SpinQuery>> running;
+  for (size_t i = 0; i < queries; ++i) {
+    running.push_back(std::make_unique<SpinQuery>(scheduler, tasks));
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+  }
+  EXPECT_TRUE(WaitFor([&] {
+    std::vector<int64_t> held;
+    for (const auto& query : running) {
+      held.push_back(-query->state.held_ns);
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    for (size_t i = 0; i < queries; ++i) {
+      held[i] += running[i]->state.held_ns;
+    }
+    const auto [least, most] = std::ranges::minmax(held);
+    return most * 4 < least * 5;
+  }));
+}
+
+TEST(DuckDBScheduler, EqualQueriesGetEqualShares) {
+  ExpectEvenShares(1, 2, 1);
+  ExpectEvenShares(2, 3, 1);
+  ExpectEvenShares(4, 2, 4);
+  ExpectEvenShares(4, 3, 4);
+  ExpectEvenShares(4, 6, 4);
+}
+
+TEST(DuckDBScheduler, QueriesThatRarelyAskTakeTurns) {
+  duckdb::TaskScheduler scheduler;
+  Start(scheduler, 1);
+  std::vector<std::unique_ptr<SpinQuery>> queries;
+  for (int i = 0; i < 20; ++i) {
+    queries.push_back(
+      std::make_unique<SpinQuery>(scheduler, 1, std::chrono::milliseconds{12}));
+  }
+  EXPECT_TRUE(WaitFor([&] {
+    return std::ranges::all_of(
+      queries, [](const auto& query) { return query->state.chunks > 0; });
+  }));
+  for (const auto& query : queries) {
+    query->state.stop = true;
+  }
+  for (const auto& query : queries) {
+    EXPECT_LE(query->state.chunks, 4);
+  }
+}
+
+TEST(DuckDBScheduler, LongQueryGoesOnWhileShortOnesKeepComing) {
+  duckdb::TaskScheduler scheduler;
+  Start(scheduler, 1);
+  SpinQuery heavy{scheduler, 1};
+  ASSERT_TRUE(WaitFor([&] { return heavy.state.running == 1; }));
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  std::atomic<bool> stop{false};
+  std::atomic<int> chains{4};
+  std::function<void()> next = [&] {
+    const auto start = std::chrono::steady_clock::now();
+    while (std::chrono::steady_clock::now() - start <
+           std::chrono::microseconds(200)) {
+    }
+    if (stop) {
+      --chains;
+      return;
+    }
+    const auto query = NewQuery(scheduler);
+    scheduler.ScheduleTask(*query, std::make_shared<FunctionTask>(next));
+  };
+  for (int i = 0; i < 4; ++i) {
+    next();
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  const auto before = heavy.state.held_ns.load();
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  EXPECT_GT(heavy.state.held_ns - before, 50'000'000);
+  stop = true;
+  EXPECT_TRUE(WaitFor([&] { return chains == 0; }));
 }
 
 TEST(DuckDBScheduler, MoreQueriesThanWorkersAllProgress) {

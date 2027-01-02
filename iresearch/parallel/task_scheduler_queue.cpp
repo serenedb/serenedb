@@ -219,19 +219,26 @@ void TaskSchedulerQueue::Remove(SchedulerAccount& account) {
   size--;
 }
 
-int64_t TaskSchedulerQueue::Clamp(int64_t vruntime) const {
+int64_t TaskSchedulerQueue::Settle(SchedulerAccount& account) {
   const auto lowest = floor.load(std::memory_order_relaxed);
-  return std::min(std::max(vruntime, lowest), lowest + TURN_NANOS);
+  auto live = account.vruntime.load(std::memory_order_relaxed);
+  int64_t settled;
+  do {
+    settled = std::clamp(live, lowest, lowest + TURN_NANOS);
+  } while (settled != live && !account.vruntime.compare_exchange_weak(
+                                live, settled, std::memory_order_relaxed));
+  return settled;
+}
+
+void TaskSchedulerQueue::Place(SchedulerAccount& account) {
+  account.ahead = account.vruntime.load(std::memory_order_relaxed) >
+                  floor.load(std::memory_order_relaxed);
+  account.key = Settle(account);
 }
 
 void TaskSchedulerQueue::List(std::shared_ptr<SchedulerAccount> account) {
   auto& listed_account = *account;
-  auto live = listed_account.vruntime.load(std::memory_order_relaxed);
-  while (live != Clamp(live) &&
-         !listed_account.vruntime.compare_exchange_weak(
-           live, Clamp(live), std::memory_order_relaxed)) {
-  }
-  listed_account.key = Clamp(live);
+  Place(listed_account);
   listed_account.inbox_self = std::move(account);
   Push(listed_account);
 }
@@ -319,6 +326,23 @@ void TaskSchedulerQueue::Attach(SchedulerAccount& account) {
   Rekey(account);
 }
 
+void TaskSchedulerQueue::MoveFloor(idx_t slots) {
+  const auto last = std::exchange(floor_moved, TimePoint::Tick());
+  const auto first = First();
+  if (!first || first->level != 0) {
+    return;
+  }
+  const auto share =
+    static_cast<double>(slots) / static_cast<double>(slots + levels[0]->size);
+  const auto elapsed = TimePoint::ElapsedNanos(last, floor_moved);
+  const auto lowest = floor.load(std::memory_order_relaxed);
+  auto next = lowest + static_cast<int64_t>(share * elapsed);
+  if (first->ahead) {
+    next = std::clamp(first->key, lowest, next);
+  }
+  floor.store(next, std::memory_order_relaxed);
+}
+
 void TaskSchedulerQueue::DrainInbox() {
   auto head = inbox.exchange(nullptr, std::memory_order_seq_cst);
   SchedulerAccount* reversed = nullptr;
@@ -344,9 +368,12 @@ void TaskSchedulerQueue::DrainRekeys() {
     head->rekey_next = nullptr;
     auto self = std::move(head->rekey_self);
     head->rekey_pending.store(false, std::memory_order_seq_cst);
-    if (head->level != DConstants::INVALID_INDEX &&
-        head->level != head->bound.load(std::memory_order_relaxed)) {
+    const auto bound = head->bound.load(std::memory_order_relaxed);
+    if (head->level != DConstants::INVALID_INDEX && head->level != bound) {
       Remove(*head);
+      if (bound <= 1) {
+        Place(*head);
+      }
       Push(*head);
     }
     head = next;
@@ -356,6 +383,10 @@ void TaskSchedulerQueue::DrainRekeys() {
 bool TaskSchedulerQueue::HasListed() const {
   return heap_size.load(std::memory_order_relaxed) != 0 ||
          inbox.load(std::memory_order_relaxed);
+}
+
+bool TaskSchedulerQueue::IsOutdated(idx_t workers) const {
+  return inbox.load(std::memory_order_relaxed) || (Top() & NO_TOP) < workers;
 }
 
 bool TaskSchedulerQueue::HasArrivals() const {
@@ -476,8 +507,8 @@ std::shared_ptr<SchedulerAccount> TaskSchedulerQueue::Select() {
       Push(account);
       continue;
     }
-    const bool alone = account.level == 0 && levels[0]->size == 1;
-    if (!alone && account.key > floor.load(std::memory_order_relaxed)) {
+    if (account.level != 0 &&
+        account.key > floor.load(std::memory_order_relaxed)) {
       floor.store(account.key, std::memory_order_relaxed);
     }
     Remove(account);
@@ -497,7 +528,8 @@ std::shared_ptr<SchedulerAccount> TaskSchedulerQueue::Select() {
   return selected;
 }
 
-void TaskSchedulerQueue::Refresh() {
+void TaskSchedulerQueue::Refresh(idx_t slots) {
+  MoveFloor(slots);
   DrainInbox();
   DrainRekeys();
   PublishTop();

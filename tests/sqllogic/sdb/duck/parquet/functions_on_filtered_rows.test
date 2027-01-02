@@ -1,0 +1,48 @@
+# A function never sees the rows of a Parquet file that a filter left out, also when a join repeats the rows that are left
+control substitution on
+
+statement ok
+CREATE TABLE pfr_many AS SELECT 0 AS k FROM range(60);
+
+statement ok
+CREATE TABLE pfr_t AS
+SELECT i AS id, name, encode(name) AS bytes, [name] AS names, {'n': name} AS record
+FROM (SELECT i, CASE WHEN i % 50 <> 17 THEN 'a file with a long name, number ' || i || '.pdf' END AS name FROM range(500) r(i));
+
+foreach limit,version 1,V1 1,V2 1000,V1
+
+statement ok
+COPY pfr_t TO '${__TEST_DIR__}/names.parquet' (FORMAT parquet, DICTIONARY_SIZE_LIMIT ${limit}, PARQUET_VERSION ${version});
+
+foreach condition suffix(name,'7.pdf') id%10=7 ((id%10=7)AND(encode(name)=bytes)) (contains(name,'7')AND(id<250)AND(bytes>='a'::BLOB)) (COALESCE(name,'')='')
+
+foreach call md5(p.name) sha256(p.name) upper(p.name) reverse(p.name) length(p.name) md5(p.bytes) md5(p.names[1]) md5(p.record.n) md5(to_json(p.name)::VARCHAR)
+
+query
+SELECT (SELECT (count(v), count(DISTINCT v), min(v), max(v)) FROM (SELECT ${call} AS v FROM read_parquet('${__TEST_DIR__}/names.parquet') p JOIN pfr_many m ON p.id // 1000 = m.k WHERE ${condition}))
+  = (SELECT (count(v) * 60, count(DISTINCT v), min(v), max(v)) FROM (SELECT ${call} AS v FROM pfr_t p WHERE ${condition})) AS same;
+----
+same
+t
+
+
+endloop
+
+query
+WITH kept AS MATERIALIZED (
+  SELECT p.id, p.name, p.bytes FROM read_parquet('${__TEST_DIR__}/names.parquet') p JOIN pfr_many m ON p.id // 1000 = m.k WHERE ${condition}
+)
+SELECT count(*) = (SELECT count(*) * 60 FROM pfr_t WHERE ${condition}) AS every_row,
+  bool_and(k.name IS NOT DISTINCT FROM t.name AND k.bytes IS NOT DISTINCT FROM t.bytes) AS right_values
+FROM kept k JOIN pfr_t t USING (id);
+----
+every_row	right_values
+t	t
+
+
+endloop
+
+endloop
+
+statement ok
+DROP TABLE pfr_many, pfr_t;

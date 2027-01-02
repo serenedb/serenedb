@@ -58,6 +58,7 @@
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/selection_cache.hpp"
 #include "iresearch/vector/size.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "parquet_types.h"
@@ -2436,7 +2437,12 @@ AsyncResult ParquetReader::ProcessFilters(ParquetReaderScanState& state,
   DecodeRemainingColumns(state, result, state.filter_count, define_ptr,
                          repeat_ptr);
   if (scan_count != state.filter_count) {
-    result.Slice(state.sel, state.filter_count);
+    SelCache cache;
+    for (idx_t i = 0; i < result.ColumnCount(); i++) {
+      state.GetColumnReader(MultiFileLocalIndex(i))
+        .KeepSelected(result.data[i], state.sel, state.filter_count, cache);
+    }
+    result.SetCardinalityUnsafe(state.filter_count);
   }
   return SourceResultType::HAVE_MORE_OUTPUT;
 }

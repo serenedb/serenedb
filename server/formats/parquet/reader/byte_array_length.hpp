@@ -54,6 +54,11 @@ class ByteArrayLengthColumnReader : public ColumnReader {
     const duckdb_parquet::Statistics& statistics,
     optional_ptr<const ColumnChunk> column) const;
 
+  void KeepSelected(Vector& result, const SelectionVector& sel, idx_t count,
+                    SelCache& cache) const override {
+    MoveSelected<int64_t>(result, sel, count, cache);
+  }
+
  protected:
   void Plain(ByteBuffer& plain_data, uint8_t* defines, idx_t num_values,
              idx_t result_offset, Vector& result) override {

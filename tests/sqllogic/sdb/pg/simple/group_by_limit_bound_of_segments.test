@@ -1,0 +1,76 @@
+# description: GROUP BY with a LIMIT and no order reads only rows up to a key that enough segments hold, and every group it returns is whole
+
+control substitution on
+
+statement ok
+SET threads = 16
+
+statement ok
+CREATE TABLE parts (k BIGINT, d DATE, f DOUBLE, t TEXT, s SMALLINT, i BIGINT) WITH (row_group_size = 2048, compaction_interval = 0)
+
+loop part 0 24
+
+statement ok
+INSERT INTO parts SELECT hash(i) % 1000000, DATE '2000-01-01' + (hash(i + 1) % 30000)::INT, (hash(i + 2) % 1000000) / 7, 'text ' || (hash(i + 3) % 100000), hash(i + 4) % 200, i FROM range(${part} * 10000, (${part} + 1) * 10000) r(i)
+
+endloop
+
+statement ok
+SET enable_profiling = 'json'
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/bound_of_segments.json'
+
+statement ok
+SET tracked_metrics = ['query.total_rows_scanned']
+
+query
+SELECT count(*) AS groups, sum(c) >= 10 AS are_counted FROM (SELECT k, t, count(*) AS c FROM parts GROUP BY k, t LIMIT 10) q
+----
+groups	are_counted
+10	t
+
+statement ok
+PRAGMA disable_profiling
+
+query
+SELECT query.total_rows_scanned < 2048 AS reads_few FROM read_json_auto('${__TEST_DIR__}/bound_of_segments.json')
+----
+reads_few
+t
+
+foreach state loaded with_nulls deleted updated
+
+onlyif state=with_nulls
+statement ok
+INSERT INTO parts SELECT CASE WHEN i % 3 = 0 THEN NULL ELSE i END, NULL, CASE WHEN i % 2 = 0 THEN NULL ELSE i END, 'text ' || i, NULL, i FROM range(1000000, 1005000) r(i)
+
+onlyif state=deleted
+statement ok
+DELETE FROM parts WHERE i < 150000 AND (k < 1000 OR d < DATE '2000-02-01' OR f < 1000 OR s < 3)
+
+onlyif state=updated
+statement ok
+UPDATE parts SET k = k + 500000, d = d + 100, f = f * 2, s = s + 1 WHERE i BETWEEN 100000 AND 200000 AND i % 3 = 0
+
+foreach key k d f t s i
+
+foreach limit 1 10 23 24 25 3000
+
+query
+SELECT count(*) = least(${limit}, (SELECT count(*) FROM (SELECT DISTINCT ${key} FROM parts) keys)) AS all_there, bool_and(q.c = w.c AND q.a = w.a) AS are_whole FROM (SELECT ${key} AS g, count(*) AS c, sum(i) AS a FROM parts GROUP BY ${key} LIMIT ${limit}) q JOIN (SELECT ${key} AS g, count(*) AS c, sum(i) AS a FROM parts GROUP BY ${key}) w ON q.g IS NOT DISTINCT FROM w.g
+----
+all_there	are_whole
+t	t
+
+query
+SELECT count(*) = ${limit} AS all_there, bool_and(q.c = w.c AND q.a = w.a) AS are_whole FROM (SELECT ${key} AS g, i % 1000 AS h, count(*) AS c, sum(i) AS a FROM parts GROUP BY g, h LIMIT ${limit}) q JOIN (SELECT ${key} AS g, i % 1000 AS h, count(*) AS c, sum(i) AS a FROM parts GROUP BY g, h) w ON q.g IS NOT DISTINCT FROM w.g AND q.h = w.h
+----
+all_there	are_whole
+t	t
+
+endloop
+
+endloop
+
+endloop

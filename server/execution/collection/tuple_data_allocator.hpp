@@ -27,8 +27,12 @@ class ContinuousIdSet;
 
 struct TupleDataBlock {
  public:
-  TupleDataBlock(std::shared_ptr<BlockHandle> handle_p, idx_t capacity_p)
-    : handle(std::move(handle_p)), capacity(capacity_p) {}
+  TupleDataBlock(std::shared_ptr<BlockHandle> handle_p, idx_t begin_p,
+                 idx_t capacity_p)
+    : handle(std::move(handle_p)),
+      capacity(capacity_p),
+      size(begin_p),
+      begin(begin_p) {}
 
   //! Disable copy constructors
   TupleDataBlock(const TupleDataBlock& other) = delete;
@@ -49,6 +53,8 @@ struct TupleDataBlock {
     return RemainingCapacity() / row_width;
   }
 
+  void DestroyUponUnpin();
+
  public:
   //! The underlying row block
   std::shared_ptr<BlockHandle> handle;
@@ -56,6 +62,8 @@ struct TupleDataBlock {
   idx_t capacity{0};
   //! Occupied size (in bytes)
   idx_t size{0};
+  idx_t begin{0};
+  bool is_shared{false};
 };
 
 class TupleDataAllocator {
@@ -157,7 +165,9 @@ class TupleDataAllocator {
   //! Create a row/heap block, store the handle so the block stays pinned
   void CreateBlock(arena_vector<TupleDataBlock>& blocks,
                    arena_vector<BufferHandle>& pinned_handles,
-                   buffer_handle_map_t& handles, idx_t size);
+                   buffer_handle_map_t& handles, idx_t needed,
+                   optional_ptr<TupleDataOpenBlock> open_block);
+  BufferHandle AllocateBlock(idx_t size);
   //! Pins the given row/heap block
   BufferHandle& PinBlock(TupleDataPinProperties properties,
                          std::span<TupleDataBlock> blocks,

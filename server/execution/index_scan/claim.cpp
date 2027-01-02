@@ -481,7 +481,14 @@ auto KeysOfRuns(ScanGlobalState& g) {
   };
 }
 
-constexpr uint32_t kThreadsToFindBound = 16;
+uint32_t Trial(const char* name, uint32_t otherwise) {
+  const char* value = std::getenv(name);
+  return value ? static_cast<uint32_t>(std::atoi(value)) : otherwise;
+}
+
+const uint32_t kThreadsToFindBound = Trial("SDB_FIRST", 16);
+const uint32_t kWindowsPerThread = Trial("SDB_WINDOWS", 2);
+const uint32_t kStep = Trial("SDB_STEP", 2);
 
 bool MayFindBoundFirst(const ScanGlobalState& g,
                        std::span<const duckdb::RowGroupOrderKey> keys) {
@@ -935,7 +942,6 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
 }
 
 void StartMoreThreads(ScanGlobalState& g, ScanLocalState& l) {
-  constexpr uint32_t kWindowsPerThread = 2;
   auto& held = g.held_threads;
   auto started = held.started.load(std::memory_order_relaxed);
   if (held.windows.fetch_add(1, std::memory_order_relaxed) <
@@ -943,7 +949,7 @@ void StartMoreThreads(ScanGlobalState& g, ScanLocalState& l) {
       !g.units.HasMoreThan(started, OrderPruned(g, l))) {
     return;
   }
-  const auto more = std::min(started, held.most - started);
+  const auto more = std::min(started * (kStep - 1), held.most - started);
   if (more != 0 && held.started.compare_exchange_strong(
                      started, started + more, std::memory_order_relaxed)) {
     held.start(more);

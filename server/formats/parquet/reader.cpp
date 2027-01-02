@@ -1183,14 +1183,9 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(
   // According to Parquet spec: nodes without 'type' set are inner nodes
   // (groups) For backwards compatibility with non-standard files, also check
   // the old condition
-  bool is_inner_node = !s_ele.__isset.type ||
-                       (s_ele.__isset.num_children && s_ele.num_children > 0);
-
-  if (is_inner_node && s_ele.__isset.type) {
-    // This case handles non-standard files where both type and num_children are
-    // set Prioritize num_children if set and > 0
-    is_inner_node = s_ele.__isset.num_children && s_ele.num_children > 0;
-  }
+  const bool is_inner_node =
+    !s_ele.__isset.type ||
+    (s_ele.__isset.num_children && s_ele.num_children > 0);
 
   if (is_inner_node) {  // inner node
     std::vector<ParquetColumnSchema> child_schemas;
@@ -1300,12 +1295,6 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(
     result.parent_schema_index = this_idx;
     return result;
   } else {  // leaf node
-    if (!s_ele.__isset.type) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-                      ERR_MSG("Node '", s_ele.name,
-                              "' has neither num_children nor type set - this "
-                              "violates the Parquet spec (corrupted file)"));
-    }
     auto result = ParseColumnSchema(s_ele, max_define, max_repeat, this_idx,
                                     next_file_idx++);
     if (s_ele.repetition_type == FieldRepetitionType::REPEATED) {
@@ -1592,14 +1581,6 @@ uint64_t ParquetReader::GetGroupCompressedSize(ParquetReaderScanState& state) {
     for (auto& column_chunk : group.columns) {
       calc_compressed_size += column_chunk.meta_data.total_compressed_size;
     }
-  }
-
-  if (total_compressed_size != 0 && calc_compressed_size != 0 &&
-      (idx_t)total_compressed_size != calc_compressed_size) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-                    ERR_MSG("Failed to read file \"", GetFileName(),
-                            "\": mismatch between calculated compressed size "
-                            "and reported compressed size"));
   }
 
   return total_compressed_size ? total_compressed_size : calc_compressed_size;

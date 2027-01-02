@@ -2124,7 +2124,6 @@ void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p) {
   Destroy();
   aggregate_allocator->Reset();
   stored_allocators.clear();
-  text_references.Clear();
 
   radix_bits = radix_bits_p;
   InitializePartitionedData();

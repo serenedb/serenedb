@@ -2260,7 +2260,6 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
     // free the arena
     ExportAbandonedData(context.client, gstate, lstate);
     ht.GetAggregateAllocator()->Destroy();
-    ht.DropTextReferences();
   }
 
   D_ASSERT(!gstate.finalized);

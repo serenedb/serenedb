@@ -35,8 +35,10 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "iresearch/io/files/file_system.hpp"
@@ -768,6 +770,63 @@ TEST(HttpfsTest, MovesObjectsWithAServerSideCopy) {
               Has(seen, "x-amz-copy-source: /bucket/dir/from.txt");
   }
   EXPECT_TRUE(copied);
+}
+
+TEST(HttpfsTest, StopsAbortingUploadsOnceAnAbortIsLeftUnanswered) {
+  std::atomic<bool> refuses = false;
+  std::mutex mutex;
+  std::set<std::string> aborted;
+  Server store{[&](const std::string& head, const std::string&) -> Reply {
+    if (head.starts_with("POST ")) {
+      return {
+        http::test::Ok("<InitiateMultipartUploadResult><UploadId>id"
+                       "</UploadId></InitiateMultipartUploadResult>")};
+    }
+    if (head.starts_with("PUT ")) {
+      return {"HTTP/1.1 200 OK\r\nETag: \"part\"\r\nContent-Length: 0\r\n\r\n"};
+    }
+    EXPECT_TRUE(head.starts_with("DELETE ")) << head;
+    {
+      std::lock_guard lock{mutex};
+      aborted.insert(head.substr(7, head.find('?') - 7));
+    }
+    if (refuses) {
+      return {"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"};
+    }
+    return {.close = true};
+  }};
+  auto connection = std::make_unique<duckdb::Connection>();
+  Execute(*connection,
+          absl::StrCat("CREATE SECRET httpfs_abort (TYPE s3, KEY_ID 'k', "
+                       "SECRET 's', REGION 'us-east-1', ENDPOINT '",
+                       absl::StripPrefix(store.Url(""), "http://"),
+                       "', URL_STYLE 'path', USE_SSL false)"));
+  auto& context = *connection->context;
+  const auto abort_uploads = [&] {
+    context.RunFunctionInTransaction([&] {
+      std::string data(6 << 20, 'x');
+      std::vector<std::unique_ptr<duckdb::FileHandle>> files;
+      for (const auto* path :
+           {"s3://bucket/a", "s3://bucket/b", "s3://bucket/c"}) {
+        files.push_back(duckdb::FileSystem::GetFileSystem(context).OpenFile(
+          path, duckdb::FileFlags::FILE_FLAGS_WRITE |
+                  duckdb::FileFlags::FILE_FLAGS_FILE_CREATE_NEW));
+        files.back()->Write(data.data(), data.size());
+      }
+      for (auto& file : files) {
+        EXPECT_THROW(file->AbortWrite(), std::exception);
+      }
+    });
+    std::lock_guard lock{mutex};
+    return std::exchange(aborted, {});
+  };
+  EXPECT_EQ(abort_uploads(), (std::set<std::string>{"/bucket/a"}));
+  refuses = true;
+  EXPECT_EQ(abort_uploads(), std::set<std::string>{});
+  Execute(*connection, "SELECT 1");
+  EXPECT_EQ(abort_uploads(),
+            (std::set<std::string>{"/bucket/a", "/bucket/b", "/bucket/c"}));
+  Execute(*connection, "DROP SECRET httpfs_abort");
 }
 
 TEST(HttpfsTest, ReadsRangesOfAnAzureBlobAtOnce) {

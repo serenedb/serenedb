@@ -22,6 +22,7 @@
 #include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -83,6 +84,7 @@ SelectionVector WithNestedValues(const UnifiedVariantVectorData& variant,
       continue;
     }
     out_values[i].offset = size + source_size + copies.size();
+    irs::containers::ReserveMore(copies, entry.length);
     copies.push_back(root);
     for (idx_t j = 1; j < entry.length; j++) {
       copies.push_back(entry.offset + j);
@@ -240,24 +242,26 @@ void ExtractTyped(const Vector& variants, Path path, idx_t count,
   }
 
   const VariantIterator rows(unshredded, *node);
+  std::vector<VariantNode> found;
+  found.reserve(count);
   SelectionVector roots(count);
   ValidityMask validity(count);
+  bool has_plain = false;
   bool has_typed = false;
-  idx_t found = 0;
   for (idx_t i = 0; i < count; i++) {
-    const auto value = FollowPath(rows.Root(i), path);
+    const auto& value = found.emplace_back(FollowPath(rows.Root(i), path));
     if (!IsValue(value)) {
       validity.SetInvalid(i);
       continue;
     }
-    found++;
     if (const auto* plain = value.GetUnshredded()) {
+      has_plain = true;
       roots.set_index(i, plain->ValueIndex());
     } else {
       has_typed = true;
     }
   }
-  if (found == 0) {
+  if (!has_plain && !has_typed) {
     ConstantVector::SetNull(result, count_t(count));
     return;
   }
@@ -269,18 +273,17 @@ void ExtractTyped(const Vector& variants, Path path, idx_t count,
   }
   struct Source {
     bool Emit(idx_t row, VariantBuilder& builder) {
-      const auto value = FollowPath(rows.Root(row), path);
-      if (!IsValue(value)) {
+      if (!validity.RowIsValid(row)) {
         return true;
       }
-      emitter.Emit(value, builder);
+      emitter.Emit(found[row], builder);
       return false;
     }
 
-    const VariantIterator& rows;
-    const Path path;
+    const std::vector<VariantNode>& found;
+    const ValidityMask& validity;
     VariantEmitter<VariantNode> emitter;
-  } source{rows, path};
+  } source{found, validity};
   BuildVariant(source, count, result);
 }
 

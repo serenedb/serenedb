@@ -15,7 +15,7 @@ skipif duckdb
 statement error
 SELECT '010'::GEOMETRY;
 ----
-db error: ERROR: Failed to parse geometry: Hexadecimal WKB needs an even number of digits
+db error: ERROR: Invalid WKB: Hexadecimal WKB needs an even number of digits
 
 
 onlyif duckdb
@@ -29,7 +29,7 @@ skipif duckdb
 statement error
 SELECT '01010000zz'::GEOMETRY;
 ----
-db error: ERROR: Failed to parse geometry: 'zz' are no hexadecimal digits of WKB at offset 8
+db error: ERROR: Invalid WKB: 'zz' are no hexadecimal digits at offset 8
 
 
 onlyif duckdb
@@ -43,7 +43,7 @@ skipif duckdb
 statement error
 SELECT '0163000000'::GEOMETRY;
 ----
-db error: ERROR: Failed to parse geometry: WKB type 'UNKNOWN' is not supported! (type id: 99, SRID: 0)
+db error: ERROR: Invalid WKB: Type 'UNKNOWN' is not supported (type id: 99, SRID: 0)
 
 
 onlyif duckdb

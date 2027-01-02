@@ -162,7 +162,7 @@ COPY (SELECT '\x0101000000000000000000f03f'::bytea AS g) TO '${__TEST_DIR__}/gpd
 statement error
 SELECT ST_AsText(g) FROM '${__TEST_DIR__}/gpd_cut.parquet';
 ----
-db error: ERROR: Could not convert BLOB to GEOMETRY: Skipping beyond end of binary data at position 5
+db error: ERROR: Invalid WKB: Unexpected end at position 5 of 13
 
 
 statement ok
@@ -172,7 +172,7 @@ COPY (SELECT 'no shape' AS g) TO '${__TEST_DIR__}/gpd_text.parquet' (FORMAT parq
 statement error
 SELECT ST_AsText(g) FROM '${__TEST_DIR__}/gpd_text.parquet';
 ----
-db error: ERROR: Could not convert BLOB to GEOMETRY: Unsupported byte order 110 in WKB
+db error: ERROR: Invalid WKB: Unsupported byte order 110
 
 
 # Edges of a kind nobody knows.

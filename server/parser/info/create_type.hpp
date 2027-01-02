@@ -49,6 +49,4 @@ struct CreateTypeInfo final
   std::optional<ParsedDomain> domain;
 };
 
-LogicalType EnumOf(std::span<const std::string_view> labels);
-
 }  // namespace duckdb

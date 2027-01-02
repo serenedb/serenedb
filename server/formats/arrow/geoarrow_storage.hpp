@@ -20,22 +20,28 @@
 
 #pragma once
 
-#include <string>
-#include <string_view>
+#include <cstdint>
 
-#include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/geo/geojson_reader.hpp"
-#include "iresearch/utils/json/document.hpp"
+#include "iresearch/types/geometry_type.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
 
-bool ReadGeoJSON(irs::geo::GeoJsonReader& reader, const JSONNode& value,
-                 Vector& target, string_t& result, std::string& error);
-bool ReadFirstGeoJSON(irs::geo::GeoJsonReader& reader, std::string_view text,
-                      Vector& target, string_t& result);
-bool ReadGeoJSON(irs::geo::GeoJsonReader& reader, JSONTreeParser& parser,
-                 const string_t& text, Vector& target, string_t& result,
-                 std::string& error);
+struct GeoArrowStorage {
+  enum class Kind : uint8_t {
+    Binary,
+    Text,
+    Shapes,
+    Union,
+    Collections,
+  };
+
+  void ToShapes(Vector& storage, idx_t count, Vector& result) const;
+
+  LogicalType type;
+  GeometryShape shape{};
+  Kind kind = Kind::Binary;
+};
 
 }  // namespace duckdb

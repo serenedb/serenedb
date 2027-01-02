@@ -76,15 +76,6 @@ enum class Column : uint8_t {
   RowNumber,
 };
 
-LogicalType EnumOf(std::span<const std::string_view> names) {
-  Vector values{LogicalType::VARCHAR, names.size()};
-  auto* texts = FlatVector::GetDataMutable<string_t>(values);
-  for (idx_t at = 0; at != names.size(); ++at) {
-    texts[at] = StringVector::AddString(values, names[at]);
-  }
-  return LogicalType::ENUM(values, names.size());
-}
-
 struct OsmData final : TableFunctionData {
   std::shared_ptr<const File> file;
 };
@@ -96,14 +87,14 @@ std::unique_ptr<FunctionData> BindOsm(ClientContext& context,
   constexpr std::string_view kKinds[] = {"node", "way", "relation",
                                          "changeset"};
   const std::pair<const char*, LogicalType> columns[] = {
-    {"kind", EnumOf(kKinds)},
+    {"kind", LogicalType::ENUM(kKinds)},
     {"id", LogicalType::BIGINT},
     {"tags", LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR)},
     {"refs", LogicalType::LIST(LogicalType::BIGINT)},
     {"lat", LogicalType::DOUBLE},
     {"lon", LogicalType::DOUBLE},
     {"ref_roles", LogicalType::LIST(LogicalType::VARCHAR)},
-    {"ref_types", LogicalType::LIST(EnumOf(std::span{kKinds}.first(3)))},
+    {"ref_types", LogicalType::LIST(LogicalType::ENUM(std::span{kKinds}.first(3)))},
     {"version", LogicalType::INTEGER},
     {"changeset", LogicalType::BIGINT},
     {"timestamp", LogicalType::TIMESTAMP_TZ},

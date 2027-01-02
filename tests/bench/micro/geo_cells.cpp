@@ -50,9 +50,10 @@ constexpr std::string_view kParts =
 class Shape {
  public:
   explicit Shape(std::string_view wkt) {
-    std::string error;
-    duckdb::Geometry::TryFromString(duckdb::string_t::Unsafe(wkt), _blob, _heap,
-                                    error);
+    duckdb::ShapeError error;
+    _blob =
+      duckdb::Geometry::FromText(duckdb::string_t::Unsafe(wkt), _heap, error)
+        ->shape;
   }
 
   GeometryRow Row() const { return GeometryRow{_blob}; }

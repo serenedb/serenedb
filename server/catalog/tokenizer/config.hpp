@@ -68,17 +68,14 @@ struct TokenizerTemplates {
   using Definition = std::variant<typename Templates::Options...>;
 };
 
-template<utils::detail::FixedString Name>
-struct RemovedTokenizer;
-
-template<utils::detail::FixedString Name>
+template<typename Tokenizer>
 struct RemovedOptions {
-  using Owner = RemovedTokenizer<Name>;
+  using Owner = Tokenizer;
 };
 
 template<utils::detail::FixedString Name>
 struct RemovedTokenizer {
-  using Options = RemovedOptions<Name>;
+  using Options = RemovedOptions<RemovedTokenizer>;
 
   static constexpr TokenTraits kTraits{};
   static constexpr std::string_view type_name() noexcept { return Name; }
@@ -87,12 +84,12 @@ struct RemovedTokenizer {
   }
 };
 
-template<typename Context, utils::detail::FixedString Name>
-[[noreturn]] void SerdeRead(Context, RemovedOptions<Name>&) {
+template<typename Context, typename Tokenizer>
+[[noreturn]] void SerdeRead(Context, RemovedOptions<Tokenizer>&) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
     ERR_MSG("an index over shapes was made by an older release, with ",
-            std::string_view{Name}),
+            Tokenizer::type_name()),
     ERR_HINT("Drop the index with that release, and create it again with this "
              "one."));
 }

@@ -62,7 +62,7 @@ skipif duckdb
 statement error
 SELECT ST_PointFromWKB(ST_AsWKB(ST_Point(1, 2)) || ST_AsWKB(ST_Point(9, 9)));
 ----
-db error: ERROR: Unexpected trailing data at position 21
+db error: ERROR: Invalid WKB: Unexpected trailing data at position 21
 
 
 onlyif duckdb
@@ -74,7 +74,7 @@ skipif duckdb
 statement error
 SELECT ST_LineStringFromWKB(ST_AsWKB(ST_GeomFromText('LINESTRING(0 0, 1 1)')) || ST_AsWKB(ST_Point(9, 9)));
 ----
-db error: ERROR: Unexpected trailing data at position 41
+db error: ERROR: Invalid WKB: Unexpected trailing data at position 41
 
 
 onlyif duckdb
@@ -86,4 +86,4 @@ skipif duckdb
 statement error
 SELECT ST_PolygonFromWKB(ST_AsWKB(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 0))')) || ST_AsWKB(ST_Point(9, 9)));
 ----
-db error: ERROR: Unexpected trailing data at position 77
+db error: ERROR: Invalid WKB: Unexpected trailing data at position 77

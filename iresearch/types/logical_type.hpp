@@ -660,6 +660,7 @@ struct LogicalType {
   static LogicalType UNION(child_list_t<LogicalType> members);      // NOLINT
   static LogicalType ARRAY(LogicalType child, optional_idx index);  // NOLINT
   static LogicalType ENUM(const Vector& ordered_data, idx_t size);  // NOLINT
+  static LogicalType ENUM(std::span<const std::string_view> labels);
   static LogicalType GEOMETRY() { return LogicalType(LogicalTypeId::GEOMETRY); }
   static LogicalType GEOMETRY(std::string_view crs);
   static LogicalType GEOMETRY(const CoordinateReferenceSystem& crs);
@@ -813,6 +814,7 @@ struct GeoType {
   static std::string FlawOfSrid(int64_t srid);
   static LogicalType WithSrid(const LogicalType& type, int64_t srid);
   static bool NamesCRS(const LogicalType& type);
+  static bool FixesSrid(const LogicalType& type);
   static const CoordinateReferenceSystem* GetCRS(const LogicalType& type);
   static uint32_t GetSrid(const LogicalType& type);
 

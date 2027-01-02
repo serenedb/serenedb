@@ -73,7 +73,7 @@ BoundCastInfo DefaultCasts::BlobCastSwitch(BindCastInput& input,
       return BoundCastInfo(&VectorCastHelpers::StringCast<string_t, BlobToBit>);
     case LogicalTypeId::GEOMETRY:
     case LogicalTypeId::GEOGRAPHY:
-      return BlobToGeoCast(input, source, target);
+      return BlobToGeoCast();
     default:
       return DefaultCasts::TryVectorNullCast;
   }

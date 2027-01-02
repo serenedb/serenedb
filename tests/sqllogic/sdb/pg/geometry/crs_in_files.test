@@ -96,7 +96,7 @@ COPY (SELECT '\x010100000000000000'::bytea AS cut) TO '${__TEST_DIR__}/cif_cut.a
 statement error
 SELECT cut FROM read_arrow('${__TEST_DIR__}/cif_cut.arrows');
 ----
-db error: ERROR: Skipping beyond end of binary data at position 5
+db error: ERROR: Invalid WKB: Unexpected end at position 5 of 9
 
 
 

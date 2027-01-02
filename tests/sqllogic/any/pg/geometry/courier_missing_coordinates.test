@@ -16,7 +16,7 @@ onlyif serenedb
 statement error
 INSERT INTO waypoints VALUES ('Pudge', ST_GeomFromWKB(decode('0101000020E610', 'hex')));
 ----
-db error: ERROR: Unexpected end of binary data at position 5
+db error: ERROR: Invalid WKB: Unexpected end at position 5 of 7
 
 
 onlyif postgres
@@ -30,7 +30,7 @@ onlyif serenedb
 statement error
 INSERT INTO waypoints VALUES ('Riki', ST_GeomFromWKB(decode('01070000000100000001030000000100', 'hex')));
 ----
-db error: ERROR: Unexpected end of binary data at position 14
+db error: ERROR: Invalid WKB: Unexpected end at position 14 of 16
 
 
 statement count 1

@@ -87,7 +87,7 @@ PEGTransformerFactory::TransformEnumStringLiteralList(
   if (literals) {
     labels.assign(literals->begin(), literals->end());
   }
-  return TypeOf(EnumOf(labels));
+  return TypeOf(LogicalType::ENUM(labels));
 }
 
 std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateDomainStmt(

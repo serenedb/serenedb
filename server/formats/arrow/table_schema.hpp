@@ -20,7 +20,7 @@
 #include "iresearch/vector/validity_mask.hpp"
 #include "server/formats/arrow/arrow.hpp"
 #include "server/formats/arrow/format.hpp"
-#include "server/formats/arrow/geoarrow.hpp"
+#include "server/formats/arrow/geoarrow_storage.hpp"
 #include "server/formats/arrow/storage.hpp"
 #include "server/formats/arrow/type_info.hpp"
 

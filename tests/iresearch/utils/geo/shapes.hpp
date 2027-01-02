@@ -63,10 +63,11 @@ class Shapes {
     auto* rows = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(_vector);
     auto& heap = duckdb::StringVector::GetStringHeap(_vector);
     for (size_t row = 0; row != texts.size(); ++row) {
-      std::string error;
-      EXPECT_TRUE(duckdb::Geometry::TryFromString(
-        duckdb::string_t::Unsafe(texts[row]), rows[row], heap, error))
-        << texts[row] << ": " << error;
+      duckdb::ShapeError error;
+      const auto parsed = duckdb::Geometry::FromText(
+        duckdb::string_t::Unsafe(texts[row]), heap, error);
+      EXPECT_TRUE(parsed) << texts[row] << ": " << error.message;
+      rows[row] = parsed->shape;
     }
     duckdb::FlatVector::SetSize(_vector, texts.size());
     _rows.emplace(_vector);

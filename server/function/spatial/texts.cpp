@@ -42,6 +42,7 @@
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/degrees.hpp"
 #include "server/function/spatial/functions.hpp"
+#include "server/function/spatial/shape_from.hpp"
 #include "server/function/spatial/types.hpp"
 
 namespace duckdb {
@@ -72,34 +73,6 @@ void AsText(DataChunk& args, ExpressionState&, Vector& result) {
       text.Write(prefix);
       row.Read(irs::geo::WktSink{text, Form, decimals});
       return text.Finish(heap);
-    });
-}
-
-template<GeometryType Wanted>
-void FromText(DataChunk& args, ExpressionState&, Vector& result) {
-  auto& heap = StringVector::GetStringHeap(result);
-  Evaluate<string_t, string_t>(
-    ArgumentsOf(args), args.size(), result,
-    [&](const string_t& text) -> std::optional<string_t> {
-      string_t geometry;
-      Geometry::FromString(text, geometry, heap, /*strict=*/true,
-                           QueryLocation());
-      if (Wanted != INVALID && Geometry::GetType(geometry).first != Wanted) {
-        return std::nullopt;
-      }
-      return geometry;
-    });
-}
-
-void GeographyFromText(DataChunk& args, ExpressionState&, Vector& result) {
-  auto& heap = StringVector::GetStringHeap(result);
-  Evaluate<string_t, string_t>(
-    ArgumentsOf(args), args.size(), result, [&](const string_t& text) {
-      RequireLonLat(text);
-      string_t geometry;
-      Geometry::FromString(text, geometry, heap, /*strict=*/true,
-                           QueryLocation());
-      return irs::geo::OntoGlobe(geometry, heap);
     });
 }
 
@@ -487,10 +460,10 @@ template<GeometryType Wanted>
 ScalarFunctionSet ShapeOfText() {
   const auto geometry = LogicalType::GEOMETRY();
   return Overloads({
-    MakeGeoFunction(kNoAxes, {Text("text")}, geometry, FromText<Wanted>,
+    MakeGeoFunction(kNoAxes, {Text("text")}, geometry, ShapeFrom<&ShapeInput::FromText, Wanted>,
                     {.bind = BindSridOfInput}),
     MakeGeoFunction(kNoAxes, {Text("text"), Integer("srid")}, geometry,
-                    FromText<Wanted>, {.bind = BindSrid}),
+                    ShapeFrom<&ShapeInput::FromText, Wanted>, {.bind = BindSrid}),
   });
 }
 
@@ -526,12 +499,12 @@ ScalarFunctionSet StGeomfromtextFun::GetFunctions() {
 
 ScalarFunction StGeomfromewktFun::GetFunction() {
   return MakeGeoFunction(kNoAxes, {Text("text")}, LogicalType::GEOMETRY(),
-                         FromText<INVALID>, {.bind = BindSridOfInput});
+                         ShapeFrom<&ShapeInput::FromText>, {.bind = BindSridOfInput});
 }
 
 ScalarFunction StGeogfromtextFun::GetFunction() {
   return MakeGeoFunction(kNoAxes, {Text("text")}, LogicalType::GEOGRAPHY(),
-                         GeographyFromText, {.bind = BindSridOfInput});
+                         ShapeFrom<&ShapeInput::FromText>, {.bind = BindSridOfInput});
 }
 
 ScalarFunctionSet StPointfromtextFun::GetFunctions() {

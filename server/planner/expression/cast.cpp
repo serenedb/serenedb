@@ -118,7 +118,9 @@ static std::unique_ptr<Expression> AddCastToTypeInternal(
                                    bind_source, binder);
 }
 
-static void AddSrids(ClientContext& context, const Value& shapes,
+namespace {
+
+void AddSrids(ClientContext& context, const Value& shapes,
                      const LogicalType& type, SridOfShapes& srid) {
   if (shapes.IsNull()) {
     return;
@@ -142,14 +144,16 @@ static void AddSrids(ClientContext& context, const Value& shapes,
     }
     return;
   }
-  srid.Add(irs::geo::SridOf(StringValue::Get(shapes)).value_or(0));
+  srid.Add(Geometry::SridOf(StringValue::Get(shapes)).value_or(0));
 }
+
+}  // namespace
 
 LogicalType BoundCastExpression::WithSourceSrid(ClientContext& context,
                                                 const Expression& child,
                                                 const LogicalType& type) {
   const auto& shape = InnermostType(type);
-  if (!GeoType::IsGeo(shape) || GeoType::NamesCRS(shape)) {
+  if (!GeoType::IsGeo(shape) || GeoType::FixesSrid(shape)) {
     return type;
   }
   const auto& source = InnermostType(child.GetReturnType());

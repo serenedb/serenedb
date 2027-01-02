@@ -524,8 +524,8 @@ TEST(TokenizerOptions, AnOldIndexOverShapesIsRefused) {
       EXPECT_TRUE(absl::StrContains(e.what(), kind)) << e.what();
     }
   };
-  expect_refused(Cfg{RemovedOptions<"encode_geopoint">{}}, "encode_geopoint");
-  expect_refused(Cfg{RemovedOptions<"encode_geojson">{}}, "encode_geojson");
+  expect_refused(Cfg{RemovedTokenizer<"encode_geopoint">::Options{}}, "encode_geopoint");
+  expect_refused(Cfg{RemovedTokenizer<"encode_geojson">::Options{}}, "encode_geojson");
 }
 
 TEST(TokenizerOptions, AWildcardCutsByteGramsForBytes) {

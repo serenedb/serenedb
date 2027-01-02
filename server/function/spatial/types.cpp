@@ -87,17 +87,6 @@ void PropagateTypes(BoundSimpleFunction& function,
 
 }  // namespace
 
-LogicalType GeoTypes::ENUM(sdb::catalog::Oid oid, std::string_view name,
-                           std::span<const std::string_view> members) {
-  Vector labels(LogicalType::VARCHAR, members.size());
-  auto* data = FlatVector::GetDataMutable<string_t>(labels);
-  for (idx_t i = 0; i < members.size(); i++) {
-    data[i] = StringVector::AddString(labels, members[i]);
-  }
-  return LogicalType::Builtin(LogicalType::ENUM(labels, members.size()), oid,
-                              std::string(name));
-}
-
 std::unique_ptr<FunctionData> GeoTypes::PropagateCRS(
   BindScalarFunctionInput& input) {
   PropagateTypes(input.GetBoundFunction(), input.GetArguments());

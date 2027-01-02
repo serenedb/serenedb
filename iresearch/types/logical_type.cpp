@@ -1817,6 +1817,15 @@ LogicalType LogicalType::ENUM(const Vector& ordered_data, idx_t size) {
   return EnumTypeInfo::CreateType(ordered_data, size);
 }
 
+LogicalType LogicalType::ENUM(std::span<const std::string_view> labels) {
+  Vector values{LogicalType::VARCHAR, labels.size()};
+  auto writer = FlatVector::Writer<string_t>(values, labels.size());
+  for (const auto label : labels) {
+    writer.WriteValue(string_t{label});
+  }
+  return ENUM(values, labels.size());
+}
+
 const std::string EnumType::GetValue(const Value& val) {
   auto& info = val.type().GetTypeInfo();
   auto& values_insert_order =
@@ -2079,6 +2088,11 @@ bool GeoType::NamesCRS(const LogicalType& type) {
   return info.type == LogicalTypeInfoType::GEO_TYPE_INFO &&
          downCast<GeoTypeInfo>(info).crs.GetType() !=
            CoordinateReferenceSystemType::INVALID;
+}
+
+bool GeoType::FixesSrid(const LogicalType& type) {
+  return NamesCRS(type) ||
+         (type.id() == LogicalTypeId::GEOGRAPHY && GetShape(type));
 }
 
 const CoordinateReferenceSystem* GeoType::GetCRS(const LogicalType& type) {

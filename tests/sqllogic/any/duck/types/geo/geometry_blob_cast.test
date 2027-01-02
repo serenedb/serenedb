@@ -84,15 +84,24 @@ select hex('POINT(1 2)'::GEOMETRY('OGC:CRS84')::BLOB);
 0101000020E6100000000000000000F03F0000000000000040
 
 # Invalid WKB
-statement error Could not convert BLOB to GEOMETRY
+statement error
 select from_hex('0102')::BLOB::GEOMETRY;
+----
+db error: ERROR: Invalid WKB: Unexpected end at position 1 of 2
 
-statement error Could not convert BLOB to GEOMETRY: Unexpected trailing data at position 21
+
+statement error
 select (ST_AsWKB('POINT(1 2)'::GEOMETRY) || ST_AsWKB('POINT(9 9)'::GEOMETRY))::GEOMETRY;
+----
+db error: ERROR: Invalid WKB: Unexpected trailing data at position 21
+
 
 # Unsupported geometry type
-statement error Could not convert BLOB to GEOMETRY
+statement error
 select from_hex('0108000000')::BLOB::GEOMETRY;
+----
+db error: ERROR: Invalid WKB: Type 'CIRCULARSTRING' is not supported (type id: 8, SRID: 0)
+
 
 query
 select TRY_CAST(from_hex('0102')::BLOB AS GEOMETRY);

@@ -482,7 +482,7 @@ BoundCastInfo DefaultCasts::StringCastSwitch(BindCastInput& input,
         &VectorCastHelpers::TryCastStringLoop<string_t, hugeint_t, TextToUUID>);
     case LogicalTypeId::GEOMETRY:
     case LogicalTypeId::GEOGRAPHY:
-      return StringToGeoCast(target);
+      return StringToGeoCast();
     case LogicalTypeId::SQLNULL:
       return &DefaultCasts::TryVectorNullCast;
     case LogicalTypeId::VARCHAR:

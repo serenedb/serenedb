@@ -1,0 +1,134 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# An SRID is a whole number before the shape, and belongs to the whole of it.
+query
+SELECT ST_AsEWKT('SRID=4326;POINT(1 2)'::GEOMETRY) AS text,
+       ST_AsEWKT(' srid=04326;point(1 2)'::GEOMETRY) AS loosely,
+       ST_AsEWKT('SRID=-5;POINT(1 2)'::GEOMETRY) AS below_0,
+       ST_AsEWKT('SRID=999999;POINT(1 2)'::GEOMETRY) AS largest,
+       ST_AsEWKT('0101000020E6100000000000000000F03F0000000000000040'::GEOMETRY) AS digits,
+       ST_AsEWKT('0101000020FFFFFFFF000000000000F03F0000000000000040'::GEOMETRY) AS digits_below_0,
+       ST_AsEWKT('SRID=3857;0101000020E6100000000000000000F03F0000000000000040'::GEOMETRY) AS before_digits;
+----
+text	loosely	below_0	largest	digits	digits_below_0	before_digits
+SRID=4326;POINT(1 2)	SRID=4326;POINT(1 2)	POINT(1 2)	SRID=999999;POINT(1 2)	SRID=4326;POINT(1 2)	POINT(1 2)	SRID=3857;POINT(1 2)
+
+
+statement error
+SELECT 'SRID=4326.5;POINT(1 2)'::GEOMETRY;
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT 'SRID=1e3;POINT(1 2)'::GEOMETRY;
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT 'SRID=;POINT(1 2)'::GEOMETRY;
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT 'SRID=4326;SRID=3857;POINT(1 2)'::GEOMETRY;
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT 'SRID=4326;GEOMETRYCOLLECTION(SRID=3857;POINT(1 2))'::GEOMETRY;
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT 'SRID=4326;'::GEOMETRY;
+----
+db error: ERROR: <slt:ignore>
+
+
+# PostGIS takes another number for an SRID that is too large.
+onlyif postgres
+query
+SELECT ST_SRID('SRID=1000000;POINT(1 2)'::GEOMETRY) AS srid;
+----
+srid
+999001
+
+
+skipif postgres
+statement error
+SELECT ST_SRID('SRID=1000000;POINT(1 2)'::GEOMETRY) AS srid;
+----
+db error: ERROR: Failed to parse geometry: SRID 1000000 is above the largest one, 999999 at offset 5
+
+
+skipif postgres
+statement error
+SELECT '0101000020404B4C00000000000000F03F0000000000000040'::GEOMETRY;
+----
+db error: ERROR: Invalid WKB: SRID 5000000 is above the largest one, 999999
+
+
+# A GEOGRAPHY with a shape in its type has the SRID 4326 when it names none.
+query
+SELECT ST_AsEWKT('SRID=4269;POINT(1 2)'::GEOGRAPHY) AS any_srid, ST_AsEWKT('SRID=4269;POINT(1 2)'::GEOGRAPHY(Point, 4269)) AS same_srid;
+----
+any_srid	same_srid
+SRID=4269;POINT(1 2)	SRID=4269;POINT(1 2)
+
+
+statement error Geometry SRID \(4269\) does not match column SRID \(4326\)
+SELECT 'SRID=4269;POINT(1 2)'::GEOGRAPHY(Point);
+
+
+statement error Geometry SRID \(4269\) does not match column SRID \(4326\)
+SELECT 'SRID=4269;POINT(1 2)'::GEOGRAPHY(Point, 4326);
+
+
+statement error Geometry SRID \(4269\) does not match column SRID \(4326\)
+SELECT 'SRID=4269;POINT(1 2)'::GEOGRAPHY(Geometry, 4326);
+
+
+statement error Only lon/lat coordinate systems are supported in geography
+SELECT 'SRID=3857;POINT(1 2)'::GEOGRAPHY;
+
+
+# A column that limits its shapes checks the SRID of every row.
+statement ok
+CREATE TABLE texts AS SELECT id, t FROM (VALUES (1, 'SRID=4326;POINT(1 2)'), (2, 'POINT(3 4)'), (3, '0101000020E6100000000000000000F03F0000000000000040'), (4, '{"type":"Point","coordinates":[5,6],"crs":{"type":"name","properties":{"name":"EPSG:4326"}}}')) v(id, t);
+
+query
+SELECT id, ST_AsEWKT(t::GEOMETRY(Point, 4326)) AS shape FROM texts ORDER BY id;
+----
+id	shape
+1	SRID=4326;POINT(1 2)
+2	SRID=4326;POINT(3 4)
+3	SRID=4326;POINT(1 2)
+4	SRID=4326;POINT(5 6)
+
+
+statement error Geometry SRID \(3857\) does not match column SRID \(4326\)
+SELECT ('SRID=3857;' || 'POINT(' || id || ' 2)')::GEOMETRY(Point, 4326) FROM texts;
+
+
+statement error Geometry SRID \(3857\) does not match column SRID \(4326\)
+SELECT replace(t, '4326', '3857')::GEOMETRY(Point, 4326) FROM texts WHERE id = 4;
+
+
+statement error Geometry SRID \(4326\) does not match column SRID \(3857\)
+SELECT t::GEOMETRY(Point, 3857) FROM texts WHERE id = 3;
+
+
+statement error Geometry type \(Point\) does not match column type \(LineString\)
+SELECT t::GEOMETRY(LineString, 4326) FROM texts;
+
+
+statement ok
+DROP TABLE texts;

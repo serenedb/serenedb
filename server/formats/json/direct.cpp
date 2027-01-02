@@ -26,8 +26,6 @@
 #include <cmath>
 #include <span>
 
-#include "iresearch/types/cast/geo.hpp"
-#include "iresearch/types/geometry.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
@@ -38,7 +36,6 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/json/ranges.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -466,6 +463,9 @@ void JsonDirectDecoder::Bind(idx_t id, Vector& vector, idx_t capacity) {
       } else {
         state.strings->Initialize(VectorDataInitialization::UNINITIALIZED,
                                   capacity);
+      }
+      if (node.kind == JsonDirectKind::GEOMETRY && !state.shapes) {
+        state.shapes = std::make_unique<ShapeInput>(vector.GetType());
       }
       if (node.kind == JsonDirectKind::NAMED) {
         state.storage =
@@ -1252,29 +1252,24 @@ bool JsonDirectDecoder::GeometryValue(idx_t id, ondemand::value& value,
     }
     case JsonShape::OBJECT: {
       const auto* const text = value.raw_json_token().data();
-      auto& result = reinterpret_cast<string_t*>(state.data)[row];
-      if (ReadFirstGeoJSON(geojson, {text, document_end}, *state.target,
-                           result)) {
-        state.any_object = true;
-        state.validity->SetValid(row);
-        return true;
-      }
-      auto root = parser.ParseValue(value, text, document_end);
-      if (!root) {
-        return false;
+      auto& heap = StringVector::GetStringHeap(*state.target);
+      auto parsed =
+        state.shapes->FromPlainGeoJson({text, document_end}, heap);
+      if (!parsed) {
+        const auto* root = parser.ParseValue(value, text, document_end);
+        if (!root) {
+          return false;
+        }
+        parsed = state.shapes->FromGeoJson(*root, heap);
       }
       state.any_object = true;
-      std::string message;
-      if (ReadGeoJSON(geojson, *root, *state.target, result, message)) {
-        state.validity->SetValid(row);
-        return true;
+      if (!parsed) {
+        state.validity->SetInvalid(row);
+        return options.strict_cast ? Fail(state.shapes->GetError()) : true;
       }
-      if (message.empty()) {
-        message = CastStringExceptionText(JSONCommon::ValToString(*root, 50),
-                                          "GEOMETRY");
-      }
-      state.validity->SetInvalid(row);
-      return options.strict_cast ? Fail(std::move(message)) : true;
+      reinterpret_cast<string_t*>(state.data)[row] = *parsed;
+      state.validity->SetValid(row);
+      return true;
     }
     default:
       state.validity->SetInvalid(row);
@@ -1906,32 +1901,19 @@ bool JsonDirectDecoder::FinishGeometry(idx_t id, idx_t count) {
   auto& string_validity = FlatVector::Validity(*state.strings);
   auto results = reinterpret_cast<string_t*>(state.data);
   auto& heap = StringVector::GetStringHeap(*state.target);
-  const auto& type = state.target->GetType();
-  const bool geography = type.id() == LogicalTypeId::GEOGRAPHY;
-  const bool limited = LimitsShapes(type);
-  std::string error;
   bool success = true;
-  const auto fits = [&](idx_t row) {
-    auto mismatch = MismatchOf(
-      type, irs::geo::SridOf(strings[row].AsView()).value_or(0), results[row]);
-    if (mismatch) {
-      error = std::move(*mismatch);
-    }
-    return !mismatch;
-  };
   for (idx_t i = 0; i < count; i++) {
     if (!string_validity.RowIsValid(i)) {
       continue;
     }
-    if (Geometry::TryFromString(strings[i], results[i], heap, error) &&
-        (!geography || irs::geo::TryOntoGlobe(results[i], heap, error)) &&
-        (!limited || fits(i))) {
+    if (const auto shape = state.shapes->FromText(strings[i], heap)) {
+      results[i] = *shape;
       state.validity->SetValid(i);
       continue;
     }
     state.validity->SetInvalid(i);
     if (success && options.strict_cast) {
-      options.error_message = error;
+      options.error_message = state.shapes->GetError();
       options.object_index = i;
       success = false;
     }

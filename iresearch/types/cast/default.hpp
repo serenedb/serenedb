@@ -243,11 +243,9 @@ struct DefaultCasts {
   static BoundCastInfo StringToListCast(BindCastInput& input,
                                         const LogicalType& target,
                                         char array_delimiter);
-  static BoundCastInfo StringToGeoCast(const LogicalType& target);
-  static BoundCastInfo BlobToGeoCast(BindCastInput& input,
-                                     const LogicalType& source,
-                                     const LogicalType& target);
-  static BoundCastInfo StoredBlobToGeoCast(const LogicalType& target);
+  static BoundCastInfo StringToGeoCast();
+  static BoundCastInfo BlobToGeoCast();
+  static BoundCastInfo StoredBlobToGeoCast();
 
   static bool NopCast(Vector& source, Vector& result, idx_t count,
                       CastParameters& parameters);

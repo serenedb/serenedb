@@ -42,6 +42,7 @@
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
 #include "server/function/spatial/options.hpp"
+#include "server/function/spatial/shape_from.hpp"
 #include "server/function/spatial/types.hpp"
 #include "server/planner/expression/function.hpp"
 
@@ -180,32 +181,6 @@ void AsHexEwkb(DataChunk& args, ExpressionState&, Vector& result) {
            });
 }
 
-template<GeometryType Wanted>
-void FromWkb(DataChunk& args, ExpressionState&, Vector& result) {
-  auto& heap = StringVector::GetStringHeap(result);
-  Evaluate<string_t, string_t>(
-    ArgumentsOf(args), args.size(), result,
-    [&](const string_t& wkb) -> std::optional<string_t> {
-      string_t geometry;
-      Geometry::FromBinary(wkb, geometry, heap, /*strict=*/true);
-      if (Wanted != INVALID && Geometry::GetType(geometry).first != Wanted) {
-        return std::nullopt;
-      }
-      return geometry;
-    });
-}
-
-void GeographyFromWkb(DataChunk& args, ExpressionState&, Vector& result) {
-  auto& heap = StringVector::GetStringHeap(result);
-  Evaluate<string_t, string_t>(
-    ArgumentsOf(args), args.size(), result, [&](const string_t& wkb) {
-      RequireLonLat(wkb);
-      string_t geometry;
-      Geometry::FromBinary(wkb, geometry, heap, /*strict=*/true);
-      return irs::geo::OntoGlobe(geometry, heap);
-    });
-}
-
 std::unique_ptr<BaseStatistics> StatisticsOfWkb(
   ClientContext&, FunctionStatisticsInput& input) {
   constexpr auto kHeader = WKBTypeCode::HEADER_SIZE;
@@ -264,7 +239,7 @@ template<GeometryType Wanted>
 ScalarFunction ShapeOfWkb(std::vector<GeoParameter> parameters,
                           bind_scalar_function_t bind) {
   return MakeGeoFunction(
-    kNoAxes, std::move(parameters), LogicalType::GEOMETRY(), FromWkb<Wanted>,
+    kNoAxes, std::move(parameters), LogicalType::GEOMETRY(), ShapeFrom<&ShapeInput::FromBinary, Wanted>,
     {.bind = bind,
      .statistics = Wanted == INVALID ? StatisticsOfWkb : nullptr});
 }
@@ -303,7 +278,7 @@ ScalarFunction StGeomfromewkbFun::GetFunction() {
 ScalarFunction StGeogfromwkbFun::GetFunction() {
   return MakeGeoFunction(
     kNoAxes, {{"wkb", LogicalType::BLOB}}, LogicalType::GEOGRAPHY(),
-    GeographyFromWkb, {.bind = BindSridOfInput, .statistics = StatisticsOfWkb});
+    ShapeFrom<&ShapeInput::FromBinary>, {.bind = BindSridOfInput, .statistics = StatisticsOfWkb});
 }
 
 ScalarFunctionSet StPointfromwkbFun::GetFunctions() {

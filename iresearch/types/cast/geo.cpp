@@ -16,13 +16,15 @@
 #include <magic_enum/magic_enum.hpp>
 
 #include "iresearch/types/cast/default.hpp"
-#include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/shape_input.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
+#include "iresearch/vector/executor/unary.hpp"
 
 namespace duckdb {
 namespace {
@@ -89,166 +91,73 @@ bool GeometryToGeographyCast(Vector& source, Vector& result, idx_t count,
     });
 }
 
-struct TextToGeometry {
-  template<typename SRC, typename DST>
-  static bool Operation(SRC input, DST& result, Vector& result_vector,
-                        CastParameters& parameters) {
-    auto& heap = StringVector::GetStringHeap(result_vector);
-    if (!parameters.error_message) {
-      return Geometry::FromString(input, result, heap, parameters.strict,
-                                  parameters.source_location);
-    }
-    std::string error_message;
-    if (Geometry::TryFromString(input, result, heap, error_message)) {
-      return true;
-    }
-    HandleCastError::AssignError(error_message, parameters,
-                                 ERRCODE_INVALID_TEXT_REPRESENTATION);
-    return false;
-  }
-};
+using ReadShape = std::optional<string_t> (ShapeInput::*)(const string_t&,
+                                                          StringHeap&);
 
-template<BrokenShapes Broken>
-struct TryCastBlobToGeometry {
-  template<typename SRC, typename DST>
-  static bool Operation(SRC input, DST& result, Vector& result_vector,
-                        CastParameters& parameters) {
-    std::string error;
-    if (Geometry::TryFromBinary(input, result,
-                                StringVector::GetStringHeap(result_vector),
-                                Broken, error)) {
-      return true;
-    }
-    HandleCastError::AssignError(
-      absl::StrCat("Could not convert BLOB to ",
-                   magic_enum::enum_name(result_vector.GetType().id()), ": ",
-                   error),
-      parameters, ERRCODE_INVALID_BINARY_REPRESENTATION);
-    return false;
-  }
-};
-
-template<typename ToGeometry>
-struct OntoGlobe {
-  template<typename SRC, typename DST>
-  static bool Operation(SRC input, DST& result, Vector& result_vector,
-                        CastParameters& parameters) {
-    if (irs::geo::HasProjectedSrid(input.AsView())) {
-      HandleCastError::AssignError(irs::geo::kOnlyLonLat, parameters,
-                                   ERRCODE_INVALID_PARAMETER_VALUE);
-      return false;
-    }
-    if (!ToGeometry::template Operation<SRC, DST>(input, result, result_vector,
-                                                  parameters)) {
-      return false;
-    }
-    std::string error;
-    if (!irs::geo::TryOntoGlobe(
-          result, StringVector::GetStringHeap(result_vector), error)) {
-      HandleCastError::AssignError(error, parameters,
-                                   ERRCODE_INVALID_PARAMETER_VALUE);
-      return false;
-    }
-    return true;
-  }
-};
-
-std::string SridMismatch(uint32_t own, uint32_t wanted) {
-  return absl::StrCat("Geometry SRID (", own, ") does not match column SRID (",
-                      wanted, ")");
-}
-
-std::optional<std::string> ShapeMismatch(const GeometryShape& own,
-                                         const GeometryShape& wanted) {
-  if (wanted.type != GeometryType::INVALID && own.type != wanted.type) {
-    return absl::StrCat("Geometry type (", GeoType::ShapeName({own.type}),
-                        ") does not match column type (",
-                        GeoType::ShapeName({wanted.type}), ")");
-  }
-  for (const auto& [axis, own_has, wanted_has] :
-       {std::tuple{"Z", HasZ(own.vertex), HasZ(wanted.vertex)},
-        std::tuple{"M", HasM(own.vertex), HasM(wanted.vertex)}}) {
-    if (own_has != wanted_has) {
-      return own_has ? absl::StrCat("Geometry has ", axis,
-                                    " dimension but column does not")
-                     : absl::StrCat("Column has ", axis,
-                                    " dimension but geometry does not");
-    }
-  }
-  return std::nullopt;
-}
-
-GeometryShape ShapeOf(const string_t& geometry) {
-  const auto [type, vertex] = Geometry::GetType(geometry);
-  return {type, vertex};
-}
-
-template<typename ToGeometry>
-struct IntoColumn {
-  template<typename SRC, typename DST>
-  static bool Operation(SRC input, DST& result, Vector& result_vector,
-                        CastParameters& parameters) {
-    if (!ToGeometry::template Operation<SRC, DST>(input, result, result_vector,
-                                                  parameters)) {
-      return false;
-    }
-    if (const auto mismatch =
-          MismatchOf(result_vector.GetType(),
-                     irs::geo::SridOf(input.AsView()).value_or(0), result)) {
-      HandleCastError::AssignError(*mismatch, parameters,
-                                   ERRCODE_INVALID_PARAMETER_VALUE);
-      return false;
-    }
-    return true;
-  }
-};
-
-template<typename ToGeometry>
-BoundCastInfo ToGeoCast(const LogicalType& target) {
-  const auto cast = [&]<typename Target> {
-    return LimitsShapes(target)
-             ? BoundCastInfo(
-                 &VectorCastHelpers::TryCastStringLoop<string_t, string_t,
-                                                       IntoColumn<Target>>)
-             : BoundCastInfo(
-                 &VectorCastHelpers::TryCastStringLoop<string_t, string_t,
-                                                       Target>);
-  };
-  return target.id() == LogicalTypeId::GEOGRAPHY
-           ? cast.template operator()<OntoGlobe<ToGeometry>>()
-           : cast.template operator()<ToGeometry>();
-}
-
-bool CheckShapes(const Vector& shapes, Vector& result, idx_t count,
-                 CastParameters& parameters) {
-  bool all_match = true;
-  Vector checked{result.GetType(), count};
+template<ReadShape Read, BrokenShapes Broken = BrokenShapes::REJECT>
+bool ToShapes(Vector& source, Vector& result, idx_t count,
+              CastParameters& parameters) {
+  ShapeInput input{result.GetType(), Broken};
+  auto& heap = StringVector::GetStringHeap(result);
+  bool all_read = true;
   UnaryExecutor::Execute<string_t, string_t>(
-    shapes, checked, count,
+    source, result, count, [&](const string_t& value) {
+      const auto shape = (input.*Read)(value, heap);
+      if (!shape) {
+        if (input.HasErrorPlace() && !parameters.error_message) {
+          input.ThrowError(parameters.source_location);
+        }
+        HandleCastError::AssignError(input.GetError(), parameters,
+                                     input.GetErrorCode());
+        all_read = false;
+      }
+      return shape;
+    });
+  StringVector::AddHeapReference(result, source);
+  return all_read;
+}
+
+bool AllFit(const ShapeLimits& limits, const irs::geo::GeometryRows& rows,
+            idx_t count) {
+  if (const auto shape = rows.ShapeOfAll()) {
+    return limits.FlawOf(*shape).empty();
+  }
+  for (idx_t row = 0; row != count; ++row) {
+    if (rows.IsValid(row) && !limits.FlawOf(rows.ShapeAt(row)).empty()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool IntoColumn(Vector& source, Vector& result, idx_t count,
+                CastParameters& parameters) {
+  const ShapeLimits limits{result.GetType()};
+  if (AllFit(limits, irs::geo::GeometryRows{source}, count)) {
+    result.Reinterpret(source);
+    return true;
+  }
+  UnaryExecutor::Execute<string_t, string_t>(
+    source, result, count,
     [&](const string_t& shape) -> std::optional<string_t> {
-      if (const auto mismatch = MismatchOf(result.GetType(), 0, shape)) {
-        HandleCastError::AssignError(*mismatch, parameters,
+      if (const auto flaw = limits.FlawOf(irs::geo::ShapeOf(shape));
+          !flaw.empty()) {
+        HandleCastError::AssignError(flaw, parameters,
                                      ERRCODE_INVALID_PARAMETER_VALUE);
-        all_match = false;
         return std::nullopt;
       }
       return shape;
     });
-  StringVector::AddHeapReference(checked, shapes);
-  result.Reference(checked);
-  return all_match;
+  StringVector::AddHeapReference(result, source);
+  return false;
 }
 
-bool GeoIntoColumn(Vector& source, Vector& result, idx_t count,
-                   CastParameters& parameters) {
-  return CheckShapes(source, result, count, parameters);
-}
-
-bool GeometryIntoGeographyColumn(Vector& source, Vector& result, idx_t count,
-                                 CastParameters& parameters) {
+bool IntoGeographyColumn(Vector& source, Vector& result, idx_t count,
+                         CastParameters& parameters) {
   Vector shapes{LogicalType::GEOGRAPHY(), count};
-  return GeometryToGeographyCast(source, shapes, count, parameters) &&
-         CheckShapes(shapes, result, count, parameters);
+  const bool on_globe =
+    GeometryToGeographyCast(source, shapes, count, parameters);
+  return IntoColumn(shapes, result, count, parameters) && on_globe;
 }
 
 void CheckCRS(const LogicalType& source, const LogicalType& target) {
@@ -262,7 +171,7 @@ void CheckCRS(const LogicalType& source, const LogicalType& target) {
           to->GetSrid(), CoordinateReferenceSystem::NameForm::Short);
     if (from->GetSrid() != 0 && names_srid) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG(SridMismatch(from->GetSrid(), to->GetSrid())));
+                      ERR_MSG(ShapeLimits{target}.FlawOf(from->GetSrid())));
     }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_CANNOT_COERCE),
@@ -274,20 +183,6 @@ void CheckCRS(const LogicalType& source, const LogicalType& target) {
 }
 
 }  // namespace
-
-bool LimitsShapes(const LogicalType& type) {
-  return GeoType::GetSrid(type) != 0 || GeoType::GetShape(type);
-}
-
-std::optional<std::string> MismatchOf(const LogicalType& type, uint32_t srid,
-                                      const string_t& shape) {
-  if (const auto wanted = GeoType::GetSrid(type);
-      srid != 0 && wanted != 0 && srid != wanted) {
-    return SridMismatch(srid, wanted);
-  }
-  const auto wanted = GeoType::GetShape(type);
-  return wanted ? ShapeMismatch(ShapeOf(shape), *wanted) : std::nullopt;
-}
 
 void SridOfShapes::Add(uint32_t srid) {
   if (srid != 0 && _srid != 0 && srid != _srid) {
@@ -326,18 +221,16 @@ LogicalType WithInnermostType(const LogicalType& type,
   }
 }
 
-BoundCastInfo DefaultCasts::StringToGeoCast(const LogicalType& target) {
-  return ToGeoCast<TextToGeometry>(target);
+BoundCastInfo DefaultCasts::StringToGeoCast() {
+  return ToShapes<&ShapeInput::FromText>;
 }
 
-BoundCastInfo DefaultCasts::BlobToGeoCast(BindCastInput& input,
-                                          const LogicalType& source,
-                                          const LogicalType& target) {
-  return ToGeoCast<TryCastBlobToGeometry<BrokenShapes::REJECT>>(target);
+BoundCastInfo DefaultCasts::BlobToGeoCast() {
+  return ToShapes<&ShapeInput::FromBinary>;
 }
 
-BoundCastInfo DefaultCasts::StoredBlobToGeoCast(const LogicalType& target) {
-  return ToGeoCast<TryCastBlobToGeometry<BrokenShapes::KEEP>>(target);
+BoundCastInfo DefaultCasts::StoredBlobToGeoCast() {
+  return ToShapes<&ShapeInput::FromBinary, BrokenShapes::KEEP>;
 }
 
 BoundCastInfo DefaultCasts::GeoCastSwitch(BindCastInput& input,
@@ -355,9 +248,9 @@ BoundCastInfo DefaultCasts::GeoCastSwitch(BindCastInput& input,
       const bool checks = shape && GeoType::GetShape(source) != shape;
       if (source.id() == LogicalTypeId::GEOMETRY &&
           target.id() == LogicalTypeId::GEOGRAPHY) {
-        return checks ? GeometryIntoGeographyColumn : GeometryToGeographyCast;
+        return checks ? IntoGeographyColumn : GeometryToGeographyCast;
       }
-      return checks ? GeoIntoColumn : DefaultCasts::ReinterpretCast;
+      return checks ? IntoColumn : DefaultCasts::ReinterpretCast;
     }
     default:
       return TryVectorNullCast;

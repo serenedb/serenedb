@@ -66,43 +66,44 @@ UNION ALL SELECT $$ST_Intersects(ST_Buffer(a.geom, 1), b.geom)$$ AS condition, (
 UNION ALL SELECT $$ST_Intersects(a.geom, b.geom) AND a.id < b.id$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON ST_Intersects(a.geom, b.geom) AND a.id < b.id) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (ST_Intersects(a.geom, b.geom) AND a.id < b.id) IS TRUE) AS looped
 UNION ALL SELECT $$ST_Intersects(a.geom, b.geom) AND a.kind = b.kind$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON ST_Intersects(a.geom, b.geom) AND a.kind = b.kind) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (ST_Intersects(a.geom, b.geom) AND a.kind = b.kind) IS TRUE) AS looped
 UNION ALL SELECT $$ST_Intersects(a.geom, b.geom) AND ST_Area(a.geom) >= ST_Area(b.geom)$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON ST_Intersects(a.geom, b.geom) AND ST_Area(a.geom) >= ST_Area(b.geom)) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (ST_Intersects(a.geom, b.geom) AND ST_Area(a.geom) >= ST_Area(b.geom)) IS TRUE) AS looped
-UNION ALL SELECT $$ST_DWithin(a.geom, b.geom, 3) AND ST_Touches(a.geom, b.geom)$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON ST_DWithin(a.geom, b.geom, 3) AND ST_Touches(a.geom, b.geom)) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (ST_DWithin(a.geom, b.geom, 3) AND ST_Touches(a.geom, b.geom)) IS TRUE) AS looped;
+UNION ALL SELECT $$ST_DWithin(a.geom, b.geom, 3) AND ST_Touches(a.geom, b.geom)$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON ST_DWithin(a.geom, b.geom, 3) AND ST_Touches(a.geom, b.geom)) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (ST_DWithin(a.geom, b.geom, 3) AND ST_Touches(a.geom, b.geom)) IS TRUE) AS looped
+ORDER BY 1;
 ----
 condition	joined	looped
-ST_Intersects(b.geom, a.geom)	(380,57442112)	(380,57442112)
-ST_Contains(b.geom, a.geom)	(27,4199860)	(27,4199860)
-ST_Within(a.geom, b.geom)	(27,4199860)	(27,4199860)
-ST_Covers(a.geom, b.geom)	(56,8331707)	(56,8331707)
-ST_CoveredBy(a.geom, b.geom)	(68,10316987)	(68,10316987)
-ST_ContainsProperly(b.geom, a.geom)	(23,3719380)	(23,3719380)
-ST_WithinProperly(a.geom, b.geom)	(23,3719380)	(23,3719380)
-ST_Crosses(a.geom, b.geom)	(49,7234995)	(49,7234995)
-ST_Overlaps(a.geom, b.geom)	(130,20050048)	(130,20050048)
-ST_Touches(a.geom, b.geom)	(150,22386851)	(150,22386851)
-ST_Equals(a.geom, b.geom)	(46,7373037)	(46,7373037)
 NOT ST_Disjoint(a.geom, b.geom)	(380,57442112)	(380,57442112)
-ST_Relate(a.geom, b.geom, 'T*F**F***')	(27,4199860)	(27,4199860)
-a.geom && b.geom	(629,94690844)	(629,94690844)
-ST_Intersects_Extent(b.geom, a.geom)	(629,94690844)	(629,94690844)
+ST_3DDWithin(a.geom, b.geom, 1.5)	(932,138511938)	(932,138511938)
 ST_3DIntersects(a.geom, b.geom)	(380,57442112)	(380,57442112)
+ST_Contains(b.geom, a.geom)	(27,4199860)	(27,4199860)
+ST_ContainsProperly(b.geom, a.geom)	(23,3719380)	(23,3719380)
+ST_CoveredBy(a.geom, b.geom)	(68,10316987)	(68,10316987)
+ST_Covers(a.geom, b.geom)	(56,8331707)	(56,8331707)
+ST_Crosses(a.geom, b.geom)	(49,7234995)	(49,7234995)
+ST_DFullyWithin(a.geom, b.geom, 4)	(1151,172853727)	(1151,172853727)
 ST_DWithin(a.geom, b.geom, 1.5)	(932,138511938)	(932,138511938)
-ST_DWithin(b.geom, a.geom, a.radius)	(639,96173962)	(639,96173962)
-ST_DWithin(a.geom, b.geom, b.radius)	(735,109871735)	(735,109871735)
+ST_DWithin(a.geom, b.geom, 3) AND ST_Touches(a.geom, b.geom)	(150,22386851)	(150,22386851)
+ST_DWithin(a.geom, b.geom, a.radius * 2)	(986,148964603)	(986,148964603)
 ST_DWithin(a.geom, b.geom, a.radius + b.radius)	(1121,170898719)	(1121,170898719)
 ST_DWithin(a.geom, b.geom, a.whole + b.whole)	(2783,415488423)	(2783,415488423)
-ST_DWithin(a.geom, b.geom, a.radius * 2)	(986,148964603)	(986,148964603)
-ST_3DDWithin(a.geom, b.geom, 1.5)	(932,138511938)	(932,138511938)
-ST_DFullyWithin(a.geom, b.geom, 4)	(1151,172853727)	(1151,172853727)
+ST_DWithin(a.geom, b.geom, b.radius)	(735,109871735)	(735,109871735)
+ST_DWithin(b.geom, a.geom, a.radius)	(639,96173962)	(639,96173962)
 ST_Distance(a.geom, b.geom) < 1.5	(932,138511938)	(932,138511938)
 ST_Distance(a.geom, b.geom) <= b.radius	(735,109871735)	(735,109871735)
-a.radius + b.radius > a.geom <-> b.geom	(1049,159005537)	(1049,159005537)
-ST_Distance(a.geom, b.geom) BETWEEN 1 AND 2	(586,87051101)	(586,87051101)
 ST_Distance(a.geom, b.geom) = 0	(380,57442112)	(380,57442112)
+ST_Distance(a.geom, b.geom) BETWEEN 1 AND 2	(586,87051101)	(586,87051101)
+ST_Equals(a.geom, b.geom)	(46,7373037)	(46,7373037)
 ST_Intersects(ST_Buffer(a.geom, 1), b.geom)	(687,103310856)	(687,103310856)
+ST_Intersects(a.geom, b.geom) AND ST_Area(a.geom) >= ST_Area(b.geom)	(166,24472445)	(166,24472445)
 ST_Intersects(a.geom, b.geom) AND a.id < b.id	(127,8427850)	(127,8427850)
 ST_Intersects(a.geom, b.geom) AND a.kind = b.kind	(82,12350106)	(82,12350106)
-ST_Intersects(a.geom, b.geom) AND ST_Area(a.geom) >= ST_Area(b.geom)	(166,24472445)	(166,24472445)
-ST_DWithin(a.geom, b.geom, 3) AND ST_Touches(a.geom, b.geom)	(150,22386851)	(150,22386851)
+ST_Intersects(b.geom, a.geom)	(380,57442112)	(380,57442112)
+ST_Intersects_Extent(b.geom, a.geom)	(629,94690844)	(629,94690844)
+ST_Overlaps(a.geom, b.geom)	(130,20050048)	(130,20050048)
+ST_Relate(a.geom, b.geom, 'T*F**F***')	(27,4199860)	(27,4199860)
+ST_Touches(a.geom, b.geom)	(150,22386851)	(150,22386851)
+ST_Within(a.geom, b.geom)	(27,4199860)	(27,4199860)
+ST_WithinProperly(a.geom, b.geom)	(23,3719380)	(23,3719380)
+a.geom && b.geom	(629,94690844)	(629,94690844)
+a.radius + b.radius > a.geom <-> b.geom	(1049,159005537)	(1049,159005537)
 
 query
 SELECT $$ST_Intersects(a.geog, b.geog)$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON ST_Intersects(a.geog, b.geog)) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (ST_Intersects(a.geog, b.geog)) IS TRUE) AS looped
@@ -116,21 +117,22 @@ UNION ALL SELECT $$ST_DWithin(a.geog, b.geog, (a.whole + b.whole) * 1)$$ AS cond
 UNION ALL SELECT $$ST_Distance(a.geog, b.geog) < 200000$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON ST_Distance(a.geog, b.geog) < 200000) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (ST_Distance(a.geog, b.geog) < 200000) IS TRUE) AS looped
 UNION ALL SELECT $$ST_Distance(a.geog, b.geog) <= b.radius * 100000$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON ST_Distance(a.geog, b.geog) <= b.radius * 100000) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (ST_Distance(a.geog, b.geog) <= b.radius * 100000) IS TRUE) AS looped
 UNION ALL SELECT $$a.geog <-> b.geog < 200000$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON a.geog <-> b.geog < 200000) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (a.geog <-> b.geog < 200000) IS TRUE) AS looped
-UNION ALL SELECT $$ST_Intersects(a.geog, b.geog) AND a.id < b.id$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON ST_Intersects(a.geog, b.geog) AND a.id < b.id) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (ST_Intersects(a.geog, b.geog) AND a.id < b.id) IS TRUE) AS looped;
+UNION ALL SELECT $$ST_Intersects(a.geog, b.geog) AND a.id < b.id$$ AS condition, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a JOIN b ON ST_Intersects(a.geog, b.geog) AND a.id < b.id) AS joined, (SELECT ROW(count(*), sum(a.id * 1000 + b.id)) FROM a, b WHERE (ST_Intersects(a.geog, b.geog) AND a.id < b.id) IS TRUE) AS looped
+ORDER BY 1;
 ----
 condition	joined	looped
-ST_Intersects(a.geog, b.geog)	(203,29929650)	(203,29929650)
-ST_Covers(b.geog, a.geog)	(49,6952095)	(49,6952095)
 ST_CoveredBy(a.geog, b.geog)	(49,6952095)	(49,6952095)
-a.geog && b.geog	(316,47110827)	(316,47110827)
-ST_DWithin(a.geog, b.geog, 200000)	(459,68239735)	(459,68239735)
-ST_DWithin(b.geog, a.geog, 200000, false)	(459,68239735)	(459,68239735)
-ST_DWithin(a.geog, b.geog, a.radius * 100000)	(295,43024617)	(295,43024617)
+ST_Covers(b.geog, a.geog)	(49,6952095)	(49,6952095)
 ST_DWithin(a.geog, b.geog, (a.whole + b.whole) * 1)	(203,29929650)	(203,29929650)
+ST_DWithin(a.geog, b.geog, 200000)	(459,68239735)	(459,68239735)
+ST_DWithin(a.geog, b.geog, a.radius * 100000)	(295,43024617)	(295,43024617)
+ST_DWithin(b.geog, a.geog, 200000, false)	(459,68239735)	(459,68239735)
 ST_Distance(a.geog, b.geog) < 200000	(459,68239735)	(459,68239735)
 ST_Distance(a.geog, b.geog) <= b.radius * 100000	(361,53731363)	(361,53731363)
-a.geog <-> b.geog < 200000	(459,68239735)	(459,68239735)
+ST_Intersects(a.geog, b.geog)	(203,29929650)	(203,29929650)
 ST_Intersects(a.geog, b.geog) AND a.id < b.id	(71,4502484)	(71,4502484)
+a.geog && b.geog	(316,47110827)	(316,47110827)
+a.geog <-> b.geog < 200000	(459,68239735)	(459,68239735)
 
 query
 SELECT 'inner' AS kind, (SELECT ROW(count(*), sum(a.id), sum(b.id)) FROM a JOIN b ON ST_Intersects(a.geom, b.geom) AND a.id < b.id) AS joined, (SELECT ROW(count(*), sum(a.id), sum(b.id)) FROM a JOIN b ON ST_Intersects(a.geom, b.geom) IS TRUE AND a.id < b.id) AS looped
@@ -142,19 +144,20 @@ UNION ALL SELECT 'semi, smaller first', (SELECT ROW(count(*), sum(b.id), 0) FROM
 UNION ALL SELECT 'anti', (SELECT ROW(count(*), sum(a.id), 0) FROM a ANTI JOIN b ON ST_Intersects(a.geom, b.geom) AND a.id < b.id), (SELECT ROW(count(*), sum(a.id), 0) FROM a ANTI JOIN b ON ST_Intersects(a.geom, b.geom) IS TRUE AND a.id < b.id)
 UNION ALL SELECT 'anti, smaller first', (SELECT ROW(count(*), sum(b.id), 0) FROM b ANTI JOIN a ON ST_Intersects(a.geom, b.geom)), (SELECT ROW(count(*), sum(b.id), 0) FROM b ANTI JOIN a ON ST_Intersects(a.geom, b.geom) IS TRUE)
 UNION ALL SELECT 'exists', (SELECT ROW(count(*), sum(a.id), 0) FROM a WHERE EXISTS (SELECT 1 FROM b WHERE ST_DWithin(a.geog, b.geog, 100000))), (SELECT ROW(count(*), sum(a.id), 0) FROM a WHERE EXISTS (SELECT 1 FROM b WHERE ST_DWithin(a.geog, b.geog, 100000) IS TRUE))
-UNION ALL SELECT 'not exists', (SELECT ROW(count(*), sum(a.id), 0) FROM a WHERE NOT EXISTS (SELECT 1 FROM b WHERE ST_DWithin(a.geog, b.geog, 100000))), (SELECT ROW(count(*), sum(a.id), 0) FROM a WHERE NOT EXISTS (SELECT 1 FROM b WHERE ST_DWithin(a.geog, b.geog, 100000) IS TRUE));
+UNION ALL SELECT 'not exists', (SELECT ROW(count(*), sum(a.id), 0) FROM a WHERE NOT EXISTS (SELECT 1 FROM b WHERE ST_DWithin(a.geog, b.geog, 100000))), (SELECT ROW(count(*), sum(a.id), 0) FROM a WHERE NOT EXISTS (SELECT 1 FROM b WHERE ST_DWithin(a.geog, b.geog, 100000) IS TRUE))
+ORDER BY 1;
 ----
 kind	joined	looped
-inner	(127,8411,16850)	(127,8411,16850)
-left	(340,47104,16850)	(340,47104,16850)
-right	(263,8411,29159)	(263,8411,29159)
-full	(476,47104,29159)	(476,47104,29159)
-semi	(87,6457,0)	(87,6457,0)
-semi, smaller first	(86,8535,0)	(86,8535,0)
 anti	(213,38693,0)	(213,38693,0)
 anti, smaller first	(114,11565,0)	(114,11565,0)
 exists	(150,22021,0)	(150,22021,0)
+full	(476,47104,29159)	(476,47104,29159)
+inner	(127,8411,16850)	(127,8411,16850)
+left	(340,47104,16850)	(340,47104,16850)
 not exists	(150,23129,0)	(150,23129,0)
+right	(263,8411,29159)	(263,8411,29159)
+semi	(87,6457,0)	(87,6457,0)
+semi, smaller first	(86,8535,0)	(86,8535,0)
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_Contains(b.geom, a.geom);

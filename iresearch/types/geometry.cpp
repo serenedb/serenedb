@@ -70,60 +70,60 @@ constexpr GeometryType GetPartType(GeometryType multi_type) {
 
 class GeometryTextParser {
  public:
-  GeometryTextParser(const string_t& text, ArenaAllocator& arena,
-                     std::string& error_message)
-    : beg(text.GetData()),
-      pos(beg),
-      end(beg + text.GetSize()),
-      arena(arena),
-      error_message(error_message) {}
-
-  bool Parse(string_t& result) {
-    capacity = end - beg + LIST_HEADER_SIZE + sizeof(VertexXYZM);
-    blob = arena.Allocate(capacity);
+  GeometryTextParser(std::string_view text, ShapeError& error)
+    : beg(text.data()), pos(beg), end(beg + text.size()), error(error) {
     SkipWhitespace();
+  }
+
+  bool ReadSRID(uint32_t& srid) {
+    if (!TryMatch("SRID")) {
+      return true;
+    }
+    if (!Expect('=')) {
+      return false;
+    }
+    int64_t number;
+    const auto parsed = fast_float::from_chars(pos, end, number);
+    if (parsed.ec != std::errc{}) {
+      return SetError("Expected number");
+    }
+    if (const auto flaw = GeoType::FlawOfSrid(number); !flaw.empty()) {
+      return SetError(flaw);
+    }
+    pos = parsed.ptr;
+    SkipWhitespace();
+    srid = static_cast<uint32_t>(std::max(number, int64_t{0}));
+    return Expect(';');
+  }
+
+  std::string_view Rest() const { return {pos, end}; }
+
+  bool Parse(ArenaAllocator& allocator, string_t& result) {
+    arena = &allocator;
+    capacity = end - pos + LIST_HEADER_SIZE + sizeof(VertexXYZM);
+    blob = arena->Allocate(capacity);
     auto own_type = VertexType::XY;
     if (!ReadGeometry(Enclosing(), own_type) || !ReadEnd()) {
-      arena.ShrinkHead(capacity);
+      arena->ShrinkHead(capacity);
       return false;
     }
     if (size > string_t::MAX_STRING_SIZE) [[unlikely]] {
       string_t::ThrowTooLarge(size);
     }
     result =
-      StringVector::FinalizeShrinkableBuffer(arena, blob, capacity, size);
+      StringVector::FinalizeShrinkableBuffer(*arena, blob, capacity, size);
     return true;
   }
 
+ private:
   IRS_NO_INLINE bool SetError(std::string_view message) {
-    error_message = absl::StrCat("Failed to parse geometry: ", message,
-                                 " at offset ", pos - beg);
+    const auto at = static_cast<idx_t>(pos - beg);
+    error = {absl::StrCat("Failed to parse geometry: ", message, " at offset ",
+                          at),
+             at};
     return false;
   }
 
-  std::string& GetErrorMessage() { return error_message; }
-
-  bool HasTrailingText() const { return has_trailing_text; }
-
-  std::string_view HexAfterSRID() {
-    SkipWhitespace();
-    if (TryMatch("SRID") && ReadSRID() && pos != end && *pos == '0') {
-      return {pos, end};
-    }
-    pos = beg;
-    return {};
-  }
-
-  [[noreturn]] IRS_NO_INLINE void ThrowError(
-    QueryLocation query_location) const {
-    if (query_location.IsValid()) {
-      query_location = QueryLocation(query_location.Start() + (pos - beg), 0);
-    }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                    ERR_MSG(error_message), CURSOR_POS(query_location));
-  }
-
- private:
   static constexpr idx_t LIST_HEADER_SIZE =
     WKBTypeCode::HEADER_SIZE + sizeof(uint32_t);
 
@@ -134,9 +134,6 @@ class GeometryTextParser {
 
   bool ReadGeometry(Enclosing enclosing, VertexType& own_type) {
     StackDepth::Check();
-    if (TryMatch("SRID") && !ReadSRID()) {
-      return false;
-    }
     const auto type = ReadType();
     if (type == GeometryType::INVALID) {
       return SetError("Unknown geometry type");
@@ -154,12 +151,6 @@ class GeometryTextParser {
       return ReadPoint(false, enclosing, own_type);
     }
     return ReadBody(type, enclosing, own_type);
-  }
-
-  bool ReadSRID() {
-    double srid;
-    return Expect('=') && (ReadNumber(srid) || SetError("Expected number")) &&
-           Expect(';');
   }
 
   GeometryType ReadType() {
@@ -389,8 +380,7 @@ class GeometryTextParser {
   }
 
   bool ReadEnd() {
-    has_trailing_text = pos != end;
-    return !has_trailing_text || SetError("Unexpected trailing text");
+    return pos == end || SetError("Unexpected trailing text");
   }
 
   bool TryMatch(char c) {
@@ -443,9 +433,9 @@ class GeometryTextParser {
 
   IRS_NO_INLINE void Grow() {
     const auto old_blob = blob;
-    arena.ShrinkHead(capacity);
+    arena->ShrinkHead(capacity);
     capacity *= 2;
-    blob = arena.Allocate(capacity);
+    blob = arena->Allocate(capacity);
     if (blob != old_blob) {
       memcpy(blob, old_blob, size);
     }
@@ -464,13 +454,12 @@ class GeometryTextParser {
   const char* beg;
   const char* pos;
   const char* end;
-  ArenaAllocator& arena;
-  std::string& error_message;
+  ArenaAllocator* arena = nullptr;
+  ShapeError& error;
   data_ptr_t blob = nullptr;
   idx_t size = 0;
   idx_t capacity = 0;
   std::optional<VertexType> vertex_type;
-  bool has_trailing_text = false;
 };
 
 constexpr std::string_view GetUnsupportedTypeName(uint32_t type_id) {
@@ -501,6 +490,7 @@ constexpr std::string_view GetUnsupportedTypeName(uint32_t type_id) {
 }
 
 struct WKBHeader {
+  uint32_t srid;
   GeometryType type;
   VertexType vertex_type;
   bool is_little_endian;
@@ -509,14 +499,18 @@ struct WKBHeader {
 
 class WKBParser {
  public:
-  WKBParser(const string_t& wkb, BrokenShapes broken)
-    : beg(wkb.GetData()), pos(beg), end(beg + wkb.GetSize()), broken(broken) {}
+  WKBParser(std::string_view wkb, BrokenShapes broken, ShapeError& error)
+    : beg(wkb.data()),
+      pos(beg),
+      end(beg + wkb.size()),
+      error(error),
+      broken(broken) {}
 
   template<typename SINK>
-  bool Parse(SINK& sink) {
+  bool Parse(SINK& sink, uint32_t& srid) {
     pos = beg;
     WKBHeader header;
-    if (!ReadHeader(header) || !ParseBody(sink, header)) {
+    if (!ReadSRID(header, srid) || !ParseBody(sink, header)) {
       return false;
     }
     if (pos != end) [[unlikely]] {
@@ -525,7 +519,17 @@ class WKBParser {
     return true;
   }
 
-  const std::string& GetErrorMessage() const { return error_message; }
+  bool ReadSRID(WKBHeader& header, uint32_t& srid) {
+    if (!ReadHeader(header)) {
+      return false;
+    }
+    const auto number = static_cast<int32_t>(header.srid);
+    if (const auto flaw = GeoType::FlawOfSrid(number); !flaw.empty()) {
+      return SetError(flaw);
+    }
+    srid = static_cast<uint32_t>(std::max(number, 0));
+    return true;
+  }
 
  private:
   template<typename SINK>
@@ -563,7 +567,7 @@ class WKBParser {
       return false;
     }
     if (byte_order > 1) [[unlikely]] {
-      return SetError("Unsupported byte order ", byte_order, " in WKB");
+      return SetError("Unsupported byte order ", byte_order);
     }
     header.is_little_endian = byte_order == 1;
 
@@ -572,21 +576,20 @@ class WKBParser {
       return false;
     }
     const WKBTypeCode type_code(code);
-    uint32_t srid = 0;
-    if (type_code.has_srid && !Read(srid, header.is_little_endian)) {
+    header.srid = 0;
+    if (type_code.has_srid && !Read(header.srid, header.is_little_endian)) {
       return false;
     }
     if (!type_code.HasValidVertexType()) [[unlikely]] {
-      return SetError("Unsupported geometry flag ", type_code.vertex_type_id,
-                      " in WKB");
+      return SetError("Unsupported geometry flag ", type_code.vertex_type_id);
     }
     header.vertex_type = type_code.GetVertexType();
     if (!type_code.HasValidType()) [[unlikely]] {
       constexpr std::string_view kFlags[] = {"", " Z", " M", " ZM"};
-      return SetError("WKB type '", GetUnsupportedTypeName(type_code.type_id),
+      return SetError("Type '", GetUnsupportedTypeName(type_code.type_id),
                       kFlags[type_code.vertex_type_id],
-                      "' is not supported! (type id: ", code, ", SRID: ", srid,
-                      ")");
+                      "' is not supported (type id: ", code,
+                      ", SRID: ", header.srid, ")");
     }
     header.type = type_code.GetType();
     header.is_normalized =
@@ -686,8 +689,7 @@ class WKBParser {
     const auto size =
       count * GetDimensions(header.vertex_type) * sizeof(double);
     if (size > static_cast<idx_t>(end - pos)) [[unlikely]] {
-      return SetError("Skipping beyond end of binary data at position ",
-                      pos - beg);
+      return SetUnexpectedEnd();
     }
     sink.WriteVertices(header, pos, count);
     pos += size;
@@ -697,7 +699,7 @@ class WKBParser {
   template<typename T>
   IRS_FORCE_INLINE bool Read(T& value, bool is_little_endian) {
     if (sizeof(T) > static_cast<idx_t>(end - pos)) [[unlikely]] {
-      return SetError("Unexpected end of binary data at position ", pos - beg);
+      return SetUnexpectedEnd();
     }
     value = is_little_endian ? absl::little_endian::Load<T>(pos)
                              : absl::big_endian::Load<T>(pos);
@@ -705,17 +707,22 @@ class WKBParser {
     return true;
   }
 
+  IRS_NO_INLINE bool SetUnexpectedEnd() {
+    return SetError("Unexpected end at position ", pos - beg, " of ",
+                    end - beg);
+  }
+
   template<typename... Parts>
-  [[gnu::noinline]] bool SetError(Parts... parts) {
-    error_message = absl::StrCat(parts...);
+  IRS_NO_INLINE bool SetError(Parts... parts) {
+    error = {absl::StrCat("Invalid WKB: ", parts...)};
     return false;
   }
 
   const char* beg;
   const char* pos;
   const char* end;
+  ShapeError& error;
   BrokenShapes broken;
-  std::string error_message;
 };
 
 struct WKBMeasure {
@@ -796,51 +803,47 @@ bool IsStoredPoint(const string_t& wkb) {
          memcmp(wkb.GetData(), kHeader.data(), kHeader.size()) == 0;
 }
 
-IRS_NO_INLINE bool TryRewriteBinary(const string_t& wkb, string_t& result,
-                                    StringHeap& heap, BrokenShapes broken,
-                                    std::string& error_message) {
-  WKBParser parser(wkb, broken);
+bool NormalizeBinary(const string_t& wkb, StringHeap& heap, BrokenShapes broken,
+                     ParsedShape& result, ShapeError& error) {
+  if (IsStoredPoint(wkb)) {
+    result.shape = wkb;
+    return true;
+  }
+  WKBParser parser{wkb.AsView(), broken, error};
   WKBMeasure measure;
-  if (!parser.Parse(measure)) {
-    error_message = parser.GetErrorMessage();
+  if (!parser.Parse(measure, result.srid)) {
     return false;
   }
   if (measure.is_normalized) {
-    result = wkb;
+    result.shape = wkb;
     return true;
   }
-  result = heap.EmptyString(measure.size);
-  WKBNormalizer normalizer{.out = result.GetDataWriteable()};
-  parser.Parse(normalizer);
-  result.Finalize();
+  result.shape = heap.EmptyString(measure.size);
+  WKBNormalizer normalizer{.out = result.shape.GetDataWriteable()};
+  parser.Parse(normalizer, result.srid);
+  result.shape.Finalize();
   return true;
 }
 
-bool TryNormalizeBinary(const string_t& wkb, string_t& result, StringHeap& heap,
-                        BrokenShapes broken, std::string& error_message) {
-  if (IsStoredPoint(wkb)) {
-    result = wkb;
-    return true;
+bool ReadDigits(std::string_view text, std::string_view digits,
+                StringHeap& heap, ParsedShape& result, ShapeError& error) {
+  if (digits.size() % 2 != 0) {
+    error = {"Invalid WKB: Hexadecimal WKB needs an even number of digits"};
+    return false;
   }
-  return TryRewriteBinary(wkb, result, heap, broken, error_message);
-}
-
-bool TryParseText(const string_t& text, GeometryTextParser& parser,
-                  string_t& result, StringHeap& heap) {
-  const auto first = text.GetSize() > 0 ? text.GetData()[0] : '\0';
-  if (first == '0') {
-    return Geometry::TryFromHexBinary(text, result, heap,
-                                      parser.GetErrorMessage());
+  auto wkb = heap.EmptyString(digits.size() / 2);
+  const auto valid =
+    irs::HexToBytes(digits, data_ptr_cast(wkb.GetDataWriteable()));
+  if (valid != digits.size()) {
+    const auto* pair = digits.data() + valid - valid % 2;
+    const auto at = static_cast<idx_t>(pair - text.data());
+    error = {absl::StrCat("Invalid WKB: '", std::string_view{pair, 2},
+                          "' are no hexadecimal digits at offset ", at),
+             at};
+    return false;
   }
-  if (first == '{') {
-    return irs::geo::GeoJsonReader{}.ReadText(text.AsView(), heap, result,
-                                              parser.GetErrorMessage());
-  }
-  if (const auto hex = parser.HexAfterSRID(); !hex.empty()) {
-    return Geometry::TryFromHexBinary(string_t{hex}, result, heap,
-                                      parser.GetErrorMessage());
-  }
-  return parser.Parse(result);
+  wkb.Finalize();
+  return NormalizeBinary(wkb, heap, BrokenShapes::KEEP, result, error);
 }
 
 }  // namespace
@@ -851,16 +854,72 @@ bool TryParseText(const string_t& text, GeometryTextParser& parser,
 //----------------------------------------------------------------------------------------------------------------------
 namespace duckdb {
 
-bool Geometry::TryFromBinary(const string_t& wkb, string_t& result,
-                             StringHeap& heap, BrokenShapes broken,
-                             std::string& error_message) {
-  if (!TryNormalizeBinary(wkb, result, heap, broken, error_message)) {
-    return false;
+std::optional<ParsedShape> Geometry::FromBinary(const string_t& wkb,
+                                                StringHeap& heap,
+                                                BrokenShapes broken,
+                                                ShapeError& error) {
+  ParsedShape result;
+  return NormalizeBinary(wkb, heap, broken, result, error)
+           ? std::optional{result}
+           : std::nullopt;
+}
+
+std::optional<ParsedShape> Geometry::FromText(const string_t& text,
+                                              StringHeap& heap,
+                                              ShapeError& error) {
+  uint32_t srid = 0;
+  GeometryTextParser parser{text.AsView(), error};
+  if (!parser.ReadSRID(srid)) {
+    return std::nullopt;
   }
-  if (result.GetData() == wkb.GetData()) {
-    result = heap.CopyBlob(wkb);
+  ParsedShape result;
+  const auto rest = parser.Rest();
+  const bool is_read =
+    rest.starts_with('0')
+      ? ReadDigits(text.AsView(), rest, heap, result, error)
+      : parser.Parse(heap.GetAllocator(), result.shape);
+  if (!is_read) {
+    return std::nullopt;
   }
-  return true;
+  if (srid != 0) {
+    result.srid = srid;
+  }
+  return result;
+}
+
+std::optional<uint32_t> Geometry::SridOf(std::string_view input) {
+  constexpr size_t kHeader = WKBTypeCode::HEADER_SIZE + sizeof(uint32_t);
+  const auto of_binary = [](std::string_view wkb) -> std::optional<uint32_t> {
+    ShapeError error;
+    WKBHeader header;
+    uint32_t srid = 0;
+    WKBParser parser{wkb, BrokenShapes::KEEP, error};
+    return parser.ReadSRID(header, srid) && srid != 0 ? std::optional{srid}
+                                                      : std::nullopt;
+  };
+  if (input.empty()) {
+    return std::nullopt;
+  }
+  if (static_cast<uint8_t>(input[0]) <= 1) {
+    return of_binary(input);
+  }
+  if (input[0] == '{') {
+    return irs::geo::GeoJsonReader::SridOfText(input);
+  }
+  ShapeError error;
+  uint32_t srid = 0;
+  GeometryTextParser parser{input, error};
+  if (!parser.ReadSRID(srid)) {
+    return std::nullopt;
+  }
+  const auto rest = parser.Rest();
+  if (srid != 0 || !rest.starts_with('0')) {
+    return srid != 0 ? std::optional{srid} : std::nullopt;
+  }
+  std::string wkb;
+  return absl::HexStringToBytes(rest.substr(0, 2 * kHeader), &wkb)
+           ? of_binary(wkb)
+           : std::nullopt;
 }
 
 GeometryExtent GeometryExtent::KnownAxes(GeometryModel model) const {
@@ -885,47 +944,6 @@ GeometryExtent GeometryExtent::KnownAxes(GeometryModel model) const {
     known.m_max = m_max;
   }
   return known;
-}
-
-bool Geometry::FromBinary(const string_t& wkb, string_t& result,
-                          StringHeap& heap, bool strict) {
-  std::string error_message;
-  if (TryFromBinary(wkb, result, heap, BrokenShapes::REJECT, error_message)) {
-    return true;
-  }
-  if (strict) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
-                    ERR_MSG(error_message));
-  }
-  return false;
-}
-
-bool Geometry::TryFromHexBinary(const string_t& hex, string_t& result,
-                                StringHeap& heap, std::string& error_message) {
-  if (hex.GetSize() % 2 != 0) {
-    error_message =
-      "Failed to parse geometry: Hexadecimal WKB needs an even number of "
-      "digits";
-    return false;
-  }
-  auto wkb = heap.EmptyString(hex.GetSize() / 2);
-  const auto digits = hex.AsView();
-  const auto valid =
-    irs::HexToBytes(digits, data_ptr_cast(wkb.GetDataWriteable()));
-  if (valid != digits.size()) {
-    const auto at = valid - valid % 2;
-    error_message =
-      absl::StrCat("Failed to parse geometry: '", digits.substr(at, 2),
-                   "' are no hexadecimal digits of WKB at offset ", at);
-    return false;
-  }
-  wkb.Finalize();
-  if (!TryNormalizeBinary(wkb, result, heap, BrokenShapes::KEEP,
-                          error_message)) {
-    error_message = absl::StrCat("Failed to parse geometry: ", error_message);
-    return false;
-  }
-  return true;
 }
 
 void Geometry::WriteExtended(const string_t& geom, uint32_t srid, char* out) {
@@ -969,32 +987,6 @@ void Geometry::WriteExtended(const string_t& geom, uint32_t srid, char* out) {
       }
     }
   }
-}
-
-bool Geometry::TryFromWKT(const string_t& wkt, string_t& result,
-                          StringHeap& heap, std::string& error_message) {
-  return GeometryTextParser(wkt, heap.GetAllocator(), error_message)
-    .Parse(result);
-}
-
-bool Geometry::TryFromString(const string_t& text, string_t& result,
-                             StringHeap& heap, std::string& error_message) {
-  GeometryTextParser parser(text, heap.GetAllocator(), error_message);
-  return TryParseText(text, parser, result, heap);
-}
-
-bool Geometry::FromString(const string_t& text, string_t& result,
-                          StringHeap& heap, bool strict,
-                          QueryLocation query_location) {
-  std::string error_message;
-  GeometryTextParser parser(text, heap.GetAllocator(), error_message);
-  if (TryParseText(text, parser, result, heap)) {
-    return true;
-  }
-  if (parser.HasTrailingText() && !strict) {
-    return false;
-  }
-  parser.ThrowError(query_location);
 }
 
 idx_t Geometry::TextBound(const string_t& geom) {

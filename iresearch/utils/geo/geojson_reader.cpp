@@ -33,6 +33,7 @@
 
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/utils/geo/geojson_writer.hpp"
+#include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 
 namespace irs::geo {
@@ -477,61 +478,49 @@ bool GeoJsonReader::Shape(const duckdb::JSONNode& value) {
   return true;
 }
 
-bool GeoJsonReader::Read(const duckdb::JSONNode& value,
-                         duckdb::StringHeap& heap, duckdb::string_t& result,
-                         std::string& error) {
+duckdb::string_t GeoJsonReader::TakeShape(duckdb::StringHeap& heap) {
+  const auto shape = _writer.View();
+  return heap.AddBlob(shape.data(), shape.size());
+}
+
+std::optional<duckdb::ParsedShape> GeoJsonReader::Read(
+  const duckdb::JSONNode& value, duckdb::StringHeap& heap,
+  duckdb::ShapeError& error) {
   _writer.Clear();
   _axes = HasZ(value) ? duckdb::VertexType::XYZ : duckdb::VertexType::XY;
   if (!Shape(value)) {
-    error = std::move(_error);
-    return false;
+    error = {std::move(_error)};
+    return std::nullopt;
   }
-  const auto shape = _writer.View();
-  result = heap.AddBlob(shape.data(), shape.size());
-  return true;
+  return duckdb::ParsedShape{TakeShape(heap), SridOf(value).value_or(0)};
 }
 
-void GeoJsonReader::TakePlain(duckdb::StringHeap& heap,
-                              duckdb::string_t& result) {
+duckdb::ParsedShape GeoJsonReader::TakePlain(duckdb::StringHeap& heap) {
   _writer.Clear();
   _plain.Write(_writer);
-  const auto shape = _writer.View();
-  result = heap.AddBlob(shape.data(), shape.size());
+  return {TakeShape(heap)};
 }
 
-bool GeoJsonReader::ReadPlain(std::string_view text, duckdb::StringHeap& heap,
-                              duckdb::string_t& result) {
-  if (!_plain.Scan(text)) {
-    return false;
-  }
-  TakePlain(heap, result);
-  return true;
+std::optional<duckdb::ParsedShape> GeoJsonReader::ReadFirstPlain(
+  std::string_view text, duckdb::StringHeap& heap) {
+  return _plain.ScanFirst(text) ? std::optional{TakePlain(heap)} : std::nullopt;
 }
 
-bool GeoJsonReader::ReadFirstPlain(std::string_view text,
-                                   duckdb::StringHeap& heap,
-                                   duckdb::string_t& result) {
-  if (!_plain.ScanFirst(text)) {
-    return false;
-  }
-  TakePlain(heap, result);
-  return true;
-}
-
-bool GeoJsonReader::ReadText(std::string_view text, duckdb::StringHeap& heap,
-                             duckdb::string_t& result, std::string& error) {
-  if (ReadPlain(text, heap, result)) {
-    return true;
+std::optional<duckdb::ParsedShape> GeoJsonReader::ReadText(
+  std::string_view text, duckdb::StringHeap& heap, duckdb::ShapeError& error) {
+  if (_plain.Scan(text)) {
+    return TakePlain(heap);
   }
   duckdb::JSONParseError parse_error;
   const auto* value =
     _parser.ParseBorrowed(text.data(), text.size(), parse_error);
   if (!value) {
-    Fail(parse_error.message);
-    error = std::move(_error);
-    return false;
+    error = {duckdb::JSONCommon::FormatParseError(text.data(), text.size(),
+                                                  parse_error),
+             parse_error.position};
+    return std::nullopt;
   }
-  return Read(*value, heap, result, error);
+  return Read(*value, heap, error);
 }
 
 std::optional<uint32_t> GeoJsonReader::SridOfText(std::string_view text) {

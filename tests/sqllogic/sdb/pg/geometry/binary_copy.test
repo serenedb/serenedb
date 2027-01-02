@@ -77,7 +77,7 @@ CREATE TABLE shapes (shape GEOMETRY);
 statement error
 COPY shapes FROM '${__TEST_DIR__}/cut.bin' (FORMAT binary);
 ----
-db error: ERROR: Unexpected end of binary data at position 9
+db error: ERROR: Invalid WKB: Unexpected end at position 9 of 9
 
 
 statement ok

@@ -209,14 +209,15 @@ TEST_F(DuckDBSearchSinkWriterTest, WritesTheCellsOfShapes) {
         duckdb::FlatVector::GetDataMutable<duckdb::string_t>(shapes);
       auto& heap = duckdb::StringVector::GetStringHeap(shapes);
       for (size_t row = 0; row != rows; ++row) {
-        std::string error;
         if (kTexts[row].empty()) {
           duckdb::FlatVector::SetNull(shapes, row, true);
-        } else {
-          ASSERT_TRUE(duckdb::Geometry::TryFromString(
-            duckdb::string_t::Unsafe(kTexts[row]), blobs[row], heap, error))
-            << error;
+          continue;
         }
+        duckdb::ShapeError error;
+        const auto parsed = duckdb::Geometry::FromText(
+          duckdb::string_t::Unsafe(kTexts[row]), heap, error);
+        ASSERT_TRUE(parsed) << error.message;
+        blobs[row] = parsed->shape;
       }
       duckdb::FlatVector::SetSize(shapes, rows);
       sink.Init(rows, nullptr);

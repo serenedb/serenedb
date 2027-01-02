@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/function/scalar/json/geojson.hpp"
-
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -27,63 +25,19 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/types/cast/geo.hpp"
 #include "iresearch/types/geometry_crs.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/types/shape_input.hpp"
 #include "iresearch/utils/geo/geojson_writer.hpp"
-#include "iresearch/utils/geo/sphere.hpp"
+#include "iresearch/utils/json/document.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/builtin/lookup.hpp"
 #include "server/function/scalar/json/functions.hpp"
 #include "server/function/spatial/binding.hpp"
+#include "server/function/spatial/shape_from.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/function.hpp"
 
 namespace duckdb {
-namespace {
-
-bool Fits(const LogicalType& type, uint32_t srid, StringHeap& heap,
-          string_t& shape, std::string& error) {
-  if (type.id() == LogicalTypeId::GEOGRAPHY &&
-      !irs::geo::TryOntoGlobe(shape, heap, error)) {
-    return false;
-  }
-  if (auto mismatch = MismatchOf(type, srid, shape)) {
-    error = std::move(*mismatch);
-    return false;
-  }
-  return true;
-}
-
-}  // namespace
-
-bool ReadGeoJSON(irs::geo::GeoJsonReader& reader, const JSONNode& value,
-                 Vector& target, string_t& result, std::string& error) {
-  auto& heap = StringVector::GetStringHeap(target);
-  return reader.Read(value, heap, result, error) &&
-         Fits(target.GetType(),
-              irs::geo::GeoJsonReader::SridOf(value).value_or(0), heap, result,
-              error);
-}
-
-bool ReadFirstGeoJSON(irs::geo::GeoJsonReader& reader, std::string_view text,
-                      Vector& target, string_t& result) {
-  auto& heap = StringVector::GetStringHeap(target);
-  std::string error;
-  return reader.ReadFirstPlain(text, heap, result) &&
-         Fits(target.GetType(), /*srid=*/0, heap, result, error);
-}
-
-bool ReadGeoJSON(irs::geo::GeoJsonReader& reader, JSONTreeParser& parser,
-                 const string_t& text, Vector& target, string_t& result,
-                 std::string& error) {
-  auto& heap = StringVector::GetStringHeap(target);
-  return reader.ReadPlain(text.AsView(), heap, result)
-           ? Fits(target.GetType(), /*srid=*/0, heap, result, error)
-           : ReadGeoJSON(reader, JSONCommon::ReadBorrowedDocument(parser, text),
-                         target, result, error);
-}
-
 namespace {
 
 using irs::geo::Evaluate;
@@ -136,22 +90,6 @@ void AsGeoJSON(DataChunk& args, ExpressionState&, Vector& result) {
       }
       row.Read(irs::geo::GeoJsonSink{text, decimals, members});
       return text.Finish(heap);
-    });
-}
-
-void GeometryFromGeoJSON(DataChunk& args, ExpressionState& state,
-                         Vector& result) {
-  auto& lstate = JSONFunctionLocalState::ResetAndGet(state);
-  irs::geo::GeoJsonReader reader;
-  std::string error;
-  Evaluate<string_t, string_t>(
-    ArgumentsOf(args), args.size(), result, [&](const string_t& input) {
-      string_t geometry;
-      if (!ReadGeoJSON(reader, lstate.parser, input, result, geometry, error)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                        ERR_MSG(error));
-      }
-      return geometry;
     });
 }
 
@@ -211,9 +149,8 @@ ScalarFunctionSet JSONFunctions::GetGeomFromGeoJSONFunction() {
        {LogicalType{LogicalType::VARCHAR}, LogicalType::JSON()}) {
     set.AddFunction(MakeGeoFunction(kNoAxes, {{"geojson", type}},
                                     LogicalType::GEOMETRY(),
-                                    GeometryFromGeoJSON,
-                                    {.bind = BindGeometryFromGeoJSON,
-                                     .state = JSONFunctionLocalState::Init}));
+                                    ShapeFrom<&ShapeInput::FromGeoJson>,
+                                    {.bind = BindGeometryFromGeoJSON}));
   }
   return set;
 }

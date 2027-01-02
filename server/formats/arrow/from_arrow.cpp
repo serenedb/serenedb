@@ -44,7 +44,7 @@
 #include "iresearch/vector/struct.hpp"
 #include "iresearch/vector/union.hpp"
 #include "server/formats/arrow/aux_data.hpp"
-#include "server/formats/arrow/geoarrow.hpp"
+#include "server/formats/arrow/geoarrow_storage.hpp"
 #include "server/formats/arrow/scan.hpp"
 #include "server/formats/arrow/string_view_type.hpp"
 #include "server/formats/arrow/variant.hpp"

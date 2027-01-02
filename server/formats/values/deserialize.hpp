@@ -36,6 +36,7 @@
 #include "iresearch/types/cast/geo.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/shape_input.hpp"
 #include "iresearch/types/text/form.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
@@ -62,6 +63,14 @@ struct InputFailure {
   duckdb::TextParsed parsed{duckdb::TextFailure::NONE, 0};
 };
 
+struct ShapesOfType {
+  explicit ShapesOfType(const duckdb::LogicalType& type)
+    : type{type}, input{type} {}
+
+  duckdb::LogicalType type;
+  duckdb::ShapeInput input;
+};
+
 struct DeserializeContext {
   struct SessionZone {
     explicit SessionZone(duckdb::ClientContext& client);
@@ -85,6 +94,7 @@ struct DeserializeContext {
   InputFailure failure;
   InputFailure column_failure;
   std::optional<duckdb::JSONTreeParser> json;
+  std::optional<ShapesOfType> shapes;
   duckdb::SridOfShapes* srid = nullptr;
 
   const SessionZone& GetSessionZone() {
@@ -101,6 +111,12 @@ struct DeserializeContext {
       json.emplace(duckdb::JSON_TYPE_READ_FLAGS);
     }
     return *json;
+  }
+  duckdb::ShapeInput& Shapes(const duckdb::LogicalType& type) {
+    if (!shapes || shapes->type != type) {
+      shapes.emplace(type);
+    }
+    return shapes->input;
   }
 };
 

@@ -149,7 +149,7 @@ void MakeErrorType(ClientContext& context) {
   auto info = std::make_unique<CreateTypeInfo>();
   info->temporary = true;
   info->name = name;
-  info->type = EnumOf(labels);
+  info->type = LogicalType::ENUM(labels);
   RunStatement(context, nullptr, CreateStatement{std::move(info)});
 }
 

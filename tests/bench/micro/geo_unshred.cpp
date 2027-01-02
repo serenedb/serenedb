@@ -98,12 +98,14 @@ void BmGeoUnshred(benchmark::State& state) {
   size_t bytes = 0;
   for (duckdb::idx_t row = 0; row != kRows; ++row) {
     const auto text = Shape(random, static_cast<Shapes>(state.range(0)));
-    std::string error;
-    if (!duckdb::Geometry::TryFromString(duckdb::string_t{text}, values[row],
-                                         heap, error)) {
-      state.SkipWithError(error);
+    duckdb::ShapeError error;
+    const auto parsed =
+      duckdb::Geometry::FromText(duckdb::string_t{text}, heap, error);
+    if (!parsed) {
+      state.SkipWithError(error.message);
       return;
     }
+    values[row] = parsed->shape;
     bytes += values[row].GetSize();
   }
   duckdb::FlatVector::SetSize(blobs, kRows);

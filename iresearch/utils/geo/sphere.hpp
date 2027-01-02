@@ -126,10 +126,6 @@ duckdb::GeometryExtent SphereToPlane(const duckdb::GeometryExtent& extent);
 inline constexpr std::string_view kOnlyLonLat =
   "Only lon/lat coordinate systems are supported in geography";
 
-std::optional<uint32_t> SridOf(std::string_view input);
-
-bool HasProjectedSrid(std::string_view input);
-
 inline constexpr std::string_view kOnlyFinite =
   "geography takes only finite coordinates";
 
@@ -137,8 +133,6 @@ inline constexpr std::string_view kOnlyFinite =
 
 bool TryOntoGlobe(duckdb::string_t& shape, duckdb::StringHeap& heap,
                   std::string& error);
-
-duckdb::string_t OntoGlobe(duckdb::string_t shape, duckdb::StringHeap& heap);
 
 bool OntoGlobe(const duckdb::Vector& geometries, duckdb::idx_t count,
                duckdb::Vector& result,

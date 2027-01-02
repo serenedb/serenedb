@@ -25,6 +25,7 @@
 #include <cmath>
 
 #include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/shape_input.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/key_image.hpp"
@@ -32,7 +33,6 @@
 #include "iresearch/utils/json/ranges.hpp"
 #include "iresearch/utils/json/raw_reader.hpp"
 #include "server/formats/values/parsers.hpp"
-#include "server/function/scalar/json/geojson.hpp"
 #include "server/function/scalar/json/scalar.hpp"
 #include "server/function/scalar/json/structure.hpp"
 #include "server/function/scalar/json/transform.hpp"
@@ -216,6 +216,7 @@ struct JsonDirectNodeState {
   ValidityMask* tags = nullptr;
   string_t* keys = nullptr;
   std::unique_ptr<Vector> strings;
+  std::unique_ptr<ShapeInput> shapes;
   std::unique_ptr<Vector> storage;
   std::unique_ptr<JsonRecordState> record;
   idx_t list_size = 0;
@@ -665,7 +666,6 @@ class JsonDirectDecoder {
   std::unique_ptr<simdjson::ondemand::parser> key_parser;
   std::vector<char> wrap;
   std::vector<char> key_wrap;
-  irs::geo::GeoJsonReader geojson;
   bool conversion = false;
   bool keep_going = false;
   bool failed = false;

@@ -133,13 +133,12 @@ std::string Wkt(GeometryType type, VertexType vertex, int seed) {
 }
 
 std::string Wkb(std::string_view wkt) {
-  duckdb::Vector heap{duckdb::LogicalType::GEOMETRY(), 1};
-  duckdb::string_t wkb;
-  EXPECT_TRUE(duckdb::Geometry::FromString(
-    duckdb::string_t{wkt}, wkb, duckdb::StringVector::GetStringHeap(heap), true,
-    duckdb::optional_idx::Invalid()))
-    << wkt;
-  return std::string{wkb.AsView()};
+  duckdb::StringHeap heap;
+  duckdb::ShapeError error;
+  const auto parsed =
+    duckdb::Geometry::FromText(duckdb::string_t::Unsafe(wkt), heap, error);
+  EXPECT_TRUE(parsed) << wkt << ": " << error.message;
+  return std::string{parsed->shape.AsView()};
 }
 
 duckdb::Vector Blobs(std::span<const std::optional<std::string>> rows) {

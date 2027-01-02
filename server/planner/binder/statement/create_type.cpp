@@ -174,7 +174,7 @@ class CreateEnum final : public LabelCommand {
     auto created = _created;
     auto definition =
       std::make_shared<TypeDefinition>(created.object.As<TypeDefinition>());
-    definition->type = EnumOf(labels);
+    definition->type = LogicalType::ENUM(labels);
     created.object.definition = std::move(definition);
     Change change{context, _scope.get()};
     Create(change, std::move(created));

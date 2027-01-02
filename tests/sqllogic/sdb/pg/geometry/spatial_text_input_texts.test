@@ -3,7 +3,7 @@ SELECT id, ST_AsText(t::GEOMETRY) AS beyond_postgis, ST_AsBinary(t::GEOMETRY) = 
 FROM (VALUES (1, 'POINT(+1 +2.5)'), (2, 'POINT(0x1A -0x10)'), (3, 'POINT(0x1.8p1 +0X1a)'), (4, 'POINT(inf -Infinity)'), (5, 'POINT(+inf INFINITY)'), (6, 'POINT(-nan 1)'), (7, 'POINT(1 nan(1))'),
              (8, 'POINT(1-2)'), (9, 'POINT(1.5+2)'), (10, 'POINT(1e5-2)'), (11, 'POINT(1.e5 2)'), (12, 'POINT Z M(1 2 3 4)'), (13, 'POINTZ M (1 2 3 4)'),
              (14, 'MULTIPOINT((EMPTY),(2 2))'),
-             (19, 'SRID = 4326 ; POINT(1 2)'), (20, 'SRID=4326.5;POINT(1 2)'), (21, 'SRID=1e400;POINT(1 2)'), (22, 'GEOMETRYCOLLECTION(SRID=4326;POINT(1 2),SRID=3857;POINT(3 4))'),
+             (19, 'SRID = 4326 ; POINT(1 2)'),
              (23, E'\x0bPOINT\f(1\x0b2)\f')) v(id, t)
 ORDER BY id;
 ----
@@ -23,9 +23,6 @@ id	beyond_postgis	same_by_function
 13	POINT ZM (1 2 3 4)	t
 14	MULTIPOINT(EMPTY,(2 2))	t
 19	POINT(1 2)	t
-20	POINT(1 2)	t
-21	POINT(1 2)	t
-22	GEOMETRYCOLLECTION(POINT(1 2),POINT(3 4))	t
 23	POINT(1 2)	t
 
 statement error

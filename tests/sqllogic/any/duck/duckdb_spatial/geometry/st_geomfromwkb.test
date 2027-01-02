@@ -116,24 +116,34 @@ statement ok
 CREATE TABLE empty_wkb AS SELECT ''::BLOB AS w;
 
 
-statement error Unexpected end of binary data at position 0
+statement error
 SELECT ST_GeometryType(ST_GeomFromWKB(w)) FROM empty_wkb;
+----
+db error: ERROR: Invalid WKB: Unexpected end at position 0 of 0
 
 
-statement error Unexpected end of binary data at position 0
+statement error
 SELECT ST_IsEmpty(ST_GeomFromWKB(w)) FROM empty_wkb;
+----
+db error: ERROR: Invalid WKB: Unexpected end at position 0 of 0
 
 
-statement error Unexpected end of binary data at position 0
+statement error
 SELECT ST_Dimension(ST_GeomFromWKB(w)) FROM empty_wkb;
+----
+db error: ERROR: Invalid WKB: Unexpected end at position 0 of 0
 
 
-statement error Unexpected end of binary data at position 0
+statement error
 SELECT ST_NPoints(ST_GeomFromWKB(w)) FROM empty_wkb;
+----
+db error: ERROR: Invalid WKB: Unexpected end at position 0 of 0
 
 
-statement error Unexpected end of binary data at position 0
+statement error
 SELECT ST_X(ST_GeomFromWKB(w)) FROM empty_wkb;
+----
+db error: ERROR: Invalid WKB: Unexpected end at position 0 of 0
 
 
 query

@@ -17,6 +17,7 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -27,7 +28,6 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/query_location.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/longitudes.hpp"
 #include "iresearch/utils/helper.hpp"
@@ -446,32 +446,31 @@ class WKBReader {
   const char* end;
 };
 
+struct ParsedShape {
+  string_t shape;
+  uint32_t srid = 0;
+};
+
+struct ShapeError {
+  std::string message;
+  std::optional<idx_t> at;
+};
+
 class Geometry {
  public:
-  static bool TryFromWKT(const string_t& wkt, string_t& result,
-                         StringHeap& heap, std::string& error_message);
-  //! Convert from WKT or the hexadecimal form of WKB, returns false and sets
-  //! error_message if the text is neither
-  static bool TryFromString(const string_t& text, string_t& result,
-                            StringHeap& heap, std::string& error_message);
-  //! Convert from WKT or the hexadecimal form of WKB
-  static bool FromString(const string_t& text, string_t& result,
-                         StringHeap& heap, bool strict,
-                         QueryLocation query_location);
+  static std::optional<ParsedShape> FromText(const string_t& text,
+                                             StringHeap& heap,
+                                             ShapeError& error);
+  static std::optional<ParsedShape> FromBinary(const string_t& wkb,
+                                               StringHeap& heap,
+                                               BrokenShapes broken,
+                                               ShapeError& error);
+  static std::optional<uint32_t> SridOf(std::string_view input);
 
   //! Convert to WKT
   static string_t ToString(StringHeap& heap, const string_t& geom);
   static idx_t TextBound(const string_t& geom);
   static char* WriteText(const string_t& geom, char* out);
-
-  //! Convert from WKB
-  static bool FromBinary(const string_t& wkb, string_t& result,
-                         StringHeap& heap, bool strict);
-  static bool TryFromBinary(const string_t& wkb, string_t& result,
-                            StringHeap& heap, BrokenShapes broken,
-                            std::string& error_message);
-  static bool TryFromHexBinary(const string_t& hex, string_t& result,
-                               StringHeap& heap, std::string& error_message);
 
   static void FromStoredBinary(const Vector& source, Vector& result,
                                idx_t count);

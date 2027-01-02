@@ -205,17 +205,20 @@ void ReadBlobs(const Vector& source, Vector& result, idx_t count, Read&& read) {
   UnaryExecutor::Execute<Source, string_t>(
     source, result, count,
     [&](const Source& stored) { return read(stored, heap); });
+  if constexpr (std::is_same_v<Source, string_t>) {
+    StringVector::AddHeapReference(result, source);
+  }
 }
 
 auto Parsing(auto parse) {
-  return [parse, error = std::string{}](const string_t& stored,
-                                        StringHeap& heap) mutable {
-    string_t shape;
-    if (!parse(stored, shape, heap, error)) {
+  return [parse](const string_t& stored, StringHeap& heap) {
+    ShapeError error;
+    const auto parsed = parse(stored, heap, error);
+    if (!parsed) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG(error));
+                      ERR_MSG(error.message));
     }
-    return shape;
+    return parsed->shape;
   };
 }
 
@@ -267,17 +270,16 @@ GeometryType Geometry::TypeOfEncoding(std::string_view encoding) {
 
 void Geometry::FromStoredBinary(const Vector& source, Vector& result,
                                 idx_t count) {
-  ReadBlobs<string_t>(source, result, count,
-                      Parsing([](const string_t& wkb, string_t& shape,
-                                 StringHeap& heap, std::string& error) {
-                        return TryFromBinary(wkb, shape, heap,
-                                             BrokenShapes::KEEP, error);
-                      }));
+  ReadBlobs<string_t>(
+    source, result, count,
+    Parsing([](const string_t& wkb, StringHeap& heap, ShapeError& error) {
+      return FromBinary(wkb, heap, BrokenShapes::KEEP, error);
+    }));
 }
 
 void Geometry::FromStoredText(const Vector& source, Vector& result,
                               idx_t count) {
-  ReadBlobs<string_t>(source, result, count, Parsing(TryFromWKT));
+  ReadBlobs<string_t>(source, result, count, Parsing(FromText));
 }
 
 void Geometry::FromStoredShapes(GeometryShape shape, Vector& source,

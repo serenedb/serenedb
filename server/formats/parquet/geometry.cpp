@@ -312,7 +312,7 @@ std::unique_ptr<ColumnReader> GeometryColumnReader::Create(
   const auto& type = schema.children[0].type;
   auto cast =
     schema.encoding == GeometryType::INVALID
-      ? DefaultCasts::StoredBlobToGeoCast(schema.type)
+      ? DefaultCasts::StoredBlobToGeoCast()
       : BoundCastInfo{StoredShapesCast::Cast,
                       std::make_unique<StoredShapesCast>(GeometryShape{
                         schema.encoding, irs::geo::LayoutOf(type).vertex})};

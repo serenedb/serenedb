@@ -226,14 +226,7 @@ std::unique_ptr<FunctionData> BindSridOfInput(
 }
 
 std::unique_ptr<FunctionData> BindSridOfInput(BindScalarFunctionInput& input) {
-  return BindSridOfInput(input, irs::geo::SridOf);
-}
-
-void RequireLonLat(const string_t& input) {
-  if (irs::geo::HasProjectedSrid(input.AsView())) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(irs::geo::kOnlyLonLat));
-  }
+  return BindSridOfInput(input, Geometry::SridOf);
 }
 
 std::unique_ptr<FunctionData> GlobeData::Bind(BindScalarFunctionInput& input) {

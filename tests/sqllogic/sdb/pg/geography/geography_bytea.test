@@ -46,13 +46,13 @@ POINT(1 2)	POINT(1 2)	POINT(-160 1)	GEOGRAPHY
 statement error
 SELECT '\x0102'::bytea::geography;
 ----
-db error: ERROR: Could not convert BLOB to GEOGRAPHY: Unexpected end of binary data at position 1
+db error: ERROR: Invalid WKB: Unexpected end at position 1 of 2
 
 
 statement error
 SELECT ('\x0101000000000000000000F03F0000000000000040'::bytea || '\x00'::bytea)::geography;
 ----
-db error: ERROR: Could not convert BLOB to GEOGRAPHY: Unexpected trailing data at position 21
+db error: ERROR: Invalid WKB: Unexpected trailing data at position 21
 
 
 statement error

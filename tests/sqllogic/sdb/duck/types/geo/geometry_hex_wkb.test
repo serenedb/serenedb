@@ -22,7 +22,7 @@ t
 
 foreach text 0 010 01zz 0101000000 0101000000000000000000F03F000000000000004000 0101000000000000000000F03F00000000000000
 
-statement error Failed to parse geometry: (Hexadecimal WKB needs|'zz' are no hexadecimal|Skipping beyond end|Unexpected (trailing|end))
+statement error Invalid WKB: (Hexadecimal WKB needs|'zz' are no hexadecimal|Unexpected (trailing|end))
 SELECT '${text}'::GEOMETRY;
 
 query

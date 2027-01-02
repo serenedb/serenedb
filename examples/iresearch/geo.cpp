@@ -61,12 +61,13 @@ inline constexpr irs::field_id kGeoColumnId = 1;
 std::string ShapeOf(std::string_view geojson) {
   irs::geo::GeoJsonReader reader;
   duckdb::StringHeap heap;
-  duckdb::string_t shape;
-  std::string error;
-  if (!reader.ReadText(geojson, heap, shape, error)) {
-    std::cerr << error << "\n";
+  duckdb::ShapeError error;
+  const auto parsed = reader.ReadText(geojson, heap, error);
+  if (!parsed) {
+    std::cerr << error.message << "\n";
+    return {};
   }
-  return shape.GetString();
+  return std::string{parsed->shape.AsView()};
 }
 
 irs::geo::GeometryRow RowOf(std::string_view shape) {

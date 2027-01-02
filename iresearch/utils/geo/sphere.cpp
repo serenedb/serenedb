@@ -20,11 +20,6 @@
 
 #include "iresearch/utils/geo/sphere.hpp"
 
-#include <absl/base/internal/endian.h>
-#include <absl/strings/ascii.h>
-#include <absl/strings/escaping.h>
-#include <absl/strings/match.h>
-#include <absl/strings/numbers.h>
 
 #include <algorithm>
 #include <cmath>
@@ -33,10 +28,8 @@
 #include <optional>
 #include <string>
 
-#include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/geo/geojson_reader.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
@@ -166,20 +159,6 @@ struct GlobeWrap {
   bool is_point = false;
   bool is_finite = true;
 };
-
-std::optional<uint32_t> SridOfBinary(std::string_view ewkb) {
-  constexpr auto kSrid = duckdb::WKBTypeCode::HEADER_SIZE;
-  if (ewkb.size() < kSrid + sizeof(uint32_t)) {
-    return std::nullopt;
-  }
-  const auto read = [&](size_t at) {
-    return ewkb[0] == 0 ? absl::big_endian::Load32(ewkb.data() + at)
-                        : absl::little_endian::Load32(ewkb.data() + at);
-  };
-  return duckdb::WKBTypeCode{read(sizeof(uint8_t))}.has_srid
-           ? std::optional{read(kSrid)}
-           : std::nullopt;
-}
 
 bool AllOnGlobe(const duckdb::Vector& geometries, idx_t count) {
   const GeometryRows rows{geometries};
@@ -424,40 +403,6 @@ GeometryExtent SphereToPlane(const GeometryExtent& extent) {
   return plane;
 }
 
-std::optional<uint32_t> SridOf(std::string_view input) {
-  constexpr size_t kHexDigits =
-    2 * (duckdb::WKBTypeCode::HEADER_SIZE + sizeof(uint32_t));
-  if (input.empty()) {
-    return std::nullopt;
-  }
-  if (static_cast<uint8_t>(input[0]) <= 1) {
-    return SridOfBinary(input);
-  }
-  if (input[0] == '{') {
-    return GeoJsonReader::SridOfText(input);
-  }
-  if (input[0] == '0') {
-    std::string ewkb;
-    return absl::HexStringToBytes(input.substr(0, kHexDigits), &ewkb)
-             ? SridOfBinary(ewkb)
-             : std::nullopt;
-  }
-  input = absl::StripLeadingAsciiWhitespace(input);
-  uint32_t srid = 0;
-  if (!absl::StartsWithIgnoreCase(input, "SRID") ||
-      !absl::SimpleAtoi(input.substr(input.find('=') + 1,
-                                     input.find(';') - input.find('=') - 1),
-                        &srid)) {
-    return std::nullopt;
-  }
-  return srid;
-}
-
-bool HasProjectedSrid(std::string_view input) {
-  const auto srid = SridOf(input);
-  return srid && duckdb::CoordinateReferenceSystem::IsProjected(*srid);
-}
-
 void ThrowOffGlobe() {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                   ERR_MSG(kOnlyFinite));
@@ -483,13 +428,6 @@ bool TryOntoGlobe(duckdb::string_t& shape, duckdb::StringHeap& heap,
   wrapped.Finalize();
   shape = wrapped;
   return true;
-}
-
-duckdb::string_t OntoGlobe(duckdb::string_t shape, duckdb::StringHeap& heap) {
-  if (std::string error; !TryOntoGlobe(shape, heap, error)) {
-    ThrowOffGlobe();
-  }
-  return shape;
 }
 
 bool OntoGlobe(const duckdb::Vector& geometries, idx_t count,

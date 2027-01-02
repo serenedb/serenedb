@@ -24,7 +24,7 @@ SELECT '{POINT(1 2):POINT(3 4)}'::GEOMETRY('OGC:CRS84')[];
 statement error
 SELECT '{POINT(1 2),POINT(3 4)}'::GEOMETRY[];
 ----
-<slt:ignore>Could not convert string 'POINT(1 2),POINT(3 4)' to GEOMETRY<slt:ignore>
+<slt:ignore>db error: ERROR: Failed to parse geometry: Unexpected trailing text at offset 10<slt:ignore>
 
 
 query

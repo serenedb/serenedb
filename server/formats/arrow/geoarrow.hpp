@@ -20,35 +20,15 @@
 
 #pragma once
 
-#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
 
-#include "iresearch/types/geometry_type.hpp"
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/vector/vector.hpp"
 #include "server/formats/arrow/arrow.hpp"
+#include "server/formats/arrow/table_schema.hpp"
 
 namespace duckdb {
-
-class ArrowType;
-
-struct GeoArrowStorage {
-  enum class Kind : uint8_t {
-    Binary,
-    Text,
-    Shapes,
-    Union,
-    Collections,
-  };
-
-  void ToShapes(Vector& storage, idx_t count, Vector& result) const;
-
-  LogicalType type;
-  GeometryShape shape{};
-  Kind kind = Kind::Binary;
-};
 
 std::unique_ptr<ArrowType> GeoArrowType(std::string_view name,
                                         const ArrowSchema& schema,

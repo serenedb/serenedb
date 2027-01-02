@@ -71,12 +71,11 @@ const Globe kGlobe{irs::geo::Spheroid{6378137, 1 / 298.257223563}};
 
 std::string BlobOf(std::string_view text) {
   duckdb::StringHeap heap;
-  duckdb::string_t blob;
-  std::string error;
-  EXPECT_TRUE(duckdb::Geometry::TryFromString(duckdb::string_t::Unsafe(text),
-                                              blob, heap, error))
-    << error;
-  return std::string{blob.AsView()};
+  duckdb::ShapeError error;
+  const auto parsed =
+    duckdb::Geometry::FromText(duckdb::string_t::Unsafe(text), heap, error);
+  EXPECT_TRUE(parsed) << error.message;
+  return std::string{parsed->shape.AsView()};
 }
 
 struct GeoField {

@@ -125,7 +125,7 @@ skipif duckdb
 statement error
 SELECT ST_GeomFromWKB(decode('010800000000000000', 'hex'));
 ----
-db error: ERROR: WKB type 'CIRCULARSTRING' is not supported! (type id: 8, SRID: 0)
+db error: ERROR: Invalid WKB: Type 'CIRCULARSTRING' is not supported (type id: 8, SRID: 0)
 
 
 onlyif duckdb
@@ -137,7 +137,7 @@ skipif duckdb
 statement error
 SELECT ST_GeomFromWKB(decode(encode(ST_AsBinary(ST_Point(1, 2)), 'hex') || encode(ST_AsBinary(ST_Point(9, 9)), 'hex'), 'hex'));
 ----
-db error: ERROR: Unexpected trailing data at position 21
+db error: ERROR: Invalid WKB: Unexpected trailing data at position 21
 
 
 # What one row had must not reach the next one. The first WKB is a collection with a Z point and an M point, which SereneDB refuses,
@@ -174,7 +174,7 @@ skipif duckdb
 statement error
 SELECT ST_GeomFromWKB(decode('01070000000200000001E9030000000000000000F03F0000000000000040000000000000084001D1070000000000000000104000000000000014400000000000001840', 'hex'));
 ----
-db error: ERROR: Geometry has inconsistent Z/M dimensions, starting at position 14
+db error: ERROR: Invalid WKB: Geometry has inconsistent Z/M dimensions, starting at position 14
 
 
 # Test that every type roundtrips properly

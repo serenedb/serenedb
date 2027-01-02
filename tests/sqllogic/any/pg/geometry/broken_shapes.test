@@ -155,7 +155,7 @@ skipif postgres
 statement error
 SELECT ST_AsText('\x010200000001000000000000000000F03F000000000000F03F'::bytea::geometry);
 ----
-db error: ERROR: Could not convert BLOB to GEOMETRY: A line needs at least 2 points, starting at position 9
+db error: ERROR: Invalid WKB: A line needs at least 2 points, starting at position 9
 
 
 
@@ -171,7 +171,7 @@ skipif postgres
 statement error
 SELECT ST_AsText(ST_GeomFromWKB('\x010200000001000000000000000000F03F000000000000F03F'::bytea));
 ----
-db error: ERROR: A line needs at least 2 points, starting at position 9
+db error: ERROR: Invalid WKB: A line needs at least 2 points, starting at position 9
 
 
 
@@ -187,7 +187,7 @@ skipif postgres
 statement error
 SELECT ST_AsText(ST_GeomFromEWKB('\x010200000001000000000000000000F03F000000000000F03F'::bytea));
 ----
-db error: ERROR: A line needs at least 2 points, starting at position 9
+db error: ERROR: Invalid WKB: A line needs at least 2 points, starting at position 9
 
 
 
@@ -210,7 +210,7 @@ skipif postgres
 statement error
 SELECT ST_AsText(ST_GeomFromWKB(decode('01030000000100000003000000000000000000000000000000000000000000000000000000000000000000f03f000000000000f03f000000000000f03f', 'hex')));
 ----
-db error: ERROR: A ring needs at least 4 points, starting at position 13
+db error: ERROR: Invalid WKB: A ring needs at least 4 points, starting at position 13
 
 
 
@@ -226,7 +226,7 @@ skipif postgres
 statement error
 SELECT ST_AsText(ST_GeomFromWKB(decode('01030000000100000003000000000000000000000000000000000000000000000000000000000000000000f03f00000000000000000000000000000000', 'hex')));
 ----
-db error: ERROR: A ring needs at least 4 points, starting at position 13
+db error: ERROR: Invalid WKB: A ring needs at least 4 points, starting at position 13
 
 
 

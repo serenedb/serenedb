@@ -26,7 +26,7 @@
 #include <string_view>
 #include <vector>
 
-#include "iresearch/types/geometry_type.hpp"
+#include "iresearch/types/geometry.hpp"
 #include "iresearch/types/string_heap.hpp"
 #include "iresearch/utils/geo/columns.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
@@ -67,14 +67,14 @@ class GeoJsonReader {
   static std::optional<uint32_t> SridOf(const duckdb::JSONNode& value);
   static std::optional<uint32_t> SridOfText(std::string_view text);
 
-  bool Read(const duckdb::JSONNode& value, duckdb::StringHeap& heap,
-            duckdb::string_t& result, std::string& error);
-  bool ReadText(std::string_view text, duckdb::StringHeap& heap,
-                duckdb::string_t& result, std::string& error);
-  bool ReadPlain(std::string_view text, duckdb::StringHeap& heap,
-                 duckdb::string_t& result);
-  bool ReadFirstPlain(std::string_view text, duckdb::StringHeap& heap,
-                      duckdb::string_t& result);
+  std::optional<duckdb::ParsedShape> Read(const duckdb::JSONNode& value,
+                                          duckdb::StringHeap& heap,
+                                          duckdb::ShapeError& error);
+  std::optional<duckdb::ParsedShape> ReadText(std::string_view text,
+                                              duckdb::StringHeap& heap,
+                                              duckdb::ShapeError& error);
+  std::optional<duckdb::ParsedShape> ReadFirstPlain(std::string_view text,
+                                                    duckdb::StringHeap& heap);
 
  private:
   bool Shape(const duckdb::JSONNode& value);
@@ -85,10 +85,11 @@ class GeoJsonReader {
   bool Positions(const duckdb::JSONNode& positions, std::string_view name);
   bool Position(const duckdb::JSONNode& position, std::string_view name);
   bool Fail(std::string_view message);
-  void TakePlain(duckdb::StringHeap& heap, duckdb::string_t& result);
+  duckdb::ParsedShape TakePlain(duckdb::StringHeap& heap);
+  duckdb::string_t TakeShape(duckdb::StringHeap& heap);
 
   PlainGeoJson _plain;
-  duckdb::JSONTreeParser _parser;
+  duckdb::JSONTreeParser _parser{duckdb::JSON_TYPE_READ_FLAGS};
   duckdb::StringHeap _heap;
   ShapeWriter _writer{_heap};
   Columns _vertices;

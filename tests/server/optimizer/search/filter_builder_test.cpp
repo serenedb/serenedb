@@ -539,11 +539,11 @@ struct ExpectedGeoCheck final : irs::GeoCheck {
 
 std::string ShapeBlob(std::string_view wkt) {
   duckdb::StringHeap heap;
-  duckdb::string_t blob;
-  std::string error;
-  EXPECT_TRUE(duckdb::Geometry::TryFromString(duckdb::string_t::Unsafe(wkt),
-                                              blob, heap, error));
-  return blob.GetString();
+  duckdb::ShapeError error;
+  const auto parsed =
+    duckdb::Geometry::FromText(duckdb::string_t::Unsafe(wkt), heap, error);
+  EXPECT_TRUE(parsed) << error.message;
+  return std::string{parsed->shape.AsView()};
 }
 
 irs::geo::CellSearch::ptr NearOnPlane(

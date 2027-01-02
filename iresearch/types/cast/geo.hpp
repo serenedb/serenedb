@@ -21,18 +21,10 @@
 #pragma once
 
 #include <cstdint>
-#include <optional>
-#include <string>
 
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/types/string_type.hpp"
 
 namespace duckdb {
-
-bool LimitsShapes(const LogicalType& type);
-
-std::optional<std::string> MismatchOf(const LogicalType& type, uint32_t srid,
-                                      const string_t& shape);
 
 class SridOfShapes {
  public:

@@ -223,7 +223,7 @@ skipif postgres
 statement error
 SELECT '{"type":"Point"'::geometry;
 ----
-db error: ERROR: Invalid GeoJSON: unexpected end of data
+db error: ERROR: Malformed JSON at byte 15 of input: unexpected end of data.  Input: "{"type":"Point""
 
 
 
@@ -302,7 +302,7 @@ skipif postgres
 statement error
 SELECT ST_NPoints(b) FROM (VALUES ('\x01'::bytea)) v(b);
 ----
-db error: ERROR: Could not convert BLOB to GEOMETRY: Unexpected end of binary data at position 1 when casting from source column b
+db error: ERROR: Invalid WKB: Unexpected end at position 1 of 1 when casting from source column b
 
 
 
@@ -381,7 +381,7 @@ skipif postgres
 statement error
 SELECT '\x010300000001000000'::bytea::geometry;
 ----
-db error: ERROR: Could not convert BLOB to GEOMETRY: Unexpected end of binary data at position 9
+db error: ERROR: Invalid WKB: Unexpected end at position 9 of 9
 
 
 
@@ -397,7 +397,7 @@ skipif postgres
 statement error
 SELECT ST_GeomFromWKB('\x010300000001000000');
 ----
-db error: ERROR: Unexpected end of binary data at position 9
+db error: ERROR: Invalid WKB: Unexpected end at position 9 of 9
 
 
 

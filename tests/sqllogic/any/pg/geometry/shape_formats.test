@@ -332,7 +332,7 @@ skipif postgres
 statement error
 SELECT 'POINT(1 2) x'::geometry;
 ----
-db error: ERROR: Could not convert string 'POINT(1 2) x' to GEOMETRY
+db error: ERROR: Failed to parse geometry: Unexpected trailing text at offset 11
 
 
 
@@ -433,7 +433,7 @@ skipif postgres
 statement error
 SELECT ST_GeomFromWKB('\x010200000001000000000000000000F03F000000000000F03F'::bytea);
 ----
-db error: ERROR: A line needs at least 2 points, starting at position 9
+db error: ERROR: Invalid WKB: A line needs at least 2 points, starting at position 9
 
 
 
@@ -449,7 +449,7 @@ skipif postgres
 statement error
 SELECT ST_GeomFromWKB('\x0103000000010000000300000000000000000000000000000000000000000000000000F03F0000000000000000000000000000F03F000000000000F03F'::bytea);
 ----
-db error: ERROR: A ring needs at least 4 points, starting at position 13
+db error: ERROR: Invalid WKB: A ring needs at least 4 points, starting at position 13
 
 
 
@@ -466,7 +466,7 @@ skipif postgres
 statement error
 SELECT ST_GeomFromWKB(''::bytea);
 ----
-db error: ERROR: Unexpected end of binary data at position 0
+db error: ERROR: Invalid WKB: Unexpected end at position 0 of 0
 
 
 
@@ -482,7 +482,7 @@ skipif postgres
 statement error
 SELECT ST_GeomFromWKB('\x01'::bytea);
 ----
-db error: ERROR: Unexpected end of binary data at position 1
+db error: ERROR: Invalid WKB: Unexpected end at position 1 of 1
 
 
 
@@ -498,7 +498,7 @@ skipif postgres
 statement error
 SELECT ST_GeomFromWKB('\x0101000000000000000000F03F'::bytea);
 ----
-db error: ERROR: Skipping beyond end of binary data at position 5
+db error: ERROR: Invalid WKB: Unexpected end at position 5 of 13
 
 
 
@@ -514,4 +514,4 @@ skipif postgres
 statement error
 SELECT ST_GeomFromWKB('\x016300000000000000'::bytea);
 ----
-db error: ERROR: WKB type 'UNKNOWN' is not supported! (type id: 99, SRID: 0)
+db error: ERROR: Invalid WKB: Type 'UNKNOWN' is not supported (type id: 99, SRID: 0)

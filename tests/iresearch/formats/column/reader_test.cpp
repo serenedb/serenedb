@@ -8591,12 +8591,11 @@ TEST_F(ColumnReaderTest, ManyShapesAreFetchedAsTheyAreScanned) {
         auto& value = expected.emplace_back(type);
         if (!text.empty()) {
           duckdb::StringHeap heap;
-          duckdb::string_t shape;
-          std::string error;
-          EXPECT_TRUE(duckdb::Geometry::TryFromString(
-            duckdb::string_t::Unsafe(text), shape, heap, error))
-            << error;
-          value = duckdb::Value::GEO(shape.AsView(), type);
+          duckdb::ShapeError error;
+          const auto parsed = duckdb::Geometry::FromText(
+            duckdb::string_t::Unsafe(text), heap, error);
+          EXPECT_TRUE(parsed) << error.message;
+          value = duckdb::Value::GEO(parsed->shape.AsView(), type);
         }
         return value;
       });
@@ -8638,13 +8637,12 @@ TEST_F(ColumnReaderTest, AGeometryColumnKnowsTheCornersOfItsRows) {
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     WriteColumn(dir, kId, type, kRows, kRowGroup, [&](uint64_t row) {
       duckdb::StringHeap heap;
-      duckdb::string_t shape;
-      std::string error;
+      duckdb::ShapeError error;
       const std::string text = text_of(row);
-      EXPECT_TRUE(duckdb::Geometry::TryFromString(
-        duckdb::string_t::Unsafe(text), shape, heap, error))
-        << error;
-      return duckdb::Value::GEO(shape.AsView(), type);
+      const auto parsed = duckdb::Geometry::FromText(
+        duckdb::string_t::Unsafe(text), heap, error);
+      EXPECT_TRUE(parsed) << error.message;
+      return duckdb::Value::GEO(parsed->shape.AsView(), type);
     });
     const irs::SegmentReader reader = tests::OpenColReader(dir, "seg");
     const auto* shapes = reader.Column(kId)->ShreddedGeometry();

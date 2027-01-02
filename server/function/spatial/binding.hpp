@@ -156,7 +156,6 @@ std::unique_ptr<FunctionData> BindSridOfInput(
 
 std::unique_ptr<FunctionData> BindSridOfInput(BindScalarFunctionInput& input);
 
-void RequireLonLat(const string_t& input);
 
 struct GlobeData final : FunctionData {
   explicit GlobeData(const irs::geo::Globe& globe) : globe{globe} {}

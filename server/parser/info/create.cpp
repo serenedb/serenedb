@@ -413,15 +413,6 @@ std::string SequenceChange::ToString(std::string_view before) const {
     restart_with ? absl::StrCat(" WITH ", *restart_with) : std::string{});
 }
 
-LogicalType EnumOf(std::span<const std::string_view> labels) {
-  Vector values{LogicalType::VARCHAR, labels.size()};
-  auto writer = FlatVector::Writer<string_t>(values, labels.size());
-  for (const auto label : labels) {
-    writer.WriteValue(string_t{label});
-  }
-  return LogicalType::ENUM(values, labels.size());
-}
-
 std::string CreateTypeInfo::ToString() const {
   if (values) {
     return absl::StrCat(Head("TYPE"), " AS ENUM (", values->ToString(), ");");

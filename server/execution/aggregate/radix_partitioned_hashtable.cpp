@@ -172,11 +172,6 @@ struct RadixHTConfig {
   //! Capacity of HTs during the Sink
   idx_t sink_capacity;
 
- private:
-  //! Sink radix bits to initialize with
-  static constexpr idx_t MAXIMUM_INITIAL_SINK_RADIX_BITS = 4;
-
- public:
   //! Maximum Sink radix bits (independent of threads)
   static constexpr idx_t MAXIMUM_FINAL_SINK_RADIX_BITS = 8;
   static constexpr idx_t MAXIMUM_FINALIZE_SLICE_BITS = 8;
@@ -382,6 +377,12 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   bool HasFewThreads() const {
     static constexpr idx_t MANY_THREADS = 8;
     return number_of_threads < MANY_THREADS;
+  }
+  bool SharesBlocks() const {
+    return asks_source &&
+           number_of_threads >
+             RadixPartitioning::NumberOfPartitions(
+               GroupedAggregateHashTable::MAXIMUM_INITIAL_SINK_RADIX_BITS);
   }
   bool ThreadsShareCores() const {
     return irs::CpuGroups::OfProcess().ShareCores(number_of_threads);
@@ -716,9 +717,10 @@ void RadixHTConfig::SetRadixBitsInternal(const idx_t radix_bits_p,
 
 idx_t RadixHTConfig::InitialSinkRadixBits() const {
   static constexpr idx_t ROWS_PER_LIMITED_PARTITION = 16384;
-  const auto bits = std::min(RadixPartitioning::RadixBitsOfPowerOfTwo(
-                               std::bit_ceil(sink.partition_threads)),
-                             MAXIMUM_INITIAL_SINK_RADIX_BITS);
+  const auto bits =
+    std::min(RadixPartitioning::RadixBitsOfPowerOfTwo(
+               std::bit_ceil(sink.partition_threads)),
+             GroupedAggregateHashTable::MAXIMUM_INITIAL_SINK_RADIX_BITS);
   const auto& group_limit = sink.radix_ht.op.group_limit;
   if (!group_limit.TakesFirstGroups() ||
       sink.radix_ht.GetLayout().HasDestructor() || sink.spill_plan) {
@@ -988,6 +990,9 @@ void RadixHTLocalSinkState::StartTable(RadixHTGlobalSinkState& gstate) {
   new_part_before_growth = 0;
   adapted = gstate.config.GrowsTables();
   ht->KeepLookups(adapted);
+  if (gstate.SharesBlocks()) {
+    ht->ShareBlocks();
+  }
   if (!adapted) {
     // Not using grow strategy, so we enable the HLL to potentially adapt later
     ht->EnableHLL(true);
@@ -1529,6 +1534,7 @@ static PartitionedTupleData& AbandonedData(ClientContext& context,
 
 static void AbandonHTData(ClientContext& context, GroupedAggregateHashTable& ht,
                           PartitionedTupleData& abandoned_data) {
+  ht.StopSharingBlocks();
   auto data = ht.AcquirePartitionedData();
   absl::Cleanup destroy = [&] {
     GroupedAggregateHashTable::DestroyStates(*data);

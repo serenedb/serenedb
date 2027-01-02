@@ -1,0 +1,70 @@
+# description: Neighbouring partitions of a GROUP BY fill a block of memory together; every group comes once and whole when such blocks go to disk, also beside texts longer than a block, and a statement that fails while it merges one of these partitions leaves no memory behind
+
+control substitution on
+
+
+statement ok
+CREATE TABLE numbers WITH (row_group_size = 8192, compaction_interval = 0) AS SELECT i FROM range(2400000) r(i);
+
+
+statement ok
+CREATE VIEW texts AS SELECT i, CASE WHEN i % 20000 = 7 THEN repeat(md5(i::VARCHAR), 4096 * (1 + (i // 20000) % 3)) ELSE repeat(md5(i::VARCHAR), 64) END AS t FROM numbers WHERE i % 2000 < 1000;
+
+
+statement ok
+SET GLOBAL temp_directory = '${__TEST_DIR__}/shared_blocks';
+
+
+statement ok
+SET GLOBAL threads = 17;
+
+
+statement ok
+SET GLOBAL memory_limit = '2300MB';
+
+
+query
+SELECT count(*) AS texts, sum(c) AS rows, sum(length(t)) AS length, count(*) FILTER (WHERE NOT starts_with(t, md5(lowest::VARCHAR)) OR lowest <> highest) AS mixed FROM (SELECT t, count(*) AS c, min(i) AS lowest, max(i) AS highest FROM texts GROUP BY t) g;
+----
+texts	rows	length	mixed
+1200000	1200000	2488811520	0
+
+
+statement ok
+SET GLOBAL memory_limit = '16GB';
+
+
+statement ok
+SET GLOBAL sdb_faults = 'in_place_combine_slice_copy';
+
+
+statement error
+SELECT count(*) AS numbers, sum(c) AS rows FROM (SELECT hash(i) AS h, count(*) AS c FROM numbers WHERE i % 1000 < 1000 GROUP BY h) g;
+----
+<REGEX>:.*in_place_combine_slice_copy.*
+
+
+query
+SELECT memory_usage_bytes FROM sdb_memory() WHERE tag = 'HASH_TABLE';
+----
+memory_usage_bytes
+0
+
+
+statement ok
+SET GLOBAL sdb_faults = '-in_place_combine_slice_copy';
+
+
+query
+SELECT count(*) AS numbers, sum(c) AS rows FROM (SELECT hash(i) AS h, count(*) AS c FROM numbers WHERE i % 1000 < 1000 GROUP BY h) g;
+----
+numbers	rows
+2400000	2400000
+
+
+statement ok
+DROP VIEW texts;
+
+
+statement ok
+DROP TABLE numbers;
